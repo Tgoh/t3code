@@ -69,6 +69,9 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
     - In 0.4, `runtime.select(sel, node)` replaces `processSelector(sel, () => x)`, and log fields are camelCase (`kind`, not `Kind`).
     - Tell threads about the hook in this app's `CLAUDE.md`, with an example `evaluate` snippet, and say that the preview is for layout and screenshots.
     - `inFlight(action, owner)` through `select` answers what's running until "why mode" adds a list of running work.
+  - **Before the codemod:** give `EnvironmentReceiver`'s `"Server/Config"` case the return type `IOpenGenerator`. Without it TypeScript 6 types the receiver as `any`, and the codemod misses 8 renames in `Model.test.ts`.
+  - **After it:** expect about 15 source edits and a test sweep, guessed at half a day. The 5 `Request` reads in `TimelineRows.tsx` and `ThreadDetailsPanel.tsx` compile unchanged and would read `undefined`, so rename them along with the intersection types in `GitWork.ts` and `ThreadSession.ts`. A trial at `bce0beae` is in `G:\Sorted\Code\t3code-dev-home\notes\treflex-0.4-review.md`.
+  - The router isn't part of the move. Whether to adopt it is Tam's call, afterwards.
 - **Checks that keep agents off React habits.** treflex's verdicts are in `docs/wip/13-external/views-start-work-from-their-lifecycle.md` in the reflex repo. When each one ships, turn it on here and fix what it finds.
   1. **A development diag in treflex-solid** for a dispatch into main state from a component or effect. It waits until treflex has chosen its Solid 2 route.
   2. **A restore-under-views check** for the main-or-component-state rule comes after resume's piece 4c.
