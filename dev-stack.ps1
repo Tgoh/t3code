@@ -5,6 +5,7 @@
 #   ./dev-stack.ps1 -Stop     stop what this script started
 #   ./dev-stack.ps1 -Restart  stop, then start
 #   ./dev-stack.ps1 -Restart -Only treflex   restart one service (server, treflex or stock)
+#   ./dev-stack.ps1 -Pair     print a one-time pairing link for a browser to sign in to the server
 #
 # A service's optional hooks run before it is stopped (Prepare), between stop and start (Install), and
 # once its port answers (Verify). A failing hook makes the run exit 1, and a failing Prepare skips the
@@ -20,6 +21,7 @@ param(
   [switch]$Status,
   [switch]$Stop,
   [switch]$Restart,
+  [switch]$Pair,
   [ValidateSet("server", "treflex", "stock")]
   [string]$Only,
   [switch]$Pause,
@@ -100,6 +102,16 @@ function Get-StartedProcess($entry) {
   if ($null -eq $process) { return $null }
   if ($process.StartTime.ToUniversalTime().Ticks -ne $entry.StartedAt) { return $null }
   $process
+}
+
+if ($Pair) {
+  Push-Location (Join-Path $root "apps/server")
+  try {
+    & $node src/bin.ts pair --base-dir $homeDir --ttl 15m
+  } finally {
+    Pop-Location
+  }
+  exit $LASTEXITCODE
 }
 
 $identity = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
