@@ -138,14 +138,30 @@ describe("the timeline's turn folds", () => {
     checkpoint("cp", 7),
   ];
 
-  it("folds a settled turn's work under one row, keeping the answer and its changed files", () => {
-    expect(shape(layout(turn))).toEqual(["u", "fold Worked for 15s", "a2 +files cp +meta"]);
+  it("folds a settled turn's work where it happened, keeping every reply and the changed files", () => {
+    expect(shape(layout(turn))).toEqual([
+      "u",
+      "fold Worked for 15s",
+      "a1",
+      "fold Continued for 2s",
+      "a2 +files cp +meta",
+    ]);
+  });
+
+  it("puts the turn's time on its first fold, even when the turn opens with a reply", () => {
+    const opened = [user("u", 0), reply("a1", 1), command("c1", 2), reply("a2", 4)];
+    expect(shape(layout(opened))).toEqual(["u", "a1", "fold Worked for 15s", "a2 +meta"]);
   });
 
   it("keeps the changed files under the reply when its actions move below later work", () => {
     const trailing = [...turn.slice(0, 7), command("c4", 7), checkpoint("cp", 8)];
-    expect(shape(layout(trailing, { expanded: ["fold:run-1"] })).slice(-3)).toEqual([
+    expect(shape(layout(trailing)).slice(-2)).toEqual([
+      "a2 +files cp +meta",
+      "fold Continued for 1s",
+    ]);
+    expect(shape(layout(trailing, { expanded: ["fold:run-1:c4"] })).slice(-4)).toEqual([
       "a2 +files cp",
+      "fold Continued for 1s",
       "single c4",
       "meta a2",
     ]);
@@ -203,6 +219,11 @@ describe("the timeline's turn folds", () => {
       "fold Worked for 15s",
       "group t,c1,c2",
       "a1",
+      "fold Continued for 2s",
+      "a2 +files cp +meta",
+    ]);
+    expect(shape(layout(turn, { expanded: ["fold:run-1:c3"] })).slice(-3)).toEqual([
+      "fold Continued for 2s",
       "single c3",
       "a2 +files cp +meta",
     ]);
@@ -374,14 +395,14 @@ describe("the tool calls in chat setting", () => {
     ]);
   });
 
-  it("in zen shows only prompts, final answers and what needs you, with no folds", () => {
+  it("in zen shows only prompts, replies and what needs you, with no folds", () => {
     const error = item("error", "e", 5, {
       status: "failed",
       parentItemId: "c2",
       failure: { class: "provider", message: "Boom" },
     });
     const zen = [user("u", 0), command("c1", 1), reply("a1", 2), error, reply("a2", 6)];
-    expect(shape(layout(zen, { visibility: "zen" }))).toEqual(["u", "e", "a2 +meta"]);
+    expect(shape(layout(zen, { visibility: "zen" }))).toEqual(["u", "a1", "e", "a2 +meta"]);
   });
 
   it("in zen holds back the running turn's replies until its provider turn ends", () => {
@@ -432,6 +453,19 @@ describe("a superseded attempt", () => {
     const finished = steered.map((held) => (held.id === "a1" ? reply("a1", 2) : held));
     const rows = layout(finished, { attempts: cutOff, expanded: ["fold:run-1"] });
     expect(shape(rows)).not.toContain("attempt");
+    // Work after the finished reply doesn't fold it away with the attempt.
+    const thenCut = [...steered.slice(0, 2), reply("a0", 2), command("c0", 3), ...steered.slice(2)];
+    const rerun = { ...cutOff, ...attempts(["a0", "c0"], superseded) };
+    expect(shape(layout(thenCut, { attempts: rerun }))).toEqual([
+      "u",
+      "fold Worked for 15s",
+      "a0",
+      "fold Continued for 1s",
+      "a1",
+      "s",
+      "fold Continued for 5s",
+      "a2 +meta",
+    ]);
   });
 });
 
@@ -449,7 +483,7 @@ describe("a running turn", () => {
     ]);
   });
 
-  it("hides its work behind the fold, running or failed, and shows only its latest reply", () => {
+  it("hides its work behind folds, running or failed, keeping every reply", () => {
     const failing = command("c2", 3, { status: "failed", exitCode: 1 });
     expect(shape(layout([user("u", 0), command("c1", 1), runningCommand("c3", 2)], live))).toEqual([
       "u",
@@ -459,9 +493,22 @@ describe("a running turn", () => {
       [user("u", 0), command("c1", 1), reply("a1", 2), failing, reply("a2", 4)],
       live,
     );
-    expect(shape(rows)).toEqual(["u", "fold running", "a2"]);
+    expect(shape(rows)).toEqual(["u", "fold running", "a1", "fold Continued for 2s", "a2"]);
     const after = layout([user("u", 0), command("c1", 1), reply("a1", 2), failing], live);
-    expect(shape(after)).toEqual(["u", "fold running", "a1"]);
+    expect(shape(after)).toEqual(["u", "fold running", "a1", "fold Continued for 1s"]);
+  });
+
+  it("moves its fold below an opening reply once work follows it", () => {
+    expect(shape(layout([user("u", 0), reply("a1", 1)], live))).toEqual([
+      "u",
+      "fold running",
+      "a1",
+    ]);
+    expect(shape(layout([user("u", 0), reply("a1", 1), command("c1", 2)], live))).toEqual([
+      "u",
+      "a1",
+      "fold running",
+    ]);
   });
 
   it("changes only the fold's label and the reply's actions when it settles", () => {

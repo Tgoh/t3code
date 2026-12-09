@@ -2,6 +2,13 @@
 
 Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) while porting or comparing. Some may be worth reporting or fixing upstream. Each entry says where the bug is, what goes wrong, whether it was reproduced, and whether treflex has the same bug.
 
+## Timeline: a finished turn folds away every reply but its last
+
+- **Where:** `deriveTurnFolds` in `apps/web/src/components/chat/MessagesTimeline.logic.ts`, which hides every entry of a run except its terminal reply (`deriveTerminalAssistantMessageIds`, the run's last assistant message). Only Codex marks a `final_answer` phase that `retainedAssistantReplyEntryIds` keeps; Claude doesn't.
+- **What goes wrong:** an agent that answers, then calls a tool and writes a short follow-up has its answer folded under "Worked for …" with the thinking and tool calls; only the follow-up shows. Claude does this often (an answer, then `t3_thread_send`, then "I've sent it"), so the reader takes the follow-up for the whole reply and misses the answer.
+- **Status:** Tam hit it in daily use, for example reflex Main (`50928a41-767b-4fe9-90a0-3bb92cf1292f`), run 1746: the answer at position 14818 sat under the fold and only 14820 showed. Found in stock's code on 2026-12-09.
+- **Treflex:** shared it until 2026-12-09, when `turnFolds` in `timelineLayout.ts` stopped folding replies: each stretch of work between shown rows now folds on its own.
+
 ## Timeline: earlier rows can jump the view on iOS mid-scroll
 
 - **Where:** `ScrollAdjust` in `@legendapp/list` 3.7.3 (`react.mjs`), which `MessagesTimeline.tsx` drives with `maintainVisibleContentPosition={{ data: true, size: true }}` on a scroller set to `[overflow-anchor:none]`.

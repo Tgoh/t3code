@@ -46,7 +46,7 @@ Paging in the whole long thread took stock 41 s (39 clicks of 75 items) and tref
 
 ## Not like for like
 
-- **What a running turn shows.** Treflex deliberately folds the running response under "Working for …" and shows only its latest reply, with the plan and current step in one fixed line above the composer (see the README). Stock renders the live work rows, thinking and the plan in the timeline. So during the stream treflex renders less, by design. That is part of what's being compared, not a fault of the setup.
+- **What a running turn shows.** Treflex deliberately folds the running response's work, showing only its replies, with the plan and current step in one fixed line above the composer (see the README). Stock renders the live work rows, thinking and the plan in the timeline. So during the stream treflex renders less, by design. That is part of what's being compared, not a fault of the setup.
 - **Timeline rendering.** Stock virtualizes the timeline (LegendList); treflex renders a window of rows that grows as you scroll up and collapses to the tail when new rows arrive.
 - **History paging.** Stock loads 75 items per click; treflex loads pages until it reaches a user-authored turn, which for CLI-sent turns is the whole thread.
 - **Composer.** ProseMirror in stock, a textarea in treflex. The no-typing check shows this isn't the source of the gap.

@@ -362,8 +362,6 @@ interface ITurnGroup {
   Terminal: IEntryFacts | null;
   Streaming: boolean;
   Start: string | null;
-  AnchorId: string;
-  Steers: Array<{ Index: number; Steer: IEntryFacts }>;
 }
 
 function foldRunId(entry: IEntryFacts, runlessKey: string | null): string | null {
@@ -395,14 +393,29 @@ function liveSubagentIds(entries: ReadonlyArray<IEntryFacts>): Set<string> {
   return visible;
 }
 
-// Follows deriveTurnFolds in apps/web/src/components/chat/MessagesTimeline.logic.ts, except that a
-// running run folds as it will once settled, so settling changes only the fold's label.
+interface IRunFold {
+  Members: ReadonlySet<IEntryFacts>;
+  Running: boolean;
+  Label: string;
+  At: string;
+  Late: ReadonlySet<IEntryFacts>;
+}
+
+interface IStretch {
+  RunId: string;
+  Index: number;
+  Start: string;
+  Held: IEntryFacts[];
+}
+
+// Follows deriveTurnFolds in apps/web/src/components/chat/MessagesTimeline.logic.ts, except that
+// replies never fold, so each stretch of work between shown rows folds where it happened, and a
+// running run folds as it will once settled, so settling changes only the first fold's label.
 function turnFolds(
   input: IResponseInput,
   entries: ReadonlyArray<IEntryFacts>,
   unfolded: ReadonlySet<string>,
   running: ReadonlySet<string>,
-  retained: ReadonlySet<string>,
 ): Map<string, IFold> {
   const interrupted = new Set<string>();
   for (const entry of entries) {
@@ -418,22 +431,11 @@ function turnFolds(
   const groups = new Map<string, ITurnGroup>();
   const runlessFailed = new Set<string>();
   let runlessKey: string | null = null;
-  let responseKey: string | null = null;
-  let boundary: { At: string; AnchorId: string } | null = null;
+  let boundary: string | null = null;
   for (const [index, entry] of entries.entries()) {
     if (entry.Kind === "user" || entry.Type === "notification") {
-      const next = entries[index + 1];
-      boundary = next === undefined ? null : { At: entry.At, AnchorId: next.Id };
+      boundary = index + 1 < entries.length ? entry.At : null;
       runlessKey = entry.RunId === null ? `runless:${entry.Id}` : null;
-      responseKey = entry.RunId ?? runlessKey;
-      continue;
-    }
-    if (entry.Kind === "steer") {
-      const group = groups.get(entry.RunId ?? responseKey ?? "");
-      if (group !== undefined && group.Entries.length > 0) {
-        if (group.Steers.at(-1)?.Index === group.Entries.length) group.Steers.pop();
-        group.Steers.push({ Index: group.Entries.length, Steer: entry });
-      }
       continue;
     }
     const runId = foldRunId(entry, runlessKey);
@@ -445,9 +447,7 @@ function turnFolds(
         Entries: [],
         Terminal: null,
         Streaming: false,
-        Start: boundary?.At ?? null,
-        AnchorId: boundary?.AnchorId ?? entry.Id,
-        Steers: [],
+        Start: boundary,
       };
       boundary = null;
       groups.set(runId, group);
@@ -459,7 +459,8 @@ function turnFolds(
     }
   }
 
-  const folds = new Map<string, IFold>();
+  const runs = new Map<string, IRunFold>();
+  const hiddenRun = new Map<string, string>();
   for (const [runId, group] of groups) {
     if (unfolded.has(runId) || interrupted.has(runId) || runlessFailed.has(runId)) continue;
     const isRunning = running.has(runId);
@@ -470,32 +471,17 @@ function turnFolds(
       : group.Entries.length;
     // Folded dividers lose their place in the turn, so only the latest stays visible.
     const visibleCompaction = group.Entries.findLast((entry) => entry.Compaction)?.Id;
-    // Unlike stock, each steer's segment keeps its last reply, so a reply after a steer doesn't
-    // hide the one above the steer and pull the steer up.
-    const segmentReplies = new Set<IEntryFacts>();
-    for (const [index, { Index }] of group.Steers.entries()) {
-      const before = group.Entries.slice(group.Steers[index - 1]?.Index ?? 0, Index);
-      const reply = before.findLast((entry) => entry.Kind === "assistant");
-      if (reply !== undefined) segmentReplies.add(reply);
-    }
     for (const [index, entry] of group.Entries.entries()) {
-      if (entry === group.Terminal || segmentReplies.has(entry)) continue;
+      if (entry.Kind === "assistant") continue;
       const foldableTrailing =
         entry.Kind === "work" && (isRunning || (!entry.InProgress && !entry.Failed));
       if (!entry.Compaction && index > terminalIndex && !foldableTrailing) continue;
-      if (
-        entry.Id === visibleCompaction ||
-        entry.Persistent ||
-        live.has(entry.Id) ||
-        retained.has(entry.Id)
-      )
-        continue;
+      if (entry.Id === visibleCompaction || entry.Persistent || live.has(entry.Id)) continue;
       if (entry.Type === "notification" || entry.QuestionAnswer) continue;
       hidden.add(entry.Id);
     }
-    const hidesWork = (segment: ReadonlyArray<IEntryFacts>) =>
-      segment.some((entry) => hidden.has(entry.Id) && !entry.Compaction);
-    if (!isRunning && !hidesWork(group.Entries)) continue;
+    if (!group.Entries.some((entry) => hidden.has(entry.Id) && !entry.Compaction)) continue;
+    for (const id of hidden) hiddenRun.set(id, runId);
     const first = group.Entries[0]!;
     // A subagent card after the terminal entry was spawned by background work once the turn
     // settled, so it adds no turn time.
@@ -517,35 +503,70 @@ function turnFolds(
         : duration
           ? `Worked for ${duration}`
           : "Worked";
-    const segmentHidden = (segment: ReadonlyArray<IEntryFacts>) =>
-      new Set(segment.flatMap((entry) => (hidden.has(entry.Id) ? [entry.Id] : [])));
-    const firstSegment = group.Entries.slice(0, group.Steers[0]?.Index);
-    folds.set(group.AnchorId, {
-      RunId: runId,
-      Key: foldKey(runId),
+    runs.set(runId, {
+      Members: new Set(group.Entries),
+      Running: isRunning,
       Label: isRunning ? "Working" : label,
       At: group.Start ?? first.At,
-      Running: isRunning,
-      Hidden: segmentHidden(firstSegment),
+      Late: late,
     });
-    for (const [index, { Index, Steer }] of group.Steers.entries()) {
-      const segment = group.Entries.slice(Index, group.Steers[index + 1]?.Index);
-      const anchor = segment[0];
-      if (anchor === undefined || !hidesWork(segment)) continue;
-      const ms = elapsedMs(
-        Steer.At,
-        segment
-          .filter((entry) => !late.has(entry))
-          .map((entry) => entry.End)
-          .reduce<string | null>(later, null) ?? Steer.At,
-      );
+  }
+
+  // A stretch is a run's hidden rows between two shown rows; rows that render nothing don't end it.
+  const stretches: IStretch[] = [];
+  let open: IStretch | null = null;
+  let shownEnd: string | null = null;
+  for (const [index, entry] of entries.entries()) {
+    const runId = hiddenRun.get(entry.Id);
+    if (runId === undefined) {
+      if (entry.Kind !== "checkpoint" && entry.Type !== "run_interrupt_request") {
+        open = null;
+        shownEnd = entry.End;
+      }
+      continue;
+    }
+    if (open === null || open.RunId !== runId) {
+      open = { RunId: runId, Index: index, Start: shownEnd ?? entry.At, Held: [] };
+      stretches.push(open);
+    }
+    open.Held.push(entry);
+  }
+
+  const folds = new Map<string, IFold>();
+  const byRun = new Map<string, IStretch[]>();
+  for (const stretch of stretches) {
+    if (!stretch.Held.some((entry) => !entry.Compaction)) continue;
+    byRun.set(stretch.RunId, [...(byRun.get(stretch.RunId) ?? []), stretch]);
+  }
+  for (const [runId, held] of byRun) {
+    const run = runs.get(runId)!;
+    for (const [index, stretch] of held.entries()) {
+      const anchor = stretch.Held[0]!;
+      const hidden = new Set(stretch.Held.map((entry) => entry.Id));
+      if (index === 0) {
+        folds.set(anchor.Id, {
+          RunId: runId,
+          Key: foldKey(runId),
+          Label: run.Label,
+          At: run.At,
+          Running: run.Running,
+          Hidden: hidden,
+        });
+        continue;
+      }
+      const end = entries
+        .slice(stretch.Index, held[index + 1]?.Index ?? entries.length)
+        .filter((entry) => run.Members.has(entry) && !run.Late.has(entry))
+        .map((entry) => entry.End)
+        .reduce<string | null>(later, null);
+      const ms = elapsedMs(stretch.Start, end ?? stretch.Start);
       folds.set(anchor.Id, {
         RunId: runId,
-        Key: `fold:${runId}:steer:${Steer.Id}`,
+        Key: `${foldKey(runId)}:${anchor.Id}`,
         Label: ms === null ? "Continued" : `Continued for ${formatDuration(ms)}`,
-        At: Steer.At,
+        At: stretch.Start,
         Running: false,
-        Hidden: segmentHidden(segment),
+        Hidden: hidden,
       });
     }
   }
@@ -583,24 +604,10 @@ function steerAnswerIds(entries: ReadonlyArray<IEntryFacts>): Set<string> {
   return ids;
 }
 
-// Follows retainedAssistantReplyEntryIds.
+// Follows retainedAssistantReplyEntryIds, except that any reply a superseded attempt finished
+// before the steer keeps it, not only its last output.
 function retainedReplies(entries: ReadonlyArray<IEntryFacts>): Set<string> {
-  const ids = new Set<string>();
-  const lastOutput = new Map<string, IEntryFacts>();
-  for (const entry of entries) {
-    if (entry.Answer === "final") ids.add(entry.Id);
-    if (
-      !entry.Superseded ||
-      entry.AttemptId === null ||
-      (entry.Kind !== "assistant" && entry.Kind !== "work") ||
-      entry.Type === "system_notice" ||
-      entry.Type === "notification"
-    )
-      continue;
-    lastOutput.set(entry.AttemptId, entry);
-  }
-  for (const entry of lastOutput.values()) if (entry.Answer === "early") ids.add(entry.Id);
-  return ids;
+  return new Set(entries.flatMap((entry) => (entry.Answer === null ? [] : [entry.Id])));
 }
 
 interface IAttemptFold {
@@ -663,17 +670,12 @@ function shownEntries(
       (entry) =>
         entry.Hideable === null || (visibility === "hideSuccessful" && entry.Hideable === "other"),
     );
-  const terminal = terminalAssistantIds(entries);
   const steerAnswers = steerAnswerIds(entries);
   const retained = retainedReplies(entries);
   return entries.filter((entry) => {
     switch (entry.Kind) {
       case "assistant":
-        return (
-          steerAnswers.has(entry.Id) ||
-          retained.has(entry.Id) ||
-          (terminal.has(entry.Id) && !answering)
-        );
+        return !answering || steerAnswers.has(entry.Id) || retained.has(entry.Id);
       case "event":
         return entry.Type !== "subagent";
       case "work":
@@ -732,9 +734,7 @@ export function layoutResponse(input: IResponseInput): ILayoutRow[] {
   );
   const unfolded = new Set([...active, ...failed].filter((runId) => !running.has(runId)));
   const retained = retainedReplies(entries);
-  const folds = zen
-    ? new Map<string, IFold>()
-    : turnFolds(input, entries, unfolded, running, retained);
+  const folds = zen ? new Map<string, IFold>() : turnFolds(input, entries, unfolded, running);
   const collapsed = new Set<string>();
   for (const fold of folds.values()) {
     if (!input.Expanded(fold.Key)) for (const id of fold.Hidden) collapsed.add(id);
