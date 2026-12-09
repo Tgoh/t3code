@@ -8,7 +8,10 @@ import {
   EnvironmentId,
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2ArchivedShellSnapshot,
+  ProviderDriverKind,
+  ProviderInstanceId,
   ProviderInstanceMutation,
+  ServerProviderUpdatedPayload,
   ServerSettings,
   UsageSummary,
   UsageSummaryInput,
@@ -24,12 +27,14 @@ import {
   archivedShellEffect,
   type IWireArchivedShell,
   type IWireClientSettings,
+  type IWireServerConfig,
   type IWireServerSettings,
   type IWireUsageSummary,
   refreshProvidersEffect,
   refreshUsageRatesEffect,
   storeClientSettingsEffect,
   storedClientSettingsEffect,
+  updateProviderEffect,
   updateServerSettingsEffect,
   usageSummaryEffect,
 } from "./settings";
@@ -55,6 +60,10 @@ const decodeUsageInput = Schema.decodeUnknownSync(wireCodec(UsageSummaryInput));
 const encodeUsageJson = Schema.encodeSync(wireCodec(UsageSummary));
 const encodeUsage = (value: UsageSummary) => encodeUsageJson(value) as IWireUsageSummary;
 
+const encodeUpdatedJson = Schema.encodeSync(wireCodec(ServerProviderUpdatedPayload));
+const encodeUpdated = (value: ServerProviderUpdatedPayload) =>
+  encodeUpdatedJson(value) as { providers: IWireServerConfig["providers"] };
+
 const allowAll = { authorize: () => Effect.void };
 
 export const refreshProvidersImpl = implementation(refreshProvidersEffect, async (input) => {
@@ -71,6 +80,20 @@ export const refreshProvidersImpl = implementation(refreshProvidersEffect, async
       ),
     input.Automatic,
   );
+});
+
+export const updateProviderImpl = implementation(updateProviderEffect, async (input) => {
+  const { providers } = encodeUpdated(
+    await inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.serverUpdateProvider, {
+        provider: ProviderDriverKind.make(input.Driver),
+        instanceId: ProviderInstanceId.make(input.InstanceId),
+        ...(input.TargetVersion === null ? {} : { targetVersion: input.TargetVersion }),
+      }),
+    ),
+  );
+  return providers;
 });
 
 export const updateServerSettingsImpl = implementation(updateServerSettingsEffect, async (input) =>

@@ -1,11 +1,15 @@
+import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts";
 import {
   entity,
   type IActionGenerator,
   type IOpenGenerator,
   type ISelectorGenerator,
+  leading,
   open,
+  parallelSettled,
   resource,
   start,
+  workTag,
 } from "treflex";
 
 import { getDefaultArchivePage, type IArchivePage, loadArchived } from "./ArchivePage";
@@ -18,8 +22,19 @@ import {
   refreshProvidersEffect,
   storeClientSettingsEffect,
   storedClientSettingsEffect,
+  updateProviderEffect,
   updateServerSettingsEffect,
 } from "./Infrastructure/settings";
+import { serverError } from "./Infrastructure/serverError";
+import { toast } from "./Infrastructure/toasts";
+import {
+  isProviderUpdateActive,
+  type IProviderUpdateRun,
+  type IProviderUpdateTarget,
+  type IWireProvider,
+  oneClickUpdates,
+  providerUpdateToast,
+} from "./providerUpdates";
 import type { IWireServerConfigEvent } from "./Infrastructure/serverConfigStream";
 import { instanceBadges, modelFavoritesOf, providerOptions } from "./modelOptions";
 import { modelFavoritePatch } from "./providerSettings";
@@ -286,6 +301,73 @@ export function* writeSetting(draft: IEnvironment, write: ISettingWrite): IOpenG
   if (write.Store === "client") yield* setClientSettings(draft, write.Patch);
   else yield* updateServerSettings(draft, write.Patch);
 }
+
+function* runProviderUpdate(
+  environmentId: string,
+  target: IProviderUpdateTarget,
+  targetVersion: string | null,
+): IActionGenerator<IWireProvider[]> {
+  return yield* updateProviderEffect({
+    EnvironmentId: environmentId,
+    Driver: target.Driver,
+    InstanceId: target.InstanceId,
+    TargetVersion: targetVersion,
+  });
+}
+
+// Follows runProviderUpdate in apps/web/src/components/settings/ProviderSettingsPanel.tsx. The
+// stream shows the update's progress and result; only a refusal to start it is toasted.
+/** Updates one provider from its Settings card, to `targetVersion` or else its latest. */
+export function* updateProvider(
+  draft: IEnvironment,
+  instanceId: string,
+  targetVersion: string | null,
+): IOpenGenerator {
+  const provider = draft.Replica.Config?.providers.find(
+    (candidate) => candidate.instanceId === instanceId,
+  );
+  if (provider === undefined || isProviderUpdateActive(provider)) return;
+  const name = PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver;
+  try {
+    yield* open(
+      runProviderUpdate(
+        draft.EnvironmentId,
+        { Driver: provider.driver, InstanceId: instanceId, Name: name },
+        targetVersion,
+      ),
+    );
+  } catch (error) {
+    yield* toast({
+      Kind: "error",
+      Title: `Could not update ${name}`,
+      Description: serverError(error).message,
+    });
+  }
+}
+leading(updateProvider);
+
+// Follows useProviderUpdates in apps/web/src/components/ProviderUpdatesAction.tsx.
+/** Updates every provider with a one-click update, together, and toasts how they went. */
+export function* updateAllProviders(draft: IEnvironment): IOpenGenerator {
+  const targets = oneClickUpdates(draft.Replica.Config?.providers ?? []);
+  if (targets.length === 0) return;
+  const outcomes = yield* open(
+    parallelSettled(
+      ...targets.map((target) => runProviderUpdate(draft.EnvironmentId, target, null)),
+    ),
+  );
+  const runs = outcomes.map((outcome, index): IProviderUpdateRun => {
+    const target = targets[index]!;
+    return outcome.ok
+      ? { ...target, Providers: outcome.value }
+      : { ...target, Error: serverError(outcome.error).message };
+  });
+  const view = providerUpdateToast(runs, draft.Label || "This machine");
+  if (view !== null) yield* toast(view);
+}
+leading(updateAllProviders);
+export const UpdatingProviders = workTag("Environment/UpdatingProviders");
+UpdatingProviders.mark(updateProvider, updateAllProviders);
 
 // Follows the automatic refresh in apps/web/src/components/usage/UsagePage.tsx, which runs when
 // the limits show and skips an environment refreshed in the last five minutes.

@@ -29,6 +29,12 @@ import { arrowStep, stepHighlight } from "./listNavigation";
 import type { IInstanceBadge } from "./modelOptions";
 import { RemoveProjectDialog } from "./ProjectFolder";
 import {
+  ProviderAdvisoryMark,
+  ProviderVersionDetail,
+  UpdateAllProvidersButton,
+} from "./ProviderUpdateViews";
+import { hasVersionDetail, providerVersionLabel } from "./providerUpdates";
+import {
   allBuiltInHidden,
   bulkHiddenPatch,
   filterModels,
@@ -638,6 +644,8 @@ function ProvidersPage() {
       instance?.displayName?.trim() || getProviderClient(row.Driver)?.label || row.Driver;
     return { Name: name, Initials: providerInstanceInitials(name), Accent: accent };
   };
+  const wireProvider = (row: IProviderRow) =>
+    config()?.providers.find((provider) => provider.instanceId === row.InstanceId);
   const [modelFilter, setModelFilter] = createSignal("");
   const modelCount = (row: IProviderRow) => {
     const favorites = row.Models.filter((model) => model.Favorite).length;
@@ -652,7 +660,7 @@ function ProvidersPage() {
     <Show when={config()} fallback={<p class={loading}>Loading providers…</p>}>
       {(held) => (
         <>
-          <SettingsSection title="Providers" plain>
+          <SettingsSection title="Providers" plain action={<UpdateAllProvidersButton />}>
             <div class="grid grid-cols-[17rem_minmax(0,1fr)] items-start gap-4 max-md:grid-cols-[minmax(0,1fr)]">
               <ul class="m-0 list-none rounded-xl border border-border/60 p-1">
                 <For each={rows()} keyed={(row) => row.InstanceId}>
@@ -674,6 +682,9 @@ function ProvidersPage() {
                             {row().Name}
                             <Show when={row().Version}>
                               {(version) => <code class={monoNote}>v{version()}</code>}
+                            </Show>
+                            <Show when={wireProvider(row())}>
+                              {(provider) => <ProviderAdvisoryMark provider={provider()} />}
                             </Show>
                           </span>
                           <span class={headline}>
@@ -712,6 +723,24 @@ function ProvidersPage() {
                             </>
                           }
                         />
+                        <Show when={wireProvider(row())}>
+                          {(provider) => (
+                            <SettingsRowFrame
+                              title="Version"
+                              control={
+                                <code class={monoNote}>
+                                  {providerVersionLabel(provider().version) ?? "Unknown"}
+                                </code>
+                              }
+                            >
+                              <Show when={hasVersionDetail(provider())}>
+                                <div class="pb-3.5">
+                                  <ProviderVersionDetail provider={provider()} name={row().Name} />
+                                </div>
+                              </Show>
+                            </SettingsRowFrame>
+                          )}
+                        </Show>
                         <SettingsRowFrame
                           title="Display name"
                           control={<span class={mutedValue}>{row().Name}</span>}

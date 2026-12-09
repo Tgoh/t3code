@@ -1,5 +1,6 @@
 import Environment from "./Environment";
 import { Settings } from "./icons";
+import { ProviderUpdatePill, UpdateProvidersButton } from "./ProviderUpdateViews";
 import {
   SidebarFooter as Footer,
   SidebarMenu,
@@ -13,6 +14,12 @@ export function SidebarFooter() {
   const sidebar = useSidebarSheet();
   return (
     <Footer>
+      <ProviderUpdatePill
+        onOpen={() => {
+          sidebar.setOpen(false);
+          void environment.openView({ Kind: "settings", Page: "providers" });
+        }}
+      />
       <SidebarMenu layout="row">
         <SidebarMenuItem class="shrink-0">
           <SidebarMenuButton
@@ -29,6 +36,7 @@ export function SidebarFooter() {
             <Settings />
           </SidebarMenuButton>
         </SidebarMenuItem>
+        <UpdateProvidersButton />
       </SidebarMenu>
     </Footer>
   );

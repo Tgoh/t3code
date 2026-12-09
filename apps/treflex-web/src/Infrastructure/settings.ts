@@ -32,6 +32,20 @@ export const refreshProvidersEffect = defineEffect<IRefreshProvidersEffect, void
   "refreshProviders",
 );
 
+interface IUpdateProviderEffect extends IEffect {
+  Type: "updateProvider";
+  EnvironmentId: string;
+  Driver: string;
+  InstanceId: string;
+  TargetVersion: string | null;
+}
+
+/** Answers once the update has finished, with every provider's status. */
+export const updateProviderEffect = defineEffect<
+  IUpdateProviderEffect,
+  IWireServerConfig["providers"]
+>("updateProvider");
+
 interface IUpdateServerSettingsEffect extends IEffect {
   Type: "updateServerSettings";
   EnvironmentId: string;

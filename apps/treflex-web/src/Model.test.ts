@@ -87,6 +87,8 @@ import {
   chooseNotificationMode,
   openView,
   toggleModelFavorite,
+  updateAllProviders,
+  updateProvider,
   updateServerSettings,
   writeSetting,
 } from "./Settings";
@@ -6485,6 +6487,84 @@ describe("settings and usage", () => {
       payload: { sources: [] },
     });
     expect(held()).toBeUndefined();
+  });
+
+  it("Update all updates each one-click provider together, toasts the outcome, and leaves the rest to the stream", async () => {
+    const behind = (driver: string, command: string) =>
+      wireProvider(driver, [], {
+        versionAdvisory: {
+          status: "behind_latest",
+          currentVersion: "1.0.0",
+          latestVersion: "1.1.0",
+          updateCommand: command,
+          canUpdate: true,
+          checkedAt: null,
+          message: null,
+        },
+      });
+    const finished = (driver: string, status: string) =>
+      wireProvider(driver, [], {
+        updateState: { status, startedAt: null, finishedAt: null, message: null, output: null },
+      });
+    const sent: unknown[] = [];
+    const server = await connect(undefined, null, {
+      updateProvider: (effect: { Driver: string; InstanceId: string; TargetVersion: unknown }) => {
+        sent.push({ ...effect });
+        if (effect.Driver === "claudeAgent") throw serverFailure("npm exited 1");
+        return [finished("codex", "succeeded")];
+      },
+    });
+    await server.sendConfig(
+      configSnapshot([behind("codex", "npm i codex"), behind("claudeAgent", "npm i claude")]),
+    );
+    const held = server.environment().Replica.Config?.providers;
+    await server.runtime.dispatch(updateAllProviders, server.envId());
+    expect(sent).toEqual([
+      expect.objectContaining({ Driver: "codex", InstanceId: "codex", TargetVersion: null }),
+      expect.objectContaining({ Driver: "claudeAgent", InstanceId: "claudeAgent" }),
+    ]);
+    expect(server.takeToasts()).toEqual([
+      {
+        Kind: "error",
+        Title: "1 of 2 provider updates failed",
+        Description: "Test · Claude: npm exited 1",
+      },
+    ]);
+    expect(server.environment().Replica.Config?.providers).toBe(held);
+  });
+
+  it("a provider's own update sends its target version, toasts a refusal, and skips one already running", async () => {
+    const sent: unknown[] = [];
+    const server = await connect(undefined, null, {
+      updateProvider: (effect: { InstanceId: string; TargetVersion: unknown }) => {
+        sent.push({ InstanceId: effect.InstanceId, TargetVersion: effect.TargetVersion });
+        throw serverFailure("Updates are managed by your organization.");
+      },
+    });
+    await server.sendConfig(
+      configSnapshot([
+        wireProvider("codex", []),
+        wireProvider("claudeAgent", [], {
+          updateState: {
+            status: "running",
+            startedAt: null,
+            finishedAt: null,
+            message: null,
+            output: null,
+          },
+        }),
+      ]),
+    );
+    await server.runtime.dispatch(updateProvider, server.envId(), "codex", "1.0.5");
+    await server.runtime.dispatch(updateProvider, server.envId(), "claudeAgent", null);
+    expect(sent).toEqual([{ InstanceId: "codex", TargetVersion: "1.0.5" }]);
+    expect(server.takeToasts()).toEqual([
+      {
+        Kind: "error",
+        Title: "Could not update Codex",
+        Description: "Updates are managed by your organization.",
+      },
+    ]);
   });
 
   it("the header's limits refresh asks the server to re-probe, and leaves the result to the stream", async () => {

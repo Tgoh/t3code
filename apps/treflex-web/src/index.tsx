@@ -16,6 +16,7 @@ import {
   refreshUsageRatesImpl,
   storeClientSettingsImpl,
   storedClientSettingsImpl,
+  updateProviderImpl,
   updateServerSettingsImpl,
   usageSummaryImpl,
 } from "./Infrastructure/settingsImpl";
@@ -171,6 +172,7 @@ runtime.registerImplementation(writeAddressImpl);
 runtime.registerResourceType("addressHistory", addressHistory);
 runtime.registerImplementation(refreshProvidersImpl);
 runtime.registerImplementation(updateServerSettingsImpl);
+runtime.registerImplementation(updateProviderImpl);
 runtime.registerImplementation(storedClientSettingsImpl);
 runtime.registerImplementation(storeClientSettingsImpl);
 runtime.registerResourceType("threadNotifier", threadNotifier);
