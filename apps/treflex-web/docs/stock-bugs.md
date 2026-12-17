@@ -37,6 +37,14 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** reproduced on 2026-11-22: the Notes Main thread's turn finished at 18:35, and the 18:40 and 18:43 restarts lost its 19:30 compaction. Upstream has an open fix by a maintainer, pingdotgg/t3code#27926 (issue #27915). Its commits apply to current main with test-file conflicts only, but its ProjectionStore candidate test asserts a row order the query doesn't guarantee, and failed until switched to `sameDeepMembers`.
 - **Treflex:** the server is stock's, so affected until #27926 lands and a sync brings it in.
 
+## Server: a paired browser is signed out 30 days after pairing, however much it's used
+
+- **Where:** `createBrowserSession` in `apps/server/src/auth/EnvironmentAuth.ts`, and the `session` handler in `apps/server/src/auth/http.ts`.
+- **What goes wrong:** the session row, its token and its cookie all expire 30 days after pairing, and nothing moves them. Native devices and peer links renew, and `docs/user/remote-access.md` says any device stays signed in while it's used.
+- **Status:** reproduced: a phone in daily use, paired on 2026-11-16, was signed out on 2026-12-16 at the minute it had paired. Fixed on this fork: `GET /api/auth/session` renews the session and its cookie.
+- **Stock web:** asks for the session only as a page loads, so a stock page left open for 30 days without a reload is still signed out.
+- **Treflex:** was affected. It also repeats the check while a page stays open (`Infrastructure/sessionRenewal.ts`).
+
 ## Thread details: a failed Open in editor shows nothing
 
 - **Where:** `apps/web/src/components/chat/OpenInPicker.tsx`, `openInEditor`. It runs `shellEnvironment.openInEditor` through `useAtomCommand`, which only logs a failure to the console (`runAtomCommand` in `packages/client-runtime/src/state/runtime.ts`).

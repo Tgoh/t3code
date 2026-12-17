@@ -71,6 +71,7 @@ import {
 } from "./Infrastructure/draftMemory";
 import { rememberedModelsImpl, rememberModelImpl } from "./Infrastructure/modelMemory";
 import { registerServiceWorker } from "./Infrastructure/serviceWorker";
+import { keepSessionRenewed } from "./Infrastructure/sessionRenewal";
 import { keybindingsWarning } from "./Infrastructure/keybindingsWarning";
 import { pairFromUrl } from "./Infrastructure/pairing";
 import { projectClones } from "./Infrastructure/projectClones";
@@ -201,6 +202,7 @@ document.documentElement.dataset.theme = resolveScheme(
 void runtime.dispatch(load, "Root");
 openExternalLinksInSafari();
 registerServiceWorker();
+keepSessionRenewed();
 
 render(
   () => (
