@@ -81,6 +81,7 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
 
 ## Server
 
+- **Browser pairings renew while used** (Tam, 2026-12-17; ahead of the 0.4 hold, off `treflex-main`). A browser's session ends a fixed 30 days after pairing, however often it's used, so Tam's phone was signed out mid-use. Native devices and peer links already renew. Move the session and its cookie 30 days out on use, at most once a day; an idle or revoked session still ends.
 - **A usage tool for agents.** No MCP tool exposes usage limits, so a thread can't check headroom before large work. Add a read-only tool that returns the snapshot the usage ring shows: per provider, each window's percent used and reset time. Keep the handler thin over the existing usage service, with its type in `packages/contracts`. Upstream's rule that what a user can see an agent can reach makes it a candidate upstream PR; Tam decides whether to raise one.
 
 ## Lint
