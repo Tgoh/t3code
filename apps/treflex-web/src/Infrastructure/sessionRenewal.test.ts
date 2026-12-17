@@ -10,7 +10,7 @@ afterEach(() => {
 });
 
 function openPage() {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: 0 });
   const page = Object.assign(new EventTarget(), { visibilityState: "visible" });
   const fetch = vi.fn(async (_path: string) => new Response("{}"));
   vi.stubGlobal("document", page);
@@ -39,7 +39,7 @@ it("checks as a suspended app comes back, and again after a check that failed", 
   expect(fetch).not.toHaveBeenCalled();
 
   // The clock moves on while a suspended page runs no timers.
-  vi.setSystemTime(Date.now() + 20 * HOUR);
+  vi.setSystemTime(20 * HOUR);
   await show("hidden");
   expect(fetch).not.toHaveBeenCalled();
   fetch.mockRejectedValueOnce(new TypeError("offline"));
