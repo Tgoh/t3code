@@ -45,6 +45,15 @@ call. Only an unexpired, unrevoked row moves, so an idle link still ends after
 30 days and a revoke is final. Other MCP clients keep the fixed 30 days their
 token carries.
 
+A paired browser's session also renews in place, at most once a day, when the
+browser checks it with `GET /api/auth/session`. The row, the token and the
+cookie each hold the deadline, so all three move together. The token's own
+expiry decides when a renewal is due: after a lost response the row has moved
+but the browser still holds the old cookie, and the next check replaces it.
+Only an HTTP response can set a cookie, so a page that stays open must repeat
+the check; its socket alone doesn't renew it. The desktop app's cookie and the
+reusable dev cookie don't renew.
+
 ### Guest links are not sessions
 
 A [guest link](../user/guest-links.md) gives one browser read access to one

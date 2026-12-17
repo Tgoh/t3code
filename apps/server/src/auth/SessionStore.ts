@@ -433,6 +433,17 @@ export class SessionStore extends Context.Service<
       IssuedSession,
       SessionCredentialError | ServerAuthInvalidCredentialError | ServerAuthInternalError
     >;
+    /**
+     * Moves a paired browser's session out to its full lifetime and reissues its token to match,
+     * once the token is `step` short of it. None when it isn't, or the session doesn't renew.
+     */
+    readonly renewBrowserSession: (
+      token: string,
+      step: Duration.Duration,
+    ) => Effect.Effect<
+      Option.Option<{ readonly token: string; readonly expiresAt: DateTime.Utc }>,
+      SessionCredentialError
+    >;
     readonly verify: (token: string) => Effect.Effect<VerifiedSession, SessionCredentialError>;
     /**
      * Moves a live session's expiry to `expiresAt` unless it is already within `step` of it, and
@@ -1045,6 +1056,42 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const renewBrowserSession: SessionStore["Service"]["renewBrowserSession"] = Effect.fn(
+    "SessionStore.renewBrowserSession",
+  )(function* (token, step) {
+    const session = yield* verify(token);
+    const now = yield* DateTime.now;
+    const fullLifetime = DateTime.add(now, {
+      milliseconds: Duration.toMillis(DEFAULT_SESSION_TTL),
+    });
+    // The token's expiry, not the row's: a browser that lost a renewal's response still holds
+    // the old token while the row has already moved.
+    if (
+      session.method !== "browser-session-cookie" ||
+      session.subject === "desktop-bootstrap" ||
+      session.expiresAt === undefined ||
+      DateTime.isGreaterThan(
+        session.expiresAt,
+        DateTime.subtract(fullLifetime, { milliseconds: Duration.toMillis(step) }),
+      )
+    ) {
+      return Option.none();
+    }
+    const claims = yield* decodeSessionClaims(base64UrlDecodeUtf8(token.split(".")[0] ?? "")).pipe(
+      Effect.mapError((cause) => new InvalidSessionTokenPayloadError({ cause })),
+    );
+    const expiresAt = yield* extend(session.sessionId, fullLifetime, step);
+    if (Option.isNone(expiresAt)) return Option.none();
+    return Option.some({
+      token: yield* signClaims({
+        ...claims,
+        iat: now.epochMilliseconds,
+        exp: expiresAt.value.epochMilliseconds,
+      }),
+      expiresAt: expiresAt.value,
+    });
+  });
+
   const encodeWsClaims = Schema.encodeEffect(Schema.fromJsonString(WebSocketClaims));
   const issueWebSocketToken: SessionStore["Service"]["issueWebSocketToken"] = Effect.fn(
     "SessionStore.issueWebSocketToken",
@@ -1343,6 +1390,7 @@ const make = Effect.gen(function* () {
     legacyCookieName,
     issue,
     renew,
+    renewBrowserSession,
     extend,
     verify,
     issueWebSocketToken,

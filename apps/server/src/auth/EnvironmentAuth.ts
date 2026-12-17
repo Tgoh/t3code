@@ -88,6 +88,7 @@ const MCP_CLIENT_SESSION_TTL = Duration.days(30);
 // A peer link's session moves back out to its full lifetime when a call finds it this far
 // short, so a used link never expires and a busy one writes at most once per step.
 const PEER_LINK_RENEWAL_STEP = Duration.days(1);
+const BROWSER_SESSION_RENEWAL_STEP = Duration.days(1);
 
 // A device pairing with its DPoP key renews the session itself, so the token can be short and
 // the device stays signed in while used. One idle for the whole window pairs again.
@@ -511,6 +512,13 @@ export class EnvironmentAuth extends Context.Service<
         readonly expireNormalCookie?: boolean;
       },
       ServerAuthInvalidCredentialError | ServerAuthInternalError
+    >;
+    /** A fresh cookie token for a browser still using its session, or None when none is due. */
+    readonly renewBrowserSession: (
+      sessionToken: string,
+    ) => Effect.Effect<
+      Option.Option<{ readonly token: string; readonly expiresAt: DateTime.Utc }>,
+      ServerAuthInternalError
     >;
     readonly exchangeBootstrapCredentialForAccessToken: (
       credential: string,
@@ -997,6 +1005,13 @@ export const make = Effect.gen(function* () {
       sessionToken: session.token,
     } satisfies BootstrapExchangeResult;
   });
+
+  const renewBrowserSession: EnvironmentAuth["Service"]["renewBrowserSession"] = (sessionToken) =>
+    sessions.renewBrowserSession(sessionToken, BROWSER_SESSION_RENEWAL_STEP).pipe(
+      Effect.catchIf(SessionStore.isSessionCredentialInvalidError, () => Effect.succeedNone),
+      Effect.mapError((cause) => new ServerAuthSessionCredentialValidationError({ cause })),
+      Effect.withSpan("EnvironmentAuth.renewBrowserSession"),
+    );
 
   type ResolvedBootstrapGrant = Pick<
     PairingGrantStore.BootstrapGrant,
@@ -1696,6 +1711,7 @@ export const make = Effect.gen(function* () {
     createBrowserSession,
     exchangeBootstrapCredentialForAccessToken,
     renewAccessToken,
+    renewBrowserSession,
     createPairingLink,
     issueConnectCredential,
     approveConnectDevice,

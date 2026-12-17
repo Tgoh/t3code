@@ -9,6 +9,7 @@ import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -588,6 +589,64 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         // Renewed links still end 30 days after their last use.
         yield* TestClock.adjust("30 days");
         expect(yield* use(used)).toBe("refused");
+      }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
+    );
+
+    it.effect("renews only a paired browser's session, in place, and never one revoked", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const day = 24 * 60 * 60 * 1000;
+        const pairedAt = (yield* DateTime.now).epochMilliseconds;
+        const listed = (sessionId: string) =>
+          serverAuth
+            .listSessions()
+            .pipe(Effect.map((active) => active.filter((entry) => entry.sessionId === sessionId)));
+
+        const pairing = yield* serverAuth.issuePairingCredential({
+          scopes: ["orchestration:read"],
+        });
+        const browser = yield* serverAuth.createBrowserSession(pairing.credential, requestMetadata);
+        const before = yield* sessions.verify(browser.sessionToken);
+        const others = [
+          yield* sessions.issue({ subject: "desktop-bootstrap" }),
+          yield* serverAuth.issueSession({ label: "CLI" }),
+          yield* serverAuth.issueMcpClientSession({
+            label: "ChatGPT",
+            access: "auto",
+            peerLink: false,
+            client: requestMetadata,
+          }),
+          yield* sessions.issue({
+            subject: "one-time-token",
+            method: "dpop-access-token",
+            proofKeyThumbprint: makeDpopKey().thumbprint,
+          }),
+        ];
+
+        yield* TestClock.adjust("20 days");
+        for (const other of others) {
+          expect(Option.isNone(yield* serverAuth.renewBrowserSession(other.token))).toBe(true);
+          expect((yield* listed(other.sessionId))[0]?.expiresAt.epochMilliseconds).toBe(
+            pairedAt + 30 * day,
+          );
+        }
+
+        const renewed = Option.getOrThrow(
+          yield* serverAuth.renewBrowserSession(browser.sessionToken),
+        );
+        const after = yield* sessions.verify(renewed.token);
+        expect(after.sessionId).toBe(before.sessionId);
+        expect(after.scopes).toEqual(before.scopes);
+        expect(after.subject).toBe(before.subject);
+        const rows = yield* listed(before.sessionId);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]?.expiresAt.epochMilliseconds).toBe(pairedAt + 50 * day);
+
+        yield* TestClock.adjust("2 days");
+        expect(yield* serverAuth.revokeSession(before.sessionId)).toBe(true);
+        expect(Option.isNone(yield* serverAuth.renewBrowserSession(renewed.token))).toBe(true);
+        expect(yield* listed(before.sessionId)).toEqual([]);
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
     );
 

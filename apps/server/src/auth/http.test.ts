@@ -7,6 +7,7 @@ import {
   EnvironmentHttpApi,
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -14,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 import * as Etag from "effect/http/Etag";
 import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
@@ -171,6 +173,123 @@ it.effect("sets the selected browser session cookies through the HTTP route", ()
         Effect.promise(() => Promise.all([environmentA.dispose(), environmentB.dispose()])),
     );
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+it.effect("renews a browser's cookie while it is used, at most once a day", () =>
+  Effect.gen(function* () {
+    const unusedSecretStore = ServerSecretStore.ServerSecretStore.of({
+      get: () => Effect.succeedNone,
+      set: () => Effect.void,
+      create: () => Effect.void,
+      getOrCreateRandom: () => Effect.die("Not used by these routes."),
+      remove: () => Effect.void,
+    });
+    const requestContext = Context.make(
+      SecureRandom.SecureRandom,
+      yield* SecureRandom.SecureRandom,
+    ).pipe(
+      Context.add(ServerSecretStore.ServerSecretStore, unusedSecretStore),
+      Context.add(Clock.Clock, yield* Clock.Clock),
+    );
+    const environment = yield* Effect.acquireRelease(
+      Effect.sync(() => HttpRouter.toWebHandler(layerRoutes, { disableLogger: true })),
+      ({ dispose }) => Effect.promise(dispose),
+    );
+    const send = (request: Request) =>
+      Effect.promise(() => environment.handler(request, requestContext));
+    const sessionCookie = (response: Response) =>
+      response.headers.getSetCookie().find((cookie) => cookie.startsWith("t3_session_"));
+    const cookiePair = (cookie: string | undefined) => cookie?.split(";", 1)[0] ?? "";
+    const cookieExpiry = (cookie: string | undefined) =>
+      DateTime.makeUnsafe(/Expires=([^;]+)/.exec(cookie ?? "")?.[1] ?? "").epochMilliseconds;
+    const check = (cookie: string, headers?: Record<string, string>) =>
+      Effect.gen(function* () {
+        const response = yield* send(
+          new Request("http://127.0.0.1/api/auth/session", { headers: { cookie, ...headers } }),
+        );
+        const body = (yield* Effect.promise(() => response.json())) as {
+          readonly authenticated: boolean;
+          readonly expiresAt?: string;
+        };
+        return { response, body, renewed: sessionCookie(response) };
+      });
+
+    const devResponse = yield* send(
+      postJson("/api/auth/browser-session", { credential: DEV_TOKEN }),
+    );
+    const devCookie = cookiePair(
+      devResponse.headers.getSetCookie().find((cookie) => cookie.startsWith("t3_dev_session_")),
+    );
+    const pair = Effect.gen(function* () {
+      const pairing = yield* send(
+        postJson(
+          "/api/auth/pairing-token",
+          { scopes: ["orchestration:read"] },
+          { cookie: devCookie },
+        ),
+      );
+      const { credential } = (yield* Effect.promise(() => pairing.json())) as {
+        credential: string;
+      };
+      return cookiePair(
+        sessionCookie(yield* send(postJson("/api/auth/browser-session", { credential }))),
+      );
+    });
+    const paired = yield* pair;
+    const idle = yield* pair;
+
+    yield* TestClock.adjust("23 hours");
+    const withinStep = yield* check(paired);
+    expect(withinStep.body.authenticated).toBe(true);
+    expect(withinStep.renewed).toBeUndefined();
+
+    // Day 20. Neither another origin, a header credential nor the dev cookie renews.
+    yield* TestClock.setTime(20 * DAY_MS);
+    const foreign = yield* check(paired, { origin: "http://127.0.0.1:8080" });
+    expect(foreign.body.authenticated).toBe(false);
+    expect(foreign.renewed).toBeUndefined();
+    const bearer = yield* check("", { authorization: `Bearer ${paired.split("=")[1]}` });
+    expect(bearer.body.authenticated).toBe(true);
+    expect(bearer.renewed).toBeUndefined();
+    expect((yield* check(devCookie)).response.headers.getSetCookie()).toEqual([]);
+
+    const [first, second] = yield* Effect.all([check(paired), check(paired)], {
+      concurrency: "unbounded",
+    });
+    for (const { response, body, renewed } of [first, second]) {
+      expect(cookiePair(renewed)).not.toBe(paired);
+      expect(renewed).toContain("HttpOnly");
+      expect(cookieExpiry(renewed)).toBe(50 * DAY_MS);
+      expect(DateTime.makeUnsafe(body.expiresAt ?? "").epochMilliseconds).toBe(50 * DAY_MS);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    }
+
+    // The renewed cookie rests for a day. A browser that lost that response still holds the
+    // old one, and gets a cookie for the deadline the session already has.
+    yield* TestClock.adjust("1 hour");
+    expect((yield* check(cookiePair(first.renewed))).renewed).toBeUndefined();
+    const lostResponse = yield* check(paired);
+    expect(cookieExpiry(lostResponse.renewed)).toBe(50 * DAY_MS);
+
+    // Day 40: past the deadline the pairing set.
+    yield* TestClock.setTime(40 * DAY_MS);
+    const later = yield* check(cookiePair(first.renewed));
+    expect(later.body.authenticated).toBe(true);
+    expect(cookieExpiry(later.renewed)).toBe(70 * DAY_MS);
+    for (const expired of [paired, idle]) {
+      const refused = yield* check(expired);
+      expect(refused.body.authenticated).toBe(false);
+      expect(refused.renewed).toBeUndefined();
+    }
+
+    // Unused since, it ends at the deadline the last use set.
+    yield* TestClock.setTime(70 * DAY_MS);
+    const lapsed = yield* check(cookiePair(later.renewed));
+    expect(lapsed.body.authenticated).toBe(false);
+    expect(lapsed.renewed).toBeUndefined();
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
 it.effect.each(["DPoP", "dpop"])("challenges a refused %s request with DPoP", (scheme) =>

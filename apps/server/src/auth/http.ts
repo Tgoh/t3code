@@ -303,6 +303,18 @@ export const layer = HttpApiBuilder.group(
               sessions.cookieName,
               sessions.legacyCookieName,
             );
+            const renewed =
+              result.authenticated &&
+              credential &&
+              EnvironmentAuth.isBrowserCookieCredential(credential.source)
+                ? yield* serverAuth.renewBrowserSession(credential.token)
+                : Option.none();
+            if (Option.isSome(renewed)) {
+              const { token, expiresAt } = renewed.value;
+              yield* appendSessionCookie(request, sessions.cookieName, token, expiresAt);
+              yield* appendCredentialResponseHeaders;
+              return { ...result, expiresAt };
+            }
             if (
               credential?.source === "legacy-cookie" &&
               result.authenticated &&
