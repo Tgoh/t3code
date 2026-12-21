@@ -45,6 +45,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Stock web:** asks for the session only as a page loads, so a stock page left open for 30 days without a reload is still signed out.
 - **Treflex:** was affected. It also repeats the check while a page stays open (`Infrastructure/sessionRenewal.ts`).
 
+## Server: an approved MCP client is cut off 30 days after approval, however much it's used
+
+- **Where:** `issueMcpClientSession` and `authenticateMcpClient` in `apps/server/src/auth/EnvironmentAuth.ts`, and `verify` in `apps/server/src/auth/SessionStore.ts`.
+- **What goes wrong:** only a peer link's session renews on use. Any other MCP client, such as Claude Code's connection, holds a bearer token in its own config whose signed `exp` ends it 30 days after approval, and it has to be approved again.
+- **Status:** found by reading the code on 2026-12-21, from Tam's token issued on 2026-11-22. Fixed on this fork: every MCP client's session row holds its deadline and renews on use, tokens issued before the fix included.
+- **Treflex:** the server is stock's, so it was affected.
+
 ## Thread details: a failed Open in editor shows nothing
 
 - **Where:** `apps/web/src/components/chat/OpenInPicker.tsx`, `openInEditor`. It runs `shellEnvironment.openInEditor` through `useAtomCommand`, which only logs a failure to the console (`runAtomCommand` in `packages/client-runtime/src/state/runtime.ts`).

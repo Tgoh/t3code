@@ -37,13 +37,15 @@ per device for its whole renewal window, and one revoke ends it. T3 Connect,
 CLI and desktop sessions never renew, so unlinking Connect or rotating
 their credential still cuts a device off.
 
-A [peer link](remote.md#peer-links)'s session renews on use instead: its
-bearer token is never reissued, so the session row alone holds its deadline and
-the token's own expiry is ignored. Authenticating a call from it moves the
-row 30 days out, at most once a day so a busy link does not write on every
-call. Only an unexpired, unrevoked row moves, so an idle link still ends after
-30 days and a revoke is final. Other MCP clients keep the fixed 30 days their
-token carries.
+An MCP client's session, a [peer link](remote.md#peer-links)'s included, renews
+on use instead: its bearer token sits in the client's own config and is never
+reissued, so the session row alone holds its deadline and the token's own
+expiry is ignored. `SessionStore.verify` recognises these tokens by their signed
+`mcp-client` subject and bearer method, which also covers tokens issued before
+they renewed. Authenticating a call from one moves the row 30 days out, at most
+once a day so a busy client does not write on every call. Only an unexpired,
+unrevoked row moves, so an idle client still ends after 30 days and a revoke is
+final.
 
 A paired browser's session also renews in place, at most once a day, when the
 browser checks it with `GET /api/auth/session`. The row, the token and the

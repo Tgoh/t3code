@@ -499,6 +499,7 @@ export class SessionStore extends Context.Service<
   }
 >()("t3/auth/SessionStore") {}
 
+export const MCP_CLIENT_SUBJECT = "mcp-client";
 const SIGNING_SECRET_NAME = "server-signing-key";
 const DEFAULT_SESSION_TTL = Duration.days(30);
 const DEFAULT_WEBSOCKET_TOKEN_TTL = Duration.minutes(5);
@@ -893,9 +894,12 @@ const make = Effect.gen(function* () {
           expirationClaim: claims.exp,
         });
       }
-      // A peer link's session renews while it is used and its token is never
-      // reissued, so the session row holds its deadline, not the token.
-      const rowHoldsDeadline = claims.plk === 1;
+      // An MCP client's session renews while it is used and its token is never reissued, so
+      // the session row holds its deadline, not the token. Tokens issued before that carry no
+      // `plk`, so the signed subject and method identify them.
+      const rowHoldsDeadline =
+        claims.plk === 1 ||
+        (claims.sub === MCP_CLIENT_SUBJECT && claims.method === "bearer-access-token");
       if (!rowHoldsDeadline && claims.exp <= observedAt.epochMilliseconds) {
         return yield* new SessionTokenExpiredError({
           sessionId: claims.sid,

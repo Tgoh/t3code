@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -530,9 +531,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
     );
 
-    it.effect("renews a peer link's session while it is used, and no other MCP client's", () =>
+    it.effect("renews every MCP client's session while it is used, and no other bearer's", () =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
         const day = 24 * 60 * 60 * 1000;
         const issue = (peerLink: boolean) =>
           serverAuth.issueMcpClientSession({
@@ -559,36 +561,53 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
               ),
             );
         const issuedAt = (yield* DateTime.now).epochMilliseconds;
-        const used = yield* issue(true);
-        const idle = yield* issue(true);
-        const revoked = yield* issue(true);
-        const outside = yield* issue(false);
+        const link = yield* issue(true);
+        const client = yield* issue(false);
+        const idle = yield* issue(false);
+        const revoked = yield* issue(false);
+        const desktop = yield* sessions.issue({
+          subject: "desktop-bootstrap",
+          method: "bearer-access-token",
+        });
 
         // Within a day of its full lifetime, a call leaves the session row alone.
         yield* TestClock.adjust("12 hours");
-        expect(yield* use(used)).toBe(issuedAt + 30 * day);
-        expect(yield* listedExpiry(used)).toBe(issuedAt + 30 * day);
+        expect(yield* use(link)).toBe(issuedAt + 30 * day);
+        expect(yield* listedExpiry(link)).toBe(issuedAt + 30 * day);
+        expect(yield* use(client)).toBeNull();
+        expect(yield* listedExpiry(client)).toBe(issuedAt + 30 * day);
 
         yield* TestClock.adjust("468 hours");
-        expect(yield* use(used)).toBe(issuedAt + 50 * day);
-        expect(yield* listedExpiry(used)).toBe(issuedAt + 50 * day);
-        expect(yield* use(outside)).toBeNull();
-        expect(yield* listedExpiry(outside)).toBe(issuedAt + 30 * day);
+        expect(yield* use(link)).toBe(issuedAt + 50 * day);
+        expect(yield* listedExpiry(link)).toBe(issuedAt + 50 * day);
+        expect(yield* use(client)).toBeNull();
+        expect(yield* listedExpiry(client)).toBe(issuedAt + 50 * day);
         expect(yield* serverAuth.revokeSession(revoked.sessionId)).toBe(true);
         expect(yield* use(revoked)).toBe("refused");
+        yield* sessions.extend(
+          desktop.sessionId,
+          DateTime.add(yield* DateTime.now, { days: 30 }),
+          Duration.days(1),
+        );
 
-        // Day 40: past the token's own 30 days, so only the renewal keeps the used link.
+        // Day 40: past every token's signed `exp`, so only a renewed row keeps an MCP client,
+        // including one whose token predates renewal. Other bearers still end at their `exp`.
         yield* TestClock.adjust("20 days");
-        expect(yield* use(used)).toBe(issuedAt + 70 * day);
+        expect(yield* use(link)).toBe(issuedAt + 70 * day);
+        expect(yield* use(client)).toBeNull();
+        expect(yield* listedExpiry(client)).toBe(issuedAt + 70 * day);
         expect(yield* use(idle)).toBe("refused");
-        expect(yield* use(outside)).toBe("refused");
         expect(yield* use(revoked)).toBe("refused");
         expect(yield* listedExpiry(idle)).toBeUndefined();
         expect(yield* listedExpiry(revoked)).toBeUndefined();
+        expect((yield* Effect.flip(sessions.verify(desktop.token)))._tag).toBe(
+          "SessionTokenExpiredError",
+        );
 
-        // Renewed links still end 30 days after their last use.
+        // Renewed clients still end 30 days after their last use.
         yield* TestClock.adjust("30 days");
-        expect(yield* use(used)).toBe("refused");
+        expect(yield* use(link)).toBe("refused");
+        expect(yield* use(client)).toBe("refused");
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
     );
 
