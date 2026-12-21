@@ -82,7 +82,6 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
 ## Server
 
 - **A usage tool for agents.** No MCP tool exposes usage limits, so a thread can't check headroom before large work. Add a read-only tool that returns the snapshot the usage ring shows: per provider, each window's percent used and reset time. Keep the handler thin over the existing usage service, with its type in `packages/contracts`. Upstream's rule that what a user can see an agent can reach makes it a candidate upstream PR; Tam decides whether to raise one.
-- **MCP client sessions renew while used.** **In progress** on `treflex/mcp-client-renewal`. An approved MCP client's session (subject `mcp-client`) has a fixed 30-day life, and its signed `exp` is enforced, so Claude Code's `t3` connection stops working after a month. Renew it like a peer link: the session row holds the deadline and each use moves it out at most once a day, covering tokens already issued.
 
 ## Lint
 
