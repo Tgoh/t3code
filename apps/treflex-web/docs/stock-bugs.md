@@ -50,6 +50,7 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Where:** `issueMcpClientSession` and `authenticateMcpClient` in `apps/server/src/auth/EnvironmentAuth.ts`, and `verify` in `apps/server/src/auth/SessionStore.ts`.
 - **What goes wrong:** only a peer link's session renews on use. Any other MCP client, such as Claude Code's connection, holds a bearer token in its own config whose signed `exp` ends it 30 days after approval, and it has to be approved again.
 - **Status:** found by reading the code on 2026-12-21, from Tam's token issued on 2026-11-22. Fixed on this fork: every MCP client's session row holds its deadline and renews on use, tokens issued before the fix included.
+- **Client side:** renewing the row was not enough. The token response's `expires_in` (`exchangeCode` in `apps/server/src/auth/McpOAuth.ts`) told Claude Code the token ends in 30 days, and with no refresh token it asks for a new approval at that time without trying the server. Fixed on this fork: clients other than peer links get an `expires_in` of ten years, and the server's idle limit still ends an unused session. A token issued before this fix keeps its 30-day date in the client, so it is approved once more.
 - **Treflex:** the server is stock's, so it was affected.
 
 ## Thread details: a failed Open in editor shows nothing

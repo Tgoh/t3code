@@ -53,6 +53,8 @@ import { requestUrl } from "../requestUrl.ts";
 
 const SIGNING_SECRET_NAME = "mcp-oauth-signing-key";
 const AUTHORIZATION_CODE_TTL_MS = 60_000;
+// Outside clients store expires_in as a fixed deadline and never see renewal; the server's idle limit still applies.
+const OUTSIDE_CLIENT_EXPIRES_IN_SECONDS = 10 * 365 * 24 * 60 * 60;
 const MAX_CLIENT_NAME_LENGTH = 100;
 const MAX_REDIRECT_URIS = 10;
 const MAX_REDIRECT_URI_LENGTH = 512;
@@ -579,7 +581,9 @@ const make = Effect.gen(function* () {
       return {
         access_token: issued.token,
         token_type: "Bearer",
-        expires_in: Math.max(0, Math.floor((issued.expiresAt.epochMilliseconds - now) / 1000)),
+        expires_in: pending.peerLink
+          ? Math.max(0, Math.floor((issued.expiresAt.epochMilliseconds - now) / 1000))
+          : OUTSIDE_CLIENT_EXPIRES_IN_SECONDS,
         scope: encodeOAuthScope(mcpClientScopes(pending.access)),
       };
     },

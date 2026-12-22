@@ -47,6 +47,15 @@ once a day so a busy client does not write on every call. Only an unexpired,
 unrevoked row moves, so an idle client still ends after 30 days and a revoke is
 final.
 
+Outside clients such as Claude Code store the token response's `expires_in` as
+a fixed deadline and, with no refresh token, ask the user to sign in again when
+it passes, without trying the server. They can't learn about renewal, so
+`McpOAuth.exchangeCode` gives them ten years and leaves the server's idle limit
+to end the session. Leaving `expires_in` out is no safer: a client may assume a
+short default instead. A peer link gets the real 30 days, because the linking
+environment shows that date and keeps it current from the renewed expiry the
+peer returns on each call.
+
 A paired browser's session also renews in place, at most once a day, when the
 browser checks it with `GET /api/auth/session`. The row, the token and the
 cookie each hold the deadline, so all three move together. The token's own

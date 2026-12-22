@@ -92,6 +92,7 @@ const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const ORIGIN = "https://box.example.ts.net";
 const REDIRECT = "http://localhost/callback";
 const verifier = "a".repeat(43) + "-verifier-for-tests";
+const DAY_SECONDS = 24 * 60 * 60;
 const challenge = "DeB41nTVkPwpbbYecrnqtVq7VXLezustdHAK4SWt13c";
 
 const at = (path: string, init?: RequestInit) =>
@@ -371,10 +372,44 @@ it.live("signs in with a pairing code and issues a token only /mcp accepts", () 
       const token = (yield* json<unknown>(tokenResponse)) as {
         access_token: string;
         scope: string;
+        expires_in: number;
       };
       expect(token.scope).toBe("orchestration:read orchestration:operate");
+      expect(token.expires_in).toBe(10 * 365 * DAY_SECONDS);
 
       expect((yield* exchange(verifier)).status).toBe(400);
+
+      const peer = yield* handler(
+        at("/oauth/mcp/register", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: encodeJson({
+            client_name: "Studio",
+            software_id: MCP_PEER_LINK_SOFTWARE_ID,
+            redirect_uris: [REDIRECT],
+          }),
+        }),
+      ).pipe(Effect.flatMap(json<{ client_id: string }>));
+      const peerParams = authorizeParams(peer.client_id);
+      const peerApproved = yield* decide(handler, peerParams, {
+        _tag: "pairing-code",
+        access: "auto",
+        code: (yield* auth.issuePairingCredential()).credential,
+      });
+      const peerToken = yield* handler(
+        at(
+          "/oauth/mcp/token",
+          form({
+            grant_type: "authorization_code",
+            code: new URL(peerApproved.redirectTo!).searchParams.get("code")!,
+            redirect_uri: peerParams.redirect_uri,
+            client_id: peer.client_id,
+            code_verifier: verifier,
+          }),
+        ),
+      ).pipe(Effect.flatMap(json<{ expires_in: number }>));
+      expect(peerToken.expires_in).toBeGreaterThan(29 * DAY_SECONDS);
+      expect(peerToken.expires_in).toBeLessThanOrEqual(30 * DAY_SECONDS);
 
       for (const scheme of ["Bearer", "bearer", "bEaReR"]) {
         const client = yield* auth.authenticateMcpClient(
