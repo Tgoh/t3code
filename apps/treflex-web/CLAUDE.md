@@ -33,4 +33,4 @@ Read [README.md](./README.md) first. It covers the state model, which logic foll
 
   The merge isn't done until that exits 0 and prints `treflex: serving the build in …`. A failed build exits 1 and leaves the old build serving, with its output in `G:\Sorted\Code\t3code-dev-home\dev-stack\treflex-build.log`. A missing module there means the install was skipped: run `vp i -- --yes` and restart again. A code error means `treflex-main` is broken: fix it on your branch, recheck, fast-forward, and restart again. Never leave `treflex-main` ahead of what 5734 serves without telling Tam.
 
-  Then stop your test client by the task you started it with, and settle your own thread with `t3_thread_organize` (`action: "settle"`, no `threadId`).
+  Then stop your test client by the task you started it with, remove your worktree as the root `CLAUDE.md`'s "Worktrees in Tam's fork" says, and settle your own thread with `t3_thread_organize` (`action: "settle"`, no `threadId`).
