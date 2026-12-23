@@ -85,6 +85,7 @@ export const gitActionImpl = implementation(gitActionEffect, async (input) => {
     action: input.Action,
     ...(input.CommitMessage === null ? {} : { commitMessage: input.CommitMessage }),
     ...(input.FeatureBranch ? { featureBranch: true } : {}),
+    ...(input.ExpectedBranch === null ? {} : { expectedBranch: input.ExpectedBranch }),
     ...(input.FilePaths === null ? {} : { filePaths: input.FilePaths }),
     threadId: ThreadId.make(input.ThreadId),
   });

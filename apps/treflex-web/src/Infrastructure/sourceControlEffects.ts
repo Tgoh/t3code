@@ -60,6 +60,7 @@ export interface IGitActionRequest {
   Action: GitStackedAction;
   CommitMessage: string | null;
   FeatureBranch: boolean;
+  ExpectedBranch: string | null;
   FilePaths: string[] | null;
   ThreadId: string;
 }

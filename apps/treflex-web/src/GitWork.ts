@@ -70,6 +70,8 @@ export interface IGitActionAsk {
   CommitMessage: string | null;
   FilePaths: string[] | null;
   FeatureBranch: boolean;
+  /** The branch the person saw when they chose the action; the server refuses if it moved. */
+  ExpectedBranch: string | null;
 }
 
 export interface IGitWork extends IThreadPart {
@@ -164,6 +166,7 @@ export function* runGitAction(
 ): IOpenGenerator {
   const action = request.Action;
   let featureBranch = request.FeatureBranch;
+  let expectedBranch = request.ExpectedBranch;
   if (
     !featureBranch &&
     context.RefName !== null &&
@@ -179,6 +182,7 @@ export function* runGitAction(
     const choice = yield* open(ask<IDefaultBranchChoice>(draft, confirm));
     if (choice === undefined) return;
     featureBranch = choice === "featureBranch";
+    expectedBranch = confirm.Branch;
   }
   const checkout = yield* select(threadCheckout);
   if (checkout === null) return;
@@ -194,6 +198,7 @@ export function* runGitAction(
         Action: action,
         CommitMessage: request.CommitMessage,
         FeatureBranch: featureBranch,
+        ExpectedBranch: expectedBranch,
         FilePaths: request.FilePaths,
         ThreadId: checkout.ThreadId,
       }),

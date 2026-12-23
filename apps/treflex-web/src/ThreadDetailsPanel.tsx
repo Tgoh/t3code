@@ -896,7 +896,13 @@ const Body = (props: IDetailsProps) => {
     if (action.kind === "run_pull") return void work.pull();
     if (action.kind === "run_action" && action.action !== undefined) {
       void work.runGitAction(
-        { Action: action.action, CommitMessage: null, FilePaths: null, FeatureBranch: false },
+        {
+          Action: action.action,
+          CommitMessage: null,
+          FilePaths: null,
+          FeatureBranch: false,
+          ExpectedBranch: null,
+        },
         actionContext(git()),
       );
     }
@@ -911,6 +917,7 @@ const Body = (props: IDetailsProps) => {
         CommitMessage: null,
         FilePaths: null,
         FeatureBranch: false,
+        ExpectedBranch: null,
       },
       actionContext(git()),
     );
@@ -1197,6 +1204,7 @@ const Body = (props: IDetailsProps) => {
                   CommitMessage: message,
                   FilePaths: files,
                   FeatureBranch: featureBranch,
+                  ExpectedBranch: held().refName,
                 },
                 actionContext(git()),
               )

@@ -119,11 +119,16 @@ async function details(outcome: () => IGitActionOutcome = () => OUTCOME) {
   return { runtime, actions, commands, switches, toasts };
 }
 
-const ask = (action: "push" | "commit" | "commit_push", featureBranch = false) => ({
+const ask = (
+  action: "push" | "commit" | "commit_push",
+  featureBranch = false,
+  expectedBranch: string | null = null,
+) => ({
   Action: action,
   CommitMessage: null,
   FilePaths: null,
   FeatureBranch: featureBranch,
+  ExpectedBranch: expectedBranch,
 });
 
 describe("runGitAction", () => {
@@ -163,8 +168,8 @@ describe("runGitAction", () => {
     await running;
     expect(confirm(runtime)).toBeNull();
     expect(busy(runtime)).toBe(false);
-    expect(actions.map((held) => [held.Action, held.FeatureBranch])).toEqual([
-      ["commit_push", false],
+    expect(actions.map((held) => [held.Action, held.FeatureBranch, held.ExpectedBranch])).toEqual([
+      ["commit_push", false, "main"],
     ]);
   });
 
@@ -181,17 +186,21 @@ describe("runGitAction", () => {
     await settled();
     await choose(runtime, "featureBranch");
     await moved;
-    expect(actions.map((held) => [held.Action, held.FeatureBranch])).toEqual([["push", true]]);
+    expect(actions.map((held) => [held.Action, held.FeatureBranch, held.ExpectedBranch])).toEqual([
+      ["push", true, "main"],
+    ]);
   });
 
   it("runs a commit, and anything off the default branch, at once", async () => {
     const { runtime, actions } = await details();
-    await runtime.dispatch(runGitAction, "Git", ask("commit"), ON_MAIN);
+    await runtime.dispatch(runGitAction, "Git", ask("commit", false, "main"), ON_MAIN);
     await runtime.dispatch(runGitAction, "Git", ask("push"), ON_FEATURE);
     expect(confirm(runtime)).toBeNull();
-    expect(actions.map((held) => [held.Action, held.ThreadId, held.Cwd])).toEqual([
-      ["commit", "thread-1", CHECKOUT.Cwd],
-      ["push", "thread-1", CHECKOUT.Cwd],
+    expect(
+      actions.map((held) => [held.Action, held.ThreadId, held.Cwd, held.ExpectedBranch]),
+    ).toEqual([
+      ["commit", "thread-1", CHECKOUT.Cwd, "main"],
+      ["push", "thread-1", CHECKOUT.Cwd, null],
     ]);
     expect(runtime.state.Git.Notice).toMatchObject({ Title: "Pushed" });
   });

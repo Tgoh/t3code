@@ -3450,7 +3450,13 @@ describe("writing to the server", () => {
     const running = server.runtime.dispatch(
       runGitAction,
       server.session().Git.$Id,
-      { Action: "push", CommitMessage: null, FilePaths: null, FeatureBranch: true },
+      {
+        Action: "push",
+        CommitMessage: null,
+        FilePaths: null,
+        FeatureBranch: true,
+        ExpectedBranch: null,
+      },
       { RefName: "feature", IsDefaultRef: false, HasWorkingTreeChanges: false },
     );
     await settled();
