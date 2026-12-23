@@ -3,8 +3,10 @@ import {
   DEFAULT_SERVER_SETTINGS,
   IDLE_COMPACTION_MODES,
   ProviderDriverKind,
+  type ProviderInstanceConfig,
   ProviderInstanceId,
   type ProviderOptionDescriptor,
+  withProviderUsageAccess,
 } from "@t3tools/contracts";
 
 import type {
@@ -195,6 +197,22 @@ export function instanceIdleCompactionWrite(
     instanceId,
     instance: Object.keys(config).length > 0 ? { ...instance, config } : instance,
   };
+}
+
+// Follows useUsageAccessChoices in apps/web/src/components/usage/UsageAccessDialog.tsx.
+export function usageAccessWrite(
+  settings: IWireServerSettings,
+  instanceId: string,
+  driver: string,
+  allowed: boolean,
+): IWireInstanceMutation {
+  const id = ProviderInstanceId.make(instanceId);
+  const instance = withProviderUsageAccess(
+    settings.providerInstances?.[id] as ProviderInstanceConfig | undefined,
+    ProviderDriverKind.make(driver),
+    allowed ? "allowed" : "denied",
+  );
+  return { operation: "upsert", instanceId: id, instance: instance as never };
 }
 
 export const modelHiddenPatch = (

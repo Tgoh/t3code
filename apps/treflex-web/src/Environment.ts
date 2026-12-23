@@ -101,6 +101,7 @@ import {
   retainThread,
 } from "./OpenThread";
 import {
+  answerUsageAccess,
   applyConfigEvent,
   applyNotificationMode,
   autoRefreshLimits,
@@ -118,6 +119,7 @@ import {
   updateAllProviders,
   updateProvider,
   updateServerSettings,
+  usageAccessRequests,
   wordWrap,
   writeSetting,
 } from "./Settings";
@@ -1227,6 +1229,7 @@ export default createEntityFeature<IEnvironment>("Environment")(
     updateProvider,
     updateAllProviders,
     autoRefreshLimits,
+    answerUsageAccess,
     setPreferences,
     setProjectHidden,
     toggleFolder,
@@ -1260,5 +1263,6 @@ export default createEntityFeature<IEnvironment>("Environment")(
     confirmThreadArchive,
     confirmThreadDelete,
     sendShortcut,
+    usageAccessRequests,
   },
 );

@@ -22,6 +22,7 @@ export const REPLICA_WRITERS: ReadonlySet<string | null> = new Set([
   "toggleModelFavorite",
   "writeSetting",
   "updateServerSettings",
+  "answerUsageAccess",
   "init",
   "openThread",
   "closeThread",

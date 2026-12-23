@@ -83,9 +83,11 @@ import { pull, runGitAction } from "./GitWork";
 import { loadEarlier } from "./HistoryWindow";
 import { refreshUsage } from "./UsagePage";
 import {
+  answerUsageAccess,
   autoRefreshLimits,
   chooseNotificationMode,
   openView,
+  usageAccessRequests,
   toggleModelFavorite,
   updateAllProviders,
   updateProvider,
@@ -6721,6 +6723,45 @@ describe("the usage and archive pages", () => {
       revision: "r1",
     });
     expect(server.environment().Local.UsagePage?.Usage?.Summary).not.toHaveProperty("notModified");
+  });
+
+  it("asks for usage access the summary lists, saves each answer on its instance, and reads the window again", async () => {
+    const fake = pagesServer();
+    const saved: unknown[] = [];
+    const access = { instanceId: "devReplay", driver: "devReplay", provider: "claude", paths: [] };
+    const server = await connect(undefined, null, {
+      ...fake.commands,
+      usageSummary: async (...args: Parameters<typeof fake.commands.usageSummary>) => ({
+        ...((await fake.commands.usageSummary(...args)) as object),
+        accessRequests: [access, { ...access, instanceId: "removed" }],
+      }),
+      updateServerSettings: (effect: { InstanceMutation: unknown }) => {
+        saved.push(effect.InstanceMutation);
+        return {
+          ...WIRE_SETTINGS,
+          providerInstances: {
+            devReplay: { driver: "devReplay", enabled: true, usageAccess: "denied" },
+          },
+        };
+      },
+    });
+    await show(server, { Kind: "usage" });
+    const requests = () => server.runtime.processSelector(usageAccessRequests, server.environment);
+    expect(requests()).toEqual([access]);
+    const reads = fake.usageReads().length;
+    await server.runtime.dispatch(answerUsageAccess, server.envId(), [
+      { InstanceId: "devReplay", Driver: "devReplay", Allowed: false },
+    ]);
+    await settled();
+    expect(saved).toEqual([
+      {
+        operation: "upsert",
+        instanceId: "devReplay",
+        instance: { driver: "devReplay", enabled: true, usageAccess: "denied" },
+      },
+    ]);
+    expect(requests()).toEqual([]);
+    expect(fake.usageReads().length).toBeGreaterThan(reads);
   });
 
   it("refresh limits by re-probing the providers, and usage by refreshing prices and reading the same window again", async () => {

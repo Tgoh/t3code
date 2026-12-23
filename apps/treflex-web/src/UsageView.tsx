@@ -51,6 +51,7 @@ import UsagePage, {
   WINDOW_DAYS,
 } from "./UsagePage";
 import { SidebarToggle } from "./Sidebar";
+import { UsageAccessQuestion } from "./UsageAccess";
 import { clockNow } from "./timestamps";
 import { Alert, AlertTitle } from "./ui/Alert";
 import { Button } from "./ui/Button";
@@ -258,21 +259,26 @@ export const UsageView = UsagePage.provider(() => {
       <ScrollArea class="min-h-0 min-w-0 flex-1">
         <div class="mx-auto flex max-w-6xl flex-col gap-8 px-6 pt-6 pb-12">
           <Show
-            when={metric() !== "limits"}
-            fallback={<UsageLimits config={environment.state.Replica.Config} />}
+            when={environment.usageAccessRequests().length === 0}
+            fallback={<UsageAccessQuestion requests={environment.usageAccessRequests()} />}
           >
-            <Show when={merged()} fallback={<UsageSkeleton />}>
-              {(usage) => (
-                <UsageOverview
-                  usage={usage().Merged}
-                  metric={metric() === "cost" ? "cost" : "tokens"}
-                  input={usage().Held.Input}
-                  messages={usageSourceMessages(
-                    usage().Held.Summary.sources as unknown as UsageSummary["sources"],
-                  )}
-                  stale={usage().Held.Days !== days()}
-                />
-              )}
+            <Show
+              when={metric() !== "limits"}
+              fallback={<UsageLimits config={environment.state.Replica.Config} />}
+            >
+              <Show when={merged()} fallback={<UsageSkeleton />}>
+                {(usage) => (
+                  <UsageOverview
+                    usage={usage().Merged}
+                    metric={metric() === "cost" ? "cost" : "tokens"}
+                    input={usage().Held.Input}
+                    messages={usageSourceMessages(
+                      usage().Held.Summary.sources as unknown as UsageSummary["sources"],
+                    )}
+                    stale={usage().Held.Days !== days()}
+                  />
+                )}
+              </Show>
             </Show>
           </Show>
         </div>

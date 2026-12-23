@@ -1,4 +1,5 @@
-import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts";
+import { unansweredUsageAccessRequests } from "@t3tools/client-runtime/state/usage-access";
+import { PROVIDER_DISPLAY_NAMES, type UsageAccessRequest } from "@t3tools/contracts";
 import {
   entity,
   type IActionGenerator,
@@ -37,7 +38,7 @@ import {
 } from "./providerUpdates";
 import type { IWireServerConfigEvent } from "./Infrastructure/serverConfigStream";
 import { instanceBadges, modelFavoritesOf, providerOptions } from "./modelOptions";
-import { modelFavoritePatch } from "./providerSettings";
+import { modelFavoritePatch, usageAccessWrite } from "./providerSettings";
 import { reconcile } from "./rows";
 import { followInbox, notifyChanges, visitShown } from "./Shell";
 import { builtSettingsPage, type ISettingWrite } from "./settingsPages";
@@ -296,6 +297,56 @@ export function* confirmThreadDelete(draft: IEnvironment): ISelectorGenerator<bo
 export function* wordWrap(draft: IEnvironment): ISelectorGenerator<boolean> {
   return draft.Local.ClientSettings?.wordWrap ?? true;
 }
+
+/**
+ * The agents the open Usage page's summary still waits on a usage access answer for. The server
+ * authorizes the answer, so every session is offered the question.
+ */
+export function* usageAccessRequests(
+  draft: IEnvironment,
+): ISelectorGenerator<readonly UsageAccessRequest[]> {
+  const summary = draft.Local.UsagePage?.Usage?.Summary ?? null;
+  return unansweredUsageAccessRequests({
+    canAnswer: true,
+    summary: summary as Parameters<typeof unansweredUsageAccessRequests>[0]["summary"],
+    config: draft.Replica.Config as Parameters<typeof unansweredUsageAccessRequests>[0]["config"],
+  });
+}
+
+export interface IUsageAccessAnswer {
+  InstanceId: string;
+  Driver: string;
+  Allowed: boolean;
+}
+
+// Follows useUsageAccessChoices in apps/web/src/components/usage/UsageAccessDialog.tsx.
+/** Saves each agent's answer on its instance, then reads the open Usage page's window again. */
+export function* answerUsageAccess(
+  draft: IEnvironment,
+  answers: readonly IUsageAccessAnswer[],
+): IOpenGenerator {
+  for (const answer of answers) {
+    const settings = draft.Replica.Config?.settings;
+    if (settings === undefined) return;
+    try {
+      yield* updateServerSettings(
+        draft,
+        {},
+        usageAccessWrite(settings, answer.InstanceId, answer.Driver, answer.Allowed),
+      );
+    } catch (error) {
+      yield* toast({
+        Kind: "error",
+        Title: "Could not save usage access",
+        Description: serverError(error).message,
+      });
+      return;
+    }
+  }
+  const page = draft.Local.UsagePage;
+  if (page?.Window != null) yield* start(loadUsage, page, page.Window.Days);
+}
+leading(answerUsageAccess);
 
 export function* writeSetting(draft: IEnvironment, write: ISettingWrite): IOpenGenerator {
   if (write.Store === "client") yield* setClientSettings(draft, write.Patch);
