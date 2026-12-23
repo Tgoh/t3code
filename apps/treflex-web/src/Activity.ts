@@ -30,8 +30,8 @@ const deviceActivity = (draft: IEnvironment) =>
     RecentlyInteracted: false,
   });
 
-/** Shorter than the server's 45 s lease, so a lease never lapses between reports. */
-const REPORT_INTERVAL_MS = 25_000;
+/** Shorter than the 120 s lease the report asks for, so a lease never lapses between reports. */
+const REPORT_INTERVAL_MS = 75_000;
 
 /**
  * Follows apps/web/src/lib/backgroundActivityReporter.ts: the server refreshes provider status

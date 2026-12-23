@@ -1,7 +1,9 @@
+import { EnvironmentSupervisor } from "@t3tools/client-runtime/connection";
 import { request } from "@t3tools/client-runtime/rpc";
 import { EnvironmentId, WS_METHODS } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { implementation, type IResourceImplementation } from "treflex";
 
 import { reportActivityEffect } from "./clientActivity";
@@ -11,7 +13,8 @@ import { randomId } from "./randomId";
 // Follows apps/web/src/lib/backgroundActivityReporter.ts.
 const CLIENT_ID_STORAGE_KEY = "t3.backgroundActivity.clientId";
 const REPORT_TIMEOUT_MS = 15_000;
-const LEASE_TTL_MS = 45_000;
+// The server's MAX_LEASE_TTL_MS caps it.
+const LEASE_TTL_MS = 120_000;
 const RECENT_INTERACTION_WINDOW_MS = LEASE_TTL_MS;
 
 function clientId(): string {
@@ -27,23 +30,24 @@ function clientId(): string {
 }
 
 export const reportActivityImpl = implementation(reportActivityEffect, async (input) => {
-  const report = DateTime.now.pipe(
-    Effect.flatMap((observedAt) =>
-      request(WS_METHODS.serverReportClientActivity, {
-        environmentId: EnvironmentId.make(input.EnvironmentId),
-        clientId: clientId(),
-        clientKind: "web",
-        visible: input.Visible,
-        focused: input.Focused,
-        recentlyInteracted: input.RecentlyInteracted,
-        appState: input.Visible ? "active" : "background",
-        scopes: input.Scopes,
-        ttlMs: LEASE_TTL_MS,
-        observedAt,
-      }),
-    ),
-    Effect.timeout(`${REPORT_TIMEOUT_MS} millis`),
-  );
+  const report = Effect.gen(function* () {
+    const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+    const connection = yield* SubscriptionRef.get(supervisor.state);
+    if (connection.phase !== "connected") return;
+    const observedAt = yield* DateTime.now;
+    yield* request(WS_METHODS.serverReportClientActivity, {
+      environmentId: EnvironmentId.make(input.EnvironmentId),
+      clientId: clientId(),
+      clientKind: "web",
+      visible: input.Visible,
+      focused: input.Focused,
+      recentlyInteracted: input.RecentlyInteracted,
+      appState: input.Visible ? "active" : "background",
+      scopes: input.Scopes,
+      ttlMs: LEASE_TTL_MS,
+      observedAt,
+    });
+  }).pipe(Effect.timeout(`${REPORT_TIMEOUT_MS} millis`));
   await inEnvironment(input.EnvironmentId, report).catch(() => {});
 });
 

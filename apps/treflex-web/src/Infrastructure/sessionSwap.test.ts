@@ -238,5 +238,12 @@ describe("a session swap", () => {
     await report();
     expect(first.requests(WS_METHODS.serverReportClientActivity)).toHaveLength(1);
     expect(second.requests(WS_METHODS.serverReportClientActivity)).toHaveLength(1);
+    expect(second.requests(WS_METHODS.serverReportClientActivity)[0]).toMatchObject({
+      ttlMs: 120_000,
+    });
+
+    sessions.setPhase("backoff");
+    await report();
+    expect(second.requests(WS_METHODS.serverReportClientActivity)).toHaveLength(1);
   });
 });

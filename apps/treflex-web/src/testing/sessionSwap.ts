@@ -4,6 +4,7 @@ import {
   EnvironmentSupervisor,
   type PreparedConnection,
   PrimaryConnectionTarget,
+  type SupervisorConnectionState,
 } from "@t3tools/client-runtime/connection";
 import type { RpcSession } from "@t3tools/client-runtime/rpc";
 import { EnvironmentId, WS_METHODS } from "@t3tools/contracts";
@@ -171,6 +172,8 @@ export interface ISessionSwap {
   readonly current: IFakeSession;
   /** Replaces the supervisor's session with a new one, as a reconnect does. */
   swap(): IFakeSession;
+  /** Sets the supervisor's connection phase, which starts `connected`. */
+  setPhase(phase: SupervisorConnectionState["phase"]): void;
 }
 
 let active: EnvironmentSupervisor.EnvironmentSupervisor["Service"] | null = null;
@@ -179,6 +182,13 @@ let active: EnvironmentSupervisor.EnvironmentSupervisor["Service"] | null = null
 export function sessionSwap(config: unknown = {}): ISessionSwap {
   let current = fakeSession(config);
   const session = Effect.runSync(SubscriptionRef.make(Option.some(current.session)));
+  const state = Effect.runSync(
+    SubscriptionRef.make<SupervisorConnectionState>({
+      ...AVAILABLE_CONNECTION_STATE,
+      desired: true,
+      phase: "connected",
+    }),
+  );
   active = EnvironmentSupervisor.EnvironmentSupervisor.of({
     target: new PrimaryConnectionTarget({
       environmentId: EnvironmentId.make(ENVIRONMENT_ID),
@@ -186,7 +196,7 @@ export function sessionSwap(config: unknown = {}): ISessionSwap {
       httpBaseUrl: "http://test.invalid/",
       wsBaseUrl: "ws://test.invalid/",
     }),
-    state: Effect.runSync(SubscriptionRef.make(AVAILABLE_CONNECTION_STATE)),
+    state,
     session,
     prepared: Effect.runSync(SubscriptionRef.make(Option.none<PreparedConnection>())),
     connect: Effect.void,
@@ -201,6 +211,9 @@ export function sessionSwap(config: unknown = {}): ISessionSwap {
       current = fakeSession(config);
       Effect.runSync(SubscriptionRef.set(session, Option.some(current.session)));
       return current;
+    },
+    setPhase(phase) {
+      Effect.runSync(SubscriptionRef.update(state, (held) => ({ ...held, phase })));
     },
   };
 }

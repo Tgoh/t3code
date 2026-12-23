@@ -7565,7 +7565,7 @@ describe("client activity", () => {
   it("reports on the interval, with git status for the shown thread's checkout", async () => {
     const { server, reports, tick } = await reporting();
     expect(server.runtime.timers(server.envId())).toContainEqual(
-      expect.objectContaining({ Key: "Activity/Report", IntervalMs: 25_000 }),
+      expect.objectContaining({ Key: "Activity/Report", IntervalMs: 75_000 }),
     );
     await tick();
     expect(reports.at(-1)).toMatchObject({
