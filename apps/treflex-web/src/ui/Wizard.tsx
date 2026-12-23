@@ -21,9 +21,7 @@ export function WizardPopup(
   const rest = omit(props, "size", "children");
   return (
     <DialogPopup {...rest} size={props.size === "wide" ? "3xl" : "xl"}>
-      <ScrollArea class="*:data-[slot=scroll-area-scrollbar]:data-[orientation=vertical]:my-4">
-        <div class="flex min-h-0 flex-col">{props.children}</div>
-      </ScrollArea>
+      <div class="flex min-h-0 flex-col overflow-x-clip">{props.children}</div>
     </DialogPopup>
   );
 }
@@ -57,7 +55,7 @@ const STEP =
 const STEP_BUTTON =
   "cursor-pointer hover:bg-card disabled:cursor-default disabled:hover:bg-transparent";
 const STEP_CURRENT =
-  "bg-card text-foreground shadow-xs ring-1 ring-inset ring-black/5 hover:bg-card dark:shadow-none dark:ring-white/5";
+  "bg-card text-foreground shadow-xs ring-1 ring-inset ring-black/5 hover:bg-card dark:shadow-none dark:ring-white/5 forced-colors:bg-[Highlight]! forced-colors:text-[HighlightText]! forced-colors:forced-color-adjust-none forced-colors:[&_*]:text-[HighlightText]! forced-colors:[&_*]:bg-transparent!";
 const MARKER = "grid size-5 shrink-0 place-items-center rounded-full text-sm font-medium ring-1";
 const MARKER_DONE = "bg-primary text-primary-foreground ring-primary";
 const MARKER_CURRENT = "bg-primary/10 text-primary ring-primary/30";
@@ -215,9 +213,13 @@ export function WizardPanel(props: {
   return (
     <div
       data-slot="dialog-panel"
-      class={`min-w-0 space-y-4 bg-background/80 px-6 py-5 ring-1 ring-black/5 dark:bg-white/2 dark:ring-white/5 ${props.class ?? ""}`}
+      class="flex min-h-0 min-w-0 flex-col bg-background/80 ring-1 ring-black/5 dark:bg-white/2 dark:ring-white/5"
     >
-      <AnimatedHeight holdHeight={props.holdHeight === true}>{props.children}</AnimatedHeight>
+      <ScrollArea>
+        <div class={`px-6 py-5 ${props.class ?? ""}`}>
+          <AnimatedHeight holdHeight={props.holdHeight === true}>{props.children}</AnimatedHeight>
+        </div>
+      </ScrollArea>
     </div>
   );
 }
