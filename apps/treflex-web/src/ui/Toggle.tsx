@@ -2,7 +2,7 @@ import type { JSX } from "@solidjs/web";
 import { omit } from "solid-js";
 
 const BASE =
-  "[&_svg]:-mx-0.5 relative inline-flex shrink-0 cursor-pointer select-none items-center justify-center gap-2 whitespace-nowrap border outline-none before:pointer-events-none before:absolute before:inset-0 pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none aria-disabled:opacity-64 sm:text-sm [&_svg:not([class*='opacity-'])]:opacity-80 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0";
+  "[&_svg]:-mx-0.5 relative inline-flex shrink-0 cursor-pointer select-none items-center justify-center gap-2 whitespace-nowrap border outline-none before:pointer-events-none before:absolute before:inset-0 pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none aria-disabled:opacity-64 sm:text-sm [&_svg:not([class*='opacity-'])]:opacity-80 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0 forced-colors:data-pressed:bg-[Highlight]! forced-colors:data-pressed:text-[HighlightText]! forced-colors:data-pressed:forced-color-adjust-none forced-colors:data-pressed:[&_*]:text-[HighlightText]!";
 
 // Stands in for tailwind-merge: a size or variant replaces these base classes by name, and a
 // variant's win over a size's, since two utilities for one property resolve by Tailwind's order.
@@ -68,7 +68,7 @@ const VARIANTS = {
     "border-transparent shadow-none [:disabled,:active,[data-pressed]]:shadow-none before:shadow-none disabled:text-muted-foreground disabled:[&_svg]:opacity-100",
     {
       color: "text-foreground",
-      pressedBg: "data-pressed:bg-accent",
+      pressedBg: "data-pressed:bg-(--contrast-accent)",
       pressedText: "data-pressed:text-accent-foreground",
       disabled: "disabled:opacity-100",
     },
