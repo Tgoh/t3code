@@ -37,21 +37,10 @@ export function buildMenuItems(
   const hasOpenPr = gitStatus.pr?.state === "open";
   const isBehind = gitStatus.behindCount > 0;
   const hasDefaultBranchDelta = (gitStatus.aheadOfDefaultCount ?? gitStatus.aheadCount) > 0;
-  const canPushWithoutUpstream = hasPrimaryRemote && !gitStatus.hasUpstream;
   const canCommit = !isBusy && gitStatus.hasWorkingTreeChanges;
-  const canPush =
-    !isBusy &&
-    hasBranch &&
-    !isBehind &&
-    gitStatus.aheadCount > 0 &&
-    (gitStatus.hasUpstream || canPushWithoutUpstream);
+  const canPush = !isBusy && hasBranch && !isBehind && gitStatus.aheadCount > 0 && hasPrimaryRemote;
   const canCreatePr =
-    !isBusy &&
-    hasBranch &&
-    !hasOpenPr &&
-    hasDefaultBranchDelta &&
-    !isBehind &&
-    (gitStatus.hasUpstream || canPushWithoutUpstream);
+    !isBusy && hasBranch && !hasOpenPr && hasDefaultBranchDelta && !isBehind && hasPrimaryRemote;
   const commit: IGitMenuItem = {
     id: "commit",
     label: "Commit",
@@ -102,15 +91,14 @@ export function menuItemDisabledReason(input: {
   if (item.id === "push") {
     if (!hasBranch) return "Detached HEAD: check out a branch before pushing.";
     if (isBehind) return "Branch is behind upstream. Pull/rebase before pushing.";
-    if (!gitStatus.hasUpstream && !hasPrimaryRemote)
-      return 'Add an "origin" remote before pushing.';
+    if (!hasPrimaryRemote) return 'Add an "origin" remote before pushing.';
     if (gitStatus.aheadCount === 0) return "No local commits to push.";
     return "Push is currently unavailable.";
   }
   if (!hasBranch) {
     return `Detached HEAD: check out a branch before creating a ${terminology.singular}.`;
   }
-  if (!gitStatus.hasUpstream && !hasPrimaryRemote) {
+  if (!hasPrimaryRemote) {
     return `Add an "origin" remote before creating a ${terminology.singular}.`;
   }
   if ((gitStatus.aheadOfDefaultCount ?? gitStatus.aheadCount) <= 0) {
@@ -151,14 +139,14 @@ export function resolveQuickAction(
   const hasDefaultBranchDelta = (gitStatus.aheadOfDefaultCount ?? gitStatus.aheadCount) > 0;
   const isBehind = gitStatus.behindCount > 0;
   const terminology = changeRequestTerminologyFor(gitStatus);
+  const publish: IGitQuickAction = {
+    label: "Publish repository",
+    disabled: false,
+    kind: "open_publish",
+  };
   const push = (): IGitQuickAction =>
     hasOpenPr || isDefaultRef
-      ? {
-          label: "Push",
-          disabled: false,
-          kind: "run_action",
-          action: isDefaultRef ? "commit_push" : "push",
-        }
+      ? { label: "Push", disabled: false, kind: "run_action", action: "push" }
       : {
           label: `Push & create ${terminology.shortLabel}`,
           disabled: false,
@@ -175,7 +163,7 @@ export function resolveQuickAction(
     };
   }
   if (gitStatus.hasWorkingTreeChanges) {
-    if (isBehind || (!gitStatus.hasUpstream && !hasPrimaryRemote)) {
+    if (isBehind || !hasPrimaryRemote) {
       return { label: "Commit", disabled: false, kind: "run_action", action: "commit" };
     }
     if (hasOpenPr || isDefaultRef) {
@@ -189,9 +177,7 @@ export function resolveQuickAction(
     };
   }
   if (!gitStatus.hasUpstream) {
-    if (!hasPrimaryRemote) {
-      return { label: "Publish repository", disabled: false, kind: "open_publish" };
-    }
+    if (!hasPrimaryRemote) return publish;
     if (!isAhead) {
       return hasOpenPr
         ? upToDate
@@ -208,9 +194,10 @@ export function resolveQuickAction(
     };
   }
   if (isBehind) return { label: "Pull", disabled: false, kind: "run_pull" };
-  if (isAhead) return push();
+  if (isAhead) return hasPrimaryRemote ? push() : publish;
   if (hasOpenPr) return upToDate;
   if (hasDefaultBranchDelta && !isDefaultRef) {
+    if (!hasPrimaryRemote) return publish;
     return {
       label: `Create ${terminology.shortLabel}`,
       disabled: false,
