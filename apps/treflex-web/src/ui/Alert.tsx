@@ -92,7 +92,7 @@ export function Alert(
     >
       <div
         class={join(
-          "flex gap-2",
+          "flex flex-wrap gap-2",
           firstLine() ? "items-start" : "items-center",
           firstLine() && slots().action.length > 0 && "min-h-7 pt-1 sm:min-h-6 sm:pt-0.5",
         )}
@@ -108,12 +108,15 @@ export function Alert(
           </div>
         </Show>
         <Show when={slots().content.length > 0}>
-          <div class="flex min-w-0 flex-1 flex-col gap-0.5">{slots().content}</div>
+          {/* max-w-max: in a w-fit alert, a basis wider than short text would wrap the action. */}
+          <div class="flex min-w-0 max-w-max grow basis-[min(10rem,calc(100%-1.5rem))] flex-col gap-0.5">
+            {slots().content}
+          </div>
         </Show>
         <Show when={slots().action.length > 0}>
           <div
             class={join(
-              "flex shrink-0 items-center",
+              "ml-auto flex shrink-0 items-center",
               firstLine() ? "h-lh self-start" : "self-center",
             )}
           >
