@@ -191,9 +191,11 @@ describe("the timeline's turn folds", () => {
     ]);
   });
 
-  it("leaves out workspace preparation, so a reply after only that gets no fold", () => {
+  it("leaves out workspace preparation and a withdrawn reply, so a reply after only those gets no fold", () => {
     const preparation = command("prep", 1, { input: "Preparing workspace" });
     expect(shape(layout([user("u", 0), preparation, reply("a", 9)]))).toEqual(["u", "a +meta"]);
+    const withdrawn = reply("w", 1, { text: "", status: "cancelled" });
+    expect(shape(layout([user("u", 0), withdrawn, reply("a", 9)]))).toEqual(["u", "a +meta"]);
     const deferred = {
       ...preparation,
       deferredWork: { cursor: "c", itemCount: 1, lastOrdinal: 1 },

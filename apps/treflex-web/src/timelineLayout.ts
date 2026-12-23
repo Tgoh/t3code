@@ -2,7 +2,10 @@ import {
   workEntryDisplayIndicatesToolFailure,
   workEntryHiddenByToolCallVisibility,
 } from "@t3tools/client-runtime/work-log/presentation";
-import { turnItemIsWorkspacePreparation } from "@t3tools/client-runtime/state/turn-item-presentation";
+import {
+  turnItemIsWithdrawnReply,
+  turnItemIsWorkspacePreparation,
+} from "@t3tools/client-runtime/state/turn-item-presentation";
 import { isOrchestrationV2WorkActive, type OrchestrationV2TurnItem } from "@t3tools/contracts";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import { claudeResumeCompactionAge } from "@t3tools/shared/claudeCompaction";
@@ -173,19 +176,21 @@ function answerOf(
 }
 
 /**
- * A row's facts, or null for a row the timeline doesn't show (a waiting approval, a checkpoint
- * with no changed files of its own and `changedRepositories` false).
+ * A row's facts, or null for a row the timeline doesn't show (a waiting approval, a withdrawn
+ * reply, a checkpoint with no changed files of its own and `changedRepositories` false).
  */
 export function entryFacts(
   item: IWireTurnItem,
   attempt: IAttempt | null = null,
   changedRepositories = false,
 ): IEntryFacts | null {
+  const turnItem = item as unknown as OrchestrationV2TurnItem;
   if (
-    turnItemIsWorkspacePreparation(item as unknown as OrchestrationV2TurnItem) &&
+    turnItemIsWorkspacePreparation(turnItem) &&
     !("deferredWork" in item && item.deferredWork !== undefined)
   )
     return null;
+  if (turnItemIsWithdrawnReply(turnItem)) return null;
   const at = item.startedAt ?? item.updatedAt;
   const base = {
     Id: item.id,
