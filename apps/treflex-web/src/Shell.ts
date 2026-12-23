@@ -635,6 +635,7 @@ export function threadWorking(
   const request = thread.pendingRuntimeRequest;
   if (request !== null && request.kind !== "auth_refresh") return false;
   if (subagent !== undefined) return false;
+  if ((thread.pendingGuestMessageCount ?? 0) > 0) return false;
   const runtime = runtimeStatus(thread);
   if (runtime === null || (!ACTIVE_RUN.has(runtime) && runtime !== "idle")) return false;
   const runSettled =

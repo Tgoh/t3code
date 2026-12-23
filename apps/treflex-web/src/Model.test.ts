@@ -181,6 +181,7 @@ import {
   sidebarStatus,
   sidebarThreads,
   subagentRequests,
+  threadWorking as rowWorking,
   unhiddenThreads,
   workingStartedAt,
 } from "./Shell";
@@ -2286,6 +2287,7 @@ describe("the sidebar", () => {
       latestRunId: "run-1",
       activeRunId: "run-1",
     });
+    expect(rowWorking({ ...running, pendingGuestMessageCount: 1 } as never, undefined)).toBe(false);
     await server.sendShell({
       kind: "snapshot",
       snapshot: {
