@@ -3,9 +3,28 @@ import * as Schema from "effect/Schema";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { IWireClientSettings } from "./settings";
-import { storeClientSettingsImpl, storedClientSettingsImpl } from "./settingsImpl";
+import {
+  refreshProvidersImpl,
+  storeClientSettingsImpl,
+  storedClientSettingsImpl,
+} from "./settingsImpl";
 
-vi.mock("./commandsImpl", () => ({ inEnvironment: vi.fn(), onceRegistered: vi.fn() }));
+const requested = vi.hoisted(() => [] as unknown[]);
+
+vi.mock("./commandsImpl", () => ({
+  inEnvironment: vi.fn(),
+  onceRegistered: () => Promise.resolve(),
+}));
+vi.mock("@t3tools/client-runtime/rpc", async (original) => {
+  const { Effect } = await import("effect");
+  return {
+    ...(await original<object>()),
+    requestGuarded: (_tag: string, input: unknown) => {
+      requested.push(input);
+      return Effect.void;
+    },
+  };
+});
 
 const encodeSaved = Schema.encodeSync(Schema.toCodecJson(ClientSettingsSchema));
 
@@ -83,5 +102,25 @@ describe("client settings in localStorage", () => {
     expect(held.has("reflex-web:project-sort")).toBe(false);
     held.set(KEY, saved);
     expect(read().sidebarProjectSortOrder).toBe("updated_at");
+  });
+});
+
+describe("refreshing usage limits", () => {
+  it("asks only for limits, read afresh when the person refreshed", async () => {
+    requested.length = 0;
+    await refreshProvidersImpl.fn({
+      Type: "refreshProviders",
+      EnvironmentId: "e",
+      Automatic: false,
+    });
+    await refreshProvidersImpl.fn({
+      Type: "refreshProviders",
+      EnvironmentId: "f",
+      Automatic: true,
+    });
+    expect(requested).toMatchObject([
+      { limitsOnly: true, fresh: true },
+      { limitsOnly: true, fresh: false },
+    ]);
   });
 });

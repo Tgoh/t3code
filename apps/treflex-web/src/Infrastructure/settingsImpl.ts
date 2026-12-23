@@ -74,6 +74,8 @@ export const refreshProvidersImpl = implementation(refreshProvidersEffect, async
       onceRegistered(
         input.EnvironmentId,
         requestGuarded(WS_METHODS.serverRefreshProviders, {
+          limitsOnly: true,
+          fresh: !input.Automatic,
           workspaceSnapshotsOnDemand: true,
           omitProviders: true,
         }).pipe(Effect.provideService(RpcPermissionGuard, allowAll)),
