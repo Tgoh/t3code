@@ -95,6 +95,8 @@ async function connected(projection: IWireProjection) {
       storeDraft: () => {},
       storedDraftFiles: () => [],
       storeDraftFiles: () => {},
+      storedChangedFiles: () => ({}),
+      storeChangedFiles: () => {},
       setAddressThread: () => {},
       addressView: () => null,
       setAddressView: () => {},
