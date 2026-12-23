@@ -654,7 +654,7 @@ function* announceSettled(draft: IOpenThread): IActionGenerator {
     ThreadId: draft.ThreadId,
     PendingIds: pendingIds(draft),
     UnansweredIds: requests
-      .filter((request) => request.status === "cancelled" || request.status === "expired")
+      .filter((request) => request.status !== "pending" && request.answers === undefined)
       .map((request) => request.id),
   });
 }

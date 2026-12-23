@@ -4061,26 +4061,25 @@ describe("writing to the server", () => {
     expect(answers[1]).toMatchObject({ RequestId: "r-1", Dismiss: true, Answers: null });
   });
 
-  it("puts typed answers in the draft when Stop cancels a question or it expires, and drops the rest", async () => {
+  it("puts typed answers in the draft when Stop cancels a question, it expires or is dismissed, and drops the rest", async () => {
     const server = await connect();
     await server.open();
-    const request = (id: string, status = "pending") => ({
+    const request = (id: string, status = "pending", answers?: object) => ({
       id,
       kind: "user_input",
       status,
       responseCapability: { type: "live" },
+      ...(answers === undefined ? {} : { answers }),
     });
+    const ids = ["cancelled", "expired", "dismissed", "resolved", "open"];
     await server.sendThread(
       snapshotOf(
-        {
-          ...emptyProjection(),
-          runtimeRequests: ["cancelled", "expired", "resolved", "open"].map((id) => request(id)),
-        } as never,
+        { ...emptyProjection(), runtimeRequests: ids.map((id) => request(id)) } as never,
         1,
       ),
     );
     const question = { id: "q", header: "Q", question: "Q?", options: [] } as unknown as IQuestion;
-    for (const id of ["cancelled", "expired", "resolved", "open"])
+    for (const id of ids)
       await server.runtime.dispatch(
         setQuestionCustomAnswer,
         server.sessionId(),
@@ -4090,22 +4089,24 @@ describe("writing to the server", () => {
       );
     await server.runtime.dispatch(setQuestionIndex, server.sessionId(), "cancelled", 1);
     await server.runtime.dispatch(setDraft, server.sessionId(), "draft");
-    const settle = (sequence: number, id: string) =>
+    const settle = (sequence: number, id: string, status: string, answers?: object) =>
       server.sendThread({
         kind: "event",
         sequence,
-        event: event("runtime-request.updated", request(id, id)),
+        event: event("runtime-request.updated", request(id, status, answers)),
       } as IWireThreadItem);
-    await settle(2, "cancelled");
-    await settle(3, "expired");
-    await settle(4, "resolved");
-    expect(server.session().Draft).toBe("draft\n\ntyped for cancelled\n\ntyped for expired");
+    await settle(2, "cancelled", "cancelled");
+    await settle(3, "expired", "expired");
+    await settle(4, "dismissed", "resolved");
+    await settle(5, "resolved", "resolved", { q: "typed for resolved" });
+    const carried = "draft\n\ntyped for cancelled\n\ntyped for expired\n\ntyped for dismissed";
+    expect(server.session().Draft).toBe(carried);
     expect(Object.keys(server.session().QuestionAnswers)).toEqual(["open"]);
     expect(server.session().QuestionIndex).toEqual({});
 
-    await server.sendThread(snapshotOf(emptyProjection() as never, 5));
+    await server.sendThread(snapshotOf(emptyProjection() as never, 6));
     expect(server.session().QuestionAnswers).toEqual({});
-    expect(server.session().Draft).toBe("draft\n\ntyped for cancelled\n\ntyped for expired");
+    expect(server.session().Draft).toBe(carried);
   });
 
   it("sends a thread command and leaves the row to the stream, toasting a failure", async () => {

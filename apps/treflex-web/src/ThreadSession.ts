@@ -1672,10 +1672,7 @@ export function* setQuestionIndex(
 }
 
 // Follows returnUnsentAnswersToThreadDraft in apps/web/src/questionAttachments.ts.
-/**
- * Drops drafts for requests no longer pending. Stop cancels a question and a provider timeout
- * expires it; neither sent the typed answers, so they move into the thread's draft.
- */
+/** Drops drafts for requests no longer pending; an unanswered one's typed answers move into the draft. */
 export function* settleQuestions(
   draft: IThreadSession,
   pendingIds: ReadonlyArray<string>,
