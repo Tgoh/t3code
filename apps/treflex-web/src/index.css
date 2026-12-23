@@ -4,6 +4,29 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "./styles.css" layer(components);
 
+/* scrollOverflow.ts writes these on every scroll step; inherited, in WebKit each step restyled all
+   content. Only the viewport itself reads them. */
+@property --scroll-area-overflow-x-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --scroll-area-overflow-x-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --scroll-area-overflow-y-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --scroll-area-overflow-y-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 /* Stock keys these on a .dark class; Infrastructure/appearance.ts sets data-theme instead. */
 @custom-variant dark (&:is([data-theme="dark"], [data-theme="dark"] *));
 @custom-variant light (&:not([data-theme="dark"], [data-theme="dark"] *));
@@ -77,12 +100,12 @@
   --color-guest-foreground: var(--guest-foreground);
   --color-guest-surface: var(--guest-surface);
   --color-destructive-foreground: var(--destructive-foreground);
-  --color-ring: var(--ring);
+  --color-ring: var(--contrast-ring);
   --color-input: var(--contrast-input);
   --color-border: var(--contrast-border);
   --color-destructive: var(--destructive);
   --color-accent-foreground: var(--contrast-accent-foreground);
-  --color-accent: var(--accent);
+  --color-accent: var(--contrast-accent);
   --color-muted-foreground: var(--contrast-muted-foreground);
   --color-muted: var(--muted);
   --color-placeholder: var(--contrast-placeholder);
@@ -108,9 +131,9 @@
   --color-sidebar-foreground: var(--contrast-sidebar-foreground);
   --color-sidebar-muted-foreground: var(--contrast-sidebar-muted-foreground);
   --color-sidebar-control-surface: var(--sidebar-control-surface);
-  --color-sidebar-row-hover: var(--sidebar-row-hover);
-  --color-sidebar-row-active: var(--sidebar-row-active);
-  --color-sidebar-row-selected: var(--sidebar-row-selected);
+  --color-sidebar-row-hover: var(--contrast-sidebar-row-hover);
+  --color-sidebar-row-active: var(--contrast-sidebar-row-active);
+  --color-sidebar-row-selected: var(--contrast-sidebar-row-selected);
   --color-sidebar-border: var(--contrast-sidebar-border);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -180,10 +203,42 @@
   }
 }
 
+/* Cut-off text runs in the direction of its first letter, so a right-to-left title keeps its
+   opening words. A `dir` on the element or above it decides instead. Code and monospace text, such
+   as paths and commands, stay left to right. Firefox needs an ellipsis for each side; the other
+   browsers do not know that syntax and skip it. */
+@utility truncate {
+  &:not([dir], code, pre, .font-mono, body :is([dir], code, pre, .font-mono) *) {
+    unicode-bidi: plaintext;
+    text-overflow: ellipsis ellipsis;
+  }
+}
+@layer base {
+  [class*="line-clamp-"]:not(
+    [dir],
+    code,
+    pre,
+    .font-mono,
+    body :is([dir], code, pre, .font-mono) *
+  ) {
+    unicode-bidi: plaintext;
+  }
+}
+
+@utility glass-backdrop {
+  -webkit-backdrop-filter: var(
+    --glass-backdrop-filter,
+    blur(var(--glass-blur)) saturate(var(--glass-saturation))
+  );
+  backdrop-filter: var(
+    --glass-backdrop-filter,
+    blur(var(--glass-blur)) saturate(var(--glass-saturation))
+  );
+}
+
 @utility surface-glass {
   background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  @apply glass-backdrop;
 
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
     background: var(--background) !important;
@@ -198,8 +253,7 @@
       color-mix(in srgb, var(--alert-glass-tint) 4%, transparent)
     ),
     color-mix(in srgb, var(--background) var(--glass-opacity), transparent) !important;
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  @apply glass-backdrop;
 
   &[data-variant="error"] {
     --alert-glass-tint: var(--destructive);
@@ -224,13 +278,20 @@
 
 @utility dialog-glass {
   background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  border-color: color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
+  @apply glass-backdrop;
+  border-color: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--contrast-foreground) 10%, transparent),
+    var(--foreground) var(--appearance-contrast-border-boost)
+  );
   box-shadow: 0 24px 64px -24px rgb(0 0 0 / 65%);
 
   @variant dark {
-    border-color: color-mix(in srgb, var(--color-white) 8%, transparent);
+    border-color: color-mix(
+      in srgb,
+      color-mix(in srgb, var(--color-white) 8%, transparent),
+      var(--foreground) var(--appearance-contrast-border-boost)
+    );
     box-shadow:
       inset 0 1px rgb(255 255 255 / 4%),
       0 24px 72px -20px rgb(0 0 0 / 90%);
@@ -243,8 +304,8 @@
 
 @utility dialog-backdrop {
   background: color-mix(in srgb, var(--background) 60%, transparent);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: var(--glass-backdrop-filter, blur(4px));
+  backdrop-filter: var(--glass-backdrop-filter, blur(4px));
 
   @variant dark {
     background: color-mix(in srgb, var(--background) 64%, transparent);
@@ -252,17 +313,26 @@
 }
 
 @utility dropdown-glass {
+  --dropdown-glass-surface: var(--popover);
+  @supports (color: oklch(from white l c h / 1)) {
+    --dropdown-glass-surface: oklch(from var(--popover) l c h / 1);
+  }
   background: color-mix(
     in srgb,
-    var(--popover) 18%,
-    color-mix(in srgb, var(--popover) var(--glass-opacity), transparent)
+    var(--dropdown-glass-surface) 18%,
+    color-mix(in srgb, var(--dropdown-glass-surface) var(--glass-opacity), transparent)
   );
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  border: 1px solid color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
+  -webkit-backdrop-filter: var(--glass-backdrop-filter, blur(var(--glass-blur)));
+  backdrop-filter: var(--glass-backdrop-filter, blur(var(--glass-blur)));
+  border: 1px solid
+    color-mix(
+      in srgb,
+      color-mix(in srgb, var(--contrast-foreground) 10%, transparent),
+      var(--foreground) var(--appearance-contrast-border-boost)
+    );
 
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--popover) !important;
+    background: var(--dropdown-glass-surface) !important;
   }
 }
 
@@ -471,4 +541,11 @@
   background-image: var(--surface-grain);
   background-repeat: repeat;
   background-size: var(--surface-grain-size);
+}
+
+/* Focus rings are box-shadows, which forced colors removes. Unlayered so it beats layered outline-none. */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid;
+  }
 }

@@ -7,25 +7,6 @@ const EDGE_VARS = [
   "--scroll-area-overflow-y-end",
 ] as const;
 
-let registered = false;
-
-/** As Base UI does, so a viewport's deep subtree doesn't inherit variables that change per frame. */
-function registerEdgeVars() {
-  if (registered) return;
-  registered = true;
-  // Safari doesn't honour an explicit `inherit` on a non-inheriting property, so Base UI skips it.
-  const webkit =
-    /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium/.test(navigator.userAgent);
-  if (webkit || typeof CSS === "undefined" || !("registerProperty" in CSS)) return;
-  for (const name of EDGE_VARS) {
-    try {
-      CSS.registerProperty({ name, syntax: "<length>", inherits: false, initialValue: "0px" });
-    } catch {
-      // Already registered.
-    }
-  }
-}
-
 function normalizeOffset(value: number, max: number): number {
   if (max <= 0) return 0;
   const clamped = Math.min(Math.max(value, 0), max);
@@ -47,7 +28,6 @@ export function trackScrollOverflow(
   viewport: HTMLElement,
   options: { tabIndex?: number | undefined } = {},
 ): () => void {
-  registerEdgeVars();
   if (options.tabIndex !== undefined) viewport.tabIndex = options.tabIndex;
   const rtl = getComputedStyle(viewport).direction === "rtl";
   const flag = (name: string, on: boolean) => viewport.toggleAttribute(name, on);
