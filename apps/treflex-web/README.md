@@ -96,6 +96,7 @@ Rows follow stock's behaviour, and an upstream sync ports behaviour changes to t
 - `markdownImage.ts` `imageSizeStyle`, `Markdown.tsx` `ShownImage`, standalone images
 - `Markdown.tsx` `ShownVideo`, `ShownAudio`, `MediaViewer`, `ImageDialog.tsx` `MediaDialog`
 - `TimelineRows.tsx` `QueuedMessage` and `AttachmentFile`
+- `changedFilesTree.ts`, `Infrastructure/changedFilesMemory.ts`, the changed-files card (stock deleted its own)
 - `addProjectPalette.ts`, `AddProject.tsx` key handling
 - `Composer.tsx` paste handling, `FileDropSection`, attachment strip
 - `ComposerMenus.tsx`
