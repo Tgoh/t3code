@@ -15,7 +15,7 @@ const POSITIONER = "h-(--positioner-height) max-h-(--available-height) max-w-(--
 const POSITIONER_VARIANT = {
   default: "w-(--positioner-width) transition-transform data-instant:transition-none z-[130]",
   panel:
-    "z-(--z-sheet) w-[min(calc(var(--thread-details-panel-width)+--spacing(4)),calc(var(--anchor-width)---spacing(2)))] transition-[top] duration-150 ease-out data-instant:transition-[top] motion-reduce:transition-none motion-reduce:data-instant:transition-none",
+    "z-50 w-[min(calc(var(--thread-details-panel-width)+--spacing(4)),calc(var(--anchor-width)---spacing(2)))] transition-[top] duration-150 ease-out data-instant:transition-[top] motion-reduce:transition-none motion-reduce:data-instant:transition-none",
 };
 
 // Stands in for tailwind-merge: the width, radius and shadow parts are left out where a variant,
