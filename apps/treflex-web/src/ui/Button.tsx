@@ -35,7 +35,7 @@ const SIZES = {
   compact: [
     "h-7 px-[calc(--spacing(2)-1px)]",
     {
-      gap: "gap-1",
+      gap: "gap-1.5",
       radius: "rounded-md",
       beforeRadius: "before:rounded-[calc(var(--radius-md)-1px)]",
       text: "text-xs",
@@ -74,7 +74,7 @@ const SIZES = {
   micro: [
     "h-5 px-[calc(--spacing(1.5)-1px)]",
     {
-      gap: "gap-1",
+      gap: "gap-1.5",
       radius: "rounded-sm",
       beforeRadius: "before:rounded-[calc(var(--radius-sm)-1px)]",
       text: "text-[11px]",
@@ -105,7 +105,7 @@ const SIZES = {
   xs: [
     "h-7 px-[calc(--spacing(2)-1px)] sm:h-6",
     {
-      gap: "gap-1",
+      gap: "gap-1.5",
       text: "text-sm",
       smText: "sm:text-xs",
       svg: "[&_svg:not([class*='size-'])]:size-4",
@@ -117,6 +117,7 @@ const SIZES = {
 const VARIANTS = {
   default: [
     "not-disabled:inset-shadow-[0_1px_--theme(--color-white/16%)] border-primary bg-primary text-primary-foreground shadow-primary/24 shadow-xs [:active,[data-pressed]]:inset-shadow-[0_1px_--theme(--color-black/8%)] [:disabled,:active,[data-pressed]]:shadow-none [:hover,[data-pressed]]:bg-primary/90",
+    { ring: "focus-visible:ring-primary-foreground", ringOffset: "focus-visible:ring-offset-ring" },
   ],
   destructive: [
     "not-disabled:inset-shadow-[0_1px_--theme(--color-white/16%)] border-destructive bg-destructive text-white shadow-destructive/24 shadow-xs [:active,[data-pressed]]:inset-shadow-[0_1px_--theme(--color-black/8%)] [:disabled,:active,[data-pressed]]:shadow-none [:hover,[data-pressed]]:bg-destructive/90",
