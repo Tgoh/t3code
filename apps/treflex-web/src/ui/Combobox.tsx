@@ -28,7 +28,7 @@ const SEARCH_ROOT =
 // Stock's unstyled small Input control merged with ComboboxInput's and ComboboxSearchInput's
 // classes, as tailwind-merge leaves them.
 const SEARCH_CONTROL =
-  "has-disabled:opacity-100 rounded-none bg-transparent text-sm has-[+[data-slot=combobox-trigger],+[data-slot=combobox-clear]]:*:data-[slot=combobox-input]:pe-6.5 flex w-full [&_input]:h-6.5 [&_input]:ps-5 [&_input]:font-sans [&_input]:leading-6.5";
+  "has-disabled:opacity-100 rounded-none bg-transparent text-sm has-[+[data-slot=combobox-trigger],+[data-slot=combobox-clear]]:*:data-[slot=combobox-input]:pr-6.5 flex w-full [&_input]:h-6.5 [&_input]:pl-5 [&_input]:font-sans [&_input]:leading-6.5";
 
 const SEARCH_FIELD =
   "w-full min-w-0 rounded-[inherit] outline-none placeholder:text-placeholder [transition:background-color_5000000s_ease-in-out_0s] h-7.5 px-[calc(--spacing(2.5)-1px)] leading-7.5 sm:h-6.5 sm:leading-6.5";
@@ -46,6 +46,9 @@ const ITEM_BASE =
   "flex min-h-8 in-data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] cursor-pointer items-center rounded-sm px-2 py-1 text-base outline-none not-data-disabled:hover:bg-foreground/[0.09] data-disabled:cursor-not-allowed data-selected:text-foreground data-highlighted:bg-foreground/[0.09] data-highlighted:text-accent-foreground [&[data-highlighted][data-selected]]:bg-foreground/[0.09] [&[data-highlighted][data-selected]]:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0";
 
 const ITEM_SELECTED_FILL = "data-selected:bg-foreground/[0.06]";
+
+const ITEM_FORCED_HIGHLIGHT =
+  "forced-colors:data-highlighted:bg-[Highlight]! forced-colors:data-highlighted:text-[HighlightText]! forced-colors:data-highlighted:forced-color-adjust-none forced-colors:data-highlighted:[&_*]:text-[HighlightText]! forced-colors:data-highlighted:[&_*]:bg-transparent! forced-colors:data-highlighted:[&_*]:border-[ButtonText]!";
 
 const ITEM_CONTENT =
   "flex min-w-0 flex-1 items-center gap-2 [&_svg:not([class*='text-'])]:text-muted-foreground";
@@ -508,6 +511,7 @@ export function ComboboxItem(
         : "data-disabled:pointer-events-none",
       props.selectedFill !== false && ITEM_SELECTED_FILL,
       props.class,
+      ITEM_FORCED_HIGHLIGHT,
     ]
       .filter(Boolean)
       .join(" ");
