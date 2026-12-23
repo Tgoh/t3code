@@ -445,6 +445,10 @@ export class SessionStore extends Context.Service<
       SessionCredentialError
     >;
     readonly verify: (token: string) => Effect.Effect<VerifiedSession, SessionCredentialError>;
+    /** Checks that a session row is still present, unrevoked, and unexpired. */
+    readonly verifyActive: (
+      sessionId: AuthSessionId,
+    ) => Effect.Effect<void, SessionCredentialError>;
     /**
      * Moves a live session's expiry to `expiresAt` unless it is already within `step` of it, and
      * returns the expiry it now has. None when it is revoked, expired or missing.
@@ -873,8 +877,8 @@ const make = Effect.gen(function* () {
           scopes: row.value.scopes,
         } satisfies VerifiedSession;
       }
-      const [encodedPayload, signature] = token.split(".");
-      if (!encodedPayload || !signature) {
+      const [encodedPayload, signature, extra] = token.split(".");
+      if (!encodedPayload || !signature || extra !== undefined) {
         return yield* new MalformedSessionTokenError({});
       }
 
@@ -900,13 +904,6 @@ const make = Effect.gen(function* () {
       const rowHoldsDeadline =
         claims.plk === 1 ||
         (claims.sub === MCP_CLIENT_SUBJECT && claims.method === "bearer-access-token");
-      if (!rowHoldsDeadline && claims.exp <= observedAt.epochMilliseconds) {
-        return yield* new SessionTokenExpiredError({
-          sessionId: claims.sid,
-          expiresAt: expiresAt.value,
-          observedAt,
-        });
-      }
 
       const row = yield* authSessions
         .getById({ sessionId: claims.sid })
@@ -924,10 +921,14 @@ const make = Effect.gen(function* () {
           revokedAt: row.value.revokedAt,
         });
       }
-      if (
-        rowHoldsDeadline &&
-        row.value.expiresAt.epochMilliseconds <= observedAt.epochMilliseconds
-      ) {
+      if (!rowHoldsDeadline && claims.exp <= observedAt.epochMilliseconds) {
+        return yield* new SessionTokenExpiredError({
+          sessionId: claims.sid,
+          expiresAt: expiresAt.value,
+          observedAt,
+        });
+      }
+      if (row.value.expiresAt.epochMilliseconds <= observedAt.epochMilliseconds) {
         return yield* new SessionTokenExpiredError({
           sessionId: claims.sid,
           expiresAt: row.value.expiresAt,
@@ -949,6 +950,33 @@ const make = Effect.gen(function* () {
       } satisfies VerifiedSession;
     },
   );
+
+  const verifyActive: SessionStore["Service"]["verifyActive"] = Effect.fn(
+    "SessionStore.verifyActive",
+  )(function* (sessionId) {
+    const row = yield* authSessions
+      .getById({ sessionId })
+      .pipe(
+        Effect.mapError((cause) => new SessionCredentialVerificationError({ sessionId, cause })),
+      );
+    if (Option.isNone(row)) {
+      return yield* new UnknownSessionTokenError({ sessionId });
+    }
+    if (row.value.revokedAt !== null) {
+      return yield* new SessionTokenRevokedError({
+        sessionId,
+        revokedAt: row.value.revokedAt,
+      });
+    }
+    const observedAt = yield* DateTime.now;
+    if (row.value.expiresAt.epochMilliseconds <= observedAt.epochMilliseconds) {
+      return yield* new SessionTokenExpiredError({
+        sessionId,
+        expiresAt: row.value.expiresAt,
+        observedAt,
+      });
+    }
+  });
 
   const extend: SessionStore["Service"]["extend"] = Effect.fn("SessionStore.extend")(
     function* (sessionId, expiresAt, step) {
@@ -982,8 +1010,8 @@ const make = Effect.gen(function* () {
 
   const renew: SessionStore["Service"]["renew"] = Effect.fn("SessionStore.renew")(
     function* (token, input) {
-      const [encodedPayload, signature] = token.split(".");
-      if (!encodedPayload || !signature) {
+      const [encodedPayload, signature, extra] = token.split(".");
+      if (!encodedPayload || !signature || extra !== undefined) {
         return yield* new MalformedSessionTokenError({});
       }
       if (!(yield* signer.verify(encodedPayload, signature))) {
@@ -1137,8 +1165,8 @@ const make = Effect.gen(function* () {
   const verifyWebSocketToken: SessionStore["Service"]["verifyWebSocketToken"] = Effect.fn(
     "SessionStore.verifyWebSocketToken",
   )(function* (token) {
-    const [encodedPayload, signature] = token.split(".");
-    if (!encodedPayload || !signature) {
+    const [encodedPayload, signature, extra] = token.split(".");
+    if (!encodedPayload || !signature || extra !== undefined) {
       return yield* new MalformedWebSocketTokenError({});
     }
 
@@ -1179,17 +1207,17 @@ const make = Effect.gen(function* () {
     if (Option.isNone(row)) {
       return yield* new UnknownWebSocketSessionError({ sessionId: claims.sid });
     }
+    if (row.value.revokedAt !== null) {
+      return yield* new WebSocketSessionRevokedError({
+        sessionId: claims.sid,
+        revokedAt: row.value.revokedAt,
+      });
+    }
     if (row.value.expiresAt.epochMilliseconds <= observedAt.epochMilliseconds) {
       return yield* new WebSocketSessionExpiredError({
         sessionId: claims.sid,
         expiresAt: row.value.expiresAt,
         observedAt,
-      });
-    }
-    if (row.value.revokedAt !== null) {
-      return yield* new WebSocketSessionRevokedError({
-        sessionId: claims.sid,
-        revokedAt: row.value.revokedAt,
       });
     }
 
@@ -1397,6 +1425,7 @@ const make = Effect.gen(function* () {
     renewBrowserSession,
     extend,
     verify,
+    verifyActive,
     issueWebSocketToken,
     verifyWebSocketToken,
     listActive,
