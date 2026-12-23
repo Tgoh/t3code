@@ -1,5 +1,4 @@
 import {
-  changedFileTotals,
   repositoryFilePath,
   type TurnChangesSource,
 } from "@t3tools/client-runtime/state/thread-repositories";
@@ -7,6 +6,21 @@ import type {
   OrchestrationV2CheckpointFileSummary,
   OrchestrationV2CheckpointFileTotals,
 } from "@t3tools/contracts";
+
+/** Totals for a file list that may be a prefix of what changed. */
+function changedFileTotals(list: {
+  files: ReadonlyArray<OrchestrationV2CheckpointFileSummary>;
+  filesTotal?: OrchestrationV2CheckpointFileTotals | undefined;
+}): OrchestrationV2CheckpointFileTotals {
+  if (list.filesTotal !== undefined) return list.filesTotal;
+  let additions = 0;
+  let deletions = 0;
+  for (const file of list.files) {
+    additions += file.additions;
+    deletions += file.deletions;
+  }
+  return { count: list.files.length, additions, deletions };
+}
 
 /** One folder's share of a turn that changed tracked repositories. */
 export interface IChangedFilesGroup {

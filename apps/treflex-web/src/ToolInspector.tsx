@@ -4,13 +4,13 @@ import {
 } from "@t3tools/client-runtime/work-log/command-label";
 import {
   isJsonToolText,
+  toolArgumentLanguage,
   toolCallLines,
   turnItemOutputImages,
   turnItemOutputText,
 } from "@t3tools/client-runtime/work-log/item-detail";
 import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
-import { isJavaScriptReplTool } from "@t3tools/shared/toolActivity";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 
@@ -148,6 +148,7 @@ function ToolCall(props: {
   command?: string;
   args?: unknown;
   toolName?: string | null;
+  nativeItemRef?: Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>["nativeItemRef"];
   exitCode?: number | undefined;
   output: IOutput;
   detail: IToolDetail | undefined;
@@ -163,20 +164,22 @@ function ToolCall(props: {
         {(args) => (
           <div class="text-foreground/85">
             <For each={args()}>
-              {([key, value]) => (
-                <div>
-                  <span class="text-muted-foreground">{key} </span>
-                  {key === "html" ? (
-                    <StructuredValue value={value} language="html" />
-                  ) : key === "code" && isJavaScriptReplTool(props.toolName) ? (
-                    <StructuredValue value={value} language="typescript" />
-                  ) : isJsonToolText(value) ? (
-                    <StructuredValue value={value} language="json" />
-                  ) : (
-                    value
-                  )}
-                </div>
-              )}
+              {(argument) => {
+                const language = toolArgumentLanguage(argument, {
+                  toolName: props.toolName ?? "",
+                  nativeItemRef: props.nativeItemRef ?? null,
+                });
+                return (
+                  <div>
+                    <span class="text-muted-foreground">{argument.key} </span>
+                    {language === null ? (
+                      argument.text
+                    ) : (
+                      <StructuredValue value={argument.text} language={language} />
+                    )}
+                  </div>
+                );
+              }}
             </For>
           </div>
         )}
@@ -344,6 +347,7 @@ export function ToolInspector(props: {
         {(held) => (
           <ToolCall
             toolName={held().toolName}
+            nativeItemRef={held().nativeItemRef}
             args={held().input}
             output={output()}
             detail={props.detail}

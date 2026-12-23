@@ -185,6 +185,10 @@ function applyItem(draft: IShell, item: Exclude<IWireShellItem, { kind: "synchro
     case "thread.removed":
       delete draft.Threads[item.threadId];
       break;
+    // Sent only to subscribers that pass acceptShellDeltas, which shellStream.ts doesn't.
+    case "cursor":
+    case "thread.patched":
+      break;
     default:
       item satisfies never;
   }

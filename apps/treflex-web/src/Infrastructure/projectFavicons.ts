@@ -6,7 +6,7 @@ import {
   PROJECT_FAVICON_THUMBNAIL_SIZE,
 } from "@t3tools/client-runtime/project-favicon-cache";
 import { request } from "@t3tools/client-runtime/rpc";
-import { projectFaviconResource, resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
+import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { EnvironmentId, WS_METHODS } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type { IResourceImplementation } from "treflex";
@@ -115,7 +115,11 @@ export const projectFavicons: IResourceImplementation<"projectFavicons"> = (para
             registry.run(
               environmentId,
               request(WS_METHODS.assetsCreateUrl, {
-                resource: projectFaviconResource(target.Cwd, target.FaviconPath),
+                resource: {
+                  _tag: "project-favicon",
+                  cwd: target.Cwd,
+                  ...(target.FaviconPath ? { path: target.FaviconPath } : {}),
+                },
               }),
             ),
           ),

@@ -1,8 +1,5 @@
-import {
-  projectCloneDisplayName,
-  projectCloneProgressSummary,
-  type ProjectCloneSnapshot,
-} from "@t3tools/contracts";
+import { projectCloneProgressSummary } from "@t3tools/client-runtime/contract-labels";
+import { projectCloneDisplayName, type ProjectCloneSnapshot } from "@t3tools/contracts";
 import { useInFlight, useResource } from "treflex-solid";
 import { createEffect, createMemo, onCleanup, Show, untrack } from "solid-js";
 

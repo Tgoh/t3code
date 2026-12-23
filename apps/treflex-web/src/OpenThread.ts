@@ -356,6 +356,7 @@ function applyEvent(
     case "thread.guest-share-updated":
     case "thread.visited":
     case "thread.tags-updated":
+    case "thread.tool-overrides-updated":
     case "thread.marked-unread":
       setThread(draft, event.payload);
       return;
@@ -561,7 +562,7 @@ function* applyItem(draft: IOpenThread, item: IWireThreadItem): IActionGenerator
   }
   if (item.sequence <= draft.LastSequence) return;
   draft.LastSequence = item.sequence;
-  if (item.kind === "unknown-event") return;
+  if (item.kind === "unknown-event" || item.kind === "text-delta") return;
   if (item.event.threadId !== draft.ThreadId) return;
   // Removing this entity has to happen outside its own delivery.
   if (item.event.type === "thread.deleted") {

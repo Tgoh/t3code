@@ -2,7 +2,7 @@ import {
   EnvironmentRegistry,
   type EnvironmentSupervisor,
 } from "@t3tools/client-runtime/connection";
-import { request, subscribeDynamic } from "@t3tools/client-runtime/rpc";
+import { request, subscribeDynamicWithSession } from "@t3tools/client-runtime/rpc";
 import {
   EnvironmentId,
   type TerminalAttachStreamEvent,
@@ -13,6 +13,7 @@ import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
 import { TERMINAL_PALETTES } from "@t3tools/shared/terminalOutput";
 import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
 import type { IResourceImplementation } from "treflex";
 
 import type { IColorScheme } from "../colorScheme";
@@ -328,7 +329,7 @@ export const terminalSession: IResourceImplementation<"terminalSession"> = async
     }
   };
 
-  const events = subscribeDynamic(
+  const events = subscribeDynamicWithSession(
     WS_METHODS.terminalAttach,
     () =>
       Effect.sync(() => ({
@@ -351,7 +352,7 @@ export const terminalSession: IResourceImplementation<"terminalSession"> = async
           void r.emit({ Status: "error", Error: failureText(cause) });
         }),
     },
-  );
+  ).pipe(Stream.map(([, event]) => event));
   return followLive(r, params.EnvironmentId, events, (event) =>
     Effect.sync(() => {
       replied = true;

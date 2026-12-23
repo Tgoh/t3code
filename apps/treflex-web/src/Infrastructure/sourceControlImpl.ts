@@ -20,7 +20,11 @@ import {
   switchBranchEffect,
 } from "./sourceControlEffects";
 
-const vcs = createVcsEnvironmentAtoms(atomRuntime);
+// Only the status-stream atoms read VcsStatuses, which client-runtime doesn't export; the
+// commands used here never do, so the runtime doesn't provide it.
+const vcs = createVcsEnvironmentAtoms(
+  atomRuntime as Parameters<typeof createVcsEnvironmentAtoms<never, never>>[0],
+);
 const vcsActions = createVcsActionManager(atomRuntime);
 
 const BRANCH_LIMIT = 100;

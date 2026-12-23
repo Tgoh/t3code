@@ -1,3 +1,4 @@
+import "./i18n";
 import { createRuntime } from "treflex";
 import { TreflexProvider } from "treflex-solid";
 import { render } from "@solidjs/web";

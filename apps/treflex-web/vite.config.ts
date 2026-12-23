@@ -1,11 +1,9 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Build config, run by Vite outside any Effect runtime.
-import {
-  DEV_PROXIED_ORIGIN_PRESERVING_PREFIXES,
-  DEV_PROXIED_PATH_PREFIXES,
-} from "@t3tools/shared/devProxy";
+// oxlint-disable effecttsgo/node-builtin-import -- Build config, run by Vite outside any Effect runtime.
+import { DEV_PROXIED_PATH_PREFIXES } from "@t3tools/shared/devProxy";
 import tailwindcss from "@tailwindcss/vite";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
+import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import "vite-plus/test/config";
 import { defineConfig, type Plugin } from "vite-plus";
@@ -14,6 +12,17 @@ import solidPlugin from "@solidjs/vite-plugin";
 import { serviceWorker as worker, type WorkerBuild } from "./src/sw";
 
 const backend = `http://localhost:${process.env.T3CODE_PORT ?? 13773}/`;
+
+// Its "browser" build decodes through `document`, which node tests lack. It is a dependency
+// of remark-parse's parser, reached through @t3tools/shared, so it resolves along that chain.
+const nodeEntityDecoder = ["remark-parse", "mdast-util-from-markdown"]
+  .reduce(
+    (require, next) => NodeModule.createRequire(require.resolve(next)),
+    NodeModule.createRequire(
+      NodePath.resolve(import.meta.dirname, "../../packages/shared/package.json"),
+    ),
+  )
+  .resolve("decode-named-character-reference");
 
 /** Writes dist/sw.js from src/sw.ts, with the build's file list and the shell to precache. */
 function serviceWorker(): Plugin {
@@ -71,7 +80,10 @@ export default defineConfig(({ mode }) => ({
   ssr: { resolve: { conditions: ["browser"] } },
   test: {
     environment: "node",
-    server: { deps: { inline: ["treflex", "treflex-solid"] } },
+    server: {
+      deps: { inline: ["treflex", "treflex-solid", /remark|mdast|micromark|parse-entities/] },
+    },
+    alias: { "decode-named-character-reference": nodeEntityDecoder },
     ...(mode === "bench"
       ? {
           include: ["bench/**/*.bench.ts"],
@@ -81,7 +93,7 @@ export default defineConfig(({ mode }) => ({
           env: { TREFLEX_VERIFY_INDEX: process.env.TREFLEX_VERIFY_INDEX ?? "off" },
         }
       : {
-          setupFiles: ["treflex/vitest"],
+          setupFiles: ["treflex/vitest", "./src/i18n.ts"],
           projects: [
             { extends: true, test: { name: "node", include: ["src/**/*.test.ts"] } },
             {
@@ -102,7 +114,7 @@ export default defineConfig(({ mode }) => ({
         prefix,
         {
           target: backend,
-          changeOrigin: !DEV_PROXIED_ORIGIN_PRESERVING_PREFIXES.has(prefix),
+          changeOrigin: false,
           ...(prefix === "/ws" || prefix === "/api" ? { ws: true } : {}),
         },
       ]),

@@ -38,25 +38,25 @@ describe("menu items", () => {
   it("lists provider commands only at the start, skills anywhere, best match first", () => {
     const commands = [command("review", "Review the diff"), command("compact")];
     const skills = [skill("debug"), skill("off", { enabled: false })];
-    expect(slashItems(commands, skills, "", true).map((item) => item.Label)).toEqual([
-      "/review",
-      "/compact",
-      "/skill:debug",
-    ]);
-    expect(slashItems(commands, skills, "", false).map((item) => item.Label)).toEqual([
-      "/skill:debug",
-    ]);
-    expect(slashItems(commands, skills, "diff", true).map((item) => item.Label)).toEqual([
-      "/review",
-    ]);
-    expect(slashItems(commands, skills, "skill:deb", true).map((item) => item.Insert)).toEqual([
-      "$debug ",
-    ]);
+    expect(slashItems(commands, skills, "claudeAgent", "", true).map((item) => item.Label)).toEqual(
+      ["/review", "/compact", "/skill:debug"],
+    );
+    expect(
+      slashItems(commands, skills, "claudeAgent", "", false).map((item) => item.Label),
+    ).toEqual(["/skill:debug"]);
+    expect(
+      slashItems(commands, skills, "claudeAgent", "diff", true).map((item) => item.Label),
+    ).toEqual(["/review"]);
+    expect(
+      slashItems(commands, skills, "claudeAgent", "skill:deb", true).map((item) => item.Insert),
+    ).toEqual(["$debug "]);
   });
 
   it("drops a provider command a skill of the same name shadows", () => {
     expect(
-      slashItems([command("debug")], [skill("debug")], "", true).map((item) => item.Label),
+      slashItems([command("debug")], [skill("debug")], "claudeAgent", "", true).map(
+        (item) => item.Label,
+      ),
     ).toEqual(["/skill:debug"]);
   });
 

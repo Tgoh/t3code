@@ -256,7 +256,7 @@ export function triggerSuffix(traits: ITraits, selection: IWireModelSelection): 
       ? null
       : (getProviderOptionCurrentLabel(contextWindowDescriptor, modelSelection) ?? null);
   const speed =
-    display.speedLabel === "Fast" || display.speedLabel === "Ultrafast" ? display.speedLabel : null;
+    display.speedIcon === "fast" ? "Fast" : display.speedIcon === "ultrafast" ? "Ultrafast" : null;
   return {
     Word: word,
     Speed: speed,

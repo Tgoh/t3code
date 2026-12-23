@@ -345,7 +345,7 @@ describe("instance badges", () => {
     ).toEqual({
       claudeAgent: { Name: "Claude", Initials: "CL" },
       claude_alt: { Name: "Claude Alt", Initials: "CA" },
-      cursor: { Name: "Cursor", Initials: "CU", Accent: "#2563eb" },
+      cursor: { Name: "Grok Build", Initials: "GB", Accent: "#2563eb" },
     });
   });
 

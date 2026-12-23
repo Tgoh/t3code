@@ -47,6 +47,7 @@ export const loadDescriptor = fetchRemoteEnvironmentDescriptor({ httpBaseUrl }).
 );
 
 const loadRegistration = loadDescriptor.pipe(
+  // oxlint-disable-next-line t3code/no-unbounded-retry -- the page waits for its own server to come up, however long that takes.
   Effect.retry(Schedule.spaced("3 seconds")),
   Effect.orDie,
   Effect.map(
@@ -113,6 +114,9 @@ const layerUnused = Layer.mergeAll(
   Layer.succeed(Persistence.ConnectionTargetStore, {
     list: Effect.succeed([]),
     listDisabled: Effect.succeed([]),
+    listRemoved: Effect.succeed([]),
+    listPinned: Effect.succeed([]),
+    listLastConnectedRoutes: Effect.succeed(new Map()),
   }),
   Layer.mock(Persistence.ConnectionRegistrationStore)({}),
   // Git actions invalidate cached ref lists after they run, so these answer instead of defecting.

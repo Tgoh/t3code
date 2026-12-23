@@ -419,6 +419,7 @@ export function* queueWorkflow(draft: IThreadSession): ISelectorGenerator<IQueue
     providerTurns: Object.values(open.ProviderTurns),
     providerThreads: Object.values(open.ProviderThreads),
     providerSessions: Object.values(open.ProviderSessions),
+    turnItems: Object.values(open.TurnItems),
   } as never);
   return {
     CanSendNow: state.canSendNow,
@@ -569,14 +570,19 @@ export function* diffSettings(
 export interface IMenuCatalog {
   Commands: NonNullable<IProviderOption["SlashCommands"]>;
   Skills: NonNullable<IProviderOption["Skills"]>;
+  Driver: string | null;
 }
 
-const EMPTY_CATALOG: IMenuCatalog = { Commands: [], Skills: [] };
+const EMPTY_CATALOG: IMenuCatalog = { Commands: [], Skills: [], Driver: null };
 
 export function* menuCatalog(draft: IThreadSession): ISelectorGenerator<IMenuCatalog> {
   const provider = yield* effectiveProvider(draft);
   if (provider === undefined) return EMPTY_CATALOG;
-  return { Commands: provider.SlashCommands ?? [], Skills: provider.Skills ?? [] };
+  return {
+    Commands: provider.SlashCommands ?? [],
+    Skills: provider.Skills ?? [],
+    Driver: provider.Driver ?? null,
+  };
 }
 
 function* searchRoot(draft: IThreadSession): ISelectorGenerator<string | null> {

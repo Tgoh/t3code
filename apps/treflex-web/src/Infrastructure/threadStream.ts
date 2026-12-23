@@ -1,6 +1,7 @@
-import { subscribeDynamic } from "@t3tools/client-runtime/rpc";
+import { subscribeDynamicWithSession } from "@t3tools/client-runtime/rpc";
 import { ORCHESTRATION_V2_WS_METHODS, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
 import type { IResourceImplementation } from "treflex";
 
 import { followItems } from "./followItems";
@@ -21,7 +22,7 @@ export const threadStream: IResourceImplementation<"threadStream"> = (params, r)
   let cursor = typeof r.resumeFrom === "number" ? r.resumeFrom : 0;
   let retrying = false;
   let checked = cursor > 0;
-  const items = subscribeDynamic(
+  const items = subscribeDynamicWithSession(
     ORCHESTRATION_V2_WS_METHODS.subscribeThread,
     () =>
       Effect.promise(() => r.emit({ Resubscribing: true })).pipe(
@@ -46,7 +47,7 @@ export const threadStream: IResourceImplementation<"threadStream"> = (params, r)
         }),
       retryExpectedFailureAfter: "1 second",
     },
-  );
+  ).pipe(Stream.map(([, item]) => item));
   return followItems(r, params.EnvironmentId, items, encodeThreadItem, (item) => {
     checked = true;
     if (retrying) {

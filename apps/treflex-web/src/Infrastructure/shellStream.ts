@@ -1,7 +1,8 @@
-import { subscribeDynamic } from "@t3tools/client-runtime/rpc";
+import { subscribeDynamicWithSession } from "@t3tools/client-runtime/rpc";
 import { ORCHESTRATION_V2_WS_METHODS, OrchestrationV2ShellStreamItem } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import type { IResourceImplementation } from "treflex";
 
 import { followItems } from "./followItems";
@@ -20,7 +21,7 @@ const encodeItem = Schema.encodeEffect(wireCodec(OrchestrationV2ShellStreamItem)
 
 export const shellStream: IResourceImplementation<"shellStream"> = (params, r) => {
   let cursor = typeof r.resumeFrom === "number" ? r.resumeFrom : 0;
-  const items = subscribeDynamic(ORCHESTRATION_V2_WS_METHODS.subscribeShell, (session) =>
+  const items = subscribeDynamicWithSession(ORCHESTRATION_V2_WS_METHODS.subscribeShell, (session) =>
     Effect.promise(() => r.emit({ Resubscribing: true })).pipe(
       Effect.andThen(session.initialConfig),
       Effect.map((config) => ({
@@ -33,7 +34,7 @@ export const shellStream: IResourceImplementation<"shellStream"> = (params, r) =
         ...(cursor > 0 ? { afterSequence: cursor } : {}),
       })),
     ),
-  );
+  ).pipe(Stream.map(([, item]) => item));
   return followItems(
     r,
     params.EnvironmentId,

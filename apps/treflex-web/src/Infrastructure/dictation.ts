@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off - the capture's deadlines are browser callbacks outside any Effect.
 import {
   openSpeechStream,
   throwIfVoiceTranscriptionAborted,
@@ -164,7 +163,6 @@ export interface IDictationHooks {
   onLevel(level: number): void;
   onText(text: SpeechStreamText): void;
   onError(message: string): void;
-  onDurationLimit(): void;
 }
 
 export interface IDictationPlatform {
@@ -200,9 +198,8 @@ export function createDictation(
       if (!disposed) publish({ preview: text });
     },
     onError: (message) => {
-      if (!disposed) void controller.interruptRecording(message);
+      if (!disposed) void controller.interruptRecording({ message });
     },
-    onDurationLimit: () => void controller.stop(),
   });
   controller = new VoiceInputController({
     retryFailedRecording: true,
@@ -404,7 +401,6 @@ export function browserDictationPlatform(hooks: IDictationHooks): IDictationPlat
   let chunks: Float32Array<ArrayBuffer>[] = [];
   let audioContext: AudioContext | undefined;
   let worklet: AudioWorkletNode | undefined;
-  let durationTimer: ReturnType<typeof setTimeout> | undefined;
   let signal: AbortSignal | undefined;
   let feed: ((pcm: Float32Array) => void) | undefined;
   let stopped:
@@ -412,8 +408,6 @@ export function browserDictationPlatform(hooks: IDictationHooks): IDictationPlat
     | undefined;
 
   const cleanupCapture = () => {
-    if (durationTimer) clearTimeout(durationTimer);
-    durationTimer = undefined;
     worklet?.disconnect();
     worklet?.port.close();
     worklet = undefined;
@@ -464,14 +458,10 @@ export function browserDictationPlatform(hooks: IDictationHooks): IDictationPlat
         worklet = node;
         node.port.onmessage = ({
           data,
-        }: MessageEvent<Float32Array<ArrayBuffer> | number | "stopped" | "limit">) => {
+        }: MessageEvent<Float32Array<ArrayBuffer> | number | "stopped">) => {
           if (captureSignal.aborted) return;
           if (data === "stopped") {
             stopped?.resolve();
-            return;
-          }
-          if (data === "limit") {
-            hooks.onDurationLimit();
             return;
           }
           if (typeof data === "number") {
@@ -499,10 +489,9 @@ export function browserDictationPlatform(hooks: IDictationHooks): IDictationPlat
         throw error;
       }
     },
-    record: ({ forDuration }) => {
+    record: () => {
       // oxlint-disable-next-line unicorn/require-post-message-target-origin -- AudioWorklet MessagePorts do not accept a target origin
       worklet?.port.postMessage("start");
-      durationTimer = setTimeout(hooks.onDurationLimit, forDuration * 1_000);
     },
     stop: async () => {
       if (!worklet) return;

@@ -1,4 +1,4 @@
-import "@t3tools/client-runtime/assembly-highlighting";
+import "@t3tools/client-runtime/highlighting-extensions";
 import {
   type DiffsHighlighter,
   type DiffsTheme,

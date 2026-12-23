@@ -52,7 +52,13 @@ export function useComposerMenu(text: () => string, cursor: () => number) {
     const catalog = session.menuCatalog();
     return held.kind === "skill"
       ? skillItems(catalog.Skills, held.query)
-      : slashItems(catalog.Commands, catalog.Skills, held.query, held.rangeStart === 0);
+      : slashItems(
+          catalog.Commands,
+          catalog.Skills,
+          catalog.Driver,
+          held.query,
+          held.rangeStart === 0,
+        );
   });
   return {
     open,

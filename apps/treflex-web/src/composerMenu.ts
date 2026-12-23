@@ -4,7 +4,11 @@ import {
   getProviderSlashCommandsForSlashMenu,
   isProviderSkillUserInvocable,
 } from "@t3tools/client-runtime/providerSkills";
-import type { ServerProviderSkill, ServerProviderSlashCommand } from "@t3tools/contracts";
+import type {
+  ServerProvider,
+  ServerProviderSkill,
+  ServerProviderSlashCommand,
+} from "@t3tools/contracts";
 import {
   type ComposerTrigger,
   detectComposerTrigger,
@@ -227,13 +231,18 @@ function scoreSlash(entry: ISlashEntry, query: string): number | null {
 export function slashItems(
   commands: ReadonlyArray<ServerProviderSlashCommand>,
   skills: ReadonlyArray<ServerProviderSkill>,
+  driver: string | null,
   query: string,
   atPromptStart: boolean,
 ): IMenuItem[] {
   const menuSkills = getProviderSkillsForSlashMenu(skills, true);
   const entries: ISlashEntry[] = [
     ...(atPromptStart
-      ? getProviderSlashCommandsForSlashMenu(commands, menuSkills).map((command): ISlashEntry => ({
+      ? getProviderSlashCommandsForSlashMenu(
+          commands,
+          skills,
+          driver as ServerProvider["driver"],
+        ).map((command): ISlashEntry => ({
           Kind: "command",
           Command: command,
         }))

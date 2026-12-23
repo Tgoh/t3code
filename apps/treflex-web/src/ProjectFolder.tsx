@@ -1,5 +1,5 @@
 import { planProjectRemoval } from "@t3tools/client-runtime/state/projects";
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { useInFlight } from "treflex-solid";
 import { createMemo, Show } from "solid-js";
 
@@ -133,6 +133,7 @@ export function RemoveProjectDialog(props: { project: IWireProject; onClose: () 
       hasOtherMembers: false,
       displayName: props.project.title,
       threads: Object.values(shell.state.Threads).map((thread) => ({
+        id: ThreadId.make(thread.id),
         environmentId,
         projectId: ProjectId.make(thread.projectId),
         lineage: thread.lineage,

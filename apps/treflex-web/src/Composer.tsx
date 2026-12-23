@@ -294,7 +294,7 @@ function useAttachmentIntake() {
         toastManager.add({
           type: "info",
           title: `Large paste attached as ${pasted.Name}`,
-          description: `${formatAttachmentSize(pasted.SizeBytes)} · Use ${
+          description: `${formatAttachmentSize(pasted.SizeBytes, undefined, undefined)} · Use ${
             IS_MAC ? "⌘⇧V" : "Ctrl+Shift+V"
           } to keep a large paste inline.`,
           data: { hideCopyButton: true },

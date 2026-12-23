@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- A view-only reset of the copied icon, outside any Effect runtime.
 import { type AssetResource, ThreadId } from "@t3tools/contracts";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
@@ -692,7 +691,7 @@ function AttachmentView(props: {
           </span>
           <Show when={props.sizeBytes > 0}>
             <span class="ml-2 shrink-0 text-muted-foreground">
-              {formatAttachmentSize(props.sizeBytes)}
+              {formatAttachmentSize(props.sizeBytes, undefined, undefined)}
             </span>
           </Show>
         </div>

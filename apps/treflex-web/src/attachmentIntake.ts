@@ -282,7 +282,7 @@ export function foldPastedText(input: {
 /** A file chip's second line: type and size, or size alone for pasted text. */
 export function attachmentDetail(name: string, sizeBytes: number, pastedText: boolean): string {
   const extension = /\.([a-z0-9]{1,8})$/i.exec(name)?.[1]?.toUpperCase();
-  const size = formatAttachmentSize(sizeBytes);
+  const size = formatAttachmentSize(sizeBytes, undefined, undefined);
   return pastedText || extension === undefined ? size : `${extension} · ${size}`;
 }
 

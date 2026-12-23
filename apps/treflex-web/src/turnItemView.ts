@@ -133,6 +133,13 @@ export function viewOf(
       return request(`Secret requested: ${item.label}`, lines(item.reason, item.secretStatus));
     case "link_request":
       return request(`Link requested: ${item.label ?? item.url ?? ""}`, item.reason);
+    case "handoff_request":
+      return request(
+        `Move requested: ${item.acceptedLabel ?? item.label ?? ""}`,
+        lines(item.failure, `Status: ${item.handoffStatus}`),
+      );
+    case "feedback_request":
+      return request("Feedback report for the T3 team", `Status: ${item.feedbackStatus}`);
     case "error":
       return { Tone: "error", Label: "Error", Body: item.failure.message, Format: "text" };
     case "checkpoint":
