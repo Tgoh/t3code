@@ -867,6 +867,7 @@ export function* openInEditor(
   path: string,
   projectRoot: string | null,
   failureTitle = "Unable to open file",
+  exact = false,
 ): IOpenGenerator {
   const stored = draft.Local.Editor;
   let opened: string;
@@ -875,6 +876,7 @@ export function* openInEditor(
       openInEditorEffect({
         EnvironmentId: draft.EnvironmentId,
         Path: path,
+        ...(exact ? { Exact: true } : {}),
         ProjectRoot: projectRoot,
         Stored: stored,
       }),

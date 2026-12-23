@@ -352,8 +352,9 @@ export const openInFileManagerEffect = defineEffect<IOpenInFileManagerEffect, vo
 interface IOpenInEditorEffect extends IEffect {
   Type: "openInEditor";
   EnvironmentId: string;
-  // An absolute path, with a `:line:column` suffix when it names a position.
+  // An absolute path, with a `:line:column` suffix when it names a position, unless `Exact`.
   Path: string;
+  Exact?: boolean;
   ProjectRoot: string | null;
   Stored: string | null;
 }

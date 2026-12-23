@@ -505,6 +505,7 @@ export const openInFileManagerImpl = implementation(openInFileManagerEffect, asy
     request(WS_METHODS.shellOpenInEditor, {
       cwd: input.Path,
       editor: "file-manager",
+      position: {},
       ...(input.Reveal === true ? { reveal: true } : {}),
     }),
   );
@@ -519,6 +520,7 @@ export const openInEditorImpl = implementation(openInEditorEffect, async (input)
     request(WS_METHODS.shellOpenInEditor, {
       cwd: input.Path,
       editor,
+      ...(input.Exact === true ? { position: {} } : {}),
       ...(input.ProjectRoot === null ? {} : { projectRoot: input.ProjectRoot }),
     }),
   );

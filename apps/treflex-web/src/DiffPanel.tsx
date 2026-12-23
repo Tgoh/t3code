@@ -282,7 +282,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
     if (projectRoot === null) return;
     const outside = outsideFolder(path);
     if (outside !== null) {
-      void environment.openInEditor(outside, projectRoot);
+      void environment.openInEditor(outside, projectRoot, undefined, true);
       return;
     }
     const inSection = repositorySectionForPath(repositorySections(), path) !== null;

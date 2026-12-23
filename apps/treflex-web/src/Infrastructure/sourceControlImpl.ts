@@ -32,7 +32,11 @@ const BRANCH_LIMIT = 100;
 export const openWithEditorImpl = implementation(openWithEditorEffect, async (input) => {
   await inEnvironment(
     input.EnvironmentId,
-    request(WS_METHODS.shellOpenInEditor, { cwd: input.Cwd, editor: input.Editor as EditorId }),
+    request(WS_METHODS.shellOpenInEditor, {
+      cwd: input.Cwd,
+      editor: input.Editor as EditorId,
+      position: {},
+    }),
   );
 });
 
