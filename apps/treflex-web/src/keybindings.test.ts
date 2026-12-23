@@ -73,6 +73,16 @@ describe("resolveShortcutCommand", () => {
         WINDOWS,
       ),
     ).toBeNull();
+    const rules = compileResolvedKeybindingsConfig([
+      { key: "mod+j", command: "sidebar.toggle", when: "isMac" },
+      { key: "mod+l", command: "sidebar.toggle", when: "constructor" },
+    ]);
+    const resolve = (event: KeyboardEvent, platform: string) =>
+      resolveShortcutCommand(event, rules, idle, platform);
+    expect(resolve(key("j", { metaKey: true }), MAC)).toBe("sidebar.toggle");
+    expect(resolve(key("j", { ctrlKey: true }), WINDOWS)).toBeNull();
+    expect(resolve(key("l", { ctrlKey: true }), WINDOWS)).toBeNull();
+    expect(shortcutLabel(rules, "sidebar.toggle", MAC)).toBe("⌘J");
   });
 
   it("lets a user's rule override a default on the same keys", () => {

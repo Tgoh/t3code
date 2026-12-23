@@ -16,14 +16,18 @@ export interface IShortcutContext {
   [key: string]: boolean;
 }
 
-const BASE_CONTEXT = { isWeb: true, isDesktop: false };
+const baseContext = (platform: string) => ({
+  isWeb: true,
+  isDesktop: false,
+  isMac: isMacPlatform(platform),
+});
 
 function evaluateWhen(node: KeybindingWhenNode, context: Record<string, boolean>): boolean {
   switch (node.type) {
     case "identifier":
       if (node.name === "true") return true;
       if (node.name === "false") return false;
-      return Boolean(context[node.name]);
+      return Object.hasOwn(context, node.name) && Boolean(context[node.name]);
     case "not":
       return !evaluateWhen(node.node, context);
     case "and":
@@ -51,7 +55,7 @@ export function resolveShortcutCommand(
   context: IShortcutContext,
   platform: string,
 ): KeybindingCommand | null {
-  const held = { ...BASE_CONTEXT, ...context };
+  const held = { ...baseContext(platform), ...context };
   for (let index = keybindings.length - 1; index >= 0; index -= 1) {
     const binding = keybindings[index]!;
     if (binding.whenAst !== undefined && !evaluateWhen(binding.whenAst, held)) continue;
@@ -68,7 +72,12 @@ function shortcutForCommand(
   context: Partial<IShortcutContext>,
   platform: string,
 ): KeybindingShortcut | null {
-  const held = { ...BASE_CONTEXT, terminalFocus: false, editableFocus: false, ...context };
+  const held = {
+    ...baseContext(platform),
+    terminalFocus: false,
+    editableFocus: false,
+    ...context,
+  };
   const claimed = new Set<string>();
   for (let index = keybindings.length - 1; index >= 0; index -= 1) {
     const binding = keybindings[index]!;
