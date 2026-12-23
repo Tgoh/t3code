@@ -4022,6 +4022,8 @@ describe("writing to the server", () => {
       );
     expect(progress(3).CustomAnswer).toBe("suggested");
     expect(progress().CanAdvance).toBe(false);
+    const optional = [{ ...questions[0]!, required: false }, questions[1]!];
+    expect(questionProgress(optional, undefined, 0).CanAdvance).toBe(true);
     await toggle("pick", "a");
     await toggle("pick", "B-value");
     expect(progress().SelectedOptionValues).toEqual(["B-value"]);

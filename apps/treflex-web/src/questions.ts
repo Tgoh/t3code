@@ -3,7 +3,6 @@ import {
   normalizeSelectedOptionValues,
   type PendingUserInputAnswer,
   type PendingUserInputDraftAnswer,
-  resolvePendingUserInputAnswer,
 } from "@t3tools/client-runtime/state/pending-user-input";
 import { seedUserInputDraftAnswers } from "@t3tools/client-runtime/state/thread-requests";
 
@@ -62,7 +61,7 @@ export function questionProgress(
       question === null ? [] : normalizeSelectedOptionValues(question, draft?.selectedOptionValues),
     CustomAnswer: question?.allowCustomAnswer === false ? "" : (draft?.customAnswer ?? ""),
     IsLastQuestion: index >= questions.length - 1,
-    CanAdvance: question !== null && resolvePendingUserInputAnswer(question, draft) !== null,
+    CanAdvance: question !== null && buildPendingUserInputAnswers([question], drafts) !== null,
     Answers: buildPendingUserInputAnswers(questions, drafts),
   };
 }
