@@ -92,6 +92,7 @@ describe("which thread transitions notify", () => {
   it.each([
     ["an archived thread", { archivedAt: AT }],
     ["a stopped run", { latestRunStopRequested: true }],
+    ["a scheduled check that said nothing", { latestRunQuiet: true }],
     ["a snoozed thread", { snoozedUntil: "2099-01-01T00:00:00.000Z", snoozedAt: AT }],
   ])("stays quiet when %s completes", (_label, change) => {
     const { see } = track();

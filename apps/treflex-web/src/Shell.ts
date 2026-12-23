@@ -582,8 +582,8 @@ function hasUnseenRunFailure(thread: IWireThreadShell): boolean {
   return failedAt > visitedAt;
 }
 
-// Follows resolveSidebarRowStatus, resolveSidebarThreadStatus and hasUnseenCompletion in
-// apps/web/src/components/Sidebar.logic.ts.
+// Follows resolveThreadListStatus and hasUnseenCompletion in
+// packages/client-runtime/src/state/threadStatus.ts.
 export function sidebarStatus(
   thread: IWireThreadShell,
   subagent: ISubagentRequest | undefined,
@@ -607,6 +607,7 @@ export function sidebarStatus(
     return settles && !hasUnseenRunFailure(thread) ? null : "failed";
   }
   if (thread.status === "interrupted" || thread.status === "cancelled") return null;
+  if (thread.latestRunQuiet === true) return null;
   const completed = thread.latestRunId === null ? null : runCompletedAt(thread);
   const visited = thread.lastVisitedAt;
   if (completed == null || Number.isNaN(Date.parse(completed)) || !visited) return null;

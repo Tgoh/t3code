@@ -2517,6 +2517,7 @@ describe("the sidebar", () => {
       status({ status: "completed", latestRunCompletedAt: at, lastVisitedAt: "2025-01-01" }),
     ).toBe("done");
     expect(status({ status: "completed", latestRunCompletedAt: at, lastVisitedAt: at })).toBeNull();
+    expect(status({ status: "completed", ...unseen, latestRunQuiet: true })).toBeNull();
     for (const stopped of ["interrupted", "cancelled"]) {
       expect(status({ status: stopped, ...unseen })).toBeNull();
     }

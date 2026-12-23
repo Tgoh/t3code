@@ -251,7 +251,7 @@ export function observeNotifications(
       next,
       {
         Archived: thread.archivedAt != null,
-        Quiet: thread.latestRunStopRequested === true,
+        Quiet: thread.latestRunStopRequested === true || thread.latestRunQuiet === true,
         Snoozed: snoozedForNotification(thread, subagent, next.CompletedAt, now),
       },
       now,
