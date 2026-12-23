@@ -69,7 +69,7 @@ export const dialogPopupClass = (layout: IDialogLayout) => {
 export const alertDialogViewportClass = (bottomStickOnMobile: boolean) =>
   join([
     VIEWPORT_BASE_CLASS,
-    "z-50 grid grid-rows-[1fr_auto_1fr]",
+    "z-50 grid grid-rows-[1fr_auto_1fr] [-webkit-app-region:no-drag]",
     bottomStickOnMobile && MOBILE_VIEWPORT_CLASS,
   ]);
 
@@ -87,7 +87,7 @@ export const ALERT_DIALOG_HEADER_CLASS =
   "flex min-h-0 flex-col gap-2 p-6 text-center max-sm:pb-4 sm:text-left";
 
 const FOOTER_BASE_CLASS =
-  "flex flex-col-reverse gap-2 px-6 sm:flex-row sm:justify-end sm:rounded-b-[calc(var(--radius-2xl)-1px)]";
+  "flex flex-col-reverse gap-2 px-6 sm:flex-row sm:flex-wrap sm:justify-end sm:rounded-b-[calc(var(--radius-2xl)-1px)]";
 
 export const dialogFooterClass = (variant: "default" | "bare") =>
   `${FOOTER_BASE_CLASS} ${variant === "default" ? "border-t bg-muted/72 py-4" : "py-4"}`;
