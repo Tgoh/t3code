@@ -64,6 +64,12 @@ const RADIO_ITEM =
 const SUB_TRIGGER =
   "[&>svg:not(:last-child)]:-mx-0.5 flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-base text-foreground outline-none data-disabled:cursor-not-allowed data-disabled:pointer-events-none data-highlighted:bg-accent data-popup-open:bg-accent data-inset:ps-8 data-highlighted:text-accent-foreground data-popup-open:text-accent-foreground data-disabled:opacity-64 sm:text-sm [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground [&>svg:not(:last-child):not([class*='opacity-'])]:opacity-80 [&_svg]:pointer-events-none [&>svg]:shrink-0";
 
+const FORCED_HIGHLIGHT =
+  "forced-colors:data-highlighted:bg-[Highlight]! forced-colors:data-highlighted:text-[HighlightText]! forced-colors:data-highlighted:forced-color-adjust-none forced-colors:data-highlighted:[&_*]:text-[HighlightText]! forced-colors:data-highlighted:[&_[data-slot=kbd]]:bg-transparent!";
+
+const FORCED_OPEN_SUBMENU =
+  "forced-colors:data-popup-open:bg-[Highlight]! forced-colors:data-popup-open:text-[HighlightText]! forced-colors:data-popup-open:forced-color-adjust-none forced-colors:data-popup-open:[&_*]:text-[HighlightText]! forced-colors:data-popup-open:[&_[data-slot=kbd]]:bg-transparent!";
+
 const ITEM_SELECTOR = '[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"]';
 const SUBMENU_DELAY_MS = 100;
 
@@ -467,7 +473,7 @@ export function MenuItem(
       data-label={props.label}
       onClick={activate}
       role="menuitem"
-      class={`${variant() === "ghost" ? GHOST_ITEM : `${ITEM} ${ITEM_SVG}`} ${height()}`}
+      class={`${variant() === "ghost" ? GHOST_ITEM : `${ITEM} ${ITEM_SVG}`} ${height()} ${FORCED_HIGHLIGHT}`}
       data-density={density()}
       data-inset={flag(props.inset)}
       data-slot="menu-item"
@@ -535,7 +541,7 @@ export function MenuCheckboxItem(
       onClick={activate}
       role="menuitemcheckbox"
       aria-checked={props.checked ? "true" : "false"}
-      class={`${CHECKBOX_ITEM} ${CHECKBOX_VARIANT[variant()]}`}
+      class={`${CHECKBOX_ITEM} ${CHECKBOX_VARIANT[variant()]} ${FORCED_HIGHLIGHT}`}
       data-slot="menu-checkbox-item"
     >
       <Show
@@ -640,7 +646,7 @@ export function MenuRadioItem(
       onClick={activate}
       role="menuitemradio"
       aria-checked={checked() ? "true" : "false"}
-      class={props.class ?? RADIO_ITEM}
+      class={`${props.class ?? RADIO_ITEM} ${FORCED_HIGHLIGHT}`}
       data-checked={flag(checked())}
       data-unchecked={flag(!checked())}
       data-slot="menu-radio-item"
@@ -676,7 +682,7 @@ export function MenuRadioItemIndicator() {
 export function MenuSeparator() {
   return (
     <div
-      class="mx-2 my-1 h-px bg-border"
+      class="mx-2 my-1 h-px bg-border forced-colors:bg-[GrayText]"
       role="separator"
       aria-orientation="horizontal"
       data-orientation="horizontal"
@@ -720,7 +726,7 @@ export function MenuSubTrigger(props: {
       aria-haspopup="menu"
       aria-expanded={sub.open() !== null ? "true" : "false"}
       aria-disabled={props.disabled === true ? "true" : undefined}
-      class={`${SUB_TRIGGER} ${props.density === "touch" ? ITEM_HEIGHT.touch : ITEM_HEIGHT.default}`}
+      class={`${SUB_TRIGGER} ${props.density === "touch" ? ITEM_HEIGHT.touch : ITEM_HEIGHT.default} ${FORCED_HIGHLIGHT} ${FORCED_OPEN_SUBMENU}`}
       data-density={props.density ?? "default"}
       data-disabled={flag(props.disabled)}
       data-inset={flag(props.inset)}
