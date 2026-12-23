@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off globalTimers:off -- A view-only tick for working timers, outside any Effect runtime.
 import type { ShownOrder } from "@t3tools/client-runtime/state/thread-search";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { useResource } from "treflex-solid";

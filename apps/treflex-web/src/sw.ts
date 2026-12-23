@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- The service worker's network wait, outside any Effect runtime.
 export interface WorkerBuild {
   readonly id: string;
   /** Precached on install. */

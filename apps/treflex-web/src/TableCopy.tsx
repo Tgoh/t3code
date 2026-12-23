@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- A view-only reset of the copied icon, outside any Effect runtime.
 import { type JSX, Portal } from "@solidjs/web";
 import { createRenderEffect, createSignal, For, Show } from "solid-js";
 

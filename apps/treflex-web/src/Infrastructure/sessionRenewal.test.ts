@@ -29,7 +29,7 @@ it("checks the session twice a day while the page stays open", async () => {
   await vi.advanceTimersByTimeAsync(11 * HOUR);
   expect(fetch).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(37 * HOUR);
-  expect(fetch.mock.calls).toEqual(Array(4).fill(["/api/auth/session"]));
+  expect(fetch.mock.calls).toEqual(Array.from({ length: 4 }, () => ["/api/auth/session"]));
 });
 
 it("checks as a suspended app comes back, and again after a check that failed", async () => {

@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off -- Ranking samples the clock once, when the palette opens.
 import { getLatestThreadForProject } from "@t3tools/client-runtime/state/thread-sort";
 import { findSearchTokenRanges } from "@t3tools/shared/paletteSearch";
 import {

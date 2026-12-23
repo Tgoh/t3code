@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off globalDate:off -- Runs outside any Effect runtime.
 import { getPairingTokenFromUrl, stripPairingTokenFromUrl } from "@t3tools/shared/remote";
 
 // Follows submitServerAuthCredential and its helpers in apps/web/src/environments/primary/auth.ts.

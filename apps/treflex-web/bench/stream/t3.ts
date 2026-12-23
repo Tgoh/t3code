@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- A Node script that drives the server CLI, outside any Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import -- A Node script that drives the server CLI, outside any Effect runtime.
 import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
 

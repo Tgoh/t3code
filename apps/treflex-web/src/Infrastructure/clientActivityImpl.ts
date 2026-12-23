@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- A resource's idle timer, outside any Effect runtime.
 import { request } from "@t3tools/client-runtime/rpc";
 import { EnvironmentId, WS_METHODS } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";

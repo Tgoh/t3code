@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- A view-only reset of the copied icon, outside any Effect runtime.
 import { createSignal, Match, Switch } from "solid-js";
 
 import { copyText } from "./clipboard";

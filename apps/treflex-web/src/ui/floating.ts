@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- View-only focus timing, outside any Effect runtime.
 import {
   autoUpdate,
   computePosition,

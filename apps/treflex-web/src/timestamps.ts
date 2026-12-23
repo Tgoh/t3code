@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off -- View-only labels for times already on the wire.
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 
 export type ITimestampFormat = TimestampFormat;

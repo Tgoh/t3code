@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- An action's wait, outside any Effect runtime.
 import { defineEffect, type IEffect, implementation } from "treflex";
 
 interface IDelayEffect extends IEffect {

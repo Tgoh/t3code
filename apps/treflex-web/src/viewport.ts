@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- A view-only long-press delay, outside any Effect runtime.
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import { isEditable } from "./keybindings";
 import {

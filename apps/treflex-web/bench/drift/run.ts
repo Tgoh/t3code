@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off -- A Node script that drives Chrome, outside any Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import -- A Node script that drives Chrome, outside any Effect runtime.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

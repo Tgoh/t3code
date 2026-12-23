@@ -573,6 +573,18 @@ export default defineConfig({
           "t3code/no-session-bound-subscription": "error",
           "t3code/no-cleanup-in-ref": "error",
           "t3code/no-effect-writes-own-source": "error",
+          // A browser client with no Effect platform layer, like apps/web above.
+          "effecttsgo/global-console": "off",
+          "effecttsgo/global-date": "off",
+          "effecttsgo/global-fetch": "off",
+          "effecttsgo/global-random": "off",
+          "effecttsgo/global-timers": "off",
+          // Treflex actions and selectors are generators whether or not they yield.
+          "eslint/require-yield": "off",
+          // Solid assigns `let el!: T` through `ref={el}`.
+          "eslint/no-unassigned-vars": "off",
+          // Solid components, which React's rules misread.
+          "react/globals": "off",
         },
       },
       {
@@ -996,6 +1008,12 @@ export default defineConfig({
         rules: {
           "t3code/no-mobile-uniwind-theme-escape-hatches": ["error", { allowUniwindTheme: true }],
         },
+      },
+      {
+        // Last, so it outranks the test-file block above. Component tests mock the entity
+        // features their component uses (see apps/treflex-web/README.md).
+        files: ["apps/treflex-web/**"],
+        rules: { "t3code/no-mock-soup-in-tests": "off" },
       },
     ],
     options: {

@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off globalDate:off -- Runs outside any Effect runtime.
 const RENEW_AFTER_MS = 12 * 60 * 60 * 1_000;
 const CHECK_EVERY_MS = 60 * 60 * 1_000;
 

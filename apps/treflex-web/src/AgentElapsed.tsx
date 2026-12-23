@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off globalTimers:off -- A view-only tick for live timers, outside any Effect runtime.
 import { isOrchestrationV2WorkActive } from "@t3tools/contracts";
 import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
 import { type Accessor, createEffect, createSignal, Show } from "solid-js";

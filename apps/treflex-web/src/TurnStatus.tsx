@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off -- A view-only working timer, outside any Effect runtime.
 import { waitingOnSubagentsLabel } from "@t3tools/client-runtime/state/subagentRuntime";
 import { liveThoughtLine } from "@t3tools/client-runtime/work-log/presentation";
 import { isOrchestrationV2WorkActive } from "@t3tools/contracts";

@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- A view-only elapsed-time tick while recording, outside any Effect runtime.
 import { MICROPHONE_PERMISSION_ERROR } from "@t3tools/client-runtime/voice-input";
 import type { SpeechStreamText } from "@t3tools/contracts";
 import { useResource } from "treflex-solid";

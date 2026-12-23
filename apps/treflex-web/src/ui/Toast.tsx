@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off globalDate:off -- View-only toast timing, outside any Effect runtime.
 import { type JSX, Portal } from "@solidjs/web";
 import {
   type Accessor,

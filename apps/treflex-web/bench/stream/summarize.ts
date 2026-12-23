@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- A Node script, outside any Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import -- A Node script, outside any Effect runtime.
 import * as NodeFS from "node:fs";
 
 import type { RunResult } from "./run.ts";

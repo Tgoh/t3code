@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- A view-only sampling tick and copy label reset, outside any Effect runtime.
 import { createSignal, For, onSettled } from "solid-js";
 
 import { copyText } from "./clipboard";

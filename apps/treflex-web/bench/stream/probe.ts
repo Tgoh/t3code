@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- Page code, outside any Effect runtime.
 // Runs inside the page under test, installed before the stream starts. Kept free of imports and
 // closures over module scope, because Playwright serializes it into the page.
 export function installProbe(): void {

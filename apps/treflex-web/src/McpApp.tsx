@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- Revokes a saved file's object URL after the browser takes it, outside any Effect runtime.
 import {
   makeMcpAppHost,
   McpAppHostRefusal,

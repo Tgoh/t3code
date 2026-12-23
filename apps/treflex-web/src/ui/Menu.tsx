@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- View-only hover delays, outside any Effect runtime.
 import { type JSX, Portal } from "@solidjs/web";
 import {
   type Accessor,

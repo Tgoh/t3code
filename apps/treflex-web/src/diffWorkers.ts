@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- The pool's idle shutdown, a view resource outside any Effect runtime.
 import { WorkerPoolManager } from "@pierre/diffs/worker";
 import DiffsWorker from "@pierre/diffs/worker/worker.js?worker";
 

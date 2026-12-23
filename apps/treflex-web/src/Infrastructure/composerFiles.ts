@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- A resource's progress delay, outside any Effect runtime.
 import {
   EnvironmentRegistry,
   type EnvironmentSupervisor,

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Writes the report files from a Node script.
+// oxlint-disable effecttsgo/node-builtin-import -- Writes the report files from a Node script.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

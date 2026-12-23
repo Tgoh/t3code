@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- A Node script against a running server, outside any Effect runtime.
 import * as NodeUtil from "node:util";
 
 import {

@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- The timeline's scroll quiet timer, outside any Effect runtime.
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { useDispatch, useInFlight, useResource } from "treflex-solid";
 import type { JSX } from "@solidjs/web";

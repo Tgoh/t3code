@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- View-only scroll-arrow and selection timing, outside any Effect runtime.
 import { type JSX, Portal } from "@solidjs/web";
 import {
   type Accessor,

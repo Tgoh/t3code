@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- A view-only height animation, outside any Effect runtime.
 import { Dynamic, type JSX } from "@solidjs/web";
 import { createEffect, createSignal, For, omit, Show, untrack } from "solid-js";
 

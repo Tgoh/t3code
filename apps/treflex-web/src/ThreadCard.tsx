@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off -- View-only timers and snooze presets, outside any Effect runtime.
 import { formatWorkingDurationLabel } from "@t3tools/client-runtime/state/models";
 import {
   resolveSnoozePresets,

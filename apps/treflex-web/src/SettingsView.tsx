@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off -- View-only relative times, outside any Effect runtime.
 import { getProviderClient } from "@t3tools/client-runtime/provider-clients";
 import {
   normalizeProviderAccentColor,

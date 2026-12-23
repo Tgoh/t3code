@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off -- Usage windows from the clockNow effect, outside any Effect runtime.
 import { makeWindow } from "@t3tools/shared/usageFormat";
 import { type IEntity, type IOpenGenerator, latest, open, workTag } from "treflex";
 import { createEntityFeature } from "treflex-solid";

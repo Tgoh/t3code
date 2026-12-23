@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off -- Times built only to format them.
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { dayAwareTimestamp, fullTimestamp, relativeTimeAgo, shortTimestamp } from "./timestamps";

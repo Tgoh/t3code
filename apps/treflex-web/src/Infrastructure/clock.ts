@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- A browser clock, outside any Effect runtime.
 import { external, type IRuntime, type ISelectorGenerator } from "treflex";
 
 import { clockNow, MINUTE } from "../timestamps";

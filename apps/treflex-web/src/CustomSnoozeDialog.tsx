@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off -- Its submit reads the wall clock, outside any Effect runtime.
 import {
   type CustomSnoozeInput,
   localSnoozeDate,

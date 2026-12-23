@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- Pointer handling in the view, outside any Effect runtime.
 import { createSignal, onCleanup, onFlush } from "solid-js";
 
 import { dropGap, moveProject } from "./projectOrder";
