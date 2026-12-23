@@ -6620,8 +6620,11 @@ function pagesServer() {
         EnvironmentId: effect.EnvironmentId,
         Input: effect.Input,
       });
-      const sources = [{ refreshing: state.Refreshing && effect.Input.provisional === true }];
-      const summary = { buckets: [], sources, contractVersion: 6 };
+      const sources = [{ refreshing: state.Refreshing && effect.Input.awaitRefresh !== true }];
+      const summary =
+        effect.Input.ifRevision === "r1"
+          ? { buckets: [], sources, contractVersion: 6, revision: "r1", notModified: true }
+          : { buckets: [{ model: "held" }], sources, contractVersion: 6, revision: "r1" };
       if (!state.Hold) return summary;
       state.Hold = false;
       return new Promise((resolve, reject) => {
@@ -6703,18 +6706,21 @@ describe("the usage and archive pages", () => {
     expect(fake.of("refreshProviders")).toEqual([{ Type: "refreshProviders", Automatic: true }]);
   });
 
-  it("show a provisional usage summary, then wait for the refresh it reports", async () => {
+  it("show a provisional usage summary, then a recent scan, then wait for the refresh it reports", async () => {
     const fake = pagesServer();
     fake.state.Refreshing = true;
     const server = await connect(undefined, null, fake.commands);
     await show(server, { Kind: "usage" });
-    const [provisional, refreshed] = fake.usageReads();
+    const [provisional, recent, refreshed] = fake.usageReads();
+    const { provisional: _provisional, ...window } = provisional!;
     expect(provisional).toMatchObject({ provisional: true });
-    expect(refreshed).toMatchObject({ awaitRefresh: true });
-    expect({ ...refreshed, awaitRefresh: undefined }).toEqual({
-      ...provisional,
-      provisional: undefined,
+    expect(recent).toEqual({ ...window, maxStaleMs: 60_000, ifRevision: "r1" });
+    expect(refreshed).toEqual({ ...recent, awaitRefresh: true });
+    expect(server.environment().Local.UsagePage?.Usage?.Summary).toMatchObject({
+      buckets: [{ model: "held" }],
+      revision: "r1",
     });
+    expect(server.environment().Local.UsagePage?.Usage?.Summary).not.toHaveProperty("notModified");
   });
 
   it("refresh limits by re-probing the providers, and usage by refreshing prices and reading the same window again", async () => {
@@ -6728,7 +6734,8 @@ describe("the usage and archive pages", () => {
       "refreshUsageRates",
       "usageSummary",
     ]);
-    expect(fake.usageReads()[1]).toEqual(fake.usageReads()[0]);
+    const { provisional: _provisional, ...window } = fake.usageReads()[0]!;
+    expect(fake.usageReads()[1]).toEqual({ ...window, ifRevision: "r1" });
     await server.runtime.dispatch(refreshUsage, page.$Id, true);
     expect(fake.of("refreshProviders")).toEqual([{ Type: "refreshProviders", Automatic: false }]);
     expect(fake.calls.some((call) => call.Type === "serverConfig")).toBe(false);
