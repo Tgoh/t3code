@@ -118,12 +118,16 @@ const layerUnused = Layer.mergeAll(
     listPinned: Effect.succeed([]),
     listLastConnectedRoutes: Effect.succeed(new Map()),
   }),
-  Layer.mock(Persistence.ConnectionRegistrationStore)({}),
+  Layer.mock(Persistence.ConnectionRegistrationStore)({
+    setLastConnectedRoute: () => Effect.void,
+  }),
   // Git actions invalidate cached ref lists after they run, so these answer instead of defecting.
   Layer.mock(Persistence.EnvironmentCacheStore)({
     clear: () => Effect.void,
     clearVcsRefs: () => Effect.void,
     removeVcsRefs: () => Effect.void,
+    loadServerConfig: () => Effect.succeedNone,
+    saveServerConfig: () => Effect.void,
   }),
   Layer.mock(ProfileStore.ConnectionProfileStore)({}),
   Layer.mock(CredentialStore.ConnectionCredentialStore)({}),
