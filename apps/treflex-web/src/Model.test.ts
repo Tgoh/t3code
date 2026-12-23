@@ -2470,6 +2470,9 @@ describe("the sidebar", () => {
     ).toBe("failed");
     expect(status({ status: "idle", ...unseen })).toBeNull();
     expect(status({ status: "running", latestRunId: null })).toBeNull();
+    expect(status({ status: "idle", latestRunId: null, activityRunStatus: "running" })).toBe(
+      "working",
+    );
     expect(status({ status: "running" }, "approval")).toBe("approval");
     expect(status({ status: "running" }, "user_input")).toBe("input");
     expect(

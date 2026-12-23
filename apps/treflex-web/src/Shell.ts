@@ -545,7 +545,7 @@ export function runtimeStatus(thread: IWireThreadShell): IWireThreadShell["statu
   const parkAtIdle =
     backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) &&
     thread.status !== "failed";
-  if (thread.latestRunId === null && !parkAtIdle) return null;
+  if (thread.latestRunId === null && !parkAtIdle && thread.activityRunStatus == null) return null;
   return parkAtIdle ? "idle" : (thread.activityRunStatus ?? thread.status);
 }
 
