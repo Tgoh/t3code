@@ -1,5 +1,6 @@
 import {
   dedupeProviderSkillsByName,
+  dedupeSlashMenuItems,
   getProviderSkillsForSlashMenu,
   getProviderSlashCommandsForSlashMenu,
   isProviderSkillUserInvocable,
@@ -271,7 +272,13 @@ export function slashItems(
     }
     matched = ranked.map((entry) => entry.item);
   }
-  return matched.map((entry) =>
+  return dedupeSlashMenuItems(
+    matched.map((entry) =>
+      entry.Kind === "command"
+        ? { type: "provider-slash-command", command: entry.Command, entry }
+        : { type: "skill", skill: entry.Skill, entry },
+    ),
+  ).map(({ entry }) =>
     entry.Kind === "skill"
       ? skillItem(entry.Skill, `/skill:${entry.Skill.name}`)
       : {

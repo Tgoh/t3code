@@ -58,6 +58,11 @@ describe("menu items", () => {
         (item) => item.Label,
       ),
     ).toEqual(["/skill:debug"]);
+    expect(
+      slashItems([command("debug")], [skill("debug")], "antigravity", "", true).map(
+        (item) => item.Label,
+      ),
+    ).toEqual(["/debug"]);
   });
 
   it("ranks skills by name before description and hides ones the user can't invoke", () => {
