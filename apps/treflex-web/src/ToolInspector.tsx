@@ -73,20 +73,29 @@ function StructuredValue(props: {
   value: unknown;
   highlightJson?: boolean;
   language?: "typescript" | "html" | "json";
+  inline?: boolean;
 }) {
   const text = () =>
     typeof props.value === "string" ? props.value : JSON.stringify(props.value, null, 2);
   const language = () =>
     props.language ?? (props.highlightJson && isJsonToolText(text()) ? "json" : null);
+  const body = () => (
+    <Caught fallback={text()}>
+      <Show when={language()} fallback={text()}>
+        {(held) => <HighlightedText text={text()} language={held()} />}
+      </Show>
+    </Caught>
+  );
   return (
     <Show when={text()}>
-      <pre class={`m-0 max-h-80 overflow-auto text-muted-foreground ${MONO}`}>
-        <Caught fallback={text()}>
-          <Show when={language()} fallback={text()}>
-            {(held) => <HighlightedText text={text()} language={held()} />}
-          </Show>
-        </Caught>
-      </pre>
+      <Show
+        when={props.inline}
+        fallback={
+          <pre class={`m-0 max-h-80 overflow-auto text-muted-foreground ${MONO}`}>{body()}</pre>
+        }
+      >
+        <span>{body()}</span>
+      </Show>
     </Show>
   );
 }
@@ -175,7 +184,11 @@ function ToolCall(props: {
                     {language === null ? (
                       argument.text
                     ) : (
-                      <StructuredValue value={argument.text} language={language} />
+                      <StructuredValue
+                        value={argument.text}
+                        language={language}
+                        inline={argument.inlineJson}
+                      />
                     )}
                   </div>
                 );
