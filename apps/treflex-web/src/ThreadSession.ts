@@ -402,13 +402,20 @@ export interface IQueueWorkflow {
   CanSteer: boolean;
   PromoteSkipsCompaction: boolean;
   ActiveRunId: string | null;
+  SteerBlocked: string[];
 }
 
 export function* queueWorkflow(draft: IThreadSession): ISelectorGenerator<IQueueWorkflow> {
   const replica = yield* getData(draft, "Replica");
   const open = replica?.OpenThreads[draft.ThreadId];
   if (open?.Thread == null) {
-    return { CanSendNow: false, CanSteer: false, PromoteSkipsCompaction: false, ActiveRunId: null };
+    return {
+      CanSendNow: false,
+      CanSteer: false,
+      PromoteSkipsCompaction: false,
+      ActiveRunId: null,
+      SteerBlocked: [],
+    };
   }
   const byOrdinal = <T extends { ordinal: number }>(rows: T[]) =>
     rows.sort((left, right) => left.ordinal - right.ordinal);
@@ -426,20 +433,23 @@ export function* queueWorkflow(draft: IThreadSession): ISelectorGenerator<IQueue
     CanSteer: state.canPromoteToSteer,
     PromoteSkipsCompaction: state.promoteSkipsCompaction,
     ActiveRunId: state.activeRun?.id ?? null,
+    // Follows canSendRun in apps/web/src/components/chat/QueuedRunsControl.tsx.
+    SteerBlocked: state.queuedRuns
+      .filter(
+        (entry) =>
+          entry.stopBlocksPromotion || (entry.startsOwnTurn && !state.promoteSkipsCompaction),
+      )
+      .map((entry) => entry.run.id),
   };
 }
 
-// Follows canSendRun in apps/web/src/components/chat/QueuedRunsControl.tsx: a fresh-context
-// message starts its own turn, so it can skip a compaction but never steer into a turn.
 function* steerOperation(
   draft: IThreadSession,
   runId: string,
 ): ISelectorGenerator<IQueueOperation | null> {
   const workflow = yield* queueWorkflow(draft);
   if (workflow.ActiveRunId === null || !workflow.CanSteer) return null;
-  const replica = yield* getData(draft, "Replica");
-  const freshContext = replica?.OpenThreads[draft.ThreadId]?.Runs[runId]?.freshContext === true;
-  if (freshContext && !workflow.PromoteSkipsCompaction) return null;
+  if (workflow.SteerBlocked.includes(runId)) return null;
   return { Kind: "steer", RunId: runId, TargetRunId: workflow.ActiveRunId };
 }
 

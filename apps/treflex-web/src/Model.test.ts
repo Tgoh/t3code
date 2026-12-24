@@ -3490,6 +3490,36 @@ describe("writing to the server", () => {
       ),
     );
     await sendNow();
+    await server.sendThread(
+      snapshotOf(
+        {
+          ...emptyProjection(),
+          runs: [
+            run("run-1", 1, "starting"),
+            { ...run("run-2", 2, "queued"), outputSchema: { type: "object" } },
+          ],
+        },
+        3,
+      ),
+    );
+    await sendNow();
+    await server.sendThread(
+      snapshotOf(
+        {
+          ...emptyProjection(),
+          runs: [run("run-1", 1, "starting"), run("run-2", 2, "queued")],
+          turnItems: [
+            {
+              ...commandItem("stop", "run-1", 1),
+              type: "run_interrupt_request",
+              message: "stop",
+            } as never,
+          ],
+        },
+        4,
+      ),
+    );
+    await sendNow();
     expect(commands.map((command) => command.Operation)).toEqual([
       { Kind: "start", RunId: "run-2" },
       { Kind: "steer", RunId: "run-2", TargetRunId: "run-1" },

@@ -295,7 +295,9 @@ function QueuedRow(props: { runId: string }) {
   const message = () => runMessage(thread.state, props.runId);
   const editable = () => message()?.context?.guest === undefined;
   const workflow = () => session.queueWorkflow();
-  const canSendNow = () => workflow().CanSendNow || workflow().CanSteer;
+  const canSendNow = () =>
+    workflow().CanSendNow ||
+    (workflow().CanSteer && !workflow().SteerBlocked.includes(props.runId));
   const save = (alternate: boolean) => {
     const text = editing()?.trim() ?? "";
     if (text === "") return;
