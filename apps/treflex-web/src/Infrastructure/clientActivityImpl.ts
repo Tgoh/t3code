@@ -1,13 +1,15 @@
-import { EnvironmentSupervisor } from "@t3tools/client-runtime/connection";
+import { EnvironmentRegistry, EnvironmentSupervisor } from "@t3tools/client-runtime/connection";
 import { request } from "@t3tools/client-runtime/rpc";
 import { EnvironmentId, WS_METHODS } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { implementation, type IResourceImplementation } from "treflex";
 
 import { reportActivityEffect } from "./clientActivity";
 import { inEnvironment } from "./commandsImpl";
+import { connectionRuntime } from "./connection";
 import { randomId } from "./randomId";
 
 // Follows apps/web/src/lib/backgroundActivityReporter.ts.
@@ -50,6 +52,30 @@ export const reportActivityImpl = implementation(reportActivityEffect, async (in
   }).pipe(Effect.timeout(`${REPORT_TIMEOUT_MS} millis`));
   await inEnvironment(input.EnvironmentId, report).catch(() => {});
 });
+
+export const environmentConnected: IResourceImplementation<"environmentConnected"> = (
+  params,
+  r,
+) => {
+  let generation: number | null = null;
+  const program = Effect.gen(function* () {
+    const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+    yield* registry.stateChanges(EnvironmentId.make(params.EnvironmentId)).pipe(
+      Stream.runForEach((state) =>
+        Effect.promise(async () => {
+          if (state.phase !== "connected") {
+            generation = null;
+            return;
+          }
+          if (state.generation === generation) return;
+          generation = state.generation;
+          await r.emit({});
+        }),
+      ),
+    );
+  });
+  return connectionRuntime.runPromise(program, { signal: r.signal });
+};
 
 /** Reports visibility, focus and recent interaction, on open and whenever one changes. */
 export const deviceActivity: IResourceImplementation<"deviceActivity"> = (_params, r) => {

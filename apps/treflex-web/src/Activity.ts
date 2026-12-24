@@ -17,6 +17,7 @@ import { type IDeviceActivity, reportActivityEffect } from "./Infrastructure/cli
 declare module "treflex" {
   interface IResourceRegistry {
     "Device/Activity": { Type: "deviceActivity" };
+    "Activity/Connected": { Type: "environmentConnected" };
   }
   interface ITimerRegistry {
     "Activity/Report": {};
@@ -40,6 +41,10 @@ const REPORT_INTERVAL_MS = 75_000;
 export function* followActivity(draft: IEnvironment): IActionGenerator {
   yield* startTimer(draft, "Activity/Report", ActivityReceiver, REPORT_INTERVAL_MS);
   yield* openResource(draft, "Device/Activity", ActivityReceiver, { Type: "deviceActivity" });
+  yield* openResource(draft, "Activity/Connected", ActivityReceiver, {
+    Type: "environmentConnected",
+    EnvironmentId: draft.EnvironmentId,
+  });
 }
 
 function scopes(draft: IEnvironment): BackgroundScope[] {
@@ -62,6 +67,10 @@ export function* reportActivity(draft: IEnvironment): IOpenGenerator {
 
 export const ActivityReceiver = receiver<IEnvironment>("ActivityReceiver")({
   "Activity/Report": reportActivity,
+  *"Activity/Connected"(draft, message) {
+    if (isEnded(message)) return;
+    yield* start(reportActivity, draft);
+  },
   *"Device/Activity"(draft, message) {
     if (isEnded(message)) return;
     Object.assign(yield* deviceActivity(draft), {

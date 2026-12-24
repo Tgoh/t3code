@@ -87,7 +87,11 @@ import { threadHistoryPageImpl } from "./Infrastructure/threadHistory";
 import { threadStream } from "./Infrastructure/threadStream";
 import { toastImpl } from "./Infrastructure/toasts";
 import { appearance } from "./Infrastructure/appearance";
-import { deviceActivity, reportActivityImpl } from "./Infrastructure/clientActivityImpl";
+import {
+  deviceActivity,
+  environmentConnected,
+  reportActivityImpl,
+} from "./Infrastructure/clientActivityImpl";
 import {
   clockNowImpl,
   storedAppearanceMode,
@@ -191,6 +195,7 @@ runtime.registerImplementation(clockNowImpl);
 runtime.registerImplementation(toastImpl);
 runtime.registerResourceType("appearance", appearance);
 runtime.registerResourceType("deviceActivity", deviceActivity);
+runtime.registerResourceType("environmentConnected", environmentConnected);
 runtime.registerImplementation(reportActivityImpl);
 runtime.registerResourceType("shellStream", shellStream, { endOnReceiverFailure: true });
 runtime.registerResourceType("threadStream", threadStream, { endOnReceiverFailure: true });

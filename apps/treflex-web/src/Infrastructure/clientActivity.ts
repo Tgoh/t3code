@@ -10,6 +10,8 @@ export interface IDeviceActivity {
 declare module "treflex" {
   interface IResourceTypeRegistry {
     deviceActivity: { Params: {}; Message: IDeviceActivity };
+    /** Emits once each time the environment reaches connected on a new connection. */
+    environmentConnected: { Params: { EnvironmentId: string }; Message: {} };
   }
 }
 
