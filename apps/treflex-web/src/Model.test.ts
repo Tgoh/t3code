@@ -190,6 +190,8 @@ import {
 import {
   addAttachments,
   canSteer,
+  earlierPrompts,
+  promptHistory,
   chooseModel,
   chooseRewind,
   closeDetailsPopover,
@@ -1402,6 +1404,36 @@ describe("history pages", () => {
   const historyId = (server: Awaited<ReturnType<typeof connect>>) => server.thread().History!.$Id;
   const loadingOf = (server: Awaited<ReturnType<typeof connect>>) =>
     inFlightOf(server.runtime, loadEarlier, () => server.thread().History!);
+
+  it("recall loads an earlier page and offers its prompts first", async () => {
+    const prompt = {
+      ...commandItem("u-1", "run-1", 1),
+      type: "user_message",
+      messageId: "message-old",
+      text: "an older prompt",
+      inputIntent: "turn_start",
+      attachments: [],
+      createdBy: "user",
+    } as unknown as IWireTurnItem;
+    const server = await connect(
+      async () =>
+        ({
+          snapshotSequence: 1,
+          items: [localRow(prompt, 0)],
+          nextCursor: null,
+          hasMoreHistory: false,
+        }) as unknown as IWireHistoryPage,
+    );
+    await server.open();
+    await server.sendThread(window());
+    const recall = () => server.runtime.processSelector(promptHistory, () => server.session());
+    const more = () => server.runtime.processSelector(earlierPrompts, () => server.session());
+    expect(recall()).toEqual([]);
+    expect(more()).toBe(historyId(server));
+    await server.runtime.dispatch(loadEarlier, more()!);
+    expect(recall()).toEqual([{ Id: "message-old", Prompt: "an older prompt" }]);
+    expect(more()).toBeNull();
+  });
 
   it("prepends a page, and a live update made during the wait wins over it", async () => {
     const gate = gated();

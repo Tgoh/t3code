@@ -34,12 +34,17 @@ export function recallablePrompt(text: string): string {
 // Follows buildComposerPromptHistoryEntries in apps/web/src/components/chat/composerPromptHistory.ts.
 export function promptHistoryEntries(
   messages: ReadonlyArray<ISentMessage & { id: string; role: string; createdAt: string }>,
+  /** Prompts from history pages, oldest first, whose messages the snapshot left out. */
+  older: ReadonlyArray<ISentMessage & { id: string }> = [],
 ): IPromptHistoryEntry[] {
   const entries: IPromptHistoryEntry[] = [];
-  const ordered = [...messages].sort(
-    (left, right) =>
-      left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id),
-  );
+  const ordered = [
+    ...older.map((message) => ({ ...message, role: "user" })),
+    ...[...messages].sort(
+      (left, right) =>
+        left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id),
+    ),
+  ];
   for (const message of ordered) {
     if (message.role !== "user" || attribution(message) !== null) continue;
     const prompt = recallablePrompt(message.text);

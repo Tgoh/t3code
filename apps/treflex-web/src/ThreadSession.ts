@@ -104,6 +104,7 @@ import {
   providerOf,
 } from "./modelOptions";
 import { compactBeforeSendTokens } from "./compaction";
+import type { IWireTurnItem } from "./Infrastructure/wire";
 import {
   ACTIVE_RUN,
   type IOpenThread,
@@ -681,7 +682,29 @@ export function* panels(draft: IThreadSession): ISelectorGenerator<IPanels> {
 export function* promptHistory(draft: IThreadSession): ISelectorGenerator<IPromptHistoryEntry[]> {
   const replica = yield* getData(draft, "Replica");
   const thread = replica?.OpenThreads[draft.ThreadId];
-  return thread === undefined ? [] : promptHistoryEntries(Object.values(thread.Messages));
+  if (thread === undefined) return [];
+  const older: Extract<IWireTurnItem, { type: "user_message" }>[] = [];
+  if (thread.History !== null) {
+    for (const id of thread.Timeline) {
+      if (thread.Rows[id]?.visibility !== "local") continue;
+      const item = thread.TurnItems[id];
+      if (item?.type === "user_message" && thread.Messages[item.messageId] === undefined)
+        older.push(item);
+    }
+  }
+  return promptHistoryEntries(
+    Object.values(thread.Messages),
+    older.map((item) => ({ ...item, id: item.messageId })),
+  );
+}
+
+/**
+ * The history window recall loads an earlier page of for older prompts, by id, or null with none
+ * left. Follows createPromptHistoryReader's `earlier` in apps/web/src/components/ChatView.tsx.
+ */
+export function* earlierPrompts(draft: IThreadSession): ISelectorGenerator<string | null> {
+  const history = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId]?.History;
+  return history != null && history.HasMore && history.Cursor !== null ? history.$Id : null;
 }
 
 export function* fileSearchRoot(draft: IThreadSession): ISelectorGenerator<string | null> {
@@ -2259,6 +2282,7 @@ export default createEntityFeature<IThreadSession>("ThreadSession")(
     compactionOffer,
     menuCatalog,
     promptHistory,
+    earlierPrompts,
     fileSearchRoot,
     stoppingRun,
     revertTargets,

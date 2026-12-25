@@ -34,6 +34,16 @@ describe("prompt history", () => {
     ]);
   });
 
+  it("puts prompts from history pages before the snapshot's messages", () => {
+    const paged = (id: string, text: string) =>
+      ({ id, text, createdBy: "user" }) as unknown as ISentMessage & { id: string };
+    const entries = promptHistoryEntries(
+      [sent("m3", "newest", "2026-01-03")],
+      [paged("m1", "oldest"), paged("m2", "older")],
+    );
+    expect(entries.map((entry) => entry.Prompt)).toEqual(["oldest", "older", "newest"]);
+  });
+
   it("keeps a multi-line prompt's first-line indent", () => {
     const entries = promptHistoryEntries([
       sent("m1", "\n  indented\n  next  ", "2026-01-01"),
