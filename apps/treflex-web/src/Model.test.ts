@@ -4602,10 +4602,13 @@ describe("writing to the server", () => {
     expect(server.environment().Local.SelectedThreadId).toBe(THREAD_ID);
 
     failWith = null;
-    expect(await server.runtime.dispatch(removeProject, server.envId(), "project-1")).toBeNull();
+    const confirmed = { ExpectedThreadIds: [THREAD_ID], SnapshotSequence: 1 };
+    expect(
+      await server.runtime.dispatch(removeProject, server.envId(), "project-1", confirmed),
+    ).toBeNull();
     expect(sent.map((effect) => effect.Command)).toEqual([
       { Kind: "delete", Force: true },
-      { Kind: "delete", Force: true },
+      { Kind: "delete", Force: true, ...confirmed },
     ]);
     expect(server.environment().Local.ThreadSessions[THREAD_ID]).toBeUndefined();
     expect(server.environment().Local.SelectedThreadId).toBeNull();

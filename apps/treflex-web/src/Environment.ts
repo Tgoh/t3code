@@ -830,6 +830,7 @@ export function* projectCommand(
 export function* removeProject(
   draft: IEnvironment,
   projectId: string,
+  confirmed: { ExpectedThreadIds?: string[]; SnapshotSequence?: number } = {},
 ): IOpenGenerator<string | null> {
   // Read before the wait: the shell stream can remove the project's rows while it runs.
   const threadIds = new Set<string>(
@@ -841,7 +842,11 @@ export function* removeProject(
     if (session.NewThreadProjectId === projectId) threadIds.add(session.ThreadId);
   }
   try {
-    yield* sendProjectCommand(draft.EnvironmentId, projectId, { Kind: "delete", Force: true });
+    yield* sendProjectCommand(draft.EnvironmentId, projectId, {
+      Kind: "delete",
+      Force: true,
+      ...confirmed,
+    });
   } catch (error) {
     return serverError(error).message;
   }
