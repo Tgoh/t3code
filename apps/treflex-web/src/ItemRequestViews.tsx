@@ -7,19 +7,20 @@ import {
   linkRequestTargetName,
 } from "@t3tools/client-runtime/link-request";
 import {
+  secretRequestAnswerInput,
   secretRequestDisplay,
   secretRequestInputs,
   type SecretRequestInput,
-  secretRequestLink,
   secretRequestPrivacyNote,
+  secretRequestReasonParts,
 } from "@t3tools/client-runtime/secret-request";
-import { AuthMcpClientAccess } from "@t3tools/contracts";
+import { AuthMcpClientAccess, ThreadId, TurnItemId } from "@t3tools/contracts";
 import { useInFlight } from "treflex-solid";
 import { Dynamic, type JSX } from "@solidjs/web";
-import { type Component, createSignal, createUniqueId, For, Show, untrack } from "solid-js";
+import { type Component, createSignal, createUniqueId, flush, For, Show, untrack } from "solid-js";
 
 import { RUNTIME_MODE_CONFIG } from "./ComposerMenus";
-import { Check, ExternalLink, Eye, EyeOff, Link, Lock, Minus, ShieldCheck, X } from "./icons";
+import { ArrowUpRight, Check, Eye, EyeOff, Link, Lock, Minus, ShieldCheck, X } from "./icons";
 import type { IWireTurnItem } from "./Infrastructure/wire";
 import ItemRequest, {
   answerLink,
@@ -29,7 +30,7 @@ import ItemRequest, {
 } from "./ItemRequest";
 import OpenThread from "./OpenThread";
 import { Alert, AlertDescription, AlertTitle } from "./ui/Alert";
-import { Button, buttonVariants } from "./ui/Button";
+import { Button } from "./ui/Button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/Select";
 import { Input } from "./ui/Input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "./ui/InputGroup";
@@ -56,19 +57,28 @@ const ACCESS: Record<AuthMcpClientAccess, { Label: string; Description: string }
 const accessLabel = (access: AuthMcpClientAccess) => ACCESS[access].Label;
 
 // Follows WorkLogRow in apps/web/src/components/chat/WorkLog.tsx.
-function OutcomeRow(props: { icon: Component; label: string; type: string }) {
+function OutcomeRow(props: { icon: Component; label: string; type: string; wrap?: boolean }) {
   return (
     <div
-      class="flex min-h-6 min-w-0 items-center gap-1.5 p-0.5 text-[14px] leading-6 text-secondary-label"
+      class={`flex min-h-6 min-w-0 gap-1.5 p-0.5 text-[14px] leading-6 text-secondary-label ${props.wrap ? "items-start" : "items-center"}`}
       data-item-type={props.type}
     >
       <span class="inline-flex size-6 flex-none items-center justify-center text-muted-foreground [&_svg]:size-3.5">
         <Dynamic component={props.icon} />
       </span>
-      <span class="min-w-0 truncate">{props.label}</span>
+      <span class={`min-w-0 ${props.wrap ? "wrap-anywhere" : "truncate"}`}>{props.label}</span>
     </div>
   );
 }
+
+/** A label written as an environment variable name, the only kind worth repeating as a prefix. */
+const VARIABLE_NAME = /^[A-Z_][A-Z0-9_]{0,47}$/;
+
+const asSecretAsk = (item: SecretRequestItem) => ({
+  ...item,
+  id: TurnItemId.make(item.id),
+  threadId: ThreadId.make(item.threadId),
+});
 
 /** A secret or link card in the timeline, by its turn item. */
 export function ItemRequestRow(props: { id: string; item: IWireTurnItem }) {
@@ -106,6 +116,7 @@ function SecretCard(props: {
       fallback={
         <OutcomeRow
           type={props.item.type}
+          wrap
           icon={(() => {
             const shown = display();
             if (shown.kind !== "answered") return Lock;
@@ -142,9 +153,12 @@ const SecretForm = ItemRequest.provider<{ item: SecretRequestItem }>((props) => 
     Object.fromEntries(inputs().map((input) => [input.key, elements.get(input.key)?.value ?? ""]));
   const refreshComplete = () =>
     setComplete(
-      inputs().every((input) => (elements.get(input.key)?.value.trim() ?? "").length > 0),
+      secretRequestAnswerInput(asSecretAsk(props.item), { type: "save", values: typedValues() }) !==
+        null,
     );
-  const link = () => secretRequestLink(props.item);
+  const reason = () => secretRequestReasonParts(props.item);
+  const prefix = () =>
+    !multiple() && VARIABLE_NAME.test(props.item.label) ? props.item.label : null;
   const describedBy = () =>
     request.itemAnswerError() === null ? privacyId : `${privacyId} ${errorId}`;
 
@@ -167,11 +181,25 @@ const SecretForm = ItemRequest.provider<{ item: SecretRequestItem }>((props) => 
 
   const field = (input: SecretRequestInput, index: number) => {
     const [revealed, setRevealed] = createSignal(false);
+    const toggleRevealed = () => {
+      const element = elements.get(input.key);
+      const start = element?.selectionStart ?? null;
+      const end = element?.selectionEnd ?? null;
+      setRevealed((current) => !current);
+      flush();
+      // Chromium moves the caret to the start when a focused input's type changes, unless the
+      // new type is laid out before the selection is put back.
+      element?.getBoundingClientRect();
+      element?.setSelectionRange(start, end);
+    };
     const control = (
       <InputGroup class="min-w-0 flex-1">
+        <Show when={prefix()}>{(name) => <VariablePrefix prefix={name()} />}</Show>
         <InputGroupInput
           ref={(element: HTMLInputElement) => elements.set(input.key, element)}
           id={inputId(index)}
+          // Edge adds its own reveal button to password inputs; this field has its own toggle.
+          class="[&_input::-ms-reveal]:hidden"
           // A CSS-masked text field still exposes its value to screen readers.
           type={input.secret && !revealed() ? "password" : "text"}
           autocomplete="off"
@@ -197,7 +225,7 @@ const SecretForm = ItemRequest.provider<{ item: SecretRequestItem }>((props) => 
               aria-pressed={revealed() ? "true" : "false"}
               disabled={busy()}
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => setRevealed((current) => !current)}
+              onClick={toggleRevealed}
             >
               <Show when={revealed()} fallback={<Eye aria-hidden="true" />}>
                 <EyeOff aria-hidden="true" />
@@ -253,30 +281,27 @@ const SecretForm = ItemRequest.provider<{ item: SecretRequestItem }>((props) => 
         >
           <p class="m-0 text-[14px] font-medium text-foreground">{props.item.label}</p>
         </Show>
-        <Show when={props.item.reason.trim()}>
-          <p class="m-0 text-[14px] wrap-anywhere text-muted-foreground">{props.item.reason}</p>
-        </Show>
-      </div>
-      <Show when={link()}>
-        {(held) => (
-          <div class="flex min-w-0 flex-col items-start gap-1.5">
-            <a
-              class={buttonVariants({ variant: "outline", size: "sm" })}
-              href={held().href}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Open {held().host}
-              <ExternalLink aria-hidden="true" />
-            </a>
-            <Show when={props.item.url}>
-              {(url) => (
-                <p class="m-0 font-mono text-[12px] wrap-anywhere text-muted-foreground">{url()}</p>
+        <Show when={reason().before !== "" || reason().link !== null}>
+          <p class="m-0 text-[14px] wrap-anywhere whitespace-pre-line text-muted-foreground">
+            {reason().before}
+            <Show when={reason().link}>
+              {(link) => (
+                <a
+                  href={link().href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-tip={link().href}
+                  class="inline-flex items-center gap-0.5 font-medium text-foreground underline underline-offset-4"
+                >
+                  {link().host}
+                  <ArrowUpRight aria-hidden="true" class="size-3.5 shrink-0" />
+                </a>
               )}
             </Show>
-          </div>
-        )}
-      </Show>
+            {reason().after}
+          </p>
+        </Show>
+      </div>
       <Show
         when={multiple()}
         fallback={
@@ -317,6 +342,17 @@ const SecretForm = ItemRequest.provider<{ item: SecretRequestItem }>((props) => 
     </form>
   );
 });
+
+/** The variable's name before the value; the title above shows it whole when this is cut. */
+function VariablePrefix(props: { prefix: string }) {
+  return (
+    <InputGroupAddon class="max-w-1/2 min-w-0 shrink-0">
+      <p class="m-0 min-w-0 truncate border-e border-border pe-3 font-mono text-[14px] text-muted-foreground">
+        {props.prefix}
+      </p>
+    </InputGroupAddon>
+  );
+}
 
 /** Whether the agent left the machine for the user to pick. */
 const picksMachine = (item: LinkRequestItem) =>
