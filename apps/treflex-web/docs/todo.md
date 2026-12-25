@@ -85,7 +85,6 @@ Large. Touches `timelineLayout.ts`, `TimelineRows.tsx`, `TimelineResponse.tsx`, 
 
 - **Remote lineage rows from the linked environment** (`ThreadRelationshipsControl.tsx` `RemoteSubagentRow`, `useReopenedRemoteTasks` in `apps/web/src/state/entities.ts`; row `lineage.ts`): a finished task whose remote thread works again shows as running and counts in Running, and a remote row prefers the remote shell's title. Both read the linked environment's shell, which treflex can't until it connects to more than one environment.
 - **Completed wake notices** (`MessagesTimeline.logic.ts` `completedWakeIds`; row `timelineLayout.ts`): a completed delegated-task wake notice hides. It needs stock's wake merging first, which folds a subagent's wake run into the turn that launched it; treflex starts a new response at every notification.
-- **Waiting-on-subagents count** (`runningSubagentsAtRunTail`, `withoutSubagentDelegationRows`, `subagentRuntime.ts` `countLiveSubagentTurnItems`; row `TurnStatus.tsx` waiting on subagents): the count skips the run's own finished reply, drops `delegate_task` rows that have an app-owned subagent, and counts a linked thread once.
 - **Compaction row collapse** (`deriveMessagesTimelineRows` `lastCompactionRunId`; row `TimelineRows.tsx` `CompactionRow`): a compaction right after another in the same run replaces it, unless the earlier one failed.
 - **Failed compaction reason** (`MessagesTimeline.tsx` `ContextCompactionTimelineRow`; row `TimelineRows.tsx` `CompactionRow`): the whole reason shows; treflex copied the truncation.
 - **Pending steer at the run tail** (`deriveMessagesTimelineRows` `isPendingSteer`; row `timelineLayout.ts`, a running turn's layout): a pending or optimistic steer shows after the ongoing tools and live row until the provider places it.
@@ -98,7 +97,6 @@ Large. Touches `timelineLayout.ts`, `TimelineRows.tsx`, `TimelineResponse.tsx`, 
   - a rename's old path is project-relative, and an edit row doesn't repeat its path;
   - file reads get an excerpt viewer and "not found" text;
   - JSON gets wrap points.
-- **Thought preview** (`presentation.ts` `liveThoughtLine`; row `TurnStatus.tsx` current activity label, ours now but a bug): pass the slicer to `liveThoughtLine` rather than slicing first, so a later heading is still found.
 - **OpenCode usage carry** (`packages/shared/src/orchestrationV2Timeline.ts` `withPreviousProviderTurnUsage`; row `OpenThread.ts` `applyEvent`): a completed turn that carries `turnTokenUsage` doesn't inherit the old `tokenUsage`.
 - **Side chat fork retry** (`apps/web/src/components/chat/useSideChat.ts`, `@t3tools/client-runtime/unconfirmed-side-chat-fork`; row `Environment.ts` `startSideChat`): the fork's target and command ids are kept in sessionStorage before sending, so a retry after an unknown outcome or a reload reuses them. A side chat whose shell is missing or archived isn't opened.
 - **Thread load failure** (`apps/web/src/components/ThreadRouteView.tsx` `useThreadLoadFailure`, `ThreadLoadFailedState`; row `missingThread.ts`): a thread that fails to load shows the error until a retry succeeds, not "Loading thread…".
