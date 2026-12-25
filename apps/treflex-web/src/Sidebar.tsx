@@ -42,7 +42,6 @@ import { StageArt } from "./StageArt";
 import {
   BulkThreadMenu,
   type ICardSection,
-  type IThreadConfirmation,
   ThreadCard,
   ThreadConfirmDialog,
   ThreadMenu,
@@ -50,6 +49,7 @@ import {
 import { CustomSnoozeDialog } from "./CustomSnoozeDialog";
 import {
   EMPTY_SELECTION,
+  type IThreadConfirmation,
   type IThreadSelection,
   keepSelected,
   rangeSelectTo,
@@ -925,8 +925,8 @@ export const Sidebar = Shell.provider(() => {
               threads={bulkThreads()}
               x={held().X}
               y={held().Y}
-              onDelete={() =>
-                setConfirming({ Ids: [...selection().Ids], Kind: "delete", Bulk: true })
+              onConfirm={(kind, threads) =>
+                setConfirming({ Ids: threads.map((thread) => thread.id), Kind: kind, Bulk: true })
               }
               onCustomSnooze={() => setCustomSnooze({ Ids: [...selection().Ids], Bulk: true })}
               onDone={clearPicked}
@@ -980,7 +980,7 @@ export const Sidebar = Shell.provider(() => {
                 <ThreadConfirmDialog
                   kind={kind}
                   title={
-                    bulk
+                    bulk && (kind === "delete" || threadIds.length > 1)
                       ? threadIds.length
                       : (shell.state.Threads[threadIds[0]!]?.title ?? "this thread")
                   }

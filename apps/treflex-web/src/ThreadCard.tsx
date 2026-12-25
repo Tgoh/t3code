@@ -58,6 +58,7 @@ import Shell, {
 } from "./Shell";
 import type { IInstanceBadge } from "./modelOptions";
 import { modelDisplay } from "./ThreadSession";
+import { confirmationCopy, type IThreadConfirmation } from "./threadSelection";
 import { relativeTime, shortTimestamp, timeUntil } from "./timestamps";
 import {
   MenuItem,
@@ -788,7 +789,7 @@ export function BulkThreadMenu(props: {
   threads: IWireThreadShell[];
   x: number;
   y: number;
-  onDelete: () => void;
+  onConfirm: (kind: IThreadConfirmation, threads: IWireThreadShell[]) => void;
   onCustomSnooze: () => void;
   onDone: () => void;
   onClose: () => void;
@@ -820,7 +821,12 @@ export function BulkThreadMenu(props: {
       onClose={props.onClose}
     >
       <Show when={pinned().length > 0}>
-        <MenuItem onClick={() => each(pinned(), { Kind: "unpin" })}>
+        <MenuItem
+          onClick={() => {
+            if (environment.confirmThreadUnpin()) props.onConfirm("unpin", pinned());
+            else each(pinned(), { Kind: "unpin" });
+          }}
+        >
           <PinOff />
           Unpin ({pinned().length})
         </MenuItem>
@@ -865,7 +871,7 @@ export function BulkThreadMenu(props: {
       <MenuItem
         variant="destructive"
         onClick={() => {
-          if (environment.confirmThreadDelete()) props.onDelete();
+          if (environment.confirmThreadDelete()) props.onConfirm("delete", props.threads);
           else {
             for (const id of ids()) void environment.threadCommand(id, { Kind: "delete" });
             props.onDone();
@@ -879,40 +885,15 @@ export function BulkThreadMenu(props: {
   );
 }
 
-export type IThreadConfirmation = "unpin" | "archive" | "delete";
-
-// Follows requestThreadUnpinConfirmation and confirmAndDeleteThread in
-// apps/web/src/hooks/useThreadActions.ts, the archive confirmation in Sidebar.tsx, and the
-// bulk delete one in handleMultiSelectContextMenu, shown as ConfirmDialogHost.tsx shows them.
-const CONFIRMATION_COPY: Record<IThreadConfirmation, { Title: string; Description: string }> = {
-  unpin: {
-    Title: "Unpin thread",
-    Description: "This will move the thread out of your pinned section.",
-  },
-  archive: { Title: "Archive thread", Description: "" },
-  delete: {
-    Title: "Delete thread",
-    Description: "This permanently clears conversation history for this thread.",
-  },
-};
-
+// Shown as ConfirmDialogHost.tsx in apps/web shows it.
 export function ThreadConfirmDialog(props: {
   kind: IThreadConfirmation;
-  /** The thread's title, or how many threads a bulk delete takes. */
+  /** The thread's title, or how many threads a bulk action takes. */
   title: string | number;
   onConfirm: () => void;
   onClose: () => void;
 }) {
-  const copy = () =>
-    typeof props.title === "number"
-      ? {
-          Title: `Delete ${props.title} ${props.title === 1 ? "thread" : "threads"}?`,
-          Description: "This permanently clears conversation history for these threads.",
-        }
-      : {
-          Title: `${CONFIRMATION_COPY[props.kind].Title} "${props.title}"?`,
-          Description: CONFIRMATION_COPY[props.kind].Description,
-        };
+  const copy = () => confirmationCopy(props.kind, props.title);
   return (
     <AlertDialog onClose={props.onClose}>
       <AlertDialogPopup>

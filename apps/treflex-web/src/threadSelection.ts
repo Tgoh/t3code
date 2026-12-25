@@ -54,3 +54,40 @@ export function keepSelected(
   const anchor = selection.Anchor !== null && keep(selection.Anchor) ? selection.Anchor : null;
   return { Ids: new Set(ids), Anchor: anchor };
 }
+
+export type IThreadConfirmation = "unpin" | "archive" | "delete";
+
+// Follows requestThreadUnpinConfirmation, requestThreadsUnpinConfirmation and
+// confirmAndDeleteThread in apps/web/src/hooks/useThreadActions.ts, the archive confirmation in
+// Sidebar.tsx, and the bulk delete one in handleMultiSelectContextMenu.
+const SINGLE_COPY: Record<IThreadConfirmation, { Title: string; Description: string }> = {
+  unpin: {
+    Title: "Unpin thread",
+    Description: "This will move the thread out of your pinned section.",
+  },
+  archive: { Title: "Archive thread", Description: "" },
+  delete: {
+    Title: "Delete thread",
+    Description: "This permanently clears conversation history for this thread.",
+  },
+};
+
+const BULK_DESCRIPTION: Record<IThreadConfirmation, string> = {
+  unpin: "This will move these threads out of your pinned section.",
+  archive: "",
+  delete: "This permanently clears conversation history for these threads.",
+};
+
+/** `target` is the thread's title, or how many threads a bulk action takes. */
+export function confirmationCopy(kind: IThreadConfirmation, target: string | number) {
+  if (typeof target === "string")
+    return {
+      Title: `${SINGLE_COPY[kind].Title} "${target}"?`,
+      Description: SINGLE_COPY[kind].Description,
+    };
+  const verb = kind === "unpin" ? "Unpin" : kind === "archive" ? "Archive" : "Delete";
+  return {
+    Title: `${verb} ${target} ${target === 1 ? "thread" : "threads"}?`,
+    Description: BULK_DESCRIPTION[kind],
+  };
+}
