@@ -37,6 +37,28 @@ export function noteLongLines(
   }
 }
 
+/** The line at the top of a code view, and how far the view has scrolled into it (negative in the padding above line 1). */
+export interface IReadingPosition {
+  Line: number;
+  Into: number;
+  Wrap: boolean;
+}
+
+/**
+ * A rebuilt CodeView lays out unmeasured rows at an estimated height, so a saved scrollTop points
+ * at a later line once rows wrap. The rendered rows say which line is really on top.
+ */
+export function readingPosition(scroller: HTMLElement, wrap: boolean): IReadingPosition | null {
+  const root = scroller.querySelector("diffs-container")?.shadowRoot;
+  const top = scroller.getBoundingClientRect().top;
+  for (const row of root?.querySelectorAll<HTMLElement>("[data-line]") ?? []) {
+    const bounds = row.getBoundingClientRect();
+    if (bounds.bottom <= top) continue;
+    return { Line: Number(row.dataset.line), Into: top - bounds.top, Wrap: wrap };
+  }
+  return null;
+}
+
 // Follows cancelDetachedImage in apps/web/src/components/media/cancelDetachedImage.ts and the
 // detached players in MediaVideoPlayer.tsx and AudioPreview.tsx.
 /** Removing a media element leaves its download running, so a closed preview stops it. */

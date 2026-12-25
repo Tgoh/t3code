@@ -109,6 +109,8 @@ Rows follow stock's behaviour, and an upstream sync ports behaviour changes to t
 - `usageChart.ts`, `UsageView.tsx`, `SidebarFooter.tsx`
 - `DictationControls.tsx`, `VoiceSettings.tsx`
 
+A previewed file keeps its reading position as the top line and the offset into it (`FileCodeView.tsx`), where stock's `useFileLineReveal` keeps a `scrollTop`. Against a rebuilt view's estimated heights and wrapped lines, that offset pointed at a later line each reopen. A sync doesn't port stock's back.
+
 The terminal's find bar (Ctrl+Shift+F, or Cmd+F on a Mac) and an exited shell's Restart button are treflex's own: stock has no terminal search, and closes a shell's tab when the shell exits. On a screen narrower than 980px the drawer stays treflex's bottom sheet, with no resize handle. A sync doesn't port those back.
 
 The details card's pinned state is one choice per device, where stock keeps it per thread (`threadPanelVisibilityByThreadKey` in `apps/web/src/rightPanelStore.ts`). A sync doesn't port that back.
