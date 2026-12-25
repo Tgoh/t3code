@@ -1,4 +1,4 @@
-import type { ShownOrder } from "@t3tools/client-runtime/state/thread-search";
+import { leadFor, type ShownOrder } from "@t3tools/client-runtime/state/thread-search";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { useResource } from "treflex-solid";
 import { Portal } from "@solidjs/web";
@@ -42,7 +42,6 @@ import { StageArt } from "./StageArt";
 import {
   BulkThreadMenu,
   type ICardSection,
-  type IThreadConfirmation,
   ThreadCard,
   ThreadConfirmDialog,
   ThreadMenu,
@@ -50,6 +49,7 @@ import {
 import { CustomSnoozeDialog } from "./CustomSnoozeDialog";
 import {
   EMPTY_SELECTION,
+  type IThreadConfirmation,
   type IThreadSelection,
   keepSelected,
   rangeSelectTo,
@@ -284,14 +284,17 @@ export const Sidebar = Shell.provider(() => {
     });
   // Follows handleThreadClick and navigateToThread in apps/web/src/components/Sidebar.tsx.
   const selectionClick = (threadId: string, event: MouseEvent): boolean => {
+    const order = layout().Order;
+    const open = selected();
+    const openThreadId = open !== null && order.includes(open) ? open : null;
     if (isMacPlatform(navigator.platform) ? event.metaKey : event.ctrlKey) {
       event.preventDefault();
-      setPicked(toggleSelected(selection(), threadId));
+      setPicked(toggleSelected(selection(), threadId, openThreadId));
       return true;
     }
     if (event.shiftKey) {
       event.preventDefault();
-      setPicked(rangeSelectTo(selection(), threadId, layout().Order));
+      setPicked(rangeSelectTo(selection(), threadId, order, openThreadId));
       return true;
     }
     setPicked({ Ids: new Set(), Anchor: threadId });
@@ -315,10 +318,13 @@ export const Sidebar = Shell.provider(() => {
 
   const [query, setQuery] = createSignal("");
   const searching = () => query().trim().length > 0;
-  const messageSearch = useMessageSearch(query);
+  const messageSearch = useMessageSearch(query, () => [...scope()]);
+  // The server limits message matches to the filter's projects, so a new filter needs new matches.
+  const searchAgain = () => messageSearch.search(query());
+  const projectTitleOf = (projectId: string) => shell.state.Projects[projectId]?.title ?? null;
   let shownMessages: ShownOrder | null = null;
-  const messageOrder = createMemo(() => {
-    if (messageSearch.matches().length === 0) return [];
+  const messageOrder = createMemo((): ShownOrder | null => {
+    if (messageSearch.matches().length === 0) return null;
     shownMessages = rankMessages({
       threads: visibleThreads(),
       environmentId: environment.state.EnvironmentId,
@@ -326,9 +332,15 @@ export const Sidebar = Shell.provider(() => {
       matches: messageSearch.matches(),
       shown: shownMessages,
       now: now(),
+      openThreadId: selected(),
+      projectTitleOf,
     });
-    return shownMessages.keys;
+    return shownMessages;
   });
+  const messageLead = () => {
+    const order = messageOrder();
+    return order === null ? null : leadFor(order, query());
+  };
   const resultGroups = createMemo(() =>
     searching()
       ? groupResults(
@@ -337,7 +349,9 @@ export const Sidebar = Shell.provider(() => {
             environmentId: environment.state.EnvironmentId,
             query: query(),
             messages: messageSearch.matches(),
-            messageOrder: messageOrder(),
+            messageOrder: messageOrder()?.keys ?? [],
+            lead: messageLead(),
+            projectTitleOf,
             now: now(),
           }),
           grouped() ? [...folders().keys()] : null,
@@ -474,7 +488,7 @@ export const Sidebar = Shell.provider(() => {
                 closeOnClick
                 onClick={() => {
                   clearPicked();
-                  void environment.toggleProjectScope(null);
+                  void environment.toggleProjectScope(null).then(searchAgain);
                 }}
               >
                 All projects
@@ -492,7 +506,7 @@ export const Sidebar = Shell.provider(() => {
                     checked={scope().has(project.id)}
                     onClick={() => {
                       clearPicked();
-                      void environment.toggleProjectScope(project.id);
+                      void environment.toggleProjectScope(project.id).then(searchAgain);
                     }}
                   >
                     {project.title}
@@ -911,8 +925,8 @@ export const Sidebar = Shell.provider(() => {
               threads={bulkThreads()}
               x={held().X}
               y={held().Y}
-              onDelete={() =>
-                setConfirming({ Ids: [...selection().Ids], Kind: "delete", Bulk: true })
+              onConfirm={(kind, threads) =>
+                setConfirming({ Ids: threads.map((thread) => thread.id), Kind: kind, Bulk: true })
               }
               onCustomSnooze={() => setCustomSnooze({ Ids: [...selection().Ids], Bulk: true })}
               onDone={clearPicked}
@@ -966,7 +980,7 @@ export const Sidebar = Shell.provider(() => {
                 <ThreadConfirmDialog
                   kind={kind}
                   title={
-                    bulk
+                    bulk && (kind === "delete" || threadIds.length > 1)
                       ? threadIds.length
                       : (shell.state.Threads[threadIds[0]!]?.title ?? "this thread")
                   }

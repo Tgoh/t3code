@@ -242,7 +242,7 @@ export type IProjectCommand =
   | { Kind: "archive" }
   | { Kind: "unarchive" }
   | { Kind: "rename"; Title: string }
-  | { Kind: "delete"; Force?: boolean }
+  | { Kind: "delete"; Force?: boolean; ExpectedThreadIds?: string[]; SnapshotSequence?: number }
   | { Kind: "scripts"; Scripts: ProjectScript[] };
 
 interface IProjectCommandEffect extends IEffect {
@@ -291,6 +291,7 @@ interface ISearchThreadsEffect extends IEffect {
   Type: "searchThreads";
   EnvironmentId: string;
   Query: string;
+  ProjectIds?: string[];
 }
 
 export const searchThreadsEffect = defineEffect<

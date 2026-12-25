@@ -420,7 +420,16 @@ export const projectCommandImpl = implementation(projectCommandEffect, async (in
       return void (await run(updateProject({ ...common, title: command.Title })));
     case "delete":
       return void (await run(
-        deleteProject(command.Force === true ? { ...common, force: true } : common),
+        deleteProject({
+          ...common,
+          ...(command.Force === true ? { force: true } : {}),
+          ...(command.ExpectedThreadIds === undefined
+            ? {}
+            : { expectedThreadIds: command.ExpectedThreadIds.map((id) => ThreadId.make(id)) }),
+          ...(command.SnapshotSequence === undefined
+            ? {}
+            : { snapshotSequence: command.SnapshotSequence }),
+        }),
       ));
     case "scripts":
       return void (await run(updateProject({ ...common, scripts: command.Scripts })));
@@ -447,6 +456,9 @@ export const searchThreadsImpl = implementation(searchThreadsEffect, async (inpu
     input.EnvironmentId,
     request(ORCHESTRATION_V2_WS_METHODS.searchThreads, {
       query: input.Query.trim().slice(0, THREAD_SEARCH_QUERY_MAX_LENGTH).trim(),
+      ...(input.ProjectIds === undefined
+        ? {}
+        : { projectIds: input.ProjectIds.map((id) => ProjectId.make(id)) }),
     }),
     action?.signal,
   );

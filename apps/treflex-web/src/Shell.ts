@@ -6,7 +6,17 @@ import {
   sortPinnedThreadsByOrderKey,
 } from "@t3tools/client-runtime/state/thread-sort";
 import { isListedThreadLineage, isProviderNativeSubagentThread } from "@t3tools/contracts";
-import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import {
+  hasUnseenCompletion,
+  resolveThreadListRowStatus,
+  type ThreadListRowStatusInput,
+  type ThreadListStatus,
+  type ThreadListStatusInput,
+} from "@t3tools/client-runtime/state/thread-status";
+import {
+  backgroundWorkHoldsCompletion,
+  backgroundWorkNeedsUserAction,
+} from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import {
   getData,
@@ -233,6 +243,7 @@ export function* visitShown(draft: IShell, options: IVisitOptions = {}): IOpenGe
   const threadId = yield* select(shownThreadId);
   const row = threadId === null ? undefined : draft.Threads[threadId];
   if (threadId === null || row === undefined) return;
+  if (!(yield* viewingOf(draft)).Viewed) return;
   const visit = yield* lastVisit(draft);
   if (options.Retry === true && visit.Unconfirmed?.ThreadId !== threadId) return;
   const completion = row.latestRunCompletedAt ?? null;
@@ -271,6 +282,18 @@ export function* visitShown(draft: IShell, options: IVisitOptions = {}): IOpenGe
   const held = yield* lastVisit(draft);
   if (held.Unconfirmed?.ThreadId === threadId && held.Unconfirmed.VisitedAt === visitedAt)
     held.Unconfirmed = null;
+}
+
+// Follows viewingAtom in apps/web/src/components/chat/ThreadVisitWatermark.tsx: a hidden or
+// unfocused tab isn't looking at the thread. Viewed until the device first reports.
+const viewingOf = (draft: IShell) => transient(draft, "Shell/Viewing", { Viewed: true });
+
+/** The device's visibility or focus changed; a look at the shown thread visits it. */
+export function* followViewing(draft: IShell, viewed: boolean): IActionGenerator {
+  const viewing = yield* viewingOf(draft);
+  if (viewing.Viewed === viewed) return;
+  viewing.Viewed = viewed;
+  if (viewed) yield* start(visitShown, draft);
 }
 
 // Starts the visit only when the item left the shown thread due, so streaming updates stay cheap.
@@ -489,19 +512,58 @@ function requestOf(thread: IWireThreadShell): ISubagentRequest | null {
 
 const NO_SUBAGENT_REQUESTS: Record<string, ISubagentRequest> = Object.freeze({});
 
+// Follows subagentRequest in packages/client-runtime/src/state/threadShell.ts.
+function childRequest(thread: IWireThreadShell): ISubagentRequest | null {
+  if (
+    (thread.lineage.relationshipToParent !== "subagent" && thread.delegatedFrom == null) ||
+    isProviderNativeSubagentThread(thread)
+  )
+    return null;
+  // A link card still asks the user after the run that posted it ends.
+  return (
+    (isChildRunLive(thread) || thread.pendingRuntimeRequest?.userOnly === true
+      ? requestOf(thread)
+      : null) ?? (waitsOnUser(thread) ? "user_input" : null)
+  );
+}
+
+/** A user-only card or wait keeps its mark through roll-ups; rows see it as user_input. */
+type IRolledUpRequest = ISubagentRequest | "user_only_input";
+
+const REQUEST_RANK = { user_input: 0, user_only_input: 1, approval: 2 } as const;
+
+const stronger = (held: IRolledUpRequest | undefined, next: IRolledUpRequest) =>
+  held === undefined || REQUEST_RANK[next] > REQUEST_RANK[held] ? next : held;
+
+const atOrAfter = (at: string | null | undefined, since: string) =>
+  at != null && Date.parse(at) >= Date.parse(since);
+
+// The server wakes an idle parent for its child's question in a later commit, and again when a
+// blocking wait on the child ends, unless the user stopped it. Until a run requested after the
+// question ends, or a stop after it, the coordinator is still about to answer.
+const wakeIsPending = (parent: IWireThreadShell, askedAt: string) =>
+  parent.status === "queued" ||
+  !(
+    atOrAfter(parent.latestRunRequestedAt, askedAt) ||
+    ((parent.status === "interrupted" || parent.status === "cancelled") &&
+      atOrAfter(parent.latestRunCompletedAt, askedAt))
+  );
+
 // Follows pendingSubagentRequestsByThread in packages/client-runtime/src/state/threadShell.ts,
 // without tasks delegated to linked environments.
 export function* subagentRequests(
   draft: IShell,
 ): ISelectorGenerator<Record<string, ISubagentRequest>> {
   const threads = draft.Threads;
-  const requests: Record<string, ISubagentRequest> = {};
-  const flag = (firstParentId: string | null, request: ISubagentRequest, seen: Set<string>) => {
+  const requests: Record<string, IRolledUpRequest> = {};
+  const flag = (firstParentId: string | null, request: IRolledUpRequest, seen: Set<string>) => {
     let parentId = firstParentId;
     while (parentId !== null && !seen.has(parentId)) {
       seen.add(parentId);
-      if (requests[parentId] !== "approval") requests[parentId] = request;
       const parent = threads[parentId];
+      // A live coordinator can answer child questions; an idle one needs the user.
+      if (request === "user_input" && (parent === undefined || isChildRunLive(parent))) return;
+      requests[parentId] = stronger(requests[parentId], request);
       parentId =
         parent?.lineage.relationshipToParent === "subagent" || parent?.lineage.sideChat === true
           ? parent.lineage.parentThreadId
@@ -511,20 +573,37 @@ export function* subagentRequests(
   for (const child of Object.values(threads)) {
     const parentId = child.lineage.parentThreadId;
     if (child.lineage.sideChat === true) {
-      const request = requestOf(child);
-      if (parentId !== null && request !== null && requests[parentId] !== "approval")
-        requests[parentId] = request;
+      const request = requestOf(child) ?? (waitsOnUser(child) ? "user_input" : null);
+      if (parentId !== null && request !== null)
+        requests[parentId] = stronger(requests[parentId], request);
       continue;
     }
     if (child.lineage.relationshipToParent !== "subagent") continue;
-    if (isProviderNativeSubagentThread(child) || !isChildRunLive(child)) continue;
-    // The coordinator answers a subagent's questions, except the cards only the user can fill.
-    const request = requestOf(child);
-    if (request === "approval") flag(parentId, "approval", new Set([child.id]));
-    else if (request === "user_input" && child.pendingRuntimeRequest?.userOnly === true)
-      flag(parentId, "user_input", new Set([child.id]));
+    const own = childRequest(child);
+    const request =
+      own === "user_input" && (child.pendingRuntimeRequest?.userOnly === true || waitsOnUser(child))
+        ? "user_only_input"
+        : own;
+    if (request === null) continue;
+    const parent = parentId === null ? undefined : threads[parentId];
+    const askedAt = child.pendingRuntimeRequest?.createdAt;
+    if (
+      request === "user_input" &&
+      parent !== undefined &&
+      askedAt !== undefined &&
+      wakeIsPending(parent, askedAt)
+    )
+      continue;
+    flag(parentId, request, new Set([child.id]));
   }
-  return Object.keys(requests).length === 0 ? NO_SUBAGENT_REQUESTS : requests;
+  const ids = Object.keys(requests);
+  if (ids.length === 0) return NO_SUBAGENT_REQUESTS;
+  const shown: Record<string, ISubagentRequest> = {};
+  for (const id of ids) {
+    const request = requests[id]!;
+    shown[id] = request === "user_only_input" ? "user_input" : request;
+  }
+  return shown;
 }
 
 export function runCompletedAt(thread: IWireThreadShell): string | null {
@@ -557,63 +636,99 @@ export function canArchive(thread: IWireThreadShell): boolean {
   return status !== "preparing" && status !== "starting" && status !== "running";
 }
 
-export type ISidebarStatus =
-  | "preparing"
-  | "working"
-  | "waiting"
-  | "approval"
-  | "input"
-  | "failed"
-  | "done"
-  | null;
+// Follows canMarkLatestRunUnread in apps/web/src/components/threadActionMenu.logic.ts, with the
+// running check its menus add: the server marks unread against the latest run's completion.
+export function canMarkUnread(thread: IWireThreadShell): boolean {
+  return (
+    thread.latestRunId !== null &&
+    runCompletedAt(thread) != null &&
+    thread.status !== "interrupted" &&
+    thread.status !== "cancelled" &&
+    thread.latestRunQuiet !== true &&
+    canArchive(thread)
+  );
+}
+
+/** A ready row whose latest run finished since the last visit shows Done. */
+export type ISidebarStatus = ThreadListStatus | "done";
+
+export const listStatus = (status: ISidebarStatus): ThreadListStatus =>
+  status === "done" ? "ready" : status;
 
 export const isBusy = (status: ISidebarStatus): boolean =>
   status === "working" || status === "preparing";
 
-// Follows hasUnseenRunFailure in packages/client-runtime/src/state/threadSettled.ts.
-function hasUnseenRunFailure(thread: IWireThreadShell): boolean {
-  if (thread.latestRunId === null || thread.status !== "failed") return false;
-  if (!thread.lastVisitedAt) return true;
-  const failedAt = Date.parse(
-    runCompletedAt(thread) ?? thread.latestRunStartedAt ?? thread.latestRunRequestedAt ?? "",
-  );
-  const visitedAt = Date.parse(thread.lastVisitedAt);
-  if (Number.isNaN(failedAt) || Number.isNaN(visitedAt)) return true;
-  return failedAt > visitedAt;
+/** The agent waits on work only the user can finish, such as a sign-in link. */
+export const waitsOnUser = (thread: IWireThreadShell): boolean =>
+  backgroundWorkNeedsUserAction(thread.pendingBackgroundTasks ?? []);
+
+/** The shell stream's status, as the connection phase a busy row shows. */
+export type IRowConnection = ThreadListStatusInput["connectionPhase"];
+
+const ROW_CONNECTION: Record<string, IRowConnection> = {
+  connected: "connected",
+  connecting: "reconnecting",
+  backoff: "reconnecting",
+  offline: "offline",
+  blocked: "error",
+  available: "available",
+};
+
+export const rowConnection = (status: { State: string; Detail?: string | undefined }) =>
+  status.State === "live" ? ROW_CONNECTION[status.Detail ?? "connected"] : undefined;
+
+// Follows presentThreadShell and shellRuntime in packages/client-runtime/src/state/models.ts, for
+// the fields the thread-status functions read.
+export function statusInput(
+  thread: IWireThreadShell,
+  subagent: ISubagentRequest | undefined,
+  connection?: IRowConnection,
+): ThreadListRowStatusInput {
+  const request = thread.pendingRuntimeRequest;
+  const runtime = runtimeStatus(thread);
+  const input = {
+    hasPendingApprovals:
+      request !== null && request.kind !== "user_input" && request.kind !== "auth_refresh",
+    hasPendingUserInput: request?.kind === "user_input" || waitsOnUser(thread),
+    pendingSubagentRequest: subagent ?? null,
+    pendingGuestMessageCount: thread.pendingGuestMessageCount ?? 0,
+    runtime:
+      runtime === null
+        ? null
+        : {
+            status: runtime,
+            activeRunId: thread.activeRunId ?? null,
+            lastErrorClass: thread.lastErrorClass ?? null,
+          },
+    blockedOnThreadWait: thread.blockedOnThreadWait ?? false,
+    connectionPhase: connection,
+    pendingBackgroundTasks: thread.pendingBackgroundTasks ?? [],
+    source: { pendingRuntimeRequest: request, latestRunQuiet: thread.latestRunQuiet },
+    latestRun:
+      thread.latestRunId === null
+        ? null
+        : {
+            runId: thread.latestRunId,
+            status: thread.status === "idle" ? "completed" : thread.status,
+            requestedAt: thread.latestRunRequestedAt ?? null,
+            startedAt: thread.latestRunStartedAt ?? null,
+            completedAt: runCompletedAt(thread),
+          },
+    lastVisitedAt: thread.lastVisitedAt,
+  };
+  return input as unknown as ThreadListRowStatusInput;
 }
 
-// Follows resolveThreadListStatus and hasUnseenCompletion in
-// packages/client-runtime/src/state/threadStatus.ts.
+// Follows resolveSidebarThreadStatus in apps/web/src/components/sidebar/SidebarThreadRow.tsx,
+// without its woke state.
 export function sidebarStatus(
   thread: IWireThreadShell,
   subagent: ISubagentRequest | undefined,
+  connection?: IRowConnection,
 ): ISidebarStatus {
-  const request = requestOf(thread);
-  if (request === "approval" || subagent === "approval") return "approval";
-  if (request === "user_input" || subagent === "user_input") return "input";
-  const runtime = runtimeStatus(thread);
-  if (runtime === "idle")
-    return backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) ? "waiting" : null;
-  if (runtime === "preparing") return "preparing";
-  const status = runtime === null ? null : runStatus(runtime);
-  if (status === "running" && thread.blockedOnThreadWait === true) return "waiting";
-  if (status === "running" || status === "waiting") return "working";
-  if (status === "failed") {
-    // Stock keeps a usage limit on the row after a visit; only a plain failure settles.
-    const settles =
-      thread.lastErrorClass !== "usage_limit" &&
-      thread.latestRunId !== null &&
-      thread.status === "failed";
-    return settles && !hasUnseenRunFailure(thread) ? null : "failed";
-  }
-  if (thread.status === "interrupted" || thread.status === "cancelled") return null;
-  if (thread.latestRunQuiet === true) return null;
-  const completed = thread.latestRunId === null ? null : runCompletedAt(thread);
-  const visited = thread.lastVisitedAt;
-  if (completed == null || Number.isNaN(Date.parse(completed)) || !visited) return null;
-  return Number.isNaN(Date.parse(visited)) || Date.parse(completed) > Date.parse(visited)
-    ? "done"
-    : null;
+  const input = statusInput(thread, subagent, connection);
+  const status = resolveThreadListRowStatus(input);
+  return status === "ready" && hasUnseenCompletion(input) ? "done" : status;
 }
 
 export interface ISidebarSections {
@@ -634,7 +749,7 @@ export function threadWorking(
 ): boolean {
   const request = thread.pendingRuntimeRequest;
   if (request !== null && request.kind !== "auth_refresh") return false;
-  if (subagent !== undefined) return false;
+  if (waitsOnUser(thread) || subagent !== undefined) return false;
   if ((thread.pendingGuestMessageCount ?? 0) > 0) return false;
   const runtime = runtimeStatus(thread);
   if (runtime === null || (!ACTIVE_RUN.has(runtime) && runtime !== "idle")) return false;
@@ -662,6 +777,7 @@ function inboxFacts(
     Working: working,
     Actionable:
       (request !== null && request.kind !== "auth_refresh") ||
+      waitsOnUser(thread) ||
       subagent !== undefined ||
       (thread.pendingGuestMessageCount ?? 0) > 0 ||
       (thread.interactionMode === "plan" && thread.hasActionableProposedPlan) ||
@@ -820,9 +936,22 @@ function raisedHandWhileSnoozed(
 ): boolean {
   if (blocksSnooze(thread, subagent)) return true;
   const request = thread.pendingRuntimeRequest;
-  if (request?.kind !== "user_input") return false;
+  if (request?.kind !== "user_input" && !waitsOnUser(thread)) return false;
+  const askedAt = pendingQuestionAt(thread);
   const snoozedAt = thread.snoozedAt;
-  return snoozedAt == null || !(Date.parse(request.createdAt) <= Date.parse(snoozedAt));
+  return snoozedAt == null || askedAt == null || !(Date.parse(askedAt) <= Date.parse(snoozedAt));
+}
+
+// Follows pendingUserInputAt in presentThreadShell, packages/client-runtime/src/state/models.ts:
+// the newest of an open question and every marked wait, so any fresh ask wakes a snooze.
+function pendingQuestionAt(thread: IWireThreadShell): string | null {
+  const request = thread.pendingRuntimeRequest;
+  let newest = request?.kind === "user_input" ? request.createdAt : null;
+  for (const task of thread.pendingBackgroundTasks ?? []) {
+    const at = task.needsUserAction === true ? task.needsUserActionAt : undefined;
+    if (at !== undefined && (newest === null || Date.parse(at) > Date.parse(newest))) newest = at;
+  }
+  return newest;
 }
 
 // Follows canSnooze in packages/client-runtime/src/state/threadSettled.ts.

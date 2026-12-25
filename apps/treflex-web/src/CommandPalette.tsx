@@ -31,7 +31,7 @@ import Environment from "./Environment";
 import { arrowStep, stepHighlight } from "./listNavigation";
 import { Highlighted } from "./Highlighted";
 import { Folder, FolderGit2 } from "./icons";
-import { STATUS_LABEL, STATUS_TONE } from "./ThreadCard";
+import { shownStatus, STATUS_LABEL, STATUS_TONE } from "./ThreadCard";
 import { modelDisplay } from "./ThreadSession";
 import { FolderOpen, FolderPlus, MessageSquare, PenLine, Search, SquarePen } from "./icons";
 import type { IWireThreadShell } from "./Infrastructure/wire";
@@ -417,7 +417,7 @@ function ThreadStatusLabel(props: { threadId: string }) {
     const thread = shell.state.Threads[props.threadId];
     return thread === undefined
       ? null
-      : sidebarStatus(thread, shell.subagentRequests()[props.threadId]);
+      : shownStatus(sidebarStatus(thread, shell.subagentRequests()[props.threadId]));
   };
   return (
     <Show when={status()}>

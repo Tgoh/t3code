@@ -2196,6 +2196,50 @@ describe("the sidebar", () => {
     expect(server.environment().Local.SelectedThreadId).toBe("a3");
   });
 
+  it("moves past a next thread that another client settled, snoozed or deleted while the settle was pending", async () => {
+    const at = "2026-01-01T00:00:00.000Z";
+    const later = (id: string, sequence: number, fields: Record<string, unknown>): IWireShellItem =>
+      ({
+        kind: "thread.updated",
+        sequence,
+        location: "active",
+        thread: row(id, "a", `2026-01-0${7 - sequence}T00:00:00.000Z`, fields),
+      }) as unknown as IWireShellItem;
+    const server: Awaited<ReturnType<typeof connect>> = await connect(undefined, null, {
+      threadCommand: async (effect: { ThreadId: string; Command: { Kind: string } }) => {
+        if (effect.Command.Kind !== "settle" || effect.ThreadId !== "a1") return;
+        await server.sendShell(later("a2", 2, { settledOverride: "settled", settledAt: at }));
+        await server.sendShell(
+          later("a3", 3, { snoozedUntil: "2099-01-01T00:00:00.000Z", snoozedAt: at }),
+        );
+        await server.sendShell({
+          kind: "thread.removed",
+          sequence: 4,
+          threadId: "a4",
+        } as unknown as IWireShellItem);
+      },
+    });
+    await server.sendShell({
+      kind: "snapshot",
+      snapshot: {
+        snapshotSequence: 1,
+        projects: [{ id: "a", title: "Alpha", workspaceRoot: "/a" }],
+        threads: [
+          row("a1", "a", "2026-01-06T00:00:00.000Z"),
+          row("a2", "a", "2026-01-05T00:00:00.000Z"),
+          row("a3", "a", "2026-01-04T00:00:00.000Z"),
+          row("a4", "a", "2026-01-03T00:00:00.000Z"),
+          row("a5", "a", "2026-01-02T00:00:00.000Z"),
+        ],
+        archivedThreads: [],
+      },
+    } as unknown as IWireShellItem);
+    const envId = server.envId();
+    await server.runtime.dispatch(selectThread, envId, "a1");
+    await server.runtime.dispatch(settleThread, envId, "a1");
+    expect(server.environment().Local.SelectedThreadId).toBe("a5");
+  });
+
   it("archives a thread, opening a new thread in its project when it was the open one", async () => {
     const commands: { ThreadId: string; Command: { Kind: string } }[] = [];
     let refusal: string | null = null;
@@ -2498,8 +2542,7 @@ describe("the sidebar", () => {
     expect(
       status({ status: "failed", pendingBackgroundTasks: [{ kind: "subagent", awaited: true }] }),
     ).toBe("failed");
-    expect(status({ status: "idle", ...unseen })).toBeNull();
-    expect(status({ status: "running", latestRunId: null })).toBeNull();
+    expect(status({ status: "running", latestRunId: null })).toBe("ready");
     expect(status({ status: "idle", latestRunId: null, activityRunStatus: "running" })).toBe(
       "working",
     );
@@ -2524,18 +2567,10 @@ describe("the sidebar", () => {
     expect(
       status({ status: "failed", latestRunCompletedAt: at, lastVisitedAt: "2025-01-01" }),
     ).toBe("failed");
-    expect(status({ status: "failed", latestRunCompletedAt: at, lastVisitedAt: at })).toBeNull();
-    expect(
-      status({
-        status: "failed",
-        lastErrorClass: "usage_limit",
-        latestRunCompletedAt: at,
-        lastVisitedAt: at,
-      }),
-    ).toBe("failed");
-    expect(
-      status({ status: "running", latestRunId: null, activeProviderThreadId: "pt" }),
-    ).toBeNull();
+    expect(status({ status: "failed", latestRunCompletedAt: at, lastVisitedAt: at })).toBe("ready");
+    expect(status({ status: "running", latestRunId: null, activeProviderThreadId: "pt" })).toBe(
+      "ready",
+    );
     expect(status({ status: "preparing" })).toBe("preparing");
     expect(
       activityAt(
@@ -2549,10 +2584,12 @@ describe("the sidebar", () => {
     expect(
       status({ status: "completed", latestRunCompletedAt: at, lastVisitedAt: "2025-01-01" }),
     ).toBe("done");
-    expect(status({ status: "completed", latestRunCompletedAt: at, lastVisitedAt: at })).toBeNull();
-    expect(status({ status: "completed", ...unseen, latestRunQuiet: true })).toBeNull();
+    expect(status({ status: "completed", latestRunCompletedAt: at, lastVisitedAt: at })).toBe(
+      "ready",
+    );
+    expect(status({ status: "completed", ...unseen, latestRunQuiet: true })).toBe("ready");
     for (const stopped of ["interrupted", "cancelled"]) {
-      expect(status({ status: stopped, ...unseen })).toBeNull();
+      expect(status({ status: stopped, ...unseen })).toBe("ready");
     }
 
     const started = (extra: object) => workingStartedAt(row("t", "p", at, extra) as never);
@@ -4387,6 +4424,53 @@ describe("writing to the server", () => {
     await settled();
   });
 
+  it("leaves a run that ends while the tab is hidden or unfocused unread until the user looks", async () => {
+    const visits: string[] = [];
+    const server = await connect(undefined, THREAD_ID, {
+      threadCommand: (effect: { ThreadId: string; Command: { Kind: string } }) => {
+        if (effect.Command.Kind === "visit") visits.push(effect.ThreadId);
+      },
+    });
+    const device = (Visible: boolean, Focused: boolean) =>
+      server.runtime
+        .dispatch(
+          ActivityReceiver.handle,
+          server.envId(),
+          { Type: "Device/Activity", Visible, Focused, RecentlyInteracted: false } as never,
+          { publisher: { Id: server.envId() } },
+        )
+        .then(settled);
+    let sequence = 1;
+    const complete = (completedAt: string) =>
+      server
+        .sendShell({
+          kind: "thread.updated",
+          sequence: (sequence += 1),
+          location: "active",
+          thread: {
+            id: THREAD_ID,
+            projectId: "project-1",
+            title: "t",
+            updatedAt: completedAt,
+            latestRunCompletedAt: completedAt,
+            lastVisitedAt: null,
+            lineage: { rootThreadId: THREAD_ID, parentThreadId: null, relationshipToParent: null },
+          },
+        } as unknown as IWireShellItem)
+        .then(settled);
+
+    await device(true, false);
+    await complete("2026-01-01T01:00:00.000Z");
+    expect(visits.splice(0)).toEqual([]);
+    await device(false, false);
+    await complete("2026-01-01T02:00:00.000Z");
+    expect(visits.splice(0)).toEqual([]);
+    await device(true, true);
+    expect(visits.splice(0)).toEqual([THREAD_ID]);
+    await device(true, true);
+    expect(visits.splice(0)).toEqual([]);
+  });
+
   const draftProjectOf = (server: Awaited<ReturnType<typeof connect>>) => {
     const selected = server.environment().Local.SelectedThreadId;
     return selected === null
@@ -4586,10 +4670,13 @@ describe("writing to the server", () => {
     expect(server.environment().Local.SelectedThreadId).toBe(THREAD_ID);
 
     failWith = null;
-    expect(await server.runtime.dispatch(removeProject, server.envId(), "project-1")).toBeNull();
+    const confirmed = { ExpectedThreadIds: [THREAD_ID], SnapshotSequence: 1 };
+    expect(
+      await server.runtime.dispatch(removeProject, server.envId(), "project-1", confirmed),
+    ).toBeNull();
     expect(sent.map((effect) => effect.Command)).toEqual([
       { Kind: "delete", Force: true },
-      { Kind: "delete", Force: true },
+      { Kind: "delete", Force: true, ...confirmed },
     ]);
     expect(server.environment().Local.ThreadSessions[THREAD_ID]).toBeUndefined();
     expect(server.environment().Local.SelectedThreadId).toBeNull();
