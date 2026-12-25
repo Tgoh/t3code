@@ -104,28 +104,6 @@ Large. Touches `ItemRequestViews.tsx`, `ItemRequest.ts`, `RequestViews.tsx`, `Ru
   - held keys are ignored, and popups block the shortcut;
   - after an answer, focus moves to the next question's options, scrolled to the top.
 
-### Attachments, dictation and media
-
-Medium. Touches `attachmentIntake.ts`, `Infrastructure/composerFiles.ts`, `Infrastructure/imagePreparation.ts`, `Environment.ts` (`FileAttachmentLimit`), `Composer.tsx` (upload percent, dictation keys), `Dictation.ts`, `Infrastructure/dictation.ts`, `Infrastructure/speech/`, `VoiceModels.ts`.
-
-- **2 GB direct uploads** (`composerAttachmentFiles.ts` `environmentFileUploadLimit`, `packages/client-runtime/src/state/attachments.ts` `directFileAttachmentUploadBytes`, `uploadTooLargeMessage`, `packages/client-runtime/src/connection/routes.ts` `isDirectUploadConnection`, `attachmentUploadQueue.ts` `uploadBytes`; row `composerFiles.ts` uploads, `postFile`): a direct LAN or Tailscale connection allows 2 GB, with a message that says so. The upload times out on a stall, not after a fixed 5 minutes.
-- **Image MIME inference** (`composerAttachmentFiles.ts` `composerImageMimeTypeOverride`, `@t3tools/shared/image` `imageMimeType`, `GENERIC_MIME_TYPES`; row `attachmentIntake.ts`): `image/jpg` and `.jfif` are images, more generic types are inferred, and `notes.constructor` isn't an image.
-- **Byte-compare duplicates** (`composerAttachmentFiles.ts` `composerFilesHaveSameBytes`, `useComposerAttachmentIntake.ts` `keepDistinctFiles`; row `attachmentIntake.ts` `attachmentKey`): a file matching one held by name, type and size is dropped only when its bytes match.
-- **Paste and drop decisions** (`composerAttachmentFiles.ts` `shouldHandleComposerAttachmentPaste`, `clipboardHtmlImageContent`, `clipboardImageNotReady`, `workspaceFileDrop.ts` `splitTransferredFiles`; row `attachmentIntake.ts`):
-  - text that only names the pasted files attaches them;
-  - a copied message with text and an image pastes the text and attaches the image;
-  - an image that hasn't arrived from another device yet reports an error.
-- **Image preparation** (`apps/web/src/lib/imageCompression.ts` `isDecodableImage`, `fileNameForMimeType`; row `Infrastructure/imagePreparation.ts`): a small image is decoded before it is accepted, and a renamed file's name is capped without splitting a surrogate pair.
-- **Spaces-only names** (`useComposerAttachmentIntake.ts`; row `composerFiles.ts`): become "file" or "image".
-- **Upload percent** (`packages/client-runtime/src/uploadProgress.ts` `wholeUploadPercent`; row `composerFiles.ts` upload status).
-- **PCM resampler** (`apps/web/src/speech/pcmResampler.ts`; row `Infrastructure/speech/`): rates below 16 kHz interpolate up instead of throwing, downsampling filters at each output's position, and passthrough clamps to ±1.
-- **Dictation stream timing** (`pcmWorklet.ts`, `browserVoiceInput.ts` and `browserPcmCapture.ts` `recording`; row `Infrastructure/speech/`, `Infrastructure/dictation.ts`): 100 ms chunks, and the stream opens only once audio flows, so live dictation survives the microphone prompt.
-- **Muted microphone** (`browserPcmCapture.ts`; row `Infrastructure/dictation.ts`): a track muted at start or while the worklet loads, or a stopped AudioContext, raises `microphone-disconnected`.
-- **Prewarm** (`packages/client-runtime/src/voice-input/environment.ts` `prewarmEnvironmentSpeech`, `useEnvironmentSpeechInput.ts` `prewarm`; row `Dictation.ts`): hovering or pressing the mic prepares the model when the server can.
-- **Escape guards** (`apps/web/src/speech/useDictationShortcut.ts`; row `Composer.tsx` dictation keys): Escape leaves dictation alone while an input method composes or a dialog, menu, drawer or find bar is open.
-- **Composer editable while dictating** (`voiceInputSession.ts`, `useEnvironmentSpeechInput.ts`, `packages/client-runtime/src/voice-input/controller.ts`; row `Dictation.ts`): typing stays allowed, and the transcript lands relative to the live draft.
-- **Download error reason** (`voice-input/environment.ts` `speechModelDownloadErrorDetail`, `isSpeechModelBusyError`; row `VoiceModels.ts`): shows the server's detail; check whether `serverError(…).message` already does.
-
 ### Keybindings and commands
 
 Medium. Touches `keybindings.ts`, `index.tsx`, `App.tsx` (`runCommand`, `resolve`), `CommandPalette.tsx`, `paletteRanking.ts`, `keybindingRows.ts`, `SettingsView.tsx` (Keybindings page), `keybindingsWarning.ts`, `Environment.ts` (`Server/Config` receiver).
