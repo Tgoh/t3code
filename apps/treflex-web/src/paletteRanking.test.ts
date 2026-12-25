@@ -159,3 +159,85 @@ describe("filterPalette", () => {
     expect(groups[0]!.Items.map((item) => item.Value)).toEqual(["thread:3", "thread:2"]);
   });
 });
+
+describe("filterPalette message ranking", () => {
+  const message = (item: IPaletteItem, quality: number, query = "deploy"): IPaletteItem => ({
+    ...item,
+    Snippet: `… ${query} …`,
+    MessageMatch: { Query: query, Quality: quality },
+  });
+  const named = [thread("2", "Deploy"), thread("3", "Fix flaky deploy test", NOW - 10 * DAY)];
+  const groupValues = (groups: ReturnType<typeof filter>) =>
+    groups.map((group) => [group.Value, group.Items.map((item) => item.Value)]);
+
+  it("puts exact-phrase message matches between whole-name and weaker matches", () => {
+    const groups = filter("deploy", {
+      threads: [...named, thread("1", "New thread")],
+      messages: [message(thread("1", "New thread"), 1.3)],
+    });
+    expect(groupValues(groups)).toEqual([
+      ["threads-search-exact", ["thread:2"]],
+      ["threads-message-phrases", ["thread:1"]],
+      ["threads-search", ["thread:3"]],
+    ]);
+    expect(groups[1]!.Label).toBe("In messages");
+  });
+
+  it("lists a phrase match's thread once, and never moves the open thread into the whole names", () => {
+    const groups = filter("deploy", {
+      threads: [{ ...named[0]!, Secondary: true }, named[1]!],
+      messages: [message(named[1]!, 1.3)],
+    });
+    expect(groupValues(groups)).toEqual([
+      ["threads-message-phrases", ["thread:3"]],
+      ["threads-search", ["thread:2"]],
+    ]);
+  });
+
+  it("keeps whole names in the ranked groups while no message phrase matches", () => {
+    const groups = filter("deploy", {
+      threads: named,
+      messages: [message(thread("1", "New thread"), 1)],
+    });
+    expect(groupValues(groups)).toEqual([
+      ["threads-search", ["thread:2", "thread:3"]],
+      ["threads-messages", ["thread:1"]],
+    ]);
+  });
+
+  it("still shows a full thread list once phrase matches leave it", () => {
+    const many = Array.from({ length: 24 }, (_, index) =>
+      thread(`${index}`, `deploy ${index}`, NOW - index * DAY),
+    );
+    const groups = filter("deploy", {
+      threads: many,
+      messages: [message(many[0]!, 1.3), message(many[1]!, 1.3)],
+    });
+    const list = groups.find((group) => group.Value === "threads-search")!.Items;
+    expect(list).toHaveLength(20);
+    expect(list.map((item) => item.Value)).not.toContain("thread:0");
+  });
+
+  it("lifts the leading message match above threads matched only by project", () => {
+    const byProject: IPaletteItem = {
+      ...thread("4", "Unrelated"),
+      Thread: subject("Unrelated", NOW - 3 * DAY, { projectTitle: "Deploy tools" }),
+    };
+    const lead = message(thread("1", "New thread"), 1);
+    const groups = filter("deploy", {
+      threads: [named[1]!, byProject],
+      messages: [lead],
+      leadingMessageValue: "thread:1",
+    });
+    expect(groupValues(groups)).toEqual([["threads-search", ["thread:3", "thread:1", "thread:4"]]]);
+    const without = filter("deploy", {
+      threads: [named[1]!],
+      messages: [lead],
+      leadingMessageValue: "thread:1",
+    });
+    expect(groupValues(without)).toEqual([
+      ["threads-search", ["thread:3"]],
+      ["threads-messages", ["thread:1"]],
+    ]);
+  });
+});

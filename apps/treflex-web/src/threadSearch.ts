@@ -142,6 +142,8 @@ export function rankMessages(input: {
   now: number;
   openThreadId?: string | null;
   projectTitleOf?: (projectId: string) => string | null;
+  /** Which matches may lead, in place of the sidebar's rule that `openThreadId` turns on. */
+  canLead?: (match: IThreadSearchMatch) => boolean;
 }): ShownOrder {
   const byId = new Map<string, IWireThreadShell>(
     input.threads.map((thread) => [thread.id, thread]),
@@ -173,18 +175,25 @@ export function rankMessages(input: {
     input.query,
     ranked.map((match) => match.threadId),
     Number.POSITIVE_INFINITY,
-    input.openThreadId === undefined
-      ? undefined
-      : {
-          canLead: (threadId) =>
-            canLeadThreadList({
-              match: matchById.get(threadId),
-              subject: subjectOf(threadId),
-              openThreadKey,
-              query: input.query,
-              now: input.now,
-            }),
-        },
+    input.canLead !== undefined
+      ? {
+          canLead: (threadId) => {
+            const match = matchById.get(threadId);
+            return match !== undefined && input.canLead!(match);
+          },
+        }
+      : input.openThreadId === undefined
+        ? undefined
+        : {
+            canLead: (threadId) =>
+              canLeadThreadList({
+                match: matchById.get(threadId),
+                subject: subjectOf(threadId),
+                openThreadKey,
+                query: input.query,
+                now: input.now,
+              }),
+          },
   );
 }
 
