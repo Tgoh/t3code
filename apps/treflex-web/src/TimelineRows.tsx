@@ -1147,6 +1147,7 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
                     item={held()}
                     detail={detail()}
                     liveOutput={view()?.LiveOutput === true}
+                    label={view()?.Label ?? ""}
                   />
                 </Show>
               )}

@@ -85,12 +85,7 @@ Large. Touches `timelineLayout.ts`, `TimelineRows.tsx`, `TimelineResponse.tsx`, 
 
 - **Remote lineage rows from the linked environment** (`ThreadRelationshipsControl.tsx` `RemoteSubagentRow`, `useReopenedRemoteTasks` in `apps/web/src/state/entities.ts`; row `lineage.ts`): a finished task whose remote thread works again shows as running and counts in Running, and a remote row prefers the remote shell's title. Both read the linked environment's shell, which treflex can't until it connects to more than one environment.
 - **Completed wake notices** (`MessagesTimeline.logic.ts` `completedWakeIds`; row `timelineLayout.ts`): a completed delegated-task wake notice hides. It needs stock's wake merging first, which folds a subagent's wake run into the turn that launched it; treflex starts a new response at every notification.
-- **Tool inspector** (`apps/web/src/components/chat/V2ItemInspector.tsx`, `V2ItemInspector.logic.ts`, `ShellCommandBlock.tsx`, `FileSearchResults.tsx`, `FileReadResult.tsx`; row `ToolInspector.tsx`):
-  - long commands clamp with Show more;
-  - search results show matched lines, and the pattern only when the label lacks it;
-  - a rename's old path is project-relative, and an edit row doesn't repeat its path;
-  - file reads get an excerpt viewer and "not found" text;
-  - JSON gets wrap points.
+- **File read highlighting** (`apps/web/src/components/chat/FileReadResult.tsx`, `useFileReadHighlighting.ts`; row `ToolInspector.tsx` `FileReadResult`): the excerpt's lines are highlighted in chunks as they scroll into view.
 - **OpenCode usage carry** (`packages/shared/src/orchestrationV2Timeline.ts` `withPreviousProviderTurnUsage`; row `OpenThread.ts` `applyEvent`): a completed turn that carries `turnTokenUsage` doesn't inherit the old `tokenUsage`.
 - **Side chat fork retry** (`apps/web/src/components/chat/useSideChat.ts`, `@t3tools/client-runtime/unconfirmed-side-chat-fork`; row `Environment.ts` `startSideChat`): the fork's target and command ids are kept in sessionStorage before sending, so a retry after an unknown outcome or a reload reuses them. A side chat whose shell is missing or archived isn't opened.
 - **Thread load failure** (`apps/web/src/components/ThreadRouteView.tsx` `useThreadLoadFailure`, `ThreadLoadFailedState`; row `missingThread.ts`): a thread that fails to load shows the error until a retry succeeds, not "Loading thread…".
