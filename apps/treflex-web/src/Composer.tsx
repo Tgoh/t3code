@@ -729,27 +729,33 @@ export function Composer(props: {
     if (data === null || answering()) return;
     const bypass = event.timeStamp <= pasteAsTextUntil();
     setPasteAsTextUntil(0);
+    if (pasteFiles(data, bypass)) {
+      event.preventDefault();
+      return;
+    }
+    const textarea = event.currentTarget;
+    const selection = { start: textarea.selectionStart, end: textarea.selectionEnd };
+    if (foldPaste(data.getData("text/plain"), bypass, selection)) event.preventDefault();
+  };
+  /** Attaches pasted files and folders, and says whether it took the paste. */
+  const pasteFiles = (data: DataTransfer, bypass: boolean): boolean => {
     const { files: pasted, folders } = splitTransferredFiles(data);
     const plainText = data.getData("text/plain");
     if (
-      folders.length > 0 ||
-      (pasted.length > 0 &&
-        shouldHandleAttachmentPaste({
+      folders.length === 0 &&
+      (pasted.length === 0 ||
+        !shouldHandleAttachmentPaste({
           files: pasted,
           plainText,
           bypassAutoAttachment: bypass,
           htmlIsOnlyImage:
             plainText.length > 0 && isImageOnlyClipboardHtml(data.getData("text/html")),
         }))
-    ) {
-      event.preventDefault();
-      intake.addFolders(folders);
-      void intake.addFiles(pasted);
-      return;
-    }
-    const textarea = event.currentTarget;
-    const selection = { start: textarea.selectionStart, end: textarea.selectionEnd };
-    if (foldPaste(plainText, bypass, selection)) event.preventDefault();
+    )
+      return false;
+    intake.addFolders(folders);
+    void intake.addFiles(pasted);
+    return true;
   };
   /** Turns a long paste into an attachment, and says whether it did instead of leaving it inline. */
   const foldPaste = (
@@ -782,6 +788,8 @@ export function Composer(props: {
     event.preventDefault();
     expand();
     const end = textarea.value.length;
+    if (typed.Data !== undefined && !answering() && pasteFiles(typed.Data, typed.Bypass)) return;
+    if (typed.Text === "") return;
     if (typed.Paste && !answering() && foldPaste(typed.Text, typed.Bypass, { start: end, end }))
       return;
     textarea.setRangeText(typed.Text, end, end, "end");

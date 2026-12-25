@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  pasteTextToFocusComposer,
+  pasteToFocusComposer,
   shouldRedirectInputToComposer,
   shouldTypeToFocusComposer,
 } from "./composerFocusRedirect";
@@ -16,7 +16,8 @@ function element(tag: string, attributes: Record<string, string> = {}) {
           (part) =>
             part === tag ||
             Object.entries(attributes).some(([name, value]) => part === `[${name}="${value}"]`) ||
-            (part === "a[href]" && tag === "a" && "href" in attributes),
+            (part === "a[href]" && tag === "a" && "href" in attributes) ||
+            (part === `${tag}[controls]` && "controls" in attributes),
         )
         ? {}
         : null,
@@ -33,7 +34,9 @@ function keydown(
   key: string,
   path: unknown[] = [body],
   modifiers: Partial<
-    Record<"ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "isComposing", boolean>
+    Record<"ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "isComposing", boolean> & {
+      keyCode: number;
+    }
   > = {},
 ) {
   return {
@@ -113,6 +116,21 @@ describe("type-to-focus", () => {
     expect(types(keydown("j", [button, claimed, body]))).toBe(false);
     expect(types(keydown("x", [claimed, body]))).toBe(true);
     expect(types(keydown("J", [claimed, body], { shiftKey: true }))).toBe(true);
+    const shifted = element("div", { "aria-keyshortcuts": "Shift+J Space" });
+    expect(types(keydown("J", [shifted, body], { shiftKey: true }))).toBe(false);
+    expect(types(keydown("j", [shifted, body]))).toBe(true);
+    expect(types(keydown(" ", [shifted, body]))).toBe(false);
+  });
+
+  it("takes a supplementary-plane letter and leaves an IME's keyCode 229 alone", () => {
+    expect(types(keydown("𝒳"))).toBe(true);
+    expect(types(keydown("a", [body], { keyCode: 229 }))).toBe(false);
+  });
+
+  it("leaves keys on media controls alone", () => {
+    expect(types(keydown("k", [element("video", { controls: "" }), body]))).toBe(false);
+    expect(types(keydown("k", [element("audio", { controls: "" }), body]))).toBe(false);
+    expect(types(keydown("k", [element("video"), body]))).toBe(true);
   });
 
   it("leaves named keys, IME composition, other controls and handled keys alone", () => {
@@ -129,11 +147,11 @@ describe("type-to-focus", () => {
 });
 
 describe("paste-to-focus", () => {
-  it("takes pasted text outside any field, and leaves files, fields and controls alone", () => {
-    expect(pasteTextToFocusComposer(paste("hello"))).toBe("hello");
-    expect(pasteTextToFocusComposer(paste(""))).toBeNull();
-    expect(pasteTextToFocusComposer(paste("hello", 1))).toBeNull();
-    expect(pasteTextToFocusComposer(paste("hello", 0, [element("input"), body]))).toBeNull();
+  it("takes pasted text or files outside any field, and leaves fields and controls alone", () => {
+    expect(pasteToFocusComposer(paste("hello"))?.getData("text/plain")).toBe("hello");
+    expect(pasteToFocusComposer(paste(""))).toBeNull();
+    expect(pasteToFocusComposer(paste("", 1))?.files.length).toBe(1);
+    expect(pasteToFocusComposer(paste("hello", 0, [element("input"), body]))).toBeNull();
     expect(shouldRedirectInputToComposer(paste("hello", 0, [button, body]))).toBe(false);
   });
 });
