@@ -1,7 +1,7 @@
 import { createSignal, For, onSettled } from "solid-js";
 
 import { copyText } from "./clipboard";
-import { clearTrace, setTraceRecording, traceText } from "./scrollTrace";
+import { clearTrace, setTraceRecording, trace, traceState, traceText } from "./scrollTrace";
 import { Button } from "./ui/Button";
 
 const SAMPLE_MS = 250;
@@ -40,6 +40,37 @@ function sample(probe: HTMLElement): Array<[string, string]> {
   ];
 }
 
+function describe(element: EventTarget | null): string {
+  if (!(element instanceof Element)) return "none";
+  const label = element.getAttribute("aria-label") ?? element.getAttribute("data-slot");
+  const tag = element.tagName.toLowerCase();
+  return label === null ? tag : `${tag}"${label}"`;
+}
+
+const whole = (value: number | undefined) => (value === undefined ? "–" : `${Math.round(value)}`);
+
+function layoutState(): string {
+  const viewport = window.visualViewport;
+  const root = document.documentElement;
+  const layout = document.querySelector(".layout")?.getBoundingClientRect();
+  const composer = document.querySelector<HTMLElement>(".composer-lane form");
+  const box = composer?.getBoundingClientRect();
+  const shape =
+    composer === null ? "none" : composer.dataset.collapsed === undefined ? "open" : "collapsed";
+  const timeline = document.querySelector<HTMLElement>("[data-timeline]");
+  return [
+    `visual ${whole(viewport?.offsetTop)}..${whole(viewport == null ? undefined : viewport.offsetTop + viewport.height)}`,
+    `layout ${whole(layout?.top)}..${whole(layout?.bottom)}`,
+    `scrollY ${whole(window.scrollY)}`,
+    `keyboard ${root.dataset.keyboard ?? "closed"}`,
+    `vtop ${root.style.getPropertyValue("--viewport-top") || "–"}`,
+    `vh ${root.style.getPropertyValue("--viewport-height") || "–"}`,
+    `composer ${shape} ${whole(box?.top)}..${whole(box?.bottom)}`,
+    `toEnd ${whole(timeline === null ? undefined : -timeline.scrollTop)}`,
+    `focus ${describe(document.activeElement)}`,
+  ].join(" · ");
+}
+
 /** Live layout numbers for diagnosing phone bugs, shown on demand from the thread header. */
 export function ViewportDebug() {
   const [rows, setRows] = createSignal<Array<[string, string]>>([]);
@@ -60,8 +91,32 @@ export function ViewportDebug() {
     const timer = setInterval(update, SAMPLE_MS);
     window.visualViewport?.addEventListener("resize", update);
     window.visualViewport?.addEventListener("scroll", update);
+    const onFocusIn = (event: FocusEvent) => trace(`focusin ${describe(event.target)}`);
+    const onFocusOut = (event: FocusEvent) =>
+      trace(`focusout ${describe(event.target)} to ${describe(event.relatedTarget)}`);
+    document.addEventListener("focusin", onFocusIn, true);
+    document.addEventListener("focusout", onFocusOut, true);
+    // Registered after trackVisualViewport's listeners, so these see what it just wrote.
+    const onVisualResize = () => traceState("vv-resize", layoutState());
+    const onVisualScroll = () => traceState("vv-scroll", layoutState());
+    const onWindowScroll = () => traceState("win-scroll", layoutState());
+    window.visualViewport?.addEventListener("resize", onVisualResize);
+    window.visualViewport?.addEventListener("scroll", onVisualScroll);
+    window.addEventListener("scroll", onWindowScroll);
+    let frame = 0;
+    const sampleFrame = () => {
+      traceState("frame", layoutState());
+      frame = requestAnimationFrame(sampleFrame);
+    };
+    sampleFrame();
     return () => {
       setTraceRecording(false);
+      cancelAnimationFrame(frame);
+      document.removeEventListener("focusin", onFocusIn, true);
+      document.removeEventListener("focusout", onFocusOut, true);
+      window.visualViewport?.removeEventListener("resize", onVisualResize);
+      window.visualViewport?.removeEventListener("scroll", onVisualScroll);
+      window.removeEventListener("scroll", onWindowScroll);
       clearInterval(timer);
       window.visualViewport?.removeEventListener("resize", update);
       window.visualViewport?.removeEventListener("scroll", update);

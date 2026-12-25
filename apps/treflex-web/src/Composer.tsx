@@ -53,6 +53,7 @@ import { useOverlays } from "./overlays";
 import { cloneSendBlock, ProjectCloneBanner, useProjectClone } from "./ProjectClone";
 import { caretOnEdge, type IPromptHistoryPosition, stepPromptHistory } from "./promptHistory";
 import { advanceLabel, answerPlaceholder, type IAnswering } from "./questions";
+import { trace } from "./scrollTrace";
 import { StageArt } from "./StageArt";
 import { createStopClickGuard } from "./stopClickGuard";
 import ThreadSession, {
@@ -579,6 +580,7 @@ export function Composer(props: {
     (form.closest(SIDE_PANE) !== null) === (document.activeElement?.closest(SIDE_PANE) != null);
   // Focuses within the tap, since iOS raises the keyboard only for focus inside a user gesture.
   const expand = () => {
+    trace("composer expand");
     setFocused(true);
     // The collapsed composer hides the textarea, which can't take focus until it shows.
     flush();
@@ -597,6 +599,7 @@ export function Composer(props: {
     if (form.contains(document.activeElement)) return;
     // Menus portal out of the form, and an open one still belongs to the composer.
     if (overlays.open()) return;
+    trace("composer left");
     setFocused(false);
   };
   const coarsePointer = createMediaQuery(COARSE_POINTER_QUERY);

@@ -1,5 +1,6 @@
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import { isEditable } from "./keybindings";
+import { trace } from "./scrollTrace";
 import {
   type Accessor,
   createContext,
@@ -101,10 +102,14 @@ export function trackVisualViewport(target: HTMLElement) {
     // A rotating iOS home-screen app can leave the document scrolled by the status bar's height,
     // which with no keyboard up is never a scroll the app wants.
     target.style.setProperty("--viewport-top", "0px");
-    if (window.scrollY !== 0) window.scrollTo(0, 0);
+    if (window.scrollY !== 0) {
+      trace(`viewport reset scrollY ${Math.round(window.scrollY)}`);
+      window.scrollTo(0, 0);
+    }
   };
   let frame = 0;
-  const follow = () => {
+  const follow = (event: Event) => {
+    trace(`viewport follow ${event.type}`);
     cancelAnimationFrame(frame);
     const until = performance.now() + KEYBOARD_SETTLE_MS;
     const step = () => {
