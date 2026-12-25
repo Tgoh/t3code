@@ -284,14 +284,17 @@ export const Sidebar = Shell.provider(() => {
     });
   // Follows handleThreadClick and navigateToThread in apps/web/src/components/Sidebar.tsx.
   const selectionClick = (threadId: string, event: MouseEvent): boolean => {
+    const order = layout().Order;
+    const open = selected();
+    const openThreadId = open !== null && order.includes(open) ? open : null;
     if (isMacPlatform(navigator.platform) ? event.metaKey : event.ctrlKey) {
       event.preventDefault();
-      setPicked(toggleSelected(selection(), threadId));
+      setPicked(toggleSelected(selection(), threadId, openThreadId));
       return true;
     }
     if (event.shiftKey) {
       event.preventDefault();
-      setPicked(rangeSelectTo(selection(), threadId, layout().Order));
+      setPicked(rangeSelectTo(selection(), threadId, order, openThreadId));
       return true;
     }
     setPicked({ Ids: new Set(), Anchor: threadId });

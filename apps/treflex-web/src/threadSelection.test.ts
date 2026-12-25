@@ -19,7 +19,20 @@ describe("selecting several threads", () => {
     expect(held.Anchor).toBe("d");
     held = toggleSelected(held, "d");
     expect(ids(held)).toEqual(["b"]);
+    expect(held.Anchor).toBeNull();
+  });
+
+  it("selects the open thread too when nothing is selected yet", () => {
+    const held = toggleSelected(EMPTY_SELECTION, "d", "b");
+    expect(ids(held)).toEqual(["b", "d"]);
     expect(held.Anchor).toBe("d");
+    expect(ids(toggleSelected(EMPTY_SELECTION, "b", "b"))).toEqual(["b"]);
+  });
+
+  it("starts an empty selection's range at the open thread", () => {
+    const held = rangeSelectTo(EMPTY_SELECTION, "d", ORDER, "b");
+    expect(ids(held).toSorted()).toEqual(["b", "c", "d"]);
+    expect(held.Anchor).toBe("b");
   });
 
   it("adds the run from the anchor to the target, keeping the anchor", () => {
