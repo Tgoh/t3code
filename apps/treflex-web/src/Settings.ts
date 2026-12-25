@@ -246,23 +246,22 @@ export function* followUsageScan(draft: IEnvironment, before: string | null): IA
   yield* start(loadUsage, page, page.Window.Days, true);
 }
 
+/**
+ * The server publishes every write on the config stream before it replies, and settings carry no
+ * sequence, so only the stream writes them: a late reply could undo a later change.
+ */
 export function* updateServerSettings(
   draft: IEnvironment,
   patch: IWireSettingsPatch,
   mutation: IWireInstanceMutation | null = null,
 ): IOpenGenerator {
-  const environmentId = draft.EnvironmentId;
-  const settings = yield* open(
+  yield* open(
     updateServerSettingsEffect({
-      EnvironmentId: environmentId,
+      EnvironmentId: draft.EnvironmentId,
       Patch: patch,
       InstanceMutation: mutation,
     }),
   );
-  const before = usageScanOf(draft);
-  if (draft.Replica.Config !== null) draft.Replica.Config.settings = settings;
-  syncProviders(draft);
-  yield* followUsageScan(draft, before);
 }
 
 export function* toggleModelFavorite(

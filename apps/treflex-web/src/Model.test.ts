@@ -3593,17 +3593,19 @@ describe("writing to the server", () => {
     ]);
   });
 
-  it("a favorite toggle saves the opposite of the server's list and holds the settings it returns", async () => {
+  it("a favorite toggle saves the opposite of the server's list and holds the settings the stream returns", async () => {
     const saved: Array<{ Model: string; Favorite: boolean }> = [];
-    const server = await connect(undefined, null, {
-      updateServerSettings: (effect: {
+    const server: Awaited<ReturnType<typeof connect>> = await connect(undefined, null, {
+      updateServerSettings: async (effect: {
         Patch: { setModelFavorites: Array<{ provider: string; model: string; favorite: boolean }> };
       }) => {
         const [change] = effect.Patch.setModelFavorites;
         saved.push({ Model: change!.model, Favorite: change!.favorite });
-        return {
+        const settings = {
           favorites: change!.favorite ? [{ provider: change!.provider, model: change!.model }] : [],
         };
+        await server.sendConfig({ version: 1, type: "settingsUpdated", payload: { settings } });
+        return settings;
       },
     });
     await server.runtime.dispatch(toggleModelFavorite, server.envId(), "devReplay", "showcase");
@@ -7117,17 +7119,19 @@ function settingsServer() {
   const calls: Array<{ Type: string; [key: string]: unknown }> = [];
   let settings = { favorites: [], sidebarAutoSettleAfterDays: 7 } as Record<string, unknown>;
   let client = { toolCallVisibility: "showAll" } as Record<string, unknown>;
+  let stream: ((item: Record<string, unknown>) => Promise<unknown>) | null = null;
   const commands = {
     refreshProviders: (effect: { Automatic: boolean }) => {
       calls.push({ Type: "refreshProviders", Automatic: effect.Automatic });
     },
-    updateServerSettings: (effect: { Patch: object; InstanceMutation: unknown }) => {
+    updateServerSettings: async (effect: { Patch: object; InstanceMutation: unknown }) => {
       calls.push({
         Type: "updateServerSettings",
         Patch: effect.Patch,
         Mutation: effect.InstanceMutation,
       });
       settings = { ...settings, ...effect.Patch };
+      await stream?.({ version: 1, type: "settingsUpdated", payload: { settings } });
       return settings;
     },
     storedClientSettings: () => client,
@@ -7142,6 +7146,10 @@ function settingsServer() {
   return {
     calls,
     commands,
+    /** Publishes each write on the config stream before replying, as the server does. */
+    streamTo: (send: (item: Record<string, unknown>) => Promise<unknown>) => {
+      stream = send;
+    },
     snapshot: () => ({
       version: 1,
       type: "snapshot",
@@ -7198,9 +7206,10 @@ describe("settings and usage", () => {
     expect(server.environment().Local.ClientSettings?.toolCallVisibility).toBe("showAll");
   });
 
-  it("send a server row's patch and hold what the server returns, and merge a client row into the whole stored object", async () => {
+  it("send a server row's patch and hold what the stream returns, and merge a client row into the whole stored object", async () => {
     const fake = settingsServer();
     const server = await connect(undefined, null, fake.commands);
+    fake.streamTo(server.sendConfig);
     await server.sendConfig(fake.snapshot());
     await server.runtime.dispatch(openView, server.envId(), { Kind: "settings", Page: "threads" });
     await settled();
@@ -7279,14 +7288,28 @@ describe("settings and usage", () => {
     ]);
   });
 
-  it("take a settings write's reply into the composer's provider list without waiting for the stream", async () => {
-    const fake = settingsServer();
-    const server = await connect(undefined, null, fake.commands);
-    await server.sendConfig(configSnapshot([replayProvider()]));
-    await server.runtime.dispatch(updateServerSettings, server.envId(), {
-      providerModelPreferences: { devReplay: { hiddenModels: ["showcase"], modelOrder: [] } },
+  it("leave a settings write's reply to the stream, which may already hold a later change", async () => {
+    let reply!: () => void;
+    const server = await connect(undefined, null, {
+      updateServerSettings: () =>
+        new Promise((resolve) => {
+          reply = () => resolve({ favorites: [], sidebarAutoSettleAfterDays: 5 });
+        }),
+    });
+    const writing = server.runtime.dispatch(updateServerSettings, server.envId(), {
+      sidebarAutoSettleAfterDays: 5,
     } as never);
-    expect(server.environment().Replica.Providers[0]?.Models).toEqual([]);
+    await settled();
+    for (const days of [5, 3]) {
+      await server.sendConfig({
+        version: 1,
+        type: "settingsUpdated",
+        payload: { settings: { favorites: [], sidebarAutoSettleAfterDays: days } },
+      });
+    }
+    reply();
+    await writing;
+    expect(server.environment().Replica.Config?.settings.sidebarAutoSettleAfterDays).toBe(3);
   });
 
   it("follow the config stream, so a provider push replaces the limits held since the snapshot", async () => {
@@ -7587,20 +7610,22 @@ describe("the usage and archive pages", () => {
     const fake = pagesServer();
     const saved: unknown[] = [];
     const access = { instanceId: "devReplay", driver: "devReplay", provider: "claude", paths: [] };
-    const server = await connect(undefined, null, {
+    const server: Awaited<ReturnType<typeof connect>> = await connect(undefined, null, {
       ...fake.commands,
       usageSummary: async (...args: Parameters<typeof fake.commands.usageSummary>) => ({
         ...((await fake.commands.usageSummary(...args)) as object),
         accessRequests: [access, { ...access, instanceId: "removed" }],
       }),
-      updateServerSettings: (effect: { InstanceMutation: unknown }) => {
+      updateServerSettings: async (effect: { InstanceMutation: unknown }) => {
         saved.push(effect.InstanceMutation);
-        return {
+        const settings = {
           ...WIRE_SETTINGS,
           providerInstances: {
             devReplay: { driver: "devReplay", enabled: true, usageAccess: "denied" },
           },
         };
+        await server.sendConfig({ version: 1, type: "settingsUpdated", payload: { settings } });
+        return settings;
       },
     });
     await show(server, { Kind: "usage" });
