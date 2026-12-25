@@ -95,6 +95,8 @@ declare module "treflex" {
     "Shell/Visited": { ThreadIds: string[] };
     /** Thread rows left the shell, so an open thread's lineage may need their titles looked up. */
     "Shell/ThreadsDropped": {};
+    /** Thread rows the shell didn't hold arrived, which a side chat may be waiting for. */
+    "Shell/ThreadsArrived": {};
     "Shell/ProjectsChanged": {};
   }
 }
@@ -406,7 +408,15 @@ export const ShellReceiver = receiver<IShell>("ShellReceiver")({
     } else {
       const projects = changesProjects(message.Item) ? faviconKeys(draft) : null;
       const threads = dropsThreads(message.Item) ? Object.keys(draft.Threads) : null;
+      const item = message.Item;
+      const arrives =
+        item.kind === "snapshot"
+          ? item.resolvedRepositoryIdentityRoots === undefined
+          : item.kind === "thread.updated" &&
+            item.location === "active" &&
+            draft.Threads[item.thread.id] === undefined;
       applyItem(draft, message.Item);
+      if (arrives) yield* publishToNearest(draft, "Shell/ThreadsArrived");
       const favicons = projects === null ? [] : newFavicons(draft, projects);
       if (favicons.length > 0) yield* start(requestFavicons, draft, favicons);
       if (threads?.some((id) => draft.Threads[id] === undefined))

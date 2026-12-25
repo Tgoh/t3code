@@ -2895,10 +2895,31 @@ describe("selection", () => {
     expect(expiring("t")).toMatchObject([{ Key: "Thread/Expire" }]);
   });
 
+  let shellSequence = 10;
+  /** The side chat's shell row, which the server streams once the fork lands. */
+  const sideChatRow = (server: Awaited<ReturnType<typeof connect>>, id: string) =>
+    server.sendShell({
+      kind: "thread.updated",
+      sequence: shellSequence++,
+      location: "active",
+      thread: {
+        ...row(id, {
+          rootThreadId: "a",
+          parentThreadId: "a",
+          relationshipToParent: null,
+          sideChat: true,
+        }),
+        latestUserMessageAt: null,
+      },
+    } as unknown as IWireShellItem);
+
   it("a side chat started just before leaving its thread is beside it on return", async () => {
     let release = () => {};
-    const server = await connect(undefined, null, {
-      forkThread: () => new Promise<void>((resolve) => (release = resolve)),
+    const server: Awaited<ReturnType<typeof connect>> = await connect(undefined, null, {
+      forkThread: (effect: { TargetThreadId: string }) =>
+        new Promise<void>((resolve) => {
+          release = () => void sideChatRow(server, effect.TargetThreadId).then(() => resolve());
+        }),
     });
     await server.runtime.dispatch(selectThread, server.envId(), "a");
     const started = server.runtime.dispatch(startSideChat, server.envId());
@@ -2944,8 +2965,11 @@ describe("selection", () => {
 
   it("starting a side chat forks the latest stable point and opens it beside, with the parent's picks", async () => {
     const forks: unknown[] = [];
-    const server = await connect(undefined, null, {
-      forkThread: (effect: unknown) => void forks.push(effect),
+    const server: Awaited<ReturnType<typeof connect>> = await connect(undefined, null, {
+      forkThread: async (effect: { TargetThreadId: string }) => {
+        forks.push(effect);
+        await sideChatRow(server, effect.TargetThreadId);
+      },
     });
     await server.runtime.dispatch(selectThread, server.envId(), "a");
     await server.runtime.dispatch(setRuntimeMode, server.sessionId("a"), "approval-required");
@@ -2961,11 +2985,12 @@ describe("selection", () => {
   it("a side chat retried after an unanswered fork resends the same ids, and a refused one starts afresh", async () => {
     const forks: Array<{ TargetThreadId: string; CommandId: string }> = [];
     const answers = [unansweredFailure(), serverFailure("Refused"), undefined];
-    const server = await connect(undefined, null, {
-      forkThread: (effect: { TargetThreadId: string; CommandId: string }) => {
+    const server: Awaited<ReturnType<typeof connect>> = await connect(undefined, null, {
+      forkThread: async (effect: { TargetThreadId: string; CommandId: string }) => {
         forks.push(effect);
         const answer = answers.shift();
         if (answer !== undefined) throw answer;
+        await sideChatRow(server, effect.TargetThreadId);
       },
     });
     await server.runtime.dispatch(selectThread, server.envId(), "a");
@@ -2982,6 +3007,50 @@ describe("selection", () => {
     expect(third!.TargetThreadId).not.toBe(first!.TargetThreadId);
     expect(third!.CommandId).not.toBe(first!.CommandId);
     expect(server.session("a").Panels.Side?.ThreadId).toBe(third!.TargetThreadId);
+  });
+
+  it("a side chat opens once its shell row arrives, and one whose row never does says so and keeps its ids", async () => {
+    const forks: Array<{ TargetThreadId: string; CommandId: string }> = [];
+    const server = await connect(undefined, null, {
+      forkThread: (effect: { TargetThreadId: string; CommandId: string }) =>
+        void forks.push(effect),
+    });
+    await server.runtime.dispatch(selectThread, server.envId(), "a");
+    const waiting = server.runtime.dispatch(startSideChat, server.envId());
+    await settled();
+    expect(server.session("a").Panels.Side).toBeNull();
+    const shellWait = () =>
+      server.runtime.timers(server.envId()).filter((timer) => timer.Key === "SideChat/ShellWait");
+    expect(shellWait()).toMatchObject([{ IntervalMs: 5_000 }]);
+    await sideChatRow(server, forks[0]!.TargetThreadId);
+    await waiting;
+    expect(server.session("a").Panels.Side).toEqual({ ThreadId: forks[0]!.TargetThreadId });
+    expect(shellWait()).toEqual([]);
+
+    await server.runtime.dispatch(closeSideThread, server.envId());
+    await server.runtime.dispatch(selectThread, server.envId(), "b");
+    const lost = server.runtime.dispatch(startSideChat, server.envId());
+    await settled();
+    await server.runtime.dispatch(
+      EnvironmentReceiver.handle,
+      server.envId(),
+      { Type: "SideChat/ShellWait" },
+      { publisher: { Id: server.envId() } },
+    );
+    await lost;
+    expect(server.session("b").SideChatError).toBe(
+      "The side chat was created, but it did not reach this client.",
+    );
+    expect(server.session("b").Panels.Side).toBeNull();
+    const retried = server.runtime.dispatch(startSideChat, server.envId());
+    await settled();
+    expect(forks[2]).toMatchObject({
+      TargetThreadId: forks[1]!.TargetThreadId,
+      CommandId: forks[1]!.CommandId,
+    });
+    await sideChatRow(server, forks[2]!.TargetThreadId);
+    await retried;
+    expect(server.session("b").Panels.Side).toEqual({ ThreadId: forks[1]!.TargetThreadId });
   });
 
   it("a reload returns to the thread in the address", async () => {

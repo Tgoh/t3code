@@ -15,10 +15,13 @@ import {
   planPinnedReorder,
 } from "@t3tools/client-runtime/state/thread-sort";
 import {
+  answer,
+  ask,
   bind,
   entity,
   generateGuid,
   type IActionGenerator,
+  type IAskId,
   type IEntity,
   isEnded,
   type IOpenGenerator,
@@ -26,6 +29,7 @@ import {
   leading,
   open,
   openResource,
+  pendingAsks,
   receiver,
   redactArgs,
   registerDataSource,
@@ -190,10 +194,13 @@ declare module "treflex" {
   }
   interface ITimerRegistry {
     "Server/ConfigReopen": {};
+    "SideChat/ShellWait": {};
   }
 }
 
 const CONFIG_REOPEN_MS = 1_000;
+/** As stock's `waitForThreadShell`. */
+const SIDE_CHAT_SHELL_WAIT_MS = 5_000;
 
 export interface IEnvironment extends IEntity {
   EnvironmentId: string;
@@ -539,8 +546,16 @@ export function* startSideChat(draft: IEnvironment): IOpenGenerator {
       failed(failure.message);
       return;
     }
+    if (!(yield* waitForShellRow(draft, fork.TargetThreadId))) {
+      if (reused !== null) {
+        yield* storeSideChatForkEffect({ ...parent, Fork: null, CommandId: fork.CommandId });
+      }
+      failed("The side chat was created, but it did not reach this client.");
+      return;
+    }
     yield* storeSideChatForkEffect({ ...parent, Fork: null, CommandId: fork.CommandId });
-    if (draft.Replica.Shell.Threads[fork.TargetThreadId]?.archivedAt != null) {
+    const shell = draft.Replica.Shell.Threads[fork.TargetThreadId];
+    if (shell === undefined || shell.archivedAt != null) {
       failed("The side chat is no longer available.");
       return;
     }
@@ -556,6 +571,30 @@ export function* startSideChat(draft: IEnvironment): IOpenGenerator {
   if (host !== undefined) yield* showSideThread(draft, host, targetThreadId);
 }
 leading(startSideChat);
+
+interface IShellRowWait {
+  Path: "SideChat/Shell";
+  ThreadId: string;
+}
+
+// Follows waitForThreadShell in apps/web/src/state/entities.ts.
+function* waitForShellRow(draft: IEnvironment, threadId: string): IOpenGenerator<boolean> {
+  if (draft.Replica.Shell.Threads[threadId] !== undefined) return true;
+  yield* startTimer(draft, "SideChat/ShellWait", EnvironmentReceiver, SIDE_CHAT_SHELL_WAIT_MS);
+  const wait: IShellRowWait = { Path: "SideChat/Shell", ThreadId: threadId };
+  const arrived = yield* open(ask<boolean>(draft, wait));
+  yield* stopTimer(draft, "SideChat/ShellWait");
+  return arrived === true;
+}
+
+function* answerShellRowWaits(draft: IEnvironment, timedOut: boolean): IActionGenerator {
+  for (const entry of yield* pendingAsks(draft)) {
+    const wait = entry.Request as Partial<IShellRowWait>;
+    if (wait.Path !== "SideChat/Shell") continue;
+    const arrived = draft.Replica.Shell.Threads[wait.ThreadId!] !== undefined;
+    if (arrived || timedOut) yield* answer(entry.Id as IAskId<boolean>, arrived);
+  }
+}
 
 export function* closeThread(draft: IEnvironment, threadId: string): IActionGenerator {
   delete draft.Replica.OpenThreads[threadId];
@@ -1296,6 +1335,13 @@ export const EnvironmentReceiver = receiver<IEnvironment>("EnvironmentReceiver")
   },
   *"Thread/MergedBack"(draft, { ThreadId }) {
     yield* selectThread(draft, ThreadId);
+  },
+  *"Shell/ThreadsArrived"(draft) {
+    yield* answerShellRowWaits(draft, false);
+  },
+  *"SideChat/ShellWait"(draft) {
+    yield* stopTimer(draft, "SideChat/ShellWait");
+    yield* answerShellRowWaits(draft, true);
   },
   *"Shell/ThreadsDropped"(draft) {
     for (const thread of Object.values(draft.Replica.OpenThreads))
