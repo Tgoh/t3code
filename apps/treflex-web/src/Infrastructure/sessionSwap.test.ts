@@ -112,7 +112,11 @@ const CASES: ICase[] = [
     start: (r) => vcsStatus({ Type: "vcsStatus", EnvironmentId: ENVIRONMENT_ID, Cwd: "/repo" }, r),
     event: (marker) => ({
       _tag: "snapshot",
-      local: { isRepo: true, refName: marker },
+      local: {
+        isRepo: true,
+        refName: marker,
+        workingTree: { files: [], insertions: 0, deletions: 0 },
+      },
       remote: null,
     }),
     delivered: values,
