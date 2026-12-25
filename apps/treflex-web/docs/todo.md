@@ -50,12 +50,6 @@ Large. Touches `timelineLayout.ts`, `TimelineRows.tsx`, `TimelineResponse.tsx`, 
 - **Completed wake notices** (`MessagesTimeline.logic.ts` `completedWakeIds`; row `timelineLayout.ts`): a completed delegated-task wake notice hides. It needs stock's wake merging first, which folds a subagent's wake run into the turn that launched it; treflex starts a new response at every notification.
 - **File read highlighting** (`apps/web/src/components/chat/FileReadResult.tsx`, `useFileReadHighlighting.ts`; row `ToolInspector.tsx` `FileReadResult`): the excerpt's lines are highlighted in chunks as they scroll into view.
 
-### Markdown, links and terminal
-
-Small. Touches `HtmlRender.tsx`.
-
-- **Expanded HTML render reloads after a reconnect** (`apps/web/src/components/chat/HtmlRenderDialog.tsx` `ExpandedHtmlRender`, `useOpenAssetUrlState` with `onComplete`; row `HtmlRender.tsx`): the expanded page signs its URL again and reloads when the environment reconnects.
-
 ### Requests
 
 Medium. Touches `ItemRequestViews.tsx` (`HandoffCard`) and `ItemRequest.ts` (`handoffChoice`).

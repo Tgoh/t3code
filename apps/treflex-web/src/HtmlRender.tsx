@@ -1,4 +1,5 @@
 import {
+  type AssetResource,
   type KeybindingCommand,
   type KeybindingShortcut,
   MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
@@ -32,7 +33,7 @@ import {
   T3_CODE_DARK_THEME_COLORS,
   T3_CODE_LIGHT_THEME_COLORS,
 } from "@t3tools/shared/themePalettes";
-import { useComponentState } from "treflex-solid";
+import { useComponentState, useResource } from "treflex-solid";
 import { createEffect, createMemo, createSignal, onSettled, Show, untrack } from "solid-js";
 
 import type { IColorScheme } from "./colorScheme";
@@ -46,6 +47,7 @@ import { cleanupRef } from "./ui/cleanupRef";
 import { Dialog, DialogPopup, DialogTitle } from "./ui/Dialog";
 import { ERROR_TEXT } from "./ui/notice";
 import { Presence } from "./ui/Presence";
+import { rowConnection } from "./Shell";
 
 // Follows HTML_RENDER_SHORTCUT_COMMANDS in apps/web/src/components/files/BrowserDocumentFrame.tsx.
 /**
@@ -197,14 +199,53 @@ export function HtmlRenderFrame(props: { htmlRender: HtmlRenderReference }) {
       </Show>
       <Presence when={expandedSrc()}>
         {(shown) => (
-          <HtmlRenderDialog
+          <ExpandedHtmlRender
             src={shown()}
+            resource={resource}
             htmlRender={props.htmlRender}
             onClose={() => setExpandedSrc(null)}
           />
         )}
       </Presence>
     </div>
+  );
+}
+
+// Follows ExpandedHtmlRender in apps/web/src/components/chat/HtmlRenderFrame.tsx and
+// useOpenAssetUrlState in apps/web/src/assets/openAssetUrl.ts.
+/** The full-screen page. One that a dropped connection left unfinished loads again afterwards. */
+function ExpandedHtmlRender(props: {
+  src: string;
+  resource: AssetResource;
+  htmlRender: HtmlRenderReference;
+  onClose: () => void;
+}) {
+  const environment = Environment.use();
+  const stream = useResource(() => environment.state.Replica.Shell, "Shell/Stream");
+  const connected = () => rowConnection(stream.status()) === "connected";
+  const asset = useComponentState<IMediaUrl>(() => ({ ...EMPTY_MEDIA_URL }));
+  const [src, setSrc] = createSignal(untrack(() => props.src));
+  const [completeSrc, setCompleteSrc] = createSignal<string | null>(null);
+  let lost = false;
+  const reload = async () => {
+    await asset.dispatch(loadMediaUrl, environment.state.EnvironmentId, props.resource);
+    const url = asset.state.Failed ? null : asset.state.Url;
+    if (url !== null && !lost && src() !== completeSrc()) setSrc(url);
+  };
+  createEffect(connected, (now) => {
+    if (!now) lost = true;
+    else if (lost) {
+      lost = false;
+      if (untrack(src) !== untrack(completeSrc)) void reload();
+    }
+  });
+  return (
+    <HtmlRenderDialog
+      src={src()}
+      htmlRender={props.htmlRender}
+      onComplete={setCompleteSrc}
+      onClose={props.onClose}
+    />
   );
 }
 
@@ -217,6 +258,8 @@ function HtmlRenderDocument(props: {
   /** Keeps the page's scrollIntoView calls from scrolling the host, for frames inline in the chat. */
   containScroll?: boolean;
   onContentHeight: (height: number) => void;
+  /** The page has reported its height and finished loading, so it isn't an error or cut page. */
+  onComplete?: () => void;
 }) {
   const environment = Environment.use();
   const theme = createMemo(() => pageTheme(environment.colorScheme()));
@@ -284,12 +327,21 @@ function HtmlRenderDocument(props: {
         allowed.some((shortcut) => shortcut.key === normalizeEventKey(key.key)))
     );
   };
+  const [hasHeight, setHasHeight] = createSignal(false);
+  const report = (step: "height" | "loaded") => {
+    const before = untrack(hasHeight) && untrack(loaded);
+    const height = step === "height" || untrack(hasHeight);
+    const complete = height && (step === "loaded" || untrack(loaded));
+    if (step === "height") setHasHeight(true);
+    if (!before && complete) props.onComplete?.();
+  };
   const followHeight = htmlRenderHeightFollower();
   // Links, keys and images need frame focus and recent reader activity: a page can take focus by
   // script, so this blocks opens on load, though not a page that waits for the reader's next input.
   const onMessage = (element: HTMLIFrameElement, event: MessageEvent) => {
     const height = readHtmlRenderContentHeight(event.data);
     if (height !== undefined) {
+      report("height");
       props.onContentHeight(followHeight(height, event.timeStamp));
       return;
     }
@@ -332,6 +384,7 @@ function HtmlRenderDocument(props: {
         allow="fullscreen"
         loading="lazy"
         onLoad={() => {
+          report("loaded");
           setLoaded(true);
           postTheme();
           postShortcuts();
@@ -353,6 +406,8 @@ function HtmlRenderDocument(props: {
 function HtmlRenderDialog(props: {
   src: string;
   htmlRender: HtmlRenderReference;
+  /** The page at `src` loaded in full. */
+  onComplete: (src: string) => void;
   onClose: () => void;
 }) {
   const [zoom, setZoom] = createSignal(1);
@@ -388,12 +443,17 @@ function HtmlRenderDialog(props: {
           <div class="max-h-[min(86vh,calc(100vh-160px))] [scrollbar-gutter:stable] overflow-y-auto overscroll-contain rounded-lg bg-background p-4 shadow-2xl ring-1 ring-border/70">
             <div ref={observeWidth(setWidth)}>
               <div style={{ zoom: zoom(), height: `${height()}px` }}>
-                <HtmlRenderDocument
-                  src={props.src}
-                  title={props.htmlRender.title}
-                  class="block size-full"
-                  onContentHeight={setContentHeight}
-                />
+                <Show when={props.src} keyed>
+                  {(src) => (
+                    <HtmlRenderDocument
+                      src={src}
+                      title={props.htmlRender.title}
+                      class="block size-full"
+                      onContentHeight={setContentHeight}
+                      onComplete={() => props.onComplete(src)}
+                    />
+                  )}
+                </Show>
               </div>
             </div>
           </div>
