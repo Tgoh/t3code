@@ -112,17 +112,6 @@ Medium. Touches `attachmentIntake.ts`, `Infrastructure/composerFiles.ts`, `Infra
 - **Composer editable while dictating** (`voiceInputSession.ts`, `useEnvironmentSpeechInput.ts`, `packages/client-runtime/src/voice-input/controller.ts`; row `Dictation.ts`): typing stays allowed, and the transcript lands relative to the live draft.
 - **Download error reason** (`voice-input/environment.ts` `speechModelDownloadErrorDetail`, `isSpeechModelBusyError`; row `VoiceModels.ts`): shows the server's detail; check whether `serverError(…).message` already does.
 
-### Styles
-
-Small. Touches `App.tsx`, `Sidebar.tsx` (`SidebarToggle`, `SidebarHeaderButton`), `ui/PageHeader.tsx`, `SidebarRail.tsx`, `CommandPaletteContent.tsx`, `CommandPalette.tsx` (`PaletteRow`), `styles.css`.
-
-- **Redundant titlebar token** (`apps/web/src/index.css`; row `App.tsx`): drop `max-sm:[--workspace-titlebar-control-size:--spacing(8)]`, which `styles.css` already sets.
-- **Sidebar toggle position** (`apps/web/src/components/AppSidebarLayout.tsx` `SidebarControl`, `--workspace-controls-left-inset` in `index.css`; row `sidebarWidth.ts`, `SidebarRail.tsx`, `App.tsx` sidebar width): both the sidebar's toggle and the collapsed page header's sit at `--workspace-controls-left`, centred on the icon column, without stock's dropped `ml-px`.
-- **Header button touch target** (`apps/web/src/components/sidebar/SidebarThreadHeader.tsx` `SidebarHeaderIconButton`; row `threadSearch.ts`, `Sidebar.tsx`): `not-pointer-fine:overflow-visible` on the button, a `-z-10` hit-area span that takes pointer events, and `isolate` on the row. Treflex copied the clipped span.
-- **Palette rows on `PickerRowContent`** (`apps/web/src/components/ui/picker-row-content.tsx`, `CommandPaletteResults.tsx` `CommandPaletteResultContent`, `PrefixedTitle`, `ThreadSearchMatch.tsx`; row `CommandPaletteContent.tsx`): the icon centres on the title line with the description under it, titles get their own `dir`, nested "New thread in <name>" rows use `PrefixedTitle`, and hint lines truncate their value in a `<bdi>`.
-- **Rail drag on WSLg** (`apps/web/src/hooks/useResizeDrag.ts`, `apps/web/src/lib/pressPointer.ts` `isPressMove`; row `SidebarRail.tsx`): a press's moves reported as pen events with another pointer id still drag.
-- **Dead backdrop tokens** (row `styles.css` `--dialog-backdrop`): the two tokens are no longer read; delete them.
-
 ### Checked, nothing to port
 
 - `resolveChangesTotals` `filesOmitted`: treflex computes no breakdown and never asks the server to omit files.

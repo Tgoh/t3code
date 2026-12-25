@@ -1,5 +1,6 @@
 import type { JSX } from "@solidjs/web";
-import { children, Show } from "solid-js";
+import { textDirection } from "@t3tools/shared/textDirection";
+import { Show } from "solid-js";
 
 import { ArrowDown, ArrowLeft, ArrowUp, ChevronRight } from "./icons";
 import { Button } from "./ui/Button";
@@ -12,6 +13,7 @@ import {
   type ICommandInputEndInset,
 } from "./ui/Command";
 import { Kbd, KbdGroup } from "./ui/Kbd";
+import { PickerRowContent } from "./ui/PickerRowContent";
 
 export const ITEM_ICON_CLASS = "size-4 text-icon-muted";
 
@@ -119,12 +121,36 @@ export function PaletteSubmitButton(props: {
   );
 }
 
-export function PaletteTitleIcon(props: { children: JSX.Element }) {
-  return <span class="flex h-5 shrink-0 items-center self-start pt-0.5">{props.children}</span>;
-}
-
 export function PaletteEmptyState(props: { message: string }) {
   return <div class="py-10 text-center text-sm text-muted-foreground">{props.message}</div>;
+}
+
+/** A row title in its own text's direction; `children` shows it marked up. */
+export function PaletteTitle(props: { text: string; children?: JSX.Element }) {
+  return (
+    <span class="truncate" dir={textDirection(props.text)}>
+      {props.children ?? props.text}
+    </span>
+  );
+}
+
+/** "New thread in <name>": the name truncates first, isolated in its own direction. */
+export function PrefixedTitle(props: {
+  prefix: string;
+  name: string;
+  prefixContent?: JSX.Element;
+  nameContent?: JSX.Element;
+}) {
+  return (
+    <span class="flex min-w-0" dir={textDirection(props.prefix)}>
+      <span class="max-w-full shrink-0 truncate whitespace-pre">
+        {props.prefixContent ?? props.prefix}
+      </span>
+      <bdi class="truncate" dir={textDirection(props.name)}>
+        {props.nameContent ?? props.name}
+      </bdi>
+    </span>
+  );
 }
 
 /** A result row: an icon, a title over an optional detail line, then its trailing parts. */
@@ -133,6 +159,7 @@ export function PaletteResultRow(props: {
   index: number;
   active: boolean;
   icon: JSX.Element;
+  /** A `PaletteTitle` or `PrefixedTitle`. */
   title: JSX.Element;
   titleLeading?: JSX.Element;
   detail?: JSX.Element;
@@ -143,13 +170,6 @@ export function PaletteResultRow(props: {
   onHover: () => void;
   onChoose: () => void;
 }) {
-  const detail = children(() => props.detail);
-  const title = () => (
-    <>
-      {props.titleLeading}
-      <span class="truncate">{props.title}</span>
-    </>
-  );
   return (
     <CommandItem
       id={props.id}
@@ -162,20 +182,17 @@ export function PaletteResultRow(props: {
       }}
       onClick={() => props.onChoose()}
     >
-      <PaletteTitleIcon>{props.icon}</PaletteTitleIcon>
-      <Show
-        when={detail()}
-        fallback={
-          <span class="flex min-w-0 flex-1 items-center gap-1.5 text-sm text-foreground">
-            {title()}
-          </span>
+      <PickerRowContent
+        variant="palette"
+        icon={props.icon}
+        title={
+          <>
+            {props.titleLeading}
+            {props.title}
+          </>
         }
-      >
-        <span class="flex min-w-0 flex-1 flex-col">
-          <span class="flex min-w-0 items-center gap-1.5 text-sm text-foreground">{title()}</span>
-          {detail()}
-        </span>
-      </Show>
+        description={props.detail}
+      />
       <Show when={props.timestamp}>
         <span class="min-w-12 shrink-0 text-right text-xs tabular-nums text-muted-foreground/70">
           {props.timestamp}

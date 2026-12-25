@@ -10,7 +10,6 @@
   --glass-blur: 12px;
   --glass-opacity: 80%;
   --glass-saturation: 1.14;
-  --dialog-backdrop: color-mix(in srgb, var(--background) 60%, transparent);
   --chat-content-max-width: 46rem;
   --thread-details-panel-width: 17.5rem;
   --workspace-topbar-height: 52px;
@@ -176,7 +175,6 @@
   color-scheme: dark;
   --glass-blur: 16px;
   --glass-saturation: 1.08;
-  --dialog-backdrop: color-mix(in srgb, var(--background) 64%, transparent);
   --appearance-contrast-target: white;
   --secondary: rgb(255 255 255 / 3%);
   --secondary-foreground: var(--neutral-100);

@@ -32,8 +32,9 @@ import {
   PaletteEmptyState,
   PaletteResultRow,
   PaletteSubmitButton,
-  PaletteTitleIcon,
+  PaletteTitle,
 } from "./CommandPaletteContent";
+import { PickerRowContent } from "./ui/PickerRowContent";
 import {
   browsePlatform,
   browseTarget,
@@ -69,9 +70,7 @@ import {
 const failed = (title: string, description: string) =>
   toastManager.add({ type: "error", title, description });
 
-const SUMMARY_ROW = "flex min-h-8 items-center gap-2 rounded-sm px-2 py-1.5";
-const SUMMARY_TEXT = "flex min-w-0 flex-1 flex-col";
-const SUMMARY_TITLE = "truncate text-foreground text-sm";
+const SUMMARY_ROW = "flex min-h-8 items-center rounded-sm px-2 py-1.5";
 const SUMMARY_DETAIL = "truncate text-muted-foreground/85 text-xs";
 const DESCRIPTION = "min-w-0 text-muted-foreground/70 text-xs";
 const STATUS = "px-4 py-3 text-sm text-muted-foreground";
@@ -483,13 +482,16 @@ export function AddProjectPalette(props: { onClose: () => void }) {
                       Repository
                     </div>
                     <div class={SUMMARY_ROW}>
-                      <PaletteTitleIcon>
-                        <Link class={ITEM_ICON_CLASS} />
-                      </PaletteTitleIcon>
-                      <span class={SUMMARY_TEXT}>
-                        <span class={SUMMARY_TITLE}>{cloneFolder()}</span>
-                        <span class={SUMMARY_DETAIL}>{remote()}</span>
-                      </span>
+                      <PickerRowContent
+                        variant="palette"
+                        icon={<Link class={ITEM_ICON_CLASS} />}
+                        title={
+                          <span dir="auto" class="truncate">
+                            {cloneFolder()}
+                          </span>
+                        }
+                        description={<span class={SUMMARY_DETAIL}>{remote()}</span>}
+                      />
                     </div>
                   </div>
                 )}
@@ -498,19 +500,22 @@ export function AddProjectPalette(props: { onClose: () => void }) {
                 {(root) => (
                   <div class="p-2 pb-0">
                     <div class={SUMMARY_ROW}>
-                      <PaletteTitleIcon>
-                        <FolderGit2 class={ITEM_ICON_CLASS} />
-                      </PaletteTitleIcon>
-                      <span class={SUMMARY_TEXT}>
-                        <span class={SUMMARY_TITLE}>
-                          {newProjectName() === "" ? "New project" : newProjectName()}
-                        </span>
-                        <span class={SUMMARY_DETAIL}>
-                          {newProjectName() === ""
-                            ? `Goes in ${root()}`
-                            : `Creates ${getNewProjectPathPreview(root(), newProjectName())}`}
-                        </span>
-                      </span>
+                      <PickerRowContent
+                        variant="palette"
+                        icon={<FolderGit2 class={ITEM_ICON_CLASS} />}
+                        title={
+                          <PaletteTitle text={newProjectName()}>
+                            {newProjectName() === "" ? "New project" : newProjectName()}
+                          </PaletteTitle>
+                        }
+                        description={
+                          <span class={SUMMARY_DETAIL}>
+                            {newProjectName() === ""
+                              ? `Goes in ${root()}`
+                              : `Creates ${getNewProjectPathPreview(root(), newProjectName())}`}
+                          </span>
+                        }
+                      />
                     </div>
                   </div>
                 )}
@@ -546,7 +551,7 @@ export function AddProjectPalette(props: { onClose: () => void }) {
                           index={index()}
                           active={highlight() === index()}
                           icon={SOURCE_ICONS[source.Id]()}
-                          title={source.Title}
+                          title={<PaletteTitle text={source.Title} />}
                           detail={<span class={DESCRIPTION}>{source.Description}</span>}
                           onHover={() => setHighlight(index())}
                           onChoose={() => runSource(source.Id)}
@@ -572,7 +577,7 @@ export function AddProjectPalette(props: { onClose: () => void }) {
                               <Folder class={ITEM_ICON_CLASS} />
                             )
                           }
-                          title={row.Kind === "up" ? ".." : row.Name}
+                          title={<PaletteTitle text={row.Kind === "up" ? ".." : row.Name} />}
                           tip={row.Kind === "folder" ? row.FullPath : undefined}
                           onHover={() => setHighlight(index())}
                           onChoose={() => openRow(row)}

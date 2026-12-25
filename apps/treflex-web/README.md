@@ -166,6 +166,7 @@ These mirror `apps/web/src/components/ui`, with stock's variants, sizes and clas
 | `ui/Toast.tsx`                    | `apps/web/src/components/ui/toast.tsx`, `anchoredCopyToast.ts`, and Base UI's `ToastViewport`, `ToastRoot` (height, swipe to dismiss) and `ToastPositioner`                              |
 | `ui/toastStore.ts`                | `apps/web/src/components/ui/toast.logic.ts`, `toastHelpers.ts`, and Base UI's `ToastStore` and `createToastManager` (queue, limit, timers that pause on hover, focus and window blur)    |
 | `ui/PanelTabCloseButton.tsx`      | `apps/web/src/components/ui/panel-tab-close-button.tsx`                                                                                                                                  |
+| `ui/PickerRowContent.tsx`         | `apps/web/src/components/ui/picker-row-content.tsx`                                                                                                                                      |
 
 ## Running it
 

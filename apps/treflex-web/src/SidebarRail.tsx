@@ -1,10 +1,12 @@
 import { onCleanup } from "solid-js";
 
+import { isPressMove } from "./pressPointer";
 import { dragSidebarWidth } from "./sidebarWidth";
 import { SidebarRail as RailButton } from "./ui/Sidebar";
 
 interface IRailDrag {
   Pointer: number;
+  PointerType: string;
   StartX: number;
   StartWidth: number;
   Width: number;
@@ -47,6 +49,7 @@ function railDrag(props: IRailProps) {
       event.preventDefault();
       held.Drag = {
         Pointer: event.pointerId,
+        PointerType: event.pointerType,
         StartX: event.clientX,
         StartWidth: props.width,
         Width: props.width,
@@ -57,7 +60,12 @@ function railDrag(props: IRailProps) {
     },
     onPointerMove: (event: PointerEvent & { currentTarget: HTMLElement }) => {
       const drag = held.Drag;
-      if (drag === null || drag.Pointer !== event.pointerId) return;
+      if (
+        drag === null ||
+        !isPressMove({ pointerId: drag.Pointer, pointerType: drag.PointerType }, event)
+      ) {
+        return;
+      }
       event.preventDefault();
       const delta = event.clientX - drag.StartX;
       if (Math.abs(delta) > 2) drag.Moved = true;

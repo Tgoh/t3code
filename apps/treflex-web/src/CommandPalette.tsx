@@ -1,7 +1,12 @@
 import { getLatestThreadForProject } from "@t3tools/client-runtime/state/thread-sort";
 import { leadFor } from "@t3tools/client-runtime/state/thread-search";
 import type { KeybindingCommand } from "@t3tools/contracts";
-import { findSearchTokenRanges, isMessageWordMatch } from "@t3tools/shared/paletteSearch";
+import {
+  findSearchTokenRanges,
+  isMessageWordMatch,
+  type SearchRange,
+} from "@t3tools/shared/paletteSearch";
+import { markdownProseDirection, textDirection } from "@t3tools/shared/textDirection";
 import {
   createEffect,
   createMemo,
@@ -19,6 +24,8 @@ import {
   PaletteBackButton,
   PaletteEmptyState,
   PaletteResultRow,
+  PaletteTitle,
+  PrefixedTitle,
 } from "./CommandPaletteContent";
 import {
   filterPalette,
@@ -48,9 +55,18 @@ import { relativeTimeAgo } from "./timestamps";
 import { CommandDialog, CommandDialogPopup, CommandGroup, CommandList } from "./ui/Command";
 
 const META_TEXT = "min-w-0 truncate";
-const MATCH_LINE = "truncate text-xs text-muted-foreground/85";
+const MATCH_LINE = "flex min-w-0 gap-1 text-xs text-muted-foreground/85";
+const MATCH_TEXT = "min-w-0 truncate";
 const MATCH_MARK = "bg-transparent font-semibold text-foreground";
 const DESCRIPTION = "min-w-0 text-muted-foreground/70 text-xs";
+
+function rangesWithin(ranges: ReadonlyArray<SearchRange>, start: number, end: number) {
+  return ranges.flatMap((range) => {
+    const from = Math.max(range.start, start);
+    const to = Math.min(range.end, end);
+    return to > from ? [{ start: from - start, end: to - start }] : [];
+  });
+}
 
 const ICONS: Record<IPaletteIcon, () => JSX.Element> = {
   "new-thread": () => <SquarePen class={ITEM_ICON_CLASS} />,
@@ -515,37 +531,56 @@ function PaletteRow(props: {
   onHover: () => void;
   onChoose: () => void;
 }) {
+  const marked = (text: string, ranges: ReadonlyArray<SearchRange> | undefined) =>
+    ranges === undefined ? undefined : (
+      <Highlighted text={text} ranges={ranges} markClass={MATCH_MARK} />
+    );
   const title = () => {
     const item = props.item;
-    if (item.Ranges !== undefined)
-      return <Highlighted text={item.Title} ranges={item.Ranges} markClass={MATCH_MARK} />;
-    if (item.Emphasis !== undefined && item.Title.endsWith(item.Emphasis)) {
+    const prefix = item.TitlePrefix;
+    if (prefix !== undefined && item.Title.startsWith(prefix)) {
+      const name = item.Title.slice(prefix.length);
       return (
-        <>
-          {item.Title.slice(0, -item.Emphasis.length)}
-          <strong>{item.Emphasis}</strong>
-        </>
+        <PrefixedTitle
+          prefix={prefix}
+          name={name}
+          prefixContent={marked(prefix, item.Ranges && rangesWithin(item.Ranges, 0, prefix.length))}
+          nameContent={marked(
+            name,
+            item.Ranges && rangesWithin(item.Ranges, prefix.length, item.Title.length),
+          )}
+        />
       );
     }
-    return item.Title;
+    if (item.Ranges !== undefined)
+      return <PaletteTitle text={item.Title}>{marked(item.Title, item.Ranges)}</PaletteTitle>;
+    if (item.Emphasis !== undefined && item.Title.endsWith(item.Emphasis)) {
+      return (
+        <PaletteTitle text={item.Title}>
+          {item.Title.slice(0, -item.Emphasis.length)}
+          <strong>{item.Emphasis}</strong>
+        </PaletteTitle>
+      );
+    }
+    return <PaletteTitle text={item.Title} />;
   };
   const detail = () => {
     const item = props.item;
     if (item.Snippet !== undefined)
       return (
         <span class={MATCH_LINE}>
-          <Highlighted
-            text={item.Snippet}
-            ranges={findSearchTokenRanges(item.Snippet, props.query)}
-            markClass={MATCH_MARK}
-          />
+          <bdi class={MATCH_TEXT} dir={markdownProseDirection(item.Snippet)}>
+            {marked(item.Snippet, findSearchTokenRanges(item.Snippet, props.query))}
+          </bdi>
         </span>
       );
     if (item.Hint !== undefined)
       return (
         <span class={MATCH_LINE}>
-          <span class="text-muted-foreground/70">{item.Hint.label}:</span>{" "}
-          <Highlighted text={item.Hint.text} ranges={item.Hint.ranges} markClass={MATCH_MARK} />
+          <span class="shrink-0 text-muted-foreground/70">{item.Hint.label}:</span>
+          <bdi class={MATCH_TEXT} dir={textDirection(item.Hint.text)}>
+            {marked(item.Hint.text, item.Hint.ranges)}
+          </bdi>
         </span>
       );
     if (item.ThreadId !== undefined)

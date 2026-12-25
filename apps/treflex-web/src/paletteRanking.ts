@@ -26,6 +26,8 @@ export interface IPaletteItem {
   Title: string;
   /** Text in the title shown bold, as stock's `New thread in <project>`. */
   Emphasis?: string;
+  /** A nested row's parent stem, which starts `Title`: "New thread in " before a project. */
+  TitlePrefix?: string;
   Description?: string;
   SearchTerms: readonly string[];
   Icon: IPaletteIcon;
@@ -107,7 +109,7 @@ function nestedItems(actions: readonly IPaletteItem[], query: string): IPaletteI
         const title = `${prefix}${child.Title}`;
         if (topLevel.has(title)) return [];
         const { Emphasis: _emphasis, ...rest } = child;
-        return [{ ...rest, Title: title, SearchTerms: [title] }];
+        return [{ ...rest, Title: title, TitlePrefix: prefix, SearchTerms: [title] }];
       }),
     );
   });

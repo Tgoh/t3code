@@ -133,11 +133,15 @@ function SectionHeader(props: {
 function SidebarHeaderButton(props: Parameters<typeof SidebarMenuButton>[0]) {
   const rest = omit(props, "children", "size");
   return (
-    <SidebarMenuButton size={props.size ?? "icon-sm"} class="relative shrink-0" {...rest}>
+    <SidebarMenuButton
+      size={props.size ?? "icon-sm"}
+      class="relative shrink-0 not-pointer-fine:overflow-visible"
+      {...rest}
+    >
       {props.children}
       <span
         aria-hidden="true"
-        class="pointer-events-none absolute top-1/2 left-1/2 size-[max(100%,3rem)] -translate-1/2 pointer-fine:hidden"
+        class="absolute top-1/2 left-1/2 -z-10 size-[max(100%,3rem)] -translate-1/2 pointer-fine:hidden"
       />
     </SidebarMenuButton>
   );
@@ -156,7 +160,11 @@ export function SidebarToggle(props: { inSidebar?: boolean }) {
       <Button
         variant={props.inSidebar === true ? "media-navigation-inline" : "ghost"}
         size="icon-titlebar"
-        class={props.inSidebar === true ? "mr-2 -ml-1" : undefined}
+        class={
+          props.inSidebar === true
+            ? "mr-3 ml-[calc(var(--workspace-controls-left-inset)-0.75rem)]"
+            : undefined
+        }
         aria-label="Toggle main sidebar"
         data-tip={withShortcut("Toggle sidebar", navigation.shortcut("sidebar.toggle"))}
         data-tip-side="bottom"
@@ -577,7 +585,7 @@ export const Sidebar = Shell.provider(() => {
           fixedHeader={
             <>
               <SidebarGroup class="z-[1]">
-                <div class="flex items-center gap-1">
+                <div class="isolate flex items-center gap-1">
                   <div class="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
                     <Search class="size-4 shrink-0 text-(--sidebar-icon-color)" />
                     <SidebarInput
