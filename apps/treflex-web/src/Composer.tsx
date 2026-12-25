@@ -983,6 +983,7 @@ export function Composer(props: {
           rows={2}
           class={`block max-h-52 min-h-[69px] w-full resize-none border-0 bg-transparent px-4 pt-4 pb-2 text-[14px] leading-relaxed outline-none transition-opacity duration-150 [field-sizing:content] placeholder:text-muted-foreground placeholder:opacity-100 data-held:opacity-65 ${HIDDEN_COLLAPSED}`}
           data-held={sendHeld() ? "" : undefined}
+          data-composer-editor=""
           placeholder={placeholder()}
           value={text()}
           disabled={answerLocked()}

@@ -8,7 +8,10 @@ import {
 import { mSource } from "gt-i18n";
 import { useInFlight } from "treflex-solid";
 import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
+import { isMacPlatform } from "@t3tools/shared/keybindings";
+import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
+
+import { SIDE_PANE } from "./Composer";
 
 import { ChevronDown, ShieldQuestion, X } from "./icons";
 import type { IApprovalDecision } from "./Infrastructure/commandEffects";
@@ -240,7 +243,29 @@ export const UnansweredRequest = RuntimeRequest.provider(() => {
 });
 
 const SHORTCUT_BLOCKERS =
-  'select, [contenteditable]:not([contenteditable="false"]), [role="dialog"], [aria-modal="true"], [role="menu"], [role="combobox"]';
+  'select, [contenteditable]:not([contenteditable="false"]), [role="dialog"], [aria-modal="true"], [role="menu"], [role="combobox"], [data-slot$="popup"]';
+
+function isAnswerBox(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest(SIDE_PANE) === null &&
+    target.closest("[data-composer-editor]") !== null
+  );
+}
+
+// Follows answerBoxShortcutDigit in apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx.
+// The digit comes from event.code; numpad is left out (Alt+numpad enters character codes on
+// Windows), and on macOS an Option+digit that types printable ASCII (UK `#`) keeps typing.
+function answerBoxShortcutDigit(event: KeyboardEvent): number {
+  if (event.metaKey || event.shiftKey) return Number.NaN;
+  const isMac = isMacPlatform(navigator.platform);
+  const optionDigit = event.altKey && !event.ctrlKey;
+  const controlDigit = event.ctrlKey && !event.altKey && isMac;
+  if (!optionDigit && !controlDigit) return Number.NaN;
+  if (optionDigit && isMac && /^[!-/:-~]$/.test(event.key)) return Number.NaN;
+  const match = /^Digit([1-9])$/.exec(event.code);
+  return match ? Number(match[1]) : Number.NaN;
+}
 
 export const PendingQuestion = RuntimeRequest.provider<{
   composer: (answering: IAnswering) => JSX.Element;
@@ -294,24 +319,70 @@ export const PendingQuestion = RuntimeRequest.provider<{
   const selected = (optionValue: string) =>
     progress().CustomAnswer.trim() === "" && progress().SelectedOptionValues.includes(optionValue);
 
+  let options: HTMLDivElement | undefined;
+  let scroller: HTMLDivElement | undefined;
+  let refocus = false;
+  const pick = (question: IQuestion, optionValue: string) => {
+    refocus = options?.contains(document.activeElement) ?? false;
+    choose(question, optionValue);
+  };
+
+  const [answerBoxFocused, setAnswerBoxFocused] = createSignal(false);
+  const badgePrefix = () =>
+    answerBoxFocused() && !locked() && !collapsed()
+      ? isMacPlatform(navigator.platform)
+        ? "⌥"
+        : "Alt+"
+      : "";
+
   onSettled(() => {
+    const onFocusChange = () => setAnswerBoxFocused(isAnswerBox(document.activeElement));
     const onKeyDown = (event: KeyboardEvent) => {
       const question = progress().Question;
-      if (question === null || locked() || collapsed()) return;
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (question === null || locked() || collapsed() || event.defaultPrevented) return;
       const target = event.target;
-      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
-      if (target instanceof HTMLElement && target.closest(SHORTCUT_BLOCKERS)) return;
-      const digit = Number.parseInt(event.key, 10);
+      if (target instanceof Element && target.closest(SIDE_PANE)) return;
+      // Focus starts in the answer box, where a bare digit types, so a modifier picks there.
+      let digit: number;
+      if (isAnswerBox(target)) digit = answerBoxShortcutDigit(event);
+      else {
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
+        if (target instanceof HTMLElement && target.closest(SHORTCUT_BLOCKERS)) return;
+        digit = Number.parseInt(event.key, 10);
+      }
       if (Number.isNaN(digit) || digit < 1 || digit > 9) return;
       const option = question.options[digit - 1];
       if (option === undefined) return;
       event.preventDefault();
+      if (event.repeat) return;
       choose(question, option.value ?? option.label);
     };
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    document.addEventListener("focusin", onFocusChange);
+    document.addEventListener("focusout", onFocusChange);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("focusin", onFocusChange);
+      document.removeEventListener("focusout", onFocusChange);
+    };
   });
+
+  createEffect(
+    () => progress().Question?.id,
+    () => {
+      if (scroller) scroller.scrollTop = 0;
+      // The next question's options replace the focused one, so focus would fall to <body>.
+      const hadFocus = refocus;
+      refocus = false;
+      if (!hadFocus || !options || options.contains(document.activeElement)) return;
+      (
+        options.querySelector<HTMLElement>('[aria-pressed="true"]') ??
+        options.querySelector<HTMLElement>("button")
+      )?.focus();
+    },
+    { defer: true },
+  );
 
   return (
     <>
@@ -373,11 +444,14 @@ export const PendingQuestion = RuntimeRequest.provider<{
               </span>
             </CollapsibleTrigger>
             <CollapsiblePanel>
-              <div class="max-h-[min(50vh,28rem)] overflow-auto pt-0 pr-4 pb-1 pl-[22px] wrap-anywhere">
+              <div
+                ref={scroller}
+                class="max-h-[min(50vh,28rem)] overflow-auto pt-0 pr-4 pb-1 pl-[22px] wrap-anywhere"
+              >
                 <div class="pt-0.5 text-[color-mix(in_srgb,var(--foreground)_85%,transparent)]">
                   <Markdown text={question().question} fromUser />
                 </div>
-                <div class="mt-1.5 -ml-1.5">
+                <div ref={options} class="mt-1.5 -ml-1.5">
                   <For each={question().options}>
                     {(option, index) => {
                       const value = () => option.value ?? option.label;
@@ -388,7 +462,7 @@ export const PendingQuestion = RuntimeRequest.provider<{
                             class="flex w-full cursor-pointer items-start gap-2.5 rounded-[6px] border-0 bg-transparent py-1.5 pr-0 pl-1.5 text-start [font:inherit] text-[color-mix(in_srgb,var(--foreground)_70%,transparent)] hover:enabled:not-aria-pressed:bg-[color-mix(in_srgb,var(--muted)_30%,transparent)] focus-visible:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--primary)_25%,transparent)] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 aria-pressed:text-foreground"
                             aria-pressed={selected(value()) ? "true" : "false"}
                             disabled={locked()}
-                            onClick={() => choose(question(), value())}
+                            onClick={() => pick(question(), value())}
                           >
                             <span class={`${QUESTION_MARK} min-w-0`}>
                               <Show
@@ -408,7 +482,7 @@ export const PendingQuestion = RuntimeRequest.provider<{
                             </span>
                             <Show when={index() < 9}>
                               <span class={`${QUESTION_MARK} min-w-6`}>
-                                <Kbd>{index() + 1}</Kbd>
+                                <Kbd>{`${badgePrefix()}${index() + 1}`}</Kbd>
                               </span>
                             </Show>
                           </button>

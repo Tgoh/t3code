@@ -77,32 +77,10 @@ Small. Touches `Settings.ts`. Waits for Tam to decide whether answering needs th
 
 ### Requests
 
-Large. Touches `ItemRequestViews.tsx`, `ItemRequest.ts`, `RequestViews.tsx`, `RuntimeRequest.ts`, `turnItemView.ts`, `timelineLayout.ts` (`entryFacts`), `workLog.ts` and `ToolInspector.tsx` (answers), `Infrastructure/commandEffects.ts`, `Infrastructure/commandsImpl.ts`. The answer display waits for Timeline and lineage, which also edits `workLog.ts` and `ToolInspector.tsx`.
+Medium. Touches `ItemRequestViews.tsx` (`HandoffCard`) and `ItemRequest.ts` (`handoffChoice`).
 
-- **Feedback request card** (`apps/web/src/components/chat/FeedbackRequestCard.tsx`, `@t3tools/client-runtime/feedback-request`; row `turnItemView.ts` `feedback_request`):
-  - the pending card asks "Send this report to the T3 team?" and previews the fields, trace and summary, with an include-conversation switch;
-  - Send and Don't send post to `agentFeedbackAnswerRequest`;
-  - the answered row shows Sent, Not sent or Closed and opens the preview;
-  - an inherited row shows "Waiting in the original thread".
-- **Handoff request card** (`HandoffRequestCard.tsx`, `@t3tools/client-runtime/handoff-request`, `apps/web/src/state/threadHandoff.ts`, `createThreadHandoffEnvironmentAtoms` in `packages/client-runtime/src/state/peerLinks.ts`; row `turnItemView.ts` `handoff_request`): lists target machines and projects from `threadHandoffOptions`, moves with the turn item's id, and Decline cancels. The answered row shows Accepted, Declined or Closed. Linking an unlinked machine from the card needs stock's thread move and linkable-machine list, so start without it.
-- **Standalone and persistent** (`apps/web/src/session-logic.ts` `STANDALONE_V2_ITEM_TYPES`, `PERSISTENT_RESOURCE_V2_ITEM_TYPES`; row `timelineLayout.ts` `entryFacts`): `handoff_request` and `feedback_request` never group with work and survive a superseded attempt's fold.
-- **Answer with the picked model** (`packages/client-runtime/src/state/threadRequests.ts` `questionAnswerModel`; row `RuntimeRequest.ts` `canAnswer`): when the question answers by message and the composer's pick is on another instance, the answer carries `modelSelection`.
-- **Answered questions show answers** (`packages/client-runtime/src/work-log/userInput.ts` `getQuestionAnswerHistory`, `TimelineWorkEntryRow.tsx`; row `workLog.ts`, `ToolInspector.tsx`): picked labels and empty answers show, with attachment paths stripped by the shared `questionAnswers.ts`.
-- **Secret optional fields** (`SecretRequestCard.tsx` `canSave`, `secretRequestAnswerInput`; row `ItemRequestViews.tsx`): Save is allowed when only optional fields are empty.
-- **Secret card fixes** (`SecretRequestCard.tsx`, `secretRequestReasonParts`; row `ItemRequestViews.tsx`):
-  - the reason keeps its line breaks, and its sign-in link sits inside it, replacing "Open host";
-  - Edge's own reveal button is hidden;
-  - the caret stays put when Show toggles;
-  - an environment-variable-shaped label shows as the input prefix.
-- **Outcome rows wrap** (`apps/web/src/components/chat/WorkLog.tsx` `WorkLogRow` `wrapLabel`; row `ItemRequestViews.tsx` `OutcomeRow`): a long secret name no longer hides "· Saved".
-- **Approval card** (`TimelinePendingApprovalRow.tsx`, `ApprovalText.tsx` `approvalTextParts`, `PushHooksApprovalDetails.tsx` `pushHooksApprovalRows`, `ComposerPendingApprovalActions.tsx` `PROJECT_APPROVAL_LABEL`; row `RequestViews.tsx`):
-  - unprintable characters show by name, and long text is cut in the middle;
-  - a push-hooks approval shows the branch and hook rows;
-  - a project-scoped option shows as "Always allow in this project", only with `AuthSettingsWriteScope`.
-- **Question card keys** (`ComposerPendingUserInputPanel.tsx` keydown, `answerBoxShortcutDigit`; row `RequestViews.tsx`):
-  - Option/Alt+digit in the answer box picks an option, and its badges show the modifier;
-  - held keys are ignored, and popups block the shortcut;
-  - after an answer, focus moves to the next question's options, scrolled to the top.
+- **Move card's other machines and projects** (`HandoffRequestCard.tsx`, `apps/web/src/state/threadHandoff.ts`, `createThreadHandoffEnvironmentAtoms` in `packages/client-runtime/src/state/peerLinks.ts`; row `ItemRequestViews.tsx` `HandoffCard`): offer connected machines that aren't linked yet, linking them first; offer the target's projects this client knows from its own connection there, and adding the project to that machine. Needs stock's thread move and linkable-machine list, and a connection to more than one environment.
+- **Approval project option scope** (`ComposerPendingApprovalActions.tsx`, `AuthSettingsWriteScope`; row `RequestViews.tsx`): show "Always allow in this project" only to a session with the scope. Waits on the same session-scope reading as Usage access answer scope.
 
 ### Attachments, dictation and media
 

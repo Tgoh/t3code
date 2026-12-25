@@ -1,8 +1,8 @@
 import { render } from "@solidjs/web";
-import { flush } from "solid-js";
+import { createStore, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { PendingApproval } from "./RequestViews";
+import { PendingApproval, PendingQuestion } from "./RequestViews";
 
 const request = {
   state: { id: "r-1", kind: "command", responseCapability: { type: "live" } },
@@ -17,7 +17,12 @@ vi.mock("treflex-solid", async (original) => ({
 }));
 vi.mock("./Markdown", () => ({ Markdown: () => null }));
 vi.mock("./TimelineRows", () => ({ RowIcon: () => null }));
-vi.mock("./ThreadSession", () => ({ default: { use: () => ({}) } }));
+const [sessionState, setSession] = createStore({
+  QuestionAnswers: {} as Record<string, never>,
+  QuestionIndex: {} as Record<string, number>,
+});
+const session = { state: sessionState, chooseQuestionOption: vi.fn() };
+vi.mock("./ThreadSession", () => ({ default: { use: () => session } }));
 vi.mock("./OpenThread", () => ({
   default: {
     use: () => ({
@@ -106,5 +111,108 @@ describe("a pending approval", () => {
     });
     const labels = [...host.querySelectorAll("button")].map((button) => button.textContent);
     expect(labels).toEqual(["Decline", "Always allow in this project", "Approve"]);
+  });
+});
+
+function question(id: string) {
+  return {
+    id,
+    header: `Header ${id}`,
+    question: `Question ${id}?`,
+    multiSelect: false,
+    options: [
+      { label: `${id} one`, description: "" },
+      { label: `${id} two`, description: "" },
+    ],
+  };
+}
+
+function showQuestion() {
+  request.state = { id: "r-1", kind: "user_input", responseCapability: { type: "live" } };
+  item = { type: "user_input_request", questions: [question("a"), question("b")] };
+  const host = document.createElement("div");
+  document.body.append(host);
+  disposers.push(
+    render(
+      () => (
+        <PendingQuestion
+          state={request.state as never}
+          composer={() => <textarea data-composer-editor="" />}
+        />
+      ),
+      host,
+    ),
+  );
+  flush();
+  return { host, answerBox: host.querySelector("textarea")! };
+}
+
+function press(target: Element, init: KeyboardEventInit) {
+  const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+  target.dispatchEvent(event);
+  return event;
+}
+
+const badges = (host: Element) => [...host.querySelectorAll("kbd")].map((kbd) => kbd.textContent);
+
+describe("a pending question's keys", () => {
+  afterEach(() => {
+    session.chooseQuestionOption.mockClear();
+    setSession((draft) => {
+      draft.QuestionIndex = {};
+    });
+  });
+
+  it("picks an option with Alt and a digit in the answer box, where a bare digit types", () => {
+    const { answerBox } = showQuestion();
+    expect(press(answerBox, { key: "2", code: "Digit2" }).defaultPrevented).toBe(false);
+    expect(session.chooseQuestionOption).not.toHaveBeenCalled();
+    press(answerBox, { key: "2", code: "Digit2", altKey: true });
+    expect(session.chooseQuestionOption).toHaveBeenCalledWith(
+      "r-1",
+      expect.anything(),
+      "a",
+      "a two",
+    );
+  });
+
+  it("shows the modifier on the badges while the answer box has focus", () => {
+    const { host, answerBox } = showQuestion();
+    expect(badges(host)).toEqual(["1", "2"]);
+    answerBox.focus();
+    flush();
+    expect(badges(host)).toEqual(["Alt+1", "Alt+2"]);
+  });
+
+  it("ignores a held digit", () => {
+    showQuestion();
+    expect(press(document.body, { key: "1", repeat: true }).defaultPrevented).toBe(true);
+    expect(session.chooseQuestionOption).not.toHaveBeenCalled();
+  });
+
+  it("leaves a digit typed in a popup alone", () => {
+    showQuestion();
+    const popup = document.createElement("div");
+    popup.dataset.slot = "select-popup";
+    popup.tabIndex = 0;
+    document.body.append(popup);
+    press(popup, { key: "1" });
+    expect(session.chooseQuestionOption).not.toHaveBeenCalled();
+  });
+
+  it("moves focus to the next question's options, scrolled to the top", () => {
+    const { host } = showQuestion();
+    const first = host.querySelector<HTMLButtonElement>("button[aria-pressed]")!;
+    const scroller = first.closest<HTMLElement>(".overflow-auto")!;
+    first.focus();
+    scroller.scrollTop = 40;
+    first.click();
+    setSession((draft) => {
+      draft.QuestionIndex["r-1"] = 1;
+    });
+    flush();
+    expect(document.activeElement?.matches("button[aria-pressed]")).toBe(true);
+    expect(document.activeElement?.textContent).toContain("b one");
+    expect(host.querySelector(".overflow-auto")?.scrollTop).toBe(0);
   });
 });
