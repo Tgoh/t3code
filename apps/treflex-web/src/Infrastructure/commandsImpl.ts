@@ -319,7 +319,13 @@ export const respondRequestImpl = implementation(respondRequestEffect, async (in
       ? dismissThreadUserInput(common)
       : input.Decision !== null
         ? respondToThreadApproval({ ...common, decision: input.Decision })
-        : respondToThreadUserInput({ ...common, answers: input.Answers ?? {} }),
+        : respondToThreadUserInput({
+            ...common,
+            answers: input.Answers ?? {},
+            ...(input.ModelSelection === undefined
+              ? {}
+              : { modelSelection: input.ModelSelection as never }),
+          }),
   );
 });
 

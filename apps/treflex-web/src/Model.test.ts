@@ -233,6 +233,7 @@ import {
   setDraft,
   setModelSelection,
   setQuestionCustomAnswer,
+  advanceQuestion,
   chooseQuestionOption,
   setQuestionIndex,
   setRuntimeMode,
@@ -4410,6 +4411,56 @@ describe("writing to the server", () => {
     ]);
     await server.runtime.dispatch(dismissRequest, node("r-1").$Id, ENV, THREAD_ID);
     expect(answers[1]).toMatchObject({ RequestId: "r-1", Dismiss: true, Answers: null });
+  });
+
+  it("answers a message-mode question with the composer's model when it picked another instance", async () => {
+    const answers: IRespondRequest[] = [];
+    const server = await connect(undefined, null, {
+      respondRequest: (effect: IRespondRequest) => {
+        answers.push(effect);
+      },
+    });
+    await server.open();
+    const request = (id: string, type: string) => ({
+      id,
+      kind: "user_input",
+      status: "pending",
+      responseCapability: { type },
+    });
+    await server.sendThread(
+      snapshotOf(
+        {
+          ...emptyProjection(),
+          runtimeRequests: [request("by-message", "message"), request("live", "live")],
+        } as never,
+        1,
+      ),
+    );
+    const question = { id: "q", header: "Q", question: "Q?", options: [] } as unknown as IQuestion;
+    const answer = async (requestId: string) => {
+      await server.runtime.dispatch(
+        setQuestionCustomAnswer,
+        server.sessionId(),
+        requestId,
+        question,
+        "yes",
+      );
+      await server.runtime.dispatch(advanceQuestion, server.sessionId(), requestId, [question]);
+      await settled();
+    };
+    await answer("by-message");
+    expect(answers.at(-1)?.ModelSelection).toBeUndefined();
+
+    const claude = {
+      instanceId: "claude",
+      model: "claude-haiku-5-5",
+    } as unknown as IWireModelSelection;
+    await server.runtime.dispatch(setModelSelection, server.sessionId(), claude);
+    await answer("by-message");
+    expect(answers.at(-1)?.ModelSelection).toEqual(claude);
+    await answer("live");
+    expect(answers.at(-1)).toMatchObject({ RequestId: "live" });
+    expect(answers.at(-1)?.ModelSelection).toBeUndefined();
   });
 
   it("puts typed answers in the draft when Stop cancels a question, it expires or is dismissed, and drops the rest", async () => {
