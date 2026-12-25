@@ -639,6 +639,18 @@ describe("thread events", () => {
       event("turn-item.updated", commandItem("c-1", "run-2", 9)),
       event("provider-turn.updated", providerTurn),
       event("provider-turn.updated", { id: "pt-1", status: "completed" }),
+      event("provider-turn.updated", {
+        id: "pt-2",
+        status: "running",
+        tokenUsage: { usedTokens: 9 },
+      }),
+      event("provider-turn.updated", {
+        id: "pt-2",
+        status: "completed",
+        completedAt: "2026-06-20T01:30:00.000Z",
+        nativeTurnRef: { driver: "opencode" },
+        turnTokenUsage: { usedTokens: 4 },
+      }),
       event("thread.visited", { ...start.thread, title: "Visited" }, "2026-06-20T09:00:00.000Z"),
       event("thread.visit-recorded", { lastVisitedAt: "2026-06-20T09:30:00.000Z" }),
       event("thread.visit-recorded", {

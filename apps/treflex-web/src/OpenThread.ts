@@ -14,7 +14,10 @@ import {
   restoreSubagentBodies,
   restoreTurnItemBodies,
 } from "@t3tools/shared/orchestrationV2DedupedBodies";
-import { isOrchestrationV2TurnItemVisible } from "@t3tools/shared/orchestrationV2Timeline";
+import {
+  isOrchestrationV2TurnItemVisible,
+  withPreviousProviderTurnUsage,
+} from "@t3tools/shared/orchestrationV2Timeline";
 import {
   closeResource,
   entity,
@@ -424,11 +427,13 @@ function applyEvent(
       put(draft.ProviderThreads, event.payload);
       return;
     case "provider-turn.updated": {
-      const tokenUsage =
-        event.payload.tokenUsage ?? draft.ProviderTurns[event.payload.id]?.tokenUsage;
+      const previous = draft.ProviderTurns[event.payload.id];
       put(
         draft.ProviderTurns,
-        tokenUsage === undefined ? event.payload : { ...event.payload, tokenUsage },
+        withPreviousProviderTurnUsage(
+          (previous === undefined ? [] : [previous]) as never,
+          event.payload as never,
+        ) as unknown as typeof event.payload,
       );
       return;
     }
