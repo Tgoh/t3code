@@ -11,11 +11,14 @@ import {
   initialPickerTab,
   instanceBadges,
   type ISelectDescriptor,
+  keepingModel,
   legacyStartsExpanded,
   modelChangeBlock,
   modelTraits,
   pickedSelection,
   pickerList,
+  providerOptions,
+  providersKeeping,
   triggerSuffix,
   withBooleanValue,
   withSelectValue,
@@ -80,6 +83,38 @@ describe("model options", () => {
     expect(agent[0]!.type === "select" && agent[0]!.options.map((option) => option.id)).toEqual([
       "build",
     ]);
+  });
+
+  it("drops a stored plan agent rather than falling back to the first agent", () => {
+    const agents: IProviderOption = {
+      ...claude,
+      Models: [
+        {
+          ...claude.Models[0]!,
+          Capabilities: {
+            optionDescriptors: [
+              {
+                id: "agent",
+                label: "Agent",
+                type: "select",
+                currentValue: "plan",
+                options: [
+                  { id: "build", label: "Build" },
+                  { id: "review", label: "Review" },
+                  { id: "plan", label: "Plan" },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    };
+    const [agent] = modelTraits(agents, opus).Descriptors;
+    expect(agent?.type === "select" && agent.options.map((option) => option.id)).toEqual([
+      "build",
+      "review",
+    ]);
+    expect(agent && "currentValue" in agent).toBe(false);
   });
 
   it("sends a picked effort and the implicit Fast default, as stock dispatches them", () => {
@@ -159,14 +194,72 @@ describe("model options", () => {
       ...opus,
       options: [{ id: "effort", value: "medium" }],
     } as unknown as IWireModelSelection;
-    expect(pickedSelection("claudeAgent", "claude-opus-5-5", remembered, thread)).toEqual({
+    expect(pickedSelection(claude, "claude-opus-5-5", remembered, thread)).toEqual({
       ...opus,
       options: remembered,
     });
-    expect(pickedSelection("claudeAgent", "claude-opus-5-5", undefined, thread)).toEqual(thread);
-    expect(pickedSelection("claudeAgent", "claude-haiku-4-5", undefined, thread)).toEqual({
+    expect(pickedSelection(claude, "claude-opus-5-5", undefined, thread)).toEqual(thread);
+    expect(pickedSelection(claude, "claude-haiku-4-5", undefined, thread)).toEqual({
       instanceId: "claudeAgent",
       model: "claude-haiku-4-5",
+    });
+  });
+
+  it("rebuilds carried options against the picked model, remapping Codex's fast tier", () => {
+    const stale = [
+      { id: "effort", value: "low" },
+      { id: "thinkingBudget", value: "huge" },
+    ];
+    expect(pickedSelection(claude, "claude-opus-5-5", stale, null)).toEqual({
+      ...opus,
+      options: [{ id: "effort", value: "low" }],
+    });
+    const tiered: IProviderOption = {
+      ...codex,
+      Models: [
+        {
+          Slug: "gpt-5.5",
+          Name: "GPT-5.5",
+          IsDefault: true,
+          Capabilities: {
+            optionDescriptors: [
+              {
+                id: "serviceTier",
+                label: "Speed",
+                type: "select",
+                options: [
+                  { id: "default", label: "Standard", isDefault: true },
+                  { id: "priority", label: "Fast" },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    };
+    expect(
+      pickedSelection(tiered, "gpt-5.5", [{ id: "serviceTier", value: "fast" }], null),
+    ).toEqual({
+      instanceId: "codex",
+      model: "gpt-5.5",
+      options: [{ id: "serviceTier", value: "priority" }],
+    });
+  });
+
+  it("carries the thread's options to its own model under another spelling", () => {
+    const thread = {
+      instanceId: "codex",
+      model: "5.4",
+      options: [{ id: "effort", value: "medium" }],
+    } as unknown as IWireModelSelection;
+    const aliased: IProviderOption = {
+      ...codex,
+      Models: [{ ...claude.Models[0]!, Slug: "gpt-5.4" }],
+    };
+    expect(pickedSelection(aliased, "gpt-5.4", undefined, thread)).toEqual({
+      instanceId: "codex",
+      model: "gpt-5.4",
+      options: [{ id: "effort", value: "medium" }],
     });
   });
 
@@ -248,6 +341,23 @@ describe("the model list", () => {
     expect(slugs(list({ ...active("pi", "gone"), Providers: [hidden] }))).toEqual(["listed"]);
   });
 
+  it("keeps a Codex thread's model when a catalog refresh omits it, matching by name too", () => {
+    const refreshed = { ...codex, Models: [{ Slug: "gpt-5.4", Name: "GPT-5.4", IsDefault: true }] };
+    const active = (slug: string) => ({
+      Providers: [refreshed],
+      Tab: "codex",
+      Active: { instanceId: "codex", model: slug } as IWireModelSelection,
+    });
+    expect(slugs(list(active("gpt-5.5")))).toEqual(["gpt-5.4", "gpt-5.5"]);
+    expect(slugs(list(active("GPT-5.4")))).toEqual(["gpt-5.4"]);
+    const dropped = {
+      instanceId: "codex",
+      model: "gpt-5.5",
+      options: [{ id: "reasoningEffort", value: "xhigh" }],
+    } as unknown as IWireModelSelection;
+    expect(dispatchSelection(refreshed, dropped)).toEqual(dropped);
+  });
+
   it("puts a provider's older models behind Show more, after its current ones", () => {
     const collapsed = list({});
     expect(slugs(collapsed)).toEqual(["opus-5-5", "sonnet-5-5", "fable-5-2", "haiku-5-5"]);
@@ -281,6 +391,16 @@ describe("the model list", () => {
     const found = list({ Query: "fable", Tab: "codex" });
     expect(slugs(found)).toEqual(["fable-5-2", "fable-5-1"]);
     expect(found.Legacy).toBeNull();
+  });
+
+  it("finds a model by its ID when its name differs", () => {
+    const named: IProviderOption = {
+      ...codex,
+      Models: [{ Slug: "gpt-5.3-codex-spark", Name: "Spark", IsDefault: false }],
+    };
+    expect(slugs(list({ Providers: [named], Query: "gpt-5.3-codex-spark" }))).toEqual([
+      "gpt-5.3-codex-spark",
+    ]);
   });
 
   it("opens on Favorites when one is offered, but a started thread opens on its provider", () => {
@@ -318,6 +438,51 @@ describe("the model list", () => {
     ]);
     expect(applyModelPreferences(models, undefined)).toEqual(models);
   });
+
+  it("keeps a model hidden after a thread picked it listed, named and with its traits, for that thread", () => {
+    const [offered] = providerOptions({
+      providers: [
+        {
+          instanceId: "claudeAgent",
+          driver: "claudeAgent",
+          enabled: true,
+          slashCommands: [],
+          skills: [],
+          models: [
+            { slug: "opus-5-5", name: "Claude Opus 5.5", isCustom: false, isDefault: true },
+            {
+              slug: "sonnet-5-5",
+              name: "Claude Sonnet 5.5",
+              isCustom: false,
+              capabilities: { optionDescriptors: descriptors },
+            },
+            { slug: "haiku-5-5", name: "Claude Haiku 5.5", isCustom: false },
+          ],
+        },
+      ],
+      settings: {
+        providerModelPreferences: {
+          claudeAgent: { hiddenModels: ["sonnet-5-5"], modelOrder: [] },
+        },
+      },
+    } as unknown as IWireServerConfig);
+    const sonnet = { instanceId: "claudeAgent", model: "sonnet-5-5" } as IWireModelSelection;
+    expect(offered!.Models.map((held) => held.Slug)).toEqual(["opus-5-5", "haiku-5-5"]);
+    const kept = providersKeeping([offered!], sonnet);
+    expect(slugs(list({ Providers: kept, Active: sonnet }))).toEqual([
+      "opus-5-5",
+      "sonnet-5-5",
+      "haiku-5-5",
+    ]);
+    expect(list({ Providers: kept, Active: sonnet }).Models[1]!.IsUnavailable).toBeUndefined();
+    expect(modelTraits(keepingModel(offered, "sonnet-5-5"), sonnet).Effort).not.toBeNull();
+    expect(modelTraits(offered, sonnet).Effort).toBeNull();
+    expect(keepingModel(offered, "haiku-5-5")).toBe(offered);
+    expect(slugs(list({ Providers: [offered!], Active: sonnet }))).toEqual([
+      "opus-5-5",
+      "haiku-5-5",
+    ]);
+  });
 });
 
 describe("instance badges", () => {
@@ -346,6 +511,22 @@ describe("instance badges", () => {
       claudeAgent: { Name: "Claude", Initials: "CL" },
       claude_alt: { Name: "Claude Alt", Initials: "CA" },
       cursor: { Name: "Grok Build", Initials: "GB", Accent: "#2563eb" },
+    });
+  });
+
+  it("gives instances whose initials collide different badges", () => {
+    const owen = { displayName: "Job Harness · Owen" };
+    const angel = { displayName: "Job Harness · Angel" };
+    expect(
+      badges([
+        instance("codex_owen", "codex", owen),
+        instance("codex_angel", "codex", angel),
+        instance("codex", "codex"),
+      ]),
+    ).toEqual({
+      codex: { Name: "Codex", Initials: "CO" },
+      codex_owen: { Name: "Job Harness · Owen", Initials: "OW" },
+      codex_angel: { Name: "Job Harness · Angel", Initials: "AN" },
     });
   });
 

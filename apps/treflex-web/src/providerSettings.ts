@@ -1,4 +1,5 @@
 import { isReasoningControl } from "@t3tools/client-runtime/model-traits";
+import { isProviderCheckPending } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   DEFAULT_SERVER_SETTINGS,
   IDLE_COMPACTION_MODES,
@@ -8,6 +9,7 @@ import {
   type ProviderOptionDescriptor,
   withProviderUsageAccess,
 } from "@t3tools/contracts";
+import { foldSearchText } from "@t3tools/shared/path";
 
 import type {
   IWireInstanceMutation,
@@ -37,6 +39,8 @@ export interface IProviderRow {
   Version: string | null;
   Headline: string;
   Message: string | null;
+  ReadsUsage: boolean;
+  UsageAccessAllowed: boolean;
   Models: IProviderModelRow[];
 }
 
@@ -71,14 +75,36 @@ function modelTags(model: IWireProviderModel, flagMissingReasoning: boolean): st
   return tags;
 }
 
-// Follows getProviderSummary in apps/web/src/components/settings/providerStatus.ts.
+// Follows isAntigravitySignInUnchecked in apps/web/src/components/settings/providerStatus.ts.
+const isAntigravitySignInUnchecked = (provider: IWireProvider) =>
+  provider.driver === "antigravity" &&
+  provider.installed &&
+  provider.status === "warning" &&
+  provider.auth.status === "unknown" &&
+  (provider.auth.type === undefined ||
+    provider.auth.type === "oauth-personal" ||
+    provider.auth.type === "oauth-business");
+
+// Follows getProviderSummary and providerAuthLabel in apps/web/src/components/settings/providerStatus.ts,
+// with welcomeAgentState's "checking" from apps/web/src/onboarding/welcomePage.logic.ts.
 export function providerHeadline(provider: IWireProvider): string {
-  const authLabel = provider.auth.label ?? provider.auth.type;
+  const authLabel =
+    provider.auth.type === "customEndpoint"
+      ? "Custom API endpoint"
+      : (provider.auth.label ?? provider.auth.type);
   if (!provider.enabled || provider.status === "disabled") return "Disabled";
+  if (
+    provider.availability !== "unavailable" &&
+    provider.driver !== "acpRegistry" &&
+    isProviderCheckPending(provider)
+  ) {
+    return "Checking provider status";
+  }
   if (!provider.installed) return "Not found";
   if (provider.auth.status === "unauthenticated") {
     return authLabel ? `Not authenticated · ${authLabel}` : "Not authenticated";
   }
+  if (isAntigravitySignInUnchecked(provider)) return "Installed · Sign-in not checked";
   if (provider.status === "warning") return "Needs attention";
   if (provider.status === "error") return "Unavailable";
   if (provider.auth.status === "authenticated") {
@@ -128,6 +154,9 @@ export function providerRows(config: IWireServerConfig): IProviderRow[] {
       Version: provider.version,
       Headline: providerHeadline(provider),
       Message: provider.message ?? null,
+      ReadsUsage: USAGE_DRIVERS.has(provider.driver),
+      UsageAccessAllowed:
+        settings.providerInstances?.[provider.instanceId]?.usageAccess === "allowed",
       Models: models,
     };
   });
@@ -199,7 +228,36 @@ export function instanceIdleCompactionWrite(
   };
 }
 
-// Follows useUsageAccessChoices in apps/web/src/components/usage/UsageAccessDialog.tsx.
+// Follows the `driverKind`s of PROVIDER_PRESENTATION in apps/web/src/components/usage/usageProviders.ts.
+const USAGE_DRIVERS = new Set([
+  "codex",
+  "claudeAgent",
+  "grok",
+  "cursor",
+  "opencode",
+  "antigravity",
+  "pi",
+  "muse",
+]);
+
+// Follows UsageAccessReads in apps/web/src/components/usage/UsageAccessReads.tsx.
+export function usageAccessDescription(driver: string): string {
+  switch (driver) {
+    case "claudeAgent":
+      return "Reads its session history, and its sign-in to match limits to your account and ask Anthropic for your reset credits.";
+    case "opencode":
+      return "Reads its usage database, and its Go key to ask OpenCode for your Go limits.";
+    case "antigravity":
+      return "Reads its conversation history, and its sign-in to ask Google for your limits.";
+    case "cursor":
+      return "Asks Grok Build for your account's usage, using the API key you gave T3 Code.";
+    default:
+      return "Reads its session history.";
+  }
+}
+
+// Follows useUsageAccessChoices in apps/web/src/components/usage/UsageAccessDialog.tsx, and
+// updateUsageAccess in apps/web/src/components/settings/ProviderInstanceCard.tsx.
 export function usageAccessWrite(
   settings: IWireServerSettings,
   instanceId: string,
@@ -255,13 +313,15 @@ export function bulkHiddenPatch(
 
 export const MODEL_FILTER_THRESHOLD = 8;
 
+// Follows the model filter in ProviderModelsSection.tsx.
 export const filterModels = (models: IProviderModelRow[], filter: string) => {
-  const needle = filter.trim().toLowerCase();
+  const needle = foldSearchText(filter.trim());
   return needle === ""
     ? models
     : models.filter(
         (model) =>
-          model.Name.toLowerCase().includes(needle) || model.Slug.toLowerCase().includes(needle),
+          foldSearchText(model.Name).includes(needle) ||
+          foldSearchText(model.Slug).includes(needle),
       );
 };
 

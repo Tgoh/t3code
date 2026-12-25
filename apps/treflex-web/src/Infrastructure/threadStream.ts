@@ -1,6 +1,13 @@
 import { subscribeDynamicWithSession } from "@t3tools/client-runtime/rpc";
-import { ORCHESTRATION_V2_WS_METHODS, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentAuthorizationError,
+  ORCHESTRATION_V2_WS_METHODS,
+  OrchestrationV2GetThreadProjectionError,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import type { IResourceImplementation } from "treflex";
 
@@ -13,15 +20,32 @@ declare module "treflex" {
   interface IResourceTypeRegistry {
     threadStream: {
       Params: { EnvironmentId: string; ThreadId: string };
-      Message: { Item: IWireThreadItem } | { Resubscribing: true } | { Missing: true };
+      Message:
+        | { Item: IWireThreadItem }
+        | { Resubscribing: true }
+        | { Missing: true }
+        | { Failed: string };
     };
   }
+}
+
+const isServerThreadFailure = Schema.is(
+  Schema.Union([OrchestrationV2GetThreadProjectionError, EnvironmentAuthorizationError]),
+);
+
+// Follows threadSyncError and threadErrorText in
+// packages/client-runtime/src/state/environmentThreads.ts, and THREAD_SYNC_ERROR in threadState.ts.
+function loadFailureText(cause: Cause.Cause<unknown>): string {
+  const error = Cause.squash(cause);
+  const detail = isServerThreadFailure(error) ? error.message.trim() : "";
+  return detail || "Could not synchronize the thread.";
 }
 
 export const threadStream: IResourceImplementation<"threadStream"> = (params, r) => {
   let cursor = typeof r.resumeFrom === "number" ? r.resumeFrom : 0;
   let retrying = false;
   let checked = cursor > 0;
+  let reported: string | null = null;
   const items = subscribeDynamicWithSession(
     ORCHESTRATION_V2_WS_METHODS.subscribeThread,
     () =>
@@ -37,13 +61,18 @@ export const threadStream: IResourceImplementation<"threadStream"> = (params, r)
         })),
       ),
     {
-      onExpectedFailure: () =>
+      onExpectedFailure: (cause) =>
         Effect.promise(async () => {
           retrying = true;
           r.status("retrying");
-          if (checked) return;
-          checked = true;
-          if (await threadMissing(params.ThreadId)) await r.emit({ Missing: true });
+          if (!checked) {
+            checked = true;
+            if (await threadMissing(params.ThreadId)) return r.emit({ Missing: true });
+          }
+          const failure = loadFailureText(cause);
+          if (cursor > 0 || failure === reported) return;
+          reported = failure;
+          await r.emit({ Failed: failure });
         }),
       retryExpectedFailureAfter: "1 second",
     },

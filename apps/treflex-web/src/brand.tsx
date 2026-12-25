@@ -1,5 +1,8 @@
 import { getProviderClient } from "@t3tools/client-runtime/provider-clients";
-import { providerAccentForegroundColor } from "@t3tools/client-runtime/state/provider-instance-display";
+import {
+  providerAccentForegroundColor,
+  providerInstanceTabMetrics,
+} from "@t3tools/client-runtime/state/provider-instance-display";
 import type { ProjectIconColor } from "@t3tools/contracts";
 import type { IconNode } from "lucide";
 import { useResource } from "treflex-solid";
@@ -110,10 +113,16 @@ function LucideIcon(props: { name: string; color: ProjectIconColor }) {
 export function ProjectBadge(props: { project: IWireProject | undefined; size?: number }) {
   const environment = Environment.use();
   const favicons = useResource(() => environment.state.Replica.Shell, "Project/Favicons");
+  const target = createMemo(() => faviconTarget(environment.state.EnvironmentId, props.project));
   const key = createMemo(() => {
-    const held = faviconTarget(environment.state.EnvironmentId, props.project);
+    const held = target();
     return held === null ? null : faviconKey(held);
   });
+  const failed = (src: string) => {
+    setFailedSrc(src);
+    const held = target();
+    if (held !== null) environment.refreshFavicon(held, src);
+  };
   const [failedSrc, setFailedSrc] = createSignal<string | null>(null);
   const [loadedSrc, setLoadedSrc] = createSignal<string | null>(null);
   const face = createMemo(() => {
@@ -148,7 +157,7 @@ export function ProjectBadge(props: { project: IWireProject | undefined; size?: 
                   src={src}
                   alt=""
                   onLoad={() => setLoadedSrc(src)}
-                  onError={() => setFailedSrc(src)}
+                  onError={() => failed(src)}
                 />
               </>
             );
@@ -176,20 +185,39 @@ export function ProjectBadge(props: { project: IWireProject | undefined; size?: 
   );
 }
 
-const BADGE =
-  "pointer-events-none absolute z-10 flex items-center justify-center rounded-full border font-semibold leading-none shadow-sm data-accent:bg-(--provider-accent) data-accent:text-(--provider-accent-foreground) not-data-accent:bg-card not-data-accent:text-muted-foreground";
+const DOT =
+  "pointer-events-none absolute right-0 bottom-0 z-10 flex size-2 rounded-full border shadow-sm bg-(--provider-accent)";
 
-// Stock's badge on a 20px mark (the model picker's rail shrinks it for an accent), the one its
-// 16px call sites pass, and its `size="compact"`.
-function badgeSize(size: number, accent: boolean, dot: boolean): string {
-  if (dot) return "right-0 bottom-0 size-2 px-0";
-  if (size >= 20) {
-    return accent
-      ? "right-0 bottom-0 h-3 min-w-3 px-0.5 text-5xs"
-      : "right-0 bottom-0 h-3.5 min-w-3.5 px-0.5 text-4xs";
-  }
-  if (size >= 16) return "right-[-0.125rem] bottom-[-0.125rem] h-3 min-w-3 px-0.5 text-5xs";
-  return "right-[-0.1875rem] bottom-[-0.1875rem] h-3 min-w-3 px-0.5 text-5xs";
+const TAB =
+  "pointer-events-none z-30 flex shrink-0 items-center justify-center font-bold leading-none tracking-wide whitespace-nowrap data-accent:bg-(--provider-accent) data-accent:text-(--provider-accent-foreground) not-data-accent:bg-[light-dark(color-mix(in_srgb,var(--foreground)_10%,var(--background)),color-mix(in_srgb,var(--foreground)_24%,var(--background)))] not-data-accent:text-foreground data-[placement=inline]:relative data-[placement=inline]:self-end not-data-[placement=inline]:absolute";
+
+const rem = (px: number) => `${px / 16}rem`;
+
+/**
+ * Where an instance's initials sit: "overlap" on a 20px logo's corner, "corner" hung outside a
+ * round avatar, "inline" beside a compact logo, which a tab on top of would mostly cover.
+ */
+export type IBadgePlacement = "overlap" | "corner" | "inline";
+
+// Follows ProviderInstanceIcon (`badgePlacement`, with `providerInstanceTabMetrics`) in
+// apps/web/src/components/chat/ProviderInstanceIcon.tsx.
+function tabStyle(placement: IBadgePlacement, surface: string) {
+  const large = placement === "overlap";
+  const tab = providerInstanceTabMetrics(large ? 20 : 14);
+  return {
+    height: rem(tab.height),
+    ...(placement === "corner"
+      ? { width: rem(tab.cornerWidth) }
+      : { padding: `0 ${rem(large ? tab.paddingHorizontal : 2.5)}` }),
+    "border-radius": rem(tab.borderRadius),
+    "font-size": rem(tab.fontSize),
+    "box-shadow": `0 0 0 ${rem(tab.ring)} ${surface}`,
+    ...(placement === "inline"
+      ? { "margin-left": rem(-tab.overlap), "margin-bottom": rem(-tab.drop) }
+      : placement === "corner"
+        ? { left: `calc(100% - ${rem(tab.overlap)})`, bottom: rem(-tab.drop) }
+        : { right: rem(-2), bottom: rem(-4) }),
+  };
 }
 
 // Follows ProviderInstanceIcon in apps/web/src/components/chat/ProviderInstanceIcon.tsx.
@@ -199,10 +227,13 @@ export function ProviderIcon(props: {
   badge?: IInstanceBadge | undefined;
   /** An empty badge, drawn only for an instance with an accent. */
   dot?: boolean;
-  /** What the badge's border cuts it out of. */
+  /** What the badge's ring cuts it out of. */
   surface?: string;
+  /** Defaults to "overlap" on a 20px logo and "inline" on a smaller one. */
+  placement?: IBadgePlacement;
 }) {
   const size = () => props.size ?? 16;
+  const placement = () => props.placement ?? (size() >= 20 ? "overlap" : "inline");
   const badge = () =>
     !hasProviderIcon(props.driver) || (props.dot && props.badge?.Accent === undefined)
       ? undefined
@@ -223,14 +254,26 @@ export function ProviderIcon(props: {
           }
         >
           <ProviderMark driver={props.driver} size={size()} />
-          <span
-            class={`${BADGE} ${badgeSize(size(), held().Accent !== undefined, props.dot === true)}`}
-            style={{ "border-color": props.surface ?? "var(--card)" }}
-            data-accent={held().Accent === undefined ? undefined : ""}
-            aria-hidden="true"
+          <Show
+            when={!props.dot}
+            fallback={
+              <span
+                class={DOT}
+                style={{ "border-color": props.surface ?? "var(--card)" }}
+                aria-hidden="true"
+              />
+            }
           >
-            {props.dot ? null : held().Initials}
-          </span>
+            <span
+              class={TAB}
+              style={tabStyle(placement(), props.surface ?? "var(--card)")}
+              data-accent={held().Accent === undefined ? undefined : ""}
+              data-placement={placement()}
+              aria-hidden="true"
+            >
+              {held().Initials}
+            </span>
+          </Show>
         </span>
       )}
     </Show>

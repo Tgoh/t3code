@@ -1155,6 +1155,7 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
                     item={held()}
                     detail={detail()}
                     liveOutput={view()?.LiveOutput === true}
+                    label={view()?.Label ?? ""}
                   />
                 </Show>
               )}
@@ -1199,7 +1200,7 @@ function CompactionDivider(props: { label: string; failure?: string | null; fail
         </Show>
         <span class="truncate">{props.label}</span>
         <Show when={props.failure}>
-          <span class="min-w-0 truncate opacity-80">· {props.failure}</span>
+          <span class="min-w-0 opacity-80 select-text">· {props.failure}</span>
         </Show>
       </span>
       <span class={line} />

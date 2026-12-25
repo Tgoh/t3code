@@ -1,6 +1,7 @@
 import {
   normalizeProviderAccentColor,
   providerInstanceInitials,
+  resolveProviderInstanceInitials,
 } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   EnvironmentId,
@@ -17,7 +18,7 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 
-import type { IInstanceBadge } from "./modelOptions";
+import { type IInstanceBadge, instanceEntries } from "./modelOptions";
 
 export type ILimitTone = "normal" | "warning" | "danger";
 
@@ -70,15 +71,29 @@ export interface ILimitInstance {
   Badge: IInstanceBadge | undefined;
 }
 
+// Follows pickerInitials in apps/web/src/components/usage/UsageLimitsPooled.tsx.
+function pickerInitials(account: LimitAccount, presentations: LimitPresentations) {
+  if (!account.namedBy) return undefined;
+  const { environmentId, instanceId } = account.namedBy;
+  const providers = presentations.get(environmentId)?.serverConfig?.providers ?? [];
+  const entries = instanceEntries(providers);
+  const entry = entries.find((candidate) => candidate.instanceId === instanceId);
+  return entry && resolveProviderInstanceInitials(entry, entries);
+}
+
 // Follows AccountAvatar and PoolBar's segment colour in apps/web/src/components/usage/UsageLimitsPooled.tsx.
-function instanceBranding(account: LimitAccount): Pick<ILimitInstance, "Accent" | "Badge"> {
+function instanceBranding(
+  account: LimitAccount,
+  presentations: LimitPresentations,
+): Pick<ILimitInstance, "Accent" | "Badge"> {
   const accent = normalizeProviderAccentColor(account.accentColor);
   const badge =
     account.redeem === null || account.displayName === null
       ? undefined
       : {
           Name: account.displayName,
-          Initials: providerInstanceInitials(account.displayName),
+          Initials:
+            pickerInitials(account, presentations) ?? providerInstanceInitials(account.displayName),
           ...(accent === undefined ? {} : { Accent: accent }),
         };
   return { Accent: accent, Badge: badge };
@@ -103,7 +118,7 @@ export function instanceLimitPools(
         Key: account.key,
         Label: instanceLabel(account, driverLabels),
         Pool: own,
-        ...instanceBranding(account),
+        ...instanceBranding(account, presentations),
       })),
     ),
   );

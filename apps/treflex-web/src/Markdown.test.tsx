@@ -3,7 +3,16 @@ import { serializeTableElementToMarkdown } from "@t3tools/shared/markdownClipboa
 import { createSignal, Errored, flush, For } from "solid-js";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { Markdown } from "./Markdown";
+import { Markdown, ViewedImage } from "./Markdown";
+
+const mediaDispatch = vi.hoisted(() => vi.fn());
+vi.mock("treflex-solid", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("treflex-solid")>()),
+  useComponentState: () => ({
+    state: { Url: null, Failed: false, Size: null },
+    dispatch: mediaDispatch,
+  }),
+}));
 
 vi.mock("./Environment", () => ({
   default: {
@@ -117,5 +126,36 @@ describe("Markdown", () => {
     );
     dispose();
     vi.unstubAllGlobals();
+  });
+});
+
+describe("ViewedImage", () => {
+  it("holds a frame sized from the tool's dimensions while it runs, and asks for the file once done", () => {
+    const [pending, setPending] = createSignal(true);
+    const host = document.createElement("div");
+    const dispose = render(
+      () => (
+        <ViewedImage
+          resource={{ _tag: "media-file", threadId: "t", path: "/w/shot.png" } as never}
+          fragment=""
+          alt="shot.png"
+          size="strip"
+          pending={pending()}
+          knownSize={{ Width: 800, Height: 400 }}
+        />
+      ),
+      host,
+    );
+    flush();
+    const frame = host.querySelector<HTMLElement>('[role="status"]');
+    expect(frame?.getAttribute("aria-label")).toBe("Loading image");
+    expect(frame?.style.aspectRatio).toBe("800 / 400");
+    expect(frame?.style.maxWidth).toBe("min(100%, 30rem, 20rem)");
+    expect(mediaDispatch).not.toHaveBeenCalled();
+
+    setPending(false);
+    flush();
+    expect(mediaDispatch).toHaveBeenCalledTimes(1);
+    dispose();
   });
 });

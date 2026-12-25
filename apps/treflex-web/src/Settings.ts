@@ -55,6 +55,7 @@ import {
   loadUsage,
   usageDays,
   usageMetric,
+  usageScanSettings,
 } from "./UsagePage";
 import { loadModels } from "./VoiceModels";
 
@@ -198,8 +199,10 @@ export function applyConfigEvent(draft: IEnvironment, event: IWireServerConfigEv
       syncProviders(draft);
       return;
     case "usageLimitSourcesUpdated":
-      if (event.payload.sources.length > 0) config.usageLimitSources = event.payload.sources;
-      else delete config.usageLimitSources;
+      if (event.payload.sources.length === 0) delete config.usageLimitSources;
+      else if (JSON.stringify(event.payload.sources) !== JSON.stringify(config.usageLimitSources)) {
+        config.usageLimitSources = event.payload.sources;
+      }
       return;
   }
 }
@@ -222,6 +225,21 @@ function syncProviders(draft: IEnvironment): void {
   }
 }
 
+export const usageScanOf = (draft: IEnvironment): string | null => {
+  const settings = draft.Replica.Config?.settings;
+  return settings === undefined ? null : usageScanSettings(settings);
+};
+
+/**
+ * Follows the usage summary query's `refreshTrigger` in packages/client-runtime/src/state/server.ts:
+ * the open Usage page reads its window again once the settings its scan used have changed.
+ */
+export function* followUsageScan(draft: IEnvironment, before: string | null): IActionGenerator {
+  const page = draft.Local.UsagePage;
+  if (before === null || page?.Window == null || usageScanOf(draft) === before) return;
+  yield* start(loadUsage, page, page.Window.Days, true);
+}
+
 export function* updateServerSettings(
   draft: IEnvironment,
   patch: IWireSettingsPatch,
@@ -235,8 +253,10 @@ export function* updateServerSettings(
       InstanceMutation: mutation,
     }),
   );
+  const before = usageScanOf(draft);
   if (draft.Replica.Config !== null) draft.Replica.Config.settings = settings;
   syncProviders(draft);
+  yield* followUsageScan(draft, before);
 }
 
 export function* toggleModelFavorite(
@@ -343,8 +363,6 @@ export function* answerUsageAccess(
       return;
     }
   }
-  const page = draft.Local.UsagePage;
-  if (page?.Window != null) yield* start(loadUsage, page, page.Window.Days);
 }
 leading(answerUsageAccess);
 

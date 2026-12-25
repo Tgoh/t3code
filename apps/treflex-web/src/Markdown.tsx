@@ -730,13 +730,52 @@ export function ViewedImage(props: {
   fragment: string;
   alt: string;
   size: IToolImageSize;
+  /** The tool is still running, so the file may not exist yet: hold a frame without asking for it. */
+  pending?: boolean;
+  knownSize?: IAssetUrl["Size"];
+}) {
+  return (
+    <Show when={!props.pending} fallback={<PendingImage size={props.knownSize ?? null} />}>
+      <SignedViewedImage {...props} />
+    </Show>
+  );
+}
+
+// Follows ChatMarkdownAssetImage's frame at the strip's 10rem height.
+function PendingImage(props: { size: IAssetUrl["Size"] | null }) {
+  const style = (): JSX.CSSProperties => {
+    if (props.size == null) return { "max-width": `min(100%, 30rem, ${160 / 9}rem)` };
+    const { Width: width, Height: height } = props.size;
+    return {
+      width: `${width}px`,
+      height: "auto",
+      "aspect-ratio": `${width} / ${height}`,
+      "max-width": `min(100%, 30rem, ${(10 * width) / height}rem)`,
+    };
+  };
+  return (
+    <span
+      class={`relative inline-block aspect-video w-full max-w-[min(100%,30rem)] overflow-hidden rounded-lg ${IMAGE_BORDER} bg-[color-mix(in_srgb,var(--muted)_60%,transparent)] align-top`}
+      style={style()}
+      role="status"
+      aria-label="Loading image"
+    />
+  );
+}
+
+function SignedViewedImage(props: {
+  resource: AssetResource;
+  fragment: string;
+  alt: string;
+  size: IToolImageSize;
+  knownSize?: IAssetUrl["Size"];
 }) {
   const media = useMediaUrl(untrack(() => props.resource));
   return (
     <ShownImage
       src={media.state.Url === null ? null : media.state.Url + props.fragment}
       sourceFailed={media.state.Failed}
-      size={media.state.Size}
+      size={media.state.Size ?? props.knownSize ?? null}
       alt={props.alt}
       standalone={false}
       tool={props.size}

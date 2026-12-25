@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { IWireProjection, IWireThreadShell } from "./Infrastructure/wire";
-import { type ILineageInput, threadLineage } from "./lineage";
+import { compactElapsed, type ILineageInput, threadLineage } from "./lineage";
 import { thread } from "./testing/threadFixture";
 
 type ISubagent = IWireProjection["subagents"][number];
@@ -140,6 +140,17 @@ describe("threadLineage", () => {
     expect(result.Lookup).toEqual([]);
   });
 
+  it("cuts an untitled task's long prompt at a grapheme", () => {
+    const current = shell("current", null, "2026-06-20T00:00:00.000Z");
+    const prompt = `${"a".repeat(75)}👍🏽 and more words after the cut`;
+    const result = lineage({
+      thread: current as never,
+      subagents: [subagent("a", "child", "completed", { prompt })],
+      shells: [current],
+    });
+    expect(result.Previous[0]?.Title).toBe(`${"a".repeat(75)}...`);
+  });
+
   it("strips the subagent prefix from a subagent's title", () => {
     const current = shell("current", null, "2026-06-20T00:00:00.000Z");
     const result = lineage({
@@ -175,6 +186,82 @@ describe("threadLineage", () => {
     });
   });
 
+  it("follows a child run that started after the task finished, though it was requested before", () => {
+    const current = shell("current", null, "2026-06-20T00:00:00.000Z");
+    const result = lineage({
+      thread: current as never,
+      subagents: [subagent("a", "child", "completed")],
+      shells: [
+        current,
+        shell("child", "current", "2026-06-20T00:00:00.000Z", {
+          Relationship: "subagent",
+          Extra: {
+            latestRunId: "run-2",
+            latestRunRequestedAt: "2026-06-20T00:01:00.000Z",
+            latestRunStartedAt: "2026-06-20T00:02:00.000Z",
+            latestRunCompletedAt: "2026-06-20T00:03:00.000Z",
+          },
+        }),
+      ],
+    });
+    expect(result.Previous[0]?.Agent).toEqual({
+      Status: "completed",
+      StartedAt: "2026-06-20T00:02:00.000Z",
+      CompletedAt: "2026-06-20T00:03:00.000Z",
+    });
+  });
+
+  it("normalises a child run's status", () => {
+    const current = shell("current", null, "2026-06-20T00:00:00.000Z");
+    const result = lineage({
+      thread: current as never,
+      subagents: [subagent("a", "child", "completed")],
+      shells: [
+        current,
+        shell("child", "current", "2026-06-20T00:00:00.000Z", {
+          Relationship: "subagent",
+          Extra: {
+            activityRunStatus: "in_progress",
+            activityRunStartedAt: "2026-06-20T01:00:00.000Z",
+          },
+        }),
+      ],
+    });
+    expect(result.Active[0]?.Agent?.Status).toBe("running");
+  });
+
+  it("shows a parked agent as waiting, with no elapsed time", () => {
+    const current = shell("current", null, "2026-06-20T00:00:00.000Z");
+    const result = lineage({
+      thread: current as never,
+      subagents: [subagent("a", "child", "idle", { parked: true })],
+      shells: [current],
+    });
+    const row = [...result.Active, ...result.Previous][0];
+    expect(row?.Status).toBe("waiting");
+    expect(row?.Agent).toBeNull();
+  });
+
+  it("takes a child's newest task when several ran in it", () => {
+    const current = shell("current", null, "2026-06-20T00:00:00.000Z");
+    const result = lineage({
+      thread: current as never,
+      subagents: [
+        subagent("newer", "child", "completed", {
+          startedAt: "2026-06-20T02:00:00.000Z",
+          completedAt: "2026-06-20T02:05:00.000Z",
+          updatedAt: "2026-06-20T02:05:00.000Z",
+        }),
+        subagent("older", "child", "completed"),
+      ],
+      shells: [current],
+    });
+    expect(result.Previous[0]?.Agent).toMatchObject({
+      StartedAt: "2026-06-20T02:00:00.000Z",
+      CompletedAt: "2026-06-20T02:05:00.000Z",
+    });
+  });
+
   it("lists a current subagent thread's parent as its parent agent", () => {
     const current = shell("current", "owner", "2026-06-20T00:00:00.000Z", {
       Relationship: "subagent",
@@ -199,6 +286,25 @@ describe("threadLineage", () => {
     expect(rowsOf(result.Related)).toEqual([["elsewhere", "transfer", "Thread elsewhere"]]);
   });
 
+  it("hides a transfer to a thread the shell lacks until the lookup answers or fails", () => {
+    const current = shell("current", null, "2026-06-20T00:00:00.000Z");
+    const input = {
+      thread: current as never,
+      contextTransfers: [
+        { sourceThreadId: "current", targetThreadId: "gone", status: "completed" } as never,
+      ],
+      shells: [current],
+    };
+    expect(lineage({ ...input, titles: null }).Related).toEqual([]);
+    expect(lineage({ ...input, titles: null }).Lookup).toEqual(["gone"]);
+    expect(rowsOf(lineage({ ...input, titles: "failed" }).Related)).toEqual([
+      ["gone", "transfer", null],
+    ]);
+    expect(rowsOf(lineage({ ...input, titles: { gone: "Gone" } }).Related)).toEqual([
+      ["gone", "transfer", "Gone"],
+    ]);
+  });
+
   it("lists a task delegated to a linked environment by its status", () => {
     const current = shell("current", null, "2026-06-20T00:00:00.000Z");
     const remoteChild = { environmentId: "env-2", threadId: "there", label: "Laptop" };
@@ -215,5 +321,64 @@ describe("threadLineage", () => {
     ]);
     expect(result.Previous).toMatchObject([{ ThreadId: "x", Relation: "remote" }]);
     expect(result.Running).toBe(1);
+  });
+
+  it("collapses follow-ups to one linked thread into one row, where the live task wins", () => {
+    const current = shell("current", null, "2026-06-20T00:00:00.000Z");
+    const remoteChild = { environmentId: "env-2", threadId: "there", label: "Laptop" };
+    const result = lineage({
+      thread: current as never,
+      subagents: [
+        subagent("first", null, "completed", { remoteChild, title: "First" }),
+        subagent("follow-up", null, "running", {
+          remoteChild,
+          title: "Follow-up",
+          startedAt: "2026-06-20T00:05:00.000Z",
+        }),
+        subagent("newest-done", null, "completed", {
+          remoteChild,
+          title: "Newest done",
+          startedAt: "2026-06-20T00:09:00.000Z",
+          updatedAt: "2026-06-20T00:10:00.000Z",
+        }),
+      ],
+      shells: [current],
+    });
+    expect(result.Active).toMatchObject([{ ThreadId: "there", Title: "Follow-up" }]);
+    expect(result.Previous).toEqual([]);
+    expect(result.Running).toBe(1);
+    expect(result.Active[0]?.Agent).toEqual({
+      Status: "running",
+      StartedAt: "2026-06-20T00:05:00.000Z",
+      CompletedAt: null,
+    });
+  });
+
+  it("shows the newest of finished follow-ups to one linked thread", () => {
+    const current = shell("current", null, "2026-06-20T00:00:00.000Z");
+    const remoteChild = { environmentId: "env-2", threadId: "there", label: "Laptop" };
+    const result = lineage({
+      thread: current as never,
+      subagents: [
+        subagent("newer", null, "completed", {
+          remoteChild,
+          title: "Newer",
+          startedAt: "2026-06-20T00:09:00.000Z",
+        }),
+        subagent("older", null, "completed", { remoteChild, title: "Older" }),
+      ],
+      shells: [current],
+    });
+    expect(result.Previous).toMatchObject([{ ThreadId: "there", Title: "Newer" }]);
+  });
+});
+
+describe("compactElapsed", () => {
+  it("reads seconds, minutes, then hours and minutes, then whole hours", () => {
+    expect(compactElapsed(59_000)).toBe("59s");
+    expect(compactElapsed(59 * 60_000)).toBe("59m");
+    expect(compactElapsed(65 * 60_000)).toBe("1h 05m");
+    expect(compactElapsed(599 * 60_000)).toBe("9h 59m");
+    expect(compactElapsed(600 * 60_000)).toBe("10h");
   });
 });

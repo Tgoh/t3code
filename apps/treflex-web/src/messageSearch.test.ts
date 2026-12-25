@@ -9,7 +9,7 @@ describe("searchMessages", () => {
     const waits: Array<() => void> = [];
     const sent: string[] = [];
     const runtime = createTestRuntime(
-      { $Id: "Search", Query: "", Matches: [] },
+      { $Id: "Search", Query: "", Scope: [], Matches: [] },
       {
         delay: () => new Promise<void>((resolve) => waits.push(resolve)),
         searchThreads: (effect: { Query: string }) => {
@@ -35,10 +35,32 @@ describe("searchMessages", () => {
     expect(runtime.state.Query).toBe("foob");
   });
 
+  it("sends the project filter's ids, and searches again when only the filter changes", async () => {
+    const sent: Array<{ Query: string; ProjectIds?: string[] }> = [];
+    const runtime = createTestRuntime(
+      { $Id: "Search", Query: "", Scope: [], Matches: [], Failed: false },
+      {
+        delay: () => Promise.resolve(),
+        searchThreads: (effect: { Query: string; ProjectIds?: string[] }) => {
+          sent.push({
+            Query: effect.Query,
+            ...(effect.ProjectIds ? { ProjectIds: effect.ProjectIds } : {}),
+          });
+          return { Matches: [] };
+        },
+      },
+    );
+    await runtime.dispatch(searchMessages, "Search", "env-1", "foo", []);
+    await runtime.dispatch(searchMessages, "Search", "env-1", "foo", ["p-1"]);
+    await runtime.dispatch(searchMessages, "Search", "env-1", "foo", ["p-1"]);
+    expect(sent).toEqual([{ Query: "foo" }, { Query: "foo", ProjectIds: ["p-1"] }]);
+    expect(runtime.state).toMatchObject({ Query: "foo", Scope: ["p-1"] });
+  });
+
   it("marks a search the server failed, and clears the mark on the next one that works", async () => {
     let fail = true;
     const runtime = createTestRuntime(
-      { $Id: "Search", Query: "", Matches: [], Failed: false },
+      { $Id: "Search", Query: "", Scope: [], Matches: [], Failed: false },
       {
         delay: () => Promise.resolve(),
         searchThreads: () => {

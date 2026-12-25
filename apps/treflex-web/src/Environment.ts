@@ -3,6 +3,7 @@ import {
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
+import { sideChatHasStarted } from "@t3tools/client-runtime/unconfirmed-side-chat-fork";
 import {
   findProjectByPath,
   inferProjectTitleFromPath,
@@ -114,6 +115,7 @@ import {
   confirmThreadArchive,
   confirmThreadDelete,
   confirmThreadUnpin,
+  followUsageScan,
   openView,
   sendShortcut,
   showView,
@@ -125,6 +127,7 @@ import {
   updateProvider,
   updateServerSettings,
   usageAccessRequests,
+  usageScanOf,
   wordWrap,
   writeSetting,
 } from "./Settings";
@@ -140,9 +143,11 @@ import {
 } from "./Dictation";
 import type { IWireProject } from "./Infrastructure/wire";
 import { minute } from "./Infrastructure/clock";
-import { serverError } from "./Infrastructure/serverError";
+import { isUnanswered, serverError } from "./Infrastructure/serverError";
+import { storedSideChatForkEffect, storeSideChatForkEffect } from "./Infrastructure/sideChatForks";
 import { toast } from "./Infrastructure/toasts";
 import { lookUpLineageTitles } from "./lineageTitles";
+import type { IProjectFaviconTarget } from "./projectIcon";
 import { toSortableThread } from "./projectOrder";
 import {
   getDefaultShell,
@@ -158,6 +163,7 @@ import {
   detachThread,
   followCheckout,
   followWorkspace,
+  forgetPicks,
   getDefaultThreadSession,
   hideSide,
   type IPanels,
@@ -463,8 +469,19 @@ export function* openThreadLink(draft: IEnvironment, threadId: string): IActionG
   if (host !== undefined) yield* showSideThread(draft, host, threadId);
 }
 
-// Follows useSideChat in apps/web/src/components/chat/useSideChat.ts, which always opens the
-// side chat beside its thread.
+const sideChatStarted = (draft: IEnvironment, threadId: string) => {
+  const shell = draft.Replica.Shell.Threads[threadId];
+  return (
+    shell !== undefined &&
+    sideChatHasStarted({
+      latestRun: shell.latestRunId,
+      latestUserMessageAt: shell.latestUserMessageAt,
+    })
+  );
+};
+
+// Follows the fork-only path of useSideChat in apps/web/src/components/chat/useSideChat.ts, which
+// always opens the side chat beside its thread.
 /** Forks the selected thread's latest stable point into a side chat, carrying the composer's picks. */
 export function* startSideChat(draft: IEnvironment): IOpenGenerator {
   const hostId = draft.Local.SelectedThreadId;
@@ -474,25 +491,53 @@ export function* startSideChat(draft: IEnvironment): IOpenGenerator {
   const picks = JSON.parse(
     JSON.stringify({ ModelSelection: picked.ModelSelection, RuntimeMode: picked.RuntimeMode }),
   ) as Pick<IThreadSession, "ModelSelection" | "RuntimeMode">;
-  const targetThreadId = yield* generateGuid();
   const environmentId = draft.EnvironmentId;
-  try {
-    yield* open(
-      withCommandId((commandId) =>
+  const parent = { EnvironmentId: environmentId, ThreadId: hostId };
+  const failed = (message: string) => {
+    const held = draft.Local.ThreadSessions[hostId];
+    if (held !== undefined) held.SideChatError = message;
+  };
+  let targetThreadId: string;
+  // A reused fork not yet loaded at the retry may turn out to have its own run: fork afresh.
+  for (let reuse = true; ; reuse = false) {
+    let reused = reuse ? yield* storedSideChatForkEffect(parent) : null;
+    if (reused !== null && sideChatStarted(draft, reused.TargetThreadId)) {
+      yield* storeSideChatForkEffect({ ...parent, Fork: null, CommandId: reused.CommandId });
+      reused = null;
+    }
+    const fork = reused ?? {
+      TargetThreadId: yield* generateGuid(),
+      CommandId: yield* generateGuid(),
+    };
+    yield* storeSideChatForkEffect({ ...parent, Fork: fork, CommandId: fork.CommandId });
+    try {
+      yield* open(
         forkThreadEffect({
           EnvironmentId: environmentId,
-          CommandId: commandId,
+          CommandId: fork.CommandId,
           SourceThreadId: hostId,
-          TargetThreadId: targetThreadId,
+          TargetThreadId: fork.TargetThreadId,
           RunId: null,
           Title: "Side chat",
         }),
-      ),
-    );
-  } catch (error) {
-    const held = draft.Local.ThreadSessions[hostId];
-    if (held !== undefined) held.SideChatError = serverError(error).message;
-    return;
+      );
+    } catch (error) {
+      const failure = serverError(error);
+      if (!isUnanswered(failure)) {
+        yield* storeSideChatForkEffect({ ...parent, Fork: null, CommandId: fork.CommandId });
+      }
+      failed(failure.message);
+      return;
+    }
+    yield* storeSideChatForkEffect({ ...parent, Fork: null, CommandId: fork.CommandId });
+    if (draft.Replica.Shell.Threads[fork.TargetThreadId]?.archivedAt != null) {
+      failed("The side chat is no longer available.");
+      return;
+    }
+    if (reused === null || !sideChatStarted(draft, fork.TargetThreadId)) {
+      targetThreadId = fork.TargetThreadId;
+      break;
+    }
   }
   const side = yield* sessionOf(draft, targetThreadId);
   side.ModelSelection = picks.ModelSelection;
@@ -568,6 +613,15 @@ function* newThreadSession(
     (yield* generateGuid());
   const carry = carriedModel(draft, threadId);
   const session = yield* sessionOf(draft, threadId, projectId);
+  // Follows isDraftAlreadyOpen in apps/web/src/hooks/useHandleNewThread.ts.
+  if (
+    reseed &&
+    draft.Local.SelectedThreadId !== threadId &&
+    !/\S/.test(session.Draft) &&
+    session.Attachments.length === 0
+  ) {
+    yield* forgetPicks(session);
+  }
   if (session.ModelSelection !== null || (existing !== undefined && !reseed)) return threadId;
   const last = (yield* rememberedModelsEffect()).Last;
   const offered = draft.Replica.Providers.some(
@@ -712,32 +766,38 @@ export function* settleThreads(draft: IEnvironment, threadIds: string[]): IOpenG
   const openId = draft.Local.SelectedThreadId;
   const advance =
     openId !== null && unsettled.includes(openId)
-      ? yield* threadAfterSettling(draft, openId, new Set(unsettled))
+      ? yield* candidatesAfterSettling(draft, openId, new Set(unsettled))
       : null;
   for (const threadId of unsettled) {
     const settled = yield* threadCommand(draft, threadId, { Kind: "settle" });
     if (threadId !== openId || !settled || advance === null) continue;
     if (draft.Local.SelectedThreadId !== threadId) continue;
-    if (advance.ThreadId !== null) yield* selectThread(draft, advance.ThreadId);
+    const { Parked } = yield* select(sidebarStops);
+    const next = advance.Candidates.find(
+      (id) => draft.Replica.Shell.Threads[id] !== undefined && !Parked.includes(id),
+    );
+    if (next !== undefined) yield* selectThread(draft, next);
     else yield* newThread(draft, advance.ProjectId);
   }
 }
 
-function* threadAfterSettling(
+/** Fixed before the settle; the move picks among them after it, as others may have parked some. */
+function* candidatesAfterSettling(
   draft: IEnvironment,
   threadId: string,
   settling: ReadonlySet<string>,
-): IActionGenerator<{ ThreadId: string | null; ProjectId: string } | null> {
+): IActionGenerator<{ Candidates: string[]; ProjectId: string } | null> {
   const thread = draft.Replica.Shell.Threads[threadId];
   if (thread === undefined) return null;
   const { Order, Parked } = yield* select(sidebarStops);
-  const parked = new Set<string>([...settling, ...Parked]);
   const index = Order.indexOf(threadId);
-  const next =
+  const candidates =
     index === -1
-      ? undefined
-      : [...Order.slice(index + 1), ...Order.slice(0, index)].find((id) => !parked.has(id));
-  return { ThreadId: next ?? null, ProjectId: thread.projectId };
+      ? []
+      : [...Order.slice(index + 1), ...Order.slice(0, index)].filter(
+          (id) => !settling.has(id) && !Parked.includes(id),
+        );
+  return { Candidates: candidates, ProjectId: thread.projectId };
 }
 
 // Follows archiveThread in apps/web/src/hooks/useThreadActions.ts.
@@ -829,6 +889,7 @@ export function* projectCommand(
 export function* removeProject(
   draft: IEnvironment,
   projectId: string,
+  confirmed: { ExpectedThreadIds?: string[]; SnapshotSequence?: number } = {},
 ): IOpenGenerator<string | null> {
   // Read before the wait: the shell stream can remove the project's rows while it runs.
   const threadIds = new Set<string>(
@@ -840,7 +901,11 @@ export function* removeProject(
     if (session.NewThreadProjectId === projectId) threadIds.add(session.ThreadId);
   }
   try {
-    yield* sendProjectCommand(draft.EnvironmentId, projectId, { Kind: "delete", Force: true });
+    yield* sendProjectCommand(draft.EnvironmentId, projectId, {
+      Kind: "delete",
+      Force: true,
+      ...confirmed,
+    });
   } catch (error) {
     return serverError(error).message;
   }
@@ -950,6 +1015,8 @@ export function* addFolder(
   const created = existing === undefined;
   const archived = existing?.archivedAt != null;
   const projectId = existing?.id ?? (yield* generateGuid());
+  const place = () => JSON.stringify([draft.Local.SelectedThreadId, draft.Local.View ?? null]);
+  const before = place();
   try {
     if (created) {
       yield* sendProjectCommand(environmentId, projectId, {
@@ -967,6 +1034,8 @@ export function* addFolder(
   if (!created && project === undefined) {
     return "This project was removed while it was being added.";
   }
+  // Follows captureProjectOpen in apps/web/src/components/CommandPalette.tsx.
+  if (place() !== before) return null;
   const latest =
     project === undefined || created
       ? null
@@ -1113,7 +1182,9 @@ export function* currentProjectRoot(draft: IEnvironment): ISelectorGenerator<str
 export const EnvironmentReceiver = receiver<IEnvironment>("EnvironmentReceiver")({
   *"Server/Config"(draft, message) {
     if (!isEnded(message)) {
+      const usageScan = usageScanOf(draft);
       applyConfigEvent(draft, message.Item);
+      yield* followUsageScan(draft, usageScan);
       const config = draft.Replica.Config;
       if (message.Item.type === "keybindingsUpdated" && config !== null) {
         yield* resource(draft, "Keybindings/Warning").report(
@@ -1227,8 +1298,17 @@ export const EnvironmentReceiver = receiver<IEnvironment>("EnvironmentReceiver")
   },
 });
 
+function* refreshFavicon(
+  draft: IEnvironment,
+  target: IProjectFaviconTarget,
+  failedSrc: string,
+): IActionGenerator {
+  yield* resource(draft.Replica.Shell, "Project/Favicons").refresh(target, failedSrc);
+}
+
 export default createEntityFeature<IEnvironment>("Environment")(
   {
+    refreshFavicon,
     selectThread,
     openSideThread,
     openThreadLink,

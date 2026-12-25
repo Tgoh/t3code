@@ -9,7 +9,7 @@ import {
 
 import { threadTitlesEffect } from "./Infrastructure/commandEffects";
 import { serverError } from "./Infrastructure/serverError";
-import { threadLineage } from "./lineage";
+import { type ILineageInput, threadLineage } from "./lineage";
 import type { IOpenThread } from "./OpenThread";
 
 export interface ILineageTitles {
@@ -52,10 +52,14 @@ export function* lookUpLineageTitles(draft: IOpenThread): IOpenGenerator {
 latest(lookUpLineageTitles);
 
 /**
- * The looked-up titles when the lookup covered every one of `threadIds`, else null: `threadLineage`
- * hides a looked-up thread that has no title, as deleted.
+ * The looked-up titles when the lookup covered every one of `threadIds`, "failed" when that lookup
+ * failed, else null: `threadLineage` hides a looked-up thread that has no title, as deleted.
  */
-export function lineageTitles(thread: IOpenThread, threadIds: readonly string[]) {
+export function lineageTitles(
+  thread: IOpenThread,
+  threadIds: readonly string[],
+): ILineageInput["titles"] {
   const covered = new Set(thread.LineageTitles.Key.split(","));
-  return threadIds.every((id) => covered.has(id)) ? thread.LineageTitles.Titles : null;
+  if (!threadIds.every((id) => covered.has(id))) return null;
+  return thread.LineageTitles.Titles ?? (threadIds.length > 0 ? "failed" : null);
 }

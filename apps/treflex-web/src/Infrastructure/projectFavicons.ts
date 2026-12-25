@@ -18,7 +18,10 @@ declare module "treflex" {
   interface IResourceTypeRegistry {
     projectFavicons: {
       Params: { EnvironmentId: string };
-      Methods: { request(target: IProjectFaviconTarget): void };
+      Methods: {
+        request(target: IProjectFaviconTarget): void;
+        refresh(target: IProjectFaviconTarget, failedSrc: string): void;
+      };
       Value: Readonly<Record<string, string | null>>;
     };
   }
@@ -131,6 +134,9 @@ export const projectFavicons: IResourceImplementation<"projectFavicons"> = (para
       return url;
     },
   });
-  r.methods({ request: (_ctx, target) => source.request(target) });
+  r.methods({
+    request: (_ctx, target) => source.request(target),
+    refresh: (_ctx, target, failedSrc) => source.refresh(target, failedSrc),
+  });
   r.expose({});
 };
