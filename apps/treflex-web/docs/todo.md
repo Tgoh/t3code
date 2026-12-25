@@ -37,22 +37,6 @@ From a pass over `issues.md` for gaps Tam hits in daily use. Each item names its
 
 Stock behaviour changes between `3b3f8808f4` and `main` that the copied logic still lacks. Each group is one thread; groups run in parallel unless one names another it waits for. Each port gives the stock source, then the `stock-logic.md` row it lands in, then the behaviour. Treflex paths are under `apps/treflex-web/src`. Where stock's function is exported from a package, import it rather than copy it.
 
-### Notifications and inbox
-
-Medium. Touches `threadNotifications.ts`, `Infrastructure/notifications.ts`, `Shell.ts` (`notifyChanges`), `inbox.ts`, `sidebarLayout.ts`, `Activity.ts`, `Infrastructure/clientActivityImpl.ts`, `Settings.ts`, `SettingsView.tsx` (Thread notifications row).
-
-- **Only when needed** (`apps/web/src/components/ThreadNotificationCoordinator.tsx` `present`, `packages/client-runtime/src/state/threadAlertKinds.ts`, the `notificationsOnlyWhenNeeded` client setting; row `Settings.ts` `chooseNotificationMode`): a switch, disabled while notifications are off, that keeps finished turns silent and sends only approvals, questions and failures. In-app toasts are unchanged.
-- **Notification fixes** (`ThreadNotificationCoordinator.tsx` `closeVisitedPending`, `notificationSequence`, `inProjectScope`; row `threadNotifications.ts`):
-  - a notification closes when its thread is visited on another client;
-  - on Windows each notification gets its own tag, since a reused tag stops a second notification's click from firing;
-  - threads outside the sidebar's project filter don't notify.
-- **Inbox return times** (`packages/client-runtime/src/state/threadInbox.ts` `createInboxReturnTracker`, `sortInboxThreadsByReturn`, `inboxActiveOrder`; row `inbox.ts`, `sidebarLayout.ts` `byReturn`):
-  - the return time is the run's `completedAt`, so the order survives a reload;
-  - an end seen while the thread kept working isn't stale;
-  - a changed `activeOrderAt` drops the observed return;
-  - Active honours another client's `activeOrderKey` drag order.
-- **Activity on reconnect** (`apps/web/src/lib/backgroundActivityReporter.ts` `syncStateWatchers`, `handleOnline`, `scheduleRetry`; row `Activity.ts`): reports as soon as an environment connects on a new generation, instead of up to 75s later. Also retries once after 2s while visible, skips an unchanged report within 15s, and re-asserts after a superseded one.
-
 ### Timeline and lineage
 
 Large. Touches `timelineLayout.ts`, `TimelineRows.tsx`, `TimelineResponse.tsx`, `SubagentRows.tsx`, `subagents.ts`, `TurnStatus.tsx`, `workLog.ts`, `ToolInspector.tsx`, `OpenThread.ts`, `ThreadView.tsx`, `lineage.ts`, `Environment.ts` (`startSideChat`).

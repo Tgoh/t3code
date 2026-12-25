@@ -427,7 +427,7 @@ async function connect(
     // Selecting a thread sends a visit.
     threadCommand: () => {},
     refreshVcsStatus: () => {},
-    reportActivity: () => {},
+    reportActivity: () => "sent",
     // Opening the Usage or Archive page reads it.
     usageSummary: () => ({ buckets: [], sources: [], contractVersion: 6 }),
     heldUsage: () => null,
@@ -8323,7 +8323,10 @@ describe("client activity", () => {
   async function reporting(commands: Record<string, (effect: never) => unknown> = {}) {
     const reports: IReportActivity[] = [];
     const server = await connect(undefined, null, {
-      reportActivity: (effect: IReportActivity) => void reports.push(copy(effect)),
+      reportActivity: (effect: IReportActivity) => {
+        reports.push(copy(effect));
+        return "sent";
+      },
       ...commands,
     });
     const deliver = (message: object) =>
@@ -8441,5 +8444,64 @@ describe("client activity", () => {
     });
     expect(reports).toHaveLength(2);
     expect(reports[1]).toMatchObject({ Visible: false, Focused: false, RecentlyInteracted: false });
+  });
+
+  const shown = { Type: "Device/Activity", Visible: true, Focused: true, RecentlyInteracted: true };
+
+  it("skips an unchanged report within 15 seconds, but not after a reconnect", async () => {
+    const { server, reports, deliver, tick } = await reporting();
+    await deliver(shown);
+    await tick();
+    expect(reports).toHaveLength(1);
+    server.device.Now = 15_000;
+    await tick();
+    expect(reports).toHaveLength(2);
+    await deliver({ Type: "Activity/Connected" });
+    expect(reports).toHaveLength(3);
+    await deliver({ ...shown, Online: true });
+    expect(reports).toHaveLength(4);
+  });
+
+  it("retries a failed report once after two seconds while visible", async () => {
+    const sent: unknown[] = [];
+    const { server, deliver } = await reporting({
+      reportActivity: (effect: never) => {
+        sent.push(effect);
+        return "failed";
+      },
+    });
+    const retry = () =>
+      server.runtime.timers(server.envId()).filter((timer) => timer.Key === "Activity/Retry");
+    await deliver(shown);
+    expect(retry()).toMatchObject([{ IntervalMs: 2_000 }]);
+    await deliver({ Type: "Activity/Retry" });
+    expect(sent).toHaveLength(2);
+    expect(retry()).toEqual([]);
+
+    await deliver({ ...shown, Visible: false });
+    expect(sent).toHaveLength(3);
+    expect(retry()).toEqual([]);
+  });
+
+  it("re-asserts the current state after a superseded report lands", async () => {
+    const reports: IReportActivity[] = [];
+    let releaseFirst = () => {};
+    const { deliver } = await reporting({
+      reportActivity: (effect: IReportActivity) => {
+        reports.push(copy(effect));
+        if (reports.length > 1) return "sent";
+        return new Promise<string>((resolve) => {
+          releaseFirst = () => resolve("sent");
+        });
+      },
+    });
+    const first = deliver(shown);
+    await settled();
+    await deliver({ ...shown, Focused: false });
+    expect(reports).toHaveLength(2);
+    releaseFirst();
+    await first;
+    await settled();
+    expect(reports.map((report) => report.Focused)).toEqual([true, false, false]);
   });
 });
