@@ -321,11 +321,6 @@ export const PendingQuestion = RuntimeRequest.provider<{
 
   let options: HTMLDivElement | undefined;
   let scroller: HTMLDivElement | undefined;
-  let refocus = false;
-  const pick = (question: IQuestion, optionValue: string) => {
-    refocus = options?.contains(document.activeElement) ?? false;
-    choose(question, optionValue);
-  };
 
   const [answerBoxFocused, setAnswerBoxFocused] = createSignal(false);
   const badgePrefix = () =>
@@ -372,17 +367,22 @@ export const PendingQuestion = RuntimeRequest.provider<{
     () => progress().Question?.id,
     () => {
       if (scroller) scroller.scrollTop = 0;
-      // The next question's options replace the focused one, so focus would fall to <body>.
-      const hadFocus = refocus;
-      refocus = false;
-      if (!hadFocus || !options || options.contains(document.activeElement)) return;
+    },
+    { defer: true },
+  );
+  // The next question's options replace the focused one, so focus would fall to <body>.
+  const keepFocus = (event: FocusEvent) => {
+    const lost = event.target;
+    if (!(lost instanceof Element) || event.relatedTarget !== null) return;
+    queueMicrotask(() => {
+      if (lost.isConnected || !options?.isConnected) return;
+      if (document.activeElement !== null && document.activeElement !== document.body) return;
       (
         options.querySelector<HTMLElement>('[aria-pressed="true"]') ??
         options.querySelector<HTMLElement>("button")
       )?.focus();
-    },
-    { defer: true },
-  );
+    });
+  };
 
   return (
     <>
@@ -451,7 +451,7 @@ export const PendingQuestion = RuntimeRequest.provider<{
                 <div class="pt-0.5 text-[color-mix(in_srgb,var(--foreground)_85%,transparent)]">
                   <Markdown text={question().question} fromUser />
                 </div>
-                <div ref={options} class="mt-1.5 -ml-1.5">
+                <div ref={options} class="mt-1.5 -ml-1.5" onFocusOut={keepFocus}>
                   <For each={question().options}>
                     {(option, index) => {
                       const value = () => option.value ?? option.label;
@@ -462,7 +462,7 @@ export const PendingQuestion = RuntimeRequest.provider<{
                             class="flex w-full cursor-pointer items-start gap-2.5 rounded-[6px] border-0 bg-transparent py-1.5 pr-0 pl-1.5 text-start [font:inherit] text-[color-mix(in_srgb,var(--foreground)_70%,transparent)] hover:enabled:not-aria-pressed:bg-[color-mix(in_srgb,var(--muted)_30%,transparent)] focus-visible:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--primary)_25%,transparent)] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 aria-pressed:text-foreground"
                             aria-pressed={selected(value()) ? "true" : "false"}
                             disabled={locked()}
-                            onClick={() => pick(question(), value())}
+                            onClick={() => choose(question(), value())}
                           >
                             <span class={`${QUESTION_MARK} min-w-0`}>
                               <Show

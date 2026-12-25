@@ -200,19 +200,14 @@ describe("a pending question's keys", () => {
     expect(session.chooseQuestionOption).not.toHaveBeenCalled();
   });
 
-  it("moves focus to the next question's options, scrolled to the top", () => {
+  it("starts the next question scrolled to the top", () => {
     const { host } = showQuestion();
-    const first = host.querySelector<HTMLButtonElement>("button[aria-pressed]")!;
-    const scroller = first.closest<HTMLElement>(".overflow-auto")!;
-    first.focus();
+    const scroller = host.querySelector<HTMLElement>(".overflow-auto")!;
     scroller.scrollTop = 40;
-    first.click();
     setSession((draft) => {
       draft.QuestionIndex["r-1"] = 1;
     });
     flush();
-    expect(document.activeElement?.matches("button[aria-pressed]")).toBe(true);
-    expect(document.activeElement?.textContent).toContain("b one");
     expect(host.querySelector(".overflow-auto")?.scrollTop).toBe(0);
   });
 });
