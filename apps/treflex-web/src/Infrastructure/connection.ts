@@ -19,12 +19,13 @@ import { layerRemoteHttpClient } from "@t3tools/client-runtime/rpc";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as Socket from "effect/socket/Socket";
 
-import { SERVER_CONFIG_OPT_INS } from "./serverConfigEvents";
+import { heldServerConfig, SERVER_CONFIG_OPT_INS } from "./serverConfigEvents";
 import { shareResponses } from "./sharedFetch";
 
 const httpBaseUrl = `${location.origin}/`;
@@ -122,11 +123,13 @@ const layerUnused = Layer.mergeAll(
     setLastConnectedRoute: () => Effect.void,
   }),
   // Git actions invalidate cached ref lists after they run, so these answer instead of defecting.
+  // A connect loads the config to name it by `knownConfigDigest`; nothing here saves through it.
   Layer.mock(Persistence.EnvironmentCacheStore)({
     clear: () => Effect.void,
     clearVcsRefs: () => Effect.void,
     removeVcsRefs: () => Effect.void,
-    loadServerConfig: () => Effect.succeedNone,
+    loadServerConfig: (environmentId) =>
+      Effect.sync(() => Option.fromNullishOr(heldServerConfig(environmentId))),
     saveServerConfig: () => Effect.void,
   }),
   Layer.mock(ProfileStore.ConnectionProfileStore)({}),

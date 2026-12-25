@@ -9,12 +9,14 @@ import {
 import {
   deriveThreadQueueWorkflowState,
   resolveLatestMergeBackRun,
+  threadCanSteer,
   threadSupportsProviderHandoff,
 } from "@t3tools/client-runtime/state/thread-workflows";
 import { COMPACT_COMMAND_PATTERN } from "@t3tools/client-runtime/state/context-window";
 import { sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { rewindFileRestore } from "@t3tools/client-runtime/state/thread-repositories";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS, type ProjectScript } from "@t3tools/contracts";
+import { trimMessageText } from "@t3tools/shared/model";
 import {
   answer,
   ask,
@@ -103,11 +105,13 @@ import {
   compatibleRuntimeMode,
   dispatchSelection,
   type IInstanceBadge,
+  keepingModel,
   modelChangeBlock,
   pickedSelection,
   providerOf,
 } from "./modelOptions";
 import { compactBeforeSendTokens } from "./compaction";
+import type { IWireTurnItem } from "./Infrastructure/wire";
 import {
   ACTIVE_RUN,
   diffTurns,
@@ -228,6 +232,7 @@ export interface ISelection extends IEntity {
     diffIgnoreWhitespace: boolean;
     diffFilesCollapsed: boolean;
     diffLayout: "stacked" | "split";
+    showSkillsInSlashMenu: boolean;
   } | null;
 }
 
@@ -359,7 +364,7 @@ export function modelDisplay(
   providers: IProviderOption[],
   selection: IWireModelSelection,
 ): { Driver: string | undefined; Name: string } {
-  const provider = providers.find((option) => option.InstanceId === selection.instanceId);
+  const provider = keepingModel(providerOf(providers, selection), selection.model);
   const name =
     provider?.Models.find((model) => model.Slug === selection.model)?.Name ?? selection.model;
   return { Driver: provider?.Driver, Name: name.replace(/^Claude /, "") };
@@ -370,7 +375,13 @@ function* effectiveProvider(
 ): ISelectorGenerator<IProviderOption | undefined> {
   const model = yield* effectiveModel(draft);
   const replica = yield* getData(draft, "Replica");
-  return model === null ? undefined : providerOf(replica?.Providers ?? [], model);
+  return model === null
+    ? undefined
+    : keepingModel(providerOf(replica?.Providers ?? [], model), model.model);
+}
+
+function* offeredProviders(draft: IThreadSession): ISelectorGenerator<IProviderOption[]> {
+  return (yield* getData(draft, "Replica"))?.Providers ?? [];
 }
 
 function* threadModelSelection(
@@ -450,6 +461,40 @@ export function* queueWorkflow(draft: IThreadSession): ISelectorGenerator<IQueue
       )
       .map((entry) => entry.run.id),
   };
+}
+
+const SETTLED_COMPACTION = new Set(["completed", "failed", "interrupted", "cancelled"]);
+
+/** Whether a send during the running turn may steer it; false forces Queue. Follows canSteer in
+ * apps/web/src/components/ChatView.tsx. */
+export function* canSteer(draft: IThreadSession): ISelectorGenerator<boolean> {
+  const activeRunId = yield* runningRunId(draft);
+  const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
+  if (activeRunId === null || open?.Thread == null) return true;
+  const run = open.Runs[activeRunId]!;
+  const runItems = Object.values(open.TurnItems).filter((item) => item.runId === activeRunId);
+  const compactions = runItems.filter((item) => item.type === "compaction");
+  const message = open.Messages[run.userMessageId];
+  const compactRequested =
+    message !== undefined &&
+    message.text.trim().toLowerCase() === "/compact" &&
+    message.attachments.length === 0;
+  return threadCanSteer(
+    {
+      thread: open.Thread,
+      runs: [run],
+      messages: message === undefined ? [] : [message],
+      providerThreads: Object.values(open.ProviderThreads),
+      providerSessions: Object.values(open.ProviderSessions),
+      turnItems: runItems,
+    } as never,
+    {
+      compactCommandIsActive:
+        compactRequested && !compactions.some((item) => SETTLED_COMPACTION.has(item.status)),
+      compactionRunning: compactions.some((item) => item.status === "running"),
+      activeRunId: activeRunId as never,
+    },
+  );
 }
 
 function* steerOperation(
@@ -590,14 +635,16 @@ export interface IMenuCatalog {
   Commands: NonNullable<IProviderOption["SlashCommands"]>;
   Skills: NonNullable<IProviderOption["Skills"]>;
   Driver: string | null;
+  ShowSkills: boolean;
 }
-
-const EMPTY_CATALOG: IMenuCatalog = { Commands: [], Skills: [], Driver: null };
 
 export function* menuCatalog(draft: IThreadSession): ISelectorGenerator<IMenuCatalog> {
   const provider = yield* effectiveProvider(draft);
-  if (provider === undefined) return EMPTY_CATALOG;
+  const ShowSkills =
+    (yield* getData(draft, "Selection"))?.ClientSettings?.showSkillsInSlashMenu ?? true;
+  if (provider === undefined) return { Commands: [], Skills: [], Driver: null, ShowSkills };
   return {
+    ShowSkills,
     Commands: provider.SlashCommands ?? [],
     Skills: provider.Skills ?? [],
     Driver: provider.Driver ?? null,
@@ -654,7 +701,29 @@ export function* panels(draft: IThreadSession): ISelectorGenerator<IPanels> {
 export function* promptHistory(draft: IThreadSession): ISelectorGenerator<IPromptHistoryEntry[]> {
   const replica = yield* getData(draft, "Replica");
   const thread = replica?.OpenThreads[draft.ThreadId];
-  return thread === undefined ? [] : promptHistoryEntries(Object.values(thread.Messages));
+  if (thread === undefined) return [];
+  const older: Extract<IWireTurnItem, { type: "user_message" }>[] = [];
+  if (thread.History !== null) {
+    for (const id of thread.Timeline) {
+      if (thread.Rows[id]?.visibility !== "local") continue;
+      const item = thread.TurnItems[id];
+      if (item?.type === "user_message" && thread.Messages[item.messageId] === undefined)
+        older.push(item);
+    }
+  }
+  return promptHistoryEntries(
+    Object.values(thread.Messages),
+    older.map((item) => ({ ...item, id: item.messageId })),
+  );
+}
+
+/**
+ * The history window recall loads an earlier page of for older prompts, by id, or null with none
+ * left. Follows createPromptHistoryReader's `earlier` in apps/web/src/components/ChatView.tsx.
+ */
+export function* earlierPrompts(draft: IThreadSession): ISelectorGenerator<string | null> {
+  const history = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId]?.History;
+  return history != null && history.HasMore && history.Cursor !== null ? history.$Id : null;
 }
 
 export function* fileSearchRoot(draft: IThreadSession): ISelectorGenerator<string | null> {
@@ -667,6 +736,14 @@ export function* followUpBehavior(
 ): ISelectorGenerator<ActiveTurnComposerAction> {
   const selection = yield* getData(draft, "Selection");
   return selection?.ClientSettings?.followUpBehavior ?? "queue";
+}
+
+/** Drops the model and mode picked on a new thread, so it reseeds from the project. */
+export function* forgetPicks(draft: IThreadSession): IActionGenerator {
+  if (draft.ModelSelection === null && draft.RuntimeMode === null) return;
+  draft.ModelSelection = null;
+  draft.RuntimeMode = null;
+  yield* storeDraft(draft);
 }
 
 function* storeDraft(draft: IThreadSession): IActionGenerator {
@@ -873,8 +950,11 @@ export function* chooseModel(
     return;
   }
   const remembered = yield* rememberedModelsEffect();
+  const offered = (yield* select(offeredProviders)).find(
+    (provider) => provider.InstanceId === instanceId,
+  );
   const selection = pickedSelection(
-    instanceId,
+    offered ?? { InstanceId: instanceId, Name: instanceId, Models: [] },
     model,
     remembered.OptionsByModel[rememberedModelKey(instanceId, model)],
     yield* select(threadModelSelection),
@@ -958,6 +1038,7 @@ function* uploadAndStart(
       Attachments: [],
       DispatchMode: "auto",
       IdleCompaction: "onReturn",
+      WaitForSession: true,
     });
   }
   const commandId = yield* generateGuid();
@@ -969,6 +1050,7 @@ function* uploadAndStart(
     Attachments: attachments,
     // Steering into the compaction is rejected, so the message waits behind it.
     DispatchMode: compactFirst ? "queue" : turn.DispatchMode,
+    WaitForSession: true,
   });
 }
 
@@ -1012,7 +1094,7 @@ export function* toggleKeepFullHistory(draft: IThreadSession): IActionGenerator 
 
 /** `auto` lets the server choose; during a run the composer asks for `steer` or `queue`. */
 export function* send(draft: IThreadSession, mode: IDispatchMode = "auto"): IOpenGenerator {
-  const text = draft.Draft.trim();
+  const text = trimMessageText(draft.Draft);
   const fileIds = draft.Attachments.map((file) => file.Id);
   if ((text === "" && fileIds.length === 0) || (yield* inFlight(editFromHere, draft))) return;
   const projectId = draft.NewThreadProjectId;
@@ -1046,7 +1128,7 @@ export function* send(draft: IThreadSession, mode: IDispatchMode = "auto"): IOpe
     return;
   }
   draft.KeepFullHistory = false;
-  if (draft.Draft.trim() === text) draft.Draft = "";
+  if (trimMessageText(draft.Draft) === text) draft.Draft = "";
   draft.Attachments = draft.Attachments.filter((file) => !fileIds.includes(file.Id));
   delete draft.AttachmentError;
   if (fileIds.length > 0) {
@@ -1165,7 +1247,9 @@ export type IQueuePress =
 export function* queueAction(draft: IThreadSession, press: IQueuePress): IOpenGenerator {
   let operation: IQueueOperation | null;
   if (press.Kind === "edit") {
-    operation = { Kind: "edit", RunId: press.RunId, Text: press.Text };
+    const text = trimMessageText(press.Text);
+    if (text === "") return;
+    operation = { Kind: "edit", RunId: press.RunId, Text: text };
   } else if (press.Kind !== "sendNow") operation = press;
   else if ((yield* select(queueWorkflow)).CanSendNow) {
     operation = { Kind: "start", RunId: press.RunId };
@@ -1499,7 +1583,14 @@ function* threadTitle(draft: IThreadSession): ISelectorGenerator<string | null> 
   );
 }
 
-// Follows onForkFromRun in apps/web/src/components/chat/useTimelineRewind.ts.
+/** What's on screen, as one comparable value. */
+function* shownPlace(draft: IThreadSession): ISelectorGenerator<string> {
+  const selection = yield* getData(draft, "Selection");
+  return JSON.stringify([selection?.SelectedThreadId ?? null, selection?.View ?? null]);
+}
+
+// Follows onForkFromRun in apps/web/src/components/chat/useTimelineRewind.ts. Selecting a thread
+// opens its stream without its shell row, so this doesn't wait for the row as stock does.
 export function* forkFromRun(
   draft: IThreadSession,
   sourceThreadId: string,
@@ -1508,6 +1599,7 @@ export function* forkFromRun(
   delete draft.ForkError;
   const title = yield* select(threadTitle);
   if (title === null) return;
+  const shownBefore = yield* select(shownPlace);
   const targetThreadId = yield* generateGuid();
   const environmentId = draft.EnvironmentId;
   try {
@@ -1527,6 +1619,7 @@ export function* forkFromRun(
     draft.ForkError = serverError(error).message;
     return;
   }
+  if ((yield* select(shownPlace)) !== shownBefore) return;
   yield* publishToNearest(draft, "Thread/Forked", { ThreadId: targetThreadId });
 }
 leading(forkFromRun);
@@ -2045,6 +2138,7 @@ function* newFilePanel(
 ): IActionGenerator<IFilePanel> {
   return yield* entity<IFilePanel>({
     EnvironmentId: draft.EnvironmentId,
+    ThreadId: draft.ThreadId,
     Source: source,
     RevealLine: revealLine,
     RevealId: 1,
@@ -2068,6 +2162,14 @@ export function* reloadFile(draft: IThreadSession): IActionGenerator {
   if (panel === null) return;
   panel.Read = null;
   yield* start(loadFile, panel);
+}
+
+// Follows settleFileReveal in apps/web/src/rightPanelStore.ts.
+/** Rendering chosen over a link's line drops the line, so a remount keeps the file rendered. */
+export function* settleFileReveal(draft: IThreadSession, revealId: number): IActionGenerator {
+  const file = draft.Panels.File;
+  if (file === null || file.RevealLine === null || file.RevealId !== revealId) return;
+  file.RevealLine = null;
 }
 
 export function* closeFile(draft: IThreadSession): IActionGenerator {
@@ -2250,6 +2352,7 @@ export default createEntityFeature<IThreadSession>("ThreadSession")(
     openFile,
     openAttachment,
     reloadFile,
+    settleFileReveal,
     closeFile,
     toggleDetails,
     closeDetailsPopover,
@@ -2274,10 +2377,12 @@ export default createEntityFeature<IThreadSession>("ThreadSession")(
     projectId,
     projectName,
     queueWorkflow,
+    canSteer,
     followUpBehavior,
     compactionOffer,
     menuCatalog,
     promptHistory,
+    earlierPrompts,
     fileSearchRoot,
     stoppingRun,
     revertTargets,

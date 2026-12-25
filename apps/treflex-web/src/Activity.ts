@@ -13,6 +13,7 @@ import {
 
 import type { IEnvironment } from "./Environment";
 import { type IDeviceActivity, reportActivityEffect } from "./Infrastructure/clientActivity";
+import { followViewing } from "./Shell";
 
 declare module "treflex" {
   interface IResourceRegistry {
@@ -78,6 +79,7 @@ export const ActivityReceiver = receiver<IEnvironment>("ActivityReceiver")({
       Focused: message.Focused,
       RecentlyInteracted: message.RecentlyInteracted,
     });
+    yield* start(followViewing, draft.Replica.Shell, message.Visible && message.Focused);
     yield* start(reportActivity, draft);
   },
 });

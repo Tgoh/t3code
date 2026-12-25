@@ -1,5 +1,6 @@
 import type { KeybindingCommand } from "@t3tools/contracts";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabels";
+import { resolveTerminalLinkTarget } from "@t3tools/terminal-ghostty/links";
 import { useInFlight, useResource } from "treflex-solid";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
@@ -21,7 +22,6 @@ import {
 import { resolveShortcutCommand, shortcutLabel, withShortcut } from "./keybindings";
 import { useNavigation } from "./navigation";
 import Terminal, { endShell, TerminalShell } from "./Terminal";
-import { resolveTerminalLinkTarget } from "./terminalLinks";
 import { type ITerminalGroup, MAX_TERMINALS_PER_GROUP, shownGroup } from "./terminalLayout";
 import { Button } from "./ui/Button";
 import { Input } from "./ui/Input";
@@ -383,11 +383,14 @@ const TabRow = TerminalShell.provider((props: { active: boolean; onActivate: () 
   };
   return (
     <div
-      class={`group/tab flex h-6 w-full items-center gap-0.5 rounded-md pr-2 pl-1.5 text-xs ${
+      class={`group/tab flex h-6 w-full cursor-pointer items-center gap-0.5 rounded-md pl-1.5 text-xs ${
         props.active
           ? "bg-accent text-foreground"
           : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
       }`}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) props.onActivate();
+      }}
     >
       <PanelTabCloseButton
         label={closeLabel()}
@@ -398,7 +401,7 @@ const TabRow = TerminalShell.provider((props: { active: boolean; onActivate: () 
       </PanelTabCloseButton>
       <button
         type="button"
-        class="flex min-w-0 flex-1 cursor-pointer items-center gap-1 text-left"
+        class="flex min-w-0 flex-1 cursor-pointer items-center gap-1 self-stretch pr-2 text-left"
         onClick={() => props.onActivate()}
       >
         <span class="truncate">{label()}</span>
@@ -438,13 +441,19 @@ const ShellPane = TerminalShell.provider(
       );
       return command !== null && TERMINAL_PASSED_COMMANDS.has(command);
     };
-    const openLink = (kind: "url" | "path", text: string) => {
+    const openLink = (kind: "url" | "path", texts: string[]) => {
       if (kind === "url") {
-        window.open(text, "_blank", "noopener,noreferrer");
+        window.open(texts[0], "_blank", "noopener,noreferrer");
         return;
       }
       const launch = shell.state.Launch;
-      environment.openInEditor(resolveTerminalLinkTarget(text, launch.Cwd), launch.ProjectRoot);
+      const config = environment.state.Replica.Config;
+      environment.openTerminalPath(
+        texts.map((text) =>
+          resolveTerminalLinkTarget(text, launch.Cwd, config?.hostname, config?.homeDirectory),
+        ),
+        launch.ProjectRoot,
+      );
     };
     const [results, setResults] = createSignal<{ Index: number; Count: number } | null>(null);
     const [host, setHost] = createSignal<HTMLDivElement>();

@@ -16,6 +16,8 @@ const BUTTON_OR_LINK_SELECTOR = ["button", "a[href]", '[role="button"]'].join(",
 
 const CONTROL_SELECTOR = [
   "summary",
+  "audio[controls]",
+  "video[controls]",
   '[role="application"]',
   '[role="checkbox"]',
   '[role="menuitem"]',
@@ -44,8 +46,8 @@ function pathMatches(event: Event, selector: string): boolean {
 }
 
 function isKeyClaimedInPath(event: KeyboardEvent): boolean {
-  if (event.shiftKey) return false;
-  const key = event.key.toUpperCase();
+  const base = event.key === " " ? "Space" : event.key.toUpperCase();
+  const key = event.shiftKey ? `Shift+${base}` : base;
   return pathElements(event).some(
     (element) => element.getAttribute("aria-keyshortcuts")?.split(/\s+/).includes(key) ?? false,
   );
@@ -64,18 +66,17 @@ export function shouldRedirectInputToComposer(event: Event): boolean {
 
 export function shouldTypeToFocusComposer(event: KeyboardEvent, composerCovered: boolean): boolean {
   if (composerCovered) return false;
-  if (event.isComposing) return false;
+  if (event.isComposing || event.keyCode === 229) return false;
   if (event.metaKey || event.ctrlKey || event.altKey) return false;
-  if (event.key.length !== 1) return false;
+  if (!/^.$/u.test(event.key)) return false;
   if (!isOutsideFieldsAndControls(event)) return false;
   if (event.key === " " && pathMatches(event, BUTTON_OR_LINK_SELECTOR)) return false;
   if (isKeyClaimedInPath(event)) return false;
   return true;
 }
 
-export function pasteTextToFocusComposer(event: ClipboardEvent): string | null {
-  if (!event.clipboardData || event.clipboardData.files.length > 0) return null;
-  if (!shouldRedirectInputToComposer(event)) return null;
-  const text = event.clipboardData.getData("text/plain");
-  return text.length > 0 ? text : null;
+export function pasteToFocusComposer(event: ClipboardEvent): DataTransfer | null {
+  const data = event.clipboardData;
+  if (!data || !shouldRedirectInputToComposer(event)) return null;
+  return data.files.length > 0 || data.getData("text/plain").length > 0 ? data : null;
 }

@@ -359,6 +359,7 @@ const CHAT: ISettingsSection[] = [
         Description:
           "Also include skills in the / command menu. Skills always appear when you type $.",
         Control: switchControl,
+        Applied: true,
       }),
     ],
   },

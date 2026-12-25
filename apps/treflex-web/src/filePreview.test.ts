@@ -1,22 +1,30 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   attachmentCopyLabel,
   attachmentNeedsText,
+  browserCanPlayAudio,
   clampFileLine,
+  createPositionMemory,
   diffPathForWorkspace,
+  isSelectAllKey,
   fileBreadcrumbs,
   followRevision,
   markdownBaseDir,
+  noPreviewHint,
+  offersWordWrap,
   panelFilePath,
   playerErrorFails,
   playerSource,
   previewPath,
+  previewText,
   readErrorMessage,
   revisionedUrl,
+  shownImage,
   videoFailed,
   workspaceCopyable,
   workspaceMediaKind,
+  workspaceMediaResource,
 } from "./filePreview";
 import { keptRead } from "./FilePanel";
 
@@ -80,6 +88,59 @@ describe("a preview's text", () => {
     expect(attachmentNeedsText("unsupported")).toBe(false);
   });
 
+  it("says why a file has no preview when its bytes aren't text, else which app opens it", async () => {
+    const signal = new AbortController().signal;
+    const bytes =
+      (...values: number[]) =>
+      async () =>
+        new Response(new Uint8Array(values));
+    await expect(previewText(bytes(0, 1, 2, 0, 255), signal)).resolves.toEqual({
+      Unsupported: "text-binary",
+    });
+    await expect(previewText(bytes(0x68, 0x69), signal)).resolves.toEqual({
+      Text: "hi",
+      Truncated: false,
+    });
+    expect(noPreviewHint("blob.bin", "text-binary")).toBe("This file contains binary data.");
+    expect(noPreviewHint("blob.bin", null)).toBe(
+      "Save it to open in an app that supports bin files.",
+    );
+    expect(noPreviewHint("dir.v2/.env", null)).toBe(
+      "Save it to open in an app that supports this format.",
+    );
+    expect(noPreviewHint("trailing.", null)).toBe(
+      "Save it to open in an app that supports this format.",
+    );
+  });
+
+  it("downloads an attachment's text once more after a drop, but not after a refusal", async () => {
+    vi.useFakeTimers();
+    try {
+      const signal = new AbortController().signal;
+      const tries: boolean[] = [];
+      const dropped = previewText(async (isRetry) => {
+        tries.push(isRetry);
+        if (!isRetry) throw new Error("socket closed");
+        return new Response("hello");
+      }, signal);
+      await vi.runAllTimersAsync();
+      await expect(dropped).resolves.toEqual({ Text: "hello", Truncated: false });
+      expect(tries).toEqual([false, true]);
+
+      tries.length = 0;
+      const refused = previewText(async (isRetry) => {
+        tries.push(isRetry);
+        return new Response("gone", { status: 404 });
+      }, signal);
+      const settledRefusal = expect(refused).rejects.toThrow();
+      await vi.runAllTimersAsync();
+      await settledRefusal;
+      expect(tries).toEqual([false]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("explains the server's refusals in stock's words, and passes others through", () => {
     const refusal = (Failure: string | null, Operation: string | null = null) =>
       readErrorMessage({ Message: "raw", Failure, Operation, AttemptedPath: null, Cwd: null });
@@ -119,14 +180,77 @@ describe("a diff's file in the workspace", () => {
 
 describe("a previewed file's surroundings", () => {
   it("writes a Markdown file's relative links from its own folder", () => {
-    expect(markdownBaseDir("docs/guide.md", "/repo")).toBe("/repo/docs");
+    expect(markdownBaseDir("docs/guide.md", "/repo")).toBe("/repo/docs/");
     expect(markdownBaseDir("README.md", "/repo")).toBe("/repo");
+    expect(markdownBaseDir("/notes.md", "/repo")).toBe("/");
+    expect(markdownBaseDir("logs/12:30/run.md", "/repo")).toBe("/repo/logs/12:30/");
+  });
+
+  it("splits a Windows path at either separator, and keeps a POSIX name's backslash", () => {
+    expect(markdownBaseDir("docs/a\\b.md", "/repo")).toBe("/repo/docs/");
+    expect(markdownBaseDir("a\\b.md", "/repo")).toBe("/repo");
+    expect(markdownBaseDir("docs\\guide.md", "C:\\repo")).toBe("C:\\repo\\docs\\");
+    expect(markdownBaseDir("docs/guide.md", "\\\\server\\share")).toBe("\\\\server\\share\\docs\\");
   });
 
   it("keys a media URL on the file's revision, else the workspace's changes", () => {
     expect(revisionedUrl("/a?s=1", null, 0)).toBe("/a?s=1");
     expect(revisionedUrl("/a?s=1", null, 2)).toBe("/a?s=1&workspace-revision=2");
     expect(revisionedUrl("/a", "r 1", 2)).toBe("/a?file-revision=r%201");
+  });
+
+  it("signs a workspace image on the host only, so a missing one doesn't fall back to the client", () => {
+    expect(workspaceMediaResource("image", "t-1", "/repo/a.png", "/repo")).toEqual({
+      _tag: "media-file",
+      threadId: "t-1",
+      path: "/repo/a.png",
+      hostOnly: true,
+    });
+    expect(workspaceMediaResource("image", "t-1", "/other/a.png", "/repo")).toEqual({
+      _tag: "media-file",
+      threadId: "t-1",
+      path: "/other/a.png",
+    });
+    expect(workspaceMediaResource("video", "t-1", "/repo/a.mp4", "/repo")).toEqual({
+      _tag: "media-file",
+      threadId: "t-1",
+      path: "/repo/a.mp4",
+    });
+  });
+
+  it("keeps a shown image through a re-sign until its file's revision moves", () => {
+    const held = { Src: "/a?sig=1&file-revision=r1", Revision: "r1" };
+    expect(shownImage(null, "/a?sig=1&file-revision=r1", "r1")).toEqual(held);
+    expect(shownImage(held, "/a?sig=2&file-revision=r1", "r1")).toBe(held);
+    expect(shownImage(held, null, null)).toBe(held);
+    expect(shownImage(held, "/a?sig=3&file-revision=r2", "r2")).toEqual({
+      Src: "/a?sig=3&file-revision=r2",
+      Revision: "r2",
+    });
+    const unknown = { Src: "/a?sig=1&workspace-revision=1", Revision: null };
+    expect(shownImage(unknown, "/a?sig=2&workspace-revision=2", null)).toEqual({
+      Src: "/a?sig=2&workspace-revision=2",
+      Revision: null,
+    });
+  });
+
+  it("plays audio only in a format the browser decodes, trying a declared type before the extension", () => {
+    const chromium = (type: string) =>
+      type === "audio/mpeg" || type === "audio/wav" ? "probably" : "";
+    expect(browserCanPlayAudio({ name: "a.mp3" }, chromium)).toBe(true);
+    expect(browserCanPlayAudio({ name: "a.aiff" }, chromium)).toBe(false);
+    expect(browserCanPlayAudio({ name: "a.wav", mimeType: "audio/wave" }, chromium)).toBe(true);
+    expect(browserCanPlayAudio({ name: "a", mimeType: "audio/x-unknown" }, chromium)).toBe(false);
+    expect(browserCanPlayAudio({ name: "a", mimeType: "audio/mpeg; codecs=x" }, chromium)).toBe(
+      true,
+    );
+  });
+
+  it("offers word wrap only on text shown as source, never on media read as text", () => {
+    expect(offersWordWrap({ text: true, media: false, rendered: false })).toBe(true);
+    expect(offersWordWrap({ text: true, media: true, rendered: false })).toBe(false);
+    expect(offersWordWrap({ text: true, media: false, rendered: true })).toBe(false);
+    expect(offersWordWrap({ text: false, media: false, rendered: false })).toBe(false);
   });
 
   it("tells media from text by its path", () => {
@@ -149,12 +273,14 @@ describe("a reread", () => {
       Cwd: null,
     }) as const;
 
-  it("keeps the shown contents through a dropped read or a refusal, unless the path stopped being a text file", () => {
+  it("keeps the shown contents through a dropped read, but shows the server's refusal of a renamed or deleted file", () => {
     expect(keptRead(shown, { Kind: "failed", Message: "socket closed" })).toBe(shown);
-    expect(keptRead(shown, refusal("operation_failed"))).toBe(shown);
+    expect(keptRead(shown, refusal("operation_failed"))).toEqual(refusal("operation_failed"));
     expect(keptRead(shown, refusal("path_not_file"))).toEqual(refusal("path_not_file"));
     expect(keptRead(shown, refusal("binary_file"))).toEqual(refusal("binary_file"));
     expect(keptRead(null, refusal("operation_failed"))).toEqual(refusal("operation_failed"));
+    const unsupported = { Kind: "unsupported", Code: "text-binary" } as const;
+    expect(keptRead(shown, unsupported)).toEqual(unsupported);
   });
 
   it("keeps the held read when the contents didn't change, so views over it stay put", () => {
@@ -163,6 +289,43 @@ describe("a reread", () => {
       ...shown,
       Contents: "b",
     });
+  });
+});
+
+describe("a source view's keys and position", () => {
+  const key = (init: Partial<Parameters<typeof isSelectAllKey>[0]>) => ({
+    key: "a",
+    code: "KeyA",
+    metaKey: false,
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: false,
+    isComposing: false,
+    ...init,
+  });
+
+  it("takes the platform's select-all chord and nothing near it", () => {
+    expect(isSelectAllKey(key({ ctrlKey: true }), false)).toBe(true);
+    expect(isSelectAllKey(key({ metaKey: true }), true)).toBe(true);
+    expect(isSelectAllKey(key({ metaKey: true }), false)).toBe(false);
+    expect(isSelectAllKey(key({ ctrlKey: true }), true)).toBe(false);
+    expect(isSelectAllKey(key({ ctrlKey: true, shiftKey: true }), false)).toBe(false);
+    expect(isSelectAllKey(key({ ctrlKey: true, altKey: true }), false)).toBe(false);
+    expect(isSelectAllKey(key({ ctrlKey: true, isComposing: true }), false)).toBe(false);
+    expect(isSelectAllKey(key({ ctrlKey: true, key: "s", code: "KeyS" }), false)).toBe(false);
+  });
+
+  it("remembers a reading position per file, forgetting the oldest past its limit", () => {
+    const positions = createPositionMemory<number>(2);
+    positions.set("a", 10);
+    positions.set("b", 20);
+    positions.set("a", 30);
+    positions.set("c", 40);
+    expect(positions.get("a")).toBe(30);
+    expect(positions.get("b")).toBeUndefined();
+    expect(positions.get("c")).toBe(40);
+    positions.set(null, 50);
+    expect(positions.get(null)).toBeUndefined();
   });
 });
 

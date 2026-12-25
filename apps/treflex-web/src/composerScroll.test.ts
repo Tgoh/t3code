@@ -77,4 +77,11 @@ describe("composerScrollKey", () => {
     expect(composerScrollKey(press("End", { Ctrl: true, Alt: true }), editor())).toBe(null);
     expect(composerScrollKey(press("ArrowDown"), editor())).toBe(null);
   });
+
+  it("scrolls the thread on plain Home and End while the composer is empty", () => {
+    const empty = editor({ Text: "", SelectionStart: 0, SelectionEnd: 0 });
+    expect(composerScrollKey(press("Home"), empty)).toBe("Home");
+    expect(composerScrollKey(press("End"), empty)).toBe("End");
+    expect(composerScrollKey(press("End", { Shift: true }), empty)).toBe(null);
+  });
 });

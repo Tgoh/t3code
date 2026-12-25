@@ -10,7 +10,7 @@ import type {
 import type { EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
 import { defineEffect, generateGuid, type IActionGenerator, type IEffect } from "treflex";
 
-import type { IFileReadError } from "../filePreview";
+import type { IFileReadError, IPreviewText } from "../filePreview";
 import type { IWireProjection, IWireTurnItem } from "./wire";
 
 export type IWireAttachment = Extract<
@@ -43,6 +43,8 @@ export interface IStartTurn {
   NewThread: { ProjectId: string; Title: string } | null;
   /** Marks a `/compact` this client sent on its own before the user's message. */
   IdleCompaction?: "onReturn";
+  /** Waits up to 15 seconds for a session rather than failing; only for a send that keeps its draft. */
+  WaitForSession?: true;
 }
 
 export interface IStopThread {
@@ -151,6 +153,8 @@ export interface IProviderOption {
     IsLegacy?: boolean;
     Capabilities?: ModelCapabilities;
   }>;
+  /** The models the user hid, each with how many shown models precede it. */
+  Hidden?: Array<IProviderOption["Models"][number] & { Position: number }>;
 }
 
 export interface IModelFavorite {
@@ -242,7 +246,7 @@ export type IProjectCommand =
   | { Kind: "archive" }
   | { Kind: "unarchive" }
   | { Kind: "rename"; Title: string }
-  | { Kind: "delete"; Force?: boolean }
+  | { Kind: "delete"; Force?: boolean; ExpectedThreadIds?: string[]; SnapshotSequence?: number }
   | { Kind: "scripts"; Scripts: ProjectScript[] };
 
 interface IProjectCommandEffect extends IEffect {
@@ -287,10 +291,24 @@ export const browseFoldersEffect = defineEffect<IBrowseFoldersEffect, IFolderLis
   "browseFolders",
 );
 
+interface IFileKindsEffect extends IEffect {
+  Type: "fileKinds";
+  EnvironmentId: string;
+  /** Absolute host paths, or `~/` ones. */
+  Paths: string[];
+}
+
+/** Each path's kind, in order: null when it's missing or unreadable. */
+export const fileKindsEffect = defineEffect<
+  IFileKindsEffect,
+  Array<"file" | "directory" | "other" | null>
+>("fileKinds");
+
 interface ISearchThreadsEffect extends IEffect {
   Type: "searchThreads";
   EnvironmentId: string;
   Query: string;
+  ProjectIds?: string[];
 }
 
 export const searchThreadsEffect = defineEffect<
@@ -412,6 +430,8 @@ export interface IAssetUrl {
   Size?: { Width: number; Height: number };
   /** The file's content revision, from servers that report one. */
   FileRevision?: string;
+  /** Signed for an MCP app resource that names its document. */
+  McpAppDocumentProof?: string;
 }
 
 export const assetUrlEffect = defineEffect<IAssetUrlEffect, IAssetUrl>("assetUrl");
@@ -441,9 +461,7 @@ interface IAssetTextEffect extends IEffect {
 }
 
 /** The first megabyte of a signed asset, as text. */
-export const assetTextEffect = defineEffect<IAssetTextEffect, { Text: string; Truncated: boolean }>(
-  "assetText",
-);
+export const assetTextEffect = defineEffect<IAssetTextEffect, IPreviewText>("assetText");
 
 interface IQueueCommandEffect extends IEffect, IQueueCommand {
   Type: "queueCommand";

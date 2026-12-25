@@ -22,7 +22,7 @@ import { CommandPalette } from "./CommandPalette";
 import { Composer, COMPOSER_LANE, FileDropSection } from "./Composer";
 import { TOGGLE_DICTATION_EVENT, typeIntoComposer } from "./composerFocus";
 import {
-  pasteTextToFocusComposer,
+  pasteToFocusComposer,
   shouldRedirectInputToComposer,
   shouldTypeToFocusComposer,
 } from "./composerFocusRedirect";
@@ -234,11 +234,12 @@ const EnvironmentView = Environment.provider(() => {
   };
   const onPaste = (event: ClipboardEvent) => {
     if (composerCovered()) return;
-    const text = pasteTextToFocusComposer(event);
-    if (text === null) return;
+    const data = pasteToFocusComposer(event);
+    if (data === null) return;
     const bypass = event.timeStamp <= pasteAsTextUntil;
     pasteAsTextUntil = 0;
-    if (!typeIntoComposer({ Text: text, Paste: true, Bypass: bypass })) return;
+    const typed = { Text: data.getData("text/plain"), Paste: true, Bypass: bypass, Data: data };
+    if (!typeIntoComposer(typed)) return;
     event.preventDefault();
     event.stopPropagation();
   };

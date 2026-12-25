@@ -40,6 +40,7 @@ import { ThreadErrorBanner } from "./ThreadErrorBanner";
 import { detailsLayout } from "./threadDetailsLayout";
 import ThreadSession, { type IThreadSession } from "./ThreadSession";
 import { type IResponseSegments, segmentResponses, startsResponse } from "./timelineLayout";
+import { childRequestKey } from "./subagents";
 import { TimelineResponse } from "./TimelineResponse";
 import { RewindDialog } from "./TimelineRows";
 import {
@@ -53,6 +54,7 @@ import {
 import { endText, isTracing, trace, traceScroll } from "./scrollTrace";
 import { checklistRows, TurnStatus, useChecklist } from "./TurnStatus";
 import { Button } from "./ui/Button";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/Empty";
 import { BREADCRUMB, CRUMB_MUTED, CRUMB_SEPARATOR, CRUMB_TITLE, PageHeader } from "./ui/PageHeader";
 import { SheetBackdrop, sheetPopupVariants } from "./ui/Sheet";
 import { createMediaQuery, enterPanel, PANEL_SHEET_QUERY } from "./viewport";
@@ -242,6 +244,11 @@ const ThreadConversation = ThreadSession.provider<{
     return status.State === "ended" ? status.Reason : null;
   };
   const turnState = useTurnState();
+  const environment = Environment.use();
+  const requestKey = createMemo(() =>
+    childRequestKey(Object.values(environment.state.Replica.Shell.Threads), thread.state.ThreadId),
+  );
+  const agentRequests = createMemo(() => new Set(requestKey().split("\n").filter(Boolean)));
   const checklist = useChecklist(() => turnState() !== null);
   const readOnly = () => {
     const kind = sideThreadKindOf(thread.state.Thread);
@@ -810,6 +817,7 @@ const ThreadConversation = ThreadSession.provider<{
                   <TimelineResponse
                     ids={responses()?.Segments[start] ?? []}
                     latest={start === lastStart()}
+                    agentRequests={agentRequests()}
                   />
                 </div>
               )}
@@ -819,6 +827,16 @@ const ThreadConversation = ThreadSession.provider<{
                 {(id) => <PendingApproval state={thread.state.RuntimeRequests[id]!} />}
               </For>
             </div>
+            <Show when={thread.threadLoadError()}>
+              {(error) => (
+                <Empty class="py-12">
+                  <EmptyHeader>
+                    <EmptyTitle>Could not load this thread</EmptyTitle>
+                    <EmptyDescription>{error()}</EmptyDescription>
+                  </EmptyHeader>
+                </Empty>
+              )}
+            </Show>
             <Show when={thread.state.Thread !== null && thread.state.Timeline.length === 0}>
               <p class="py-12 text-center text-sm text-muted-foreground">
                 Send a message to start the conversation.

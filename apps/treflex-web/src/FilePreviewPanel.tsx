@@ -3,7 +3,7 @@ import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments"
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
-import { fileBasename, isHostPath, workspaceRelativeFilePath } from "@t3tools/shared/path";
+import { fileBasename, isHostPath } from "@t3tools/shared/path";
 import type { JSX } from "@solidjs/web";
 import {
   createEffect,
@@ -24,12 +24,18 @@ import type { IFilePanel, IFileRead, IFileSource } from "./FilePanel";
 import {
   attachmentCopyLabel,
   attachmentNeedsText,
+  browserCanPlayAudio,
   fileBreadcrumbs,
+  offersWordWrap,
   isMarkdownPreviewFile,
+  type IUnsupportedText,
   type IWorkspaceMediaKind,
   markdownBaseDir,
+  noPreviewHint,
   readErrorMessage,
   renderedToggleLabel,
+  shownImage,
+  workspaceMediaResource,
   followRevision,
   type IPlaybackSource,
   playerErrorFails,
@@ -67,6 +73,7 @@ import { PanelHeader } from "./RightPanel";
 import ThreadSession from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { Presence } from "./ui/Presence";
+import { cancelDetachedMedia } from "./previewDom";
 import { cleanupRef } from "./ui/cleanupRef";
 import { ScrollArea } from "./ui/ScrollArea";
 import { Spinner } from "./ui/Spinner";
@@ -85,8 +92,6 @@ const NOTICE =
 const CRUMB_SEPARATOR = "mx-1 size-3.5 shrink-0 text-muted-foreground/60";
 const CENTERED = "flex min-h-0 flex-1 items-center justify-center text-muted-foreground";
 const COPIED_MS = 2_000;
-// decodeFilePreviewText's refusal in @t3tools/shared/filePreview, which stock's fetch of the file hits.
-const BINARY_TEXT = "This file contains binary data and cannot be shown as text.";
 const TRUNCATED_NOTICE = (bytes: number) =>
   `Preview limited to the first 1 MB of a ${bytes.toLocaleString()} byte file.`;
 
@@ -209,6 +214,7 @@ function SourceView(props: {
   revealId: number;
   revealedId: number | null;
   onRevealed: (id: number) => void;
+  positionKey: string | null;
 }) {
   const environment = Environment.use();
   return (
@@ -217,6 +223,7 @@ function SourceView(props: {
       text={props.text}
       wrap={props.wrap}
       scheme={environment.colorScheme()}
+      positionKey={props.positionKey}
       revealLine={props.revealLine}
       revealId={props.revealId}
       revealedId={props.revealedId}
@@ -304,6 +311,7 @@ function PreviewImage(props: { src: string; name: string; onError: () => void })
             onClick={() => setExpanded(true)}
           >
             <img
+              ref={cleanupRef((image: HTMLImageElement) => () => cancelDetachedMedia(image))}
               src={props.src}
               alt={props.name}
               class="block max-w-none"
@@ -338,25 +346,21 @@ function PreviewImage(props: { src: string; name: string; onError: () => void })
 
 type IMediaKind = IWorkspaceMediaKind;
 
-function useSignedMedia(resource: AssetResource, kind: IMediaKind, revision: () => number) {
+function useSignedMedia(resource: AssetResource, revision: () => number) {
   const media = useMediaUrl(resource);
-  // Follows WorkspaceVideoPreview and WorkspaceAudioPreview, which sign the URL again on each
-  // workspace change.
+  // Follows WorkspaceImagePreview, WorkspaceVideoPreview and WorkspaceAudioPreview, which sign the
+  // URL again on each workspace change.
   createEffect(
     revision,
     () => {
-      if (kind !== "image") void media.reload();
+      void media.reload();
     },
     { defer: true },
   );
   const latest = () =>
     media.state.Url === null
       ? null
-      : revisionedUrl(
-          media.state.Url,
-          kind === "image" ? null : media.state.FileRevision,
-          revision(),
-        );
+      : revisionedUrl(media.state.Url, media.state.FileRevision, revision());
   const revisionKey = () =>
     media.state.FileRevision ?? (revision() === 0 ? null : String(revision()));
   return { media, latest, revisionKey };
@@ -366,11 +370,14 @@ function useSignedMedia(resource: AssetResource, kind: IMediaKind, revision: () 
 function SignedImage(props: { resource: AssetResource; name: string; revision: number }) {
   const { media, latest } = useSignedMedia(
     untrack(() => props.resource),
-    "image",
     () => props.revision,
   );
+  const [shown] = createSignal<IPlaybackSource | null>((held) =>
+    shownImage(held ?? null, latest(), media.state.FileRevision),
+  );
+  const src = () => shown()?.Src ?? null;
   const [erroredSrc, setErroredSrc] = createSignal<string | null>(null);
-  const failed = () => media.state.Failed || (latest() !== null && erroredSrc() === latest());
+  const failed = () => media.state.Failed || (src() !== null && erroredSrc() === src());
   return (
     <Show
       when={!failed()}
@@ -384,10 +391,10 @@ function SignedImage(props: { resource: AssetResource; name: string; revision: n
         />
       }
     >
-      <Show when={latest()} keyed fallback={<SurfaceLoading />}>
-        {(src) => (
+      <Show when={src()} keyed fallback={<SurfaceLoading />}>
+        {(shownSrc) => (
           <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <PreviewImage src={src} name={props.name} onError={media.failed} />
+            <PreviewImage src={shownSrc} name={props.name} onError={media.failed} />
           </div>
         )}
       </Show>
@@ -400,7 +407,6 @@ function SignedImage(props: { resource: AssetResource; name: string; revision: n
 function SignedVideo(props: { resource: AssetResource; name: string; revision: number }) {
   const { media, latest, revisionKey } = useSignedMedia(
     untrack(() => props.resource),
-    "video",
     () => props.revision,
   );
   const [playing, setPlaying] = createSignal(false);
@@ -472,6 +478,7 @@ function SignedVideo(props: { resource: AssetResource; name: string; revision: n
             <Show when={mount()} keyed>
               {(_attempt) => (
                 <video
+                  ref={cleanupRef((video: HTMLVideoElement) => () => cancelDetachedMedia(video))}
                   src={src()!}
                   aria-label={props.name || "Video preview"}
                   controls
@@ -510,7 +517,6 @@ function SignedVideo(props: { resource: AssetResource; name: string; revision: n
 function SignedAudio(props: { resource: AssetResource; name: string; revision: number }) {
   const { media, latest, revisionKey } = useSignedMedia(
     untrack(() => props.resource),
-    "audio",
     () => props.revision,
   );
   const [playing, setPlaying] = createSignal(false);
@@ -542,6 +548,7 @@ function SignedAudio(props: { resource: AssetResource; name: string; revision: n
       <Show when={src() !== null} fallback={<SurfaceLoading />}>
         <div class="flex min-h-0 flex-1 items-center justify-center p-6">
           <audio
+            ref={cleanupRef((audio: HTMLAudioElement) => () => cancelDetachedMedia(audio))}
             class="w-full max-w-xl"
             src={src()!}
             aria-label={props.name}
@@ -638,18 +645,12 @@ function SaveAction(props: { resource: AssetResource; name: string }) {
   );
 }
 
-function NoPreview(props: { name: string }) {
-  const extension = () => {
-    const dot = props.name.lastIndexOf(".");
-    return dot < 0 ? "" : props.name.slice(dot + 1);
-  };
+function NoPreview(props: { name: string; unsupported: IUnsupportedText | null }) {
   return (
     <div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 px-6 text-center">
       <p class="text-sm font-medium">No preview for this file</p>
       <p class="max-w-sm text-xs leading-relaxed text-muted-foreground">
-        {extension()
-          ? `Save it to open in an app that supports ${extension()} files.`
-          : "Save it to open in an app that supports this format files."}
+        {noPreviewHint(props.name, props.unsupported)}
       </p>
     </div>
   );
@@ -670,6 +671,8 @@ function AttachmentView(props: {
   const needsText = () => attachmentNeedsText(kind());
   const text = () => (props.read?.Kind === "attachment" ? props.read : null);
   const failure = () => (needsText() && props.read?.Kind === "failed" ? props.read.Message : null);
+  const unsupported = () =>
+    needsText() && props.read?.Kind === "unsupported" ? props.read.Code : null;
   const [rendered, setRendered] = createSignal(true);
   const [wrapOverride, setWrapOverride] = createSignal<boolean | null>(null);
   const wrap = () => wrapOverride() ?? environment.wordWrap();
@@ -678,8 +681,11 @@ function AttachmentView(props: {
     props.resource._tag === "attachment"
       ? { ...props.resource, disposition: "attachment" }
       : props.resource;
-  const media = (): IMediaKind | null =>
-    kind() === "image" || kind() === "video" || kind() === "audio" ? (kind() as IMediaKind) : null;
+  const media = (): IMediaKind | null => {
+    const shown = kind();
+    if (shown === "audio") return browserCanPlayAudio(props) ? shown : null;
+    return shown === "image" || shown === "video" ? shown : null;
+  };
   return (
     <div class="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
       <div class={SUBHEADER} data-surface-subheader>
@@ -729,11 +735,11 @@ function AttachmentView(props: {
             : "Preview limited to the first 1 MB. Save the file to read it in full."}
         </div>
       </Show>
-      <Switch fallback={<NoPreview name={props.name} />}>
+      <Switch fallback={<NoPreview name={props.name} unsupported={unsupported()} />}>
         <Match when={failure()}>
           {(message) => <SurfaceFailure message={message()} onRetry={props.onRetry} />}
         </Match>
-        <Match when={needsText() && text() === null}>
+        <Match when={needsText() && text() === null && unsupported() === null}>
           <SurfaceLoading />
         </Match>
         <Match when={text()}>
@@ -749,6 +755,7 @@ function AttachmentView(props: {
                   revealId={0}
                   revealedId={0}
                   onRevealed={() => undefined}
+                  positionKey={null}
                 />
               }
             >
@@ -820,6 +827,7 @@ function WorkspaceFile(props: {
   const path = () => props.source.Path;
   const absolute = () => resolvePathLinkTarget(path(), props.source.Cwd);
   const mediaKind = () => workspaceMediaKind(path());
+  const playable = () => mediaKind() !== "audio" || browserCanPlayAudio({ name: path() });
   const hostFile = () => isHostPath(path());
   const read = () => props.panel.Read;
   const text = () => {
@@ -834,7 +842,10 @@ function WorkspaceFile(props: {
     const held = read();
     return held?.Kind === "failed" ? held.Message : null;
   };
-  const binary = () => readError()?.Failure === "binary_file";
+  const decoded = () => {
+    const held = read();
+    return held?.Kind === "attachment" || held?.Kind === "unsupported" ? held : null;
+  };
   const markdown = () => isMarkdownPreviewFile(path());
   const [handledReveal, setHandledReveal] = createSignal<number | null>(null);
   const [revealedId, setRevealedId] = createSignal<number | null>(null);
@@ -850,17 +861,11 @@ function WorkspaceFile(props: {
     const next = !rendered();
     void environment.setPreferences({ RenderMarkdown: next });
     setHandledReveal(next ? props.panel.RevealId : null);
+    if (next) void session.settleFileReveal(props.panel.RevealId);
   };
   const threadId = () => ThreadId.make(thread.state.ThreadId);
-  // The server signs `workspace-file` only below the workspace root.
-  const mediaResource = (kind: IMediaKind): AssetResource => ({
-    _tag:
-      kind === "image" && workspaceRelativeFilePath(absolute(), props.source.Cwd) !== null
-        ? "workspace-file"
-        : "media-file",
-    threadId: threadId(),
-    path: absolute(),
-  });
+  const mediaResource = (kind: IMediaKind): AssetResource =>
+    workspaceMediaResource(kind, thread.state.ThreadId, absolute(), props.source.Cwd);
   return (
     <div class="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
       <div class={SUBHEADER} data-surface-subheader>
@@ -876,7 +881,13 @@ function WorkspaceFile(props: {
             </Show>
           </SurfaceAction>
         </Show>
-        <Show when={text() !== null && !markdownRendered()}>
+        <Show
+          when={offersWordWrap({
+            text: text() !== null,
+            media: mediaKind() !== null,
+            rendered: markdownRendered(),
+          })}
+        >
           <SurfaceAction
             label={wrap() ? "Disable word wrap" : "Enable word wrap"}
             pressed={wrap()}
@@ -893,7 +904,7 @@ function WorkspaceFile(props: {
         <div class={NOTICE}>{TRUNCATED_NOTICE(text()!.ByteLength)}</div>
       </Show>
       <Switch>
-        <Match when={mediaKind()} keyed>
+        <Match when={playable() && mediaKind()} keyed>
           {(kind) => (
             <SignedMedia
               kind={kind}
@@ -903,7 +914,7 @@ function WorkspaceFile(props: {
             />
           )}
         </Match>
-        <Match when={binary()}>
+        <Match when={!playable() || decoded()}>
           <AttachmentView
             name={fileBasename(path()) || path()}
             mimeType="application/octet-stream"
@@ -915,7 +926,7 @@ function WorkspaceFile(props: {
               path: absolute(),
               disposition: "attachment",
             }}
-            read={{ Kind: "failed", Message: BINARY_TEXT }}
+            read={decoded()}
             onRetry={() => void session.reloadFile()}
           />
         </Match>
@@ -965,6 +976,12 @@ function WorkspaceFile(props: {
                   revealId={props.panel.RevealId}
                   revealedId={revealedId()}
                   onRevealed={setRevealedId}
+                  positionKey={JSON.stringify([
+                    props.panel.EnvironmentId,
+                    thread.state.ThreadId,
+                    props.source.Cwd,
+                    path(),
+                  ])}
                 />
               }
             >

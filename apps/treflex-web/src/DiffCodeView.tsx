@@ -5,6 +5,7 @@ import { THEME_NAMES } from "./codeHighlighter";
 import { DIFF_VIEW_UNSAFE_CSS, fileDiffPath, fnv1a32, type IFileDiffEntry } from "./diffRendering";
 import { acquireDiffWorkers, followScheme } from "./diffWorkers";
 import { createFileJump } from "./fileJump";
+import { noteLongLines } from "./previewDom";
 import { buttonVariants } from "./ui/Button";
 
 // Follows StyledDiffCodeView and AnnotatableCodeView in apps/web/src/components/diffs, and the
@@ -18,6 +19,7 @@ export interface IShownFile {
 }
 
 const CANCELS_JUMP = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+const DIFF_LINE_KINDS = { "change-deletion": "Removed", "change-addition": "Added" };
 
 const COLLAPSE_BUTTON = buttonVariants({ variant: "ghost", size: "icon-micro", class: "-ms-0.5" });
 const CHEVRON = { right: "m9 18 6-6-6-6", down: "m6 9 6 6 6-6" };
@@ -119,6 +121,9 @@ export default function DiffCodeView(props: {
       paddingBottom: 8,
     },
     layout: { paddingTop: 0, paddingBottom: 0, gap: 0 },
+    onPostRender: (node, _instance, phase) => {
+      if (phase !== "unmount") noteLongLines(node, DIFF_LINE_KINDS);
+    },
     renderHeaderPrefix: (_fileDiff, context) =>
       context.item.type === "diff"
         ? collapseButton(

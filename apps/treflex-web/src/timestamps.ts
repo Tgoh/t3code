@@ -1,3 +1,4 @@
+import { snoozeWakeLabel } from "@t3tools/client-runtime/state/thread-settled";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 
 export type ITimestampFormat = TimestampFormat;
@@ -103,9 +104,5 @@ export function relativeTimeAgo(iso: string, now: number): string {
   return elapsed === "now" ? "just now" : `${elapsed} ago`;
 }
 
-export function timeUntil(iso: string, now: number): string {
-  const minutes = Math.ceil(Math.max(0, Date.parse(iso) - now) / MINUTE);
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.ceil(minutes / 60);
-  return hours < 24 ? `${hours}h` : `${Math.ceil(hours / 24)}d`;
-}
+export const timeUntil = (iso: string, now: number): string =>
+  snoozeWakeLabel(iso, { now: new Date(now).toISOString() });

@@ -33,14 +33,20 @@ export function serverError(error: unknown): ServerError {
   throw error;
 }
 
+const UNANSWERED = "The connection dropped before the server answered. Try again.";
+
+/** A failure after which the server may still have run the command. */
+export const unansweredFailure = () => serverFailure(UNANSWERED);
+
+export const isUnanswered = (error: unknown) =>
+  isServerError(error) && error.message === UNANSWERED;
+
 /**
  * A typed failure is the server's answer, and so is an interrupt: one the action asked for never
  * reaches it, so this one is a dropped connection. A defect is thrown as it is.
  */
 export function thrownOf(cause: Cause.Cause<unknown>): unknown {
-  if (Cause.hasInterruptsOnly(cause)) {
-    return serverFailure("The connection dropped before the server answered. Try again.");
-  }
+  if (Cause.hasInterruptsOnly(cause)) return unansweredFailure();
   const squashed = Cause.squash(cause);
   if (Cause.hasDies(cause) || !Cause.hasFails(cause)) return squashed;
   return serverFailure(gitCommandErrorDetail(squashed) ?? errorText(squashed), { cause: squashed });

@@ -34,7 +34,9 @@ import { pageTheme } from "./HtmlRender";
 import { Minimize2 } from "./icons";
 import { type IMcpAppRequest, mcpAppEffect, turnItemEffect } from "./Infrastructure/commandEffects";
 import { serverError } from "./Infrastructure/serverError";
+import { randomId } from "./Infrastructure/randomId";
 import { EMPTY_MEDIA_URL, type IMediaUrl, loadMediaUrl } from "./markdownImage";
+import { attachMcpAppDocumentLink } from "./mcpAppDocumentLink";
 import OpenThread from "./OpenThread";
 import ThreadSession from "./ThreadSession";
 import {
@@ -48,6 +50,7 @@ import {
 } from "./ui/AlertDialog";
 import { Button } from "./ui/Button";
 import { Presence } from "./ui/Presence";
+import { threadLinkTarget } from "./userMessage";
 
 // The version stock reports when its build sets none.
 const HOST_VERSION = "0.0.0";
@@ -55,8 +58,6 @@ const HOST_VERSION = "0.0.0";
 // Stock's box and frame classes, resolved per mode since there's no tailwind-merge here.
 const INLINE_BOX =
   "block! static! size-full overflow-hidden m-0 border-0 bg-transparent p-0 text-inherit";
-const INLINE_BORDERED_BOX =
-  "block! static! size-full overflow-hidden m-0 rounded-lg border border-border bg-transparent p-0 text-inherit";
 const FULLSCREEN_BOX =
   "fixed inset-0 m-0 flex h-dvh max-h-none w-dvw max-w-none flex-col overflow-hidden border-0 bg-background p-0";
 const INLINE_FRAME = "block h-full w-full border-0";
@@ -66,6 +67,11 @@ const FULLSCREEN_FRAME = "block min-h-0 w-full flex-1 border-0";
 interface IMcpApp extends IMediaUrl {
   ToolCall: { Arguments: unknown; Result: McpAppCallToolResult | undefined } | null;
   ToolDefinition: unknown;
+}
+
+interface IAppDocument {
+  Src: string;
+  Proof: string;
 }
 
 interface IAppTarget {
@@ -181,15 +187,17 @@ export function McpAppFrame(props: {
     ToolCall: null,
     ToolDefinition: undefined,
   }));
-  const resource = {
-    _tag: "attachment" as const,
-    attachmentId: app.attachmentId,
-    fileName: mcpAppFileName(app),
-    mimeType: "text/html",
-    disposition: "inline" as const,
-    renderIntent: "mcp-app" as const,
-  };
-  const mint = () => local.dispatch(loadMediaUrl, environment.state.EnvironmentId, resource);
+  // Each opened document gets its own id, so the bridge answers only the document signed for it.
+  const mint = () =>
+    local.dispatch(loadMediaUrl, environment.state.EnvironmentId, {
+      _tag: "attachment",
+      attachmentId: app.attachmentId,
+      fileName: mcpAppFileName(app),
+      mimeType: "text/html",
+      disposition: "inline",
+      renderIntent: "mcp-app",
+      mcpAppDocumentId: randomId(),
+    });
   onSettled(() => {
     void mint();
     void local.dispatch(loadAppContext, target(), app.tool);
@@ -200,6 +208,7 @@ export function McpAppFrame(props: {
   const [width, setWidth] = createSignal(0);
   const [height, setHeight] = createSignal(MCP_APP_DEFAULT_HEIGHT);
   const [navigatedAway, setNavigatedAway] = createSignal(false);
+  const [bridgeMissing, setBridgeMissing] = createSignal(false);
   const [displayMode, setDisplayMode] = createSignal<McpAppDisplayMode>("inline");
   const [closed, setClosed] = createSignal(false);
   const [generation, setGeneration] = createSignal(0);
@@ -209,20 +218,20 @@ export function McpAppFrame(props: {
   const [host, setHost] = createSignal<McpAppHost | null>(null);
 
   // The frame keeps its first URL for each document, since a new one would reload the app.
-  const page = createMemo<{ Generation: number; Src: string | null }>(
-    (held = { Generation: 0, Src: null }) => {
+  const page = createMemo<{ Generation: number; Document: IAppDocument | null }>(
+    (held = { Generation: 0, Document: null }) => {
       const current = generation();
-      if (held.Generation === current && held.Src !== null) return held;
+      if (held.Generation === current && held.Document !== null) return held;
       // A failed mint leaves the previous, possibly expired, URL in place.
       const url = local.state.Failed ? null : local.state.Url;
-      if (url === null) return { Generation: current, Src: null };
+      const proof = local.state.McpAppDocumentProof;
+      if (url === null || proof === null) return { Generation: current, Document: null };
       // The app paints before `ui/initialize`, so it reads the first scheme from its URL.
       const absolute = new URL(url, location.href);
       absolute.searchParams.set(MCP_APP_COLOR_SCHEME_PARAM, untrack(theme).appearance);
-      return { Generation: current, Src: absolute.toString() };
+      return { Generation: current, Document: { Src: absolute.toString(), Proof: proof } };
     },
   );
-  const src = () => page().Src;
 
   // An approval goes inline so it stays above the app.
   createEffect(awaitingUser, (waiting) => {
@@ -277,26 +286,32 @@ export function McpAppFrame(props: {
   });
 
   // The host belongs to this frame element, which a reopened document replaces.
-  const attachFrame = () => {
+  const attachFrame = (proof: string) => {
     let detach: (() => void) | undefined;
     onCleanup(() => detach?.());
     return (element: HTMLIFrameElement) => {
       setFrame(element);
-      // Navigation keeps the frame's window, so a second load is refused: the new page could pose
-      // as the app.
-      let loads = 0;
-      element.addEventListener("load", () => {
-        loads += 1;
-        if (loads > 1) {
+      let current = true;
+      // A reply that lands after the document went away must not act for it.
+      const requireCurrentDocument = () => {
+        if (!current) throw refuse("The app document was closed.");
+      };
+      const documentLink = attachMcpAppDocumentLink(
+        element,
+        proof,
+        (data) => made.receive(data),
+        (reason) => {
+          current = false;
           made.dispose();
-          setNavigatedAway(true);
-        }
-      });
+          if (reason === "missing") setBridgeMissing(true);
+          else setNavigatedAway(true);
+          setDisplayMode("inline");
+        },
+      );
       const made = makeMcpAppHost({
         app,
         hostVersion: HOST_VERSION,
-        // Opaque origins need "*"; the window reference keeps delivery to this frame.
-        post: (message) => element.contentWindow?.postMessage(message, "*"),
+        post: documentLink.post,
         hostContext: () => untrack(hostContext),
         callTool: async ({ name, arguments: args }) => {
           const info = (await request({ Kind: "toolInfo", Name: name })) as {
@@ -304,6 +319,7 @@ export function McpAppFrame(props: {
             readOnly: boolean;
             title?: string;
           };
+          requireCurrentDocument();
           if (!info.callable) throw refuse("This app cannot call that tool.");
           if (!info.readOnly) {
             const approved = await ask(
@@ -311,6 +327,7 @@ export function McpAppFrame(props: {
             );
             if (!approved) throw refuse("Declined by the user.");
           }
+          requireCurrentDocument();
           return (await request({
             Kind: "callTool",
             Name: name,
@@ -322,11 +339,22 @@ export function McpAppFrame(props: {
           if (document.activeElement !== element || !navigator.userActivation?.isActive) {
             throw refuse("Links open only from a click in the app.");
           }
+          const link = threadLinkTarget(
+            url,
+            null,
+            environment.state.EnvironmentId,
+            (threadId) => environment.state.Replica.Shell.Threads[threadId]?.title,
+          );
+          if (link !== null && "Ref" in link) {
+            void environment.openThreadLink(link.Ref.threadId);
+            return;
+          }
           window.open(url, "_blank", "noopener,noreferrer");
         },
         sendMessage: async (text) => {
           const approved = await ask(`Send this message from ${app.server}?\n${text}`);
           if (!approved) throw refuse("Declined by the user.");
+          requireCurrentDocument();
           const failed = await session.sendAppMessage(text);
           if (failed) throw refuse(failed);
         },
@@ -363,6 +391,7 @@ export function McpAppFrame(props: {
             throw refuse("Declined by the user.");
           }
           for (const file of files) {
+            requireCurrentDocument();
             let bytes: Uint8Array | undefined;
             let mimeType = file.mimeType ?? "application/octet-stream";
             if (file._tag === "embedded") {
@@ -380,6 +409,7 @@ export function McpAppFrame(props: {
             if (bytes.byteLength > MAX_DOWNLOAD_BYTES) {
               throw refuse(`${file.name} is too large to save.`);
             }
+            requireCurrentDocument();
             saveBlob(new Blob([bytes.slice()], { type: mimeType }), file.name);
           }
         },
@@ -400,14 +430,11 @@ export function McpAppFrame(props: {
         },
       });
       setHost(made);
-      const receive = (event: MessageEvent) => {
-        if (event.source !== null && event.source === element.contentWindow)
-          made.receive(event.data);
-      };
-      window.addEventListener("message", receive);
       detach = () => {
-        window.removeEventListener("message", receive);
+        current = false;
         void made.teardown();
+        made.dispose();
+        documentLink.dispose();
         if (untrack(host) === made) setHost(null);
         if (untrack(frame) === element) setFrame(undefined);
       };
@@ -430,7 +457,7 @@ export function McpAppFrame(props: {
   createEffect(
     () => {
       const call = local.state.ToolCall;
-      src();
+      page();
       if (call === null) return null;
       return {
         host: host(),
@@ -476,105 +503,124 @@ export function McpAppFrame(props: {
     };
   };
   const fullscreen = () => displayMode() === "fullscreen";
+  // Only a server that binds the app to its document gets a bridge; without one the app can't run.
+  const unsupported = () =>
+    bridgeMissing() ||
+    (page().Document === null &&
+      local.state.Url !== null &&
+      !local.state.Failed &&
+      local.state.McpAppDocumentProof === null);
 
   return (
     <>
       <Show
-        when={!closed()}
+        when={!unsupported()}
         fallback={
-          <div class="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-muted-foreground text-xs">
-            <span>The {app.server} app was closed</span>
-            <Button
-              size="xs"
-              variant="ghost"
-              onClick={async () => {
-                // Signs the document again first, so the reopened frame never loads an expired URL.
-                await mint();
-                setGeneration((value) => value + 1);
-                setNavigatedAway(false);
-                setClosed(false);
-              }}
-            >
-              Show app
-            </Button>
-          </div>
+          <p class="rounded-lg border border-border px-3 py-2 text-muted-foreground text-xs">
+            The {app.server} app needs a newer T3 Code server on this environment. Update the server
+            to use it.
+          </p>
         }
       >
-        {/* Keeps the inline height during full screen, so the timeline doesn't jump. */}
-        <div style={{ height: `${height()}px` }}>
-          <div
-            ref={attachBox()}
-            // Keeps the frame's parent, which would reload it; the top layer escapes the timeline.
-            popover={fullscreenSupported ? "auto" : undefined}
-            onToggle={(event) => {
-              if ((event as ToggleEvent).newState === "closed") setDisplayMode("inline");
-            }}
-            onFocusOut={(event) => {
-              const next = event.relatedTarget;
-              if (fullscreen() && next instanceof Node && !event.currentTarget.contains(next)) {
-                setDisplayMode("inline");
-              }
-            }}
-            data-mcp-app-fullscreen={fullscreen() ? "" : undefined}
-            class={
-              fullscreen()
-                ? FULLSCREEN_BOX
-                : app.prefersBorder === true
-                  ? INLINE_BORDERED_BOX
-                  : INLINE_BOX
-            }
-          >
-            <Show when={fullscreen()}>
-              <div
-                ref={attachFullscreenChrome()}
-                class="flex h-10 shrink-0 items-center justify-between border-border border-b px-3 text-sm"
+        <Show
+          when={!closed()}
+          fallback={
+            <div class="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-muted-foreground text-xs">
+              <span>The {app.server} app was closed</span>
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={async () => {
+                  // Signs the document again first, so the reopened frame never loads an expired URL.
+                  await mint();
+                  setGeneration((value) => value + 1);
+                  setNavigatedAway(false);
+                  setClosed(false);
+                }}
               >
-                <span class="truncate">{app.server}</span>
-                <Button
-                  aria-label="Exit full screen"
-                  size="icon-sm"
-                  variant="ghost"
-                  onClick={() => setDisplayMode("inline")}
-                >
-                  <Minimize2 class="size-4" />
-                </Button>
-              </div>
-            </Show>
-            <Show
-              when={!navigatedAway()}
-              fallback={
-                <p class="flex size-full items-center justify-center text-muted-foreground text-xs">
-                  The {app.server} app left its page and was stopped
-                </p>
-              }
+                Show app
+              </Button>
+            </div>
+          }
+        >
+          {/* Keeps the inline height during full screen, so the timeline doesn't jump. */}
+          <div
+            // Content-box keeps the frame at the height the app reported, outside the border.
+            class={
+              app.prefersBorder === true
+                ? "box-content overflow-hidden rounded-lg border border-border"
+                : undefined
+            }
+            style={{ height: `${height()}px` }}
+          >
+            <div
+              ref={attachBox()}
+              // Keeps the frame's parent, which would reload it; the top layer escapes the timeline.
+              popover={fullscreenSupported ? "auto" : undefined}
+              onToggle={(event) => {
+                if ((event as ToggleEvent).newState === "closed") setDisplayMode("inline");
+              }}
+              onFocusOut={(event) => {
+                const next = event.relatedTarget;
+                if (fullscreen() && next instanceof Node && !event.currentTarget.contains(next)) {
+                  setDisplayMode("inline");
+                }
+              }}
+              data-mcp-app-fullscreen={fullscreen() ? "" : undefined}
+              class={fullscreen() ? FULLSCREEN_BOX : INLINE_BOX}
             >
+              <Show when={fullscreen()}>
+                <div
+                  ref={attachFullscreenChrome()}
+                  class="flex h-10 shrink-0 items-center justify-between border-border border-b px-3 text-sm"
+                >
+                  <span class="truncate">{app.server}</span>
+                  <Button
+                    aria-label="Exit full screen"
+                    size="icon-sm"
+                    variant="ghost"
+                    onClick={() => setDisplayMode("inline")}
+                  >
+                    <Minimize2 class="size-4" />
+                  </Button>
+                </div>
+              </Show>
               <Show
-                when={src()}
-                keyed
+                when={!navigatedAway()}
                 fallback={
-                  <Show when={local.state.Failed}>
-                    <p class="flex size-full items-center justify-center text-muted-foreground text-xs">
-                      Unable to load the {app.server} app
-                    </p>
-                  </Show>
+                  <p class="flex size-full items-center justify-center text-muted-foreground text-xs">
+                    The {app.server} app left its page and was stopped
+                  </p>
                 }
               >
-                {(shown) => (
-                  <iframe
-                    ref={attachFrame()}
-                    src={shown}
-                    title={`${app.server} app`}
-                    // Leaving out allow-same-origin keeps the app out of the session.
-                    sandbox="allow-scripts allow-forms"
-                    allow={mcpAppAllowAttribute(app.permissions)}
-                    class={fullscreen() ? FULLSCREEN_FRAME : INLINE_FRAME}
-                    style={{ "color-scheme": theme().appearance }}
-                  />
-                )}
+                <Show
+                  when={page().Document}
+                  keyed
+                  fallback={
+                    <Show when={local.state.Failed}>
+                      <p class="flex size-full items-center justify-center text-muted-foreground text-xs">
+                        Unable to load the {app.server} app
+                      </p>
+                    </Show>
+                  }
+                >
+                  {(shown) => (
+                    <iframe
+                      ref={attachFrame(shown.Proof)}
+                      src={shown.Src}
+                      title={`${app.server} app`}
+                      // Leaving out allow-same-origin keeps the app out of the session.
+                      sandbox="allow-scripts allow-forms"
+                      allow={mcpAppAllowAttribute(app.permissions)}
+                      class={fullscreen() ? FULLSCREEN_FRAME : INLINE_FRAME}
+                      style={{ "color-scheme": theme().appearance }}
+                    />
+                  )}
+                </Show>
               </Show>
-            </Show>
+            </div>
           </div>
-        </div>
+        </Show>
       </Show>
       <Presence when={asking()}>
         {(held) => {

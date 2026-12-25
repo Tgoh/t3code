@@ -92,7 +92,7 @@ Add a row whenever stock logic is copied rather than imported. A `Follows …` c
 Rows follow stock's behaviour, and an upstream sync ports behaviour changes to them. These rows are ours now: their presentation has diverged on purpose, so a sync leaves stock's changes to them alone and only lists any new feature they carry:
 
 - `timelineLayout.ts`, `TimelineResponse.tsx` folds and grouping (the `entryFacts` row still follows)
-- `TurnStatus.tsx` working timer, current activity label
+- `TurnStatus.tsx` working timer, `turnActivity.ts` current activity label
 - `markdownImage.ts` `imageSizeStyle`, `Markdown.tsx` `ShownImage`, standalone images
 - `Markdown.tsx` `ShownVideo`, `ShownAudio`, `MediaViewer`, `ImageDialog.tsx` `MediaDialog`
 - `TimelineRows.tsx` `QueuedMessage` and `AttachmentFile`

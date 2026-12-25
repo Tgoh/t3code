@@ -35,10 +35,10 @@ import {
   visitThread,
 } from "@t3tools/client-runtime/operations";
 import { linkRequestFailureMessage } from "@t3tools/client-runtime/link-request";
+import { isAtomCommandOutcomeUnknown } from "@t3tools/client-runtime/state/runtime";
 // oxlint-disable-next-line t3code/no-rpc-permission-bypass -- this client has no atom command boundary (issues.md, "the command path assumes atoms"); the server authorizes a link answer
 import { request, requestGuarded, RpcPermissionGuard } from "@t3tools/client-runtime/rpc";
 import { secretRequestFailureMessage } from "@t3tools/client-runtime/secret-request";
-import { readFilePreviewResponse } from "@t3tools/client-runtime/file-preview";
 import { FILE_TEXT_PREVIEW_MAX_BYTES } from "@t3tools/shared/filePreview";
 import {
   CommandId,
@@ -64,6 +64,7 @@ import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import { AsyncResult } from "effect/reactivity";
 import { implementation } from "treflex";
 
 import {
@@ -72,6 +73,7 @@ import {
   assetTextEffect,
   assetUrlEffect,
   browseFoldersEffect,
+  fileKindsEffect,
   searchEntriesEffect,
   searchThreadsEffect,
   cloneControlEffect,
@@ -100,7 +102,8 @@ import { preferredEditor } from "../editors";
 import { connectionRuntime } from "./connection";
 import { type IWireTurnItem, wireCodec } from "./wire";
 import { errorText } from "../errorText";
-import { serverFailure, serverFetch, settle, thrownOf } from "./serverError";
+import { previewText } from "../filePreview";
+import { serverFailure, serverFetch, settle, thrownOf, unansweredFailure } from "./serverError";
 import { runCommand, sourceControl } from "./sourceControl";
 
 const runInEnvironment = <A, E>(
@@ -173,6 +176,7 @@ export const startTurnImpl = implementation(startTurnEffect, async (input) => {
     runtimeMode: input.RuntimeMode,
     interactionMode: input.InteractionMode,
     dispatchMode: input.DispatchMode,
+    ...(input.WaitForSession === undefined ? {} : { waitForSession: true }),
     ...(input.NewThread === null
       ? {}
       : {
@@ -226,12 +230,15 @@ export const forkThreadImpl = implementation(forkThreadEffect, async (input) => 
     targetThreadId: ThreadId.make(input.TargetThreadId),
     title: input.Title,
   };
-  await inEnvironment(
+  const exit = await runInEnvironment(
     input.EnvironmentId,
     input.RunId === null
       ? forkSideChat(common)
       : forkThreadFromRun({ ...common, runId: RunId.make(input.RunId) }),
   );
+  if (Exit.isSuccess(exit)) return;
+  if (isAtomCommandOutcomeUnknown(AsyncResult.failure(exit.cause))) throw unansweredFailure();
+  throw thrownOf(exit.cause);
 });
 
 export const mergeBackImpl = implementation(mergeBackEffect, async (input) => {
@@ -415,7 +422,16 @@ export const projectCommandImpl = implementation(projectCommandEffect, async (in
       return void (await run(updateProject({ ...common, title: command.Title })));
     case "delete":
       return void (await run(
-        deleteProject(command.Force === true ? { ...common, force: true } : common),
+        deleteProject({
+          ...common,
+          ...(command.Force === true ? { force: true } : {}),
+          ...(command.ExpectedThreadIds === undefined
+            ? {}
+            : { expectedThreadIds: command.ExpectedThreadIds.map((id) => ThreadId.make(id)) }),
+          ...(command.SnapshotSequence === undefined
+            ? {}
+            : { snapshotSequence: command.SnapshotSequence }),
+        }),
       ));
     case "scripts":
       return void (await run(updateProject({ ...common, scripts: command.Scripts })));
@@ -442,6 +458,9 @@ export const searchThreadsImpl = implementation(searchThreadsEffect, async (inpu
     input.EnvironmentId,
     request(ORCHESTRATION_V2_WS_METHODS.searchThreads, {
       query: input.Query.trim().slice(0, THREAD_SEARCH_QUERY_MAX_LENGTH).trim(),
+      ...(input.ProjectIds === undefined
+        ? {}
+        : { projectIds: input.ProjectIds.map((id) => ProjectId.make(id)) }),
     }),
     action?.signal,
   );
@@ -462,6 +481,15 @@ export const browseFoldersImpl = implementation(browseFoldersEffect, async (inpu
     ParentPath: listing.parentPath,
     Entries: listing.entries.map((entry) => ({ name: entry.name, fullPath: entry.fullPath })),
   };
+});
+
+export const fileKindsImpl = implementation(fileKindsEffect, async (input, action) => {
+  const result = await inEnvironment(
+    input.EnvironmentId,
+    request(WS_METHODS.filesystemGetMetadata, { paths: input.Paths }),
+    action?.signal,
+  );
+  return result.entries.map((entry) => entry?.kind ?? null);
 });
 
 export const startCloneImpl = implementation(startCloneEffect, async (input) => {
@@ -631,11 +659,12 @@ export const mcpAppImpl = implementation(mcpAppEffect, async (input, action) => 
 });
 
 export const assetUrlImpl = implementation(assetUrlEffect, async (input, action) => {
-  const { relativeUrl, expiresAt, imageDimensions, fileRevision } = await inEnvironment(
-    input.EnvironmentId,
-    request(WS_METHODS.assetsCreateUrl, { resource: input.Resource }),
-    action?.signal,
-  );
+  const { relativeUrl, expiresAt, imageDimensions, fileRevision, mcpAppDocumentProof } =
+    await inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.assetsCreateUrl, { resource: input.Resource }),
+      action?.signal,
+    );
   return {
     Url: relativeUrl,
     ExpiresAt: expiresAt,
@@ -643,6 +672,7 @@ export const assetUrlImpl = implementation(assetUrlEffect, async (input, action)
       ? {}
       : { Size: { Width: imageDimensions.width, Height: imageDimensions.height } }),
     ...(fileRevision === undefined ? {} : { FileRevision: fileRevision }),
+    ...(mcpAppDocumentProof === undefined ? {} : { McpAppDocumentProof: mcpAppDocumentProof }),
   };
 });
 
@@ -686,15 +716,18 @@ export const assetTextImpl = implementation(assetTextEffect, async (input, actio
     action?.signal,
   );
   const signal = action?.signal ?? new AbortController().signal;
-  const response = await serverFetch(relativeUrl, {
-    signal,
-    ...(input.SizeBytes > 0
-      ? { headers: { Range: `bytes=0-${FILE_TEXT_PREVIEW_MAX_BYTES}` } }
-      : {}),
-  });
   try {
-    const { text, truncated } = await readFilePreviewResponse(response, signal);
-    return { Text: text, Truncated: truncated };
+    return await previewText(
+      (isRetry) =>
+        serverFetch(relativeUrl, {
+          signal,
+          ...(input.SizeBytes > 0
+            ? { headers: { Range: `bytes=0-${FILE_TEXT_PREVIEW_MAX_BYTES}` } }
+            : {}),
+          cache: isRetry ? "reload" : "default",
+        }),
+      signal,
+    );
   } catch (error) {
     throw serverFailure(errorText(error), { cause: error });
   }

@@ -1,13 +1,15 @@
 import { CodeView, type CodeViewFileItem, type CodeViewOptions } from "@pierre/diffs";
+import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { createEffect, createSignal, onCleanup, untrack } from "solid-js";
 
 import { THEME_NAMES } from "./codeHighlighter";
 import { DIFF_SURFACE_THEME_UNSAFE_CSS, fnv1a32 } from "./diffRendering";
 import { acquireDiffWorkers, followScheme } from "./diffWorkers";
-import { clampFileLine } from "./filePreview";
+import { clampFileLine, createPositionMemory, isSelectAllKey } from "./filePreview";
+import { noteLongLines } from "./previewDom";
 
 // Follows apps/web/src/components/files/ReadOnlySourcePreview.tsx, updateFileLinkReveal and
-// useFileLineReveal in FilePreviewPanel.tsx, and FILE_LINK_REVEAL_UNSAFE_CSS in
+// useFileLineReveal's kept scroll in FilePreviewPanel.tsx, and FILE_LINK_REVEAL_UNSAFE_CSS in
 // fileSurfaceChrome.tsx.
 
 type IScheme = keyof typeof THEME_NAMES;
@@ -69,11 +71,15 @@ function markRevealedLine(node: HTMLElement, line: number | null): void {
   root.querySelector(`[data-column-number="${line}"]`)?.setAttribute(REVEAL_ATTRIBUTE, "");
 }
 
+const scrollPositions = createPositionMemory<number>();
+
 export default function FileCodeView(props: {
   name: string;
   text: string;
   wrap: boolean;
   scheme: IScheme;
+  /** Names the workspace file, so its reading position outlives the view; null forgets it. */
+  positionKey: string | null;
   revealLine: number | null;
   /** Each request to reveal `revealLine`; one equal to `revealedId` has been. */
   revealId: number;
@@ -102,16 +108,19 @@ export default function FileCodeView(props: {
     unsafeCSS: FILE_VIEW_UNSAFE_CSS,
     layout: { paddingTop: 0, paddingBottom: 0, gap: 0 },
     onPostRender: (node, _instance, phase) => {
-      if (phase !== "unmount") markRevealedLine(node, untrack(line));
+      if (phase === "unmount") return;
+      markRevealedLine(node, untrack(line));
+      noteLongLines(node);
     },
   });
   const view = new CodeView<undefined, undefined>(untrack(options), workers.pool);
-  const reveal = () => {
+  const reveal = (): boolean => {
     const target = untrack(line);
     const id = untrack(() => props.revealId);
-    if (target === null || id === untrack(() => props.revealedId)) return;
+    if (target === null || id === untrack(() => props.revealedId)) return false;
     view.scrollTo({ type: "line", id: ITEM_ID, lineNumber: target, align: "center" });
     props.onRevealed(id);
+    return true;
   };
   const [host, setHost] = createSignal<HTMLDivElement>();
   createEffect(host, (element) => {
@@ -119,8 +128,29 @@ export default function FileCodeView(props: {
     view.setup(element);
     view.setItems([untrack(item)]);
     view.render(true);
-    reveal();
+    if (reveal()) return;
+    const kept = scrollPositions.get(untrack(() => props.positionKey));
+    if (kept !== undefined) requestAnimationFrame(() => (element.scrollTop = kept));
   });
+  // Follows selectAllSource in ReadOnlySourcePreview.tsx. The view mounts only the rows on
+  // screen, so a copy after it takes the file's text rather than the selected rows'.
+  const [allSelected, setAllSelected] = createSignal(false);
+  const selectAll = (event: KeyboardEvent) => {
+    if (event.shiftKey) setAllSelected(false);
+    if (event.defaultPrevented || !isSelectAllKey(event, isMacPlatform(navigator.platform))) return;
+    event.preventDefault();
+    const element = host();
+    const root = element?.querySelector("diffs-container")?.shadowRoot;
+    const pre = root?.querySelector("pre");
+    if (!element || !pre || pre.childNodes.length === 0) return;
+    element.ownerDocument.getSelection()?.selectAllChildren(pre);
+    setAllSelected(true);
+  };
+  const copy = (event: ClipboardEvent) => {
+    if (!allSelected() || !event.clipboardData) return;
+    event.clipboardData.setData("text/plain", props.text);
+    event.preventDefault();
+  };
   createEffect(
     () => [props.wrap, props.scheme],
     () => {
@@ -152,10 +182,22 @@ export default function FileCodeView(props: {
     },
   );
   onCleanup(() => {
+    const element = host();
+    if (element)
+      scrollPositions.set(
+        untrack(() => props.positionKey),
+        element.scrollTop,
+      );
     view.cleanUp();
     workers.release();
   });
   return (
-    <div ref={setHost} class="file-preview-virtualizer min-h-0 flex-1 overflow-auto outline-none" />
+    <div
+      ref={setHost}
+      class="file-preview-virtualizer min-h-0 flex-1 overflow-auto outline-none"
+      onKeyDown={selectAll}
+      onCopy={copy}
+      onPointerDown={() => setAllSelected(false)}
+    />
   );
 }

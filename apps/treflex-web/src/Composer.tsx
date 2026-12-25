@@ -5,9 +5,9 @@ import {
   resolveComposerDispatchMode,
 } from "@t3tools/client-runtime/state/composer-dispatch";
 import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
-import { useInFlight, useResource } from "treflex-solid";
+import { useDispatch, useInFlight, useResource } from "treflex-solid";
 import type { JSX } from "@solidjs/web";
-import { createSignal, flush, For, onSettled, Show } from "solid-js";
+import { createEffect, createSignal, flush, For, onSettled, Show } from "solid-js";
 
 import {
   admitFiles,
@@ -31,6 +31,7 @@ import { composerScrollKey, type IComposerScrollKey } from "./composerScroll";
 import Dictation, { dictationBusy } from "./Dictation";
 import { DictationPill, DictationPreview, MicButton, useVoiceOffered } from "./DictationControls";
 import Environment from "./Environment";
+import { loadEarlier } from "./HistoryWindow";
 import {
   ArrowUp,
   ChevronLeft,
@@ -49,12 +50,14 @@ import { cloneSendBlock, ProjectCloneBanner, useProjectClone } from "./ProjectCl
 import { caretOnEdge, type IPromptHistoryPosition, stepPromptHistory } from "./promptHistory";
 import { advanceLabel, answerPlaceholder, type IAnswering } from "./questions";
 import { StageArt } from "./StageArt";
+import { createStopClickGuard } from "./stopClickGuard";
 import ThreadSession, {
   DEFAULT_RUNTIME_MODE,
   editFromHere,
   send as sendAction,
 } from "./ThreadSession";
 import { Button, buttonVariants } from "./ui/Button";
+import { cleanupRef } from "./ui/cleanupRef";
 import { BANNER, BANNER_TITLE } from "./ui/notice";
 import { Spinner } from "./ui/Spinner";
 import { toastManager } from "./ui/toastStore";
@@ -145,6 +148,7 @@ function SendButton(props: {
   running: boolean;
   alternate: boolean;
   followUp: ActiveTurnComposerAction;
+  canSteer: boolean;
   sending: boolean;
   held: boolean;
   disabled: boolean;
@@ -162,6 +166,7 @@ function SendButton(props: {
       running: props.running,
       alternateModifier: props.alternate,
       activeTurnDefault: props.followUp,
+      canSteer: props.canSteer,
     });
   const alternateAction = () => alternateComposerDispatchAction(props.followUp);
   const label = () =>
@@ -181,7 +186,7 @@ function SendButton(props: {
     props.blocked ??
     (props.compacts !== null
       ? `Summarize ${props.compacts} tokens of history, then send`
-      : props.running
+      : props.running && props.canSteer
         ? `Click to ${props.followUp}, ${MOD_LABEL}-click or ${MOD_LABEL}+${props.shiftAlternate ? "Shift+" : ""}Enter to ${alternateAction()}`
         : undefined);
   return (
@@ -502,6 +507,20 @@ export function Composer(props: {
   };
   const isDraft = () => held().NewThreadProjectId !== null;
   const stopping = () => session.stoppingRun();
+  const stopGuard = createStopClickGuard();
+  createEffect(
+    () => props.active === true,
+    (active) => stopGuard.settled(active),
+  );
+  const guardStopLanding = cleanupRef((toolbar: HTMLDivElement) => {
+    const swallow = (event: MouseEvent) => {
+      if (!stopGuard.swallows()) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    toolbar.addEventListener("click", swallow, true);
+    return () => toolbar.removeEventListener("click", swallow, true);
+  });
   const clone = useProjectClone(() => session.projectId());
   // A dictated send goes from the transcript's arrival, so it can't wait for images.
   const blocked = () =>
@@ -580,6 +599,7 @@ export function Composer(props: {
       running: running(),
       alternateModifier: alternate,
       activeTurnDefault: session.followUpBehavior(),
+      canSteer: session.canSteer(),
     });
     if (dictating()) {
       props.onSend?.();
@@ -659,6 +679,8 @@ export function Composer(props: {
     return false;
   };
   const [historyPosition, setHistoryPosition] = createSignal<IPromptHistoryPosition | null>(null);
+  const [loadingEarlier, setLoadingEarlier] = createSignal(false);
+  const dispatch = useDispatch();
   const onHistoryKey = (event: KeyboardEvent): boolean => {
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return false;
     if (event.shiftKey || event.altKey || event.metaKey || event.ctrlKey || event.isComposing)
@@ -669,15 +691,36 @@ export function Composer(props: {
     const direction = event.key === "ArrowUp" ? "backward" : "forward";
     if (!caretOnEdge(current, textarea.selectionStart, textarea.selectionEnd, direction))
       return false;
-    const step = stepPromptHistory({
-      Direction: direction,
-      Entries: session.promptHistory(),
-      Position: historyPosition(),
-      Current: current,
+    if (direction === "forward") setLoadingEarlier(false);
+    else if (loadingEarlier()) return true;
+    const position = historyPosition();
+    const recall = () => {
+      const step = stepPromptHistory({
+        Direction: direction,
+        Entries: session.promptHistory(),
+        Position: position,
+        Current: current,
+      });
+      if (step === null) return false;
+      setHistoryPosition(step.Position);
+      replaceDraft(step.Prompt, step.Prompt.length);
+      return true;
+    };
+    if (recall()) return true;
+    const earlier = direction === "backward" ? session.earlierPrompts() : null;
+    if (earlier === null) return false;
+    setLoadingEarlier(true);
+    void dispatch(loadEarlier, earlier).finally(() => {
+      flush();
+      if (!loadingEarlier()) return;
+      setLoadingEarlier(false);
+      if (
+        historyPosition() === position &&
+        held().Draft === current &&
+        document.activeElement === textarea
+      )
+        recall();
     });
-    if (step === null) return false;
-    setHistoryPosition(step.Position);
-    replaceDraft(step.Prompt, step.Prompt.length);
     return true;
   };
 
@@ -686,27 +729,33 @@ export function Composer(props: {
     if (data === null || answering()) return;
     const bypass = event.timeStamp <= pasteAsTextUntil();
     setPasteAsTextUntil(0);
+    if (pasteFiles(data, bypass)) {
+      event.preventDefault();
+      return;
+    }
+    const textarea = event.currentTarget;
+    const selection = { start: textarea.selectionStart, end: textarea.selectionEnd };
+    if (foldPaste(data.getData("text/plain"), bypass, selection)) event.preventDefault();
+  };
+  /** Attaches pasted files and folders, and says whether it took the paste. */
+  const pasteFiles = (data: DataTransfer, bypass: boolean): boolean => {
     const { files: pasted, folders } = splitTransferredFiles(data);
     const plainText = data.getData("text/plain");
     if (
-      folders.length > 0 ||
-      (pasted.length > 0 &&
-        shouldHandleAttachmentPaste({
+      folders.length === 0 &&
+      (pasted.length === 0 ||
+        !shouldHandleAttachmentPaste({
           files: pasted,
           plainText,
           bypassAutoAttachment: bypass,
           htmlIsOnlyImage:
             plainText.length > 0 && isImageOnlyClipboardHtml(data.getData("text/html")),
         }))
-    ) {
-      event.preventDefault();
-      intake.addFolders(folders);
-      void intake.addFiles(pasted);
-      return;
-    }
-    const textarea = event.currentTarget;
-    const selection = { start: textarea.selectionStart, end: textarea.selectionEnd };
-    if (foldPaste(plainText, bypass, selection)) event.preventDefault();
+    )
+      return false;
+    intake.addFolders(folders);
+    void intake.addFiles(pasted);
+    return true;
   };
   /** Turns a long paste into an attachment, and says whether it did instead of leaving it inline. */
   const foldPaste = (
@@ -739,6 +788,8 @@ export function Composer(props: {
     event.preventDefault();
     expand();
     const end = textarea.value.length;
+    if (typed.Data !== undefined && !answering() && pasteFiles(typed.Data, typed.Bypass)) return;
+    if (typed.Text === "") return;
     if (typed.Paste && !answering() && foldPaste(typed.Text, typed.Bypass, { start: end, end }))
       return;
     textarea.setRangeText(typed.Text, end, end, "end");
@@ -803,6 +854,7 @@ export function Composer(props: {
                   running={running()}
                   alternate={alternateHeld()}
                   followUp={session.followUpBehavior()}
+                  canSteer={session.canSteer()}
                   sending={sending()}
                   held={sendHeld()}
                   disabled={!canSend()}
@@ -1015,6 +1067,7 @@ export function Composer(props: {
           class="flex min-h-8 items-center gap-1 px-2 pt-px pb-[7px] in-data-collapsed:pt-0 in-data-collapsed:[&>:not(.model-trigger)]:hidden"
           onPointerDown={keepPromptFocus}
           onMouseDown={keepPromptFocus}
+          ref={guardStopLanding}
         >
           <Show when={!answering() && !(phone() && ownsVoice())}>
             <label
@@ -1059,13 +1112,21 @@ export function Composer(props: {
           </Show>
           <Show when={answering()}>{(question) => <AnswerActions question={question()} />}</Show>
           <Show when={props.active}>
-            <StopButton stopping={stopping()} class="ml-[5px]" onStop={() => session.stopRun()} />
+            <StopButton
+              stopping={stopping()}
+              class="ml-[5px]"
+              onStop={() => {
+                stopGuard.stopClicked();
+                session.stopRun();
+              }}
+            />
           </Show>
           <Show when={!answering() && (!props.active || canSend() || dictating() || sendHeld())}>
             <SendButton
               running={running()}
               alternate={alternateHeld()}
               followUp={session.followUpBehavior()}
+              canSteer={session.canSteer()}
               sending={sending()}
               held={sendHeld()}
               disabled={!canSend() && !(dictating() && voice().Phase !== "preparing")}

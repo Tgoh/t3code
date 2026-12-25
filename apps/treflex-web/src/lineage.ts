@@ -1,13 +1,25 @@
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
+import { promptTitle } from "@t3tools/client-runtime/state/subagentRuntime";
 import {
   deriveThreadRelationshipGraph,
   immediateThreadRelationships,
   isParentThreadRelationship,
   resolveMergeBackTargetThreadId,
+  selectLatestSubagentsByChildThread,
   threadRelationshipRowStatus,
   type ThreadRelationshipWalkRow,
 } from "@t3tools/client-runtime/state/thread-relationships";
-import { isOrchestrationV2WorkActive, type ThreadId } from "@t3tools/contracts";
+import {
+  isPreferredRemoteSubagent,
+  normalizeSubagentStatus,
+  resolveShellReconciledSubagentTiming,
+} from "@t3tools/client-runtime/state/thread-subagents";
+import {
+  isOrchestrationV2WorkActive,
+  type OrchestrationV2Subagent,
+  type ThreadId,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 
 import type { IWireProjection, IWireThreadShell } from "./Infrastructure/wire";
 
@@ -60,50 +72,67 @@ export interface ILineageInput {
   subagents: ReadonlyArray<ISubagent>;
   contextTransfers: ReadonlyArray<IWireProjection["contextTransfers"][number]>;
   shells: ReadonlyArray<IWireThreadShell>;
-  /** A settled title lookup of `Lookup`: deleted and unknown threads are absent. */
-  titles: Readonly<Record<string, string>> | null;
+  /**
+   * A settled title lookup of `Lookup`, where deleted and unknown threads are absent; "failed" when
+   * it failed, and null while it loads.
+   */
+  titles: Readonly<Record<string, string>> | "failed" | null;
 }
 
 // Follows isFinishedAgentStatus in apps/web/src/components/chat/ThreadRelationshipsControl.tsx.
 const isFinishedAgentStatus = (status: string | null | undefined) =>
   ["completed", "failed", "error", "cancelled", "interrupted", "idle"].includes(status ?? "");
 
-// Follows promptTitle in packages/client-runtime/src/state/subagentRuntime.ts, which isn't exported.
-function promptTitle(prompt: string): string {
-  if (prompt.length <= 80) return prompt;
-  let end = 77;
-  const previous = prompt.charCodeAt(end - 1);
-  const next = prompt.charCodeAt(end);
-  if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
-    end -= 1;
-  }
-  return `${prompt.slice(0, end)}...`;
-}
+const utc = (value: string | null | undefined) =>
+  value == null ? null : DateTime.makeUnsafe(value);
+const iso = (value: DateTime.Utc | null) => (value === null ? null : DateTime.formatIso(value));
 
 /**
- * Follows currentSubagent in ThreadRelationshipsControl.tsx: a finished task whose child thread has
- * since run again takes that run's status and times.
+ * Follows reconcileProjectedSubagent in apps/web/src/components/chat/threadSubagentsPanel.logic.ts:
+ * a finished task whose child thread has since run again takes that run's status and times.
  */
 function currentAgent(agent: ISubagent, child: IWireThreadShell | undefined): ILineageAgent {
-  const own = { Status: agent.status, StartedAt: agent.startedAt, CompletedAt: agent.completedAt };
-  if (child === undefined || isOrchestrationV2WorkActive(agent.status)) return own;
-  const liveStatus = child.activityRunStatus ?? (child.status === "queued" ? "queued" : null);
-  const requestedAt = child.latestRunRequestedAt;
-  const newerRun =
-    requestedAt != null &&
-    Date.parse(requestedAt) > Date.parse(agent.completedAt ?? agent.startedAt ?? agent.updatedAt);
-  if (liveStatus === null && !newerRun) return own;
-  const status = liveStatus ?? child.status;
-  return {
-    Status:
-      status === "preparing" || status === "starting" || status === "queued"
-        ? "pending"
-        : status === "rolled_back"
-          ? "interrupted"
-          : status,
-    StartedAt: (liveStatus ? child.activityRunStartedAt : child.latestRunStartedAt) ?? null,
-    CompletedAt: liveStatus ? null : (child.latestRunCompletedAt ?? null),
+  const own = {
+    Status: normalizeSubagentStatus(agent.status),
+    StartedAt: agent.startedAt,
+    CompletedAt: agent.completedAt,
   };
+  if (child === undefined || isOrchestrationV2WorkActive(own.Status)) return own;
+  const parsed = Date.parse(agent.completedAt ?? agent.updatedAt ?? agent.startedAt ?? "");
+  const timing = resolveShellReconciledSubagentTiming(Number.isFinite(parsed) ? parsed : 0, {
+    status: child.status,
+    activityRunStatus: child.activityRunStatus,
+    activityRunStartedAt: utc(child.activityRunStartedAt),
+    latestRunRequestedAt: utc(child.latestRunRequestedAt),
+    latestRunStartedAt: utc(child.latestRunStartedAt),
+    latestRunCompletedAt: utc(child.latestRunCompletedAt),
+  });
+  if (timing === null) return own;
+  return {
+    Status: timing.status,
+    StartedAt: iso(timing.startedAt),
+    CompletedAt: iso(timing.completedAt),
+  };
+}
+
+/** A task with the decoded times stock's subagent helpers read, which the wire form lacks. */
+const decoded = (agent: ISubagent): OrchestrationV2Subagent =>
+  ({
+    ...agent,
+    startedAt: utc(agent.startedAt),
+    completedAt: utc(agent.completedAt),
+    updatedAt: DateTime.makeUnsafe(agent.updatedAt),
+  }) as never;
+
+function latestByChild(subagents: ReadonlyArray<ISubagent>): Map<string, ISubagent> {
+  const byId = new Map(subagents.map((agent) => [agent.id as string, agent]));
+  const latest = selectLatestSubagentsByChildThread(subagents.map(decoded));
+  return new Map(
+    [...latest].flatMap(([child, agent]) => {
+      const held = byId.get(agent.id);
+      return held === undefined ? [] : [[child as string, held] as const];
+    }),
+  );
 }
 
 const pinRank = (row: ILineageRow) =>
@@ -133,15 +162,12 @@ export function threadLineage(input: ILineageInput): ILineage {
     threads: input.shells as never,
     projection: {
       thread: input.thread,
-      subagents: input.subagents,
+      subagents: input.subagents.map(decoded),
       contextTransfers: input.contextTransfers,
     } as never,
   });
-  const agentsByChild = new Map(
-    input.subagents.flatMap((agent) =>
-      agent.childThreadId === null ? [] : [[agent.childThreadId as string, agent] as const],
-    ),
-  );
+  const agentsByChild = latestByChild(input.subagents);
+  const finished = new Set<string>();
   const mergeTarget = resolveMergeBackTargetThreadId({ thread: input.thread } as never);
   const lookup: string[] = [];
 
@@ -153,14 +179,21 @@ export function threadLineage(input: ILineageInput): ILineage {
     const ownTitle = agent === undefined ? null : (agent.title ?? promptTitle(agent.prompt));
     if (shell === undefined && (edge.kind !== "subagent" || ownTitle === null)) {
       lookup.push(relatedId);
+      // Follows visibleRelationships: transfers can outlive their endpoints, so a transfer-only
+      // row waits for the lookup.
       if (
-        input.titles !== null &&
-        !Object.hasOwn(input.titles, relatedId) &&
-        edge.kind !== "subagent"
+        edge.kind !== "subagent" &&
+        (input.titles === null
+          ? edge.kind === "transfer" && graph.nodes.get(relatedId as ThreadId)?.missing === true
+          : input.titles !== "failed" && !Object.hasOwn(input.titles, relatedId))
       )
         return null;
     }
-    const title = input.titles?.[relatedId] ?? shell?.title ?? ownTitle;
+    const titles = input.titles === "failed" ? null : input.titles;
+    const title = titles?.[relatedId] ?? shell?.title ?? ownTitle;
+    const status = threadRelationshipRowStatus(graph, { threadId: relatedId, edge });
+    if (isFinishedAgentStatus(status)) finished.add(relatedId);
+    const parked = agent?.status === "idle" && agent.parked === true;
     return {
       ThreadId: relatedId,
       Title: title !== null && edge.kind === "subagent" ? formatSubagentDisplayTitle(title) : title,
@@ -173,10 +206,10 @@ export function threadLineage(input: ILineageInput): ILineage {
           : edge.kind === "parent"
             ? "fork"
             : edge.kind,
-      Status: threadRelationshipRowStatus(graph, { threadId: relatedId, edge }),
+      Status: parked ? "waiting" : status,
       CreatedAt: shell?.createdAt ?? null,
       MergeTarget: relatedId === mergeTarget,
-      Agent: agent === undefined ? null : currentAgent(agent, shell),
+      Agent: agent === undefined || parked ? null : currentAgent(agent, shell),
       Remote: null,
     };
   };
@@ -191,26 +224,43 @@ export function threadLineage(input: ILineageInput): ILineage {
   for (const row of rows) {
     if (row.Relation === "sideChat") sideChats.push(row);
     else if (row.Relation !== "subagent") related.push(row);
-    else (isFinishedAgentStatus(row.Status) ? previous : active).push(row);
+    else (finished.has(row.ThreadId) ? previous : active).push(row);
   }
+  // Each follow-up sent to a linked thread is its own task; the thread gets one row, like local ones.
+  const remoteByChild = new Map<string, ISubagent>();
   for (const agent of input.subagents) {
     if (agent.remoteChild === undefined) continue;
-    const title = agent.title ?? agent.remoteChild.title ?? null;
+    const key = `${agent.remoteChild.environmentId}\n${agent.remoteChild.threadId}`;
+    const current = remoteByChild.get(key);
+    if (current === undefined || isPreferredRemoteSubagent(decoded(agent), decoded(current)))
+      remoteByChild.set(key, agent);
+  }
+  for (const agent of remoteByChild.values()) {
+    const { remoteChild } = agent;
+    if (remoteChild === undefined) continue;
+    const title = agent.title ?? remoteChild.title ?? null;
     (isFinishedAgentStatus(agent.status) ? previous : active).push({
-      ThreadId: agent.remoteChild.threadId,
+      ThreadId: remoteChild.threadId,
       Title: title === null ? null : formatSubagentDisplayTitle(title),
       Relation: "remote",
       Status: agent.status,
       CreatedAt: null,
       MergeTarget: false,
-      Agent: null,
-      Remote: agent.remoteChild.label,
+      Agent: { Status: agent.status, StartedAt: agent.startedAt, CompletedAt: agent.completedAt },
+      Remote: remoteChild.label,
     });
   }
   const running =
-    input.subagents.filter((agent) => agent.childThreadId === null && agent.status === "running")
-      .length +
-    active.filter((row) => row.Relation === "subagent" && row.Status === "running").length;
+    input.subagents.filter(
+      (agent) =>
+        agent.childThreadId === null &&
+        agent.remoteChild === undefined &&
+        agent.status === "running",
+    ).length +
+    active.filter(
+      (row) =>
+        (row.Relation === "subagent" || row.Relation === "remote") && row.Status === "running",
+    ).length;
   return {
     Related: related,
     Active: active,
@@ -228,7 +278,7 @@ export function compactElapsed(milliseconds: number): string {
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `${minutes}m`;
   if (minutes >= 600) return `${Math.floor(minutes / 60)}h`;
-  return `${Math.floor(minutes / 6) / 10}h`;
+  return fullElapsed(milliseconds);
 }
 
 // Follows formatElapsedSeconds in apps/web/src/components/chat/AgentElapsed.tsx.
