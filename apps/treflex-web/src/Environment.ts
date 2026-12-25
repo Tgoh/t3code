@@ -707,32 +707,38 @@ export function* settleThreads(draft: IEnvironment, threadIds: string[]): IOpenG
   const openId = draft.Local.SelectedThreadId;
   const advance =
     openId !== null && unsettled.includes(openId)
-      ? yield* threadAfterSettling(draft, openId, new Set(unsettled))
+      ? yield* candidatesAfterSettling(draft, openId, new Set(unsettled))
       : null;
   for (const threadId of unsettled) {
     const settled = yield* threadCommand(draft, threadId, { Kind: "settle" });
     if (threadId !== openId || !settled || advance === null) continue;
     if (draft.Local.SelectedThreadId !== threadId) continue;
-    if (advance.ThreadId !== null) yield* selectThread(draft, advance.ThreadId);
+    const { Parked } = yield* select(sidebarStops);
+    const next = advance.Candidates.find(
+      (id) => draft.Replica.Shell.Threads[id] !== undefined && !Parked.includes(id),
+    );
+    if (next !== undefined) yield* selectThread(draft, next);
     else yield* newThread(draft, advance.ProjectId);
   }
 }
 
-function* threadAfterSettling(
+/** Fixed before the settle; the move picks among them after it, as others may have parked some. */
+function* candidatesAfterSettling(
   draft: IEnvironment,
   threadId: string,
   settling: ReadonlySet<string>,
-): IActionGenerator<{ ThreadId: string | null; ProjectId: string } | null> {
+): IActionGenerator<{ Candidates: string[]; ProjectId: string } | null> {
   const thread = draft.Replica.Shell.Threads[threadId];
   if (thread === undefined) return null;
   const { Order, Parked } = yield* select(sidebarStops);
-  const parked = new Set<string>([...settling, ...Parked]);
   const index = Order.indexOf(threadId);
-  const next =
+  const candidates =
     index === -1
-      ? undefined
-      : [...Order.slice(index + 1), ...Order.slice(0, index)].find((id) => !parked.has(id));
-  return { ThreadId: next ?? null, ProjectId: thread.projectId };
+      ? []
+      : [...Order.slice(index + 1), ...Order.slice(0, index)].filter(
+          (id) => !settling.has(id) && !Parked.includes(id),
+        );
+  return { Candidates: candidates, ProjectId: thread.projectId };
 }
 
 // Follows archiveThread in apps/web/src/hooks/useThreadActions.ts.

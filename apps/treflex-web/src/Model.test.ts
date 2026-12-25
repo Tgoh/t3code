@@ -2170,6 +2170,50 @@ describe("the sidebar", () => {
     expect(server.environment().Local.SelectedThreadId).toBe("a3");
   });
 
+  it("moves past a next thread that another client settled, snoozed or deleted while the settle was pending", async () => {
+    const at = "2026-01-01T00:00:00.000Z";
+    const later = (id: string, sequence: number, fields: Record<string, unknown>): IWireShellItem =>
+      ({
+        kind: "thread.updated",
+        sequence,
+        location: "active",
+        thread: row(id, "a", `2026-01-0${7 - sequence}T00:00:00.000Z`, fields),
+      }) as unknown as IWireShellItem;
+    const server: Awaited<ReturnType<typeof connect>> = await connect(undefined, null, {
+      threadCommand: async (effect: { ThreadId: string; Command: { Kind: string } }) => {
+        if (effect.Command.Kind !== "settle" || effect.ThreadId !== "a1") return;
+        await server.sendShell(later("a2", 2, { settledOverride: "settled", settledAt: at }));
+        await server.sendShell(
+          later("a3", 3, { snoozedUntil: "2099-01-01T00:00:00.000Z", snoozedAt: at }),
+        );
+        await server.sendShell({
+          kind: "thread.removed",
+          sequence: 4,
+          threadId: "a4",
+        } as unknown as IWireShellItem);
+      },
+    });
+    await server.sendShell({
+      kind: "snapshot",
+      snapshot: {
+        snapshotSequence: 1,
+        projects: [{ id: "a", title: "Alpha", workspaceRoot: "/a" }],
+        threads: [
+          row("a1", "a", "2026-01-06T00:00:00.000Z"),
+          row("a2", "a", "2026-01-05T00:00:00.000Z"),
+          row("a3", "a", "2026-01-04T00:00:00.000Z"),
+          row("a4", "a", "2026-01-03T00:00:00.000Z"),
+          row("a5", "a", "2026-01-02T00:00:00.000Z"),
+        ],
+        archivedThreads: [],
+      },
+    } as unknown as IWireShellItem);
+    const envId = server.envId();
+    await server.runtime.dispatch(selectThread, envId, "a1");
+    await server.runtime.dispatch(settleThread, envId, "a1");
+    expect(server.environment().Local.SelectedThreadId).toBe("a5");
+  });
+
   it("archives a thread, opening a new thread in its project when it was the open one", async () => {
     const commands: { ThreadId: string; Command: { Kind: string } }[] = [];
     let refusal: string | null = null;
