@@ -33,11 +33,13 @@ import {
   adjacentThread,
   isEditable,
   newThreadProject,
+  pinShortcutAction,
   resolveShortcutCommand,
   shortcutLabel,
 } from "./keybindings";
 import {
   COMPOSER_SELECTOR,
+  CONFIRM_UNPIN_EVENT,
   type INavigation,
   type IPaletteView,
   NavigationContext,
@@ -221,6 +223,18 @@ const EnvironmentView = Environment.provider(() => {
         if (environment.state.Local.SelectedThreadId === null) return false;
         void environment.toggleSettleOpenThread();
         return true;
+      case "thread.pin": {
+        const threadId = environment.state.Local.SelectedThreadId;
+        const action = pinShortcutAction(
+          threadId === null ? undefined : environment.state.Replica.Shell.Threads[threadId],
+          environment.confirmThreadUnpin(),
+        );
+        if (threadId === null || action === null) return false;
+        if (action === "confirm-unpin")
+          window.dispatchEvent(new CustomEvent(CONFIRM_UNPIN_EVENT, { detail: threadId }));
+        else void environment.threadCommand(threadId, { Kind: action });
+        return true;
+      }
       case "thread.regenerateTitle": {
         const threadId = environment.state.Local.SelectedThreadId;
         if (threadId === null || environment.state.Replica.Shell.Threads[threadId] === undefined)

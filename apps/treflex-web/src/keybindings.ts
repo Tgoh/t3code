@@ -215,6 +215,16 @@ export function newThreadProject(
   return currentProjectId ?? projectIds[0] ?? null;
 }
 
+// Follows the thread.pin handler in apps/web/src/components/chat/useThreadLifecycle.tsx.
+export function pinShortcutAction(
+  thread: { pinnedAt?: string | null | undefined } | undefined,
+  confirmUnpin: boolean,
+): "pin" | "unpin" | "confirm-unpin" | null {
+  if (thread === undefined) return null;
+  if (thread.pinnedAt == null) return "pin";
+  return confirmUnpin ? "confirm-unpin" : "unpin";
+}
+
 // Follows resolveAdjacentThreadId in apps/web/src/components/Sidebar.logic.ts.
 export function adjacentThread(
   ordered: readonly string[],

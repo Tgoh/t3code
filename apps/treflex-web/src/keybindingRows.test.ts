@@ -28,6 +28,7 @@ describe("commandLabel", () => {
     expect(commandLabel("thread.toggleRead")).toBe("Thread: Toggle Read/Unread");
     expect(commandLabel("thread.popout")).toBe("Thread: Pop Out into Window");
     expect(commandLabel("usage.open")).toBe("Usage: Toggle");
+    expect(commandLabel("thread.pin")).toBe("Thread: Pin");
     expect(commandLabel("thread.jump.3")).toBe("Thread: Jump: 3");
     expect(commandLabel("script.run-tests.run")).toBe("Run Script: Run Tests");
   });

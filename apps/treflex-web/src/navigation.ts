@@ -44,3 +44,6 @@ export const SEARCH_SELECTOR = "[data-sidebar] input[type=search]";
 
 /** Asks the sidebar to start renaming this thread's row. */
 export const RENAME_THREAD_EVENT = "treflex:rename-thread";
+
+/** Asks the sidebar to confirm unpinning this thread. */
+export const CONFIRM_UNPIN_EVENT = "treflex:confirm-unpin";

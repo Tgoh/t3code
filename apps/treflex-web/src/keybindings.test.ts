@@ -9,6 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   adjacentThread,
   newThreadProject,
+  pinShortcutAction,
   resolveShortcutCommand,
   shortcutContextForCommand,
   shortcutLabel,
@@ -203,6 +204,18 @@ describe("newThreadProject", () => {
     expect(newThreadProject(["a", "b"], ["a", "b", "c"], "a")).toBeNull();
     expect(newThreadProject([], ["a"], null)).toBe("a");
     expect(newThreadProject([], [], null)).toBeNull();
+  });
+});
+
+describe("pinShortcutAction", () => {
+  it("pins an unpinned thread and unpins a pinned one, asking first when the setting says so", () => {
+    expect(pinShortcutAction({ pinnedAt: null }, true)).toBe("pin");
+    expect(pinShortcutAction({ pinnedAt: "2026-12-01T00:00:00.000Z" }, false)).toBe("unpin");
+    expect(pinShortcutAction({ pinnedAt: "2026-12-01T00:00:00.000Z" }, true)).toBe("confirm-unpin");
+  });
+
+  it("does nothing without an open thread", () => {
+    expect(pinShortcutAction(undefined, false)).toBeNull();
   });
 });
 
