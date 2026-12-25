@@ -367,6 +367,25 @@ describe("the timeline's turn folds", () => {
     });
   });
 
+  it("keeps a pending steer after the running work until the provider places it", () => {
+    const work = [
+      user("u", 0),
+      command("c1", 1, { status: "running" }),
+      command("c2", 3, { status: "running" }),
+    ];
+    const steer = user("s", 2, { runId: "run-1", inputIntent: "steer", status: "pending" });
+    const live = { run: running, working: true, expanded: ["fold:run-1"] };
+    expect(shape(layout([...work.slice(0, 2), steer, work[2]!], live))).toEqual([
+      ...shape(layout(work, live)),
+      "s",
+    ]);
+    const placed = { ...steer, status: "completed" } as IWireTurnItem;
+    expect(shape(layout([...work.slice(0, 2), placed, work[2]!], live))).not.toEqual([
+      ...shape(layout(work, live)),
+      "s",
+    ]);
+  });
+
   it("says when the user stopped the latest run", () => {
     const rows = layout(turn.slice(0, 5), { run: { ...settled, Status: "interrupted" } });
     expect(shape(rows)[1]).toBe("fold You stopped after 15s");

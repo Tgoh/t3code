@@ -57,6 +57,8 @@ export interface IEntryFacts {
   AgentPinned: boolean;
   /** A subagent's child thread. */
   Child: string | null;
+  /** A steer the provider hasn't placed in the transcript yet. */
+  PendingSteer: boolean;
   /** A subagent's provider turn, which with its run decides the subagents it groups with. */
   Turn: string | null;
   /** A tool call the Tool calls in chat setting can hide, and whether it succeeded. */
@@ -216,6 +218,7 @@ export function entryFacts(
     AgentPinned:
       item.type === "subagent" && (item.status === "failed" || item.status === "waiting"),
     Child: item.type === "subagent" ? item.childThreadId : null,
+    PendingSteer: item.type === "user_message" && isSteer(item) && item.status === "pending",
     Turn: item.type === "subagent" ? item.providerTurnId : null,
     AttemptId: attempt?.Id ?? null,
     Superseded: attempt?.Status === "superseded",
@@ -784,14 +787,20 @@ export function layoutResponse(input: IResponseInput): ILayoutRow[] {
     input.Visibility,
     working && input.LatestRun?.TurnEnded !== true,
   );
-  const latestIndex = input.Latest ? shown.length - 1 : -1;
+  const unsettled = unsettledRunId(input.LatestRun);
+  // Follows isPendingSteer: a steer the provider hasn't placed yet waits after the run's work.
+  const pendingSteers = shown.filter(
+    (entry) => entry.PendingSteer && entry.RunId !== null && entry.RunId === unsettled,
+  );
+  const placed =
+    pendingSteers.length === 0 ? shown : shown.filter((entry) => !pendingSteers.includes(entry));
+  const latestIndex = input.Latest ? placed.length - 1 : -1;
   // A reasoning row that something followed has ended, whatever its status says.
-  const entries = shown.map((entry, index) =>
+  const entries = placed.map((entry, index) =>
     entry.Type === "reasoning" && entry.InProgress && index !== latestIndex
       ? { ...entry, InProgress: false }
       : entry,
   );
-  const unsettled = unsettledRunId(input.LatestRun);
   const compactionRuns = new Set(
     entries.flatMap((entry) =>
       entry.Kind === "user" && entry.Compaction && entry.RunId !== null ? [entry.RunId] : [],
@@ -1070,6 +1079,8 @@ export function layoutResponse(input: IResponseInput): ILayoutRow[] {
   }
 
   if (headerIndex >= entries.length) pushPendingFold();
+  for (const steer of pendingSteers)
+    push({ Kind: "item", Key: steer.Id, Id: steer.Id, Meta: false }, steer.RunId, "message");
   return placeMeta(rows, rowRuns);
 }
 
