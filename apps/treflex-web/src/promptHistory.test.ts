@@ -34,6 +34,14 @@ describe("prompt history", () => {
     ]);
   });
 
+  it("keeps a multi-line prompt's first-line indent", () => {
+    const entries = promptHistoryEntries([
+      sent("m1", "\n  indented\n  next  ", "2026-01-01"),
+      sent("m2", "Ultrathink:\n  deep\n  more", "2026-01-02"),
+    ]);
+    expect(entries.map((entry) => entry.Prompt)).toEqual(["  indented\n  next", "  deep\n  more"]);
+  });
+
   it("steps back from an empty draft, forward past the newest to empty, and stops once edited", () => {
     const entries = [
       { Id: "m1", Prompt: "first" },

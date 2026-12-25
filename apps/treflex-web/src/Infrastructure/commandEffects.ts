@@ -43,6 +43,8 @@ export interface IStartTurn {
   NewThread: { ProjectId: string; Title: string } | null;
   /** Marks a `/compact` this client sent on its own before the user's message. */
   IdleCompaction?: "onReturn";
+  /** Waits up to 15 seconds for a session rather than failing; only for a send that keeps its draft. */
+  WaitForSession?: true;
 }
 
 export interface IStopThread {

@@ -9,12 +9,14 @@ import {
 import {
   deriveThreadQueueWorkflowState,
   resolveLatestMergeBackRun,
+  threadCanSteer,
   threadSupportsProviderHandoff,
 } from "@t3tools/client-runtime/state/thread-workflows";
 import { COMPACT_COMMAND_PATTERN } from "@t3tools/client-runtime/state/context-window";
 import { sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { rewindFileRestore } from "@t3tools/client-runtime/state/thread-repositories";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS, type ProjectScript } from "@t3tools/contracts";
+import { trimMessageText } from "@t3tools/shared/model";
 import {
   answer,
   ask,
@@ -441,6 +443,40 @@ export function* queueWorkflow(draft: IThreadSession): ISelectorGenerator<IQueue
       )
       .map((entry) => entry.run.id),
   };
+}
+
+const SETTLED_COMPACTION = new Set(["completed", "failed", "interrupted", "cancelled"]);
+
+/** Whether a send during the running turn may steer it; false forces Queue. Follows canSteer in
+ * apps/web/src/components/ChatView.tsx. */
+export function* canSteer(draft: IThreadSession): ISelectorGenerator<boolean> {
+  const activeRunId = yield* runningRunId(draft);
+  const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
+  if (activeRunId === null || open?.Thread == null) return true;
+  const run = open.Runs[activeRunId]!;
+  const runItems = Object.values(open.TurnItems).filter((item) => item.runId === activeRunId);
+  const compactions = runItems.filter((item) => item.type === "compaction");
+  const message = open.Messages[run.userMessageId];
+  const compactRequested =
+    message !== undefined &&
+    message.text.trim().toLowerCase() === "/compact" &&
+    message.attachments.length === 0;
+  return threadCanSteer(
+    {
+      thread: open.Thread,
+      runs: [run],
+      messages: message === undefined ? [] : [message],
+      providerThreads: Object.values(open.ProviderThreads),
+      providerSessions: Object.values(open.ProviderSessions),
+      turnItems: runItems,
+    } as never,
+    {
+      compactCommandIsActive:
+        compactRequested && !compactions.some((item) => SETTLED_COMPACTION.has(item.status)),
+      compactionRunning: compactions.some((item) => item.status === "running"),
+      activeRunId: activeRunId as never,
+    },
+  );
 }
 
 function* steerOperation(
@@ -949,6 +985,7 @@ function* uploadAndStart(
       Attachments: [],
       DispatchMode: "auto",
       IdleCompaction: "onReturn",
+      WaitForSession: true,
     });
   }
   const commandId = yield* generateGuid();
@@ -960,6 +997,7 @@ function* uploadAndStart(
     Attachments: attachments,
     // Steering into the compaction is rejected, so the message waits behind it.
     DispatchMode: compactFirst ? "queue" : turn.DispatchMode,
+    WaitForSession: true,
   });
 }
 
@@ -1003,7 +1041,7 @@ export function* toggleKeepFullHistory(draft: IThreadSession): IActionGenerator 
 
 /** `auto` lets the server choose; during a run the composer asks for `steer` or `queue`. */
 export function* send(draft: IThreadSession, mode: IDispatchMode = "auto"): IOpenGenerator {
-  const text = draft.Draft.trim();
+  const text = trimMessageText(draft.Draft);
   const fileIds = draft.Attachments.map((file) => file.Id);
   if ((text === "" && fileIds.length === 0) || (yield* inFlight(editFromHere, draft))) return;
   const projectId = draft.NewThreadProjectId;
@@ -1037,7 +1075,7 @@ export function* send(draft: IThreadSession, mode: IDispatchMode = "auto"): IOpe
     return;
   }
   draft.KeepFullHistory = false;
-  if (draft.Draft.trim() === text) draft.Draft = "";
+  if (trimMessageText(draft.Draft) === text) draft.Draft = "";
   draft.Attachments = draft.Attachments.filter((file) => !fileIds.includes(file.Id));
   delete draft.AttachmentError;
   if (fileIds.length > 0) {
@@ -1156,7 +1194,9 @@ export type IQueuePress =
 export function* queueAction(draft: IThreadSession, press: IQueuePress): IOpenGenerator {
   let operation: IQueueOperation | null;
   if (press.Kind === "edit") {
-    operation = { Kind: "edit", RunId: press.RunId, Text: press.Text };
+    const text = trimMessageText(press.Text);
+    if (text === "") return;
+    operation = { Kind: "edit", RunId: press.RunId, Text: text };
   } else if (press.Kind !== "sendNow") operation = press;
   else if ((yield* select(queueWorkflow)).CanSendNow) {
     operation = { Kind: "start", RunId: press.RunId };
@@ -1490,7 +1530,14 @@ function* threadTitle(draft: IThreadSession): ISelectorGenerator<string | null> 
   );
 }
 
-// Follows onForkFromRun in apps/web/src/components/chat/useTimelineRewind.ts.
+/** What's on screen, as one comparable value. */
+function* shownPlace(draft: IThreadSession): ISelectorGenerator<string> {
+  const selection = yield* getData(draft, "Selection");
+  return JSON.stringify([selection?.SelectedThreadId ?? null, selection?.View ?? null]);
+}
+
+// Follows onForkFromRun in apps/web/src/components/chat/useTimelineRewind.ts. Selecting a thread
+// opens its stream without its shell row, so this doesn't wait for the row as stock does.
 export function* forkFromRun(
   draft: IThreadSession,
   sourceThreadId: string,
@@ -1499,6 +1546,7 @@ export function* forkFromRun(
   delete draft.ForkError;
   const title = yield* select(threadTitle);
   if (title === null) return;
+  const shownBefore = yield* select(shownPlace);
   const targetThreadId = yield* generateGuid();
   const environmentId = draft.EnvironmentId;
   try {
@@ -1518,6 +1566,7 @@ export function* forkFromRun(
     draft.ForkError = serverError(error).message;
     return;
   }
+  if ((yield* select(shownPlace)) !== shownBefore) return;
   yield* publishToNearest(draft, "Thread/Forked", { ThreadId: targetThreadId });
 }
 leading(forkFromRun);
@@ -2205,6 +2254,7 @@ export default createEntityFeature<IThreadSession>("ThreadSession")(
     projectId,
     projectName,
     queueWorkflow,
+    canSteer,
     followUpBehavior,
     compactionOffer,
     menuCatalog,

@@ -1,39 +1,35 @@
-import { repositoryCheckpointScopeIds } from "@t3tools/client-runtime/state/thread-repositories";
+import { findRevertCheckpoint as findStockRevertCheckpoint } from "@t3tools/client-runtime/state/thread-checkpoints";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
+import { findProviderHandoffAtRewindBoundary } from "@t3tools/contracts";
 
 import type { IWireTurnItem } from "./Infrastructure/wire";
 import { type IOpenThread, isRowVisible, newestRun, timelineItem } from "./OpenThread";
 
 type ICheckpoint = IOpenThread["Checkpoints"][string];
 
-// A missing snapshot (no git, or a side chat) still pins a conversation position; only
-// restoring files needs a ready one.
-const isRewindable = (checkpoint: Pick<ICheckpoint, "status">) =>
-  checkpoint.status === "ready" || checkpoint.status === "missing";
-
-// Follows findRevertCheckpoint in apps/web/src/session-logic.ts.
 export function findRevertCheckpoint(
   thread: Pick<IOpenThread, "Checkpoints" | "CheckpointScopes">,
   turnCount: number,
 ): ICheckpoint | undefined {
-  // A tracked repository's baseline also sits at ordinal zero; it is never a rewind target.
-  const repositoryScopeIds: ReadonlySet<string> = repositoryCheckpointScopeIds(
-    Object.values(thread.CheckpointScopes) as never,
-  );
-  return Object.values(thread.Checkpoints).findLast(
-    (checkpoint) =>
-      !repositoryScopeIds.has(checkpoint.scopeId) &&
-      isRewindable(checkpoint) &&
-      (turnCount === 0
-        ? checkpoint.ordinalWithinScope === 0 && checkpoint.appRunOrdinal === null
-        : checkpoint.appRunOrdinal === turnCount),
-  );
+  return findStockRevertCheckpoint(
+    {
+      checkpoints: Object.values(thread.Checkpoints),
+      checkpointScopes: Object.values(thread.CheckpointScopes),
+    } as never,
+    turnCount,
+  ) as ICheckpoint | undefined;
 }
 
-// Follows threadStartCheckpointAvailable in apps/web/src/components/ChatView.tsx: a paged history
-// window can't identify the first loaded run as the thread start.
+// Follows hasThreadStartCheckpoint in apps/web/src/components/ChatView.logic.ts: a paged history
+// window can't identify the first loaded run as the thread start, unless this fork's marker shows.
 export function threadStartAvailable(thread: IOpenThread): boolean {
-  return thread.History?.HasMore !== true && findRevertCheckpoint(thread, 0) !== undefined;
+  if (findRevertCheckpoint(thread, 0) === undefined) return false;
+  if (thread.History?.HasMore !== true) return true;
+  return thread.Timeline.some((id) => {
+    if (thread.Rows[id]?.visibility !== "synthetic") return false;
+    const item = timelineItem(thread, id);
+    return item?.type === "fork" && item.targetThreadId === thread.ThreadId;
+  });
 }
 
 // Follows deriveUnsettledRunId in apps/web/src/components/chat/MessagesTimeline.logic.ts.
@@ -49,8 +45,8 @@ export function unsettledRunId(thread: IOpenThread): string | null {
 }
 
 // Follows deriveAvailableRevertTurnCounts in apps/web/src/components/ChatView.logic.ts.
-export function availableRevertTurnCounts(thread: IOpenThread): Set<number> {
-  const available = new Set<number>();
+export function availableRevertTurnCounts(thread: IOpenThread): Map<string | null, number> {
+  const available = new Map<string | null, number>();
   const activeId = thread.Thread?.activeProviderThreadId;
   const providerThread = activeId == null ? undefined : thread.ProviderThreads[activeId];
   if (
@@ -58,7 +54,17 @@ export function availableRevertTurnCounts(thread: IOpenThread): Set<number> {
     providerThread.providerInstanceId !== thread.Thread?.modelSelection.instanceId
   )
     return available;
-  available.add(0);
+  available.set(null, 0);
+  const captured = new Set<string>();
+  for (const checkpoint of Object.values(thread.Checkpoints)) {
+    if (
+      checkpoint.runId !== null &&
+      checkpoint.appRunOrdinal !== null &&
+      checkpoint.status !== "stale"
+    )
+      captured.add(checkpoint.runId);
+  }
+  const handoffs = Object.values(thread.ContextHandoffs);
   type IProviderTurn = IOpenThread["ProviderTurns"][string];
   const latestTurnByAttempt = new Map<string, IProviderTurn>();
   for (const turn of Object.values(thread.ProviderTurns)) {
@@ -69,13 +75,21 @@ export function availableRevertTurnCounts(thread: IOpenThread): Set<number> {
     }
   }
   for (const run of Object.values(thread.Runs)) {
-    if (run.activeAttemptId === null) continue;
+    if (
+      providerThread.firstRunOrdinal === run.ordinal + 1 &&
+      findProviderHandoffAtRewindBoundary(providerThread as never, run as never, handoffs as never)
+        ?.delivery?.status === "inline" &&
+      findRevertCheckpoint(thread, run.ordinal)?.conversationOnly
+    ) {
+      available.set(run.id, run.ordinal);
+    }
+    if (run.activeAttemptId === null || !captured.has(run.id)) continue;
     const attempt = thread.Attempts[run.activeAttemptId];
     const providerTurn =
       latestTurnByAttempt.get(run.activeAttemptId) ??
       (attempt?.providerTurnId == null ? undefined : thread.ProviderTurns[attempt.providerTurnId]);
     // A ready file checkpoint alone cannot restore the provider conversation.
-    if (providerTurn?.providerThreadId === providerThread.id) available.add(run.ordinal);
+    if (providerTurn?.providerThreadId === providerThread.id) available.set(run.id, run.ordinal);
   }
   return available;
 }
@@ -101,14 +115,20 @@ export function revertTurnCounts(
   options: {
     ThreadStart: boolean;
     UnsettledRunId: string | null;
-    Available?: ReadonlySet<number>;
+    Available?: ReadonlyMap<string | null, number>;
   },
 ): Record<string, number> {
-  const turnCountByRunId = new Map<string, number>();
-  for (const checkpoint of Object.values(thread.Checkpoints)) {
-    if (checkpoint.appRunOrdinal === null || checkpoint.runId === null) continue;
-    if (isRewindable(checkpoint)) turnCountByRunId.set(checkpoint.runId, checkpoint.appRunOrdinal);
+  let turnCountByRunId = options.Available;
+  if (turnCountByRunId === undefined) {
+    const fromCheckpoints = new Map<string | null, number>();
+    for (const checkpoint of Object.values(thread.Checkpoints)) {
+      if (checkpoint.appRunOrdinal === null || checkpoint.runId === null) continue;
+      if (checkpoint.status !== "stale")
+        fromCheckpoints.set(checkpoint.runId, checkpoint.appRunOrdinal);
+    }
+    turnCountByRunId = fromCheckpoints;
   }
+  const threadStart = options.ThreadStart && (options.Available?.has(null) ?? true);
   // An answer that started a later run stays a normal message at that run's position.
   const foldedAnswers = new Map<string, string | null>();
   for (const item of Object.values(thread.TurnItems)) {
@@ -130,7 +150,7 @@ export function revertTurnCounts(
       targetByRunId.set(
         runId,
         previousRunId === null
-          ? options.ThreadStart
+          ? threadStart
             ? 0
             : undefined
           : turnCountByRunId.get(previousRunId),
@@ -140,8 +160,7 @@ export function revertTurnCounts(
     if (item.type !== "user_message" || runId === options.UnsettledRunId) continue;
     if (item.inputIntent !== "turn_start" && item.inputIntent !== "queued_turn") continue;
     const target = targetByRunId.get(runId);
-    if (target !== undefined && (options.Available === undefined || options.Available.has(target)))
-      targets[id] = target;
+    if (target !== undefined) targets[id] = target;
   }
   return targets;
 }
@@ -153,6 +172,7 @@ export interface IRewindWatch {
   TurnCount: number;
   ProviderThreadId: string | null;
   ProviderInstanceId: string | null;
+  FirstRunOrdinal: number | null;
   KnownProviderThreadIds: string[];
   WitnessRunId: string;
 }
@@ -180,6 +200,7 @@ export function rewindWatch(
     TurnCount: turnCount,
     ProviderThreadId: providerThreadId,
     ProviderInstanceId: providerThread?.providerInstanceId ?? null,
+    FirstRunOrdinal: providerThread?.firstRunOrdinal ?? null,
     KnownProviderThreadIds: Object.keys(thread.ProviderThreads),
     WitnessRunId: witness.id,
   };
@@ -196,7 +217,7 @@ export function rewindOutcome(
     (providerThread) =>
       (providerThread.id === watch.ProviderThreadId ||
         // Claude resets to a fresh root session when rewinding to thread start.
-        (watch.TurnCount === 0 &&
+        ((watch.TurnCount === 0 || watch.FirstRunOrdinal === watch.TurnCount + 1) &&
           providerThread.ownerNodeId === null &&
           providerThread.appThreadId === thread.ThreadId &&
           providerThread.providerInstanceId === watch.ProviderInstanceId &&

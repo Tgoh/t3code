@@ -145,6 +145,7 @@ function SendButton(props: {
   running: boolean;
   alternate: boolean;
   followUp: ActiveTurnComposerAction;
+  canSteer: boolean;
   sending: boolean;
   held: boolean;
   disabled: boolean;
@@ -162,6 +163,7 @@ function SendButton(props: {
       running: props.running,
       alternateModifier: props.alternate,
       activeTurnDefault: props.followUp,
+      canSteer: props.canSteer,
     });
   const alternateAction = () => alternateComposerDispatchAction(props.followUp);
   const label = () =>
@@ -181,7 +183,7 @@ function SendButton(props: {
     props.blocked ??
     (props.compacts !== null
       ? `Summarize ${props.compacts} tokens of history, then send`
-      : props.running
+      : props.running && props.canSteer
         ? `Click to ${props.followUp}, ${MOD_LABEL}-click or ${MOD_LABEL}+${props.shiftAlternate ? "Shift+" : ""}Enter to ${alternateAction()}`
         : undefined);
   return (
@@ -580,6 +582,7 @@ export function Composer(props: {
       running: running(),
       alternateModifier: alternate,
       activeTurnDefault: session.followUpBehavior(),
+      canSteer: session.canSteer(),
     });
     if (dictating()) {
       props.onSend?.();
@@ -803,6 +806,7 @@ export function Composer(props: {
                   running={running()}
                   alternate={alternateHeld()}
                   followUp={session.followUpBehavior()}
+                  canSteer={session.canSteer()}
                   sending={sending()}
                   held={sendHeld()}
                   disabled={!canSend()}
@@ -1066,6 +1070,7 @@ export function Composer(props: {
               running={running()}
               alternate={alternateHeld()}
               followUp={session.followUpBehavior()}
+              canSteer={session.canSteer()}
               sending={sending()}
               held={sendHeld()}
               disabled={!canSend() && !(dictating() && voice().Phase !== "preparing")}

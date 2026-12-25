@@ -1,4 +1,5 @@
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
+import { trimMessageText } from "@t3tools/shared/model";
 
 import { attribution, type ISentMessage } from "./userMessage";
 
@@ -22,8 +23,9 @@ export interface IPromptHistoryStep {
 
 // Follows recallableComposerPrompt in apps/web/src/components/chat/composerPromptHistory.ts.
 export function recallablePrompt(text: string): string {
-  let prompt = text.trim();
-  if (prompt.startsWith(ULTRATHINK_PREFIX)) prompt = prompt.slice(ULTRATHINK_PREFIX.length).trim();
+  let prompt = trimMessageText(text);
+  if (prompt.startsWith(ULTRATHINK_PREFIX))
+    prompt = trimMessageText(prompt.slice(ULTRATHINK_PREFIX.length));
   if (prompt === ATTACHMENT_ONLY_BOOTSTRAP_PROMPT || prompt.startsWith(PLAN_IMPLEMENTATION_PREFIX))
     return "";
   return prompt;

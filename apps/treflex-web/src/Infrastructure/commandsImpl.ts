@@ -173,6 +173,7 @@ export const startTurnImpl = implementation(startTurnEffect, async (input) => {
     runtimeMode: input.RuntimeMode,
     interactionMode: input.InteractionMode,
     dispatchMode: input.DispatchMode,
+    ...(input.WaitForSession === undefined ? {} : { waitForSession: true }),
     ...(input.NewThread === null
       ? {}
       : {

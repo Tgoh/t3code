@@ -1,6 +1,7 @@
 import { resolvePendingHandoff } from "@t3tools/client-runtime/handoff";
 import {
   hasDismissedResumeCompaction,
+  keptProviderTurns,
   latestProviderTurnTokenUsage,
   shouldOfferResumeCompaction,
 } from "@t3tools/client-runtime/state/context-window";
@@ -162,7 +163,11 @@ export function compactBeforeSendTokens(input: ICompactionInput): number | null 
   const activeId = thread.activeProviderThreadId;
   const providerThread = activeId == null ? undefined : open.ProviderThreads[activeId];
   const live = latestProviderTurnTokenUsage(
-    Object.values(open.ProviderTurns).filter((turn) => turn.providerThreadId === activeId),
+    keptProviderTurns({
+      providerTurns: Object.values(open.ProviderTurns),
+      runs,
+      attempts: Object.values(open.Attempts),
+    } as never).filter((turn) => turn.providerThreadId === activeId),
     (input.Selection.instanceId === thread.modelSelection.instanceId
       ? { thread, contextTransfers: Object.values(open.ContextTransfers) }
       : null) as never,
@@ -236,7 +241,7 @@ export const isCompactPrompt = (item: IWireTurnItem) =>
 export function formatContextTokens(value: number): string {
   if (!Number.isFinite(value)) return "0";
   if (value < 1_000) return `${Math.round(value)}`;
-  if (value < 10_000) return `${(value / 1_000).toFixed(1).replace(/\.0$/, "")}k`;
+  if (value < 10_000) return `${Math.round(value / 100) / 10}k`;
   if (value < 999_500) return `${Math.round(value / 1_000)}k`;
-  return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}m`;
+  return `${Math.round(value / 100_000) / 10}m`;
 }

@@ -189,6 +189,7 @@ import {
 } from "./Shell";
 import {
   addAttachments,
+  canSteer,
   chooseModel,
   chooseRewind,
   closeDetailsPopover,
@@ -2941,6 +2942,40 @@ describe("writing to the server", () => {
     expect(server.thread().TurnItems).toEqual({});
   });
 
+  it("send keeps a multi-line message's first-line indent", async () => {
+    const sent: IStartTurn[] = [];
+    const server = await connect(undefined, null, {
+      startTurn: (effect: IStartTurn) => void sent.push(effect),
+    });
+    await server.open();
+    await server.runtime.dispatch(setDraft, server.sessionId(), "\n  indented\n  next  \n");
+    await server.runtime.dispatch(send, server.sessionId());
+    await server.runtime.dispatch(setDraft, server.sessionId(), "  one line  ");
+    await server.runtime.dispatch(send, server.sessionId());
+    expect(sent.map((input) => input.Text)).toEqual(["  indented\n  next", "one line"]);
+    expect(server.session().Draft).toBe("");
+  });
+
+  it("send waits for a session and keeps the draft until the message is taken", async () => {
+    let reply!: () => void;
+    const sent: IStartTurn[] = [];
+    const server = await connect(undefined, null, {
+      startTurn: (effect: IStartTurn) => {
+        sent.push(effect);
+        return new Promise<void>((resolve) => (reply = resolve));
+      },
+    });
+    await server.open();
+    await server.runtime.dispatch(setDraft, server.sessionId(), "hello");
+    const sending = server.runtime.dispatch(send, server.sessionId());
+    await settled();
+    expect(sent).toMatchObject([{ Text: "hello", WaitForSession: true }]);
+    expect(server.session().Draft).toBe("hello");
+    reply();
+    await sending;
+    expect(server.session().Draft).toBe("");
+  });
+
   it("an app's message queues as its own turn and leaves the draft alone", async () => {
     const sent: IStartTurn[] = [];
     const server = await connect(undefined, null, {
@@ -3526,6 +3561,89 @@ describe("writing to the server", () => {
     ]);
   });
 
+  it("send now promotes only a slash command once Stop reached the active run", async () => {
+    const commands: IQueueCommand[] = [];
+    const server = await connect(undefined, null, {
+      queueCommand: (effect: IQueueCommand) => void commands.push(effect),
+    });
+    await server.open();
+    await server.sendThread(
+      snapshotOf(
+        {
+          ...emptyProjection(),
+          runs: [run("run-1", 1, "starting"), run("run-2", 2, "queued")],
+          messages: [{ ...message("message-run-2", "run-2", "/review"), role: "user" } as never],
+          turnItems: [
+            {
+              ...commandItem("stop", "run-1", 1),
+              type: "run_interrupt_request",
+              message: "stop",
+            } as never,
+          ],
+        },
+        1,
+      ),
+    );
+    await server.runtime.dispatch(queueAction, server.sessionId(), {
+      Kind: "sendNow",
+      RunId: "run-2",
+    });
+    expect(commands.map((command) => command.Operation)).toEqual([
+      { Kind: "steer", RunId: "run-2", TargetRunId: "run-1" },
+    ]);
+  });
+
+  it("a send can't steer while Stop, compaction or the provider rules it out", async () => {
+    const server = await connect();
+    await server.open();
+    const steerable = () => server.runtime.processSelector(canSteer, () => server.session());
+    const running = run("run-1", 1, "running");
+    const deliver = (projection: Partial<IWireProjection>, sequence: number) =>
+      server.sendThread(
+        snapshotOf({ ...emptyProjection(), runs: [running], ...projection }, sequence),
+      );
+    await deliver({}, 1);
+    expect(steerable()).toBe(true);
+    await deliver(
+      {
+        turnItems: [
+          {
+            ...commandItem("stop", "run-1", 1),
+            type: "run_interrupt_request",
+            message: "stop",
+          } as never,
+        ],
+      },
+      2,
+    );
+    expect(steerable()).toBe(false);
+    await deliver(
+      {
+        turnItems: [
+          {
+            ...commandItem("compaction", "run-1", 1),
+            type: "compaction",
+            status: "running",
+          } as never,
+        ],
+      },
+      3,
+    );
+    expect(steerable()).toBe(false);
+    const turns = { supportsActiveSteering: false, supportsInterrupt: false };
+    await deliver(
+      {
+        thread: { ...thread(), activeProviderThreadId: "provider-thread" } as never,
+        providerThreads: [
+          { id: "provider-thread", providerSessionId: "session", appThreadId: THREAD_ID } as never,
+        ],
+        providerSessions: [{ id: "session", capabilities: { turns } } as never],
+      },
+      4,
+    );
+    expect(steerable()).toBe(false);
+  });
+
   it("an edit saved with the modifier while Steer is the follow-up default stays queued", async () => {
     const commands: IQueueCommand[] = [];
     const server = await connect(undefined, null, {
@@ -3546,6 +3664,26 @@ describe("writing to the server", () => {
       Alternate: true,
     });
     expect(commands.map((command) => command.Operation.Kind)).toEqual(["edit"]);
+  });
+
+  it("an edit keeps a multi-line message's first-line indent", async () => {
+    const commands: IQueueCommand[] = [];
+    const server = await connect(undefined, null, {
+      queueCommand: (effect: IQueueCommand) => void commands.push(effect),
+    });
+    await server.open();
+    await server.sendThread(
+      snapshotOf({ ...emptyProjection(), runs: [run("run-2", 2, "queued")] }, 1),
+    );
+    await server.runtime.dispatch(queueAction, server.sessionId(), {
+      Kind: "edit",
+      RunId: "run-2",
+      Text: "\n  indented\n  next  \n",
+      Alternate: false,
+    });
+    expect(commands.map((command) => command.Operation)).toEqual([
+      { Kind: "edit", RunId: "run-2", Text: "  indented\n  next" },
+    ]);
   });
 
   it("an edit saved with the modifier while Queue is the follow-up default is saved, then steered while a run can take it", async () => {
@@ -7252,6 +7390,21 @@ describe("rewinding and forking", () => {
     ]);
     expect(server.environment().Local.SelectedThreadId).toBe(rig.forks[0]!.TargetThreadId);
     expect(server.environment().Replica.OpenThreads[rig.forks[0]!.TargetThreadId]).toBeDefined();
+  });
+
+  it("fork from a response leaves the view alone once another thread is selected", async () => {
+    let reply!: () => void;
+    const rig = await rewindServer(undefined, {
+      forkThread: () => new Promise<void>((resolve) => (reply = resolve)),
+    });
+    const { server } = rig;
+    const forking = server.runtime.dispatch(forkFromRun, server.sessionId(), THREAD_ID, "run-1");
+    await settled();
+    await server.runtime.dispatch(selectThread, server.envId(), "elsewhere");
+    reply();
+    await forking;
+    await settled();
+    expect(server.environment().Local.SelectedThreadId).toBe("elsewhere");
   });
 
   it("merge back sends the latest finished run to the parent and opens it, keeping a failure", async () => {
