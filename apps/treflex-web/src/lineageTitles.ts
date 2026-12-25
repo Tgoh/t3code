@@ -13,9 +13,9 @@ import { threadLineage } from "./lineage";
 import type { IOpenThread } from "./OpenThread";
 
 export interface ILineageTitles {
-  /** The related thread ids, joined, that `Titles` was looked up for. */
+  /** The related thread ids, joined, of the last lookup that answered. */
   Key: string;
-  /** Null until the lookup for `Key` settles, and after it fails. */
+  /** Null when the lookup for `Key` failed or had no ids. */
   Titles: Record<string, string> | null;
 }
 
@@ -37,17 +37,17 @@ export function* lookUpLineageTitles(draft: IOpenThread): IOpenGenerator {
   const threadIds = yield* select(lineageLookup);
   const key = threadIds.join(",");
   if (key === draft.LineageTitles.Key) return;
-  draft.LineageTitles = { Key: key, Titles: null };
-  if (threadIds.length === 0) return;
   let titles: Record<string, string> | null = null;
-  try {
-    titles = (yield* open(
-      threadTitlesEffect({ EnvironmentId: draft.EnvironmentId, ThreadIds: threadIds }),
-    )).Titles;
-  } catch (error) {
-    serverError(error);
+  if (threadIds.length > 0) {
+    try {
+      titles = (yield* open(
+        threadTitlesEffect({ EnvironmentId: draft.EnvironmentId, ThreadIds: threadIds }),
+      )).Titles;
+    } catch (error) {
+      serverError(error);
+    }
   }
-  draft.LineageTitles.Titles = titles;
+  draft.LineageTitles = { Key: key, Titles: titles };
 }
 latest(lookUpLineageTitles);
 

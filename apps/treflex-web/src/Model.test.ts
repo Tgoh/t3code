@@ -6242,6 +6242,36 @@ describe("work started by events", () => {
     expect(asked).toEqual([["gone"], ["elsewhere"], ["kept"]]);
   });
 
+  it("keeps a related thread's looked-up title when the lookup starts again before the server answers", async () => {
+    const answers: (() => void)[] = [];
+    const server = await connect(undefined, null, {
+      threadTitles: (effect: { ThreadIds: string[] }) =>
+        new Promise((resolve) =>
+          answers.push(() =>
+            resolve({
+              Titles: Object.fromEntries(effect.ThreadIds.map((id) => [id, `Title ${id}`])),
+            }),
+          ),
+        ),
+    });
+    await server.open();
+    const projection = emptyProjection();
+    const forkOfGone = {
+      ...projection.thread,
+      lineage: { rootThreadId: "gone", parentThreadId: "gone", relationshipToParent: "fork" },
+      forkedFrom: { type: "run", threadId: "gone", runId: "run-1" },
+    };
+    await server.sendThread(snapshotOf({ ...projection, thread: forkOfGone } as never, 1));
+    await server.sendThread({
+      kind: "event",
+      sequence: 2,
+      event: event("thread.metadata-updated", { ...forkOfGone, title: "Renamed" }),
+    } as IWireThreadItem);
+    for (const answer of answers) answer();
+    await settled();
+    expect(server.thread().LineageTitles).toEqual({ Key: "gone", Titles: { gone: "Title gone" } });
+  });
+
   it("asks for each project's favicon as its row arrives or its favicon source changes", async () => {
     const server = await connect();
     const project = (extra: Record<string, unknown> = {}) => ({
