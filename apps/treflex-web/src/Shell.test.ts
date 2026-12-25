@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { IWireThreadShell } from "./Infrastructure/wire";
-import { isSnoozed, rowConnection, sidebarStatus, subagentRequests, threadWorking } from "./Shell";
+import {
+  canMarkUnread,
+  isSnoozed,
+  rowConnection,
+  sidebarStatus,
+  subagentRequests,
+  threadWorking,
+} from "./Shell";
 
 const AT = "2026-01-01T00:00:00.000Z";
 const LATER = "2026-01-01T01:00:00.000Z";
@@ -164,5 +171,21 @@ describe("a row's status", () => {
     expect(
       sidebarStatus(thread({ ...settled, lastVisitedAt: LATER }), undefined, live("offline")),
     ).toBe("ready");
+  });
+});
+
+describe("marking a thread unread", () => {
+  const finished = { status: "completed", activeRunId: null, latestRunCompletedAt: AT };
+
+  it("is offered only for a finished run that wasn't stopped or quiet", () => {
+    expect(canMarkUnread(thread(finished))).toBe(true);
+    expect(canMarkUnread(thread({ ...finished, status: "interrupted" }))).toBe(false);
+    expect(canMarkUnread(thread({ ...finished, status: "cancelled" }))).toBe(false);
+    expect(canMarkUnread(thread({ ...finished, latestRunQuiet: true }))).toBe(false);
+    expect(canMarkUnread(thread({ latestRunId: null, status: "idle" }))).toBe(false);
+  });
+
+  it("isn't offered while the thread runs", () => {
+    expect(canMarkUnread(thread({ latestRunCompletedAt: AT }))).toBe(false);
   });
 });

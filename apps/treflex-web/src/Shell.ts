@@ -623,6 +623,19 @@ export function canArchive(thread: IWireThreadShell): boolean {
   return status !== "preparing" && status !== "starting" && status !== "running";
 }
 
+// Follows canMarkLatestRunUnread in apps/web/src/components/threadActionMenu.logic.ts, with the
+// running check its menus add: the server marks unread against the latest run's completion.
+export function canMarkUnread(thread: IWireThreadShell): boolean {
+  return (
+    thread.latestRunId !== null &&
+    runCompletedAt(thread) != null &&
+    thread.status !== "interrupted" &&
+    thread.status !== "cancelled" &&
+    thread.latestRunQuiet !== true &&
+    canArchive(thread)
+  );
+}
+
 /** A ready row whose latest run finished since the last visit shows Done. */
 export type ISidebarStatus = ThreadListStatus | "done";
 

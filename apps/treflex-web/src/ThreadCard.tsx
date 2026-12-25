@@ -44,6 +44,7 @@ import { useNavigation } from "./navigation";
 import Shell, {
   activityAt,
   canArchive,
+  canMarkUnread,
   canSnooze,
   isBusy,
   type ISidebarStatus,
@@ -750,10 +751,12 @@ export function ThreadMenu(props: {
           {(shortcut) => <MenuShortcut>{shortcut()}</MenuShortcut>}
         </Show>
       </MenuItem>
-      <MenuItem onClick={() => run({ Kind: "markUnread" })}>
-        <Mail />
-        Mark unread
-      </MenuItem>
+      <Show when={canMarkUnread(props.thread)}>
+        <MenuItem onClick={() => run({ Kind: "markUnread" })}>
+          <Mail />
+          Mark unread
+        </MenuItem>
+      </Show>
       <MenuSeparator />
       <MenuItem
         disabled={!canArchive(props.thread)}
@@ -797,6 +800,7 @@ export function BulkThreadMenu(props: {
   const pinned = () => props.threads.filter((thread) => thread.pinnedAt != null);
   const unsettled = () => props.threads.filter((thread) => thread.settledOverride !== "settled");
   const regeneratable = () => props.threads.filter((thread) => thread.titleRegeneration == null);
+  const unreadable = () => props.threads.filter(canMarkUnread);
   const canSnoozeAll = () =>
     props.threads.every((thread) =>
       canSnooze(thread, shell.subagentRequests()[thread.id], environment.minute()),
@@ -851,10 +855,12 @@ export function BulkThreadMenu(props: {
           ? `Regenerating… (${count()})`
           : `Regenerate titles (${regeneratable().length})`}
       </MenuItem>
-      <MenuItem onClick={() => each(props.threads, { Kind: "markUnread" })}>
-        <Mail />
-        Mark unread ({count()})
-      </MenuItem>
+      <Show when={unreadable().length > 0}>
+        <MenuItem onClick={() => each(unreadable(), { Kind: "markUnread" })}>
+          <Mail />
+          Mark unread ({unreadable().length})
+        </MenuItem>
+      </Show>
       <MenuSeparator />
       <MenuItem
         variant="destructive"
