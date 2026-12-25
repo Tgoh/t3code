@@ -1,7 +1,11 @@
-import { VoiceTranscriptionError } from "@t3tools/client-runtime/voice-input";
-import { describe, expect, it, vi } from "vite-plus/test";
+import {
+  type VoiceInputFailure,
+  VoiceTranscriptionError,
+} from "@t3tools/client-runtime/voice-input";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import {
+  browserDictationPlatform,
   createDictation,
   type IDictationHooks,
   type IDictationMessage,
@@ -145,11 +149,154 @@ describe("dictation", () => {
   it("an interrupted capture becomes an error the person can retry", async () => {
     const held = rig(async () => "unused");
     await held.session.start(request(""));
-    held.hooks().onError("The microphone disconnected.");
+    held.hooks().onError({
+      message: "The microphone disconnected.",
+      code: "microphone-disconnected",
+    });
     expect(held.messages.at(-1)).toMatchObject({
       Phase: "error",
       Error: "The microphone disconnected.",
       ErrorAction: "retry",
     });
+  });
+});
+
+const STREAMING_STATUS = {
+  supported: true,
+  state: "ready",
+  modelId: "parakeet",
+  model: "Parakeet",
+  size: 1,
+  supportsStreaming: true,
+  supportsTranslation: false,
+  acceleration: "auto",
+  benchmarkTier: "cpu",
+  modelUnloadTimeout: "never",
+  gpuDevices: [],
+};
+
+class FakeTrack extends EventTarget {
+  muted = false;
+  readyState: MediaStreamTrackState = "live";
+  stop() {}
+}
+
+class FakeContext extends EventTarget {
+  state: AudioContextState = "running";
+  destination = {};
+  audioWorklet = { addModule: async () => undefined };
+  createMediaStreamSource() {
+    return { connect: () => undefined };
+  }
+  async resume() {}
+  async close() {}
+}
+
+class FakeWorkletNode {
+  port = { onmessage: null, postMessage: () => undefined, close: () => undefined };
+  connect() {}
+  disconnect() {}
+}
+
+class FakeSocket extends EventTarget {
+  static onOpen: (url: string) => void = () => {};
+  readyState = 0;
+  binaryType = "blob";
+  constructor(readonly url: string) {
+    super();
+    FakeSocket.onOpen(url);
+  }
+  send() {}
+  close() {}
+}
+
+/** A browser whose microphone answers with `track`, and a server that streams speech. */
+function browser(track: FakeTrack) {
+  const requested: string[] = [];
+  const contexts: FakeContext[] = [];
+  FakeSocket.onOpen = () => {};
+  vi.stubGlobal("location", { origin: "http://localhost:3773" });
+  vi.stubGlobal("navigator", {
+    mediaDevices: { getUserMedia: async () => ({ getTracks: () => [track] }) },
+  });
+  vi.stubGlobal(
+    "AudioContext",
+    class extends FakeContext {
+      constructor() {
+        super();
+        contexts.push(this);
+      }
+    },
+  );
+  vi.stubGlobal("AudioWorkletNode", FakeWorkletNode);
+  vi.stubGlobal("WebSocket", FakeSocket);
+  vi.stubGlobal("fetch", async (url: string) => {
+    requested.push(url);
+    const body = url.includes("websocket-ticket") ? { ticket: "ticket-1" } : STREAMING_STATUS;
+    return new Response(JSON.stringify(body), { status: 200 });
+  });
+  onTestFinished(() => void vi.unstubAllGlobals());
+  const errors: VoiceInputFailure[] = [];
+  const platform = browserDictationPlatform({
+    request: () => request(""),
+    onLevel: () => undefined,
+    onText: () => undefined,
+    onError: (failure) => errors.push(failure),
+  });
+  return { platform, requested, errors, contexts };
+}
+
+describe("browser capture", () => {
+  it("opens the speech stream only once audio flows, so a slow microphone prompt doesn't close it", async () => {
+    const held = browser(new FakeTrack());
+    const opened = new Promise<string>((resolve) => {
+      FakeSocket.onOpen = resolve;
+    });
+    const signal = new AbortController().signal;
+    await held.platform.transcriber.prepare({ signal });
+    await held.platform.recorder.prepareToRecordAsync(signal);
+    expect(held.requested).toEqual(["/api/voice/status"]);
+    held.platform.recorder.record();
+    expect(await opened).toContain("wsTicket=ticket-1");
+  });
+
+  it("reports a microphone muted from the start as disconnected", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const track = new FakeTrack();
+    track.muted = true;
+    const held = browser(track);
+    const signal = new AbortController().signal;
+    await held.platform.transcriber.prepare({ signal });
+    await held.platform.recorder.prepareToRecordAsync(signal);
+    expect(held.errors).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(held.errors.map((failure) => failure.code)).toEqual(["microphone-disconnected"]);
+  });
+
+  it("lets a track that mutes for a moment recover", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const track = new FakeTrack();
+    const held = browser(track);
+    const signal = new AbortController().signal;
+    await held.platform.transcriber.prepare({ signal });
+    await held.platform.recorder.prepareToRecordAsync(signal);
+    track.dispatchEvent(new Event("mute"));
+    await vi.advanceTimersByTimeAsync(500);
+    track.dispatchEvent(new Event("unmute"));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(held.errors).toEqual([]);
+  });
+
+  it("reports an audio context that stops running", async () => {
+    const held = browser(new FakeTrack());
+    const signal = new AbortController().signal;
+    await held.platform.transcriber.prepare({ signal });
+    await held.platform.recorder.prepareToRecordAsync(signal);
+    const context = held.contexts[0]!;
+    context.state = "suspended";
+    context.dispatchEvent(new Event("statechange"));
+    expect(held.errors.map((failure) => failure.code)).toEqual(["microphone-failed"]);
   });
 });
