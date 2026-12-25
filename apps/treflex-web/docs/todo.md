@@ -11,6 +11,7 @@ Nothing hand-rolled that stock already has. Before parity and the missing featur
   - Press-and-drag to pick a menu item, and Select's popup growing as it scrolls in aligned mode.
   - `MiddleTruncate`, for branch and path names.
   - The timeline sender label, which stock replaces with an "Open thread" button in the message actions, and the sidebar's "Show more", which stock draws as a full row with a chevron.
+  - The secret card's frame (`SecretRequestCard.tsx`): stock heads it with a key icon, the label and "Hidden from agent", puts the reason and field in an inner box, and sets Decline beside Save; treflex's card has the note under the field and Decline on its own line.
   - Ports for components no treflex view uses yet: `NumberField`, `RadioGroup`, `Calendar`, `ColorPicker`, `Group`, `PreviewCard`, `QrCode`, `DiscoveryList`, `PanelTabCloseButton`, `Table`.
 
 ## 2. Parity and polish
