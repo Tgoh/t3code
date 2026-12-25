@@ -29,7 +29,7 @@ import { threadCommandEffect, withCommandId } from "./Infrastructure/commandEffe
 import { toast } from "./Infrastructure/toasts";
 import {
   gitActionEffect,
-  type IGitActionOutcome,
+  type IGitActionResult,
   openWithEditorEffect,
   pullEffect,
 } from "./Infrastructure/sourceControlEffects";
@@ -74,12 +74,23 @@ export interface IGitActionAsk {
   ExpectedBranch: string | null;
 }
 
-export interface IGitWork extends IThreadPart {
-  Notice: IGitNotice | null;
+/** The commit dialog's choices, which outlive the dialog so a failed commit can be retried. */
+export interface ICommitSelection {
+  Message: string;
+  Excluded: string[];
+  /** The ref the exclusions were picked on: they lapse once the checkout is elsewhere. */
+  Branch: string | null;
 }
 
+export interface IGitWork extends IThreadPart {
+  Notice: IGitNotice | null;
+  Commit: ICommitSelection;
+}
+
+const emptyCommit = (): ICommitSelection => ({ Message: "", Excluded: [], Branch: null });
+
 export function getDefaultGitWork(environmentId: string, threadId: string): Omit<IGitWork, "$Id"> {
-  return { EnvironmentId: environmentId, ThreadId: threadId, Notice: null };
+  return { EnvironmentId: environmentId, ThreadId: threadId, Notice: null, Commit: emptyCommit() };
 }
 
 const includesCommit = ({ Action, FeatureBranch }: IGitActionAsk, context: IActionContext) =>
@@ -164,6 +175,16 @@ export function* runGitAction(
   request: IGitActionAsk,
   context: IActionContext,
 ): IOpenGenerator {
+  yield* run(draft, request, context);
+}
+leading(runGitAction);
+
+/** Returns what the server answered, or null when the person backed out or it refused. */
+function* run(
+  draft: IGitWork,
+  request: IGitActionAsk,
+  context: IActionContext,
+): IOpenGenerator<IGitActionResult | null> {
   const action = request.Action;
   let featureBranch = request.FeatureBranch;
   let expectedBranch = request.ExpectedBranch;
@@ -180,15 +201,15 @@ export function* runGitAction(
       IncludesCommit: includesCommit(request, context),
     };
     const choice = yield* open(ask<IDefaultBranchChoice>(draft, confirm));
-    if (choice === undefined) return;
+    if (choice === undefined) return null;
     featureBranch = choice === "featureBranch";
     expectedBranch = confirm.Branch;
   }
   const checkout = yield* select(threadCheckout);
-  if (checkout === null) return;
+  if (checkout === null) return null;
   yield* dismissNotice(draft);
   const actionId = yield* generateGuid();
-  let outcome: IGitActionOutcome;
+  let outcome: IGitActionResult;
   try {
     outcome = yield* open(
       gitActionEffect({
@@ -205,7 +226,11 @@ export function* runGitAction(
     );
   } catch (error) {
     yield* failed(draft, "Action failed", serverError(error).message);
-    return;
+    return null;
+  }
+  if ("Failed" in outcome) {
+    yield* failed(draft, "Action failed", outcome.Failed);
+    return outcome;
   }
   if (outcome.Branch !== null) {
     try {
@@ -219,8 +244,75 @@ export function* runGitAction(
     Description: outcome.PrCreated ? null : outcome.Description,
     Url: outcome.PrUrl,
   });
+  return outcome;
 }
-leading(runGitAction);
+
+/**
+ * The commit dialog's submit, following runDialogAction and featureCommitSelection in
+ * apps/web/src/components/GitActionsControl.tsx: the message comes back if the commit fails, and
+ * the exclusions clear only once a commit is created.
+ */
+export function* commitFromDialog(
+  draft: IGitWork,
+  featureBranch: boolean,
+  listed: readonly string[],
+  context: IActionContext,
+): IOpenGenerator {
+  const message = draft.Commit.Message.trim();
+  draft.Commit.Message = "";
+  const excluded = new Set(commitExcluded(draft.Commit, context.RefName));
+  const submitted = [...draft.Commit.Excluded];
+  const selected = listed.filter((path) => !excluded.has(path));
+  const result = yield* run(
+    draft,
+    {
+      Action: "commit",
+      CommitMessage: message === "" ? null : message,
+      FilePaths: selected.length === listed.length ? null : selected,
+      FeatureBranch: featureBranch,
+      ExpectedBranch: context.RefName,
+    },
+    context,
+  );
+  const unchanged =
+    draft.Commit.Excluded.length === submitted.length &&
+    draft.Commit.Excluded.every((path, index) => path === submitted[index]);
+  if (result !== null && !("Failed" in result) && result.CommitCreated) {
+    if (unchanged) draft.Commit.Excluded = [];
+    return;
+  }
+  if (message !== "" && draft.Commit.Message === "") draft.Commit.Message = message;
+  if (result !== null && "Failed" in result && unchanged && featureBranch) {
+    draft.Commit.Branch = result.CreatedBranch;
+  }
+}
+
+/** The files left out of the commit on `refName`. */
+export const commitExcluded = (
+  selection: ICommitSelection,
+  refName: string | null,
+): readonly string[] => (selection.Branch === refName ? selection.Excluded : []);
+
+export function* setCommitMessage(draft: IGitWork, message: string): IActionGenerator {
+  draft.Commit.Message = message;
+}
+
+export function* toggleCommitFile(
+  draft: IGitWork,
+  path: string,
+  refName: string | null,
+): IActionGenerator {
+  const held = commitExcluded(draft.Commit, refName);
+  draft.Commit.Branch = refName;
+  draft.Commit.Excluded = held.includes(path)
+    ? held.filter((excluded) => excluded !== path)
+    : [...held, path];
+}
+
+/** Closing the dialog without committing forgets its choices, as stock's does. */
+export function* clearCommit(draft: IGitWork): IActionGenerator {
+  draft.Commit = emptyCommit();
+}
 
 export function* defaultBranchConfirm(
   draft: IGitWork,
@@ -261,8 +353,10 @@ export function* pull(draft: IGitWork): IOpenGenerator {
 }
 leading(pull);
 
+leading(commitFromDialog);
+
 export const GitRunning = workTag("Git/Running");
-GitRunning.mark(runGitAction, pull);
+GitRunning.mark(runGitAction, commitFromDialog, pull);
 
 export const GitReceiver = receiver<IGitWork>("GitReceiver")({
   *"Git/Notice"(draft) {
@@ -276,6 +370,10 @@ export default createEntityFeature<IGitWork>("GitWork")(
     dismissNotice,
     openEditor,
     runGitAction,
+    commitFromDialog,
+    setCommitMessage,
+    toggleCommitFile,
+    clearCommit,
     chooseDefaultBranch,
     pull,
   },

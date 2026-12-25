@@ -8,6 +8,7 @@ import { projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
 import { implementation } from "treflex";
 
 import { inEnvironment } from "./commandsImpl";
+import { isServerError } from "./serverError";
 import { atomRuntime, runCommand } from "./sourceControl";
 import {
   branchDiffEffect,
@@ -84,21 +85,34 @@ export const switchBranchImpl = implementation(switchBranchEffect, async (input)
 
 export const gitActionImpl = implementation(gitActionEffect, async (input) => {
   const target = { environmentId: EnvironmentId.make(input.EnvironmentId), cwd: input.Cwd };
-  const result = await runCommand(vcsActions.runStackedAction(target), {
-    actionId: input.ActionId,
-    action: input.Action,
-    ...(input.CommitMessage === null ? {} : { commitMessage: input.CommitMessage }),
-    ...(input.FeatureBranch ? { featureBranch: true } : {}),
-    ...(input.ExpectedBranch === null ? {} : { expectedBranch: input.ExpectedBranch }),
-    ...(input.FilePaths === null ? {} : { filePaths: input.FilePaths }),
-    threadId: ThreadId.make(input.ThreadId),
-  });
+  let createdBranch: string | undefined;
+  let result;
+  try {
+    result = await runCommand(vcsActions.runStackedAction(target), {
+      actionId: input.ActionId,
+      action: input.Action,
+      ...(input.CommitMessage === null ? {} : { commitMessage: input.CommitMessage }),
+      ...(input.FeatureBranch ? { featureBranch: true } : {}),
+      ...(input.ExpectedBranch === null ? {} : { expectedBranch: input.ExpectedBranch }),
+      ...(input.FilePaths === null ? {} : { filePaths: input.FilePaths }),
+      threadId: ThreadId.make(input.ThreadId),
+      onProgress: (event) => {
+        if (event.kind === "action_failed" && event.createdBranch !== undefined) {
+          createdBranch = event.createdBranch;
+        }
+      },
+    });
+  } catch (error) {
+    if (createdBranch === undefined || !isServerError(error)) throw error;
+    return { Failed: error.message, CreatedBranch: createdBranch };
+  }
   return {
     Title: result.toast.title,
     Description: result.toast.description ?? null,
     Branch: result.branch.status === "created" ? (result.branch.name ?? null) : null,
     PrUrl: result.pr.url ?? null,
     PrCreated: result.pr.status === "created",
+    CommitCreated: result.commit.status === "created",
   };
 });
 

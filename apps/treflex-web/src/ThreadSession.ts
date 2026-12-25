@@ -68,7 +68,7 @@ import {
   threadCommandEffect,
   withCommandId,
 } from "./Infrastructure/commandEffects";
-import { type IDiffPanel, type IDiffScope, loadDiff } from "./Diff";
+import { followDiffStatus, type IDiffPanel, type IDiffScope, loadDiff } from "./Diff";
 import { type IFilePanel, type IFileSource, loadFile } from "./FilePanel";
 import { isWorkspaceMediaPath, panelFilePath, previewPath } from "./filePreview";
 import { type IToolDetail, loadToolDetail } from "./ToolDetail";
@@ -1844,11 +1844,7 @@ function* reloadDiff(draft: IThreadSession): IActionGenerator {
     panel.Error = "This thread's project isn't loaded yet.";
     return;
   }
-  yield* start(loadDiff, panel, {
-    Scope: panel.Scope,
-    EnvironmentId: draft.EnvironmentId,
-    Cwd: cwd,
-  });
+  yield* followDiffStatus(panel, draft.EnvironmentId, cwd);
 }
 
 /** Stock's repository picker for the Git scopes; null reads the thread's own folder. */

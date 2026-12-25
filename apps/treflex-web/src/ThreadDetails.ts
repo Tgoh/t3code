@@ -25,7 +25,7 @@ import {
 
 declare module "treflex" {
   interface IResourceRegistry {
-    "Details/Status": { Type: "vcsStatus" };
+    "Details/Status": { Type: "vcsStatus"; Message: never };
   }
 }
 

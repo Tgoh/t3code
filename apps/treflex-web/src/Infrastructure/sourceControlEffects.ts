@@ -51,7 +51,16 @@ export interface IGitActionOutcome {
   Branch: string | null;
   PrUrl: string | null;
   PrCreated: boolean;
+  CommitCreated: boolean;
 }
+
+/** A failure after the action created a branch, which stock's commit dialog keeps its files for. */
+export interface IGitActionFailure {
+  Failed: string;
+  CreatedBranch: string;
+}
+
+export type IGitActionResult = IGitActionOutcome | IGitActionFailure;
 
 export interface IGitActionRequest {
   EnvironmentId: string;
@@ -69,7 +78,7 @@ interface IGitActionEffect extends IEffect, IGitActionRequest {
   Type: "gitAction";
 }
 
-export const gitActionEffect = defineEffect<IGitActionEffect, IGitActionOutcome>("gitAction");
+export const gitActionEffect = defineEffect<IGitActionEffect, IGitActionResult>("gitAction");
 
 interface IPullEffect extends IInCheckout {
   Type: "pull";

@@ -1,5 +1,13 @@
 import { CHECKPOINT_DIFF_TRUNCATED_MARKER } from "@t3tools/contracts";
-import { type IActionGenerator, type IEntity, latest } from "treflex";
+import {
+  type IActionGenerator,
+  type IEntity,
+  isEnded,
+  latest,
+  openResource,
+  receiver,
+  start,
+} from "treflex";
 
 import { type IRepositoryDiff, threadDiffEffect } from "./Infrastructure/commandEffects";
 import { serverError } from "./Infrastructure/serverError";
@@ -28,6 +36,14 @@ export interface IDiffPanel extends IEntity {
   BaseRef?: string | null;
   Truncated?: boolean;
   Error?: string;
+  /** The repository the branch or working tree scope reads, and the status revision it was read at. */
+  Status?: { EnvironmentId: string; Cwd: string; Revision: string | null };
+}
+
+declare module "treflex" {
+  interface IResourceRegistry {
+    "Diff/Status": { Type: "vcsStatus" };
+  }
 }
 
 export type IDiffRequest =
@@ -67,3 +83,42 @@ export function* loadDiff(draft: IDiffPanel, request: IDiffRequest): IActionGene
   }
 }
 latest(loadDiff);
+
+/**
+ * Loads a branch or working tree diff and follows its repository's Git status, as stock reads
+ * `diffPreview` under `branchChangesStatusRevision` or `workingTreeStatusRevision`: a commit,
+ * checkout, pull or terminal edit outside a turn moves status but not the workspace.
+ */
+export function* followDiffStatus(
+  draft: IDiffPanel,
+  environmentId: string,
+  cwd: string,
+): IActionGenerator {
+  if (draft.Scope === "turn") return;
+  const held = draft.Status;
+  if (held?.EnvironmentId !== environmentId || held.Cwd !== cwd) {
+    draft.Status = { EnvironmentId: environmentId, Cwd: cwd, Revision: null };
+    yield* openResource(draft, "Diff/Status", DiffReceiver, {
+      Type: "vcsStatus",
+      EnvironmentId: environmentId,
+      Cwd: cwd,
+    });
+  }
+  yield* start(loadDiff, draft, { Scope: draft.Scope, EnvironmentId: environmentId, Cwd: cwd });
+}
+
+export const DiffReceiver = receiver<IDiffPanel>("DiffReceiver")({
+  *"Diff/Status"(draft, message) {
+    const held = draft.Status;
+    if (isEnded(message) || held === undefined || draft.Scope === "turn") return;
+    const revision = draft.Scope === "unstaged" ? message.WorkingTree : message.BranchChanges;
+    const last = held.Revision;
+    held.Revision = revision;
+    if (last === null || last === revision) return;
+    yield* start(loadDiff, draft, {
+      Scope: draft.Scope,
+      EnvironmentId: held.EnvironmentId,
+      Cwd: held.Cwd,
+    });
+  },
+});

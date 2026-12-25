@@ -16,16 +16,22 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   chooseDefaultBranch,
+  clearCommit,
+  commitExcluded,
+  commitFromDialog,
   defaultBranchConfirm,
   getDefaultGitWork,
   type IActionContext,
   type IDefaultBranchChoice,
   type IGitWork,
   runGitAction,
+  setCommitMessage,
+  toggleCommitFile,
 } from "./GitWork";
 import type {
   IBranchRef,
   IGitActionOutcome,
+  IGitActionResult,
   IGitActionRequest,
 } from "./Infrastructure/sourceControlEffects";
 import type { IToastRequest } from "./Infrastructure/toasts";
@@ -67,6 +73,7 @@ const OUTCOME: IGitActionOutcome = {
   Branch: null,
   PrUrl: null,
   PrCreated: false,
+  CommitCreated: false,
 };
 
 interface ITestRoot extends IEntity {
@@ -79,7 +86,7 @@ function* registerReplica(draft: ITestRoot): IActionGenerator {
   yield* registerDataSource(draft, "Replica", draft.Replica);
 }
 
-async function details(outcome: () => IGitActionOutcome = () => OUTCOME) {
+async function details(outcome: () => IGitActionResult = () => OUTCOME) {
   const actions: IGitActionRequest[] = [];
   const commands: unknown[] = [];
   const switches: unknown[] = [];
@@ -236,6 +243,83 @@ describe("runGitAction", () => {
         Sticky: true,
       },
     ]);
+  });
+});
+
+describe("the commit dialog's selection", () => {
+  const FILES = ["a.ts", "b.ts"];
+  const excluded = (runtime: Awaited<ReturnType<typeof details>>["runtime"], refName: string) =>
+    commitExcluded(runtime.state.Git.Commit, refName);
+
+  it("survives a failed commit and clears once a commit is created", async () => {
+    let fail = true;
+    const { runtime, actions, toasts } = await details(() => {
+      if (fail) throw serverFailure("hook failed");
+      return { ...OUTCOME, CommitCreated: true };
+    });
+    await runtime.dispatch(setCommitMessage, "Git", "Fix it");
+    await runtime.dispatch(toggleCommitFile, "Git", "b.ts", "feature");
+    await runtime.dispatch(commitFromDialog, "Git", false, FILES, ON_FEATURE);
+    expect(actions.map((held) => [held.CommitMessage, held.FilePaths])).toEqual([
+      ["Fix it", ["a.ts"]],
+    ]);
+    expect(toasts.map((held) => held.Description)).toEqual(["hook failed"]);
+    expect(runtime.state.Git.Commit.Message).toBe("Fix it");
+    expect(excluded(runtime, "feature")).toEqual(["b.ts"]);
+
+    fail = false;
+    await runtime.dispatch(commitFromDialog, "Git", false, FILES, ON_FEATURE);
+    expect(runtime.state.Git.Commit.Message).toBe("");
+    expect(excluded(runtime, "feature")).toEqual([]);
+  });
+
+  it("keeps a message typed while the commit ran, over the one it sent", async () => {
+    let fail = () => {};
+    const { runtime } = await details(
+      () =>
+        new Promise((_resolve, reject) => {
+          fail = () => reject(serverFailure("hook failed"));
+        }) as never,
+    );
+    await runtime.dispatch(setCommitMessage, "Git", "First");
+    const running = runtime.dispatch(commitFromDialog, "Git", false, FILES, ON_FEATURE);
+    await settled();
+    expect(runtime.state.Git.Commit.Message).toBe("");
+    await runtime.dispatch(setCommitMessage, "Git", "Second");
+    fail();
+    await running;
+    expect(runtime.state.Git.Commit.Message).toBe("Second");
+  });
+
+  it("lapses when the checkout leaves its branch, unless onto the one a failed commit created", async () => {
+    const { runtime, actions } = await details(() => ({
+      Failed: "hook failed",
+      CreatedBranch: "t3/new",
+    }));
+    await runtime.dispatch(toggleCommitFile, "Git", "b.ts", "feature");
+    expect(excluded(runtime, "other")).toEqual([]);
+    await runtime.dispatch(commitFromDialog, "Git", true, FILES, ON_FEATURE);
+    expect(actions.map((held) => [held.FeatureBranch, held.ExpectedBranch])).toEqual([
+      [true, "feature"],
+    ]);
+    expect(excluded(runtime, "t3/new")).toEqual(["b.ts"]);
+    expect(excluded(runtime, "feature")).toEqual([]);
+  });
+
+  it("commits every file when each listed one is selected, whatever else is excluded", async () => {
+    const { runtime, actions } = await details();
+    await runtime.dispatch(toggleCommitFile, "Git", "gone.ts", "feature");
+    await runtime.dispatch(commitFromDialog, "Git", false, FILES, ON_FEATURE);
+    expect(actions.map((held) => held.FilePaths)).toEqual([null]);
+  });
+
+  it("clears on cancel", async () => {
+    const { runtime } = await details();
+    await runtime.dispatch(setCommitMessage, "Git", "Fix it");
+    await runtime.dispatch(toggleCommitFile, "Git", "b.ts", "feature");
+    await runtime.dispatch(clearCommit, "Git");
+    expect(runtime.state.Git.Commit.Message).toBe("");
+    expect(excluded(runtime, "feature")).toEqual([]);
   });
 });
 

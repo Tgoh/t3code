@@ -52,7 +52,12 @@ import {
   Server,
 } from "./icons";
 import { createSideThreadTrigger } from "./sideThreadTrigger";
-import GitWork, { GitRunning, type IActionContext, type IDefaultBranchChoice } from "./GitWork";
+import GitWork, {
+  commitExcluded,
+  GitRunning,
+  type IActionContext,
+  type IDefaultBranchChoice,
+} from "./GitWork";
 import {
   type ILineage,
   type ILineageRelation,
@@ -255,30 +260,28 @@ function SplitRow(props: {
 function CommitDialog(props: {
   status: VcsStatusResult;
   onClose: () => void;
-  onCommit: (message: string | null, files: string[] | null, featureBranch: boolean) => void;
+  onCommit: (featureBranch: boolean, listed: string[]) => void;
 }) {
-  const [message, setMessage] = createSignal("");
-  const [excluded, setExcluded] = createSignal<ReadonlySet<string>>(new Set());
+  const work = GitWork.use();
+  const excluded = createMemo(
+    () => new Set(commitExcluded(work.state.Commit, props.status.refName)),
+  );
   const files = () => props.status.workingTree.files;
   const selected = () => files().filter((file) => !excluded().has(file.path));
+  const cancel = () => {
+    void work.clearCommit();
+    props.onClose();
+  };
   const submit = (featureBranch: boolean) => {
-    const text = message().trim();
     props.onCommit(
-      text === "" ? null : text,
-      excluded().size === 0 ? null : selected().map((file) => file.path),
       featureBranch,
+      files().map((file) => file.path),
     );
     props.onClose();
   };
-  const toggle = (path: string) =>
-    setExcluded((held) => {
-      const next = new Set(held);
-      if (next.has(path)) next.delete(path);
-      else next.add(path);
-      return next;
-    });
+  const toggle = (path: string) => void work.toggleCommitFile(path, props.status.refName);
   return (
-    <Dialog onClose={props.onClose}>
+    <Dialog onClose={cancel}>
       <DialogPopup>
         <DialogHeader>
           <DialogTitle>{COMMIT_DIALOG_TITLE}</DialogTitle>
@@ -330,13 +333,13 @@ function CommitDialog(props: {
               aria-label="Commit message (optional)"
               size="sm"
               placeholder="Leave empty to auto-generate"
-              value={message()}
-              onInput={(event) => setMessage(event.currentTarget.value)}
+              value={work.state.Commit.Message}
+              onInput={(event) => void work.setCommitMessage(event.currentTarget.value)}
             />
           </div>
         </DialogPanel>
         <DialogFooter variant="bare">
-          <Button variant="outline" size="sm" onClick={props.onClose}>
+          <Button variant="outline" size="sm" onClick={cancel}>
             Cancel
           </Button>
           <Button
@@ -1197,17 +1200,8 @@ const Body = (props: IDetailsProps) => {
           <CommitDialog
             status={held()}
             onClose={() => setCommitting(false)}
-            onCommit={(message, files, featureBranch) =>
-              void work.runGitAction(
-                {
-                  Action: "commit",
-                  CommitMessage: message,
-                  FilePaths: files,
-                  FeatureBranch: featureBranch,
-                  ExpectedBranch: held().refName,
-                },
-                actionContext(git()),
-              )
+            onCommit={(featureBranch, listed) =>
+              void work.commitFromDialog(featureBranch, listed, actionContext(held()))
             }
           />
         )}

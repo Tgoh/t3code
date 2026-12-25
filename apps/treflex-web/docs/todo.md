@@ -188,9 +188,6 @@ Medium. Touches `modelOptions.ts`, `newThreadDefaults.ts`, `ThreadSession.ts` (`
 
 Medium. Touches `GitWork.ts`, `ThreadDetailsPanel.tsx` (the commit dialog's state), `ThreadSession.ts` (diff), `ThreadDetails.ts`, `DiffPanel.tsx`, `DiffCodeView.tsx`, `filePreview.ts` (`resolveDiffPathForWorkspace`).
 
-- **Commit selection survives a failure** (`apps/web/src/components/GitActionsControl.tsx` `runGitActionWithToast`, `runDialogAction`, `featureCommitSelection`; row `GitWork.ts` `runGitAction`): exclusions and the message move to the parent and clear only when the commit is created, or the checkout moves off its `createdBranch`. `allSelected` means every listed file is selected.
-- **Git failures show the reason** (`packages/client-runtime/src/errors/git.ts` `gitCommandErrorDetail`; row `GitWork.ts` `runGitAction`): toasts show `detail (reason)`, not the operation and cwd prefix.
-- **Diff refetches on Git status** (`packages/client-runtime/src/state/revisionedQuery.ts` `workingTreeStatusRevision`, `branchChangesStatusRevision`; row `ThreadSession.ts` `followWorkspace`): a commit, checkout, pull or terminal edit outside a turn refreshes the diff, keyed on the selected repository's status.
 - **Discarded turn leaves the panel** (`apps/web/src/diffPanelStore.ts` `selectTurn`; row `ThreadSession.ts` `openDiff`): a pinned turn that drops out moves to the latest turn, or the default scope.
 - **Last-picked scope** (`diffPanelStore.ts` `defaultScope`; row `ThreadSession.ts` `diffSettings`): the diff opens on the scope picked last, device-wide. A latest-turn default falls back to branch while there are no turns.
 - **No turn entries before a turn completes** (`DiffPanel.tsx`; row `DiffPanel.tsx`): hides "Latest turn" and the empty Turn submenu.
