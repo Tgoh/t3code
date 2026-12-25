@@ -222,6 +222,7 @@ export interface ISelection extends IEntity {
     diffIgnoreWhitespace: boolean;
     diffFilesCollapsed: boolean;
     diffLayout: "stacked" | "split";
+    showSkillsInSlashMenu: boolean;
   } | null;
 }
 
@@ -618,14 +619,16 @@ export interface IMenuCatalog {
   Commands: NonNullable<IProviderOption["SlashCommands"]>;
   Skills: NonNullable<IProviderOption["Skills"]>;
   Driver: string | null;
+  ShowSkills: boolean;
 }
-
-const EMPTY_CATALOG: IMenuCatalog = { Commands: [], Skills: [], Driver: null };
 
 export function* menuCatalog(draft: IThreadSession): ISelectorGenerator<IMenuCatalog> {
   const provider = yield* effectiveProvider(draft);
-  if (provider === undefined) return EMPTY_CATALOG;
+  const ShowSkills =
+    (yield* getData(draft, "Selection"))?.ClientSettings?.showSkillsInSlashMenu ?? true;
+  if (provider === undefined) return { Commands: [], Skills: [], Driver: null, ShowSkills };
   return {
+    ShowSkills,
     Commands: provider.SlashCommands ?? [],
     Skills: provider.Skills ?? [],
     Driver: provider.Driver ?? null,

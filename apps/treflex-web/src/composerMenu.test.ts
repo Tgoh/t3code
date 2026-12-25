@@ -26,6 +26,7 @@ describe("menu triggers", () => {
       rangeEnd: 15,
     });
     expect(menuTrigger("/rev", 4)?.kind).toBe("slash-command");
+    expect(menuTrigger("  /rev", 6)).toMatchObject({ kind: "slash-command", rangeStart: 2 });
     expect(menuTrigger("use $deb", 8)).toMatchObject({ kind: "skill", query: "deb" });
     expect(menuTrigger("costs $5", 8)).toBeNull();
     expect(menuTrigger("see /usr/bin", 12)).toBeNull();
@@ -63,6 +64,24 @@ describe("menu items", () => {
         (item) => item.Label,
       ),
     ).toEqual(["/debug"]);
+  });
+
+  it("hides skills, and Claude's commands that mirror them, when the setting is off", () => {
+    expect(
+      slashItems(
+        [command("debug"), command("review")],
+        [skill("debug")],
+        "claudeAgent",
+        "",
+        true,
+        false,
+      ).map((item) => item.Label),
+    ).toEqual(["/review"]);
+    expect(
+      slashItems([command("debug")], [skill("debug")], "antigravity", "", true, false).map(
+        (item) => item.Label,
+      ),
+    ).toEqual([]);
   });
 
   it("ranks skills by name before description and hides ones the user can't invoke", () => {
