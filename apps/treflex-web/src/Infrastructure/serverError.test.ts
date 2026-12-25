@@ -1,3 +1,4 @@
+import { GitCommandError } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -12,6 +13,25 @@ describe("thrownOf", () => {
 
     const bug = new TypeError("x is undefined");
     expect(thrownOf(Cause.die(bug))).toBe(bug);
+  });
+
+  it("gives a Git failure its detail and reason, not the operation and cwd", () => {
+    const failure = (reason?: "authentication_failed") =>
+      thrownOf(
+        Cause.fail(
+          new GitCommandError({
+            operation: "GitCore.push",
+            command: "git push",
+            cwd: "G:\\Sorted\\Test\\repo",
+            detail: "Authentication failed",
+            ...(reason === undefined ? {} : { reason }),
+          }),
+        ),
+      ) as Error;
+    expect(failure("authentication_failed").message).toBe(
+      "Authentication failed (authentication_failed)",
+    );
+    expect(failure().message).toBe("Authentication failed");
   });
 
   it("makes a request a dropped connection interrupted a server error", () => {

@@ -1,3 +1,4 @@
+import { gitCommandErrorDetail } from "@t3tools/client-runtime/errors";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 
@@ -42,7 +43,7 @@ export function thrownOf(cause: Cause.Cause<unknown>): unknown {
   }
   const squashed = Cause.squash(cause);
   if (Cause.hasDies(cause) || !Cause.hasFails(cause)) return squashed;
-  return serverFailure(errorText(squashed), { cause: squashed });
+  return serverFailure(gitCommandErrorDetail(squashed) ?? errorText(squashed), { cause: squashed });
 }
 
 export async function settle<A, E>(exit: Promise<Exit.Exit<A, E>>): Promise<A> {
