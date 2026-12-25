@@ -16,6 +16,13 @@ import type { IWireProjection, IWireTurnItem } from "./Infrastructure/wire";
 type IWireUserItem = Extract<IWireTurnItem, { type: "user_message" }>;
 type IWireMessage = IWireProjection["messages"][number];
 
+/**
+ * A sent attachment of a type newer than this client reads as unavailable, as stock's
+ * UnavailableUserMessageContextChip does: there is nothing to load or preview.
+ */
+export const sentAttachmentKind = (file: { type: string }): "image" | "file" | "unavailable" =>
+  file.type === "image" || file.type === "file" ? file.type : "unavailable";
+
 /** A sent turn item or a queued run's message. */
 export type ISentMessage = Pick<
   IWireUserItem,
