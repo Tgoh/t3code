@@ -8,6 +8,7 @@ import {
   genericCommandStatusLabel,
   liveActivityToolStatus,
   normalizeCompactToolLabel,
+  providerErrorPresentation,
   resolveWorkEntryToolPresentation,
   toolGroupAction,
   type WorkLogPresentationEntry,
@@ -20,7 +21,6 @@ import { extractToolActivityPresentation } from "@t3tools/client-runtime/work-lo
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
 import { formatFilePathPosition, splitFilePathPosition } from "@t3tools/shared/fileLinks";
 import {
-  fileBasename,
   isHostPath,
   isWindowsAbsolutePath,
   stripSlashPrefixedWindowsDrive,
@@ -52,7 +52,7 @@ function lifecycleStatus(item: IWireTurnItem): WorkLogToolLifecycleStatus {
       return "inProgress";
     case "cancelled":
     case "interrupted":
-      return "stopped";
+      return item.toolNonExecutionKind === "declined" ? "declined" : "stopped";
     default:
       return item.status;
   }
@@ -75,40 +75,6 @@ function tone(item: IWireTurnItem): IWorkLogEntry["tone"] {
     default:
       return "info";
   }
-}
-
-export function providerErrorPresentation(item: Extract<IWireTurnItem, { type: "error" }>): {
-  label: string;
-  detail: string;
-} {
-  if (item.retry === undefined) {
-    return {
-      label:
-        item.failure.class === "usage_limit"
-          ? "Usage limit reached"
-          : item.title?.trim() || "Provider error",
-      detail: item.failure.message,
-    };
-  }
-  const progress =
-    item.retry.maxAttempts === null
-      ? `${item.retry.attempt}`
-      : `${item.retry.attempt}/${item.retry.maxAttempts}`;
-  const label =
-    item.status === "running"
-      ? `Retrying provider (${progress})`
-      : item.status === "completed"
-        ? `Provider recovered (${progress} retries)`
-        : item.status === "failed"
-          ? `${item.failure.class === "usage_limit" ? "Usage limit reached" : "Provider error"} after ${progress} retries`
-          : `Provider retry stopped (${progress})`;
-  const retryDelay =
-    item.status === "running" && item.retry.retryDelayMs !== null && item.retry.retryDelayMs > 0
-      ? item.retry.retryDelayMs < 1_000
-        ? ` Retrying in ${item.retry.retryDelayMs}ms.`
-        : ` Retrying in ${(item.retry.retryDelayMs / 1_000).toFixed(1).replace(/\.0$/u, "")}s.`
-      : "";
-  return { label, detail: `${item.failure.message}${retryDelay}` };
 }
 
 // Follows projectedWorkEntry in apps/web/src/session-logic.ts, and the notification entry of
@@ -194,7 +160,9 @@ export function workLogEntry(item: IWireTurnItem): IWorkLogEntry {
     case "error":
       return {
         ...common,
-        ...providerErrorPresentation(item),
+        ...providerErrorPresentation(
+          asItem(item) as Extract<OrchestrationV2TurnItem, { type: "error" }>,
+        ),
         ...(item.failure.class === "usage_limit" && item.status !== "completed"
           ? { sourceActivityKind: "runtime.warning" }
           : item.retry === undefined
@@ -256,15 +224,19 @@ export function formatWorkspaceRelativePath(
   workspaceRoot: string | undefined,
 ): string {
   const position = splitFilePathPosition(pathWithPosition);
-  const normalizedPath = stripSlashPrefixedWindowsDrive(position.path.replaceAll("\\", "/"));
+  // A POSIX file name may contain `\`, so only Windows roots fold it into a separator.
+  const windows =
+    !workspaceRoot ||
+    isWindowsAbsolutePath(stripSlashPrefixedWindowsDrive(workspaceRoot)) ||
+    workspaceRoot.startsWith("//");
+  const normalize = (path: string) =>
+    windows ? stripSlashPrefixedWindowsDrive(path.replaceAll("\\", "/")) : path;
+  const normalizedPath = normalize(position.path);
   let displayPath = normalizedPath;
   if (workspaceRoot) {
-    const normalizedRoot = stripSlashPrefixedWindowsDrive(
-      workspaceRoot.replace(/[\\/]+$/, "").replaceAll("\\", "/"),
-    );
-    const workspaceLabel = fileBasename(normalizedRoot);
-    const caseInsensitive = isWindowsAbsolutePath(stripSlashPrefixedWindowsDrive(workspaceRoot));
-    const fold = (value: string) => (caseInsensitive ? value.toLowerCase() : value);
+    const normalizedRoot = normalize(workspaceRoot).replace(/\/+$/, "");
+    const workspaceLabel = normalizedRoot.split("/").pop() ?? "";
+    const fold = (value: string) => (windows ? value.toLowerCase() : value);
     const pathForCompare = fold(normalizedPath);
     const rootForCompare = fold(normalizedRoot);
     if (pathForCompare === rootForCompare) {

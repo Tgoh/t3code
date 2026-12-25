@@ -79,6 +79,37 @@ describe("work log labels", () => {
     expect(workEntryDisplayLabel(entry, undefined)).toBe(entry.label);
   });
 
+  it("reads a declined tool as declined, not stopped", () => {
+    const entry = wire({
+      type: "command_execution",
+      status: "cancelled",
+      input: "rm -rf build",
+      toolNonExecutionKind: "declined",
+    });
+    expect(entry.toolLifecycleStatus).toBe("declined");
+    expect(wire({ type: "command_execution", status: "cancelled", input: "ls" })).toMatchObject({
+      toolLifecycleStatus: "stopped",
+    });
+  });
+
+  it("folds separators and case only under a Windows root", () => {
+    expect(formatWorkspaceRelativePath("C:\\Work\\App\\src\\a.ts", "c:/work/app")).toBe(
+      "app/src/a.ts",
+    );
+    expect(formatWorkspaceRelativePath("src/a\\b.ts", "/work/app")).toBe("app/src/a\\b.ts");
+    expect(formatWorkspaceRelativePath("/WORK/APP/a.ts", "/work/app")).toBe("/WORK/APP/a.ts");
+  });
+
+  it("counts a single provider retry in the singular", () => {
+    const entry = wire({
+      type: "error",
+      status: "completed",
+      failure: { class: "provider", message: "overloaded" },
+      retry: { attempt: 1, maxAttempts: 3, retryDelayMs: null },
+    });
+    expect(entry.label).toBe("Provider recovered (1/3 retry)");
+  });
+
   it("reads a bare backslash path as a Windows program on a Windows host", () => {
     const entry = wire({
       type: "command_execution",

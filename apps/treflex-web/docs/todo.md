@@ -85,7 +85,6 @@ Large. Touches `timelineLayout.ts`, `TimelineRows.tsx`, `TimelineResponse.tsx`, 
 
 - **Remote lineage rows from the linked environment** (`ThreadRelationshipsControl.tsx` `RemoteSubagentRow`, `useReopenedRemoteTasks` in `apps/web/src/state/entities.ts`; row `lineage.ts`): a finished task whose remote thread works again shows as running and counts in Running, and a remote row prefers the remote shell's title. Both read the linked environment's shell, which treflex can't until it connects to more than one environment.
 - **Completed wake notices** (`MessagesTimeline.logic.ts` `completedWakeIds`; row `timelineLayout.ts`): a completed delegated-task wake notice hides. It needs stock's wake merging first, which folds a subagent's wake run into the turn that launched it; treflex starts a new response at every notification.
-- **Work-log status and paths** (`apps/web/src/session-logic.ts` `projectedWorkEntryStatus`, `apps/web/src/filePathDisplay.ts` `formatWorkspaceRelativePath`, `presentation.ts` `providerErrorPresentation`; row `workLog.ts`): declined tools read "declined", not stopped. Backslashes normalise and case folds only under a Windows root. Import the provider error presentation.
 - **Tool inspector** (`apps/web/src/components/chat/V2ItemInspector.tsx`, `V2ItemInspector.logic.ts`, `ShellCommandBlock.tsx`, `FileSearchResults.tsx`, `FileReadResult.tsx`; row `ToolInspector.tsx`):
   - long commands clamp with Show more;
   - search results show matched lines, and the pattern only when the label lacks it;
