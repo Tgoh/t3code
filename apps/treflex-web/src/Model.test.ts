@@ -319,7 +319,14 @@ const configSnapshot = (
 ) => ({
   version: 1,
   type: "snapshot",
-  config: { settings, providers, keybindings: [], issues: [] },
+  config: {
+    settings,
+    providers,
+    keybindings: [],
+    issues: [],
+    keybindingsConfigPath: "/home/keybindings.json",
+    availableEditors: [],
+  },
 });
 
 const inFlightOf = (
@@ -3977,6 +3984,8 @@ describe("writing to the server", () => {
           ],
           keybindings: [],
           issues: [],
+          keybindingsConfigPath: "/home/keybindings.json",
+          availableEditors: [],
         },
       });
       await server.open();
@@ -6731,7 +6740,7 @@ describe("work started by events", () => {
     expect(settings()).toMatchObject({ BaseDirectory: "~/src", GhqCloneLayout: false });
   });
 
-  it("reads the keybindings from the config stream, with no stream of their own, and warns of each reload's issues", async () => {
+  it("reads the keybindings from the config stream, with no stream of their own, and reports each snapshot's and reload's issues", async () => {
     const server = await connect();
     const bound = () => server.runtime.processSelector(keybindings, server.environment);
     const binding = (key: string) => ({ command: "sidebar.toggle", shortcut: { key } });
@@ -6748,14 +6757,21 @@ describe("work started by events", () => {
       },
     });
     expect(bound()).toEqual([binding("b")]);
-    expect(server.device.KeybindingReports).toEqual([]);
+    expect(server.device.KeybindingReports.splice(0).at(-1)).toEqual([
+      [issue],
+      "snapshot",
+      "/home/keybindings.json",
+      true,
+    ]);
     await server.sendConfig({
       version: 1,
       type: "keybindingsUpdated",
       payload: { keybindings: [binding("k")], issues: [issue] },
     });
     expect(bound()).toEqual([binding("k")]);
-    expect(server.device.KeybindingReports).toEqual([[[issue], "/home/keybindings.json", true]]);
+    expect(server.device.KeybindingReports).toEqual([
+      [[issue], "update", "/home/keybindings.json", true],
+    ]);
     const streams = server.runtime
       .resources()
       .filter((row) => row.Key.startsWith("Server/"))
@@ -6955,7 +6971,14 @@ function settingsServer() {
     snapshot: () => ({
       version: 1,
       type: "snapshot",
-      config: { settings: { ...settings }, providers: [], keybindings: [], issues: [] },
+      config: {
+        settings: { ...settings },
+        providers: [],
+        keybindings: [],
+        issues: [],
+        keybindingsConfigPath: "/home/keybindings.json",
+        availableEditors: [],
+      },
     }),
   };
 }

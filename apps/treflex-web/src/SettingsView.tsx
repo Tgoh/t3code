@@ -23,7 +23,8 @@ import Environment from "./Environment";
 import * as Icons from "./icons";
 import type { IWireArchivedShell } from "./Infrastructure/settings";
 import type { IWireProject } from "./Infrastructure/wire";
-import { keybindingGroups, keyCaps } from "./keybindingRows";
+import { keybindingGroups } from "./keybindingRows";
+import { formatShortcutKeyParts } from "./keybindings";
 import { arrowStep, stepHighlight } from "./listNavigation";
 import type { IInstanceBadge } from "./modelOptions";
 import { RemoveProjectDialog } from "./ProjectFolder";
@@ -1269,7 +1270,9 @@ function KeybindingsPage() {
                           }
                         >
                           <KbdGroup>
-                            <For each={keyCaps(row.Key)}>{(cap) => <Kbd>{cap}</Kbd>}</For>
+                            <For each={formatShortcutKeyParts(row.Shortcut, navigator.platform)}>
+                              {(cap) => <Kbd>{cap}</Kbd>}
+                            </For>
                           </KbdGroup>
                         </Show>
                       }

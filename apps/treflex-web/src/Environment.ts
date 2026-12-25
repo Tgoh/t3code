@@ -1186,9 +1186,18 @@ export const EnvironmentReceiver = receiver<IEnvironment>("EnvironmentReceiver")
       applyConfigEvent(draft, message.Item);
       yield* followUsageScan(draft, usageScan);
       const config = draft.Replica.Config;
-      if (message.Item.type === "keybindingsUpdated" && config !== null) {
+      const item = message.Item;
+      // A file already invalid when the app connects arrives in the snapshot, not as a reload.
+      const issues =
+        item.type === "keybindingsUpdated"
+          ? item.payload.issues
+          : item.type === "snapshot"
+            ? item.config.issues
+            : null;
+      if (issues !== null && config !== null) {
         yield* resource(draft, "Keybindings/Warning").report(
-          message.Item.payload.issues,
+          issues,
+          item.type === "snapshot" ? "snapshot" : "update",
           config.keybindingsConfigPath,
           config.availableEditors.length > 0,
         );

@@ -211,6 +211,22 @@ describe("rankMessages", () => {
     expect(later.keys).toContain("c");
   });
 
+  it("leads with the first match a caller's own rule allows, as the palette's", () => {
+    const rank = (canLead: (match: IThreadSearchMatch) => boolean) =>
+      rankMessages({
+        threads: [shell("a", "A"), shell("b", "B")],
+        environmentId: "env",
+        query: "deploy",
+        matches: [match("a", { quality: 1 }), match("b", { quality: 1.3 })],
+        shown: null,
+        now: NOW,
+        canLead,
+      }).lead;
+    expect(rank(() => true)).toBe("b");
+    expect(rank((held) => held.threadId !== "b")).toBe("a");
+    expect(rank(() => false)).toBeNull();
+  });
+
   it("drops matches for threads this client doesn't list", () => {
     const ranked = rankMessages({
       threads: [shell("a", "A")],
