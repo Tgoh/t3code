@@ -35,37 +35,9 @@ From a pass over `issues.md` for gaps Tam hits in daily use. Each item names its
 
 Stock behaviour changes between `3b3f8808f4` and `main` that the copied logic still lacks. Each group is one thread; groups run in parallel unless one names another it waits for. Each port gives the stock source, then the `stock-logic.md` row it lands in, then the behaviour. Treflex paths are under `apps/treflex-web/src`. Where stock's function is exported from a package, import it rather than copy it.
 
-### Sidebar and row status
-
-Large. Touches `Shell.ts`, `ThreadCard.tsx`, `ProjectFolder.tsx`, `Sidebar.tsx`, `CommandPalette.tsx` (status labels), `threadSearch.ts`, `messageSearch.ts`, `threadSelection.ts`, `timestamps.ts`, `Environment.ts` (settle, project removal). Notifications and inbox, and the palette ranking in Keybindings, wait for it.
-
-- **needsUserAction waits** (`packages/client-runtime/src/state/models.ts` `presentThreadShell`, `threadShell.ts` `waitsOnUser`, `threadExecution.ts`; row `Shell.ts` `sidebarStatus`, `threadWorking`, `inboxFacts`): a pending background task with `needsUserAction` makes the thread wait on the user. It leaves Working, notifies, wakes a snooze, and its task lists first among background work. Do this before the status model.
-- **Thread status model** (`packages/client-runtime/src/state/threadStatus.ts` `resolveThreadListStatus`, `resolveThreadListRowStatus`, `shouldRecedeThreadListRow`; `models.ts` `resolveThreadConnectionStatus`; `apps/web/src/components/sidebar/SidebarThreadRow.tsx` `resolveThreadStatusPresentation`; row `Shell.ts` `sidebarStatus`, `ThreadCard.tsx` status labels): adds these statuses:
-  - ready, in place of null;
-  - limited: a usage limit shows "Limited" in warning colour, not Failed;
-  - request, for a guest's request;
-  - action, shown as "Needs you" with the user-alert icon;
-  - Connecting, Reconnecting and Offline rows, shown only while the thread is busy.
-- **Subagent request roll-up** (`threadShell.ts` `pendingSubagentRequestsByThread`, exported; row `Shell.ts` `subagentRequests`): a child's question flags an idle parent unless its wake is pending. A user-only link card keeps asking after its run ends. A child's needsUserAction wait and `delegatedFrom` children count too. Requests rank approval over user-only over input.
-- **Indefinite snooze label** (`threadSettled.ts` `snoozeWakeLabel`, `isIndefiniteSnooze`; row `timestamps.ts` time format): "Indefinitely" shows "∞", not a huge day count. A live bug: treflex already offers the preset.
-- **Mark unread gating** (`apps/web/src/components/threadActionMenu.logic.ts` `canMarkLatestRunUnread`, `Sidebar.tsx` `handleMultiSelectContextMenu`; row `ThreadCard.tsx` menus): offered only for a finished run that wasn't interrupted, cancelled or quiet, on a thread that isn't running. The bulk item counts only those threads.
-- **Visits only while viewed** (`apps/web/src/components/chat/ThreadVisitWatermark.tsx` `viewingAtom`, `threadVisits.ts`; row `Shell.ts` `visitShown`, `needsVisit`): a run that ends while the tab is hidden or unfocused stays unread until the user looks.
-- **Sidebar search** (`packages/client-runtime/src/state/threadList.ts` `searchThreadList`, `threadSearch.ts` `nextShownOrder`, `filterSearchableThreads`; row `threadSearch.ts`):
-  - threads match by project name;
-  - the best message match leads above project-only matches;
-  - title matches cap at 50;
-  - departed handoff copies and delegated tasks drop out;
-  - the subject cache keys on `settledOverride`, `pinnedAt` and `issues`.
-- **Message search project scope** (`apps/web/src/state/queries.ts` `useThreadSearch`; row `messageSearch.ts`): sends the project filter's ids, so capped results aren't spent on hidden projects.
-- **Selection anchor** (`apps/web/src/threadSelectionStore.ts` `toggleThread`, `rangeSelectTo`; row `threadSelection.ts`): Cmd-click with nothing selected also selects the open thread, deselecting the anchor clears it, and an empty selection's range starts at the open thread.
-- **Bulk unpin asks once** (`apps/web/src/hooks/useThreadActions.ts` `requestThreadsUnpinConfirmation`; row `ThreadCard.tsx` `ThreadConfirmDialog`): with unpin confirmation on, bulk unpin asks once for all.
-- **Settle moves to a still-valid thread** (`Sidebar.tsx` `planForwardNavigation`; row `Environment.ts` `settleThread`): candidates are fixed before the settle, the target picked after it, skipping any another client settled, snoozed or deleted.
-- **Project removal counts its threads** (`packages/client-runtime/src/state/projectRemoval.ts` `confirmedThreads`, `ProjectSettingsPanel.tsx` `removeMembers`; row `Environment.ts` `removeProject`): sends the counted thread ids and the shell sequence, so the server refuses threads that arrived since.
-- **Folder name on hover** (`apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx`; row `ProjectFolder.tsx` `FolderHeader`): a truncated name shows in full.
-
 ### Notifications and inbox
 
-Medium. Touches `threadNotifications.ts`, `Infrastructure/notifications.ts`, `Shell.ts` (`notifyChanges`), `inbox.ts`, `sidebarLayout.ts`, `Activity.ts`, `Infrastructure/clientActivityImpl.ts`, `Settings.ts`, `SettingsView.tsx` (Thread notifications row). After Sidebar and row status.
+Medium. Touches `threadNotifications.ts`, `Infrastructure/notifications.ts`, `Shell.ts` (`notifyChanges`), `inbox.ts`, `sidebarLayout.ts`, `Activity.ts`, `Infrastructure/clientActivityImpl.ts`, `Settings.ts`, `SettingsView.tsx` (Thread notifications row).
 
 - **Only when needed** (`apps/web/src/components/ThreadNotificationCoordinator.tsx` `present`, `packages/client-runtime/src/state/threadAlertKinds.ts`, the `notificationsOnlyWhenNeeded` client setting; row `Settings.ts` `chooseNotificationMode`): a switch, disabled while notifications are off, that keeps finished turns silent and sends only approvals, questions and failures. In-app toasts are unchanged.
 - **Notification fixes** (`ThreadNotificationCoordinator.tsx` `closeVisitedPending`, `notificationSequence`, `inProjectScope`; row `threadNotifications.ts`):
@@ -295,7 +267,7 @@ Medium. Touches `attachmentIntake.ts`, `Infrastructure/composerFiles.ts`, `Infra
 
 ### Keybindings and commands
 
-Medium. Touches `keybindings.ts`, `index.tsx`, `App.tsx` (`runCommand`, `resolve`), `CommandPalette.tsx`, `paletteRanking.ts`, `keybindingRows.ts`, `SettingsView.tsx` (Keybindings page), `keybindingsWarning.ts`, `Environment.ts` (`Server/Config` receiver). The palette ranking waits for Sidebar and row status's search port.
+Medium. Touches `keybindings.ts`, `index.tsx`, `App.tsx` (`runCommand`, `resolve`), `CommandPalette.tsx`, `paletteRanking.ts`, `keybindingRows.ts`, `SettingsView.tsx` (Keybindings page), `keybindingsWarning.ts`, `Environment.ts` (`Server/Config` receiver).
 
 - **Shortcut matcher** (`apps/web/src/keybindings.ts` `resolveShortcutCommand`, `matchShortcutCommand`, `packages/shared/src/keyboardLayout.ts` `trackKeyboardLayout`, `getKeyboardLayoutMap`; row `keybindings.ts`):
   - exact keys match before the dotted-I fallback;
@@ -324,7 +296,7 @@ Medium. Touches `keybindings.ts`, `index.tsx`, `App.tsx` (`runCommand`, `resolve
 
 ### Styles
 
-Small. Touches `App.tsx`, `Sidebar.tsx` (`SidebarToggle`, `SidebarHeaderButton`), `ui/PageHeader.tsx`, `SidebarRail.tsx`, `CommandPaletteContent.tsx`, `CommandPalette.tsx` (`PaletteRow`), `styles.css`. After Sidebar and row status and Keybindings and commands, which edit the same files.
+Small. Touches `App.tsx`, `Sidebar.tsx` (`SidebarToggle`, `SidebarHeaderButton`), `ui/PageHeader.tsx`, `SidebarRail.tsx`, `CommandPaletteContent.tsx`, `CommandPalette.tsx` (`PaletteRow`), `styles.css`. After Keybindings and commands, which edits the same files.
 
 - **Redundant titlebar token** (`apps/web/src/index.css`; row `App.tsx`): drop `max-sm:[--workspace-titlebar-control-size:--spacing(8)]`, which `styles.css` already sets.
 - **Sidebar toggle position** (`apps/web/src/components/AppSidebarLayout.tsx` `SidebarControl`, `--workspace-controls-left-inset` in `index.css`; row `sidebarWidth.ts`, `SidebarRail.tsx`, `App.tsx` sidebar width): both the sidebar's toggle and the collapsed page header's sit at `--workspace-controls-left`, centred on the icon column, without stock's dropped `ml-px`.
