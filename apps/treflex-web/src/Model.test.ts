@@ -70,6 +70,7 @@ import { adjacentThread } from "./keybindings";
 import {
   cancelDictation,
   DictationReceiver,
+  editDictation,
   type IRecording,
   MISSING_MODEL,
   recording,
@@ -7998,6 +7999,7 @@ describe("dictation", () => {
         methods: {
           "Voice/Dictation": {
             start: record("start"),
+            edit: record("edit"),
             stop: record("stop"),
             cancel: record("cancel"),
           },
@@ -8049,6 +8051,20 @@ describe("dictation", () => {
     expect(state()).toMatchObject({ Phase: "recording", StartedAt: 5_000 });
     await phase("transcribing");
     expect(state().StartedAt).toBeNull();
+  });
+
+  it("hands the recording thread's draft edits to the recording, and no other thread's", async () => {
+    const { server, calls, voiceId, phase } = await dictating();
+    const typed = { Text: "Fix it", Start: 6, End: 6 };
+    await server.runtime.dispatch(editDictation, voiceId(), THREAD_ID, typed);
+    await server.runtime.dispatch(startDictation, server.envId(), THREAD_ID, EMPTY);
+    await phase("recording");
+    await server.runtime.dispatch(editDictation, voiceId(), "other-thread", typed);
+    await server.runtime.dispatch(editDictation, voiceId(), THREAD_ID, typed);
+    expect(calls.map((call) => [call.Method, ...call.Args.slice(0, 1)])).toEqual([
+      ["start", expect.anything()],
+      ["edit", THREAD_ID],
+    ]);
   });
 
   it("a missing model points to Voice settings instead of recording", async () => {

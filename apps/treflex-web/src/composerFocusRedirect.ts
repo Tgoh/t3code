@@ -75,6 +75,25 @@ export function shouldTypeToFocusComposer(event: KeyboardEvent, composerCovered:
   return true;
 }
 
+const ESCAPE_LAYER_SELECTOR = '[role="dialog"],[role="menu"],[role="listbox"],[role="search"]';
+
+/**
+ * Whether Escape cancels a recording. Follows useDictationShortcut in
+ * apps/web/src/speech/useDictationShortcut.ts: an input method's Escape stays its own, and an
+ * open layer (`layerOpen`, or one the key comes from) closes first. `composingIn` is where an
+ * input method last started composing, since some browsers drop `isComposing` on its Escape.
+ */
+export function dictationTakesEscape(
+  event: KeyboardEvent,
+  layerOpen: boolean,
+  composingIn: unknown,
+): boolean {
+  if (event.key !== "Escape" || event.defaultPrevented) return false;
+  if (event.isComposing || event.keyCode === 229) return false;
+  if (composingIn !== null && event.target === composingIn) return false;
+  return !layerOpen && !pathMatches(event, ESCAPE_LAYER_SELECTOR);
+}
+
 export function pasteToFocusComposer(event: ClipboardEvent): DataTransfer | null {
   const data = event.clipboardData;
   if (!data || !shouldRedirectInputToComposer(event)) return null;

@@ -28,6 +28,7 @@ import {
   TYPE_INTO_COMPOSER_EVENT,
 } from "./composerFocus";
 import { formatContextTokens } from "./compaction";
+import { dictationTakesEscape } from "./composerFocusRedirect";
 import { CompactToggle, ModelPicker, PermissionsChip } from "./ComposerMenus";
 import { applyMenuItem, type IMenuItem, MENU_PLACEHOLDER } from "./composerMenu";
 import { composerScrollKey, type IComposerScrollKey } from "./composerScroll";
@@ -118,13 +119,28 @@ function useTypedText(take: (event: Event, typed: ITypedText) => void) {
   });
 }
 
-function useDictationKeys(toggle: () => void, escape: (event: KeyboardEvent) => void) {
+function useDictationKeys(
+  toggle: () => void,
+  escape: (event: KeyboardEvent, composingIn: EventTarget | null) => void,
+) {
   onSettled(() => {
+    let composingIn: EventTarget | null = null;
+    const onCompositionStart = (event: CompositionEvent) => {
+      composingIn = event.target;
+    };
+    const onCompositionEnd = () => {
+      composingIn = null;
+    };
+    const onKeyDown = (event: KeyboardEvent) => escape(event, composingIn);
     window.addEventListener(TOGGLE_DICTATION_EVENT, toggle);
-    window.addEventListener("keydown", escape, true);
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("compositionstart", onCompositionStart, true);
+    window.addEventListener("compositionend", onCompositionEnd, true);
     return () => {
       window.removeEventListener(TOGGLE_DICTATION_EVENT, toggle);
-      window.removeEventListener("keydown", escape, true);
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("compositionstart", onCompositionStart, true);
+      window.removeEventListener("compositionend", onCompositionEnd, true);
     };
   });
 }
@@ -625,6 +641,8 @@ export function Composer(props: {
       End: atCaret ? textarea.selectionEnd : text.length,
     });
   };
+  const [cursor, setCursor] = createSignal(0);
+  const menu = useComposerMenu(() => held().Draft, cursor);
   useDictationKeys(
     () => {
       if (!owns() || answering() || !voiceOffered()) return;
@@ -632,26 +650,31 @@ export function Composer(props: {
         if (voice().Phase === "recording") void dictation.stopDictation();
       } else if (!voiceElsewhere()) startDictation();
     },
-    (event) => {
-      if (event.key !== "Escape" || !dictating() || event.defaultPrevented) return;
+    (event, composingIn) => {
+      if (!dictating()) return;
+      const layerOpen = overlays.open() || menu.open() !== null;
+      if (!dictationTakesEscape(event, layerOpen, composingIn)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       void dictation.cancelDictation();
     },
   );
 
-  const [cursor, setCursor] = createSignal(0);
-  const menu = useComposerMenu(() => held().Draft, cursor);
   const moveCaret = (text: string, caret: number) => {
     setCursor(caret);
     if (!answering()) menu.search(text, caret);
   };
   const trackCursor = () => moveCaret(textarea.value, textarea.selectionStart);
+  const writeDraft = (text: string, start: number, end: number) => {
+    session.setDraft(text);
+    if (dictating())
+      void dictation.editDictation(held().ThreadId, { Text: text, Start: start, End: end });
+  };
   const replaceDraft = (text: string, caret: number) => {
     textarea.value = text;
     textarea.setSelectionRange(caret, caret);
     moveCaret(text, caret);
-    session.setDraft(text);
+    writeDraft(text, caret, caret);
   };
   const pick = (item: IMenuItem) => {
     const trigger = menu.open();
@@ -730,6 +753,10 @@ export function Composer(props: {
 
   const onPaste = (event: ClipboardEvent & { currentTarget: HTMLTextAreaElement }) => {
     const data = event.clipboardData;
+    if (event.currentTarget.readOnly) {
+      event.preventDefault();
+      return;
+    }
     if (data === null || answering()) return;
     const bypass = event.timeStamp <= pasteAsTextUntil();
     setPasteAsTextUntil(0);
@@ -1012,12 +1039,14 @@ export function Composer(props: {
           placeholder={placeholder()}
           value={text()}
           disabled={answerLocked()}
-          readonly={dictating()}
+          readonly={dictating() && voice().SubmitMode !== null}
           onInput={(event) => {
-            moveCaret(event.currentTarget.value, event.currentTarget.selectionStart);
+            const field = event.currentTarget;
+            moveCaret(field.value, field.selectionStart);
             const question = answering();
-            if (question === undefined) session.setDraft(event.currentTarget.value);
-            else question.setCustomAnswer(event.currentTarget.value);
+            if (question === undefined) {
+              writeDraft(field.value, field.selectionStart, field.selectionEnd);
+            } else question.setCustomAnswer(field.value);
           }}
           onKeyUp={trackCursor}
           onClick={trackCursor}

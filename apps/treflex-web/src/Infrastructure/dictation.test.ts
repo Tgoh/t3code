@@ -86,6 +86,17 @@ describe("dictation", () => {
     expect(before.commits()[0]!.Text).toBe("Please fix it");
   });
 
+  it("lands the transcript relative to the draft as it was edited while recording", async () => {
+    const held = rig(async () => "the bug");
+    await held.session.start(request("Fix"));
+    held.session.edit("thread-2", { Text: "Elsewhere", Start: 9, End: 9 });
+    held.session.edit("thread-1", { Text: "Fix it", Start: 6, End: 6 });
+    await held.session.stop();
+    expect(held.commits()).toEqual([
+      { Kind: "commit", ThreadId: "thread-1", Before: "Fix it", Text: "Fix it the bug" },
+    ]);
+  });
+
   it("says when nothing was heard, and commits nothing", async () => {
     const held = rig(async () => "   ");
     await held.session.start(request(""));

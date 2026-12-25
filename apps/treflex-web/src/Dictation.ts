@@ -199,6 +199,20 @@ function* stillPreparing(draft: IDictation, threadId: string): IActionGenerator<
   return state.Phase === "preparing" && state.ThreadId === threadId;
 }
 
+/**
+ * The composer stays editable while recording, as stock's `allowDraftEdits` composer does, so
+ * the transcript lands relative to the draft as it is when the recording ends.
+ */
+export function* editDictation(
+  draft: IDictation,
+  threadId: string,
+  text: IDictationDraft,
+): IActionGenerator {
+  const state = yield* recordingMark(draft);
+  if (state.ThreadId === threadId && dictationBusy(state.Phase))
+    yield* resource(draft, "Voice/Dictation").edit(threadId, text);
+}
+
 export function* stopDictation(draft: IDictation): IActionGenerator {
   if ((yield* recordingMark(draft)).Phase === "recording")
     yield* resource(draft, "Voice/Dictation").stop();
@@ -296,6 +310,7 @@ function* apply(draft: IDictation, message: IDictationMessage): IActionGenerator
 
 export default createEntityFeature<IDictation>("Dictation")(
   {
+    editDictation,
     stopDictation,
     cancelDictation,
     sendAfterDictation,

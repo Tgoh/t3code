@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  dictationTakesEscape,
   pasteToFocusComposer,
   shouldRedirectInputToComposer,
   shouldTypeToFocusComposer,
@@ -143,6 +144,34 @@ describe("type-to-focus", () => {
     const handled = keydown("a", [button, body]);
     (handled as { defaultPrevented: boolean }).defaultPrevented = true;
     expect(types(handled)).toBe(false);
+  });
+});
+
+describe("Escape while dictating", () => {
+  const escape = (path: unknown[] = [body], modifiers = {}) => keydown("Escape", path, modifiers);
+
+  it("cancels dictation from the page or the composer", () => {
+    expect(dictationTakesEscape(escape(), false, null)).toBe(true);
+    expect(dictationTakesEscape(escape([element("textarea"), body]), false, null)).toBe(true);
+    expect(dictationTakesEscape(keydown("Enter"), false, null)).toBe(false);
+  });
+
+  it("leaves an input method's Escape alone, even one the browser no longer marks", () => {
+    expect(dictationTakesEscape(escape([body], { isComposing: true }), false, null)).toBe(false);
+    expect(dictationTakesEscape(escape([body], { keyCode: 229 }), false, null)).toBe(false);
+    const field = element("textarea");
+    expect(dictationTakesEscape(escape([field, body]), false, field)).toBe(false);
+  });
+
+  it("lets an open dialog, menu, drawer or find bar close first", () => {
+    expect(dictationTakesEscape(escape(), true, null)).toBe(false);
+    for (const layer of [
+      element("div", { role: "dialog" }),
+      element("div", { role: "menu" }),
+      element("div", { role: "search" }),
+    ]) {
+      expect(dictationTakesEscape(escape([layer, body]), false, null)).toBe(false);
+    }
   });
 });
 

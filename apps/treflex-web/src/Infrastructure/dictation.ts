@@ -66,6 +66,8 @@ declare module "treflex" {
       Message: IDictationMessage;
       Methods: {
         start(request: IDictationRequest): void;
+        /** The recording thread's draft as edited while recording. */
+        edit(threadId: string, draft: IDictationDraft): void;
         stop(): void;
         cancel(): void;
       };
@@ -210,7 +212,7 @@ export function createDictation(
     configureRecording: async () => undefined,
     releaseRecording: async () => platform.cancelRecording(),
     deleteRecording: platform.deleteRecording,
-    // Recording freezes the composer, so the draft read at the end is the one read at the start.
+    // The composer stays editable while recording and reports each edit, so this is the live draft.
     readDraft: () =>
       request === null
         ? null
@@ -258,6 +260,9 @@ export function createDictation(
       request = next;
       publish({ level: 0, preview: null });
       return controller.start();
+    },
+    edit(threadId: string, draft: IDictationDraft) {
+      if (request?.ThreadId === threadId) request = { ...request, Draft: draft };
     },
     stop: () => controller.stop(),
     cancel: () => controller.cancel(),
@@ -659,6 +664,7 @@ export const dictation: IResourceImplementation<"dictation"> = (_params, r) => {
   const session = createDictation(browserDictationPlatform, (message) => void r.emit(message));
   r.methods({
     start: (_ctx, request) => void session.start(request),
+    edit: (_ctx, threadId, draft) => session.edit(threadId, draft),
     stop: () => void session.stop(),
     cancel: () => session.cancel(),
   });
