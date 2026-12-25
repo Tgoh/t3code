@@ -23,6 +23,10 @@ const [sessionState, setSession] = createStore({
 });
 const session = { state: sessionState, chooseQuestionOption: vi.fn() };
 vi.mock("./ThreadSession", () => ({ default: { use: () => session } }));
+let permissions: string[] = [];
+vi.mock("./Environment", () => ({
+  default: { use: () => ({ state: { Session: { authenticated: true, permissions } } }) },
+}));
 vi.mock("./OpenThread", () => ({
   default: {
     use: () => ({
@@ -100,17 +104,24 @@ describe("a pending approval", () => {
     ]);
   });
 
+  const projectOptions = [
+    { decision: "decline", label: "Decline" },
+    { decision: "acceptAlways", label: "Always allow npm test in app", scope: "project" },
+    { decision: "accept", label: "Approve" },
+  ];
+
   it("offers a project-scoped option as always allowing in this project", () => {
-    const host = showApproval({
-      prompt: "npm test",
-      options: [
-        { decision: "decline", label: "Decline" },
-        { decision: "acceptAlways", label: "Always allow npm test in app", scope: "project" },
-        { decision: "accept", label: "Approve" },
-      ],
-    });
+    permissions = ["settings:write"];
+    const host = showApproval({ prompt: "npm test", options: projectOptions });
     const labels = [...host.querySelectorAll("button")].map((button) => button.textContent);
     expect(labels).toEqual(["Decline", "Always allow in this project", "Approve"]);
+  });
+
+  it("leaves the project-scoped option out for a session that can't write settings", () => {
+    permissions = ["orchestration:operate"];
+    const host = showApproval({ prompt: "npm test", options: projectOptions });
+    const labels = [...host.querySelectorAll("button")].map((button) => button.textContent);
+    expect(labels).toEqual(["Decline", "Approve"]);
   });
 });
 

@@ -49,6 +49,7 @@ export function* load(draft: IRoot): IActionGenerator {
     info.Label,
     info.FileAttachmentLimit,
     info.Hostname,
+    info.Session,
   );
   draft.Phase = "connected";
   draft.Environments.push(environment);

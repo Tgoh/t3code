@@ -27,6 +27,12 @@ async function readInfo() {
     Label: descriptor.label,
     FileAttachmentLimit: fileAttachmentLimit(descriptor.capabilities),
     Hostname: location.hostname,
+    Session: {
+      authenticated: session.authenticated === true,
+      scopes: session.scopes,
+      permissions: session.permissions,
+      auth: { serverUpdateScope: session.auth?.serverUpdateScope },
+    },
   };
 }
 

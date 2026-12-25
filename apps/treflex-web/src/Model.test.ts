@@ -1,5 +1,7 @@
 import { applyOrchestrationV2ProjectionEvent } from "@t3tools/client-runtime/state/orchestration-v2-projection";
 import {
+  AuthAdministrativeClientScopes,
+  AuthProvidersManageScope,
   CHECKPOINT_DIFF_TRUNCATED_MARKER,
   DEFAULT_CLIENT_SETTINGS,
   DEFAULT_SERVER_SETTINGS,
@@ -406,6 +408,7 @@ async function connect(
       Label: "Test",
       FileAttachmentLimit: null,
       Hostname: "localhost",
+      Session: { authenticated: true, permissions: [...AuthAdministrativeClientScopes] },
     }),
     generateGuid: () => `guid-${(guid += 1)}`,
     address: () => copy(history.entries[history.index]!),
@@ -6254,6 +6257,7 @@ describe("the files preview", () => {
         Label: "Test",
         FileAttachmentLimit: null,
         Hostname: "desk.tail.ts.net",
+        Session: { authenticated: true, permissions: [...AuthAdministrativeClientScopes] },
       }),
     });
     expect(remote.runtime.processSelector(openMode, remote.environment)).toBe("remote-unavailable");
@@ -7431,6 +7435,34 @@ describe("the usage and archive pages", () => {
     ]);
     expect(requests()).toEqual([]);
     expect(fake.usageReads().length).toBeGreaterThan(reads);
+  });
+
+  it("asks a session without the providers-manage permission nothing about usage access", async () => {
+    const fake = pagesServer();
+    const access = { instanceId: "devReplay", driver: "devReplay", provider: "claude", paths: [] };
+    const server = await connect(undefined, null, {
+      ...fake.commands,
+      environmentInfo: () => ({
+        Authenticated: true,
+        BootstrapMethods: [],
+        EnvironmentId: ENV,
+        Label: "Test",
+        FileAttachmentLimit: null,
+        Hostname: "localhost",
+        Session: {
+          authenticated: true,
+          permissions: AuthAdministrativeClientScopes.filter(
+            (scope) => scope !== AuthProvidersManageScope,
+          ),
+        },
+      }),
+      usageSummary: async (...args: Parameters<typeof fake.commands.usageSummary>) => ({
+        ...((await fake.commands.usageSummary(...args)) as object),
+        accessRequests: [access],
+      }),
+    });
+    await show(server, { Kind: "usage" });
+    expect(server.runtime.processSelector(usageAccessRequests, server.environment)).toEqual([]);
   });
 
   it("shows a window's held summary, reading it again only once it's two minutes old", async () => {

@@ -1,3 +1,4 @@
+import type { SessionGrantInput } from "@t3tools/contracts";
 import { defineEffect, type IEffect } from "treflex";
 
 export interface IEnvironmentInfo {
@@ -9,6 +10,7 @@ export interface IEnvironmentInfo {
   FileAttachmentLimit: number | null;
   /** The server's hostname as this client reaches it. */
   Hostname: string;
+  Session: SessionGrantInput;
 }
 
 interface IEnvironmentInfoEffect extends IEffect {

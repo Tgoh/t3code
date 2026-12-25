@@ -8,10 +8,12 @@ import {
 import { mSource } from "gt-i18n";
 import { useInFlight } from "treflex-solid";
 import type { JSX } from "@solidjs/web";
+import { AuthSettingsWriteScope, sessionGrantsScope } from "@t3tools/contracts";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
 
 import { SIDE_PANE } from "./Composer";
+import Environment from "./Environment";
 
 import { ChevronDown, ShieldQuestion, X } from "./icons";
 import type { IApprovalDecision } from "./Infrastructure/commandEffects";
@@ -128,10 +130,12 @@ export const PendingApproval = RuntimeRequest.provider(() => {
     const held = thread.requestItems()[request.state.id];
     return held?.type === "approval_request" ? held : null;
   });
+  const environment = Environment.use();
   const options = () => {
     const given = item()?.options;
+    const canRemember = sessionGrantsScope(environment.state.Session, AuthSettingsWriteScope);
     return given?.length
-      ? given
+      ? given.filter((option) => option.scope !== "project" || canRemember)
       : ([
           { decision: "decline", label: "Decline" },
           { decision: "accept", label: "Approve" },

@@ -70,18 +70,11 @@ Small. Touches `HtmlRender.tsx`, and the file preview's HTML document.
 - **Expanded HTML render reloads after a reconnect** (`apps/web/src/components/chat/HtmlRenderDialog.tsx` `ExpandedHtmlRender`, `useOpenAssetUrlState` with `onComplete`; row `HtmlRender.tsx`): the expanded page signs its URL again and reloads when the environment reconnects.
 - **HTML file preview keeps its scroll** (`apps/web/src/components/files/BrowserDocumentFrame.tsx` `FileDocument` `savedScrolls`): a previewed HTML file keeps its scroll across chat switches. It's the file preview, not the chat's HTML render, so it fits with the File preview ports.
 
-### Usage and settings
-
-Small. Touches `Settings.ts`. Waits for Tam to decide whether answering needs the providers-manage permission, as in stock; treflex offers it to every session.
-
-- **Usage access answer scope** (`apps/web/src/state/usage.ts` `canAnswer` with `AuthProvidersManageScope`; row `Settings.ts` `usageAccessRequests`): needs treflex to read session scopes, which nothing does yet; the approval card's project scope in Requests needs the same.
-
 ### Requests
 
 Medium. Touches `ItemRequestViews.tsx` (`HandoffCard`) and `ItemRequest.ts` (`handoffChoice`).
 
 - **Move card's other machines and projects** (`HandoffRequestCard.tsx`, `apps/web/src/state/threadHandoff.ts`, `createThreadHandoffEnvironmentAtoms` in `packages/client-runtime/src/state/peerLinks.ts`; row `ItemRequestViews.tsx` `HandoffCard`): offer connected machines that aren't linked yet, linking them first; offer the target's projects this client knows from its own connection there, and adding the project to that machine. Needs stock's thread move and linkable-machine list, and a connection to more than one environment.
-- **Approval project option scope** (`ComposerPendingApprovalActions.tsx`, `AuthSettingsWriteScope`; row `RequestViews.tsx`): show "Always allow in this project" only to a session with the scope. Waits on the same session-scope reading as Usage access answer scope.
 
 ### Attachments, dictation and media
 

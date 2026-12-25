@@ -1,6 +1,7 @@
 import {
   FILESYSTEM_METADATA_BATCH_LIMIT,
   type ResolvedKeybindingsConfig,
+  type SessionGrantInput,
 } from "@t3tools/contracts";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { sideChatHasStarted } from "@t3tools/client-runtime/unconfirmed-side-chat-fork";
@@ -198,6 +199,8 @@ export interface IEnvironment extends IEntity {
   FileAttachmentLimit: number | null;
   /** The server's hostname as this client reaches it, which says whether they share a machine. */
   Hostname: string;
+  /** What this client's session may do here, as the server answered at load. */
+  Session: SessionGrantInput;
   Replica: IReplica;
   Local: ISelection & {
     ThreadSessions: Record<string, IThreadSession>;
@@ -219,6 +222,7 @@ export function* newEnvironment(
   label: string,
   fileAttachmentLimit: number | null,
   hostname: string,
+  session: SessionGrantInput,
 ): IActionGenerator<IEnvironment> {
   const shell = yield* entity<IShell>(getDefaultShell(environmentId));
   const replica = yield* entity<IReplica>({
@@ -254,6 +258,7 @@ export function* newEnvironment(
     Label: label,
     FileAttachmentLimit: fileAttachmentLimit,
     Hostname: hostname,
+    Session: session,
     Replica: replica,
     Local: local,
   });
