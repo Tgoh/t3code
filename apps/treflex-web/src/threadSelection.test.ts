@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  confirmationCopy,
   EMPTY_SELECTION,
   type IThreadSelection,
   keepSelected,
@@ -19,7 +20,20 @@ describe("selecting several threads", () => {
     expect(held.Anchor).toBe("d");
     held = toggleSelected(held, "d");
     expect(ids(held)).toEqual(["b"]);
+    expect(held.Anchor).toBeNull();
+  });
+
+  it("selects the open thread too when nothing is selected yet", () => {
+    const held = toggleSelected(EMPTY_SELECTION, "d", "b");
+    expect(ids(held)).toEqual(["b", "d"]);
     expect(held.Anchor).toBe("d");
+    expect(ids(toggleSelected(EMPTY_SELECTION, "b", "b"))).toEqual(["b"]);
+  });
+
+  it("starts an empty selection's range at the open thread", () => {
+    const held = rangeSelectTo(EMPTY_SELECTION, "d", ORDER, "b");
+    expect(ids(held).toSorted()).toEqual(["b", "c", "d"]);
+    expect(held.Anchor).toBe("b");
   });
 
   it("adds the run from the anchor to the target, keeping the anchor", () => {
@@ -45,5 +59,14 @@ describe("selecting several threads", () => {
     expect(ids(held)).toEqual(["a", "c"]);
     expect(held.Anchor).toBeNull();
     expect(keepSelected(held, () => true)).toBe(held);
+  });
+
+  it("asks once for a bulk unpin or delete, counting the threads", () => {
+    expect(confirmationCopy("unpin", 3)).toEqual({
+      Title: "Unpin 3 threads?",
+      Description: "This will move these threads out of your pinned section.",
+    });
+    expect(confirmationCopy("delete", 1).Title).toBe("Delete 1 thread?");
+    expect(confirmationCopy("unpin", "Plan").Title).toBe('Unpin thread "Plan"?');
   });
 });

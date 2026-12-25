@@ -151,6 +151,8 @@ export interface IProviderOption {
     IsLegacy?: boolean;
     Capabilities?: ModelCapabilities;
   }>;
+  /** The models the user hid, each with how many shown models precede it. */
+  Hidden?: Array<IProviderOption["Models"][number] & { Position: number }>;
 }
 
 export interface IModelFavorite {
@@ -242,7 +244,7 @@ export type IProjectCommand =
   | { Kind: "archive" }
   | { Kind: "unarchive" }
   | { Kind: "rename"; Title: string }
-  | { Kind: "delete"; Force?: boolean }
+  | { Kind: "delete"; Force?: boolean; ExpectedThreadIds?: string[]; SnapshotSequence?: number }
   | { Kind: "scripts"; Scripts: ProjectScript[] };
 
 interface IProjectCommandEffect extends IEffect {
@@ -291,6 +293,7 @@ interface ISearchThreadsEffect extends IEffect {
   Type: "searchThreads";
   EnvironmentId: string;
   Query: string;
+  ProjectIds?: string[];
 }
 
 export const searchThreadsEffect = defineEffect<

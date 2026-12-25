@@ -1,7 +1,7 @@
 import { planProjectRemoval } from "@t3tools/client-runtime/state/projects";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { useInFlight } from "treflex-solid";
-import { createMemo, Show } from "solid-js";
+import { Show, untrack } from "solid-js";
 
 import { ProjectBadge } from "./brand";
 import { copyText } from "./clipboard";
@@ -117,9 +117,11 @@ export function RemoveProjectDialog(props: { project: IWireProject; onClose: () 
   const environment = Environment.use();
   const removing = useInFlight(removeProject, () => environment.state);
   const shell = Shell.use();
-  const copy = createMemo(() => {
+  // Read once, as the dialog opens: the delete confirms exactly the threads this count showed.
+  const plan = untrack(() => {
     const environmentId = EnvironmentId.make(environment.state.EnvironmentId);
-    const { confirmationMessage } = planProjectRemoval({
+    const sequence = shell.state.LastSequence;
+    const { confirmationMessage, confirmedThreads } = planProjectRemoval({
       members: [
         {
           id: ProjectId.make(props.project.id),
@@ -138,13 +140,25 @@ export function RemoveProjectDialog(props: { project: IWireProject; onClose: () 
         projectId: ProjectId.make(thread.projectId),
         lineage: thread.lineage,
       })),
+      snapshotSequence: () => sequence,
     });
     const [title = "", ...rest] = confirmationMessage.split("\n");
-    return { Title: title, Description: rest.join("\n") };
+    const { expectedThreadIds, snapshotSequence } = confirmedThreads({
+      id: ProjectId.make(props.project.id),
+      environmentId,
+    });
+    return {
+      Title: title,
+      Description: rest.join("\n"),
+      Confirmed:
+        expectedThreadIds === undefined || snapshotSequence === undefined
+          ? {}
+          : { ExpectedThreadIds: expectedThreadIds, SnapshotSequence: snapshotSequence },
+    };
   });
   // Follows removeMembers in apps/web/src/components/settings/ProjectSettingsPanel.tsx.
   const confirm = async () => {
-    const error = await environment.removeProject(props.project.id);
+    const error = await environment.removeProject(props.project.id, plan.Confirmed);
     if (typeof error === "string") {
       toastManager.add({
         type: "error",
@@ -158,8 +172,8 @@ export function RemoveProjectDialog(props: { project: IWireProject; onClose: () 
     <AlertDialog onClose={props.onClose}>
       <AlertDialogPopup>
         <AlertDialogHeader>
-          <AlertDialogTitle>{copy().Title}</AlertDialogTitle>
-          <Show when={copy().Description}>
+          <AlertDialogTitle>{plan.Title}</AlertDialogTitle>
+          <Show when={plan.Description}>
             {(description) => (
               <AlertDialogDescription class="whitespace-pre-line">
                 {description()}
@@ -194,7 +208,7 @@ export function FolderHeader(props: {
   const needsYou = () =>
     props.folder.Threads.some((thread) => {
       const status = sidebarStatus(thread, shell.subagentRequests()[thread.id]);
-      return status !== null && status !== "waiting" && !isBusy(status);
+      return status !== "ready" && status !== "waiting" && !isBusy(status);
     });
   return (
     <li>
@@ -224,7 +238,14 @@ export function FolderHeader(props: {
       >
         <ChevronRight class={props.open ? "size-3.5 rotate-90" : "size-3.5"} />
         <ProjectBadge project={props.folder.Project} size={12} />
-        <Show when={props.renaming} fallback={<span class="truncate">{title()}</span>}>
+        <Show
+          when={props.renaming}
+          fallback={
+            <span class="truncate" data-tip={title()} data-tip-truncated data-tip-align="start">
+              {title()}
+            </span>
+          }
+        >
           <RenameInput title={title()} onDone={props.onRenamed} />
         </Show>
         <Show when={props.folder.Project?.pinnedAt != null}>

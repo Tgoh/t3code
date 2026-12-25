@@ -97,6 +97,7 @@ import {
   compatibleRuntimeMode,
   dispatchSelection,
   type IInstanceBadge,
+  keepingModel,
   modelChangeBlock,
   pickedSelection,
   providerOf,
@@ -350,7 +351,7 @@ export function modelDisplay(
   providers: IProviderOption[],
   selection: IWireModelSelection,
 ): { Driver: string | undefined; Name: string } {
-  const provider = providers.find((option) => option.InstanceId === selection.instanceId);
+  const provider = keepingModel(providerOf(providers, selection), selection.model);
   const name =
     provider?.Models.find((model) => model.Slug === selection.model)?.Name ?? selection.model;
   return { Driver: provider?.Driver, Name: name.replace(/^Claude /, "") };
@@ -361,7 +362,13 @@ function* effectiveProvider(
 ): ISelectorGenerator<IProviderOption | undefined> {
   const model = yield* effectiveModel(draft);
   const replica = yield* getData(draft, "Replica");
-  return model === null ? undefined : providerOf(replica?.Providers ?? [], model);
+  return model === null
+    ? undefined
+    : keepingModel(providerOf(replica?.Providers ?? [], model), model.model);
+}
+
+function* offeredProviders(draft: IThreadSession): ISelectorGenerator<IProviderOption[]> {
+  return (yield* getData(draft, "Replica"))?.Providers ?? [];
 }
 
 function* threadModelSelection(
@@ -660,6 +667,14 @@ export function* followUpBehavior(
   return selection?.ClientSettings?.followUpBehavior ?? "queue";
 }
 
+/** Drops the model and mode picked on a new thread, so it reseeds from the project. */
+export function* forgetPicks(draft: IThreadSession): IActionGenerator {
+  if (draft.ModelSelection === null && draft.RuntimeMode === null) return;
+  draft.ModelSelection = null;
+  draft.RuntimeMode = null;
+  yield* storeDraft(draft);
+}
+
 function* storeDraft(draft: IThreadSession): IActionGenerator {
   const kept = draft.Draft !== "" || draft.ModelSelection !== null || draft.RuntimeMode !== null;
   yield* storeDraftEffect({
@@ -864,8 +879,11 @@ export function* chooseModel(
     return;
   }
   const remembered = yield* rememberedModelsEffect();
+  const offered = (yield* select(offeredProviders)).find(
+    (provider) => provider.InstanceId === instanceId,
+  );
   const selection = pickedSelection(
-    instanceId,
+    offered ?? { InstanceId: instanceId, Name: instanceId, Models: [] },
     model,
     remembered.OptionsByModel[rememberedModelKey(instanceId, model)],
     yield* select(threadModelSelection),

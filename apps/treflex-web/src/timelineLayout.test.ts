@@ -90,6 +90,7 @@ function layout(
     latest?: boolean;
     visibility?: ToolCallVisibility;
     attempts?: Record<string, IAttempt>;
+    requests?: string[];
   } = {},
 ): ILayoutRow[] {
   return layoutResponse({
@@ -99,6 +100,7 @@ function layout(
     Working: options.working ?? false,
     Expanded: (key) => options.expanded?.includes(key) === true,
     Visibility: options.visibility ?? "showAll",
+    AgentRequests: new Set(options.requests),
   });
 }
 
@@ -112,9 +114,9 @@ const shape = (rows: ILayoutRow[]) =>
       case "group":
         return `group ${row.Ids.join(",")}`;
       case "subagents":
-        return `subagents ${row.Ids.join(",")}`;
+        return `subagents ${row.Ids.join(",")}${row.More === null ? "" : ` +${row.More.Count} ${row.More.Expanded ? "less" : "more"}`}`;
       case "fold":
-        return row.Running ? "fold running" : `fold ${row.Label}`;
+        return `${row.Running ? "fold running" : `fold ${row.Label}`}${row.Agents > 0 ? ` +${row.Agents} agents` : ""}`;
       case "meta":
         return `meta ${row.Id}`;
       case "attempt":
@@ -271,10 +273,116 @@ describe("the timeline's turn folds", () => {
       "u",
       "fold Worked for 15s",
       "subagents s1,s2",
-      "s3",
+      "subagents s3 +1 more",
       "single c",
-      "s4",
       "a +meta",
+    ]);
+  });
+
+  describe("inline subagents", () => {
+    const subagent = (id: string, second: number, fields: Record<string, unknown> = {}) =>
+      item("subagent", id, second, {
+        providerTurnId: "p1",
+        subagentId: id,
+        driver: "codex",
+        childThreadId: `child-${id}`,
+        ...fields,
+      });
+    const five = [
+      user("u", 0),
+      ...[1, 2, 3, 4, 5].map((second) => subagent(`s${second}`, second)),
+      reply("a", 9),
+    ];
+
+    it("shows a run's first three subagents, then how many more", () => {
+      expect(shape(layout(five, { expanded: ["fold:run-1"] }))).toEqual([
+        "u",
+        "fold Worked for 15s",
+        "subagents s1,s2,s3 +2 more",
+        "a +meta",
+      ]);
+      expect(shape(layout(five, { expanded: ["fold:run-1", "agents:run-1"] }))).toEqual([
+        "u",
+        "fold Worked for 15s",
+        "subagents s1,s2,s3,s4,s5 +2 less",
+        "a +meta",
+      ]);
+    });
+
+    it("lists running subagents before settled ones", () => {
+      const mixed = [
+        ...five.slice(0, 4),
+        subagent("s4", 4, { status: "running" }),
+        subagent("s5", 5, { status: "running" }),
+        five[6]!,
+      ];
+      expect(shape(layout(mixed))).toEqual(["u", "subagents s1,s4,s5 +2 more", "a +meta"]);
+    });
+
+    it("always shows failed, waiting and request-pending subagents", () => {
+      const pinned = [
+        ...five.slice(0, 4),
+        subagent("s4", 4, { status: "failed" }),
+        subagent("s5", 5, { status: "waiting" }),
+        subagent("s6", 6),
+        five[6]!,
+      ];
+      expect(shape(layout(pinned, { requests: ["child-s3"] }))).toEqual([
+        "u",
+        "subagents s1,s2,s3,s4,s5,s6",
+        "a +meta",
+      ]);
+    });
+
+    it("keeps a failed or request-pending subagent out of its run's fold", () => {
+      const pinned = [
+        ...five.slice(0, 3),
+        subagent("s3", 3),
+        subagent("s4", 4, { status: "failed" }),
+        five[5]!,
+        five[6]!,
+      ];
+      expect(shape(layout(pinned, { requests: ["child-s3"] }))).toEqual([
+        "u",
+        "fold Worked for 15s",
+        "subagents s3,s4",
+        "fold Continued for 5s",
+        "a +meta",
+      ]);
+    });
+
+    it("counts a run's live subagents on its fold, a linked thread once", () => {
+      const remoteChild = { environmentId: "env-2", threadId: "there", label: "Laptop" };
+      const live = [
+        user("u", 0),
+        command("c", 1),
+        subagent("s1", 2, { status: "running" }),
+        subagent("s2", 3, { status: "running", childThreadId: null, remoteChild }),
+        subagent("s3", 4, { status: "running", childThreadId: null, remoteChild }),
+        subagent("s4", 5),
+      ];
+      expect(shape(layout(live, { run: running, working: true }))[1]).toBe(
+        "fold running +2 agents",
+      );
+    });
+  });
+
+  it("keeps a pending steer after the running work until the provider places it", () => {
+    const work = [
+      user("u", 0),
+      command("c1", 1, { status: "running" }),
+      command("c2", 3, { status: "running" }),
+    ];
+    const steer = user("s", 2, { runId: "run-1", inputIntent: "steer", status: "pending" });
+    const live = { run: running, working: true, expanded: ["fold:run-1"] };
+    expect(shape(layout([...work.slice(0, 2), steer, work[2]!], live))).toEqual([
+      ...shape(layout(work, live)),
+      "s",
+    ]);
+    const placed = { ...steer, status: "completed" } as IWireTurnItem;
+    expect(shape(layout([...work.slice(0, 2), placed, work[2]!], live))).not.toEqual([
+      ...shape(layout(work, live)),
+      "s",
     ]);
   });
 
@@ -362,6 +470,21 @@ describe("a compaction", () => {
       "u",
       "compaction k after 2h 5m",
       "a +meta",
+    ]);
+  });
+
+  it("replaces a compaction with the next one in its run, unless the first failed", () => {
+    const retry = item("compaction", "k2", 2, { beforeTokenCount: 64_800, afterTokenCount: 1 });
+    expect(shape(layout([compactPrompt, compaction, retry]))).toEqual(["compaction k2"]);
+    const failed = item("compaction", "k", 1, { status: "failed", summary: "Too large" });
+    expect(shape(layout([compactPrompt, failed, retry]))).toEqual([
+      "compaction k",
+      "compaction k2",
+    ]);
+    const otherRun = { ...retry, runId: "run-2" } as IWireTurnItem;
+    expect(shape(layout([compactPrompt, compaction, otherRun]))).toEqual([
+      "compaction k",
+      "compaction k2",
     ]);
   });
 

@@ -127,7 +127,8 @@ import type {
 import type { IPickedFile } from "./Infrastructure/composerFiles";
 import type { IStoredAttachment, IStoredDraft } from "./Infrastructure/draftMemory";
 import type { IChangedFilesCard } from "./Infrastructure/changedFilesMemory";
-import { serverFailure, thrownOf } from "./Infrastructure/serverError";
+import { serverFailure, thrownOf, unansweredFailure } from "./Infrastructure/serverError";
+import type { ISideChatFork } from "./Infrastructure/sideChatForks";
 import type { IToastRequest } from "./Infrastructure/toasts";
 import type { IRememberedModels } from "./Infrastructure/modelMemory";
 import type { IPreferences } from "./Infrastructure/preferences";
@@ -158,6 +159,7 @@ import {
   gitRepositories,
   requestItems,
   ThreadReceiver,
+  threadLoadError,
   threadSynchronized,
   timelineEntries,
   timelineIds,
@@ -388,6 +390,7 @@ async function connect(
     KeybindingReports: [] as unknown[][],
   };
   let guid = 0;
+  const sideChatForks = new Map<string, ISideChatFork>();
   const effects = {
     environmentInfo: () => ({
       Authenticated: true,
@@ -423,6 +426,17 @@ async function connect(
     holdUsage: () => {},
     refreshProviders: () => {},
     archivedShell: () => ({ projects: [], threads: [] }),
+    storedSideChatFork: (effect: { ThreadId: string }) =>
+      copy(sideChatForks.get(effect.ThreadId) ?? null),
+    storeSideChatFork: (effect: {
+      ThreadId: string;
+      Fork: ISideChatFork | null;
+      CommandId: string;
+    }) => {
+      if (effect.Fork !== null) sideChatForks.set(effect.ThreadId, copy(effect.Fork));
+      else if (sideChatForks.get(effect.ThreadId)?.CommandId === effect.CommandId)
+        sideChatForks.delete(effect.ThreadId);
+    },
     ...commands,
     threadHistoryPage: (effect: { Cursor: string }) => historyPage!(effect.Cursor),
     storedDraft: (effect: { ThreadId: string }) => stored.Drafts.get(effect.ThreadId) ?? null,
@@ -641,6 +655,18 @@ describe("thread events", () => {
       event("turn-item.updated", commandItem("c-1", "run-2", 9)),
       event("provider-turn.updated", providerTurn),
       event("provider-turn.updated", { id: "pt-1", status: "completed" }),
+      event("provider-turn.updated", {
+        id: "pt-2",
+        status: "running",
+        tokenUsage: { usedTokens: 9 },
+      }),
+      event("provider-turn.updated", {
+        id: "pt-2",
+        status: "completed",
+        completedAt: "2026-06-20T01:30:00.000Z",
+        nativeTurnRef: { driver: "opencode" },
+        turnTokenUsage: { usedTokens: 4 },
+      }),
       event("thread.visited", { ...start.thread, title: "Visited" }, "2026-06-20T09:00:00.000Z"),
       event("thread.visit-recorded", { lastVisitedAt: "2026-06-20T09:30:00.000Z" }),
       event("thread.visit-recorded", {
@@ -2172,6 +2198,50 @@ describe("the sidebar", () => {
     expect(server.environment().Local.SelectedThreadId).toBe("a3");
   });
 
+  it("moves past a next thread that another client settled, snoozed or deleted while the settle was pending", async () => {
+    const at = "2026-01-01T00:00:00.000Z";
+    const later = (id: string, sequence: number, fields: Record<string, unknown>): IWireShellItem =>
+      ({
+        kind: "thread.updated",
+        sequence,
+        location: "active",
+        thread: row(id, "a", `2026-01-0${7 - sequence}T00:00:00.000Z`, fields),
+      }) as unknown as IWireShellItem;
+    const server: Awaited<ReturnType<typeof connect>> = await connect(undefined, null, {
+      threadCommand: async (effect: { ThreadId: string; Command: { Kind: string } }) => {
+        if (effect.Command.Kind !== "settle" || effect.ThreadId !== "a1") return;
+        await server.sendShell(later("a2", 2, { settledOverride: "settled", settledAt: at }));
+        await server.sendShell(
+          later("a3", 3, { snoozedUntil: "2099-01-01T00:00:00.000Z", snoozedAt: at }),
+        );
+        await server.sendShell({
+          kind: "thread.removed",
+          sequence: 4,
+          threadId: "a4",
+        } as unknown as IWireShellItem);
+      },
+    });
+    await server.sendShell({
+      kind: "snapshot",
+      snapshot: {
+        snapshotSequence: 1,
+        projects: [{ id: "a", title: "Alpha", workspaceRoot: "/a" }],
+        threads: [
+          row("a1", "a", "2026-01-06T00:00:00.000Z"),
+          row("a2", "a", "2026-01-05T00:00:00.000Z"),
+          row("a3", "a", "2026-01-04T00:00:00.000Z"),
+          row("a4", "a", "2026-01-03T00:00:00.000Z"),
+          row("a5", "a", "2026-01-02T00:00:00.000Z"),
+        ],
+        archivedThreads: [],
+      },
+    } as unknown as IWireShellItem);
+    const envId = server.envId();
+    await server.runtime.dispatch(selectThread, envId, "a1");
+    await server.runtime.dispatch(settleThread, envId, "a1");
+    expect(server.environment().Local.SelectedThreadId).toBe("a5");
+  });
+
   it("archives a thread, opening a new thread in its project when it was the open one", async () => {
     const commands: { ThreadId: string; Command: { Kind: string } }[] = [];
     let refusal: string | null = null;
@@ -2474,8 +2544,7 @@ describe("the sidebar", () => {
     expect(
       status({ status: "failed", pendingBackgroundTasks: [{ kind: "subagent", awaited: true }] }),
     ).toBe("failed");
-    expect(status({ status: "idle", ...unseen })).toBeNull();
-    expect(status({ status: "running", latestRunId: null })).toBeNull();
+    expect(status({ status: "running", latestRunId: null })).toBe("ready");
     expect(status({ status: "idle", latestRunId: null, activityRunStatus: "running" })).toBe(
       "working",
     );
@@ -2500,18 +2569,10 @@ describe("the sidebar", () => {
     expect(
       status({ status: "failed", latestRunCompletedAt: at, lastVisitedAt: "2025-01-01" }),
     ).toBe("failed");
-    expect(status({ status: "failed", latestRunCompletedAt: at, lastVisitedAt: at })).toBeNull();
-    expect(
-      status({
-        status: "failed",
-        lastErrorClass: "usage_limit",
-        latestRunCompletedAt: at,
-        lastVisitedAt: at,
-      }),
-    ).toBe("failed");
-    expect(
-      status({ status: "running", latestRunId: null, activeProviderThreadId: "pt" }),
-    ).toBeNull();
+    expect(status({ status: "failed", latestRunCompletedAt: at, lastVisitedAt: at })).toBe("ready");
+    expect(status({ status: "running", latestRunId: null, activeProviderThreadId: "pt" })).toBe(
+      "ready",
+    );
     expect(status({ status: "preparing" })).toBe("preparing");
     expect(
       activityAt(
@@ -2525,10 +2586,12 @@ describe("the sidebar", () => {
     expect(
       status({ status: "completed", latestRunCompletedAt: at, lastVisitedAt: "2025-01-01" }),
     ).toBe("done");
-    expect(status({ status: "completed", latestRunCompletedAt: at, lastVisitedAt: at })).toBeNull();
-    expect(status({ status: "completed", ...unseen, latestRunQuiet: true })).toBeNull();
+    expect(status({ status: "completed", latestRunCompletedAt: at, lastVisitedAt: at })).toBe(
+      "ready",
+    );
+    expect(status({ status: "completed", ...unseen, latestRunQuiet: true })).toBe("ready");
     for (const stopped of ["interrupted", "cancelled"]) {
-      expect(status({ status: stopped, ...unseen })).toBeNull();
+      expect(status({ status: stopped, ...unseen })).toBe("ready");
     }
 
     const started = (extra: object) => workingStartedAt(row("t", "p", at, extra) as never);
@@ -2802,6 +2865,32 @@ describe("selection", () => {
     expect(server.session(sideId).RuntimeMode).toBe("approval-required");
   });
 
+  it("a side chat retried after an unanswered fork resends the same ids, and a refused one starts afresh", async () => {
+    const forks: Array<{ TargetThreadId: string; CommandId: string }> = [];
+    const answers = [unansweredFailure(), serverFailure("Refused"), undefined];
+    const server = await connect(undefined, null, {
+      forkThread: (effect: { TargetThreadId: string; CommandId: string }) => {
+        forks.push(effect);
+        const answer = answers.shift();
+        if (answer !== undefined) throw answer;
+      },
+    });
+    await server.runtime.dispatch(selectThread, server.envId(), "a");
+    await server.runtime.dispatch(startSideChat, server.envId());
+    expect(server.session("a").SideChatError).toBe(unansweredFailure().message);
+    await server.runtime.dispatch(startSideChat, server.envId());
+    expect(server.session("a").SideChatError).toBe("Refused");
+    await server.runtime.dispatch(startSideChat, server.envId());
+    const [first, second, third] = forks;
+    expect(second).toMatchObject({
+      TargetThreadId: first!.TargetThreadId,
+      CommandId: first!.CommandId,
+    });
+    expect(third!.TargetThreadId).not.toBe(first!.TargetThreadId);
+    expect(third!.CommandId).not.toBe(first!.CommandId);
+    expect(server.session("a").Panels.Side?.ThreadId).toBe(third!.TargetThreadId);
+  });
+
   it("a reload returns to the thread in the address", async () => {
     const server = await connect(undefined, "from-address");
     expect(streams(server)).toEqual(["from-address"]);
@@ -2874,6 +2963,22 @@ describe("selection", () => {
       Open: false,
       Expanded: true,
     });
+  });
+
+  it("a thread that fails to load shows the error until a retry loads it", async () => {
+    const server = await connect(undefined, THREAD_ID);
+    const loadError = () => server.runtime.processSelector(threadLoadError, server.thread);
+    await server.runtime.dispatch(
+      ThreadReceiver.handle,
+      server.openId(),
+      { Type: "Thread/Stream", Failed: "Thread not readable" },
+      { publisher: { Id: server.openId() } },
+    );
+    expect(loadError()).toBe("Thread not readable");
+    await server.sendThread({ kind: "synchronized" });
+    expect(loadError()).toBe("Thread not readable");
+    await server.sendThread(snapshotOf(longThread(1), 1));
+    expect(loadError()).toBeNull();
   });
 
   it("a thread the server doesn't have closes, and its address goes without a history entry", async () => {
@@ -3138,10 +3243,35 @@ describe("writing to the server", () => {
       server.sessionId(draftId),
       replay as IWireModelSelection,
     );
+    await server.runtime.dispatch(newThread, server.envId(), "project-1");
+    expect(server.session(draftId).ModelSelection).toEqual(replay);
+    await server.runtime.dispatch(setDraft, server.sessionId(draftId), "kept");
     await server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
     await server.runtime.dispatch(newThread, server.envId(), "project-1");
     expect(server.session(draftId).ModelSelection).toEqual(replay);
     expect(server.session(draftId).SeededModel).toEqual(replay);
+  });
+
+  it("reopening an empty new thread from elsewhere drops its picks for the project's", async () => {
+    const server = await connect();
+    await server.sendConfig(configSnapshot([codex(), replayProvider()]));
+    await server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
+    await server.sendThread(snapshotOf(emptyProjection(), 1));
+    await server.runtime.dispatch(newThread, server.envId(), "project-1");
+    const draftId = server.environment().Local.SelectedThreadId!;
+    await server.runtime.dispatch(
+      setModelSelection,
+      server.sessionId(draftId),
+      replay as IWireModelSelection,
+    );
+    await server.runtime.dispatch(setRuntimeMode, server.sessionId(draftId), "approval-required");
+    await server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
+    await server.runtime.dispatch(newThread, server.envId(), "project-1");
+    expect(server.environment().Local.SelectedThreadId).toBe(draftId);
+    expect(server.session(draftId).ModelSelection).toBeNull();
+    expect(server.session(draftId).RuntimeMode).toBeNull();
+    expect(server.session(draftId).SeededModel).toEqual({ instanceId: "codex", model: "gpt-5.4" });
+    expect(server.stored.Drafts.has(draftId)).toBe(false);
   });
 
   const codexWithEffort = configSnapshot([
@@ -4321,6 +4451,53 @@ describe("writing to the server", () => {
     await settled();
   });
 
+  it("leaves a run that ends while the tab is hidden or unfocused unread until the user looks", async () => {
+    const visits: string[] = [];
+    const server = await connect(undefined, THREAD_ID, {
+      threadCommand: (effect: { ThreadId: string; Command: { Kind: string } }) => {
+        if (effect.Command.Kind === "visit") visits.push(effect.ThreadId);
+      },
+    });
+    const device = (Visible: boolean, Focused: boolean) =>
+      server.runtime
+        .dispatch(
+          ActivityReceiver.handle,
+          server.envId(),
+          { Type: "Device/Activity", Visible, Focused, RecentlyInteracted: false } as never,
+          { publisher: { Id: server.envId() } },
+        )
+        .then(settled);
+    let sequence = 1;
+    const complete = (completedAt: string) =>
+      server
+        .sendShell({
+          kind: "thread.updated",
+          sequence: (sequence += 1),
+          location: "active",
+          thread: {
+            id: THREAD_ID,
+            projectId: "project-1",
+            title: "t",
+            updatedAt: completedAt,
+            latestRunCompletedAt: completedAt,
+            lastVisitedAt: null,
+            lineage: { rootThreadId: THREAD_ID, parentThreadId: null, relationshipToParent: null },
+          },
+        } as unknown as IWireShellItem)
+        .then(settled);
+
+    await device(true, false);
+    await complete("2026-01-01T01:00:00.000Z");
+    expect(visits.splice(0)).toEqual([]);
+    await device(false, false);
+    await complete("2026-01-01T02:00:00.000Z");
+    expect(visits.splice(0)).toEqual([]);
+    await device(true, true);
+    expect(visits.splice(0)).toEqual([THREAD_ID]);
+    await device(true, true);
+    expect(visits.splice(0)).toEqual([]);
+  });
+
   const draftProjectOf = (server: Awaited<ReturnType<typeof connect>>) => {
     const selected = server.environment().Local.SelectedThreadId;
     return selected === null
@@ -4350,6 +4527,18 @@ describe("writing to the server", () => {
     );
     expect(server.takeToasts()).toEqual([]);
     expect(server.environment().Local.SelectedThreadId).toBe(selected);
+  });
+
+  it("adding a folder leaves the user where they moved while it was being added", async () => {
+    let moved: Promise<unknown> | undefined;
+    const server = await connect(undefined, null, {
+      projectCommand: () => {
+        moved = server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
+      },
+    });
+    expect(await server.runtime.dispatch(addFolder, server.envId(), "E:\\Tam\\Code")).toBeNull();
+    await moved;
+    expect(server.environment().Local.SelectedThreadId).toBe(THREAD_ID);
   });
 
   it("adding a folder already a project opens its latest unsettled thread, unarchiving it first", async () => {
@@ -4520,10 +4709,13 @@ describe("writing to the server", () => {
     expect(server.environment().Local.SelectedThreadId).toBe(THREAD_ID);
 
     failWith = null;
-    expect(await server.runtime.dispatch(removeProject, server.envId(), "project-1")).toBeNull();
+    const confirmed = { ExpectedThreadIds: [THREAD_ID], SnapshotSequence: 1 };
+    expect(
+      await server.runtime.dispatch(removeProject, server.envId(), "project-1", confirmed),
+    ).toBeNull();
     expect(sent.map((effect) => effect.Command)).toEqual([
       { Kind: "delete", Force: true },
-      { Kind: "delete", Force: true },
+      { Kind: "delete", Force: true, ...confirmed },
     ]);
     expect(server.environment().Local.ThreadSessions[THREAD_ID]).toBeUndefined();
     expect(server.environment().Local.SelectedThreadId).toBeNull();
