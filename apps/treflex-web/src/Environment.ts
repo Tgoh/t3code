@@ -1219,6 +1219,9 @@ export const EnvironmentReceiver = receiver<IEnvironment>("EnvironmentReceiver")
       yield* resource(draft, "Notify/Device").show({ ...note, InApp: inApp, Viewing: viewing });
     }
   },
+  *"Shell/Visited"(draft, { ThreadIds }) {
+    yield* resource(draft, "Notify/Device").visited(ThreadIds);
+  },
   *"Notify/Device"(draft, message) {
     if (isEnded(message)) return;
     yield* start(selectThread, draft, message.Opened);

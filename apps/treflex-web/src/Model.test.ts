@@ -398,8 +398,10 @@ async function connect(
     Favicons: [] as IProjectFaviconTarget[],
     NotifyModes: [] as INotificationMode[],
     InApp: [] as boolean[],
+    OnlyWhenNeeded: [] as boolean[],
     Notified: [] as INotificationShow[],
     Opened: [] as string[],
+    Visited: [] as string[],
     KeybindingReports: [] as unknown[][],
   };
   let guid = 0;
@@ -432,7 +434,7 @@ async function connect(
     // Selecting a thread sends a visit.
     threadCommand: () => {},
     refreshVcsStatus: () => {},
-    reportActivity: () => {},
+    reportActivity: () => "sent",
     // Opening the Usage or Archive page reads it.
     usageSummary: () => ({ buckets: [], sources: [], contractVersion: 6 }),
     heldUsage: () => null,
@@ -505,12 +507,19 @@ async function connect(
             void device.Favicons.push(target),
         },
         "Notify/Device": {
-          setMode: (_ctx: unknown, mode: INotificationMode, inApp: boolean) => {
+          setMode: (
+            _ctx: unknown,
+            mode: INotificationMode,
+            inApp: boolean,
+            onlyWhenNeeded: boolean,
+          ) => {
             device.NotifyModes.push(mode);
             device.InApp.push(inApp);
+            device.OnlyWhenNeeded.push(onlyWhenNeeded);
           },
           show: (_ctx: unknown, note: INotificationShow) => void device.Notified.push(note),
           opened: (_ctx: unknown, threadId: string) => void device.Opened.push(threadId),
+          visited: (_ctx: unknown, threadIds: string[]) => void device.Visited.push(...threadIds),
         },
         "Keybindings/Warning": {
           report: (_ctx: unknown, ...report: unknown[]) =>
@@ -1662,6 +1671,40 @@ describe("thread notifications", () => {
       ["Thread completed", "completion", true, true],
     ]);
     expect(server.device.Opened).toEqual(["t-1"]);
+  });
+
+  it("close a visited thread's notifications, skip threads outside the project filter, and pass Only when needed on", async () => {
+    const server = await connect(undefined, null, { storeClientSettings: () => undefined });
+    const project = (id: string) => ({ id, title: id, workspaceRoot: `/${id}` });
+    await server.sendShell({
+      kind: "snapshot",
+      snapshot: {
+        snapshotSequence: 1,
+        projects: [project("p-1"), project("p-2")],
+        threads: [shellRow("running")],
+      },
+    } as unknown as IWireShellItem);
+    await server.sendShell({ kind: "synchronized" } as unknown as IWireShellItem);
+    await server.runtime.dispatch(writeSetting, server.envId(), {
+      Store: "client",
+      Patch: { inAppNotificationsEnabled: true },
+    });
+    await server.sendShell(update(2, shellRow("running", { lastVisitedAt: at })));
+    expect(server.device.Visited).toEqual(["t-1"]);
+
+    await server.runtime.dispatch(toggleProjectScope, server.envId(), "p-2");
+    await server.sendShell(update(3, shellRow("failed", { lastVisitedAt: at })));
+    expect(server.device.Notified).toEqual([]);
+    await server.runtime.dispatch(toggleProjectScope, server.envId(), null);
+    await server.sendShell(update(4, shellRow("running", { latestRunId: "run-2" })));
+    await server.sendShell(update(5, shellRow("failed", { latestRunId: "run-2" })));
+    expect(server.device.Notified.map((note) => note.Title)).toEqual(["Thread failed"]);
+
+    await server.runtime.dispatch(writeSetting, server.envId(), {
+      Store: "client",
+      Patch: { notificationsOnlyWhenNeeded: true },
+    });
+    expect(server.device.OnlyWhenNeeded.at(-1)).toBe(true);
   });
 
   it("keep the mode when the browser refuses to notify, and say why", async () => {
@@ -8303,7 +8346,10 @@ describe("client activity", () => {
   async function reporting(commands: Record<string, (effect: never) => unknown> = {}) {
     const reports: IReportActivity[] = [];
     const server = await connect(undefined, null, {
-      reportActivity: (effect: IReportActivity) => void reports.push(copy(effect)),
+      reportActivity: (effect: IReportActivity) => {
+        reports.push(copy(effect));
+        return "sent";
+      },
       ...commands,
     });
     const deliver = (message: object) =>
@@ -8421,5 +8467,64 @@ describe("client activity", () => {
     });
     expect(reports).toHaveLength(2);
     expect(reports[1]).toMatchObject({ Visible: false, Focused: false, RecentlyInteracted: false });
+  });
+
+  const shown = { Type: "Device/Activity", Visible: true, Focused: true, RecentlyInteracted: true };
+
+  it("skips an unchanged report within 15 seconds, but not after a reconnect", async () => {
+    const { server, reports, deliver, tick } = await reporting();
+    await deliver(shown);
+    await tick();
+    expect(reports).toHaveLength(1);
+    server.device.Now = 15_000;
+    await tick();
+    expect(reports).toHaveLength(2);
+    await deliver({ Type: "Activity/Connected" });
+    expect(reports).toHaveLength(3);
+    await deliver({ ...shown, Online: true });
+    expect(reports).toHaveLength(4);
+  });
+
+  it("retries a failed report once after two seconds while visible", async () => {
+    const sent: unknown[] = [];
+    const { server, deliver } = await reporting({
+      reportActivity: (effect: never) => {
+        sent.push(effect);
+        return "failed";
+      },
+    });
+    const retry = () =>
+      server.runtime.timers(server.envId()).filter((timer) => timer.Key === "Activity/Retry");
+    await deliver(shown);
+    expect(retry()).toMatchObject([{ IntervalMs: 2_000 }]);
+    await deliver({ Type: "Activity/Retry" });
+    expect(sent).toHaveLength(2);
+    expect(retry()).toEqual([]);
+
+    await deliver({ ...shown, Visible: false });
+    expect(sent).toHaveLength(3);
+    expect(retry()).toEqual([]);
+  });
+
+  it("re-asserts the current state after a superseded report lands", async () => {
+    const reports: IReportActivity[] = [];
+    let releaseFirst = () => {};
+    const { deliver } = await reporting({
+      reportActivity: (effect: IReportActivity) => {
+        reports.push(copy(effect));
+        if (reports.length > 1) return "sent";
+        return new Promise<string>((resolve) => {
+          releaseFirst = () => resolve("sent");
+        });
+      },
+    });
+    const first = deliver(shown);
+    await settled();
+    await deliver({ ...shown, Focused: false });
+    expect(reports).toHaveLength(2);
+    releaseFirst();
+    await first;
+    await settled();
+    expect(reports.map((report) => report.Focused)).toEqual([true, false, false]);
   });
 });

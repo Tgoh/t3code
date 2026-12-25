@@ -112,6 +112,7 @@ export interface ISettingRow {
   Read: (held: ISettingsHeld) => ISettingValue | null;
   Write: (value: ISettingValue, held: ISettingsHeld) => ISettingWrite;
   Visible?: (held: ISettingsHeld) => boolean;
+  Disabled?: (held: ISettingsHeld) => boolean;
   /** Where set, the row offers a reset while its value differs. */
   Default?: ISettingValue;
 }
@@ -190,6 +191,14 @@ const GENERAL: ISettingsSection[] = [
           }),
         },
         Applied: true,
+      }),
+      clientRow("notificationsOnlyWhenNeeded", {
+        Id: "notificationsOnlyWhenNeeded",
+        Title: "Only when a thread needs you",
+        Description: "Approvals, questions and failures. Finished turns stay quiet.",
+        Control: switchControl,
+        Applied: true,
+        Disabled: (held) => held.Client.notificationMode === "off",
       }),
       clientRow("inAppNotificationsEnabled", {
         Id: "inAppNotificationsEnabled",

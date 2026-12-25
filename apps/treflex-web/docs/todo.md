@@ -20,6 +20,9 @@ From a pass over `issues.md` for gaps Tam hits in daily use. Each item names its
 - **Settings treflex ignores.** Of Tam's picks (2026-11-23), Rich text composer, Render math, Effort display, the two screen reader settings and Project grouping stay unwired for now.
 - **Changed-files card: virtualize past 250 rows,** as stock's `ChangedFilesTree` does (`VIRTUALIZE_AFTER_ROWS`). Left for now: the server sends at most 200 files per folder, so the card passes 250 rows only with Expand all on a deep tree or several repositories, and a virtual list inside the timeline's `column-reverse` scroller has to keep the scroll anchoring right, which needs Tam's phone to check.
 - **Phone: the send button misbehaves near the caret.** On the iPhone (2026-11-23), a tap on the send button sometimes does nothing when the text cursor is close to it, likely iOS's caret and selection handles taking the tap. It's rare; Tam will send a screenshot next time (2026-11-24). Start from that, or reproduce it on the phone, compare stock's phone composer layout, and if the button is the problem, move it or give it room on phone only.
+- **Prompt to reload when a new build is served** (Tam, 2026-12-26). An open tab keeps its old build, and a page load that takes over 3 seconds falls back to the service worker's saved page (`src/sw.ts` `page`), so Tam tested an old build without knowing. Show a prompt with a Reload action, never an automatic reload.
+- **Notifications hidden by a filter change** (`apps/web/src/components/ThreadNotificationCoordinator.tsx` `closeHiddenPending`): a notification already showing closes when the project filter later hides its thread. Left out of the Notifications port.
+- **Pin shortcut** (Tam, 2026-12-26): `thread.pin` on Mod+Shift+P, as in stock. Goes in with the Keybindings port.
 - **Picking a diff scope logs `REACTIVE_WRITE_IN_OWNED_SCOPE`** from `ui/roving.ts`: a menu item's cleanup writes a signal while the keyed diff panel remounts. The scope still changes. Found in the Git and diffs port (2026-12-26); it predates it.
 - **Work-row icons and the shell command frame differ from stock.** Treflex shows a wrench where stock shows eye and search icons, and stock frames a shell command with `$` and an exit badge. Found in the Timeline port (2026-12-26).
 - **Paradigm review leftovers.** The fixes merged (2026-11-24); what stays open is in `issues.md` under "Review: treflex paradigms after Solid 2": `viewport.ts` `enterPanel` still waits a microtask, since its elements have no component to wait in with `onSettled`, and `repairRestore` in `Root.ts` has no caller until something snapshots.
@@ -36,22 +39,6 @@ From a pass over `issues.md` for gaps Tam hits in daily use. Each item names its
 ## Stock ports left from the 2026-12-23 sync
 
 Stock behaviour changes between `3b3f8808f4` and `main` that the copied logic still lacks. Each group is one thread; groups run in parallel unless one names another it waits for. Each port gives the stock source, then the `stock-logic.md` row it lands in, then the behaviour. Treflex paths are under `apps/treflex-web/src`. Where stock's function is exported from a package, import it rather than copy it.
-
-### Notifications and inbox
-
-Medium. Touches `threadNotifications.ts`, `Infrastructure/notifications.ts`, `Shell.ts` (`notifyChanges`), `inbox.ts`, `sidebarLayout.ts`, `Activity.ts`, `Infrastructure/clientActivityImpl.ts`, `Settings.ts`, `SettingsView.tsx` (Thread notifications row).
-
-- **Only when needed** (`apps/web/src/components/ThreadNotificationCoordinator.tsx` `present`, `packages/client-runtime/src/state/threadAlertKinds.ts`, the `notificationsOnlyWhenNeeded` client setting; row `Settings.ts` `chooseNotificationMode`): a switch, disabled while notifications are off, that keeps finished turns silent and sends only approvals, questions and failures. In-app toasts are unchanged.
-- **Notification fixes** (`ThreadNotificationCoordinator.tsx` `closeVisitedPending`, `notificationSequence`, `inProjectScope`; row `threadNotifications.ts`):
-  - a notification closes when its thread is visited on another client;
-  - on Windows each notification gets its own tag, since a reused tag stops a second notification's click from firing;
-  - threads outside the sidebar's project filter don't notify.
-- **Inbox return times** (`packages/client-runtime/src/state/threadInbox.ts` `createInboxReturnTracker`, `sortInboxThreadsByReturn`, `inboxActiveOrder`; row `inbox.ts`, `sidebarLayout.ts` `byReturn`):
-  - the return time is the run's `completedAt`, so the order survives a reload;
-  - an end seen while the thread kept working isn't stale;
-  - a changed `activeOrderAt` drops the observed return;
-  - Active honours another client's `activeOrderKey` drag order.
-- **Activity on reconnect** (`apps/web/src/lib/backgroundActivityReporter.ts` `syncStateWatchers`, `handleOnline`, `scheduleRetry`; row `Activity.ts`): reports as soon as an environment connects on a new generation, instead of up to 75s later. Also retries once after 2s while visible, skips an unchanged report within 15s, and re-asserts after a superseded one.
 
 ### Timeline and lineage
 
@@ -71,7 +58,7 @@ Small. Touches `HtmlRender.tsx`, and the file preview's HTML document.
 
 ### Usage and settings
 
-Small. Touches `Settings.ts`. Waits for Tam to decide whether answering needs the providers-manage permission, as in stock; treflex offers it to every session.
+Small. Touches `Settings.ts`. Tam chose stock's rule (2026-12-26): only a session with the providers-manage permission is offered the answer.
 
 - **Usage access answer scope** (`apps/web/src/state/usage.ts` `canAnswer` with `AuthProvidersManageScope`; row `Settings.ts` `usageAccessRequests`): needs treflex to read session scopes, which nothing does yet; the approval card's project scope in Requests needs the same.
 

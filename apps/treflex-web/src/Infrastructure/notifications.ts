@@ -3,6 +3,7 @@ import { defineEffect, type IEffect, implementation, type IResourceImplementatio
 import completionUrl from "../../../web/src/assets/notification-completion.mp3";
 import inputUrl from "../../../web/src/assets/notification-input.mp3";
 import {
+  alertMode,
   hasDesktopNotifications,
   hasNotificationSound,
   type INotificationKind,
@@ -34,10 +35,13 @@ declare module "treflex" {
       /** The person clicked a system notification or a toast's Open thread for this thread. */
       Message: { Opened: string };
       Methods: {
-        setMode(mode: INotificationMode, inApp: boolean): void;
+        /** `onlyWhenNeeded` keeps finished turns to in-app toasts. */
+        setMode(mode: INotificationMode, inApp: boolean, onlyWhenNeeded: boolean): void;
         show(note: INotificationShow): void;
         /** The thread is now on screen, so its toasts close. */
         opened(threadId: string): void;
+        /** The threads were visited, here or on another client, so their system notifications close. */
+        visited(threadIds: string[]): void;
       };
     };
   }
@@ -143,12 +147,14 @@ const isWindows = () => /^Win/i.test(navigator.platform);
 
 /** Plays sounds and shows system notifications for the mode it's given, and reports their clicks. */
 export const threadNotifier: IResourceImplementation<"threadNotifier"> = (_params, r) => {
-  const pending = new Map<string, Notification>();
+  const pending = new Map<string, { ThreadId: string; Notification: Notification }>();
   const clearPending = () => {
-    for (const notification of pending.values()) notification.close();
+    for (const entry of pending.values()) entry.Notification.close();
     pending.clear();
     setBadge(0);
   };
+  let sequence = 0;
+  let onlyWhenNeeded = false;
   let mode: INotificationMode = "off";
   let stopModeListeners = () => {};
   const applyMode = (next: INotificationMode) => {
@@ -191,14 +197,25 @@ export const threadNotifier: IResourceImplementation<"threadNotifier"> = (_param
     closeToasts();
   });
   r.methods({
-    setMode: (_ctx, next, nextInApp) => {
+    setMode: (_ctx, next, nextInApp, nextOnlyWhenNeeded) => {
       applyMode(next);
       inApp = nextInApp;
+      onlyWhenNeeded = nextOnlyWhenNeeded;
       if (!inApp) closeToasts();
     },
     opened: (_ctx, threadId) => closeToasts(threadId),
+    visited: (_ctx, threadIds) => {
+      const visited = new Set(threadIds);
+      for (const [tag, entry] of pending) {
+        if (!visited.has(entry.ThreadId)) continue;
+        entry.Notification.close();
+        pending.delete(tag);
+      }
+      setBadge(pending.size);
+    },
     show: (_ctx, note) => {
-      if (hasNotificationSound(mode)) void playSound(note.Kind, () => hasNotificationSound(mode));
+      const alerts = alertMode(mode, note.Kind, onlyWhenNeeded);
+      if (hasNotificationSound(alerts)) void playSound(note.Kind, () => hasNotificationSound(mode));
       if (
         inApp &&
         note.InApp &&
@@ -216,22 +233,24 @@ export const threadNotifier: IResourceImplementation<"threadNotifier"> = (_param
         return;
       }
       if (
-        !hasDesktopNotifications(mode) ||
+        !hasDesktopNotifications(alerts) ||
         (document.visibilityState === "visible" && document.hasFocus()) ||
         typeof Notification === "undefined" ||
         Notification.permission !== "granted"
       )
         return;
+      const windows = isWindows();
       try {
         const notification = new Notification(note.Title, {
           body: note.Body,
-          tag: note.Tag,
+          // Closing the previous banner must not withdraw its replacement with the same native ID.
+          tag: windows ? `${note.Tag}-${(sequence += 1)}` : note.Tag,
           silent: true,
           // Windows drops clicks after a toast moves into Notification Center.
-          requireInteraction: note.Kind === "completion" && isWindows(),
+          requireInteraction: note.Kind === "completion" && windows,
         });
-        pending.get(note.Tag)?.close();
-        pending.set(note.Tag, notification);
+        pending.get(note.Tag)?.Notification.close();
+        pending.set(note.Tag, { ThreadId: note.ThreadId, Notification: notification });
         setBadge(pending.size);
         notification.addEventListener("click", () => {
           notification.close();
