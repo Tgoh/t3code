@@ -1,5 +1,6 @@
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
+import { sideChatHasStarted } from "@t3tools/client-runtime/unconfirmed-side-chat-fork";
 import {
   findProjectByPath,
   inferProjectTitleFromPath,
@@ -135,7 +136,8 @@ import {
 } from "./Dictation";
 import type { IWireProject } from "./Infrastructure/wire";
 import { minute } from "./Infrastructure/clock";
-import { serverError } from "./Infrastructure/serverError";
+import { isUnanswered, serverError } from "./Infrastructure/serverError";
+import { storedSideChatForkEffect, storeSideChatForkEffect } from "./Infrastructure/sideChatForks";
 import { toast } from "./Infrastructure/toasts";
 import { lookUpLineageTitles } from "./lineageTitles";
 import { toSortableThread } from "./projectOrder";
@@ -458,8 +460,19 @@ export function* openThreadLink(draft: IEnvironment, threadId: string): IActionG
   if (host !== undefined) yield* showSideThread(draft, host, threadId);
 }
 
-// Follows useSideChat in apps/web/src/components/chat/useSideChat.ts, which always opens the
-// side chat beside its thread.
+const sideChatStarted = (draft: IEnvironment, threadId: string) => {
+  const shell = draft.Replica.Shell.Threads[threadId];
+  return (
+    shell !== undefined &&
+    sideChatHasStarted({
+      latestRun: shell.latestRunId,
+      latestUserMessageAt: shell.latestUserMessageAt,
+    })
+  );
+};
+
+// Follows the fork-only path of useSideChat in apps/web/src/components/chat/useSideChat.ts, which
+// always opens the side chat beside its thread.
 /** Forks the selected thread's latest stable point into a side chat, carrying the composer's picks. */
 export function* startSideChat(draft: IEnvironment): IOpenGenerator {
   const hostId = draft.Local.SelectedThreadId;
@@ -469,25 +482,53 @@ export function* startSideChat(draft: IEnvironment): IOpenGenerator {
   const picks = JSON.parse(
     JSON.stringify({ ModelSelection: picked.ModelSelection, RuntimeMode: picked.RuntimeMode }),
   ) as Pick<IThreadSession, "ModelSelection" | "RuntimeMode">;
-  const targetThreadId = yield* generateGuid();
   const environmentId = draft.EnvironmentId;
-  try {
-    yield* open(
-      withCommandId((commandId) =>
+  const parent = { EnvironmentId: environmentId, ThreadId: hostId };
+  const failed = (message: string) => {
+    const held = draft.Local.ThreadSessions[hostId];
+    if (held !== undefined) held.SideChatError = message;
+  };
+  let targetThreadId: string;
+  // A reused fork not yet loaded at the retry may turn out to have its own run: fork afresh.
+  for (let reuse = true; ; reuse = false) {
+    let reused = reuse ? yield* storedSideChatForkEffect(parent) : null;
+    if (reused !== null && sideChatStarted(draft, reused.TargetThreadId)) {
+      yield* storeSideChatForkEffect({ ...parent, Fork: null, CommandId: reused.CommandId });
+      reused = null;
+    }
+    const fork = reused ?? {
+      TargetThreadId: yield* generateGuid(),
+      CommandId: yield* generateGuid(),
+    };
+    yield* storeSideChatForkEffect({ ...parent, Fork: fork, CommandId: fork.CommandId });
+    try {
+      yield* open(
         forkThreadEffect({
           EnvironmentId: environmentId,
-          CommandId: commandId,
+          CommandId: fork.CommandId,
           SourceThreadId: hostId,
-          TargetThreadId: targetThreadId,
+          TargetThreadId: fork.TargetThreadId,
           RunId: null,
           Title: "Side chat",
         }),
-      ),
-    );
-  } catch (error) {
-    const held = draft.Local.ThreadSessions[hostId];
-    if (held !== undefined) held.SideChatError = serverError(error).message;
-    return;
+      );
+    } catch (error) {
+      const failure = serverError(error);
+      if (!isUnanswered(failure)) {
+        yield* storeSideChatForkEffect({ ...parent, Fork: null, CommandId: fork.CommandId });
+      }
+      failed(failure.message);
+      return;
+    }
+    yield* storeSideChatForkEffect({ ...parent, Fork: null, CommandId: fork.CommandId });
+    if (draft.Replica.Shell.Threads[fork.TargetThreadId]?.archivedAt != null) {
+      failed("The side chat is no longer available.");
+      return;
+    }
+    if (reused === null || !sideChatStarted(draft, fork.TargetThreadId)) {
+      targetThreadId = fork.TargetThreadId;
+      break;
+    }
   }
   const side = yield* sessionOf(draft, targetThreadId);
   side.ModelSelection = picks.ModelSelection;

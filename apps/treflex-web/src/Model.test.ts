@@ -127,7 +127,8 @@ import type {
 import type { IPickedFile } from "./Infrastructure/composerFiles";
 import type { IStoredAttachment, IStoredDraft } from "./Infrastructure/draftMemory";
 import type { IChangedFilesCard } from "./Infrastructure/changedFilesMemory";
-import { serverFailure, thrownOf } from "./Infrastructure/serverError";
+import { serverFailure, thrownOf, unansweredFailure } from "./Infrastructure/serverError";
+import type { ISideChatFork } from "./Infrastructure/sideChatForks";
 import type { IToastRequest } from "./Infrastructure/toasts";
 import type { IRememberedModels } from "./Infrastructure/modelMemory";
 import type { IPreferences } from "./Infrastructure/preferences";
@@ -388,6 +389,7 @@ async function connect(
     KeybindingReports: [] as unknown[][],
   };
   let guid = 0;
+  const sideChatForks = new Map<string, ISideChatFork>();
   const effects = {
     environmentInfo: () => ({
       Authenticated: true,
@@ -421,6 +423,17 @@ async function connect(
     usageSummary: () => ({ buckets: [], sources: [], contractVersion: 6 }),
     refreshProviders: () => {},
     archivedShell: () => ({ projects: [], threads: [] }),
+    storedSideChatFork: (effect: { ThreadId: string }) =>
+      copy(sideChatForks.get(effect.ThreadId) ?? null),
+    storeSideChatFork: (effect: {
+      ThreadId: string;
+      Fork: ISideChatFork | null;
+      CommandId: string;
+    }) => {
+      if (effect.Fork !== null) sideChatForks.set(effect.ThreadId, copy(effect.Fork));
+      else if (sideChatForks.get(effect.ThreadId)?.CommandId === effect.CommandId)
+        sideChatForks.delete(effect.ThreadId);
+    },
     ...commands,
     threadHistoryPage: (effect: { Cursor: string }) => historyPage!(effect.Cursor),
     storedDraft: (effect: { ThreadId: string }) => stored.Drafts.get(effect.ThreadId) ?? null,
@@ -2810,6 +2823,32 @@ describe("selection", () => {
     ]);
     expect(streams(server)).toEqual(["a", sideId]);
     expect(server.session(sideId).RuntimeMode).toBe("approval-required");
+  });
+
+  it("a side chat retried after an unanswered fork resends the same ids, and a refused one starts afresh", async () => {
+    const forks: Array<{ TargetThreadId: string; CommandId: string }> = [];
+    const answers = [unansweredFailure(), serverFailure("Refused"), undefined];
+    const server = await connect(undefined, null, {
+      forkThread: (effect: { TargetThreadId: string; CommandId: string }) => {
+        forks.push(effect);
+        const answer = answers.shift();
+        if (answer !== undefined) throw answer;
+      },
+    });
+    await server.runtime.dispatch(selectThread, server.envId(), "a");
+    await server.runtime.dispatch(startSideChat, server.envId());
+    expect(server.session("a").SideChatError).toBe(unansweredFailure().message);
+    await server.runtime.dispatch(startSideChat, server.envId());
+    expect(server.session("a").SideChatError).toBe("Refused");
+    await server.runtime.dispatch(startSideChat, server.envId());
+    const [first, second, third] = forks;
+    expect(second).toMatchObject({
+      TargetThreadId: first!.TargetThreadId,
+      CommandId: first!.CommandId,
+    });
+    expect(third!.TargetThreadId).not.toBe(first!.TargetThreadId);
+    expect(third!.CommandId).not.toBe(first!.CommandId);
+    expect(server.session("a").Panels.Side?.ThreadId).toBe(third!.TargetThreadId);
   });
 
   it("a reload returns to the thread in the address", async () => {

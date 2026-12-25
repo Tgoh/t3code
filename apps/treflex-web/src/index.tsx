@@ -72,6 +72,7 @@ import {
 } from "./Infrastructure/draftMemory";
 import { rememberedModelsImpl, rememberModelImpl } from "./Infrastructure/modelMemory";
 import { registerServiceWorker } from "./Infrastructure/serviceWorker";
+import { storedSideChatForkImpl, storeSideChatForkImpl } from "./Infrastructure/sideChatForks";
 import { keepSessionRenewed } from "./Infrastructure/sessionRenewal";
 import { keybindingsWarning } from "./Infrastructure/keybindingsWarning";
 import { pairFromUrl } from "./Infrastructure/pairing";
@@ -154,6 +155,8 @@ runtime.registerImplementation(storedNewThreadImpl);
 runtime.registerImplementation(storeDraftImpl);
 runtime.registerImplementation(storedDraftFilesImpl);
 runtime.registerImplementation(storeDraftFilesImpl);
+runtime.registerImplementation(storedSideChatForkImpl);
+runtime.registerImplementation(storeSideChatForkImpl);
 runtime.registerImplementation(storedChangedFilesImpl);
 runtime.registerImplementation(storeChangedFilesImpl);
 for (const sourceControlImpl of sourceControlImplementations) {

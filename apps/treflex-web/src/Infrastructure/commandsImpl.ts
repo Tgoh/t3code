@@ -35,6 +35,7 @@ import {
   visitThread,
 } from "@t3tools/client-runtime/operations";
 import { linkRequestFailureMessage } from "@t3tools/client-runtime/link-request";
+import { isAtomCommandOutcomeUnknown } from "@t3tools/client-runtime/state/runtime";
 // oxlint-disable-next-line t3code/no-rpc-permission-bypass -- this client has no atom command boundary (issues.md, "the command path assumes atoms"); the server authorizes a link answer
 import { request, requestGuarded, RpcPermissionGuard } from "@t3tools/client-runtime/rpc";
 import { secretRequestFailureMessage } from "@t3tools/client-runtime/secret-request";
@@ -64,6 +65,7 @@ import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import { AsyncResult } from "effect/reactivity";
 import { implementation } from "treflex";
 
 import {
@@ -100,7 +102,7 @@ import { preferredEditor } from "../editors";
 import { connectionRuntime } from "./connection";
 import { type IWireTurnItem, wireCodec } from "./wire";
 import { errorText } from "../errorText";
-import { serverFailure, serverFetch, settle, thrownOf } from "./serverError";
+import { serverFailure, serverFetch, settle, thrownOf, unansweredFailure } from "./serverError";
 import { runCommand, sourceControl } from "./sourceControl";
 
 const runInEnvironment = <A, E>(
@@ -226,12 +228,15 @@ export const forkThreadImpl = implementation(forkThreadEffect, async (input) => 
     targetThreadId: ThreadId.make(input.TargetThreadId),
     title: input.Title,
   };
-  await inEnvironment(
+  const exit = await runInEnvironment(
     input.EnvironmentId,
     input.RunId === null
       ? forkSideChat(common)
       : forkThreadFromRun({ ...common, runId: RunId.make(input.RunId) }),
   );
+  if (Exit.isSuccess(exit)) return;
+  if (isAtomCommandOutcomeUnknown(AsyncResult.failure(exit.cause))) throw unansweredFailure();
+  throw thrownOf(exit.cause);
 });
 
 export const mergeBackImpl = implementation(mergeBackEffect, async (input) => {
