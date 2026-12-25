@@ -12,6 +12,7 @@ vi.mock("treflex-solid", async (importOriginal) => ({
     state: { Url: null, Failed: false, Size: null },
     dispatch: mediaDispatch,
   }),
+  useDispatch: () => () => Promise.resolve(),
 }));
 
 vi.mock("./Environment", () => ({
@@ -25,10 +26,6 @@ vi.mock("./Environment", () => ({
   },
 }));
 vi.mock("./OpenThread", () => ({ default: { use: () => ({ state: { Thread: undefined } }) } }));
-vi.mock("treflex-solid", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("treflex-solid")>()),
-  useDispatch: () => () => Promise.resolve(),
-}));
 vi.mock("./workspaceRoot", () => ({ useWorkspaceRoot: () => () => undefined }));
 vi.mock("./markdownTokens", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./markdownTokens")>();
