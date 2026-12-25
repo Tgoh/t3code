@@ -1,9 +1,13 @@
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
-import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
+import {
+  resolveUserMessageDelivery,
+  resolveUserMessagePresentation,
+} from "@t3tools/client-runtime/user-message";
 import {
   parseComposerContextHref,
   replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
+import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import { parseThreadLinkHref, threadLinkCandidates } from "@t3tools/shared/threadLinks";
 import { unknownThreadLinkLabel } from "@t3tools/shared/threadLinksCopy";
 
@@ -85,9 +89,9 @@ export function messageFold(
   return {
     Kind: "agent",
     Label: sender?.Title || "Agent",
-    Summary: firstLine(
-      replaceComposerContextReferences(shown.text, (reference) => reference.label),
-    ),
+    Summary: composerFileLinksToPlainText(
+      firstLine(replaceComposerContextReferences(shown.text, (reference) => reference.label)),
+    ).trim(),
     Sender: sender,
   };
 }
@@ -115,38 +119,59 @@ function senderOf(
 }
 
 export interface ISteerLabel {
-  Text: string;
-  Tip: string;
+  /** The steer marker; null on a message that isn't a steer. */
+  Text: string | null;
+  Problem: "Not sent" | "Cancelled" | null;
+  Tip: string | null;
 }
 
-// Follows UserMessageIntentMarker in apps/web/src/components/chat/TimelineUserMessageRow.tsx.
+// Follows UserMessageDeliveryMarker in apps/web/src/components/chat/TimelineUserMessageRow.tsx.
 export function steerLabel(
   inputIntent: IWireUserItem["inputIntent"] | undefined,
-  status: string | undefined,
+  status: IWireUserItem["status"] | undefined,
 ): ISteerLabel | null {
-  if (inputIntent !== "steer" && inputIntent !== "promoted_queued_to_steer") return null;
-  const unread = status === "pending";
+  const delivery = resolveUserMessageDelivery({
+    intent: inputIntent,
+    status,
+    continuesSteer: false,
+  });
+  if (delivery === null) return null;
+  const problem =
+    delivery.state === "failed" ? "Not sent" : delivery.state === "cancelled" ? "Cancelled" : null;
+  if (!delivery.isSteer) return { Text: null, Problem: problem, Tip: null };
+  const unread = delivery.state === "unread";
   return {
     Text: unread ? "Steer · waiting to be read" : "Steer",
+    Problem: problem,
     Tip: unread
       ? "Waiting for the agent to read this. It reads steers between steps, after a running command finishes."
-      : inputIntent === "promoted_queued_to_steer"
-        ? "Originally queued, then promoted to steer the active turn"
-        : "Steered the active turn",
+      : delivery.state === "cancelled"
+        ? "Stopped before the agent confirmed reading this. It may not have been delivered."
+        : delivery.state === "failed"
+          ? "Not sent"
+          : inputIntent === "promoted_queued_to_steer"
+            ? "Originally queued, then promoted to steer the active turn"
+            : "Steered the active turn",
   };
 }
 
 export type ILinkTarget = IThreadTarget | { Unknown: string };
 
-// Follows MarkdownThreadLink in apps/web/src/components/chat/MarkdownThreadLink.tsx, without its
-// metadata lookup: a thread of this environment the shell doesn't hold still opens.
+/** Origins whose thread routes open in the client: this page's own. */
+export const appOrigins = (): string[] =>
+  typeof location === "undefined" ? [] : [location.origin];
+
+// Follows MarkdownThreadLink and threadLinkOrigins in
+// apps/web/src/components/chat/MarkdownThreadLink.tsx, without its metadata lookup: a thread of
+// this environment the shell doesn't hold still opens.
 export function threadLinkTarget(
   href: string,
   label: string | null,
   environmentId: string,
   title: IThreadTitle,
+  origins: readonly string[] = appOrigins(),
 ): ILinkTarget | null {
-  const link = parseThreadLinkHref(href);
+  const link = parseThreadLinkHref(href, origins);
   if (link === null) return null;
   const candidates = threadLinkCandidates(link, environmentId as EnvironmentId);
   if (candidates[0]!.environmentId !== environmentId) {

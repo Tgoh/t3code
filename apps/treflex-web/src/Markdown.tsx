@@ -13,7 +13,7 @@ import {
   untrack,
   useContext,
 } from "solid-js";
-import { Dynamic } from "@solidjs/web";
+import { Dynamic, type JSX } from "@solidjs/web";
 import { useComponentState, useDispatch } from "treflex-solid";
 
 import { ProjectBadge } from "./brand";
@@ -33,15 +33,18 @@ import {
   fileChipMenu,
   fileLinkFromCode,
   fileLinkFromHref,
+  fileLinkFromProse,
   fileLinkPathsKey,
   type IFileChipMenuItem,
   type IFileLink,
+  type IFileLinkHost,
   isEditorLinkHref,
   labelNamesFile,
   parentSuffixes,
   prosePathParts,
 } from "./fileLinks";
 import { copyText } from "./clipboard";
+import { openContextMenuFromKeyboard } from "./contextMenuKey";
 import { CopyButton } from "./CopyButton";
 import { openInEditorLabel, revealLabel } from "./editors";
 import { RawHtml, TableCopyMenu } from "./TableCopy";
@@ -77,6 +80,7 @@ import { ScrollArea } from "./ui/ScrollArea";
 import { Spinner } from "./ui/Spinner";
 import { stackedThreadToast, toastManager } from "./ui/toastStore";
 import {
+  appOrigins,
   contextThreadTarget,
   type ILinkTarget,
   type ISentMessage,
@@ -136,6 +140,7 @@ interface IFileLinks {
   /** The folder relative links and images are written from; a previewed file's own. */
   baseDir: () => string | undefined;
   suffixes: () => ReadonlyMap<string, string>;
+  host: () => IFileLinkHost;
   // Text inside a link already belongs to it, so its paths don't become chips.
   inLink: boolean;
 }
@@ -144,6 +149,7 @@ const FileLinkContext = createContext<IFileLinks>({
   cwd: () => undefined,
   baseDir: () => undefined,
   suffixes: () => new Map(),
+  host: () => ({}),
   inLink: false,
 });
 
@@ -163,7 +169,13 @@ export function FileIcon(props: { path: string; class: string }) {
 
 // Follows MarkdownFileLink in apps/web/src/components/chat/MarkdownFileLink.tsx and its caller,
 // `fileLinkChip` in apps/web/src/components/ChatMarkdown.tsx.
-function FileChip(props: { link: IFileLink }) {
+function FileChip(props: {
+  link: IFileLink;
+  /** The Markdown the chip stands for, which a table copy writes in its place. */
+  copy: string;
+  /** A link's own descriptive text, which then is the link in place of the chip. */
+  label?: JSX.Element;
+}) {
   const environment = Environment.use();
   const thread = OpenThread.use();
   const files = useContext(FileLinkContext);
@@ -222,38 +234,65 @@ function FileChip(props: { link: IFileLink }) {
       setMenu({ X: bounds.left, Y: bounds.bottom });
     } else setMenu({ X: event.clientX, Y: event.clientY });
   };
+  const onClick = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const action = fileChipAction({
+      Editor: onHost(),
+      Modifier: opensInEditor(event),
+      PanelPath: panelPath(),
+      Media: media() !== null,
+    });
+    if (action === "menu") showMenu(event);
+    else if (action === "editor") openEditor();
+    else if (action === "panel") openInPanel(panelPath()!);
+    else setViewing(media());
+  };
   return (
     <>
-      <button
-        type="button"
-        class={FILE_LINK}
-        dir="ltr"
-        data-tip={props.link.TargetPath}
-        data-tip-variant="code"
-        data-tip-hoverable
-        onClick={(event) => {
-          event.stopPropagation();
-          const action = fileChipAction({
-            Editor: onHost(),
-            Modifier: opensInEditor(event),
-            PanelPath: panelPath(),
-            Media: media() !== null,
-          });
-          if (action === "menu") showMenu(event);
-          else if (action === "editor") openEditor();
-          else if (action === "panel") openInPanel(panelPath()!);
-          else setViewing(media());
-        }}
-        onContextMenu={showMenu}
+      <Show
+        when={props.label}
+        fallback={
+          <button
+            type="button"
+            class={FILE_LINK}
+            dir="ltr"
+            data-tip={props.link.TargetPath}
+            data-tip-variant="code"
+            data-tip-hoverable
+            data-markdown-copy={props.copy}
+            onClick={onClick}
+            onContextMenu={showMenu}
+            onKeyDown={openContextMenuFromKeyboard}
+          >
+            <FileIcon
+              path={props.link.FilePath}
+              class="mr-[0.2em] inline size-[1em] align-[-0.125em]"
+            />
+            <span class="underline decoration-transparent decoration-1 underline-offset-[0.2em] transition-[text-decoration-color] duration-150 ease-[ease] group-hover/file:decoration-current">
+              {label()}
+            </span>
+          </button>
+        }
       >
-        <FileIcon
-          path={props.link.FilePath}
-          class="mr-[0.2em] inline size-[1em] align-[-0.125em]"
-        />
-        <span class="underline decoration-transparent decoration-1 underline-offset-[0.2em] transition-[text-decoration-color] duration-150 ease-[ease] group-hover/file:decoration-current">
-          {label()}
-        </span>
-      </button>
+        <a
+          href={props.link.TargetPath}
+          class="select-text"
+          data-tip={props.link.TargetPath}
+          data-tip-variant="code"
+          data-tip-hoverable
+          data-markdown-copy={props.copy}
+          onClick={onClick}
+          // Middle-clicking an <a> skips onClick and would open href as a broken app route.
+          onAuxClick={(event) => {
+            if (event.button === 1) event.preventDefault();
+          }}
+          onContextMenu={showMenu}
+          onKeyDown={openContextMenuFromKeyboard}
+        >
+          {props.label}
+        </a>
+      </Show>
       <Presence when={menu()} keyed>
         {(at) => (
           <MenuPopup
@@ -283,7 +322,9 @@ function FileChip(props: { link: IFileLink }) {
 
 function ProseText(props: { text: string }) {
   const files = useContext(FileLinkContext);
-  const parts = createMemo(() => (files.inLink ? [props.text] : prosePathParts(props.text)));
+  const parts = createMemo(() =>
+    files.inLink ? [props.text] : prosePathParts(props.text, files.host().WindowsDrivePaths),
+  );
   return (
     <Show when={parts().length > 1} fallback={props.text}>
       <For each={parts()} keyed={false}>
@@ -291,8 +332,8 @@ function ProseText(props: { text: string }) {
           untrack(() => {
             const held = part();
             if (typeof held === "string") return held;
-            const link = fileLinkFromHref(held.Path, files.cwd());
-            return link === null ? held.Path : <FileChip link={link} />;
+            const link = fileLinkFromProse(held.Path, files.cwd(), files.host());
+            return link === null ? held.Path : <FileChip link={link} copy={held.Path} />;
           })
         }
       </For>
@@ -317,11 +358,11 @@ function CodeSpanToken(props: ITokenProps) {
   const files = useContext(FileLinkContext);
   const text = () => of<Tokens.Codespan>(props).text;
   const link = createMemo(() =>
-    files.inLink ? null : fileLinkFromCode(text(), files.cwd(), files.baseDir()),
+    files.inLink ? null : fileLinkFromCode(text(), files.cwd(), files.baseDir(), files.host()),
   );
   return (
     <Show when={link()} fallback={<code>{text()}</code>}>
-      {(held) => <FileChip link={held()} />}
+      {(held) => <FileChip link={held()} copy={of<Tokens.Codespan>(props).raw} />}
     </Show>
   );
 }
@@ -412,7 +453,7 @@ function LinkToken(props: ITokenProps) {
   const thread = createMemo((): ILinkTarget | null => {
     const { href, text } = link();
     // An autolink's text is its own URL, which is no label.
-    const label = text.trim() && parseThreadLinkHref(text) === null ? text : null;
+    const label = text.trim() && parseThreadLinkHref(text, appOrigins()) === null ? text : null;
     const environmentId = environment.state.EnvironmentId;
     return (
       contextThreadTarget(href, message, environmentId, title) ??
@@ -420,7 +461,9 @@ function LinkToken(props: ITokenProps) {
     );
   });
   const files = useContext(FileLinkContext);
-  const file = createMemo(() => fileLinkFromHref(link().href, files.cwd(), files.baseDir()));
+  const file = createMemo(() =>
+    fileLinkFromHref(link().href, files.cwd(), files.baseDir(), files.host()),
+  );
   const [viewing, setViewing] = createSignal<IMediaTarget | null>(null);
   const inner = () => (
     <FileLinkContext value={{ ...files, inLink: true }}>
@@ -480,10 +523,9 @@ function LinkToken(props: ITokenProps) {
           {(held) => (
             <Show
               when={!labelNamesFile(plainText(link().tokens), link().href)}
-              fallback={<FileChip link={held()} />}
+              fallback={<FileChip link={held()} copy={link().raw} />}
             >
-              <span>{inner()} </span>
-              <FileChip link={held()} />
+              <FileChip link={held()} copy={link().raw} label={inner()} />
             </Show>
           )}
         </Show>
@@ -688,13 +730,52 @@ export function ViewedImage(props: {
   fragment: string;
   alt: string;
   size: IToolImageSize;
+  /** The tool is still running, so the file may not exist yet: hold a frame without asking for it. */
+  pending?: boolean;
+  knownSize?: IAssetUrl["Size"];
+}) {
+  return (
+    <Show when={!props.pending} fallback={<PendingImage size={props.knownSize ?? null} />}>
+      <SignedViewedImage {...props} />
+    </Show>
+  );
+}
+
+// Follows ChatMarkdownAssetImage's frame at the strip's 10rem height.
+function PendingImage(props: { size: IAssetUrl["Size"] | null }) {
+  const style = (): JSX.CSSProperties => {
+    if (props.size == null) return { "max-width": `min(100%, 30rem, ${160 / 9}rem)` };
+    const { Width: width, Height: height } = props.size;
+    return {
+      width: `${width}px`,
+      height: "auto",
+      "aspect-ratio": `${width} / ${height}`,
+      "max-width": `min(100%, 30rem, ${(10 * width) / height}rem)`,
+    };
+  };
+  return (
+    <span
+      class={`relative inline-block aspect-video w-full max-w-[min(100%,30rem)] overflow-hidden rounded-lg ${IMAGE_BORDER} bg-[color-mix(in_srgb,var(--muted)_60%,transparent)] align-top`}
+      style={style()}
+      role="status"
+      aria-label="Loading image"
+    />
+  );
+}
+
+function SignedViewedImage(props: {
+  resource: AssetResource;
+  fragment: string;
+  alt: string;
+  size: IToolImageSize;
+  knownSize?: IAssetUrl["Size"];
 }) {
   const media = useMediaUrl(untrack(() => props.resource));
   return (
     <ShownImage
       src={media.state.Url === null ? null : media.state.Url + props.fragment}
       sourceFailed={media.state.Failed}
-      size={media.state.Size}
+      size={media.state.Size ?? props.knownSize ?? null}
       alt={props.alt}
       standalone={false}
       tool={props.size}
@@ -1253,16 +1334,30 @@ export function Markdown(props: {
   /** Where links resolve, when not the thread's workspace: a previewed file's. */
   files?: { Cwd: string | undefined; BaseDir: string | undefined };
 }) {
-  const lex = createMarkdownLexer(props.fromUser);
+  // A previewed file is no reply, so its `:::` lines stay.
+  const lex = createMarkdownLexer(props.fromUser, { Questions: props.files === undefined });
   const lexed = createMemo(() => lex(props.text));
   const environment = Environment.use();
   const title = useThreadTitle();
   const workspaceRoot = useWorkspaceRoot();
   const cwd = () => (props.files === undefined ? workspaceRoot() : props.files.Cwd);
   const baseDir = () => (props.files === undefined ? workspaceRoot() : props.files.BaseDir);
-  const pathsKey = createMemo(() => fileLinkPathsKey(props.text, cwd(), baseDir()));
+  const host = createMemo(
+    (): IFileLinkHost => {
+      const config = environment.state.Replica.Config;
+      return {
+        WindowsDrivePaths: config?.environment.capabilities.windowsDrivePaths,
+        HomeDirectory: config?.homeDirectory,
+      };
+    },
+    {
+      equals: (a, b) =>
+        a.WindowsDrivePaths === b.WindowsDrivePaths && a.HomeDirectory === b.HomeDirectory,
+    },
+  );
+  const pathsKey = createMemo(() => fileLinkPathsKey(props.text, cwd(), baseDir(), host()));
   const suffixes = createMemo(() => parentSuffixes(pathsKey()));
-  const files: IFileLinks = { cwd, baseDir, suffixes, inLink: false };
+  const files: IFileLinks = { cwd, baseDir, suffixes, host, inLink: false };
   // Raw HTML can't hold a component, so sanitize marks its thread links and a click here opens them.
   const openHtmlThreadLink = (event: MouseEvent) => {
     const href = (event.target as Element)

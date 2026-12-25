@@ -3,7 +3,11 @@ import { createRenderEffect, createSignal, For, Show } from "solid-js";
 
 import { copyHtml, copyText } from "./clipboard";
 import { Check, Copy } from "./icons";
-import { tableToCsv, tableToHtml, tableToMarkdown } from "./tableClipboard";
+import {
+  serializeTableElementToCsv as tableToCsv,
+  serializeTableElementToHtml as tableToHtml,
+  serializeTableElementToMarkdown as tableToMarkdown,
+} from "@t3tools/shared/markdownClipboard";
 import { Button } from "./ui/Button";
 import { MenuItem, MenuPopup, openMenuFromKeys } from "./ui/Menu";
 import { Presence } from "./ui/Presence";

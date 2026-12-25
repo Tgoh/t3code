@@ -174,4 +174,12 @@ describe("instance limit pools", () => {
       { Label: "Claude Code", Accent: undefined, Badge: undefined },
     ]);
   });
+
+  it("badges instances whose initials collide with the picker's distinct initials", () => {
+    const badges = pools([
+      claude([weekly(60)], { instanceId: "claude_owen", displayName: "Job Harness · Owen" }),
+      claude([weekly(4)], { instanceId: "claude_angel", displayName: "Job Harness · Angel" }),
+    ]).map(({ Badge }) => Badge?.Initials);
+    expect(badges.toSorted()).toEqual(["AN", "OW"]);
+  });
 });

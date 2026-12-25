@@ -7,6 +7,7 @@ import {
   fileChipMenu,
   fileLinkFromCode,
   fileLinkFromHref,
+  fileLinkFromProse,
   fileLinkPathsKey,
   isEditorLinkHref,
   labelNamesFile,
@@ -81,6 +82,46 @@ describe("prosePathParts", () => {
   it("leaves routes and plain text whole", () => {
     expect(prosePathParts("GET /api/users.json returns")).toEqual(["GET /api/users.json returns"]);
     expect(prosePathParts("nothing here")).toEqual(["nothing here"]);
+  });
+});
+
+describe("the host's own paths", () => {
+  const LINUX = { WindowsDrivePaths: false, HomeDirectory: "/home/me" };
+
+  it("links drive paths in code and prose only on a host that has them", () => {
+    expect(fileLinkFromCode("C:\\tools\\run.ps1", "/repo", "/repo", LINUX)).toBeNull();
+    expect(prosePathParts("Ran C:\\tools\\run.ps1 here", false)).toEqual([
+      "Ran C:\\tools\\run.ps1 here",
+    ]);
+    expect(prosePathParts("Ran C:\\tools\\run.ps1 here")).toHaveLength(3);
+    // An explicit link still names the file its author meant.
+    expect(fileLinkFromHref("C:\\tools\\run.ps1", "/repo", "/repo", LINUX)).not.toBeNull();
+  });
+
+  it("leaves a drive path the chips won't show out of the label suffixes", () => {
+    const text = "`C:\\a\\index.ts` and `src/index.ts`";
+    expect(JSON.parse(fileLinkPathsKey(text, "/repo", "/repo", LINUX))).toEqual([
+      "/repo/src/index.ts",
+    ]);
+  });
+
+  it("reads `~/` from the host's home", () => {
+    expect(fileLinkFromHref("~/notes/a.md", "/repo", "/repo", LINUX)?.FilePath).toBe(
+      "/home/me/notes/a.md",
+    );
+    expect(fileLinkFromCode("~/notes/a.md:3", "/repo", "/repo", LINUX)?.TargetPath).toBe(
+      "/home/me/notes/a.md:3",
+    );
+  });
+
+  it("keeps a file:// link whose path alone wouldn't read as a file", () => {
+    expect(fileLinkFromHref("file:///nix/store/x/bin/tool", "/repo")?.FilePath).toBe(
+      "/nix/store/x/bin/tool",
+    );
+  });
+
+  it("opens a bare path's literal `%`", () => {
+    expect(fileLinkFromProse("/repo/a%20b.txt", "/repo")?.FilePath).toBe("/repo/a%20b.txt");
   });
 });
 

@@ -98,13 +98,35 @@ export const isProviderUpdateCandidate = (provider: IWireProvider) =>
 export const isProviderUpdateActive = (provider: Pick<IWireProvider, "updateState">) =>
   provider.updateState?.status === "queued" || provider.updateState?.status === "running";
 
-/** The card's Update now: a provider the server can update to its latest version itself. */
+/**
+ * The card's Update now: a provider the server can update to its latest version itself. A null
+ * command is an installer T3 Code runs itself, such as a managed runtime's.
+ */
 export const canUpdateFromSettings = (provider: IWireProvider) =>
   provider.enabled &&
   !latestIsIncompatible(provider) &&
   provider.versionAdvisory?.status === "behind_latest" &&
-  provider.versionAdvisory.canUpdate === true &&
-  provider.versionAdvisory.updateCommand !== null;
+  provider.versionAdvisory.canUpdate === true;
+
+// npm can install a launcher without its platform package; the launcher then reports this.
+const MISSING_PLATFORM_PACKAGE = "Missing optional dependency";
+
+// Follows getProviderReinstallCommand in apps/web/src/components/settings/providerStatus.ts.
+export function reinstallCommand(provider: IWireProvider): string | null {
+  const advisory = provider.versionAdvisory;
+  if (
+    !provider.installed ||
+    provider.status !== "error" ||
+    provider.version ||
+    !provider.message?.includes(MISSING_PLATFORM_PACKAGE) ||
+    latestIsIncompatible(provider) ||
+    advisory?.canUpdate !== true ||
+    !advisory.updateCommand
+  ) {
+    return null;
+  }
+  return advisory.updateCommand;
+}
 
 /** The card's Install {version}: the compatibility advisory's recommended version. */
 export const canInstallRecommended = (provider: IWireProvider) =>
@@ -129,17 +151,12 @@ function dedupeByDriver(providers: readonly IWireProvider[]): IWireProvider[] {
 }
 
 function hasOneClickUpdate(candidate: IWireProvider, providers: readonly IWireProvider[]) {
-  if (
-    candidate.versionAdvisory?.canUpdate !== true ||
-    candidate.versionAdvisory.updateCommand === null
-  ) {
-    return false;
-  }
-  const commands = new Set<string>();
+  if (candidate.versionAdvisory?.canUpdate !== true) return false;
+  const commands = new Set<string | null>();
   for (const provider of providers) {
     if (provider.driver !== candidate.driver || !isProviderUpdateCandidate(provider)) continue;
     const advisory = provider.versionAdvisory;
-    if (advisory?.canUpdate !== true || advisory.updateCommand === null) return false;
+    if (advisory?.canUpdate !== true) return false;
     commands.add(advisory.updateCommand);
   }
   return commands.size === 1;
@@ -439,7 +456,19 @@ export interface ICardUpdate {
 
 // Follows ProviderInstanceCard.tsx and ProviderInstanceRow in ProviderSettingsPanel.tsx.
 export function cardUpdate(provider: IWireProvider, dispatching: boolean): ICardUpdate {
-  const advisory = versionAdvisory(provider);
+  const update = versionAdvisory(provider);
+  const reinstall = provider.enabled && update === null ? reinstallCommand(provider) : null;
+  const advisory: IVersionAdvisory | null =
+    reinstall === null
+      ? update
+      : {
+          Title: "Reinstall needed",
+          Detail: "This installation is missing files it needs to start. Reinstall it to fix it.",
+          UpdateCommand: reinstall,
+          Strong: true,
+          TargetVersion: null,
+          Warning: true,
+        };
   const updating = dispatching || isProviderUpdateActive(provider);
   const state = provider.updateState;
   const recommended = provider.compatibilityAdvisory?.recommendedVersion ?? null;
@@ -450,9 +479,11 @@ export function cardUpdate(provider: IWireProvider, dispatching: boolean): ICard
           TargetVersion: recommended,
         }
       : null
-    : canUpdateFromSettings(provider)
-      ? { Label: "Update now", TargetVersion: null }
-      : null;
+    : reinstall !== null
+      ? { Label: "Reinstall", TargetVersion: null }
+      : canUpdateFromSettings(provider)
+        ? { Label: "Update now", TargetVersion: null }
+        : null;
   return {
     Advisory: advisory,
     Progress: updating

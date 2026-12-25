@@ -10,6 +10,7 @@ import {
   HTML_RENDER_DEFAULT_FONTS,
   htmlRenderFileName,
   htmlRenderFrameHeight,
+  htmlRenderHeightFollower,
   type HtmlRenderReference,
   htmlRenderResult,
   type HtmlRenderShortcut,
@@ -283,12 +284,13 @@ function HtmlRenderDocument(props: {
         allowed.some((shortcut) => shortcut.key === normalizeEventKey(key.key)))
     );
   };
+  const followHeight = htmlRenderHeightFollower();
   // Links, keys and images need frame focus and recent reader activity: a page can take focus by
   // script, so this blocks opens on load, though not a page that waits for the reader's next input.
   const onMessage = (element: HTMLIFrameElement, event: MessageEvent) => {
     const height = readHtmlRenderContentHeight(event.data);
     if (height !== undefined) {
-      props.onContentHeight(height);
+      props.onContentHeight(followHeight(height, event.timeStamp));
       return;
     }
     if (document.activeElement !== element || navigator.userActivation?.isActive === false) return;
@@ -382,7 +384,8 @@ function HtmlRenderDialog(props: {
           >
             <X />
           </Button>
-          <div class="max-h-[min(86vh,calc(100vh-160px))] overflow-y-auto overscroll-contain rounded-lg bg-background p-4 shadow-2xl ring-1 ring-border/70">
+          {/* Keeps the measured width fixed when a page reflows just enough to toggle the scrollbar. */}
+          <div class="max-h-[min(86vh,calc(100vh-160px))] [scrollbar-gutter:stable] overflow-y-auto overscroll-contain rounded-lg bg-background p-4 shadow-2xl ring-1 ring-border/70">
             <div ref={observeWidth(setWidth)}>
               <div style={{ zoom: zoom(), height: `${height()}px` }}>
                 <HtmlRenderDocument

@@ -3,6 +3,7 @@ import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import DOMPurify from "dompurify";
 
 import { isEditorLinkHref } from "./fileLinks";
+import { appOrigins } from "./userMessage";
 
 // Follows the tag list rehype-sanitize's default schema gives stock's assistant messages.
 const ALLOWED_TAGS = [
@@ -32,7 +33,7 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
   if (node.nodeName !== "A") return;
   const href = node.getAttribute("href");
   if (href === null) return;
-  if (parseThreadLinkHref(href) !== null) {
+  if (parseThreadLinkHref(href, appOrigins()) !== null) {
     node.removeAttribute("href");
     node.setAttribute("data-thread-href", href);
     node.setAttribute("class", THREAD_ANCHOR);

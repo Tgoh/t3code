@@ -10,6 +10,7 @@ import {
 import { reportActivityImpl } from "./clientActivityImpl";
 import { commandOutput } from "./commandOutput";
 import { projectClones } from "./projectClones";
+import { SERVER_CONFIG_OPT_INS } from "./serverConfigEvents";
 import { serverConfigStream } from "./serverConfigStream";
 import { shellStream } from "./shellStream";
 import { terminalSession } from "./terminalSession";
@@ -103,7 +104,7 @@ const CASES: ICase[] = [
     start: (r) =>
       serverConfigStream({ Type: "serverConfigStream", EnvironmentId: ENVIRONMENT_ID }, r),
     event: keybindingsUpdated,
-    input: { usageLimitSources: true },
+    input: SERVER_CONFIG_OPT_INS,
     delivered: items,
   },
   {

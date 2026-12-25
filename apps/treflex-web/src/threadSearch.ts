@@ -1,14 +1,18 @@
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { canLeadThreadList, searchThreadList } from "@t3tools/client-runtime/state/thread-list";
 import {
   type EnvironmentThreadSearchMatch,
+  filterSearchableThreads,
   nextShownOrder,
   type ShownOrder,
+  threadSearchMatchKey,
   threadSearchSubject,
   type ThreadSearchShell,
 } from "@t3tools/client-runtime/state/thread-search";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import {
   foldSearchQuery,
   rankMessageMatches,
-  rankSearchItems,
   scoreThreadSearch,
   type SearchRange,
   type ThreadSearchSubject,
@@ -34,20 +38,27 @@ const searchSource = (thread: IWireThreadShell): string =>
     thread.pullRequests,
     thread.linkedPullRequest,
     thread.branchPullRequest,
+    thread.settledOverride,
+    thread.pinnedAt,
+    thread.issues,
   ]);
 
-export function threadSubject(
-  thread: IWireThreadShell,
-  environmentId: string,
-  projectTitle: string | null = null,
-): ThreadSearchSubject {
+function searchShell(thread: IWireThreadShell, environmentId: string): ThreadSearchShell {
   const source = searchSource(thread);
   let held = searchShells.get(thread);
   if (held?.Source !== source) {
     held = { Source: source, Shell: { ...thread, environmentId } as unknown as ThreadSearchShell };
     searchShells.set(thread, held);
   }
-  return threadSearchSubject(held.Shell, projectTitle);
+  return held.Shell;
+}
+
+export function threadSubject(
+  thread: IWireThreadShell,
+  environmentId: string,
+  projectTitle: string | null = null,
+): ThreadSearchSubject {
+  return threadSearchSubject(searchShell(thread, environmentId), projectTitle);
 }
 
 export interface ISearchResult {
@@ -58,45 +69,69 @@ export interface ISearchResult {
   Match: IThreadSearchMatch | null;
 }
 
-// Follows searchSidebarThreads in apps/web/src/components/Sidebar.logic.ts: title, branch and pull
-// request matches ranked as the palette ranks them, then threads listed only for their messages, in
-// `messageOrder`.
+// Follows the search of the Sidebar component in apps/web/src/components/Sidebar.tsx: stock's
+// searchThreadList over the searchable threads, with `messageOrder` and its `lead` by thread id.
 export function searchThreads(input: {
   threads: readonly IWireThreadShell[];
   environmentId: string;
   query: string;
   messages: readonly IThreadSearchMatch[];
   messageOrder: readonly string[];
+  lead?: string | null;
+  projectTitleOf?: (projectId: string) => string | null;
   now: number;
 }): ISearchResult[] {
   const query = foldSearchQuery(input.query);
   if (query.length === 0) return [];
-  const titles = rankSearchItems(input.threads, (thread, options) =>
-    scoreThreadSearch(query, threadSubject(thread, input.environmentId), input.now, {
-      ...options,
-      picks: false,
-    }),
-  ).map(({ item, match }): ISearchResult => ({ Thread: item, Ranges: match.ranges, Match: null }));
-  const listed = new Set<string>(titles.map((result) => result.Thread.id));
-  const byId = new Map<string, IWireThreadShell>(
-    input.threads.map((thread) => [thread.id, thread]),
+  const candidates = filterSearchableThreads(input.threads as never) as IWireThreadShell[];
+  const threadOf = new Map<ThreadSearchShell, IWireThreadShell>();
+  const shells = candidates.map((thread) => {
+    const shell = searchShell(thread, input.environmentId);
+    threadOf.set(shell, thread);
+    return shell as ThreadSearchShell & { environmentId: EnvironmentId; id: ThreadId };
+  });
+  const titleOf = (shell: ThreadSearchShell) =>
+    shell.projectId === undefined ? null : (input.projectTitleOf?.(shell.projectId) ?? null);
+  const key = (threadId: string) =>
+    threadSearchMatchKey({
+      environmentId: input.environmentId as EnvironmentId,
+      threadId: threadId as ThreadId,
+    });
+  const { results, contentMatches } = searchThreadList(
+    shells,
+    input.query,
+    new Map(
+      input.messageOrder.map((threadId) => [key(threadId), { leads: threadId === input.lead }]),
+    ),
+    input.now,
+    { projectTitleOf: titleOf, titleLimit: TITLE_LIMIT },
   );
+  const content = new Set<ThreadSearchShell>(contentMatches);
   const matchById = new Map<string, IThreadSearchMatch>(
     input.messages.map((match) => [match.threadId, match]),
   );
-  const messages = input.messageOrder.flatMap((threadId): ISearchResult[] => {
-    const thread = byId.get(threadId);
-    const match = matchById.get(threadId);
-    return thread === undefined || match === undefined || listed.has(threadId)
-      ? []
-      : [{ Thread: thread, Ranges: [], Match: match }];
+  return results.flatMap((shell): ISearchResult[] => {
+    const thread = threadOf.get(shell);
+    if (thread === undefined) return [];
+    if (content.has(shell)) {
+      const match = matchById.get(thread.id);
+      return match === undefined ? [] : [{ Thread: thread, Ranges: [], Match: match }];
+    }
+    const subject = threadSearchSubject(shell, titleOf(shell));
+    const scored =
+      scoreThreadSearch(query, subject, input.now, { picks: false }) ??
+      scoreThreadSearch(query, subject, input.now, { picks: false, typos: true });
+    return [{ Thread: thread, Ranges: scored?.ranges ?? [], Match: null }];
   });
-  return [...titles, ...messages];
 }
+
+/** Keeps the unvirtualized search list bounded when a query matches a large project's name. */
+const TITLE_LIMIT = 50;
 
 /**
  * Server message matches for threads this client lists, best first, kept in the places they were
- * shown so late answers don't move rows under the pointer.
+ * shown so late answers don't move rows under the pointer. With `openThreadId`, the best word match
+ * outside the open thread and the rows listed for their names leads, as stock's sidebar picks it.
  */
 export function rankMessages(input: {
   threads: readonly IWireThreadShell[];
@@ -105,23 +140,51 @@ export function rankMessages(input: {
   matches: readonly IThreadSearchMatch[];
   shown: ShownOrder | null;
   now: number;
+  openThreadId?: string | null;
+  projectTitleOf?: (projectId: string) => string | null;
 }): ShownOrder {
-  const byId = new Map(input.threads.map((thread) => [thread.id, thread]));
+  const byId = new Map<string, IWireThreadShell>(
+    input.threads.map((thread) => [thread.id, thread]),
+  );
+  const subjectOf = (threadId: string) => {
+    const thread = byId.get(threadId);
+    return thread === undefined
+      ? undefined
+      : threadSubject(thread, input.environmentId, input.projectTitleOf?.(thread.projectId));
+  };
   const ranked = rankMessageMatches(
     input.matches,
-    (match) => {
-      const thread = byId.get(match.threadId);
-      return thread === undefined ? undefined : threadSubject(thread, input.environmentId);
-    },
+    (match) => subjectOf(match.threadId),
     foldSearchQuery(input.query),
     input.now,
     { picks: false },
   );
+  const matchById = new Map<string, IThreadSearchMatch>(
+    ranked.map((match) => [match.threadId, match]),
+  );
+  const openThreadKey =
+    input.openThreadId == null
+      ? null
+      : scopedThreadKey(
+          scopeThreadRef(input.environmentId as EnvironmentId, input.openThreadId as ThreadId),
+        );
   return nextShownOrder(
     input.shown,
     input.query,
     ranked.map((match) => match.threadId),
     Number.POSITIVE_INFINITY,
+    input.openThreadId === undefined
+      ? undefined
+      : {
+          canLead: (threadId) =>
+            canLeadThreadList({
+              match: matchById.get(threadId),
+              subject: subjectOf(threadId),
+              openThreadKey,
+              query: input.query,
+              now: input.now,
+            }),
+        },
   );
 }
 

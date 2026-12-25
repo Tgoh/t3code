@@ -35,6 +35,15 @@ describe("projectIconFace", () => {
     ).toEqual({ Kind: "lucide", Name: "rocket", Color: "blue" });
   });
 
+  it("marks a CJK title with one character and keeps an Indic conjunct whole", () => {
+    expect(projectIconFace(project({ title: "東京 app" }), null, null)).toMatchObject({
+      Text: "東",
+    });
+    expect(projectIconFace(project({ title: "क्षमा" }), null, null)).toMatchObject({
+      Text: "क्षमा",
+    });
+  });
+
   it("shows the image once resolved, and the title's monogram before, without one, or after it fails", () => {
     const src = "https://host/api/assets/abc/icon.png";
     expect(projectIconFace(project(), src, null)).toEqual({ Kind: "image", Src: src });
@@ -83,7 +92,11 @@ function harness(cached: Record<string, string> = {}) {
       hydrate: async () => {},
       peek: (target) => cached[target.cwd] ?? null,
       resolve: async (target, url) =>
-        url === null ? (cached[target.cwd] ?? null) : `data:image/png;base64,${target.cwd}`,
+        url === null
+          ? (cached[target.cwd] ?? null)
+          : target.cwd.includes("remote")
+            ? url
+            : `data:image/png;base64,${target.cwd}`,
     },
   });
   const settle = async () => {
@@ -140,5 +153,23 @@ describe("createProjectFaviconSource", () => {
     });
     await run.release();
     expect(run.exposed.at(-1)?.[faviconKey(target("broken"))]).toBe("data:image/png;base64,stored");
+  });
+
+  it("asks for a fresh link once when a signed one fails to load, never for a stored thumbnail", async () => {
+    const run = harness();
+    run.source.request(target("remote"));
+    run.source.request(target("a"));
+    await run.release();
+    run.source.refresh(target("a"), "data:image/png;base64,a");
+    run.source.refresh(target("remote"), "url:remote");
+    expect(run.minted).toEqual(["remote", "a", "remote"]);
+    await run.release();
+    run.source.refresh(target("remote"), "url:remote");
+    expect(run.minted).toHaveLength(3);
+    run.advance(FAVICON_REFRESH_MS);
+    run.source.request(target("remote"));
+    await run.release();
+    run.source.refresh(target("remote"), "url:remote");
+    expect(run.minted).toHaveLength(5);
   });
 });

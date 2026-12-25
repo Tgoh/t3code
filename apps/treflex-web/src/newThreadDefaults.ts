@@ -3,7 +3,7 @@ import {
   defaultInstanceIdForDriver,
   type ModelSelection,
   type ProjectId,
-  resolveProjectProviderInstanceEnabled,
+  resolveReportedProviderEnabled,
   type RuntimeMode,
   type ServerProvider,
   type ServerSettings,
@@ -58,7 +58,7 @@ function projectProviderDefault(
   for (const provider of providers) {
     const entry = {
       Provider: provider,
-      Enabled: resolveProjectProviderInstanceEnabled(settings, projectId, provider.instanceId),
+      Enabled: resolveReportedProviderEnabled(settings, projectId, provider),
     };
     const bucket = byDriver.get(provider.driver);
     if (bucket === undefined) byDriver.set(provider.driver, [entry]);

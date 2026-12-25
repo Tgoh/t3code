@@ -118,6 +118,8 @@ import textWrapNode from "lucide/dist/esm/lucide/src/icons/text-wrap.js";
 import trash2Node from "lucide/dist/esm/lucide/src/icons/trash-2.js";
 import triangleAlertNode from "lucide/dist/esm/lucide/src/icons/triangle-alert.js";
 import undo2Node from "lucide/dist/esm/lucide/src/icons/undo-2.js";
+import unplugNode from "lucide/dist/esm/lucide/src/icons/unplug.js";
+import userNode from "lucide/dist/esm/lucide/src/icons/user.js";
 import workflowNode from "lucide/dist/esm/lucide/src/icons/workflow.js";
 import wrenchNode from "lucide/dist/esm/lucide/src/icons/wrench.js";
 import xNode from "lucide/dist/esm/lucide/src/icons/x.js";
@@ -248,6 +250,15 @@ export const TextWrap = icon("text-wrap", textWrapNode);
 export const Trash2 = icon("trash-2", trash2Node);
 export const TriangleAlert = icon("triangle-alert", triangleAlertNode);
 export const Undo2 = icon("undo-2", undo2Node);
+export const Unplug = icon("unplug", unplugNode);
+export const User = icon("user", userNode);
+// Lucide has no user with an alert mark; this is the outline of stock's UserAlertFilledIcon.
+export const UserAlert = icon("user-alert", [
+  ["circle", { cx: "10", cy: "8", r: "4" }],
+  ["path", { d: "M2 21a8 8 0 0 1 12-6.9" }],
+  ["path", { d: "M20 13v4.5" }],
+  ["path", { d: "M20 21h.01" }],
+]);
 export const Workflow = icon("workflow", workflowNode);
 export const WrapText = TextWrap;
 export const Wrench = icon("wrench", wrenchNode);

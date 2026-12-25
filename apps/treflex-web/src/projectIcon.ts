@@ -1,6 +1,7 @@
 import type { ProjectIconColor } from "@t3tools/contracts";
 import type { ProjectFaviconCache } from "@t3tools/client-runtime/project-favicon-cache";
 import { getProjectFaviconResourceKey } from "@t3tools/shared/projectFavicon";
+import { projectMonogram } from "@t3tools/shared/projectMonogram";
 
 import type { IWireProject } from "./Infrastructure/wire";
 
@@ -43,19 +44,7 @@ export const PROJECT_ICON_COLORS: readonly ProjectIconColor[] = [
 
 const normalize = (name: string): string => name.normalize("NFKC").trim();
 
-// Follows projectMonogram in apps/web/src/projectIdentity.ts.
-export function projectMonogram(name: string): string {
-  const words = normalize(name).match(/[\p{L}\p{N}]+/gu) ?? [];
-  const firstWord = words[0];
-  if (!firstWord) return "PR";
-  const glyphs = Array.from(firstWord);
-  const first = glyphs[0] ?? "P";
-  const second =
-    glyphs.slice(1).find((glyph) => /\p{N}/u.test(glyph)) ??
-    (words.length > 1 ? Array.from(words.at(-1) ?? "")[0] : glyphs.at(-1)) ??
-    first;
-  return Array.from(`${first}${second}`.toUpperCase()).slice(0, 2).join("");
-}
+export { projectMonogram };
 
 // Follows projectColor in apps/web/src/projectIdentity.ts.
 export function projectColor(name: string): ProjectIconColor {
@@ -117,6 +106,7 @@ export function createProjectFaviconSource(input: {
   const now = input.now ?? Date.now;
   const srcs: Record<string, string | null> = {};
   const requestedAt = new Map<string, number>();
+  const refreshed = new Set<string>();
   const waiting: Array<() => Promise<void>> = [];
   let active = 0;
   let exposeQueued = false;
@@ -160,6 +150,7 @@ export function createProjectFaviconSource(input: {
       const at = requestedAt.get(key);
       if (at !== undefined && now() - at < FAVICON_REFRESH_MS) return;
       requestedAt.set(key, now());
+      refreshed.delete(key);
       void input.cache.hydrate().then(() => {
         if (srcs[key] !== undefined) return;
         const cached = input.cache.peek({
@@ -169,6 +160,15 @@ export function createProjectFaviconSource(input: {
         });
         if (cached !== null) set(key, cached);
       });
+      waiting.push(() => resolve(target, key));
+      pump();
+    },
+    /** Follows onRemoteLoadError in apps/web/src/components/ProjectFavicon.tsx: a signed link
+     * that has expired gets one fresh link, as a file that can't load would fail again. */
+    refresh(target: IProjectFaviconTarget, failedSrc: string) {
+      const key = faviconKey(target);
+      if (failedSrc.startsWith("data:") || srcs[key] !== failedSrc || refreshed.has(key)) return;
+      refreshed.add(key);
       waiting.push(() => resolve(target, key));
       pump();
     },

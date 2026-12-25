@@ -1,3 +1,4 @@
+import { type ProviderInstanceConfig, resolveProviderInstanceEnabled } from "@t3tools/contracts";
 import { makeWindow } from "@t3tools/shared/usageFormat";
 import { type IEntity, type IOpenGenerator, latest, open, workTag } from "treflex";
 import { createEntityFeature } from "treflex-solid";
@@ -5,12 +6,14 @@ import { createEntityFeature } from "treflex-solid";
 import { clockNowEffect } from "./Infrastructure/preferences";
 import { serverError } from "./Infrastructure/serverError";
 import {
+  type IWireServerSettings,
   type IWireUsageInput,
   type IWireUsageSummary,
   refreshProvidersEffect,
   refreshUsageRatesEffect,
   usageSummaryEffect,
 } from "./Infrastructure/settings";
+import { heldUsageEffect, holdUsageEffect } from "./Infrastructure/usageMemory";
 
 // Follows apps/web/src/components/usage/usageShortcuts.ts and usageProviders.ts.
 export type IUsageMetric = "cost" | "tokens" | "limits";
@@ -39,7 +42,42 @@ export function getDefaultUsagePage(environmentId: string): Omit<IUsagePage, "$I
   return { EnvironmentId: environmentId, Window: null, Usage: null };
 }
 
+/**
+ * Follows usagePricesAtom and usageScanSettingsAtom in packages/client-runtime/src/state/server.ts:
+ * equal whenever the server would scan the same way, whatever order the settings arrive in.
+ */
+export function usageScanSettings(settings: IWireServerSettings): string {
+  const prices = settings.usagePriceOverrides ?? {};
+  const aliases = settings.usageModelAliases ?? {};
+  const instances = settings.providerInstances ?? {};
+  return JSON.stringify([
+    Object.keys(prices)
+      .sort()
+      .map((model) => {
+        const price = prices[model]!;
+        return [
+          model,
+          price.inputCostPerMillionTokens,
+          price.outputCostPerMillionTokens,
+          price.cacheReadCostPerMillionTokens,
+          price.cacheWriteCostPerMillionTokens,
+        ];
+      }),
+    Object.keys(aliases)
+      .sort()
+      .map((model) => [model, aliases[model]]),
+    Object.entries(instances)
+      .map(([id, instance]) => [
+        id,
+        resolveProviderInstanceEnabled(instance as ProviderInstanceConfig),
+        instance.usageAccess,
+      ])
+      .sort(([a], [b]) => String(a).localeCompare(String(b))),
+  ]);
+}
+
 const USAGE_MAX_STALE_MS = 60_000;
+const USAGE_STALE_TIME_MS = 2 * 60_000;
 
 const settledSummary = (summary: IWireUsageSummary) =>
   !summary.sources.some((source) => source.refreshing === true);
@@ -89,20 +127,39 @@ function* readWindow(draft: IUsagePage, window: IUsageWindow, forced = false): I
         },
       }),
     );
+  function* hold(summary: IWireUsageSummary) {
+    const now = yield* clockNowEffect();
+    yield* holdUsageEffect({
+      EnvironmentId: draft.EnvironmentId,
+      Input: window.Input,
+      Summary: summary,
+      Now: now,
+    });
+  }
   if (held() === null && !forced) {
-    const provisional = yield* open(
-      usageSummaryEffect({
-        EnvironmentId: draft.EnvironmentId,
-        Input: { ...window.Input, provisional: true },
-      }),
-    );
+    let provisional: IWireUsageSummary | null = null;
+    try {
+      provisional = yield* open(
+        usageSummaryEffect({
+          EnvironmentId: draft.EnvironmentId,
+          Input: { ...window.Input, provisional: true },
+        }),
+      );
+    } catch (error) {
+      serverError(error);
+    }
     if (!current()) return;
-    show(provisional);
-    if (settledSummary(provisional)) return;
+    if (provisional !== null) {
+      show(provisional);
+      yield* hold(provisional);
+      if (settledSummary(provisional)) return;
+    }
   }
   const summary = yield* read({}, held()?.revision);
   if (!current()) return;
-  if (settledSummary(take(summary))) return;
+  const taken = take(summary);
+  yield* hold(taken);
+  if (settledSummary(taken)) return;
   let refreshed: IWireUsageSummary;
   try {
     refreshed = yield* read({ awaitRefresh: true }, held()?.revision);
@@ -111,16 +168,33 @@ function* readWindow(draft: IUsagePage, window: IUsageWindow, forced = false): I
     return;
   }
   if (!current()) return;
-  take(refreshed);
+  yield* hold(take(refreshed));
 }
 
-export function* loadUsage(draft: IUsagePage, days: number): IOpenGenerator {
+/**
+ * Shows the window's held summary at once, and reads it again unless it was read under two
+ * minutes ago. A `reread` is the scan settings' trigger, which reads whatever is held.
+ */
+export function* loadUsage(draft: IUsagePage, days: number, reread = false): IOpenGenerator {
   const now = yield* clockNowEffect();
   const window = {
     Days: days,
     Input: makeWindow(days, new Date(now), days === 1 ? "hour" : "day") as IWireUsageInput,
   };
   draft.Window = window;
+  const cached = yield* heldUsageEffect({
+    EnvironmentId: draft.EnvironmentId,
+    Input: window.Input,
+    Now: now,
+  });
+  if (cached !== null) {
+    draft.Usage = { Days: days, Input: { ...window.Input }, Summary: cached.Summary };
+    const fresh =
+      cached.ReadAt !== null &&
+      now - cached.ReadAt < USAGE_STALE_TIME_MS &&
+      settledSummary(cached.Summary);
+    if (fresh && !reread) return;
+  }
   yield* readWindow(draft, window);
 }
 latest(loadUsage);

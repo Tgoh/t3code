@@ -15,13 +15,13 @@ import {
   isRelativeFilePath,
   normalizeMarkdownLinkDestination,
   parseMarkdownFileLink,
-  resolveMarkdownFileLinkTarget,
+  resolveMarkdownFileLink,
 } from "@t3tools/shared/markdownLinks";
-import { isHostPath, workspaceRelativeFilePath } from "@t3tools/shared/path";
+import { isHostPath, isWindowsDrivePath, workspaceRelativeFilePath } from "@t3tools/shared/path";
 
-// Follows resolveMarkdownFileLinkMeta, resolveInlineCodeFileLinkMeta and isLocalEditorFileHref in
-// apps/web/src/markdown-links.ts, and fileLinkSourcesKey and normalizeMarkdownLinkHrefKey in
-// apps/web/src/components/ChatMarkdown.tsx.
+// Follows resolveMarkdownFileLinkMeta, resolveInlineCodeFileLinkMeta, rewriteMarkdownFileUriHref,
+// normalizeMarkdownLinkHrefKey and isLocalEditorFileHref in apps/web/src/markdown-links.ts, and
+// fileLinkSourcesKey and the drive-path checks of ChatMarkdown.tsx.
 
 export interface IFileLink {
   FilePath: string;
@@ -32,6 +32,12 @@ export interface IFileLink {
   EndLine?: number;
 }
 
+/** What the server's machine can open: `WindowsDrivePaths` false on a host with no drives. */
+export interface IFileLinkHost {
+  WindowsDrivePaths?: boolean | undefined;
+  HomeDirectory?: string | undefined;
+}
+
 export type ProsePart = string | { Path: string };
 
 const WINDOWS_DRIVE_PATH = /^[A-Za-z]:[\\/]/;
@@ -39,7 +45,12 @@ const WINDOWS_DRIVE_PATH = /^[A-Za-z]:[\\/]/;
 export function linkHrefKey(href: string): string {
   const normalized = normalizeMarkdownLinkDestination(href);
   const fileUrl = parseFileUrlHref(normalized);
-  const rewritten = fileUrl === null ? normalized : `${fileUrl.path}${fileUrl.hash}`;
+  const path = fileUrl === null ? null : `${fileUrl.path}${fileUrl.hash}`;
+  // Only the scheme marks some host paths, like `/nix/store/x/bin/tool`, as files.
+  const rewritten =
+    path !== null && (parseMarkdownFileLink(path) || !parseMarkdownFileLink(normalized))
+      ? path
+      : normalized;
   return WINDOWS_DRIVE_PATH.test(rewritten) ? rewritten.replaceAll("\\", "/") : rewritten;
 }
 
@@ -48,14 +59,14 @@ function fileLinkFrom(
   source: string,
   cwd: string | undefined,
   baseDir: string | undefined,
+  host: IFileLinkHost,
 ): IFileLink | null {
-  const targetPath = resolveMarkdownFileLinkTarget(source, cwd, baseDir);
-  if (targetPath === null) return null;
-  const { path, line, column } = splitFilePathPosition(targetPath);
-  const endLine = parseMarkdownFileLink(source)?.endLine;
+  const resolved = resolveMarkdownFileLink(source, cwd, baseDir, host.HomeDirectory);
+  if (resolved === null) return null;
+  const { path, line, column, endLine } = resolved.position;
   return {
     FilePath: path,
-    TargetPath: targetPath,
+    TargetPath: resolved.targetPath,
     ...(line === undefined ? {} : { Line: line }),
     ...(column === undefined ? {} : { Column: column }),
     ...(endLine === undefined ? {} : { EndLine: endLine }),
@@ -66,7 +77,23 @@ export const fileLinkFromHref = (
   href: string,
   cwd: string | undefined,
   baseDir: string | undefined = cwd,
-): IFileLink | null => fileLinkFrom(linkHrefKey(href), cwd, baseDir);
+  host: IFileLinkHost = {},
+): IFileLink | null => fileLinkFrom(linkHrefKey(href), cwd, baseDir, host);
+
+// A link found by its shape alone, in code or prose: `C:\x` on a host with no drives names a file
+// on another machine.
+const shownOnHost = (link: IFileLink | null, host: IFileLinkHost): IFileLink | null =>
+  link !== null && host.WindowsDrivePaths === false && isWindowsDrivePath(link.FilePath)
+    ? null
+    : link;
+
+/** A path in prose holds no escapes: `%20` in it is part of the file's name. */
+export const fileLinkFromProse = (
+  path: string,
+  cwd: string | undefined,
+  host: IFileLinkHost = {},
+): IFileLink | null =>
+  shownOnHost(fileLinkFromHref(path.replaceAll("%", "%25"), cwd, cwd, host), host);
 
 // Follows inlineCodePathNamesFromWorkspaceRoot in apps/web/src/markdown-links.ts: a code span
 // naming a nested path is read from the workspace root, as agents write them.
@@ -85,10 +112,12 @@ export function fileLinkFromCode(
   code: string,
   cwd: string | undefined,
   baseDir: string | undefined = cwd,
+  host: IFileLinkHost = {},
 ): IFileLink | null {
   const candidate = inlineCodeFilePathCandidate(code);
   if (candidate === null) return null;
-  return fileLinkFrom(candidate, cwd, codeNamesFromRoot(candidate, cwd, baseDir) ? cwd : baseDir);
+  const from = codeNamesFromRoot(candidate, cwd, baseDir) ? cwd : baseDir;
+  return shownOnHost(fileLinkFrom(candidate, cwd, from, host), host);
 }
 
 // A link's own text names the file, so the chip replaces it rather than following it.
@@ -103,10 +132,10 @@ export function isEditorLinkHref(href: string): boolean {
   }
 }
 
-export function prosePathParts(text: string): ProsePart[] {
+export function prosePathParts(text: string, windowsDrivePaths?: boolean): ProsePart[] {
   const parts: ProsePart[] = [];
   let offset = 0;
-  for (const { index, path } of absoluteFilePathMatches(text)) {
+  for (const { index, path } of absoluteFilePathMatches(text, windowsDrivePaths)) {
     if (index > offset) parts.push(text.slice(offset, index));
     parts.push({ Path: path });
     offset = index + path.length;
@@ -121,14 +150,15 @@ export function fileLinkPathsKey(
   text: string,
   cwd: string | undefined,
   baseDir: string | undefined = cwd,
+  host: IFileLinkHost = {},
 ): string {
   const paths = new Set<string>();
   for (const href of extractMarkdownLinkHrefs(text)) {
-    const link = fileLinkFromHref(href, cwd, baseDir);
+    const link = fileLinkFromHref(href, cwd, baseDir, host);
     if (link !== null) paths.add(link.FilePath);
   }
   for (const span of extractInlineCodeSpans(text)) {
-    const link = fileLinkFromCode(span, cwd, baseDir);
+    const link = fileLinkFromCode(span, cwd, baseDir, host);
     if (link !== null) paths.add(link.FilePath);
   }
   return JSON.stringify([...paths]);

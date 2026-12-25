@@ -49,6 +49,8 @@ import {
   modelMovePatch,
   providerEnabledWrite,
   providerRows,
+  usageAccessDescription,
+  usageAccessWrite,
 } from "./providerSettings";
 import {
   builtSettingsPage,
@@ -744,6 +746,29 @@ function ProvidersPage() {
                           title="Display name"
                           control={<span class={mutedValue}>{row().Name}</span>}
                         />
+                        <Show when={row().ReadsUsage}>
+                          <SettingsRowFrame
+                            title="Usage access"
+                            description={usageAccessDescription(row().Driver)}
+                            control={
+                              <Switch
+                                checked={row().UsageAccessAllowed}
+                                aria-label={`Usage access for ${row().Name}`}
+                                onCheckedChange={(allowed) =>
+                                  void environment.updateServerSettings(
+                                    {},
+                                    usageAccessWrite(
+                                      held().settings,
+                                      row().InstanceId,
+                                      row().Driver,
+                                      allowed,
+                                    ),
+                                  )
+                                }
+                              />
+                            }
+                          />
+                        </Show>
                         <Show when={hasIdleCompactionOverride(row())}>
                           <SettingsRowFrame
                             title="Compact idle threads"

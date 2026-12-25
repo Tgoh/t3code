@@ -35,37 +35,9 @@ From a pass over `issues.md` for gaps Tam hits in daily use. Each item names its
 
 Stock behaviour changes between `3b3f8808f4` and `main` that the copied logic still lacks. Each group is one thread; groups run in parallel unless one names another it waits for. Each port gives the stock source, then the `stock-logic.md` row it lands in, then the behaviour. Treflex paths are under `apps/treflex-web/src`. Where stock's function is exported from a package, import it rather than copy it.
 
-### Sidebar and row status
-
-Large. Touches `Shell.ts`, `ThreadCard.tsx`, `ProjectFolder.tsx`, `Sidebar.tsx`, `CommandPalette.tsx` (status labels), `threadSearch.ts`, `messageSearch.ts`, `threadSelection.ts`, `timestamps.ts`, `Environment.ts` (settle, project removal). Notifications and inbox, and the palette ranking in Keybindings, wait for it.
-
-- **needsUserAction waits** (`packages/client-runtime/src/state/models.ts` `presentThreadShell`, `threadShell.ts` `waitsOnUser`, `threadExecution.ts`; row `Shell.ts` `sidebarStatus`, `threadWorking`, `inboxFacts`): a pending background task with `needsUserAction` makes the thread wait on the user. It leaves Working, notifies, wakes a snooze, and its task lists first among background work. Do this before the status model.
-- **Thread status model** (`packages/client-runtime/src/state/threadStatus.ts` `resolveThreadListStatus`, `resolveThreadListRowStatus`, `shouldRecedeThreadListRow`; `models.ts` `resolveThreadConnectionStatus`; `apps/web/src/components/sidebar/SidebarThreadRow.tsx` `resolveThreadStatusPresentation`; row `Shell.ts` `sidebarStatus`, `ThreadCard.tsx` status labels): adds these statuses:
-  - ready, in place of null;
-  - limited: a usage limit shows "Limited" in warning colour, not Failed;
-  - request, for a guest's request;
-  - action, shown as "Needs you" with the user-alert icon;
-  - Connecting, Reconnecting and Offline rows, shown only while the thread is busy.
-- **Subagent request roll-up** (`threadShell.ts` `pendingSubagentRequestsByThread`, exported; row `Shell.ts` `subagentRequests`): a child's question flags an idle parent unless its wake is pending. A user-only link card keeps asking after its run ends. A child's needsUserAction wait and `delegatedFrom` children count too. Requests rank approval over user-only over input.
-- **Indefinite snooze label** (`threadSettled.ts` `snoozeWakeLabel`, `isIndefiniteSnooze`; row `timestamps.ts` time format): "Indefinitely" shows "∞", not a huge day count. A live bug: treflex already offers the preset.
-- **Mark unread gating** (`apps/web/src/components/threadActionMenu.logic.ts` `canMarkLatestRunUnread`, `Sidebar.tsx` `handleMultiSelectContextMenu`; row `ThreadCard.tsx` menus): offered only for a finished run that wasn't interrupted, cancelled or quiet, on a thread that isn't running. The bulk item counts only those threads.
-- **Visits only while viewed** (`apps/web/src/components/chat/ThreadVisitWatermark.tsx` `viewingAtom`, `threadVisits.ts`; row `Shell.ts` `visitShown`, `needsVisit`): a run that ends while the tab is hidden or unfocused stays unread until the user looks.
-- **Sidebar search** (`packages/client-runtime/src/state/threadList.ts` `searchThreadList`, `threadSearch.ts` `nextShownOrder`, `filterSearchableThreads`; row `threadSearch.ts`):
-  - threads match by project name;
-  - the best message match leads above project-only matches;
-  - title matches cap at 50;
-  - departed handoff copies and delegated tasks drop out;
-  - the subject cache keys on `settledOverride`, `pinnedAt` and `issues`.
-- **Message search project scope** (`apps/web/src/state/queries.ts` `useThreadSearch`; row `messageSearch.ts`): sends the project filter's ids, so capped results aren't spent on hidden projects.
-- **Selection anchor** (`apps/web/src/threadSelectionStore.ts` `toggleThread`, `rangeSelectTo`; row `threadSelection.ts`): Cmd-click with nothing selected also selects the open thread, deselecting the anchor clears it, and an empty selection's range starts at the open thread.
-- **Bulk unpin asks once** (`apps/web/src/hooks/useThreadActions.ts` `requestThreadsUnpinConfirmation`; row `ThreadCard.tsx` `ThreadConfirmDialog`): with unpin confirmation on, bulk unpin asks once for all.
-- **Settle moves to a still-valid thread** (`Sidebar.tsx` `planForwardNavigation`; row `Environment.ts` `settleThread`): candidates are fixed before the settle, the target picked after it, skipping any another client settled, snoozed or deleted.
-- **Project removal counts its threads** (`packages/client-runtime/src/state/projectRemoval.ts` `confirmedThreads`, `ProjectSettingsPanel.tsx` `removeMembers`; row `Environment.ts` `removeProject`): sends the counted thread ids and the shell sequence, so the server refuses threads that arrived since.
-- **Folder name on hover** (`apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx`; row `ProjectFolder.tsx` `FolderHeader`): a truncated name shows in full.
-
 ### Notifications and inbox
 
-Medium. Touches `threadNotifications.ts`, `Infrastructure/notifications.ts`, `Shell.ts` (`notifyChanges`), `inbox.ts`, `sidebarLayout.ts`, `Activity.ts`, `Infrastructure/clientActivityImpl.ts`, `Settings.ts`, `SettingsView.tsx` (Thread notifications row). After Sidebar and row status.
+Medium. Touches `threadNotifications.ts`, `Infrastructure/notifications.ts`, `Shell.ts` (`notifyChanges`), `inbox.ts`, `sidebarLayout.ts`, `Activity.ts`, `Infrastructure/clientActivityImpl.ts`, `Settings.ts`, `SettingsView.tsx` (Thread notifications row).
 
 - **Only when needed** (`apps/web/src/components/ThreadNotificationCoordinator.tsx` `present`, `packages/client-runtime/src/state/threadAlertKinds.ts`, the `notificationsOnlyWhenNeeded` client setting; row `Settings.ts` `chooseNotificationMode`): a switch, disabled while notifications are off, that keeps finished turns silent and sends only approvals, questions and failures. In-app toasts are unchanged.
 - **Notification fixes** (`ThreadNotificationCoordinator.tsx` `closeVisitedPending`, `notificationSequence`, `inProjectScope`; row `threadNotifications.ts`):
@@ -83,74 +55,17 @@ Medium. Touches `threadNotifications.ts`, `Infrastructure/notifications.ts`, `Sh
 
 Large. Touches `timelineLayout.ts`, `TimelineRows.tsx`, `TimelineResponse.tsx`, `SubagentRows.tsx`, `subagents.ts`, `TurnStatus.tsx`, `workLog.ts`, `ToolInspector.tsx`, `OpenThread.ts`, `ThreadView.tsx`, `lineage.ts`, `Environment.ts` (`startSideChat`).
 
-- **Lineage reconciliation** (`apps/web/src/components/chat/threadSubagentsPanel.logic.ts` `reconcileProjectedSubagent`, `threadSubagents.ts` `resolveShellReconciledSubagentTiming`, `normalizeSubagentStatus`; row `lineage.ts`):
-  - a newer run counts when the later of its request and start comes after the agent's completed, updated or started time;
-  - statuses are fully normalised;
-  - a parked agent shows as waiting with no elapsed time;
-  - agents key by child with `selectLatestSubagentsByChildThread`.
-- **Remote lineage rows** (`ThreadRelationshipsControl.tsx` `remoteByChild`, `isPreferredRemoteSubagent`, `useReopenedRemoteTasks` in `apps/web/src/state/entities.ts`; row `lineage.ts`):
-  - follow-ups to one linked thread collapse to one row, where the live or newest task wins;
-  - a finished task whose remote thread works again shows as running and counts in Running;
-  - remote rows show elapsed time and prefer the remote shell's title.
-- **Transfer rows don't flash** (`ThreadRelationshipsControl.tsx` `visibleRelationships`; row `lineage.ts`): while titles load, a transfer row with a missing node stays hidden unless the lookup failed.
-- **Compact elapsed** (`AgentElapsed.tsx` `formatCompactElapsedSeconds`; row `lineage.ts`): 60 to 599 minutes read "1h 05m", not "1.0h".
-- **promptTitle** (`packages/client-runtime/src/state/subagentRuntime.ts` `promptTitle`, exported; row `lineage.ts`): import it, so untitled subagents are cut by grapheme.
-- **Inline subagents** (`apps/web/src/components/chat/MessagesTimeline.logic.ts` `deriveMessagesTimelineRows`, `INLINE_AGENT_LIMIT`, `agentDisclosure`; row `SubagentRows.tsx`, `subagents.ts`): subagents sit inline among the work rows, 3 then "+N more". Failed, waiting and request-pending children always show, and a completed delegated-task wake notice hides. The working row and the fold carry a running-agents count.
-- **Waiting-on-subagents count** (`runningSubagentsAtRunTail`, `withoutSubagentDelegationRows`, `subagentRuntime.ts` `countLiveSubagentTurnItems`; row `TurnStatus.tsx` waiting on subagents): the count skips the run's own finished reply, drops `delegate_task` rows that have an app-owned subagent, and counts a linked thread once.
-- **Compaction row collapse** (`deriveMessagesTimelineRows` `lastCompactionRunId`; row `TimelineRows.tsx` `CompactionRow`): a compaction right after another in the same run replaces it, unless the earlier one failed.
-- **Failed compaction reason** (`MessagesTimeline.tsx` `ContextCompactionTimelineRow`; row `TimelineRows.tsx` `CompactionRow`): the whole reason shows; treflex copied the truncation.
-- **Pending steer at the run tail** (`deriveMessagesTimelineRows` `isPendingSteer`; row `timelineLayout.ts`, a running turn's layout): a pending or optimistic steer shows after the ongoing tools and live row until the provider places it.
-- **Viewed images** (`packages/client-runtime/src/work-log/presentation.ts` `workEntriesViewedImages`, `workEntryViewedImageDimensions`; row `TimelineResponse.tsx` `ViewedImages`): a running Read shows a loading frame, with space reserved from `viewedImageDimensions`.
-- **Work-row labels** (`workEntryDisplayLabel`, `presentation.ts` `workEntryCommandDescription`, `workEntryFileLabel`, `workEntryFileAction`, `commandLabel.ts` `commandProgramName`; row `workLog.ts`): "Running · <description>", Created vs Edited, the `file-search` action, and relative program names on Windows.
-- **Work-log status and paths** (`apps/web/src/session-logic.ts` `projectedWorkEntryStatus`, `apps/web/src/filePathDisplay.ts` `formatWorkspaceRelativePath`, `presentation.ts` `providerErrorPresentation`; row `workLog.ts`): declined tools read "declined", not stopped. Backslashes normalise and case folds only under a Windows root. Import the provider error presentation.
-- **Tool inspector** (`apps/web/src/components/chat/V2ItemInspector.tsx`, `V2ItemInspector.logic.ts`, `ShellCommandBlock.tsx`, `FileSearchResults.tsx`, `FileReadResult.tsx`; row `ToolInspector.tsx`):
-  - long commands clamp with Show more;
-  - search results show matched lines, and the pattern only when the label lacks it;
-  - a rename's old path is project-relative, and an edit row doesn't repeat its path;
-  - file reads get an excerpt viewer and "not found" text;
-  - JSON gets wrap points.
-- **Thought preview** (`presentation.ts` `liveThoughtLine`; row `TurnStatus.tsx` current activity label, ours now but a bug): pass the slicer to `liveThoughtLine` rather than slicing first, so a later heading is still found.
-- **OpenCode usage carry** (`packages/shared/src/orchestrationV2Timeline.ts` `withPreviousProviderTurnUsage`; row `OpenThread.ts` `applyEvent`): a completed turn that carries `turnTokenUsage` doesn't inherit the old `tokenUsage`.
-- **Side chat fork retry** (`apps/web/src/components/chat/useSideChat.ts`, `@t3tools/client-runtime/unconfirmed-side-chat-fork`; row `Environment.ts` `startSideChat`): the fork's target and command ids are kept in sessionStorage before sending, so a retry after an unknown outcome or a reload reuses them. A side chat whose shell is missing or archived isn't opened.
-- **Thread load failure** (`apps/web/src/components/ThreadRouteView.tsx` `useThreadLoadFailure`, `ThreadLoadFailedState`; row `missingThread.ts`): a thread that fails to load shows the error until a retry succeeds, not "Loading thread…".
+- **Remote lineage rows from the linked environment** (`ThreadRelationshipsControl.tsx` `RemoteSubagentRow`, `useReopenedRemoteTasks` in `apps/web/src/state/entities.ts`; row `lineage.ts`): a finished task whose remote thread works again shows as running and counts in Running, and a remote row prefers the remote shell's title. Both read the linked environment's shell, which treflex can't until it connects to more than one environment.
+- **Completed wake notices** (`MessagesTimeline.logic.ts` `completedWakeIds`; row `timelineLayout.ts`): a completed delegated-task wake notice hides. It needs stock's wake merging first, which folds a subagent's wake run into the turn that launched it; treflex starts a new response at every notification.
+- **File read highlighting** (`apps/web/src/components/chat/FileReadResult.tsx`, `useFileReadHighlighting.ts`; row `ToolInspector.tsx` `FileReadResult`): the excerpt's lines are highlighted in chunks as they scroll into view.
+- **Side chat waits for its shell** (`apps/web/src/components/chat/useSideChat.ts` `waitForThreadShell`; row `Environment.ts` `startSideChat`): after the fork, wait for the side chat's shell, and say "it did not reach this client" rather than open a side chat whose shell never arrives.
 
 ### Markdown, links and terminal
 
-Medium. Touches `Markdown.tsx`, `markdownTokens.ts`, `sanitize.ts`, `fileLinks.ts`, `userMessage.ts`, `TimelineRows.tsx` (`UserRow`), `markdownImage.ts`, `HtmlRender.tsx`, `McpApp.tsx`, `tableClipboard.ts`, `TableCopy.tsx`, `terminalLinks.ts`, `Infrastructure/terminalSession.ts`, `TerminalPanel.tsx`, `package.json`. Do the drive-path and home ports together, and the two terminal-link ports together.
+Small. Touches `HtmlRender.tsx`, and the file preview's HTML document.
 
-- **Drive paths only from a host with them** (`apps/web/src/components/ChatMarkdown.tsx` `windowsDrivePaths`, `@t3tools/shared/markdownLinks` `absoluteFilePathMatches`, `inlineCodeFileLinkRegexFor`; row `fileLinks.ts`): pass `environment.capabilities.windowsDrivePaths`. A live regression: a Linux host's replies get `C:\` chips that open nothing.
-- **`~/` uses the host's home** (`apps/web/src/markdown-links.ts` `resolveMarkdownFileLinkMeta`, `resolveInlineCodeFileLinkMeta`; row `fileLinks.ts` `fileLinkFrom`): pass `ServerConfig.homeDirectory`.
-- **`file://` kept where only it marks a file** (`markdown-links.ts` `rewriteMarkdownFileUriHref`, `normalizeMarkdownLinkHrefKey`; row `fileLinks.ts`): `file:///nix/store/x/bin/tool` links.
-- **Literal `%` in prose paths** (`ChatMarkdown.tsx` prose path escaping; row `Markdown.tsx` `FileChip`): a literal `%20` in a bare path opens that file.
-- **Descriptive link labels** (`ChatMarkdown.tsx` `fileLinkChip(…, linkLabel)`, `apps/web/src/components/chat/MarkdownFileLink.tsx`; row `Markdown.tsx` `FileChip`): the label itself is the file link, with the chip's click, modifiers and menu.
-- **Keyboard context menu on macOS** (`apps/web/src/contextMenuSource.ts` `openContextMenuFromKeyboard`; row `Markdown.tsx` `FileChip`): Shift+F10 and the ContextMenu key open the chip menu.
-- **Codex question fences** (`packages/shared/src/codexQuestionBlocks.ts` `blankCodexQuestionFences`; row `sanitize.ts`): `:::question_for_user` and its closing `:::` are hidden in replies.
-- **Same-origin thread links** (`parseThreadLinkHref(href, appOrigins)`; row `userMessage.ts` `threadLinkTarget`): an `https://<this origin>/<env>/<thread>` link opens in the client.
-- **Delivery label** (`packages/client-runtime/src/userMessage.ts` `resolveUserMessageDelivery`; row `userMessage.ts` `steerLabel`): shows "Not sent" and "Cancelled".
-- **Folded header file names** (`TimelineUserMessageRow.tsx` `foldSummary`, `composerFileLinksToPlainText`; row `userMessage.ts` `messageFold`): shows file names, not raw links.
-- **Video first frame** (`apps/web/src/lib/videoFirstFrame.ts`; row `markdownImage.ts` `prepareVideoFirstFrame`): skips at `readyState >= 2` and seeks to 0.
-- **HTML render** (`apps/web/src/components/chat/HtmlRenderFrame.tsx` `htmlRenderHeightFollower`, `savedScrolls`, `HtmlRenderDialog.tsx`; row `HtmlRender.tsx`): resize loops stop shaking the chat, scroll is kept across chat switches, and an expanded page reloads after a reconnect.
-- **MCP Apps** (`apps/web/src/components/chat/McpAppFrame.tsx`; row `McpApp.tsx`): `ui/open-link` thread links open in the client, the bordered box keeps its 2px, the bridge binds to the served document, and XML opens sandboxed.
-- **Table serializers** (`@t3tools/shared/markdownClipboard` `serializeTableElementToMarkdown`, `…ToCsv`, `…ToHtml`; row `tableClipboard.ts`): import them in place of the copy, for about 80 fixes (checkboxes, footers, merged cells, escaped pipes, footnotes, list numbers). Check treflex's DOM uses the markers it reads (`MARKDOWN_CHROME_SELECTOR`, `data-markdown-alert`, math wrappers).
-- **Terminal links** (`@t3tools/terminal-ghostty/links`, `ThreadTerminalDrawer.tsx` `validateTerminalLink`; row `terminalLinks.ts`): import the module in place of the copy. It adds spaced paths, route folders, `file://` with a line, `(3,7)` positions, and the hostname and home arguments for `openLink`. Its matches overlap, so dedupe them and ideally validate before opening.
-- **Terminal tab and pane clicks** (`ThreadTerminalDrawer.tsx` tab row `onClick`, `TerminalSplitPanes` `onPointerDownCapture`; row `TerminalPanel.tsx`): a click on a tab's padding activates it. A pane activates on capture; check first whether xterm swallows the bubbling event.
-
-### Models and new threads
-
-Medium. Touches `modelOptions.ts`, `newThreadDefaults.ts`, `ThreadSession.ts` (`chooseModel`, `modelDisplay`), `Environment.ts` (`newThreadSession`, `addFolder`), `ProjectClone.tsx`.
-
-- **Codex keeps an omitted model** (`apps/web/src/providerModels.ts` `RUNTIME_MODEL_CATALOG_DRIVERS`, `resolveSelectableModel` in `TraitsPicker.tsx` and `composerProviderState.tsx`; row `modelOptions.ts`): add `codex` and test membership with `resolveSelectableModel`.
-- **Hidden model on a started thread** (`apps/web/src/modelSelection.ts` `applyInstanceModelPreferences` `keptSlug`, `useComposerSelection.ts` `preserveHiddenSelection`; row `modelOptions.ts` `applyModelPreferences`, `pickerList`): a model hidden after a thread picked it stays listed and named, with its traits, for that thread.
-- **Model pick normalises options** (`useComposerSelection.ts`, `@t3tools/shared/model` `normalizeSelectionOptions`, `isSameModel`; row `ThreadSession.ts` `chooseModel`): options carried to a new model are rebuilt against its capabilities, Codex service tiers remap, and the thread's own options carry over by `isSameModel`.
-- **Hidden plan agent** (`providerModels.ts` `withoutPlanAgentOption`; row `modelOptions.ts`): strips the stored value instead of falling back to the first option.
-- **Model search by ID** (`ModelPickerContent.tsx` `rankModelPickerSearch` with `slug`; row `modelOptions.ts` `pickerList`).
-- **Legacy Grok stays selectable** (`apps/web/src/providerInstances.ts`, `resolveReportedProviderEnabled` in contracts; row `newThreadDefaults.ts`): replaces `resolveProjectProviderInstanceEnabled`.
-- **Reopened empty draft resets** (`apps/web/src/hooks/useHandleNewThread.ts` `isDraftAlreadyOpen`; row `Environment.ts` `carriedModel`): reopening an empty draft that isn't on screen re-applies the project's model and runtime mode.
-- **Clone toasts** (`apps/web/src/components/ProjectCloneToastCoordinator.tsx`, `apps/web/src/state/projectClones.ts`; row `ProjectClone.tsx` `CloneToasts`):
-  - Retry unsilences the project;
-  - a toast the user closed stays closed until a running attempt fails;
-  - a done toast stays tracked after its snapshot goes, and Open project silences the project.
-- **Adding a folder keeps the current thread** (`CommandPalette.tsx` `captureProjectOpen`, `openAddedProject`; row `Environment.ts` `addFolder`): opens the project's thread only if the user hasn't moved meanwhile, and only for the latest add.
+- **Expanded HTML render reloads after a reconnect** (`apps/web/src/components/chat/HtmlRenderDialog.tsx` `ExpandedHtmlRender`, `useOpenAssetUrlState` with `onComplete`; row `HtmlRender.tsx`): the expanded page signs its URL again and reloads when the environment reconnects.
+- **HTML file preview keeps its scroll** (`apps/web/src/components/files/BrowserDocumentFrame.tsx` `FileDocument` `savedScrolls`): a previewed HTML file keeps its scroll across chat switches. It's the file preview, not the chat's HTML render, so it fits with the File preview ports.
 
 ### Git and diffs
 
@@ -185,30 +100,9 @@ Medium. Touches `FilePreviewPanel.tsx`, `FilePanel.ts`, `FileCodeView.tsx`, `fil
 
 ### Usage and settings
 
-Medium. Touches `Settings.ts`, `UsagePage.ts`, `SettingsView.tsx` (`ProvidersPage`, Usage), `providerSettings.ts`, `providerUpdates.ts`, `Infrastructure/serverConfigEvents.ts`, `brand.tsx`, `limits.ts`, `modelOptions.ts` (`instanceBadges`), `projectIcon.ts`, `Infrastructure/projectFavicons.ts`.
+Small. Touches `Settings.ts`. Waits for Tam to decide whether answering needs the providers-manage permission, as in stock; treflex offers it to every session.
 
-- **Usage access switch** (`apps/web/src/components/settings/ProviderInstanceCard.tsx` `readsUsage`, `updateUsageAccess`; row `providerSettings.ts` `usageAccessWrite`): a "Usage access" row on each provider, the way back out of an answered consent.
-- **Re-read on scan settings** (`packages/client-runtime/src/state/server.ts` `usageScanSettingsAtom`; row `UsagePage.ts` `loadUsage`): the open Usage page re-reads when an instance's enabled state or usage access changes, from any client.
-- **Usage summary caching** (`server.ts` `usageSummary`, `USAGE_STALE_TIME_MS`, `USAGE_IDLE_TTL_MS`, `usageSummaryPersistence`; row `UsagePage.ts` `loadUsage`): each window's summary is kept 2 minutes fresh and 30 idle. Settled daily summaries persist for a cold open. A failed provisional read falls through to the plain read.
-- **Server config opt-ins** (`apps/web/src/connection/runtime.ts` `WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS`, `packages/client-runtime/src/state/environmentServers.ts`, `serverConfigProjection.ts` `expandServerConfigStreamEvent`; row `Infrastructure/serverConfigEvents.ts` `SERVER_CONFIG_OPT_INS`, `Settings.ts` `applyConfigEvent`):
-  - `keybindingsOverridesOnly` with the defaults digest;
-  - `sparseSettings` with the defaults digest;
-  - `modelCapabilityProfiles`;
-  - `providerStatusDeltas`;
-  - `knownConfigDigest`, so a reconnect gets `snapshotUnchanged`, which needs the subscribe input built per connect.
-
-  Leave out `omitKeybindings`, which is for clients without a keybindings view.
-
-- **Unchanged limit sources** (`serverConfigProjection.ts` `reuseUnchanged`; row `Settings.ts` `applyConfigEvent`): an unchanged `usageLimitSourcesUpdated` keeps the held value.
 - **Usage access answer scope** (`apps/web/src/state/usage.ts` `canAnswer` with `AuthProvidersManageScope`; row `Settings.ts` `usageAccessRequests`): needs treflex to read session scopes, which nothing does yet; the approval card's project scope in Requests needs the same.
-- **Checking provider status** (`apps/web/src/components/settings/providerStatus.ts` `getProviderSummary`; row `providerSettings.ts`): shows "Checking provider status" during the first check, not "Not found".
-- **Reinstall needed** (`providerStatus.ts` `getProviderReinstallCommand`; row `providerUpdates.ts`): an install missing its platform package warns and offers Reinstall.
-- **One-click update without a command** (`apps/web/src/components/ProviderUpdateLaunchNotification.logic.ts` `isProviderSettingsUpdateCandidate`, `hasOneClickUpdateProviderCandidate`; row `providerUpdates.ts`): a null update command means T3 Code runs the installer, so managed runtimes get Update.
-- **Accent-insensitive model filter** (`ProviderModelsSection.tsx`, `@t3tools/shared/path` `foldSearchText`; row `providerSettings.ts`).
-- **Distinct badge initials** (`@t3tools/client-runtime/state/provider-instance-display` `resolveProviderInstanceInitials`, `UsageLimitsPooled.tsx` `pickerInitials`; row `modelOptions.ts` `instanceBadges`, `limits.ts` `instanceBranding`): two instances whose initials collide get different badges.
-- **Badge placement** (`apps/web/src/components/chat/ProviderInstanceIcon.tsx` `badgePlacement`, `providerInstanceTabMetrics`; row `brand.tsx` `ProviderIcon`'s badge): initials sit beside compact logos instead of covering them, and read clearly.
-- **Project monogram** (`@t3tools/shared/projectMonogram`; row `projectIcon.ts`): import it, for one CJK character and whole Indic conjuncts.
-- **Expired favicon link** (`apps/web/src/components/ProjectFavicon.tsx` `onRemoteLoadError`, `refreshProjectFaviconUrl`; row `Infrastructure/projectFavicons.ts`): a failed signed URL is refreshed once instead of falling back to the monogram for good.
 
 ### Requests
 
@@ -263,7 +157,7 @@ Medium. Touches `attachmentIntake.ts`, `Infrastructure/composerFiles.ts`, `Infra
 
 ### Keybindings and commands
 
-Medium. Touches `keybindings.ts`, `index.tsx`, `App.tsx` (`runCommand`, `resolve`), `CommandPalette.tsx`, `paletteRanking.ts`, `keybindingRows.ts`, `SettingsView.tsx` (Keybindings page), `keybindingsWarning.ts`, `Environment.ts` (`Server/Config` receiver). The palette ranking waits for Sidebar and row status's search port.
+Medium. Touches `keybindings.ts`, `index.tsx`, `App.tsx` (`runCommand`, `resolve`), `CommandPalette.tsx`, `paletteRanking.ts`, `keybindingRows.ts`, `SettingsView.tsx` (Keybindings page), `keybindingsWarning.ts`, `Environment.ts` (`Server/Config` receiver).
 
 - **Shortcut matcher** (`apps/web/src/keybindings.ts` `resolveShortcutCommand`, `matchShortcutCommand`, `packages/shared/src/keyboardLayout.ts` `trackKeyboardLayout`, `getKeyboardLayoutMap`; row `keybindings.ts`):
   - exact keys match before the dotted-I fallback;
@@ -292,7 +186,7 @@ Medium. Touches `keybindings.ts`, `index.tsx`, `App.tsx` (`runCommand`, `resolve
 
 ### Styles
 
-Small. Touches `App.tsx`, `Sidebar.tsx` (`SidebarToggle`, `SidebarHeaderButton`), `ui/PageHeader.tsx`, `SidebarRail.tsx`, `CommandPaletteContent.tsx`, `CommandPalette.tsx` (`PaletteRow`), `styles.css`. After Sidebar and row status and Keybindings and commands, which edit the same files.
+Small. Touches `App.tsx`, `Sidebar.tsx` (`SidebarToggle`, `SidebarHeaderButton`), `ui/PageHeader.tsx`, `SidebarRail.tsx`, `CommandPaletteContent.tsx`, `CommandPalette.tsx` (`PaletteRow`), `styles.css`. After Keybindings and commands, which edits the same files.
 
 - **Redundant titlebar token** (`apps/web/src/index.css`; row `App.tsx`): drop `max-sm:[--workspace-titlebar-control-size:--spacing(8)]`, which `styles.css` already sets.
 - **Sidebar toggle position** (`apps/web/src/components/AppSidebarLayout.tsx` `SidebarControl`, `--workspace-controls-left-inset` in `index.css`; row `sidebarWidth.ts`, `SidebarRail.tsx`, `App.tsx` sidebar width): both the sidebar's toggle and the collapsed page header's sit at `--workspace-controls-left`, centred on the icon column, without stock's dropped `ml-px`.

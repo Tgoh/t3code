@@ -3,16 +3,22 @@ import {
   withVisibleControlCharacters,
 } from "@t3tools/client-runtime/work-log/command-label";
 import {
+  type FileReadExcerpt,
+  fileReadExcerpt,
+  fileSearchFailureText,
+  groupFileSearchResults,
   isJsonToolText,
   toolArgumentLanguage,
   toolCallLines,
   turnItemOutputImages,
   turnItemOutputText,
 } from "@t3tools/client-runtime/work-log/item-detail";
+import { toolGroupAction } from "@t3tools/client-runtime/work-log/presentation";
 import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
+import { splitSearchText } from "@t3tools/shared/paletteSearch";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 
 import { cachedHighlight, highlight } from "./codeHighlight";
 import { CommandOutput, ToolDetailNote } from "./CommandOutput";
@@ -21,9 +27,21 @@ import { ExternalLink } from "./icons";
 import type { IWireTurnItem } from "./Infrastructure/wire";
 import { ViewedImage } from "./Markdown";
 import type { IToolDetail } from "./ToolDetail";
+import {
+  fileChangeInspectorPaths,
+  fileReadNotFoundText,
+  fileSearchInspectorShowsPattern,
+  jsonWrapPoints,
+  labelNamesFile,
+  matchRanges,
+  patternMatcher,
+  visibleLine,
+} from "./toolInspectorLogic";
+import { InlineButton } from "./ui/Button";
 import { Caught } from "./ui/Caught";
+import { cleanupRef } from "./ui/cleanupRef";
 import { ADDED_TEXT, REMOVED_TEXT } from "./ui/notes";
-import { formatWorkspaceRelativePath } from "./workLog";
+import { formatWorkspaceRelativePath, workLogEntry } from "./workLog";
 import { useWorkspaceRoot } from "./workspaceRoot";
 
 /** The item types whose expanded row shows stock's per-tool detail. */
@@ -39,12 +57,29 @@ export const INSPECTED_TYPES = new Set<IWireTurnItem["type"]>([
 
 const MONO = "font-mono text-[11px] leading-relaxed wrap-anywhere whitespace-pre-wrap select-text";
 
+function JsonText(props: { text: string }) {
+  return (
+    <For each={jsonWrapPoints(props.text)}>
+      {(part, index) => (
+        <>
+          {index() > 0 ? <wbr /> : null}
+          {part}
+        </>
+      )}
+    </For>
+  );
+}
+
+const withJsonWrapPoints = (html: string) =>
+  html.replace(/>([^<]+)</gu, (_, text: string) => `>${jsonWrapPoints(text).join("<wbr>")}<`);
+
 function HighlightedText(props: { text: string; language: string }) {
   const environment = Environment.use();
   const [loads, setLoads] = createSignal(0);
   const html = createMemo(() => {
     loads();
-    return cachedHighlight(props.text, props.language, environment.colorScheme());
+    const markup = cachedHighlight(props.text, props.language, environment.colorScheme());
+    return markup !== null && props.language === "json" ? withJsonWrapPoints(markup) : markup;
   });
   createEffect(
     () =>
@@ -58,7 +93,10 @@ function HighlightedText(props: { text: string; language: string }) {
     },
   );
   return (
-    <Show when={html()} fallback={props.text}>
+    <Show
+      when={html()}
+      fallback={props.language === "json" ? <JsonText text={props.text} /> : props.text}
+    >
       {(markup) => (
         <span
           class="[&_:is(pre,code,.shiki)]:m-0 [&_:is(pre,code,.shiki)]:bg-transparent! [&_:is(pre,code,.shiki)]:p-0 [&_:is(pre,code,.shiki)]:font-[inherit] [&_:is(pre,code,.shiki)]:whitespace-pre-wrap"
@@ -79,8 +117,9 @@ function StructuredValue(props: {
     typeof props.value === "string" ? props.value : JSON.stringify(props.value, null, 2);
   const language = () =>
     props.language ?? (props.highlightJson && isJsonToolText(text()) ? "json" : null);
+  const plain = () => (language() === "json" ? <JsonText text={text()} /> : text());
   const body = () => (
-    <Caught fallback={text()}>
+    <Caught fallback={plain()}>
       <Show when={language()} fallback={text()}>
         {(held) => <HighlightedText text={text()} language={held()} />}
       </Show>
@@ -103,14 +142,249 @@ function StructuredValue(props: {
 // Follows ShellCommandBlock in apps/web/src/components/chat/ShellCommandBlock.tsx.
 function ShellCommand(props: { command: string }) {
   const code = () => withVisibleControlCharacters(props.command.trim());
+  const id = createUniqueId();
+  const [expanded, setExpanded] = createSignal(false);
+  const [clipped, setClipped] = createSignal(false);
+  const measure = cleanupRef((box: HTMLDivElement) => {
+    const observer = new ResizeObserver(() => setClipped(box.scrollHeight > box.clientHeight + 1));
+    observer.observe(box);
+    return () => observer.disconnect();
+  });
   return (
     <Show when={code()}>
-      <div class="text-foreground/85">
-        <Caught fallback={code()}>
-          <HighlightedText text={code()} language={commandHighlightLanguage(code())} />
-        </Caught>
+      <div>
+        <div id={id} ref={measure} class={`text-foreground/85 ${expanded() ? "" : "line-clamp-4"}`}>
+          <Caught fallback={code()}>
+            <HighlightedText text={code()} language={commandHighlightLanguage(code())} />
+          </Caught>
+        </div>
+        <Show when={clipped() || expanded()}>
+          <InlineButton
+            class="mt-1"
+            tone="muted"
+            aria-expanded={expanded() ? "true" : "false"}
+            aria-controls={id}
+            onClick={() => setExpanded((value) => !value)}
+          >
+            {expanded() ? "Show less" : "Show more"}
+          </InlineButton>
+        </Show>
       </div>
     </Show>
+  );
+}
+
+const FILE_RESULT_FRAME = "rounded-md border border-border/70 bg-muted/45";
+const FILE_RESULT_GRID = "grid grid-cols-[auto_minmax(0,1fr)] gap-x-3";
+const LINE_NUMBER = "text-right tabular-nums select-none";
+
+// Follows FileToolResultPath in apps/web/src/components/chat/FileToolResult.tsx.
+function FileResultPath(props: { path: string; class?: string }) {
+  const slash = () => props.path.lastIndexOf("/");
+  return (
+    <span dir="ltr" class={props.class}>
+      <Show when={slash() >= 0}>
+        <span class="text-muted-foreground/70">{props.path.slice(0, slash() + 1)}</span>
+      </Show>
+      <span class="text-foreground/90">{props.path.slice(slash() + 1)}</span>
+    </span>
+  );
+}
+
+function MatchedLine(props: { text: string; matcher: RegExp | undefined }) {
+  const parts = () => {
+    const { text } = visibleLine(props.text);
+    const ranges = matchRanges(props.text, props.matcher);
+    return ranges.length === 0
+      ? [{ text, highlighted: false }]
+      : splitSearchText(text, ranges).map((part) => ({
+          text: part.text,
+          highlighted: part.highlighted,
+        }));
+  };
+  return (
+    <For each={parts()}>
+      {(part) =>
+        part.highlighted ? (
+          <mark class="rounded-xs bg-warning/20 text-foreground">{part.text}</mark>
+        ) : (
+          part.text
+        )
+      }
+    </For>
+  );
+}
+
+// Follows FileSearchResults in apps/web/src/components/chat/FileSearchResults.tsx.
+function FileSearchResults(props: {
+  pattern: string | undefined;
+  results: NonNullable<Extract<IWireTurnItem, { type: "file_search" }>["results"]>;
+  workspaceRoot: string | undefined;
+}) {
+  const groups = createMemo(() => {
+    // A workspace named demo can give config.py and demo/config.py the same label.
+    const labelCounts = new Map<string, number>();
+    const grouped = groupFileSearchResults(props.results as never).map((group) => {
+      const label = formatWorkspaceRelativePath(group.fileName, props.workspaceRoot);
+      labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
+      return { ...group, label };
+    });
+    return grouped.map((group) => {
+      const lines = group.results.filter((result) => result.line !== undefined);
+      const notes = group.results.flatMap((result) =>
+        result.line === undefined && result.preview?.trim() ? [result.preview.trimEnd()] : [],
+      );
+      const [firstNote] = notes;
+      return {
+        fileName: group.fileName,
+        path: labelCounts.get(group.label) === 1 ? group.label : group.fileName,
+        lines,
+        notes,
+        inlineNote:
+          lines.length === 0 &&
+          notes.length === 1 &&
+          firstNote !== undefined &&
+          !firstNote.includes("\n")
+            ? firstNote
+            : null,
+      };
+    });
+  });
+  const pathsOnly = () =>
+    props.results.every((result) => result.line === undefined && !result.preview?.trim());
+  const matcher = createMemo(() =>
+    patternMatcher(
+      props.pattern,
+      props.results.flatMap((result) => (result.line === undefined ? [] : [result.preview ?? ""])),
+    ),
+  );
+  return (
+    <Show
+      when={!pathsOnly()}
+      fallback={
+        <ul class={`m-0 max-h-96 list-none overflow-y-auto p-0 ${MONO}`}>
+          <For each={groups()}>
+            {(group) => (
+              <li class="wrap-anywhere">
+                <FileResultPath path={group.path} />
+              </li>
+            )}
+          </For>
+        </ul>
+      }
+    >
+      <div
+        class={`max-h-96 divide-y divide-border/60 overflow-y-auto ${FILE_RESULT_FRAME} ${MONO}`}
+      >
+        <For each={groups()}>
+          {(group) => (
+            <section class="min-w-0 px-2.5 py-1.5">
+              <div class="flex min-w-0 items-baseline gap-2">
+                <FileResultPath path={group.path} class="min-w-0 truncate" />
+                <Show when={group.lines.length > 1}>
+                  <span class="shrink-0 text-muted-foreground/60 tabular-nums">
+                    {group.lines.length} matches
+                  </span>
+                </Show>
+                <Show when={group.inlineNote}>
+                  {(note) => <span class="shrink-0 text-muted-foreground/70">{note()}</span>}
+                </Show>
+              </div>
+              <Show when={group.lines.length > 0}>
+                <div class={`mt-0.5 ${FILE_RESULT_GRID}`}>
+                  <For each={group.lines}>
+                    {(result) => (
+                      <div class="contents">
+                        <span class={`${LINE_NUMBER} text-muted-foreground/45`}>{result.line}</span>
+                        <span
+                          dir="ltr"
+                          class="line-clamp-3 break-words whitespace-pre-wrap text-muted-foreground"
+                        >
+                          <MatchedLine text={result.preview ?? ""} matcher={matcher()} />
+                        </span>
+                      </div>
+                    )}
+                  </For>
+                </div>
+              </Show>
+              <Show when={group.inlineNote === null && group.notes.length > 0}>
+                <pre class="m-0 mt-0.5 break-words whitespace-pre-wrap text-muted-foreground">
+                  {group.notes.join("\n")}
+                </pre>
+              </Show>
+            </section>
+          )}
+        </For>
+      </div>
+    </Show>
+  );
+}
+
+// Follows FileReadResult in apps/web/src/components/chat/FileReadResult.tsx, without its
+// syntax highlighting.
+function FileReadResult(props: { excerpt: FileReadExcerpt; workspaceRoot: string | undefined }) {
+  const lineStart = () => props.excerpt.startLine;
+  const lineEnd = () => {
+    const start = lineStart();
+    return start === null ? null : start + props.excerpt.lines.length - 1;
+  };
+  const range = () => {
+    const start = lineStart();
+    const end = lineEnd();
+    if (start === null || end === null) return null;
+    return start === end
+      ? { short: `L${start}`, long: `Line ${start}` }
+      : { short: `L${start}-${end}`, long: `Lines ${start}–${end}` };
+  };
+  return (
+    <section class={`${FILE_RESULT_FRAME} ${MONO}`}>
+      <div class="flex min-w-0 items-baseline justify-between gap-2 border-b border-border/60 px-2.5 py-1.5">
+        <span class="min-w-0 truncate">
+          <FileResultPath
+            path={formatWorkspaceRelativePath(props.excerpt.path, props.workspaceRoot)}
+          />
+        </span>
+        <Show when={range()}>
+          {(held) => (
+            <span class="shrink-0 text-muted-foreground tabular-nums">
+              <span aria-hidden="true">{held().short}</span>
+              <span class="sr-only">{held().long}</span>
+            </span>
+          )}
+        </Show>
+      </div>
+      <div
+        role="region"
+        aria-label="File contents"
+        tabindex={0}
+        dir="ltr"
+        class="max-h-64 cursor-text overflow-auto overscroll-contain rounded-b-md px-2.5 py-1.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+      >
+        <div class={lineStart() === null ? "grid grid-cols-1" : FILE_RESULT_GRID}>
+          <For each={props.excerpt.lines}>
+            {(text, index) => (
+              <>
+                <Show when={lineStart()}>
+                  {(start) => (
+                    <span aria-hidden="true" class={`${LINE_NUMBER} text-muted-foreground/80`}>
+                      {start() + index()}
+                    </span>
+                  )}
+                </Show>
+                <code class="block min-h-[1lh] font-mono whitespace-pre-wrap wrap-anywhere text-foreground/90">
+                  {text}
+                </code>
+              </>
+            )}
+          </For>
+        </div>
+      </div>
+      <Show when={props.excerpt.note}>
+        <p class="m-0 wrap-anywhere whitespace-pre-wrap border-t border-border/60 px-2.5 py-1.5 text-muted-foreground">
+          {props.excerpt.note}
+        </p>
+      </Show>
+    </section>
   );
 }
 
@@ -220,6 +494,7 @@ export function ToolInspector(props: {
   detail: IToolDetail | undefined;
   /** The row's command output streams from the server. */
   liveOutput: boolean;
+  label: string;
 }) {
   const workspaceRoot = useWorkspaceRoot();
   const item = createMemo(() => {
@@ -234,7 +509,14 @@ export function ToolInspector(props: {
       Fetched: item() !== props.item,
     };
   });
-  const path = (fileName: string) => formatWorkspaceRelativePath(fileName, workspaceRoot());
+  const fileRead = () => toolGroupAction(workLogEntry(props.item)) === "read";
+  // Follows FetchedToolOutput in V2ItemInspector.tsx.
+  const readResult = (held: Extract<IWireTurnItem, { type: "dynamic_tool" }>) => {
+    const excerpt = fileReadExcerpt(held as unknown as OrchestrationV2TurnItem);
+    if (excerpt !== null) return { excerpt, missing: null };
+    const missing = fileReadNotFoundText(held, output().Text, workspaceRoot());
+    return missing === null ? null : { excerpt: null, missing };
+  };
   const of = <K extends IWireTurnItem["type"]>(type: K) => {
     const held = item();
     return held.type === type ? (held as Extract<IWireTurnItem, { type: K }>) : undefined;
@@ -253,63 +535,60 @@ export function ToolInspector(props: {
         )}
       </Show>
       <Show when={of("file_change")}>
-        {(held) => (
-          <div class="space-y-2">
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="font-mono text-muted-foreground">{path(held().fileName)}</span>
-              <Show when={held().additions !== undefined || held().deletions !== undefined}>
+        {(held) => {
+          const paths = () => fileChangeInspectorPaths(held(), workspaceRoot());
+          const counts = () => held().additions !== undefined || held().deletions !== undefined;
+          return (
+            <div class="space-y-1">
+              <Show when={paths().lines.length > 0}>
+                <ul class={`m-0 list-none space-y-1 p-0 text-foreground ${MONO}`}>
+                  <For each={paths().lines}>{(line) => <li>{line.text}</li>}</For>
+                </ul>
+              </Show>
+              <Show
+                when={
+                  !(counts() && labelNamesFile(props.label, paths().filePath ?? "")) &&
+                  paths().filePath
+                }
+              >
+                {(filePath) => (
+                  <div class={`wrap-anywhere text-foreground ${MONO}`}>{filePath()}</div>
+                )}
+              </Show>
+              <Show when={counts()}>
                 <span>
                   <span class={ADDED_TEXT}>+{formatDiffCount(held().additions ?? 0)}</span>{" "}
                   <span class={REMOVED_TEXT}>-{formatDiffCount(held().deletions ?? 0)}</span>
                 </span>
               </Show>
+              <Show when={held().status === "failed" && held().diffStr?.trim()}>
+                <StructuredValue value={held().diffStr} />
+              </Show>
             </div>
-            <Show when={held().status === "failed" && held().diffStr?.trim()}>
-              <StructuredValue value={held().diffStr} />
-            </Show>
-            <Show when={(held().changes ?? []).length > 0}>
-              <ul class="m-0 list-none space-y-1 p-0 font-mono text-muted-foreground">
-                <For each={held().changes}>
-                  {(change) => (
-                    <li>
-                      {change.operation} {change.oldPath ? `${change.oldPath} → ` : ""}
-                      {path(change.path)}
-                      {change.fileType || change.mimeType
-                        ? ` (${[change.fileType, change.mimeType].filter(Boolean).join(", ")})`
-                        : ""}
-                    </li>
-                  )}
-                </For>
-              </ul>
-            </Show>
-          </div>
-        )}
+          );
+        }}
       </Show>
       <Show when={of("file_search")}>
         {(held) => (
           <>
-            <Show when={held().pattern?.trim()}>
+            <Show when={fileSearchInspectorShowsPattern(held())}>
               <div class={`text-foreground/85 ${MONO}`}>{held().pattern}</div>
             </Show>
-            <Show when={(held().results ?? []).length > 0}>
-              <ul class="m-0 list-none space-y-1 p-0">
-                <For each={held().results}>
-                  {(result) => (
-                    <li>
-                      <span class="font-mono text-foreground/80">
-                        {path(result.fileName)}
-                        {result.line === undefined ? "" : `:${result.line}`}
-                        {result.column === undefined ? "" : `:${result.column}`}
-                      </span>
-                      <Show when={result.preview}>
-                        <p class="m-0 mt-0.5 whitespace-pre-wrap text-muted-foreground">
-                          {result.preview}
-                        </p>
-                      </Show>
-                    </li>
-                  )}
-                </For>
-              </ul>
+            <Show
+              when={fileSearchFailureText(held() as never)}
+              fallback={
+                <Show when={(held().results ?? []).length > 0}>
+                  <FileSearchResults
+                    pattern={held().pattern}
+                    results={held().results!}
+                    workspaceRoot={workspaceRoot()}
+                  />
+                </Show>
+              }
+            >
+              {(failure) => (
+                <pre class={`m-0 max-h-80 overflow-auto text-destructive ${MONO}`}>{failure()}</pre>
+              )}
             </Show>
           </>
         )}
@@ -358,13 +637,31 @@ export function ToolInspector(props: {
       </Show>
       <Show when={of("dynamic_tool")}>
         {(held) => (
-          <ToolCall
-            toolName={held().toolName}
-            nativeItemRef={held().nativeItemRef}
-            args={held().input}
-            output={output()}
-            detail={props.detail}
-          />
+          <Show
+            when={fileRead() && output().Images.length === 0 ? readResult(held()) : null}
+            fallback={
+              <ToolCall
+                toolName={held().toolName}
+                nativeItemRef={held().nativeItemRef}
+                args={held().input}
+                output={output()}
+                detail={props.detail}
+              />
+            }
+          >
+            {(result) => (
+              <Show
+                when={result().excerpt}
+                fallback={
+                  <p class={`m-0 wrap-anywhere text-destructive ${MONO}`}>{result().missing}</p>
+                }
+              >
+                {(excerpt) => (
+                  <FileReadResult excerpt={excerpt()} workspaceRoot={workspaceRoot()} />
+                )}
+              </Show>
+            )}
+          </Show>
         )}
       </Show>
       <Show when={of("approval_request")}>

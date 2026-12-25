@@ -153,6 +153,8 @@ export interface IProviderOption {
     IsLegacy?: boolean;
     Capabilities?: ModelCapabilities;
   }>;
+  /** The models the user hid, each with how many shown models precede it. */
+  Hidden?: Array<IProviderOption["Models"][number] & { Position: number }>;
 }
 
 export interface IModelFavorite {
@@ -244,7 +246,7 @@ export type IProjectCommand =
   | { Kind: "archive" }
   | { Kind: "unarchive" }
   | { Kind: "rename"; Title: string }
-  | { Kind: "delete"; Force?: boolean }
+  | { Kind: "delete"; Force?: boolean; ExpectedThreadIds?: string[]; SnapshotSequence?: number }
   | { Kind: "scripts"; Scripts: ProjectScript[] };
 
 interface IProjectCommandEffect extends IEffect {
@@ -289,10 +291,24 @@ export const browseFoldersEffect = defineEffect<IBrowseFoldersEffect, IFolderLis
   "browseFolders",
 );
 
+interface IFileKindsEffect extends IEffect {
+  Type: "fileKinds";
+  EnvironmentId: string;
+  /** Absolute host paths, or `~/` ones. */
+  Paths: string[];
+}
+
+/** Each path's kind, in order: null when it's missing or unreadable. */
+export const fileKindsEffect = defineEffect<
+  IFileKindsEffect,
+  Array<"file" | "directory" | "other" | null>
+>("fileKinds");
+
 interface ISearchThreadsEffect extends IEffect {
   Type: "searchThreads";
   EnvironmentId: string;
   Query: string;
+  ProjectIds?: string[];
 }
 
 export const searchThreadsEffect = defineEffect<
@@ -414,6 +430,8 @@ export interface IAssetUrl {
   Size?: { Width: number; Height: number };
   /** The file's content revision, from servers that report one. */
   FileRevision?: string;
+  /** Signed for an MCP app resource that names its document. */
+  McpAppDocumentProof?: string;
 }
 
 export const assetUrlEffect = defineEffect<IAssetUrlEffect, IAssetUrl>("assetUrl");

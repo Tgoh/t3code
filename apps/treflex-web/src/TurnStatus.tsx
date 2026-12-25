@@ -1,6 +1,3 @@
-import { waitingOnSubagentsLabel } from "@t3tools/client-runtime/state/subagentRuntime";
-import { liveThoughtLine } from "@t3tools/client-runtime/work-log/presentation";
-import { isOrchestrationV2WorkActive } from "@t3tools/contracts";
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
 import { useInFlight } from "treflex-solid";
 import type { JSX } from "@solidjs/web";
@@ -37,13 +34,8 @@ import { PopoverPopup } from "./ui/Popover";
 import { Presence } from "./ui/Presence";
 import { BANNER_TITLE } from "./ui/notice";
 import { Textarea } from "./ui/Textarea";
+import { currentActivity } from "./turnActivity";
 import { useWorkspaceRoot } from "./workspaceRoot";
-import {
-  liveWorkEntryLabel,
-  workEntryIsActiveTurnActivity,
-  workEntryIsVisibleInGroup,
-  workLogEntry,
-} from "./workLog";
 
 const STATUS_SELECTOR = "[data-turn-status]";
 
@@ -51,9 +43,6 @@ const STEPS = "m-0 min-w-0 flex-1 list-none p-0";
 
 const QUEUED_TOGGLE =
   "ml-auto inline-flex flex-none cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-1 py-0 whitespace-nowrap hover:text-foreground aria-expanded:text-foreground [&_svg]:size-3.5 [&_svg]:transition-transform [&_svg]:duration-120 [&_svg]:ease-[ease] aria-expanded:[&_svg]:rotate-180";
-
-// Reasoning past this length can't change the first line, so the preview reads no further.
-const THOUGHT_PREVIEW_LENGTH = 8_192;
 
 // Follows formatWorkingTimerNow in apps/web/src/components/chat/TimelineWorkGroupRows.logic.ts.
 function workingTimer(since: string, now: number): string {
@@ -73,40 +62,23 @@ export function useWorkingTimer(): Accessor<string | null> {
   };
 }
 
-// What the turn is doing now: the latest tool or thought after the reply that's on screen.
 function useActivity(): Accessor<string | null> {
   const thread = OpenThread.use();
+  const environment = Environment.use();
   const workspaceRoot = useWorkspaceRoot();
   return createMemo(() => {
     const ids = thread.timelineIds();
-    const runId = thread.latestRun()?.id;
-    // Follows runningSubagentsAtRunTail: a run that has done nothing since launching children
-    // that still run is waiting on them.
-    let waitingOn = 0;
-    let tail = true;
-    for (let index = ids.length - 1; index >= 0; index -= 1) {
-      const id = ids[index]!;
-      const item = timelineItem(thread.state, id);
-      if (item === undefined || !isRowVisible(thread.state, id)) continue;
-      if (tail && item.type === "subagent" && item.runId === runId) {
-        if (isOrchestrationV2WorkActive(item.status)) waitingOn += 1;
-        continue;
-      }
-      if (tail && waitingOn > 0) return waitingOnSubagentsLabel(waitingOn);
-      tail = false;
-      switch (item.type) {
-        case "user_message":
-        case "notification":
-        case "assistant_message":
-          return null;
-        case "reasoning":
-          return liveThoughtLine(item.text.slice(0, THOUGHT_PREVIEW_LENGTH)) || "Thinking";
-      }
-      const entry = workLogEntry(item);
-      if (!workEntryIsVisibleInGroup(entry, true)) continue;
-      return liveWorkEntryLabel(entry, workspaceRoot(), workEntryIsActiveTurnActivity(entry));
-    }
-    return waitingOn > 0 ? waitingOnSubagentsLabel(waitingOn) : null;
+    return currentActivity({
+      Count: ids.length,
+      ItemAt: (index) => {
+        const id = ids[index]!;
+        return isRowVisible(thread.state, id) ? timelineItem(thread.state, id) : undefined;
+      },
+      RunId: thread.latestRun()?.id,
+      Subagents: thread.state.Subagents,
+      WorkspaceRoot: workspaceRoot(),
+      WindowsHost: environment.state.Replica.Config?.environment.platform.os === "windows",
+    });
   });
 }
 
