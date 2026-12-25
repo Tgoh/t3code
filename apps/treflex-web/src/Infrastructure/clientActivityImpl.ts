@@ -35,7 +35,7 @@ export const reportActivityImpl = implementation(reportActivityEffect, async (in
   const report = Effect.gen(function* () {
     const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
     const connection = yield* SubscriptionRef.get(supervisor.state);
-    if (connection.phase !== "connected") return;
+    if (connection.phase !== "connected") return "offline" as const;
     const observedAt = yield* DateTime.now;
     yield* request(WS_METHODS.serverReportClientActivity, {
       environmentId: EnvironmentId.make(input.EnvironmentId),
@@ -49,8 +49,9 @@ export const reportActivityImpl = implementation(reportActivityEffect, async (in
       ttlMs: LEASE_TTL_MS,
       observedAt,
     });
+    return "sent" as const;
   }).pipe(Effect.timeout(`${REPORT_TIMEOUT_MS} millis`));
-  await inEnvironment(input.EnvironmentId, report).catch(() => {});
+  return inEnvironment(input.EnvironmentId, report).catch(() => "failed" as const);
 });
 
 export const environmentConnected: IResourceImplementation<"environmentConnected"> = (
@@ -82,12 +83,15 @@ export const deviceActivity: IResourceImplementation<"deviceActivity"> = (_param
   let lastInteractionAt = Number.NEGATIVE_INFINITY;
   let recent = false;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
-  const emit = () =>
+  const emit = (online = false) =>
     void r.emit({
       Visible: document.visibilityState === "visible",
       Focused: document.hasFocus(),
       RecentlyInteracted: recent,
+      ...(online ? { Online: true } : {}),
     });
+  const onOnline = () => emit(true);
+  const onChange = () => emit();
   const checkIdle = () => {
     const left = lastInteractionAt + RECENT_INTERACTION_WINDOW_MS - performance.now();
     if (left > 0) {
@@ -106,20 +110,20 @@ export const deviceActivity: IResourceImplementation<"deviceActivity"> = (_param
     emit();
   };
   const passive = { passive: true } as const;
-  document.addEventListener("visibilitychange", emit);
-  window.addEventListener("focus", emit);
-  window.addEventListener("blur", emit);
-  window.addEventListener("online", emit);
+  document.addEventListener("visibilitychange", onChange);
+  window.addEventListener("focus", onChange);
+  window.addEventListener("blur", onChange);
+  window.addEventListener("online", onOnline);
   window.addEventListener("pointermove", onInteraction, passive);
   window.addEventListener("keydown", onInteraction);
   window.addEventListener("wheel", onInteraction, passive);
   window.addEventListener("touchstart", onInteraction, passive);
   r.signal.addEventListener("abort", () => {
     clearTimeout(idleTimer);
-    document.removeEventListener("visibilitychange", emit);
-    window.removeEventListener("focus", emit);
-    window.removeEventListener("blur", emit);
-    window.removeEventListener("online", emit);
+    document.removeEventListener("visibilitychange", onChange);
+    window.removeEventListener("focus", onChange);
+    window.removeEventListener("blur", onChange);
+    window.removeEventListener("online", onOnline);
     window.removeEventListener("pointermove", onInteraction);
     window.removeEventListener("keydown", onInteraction);
     window.removeEventListener("wheel", onInteraction);

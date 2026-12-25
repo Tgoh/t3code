@@ -53,6 +53,7 @@ import {
   notificationStatus,
   notificationTitle,
   observeNotifications,
+  observeVisits,
   pauseNotifications,
   releaseNotifications,
   threadNotificationTag,
@@ -75,6 +76,7 @@ import type {
   IWireThreadShell,
 } from "./Infrastructure/wire";
 import { byId, put, reconcile } from "./rows";
+import { liveScope } from "./threadSearch";
 
 declare module "treflex" {
   interface IResourceRegistry {
@@ -89,6 +91,8 @@ declare module "treflex" {
   interface IMessageRegistry {
     /** Thread status changes that Thread notifications announce, for the environment to show. */
     "Shell/Notify": { Notes: IShownNotification[] };
+    /** Threads visited here or on another client since the last change, whose notifications close. */
+    "Shell/Visited": { ThreadIds: string[] };
     /** Thread rows left the shell, so an open thread's lineage may need their titles looked up. */
     "Shell/ThreadsDropped": {};
     "Shell/ProjectsChanged": {};
@@ -803,6 +807,7 @@ function inboxFacts(
           ])
         : null,
     EndedAt: Number.isFinite(endedAt) ? endedAt : null,
+    OrderedAt: thread.activeOrderAt ?? null,
   };
 }
 
@@ -871,8 +876,25 @@ export function* notifyChanges(draft: IShell): IActionGenerator {
   if (!(yield* streamState(draft)).Synchronized) return;
   const now = yield* clockNowEffect();
   const subagents = yield* subagentRequests(draft);
-  yield* announce(draft, observeNotifications(gate, Object.values(draft.Threads), subagents, now));
+  const threads = Object.values(draft.Threads);
+  const scope = new Set(yield* select(notifyScope));
+  yield* announce(draft, observeNotifications(gate, threads, subagents, now, scope));
+  const visited = observeVisits(gate, threads);
+  if (visited.length > 0) yield* publishToNearest(draft, "Shell/Visited", { ThreadIds: visited });
   yield* scheduleNotify(draft, gate, now);
+}
+
+// Follows inProjectScope in ThreadNotificationCoordinator.tsx: the sidebar's live project filter.
+function* notifyScope(draft: IShell): ISelectorGenerator<string[]> {
+  const preferences = (yield* getData(draft, "Selection"))?.Preferences;
+  if (preferences === undefined || preferences.ProjectScope.length === 0) return [];
+  const hidden = new Set(preferences.HiddenProjects);
+  const shown = new Set(
+    Object.values(draft.Projects)
+      .filter((project) => project.archivedAt == null && !hidden.has(project.id))
+      .map((project) => project.id),
+  );
+  return [...liveScope(new Set(preferences.ProjectScope), shown)];
 }
 
 function* pauseNotify(draft: IShell): IActionGenerator {

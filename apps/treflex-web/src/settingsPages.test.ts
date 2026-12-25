@@ -168,6 +168,21 @@ describe("settings rows", () => {
     });
   });
 
+  it("offer Only when needed under Thread notifications, disabled while they're off", () => {
+    const ids = SETTINGS_SECTIONS.general.flatMap((section) =>
+      section.Rows.map((entry) => entry.Id),
+    );
+    expect(ids.slice(ids.indexOf("notificationMode"), ids.indexOf("notificationMode") + 2)).toEqual(
+      ["notificationMode", "notificationsOnlyWhenNeeded"],
+    );
+    const quiet = row("notificationsOnlyWhenNeeded");
+    expect(quiet.Read(held())).toBe(false);
+    expect(quiet.Disabled?.(held())).toBe(true);
+    expect(quiet.Disabled?.(held(undefined, clientSettings({ notificationMode: "sound" })))).toBe(
+      false,
+    );
+  });
+
   it("put tool-call visibility on the Chat page and time format on General, as client settings", () => {
     const ids = (page: keyof typeof SETTINGS_SECTIONS) =>
       SETTINGS_SECTIONS[page].flatMap((section) => section.Rows.map((entry) => entry.Id));

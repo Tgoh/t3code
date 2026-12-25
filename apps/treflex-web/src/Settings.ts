@@ -144,6 +144,7 @@ export function* applyNotificationMode(draft: IEnvironment): IActionGenerator {
   yield* resource(draft, "Notify/Device").setMode(
     settings?.notificationMode ?? "off",
     settings?.inAppNotificationsEnabled === true,
+    settings?.notificationsOnlyWhenNeeded === true,
   );
 }
 
@@ -281,7 +282,7 @@ export function* setClientSettings(
   if (patch.notificationMode !== undefined || patch.inAppNotificationsEnabled !== undefined) {
     yield* applyNotificationMode(draft);
     yield* start(notifyChanges, draft.Replica.Shell);
-  }
+  } else if (patch.notificationsOnlyWhenNeeded !== undefined) yield* applyNotificationMode(draft);
   if (patch.sidebarWorkingShelfEnabled !== undefined)
     yield* start(followInbox, draft.Replica.Shell);
 }
