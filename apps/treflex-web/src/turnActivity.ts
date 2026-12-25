@@ -30,6 +30,7 @@ export interface IActivityInput {
   RunId: string | undefined;
   Subagents: Readonly<Record<string, ISubagent>>;
   WorkspaceRoot: string | undefined;
+  WindowsHost: boolean;
 }
 
 // Follows withoutSubagentDelegationRows in MessagesTimeline.logic.ts: the child's own card stands
@@ -85,7 +86,12 @@ export function currentActivity(input: IActivityInput): string | null {
     }
     const entry = workLogEntry(item);
     if (!workEntryIsVisibleInGroup(entry, true)) continue;
-    return liveWorkEntryLabel(entry, input.WorkspaceRoot, workEntryIsActiveTurnActivity(entry));
+    return liveWorkEntryLabel(
+      entry,
+      input.WorkspaceRoot,
+      workEntryIsActiveTurnActivity(entry),
+      input.WindowsHost,
+    );
   }
   return null;
 }

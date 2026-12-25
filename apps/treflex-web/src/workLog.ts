@@ -5,11 +5,14 @@ import {
 import {
   commandlessCommandLabel,
   contextCompactionLabel,
+  genericCommandStatusLabel,
   liveActivityToolStatus,
   normalizeCompactToolLabel,
   resolveWorkEntryToolPresentation,
   toolGroupAction,
   type WorkLogPresentationEntry,
+  workEntryCommandDescription,
+  workEntryFileLabel,
   workEntryIndicatesToolFailure,
   type WorkLogToolLifecycleStatus,
 } from "@t3tools/client-runtime/work-log/presentation";
@@ -29,6 +32,7 @@ import {
   formatReadToolLabel,
   formatSearchToolLabel,
 } from "@t3tools/shared/toolActivity";
+import { mSource } from "gt-i18n";
 
 import type { IWireTurnItem } from "./Infrastructure/wire";
 
@@ -359,6 +363,8 @@ export function workEntryDisplayLabel(entry: IWorkLogEntry, workspaceRoot: strin
     return thoughtText(entry) || entry.label;
   const presentation = resolveWorkEntryToolPresentation(entry);
   if (presentation) return presentation.displayName;
+  const description = workEntryCommandDescription(entry, mSource);
+  if (description) return description;
   if (entry.command?.trim()) return commandDisplayText(entry.command);
   const commandless = commandlessCommandLabel(
     entry,
@@ -366,7 +372,8 @@ export function workEntryDisplayLabel(entry: IWorkLogEntry, workspaceRoot: strin
   );
   if (commandless) return commandless;
   const action = toolGroupAction(entry);
-  if (action === "code-search" || action === "search") {
+  const isSearch = action === "file-search" || action === "code-search" || action === "search";
+  if (isSearch) {
     const searchLabel =
       entry.itemType === "file_search" ? entry.label : formatSearchToolLabel(toolDataRecord(entry));
     if (searchLabel) return searchLabel;
@@ -379,14 +386,13 @@ export function workEntryDisplayLabel(entry: IWorkLogEntry, workspaceRoot: strin
     item?.type === "dynamic_tool" ? dynamicToolTitle(item.toolName, item.input, item.title) : null;
   if (title) return title;
   const detail = entry.detail?.trim();
-  const detailIsSearchOutput =
-    (action === "code-search" || action === "search") && /[\r\n]/.test(detail ?? "");
+  const detailIsSearchOutput = isSearch && /[\r\n]/.test(detail ?? "");
   if (detail && !providerRetry && action !== "read" && !detailIsSearchOutput) return detail;
   const [firstPath] = entry.changedFiles ?? [];
   if (firstPath) {
     const path = formatWorkspaceRelativePath(firstPath, workspaceRoot);
     return entry.changedFiles!.length === 1
-      ? path
+      ? (workEntryFileLabel(entry, mSource, path) ?? path)
       : `${path} +${entry.changedFiles!.length - 1} more`;
   }
   if (action === "read" && !entry.viewedImagePath) return "Read file";
@@ -410,14 +416,19 @@ export function liveWorkEntryLabel(
   entry: IWorkLogEntry,
   workspaceRoot: string | undefined,
   active: boolean,
+  windowsHost = false,
 ) {
   const status = liveActivityToolStatus(entry.toolLifecycleStatus, active);
   if (entry.itemType === "reasoning")
     return thoughtText(entry) || (status === "inProgress" ? "Thinking" : "Thought");
   const presentation = resolveWorkEntryToolPresentation({ ...entry, toolLifecycleStatus: status });
   if (presentation) return presentation.displayName;
+  const description = workEntryCommandDescription(entry, mSource);
+  if (description) return description;
   const command = entry.command?.trim();
   if (command) {
+    const program = commandProgramName(command, windowsHost);
+    if (program === null) return genericCommandStatusLabel(status);
     const verb =
       status === "inProgress"
         ? "Running"
@@ -428,7 +439,7 @@ export function liveWorkEntryLabel(
             : status === "stopped"
               ? "Stopped"
               : "Ran";
-    return `${verb} ${commandProgramName(command) ?? "command"}`;
+    return `${verb} ${program}`;
   }
   return commandlessCommandLabel(entry, status) ?? workEntryDisplayLabel(entry, workspaceRoot);
 }

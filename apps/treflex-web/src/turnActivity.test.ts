@@ -46,6 +46,7 @@ function activity(items: IWireTurnItem[], subagents: Record<string, object> = {}
     RunId: "run-1",
     Subagents: subagents as unknown as Record<string, ISubagent>,
     WorkspaceRoot: undefined,
+    WindowsHost: false,
   });
 }
 

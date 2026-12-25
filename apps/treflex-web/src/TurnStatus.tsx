@@ -64,6 +64,7 @@ export function useWorkingTimer(): Accessor<string | null> {
 
 function useActivity(): Accessor<string | null> {
   const thread = OpenThread.use();
+  const environment = Environment.use();
   const workspaceRoot = useWorkspaceRoot();
   return createMemo(() => {
     const ids = thread.timelineIds();
@@ -76,6 +77,7 @@ function useActivity(): Accessor<string | null> {
       RunId: thread.latestRun()?.id,
       Subagents: thread.state.Subagents,
       WorkspaceRoot: workspaceRoot(),
+      WindowsHost: environment.state.Replica.Config?.environment.platform.os === "windows",
     });
   });
 }
