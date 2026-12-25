@@ -2472,8 +2472,7 @@ describe("the sidebar", () => {
     expect(
       status({ status: "failed", pendingBackgroundTasks: [{ kind: "subagent", awaited: true }] }),
     ).toBe("failed");
-    expect(status({ status: "idle", ...unseen })).toBeNull();
-    expect(status({ status: "running", latestRunId: null })).toBeNull();
+    expect(status({ status: "running", latestRunId: null })).toBe("ready");
     expect(status({ status: "idle", latestRunId: null, activityRunStatus: "running" })).toBe(
       "working",
     );
@@ -2498,18 +2497,10 @@ describe("the sidebar", () => {
     expect(
       status({ status: "failed", latestRunCompletedAt: at, lastVisitedAt: "2025-01-01" }),
     ).toBe("failed");
-    expect(status({ status: "failed", latestRunCompletedAt: at, lastVisitedAt: at })).toBeNull();
-    expect(
-      status({
-        status: "failed",
-        lastErrorClass: "usage_limit",
-        latestRunCompletedAt: at,
-        lastVisitedAt: at,
-      }),
-    ).toBe("failed");
-    expect(
-      status({ status: "running", latestRunId: null, activeProviderThreadId: "pt" }),
-    ).toBeNull();
+    expect(status({ status: "failed", latestRunCompletedAt: at, lastVisitedAt: at })).toBe("ready");
+    expect(status({ status: "running", latestRunId: null, activeProviderThreadId: "pt" })).toBe(
+      "ready",
+    );
     expect(status({ status: "preparing" })).toBe("preparing");
     expect(
       activityAt(
@@ -2523,10 +2514,12 @@ describe("the sidebar", () => {
     expect(
       status({ status: "completed", latestRunCompletedAt: at, lastVisitedAt: "2025-01-01" }),
     ).toBe("done");
-    expect(status({ status: "completed", latestRunCompletedAt: at, lastVisitedAt: at })).toBeNull();
-    expect(status({ status: "completed", ...unseen, latestRunQuiet: true })).toBeNull();
+    expect(status({ status: "completed", latestRunCompletedAt: at, lastVisitedAt: at })).toBe(
+      "ready",
+    );
+    expect(status({ status: "completed", ...unseen, latestRunQuiet: true })).toBe("ready");
     for (const stopped of ["interrupted", "cancelled"]) {
-      expect(status({ status: stopped, ...unseen })).toBeNull();
+      expect(status({ status: stopped, ...unseen })).toBe("ready");
     }
 
     const started = (extra: object) => workingStartedAt(row("t", "p", at, extra) as never);

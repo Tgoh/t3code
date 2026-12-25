@@ -72,6 +72,19 @@ describe("which thread transitions notify", () => {
     expect(see([thread({ status: "failed", activeRunId: null })])).toEqual([["t-1", "input"]]);
   });
 
+  it("notifies a wait on work only the user can finish as needing input", () => {
+    const { see } = track();
+    see([thread()]);
+    const waiting = thread({
+      pendingBackgroundTasks: [
+        { taskId: "login", kind: "command", awaited: true, needsUserAction: true },
+      ],
+    });
+    expect(see([waiting])).toEqual([["t-1", "input"]]);
+    expect(see([waiting])).toEqual([]);
+    expect(notificationTitle(notificationStatus("input", waiting, undefined))).toBe("Input needed");
+  });
+
   it("announces a request once by its id, even when queued runs move the latest run", () => {
     const { see } = track();
     see([thread()]);

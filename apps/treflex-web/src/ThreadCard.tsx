@@ -3,8 +3,13 @@ import {
   resolveSnoozePresets,
   type SnoozePreset,
 } from "@t3tools/client-runtime/state/thread-settled";
+import {
+  hasUnseenCompletion,
+  shouldRecedeThreadListRow,
+} from "@t3tools/client-runtime/state/thread-status";
 import { findSearchTokenRanges, type SearchRange } from "@t3tools/shared/paletteSearch";
 import { createMemo, createSignal, For, Match, onSettled, Show, Switch, untrack } from "solid-js";
+import { useResource } from "treflex-solid";
 
 import { ProjectBadge, ProviderIcon } from "./brand";
 import Environment from "./Environment";
@@ -29,6 +34,9 @@ import {
   ShieldQuestion,
   Trash2,
   Undo2,
+  Unplug,
+  User,
+  UserAlert,
 } from "./icons";
 import type { IThreadCommand } from "./Infrastructure/commandEffects";
 import type { IWireThreadShell } from "./Infrastructure/wire";
@@ -40,8 +48,11 @@ import Shell, {
   isBusy,
   type ISidebarStatus,
   isSnoozed,
+  listStatus,
+  rowConnection,
   runtimeStatus,
   sidebarStatus,
+  statusInput,
   workingStartedAt,
 } from "./Shell";
 import type { IInstanceBadge } from "./modelOptions";
@@ -88,29 +99,62 @@ const CARD_ACTIONS =
 const CARD_ACTION =
   "inline-flex h-5 cursor-pointer items-center gap-1 rounded-sm border-0 bg-transparent px-1 py-0 text-[12px] leading-4 text-muted-foreground hover:bg-accent hover:text-foreground [&_svg]:size-3.5";
 
-export const STATUS_TONE: Record<NonNullable<ISidebarStatus>, string> = {
+/** A status the row shows: a ready row shows its time instead. */
+export type IShownStatus = Exclude<ISidebarStatus, "ready">;
+
+export const shownStatus = (status: ISidebarStatus): IShownStatus | null =>
+  status === "ready" ? null : status;
+
+/** The shell stream's connection, which a busy row shows in place of its status. */
+export function useRowConnection() {
+  const shell = Shell.use();
+  const stream = useResource(() => shell.state, "Shell/Stream");
+  return () => rowConnection(stream.status());
+}
+
+const isConnection = (status: IShownStatus) =>
+  status === "connecting" || status === "reconnecting" || status === "offline";
+
+// Follows resolveThreadStatusPresentation and the connection labels of resolveSidebarThreadStatus
+// in apps/web/src/components/sidebar/SidebarThreadRow.tsx.
+export const STATUS_TONE: Record<IShownStatus, string> = {
+  connecting: "text-muted-foreground",
+  reconnecting: "text-muted-foreground",
+  offline: "text-muted-foreground",
   preparing: "text-info-foreground",
   working: "text-info-foreground",
   waiting: "text-sidebar-muted-foreground",
   approval: "text-warning-foreground",
   input: "text-(--input-status)",
+  action: "text-(--input-status)",
+  request: "text-guest-foreground",
+  limited: "text-warning-foreground",
   failed: "text-error-foreground",
   done: "text-success-foreground",
 };
 
-export const STATUS_LABEL: Record<NonNullable<ISidebarStatus>, string> = {
+export const STATUS_LABEL: Record<IShownStatus, string> = {
+  connecting: "Connecting",
+  reconnecting: "Reconnecting",
+  offline: "Offline",
   preparing: "Setting up",
   working: "Working",
   waiting: "Waiting",
   approval: "Approval",
   input: "Input",
+  action: "Needs you",
+  request: "Request",
+  limited: "Limited",
   failed: "Failed",
   done: "Done",
 };
 
-function StatusIcon(props: { status: NonNullable<ISidebarStatus> }) {
+function StatusIcon(props: { status: IShownStatus }) {
   return (
     <Switch>
+      <Match when={isConnection(props.status)}>
+        <Unplug />
+      </Match>
       <Match when={isBusy(props.status) || props.status === "waiting"}>
         <CircleDashed />
       </Match>
@@ -120,7 +164,13 @@ function StatusIcon(props: { status: NonNullable<ISidebarStatus> }) {
       <Match when={props.status === "input"}>
         <MessageCircleQuestion />
       </Match>
-      <Match when={props.status === "failed"}>
+      <Match when={props.status === "action"}>
+        <UserAlert />
+      </Match>
+      <Match when={props.status === "request"}>
+        <User />
+      </Match>
+      <Match when={props.status === "failed" || props.status === "limited"}>
         <CircleAlert />
       </Match>
       <Match when={props.status === "done"}>
@@ -141,7 +191,7 @@ function ThreadHoverCard(props: {
   model: IModelDisplay;
   badge: IInstanceBadge | undefined;
   previousProviders: string[];
-  status: ISidebarStatus;
+  status: IShownStatus | null;
   statusText: string;
 }) {
   const environment = Environment.use();
@@ -298,8 +348,11 @@ export function ThreadCard(props: {
       environment.threadCommand(props.thread.id, { Kind: "rename", Title: trimmed });
     }
   };
+  const connection = useRowConnection();
+  const rowStatus = () =>
+    sidebarStatus(props.thread, shell.subagentRequests()[props.thread.id], connection());
   const status = () => {
-    const held = sidebarStatus(props.thread, shell.subagentRequests()[props.thread.id]);
+    const held = shownStatus(rowStatus());
     return held === "done" && selected() ? null : held;
   };
   const workingFor = () => {
@@ -397,17 +450,18 @@ export function ThreadCard(props: {
         aria-pressed={props.onSelectionClick && props.multiSelected === true ? "true" : undefined}
         data-highlighted={props.search?.highlighted === true ? "" : undefined}
         data-receded={
-          !selected() &&
-          props.multiSelected !== true &&
-          (status() === null ||
-            isBusy(status()) ||
-            status() === "waiting" ||
-            status() === "approval")
+          shouldRecedeThreadListRow({
+            status: listStatus(rowStatus()),
+            isUnread: hasUnseenCompletion(statusInput(props.thread, undefined)),
+            isWoke: false,
+            isActive: selected(),
+            isSelected: props.multiSelected === true,
+          })
             ? ""
             : undefined
         }
         data-dimmed={
-          !selected() && props.multiSelected !== true && isBusy(status()) ? "" : undefined
+          !selected() && props.multiSelected !== true && isBusy(rowStatus()) ? "" : undefined
         }
         onClick={(event) => {
           if (press.swallowsClick() || props.onSelectionClick?.(event) === true) return;
