@@ -454,7 +454,12 @@ function SettingRowView(props: { row: ISettingRow; held: ISettingsHeld }) {
     switch (control.Kind) {
       case "switch":
         return (
-          <Switch checked={value() === true} aria-label={props.row.Title} onCheckedChange={write} />
+          <Switch
+            checked={value() === true}
+            disabled={props.row.Disabled?.(props.held) === true}
+            aria-label={props.row.Title}
+            onCheckedChange={write}
+          />
         );
       case "select":
         return (
