@@ -243,6 +243,7 @@ export function* visitShown(draft: IShell, options: IVisitOptions = {}): IOpenGe
   const threadId = yield* select(shownThreadId);
   const row = threadId === null ? undefined : draft.Threads[threadId];
   if (threadId === null || row === undefined) return;
+  if (!(yield* viewingOf(draft)).Viewed) return;
   const visit = yield* lastVisit(draft);
   if (options.Retry === true && visit.Unconfirmed?.ThreadId !== threadId) return;
   const completion = row.latestRunCompletedAt ?? null;
@@ -281,6 +282,18 @@ export function* visitShown(draft: IShell, options: IVisitOptions = {}): IOpenGe
   const held = yield* lastVisit(draft);
   if (held.Unconfirmed?.ThreadId === threadId && held.Unconfirmed.VisitedAt === visitedAt)
     held.Unconfirmed = null;
+}
+
+// Follows viewingAtom in apps/web/src/components/chat/ThreadVisitWatermark.tsx: a hidden or
+// unfocused tab isn't looking at the thread. Viewed until the device first reports.
+const viewingOf = (draft: IShell) => transient(draft, "Shell/Viewing", { Viewed: true });
+
+/** The device's visibility or focus changed; a look at the shown thread visits it. */
+export function* followViewing(draft: IShell, viewed: boolean): IActionGenerator {
+  const viewing = yield* viewingOf(draft);
+  if (viewing.Viewed === viewed) return;
+  viewing.Viewed = viewed;
+  if (viewed) yield* start(visitShown, draft);
 }
 
 // Starts the visit only when the item left the shown thread due, so streaming updates stay cheap.

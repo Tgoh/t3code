@@ -4312,6 +4312,53 @@ describe("writing to the server", () => {
     await settled();
   });
 
+  it("leaves a run that ends while the tab is hidden or unfocused unread until the user looks", async () => {
+    const visits: string[] = [];
+    const server = await connect(undefined, THREAD_ID, {
+      threadCommand: (effect: { ThreadId: string; Command: { Kind: string } }) => {
+        if (effect.Command.Kind === "visit") visits.push(effect.ThreadId);
+      },
+    });
+    const device = (Visible: boolean, Focused: boolean) =>
+      server.runtime
+        .dispatch(
+          ActivityReceiver.handle,
+          server.envId(),
+          { Type: "Device/Activity", Visible, Focused, RecentlyInteracted: false } as never,
+          { publisher: { Id: server.envId() } },
+        )
+        .then(settled);
+    let sequence = 1;
+    const complete = (completedAt: string) =>
+      server
+        .sendShell({
+          kind: "thread.updated",
+          sequence: (sequence += 1),
+          location: "active",
+          thread: {
+            id: THREAD_ID,
+            projectId: "project-1",
+            title: "t",
+            updatedAt: completedAt,
+            latestRunCompletedAt: completedAt,
+            lastVisitedAt: null,
+            lineage: { rootThreadId: THREAD_ID, parentThreadId: null, relationshipToParent: null },
+          },
+        } as unknown as IWireShellItem)
+        .then(settled);
+
+    await device(true, false);
+    await complete("2026-01-01T01:00:00.000Z");
+    expect(visits.splice(0)).toEqual([]);
+    await device(false, false);
+    await complete("2026-01-01T02:00:00.000Z");
+    expect(visits.splice(0)).toEqual([]);
+    await device(true, true);
+    expect(visits.splice(0)).toEqual([THREAD_ID]);
+    await device(true, true);
+    expect(visits.splice(0)).toEqual([]);
+  });
+
   const draftProjectOf = (server: Awaited<ReturnType<typeof connect>>) => {
     const selected = server.environment().Local.SelectedThreadId;
     return selected === null
