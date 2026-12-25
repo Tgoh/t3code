@@ -1,7 +1,8 @@
 import { notificationChildThreadId } from "@t3tools/client-runtime/state/thread-execution";
+import { isProviderNativeSubagentThread } from "@t3tools/contracts";
+import { backgroundWorkNeedsUserAction } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 
-import type { IWireProjection, IWireTurnItem } from "./Infrastructure/wire";
-import type { ILineageAgent } from "./lineage";
+import type { IWireProjection, IWireThreadShell, IWireTurnItem } from "./Infrastructure/wire";
 
 export type IStatus = IWireTurnItem["status"];
 export type ISubagentItem = Extract<IWireTurnItem, { type: "subagent" }>;
@@ -74,25 +75,35 @@ export function notificationEvent(
   return { Status: status, Label: OUTCOME_LABEL[item.outcome], At: at };
 }
 
-// Follows subagentGroupTiming in apps/web/src/components/chat/TimelineV2EventRow.logic.ts.
-export function groupTiming(agents: ReadonlyArray<ISubagentItem | ISubagent>): ILineageAgent {
-  let start: string | null = null;
-  let end: string | null = null;
-  let endUnknown = false;
-  for (const agent of agents) {
-    if (
-      agent.startedAt !== null &&
-      (start === null || Date.parse(agent.startedAt) < Date.parse(start))
-    )
-      start = agent.startedAt;
-    if (agent.completedAt === null) endUnknown = true;
-    else if (end === null || Date.parse(agent.completedAt) > Date.parse(end))
-      end = agent.completedAt;
+const isChildRunLive = (thread: IWireThreadShell) =>
+  thread.activityRunStatus !== undefined
+    ? thread.activityRunStatus !== null
+    : thread.status === "preparing" ||
+      thread.status === "starting" ||
+      thread.status === "running" ||
+      thread.status === "waiting";
+
+// Follows subagentRequest in packages/client-runtime/src/state/threadShell.ts, which isn't exported.
+function waitsOnUserRequest(thread: IWireThreadShell): boolean {
+  if (
+    (thread.lineage.relationshipToParent !== "subagent" && thread.delegatedFrom === undefined) ||
+    isProviderNativeSubagentThread(thread as never)
+  )
+    return false;
+  const kind = thread.pendingRuntimeRequest?.kind;
+  const request =
+    kind !== undefined &&
+    kind !== "auth_refresh" &&
+    (isChildRunLive(thread) || thread.pendingRuntimeRequest?.userOnly === true);
+  return request || backgroundWorkNeedsUserAction(thread.pendingBackgroundTasks ?? []);
+}
+
+/** A thread's child threads that wait on the user, joined, so it stays equal while none change. */
+export function childRequestKey(threads: Iterable<IWireThreadShell>, parentId: string): string {
+  const ids: string[] = [];
+  for (const thread of threads) {
+    if (thread.lineage.parentThreadId === parentId && waitsOnUserRequest(thread))
+      ids.push(thread.id);
   }
-  const live = agents.some((agent) => ACTIVE.has(agent.status));
-  return {
-    Status: live ? "running" : "completed",
-    StartedAt: start,
-    CompletedAt: live || endUnknown ? null : end,
-  };
+  return ids.toSorted().join("\n");
 }

@@ -13,6 +13,7 @@ import {
   markdownImageTarget,
   mediaLinkTarget,
   opensInEditor,
+  prepareVideoFirstFrame,
   retryMediaUrl,
   webMediaLinkTarget,
 } from "./markdownImage";
@@ -36,6 +37,47 @@ const file = (path: string, relative = false, kind = "image") => ({
     ...(relative ? { hostOnly: true } : {}),
   },
   Fragment: "",
+});
+
+describe("prepareVideoFirstFrame", () => {
+  const video = (fields: Partial<HTMLVideoElement>) =>
+    ({
+      autoplay: false,
+      paused: true,
+      seeking: false,
+      currentTime: 0,
+      played: { length: 0 },
+      readyState: 1,
+      duration: 8,
+      src: "blob:x",
+      ...fields,
+    }) as HTMLVideoElement;
+
+  it("seeks to the first frame without moving off it", () => {
+    let seeked: number | null = null;
+    const held = video({});
+    Object.defineProperty(held, "currentTime", {
+      get: () => 0,
+      set: (value: number) => {
+        seeked = value;
+      },
+    });
+    prepareVideoFirstFrame(held);
+    expect(seeked).toBe(0);
+  });
+
+  it("leaves a video that already shows a frame", () => {
+    const held = video({ readyState: 2 });
+    let touched = false;
+    Object.defineProperty(held, "currentTime", {
+      get: () => 0,
+      set: () => {
+        touched = true;
+      },
+    });
+    prepareVideoFirstFrame(held);
+    expect(touched).toBe(false);
+  });
 });
 
 describe("markdownImageTarget", () => {

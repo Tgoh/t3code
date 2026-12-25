@@ -107,6 +107,34 @@ describe("compactBeforeSendTokens", () => {
     ).toBe(300_000);
   });
 
+  it("skips the usage of a rewound run's provider turns", () => {
+    const rewound = claudeThread(210_000);
+    rewound.ProviderTurns["turn-1"] = {
+      ...rewound.ProviderTurns["turn-1"]!,
+      runAttemptId: "attempt-1",
+      tokenUsage: { usedTokens: 210_000, updatedAt: USED_AT },
+    } as never;
+    rewound.ProviderTurns["turn-2"] = {
+      id: "turn-2",
+      providerThreadId: PROVIDER_THREAD,
+      runAttemptId: "attempt-2",
+      tokenUsage: { usedTokens: 400_000, updatedAt: "2026-06-20T00:30:00.000Z" },
+    } as never;
+    rewound.Runs["run-2"] = {
+      ...run("run-2", 2, "rolled_back"),
+      modelSelection: CLAUDE,
+    } as never;
+    rewound.Attempts["attempt-1"] = { id: "attempt-1", runId: "run-1" } as never;
+    rewound.Attempts["attempt-2"] = { id: "attempt-2", runId: "run-2" } as never;
+    expect(
+      compactBeforeSendTokens(input({ Thread: rewound, Now: Date.parse(USED_AT) + 3 * HOUR })),
+    ).toBe(210_000);
+    rewound.Runs["run-2"] = { ...run("run-2", 2), modelSelection: CLAUDE } as never;
+    expect(
+      compactBeforeSendTokens(input({ Thread: rewound, Now: Date.parse(USED_AT) + 3 * HOUR })),
+    ).toBe(400_000);
+  });
+
   it("stays quiet below 200K tokens", () => {
     expect(compactBeforeSendTokens(input({ Thread: claudeThread(199_999) }))).toBeNull();
     expect(compactBeforeSendTokens(input({ Thread: claudeThread(200_000) }))).toBe(200_000);
@@ -269,5 +297,14 @@ describe("formatContextTokens", () => {
           "1.3m",
         ]
       `);
+  });
+
+  it("rounds half steps up the same way every time", () => {
+    expect([1_150, 1_450, 2_050, 1_450_000].map(formatContextTokens)).toEqual([
+      "1.2k",
+      "1.5k",
+      "2.1k",
+      "1.5m",
+    ]);
   });
 });

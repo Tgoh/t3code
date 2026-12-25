@@ -1,6 +1,13 @@
+import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { dayAwareTimestamp, fullTimestamp, relativeTimeAgo, shortTimestamp } from "./timestamps";
+import {
+  dayAwareTimestamp,
+  fullTimestamp,
+  relativeTimeAgo,
+  shortTimestamp,
+  timeUntil,
+} from "./timestamps";
 
 // Node re-resolves the default zone when TZ is assigned, like a browser after the OS zone changes.
 function useTimeZone(timeZone: string): Disposable {
@@ -75,6 +82,17 @@ describe("a time that isn't a date", () => {
     expect(shortTimestamp(iso)).toBe("");
     expect(fullTimestamp(iso)).toBe("");
     expect(dayAwareTimestamp(iso)).toBe("");
+  });
+});
+
+describe("timeUntil", () => {
+  const now = Date.parse("2026-11-07T15:00:00.000Z");
+
+  it("counts down to a snooze's wake, and shows an indefinite one as ∞", () => {
+    expect(timeUntil("2026-11-07T15:30:00.000Z", now)).toBe("30m");
+    expect(timeUntil("2026-11-07T18:00:00.000Z", now)).toBe("3h");
+    expect(timeUntil("2026-11-09T15:00:00.000Z", now)).toBe("2d");
+    expect(timeUntil(INDEFINITE_SNOOZE_UNTIL, now)).toBe("∞");
   });
 });
 

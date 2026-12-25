@@ -235,14 +235,16 @@ export function slashItems(
   driver: string | null,
   query: string,
   atPromptStart: boolean,
+  showSkills = true,
 ): IMenuItem[] {
-  const menuSkills = getProviderSkillsForSlashMenu(skills, true);
+  const menuSkills = getProviderSkillsForSlashMenu(skills, showSkills);
   const entries: ISlashEntry[] = [
     ...(atPromptStart
       ? getProviderSlashCommandsForSlashMenu(
           commands,
           skills,
           driver as ServerProvider["driver"],
+          showSkills,
         ).map((command): ISlashEntry => ({
           Kind: "command",
           Command: command,

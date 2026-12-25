@@ -18,6 +18,7 @@ export interface IMediaUrl extends IEntity {
   FileRevision: string | null;
   /** When the server stops accepting `Url`, in epoch milliseconds. */
   ExpiresAt: number | null;
+  McpAppDocumentProof: string | null;
   Failed: boolean;
 }
 
@@ -26,6 +27,7 @@ export const EMPTY_MEDIA_URL = {
   Size: null,
   FileRevision: null,
   ExpiresAt: null,
+  McpAppDocumentProof: null,
   Failed: false,
 };
 
@@ -44,6 +46,7 @@ export function* loadMediaUrl(
     draft.ExpiresAt = asset.ExpiresAt;
     draft.Size = asset.Size ?? null;
     draft.FileRevision = asset.FileRevision ?? null;
+    draft.McpAppDocumentProof = asset.McpAppDocumentProof ?? null;
   } catch (error) {
     serverError(error);
     draft.Failed = true;
@@ -172,6 +175,8 @@ export function imageSizeStyle(size: IAssetUrl["Size"] | null): JSX.CSSPropertie
   };
 }
 
+const HAVE_CURRENT_DATA = 2;
+
 // Follows apps/web/src/lib/videoFirstFrame.ts: a paused video at 0 shows no frame on iOS.
 export function prepareVideoFirstFrame(video: HTMLVideoElement): void {
   if (
@@ -180,6 +185,7 @@ export function prepareVideoFirstFrame(video: HTMLVideoElement): void {
     video.seeking ||
     video.currentTime !== 0 ||
     video.played.length > 0 ||
+    video.readyState >= HAVE_CURRENT_DATA ||
     !Number.isFinite(video.duration) ||
     video.duration <= 0
   ) {
@@ -188,7 +194,8 @@ export function prepareVideoFirstFrame(video: HTMLVideoElement): void {
   const fragment = video.src.split("#", 2)[1];
   if (fragment && new URLSearchParams(fragment).has("t")) return;
   try {
-    video.currentTime = Math.min(0.1, video.duration / 2);
+    // Seeking to 0 nudges WebKit to decode frame 0 under preload="metadata".
+    video.currentTime = 0;
   } catch {
     // A rejected seek must leave the native Play control usable.
   }

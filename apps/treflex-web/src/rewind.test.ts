@@ -182,10 +182,23 @@ describe("revertTurnCounts", () => {
         {
           ThreadStart: true,
           UnsettledRunId: null,
-          Available: new Set([0, 1]),
+          Available: new Map([
+            [null, 0],
+            [runId(1), 1],
+          ]),
         },
       ),
     ).toEqual({ "user-1": 0, "user-2": 1 });
+  });
+
+  it("offers the thread start only when the available counts include it", () => {
+    expect(
+      revertTurnCounts(threadOf([1, 2].flatMap(turn), [checkpoint(1), checkpoint(2)]), {
+        ThreadStart: true,
+        UnsettledRunId: null,
+        Available: new Map([[runId(1), 1]]),
+      }),
+    ).toEqual({ "user-2": 1 });
   });
 
   it("leaves inherited history uneditable and restores the first local run to thread start", () => {
@@ -218,10 +231,23 @@ describe("findRevertCheckpoint", () => {
     const open = threadOf([], checkpoints);
     expect(findRevertCheckpoint(open, 0)?.id).toBe("checkpoint-start");
     expect(findRevertCheckpoint(open, 1)?.id).toBe("checkpoint-1b");
-    expect(findRevertCheckpoint(open, 2)).toBeUndefined();
+    expect(findRevertCheckpoint(open, 2)?.id).toBe("checkpoint-2");
+    expect(findRevertCheckpoint(threadOf([], [checkpoint(3, "stale")]), 3)).toBeUndefined();
     expect(findRevertCheckpoint(threadOf([], [startCheckpoint("missing")]), 0)?.id).toBe(
       "checkpoint-start",
     );
+  });
+
+  it("matches a conversation-only checkpoint without a run ordinal by its scope ordinal", () => {
+    const conversationOnly = {
+      ...checkpoint(2, "missing"),
+      appRunOrdinal: null,
+      runId: null,
+      conversationOnly: true,
+    } as unknown as ICheckpoint;
+    const baseline = { ...conversationOnly, id: "baseline", conversationOnly: undefined };
+    expect(findRevertCheckpoint(threadOf([], [conversationOnly]), 2)?.id).toBe("checkpoint-2");
+    expect(findRevertCheckpoint(threadOf([], [baseline as ICheckpoint]), 2)).toBeUndefined();
   });
 
   it("never picks a tracked repository's baseline as the thread start", () => {
@@ -246,6 +272,27 @@ describe("threadStartAvailable", () => {
     open.History = { $Id: "window", ThreadId: THREAD_ID, Cursor: "c", HasMore: true } as never;
     expect(threadStartAvailable(open)).toBe(false);
     expect(threadStartAvailable(threadOf(turn(1), [checkpoint(1)]))).toBe(false);
+  });
+
+  it("still counts the thread start with parent history paged out once this fork's marker shows", () => {
+    const open = threadOf(turn(1), [startCheckpoint(), checkpoint(1)]);
+    open.History = { $Id: "window", ThreadId: THREAD_ID, Cursor: "c", HasMore: true } as never;
+    const fork = (targetThreadId: string) =>
+      ({
+        ...commandItem(`fork-${targetThreadId}`, null, 1),
+        threadId: "parent-thread",
+        type: "fork",
+        targetThreadId,
+      }) as unknown as IWireTurnItem;
+    const showSynthetic = (item: IWireTurnItem) => {
+      open.Timeline.unshift(item.id);
+      open.Rows[item.id] = { visibility: "synthetic", sourceThreadId: item.threadId };
+      open.InheritedItems[item.id] = item;
+    };
+    showSynthetic(fork("another-thread"));
+    expect(threadStartAvailable(open)).toBe(false);
+    showSynthetic(fork(THREAD_ID));
+    expect(threadStartAvailable(open)).toBe(true);
   });
 });
 
@@ -296,11 +343,63 @@ describe("availableRevertTurnCounts", () => {
     providerTurn(1, 2, providerThreadId);
     providerTurn(2, 2, "other-provider-thread");
     providerTurn(1, 3, providerThreadId);
+    for (const ordinal of [1, 2, 3])
+      open.Checkpoints[`checkpoint-${ordinal}`] = checkpoint(ordinal);
     return open;
   }
 
   it("offers the thread start and runs whose latest turn is on the active provider thread", () => {
-    expect([...availableRevertTurnCounts(projection("session"))].toSorted()).toEqual([0, 1, 3]);
+    expect(availableRevertTurnCounts(projection("session"))).toEqual(
+      new Map([
+        [null, 0],
+        [runId(1), 1],
+        [runId(3), 3],
+      ]),
+    );
+  });
+
+  it("needs a run's checkpoint that isn't stale", () => {
+    const open = projection("session");
+    open.Checkpoints["checkpoint-1"] = checkpoint(1, "stale");
+    delete open.Checkpoints["checkpoint-3"];
+    expect(availableRevertTurnCounts(open)).toEqual(new Map([[null, 0]]));
+    open.Checkpoints["checkpoint-1"] = checkpoint(1, "error");
+    expect(availableRevertTurnCounts(open).get(runId(1))).toBe(1);
+  });
+
+  it("adds the failed run before an inline provider handoff", () => {
+    const open = projection("session");
+    open.ProviderThreads[providerThreadId] = {
+      ...open.ProviderThreads[providerThreadId]!,
+      firstRunOrdinal: 3,
+    } as never;
+    open.Runs[runId(2)] = {
+      ...open.Runs[runId(2)]!,
+      status: "failed",
+      checkpointId: null,
+      providerThreadId: "other-provider-thread",
+    } as never;
+    open.Checkpoints["checkpoint-2"] = {
+      ...checkpoint(2, "missing"),
+      appRunOrdinal: null,
+      runId: null,
+      conversationOnly: true,
+    } as never;
+    const handoff = (status: string) => {
+      open.ContextHandoffs.handoff = {
+        id: "handoff",
+        toProviderThreadId: providerThreadId,
+        fromProviderThreadIds: ["other-provider-thread"],
+        coveredRunOrdinals: { from: 1, to: 2 },
+        strategy: "full_thread_summary",
+        status: "ready",
+        delivery: { status },
+      } as never;
+    };
+    handoff("pending");
+    expect(availableRevertTurnCounts(open).has(runId(2))).toBe(false);
+    handoff("inline");
+    expect(availableRevertTurnCounts(open).get(runId(2))).toBe(2);
   });
 
   it("offers nothing without a provider session to rewind", () => {
@@ -364,6 +463,31 @@ describe("rewind landing", () => {
       lastRunOrdinal: null,
     } as never;
     expect(rewindOutcome(open, watch)).toEqual({ Done: true });
+  });
+
+  it("accepts a fresh root session when the active one's first run follows the target", () => {
+    const open = threadOf([...turn(1), ...turn(2), ...turn(3)], [checkpoint(1), checkpoint(2)]);
+    patchThread(open, { activeProviderThreadId: "provider-old" });
+    const root = {
+      providerInstanceId: "claude",
+      appThreadId: THREAD_ID,
+      ownerNodeId: null,
+    };
+    open.ProviderThreads["provider-old"] = {
+      ...root,
+      id: "provider-old",
+      firstRunOrdinal: 3,
+      lastRunOrdinal: 3,
+    } as never;
+    const watch = rewindWatch(open, 2, "command-1")!;
+    open.Runs[runId(3)]!.status = "rolled_back";
+    open.ProviderThreads["provider-new"] = {
+      ...root,
+      id: "provider-new",
+      lastRunOrdinal: 2,
+    } as never;
+    expect(rewindOutcome(open, watch)).toEqual({ Done: true });
+    expect(rewindOutcome(open, { ...watch, FirstRunOrdinal: 2 })).toBeNull();
   });
 
   it("has nothing to watch when no settled run follows the target", () => {

@@ -1,3 +1,4 @@
+import { blankCodexQuestionFences } from "@t3tools/shared/codexQuestionBlocks";
 import { Marked, type Token } from "marked";
 
 const escapeHtml = (text: string): string =>
@@ -88,12 +89,18 @@ export interface ILexedMarkdown {
 }
 
 // Reuses the token of a block whose source didn't change, so a delta only touches the last block.
-export function createMarkdownLexer(fromUser: boolean): (text: string) => ILexedMarkdown {
+export function createMarkdownLexer(
+  fromUser: boolean,
+  /** `Questions`: the text is an agent's reply, whose Codex question fences are hidden. */
+  options: { Questions?: boolean } = {},
+): (text: string) => ILexedMarkdown {
+  const questions = !fromUser && options.Questions === true;
   let held = new Map<string, Token>();
   return (text) => {
     const next = new Map<string, Token>();
+    const source = questions ? blankCodexQuestionFences(text) : text;
     const blocks = blockTokens(
-      (fromUser ? userParser : assistantParser).lexer(separateListsFromLabels(text)),
+      (fromUser ? userParser : assistantParser).lexer(separateListsFromLabels(source)),
     ).map((token) => {
       const reused = held.get(token.raw) ?? token;
       next.set(token.raw, reused);

@@ -204,6 +204,9 @@ function tooltipController() {
     tip.Group !== null && (open()?.Group === tip.Group || warm === tip.Group);
   const show = (tip: Omit<IOpenTip, "Instant">, immediate: boolean) => {
     if (!tip.Trigger.isConnected || !(tip.Trigger.dataset.tip || cards.has(tip.Trigger))) return;
+    const trigger = tip.Trigger;
+    if (trigger.hasAttribute("data-tip-truncated") && trigger.scrollWidth <= trigger.clientWidth)
+      return;
     setTip({ ...tip, Instant: immediate });
   };
   const hide = () => {
@@ -329,7 +332,7 @@ function tooltipController() {
  * The tooltip for every `data-tip`: `-side`, `-align`, `-offset` and `-variant` on the trigger,
  * `-delay` on it or an ancestor. `data-tip-group` is stock's `TooltipProvider`; `data-tip-shared`
  * its `SharedTooltipProvider`, for `data-tip-hoverable` tips, whose popup takes the pointer.
- * Scrolling a `data-tip-scroll-dismiss` closes the tip.
+ * Scrolling a `data-tip-scroll-dismiss` closes it; a `data-tip-truncated` tip shows only if cut off.
  */
 export function TooltipHost() {
   const { open, hide } = tooltipController();

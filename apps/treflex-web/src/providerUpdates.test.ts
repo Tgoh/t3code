@@ -123,6 +123,50 @@ describe("a provider's update in Settings", () => {
     });
   });
 
+  it("offers Reinstall for an install missing its platform package", () => {
+    const broken = (extra: Record<string, unknown> = {}) =>
+      provider("claudeAgent", "claudeAgent", {
+        status: "error",
+        version: null,
+        message: "Missing optional dependency @anthropic-ai/claude-code-win32-x64",
+        versionAdvisory: {
+          status: "current",
+          currentVersion: null,
+          latestVersion: null,
+          updateCommand: "npm i -g @anthropic-ai/claude-code",
+          canUpdate: true,
+          checkedAt: CHECKED,
+          message: null,
+        },
+        ...extra,
+      });
+    expect(cardUpdate(broken(), false)).toMatchObject({
+      Advisory: {
+        Title: "Reinstall needed",
+        Detail: "This installation is missing files it needs to start. Reinstall it to fix it.",
+        UpdateCommand: "npm i -g @anthropic-ai/claude-code",
+        Strong: true,
+        Warning: true,
+      },
+      Action: { Label: "Reinstall", TargetVersion: null },
+    });
+    expect(cardUpdate(broken({ message: "spawn ENOENT" }), false).Advisory).toBeNull();
+    expect(cardUpdate(broken({ version: "1.0.0" }), false).Advisory).toBeNull();
+    expect(cardUpdate(broken({ enabled: false }), false).Advisory).toBeNull();
+  });
+
+  it("offers Update now when T3 Code runs the installer itself, with no command to copy", () => {
+    const managed = provider("codex", "codex", behind(null as never));
+    expect(cardUpdate(managed, false)).toMatchObject({
+      Advisory: { Title: "Update available", UpdateCommand: null },
+      Action: { Label: "Update now", TargetVersion: null },
+    });
+    expect(oneClickUpdates([managed])).toEqual([
+      { Driver: "codex", InstanceId: "codex", Name: "Codex" },
+    ]);
+    expect(oneClickUpdates([managed, provider("codex_2", "codex", behind("npm i"))])).toEqual([]);
+  });
+
   it("has nothing to offer a current provider", () => {
     expect(cardUpdate(provider("codex", "codex"), false)).toMatchObject({
       Advisory: null,

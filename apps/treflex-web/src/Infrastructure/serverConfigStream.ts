@@ -4,7 +4,7 @@ import * as Schema from "effect/Schema";
 import type { IResourceImplementation } from "treflex";
 
 import { followItems } from "./followItems";
-import { serverConfigEvents } from "./serverConfigEvents";
+import { holdServerConfigEvent, serverConfigEvents } from "./serverConfigEvents";
 import { type Wire, wireCodec } from "./wire";
 
 export type IWireServerConfigEvent = Wire<ServerConfigStreamEvent>;
@@ -25,9 +25,11 @@ export const serverConfigStream: IResourceImplementation<"serverConfigStream"> =
     r,
     params.EnvironmentId,
     serverConfigEvents,
-    (event) =>
-      encodeEvent(event).pipe(
+    (event) => {
+      holdServerConfigEvent(params.EnvironmentId, event);
+      return encodeEvent(event).pipe(
         Effect.map((encoded) => encoded as unknown as IWireServerConfigEvent),
-      ),
+      );
+    },
     () => {},
   );

@@ -12,18 +12,18 @@ import {
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
 import { TERMINAL_PALETTES } from "@t3tools/shared/terminalOutput";
+import {
+  collectWrappedTerminalLinkLine,
+  isTerminalLinkActivation,
+  type TerminalLinkKind,
+} from "@t3tools/terminal-ghostty/links";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import type { IResourceImplementation } from "treflex";
 
 import type { IColorScheme } from "../colorScheme";
 import { errorText } from "../errorText";
-import {
-  collectWrappedTerminalLinkLine,
-  extractTerminalLinks,
-  isTerminalLinkActivation,
-  type TerminalLinkKind,
-} from "../terminalLinks";
+import { terminalLinks } from "../terminalLinks";
 import { connectionRuntime } from "./connection";
 import { failureText, followLive } from "./followItems";
 
@@ -33,7 +33,8 @@ export interface ITerminalMount {
   focus: boolean;
   /** Keys the app's shortcuts take from the emulator, such as split and close. */
   passKey: (event: KeyboardEvent) => boolean;
-  openLink: (kind: TerminalLinkKind, text: string) => void;
+  /** `texts` are one link's readings, best first. */
+  openLink: (kind: TerminalLinkKind, texts: string[]) => void;
   openFind: () => void;
   findResults: (index: number, count: number) => void;
 }
@@ -179,13 +180,13 @@ export const terminalSession: IResourceImplementation<"terminalSession"> = async
           line.segments.find((held) => offset < held.endIndex) ?? line.segments.at(-1)!;
         return { x: offset - segment.startIndex + 1, y: segment.bufferLineNumber };
       };
-      const links = extractTerminalLinks(line.text)
-        .map((match) => ({
-          range: { start: at(match.start), end: at(Math.max(match.start, match.end - 1)) },
-          text: match.text,
+      const links = terminalLinks(line.text)
+        .map((link) => ({
+          range: { start: at(link.Start), end: at(Math.max(link.Start, link.End - 1)) },
+          text: link.Texts[0]!,
           decorations: { pointerCursor: true, underline: true },
           activate: (event: MouseEvent) => {
-            if (isTerminalLinkActivation(event)) mountOptions?.openLink(match.kind, match.text);
+            if (isTerminalLinkActivation(event)) mountOptions?.openLink(link.Kind, link.Texts);
           },
         }))
         .filter((link) => link.range.start.y <= lineNumber && link.range.end.y >= lineNumber);

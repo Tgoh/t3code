@@ -3,7 +3,8 @@ import {
   summarizeToolGroup,
   type ToolGroupSummaryKind,
   toolGroupSummaryKind,
-  workEntriesViewedImagePaths,
+  type ViewedImage as IViewedImage,
+  workEntriesViewedImages,
   workEntryDisplayIndicatesToolFailure,
 } from "@t3tools/client-runtime/work-log/presentation";
 import {
@@ -35,7 +36,7 @@ import {
 import { ViewedImage } from "./Markdown";
 import OpenThread, { isRowVisible, timelineItem } from "./OpenThread";
 import { runStatus } from "./Shell";
-import { SubagentGroup } from "./SubagentRows";
+import { SubagentList } from "./SubagentRows";
 import ThreadSession from "./ThreadSession";
 import {
   attemptOf,
@@ -78,9 +79,28 @@ const ACTIVITY_RUN_STATUSES = new Set(["preparing", "starting", "running", "wait
 const sameKeys = (left: readonly string[], right: readonly string[]) =>
   left.length === right.length && left.every((key, index) => key === right[index]);
 
+const sameViewedImages = (left: readonly IViewedImage[], right: readonly IViewedImage[]) =>
+  left.length === right.length &&
+  left.every((image, index) => {
+    const other = right[index];
+    return (
+      image.path === other?.path &&
+      image.pending === other.pending &&
+      image.dimensions?.width === other.dimensions?.width &&
+      image.dimensions?.height === other.dimensions?.height
+    );
+  });
+
+const knownSize = (dimensions: IViewedImage["dimensions"]) =>
+  dimensions === undefined ? undefined : { Width: dimensions.width, Height: dimensions.height };
+
 // Each row's facts are a memo of their own that stays equal through text deltas, so the layout
 // re-runs only when a row in this response arrives, starts or settles.
-export function TimelineResponse(props: { ids: readonly string[]; latest: boolean }) {
+export function TimelineResponse(props: {
+  ids: readonly string[];
+  latest: boolean;
+  agentRequests: ReadonlySet<string>;
+}) {
   const thread = OpenThread.use();
   const session = ThreadSession.use();
   const environment = Environment.use();
@@ -149,6 +169,7 @@ export function TimelineResponse(props: { ids: readonly string[]; latest: boolea
       Working: working(),
       Expanded: (key) => session.state.ExpandedRows[key] === true,
       Visibility: environment.toolCallVisibility(),
+      AgentRequests: props.agentRequests,
     }),
   );
   const rows = createMemo(() => new Map(layout().map((row) => [row.Key, row])));
@@ -176,7 +197,7 @@ function LayoutRow(props: { row: () => ILayoutRow | undefined }) {
       </Match>
       <Match when={of("group")}>{(row) => <GroupRow row={row()} />}</Match>
       <Match when={of("subagents")}>
-        {(row) => <SubagentGroup rowKey={row().Key} ids={row().Ids} expanded={row().Expanded} />}
+        {(row) => <SubagentList ids={row().Ids} more={row().More} />}
       </Match>
       <Match when={of("fold")}>{(row) => <FoldRow row={row()} />}</Match>
       <Match when={of("meta")}>{(row) => <MessageMeta id={row().Id} standalone />}</Match>
@@ -196,16 +217,18 @@ function LayoutRow(props: { row: () => ILayoutRow | undefined }) {
 function ViewedImages(props: { ids: readonly string[] }) {
   const thread = OpenThread.use();
   const workspaceRoot = useWorkspaceRoot();
-  const paths = createMemo(
+  const images = createMemo(
     () =>
-      workEntriesViewedImagePaths(
+      workEntriesViewedImages(
         props.ids.flatMap((id) => {
           const item = timelineItem(thread.state, id);
           return item === undefined ? [] : [workLogEntry(item)];
         }),
       ),
-    { equals: sameKeys },
+    { equals: sameViewedImages },
   );
+  const paths = createMemo(() => images().map((image) => image.path), { equals: sameKeys });
+  const viewed = (path: string) => images().find((image) => image.path === path);
   const imageOf = (path: string) => {
     const threadId = thread.state.Thread?.id;
     return threadId === undefined
@@ -227,6 +250,8 @@ function ViewedImages(props: { ids: readonly string[] }) {
                   fragment={image.srcFragment}
                   alt={image.alt}
                   size="strip"
+                  pending={viewed(path)?.pending ?? false}
+                  knownSize={knownSize(viewed(path)?.dimensions)}
                 />
               )}
             </Show>
@@ -272,6 +297,9 @@ function FoldRow(props: { row: IRowOf<"fold"> }) {
         <span>
           <Show when={props.row.Running} fallback={props.row.Label}>
             <RunningLabel />
+          </Show>
+          <Show when={!props.row.Expanded && props.row.Agents > 0}>
+            {` · ${props.row.Agents} active ${props.row.Agents === 1 ? "agent" : "agents"}`}
           </Show>
         </span>
         <Show when={props.row.Expanded} fallback={<ChevronRight />}>

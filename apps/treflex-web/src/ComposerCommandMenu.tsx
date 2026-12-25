@@ -1,3 +1,4 @@
+import { isTriggerAtPromptStart } from "@t3tools/shared/composerTrigger";
 import { useComponentState } from "treflex-solid";
 import { Dynamic } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js";
@@ -57,7 +58,8 @@ export function useComposerMenu(text: () => string, cursor: () => number) {
           catalog.Skills,
           catalog.Driver,
           held.query,
-          held.rangeStart === 0,
+          isTriggerAtPromptStart(text(), held),
+          catalog.ShowSkills,
         );
   });
   return {

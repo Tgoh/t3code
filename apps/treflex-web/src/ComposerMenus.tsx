@@ -44,11 +44,13 @@ import {
   type IPickerModel,
   type ISelectDescriptor,
   type ITraits,
+  keepingModel,
   legacyStartsExpanded,
   modelChangeBlock,
   modelTraits,
   pickerList,
   providerOf,
+  providersKeeping,
   selectValue,
   triggerSuffix,
   withBooleanValue,
@@ -270,7 +272,9 @@ export function ModelPicker() {
   const selection = () => session.effectiveModel();
   const traits = createMemo(() => {
     const held = selection();
-    return held === null ? null : modelTraits(providerOf(providers(), held), held);
+    return held === null
+      ? null
+      : modelTraits(keepingModel(providerOf(providers(), held), held.model), held);
   });
   const suffix = createMemo(() => {
     const held = selection();
@@ -450,10 +454,11 @@ function PickerContent(props: { traits: ITraits | null; onClose: () => void }) {
   const providers = () => environment.state.Replica.Providers;
   const favorites = () => environment.state.Replica.ModelFavorites;
   const selection = () => session.effectiveModel();
+  const offered = () => providersKeeping(providers(), selection());
   const [tab, setTab] = createSignal(
     untrack(() =>
       initialPickerTab({
-        Providers: providers(),
+        Providers: offered(),
         Favorites: favorites(),
         ActiveInstanceId: selection()?.instanceId ?? null,
         Started: session.modelSwitch().Started,
@@ -464,7 +469,7 @@ function PickerContent(props: { traits: ITraits | null; onClose: () => void }) {
     untrack(
       () =>
         new Set(
-          legacyStartsExpanded(providers(), favorites(), selection())
+          legacyStartsExpanded(offered(), favorites(), selection())
             ? [selection()!.instanceId]
             : [],
         ),
@@ -474,7 +479,7 @@ function PickerContent(props: { traits: ITraits | null; onClose: () => void }) {
   const [highlighted, setHighlighted] = createSignal<string | null>(null);
   const list = createMemo(() =>
     pickerList({
-      Providers: providers(),
+      Providers: offered(),
       Favorites: favorites(),
       Tab: tab(),
       Query: query(),

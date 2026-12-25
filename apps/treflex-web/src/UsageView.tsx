@@ -934,6 +934,7 @@ function LimitInstanceSection(props: { instance: ILimitInstance; now: number }) 
           size={16}
           badge={props.instance.Badge}
           surface="var(--background)"
+          placement="overlap"
         />
         {props.instance.Label}
       </h2>

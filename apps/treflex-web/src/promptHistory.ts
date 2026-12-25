@@ -1,4 +1,5 @@
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
+import { trimMessageText } from "@t3tools/shared/model";
 
 import { attribution, type ISentMessage } from "./userMessage";
 
@@ -22,8 +23,9 @@ export interface IPromptHistoryStep {
 
 // Follows recallableComposerPrompt in apps/web/src/components/chat/composerPromptHistory.ts.
 export function recallablePrompt(text: string): string {
-  let prompt = text.trim();
-  if (prompt.startsWith(ULTRATHINK_PREFIX)) prompt = prompt.slice(ULTRATHINK_PREFIX.length).trim();
+  let prompt = trimMessageText(text);
+  if (prompt.startsWith(ULTRATHINK_PREFIX))
+    prompt = trimMessageText(prompt.slice(ULTRATHINK_PREFIX.length));
   if (prompt === ATTACHMENT_ONLY_BOOTSTRAP_PROMPT || prompt.startsWith(PLAN_IMPLEMENTATION_PREFIX))
     return "";
   return prompt;
@@ -32,12 +34,17 @@ export function recallablePrompt(text: string): string {
 // Follows buildComposerPromptHistoryEntries in apps/web/src/components/chat/composerPromptHistory.ts.
 export function promptHistoryEntries(
   messages: ReadonlyArray<ISentMessage & { id: string; role: string; createdAt: string }>,
+  /** Prompts from history pages, oldest first, whose messages the snapshot left out. */
+  older: ReadonlyArray<ISentMessage & { id: string }> = [],
 ): IPromptHistoryEntry[] {
   const entries: IPromptHistoryEntry[] = [];
-  const ordered = [...messages].sort(
-    (left, right) =>
-      left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id),
-  );
+  const ordered = [
+    ...older.map((message) => ({ ...message, role: "user" })),
+    ...[...messages].sort(
+      (left, right) =>
+        left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id),
+    ),
+  ];
   for (const message of ordered) {
     if (message.role !== "user" || attribution(message) !== null) continue;
     const prompt = recallablePrompt(message.text);

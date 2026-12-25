@@ -46,7 +46,7 @@ export function composerScrollKey(
     return editorCanScroll(editor, key.Key === "PageUp") ? null : key.Key;
   }
   if (key.Key === "Home" || key.Key === "End") {
-    if (!key.Ctrl) return null;
+    if (!key.Ctrl) return editor.Text === "" ? key.Key : null;
     return jumpsFromCaret(key.Key, editor) ? key.Key : null;
   }
   return null;

@@ -175,12 +175,16 @@ export function composerRequiresModifier(
  * alternate send during a turn, as stock's `shortcutForContext` moves it there.
  */
 export function enterSends(
-  event: Pick<KeyboardEvent, "key" | "shiftKey" | "isComposing" | "metaKey" | "ctrlKey">,
+  event: Pick<
+    KeyboardEvent,
+    "key" | "shiftKey" | "isComposing" | "metaKey" | "ctrlKey" | "keyCode" | "repeat"
+  >,
   coarsePointer: boolean,
   requiresModifier = false,
   running = false,
 ): boolean {
-  if (event.key !== "Enter" || event.isComposing) return false;
+  if (event.key !== "Enter" || event.isComposing || event.keyCode === 229 || event.repeat)
+    return false;
   const modifier = event.metaKey || event.ctrlKey;
   if (requiresModifier) return modifier && (!event.shiftKey || running);
   if (event.shiftKey) return false;

@@ -10,6 +10,8 @@ export interface ITypedText {
   /** Pasted text, which a long paste folds into an attachment as it would in the prompt. */
   Paste: boolean;
   Bypass: boolean;
+  /** The clipboard of a paste, whose files the composer attaches. */
+  Data?: DataTransfer;
 }
 
 /** Appends text to the composer on screen and focuses it, and says whether one took it. */
