@@ -41,6 +41,9 @@ import {
   respondRequestImpl,
   answerSecretImpl,
   answerLinkImpl,
+  answerFeedbackImpl,
+  answerHandoffImpl,
+  handoffOptionsImpl,
   rewindImpl,
   searchEntriesImpl,
   searchThreadsImpl,
@@ -125,6 +128,9 @@ runtime.registerImplementation(stopThreadImpl);
 runtime.registerImplementation(respondRequestImpl);
 runtime.registerImplementation(answerSecretImpl);
 runtime.registerImplementation(answerLinkImpl);
+runtime.registerImplementation(answerFeedbackImpl);
+runtime.registerImplementation(answerHandoffImpl);
+runtime.registerImplementation(handoffOptionsImpl);
 runtime.registerImplementation(rewindImpl);
 runtime.registerImplementation(forkThreadImpl);
 runtime.registerImplementation(mergeBackImpl);

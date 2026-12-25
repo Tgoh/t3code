@@ -14,23 +14,71 @@ import {
   secretRequestPrivacyNote,
   secretRequestReasonParts,
 } from "@t3tools/client-runtime/secret-request";
-import { AuthMcpClientAccess, ThreadId, TurnItemId } from "@t3tools/contracts";
-import { useInFlight } from "treflex-solid";
+import {
+  feedbackCardPreview,
+  feedbackConversationHint,
+  feedbackPreviewFields,
+  feedbackRequestDisplay,
+  feedbackTraceLines,
+  feedbackTraceSummary,
+} from "@t3tools/client-runtime/feedback-request";
+import { handoffRequestDisplay } from "@t3tools/client-runtime/handoff-request";
+import {
+  type AgentFeedbackPreview,
+  AuthMcpClientAccess,
+  ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts";
+import { useComponentState, useInFlight } from "treflex-solid";
 import { Dynamic, type JSX } from "@solidjs/web";
-import { type Component, createSignal, createUniqueId, flush, For, Show, untrack } from "solid-js";
+import {
+  type Component,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  flush,
+  For,
+  Match,
+  onSettled,
+  Show,
+  Switch,
+  untrack,
+} from "solid-js";
 
 import { RUNTIME_MODE_CONFIG } from "./ComposerMenus";
-import { ArrowUpRight, Check, Eye, EyeOff, Link, Lock, Minus, ShieldCheck, X } from "./icons";
+import {
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  Eye,
+  EyeOff,
+  Link,
+  Lock,
+  MessageSquare,
+  Minus,
+  MonitorUp,
+  ShieldCheck,
+  X,
+} from "./icons";
+import type { IHandoffAnswer } from "./Infrastructure/commandEffects";
 import type { IWireTurnItem } from "./Infrastructure/wire";
 import ItemRequest, {
+  answerFeedback,
+  answerHandoff,
   answerLink,
   answerSecret,
+  handoffChoice,
+  type IHandoffTargets,
   type IItemRequest,
   type ISecretReply,
+  loadHandoffTargets,
+  NO_HANDOFF_TARGETS,
 } from "./ItemRequest";
 import OpenThread from "./OpenThread";
 import { Alert, AlertDescription, AlertTitle } from "./ui/Alert";
 import { Button } from "./ui/Button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./ui/Collapsible";
+import { Switch as UiSwitch } from "./ui/Switch";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/Select";
 import { Input } from "./ui/Input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "./ui/InputGroup";
@@ -41,6 +89,8 @@ import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } fro
 type IVisibility = "local" | "inherited" | "synthetic";
 type SecretRequestItem = Extract<IWireTurnItem, { type: "secret_request" }>;
 type LinkRequestItem = Extract<IWireTurnItem, { type: "link_request" }>;
+type FeedbackRequestItem = Extract<IWireTurnItem, { type: "feedback_request" }>;
+type HandoffRequestItem = Extract<IWireTurnItem, { type: "handoff_request" }>;
 
 const CARD = "flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4";
 const ERROR = "text-xs text-destructive";
@@ -80,24 +130,355 @@ const asSecretAsk = (item: SecretRequestItem) => ({
   threadId: ThreadId.make(item.threadId),
 });
 
-/** A secret or link card in the timeline, by its turn item. */
+/** A card an agent asked for in the timeline, by its turn item. */
 export function ItemRequestRow(props: { id: string; item: IWireTurnItem }) {
   const thread = OpenThread.use();
   const visibility = (): IVisibility => thread.state.Rows[props.id]?.visibility ?? "local";
   const entity = () => thread.state.ItemRequests[props.id];
+  const of = <T extends IWireTurnItem["type"]>(type: T) =>
+    props.item.type === type ? (props.item as Extract<IWireTurnItem, { type: T }>) : null;
+  return (
+    <Switch>
+      <Match when={of("secret_request")}>
+        {(item) => <SecretCard item={item()} visibility={visibility()} entity={entity()} />}
+      </Match>
+      <Match when={of("link_request")}>
+        {(item) => <LinkCard item={item()} visibility={visibility()} entity={entity()} />}
+      </Match>
+      <Match when={of("feedback_request")}>
+        {(item) => <FeedbackCard item={item()} visibility={visibility()} entity={entity()} />}
+      </Match>
+      <Match when={of("handoff_request")}>
+        {(item) => <HandoffCard item={item()} visibility={visibility()} entity={entity()} />}
+      </Match>
+    </Switch>
+  );
+}
+
+const ASK_CARD = "flex min-w-0 flex-col rounded-xl border border-border/60 bg-card p-1";
+const ASK_HEADER = "flex min-h-9 min-w-0 items-center gap-2 px-2.5 pb-1";
+const ASK_TITLE = "m-0 min-w-0 flex-1 text-sm font-medium text-foreground";
+const ASK_BODY =
+  "flex min-w-0 flex-col gap-2.5 rounded-lg border border-border bg-background px-2.5 pt-2 pb-2.5";
+const ASK_NOTE = "m-0 min-w-0 px-1 text-xs text-muted-foreground";
+const ASK_ERROR = "m-0 px-1 text-xs text-destructive";
+const ASK_ACTIONS = "flex flex-wrap items-center justify-end gap-1";
+
+const outcomeLabel = (shown: { kind: "pending" } | { label: string }) =>
+  "label" in shown ? shown.label : "";
+
+const FEEDBACK_TITLE = "Feedback for the T3 team";
+
+// Follows FeedbackRequestCard in apps/web/src/components/chat/FeedbackRequestCard.tsx.
+function FeedbackCard(props: {
+  item: FeedbackRequestItem;
+  visibility: IVisibility;
+  entity: IItemRequest | undefined;
+}) {
+  const display = () => feedbackRequestDisplay(props.item, props.visibility);
+  const pending = () => (display().kind === "pending" ? props.entity : undefined);
+  const [open, setOpen] = createSignal(false);
   return (
     <Show
-      when={props.item.type === "secret_request" ? props.item : null}
+      when={pending()}
       fallback={
-        <Show when={props.item.type === "link_request" ? props.item : null}>
-          {(item) => <LinkCard item={item()} visibility={visibility()} entity={entity()} />}
-        </Show>
+        <Collapsible open={open()} onOpenChange={setOpen} data-item-type={props.item.type}>
+          <CollapsibleTrigger class="flex min-h-6 w-full min-w-0 items-center gap-1.5 border-0 bg-transparent p-0.5 text-start text-[14px] leading-6 text-secondary-label">
+            <span class="inline-flex size-6 flex-none items-center justify-center text-muted-foreground [&_svg]:size-3.5">
+              <Dynamic
+                component={(() => {
+                  const shown = display();
+                  if (shown.kind !== "answered") return Lock;
+                  return shown.outcome === "sent" ? Check : Minus;
+                })()}
+              />
+            </span>
+            <span class="min-w-0 flex-1 truncate">
+              {FEEDBACK_TITLE} · {outcomeLabel(display())}
+            </span>
+            <ChevronDown class="size-3.5 flex-none text-muted-foreground" aria-hidden="true" />
+          </CollapsibleTrigger>
+          <CollapsiblePanel>
+            <div class="pt-2 pb-1 pl-5">
+              <FeedbackPreview preview={props.item.preview} />
+            </div>
+          </CollapsiblePanel>
+        </Collapsible>
       }
     >
-      {(item) => <SecretCard item={item()} visibility={visibility()} entity={entity()} />}
+      {(entity) => <PendingFeedback state={entity()} item={props.item} />}
     </Show>
   );
 }
+
+const PendingFeedback = ItemRequest.provider<{ item: FeedbackRequestItem }>((props) => {
+  const thread = OpenThread.use();
+  const request = ItemRequest.use();
+  const busy = useInFlight([answerFeedback], () => request.state);
+  const [includeConversation, setIncludeConversation] = createSignal(false);
+  const send = (reply: "send" | "decline") =>
+    void request.answerFeedback(
+      thread.state.EnvironmentId,
+      thread.state.ThreadId,
+      reply,
+      includeConversation(),
+    );
+  return (
+    <section data-item-type={props.item.type} aria-label={FEEDBACK_TITLE} class={ASK_CARD}>
+      <div class={ASK_HEADER}>
+        <MessageSquare aria-hidden="true" class="size-4 shrink-0 text-muted-foreground" />
+        <h3 class={ASK_TITLE}>Send this report to the T3 team?</h3>
+      </div>
+      <div class={ASK_BODY}>
+        <p class={ASK_NOTE}>
+          This is everything that leaves your machine. Nothing is sent unless you press Send.
+        </p>
+        <Show when={props.item.conversationTrace}>
+          {(trace) => (
+            <label class="flex min-w-0 items-center justify-between gap-3 px-1">
+              <span class="flex min-w-0 flex-col">
+                <span class="text-sm text-foreground">Include the conversation</span>
+                <span class="text-xs text-muted-foreground">
+                  {feedbackConversationHint(trace())}
+                </span>
+              </span>
+              <UiSwitch
+                size="sm"
+                checked={includeConversation()}
+                onCheckedChange={setIncludeConversation}
+                disabled={busy()}
+              />
+            </label>
+          )}
+        </Show>
+        <div class="px-1">
+          <FeedbackPreview preview={feedbackCardPreview(props.item, includeConversation())} />
+        </div>
+        <Show when={request.itemAnswerError()}>
+          {(error) => (
+            <p role="alert" class={ASK_ERROR}>
+              {error()}
+            </p>
+          )}
+        </Show>
+        <div class={ASK_ACTIONS}>
+          <Button type="button" disabled={busy()} onClick={() => send("send")}>
+            Send
+          </Button>
+          <Button
+            type="button"
+            variant="ghost-muted"
+            disabled={busy()}
+            onClick={() => send("decline")}
+          >
+            Don't send
+          </Button>
+        </div>
+      </div>
+    </section>
+  );
+});
+
+function FeedbackPreview(props: { preview: AgentFeedbackPreview }) {
+  const [open, setOpen] = createSignal(false);
+  return (
+    <div class="flex min-w-0 flex-col gap-2">
+      <dl class="m-0 grid min-w-0 grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+        <For each={feedbackPreviewFields(props.preview)}>
+          {(field) => (
+            <div class="contents">
+              <dt class="text-muted-foreground">{field.label}</dt>
+              <dd class="m-0 min-w-0 wrap-anywhere text-foreground">{field.value}</dd>
+            </div>
+          )}
+        </For>
+      </dl>
+      <Show when={props.preview.trace}>
+        {(trace) => (
+          <Collapsible open={open()} onOpenChange={setOpen}>
+            <CollapsibleTrigger class="flex items-center gap-1 border-0 bg-transparent p-0 text-xs text-muted-foreground hover:text-foreground">
+              <ChevronDown class="size-3.5" aria-hidden="true" />
+              {feedbackTraceSummary(trace())}
+            </CollapsibleTrigger>
+            <CollapsiblePanel>
+              <ol class="m-0 mt-2 flex max-h-80 min-w-0 list-none flex-col gap-1 overflow-y-auto p-0 font-mono text-xs">
+                <For each={feedbackTraceLines(trace())}>
+                  {(entry) => (
+                    <li class="min-w-0">
+                      <span class="text-muted-foreground">{entry.line}</span>
+                      <Show when={entry.text}>
+                        {(text) => (
+                          <p class="mt-0.5 mb-1 whitespace-pre-wrap wrap-anywhere text-foreground">
+                            {text()}
+                          </p>
+                        )}
+                      </Show>
+                    </li>
+                  )}
+                </For>
+              </ol>
+            </CollapsiblePanel>
+          </Collapsible>
+        )}
+      </Show>
+    </div>
+  );
+}
+
+const HANDOFF_TITLE = "Move this thread";
+
+// Follows HandoffRequestCard in apps/web/src/components/chat/HandoffRequestCard.tsx.
+function HandoffCard(props: {
+  item: HandoffRequestItem;
+  visibility: IVisibility;
+  entity: IItemRequest | undefined;
+}) {
+  const display = () => handoffRequestDisplay(props.item, props.visibility);
+  const pending = () => (display().kind === "pending" ? props.entity : undefined);
+  return (
+    <Show
+      when={pending()}
+      fallback={
+        <OutcomeRow
+          type={props.item.type}
+          icon={(() => {
+            const shown = display();
+            if (shown.kind !== "answered") return Lock;
+            return shown.accepted ? Check : Minus;
+          })()}
+          label={`${HANDOFF_TITLE} · ${outcomeLabel(display())}`}
+        />
+      }
+    >
+      {(entity) => <PendingHandoff state={entity()} item={props.item} />}
+    </Show>
+  );
+}
+
+const PendingHandoff = ItemRequest.provider<{ item: HandoffRequestItem }>((props) => {
+  const thread = OpenThread.use();
+  const request = ItemRequest.use();
+  const busy = useInFlight([answerHandoff], () => request.state);
+  const targets = useComponentState<IHandoffTargets>(() => ({ ...NO_HANDOFF_TARGETS }));
+  onSettled(() => {
+    void targets.dispatch(loadHandoffTargets, thread.state.EnvironmentId, thread.state.ThreadId);
+  });
+  const [picked, setPicked] = createSignal<string | null>(null);
+  const [pickedProject, setPickedProject] = createSignal<{
+    EnvironmentId: string;
+    ProjectId: string;
+  } | null>(null);
+  const choice = createMemo(() =>
+    handoffChoice(targets.state.Options, props.item, picked(), pickedProject()),
+  );
+  const answer = (reply: IHandoffAnswer) =>
+    void request.answerHandoff(thread.state.EnvironmentId, thread.state.ThreadId, reply);
+  const error = () => request.itemAnswerError() ?? targets.state.Error;
+  return (
+    <section data-item-type={props.item.type} aria-label={HANDOFF_TITLE} class={ASK_CARD}>
+      <div class={ASK_HEADER}>
+        <MonitorUp aria-hidden="true" class="size-4 shrink-0 text-muted-foreground" />
+        <h3 class={ASK_TITLE}>Move this thread to another machine?</h3>
+      </div>
+      <div class={ASK_BODY}>
+        <p class={ASK_NOTE}>
+          It moves with its conversation and its code, uncommitted changes included. This copy
+          becomes read-only.
+        </p>
+        <Select
+          value={choice().Target?.environmentId ?? null}
+          disabled={busy() || targets.state.Options.length === 0}
+          onValueChange={setPicked}
+        >
+          <SelectTrigger size="sm" aria-label="Machine to continue on">
+            <SelectValue
+              placeholder={
+                !targets.state.Loaded && targets.state.Error === null
+                  ? "Asking linked machines…"
+                  : "Choose a machine"
+              }
+            >
+              {choice().Target?.label}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectPopup alignItemWithTrigger={false}>
+            <For each={targets.state.Options}>
+              {(option) => {
+                const available = () => option.reason === null || option.projectSelectionRequired;
+                return (
+                  <SelectItem value={option.environmentId} disabled={!available()}>
+                    {available() ? option.label : `${option.label}: ${option.reason}`}
+                  </SelectItem>
+                );
+              }}
+            </For>
+          </SelectPopup>
+        </Select>
+        <Show when={choice().NeedsProject && choice().Choices.length > 0}>
+          <Select
+            value={choice().Project?.id ?? null}
+            disabled={busy()}
+            onValueChange={(projectId) => {
+              const target = choice().Target;
+              if (target !== null)
+                setPickedProject({ EnvironmentId: target.environmentId, ProjectId: projectId });
+            }}
+          >
+            <SelectTrigger size="sm" aria-label="Choose a project">
+              <SelectValue placeholder="Choose a project">{choice().Project?.title}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup alignItemWithTrigger={false}>
+              <For each={choice().Choices}>
+                {(project) => (
+                  <SelectItem value={project.id}>
+                    {project.title} · {project.workspaceRoot}
+                  </SelectItem>
+                )}
+              </For>
+            </SelectPopup>
+          </Select>
+        </Show>
+        <Show when={choice().NeedsProject && choice().Choices.length === 0}>
+          <p class={ASK_NOTE}>
+            {choice().Target?.reason ?? "No project is available on this machine."}
+          </p>
+        </Show>
+        <Show when={error()}>
+          {(message) => (
+            <p role="alert" class={ASK_ERROR}>
+              {message()}
+            </p>
+          )}
+        </Show>
+        <div class={ASK_ACTIONS}>
+          <Button
+            type="button"
+            disabled={busy() || !choice().CanMove}
+            onClick={() => {
+              const target = choice().Target;
+              if (target !== null && choice().CanMove)
+                answer({
+                  Kind: "move",
+                  EnvironmentId: target.environmentId,
+                  ProjectId: choice().ProjectId,
+                });
+            }}
+          >
+            Move
+          </Button>
+          <Button
+            type="button"
+            variant="ghost-muted"
+            disabled={busy()}
+            onClick={() => answer({ Kind: "decline" })}
+          >
+            Not now
+          </Button>
+        </div>
+      </div>
+    </section>
+  );
+});
 
 // Follows SecretRequestCard in apps/web/src/components/chat/SecretRequestCard.tsx.
 function SecretCard(props: {

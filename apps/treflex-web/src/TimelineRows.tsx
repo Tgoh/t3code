@@ -1349,6 +1349,8 @@ function rowKind(item: IWireTurnItem): string | null {
       return item.type;
     case "secret_request":
     case "link_request":
+    case "feedback_request":
+    case "handoff_request":
       return "asked";
     default:
       return "work";

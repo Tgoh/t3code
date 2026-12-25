@@ -1,4 +1,5 @@
 import type {
+  AgentFeedbackAnswerInput,
   AssetResource,
   ModelCapabilities,
   PeerLinkRequestAnswerInput,
@@ -6,6 +7,7 @@ import type {
   SecretRequestAnswerInput,
   ServerProviderSkill,
   ServerProviderSlashCommand,
+  ThreadHandoffOption,
 } from "@t3tools/contracts";
 import type { EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
 import { defineEffect, generateGuid, type IActionGenerator, type IEffect } from "treflex";
@@ -505,6 +507,47 @@ interface ILinkAnswerEffect extends IEffect, ILinkAnswer {
 export const answerLinkEffect = defineEffect<ILinkAnswerEffect, void>("answerLink", {
   redact: true,
 });
+
+export interface IFeedbackAnswer {
+  EnvironmentId: string;
+  Input: AgentFeedbackAnswerInput;
+}
+
+interface IFeedbackAnswerEffect extends IEffect, IFeedbackAnswer {
+  Type: "answerFeedback";
+}
+
+export const answerFeedbackEffect = defineEffect<IFeedbackAnswerEffect, void>("answerFeedback");
+
+interface IHandoffOptionsEffect extends IEffect {
+  Type: "handoffOptions";
+  EnvironmentId: string;
+  ThreadId: string;
+}
+
+export interface IHandoffOptions {
+  Options: ThreadHandoffOption[];
+  /** The thread has no project, so a machine to link needs none either. */
+  Scratch: boolean;
+}
+
+export const handoffOptionsEffect = defineEffect<IHandoffOptionsEffect, IHandoffOptions>(
+  "handoffOptions",
+);
+
+export type IHandoffAnswer =
+  | { Kind: "move"; EnvironmentId: string; ProjectId: string | null }
+  | { Kind: "decline" };
+
+interface IHandoffAnswerEffect extends IEffect {
+  Type: "answerHandoff";
+  EnvironmentId: string;
+  ThreadId: string;
+  ItemId: string;
+  Answer: IHandoffAnswer;
+}
+
+export const answerHandoffEffect = defineEffect<IHandoffAnswerEffect, void>("answerHandoff");
 
 export function* withCommandId<R>(
   run: (commandId: string) => IActionGenerator<R>,

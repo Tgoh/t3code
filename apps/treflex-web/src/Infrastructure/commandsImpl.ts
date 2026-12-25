@@ -34,6 +34,7 @@ import {
   updateThreadMetadata,
   visitThread,
 } from "@t3tools/client-runtime/operations";
+import { feedbackRequestFailureMessage } from "@t3tools/client-runtime/feedback-request";
 import { linkRequestFailureMessage } from "@t3tools/client-runtime/link-request";
 import { isAtomCommandOutcomeUnknown } from "@t3tools/client-runtime/state/runtime";
 // oxlint-disable-next-line t3code/no-rpc-permission-bypass -- this client has no atom command boundary (issues.md, "the command path assumes atoms"); the server authorizes a link answer
@@ -68,8 +69,11 @@ import { AsyncResult } from "effect/reactivity";
 import { implementation } from "treflex";
 
 import {
+  answerFeedbackEffect,
+  answerHandoffEffect,
   answerLinkEffect,
   answerSecretEffect,
+  handoffOptionsEffect,
   assetTextEffect,
   assetUrlEffect,
   browseFoldersEffect,
@@ -159,6 +163,46 @@ export const answerLinkImpl = implementation(answerLinkEffect, (input) =>
     linkRequestFailureMessage,
   ),
 );
+
+const allowAll = { authorize: () => Effect.void };
+
+export const answerFeedbackImpl = implementation(answerFeedbackEffect, (input) =>
+  answerPrivately(
+    input.EnvironmentId,
+    requestGuarded(WS_METHODS.agentFeedbackAnswerRequest, input.Input).pipe(
+      Effect.provideService(RpcPermissionGuard, allowAll),
+    ),
+    feedbackRequestFailureMessage,
+  ),
+);
+
+export const handoffOptionsImpl = implementation(handoffOptionsEffect, async (input, action) => {
+  const result = await inEnvironment(
+    input.EnvironmentId,
+    request(WS_METHODS.threadHandoffOptions, { threadId: ThreadId.make(input.ThreadId) }),
+    action?.signal,
+  );
+  return { Options: [...result.options], Scratch: result.scratch === true };
+});
+
+export const answerHandoffImpl = implementation(answerHandoffEffect, async (input) => {
+  const target = {
+    threadId: ThreadId.make(input.ThreadId),
+    turnItemId: TurnItemId.make(input.ItemId),
+  };
+  const answer = input.Answer;
+  await inEnvironment(
+    input.EnvironmentId,
+    (answer.Kind === "move"
+      ? requestGuarded(WS_METHODS.threadHandoffStart, {
+          ...target,
+          environmentId: EnvironmentId.make(answer.EnvironmentId),
+          ...(answer.ProjectId === null ? {} : { projectId: ProjectId.make(answer.ProjectId) }),
+        }).pipe(Effect.asVoid)
+      : requestGuarded(WS_METHODS.threadHandoffCancel, target).pipe(Effect.asVoid)
+    ).pipe(Effect.provideService(RpcPermissionGuard, allowAll)),
+  );
+});
 
 export const startTurnImpl = implementation(startTurnEffect, async (input) => {
   const modelSelection = input.ModelSelection as never;
