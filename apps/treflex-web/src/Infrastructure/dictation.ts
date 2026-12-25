@@ -12,8 +12,10 @@ import {
   type VoiceTranscriptionOptions,
   type PreparedVoiceTranscription,
   type VoiceStreamingSession,
+  speechModelDownloadErrorDetail,
 } from "@t3tools/client-runtime/voice-input";
 import {
+  EnvironmentInternalError,
   EnvironmentSpeechModels,
   EnvironmentSpeechStatus,
   SPEECH_STREAM_PATH,
@@ -21,6 +23,7 @@ import {
   type SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
 import { effectiveSpeechLanguage, encodeSpeechPcmRequest } from "@t3tools/shared/speech";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { defineEffect, type IEffect, implementation, type IResourceImplementation } from "treflex";
 
@@ -101,15 +104,63 @@ export const voiceStatusImpl = implementation(
 async function voiceJson<T>(path: string, init: RequestInit): Promise<T> {
   const response = await serverFetch(path, { ...init, redirect: "error" });
   if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as { message?: unknown } | null;
     throw serverFailure(
-      typeof body?.message === "string" && body.message.trim() !== ""
-        ? body.message
-        : `Voice request failed with HTTP ${response.status}.`,
+      voiceFailureMessage(response.status, await response.json().catch(() => null)),
     );
   }
   return (await response.json()) as T;
 }
+
+interface IVoicePrewarmEffect extends IEffect {
+  Type: "voicePrewarm";
+}
+
+export const voicePrewarmEffect = defineEffect<IVoicePrewarmEffect, void>("voicePrewarm");
+
+const PREWARM_INTERVAL_MS = 2 * 60_000;
+
+/**
+ * Follows prewarmEnvironmentSpeech in packages/client-runtime/src/voice-input/environment.ts:
+ * loads the model at most once per interval, and tries again sooner after a load that failed.
+ */
+export function voicePrewarmer(
+  fetchFrom: (path: string, init?: RequestInit) => Promise<Response>,
+  now: () => number,
+) {
+  let startedAt: number | null = null;
+  const prepare = async () => {
+    const response = await fetchFrom("/api/voice/status", { redirect: "error" });
+    if (!response.ok) return false;
+    const status = decodeStatus(await response.json());
+    // An exclusive preparation would reject a recording started while the model loads.
+    if (!status.supported || status.supportsConcurrentPreparation !== true) return true;
+    if (status.modelUnloadTimeout === "immediately" || status.state === "missing-model")
+      return false;
+    const prepared = await fetchFrom("/api/voice/models/prepare", {
+      method: "POST",
+      redirect: "error",
+    });
+    return prepared.ok;
+  };
+  return async () => {
+    const attempt = now();
+    if (startedAt !== null && attempt - startedAt < PREWARM_INTERVAL_MS) return;
+    startedAt = attempt;
+    const settled = await prepare().catch(() => false);
+    if (!settled && startedAt === attempt) startedAt = null;
+  };
+}
+
+export const voicePrewarmImpl = implementation(
+  voicePrewarmEffect,
+  voicePrewarmer(serverFetch, () => performance.now()),
+);
+
+const decodeInternalError = Schema.decodeUnknownOption(EnvironmentInternalError);
+
+export const voiceFailureMessage = (status: number, body: unknown) =>
+  speechModelDownloadErrorDetail(Option.getOrUndefined(decodeInternalError(body))) ??
+  `Voice request failed with HTTP ${status}.`;
 
 export type IVoiceModel = Wire<EnvironmentSpeechModels["models"][number]>;
 

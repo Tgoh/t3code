@@ -4,8 +4,10 @@ import { resolveSpeechVocabulary } from "@t3tools/shared/speech";
 import {
   type IActionGenerator,
   type IEntity,
+  type IOpenGenerator,
   type ISelectorGenerator,
   isEnded,
+  leading,
   open,
   openResource,
   parallelSettled,
@@ -24,6 +26,7 @@ import {
   type IDictationMessage,
   type IVoiceModel,
   voiceModelsEffect,
+  voicePrewarmEffect,
   voiceStatusEffect,
 } from "./Infrastructure/dictation";
 import { clockNowEffect, type IVoiceDestination } from "./Infrastructure/preferences";
@@ -193,6 +196,14 @@ export function* startDictation(draft: IEnvironment, threadId: string, text: IDi
     ...options,
   });
 }
+
+// Follows prewarm in apps/web/src/speech/useEnvironmentSpeechInput.ts.
+export function* prewarmDictation(draft: IEnvironment): IOpenGenerator {
+  if (draft.Local.Preferences.VoiceDestination !== "server") return;
+  if ((yield* recordingMark(draft.Local.Dictation)).Phase !== "idle") return;
+  yield* open(voicePrewarmEffect());
+}
+leading(prewarmDictation);
 
 function* stillPreparing(draft: IDictation, threadId: string): IActionGenerator<boolean> {
   const state = yield* recordingMark(draft);

@@ -61,6 +61,7 @@ import {
   dictation,
   voiceModelCommandImpl,
   voiceModelsImpl,
+  voicePrewarmImpl,
   voiceStatusImpl,
 } from "./Infrastructure/dictation";
 import { environmentInfoImpl } from "./Infrastructure/environmentInfoImpl";
@@ -176,6 +177,7 @@ runtime.registerResourceType("serverConfigStream", serverConfigStream, {
 runtime.registerResourceType("terminalSession", terminalSession);
 runtime.registerResourceType("dictation", dictation);
 runtime.registerImplementation(voiceStatusImpl);
+runtime.registerImplementation(voicePrewarmImpl);
 runtime.registerImplementation(voiceModelsImpl);
 runtime.registerImplementation(voiceModelCommandImpl);
 runtime.registerImplementation(delayImpl);

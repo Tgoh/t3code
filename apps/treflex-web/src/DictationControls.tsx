@@ -60,7 +60,9 @@ export function MicButton(props: {
   disabled: boolean;
   onStart: () => void;
 }) {
+  const environment = Environment.use();
   const label = () => `Start voice input${props.shortcut ? ` (${props.shortcut})` : ""}`;
+  const prewarm = () => void environment.prewarmDictation();
   return (
     <Button
       variant="ghost"
@@ -68,6 +70,8 @@ export function MicButton(props: {
       aria-label="Start voice input"
       data-tip={label()}
       disabled={props.disabled}
+      onPointerEnter={prewarm}
+      onFocus={prewarm}
       onPointerDown={keepFocus}
       onMouseDown={keepFocus}
       onClick={() => props.onStart()}

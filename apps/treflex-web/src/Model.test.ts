@@ -73,6 +73,7 @@ import {
   editDictation,
   type IRecording,
   MISSING_MODEL,
+  prewarmDictation,
   recording,
   sendAfterDictation,
   setVoiceDestination,
@@ -8065,6 +8066,17 @@ describe("dictation", () => {
       ["start", expect.anything()],
       ["edit", THREAD_ID],
     ]);
+  });
+
+  it("prepares the destination's model from an idle mic only", async () => {
+    let prewarms = 0;
+    const { server, phase } = await dictating(READY, { voicePrewarm: () => void prewarms++ });
+    await server.runtime.dispatch(prewarmDictation, server.envId());
+    expect(prewarms).toBe(1);
+    await server.runtime.dispatch(startDictation, server.envId(), THREAD_ID, EMPTY);
+    await phase("recording");
+    await server.runtime.dispatch(prewarmDictation, server.envId());
+    expect(prewarms).toBe(1);
   });
 
   it("a missing model points to Voice settings instead of recording", async () => {

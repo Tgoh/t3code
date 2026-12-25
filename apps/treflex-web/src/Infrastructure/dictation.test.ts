@@ -10,7 +10,93 @@ import {
   type IDictationHooks,
   type IDictationMessage,
   type IDictationRequest,
+  voiceFailureMessage,
+  voicePrewarmer,
 } from "./dictation";
+
+describe("prewarm", () => {
+  const READY = {
+    supported: true,
+    state: "ready",
+    modelId: "parakeet",
+    model: "Parakeet",
+    size: 1,
+    supportsStreaming: false,
+    supportsTranslation: false,
+    supportsConcurrentPreparation: true,
+    acceleration: "auto",
+    benchmarkTier: "cpu",
+    modelUnloadTimeout: "min_5",
+    gpuDevices: [],
+  };
+
+  function server(status: object, prepareOk = true) {
+    const paths: string[] = [];
+    const fetch = async (path: string) => {
+      paths.push(path);
+      return path === "/api/voice/status"
+        ? Response.json(status)
+        : new Response(null, { status: prepareOk ? 204 : 500 });
+    };
+    return { paths, prewarm: voicePrewarmer(fetch, () => now), statusOnly: ["/api/voice/status"] };
+  }
+  let now = 0;
+
+  it("loads the model once per two minutes", async () => {
+    now = 0;
+    const held = server(READY);
+    await held.prewarm();
+    await held.prewarm();
+    expect(held.paths).toEqual(["/api/voice/status", "/api/voice/models/prepare"]);
+    now = 2 * 60_000;
+    await held.prewarm();
+    expect(held.paths).toHaveLength(4);
+  });
+
+  it("leaves a model alone when loading it would block a recording or it unloads at once", async () => {
+    for (const status of [
+      { ...READY, supportsConcurrentPreparation: false },
+      { supported: false, reason: "No model." },
+      { ...READY, modelUnloadTimeout: "immediately" },
+      { ...READY, state: "missing-model" },
+    ]) {
+      const held = server(status);
+      await held.prewarm();
+      expect(held.paths).toEqual(held.statusOnly);
+    }
+  });
+
+  it("tries again at the next hover after a model that could not load", async () => {
+    now = 0;
+    for (const held of [server({ ...READY, state: "missing-model" }), server(READY, false)]) {
+      await held.prewarm();
+      const before = held.paths.length;
+      await held.prewarm();
+      expect(held.paths.length).toBeGreaterThan(before);
+    }
+  });
+});
+
+describe("voice request failures", () => {
+  const internal = (detail?: string) => ({
+    _tag: "EnvironmentInternalError",
+    code: "internal_error",
+    reason: "internal_error",
+    traceId: "trace",
+    ...(detail === undefined ? {} : { detail }),
+  });
+
+  it("shows the reason the server gives for a failed download", () => {
+    expect(voiceFailureMessage(500, internal("Not enough disk space for the model."))).toBe(
+      "Not enough disk space for the model.",
+    );
+  });
+
+  it("falls back to the status when the server gives no reason", () => {
+    expect(voiceFailureMessage(500, internal("  "))).toBe("Voice request failed with HTTP 500.");
+    expect(voiceFailureMessage(502, null)).toBe("Voice request failed with HTTP 502.");
+  });
+});
 
 function rig(transcribe: (uri: string) => Promise<string>) {
   const messages: IDictationMessage[] = [];

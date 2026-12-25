@@ -138,6 +138,7 @@ import {
   getDefaultDictation,
   type IDictation,
   openDictation,
+  prewarmDictation,
   refuseTranscript,
   setVoiceDestination,
   startDictation,
@@ -1358,6 +1359,7 @@ export default createEntityFeature<IEnvironment>("Environment")(
     showMoreSettled,
     setAppearanceMode,
     startDictation,
+    prewarmDictation,
     setVoiceDestination,
   },
   {
