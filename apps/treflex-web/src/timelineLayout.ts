@@ -871,6 +871,7 @@ export function layoutResponse(input: IResponseInput): ILayoutRow[] {
   }
   const rows: ILayoutRow[] = [];
   const rowRuns: IRowRun[] = [];
+  let lastCompaction: IEntryFacts | null = null;
   let subagents: {
     Index: number;
     Ids: string[];
@@ -1000,11 +1001,24 @@ export function layoutResponse(input: IResponseInput): ILayoutRow[] {
       continue;
     }
     if (entry.Compaction) {
-      push(
-        { Kind: "compaction", Key: entry.Id, Id: entry.Id, Age: resumeAges.get(entry.Id) ?? null },
-        entry.RunId,
-        "work",
-      );
+      const row: ILayoutRow = {
+        Kind: "compaction",
+        Key: entry.Id,
+        Id: entry.Id,
+        Age: resumeAges.get(entry.Id) ?? null,
+      };
+      // Follows lastCompactionRunId in deriveMessagesTimelineRows: a retry replaces its run's
+      // compaction just before it, unless that one failed.
+      if (
+        rows.at(-1)?.Kind === "compaction" &&
+        lastCompaction !== null &&
+        !lastCompaction.Failed &&
+        lastCompaction.RunId === entry.RunId
+      ) {
+        rows[rows.length - 1] = row;
+        rowRuns[rowRuns.length - 1] = { RunId: entry.RunId, Trail: "work" };
+      } else push(row, entry.RunId, "work");
+      lastCompaction = entry;
       continue;
     }
     if (entry.Standalone || (entry.RunId !== null && itemized.has(entry.RunId))) {

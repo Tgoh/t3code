@@ -454,6 +454,21 @@ describe("a compaction", () => {
     ]);
   });
 
+  it("replaces a compaction with the next one in its run, unless the first failed", () => {
+    const retry = item("compaction", "k2", 2, { beforeTokenCount: 64_800, afterTokenCount: 1 });
+    expect(shape(layout([compactPrompt, compaction, retry]))).toEqual(["compaction k2"]);
+    const failed = item("compaction", "k", 1, { status: "failed", summary: "Too large" });
+    expect(shape(layout([compactPrompt, failed, retry]))).toEqual([
+      "compaction k",
+      "compaction k2",
+    ]);
+    const otherRun = { ...retry, runId: "run-2" } as IWireTurnItem;
+    expect(shape(layout([compactPrompt, compaction, otherRun]))).toEqual([
+      "compaction k",
+      "compaction k2",
+    ]);
+  });
+
   it("drops the stop notice of a compaction that ran, whose divider says it stopped", () => {
     const stopped = item("run_interrupt_result", "i", 2, { message: "Stopped" });
     expect(shape(layout([compactPrompt, compaction, stopped]))).toEqual(["compaction k"]);
