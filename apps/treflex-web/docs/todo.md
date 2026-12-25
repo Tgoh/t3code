@@ -135,38 +135,6 @@ Medium. Touches `Markdown.tsx`, `markdownTokens.ts`, `sanitize.ts`, `fileLinks.t
 - **Terminal links** (`@t3tools/terminal-ghostty/links`, `ThreadTerminalDrawer.tsx` `validateTerminalLink`; row `terminalLinks.ts`): import the module in place of the copy. It adds spaced paths, route folders, `file://` with a line, `(3,7)` positions, and the hostname and home arguments for `openLink`. Its matches overlap, so dedupe them and ideally validate before opening.
 - **Terminal tab and pane clicks** (`ThreadTerminalDrawer.tsx` tab row `onClick`, `TerminalSplitPanes` `onPointerDownCapture`; row `TerminalPanel.tsx`): a click on a tab's padding activates it. A pane activates on capture; check first whether xterm swallows the bubbling event.
 
-### Composer, send and rewind
-
-Large. Touches `ThreadSession.ts`, `Composer.tsx`, `TurnStatus.tsx` (`QueuedRow`), `rewind.ts`, `compaction.ts`, `promptHistory.ts`, `composerMenu.ts`, `ComposerCommandMenu.tsx`, `composerFocusRedirect.ts`, `composerScroll.ts`, `viewport.ts` (`enterSends`), `App.tsx` (paste to focus), `Infrastructure/commandsImpl.ts` (`startTurnImpl`).
-
-- **Rewind rules** (`packages/client-runtime/src/state/threadCheckpoints.ts` `findRevertCheckpoint`, `apps/web/src/components/ChatView.logic.ts` `deriveAvailableRevertTurnCounts`, `findProviderHandoffAtRewindBoundary` in contracts; row `rewind.ts`):
-  - any checkpoint that isn't stale is rewindable, `error` included;
-  - a `conversationOnly` checkpoint with no `appRunOrdinal` matches by `ordinalWithinScope`;
-  - available counts become a map by run, adding the run before an inline provider handoff;
-  - `rewindOutcome` accepts a fresh root provider thread whose first run follows the target.
-- **Edit from here with parent history paged out** (`ChatView.logic.ts` `hasThreadStartCheckpoint`; row `rewind.ts` `threadStartAvailable`): with more history to load, the thread start still counts when a `fork` item targeting this thread is visible.
-- **keptProviderTurns** (`packages/client-runtime/src/state/contextWindow.ts` `keptProviderTurns`, exported; row `compaction.ts` `compactBeforeSendTokens`): drops provider turns of rolled-back runs, so after a rewind the compact offer stops counting discarded context.
-- **Context token rounding** (`apps/web/src/lib/contextWindow.ts` `formatContextWindowTokens`; row `compaction.ts` `formatContextTokens`): rounds half steps the same way every time.
-- **Fork doesn't steal the view** (`apps/web/src/components/chat/useTimelineRewind.ts` `onForkFromRun`; row `ThreadSession.ts` `forkFromRun`): switches to the fork only if the source is still selected, after waiting for the fork's shell.
-- **Wait for a session on send** (`packages/client-runtime/src/operations/commands.ts` `startThreadTurn` `waitForSession`, `onSent`; row `ThreadSession.ts` `send`): a send during a reconnect waits up to 15s for a session instead of failing, and the draft is kept until the message leaves.
-- **First-line indentation** (`packages/shared/src/model.ts` `trimMessageText`; row `ThreadSession.ts` `send`, `promptHistory.ts`): trims only leading blank lines and trailing space, so a multi-line message keeps its first line's indent. The queued edit text in `TurnStatus.tsx` too.
-- **Send now and steer rules** (`packages/client-runtime/src/state/threadWorkflows.ts` `startsOwnTurn`, `stopBlocksPromotion`, `threadCanSteer`, `composerDispatch.ts` `resolveComposerDispatchMode`, `QueuedRunsControl.tsx` `canSendRun`; row `ThreadSession.ts` `queueAction`, `Composer.tsx` `SendButton`):
-  - a run with `outputSchema` starts its own turn, so it can't steer;
-  - after Stop, only a slash command can be promoted;
-  - a send forces Queue when the session can't steer, a stop was requested, or compaction blocks steering.
-- **Follow-ups queue between turns** (`ChatView.logic.ts` `planComposerTurn`; row `ThreadSession.ts` `send`): a `queued` runtime counts as connecting, so a queue-default send waits behind it. Check what the server does with `auto` here first.
-- **Stop click guard** (`ComposerPrimaryActions.tsx` `useStopPhase` `STOP_LANDED_CLICK_GUARD_MS`; row `ThreadSession.ts` `stoppingRun`): for 500 ms after a clicked Stop lands, clicks on the button that replaces it are swallowed.
-- **Recall loads older prompts** (`ChatView.tsx` `createPromptHistoryReader`, `composerCommandKey.ts`; row `promptHistory.ts`): ArrowUp past the oldest loaded prompt loads one earlier history page per press.
-- **Slash menu rules** (`useComposerMenuItems.ts`, `ChatComposer.tsx` `isTriggerAtPromptStart`, `packages/client-runtime/src/providerSkills.ts`; row `composerMenu.ts`): provider commands are offered after leading whitespace. The show-skills setting also hides Claude's skill commands. `dedupeSlashMenuItems` keeps a command whose name a skill shares.
-- **Type and paste to focus** (`composerFocusRedirect.ts`, `usePasteToFocusComposer.ts` `shouldPasteToFocusComposer`; row `composerFocusRedirect.ts`):
-  - keyCode 229 is ignored, and a single supplementary letter is accepted;
-  - media controls and context menus count as controls;
-  - Shift+key matches in `aria-keyshortcuts`;
-  - digits are left alone while a question card shows options;
-  - pasted files go to a blurred composer.
-- **Home and End in an empty composer** (`pageScrollController.ts` `getTimelinePageScrollKey`; row `composerScroll.ts`): plain Home and End scroll the timeline to its ends.
-- **Enter key guard** (`apps/web/src/composer-logic.ts` `composerSubmissionIntentForKey`; row `viewport.ts` `enterSends`): ignores keyCode 229 and key repeat.
-
 ### Models and new threads
 
 Medium. Touches `modelOptions.ts`, `newThreadDefaults.ts`, `ThreadSession.ts` (`chooseModel`, `modelDisplay`), `Environment.ts` (`newThreadSession`, `addFolder`), `ProjectClone.tsx`.
@@ -273,7 +241,7 @@ Large. Touches `ItemRequestViews.tsx`, `ItemRequest.ts`, `RequestViews.tsx`, `Ru
 
 ### Attachments, dictation and media
 
-Medium. Touches `attachmentIntake.ts`, `Infrastructure/composerFiles.ts`, `Infrastructure/imagePreparation.ts`, `Environment.ts` (`FileAttachmentLimit`), `Composer.tsx` (upload percent, dictation keys), `Dictation.ts`, `Infrastructure/dictation.ts`, `Infrastructure/speech/`, `VoiceModels.ts`. The `Composer.tsx` ports go after Composer, send and rewind.
+Medium. Touches `attachmentIntake.ts`, `Infrastructure/composerFiles.ts`, `Infrastructure/imagePreparation.ts`, `Environment.ts` (`FileAttachmentLimit`), `Composer.tsx` (upload percent, dictation keys), `Dictation.ts`, `Infrastructure/dictation.ts`, `Infrastructure/speech/`, `VoiceModels.ts`.
 
 - **2 GB direct uploads** (`composerAttachmentFiles.ts` `environmentFileUploadLimit`, `packages/client-runtime/src/state/attachments.ts` `directFileAttachmentUploadBytes`, `uploadTooLargeMessage`, `packages/client-runtime/src/connection/routes.ts` `isDirectUploadConnection`, `attachmentUploadQueue.ts` `uploadBytes`; row `composerFiles.ts` uploads, `postFile`): a direct LAN or Tailscale connection allows 2 GB, with a message that says so. The upload times out on a stall, not after a fixed 5 minutes.
 - **Image MIME inference** (`composerAttachmentFiles.ts` `composerImageMimeTypeOverride`, `@t3tools/shared/image` `imageMimeType`, `GENERIC_MIME_TYPES`; row `attachmentIntake.ts`): `image/jpg` and `.jfif` are images, more generic types are inferred, and `notes.constructor` isn't an image.
