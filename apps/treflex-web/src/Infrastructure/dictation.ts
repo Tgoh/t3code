@@ -3,6 +3,7 @@ import {
   throwIfVoiceTranscriptionAborted,
   VoiceInputController,
   voiceInputBlocksSubmission,
+  type VoiceInputFailure,
   type VoiceInputPhase,
   type VoiceInputState,
   type VoiceRecorder,
@@ -11,8 +12,10 @@ import {
   type VoiceTranscriptionOptions,
   type PreparedVoiceTranscription,
   type VoiceStreamingSession,
+  speechModelDownloadErrorDetail,
 } from "@t3tools/client-runtime/voice-input";
 import {
+  EnvironmentInternalError,
   EnvironmentSpeechModels,
   EnvironmentSpeechStatus,
   SPEECH_STREAM_PATH,
@@ -20,6 +23,7 @@ import {
   type SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
 import { effectiveSpeechLanguage, encodeSpeechPcmRequest } from "@t3tools/shared/speech";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { defineEffect, type IEffect, implementation, type IResourceImplementation } from "treflex";
 
@@ -65,6 +69,8 @@ declare module "treflex" {
       Message: IDictationMessage;
       Methods: {
         start(request: IDictationRequest): void;
+        /** The recording thread's draft as edited while recording. */
+        edit(threadId: string, draft: IDictationDraft): void;
         stop(): void;
         cancel(): void;
       };
@@ -98,15 +104,63 @@ export const voiceStatusImpl = implementation(
 async function voiceJson<T>(path: string, init: RequestInit): Promise<T> {
   const response = await serverFetch(path, { ...init, redirect: "error" });
   if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as { message?: unknown } | null;
     throw serverFailure(
-      typeof body?.message === "string" && body.message.trim() !== ""
-        ? body.message
-        : `Voice request failed with HTTP ${response.status}.`,
+      voiceFailureMessage(response.status, await response.json().catch(() => null)),
     );
   }
   return (await response.json()) as T;
 }
+
+interface IVoicePrewarmEffect extends IEffect {
+  Type: "voicePrewarm";
+}
+
+export const voicePrewarmEffect = defineEffect<IVoicePrewarmEffect, void>("voicePrewarm");
+
+const PREWARM_INTERVAL_MS = 2 * 60_000;
+
+/**
+ * Follows prewarmEnvironmentSpeech in packages/client-runtime/src/voice-input/environment.ts:
+ * loads the model at most once per interval, and tries again sooner after a load that failed.
+ */
+export function voicePrewarmer(
+  fetchFrom: (path: string, init?: RequestInit) => Promise<Response>,
+  now: () => number,
+) {
+  let startedAt: number | null = null;
+  const prepare = async () => {
+    const response = await fetchFrom("/api/voice/status", { redirect: "error" });
+    if (!response.ok) return false;
+    const status = decodeStatus(await response.json());
+    // An exclusive preparation would reject a recording started while the model loads.
+    if (!status.supported || status.supportsConcurrentPreparation !== true) return true;
+    if (status.modelUnloadTimeout === "immediately" || status.state === "missing-model")
+      return false;
+    const prepared = await fetchFrom("/api/voice/models/prepare", {
+      method: "POST",
+      redirect: "error",
+    });
+    return prepared.ok;
+  };
+  return async () => {
+    const attempt = now();
+    if (startedAt !== null && attempt - startedAt < PREWARM_INTERVAL_MS) return;
+    startedAt = attempt;
+    const settled = await prepare().catch(() => false);
+    if (!settled && startedAt === attempt) startedAt = null;
+  };
+}
+
+export const voicePrewarmImpl = implementation(
+  voicePrewarmEffect,
+  voicePrewarmer(serverFetch, () => performance.now()),
+);
+
+const decodeInternalError = Schema.decodeUnknownOption(EnvironmentInternalError);
+
+export const voiceFailureMessage = (status: number, body: unknown) =>
+  speechModelDownloadErrorDetail(Option.getOrUndefined(decodeInternalError(body))) ??
+  `Voice request failed with HTTP ${status}.`;
 
 export type IVoiceModel = Wire<EnvironmentSpeechModels["models"][number]>;
 
@@ -162,7 +216,7 @@ export interface IDictationHooks {
   request(): IDictationRequest | null;
   onLevel(level: number): void;
   onText(text: SpeechStreamText): void;
-  onError(message: string): void;
+  onError(failure: VoiceInputFailure): void;
 }
 
 export interface IDictationPlatform {
@@ -197,8 +251,8 @@ export function createDictation(
     onText: (text) => {
       if (!disposed) publish({ preview: text });
     },
-    onError: (message) => {
-      if (!disposed) void controller.interruptRecording({ message });
+    onError: (failure) => {
+      if (!disposed) void controller.interruptRecording(failure);
     },
   });
   controller = new VoiceInputController({
@@ -209,7 +263,7 @@ export function createDictation(
     configureRecording: async () => undefined,
     releaseRecording: async () => platform.cancelRecording(),
     deleteRecording: platform.deleteRecording,
-    // Recording freezes the composer, so the draft read at the end is the one read at the start.
+    // The composer stays editable while recording and reports each edit, so this is the live draft.
     readDraft: () =>
       request === null
         ? null
@@ -257,6 +311,9 @@ export function createDictation(
       request = next;
       publish({ level: 0, preview: null });
       return controller.start();
+    },
+    edit(threadId: string, draft: IDictationDraft) {
+      if (request?.ThreadId === threadId) request = { ...request, Draft: draft };
     },
     stop: () => controller.stop(),
     cancel: () => controller.cancel(),
@@ -340,6 +397,9 @@ async function speechStreamUrl(signal: AbortSignal) {
 async function prepareTranscription(
   hooks: IDictationHooks,
   options: VoiceTranscriptionOptions,
+  canStream: () => boolean,
+  /** Settles once audio flows, or once it never will; `canStream` tells which. */
+  recording: Promise<void>,
 ): Promise<PreparedVoiceTranscription & { streaming?: IFeedingStream }> {
   const request = hooks.request();
   if (request === null)
@@ -374,10 +434,18 @@ async function prepareTranscription(
       : language;
   const transcribe = (uri: string, transcription: VoiceTranscriptionOptions) =>
     transcribeRecording(uri, recordingOptions, transcription);
-  if (status.supportsStreaming ? !nativeStreaming : !status.supportsBufferedStreaming)
-    return { locale, transcribe };
+  const batch = { locale, transcribe };
+  if (
+    !canStream() ||
+    (status.supportsStreaming ? !nativeStreaming : !status.supportsBufferedStreaming)
+  )
+    return batch;
+  // The environment closes a stream that hears nothing for 15 seconds, and the browser's
+  // microphone prompt can stay open longer than that.
+  await recording;
+  if (!canStream()) return batch;
   const url = await speechStreamUrl(options.signal);
-  throwIfVoiceTranscriptionAborted(options.signal);
+  if (!canStream()) return batch;
   return {
     locale,
     transcribe,
@@ -387,12 +455,20 @@ async function prepareTranscription(
       options: recordingOptions,
       signal: options.signal,
       onText: hooks.onText,
-      onError: (error) => hooks.onError(error.message),
+      onError: (error) => hooks.onError({ message: error.message }),
     }),
   };
 }
 
 type IFeedingStream = VoiceStreamingSession & { readonly feed: (pcm: Float32Array) => void };
+
+/** A track can mute for a moment (a device renegotiating) and recover with the take intact. */
+const MUTE_GRACE_MS = 1_000;
+
+const MICROPHONE_FAILED: VoiceInputFailure = {
+  message: "Microphone processing failed.",
+  code: "microphone-failed",
+};
 
 // Follows createBrowserPcmCapture in apps/web/src/speech/browserPcmCapture.ts.
 export function browserDictationPlatform(hooks: IDictationHooks): IDictationPlatform {
@@ -402,12 +478,17 @@ export function browserDictationPlatform(hooks: IDictationHooks): IDictationPlat
   let audioContext: AudioContext | undefined;
   let worklet: AudioWorkletNode | undefined;
   let signal: AbortSignal | undefined;
+  let stopAcceptingAudio: (() => void) | undefined;
   let feed: ((pcm: Float32Array) => void) | undefined;
+  let recordingStarted: (() => void) | undefined;
+  let muteTimeout: ReturnType<typeof setTimeout> | undefined;
   let stopped:
     | { readonly resolve: () => void; readonly reject: (error: Error) => void }
     | undefined;
 
   const cleanupCapture = () => {
+    clearTimeout(muteTimeout);
+    muteTimeout = undefined;
     worklet?.disconnect();
     worklet?.port.close();
     worklet = undefined;
@@ -418,7 +499,11 @@ export function browserDictationPlatform(hooks: IDictationHooks): IDictationPlat
     stopped?.resolve();
     stopped = undefined;
     chunks = [];
+    stopAcceptingAudio?.();
+    stopAcceptingAudio = undefined;
     feed = undefined;
+    recordingStarted?.();
+    recordingStarted = undefined;
     hooks.onLevel(0);
   };
 
@@ -450,6 +535,30 @@ export function browserDictationPlatform(hooks: IDictationHooks): IDictationPlat
       });
       stream = captured;
       try {
+        const onTrackSilenced = () => {
+          clearTimeout(muteTimeout);
+          muteTimeout = undefined;
+          if (captureSignal.aborted) return;
+          hooks.onError({
+            message: "The microphone disconnected.",
+            code: "microphone-disconnected",
+          });
+        };
+        const onTrackMuted = () => {
+          muteTimeout ??= setTimeout(onTrackSilenced, MUTE_GRACE_MS);
+        };
+        for (const track of captured.getTracks()) {
+          track.addEventListener("ended", onTrackSilenced, { once: true });
+          // A muted track stays live but delivers only silence.
+          track.addEventListener("mute", onTrackMuted);
+          track.addEventListener("unmute", () => {
+            clearTimeout(muteTimeout);
+            muteTimeout = undefined;
+          });
+          // No event fires for a state the track already had when the stream arrived.
+          if (track.readyState === "ended") onTrackSilenced();
+          else if (track.muted) onTrackMuted();
+        }
         const context = new AudioContext();
         audioContext = context;
         await context.audioWorklet.addModule(workletUrl);
@@ -472,18 +581,21 @@ export function browserDictationPlatform(hooks: IDictationHooks): IDictationPlat
           else chunks.push(data);
         };
         node.onprocessorerror = () => {
-          stopped?.reject(new Error("Microphone processing failed."));
-          hooks.onError("Microphone processing failed.");
+          stopped?.reject(new Error(MICROPHONE_FAILED.message));
+          hooks.onError(MICROPHONE_FAILED);
         };
-        for (const track of captured.getTracks())
-          track.addEventListener("ended", () => hooks.onError("The microphone disconnected."), {
-            once: true,
-          });
         context.createMediaStreamSource(captured).connect(node);
         // The processor emits silence, keeping the graph active without microphone playback.
         node.connect(context.destination);
         await resumeContext(context);
         captureSignal.throwIfAborted();
+        // Registered after resume so only a context that later leaves "running" is reported;
+        // the identity check skips the "closed" change from our own cleanup.
+        context.addEventListener("statechange", () => {
+          if (audioContext !== context || context.state === "running") return;
+          stopped?.reject(new Error(MICROPHONE_FAILED.message));
+          hooks.onError(MICROPHONE_FAILED);
+        });
       } catch (error) {
         cleanupCapture();
         throw error;
@@ -492,6 +604,8 @@ export function browserDictationPlatform(hooks: IDictationHooks): IDictationPlat
     record: () => {
       // oxlint-disable-next-line unicorn/require-post-message-target-origin -- AudioWorklet MessagePorts do not accept a target origin
       worklet?.port.postMessage("start");
+      recordingStarted?.();
+      recordingStarted = undefined;
     },
     stop: async () => {
       if (!worklet) return;
@@ -530,12 +644,58 @@ export function browserDictationPlatform(hooks: IDictationHooks): IDictationPlat
       if (recordingUri === uri) recordingUri = null;
     },
     transcriber: {
+      // Returns at once, so the microphone prompt opens while the destination is still read.
       prepare: async (options) => {
-        const prepared = await prepareTranscription(hooks, options);
-        options.signal.throwIfAborted();
         signal = options.signal;
-        feed = prepared.streaming?.feed;
-        return prepared;
+        let acceptingAudio = true;
+        stopAcceptingAudio = () => {
+          acceptingAudio = false;
+        };
+        const canStream = () => acceptingAudio && !options.signal.aborted;
+        let started!: () => void;
+        const recording = new Promise<void>((resolve) => {
+          started = resolve;
+        });
+        recordingStarted = started;
+        options.signal.addEventListener("abort", started, { once: true });
+        let streaming: VoiceStreamingSession | undefined;
+        let destination: PreparedVoiceTranscription | undefined;
+        const pending = prepareTranscription(hooks, options, canStream, recording)
+          .then((prepared) => {
+            options.signal.throwIfAborted();
+            destination = prepared;
+            if (canStream() && prepared.streaming) {
+              streaming = prepared.streaming;
+              feed = prepared.streaming.feed;
+              for (const chunk of chunks) feed(chunk);
+              chunks = [];
+            }
+            return prepared;
+          })
+          .catch((cause: unknown) => {
+            const error = new VoiceTranscriptionError({
+              code: "preparation-failed",
+              message: isVoiceTranscriptionError(cause)
+                ? cause.message
+                : "Could not prepare voice transcription.",
+              cause,
+            });
+            if (canStream()) hooks.onError({ message: error.message });
+            throw error;
+          });
+        void pending.catch(() => {});
+        return {
+          get locale() {
+            return destination?.locale ?? "auto";
+          },
+          get streaming() {
+            return streaming;
+          },
+          async transcribe(uri, transcriptionOptions) {
+            const prepared = await pending;
+            return prepared.transcribe(uri, transcriptionOptions);
+          },
+        };
       },
     },
   };
@@ -555,6 +715,7 @@ export const dictation: IResourceImplementation<"dictation"> = (_params, r) => {
   const session = createDictation(browserDictationPlatform, (message) => void r.emit(message));
   r.methods({
     start: (_ctx, request) => void session.start(request),
+    edit: (_ctx, threadId, draft) => session.edit(threadId, draft),
     stop: () => void session.stop(),
     cancel: () => session.cancel(),
   });

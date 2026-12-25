@@ -24,6 +24,7 @@ export function CommandPaletteContent(props: {
   footerActionLabel?: string | null;
   footerTrailing?: JSX.Element;
   showBackHint: boolean;
+  escapeLabel?: string;
   children: JSX.Element;
 }) {
   return (
@@ -66,7 +67,7 @@ export function CommandPaletteContent(props: {
           </Show>
           <KbdGroup>
             <Kbd>Esc</Kbd>
-            <span>Close</span>
+            <span>{props.escapeLabel ?? "Close"}</span>
           </KbdGroup>
         </div>
         {props.footerTrailing}

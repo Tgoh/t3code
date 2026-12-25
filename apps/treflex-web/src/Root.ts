@@ -48,6 +48,7 @@ export function* load(draft: IRoot): IActionGenerator {
     info.EnvironmentId,
     info.Label,
     info.FileAttachmentLimit,
+    info.UploadRoute,
     info.Hostname,
     info.Session,
   );

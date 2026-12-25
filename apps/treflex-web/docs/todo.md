@@ -21,8 +21,10 @@ From a pass over `issues.md` for gaps Tam hits in daily use. Each item names its
 - **Settings treflex ignores.** Of Tam's picks (2026-11-23), Rich text composer, Render math, Effort display, the two screen reader settings and Project grouping stay unwired for now.
 - **Changed-files card: virtualize past 250 rows,** as stock's `ChangedFilesTree` does (`VIRTUALIZE_AFTER_ROWS`). Left for now: the server sends at most 200 files per folder, so the card passes 250 rows only with Expand all on a deep tree or several repositories, and a virtual list inside the timeline's `column-reverse` scroller has to keep the scroll anchoring right, which needs Tam's phone to check.
 - **Phone: the send button misbehaves near the caret.** On the iPhone (2026-11-23), a tap on the send button sometimes does nothing when the text cursor is close to it, likely iOS's caret and selection handles taking the tap. It's rare; Tam will send a screenshot next time (2026-11-24). Start from that, or reproduce it on the phone, compare stock's phone composer layout, and if the button is the problem, move it or give it room on phone only.
+- **Notifications hidden by a filter change** (`apps/web/src/components/ThreadNotificationCoordinator.tsx` `closeHiddenPending`): a notification already showing closes when the project filter later hides its thread. Left out of the Notifications port.
 - **Picking a diff scope logs `REACTIVE_WRITE_IN_OWNED_SCOPE`** from `ui/roving.ts`: a menu item's cleanup writes a signal while the keyed diff panel remounts. The scope still changes. Found in the Git and diffs port (2026-12-26); it predates it.
 - **Work-row icons and the shell command frame differ from stock.** Treflex shows a wrench where stock shows eye and search icons, and stock frames a shell command with `$` and an exit badge. Found in the Timeline port (2026-12-26).
+- **Dictation: a keystroke as the transcript lands is refused** (low priority, rare). A key typed between the voice controller committing a transcript and `applyTranscript` in `ThreadSession.ts` changes the draft, so the transcript gets `refuseTranscript`'s stale-draft error instead of being rebased onto the new text. Stock rebases it in `resolveTranscriptCommit` (`packages/client-runtime/src/voice-input/controller.ts`), which `controller.ts` exports but the package's `./voice-input` entry doesn't: add it to `voice-input/index.ts` upstream, or copy it. Found in the Attachments port (2026-12-26).
 - **Paradigm review leftovers.** The fixes merged (2026-11-24); what stays open is in `issues.md` under "Review: treflex paradigms after Solid 2": `viewport.ts` `enterPanel` still waits a microtask, since its elements have no component to wait in with `onSettled`, and `repairRestore` in `Root.ts` has no caller until something snapshots.
 - **A reusable bottom-anchored scroller.** After the phone scroll work merges and has had a week or so on Tam's iPhone (Tam agreed, 2026-11-24). Extract the timeline's scrolling from `ThreadView.tsx` into a self-contained module inside this app, with a clean API. It covers:
   - the `column-reverse` anchoring;
@@ -37,22 +39,6 @@ From a pass over `issues.md` for gaps Tam hits in daily use. Each item names its
 ## Stock ports left from the 2026-12-23 sync
 
 Stock behaviour changes between `3b3f8808f4` and `main` that the copied logic still lacks. Each group is one thread; groups run in parallel unless one names another it waits for. Each port gives the stock source, then the `stock-logic.md` row it lands in, then the behaviour. Treflex paths are under `apps/treflex-web/src`. Where stock's function is exported from a package, import it rather than copy it.
-
-### Notifications and inbox
-
-Medium. Touches `threadNotifications.ts`, `Infrastructure/notifications.ts`, `Shell.ts` (`notifyChanges`), `inbox.ts`, `sidebarLayout.ts`, `Activity.ts`, `Infrastructure/clientActivityImpl.ts`, `Settings.ts`, `SettingsView.tsx` (Thread notifications row).
-
-- **Only when needed** (`apps/web/src/components/ThreadNotificationCoordinator.tsx` `present`, `packages/client-runtime/src/state/threadAlertKinds.ts`, the `notificationsOnlyWhenNeeded` client setting; row `Settings.ts` `chooseNotificationMode`): a switch, disabled while notifications are off, that keeps finished turns silent and sends only approvals, questions and failures. In-app toasts are unchanged.
-- **Notification fixes** (`ThreadNotificationCoordinator.tsx` `closeVisitedPending`, `notificationSequence`, `inProjectScope`; row `threadNotifications.ts`):
-  - a notification closes when its thread is visited on another client;
-  - on Windows each notification gets its own tag, since a reused tag stops a second notification's click from firing;
-  - threads outside the sidebar's project filter don't notify.
-- **Inbox return times** (`packages/client-runtime/src/state/threadInbox.ts` `createInboxReturnTracker`, `sortInboxThreadsByReturn`, `inboxActiveOrder`; row `inbox.ts`, `sidebarLayout.ts` `byReturn`):
-  - the return time is the run's `completedAt`, so the order survives a reload;
-  - an end seen while the thread kept working isn't stale;
-  - a changed `activeOrderAt` drops the observed return;
-  - Active honours another client's `activeOrderKey` drag order.
-- **Activity on reconnect** (`apps/web/src/lib/backgroundActivityReporter.ts` `syncStateWatchers`, `handleOnline`, `scheduleRetry`; row `Activity.ts`): reports as soon as an environment connects on a new generation, instead of up to 75s later. Also retries once after 2s while visible, skips an unchanged report within 15s, and re-asserts after a superseded one.
 
 ### Timeline and lineage
 
@@ -76,60 +62,9 @@ Medium. Touches `ItemRequestViews.tsx` (`HandoffCard`) and `ItemRequest.ts` (`ha
 
 - **Move card's other machines and projects** (`HandoffRequestCard.tsx`, `apps/web/src/state/threadHandoff.ts`, `createThreadHandoffEnvironmentAtoms` in `packages/client-runtime/src/state/peerLinks.ts`; row `ItemRequestViews.tsx` `HandoffCard`): offer connected machines that aren't linked yet, linking them first; offer the target's projects this client knows from its own connection there, and adding the project to that machine. Needs stock's thread move and linkable-machine list, and a connection to more than one environment.
 
-### Attachments, dictation and media
-
-Medium. Touches `attachmentIntake.ts`, `Infrastructure/composerFiles.ts`, `Infrastructure/imagePreparation.ts`, `Environment.ts` (`FileAttachmentLimit`), `Composer.tsx` (upload percent, dictation keys), `Dictation.ts`, `Infrastructure/dictation.ts`, `Infrastructure/speech/`, `VoiceModels.ts`.
-
-- **2 GB direct uploads** (`composerAttachmentFiles.ts` `environmentFileUploadLimit`, `packages/client-runtime/src/state/attachments.ts` `directFileAttachmentUploadBytes`, `uploadTooLargeMessage`, `packages/client-runtime/src/connection/routes.ts` `isDirectUploadConnection`, `attachmentUploadQueue.ts` `uploadBytes`; row `composerFiles.ts` uploads, `postFile`): a direct LAN or Tailscale connection allows 2 GB, with a message that says so. The upload times out on a stall, not after a fixed 5 minutes.
-- **Image MIME inference** (`composerAttachmentFiles.ts` `composerImageMimeTypeOverride`, `@t3tools/shared/image` `imageMimeType`, `GENERIC_MIME_TYPES`; row `attachmentIntake.ts`): `image/jpg` and `.jfif` are images, more generic types are inferred, and `notes.constructor` isn't an image.
-- **Byte-compare duplicates** (`composerAttachmentFiles.ts` `composerFilesHaveSameBytes`, `useComposerAttachmentIntake.ts` `keepDistinctFiles`; row `attachmentIntake.ts` `attachmentKey`): a file matching one held by name, type and size is dropped only when its bytes match.
-- **Paste and drop decisions** (`composerAttachmentFiles.ts` `shouldHandleComposerAttachmentPaste`, `clipboardHtmlImageContent`, `clipboardImageNotReady`, `workspaceFileDrop.ts` `splitTransferredFiles`; row `attachmentIntake.ts`):
-  - text that only names the pasted files attaches them;
-  - a copied message with text and an image pastes the text and attaches the image;
-  - an image that hasn't arrived from another device yet reports an error.
-- **Image preparation** (`apps/web/src/lib/imageCompression.ts` `isDecodableImage`, `fileNameForMimeType`; row `Infrastructure/imagePreparation.ts`): a small image is decoded before it is accepted, and a renamed file's name is capped without splitting a surrogate pair.
-- **Spaces-only names** (`useComposerAttachmentIntake.ts`; row `composerFiles.ts`): become "file" or "image".
-- **Upload percent** (`packages/client-runtime/src/uploadProgress.ts` `wholeUploadPercent`; row `composerFiles.ts` upload status).
-- **PCM resampler** (`apps/web/src/speech/pcmResampler.ts`; row `Infrastructure/speech/`): rates below 16 kHz interpolate up instead of throwing, downsampling filters at each output's position, and passthrough clamps to ±1.
-- **Dictation stream timing** (`pcmWorklet.ts`, `browserVoiceInput.ts` and `browserPcmCapture.ts` `recording`; row `Infrastructure/speech/`, `Infrastructure/dictation.ts`): 100 ms chunks, and the stream opens only once audio flows, so live dictation survives the microphone prompt.
-- **Muted microphone** (`browserPcmCapture.ts`; row `Infrastructure/dictation.ts`): a track muted at start or while the worklet loads, or a stopped AudioContext, raises `microphone-disconnected`.
-- **Prewarm** (`packages/client-runtime/src/voice-input/environment.ts` `prewarmEnvironmentSpeech`, `useEnvironmentSpeechInput.ts` `prewarm`; row `Dictation.ts`): hovering or pressing the mic prepares the model when the server can.
-- **Escape guards** (`apps/web/src/speech/useDictationShortcut.ts`; row `Composer.tsx` dictation keys): Escape leaves dictation alone while an input method composes or a dialog, menu, drawer or find bar is open.
-- **Composer editable while dictating** (`voiceInputSession.ts`, `useEnvironmentSpeechInput.ts`, `packages/client-runtime/src/voice-input/controller.ts`; row `Dictation.ts`): typing stays allowed, and the transcript lands relative to the live draft.
-- **Download error reason** (`voice-input/environment.ts` `speechModelDownloadErrorDetail`, `isSpeechModelBusyError`; row `VoiceModels.ts`): shows the server's detail; check whether `serverError(…).message` already does.
-
-### Keybindings and commands
-
-Medium. Touches `keybindings.ts`, `index.tsx`, `App.tsx` (`runCommand`, `resolve`), `CommandPalette.tsx`, `paletteRanking.ts`, `keybindingRows.ts`, `SettingsView.tsx` (Keybindings page), `keybindingsWarning.ts`, `Environment.ts` (`Server/Config` receiver).
-
-- **Shortcut matcher** (`apps/web/src/keybindings.ts` `resolveShortcutCommand`, `matchShortcutCommand`, `packages/shared/src/keyboardLayout.ts` `trackKeyboardLayout`, `getKeyboardLayoutMap`; row `keybindings.ts`):
-  - exact keys match before the dotted-I fallback;
-  - the live layout map feeds the matcher, which needs `trackKeyboardLayout` started in `index.tsx`;
-  - candidates rank by typed symbol, then shifted bracket, then rule index, so Ctrl+Shift+[ on JIS goes back.
-
-  `TerminalPanel.tsx` `passKey` gets the same fixes.
-
-- **Adjacent thread wrap** (`apps/web/src/components/Sidebar.logic.ts` `resolveAdjacentThreadId`; row `keybindings.ts` `adjacentThread`): wraps at both ends, and a thread not in the list starts from the first or last row.
-- **`chat.new` in the filtered project** (`apps/web/src/shortcuts/chatRouteCommands.ts` `resolveScopedNewThreadProjectRef`; row `App.tsx` shortcut dispatch): with the sidebar filtered to one project, the shortcut starts a thread there instead of opening the picker.
-- **Context flags** (`chatRouteCommands.ts` `draftThreadRoute`, `rightPanelOpen`; row `App.tsx` shortcut dispatch): user rules can match them.
-- **Settle and pin ignore key repeat** (`apps/web/src/components/chat/useThreadLifecycle.tsx` `thread.settle`, `thread.pin`; row `Environment.ts` `toggleSettleOpenThread`).
-- **Labels from rule context** (`keybindings.ts` `shortcutContextForCommand`; row `keybindings.ts`): a command bound only under a focus context still gets a label.
-- **Palette Escape steps back** (`apps/web/src/components/CommandPalette.tsx` `submenuEscapeRef`, `escapeLabel`; row `CommandPalette.tsx`): Escape in a submenu returns to its parent, and the footer reads "Back".
-- **Palette Backspace guard** (`CommandPalette.tsx` `onKeyDown`; row `CommandPalette.tsx`): a held or modified Backspace doesn't leave the submenu.
-- **Palette match ranking** (`apps/web/src/components/CommandPalette.logic.ts` `filterCommandPaletteGroups`, `CommandPaletteThreadItems.tsx` `canLead`, `leadFor`; row `paletteRanking.ts`):
-  - exact-phrase message matches get an "In messages" group between whole-name and weaker matches;
-  - whole-name matches get their own groups, which secondary rows such as the open thread never join;
-  - the thread limit grows by the secondary rows and phrase matches;
-  - the leading message match sits above project-only matches.
-- **Keybindings page rows** (`apps/web/src/components/settings/KeybindingsSettings.logic.ts` `KEYBINDING_GROUPS`, `COMMAND_LABELS`, `keybindings.ts` `formatShortcutKeyParts`; row `keybindingRows.ts`):
-  - Back and Forward group under Navigation;
-  - stock's labels for the newer commands;
-  - pills from `formatShortcutKeyParts`, so `mod++` draws, keys read Esc and Up, and modifiers match the platform.
-- **Keybindings warning at startup** (`apps/web/src/components/KeybindingsUpdateToast.logic.ts`; row `keybindingsWarning.ts`): a file already invalid at connect warns once per distinct problem from the snapshot, and a snapshot never toasts success.
-
 ### Styles
 
-Small. Touches `App.tsx`, `Sidebar.tsx` (`SidebarToggle`, `SidebarHeaderButton`), `ui/PageHeader.tsx`, `SidebarRail.tsx`, `CommandPaletteContent.tsx`, `CommandPalette.tsx` (`PaletteRow`), `styles.css`. After Keybindings and commands, which edits the same files.
+Small. Touches `App.tsx`, `Sidebar.tsx` (`SidebarToggle`, `SidebarHeaderButton`), `ui/PageHeader.tsx`, `SidebarRail.tsx`, `CommandPaletteContent.tsx`, `CommandPalette.tsx` (`PaletteRow`), `styles.css`.
 
 - **Redundant titlebar token** (`apps/web/src/index.css`; row `App.tsx`): drop `max-sm:[--workspace-titlebar-control-size:--spacing(8)]`, which `styles.css` already sets.
 - **Sidebar toggle position** (`apps/web/src/components/AppSidebarLayout.tsx` `SidebarControl`, `--workspace-controls-left-inset` in `index.css`; row `sidebarWidth.ts`, `SidebarRail.tsx`, `App.tsx` sidebar width): both the sidebar's toggle and the collapsed page header's sit at `--workspace-controls-left`, centred on the icon column, without stock's dropped `ml-px`.

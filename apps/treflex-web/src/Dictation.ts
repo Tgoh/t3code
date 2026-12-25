@@ -4,8 +4,10 @@ import { resolveSpeechVocabulary } from "@t3tools/shared/speech";
 import {
   type IActionGenerator,
   type IEntity,
+  type IOpenGenerator,
   type ISelectorGenerator,
   isEnded,
+  leading,
   open,
   openResource,
   parallelSettled,
@@ -24,6 +26,7 @@ import {
   type IDictationMessage,
   type IVoiceModel,
   voiceModelsEffect,
+  voicePrewarmEffect,
   voiceStatusEffect,
 } from "./Infrastructure/dictation";
 import { clockNowEffect, type IVoiceDestination } from "./Infrastructure/preferences";
@@ -194,9 +197,31 @@ export function* startDictation(draft: IEnvironment, threadId: string, text: IDi
   });
 }
 
+// Follows prewarm in apps/web/src/speech/useEnvironmentSpeechInput.ts.
+export function* prewarmDictation(draft: IEnvironment): IOpenGenerator {
+  if (draft.Local.Preferences.VoiceDestination !== "server") return;
+  if ((yield* recordingMark(draft.Local.Dictation)).Phase !== "idle") return;
+  yield* open(voicePrewarmEffect());
+}
+leading(prewarmDictation);
+
 function* stillPreparing(draft: IDictation, threadId: string): IActionGenerator<boolean> {
   const state = yield* recordingMark(draft);
   return state.Phase === "preparing" && state.ThreadId === threadId;
+}
+
+/**
+ * The composer stays editable while recording, as stock's `allowDraftEdits` composer does, so
+ * the transcript lands relative to the draft as it is when the recording ends.
+ */
+export function* editDictation(
+  draft: IDictation,
+  threadId: string,
+  text: IDictationDraft,
+): IActionGenerator {
+  const state = yield* recordingMark(draft);
+  if (state.ThreadId === threadId && dictationBusy(state.Phase))
+    yield* resource(draft, "Voice/Dictation").edit(threadId, text);
 }
 
 export function* stopDictation(draft: IDictation): IActionGenerator {
@@ -296,6 +321,7 @@ function* apply(draft: IDictation, message: IDictationMessage): IActionGenerator
 
 export default createEntityFeature<IDictation>("Dictation")(
   {
+    editDictation,
     stopDictation,
     cancelDictation,
     sendAfterDictation,

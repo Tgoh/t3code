@@ -2,6 +2,7 @@ import "./i18n";
 import { createRuntime } from "treflex";
 import { TreflexProvider } from "treflex-solid";
 import { render } from "@solidjs/web";
+import { trackKeyboardLayout } from "@t3tools/shared/keyboardLayout";
 import { Errored } from "solid-js";
 
 import "@fontsource-variable/inter";
@@ -64,6 +65,7 @@ import {
   dictation,
   voiceModelCommandImpl,
   voiceModelsImpl,
+  voicePrewarmImpl,
   voiceStatusImpl,
 } from "./Infrastructure/dictation";
 import { environmentInfoImpl } from "./Infrastructure/environmentInfoImpl";
@@ -182,6 +184,7 @@ runtime.registerResourceType("serverConfigStream", serverConfigStream, {
 runtime.registerResourceType("terminalSession", terminalSession);
 runtime.registerResourceType("dictation", dictation);
 runtime.registerImplementation(voiceStatusImpl);
+runtime.registerImplementation(voicePrewarmImpl);
 runtime.registerImplementation(voiceModelsImpl);
 runtime.registerImplementation(voiceModelCommandImpl);
 runtime.registerImplementation(delayImpl);
@@ -223,6 +226,7 @@ void runtime.dispatch(load, "Root");
 openExternalLinksInSafari();
 registerServiceWorker();
 keepSessionRenewed();
+trackKeyboardLayout();
 
 render(
   () => (

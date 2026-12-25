@@ -3,6 +3,7 @@ import {
   type ResolvedKeybindingsConfig,
   type SessionGrantInput,
 } from "@t3tools/contracts";
+import type { IndirectUploadRoute } from "@t3tools/client-runtime/connection";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { sideChatHasStarted } from "@t3tools/client-runtime/unconfirmed-side-chat-fork";
 import {
@@ -138,6 +139,7 @@ import {
   getDefaultDictation,
   type IDictation,
   openDictation,
+  prewarmDictation,
   refuseTranscript,
   setVoiceDestination,
   startDictation,
@@ -197,6 +199,7 @@ export interface IEnvironment extends IEntity {
   EnvironmentId: string;
   Label: string;
   FileAttachmentLimit: number | null;
+  UploadRoute: IndirectUploadRoute | null;
   /** The server's hostname as this client reaches it, which says whether they share a machine. */
   Hostname: string;
   /** What this client's session may do here, as the server answered at load. */
@@ -221,6 +224,7 @@ export function* newEnvironment(
   environmentId: string,
   label: string,
   fileAttachmentLimit: number | null,
+  uploadRoute: IndirectUploadRoute | null,
   hostname: string,
   session: SessionGrantInput,
 ): IActionGenerator<IEnvironment> {
@@ -257,6 +261,7 @@ export function* newEnvironment(
     EnvironmentId: environmentId,
     Label: label,
     FileAttachmentLimit: fileAttachmentLimit,
+    UploadRoute: uploadRoute,
     Hostname: hostname,
     Session: session,
     Replica: replica,
@@ -1191,9 +1196,18 @@ export const EnvironmentReceiver = receiver<IEnvironment>("EnvironmentReceiver")
       applyConfigEvent(draft, message.Item);
       yield* followUsageScan(draft, usageScan);
       const config = draft.Replica.Config;
-      if (message.Item.type === "keybindingsUpdated" && config !== null) {
+      const item = message.Item;
+      // A file already invalid when the app connects arrives in the snapshot, not as a reload.
+      const issues =
+        item.type === "keybindingsUpdated"
+          ? item.payload.issues
+          : item.type === "snapshot"
+            ? item.config.issues
+            : null;
+      if (issues !== null && config !== null) {
         yield* resource(draft, "Keybindings/Warning").report(
-          message.Item.payload.issues,
+          issues,
+          item.type === "snapshot" ? "snapshot" : "update",
           config.keybindingsConfigPath,
           config.availableEditors.length > 0,
         );
@@ -1214,6 +1228,9 @@ export const EnvironmentReceiver = receiver<IEnvironment>("EnvironmentReceiver")
       const viewing = draft.Local.SelectedThreadId === note.ThreadId && draft.Local.View === null;
       yield* resource(draft, "Notify/Device").show({ ...note, InApp: inApp, Viewing: viewing });
     }
+  },
+  *"Shell/Visited"(draft, { ThreadIds }) {
+    yield* resource(draft, "Notify/Device").visited(ThreadIds);
   },
   *"Notify/Device"(draft, message) {
     if (isEnded(message)) return;
@@ -1359,6 +1376,7 @@ export default createEntityFeature<IEnvironment>("Environment")(
     showMoreSettled,
     setAppearanceMode,
     startDictation,
+    prewarmDictation,
     setVoiceDestination,
   },
   {

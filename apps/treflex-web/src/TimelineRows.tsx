@@ -112,6 +112,7 @@ import {
   fromMessage,
   type IMessageFold,
   messageFold,
+  sentAttachmentKind,
   steerLabel,
 } from "./userMessage";
 import { ImageDialog } from "./ImageDialog";
@@ -246,6 +247,35 @@ const attachmentResource = (file: IWireAttachment): AssetResource => ({
 });
 
 function UserAttachment(props: { environmentId: string; file: IWireAttachment; grouped: boolean }) {
+  return (
+    <Show
+      when={sentAttachmentKind(props.file) !== "unavailable"}
+      fallback={<UnavailableAttachment file={props.file} />}
+    >
+      <LoadedAttachment {...props} />
+    </Show>
+  );
+}
+
+function UnavailableAttachment(props: { file: IWireAttachment }) {
+  return (
+    <div
+      class="flex w-64 max-w-full items-center gap-2 rounded-2xl bg-message py-2 pr-3 pl-2 text-muted-foreground"
+      data-tip="This attachment is no longer available."
+    >
+      <span class="flex size-9 flex-none items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--background)_60%,transparent)] [&_svg]:size-4">
+        <File />
+      </span>
+      <span class="truncate text-[14px] font-medium">{props.file.name}</span>
+    </div>
+  );
+}
+
+function LoadedAttachment(props: {
+  environmentId: string;
+  file: IWireAttachment;
+  grouped: boolean;
+}) {
   const local = useComponentState<IMediaUrl>(() => ({ ...EMPTY_MEDIA_URL }));
   const resource = untrack(() => attachmentResource(props.file));
   onSettled(() => {

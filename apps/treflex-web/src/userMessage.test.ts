@@ -5,6 +5,7 @@ import {
   displayText,
   type ISentMessage,
   messageFold,
+  sentAttachmentKind,
   steerLabel,
   threadLinkTarget,
 } from "./userMessage";
@@ -200,5 +201,13 @@ describe("contextThreadTarget", () => {
     });
     expect(contextThreadTarget("t3-context://v1/thread/missing", held, ENV, title)).toBeNull();
     expect(contextThreadTarget("t3-context://v1/file/thread_other", held, ENV, title)).toBeNull();
+  });
+});
+
+describe("sentAttachmentKind", () => {
+  it("shows a type this client doesn't know as unavailable, never as a file to load", () => {
+    expect(sentAttachmentKind({ type: "image" })).toBe("image");
+    expect(sentAttachmentKind({ type: "file" })).toBe("file");
+    expect(sentAttachmentKind({ type: "folder" })).toBe("unavailable");
   });
 });

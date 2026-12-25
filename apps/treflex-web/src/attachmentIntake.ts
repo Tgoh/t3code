@@ -1,7 +1,13 @@
 import {
-  clampFileAttachmentUploadBytes,
-  fileAttachmentTooLargeMessage,
+  indirectUploadRoute,
+  type IndirectUploadRoute,
+  isDirectUploadConnection,
+  PrimaryConnectionTarget,
+} from "@t3tools/client-runtime/connection";
+import {
+  directFileAttachmentUploadBytes,
   formatAttachmentSize,
+  uploadTooLargeMessage,
 } from "@t3tools/client-runtime/state/attachments";
 import {
   nextPastedTextFileName,
@@ -9,12 +15,13 @@ import {
   wouldTextPasteExceedLimit,
 } from "@t3tools/client-runtime/text-paste";
 import {
+  EnvironmentId,
   type ExecutionEnvironmentCapabilities,
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
 } from "@t3tools/contracts";
-import { isSvgAttachment } from "@t3tools/shared/image";
+import { GENERIC_MIME_TYPES, imageMimeType, isSvgAttachment } from "@t3tools/shared/image";
 import { isWorkspaceImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import { videoMimeType } from "@t3tools/shared/video";
 
@@ -26,14 +33,6 @@ export interface IAdmittedFile {
   PastedText: boolean;
 }
 
-const IMAGE_MIME_TYPE_BY_EXTENSION: Readonly<Record<string, string>> = {
-  gif: "image/gif",
-  jpeg: "image/jpeg",
-  jpg: "image/jpeg",
-  png: "image/png",
-  webp: "image/webp",
-};
-
 const HEIC_MIME_TYPE = /^image\/hei(?:c|f)$/i;
 const HEIC_EXTENSION = /\.(?:heic|heif)$/i;
 
@@ -42,15 +41,11 @@ function isGenericMimeType(type: string): boolean {
   return mimeType === "" || mimeType === "application/octet-stream";
 }
 
-function extensionOf(name: string): string | null {
-  const dot = name.lastIndexOf(".");
-  return dot <= 0 ? null : name.slice(dot + 1).toLowerCase();
-}
-
+/** Follows composerImageMimeTypeOverride in apps/web/src/components/chat/composerAttachmentFiles.ts. */
 function inferredImageMimeType(file: Pick<File, "name" | "type">): string | null {
-  if (!isGenericMimeType(file.type)) return null;
-  const extension = extensionOf(file.name);
-  return extension === null ? null : (IMAGE_MIME_TYPE_BY_EXTENSION[extension] ?? null);
+  const mimeType = file.type.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  if (mimeType !== "" && !GENERIC_MIME_TYPES.has(mimeType) && mimeType !== "image/jpg") return null;
+  return imageMimeType({ name: file.name, mimeType });
 }
 
 /** Finder and some browsers omit the MIME type when dragging HEIC photos. */
@@ -98,28 +93,85 @@ function retyped(file: File, type: string): File {
     : new File([file], file.name, { type, lastModified: file.lastModified });
 }
 
-/** Null when the server takes no file attachments. */
-export function fileAttachmentLimit(capabilities: ExecutionEnvironmentCapabilities): number | null {
-  const advertised = capabilities.fileAttachments?.maxUploadBytes;
-  return advertised === undefined ? null : clampFileAttachmentUploadBytes(advertised);
+/** Treflex always connects as the primary connection of the page's own origin. */
+const connectionAt = (httpBaseUrl: string) => ({
+  target: PrimaryConnectionTarget.make({
+    environmentId: EnvironmentId.make("page"),
+    label: "",
+    httpBaseUrl,
+    wsBaseUrl: httpBaseUrl,
+  }),
+  httpBaseUrl,
+});
+
+/**
+ * Null when the server takes no file attachments. Follows environmentFileUploadLimit in
+ * apps/web/src/components/chat/composerAttachmentFiles.ts.
+ */
+export function fileAttachmentLimit(
+  capabilities: ExecutionEnvironmentCapabilities,
+  httpBaseUrl: string,
+): number | null {
+  const advertised = capabilities.fileAttachments;
+  if (advertised === undefined) return null;
+  return directFileAttachmentUploadBytes(
+    advertised.maxUploadBytes,
+    isDirectUploadConnection(connectionAt(httpBaseUrl), advertised.tailscalePeer),
+  );
 }
 
-const isOnlyFileNames = (text: string, files: ReadonlyArray<File>) => {
-  const names = new Set(files.map((file) => file.name));
-  return text
-    .split(/\r?\n/)
-    .filter((line) => line.length > 0)
-    .every((line) => names.has(line));
+/** Which route holds uploads to the usual cap; null when the connection is direct. */
+export function uploadRoute(
+  capabilities: ExecutionEnvironmentCapabilities,
+  httpBaseUrl: string,
+): IndirectUploadRoute | null {
+  return indirectUploadRoute(
+    connectionAt(httpBaseUrl),
+    capabilities.fileAttachments?.tailscalePeer,
+  );
+}
+
+const isPastedImageFile = (file: File) => {
+  const kind = classifyAttachmentFile(file);
+  return kind === "image" || kind === "unsupported-image";
 };
 
 /**
- * A browser's Copy Image puts only an <img> in text/html; rich text sources put the text there.
- * Follows isImageOnlyClipboardHtml in apps/web/src/components/chat/composerAttachmentFiles.ts.
+ * A browser's Copy Image puts only an <img> in text/html; a chat message (QQ, WeChat) puts its
+ * text beside the <img>; rich text sources (Word, Pages) put only the text there.
  */
-export function isImageOnlyClipboardHtml(html: string): boolean {
-  if (html.length === 0) return false;
+export function clipboardHtmlImageContent(html: string): "only-image" | "image-and-text" | "none" {
+  if (html.length === 0) return "none";
   const body = new DOMParser().parseFromString(html, "text/html").body;
-  return body.querySelector("img") !== null && (body.textContent ?? "").trim().length === 0;
+  if (body.querySelector("img") === null) return "none";
+  return (body.textContent ?? "").trim().length === 0 ? "only-image" : "image-and-text";
+}
+
+/**
+ * macOS Universal Clipboard fetches a photo from the phone on demand, so a first paste can offer
+ * only an image Chromium cannot read yet: an item with no file, or an empty file.
+ */
+export function clipboardImageNotReady(input: {
+  readonly types: ReadonlyArray<string>;
+  readonly files: ReadonlyArray<File>;
+  readonly folders: ReadonlyArray<File>;
+  readonly unreadyImages: number;
+}): boolean {
+  if (input.types.some((type) => type !== "Files") || input.folders.length > 0) return false;
+  if (input.files.length === 0) return input.unreadyImages > 0;
+  return input.files.every((file) => file.size === 0 && classifyAttachmentFile(file) === "image");
+}
+
+/** The images of a message copied with its text: they attach while the text pastes as text. */
+export function imagesToAttachBesidePastedText(input: {
+  readonly files: ReadonlyArray<File>;
+  readonly plainText: string;
+  readonly bypassAutoAttachment?: boolean;
+  readonly htmlHasImageAndText: boolean;
+}): File[] {
+  if (input.bypassAutoAttachment || input.plainText.length === 0 || !input.htmlHasImageAndText)
+    return [];
+  return input.files.filter(isPastedImageFile);
 }
 
 /** Files win over the clipboard's text only when the text can't stand in for them. */
@@ -138,23 +190,27 @@ export function shouldHandleAttachmentPaste(input: {
   ) {
     return true;
   }
-  const hasImage = input.files.some((file) => {
-    const kind = classifyAttachmentFile(file);
-    return kind === "image" || kind === "unsupported-image";
-  });
+  const hasImage = input.files.some(isPastedImageFile);
   if (input.plainText.length === 0) {
     return hasImage || input.files.some((file) => classifyAttachmentFile(file) === "file");
   }
   // Rich text sources (Word, Pages) add a picture of the text. Copy Image adds the image URL as
   // text beside an <img>, and a Finder copy adds the file names.
-  return (
-    hasImage && (input.htmlIsOnlyImage === true || isOnlyFileNames(input.plainText, input.files))
-  );
+  const lines = input.plainText.split(/\r?\n/).filter((line) => line.length > 0);
+  if (lines.length === 0) return hasImage;
+  const names = new Set(input.files.map((file) => file.name));
+  if (lines.every((line) => names.has(line))) return true;
+  return hasImage && input.htmlIsOnlyImage === true;
 }
 
 export function admitFiles(
   files: ReadonlyArray<File>,
-  options: { Reserved: number; FileLimit: number | null; PastedText?: boolean },
+  options: {
+    Reserved: number;
+    FileLimit: number | null;
+    UploadRoute?: IndirectUploadRoute | null;
+    PastedText?: boolean;
+  },
 ): { Accepted: IAdmittedFile[]; Error: string | null } {
   let reserved = options.Reserved;
   const accepted: IAdmittedFile[] = [];
@@ -186,7 +242,11 @@ export function admitFiles(
         continue;
       }
       if (file.size > options.FileLimit) {
-        error = fileAttachmentTooLargeMessage(file.name, options.FileLimit);
+        error = uploadTooLargeMessage(
+          { name: file.name, sizeBytes: file.size },
+          options.FileLimit,
+          options.UploadRoute ?? null,
+        );
         continue;
       }
       accepted.push({
@@ -289,15 +349,21 @@ export function attachmentDetail(name: string, sizeBytes: number, pastedText: bo
 export function splitTransferredFiles(dataTransfer: DataTransfer): {
   files: File[];
   folders: File[];
+  /** Image items with no file yet, as Chromium offers a Universal Clipboard photo still on its way. */
+  unreadyImages: number;
 } {
   const files: File[] = [];
   const folders: File[] = [];
+  let unreadyImages = 0;
   for (const item of Array.from(dataTransfer.items)) {
     if (item.kind !== "file") continue;
     const file = item.getAsFile();
-    if (file === null) continue;
+    if (file === null) {
+      if (item.type?.toLowerCase().startsWith("image/")) unreadyImages += 1;
+      continue;
+    }
     if (item.webkitGetAsEntry()?.isDirectory === true) folders.push(file);
     else files.push(file);
   }
-  return { files, folders };
+  return { files, folders, unreadyImages };
 }

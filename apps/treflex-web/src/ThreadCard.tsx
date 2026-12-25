@@ -723,6 +723,9 @@ export function ThreadMenu(props: {
           <MenuItem onClick={() => run({ Kind: "pin" })}>
             <Pin />
             Pin
+            <Show when={navigation.shortcut("thread.pin")}>
+              {(shortcut) => <MenuShortcut>{shortcut()}</MenuShortcut>}
+            </Show>
           </MenuItem>
         }
       >
@@ -733,6 +736,9 @@ export function ThreadMenu(props: {
         >
           <PinOff />
           Unpin
+          <Show when={navigation.shortcut("thread.pin")}>
+            {(shortcut) => <MenuShortcut>{shortcut()}</MenuShortcut>}
+          </Show>
         </MenuItem>
       </Show>
       <MenuItem onClick={props.onRename}>

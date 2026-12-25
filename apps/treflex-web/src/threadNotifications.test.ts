@@ -2,11 +2,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { IWireThreadShell } from "./Infrastructure/wire";
 import {
+  alertMode,
   emptyNotifyGate,
   nextRelease,
   notificationStatus,
   notificationTitle,
   observeNotifications,
+  observeVisits,
   pauseNotifications,
   releaseNotifications,
   threadNotificationTag,
@@ -144,8 +146,44 @@ describe("which thread transitions notify", () => {
   it("forgets threads that leave the shell", () => {
     const { gate, see } = track();
     see([thread()]);
+    observeVisits(gate, [thread({ lastVisitedAt: AT })]);
     see([]);
     expect(gate).toEqual(emptyNotifyGate());
+  });
+
+  it("stays quiet for threads outside the sidebar's project filter, even once it's cleared", () => {
+    const gate = emptyNotifyGate();
+    const see = (threads: IWireThreadShell[], scope: ReadonlySet<string>) =>
+      observeNotifications(gate, threads, {}, 0, scope).map((note) => note.Kind);
+    see([thread()], new Set(["p-2"]));
+    expect(see([completed()], new Set(["p-2"]))).toEqual([]);
+    expect(see([thread(request("req-1"))], new Set(["p-2"]))).toEqual([]);
+    expect(see([thread(request("req-1"))], new Set())).toEqual([]);
+    expect(see([thread(request("req-2"))], new Set(["p-1"]))).toEqual(["input"]);
+  });
+});
+
+describe("Only when needed", () => {
+  it("silences sounds and system notifications for finished turns only", () => {
+    expect(alertMode("notifications-and-sound", "completion", true)).toBe("off");
+    expect(alertMode("notifications-and-sound", "input", true)).toBe("notifications-and-sound");
+    expect(alertMode("sound", "completion", false)).toBe("sound");
+  });
+});
+
+describe("visits on another client", () => {
+  it("reports a thread whose visit moved on since it was last seen", () => {
+    const gate = emptyNotifyGate();
+    expect(observeVisits(gate, [thread({ lastVisitedAt: AT })])).toEqual([]);
+    expect(observeVisits(gate, [thread({ lastVisitedAt: AT })])).toEqual([]);
+    expect(observeVisits(gate, [thread({ lastVisitedAt: DONE_AT })])).toEqual(["t-1"]);
+    expect(observeVisits(gate, [thread({ lastVisitedAt: DONE_AT })])).toEqual([]);
+  });
+
+  it("reports a first visit to a thread it already knew", () => {
+    const gate = emptyNotifyGate();
+    observeVisits(gate, [thread()]);
+    expect(observeVisits(gate, [thread({ lastVisitedAt: AT })])).toEqual(["t-1"]);
   });
 });
 

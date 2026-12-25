@@ -104,3 +104,10 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** from a phone, or any browser that reaches the server by a non-loopback address, these open an editor on the server's machine and show nothing, while file links and the details card's Open in editor apply the check and offer a preview or say why they can't.
 - **Status:** found by reading the code, not reproduced.
 - **Treflex:** shares it for the warning, terminal links and those diff files, where it follows stock. It has no Keybindings settings button.
+
+## Command palette: a message quoting a command's name outranks the command
+
+- **Where:** `filterCommandPaletteGroups` in `apps/web/src/components/CommandPalette.logic.ts`, which puts the "In messages" exact-phrase group above Actions.
+- **What goes wrong:** typing a command's name, such as "new thread in", while any thread's messages contain that phrase puts the thread first, so Enter opens the thread instead of running the command.
+- **Status:** reproduced on 5733 with "new thread in".
+- **Treflex:** shares it, since its palette ranking follows stock.

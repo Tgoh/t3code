@@ -2,6 +2,7 @@ import {
   resolveThreadListStatus,
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
+import { resolveThreadAlertKinds } from "@t3tools/client-runtime/state/thread-alert-kinds";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import { isListedThreadLineage } from "@t3tools/contracts";
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
@@ -22,6 +23,16 @@ export const hasNotificationSound = (mode: INotificationMode) =>
 
 export const hasDesktopNotifications = (mode: INotificationMode) =>
   mode === "notifications" || mode === "notifications-and-sound";
+
+// Follows `present` in apps/web/src/components/ThreadNotificationCoordinator.tsx.
+export const alertMode = (
+  mode: INotificationMode,
+  kind: INotificationKind,
+  onlyWhenNeeded: boolean,
+): INotificationMode =>
+  kind === "completion" && !resolveThreadAlertKinds(onlyWhenNeeded).notifyOnCompletion
+    ? "off"
+    : mode;
 
 const TAG_HASH_OFFSET_BASIS = 0xcbf29ce484222325n;
 const TAG_HASH_PRIME = 0x100000001b3n;
@@ -134,6 +145,8 @@ export interface INotifyGate {
   Releases: Record<string, { At: number; Due: number | null }>;
   /** Attention keys with a request id seen since the thread last stopped needing attention. */
   Attended: Record<string, string[]>;
+  /** Each thread's `lastVisitedAt` when last seen, or null before its first visit. */
+  Visited: Record<string, string | null>;
 }
 
 export const emptyNotifyGate = (): INotifyGate => ({
@@ -141,7 +154,30 @@ export const emptyNotifyGate = (): INotifyGate => ({
   Handled: {},
   Releases: {},
   Attended: {},
+  Visited: {},
 });
+
+/**
+ * The threads visited since the last call, here or on another client, whose notifications close.
+ * Follows closeVisitedPending in apps/web/src/components/ThreadNotificationCoordinator.tsx.
+ */
+export function observeVisits(gate: INotifyGate, threads: readonly IWireThreadShell[]): string[] {
+  const visited: string[] = [];
+  for (const thread of threads) {
+    if (!isListedThreadLineage(thread.lineage as never)) continue;
+    const at = thread.lastVisitedAt ?? null;
+    const prior = gate.Visited[thread.id];
+    if (prior === at) continue;
+    if (
+      prior !== undefined &&
+      at !== null &&
+      (prior === null || Date.parse(at) > Date.parse(prior))
+    )
+      visited.push(thread.id);
+    gate.Visited[thread.id] = at;
+  }
+  return visited;
+}
 
 export interface IThreadNotification {
   ThreadId: string;
@@ -217,12 +253,14 @@ function attend(
 /**
  * Turns the shell's thread rows into the notifications their changes call for. A thread shown
  * under its parent, such as a subagent, has no row of its own, so its parent speaks for it.
+ * `scope` is the sidebar's project filter, empty for every project.
  */
 export function observeNotifications(
   gate: INotifyGate,
   threads: readonly IWireThreadShell[],
   subagents: Readonly<Record<string, ISubagentRequest>>,
   now: number,
+  scope: ReadonlySet<string> = new Set(),
 ): IThreadNotification[] {
   const notes: IThreadNotification[] = [];
   const present = new Set<string>();
@@ -233,6 +271,7 @@ export function observeNotifications(
     const next = observation(thread, subagent);
     const prior = gate.Previous[thread.id];
     if (prior === undefined || !sameObservation(prior, next)) gate.Previous[thread.id] = next;
+    const inScope = scope.size === 0 || scope.has(thread.projectId);
     const kind = observe(
       gate,
       thread.id,
@@ -240,14 +279,14 @@ export function observeNotifications(
       next,
       {
         Archived: thread.archivedAt != null,
-        Quiet: thread.latestRunStopRequested === true || thread.latestRunQuiet === true,
+        Quiet: thread.latestRunStopRequested === true || thread.latestRunQuiet === true || !inScope,
         Snoozed: snoozedForNotification(thread, subagent, next.CompletedAt, now),
       },
       now,
     );
-    if (kind !== null) notes.push({ ThreadId: thread.id, Kind: kind });
+    if (kind !== null && inScope) notes.push({ ThreadId: thread.id, Kind: kind });
   }
-  for (const record of [gate.Previous, gate.Handled, gate.Releases, gate.Attended]) {
+  for (const record of [gate.Previous, gate.Handled, gate.Releases, gate.Attended, gate.Visited]) {
     for (const id of Object.keys(record)) if (!present.has(id)) delete record[id];
   }
   return notes;

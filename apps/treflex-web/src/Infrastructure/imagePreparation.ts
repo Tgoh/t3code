@@ -16,6 +16,7 @@ const MAX_HEIC_DECODE_PIXELS = 64_000_000;
 const MAX_HEIC_METADATA_BYTES = 1024 * 1024;
 const QUALITY_STEPS = [0.92, 0.85, 0.78, 0.68] as const;
 const FALLBACK_SCALE_STEPS = [0.75, 0.55] as const;
+const MAX_ATTACHMENT_NAME_LENGTH = 255;
 
 type ImageSize = { width: number; height: number };
 
@@ -260,11 +261,15 @@ function dataUrlLength(blob: Blob): number {
   );
 }
 
-function fileNameForMimeType(name: string, mimeType: string): string {
+export function fileNameForMimeType(name: string, mimeType: string): string {
   const extension = mimeType === "image/webp" ? ".webp" : ".jpg";
   const dotIndex = name.lastIndexOf(".");
-  const base = dotIndex > 0 ? name.slice(0, dotIndex) : name;
-  return `${base}${extension}`;
+  const base = (dotIndex > 0 ? name.slice(0, dotIndex) : name).slice(
+    0,
+    MAX_ATTACHMENT_NAME_LENGTH - extension.length,
+  );
+  // Don't leave half of a surrogate pair where the name was cut.
+  return `${/[\uD800-\uDBFF]$/.test(base) ? base.slice(0, -1) : base}${extension}`;
 }
 
 function canRecompress(): boolean {
@@ -424,14 +429,30 @@ async function fitImageToMaxEdge(file: File): Promise<File | null> {
   }
 }
 
+/** A readable header is not proof: a truncated file keeps its dimensions but fails to decode. */
+async function isDecodableImage(file: File): Promise<boolean> {
+  if (typeof createImageBitmap !== "function") return true;
+  try {
+    (await createImageBitmap(file)).close();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function compressImageToByteLimit(
   file: File,
   maxBytes: number,
   options?: { preferredMimeType?: "image/jpeg"; sourceSizeBytes?: number },
 ): Promise<IPreparedImage> {
+  if (file.size === 0) return { ok: false, reason: "unreadable" };
   const fitted = await fitImageToMaxEdge(file);
   if (fitted && fitted.size <= maxBytes) return { ok: true, file: fitted };
-  if (!fitted && file.size <= maxBytes) return { ok: true, file };
+  if (!fitted && file.size <= maxBytes) {
+    return (await isDecodableImage(file))
+      ? { ok: true, file }
+      : { ok: false, reason: "unreadable" };
+  }
   if ((options?.sourceSizeBytes ?? file.size) > MAX_COMPRESSIBLE_SOURCE_BYTES) {
     return { ok: false, reason: "too-large" };
   }
