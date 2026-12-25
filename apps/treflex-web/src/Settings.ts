@@ -199,8 +199,10 @@ export function applyConfigEvent(draft: IEnvironment, event: IWireServerConfigEv
       syncProviders(draft);
       return;
     case "usageLimitSourcesUpdated":
-      if (event.payload.sources.length > 0) config.usageLimitSources = event.payload.sources;
-      else delete config.usageLimitSources;
+      if (event.payload.sources.length === 0) delete config.usageLimitSources;
+      else if (JSON.stringify(event.payload.sources) !== JSON.stringify(config.usageLimitSources)) {
+        config.usageLimitSources = event.payload.sources;
+      }
       return;
   }
 }

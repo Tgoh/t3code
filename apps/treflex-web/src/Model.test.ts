@@ -6558,6 +6558,13 @@ describe("settings and usage", () => {
       payload: { sources: [hub] },
     });
     expect(held()).toEqual([hub]);
+    const first = held();
+    await server.sendConfig({
+      version: 1,
+      type: "usageLimitSourcesUpdated",
+      payload: { sources: [{ ...hub }] },
+    });
+    expect(held()).toBe(first);
     await server.sendConfig(fake.snapshot());
     expect(held()).toEqual([hub]);
     await server.sendConfig({
