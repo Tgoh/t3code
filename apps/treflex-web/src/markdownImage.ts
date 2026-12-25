@@ -18,6 +18,7 @@ export interface IMediaUrl extends IEntity {
   FileRevision: string | null;
   /** When the server stops accepting `Url`, in epoch milliseconds. */
   ExpiresAt: number | null;
+  McpAppDocumentProof: string | null;
   Failed: boolean;
 }
 
@@ -26,6 +27,7 @@ export const EMPTY_MEDIA_URL = {
   Size: null,
   FileRevision: null,
   ExpiresAt: null,
+  McpAppDocumentProof: null,
   Failed: false,
 };
 
@@ -44,6 +46,7 @@ export function* loadMediaUrl(
     draft.ExpiresAt = asset.ExpiresAt;
     draft.Size = asset.Size ?? null;
     draft.FileRevision = asset.FileRevision ?? null;
+    draft.McpAppDocumentProof = asset.McpAppDocumentProof ?? null;
   } catch (error) {
     serverError(error);
     draft.Failed = true;

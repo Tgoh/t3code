@@ -641,11 +641,12 @@ export const mcpAppImpl = implementation(mcpAppEffect, async (input, action) => 
 });
 
 export const assetUrlImpl = implementation(assetUrlEffect, async (input, action) => {
-  const { relativeUrl, expiresAt, imageDimensions, fileRevision } = await inEnvironment(
-    input.EnvironmentId,
-    request(WS_METHODS.assetsCreateUrl, { resource: input.Resource }),
-    action?.signal,
-  );
+  const { relativeUrl, expiresAt, imageDimensions, fileRevision, mcpAppDocumentProof } =
+    await inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.assetsCreateUrl, { resource: input.Resource }),
+      action?.signal,
+    );
   return {
     Url: relativeUrl,
     ExpiresAt: expiresAt,
@@ -653,6 +654,7 @@ export const assetUrlImpl = implementation(assetUrlEffect, async (input, action)
       ? {}
       : { Size: { Width: imageDimensions.width, Height: imageDimensions.height } }),
     ...(fileRevision === undefined ? {} : { FileRevision: fileRevision }),
+    ...(mcpAppDocumentProof === undefined ? {} : { McpAppDocumentProof: mcpAppDocumentProof }),
   };
 });
 

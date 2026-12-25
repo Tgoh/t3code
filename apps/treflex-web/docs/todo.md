@@ -116,24 +116,10 @@ Large. Touches `timelineLayout.ts`, `TimelineRows.tsx`, `TimelineResponse.tsx`, 
 
 ### Markdown, links and terminal
 
-Medium. Touches `Markdown.tsx`, `markdownTokens.ts`, `sanitize.ts`, `fileLinks.ts`, `userMessage.ts`, `TimelineRows.tsx` (`UserRow`), `markdownImage.ts`, `HtmlRender.tsx`, `McpApp.tsx`, `tableClipboard.ts`, `TableCopy.tsx`, `terminalLinks.ts`, `Infrastructure/terminalSession.ts`, `TerminalPanel.tsx`, `package.json`. Do the drive-path and home ports together, and the two terminal-link ports together.
+Small. Touches `HtmlRender.tsx`, and the file preview's HTML document.
 
-- **Drive paths only from a host with them** (`apps/web/src/components/ChatMarkdown.tsx` `windowsDrivePaths`, `@t3tools/shared/markdownLinks` `absoluteFilePathMatches`, `inlineCodeFileLinkRegexFor`; row `fileLinks.ts`): pass `environment.capabilities.windowsDrivePaths`. A live regression: a Linux host's replies get `C:\` chips that open nothing.
-- **`~/` uses the host's home** (`apps/web/src/markdown-links.ts` `resolveMarkdownFileLinkMeta`, `resolveInlineCodeFileLinkMeta`; row `fileLinks.ts` `fileLinkFrom`): pass `ServerConfig.homeDirectory`.
-- **`file://` kept where only it marks a file** (`markdown-links.ts` `rewriteMarkdownFileUriHref`, `normalizeMarkdownLinkHrefKey`; row `fileLinks.ts`): `file:///nix/store/x/bin/tool` links.
-- **Literal `%` in prose paths** (`ChatMarkdown.tsx` prose path escaping; row `Markdown.tsx` `FileChip`): a literal `%20` in a bare path opens that file.
-- **Descriptive link labels** (`ChatMarkdown.tsx` `fileLinkChip(…, linkLabel)`, `apps/web/src/components/chat/MarkdownFileLink.tsx`; row `Markdown.tsx` `FileChip`): the label itself is the file link, with the chip's click, modifiers and menu.
-- **Keyboard context menu on macOS** (`apps/web/src/contextMenuSource.ts` `openContextMenuFromKeyboard`; row `Markdown.tsx` `FileChip`): Shift+F10 and the ContextMenu key open the chip menu.
-- **Codex question fences** (`packages/shared/src/codexQuestionBlocks.ts` `blankCodexQuestionFences`; row `sanitize.ts`): `:::question_for_user` and its closing `:::` are hidden in replies.
-- **Same-origin thread links** (`parseThreadLinkHref(href, appOrigins)`; row `userMessage.ts` `threadLinkTarget`): an `https://<this origin>/<env>/<thread>` link opens in the client.
-- **Delivery label** (`packages/client-runtime/src/userMessage.ts` `resolveUserMessageDelivery`; row `userMessage.ts` `steerLabel`): shows "Not sent" and "Cancelled".
-- **Folded header file names** (`TimelineUserMessageRow.tsx` `foldSummary`, `composerFileLinksToPlainText`; row `userMessage.ts` `messageFold`): shows file names, not raw links.
-- **Video first frame** (`apps/web/src/lib/videoFirstFrame.ts`; row `markdownImage.ts` `prepareVideoFirstFrame`): skips at `readyState >= 2` and seeks to 0.
-- **HTML render** (`apps/web/src/components/chat/HtmlRenderFrame.tsx` `htmlRenderHeightFollower`, `savedScrolls`, `HtmlRenderDialog.tsx`; row `HtmlRender.tsx`): resize loops stop shaking the chat, scroll is kept across chat switches, and an expanded page reloads after a reconnect.
-- **MCP Apps** (`apps/web/src/components/chat/McpAppFrame.tsx`; row `McpApp.tsx`): `ui/open-link` thread links open in the client, the bordered box keeps its 2px, the bridge binds to the served document, and XML opens sandboxed.
-- **Table serializers** (`@t3tools/shared/markdownClipboard` `serializeTableElementToMarkdown`, `…ToCsv`, `…ToHtml`; row `tableClipboard.ts`): import them in place of the copy, for about 80 fixes (checkboxes, footers, merged cells, escaped pipes, footnotes, list numbers). Check treflex's DOM uses the markers it reads (`MARKDOWN_CHROME_SELECTOR`, `data-markdown-alert`, math wrappers).
-- **Terminal links** (`@t3tools/terminal-ghostty/links`, `ThreadTerminalDrawer.tsx` `validateTerminalLink`; row `terminalLinks.ts`): import the module in place of the copy. It adds spaced paths, route folders, `file://` with a line, `(3,7)` positions, and the hostname and home arguments for `openLink`. Its matches overlap, so dedupe them and ideally validate before opening.
-- **Terminal tab and pane clicks** (`ThreadTerminalDrawer.tsx` tab row `onClick`, `TerminalSplitPanes` `onPointerDownCapture`; row `TerminalPanel.tsx`): a click on a tab's padding activates it. A pane activates on capture; check first whether xterm swallows the bubbling event.
+- **Expanded HTML render reloads after a reconnect** (`apps/web/src/components/chat/HtmlRenderDialog.tsx` `ExpandedHtmlRender`, `useOpenAssetUrlState` with `onComplete`; row `HtmlRender.tsx`): the expanded page signs its URL again and reloads when the environment reconnects.
+- **HTML file preview keeps its scroll** (`apps/web/src/components/files/BrowserDocumentFrame.tsx` `FileDocument` `savedScrolls`): a previewed HTML file keeps its scroll across chat switches. It's the file preview, not the chat's HTML render, so it fits with the File preview ports.
 
 ### Composer, send and rewind
 

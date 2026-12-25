@@ -425,6 +425,8 @@ export interface IAssetUrl {
   Size?: { Width: number; Height: number };
   /** The file's content revision, from servers that report one. */
   FileRevision?: string;
+  /** Signed for an MCP app resource that names its document. */
+  McpAppDocumentProof?: string;
 }
 
 export const assetUrlEffect = defineEffect<IAssetUrlEffect, IAssetUrl>("assetUrl");
