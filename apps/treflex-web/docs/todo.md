@@ -87,7 +87,6 @@ Large. Touches `timelineLayout.ts`, `TimelineRows.tsx`, `TimelineResponse.tsx`, 
 - **Completed wake notices** (`MessagesTimeline.logic.ts` `completedWakeIds`; row `timelineLayout.ts`): a completed delegated-task wake notice hides. It needs stock's wake merging first, which folds a subagent's wake run into the turn that launched it; treflex starts a new response at every notification.
 - **File read highlighting** (`apps/web/src/components/chat/FileReadResult.tsx`, `useFileReadHighlighting.ts`; row `ToolInspector.tsx` `FileReadResult`): the excerpt's lines are highlighted in chunks as they scroll into view.
 - **Side chat waits for its shell** (`apps/web/src/components/chat/useSideChat.ts` `waitForThreadShell`; row `Environment.ts` `startSideChat`): after the fork, wait for the side chat's shell, and say "it did not reach this client" rather than open a side chat whose shell never arrives.
-- **Thread load failure** (`apps/web/src/components/ThreadRouteView.tsx` `useThreadLoadFailure`, `ThreadLoadFailedState`; row `missingThread.ts`): a thread that fails to load shows the error until a retry succeeds, not "Loading thread…".
 
 ### Markdown, links and terminal
 

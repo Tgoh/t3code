@@ -54,6 +54,7 @@ import {
 import { endText, isTracing, trace, traceScroll } from "./scrollTrace";
 import { checklistRows, TurnStatus, useChecklist } from "./TurnStatus";
 import { Button } from "./ui/Button";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/Empty";
 import { BREADCRUMB, CRUMB_MUTED, CRUMB_SEPARATOR, CRUMB_TITLE, PageHeader } from "./ui/PageHeader";
 import { SheetBackdrop, sheetPopupVariants } from "./ui/Sheet";
 import { createMediaQuery, enterPanel, PANEL_SHEET_QUERY } from "./viewport";
@@ -826,6 +827,16 @@ const ThreadConversation = ThreadSession.provider<{
                 {(id) => <PendingApproval state={thread.state.RuntimeRequests[id]!} />}
               </For>
             </div>
+            <Show when={thread.threadLoadError()}>
+              {(error) => (
+                <Empty class="py-12">
+                  <EmptyHeader>
+                    <EmptyTitle>Could not load this thread</EmptyTitle>
+                    <EmptyDescription>{error()}</EmptyDescription>
+                  </EmptyHeader>
+                </Empty>
+              )}
+            </Show>
             <Show when={thread.state.Thread !== null && thread.state.Timeline.length === 0}>
               <p class="py-12 text-center text-sm text-muted-foreground">
                 Send a message to start the conversation.

@@ -159,6 +159,7 @@ import {
   gitRepositories,
   requestItems,
   ThreadReceiver,
+  threadLoadError,
   threadSynchronized,
   timelineEntries,
   timelineIds,
@@ -2923,6 +2924,22 @@ describe("selection", () => {
       Open: false,
       Expanded: true,
     });
+  });
+
+  it("a thread that fails to load shows the error until a retry loads it", async () => {
+    const server = await connect(undefined, THREAD_ID);
+    const loadError = () => server.runtime.processSelector(threadLoadError, server.thread);
+    await server.runtime.dispatch(
+      ThreadReceiver.handle,
+      server.openId(),
+      { Type: "Thread/Stream", Failed: "Thread not readable" },
+      { publisher: { Id: server.openId() } },
+    );
+    expect(loadError()).toBe("Thread not readable");
+    await server.sendThread({ kind: "synchronized" });
+    expect(loadError()).toBe("Thread not readable");
+    await server.sendThread(snapshotOf(longThread(1), 1));
+    expect(loadError()).toBeNull();
   });
 
   it("a thread the server doesn't have closes, and its address goes without a history entry", async () => {

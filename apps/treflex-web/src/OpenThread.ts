@@ -125,7 +125,10 @@ export interface IOpenThread extends IEntity {
 }
 
 const streamState = (draft: IOpenThread) =>
-  transient(draft, "Thread/StreamState", { Synchronized: false });
+  transient(draft, "Thread/StreamState", {
+    Synchronized: false,
+    LoadError: null as string | null,
+  });
 
 export function getDefaultOpenThread(
   environmentId: string,
@@ -553,6 +556,8 @@ function* applyItem(draft: IOpenThread, item: IWireThreadItem): IActionGenerator
     return;
   }
   if (item.kind === "snapshot") {
+    const stream = yield* streamState(draft);
+    if (stream.LoadError !== null) stream.LoadError = null;
     // In this order, so the mints end their steps before any of the snapshot's writes.
     const history = yield* windowOf(draft, item);
     yield* reconcileEntities(draft.RuntimeRequests, item.projection.runtimeRequests);
@@ -682,6 +687,10 @@ export const ThreadReceiver = receiver<IOpenThread>("ThreadReceiver")({
       yield* publishToNearest(draft, "Thread/Missing", { ThreadId: draft.ThreadId });
       return;
     }
+    if ("Failed" in message) {
+      (yield* streamState(draft)).LoadError = message.Failed;
+      return;
+    }
     if (!("Item" in message)) {
       (yield* streamState(draft)).Synchronized = false;
       return;
@@ -709,6 +718,11 @@ export const ThreadReceiver = receiver<IOpenThread>("ThreadReceiver")({
 
 export function* threadSynchronized(draft: IOpenThread): ISelectorGenerator<boolean> {
   return (yield* streamState(draft)).Synchronized;
+}
+
+/** Follows useThreadLoadFailure in apps/web/src/components/ThreadRouteView.tsx: kept through retries. */
+export function* threadLoadError(draft: IOpenThread): ISelectorGenerator<string | null> {
+  return draft.Thread === null ? (yield* streamState(draft)).LoadError : null;
 }
 
 function mergeOlderRows(draft: IOpenThread, items: IWireHistoryPage["items"]): void {
@@ -987,6 +1001,7 @@ export default createEntityFeature<IOpenThread>("OpenThread")(
     pendingOtherIds,
     queuedRunIds,
     requestItems,
+    threadLoadError,
     threadSynchronized,
     timelineIds,
     turnRepositories,
