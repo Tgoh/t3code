@@ -1,3 +1,11 @@
+import {
+  type ApprovalTextPart,
+  approvalTextParts,
+  PROJECT_APPROVAL_LABEL,
+  PUSH_HOOKS_APPROVAL_QUESTION,
+  pushHooksApprovalRows,
+} from "@t3tools/client-runtime/state/thread-requests";
+import { mSource } from "gt-i18n";
 import { useInFlight } from "treflex-solid";
 import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
@@ -9,15 +17,17 @@ import OpenThread from "./OpenThread";
 import { type IAnswering, type IQuestion, questionProgress } from "./questions";
 import RuntimeRequest, { canAnswer, Responding } from "./RuntimeRequest";
 import ThreadSession from "./ThreadSession";
-import { RowIcon, workLine } from "./TimelineRows";
+import { RowIcon } from "./TimelineRows";
 import { viewOf } from "./turnItemView";
 import { InlineButton } from "./ui/Button";
 import { CheckboxMark } from "./ui/Checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./ui/Collapsible";
 import { Kbd } from "./ui/Kbd";
+import { cleanupRef } from "./ui/cleanupRef";
 import { BANNER, BANNER_BODY, BANNER_FRAME, BANNER_TITLE, ERROR_TEXT } from "./ui/notice";
 
 const APPROVAL_STATE = "inline-flex items-center gap-1 text-warning-foreground [&>svg]:size-3.5";
+const APPROVAL_NOTE = "block font-sans text-xs text-warning-foreground";
 
 const QUESTION_MARK = "flex h-5 flex-none items-center justify-center";
 const QUESTION_NOTE = "mx-0 mt-1.5 mb-0 text-[12px]";
@@ -32,6 +42,78 @@ function OptionRadio(props: { checked: boolean }) {
         <span class="-inset-px absolute flex items-center justify-center rounded-full bg-primary before:size-2 before:rounded-full before:bg-primary-foreground sm:before:size-1.5" />
       </Show>
     </span>
+  );
+}
+
+// Follows ApprovalText in apps/web/src/components/chat/ApprovalText.tsx.
+/**
+ * What an approval asks to run, as it will run: characters a screen wouldn't draw show by name,
+ * and text too long to show whole shows its beginning and its end.
+ */
+function ApprovalText(props: { text: string }) {
+  const scan = createMemo(() => approvalTextParts(props.text));
+  const [clipped, setClipped] = createSignal(false);
+  const [endClipped, setEndClipped] = createSignal(false);
+  const hidden = () => scan().hiddenLength;
+  return (
+    <>
+      <ApprovalTextBox parts={scan().parts} onClipped={setClipped} />
+      <Show
+        when={hidden() > 0}
+        fallback={
+          <Show when={clipped()}>
+            <span class={APPROVAL_NOTE}>Scroll to read all of it.</span>
+          </Show>
+        }
+      >
+        <span class={APPROVAL_NOTE}>
+          … {hidden().toLocaleString()}{" "}
+          {hidden() === 1
+            ? "character in the middle is not shown."
+            : "characters in the middle are not shown."}{" "}
+          The text ends with:
+        </span>
+        <ApprovalTextBox parts={scan().tail} fromEnd onClipped={setEndClipped} />
+        <Show when={clipped() || endClipped()}>
+          <span class={APPROVAL_NOTE}>Scroll each part to read all of it.</span>
+        </Show>
+      </Show>
+    </>
+  );
+}
+
+function ApprovalTextBox(props: {
+  parts: ReadonlyArray<ApprovalTextPart>;
+  /** Opens scrolled to its last line: the end of the text is what this box is for. */
+  fromEnd?: boolean;
+  onClipped: (clipped: boolean) => void;
+}) {
+  const watch = cleanupRef((box: HTMLElement) => {
+    const measure = () => {
+      if (props.fromEnd) box.scrollTop = box.scrollHeight;
+      props.onClipped(box.scrollHeight > box.clientHeight + 1);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => observer.disconnect();
+  });
+  return (
+    <code
+      ref={watch}
+      tabindex={0}
+      class="block max-h-40 min-w-0 overflow-auto font-mono text-[12px] leading-5 font-medium whitespace-pre-wrap wrap-anywhere text-foreground select-text [scrollbar-width:thin] focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:outline-none focus-visible:ring-inset"
+    >
+      <For each={props.parts}>
+        {(part) =>
+          part.named ? (
+            <span class="rounded-xs bg-warning-surface text-warning-foreground">{part.text}</span>
+          ) : (
+            part.text
+          )
+        }
+      </For>
+    </code>
   );
 }
 
@@ -54,11 +136,40 @@ export const PendingApproval = RuntimeRequest.provider(() => {
   };
   return (
     <div class="p-0.5">
-      <div class={workLine()}>
+      <div class="flex min-w-0 items-start gap-1.5 text-sm leading-relaxed text-secondary-label">
         <RowIcon type="command_execution" />
-        <code class="min-w-0 text-[12px] font-medium wrap-anywhere text-foreground">
-          {item()?.prompt ?? item()?.requestKind}
-        </code>
+        <div class="flex min-w-0 flex-1 flex-col gap-1 pt-0.5">
+          <Show
+            when={item()?.pushHooks}
+            fallback={<ApprovalText text={item()?.prompt ?? item()?.requestKind ?? ""} />}
+          >
+            {(hooks) => (
+              <>
+                <span class="block min-w-0 text-[12px] font-medium wrap-anywhere text-foreground select-text">
+                  {mSource(PUSH_HOOKS_APPROVAL_QUESTION)}
+                </span>
+                <dl
+                  class="m-0 grid min-w-0 grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs text-muted-foreground"
+                  data-approval-detail="push-hooks"
+                >
+                  <For each={pushHooksApprovalRows(hooks())}>
+                    {(row) => (
+                      <div class="contents">
+                        <dt class="text-foreground/80">{row.label}</dt>
+                        <dd class="m-0 min-w-0 wrap-anywhere select-text">
+                          <Show when={row.name}>
+                            <span class="me-2 text-foreground">{row.name}</span>
+                          </Show>
+                          <code class="font-mono text-foreground">{row.code}</code>
+                        </dd>
+                      </div>
+                    )}
+                  </For>
+                </dl>
+              </>
+            )}
+          </Show>
+        </div>
       </div>
       <div class="ml-[30px] flex flex-wrap items-center gap-1.5 text-[12px] leading-4 text-muted-foreground">
         <Show
@@ -89,7 +200,11 @@ export const PendingApproval = RuntimeRequest.provider(() => {
                     )
                   }
                 >
-                  <span class="whitespace-normal">{option.label}</span>
+                  <span class="whitespace-normal">
+                    {"scope" in option && option.scope === "project"
+                      ? mSource(PROJECT_APPROVAL_LABEL)
+                      : option.label}
+                  </span>
                 </InlineButton>
               </>
             )}
