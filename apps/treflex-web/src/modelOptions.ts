@@ -8,12 +8,13 @@ import {
 import { rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
 import {
   normalizeProviderAccentColor,
-  providerInstanceInitials,
   resolveProviderInstanceDisplayName,
+  resolveProviderInstanceInitials,
   shouldShowInstanceBadge,
 } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   DEFAULT_MODEL_BY_PROVIDER,
+  defaultInstanceIdForDriver,
   isProviderAvailable,
   type ModelCapabilities,
   type ModelSelection,
@@ -381,10 +382,21 @@ export interface IInstanceBadge {
   Accent?: string;
 }
 
-// Follows deriveProviderInstanceEntries and applyProviderInstanceBranding in apps/web/src/providerInstances.ts.
-export function instanceBadges(config: IWireServerConfig): Record<string, IInstanceBadge> {
-  const instances = config.settings?.providerInstances ?? {};
-  const entries = config.providers.map((provider) => {
+type IBadgedProvider = Pick<
+  IWireServerConfig["providers"][number],
+  "instanceId" | "driver" | "displayName" | "enabled" | "accentColor"
+>;
+
+/**
+ * Follows deriveProviderInstanceEntries, applyProviderInstanceBranding and
+ * sortProviderInstanceEntries in apps/web/src/providerInstances.ts: each driver's default instance
+ * first, which `resolveProviderInstanceInitials` gives the first pick of initials.
+ */
+export function instanceEntries(
+  providers: readonly IBadgedProvider[],
+  instances: Readonly<Record<string, { config?: unknown } | undefined>> = {},
+) {
+  const entries = providers.map((provider) => {
     const raw = provider.driver === "acpRegistry" ? instances[provider.instanceId]?.config : null;
     const branding =
       raw !== null && typeof raw === "object" ? (raw as Readonly<Record<string, unknown>>) : null;
@@ -392,25 +404,36 @@ export function instanceBadges(config: IWireServerConfig): Record<string, IInsta
       branding?.source === "local" || typeof branding?.agentId !== "string"
         ? ""
         : branding.agentId.trim();
+    const driverKind = ProviderDriverKind.make(provider.driver);
     return {
-      provider,
-      driverKind: ProviderDriverKind.make(provider.driver),
+      instanceId: provider.instanceId,
+      driverKind,
+      displayName: resolveProviderInstanceDisplayName({
+        instanceId: ProviderInstanceId.make(provider.instanceId),
+        driver: driverKind,
+        displayName: provider.displayName,
+      }),
       accentColor: normalizeProviderAccentColor(provider.accentColor),
       ...(agentId === "" ? {} : { acpRegistryAgentId: agentId }),
       enabled: provider.enabled,
+      isDefault: provider.instanceId === defaultInstanceIdForDriver(driverKind),
     };
   });
+  const drivers = [...new Set(entries.map((entry) => entry.driverKind))];
+  return drivers.flatMap((driver) => {
+    const bucket = entries.filter((entry) => entry.driverKind === driver);
+    return [...bucket.filter((entry) => entry.isDefault), ...bucket.filter((e) => !e.isDefault)];
+  });
+}
+
+export function instanceBadges(config: IWireServerConfig): Record<string, IInstanceBadge> {
+  const entries = instanceEntries(config.providers, config.settings?.providerInstances ?? {});
   const badges: Record<string, IInstanceBadge> = {};
   for (const entry of entries) {
     if (!shouldShowInstanceBadge(entry, entries)) continue;
-    const name = resolveProviderInstanceDisplayName({
-      instanceId: ProviderInstanceId.make(entry.provider.instanceId),
-      driver: entry.driverKind,
-      displayName: entry.provider.displayName,
-    });
-    badges[entry.provider.instanceId] = {
-      Name: name,
-      Initials: providerInstanceInitials(name),
+    badges[entry.instanceId] = {
+      Name: entry.displayName,
+      Initials: resolveProviderInstanceInitials(entry, entries),
       ...(entry.accentColor === undefined ? {} : { Accent: entry.accentColor }),
     };
   }

@@ -349,6 +349,22 @@ describe("instance badges", () => {
     });
   });
 
+  it("gives instances whose initials collide different badges", () => {
+    const owen = { displayName: "Job Harness · Owen" };
+    const angel = { displayName: "Job Harness · Angel" };
+    expect(
+      badges([
+        instance("codex_owen", "codex", owen),
+        instance("codex_angel", "codex", angel),
+        instance("codex", "codex"),
+      ]),
+    ).toEqual({
+      codex: { Name: "Codex", Initials: "CO" },
+      codex_owen: { Name: "Job Harness · Owen", Initials: "OW" },
+      codex_angel: { Name: "Job Harness · Angel", Initials: "AN" },
+    });
+  });
+
   it("tells ACP Registry instances apart by the agent their settings name", () => {
     const providers = [
       instance("acp_one", "acpRegistry"),

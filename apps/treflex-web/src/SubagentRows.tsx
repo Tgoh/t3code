@@ -49,20 +49,18 @@ function SubagentAvatar(props: {
 }) {
   const environment = Environment.use();
   const badges = () => environment.state.Replica.InstanceBadges;
+  const badge = () => (props.instanceId === undefined ? undefined : badges()[props.instanceId]);
   return (
     <span
       aria-hidden="true"
-      class="relative inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-border/70 bg-muted ring-2 ring-background"
+      class="relative inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-border/70 bg-muted ring-2 ring-background data-badged:mr-5"
+      data-badged={hasProviderIcon(props.driver) && badge() !== undefined ? "" : undefined}
     >
       <Show
         when={hasProviderIcon(props.driver)}
         fallback={<Bot class="size-3.5 text-muted-foreground" />}
       >
-        <ProviderIcon
-          driver={props.driver}
-          size={14}
-          badge={props.instanceId === undefined ? undefined : badges()[props.instanceId]}
-        />
+        <ProviderIcon driver={props.driver} size={14} badge={badge()} placement="corner" />
       </Show>
       <Show when={props.status}>
         {(status) => (
