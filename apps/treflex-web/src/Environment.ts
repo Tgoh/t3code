@@ -109,6 +109,7 @@ import {
   confirmThreadArchive,
   confirmThreadDelete,
   confirmThreadUnpin,
+  followUsageScan,
   openView,
   sendShortcut,
   showView,
@@ -120,6 +121,7 @@ import {
   updateProvider,
   updateServerSettings,
   usageAccessRequests,
+  usageScanOf,
   wordWrap,
   writeSetting,
 } from "./Settings";
@@ -1082,7 +1084,9 @@ export function* currentProjectRoot(draft: IEnvironment): ISelectorGenerator<str
 export const EnvironmentReceiver = receiver<IEnvironment>("EnvironmentReceiver")({
   *"Server/Config"(draft, message) {
     if (!isEnded(message)) {
+      const usageScan = usageScanOf(draft);
       applyConfigEvent(draft, message.Item);
+      yield* followUsageScan(draft, usageScan);
       const config = draft.Replica.Config;
       if (message.Item.type === "keybindingsUpdated" && config !== null) {
         yield* resource(draft, "Keybindings/Warning").report(

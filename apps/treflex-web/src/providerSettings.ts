@@ -37,6 +37,8 @@ export interface IProviderRow {
   Version: string | null;
   Headline: string;
   Message: string | null;
+  ReadsUsage: boolean;
+  UsageAccessAllowed: boolean;
   Models: IProviderModelRow[];
 }
 
@@ -128,6 +130,9 @@ export function providerRows(config: IWireServerConfig): IProviderRow[] {
       Version: provider.version,
       Headline: providerHeadline(provider),
       Message: provider.message ?? null,
+      ReadsUsage: USAGE_DRIVERS.has(provider.driver),
+      UsageAccessAllowed:
+        settings.providerInstances?.[provider.instanceId]?.usageAccess === "allowed",
       Models: models,
     };
   });
@@ -199,7 +204,36 @@ export function instanceIdleCompactionWrite(
   };
 }
 
-// Follows useUsageAccessChoices in apps/web/src/components/usage/UsageAccessDialog.tsx.
+// Follows the `driverKind`s of PROVIDER_PRESENTATION in apps/web/src/components/usage/usageProviders.ts.
+const USAGE_DRIVERS = new Set([
+  "codex",
+  "claudeAgent",
+  "grok",
+  "cursor",
+  "opencode",
+  "antigravity",
+  "pi",
+  "muse",
+]);
+
+// Follows UsageAccessReads in apps/web/src/components/usage/UsageAccessReads.tsx.
+export function usageAccessDescription(driver: string): string {
+  switch (driver) {
+    case "claudeAgent":
+      return "Reads its session history, and its sign-in to match limits to your account and ask Anthropic for your reset credits.";
+    case "opencode":
+      return "Reads its usage database, and its Go key to ask OpenCode for your Go limits.";
+    case "antigravity":
+      return "Reads its conversation history, and its sign-in to ask Google for your limits.";
+    case "cursor":
+      return "Asks Grok Build for your account's usage, using the API key you gave T3 Code.";
+    default:
+      return "Reads its session history.";
+  }
+}
+
+// Follows useUsageAccessChoices in apps/web/src/components/usage/UsageAccessDialog.tsx, and
+// updateUsageAccess in apps/web/src/components/settings/ProviderInstanceCard.tsx.
 export function usageAccessWrite(
   settings: IWireServerSettings,
   instanceId: string,

@@ -71,6 +71,7 @@ import {
   storedNewThreadImpl,
 } from "./Infrastructure/draftMemory";
 import { rememberedModelsImpl, rememberModelImpl } from "./Infrastructure/modelMemory";
+import { heldUsageImpl, holdUsageImpl } from "./Infrastructure/usageMemory";
 import { registerServiceWorker } from "./Infrastructure/serviceWorker";
 import { keepSessionRenewed } from "./Infrastructure/sessionRenewal";
 import { keybindingsWarning } from "./Infrastructure/keybindingsWarning";
@@ -186,6 +187,8 @@ runtime.registerResourceType("keybindingsWarning", keybindingsWarning);
 runtime.registerImplementation(chooseNotificationModeImpl);
 runtime.registerImplementation(archivedShellImpl);
 runtime.registerImplementation(usageSummaryImpl);
+runtime.registerImplementation(heldUsageImpl);
+runtime.registerImplementation(holdUsageImpl);
 runtime.registerImplementation(refreshUsageRatesImpl);
 runtime.registerImplementation(storedPreferencesImpl);
 runtime.registerImplementation(storePreferencesImpl);

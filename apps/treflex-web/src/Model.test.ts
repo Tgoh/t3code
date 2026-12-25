@@ -419,6 +419,8 @@ async function connect(
     reportActivity: () => {},
     // Opening the Usage or Archive page reads it.
     usageSummary: () => ({ buckets: [], sources: [], contractVersion: 6 }),
+    heldUsage: () => null,
+    holdUsage: () => {},
     refreshProviders: () => {},
     archivedShell: () => ({ projects: [], threads: [] }),
     ...commands,
@@ -6664,9 +6666,19 @@ function pagesServer() {
     Refused: false,
     /** Holds the next usage read until the action asking for it is stopped, or `release` runs. */
     Hold: false,
+    ProvisionalFails: false,
+    /** A summary kept from an earlier visit, as a cold open finds it. */
+    Kept: null as Record<string, unknown> | null,
   };
+  const held = new Map<string, { Summary: unknown; ReadAt: number | null }>();
   let release: (() => void) | null = null;
   const commands = {
+    heldUsage: (effect: { Input: unknown }) =>
+      held.get(JSON.stringify(effect.Input)) ??
+      (state.Kept === null ? null : { Summary: state.Kept, ReadAt: null }),
+    holdUsage: (effect: { Input: unknown; Summary: unknown; Now: number }) => {
+      held.set(JSON.stringify(effect.Input), { Summary: copy(effect.Summary), ReadAt: effect.Now });
+    },
     refreshProviders: (effect: { Automatic: boolean }) => {
       calls.push({ Type: "refreshProviders", Automatic: effect.Automatic });
     },
@@ -6682,6 +6694,9 @@ function pagesServer() {
         EnvironmentId: effect.EnvironmentId,
         Input: effect.Input,
       });
+      if (state.ProvisionalFails && effect.Input.provisional === true) {
+        throw serverFailure("The provisional read failed.");
+      }
       const sources = [{ refreshing: state.Refreshing && effect.Input.awaitRefresh !== true }];
       const summary =
         effect.Input.ifRevision === "r1"
@@ -6710,6 +6725,7 @@ function pagesServer() {
   return {
     calls,
     state,
+    held,
     commands,
     release: () => release?.(),
     of: (type: string) => calls.filter((call) => call.Type === type),
@@ -6822,6 +6838,95 @@ describe("the usage and archive pages", () => {
     ]);
     expect(requests()).toEqual([]);
     expect(fake.usageReads().length).toBeGreaterThan(reads);
+  });
+
+  it("shows a window's held summary, reading it again only once it's two minutes old", async () => {
+    const fake = pagesServer();
+    const server = await connect(undefined, null, fake.commands);
+    await choose(server, "cost", 30);
+    await show(server, { Kind: "usage" });
+    expect(fake.usageReads()).toHaveLength(1);
+    expect([...fake.held.values()].map((entry) => entry.ReadAt)).toEqual([0]);
+    await show(server, { Kind: "settings", Page: "general" });
+    server.device.Now = 119_000;
+    await show(server, { Kind: "usage" });
+    expect(fake.usageReads()).toHaveLength(1);
+    expect(server.environment().Local.UsagePage?.Usage?.Summary).toMatchObject({ revision: "r1" });
+    await show(server, { Kind: "settings", Page: "general" });
+    server.device.Now = 120_000;
+    await show(server, { Kind: "usage" });
+    const { provisional: _provisional, ...window } = fake.usageReads()[0]!;
+    expect(fake.usageReads().slice(1)).toEqual([
+      { ...window, maxStaleMs: 60_000, ifRevision: "r1" },
+    ]);
+    expect([...fake.held.values()].map((entry) => entry.ReadAt)).toEqual([120_000]);
+  });
+
+  it("shows a summary kept from an earlier visit at once, then reads it without a provisional answer", async () => {
+    const fake = pagesServer();
+    const server = await connect(undefined, null, fake.commands);
+    await choose(server, "cost", 30);
+    fake.state.Hold = true;
+    fake.state.Kept = {
+      buckets: [{ model: "kept" }],
+      sources: [],
+      contractVersion: 6,
+      revision: "r0",
+    };
+    await show(server, { Kind: "usage" });
+    expect(server.environment().Local.UsagePage?.Usage?.Summary).toMatchObject({ revision: "r0" });
+    expect(fake.usageReads()).toEqual([expect.objectContaining({ ifRevision: "r0" })]);
+    expect(fake.usageReads()[0]).not.toHaveProperty("provisional");
+    fake.release();
+    await settled();
+    expect(server.environment().Local.UsagePage?.Usage?.Summary).toMatchObject({ revision: "r1" });
+  });
+
+  it("falls through to the plain read when the provisional one fails", async () => {
+    const fake = pagesServer();
+    fake.state.ProvisionalFails = true;
+    const server = await connect(undefined, null, fake.commands);
+    await choose(server, "cost", 30);
+    await show(server, { Kind: "usage" });
+    expect(fake.usageReads()).toEqual([
+      expect.objectContaining({ provisional: true }),
+      expect.objectContaining({ maxStaleMs: 60_000 }),
+    ]);
+    expect(server.environment().Local.UsagePage?.Usage?.Summary).toMatchObject({ revision: "r1" });
+    expect(server.takeFailures()).toEqual([]);
+  });
+
+  it("reads the open window again when the settings the server scans with change, from any client", async () => {
+    const fake = pagesServer();
+    const server = await connect(undefined, null, fake.commands);
+    await choose(server, "cost", 30);
+    await show(server, { Kind: "usage" });
+    const settingsUpdated = (settings: Record<string, unknown>) =>
+      server.sendConfig({ version: 1, type: "settingsUpdated", payload: { settings } });
+    const reads = () => fake.usageReads().length;
+    let before = reads();
+    await settingsUpdated({ ...WIRE_SETTINGS, enableAssistantStreaming: true });
+    await settled();
+    expect(reads()).toBe(before);
+    const instance = (patch: Record<string, unknown>) => ({
+      ...WIRE_SETTINGS,
+      providerInstances: { devReplay: { driver: "devReplay", enabled: true, ...patch } },
+    });
+    for (const settings of [
+      instance({ usageAccess: "denied" }),
+      instance({ usageAccess: "denied", enabled: false }),
+      { ...instance({ usageAccess: "denied", enabled: false }), usageModelAliases: { a: "b" } },
+    ]) {
+      before = reads();
+      await settingsUpdated(settings);
+      await settled();
+      expect(reads()).toBeGreaterThan(before);
+    }
+    await show(server, { Kind: "settings", Page: "general" });
+    before = reads();
+    await settingsUpdated(instance({ usageAccess: "allowed" }));
+    await settled();
+    expect(reads()).toBe(before);
   });
 
   it("refresh limits by re-probing the providers, and usage by refreshing prices and reading the same window again", async () => {

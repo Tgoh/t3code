@@ -27,6 +27,8 @@ import {
   modelMovePatch,
   providerEnabledWrite,
   providerRows,
+  usageAccessDescription,
+  usageAccessWrite,
 } from "./providerSettings";
 import {
   builtSettingsPage,
@@ -360,6 +362,48 @@ describe("provider settings", () => {
         instance: { driver: "codex", enabled: true },
       },
     });
+  });
+});
+
+describe("usage access switch", () => {
+  it("offer it on providers with a usage reader, reading the stored answer", () => {
+    const [claude] = providerRows(
+      config({
+        providerInstances: { claudeAgent: { driver: "claudeAgent", usageAccess: "denied" } },
+      }),
+    );
+    expect(claude!.ReadsUsage).toBe(true);
+    expect(claude!.UsageAccessAllowed).toBe(false);
+    expect(usageAccessDescription("claudeAgent")).toBe(
+      "Reads its session history, and its sign-in to match limits to your account and ask Anthropic for your reset credits.",
+    );
+    expect(usageAccessDescription("codex")).toBe("Reads its session history.");
+    const [kiro] = providerRows({
+      ...config(),
+      providers: [{ ...config().providers[0]!, instanceId: "kiro", driver: "kiro" }],
+    } as IWireServerConfig);
+    expect(kiro!.ReadsUsage).toBe(false);
+    const [unanswered] = providerRows(config());
+    expect(unanswered!.UsageAccessAllowed).toBe(false);
+    const [allowed] = providerRows(
+      config({
+        providerInstances: { claudeAgent: { driver: "claudeAgent", usageAccess: "allowed" } },
+      }),
+    );
+    expect(allowed!.UsageAccessAllowed).toBe(true);
+  });
+
+  it("write the answer as an upsert of the stored instance", () => {
+    const settings = serverSettings({
+      providerInstances: { claudeAgent: { driver: "claudeAgent", displayName: "Claude" } },
+    });
+    const write = usageAccessWrite(settings, "claudeAgent", "claudeAgent", false);
+    expect(write).toEqual({
+      operation: "upsert",
+      instanceId: "claudeAgent",
+      instance: { driver: "claudeAgent", displayName: "Claude", usageAccess: "denied" },
+    });
+    expect(() => decodeMutation(write)).not.toThrow();
   });
 });
 
