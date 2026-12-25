@@ -2,6 +2,7 @@ import type { IRuntime } from "treflex";
 
 import { ActivityReceiver } from "./Activity";
 import { DictationReceiver } from "./Dictation";
+import { DiffReceiver } from "./Diff";
 import { EnvironmentReceiver } from "./Environment";
 import { GitReceiver } from "./GitWork";
 import { ThreadReceiver } from "./OpenThread";
@@ -27,4 +28,5 @@ export function registerReceivers(runtime: IRuntime<IRoot>) {
   runtime.registerReceiver(ActivityReceiver);
   runtime.registerReceiver(DictationReceiver);
   runtime.registerReceiver(VoiceModelsReceiver);
+  runtime.registerReceiver(DiffReceiver);
 }
