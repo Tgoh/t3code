@@ -38,7 +38,6 @@ import { linkRequestFailureMessage } from "@t3tools/client-runtime/link-request"
 // oxlint-disable-next-line t3code/no-rpc-permission-bypass -- this client has no atom command boundary (issues.md, "the command path assumes atoms"); the server authorizes a link answer
 import { request, requestGuarded, RpcPermissionGuard } from "@t3tools/client-runtime/rpc";
 import { secretRequestFailureMessage } from "@t3tools/client-runtime/secret-request";
-import { readFilePreviewResponse } from "@t3tools/client-runtime/file-preview";
 import { FILE_TEXT_PREVIEW_MAX_BYTES } from "@t3tools/shared/filePreview";
 import {
   CommandId,
@@ -100,6 +99,7 @@ import { preferredEditor } from "../editors";
 import { connectionRuntime } from "./connection";
 import { type IWireTurnItem, wireCodec } from "./wire";
 import { errorText } from "../errorText";
+import { previewText } from "../filePreview";
 import { serverFailure, serverFetch, settle, thrownOf } from "./serverError";
 import { runCommand, sourceControl } from "./sourceControl";
 
@@ -686,15 +686,18 @@ export const assetTextImpl = implementation(assetTextEffect, async (input, actio
     action?.signal,
   );
   const signal = action?.signal ?? new AbortController().signal;
-  const response = await serverFetch(relativeUrl, {
-    signal,
-    ...(input.SizeBytes > 0
-      ? { headers: { Range: `bytes=0-${FILE_TEXT_PREVIEW_MAX_BYTES}` } }
-      : {}),
-  });
   try {
-    const { text, truncated } = await readFilePreviewResponse(response, signal);
-    return { Text: text, Truncated: truncated };
+    return await previewText(
+      (isRetry) =>
+        serverFetch(relativeUrl, {
+          signal,
+          ...(input.SizeBytes > 0
+            ? { headers: { Range: `bytes=0-${FILE_TEXT_PREVIEW_MAX_BYTES}` } }
+            : {}),
+          cache: isRetry ? "reload" : "default",
+        }),
+      signal,
+    );
   } catch (error) {
     throw serverFailure(errorText(error), { cause: error });
   }

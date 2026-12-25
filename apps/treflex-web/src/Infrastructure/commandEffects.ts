@@ -10,7 +10,7 @@ import type {
 import type { EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
 import { defineEffect, generateGuid, type IActionGenerator, type IEffect } from "treflex";
 
-import type { IFileReadError } from "../filePreview";
+import type { IFileReadError, IPreviewText } from "../filePreview";
 import type { IWireProjection, IWireTurnItem } from "./wire";
 
 export type IWireAttachment = Extract<
@@ -441,9 +441,7 @@ interface IAssetTextEffect extends IEffect {
 }
 
 /** The first megabyte of a signed asset, as text. */
-export const assetTextEffect = defineEffect<IAssetTextEffect, { Text: string; Truncated: boolean }>(
-  "assetText",
-);
+export const assetTextEffect = defineEffect<IAssetTextEffect, IPreviewText>("assetText");
 
 interface IQueueCommandEffect extends IEffect, IQueueCommand {
   Type: "queueCommand";

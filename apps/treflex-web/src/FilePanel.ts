@@ -1,7 +1,9 @@
+import { type AssetResource, ThreadId } from "@t3tools/contracts";
+import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 import { type IEntity, type IOpenGenerator, latest, open } from "treflex";
 
-import { attachmentNeedsText } from "./filePreview";
+import { attachmentNeedsText, isWorkspaceMediaPath, type IUnsupportedText } from "./filePreview";
 import {
   assetTextEffect,
   type IProjectFileRead,
@@ -28,11 +30,13 @@ export type IFileSource =
 export type IFileRead =
   | IProjectFileRead
   | { Kind: "attachment"; Text: string; Truncated: boolean }
+  | { Kind: "unsupported"; Code: IUnsupportedText }
   | { Kind: "failed"; Message: string };
 
 /** The file the right panel shows. Opening another replaces it, which stops its read. */
 export interface IFilePanel extends IEntity {
   EnvironmentId: string;
+  ThreadId: string;
   Source: IFileSource;
   RevealLine: number | null;
   /** Counts the opens that asked for `RevealLine`, so asking again scrolls back to it. */
@@ -58,31 +62,61 @@ export function needsRead(source: IFileSource): boolean {
   );
 }
 
+function* readText(
+  draft: IFilePanel,
+  resource: AssetResource,
+  sizeBytes: number,
+): IOpenGenerator<IFileRead> {
+  const text = yield* open(
+    assetTextEffect({
+      EnvironmentId: draft.EnvironmentId,
+      Resource: resource,
+      SizeBytes: sizeBytes,
+    }),
+  );
+  return "Unsupported" in text
+    ? { Kind: "unsupported", Code: text.Unsupported }
+    : { Kind: "attachment", Text: text.Text, Truncated: text.Truncated };
+}
+
 function* readFile(draft: IFilePanel, source: IFileSource): IOpenGenerator<IFileRead> {
   try {
-    if (source.Kind === "workspace") {
-      return yield* open(
-        readProjectFileEffect({
-          EnvironmentId: draft.EnvironmentId,
-          Cwd: source.Cwd,
-          Path: source.Path,
-        }),
-      );
-    }
-    const text = yield* open(
-      assetTextEffect({
-        EnvironmentId: draft.EnvironmentId,
-        Resource: {
+    if (source.Kind === "attachment") {
+      return yield* readText(
+        draft,
+        {
           _tag: "attachment",
           attachmentId: source.Id,
           fileName: source.Name,
           mimeType: source.MimeType,
           disposition: "inline",
         },
-        SizeBytes: source.SizeBytes,
+        source.SizeBytes,
+      );
+    }
+    const read = yield* open(
+      readProjectFileEffect({
+        EnvironmentId: draft.EnvironmentId,
+        Cwd: source.Cwd,
+        Path: source.Path,
       }),
     );
-    return { Kind: "attachment", Text: text.Text, Truncated: text.Truncated };
+    // The server refuses anything not UTF-8; stock decodes those bytes itself, UTF-16 included.
+    if (
+      read.Kind !== "error" ||
+      read.Failure !== "binary_file" ||
+      isWorkspaceMediaPath(source.Path)
+    )
+      return read;
+    return yield* readText(
+      draft,
+      {
+        _tag: "media-file",
+        threadId: ThreadId.make(draft.ThreadId),
+        path: resolvePathLinkTarget(source.Path, source.Cwd),
+      },
+      0,
+    );
   } catch (error) {
     return { Kind: "failed", Message: serverError(error).message };
   }

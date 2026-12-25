@@ -1977,6 +1977,7 @@ function* newFilePanel(
 ): IActionGenerator<IFilePanel> {
   return yield* entity<IFilePanel>({
     EnvironmentId: draft.EnvironmentId,
+    ThreadId: draft.ThreadId,
     Source: source,
     RevealLine: revealLine,
     RevealId: 1,
@@ -2000,6 +2001,14 @@ export function* reloadFile(draft: IThreadSession): IActionGenerator {
   if (panel === null) return;
   panel.Read = null;
   yield* start(loadFile, panel);
+}
+
+// Follows settleFileReveal in apps/web/src/rightPanelStore.ts.
+/** Rendering chosen over a link's line drops the line, so a remount keeps the file rendered. */
+export function* settleFileReveal(draft: IThreadSession, revealId: number): IActionGenerator {
+  const file = draft.Panels.File;
+  if (file === null || file.RevealLine === null || file.RevealId !== revealId) return;
+  file.RevealLine = null;
 }
 
 export function* closeFile(draft: IThreadSession): IActionGenerator {
@@ -2181,6 +2190,7 @@ export default createEntityFeature<IThreadSession>("ThreadSession")(
     openFile,
     openAttachment,
     reloadFile,
+    settleFileReveal,
     closeFile,
     toggleDetails,
     closeDetailsPopover,

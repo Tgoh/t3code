@@ -1,10 +1,15 @@
+import { downloadWithRetry, readFilePreviewResponse } from "@t3tools/client-runtime/file-preview";
+import { type AssetResource, ThreadId } from "@t3tools/contracts";
 import {
+  type FilePreviewDecodeError,
   filePreviewKind,
+  isFilePreviewDecodeError,
   isWorkspaceAudioPreviewPath,
   isWorkspaceImagePreviewPath,
   isWorkspaceVideoPreviewPath,
 } from "@t3tools/shared/filePreview";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+import { audioMimeTypeFromExtension } from "@t3tools/shared/mediaPreview";
 import {
   isAbsolutePath,
   isHostPath,
@@ -102,6 +107,43 @@ export function attachmentNeedsText(kind: IAttachmentPreviewKind): boolean {
   return kind === "text" || kind === "markdown" || kind === "mermaid" || kind === "html";
 }
 
+export type IUnsupportedText = FilePreviewDecodeError["code"];
+
+export type IPreviewText = { Text: string; Truncated: boolean } | { Unsupported: IUnsupportedText };
+
+// Follows the text download and no-preview text in AttachmentFilePreview.tsx, with the two decode
+// messages of previewFailureMessages.ts.
+/** The first megabyte as text, tried once more after a drop; bytes that aren't text answer why. */
+export async function previewText(
+  load: (isRetry: boolean) => Promise<Response>,
+  signal: AbortSignal,
+): Promise<IPreviewText> {
+  try {
+    const { text, truncated } = await downloadWithRetry(
+      async (_, isRetry) => readFilePreviewResponse(await load(isRetry), signal),
+      { signal },
+    );
+    return { Text: text, Truncated: truncated };
+  } catch (error) {
+    if (isFilePreviewDecodeError(error)) return { Unsupported: error.code };
+    throw error;
+  }
+}
+
+const UNSUPPORTED_TEXT: Record<IUnsupportedText, string> = {
+  "text-binary": "This file contains binary data.",
+  "text-not-utf8": "This file is not UTF-8 text. Open it in another app to view its contents.",
+};
+
+export function noPreviewHint(name: string, unsupported: IUnsupportedText | null): string {
+  if (unsupported !== null) return UNSUPPORTED_TEXT[unsupported];
+  const basename = name.split(/[\\/]/).at(-1) ?? "";
+  const dot = basename.lastIndexOf(".");
+  return dot > 0 && dot < basename.length - 1
+    ? `Save it to open in an app that supports ${basename.slice(dot + 1)} files.`
+    : "Save it to open in an app that supports this format.";
+}
+
 export type ICopyLabel = "Copied" | "Copy preview" | "Copy contents";
 
 export const attachmentCopyLabel = (copied: boolean, truncated: boolean): ICopyLabel =>
@@ -183,6 +225,23 @@ export function workspaceMediaKind(path: string): IWorkspaceMediaKind | null {
   return isWorkspaceImagePreviewPath(path) ? "image" : null;
 }
 
+// Follows browserCanPlayAudio in apps/web/src/components/files/AudioPreview.tsx.
+/** Chromium has no AIFF demuxer, so a known audio extension doesn't make a file playable. */
+export function browserCanPlayAudio(
+  file: { name: string; mimeType?: string },
+  canPlayType: (type: string) => string = (type) =>
+    document.createElement("audio").canPlayType(type),
+): boolean {
+  const mime = file.mimeType?.split(";", 1)[0]?.trim().toLowerCase();
+  if (mime?.startsWith("audio/") && canPlayType(mime) !== "") return true;
+  const type = audioMimeTypeFromExtension(file.name.slice(file.name.lastIndexOf(".")));
+  return type === null ? !mime?.startsWith("audio/") : canPlayType(type) !== "";
+}
+
+// Follows showsRawText in apps/web/src/components/files/FilePreviewPanel.tsx.
+export const offersWordWrap = (shown: { text: boolean; media: boolean; rendered: boolean }) =>
+  shown.text && !shown.media && !shown.rendered;
+
 export const isWorkspaceMediaPath = (path: string): boolean => workspaceMediaKind(path) !== null;
 
 // Follows the revision suffix in WorkspaceImagePreview, WorkspaceVideoPreview and
@@ -199,10 +258,40 @@ export function revisionedUrl(
   return `${url}${url.includes("?") ? "&" : "?"}${name}-revision=${encodeURIComponent(value)}`;
 }
 
-// Follows `imageBaseDir` in apps/web/src/components/files/FileMarkdownPreview.tsx.
+// Follows the resource in WorkspaceImagePreview in FilePreviewPanel.tsx.
+export function workspaceMediaResource(
+  kind: IWorkspaceMediaKind,
+  threadId: string,
+  absolutePath: string,
+  cwd: string,
+): AssetResource {
+  const hostOnly = kind === "image" && workspaceRelativeFilePath(absolutePath, cwd) !== null;
+  return {
+    _tag: "media-file",
+    threadId: ThreadId.make(threadId),
+    path: absolutePath,
+    ...(hostOnly ? { hostOnly: true } : {}),
+  };
+}
+
+/** The image shown: the held one until the signed file's revision moves. */
+export function shownImage(
+  held: IPlaybackSource | null,
+  latest: string | null,
+  revision: string | null,
+): IPlaybackSource | null {
+  if (latest === null) return held;
+  if (held !== null && held.Revision !== null && held.Revision === revision) return held;
+  return { Src: latest, Revision: revision };
+}
+
+// Follows `fileMarkdownBaseDir` in apps/web/src/components/files/FileMarkdownPreview.tsx.
 export function markdownBaseDir(relativePath: string, cwd: string): string {
-  const separator = Math.max(relativePath.lastIndexOf("/"), relativePath.lastIndexOf("\\"));
-  return separator >= 0 ? resolvePathLinkTarget(relativePath.slice(0, separator), cwd) : cwd;
+  const slash = relativePath.lastIndexOf("/");
+  const separator = isWindowsAbsolutePath(cwd)
+    ? Math.max(slash, relativePath.lastIndexOf("\\"))
+    : slash;
+  return separator >= 0 ? resolvePathLinkTarget(relativePath.slice(0, separator + 1), cwd) : cwd;
 }
 
 // Follows MediaVideoPlayer in apps/web/src/components/media/MediaVideoPlayer.tsx and

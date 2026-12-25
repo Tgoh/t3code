@@ -214,6 +214,7 @@ import {
   openFile,
   closeFile,
   reloadFile,
+  settleFileReveal,
   queueAction,
   runScript,
   selectDiffRepository,
@@ -5584,8 +5585,21 @@ describe("the files preview", () => {
     expect(file()?.Revision).toBeGreaterThan(0);
   });
 
-  it("keeps the server's refusal as the file's answer, and a dropped read as a failure to retry", async () => {
-    const refusal = {
+  it("drops a link's line once rendering is chosen over it, so a remount stays rendered", async () => {
+    const server = await withRepo({ readProjectFile: () => text("# Notes") });
+    await server.sendThread(snapshotOf(emptyProjection(), 1));
+    const file = () => server.session().Panels.File;
+    await server.runtime.dispatch(openFile, server.sessionId(), "notes.md", 4);
+    await server.runtime.dispatch(openFile, server.sessionId(), "notes.md", 6);
+    await settled();
+    await server.runtime.dispatch(settleFileReveal, server.sessionId(), 1);
+    expect(file()).toMatchObject({ RevealLine: 6, RevealId: 2 });
+    await server.runtime.dispatch(settleFileReveal, server.sessionId(), 2);
+    expect(file()).toMatchObject({ RevealLine: null, RevealId: 2 });
+  });
+
+  it("decodes a file the server calls binary from its bytes, as stock's attachment preview does", async () => {
+    const binary = {
       Kind: "error",
       Message: "Failed to read",
       Failure: "binary_file",
@@ -5593,11 +5607,42 @@ describe("the files preview", () => {
       AttemptedPath: "/repo/logo.bin",
       Cwd: "/repo",
     };
+    const asked: unknown[] = [];
+    let bytes: () => unknown = () => ({ Unsupported: "text-binary" });
+    const server = await withRepo({
+      readProjectFile: () => binary,
+      assetText: (effect: { Resource: unknown }) => {
+        asked.push(effect.Resource);
+        return bytes();
+      },
+    });
+    await server.sendThread(snapshotOf(emptyProjection(), 1));
+    const file = () => server.session().Panels.File;
+    await server.runtime.dispatch(openFile, server.sessionId(), "logo.bin", null);
+    await settled();
+    expect(asked).toEqual([{ _tag: "media-file", threadId: THREAD_ID, path: "/repo/logo.bin" }]);
+    expect(file()?.Read).toEqual({ Kind: "unsupported", Code: "text-binary" });
+
+    bytes = () => ({ Text: "héllo", Truncated: false });
+    await server.runtime.dispatch(reloadFile, server.sessionId());
+    await settled();
+    expect(file()?.Read).toEqual({ Kind: "attachment", Text: "héllo", Truncated: false });
+  });
+
+  it("keeps the server's refusal as the file's answer, and a dropped read as a failure to retry", async () => {
+    const refusal = {
+      Kind: "error",
+      Message: "Failed to read",
+      Failure: "path_not_file",
+      Operation: null,
+      AttemptedPath: "/repo/logs",
+      Cwd: "/repo",
+    };
     let reply: () => unknown = () => refusal;
     const server = await withRepo({ readProjectFile: () => reply() });
     await server.sendThread(snapshotOf(emptyProjection(), 1));
     const file = () => server.session().Panels.File;
-    await server.runtime.dispatch(openFile, server.sessionId(), "logo.bin", null);
+    await server.runtime.dispatch(openFile, server.sessionId(), "logs", null);
     await settled();
     expect(file()?.Read).toEqual(refusal);
     await server.runtime.dispatch(closeFile, server.sessionId());
