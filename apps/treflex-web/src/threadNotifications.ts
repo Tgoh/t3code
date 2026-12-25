@@ -1,9 +1,13 @@
+import {
+  resolveThreadListStatus,
+  type ThreadListStatus,
+} from "@t3tools/client-runtime/state/thread-status";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import { isListedThreadLineage } from "@t3tools/contracts";
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 
 import type { IWireThreadShell } from "./Infrastructure/wire";
-import { isSnoozed, type ISubagentRequest, runCompletedAt, runtimeStatus } from "./Shell";
+import { isSnoozed, type ISubagentRequest, runCompletedAt, statusInput } from "./Shell";
 
 export type INotificationMode = ClientSettings["notificationMode"];
 export type INotificationKind = "input" | "completion";
@@ -34,19 +38,6 @@ export function threadNotificationTag(environmentId: string, threadId: string): 
   return hash.toString(16).padStart(16, "0");
 }
 
-type INotifyStatus =
-  | "approval"
-  | "input"
-  | "request"
-  | "preparing"
-  | "working"
-  | "waiting"
-  | "failed"
-  | "limited"
-  | "ready";
-
-const WORKING = new Set(["queued", "starting", "running", "waiting"]);
-
 const latestRunStatus = (thread: IWireThreadShell) =>
   thread.latestRunId === null ? null : thread.status === "idle" ? "completed" : thread.status;
 
@@ -56,32 +47,23 @@ const requestKind = (thread: IWireThreadShell) => {
   return kind === "user_input" ? "user_input" : "approval";
 };
 
-// Follows resolveSidebarThreadStatus in apps/web/src/components/Sidebar.logic.ts, with the failed-run
-// check ThreadNotificationCoordinator.tsx adds.
-function notifyStatus(thread: IWireThreadShell, subagent: ISubagentRequest | undefined) {
-  const request = requestKind(thread);
-  const status = ((): INotifyStatus => {
-    if (request === "approval" || subagent === "approval") return "approval";
-    if (request === "user_input" || subagent === "user_input") return "input";
-    if ((thread.pendingGuestMessageCount ?? 0) > 0) return "request";
-    const runtime = runtimeStatus(thread);
-    if (runtime === "running" && thread.blockedOnThreadWait === true) return "waiting";
-    if (runtime === "preparing") return "preparing";
-    if (runtime !== null && WORKING.has(runtime)) return "working";
-    if (runtime === "idle") return "waiting";
-    if (runtime === "failed") return thread.lastErrorClass === "usage_limit" ? "limited" : "failed";
-    return "ready";
-  })();
+// Follows the status check of syncEnvironments in
+// apps/web/src/components/ThreadNotificationCoordinator.tsx.
+function notifyStatus(
+  thread: IWireThreadShell,
+  subagent: ISubagentRequest | undefined,
+): ThreadListStatus {
+  const status = resolveThreadListStatus(statusInput(thread, subagent));
   return status === "ready" && latestRunStatus(thread) === "failed" ? "failed" : status;
 }
 
 // Follows resolveBackgroundThreadRequest in apps/web/src/components/backgroundThreadAnnouncement.ts:
 // a subagent's request has no id here.
-function requestId(thread: IWireThreadShell, status: INotifyStatus): string | null {
+function requestId(thread: IWireThreadShell, status: ThreadListStatus): string | null {
   const own = thread.pendingRuntimeRequest?.id ?? null;
   const kind = requestKind(thread);
   if (status === "approval") return kind === "approval" ? own : null;
-  if (status === "input") return kind === "user_input" ? own : null;
+  if (status === "input" || status === "action") return kind === "user_input" ? own : null;
   return null;
 }
 
@@ -103,7 +85,14 @@ const sameObservation = (left: INotifyObservation, right: INotifyObservation) =>
   left.CompletedAt === right.CompletedAt &&
   left.BackgroundWake === right.BackgroundWake;
 
-const ATTENTION = new Set<INotifyStatus>(["input", "request", "approval", "failed", "limited"]);
+const ATTENTION = new Set<ThreadListStatus>([
+  "input",
+  "action",
+  "request",
+  "approval",
+  "failed",
+  "limited",
+]);
 
 function observation(
   thread: IWireThreadShell,

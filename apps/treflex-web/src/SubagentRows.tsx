@@ -1,21 +1,18 @@
 import {
   formatSubagentDisplayTitle,
   subagentCardDetail,
-  subagentGroupSummary,
-  summarizeSubagentStatuses,
 } from "@t3tools/client-runtime/state/subagent-display";
 import type { JSX } from "@solidjs/web";
 import { createMemo, For, Show } from "solid-js";
 
 import { ProviderIcon, hasProviderIcon } from "./brand";
 import Environment from "./Environment";
-import { Bot, ChevronDown, ChevronRight } from "./icons";
+import { Bot, ChevronDown, ChevronRight, ChevronUp } from "./icons";
 import type { IWireTurnItem } from "./Infrastructure/wire";
 import type { ILineageAgent } from "./lineage";
 import OpenThread, { timelineItem } from "./OpenThread";
 import { createSideThreadTrigger } from "./sideThreadTrigger";
 import {
-  groupTiming,
   type INotificationItem,
   type IStatus,
   type ISubagent,
@@ -26,9 +23,9 @@ import {
   SETTLED,
 } from "./subagents";
 import ThreadSession from "./ThreadSession";
+import type { IAgentMore } from "./timelineLayout";
 import { fullTimestamp, shortTimestamp } from "./timestamps";
 import { AgentElapsed } from "./AgentElapsed";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./ui/Collapsible";
 
 // Follows STATUS_VISUALS in apps/web/src/components/chat/V2LifecycleRow.tsx.
 const STATUS_VISUALS: Record<IStatus, { Dot: string; Label: string }> = {
@@ -221,69 +218,33 @@ export function SubagentNotification(props: { item: INotificationItem; agent: IS
   );
 }
 
-// Follows V2SubagentGroup in apps/web/src/components/chat/TimelineV2EventRow.tsx.
-export function SubagentGroup(props: { rowKey: string; ids: string[]; expanded: boolean }) {
+// Follows the subagent rows of V2EventTimelineRow in apps/web/src/components/chat/TimelineV2EventRow.tsx.
+export function SubagentList(props: { ids: string[]; more: IAgentMore | null }) {
   const thread = OpenThread.use();
   const session = ThreadSession.use();
   const members = createMemo(() =>
     props.ids.flatMap((id) => asSubagent(timelineItem(thread.state, id)) ?? []),
   );
-  const agents = createMemo(() =>
-    members().map((item) => thread.state.Subagents[item.subagentId] ?? item),
-  );
-  const summary = createMemo(() => subagentGroupSummary(agents()));
-  const statuses = createMemo(() => summarizeSubagentStatuses(agents().map((a) => a.status)));
-  const label = () => `${members().length} ${members().length === 1 ? "subagent" : "subagents"}`;
   return (
-    <Collapsible
-      class="pb-2"
-      open={props.expanded}
-      onOpenChange={() => session.toggleRowExpanded(props.rowKey)}
-    >
-      <CollapsibleTrigger
-        class="group/toggle flex w-full min-w-0 items-center gap-2.5 border-0 bg-transparent py-2 pr-3.25 pl-0 text-left text-muted-foreground opacity-55 transition-opacity hover:opacity-100 aria-expanded:text-foreground aria-expanded:opacity-100 data-active:text-foreground data-active:opacity-100"
-        aria-label={label()}
-        aria-description={statuses()}
-        data-active={summary().active ? "" : undefined}
-      >
-        <span class="flex shrink-0 items-center -space-x-1.5" aria-hidden="true">
-          <For each={members().slice(0, 3)}>
-            {(item, index) => (
-              <SubagentAvatar
-                driver={item.remoteChild === undefined ? item.driver : undefined}
-                instanceId={item.remoteChild === undefined ? item.providerInstanceId : undefined}
-                status={agents().length === 1 ? agents()[index()]?.status : undefined}
-              />
-            )}
-          </For>
-          <Show when={members().length > 3}>
-            <span class="relative inline-flex size-6 items-center justify-center rounded-full bg-muted text-3xs font-medium text-muted-foreground ring-2 ring-background">
-              +{members().length - 3}
-            </span>
-          </Show>
-        </span>
-        <span class="min-w-0 flex-1">
-          <span class="block text-xs font-semibold">{label()}</span>
-          <span
-            class="block truncate text-3xs text-muted-foreground data-active:text-info data-failed:text-destructive"
-            data-active={summary().active ? "" : undefined}
-            data-failed={!summary().active && summary().failed ? "" : undefined}
+    <div class="pb-2">
+      <For each={members()}>
+        {(item) => <SubagentCard item={item} childThreadId={item.childThreadId} />}
+      </For>
+      <Show when={props.more}>
+        {(more) => (
+          <button
+            type="button"
+            aria-expanded={more().Expanded ? "true" : "false"}
+            class="ms-7 flex min-h-6 cursor-pointer items-center gap-1 rounded-md px-1 text-xs font-medium text-muted-foreground transition-colors select-none hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+            onClick={() => session.toggleRowExpanded(more().Key)}
           >
-            {statuses()}
-          </span>
-        </span>
-        <span class="shrink-0 text-xs text-muted-foreground tabular-nums">
-          <AgentElapsed agent={groupTiming(agents())} full />
-        </span>
-        <ChevronDown class="size-3.5 shrink-0 text-muted-foreground transition-transform group-aria-expanded/toggle:rotate-180" />
-      </CollapsibleTrigger>
-      <CollapsiblePanel animate={false}>
-        <div class="mt-1 mb-1 rounded-lg border border-border/60 bg-card/30 p-1">
-          <For each={members()}>
-            {(item) => <SubagentCard item={item} childThreadId={item.childThreadId} />}
-          </For>
-        </div>
-      </CollapsiblePanel>
-    </Collapsible>
+            {more().Expanded ? "Show less" : `Show ${more().Count} more`}
+            <Show when={more().Expanded} fallback={<ChevronDown class="size-3.5 shrink-0" />}>
+              <ChevronUp class="size-3.5 shrink-0" />
+            </Show>
+          </button>
+        )}
+      </Show>
+    </div>
   );
 }

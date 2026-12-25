@@ -5,11 +5,15 @@ import {
 import {
   commandlessCommandLabel,
   contextCompactionLabel,
+  genericCommandStatusLabel,
   liveActivityToolStatus,
   normalizeCompactToolLabel,
+  providerErrorPresentation,
   resolveWorkEntryToolPresentation,
   toolGroupAction,
   type WorkLogPresentationEntry,
+  workEntryCommandDescription,
+  workEntryFileLabel,
   workEntryIndicatesToolFailure,
   type WorkLogToolLifecycleStatus,
 } from "@t3tools/client-runtime/work-log/presentation";
@@ -17,7 +21,6 @@ import { extractToolActivityPresentation } from "@t3tools/client-runtime/work-lo
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
 import { formatFilePathPosition, splitFilePathPosition } from "@t3tools/shared/fileLinks";
 import {
-  fileBasename,
   isHostPath,
   isWindowsAbsolutePath,
   stripSlashPrefixedWindowsDrive,
@@ -29,6 +32,7 @@ import {
   formatReadToolLabel,
   formatSearchToolLabel,
 } from "@t3tools/shared/toolActivity";
+import { mSource } from "gt-i18n";
 
 import type { IWireTurnItem } from "./Infrastructure/wire";
 
@@ -48,7 +52,7 @@ function lifecycleStatus(item: IWireTurnItem): WorkLogToolLifecycleStatus {
       return "inProgress";
     case "cancelled":
     case "interrupted":
-      return "stopped";
+      return item.toolNonExecutionKind === "declined" ? "declined" : "stopped";
     default:
       return item.status;
   }
@@ -71,40 +75,6 @@ function tone(item: IWireTurnItem): IWorkLogEntry["tone"] {
     default:
       return "info";
   }
-}
-
-export function providerErrorPresentation(item: Extract<IWireTurnItem, { type: "error" }>): {
-  label: string;
-  detail: string;
-} {
-  if (item.retry === undefined) {
-    return {
-      label:
-        item.failure.class === "usage_limit"
-          ? "Usage limit reached"
-          : item.title?.trim() || "Provider error",
-      detail: item.failure.message,
-    };
-  }
-  const progress =
-    item.retry.maxAttempts === null
-      ? `${item.retry.attempt}`
-      : `${item.retry.attempt}/${item.retry.maxAttempts}`;
-  const label =
-    item.status === "running"
-      ? `Retrying provider (${progress})`
-      : item.status === "completed"
-        ? `Provider recovered (${progress} retries)`
-        : item.status === "failed"
-          ? `${item.failure.class === "usage_limit" ? "Usage limit reached" : "Provider error"} after ${progress} retries`
-          : `Provider retry stopped (${progress})`;
-  const retryDelay =
-    item.status === "running" && item.retry.retryDelayMs !== null && item.retry.retryDelayMs > 0
-      ? item.retry.retryDelayMs < 1_000
-        ? ` Retrying in ${item.retry.retryDelayMs}ms.`
-        : ` Retrying in ${(item.retry.retryDelayMs / 1_000).toFixed(1).replace(/\.0$/u, "")}s.`
-      : "";
-  return { label, detail: `${item.failure.message}${retryDelay}` };
 }
 
 // Follows projectedWorkEntry in apps/web/src/session-logic.ts, and the notification entry of
@@ -190,7 +160,9 @@ export function workLogEntry(item: IWireTurnItem): IWorkLogEntry {
     case "error":
       return {
         ...common,
-        ...providerErrorPresentation(item),
+        ...providerErrorPresentation(
+          asItem(item) as Extract<OrchestrationV2TurnItem, { type: "error" }>,
+        ),
         ...(item.failure.class === "usage_limit" && item.status !== "completed"
           ? { sourceActivityKind: "runtime.warning" }
           : item.retry === undefined
@@ -252,15 +224,19 @@ export function formatWorkspaceRelativePath(
   workspaceRoot: string | undefined,
 ): string {
   const position = splitFilePathPosition(pathWithPosition);
-  const normalizedPath = stripSlashPrefixedWindowsDrive(position.path.replaceAll("\\", "/"));
+  // A POSIX file name may contain `\`, so only Windows roots fold it into a separator.
+  const windows =
+    !workspaceRoot ||
+    isWindowsAbsolutePath(stripSlashPrefixedWindowsDrive(workspaceRoot)) ||
+    workspaceRoot.startsWith("//");
+  const normalize = (path: string) =>
+    windows ? stripSlashPrefixedWindowsDrive(path.replaceAll("\\", "/")) : path;
+  const normalizedPath = normalize(position.path);
   let displayPath = normalizedPath;
   if (workspaceRoot) {
-    const normalizedRoot = stripSlashPrefixedWindowsDrive(
-      workspaceRoot.replace(/[\\/]+$/, "").replaceAll("\\", "/"),
-    );
-    const workspaceLabel = fileBasename(normalizedRoot);
-    const caseInsensitive = isWindowsAbsolutePath(stripSlashPrefixedWindowsDrive(workspaceRoot));
-    const fold = (value: string) => (caseInsensitive ? value.toLowerCase() : value);
+    const normalizedRoot = normalize(workspaceRoot).replace(/\/+$/, "");
+    const workspaceLabel = normalizedRoot.split("/").pop() ?? "";
+    const fold = (value: string) => (windows ? value.toLowerCase() : value);
     const pathForCompare = fold(normalizedPath);
     const rootForCompare = fold(normalizedRoot);
     if (pathForCompare === rootForCompare) {
@@ -359,6 +335,8 @@ export function workEntryDisplayLabel(entry: IWorkLogEntry, workspaceRoot: strin
     return thoughtText(entry) || entry.label;
   const presentation = resolveWorkEntryToolPresentation(entry);
   if (presentation) return presentation.displayName;
+  const description = workEntryCommandDescription(entry, mSource);
+  if (description) return description;
   if (entry.command?.trim()) return commandDisplayText(entry.command);
   const commandless = commandlessCommandLabel(
     entry,
@@ -366,7 +344,8 @@ export function workEntryDisplayLabel(entry: IWorkLogEntry, workspaceRoot: strin
   );
   if (commandless) return commandless;
   const action = toolGroupAction(entry);
-  if (action === "code-search" || action === "search") {
+  const isSearch = action === "file-search" || action === "code-search" || action === "search";
+  if (isSearch) {
     const searchLabel =
       entry.itemType === "file_search" ? entry.label : formatSearchToolLabel(toolDataRecord(entry));
     if (searchLabel) return searchLabel;
@@ -379,14 +358,13 @@ export function workEntryDisplayLabel(entry: IWorkLogEntry, workspaceRoot: strin
     item?.type === "dynamic_tool" ? dynamicToolTitle(item.toolName, item.input, item.title) : null;
   if (title) return title;
   const detail = entry.detail?.trim();
-  const detailIsSearchOutput =
-    (action === "code-search" || action === "search") && /[\r\n]/.test(detail ?? "");
+  const detailIsSearchOutput = isSearch && /[\r\n]/.test(detail ?? "");
   if (detail && !providerRetry && action !== "read" && !detailIsSearchOutput) return detail;
   const [firstPath] = entry.changedFiles ?? [];
   if (firstPath) {
     const path = formatWorkspaceRelativePath(firstPath, workspaceRoot);
     return entry.changedFiles!.length === 1
-      ? path
+      ? (workEntryFileLabel(entry, mSource, path) ?? path)
       : `${path} +${entry.changedFiles!.length - 1} more`;
   }
   if (action === "read" && !entry.viewedImagePath) return "Read file";
@@ -410,14 +388,19 @@ export function liveWorkEntryLabel(
   entry: IWorkLogEntry,
   workspaceRoot: string | undefined,
   active: boolean,
+  windowsHost = false,
 ) {
   const status = liveActivityToolStatus(entry.toolLifecycleStatus, active);
   if (entry.itemType === "reasoning")
     return thoughtText(entry) || (status === "inProgress" ? "Thinking" : "Thought");
   const presentation = resolveWorkEntryToolPresentation({ ...entry, toolLifecycleStatus: status });
   if (presentation) return presentation.displayName;
+  const description = workEntryCommandDescription(entry, mSource);
+  if (description) return description;
   const command = entry.command?.trim();
   if (command) {
+    const program = commandProgramName(command, windowsHost);
+    if (program === null) return genericCommandStatusLabel(status);
     const verb =
       status === "inProgress"
         ? "Running"
@@ -428,7 +411,7 @@ export function liveWorkEntryLabel(
             : status === "stopped"
               ? "Stopped"
               : "Ran";
-    return `${verb} ${commandProgramName(command) ?? "command"}`;
+    return `${verb} ${program}`;
   }
   return commandlessCommandLabel(entry, status) ?? workEntryDisplayLabel(entry, workspaceRoot);
 }

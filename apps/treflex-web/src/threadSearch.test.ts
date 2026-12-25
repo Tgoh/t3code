@@ -22,6 +22,8 @@ const shell = (id: string, title: string, projectId = "p1", extra: object = {}):
     createdAt: "2026-05-01T00:00:00.000Z",
     updatedAt: "2026-05-01T00:00:00.000Z",
     latestUserMessageAt: null,
+    archivedAt: null,
+    lineage: { rootThreadId: id, parentThreadId: null, relationshipToParent: null },
     ...extra,
   }) as never;
 
@@ -60,6 +62,85 @@ describe("searchThreads", () => {
     expect(results[0]!.Match).toBeNull();
     expect(results[0]!.Ranges.length).toBeGreaterThan(0);
     expect(results[1]!.Match?.snippet).toBe("about t4");
+  });
+
+  it("matches threads by project name, and lists the leading message match above them", () => {
+    const projects: Record<string, string> = { p1: "Payments", p2: "Other" };
+    const held = [
+      shell("a", "Refund flow"),
+      shell("b", "Webhook retries"),
+      shell("c", "Docs", "p2"),
+    ];
+    const search = (lead: string | null) =>
+      searchThreads({
+        threads: held,
+        environmentId: "env",
+        query: "payments",
+        messages: [match("c")],
+        messageOrder: ["c"],
+        lead,
+        projectTitleOf: (projectId) => projects[projectId] ?? null,
+        now: NOW,
+      });
+    expect(titles(search(null))).toEqual(["Refund flow", "Webhook retries", "Docs"]);
+    expect(titles(search("c"))).toEqual(["Docs", "Refund flow", "Webhook retries"]);
+    expect(search("c")[0]!.Match?.snippet).toBe("about c");
+  });
+
+  it("leads with the best word match outside the open thread", () => {
+    const held = [shell("a", "Refund flow"), shell("b", "Webhook retries")];
+    const order = (openThreadId: string | null) =>
+      rankMessages({
+        threads: held,
+        environmentId: "env",
+        query: "payments",
+        matches: [
+          match("a", { matchedText: "payments", quality: 1 }),
+          match("b", { matchedText: "payments", quality: 1 }),
+        ],
+        shown: null,
+        now: NOW,
+        openThreadId,
+      }).lead;
+    expect(order(null)).toBe("a");
+    expect(order("a")).toBe("b");
+  });
+
+  it("caps title matches at 50 and leaves out departed handoff copies and delegated tasks", () => {
+    const many = Array.from({ length: 60 }, (_, index) => shell(`m${index}`, `Login ${index}`));
+    const departed = shell("d", "Login handoff", "p1", { handoff: { state: "departed" } });
+    const delegated = shell("g", "Login task", "p1", {
+      delegatedFrom: { environmentId: "e", threadId: "x", title: "x" },
+    });
+    const results = searchThreads({
+      threads: [...many, departed, delegated],
+      environmentId: "env",
+      query: "login",
+      messages: [],
+      messageOrder: [],
+      now: NOW,
+    });
+    expect(results).toHaveLength(50);
+    expect(results.some((held) => held.Thread.id === "d" || held.Thread.id === "g")).toBe(false);
+  });
+
+  it("matches a linked issue added to a row in place", () => {
+    const row = shell("i1", "Some work");
+    const search = () =>
+      searchThreads({
+        threads: [row],
+        environmentId: "env",
+        query: "#12",
+        messages: [],
+        messageOrder: [],
+        now: NOW,
+      });
+    expect(search()).toEqual([]);
+    reconcile(row, {
+      ...row,
+      issues: [{ displayKey: "#12", title: "Bug", scope: "o/r", url: "https://x/o/r/issues/12" }],
+    } as never);
+    expect(titles(search())).toEqual(["Some work"]);
   });
 
   it("matches a row renamed in place by its new title", () => {
