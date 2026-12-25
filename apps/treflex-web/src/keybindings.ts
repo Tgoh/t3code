@@ -118,7 +118,8 @@ function shortcutForCommand(
   return null;
 }
 
-// Follows formatShortcutKeyLabel and formatShortcutLabel in apps/web/src/keybindings.ts.
+// Follows formatShortcutKeyLabel, formatShortcutKeyParts and formatShortcutLabel in
+// apps/web/src/keybindings.ts.
 function keyLabel(key: string): string {
   if (key === " ") return "Space";
   if (key.length === 1) return key.toUpperCase();
@@ -132,21 +133,23 @@ function keyLabel(key: string): string {
   return key.slice(0, 1).toUpperCase() + key.slice(1);
 }
 
+export function formatShortcutKeyParts(
+  shortcut: KeybindingShortcut,
+  platform: string,
+): readonly string[] {
+  const mac = isMacPlatform(platform);
+  const parts: string[] = [];
+  if (shortcut.ctrlKey || (shortcut.modKey && !mac)) parts.push(mac ? "⌃" : "Ctrl");
+  if (shortcut.altKey) parts.push(mac ? "⌥" : "Alt");
+  if (shortcut.shiftKey) parts.push(mac ? "⇧" : "Shift");
+  if (shortcut.metaKey || (shortcut.modKey && mac)) parts.push(mac ? "⌘" : "Meta");
+  parts.push(keyLabel(shortcut.key));
+  return parts;
+}
+
 export function formatShortcutLabel(shortcut: KeybindingShortcut, platform: string): string {
-  const label = keyLabel(shortcut.key);
-  const useMetaForMod = isMacPlatform(platform);
-  const meta = shortcut.metaKey || (shortcut.modKey && useMetaForMod);
-  const ctrl = shortcut.ctrlKey || (shortcut.modKey && !useMetaForMod);
-  if (useMetaForMod) {
-    return `${ctrl ? "⌃" : ""}${shortcut.altKey ? "⌥" : ""}${shortcut.shiftKey ? "⇧" : ""}${meta ? "⌘" : ""}${label}`;
-  }
-  return [
-    ...(ctrl ? ["Ctrl"] : []),
-    ...(shortcut.altKey ? ["Alt"] : []),
-    ...(shortcut.shiftKey ? ["Shift"] : []),
-    ...(meta ? ["Meta"] : []),
-    label,
-  ].join("+");
+  const parts = formatShortcutKeyParts(shortcut, platform);
+  return isMacPlatform(platform) ? parts.join("") : parts.join("+");
 }
 
 export function shortcutLabel(
