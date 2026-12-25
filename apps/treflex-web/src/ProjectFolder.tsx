@@ -238,7 +238,14 @@ export function FolderHeader(props: {
       >
         <ChevronRight class={props.open ? "size-3.5 rotate-90" : "size-3.5"} />
         <ProjectBadge project={props.folder.Project} size={12} />
-        <Show when={props.renaming} fallback={<span class="truncate">{title()}</span>}>
+        <Show
+          when={props.renaming}
+          fallback={
+            <span class="truncate" data-tip={title()} data-tip-truncated data-tip-align="start">
+              {title()}
+            </span>
+          }
+        >
           <RenameInput title={title()} onDone={props.onRenamed} />
         </Show>
         <Show when={props.folder.Project?.pinnedAt != null}>
