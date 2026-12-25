@@ -153,6 +153,7 @@ import {
   detachThread,
   followCheckout,
   followWorkspace,
+  forgetPicks,
   getDefaultThreadSession,
   hideSide,
   type IPanels,
@@ -563,6 +564,15 @@ function* newThreadSession(
     (yield* generateGuid());
   const carry = carriedModel(draft, threadId);
   const session = yield* sessionOf(draft, threadId, projectId);
+  // Follows isDraftAlreadyOpen in apps/web/src/hooks/useHandleNewThread.ts.
+  if (
+    reseed &&
+    draft.Local.SelectedThreadId !== threadId &&
+    !/\S/.test(session.Draft) &&
+    session.Attachments.length === 0
+  ) {
+    yield* forgetPicks(session);
+  }
   if (session.ModelSelection !== null || (existing !== undefined && !reseed)) return threadId;
   const last = (yield* rememberedModelsEffect()).Last;
   const offered = draft.Replica.Providers.some(
@@ -919,6 +929,8 @@ export function* addFolder(
   const created = existing === undefined;
   const archived = existing?.archivedAt != null;
   const projectId = existing?.id ?? (yield* generateGuid());
+  const place = () => JSON.stringify([draft.Local.SelectedThreadId, draft.Local.View ?? null]);
+  const before = place();
   try {
     if (created) {
       yield* sendProjectCommand(environmentId, projectId, {
@@ -936,6 +948,8 @@ export function* addFolder(
   if (!created && project === undefined) {
     return "This project was removed while it was being added.";
   }
+  // Follows captureProjectOpen in apps/web/src/components/CommandPalette.tsx.
+  if (place() !== before) return null;
   const latest =
     project === undefined || created
       ? null

@@ -29,6 +29,7 @@ import {
   getProviderOptionCurrentLabel,
   getProviderOptionDescriptors,
   normalizeModelSlug,
+  normalizeSelectionOptions,
   resolveSelectableModel,
   withImplicitFastModeDefault,
 } from "@t3tools/shared/model";
@@ -68,7 +69,17 @@ export const providerOf = (
 
 // Follows hasRuntimeModelCatalog and isRuntimeModelDefaultAlias in apps/web/src/providerModels.ts:
 // these drivers discover models at runtime, so a refresh can drop the model a thread uses.
-const RUNTIME_CATALOG_DRIVERS = new Set(["opencode", "antigravity", "cursor", "pi", "acpRegistry"]);
+const RUNTIME_CATALOG_DRIVERS = new Set([
+  "codex",
+  "opencode",
+  "antigravity",
+  "cursor",
+  "pi",
+  "acpRegistry",
+]);
+
+const selectable = (provider: IProviderOption | undefined) =>
+  (provider?.Models ?? []).map((held) => ({ slug: held.Slug, name: held.Name }));
 
 function missingFromCatalog(provider: IProviderOption | undefined, model: string): boolean {
   const driver = driverOf(provider);
@@ -79,8 +90,7 @@ function missingFromCatalog(provider: IProviderOption | undefined, model: string
   ) {
     return false;
   }
-  const slug = normalizeModelSlug(model, driver);
-  return !(provider?.Models ?? []).some((candidate) => candidate.Slug === slug);
+  return resolveSelectableModel(driver, model, selectable(provider)) === null;
 }
 
 // Follows keepsUnavailableModelOptions: Antigravity lists its default only as an alias, which a
@@ -95,18 +105,18 @@ function withoutPlanAgent(caps: ModelCapabilities): ModelCapabilities {
       if (descriptor.type !== "select" || descriptor.id !== "agent") return [descriptor];
       const options = descriptor.options.filter((option) => option.id !== "plan");
       if (options.length === 0) return [];
+      const { currentValue: stored, ...rest } = descriptor;
       const currentValue =
-        descriptor.currentValue && options.some((option) => option.id === descriptor.currentValue)
-          ? descriptor.currentValue
-          : (options.find((option) => option.isDefault)?.id ?? options[0]?.id);
-      return [{ ...descriptor, options, ...(currentValue ? { currentValue } : {}) }];
+        stored && options.some((option) => option.id === stored)
+          ? stored
+          : options.find((option) => option.isDefault)?.id;
+      return [{ ...rest, options, ...(currentValue ? { currentValue } : {}) }];
     }),
   };
 }
 
 function capabilities(provider: IProviderOption | undefined, model: string): ModelCapabilities {
-  const models = (provider?.Models ?? []).map((held) => ({ slug: held.Slug, name: held.Name }));
-  const slug = resolveSelectableModel(driverOf(provider), model, models);
+  const slug = resolveSelectableModel(driverOf(provider), model, selectable(provider));
   const held = provider?.Models.find((candidate) => candidate.Slug === slug);
   return withoutPlanAgent(held?.Capabilities ?? { optionDescriptors: [] });
 }
@@ -266,20 +276,37 @@ export function triggerSuffix(traits: ITraits, selection: IWireModelSelection): 
   };
 }
 
-/** Options to carry onto a newly picked model: remembered ones, else the thread's for its own model. */
+// Follows isSameModel in apps/web/src/composerDraftStore.ts, which compares custom models by slug;
+// the provider list here doesn't mark custom models, so every slug normalizes.
+const isSameModel = (driver: ProviderDriverKind, left: string, right: string) =>
+  left === right || normalizeModelSlug(left, driver) === normalizeModelSlug(right, driver);
+
+/**
+ * Options to carry onto a newly picked model: remembered ones, else the thread's for its own model,
+ * rebuilt against the picked model's capabilities.
+ */
 export function pickedSelection(
-  instanceId: string,
+  provider: IProviderOption,
   model: string,
   remembered: ReadonlyArray<ProviderOptionSelection> | undefined,
   thread: IWireModelSelection | null,
 ): IWireModelSelection {
+  const instanceId = provider.InstanceId as ProviderInstanceId;
   const options =
     remembered !== undefined && remembered.length > 0
       ? remembered
-      : thread !== null && thread.instanceId === instanceId && thread.model === model
+      : thread !== null &&
+          thread.instanceId === instanceId &&
+          isSameModel(driverOf(provider), thread.model, model)
         ? asSelection(thread).options
         : undefined;
-  return toWire(createModelSelection(instanceId as ProviderInstanceId, model, options));
+  return toWire(
+    normalizeSelectionOptions(
+      createModelSelection(instanceId, model, options),
+      provider.Driver,
+      keepingModel(provider, model)?.Models.find((held) => held.Slug === model)?.Capabilities,
+    ),
+  );
 }
 
 /** Why a started thread can't move to this model, or null when it can. */
@@ -360,20 +387,73 @@ export function providerOptions(config: IWireServerConfig): IProviderOption[] {
         ...((preference?.hiddenModels.length ?? 0) === 0
           ? {}
           : { HiddenModels: [...preference!.hiddenModels] }),
-        Models: applyModelPreferences(provider.models, preference).map((model) => ({
-          Slug: model.slug,
-          Name: model.name,
-          ...(model.shortName === undefined ? {} : { ShortName: model.shortName }),
-          ...(model.subProvider === undefined ? {} : { SubProvider: model.subProvider }),
-          IsDefault: model.isDefault === true,
-          ...(model.isLegacy === true ? { IsLegacy: true } : {}),
-          ...(model.capabilities == null
-            ? {}
-            : { Capabilities: model.capabilities as ModelCapabilities }),
-        })),
+        ...shownAndHidden(provider.models, preference),
       };
     });
 }
+
+type IOfferedModel = IProviderOption["Models"][number];
+
+function shownAndHidden(
+  models: IWireServerConfig["providers"][number]["models"],
+  preference: Parameters<typeof applyModelPreferences>[1],
+): Pick<IProviderOption, "Models" | "Hidden"> {
+  const hidden = new Set(preference?.hiddenModels ?? []);
+  const shown: IOfferedModel[] = [];
+  const kept: NonNullable<IProviderOption["Hidden"]> = [];
+  const ordered = applyModelPreferences(models, {
+    hiddenModels: [],
+    modelOrder: preference?.modelOrder ?? [],
+  });
+  for (const model of ordered) {
+    const offered: IOfferedModel = {
+      Slug: model.slug,
+      Name: model.name,
+      ...(model.shortName === undefined ? {} : { ShortName: model.shortName }),
+      ...(model.subProvider === undefined ? {} : { SubProvider: model.subProvider }),
+      IsDefault: model.isDefault === true,
+      ...(model.isLegacy === true ? { IsLegacy: true } : {}),
+      ...(model.capabilities == null
+        ? {}
+        : { Capabilities: model.capabilities as ModelCapabilities }),
+    };
+    if (model.isCustom !== true && hidden.has(model.slug)) {
+      kept.push({ ...offered, Position: shown.length });
+    } else {
+      shown.push(offered);
+    }
+  }
+  return { Models: shown, ...(kept.length === 0 ? {} : { Hidden: kept }) };
+}
+
+/**
+ * The provider as a thread using `model` sees it. Follows `keepHiddenSelection` in
+ * apps/web/src/modelSelection.ts: a model hidden after a thread picked it stays listed for it.
+ */
+export function keepingModel(
+  provider: IProviderOption | undefined,
+  model: string,
+): IProviderOption | undefined {
+  const held = provider?.Hidden?.find((candidate) => candidate.Slug === model);
+  if (provider === undefined || held === undefined) return provider;
+  const { Position, ...kept } = held;
+  const models = [...provider.Models];
+  models.splice(Position, 0, kept);
+  return { ...provider, Models: models };
+}
+
+/** The providers as a thread using `selection` sees them. */
+export const providersKeeping = (
+  providers: IProviderOption[],
+  selection: IWireModelSelection | null,
+): IProviderOption[] =>
+  selection === null || !providers.some((provider) => provider.Hidden !== undefined)
+    ? providers
+    : providers.map((provider) =>
+        provider.InstanceId === selection.instanceId
+          ? keepingModel(provider, selection.model)!
+          : provider,
+      );
 
 export interface IInstanceBadge {
   Name: string;
@@ -509,6 +589,7 @@ export function pickerList(input: {
       driverKind: model.Driver ?? model.InstanceId,
       providerDisplayName: model.ProviderName,
       name: model.Name,
+      slug: model.Slug,
       isFavorite: model.IsFavorite,
       ...(model.ShortName === undefined ? {} : { shortName: model.ShortName }),
       ...(model.SubProvider === undefined ? {} : { subProvider: model.SubProvider }),

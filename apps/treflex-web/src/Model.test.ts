@@ -3136,10 +3136,35 @@ describe("writing to the server", () => {
       server.sessionId(draftId),
       replay as IWireModelSelection,
     );
+    await server.runtime.dispatch(newThread, server.envId(), "project-1");
+    expect(server.session(draftId).ModelSelection).toEqual(replay);
+    await server.runtime.dispatch(setDraft, server.sessionId(draftId), "kept");
     await server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
     await server.runtime.dispatch(newThread, server.envId(), "project-1");
     expect(server.session(draftId).ModelSelection).toEqual(replay);
     expect(server.session(draftId).SeededModel).toEqual(replay);
+  });
+
+  it("reopening an empty new thread from elsewhere drops its picks for the project's", async () => {
+    const server = await connect();
+    await server.sendConfig(configSnapshot([codex(), replayProvider()]));
+    await server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
+    await server.sendThread(snapshotOf(emptyProjection(), 1));
+    await server.runtime.dispatch(newThread, server.envId(), "project-1");
+    const draftId = server.environment().Local.SelectedThreadId!;
+    await server.runtime.dispatch(
+      setModelSelection,
+      server.sessionId(draftId),
+      replay as IWireModelSelection,
+    );
+    await server.runtime.dispatch(setRuntimeMode, server.sessionId(draftId), "approval-required");
+    await server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
+    await server.runtime.dispatch(newThread, server.envId(), "project-1");
+    expect(server.environment().Local.SelectedThreadId).toBe(draftId);
+    expect(server.session(draftId).ModelSelection).toBeNull();
+    expect(server.session(draftId).RuntimeMode).toBeNull();
+    expect(server.session(draftId).SeededModel).toEqual({ instanceId: "codex", model: "gpt-5.4" });
+    expect(server.stored.Drafts.has(draftId)).toBe(false);
   });
 
   const codexWithEffort = configSnapshot([
@@ -4348,6 +4373,18 @@ describe("writing to the server", () => {
     );
     expect(server.takeToasts()).toEqual([]);
     expect(server.environment().Local.SelectedThreadId).toBe(selected);
+  });
+
+  it("adding a folder leaves the user where they moved while it was being added", async () => {
+    let moved: Promise<unknown> | undefined;
+    const server = await connect(undefined, null, {
+      projectCommand: () => {
+        moved = server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
+      },
+    });
+    expect(await server.runtime.dispatch(addFolder, server.envId(), "E:\\Tam\\Code")).toBeNull();
+    await moved;
+    expect(server.environment().Local.SelectedThreadId).toBe(THREAD_ID);
   });
 
   it("adding a folder already a project opens its latest unsettled thread, unarchiving it first", async () => {

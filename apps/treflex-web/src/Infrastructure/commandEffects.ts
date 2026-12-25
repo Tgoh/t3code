@@ -151,6 +151,8 @@ export interface IProviderOption {
     IsLegacy?: boolean;
     Capabilities?: ModelCapabilities;
   }>;
+  /** The models the user hid, each with how many shown models precede it. */
+  Hidden?: Array<IProviderOption["Models"][number] & { Position: number }>;
 }
 
 export interface IModelFavorite {

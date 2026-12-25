@@ -167,23 +167,6 @@ Large. Touches `ThreadSession.ts`, `Composer.tsx`, `TurnStatus.tsx` (`QueuedRow`
 - **Home and End in an empty composer** (`pageScrollController.ts` `getTimelinePageScrollKey`; row `composerScroll.ts`): plain Home and End scroll the timeline to its ends.
 - **Enter key guard** (`apps/web/src/composer-logic.ts` `composerSubmissionIntentForKey`; row `viewport.ts` `enterSends`): ignores keyCode 229 and key repeat.
 
-### Models and new threads
-
-Medium. Touches `modelOptions.ts`, `newThreadDefaults.ts`, `ThreadSession.ts` (`chooseModel`, `modelDisplay`), `Environment.ts` (`newThreadSession`, `addFolder`), `ProjectClone.tsx`.
-
-- **Codex keeps an omitted model** (`apps/web/src/providerModels.ts` `RUNTIME_MODEL_CATALOG_DRIVERS`, `resolveSelectableModel` in `TraitsPicker.tsx` and `composerProviderState.tsx`; row `modelOptions.ts`): add `codex` and test membership with `resolveSelectableModel`.
-- **Hidden model on a started thread** (`apps/web/src/modelSelection.ts` `applyInstanceModelPreferences` `keptSlug`, `useComposerSelection.ts` `preserveHiddenSelection`; row `modelOptions.ts` `applyModelPreferences`, `pickerList`): a model hidden after a thread picked it stays listed and named, with its traits, for that thread.
-- **Model pick normalises options** (`useComposerSelection.ts`, `@t3tools/shared/model` `normalizeSelectionOptions`, `isSameModel`; row `ThreadSession.ts` `chooseModel`): options carried to a new model are rebuilt against its capabilities, Codex service tiers remap, and the thread's own options carry over by `isSameModel`.
-- **Hidden plan agent** (`providerModels.ts` `withoutPlanAgentOption`; row `modelOptions.ts`): strips the stored value instead of falling back to the first option.
-- **Model search by ID** (`ModelPickerContent.tsx` `rankModelPickerSearch` with `slug`; row `modelOptions.ts` `pickerList`).
-- **Legacy Grok stays selectable** (`apps/web/src/providerInstances.ts`, `resolveReportedProviderEnabled` in contracts; row `newThreadDefaults.ts`): replaces `resolveProjectProviderInstanceEnabled`.
-- **Reopened empty draft resets** (`apps/web/src/hooks/useHandleNewThread.ts` `isDraftAlreadyOpen`; row `Environment.ts` `carriedModel`): reopening an empty draft that isn't on screen re-applies the project's model and runtime mode.
-- **Clone toasts** (`apps/web/src/components/ProjectCloneToastCoordinator.tsx`, `apps/web/src/state/projectClones.ts`; row `ProjectClone.tsx` `CloneToasts`):
-  - Retry unsilences the project;
-  - a toast the user closed stays closed until a running attempt fails;
-  - a done toast stays tracked after its snapshot goes, and Open project silences the project.
-- **Adding a folder keeps the current thread** (`CommandPalette.tsx` `captureProjectOpen`, `openAddedProject`; row `Environment.ts` `addFolder`): opens the project's thread only if the user hasn't moved meanwhile, and only for the latest add.
-
 ### Git and diffs
 
 Medium. Touches `GitWork.ts`, `ThreadDetailsPanel.tsx` (the commit dialog's state), `ThreadSession.ts` (diff), `ThreadDetails.ts`, `DiffPanel.tsx`, `DiffCodeView.tsx`, `filePreview.ts` (`resolveDiffPathForWorkspace`).
