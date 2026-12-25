@@ -1,4 +1,5 @@
 import { isReasoningControl } from "@t3tools/client-runtime/model-traits";
+import { isProviderCheckPending } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   DEFAULT_SERVER_SETTINGS,
   IDLE_COMPACTION_MODES,
@@ -8,6 +9,7 @@ import {
   type ProviderOptionDescriptor,
   withProviderUsageAccess,
 } from "@t3tools/contracts";
+import { foldSearchText } from "@t3tools/shared/path";
 
 import type {
   IWireInstanceMutation,
@@ -73,14 +75,36 @@ function modelTags(model: IWireProviderModel, flagMissingReasoning: boolean): st
   return tags;
 }
 
-// Follows getProviderSummary in apps/web/src/components/settings/providerStatus.ts.
+// Follows isAntigravitySignInUnchecked in apps/web/src/components/settings/providerStatus.ts.
+const isAntigravitySignInUnchecked = (provider: IWireProvider) =>
+  provider.driver === "antigravity" &&
+  provider.installed &&
+  provider.status === "warning" &&
+  provider.auth.status === "unknown" &&
+  (provider.auth.type === undefined ||
+    provider.auth.type === "oauth-personal" ||
+    provider.auth.type === "oauth-business");
+
+// Follows getProviderSummary and providerAuthLabel in apps/web/src/components/settings/providerStatus.ts,
+// with welcomeAgentState's "checking" from apps/web/src/onboarding/welcomePage.logic.ts.
 export function providerHeadline(provider: IWireProvider): string {
-  const authLabel = provider.auth.label ?? provider.auth.type;
+  const authLabel =
+    provider.auth.type === "customEndpoint"
+      ? "Custom API endpoint"
+      : (provider.auth.label ?? provider.auth.type);
   if (!provider.enabled || provider.status === "disabled") return "Disabled";
+  if (
+    provider.availability !== "unavailable" &&
+    provider.driver !== "acpRegistry" &&
+    isProviderCheckPending(provider)
+  ) {
+    return "Checking provider status";
+  }
   if (!provider.installed) return "Not found";
   if (provider.auth.status === "unauthenticated") {
     return authLabel ? `Not authenticated · ${authLabel}` : "Not authenticated";
   }
+  if (isAntigravitySignInUnchecked(provider)) return "Installed · Sign-in not checked";
   if (provider.status === "warning") return "Needs attention";
   if (provider.status === "error") return "Unavailable";
   if (provider.auth.status === "authenticated") {
@@ -289,13 +313,15 @@ export function bulkHiddenPatch(
 
 export const MODEL_FILTER_THRESHOLD = 8;
 
+// Follows the model filter in ProviderModelsSection.tsx.
 export const filterModels = (models: IProviderModelRow[], filter: string) => {
-  const needle = filter.trim().toLowerCase();
+  const needle = foldSearchText(filter.trim());
   return needle === ""
     ? models
     : models.filter(
         (model) =>
-          model.Name.toLowerCase().includes(needle) || model.Slug.toLowerCase().includes(needle),
+          foldSearchText(model.Name).includes(needle) ||
+          foldSearchText(model.Slug).includes(needle),
       );
 };
 

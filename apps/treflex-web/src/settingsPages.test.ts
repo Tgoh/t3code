@@ -26,6 +26,7 @@ import {
   modelHiddenPatch,
   modelMovePatch,
   providerEnabledWrite,
+  providerHeadline,
   providerRows,
   usageAccessDescription,
   usageAccessWrite,
@@ -244,6 +245,35 @@ describe("provider settings", () => {
     expect(off[0]!.Headline).toBe("Disabled");
   });
 
+  it("show Checking provider status during the first check, not Not found", () => {
+    const provider = (extra: Record<string, unknown>) =>
+      ({
+        ...config().providers[0],
+        installed: false,
+        status: "warning",
+        auth: { status: "unknown" },
+        ...extra,
+      }) as unknown as IWireServerConfig["providers"][number];
+    expect(providerHeadline(provider({}))).toBe("Checking provider status");
+    expect(providerHeadline(provider({ availability: "unavailable" }))).toBe("Not found");
+    expect(providerHeadline(provider({ driver: "acpRegistry" }))).toBe("Not found");
+    expect(providerHeadline(provider({ status: "error" }))).toBe("Not found");
+    expect(
+      providerHeadline(
+        provider({ driver: "antigravity", installed: true, auth: { status: "unknown" } }),
+      ),
+    ).toBe("Installed · Sign-in not checked");
+    expect(
+      providerHeadline(
+        provider({
+          installed: true,
+          status: "ready",
+          auth: { status: "authenticated", type: "customEndpoint" },
+        }),
+      ),
+    ).toBe("Authenticated · Custom API endpoint");
+  });
+
   it("disable every built-in model at once, or enable them all once all are hidden", () => {
     const [claude] = providerRows(config());
     const disable = bulkHiddenPatch(claude!)!;
@@ -263,6 +293,7 @@ describe("provider settings", () => {
     expect(allBuiltInHidden(hidden!)).toBe(true);
     expect(bulkHiddenPatch(hidden!)!.setModelsHidden?.every((entry) => !entry.hidden)).toBe(true);
     expect(filterModels(claude!.Models, "SON").map((model) => model.Slug)).toEqual(["sonnet"]);
+    expect(filterModels(claude!.Models, " sönnét ").map((model) => model.Slug)).toEqual(["sonnet"]);
   });
 
   it("list Codex, Claude, and any other provider only once it's configured or enabled", () => {
