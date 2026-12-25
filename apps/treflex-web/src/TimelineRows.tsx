@@ -115,7 +115,12 @@ import {
   steerLabel,
 } from "./userMessage";
 import { ImageDialog } from "./ImageDialog";
-import { singleToolCallLabel, workEntryDisplayLabel, workLogEntry } from "./workLog";
+import {
+  answeredQuestions,
+  singleToolCallLabel,
+  workEntryDisplayLabel,
+  workLogEntry,
+} from "./workLog";
 import { useWorkspaceRoot } from "./workspaceRoot";
 
 const WORK_TEXT = `${WORK_PRE} ml-7`;
@@ -1029,14 +1034,20 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
       held,
       held.type === "file_change" ? fileChangeCounts(thread.state, held) : null,
     );
-    if (EVENT_TYPES.has(held.type)) return { ...base, Failed: false };
+    if (EVENT_TYPES.has(held.type)) return { ...base, Answers: null, Failed: false };
     const entry = workLogEntry(held);
+    const answered = answeredQuestions(held);
     const label = !props.single
       ? workEntryDisplayLabel(entry, workspaceRoot())
       : toolGroupAction(entry) === "edit"
         ? summarizeToolGroup([entry]).summary
         : singleToolCallLabel(entry, workspaceRoot());
-    return { ...base, Label: label, Failed: workEntryDisplayIndicatesToolFailure(entry) };
+    return {
+      ...base,
+      Label: answered?.Heading || label,
+      Answers: answered?.Preview || null,
+      Failed: workEntryDisplayIndicatesToolFailure(entry),
+    };
   });
   const counts = () => {
     const held = item();
@@ -1061,6 +1072,16 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
         {(held) => <NotificationIcon item={held()} />}
       </Show>
       <span class="min-w-0 flex-initial truncate">{view()?.Label}</span>
+      <Show when={view()?.Answers}>
+        {(answers) => (
+          <span
+            dir="auto"
+            class={`min-w-0 truncate ${expanded() ? "text-muted-foreground" : "text-foreground"}`}
+          >
+            {answers()}
+          </span>
+        )}
+      </Show>
       <Show when={counts()}>
         {(held) => <DiffCounts additions={held().additions} deletions={held().deletions} />}
       </Show>

@@ -41,7 +41,7 @@ import { InlineButton } from "./ui/Button";
 import { Caught } from "./ui/Caught";
 import { cleanupRef } from "./ui/cleanupRef";
 import { ADDED_TEXT, REMOVED_TEXT } from "./ui/notes";
-import { formatWorkspaceRelativePath, workLogEntry } from "./workLog";
+import { answeredQuestions, formatWorkspaceRelativePath, workLogEntry } from "./workLog";
 import { useWorkspaceRoot } from "./workspaceRoot";
 
 /** The item types whose expanded row shows stock's per-tool detail. */
@@ -669,15 +669,47 @@ export function ToolInspector(props: {
       </Show>
       <Show when={of("user_input_request")}>
         {(held) => (
-          <StructuredValue
-            value={held()
-              .questions.map((question) =>
-                [question.question, ...question.options.map((option) => `• ${option.label}`)].join(
-                  "\n",
-                ),
-              )
-              .join("\n\n")}
-          />
+          <Show
+            when={answeredQuestions(held())}
+            fallback={
+              <StructuredValue
+                value={held()
+                  .questions.map((question) =>
+                    [
+                      question.question,
+                      ...question.options.map((option) => `• ${option.label}`),
+                    ].join("\n"),
+                  )
+                  .join("\n\n")}
+              />
+            }
+          >
+            {(answered) => (
+              <div class="space-y-2">
+                <For each={answered().Entries}>
+                  {(entry) => (
+                    <div class="space-y-1">
+                      <Show when={entry.Question}>
+                        <p class="m-0 text-sm whitespace-pre-wrap text-muted-foreground">
+                          {entry.Question}
+                        </p>
+                      </Show>
+                      <Show when={entry.Text}>
+                        <p class="m-0 ms-3 text-sm whitespace-pre-wrap text-muted-foreground">
+                          {entry.Text}
+                        </p>
+                      </Show>
+                      <Show when={entry.Files.length > 0}>
+                        <p class="m-0 ms-3 text-sm text-muted-foreground">
+                          {entry.Files.join(", ")}
+                        </p>
+                      </Show>
+                    </div>
+                  )}
+                </For>
+              </div>
+            )}
+          </Show>
         )}
       </Show>
     </div>

@@ -18,7 +18,15 @@ import {
   type WorkLogToolLifecycleStatus,
 } from "@t3tools/client-runtime/work-log/presentation";
 import { extractToolActivityPresentation } from "@t3tools/client-runtime/work-log/tool-presentation";
-import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
+import {
+  getQuestionAnswerHistory,
+  getQuestionTextPreview,
+} from "@t3tools/client-runtime/work-log/user-input";
+import type {
+  OrchestrationV2TurnItem,
+  OrchestrationV2UserInputQuestion,
+  UserInputAttachmentAnswerPayload,
+} from "@t3tools/contracts";
 import { formatFilePathPosition, splitFilePathPosition } from "@t3tools/shared/fileLinks";
 import {
   isHostPath,
@@ -75,6 +83,28 @@ function tone(item: IWireTurnItem): IWorkLogEntry["tone"] {
     default:
       return "info";
   }
+}
+
+// Follows questionHeading, answerPreview and QuestionAnswerHistory in
+// apps/web/src/components/chat/TimelineWorkEntryRow.tsx.
+/** An answered question row's heading, its one-line answers and each answer in full. */
+export function answeredQuestions(item: IWireTurnItem) {
+  if (item.type !== "user_input_request" || item.questionAnswer === undefined) return null;
+  const answer = item.questionAnswer as unknown as UserInputAttachmentAnswerPayload;
+  const history = getQuestionAnswerHistory(
+    answer,
+    item.questions as unknown as OrchestrationV2UserInputQuestion[],
+  );
+  return {
+    Heading: getQuestionTextPreview(answer),
+    Preview: history.preview,
+    Entries: history.entries.map((entry) => ({
+      Id: entry.id,
+      Question: answer.questionTextById?.[entry.id] ?? "",
+      Text: entry.text,
+      Files: entry.attachments.map((file) => file.name),
+    })),
+  };
 }
 
 // Follows projectedWorkEntry in apps/web/src/session-logic.ts, and the notification entry of

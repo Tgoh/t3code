@@ -5,6 +5,7 @@ import { formatSearchToolLabel } from "@t3tools/shared/toolActivity";
 
 import type { IWireTurnItem } from "./Infrastructure/wire";
 import {
+  answeredQuestions,
   formatWorkspaceRelativePath,
   type IWorkLogEntry,
   liveWorkEntryLabel,
@@ -117,5 +118,53 @@ describe("work log labels", () => {
       input: ".venv\\Scripts\\python.exe -m pytest",
     });
     expect(liveWorkEntryLabel(entry, undefined, true, true)).toBe("Running python.exe");
+  });
+});
+
+describe("answered questions", () => {
+  const attachment = { type: "file", id: "att-1", name: "notes.md" };
+  const asked = {
+    id: "q-item",
+    type: "user_input_request",
+    questions: [
+      {
+        id: "pick",
+        header: "Pick",
+        question: "Which one?",
+        options: [{ label: "The blue one", value: "blue", description: "" }],
+      },
+      {
+        id: "extras",
+        header: "Extras",
+        question: "Any extras?",
+        options: [{ label: "Cheese", description: "" }],
+        multiSelect: true,
+        required: false,
+      },
+      { id: "why", header: "Why", question: "Why?", options: [] },
+    ],
+    questionAnswer: {
+      requestId: "req-1",
+      questionTextById: { pick: "Which one?", extras: "Any extras?", why: "Why?" },
+      answers: {
+        pick: "blue",
+        extras: [],
+        why: `Because\n\nAttached file "notes.md": "/data/attachments/att-1.md"`,
+      },
+      attachmentsByQuestionId: { why: [attachment] },
+    },
+  } as unknown as IWireTurnItem;
+
+  it("show the questions, then the picked labels, empty answers and typed text without file paths", () => {
+    expect(answeredQuestions(asked)).toEqual({
+      Heading: "Which one? · Any extras? · Why?",
+      Preview: "The blue one · None selected · Because",
+      Entries: [
+        { Id: "pick", Question: "Which one?", Text: "The blue one", Files: [] },
+        { Id: "extras", Question: "Any extras?", Text: "None selected", Files: [] },
+        { Id: "why", Question: "Why?", Text: "Because", Files: ["notes.md"] },
+      ],
+    });
+    expect(answeredQuestions({ ...asked, questionAnswer: undefined } as IWireTurnItem)).toBeNull();
   });
 });
