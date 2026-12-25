@@ -112,10 +112,16 @@ import {
   fromMessage,
   type IMessageFold,
   messageFold,
+  sentAttachmentKind,
   steerLabel,
 } from "./userMessage";
 import { ImageDialog } from "./ImageDialog";
-import { singleToolCallLabel, workEntryDisplayLabel, workLogEntry } from "./workLog";
+import {
+  answeredQuestions,
+  singleToolCallLabel,
+  workEntryDisplayLabel,
+  workLogEntry,
+} from "./workLog";
 import { useWorkspaceRoot } from "./workspaceRoot";
 
 const WORK_TEXT = `${WORK_PRE} ml-7`;
@@ -241,6 +247,35 @@ const attachmentResource = (file: IWireAttachment): AssetResource => ({
 });
 
 function UserAttachment(props: { environmentId: string; file: IWireAttachment; grouped: boolean }) {
+  return (
+    <Show
+      when={sentAttachmentKind(props.file) !== "unavailable"}
+      fallback={<UnavailableAttachment file={props.file} />}
+    >
+      <LoadedAttachment {...props} />
+    </Show>
+  );
+}
+
+function UnavailableAttachment(props: { file: IWireAttachment }) {
+  return (
+    <div
+      class="flex w-64 max-w-full items-center gap-2 rounded-2xl bg-message py-2 pr-3 pl-2 text-muted-foreground"
+      data-tip="This attachment is no longer available."
+    >
+      <span class="flex size-9 flex-none items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--background)_60%,transparent)] [&_svg]:size-4">
+        <File />
+      </span>
+      <span class="truncate text-[14px] font-medium">{props.file.name}</span>
+    </div>
+  );
+}
+
+function LoadedAttachment(props: {
+  environmentId: string;
+  file: IWireAttachment;
+  grouped: boolean;
+}) {
   const local = useComponentState<IMediaUrl>(() => ({ ...EMPTY_MEDIA_URL }));
   const resource = untrack(() => attachmentResource(props.file));
   onSettled(() => {
@@ -1029,14 +1064,20 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
       held,
       held.type === "file_change" ? fileChangeCounts(thread.state, held) : null,
     );
-    if (EVENT_TYPES.has(held.type)) return { ...base, Failed: false };
+    if (EVENT_TYPES.has(held.type)) return { ...base, Answers: null, Failed: false };
     const entry = workLogEntry(held);
+    const answered = answeredQuestions(held);
     const label = !props.single
       ? workEntryDisplayLabel(entry, workspaceRoot())
       : toolGroupAction(entry) === "edit"
         ? summarizeToolGroup([entry]).summary
         : singleToolCallLabel(entry, workspaceRoot());
-    return { ...base, Label: label, Failed: workEntryDisplayIndicatesToolFailure(entry) };
+    return {
+      ...base,
+      Label: answered?.Heading || label,
+      Answers: answered?.Preview || null,
+      Failed: workEntryDisplayIndicatesToolFailure(entry),
+    };
   });
   const counts = () => {
     const held = item();
@@ -1061,6 +1102,16 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
         {(held) => <NotificationIcon item={held()} />}
       </Show>
       <span class="min-w-0 flex-initial truncate">{view()?.Label}</span>
+      <Show when={view()?.Answers}>
+        {(answers) => (
+          <span
+            dir="auto"
+            class={`min-w-0 truncate ${expanded() ? "text-muted-foreground" : "text-foreground"}`}
+          >
+            {answers()}
+          </span>
+        )}
+      </Show>
       <Show when={counts()}>
         {(held) => <DiffCounts additions={held().additions} deletions={held().deletions} />}
       </Show>
@@ -1349,6 +1400,8 @@ function rowKind(item: IWireTurnItem): string | null {
       return item.type;
     case "secret_request":
     case "link_request":
+    case "feedback_request":
+    case "handoff_request":
       return "asked";
     default:
       return "work";

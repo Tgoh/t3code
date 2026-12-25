@@ -594,6 +594,17 @@ describe("a superseded attempt", () => {
   });
 });
 
+describe("an agent's move or feedback request", () => {
+  it.each(["handoff_request", "feedback_request"] as const)(
+    "stands alone and survives a superseded attempt: %s",
+    (type) => {
+      const asked = item(type, "r", 1);
+      const facts = entryFacts(asked, { Id: "att-1", Status: "superseded", CompletedAt: at(4) });
+      expect(facts).toMatchObject({ Kind: "event", Persistent: true });
+    },
+  );
+});
+
 describe("a running turn", () => {
   const live = { run: running, working: true };
   const runningCommand = (id: string, second: number) =>

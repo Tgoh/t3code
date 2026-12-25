@@ -22,7 +22,9 @@ vi.mock("./connection", async () => {
 class AcceptingXhr {
   status = 0;
   timeout = 0;
-  upload = { addEventListener: () => undefined };
+  upload: {
+    addEventListener: (type: string, listener: (event: Partial<ProgressEvent>) => void) => void;
+  } = { addEventListener: () => undefined };
   #loaded = () => {};
   open() {}
   setRequestHeader() {}
@@ -204,5 +206,61 @@ describe("composerFiles", () => {
     server.connected = true;
     expect((await files.methods.upload(files.ctx, "kept")).id).toBe("minted");
     expect(files.exposed.map((value) => value.Status["kept"]?.Phase)).not.toContain("failed");
+  });
+
+  it("drops a file matching a held one by name, type and size only when its bytes match", async () => {
+    vi.stubGlobal("XMLHttpRequest", AcceptingXhr);
+    keep([{ ...storedFile("kept", "kept.txt"), SizeBytes: 3 }]);
+    const files = openFiles();
+    const text = (body: string, name = "notes.txt") =>
+      new File([body], name, { type: "text/plain" });
+    const offer = async (file: File) =>
+      (await files.supply([{ Kind: "file", File: file, PastedText: false }])).Picked;
+    expect(await offer(text("abc"))).toHaveLength(1);
+    expect(await offer(text("abc"))).toHaveLength(0);
+    expect(await offer(text("xyz"))).toHaveLength(1);
+    // A file kept from before a reload has no bytes to compare, so it never counts as a repeat.
+    expect(await offer(text("abc", "kept.txt"))).toHaveLength(1);
+  });
+
+  it("names a file or image whose name is only spaces", async () => {
+    vi.stubGlobal("XMLHttpRequest", AcceptingXhr);
+    keep([]);
+    const files = openFiles();
+    const answer = await files.supply([
+      { Kind: "file", File: new File(["a"], "   ", { type: "text/plain" }), PastedText: false },
+      { Kind: "image", File: new File(["png"], " ", { type: "image/png" }), PastedText: false },
+    ]);
+    expect(answer.Picked.map((file) => file.Name)).toEqual(["file", "image"]);
+  });
+
+  it("times an upload out only once it stops moving", async () => {
+    let now = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    onTestFinished(() => void clock.mockRestore());
+    let delivered!: (xhr: StallingXhr) => void;
+    const sent = new Promise<StallingXhr>((resolve) => {
+      delivered = resolve;
+    });
+    class StallingXhr extends AcceptingXhr {
+      progress: (event: Partial<ProgressEvent>) => void = () => {};
+      override upload = {
+        addEventListener: (_type: string, listener: (event: Partial<ProgressEvent>) => void) => {
+          this.progress = listener;
+        },
+      };
+      override send() {
+        delivered(this);
+      }
+    }
+    vi.stubGlobal("XMLHttpRequest", StallingXhr);
+    keep([]);
+    const files = openFiles();
+    void files.pick("big");
+    const xhr = await sent;
+    expect(xhr.timeout).toBe(5 * 60_000);
+    now = 20 * 60_000;
+    xhr.progress({ lengthComputable: true, loaded: 1, total: 2 });
+    expect(xhr.timeout).toBe(25 * 60_000);
   });
 });

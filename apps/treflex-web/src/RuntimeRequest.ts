@@ -13,6 +13,7 @@ import { serverError } from "./Infrastructure/serverError";
 import {
   type IApprovalDecision,
   type IRespondRequest,
+  type IWireModelSelection,
   respondRequestEffect,
   withCommandId,
 } from "./Infrastructure/commandEffects";
@@ -34,7 +35,7 @@ function* respond(
   draft: IRuntimeRequest,
   environmentId: string,
   threadId: string,
-  response: Pick<IRespondRequest, "Decision" | "Answers" | "Dismiss">,
+  response: Pick<IRespondRequest, "Decision" | "Answers" | "Dismiss" | "ModelSelection">,
 ): IOpenGenerator {
   (yield* outcome(draft)).Error = null;
   const requestId = draft.id;
@@ -61,9 +62,14 @@ export function* answerRequest(
   threadId: string,
   decision: IApprovalDecision | null,
   answers: Record<string, string | ReadonlyArray<string>> | null,
+  modelSelection: IWireModelSelection | null = null,
 ): IOpenGenerator {
   if (!canAnswer(draft)) return;
-  yield* respond(draft, environmentId, threadId, { Decision: decision, Answers: answers });
+  yield* respond(draft, environmentId, threadId, {
+    Decision: decision,
+    Answers: answers,
+    ...(modelSelection === null ? {} : { ModelSelection: modelSelection }),
+  });
 }
 leading(answerRequest);
 

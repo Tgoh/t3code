@@ -129,6 +129,8 @@ const STANDALONE_EVENTS = new Set<IWireTurnItem["type"]>([
   "run_interrupt_request",
   "run_interrupt_result",
   "secret_request",
+  "feedback_request",
+  "handoff_request",
   "link_request",
   "subagent",
 ]);
@@ -137,6 +139,8 @@ const PERSISTENT_TYPES = new Set<IWireTurnItem["type"]>([
   "fork",
   "thread_created",
   "secret_request",
+  "feedback_request",
+  "handoff_request",
   "link_request",
 ]);
 

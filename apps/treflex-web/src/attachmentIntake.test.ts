@@ -5,9 +5,13 @@ import {
   attachmentDetail,
   attachmentKey,
   classifyAttachmentFile,
+  clipboardImageNotReady,
   fileAttachmentLimit,
   foldPastedText,
+  imagesToAttachBesidePastedText,
   shouldHandleAttachmentPaste,
+  splitTransferredFiles,
+  uploadRoute,
 } from "./attachmentIntake";
 
 const MB = 1024 * 1024;
@@ -21,6 +25,19 @@ describe("classifying attachments", () => {
     expect(classifyAttachmentFile(file("notes.md", ""))).toBe("file");
     expect(classifyAttachmentFile(file("logo.svg", "image/svg+xml"))).toBe("file");
     expect(classifyAttachmentFile(file("raw.dng", "image/x-adobe-dng"))).toBe("file");
+  });
+
+  it("infers images from legacy and generic types, and never from an object's own keys", () => {
+    expect(classifyAttachmentFile(file("shot.jpg", "image/jpg"))).toBe("image");
+    expect(classifyAttachmentFile(file("photo.jfif", ""))).toBe("image");
+    expect(classifyAttachmentFile(file("shot.png", "binary/octet-stream"))).toBe("image");
+    expect(classifyAttachmentFile(file("shot.png", "application/unknown"))).toBe("image");
+    expect(classifyAttachmentFile(file("notes.constructor", ""))).toBe("file");
+    const admitted = admitFiles([file("shot.jpg", "image/jpg"), file("photo.jfif", "")], {
+      Reserved: 0,
+      FileLimit: null,
+    });
+    expect(admitted.Accepted.map((entry) => entry.File.type)).toEqual(["image/jpeg", "image/jpeg"]);
   });
 
   it("takes HEIC as an image to convert, and refuses images providers can't take", () => {
@@ -120,21 +137,95 @@ describe("admitting files", () => {
   });
 
   it("takes the server's limit, capped at what a turn may carry", () => {
-    expect(fileAttachmentLimit({ repositoryIdentity: false })).toBeNull();
     expect(
-      fileAttachmentLimit({
-        repositoryIdentity: false,
-        fileAttachments: { maxUploadBytes: 500 * MB },
-      }),
-    ).toBe(50 * MB);
+      fileAttachmentLimit({ repositoryIdentity: false }, "https://t3.example.com/"),
+    ).toBeNull();
+    const offer = { repositoryIdentity: false, fileAttachments: { maxUploadBytes: 4096 * MB } };
+    expect(fileAttachmentLimit(offer, "https://t3.example.com/")).toBe(50 * MB);
+  });
+
+  it("allows 2 GB on a direct LAN or Tailscale connection", () => {
+    const offer = { repositoryIdentity: false, fileAttachments: { maxUploadBytes: 4096 * MB } };
+    expect(fileAttachmentLimit(offer, "http://192.168.1.20:3773/")).toBe(2048 * MB);
+    expect(fileAttachmentLimit(offer, "http://100.101.102.103:3773/")).toBe(2048 * MB);
+    expect(uploadRoute(offer, "http://192.168.1.20:3773/")).toBeNull();
+    expect(uploadRoute(offer, "https://t3.example.com/")).toBe("other");
+  });
+
+  it("says a larger file fits over a direct connection when only the route refuses it", () => {
+    const { Error } = admitFiles([file("video.mp4", "video/mp4", limit + 1)], {
+      Reserved: 0,
+      FileLimit: limit,
+      UploadRoute: "other",
+    });
+    expect(Error).toBe(
+      "'video.mp4' exceeds the 50 MB attachment limit on this connection. Connect over LAN or Tailscale to attach files up to 2 GB.",
+    );
   });
 });
 
 describe("pasting", () => {
-  it("lets the clipboard's text win over a non-image file, as a copied file in Explorer has both", () => {
+  it("attaches a copied file whose text only names it, and lets other text win", () => {
     const markdown = [file("notes.md", "text/markdown")];
-    expect(shouldHandleAttachmentPaste({ files: markdown, plainText: "notes.md" })).toBe(false);
+    expect(shouldHandleAttachmentPaste({ files: markdown, plainText: "notes.md" })).toBe(true);
+    expect(shouldHandleAttachmentPaste({ files: markdown, plainText: "notes.md\r\n" })).toBe(true);
+    expect(shouldHandleAttachmentPaste({ files: markdown, plainText: "See notes.md" })).toBe(false);
     expect(shouldHandleAttachmentPaste({ files: markdown, plainText: "" })).toBe(true);
+  });
+
+  it("attaches a copied message's images while its text pastes as text", () => {
+    const shot = file("shot.png", "image/png");
+    const notes = file("notes.md", "text/markdown");
+    const beside = (overrides: Partial<Parameters<typeof imagesToAttachBesidePastedText>[0]>) =>
+      imagesToAttachBesidePastedText({
+        files: [shot, notes],
+        plainText: "Look at this",
+        htmlHasImageAndText: true,
+        ...overrides,
+      });
+    expect(beside({})).toEqual([shot]);
+    expect(beside({ htmlHasImageAndText: false })).toEqual([]);
+    expect(beside({ bypassAutoAttachment: true })).toEqual([]);
+    expect(beside({ plainText: "" })).toEqual([]);
+  });
+
+  it("reports an image still on its way from another device", () => {
+    const ready = (input: Partial<Parameters<typeof clipboardImageNotReady>[0]>) =>
+      clipboardImageNotReady({
+        types: ["Files"],
+        files: [],
+        folders: [],
+        unreadyImages: 0,
+        ...input,
+      });
+    expect(ready({ unreadyImages: 1 })).toBe(true);
+    expect(ready({ files: [file("image.png", "image/png", 0)] })).toBe(true);
+    expect(ready({ files: [file("image.png", "image/png")] })).toBe(false);
+    expect(ready({ types: ["Files", "text/plain"], unreadyImages: 1 })).toBe(false);
+    expect(ready({})).toBe(false);
+  });
+
+  it("counts image items that have no file yet", () => {
+    const item = (getAsFile: () => File | null, type: string) =>
+      ({
+        kind: "file",
+        type,
+        getAsFile,
+        webkitGetAsEntry: () => null,
+      }) as unknown as DataTransferItem;
+    const shot = file("shot.png", "image/png");
+    const transfer = {
+      items: [
+        item(() => null, "image/png"),
+        item(() => shot, "image/png"),
+        item(() => null, "text/x"),
+      ],
+    } as unknown as DataTransfer;
+    expect(splitTransferredFiles(transfer)).toEqual({
+      files: [shot],
+      folders: [],
+      unreadyImages: 1,
+    });
   });
 
   it("attaches an image beside text only for Copy Image or a copied file, never for rich text", () => {

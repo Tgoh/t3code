@@ -11,6 +11,7 @@ Nothing hand-rolled that stock already has. Before parity and the missing featur
   - Press-and-drag to pick a menu item, and Select's popup growing as it scrolls in aligned mode.
   - `MiddleTruncate`, for branch and path names.
   - The timeline sender label, which stock replaces with an "Open thread" button in the message actions, and the sidebar's "Show more", which stock draws as a full row with a chevron.
+  - The secret card's frame (`SecretRequestCard.tsx`): stock heads it with a key icon, the label and "Hidden from agent", puts the reason and field in an inner box, and sets Decline beside Save; treflex's card has the note under the field and Decline on its own line.
   - Ports for components no treflex view uses yet: `NumberField`, `RadioGroup`, `Calendar`, `ColorPicker`, `Group`, `PreviewCard`, `QrCode`, `DiscoveryList`, `PanelTabCloseButton`, `Table`.
 
 ## 2. Parity and polish
@@ -20,10 +21,10 @@ From a pass over `issues.md` for gaps Tam hits in daily use. Each item names its
 - **Settings treflex ignores.** Of Tam's picks (2026-11-23), Rich text composer, Render math, Effort display, the two screen reader settings and Project grouping stay unwired for now.
 - **Changed-files card: virtualize past 250 rows,** as stock's `ChangedFilesTree` does (`VIRTUALIZE_AFTER_ROWS`). Left for now: the server sends at most 200 files per folder, so the card passes 250 rows only with Expand all on a deep tree or several repositories, and a virtual list inside the timeline's `column-reverse` scroller has to keep the scroll anchoring right, which needs Tam's phone to check.
 - **Phone: the send button misbehaves near the caret.** On the iPhone (2026-11-23), a tap on the send button sometimes does nothing when the text cursor is close to it, likely iOS's caret and selection handles taking the tap. It's rare; Tam will send a screenshot next time (2026-11-24). Start from that, or reproduce it on the phone, compare stock's phone composer layout, and if the button is the problem, move it or give it room on phone only.
-- **Prompt to reload when a new build is served** (Tam, 2026-12-26). An open tab keeps its old build, and a page load that takes over 3 seconds falls back to the service worker's saved page (`src/sw.ts` `page`), so Tam tested an old build without knowing. Show a prompt with a Reload action, never an automatic reload.
 - **Notifications hidden by a filter change** (`apps/web/src/components/ThreadNotificationCoordinator.tsx` `closeHiddenPending`): a notification already showing closes when the project filter later hides its thread. Left out of the Notifications port.
 - **Picking a diff scope logs `REACTIVE_WRITE_IN_OWNED_SCOPE`** from `ui/roving.ts`: a menu item's cleanup writes a signal while the keyed diff panel remounts. The scope still changes. Found in the Git and diffs port (2026-12-26); it predates it.
 - **Work-row icons and the shell command frame differ from stock.** Treflex shows a wrench where stock shows eye and search icons, and stock frames a shell command with `$` and an exit badge. Found in the Timeline port (2026-12-26).
+- **Dictation: a keystroke as the transcript lands is refused** (low priority, rare). A key typed between the voice controller committing a transcript and `applyTranscript` in `ThreadSession.ts` changes the draft, so the transcript gets `refuseTranscript`'s stale-draft error instead of being rebased onto the new text. Stock rebases it in `resolveTranscriptCommit` (`packages/client-runtime/src/voice-input/controller.ts`), which `controller.ts` exports but the package's `./voice-input` entry doesn't: add it to `voice-input/index.ts` upstream, or copy it. Found in the Attachments port (2026-12-26).
 - **Paradigm review leftovers.** The fixes merged (2026-11-24); what stays open is in `issues.md` under "Review: treflex paradigms after Solid 2": `viewport.ts` `enterPanel` still waits a microtask, since its elements have no component to wait in with `onSettled`, and `repairRestore` in `Root.ts` has no caller until something snapshots.
 - **A reusable bottom-anchored scroller.** After the phone scroll work merges and has had a week or so on Tam's iPhone (Tam agreed, 2026-11-24). Extract the timeline's scrolling from `ThreadView.tsx` into a self-contained module inside this app, with a clean API. It covers:
   - the `column-reverse` anchoring;
@@ -55,62 +56,11 @@ Small. Touches `HtmlRender.tsx`, and the file preview's HTML document.
 - **Expanded HTML render reloads after a reconnect** (`apps/web/src/components/chat/HtmlRenderDialog.tsx` `ExpandedHtmlRender`, `useOpenAssetUrlState` with `onComplete`; row `HtmlRender.tsx`): the expanded page signs its URL again and reloads when the environment reconnects.
 - **HTML file preview keeps its scroll** (`apps/web/src/components/files/BrowserDocumentFrame.tsx` `FileDocument` `savedScrolls`): a previewed HTML file keeps its scroll across chat switches. It's the file preview, not the chat's HTML render, so it fits with the File preview ports.
 
-### Usage and settings
-
-Small. Touches `Settings.ts`. Tam chose stock's rule (2026-12-26): only a session with the providers-manage permission is offered the answer.
-
-- **Usage access answer scope** (`apps/web/src/state/usage.ts` `canAnswer` with `AuthProvidersManageScope`; row `Settings.ts` `usageAccessRequests`): needs treflex to read session scopes, which nothing does yet; the approval card's project scope in Requests needs the same.
-
 ### Requests
 
-Large. Touches `ItemRequestViews.tsx`, `ItemRequest.ts`, `RequestViews.tsx`, `RuntimeRequest.ts`, `turnItemView.ts`, `timelineLayout.ts` (`entryFacts`), `workLog.ts` and `ToolInspector.tsx` (answers), `Infrastructure/commandEffects.ts`, `Infrastructure/commandsImpl.ts`. The answer display waits for Timeline and lineage, which also edits `workLog.ts` and `ToolInspector.tsx`.
+Medium. Touches `ItemRequestViews.tsx` (`HandoffCard`) and `ItemRequest.ts` (`handoffChoice`).
 
-- **Feedback request card** (`apps/web/src/components/chat/FeedbackRequestCard.tsx`, `@t3tools/client-runtime/feedback-request`; row `turnItemView.ts` `feedback_request`):
-  - the pending card asks "Send this report to the T3 team?" and previews the fields, trace and summary, with an include-conversation switch;
-  - Send and Don't send post to `agentFeedbackAnswerRequest`;
-  - the answered row shows Sent, Not sent or Closed and opens the preview;
-  - an inherited row shows "Waiting in the original thread".
-- **Handoff request card** (`HandoffRequestCard.tsx`, `@t3tools/client-runtime/handoff-request`, `apps/web/src/state/threadHandoff.ts`, `createThreadHandoffEnvironmentAtoms` in `packages/client-runtime/src/state/peerLinks.ts`; row `turnItemView.ts` `handoff_request`): lists target machines and projects from `threadHandoffOptions`, moves with the turn item's id, and Decline cancels. The answered row shows Accepted, Declined or Closed. Linking an unlinked machine from the card needs stock's thread move and linkable-machine list, so start without it.
-- **Standalone and persistent** (`apps/web/src/session-logic.ts` `STANDALONE_V2_ITEM_TYPES`, `PERSISTENT_RESOURCE_V2_ITEM_TYPES`; row `timelineLayout.ts` `entryFacts`): `handoff_request` and `feedback_request` never group with work and survive a superseded attempt's fold.
-- **Answer with the picked model** (`packages/client-runtime/src/state/threadRequests.ts` `questionAnswerModel`; row `RuntimeRequest.ts` `canAnswer`): when the question answers by message and the composer's pick is on another instance, the answer carries `modelSelection`.
-- **Answered questions show answers** (`packages/client-runtime/src/work-log/userInput.ts` `getQuestionAnswerHistory`, `TimelineWorkEntryRow.tsx`; row `workLog.ts`, `ToolInspector.tsx`): picked labels and empty answers show, with attachment paths stripped by the shared `questionAnswers.ts`.
-- **Secret optional fields** (`SecretRequestCard.tsx` `canSave`, `secretRequestAnswerInput`; row `ItemRequestViews.tsx`): Save is allowed when only optional fields are empty.
-- **Secret card fixes** (`SecretRequestCard.tsx`, `secretRequestReasonParts`; row `ItemRequestViews.tsx`):
-  - the reason keeps its line breaks, and its sign-in link sits inside it, replacing "Open host";
-  - Edge's own reveal button is hidden;
-  - the caret stays put when Show toggles;
-  - an environment-variable-shaped label shows as the input prefix.
-- **Outcome rows wrap** (`apps/web/src/components/chat/WorkLog.tsx` `WorkLogRow` `wrapLabel`; row `ItemRequestViews.tsx` `OutcomeRow`): a long secret name no longer hides "· Saved".
-- **Approval card** (`TimelinePendingApprovalRow.tsx`, `ApprovalText.tsx` `approvalTextParts`, `PushHooksApprovalDetails.tsx` `pushHooksApprovalRows`, `ComposerPendingApprovalActions.tsx` `PROJECT_APPROVAL_LABEL`; row `RequestViews.tsx`):
-  - unprintable characters show by name, and long text is cut in the middle;
-  - a push-hooks approval shows the branch and hook rows;
-  - a project-scoped option shows as "Always allow in this project", only with `AuthSettingsWriteScope`.
-- **Question card keys** (`ComposerPendingUserInputPanel.tsx` keydown, `answerBoxShortcutDigit`; row `RequestViews.tsx`):
-  - Option/Alt+digit in the answer box picks an option, and its badges show the modifier;
-  - held keys are ignored, and popups block the shortcut;
-  - after an answer, focus moves to the next question's options, scrolled to the top.
-
-### Attachments, dictation and media
-
-Medium. Touches `attachmentIntake.ts`, `Infrastructure/composerFiles.ts`, `Infrastructure/imagePreparation.ts`, `Environment.ts` (`FileAttachmentLimit`), `Composer.tsx` (upload percent, dictation keys), `Dictation.ts`, `Infrastructure/dictation.ts`, `Infrastructure/speech/`, `VoiceModels.ts`.
-
-- **2 GB direct uploads** (`composerAttachmentFiles.ts` `environmentFileUploadLimit`, `packages/client-runtime/src/state/attachments.ts` `directFileAttachmentUploadBytes`, `uploadTooLargeMessage`, `packages/client-runtime/src/connection/routes.ts` `isDirectUploadConnection`, `attachmentUploadQueue.ts` `uploadBytes`; row `composerFiles.ts` uploads, `postFile`): a direct LAN or Tailscale connection allows 2 GB, with a message that says so. The upload times out on a stall, not after a fixed 5 minutes.
-- **Image MIME inference** (`composerAttachmentFiles.ts` `composerImageMimeTypeOverride`, `@t3tools/shared/image` `imageMimeType`, `GENERIC_MIME_TYPES`; row `attachmentIntake.ts`): `image/jpg` and `.jfif` are images, more generic types are inferred, and `notes.constructor` isn't an image.
-- **Byte-compare duplicates** (`composerAttachmentFiles.ts` `composerFilesHaveSameBytes`, `useComposerAttachmentIntake.ts` `keepDistinctFiles`; row `attachmentIntake.ts` `attachmentKey`): a file matching one held by name, type and size is dropped only when its bytes match.
-- **Paste and drop decisions** (`composerAttachmentFiles.ts` `shouldHandleComposerAttachmentPaste`, `clipboardHtmlImageContent`, `clipboardImageNotReady`, `workspaceFileDrop.ts` `splitTransferredFiles`; row `attachmentIntake.ts`):
-  - text that only names the pasted files attaches them;
-  - a copied message with text and an image pastes the text and attaches the image;
-  - an image that hasn't arrived from another device yet reports an error.
-- **Image preparation** (`apps/web/src/lib/imageCompression.ts` `isDecodableImage`, `fileNameForMimeType`; row `Infrastructure/imagePreparation.ts`): a small image is decoded before it is accepted, and a renamed file's name is capped without splitting a surrogate pair.
-- **Spaces-only names** (`useComposerAttachmentIntake.ts`; row `composerFiles.ts`): become "file" or "image".
-- **Upload percent** (`packages/client-runtime/src/uploadProgress.ts` `wholeUploadPercent`; row `composerFiles.ts` upload status).
-- **PCM resampler** (`apps/web/src/speech/pcmResampler.ts`; row `Infrastructure/speech/`): rates below 16 kHz interpolate up instead of throwing, downsampling filters at each output's position, and passthrough clamps to ±1.
-- **Dictation stream timing** (`pcmWorklet.ts`, `browserVoiceInput.ts` and `browserPcmCapture.ts` `recording`; row `Infrastructure/speech/`, `Infrastructure/dictation.ts`): 100 ms chunks, and the stream opens only once audio flows, so live dictation survives the microphone prompt.
-- **Muted microphone** (`browserPcmCapture.ts`; row `Infrastructure/dictation.ts`): a track muted at start or while the worklet loads, or a stopped AudioContext, raises `microphone-disconnected`.
-- **Prewarm** (`packages/client-runtime/src/voice-input/environment.ts` `prewarmEnvironmentSpeech`, `useEnvironmentSpeechInput.ts` `prewarm`; row `Dictation.ts`): hovering or pressing the mic prepares the model when the server can.
-- **Escape guards** (`apps/web/src/speech/useDictationShortcut.ts`; row `Composer.tsx` dictation keys): Escape leaves dictation alone while an input method composes or a dialog, menu, drawer or find bar is open.
-- **Composer editable while dictating** (`voiceInputSession.ts`, `useEnvironmentSpeechInput.ts`, `packages/client-runtime/src/voice-input/controller.ts`; row `Dictation.ts`): typing stays allowed, and the transcript lands relative to the live draft.
-- **Download error reason** (`voice-input/environment.ts` `speechModelDownloadErrorDetail`, `isSpeechModelBusyError`; row `VoiceModels.ts`): shows the server's detail; check whether `serverError(…).message` already does.
+- **Move card's other machines and projects** (`HandoffRequestCard.tsx`, `apps/web/src/state/threadHandoff.ts`, `createThreadHandoffEnvironmentAtoms` in `packages/client-runtime/src/state/peerLinks.ts`; row `ItemRequestViews.tsx` `HandoffCard`): offer connected machines that aren't linked yet, linking them first; offer the target's projects this client knows from its own connection there, and adding the project to that machine. Needs stock's thread move and linkable-machine list, and a connection to more than one environment.
 
 ### Checked, nothing to port
 

@@ -1,6 +1,19 @@
+import {
+  type ApprovalTextPart,
+  approvalTextParts,
+  PROJECT_APPROVAL_LABEL,
+  PUSH_HOOKS_APPROVAL_QUESTION,
+  pushHooksApprovalRows,
+} from "@t3tools/client-runtime/state/thread-requests";
+import { mSource } from "gt-i18n";
 import { useInFlight } from "treflex-solid";
 import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
+import { AuthSettingsWriteScope, sessionGrantsScope } from "@t3tools/contracts";
+import { isMacPlatform } from "@t3tools/shared/keybindings";
+import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
+
+import { SIDE_PANE } from "./Composer";
+import Environment from "./Environment";
 
 import { ChevronDown, ShieldQuestion, X } from "./icons";
 import type { IApprovalDecision } from "./Infrastructure/commandEffects";
@@ -9,15 +22,17 @@ import OpenThread from "./OpenThread";
 import { type IAnswering, type IQuestion, questionProgress } from "./questions";
 import RuntimeRequest, { canAnswer, Responding } from "./RuntimeRequest";
 import ThreadSession from "./ThreadSession";
-import { RowIcon, workLine } from "./TimelineRows";
+import { RowIcon } from "./TimelineRows";
 import { viewOf } from "./turnItemView";
 import { InlineButton } from "./ui/Button";
 import { CheckboxMark } from "./ui/Checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./ui/Collapsible";
 import { Kbd } from "./ui/Kbd";
+import { cleanupRef } from "./ui/cleanupRef";
 import { BANNER, BANNER_BODY, BANNER_FRAME, BANNER_TITLE, ERROR_TEXT } from "./ui/notice";
 
 const APPROVAL_STATE = "inline-flex items-center gap-1 text-warning-foreground [&>svg]:size-3.5";
+const APPROVAL_NOTE = "block font-sans text-xs text-warning-foreground";
 
 const QUESTION_MARK = "flex h-5 flex-none items-center justify-center";
 const QUESTION_NOTE = "mx-0 mt-1.5 mb-0 text-[12px]";
@@ -35,6 +50,78 @@ function OptionRadio(props: { checked: boolean }) {
   );
 }
 
+// Follows ApprovalText in apps/web/src/components/chat/ApprovalText.tsx.
+/**
+ * What an approval asks to run, as it will run: characters a screen wouldn't draw show by name,
+ * and text too long to show whole shows its beginning and its end.
+ */
+function ApprovalText(props: { text: string }) {
+  const scan = createMemo(() => approvalTextParts(props.text));
+  const [clipped, setClipped] = createSignal(false);
+  const [endClipped, setEndClipped] = createSignal(false);
+  const hidden = () => scan().hiddenLength;
+  return (
+    <>
+      <ApprovalTextBox parts={scan().parts} onClipped={setClipped} />
+      <Show
+        when={hidden() > 0}
+        fallback={
+          <Show when={clipped()}>
+            <span class={APPROVAL_NOTE}>Scroll to read all of it.</span>
+          </Show>
+        }
+      >
+        <span class={APPROVAL_NOTE}>
+          … {hidden().toLocaleString()}{" "}
+          {hidden() === 1
+            ? "character in the middle is not shown."
+            : "characters in the middle are not shown."}{" "}
+          The text ends with:
+        </span>
+        <ApprovalTextBox parts={scan().tail} fromEnd onClipped={setEndClipped} />
+        <Show when={clipped() || endClipped()}>
+          <span class={APPROVAL_NOTE}>Scroll each part to read all of it.</span>
+        </Show>
+      </Show>
+    </>
+  );
+}
+
+function ApprovalTextBox(props: {
+  parts: ReadonlyArray<ApprovalTextPart>;
+  /** Opens scrolled to its last line: the end of the text is what this box is for. */
+  fromEnd?: boolean;
+  onClipped: (clipped: boolean) => void;
+}) {
+  const watch = cleanupRef((box: HTMLElement) => {
+    const measure = () => {
+      if (props.fromEnd) box.scrollTop = box.scrollHeight;
+      props.onClipped(box.scrollHeight > box.clientHeight + 1);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => observer.disconnect();
+  });
+  return (
+    <code
+      ref={watch}
+      tabindex={0}
+      class="block max-h-40 min-w-0 overflow-auto font-mono text-[12px] leading-5 font-medium whitespace-pre-wrap wrap-anywhere text-foreground select-text [scrollbar-width:thin] focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:outline-none focus-visible:ring-inset"
+    >
+      <For each={props.parts}>
+        {(part) =>
+          part.named ? (
+            <span class="rounded-xs bg-warning-surface text-warning-foreground">{part.text}</span>
+          ) : (
+            part.text
+          )
+        }
+      </For>
+    </code>
+  );
+}
+
 export const PendingApproval = RuntimeRequest.provider(() => {
   const thread = OpenThread.use();
   const request = RuntimeRequest.use();
@@ -43,10 +130,12 @@ export const PendingApproval = RuntimeRequest.provider(() => {
     const held = thread.requestItems()[request.state.id];
     return held?.type === "approval_request" ? held : null;
   });
+  const environment = Environment.use();
   const options = () => {
     const given = item()?.options;
+    const canRemember = sessionGrantsScope(environment.state.Session, AuthSettingsWriteScope);
     return given?.length
-      ? given
+      ? given.filter((option) => option.scope !== "project" || canRemember)
       : ([
           { decision: "decline", label: "Decline" },
           { decision: "accept", label: "Approve" },
@@ -54,11 +143,40 @@ export const PendingApproval = RuntimeRequest.provider(() => {
   };
   return (
     <div class="p-0.5">
-      <div class={workLine()}>
+      <div class="flex min-w-0 items-start gap-1.5 text-sm leading-relaxed text-secondary-label">
         <RowIcon type="command_execution" />
-        <code class="min-w-0 text-[12px] font-medium wrap-anywhere text-foreground">
-          {item()?.prompt ?? item()?.requestKind}
-        </code>
+        <div class="flex min-w-0 flex-1 flex-col gap-1 pt-0.5">
+          <Show
+            when={item()?.pushHooks}
+            fallback={<ApprovalText text={item()?.prompt ?? item()?.requestKind ?? ""} />}
+          >
+            {(hooks) => (
+              <>
+                <span class="block min-w-0 text-[12px] font-medium wrap-anywhere text-foreground select-text">
+                  {mSource(PUSH_HOOKS_APPROVAL_QUESTION)}
+                </span>
+                <dl
+                  class="m-0 grid min-w-0 grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs text-muted-foreground"
+                  data-approval-detail="push-hooks"
+                >
+                  <For each={pushHooksApprovalRows(hooks())}>
+                    {(row) => (
+                      <div class="contents">
+                        <dt class="text-foreground/80">{row.label}</dt>
+                        <dd class="m-0 min-w-0 wrap-anywhere select-text">
+                          <Show when={row.name}>
+                            <span class="me-2 text-foreground">{row.name}</span>
+                          </Show>
+                          <code class="font-mono text-foreground">{row.code}</code>
+                        </dd>
+                      </div>
+                    )}
+                  </For>
+                </dl>
+              </>
+            )}
+          </Show>
+        </div>
       </div>
       <div class="ml-[30px] flex flex-wrap items-center gap-1.5 text-[12px] leading-4 text-muted-foreground">
         <Show
@@ -89,7 +207,11 @@ export const PendingApproval = RuntimeRequest.provider(() => {
                     )
                   }
                 >
-                  <span class="whitespace-normal">{option.label}</span>
+                  <span class="whitespace-normal">
+                    {"scope" in option && option.scope === "project"
+                      ? mSource(PROJECT_APPROVAL_LABEL)
+                      : option.label}
+                  </span>
                 </InlineButton>
               </>
             )}
@@ -125,7 +247,29 @@ export const UnansweredRequest = RuntimeRequest.provider(() => {
 });
 
 const SHORTCUT_BLOCKERS =
-  'select, [contenteditable]:not([contenteditable="false"]), [role="dialog"], [aria-modal="true"], [role="menu"], [role="combobox"]';
+  'select, [contenteditable]:not([contenteditable="false"]), [role="dialog"], [aria-modal="true"], [role="menu"], [role="combobox"], [data-slot$="popup"]';
+
+function isAnswerBox(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest(SIDE_PANE) === null &&
+    target.closest("[data-composer-editor]") !== null
+  );
+}
+
+// Follows answerBoxShortcutDigit in apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx.
+// The digit comes from event.code; numpad is left out (Alt+numpad enters character codes on
+// Windows), and on macOS an Option+digit that types printable ASCII (UK `#`) keeps typing.
+function answerBoxShortcutDigit(event: KeyboardEvent): number {
+  if (event.metaKey || event.shiftKey) return Number.NaN;
+  const isMac = isMacPlatform(navigator.platform);
+  const optionDigit = event.altKey && !event.ctrlKey;
+  const controlDigit = event.ctrlKey && !event.altKey && isMac;
+  if (!optionDigit && !controlDigit) return Number.NaN;
+  if (optionDigit && isMac && /^[!-/:-~]$/.test(event.key)) return Number.NaN;
+  const match = /^Digit([1-9])$/.exec(event.code);
+  return match ? Number(match[1]) : Number.NaN;
+}
 
 export const PendingQuestion = RuntimeRequest.provider<{
   composer: (answering: IAnswering) => JSX.Element;
@@ -179,24 +323,70 @@ export const PendingQuestion = RuntimeRequest.provider<{
   const selected = (optionValue: string) =>
     progress().CustomAnswer.trim() === "" && progress().SelectedOptionValues.includes(optionValue);
 
+  let options: HTMLDivElement | undefined;
+  let scroller: HTMLDivElement | undefined;
+
+  const [answerBoxFocused, setAnswerBoxFocused] = createSignal(false);
+  const badgePrefix = () =>
+    answerBoxFocused() && !locked() && !collapsed()
+      ? isMacPlatform(navigator.platform)
+        ? "⌥"
+        : "Alt+"
+      : "";
+
   onSettled(() => {
+    const onFocusChange = () => setAnswerBoxFocused(isAnswerBox(document.activeElement));
     const onKeyDown = (event: KeyboardEvent) => {
       const question = progress().Question;
-      if (question === null || locked() || collapsed()) return;
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (question === null || locked() || collapsed() || event.defaultPrevented) return;
       const target = event.target;
-      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
-      if (target instanceof HTMLElement && target.closest(SHORTCUT_BLOCKERS)) return;
-      const digit = Number.parseInt(event.key, 10);
+      if (target instanceof Element && target.closest(SIDE_PANE)) return;
+      // Focus starts in the answer box, where a bare digit types, so a modifier picks there.
+      let digit: number;
+      if (isAnswerBox(target)) digit = answerBoxShortcutDigit(event);
+      else {
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
+        if (target instanceof HTMLElement && target.closest(SHORTCUT_BLOCKERS)) return;
+        digit = Number.parseInt(event.key, 10);
+      }
       if (Number.isNaN(digit) || digit < 1 || digit > 9) return;
       const option = question.options[digit - 1];
       if (option === undefined) return;
       event.preventDefault();
+      if (event.repeat) return;
       choose(question, option.value ?? option.label);
     };
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    document.addEventListener("focusin", onFocusChange);
+    document.addEventListener("focusout", onFocusChange);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("focusin", onFocusChange);
+      document.removeEventListener("focusout", onFocusChange);
+    };
   });
+
+  createEffect(
+    () => progress().Question?.id,
+    () => {
+      if (scroller) scroller.scrollTop = 0;
+    },
+    { defer: true },
+  );
+  // The next question's options replace the focused one, so focus would fall to <body>.
+  const keepFocus = (event: FocusEvent) => {
+    const lost = event.target;
+    if (!(lost instanceof Element) || event.relatedTarget !== null) return;
+    queueMicrotask(() => {
+      if (lost.isConnected || !options?.isConnected) return;
+      if (document.activeElement !== null && document.activeElement !== document.body) return;
+      (
+        options.querySelector<HTMLElement>('[aria-pressed="true"]') ??
+        options.querySelector<HTMLElement>("button")
+      )?.focus();
+    });
+  };
 
   return (
     <>
@@ -258,11 +448,14 @@ export const PendingQuestion = RuntimeRequest.provider<{
               </span>
             </CollapsibleTrigger>
             <CollapsiblePanel>
-              <div class="max-h-[min(50vh,28rem)] overflow-auto pt-0 pr-4 pb-1 pl-[22px] wrap-anywhere">
+              <div
+                ref={scroller}
+                class="max-h-[min(50vh,28rem)] overflow-auto pt-0 pr-4 pb-1 pl-[22px] wrap-anywhere"
+              >
                 <div class="pt-0.5 text-[color-mix(in_srgb,var(--foreground)_85%,transparent)]">
                   <Markdown text={question().question} fromUser />
                 </div>
-                <div class="mt-1.5 -ml-1.5">
+                <div ref={options} class="mt-1.5 -ml-1.5" onFocusOut={keepFocus}>
                   <For each={question().options}>
                     {(option, index) => {
                       const value = () => option.value ?? option.label;
@@ -293,7 +486,7 @@ export const PendingQuestion = RuntimeRequest.provider<{
                             </span>
                             <Show when={index() < 9}>
                               <span class={`${QUESTION_MARK} min-w-6`}>
-                                <Kbd>{index() + 1}</Kbd>
+                                <Kbd>{`${badgePrefix()}${index() + 1}`}</Kbd>
                               </span>
                             </Show>
                           </button>

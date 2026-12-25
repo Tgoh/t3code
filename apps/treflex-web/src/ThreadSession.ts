@@ -15,7 +15,15 @@ import {
 import { COMPACT_COMMAND_PATTERN } from "@t3tools/client-runtime/state/context-window";
 import { sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { rewindFileRestore } from "@t3tools/client-runtime/state/thread-repositories";
-import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS, type ProjectScript } from "@t3tools/contracts";
+import {
+  questionAnswerModel,
+  type ThreadPendingUserInput,
+} from "@t3tools/client-runtime/state/thread-requests";
+import {
+  type ModelSelection,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+  type ProjectScript,
+} from "@t3tools/contracts";
 import { trimMessageText } from "@t3tools/shared/model";
 import {
   answer,
@@ -1742,15 +1750,23 @@ export function* advanceQuestion(
     draft.QuestionIndex[requestId] ?? 0,
   );
   if (current.IsLastQuestion) {
-    if (current.Answers !== null)
-      yield* start(
-        answerRequest,
-        request.$Id,
-        draft.EnvironmentId,
-        draft.ThreadId,
-        null,
-        current.Answers,
-      );
+    if (current.Answers === null) return;
+    const saved = (yield* select(threadModelSelection)) ?? undefined;
+    const pick = draft.ModelSelection ?? undefined;
+    const model = questionAnswerModel(
+      { responseCapability: request.responseCapability.type } as ThreadPendingUserInput,
+      saved as unknown as ModelSelection | undefined,
+      pick as unknown as ModelSelection | undefined,
+    );
+    yield* start(
+      answerRequest,
+      request.$Id,
+      draft.EnvironmentId,
+      draft.ThreadId,
+      null,
+      current.Answers,
+      "modelSelection" in model ? (pick ?? null) : null,
+    );
     return;
   }
   if (current.CanAdvance) draft.QuestionIndex[requestId] = current.QuestionIndex + 1;

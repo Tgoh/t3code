@@ -1,5 +1,10 @@
 import { unansweredUsageAccessRequests } from "@t3tools/client-runtime/state/usage-access";
-import { PROVIDER_DISPLAY_NAMES, type UsageAccessRequest } from "@t3tools/contracts";
+import {
+  AuthProvidersManageScope,
+  PROVIDER_DISPLAY_NAMES,
+  sessionGrantsScope,
+  type UsageAccessRequest,
+} from "@t3tools/contracts";
 import {
   entity,
   type IActionGenerator,
@@ -319,16 +324,13 @@ export function* wordWrap(draft: IEnvironment): ISelectorGenerator<boolean> {
   return draft.Local.ClientSettings?.wordWrap ?? true;
 }
 
-/**
- * The agents the open Usage page's summary still waits on a usage access answer for. The server
- * authorizes the answer, so every session is offered the question.
- */
+/** The agents the open Usage page's summary still waits on a usage access answer for. */
 export function* usageAccessRequests(
   draft: IEnvironment,
 ): ISelectorGenerator<readonly UsageAccessRequest[]> {
   const summary = draft.Local.UsagePage?.Usage?.Summary ?? null;
   return unansweredUsageAccessRequests({
-    canAnswer: true,
+    canAnswer: sessionGrantsScope(draft.Session, AuthProvidersManageScope),
     summary: summary as Parameters<typeof unansweredUsageAccessRequests>[0]["summary"],
     config: draft.Replica.Config as Parameters<typeof unansweredUsageAccessRequests>[0]["config"],
   });

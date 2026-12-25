@@ -42,6 +42,9 @@ import {
   respondRequestImpl,
   answerSecretImpl,
   answerLinkImpl,
+  answerFeedbackImpl,
+  answerHandoffImpl,
+  handoffOptionsImpl,
   rewindImpl,
   searchEntriesImpl,
   searchThreadsImpl,
@@ -62,6 +65,7 @@ import {
   dictation,
   voiceModelCommandImpl,
   voiceModelsImpl,
+  voicePrewarmImpl,
   voiceStatusImpl,
 } from "./Infrastructure/dictation";
 import { environmentInfoImpl } from "./Infrastructure/environmentInfoImpl";
@@ -126,6 +130,9 @@ runtime.registerImplementation(stopThreadImpl);
 runtime.registerImplementation(respondRequestImpl);
 runtime.registerImplementation(answerSecretImpl);
 runtime.registerImplementation(answerLinkImpl);
+runtime.registerImplementation(answerFeedbackImpl);
+runtime.registerImplementation(answerHandoffImpl);
+runtime.registerImplementation(handoffOptionsImpl);
 runtime.registerImplementation(rewindImpl);
 runtime.registerImplementation(forkThreadImpl);
 runtime.registerImplementation(mergeBackImpl);
@@ -177,6 +184,7 @@ runtime.registerResourceType("serverConfigStream", serverConfigStream, {
 runtime.registerResourceType("terminalSession", terminalSession);
 runtime.registerResourceType("dictation", dictation);
 runtime.registerImplementation(voiceStatusImpl);
+runtime.registerImplementation(voicePrewarmImpl);
 runtime.registerImplementation(voiceModelsImpl);
 runtime.registerImplementation(voiceModelCommandImpl);
 runtime.registerImplementation(delayImpl);

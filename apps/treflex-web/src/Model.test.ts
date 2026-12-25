@@ -1,5 +1,7 @@
 import { applyOrchestrationV2ProjectionEvent } from "@t3tools/client-runtime/state/orchestration-v2-projection";
 import {
+  AuthAdministrativeClientScopes,
+  AuthProvidersManageScope,
   CHECKPOINT_DIFF_TRUNCATED_MARKER,
   DEFAULT_CLIENT_SETTINGS,
   DEFAULT_SERVER_SETTINGS,
@@ -70,8 +72,10 @@ import { adjacentThread } from "./keybindings";
 import {
   cancelDictation,
   DictationReceiver,
+  editDictation,
   type IRecording,
   MISSING_MODEL,
+  prewarmDictation,
   recording,
   sendAfterDictation,
   setVoiceDestination,
@@ -233,6 +237,7 @@ import {
   setDraft,
   setModelSelection,
   setQuestionCustomAnswer,
+  advanceQuestion,
   chooseQuestionOption,
   setQuestionIndex,
   setRuntimeMode,
@@ -413,7 +418,9 @@ async function connect(
       EnvironmentId: ENV,
       Label: "Test",
       FileAttachmentLimit: null,
+      UploadRoute: null,
       Hostname: "localhost",
+      Session: { authenticated: true, permissions: [...AuthAdministrativeClientScopes] },
     }),
     generateGuid: () => `guid-${(guid += 1)}`,
     address: () => copy(history.entries[history.index]!),
@@ -4464,6 +4471,56 @@ describe("writing to the server", () => {
     expect(answers[1]).toMatchObject({ RequestId: "r-1", Dismiss: true, Answers: null });
   });
 
+  it("answers a message-mode question with the composer's model when it picked another instance", async () => {
+    const answers: IRespondRequest[] = [];
+    const server = await connect(undefined, null, {
+      respondRequest: (effect: IRespondRequest) => {
+        answers.push(effect);
+      },
+    });
+    await server.open();
+    const request = (id: string, type: string) => ({
+      id,
+      kind: "user_input",
+      status: "pending",
+      responseCapability: { type },
+    });
+    await server.sendThread(
+      snapshotOf(
+        {
+          ...emptyProjection(),
+          runtimeRequests: [request("by-message", "message"), request("live", "live")],
+        } as never,
+        1,
+      ),
+    );
+    const question = { id: "q", header: "Q", question: "Q?", options: [] } as unknown as IQuestion;
+    const answer = async (requestId: string) => {
+      await server.runtime.dispatch(
+        setQuestionCustomAnswer,
+        server.sessionId(),
+        requestId,
+        question,
+        "yes",
+      );
+      await server.runtime.dispatch(advanceQuestion, server.sessionId(), requestId, [question]);
+      await settled();
+    };
+    await answer("by-message");
+    expect(answers.at(-1)?.ModelSelection).toBeUndefined();
+
+    const claude = {
+      instanceId: "claude",
+      model: "claude-haiku-5-5",
+    } as unknown as IWireModelSelection;
+    await server.runtime.dispatch(setModelSelection, server.sessionId(), claude);
+    await answer("by-message");
+    expect(answers.at(-1)?.ModelSelection).toEqual(claude);
+    await answer("live");
+    expect(answers.at(-1)).toMatchObject({ RequestId: "live" });
+    expect(answers.at(-1)?.ModelSelection).toBeUndefined();
+  });
+
   it("puts typed answers in the draft when Stop cancels a question, it expires or is dismissed, and drops the rest", async () => {
     const server = await connect();
     await server.open();
@@ -6254,7 +6311,9 @@ describe("the files preview", () => {
         EnvironmentId: ENV,
         Label: "Test",
         FileAttachmentLimit: null,
+        UploadRoute: null,
         Hostname: "desk.tail.ts.net",
+        Session: { authenticated: true, permissions: [...AuthAdministrativeClientScopes] },
       }),
     });
     expect(remote.runtime.processSelector(openMode, remote.environment)).toBe("remote-unavailable");
@@ -7448,6 +7507,34 @@ describe("the usage and archive pages", () => {
     expect(fake.usageReads().length).toBeGreaterThan(reads);
   });
 
+  it("asks a session without the providers-manage permission nothing about usage access", async () => {
+    const fake = pagesServer();
+    const access = { instanceId: "devReplay", driver: "devReplay", provider: "claude", paths: [] };
+    const server = await connect(undefined, null, {
+      ...fake.commands,
+      environmentInfo: () => ({
+        Authenticated: true,
+        BootstrapMethods: [],
+        EnvironmentId: ENV,
+        Label: "Test",
+        FileAttachmentLimit: null,
+        Hostname: "localhost",
+        Session: {
+          authenticated: true,
+          permissions: AuthAdministrativeClientScopes.filter(
+            (scope) => scope !== AuthProvidersManageScope,
+          ),
+        },
+      }),
+      usageSummary: async (...args: Parameters<typeof fake.commands.usageSummary>) => ({
+        ...((await fake.commands.usageSummary(...args)) as object),
+        accessRequests: [access],
+      }),
+    });
+    await show(server, { Kind: "usage" });
+    expect(server.runtime.processSelector(usageAccessRequests, server.environment)).toEqual([]);
+  });
+
   it("shows a window's held summary, reading it again only once it's two minutes old", async () => {
     const fake = pagesServer();
     const server = await connect(undefined, null, fake.commands);
@@ -8062,6 +8149,7 @@ describe("dictation", () => {
         methods: {
           "Voice/Dictation": {
             start: record("start"),
+            edit: record("edit"),
             stop: record("stop"),
             cancel: record("cancel"),
           },
@@ -8113,6 +8201,31 @@ describe("dictation", () => {
     expect(state()).toMatchObject({ Phase: "recording", StartedAt: 5_000 });
     await phase("transcribing");
     expect(state().StartedAt).toBeNull();
+  });
+
+  it("hands the recording thread's draft edits to the recording, and no other thread's", async () => {
+    const { server, calls, voiceId, phase } = await dictating();
+    const typed = { Text: "Fix it", Start: 6, End: 6 };
+    await server.runtime.dispatch(editDictation, voiceId(), THREAD_ID, typed);
+    await server.runtime.dispatch(startDictation, server.envId(), THREAD_ID, EMPTY);
+    await phase("recording");
+    await server.runtime.dispatch(editDictation, voiceId(), "other-thread", typed);
+    await server.runtime.dispatch(editDictation, voiceId(), THREAD_ID, typed);
+    expect(calls.map((call) => [call.Method, ...call.Args.slice(0, 1)])).toEqual([
+      ["start", expect.anything()],
+      ["edit", THREAD_ID],
+    ]);
+  });
+
+  it("prepares the destination's model from an idle mic only", async () => {
+    let prewarms = 0;
+    const { server, phase } = await dictating(READY, { voicePrewarm: () => void prewarms++ });
+    await server.runtime.dispatch(prewarmDictation, server.envId());
+    expect(prewarms).toBe(1);
+    await server.runtime.dispatch(startDictation, server.envId(), THREAD_ID, EMPTY);
+    await phase("recording");
+    await server.runtime.dispatch(prewarmDictation, server.envId());
+    expect(prewarms).toBe(1);
   });
 
   it("a missing model points to Voice settings instead of recording", async () => {

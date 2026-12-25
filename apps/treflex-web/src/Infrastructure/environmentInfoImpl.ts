@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import { implementation } from "treflex";
 
-import { fileAttachmentLimit } from "../attachmentIntake";
+import { fileAttachmentLimit, uploadRoute } from "../attachmentIntake";
 import { loadDescriptor } from "./connection";
 import { environmentInfo } from "./environmentInfo";
 
@@ -25,8 +25,15 @@ async function readInfo() {
       : [],
     EnvironmentId: descriptor.environmentId,
     Label: descriptor.label,
-    FileAttachmentLimit: fileAttachmentLimit(descriptor.capabilities),
+    FileAttachmentLimit: fileAttachmentLimit(descriptor.capabilities, `${location.origin}/`),
+    UploadRoute: uploadRoute(descriptor.capabilities, `${location.origin}/`),
     Hostname: location.hostname,
+    Session: {
+      authenticated: session.authenticated === true,
+      scopes: session.scopes,
+      permissions: session.permissions,
+      auth: { serverUpdateScope: session.auth?.serverUpdateScope },
+    },
   };
 }
 
