@@ -15,7 +15,17 @@ vi.mock("./codeHighlight", () => ({
     return `<b>${code}</b>`;
   },
   highlight: async () => "",
+  fileTokenizer: async () => null,
 }));
+
+vi.stubGlobal(
+  "IntersectionObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+);
 
 vi.stubGlobal(
   "ResizeObserver",

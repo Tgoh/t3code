@@ -20,9 +20,15 @@ import { splitSearchText } from "@t3tools/shared/paletteSearch";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 
-import { cachedHighlight, highlight } from "./codeHighlight";
+import { cachedHighlight, fileTokenizer, highlight } from "./codeHighlight";
 import { CommandOutput, ToolDetailNote } from "./CommandOutput";
 import Environment from "./Environment";
+import {
+  CHUNK_END_ATTRIBUTE,
+  FILE_READ_CHUNK_SIZE,
+  type HighlightedChunk,
+  highlightFileRead,
+} from "./fileReadHighlighting";
 import { ExternalLink } from "./icons";
 import type { IWireTurnItem } from "./Infrastructure/wire";
 import { ViewedImage } from "./Markdown";
@@ -320,9 +326,32 @@ function FileSearchResults(props: {
   );
 }
 
-// Follows FileReadResult in apps/web/src/components/chat/FileReadResult.tsx, without its
-// syntax highlighting.
+// Follows FileReadResult in apps/web/src/components/chat/FileReadResult.tsx.
 function FileReadResult(props: { excerpt: FileReadExcerpt; workspaceRoot: string | undefined }) {
+  const environment = Environment.use();
+  const [viewport, setViewport] = createSignal<HTMLDivElement>();
+  const [highlighted, setHighlighted] = createSignal<ReadonlyArray<HighlightedChunk>>();
+  createEffect(
+    () => [viewport(), props.excerpt, environment.colorScheme()] as const,
+    ([root, excerpt, scheme]) => {
+      setHighlighted(undefined);
+      if (root === undefined) return;
+      return highlightFileRead({
+        root,
+        lines: excerpt.lines,
+        tokenizer: fileTokenizer(excerpt.path, scheme),
+        onChunks: (chunks) => setHighlighted(chunks),
+      });
+    },
+  );
+  const chunkStarts = createMemo(() =>
+    Array.from(
+      { length: Math.ceil(props.excerpt.lines.length / FILE_READ_CHUNK_SIZE) },
+      (_, index) => index * FILE_READ_CHUNK_SIZE,
+    ),
+  );
+  const chunkEnd = (start: number) =>
+    Math.min(props.excerpt.lines.length, start + FILE_READ_CHUNK_SIZE);
   const lineStart = () => props.excerpt.startLine;
   const lineEnd = () => {
     const start = lineStart();
@@ -354,6 +383,7 @@ function FileReadResult(props: { excerpt: FileReadExcerpt; workspaceRoot: string
         </Show>
       </div>
       <div
+        ref={setViewport}
         role="region"
         aria-label="File contents"
         tabindex={0}
@@ -361,20 +391,40 @@ function FileReadResult(props: { excerpt: FileReadExcerpt; workspaceRoot: string
         class="max-h-64 cursor-text overflow-auto overscroll-contain rounded-b-md px-2.5 py-1.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
       >
         <div class={lineStart() === null ? "grid grid-cols-1" : FILE_RESULT_GRID}>
-          <For each={props.excerpt.lines}>
-            {(text, index) => (
-              <>
-                <Show when={lineStart()}>
-                  {(start) => (
-                    <span aria-hidden="true" class={`${LINE_NUMBER} text-muted-foreground/80`}>
-                      {start() + index()}
-                    </span>
+          <For each={chunkStarts()}>
+            {(start, chunk) => (
+              <div
+                {...{ [CHUNK_END_ATTRIBUTE]: chunkEnd(start) }}
+                class="col-span-full grid grid-cols-subgrid"
+              >
+                <For each={props.excerpt.lines.slice(start, chunkEnd(start))}>
+                  {(text, index) => (
+                    <>
+                      <Show when={lineStart()}>
+                        {(first) => (
+                          <span
+                            aria-hidden="true"
+                            class={`${LINE_NUMBER} text-muted-foreground/80`}
+                          >
+                            {first() + start + index()}
+                          </span>
+                        )}
+                      </Show>
+                      <code class="block min-h-[1lh] font-mono whitespace-pre-wrap wrap-anywhere text-foreground/90">
+                        <Show when={highlighted()?.[chunk()]?.[index()]} fallback={text}>
+                          {(tokens) => (
+                            <For each={tokens()}>
+                              {(token) => (
+                                <span style={{ color: token.color }}>{token.content}</span>
+                              )}
+                            </For>
+                          )}
+                        </Show>
+                      </code>
+                    </>
                   )}
-                </Show>
-                <code class="block min-h-[1lh] font-mono whitespace-pre-wrap wrap-anywhere text-foreground/90">
-                  {text}
-                </code>
-              </>
+                </For>
+              </div>
             )}
           </For>
         </div>

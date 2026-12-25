@@ -44,11 +44,10 @@ Stock behaviour changes between `3b3f8808f4` and `main` that the copied logic st
 
 ### Timeline and lineage
 
-Large. Touches `timelineLayout.ts`, `TimelineRows.tsx`, `TimelineResponse.tsx`, `SubagentRows.tsx`, `subagents.ts`, `TurnStatus.tsx`, `workLog.ts`, `ToolInspector.tsx`, `OpenThread.ts`, `ThreadView.tsx`, `lineage.ts`.
+Large. Touches `timelineLayout.ts`, `TimelineRows.tsx`, `TimelineResponse.tsx`, `SubagentRows.tsx`, `subagents.ts`, `TurnStatus.tsx`, `workLog.ts`, `OpenThread.ts`, `ThreadView.tsx`, `lineage.ts`.
 
 - **Remote lineage rows from the linked environment** (`ThreadRelationshipsControl.tsx` `RemoteSubagentRow`, `useReopenedRemoteTasks` in `apps/web/src/state/entities.ts`; row `lineage.ts`): a finished task whose remote thread works again shows as running and counts in Running, and a remote row prefers the remote shell's title. Both read the linked environment's shell, which treflex can't until it connects to more than one environment.
 - **Completed wake notices** (`MessagesTimeline.logic.ts` `completedWakeIds`; row `timelineLayout.ts`): a completed delegated-task wake notice hides. It needs stock's wake merging first, which folds a subagent's wake run into the turn that launched it; treflex starts a new response at every notification.
-- **File read highlighting** (`apps/web/src/components/chat/FileReadResult.tsx`, `useFileReadHighlighting.ts`; row `ToolInspector.tsx` `FileReadResult`): the excerpt's lines are highlighted in chunks as they scroll into view.
 
 ### Requests
 

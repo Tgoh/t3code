@@ -1,3 +1,4 @@
+import type { DiffsStreamTokenizer } from "@pierre/diffs";
 import type { Tokens } from "marked";
 
 // Follows extractFenceLanguage, highlighterLanguageOf, extractFenceTitle, createHighlightCacheKey
@@ -75,6 +76,14 @@ function remember(key: string, html: string): void {
     cache.delete(oldest);
     cachedCharacters -= oldest.length + value.length;
   }
+}
+
+export async function fileTokenizer(
+  path: string,
+  scheme: Scheme,
+): Promise<DiffsStreamTokenizer | null> {
+  const { createFileTokenizer } = await import("./codeHighlighter");
+  return createFileTokenizer(path, scheme);
 }
 
 export async function highlight(code: string, language: string, scheme: Scheme): Promise<string> {

@@ -1,6 +1,7 @@
 import "@t3tools/client-runtime/highlighting-extensions";
 import {
   type DiffsHighlighter,
+  type DiffsStreamTokenizer,
   type DiffsTheme,
   getResolvedOrResolveTheme,
   getSharedHighlighter,
@@ -8,10 +9,11 @@ import {
   setCustomExtension,
   type SupportedLanguages,
 } from "@pierre/diffs";
+import { getFiletypeFromFileName } from "@pierre/diffs/utils/getFiletypeFromFileName";
 
 // Follows apps/web/src/lib/syntaxHighlighting.ts, readableSyntaxTheme.ts and diffRendering.ts
 // (DIFF_THEME_NAMES), and UncachedShikiCodeBlock in
-// apps/web/src/components/chat/MarkdownCodeBlock.tsx. Loaded on the first settled code block.
+// apps/web/src/components/chat/MarkdownCodeBlock.tsx.
 
 const READABLE_LIGHT_THEME_NAME = "t3-light";
 export const THEME_NAMES = { light: READABLE_LIGHT_THEME_NAME, dark: "pierre-dark" } as const;
@@ -97,6 +99,21 @@ function highlighterFor(language: string): Promise<DiffsHighlighter> {
   });
   highlighters.set(language, loading);
   return loading;
+}
+
+/** A stream tokenizer for the file at `path`, or null when it has no syntax to highlight. */
+export async function createFileTokenizer(
+  path: string,
+  scheme: "light" | "dark",
+): Promise<DiffsStreamTokenizer | null> {
+  const language = getFiletypeFromFileName(path);
+  if (language === "text") return null;
+  const highlighter = await highlighterFor(language);
+  return highlighter.createStreamTokenizer({
+    lang: language,
+    theme: THEME_NAMES[scheme],
+    tokenizeMaxLineLength: 1_000,
+  });
 }
 
 export async function highlightToHtml(
