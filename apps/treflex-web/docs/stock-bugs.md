@@ -111,3 +111,10 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** typing a command's name, such as "new thread in", while any thread's messages contain that phrase puts the thread first, so Enter opens the thread instead of running the command.
 - **Status:** reproduced on 5733 with "new thread in".
 - **Treflex:** shares it, since its palette ranking follows stock.
+
+## Composer: the collapsed phone composer takes two taps to type in
+
+- **Where:** `expandMobileComposer` in `apps/web/src/components/chat/ChatComposer.tsx`, which the collapsed prompt row's `onClick` calls. It sets the composer focused and calls `focusAtEnd()` from `requestAnimationFrame`, a frame after the tap.
+- **What goes wrong:** iOS raises the keyboard only for a focus made inside the user's gesture. The tap expands the composer, but the focus a frame later raises no keyboard, so a second tap on the prompt is needed to type.
+- **Status:** Tam saw it on the iPhone in Safari on 2026-12-26. The cause was confirmed by reading the code, not by a trace.
+- **Treflex:** doesn't share it. `expand` in `Composer.tsx` flushes the expanded composer and focuses the textarea within the tap.
