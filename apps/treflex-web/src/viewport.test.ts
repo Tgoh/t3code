@@ -242,9 +242,13 @@ describe("enterSends", () => {
     isComposing: false,
     metaKey: false,
     ctrlKey: false,
+    keyCode: 13,
+    repeat: false,
   };
   it.each([
     ["Enter with a fine pointer", enter, false, true],
+    ["Enter an IME reports as keyCode 229", { ...enter, keyCode: 229 }, false, false],
+    ["a held Enter's repeat", { ...enter, repeat: true }, false, false],
     ["Shift+Enter with a fine pointer", { ...enter, shiftKey: true }, false, false],
     ["Enter while composing", { ...enter, isComposing: true }, false, false],
     ["another key", { ...enter, key: "a" }, false, false],
