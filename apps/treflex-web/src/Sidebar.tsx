@@ -1,4 +1,4 @@
-import type { ShownOrder } from "@t3tools/client-runtime/state/thread-search";
+import { leadFor, type ShownOrder } from "@t3tools/client-runtime/state/thread-search";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { useResource } from "treflex-solid";
 import { Portal } from "@solidjs/web";
@@ -316,9 +316,10 @@ export const Sidebar = Shell.provider(() => {
   const [query, setQuery] = createSignal("");
   const searching = () => query().trim().length > 0;
   const messageSearch = useMessageSearch(query);
+  const projectTitleOf = (projectId: string) => shell.state.Projects[projectId]?.title ?? null;
   let shownMessages: ShownOrder | null = null;
-  const messageOrder = createMemo(() => {
-    if (messageSearch.matches().length === 0) return [];
+  const messageOrder = createMemo((): ShownOrder | null => {
+    if (messageSearch.matches().length === 0) return null;
     shownMessages = rankMessages({
       threads: visibleThreads(),
       environmentId: environment.state.EnvironmentId,
@@ -326,9 +327,15 @@ export const Sidebar = Shell.provider(() => {
       matches: messageSearch.matches(),
       shown: shownMessages,
       now: now(),
+      openThreadId: selected(),
+      projectTitleOf,
     });
-    return shownMessages.keys;
+    return shownMessages;
   });
+  const messageLead = () => {
+    const order = messageOrder();
+    return order === null ? null : leadFor(order, query());
+  };
   const resultGroups = createMemo(() =>
     searching()
       ? groupResults(
@@ -337,7 +344,9 @@ export const Sidebar = Shell.provider(() => {
             environmentId: environment.state.EnvironmentId,
             query: query(),
             messages: messageSearch.matches(),
-            messageOrder: messageOrder(),
+            messageOrder: messageOrder()?.keys ?? [],
+            lead: messageLead(),
+            projectTitleOf,
             now: now(),
           }),
           grouped() ? [...folders().keys()] : null,
