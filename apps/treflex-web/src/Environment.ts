@@ -140,6 +140,7 @@ import { minute } from "./Infrastructure/clock";
 import { serverError } from "./Infrastructure/serverError";
 import { toast } from "./Infrastructure/toasts";
 import { lookUpLineageTitles } from "./lineageTitles";
+import type { IProjectFaviconTarget } from "./projectIcon";
 import { toSortableThread } from "./projectOrder";
 import {
   getDefaultShell,
@@ -1200,8 +1201,17 @@ export const EnvironmentReceiver = receiver<IEnvironment>("EnvironmentReceiver")
   },
 });
 
+function* refreshFavicon(
+  draft: IEnvironment,
+  target: IProjectFaviconTarget,
+  failedSrc: string,
+): IActionGenerator {
+  yield* resource(draft.Replica.Shell, "Project/Favicons").refresh(target, failedSrc);
+}
+
 export default createEntityFeature<IEnvironment>("Environment")(
   {
+    refreshFavicon,
     selectThread,
     openSideThread,
     openThreadLink,

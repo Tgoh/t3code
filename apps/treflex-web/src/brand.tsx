@@ -113,10 +113,16 @@ function LucideIcon(props: { name: string; color: ProjectIconColor }) {
 export function ProjectBadge(props: { project: IWireProject | undefined; size?: number }) {
   const environment = Environment.use();
   const favicons = useResource(() => environment.state.Replica.Shell, "Project/Favicons");
+  const target = createMemo(() => faviconTarget(environment.state.EnvironmentId, props.project));
   const key = createMemo(() => {
-    const held = faviconTarget(environment.state.EnvironmentId, props.project);
+    const held = target();
     return held === null ? null : faviconKey(held);
   });
+  const failed = (src: string) => {
+    setFailedSrc(src);
+    const held = target();
+    if (held !== null) environment.refreshFavicon(held, src);
+  };
   const [failedSrc, setFailedSrc] = createSignal<string | null>(null);
   const [loadedSrc, setLoadedSrc] = createSignal<string | null>(null);
   const face = createMemo(() => {
@@ -151,7 +157,7 @@ export function ProjectBadge(props: { project: IWireProject | undefined; size?: 
                   src={src}
                   alt=""
                   onLoad={() => setLoadedSrc(src)}
-                  onError={() => setFailedSrc(src)}
+                  onError={() => failed(src)}
                 />
               </>
             );

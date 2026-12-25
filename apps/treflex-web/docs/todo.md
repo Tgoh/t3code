@@ -217,30 +217,9 @@ Medium. Touches `FilePreviewPanel.tsx`, `FilePanel.ts`, `FileCodeView.tsx`, `fil
 
 ### Usage and settings
 
-Medium. Touches `Settings.ts`, `UsagePage.ts`, `SettingsView.tsx` (`ProvidersPage`, Usage), `providerSettings.ts`, `providerUpdates.ts`, `Infrastructure/serverConfigEvents.ts`, `brand.tsx`, `limits.ts`, `modelOptions.ts` (`instanceBadges`), `projectIcon.ts`, `Infrastructure/projectFavicons.ts`.
+Small. Touches `Settings.ts`. Waits for Tam to decide whether answering needs the providers-manage permission, as in stock; treflex offers it to every session.
 
-- **Usage access switch** (`apps/web/src/components/settings/ProviderInstanceCard.tsx` `readsUsage`, `updateUsageAccess`; row `providerSettings.ts` `usageAccessWrite`): a "Usage access" row on each provider, the way back out of an answered consent.
-- **Re-read on scan settings** (`packages/client-runtime/src/state/server.ts` `usageScanSettingsAtom`; row `UsagePage.ts` `loadUsage`): the open Usage page re-reads when an instance's enabled state or usage access changes, from any client.
-- **Usage summary caching** (`server.ts` `usageSummary`, `USAGE_STALE_TIME_MS`, `USAGE_IDLE_TTL_MS`, `usageSummaryPersistence`; row `UsagePage.ts` `loadUsage`): each window's summary is kept 2 minutes fresh and 30 idle. Settled daily summaries persist for a cold open. A failed provisional read falls through to the plain read.
-- **Server config opt-ins** (`apps/web/src/connection/runtime.ts` `WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS`, `packages/client-runtime/src/state/environmentServers.ts`, `serverConfigProjection.ts` `expandServerConfigStreamEvent`; row `Infrastructure/serverConfigEvents.ts` `SERVER_CONFIG_OPT_INS`, `Settings.ts` `applyConfigEvent`):
-  - `keybindingsOverridesOnly` with the defaults digest;
-  - `sparseSettings` with the defaults digest;
-  - `modelCapabilityProfiles`;
-  - `providerStatusDeltas`;
-  - `knownConfigDigest`, so a reconnect gets `snapshotUnchanged`, which needs the subscribe input built per connect.
-
-  Leave out `omitKeybindings`, which is for clients without a keybindings view.
-
-- **Unchanged limit sources** (`serverConfigProjection.ts` `reuseUnchanged`; row `Settings.ts` `applyConfigEvent`): an unchanged `usageLimitSourcesUpdated` keeps the held value.
 - **Usage access answer scope** (`apps/web/src/state/usage.ts` `canAnswer` with `AuthProvidersManageScope`; row `Settings.ts` `usageAccessRequests`): needs treflex to read session scopes, which nothing does yet; the approval card's project scope in Requests needs the same.
-- **Checking provider status** (`apps/web/src/components/settings/providerStatus.ts` `getProviderSummary`; row `providerSettings.ts`): shows "Checking provider status" during the first check, not "Not found".
-- **Reinstall needed** (`providerStatus.ts` `getProviderReinstallCommand`; row `providerUpdates.ts`): an install missing its platform package warns and offers Reinstall.
-- **One-click update without a command** (`apps/web/src/components/ProviderUpdateLaunchNotification.logic.ts` `isProviderSettingsUpdateCandidate`, `hasOneClickUpdateProviderCandidate`; row `providerUpdates.ts`): a null update command means T3 Code runs the installer, so managed runtimes get Update.
-- **Accent-insensitive model filter** (`ProviderModelsSection.tsx`, `@t3tools/shared/path` `foldSearchText`; row `providerSettings.ts`).
-- **Distinct badge initials** (`@t3tools/client-runtime/state/provider-instance-display` `resolveProviderInstanceInitials`, `UsageLimitsPooled.tsx` `pickerInitials`; row `modelOptions.ts` `instanceBadges`, `limits.ts` `instanceBranding`): two instances whose initials collide get different badges.
-- **Badge placement** (`apps/web/src/components/chat/ProviderInstanceIcon.tsx` `badgePlacement`, `providerInstanceTabMetrics`; row `brand.tsx` `ProviderIcon`'s badge): initials sit beside compact logos instead of covering them, and read clearly.
-- **Project monogram** (`@t3tools/shared/projectMonogram`; row `projectIcon.ts`): import it, for one CJK character and whole Indic conjuncts.
-- **Expired favicon link** (`apps/web/src/components/ProjectFavicon.tsx` `onRemoteLoadError`, `refreshProjectFaviconUrl`; row `Infrastructure/projectFavicons.ts`): a failed signed URL is refreshed once instead of falling back to the monogram for good.
 
 ### Requests
 
