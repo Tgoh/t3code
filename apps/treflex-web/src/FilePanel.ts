@@ -114,6 +114,7 @@ function* readFile(draft: IFilePanel, source: IFileSource): IOpenGenerator<IFile
         _tag: "media-file",
         threadId: ThreadId.make(draft.ThreadId),
         path: resolvePathLinkTarget(source.Path, source.Cwd),
+        disposition: "attachment",
       },
       0,
     );

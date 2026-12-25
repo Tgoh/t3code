@@ -5620,7 +5620,14 @@ describe("the files preview", () => {
     const file = () => server.session().Panels.File;
     await server.runtime.dispatch(openFile, server.sessionId(), "logo.bin", null);
     await settled();
-    expect(asked).toEqual([{ _tag: "media-file", threadId: THREAD_ID, path: "/repo/logo.bin" }]);
+    expect(asked).toEqual([
+      {
+        _tag: "media-file",
+        threadId: THREAD_ID,
+        path: "/repo/logo.bin",
+        disposition: "attachment",
+      },
+    ]);
     expect(file()?.Read).toEqual({ Kind: "unsupported", Code: "text-binary" });
 
     bytes = () => ({ Text: "héllo", Truncated: false });
