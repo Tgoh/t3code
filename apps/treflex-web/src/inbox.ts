@@ -9,8 +9,12 @@ const STALE_EXIT_MS = 60_000;
 export interface IInboxEntry {
   Working: boolean;
   Deadline: number | null;
+  /** The completion the thread returns at once its grace ends. */
+  ReturnAt: number | null;
   /** The sections that would move the thread, while it works or is held. */
   Placement: string | null;
+  EndedAt: number | null;
+  OrderedAt: string | null;
 }
 
 export interface IInbox {
@@ -31,7 +35,17 @@ export interface IInboxFacts {
   Placement: string | null;
   /** When its latest run ended, if it did. */
   EndedAt: number | null;
+  /** `activeOrderAt`: when a user last moved it. */
+  OrderedAt: string | null;
 }
+
+const sameEntry = (left: IInboxEntry, right: IInboxEntry) =>
+  left.Working === right.Working &&
+  left.Deadline === right.Deadline &&
+  left.ReturnAt === right.ReturnAt &&
+  left.Placement === right.Placement &&
+  left.EndedAt === right.EndedAt &&
+  left.OrderedAt === right.OrderedAt;
 
 export function observeInbox(inbox: IInbox, threads: readonly IInboxFacts[], now: number): void {
   const present = new Set<string>();
@@ -39,32 +53,32 @@ export function observeInbox(inbox: IInbox, threads: readonly IInboxFacts[], now
     present.add(thread.Id);
     const previous = inbox.Entries[thread.Id];
     const placement = thread.Working || previous?.Working ? thread.Placement : null;
-    const moved = previous !== undefined && previous.Placement !== placement;
-    const endedLongAgo = thread.EndedAt !== null && thread.EndedAt <= now - STALE_EXIT_MS;
-    const deadline =
-      !thread.Working &&
-      previous?.Working === true &&
-      !thread.Actionable &&
-      !moved &&
-      !thread.Excluded &&
-      !endedLongAgo
-        ? (previous.Deadline ?? now + WORKING_EXIT_GRACE_MS)
-        : null;
-    const working = thread.Working || (deadline !== null && deadline > now);
-    if (previous?.Working === true && !working) inbox.Returns[thread.Id] = now;
-    if (
-      previous === undefined ||
-      working !== previous.Working ||
-      placement !== previous.Placement
-    ) {
-      inbox.Entries[thread.Id] = {
-        Working: working,
-        Deadline: working ? deadline : null,
-        Placement: placement,
-      };
-    } else if (previous.Deadline !== (working ? deadline : null)) {
-      previous.Deadline = working ? deadline : null;
+    let deadline: number | null = null;
+    let returnAt: number | null = null;
+    if (!thread.Working && previous?.Working === true) {
+      // Background work can return without a new completion, so it keeps the one it had.
+      returnAt = thread.EndedAt !== previous.EndedAt ? thread.EndedAt : previous.ReturnAt;
+      const moved = previous.Placement !== placement;
+      const endedLongAgo =
+        thread.EndedAt !== null &&
+        thread.EndedAt <= now - STALE_EXIT_MS &&
+        thread.EndedAt !== previous.EndedAt;
+      if (!thread.Actionable && !moved && !thread.Excluded && !endedLongAgo)
+        deadline = previous.Deadline ?? now + WORKING_EXIT_GRACE_MS;
     }
+    const working = thread.Working || (deadline !== null && deadline > now);
+    if (previous?.Working === true && !working) inbox.Returns[thread.Id] = returnAt ?? now;
+    if (previous !== undefined && previous.OrderedAt !== thread.OrderedAt)
+      delete inbox.Returns[thread.Id];
+    const next: IInboxEntry = {
+      Working: working,
+      Deadline: working ? deadline : null,
+      ReturnAt: working ? returnAt : null,
+      Placement: placement,
+      EndedAt: thread.EndedAt,
+      OrderedAt: thread.OrderedAt,
+    };
+    if (previous === undefined || !sameEntry(previous, next)) inbox.Entries[thread.Id] = next;
   }
   for (const id of Object.keys(inbox.Entries)) {
     if (present.has(id)) continue;
@@ -78,7 +92,8 @@ export function expireInbox(inbox: IInbox, now: number): void {
     if (entry.Deadline === null || entry.Deadline > now) continue;
     entry.Working = false;
     entry.Deadline = null;
-    inbox.Returns[id] = now;
+    inbox.Returns[id] = entry.ReturnAt ?? now;
+    entry.ReturnAt = null;
   }
 }
 

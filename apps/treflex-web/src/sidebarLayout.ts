@@ -1,3 +1,5 @@
+import { sortInboxThreadsByReturn } from "@t3tools/client-runtime/state/thread-inbox";
+
 import { type IInbox, isWorkingIn } from "./inbox";
 import type { IPreferences } from "./Infrastructure/preferences";
 import type { IWireProject, IWireThreadShell } from "./Infrastructure/wire";
@@ -46,21 +48,48 @@ const newestFirst =
   (stamps: Map<IWireThreadShell, number>) => (left: IWireThreadShell, right: IWireThreadShell) =>
     stamps.get(right)! - stamps.get(left)! || left.id.localeCompare(right.id);
 
-// Follows sortInboxThreadsByReturn in packages/client-runtime/src/state/threadInbox.ts.
-function byReturn(threads: IWireThreadShell[], inbox: IInbox): IWireThreadShell[] {
-  const stamps = new Map(
-    threads.map((thread) => [
-      thread,
-      Math.max(
-        sortable(thread.createdAt),
-        sortable(thread.unsettledAt),
-        thread.latestRunId === null ? 0 : sortable(thread.latestRunRequestedAt),
-        thread.latestRunId === null ? 0 : sortable(runCompletedAt(thread)),
-        inbox.Returns[thread.id] ?? 0,
-      ),
-    ]),
-  );
-  return threads.toSorted(newestFirst(stamps));
+type IInboxRow = Parameters<typeof sortInboxThreadsByReturn>[0][number] & {
+  Thread: IWireThreadShell;
+};
+
+// Shells are replaced on change, so an unchanged one keeps its row and stock's cached sort key.
+const inboxRows = new WeakMap<IWireThreadShell, IInboxRow>();
+
+function inboxRow(thread: IWireThreadShell): IInboxRow {
+  let row = inboxRows.get(thread);
+  if (row === undefined) {
+    row = {
+      Thread: thread,
+      id: thread.id as never,
+      environmentId: "" as never,
+      createdAt: thread.createdAt,
+      unsettledAt: thread.unsettledAt,
+      activeOrderKey: thread.activeOrderKey,
+      activeOrderAt: thread.activeOrderAt,
+      archivedAt: thread.archivedAt,
+      group: thread.group,
+      latestRun: (thread.latestRunId === null
+        ? null
+        : {
+            requestedAt: thread.latestRunRequestedAt ?? null,
+            completedAt: runCompletedAt(thread),
+          }) as never,
+    } as IInboxRow;
+    inboxRows.set(thread, row);
+  }
+  return row;
+}
+
+function byReturn(
+  threads: IWireThreadShell[],
+  inbox: IInbox,
+  context: IWireThreadShell[],
+): IWireThreadShell[] {
+  return sortInboxThreadsByReturn(
+    threads.map(inboxRow),
+    (row) => inbox.Returns[row.Thread.id],
+    context.map(inboxRow),
+  ).map((row) => row.Thread);
 }
 
 // Follows sortWorkingThreadsBySend in packages/client-runtime/src/state/threadInbox.ts.
@@ -100,6 +129,7 @@ function workingSplit(
   sections: ISidebarSections,
   inbox: IInbox,
   subagents: Record<string, ISubagentRequest>,
+  visible: IWireThreadShell[],
 ): ISidebarSections {
   const active: IWireThreadShell[] = [];
   const working: IWireThreadShell[] = [];
@@ -107,7 +137,7 @@ function workingSplit(
     const held = isWorkingIn(inbox, thread.id, threadWorking(thread, subagents[thread.id]));
     (held ? working : active).push(thread);
   }
-  return { ...sections, Active: byReturn(active, inbox), Working: bySend(working) };
+  return { ...sections, Active: byReturn(active, inbox, visible), Working: bySend(working) };
 }
 
 export function layoutSidebar(input: ISidebarInput): ISidebarLayout {
@@ -130,7 +160,7 @@ export function layoutSidebar(input: ISidebarInput): ISidebarLayout {
     ? { ...sorted, Pinned: [] }
     : input.Inbox === null
       ? sorted
-      : workingSplit(sorted, input.Inbox, input.Subagents);
+      : workingSplit(sorted, input.Inbox, input.Subagents, visible);
   const folders = preferences.GroupByProject
     ? orderFolders(
         projectFolders([...sorted.Pinned, ...sorted.Active], input.Projects, hidden).filter(

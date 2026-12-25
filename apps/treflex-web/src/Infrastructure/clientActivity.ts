@@ -9,7 +9,8 @@ export interface IDeviceActivity {
 
 declare module "treflex" {
   interface IResourceTypeRegistry {
-    deviceActivity: { Params: {}; Message: IDeviceActivity };
+    /** `Online` marks the browser coming back online, after which no earlier report counts. */
+    deviceActivity: { Params: {}; Message: IDeviceActivity & { Online?: boolean } };
     /** Emits once each time the environment reaches connected on a new connection. */
     environmentConnected: { Params: { EnvironmentId: string }; Message: {} };
   }
@@ -21,5 +22,7 @@ export interface IReportActivity extends IEffect, IDeviceActivity {
   Scopes: BackgroundScope[];
 }
 
-/** Never fails: a lost report only lets the lease lapse until the next one. */
-export const reportActivityEffect = defineEffect<IReportActivity, void>("reportActivity");
+/** `offline` when the environment wasn't connected, so nothing was sent. Never throws. */
+export type IReportOutcome = "sent" | "failed" | "offline";
+
+export const reportActivityEffect = defineEffect<IReportActivity, IReportOutcome>("reportActivity");

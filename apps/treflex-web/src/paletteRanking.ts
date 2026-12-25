@@ -1,6 +1,9 @@
+import { insertLead } from "@t3tools/client-runtime/state/thread-search";
 import type { KeybindingCommand } from "@t3tools/contracts";
 import {
   foldSearchQuery,
+  isMessagePhraseMatch,
+  isWholeNameMatch,
   PALETTE_MESSAGE_LIMIT,
   PALETTE_SECONDARY_LIMIT,
   PALETTE_THREAD_LIMIT,
@@ -39,6 +42,8 @@ export interface IPaletteItem {
   Ranges?: ReadonlyArray<SearchRange>;
   Hint?: SearchMatchHint;
   Snippet?: string;
+  /** A message match's query and quality, which decide whether it's an exact phrase. */
+  MessageMatch?: { Query: string; Quality: number | undefined };
 }
 
 export interface IPaletteGroup {
@@ -109,9 +114,9 @@ function nestedItems(actions: readonly IPaletteItem[], query: string): IPaletteI
 }
 
 /**
- * Follows filterCommandPaletteGroups in apps/web/src/components/CommandPalette.logic.ts. Equal match
- * classes put commands before threads, so "new" runs "New thread". A leading `>` searches only
- * actions. Message matches stay in a final group so late results can't move earlier rows.
+ * Follows filterCommandPaletteGroups in apps/web/src/components/CommandPalette.logic.ts. Other
+ * message matches than exact phrases and the lead stay in a final group, so late results can't
+ * move earlier rows.
  */
 export function filterPalette(input: {
   /** The groups on screen: the root's, or a submenu's. */
@@ -123,6 +128,8 @@ export function filterPalette(input: {
   threads: readonly IPaletteItem[];
   /** Threads whose messages match, best first; threads already listed are skipped. */
   messages: readonly IPaletteItem[];
+  /** The value of the message item that leads; see `leadFor`. */
+  leadingMessageValue?: string | null;
   now: number;
 }): IPaletteGroup[] {
   const actionsOnly = input.query.startsWith(">");
@@ -145,44 +152,96 @@ export function filterPalette(input: {
     if (input.projects.length > 0)
       searched.push({ Value: "projects-search", Label: "Projects", Items: [...input.projects] });
   }
+  const messageItems = everything ? input.messages : [];
+  const typed = (actionsOnly ? input.query.slice(1) : input.query).trim();
+  const phraseItems = messageItems.filter(
+    (item) => item.MessageMatch?.Query === typed && isMessagePhraseMatch(item.MessageMatch.Quality),
+  );
+  const phraseValues = new Set(phraseItems.map((item) => item.Value));
   const ranked = rankSearchGroups(
-    searched.map((group) => ({ group, items: group.Items })),
+    searched.map((group) =>
+      group.Value === "threads-search"
+        ? {
+            group,
+            items: group.Items,
+            limit:
+              PALETTE_THREAD_LIMIT +
+              group.Items.filter((item) => item.Secondary).length +
+              phraseValues.size,
+          }
+        : { group, items: group.Items },
+    ),
     (item, options) => rankItem(item, query, input.now, options),
   );
   const threadsMatch = ranked.some(({ group }) => group.Value === "threads-search");
-  const groups = ranked.map(({ group, ranked: items }): IPaletteGroup => {
+  const wholeNames: IPaletteGroup[] = [];
+  const groups: IPaletteGroup[] = [];
+  const contextOnly = new Set<string>();
+  for (const { group, ranked: entries } of ranked) {
     const limit =
       group.Value === "threads-search"
         ? PALETTE_THREAD_LIMIT
         : group.Value === "nested-search" || (everything && threadsMatch)
           ? PALETTE_SECONDARY_LIMIT
-          : items.length;
-    return {
-      Value: group.Value,
-      Label: group.Label,
-      Items: items
-        .toSorted(
-          (left, right) =>
-            Number(left.item.Secondary ?? false) - Number(right.item.Secondary ?? false),
-        )
-        .slice(0, limit)
-        .map(({ item, match }) => {
-          if (match.ranges.length > 0) return { ...item, Ranges: match.ranges };
-          const explain: unknown = "explain" in match ? match.explain : undefined;
-          const hint =
-            typeof explain === "function" ? (explain() as SearchMatchHint | undefined) : undefined;
-          return hint ? { ...item, Hint: hint } : item;
-        }),
-    };
-  });
-  if (!everything) return groups;
-  const listed = new Set(groups.flatMap((group) => group.Items.map((item) => item.Value)));
-  const messages = input.messages
-    .filter((item) => !listed.has(item.Value))
-    .slice(0, PALETTE_MESSAGE_LIMIT);
-  return messages.length === 0
-    ? groups
-    : [...groups, { Value: "threads-messages", Label: "In messages", Items: messages }];
+          : entries.length;
+    const exactItems: IPaletteItem[] = [];
+    const items: IPaletteItem[] = [];
+    // Secondary items stay below the rest; the sort is stable, so score order holds.
+    for (const { item, match } of entries.toSorted(
+      (left, right) => Number(left.item.Secondary ?? false) - Number(right.item.Secondary ?? false),
+    )) {
+      if (exactItems.length + items.length >= limit) break;
+      const wholeName = !item.Secondary && phraseValues.size > 0 && isWholeNameMatch(match.quality);
+      if (!wholeName && phraseValues.has(item.Value)) continue;
+      (wholeName ? exactItems : items).push(withMatch(item, match));
+      if ("contextOnly" in match && match.contextOnly === true) contextOnly.add(item.Value);
+    }
+    if (exactItems.length > 0)
+      wholeNames.push({ ...group, Value: `${group.Value}-exact`, Items: exactItems });
+    if (items.length > 0) groups.push({ ...group, Items: items });
+  }
+  if (messageItems.length === 0) return groups;
+  const listed = new Set(
+    [...wholeNames, ...groups].flatMap((group) => group.Items.map((item) => item.Value)),
+  );
+  const phrases = phraseItems.filter((item) => !listed.has(item.Value));
+  const unlisted = messageItems.filter(
+    (item) => !listed.has(item.Value) && !phraseValues.has(item.Value),
+  );
+  const lead =
+    contextOnly.size === 0
+      ? undefined
+      : unlisted.find((item) => item.Value === input.leadingMessageValue);
+  const others = unlisted.filter((item) => item !== lead).slice(0, PALETTE_MESSAGE_LIMIT);
+  return [
+    ...wholeNames,
+    ...(phrases.length > 0
+      ? [{ Value: "threads-message-phrases", Label: "In messages", Items: phrases }]
+      : []),
+    ...groups.map((group) =>
+      lead === undefined || group.Value !== "threads-search"
+        ? group
+        : {
+            ...group,
+            Items: [...insertLead(group.Items, lead, (item) => contextOnly.has(item.Value))],
+          },
+    ),
+    ...(others.length > 0
+      ? [{ Value: "threads-messages", Label: "In messages", Items: others }]
+      : []),
+  ];
+}
+
+function withMatch(
+  item: IPaletteItem,
+  match: { ranges: ReadonlyArray<SearchRange>; explain?: unknown },
+): IPaletteItem {
+  if (match.ranges.length > 0) return { ...item, Ranges: match.ranges };
+  const hint =
+    typeof match.explain === "function"
+      ? (match.explain() as SearchMatchHint | undefined)
+      : undefined;
+  return hint ? { ...item, Hint: hint } : item;
 }
 
 export function paletteRows(groups: readonly IPaletteGroup[]): IPaletteItem[] {

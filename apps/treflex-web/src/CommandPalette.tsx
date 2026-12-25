@@ -1,5 +1,7 @@
 import { getLatestThreadForProject } from "@t3tools/client-runtime/state/thread-sort";
-import { findSearchTokenRanges } from "@t3tools/shared/paletteSearch";
+import { leadFor } from "@t3tools/client-runtime/state/thread-search";
+import type { KeybindingCommand } from "@t3tools/contracts";
+import { findSearchTokenRanges, isMessageWordMatch } from "@t3tools/shared/paletteSearch";
 import {
   createEffect,
   createMemo,
@@ -29,7 +31,9 @@ import {
 import { ProjectBadge, ProviderIcon } from "./brand";
 import Environment from "./Environment";
 import { arrowStep, stepHighlight } from "./listNavigation";
+import { paletteKey } from "./paletteKeys";
 import { Highlighted } from "./Highlighted";
+import { shortcutContextForCommand, shortcutLabel } from "./keybindings";
 import { Folder, FolderGit2 } from "./icons";
 import { shownStatus, STATUS_LABEL, STATUS_TONE } from "./ThreadCard";
 import { modelDisplay } from "./ThreadSession";
@@ -255,6 +259,8 @@ export const CommandPalette = Shell.provider((props: { view: IPaletteView }) => 
       matches,
       shown,
       now,
+      projectTitleOf: projectTitle,
+      canLead: (match) => match.threadId !== selected() && isMessageWordMatch(match.quality),
     });
     const byId = new Map<string, IPaletteItem>(threadItems().map((item) => [item.Value, item]));
     const matchById = new Map<string, (typeof matches)[number]>(
@@ -269,6 +275,7 @@ export const CommandPalette = Shell.provider((props: { view: IPaletteView }) => 
         {
           ...rest,
           Snippet: match.snippet,
+          MessageMatch: { Query: messageSearch.query(), Quality: match.quality },
           ...(match.messageCreatedAt
             ? { Timestamp: relativeTimeAgo(match.messageCreatedAt, now) }
             : {}),
@@ -277,6 +284,11 @@ export const CommandPalette = Shell.provider((props: { view: IPaletteView }) => 
     });
   });
 
+  const messageLead = () => {
+    if (messageItems().length === 0 || shown === null) return null;
+    const lead = leadFor(shown, query());
+    return lead === null ? null : `thread:${lead}`;
+  };
   const groups = createMemo(() => {
     const held = submenu();
     const current =
@@ -293,6 +305,7 @@ export const CommandPalette = Shell.provider((props: { view: IPaletteView }) => 
       projects: projectItems(),
       threads: threadItems(),
       messages: messageItems(),
+      leadingMessageValue: messageLead(),
       now,
     });
   });
@@ -331,9 +344,12 @@ export const CommandPalette = Shell.provider((props: { view: IPaletteView }) => 
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.isComposing || event.keyCode === 229) return;
-    if (event.key === "Backspace" && query() === "" && submenu() !== null) {
+    const action = paletteKey(event, { InSubmenu: submenu() !== null, Query: query() });
+    if (action !== null) {
+      // Also keeps the key from the dialog's own Escape and the app's dispatcher.
       event.preventDefault();
-      back();
+      event.stopPropagation();
+      if (action === "back") back();
     } else if (arrowStep(event.key) !== null) {
       event.preventDefault();
       const step = arrowStep(event.key)!;
@@ -345,6 +361,12 @@ export const CommandPalette = Shell.provider((props: { view: IPaletteView }) => 
     }
   };
 
+  const rowShortcut = (command: KeybindingCommand) => {
+    const keybindings = navigation.keybindings();
+    const platform = navigator.platform;
+    const context = shortcutContextForCommand(keybindings, command, platform);
+    return shortcutLabel(keybindings, command, platform, context);
+  };
   const rowIndex = (item: IPaletteItem) => rows().indexOf(item);
   const rowId = (index: number) => `${listId}-${index}`;
   const emptyMessage = () => {
@@ -379,6 +401,7 @@ export const CommandPalette = Shell.provider((props: { view: IPaletteView }) => 
             </Show>
           }
           showBackHint={submenu() !== null}
+          escapeLabel={submenu() === null ? "Close" : "Back"}
         >
           <Show when={rows().length > 0} fallback={<PaletteEmptyState message={emptyMessage()} />}>
             <CommandList id={listId} ref={setList}>
@@ -393,7 +416,7 @@ export const CommandPalette = Shell.provider((props: { view: IPaletteView }) => 
                           index={rowIndex(item)}
                           highlighted={highlight() === rowIndex(item)}
                           query={messageSearch.query()}
-                          shortcut={item.Shortcut ? navigation.shortcut(item.Shortcut) : null}
+                          shortcut={item.Shortcut ? rowShortcut(item.Shortcut) : null}
                           submenu={item.Submenu !== undefined || item.Value === NEW_THREAD_IN}
                           onHover={() => setHighlight(rowIndex(item))}
                           onChoose={() => choose(item)}

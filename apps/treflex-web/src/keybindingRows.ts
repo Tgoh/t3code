@@ -15,6 +15,7 @@ export interface IKeybindingRow {
   Command: string;
   Label: string;
   Key: string;
+  Shortcut: KeybindingShortcut;
   When: string;
   Source: "Default" | "Custom" | "Project";
   /** The command's default key turned off with `when: false`. */
@@ -44,10 +45,16 @@ const FIXED_LABELS: Record<string, string> = {
   "composer.sendAlternate": "Composer: Opposite Queue or Steer Action",
   "composer.sendBackground": "Composer: Start in Background",
   "composer.sendAndNewThread": "Composer: Send and Start New Thread",
+  "composer.sendAndNextThread": "Composer: Send and Go to Next Thread",
   "composer.dictation": "Composer: Start or Finish Dictation",
   "thread.steerQueuedMessage": "Queue: Send First Queued Message",
   "thread.editQueuedMessage": "Queue: Edit Last Queued Message",
-  "thread.copyReference": "Pull Request: Copy Link or Thread",
+  "thread.copyReference": "Copy Link: Right Panel or Thread",
+  "thread.recent.next": "Recent Threads: Next",
+  "thread.recent.previous": "Recent Threads: Previous",
+  "thread.toggleRead": "Thread: Toggle Read/Unread",
+  "thread.popout": "Thread: Pop Out into Window",
+  "usage.open": "Usage: Toggle",
   "view.reopenClosed": "Reopen Closed Tab",
   "preview.focusUrl": "Preview: Focus URL",
   "preview.find": "Preview: Find on Page",
@@ -57,7 +64,15 @@ const FIXED_LABELS: Record<string, string> = {
 const GROUPS = [
   {
     Title: "Navigation",
-    Prefixes: ["sidebar", "rightPanel", "commandPalette", "filePicker", "projectSearch", "editor"],
+    Prefixes: [
+      "navigation",
+      "sidebar",
+      "rightPanel",
+      "commandPalette",
+      "filePicker",
+      "projectSearch",
+      "editor",
+    ],
   },
   { Title: "Threads", Prefixes: ["thread", "chat", "pullRequest"] },
   { Title: "Composer", Prefixes: ["composer", "modelPicker"] },
@@ -145,6 +160,7 @@ export function keybindingGroups(keybindings: ResolvedKeybindingsConfig): IKeybi
       Command: command,
       Label: commandLabel(command),
       Key: key,
+      Shortcut: binding.shortcut,
       When: when,
       Source: command.startsWith("script.")
         ? "Project"
@@ -173,17 +189,4 @@ export function keybindingGroups(keybindings: ResolvedKeybindingsConfig): IKeybi
   return groups
     .filter((group) => group.Rows.length > 0)
     .map((group) => ({ Title: group.Title, Rows: group.Rows }));
-}
-
-const isMac = () => navigator.platform.toLowerCase().includes("mac");
-
-/** The key caps stock's KeybindingPill draws for one shortcut. */
-export function keyCaps(key: string): string[] {
-  return key.split("+").map((part) => {
-    if (part === "mod") return isMac() ? "⌘" : "Ctrl";
-    if (part === "shift") return "⇧";
-    if (part === "alt") return isMac() ? "⌥" : "Alt";
-    if (part === "ctrl") return "⌃";
-    return part.length === 1 ? part.toUpperCase() : part;
-  });
 }

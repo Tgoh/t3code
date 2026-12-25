@@ -1,11 +1,20 @@
-import type { KeybindingRule } from "@t3tools/contracts";
+import type { KeybindingCommand, KeybindingRule } from "@t3tools/contracts";
 import {
   compileResolvedKeybindingsConfig,
   DEFAULT_RESOLVED_KEYBINDINGS,
 } from "@t3tools/shared/keybindings";
+import { trackKeyboardLayout } from "@t3tools/shared/keyboardLayout";
 import { describe, expect, it } from "vite-plus/test";
 
-import { adjacentThread, resolveShortcutCommand, shortcutLabel, withShortcut } from "./keybindings";
+import {
+  adjacentThread,
+  newThreadProject,
+  pinShortcutAction,
+  resolveShortcutCommand,
+  shortcutContextForCommand,
+  shortcutLabel,
+  withShortcut,
+} from "./keybindings";
 
 const WINDOWS = "Win32";
 const MAC = "MacIntel";
@@ -85,6 +94,54 @@ describe("resolveShortcutCommand", () => {
     expect(shortcutLabel(rules, "sidebar.toggle", MAC)).toBe("⌘J");
   });
 
+  it("matches an exact dotted-I rule before the plain I fallback", () => {
+    const rules = compileResolvedKeybindingsConfig([
+      { key: "mod+i\u0307", command: "sidebar.toggle" },
+      { key: "mod+i", command: "commandPalette.toggle" },
+    ]);
+    // Turkish Q types İ on the key at code Quote.
+    const dotted = { ...key("İ", { ctrlKey: true }), code: "Quote" } as KeyboardEvent;
+    expect(resolveShortcutCommand(dotted, rules, idle, WINDOWS)).toBe("sidebar.toggle");
+    const fallback = compileResolvedKeybindingsConfig([
+      { key: "mod+i", command: "commandPalette.toggle" },
+    ]);
+    expect(resolveShortcutCommand(dotted, fallback, idle, WINDOWS)).toBe("commandPalette.toggle");
+  });
+
+  it("reads the tracked keyboard layout for Option chords on a Mac", async () => {
+    const rules = compileResolvedKeybindingsConfig([
+      { key: "mod+alt+a", command: "sidebar.toggle" },
+    ]);
+    // French AZERTY: the A key sits at code KeyQ, and Option+A types "æ".
+    const event = { ...key("æ", { metaKey: true, altKey: true }), code: "KeyQ" } as KeyboardEvent;
+    expect(resolveShortcutCommand(event, rules, idle, MAC)).toBeNull();
+    const stop = trackKeyboardLayout(
+      { getLayoutMap: async () => new Map([["KeyQ", "a"]]) },
+      undefined,
+    );
+    await Promise.resolve();
+    expect(resolveShortcutCommand(event, rules, idle, MAC)).toBe("sidebar.toggle");
+    stop();
+  });
+
+  it.each([
+    ["Win32", "{", "BracketRight", "thread.previous"],
+    ["Linux x86_64", "}", "Backslash", "thread.next"],
+    ["MacIntel", "[", "BracketRight", "thread.previous"],
+  ] as const)(
+    "ranks the typed bracket over its US position: %s Mod+Shift+%s at %s",
+    (platform, typed, code, command) => {
+      const mac = platform === "MacIntel";
+      const event = {
+        ...key(typed, { metaKey: mac, ctrlKey: !mac, shiftKey: true }),
+        code,
+      } as KeyboardEvent;
+      expect(resolveShortcutCommand(event, DEFAULT_RESOLVED_KEYBINDINGS, idle, platform)).toBe(
+        command,
+      );
+    },
+  );
+
   it("lets a user's rule override a default on the same keys", () => {
     const rules: KeybindingRule[] = [
       { key: "mod+k", command: "commandPalette.toggle" },
@@ -118,20 +175,66 @@ describe("shortcutLabel", () => {
   });
 });
 
+describe("shortcutContextForCommand", () => {
+  it("labels a context-only binding in the context its own rule requires", () => {
+    const label = (command: KeybindingCommand, platform: string) =>
+      shortcutLabel(
+        DEFAULT_RESOLVED_KEYBINDINGS,
+        command,
+        platform,
+        shortcutContextForCommand(DEFAULT_RESOLVED_KEYBINDINGS, command, platform),
+      );
+    expect(shortcutLabel(DEFAULT_RESOLVED_KEYBINDINGS, "terminal.split", "Linux")).toBeNull();
+    expect(label("terminal.split", "Linux")).toBe("Ctrl+D");
+    expect(label("diff.toggle", "Linux")).toBe("Ctrl+D");
+    expect(label("terminal.previous", "Linux")).toBe("Ctrl+Alt+[");
+    expect(label("terminal.previous", MAC)).toBe("\u21e7\u2318[");
+    // Platform identifiers keep their real values: web never gets the desktop-only jumps.
+    expect(label("thread.jump.1", "Linux")).toBeNull();
+  });
+});
+
+describe("newThreadProject", () => {
+  it("starts in the sidebar's one filtered project, even with other projects open", () => {
+    expect(newThreadProject(["b"], ["a", "b", "c"], "a")).toBe("b");
+  });
+
+  it("opens the picker across several projects, else starts in the current or only one", () => {
+    expect(newThreadProject([], ["a", "b"], "a")).toBeNull();
+    expect(newThreadProject(["a", "b"], ["a", "b", "c"], "a")).toBeNull();
+    expect(newThreadProject([], ["a"], null)).toBe("a");
+    expect(newThreadProject([], [], null)).toBeNull();
+  });
+});
+
+describe("pinShortcutAction", () => {
+  it("pins an unpinned thread and unpins a pinned one, asking first when the setting says so", () => {
+    expect(pinShortcutAction({ pinnedAt: null }, true)).toBe("pin");
+    expect(pinShortcutAction({ pinnedAt: "2026-12-01T00:00:00.000Z" }, false)).toBe("unpin");
+    expect(pinShortcutAction({ pinnedAt: "2026-12-01T00:00:00.000Z" }, true)).toBe("confirm-unpin");
+  });
+
+  it("does nothing without an open thread", () => {
+    expect(pinShortcutAction(undefined, false)).toBeNull();
+  });
+});
+
 describe("adjacentThread", () => {
   const order = ["a", "b", "c"];
 
-  it("steps through the sidebar's order and stops at the ends", () => {
+  it("steps through the sidebar's order and wraps at the ends", () => {
     expect(adjacentThread(order, "b", "next")).toBe("c");
     expect(adjacentThread(order, "b", "previous")).toBe("a");
-    expect(adjacentThread(order, "c", "next")).toBeNull();
-    expect(adjacentThread(order, "a", "previous")).toBeNull();
+    expect(adjacentThread(order, "c", "next")).toBe("a");
+    expect(adjacentThread(order, "a", "previous")).toBe("c");
+    expect(adjacentThread(["a"], "a", "next")).toBeNull();
   });
 
-  it("starts from an end with nothing selected, and does nothing for a thread not listed", () => {
+  it("starts from an end with nothing selected or a thread not listed", () => {
     expect(adjacentThread(order, null, "next")).toBe("a");
     expect(adjacentThread(order, null, "previous")).toBe("c");
-    expect(adjacentThread(order, "z", "next")).toBeNull();
+    expect(adjacentThread(order, "z", "next")).toBe("a");
+    expect(adjacentThread(order, "z", "previous")).toBe("c");
     expect(adjacentThread([], null, "next")).toBeNull();
   });
 });

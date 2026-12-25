@@ -30,7 +30,7 @@ import {
 import type { IWireThreadShell } from "./Infrastructure/wire";
 import { withShortcut } from "./keybindings";
 import { useMessageSearch } from "./messageSearch";
-import { RENAME_THREAD_EVENT, useNavigation } from "./navigation";
+import { CONFIRM_UNPIN_EVENT, RENAME_THREAD_EVENT, useNavigation } from "./navigation";
 import { groupResults, type ISearchResult, rankMessages, searchThreads } from "./threadSearch";
 import { FolderHeader, ProjectMenu, RemoveProjectDialog } from "./ProjectFolder";
 import { createListDrag } from "./listDrag";
@@ -270,6 +270,10 @@ export const Sidebar = Shell.provider(() => {
     Kind: IThreadConfirmation;
     Bulk: boolean;
   } | null>(null);
+  const onConfirmUnpinRequest = (event: Event) =>
+    setConfirming({ Ids: [(event as CustomEvent<string>).detail], Kind: "unpin", Bulk: false });
+  window.addEventListener(CONFIRM_UNPIN_EVENT, onConfirmUnpinRequest);
+  onCleanup(() => window.removeEventListener(CONFIRM_UNPIN_EVENT, onConfirmUnpinRequest));
   const [customSnooze, setCustomSnooze] = createSignal<{ Ids: string[]; Bulk: boolean } | null>(
     null,
   );

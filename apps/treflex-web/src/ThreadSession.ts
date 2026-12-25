@@ -222,6 +222,8 @@ export interface ISelection extends IEntity {
     DetailsOpen: boolean;
     GroupByProject: boolean;
     DiffScope: IDiffDefaultScope;
+    HiddenProjects: string[];
+    ProjectScope: string[];
   };
   SystemDark: boolean;
   ClientSettings: {

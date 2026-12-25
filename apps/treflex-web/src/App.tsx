@@ -29,9 +29,17 @@ import {
 import Dictation from "./Dictation";
 import { DictationIndicator } from "./DictationControls";
 import Environment from "./Environment";
-import { adjacentThread, isEditable, resolveShortcutCommand, shortcutLabel } from "./keybindings";
+import {
+  adjacentThread,
+  isEditable,
+  newThreadProject,
+  pinShortcutAction,
+  resolveShortcutCommand,
+  shortcutLabel,
+} from "./keybindings";
 import {
   COMPOSER_SELECTOR,
+  CONFIRM_UNPIN_EVENT,
   type INavigation,
   type IPaletteView,
   NavigationContext,
@@ -169,10 +177,19 @@ const EnvironmentView = Environment.provider(() => {
       case "sidebar.toggle":
         sidebar.toggle();
         return true;
-      case "chat.new":
-        if (projectIds().length > 1) setPalette("new-thread-in");
-        else newThreadHere();
+      case "chat.new": {
+        const projectId = newThreadProject(
+          environment.sidebarLayout().Scope,
+          projectIds(),
+          environment.currentProjectId(),
+        );
+        if (projectId === null) setPalette("new-thread-in");
+        else {
+          void environment.newThread(projectId);
+          focusComposer();
+        }
         return true;
+      }
       case "chat.newLocal":
         newThreadHere();
         return true;
@@ -206,6 +223,18 @@ const EnvironmentView = Environment.provider(() => {
         if (environment.state.Local.SelectedThreadId === null) return false;
         void environment.toggleSettleOpenThread();
         return true;
+      case "thread.pin": {
+        const threadId = environment.state.Local.SelectedThreadId;
+        const action = pinShortcutAction(
+          threadId === null ? undefined : environment.state.Replica.Shell.Threads[threadId],
+          environment.confirmThreadUnpin(),
+        );
+        if (threadId === null || action === null) return false;
+        if (action === "confirm-unpin")
+          window.dispatchEvent(new CustomEvent(CONFIRM_UNPIN_EVENT, { detail: threadId }));
+        else void environment.threadCommand(threadId, { Kind: action });
+        return true;
+      }
       case "thread.regenerateTitle": {
         const threadId = environment.state.Local.SelectedThreadId;
         if (threadId === null || environment.state.Replica.Shell.Threads[threadId] === undefined)
@@ -256,6 +285,9 @@ const EnvironmentView = Environment.provider(() => {
           terminalFocus,
           editableFocus: isEditable(event.target),
           composerFocus: event.target instanceof Element && event.target.matches(COMPOSER_SELECTOR),
+          draftThreadRoute:
+            environment.state.Local.View === null && environment.selectedDraftSession() !== null,
+          rightPanelOpen: environment.panelShortcuts()?.RightPanelOpen === true,
         },
         platform,
       );

@@ -12,8 +12,13 @@ declare module "treflex" {
       /** The person pressed the warning's Open keybindings.json. */
       Message: { Open: string };
       Methods: {
-        /** Takes each `keybindingsUpdated` event's issues. */
-        report(issues: readonly IConfigIssue[], configPath: string, canOpen: boolean): void;
+        /** Takes the issues of each `keybindingsUpdated` event and config snapshot. */
+        report(
+          issues: readonly IConfigIssue[],
+          source: "update" | "snapshot",
+          configPath: string,
+          canOpen: boolean,
+        ): void;
       };
     };
   }
@@ -23,8 +28,8 @@ declare module "treflex" {
 export const keybindingsWarning: IResourceImplementation<"keybindingsWarning"> = (_params, r) => {
   const warn = keybindingsWarnings(clockNow);
   r.methods({
-    report: (_ctx, issues, configPath, canOpen) => {
-      const message = warn(issues);
+    report: (_ctx, issues, source, configPath, canOpen) => {
+      const message = warn(issues, source);
       if (message === null) return;
       toastManager.add(
         stackedThreadToast({
