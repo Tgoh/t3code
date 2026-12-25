@@ -10,6 +10,7 @@ import {
   enterIsAlternate,
   enterSends,
   longPress,
+  placeLayout,
 } from "./viewport";
 
 function fakeMedia(initial: boolean) {
@@ -219,6 +220,39 @@ describe("createKeyboardDetector", () => {
     setTyping(true);
     flush();
     expect(open({ width: 393, height: 380 }, 380)).toBe(false);
+  });
+});
+
+describe("placeLayout", () => {
+  const closed = { offsetTop: 0, height: 715 };
+  const panned = { offsetTop: 276, height: 439 };
+  it("takes the keyboard's gap as soon as one is asked for, without moving the page", () => {
+    expect(placeLayout(false, "opening", closed)).toEqual({
+      Keyboard: true,
+      Top: 0,
+      Height: 715,
+      ResetScroll: false,
+    });
+  });
+  it("fits the visual viewport once the keyboard is open", () => {
+    expect(placeLayout(true, null, panned)).toEqual({
+      Keyboard: true,
+      Top: 276,
+      Height: 439,
+      ResetScroll: false,
+    });
+  });
+  it("goes back to the page's top and full pan as the keyboard is dismissed", () => {
+    expect(placeLayout(true, "closing", panned)).toEqual({
+      Keyboard: false,
+      Top: 0,
+      Height: 715,
+      ResetScroll: false,
+    });
+  });
+  it("resets the scroll only with no keyboard coming or going", () => {
+    expect(placeLayout(false, null, closed).ResetScroll).toBe(true);
+    expect(placeLayout(false, "opening", closed).ResetScroll).toBe(false);
   });
 });
 
