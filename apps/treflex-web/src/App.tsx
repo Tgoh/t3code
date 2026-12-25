@@ -29,7 +29,13 @@ import {
 import Dictation from "./Dictation";
 import { DictationIndicator } from "./DictationControls";
 import Environment from "./Environment";
-import { adjacentThread, isEditable, resolveShortcutCommand, shortcutLabel } from "./keybindings";
+import {
+  adjacentThread,
+  isEditable,
+  newThreadProject,
+  resolveShortcutCommand,
+  shortcutLabel,
+} from "./keybindings";
 import {
   COMPOSER_SELECTOR,
   type INavigation,
@@ -169,10 +175,19 @@ const EnvironmentView = Environment.provider(() => {
       case "sidebar.toggle":
         sidebar.toggle();
         return true;
-      case "chat.new":
-        if (projectIds().length > 1) setPalette("new-thread-in");
-        else newThreadHere();
+      case "chat.new": {
+        const projectId = newThreadProject(
+          environment.sidebarLayout().Scope,
+          projectIds(),
+          environment.currentProjectId(),
+        );
+        if (projectId === null) setPalette("new-thread-in");
+        else {
+          void environment.newThread(projectId);
+          focusComposer();
+        }
         return true;
+      }
       case "chat.newLocal":
         newThreadHere();
         return true;
@@ -256,6 +271,9 @@ const EnvironmentView = Environment.provider(() => {
           terminalFocus,
           editableFocus: isEditable(event.target),
           composerFocus: event.target instanceof Element && event.target.matches(COMPOSER_SELECTOR),
+          draftThreadRoute:
+            environment.state.Local.View === null && environment.selectedDraftSession() !== null,
+          rightPanelOpen: environment.panelShortcuts()?.RightPanelOpen === true,
         },
         platform,
       );

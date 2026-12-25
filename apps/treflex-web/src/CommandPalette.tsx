@@ -1,4 +1,5 @@
 import { getLatestThreadForProject } from "@t3tools/client-runtime/state/thread-sort";
+import type { KeybindingCommand } from "@t3tools/contracts";
 import { findSearchTokenRanges } from "@t3tools/shared/paletteSearch";
 import {
   createEffect,
@@ -30,6 +31,7 @@ import { ProjectBadge, ProviderIcon } from "./brand";
 import Environment from "./Environment";
 import { arrowStep, stepHighlight } from "./listNavigation";
 import { Highlighted } from "./Highlighted";
+import { shortcutContextForCommand, shortcutLabel } from "./keybindings";
 import { Folder, FolderGit2 } from "./icons";
 import { shownStatus, STATUS_LABEL, STATUS_TONE } from "./ThreadCard";
 import { modelDisplay } from "./ThreadSession";
@@ -345,6 +347,12 @@ export const CommandPalette = Shell.provider((props: { view: IPaletteView }) => 
     }
   };
 
+  const rowShortcut = (command: KeybindingCommand) => {
+    const keybindings = navigation.keybindings();
+    const platform = navigator.platform;
+    const context = shortcutContextForCommand(keybindings, command, platform);
+    return shortcutLabel(keybindings, command, platform, context);
+  };
   const rowIndex = (item: IPaletteItem) => rows().indexOf(item);
   const rowId = (index: number) => `${listId}-${index}`;
   const emptyMessage = () => {
@@ -393,7 +401,7 @@ export const CommandPalette = Shell.provider((props: { view: IPaletteView }) => 
                           index={rowIndex(item)}
                           highlighted={highlight() === rowIndex(item)}
                           query={messageSearch.query()}
-                          shortcut={item.Shortcut ? navigation.shortcut(item.Shortcut) : null}
+                          shortcut={item.Shortcut ? rowShortcut(item.Shortcut) : null}
                           submenu={item.Submenu !== undefined || item.Value === NEW_THREAD_IN}
                           onHover={() => setHighlight(rowIndex(item))}
                           onChoose={() => choose(item)}

@@ -2,6 +2,7 @@ import "./i18n";
 import { createRuntime } from "treflex";
 import { TreflexProvider } from "treflex-solid";
 import { render } from "@solidjs/web";
+import { trackKeyboardLayout } from "@t3tools/shared/keyboardLayout";
 import { Errored } from "solid-js";
 
 import "@fontsource-variable/inter";
@@ -217,6 +218,7 @@ void runtime.dispatch(load, "Root");
 openExternalLinksInSafari();
 registerServiceWorker();
 keepSessionRenewed();
+trackKeyboardLayout();
 
 render(
   () => (

@@ -5,10 +5,14 @@ import type {
   ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
 import {
+  createKeybindingShortcutMatcher,
+  EVENT_CODE_SHORTCUT_KEYS,
   isMacPlatform,
-  matchesKeybindingShortcut,
+  normalizeEventKey,
+  shiftedBracketKey,
   type ShortcutEventLike,
 } from "@t3tools/shared/keybindings";
+import { getKeyboardLayoutMap } from "@t3tools/shared/keyboardLayout";
 
 export interface IShortcutContext {
   terminalFocus: boolean;
@@ -48,7 +52,9 @@ function conflictKey(shortcut: KeybindingShortcut, platform: string): string {
   ].join("|");
 }
 
-// Follows resolveShortcutCommand in apps/web/src/keybindings.ts: later rules win.
+const SHORTCUT_SYMBOL_KEYS: ReadonlySet<string> = new Set(Object.values(EVENT_CODE_SHORTCUT_KEYS));
+
+// Follows resolveShortcutCommand and matchShortcutCommand in apps/web/src/keybindings.ts.
 export function resolveShortcutCommand(
   event: ShortcutEventLike,
   keybindings: ResolvedKeybindingsConfig,
@@ -56,12 +62,34 @@ export function resolveShortcutCommand(
   platform: string,
 ): KeybindingCommand | null {
   const held = { ...baseContext(platform), ...context };
-  for (let index = keybindings.length - 1; index >= 0; index -= 1) {
-    const binding = keybindings[index]!;
-    if (binding.whenAst !== undefined && !evaluateWhen(binding.whenAst, held)) continue;
-    if (matchesKeybindingShortcut(event, binding.shortcut, platform)) return binding.command;
-  }
-  return null;
+  const match = (allowDottedIFallback: boolean) => {
+    const matcher = createKeybindingShortcutMatcher(
+      event,
+      platform,
+      getKeyboardLayoutMap(),
+      allowDottedIFallback,
+    );
+    // A typed symbol ranks first, then the bracket a Shift-typed brace stands for; the US position
+    // is only a fallback (a JIS "[" key sits at BracketRight and must not resolve to "]").
+    const typedKey = normalizeEventKey(event.key);
+    const bracketKey = shiftedBracketKey(event);
+    const typedSymbol = SHORTCUT_SYMBOL_KEYS.has(typedKey) || bracketKey ? typedKey : undefined;
+    const rank = (index: number) => {
+      const bound = keybindings[index]!.shortcut.key;
+      return bound === typedSymbol ? 2 : bound === bracketKey ? 1 : 0;
+    };
+    const candidates = keybindings
+      .flatMap((binding, index) => (matcher.keys.has(binding.shortcut.key) ? [index] : []))
+      .sort((left, right) => rank(right) - rank(left) || right - left);
+    for (const index of candidates) {
+      const binding = keybindings[index]!;
+      if (!matcher.matches(binding.shortcut)) continue;
+      if (binding.whenAst !== undefined && !evaluateWhen(binding.whenAst, held)) continue;
+      return binding.command;
+    }
+    return null;
+  };
+  return match(false) ?? (event.key.toLowerCase() === "i\u0307" ? match(true) : null);
 }
 
 // Follows effectiveShortcutsForCommand in apps/web/src/keybindings.ts: a shortcut a later rule
@@ -131,9 +159,57 @@ export function shortcutLabel(
   return shortcut === null ? null : formatShortcutLabel(shortcut, platform);
 }
 
+const PLATFORM_WHEN_IDENTIFIERS = new Set(["isMac", "isDesktop", "isWeb"]);
+
+/**
+ * The focus or panel state the latest rule for a command that can apply here requires, so a
+ * label can name a binding that only applies there. Platform identifiers keep their real values.
+ * Follows shortcutContextForCommand in apps/web/src/keybindings.ts.
+ */
+export function shortcutContextForCommand(
+  keybindings: ResolvedKeybindingsConfig,
+  command: KeybindingCommand,
+  platform: string,
+): Partial<IShortcutContext> {
+  for (let index = keybindings.length - 1; index >= 0; index -= 1) {
+    const rule = keybindings[index]!;
+    if (rule.command !== command) continue;
+    const context: Record<string, boolean> = {};
+    const collect = (node: KeybindingWhenNode | undefined): void => {
+      if (node?.type === "and") {
+        collect(node.left);
+        collect(node.right);
+      } else if (node?.type === "or") {
+        collect(node.left);
+      } else if (node?.type === "identifier" && !PLATFORM_WHEN_IDENTIFIERS.has(node.name)) {
+        context[node.name] ??= true;
+      }
+    };
+    collect(rule.whenAst);
+    // Skips rules disabled with `false`, written for another platform, or shadowed there.
+    if (shortcutForCommand(keybindings, command, context, platform) !== null) return context;
+  }
+  return {};
+}
+
 /** A tooltip with the command's shortcut, as stock's `New thread (Ctrl+N)`. */
 export function withShortcut(label: string, shortcut: string | null): string {
   return shortcut === null ? label : `${label} (${shortcut})`;
+}
+
+/**
+ * The project `chat.new` starts a thread in, or null to open the picker.
+ * Follows the `chat.new` handler in apps/web/src/shortcuts/chatRouteCommands.ts, with
+ * resolveScopedNewThreadProjectRef and shouldCreateNewThreadInCurrentProject in Sidebar.logic.ts.
+ */
+export function newThreadProject(
+  scope: readonly string[],
+  projectIds: readonly string[],
+  currentProjectId: string | null,
+): string | null {
+  if (scope.length === 1) return scope[0]!;
+  if (projectIds.length > 1) return null;
+  return currentProjectId ?? projectIds[0] ?? null;
 }
 
 // Follows resolveAdjacentThreadId in apps/web/src/components/Sidebar.logic.ts.
@@ -142,11 +218,11 @@ export function adjacentThread(
   current: string | null,
   direction: "previous" | "next",
 ): string | null {
-  if (ordered.length === 0) return null;
-  if (current === null) return direction === "previous" ? ordered.at(-1)! : ordered[0]!;
-  const index = ordered.indexOf(current);
-  if (index === -1) return null;
-  return ordered[direction === "previous" ? index - 1 : index + 1] ?? null;
+  const index = current === null ? -1 : ordered.indexOf(current);
+  if (index === -1) return (direction === "previous" ? ordered.at(-1) : ordered[0]) ?? null;
+  if (ordered.length === 1) return null;
+  const step = direction === "previous" ? -1 : 1;
+  return ordered[(index + step + ordered.length) % ordered.length] ?? null;
 }
 
 const EDITABLE_SELECTOR = [
