@@ -136,16 +136,12 @@ function sameRead(held: IFileRead, next: IFileRead): boolean {
   return false;
 }
 
-// Follows useProjectFileQuery in apps/web/src/components/files/projectFilesQueryState.ts and the
-// branch order in FilePreviewPanel.tsx: a failed refresh keeps the last contents unless the path
-// stopped being a file or turned binary.
+// Follows useProjectFileQuery in apps/web/src/components/files/projectFilesQueryState.ts: only a
+// dropped read keeps the last contents; the server's refusal of a renamed or deleted file shows.
 export function keptRead(held: IFileRead | null, next: IFileRead): IFileRead | null {
   const shown = held?.Kind === "text" || held?.Kind === "attachment";
   if (held === null || !shown) return next;
   if (next.Kind === "failed") return held;
-  if (next.Kind === "error") {
-    return next.Failure === "path_not_file" || next.Failure === "binary_file" ? next : held;
-  }
   return sameRead(held, next) ? held : next;
 }
 

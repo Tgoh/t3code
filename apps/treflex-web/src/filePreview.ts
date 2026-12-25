@@ -9,6 +9,7 @@ import {
   isWorkspaceVideoPreviewPath,
 } from "@t3tools/shared/filePreview";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+import { resolveEventKeys, type ShortcutEventLike } from "@t3tools/shared/keybindingMatching";
 import { audioMimeTypeFromExtension } from "@t3tools/shared/mediaPreview";
 import {
   isAbsolutePath,
@@ -241,6 +242,36 @@ export function browserCanPlayAudio(
 // Follows showsRawText in apps/web/src/components/files/FilePreviewPanel.tsx.
 export const offersWordWrap = (shown: { text: boolean; media: boolean; rendered: boolean }) =>
   shown.text && !shown.media && !shown.rendered;
+
+// Follows isScopedSelectAllEvent in apps/web/src/components/files/fileSurfaceChrome.tsx.
+export function isSelectAllKey(
+  event: ShortcutEventLike & { isComposing: boolean },
+  mac: boolean,
+): boolean {
+  if (event.isComposing) return false;
+  return (
+    (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&
+    !event.shiftKey &&
+    !event.altKey &&
+    resolveEventKeys(event).has("a")
+  );
+}
+
+// Follows createPositionMemory in apps/web/src/components/files/previewPosition.ts.
+/** Reading positions outlive the preview, which unmounts when the file or thread changes. */
+export function createPositionMemory<T>(limit = 100) {
+  const positions = new Map<string, T>();
+  return {
+    get: (key: string | null) => (key === null ? undefined : positions.get(key)),
+    set(key: string | null, position: T) {
+      if (key === null) return;
+      positions.delete(key);
+      positions.set(key, position);
+      const oldest = positions.keys().next();
+      if (positions.size > limit && !oldest.done) positions.delete(oldest.value);
+    },
+  };
+}
 
 export const isWorkspaceMediaPath = (path: string): boolean => workspaceMediaKind(path) !== null;
 

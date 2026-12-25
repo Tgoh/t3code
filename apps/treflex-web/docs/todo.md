@@ -198,23 +198,6 @@ Medium. Touches `GitWork.ts`, `ThreadDetailsPanel.tsx` (the commit dialog's stat
 - **`resolveDiffPathForWorkspace`** (`apps/web/src/diffFileActions.ts`; row `filePreview.ts`): accepts a drive-like relative name under a POSIX root and a folder ending in a space.
 - **Scrolling cancels a file jump** (`apps/web/src/components/diffs/StyledDiffCodeView.tsx`; row `DiffCodeView.tsx`): scrolling while patches load stops the pending jump.
 
-### File preview
-
-Medium. Touches `FilePreviewPanel.tsx`, `FilePanel.ts`, `FileCodeView.tsx`, `filePreview.ts`, `DiffCodeView.tsx` (long-line notes), `Infrastructure/commandsImpl.ts` (`assetTextImpl`), `ThreadSession.ts` (`openFile`). After Git and diffs if both touch `filePreview.ts` at once.
-
-- **Unknown attachment types** (`@t3tools/shared/filePreview` `filePreviewKind`, `AttachmentFilePreview.tsx`; row `FilePanel.ts`): show a no-preview message, not an error with Retry. A live regression: the shared kind now says "text".
-- **Attachment text retries** (`AttachmentFilePreview.tsx`; row `Infrastructure/commandsImpl.ts` `assetTextImpl`): a dropped download retries once.
-- **Image preview by revision** (`FilePreviewPanel.tsx` `WorkspaceImagePreview`; row `filePreview.ts`): keys on the file revision, not every agent command, and sends `hostOnly: true` inside the workspace.
-- **Rendered Markdown stays rendered** (`FilePreviewPanel.tsx` `updateFileLinkReveal`; row `filePreview.ts`, `Infrastructure/preferences.ts` `RenderMarkdown`): a line link no longer drops it on a remount.
-- **Markdown image base folder** (`FileMarkdownPreview.tsx` `imageBaseDir`; row `filePreview.ts`): handles a root folder and a timestamped folder.
-- **No wrap toggle on SVG** (`FilePreviewPanel.tsx`; row `FilePreviewPanel.tsx`).
-- **Unplayable audio** (`AudioPreview.tsx`, `FilePreviewPanel.tsx`; row `filePreview.ts`): shows no-preview with Save.
-- **Read errors replace kept contents** (`apps/web/src/components/files/projectFilesQueryState.ts` `useProjectFileQuery`; row `FilePanel.ts` `reloadFile`): a renamed or deleted file's error shows; only a transport failure keeps the last contents.
-- **Select all selects the file** (`ReadOnlySourcePreview.tsx`; row `FileCodeView.tsx`): Cmd/Ctrl+A selects only the file.
-- **Source scroll kept** (`ReadOnlySourcePreview.tsx`; row `FileCodeView.tsx`).
-- **Long-line notes for screen readers** (`ReadOnlySourcePreview.tsx`, `StyledDiffCodeView.tsx`; row `FileCodeView.tsx`, `DiffCodeView.tsx`): without them Chromium with an assistive app freezes for seconds.
-- **Closing cancels downloads** (`FilePreviewPanel.tsx`; row `filePreview.ts` `playerSource`): closing a preview aborts its fetches.
-
 ### Usage and settings
 
 Medium. Touches `Settings.ts`, `UsagePage.ts`, `SettingsView.tsx` (`ProvidersPage`, Usage), `providerSettings.ts`, `providerUpdates.ts`, `Infrastructure/serverConfigEvents.ts`, `brand.tsx`, `limits.ts`, `modelOptions.ts` (`instanceBadges`), `projectIcon.ts`, `Infrastructure/projectFavicons.ts`.

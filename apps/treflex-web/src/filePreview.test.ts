@@ -5,7 +5,9 @@ import {
   attachmentNeedsText,
   browserCanPlayAudio,
   clampFileLine,
+  createPositionMemory,
   diffPathForWorkspace,
+  isSelectAllKey,
   fileBreadcrumbs,
   followRevision,
   markdownBaseDir,
@@ -264,9 +266,9 @@ describe("a reread", () => {
       Cwd: null,
     }) as const;
 
-  it("keeps the shown contents through a dropped read or a refusal, unless the path stopped being a text file", () => {
+  it("keeps the shown contents through a dropped read, but shows the server's refusal of a renamed or deleted file", () => {
     expect(keptRead(shown, { Kind: "failed", Message: "socket closed" })).toBe(shown);
-    expect(keptRead(shown, refusal("operation_failed"))).toBe(shown);
+    expect(keptRead(shown, refusal("operation_failed"))).toEqual(refusal("operation_failed"));
     expect(keptRead(shown, refusal("path_not_file"))).toEqual(refusal("path_not_file"));
     expect(keptRead(shown, refusal("binary_file"))).toEqual(refusal("binary_file"));
     expect(keptRead(null, refusal("operation_failed"))).toEqual(refusal("operation_failed"));
@@ -280,6 +282,43 @@ describe("a reread", () => {
       ...shown,
       Contents: "b",
     });
+  });
+});
+
+describe("a source view's keys and position", () => {
+  const key = (init: Partial<Parameters<typeof isSelectAllKey>[0]>) => ({
+    key: "a",
+    code: "KeyA",
+    metaKey: false,
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: false,
+    isComposing: false,
+    ...init,
+  });
+
+  it("takes the platform's select-all chord and nothing near it", () => {
+    expect(isSelectAllKey(key({ ctrlKey: true }), false)).toBe(true);
+    expect(isSelectAllKey(key({ metaKey: true }), true)).toBe(true);
+    expect(isSelectAllKey(key({ metaKey: true }), false)).toBe(false);
+    expect(isSelectAllKey(key({ ctrlKey: true }), true)).toBe(false);
+    expect(isSelectAllKey(key({ ctrlKey: true, shiftKey: true }), false)).toBe(false);
+    expect(isSelectAllKey(key({ ctrlKey: true, altKey: true }), false)).toBe(false);
+    expect(isSelectAllKey(key({ ctrlKey: true, isComposing: true }), false)).toBe(false);
+    expect(isSelectAllKey(key({ ctrlKey: true, key: "s", code: "KeyS" }), false)).toBe(false);
+  });
+
+  it("remembers a reading position per file, forgetting the oldest past its limit", () => {
+    const positions = createPositionMemory<number>(2);
+    positions.set("a", 10);
+    positions.set("b", 20);
+    positions.set("a", 30);
+    positions.set("c", 40);
+    expect(positions.get("a")).toBe(30);
+    expect(positions.get("b")).toBeUndefined();
+    expect(positions.get("c")).toBe(40);
+    positions.set(null, 50);
+    expect(positions.get(null)).toBeUndefined();
   });
 });
 

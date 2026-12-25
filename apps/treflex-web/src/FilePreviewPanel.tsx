@@ -73,6 +73,7 @@ import { PanelHeader } from "./RightPanel";
 import ThreadSession from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { Presence } from "./ui/Presence";
+import { cancelDetachedMedia } from "./previewDom";
 import { cleanupRef } from "./ui/cleanupRef";
 import { ScrollArea } from "./ui/ScrollArea";
 import { Spinner } from "./ui/Spinner";
@@ -213,6 +214,7 @@ function SourceView(props: {
   revealId: number;
   revealedId: number | null;
   onRevealed: (id: number) => void;
+  positionKey: string | null;
 }) {
   const environment = Environment.use();
   return (
@@ -221,6 +223,7 @@ function SourceView(props: {
       text={props.text}
       wrap={props.wrap}
       scheme={environment.colorScheme()}
+      positionKey={props.positionKey}
       revealLine={props.revealLine}
       revealId={props.revealId}
       revealedId={props.revealedId}
@@ -308,6 +311,7 @@ function PreviewImage(props: { src: string; name: string; onError: () => void })
             onClick={() => setExpanded(true)}
           >
             <img
+              ref={cleanupRef((image: HTMLImageElement) => () => cancelDetachedMedia(image))}
               src={props.src}
               alt={props.name}
               class="block max-w-none"
@@ -474,6 +478,7 @@ function SignedVideo(props: { resource: AssetResource; name: string; revision: n
             <Show when={mount()} keyed>
               {(_attempt) => (
                 <video
+                  ref={cleanupRef((video: HTMLVideoElement) => () => cancelDetachedMedia(video))}
                   src={src()!}
                   aria-label={props.name || "Video preview"}
                   controls
@@ -543,6 +548,7 @@ function SignedAudio(props: { resource: AssetResource; name: string; revision: n
       <Show when={src() !== null} fallback={<SurfaceLoading />}>
         <div class="flex min-h-0 flex-1 items-center justify-center p-6">
           <audio
+            ref={cleanupRef((audio: HTMLAudioElement) => () => cancelDetachedMedia(audio))}
             class="w-full max-w-xl"
             src={src()!}
             aria-label={props.name}
@@ -749,6 +755,7 @@ function AttachmentView(props: {
                   revealId={0}
                   revealedId={0}
                   onRevealed={() => undefined}
+                  positionKey={null}
                 />
               }
             >
@@ -969,6 +976,12 @@ function WorkspaceFile(props: {
                   revealId={props.panel.RevealId}
                   revealedId={revealedId()}
                   onRevealed={setRevealedId}
+                  positionKey={JSON.stringify([
+                    props.panel.EnvironmentId,
+                    thread.state.ThreadId,
+                    props.source.Cwd,
+                    path(),
+                  ])}
                 />
               }
             >
