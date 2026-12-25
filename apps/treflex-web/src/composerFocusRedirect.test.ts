@@ -154,4 +154,16 @@ describe("paste-to-focus", () => {
     expect(pasteToFocusComposer(paste("hello", 0, [element("input"), body]))).toBeNull();
     expect(shouldRedirectInputToComposer(paste("hello", 0, [button, body]))).toBe(false);
   });
+
+  it("takes an image still on its way, so the composer can say so", () => {
+    const unready = {
+      ...paste(""),
+      clipboardData: {
+        files: { length: 0 },
+        items: [{ kind: "file", type: "image/png", getAsFile: () => null }],
+        getData: () => "",
+      },
+    } as unknown as ClipboardEvent;
+    expect(pasteToFocusComposer(unready)).not.toBeNull();
+  });
 });

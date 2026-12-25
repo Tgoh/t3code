@@ -404,6 +404,7 @@ async function connect(
       EnvironmentId: ENV,
       Label: "Test",
       FileAttachmentLimit: null,
+      UploadRoute: null,
       Hostname: "localhost",
     }),
     generateGuid: () => `guid-${(guid += 1)}`,
@@ -6202,6 +6203,7 @@ describe("the files preview", () => {
         EnvironmentId: ENV,
         Label: "Test",
         FileAttachmentLimit: null,
+        UploadRoute: null,
         Hostname: "desk.tail.ts.net",
       }),
     });

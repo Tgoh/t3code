@@ -1,4 +1,5 @@
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
+import { wholeUploadPercent } from "@t3tools/client-runtime/upload-progress";
 import {
   type ActiveTurnComposerAction,
   alternateComposerDispatchAction,
@@ -12,8 +13,10 @@ import { createEffect, createSignal, flush, For, onSettled, Show } from "solid-j
 import {
   admitFiles,
   attachmentDetail,
+  clipboardHtmlImageContent,
+  clipboardImageNotReady,
   foldPastedText,
-  isImageOnlyClipboardHtml,
+  imagesToAttachBesidePastedText,
   shouldHandleAttachmentPaste,
   splitTransferredFiles,
 } from "./attachmentIntake";
@@ -230,7 +233,7 @@ function UploadStatus(props: {
 }) {
   const progress = () => {
     const status = props.status;
-    return status?.Phase === "uploading" ? `${Math.floor(status.Progress * 100)}%` : null;
+    return status?.Phase === "uploading" ? `${wholeUploadPercent(status.Progress)}%` : null;
   };
   const failure = () => {
     const status = props.status;
@@ -279,6 +282,7 @@ function useAttachmentIntake() {
     const admitted = admitFiles(picked, {
       Reserved: session.state.Attachments.length + (files.value()?.Preparing.length ?? 0),
       FileLimit: environment.state.FileAttachmentLimit,
+      UploadRoute: environment.state.UploadRoute,
       PastedText: pastedText,
     });
     const others = admitted.Accepted.filter((file) => file.Kind === "file");
@@ -737,25 +741,47 @@ export function Composer(props: {
     const selection = { start: textarea.selectionStart, end: textarea.selectionEnd };
     if (foldPaste(data.getData("text/plain"), bypass, selection)) event.preventDefault();
   };
-  /** Attaches pasted files and folders, and says whether it took the paste. */
+  /**
+   * Attaches pasted files and folders, and says whether it took the paste. Follows
+   * routeComposerPaste in apps/web/src/components/chat/ChatComposer.tsx.
+   */
   const pasteFiles = (data: DataTransfer, bypass: boolean): boolean => {
-    const { files: pasted, folders } = splitTransferredFiles(data);
+    const { files: pasted, folders, unreadyImages } = splitTransferredFiles(data);
+    const types = Array.from(data.types);
+    if (clipboardImageNotReady({ types, files: pasted, folders, unreadyImages })) {
+      session.addAttachments(
+        [],
+        "The pasted image has not finished copying. Paste again in a moment.",
+      );
+      return true;
+    }
     const plainText = data.getData("text/plain");
+    const htmlImageContent =
+      pasted.length > 0 && plainText.length > 0
+        ? clipboardHtmlImageContent(data.getData("text/html"))
+        : "none";
     if (
-      folders.length === 0 &&
-      (pasted.length === 0 ||
-        !shouldHandleAttachmentPaste({
+      folders.length > 0 ||
+      (pasted.length > 0 &&
+        shouldHandleAttachmentPaste({
           files: pasted,
           plainText,
           bypassAutoAttachment: bypass,
-          htmlIsOnlyImage:
-            plainText.length > 0 && isImageOnlyClipboardHtml(data.getData("text/html")),
+          htmlIsOnlyImage: htmlImageContent === "only-image",
         }))
-    )
-      return false;
-    intake.addFolders(folders);
-    void intake.addFiles(pasted);
-    return true;
+    ) {
+      intake.addFolders(folders);
+      void intake.addFiles(pasted);
+      return true;
+    }
+    const beside = imagesToAttachBesidePastedText({
+      files: pasted,
+      plainText,
+      bypassAutoAttachment: bypass,
+      htmlHasImageAndText: htmlImageContent === "image-and-text",
+    });
+    if (beside.length > 0) void intake.addFiles(beside);
+    return false;
   };
   /** Turns a long paste into an attachment, and says whether it did instead of leaving it inline. */
   const foldPaste = (

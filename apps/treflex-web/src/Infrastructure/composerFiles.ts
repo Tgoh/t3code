@@ -83,7 +83,7 @@ interface IHeldFile {
 }
 
 const MAX_UPLOADS = 3;
-const UPLOAD_TIMEOUT_MS = 5 * 60_000;
+const UPLOAD_STALL_TIMEOUT_MS = 5 * 60_000;
 const PROGRESS_DELAY_MS = 150;
 const PROGRESS_STEPS = 20;
 
@@ -98,6 +98,29 @@ const readDataUrl = (file: Blob) =>
 async function fileOfDataUrl(dataUrl: string, name: string, mimeType: string) {
   const blob = await (await fetch(dataUrl)).blob();
   return new File([blob], name, { type: mimeType });
+}
+
+const nameOr = (name: string, fallback: string) => (name.trim() ? name : fallback);
+
+/** Follows composerFilesHaveSameBytes in apps/web/src/components/chat/composerAttachmentFiles.ts. */
+async function sameBytes(left: File, right: File): Promise<boolean> {
+  if (left === right) return true;
+  if (left.size !== right.size) return false;
+  // In chunks, so comparing a large repeat never blocks the page or holds both files in memory.
+  const chunkBytes = 4 * 1024 * 1024;
+  for (let start = 0; start < left.size; start += chunkBytes) {
+    const [leftBytes, rightBytes] = await Promise.all(
+      [left, right].map((file) => file.slice(start, start + chunkBytes).arrayBuffer()),
+    ).then(
+      (buffers) => buffers.map((buffer) => new Uint8Array(buffer)),
+      () => [null, null],
+    );
+    if (!leftBytes || !rightBytes) return false;
+    for (let index = 0; index < leftBytes.length; index++) {
+      if (leftBytes[index] !== rightBytes[index]) return false;
+    }
+  }
+  return true;
 }
 
 async function keyOf(kind: IAttachmentKind, file: File): Promise<string> {
@@ -116,9 +139,12 @@ function postFile(
   const xhr = new XMLHttpRequest();
   return new Promise<void>((resolve, reject) => {
     xhr.open("POST", url, true);
-    xhr.timeout = UPLOAD_TIMEOUT_MS;
+    xhr.timeout = UPLOAD_STALL_TIMEOUT_MS;
     xhr.setRequestHeader("Content-Type", file.type);
+    const startedAt = performance.now();
     xhr.upload.addEventListener("progress", (event) => {
+      // `timeout` counts from the start of the request, so each progress event moves it on.
+      xhr.timeout = Math.ceil(performance.now() - startedAt) + UPLOAD_STALL_TIMEOUT_MS;
       if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
     });
     xhr.addEventListener("load", () => {
@@ -172,6 +198,15 @@ export const composerFiles: IResourceImplementation<"composerFiles"> = (params, 
     for (const entry of held.values()) {
       if (entry.Keys.some((key) => keys.includes(key))) return true;
     }
+    return false;
+  };
+
+  // A file kept from before a reload has no bytes to compare, so it never counts as a repeat.
+  const isHeldFile = async (key: string, file: File) => {
+    const matches = Array.from(held.values()).filter(
+      (entry) => entry.Keys.includes(key) && entry.File !== null,
+    );
+    for (const entry of matches) if (await sameBytes(entry.File!, file)) return true;
     return false;
   };
 
@@ -406,7 +441,7 @@ export const composerFiles: IResourceImplementation<"composerFiles"> = (params, 
     const file = prepared.file;
     const keys = file === source ? [sourceKey] : [sourceKey, await keyOf("image", file)];
     if (!preparing.has(id) || isHeld(keys)) return null;
-    const name = file.name || "image";
+    const name = nameOr(file.name, "image");
     return heldFile(
       "image",
       file,
@@ -419,7 +454,7 @@ export const composerFiles: IResourceImplementation<"composerFiles"> = (params, 
   r.onSupply(async (admitted) => {
     const ids = admitted.map(({ Kind, File: file }) => {
       const id = randomId();
-      if (Kind === "image") preparing.set(id, file.name || "image");
+      if (Kind === "image") preparing.set(id, nameOr(file.name, "image"));
       return id;
     });
     if (preparing.size > 0) show();
@@ -430,8 +465,12 @@ export const composerFiles: IResourceImplementation<"composerFiles"> = (params, 
       const id = ids[index]!;
       if (Kind === "file") {
         const key = attachmentKey(Kind, file);
-        if (isHeld([key])) continue;
-        const described = { Name: file.name || Kind, MimeType: file.type, SizeBytes: file.size };
+        if (await isHeldFile(key, file)) continue;
+        const described = {
+          Name: nameOr(file.name, Kind),
+          MimeType: file.type,
+          SizeBytes: file.size,
+        };
         const entry = heldFile(Kind, file, { ...described, PastedText }, [key], id);
         picked.push(hold(entry));
         startUpload(entry);

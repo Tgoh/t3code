@@ -2,6 +2,7 @@ import {
   FILESYSTEM_METADATA_BATCH_LIMIT,
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
+import type { IndirectUploadRoute } from "@t3tools/client-runtime/connection";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { sideChatHasStarted } from "@t3tools/client-runtime/unconfirmed-side-chat-fork";
 import {
@@ -196,6 +197,7 @@ export interface IEnvironment extends IEntity {
   EnvironmentId: string;
   Label: string;
   FileAttachmentLimit: number | null;
+  UploadRoute: IndirectUploadRoute | null;
   /** The server's hostname as this client reaches it, which says whether they share a machine. */
   Hostname: string;
   Replica: IReplica;
@@ -218,6 +220,7 @@ export function* newEnvironment(
   environmentId: string,
   label: string,
   fileAttachmentLimit: number | null,
+  uploadRoute: IndirectUploadRoute | null,
   hostname: string,
 ): IActionGenerator<IEnvironment> {
   const shell = yield* entity<IShell>(getDefaultShell(environmentId));
@@ -253,6 +256,7 @@ export function* newEnvironment(
     EnvironmentId: environmentId,
     Label: label,
     FileAttachmentLimit: fileAttachmentLimit,
+    UploadRoute: uploadRoute,
     Hostname: hostname,
     Replica: replica,
     Local: local,

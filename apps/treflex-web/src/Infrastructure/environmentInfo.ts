@@ -1,3 +1,4 @@
+import type { IndirectUploadRoute } from "@t3tools/client-runtime/connection";
 import { defineEffect, type IEffect } from "treflex";
 
 export interface IEnvironmentInfo {
@@ -7,6 +8,7 @@ export interface IEnvironmentInfo {
   EnvironmentId: string;
   Label: string;
   FileAttachmentLimit: number | null;
+  UploadRoute: IndirectUploadRoute | null;
   /** The server's hostname as this client reaches it. */
   Hostname: string;
 }

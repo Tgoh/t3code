@@ -78,5 +78,10 @@ export function shouldTypeToFocusComposer(event: KeyboardEvent, composerCovered:
 export function pasteToFocusComposer(event: ClipboardEvent): DataTransfer | null {
   const data = event.clipboardData;
   if (!data || !shouldRedirectInputToComposer(event)) return null;
-  return data.files.length > 0 || data.getData("text/plain").length > 0 ? data : null;
+  const unreadyImage = Array.from(data.items ?? []).some(
+    (item) => item.kind === "file" && item.type.startsWith("image/") && item.getAsFile() === null,
+  );
+  return data.files.length > 0 || data.getData("text/plain").length > 0 || unreadyImage
+    ? data
+    : null;
 }
