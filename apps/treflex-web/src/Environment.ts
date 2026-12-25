@@ -1,4 +1,7 @@
-import type { ResolvedKeybindingsConfig } from "@t3tools/contracts";
+import {
+  FILESYSTEM_METADATA_BATCH_LIMIT,
+  type ResolvedKeybindingsConfig,
+} from "@t3tools/contracts";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import {
   findProjectByPath,
@@ -47,6 +50,7 @@ import {
   type IThreadCommand,
   type IWireModelSelection,
   newProjectEffect,
+  fileKindsEffect,
   openInEditorEffect,
   openInFileManagerEffect,
   projectCommandEffect,
@@ -65,6 +69,7 @@ import { editorChoices, type IEditors } from "./editors";
 import { getDefaultGitWork, type IGitWork } from "./GitWork";
 import { newThreadModelOverride } from "./newThreadDefaults";
 import { type IRemoteOpenMode, remoteOpenMode } from "./remoteOpen";
+import { existingTarget, type IFileKind, terminalMetadataPath } from "./terminalLinks";
 import {
   clockNowEffect,
   type IPreferences,
@@ -894,6 +899,32 @@ export function* openInEditor(
   if (opened !== stored) yield* preferEditor(draft, opened);
 }
 
+// Follows validateTerminalLink in apps/web/src/components/ThreadTerminalDrawer.tsx.
+/** Opens the first of a terminal link's resolved readings that names a file or folder. */
+export function* openTerminalPath(
+  draft: IEnvironment,
+  targets: string[],
+  projectRoot: string,
+): IOpenGenerator {
+  const paths = [...new Set(targets.flatMap((target) => terminalMetadataPath(target) ?? []))].slice(
+    0,
+    FILESYSTEM_METADATA_BATCH_LIMIT,
+  );
+  let kinds: Map<string, IFileKind> | null = new Map();
+  if (paths.length > 0) {
+    try {
+      const found = yield* open(
+        fileKindsEffect({ EnvironmentId: draft.EnvironmentId, Paths: paths }),
+      );
+      kinds = new Map(paths.map((path, index) => [path, found[index] ?? null]));
+    } catch {
+      kinds = null;
+    }
+  }
+  const target = existingTarget(targets, kinds);
+  if (target !== null) yield* openInEditor(draft, target, projectRoot);
+}
+
 export function* preferEditor(draft: IEnvironment, editor: string): IActionGenerator {
   draft.Local.Editor = editor;
   yield* storeEditorEffect({ Editor: editor });
@@ -1221,6 +1252,7 @@ export default createEntityFeature<IEnvironment>("Environment")(
     removeProject,
     openInFileManager,
     openInEditor,
+    openTerminalPath,
     preferEditor,
     openView,
     writeSetting,

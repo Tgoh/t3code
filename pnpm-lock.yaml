@@ -1384,6 +1384,9 @@ importers:
       '@t3tools/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@t3tools/terminal-ghostty':
+        specifier: workspace:*
+        version: link:../../packages/terminal-ghostty
       '@xterm/addon-fit':
         specifier: ^0.11.0
         version: 0.11.0

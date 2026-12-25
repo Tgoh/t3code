@@ -287,6 +287,19 @@ export const browseFoldersEffect = defineEffect<IBrowseFoldersEffect, IFolderLis
   "browseFolders",
 );
 
+interface IFileKindsEffect extends IEffect {
+  Type: "fileKinds";
+  EnvironmentId: string;
+  /** Absolute host paths, or `~/` ones. */
+  Paths: string[];
+}
+
+/** Each path's kind, in order: null when it's missing or unreadable. */
+export const fileKindsEffect = defineEffect<
+  IFileKindsEffect,
+  Array<"file" | "directory" | "other" | null>
+>("fileKinds");
+
 interface ISearchThreadsEffect extends IEffect {
   Type: "searchThreads";
   EnvironmentId: string;

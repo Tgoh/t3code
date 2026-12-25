@@ -769,9 +769,17 @@ function UserRow(props: IRowProps) {
       </Show>
       <Show when={steer()}>
         {(label) => (
-          <p class={NOTE} data-tip={label().Tip}>
-            <Redo2 />
-            {label().Text}
+          <p class={NOTE} data-tip={label().Tip ?? undefined}>
+            <Show when={label().Text}>
+              <Redo2 />
+              {label().Text}
+              <Show when={label().Problem}>
+                <span aria-hidden="true">·</span>
+              </Show>
+            </Show>
+            <Show when={label().Problem}>
+              {(problem) => <span class="text-destructive">{problem()}</span>}
+            </Show>
           </p>
         )}
       </Show>

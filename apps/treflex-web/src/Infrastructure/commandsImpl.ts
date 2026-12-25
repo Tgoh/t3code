@@ -72,6 +72,7 @@ import {
   assetTextEffect,
   assetUrlEffect,
   browseFoldersEffect,
+  fileKindsEffect,
   searchEntriesEffect,
   searchThreadsEffect,
   cloneControlEffect,
@@ -462,6 +463,15 @@ export const browseFoldersImpl = implementation(browseFoldersEffect, async (inpu
     ParentPath: listing.parentPath,
     Entries: listing.entries.map((entry) => ({ name: entry.name, fullPath: entry.fullPath })),
   };
+});
+
+export const fileKindsImpl = implementation(fileKindsEffect, async (input, action) => {
+  const result = await inEnvironment(
+    input.EnvironmentId,
+    request(WS_METHODS.filesystemGetMetadata, { paths: input.Paths }),
+    action?.signal,
+  );
+  return result.entries.map((entry) => entry?.kind ?? null);
 });
 
 export const startCloneImpl = implementation(startCloneEffect, async (input) => {

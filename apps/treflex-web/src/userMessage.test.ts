@@ -99,6 +99,36 @@ describe("steerLabel", () => {
     expect(steerLabel("steer", "pending")?.Text).toBe("Steer · waiting to be read");
     expect(steerLabel("promoted_queued_to_steer", "completed")?.Tip).toMatch(/Originally queued/);
   });
+
+  it("says a failed message wasn't sent and a stopped steer was cancelled", () => {
+    expect(steerLabel("queued_turn", "failed")).toEqual({
+      Text: null,
+      Problem: "Not sent",
+      Tip: null,
+    });
+    expect(steerLabel("steer", "failed")).toMatchObject({ Text: "Steer", Problem: "Not sent" });
+    expect(steerLabel("steer", "cancelled")).toMatchObject({
+      Text: "Steer",
+      Problem: "Cancelled",
+      Tip: expect.stringMatching(/may not have been delivered/),
+    });
+    expect(steerLabel("turn_start", "cancelled")).toBeNull();
+  });
+});
+
+describe("messageFold summary", () => {
+  it("names a linked file by its file name", () => {
+    const fold = messageFold(
+      message({
+        createdBy: "agent",
+        creationSource: "mcp",
+        text: "Review [Shell.ts](G:/Work/app/src/Shell.ts) please",
+      } as never),
+      ENV,
+      title,
+    );
+    expect(fold?.Summary).toBe("Review Shell.ts please");
+  });
 });
 
 describe("threadLinkTarget", () => {
@@ -128,6 +158,19 @@ describe("threadLinkTarget", () => {
     expect(threadLinkTarget("t3-thread://v1/old", null, ENV, title)).toMatchObject({
       Title: "Thread",
     });
+  });
+
+  it("opens a thread route on this client's own origin, and no other site's", () => {
+    const origins = ["https://box.tail.ts.net:8443"];
+    expect(
+      threadLinkTarget(`https://box.tail.ts.net:8443/${ENV}/other`, null, ENV, title, origins),
+    ).toMatchObject({ Ref: { environmentId: ENV, threadId: "other" }, Openable: true });
+    expect(
+      threadLinkTarget(`https://example.com/${ENV}/other`, null, ENV, title, origins),
+    ).toBeNull();
+    expect(
+      threadLinkTarget("https://box.tail.ts.net:8443/settings/x", null, ENV, title, origins),
+    ).toBeNull();
   });
 
   it("names another machine's thread without opening it", () => {

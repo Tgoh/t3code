@@ -1,4 +1,5 @@
 import { render } from "@solidjs/web";
+import { serializeTableElementToMarkdown } from "@t3tools/shared/markdownClipboard";
 import { createSignal, Errored, flush, For } from "solid-js";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -9,9 +10,15 @@ vi.mock("./Environment", () => ({
     use: () => ({
       colorScheme: () => "dark",
       wordWrap: () => false,
+      openMode: () => "remote",
       state: { EnvironmentId: "env", Replica: { Shell: { Threads: {}, Projects: {} } } },
     }),
   },
+}));
+vi.mock("./OpenThread", () => ({ default: { use: () => ({ state: { Thread: undefined } }) } }));
+vi.mock("treflex-solid", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("treflex-solid")>()),
+  useDispatch: () => () => Promise.resolve(),
 }));
 vi.mock("./workspaceRoot", () => ({ useWorkspaceRoot: () => () => undefined }));
 vi.mock("./markdownTokens", async (importOriginal) => {
@@ -64,5 +71,51 @@ describe("Markdown", () => {
     flush();
     expect(rows()[1]).toContain("<strong>two</strong>");
     dispose();
+  });
+
+  it("makes a link's descriptive label the file link, with the chip's menu on the keyboard", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const dispose = render(
+      () => <Markdown text="See [the parser](/repo/src/parse.ts:4)." fromUser={false} />,
+      host,
+    );
+    const link = host.querySelector("a");
+    expect(link?.textContent).toBe("the parser");
+    expect(link?.getAttribute("href")).toBe("/repo/src/parse.ts:4");
+    expect(host.querySelector("button")).toBeNull();
+
+    link!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true }),
+    );
+    flush();
+    expect(document.body.textContent).toContain("Copy full path");
+    dispose();
+    host.remove();
+  });
+
+  it("copies a table's file chips as the Markdown they came from", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const host = document.createElement("div");
+    const dispose = render(
+      () => (
+        <Markdown
+          text={"| File | Note |\n| --- | --- |\n| `/repo/a.ts:3` | a \\| b |"}
+          fromUser={false}
+        />
+      ),
+      host,
+    );
+    expect(serializeTableElementToMarkdown(host.querySelector("table")!)).toBe(
+      "| File | Note |\n| --- | --- |\n| `/repo/a.ts:3` | a \\| b |",
+    );
+    dispose();
+    vi.unstubAllGlobals();
   });
 });

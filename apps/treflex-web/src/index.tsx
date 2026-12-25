@@ -28,6 +28,7 @@ import {
   assetUrlImpl,
   readProjectFileImpl,
   browseFoldersImpl,
+  fileKindsImpl,
   cloneControlImpl,
   closeTerminalImpl,
   newProjectImpl,
@@ -129,6 +130,7 @@ runtime.registerImplementation(threadTitlesImpl);
 runtime.registerImplementation(queueCommandImpl);
 runtime.registerImplementation(projectCommandImpl);
 runtime.registerImplementation(browseFoldersImpl);
+runtime.registerImplementation(fileKindsImpl);
 runtime.registerImplementation(searchEntriesImpl);
 runtime.registerImplementation(searchThreadsImpl);
 runtime.registerImplementation(startCloneImpl);
