@@ -15,8 +15,9 @@ import {
   Switch as SolidSwitch,
 } from "solid-js";
 import { Dynamic, type JSX } from "@solidjs/web";
+import { useInFlight } from "treflex-solid";
 
-import ArchivePage from "./ArchivePage";
+import ArchivePage, { loadArchived } from "./ArchivePage";
 import { ProjectBadge, ProviderIcon } from "./brand";
 import type { IAppearanceMode } from "./colorScheme";
 import Environment from "./Environment";
@@ -1293,6 +1294,7 @@ type IArchivedThread = IWireArchivedShell["threads"][number];
 const ArchivedPage = ArchivePage.provider(() => {
   const environment = Environment.use();
   const page = ArchivePage.use();
+  const loading = useInFlight(loadArchived, () => page.state);
   const command = (threadId: string, kind: "unarchive" | "delete") =>
     void environment.archivedThreadCommand(threadId, kind);
   const groups = createMemo(() => {
@@ -1320,15 +1322,30 @@ const ArchivedPage = ArchivePage.provider(() => {
       when={groups()}
       fallback={
         <SettingsSection title="Archived threads">
-          <SettingsRowFrame
-            title={
-              <span class="inline-flex items-center gap-2">
-                <Spinner size="sm" tone="muted" />
-                Loading archived threads
-              </span>
+          <Show
+            when={page.state.Failed && !loading()}
+            fallback={
+              <SettingsRowFrame
+                title={
+                  <span class="inline-flex items-center gap-2">
+                    <Spinner size="sm" tone="muted" />
+                    Loading archived threads
+                  </span>
+                }
+                description="Checking connected environments."
+              />
             }
-            description="Checking connected environments."
-          />
+          >
+            <SettingsRowFrame
+              title={
+                <span class="inline-flex items-center gap-2">
+                  <Icons.Archive class="size-3.5 text-muted-foreground" />
+                  Could not load archived threads
+                </span>
+              }
+              description="Failed to load archived threads."
+            />
+          </Show>
         </SettingsSection>
       }
     >

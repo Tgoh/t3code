@@ -7842,6 +7842,26 @@ describe("the usage and archive pages", () => {
     expect(server.runtime.locate(held)).toBeUndefined();
   });
 
+  it("a failed archive read shows on the page, and a read that works clears it", async () => {
+    const fake = pagesServer();
+    let refuse = true;
+    const server = await connect(undefined, null, {
+      ...fake.commands,
+      archivedShell: (effect: { EnvironmentId: string }) => {
+        if (refuse) throw serverFailure("socket closed");
+        return fake.commands.archivedShell(effect);
+      },
+    });
+    await show(server, { Kind: "settings", Page: "archived" });
+    const page = () => server.environment().Local.ArchivePage!;
+    expect(page()).toMatchObject({ Archived: null, Failed: true });
+    expect(server.takeToasts()).toEqual([]);
+    refuse = false;
+    await server.runtime.dispatch(archivedThreadCommand, server.envId(), "t-9", "unarchive");
+    await settled();
+    expect(page()).toMatchObject({ Archived: ARCHIVE, Failed: false });
+  });
+
   it("unarchive or delete from the archive with stock's command, and read the archive again only when it's taken", async () => {
     const fake = pagesServer();
     const server = await connect(undefined, null, fake.commands);
