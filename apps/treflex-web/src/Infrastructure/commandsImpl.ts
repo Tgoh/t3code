@@ -39,6 +39,7 @@ import { linkRequestFailureMessage } from "@t3tools/client-runtime/link-request"
 import { isAtomCommandOutcomeUnknown } from "@t3tools/client-runtime/state/runtime";
 // oxlint-disable-next-line t3code/no-rpc-permission-bypass -- this client has no atom command boundary (issues.md, "the command path assumes atoms"); the server authorizes a link answer
 import { request, requestGuarded, RpcPermissionGuard } from "@t3tools/client-runtime/rpc";
+import { EnvironmentRpcUnavailableError } from "@t3tools/client-runtime/rpc";
 import { secretRequestFailureMessage } from "@t3tools/client-runtime/secret-request";
 import { FILE_TEXT_PREVIEW_MAX_BYTES } from "@t3tools/shared/filePreview";
 import {
@@ -239,8 +240,19 @@ export const startTurnImpl = implementation(startTurnEffect, async (input) => {
           },
         }),
   };
-  await inEnvironment(input.EnvironmentId, startThreadTurn(turn as never));
+  const exit = await runInEnvironment(input.EnvironmentId, startThreadTurn(turn as never));
+  if (Exit.isSuccess(exit)) return;
+  // A send that never reached the server is unanswered too: an earlier one under its ids may have.
+  if (
+    isAtomCommandOutcomeUnknown(AsyncResult.failure(exit.cause)) ||
+    isRpcUnavailable(Cause.squash(exit.cause))
+  ) {
+    throw unansweredFailure();
+  }
+  throw thrownOf(exit.cause);
 });
+
+const isRpcUnavailable = Schema.is(EnvironmentRpcUnavailableError);
 
 export const stopThreadImpl = implementation(stopThreadEffect, async (input) => {
   await inEnvironment(

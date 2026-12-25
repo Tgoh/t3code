@@ -158,7 +158,7 @@ import { delay } from "./Infrastructure/delay";
 import type { IWireServerConfig } from "./Infrastructure/settings";
 import type { IShell } from "./Shell";
 import type { INotificationMode } from "./threadNotifications";
-import { serverError, serverFailure } from "./Infrastructure/serverError";
+import { isUnanswered, serverError, serverFailure } from "./Infrastructure/serverError";
 import { toast } from "./Infrastructure/toasts";
 import {
   detachTerminal,
@@ -276,6 +276,8 @@ export interface IThreadSession extends IEntity {
   /** The next send skips the compaction the composer offers. */
   KeepFullHistory: boolean;
   SendError?: string;
+  /** A send the server may have taken, whose ids the same message sends under again. */
+  UnansweredSend?: IHeldSend;
   StopError?: string;
   /** The run a Stop press is waiting to end. */
   StopRunId?: string;
@@ -1016,12 +1018,34 @@ export function* retryAttachment(draft: IThreadSession, id: string): IActionGene
   yield* resource(draft, "Composer/Files").retry(id);
 }
 
+interface ITurnIds {
+  CommandId: string;
+  MessageId: string;
+}
+
+export interface IHeldSend extends ITurnIds {
+  /** What was sent, so a changed message gets ids of its own. */
+  Key: string;
+  /** The `/compact` sent before the message. */
+  Compact: ITurnIds | null;
+}
+
+function* heldSendShown(draft: IThreadSession): ISelectorGenerator<boolean> {
+  const id = draft.UnansweredSend?.MessageId;
+  const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
+  return id !== undefined && open?.Messages[id] !== undefined;
+}
+
+function* turnIds(): IActionGenerator<ITurnIds> {
+  return { CommandId: yield* generateGuid(), MessageId: yield* generateGuid() };
+}
+
 function* uploadAndStart(
   files: IResourceHandle<"Composer/Files">,
   fileIds: string[],
   turn: Omit<IStartTurn, "CommandId" | "MessageId" | "Attachments">,
   setRuntimeMode: boolean,
-  compactFirst: boolean,
+  ids: IHeldSend,
 ): IActionGenerator {
   const attachments: IWireAttachment[] = [];
   for (const id of fileIds) {
@@ -1039,11 +1063,10 @@ function* uploadAndStart(
       }),
     );
   }
-  if (compactFirst) {
+  if (ids.Compact !== null) {
     yield* startTurnEffect({
       ...turn,
-      CommandId: yield* generateGuid(),
-      MessageId: yield* generateGuid(),
+      ...ids.Compact,
       Text: "/compact",
       Attachments: [],
       DispatchMode: "auto",
@@ -1051,15 +1074,13 @@ function* uploadAndStart(
       WaitForSession: true,
     });
   }
-  const commandId = yield* generateGuid();
-  const messageId = yield* generateGuid();
   yield* startTurnEffect({
     ...turn,
-    CommandId: commandId,
-    MessageId: messageId,
+    CommandId: ids.CommandId,
+    MessageId: ids.MessageId,
     Attachments: attachments,
     // Steering into the compaction is rejected, so the message waits behind it.
-    DispatchMode: compactFirst ? "queue" : turn.DispatchMode,
+    DispatchMode: ids.Compact !== null ? "queue" : turn.DispatchMode,
     WaitForSession: true,
   });
 }
@@ -1128,13 +1149,30 @@ export function* send(draft: IThreadSession, mode: IDispatchMode = "auto"): IOpe
         ? null
         : { ProjectId: projectId, Title: text.slice(0, TITLE_LENGTH) || "New thread" },
   };
+  const key = JSON.stringify([
+    text,
+    fileIds,
+    turn.ModelSelection,
+    runtimeMode,
+    interaction,
+    turn.NewThread,
+  ]);
+  const held = draft.UnansweredSend;
+  // The server replays a command id it has seen, whatever the command now carries.
+  const ids: IHeldSend =
+    held?.Key === key && !(yield* select(heldSendShown))
+      ? JSON.parse(JSON.stringify(held))
+      : { Key: key, ...(yield* turnIds()), Compact: compactFirst ? yield* turnIds() : null };
   delete draft.SendError;
+  delete draft.UnansweredSend;
   try {
     if (projectId !== null && model === null) throw serverFailure("No provider is available.");
     const setsMode = projectId === null && threadMode !== null && threadMode !== runtimeMode;
-    yield* open(uploadAndStart(files, fileIds, turn, setsMode, compactFirst));
+    yield* open(uploadAndStart(files, fileIds, turn, setsMode, ids));
   } catch (error) {
-    draft.SendError = serverError(error).message;
+    const failure = serverError(error);
+    if (isUnanswered(failure)) draft.UnansweredSend = ids;
+    draft.SendError = failure.message;
     return;
   }
   draft.KeepFullHistory = false;

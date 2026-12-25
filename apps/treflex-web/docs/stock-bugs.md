@@ -82,6 +82,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** found by reading the code, and shown failing first in `commands.test.ts`. Fixed on `treflex/resend-turns` in a commit that touches only `packages/client-runtime`, ready to offer upstream.
 - **Treflex:** was affected, since it sends through the same functions. It now inherits the fix.
 
+## Composer: sending again after a dropped send can post the message twice
+
+- **Where:** `useComposerSend.ts` in `apps/web/src/components/chat`, which makes a new `messageIdForSend` with `newMessageId()` on every send and passes no `commandId`, so `startThreadTurn` in `packages/client-runtime/src/operations/commands.ts` allocates a new one.
+- **What goes wrong:** once `resendAfterSocketLoss` gives up, or `dispatchMessage` times out after 60 seconds, the send fails as "Message may not have been sent" and the draft comes back. If the server had taken it, pressing Send again posts the same message a second time, because the server replays only a command id it has already seen (`dispatchCommandWithReceipt` in `apps/server/src/orchestration-v2/Orchestrator.ts`). A `/compact` sent before the message is sent twice the same way.
+- **Status:** found by reading the code, not reproduced live. Treflex's test of the same flow failed before its fix.
+- **Treflex:** was affected until 2026-12-26. `send` in `ThreadSession.ts` now keeps an unanswered send's ids, and sends the same message again under them.
+
 ## History: a snapshot re-enables Load earlier while a fetch is running
 
 - **Where:** `packages/client-runtime/src/state/threads.ts`, `loadEarlier` and the `snapshot` case of `applyItem`.

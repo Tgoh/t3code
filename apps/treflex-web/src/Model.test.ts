@@ -3220,6 +3220,103 @@ describe("writing to the server", () => {
     expect(inFlightOf(server.runtime, send, () => server.session())).toBe(false);
   });
 
+  describe("a send the server may have taken", () => {
+    async function unansweredOnce(
+      fail: (sent: IStartTurn[]) => boolean = (sent) => sent.length === 1,
+    ) {
+      const sent: IStartTurn[] = [];
+      const server = await connect(undefined, null, {
+        startTurn: (effect: IStartTurn) => {
+          sent.push(effect);
+          if (fail(sent)) throw unansweredFailure();
+        },
+      });
+      await server.open();
+      return { server, sent };
+    }
+    const ids = (turn: IStartTurn) => [turn.CommandId, turn.MessageId];
+
+    it("sends again under the same ids, so the server replays it instead of posting it twice", async () => {
+      const { server, sent } = await unansweredOnce();
+      await server.runtime.dispatch(setDraft, server.sessionId(), "once");
+      await server.runtime.dispatch(send, server.sessionId());
+      expect(server.session().Draft).toBe("once");
+      await server.runtime.dispatch(send, server.sessionId());
+      expect(sent).toHaveLength(2);
+      expect(ids(sent[1]!)).toEqual(ids(sent[0]!));
+      expect(server.session().Draft).toBe("");
+      await server.runtime.dispatch(setDraft, server.sessionId(), "once");
+      await server.runtime.dispatch(send, server.sessionId());
+      expect(ids(sent[2]!)).not.toContain(sent[0]!.MessageId);
+    });
+
+    it("a changed message is a new one", async () => {
+      const { server, sent } = await unansweredOnce();
+      await server.runtime.dispatch(setDraft, server.sessionId(), "once");
+      await server.runtime.dispatch(send, server.sessionId());
+      await server.runtime.dispatch(setDraft, server.sessionId(), "once more");
+      await server.runtime.dispatch(send, server.sessionId());
+      expect(ids(sent[1]!)).not.toContain(sent[0]!.CommandId);
+      expect(ids(sent[1]!)).not.toContain(sent[0]!.MessageId);
+    });
+
+    it("a refusal or a message the stream shows sends afresh", async () => {
+      let refuse = false;
+      const sent: IStartTurn[] = [];
+      const server = await connect(undefined, null, {
+        startTurn: (effect: IStartTurn) => {
+          sent.push(effect);
+          if (refuse) throw serverFailure("server said no");
+          if (sent.length === 1) throw unansweredFailure();
+        },
+      });
+      await server.open();
+      await server.runtime.dispatch(setDraft, server.sessionId(), "once");
+      await server.runtime.dispatch(send, server.sessionId());
+      refuse = true;
+      await server.runtime.dispatch(send, server.sessionId());
+      expect(ids(sent[1]!)).toEqual(ids(sent[0]!));
+      refuse = false;
+      await server.runtime.dispatch(send, server.sessionId());
+      expect(ids(sent[2]!)).not.toContain(sent[0]!.MessageId);
+
+      sent.length = 0;
+      await server.runtime.dispatch(setDraft, server.sessionId(), "twice");
+      await server.runtime.dispatch(send, server.sessionId());
+      expect(sent).toHaveLength(1);
+      const first = sent[0]!;
+      await server.sendThread(
+        snapshotOf(
+          {
+            ...emptyProjection(),
+            runs: [run("run-1", 1)],
+            messages: [{ ...message(first.MessageId, "run-1", "twice"), role: "user" } as never],
+          },
+          5,
+        ),
+      );
+      await server.runtime.dispatch(setDraft, server.sessionId(), "twice");
+      await server.runtime.dispatch(send, server.sessionId());
+      expect(ids(sent[1]!)).not.toContain(first.MessageId);
+    });
+
+    it("a new thread's first message launches again under the same ids", async () => {
+      const { server, sent } = await unansweredOnce();
+      await server.runtime.dispatch(newThread, server.envId(), "project-1");
+      const threadId = server.environment().Local.SelectedThreadId!;
+      await server.runtime.dispatch(setDraft, server.sessionId(threadId), "start");
+      await server.runtime.dispatch(send, server.sessionId(threadId));
+      expect(server.session(threadId).NewThreadProjectId).toBe("project-1");
+      await server.runtime.dispatch(send, server.sessionId(threadId));
+      expect(sent.map((turn) => [turn.ThreadId, turn.NewThread?.ProjectId])).toEqual([
+        [threadId, "project-1"],
+        [threadId, "project-1"],
+      ]);
+      expect(ids(sent[1]!)).toEqual(ids(sent[0]!));
+      expect(server.session(threadId).NewThreadProjectId).toBeNull();
+    });
+  });
+
   it("a bug under a send fails on the route instead of showing as the send's error", async () => {
     const server = await connect(
       undefined,
@@ -3972,10 +4069,13 @@ describe("writing to the server", () => {
 
   describe("compacting before a send", () => {
     const CLAUDE = { instanceId: "claudeAgent", model: "claude-opus-4-7" };
-    async function staleClaudeThread() {
+    async function staleClaudeThread(dropSecond = false) {
       const sent: IStartTurn[] = [];
       const server = await connect(undefined, null, {
-        startTurn: (effect: IStartTurn) => void sent.push(effect),
+        startTurn: (effect: IStartTurn) => {
+          sent.push(effect);
+          if (dropSecond && sent.length === 2) throw unansweredFailure();
+        },
       });
       await server.sendConfig({
         version: 1,
@@ -4037,6 +4137,21 @@ describe("writing to the server", () => {
         ["carry on", "queue", undefined, CLAUDE],
       ]);
       expect(new Set(sent.flatMap((turn) => [turn.CommandId, turn.MessageId])).size).toBe(4);
+    });
+
+    it("an unanswered send repeats its /compact and message under the same ids", async () => {
+      const { server, sent } = await staleClaudeThread(true);
+      await server.runtime.dispatch(setDraft, server.sessionId(), "carry on");
+      await server.runtime.dispatch(send, server.sessionId());
+      expect(sent.map((turn) => turn.Text)).toEqual(["/compact", "carry on"]);
+      await server.runtime.dispatch(send, server.sessionId());
+      expect(sent.slice(2).map((turn) => [turn.Text, turn.DispatchMode])).toEqual([
+        ["/compact", "auto"],
+        ["carry on", "queue"],
+      ]);
+      expect(sent.slice(2).map((turn) => [turn.CommandId, turn.MessageId])).toEqual(
+        sent.slice(0, 2).map((turn) => [turn.CommandId, turn.MessageId]),
+      );
     });
 
     it("keeps the full history for one send when toggled, then offers again", async () => {
