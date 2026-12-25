@@ -63,7 +63,7 @@ function layoutState(): string {
     `layout ${whole(layout?.top)}..${whole(layout?.bottom)}`,
     `scrollY ${whole(window.scrollY)}`,
     `keyboard ${root.dataset.keyboard ?? "closed"}`,
-    `vtop ${root.style.getPropertyValue("--viewport-top") || "–"}`,
+    `pan ${root.style.getPropertyValue("--keyboard-pan") || "–"}`,
     `vh ${root.style.getPropertyValue("--viewport-height") || "–"}`,
     `composer ${shape} ${whole(box?.top)}..${whole(box?.bottom)}`,
     `toEnd ${whole(timeline === null ? undefined : -timeline.scrollTop)}`,

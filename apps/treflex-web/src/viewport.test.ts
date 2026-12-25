@@ -229,30 +229,34 @@ describe("placeLayout", () => {
   it("takes the keyboard's gap as soon as one is asked for, without moving the page", () => {
     expect(placeLayout(false, "opening", closed)).toEqual({
       Keyboard: true,
-      Top: 0,
       Height: 715,
+      Panned: 0,
       ResetScroll: false,
     });
   });
-  it("fits the visual viewport once the keyboard is open", () => {
+  it("leaves the layout at full height under iOS's pan once the keyboard is open", () => {
     expect(placeLayout(true, null, panned)).toEqual({
       Keyboard: true,
-      Top: 276,
-      Height: 439,
+      Height: 715,
+      Panned: 276,
       ResetScroll: false,
     });
   });
-  it("goes back to the page's top and full pan as the keyboard is dismissed", () => {
+  it("fits a layout viewport that shrinks with the keyboard", () => {
+    expect(placeLayout(true, null, { offsetTop: 0, height: 439 }).Height).toBe(439);
+  });
+  it("gives the gap back as the keyboard is dismissed, while the pan still holds", () => {
     expect(placeLayout(true, "closing", panned)).toEqual({
       Keyboard: false,
-      Top: 0,
       Height: 715,
+      Panned: 276,
       ResetScroll: false,
     });
   });
   it("resets the scroll only with no keyboard coming or going", () => {
     expect(placeLayout(false, null, closed).ResetScroll).toBe(true);
     expect(placeLayout(false, "opening", closed).ResetScroll).toBe(false);
+    expect(placeLayout(false, "closing", panned).ResetScroll).toBe(false);
   });
 });
 

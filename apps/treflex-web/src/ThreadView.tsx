@@ -77,7 +77,7 @@ const CONTENT_COLUMN =
 
 // The scroller's only flex child: `mb-auto` puts a short thread at the top of the column-reverse
 // scroller, and the bottom padding keeps the end clear of the composer lane.
-const TIMELINE_COLUMN = `${CONTENT_COLUMN} mb-auto shrink-0 pt-2 pb-[calc(var(--composer-height,0px)+var(--turn-status-height))]`;
+const TIMELINE_COLUMN = `${CONTENT_COLUMN} mb-auto shrink-0 pt-[calc(--spacing(2)+var(--keyboard-pan,0px))] pb-[calc(var(--composer-height,0px)+var(--turn-status-height))]`;
 
 const NOTICE =
   "mx-auto my-0 w-full max-w-(--chat-content-max-width) py-1 text-[14px] text-warning-foreground";

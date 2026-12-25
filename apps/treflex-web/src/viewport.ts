@@ -77,36 +77,31 @@ export function createKeyboardDetector(typingOnTouch: () => boolean) {
 export type KeyboardExpectation = "opening" | "closing" | null;
 
 export interface ILayoutPlace {
+  /** The composer drops its gap and the home bar's inset. */
   Keyboard: boolean;
-  Top: number;
   Height: number;
-  /** Only a page with no keyboard coming or going is scrolled back to the top. */
+  /** How far the page is panned above the screen's top. */
+  Panned: number;
   ResetScroll: boolean;
 }
 
 /**
- * iOS reports nothing while its keyboard animates, but pans the page with it, so the layout rides
- * that pan: it takes the keyboard's gap as the keyboard is asked for, and the pan's own height,
- * from the page's top, as it is dismissed. Fitting it to the visual viewport then waits for the
- * keyboard to open, where it moves nothing but the header, and never fights the pan back.
+ * iOS reports nothing while its keyboard animates but pans the page with it, so the layout is left
+ * for the pan to move, never corrected after. The gap goes before the pan so the composer lands
+ * flush. Its height reaches the visual viewport's bottom, for a layout viewport that shrinks.
  */
 export function placeLayout(
   open: boolean,
   expecting: KeyboardExpectation,
   visual: { offsetTop: number; height: number },
 ): ILayoutPlace {
-  if (expecting === "closing" && open)
-    return {
-      Keyboard: false,
-      Top: 0,
-      Height: visual.offsetTop + visual.height,
-      ResetScroll: false,
-    };
-  if (open)
-    return { Keyboard: true, Top: visual.offsetTop, Height: visual.height, ResetScroll: false };
-  if (expecting === "opening")
-    return { Keyboard: true, Top: 0, Height: visual.height, ResetScroll: false };
-  return { Keyboard: false, Top: 0, Height: visual.height, ResetScroll: true };
+  const settled = !open && expecting === null;
+  return {
+    Keyboard: open ? expecting !== "closing" : expecting === "opening",
+    Height: settled ? visual.height : visual.offsetTop + visual.height,
+    Panned: settled ? 0 : visual.offsetTop,
+    ResetScroll: settled,
+  };
 }
 
 /** A phone or tablet, where focusing a field raises an on-screen keyboard. */
@@ -135,7 +130,7 @@ export function trackVisualViewport(target: HTMLElement) {
   const update = () => {
     if (Math.abs(viewport.scale - 1) > 0.01) {
       target.style.removeProperty("--viewport-height");
-      target.style.removeProperty("--viewport-top");
+      target.style.removeProperty("--keyboard-pan");
       delete target.dataset.keyboard;
       return;
     }
@@ -144,7 +139,7 @@ export function trackVisualViewport(target: HTMLElement) {
     if (open ? expected.kind === "opening" : expected.kind === "closing") expect(null);
     const place = placeLayout(open, expected.kind, viewport);
     target.style.setProperty("--viewport-height", `${place.Height}px`);
-    target.style.setProperty("--viewport-top", `${place.Top}px`);
+    target.style.setProperty("--keyboard-pan", `${place.Panned}px`);
     if (place.Keyboard) target.dataset.keyboard = "open";
     else delete target.dataset.keyboard;
     // A rotating iOS home-screen app can leave the document scrolled by the status bar's height,
