@@ -51,6 +51,12 @@ export interface IEntryFacts {
   FailedRun: "usage_limit" | "other" | null;
   Persistent: boolean;
   LiveSubagent: boolean;
+  /** A live subagent's thread, the same for follow-ups to one linked thread, which count once. */
+  LiveAgent: string | null;
+  /** A failed or waiting subagent, which shows however many agents its run has. */
+  AgentPinned: boolean;
+  /** A subagent's child thread. */
+  Child: string | null;
   /** A subagent's provider turn, which with its run decides the subagents it groups with. */
   Turn: string | null;
   /** A tool call the Tool calls in chat setting can hide, and whether it succeeded. */
@@ -201,6 +207,15 @@ export function entryFacts(
     Streaming: false,
     Persistent: PERSISTENT_TYPES.has(item.type),
     LiveSubagent: item.type === "subagent" && isOrchestrationV2WorkActive(item.status),
+    LiveAgent:
+      item.type === "subagent" && isOrchestrationV2WorkActive(item.status)
+        ? item.remoteChild === undefined
+          ? item.id
+          : `${item.remoteChild.environmentId}\n${item.remoteChild.threadId}`
+        : null,
+    AgentPinned:
+      item.type === "subagent" && (item.status === "failed" || item.status === "waiting"),
+    Child: item.type === "subagent" ? item.childThreadId : null,
     Turn: item.type === "subagent" ? item.providerTurnId : null,
     AttemptId: attempt?.Id ?? null,
     Superseded: attempt?.Status === "superseded",
@@ -304,14 +319,25 @@ export interface IResponseInput {
   Working: boolean;
   Expanded: (key: string) => boolean;
   Visibility: ToolCallVisibility;
+  /** Child threads waiting on the user, whose subagents always show. */
+  AgentRequests: ReadonlySet<string>;
 }
+
+/** The "Show N more" under a run's first `INLINE_AGENT_LIMIT` subagents. */
+export interface IAgentMore {
+  Key: string;
+  Count: number;
+  Expanded: boolean;
+}
+
+const INLINE_AGENT_LIMIT = 3;
 
 export type ILayoutRow =
   /** `Files` is the id of the run's checkpoint, whose changed files a reply shows below its text. */
   | { Kind: "item"; Key: string; Id: string; Meta: boolean; Files?: string }
   | { Kind: "single"; Key: string; Id: string }
   | { Kind: "group"; Key: string; Ids: string[]; Expanded: boolean; At: string }
-  | { Kind: "subagents"; Key: string; Ids: string[]; Expanded: boolean }
+  | { Kind: "subagents"; Key: string; Ids: string[]; More: IAgentMore | null }
   | {
       Kind: "fold";
       Key: string;
@@ -320,6 +346,8 @@ export type ILayoutRow =
       At: string;
       /** The run is still working, so the view times it live. */
       Running: boolean;
+      /** The run's live subagents. */
+      Agents: number;
     }
   | { Kind: "meta"; Key: string; Id: string }
   | { Kind: "attempt"; Key: string; Expanded: boolean }
@@ -376,6 +404,53 @@ function foldRunId(entry: IEntryFacts, runlessKey: string | null): string | null
   if (entry.Kind === "event" && (entry.Persistent || entry.Type === "subagent"))
     return entry.RunId ?? runlessKey;
   return null;
+}
+
+const agentPinned = (input: IResponseInput, entry: IEntryFacts) =>
+  entry.AgentPinned || (entry.Child !== null && input.AgentRequests.has(entry.Child));
+
+// Follows the inline agent lists of deriveMessagesTimelineRows: past a run's first three
+// subagents, running before settled, the rest wait behind "Show N more".
+function agentLists(
+  input: IResponseInput,
+  entries: ReadonlyArray<IEntryFacts>,
+  collapsed: ReadonlySet<string>,
+): { Hidden: Set<string>; More: Map<string, IAgentMore> } {
+  const byRun = new Map<string, IEntryFacts[]>();
+  for (const entry of entries) {
+    if (entry.Type !== "subagent") continue;
+    const runId = entry.RunId ?? "runless";
+    byRun.set(runId, [...(byRun.get(runId) ?? []), entry]);
+  }
+  const hidden = new Set<string>();
+  const more = new Map<string, IAgentMore>();
+  for (const [runId, agents] of byRun) {
+    const listed = agents.filter((entry) => !agentPinned(input, entry) && !collapsed.has(entry.Id));
+    const count = listed.length - INLINE_AGENT_LIMIT;
+    if (count <= 0) continue;
+    const key = `agents:${runId}`;
+    const expanded = input.Expanded(key);
+    if (!expanded) {
+      const ordered = [
+        ...listed.filter((entry) => entry.LiveSubagent),
+        ...listed.filter((entry) => !entry.LiveSubagent),
+      ];
+      for (const entry of ordered.slice(INLINE_AGENT_LIMIT)) hidden.add(entry.Id);
+    }
+    const last = agents.findLast((entry) => !collapsed.has(entry.Id) && !hidden.has(entry.Id));
+    if (last !== undefined) more.set(last.Id, { Key: key, Count: count, Expanded: expanded });
+  }
+  return { Hidden: hidden, More: more };
+}
+
+/** Follows countLiveSubagentTurnItems in packages/client-runtime/src/state/subagentRuntime.ts. */
+function liveAgentsByRun(entries: ReadonlyArray<IEntryFacts>): Map<string, number> {
+  const byRun = new Map<string, Set<string>>();
+  for (const entry of entries) {
+    if (entry.LiveAgent === null || entry.RunId === null) continue;
+    byRun.set(entry.RunId, (byRun.get(entry.RunId) ?? new Set()).add(entry.LiveAgent));
+  }
+  return new Map([...byRun].map(([runId, agents]) => [runId, agents.size]));
 }
 
 // Children can outlive their launching turn, so a batch with a live child stays in view.
@@ -481,7 +556,13 @@ function turnFolds(
       const foldableTrailing =
         entry.Kind === "work" && (isRunning || (!entry.InProgress && !entry.Failed));
       if (!entry.Compaction && index > terminalIndex && !foldableTrailing) continue;
-      if (entry.Id === visibleCompaction || entry.Persistent || live.has(entry.Id)) continue;
+      if (
+        entry.Id === visibleCompaction ||
+        entry.Persistent ||
+        live.has(entry.Id) ||
+        agentPinned(input, entry)
+      )
+        continue;
       if (entry.Type === "notification" || entry.QuestionAnswer) continue;
       hidden.add(entry.Id);
     }
@@ -744,6 +825,8 @@ export function layoutResponse(input: IResponseInput): ILayoutRow[] {
   for (const fold of folds.values()) {
     if (!input.Expanded(fold.Key)) for (const id of fold.Hidden) collapsed.add(id);
   }
+  const agentList = agentLists(input, entries, collapsed);
+  const liveAgents = liveAgentsByRun(entries);
   const attempts = attemptFolds(entries, failed, liveSubagentIds(entries), retained);
   const collapsedAttempts = new Set<string>();
   for (const fold of attempts.values()) {
@@ -808,6 +891,7 @@ export function layoutResponse(input: IResponseInput): ILayoutRow[] {
       Expanded: input.Expanded(key),
       At: first?.At ?? "",
       Running: true,
+      Agents: liveAgents.get(pendingFold) ?? 0,
     });
   };
 
@@ -832,9 +916,10 @@ export function layoutResponse(input: IResponseInput): ILayoutRow[] {
         Expanded: input.Expanded(fold.Key),
         At: fold.At,
         Running: fold.Running,
+        Agents: liveAgents.get(fold.RunId) ?? 0,
       });
     }
-    if (collapsed.has(entry.Id)) continue;
+    if (collapsed.has(entry.Id) || agentList.Hidden.has(entry.Id)) continue;
     const attempt = attempts.get(entry.Id);
     if (attempt !== undefined)
       push(
@@ -869,16 +954,23 @@ export function layoutResponse(input: IResponseInput): ILayoutRow[] {
         subagents.Turn === entry.Turn
       ) {
         subagents.Ids.push(entry.Id);
-        const key = subagentsKey(subagents.Ids[0]!);
         rows[subagents.Index] = {
           Kind: "subagents",
-          Key: key,
+          Key: subagentsKey(subagents.Ids[0]!),
           Ids: [...subagents.Ids],
-          Expanded: input.Expanded(key),
+          More: agentList.More.get(entry.Id) ?? null,
         };
         continue;
       }
-      push({ Kind: "item", Key: entry.Id, Id: entry.Id, Meta: false }, entry.RunId);
+      push(
+        {
+          Kind: "subagents",
+          Key: subagentsKey(entry.Id),
+          Ids: [entry.Id],
+          More: agentList.More.get(entry.Id) ?? null,
+        },
+        entry.RunId,
+      );
       subagents = { Index: rows.length - 1, Ids: [entry.Id], RunId: entry.RunId, Turn: entry.Turn };
       continue;
     }

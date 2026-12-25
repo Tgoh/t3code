@@ -40,6 +40,7 @@ import { ThreadErrorBanner } from "./ThreadErrorBanner";
 import { detailsLayout } from "./threadDetailsLayout";
 import ThreadSession, { type IThreadSession } from "./ThreadSession";
 import { type IResponseSegments, segmentResponses, startsResponse } from "./timelineLayout";
+import { childRequestKey } from "./subagents";
 import { TimelineResponse } from "./TimelineResponse";
 import { RewindDialog } from "./TimelineRows";
 import {
@@ -242,6 +243,11 @@ const ThreadConversation = ThreadSession.provider<{
     return status.State === "ended" ? status.Reason : null;
   };
   const turnState = useTurnState();
+  const environment = Environment.use();
+  const requestKey = createMemo(() =>
+    childRequestKey(Object.values(environment.state.Replica.Shell.Threads), thread.state.ThreadId),
+  );
+  const agentRequests = createMemo(() => new Set(requestKey().split("\n").filter(Boolean)));
   const checklist = useChecklist(() => turnState() !== null);
   const readOnly = () => {
     const kind = sideThreadKindOf(thread.state.Thread);
@@ -810,6 +816,7 @@ const ThreadConversation = ThreadSession.provider<{
                   <TimelineResponse
                     ids={responses()?.Segments[start] ?? []}
                     latest={start === lastStart()}
+                    agentRequests={agentRequests()}
                   />
                 </div>
               )}

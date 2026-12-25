@@ -83,19 +83,8 @@ Medium. Touches `threadNotifications.ts`, `Infrastructure/notifications.ts`, `Sh
 
 Large. Touches `timelineLayout.ts`, `TimelineRows.tsx`, `TimelineResponse.tsx`, `SubagentRows.tsx`, `subagents.ts`, `TurnStatus.tsx`, `workLog.ts`, `ToolInspector.tsx`, `OpenThread.ts`, `ThreadView.tsx`, `lineage.ts`, `Environment.ts` (`startSideChat`).
 
-- **Lineage reconciliation** (`apps/web/src/components/chat/threadSubagentsPanel.logic.ts` `reconcileProjectedSubagent`, `threadSubagents.ts` `resolveShellReconciledSubagentTiming`, `normalizeSubagentStatus`; row `lineage.ts`):
-  - a newer run counts when the later of its request and start comes after the agent's completed, updated or started time;
-  - statuses are fully normalised;
-  - a parked agent shows as waiting with no elapsed time;
-  - agents key by child with `selectLatestSubagentsByChildThread`.
-- **Remote lineage rows** (`ThreadRelationshipsControl.tsx` `remoteByChild`, `isPreferredRemoteSubagent`, `useReopenedRemoteTasks` in `apps/web/src/state/entities.ts`; row `lineage.ts`):
-  - follow-ups to one linked thread collapse to one row, where the live or newest task wins;
-  - a finished task whose remote thread works again shows as running and counts in Running;
-  - remote rows show elapsed time and prefer the remote shell's title.
-- **Transfer rows don't flash** (`ThreadRelationshipsControl.tsx` `visibleRelationships`; row `lineage.ts`): while titles load, a transfer row with a missing node stays hidden unless the lookup failed.
-- **Compact elapsed** (`AgentElapsed.tsx` `formatCompactElapsedSeconds`; row `lineage.ts`): 60 to 599 minutes read "1h 05m", not "1.0h".
-- **promptTitle** (`packages/client-runtime/src/state/subagentRuntime.ts` `promptTitle`, exported; row `lineage.ts`): import it, so untitled subagents are cut by grapheme.
-- **Inline subagents** (`apps/web/src/components/chat/MessagesTimeline.logic.ts` `deriveMessagesTimelineRows`, `INLINE_AGENT_LIMIT`, `agentDisclosure`; row `SubagentRows.tsx`, `subagents.ts`): subagents sit inline among the work rows, 3 then "+N more". Failed, waiting and request-pending children always show, and a completed delegated-task wake notice hides. The working row and the fold carry a running-agents count.
+- **Remote lineage rows from the linked environment** (`ThreadRelationshipsControl.tsx` `RemoteSubagentRow`, `useReopenedRemoteTasks` in `apps/web/src/state/entities.ts`; row `lineage.ts`): a finished task whose remote thread works again shows as running and counts in Running, and a remote row prefers the remote shell's title. Both read the linked environment's shell, which treflex can't until it connects to more than one environment.
+- **Completed wake notices** (`MessagesTimeline.logic.ts` `completedWakeIds`; row `timelineLayout.ts`): a completed delegated-task wake notice hides. It needs stock's wake merging first, which folds a subagent's wake run into the turn that launched it; treflex starts a new response at every notification.
 - **Waiting-on-subagents count** (`runningSubagentsAtRunTail`, `withoutSubagentDelegationRows`, `subagentRuntime.ts` `countLiveSubagentTurnItems`; row `TurnStatus.tsx` waiting on subagents): the count skips the run's own finished reply, drops `delegate_task` rows that have an app-owned subagent, and counts a linked thread once.
 - **Compaction row collapse** (`deriveMessagesTimelineRows` `lastCompactionRunId`; row `TimelineRows.tsx` `CompactionRow`): a compaction right after another in the same run replaces it, unless the earlier one failed.
 - **Failed compaction reason** (`MessagesTimeline.tsx` `ContextCompactionTimelineRow`; row `TimelineRows.tsx` `CompactionRow`): the whole reason shows; treflex copied the truncation.
