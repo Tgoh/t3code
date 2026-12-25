@@ -1154,6 +1154,9 @@ export const EnvironmentReceiver = receiver<IEnvironment>("EnvironmentReceiver")
   *"Details/Pinned"(draft, { Open }) {
     yield* setPreferences(draft, { DetailsOpen: Open });
   },
+  *"Diff/DefaultScope"(draft, { Scope }) {
+    yield* setPreferences(draft, { DiffScope: Scope });
+  },
   *"Side/Hidden"(draft, { ThreadId, Discard }) {
     yield* hideSideThread(draft, ThreadId, Discard);
   },

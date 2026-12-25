@@ -1,4 +1,5 @@
 import { CHECKPOINT_DIFF_TRUNCATED_MARKER } from "@t3tools/contracts";
+import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import {
   type IActionGenerator,
   type IEntity,
@@ -9,6 +10,7 @@ import {
   start,
 } from "treflex";
 
+import { diffPathForWorkspace } from "./filePreview";
 import { type IRepositoryDiff, threadDiffEffect } from "./Infrastructure/commandEffects";
 import { serverError } from "./Infrastructure/serverError";
 import { branchDiffEffect } from "./Infrastructure/sourceControlEffects";
@@ -16,10 +18,14 @@ import { branchDiffEffect } from "./Infrastructure/sourceControlEffects";
 /** Stock's diff scopes: a turn, the branch's changes ("Changes"), or what isn't committed. */
 export type IDiffScope = "turn" | "branch" | "unstaged";
 
+/** Stock's `DiffPanelDefaultScope`: the scope picked last, which the diff opens on. */
+export type IDiffDefaultScope = "branch" | "unstaged" | "latest-turn";
+
 /** The open diff panel. Opening another scope replaces it, which stops its load. */
 export interface IDiffPanel extends IEntity {
   Scope: IDiffScope;
   TurnCount: number | null;
+  /** Follows the latest turn; on a Git scope, it moves to the first turn to complete. */
   Latest: boolean;
   /** The file a turn diff opened at, named from the thread's folder; it shows expanded. */
   File: string | null;
@@ -44,6 +50,32 @@ declare module "treflex" {
   interface IResourceRegistry {
     "Diff/Status": { Type: "vcsStatus" };
   }
+}
+
+/**
+ * Follows `repositoryFileTarget` in stock's DiffPanel.tsx: a Git scope of a tracked repository
+ * names files from the repository's folder, which the Files preview reads only inside the thread's.
+ */
+export function repositoryFileTarget(
+  path: string,
+  repositoryCwd: string,
+  threadCwd: string,
+): { Workspace: string } | { Editor: string } {
+  const folder = workspaceRelativeFilePath(repositoryCwd, threadCwd);
+  // A leading `~` reads as the home folder and a POSIX backslash as a separator.
+  const readable = folder !== null && !folder.startsWith("~") && !folder.includes("\\");
+  const threadPath = !readable ? null : folder === "." ? path : `${folder}/${path}`;
+  const workspace =
+    threadPath === null
+      ? null
+      : diffPathForWorkspace({
+          filePath: threadPath,
+          workspaceRoot: threadCwd,
+          repositoryRoot: undefined,
+        });
+  return workspace === null
+    ? { Editor: `${repositoryCwd.replace(/[\\/]+$/, "")}/${path}` }
+    : { Workspace: workspace };
 }
 
 export type IDiffRequest =

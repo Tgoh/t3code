@@ -68,7 +68,13 @@ import {
   threadCommandEffect,
   withCommandId,
 } from "./Infrastructure/commandEffects";
-import { followDiffStatus, type IDiffPanel, type IDiffScope, loadDiff } from "./Diff";
+import {
+  followDiffStatus,
+  type IDiffDefaultScope,
+  type IDiffPanel,
+  type IDiffScope,
+  loadDiff,
+} from "./Diff";
 import { type IFilePanel, type IFileSource, loadFile } from "./FilePanel";
 import { isWorkspaceMediaPath, panelFilePath, previewPath } from "./filePreview";
 import { type IToolDetail, loadToolDetail } from "./ToolDetail";
@@ -104,6 +110,7 @@ import {
 import { compactBeforeSendTokens } from "./compaction";
 import {
   ACTIVE_RUN,
+  diffTurns,
   type IOpenThread,
   isRowVisible,
   folderIsRepository,
@@ -178,6 +185,7 @@ declare module "treflex" {
     "Dictation/TranscriptRefused": { ThreadId: string };
     "Git/StatusFollowed": {};
     "Details/Pinned": { Open: boolean };
+    "Diff/DefaultScope": { Scope: IDiffDefaultScope };
     /** `Discard` deletes the side thread too when it's a side chat nobody has written in. */
     "Side/Hidden": { ThreadId: string; Discard: boolean };
   }
@@ -209,6 +217,7 @@ export interface ISelection extends IEntity {
     CompactionDismissed: string[];
     DetailsOpen: boolean;
     GroupByProject: boolean;
+    DiffScope: IDiffDefaultScope;
   };
   SystemDark: boolean;
   ClientSettings: {
@@ -1789,8 +1798,8 @@ export function* toggleCodeWrap(
 }
 
 /**
- * Opens the diff panel on a scope, or on stock's default for null: the branch's changes. A turn
- * scope without a count follows the latest turn, and `file` scrolls a turn diff to that file.
+ * Opens the diff panel on a scope, or for null on the scope picked last. A turn scope without a
+ * count follows the latest turn, and `file` scrolls a turn diff to that file.
  */
 export function* openDiff(
   draft: IThreadSession,
@@ -1798,12 +1807,50 @@ export function* openDiff(
   turnCount: number | null,
   file: string | null = null,
 ): IActionGenerator {
+  yield* makeRoomForDiff(draft);
+  if (scope === null) yield* showDefaultDiff(draft, yield* select(diffDefaultScope));
+  else yield* showDiff(draft, scope, turnCount, file, false);
+}
+
+function* makeRoomForDiff(draft: IThreadSession): IActionGenerator {
   draft.Panels.Launcher.Open = false;
   draft.Panels.File = null;
   yield* hideSide(draft, true);
+}
+
+/** The scope menu's pick, which later opens start on, as stock's `setDefaultScope`. */
+export function* chooseDiffScope(
+  draft: IThreadSession,
+  scope: "branch" | "unstaged" | "latest",
+): IActionGenerator {
+  const chosen: IDiffDefaultScope = scope === "latest" ? "latest-turn" : scope;
+  yield* publishToNearest(draft, "Diff/DefaultScope", { Scope: chosen });
+  yield* makeRoomForDiff(draft);
+  yield* showDefaultDiff(draft, chosen);
+}
+
+function* diffDefaultScope(draft: IThreadSession): ISelectorGenerator<IDiffDefaultScope> {
+  const local = yield* getData(draft, "Selection");
+  return local?.Preferences.DiffScope ?? "branch";
+}
+
+// Follows `diffSelection` in apps/web/src/components/DiffPanel.tsx: a latest-turn default shows
+// the branch while the thread has no turn.
+function* showDefaultDiff(draft: IThreadSession, scope: IDiffDefaultScope): IActionGenerator {
+  if (scope !== "latest-turn") return yield* showDiff(draft, scope, null, null, false);
+  const latest = yield* select(latestThreadDiffTurn);
+  yield* showDiff(draft, latest === null ? "branch" : "turn", null, null, true);
+}
+
+function* showDiff(
+  draft: IThreadSession,
+  chosen: IDiffScope,
+  turnCount: number | null,
+  file: string | null,
+  followsLatest: boolean,
+): IActionGenerator {
   const held = draft.Panels.Diff;
   const settings = yield* select(diffSettings);
-  const chosen = scope ?? "branch";
   const toTurnCount =
     chosen === "turn" ? (turnCount ?? (yield* select(latestThreadDiffTurn))) : null;
   const repository =
@@ -1813,7 +1860,7 @@ export function* openDiff(
   draft.Panels.Diff = yield* entity<IDiffPanel>({
     Scope: chosen,
     TurnCount: toTurnCount,
-    Latest: chosen === "turn" && turnCount === null,
+    Latest: followsLatest || (chosen === "turn" && turnCount === null),
     File: chosen === "turn" && file !== null && file.trim() !== "" ? file : null,
     Repository: null,
     GitRepository: repository?.RepositoryPath ?? held?.GitRepository ?? null,
@@ -1880,15 +1927,40 @@ export function* followWorkspace(draft: IThreadSession): IActionGenerator {
   const panel = draft.Panels.Diff;
   if (panel === null) return;
   if (panel.Scope !== "turn") {
-    yield* reloadDiff(draft);
+    if (panel.Latest && (yield* select(latestThreadDiffTurn)) !== null)
+      yield* showDefaultDiff(draft, "latest-turn");
+    else yield* reloadDiff(draft);
     return;
   }
-  if (!panel.Latest) return;
+  if (!panel.Latest) {
+    yield* reconcileTurn(draft, panel);
+    return;
+  }
   const toTurnCount = yield* select(latestThreadDiffTurn);
   if (toTurnCount === null || toTurnCount === panel.TurnCount) return;
   panel.TurnCount = toTurnCount;
   panel.File = null;
   panel.Repository = null;
+  panel.Collapsed = {};
+  clearDiff(panel);
+  yield* reloadDiff(draft);
+}
+
+// Follows `reconcileTurnSelection` in apps/web/src/diffPanelStore.ts: a pinned turn that drops
+// out, as a discard does, moves to the latest turn, or to the default scope when none is left.
+function* reconcileTurn(draft: IThreadSession, panel: IDiffPanel): IActionGenerator {
+  if (panel.TurnCount === null) return;
+  const replica = yield* getData(draft, "Replica");
+  const thread = replica?.OpenThreads[draft.ThreadId];
+  if (thread === undefined) return;
+  const turns = diffTurns(thread);
+  if (turns.some((turn) => turn.TurnCount === panel.TurnCount)) return;
+  const latest = turns[0]?.TurnCount;
+  if (latest === undefined) {
+    yield* showDefaultDiff(draft, yield* select(diffDefaultScope));
+    return;
+  }
+  panel.TurnCount = latest;
   panel.Collapsed = {};
   clearDiff(panel);
   yield* reloadDiff(draft);
@@ -2168,6 +2240,7 @@ export default createEntityFeature<IThreadSession>("ThreadSession")(
     toggleCodeWrap,
     rememberScroll,
     openDiff,
+    chooseDiffScope,
     refreshDiff,
     selectDiffGitRepository,
     selectDiffRepository,

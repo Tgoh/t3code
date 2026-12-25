@@ -28,6 +28,7 @@ describe("this device's preferences", () => {
       "t3code:usage-page-preferences:v1": '{"metric":"cost","windowDays":7}',
       "reflex-web:voice-destination": '"server"',
       "t3code.renderMarkdown": "true",
+      "reflex-web:diff-scope": '"latest-turn"',
     });
     expect(readPreferences()).toEqual({
       GroupByProject: false,
@@ -43,6 +44,7 @@ describe("this device's preferences", () => {
       Usage: { Metric: "cost", Days: 7 },
       VoiceDestination: "server",
       RenderMarkdown: true,
+      DiffScope: "latest-turn",
     });
     vi.unstubAllGlobals();
   });
@@ -67,6 +69,7 @@ describe("this device's preferences", () => {
       Usage: { Metric: "limits", Days: 30 },
       VoiceDestination: null,
       RenderMarkdown: false,
+      DiffScope: "branch",
     });
     vi.unstubAllGlobals();
   });

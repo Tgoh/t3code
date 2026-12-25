@@ -8,8 +8,9 @@ import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import {
   isAbsolutePath,
   isHostPath,
+  isPosixAbsolutePath,
   isWindowsAbsolutePath,
-  normalizeProjectPathForComparison,
+  normalizeFileMetadataPath,
   workspaceRelativeFilePath,
 } from "@t3tools/shared/path";
 
@@ -117,8 +118,16 @@ export const renderedToggleLabel = (rendered: boolean): string =>
   rendered ? "Show markdown source" : "Show rendered markdown";
 
 // Follows resolveDiffPathForWorkspace in apps/web/src/diffFileActions.ts.
-function relativeSegments(filePath: string, windowsRoot: boolean): ReadonlyArray<string> | null {
-  if (filePath.startsWith("/") || isWindowsAbsolutePath(filePath) || /^[a-zA-Z]:/.test(filePath)) {
+function relativeSegments(
+  filePath: string,
+  windowsRoot: boolean,
+  allowDrivePrefix: boolean,
+): ReadonlyArray<string> | null {
+  if (
+    filePath.startsWith("/") ||
+    isWindowsAbsolutePath(filePath) ||
+    (!allowDrivePrefix && /^[a-zA-Z]:/.test(filePath))
+  ) {
     return null;
   }
   // A tool call's patch can name files with either separator, so `..` is refused in both.
@@ -135,8 +144,8 @@ function workspaceInRepository(
   repositoryRoot: string | undefined,
 ): ReadonlyArray<string> | null {
   if (!workspaceRoot || !repositoryRoot) return null;
-  const workspace = normalizeProjectPathForComparison(workspaceRoot);
-  const repository = normalizeProjectPathForComparison(repositoryRoot);
+  const workspace = normalizeFileMetadataPath(workspaceRoot);
+  const repository = normalizeFileMetadataPath(repositoryRoot);
   if (workspace === repository) return [];
   const separator = isWindowsAbsolutePath(repository) ? "\\" : "/";
   const prefix = repository.endsWith(separator) ? repository : `${repository}${separator}`;
@@ -153,12 +162,15 @@ export function diffPathForWorkspace(input: {
   const windowsRoot = [input.workspaceRoot, input.repositoryRoot].some(
     (root) => root !== undefined && isWindowsAbsolutePath(root),
   );
+  const allowDrivePrefix =
+    !windowsRoot && input.workspaceRoot !== undefined && isPosixAbsolutePath(input.workspaceRoot);
   if (isAbsolutePath(input.filePath)) {
     const relative = workspaceRelativeFilePath(input.filePath, input.workspaceRoot);
-    const segments = relative === null ? null : relativeSegments(relative, windowsRoot);
+    const segments =
+      relative === null ? null : relativeSegments(relative, windowsRoot, allowDrivePrefix);
     return segments ? segments.join("/") : null;
   }
-  const fileSegments = relativeSegments(input.filePath, windowsRoot);
+  const fileSegments = relativeSegments(input.filePath, windowsRoot, allowDrivePrefix);
   if (!fileSegments) return null;
   const workspaceSegments = workspaceInRepository(input.workspaceRoot, input.repositoryRoot);
   if (!workspaceSegments || workspaceSegments.length === 0) return fileSegments.join("/");

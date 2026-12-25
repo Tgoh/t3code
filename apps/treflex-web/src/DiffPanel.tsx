@@ -7,7 +7,7 @@ import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import { useInFlight } from "treflex-solid";
 
-import { type IDiffPanel, loadDiff } from "./Diff";
+import { type IDiffPanel, loadDiff, repositoryFileTarget } from "./Diff";
 import DiffCodeView from "./DiffCodeView";
 import {
   diffLineStat,
@@ -259,8 +259,8 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
     return held.TurnCount === latestTurn() ? "latest" : `turn:${held.TurnCount}`;
   };
   const chooseScope = (value: string) => {
-    if (value === "branch" || value === "unstaged") void session.openDiff(value, null);
-    else if (value === "latest") void session.openDiff("turn", null);
+    if (value === "branch" || value === "unstaged" || value === "latest")
+      void session.chooseDiffScope(value);
     else if (value.startsWith("turn:")) void session.openDiff("turn", Number(value.slice(5)));
   };
   const toggleFile = (key: string) => void session.setDiffFilesCollapsed([key], !collapsedOf(key));
@@ -268,8 +268,6 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
   // openDiffFilePrimaryAction in apps/web/src/diffFileActions.ts: the Files preview reads below the
   // thread's folder, so a repository outside it opens in the editor.
   const outsideFolder = (path: string): string | null => {
-    const repository = gitScope() ? gitRepository() : null;
-    if (repository !== null) return joinPath(repository.Cwd, path);
     const match = repositorySectionForPath(repositorySections(), path);
     if (match === null || isRelativePathInsideFolder(match.section.relativePath)) return null;
     const cwd = gitRepositories().Repositories.find(
@@ -280,6 +278,13 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
   const openFile = (path: string) => {
     const projectRoot = session.fileSearchRoot();
     if (projectRoot === null) return;
+    const repository = gitScope() ? gitRepository() : null;
+    if (repository !== null) {
+      const target = repositoryFileTarget(path, repository.Cwd, projectRoot);
+      if ("Workspace" in target) void session.openFile(target.Workspace, null);
+      else void environment.openInEditor(target.Editor, projectRoot, undefined, true);
+      return;
+    }
     const outside = outsideFolder(path);
     if (outside !== null) {
       void environment.openInEditor(outside, projectRoot, undefined, true);
@@ -339,33 +344,37 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
                 >
                   <MenuRadioItem value="branch">Changes</MenuRadioItem>
                   <MenuRadioItem value="unstaged">Uncommitted</MenuRadioItem>
-                  <MenuRadioItem value="latest">Latest turn</MenuRadioItem>
+                  <Show when={turns().length > 0}>
+                    <MenuRadioItem value="latest">Latest turn</MenuRadioItem>
+                  </Show>
                 </MenuRadioGroup>
-                <MenuSub>
-                  <MenuSubTrigger>Turn</MenuSubTrigger>
-                  <MenuSubPopup>
-                    <MenuRadioGroup
-                      value={panel().Scope === "turn" ? `turn:${panel().TurnCount}` : ""}
-                      onValueChange={(value) => {
-                        close();
-                        chooseScope(value);
-                      }}
-                    >
-                      <For each={turns()}>
-                        {(turn) => (
-                          <MenuRadioItem value={`turn:${turn.TurnCount}`}>
-                            <span class="flex items-center gap-2">
-                              <span>Turn {turn.TurnCount}</span>
-                              <span class="ml-auto text-xs text-muted-foreground tabular-nums">
-                                {shortTimestamp(turn.CompletedAt, environment.timestampFormat())}
+                <Show when={turns().length > 0}>
+                  <MenuSub>
+                    <MenuSubTrigger>Turn</MenuSubTrigger>
+                    <MenuSubPopup>
+                      <MenuRadioGroup
+                        value={panel().Scope === "turn" ? `turn:${panel().TurnCount}` : ""}
+                        onValueChange={(value) => {
+                          close();
+                          chooseScope(value);
+                        }}
+                      >
+                        <For each={turns()}>
+                          {(turn) => (
+                            <MenuRadioItem value={`turn:${turn.TurnCount}`}>
+                              <span class="flex items-center gap-2">
+                                <span>Turn {turn.TurnCount}</span>
+                                <span class="ml-auto text-xs text-muted-foreground tabular-nums">
+                                  {shortTimestamp(turn.CompletedAt, environment.timestampFormat())}
+                                </span>
                               </span>
-                            </span>
-                          </MenuRadioItem>
-                        )}
-                      </For>
-                    </MenuRadioGroup>
-                  </MenuSubPopup>
-                </MenuSub>
+                            </MenuRadioItem>
+                          )}
+                        </For>
+                      </MenuRadioGroup>
+                    </MenuSubPopup>
+                  </MenuSub>
+                </Show>
               </>
             )}
           </Picker>

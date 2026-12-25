@@ -1,6 +1,7 @@
 import { defineEffect, type IEffect, implementation } from "treflex";
 
 import { type IAppearanceMode, isAppearanceMode } from "../colorScheme";
+import type { IDiffDefaultScope } from "../Diff";
 import { clockNow } from "../timestamps";
 
 /** This device's choices. Each field keeps the localStorage key and value shape it always had. */
@@ -23,6 +24,7 @@ export interface IPreferences {
   VoiceDestination: IVoiceDestination;
   /** The Files preview shows a Markdown file rendered rather than as source. */
   RenderMarkdown: boolean;
+  DiffScope: IDiffDefaultScope;
 }
 
 export type IVoiceDestination = "server" | "off" | null;
@@ -84,6 +86,7 @@ const KEYS = {
   VoiceDestination: "reflex-web:voice-destination",
   CompactionDismissed: "reflex-web:compaction-dismissed",
   RenderMarkdown: "t3code.renderMarkdown",
+  DiffScope: "reflex-web:diff-scope",
 } as const;
 
 function readJson(key: string): unknown {
@@ -126,6 +129,9 @@ export function storedAppearanceMode(): IAppearanceMode {
 const voiceDestination = (held: unknown): IVoiceDestination =>
   held === "server" || held === "off" ? held : null;
 
+const diffScope = (held: unknown): IDiffDefaultScope =>
+  held === "unstaged" || held === "latest-turn" ? held : "branch";
+
 export function readPreferences(): IPreferences {
   const usage = readJson(USAGE_KEY) as { metric?: unknown; windowDays?: unknown } | undefined;
   const width = readJson(SIDEBAR_WIDTH_KEY);
@@ -147,6 +153,7 @@ export function readPreferences(): IPreferences {
     },
     VoiceDestination: voiceDestination(readJson(KEYS.VoiceDestination)),
     RenderMarkdown: readJson(KEYS.RenderMarkdown) === true,
+    DiffScope: diffScope(readJson(KEYS.DiffScope)),
   };
 }
 

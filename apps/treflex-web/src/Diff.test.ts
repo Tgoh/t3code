@@ -1,7 +1,13 @@
 import { createTestRuntime, type IEntity, settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
-import { DiffReceiver, followDiffStatus, type IDiffPanel, type IDiffScope } from "./Diff";
+import {
+  DiffReceiver,
+  followDiffStatus,
+  type IDiffPanel,
+  type IDiffScope,
+  repositoryFileTarget,
+} from "./Diff";
 
 interface ITestRoot extends IEntity {
   Panel: IDiffPanel;
@@ -42,6 +48,25 @@ function panel(scope: IDiffScope) {
     );
   return { runtime, asked, status };
 }
+
+describe("a tracked repository's file", () => {
+  it("opens in Files when the repository sits inside the thread's folder, else in the editor", () => {
+    expect(repositoryFileTarget("src/a.ts", "/repo/nested", "/repo")).toEqual({
+      Workspace: "nested/src/a.ts",
+    });
+    expect(repositoryFileTarget("src/a.ts", "/repo", "/repo")).toEqual({ Workspace: "src/a.ts" });
+    expect(repositoryFileTarget("src/a.ts", "G:\\Test\\demo\\inner", "G:\\Test\\demo")).toEqual({
+      Workspace: "inner/src/a.ts",
+    });
+    expect(repositoryFileTarget("src/a.ts", "/other", "/repo")).toEqual({
+      Editor: "/other/src/a.ts",
+    });
+    // A POSIX folder named with a backslash would read as two.
+    expect(repositoryFileTarget("a.ts", "/repo/x\\y", "/repo")).toEqual({
+      Editor: "/repo/x\\y/a.ts",
+    });
+  });
+});
 
 describe("the diff's Git status", () => {
   it("rereads the branch's changes when its status moves, as a commit or checkout outside a turn does", async () => {

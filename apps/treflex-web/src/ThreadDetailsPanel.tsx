@@ -1075,7 +1075,7 @@ const Body = (props: IDetailsProps) => {
               }}
             />
           </Show>
-          <button class={ROW} onClick={() => void session.openDiff("branch", null)}>
+          <button class={ROW} onClick={() => void session.openDiff(null, null)}>
             <FileDiff />
             <span class="flex min-w-0 flex-1 items-baseline gap-1.5">
               <span>Changes</span>

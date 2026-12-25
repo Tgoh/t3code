@@ -192,6 +192,7 @@ import {
   chooseModel,
   chooseRewind,
   closeDetailsPopover,
+  chooseDiffScope,
   closeDiff,
   closeRightPanel,
   openLauncher,
@@ -338,6 +339,7 @@ const storedPreferences: IPreferences = {
   Usage: { Metric: "limits", Days: 30 },
   VoiceDestination: "server",
   RenderMarkdown: false,
+  DiffScope: "branch",
 };
 
 interface IStoredDrafts {
@@ -5230,6 +5232,125 @@ describe("diffs", () => {
     );
     await settled();
     expect(asked).toEqual(["turn 1", "turn 2", "turn 1", "branch", "branch", "branch"]);
+  });
+
+  it("moves a pinned turn that drops out to the latest turn, or to the default scope once none is left", async () => {
+    const asked: string[] = [];
+    const server = await connect(undefined, null, {
+      threadDiff: (effect: IThreadDiff) => {
+        asked.push(`turn ${effect.ToTurnCount}`);
+        return { Diff: `turn ${effect.ToTurnCount}`, Repositories: [] };
+      },
+      branchDiff: () => {
+        asked.push("branch");
+        return { Diff: "", HeadRef: null, BaseRef: null, Truncated: false };
+      },
+    });
+    await server.sendShell({
+      kind: "snapshot",
+      snapshot: {
+        snapshotSequence: 1,
+        projects: [{ id: "project-1", title: "One", workspaceRoot: "/repo" }],
+        threads: [],
+      },
+    } as unknown as IWireShellItem);
+    await server.open();
+    const turns = (count: number, sequence: number) =>
+      snapshotOf(
+        {
+          ...emptyProjection(),
+          runs: Array.from({ length: count }, (_, index) => run(`run-${index + 1}`, index + 1)),
+          checkpoints: Array.from({ length: count }, (_, index) =>
+            checkpoint(index + 1, `run-${index + 1}`),
+          ),
+        } as never,
+        sequence,
+      );
+    await server.sendThread(turns(3, 1));
+    await server.runtime.dispatch(openDiff, server.sessionId(), "turn", 2);
+    await settled();
+    const panel = () => server.session().Panels.Diff;
+    expect(panel()).toMatchObject({ TurnCount: 2, Latest: false });
+
+    await server.sendThread(turns(1, 2));
+    await settled();
+    expect(panel()).toMatchObject({ Scope: "turn", TurnCount: 1, Latest: false, Text: "turn 1" });
+
+    await server.sendThread(turns(0, 3));
+    await settled();
+    expect(panel()).toMatchObject({ Scope: "branch" });
+    expect(asked).toEqual(["turn 2", "turn 1", "branch"]);
+  });
+
+  it("opens on the scope picked last, and on the branch while a latest-turn pick has no turn", async () => {
+    const asked: string[] = [];
+    const server = await connect(undefined, null, {
+      threadDiff: (effect: IThreadDiff) => {
+        asked.push(`turn ${effect.ToTurnCount}`);
+        return { Diff: "", Repositories: [] };
+      },
+      branchDiff: (effect: { Source: string }) => {
+        asked.push(effect.Source);
+        return { Diff: "", HeadRef: null, BaseRef: null, Truncated: false };
+      },
+    });
+    await server.sendShell({
+      kind: "snapshot",
+      snapshot: {
+        snapshotSequence: 1,
+        projects: [{ id: "project-1", title: "One", workspaceRoot: "/repo" }],
+        threads: [],
+      },
+    } as unknown as IWireShellItem);
+    await server.open();
+    await server.sendThread(snapshotOf(emptyProjection(), 1));
+    const panel = () => server.session().Panels.Diff;
+    const reopen = async () => {
+      await server.runtime.dispatch(closeDiff, server.sessionId());
+      await server.runtime.dispatch(openDiff, server.sessionId(), null, null);
+      await settled();
+    };
+
+    await reopen();
+    expect(panel()).toMatchObject({ Scope: "branch" });
+    await server.runtime.dispatch(chooseDiffScope, server.sessionId(), "unstaged");
+    expect(server.environment().Local.Preferences.DiffScope).toBe("unstaged");
+    await reopen();
+    expect(panel()).toMatchObject({ Scope: "unstaged" });
+
+    await server.runtime.dispatch(chooseDiffScope, server.sessionId(), "latest");
+    expect(server.environment().Local.Preferences.DiffScope).toBe("latest-turn");
+    await reopen();
+    expect(panel()).toMatchObject({ Scope: "branch" });
+    await server.runtime.dispatch(openDiff, server.sessionId(), "turn", 1);
+    await reopen();
+    expect(panel()).toMatchObject({ Scope: "branch" });
+
+    await server.sendThread(
+      snapshotOf(
+        {
+          ...emptyProjection(),
+          runs: [run("run-1", 1)],
+          checkpoints: [checkpoint(1, "run-1")],
+        } as never,
+        2,
+      ),
+    );
+    await settled();
+    expect(panel()).toMatchObject({ Scope: "turn", TurnCount: 1, Latest: true });
+    await reopen();
+    expect(panel()).toMatchObject({ Scope: "turn", TurnCount: 1, Latest: true });
+    expect(asked).toEqual([
+      "branch-range",
+      "working-tree",
+      "working-tree",
+      "branch-range",
+      "branch-range",
+      "turn 1",
+      "branch-range",
+      "turn 1",
+      "turn 1",
+    ]);
   });
 
   it("shows a failed fetch and an empty turn", async () => {

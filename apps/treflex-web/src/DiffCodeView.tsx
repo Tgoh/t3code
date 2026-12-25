@@ -4,6 +4,7 @@ import { createEffect, createSignal, onCleanup, untrack } from "solid-js";
 import { THEME_NAMES } from "./codeHighlighter";
 import { DIFF_VIEW_UNSAFE_CSS, fileDiffPath, fnv1a32, type IFileDiffEntry } from "./diffRendering";
 import { acquireDiffWorkers, followScheme } from "./diffWorkers";
+import { createFileJump } from "./fileJump";
 import { buttonVariants } from "./ui/Button";
 
 // Follows StyledDiffCodeView and AnnotatableCodeView in apps/web/src/components/diffs, and the
@@ -15,6 +16,8 @@ export interface IShownFile {
   Entry: IFileDiffEntry;
   Collapsed: boolean;
 }
+
+const CANCELS_JUMP = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
 
 const COLLAPSE_BUTTON = buttonVariants({ variant: "ghost", size: "icon-micro", class: "-ms-0.5" });
 const CHEVRON = { right: "m9 18 6-6-6-6", down: "m6 9 6 6 6-6" };
@@ -137,13 +140,11 @@ export default function DiffCodeView(props: {
     if ("Open" in action) props.onOpen(action.Open);
     else props.onToggle(action.Toggle);
   };
-  // Scrolls once per file asked for, so a later render doesn't pull the reader back to it.
-  let revealed: string | null = null;
-  const reveal = (key: string | null) => {
-    if (key === null || key === revealed || view.getItem(key) === undefined) return;
-    revealed = key;
-    view.scrollTo({ type: "item", id: key, align: "start" });
-  };
+  const jump = createFileJump(
+    (key) => view.getItem(key) !== undefined,
+    (key) => view.scrollTo({ type: "item", id: key, align: "start" }),
+  );
+  const reveal = (key: string | null) => jump.request(key);
   const [host, setHost] = createSignal<HTMLDivElement>();
   createEffect(host, (element) => {
     if (element === undefined) return;
@@ -152,7 +153,13 @@ export default function DiffCodeView(props: {
     view.render(true);
     reveal(untrack(() => props.reveal));
     element.addEventListener("click", onClick, true);
-    return () => element.removeEventListener("click", onClick, true);
+    const cancel = () => jump.cancel();
+    for (const type of CANCELS_JUMP)
+      element.addEventListener(type, cancel, { capture: true, passive: true });
+    return () => {
+      element.removeEventListener("click", onClick, true);
+      for (const type of CANCELS_JUMP) element.removeEventListener(type, cancel, true);
+    };
   });
   createEffect(
     () => props.reveal,

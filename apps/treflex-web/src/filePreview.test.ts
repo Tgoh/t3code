@@ -105,6 +105,13 @@ describe("a diff's file in the workspace", () => {
     [{ filePath: "../x.ts", workspaceRoot: "/repo", repositoryRoot: "/repo" }, null],
     [{ filePath: "src\\..\\x.ts", workspaceRoot: "C:\\repo", repositoryRoot: "C:\\repo" }, null],
     [{ filePath: "App\\a.ts", workspaceRoot: "C:\\repo\\app", repositoryRoot: "C:\\repo" }, "a.ts"],
+    // Under a POSIX root `a:` is part of a file name; under a Windows one it's a drive.
+    [{ filePath: "a:b/c.ts", workspaceRoot: "/repo", repositoryRoot: "/repo" }, "a:b/c.ts"],
+    [{ filePath: "a:b/c.ts", workspaceRoot: "C:\\repo", repositoryRoot: "C:\\repo" }, null],
+    [
+      { filePath: "app /src/a.ts", workspaceRoot: "/repo/app ", repositoryRoot: "/repo" },
+      "src/a.ts",
+    ],
   ])("places %o at %s", (input, expected) => {
     expect(diffPathForWorkspace(input)).toBe(expected);
   });

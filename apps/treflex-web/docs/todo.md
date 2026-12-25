@@ -184,20 +184,9 @@ Medium. Touches `modelOptions.ts`, `newThreadDefaults.ts`, `ThreadSession.ts` (`
   - a done toast stays tracked after its snapshot goes, and Open project silences the project.
 - **Adding a folder keeps the current thread** (`CommandPalette.tsx` `captureProjectOpen`, `openAddedProject`; row `Environment.ts` `addFolder`): opens the project's thread only if the user hasn't moved meanwhile, and only for the latest add.
 
-### Git and diffs
-
-Medium. Touches `GitWork.ts`, `ThreadDetailsPanel.tsx` (the commit dialog's state), `ThreadSession.ts` (diff), `ThreadDetails.ts`, `DiffPanel.tsx`, `DiffCodeView.tsx`, `filePreview.ts` (`resolveDiffPathForWorkspace`).
-
-- **Discarded turn leaves the panel** (`apps/web/src/diffPanelStore.ts` `selectTurn`; row `ThreadSession.ts` `openDiff`): a pinned turn that drops out moves to the latest turn, or the default scope.
-- **Last-picked scope** (`diffPanelStore.ts` `defaultScope`; row `ThreadSession.ts` `diffSettings`): the diff opens on the scope picked last, device-wide. A latest-turn default falls back to branch while there are no turns.
-- **No turn entries before a turn completes** (`DiffPanel.tsx`; row `DiffPanel.tsx`): hides "Latest turn" and the empty Turn submenu.
-- **Nested repository files preview** (`DiffPanel.tsx` `repositoryFileTarget`; row `DiffPanel.tsx` `openFile`): a selected repository's file inside the thread folder opens in Files, not the editor.
-- **`resolveDiffPathForWorkspace`** (`apps/web/src/diffFileActions.ts`; row `filePreview.ts`): accepts a drive-like relative name under a POSIX root and a folder ending in a space.
-- **Scrolling cancels a file jump** (`apps/web/src/components/diffs/StyledDiffCodeView.tsx`; row `DiffCodeView.tsx`): scrolling while patches load stops the pending jump.
-
 ### File preview
 
-Medium. Touches `FilePreviewPanel.tsx`, `FilePanel.ts`, `FileCodeView.tsx`, `filePreview.ts`, `DiffCodeView.tsx` (long-line notes), `Infrastructure/commandsImpl.ts` (`assetTextImpl`), `ThreadSession.ts` (`openFile`). After Git and diffs if both touch `filePreview.ts` at once.
+Medium. Touches `FilePreviewPanel.tsx`, `FilePanel.ts`, `FileCodeView.tsx`, `filePreview.ts`, `DiffCodeView.tsx` (long-line notes), `Infrastructure/commandsImpl.ts` (`assetTextImpl`), `ThreadSession.ts` (`openFile`).
 
 - **Unknown attachment types** (`@t3tools/shared/filePreview` `filePreviewKind`, `AttachmentFilePreview.tsx`; row `FilePanel.ts`): show a no-preview message, not an error with Retry. A live regression: the shared kind now says "text".
 - **Attachment text retries** (`AttachmentFilePreview.tsx`; row `Infrastructure/commandsImpl.ts` `assetTextImpl`): a dropped download retries once.
