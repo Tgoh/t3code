@@ -315,7 +315,9 @@ export const Sidebar = Shell.provider(() => {
 
   const [query, setQuery] = createSignal("");
   const searching = () => query().trim().length > 0;
-  const messageSearch = useMessageSearch(query);
+  const messageSearch = useMessageSearch(query, () => [...scope()]);
+  // The server limits message matches to the filter's projects, so a new filter needs new matches.
+  const searchAgain = () => messageSearch.search(query());
   const projectTitleOf = (projectId: string) => shell.state.Projects[projectId]?.title ?? null;
   let shownMessages: ShownOrder | null = null;
   const messageOrder = createMemo((): ShownOrder | null => {
@@ -483,7 +485,7 @@ export const Sidebar = Shell.provider(() => {
                 closeOnClick
                 onClick={() => {
                   clearPicked();
-                  void environment.toggleProjectScope(null);
+                  void environment.toggleProjectScope(null).then(searchAgain);
                 }}
               >
                 All projects
@@ -501,7 +503,7 @@ export const Sidebar = Shell.provider(() => {
                     checked={scope().has(project.id)}
                     onClick={() => {
                       clearPicked();
-                      void environment.toggleProjectScope(project.id);
+                      void environment.toggleProjectScope(project.id).then(searchAgain);
                     }}
                   >
                     {project.title}

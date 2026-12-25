@@ -291,6 +291,7 @@ interface ISearchThreadsEffect extends IEffect {
   Type: "searchThreads";
   EnvironmentId: string;
   Query: string;
+  ProjectIds?: string[];
 }
 
 export const searchThreadsEffect = defineEffect<

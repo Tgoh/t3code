@@ -442,6 +442,9 @@ export const searchThreadsImpl = implementation(searchThreadsEffect, async (inpu
     input.EnvironmentId,
     request(ORCHESTRATION_V2_WS_METHODS.searchThreads, {
       query: input.Query.trim().slice(0, THREAD_SEARCH_QUERY_MAX_LENGTH).trim(),
+      ...(input.ProjectIds === undefined
+        ? {}
+        : { projectIds: input.ProjectIds.map((id) => ProjectId.make(id)) }),
     }),
     action?.signal,
   );
