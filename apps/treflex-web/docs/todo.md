@@ -126,38 +126,9 @@ Medium. Touches `attachmentIntake.ts`, `Infrastructure/composerFiles.ts`, `Infra
 - **Composer editable while dictating** (`voiceInputSession.ts`, `useEnvironmentSpeechInput.ts`, `packages/client-runtime/src/voice-input/controller.ts`; row `Dictation.ts`): typing stays allowed, and the transcript lands relative to the live draft.
 - **Download error reason** (`voice-input/environment.ts` `speechModelDownloadErrorDetail`, `isSpeechModelBusyError`; row `VoiceModels.ts`): shows the server's detail; check whether `serverError(…).message` already does.
 
-### Keybindings and commands
-
-Medium. Touches `keybindings.ts`, `index.tsx`, `App.tsx` (`runCommand`, `resolve`), `CommandPalette.tsx`, `paletteRanking.ts`, `keybindingRows.ts`, `SettingsView.tsx` (Keybindings page), `keybindingsWarning.ts`, `Environment.ts` (`Server/Config` receiver).
-
-- **Shortcut matcher** (`apps/web/src/keybindings.ts` `resolveShortcutCommand`, `matchShortcutCommand`, `packages/shared/src/keyboardLayout.ts` `trackKeyboardLayout`, `getKeyboardLayoutMap`; row `keybindings.ts`):
-  - exact keys match before the dotted-I fallback;
-  - the live layout map feeds the matcher, which needs `trackKeyboardLayout` started in `index.tsx`;
-  - candidates rank by typed symbol, then shifted bracket, then rule index, so Ctrl+Shift+[ on JIS goes back.
-
-  `TerminalPanel.tsx` `passKey` gets the same fixes.
-
-- **Adjacent thread wrap** (`apps/web/src/components/Sidebar.logic.ts` `resolveAdjacentThreadId`; row `keybindings.ts` `adjacentThread`): wraps at both ends, and a thread not in the list starts from the first or last row.
-- **`chat.new` in the filtered project** (`apps/web/src/shortcuts/chatRouteCommands.ts` `resolveScopedNewThreadProjectRef`; row `App.tsx` shortcut dispatch): with the sidebar filtered to one project, the shortcut starts a thread there instead of opening the picker.
-- **Context flags** (`chatRouteCommands.ts` `draftThreadRoute`, `rightPanelOpen`; row `App.tsx` shortcut dispatch): user rules can match them.
-- **Settle and pin ignore key repeat** (`apps/web/src/components/chat/useThreadLifecycle.tsx` `thread.settle`, `thread.pin`; row `Environment.ts` `toggleSettleOpenThread`).
-- **Labels from rule context** (`keybindings.ts` `shortcutContextForCommand`; row `keybindings.ts`): a command bound only under a focus context still gets a label.
-- **Palette Escape steps back** (`apps/web/src/components/CommandPalette.tsx` `submenuEscapeRef`, `escapeLabel`; row `CommandPalette.tsx`): Escape in a submenu returns to its parent, and the footer reads "Back".
-- **Palette Backspace guard** (`CommandPalette.tsx` `onKeyDown`; row `CommandPalette.tsx`): a held or modified Backspace doesn't leave the submenu.
-- **Palette match ranking** (`apps/web/src/components/CommandPalette.logic.ts` `filterCommandPaletteGroups`, `CommandPaletteThreadItems.tsx` `canLead`, `leadFor`; row `paletteRanking.ts`):
-  - exact-phrase message matches get an "In messages" group between whole-name and weaker matches;
-  - whole-name matches get their own groups, which secondary rows such as the open thread never join;
-  - the thread limit grows by the secondary rows and phrase matches;
-  - the leading message match sits above project-only matches.
-- **Keybindings page rows** (`apps/web/src/components/settings/KeybindingsSettings.logic.ts` `KEYBINDING_GROUPS`, `COMMAND_LABELS`, `keybindings.ts` `formatShortcutKeyParts`; row `keybindingRows.ts`):
-  - Back and Forward group under Navigation;
-  - stock's labels for the newer commands;
-  - pills from `formatShortcutKeyParts`, so `mod++` draws, keys read Esc and Up, and modifiers match the platform.
-- **Keybindings warning at startup** (`apps/web/src/components/KeybindingsUpdateToast.logic.ts`; row `keybindingsWarning.ts`): a file already invalid at connect warns once per distinct problem from the snapshot, and a snapshot never toasts success.
-
 ### Styles
 
-Small. Touches `App.tsx`, `Sidebar.tsx` (`SidebarToggle`, `SidebarHeaderButton`), `ui/PageHeader.tsx`, `SidebarRail.tsx`, `CommandPaletteContent.tsx`, `CommandPalette.tsx` (`PaletteRow`), `styles.css`. After Keybindings and commands, which edits the same files.
+Small. Touches `App.tsx`, `Sidebar.tsx` (`SidebarToggle`, `SidebarHeaderButton`), `ui/PageHeader.tsx`, `SidebarRail.tsx`, `CommandPaletteContent.tsx`, `CommandPalette.tsx` (`PaletteRow`), `styles.css`.
 
 - **Redundant titlebar token** (`apps/web/src/index.css`; row `App.tsx`): drop `max-sm:[--workspace-titlebar-control-size:--spacing(8)]`, which `styles.css` already sets.
 - **Sidebar toggle position** (`apps/web/src/components/AppSidebarLayout.tsx` `SidebarControl`, `--workspace-controls-left-inset` in `index.css`; row `sidebarWidth.ts`, `SidebarRail.tsx`, `App.tsx` sidebar width): both the sidebar's toggle and the collapsed page header's sit at `--workspace-controls-left`, centred on the icon column, without stock's dropped `ml-px`.
