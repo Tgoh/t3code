@@ -9,6 +9,7 @@ import "@fontsource-variable/inter";
 import "./index.css";
 
 import { App } from "./App";
+import { installDevHook } from "./devHook";
 import { openExternalLinksInSafari } from "./externalLinks";
 import { addressHistory, addressImpl, writeAddressImpl } from "./Infrastructure/address";
 import { chooseNotificationModeImpl, threadNotifier } from "./Infrastructure/notifications";
@@ -122,6 +123,7 @@ runtime.on("failure", (failure) =>
   console.error(`[treflex-web] ${failure.label} failed:`, failure.error),
 );
 provideMinute(runtime);
+if (import.meta.env.DEV) installDevHook(runtime);
 runtime.registerImplementation(environmentInfoImpl);
 runtime.registerImplementation(threadHistoryPageImpl);
 runtime.registerImplementation(startTurnImpl);
