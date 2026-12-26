@@ -172,7 +172,7 @@ These mirror `apps/web/src/components/ui`, with stock's variants, sizes and clas
 
 ## Running it
 
-Run everything from the repo root with `./dev-stack.ps1`. It starts the server on 13773 without its file watcher, because a watcher restart interrupts running turns, plus this client on 5734 and the stock UI on 5733, as hidden processes that outlive the terminal. `-Status` shows what's up and `-Stop` stops what it started. State and logs are in `t3code-dev-home` beside the repo. It runs under PowerShell 7 or Windows PowerShell 5.1.
+Run everything from the repo root with `./dev-stack.ps1`. It starts the server on 13773 without its file watcher, because a watcher restart interrupts running turns, plus this client on 5734, as hidden processes that outlive the terminal. `-Status` shows what's up and `-Stop` stops what it started. State and logs are in `t3code-dev-home` beside the repo. It runs under PowerShell 7 or Windows PowerShell 5.1.
 
 This client runs as a production build served by `vp preview`, not the dev server: a cold start on a phone takes about a dozen requests instead of hundreds. It has no HMR, so a change reaches it only through `./dev-stack.ps1 -Restart -Only treflex`, which runs `scripts/driver-build.ps1` to build into `t3code-dev-home\dev-stack\treflex-next` and swaps that into `apps/treflex-web/dist` only when the build succeeds. A failed build exits 1 and leaves the running client and `dist` alone; its output is in `dev-stack\treflex-build.log`.
 
@@ -182,7 +182,7 @@ The server looks for a built web client in `apps/web/dist` once, at startup, and
 
 Tailscale Serve exposes each at its local port number on the machine's tailnet address: this client at `:5734`, and that built stock client, which the server serves, at `:13773`. The stock one is Tam's fallback when this client is broken, since no change here can break it; don't remove it or rebuild `apps/web/dist` from a broken checkout.
 
-The session cookie isn't tied to a port, so a browser paired on 5733 is already paired on 5734. Otherwise open `localhost:5734/#token=…` with a token from `node apps/server/src/bin.ts pair`.
+The session cookie isn't tied to a port, so a browser paired on 13773 is already paired on 5734. Otherwise open `localhost:5734/#token=…` with a token from `node apps/server/src/bin.ts pair`.
 
 From `apps/treflex-web`, `vp run test` runs the headless suite and `vp run bench` prints the benchmark against `applyOrchestrationV2ProjectionEvent`, on a generated long thread. A new resource that follows a server stream gets a row in `CASES` in `src/Infrastructure/sessionSwap.test.ts`, which checks that it moves onto the session a reconnect opens. A component test is a `*.test.tsx`, which runs in jsdom and mocks the entity features its component uses, as `Markdown.test.tsx` does. `bench/stream` measures this client against stock in Chrome while a turn streams; its results are in [docs/benchmarks.md](./docs/benchmarks.md). [`bench/wire`](./bench/wire/README.md) checks the tree's codec against a running server's real data.
 

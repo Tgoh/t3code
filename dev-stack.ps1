@@ -4,7 +4,7 @@
 #   ./dev-stack.ps1 -Status   show what's running
 #   ./dev-stack.ps1 -Stop     stop what this script started
 #   ./dev-stack.ps1 -Restart  stop, then start
-#   ./dev-stack.ps1 -Restart -Only treflex   restart one service (server, treflex or stock)
+#   ./dev-stack.ps1 -Restart -Only treflex   restart one service (server or treflex)
 #   ./dev-stack.ps1 -Pair     print a one-time pairing link for a browser to sign in to the server
 #
 # A service's optional hooks run before it is stopped (Prepare), between stop and start (Install), and
@@ -22,7 +22,7 @@ param(
   [switch]$Stop,
   [switch]$Restart,
   [switch]$Pair,
-  [ValidateSet("server", "treflex", "stock")]
+  [ValidateSet("server", "treflex")]
   [string]$Only,
   [switch]$Pause,
   [switch]$Detached
@@ -55,13 +55,6 @@ $services = @(
     Prepare = { & $driverBuild -Build -StateDir $stateDir }
     Install = { & $driverBuild -Install -StateDir $stateDir }
     Verify = { & $driverBuild -Verify -Port 5734 }
-  },
-  @{
-    Name = "stock"
-    Port = 5733
-    File = $vp
-    Arguments = @("run", "dev:web")
-    Directory = $root
   }
 )
 if ($Only) { $services = @($services | Where-Object { $_.Name -eq $Only }) }

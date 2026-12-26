@@ -4,7 +4,7 @@ Compares this client's shared components (`src/ui/`) with stock's `components/ui
 
 ## Running it
 
-1. Stock web on 5733, the dev server `dev-stack.ps1` starts. It has to be the dev server: the confirm dialog view imports stock's `src/confirmDialog.ts`.
+1. Stock's dev server on 5733, from the main checkout's root: `vp run dev:web`. Stop it when you're done. The built copy on 13773 won't do: the confirm dialog view imports stock's `src/confirmDialog.ts`.
 2. A treflex client on 5735, from your worktree's `apps/treflex-web`: `$env:TREFLEX_WEB_PORT = 5735; vp run dev`.
 3. From `apps/treflex-web`: `vp run drift`. It exits 1 when anything is flagged.
 
