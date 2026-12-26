@@ -175,7 +175,7 @@ import {
   openStatus,
   refreshStatus,
 } from "./ThreadDetails";
-import { checkout, threadShown } from "./checkout";
+import { checkout, shownPlace, threadShown } from "./checkout";
 import {
   type IThreadError,
   shownThreadError,
@@ -1674,12 +1674,6 @@ function* threadTitle(draft: IThreadSession): SelectorGenerator<string | null> {
   );
 }
 
-/** What's on screen, as one comparable value. */
-function* shownPlace(draft: IThreadSession): SelectorGenerator<string> {
-  const selection = yield* getData(draft, "Selection");
-  return JSON.stringify([selection?.SelectedThreadId ?? null, selection?.View ?? null]);
-}
-
 // Follows onForkFromRun in apps/web/src/components/chat/useTimelineRewind.ts. Selecting a thread
 // opens its stream without its shell row, so this doesn't wait for the row as stock does.
 export const forkFromRun = action(
@@ -1728,6 +1722,7 @@ export const mergeBack = action(
   function* mergeBack(draft: IThreadSession, targetThreadId: string): OpenGenerator {
     const runId = yield* select(mergeBackRunId, draft);
     if (runId === null) return;
+    const shownBefore = yield* select(shownPlace, draft);
     const environmentId = draft.EnvironmentId;
     const sourceThreadId = draft.ThreadId;
     try {
@@ -1750,6 +1745,7 @@ export const mergeBack = action(
       });
       return;
     }
+    if ((yield* select(shownPlace, draft)) !== shownBefore) return;
     yield* publishToNearest(draft, "Thread/MergedBack", { ThreadId: targetThreadId });
   },
   { whileRunning: "ignore" },

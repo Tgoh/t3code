@@ -2380,6 +2380,50 @@ describe("the sidebar", () => {
     ]);
   });
 
+  it("settling, archiving, deleting or snoozing the thread under a page stays on the page", async () => {
+    const server = await connect();
+    const at = "2026-01-01T00:00:00.000Z";
+    await server.sendShell({
+      kind: "snapshot",
+      snapshot: {
+        snapshotSequence: 1,
+        projects: [{ id: "a", title: "Alpha", workspaceRoot: "/a" }],
+        threads: [
+          row("a1", "a", "2026-01-04T00:00:00.000Z"),
+          row("a2", "a", "2026-01-03T00:00:00.000Z"),
+          row("a3", "a", at),
+        ],
+        archivedThreads: [],
+      },
+    } as unknown as IWireShellItem);
+    const envId = server.envId();
+    const local = () => server.environment().Local;
+    const page = { Kind: "usage" } as const;
+    await server.runtime.dispatch(selectThread, envId, "a1");
+    await server.runtime.dispatch(openView, envId, page);
+    const entries = server.address.history.entries.length;
+    server.device.Opened.length = 0;
+
+    await server.runtime.dispatch(threadCommand, envId, "a1", { Kind: "snooze", Until: at });
+    expect(local()).toMatchObject({ View: page, SelectedThreadId: "a1" });
+
+    await server.runtime.dispatch(settleThread, envId, "a1");
+    expect(local()).toMatchObject({ View: page, SelectedThreadId: "a2" });
+    expect(server.address).toMatchObject({ view: page, thread: "a2" });
+
+    await server.runtime.dispatch(archiveThread, envId, "a2");
+    expect(local().View).toEqual(page);
+    expect(local().ThreadSessions[local().SelectedThreadId!]?.NewThreadProjectId).toBe("a");
+    expect(server.address).toMatchObject({ view: page, newThreadIn: "a" });
+    expect(server.address.history.entries).toHaveLength(entries);
+    expect(server.device.Opened).toEqual([]);
+
+    await server.runtime.dispatch(selectThread, envId, "a3");
+    await server.runtime.dispatch(openView, envId, page);
+    await server.runtime.dispatch(threadCommand, envId, "a3", { Kind: "delete" });
+    expect(local()).toMatchObject({ View: page, SelectedThreadId: null });
+  });
+
   it("regenerates titles under their own request ids, and toasts once the rows report them all", async () => {
     const sent: { ThreadId: string; CommandId: string; Command: IThreadCommand }[] = [];
     let refusal: string | null = null;
@@ -5108,6 +5152,38 @@ describe("writing to the server", () => {
       "destination exists",
     );
     expect(draftProjectOf(server)).toBe(clones[0]!.ProjectId);
+  });
+
+  it("a clone or a new project finishing after the person moved leaves them where they are", async () => {
+    let finish!: () => void;
+    const slow = <T>(value: T) => new Promise<T>((resolve) => (finish = () => resolve(value)));
+    const server = await connect(undefined, null, {
+      startClone: () => slow(null),
+      newProject: () => slow({ ProjectId: "p-made", WorkspaceRoot: "/made", CommitError: null }),
+    });
+    const envId = server.envId();
+    const starts = [
+      () =>
+        server.runtime.dispatch(
+          cloneProject,
+          envId,
+          "https://github.com/pingdotgg/t3code.git",
+          "/code/t3code",
+        ),
+      () => server.runtime.dispatch(newProject, envId, "Made"),
+    ];
+    for (const start of starts) {
+      await server.runtime.dispatch(selectThread, envId, "a");
+      const running = start();
+      await settled();
+      await server.runtime.dispatch(openView, envId, { Kind: "usage" });
+      finish();
+      await running;
+      expect(server.environment().Local).toMatchObject({
+        SelectedThreadId: "a",
+        View: { Kind: "usage" },
+      });
+    }
   });
 
   it("cancelling a second clone is sent while the first's cancel is out", async () => {
@@ -8370,6 +8446,27 @@ describe("rewinding and forking", () => {
     });
     expect(server.takeToasts()).toEqual([]);
     expect(server.environment().Local.SelectedThreadId).toBe("parent-1");
+  });
+
+  it("a merge back finishing after the person moved leaves them where they are", async () => {
+    let reply!: () => void;
+    const { server } = await rewindServer(undefined, {
+      mergeBack: () => new Promise<void>((resolve) => (reply = resolve)),
+    });
+    const moves = [
+      () => server.runtime.dispatch(openView, server.envId(), { Kind: "usage" }),
+      () => server.runtime.dispatch(selectThread, server.envId(), "elsewhere"),
+    ];
+    for (const move of moves) {
+      const merging = server.runtime.dispatch(mergeBack, server.sessionId(), "parent-1");
+      await settled();
+      await move();
+      const { SelectedThreadId, View } = copy(server.environment().Local);
+      reply();
+      await merging;
+      await settled();
+      expect(server.environment().Local).toMatchObject({ SelectedThreadId, View });
+    }
   });
 });
 

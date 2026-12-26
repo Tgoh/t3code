@@ -262,7 +262,11 @@ const EnvironmentViewBody = () => {
         renameThread();
         return true;
       case "thread.settle":
-        if (environmentState().Local.SelectedThreadId === null) return false;
+        if (
+          environmentState().Local.SelectedThreadId === null ||
+          environmentState().Local.View !== null
+        )
+          return false;
         void dispatch(toggleSettleOpenThread, environment);
         return true;
       case "thread.pin": {

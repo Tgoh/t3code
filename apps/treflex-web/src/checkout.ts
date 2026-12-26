@@ -31,6 +31,12 @@ export function* checkout(draft: IThreadPart): SelectorGenerator<ICheckout | nul
   };
 }
 
+/** Where the person is, the page over the thread included. Work that finishes later moves them only if it's unchanged. */
+export function* shownPlace(draft: Entity<any>): SelectorGenerator<string> {
+  const selection = yield* getData(draft, "Selection");
+  return JSON.stringify([selection?.SelectedThreadId ?? null, selection?.View ?? null]);
+}
+
 export function* threadShown(draft: IThreadPart): SelectorGenerator<boolean> {
   const selection = yield* getData(draft, "Selection");
   return selection?.SelectedThreadId === draft.ThreadId && selection.View === null;

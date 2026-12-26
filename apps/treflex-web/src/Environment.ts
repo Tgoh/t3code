@@ -106,6 +106,7 @@ import {
   syncAddress,
   usageScanOf,
 } from "./Settings";
+import { shownPlace } from "./checkout";
 import { compactionDismissalKey, dismissedIn } from "./compaction";
 import {
   dropDictation,
@@ -625,9 +626,13 @@ export const selectThread = action(function* selectThread(
 });
 
 function* showThread(draft: IEnvironment, threadId: string): ActionGenerator {
+  yield* resource(draft, "Notify/Device").opened(threadId);
+  yield* placeThread(draft, threadId);
+}
+
+function* placeThread(draft: IEnvironment, threadId: string): ActionGenerator {
   const previous = draft.Local.SelectedThreadId;
   draft.Local.SelectedThreadId = threadId;
-  yield* resource(draft, "Notify/Device").opened(threadId);
   if (previous !== null) yield* leaveThread(draft, previous, previous !== sideOfSelected(draft));
   if (draft.Local.ThreadSessions[threadId]?.NewThreadProjectId != null) return;
   yield* openThread(draft, threadId);
@@ -833,10 +838,19 @@ export const settleThreads = action(function* settleThreads(
     const next = advance.Candidates.find(
       (id) => draft.Replica.Shell.Threads[id] !== undefined && !Parked.includes(id),
     );
-    if (next !== undefined) yield* selectThread(draft, next);
-    else yield* newThread(draft, advance.ProjectId);
+    yield* moveOn(draft, next ?? (yield* newThreadSession(draft, advance.ProjectId, true)));
   }
 });
+
+/** Replaces a thread that left the active list. A page over it stays, and only what it covers changes. */
+function* moveOn(draft: IEnvironment, threadId: string): ActionGenerator {
+  if (draft.Local.View === null) {
+    yield* selectThread(draft, threadId);
+    return;
+  }
+  yield* placeThread(draft, threadId);
+  yield* syncAddress(draft, false);
+}
 
 /** Fixed before the settle; the move picks among them after it, as others may have parked some. */
 function* candidatesAfterSettling(
@@ -867,7 +881,7 @@ export const archiveThread = action(function* archiveThread(
   const wasOpen = draft.Local.SelectedThreadId === threadId;
   if (!(yield* threadCommand(draft, threadId, { Kind: "archive" }))) return;
   if (wasOpen && projectId !== undefined && draft.Local.SelectedThreadId === threadId)
-    yield* newThread(draft, projectId);
+    yield* moveOn(draft, yield* newThreadSession(draft, projectId, true));
 });
 
 // Follows the regenerate-title actions in apps/web/src/components/Sidebar.tsx and
@@ -1083,8 +1097,7 @@ export const addFolder = action(
     const created = existing === undefined;
     const archived = existing?.archivedAt != null;
     const projectId = existing?.id ?? (yield* generateGuid());
-    const place = () => JSON.stringify([draft.Local.SelectedThreadId, draft.Local.View ?? null]);
-    const before = place();
+    const shownBefore = yield* select(shownPlace, draft);
     try {
       if (created) {
         yield* sendProjectCommand(environmentId, projectId, {
@@ -1103,7 +1116,7 @@ export const addFolder = action(
       return "This project was removed while it was being added.";
     }
     // Follows captureProjectOpen in apps/web/src/components/CommandPalette.tsx.
-    if (place() !== before) return null;
+    if ((yield* select(shownPlace, draft)) !== shownBefore) return null;
     const latest =
       project === undefined || created
         ? null
@@ -1129,6 +1142,7 @@ export const cloneProject = action(
   ): OpenGenerator<string | null> {
     const environmentId = draft.EnvironmentId;
     const projectId = yield* generateGuid();
+    const shownBefore = yield* select(shownPlace, draft);
     const refusal = yield* open(
       startCloneEffect({
         EnvironmentId: environmentId,
@@ -1139,7 +1153,7 @@ export const cloneProject = action(
       }),
     );
     if (refusal !== null) return refusal;
-    yield* newThread(draft, projectId);
+    if ((yield* select(shownPlace, draft)) === shownBefore) yield* newThread(draft, projectId);
     return null;
   },
   { whileRunning: "ignore", redactArgs: true },
@@ -1152,13 +1166,15 @@ export const newProject = action(
     name: string,
   ): OpenGenerator<{ Error: string } | INewProject> {
     const environmentId = draft.EnvironmentId;
+    const shownBefore = yield* select(shownPlace, draft);
     let created: INewProject;
     try {
       created = yield* open(newProjectEffect({ EnvironmentId: environmentId, Name: name }));
     } catch (error) {
       return { Error: serverError(error).message };
     }
-    yield* newThread(draft, created.ProjectId);
+    if ((yield* select(shownPlace, draft)) === shownBefore)
+      yield* newThread(draft, created.ProjectId);
     return created;
   },
   { whileRunning: "ignore" },
