@@ -25,7 +25,7 @@ interface ICommand {
 }
 
 function rig(
-  catalog: () => IVoiceModel[],
+  catalog: () => IVoiceModel[] | Promise<IVoiceModel[]>,
   command: (
     effect: ICommand,
   ) => IVoiceModel[] | IVoiceModelCommandResult | Promise<IVoiceModel[]> = () => [],
@@ -124,6 +124,48 @@ describe("voice models", () => {
     await voice.runtime.dispatch(downloadModel, voice.runtime.state, "base");
     expect(voice.commands).toEqual([{ Command: "download", ModelId: "base" }]);
     expect(voice.runtime.state.Models).toEqual([model("base", "installed")]);
+  });
+
+  const lateLists = (command: (effect: ICommand) => IVoiceModel[] | Promise<IVoiceModel[]>) => {
+    const lists: Array<(models: IVoiceModel[]) => void> = [];
+    const voice = rig(() => new Promise<IVoiceModel[]>((resolve) => lists.push(resolve)), command);
+    return { voice, lists };
+  };
+
+  it("keeps the pick when a list asked for before it lands after it", async () => {
+    const picked = [model("base", "installed"), model("small", "installed", true)];
+    const { voice, lists } = lateLists(() => picked);
+    void voice.runtime.dispatch(loadModels, voice.runtime.state);
+    await settled();
+    await voice.runtime.dispatch(selectModel, voice.runtime.state, "small");
+    lists[0]!([model("base", "installed", true), model("small", "installed")]);
+    await settled();
+    expect(voice.runtime.state.Models).toEqual(picked);
+    lists[1]?.(picked);
+    await settled();
+    expect(voice.runtime.state.Models).toEqual(picked);
+    expect(voice.toasts).toEqual([]);
+  });
+
+  it("keeps a downloaded model in use when a poll asked for before that lands after it", async () => {
+    let finish!: (models: IVoiceModel[]) => void;
+    const { voice, lists } = lateLists((effect) =>
+      effect.Command === "download"
+        ? new Promise<IVoiceModel[]>((resolve) => {
+            finish = resolve;
+          })
+        : [model("base", "installed", true)],
+    );
+    const downloading = voice.runtime.dispatch(downloadModel, voice.runtime.state, "base");
+    await settled();
+    const ticking = voice.tick();
+    await settled();
+    finish([model("base", "installed")]);
+    await downloading;
+    lists[0]!([model("base", "installed")]);
+    await ticking;
+    await settled();
+    expect(voice.runtime.state.Models).toEqual([model("base", "installed", true)]);
   });
 
   it("shows a server's refusal, and sends a bug to the failure route", async () => {

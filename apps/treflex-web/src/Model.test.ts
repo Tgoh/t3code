@@ -8486,6 +8486,46 @@ describe("dictation", () => {
     expect(methods()).toEqual(["start"]);
   });
 
+  it("keeps a pick made while a start's older model list is still on its way", async () => {
+    const lists: Array<(models: object[]) => void> = [];
+    const { server, methods, voice, voiceId } = await dictating(READY, {
+      voiceModels: () => new Promise((resolve) => lists.push(resolve)),
+      voiceModelCommand: () => ({ Models: IN_USE, Cancelled: false }),
+    });
+    const starting = server.runtime.dispatch(startDictation, server.envId(), THREAD_ID, EMPTY);
+    await settled();
+    await server.runtime.dispatch(selectModel, voiceId(), "parakeet");
+    lists[0]!([voiceModel("parakeet", "installed")]);
+    await starting;
+    await settled();
+    expect(voice().Models).toEqual(IN_USE);
+    expect(methods()).toEqual(["start"]);
+  });
+
+  it("records the last start's draft when an earlier one was cancelled before it answered", async () => {
+    const answers: Array<() => void> = [];
+    const { server, calls, voiceId } = await dictating(READY, {
+      voiceStatus: () => new Promise((resolve) => answers.push(() => resolve(READY))),
+    });
+    const start = (text: string) =>
+      server.runtime.dispatch(startDictation, server.envId(), THREAD_ID, {
+        Text: text,
+        Start: 0,
+        End: 0,
+      });
+    const first = start("old");
+    await settled();
+    await server.runtime.dispatch(cancelDictation, voiceId());
+    const second = start("new");
+    await settled();
+    answers[0]!();
+    await first;
+    answers[1]!();
+    await second;
+    const started = calls.filter((call) => call.Method === "start");
+    expect(started).toMatchObject([{ Args: [{ Draft: { Text: "new" } }] }]);
+  });
+
   it("keeps polling a download's progress after Voice settings closes", async () => {
     let catalog: object[] = [voiceModel("parakeet", "downloadable")];
     const { server, voice, voiceId } = await dictating(READY, {
