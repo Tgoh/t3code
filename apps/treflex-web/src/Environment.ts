@@ -1011,7 +1011,7 @@ export const openInEditor = action(function* openInEditor(
     });
     return;
   }
-  if (opened !== stored) yield* preferEditor(draft, opened);
+  if (opened !== stored && draft.Local.Editor === stored) yield* preferEditor(draft, opened);
 });
 
 // Follows validateTerminalLink in apps/web/src/components/ThreadTerminalDrawer.tsx.

@@ -59,6 +59,7 @@ import {
   openMode,
   newProject,
   newThread,
+  openInEditor,
   openSideThread,
   openThread,
   openThreadLink,
@@ -5061,6 +5062,20 @@ describe("writing to the server", () => {
     expect(controls).toEqual(["cancel p-1", "cancel p-2"]);
     for (const release of releases) release();
     await Promise.all(cancelling);
+  });
+
+  it("an editor picked while a file opens stays the one to open with", async () => {
+    let finish!: (editor: string) => void;
+    const server = await connect(undefined, null, {
+      openInEditor: () => new Promise<string>((resolve) => (finish = resolve)),
+    });
+    const opening = server.runtime.dispatch(openInEditor, server.envId(), "/repo/a.ts", null);
+    await settled();
+    await server.runtime.dispatch(preferEditor, server.envId(), "zed");
+    finish("vscode");
+    await opening;
+    expect(server.environment().Local.Editor).toBe("zed");
+    expect(server.device.Editor).toBe("zed");
   });
 
   it("a new project opens a thread in the project the server made", async () => {
