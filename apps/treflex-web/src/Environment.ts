@@ -1229,7 +1229,7 @@ export function* currentProjectRoot(draft: IEnvironment): ISelectorGenerator<str
 }
 
 export const EnvironmentReceiver = receiver<IEnvironment>("EnvironmentReceiver")({
-  *"Server/Config"(draft, message) {
+  *"Server/Config"(draft, message): IOpenGenerator {
     if (!isEnded(message)) {
       const usageScan = usageScanOf(draft);
       applyConfigEvent(draft, message.Item);
