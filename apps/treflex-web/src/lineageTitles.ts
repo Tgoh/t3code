@@ -6,7 +6,7 @@ import { type ILineageInput, threadLineage } from "./lineage";
 import type { IOpenThread } from "./OpenThread";
 
 export interface ILineageTitles {
-  /** The related thread ids, joined, of the last lookup that answered. */
+  /** The related thread ids, joined, of the last lookup to finish. */
   Key: string;
   /** Null when the lookup for `Key` failed or had no ids. */
   Titles: Record<string, string> | null;
@@ -30,7 +30,8 @@ export const lookUpLineageTitles = action(
   function* lookUpLineageTitles(draft: IOpenThread): OpenGenerator {
     const threadIds = yield* select(lineageLookup, draft);
     const key = threadIds.join(",");
-    if (key === draft.LineageTitles.Key) return;
+    const failed = threadIds.length > 0 && draft.LineageTitles.Titles === null;
+    if (key === draft.LineageTitles.Key && !failed) return;
     let titles: Record<string, string> | null = null;
     if (threadIds.length > 0) {
       try {

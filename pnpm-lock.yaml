@@ -1418,11 +1418,11 @@ importers:
         specifier: ^2.0.3
         version: 2.0.6
       treflex:
-        specifier: 0.4.0
-        version: 0.4.0(vitest@5.1.2)
+        specifier: 0.4.1
+        version: 0.4.1(vitest@5.1.2)
       treflex-solid:
-        specifier: 0.4.0
-        version: 0.4.0(@solidjs/web@2.0.6(solid-js@2.0.6))(solid-js@2.0.6)(treflex@0.4.0(vitest@5.1.2))
+        specifier: 0.4.1
+        version: 0.4.1(@solidjs/web@2.0.6(solid-js@2.0.6))(solid-js@2.0.6)(treflex@0.4.1(vitest@5.1.2))
     devDependencies:
       '@solidjs/vite-plugin':
         specifier: ^3.0.1
@@ -1443,8 +1443,8 @@ importers:
         specifier: 4.3.3
         version: 4.3.3
       treflex-eslint:
-        specifier: 0.4.0
-        version: 0.4.0(eslint@10.17.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(tsrs@7.1.0-beta.tsrs7)(typescript@6.0.3)
+        specifier: 0.4.1
+        version: 0.4.1(eslint@10.17.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(tsrs@7.1.0-beta.tsrs7)(typescript@6.0.3)
       vite-plus:
         specifier: 1.9.0
         version: 1.9.0(@astrojs/compiler-rs@0.5.1)(@types/node@24.12.4)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.28(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(terser@5.48.0)(typescript@6.0.3)(yaml@2.9.0)
@@ -15321,23 +15321,23 @@ packages:
     resolution: {integrity: sha512-tWm0W3i+Z6momq8xEV303TdD2tUCfg7OCeZBZ/C3X/8YmQVE7ncjYkwFtYNAuigrT7/uOQQp7NP5A76VKZn0HQ==}
     engines: {node: '>=22'}
 
-  treflex-eslint@0.4.0:
-    resolution: {integrity: sha512-4MQ05fFWG+Yhc5Ep5CtWTVDNRpwiWhiLRQdF6+hEf4b7xNZkV746dN2CUpUBLfmS8fjbSdQAR7+lO4/3MDbJmQ==}
+  treflex-eslint@0.4.1:
+    resolution: {integrity: sha512-Nf30V7VrEcPkYDtRqYs62hPu7AM8/K2DSJBhDv5LuoSSDGnjvWSJagPflgpDZjihzNrPWhMvqnaCW87qlzsyqw==}
     engines: {node: '>=22.13'}
     hasBin: true
     peerDependencies:
       eslint: '>=9.1'
       typescript: '>=5.4 <6.1'
 
-  treflex-solid@0.4.0:
-    resolution: {integrity: sha512-lltIfN+P9HUhdaOhYenBLNIsXepNHrvw93K/BsArOatfQ3ncsjMWTbdyThGwkNt6O3kMYCVw6YH99bjx8UlMGQ==}
+  treflex-solid@0.4.1:
+    resolution: {integrity: sha512-lp/F9eBfxifPzvOGRFfRfuT7ofAe7wBcF5PG6xxGKRDu4Jf5kYpHUvkTEzEl74cU/HgSLDV2s6X9m8xIEy1wjA==}
     peerDependencies:
       '@solidjs/web': ^2.0.3
       solid-js: ^2.0.3
-      treflex: 0.4.0
+      treflex: 0.4.1
 
-  treflex@0.4.0:
-    resolution: {integrity: sha512-j6O7mTQHO3lI60i8wrnSWlL+cxVgyoVTphUfWG4WXiUg4vnpmbkgLK+dx3YYD53eBs2oyARJzP9ly5PytBOlYA==}
+  treflex@0.4.1:
+    resolution: {integrity: sha512-tyhzDxySmS/EWGcsbj+B/6wRS6CpiOKY/cUPIYiIb99zlhMco6nZoBTxJEo089mbxkRWmjk9i9tqbmUu746cIw==}
     peerDependencies:
       vitest: '>=3.0.0'
     peerDependenciesMeta:
@@ -29697,7 +29697,7 @@ snapshots:
       '@transcribe-cpp/linux-x64-cpu-vulkan': 0.6.0
       '@transcribe-cpp/win32-x64-cpu-vulkan': 0.6.0
 
-  treflex-eslint@0.4.0(eslint@10.17.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(tsrs@7.1.0-beta.tsrs7)(typescript@6.0.3):
+  treflex-eslint@0.4.1(eslint@10.17.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(tsrs@7.1.0-beta.tsrs7)(typescript@6.0.3):
     dependencies:
       '@typescript-eslint/utils': 8.77.0(eslint@10.17.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(tsrs@7.1.0-beta.tsrs7)(typescript@6.0.3)
       eslint: 10.17.0(jiti@2.7.0)(supports-color@8.1.1)
@@ -29707,13 +29707,13 @@ snapshots:
       - supports-color
       - tsrs
 
-  treflex-solid@0.4.0(@solidjs/web@2.0.6(solid-js@2.0.6))(solid-js@2.0.6)(treflex@0.4.0(vitest@5.1.2)):
+  treflex-solid@0.4.1(@solidjs/web@2.0.6(solid-js@2.0.6))(solid-js@2.0.6)(treflex@0.4.1(vitest@5.1.2)):
     dependencies:
       '@solidjs/web': 2.0.6(solid-js@2.0.6)
       solid-js: 2.0.6
-      treflex: 0.4.0(vitest@5.1.2)
+      treflex: 0.4.1(vitest@5.1.2)
 
-  treflex@0.4.0(vitest@5.1.2):
+  treflex@0.4.1(vitest@5.1.2):
     dependencies:
       uuid: 11.1.1
     optionalDependencies:

@@ -98,7 +98,6 @@ import ThreadSession, {
   type IRewindChoice,
   openAttachment,
   chooseRewind,
-  openDiff,
   projectName,
   revertTargets,
   rewindConfirm,
@@ -139,7 +138,7 @@ import {
   workLogEntry,
 } from "./workLog";
 import { useWorkspaceRoot } from "./workspaceRoot";
-import { selectThread } from "./Environment";
+import { openTurnDiff, selectThread } from "./Environment";
 import { timestampFormat } from "./Settings";
 
 const WORK_TEXT = `${WORK_PRE} ml-7`;
@@ -438,6 +437,7 @@ function ChangedFiles(props: {
   class: string;
 }) {
   const session = useProvider(ThreadSession);
+  const environment = useProvider(Environment);
   const dispatch = useDispatch();
   const sessionState = useEntity(session);
   const sessionProjectName = useSelect(projectName, session);
@@ -463,8 +463,9 @@ function ChangedFiles(props: {
     const path = first?.Files[0]?.path;
     return first === undefined || path === undefined ? null : groupDiffPath(first, path);
   };
-  const openTurnDiff = (path: string | null) => {
-    if (props.turn !== null) void dispatch(openDiff, session, "turn", props.turn, path);
+  const viewDiff = (path: string | null) => {
+    if (props.turn !== null)
+      void dispatch(openTurnDiff, environment, sessionState().ThreadId, props.turn, path);
   };
   return (
     <article class={`${props.class} min-w-0 rounded-lg bg-muted`} data-changed-files>
@@ -501,7 +502,7 @@ function ChangedFiles(props: {
             size="xs"
             variant="ghost-muted"
             data-tip="Open this turn's diff"
-            onClick={() => openTurnDiff(firstPath())}
+            onClick={() => viewDiff(firstPath())}
           >
             <FileDiff class="size-3" />
             Open diff
@@ -518,7 +519,7 @@ function ChangedFiles(props: {
                 depth={0}
                 allExpanded={allExpanded()}
                 disabled={props.turn === null}
-                onOpen={openTurnDiff}
+                onOpen={viewDiff}
               />
             }
           >
@@ -529,7 +530,7 @@ function ChangedFiles(props: {
                     group={group()}
                     allExpanded={allExpanded()}
                     disabled={props.turn === null}
-                    onOpen={(path) => openTurnDiff(groupDiffPath(group(), path))}
+                    onOpen={(path) => viewDiff(groupDiffPath(group(), path))}
                   />
                 )}
               </For>
@@ -542,7 +543,7 @@ function ChangedFiles(props: {
               size="xs"
               variant="ghost-muted"
               disabled={props.turn === null}
-              onClick={() => openTurnDiff(firstPath())}
+              onClick={() => viewDiff(firstPath())}
             >
               {hiddenCount().toLocaleString()} more file{hiddenCount() === 1 ? "" : "s"} in the full
               diff
@@ -1099,6 +1100,7 @@ const EVENT_TYPES = new Set<IWireTurnItem["type"]>([
 export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean }) {
   const { thread, item, inherited } = useRow(props);
   const session = useProvider(ThreadSession);
+  const environment = useProvider(Environment);
   const dispatch = useDispatch();
   const sessionState = useEntity(session);
   const workspaceRoot = useWorkspaceRoot();
@@ -1268,7 +1270,7 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
             onClick={() => {
               const held = item();
               const path = held?.type === "file_change" ? fileChangePath(thread(), held) : null;
-              void dispatch(openDiff, session, "turn", turn(), path);
+              void dispatch(openTurnDiff, environment, sessionState().ThreadId, turn(), path);
             }}
           >
             View diff

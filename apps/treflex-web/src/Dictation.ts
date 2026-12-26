@@ -6,6 +6,7 @@ import {
   type Entity,
   type OpenGenerator,
   type SelectorGenerator,
+  generateGuid,
   isEnded,
   open,
   openResource,
@@ -37,7 +38,7 @@ import { serverError } from "./Infrastructure/serverError";
 import { toast } from "./Infrastructure/toasts";
 import { openView } from "./Settings";
 import { threadProjectId } from "./ThreadSession";
-import { follow, loadModels } from "./VoiceModels";
+import { askList, followList, loadModels } from "./VoiceModels";
 
 declare module "treflex" {
   interface ResourceRegistry {
@@ -65,6 +66,7 @@ export function getDefaultDictation(): Omit<IDictation, "$Id"> {
 export interface IRecording {
   /** The thread whose draft the recording goes into, whichever thread is on screen. */
   ThreadId: string | null;
+  StartId: string | null;
   Phase: VoiceInputPhase;
   Error: string | null;
   ErrorAction: VoiceInputState["errorAction"];
@@ -77,6 +79,7 @@ export interface IRecording {
 
 const IDLE: IRecording = {
   ThreadId: null,
+  StartId: null,
   Phase: "idle",
   Error: null,
   ErrorAction: null,
@@ -163,22 +166,25 @@ export const startDictation = action(function* startDictation(
     return;
   }
   if (draft.Local.Preferences.VoiceDestination !== "server") return;
-  Object.assign(state, { ...IDLE, ThreadId: threadId, Phase: "preparing" });
+  const startId = yield* generateGuid();
+  Object.assign(state, { ...IDLE, ThreadId: threadId, StartId: startId, Phase: "preparing" });
+  const asked = yield* askList(draft.Local.Dictation);
   const [read, listed] = yield* open(parallelSettled(voiceStatusEffect(), voiceModelsEffect()));
   const dictation = draft.Local.Dictation;
   if (!read.ok) {
     const { message } = serverError(read.error);
-    if (!(yield* stillPreparing(dictation, threadId))) return;
+    if (!(yield* stillPreparing(dictation, startId))) return;
     Object.assign(yield* recordingMark(dictation), IDLE);
     yield* toast({ Kind: "error", Title: "Could not start voice input", Description: message });
     return;
   }
   const status = read.value;
   let models: IVoiceModel[] | null = null;
-  if (listed.ok) models = listed.value;
-  else serverError(listed.error);
-  if (models !== null) yield* follow(dictation, models);
-  if (!(yield* stillPreparing(dictation, threadId))) return;
+  if (listed.ok) {
+    yield* followList(dictation, asked, listed.value);
+    models = dictation.Models;
+  } else serverError(listed.error);
+  if (!(yield* stillPreparing(dictation, startId))) return;
   if (!status.supported) {
     Object.assign(yield* recordingMark(dictation), IDLE);
     yield* toast({
@@ -212,9 +218,9 @@ export const prewarmDictation = action(
   { whileRunning: "ignore" },
 );
 
-function* stillPreparing(draft: IDictation, threadId: string): ActionGenerator<boolean> {
+function* stillPreparing(draft: IDictation, startId: string): ActionGenerator<boolean> {
   const state = yield* recordingMark(draft);
-  return state.Phase === "preparing" && state.ThreadId === threadId;
+  return state.Phase === "preparing" && state.StartId === startId;
 }
 
 /**

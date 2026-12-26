@@ -471,6 +471,6 @@ minimumReleaseAgeExclude:
   - nitro-ui-runtime@0.6.1
   - knip@6.53.0
   - agent-device@0.22.0
-  - treflex-eslint@0.4.0
-  - treflex-solid@0.4.0
-  - treflex@0.4.0
+  - treflex-eslint@0.4.1
+  - treflex-solid@0.4.1
+  - treflex@0.4.1

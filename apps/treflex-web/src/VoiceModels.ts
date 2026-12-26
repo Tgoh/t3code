@@ -5,6 +5,7 @@ import {
   open,
   startTimer,
   stopTimer,
+  transientKind,
   named,
   action,
 } from "treflex";
@@ -23,7 +24,32 @@ export const POLL_MS = 1_000;
 
 const busy = (model: IVoiceModel) => model.state === "downloading" || model.state === "verifying";
 
-export function* follow(draft: IDictation, models: IVoiceModel[]): ActionGenerator {
+const listMark = transientKind("Voice/ModelList", { Asked: 0, Shown: 0 });
+
+/** Numbers a read of the list as it's sent, for `followList` to place its answer by. */
+export function* askList(draft: IDictation): ActionGenerator<number> {
+  const mark = yield* listMark(draft);
+  mark.Asked += 1;
+  return mark.Asked;
+}
+
+/** Shows a read's list unless `Models` already holds a later read's or a command's answer. */
+export function* followList(
+  draft: IDictation,
+  asked: number,
+  models: IVoiceModel[],
+): ActionGenerator {
+  const mark = yield* listMark(draft);
+  if (asked <= mark.Shown) return;
+  mark.Shown = asked;
+  yield* follow(draft, models);
+}
+
+function* followCommand(draft: IDictation, models: IVoiceModel[]): ActionGenerator {
+  yield* followList(draft, yield* askList(draft), models);
+}
+
+function* follow(draft: IDictation, models: IVoiceModel[]): ActionGenerator {
   draft.Models = models;
   if (models.some(busy)) yield* startTimer(Poll, draft, { everyMs: POLL_MS });
 }
@@ -34,8 +60,9 @@ const failed = (title: string, error: unknown) =>
 
 export const loadModels = action(
   function* loadModels(draft: IDictation): OpenGenerator {
+    const asked = yield* askList(draft);
     try {
-      yield* follow(draft, yield* open(voiceModelsEffect()));
+      yield* followList(draft, asked, yield* open(voiceModelsEffect()));
     } catch (error) {
       yield* failed("Could not load transcription models", error);
     }
@@ -54,7 +81,7 @@ export const downloadModel = action(
       if (!result.Cancelled && model?.state === "installed" && !model.active) {
         result = yield* open(voiceModelCommandEffect({ Command: "select", ModelId: modelId }));
       }
-      yield* follow(draft, result.Models);
+      yield* followCommand(draft, result.Models);
     } catch (error) {
       yield* failed("Could not download the model", error);
     }
@@ -78,7 +105,7 @@ export const cancelDownload = action(
 
 function* command(draft: IDictation, kind: "select" | "cancel", modelId: string): OpenGenerator {
   try {
-    yield* follow(
+    yield* followCommand(
       draft,
       (yield* open(voiceModelCommandEffect({ Command: kind, ModelId: modelId }))).Models,
     );
@@ -91,8 +118,9 @@ function* command(draft: IDictation, kind: "select" | "cancel", modelId: string)
 }
 
 export const Poll = action(function* runPoll(draft: IDictation): OpenGenerator {
+  const asked = yield* askList(draft);
   try {
-    yield* follow(draft, yield* open(voiceModelsEffect()));
+    yield* followList(draft, asked, yield* open(voiceModelsEffect()));
   } catch (error) {
     // Quiet, as stock's progress refresh is.
     serverError(error);

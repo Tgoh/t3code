@@ -2002,23 +2002,29 @@ export const toggleCodeWrap = action(function* toggleCodeWrap(
 
 /**
  * Opens the diff panel on a scope, or for null on the scope picked last. A turn scope without a
- * count follows the latest turn, and `file` scrolls a turn diff to that file.
+ * count follows the latest turn, and `file` scrolls a turn diff to that file. A turn of the side
+ * thread shows over it, and closing the diff shows the side thread again.
  */
 export const openDiff = action(function* openDiff(
   draft: IThreadSession,
   scope: IDiffScope | null,
   turnCount: number | null,
   file: string | null = null,
+  threadId: string = draft.ThreadId,
 ): ActionGenerator {
-  yield* makeRoomForDiff(draft);
+  yield* makeRoomForDiff(draft, threadId);
   if (scope === null) yield* showDefaultDiff(draft, yield* select(diffDefaultScope, draft));
-  else yield* showDiff(draft, scope, turnCount, file, false);
+  else yield* showDiff(draft, scope, turnCount, file, false, threadId);
 });
 
-function* makeRoomForDiff(draft: IThreadSession): ActionGenerator {
+function* makeRoomForDiff(
+  draft: IThreadSession,
+  threadId: string = draft.ThreadId,
+): ActionGenerator {
   draft.Panels.Launcher.Open = false;
   draft.Panels.File = null;
-  yield* hideSide(draft, true);
+  const covered = draft.Panels.Diff !== null || draft.Panels.Side?.ThreadId === threadId;
+  if (!covered) yield* hideSide(draft, true);
 }
 
 /** The scope menu's pick, which later opens start on, as stock's `setDefaultScope`. */
@@ -2051,6 +2057,7 @@ function* showDiff(
   turnCount: number | null,
   file: string | null,
   followsLatest: boolean,
+  threadId: string = draft.ThreadId,
 ): ActionGenerator {
   const held = draft.Panels.Diff;
   const settings = yield* select(diffSettings, draft);
@@ -2061,6 +2068,7 @@ function* showDiff(
       ? null
       : pickGitRepository(yield* select(diffGitRepositories, draft), held?.GitRepository);
   draft.Panels.Diff = yield* entity<IDiffPanel>({
+    ThreadId: threadId,
     Scope: chosen,
     TurnCount: toTurnCount,
     Latest: followsLatest || (chosen === "turn" && turnCount === null),
@@ -2084,7 +2092,7 @@ function* reloadDiff(draft: IThreadSession): ActionGenerator {
       loadDiff(panel, {
         Scope: "turn",
         EnvironmentId: draft.EnvironmentId,
-        ThreadId: draft.ThreadId,
+        ThreadId: panel.ThreadId,
         ToTurnCount: panel.TurnCount,
       }),
     );
@@ -2161,7 +2169,7 @@ export const followWorkspace = action(function* followWorkspace(
 function* reconcileTurn(draft: IThreadSession, panel: IDiffPanel): ActionGenerator {
   if (panel.TurnCount === null) return;
   const replica = yield* getData(draft, "Replica");
-  const thread = replica?.OpenThreads[draft.ThreadId];
+  const thread = replica?.OpenThreads[panel.ThreadId];
   if (thread === undefined) return;
   const turns = diffTurns(thread);
   if (turns.some((turn) => turn.TurnCount === panel.TurnCount)) return;

@@ -48,6 +48,7 @@ import {
   addProjectSettings,
   archivedThreadCommand,
   archiveThread,
+  cloneControl,
   cloneProject,
   closeSideThread,
   closeThread,
@@ -58,9 +59,11 @@ import {
   openMode,
   newProject,
   newThread,
+  openInEditor,
   openSideThread,
   openThread,
   openThreadLink,
+  openTurnDiff,
   panelShortcuts,
   preferEditor,
   projectCommand,
@@ -145,6 +148,7 @@ import type { ISideChatFork } from "./Infrastructure/sideChatForks";
 import type { IToastRequest } from "./Infrastructure/toasts";
 import type { IRememberedModels } from "./Infrastructure/modelMemory";
 import type { IPreferences } from "./Infrastructure/preferences";
+import { lineageTitles } from "./lineageTitles";
 import {
   colorScheme,
   setAppearanceMode,
@@ -1695,6 +1699,27 @@ describe("thread notifications", () => {
     expect(server.device.OnlyWhenNeeded.at(-1)).toBe(true);
   });
 
+  it("keep a mode picked while the browser is still asking about another", async () => {
+    let allow!: () => void;
+    const server = await connect(undefined, null, {
+      storeClientSettings: () => undefined,
+      chooseNotificationMode: (effect: { Mode: string }) =>
+        effect.Mode === "sound"
+          ? "granted"
+          : new Promise((resolve) => {
+              allow = () => resolve("granted");
+            }),
+    });
+    const asked = server.runtime.dispatch(chooseNotificationMode, server.envId(), "notifications");
+    await settled();
+    await server.runtime.dispatch(chooseNotificationMode, server.envId(), "sound");
+    allow();
+    await asked;
+    await settled();
+    expect(server.environment().Local.ClientSettings?.notificationMode).toBe("sound");
+    expect(server.device.NotifyModes).toEqual(["off", "sound"]);
+  });
+
   it("keep the mode when the browser refuses to notify, and say why", async () => {
     const server = await connect(undefined, null, {
       storeClientSettings: () => undefined,
@@ -2908,6 +2933,48 @@ describe("selection", () => {
       { ThreadId: "side", Command: { Kind: "delete", OnlyIfUnused: true } },
     ]);
     expect(server.environment().Local.ThreadSessions["side"]).toBeDefined();
+  });
+
+  it("a side thread's turn diff covers it in the panel, and closing the diff shows the side thread again", async () => {
+    const asked: Array<[string, number]> = [];
+    const server = await connect(undefined, null, {
+      threadDiff: (effect: IThreadDiff) => {
+        asked.push([effect.ThreadId, effect.ToTurnCount]);
+        return { Diff: "patch", Repositories: [] };
+      },
+    });
+    await sideChatShell(server);
+    await server.runtime.dispatch(selectThread, server.envId(), "a");
+    await server.runtime.dispatch(openSideThread, server.envId(), "side", "primary");
+    await server.runtime.dispatch(openTurnDiff, server.envId(), "side", 2, "src/hello.txt");
+    await settled();
+    const panels = () => server.session("a").Panels;
+    expect(panels()).toMatchObject({
+      Side: { ThreadId: "side" },
+      Diff: { ThreadId: "side", TurnCount: 2, File: "src/hello.txt", Text: "patch" },
+    });
+    expect(server.session("side").Panels.Diff).toBeNull();
+    await server.runtime.dispatch(toggleDiffWhitespace, server.sessionId("a"));
+    await settled();
+    expect(asked).toEqual([
+      ["side", 2],
+      ["side", 2],
+    ]);
+
+    await server.runtime.dispatch(closeRightPanel, server.sessionId("a"));
+    expect(panels()).toMatchObject({ Side: { ThreadId: "side" }, Diff: null });
+    expect(streams(server)).toEqual(["a", "side"]);
+
+    await server.runtime.dispatch(openTurnDiff, server.envId(), "side", 2, null);
+    await server.runtime.dispatch(openSideThread, server.envId(), "side", "primary");
+    expect(panels()).toMatchObject({ Side: { ThreadId: "side" }, Diff: null });
+
+    await server.runtime.dispatch(openTurnDiff, server.envId(), "side", 2, null);
+    await server.runtime.dispatch(threadCommand, server.envId(), "side", { Kind: "delete" });
+    expect(panels()).toMatchObject({ Side: null, Diff: null });
+
+    await server.runtime.dispatch(openTurnDiff, server.envId(), "a", 1, null);
+    expect(panels().Diff).toMatchObject({ ThreadId: "a", TurnCount: 1 });
   });
 
   it("a link to a side chat opens its parent with the side chat beside it", async () => {
@@ -5045,6 +5112,38 @@ describe("writing to the server", () => {
     expect(draftProjectOf(server)).toBe(clones[0]!.ProjectId);
   });
 
+  it("cancelling a second clone is sent while the first's cancel is out", async () => {
+    const controls: string[] = [];
+    const releases: Array<() => void> = [];
+    const server = await connect(undefined, null, {
+      cloneControl: (effect: { Kind: string; ProjectId: string }) => {
+        controls.push(`${effect.Kind} ${effect.ProjectId}`);
+        return new Promise<void>((resolve) => releases.push(resolve));
+      },
+    });
+    const cancelling = ["p-1", "p-2"].map((projectId) =>
+      server.runtime.dispatch(cloneControl, server.envId(), projectId, "cancel"),
+    );
+    await settled();
+    expect(controls).toEqual(["cancel p-1", "cancel p-2"]);
+    for (const release of releases) release();
+    await Promise.all(cancelling);
+  });
+
+  it("an editor picked while a file opens stays the one to open with", async () => {
+    let finish!: (editor: string) => void;
+    const server = await connect(undefined, null, {
+      openInEditor: () => new Promise<string>((resolve) => (finish = resolve)),
+    });
+    const opening = server.runtime.dispatch(openInEditor, server.envId(), "/repo/a.ts", null);
+    await settled();
+    await server.runtime.dispatch(preferEditor, server.envId(), "zed");
+    finish("vscode");
+    await opening;
+    expect(server.environment().Local.Editor).toBe("zed");
+    expect(server.device.Editor).toBe("zed");
+  });
+
   it("a new project opens a thread in the project the server made", async () => {
     const server = await connect(undefined, null, {
       newProject: (effect: { Name: string }) => ({
@@ -7031,6 +7130,43 @@ describe("work started by events", () => {
     expect(server.thread().LineageTitles).toEqual({ Key: "gone", Titles: { gone: "Title gone" } });
   });
 
+  it("asks for a related thread's title again at the next lineage event after a failed lookup, and not before", async () => {
+    let refused = true;
+    let asked = 0;
+    const server = await connect(undefined, null, {
+      threadTitles: () => {
+        asked += 1;
+        if (refused) throw serverFailure("The connection dropped.");
+        return { Titles: { gone: "Title gone" } };
+      },
+    });
+    await server.open();
+    const forkOfGone = {
+      ...emptyProjection().thread,
+      lineage: { rootThreadId: "gone", parentThreadId: "gone", relationshipToParent: "fork" },
+      forkedFrom: { type: "run", threadId: "gone", runId: "run-1" },
+    };
+    const rename = (sequence: number, title: string) =>
+      server.sendThread({
+        kind: "event",
+        sequence,
+        event: event("thread.metadata-updated", { ...forkOfGone, title }),
+      } as IWireThreadItem);
+    await server.sendThread(snapshotOf({ ...emptyProjection(), thread: forkOfGone } as never, 1));
+    await settled();
+    expect(asked).toBe(1);
+    expect(lineageTitles(server.thread(), ["gone"])).toBe("failed");
+
+    refused = false;
+    await rename(2, "Renamed");
+    await settled();
+    expect(asked).toBe(2);
+    expect(lineageTitles(server.thread(), ["gone"])).toEqual({ gone: "Title gone" });
+    await rename(3, "Renamed again");
+    await settled();
+    expect(asked).toBe(2);
+  });
+
   it("asks for each project's favicon as its row arrives or its favicon source changes", async () => {
     const server = await connect();
     const project = (extra: Record<string, unknown> = {}) => ({
@@ -8393,6 +8529,46 @@ describe("dictation", () => {
     expect(voice().Models).toEqual(catalog);
     await server.runtime.dispatch(startDictation, server.envId(), THREAD_ID, EMPTY);
     expect(methods()).toEqual(["start"]);
+  });
+
+  it("keeps a pick made while a start's older model list is still on its way", async () => {
+    const lists: Array<(models: object[]) => void> = [];
+    const { server, methods, voice, voiceId } = await dictating(READY, {
+      voiceModels: () => new Promise((resolve) => lists.push(resolve)),
+      voiceModelCommand: () => ({ Models: IN_USE, Cancelled: false }),
+    });
+    const starting = server.runtime.dispatch(startDictation, server.envId(), THREAD_ID, EMPTY);
+    await settled();
+    await server.runtime.dispatch(selectModel, voiceId(), "parakeet");
+    lists[0]!([voiceModel("parakeet", "installed")]);
+    await starting;
+    await settled();
+    expect(voice().Models).toEqual(IN_USE);
+    expect(methods()).toEqual(["start"]);
+  });
+
+  it("records the last start's draft when an earlier one was cancelled before it answered", async () => {
+    const answers: Array<() => void> = [];
+    const { server, calls, voiceId } = await dictating(READY, {
+      voiceStatus: () => new Promise((resolve) => answers.push(() => resolve(READY))),
+    });
+    const start = (text: string) =>
+      server.runtime.dispatch(startDictation, server.envId(), THREAD_ID, {
+        Text: text,
+        Start: 0,
+        End: 0,
+      });
+    const first = start("old");
+    await settled();
+    await server.runtime.dispatch(cancelDictation, voiceId());
+    const second = start("new");
+    await settled();
+    answers[0]!();
+    await first;
+    answers[1]!();
+    await second;
+    const started = calls.filter((call) => call.Method === "start");
+    expect(started).toMatchObject([{ Args: [{ Draft: { Text: "new" } }] }]);
   });
 
   it("keeps polling a download's progress after Voice settings closes", async () => {

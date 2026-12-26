@@ -1,16 +1,7 @@
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
 import { useInFlight, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 import type { JSX } from "@solidjs/web";
-import {
-  type Accessor,
-  createMemo,
-  createSignal,
-  For,
-  onCleanup,
-  onSettled,
-  Show,
-  untrack,
-} from "solid-js";
+import { type Accessor, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
 
 import { SECOND, useTick } from "./AgentElapsed";
 import {
@@ -211,8 +202,6 @@ function ChecklistPopover(props: {
   toggle: HTMLButtonElement;
   onClose: () => void;
 }) {
-  // An emptied list unmounts the popover, and the next one shouldn't reopen it.
-  onCleanup(untrack(() => props.onClose));
   return (
     <StatusPopover label="To-do list" toggle={props.toggle} onClose={props.onClose}>
       <ChecklistSteps
@@ -225,10 +214,37 @@ function ChecklistPopover(props: {
   );
 }
 
-// Every row's height is fixed, so a step changing status never changes the list's height.
-function Checklist(props: { checklist: IChecklist }) {
+function ChecklistToggle(props: { checklist: IChecklist; count: string }) {
   const [open, setOpen] = createSignal(false);
   const [toggle, setToggle] = createSignal<HTMLButtonElement>();
+  return (
+    <>
+      <button
+        ref={setToggle}
+        class={`${QUEUED_TOGGLE} h-(--checklist-row-height)`}
+        aria-haspopup="dialog"
+        aria-expanded={open() ? "true" : "false"}
+        aria-label={`${props.count} done, show all steps`}
+        onClick={() => setOpen((held) => !held)}
+      >
+        {props.count}
+        <ChevronUp />
+      </button>
+      <Presence when={open() && toggle()}>
+        {(held) => (
+          <ChecklistPopover
+            checklist={props.checklist}
+            toggle={held()}
+            onClose={() => setOpen(false)}
+          />
+        )}
+      </Presence>
+    </>
+  );
+}
+
+// Every row's height is fixed, so a step changing status never changes the list's height.
+function Checklist(props: { checklist: IChecklist }) {
   const shown = () => checklistWindow(props.checklist.Steps.length, props.checklist.Active);
   const hidden = () => props.checklist.Steps.length > CHECKLIST_ROWS;
   const count = () => `${props.checklist.Done}/${props.checklist.Steps.length}`;
@@ -248,26 +264,7 @@ function Checklist(props: { checklist: IChecklist }) {
           </span>
         }
       >
-        <button
-          ref={setToggle}
-          class={`${QUEUED_TOGGLE} h-(--checklist-row-height)`}
-          aria-haspopup="dialog"
-          aria-expanded={open() ? "true" : "false"}
-          aria-label={`${count()} done, show all steps`}
-          onClick={() => setOpen((held) => !held)}
-        >
-          {count()}
-          <ChevronUp />
-        </button>
-        <Presence when={open() && toggle()}>
-          {(held) => (
-            <ChecklistPopover
-              checklist={props.checklist}
-              toggle={held()}
-              onClose={() => setOpen(false)}
-            />
-          )}
-        </Presence>
+        <ChecklistToggle checklist={props.checklist} count={count()} />
       </Show>
     </>
   );
@@ -395,7 +392,6 @@ function QueuedPopover(props: {
   const dispatch = useDispatch();
   const sessionState = useEntity(session);
   const queueing = useInFlight(queueAction, () => sessionState());
-  onCleanup(untrack(() => props.onClose));
   return (
     <StatusPopover label="Queued messages" toggle={props.toggle} onClose={props.onClose}>
       <div class={BANNER_TITLE}>
@@ -416,6 +412,33 @@ function QueuedPopover(props: {
   );
 }
 
+function QueuedToggle(props: { queued: number; working: boolean }) {
+  const [open, setOpen] = createSignal(false);
+  const [toggle, setToggle] = createSignal<HTMLButtonElement>();
+  return (
+    <>
+      <button
+        ref={setToggle}
+        class={`${QUEUED_TOGGLE} group-data-checklist/status:h-(--checklist-row-height)`}
+        aria-haspopup="dialog"
+        aria-expanded={open() ? "true" : "false"}
+        onClick={() => setOpen((held) => !held)}
+      >
+        <Show when={props.working}>
+          <span class="mr-0.5">·</span>
+        </Show>
+        {props.queued} queued
+        <ChevronUp />
+      </button>
+      <Presence when={open() && toggle()}>
+        {(held) => (
+          <QueuedPopover working={props.working} toggle={held()} onClose={() => setOpen(false)} />
+        )}
+      </Presence>
+    </>
+  );
+}
+
 /**
  * One line above the composer for the running turn and the queue, or the turn's to-do list once it
  * has one. The line keeps its height whether or not it has anything to say, so showing it never
@@ -427,8 +450,6 @@ export function TurnStatus(props: {
 }) {
   const thread = useProvider(OpenThread);
   const threadQueuedRunIds = useSelect(queuedRunIds, thread);
-  const [open, setOpen] = createSignal(false);
-  const [toggle, setToggle] = createSignal<HTMLButtonElement>();
   const queued = () => threadQueuedRunIds().length;
   return (
     <div
@@ -448,28 +469,7 @@ export function TurnStatus(props: {
         {(checklist) => <Checklist checklist={checklist()} />}
       </Show>
       <Show when={queued() > 0}>
-        <button
-          ref={setToggle}
-          class={`${QUEUED_TOGGLE} group-data-checklist/status:h-(--checklist-row-height)`}
-          aria-haspopup="dialog"
-          aria-expanded={open() ? "true" : "false"}
-          onClick={() => setOpen((held) => !held)}
-        >
-          <Show when={props.state !== null}>
-            <span class="mr-0.5">·</span>
-          </Show>
-          {queued()} queued
-          <ChevronUp />
-        </button>
-        <Presence when={open() && toggle()}>
-          {(held) => (
-            <QueuedPopover
-              working={props.state !== null}
-              toggle={held()}
-              onClose={() => setOpen(false)}
-            />
-          )}
-        </Presence>
+        <QueuedToggle queued={queued()} working={props.state !== null} />
       </Show>
     </div>
   );

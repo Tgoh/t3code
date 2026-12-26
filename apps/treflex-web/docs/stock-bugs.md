@@ -30,6 +30,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** found by reading the code on 2026-11-23, not run.
 - **Treflex:** copies the description in `settingsPages.ts`, and the setting gates the thread menu's Archive dialog, as stock's does.
 
+## Settings: a notification mode waiting on the browser can undo a later pick
+
+- **Where:** the mode select's `onValueChange` in `apps/web/src/components/settings/NotificationSettings.tsx`.
+- **What goes wrong:** the select is disabled while the browser's permission prompt is up, but by component state. Pick a mode that notifies, leave Settings with the prompt open, come back and pick Sound only: answering the prompt then saves the first mode over the second.
+- **Status:** found by reading the code, not reproduced.
+- **Treflex:** not affected. A newer pick stops the one still waiting.
+
 ## Server: a restart drops pending idle compactions
 
 - **Where:** `apps/server/src/orchestration-v2/IdleCompactionService.ts`. Timers live in memory, as its doc comment says.
