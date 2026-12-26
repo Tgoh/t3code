@@ -6,11 +6,11 @@ import { THEME_NAMES } from "./codeHighlighter";
 import { DIFF_SURFACE_THEME_UNSAFE_CSS, fnv1a32 } from "./diffRendering";
 import { acquireDiffWorkers, followScheme } from "./diffWorkers";
 import { clampFileLine, createPositionMemory, isSelectAllKey } from "./filePreview";
-import { noteLongLines } from "./previewDom";
+import { type IReadingPosition, noteLongLines, readingPosition } from "./previewDom";
 
-// Follows apps/web/src/components/files/ReadOnlySourcePreview.tsx, updateFileLinkReveal and
-// useFileLineReveal's kept scroll in FilePreviewPanel.tsx, and FILE_LINK_REVEAL_UNSAFE_CSS in
-// fileSurfaceChrome.tsx.
+// Follows apps/web/src/components/files/ReadOnlySourcePreview.tsx, updateFileLinkReveal in
+// FilePreviewPanel.tsx, and FILE_LINK_REVEAL_UNSAFE_CSS in fileSurfaceChrome.tsx. The kept
+// position is treflex's own (see README), not useFileLineReveal's scrollTop.
 
 type IScheme = keyof typeof THEME_NAMES;
 
@@ -71,7 +71,7 @@ function markRevealedLine(node: HTMLElement, line: number | null): void {
   root.querySelector(`[data-column-number="${line}"]`)?.setAttribute(REVEAL_ATTRIBUTE, "");
 }
 
-const scrollPositions = createPositionMemory<number>();
+const scrollPositions = createPositionMemory<IReadingPosition>();
 
 export default function FileCodeView(props: {
   name: string;
@@ -122,20 +122,38 @@ export default function FileCodeView(props: {
     props.onRevealed(id);
     return true;
   };
+  // Until the reader moves, the kept position stands: rows read before the restore settles can
+  // still show line 1.
+  const [moved, setMoved] = createSignal(false);
   const [host, setHost] = createSignal<HTMLDivElement>();
   createEffect(host, (element) => {
     if (element === undefined) return;
     view.setup(element);
     view.setItems([untrack(item)]);
     view.render(true);
-    if (reveal()) return;
+    if (reveal()) {
+      setMoved(true);
+      return;
+    }
     const kept = scrollPositions.get(untrack(() => props.positionKey));
-    if (kept !== undefined) requestAnimationFrame(() => (element.scrollTop = kept));
+    if (kept === undefined) return;
+    view.scrollTo({
+      type: "line",
+      id: ITEM_ID,
+      lineNumber: clampFileLine(
+        untrack(() => props.text),
+        kept.Line,
+      ),
+      align: "start",
+      // A line's rows change with wrapping, so only the padding above line 1 carries across.
+      offset: kept.Wrap === untrack(() => props.wrap) ? -kept.Into : Math.max(-kept.Into, 0),
+    });
   });
   // Follows selectAllSource in ReadOnlySourcePreview.tsx. The view mounts only the rows on
   // screen, so a copy after it takes the file's text rather than the selected rows'.
   const [allSelected, setAllSelected] = createSignal(false);
   const selectAll = (event: KeyboardEvent) => {
+    setMoved(true);
     if (event.shiftKey) setAllSelected(false);
     if (event.defaultPrevented || !isSelectAllKey(event, isMacPlatform(navigator.platform))) return;
     event.preventDefault();
@@ -171,7 +189,7 @@ export default function FileCodeView(props: {
     () => [props.revealLine, props.revealId],
     () => {
       view.render(true);
-      reveal();
+      if (reveal()) setMoved(true);
     },
     { defer: true },
   );
@@ -183,10 +201,17 @@ export default function FileCodeView(props: {
   );
   onCleanup(() => {
     const element = host();
-    if (element)
+    const position =
+      element && untrack(moved)
+        ? readingPosition(
+            element,
+            untrack(() => props.wrap),
+          )
+        : null;
+    if (position)
       scrollPositions.set(
         untrack(() => props.positionKey),
-        element.scrollTop,
+        position,
       );
     view.cleanUp();
     workers.release();
@@ -197,7 +222,12 @@ export default function FileCodeView(props: {
       class="file-preview-virtualizer min-h-0 flex-1 overflow-auto outline-none"
       onKeyDown={selectAll}
       onCopy={copy}
-      onPointerDown={() => setAllSelected(false)}
+      onPointerDown={() => {
+        setMoved(true);
+        setAllSelected(false);
+      }}
+      onWheel={() => setMoved(true)}
+      onTouchStart={() => setMoved(true)}
     />
   );
 }
