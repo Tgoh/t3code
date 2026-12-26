@@ -98,7 +98,9 @@ import {
   storedDraftEffect,
   storedDraftFilesEffect,
   storeDraftFilesEffect,
+  type IHeldSend,
   type IQueuedEdit,
+  type ITurnIds,
 } from "./Infrastructure/draftMemory";
 import {
   type IChangedFilesCard,
@@ -177,7 +179,7 @@ import {
   openStatus,
   refreshStatus,
 } from "./ThreadDetails";
-import { checkout, shownPlace, threadShown } from "./checkout";
+import { checkout, shownPlace, threadShown, threadStarted } from "./checkout";
 import {
   type IThreadError,
   shownThreadError,
@@ -768,7 +770,11 @@ export function* forgetPicks(draft: IThreadSession): ActionGenerator {
 function* storeDraft(draft: IThreadSession): ActionGenerator {
   const editing = Object.keys(draft.QueuedEdits).length > 0;
   const kept =
-    draft.Draft !== "" || draft.ModelSelection !== null || draft.RuntimeMode !== null || editing;
+    draft.Draft !== "" ||
+    draft.ModelSelection !== null ||
+    draft.RuntimeMode !== null ||
+    editing ||
+    draft.UnansweredSend !== undefined;
   yield* storeDraftEffect({
     ThreadId: draft.ThreadId,
     Draft: kept
@@ -778,6 +784,7 @@ function* storeDraft(draft: IThreadSession): ActionGenerator {
           ModelSelection: draft.ModelSelection,
           RuntimeMode: draft.RuntimeMode,
           ...(editing ? { QueuedEdits: draft.QueuedEdits } : {}),
+          ...(draft.UnansweredSend === undefined ? {} : { UnansweredSend: draft.UnansweredSend }),
         }
       : null,
   });
@@ -803,6 +810,7 @@ export function* restoreDraft(draft: IThreadSession): ActionGenerator {
     draft.ModelSelection = stored.ModelSelection;
     draft.RuntimeMode = stored.RuntimeMode;
     draft.QueuedEdits = stored.QueuedEdits ?? {};
+    if (stored.UnansweredSend !== undefined) draft.UnansweredSend = stored.UnansweredSend;
   }
   yield* restoreFiles(draft);
   draft.ChangedFiles = yield* storedChangedFilesEffect({ ThreadId: draft.ThreadId });
@@ -1059,23 +1067,54 @@ export const retryAttachment = action(function* retryAttachment(
   yield* resource(draft, "Composer/Files").retry(id);
 });
 
-interface ITurnIds {
-  CommandId: string;
-  MessageId: string;
-}
-
-export interface IHeldSend extends ITurnIds {
-  /** What was sent, so a changed message gets ids of its own. */
-  Key: string;
-  /** The `/compact` sent before the message. */
-  Compact: ITurnIds | null;
-}
-
 function* heldSendShown(draft: IThreadSession): SelectorGenerator<boolean> {
   const id = draft.UnansweredSend?.MessageId;
   const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
-  return id !== undefined && open?.Messages[id] !== undefined;
+  if (id === undefined || open === undefined) return false;
+  // A long turn's snapshot can leave its message out, but not its run.
+  return (
+    open.Messages[id] !== undefined ||
+    Object.values(open.Runs).some((run) => run.userMessageId === id)
+  );
 }
+
+/** Clears what a send took from the composer, leaving anything typed or attached since. */
+function* finishSend(draft: IThreadSession, sent: IHeldSend): ActionGenerator {
+  const { Text, FileIds } = JSON.parse(JSON.stringify(sent)) as IHeldSend;
+  draft.KeepFullHistory = false;
+  if (trimMessageText(draft.Draft) === Text) draft.Draft = "";
+  draft.Attachments = draft.Attachments.filter((file) => !FileIds.includes(file.Id));
+  delete draft.AttachmentError;
+  delete draft.SendError;
+  delete draft.UnansweredSend;
+  if (FileIds.length > 0) {
+    yield* resource(draft, "Composer/Files").forget(FileIds);
+    yield* handOff(storeFiles(draft));
+  }
+}
+
+/** Turns a new thread's draft into the thread its send started. */
+function* becomeThread(draft: IThreadSession): ActionGenerator {
+  draft.NewThreadProjectId = null;
+  yield* storeDraft(draft);
+  yield* publishToNearest(draft, "Thread/Started", { ThreadId: draft.ThreadId });
+}
+
+// Follows resolveDraftPromotionNavigationTarget in apps/web/src/composerDraftStore.ts.
+function* catchUpSend(draft: IThreadSession): ActionGenerator {
+  const shell = (yield* getData(draft, "Replica"))?.Shell;
+  if (draft.NewThreadProjectId !== null && threadStarted(shell?.Threads[draft.ThreadId]))
+    yield* becomeThread(draft);
+  const held = draft.UnansweredSend;
+  if (held === undefined || !(yield* select(heldSendShown, draft))) return;
+  yield* finishSend(draft, held);
+  yield* storeDraft(draft);
+}
+
+/** Catches the session up with what the server's streams show of a send that got no answer. */
+export const settleSend = action(function* settleSend(draft: IThreadSession): ActionGenerator {
+  if (!(yield* inFlight(send, draft))) yield* catchUpSend(draft);
+});
 
 function* turnIds(): ActionGenerator<ITurnIds> {
   return { CommandId: yield* generateGuid(), MessageId: yield* generateGuid() };
@@ -1202,36 +1241,49 @@ export const send = action(
       turn.NewThread,
     ]);
     const held = draft.UnansweredSend;
+    const loaded = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId]?.Thread != null;
+    // The launch may have posted this message already, which only the thread's stream can say.
+    if (
+      projectId === null &&
+      held?.Launch === true &&
+      !loaded &&
+      held.Text === text &&
+      held.FileIds.join() === fileIds.join()
+    )
+      return;
     // The server replays a command id it has seen, whatever the command now carries.
     const ids: IHeldSend =
       held?.Key === key && !(yield* select(heldSendShown, draft))
         ? JSON.parse(JSON.stringify(held))
-        : { Key: key, ...(yield* turnIds()), Compact: compactFirst ? yield* turnIds() : null };
+        : {
+            Key: key,
+            Text: text,
+            FileIds: fileIds,
+            Launch: projectId !== null,
+            ...(yield* turnIds()),
+            Compact: compactFirst ? yield* turnIds() : null,
+          };
     delete draft.SendError;
-    delete draft.UnansweredSend;
+    // Kept from the start, since a reload can lose the answer too.
+    draft.UnansweredSend = ids;
+    yield* storeDraft(draft);
     try {
       if (projectId !== null && model === null) throw serverFailure("No provider is available.");
       const setsMode = projectId === null && threadMode !== null && threadMode !== runtimeMode;
       yield* open(uploadAndStart(files, fileIds, turn, setsMode, ids));
     } catch (error) {
       const failure = serverError(error);
-      if (isUnanswered(failure)) draft.UnansweredSend = ids;
+      if (!isUnanswered(failure)) {
+        delete draft.UnansweredSend;
+        yield* storeDraft(draft);
+      }
       draft.SendError = failure.message;
+      yield* catchUpSend(draft);
       return;
     }
-    draft.KeepFullHistory = false;
-    if (trimMessageText(draft.Draft) === text) draft.Draft = "";
-    draft.Attachments = draft.Attachments.filter((file) => !fileIds.includes(file.Id));
-    delete draft.AttachmentError;
-    if (fileIds.length > 0) {
-      yield* resource(draft, "Composer/Files").forget(fileIds);
-      yield* handOff(storeFiles(draft));
-    }
-    if (projectId !== null) draft.NewThreadProjectId = null;
-    yield* storeDraft(draft);
-    if (projectId !== null) {
-      yield* publishToNearest(draft, "Thread/Started", { ThreadId: draft.ThreadId });
-    }
+    yield* finishSend(draft, ids);
+    if (projectId !== null) yield* becomeThread(draft);
+    else yield* storeDraft(draft);
   },
   { whileRunning: "ignore" },
 );

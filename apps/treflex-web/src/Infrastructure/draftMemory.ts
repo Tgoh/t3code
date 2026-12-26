@@ -9,6 +9,24 @@ export interface IStoredDraft {
   ModelSelection: IWireModelSelection | null;
   RuntimeMode: IWireRuntimeMode | null;
   QueuedEdits?: Record<string, IQueuedEdit>;
+  UnansweredSend?: IHeldSend;
+}
+
+export interface ITurnIds {
+  CommandId: string;
+  MessageId: string;
+}
+
+/** A send the server hasn't answered, whose ids the same message sends under again. */
+export interface IHeldSend extends ITurnIds {
+  /** What was sent, so a changed message gets ids of its own. */
+  Key: string;
+  Text: string;
+  FileIds: string[];
+  /** The send that starts a new thread, whose command id also stands for creating it. */
+  Launch: boolean;
+  /** The `/compact` sent before the message. */
+  Compact: ITurnIds | null;
 }
 
 /** A queued message being rewritten, and the text it had when the edit began or was last saved. */

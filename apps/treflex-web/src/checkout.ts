@@ -1,4 +1,7 @@
+import { sideChatHasStarted } from "@t3tools/client-runtime/unconfirmed-side-chat-fork";
 import { getData, type Entity, type SelectorGenerator } from "treflex";
+
+import type { IWireThreadShell } from "./Infrastructure/wire";
 
 export interface ICheckout {
   EnvironmentId: string;
@@ -30,6 +33,14 @@ export function* checkout(draft: IThreadPart): SelectorGenerator<ICheckout | nul
     WorktreePath: thread.worktreePath,
   };
 }
+
+/** Whether the server has a thread's first message or run, so it's no longer only made. */
+export const threadStarted = (thread: IWireThreadShell | undefined): boolean =>
+  thread !== undefined &&
+  sideChatHasStarted({
+    latestRun: thread.latestRunId,
+    latestUserMessageAt: thread.latestUserMessageAt,
+  });
 
 /** Where the person is, the page over the thread included. Work that finishes later moves them only if it's unchanged. */
 export function* shownPlace(draft: Entity<any>): SelectorGenerator<string> {

@@ -5,7 +5,6 @@ import {
 } from "@t3tools/contracts";
 import type { IndirectUploadRoute } from "@t3tools/client-runtime/connection";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
-import { sideChatHasStarted } from "@t3tools/client-runtime/unconfirmed-side-chat-fork";
 import {
   findProjectByPath,
   inferProjectTitleFromPath,
@@ -106,7 +105,7 @@ import {
   syncAddress,
   usageScanOf,
 } from "./Settings";
-import { shownPlace } from "./checkout";
+import { shownPlace, threadStarted } from "./checkout";
 import { compactionDismissalKey, dismissedIn } from "./compaction";
 import {
   dropDictation,
@@ -149,6 +148,7 @@ import {
   restoreDraft,
   settleQuestions,
   settleQueuedEdits,
+  settleSend,
   threadProjectId,
   Files,
 } from "./ThreadSession";
@@ -490,16 +490,8 @@ export const openThreadLink = action(function* openThreadLink(
   if (host !== undefined) yield* showSideThread(draft, host, threadId);
 });
 
-const sideChatStarted = (draft: IEnvironment, threadId: string) => {
-  const shell = draft.Replica.Shell.Threads[threadId];
-  return (
-    shell !== undefined &&
-    sideChatHasStarted({
-      latestRun: shell.latestRunId,
-      latestUserMessageAt: shell.latestUserMessageAt,
-    })
-  );
-};
+const startedOnServer = (draft: IEnvironment, threadId: string) =>
+  threadStarted(draft.Replica.Shell.Threads[threadId]);
 
 // Follows the fork-only path of useSideChat in apps/web/src/components/chat/useSideChat.ts, which
 // always opens the side chat beside its thread.
@@ -523,7 +515,7 @@ export const startSideChat = action(
     // A reused fork not yet loaded at the retry may turn out to have its own run: fork afresh.
     for (let reuse = true; ; reuse = false) {
       let reused = reuse ? yield* storedSideChatForkEffect(parent) : null;
-      if (reused !== null && sideChatStarted(draft, reused.TargetThreadId)) {
+      if (reused !== null && startedOnServer(draft, reused.TargetThreadId)) {
         yield* storeSideChatForkEffect({ ...parent, Fork: null, CommandId: reused.CommandId });
         reused = null;
       }
@@ -564,7 +556,7 @@ export const startSideChat = action(
         failed("The side chat is no longer available.");
         return;
       }
-      if (reused === null || !sideChatStarted(draft, fork.TargetThreadId)) {
+      if (reused === null || !startedOnServer(draft, fork.TargetThreadId)) {
         targetThreadId = fork.TargetThreadId;
         break;
       }
@@ -663,10 +655,13 @@ function* newThreadSession(
   const existing = Object.values(draft.Local.ThreadSessions).find(
     (session) => session.NewThreadProjectId === projectId,
   );
-  const threadId =
-    existing?.ThreadId ??
-    (yield* storedNewThreadEffect({ ProjectId: projectId })) ??
-    (yield* generateGuid());
+  let stored =
+    existing === undefined ? yield* storedNewThreadEffect({ ProjectId: projectId }) : null;
+  if (stored !== null && startedOnServer(draft, stored)) {
+    yield* handOff(settleSend(yield* sessionOf(draft, stored, projectId)));
+    stored = null;
+  }
+  const threadId = existing?.ThreadId ?? stored ?? (yield* generateGuid());
   const carry = carriedModel(draft, threadId);
   const session = yield* sessionOf(draft, threadId, projectId);
   // Follows isDraftAlreadyOpen in apps/web/src/hooks/useHandleNewThread.ts.
@@ -1297,8 +1292,9 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   },
   *"Thread/TurnsChanged"(draft, { ThreadId }) {
     const session = draft.Local.ThreadSessions[ThreadId];
-    if (session !== undefined && Object.keys(session.QueuedEdits).length > 0)
-      yield* handOff(settleQueuedEdits(session));
+    if (session === undefined) return;
+    if (Object.keys(session.QueuedEdits).length > 0) yield* handOff(settleQueuedEdits(session));
+    if (session.UnansweredSend !== undefined) yield* handOff(settleSend(session));
   },
   *"Thread/CheckoutChanged"(draft, { ThreadId }) {
     const session = draft.Local.ThreadSessions[ThreadId];
@@ -1337,6 +1333,10 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   },
   *"Shell/ThreadsArrived"(draft) {
     yield* answerShellRowWaits(draft, false);
+    for (const session of Object.values(draft.Local.ThreadSessions)) {
+      if (session.NewThreadProjectId !== null && startedOnServer(draft, session.ThreadId))
+        yield* handOff(settleSend(session));
+    }
   },
   *"Shell/ThreadsDropped"(draft) {
     for (const thread of Object.values(draft.Replica.OpenThreads))

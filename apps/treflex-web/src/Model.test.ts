@@ -3444,6 +3444,166 @@ describe("writing to the server", () => {
       expect(ids(sent[1]!)).toEqual(ids(sent[0]!));
       expect(server.session(threadId).NewThreadProjectId).toBeNull();
     });
+
+    describe("that started a new thread", () => {
+      const at = "2026-01-01T00:00:00.000Z";
+      type IServer = Awaited<ReturnType<typeof connect>>;
+      const arrive = (server: IServer, threadId: string, sentAt: string | null, sequence = 2) =>
+        server.sendShell({
+          kind: "thread.updated",
+          sequence,
+          location: "active",
+          thread: {
+            id: threadId,
+            projectId: "project-1",
+            updatedAt: at,
+            title: "start",
+            status: "running",
+            archivedAt: null,
+            latestRunId: null,
+            latestUserMessageAt: sentAt,
+            activeProviderThreadId: null,
+            pendingRuntimeRequest: null,
+            lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
+          },
+        } as unknown as IWireShellItem);
+      const load = (server: IServer, threadId: string, projection: Partial<IWireProjection>) =>
+        fireResource(
+          server.runtime,
+          server.environment().Replica.OpenThreads[threadId]!.$Id,
+          "Thread/Stream",
+          { Item: snapshotOf({ ...emptyProjection(), ...projection }, 5) },
+        );
+
+      /** Sends a new thread's first message, whose answer never comes. */
+      async function launched(answer: () => unknown = () => new Promise(() => {})) {
+        const sent: IStartTurn[] = [];
+        const stored: IStoredDrafts = { Drafts: new Map(), Files: new Map() };
+        const commands = {
+          startTurn: (effect: IStartTurn) => {
+            sent.push(effect);
+            return answer();
+          },
+        };
+        const server = await connect(undefined, null, commands, stored);
+        await server.runtime.dispatch(newThread, server.envId(), "project-1");
+        const threadId = server.environment().Local.SelectedThreadId!;
+        await server.runtime.dispatch(setDraft, server.sessionId(threadId), "start");
+        void server.runtime.dispatch(send, server.sessionId(threadId));
+        await settled();
+        const reload = (reanswer: () => unknown = () => {}) => {
+          const drafts = copy([...stored.Drafts]);
+          return connect(
+            undefined,
+            null,
+            {
+              address: () => ({ Thread: null, NewThreadIn: "project-1", View: null }),
+              startTurn: (effect: IStartTurn) => {
+                sent.push(effect);
+                return reanswer();
+              },
+            },
+            { Drafts: new Map(drafts), Files: new Map() },
+          );
+        };
+        return { server, sent, threadId, reload };
+      }
+
+      it("becomes that thread once it arrives after a reload, without posting again", async () => {
+        const { sent, threadId, reload } = await launched();
+        const server = await reload();
+        const session = () => server.session(threadId);
+        expect(session()).toMatchObject({ Draft: "start", NewThreadProjectId: "project-1" });
+
+        await arrive(server, threadId, null);
+        expect(session().NewThreadProjectId).toBe("project-1");
+        await arrive(server, threadId, at, 3);
+        await settled();
+        expect(session().NewThreadProjectId).toBeNull();
+        expect(server.environment().Local.SelectedThreadId).toBe(threadId);
+        expect(server.environment().Replica.OpenThreads[threadId]).toBeDefined();
+
+        await server.runtime.dispatch(send, server.sessionId(threadId));
+        expect(sent).toHaveLength(1);
+        await load(server, threadId, {
+          runs: [{ ...run("run-1", 1, "running"), userMessageId: sent[0]!.MessageId } as never],
+        });
+        await settled();
+        expect(session().Draft).toBe("");
+        expect(session().UnansweredSend).toBeUndefined();
+        expect(server.stored.Drafts.size).toBe(0);
+
+        await server.runtime.dispatch(newThread, server.envId(), "project-1");
+        expect(server.environment().Local.SelectedThreadId).not.toBe(threadId);
+      });
+
+      it("keeps text typed after sending", async () => {
+        const { sent, server, threadId, reload } = await launched();
+        await server.runtime.dispatch(setDraft, server.sessionId(threadId), "and then");
+        const reloaded = await reload();
+        await arrive(reloaded, threadId, at);
+        await settled();
+        await load(reloaded, threadId, {
+          messages: [{ ...message(sent[0]!.MessageId, "run-1", "start"), role: "user" } as never],
+        });
+        await settled();
+        expect(reloaded.session(threadId)).toMatchObject({
+          Draft: "and then",
+          NewThreadProjectId: null,
+        });
+      });
+
+      it("sends again under the same ids after a reload while the thread hasn't started", async () => {
+        const { sent, threadId, reload } = await launched();
+        const server = await reload();
+        await arrive(server, threadId, null);
+        await server.runtime.dispatch(send, server.sessionId(threadId));
+        expect(sent.map((turn) => turn.ThreadId)).toEqual([threadId, threadId]);
+        expect(ids(sent[1]!)).toEqual(ids(sent[0]!));
+      });
+
+      it("becomes that thread when it arrived before the send went unanswered", async () => {
+        let fail!: (error: unknown) => void;
+        const { server, threadId } = await launched(
+          () => new Promise((_, reject) => (fail = reject)),
+        );
+        await arrive(server, threadId, at);
+        expect(server.session(threadId).NewThreadProjectId).toBe("project-1");
+        fail(unansweredFailure());
+        await settled();
+        expect(server.session(threadId).NewThreadProjectId).toBeNull();
+      });
+
+      it("isn't the draft New thread returns to once it has started", async () => {
+        const { threadId, reload } = await launched();
+        const server = await reload();
+        await server.runtime.dispatch(selectThread, server.envId(), "a");
+        await arrive(server, threadId, at);
+        await settled();
+        await server.runtime.dispatch(newThread, server.envId(), "project-1");
+        const next = server.environment().Local.SelectedThreadId!;
+        expect(next).not.toBe(threadId);
+        expect(server.session(next)).toMatchObject({ Draft: "", NewThreadProjectId: "project-1" });
+      });
+    });
+
+    it("clears the composer when the stream shows the message arrived", async () => {
+      const { server, sent } = await unansweredOnce();
+      await server.runtime.dispatch(setDraft, server.sessionId(), "once");
+      await server.runtime.dispatch(send, server.sessionId());
+      await server.sendThread(
+        snapshotOf(
+          {
+            ...emptyProjection(),
+            messages: [{ ...message(sent[0]!.MessageId, "run-1", "once"), role: "user" } as never],
+          },
+          5,
+        ),
+      );
+      await settled();
+      expect(server.session().Draft).toBe("");
+      expect(server.session().SendError).toBeUndefined();
+    });
   });
 
   it("a bug under a send fails on the route instead of showing as the send's error", async () => {

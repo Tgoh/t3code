@@ -85,6 +85,7 @@ import type {
   IWireShellSnapshot,
   IWireThreadShell,
 } from "./Infrastructure/wire";
+import { threadStarted } from "./checkout";
 import { byId, put, reconcile } from "./rows";
 import { liveScope } from "./threadSearch";
 
@@ -100,7 +101,7 @@ declare module "treflex" {
     "Shell/Visited": { ThreadIds: string[] };
     /** Thread rows left the shell, so an open thread's lineage may need their titles looked up. */
     "Shell/ThreadsDropped": {};
-    /** Thread rows the shell didn't hold arrived, which a side chat may be waiting for. */
+    /** Thread rows arrived, or a held one started, which a side chat or a new thread's draft may be waiting for. */
     "Shell/ThreadsArrived": {};
     "Shell/ProjectsChanged": {};
   }
@@ -423,7 +424,8 @@ export const Stream = action(function* Stream(
         ? item.resolvedRepositoryIdentityRoots === undefined
         : item.kind === "thread.updated" &&
           item.location === "active" &&
-          draft.Threads[item.thread.id] === undefined;
+          (draft.Threads[item.thread.id] === undefined ||
+            (threadStarted(item.thread) && !threadStarted(draft.Threads[item.thread.id])));
     applyItem(draft, message.Item);
     if (arrives) yield* publishToNearest(draft, "Shell/ThreadsArrived");
     const favicons = projects === null ? [] : newFavicons(draft, projects);
