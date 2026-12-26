@@ -180,7 +180,7 @@ Production builds register a service worker (`src/sw.ts`, which `vite.config.ts`
 
 The server looks for a built web client in `apps/web/dist` once, at startup, and `claude mcp login` needs it for the approval page. `./dev-stack.ps1` builds it before starting the server whenever it's missing, with no `VITE_HTTP_URL` or `VITE_WS_URL` set, and logs the build to `dev-stack\web-build.log`.
 
-Tailscale Serve exposes this client on the machine's tailnet address at port 8443 (port 5734) and that built stock client at `:8444` (the server on 13773). The stock one is Tam's fallback when this client is broken, since no change here can break it; don't remove it or rebuild `apps/web/dist` from a broken checkout.
+Tailscale Serve exposes each at its local port number on the machine's tailnet address: this client at `:5734`, and that built stock client, which the server serves, at `:13773`. The stock one is Tam's fallback when this client is broken, since no change here can break it; don't remove it or rebuild `apps/web/dist` from a broken checkout.
 
 The session cookie isn't tied to a port, so a browser paired on 5733 is already paired on 5734. Otherwise open `localhost:5734/#token=…` with a token from `node apps/server/src/bin.ts pair`.
 
@@ -194,7 +194,13 @@ The client in the main checkout is the daily driver, so nobody edits files there
 $env:TREFLEX_WEB_PORT = 5735; vp run dev
 ```
 
-Keep test clients on 5735: `localStorage` is per port, so choices such as grouping by project stay set there across worktrees. The test client works on the driver's real threads, so a send there runs a real turn. The driver changes only when the branch merges into `treflex-main` and the driver is rebuilt.
+Use 5735, or the next free port up if another thread's client has it: `localStorage` is per port, so choices such as grouping by project stay set there across worktrees. The test client works on the driver's real threads, so a send there runs a real turn. The driver changes only when the branch merges into `treflex-main` and the driver is rebuilt.
+
+For Tam's iPhone, map the client on Tailscale at the same port number, so two threads can't take each other's address. Check `tailscale serve status` first, leave the other mappings alone, and turn yours off (`tailscale serve --https=5735 off`) once Tam has tested:
+
+```powershell
+tailscale serve --bg --https=5735 http://[::1]:5735
+```
 
 To test what the driver will serve, including the service worker, build and preview on another port: `vp build`, then `vp preview --port 5747 --strictPort`. `localhost` counts as secure, so the worker registers without HTTPS. The worker outlives the server on its port, so unregister it in DevTools before running the dev server there again.
 
