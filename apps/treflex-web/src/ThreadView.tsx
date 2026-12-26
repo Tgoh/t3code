@@ -1237,7 +1237,9 @@ const ThreadBodyBody = () => {
         <aside
           ref={enterPanel}
           class={panelSheet() ? RIGHT_PANEL_SHEET : RIGHT_PANEL_COLUMN}
-          data-side-pane={side() !== null && !diffOpen() && !fileOpen() ? "" : undefined}
+          data-side-pane={
+            side() !== null && !diffOpen() && !fileOpen() && !launcherOpen() ? "" : undefined
+          }
         >
           <Switch
             fallback={
@@ -1254,7 +1256,7 @@ const ThreadBodyBody = () => {
             <Match when={!launcherOpen() && sessionState().Panels.File} keyed>
               {(panel) => <FilePreviewPanel panel={panel} />}
             </Match>
-            <Match when={side()} keyed>
+            <Match when={!launcherOpen() && side()} keyed>
               {(held) => <SidePane state={held} />}
             </Match>
           </Switch>

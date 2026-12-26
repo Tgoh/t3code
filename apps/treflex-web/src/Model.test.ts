@@ -2963,23 +2963,130 @@ describe("selection", () => {
     expect(streams(server)).toEqual(["a", sideId]);
   });
 
-  it("opening the diff replaces the side thread, and an unused side chat is deleted when it goes", async () => {
-    const commands: Array<{ ThreadId: string; Command: unknown }> = [];
-    const server = await connect(undefined, null, {
-      threadCommand: (effect: { ThreadId: string; Command: unknown }) => void commands.push(effect),
-    });
+  /** A server whose thread "a" has the side chat "side" open beside it. */
+  async function besideSideChat(
+    commands: Record<string, (effect: never) => unknown> = {},
+    files: IStoredAttachment[] = [],
+  ) {
+    const deleted: string[] = [];
+    const server = await connect(
+      undefined,
+      null,
+      {
+        threadCommand: (effect: { ThreadId: string; Command: IThreadCommand }) => {
+          if (effect.Command.Kind === "delete" && effect.Command.OnlyIfUnused === true)
+            deleted.push(effect.ThreadId);
+        },
+        threadDiff: () => ({ Diff: "patch", Repositories: [] }),
+        ...commands,
+      },
+      { Drafts: new Map(), Files: new Map([["side", files]]) },
+    );
     await sideChatShell(server);
     await server.runtime.dispatch(selectThread, server.envId(), "a");
     await server.runtime.dispatch(openSideThread, server.envId(), "side", "primary");
-    commands.length = 0;
-    await server.runtime.dispatch(openDiff, server.sessionId("a"), "branch", null);
+    return {
+      server,
+      deleted,
+      panels: () => server.session("a").Panels,
+      open: (threadId: string) =>
+        server.runtime.dispatch(openSideThread, server.envId(), threadId, "primary"),
+      close: async () => {
+        await server.runtime.dispatch(closeRightPanel, server.sessionId("a"));
+        await settled();
+      },
+    };
+  }
+
+  it("a diff or a file covers a side chat, and closing it shows the side chat again", async () => {
+    const { server, deleted, panels, close } = await besideSideChat();
+    await server.runtime.dispatch(openDiff, server.sessionId("a"), "turn", 1);
+    expect(panels()).toMatchObject({ Side: { ThreadId: "side" }, Diff: { TurnCount: 1 } });
+    await close();
+    expect(panels()).toMatchObject({ Side: { ThreadId: "side" }, Diff: null });
+
+    await server.runtime.dispatch(openAttachment, server.sessionId("a"), {
+      Kind: "attachment",
+      Id: "file-1",
+      Name: "shot.png",
+      MimeType: "image/png",
+      SizeBytes: 1,
+    });
+    expect(panels()).toMatchObject({ Side: { ThreadId: "side" }, File: { ThreadId: "a" } });
+    await close();
+    expect(panels()).toMatchObject({ Side: { ThreadId: "side" }, File: null });
+    expect(streams(server)).toEqual(["a", "side"]);
+    expect(deleted).toEqual([]);
+  });
+
+  it("another side thread covers a side chat, and an unused one is deleted only once it's closed itself", async () => {
+    const { server, deleted, panels, open, close } = await besideSideChat();
+    await sideChatRow(server, "later");
+    await open("agent");
+    await open("later");
     await settled();
-    expect(server.session("a").Panels.Side).toBeNull();
+    expect(panels().Side).toEqual({ ThreadId: "later" });
+    expect(streams(server)).toEqual(["a", "later"]);
+    expect(deleted).toEqual([]);
+
+    await close();
+    expect(deleted).toEqual(["later"]);
+    expect(panels().Side).toEqual({ ThreadId: "side" });
+    expect(streams(server)).toEqual(["a", "side"]);
+    await close();
+    expect(deleted).toEqual(["later", "side"]);
+    expect(panels().Side).toBeNull();
     expect(streams(server)).toEqual(["a"]);
-    expect(commands).toMatchObject([
-      { ThreadId: "side", Command: { Kind: "delete", OnlyIfUnused: true } },
+  });
+
+  it("closing a side chat keeps it while it holds text, files or an unanswered send", async () => {
+    const { server, deleted, open, close } = await besideSideChat({
+      startTurn: () => {
+        throw unansweredFailure();
+      },
+    });
+    const side = () => server.sessionId("side");
+    await server.runtime.dispatch(setDraft, side(), "half a question");
+    await close();
+    await open("side");
+    expect(server.session("side").Draft).toBe("half a question");
+
+    await server.runtime.dispatch(send, side());
+    await server.runtime.dispatch(setDraft, side(), "");
+    await close();
+    await open("side");
+    expect(deleted).toEqual([]);
+
+    const withFile = await besideSideChat({}, [
+      {
+        Id: "file-1",
+        Kind: "file",
+        Name: "notes.txt",
+        MimeType: "text/plain",
+        SizeBytes: 1,
+        PastedText: false,
+      },
     ]);
-    expect(server.environment().Local.ThreadSessions["side"]).toBeDefined();
+    await withFile.close();
+    expect(withFile.panels().Side).toBeNull();
+    expect(withFile.deleted).toEqual([]);
+  });
+
+  it("a deleted side chat gives way to the one it covered, and a covered one that's deleted doesn't come back", async () => {
+    const { server, panels, open, close } = await besideSideChat();
+    await sideChatRow(server, "later");
+    const remove = (threadId: string) =>
+      server.runtime.dispatch(threadCommand, server.envId(), threadId, { Kind: "delete" });
+    await open("later");
+    await remove("later");
+    expect(panels().Side).toEqual({ ThreadId: "side" });
+    expect(streams(server)).toContain("side");
+
+    await sideChatRow(server, "last");
+    await open("last");
+    await remove("side");
+    await close();
+    expect(panels().Side).toBeNull();
   });
 
   it("a side thread's turn diff covers it in the panel, and closing the diff shows the side thread again", async () => {

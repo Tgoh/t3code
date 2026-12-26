@@ -204,8 +204,8 @@ declare module "treflex" {
     "Git/StatusFollowed": {};
     "Details/Pinned": { Open: boolean };
     "Diff/DefaultScope": { Scope: IDiffDefaultScope };
-    /** `Discard` deletes the side thread too when it's a side chat nobody has written in. */
-    "Side/Hidden": { ThreadId: string; Discard: boolean };
+    /** The person closed the side thread, which nothing else that takes it off screen does. */
+    "Side/Closed": { ThreadId: string };
   }
 }
 
@@ -296,8 +296,13 @@ export interface IThreadSession extends Entity<IThreadSession> {
     File: IFilePanel | null;
     Details: IDetailsPanel;
     Launcher: { Open: boolean };
-    /** The thread shown beside this one in the right panel, which holds one surface at a time. */
+    /**
+     * The thread open beside this one in the right panel. A diff, a file or the launcher covers it
+     * without closing it.
+     */
     Side: { ThreadId: string } | null;
+    /** Side chats another side thread covers, the last covered last. Closing that one shows it again. */
+    CoveredSides: string[];
   };
   Terminal: ITerminal;
   Git: IGitWork;
@@ -346,6 +351,7 @@ export function getDefaultThreadSession(
       Details: { Popover: false, Fits: false },
       Launcher: { Open: false },
       Side: null,
+      CoveredSides: [],
     },
     ExpandedRows: {},
     ChangedFiles: {},
@@ -2128,8 +2134,7 @@ export const toggleCodeWrap = action(function* toggleCodeWrap(
 
 /**
  * Opens the diff panel on a scope, or for null on the scope picked last. A turn scope without a
- * count follows the latest turn, and `file` scrolls a turn diff to that file. A turn of the side
- * thread shows over it, and closing the diff shows the side thread again.
+ * count follows the latest turn, and `file` scrolls a turn diff to that file.
  */
 export const openDiff = action(function* openDiff(
   draft: IThreadSession,
@@ -2138,19 +2143,14 @@ export const openDiff = action(function* openDiff(
   file: string | null = null,
   threadId: string = draft.ThreadId,
 ): ActionGenerator {
-  yield* makeRoomForDiff(draft, threadId);
+  makeRoomForDiff(draft);
   if (scope === null) yield* showDefaultDiff(draft, yield* select(diffDefaultScope, draft));
   else yield* showDiff(draft, scope, turnCount, file, false, threadId);
 });
 
-function* makeRoomForDiff(
-  draft: IThreadSession,
-  threadId: string = draft.ThreadId,
-): ActionGenerator {
+function makeRoomForDiff(draft: IThreadSession): void {
   draft.Panels.Launcher.Open = false;
   draft.Panels.File = null;
-  const covered = draft.Panels.Diff !== null || draft.Panels.Side?.ThreadId === threadId;
-  if (!covered) yield* hideSide(draft, true);
 }
 
 /** The scope menu's pick, which later opens start on, as stock's `setDefaultScope`. */
@@ -2160,7 +2160,7 @@ export const chooseDiffScope = action(function* chooseDiffScope(
 ): ActionGenerator {
   const chosen: IDiffDefaultScope = scope === "latest" ? "latest-turn" : scope;
   yield* publishToNearest(draft, "Diff/DefaultScope", { Scope: chosen });
-  yield* makeRoomForDiff(draft);
+  makeRoomForDiff(draft);
   yield* showDefaultDiff(draft, chosen);
 });
 
@@ -2409,7 +2409,6 @@ function* newFilePanel(
 function* showFile(draft: IThreadSession, panel: IFilePanel): ActionGenerator {
   draft.Panels.Launcher.Open = false;
   draft.Panels.Diff = null;
-  yield* hideSide(draft, true);
   if (draft.Panels.File === panel) return;
   draft.Panels.File = panel;
   yield* handOff(loadFile(draft.Panels.File));
@@ -2503,18 +2502,38 @@ export const followCheckout = action(function* followCheckout(
   yield* publishToNearest(draft, "Git/StatusFollowed");
 });
 
-/** The environment retains the side thread's stream, and with `discard` deletes an unused side chat. */
-export const hideSide = action(function* hideSide(
-  draft: IThreadSession,
-  discard: boolean,
-): ActionGenerator {
-  const held = draft.Panels.Side;
-  if (held === null) return;
-  draft.Panels.Side = null;
-  yield* publishToNearest(draft, "Side/Hidden", { ThreadId: held.ThreadId, Discard: discard });
+/** Takes a side thread out of the panel, and says whether it was the open one rather than covered. */
+export function removeSide(draft: IThreadSession, threadId: string): boolean {
+  const panels = draft.Panels;
+  panels.CoveredSides = panels.CoveredSides.filter((id) => id !== threadId);
+  if (panels.Side?.ThreadId !== threadId) return false;
+  const next = panels.CoveredSides.pop();
+  panels.Side = next === undefined ? null : { ThreadId: next };
+  return true;
+}
+
+/** Only for the person's own close: the environment then deletes a side chat that holds nothing. */
+export const closeSide = action(function* closeSide(draft: IThreadSession): ActionGenerator {
+  const held = draft.Panels.Side?.ThreadId;
+  if (held === undefined) return;
+  removeSide(draft, held);
+  yield* publishToNearest(draft, "Side/Closed", { ThreadId: held });
 });
 
-/** The header's right-panel toggle: closes whichever surface is open, or shows the launcher. */
+/** Whether closing the thread's view would lose something the person hasn't sent. */
+export function* holdsUnsent(draft: IThreadSession): SelectorGenerator<boolean> {
+  return (
+    /\S/.test(draft.Draft) ||
+    draft.Attachments.length > 0 ||
+    draft.UnansweredSend !== undefined ||
+    (yield* heldSend(draft))
+  );
+}
+
+/**
+ * The header's right-panel toggle: closes the surface on top, which shows the side thread it
+ * covered, or shows the launcher.
+ */
 export const toggleRightPanel = action(function* toggleRightPanel(
   draft: IThreadSession,
 ): ActionGenerator {
@@ -2542,8 +2561,7 @@ export const closeRightPanel = action(function* closeRightPanel(
   if (draft.Panels.Launcher.Open) draft.Panels.Launcher.Open = false;
   else if (draft.Panels.Diff !== null) yield* closeDiff(draft);
   else if (draft.Panels.File !== null) yield* closeFile(draft);
-  else if (draft.Panels.Side !== null) yield* hideSide(draft, true);
-  else draft.Panels.Launcher.Open = false;
+  else yield* closeSide(draft);
 });
 
 export const runScript = action(function* runScript(

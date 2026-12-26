@@ -108,10 +108,12 @@ import {
 import { shownPlace, threadStarted } from "./checkout";
 import { compactionDismissalKey, dismissedIn } from "./compaction";
 import {
+  dictationBusy,
   dropDictation,
   getDefaultDictation,
   type IDictation,
   openDictation,
+  recording,
   refuseTranscript,
 } from "./Dictation";
 import type { IWireProject } from "./Infrastructure/wire";
@@ -137,7 +139,8 @@ import {
   followWorkspace,
   forgetPicks,
   getDefaultThreadSession,
-  hideSide,
+  closeSide,
+  holdsUnsent,
   openDiff,
   type IPanels,
   panels,
@@ -145,6 +148,7 @@ import {
   type ISelection,
   type IThreadSession,
   reattachThread,
+  removeSide,
   restoreDraft,
   settleQuestions,
   settleQueuedEdits,
@@ -411,17 +415,31 @@ export const openSideThread = action(function* openSideThread(
     panelAvailable,
   });
   if (target === "main" || host === undefined) {
-    if (host !== undefined) dropSide(host, threadId);
+    if (host !== undefined) dropPanels(host, threadId);
     yield* selectThread(draft, threadId);
     return;
   }
   yield* showSideThread(draft, host, threadId);
 });
 
-function dropSide(host: IThreadSession, threadId: string): void {
-  if (host.Panels.Side?.ThreadId === threadId) host.Panels.Side = null;
+/** Takes a thread and its diff out of the panel beside `host`, and says whether it was the open side thread. */
+function dropPanels(host: IThreadSession, threadId: string): boolean {
   if (host.Panels.Diff?.ThreadId === threadId && host.ThreadId !== threadId)
     host.Panels.Diff = null;
+  return removeSide(host, threadId);
+}
+
+/** Takes a thread that's gone out of every panel; the side chat it covered beside the selected one shows. */
+function* dropFromPanels(draft: IEnvironment, threadId: string): ActionGenerator {
+  for (const host of Object.values(draft.Local.ThreadSessions)) {
+    if (dropPanels(host, threadId) && host.ThreadId === draft.Local.SelectedThreadId)
+      yield* openSideOfSelected(draft);
+  }
+}
+
+function* openSideOfSelected(draft: IEnvironment): ActionGenerator {
+  const side = sideOfSelected(draft);
+  if (side !== null) yield* openThread(draft, side);
 }
 
 // Follows `parentPanel.openToolDiff` in apps/web/src/components/ChatView.tsx.
@@ -446,17 +464,28 @@ function* showSideThread(
   host.Panels.File = null;
   host.Panels.Launcher.Open = false;
   if (held === threadId) return;
+  removeSide(host, threadId);
   host.Panels.Side = { ThreadId: threadId };
-  if (held !== undefined) yield* hideSideThread(draft, held, true);
+  if (held !== undefined) {
+    if (isSideChat(draft, held)) host.Panels.CoveredSides.push(held);
+    if (held !== draft.Local.SelectedThreadId) yield* leaveThread(draft, held);
+  }
   if (host.ThreadId === draft.Local.SelectedThreadId) yield* openThread(draft, threadId);
 }
 
-function* hideSideThread(draft: IEnvironment, threadId: string, discard: boolean): ActionGenerator {
-  if (threadId !== draft.Local.SelectedThreadId) yield* leaveThread(draft, threadId);
-  if (!discard) return;
+function isSideChat(draft: IEnvironment, threadId: string): boolean {
   const thread =
     draft.Replica.OpenThreads[threadId]?.Thread ?? draft.Replica.Shell.Threads[threadId];
-  if (sideThreadKindOf(thread) === "side-chat") yield* handOff(discardSideChat(draft, threadId));
+  return sideThreadKindOf(thread) === "side-chat";
+}
+
+/** Whether a side chat holds nothing of the person's, so closing it can delete it if it's unused. */
+function* isDiscardable(draft: IEnvironment, threadId: string): ActionGenerator<boolean> {
+  if (!isSideChat(draft, threadId)) return false;
+  const session = draft.Local.ThreadSessions[threadId];
+  if (session !== undefined && (yield* select(holdsUnsent, session))) return false;
+  const dictating = yield* select(recording, draft.Local.Dictation);
+  return dictating.ThreadId !== threadId || !dictationBusy(dictating.Phase);
 }
 
 const discardSideChat = action(function* discardSideChat(
@@ -474,7 +503,7 @@ export const closeSideThread = action(function* closeSideThread(
   draft: IEnvironment,
 ): ActionGenerator {
   const host = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
-  if (host !== undefined) yield* handOff(hideSide(host, true));
+  if (host !== undefined) yield* handOff(closeSide(host));
 });
 
 // Follows resolveThreadOpenRoute in apps/web/src/lib/sideChatPane.ts.
@@ -629,8 +658,7 @@ function* placeThread(draft: IEnvironment, threadId: string): ActionGenerator {
   if (previous !== null) yield* leaveThread(draft, previous, previous !== sideOfSelected(draft));
   if (draft.Local.ThreadSessions[threadId]?.NewThreadProjectId != null) return;
   yield* openThread(draft, threadId);
-  const side = sideOfSelected(draft);
-  if (side !== null) yield* openThread(draft, side);
+  yield* openSideOfSelected(draft);
 }
 
 function carriedModel(draft: IEnvironment, destination: string): IWireModelSelection | null {
@@ -714,7 +742,7 @@ function* forgetSession(draft: IEnvironment, threadId: string): ActionGenerator 
   if (draft.Local.SelectedThreadId === threadId)
     yield* releaseSide(draft, draft.Local.ThreadSessions[threadId]);
   delete draft.Local.ThreadSessions[threadId];
-  for (const session of Object.values(draft.Local.ThreadSessions)) dropSide(session, threadId);
+  yield* dropFromPanels(draft, threadId);
   yield* rememberTerminalEffect({ ThreadId: threadId, Terminal: null });
   if (draft.Local.SelectedThreadId === threadId) {
     draft.Local.SelectedThreadId = null;
@@ -1280,7 +1308,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     if (draft.Local.SelectedThreadId === ThreadId)
       yield* releaseSide(draft, draft.Local.ThreadSessions[ThreadId]);
     yield* closeThread(draft, ThreadId);
-    for (const session of Object.values(draft.Local.ThreadSessions)) dropSide(session, ThreadId);
+    yield* dropFromPanels(draft, ThreadId);
     if (draft.Local.SelectedThreadId !== ThreadId) return;
     draft.Local.SelectedThreadId = null;
     yield* syncAddress(draft, false);
@@ -1315,8 +1343,10 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"Diff/DefaultScope"(draft, { Scope }) {
     yield* setPreferences(draft, { DiffScope: Scope });
   },
-  *"Side/Hidden"(draft, { ThreadId, Discard }) {
-    yield* hideSideThread(draft, ThreadId, Discard);
+  *"Side/Closed"(draft, { ThreadId }) {
+    if (ThreadId !== draft.Local.SelectedThreadId) yield* leaveThread(draft, ThreadId);
+    yield* openSideOfSelected(draft);
+    if (yield* isDiscardable(draft, ThreadId)) yield* handOff(discardSideChat(draft, ThreadId));
   },
   *"Git/StatusFollowed"(draft) {
     yield* handOff(reportActivity(draft));
