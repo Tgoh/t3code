@@ -67,17 +67,25 @@ export function serviceWorker(build: WorkerBuild) {
     await scope.clients.claim();
   };
 
+  // Chrome can refuse a `put` over a held entry with "Entry already exists", and storage can be
+  // full: the response is still good.
+  const store = async (path: string, response: Response) => {
+    try {
+      await (await caches.open(current)).put(path, response);
+    } catch {}
+  };
+
   const file = async (request: Request, path: string) => {
     const hit = await caches.match(path);
     if (hit) return hit;
     const response = await fetch(request);
-    if (response.ok) await (await caches.open(current)).put(path, response.clone());
+    if (response.ok) await store(path, response.clone());
     return response;
   };
 
   const fetchPage = async (url: string) => {
     const response = await fetch(url, { cache: "no-cache" });
-    if (response.ok) await (await caches.open(current)).put(index, response.clone());
+    if (response.ok) await store(index, response.clone());
     // Safari refuses a redirected response for a navigation.
     return response.redirected ? new Response(response.body, response) : response;
   };
