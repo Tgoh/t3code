@@ -74,7 +74,6 @@ export default defineConfig(({ mode }) => ({
   build: { target: "esnext" },
   // Pierre's diff worker splits its highlighter into chunks, which a classic worker can't load.
   worker: { format: "es" },
-  ...(mode === "bench" ? { define: { "import.meta.env.DEV": "false" } } : {}),
   // Without "browser", Node resolves solid-js and @solidjs/web to their server builds.
   resolve: { conditions: ["browser"] },
   ssr: { resolve: { conditions: ["browser"] } },
@@ -87,6 +86,8 @@ export default defineConfig(({ mode }) => ({
     ...(mode === "bench"
       ? {
           include: ["bench/**/*.bench.ts"],
+          // Not a `define`: treflex reads `import.meta.env?.DEV`, which one doesn't match.
+          env: { DEV: "" },
           testTimeout: 0,
           disableConsoleIntercept: true,
         }

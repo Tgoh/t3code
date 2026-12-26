@@ -7,7 +7,7 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { createEffect, createMemo, createRoot, mapArray } from "solid-js";
-import { createTestRuntime, fireResource, guids, settled, implementation } from "treflex";
+import { createRuntime, fireResource, guids, settled, implementation } from "treflex";
 import { expect, it } from "vite-plus/test";
 
 import { openThread } from "../src/Environment";
@@ -107,7 +107,9 @@ function streamingDeltas(projection: IWireProjection, count: number): IWireThrea
 }
 
 async function connected(projection: IWireProjection) {
-  const runtime = createTestRuntime<IRoot>(getDefaultRoot("Root"), {
+  // Not createTestRuntime: it checks the `$Id` index against the whole tree every few writes, which
+  // a production build never does.
+  const runtime = createRuntime<IRoot>(getDefaultRoot("Root"), {
     implementations: [
       implementation(environmentInfo, () => ({
         Authenticated: true,
@@ -145,16 +147,8 @@ async function connected(projection: IWireProjection) {
       implementation(reportActivityEffect, () => "sent" as const),
     ],
     onError: (error) => console.error("action failed:", error),
-    allowDiags: ["selector/many-tracked-reads"],
-    resources: {
-      methods: {
-        "Terminal/Session": { setScheme: () => {} },
-        "Device/Appearance": { apply: () => {} },
-        "Project/Favicons": { request: () => {} },
-        "Notify/Device": { setMode: () => {}, show: () => {}, opened: () => {} },
-        "Keybindings/Warning": { report: () => {} },
-      },
-    },
+    pauseTimers: true,
+    pauseResources: true,
   });
   runtime.provideExternal("Minute", { read: () => 0 });
   await runtime.dispatch(load, runtime.state);
