@@ -124,12 +124,13 @@ const searchResultId = (threadId: string) => `sidebar-search-result-${threadId}`
 const SIDEBAR_COLUMN =
   "flex h-full min-h-0 flex-col text-sidebar-foreground in-[.sidebar-collapsed]:hidden";
 // As in stock, the text colour resolves outside the app sidebar's tokens, and so does the phone
-// sheet's surface; the column's surface resolves inside them.
+// sheet's surface; the column's surface resolves inside them. `--row-surface` hands whichever it is
+// to ThreadCard.tsx.
 const SIDEBAR_COLUMN_SURFACE =
-  "flex min-h-0 flex-1 flex-col border-r border-sidebar-border bg-sidebar bg-(image:--surface-grain) bg-size-[256px_256px] pl-[env(safe-area-inset-left)] pb-safe";
+  "[--row-surface:var(--sidebar)] flex min-h-0 flex-1 flex-col border-r border-sidebar-border bg-sidebar bg-(image:--surface-grain) bg-size-[256px_256px] pl-[env(safe-area-inset-left)] pb-safe";
 // The sheet stays mounted while closed, held at its exit style and hidden once the exit ends, so
 // its shortcuts keep working.
-const SIDEBAR_SHEET = `${sheetPopupVariants({ side: "left", surface: "sidebar" })} pl-[env(safe-area-inset-left)] pb-safe data-ending-style:pointer-events-none data-closed:invisible`;
+const SIDEBAR_SHEET = `${sheetPopupVariants({ side: "left", surface: "sidebar" })} [--row-surface:var(--sidebar)] pl-[env(safe-area-inset-left)] pb-safe data-ending-style:pointer-events-none data-closed:invisible`;
 const STAGE_FADE =
   "after:bg-[linear-gradient(to_bottom,transparent_0%,transparent_28%,color-mix(in_srgb,var(--sidebar)_10%,transparent)_40%,color-mix(in_srgb,var(--sidebar)_30%,transparent)_52%,color-mix(in_srgb,var(--sidebar)_58%,transparent)_64%,color-mix(in_srgb,var(--sidebar)_82%,transparent)_75%,color-mix(in_srgb,var(--sidebar)_96%,transparent)_85%,var(--sidebar)_93%)]";
 const THREAD_LIST = "relative flex flex-1 flex-col gap-[5px]";

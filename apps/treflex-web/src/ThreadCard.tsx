@@ -106,16 +106,17 @@ const HOVER_LINE =
   "flex min-w-0 items-center gap-2 [&_.provider-icon]:opacity-60 [&_.provider-icon]:grayscale [&_span]:min-w-0 [&_span]:truncate [&_svg.lucide]:size-3";
 const hoverLine = `${HOVER_LINE} [&_span]:text-[color-mix(in_srgb,var(--foreground)_75%,transparent)]`;
 
-const CARD_LINE = "relative flex h-5 min-w-0 items-center gap-1.5 bg-inherit";
-const TITLE_LINE = "relative flex min-h-5 min-w-0 items-start gap-1.5 bg-inherit";
+const CARD_LINE = "relative flex h-5 min-w-0 items-center gap-1.5";
+const TITLE_LINE = "relative flex min-h-5 min-w-0 items-start gap-1.5";
 const MARK = "[&_mark]:bg-transparent [&_mark]:font-bold [&_mark]:text-inherit";
 // On touch a tap leaves :hover and focus on the card it selected, so there the status stays and
 // the actions open by long-press; only keyboard focus swaps them.
 const CARD_SLOT =
   "inline-flex h-5 flex-none items-center group-data-quiet/card:opacity-70 group-hover/card:invisible group-focus-visible/card:invisible group-has-[:focus-visible]/card:invisible [@media(hover:hover)]:group-focus-within/card:invisible";
-// Laid over the line's end on the row's own background, so showing them can't rewrap the title.
+// Laid over the line's end, so showing them can't rewrap the title. The row's tint is see-through in
+// dark theme, so covering the title takes the sidebar's surface and grain under the tint.
 const CARD_ACTIONS =
-  "invisible absolute top-0 -right-1 inline-flex h-5 items-center gap-0.5 bg-inherit pl-1 before:absolute before:inset-y-0 before:right-full before:w-4 before:bg-inherit before:[mask-image:linear-gradient(to_right,transparent,black)] group-hover/card:visible group-focus-visible/card:visible group-has-[:focus-visible]/card:visible [@media(hover:hover)]:group-focus-within/card:visible";
+  "invisible absolute top-0 -right-1 inline-flex h-5 items-center gap-0.5 bg-(--row-surface) bg-[linear-gradient(var(--row-tint),var(--row-tint)),var(--surface-grain)] bg-size-[256px_256px] pl-1 before:absolute before:inset-y-0 before:right-full before:w-4 before:bg-(--row-surface) before:bg-[linear-gradient(var(--row-tint),var(--row-tint)),var(--surface-grain)] before:bg-size-[256px_256px] before:[mask-image:linear-gradient(to_right,transparent,black)] group-hover/card:visible group-focus-visible/card:visible group-has-[:focus-visible]/card:visible [@media(hover:hover)]:group-focus-within/card:visible";
 const CARD_ACTION =
   "inline-flex h-5 cursor-pointer items-center gap-1 rounded-sm border-0 bg-transparent px-1 py-0 text-[12px] leading-4 text-muted-foreground hover:bg-accent hover:text-foreground [&_svg]:size-3.5";
 
@@ -469,7 +470,7 @@ export function ThreadCard(props: {
       data-dragging={props.dragging ? "" : undefined}
     >
       <div
-        class="group/card block w-full cursor-pointer rounded-md border-0 bg-transparent px-2.5 py-2 text-left not-data-selected:not-data-multi-selected:hover:bg-sidebar-row-hover not-data-selected:not-data-multi-selected:focus-visible:bg-sidebar-row-hover not-data-selected:not-data-multi-selected:has-[:focus-visible]:bg-sidebar-row-hover data-multi-selected:not-data-selected:bg-sidebar-row-selected data-multi-selected:not-data-selected:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--sidebar-border)_70%,transparent)] data-compact:py-1.5 data-quiet:[&_.provider-icon]:opacity-60 data-dimmed:opacity-70 data-dimmed:hover:opacity-100 data-highlighted:not-data-selected:bg-sidebar-row-hover data-highlighted:not-data-selected:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--ring)_50%,transparent)] data-selected:bg-sidebar-row-active data-selected:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--sidebar-border)_70%,transparent)] [@media(hover:none)]:select-none [@media(hover:none)]:[-webkit-touch-callout:none]"
+        class="group/card block w-full cursor-pointer rounded-md border-0 bg-(--row-tint) px-2.5 py-2 text-left [--row-tint:transparent] not-data-selected:not-data-multi-selected:hover:[--row-tint:var(--contrast-sidebar-row-hover)] not-data-selected:not-data-multi-selected:focus-visible:[--row-tint:var(--contrast-sidebar-row-hover)] not-data-selected:not-data-multi-selected:has-[:focus-visible]:[--row-tint:var(--contrast-sidebar-row-hover)] data-multi-selected:not-data-selected:[--row-tint:var(--contrast-sidebar-row-selected)] data-multi-selected:not-data-selected:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--sidebar-border)_70%,transparent)] data-compact:py-1.5 data-quiet:[&_.provider-icon]:opacity-60 data-dimmed:opacity-70 data-dimmed:hover:opacity-100 data-highlighted:not-data-selected:[--row-tint:var(--contrast-sidebar-row-hover)] data-highlighted:not-data-selected:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--ring)_50%,transparent)] data-selected:[--row-tint:var(--contrast-sidebar-row-active)] data-selected:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--sidebar-border)_70%,transparent)] [@media(hover:none)]:select-none [@media(hover:none)]:[-webkit-touch-callout:none]"
         role="button"
         tabindex="0"
         data-tip=""
