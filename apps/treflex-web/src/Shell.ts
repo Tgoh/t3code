@@ -70,7 +70,14 @@ import {
   titleRegenerationToast,
   titleRequest,
 } from "./titleRegeneration";
-import { expireInbox, type IInbox, type IInboxFacts, inboxDeadline, observeInbox } from "./inbox";
+import {
+  expireInbox,
+  type IInbox,
+  type IInboxFacts,
+  inboxDeadline,
+  isWorkingIn,
+  observeInbox,
+} from "./inbox";
 import { faviconKey, faviconTarget, type IProjectFaviconTarget } from "./projectIcon";
 import type {
   IWireProject,
@@ -740,7 +747,8 @@ export function statusInput(
 }
 
 // Follows resolveSidebarThreadStatus in apps/web/src/components/sidebar/SidebarThreadRow.tsx,
-// without its woke state.
+// without its woke state. A finished plan that waits for the user is ready or done here even while
+// background work runs, where stock shows that work: `threadWorking` counts it as the user's.
 export function sidebarStatus(
   thread: IWireThreadShell,
   subagent: ISubagentRequest | undefined,
@@ -748,8 +756,20 @@ export function sidebarStatus(
 ): ISidebarStatus {
   const input = statusInput(thread, subagent, connection);
   const status = resolveThreadListRowStatus(input);
-  return status === "ready" && hasUnseenCompletion(input) ? "done" : status;
+  const ready = status === "ready" || (AGENTS_TURN.has(status) && !threadWorking(thread, subagent));
+  if (!ready) return status;
+  return hasUnseenCompletion(input) ? "done" : "ready";
 }
+
+/** The statuses of a row whose next step is the agent's; a connection shows only on those. */
+const AGENTS_TURN = new Set<ThreadListStatus>([
+  "preparing",
+  "working",
+  "waiting",
+  "connecting",
+  "reconnecting",
+  "offline",
+]);
 
 export interface ISidebarSections {
   Pinned: IWireThreadShell[];
@@ -827,22 +847,51 @@ function inboxFacts(
   };
 }
 
-/** Stock's Working section setting, which project folders turn off as its boring sidebar does. */
-export const workingShelfShown = (selection: ISelection | undefined): boolean =>
+/**
+ * Project folders always split working threads from the rest; the flat list does while stock's
+ * Working section setting is on.
+ */
+export const splitsWorking = (selection: ISelection | undefined): boolean =>
   selection !== undefined &&
-  !selection.Preferences.GroupByProject &&
-  (selection.ClientSettings?.sidebarWorkingShelfEnabled ?? true);
+  (selection.Preferences.GroupByProject ||
+    (selection.ClientSettings?.sidebarWorkingShelfEnabled ?? true));
 
-function* inboxShown(draft: IShell): SelectorGenerator<boolean> {
-  return workingShelfShown(yield* getData(draft, "Selection"));
+function* inboxFollowed(draft: IShell): SelectorGenerator<boolean> {
+  return splitsWorking(yield* getData(draft, "Selection"));
 }
 
 const inboxOf = transientKind("Shell/Inbox", { Entries: {}, Returns: {} } as IInbox);
 
-export const followInbox = action(function* followInbox(draft: IShell): ActionGenerator {
-  const shown = yield* select(inboxShown, draft);
+const rowHoldOf = transientKind("Shell/RowHold", {
+  Working: null as Record<string, boolean> | null,
+});
+
+/** Keeps the folders' rows from changing group until released, then moves them all at once. */
+export const holdRows = action(function* holdRows(draft: IShell, held: boolean): ActionGenerator {
+  const hold = yield* rowHoldOf(draft);
+  if (!held) {
+    hold.Working = null;
+    return;
+  }
+  if (hold.Working !== null) return;
   const inbox = yield* inboxOf(draft);
-  if (!shown) {
+  const subagents = yield* select(subagentRequests, draft);
+  hold.Working = Object.fromEntries(
+    Object.values(draft.Threads).map((thread) => [
+      thread.id,
+      isWorkingIn(inbox, thread.id, threadWorking(thread, subagents[thread.id])),
+    ]),
+  );
+});
+
+export function* heldRows(draft: IShell): SelectorGenerator<Record<string, boolean> | null> {
+  return (yield* rowHoldOf(draft)).Working;
+}
+
+export const followInbox = action(function* followInbox(draft: IShell): ActionGenerator {
+  const followed = yield* select(inboxFollowed, draft);
+  const inbox = yield* inboxOf(draft);
+  if (!followed) {
     if (Object.keys(inbox.Entries).length > 0) {
       inbox.Entries = {};
       inbox.Returns = {};
@@ -951,7 +1000,7 @@ function* announce(draft: IShell, notes: IThreadNotification[]): ActionGenerator
   if (shown.length > 0) yield* publishToNearest(draft, "Shell/Notify", { Notes: shown });
 }
 
-/** Which threads the Working section holds, with the exit grace stock gives them. */
+/** Which threads read as working, with the exit grace stock gives them. */
 export function* shellInbox(draft: IShell): SelectorGenerator<IInbox> {
   return yield* inboxOf(draft);
 }

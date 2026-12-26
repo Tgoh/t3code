@@ -1,11 +1,16 @@
+import { action, type ActionGenerator, createTestRuntime } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { IWireThreadShell } from "./Infrastructure/wire";
 import {
   canMarkUnread,
+  heldRows,
+  holdRows,
+  type IShell,
   isSnoozed,
   rowConnection,
   sidebarStatus,
+  splitsWorking,
   subagentRequests,
   threadWorking,
 } from "./Shell";
@@ -171,6 +176,70 @@ describe("a row's status", () => {
     expect(
       sidebarStatus(thread({ ...settled, lastVisitedAt: LATER }), undefined, live("offline")),
     ).toBe("ready");
+  });
+});
+
+describe("whose turn it is", () => {
+  const ended = { status: "completed", activeRunId: null, latestRunCompletedAt: AT };
+  const background = {
+    ...ended,
+    pendingBackgroundTasks: [{ taskId: "b", kind: "command", awaited: true }],
+  };
+  const plan = { interactionMode: "plan", hasActionableProposedPlan: true };
+  const asked = (kind: string) => ({ pendingRuntimeRequest: { id: "q", kind, createdAt: AT } });
+  const AGENTS = ["preparing", "working", "waiting", "reconnecting", "offline"];
+
+  it.each([
+    ["setting up", { status: "preparing" }, true],
+    ["running", {}, true],
+    ["waiting on another thread", { blockedOnThreadWait: true }, true],
+    ["waiting on its background work", background, true],
+    ["refreshing its sign-in", asked("auth_refresh"), true],
+    ["running with an older plan", plan, true],
+    ["waiting for a plan's approval", { ...ended, ...plan }, false],
+    ["waiting for a plan's approval over background work", { ...background, ...plan }, false],
+    ["waiting on work only the user can finish", signIn(), false],
+    ["asking a question", asked("user_input"), false],
+    ["asking for approval", asked("command"), false],
+    ["holding a guest's request", { pendingGuestMessageCount: 1 }, false],
+    ["failed", { ...ended, status: "failed" }, false],
+    ["at its usage limit", { ...ended, status: "failed", lastErrorClass: "usage_limit" }, false],
+    ["finished", ended, false],
+    ["never run", { status: "idle", latestRunId: null, activeRunId: null }, false],
+  ])("gives a thread %s one side, in its group and its status", (_label, overrides, agents) => {
+    const held = thread(overrides);
+    expect(threadWorking(held, undefined)).toBe(agents);
+    for (const detail of ["connected", "backoff", "offline"]) {
+      const status = sidebarStatus(held, undefined, rowConnection({ state: "live", detail }));
+      expect(AGENTS.includes(status)).toBe(agents);
+    }
+  });
+
+  it("splits folders whatever the Working section's setting, which is the flat list's", () => {
+    const selection = (GroupByProject: boolean, sidebarWorkingShelfEnabled: boolean) =>
+      splitsWorking({
+        Preferences: { GroupByProject },
+        ClientSettings: { sidebarWorkingShelfEnabled },
+      } as never);
+    expect(selection(true, false)).toBe(true);
+    expect(selection(false, true)).toBe(true);
+    expect(selection(false, false)).toBe(false);
+  });
+
+  it("remembers each side from when the rows were held until they're released", async () => {
+    const runtime = createTestRuntime({
+      $Id: "Shell",
+      Threads: { "t-1": thread() },
+    } as unknown as IShell);
+    const finish = action(function* finish(draft: IShell): ActionGenerator {
+      Object.assign(draft.Threads["t-1"]!, ended);
+    });
+    await runtime.dispatch(holdRows, runtime.state, true);
+    await runtime.dispatch(finish, runtime.state);
+    await runtime.dispatch(holdRows, runtime.state, true);
+    expect(runtime.select(heldRows, runtime.state)).toEqual({ "t-1": true });
+    await runtime.dispatch(holdRows, runtime.state, false);
+    expect(runtime.select(heldRows, runtime.state)).toBeNull();
   });
 });
 

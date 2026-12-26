@@ -54,6 +54,7 @@ import Shell, {
   runtimeStatus,
   sidebarStatus,
   statusInput,
+  threadWorking,
   workingStartedAt,
   sidebarRowThreadId,
   subagentRequests,
@@ -111,7 +112,7 @@ const MARK = "[&_mark]:bg-transparent [&_mark]:font-bold [&_mark]:text-inherit";
 // On touch a tap leaves :hover and focus on the card it selected, so there the status stays and
 // the actions open by long-press; only keyboard focus swaps them.
 const CARD_SLOT =
-  "inline-flex h-5 flex-none items-center group-hover/card:invisible group-focus-visible/card:invisible group-has-[:focus-visible]/card:invisible [@media(hover:hover)]:group-focus-within/card:invisible";
+  "inline-flex h-5 flex-none items-center group-data-quiet/card:opacity-70 group-hover/card:invisible group-focus-visible/card:invisible group-has-[:focus-visible]/card:invisible [@media(hover:hover)]:group-focus-within/card:invisible";
 // Laid over the line's end on the row's own background, so showing them can't rewrap the title.
 const CARD_ACTIONS =
   "invisible absolute top-0 -right-1 inline-flex h-5 items-center gap-0.5 bg-inherit pl-1 before:absolute before:inset-y-0 before:right-full before:w-4 before:bg-inherit before:[mask-image:linear-gradient(to_right,transparent,black)] group-hover/card:visible group-focus-visible/card:visible group-has-[:focus-visible]/card:visible [@media(hover:hover)]:group-focus-within/card:visible";
@@ -382,6 +383,11 @@ export function ThreadCard(props: {
     const held = shownStatus(rowStatus());
     return held === "done" && selected() ? null : held;
   };
+  const parked = () => props.section === "settled" || props.section === "snoozed";
+  // By `threadWorking` rather than the status, so a row looks like the group it's sorted into and
+  // losing the connection changes neither.
+  const quiet = () =>
+    !parked() && threadWorking(props.thread, shellSubagentRequests()[props.thread.id]);
   const workingFor = () => {
     const started = workingStartedAt(props.thread);
     return started === null ? null : formatWorkingDurationLabel(props.second - Date.parse(started));
@@ -427,7 +433,7 @@ export function ThreadCard(props: {
       when={props.renaming}
       fallback={
         <span
-          class={`line-clamp-2 min-w-0 flex-1 text-[14px] wrap-anywhere leading-5 font-medium text-sidebar-foreground group-data-receded/card:font-normal group-data-receded/card:text-[color-mix(in_srgb,var(--sidebar-foreground)_75%,transparent)] group-data-receded/card:group-hover/card:text-sidebar-foreground data-regenerating:opacity-60 ${MARK}`}
+          class={`line-clamp-2 min-w-0 flex-1 text-[14px] wrap-anywhere leading-5 font-medium text-sidebar-foreground group-data-receded/card:font-normal group-data-receded/card:text-[color-mix(in_srgb,var(--sidebar-foreground)_75%,transparent)] group-data-receded/card:group-hover/card:text-sidebar-foreground group-data-read/card:font-normal group-data-quiet/card:font-normal group-data-quiet/card:text-sidebar-muted-foreground data-regenerating:opacity-60 ${MARK}`}
           data-regenerating={props.thread.titleRegeneration != null ? "" : undefined}
           aria-busy={props.thread.titleRegeneration != null ? "true" : undefined}
         >
@@ -463,7 +469,7 @@ export function ThreadCard(props: {
       data-dragging={props.dragging ? "" : undefined}
     >
       <div
-        class="group/card block w-full cursor-pointer rounded-md border-0 bg-transparent px-2.5 py-2 text-left not-data-selected:not-data-multi-selected:hover:bg-sidebar-row-hover not-data-selected:not-data-multi-selected:focus-visible:bg-sidebar-row-hover not-data-selected:not-data-multi-selected:has-[:focus-visible]:bg-sidebar-row-hover data-multi-selected:not-data-selected:bg-sidebar-row-selected data-multi-selected:not-data-selected:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--sidebar-border)_70%,transparent)] data-compact:py-1.5 data-dimmed:opacity-70 data-dimmed:hover:opacity-100 data-highlighted:not-data-selected:bg-sidebar-row-hover data-highlighted:not-data-selected:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--ring)_50%,transparent)] data-selected:bg-sidebar-row-active data-selected:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--sidebar-border)_70%,transparent)] [@media(hover:none)]:select-none [@media(hover:none)]:[-webkit-touch-callout:none]"
+        class="group/card block w-full cursor-pointer rounded-md border-0 bg-transparent px-2.5 py-2 text-left not-data-selected:not-data-multi-selected:hover:bg-sidebar-row-hover not-data-selected:not-data-multi-selected:focus-visible:bg-sidebar-row-hover not-data-selected:not-data-multi-selected:has-[:focus-visible]:bg-sidebar-row-hover data-multi-selected:not-data-selected:bg-sidebar-row-selected data-multi-selected:not-data-selected:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--sidebar-border)_70%,transparent)] data-compact:py-1.5 data-quiet:[&_.provider-icon]:opacity-60 data-dimmed:opacity-70 data-dimmed:hover:opacity-100 data-highlighted:not-data-selected:bg-sidebar-row-hover data-highlighted:not-data-selected:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--ring)_50%,transparent)] data-selected:bg-sidebar-row-active data-selected:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--sidebar-border)_70%,transparent)] [@media(hover:none)]:select-none [@media(hover:none)]:[-webkit-touch-callout:none]"
         role="button"
         tabindex="0"
         data-tip=""
@@ -476,7 +482,10 @@ export function ThreadCard(props: {
         data-multi-selected={props.multiSelected === true ? "" : undefined}
         aria-pressed={props.onSelectionClick && props.multiSelected === true ? "true" : undefined}
         data-highlighted={props.search?.highlighted === true ? "" : undefined}
+        data-quiet={quiet() ? "" : undefined}
+        data-read={!parked() && !quiet() && status() === null ? "" : undefined}
         data-receded={
+          parked() &&
           shouldRecedeThreadListRow({
             status: listStatus(rowStatus()),
             isUnread: hasUnseenCompletion(statusInput(props.thread, undefined)),
@@ -488,7 +497,9 @@ export function ThreadCard(props: {
             : undefined
         }
         data-dimmed={
-          !selected() && props.multiSelected !== true && isBusy(rowStatus()) ? "" : undefined
+          parked() && !selected() && props.multiSelected !== true && isBusy(rowStatus())
+            ? ""
+            : undefined
         }
         onClick={(event) => {
           if (press.swallowsClick() || props.onSelectionClick?.(event) === true) return;

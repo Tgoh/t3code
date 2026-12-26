@@ -100,6 +100,7 @@ Rows follow stock's behaviour, and an upstream sync ports behaviour changes to t
 - `addProjectPalette.ts`, `AddProject.tsx` key handling
 - `Composer.tsx` paste handling, `FileDropSection`, attachment strip
 - `ComposerMenus.tsx`
+- `ThreadCard.tsx` title colour and weight, `sidebarLayout.ts` `waitingFirst`: whose turn it is, in `issues.md`
 - `viewport.ts`, both rows: the sidebar sheet and collapse, the collapsed composer and focus keeping
 - `Infrastructure/draftMemory.ts`, `composerFiles.ts` `stored`, `restoreOne`
 - `codeHighlight.ts`, `codeHighlighter.ts`, `Markdown.tsx` `CodeToken`, `CodeTitle`

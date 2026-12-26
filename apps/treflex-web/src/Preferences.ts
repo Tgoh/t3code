@@ -18,11 +18,12 @@ import { type IPreferences, storePreferencesEffect } from "./Infrastructure/pref
 import type { IProjectSort } from "./projectOrder";
 import {
   followInbox,
+  heldRows,
   shellInbox,
   sidebarRowThreadId,
   sidebarThreads,
+  splitsWorking,
   subagentRequests,
-  workingShelfShown,
 } from "./Shell";
 import { type ISidebarLayout, layoutSidebar, SETTLED_PAGE } from "./sidebarLayout";
 import { autoRefreshLimits } from "./Settings";
@@ -152,7 +153,8 @@ export function* sidebarLayout(draft: IEnvironment): SelectorGenerator<ISidebarL
     Subagents: yield* subagentRequests(shell),
     Preferences: draft.Local.Preferences,
     ProjectSort: yield* projectSort(draft),
-    Inbox: workingShelfShown(draft.Local) ? yield* shellInbox(shell) : null,
+    Inbox: splitsWorking(draft.Local) ? yield* shellInbox(shell) : null,
+    Held: yield* heldRows(shell),
     Shelves: draft.Local.Shelves,
   });
 }
