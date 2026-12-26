@@ -138,6 +138,7 @@ import {
   forgetPicks,
   getDefaultThreadSession,
   hideSide,
+  openDiff,
   type IPanels,
   panels,
   type IReplica,
@@ -408,11 +409,29 @@ export const openSideThread = action(function* openSideThread(
     panelAvailable,
   });
   if (target === "main" || host === undefined) {
-    if (host?.Panels.Side?.ThreadId === threadId) host.Panels.Side = null;
+    if (host !== undefined) dropSide(host, threadId);
     yield* selectThread(draft, threadId);
     return;
   }
   yield* showSideThread(draft, host, threadId);
+});
+
+function dropSide(host: IThreadSession, threadId: string): void {
+  if (host.Panels.Side?.ThreadId === threadId) host.Panels.Side = null;
+  if (host.Panels.Diff?.ThreadId === threadId && host.ThreadId !== threadId)
+    host.Panels.Diff = null;
+}
+
+// Follows `parentPanel.openToolDiff` in apps/web/src/components/ChatView.tsx.
+/** Opens a turn's diff in the selected thread's panel, which a side thread's rows share. */
+export const openTurnDiff = action(function* openTurnDiff(
+  draft: IEnvironment,
+  threadId: string,
+  turnCount: number,
+  file: string | null,
+): ActionGenerator {
+  const host = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
+  if (host !== undefined) yield* handOff(openDiff(host, "turn", turnCount, file, threadId));
 });
 
 function* showSideThread(
@@ -421,11 +440,11 @@ function* showSideThread(
   threadId: string,
 ): ActionGenerator {
   const held = host.Panels.Side?.ThreadId;
-  if (held === threadId) return;
-  host.Panels.Side = { ThreadId: threadId };
   host.Panels.Diff = null;
   host.Panels.File = null;
   host.Panels.Launcher.Open = false;
+  if (held === threadId) return;
+  host.Panels.Side = { ThreadId: threadId };
   if (held !== undefined) yield* hideSideThread(draft, held, true);
   if (host.ThreadId === draft.Local.SelectedThreadId) yield* openThread(draft, threadId);
 }
@@ -694,9 +713,7 @@ function* forgetSession(draft: IEnvironment, threadId: string): ActionGenerator 
   if (draft.Local.SelectedThreadId === threadId)
     yield* releaseSide(draft, draft.Local.ThreadSessions[threadId]);
   delete draft.Local.ThreadSessions[threadId];
-  for (const session of Object.values(draft.Local.ThreadSessions)) {
-    if (session.Panels.Side?.ThreadId === threadId) session.Panels.Side = null;
-  }
+  for (const session of Object.values(draft.Local.ThreadSessions)) dropSide(session, threadId);
   yield* rememberTerminalEffect({ ThreadId: threadId, Terminal: null });
   if (draft.Local.SelectedThreadId === threadId) {
     draft.Local.SelectedThreadId = null;
@@ -1251,9 +1268,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     if (draft.Local.SelectedThreadId === ThreadId)
       yield* releaseSide(draft, draft.Local.ThreadSessions[ThreadId]);
     yield* closeThread(draft, ThreadId);
-    for (const session of Object.values(draft.Local.ThreadSessions)) {
-      if (session.Panels.Side?.ThreadId === ThreadId) session.Panels.Side = null;
-    }
+    for (const session of Object.values(draft.Local.ThreadSessions)) dropSide(session, ThreadId);
     if (draft.Local.SelectedThreadId !== ThreadId) return;
     draft.Local.SelectedThreadId = null;
     yield* syncAddress(draft, false);

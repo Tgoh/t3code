@@ -63,6 +63,7 @@ import {
   openSideThread,
   openThread,
   openThreadLink,
+  openTurnDiff,
   panelShortcuts,
   preferEditor,
   projectCommand,
@@ -2931,6 +2932,48 @@ describe("selection", () => {
       { ThreadId: "side", Command: { Kind: "delete", OnlyIfUnused: true } },
     ]);
     expect(server.environment().Local.ThreadSessions["side"]).toBeDefined();
+  });
+
+  it("a side thread's turn diff covers it in the panel, and closing the diff shows the side thread again", async () => {
+    const asked: Array<[string, number]> = [];
+    const server = await connect(undefined, null, {
+      threadDiff: (effect: IThreadDiff) => {
+        asked.push([effect.ThreadId, effect.ToTurnCount]);
+        return { Diff: "patch", Repositories: [] };
+      },
+    });
+    await sideChatShell(server);
+    await server.runtime.dispatch(selectThread, server.envId(), "a");
+    await server.runtime.dispatch(openSideThread, server.envId(), "side", "primary");
+    await server.runtime.dispatch(openTurnDiff, server.envId(), "side", 2, "src/hello.txt");
+    await settled();
+    const panels = () => server.session("a").Panels;
+    expect(panels()).toMatchObject({
+      Side: { ThreadId: "side" },
+      Diff: { ThreadId: "side", TurnCount: 2, File: "src/hello.txt", Text: "patch" },
+    });
+    expect(server.session("side").Panels.Diff).toBeNull();
+    await server.runtime.dispatch(toggleDiffWhitespace, server.sessionId("a"));
+    await settled();
+    expect(asked).toEqual([
+      ["side", 2],
+      ["side", 2],
+    ]);
+
+    await server.runtime.dispatch(closeRightPanel, server.sessionId("a"));
+    expect(panels()).toMatchObject({ Side: { ThreadId: "side" }, Diff: null });
+    expect(streams(server)).toEqual(["a", "side"]);
+
+    await server.runtime.dispatch(openTurnDiff, server.envId(), "side", 2, null);
+    await server.runtime.dispatch(openSideThread, server.envId(), "side", "primary");
+    expect(panels()).toMatchObject({ Side: { ThreadId: "side" }, Diff: null });
+
+    await server.runtime.dispatch(openTurnDiff, server.envId(), "side", 2, null);
+    await server.runtime.dispatch(threadCommand, server.envId(), "side", { Kind: "delete" });
+    expect(panels()).toMatchObject({ Side: null, Diff: null });
+
+    await server.runtime.dispatch(openTurnDiff, server.envId(), "a", 1, null);
+    expect(panels().Diff).toMatchObject({ ThreadId: "a", TurnCount: 1 });
   });
 
   it("a link to a side chat opens its parent with the side chat beside it", async () => {

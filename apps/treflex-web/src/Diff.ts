@@ -42,6 +42,8 @@ export const Status = action(function* Status(
 });
 /** The open diff panel. Opening another scope replaces it, which stops its load. */
 export interface IDiffPanel extends Entity<IDiffPanel> {
+  /** The thread whose turn shows: the panel's own, or the side thread open beside it. */
+  ThreadId: string;
   Scope: IDiffScope;
   TurnCount: number | null;
   /** Follows the latest turn; on a Git scope, it moves to the first turn to complete. */

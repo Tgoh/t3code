@@ -223,6 +223,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
     gitRepositories().Repositories.find(
       (repository) => repository.RepositoryPath === panel().GitRepository,
     ) ?? null;
+  const ofSide = () => panel().ThreadId !== threadState().ThreadId;
   const latestTurn = () => turns()[0]?.TurnCount ?? null;
   const [wrapOverride, setWrapOverride] = createSignal<boolean | null>(null);
   const wrap = () => wrapOverride() ?? environmentWordWrap();
@@ -280,12 +281,15 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
     const held = panel();
     if (held.Scope === "branch") return "Changes";
     if (held.Scope === "unstaged") return "Uncommitted";
+    // The server records no checkpoints for a side chat, so only a subagent's turn shows here.
+    if (ofSide()) return `Subagent turn ${held.TurnCount ?? "?"}`;
     if (held.TurnCount !== null && held.TurnCount === latestTurn()) return "Latest turn";
     return `Turn ${held.TurnCount ?? "?"}`;
   };
   const scopeValue = () => {
     const held = panel();
     if (held.Scope !== "turn") return held.Scope;
+    if (ofSide()) return "";
     return held.TurnCount === latestTurn() ? "latest" : `turn:${held.TurnCount}`;
   };
   const chooseScope = (value: string) => {
@@ -385,7 +389,9 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
                     <MenuSubTrigger>Turn</MenuSubTrigger>
                     <MenuSubPopup>
                       <MenuRadioGroup
-                        value={panel().Scope === "turn" ? `turn:${panel().TurnCount}` : ""}
+                        value={
+                          panel().Scope === "turn" && !ofSide() ? `turn:${panel().TurnCount}` : ""
+                        }
                         onValueChange={(value) => {
                           close();
                           chooseScope(value);
@@ -615,7 +621,11 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
           </div>
         </Show>
         <Switch>
-          <Match when={panel().Scope === "turn" && turns().length === 0 && panel().Text !== null}>
+          <Match
+            when={
+              panel().Scope === "turn" && !ofSide() && turns().length === 0 && panel().Text !== null
+            }
+          >
             <div class={EMPTY_STATE}>No completed turns yet.</div>
           </Match>
           <Match when={patch()?.Kind === "files"}>

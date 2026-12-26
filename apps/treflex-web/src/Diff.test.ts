@@ -15,6 +15,7 @@ function panel(scope: IDiffScope) {
       $Id: "Root",
       Panel: {
         $Id: "Panel",
+        ThreadId: "thread",
         Scope: scope,
         TurnCount: null,
         Latest: false,
