@@ -1149,28 +1149,25 @@ export const newProject = action(
 
 export const AddingProject = [addFolder, cloneProject, newProject];
 
-export const cloneControl = action(
-  function* cloneControl(
-    draft: IEnvironment,
-    projectId: string,
-    kind: "cancel" | "retry",
-  ): OpenGenerator {
-    const environmentId = draft.EnvironmentId;
-    try {
-      yield* open(
-        cloneControlEffect({ EnvironmentId: environmentId, ProjectId: projectId, Kind: kind }),
-      );
-    } catch (error) {
-      // Follows runCloneAction in apps/web/src/components/ProjectCloneToastCoordinator.tsx.
-      yield* toast({
-        Kind: "error",
-        Title: kind === "cancel" ? "Failed to cancel clone" : "Failed to retry clone",
-        Description: serverError(error).message,
-      });
-    }
-  },
-  { whileRunning: "ignore" },
-);
+export const cloneControl = action(function* cloneControl(
+  draft: IEnvironment,
+  projectId: string,
+  kind: "cancel" | "retry",
+): OpenGenerator {
+  const environmentId = draft.EnvironmentId;
+  try {
+    yield* open(
+      cloneControlEffect({ EnvironmentId: environmentId, ProjectId: projectId, Kind: kind }),
+    );
+  } catch (error) {
+    // Follows runCloneAction in apps/web/src/components/ProjectCloneToastCoordinator.tsx.
+    yield* toast({
+      Kind: "error",
+      Title: kind === "cancel" ? "Failed to cancel clone" : "Failed to retry clone",
+      Description: serverError(error).message,
+    });
+  }
+});
 
 export function* selectedOpenThread(draft: IEnvironment): SelectorGenerator<IOpenThread | null> {
   const id = draft.Local.SelectedThreadId;

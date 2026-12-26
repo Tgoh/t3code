@@ -1,13 +1,6 @@
 import { projectCloneProgressSummary } from "@t3tools/client-runtime/contract-labels";
 import { projectCloneDisplayName, type ProjectCloneSnapshot } from "@t3tools/contracts";
-import {
-  useInFlight,
-  useResource,
-  useDispatch,
-  useEntity,
-  useProvider,
-  useSelect,
-} from "treflex-solid";
+import { useResource, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 import { createEffect, createMemo, onCleanup, Show, untrack } from "solid-js";
 
 import { cloneToastTracker } from "./cloneToasts";
@@ -71,8 +64,6 @@ export function cloneSendBlock(clone: ProjectCloneSnapshot | null): string | nul
 export function ProjectCloneBanner(props: { clone: ProjectCloneSnapshot }) {
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
-  const environmentState = useEntity(environment);
-  const controlling = useInFlight(cloneControl, () => environmentState());
   const name = () => projectCloneDisplayName(props.clone);
   const projectId = () => props.clone.projectId;
   const cancelled = () => props.clone.phase === "cancelled";
@@ -107,7 +98,6 @@ export function ProjectCloneBanner(props: { clone: ProjectCloneSnapshot }) {
               <Button
                 size="xs"
                 variant="ghost"
-                disabled={controlling()}
                 onClick={() => dispatch(cloneControl, environment, projectId(), "retry")}
               >
                 Retry
@@ -122,7 +112,6 @@ export function ProjectCloneBanner(props: { clone: ProjectCloneSnapshot }) {
           <Button
             size="xs"
             variant="ghost"
-            disabled={controlling()}
             onClick={() => dispatch(cloneControl, environment, projectId(), "cancel")}
           >
             Cancel

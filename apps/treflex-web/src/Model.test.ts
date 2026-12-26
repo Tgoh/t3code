@@ -48,6 +48,7 @@ import {
   addProjectSettings,
   archivedThreadCommand,
   archiveThread,
+  cloneControl,
   cloneProject,
   closeSideThread,
   closeThread,
@@ -5042,6 +5043,24 @@ describe("writing to the server", () => {
       "destination exists",
     );
     expect(draftProjectOf(server)).toBe(clones[0]!.ProjectId);
+  });
+
+  it("cancelling a second clone is sent while the first's cancel is out", async () => {
+    const controls: string[] = [];
+    const releases: Array<() => void> = [];
+    const server = await connect(undefined, null, {
+      cloneControl: (effect: { Kind: string; ProjectId: string }) => {
+        controls.push(`${effect.Kind} ${effect.ProjectId}`);
+        return new Promise<void>((resolve) => releases.push(resolve));
+      },
+    });
+    const cancelling = ["p-1", "p-2"].map((projectId) =>
+      server.runtime.dispatch(cloneControl, server.envId(), projectId, "cancel"),
+    );
+    await settled();
+    expect(controls).toEqual(["cancel p-1", "cancel p-2"]);
+    for (const release of releases) release();
+    await Promise.all(cancelling);
   });
 
   it("a new project opens a thread in the project the server made", async () => {
