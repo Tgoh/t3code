@@ -169,15 +169,18 @@ const PERMISSION_MESSAGES: Record<Exclude<INotificationPermission, "granted">, s
  * Sets Thread notifications once the browser allows what the mode needs. Returns why it didn't,
  * for the row to show in place of its description.
  */
-export const chooseNotificationMode = action(function* chooseNotificationMode(
-  draft: IEnvironment,
-  mode: INotificationMode,
-): OpenGenerator<string | null> {
-  const permission = yield* open(chooseNotificationModeEffect({ Mode: mode }));
-  if (permission !== "granted") return PERMISSION_MESSAGES[permission];
-  yield* setClientSettings(draft, { notificationMode: mode });
-  return null;
-});
+export const chooseNotificationMode = action(
+  function* chooseNotificationMode(
+    draft: IEnvironment,
+    mode: INotificationMode,
+  ): OpenGenerator<string | null> {
+    const permission = yield* open(chooseNotificationModeEffect({ Mode: mode }));
+    if (permission !== "granted") return PERMISSION_MESSAGES[permission];
+    yield* setClientSettings(draft, { notificationMode: mode });
+    return null;
+  },
+  { whileRunning: "restart" },
+);
 
 // Follows applyServerConfigProjection in packages/client-runtime/src/state/serverConfigProjection.ts,
 // for the events a session subscribed with `SERVER_CONFIG_OPT_INS` receives.

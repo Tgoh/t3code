@@ -1698,6 +1698,27 @@ describe("thread notifications", () => {
     expect(server.device.OnlyWhenNeeded.at(-1)).toBe(true);
   });
 
+  it("keep a mode picked while the browser is still asking about another", async () => {
+    let allow!: () => void;
+    const server = await connect(undefined, null, {
+      storeClientSettings: () => undefined,
+      chooseNotificationMode: (effect: { Mode: string }) =>
+        effect.Mode === "sound"
+          ? "granted"
+          : new Promise((resolve) => {
+              allow = () => resolve("granted");
+            }),
+    });
+    const asked = server.runtime.dispatch(chooseNotificationMode, server.envId(), "notifications");
+    await settled();
+    await server.runtime.dispatch(chooseNotificationMode, server.envId(), "sound");
+    allow();
+    await asked;
+    await settled();
+    expect(server.environment().Local.ClientSettings?.notificationMode).toBe("sound");
+    expect(server.device.NotifyModes).toEqual(["off", "sound"]);
+  });
+
   it("keep the mode when the browser refuses to notify, and say why", async () => {
     const server = await connect(undefined, null, {
       storeClientSettings: () => undefined,
