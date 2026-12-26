@@ -58,8 +58,8 @@ export function createRoving(options: { orientation: Accessor<IOrientation>; hom
     HTMLElement,
     { active: Accessor<boolean>; disabled: Accessor<boolean> }
   >();
-  const [version, setVersion] = createSignal(0);
-  const [focused, setFocused] = createSignal<HTMLElement | null>(null);
+  const [version, setVersion] = createSignal(0, { ownedWrite: true });
+  const [focused, setFocused] = createSignal<HTMLElement | null>(null, { ownedWrite: true });
   const changed = () => setVersion((held) => held + 1);
   const ordered = () => {
     version();

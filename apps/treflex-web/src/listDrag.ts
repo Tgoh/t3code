@@ -37,8 +37,8 @@ export function createListDrag(options: {
   anchorOf?: (block: HTMLElement) => Element | null;
   onDrop: (id: string, order: string[]) => void;
 }) {
-  const [dragging, setDragging] = createSignal<string | null>(null);
-  const [gap, setGap] = createSignal<number | null>(null);
+  const [dragging, setDragging] = createSignal<string | null>(null, { ownedWrite: true });
+  const [gap, setGap] = createSignal<number | null>(null, { ownedWrite: true });
   let ghost: HTMLElement | undefined;
   let measured: IMeasured | null = null;
   let stop: (() => void) | null = null;
