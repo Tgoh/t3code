@@ -1,5 +1,6 @@
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import { isEditable } from "./keybindings";
+import { trace } from "./scrollTrace";
 import {
   type Accessor,
   createContext,
@@ -72,6 +73,40 @@ export function createKeyboardDetector(typingOnTouch: () => boolean) {
   };
 }
 
+/** A keyboard focus has asked for, or one leaving focus has dismissed, that the viewport doesn't show yet. */
+export type KeyboardExpectation = "opening" | "closing" | null;
+
+export interface ILayoutPlace {
+  /** The composer drops its gap and the home bar's inset. */
+  Keyboard: boolean;
+  Height: number;
+  /** How far the page is panned above the screen's top. */
+  Panned: number;
+  ResetScroll: boolean;
+}
+
+/**
+ * iOS reports nothing while its keyboard animates but pans the page with it, so the layout is left
+ * for the pan to move, never corrected after. The gap goes before the pan so the composer lands
+ * flush. Its height reaches the visual viewport's bottom, for a layout viewport that shrinks.
+ */
+export function placeLayout(
+  open: boolean,
+  expecting: KeyboardExpectation,
+  visual: { offsetTop: number; height: number },
+): ILayoutPlace {
+  const settled = !open && expecting === null;
+  return {
+    Keyboard: open ? expecting !== "closing" : expecting === "opening",
+    Height: settled ? visual.height : visual.offsetTop + visual.height,
+    Panned: settled ? 0 : visual.offsetTop,
+    ResetScroll: settled,
+  };
+}
+
+/** A phone or tablet, where focusing a field raises an on-screen keyboard. */
+const ON_SCREEN_KEYBOARD_QUERY = "(hover: none) and (pointer: coarse)";
+
 /**
  * Pinch zoom shrinks the visual viewport too, so a zoomed page is left alone.
  * iOS can deliver the viewport's events late around a focus change or a rotation, so the size is
@@ -81,30 +116,42 @@ export function trackVisualViewport(target: HTMLElement) {
   const viewport = window.visualViewport;
   if (viewport == null) return;
   const touch = window.matchMedia(COARSE_POINTER_QUERY);
+  const onScreenKeyboard = window.matchMedia(ON_SCREEN_KEYBOARD_QUERY);
   const keyboardOpen = createKeyboardDetector(
     () => touch.matches && isEditable(document.activeElement),
   );
+  const expected = { kind: null as KeyboardExpectation, until: 0 };
+  const expect = (kind: KeyboardExpectation) => {
+    if (kind === expected.kind) return;
+    trace(`viewport expect ${kind ?? "none"}`);
+    expected.kind = kind;
+    expected.until = performance.now() + KEYBOARD_SETTLE_MS;
+  };
   const update = () => {
     if (Math.abs(viewport.scale - 1) > 0.01) {
       target.style.removeProperty("--viewport-height");
-      target.style.removeProperty("--viewport-top");
+      target.style.removeProperty("--keyboard-pan");
       delete target.dataset.keyboard;
       return;
     }
-    target.style.setProperty("--viewport-height", `${viewport.height}px`);
-    if (keyboardOpen(viewport, target.clientHeight)) {
-      target.dataset.keyboard = "open";
-      target.style.setProperty("--viewport-top", `${viewport.offsetTop}px`);
-      return;
-    }
-    delete target.dataset.keyboard;
+    if (expected.kind !== null && performance.now() >= expected.until) expect(null);
+    const open = keyboardOpen(viewport, target.clientHeight);
+    if (open ? expected.kind === "opening" : expected.kind === "closing") expect(null);
+    const place = placeLayout(open, expected.kind, viewport);
+    target.style.setProperty("--viewport-height", `${place.Height}px`);
+    target.style.setProperty("--keyboard-pan", `${place.Panned}px`);
+    if (place.Keyboard) target.dataset.keyboard = "open";
+    else delete target.dataset.keyboard;
     // A rotating iOS home-screen app can leave the document scrolled by the status bar's height,
     // which with no keyboard up is never a scroll the app wants.
-    target.style.setProperty("--viewport-top", "0px");
-    if (window.scrollY !== 0) window.scrollTo(0, 0);
+    if (place.ResetScroll && window.scrollY !== 0) {
+      trace(`viewport reset scrollY ${Math.round(window.scrollY)}`);
+      window.scrollTo(0, 0);
+    }
   };
   let frame = 0;
-  const follow = () => {
+  const follow = (cause: string) => {
+    trace(`viewport follow ${cause}`);
     cancelAnimationFrame(frame);
     const until = performance.now() + KEYBOARD_SETTLE_MS;
     const step = () => {
@@ -113,23 +160,41 @@ export function trackVisualViewport(target: HTMLElement) {
     };
     step();
   };
+  const onFollow = (event: Event) => follow(event.type);
+  const onFocusIn = (event: FocusEvent) => {
+    if (target.dataset.keyboard === "open") expect(null);
+    else if (onScreenKeyboard.matches && isEditable(event.target)) expect("opening");
+    follow("focusin");
+  };
+  let leaving = 0;
+  // Focus passes through <body> between fields, so whether it left is known a frame later.
+  const onFocusOut = () => {
+    follow("focusout");
+    cancelAnimationFrame(leaving);
+    leaving = requestAnimationFrame(() => {
+      if (isEditable(document.activeElement)) return;
+      expect(target.dataset.keyboard === "open" && expected.kind !== "opening" ? "closing" : null);
+      follow("left");
+    });
+  };
   update();
   viewport.addEventListener("resize", update);
   viewport.addEventListener("scroll", update);
   window.addEventListener("scroll", update);
-  window.addEventListener("resize", follow);
-  window.addEventListener("orientationchange", follow);
-  document.addEventListener("focusin", follow);
-  document.addEventListener("focusout", follow);
+  window.addEventListener("resize", onFollow);
+  window.addEventListener("orientationchange", onFollow);
+  document.addEventListener("focusin", onFocusIn);
+  document.addEventListener("focusout", onFocusOut);
   onCleanup(() => {
     cancelAnimationFrame(frame);
+    cancelAnimationFrame(leaving);
     viewport.removeEventListener("resize", update);
     viewport.removeEventListener("scroll", update);
     window.removeEventListener("scroll", update);
-    window.removeEventListener("resize", follow);
-    window.removeEventListener("orientationchange", follow);
-    document.removeEventListener("focusin", follow);
-    document.removeEventListener("focusout", follow);
+    window.removeEventListener("resize", onFollow);
+    window.removeEventListener("orientationchange", onFollow);
+    document.removeEventListener("focusin", onFocusIn);
+    document.removeEventListener("focusout", onFocusOut);
   });
 }
 

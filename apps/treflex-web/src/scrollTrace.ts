@@ -8,6 +8,7 @@ let next = 0;
 let count = 0;
 let lastScrollAt = -Infinity;
 let skippedScrolls = 0;
+let lastState = "";
 
 function push(text: string) {
   times[next] = performance.now();
@@ -50,17 +51,32 @@ export function traceScroll(fromEnd: number, height: number) {
   skippedScrolls = 0;
 }
 
+/** Sampled every frame, so it's kept only when it differs from the last one kept. */
+export function traceState(cause: string, state: string) {
+  if (!recording || state === lastState) return;
+  lastState = state;
+  push(`${cause} ${state}`);
+}
+
 export function clearTrace() {
   next = 0;
   count = 0;
   skippedScrolls = 0;
   lastScrollAt = -Infinity;
+  lastState = "";
+}
+
+function displayMode(): string {
+  const standalone =
+    (navigator as Navigator & { standalone?: boolean }).standalone === true ||
+    window.matchMedia("(display-mode: standalone)").matches;
+  return standalone ? "home-screen app" : "browser tab";
 }
 
 export function traceText(): string {
   const start = (next - count + CAPACITY) % CAPACITY;
   const origin = times[start] ?? 0;
-  const out = [`trace ${count} ${navigator.userAgent}`];
+  const out = [`trace ${count} ${displayMode()} ${navigator.userAgent}`];
   for (let index = 0; index < count; index += 1) {
     const at = (start + index) % CAPACITY;
     out.push(`${Math.round(times[at]! - origin)} ${lines[at]}`);
