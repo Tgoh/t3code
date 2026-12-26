@@ -34,8 +34,10 @@ export interface ISidebarInput {
   Subagents: Record<string, ISubagentRequest>;
   Preferences: IPreferences;
   ProjectSort: IProjectSort;
-  /** The Working section's tracker, or null while it isn't shown. */
+  /** Which threads read as working, or null while nothing splits them from the rest. */
   Inbox: IInbox | null;
+  /** The folders' split as it stood when a hold on the rows began, by thread id. */
+  Held: Record<string, boolean> | null;
   Shelves: IShelves;
 }
 
@@ -140,6 +142,20 @@ function workingSplit(
   return { ...sections, Active: byReturn(active, inbox, visible), Working: bySend(working) };
 }
 
+/** The threads whose next step is the user's, then those the agent is busy on. */
+function waitingFirst(threads: IWireThreadShell[], input: ISidebarInput): IWireThreadShell[] {
+  const waiting: IWireThreadShell[] = [];
+  const working: IWireThreadShell[] = [];
+  for (const thread of threads) {
+    const own = threadWorking(thread, input.Subagents[thread.id]);
+    const busy =
+      input.Held?.[thread.id] ??
+      (input.Inbox === null ? own : isWorkingIn(input.Inbox, thread.id, own));
+    (busy ? working : waiting).push(thread);
+  }
+  return [...waiting, ...working];
+}
+
 export function layoutSidebar(input: ISidebarInput): ISidebarLayout {
   const { Preferences: preferences, Shelves: shelves, SelectedId: selectedId } = input;
   const hidden = new Set(preferences.HiddenProjects);
@@ -163,7 +179,11 @@ export function layoutSidebar(input: ISidebarInput): ISidebarLayout {
       : workingSplit(sorted, input.Inbox, input.Subagents, visible);
   const folders = preferences.GroupByProject
     ? orderFolders(
-        projectFolders([...sorted.Pinned, ...sorted.Active], input.Projects, hidden).filter(
+        projectFolders(
+          [...sorted.Pinned, ...waitingFirst(sorted.Active, input)],
+          input.Projects,
+          hidden,
+        ).filter(
           (folder) => scope.size === 0 || scope.has(folder.ProjectId) || folder.Threads.length > 0,
         ),
         input.ProjectSort,

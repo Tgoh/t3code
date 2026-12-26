@@ -2099,6 +2099,7 @@ describe("the sidebar", () => {
         Preferences: { ...storedPreferences, HiddenProjects: ["h"], ...preferences },
         ProjectSort: projectSort,
         Inbox: null,
+        Held: null,
         Shelves: {
           WorkingOpen: false,
           SnoozedOpen: false,
@@ -4862,6 +4863,7 @@ describe("writing to the server", () => {
         updatedAt: completedAt,
         latestRunCompletedAt: completedAt,
         lastVisitedAt: visitedAt,
+        pendingRuntimeRequest: null,
         lineage: { rootThreadId: id, parentThreadId: null, relationshipToParent: null },
       }) as never;
     const deliver = (id: string, completedAt: string, visitedAt: string | null) =>

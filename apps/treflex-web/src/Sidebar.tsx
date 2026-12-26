@@ -36,7 +36,10 @@ import { FolderHeader, ProjectMenu, RemoveProjectDialog } from "./ProjectFolder"
 import { createListDrag } from "./listDrag";
 import { isProjectSort, orderProjects, PROJECT_SORT_LABELS } from "./projectOrder";
 import { arrowStep, stepHighlight } from "./listNavigation";
+import { createRowHold } from "./rowHold";
+import { createRowShiftGuard } from "./rowShiftGuard";
 import Shell, {
+  holdRows,
   isBusy,
   sidebarStatus,
   shellSynchronized,
@@ -121,12 +124,13 @@ const searchResultId = (threadId: string) => `sidebar-search-result-${threadId}`
 const SIDEBAR_COLUMN =
   "flex h-full min-h-0 flex-col text-sidebar-foreground in-[.sidebar-collapsed]:hidden";
 // As in stock, the text colour resolves outside the app sidebar's tokens, and so does the phone
-// sheet's surface; the column's surface resolves inside them.
+// sheet's surface; the column's surface resolves inside them. `--row-surface` hands whichever it is
+// to ThreadCard.tsx.
 const SIDEBAR_COLUMN_SURFACE =
-  "flex min-h-0 flex-1 flex-col border-r border-sidebar-border bg-sidebar bg-(image:--surface-grain) bg-size-[256px_256px] pl-[env(safe-area-inset-left)] pb-safe";
+  "[--row-surface:var(--sidebar)] flex min-h-0 flex-1 flex-col border-r border-sidebar-border bg-sidebar bg-(image:--surface-grain) bg-size-[256px_256px] pl-[env(safe-area-inset-left)] pb-safe";
 // The sheet stays mounted while closed, held at its exit style and hidden once the exit ends, so
 // its shortcuts keep working.
-const SIDEBAR_SHEET = `${sheetPopupVariants({ side: "left", surface: "sidebar" })} pl-[env(safe-area-inset-left)] pb-safe data-ending-style:pointer-events-none data-closed:invisible`;
+const SIDEBAR_SHEET = `${sheetPopupVariants({ side: "left", surface: "sidebar" })} [--row-surface:var(--sidebar)] pl-[env(safe-area-inset-left)] pb-safe data-ending-style:pointer-events-none data-closed:invisible`;
 const STAGE_FADE =
   "after:bg-[linear-gradient(to_bottom,transparent_0%,transparent_28%,color-mix(in_srgb,var(--sidebar)_10%,transparent)_40%,color-mix(in_srgb,var(--sidebar)_30%,transparent)_52%,color-mix(in_srgb,var(--sidebar)_58%,transparent)_64%,color-mix(in_srgb,var(--sidebar)_82%,transparent)_75%,color-mix(in_srgb,var(--sidebar)_96%,transparent)_85%,var(--sidebar)_93%)]";
 const THREAD_LIST = "relative flex flex-1 flex-col gap-[5px]";
@@ -277,7 +281,10 @@ const SidebarBody = () => {
   const sections = () => layout().Sections;
   const shelves = () => local().Shelves;
   const [renaming, setRenaming] = createSignal<string | null>(null);
-  const onRenameRequest = (event: Event) => setRenaming((event as CustomEvent<string>).detail);
+  const onRenameRequest = (event: Event) => {
+    setRenaming((event as CustomEvent<string>).detail);
+    rowHold.hold();
+  };
   window.addEventListener(RENAME_THREAD_EVENT, onRenameRequest);
   onCleanup(() => window.removeEventListener(RENAME_THREAD_EVENT, onRenameRequest));
   const [menu, setMenu] = createSignal<{ Id: string; X: number; Y: number } | null>(null);
@@ -356,6 +363,7 @@ const SidebarBody = () => {
   const openMenu = (threadId: string, x: number, y: number) => {
     if (selection().Ids.has(threadId)) setBulkMenu({ X: x, Y: y });
     else setMenu({ Id: threadId, X: x, Y: y });
+    rowHold.hold();
   };
   const [renamingProject, setRenamingProject] = createSignal<string | null>(null);
   const [projectMenu, setProjectMenu] = createSignal<{ Id: string; X: number; Y: number } | null>(
@@ -365,6 +373,31 @@ const SidebarBody = () => {
     const held = projectMenu();
     return held === null ? undefined : shellState().Projects[held.Id];
   };
+  const openProjectMenu = (projectId: string, x: number, y: number) => {
+    setProjectMenu({ Id: projectId, X: x, Y: y });
+    rowHold.hold();
+  };
+  const rowHold = createRowHold({
+    engaged: () =>
+      menuThread() !== undefined ||
+      menuProject() !== undefined ||
+      (bulkMenu() !== null && bulkThreads().length > 0) ||
+      // The list's only inputs are the rename fields.
+      list()?.querySelector("input") != null,
+    onChange: (held) => void dispatch(holdRows, shell, held),
+  });
+  onCleanup(rowHold.dispose);
+  let shiftGuard: ReturnType<typeof createRowShiftGuard> | undefined;
+  createEffect(list, (element) => {
+    if (element === undefined) return;
+    const guard = createRowShiftGuard(element);
+    shiftGuard = guard;
+    return guard.dispose;
+  });
+  createEffect(
+    () => [...folders().keys(), ...layout().Order].join(" "),
+    () => shiftGuard?.update(),
+  );
   const shelf = (threads: IWireThreadShell[], open: boolean, limit = Infinity) =>
     open ? threads.slice(0, limit) : threads.filter((thread) => thread.id === selected());
   const targetProject = () => environmentCurrentProjectId() ?? projects()[0]?.id ?? null;
@@ -824,7 +857,14 @@ const SidebarBody = () => {
                 </Show>
               }
             >
-              <ul class={THREAD_LIST} ref={setList} data-tip-group data-tip-delay="150">
+              <ul
+                class={THREAD_LIST}
+                ref={setList}
+                data-tip-group
+                data-tip-delay="150"
+                onPointerMove={rowHold.onPointerMove}
+                onPointerDown={rowHold.onPointerDown}
+              >
                 <For each={sections().Pinned}>{(thread) => card(thread, "pinned")}</For>
                 <Show
                   when={
@@ -858,11 +898,11 @@ const SidebarBody = () => {
                               draggable={projectSort() === "manual"}
                               onDragStart={(event) =>
                                 drag.begin(event, projectId, (x, y) =>
-                                  setProjectMenu({ Id: projectId, X: x, Y: y }),
+                                  openProjectMenu(projectId, x, y),
                                 )
                               }
                               onToggle={() => void dispatch(toggleFolder, environment, projectId)}
-                              onMenu={(x, y) => setProjectMenu({ Id: projectId, X: x, Y: y })}
+                              onMenu={(x, y) => openProjectMenu(projectId, x, y)}
                               onRenamed={(title) => {
                                 setRenamingProject(null);
                                 const trimmed = title?.trim();
