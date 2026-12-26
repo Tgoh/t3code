@@ -1,5 +1,5 @@
 import type { KeybindingCommand } from "@t3tools/contracts";
-import type { IDispatch } from "treflex-solid";
+import type { Dispatcher } from "treflex-solid";
 
 import type { IPanelShortcuts } from "./Environment";
 import type { IOverlayStack } from "./overlays";
@@ -70,7 +70,7 @@ export function createKeyDispatcher(input: {
 export function runPanelShortcut(
   command: KeybindingCommand,
   panels: IPanelShortcuts | null,
-  dispatch: IDispatch,
+  dispatch: Dispatcher,
 ): boolean {
   if (panels === null) return false;
   const session = panels.SessionId;

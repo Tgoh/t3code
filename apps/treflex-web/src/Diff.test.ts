@@ -1,15 +1,10 @@
-import { createTestRuntime, type IEntity, settled } from "treflex";
+import { createTestRuntime, type Entity, fireResource, settled, implementation } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  DiffReceiver,
-  followDiffStatus,
-  type IDiffPanel,
-  type IDiffScope,
-  repositoryFileTarget,
-} from "./Diff";
+import { followDiffStatus, type IDiffPanel, type IDiffScope, repositoryFileTarget } from "./Diff";
+import { branchDiffEffect } from "./Infrastructure/sourceControlEffects";
 
-interface ITestRoot extends IEntity {
+interface ITestRoot extends Entity<ITestRoot> {
   Panel: IDiffPanel;
 }
 
@@ -33,19 +28,19 @@ function panel(scope: IDiffScope) {
       },
     },
     {
-      branchDiff: (effect: { Source: string; Cwd: string }) => {
-        asked.push(`${effect.Source} ${effect.Cwd}`);
-        return { Diff: "", HeadRef: null, BaseRef: null, Truncated: false };
-      },
+      implementations: [
+        implementation(branchDiffEffect, (effect: { Source: string; Cwd: string }) => {
+          asked.push(`${effect.Source} ${effect.Cwd}`);
+          return { Diff: "", HeadRef: null, BaseRef: null, Truncated: false };
+        }),
+      ],
     },
   );
   const status = (workingTree: string, branchChanges: string) =>
-    runtime.dispatch(
-      DiffReceiver.handle,
-      "Panel",
-      { Type: "Diff/Status", WorkingTree: workingTree, BranchChanges: branchChanges } as never,
-      { publisher: { Id: "Panel" } },
-    );
+    fireResource(runtime, runtime.state.Panel, "Diff/Status", {
+      WorkingTree: workingTree,
+      BranchChanges: branchChanges,
+    });
   return { runtime, asked, status };
 }
 
@@ -71,7 +66,7 @@ describe("a tracked repository's file", () => {
 describe("the diff's Git status", () => {
   it("rereads the branch's changes when its status moves, as a commit or checkout outside a turn does", async () => {
     const { runtime, asked, status } = panel("branch");
-    await runtime.dispatch(followDiffStatus, "Panel", "env-1", "/repo");
+    await runtime.dispatch(followDiffStatus, runtime.state.Panel, "env-1", "/repo");
     await settled();
     expect(asked).toEqual(["branch-range /repo"]);
     await status("tree-1", "branch-1");
@@ -85,7 +80,7 @@ describe("the diff's Git status", () => {
 
   it("rereads what isn't committed only when the working tree's status moves", async () => {
     const { runtime, asked, status } = panel("unstaged");
-    await runtime.dispatch(followDiffStatus, "Panel", "env-1", "/repo");
+    await runtime.dispatch(followDiffStatus, runtime.state.Panel, "env-1", "/repo");
     await status("tree-1", "branch-1");
     await status("tree-1", "branch-2");
     await settled();
@@ -97,9 +92,9 @@ describe("the diff's Git status", () => {
 
   it("starts over with another repository's status", async () => {
     const { runtime, asked, status } = panel("branch");
-    await runtime.dispatch(followDiffStatus, "Panel", "env-1", "/repo");
+    await runtime.dispatch(followDiffStatus, runtime.state.Panel, "env-1", "/repo");
     await status("tree-1", "branch-1");
-    await runtime.dispatch(followDiffStatus, "Panel", "env-1", "/repo/nested");
+    await runtime.dispatch(followDiffStatus, runtime.state.Panel, "env-1", "/repo/nested");
     await status("tree-9", "branch-9");
     await settled();
     expect(asked).toEqual(["branch-range /repo", "branch-range /repo/nested"]);

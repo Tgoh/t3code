@@ -9,8 +9,15 @@ import {
   hasTrailingPathSeparator,
   isExplicitRelativeProjectPath,
 } from "@t3tools/client-runtime/state/projects";
-import { type IActionGenerator, type IEntity, latest } from "treflex";
-import { useComponentState, useInFlight } from "treflex-solid";
+import { type ActionGenerator, type Entity, action } from "treflex";
+import {
+  useInFlight,
+  useProvider,
+  useDispatch,
+  useEntity,
+  useSelect,
+  createProvider,
+} from "treflex-solid";
 import {
   createEffect,
   createMemo,
@@ -53,7 +60,14 @@ import {
   type IAddProjectSourceId,
   willCreateFolder,
 } from "./addProjectPalette";
-import Environment, { AddingProject } from "./Environment";
+import Environment, {
+  AddingProject,
+  addFolder,
+  addProjectSettings,
+  cloneProject,
+  currentProjectRoot,
+  newProject,
+} from "./Environment";
 import { serverError } from "./Infrastructure/serverError";
 import { arrowStep, stepHighlight } from "./listNavigation";
 import { CornerLeftUp, Folder, FolderGit2, FolderPlus, Link } from "./icons";
@@ -82,32 +96,34 @@ const UNKNOWN_SETTINGS: IAddProjectSettings = {
   Os: "",
 };
 
-interface IFolderPicker extends IEntity {
+interface IFolderPicker extends Entity<IFolderPicker> {
   Path: string | null;
   Listing: IFolderListing | null;
   Error: string | null;
 }
 
-function* browse(
-  draft: IFolderPicker,
-  environmentId: string,
-  path: string,
-  cwd: string | null,
-): IActionGenerator {
-  draft.Path = path;
-  draft.Listing = null;
-  draft.Error = null;
-  try {
-    draft.Listing = yield* browseFoldersEffect({
-      EnvironmentId: environmentId,
-      PartialPath: path,
-      Cwd: cwd,
-    });
-  } catch (error) {
-    draft.Error = serverError(error).message;
-  }
-}
-latest(browse);
+const browse = action(
+  function* browse(
+    draft: IFolderPicker,
+    environmentId: string,
+    path: string,
+    cwd: string | null,
+  ): ActionGenerator {
+    draft.Path = path;
+    draft.Listing = null;
+    draft.Error = null;
+    try {
+      draft.Listing = yield* browseFoldersEffect({
+        EnvironmentId: environmentId,
+        PartialPath: path,
+        Cwd: cwd,
+      });
+    } catch (error) {
+      draft.Error = serverError(error).message;
+    }
+  },
+  { whileRunning: "restart" },
+);
 
 type IView =
   | { Kind: "sources" }
@@ -128,13 +144,17 @@ const isMac = () => typeof navigator !== "undefined" && navigator.platform.start
 const modifierLabel = () => (isMac() ? "⌘" : "Ctrl");
 
 export function AddProjectPalette(props: { onClose: () => void }) {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
+  const environmentAddProjectSettings = useSelect(addProjectSettings, environment);
+  const environmentCurrentProjectRoot = useSelect(currentProjectRoot, environment);
   const listId = createUniqueId();
   const submitId = createUniqueId();
-  const settings = () => environment.addProjectSettings();
-  const cwd = () => environment.currentProjectRoot();
+  const settings = () => environmentAddProjectSettings();
+  const cwd = () => environmentCurrentProjectRoot();
   const platform = () => browsePlatform(settings()?.Os ?? "");
-  const busy = useInFlight(AddingProject, () => environment.state);
+  const busy = useInFlight(AddingProject, () => environmentState());
 
   const [stack, setStack] = createSignal<IView[]>([{ Kind: "sources" }]);
   const view = () => stack().at(-1)!;
@@ -187,11 +207,12 @@ export function AddProjectPalette(props: { onClose: () => void }) {
       ? ""
       : getCloneDirectoryLeafName(remote, (settings() ?? UNKNOWN_SETTINGS).GhqCloneLayout);
   };
-  const picker = useComponentState<IFolderPicker>(() => ({
+  const picker = useProvider(FolderPickerProvider, () => ({
     Path: null,
     Listing: null,
     Error: null,
   }));
+  const pickerState = useEntity(picker);
   const directoryOf = (held: IView, text: string) =>
     held.Kind === "folder" || held.Kind === "clone-dest"
       ? browseTarget(text, platform(), cwd())
@@ -201,7 +222,7 @@ export function AddProjectPalette(props: { onClose: () => void }) {
   const browseDirectory = (path = directory()) => {
     if (path === browsed.Path) return;
     browsed.Path = path;
-    if (path !== "") void picker.dispatch(browse, environment.state.EnvironmentId, path, cwd());
+    if (path !== "") void dispatch(browse, picker, environmentState().EnvironmentId, path, cwd());
   };
   const changeQuery = (next: string, held = view()) => {
     setQuery(next);
@@ -209,9 +230,9 @@ export function AddProjectPalette(props: { onClose: () => void }) {
   };
   // The folder view's target depends on the platform the config reports, which can arrive late.
   createEffect(platform, () => untrack(browseDirectory), { defer: true });
-  const listed = () => picker.state.Path === directory();
-  const listing = () => (listed() ? picker.state.Listing : null);
-  const listingError = () => (listed() ? picker.state.Error : null);
+  const listed = () => pickerState().Path === directory();
+  const listing = () => (listed() ? pickerState().Listing : null);
+  const listingError = () => (listed() ? pickerState().Error : null);
   const pending = () => directory() !== "" && listing() === null && listingError() === null;
   const choices = createMemo(() =>
     folderChoices({
@@ -293,8 +314,8 @@ export function AddProjectPalette(props: { onClose: () => void }) {
     if (!resolved.ok) return failed(title, resolved.error);
     const failure =
       current.Kind === "clone-dest"
-        ? await environment.cloneProject(current.Remote, resolved.path)
-        : await environment.addFolder(resolved.path);
+        ? await dispatch(cloneProject, environment, current.Remote, resolved.path)
+        : await dispatch(addFolder, environment, resolved.path);
     if (failure === null) props.onClose();
     else if (failure !== undefined) failed(title, failure);
   };
@@ -308,7 +329,7 @@ export function AddProjectPalette(props: { onClose: () => void }) {
   const submitNew = async () => {
     const created = newProjectName();
     if (created === "" || busy()) return;
-    const outcome = await environment.newProject(created);
+    const outcome = await dispatch(newProject, environment, created);
     if (outcome === undefined) return;
     // Follows the toasts in apps/web/src/hooks/useNewProject.ts.
     if ("Error" in outcome) return failed("Could not create the project", outcome.Error);
@@ -594,3 +615,5 @@ export function AddProjectPalette(props: { onClose: () => void }) {
     </CommandDialog>
   );
 }
+
+const FolderPickerProvider = createProvider<IFolderPicker>("FolderPicker", { component: true });

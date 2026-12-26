@@ -1,13 +1,12 @@
 import {
-  type IOpenGenerator,
-  type ISelectorGenerator,
-  type IWithId,
-  leading,
+  type OpenGenerator,
+  type SelectorGenerator,
+  type WithId,
   open,
-  transient,
-  workTag,
+  transientKind,
+  action,
 } from "treflex";
-import { createEntityFeature } from "treflex-solid";
+import { createProvider } from "treflex-solid";
 
 import { serverError } from "./Infrastructure/serverError";
 import {
@@ -19,10 +18,9 @@ import {
 } from "./Infrastructure/commandEffects";
 import type { IWireProjection } from "./Infrastructure/wire";
 
-export type IRuntimeRequest = IWithId<IWireProjection["runtimeRequests"][number]>;
+export type IRuntimeRequest = WithId<IWireProjection["runtimeRequests"][number]>;
 
-const outcome = (draft: IRuntimeRequest) =>
-  transient(draft, "Request/Answer", { Error: null as string | null });
+const outcome = transientKind("Request/Answer", { Error: null as string | null });
 
 // Follows usePendingThreadRequests in apps/web: a message-mode question outlives its provider
 // turn, but an approval needs the live provider session.
@@ -36,7 +34,7 @@ function* respond(
   environmentId: string,
   threadId: string,
   response: Pick<IRespondRequest, "Decision" | "Answers" | "Dismiss" | "ModelSelection">,
-): IOpenGenerator {
+): OpenGenerator {
   (yield* outcome(draft)).Error = null;
   const requestId = draft.id;
   try {
@@ -56,40 +54,45 @@ function* respond(
   }
 }
 
-export function* answerRequest(
-  draft: IRuntimeRequest,
-  environmentId: string,
-  threadId: string,
-  decision: IApprovalDecision | null,
-  answers: Record<string, string | ReadonlyArray<string>> | null,
-  modelSelection: IWireModelSelection | null = null,
-): IOpenGenerator {
-  if (!canAnswer(draft)) return;
-  yield* respond(draft, environmentId, threadId, {
-    Decision: decision,
-    Answers: answers,
-    ...(modelSelection === null ? {} : { ModelSelection: modelSelection }),
-  });
-}
-leading(answerRequest);
+export const answerRequest = action(
+  function* answerRequest(
+    draft: IRuntimeRequest,
+    environmentId: string,
+    threadId: string,
+    decision: IApprovalDecision | null,
+    answers: Record<string, string | ReadonlyArray<string>> | null,
+    modelSelection: IWireModelSelection | null = null,
+  ): OpenGenerator {
+    if (!canAnswer(draft)) return;
+    yield* respond(draft, environmentId, threadId, {
+      Decision: decision,
+      Answers: answers,
+      ...(modelSelection === null ? {} : { ModelSelection: modelSelection }),
+    });
+  },
+  { whileRunning: "ignore" },
+);
 
 /** Closes a message-mode question without answering it. */
-export function* dismissRequest(
-  draft: IRuntimeRequest,
-  environmentId: string,
-  threadId: string,
-): IOpenGenerator {
-  yield* respond(draft, environmentId, threadId, { Decision: null, Answers: null, Dismiss: true });
-}
-leading(dismissRequest);
-export const Responding = workTag("Request/Responding");
-Responding.mark(answerRequest, dismissRequest);
+export const dismissRequest = action(
+  function* dismissRequest(
+    draft: IRuntimeRequest,
+    environmentId: string,
+    threadId: string,
+  ): OpenGenerator {
+    yield* respond(draft, environmentId, threadId, {
+      Decision: null,
+      Answers: null,
+      Dismiss: true,
+    });
+  },
+  { whileRunning: "ignore" },
+);
 
-export function* answerError(draft: IRuntimeRequest): ISelectorGenerator<string | null> {
+export const Responding = [answerRequest, dismissRequest];
+
+export function* answerError(draft: IRuntimeRequest): SelectorGenerator<string | null> {
   return (yield* outcome(draft)).Error;
 }
 
-export default createEntityFeature<IRuntimeRequest>("RuntimeRequest")(
-  { answerRequest, dismissRequest },
-  { answerError },
-);
+export default createProvider<IRuntimeRequest>("RuntimeRequest");

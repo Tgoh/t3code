@@ -6,7 +6,7 @@ import {
   pushHooksApprovalRows,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { mSource } from "gt-i18n";
-import { useInFlight } from "treflex-solid";
+import { useInFlight, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 import type { JSX } from "@solidjs/web";
 import { AuthSettingsWriteScope, sessionGrantsScope } from "@t3tools/contracts";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
@@ -20,7 +20,14 @@ import type { IApprovalDecision } from "./Infrastructure/commandEffects";
 import { Markdown } from "./Markdown";
 import OpenThread from "./OpenThread";
 import { type IAnswering, type IQuestion, questionProgress } from "./questions";
-import RuntimeRequest, { canAnswer, Responding } from "./RuntimeRequest";
+import RuntimeRequest, {
+  canAnswer,
+  Responding,
+  answerError,
+  answerRequest,
+  dismissRequest,
+  type IRuntimeRequest,
+} from "./RuntimeRequest";
 import ThreadSession from "./ThreadSession";
 import { RowIcon } from "./TimelineRows";
 import { viewOf } from "./turnItemView";
@@ -30,6 +37,13 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./ui/Collapsi
 import { Kbd } from "./ui/Kbd";
 import { cleanupRef } from "./ui/cleanupRef";
 import { BANNER, BANNER_BODY, BANNER_FRAME, BANNER_TITLE, ERROR_TEXT } from "./ui/notice";
+import {
+  advanceQuestion,
+  chooseQuestionOption,
+  setQuestionCustomAnswer,
+  setQuestionIndex,
+} from "./ThreadSession";
+import { requestItems } from "./OpenThread";
 
 const APPROVAL_STATE = "inline-flex items-center gap-1 text-warning-foreground [&>svg]:size-3.5";
 const APPROVAL_NOTE = "block font-sans text-xs text-warning-foreground";
@@ -122,18 +136,24 @@ function ApprovalTextBox(props: {
   );
 }
 
-export const PendingApproval = RuntimeRequest.provider(() => {
-  const thread = OpenThread.use();
-  const request = RuntimeRequest.use();
-  const responding = useInFlight(Responding, () => request.state);
+const PendingApprovalBody = () => {
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
+  const threadRequestItems = useSelect(requestItems, thread);
+  const request = useProvider(RuntimeRequest);
+  const dispatch = useDispatch();
+  const requestState = useEntity(request);
+  const requestAnswerError = useSelect(answerError, request);
+  const responding = useInFlight(Responding, () => requestState());
   const item = createMemo(() => {
-    const held = thread.requestItems()[request.state.id];
+    const held = threadRequestItems()[requestState().id];
     return held?.type === "approval_request" ? held : null;
   });
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
   const options = () => {
     const given = item()?.options;
-    const canRemember = sessionGrantsScope(environment.state.Session, AuthSettingsWriteScope);
+    const canRemember = sessionGrantsScope(environmentState().Session, AuthSettingsWriteScope);
     return given?.length
       ? given.filter((option) => option.scope !== "project" || canRemember)
       : ([
@@ -180,7 +200,7 @@ export const PendingApproval = RuntimeRequest.provider(() => {
       </div>
       <div class="ml-[30px] flex flex-wrap items-center gap-1.5 text-[12px] leading-4 text-muted-foreground">
         <Show
-          when={canAnswer(request.state)}
+          when={canAnswer(requestState())}
           fallback={
             <span class={APPROVAL_STATE}>
               Provider process is gone. Interrupt or restart the run to respond.
@@ -199,9 +219,11 @@ export const PendingApproval = RuntimeRequest.provider(() => {
                   tone={option.decision === "accept" ? "default" : "muted"}
                   disabled={responding()}
                   onClick={() =>
-                    request.answerRequest(
-                      thread.state.EnvironmentId,
-                      thread.state.ThreadId,
+                    dispatch(
+                      answerRequest,
+                      request,
+                      threadState().EnvironmentId,
+                      threadState().ThreadId,
                       option.decision as IApprovalDecision,
                       null,
                     )
@@ -218,25 +240,34 @@ export const PendingApproval = RuntimeRequest.provider(() => {
           </For>
         </Show>
       </div>
-      <Show when={request.answerError()}>
+      <Show when={requestAnswerError()}>
         {(error) => <p class={ERROR_TEXT}>Couldn't answer: {error()}</p>}
       </Show>
     </div>
   );
-});
+};
+export const PendingApproval = (props: { state: IRuntimeRequest }) => {
+  return (
+    <RuntimeRequest value={props.state}>
+      <PendingApprovalBody />
+    </RuntimeRequest>
+  );
+};
 
-export const UnansweredRequest = RuntimeRequest.provider(() => {
-  const thread = OpenThread.use();
-  const request = RuntimeRequest.use();
+const UnansweredRequestBody = () => {
+  const thread = useProvider(OpenThread);
+  const threadRequestItems = useSelect(requestItems, thread);
+  const request = useProvider(RuntimeRequest);
+  const requestState = useEntity(request);
   const view = createMemo(() => {
-    const held = thread.requestItems()[request.state.id];
+    const held = threadRequestItems()[requestState().id];
     return held == null ? null : viewOf(held);
   });
   return (
     <div class={BANNER} data-tone="warning">
       <div class={BANNER_TITLE}>
         <ShieldQuestion />
-        <strong>{view()?.Label ?? `Request: ${request.state.kind}`}</strong>
+        <strong>{view()?.Label ?? `Request: ${requestState().kind}`}</strong>
       </div>
       <Show when={view()?.Body?.replace(/\n?Status: \w+$/, "")}>
         {(body) => <pre class={BANNER_BODY}>{body()}</pre>}
@@ -244,7 +275,14 @@ export const UnansweredRequest = RuntimeRequest.provider(() => {
       <p class={BANNER_BODY}>Answer this one in the stock client.</p>
     </div>
   );
-});
+};
+export const UnansweredRequest = (props: { state: IRuntimeRequest }) => {
+  return (
+    <RuntimeRequest value={props.state}>
+      <UnansweredRequestBody />
+    </RuntimeRequest>
+  );
+};
 
 const SHORTCUT_BLOCKERS =
   'select, [contenteditable]:not([contenteditable="false"]), [role="dialog"], [aria-modal="true"], [role="menu"], [role="combobox"], [data-slot$="popup"]';
@@ -271,30 +309,38 @@ function answerBoxShortcutDigit(event: KeyboardEvent): number {
   return match ? Number(match[1]) : Number.NaN;
 }
 
-export const PendingQuestion = RuntimeRequest.provider<{
-  composer: (answering: IAnswering) => JSX.Element;
-}>((props) => {
-  const thread = OpenThread.use();
-  const session = ThreadSession.use();
-  const request = RuntimeRequest.use();
-  const responding = useInFlight(Responding, () => request.state);
-  const requestId = untrack(() => request.state.id);
+const PendingQuestionBody = (
+  props: {
+    composer: (answering: IAnswering) => JSX.Element;
+  } & { state: IRuntimeRequest },
+) => {
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
+  const threadRequestItems = useSelect(requestItems, thread);
+  const session = useProvider(ThreadSession);
+  const dispatch = useDispatch();
+  const sessionState = useEntity(session);
+  const request = useProvider(RuntimeRequest);
+  const requestState = useEntity(request);
+  const requestAnswerError = useSelect(answerError, request);
+  const responding = useInFlight(Responding, () => requestState());
+  const requestId = untrack(() => requestState().id);
   const item = createMemo(() => {
-    const held = thread.requestItems()[requestId];
+    const held = threadRequestItems()[requestId];
     return held?.type === "user_input_request" ? held : null;
   });
   const questions = () => item()?.questions ?? [];
   const progress = createMemo(() =>
     questionProgress(
       questions(),
-      session.state.QuestionAnswers[requestId],
-      session.state.QuestionIndex[requestId] ?? 0,
+      sessionState().QuestionAnswers[requestId],
+      sessionState().QuestionIndex[requestId] ?? 0,
     ),
   );
-  const canRespond = () => canAnswer(request.state);
+  const canRespond = () => canAnswer(requestState());
   const locked = () => !canRespond() || responding();
   const dismissible = () =>
-    item()?.responseMode === "message" || request.state.responseCapability.type === "message";
+    item()?.responseMode === "message" || requestState().responseCapability.type === "message";
   const [collapsedId, setCollapsedId] = createSignal<string | null>(null);
   const collapsed = () => {
     const id = collapsedId();
@@ -302,7 +348,7 @@ export const PendingQuestion = RuntimeRequest.provider<{
   };
 
   const advance = () => {
-    if (!responding()) void session.advanceQuestion(requestId, questions());
+    if (!responding()) void dispatch(advanceQuestion, session, requestId, questions());
   };
   const answering: IAnswering = {
     progress,
@@ -310,15 +356,23 @@ export const PendingQuestion = RuntimeRequest.provider<{
     canRespond,
     setCustomAnswer: (text) => {
       const question = progress().Question;
-      if (question !== null) session.setQuestionCustomAnswer(requestId, question, text);
+      if (question !== null) dispatch(setQuestionCustomAnswer, session, requestId, question, text);
     },
     advance,
-    previous: () => session.setQuestionIndex(requestId, Math.max(progress().QuestionIndex - 1, 0)),
+    previous: () =>
+      dispatch(setQuestionIndex, session, requestId, Math.max(progress().QuestionIndex - 1, 0)),
   };
 
   const choose = (question: IQuestion, optionValue: string) => {
     if (!locked())
-      void session.chooseQuestionOption(requestId, questions(), question.id, optionValue);
+      void dispatch(
+        chooseQuestionOption,
+        session,
+        requestId,
+        questions(),
+        question.id,
+        optionValue,
+      );
   };
   const selected = (optionValue: string) =>
     progress().CustomAnswer.trim() === "" && progress().SelectedOptionValues.includes(optionValue);
@@ -432,14 +486,24 @@ export const PendingQuestion = RuntimeRequest.provider<{
                     onClick={(event) => {
                       event.stopPropagation();
                       if (!responding())
-                        request.dismissRequest(thread.state.EnvironmentId, thread.state.ThreadId);
+                        dispatch(
+                          dismissRequest,
+                          request,
+                          threadState().EnvironmentId,
+                          threadState().ThreadId,
+                        );
                     }}
                     onKeyDown={(event) => {
                       if (event.key !== "Enter" && event.key !== " ") return;
                       event.preventDefault();
                       event.stopPropagation();
                       if (!responding())
-                        request.dismissRequest(thread.state.EnvironmentId, thread.state.ThreadId);
+                        dispatch(
+                          dismissRequest,
+                          request,
+                          threadState().EnvironmentId,
+                          threadState().ThreadId,
+                        );
                     }}
                   >
                     <X />
@@ -502,7 +566,7 @@ export const PendingQuestion = RuntimeRequest.provider<{
                     }}
                   </For>
                 </div>
-                <Show when={request.answerError()}>
+                <Show when={requestAnswerError()}>
                   {(error) => (
                     <p class={`${QUESTION_NOTE} text-error-foreground`}>
                       Couldn't answer: {error()}
@@ -517,4 +581,15 @@ export const PendingQuestion = RuntimeRequest.provider<{
       {props.composer(answering)}
     </>
   );
-});
+};
+export const PendingQuestion = (
+  props: {
+    composer: (answering: IAnswering) => JSX.Element;
+  } & { state: IRuntimeRequest },
+) => {
+  return (
+    <RuntimeRequest value={props.state}>
+      <PendingQuestionBody {...props} />
+    </RuntimeRequest>
+  );
+};

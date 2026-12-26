@@ -1,11 +1,11 @@
-import { defineEffect, type IEffect, implementation } from "treflex";
+import { defineEffect, type Effect, implementation } from "treflex";
 
-interface IDelayEffect extends IEffect {
-  Type: "delay";
+interface IDelayEffect extends Effect {
+  $Type: "delay";
   Ms: number;
 }
 
-const delayEffect = defineEffect<IDelayEffect, void>("delay");
+export const delayEffect = defineEffect<IDelayEffect, void>("delay");
 
 export const delay = (ms: number) => delayEffect({ Ms: ms });
 

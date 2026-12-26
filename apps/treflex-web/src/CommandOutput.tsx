@@ -3,7 +3,7 @@ import {
   terminalOutputSpans,
   type TerminalSpanStyle,
 } from "@t3tools/shared/terminalOutput";
-import { useResource } from "treflex-solid";
+import { useResource, useEntity, useProvider, useSelect } from "treflex-solid";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 
 import Environment from "./Environment";
@@ -11,6 +11,7 @@ import ThreadSession from "./ThreadSession";
 import type { IToolDetail } from "./ToolDetail";
 import { Caught } from "./ui/Caught";
 import { ERROR_TEXT } from "./ui/notice";
+import { colorScheme } from "./Preferences";
 
 const cssOf = (style: TerminalSpanStyle) => ({
   color: style.color,
@@ -50,11 +51,13 @@ export function ToolDetailNote(props: { detail: IToolDetail }) {
 }
 
 export function CommandOutput(props: { itemId: string }) {
-  const environment = Environment.use();
-  const session = ThreadSession.use();
-  const output = useResource(() => session.state.CommandOutputs[props.itemId], "Command/Output");
+  const environment = useProvider(Environment);
+  const environmentColorScheme = useSelect(colorScheme, environment);
+  const session = useProvider(ThreadSession);
+  const sessionState = useEntity(session);
+  const output = useResource(() => sessionState().CommandOutputs[props.itemId], "Command/Output");
   const spans = createMemo(() =>
-    terminalOutputSpans(output.value()?.Text ?? "", TERMINAL_PALETTES[environment.colorScheme()]),
+    terminalOutputSpans(output.value()?.Text ?? "", TERMINAL_PALETTES[environmentColorScheme()]),
   );
   const [scroller, setScroller] = createSignal<HTMLPreElement>();
   const [following, setFollowing] = createSignal(true);

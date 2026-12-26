@@ -33,6 +33,16 @@ export function serverError(error: unknown): ServerError {
   throw error;
 }
 
+/** For a `redact` effect: the server's refusal of the request as an answer, or null once it's taken. */
+export async function refusalOf(request: Promise<unknown>): Promise<string | null> {
+  try {
+    await request;
+    return null;
+  } catch (error) {
+    return serverError(error).message;
+  }
+}
+
 const UNANSWERED = "The connection dropped before the server answered. Try again.";
 
 /** A failure after which the server may still have run the command. */

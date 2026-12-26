@@ -1,5 +1,5 @@
 import type { ProviderOptionSelection } from "@t3tools/contracts";
-import { defineEffect, type IEffect, implementation } from "treflex";
+import { defineEffect, type Effect, implementation } from "treflex";
 
 import type { IWireModelSelection } from "./commandEffects";
 
@@ -8,12 +8,12 @@ export interface IRememberedModels {
   OptionsByModel: Record<string, ProviderOptionSelection[]>;
 }
 
-interface IRememberedModelsEffect extends IEffect {
-  Type: "rememberedModels";
+interface IRememberedModelsEffect extends Effect {
+  $Type: "rememberedModels";
 }
 
-interface IRememberModelEffect extends IEffect {
-  Type: "rememberModel";
+interface IRememberModelEffect extends Effect {
+  $Type: "rememberModel";
   Selection: IWireModelSelection;
 }
 

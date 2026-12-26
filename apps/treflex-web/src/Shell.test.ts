@@ -164,7 +164,7 @@ describe("a row's status", () => {
   });
 
   it("shows the connection only while the thread is busy", () => {
-    const live = (Detail: string) => rowConnection({ State: "live", Detail });
+    const live = (detail: string) => rowConnection({ state: "live", detail });
     expect(sidebarStatus(thread(), undefined, live("backoff"))).toBe("reconnecting");
     expect(sidebarStatus(thread(), undefined, live("offline"))).toBe("offline");
     expect(sidebarStatus(thread(), undefined, live("connected"))).toBe("working");

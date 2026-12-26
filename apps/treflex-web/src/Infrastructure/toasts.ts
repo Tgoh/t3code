@@ -1,4 +1,4 @@
-import { defineEffect, type IEffect, implementation } from "treflex";
+import { defineEffect, type Effect, implementation } from "treflex";
 
 import { toastManager, type ToastType } from "../ui/toastStore";
 
@@ -12,8 +12,8 @@ export interface IToastRequest {
   Sticky?: boolean;
 }
 
-interface IToastEffect extends IEffect, IToastRequest {
-  Type: "toast";
+interface IToastEffect extends Effect, IToastRequest {
+  $Type: "toast";
 }
 
 export const toastEffect = defineEffect<IToastEffect, void>("toast", { settles: "sync" });

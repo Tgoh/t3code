@@ -1,15 +1,7 @@
 import type { VcsStatusResult } from "@t3tools/contracts";
 import { sanitizeNewRefName } from "@t3tools/shared/git";
-import {
-  type IEntity,
-  type IOpenGenerator,
-  latest,
-  leading,
-  open,
-  openResource,
-  workTag,
-} from "treflex";
-import { createComponentFeature, createEntityFeature } from "treflex-solid";
+import { type Entity, type OpenGenerator, open, openResource, action } from "treflex";
+import { createProvider, useProvider, useDispatch, useEntity } from "treflex-solid";
 import { onSettled } from "solid-js";
 
 import type { IThreadPart } from "./checkout";
@@ -24,8 +16,8 @@ import {
 } from "./Infrastructure/sourceControlEffects";
 
 declare module "treflex" {
-  interface IResourceRegistry {
-    "Details/Status": { Type: "vcsStatus"; Message: never };
+  interface ResourceRegistry {
+    "Details/Status": { type: "vcsStatus"; message: never };
   }
 }
 
@@ -33,7 +25,7 @@ declare module "treflex" {
  * The details card's data for one checkout while its thread is shown. A new one is minted when
  * the checkout moves, which stops a switch made against the old one.
  */
-export interface IThreadDetails extends IThreadPart {
+export interface IThreadDetails extends IThreadPart<IThreadDetails> {
   Cwd: string;
 }
 
@@ -82,17 +74,18 @@ const samePath = (left: string, right: string) => {
   return normal(left) === normal(right);
 };
 
-export function* openStatus(draft: IThreadDetails): IOpenGenerator {
+export const openStatus = action(function* openStatus(draft: IThreadDetails): OpenGenerator {
   yield* openResource(draft, "Details/Status", {
-    Type: "vcsStatus",
-    EnvironmentId: draft.EnvironmentId,
-    Cwd: draft.Cwd,
+    type: "vcsStatus",
+    params: {
+      EnvironmentId: draft.EnvironmentId,
+      Cwd: draft.Cwd,
+    },
   });
-  yield* refreshStatus(draft);
-}
+  yield* readStatus(draft);
+});
 
-/** Terminal edits and commits made outside a turn publish no status, so a refresh asks for one. */
-export function* refreshStatus(draft: IThreadDetails): IOpenGenerator {
+function* readStatus(draft: IThreadDetails): OpenGenerator {
   try {
     yield* open(refreshVcsStatusEffect({ EnvironmentId: draft.EnvironmentId, Cwd: draft.Cwd }));
   } catch (error) {
@@ -100,10 +93,17 @@ export function* refreshStatus(draft: IThreadDetails): IOpenGenerator {
     serverError(error);
   }
 }
-leading(refreshStatus);
+
+/** Terminal edits and commits made outside a turn publish no status, so a refresh asks for one. */
+export const refreshStatus = action(
+  function* refreshStatus(draft: IThreadDetails): OpenGenerator {
+    yield* readStatus(draft);
+  },
+  { whileRunning: "ignore" },
+);
 
 /** The open branch picker's refs, which go when it closes. */
-export interface IBranchList extends IEntity {
+export interface IBranchList extends Entity<IBranchList> {
   Branches: IBranchRef[] | null;
   Error: string | null;
 }
@@ -112,41 +112,42 @@ export function getDefaultBranchList(): Omit<IBranchList, "$Id"> {
   return { Branches: null, Error: null };
 }
 
-export function* loadBranches(
-  draft: IBranchList,
-  checkout: { EnvironmentId: string; Cwd: string },
-  query: string,
-): IOpenGenerator {
-  draft.Error = null;
-  const request = { EnvironmentId: checkout.EnvironmentId, Cwd: checkout.Cwd, Query: query };
-  try {
-    draft.Branches = yield* open(listBranchesEffect(request));
-  } catch (error) {
-    draft.Branches = [];
-    draft.Error = serverError(error).message;
-  }
-}
-latest(loadBranches);
-
-export const BranchList = createComponentFeature<IBranchList>("Details/BranchList")(
-  { loadBranches },
-  {},
+export const loadBranches = action(
+  function* loadBranches(
+    draft: IBranchList,
+    checkout: { EnvironmentId: string; Cwd: string },
+    query: string,
+  ): OpenGenerator {
+    draft.Error = null;
+    const request = { EnvironmentId: checkout.EnvironmentId, Cwd: checkout.Cwd, Query: query };
+    try {
+      draft.Branches = yield* open(listBranchesEffect(request));
+    } catch (error) {
+      draft.Branches = [];
+      draft.Error = serverError(error).message;
+    }
+  },
+  { whileRunning: "restart" },
 );
 
+export const BranchList = createProvider<IBranchList>("Details/BranchList", { component: true });
+
 export function useBranchList(checkout: () => { EnvironmentId: string; Cwd: string }) {
-  const list = BranchList.use();
-  const load = (query: string) => void list.loadBranches(checkout(), query);
+  const list = useProvider(BranchList);
+  const dispatch = useDispatch();
+  const listState = useEntity(list);
+  const load = (query: string) => void dispatch(loadBranches, list, checkout(), query);
   onSettled(() => load(""));
   return {
     get state() {
-      return list.state;
+      return listState();
     },
     load,
   };
 }
 
 // Follows the switch and create failures in apps/web/src/components/BranchToolbarBranchSelector.tsx.
-function* switchTo(draft: IThreadDetails, refName: string, create: boolean): IOpenGenerator {
+function* switchTo(draft: IThreadDetails, refName: string, create: boolean): OpenGenerator {
   const request = {
     EnvironmentId: draft.EnvironmentId,
     Cwd: draft.Cwd,
@@ -171,7 +172,7 @@ function* switchTo(draft: IThreadDetails, refName: string, create: boolean): IOp
   } catch (error) {
     yield* failed(error);
   }
-  yield* refreshStatus(draft);
+  yield* readStatus(draft);
 }
 
 /**
@@ -191,27 +192,30 @@ export function blockedByWorktree(ref: IBranchRef, cwd: string): boolean {
   return ref.WorktreePath !== null && !samePath(ref.WorktreePath, cwd);
 }
 
-export function* selectBranch(draft: IThreadDetails, ref: IBranchRef): IOpenGenerator {
-  if (ref.Current) return;
-  if (blockedByWorktree(ref, draft.Cwd)) {
-    yield* toast({ Kind: "warning", Title: `${ref.Name} is checked out in ${ref.WorktreePath}.` });
-    return;
-  }
-  yield* switchTo(draft, ref.Name, false);
-}
-leading(selectBranch);
-
-export function* createBranch(draft: IThreadDetails, name: string): IOpenGenerator {
-  const trimmed = name.trim();
-  if (trimmed === "") return;
-  yield* switchTo(draft, trimmed, true);
-}
-leading(createBranch);
-
-export const SwitchingBranch = workTag("Details/SwitchingBranch");
-SwitchingBranch.mark(selectBranch, createBranch);
-
-export default createEntityFeature<IThreadDetails>("ThreadDetails")(
-  { refreshStatus, selectBranch, createBranch },
-  {},
+export const selectBranch = action(
+  function* selectBranch(draft: IThreadDetails, ref: IBranchRef): OpenGenerator {
+    if (ref.Current) return;
+    if (blockedByWorktree(ref, draft.Cwd)) {
+      yield* toast({
+        Kind: "warning",
+        Title: `${ref.Name} is checked out in ${ref.WorktreePath}.`,
+      });
+      return;
+    }
+    yield* switchTo(draft, ref.Name, false);
+  },
+  { whileRunning: "ignore" },
 );
+
+export const createBranch = action(
+  function* createBranch(draft: IThreadDetails, name: string): OpenGenerator {
+    const trimmed = name.trim();
+    if (trimmed === "") return;
+    yield* switchTo(draft, trimmed, true);
+  },
+  { whileRunning: "ignore" },
+);
+
+export const SwitchingBranch = [selectBranch, createBranch];
+
+export default createProvider<IThreadDetails>("ThreadDetails");

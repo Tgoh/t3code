@@ -6,7 +6,7 @@ import {
 import { type VcsStatusResult, WS_METHODS } from "@t3tools/contracts";
 import { applyGitStatusStreamEvent } from "@t3tools/shared/git";
 import * as Effect from "effect/Effect";
-import type { IResourceImplementation } from "treflex";
+import type { ResourceImplementation } from "treflex";
 
 import { failureText, followLive } from "./followItems";
 
@@ -16,16 +16,16 @@ export interface IVcsStatus {
 }
 
 declare module "treflex" {
-  interface IResourceTypeRegistry {
+  interface ResourceTypeRegistry {
     vcsStatus: {
-      Params: { EnvironmentId: string; Cwd: string };
-      Value: IVcsStatus;
-      Message: { WorkingTree: string; BranchChanges: string };
+      params: { EnvironmentId: string; Cwd: string };
+      value: IVcsStatus;
+      message: { WorkingTree: string; BranchChanges: string };
     };
   }
 }
 
-export const vcsStatus: IResourceImplementation<"vcsStatus"> = (params, r) => {
+export const vcsStatus: ResourceImplementation<"vcsStatus"> = (params, r) => {
   let status: VcsStatusResult | null = null;
   let emitted: string | undefined;
   const events = subscribe(

@@ -1,7 +1,7 @@
 import type { KeybindingCommand } from "@t3tools/contracts";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabels";
 import { resolveTerminalLinkTarget } from "@t3tools/terminal-ghostty/links";
-import { useInFlight, useResource } from "treflex-solid";
+import { useInFlight, useResource, useDispatch, useEntity, useProvider } from "treflex-solid";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
 
@@ -21,7 +21,17 @@ import {
 } from "./icons";
 import { resolveShortcutCommand, shortcutLabel, withShortcut } from "./keybindings";
 import { useNavigation } from "./navigation";
-import Terminal, { endShell, TerminalShell } from "./Terminal";
+import Terminal, {
+  endShell,
+  TerminalShell,
+  activateShell,
+  addTerminal,
+  closeTerminal,
+  restartShell,
+  setTerminalHeight,
+  type ITerminal,
+  type ITerminalShell,
+} from "./Terminal";
 import { type ITerminalGroup, MAX_TERMINALS_PER_GROUP, shownGroup } from "./terminalLayout";
 import { Button } from "./ui/Button";
 import { Input } from "./ui/Input";
@@ -29,6 +39,7 @@ import { ERROR_TEXT } from "./ui/notice";
 import { PanelTabCloseButton } from "./ui/PanelTabCloseButton";
 import { sheetPopupVariants } from "./ui/Sheet";
 import { createMediaQuery, enterPanel, PANEL_SHEET_QUERY } from "./viewport";
+import { openTerminalPath } from "./Environment";
 
 const RECONNECTING = new Set(["connecting", "backoff", "offline", "blocked"]);
 const RESTARTABLE = new Set(["exited", "closed", "error"]);
@@ -106,17 +117,19 @@ function useTerminalShortcut() {
     shortcutLabel(navigation.keybindings(), command, navigator.platform, { terminalFocus: true });
 }
 
-export const TerminalPanel = Terminal.provider(() => {
-  const terminal = Terminal.use();
+const TerminalPanelBody = () => {
+  const terminal = useProvider(Terminal);
+  const dispatch = useDispatch();
+  const terminalState = useEntity(terminal);
   const shortcut = useTerminalShortcut();
   const panelSheet = createMediaQuery(PANEL_SHEET_QUERY);
-  const layout = () => terminal.state.Layout;
+  const layout = () => terminalState().Layout;
   const shown = () => shownGroup(layout());
   const hasSidebar = () => layout().TerminalIds.length > 1;
   const groupHeaders = () =>
     layout().Groups.length > 1 || layout().Groups.some((group) => group.TerminalIds.length > 1);
   const splitFull = () => (shown()?.TerminalIds.length ?? 0) >= MAX_TERMINALS_PER_GROUP;
-  const activeShell = () => terminal.state.Shells[layout().ActiveTerminalId];
+  const activeShell = () => terminalState().Shells[layout().ActiveTerminalId];
   const [findIn, setFindIn] = createSignal<string | null>(null);
 
   const splitLabel = (direction: string, command: KeybindingCommand) =>
@@ -137,7 +150,7 @@ export const TerminalPanel = Terminal.provider(() => {
         class={style}
         label={splitLabel("Horizontally", "terminal.split")}
         disabled={splitFull()}
-        onClick={() => void terminal.addTerminal("horizontal")}
+        onClick={() => void dispatch(addTerminal, terminal, "horizontal")}
       >
         <SquareSplitHorizontal class="size-3.25" />
       </ActionButton>
@@ -145,14 +158,14 @@ export const TerminalPanel = Terminal.provider(() => {
         class={style}
         label={splitLabel("Vertically", "terminal.splitVertical")}
         disabled={splitFull()}
-        onClick={() => void terminal.addTerminal("vertical")}
+        onClick={() => void dispatch(addTerminal, terminal, "vertical")}
       >
         <SquareSplitVertical class="size-3.25" />
       </ActionButton>
       <ActionButton
         class={style}
         label={withShortcut("New Terminal", shortcut("terminal.new"))}
-        onClick={() => void terminal.addTerminal(null)}
+        onClick={() => void dispatch(addTerminal, terminal, null)}
       >
         <Plus class="size-3.25" />
       </ActionButton>
@@ -162,7 +175,7 @@ export const TerminalPanel = Terminal.provider(() => {
       <ActionButton
         class={style}
         label={withShortcut("Hide terminal", shortcut("terminal.toggle"))}
-        onClick={() => void terminal.closeTerminal()}
+        onClick={() => void dispatch(closeTerminal, terminal)}
       >
         <X class="size-3.25" />
       </ActionButton>
@@ -172,7 +185,7 @@ export const TerminalPanel = Terminal.provider(() => {
   let drawer: HTMLElement | undefined;
   const [maxHeight, setMaxHeight] = createSignal(Number.POSITIVE_INFINITY);
   const [dragHeight, setDragHeight] = createSignal<number | null>(null);
-  const height = () => clampHeight(dragHeight() ?? terminal.state.Height, maxHeight());
+  const height = () => clampHeight(dragHeight() ?? terminalState().Height, maxHeight());
   onSettled(() => {
     const column = drawer?.parentElement ?? null;
     const measure = () => setMaxHeight(maxDrawerHeight(column));
@@ -208,7 +221,7 @@ export const TerminalPanel = Terminal.provider(() => {
     const next = dragHeight();
     setDragHeight(null);
     // A drag that ends where it started keeps the stored height, which may be above today's cap.
-    if (next !== null && next !== start) void terminal.setTerminalHeight(next);
+    if (next !== null && next !== start) void dispatch(setTerminalHeight, terminal, next);
   };
 
   return (
@@ -238,8 +251,8 @@ export const TerminalPanel = Terminal.provider(() => {
           </div>
         </div>
       </Show>
-      <Show when={terminal.state.Error}>
-        <p class={`${ERROR_TEXT} flex-none py-1`}>{terminal.state.Error}</p>
+      <Show when={terminalState().Error}>
+        <p class={`${ERROR_TEXT} flex-none py-1`}>{terminalState().Error}</p>
       </Show>
       <div
         class={`flex min-h-0 w-full flex-1 bg-(--terminal-background) ${hasSidebar() ? "gap-1.5" : ""}`}
@@ -258,7 +271,7 @@ export const TerminalPanel = Terminal.provider(() => {
         >
           <For each={shown()?.TerminalIds ?? []}>
             {(terminalId) => (
-              <Show when={terminal.state.Shells[terminalId]}>
+              <Show when={terminalState().Shells[terminalId]}>
                 {(shell) => (
                   <ShellPane
                     state={shell()}
@@ -266,7 +279,7 @@ export const TerminalPanel = Terminal.provider(() => {
                     active={terminalId === layout().ActiveTerminalId}
                     finding={findIn() === terminalId}
                     onFind={(open) => setFindIn(open ? terminalId : null)}
-                    onActivate={() => void terminal.activateShell(terminalId)}
+                    onActivate={() => void dispatch(activateShell, terminal, terminalId)}
                   />
                 )}
               </Show>
@@ -287,7 +300,7 @@ export const TerminalPanel = Terminal.provider(() => {
                     group={group}
                     activeId={layout().ActiveTerminalId}
                     header={groupHeaders()}
-                    onActivate={(id) => void terminal.activateShell(id)}
+                    onActivate={(id) => void dispatch(activateShell, terminal, id)}
                   />
                 )}
               </For>
@@ -297,23 +310,39 @@ export const TerminalPanel = Terminal.provider(() => {
       </div>
     </aside>
   );
-});
+};
+export const TerminalPanel = (props: { state: ITerminal }) => {
+  return (
+    <Terminal value={props.state}>
+      <TerminalPanelBody />
+    </Terminal>
+  );
+};
 
-const CloseActiveButton = TerminalShell.provider((props: { class: string }) => {
-  const shell = TerminalShell.use();
+const CloseActiveButtonBody = (props: { class: string }) => {
+  const shell = useProvider(TerminalShell);
+  const dispatch = useDispatch();
+  const shellState = useEntity(shell);
   const shortcut = useTerminalShortcut();
-  const ending = useInFlight(endShell, () => shell.state);
+  const ending = useInFlight(endShell, () => shellState());
   return (
     <ActionButton
       class={props.class}
       label={withShortcut("Close Terminal", shortcut("terminal.close"))}
       disabled={ending()}
-      onClick={() => void shell.endShell()}
+      onClick={() => void dispatch(endShell, shell)}
     >
       <Trash2 class="size-3.25" />
     </ActionButton>
   );
-});
+};
+const CloseActiveButton = (props: { class: string } & { state: ITerminalShell }) => {
+  return (
+    <TerminalShell value={props.state}>
+      <CloseActiveButtonBody {...props} />
+    </TerminalShell>
+  );
+};
 
 function TabGroup(props: {
   group: ITerminalGroup;
@@ -321,7 +350,8 @@ function TabGroup(props: {
   header: boolean;
   onActivate: (terminalId: string) => void;
 }) {
-  const terminal = Terminal.use();
+  const terminal = useProvider(Terminal);
+  const terminalState = useEntity(terminal);
   const active = () => props.group.TerminalIds.includes(props.activeId);
   const split = () => props.group.TerminalIds.length > 1;
   const label = () =>
@@ -357,7 +387,7 @@ function TabGroup(props: {
       <div class="flex flex-col gap-0.5">
         <For each={props.group.TerminalIds}>
           {(terminalId) => (
-            <Show when={terminal.state.Shells[terminalId]}>
+            <Show when={terminalState().Shells[terminalId]}>
               {(shell) => (
                 <TabRow
                   state={shell()}
@@ -373,11 +403,13 @@ function TabGroup(props: {
   );
 }
 
-const TabRow = TerminalShell.provider((props: { active: boolean; onActivate: () => void }) => {
-  const shell = TerminalShell.use();
+const TabRowBody = (props: { active: boolean; onActivate: () => void }) => {
+  const shell = useProvider(TerminalShell);
+  const dispatch = useDispatch();
+  const shellState = useEntity(shell);
   const shortcut = useTerminalShortcut();
-  const ending = useInFlight(endShell, () => shell.state);
-  const label = () => getTerminalLabel(shell.state.TerminalId);
+  const ending = useInFlight(endShell, () => shellState());
+  const label = () => getTerminalLabel(shellState().TerminalId);
   const closeLabel = () => {
     return withShortcut(`Close ${label()}`, props.active ? shortcut("terminal.close") : null);
   };
@@ -395,7 +427,7 @@ const TabRow = TerminalShell.provider((props: { active: boolean; onActivate: () 
       <PanelTabCloseButton
         label={closeLabel()}
         disabled={ending()}
-        onClick={() => void shell.endShell()}
+        onClick={() => void dispatch(endShell, shell)}
       >
         <SquareTerminal class="size-3 shrink-0" />
       </PanelTabCloseButton>
@@ -408,123 +440,148 @@ const TabRow = TerminalShell.provider((props: { active: boolean; onActivate: () 
       </button>
     </div>
   );
-});
+};
+const TabRow = (props: { active: boolean; onActivate: () => void } & { state: ITerminalShell }) => {
+  return (
+    <TerminalShell value={props.state}>
+      <TabRowBody {...props} />
+    </TerminalShell>
+  );
+};
 
-const ShellPane = TerminalShell.provider(
-  (props: {
+const ShellPaneBody = (props: {
+  vertical: boolean;
+  active: boolean;
+  finding: boolean;
+  onFind: (open: boolean) => void;
+  onActivate: () => void;
+}) => {
+  const shell = useProvider(TerminalShell);
+  const dispatch = useDispatch();
+  const shellState = useEntity(shell);
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const navigation = useNavigation();
+  const live = useResource(() => shellState(), "Terminal/Session");
+  const status = () => {
+    const held = live.status();
+    if (held.state === "ended") return "error";
+    if (held.state === "live" && RECONNECTING.has(held.detail ?? "")) return "reconnecting";
+    return shellState().Status ?? "starting";
+  };
+  const error = () => {
+    const held = live.status();
+    return shellState().Error ?? (held.state === "ended" ? held.reason : undefined);
+  };
+  const passKey = (event: KeyboardEvent) => {
+    const command = resolveShortcutCommand(
+      event,
+      navigation.keybindings(),
+      { terminalFocus: true, editableFocus: true, composerFocus: false },
+      navigator.platform,
+    );
+    return command !== null && TERMINAL_PASSED_COMMANDS.has(command);
+  };
+  const openLink = (kind: "url" | "path", texts: string[]) => {
+    if (kind === "url") {
+      window.open(texts[0], "_blank", "noopener,noreferrer");
+      return;
+    }
+    const launch = shellState().Launch;
+    const config = environmentState().Replica.Config;
+    dispatch(
+      openTerminalPath,
+      environment,
+      texts.map((text) =>
+        resolveTerminalLinkTarget(text, launch.Cwd, config?.hostname, config?.homeDirectory),
+      ),
+      launch.ProjectRoot,
+    );
+  };
+  const [results, setResults] = createSignal<{ Index: number; Count: number } | null>(null);
+  const [host, setHost] = createSignal<HTMLDivElement>();
+  createEffect(
+    () => [live.value(), host()] as const,
+    ([view, element]) => {
+      if (view === undefined || element === undefined) return;
+      return view.mount(element, {
+        focus: untrack(() => shellState().FocusOnMount),
+        passKey,
+        openLink,
+        openFind: () => props.onFind(true),
+        findResults: (index, count) => setResults({ Index: index, Count: count }),
+      });
+    },
+  );
+  createEffect(
+    () => props.finding,
+    (finding) => {
+      if (finding) return;
+      untrack(() => live.value())?.clearFind();
+      setResults(null);
+    },
+  );
+  onCleanup(() => {
+    if (!props.finding) return;
+    live.value()?.clearFind();
+    props.onFind(false);
+  });
+  const closeFind = () => {
+    props.onFind(false);
+    live.value()?.focus();
+  };
+  return (
+    <div
+      class={`relative flex min-h-0 min-w-0 flex-col ${
+        props.vertical ? "border-t first:border-t-0" : "border-l first:border-l-0"
+      } ${props.active ? "border-border" : "border-border/70"}`}
+      onPointerDown={() => {
+        if (!props.active) props.onActivate();
+      }}
+    >
+      <Show when={status() !== "running"}>
+        <div class="absolute bottom-2 left-3 z-10 flex items-center gap-1.5 rounded-md bg-(--terminal-background) text-[12px] text-muted-foreground">
+          <span>{status()}</span>
+          <Show when={RESTARTABLE.has(status())}>
+            <Button variant="outline" size="xs" onClick={() => void dispatch(restartShell, shell)}>
+              <RotateCcw />
+              Restart
+            </Button>
+          </Show>
+        </div>
+      </Show>
+      <Show when={error()}>
+        <p class={`${ERROR_TEXT} flex-none py-1`}>{error()}</p>
+      </Show>
+      <Show when={props.finding}>
+        <FindBar
+          results={results()}
+          onQuery={(query, direction) => live.value()?.find(query, direction)}
+          onClose={closeFind}
+        />
+      </Show>
+      <div
+        class="terminal-host min-h-0 flex-1 overflow-hidden bg-(--terminal-background)"
+        ref={setHost}
+      />
+    </div>
+  );
+};
+const ShellPane = (
+  props: {
     vertical: boolean;
     active: boolean;
     finding: boolean;
     onFind: (open: boolean) => void;
     onActivate: () => void;
-  }) => {
-    const shell = TerminalShell.use();
-    const environment = Environment.use();
-    const navigation = useNavigation();
-    const live = useResource(() => shell.state, "Terminal/Session");
-    const status = () => {
-      const held = live.status();
-      if (held.State === "ended") return "error";
-      if (held.State === "live" && RECONNECTING.has(held.Detail ?? "")) return "reconnecting";
-      return shell.state.Status ?? "starting";
-    };
-    const error = () => {
-      const held = live.status();
-      return shell.state.Error ?? (held.State === "ended" ? held.Reason : undefined);
-    };
-    const passKey = (event: KeyboardEvent) => {
-      const command = resolveShortcutCommand(
-        event,
-        navigation.keybindings(),
-        { terminalFocus: true, editableFocus: true, composerFocus: false },
-        navigator.platform,
-      );
-      return command !== null && TERMINAL_PASSED_COMMANDS.has(command);
-    };
-    const openLink = (kind: "url" | "path", texts: string[]) => {
-      if (kind === "url") {
-        window.open(texts[0], "_blank", "noopener,noreferrer");
-        return;
-      }
-      const launch = shell.state.Launch;
-      const config = environment.state.Replica.Config;
-      environment.openTerminalPath(
-        texts.map((text) =>
-          resolveTerminalLinkTarget(text, launch.Cwd, config?.hostname, config?.homeDirectory),
-        ),
-        launch.ProjectRoot,
-      );
-    };
-    const [results, setResults] = createSignal<{ Index: number; Count: number } | null>(null);
-    const [host, setHost] = createSignal<HTMLDivElement>();
-    createEffect(
-      () => [live.value(), host()] as const,
-      ([view, element]) => {
-        if (view === undefined || element === undefined) return;
-        return view.mount(element, {
-          focus: untrack(() => shell.state.FocusOnMount),
-          passKey,
-          openLink,
-          openFind: () => props.onFind(true),
-          findResults: (index, count) => setResults({ Index: index, Count: count }),
-        });
-      },
-    );
-    createEffect(
-      () => props.finding,
-      (finding) => {
-        if (finding) return;
-        untrack(() => live.value())?.clearFind();
-        setResults(null);
-      },
-    );
-    onCleanup(() => {
-      if (!props.finding) return;
-      live.value()?.clearFind();
-      props.onFind(false);
-    });
-    const closeFind = () => {
-      props.onFind(false);
-      live.value()?.focus();
-    };
-    return (
-      <div
-        class={`relative flex min-h-0 min-w-0 flex-col ${
-          props.vertical ? "border-t first:border-t-0" : "border-l first:border-l-0"
-        } ${props.active ? "border-border" : "border-border/70"}`}
-        onPointerDown={() => {
-          if (!props.active) props.onActivate();
-        }}
-      >
-        <Show when={status() !== "running"}>
-          <div class="absolute bottom-2 left-3 z-10 flex items-center gap-1.5 rounded-md bg-(--terminal-background) text-[12px] text-muted-foreground">
-            <span>{status()}</span>
-            <Show when={RESTARTABLE.has(status())}>
-              <Button variant="outline" size="xs" onClick={() => void shell.restartShell()}>
-                <RotateCcw />
-                Restart
-              </Button>
-            </Show>
-          </div>
-        </Show>
-        <Show when={error()}>
-          <p class={`${ERROR_TEXT} flex-none py-1`}>{error()}</p>
-        </Show>
-        <Show when={props.finding}>
-          <FindBar
-            results={results()}
-            onQuery={(query, direction) => live.value()?.find(query, direction)}
-            onClose={closeFind}
-          />
-        </Show>
-        <div
-          class="terminal-host min-h-0 flex-1 overflow-hidden bg-(--terminal-background)"
-          ref={setHost}
-        />
-      </div>
-    );
-  },
-);
+  } & { state: ITerminalShell },
+) => {
+  return (
+    <TerminalShell value={props.state}>
+      <ShellPaneBody {...props} />
+    </TerminalShell>
+  );
+};
 
 function FindBar(props: {
   results: { Index: number; Count: number } | null;

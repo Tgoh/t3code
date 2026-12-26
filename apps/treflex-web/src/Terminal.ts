@@ -3,20 +3,22 @@ import {
   closeResource,
   entity,
   getData,
-  type IActionGenerator,
-  type IOpenGenerator,
-  type IReceiverId,
-  type ISelectorGenerator,
+  type ActionGenerator,
+  type OpenGenerator,
+  type ReceiverId,
+  type SelectorGenerator,
   isEnded,
-  leading,
   open,
   openResource,
   publishToNearest,
   receiver,
   resource,
   select,
+  named,
+  type ResourceDeliveryOf,
+  action,
 } from "treflex";
-import { createEntityFeature } from "treflex-solid";
+import { createProvider } from "treflex-solid";
 
 import { checkout, type IThreadPart } from "./checkout";
 import { type IColorScheme, resolveScheme } from "./colorScheme";
@@ -41,16 +43,16 @@ import {
 } from "./terminalLayout";
 
 declare module "treflex" {
-  interface IResourceRegistry {
-    "Terminal/Session": { Type: "terminalSession" };
+  interface ResourceRegistry {
+    "Terminal/Session": { type: "terminalSession" };
   }
-  interface IMessageRegistry {
+  interface MessageRegistry {
     "Terminal/ShellEnded": { TerminalId: string };
   }
 }
 
 /** One shell in the drawer, a tab or a pane of a split. */
-export interface ITerminalShell extends IThreadPart {
+export interface ITerminalShell extends IThreadPart<ITerminalShell> {
   TerminalId: string;
   Launch: ITerminalLaunch;
   Error?: string;
@@ -59,8 +61,8 @@ export interface ITerminalShell extends IThreadPart {
   FocusOnMount: boolean;
 }
 
-export interface ITerminal extends IThreadPart {
-  readonly $Receiver?: IReceiverId<ITerminal>;
+export interface ITerminal extends IThreadPart<ITerminal> {
+  readonly $Receiver?: ReceiverId<ITerminal>;
   Open: boolean;
   Height: number;
   Layout: ITerminalLayout;
@@ -74,7 +76,7 @@ export function getDefaultTerminal(
   threadId: string,
 ): Omit<ITerminal, "$Id"> {
   return {
-    $Receiver: TerminalReceiver.Id,
+    $Receiver: TerminalReceiver.id,
     EnvironmentId: environmentId,
     ThreadId: threadId,
     Open: false,
@@ -84,51 +86,54 @@ export function getDefaultTerminal(
   };
 }
 
-function* terminalLaunch(draft: IThreadPart): ISelectorGenerator<ITerminalLaunch | null> {
+function* terminalLaunch(draft: IThreadPart): SelectorGenerator<ITerminalLaunch | null> {
   const held = yield* checkout(draft);
   if (held === null) return null;
   return { Cwd: held.Cwd, WorktreePath: held.WorktreePath, ProjectRoot: held.ProjectRoot };
 }
 
-function* isThreadSelected(draft: IThreadPart): ISelectorGenerator<boolean> {
+function* isThreadSelected(draft: IThreadPart): SelectorGenerator<boolean> {
   const selection = yield* getData(draft, "Selection");
   return selection?.SelectedThreadId === draft.ThreadId;
 }
 
-function* terminalScheme(draft: IThreadPart): ISelectorGenerator<IColorScheme> {
+function* terminalScheme(draft: IThreadPart): SelectorGenerator<IColorScheme> {
   const selection = yield* getData(draft, "Selection");
   return selection === undefined
     ? "light"
     : resolveScheme(selection.Preferences.AppearanceMode, selection.SystemDark);
 }
 
-function* attachShell(shell: ITerminalShell, scheme: IColorScheme): IActionGenerator {
-  yield* openResource(shell, "Terminal/Session", TerminalShellReceiver, {
-    Type: "terminalSession",
-    EnvironmentId: shell.EnvironmentId,
-    ThreadId: shell.ThreadId,
-    TerminalId: shell.TerminalId,
-    Cwd: shell.Launch.Cwd,
-    WorktreePath: shell.Launch.WorktreePath,
-    ProjectRoot: shell.Launch.ProjectRoot,
+function* attachShell(shell: ITerminalShell, scheme: IColorScheme): ActionGenerator {
+  yield* openResource(shell, "Terminal/Session", {
+    type: "terminalSession",
+    action: Session,
+    params: {
+      EnvironmentId: shell.EnvironmentId,
+      ThreadId: shell.ThreadId,
+      TerminalId: shell.TerminalId,
+      Cwd: shell.Launch.Cwd,
+      WorktreePath: shell.Launch.WorktreePath,
+      ProjectRoot: shell.Launch.ProjectRoot,
+    },
   });
   yield* resource(shell, "Terminal/Session").setScheme(scheme);
 }
 
-function* attachAll(draft: ITerminal, focusId: string | null): IActionGenerator {
-  const scheme = yield* select(terminalScheme);
+function* attachAll(draft: ITerminal, focusId: string | null): ActionGenerator {
+  const scheme = yield* select(terminalScheme, draft);
   for (const shell of Object.values(draft.Shells)) {
     shell.FocusOnMount = shell.TerminalId === focusId;
     yield* attachShell(shell, scheme);
   }
 }
 
-function* detachShell(shell: ITerminalShell): IActionGenerator {
+function* detachShell(shell: ITerminalShell): ActionGenerator {
   shell.Status = null;
   yield* closeResource(shell, "Terminal/Session");
 }
 
-function* remember(draft: ITerminal): IActionGenerator {
+function* remember(draft: ITerminal): ActionGenerator {
   const terminal: IRememberedTerminal | null =
     draft.Layout.TerminalIds.length === 0
       ? null
@@ -147,7 +152,7 @@ function* addShell(
   draft: ITerminal,
   terminalId: string,
   launch: ITerminalLaunch,
-): IActionGenerator<ITerminalShell> {
+): ActionGenerator<ITerminalShell> {
   draft.Shells[terminalId] = yield* entity<ITerminalShell>({
     EnvironmentId: draft.EnvironmentId,
     ThreadId: draft.ThreadId,
@@ -159,15 +164,18 @@ function* addShell(
   return draft.Shells[terminalId]!;
 }
 
-export function* followColorScheme(draft: ITerminal, scheme: IColorScheme): IActionGenerator {
+export const followColorScheme = action(function* followColorScheme(
+  draft: ITerminal,
+  scheme: IColorScheme,
+): ActionGenerator {
   if (!draft.Open) return;
   for (const shell of Object.values(draft.Shells)) {
     yield* resource(shell, "Terminal/Session").setScheme(scheme);
   }
-}
+});
 
 /** Puts back the drawer this device left, and reattaches it if it was open. */
-export function* restoreTerminal(draft: ITerminal): IActionGenerator {
+export const restoreTerminal = action(function* restoreTerminal(draft: ITerminal): ActionGenerator {
   if (draft.Layout.TerminalIds.length === 0) {
     const held = yield* rememberedTerminalEffect({ ThreadId: draft.ThreadId });
     if (held === null) return;
@@ -183,15 +191,15 @@ export function* restoreTerminal(draft: ITerminal): IActionGenerator {
     draft.Open = held.Open;
     for (const id of kept.TerminalIds) yield* addShell(draft, id, held.Launches[id]!);
   }
-  if (!draft.Open || !(yield* select(isThreadSelected))) return;
+  if (!draft.Open || !(yield* select(isThreadSelected, draft))) return;
   yield* attachAll(draft, null);
-}
+});
 
-export function* openTerminal(draft: ITerminal): IActionGenerator {
+export const openTerminal = action(function* openTerminal(draft: ITerminal): ActionGenerator {
   draft.Open = true;
   delete draft.Error;
   if (draft.Layout.TerminalIds.length === 0) {
-    const launch = yield* select(terminalLaunch);
+    const launch = yield* select(terminalLaunch, draft);
     if (launch === null) {
       draft.Error = "This thread's project isn't loaded yet.";
       return;
@@ -202,29 +210,32 @@ export function* openTerminal(draft: ITerminal): IActionGenerator {
   }
   yield* attachAll(draft, draft.Layout.ActiveTerminalId);
   yield* remember(draft);
-}
+});
 
 /** Hides the drawer. Its shells keep running on the server, and an open reattaches them. */
-export function* closeTerminal(draft: ITerminal): IActionGenerator {
+export const closeTerminal = action(function* closeTerminal(draft: ITerminal): ActionGenerator {
   draft.Open = false;
   delete draft.Error;
   for (const shell of Object.values(draft.Shells)) yield* detachShell(shell);
   yield* remember(draft);
-}
+});
 
-export function* detachTerminal(draft: ITerminal): IActionGenerator {
+export const detachTerminal = action(function* detachTerminal(draft: ITerminal): ActionGenerator {
   for (const shell of Object.values(draft.Shells)) yield* detachShell(shell);
-}
+});
 
-export function* toggleTerminal(draft: ITerminal): IActionGenerator {
+export const toggleTerminal = action(function* toggleTerminal(draft: ITerminal): ActionGenerator {
   if (draft.Open) yield* closeTerminal(draft);
   else yield* openTerminal(draft);
-}
+});
 
 /** A new tab, or with a direction a split beside the active shell, starting where the thread runs. */
-export function* addTerminal(draft: ITerminal, split: ISplitDirection | null): IActionGenerator {
+export const addTerminal = action(function* addTerminal(
+  draft: ITerminal,
+  split: ISplitDirection | null,
+): ActionGenerator {
   delete draft.Error;
-  const launch = yield* select(terminalLaunch);
+  const launch = yield* select(terminalLaunch, draft);
   if (launch === null) {
     draft.Error = "This thread's project isn't loaded yet.";
     return;
@@ -241,11 +252,14 @@ export function* addTerminal(draft: ITerminal, split: ISplitDirection | null): I
   draft.Open = true;
   const shell = yield* addShell(draft, terminalId, launch);
   shell.FocusOnMount = true;
-  yield* attachShell(shell, yield* select(terminalScheme));
+  yield* attachShell(shell, yield* select(terminalScheme, draft));
   yield* remember(draft);
-}
+});
 
-export function* activateShell(draft: ITerminal, terminalId: string): IActionGenerator {
+export const activateShell = action(function* activateShell(
+  draft: ITerminal,
+  terminalId: string,
+): ActionGenerator {
   const layout = activateTerminal(draft.Layout, terminalId);
   if (
     layout.ActiveTerminalId === draft.Layout.ActiveTerminalId &&
@@ -254,42 +268,47 @@ export function* activateShell(draft: ITerminal, terminalId: string): IActionGen
     return;
   draft.Layout = layout;
   yield* remember(draft);
-}
+});
 
-export function* setTerminalHeight(draft: ITerminal, height: number): IActionGenerator {
+export const setTerminalHeight = action(function* setTerminalHeight(
+  draft: ITerminal,
+  height: number,
+): ActionGenerator {
   if (!Number.isFinite(height) || height <= 0 || height === draft.Height) return;
   draft.Height = Math.round(height);
   yield* remember(draft);
-}
+});
 
 /** Ends a shell on the server and deletes its history; its tab goes once the server agrees. */
-export function* endShell(draft: ITerminalShell): IOpenGenerator {
-  delete draft.Error;
-  const request = {
-    EnvironmentId: draft.EnvironmentId,
-    ThreadId: draft.ThreadId,
-    TerminalId: draft.TerminalId,
-  };
-  try {
-    yield* open(closeTerminalEffect(request));
-  } catch (error) {
-    draft.Error = serverError(error).message;
-    return;
-  }
-  yield* publishToNearest(draft, "Terminal/ShellEnded", { TerminalId: draft.TerminalId });
-}
-leading(endShell);
+export const endShell = action(
+  function* endShell(draft: ITerminalShell): OpenGenerator {
+    delete draft.Error;
+    const request = {
+      EnvironmentId: draft.EnvironmentId,
+      ThreadId: draft.ThreadId,
+      TerminalId: draft.TerminalId,
+    };
+    try {
+      yield* open(closeTerminalEffect(request));
+    } catch (error) {
+      draft.Error = serverError(error).message;
+      return;
+    }
+    yield* publishToNearest(draft, "Terminal/ShellEnded", { TerminalId: draft.TerminalId });
+  },
+  { whileRunning: "ignore" },
+);
 
 /** Starts an exited shell again in the same tab, or retries a failed attach. */
-export function* restartShell(draft: ITerminalShell): IActionGenerator {
+export const restartShell = action(function* restartShell(draft: ITerminalShell): ActionGenerator {
   delete draft.Error;
   draft.FocusOnMount = true;
   yield* detachShell(draft);
-  yield* attachShell(draft, yield* select(terminalScheme));
-}
+  yield* attachShell(draft, yield* select(terminalScheme, draft));
+});
 
-export const TerminalReceiver = receiver<ITerminal>("TerminalReceiver")({
-  *"Terminal/ShellEnded"(draft, { TerminalId }) {
+export const TerminalReceiver = receiver("TerminalReceiver", {
+  *"Terminal/ShellEnded"(draft: ITerminal, { TerminalId }) {
     draft.Layout = removeTerminal(draft.Layout, TerminalId);
     delete draft.Shells[TerminalId];
     if (draft.Layout.TerminalIds.length === 0) draft.Open = false;
@@ -297,33 +316,23 @@ export const TerminalReceiver = receiver<ITerminal>("TerminalReceiver")({
   },
 });
 
-export const TerminalShellReceiver = receiver<ITerminalShell>("TerminalShellReceiver")({
-  *"Terminal/Session"(draft, message) {
-    if (isEnded(message)) return;
-    draft.Status = message.Status;
-    if (message.Error === null) delete draft.Error;
-    else draft.Error = message.Error;
-  },
+export const Session = action(function* Session(
+  draft: ITerminalShell,
+  message: ResourceDeliveryOf<"Terminal/Session">,
+) {
+  if (isEnded(message)) return;
+  draft.Status = message.Status;
+  if (message.Error === null) delete draft.Error;
+  else draft.Error = message.Error;
 });
+
+named("Terminal", { Session });
 
 /** The shell a project script runs in: the active one, or the first a new drawer opens. */
 export function scriptTerminalId(draft: ITerminal): string {
   return draft.Layout.ActiveTerminalId || nextTerminalId([]);
 }
 
-export const TerminalShell = createEntityFeature<ITerminalShell>("TerminalShell")(
-  { endShell, restartShell },
-  {},
-);
+export const TerminalShell = createProvider<ITerminalShell>("TerminalShell");
 
-export default createEntityFeature<ITerminal>("Terminal")(
-  {
-    openTerminal,
-    closeTerminal,
-    toggleTerminal,
-    addTerminal,
-    activateShell,
-    setTerminalHeight,
-  },
-  {},
-);
+export default createProvider<ITerminal>("Terminal");

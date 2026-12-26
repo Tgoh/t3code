@@ -1,4 +1,4 @@
-import { defineEffect, type IEffect, implementation } from "treflex";
+import { defineEffect, type Effect, implementation } from "treflex";
 
 /** A changed files card's choices; a card with neither is closed with its folders collapsed. */
 export interface IChangedFilesCard {
@@ -7,13 +7,13 @@ export interface IChangedFilesCard {
   Expanded: boolean;
 }
 
-interface IStoredChangedFilesEffect extends IEffect {
-  Type: "storedChangedFiles";
+interface IStoredChangedFilesEffect extends Effect {
+  $Type: "storedChangedFiles";
   ThreadId: string;
 }
 
-interface IStoreChangedFilesEffect extends IEffect {
-  Type: "storeChangedFiles";
+interface IStoreChangedFilesEffect extends Effect {
+  $Type: "storeChangedFiles";
   ThreadId: string;
   /** By run id, holding only the cards with a choice made. */
   Cards: Record<string, IChangedFilesCard>;

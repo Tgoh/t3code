@@ -1,57 +1,25 @@
 import { render } from "@solidjs/web";
 import { createSignal, flush } from "solid-js";
+import { implementation, settled } from "treflex";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { HtmlRenderFrame } from "./HtmlRender";
+import { assetUrlEffect } from "./Infrastructure/commandEffects";
+import { featureTree } from "./testing/featureTree";
 
-const media = vi.hoisted(() => ({ signed: [] as string[] }));
 const connection = vi.hoisted(() => ({ set: (_detail: string) => {} }));
 
 vi.mock("treflex-solid", async (importOriginal) => {
   const { createSignal: signal } = await import("solid-js");
   return {
     ...(await importOriginal<typeof import("treflex-solid")>()),
-    useComponentState: () => {
-      const [url, setUrl] = signal<string | null>(null);
-      return {
-        state: {
-          get Url() {
-            return url();
-          },
-          Failed: false,
-          ExpiresAt: Number.MAX_SAFE_INTEGER,
-        },
-        dispatch: async () => {
-          const next = `https://host/page-${media.signed.length + 1}`;
-          media.signed.push(next);
-          setUrl(next);
-        },
-      };
-    },
     useResource: () => {
       const [detail, setDetail] = signal("connected");
       connection.set = setDetail;
-      return { status: () => ({ State: "live", Detail: detail() }) };
+      return { status: () => ({ state: "live", detail: detail() }) };
     },
   };
 });
-
-vi.mock("./Environment", () => ({
-  default: {
-    use: () => ({
-      colorScheme: () => "dark",
-      keybindings: () => [],
-      state: { EnvironmentId: "env", Replica: { Shell: {} } },
-    }),
-  },
-}));
-
-const settle = async () => {
-  for (let i = 0; i < 5; i++) {
-    await Promise.resolve();
-    flush();
-  }
-};
 
 describe("HtmlRenderFrame", () => {
   it("signs an unfinished full-screen page again and reloads it after a reconnect, but not a finished one", async () => {
@@ -68,14 +36,33 @@ describe("HtmlRenderFrame", () => {
         disconnect() {}
       },
     );
-    media.signed.length = 0;
+    const signed: string[] = [];
+    const { Features } = featureTree(
+      {},
+      {
+        implementations: [
+          implementation(assetUrlEffect, () => {
+            const Url = `https://host/page-${signed.length + 1}`;
+            signed.push(Url);
+            return { Url, ExpiresAt: Number.MAX_SAFE_INTEGER };
+          }),
+        ],
+      },
+    );
     const host = document.createElement("div");
     document.body.append(host);
     const [shown] = createSignal({ attachmentId: "a-1", title: "Page", width: 600, height: 400 });
-    const dispose = render(() => <HtmlRenderFrame htmlRender={shown() as never} />, host);
-    await settle();
+    const dispose = render(
+      () => (
+        <Features>
+          <HtmlRenderFrame htmlRender={shown() as never} />
+        </Features>
+      ),
+      host,
+    );
+    await settled();
     host.querySelector<HTMLButtonElement>('[aria-label="Open full screen"]')!.click();
-    await settle();
+    await settled();
     const expanded = () =>
       document.querySelector("dialog iframe")?.getAttribute("src")?.split("#", 1)[0];
     expect(expanded()).toBe("https://host/page-1");
@@ -84,15 +71,15 @@ describe("HtmlRenderFrame", () => {
       connection.set("offline");
       flush();
       connection.set("connected");
-      await settle();
+      await settled();
     };
     await reconnect();
-    expect(media.signed).toHaveLength(2);
+    expect(signed).toHaveLength(2);
     expect(expanded()).toBe("https://host/page-2");
 
     const frame = document.querySelector<HTMLIFrameElement>("dialog iframe")!;
     frame.dispatchEvent(new Event("load"));
-    await settle();
+    await settled();
     window.dispatchEvent(
       new MessageEvent("message", {
         data: { jsonrpc: "2.0", method: "ui/notifications/size-changed", params: { height: 300 } },
@@ -100,7 +87,7 @@ describe("HtmlRenderFrame", () => {
       }),
     );
     await reconnect();
-    expect(media.signed).toHaveLength(2);
+    expect(signed).toHaveLength(2);
     expect(expanded()).toBe("https://host/page-2");
     dispose();
     host.remove();

@@ -1,5 +1,5 @@
 import { isTriggerAtPromptStart } from "@t3tools/shared/composerTrigger";
-import { useComponentState } from "treflex-solid";
+import { useProvider, useEntity, useSelect, createProvider, useDispatch } from "treflex-solid";
 import { Dynamic } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js";
 
@@ -18,12 +18,16 @@ import { File as FileIcon, Folder } from "./icons";
 import { stepHighlight } from "./listNavigation";
 import ThreadSession from "./ThreadSession";
 import { CommandGroup, CommandItem, CommandList } from "./ui/Command";
+import { fileSearchRoot, menuCatalog } from "./ThreadSession";
 
 const ICONS = { file: FileIcon, directory: Folder, command: null, skill: null };
 
 /** The `@`, `/` and `$` menu state for one composer, driven by its text and caret. */
 export function useComposerMenu(text: () => string, cursor: () => number) {
-  const session = ThreadSession.use();
+  const session = useProvider(ThreadSession);
+  const sessionState = useEntity(session);
+  const sessionMenuCatalog = useSelect(menuCatalog, session);
+  const sessionFileSearchRoot = useSelect(fileSearchRoot, session);
   const trigger = createMemo(() => menuTrigger(text(), cursor()), {
     equals: (left, right) =>
       left?.kind === right?.kind &&
@@ -41,16 +45,18 @@ export function useComposerMenu(text: () => string, cursor: () => number) {
     setHighlight(0);
     if (held === null || held.rangeStart !== untrack(dismissedAt)) setDismissedAt(null);
   });
-  const files = useComponentState<IFileSearch>(() => ({ Query: null, Root: null, Entries: [] }));
+  const files = useProvider(FileSearchProvider, () => ({ Query: null, Root: null, Entries: [] }));
+  const dispatch = useDispatch();
+  const filesState = useEntity(files);
   const searching = () => {
     const held = open();
-    return held?.kind === "path" && files.state.Query !== held.query;
+    return held?.kind === "path" && filesState().Query !== held.query;
   };
   const items = createMemo((): IMenuItem[] => {
     const held = open();
     if (held === null) return [];
-    if (held.kind === "path") return fileItems(files.state.Entries);
-    const catalog = session.menuCatalog();
+    if (held.kind === "path") return fileItems(filesState().Entries);
+    const catalog = sessionMenuCatalog();
     return held.kind === "skill"
       ? skillItems(catalog.Skills, held.query)
       : slashItems(
@@ -76,15 +82,18 @@ export function useComposerMenu(text: () => string, cursor: () => number) {
     search: (text: string, caret: number) => {
       const held = menuTrigger(text, caret);
       if (held?.kind !== "path" || held.rangeStart === dismissedAt()) return;
-      void files.dispatch(
+      void dispatch(
         searchFiles,
-        session.state.EnvironmentId,
-        session.fileSearchRoot(),
+        files,
+        sessionState().EnvironmentId,
+        sessionFileSearchRoot(),
         held.query,
       );
     },
   };
 }
+
+const FileSearchProvider = createProvider<IFileSearch>("FileSearch", { component: true });
 
 export type IComposerMenu = ReturnType<typeof useComposerMenu>;
 

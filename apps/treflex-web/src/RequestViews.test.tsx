@@ -1,47 +1,38 @@
 import { render } from "@solidjs/web";
-import { createStore, flush } from "solid-js";
+import { flush } from "solid-js";
+import { held, settled } from "treflex";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { delayEffect } from "./Infrastructure/delay";
 import { PendingApproval, PendingQuestion } from "./RequestViews";
+import { featureTree } from "./testing/featureTree";
+import { setQuestionIndex } from "./ThreadSession";
 
-const request = {
-  state: { id: "r-1", kind: "command", responseCapability: { type: "live" } },
-  answerRequest: vi.fn(),
-  answerError: () => null,
-};
-let item: Record<string, unknown> = {};
-
-vi.mock("treflex-solid", async (original) => ({
-  ...(await original<typeof import("treflex-solid")>()),
-  useInFlight: () => () => false,
-}));
 vi.mock("./Markdown", () => ({ Markdown: () => null }));
 vi.mock("./TimelineRows", () => ({ RowIcon: () => null }));
-const [sessionState, setSession] = createStore({
-  QuestionAnswers: {} as Record<string, never>,
-  QuestionIndex: {} as Record<string, number>,
-});
-const session = { state: sessionState, chooseQuestionOption: vi.fn() };
-vi.mock("./ThreadSession", () => ({ default: { use: () => session } }));
 let permissions: string[] = [];
-vi.mock("./Environment", () => ({
-  default: { use: () => ({ state: { Session: { authenticated: true, permissions } } }) },
-}));
-vi.mock("./OpenThread", () => ({
-  default: {
-    use: () => ({
-      state: { EnvironmentId: "env-1", ThreadId: "thread-1" },
-      requestItems: () => ({ "r-1": item }),
-    }),
-  },
-}));
-vi.mock("./RuntimeRequest", async (original) => ({
-  ...(await original<typeof import("./RuntimeRequest")>()),
-  default: {
-    provider: (component: (props: object) => unknown) => (props: object) => component(props),
-    use: () => request,
-  },
-}));
+
+/** A thread with one pending request, asked for by `item`. */
+const pendingRequest = (kind: string, item: Record<string, unknown>) =>
+  featureTree(
+    {
+      Environment: { Session: { authenticated: true, permissions } },
+      Thread: {
+        RuntimeRequests: {
+          "r-1": {
+            $Id: "Request/r-1",
+            id: "r-1",
+            kind,
+            status: "pending",
+            responseCapability: { type: "live" },
+          },
+        },
+        TurnItems: { "item-1": { id: "item-1", requestId: "r-1", ...item } },
+        Timeline: ["item-1"],
+      },
+    },
+    { implementations: [held(delayEffect)] },
+  );
 
 vi.stubGlobal(
   "ResizeObserver",
@@ -58,10 +49,25 @@ afterEach(() => {
 });
 
 function showApproval(fields: Record<string, unknown>) {
-  item = { type: "approval_request", requestKind: "command", status: "waiting", ...fields };
+  const { runtime, Features } = pendingRequest("command", {
+    type: "approval_request",
+    requestKind: "command",
+    status: "waiting",
+    ...fields,
+  });
+  const request = runtime.state.Thread.RuntimeRequests["r-1"]!;
   const host = document.createElement("div");
   document.body.append(host);
-  disposers.push(render(() => <PendingApproval state={request.state as never} />, host));
+  disposers.push(
+    render(
+      () => (
+        <Features>
+          <PendingApproval state={request} />
+        </Features>
+      ),
+      host,
+    ),
+  );
   flush();
   return host;
 }
@@ -139,23 +145,29 @@ function question(id: string) {
 }
 
 function showQuestion() {
-  request.state = { id: "r-1", kind: "user_input", responseCapability: { type: "live" } };
-  item = { type: "user_input_request", questions: [question("a"), question("b")] };
+  const { runtime, Features } = pendingRequest("user_input", {
+    type: "user_input_request",
+    questions: [question("a"), question("b")],
+  });
+  const request = runtime.state.Thread.RuntimeRequests["r-1"]!;
   const host = document.createElement("div");
   document.body.append(host);
   disposers.push(
     render(
       () => (
-        <PendingQuestion
-          state={request.state as never}
-          composer={() => <textarea data-composer-editor="" />}
-        />
+        <Features>
+          <PendingQuestion state={request} composer={() => <textarea data-composer-editor="" />} />
+        </Features>
       ),
       host,
     ),
   );
   flush();
-  return { host, answerBox: host.querySelector("textarea")! };
+  const answers = async () => {
+    await settled();
+    return runtime.state.Session.QuestionAnswers;
+  };
+  return { host, answerBox: host.querySelector("textarea")!, runtime, answers };
 }
 
 function press(target: Element, init: KeyboardEventInit) {
@@ -167,24 +179,14 @@ function press(target: Element, init: KeyboardEventInit) {
 const badges = (host: Element) => [...host.querySelectorAll("kbd")].map((kbd) => kbd.textContent);
 
 describe("a pending question's keys", () => {
-  afterEach(() => {
-    session.chooseQuestionOption.mockClear();
-    setSession((draft) => {
-      draft.QuestionIndex = {};
-    });
-  });
-
-  it("picks an option with Alt and a digit in the answer box, where a bare digit types", () => {
-    const { answerBox } = showQuestion();
+  it("picks an option with Alt and a digit in the answer box, where a bare digit types", async () => {
+    const { answerBox, answers } = showQuestion();
     expect(press(answerBox, { key: "2", code: "Digit2" }).defaultPrevented).toBe(false);
-    expect(session.chooseQuestionOption).not.toHaveBeenCalled();
+    expect(await answers()).toEqual({});
     press(answerBox, { key: "2", code: "Digit2", altKey: true });
-    expect(session.chooseQuestionOption).toHaveBeenCalledWith(
-      "r-1",
-      expect.anything(),
-      "a",
-      "a two",
-    );
+    expect(await answers()).toEqual({
+      "r-1": { a: { customAnswer: "", selectedOptionValues: ["a two"] } },
+    });
   });
 
   it("shows the modifier on the badges while the answer box has focus", () => {
@@ -195,29 +197,27 @@ describe("a pending question's keys", () => {
     expect(badges(host)).toEqual(["Alt+1", "Alt+2"]);
   });
 
-  it("ignores a held digit", () => {
-    showQuestion();
+  it("ignores a held digit", async () => {
+    const { answers } = showQuestion();
     expect(press(document.body, { key: "1", repeat: true }).defaultPrevented).toBe(true);
-    expect(session.chooseQuestionOption).not.toHaveBeenCalled();
+    expect(await answers()).toEqual({});
   });
 
-  it("leaves a digit typed in a popup alone", () => {
-    showQuestion();
+  it("leaves a digit typed in a popup alone", async () => {
+    const { answers } = showQuestion();
     const popup = document.createElement("div");
     popup.dataset.slot = "select-popup";
     popup.tabIndex = 0;
     document.body.append(popup);
     press(popup, { key: "1" });
-    expect(session.chooseQuestionOption).not.toHaveBeenCalled();
+    expect(await answers()).toEqual({});
   });
 
-  it("starts the next question scrolled to the top", () => {
-    const { host } = showQuestion();
+  it("starts the next question scrolled to the top", async () => {
+    const { host, runtime } = showQuestion();
     const scroller = host.querySelector<HTMLElement>(".overflow-auto")!;
     scroller.scrollTop = 40;
-    setSession((draft) => {
-      draft.QuestionIndex["r-1"] = 1;
-    });
+    await runtime.dispatch(setQuestionIndex, runtime.state.Session, "r-1", 1);
     flush();
     expect(host.querySelector(".overflow-auto")?.scrollTop).toBe(0);
   });

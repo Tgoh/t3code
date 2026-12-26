@@ -33,7 +33,14 @@ import {
   T3_CODE_DARK_THEME_COLORS,
   T3_CODE_LIGHT_THEME_COLORS,
 } from "@t3tools/shared/themePalettes";
-import { useComponentState, useResource } from "treflex-solid";
+import {
+  useResource,
+  useProvider,
+  useEntity,
+  createProvider,
+  useDispatch,
+  useSelect,
+} from "treflex-solid";
 import { createEffect, createMemo, createSignal, onSettled, Show, untrack } from "solid-js";
 
 import type { IColorScheme } from "./colorScheme";
@@ -48,6 +55,8 @@ import { Dialog, DialogPopup, DialogTitle } from "./ui/Dialog";
 import { ERROR_TEXT } from "./ui/notice";
 import { Presence } from "./ui/Presence";
 import { rowConnection } from "./Shell";
+import { colorScheme } from "./Preferences";
+import { keybindings } from "./Environment";
 
 // Follows HTML_RENDER_SHORTCUT_COMMANDS in apps/web/src/components/files/BrowserDocumentFrame.tsx.
 /**
@@ -117,7 +126,8 @@ function rememberContentHeight(attachmentId: string, height: number) {
 
 // Follows HtmlRenderFrame in apps/web/src/components/chat/HtmlRenderFrame.tsx.
 export function HtmlRenderFrame(props: { htmlRender: HtmlRenderReference }) {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
   const resource = untrack(() => ({
     _tag: "attachment" as const,
     attachmentId: props.htmlRender.attachmentId,
@@ -125,8 +135,10 @@ export function HtmlRenderFrame(props: { htmlRender: HtmlRenderReference }) {
     mimeType: "text/html",
     disposition: "inline" as const,
   }));
-  const asset = useComponentState<IMediaUrl>(() => ({ ...EMPTY_MEDIA_URL }));
-  const mint = () => asset.dispatch(loadMediaUrl, environment.state.EnvironmentId, resource);
+  const asset = useProvider(MediaUrlProvider, () => ({ ...EMPTY_MEDIA_URL }));
+  const dispatch = useDispatch();
+  const assetState = useEntity(asset);
+  const mint = () => dispatch(loadMediaUrl, asset, environmentState().EnvironmentId, resource);
   onSettled(() => {
     void mint();
   });
@@ -136,14 +148,14 @@ export function HtmlRenderFrame(props: { htmlRender: HtmlRenderReference }) {
   );
   const height = () => htmlRenderFrameHeight(props.htmlRender, width(), contentHeight());
   // The frame keeps the first URL it loads, so a later mint doesn't reload the page.
-  const src = createMemo<string | null>((first = null) => first ?? asset.state.Url);
+  const src = createMemo<string | null>((first = null) => first ?? assetState().Url);
   const [expandedSrc, setExpandedSrc] = createSignal<string | null>(null);
   const [unavailable, setUnavailable] = createSignal(false);
   const expand = async () => {
     setUnavailable(false);
-    const expiresAt = asset.state.ExpiresAt;
+    const expiresAt = assetState().ExpiresAt;
     if (expiresAt === null || expiresAt - clockNow() <= MIN_URL_LIFE_MS) await mint();
-    const url = asset.state.Failed ? null : asset.state.Url;
+    const url = assetState().Failed ? null : assetState().Url;
     if (url === null) setUnavailable(true);
     else setExpandedSrc(url);
   };
@@ -157,7 +169,7 @@ export function HtmlRenderFrame(props: { htmlRender: HtmlRenderReference }) {
         <Show
           when={src()}
           fallback={
-            <Show when={asset.state.Failed}>
+            <Show when={assetState().Failed}>
               <p class="flex size-full items-center justify-center text-muted-foreground text-xs">
                 Unable to load {props.htmlRender.title}
               </p>
@@ -211,6 +223,8 @@ export function HtmlRenderFrame(props: { htmlRender: HtmlRenderReference }) {
   );
 }
 
+const MediaUrlProvider = createProvider<IMediaUrl>("MediaUrl", { component: true });
+
 // Follows ExpandedHtmlRender in apps/web/src/components/chat/HtmlRenderFrame.tsx and
 // useOpenAssetUrlState in apps/web/src/assets/openAssetUrl.ts.
 /** The full-screen page. One that a dropped connection left unfinished loads again afterwards. */
@@ -220,16 +234,19 @@ function ExpandedHtmlRender(props: {
   htmlRender: HtmlRenderReference;
   onClose: () => void;
 }) {
-  const environment = Environment.use();
-  const stream = useResource(() => environment.state.Replica.Shell, "Shell/Stream");
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const stream = useResource(() => environmentState().Replica.Shell, "Shell/Stream");
   const connected = () => rowConnection(stream.status()) === "connected";
-  const asset = useComponentState<IMediaUrl>(() => ({ ...EMPTY_MEDIA_URL }));
+  const asset = useProvider(MediaUrlProvider, () => ({ ...EMPTY_MEDIA_URL }));
+  const dispatch = useDispatch();
+  const assetState = useEntity(asset);
   const [src, setSrc] = createSignal(untrack(() => props.src));
   const [completeSrc, setCompleteSrc] = createSignal<string | null>(null);
   let lost = false;
   const reload = async () => {
-    await asset.dispatch(loadMediaUrl, environment.state.EnvironmentId, props.resource);
-    const url = asset.state.Failed ? null : asset.state.Url;
+    await dispatch(loadMediaUrl, asset, environmentState().EnvironmentId, props.resource);
+    const url = assetState().Failed ? null : assetState().Url;
     if (url !== null && !lost && src() !== completeSrc()) setSrc(url);
   };
   createEffect(connected, (now) => {
@@ -261,8 +278,10 @@ function HtmlRenderDocument(props: {
   /** The page has reported its height and finished loading, so it isn't an error or cut page. */
   onComplete?: () => void;
 }) {
-  const environment = Environment.use();
-  const theme = createMemo(() => pageTheme(environment.colorScheme()));
+  const environment = useProvider(Environment);
+  const environmentColorScheme = useSelect(colorScheme, environment);
+  const environmentKeybindings = useSelect(keybindings, environment);
+  const theme = createMemo(() => pageTheme(environmentColorScheme()));
   const src = untrack(
     () =>
       `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme())}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}`,
@@ -282,7 +301,7 @@ function HtmlRenderDocument(props: {
   // Replays only Cmd/Ctrl chords exclusive to allowed commands, whatever their `when`; live
   // resolution could otherwise type in the composer.
   const shortcuts = createMemo(() => {
-    const bindings = environment.keybindings();
+    const bindings = environmentKeybindings();
     const blocked = bindings
       .filter((binding) => !HTML_RENDER_SHORTCUT_COMMANDS.has(binding.command))
       .map((binding) => resolve(binding.shortcut));

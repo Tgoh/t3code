@@ -5,7 +5,7 @@ import {
 } from "@t3tools/client-runtime/state/command-output";
 import { ORCHESTRATION_V2_WS_METHODS, ThreadId, TurnItemId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import type { IResourceImplementation } from "treflex";
+import type { ResourceImplementation } from "treflex";
 
 import { failureText, followLive } from "./followItems";
 
@@ -17,15 +17,15 @@ export interface ICommandOutput {
 }
 
 declare module "treflex" {
-  interface IResourceTypeRegistry {
+  interface ResourceTypeRegistry {
     commandOutput: {
-      Params: { EnvironmentId: string; ThreadId: string; ItemId: string };
-      Value: ICommandOutput;
+      params: { EnvironmentId: string; ThreadId: string; ItemId: string };
+      value: ICommandOutput;
     };
   }
 }
 
-export const commandOutput: IResourceImplementation<"commandOutput"> = (params, r) => {
+export const commandOutput: ResourceImplementation<"commandOutput"> = (params, r) => {
   let view = EMPTY_COMMAND_OUTPUT;
   const show = (error: string | null) =>
     r.expose({

@@ -25,7 +25,7 @@ import {
 import { effectiveSpeechLanguage, encodeSpeechPcmRequest } from "@t3tools/shared/speech";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { defineEffect, type IEffect, implementation, type IResourceImplementation } from "treflex";
+import { defineEffect, type Effect, implementation, type ResourceImplementation } from "treflex";
 
 import { serverFailure, serverFetch } from "./serverError";
 import { type Wire, wireCodec } from "./wire";
@@ -63,24 +63,24 @@ export interface IDictationLive {
 }
 
 declare module "treflex" {
-  interface IResourceTypeRegistry {
+  interface ResourceTypeRegistry {
     dictation: {
-      Params: {};
-      Message: IDictationMessage;
-      Methods: {
+      params: {};
+      message: IDictationMessage;
+      methods: {
         start(request: IDictationRequest): void;
         /** The recording thread's draft as edited while recording. */
         edit(threadId: string, draft: IDictationDraft): void;
         stop(): void;
         cancel(): void;
       };
-      Value: IDictationLive;
+      value: IDictationLive;
     };
   }
 }
 
-interface IVoiceStatusEffect extends IEffect {
-  Type: "voiceStatus";
+interface IVoiceStatusEffect extends Effect {
+  $Type: "voiceStatus";
 }
 
 export const voiceStatusEffect = defineEffect<IVoiceStatusEffect, EnvironmentSpeechStatus>(
@@ -111,8 +111,8 @@ async function voiceJson<T>(path: string, init: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-interface IVoicePrewarmEffect extends IEffect {
-  Type: "voicePrewarm";
+interface IVoicePrewarmEffect extends Effect {
+  $Type: "voicePrewarm";
 }
 
 export const voicePrewarmEffect = defineEffect<IVoicePrewarmEffect, void>("voicePrewarm");
@@ -164,8 +164,8 @@ export const voiceFailureMessage = (status: number, body: unknown) =>
 
 export type IVoiceModel = Wire<EnvironmentSpeechModels["models"][number]>;
 
-interface IVoiceModelsEffect extends IEffect {
-  Type: "voiceModels";
+interface IVoiceModelsEffect extends Effect {
+  $Type: "voiceModels";
 }
 
 /** The server's model catalog, for Voice settings. */
@@ -179,8 +179,8 @@ export const voiceModelsImpl = implementation(voiceModelsEffect, async (_effect,
   ),
 );
 
-interface IVoiceModelCommandEffect extends IEffect {
-  Type: "voiceModelCommand";
+interface IVoiceModelCommandEffect extends Effect {
+  $Type: "voiceModelCommand";
   Command: "download" | "select" | "cancel";
   ModelId: string;
 }
@@ -711,7 +711,7 @@ export function canCaptureVoice(): boolean {
   );
 }
 
-export const dictation: IResourceImplementation<"dictation"> = (_params, r) => {
+export const dictation: ResourceImplementation<"dictation"> = (_params, r) => {
   const session = createDictation(browserDictationPlatform, (message) => void r.emit(message));
   r.methods({
     start: (_ctx, request) => void session.start(request),

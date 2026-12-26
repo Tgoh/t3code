@@ -26,6 +26,10 @@ import ThreadSession from "./ThreadSession";
 import type { IAgentMore } from "./timelineLayout";
 import { fullTimestamp, shortTimestamp } from "./timestamps";
 import { AgentElapsed } from "./AgentElapsed";
+import { openSideThread, selectThread } from "./Environment";
+import { timestampFormat } from "./Settings";
+import { toggleRowExpanded } from "./ThreadSession";
+import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 // Follows STATUS_VISUALS in apps/web/src/components/chat/V2LifecycleRow.tsx.
 const STATUS_VISUALS: Record<IStatus, { Dot: string; Label: string }> = {
@@ -44,8 +48,9 @@ function SubagentAvatar(props: {
   instanceId: string | undefined;
   status?: IStatus | undefined;
 }) {
-  const environment = Environment.use();
-  const badges = () => environment.state.Replica.InstanceBadges;
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const badges = () => environmentState().Replica.InstanceBadges;
   const badge = () => (props.instanceId === undefined ? undefined : badges()[props.instanceId]);
   return (
     <span
@@ -83,10 +88,13 @@ const CARD =
 
 // Follows SubagentTimelineLink in apps/web/src/components/chat/V2LifecycleRow.tsx.
 function SubagentCard(props: ICardProps) {
-  const thread = OpenThread.use();
-  const environment = Environment.use();
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentTimestampFormat = useSelect(timestampFormat, environment);
   const subagentId = () => ("subagentId" in props.item ? props.item.subagentId : props.item.id);
-  const live = () => thread.state.Subagents[subagentId()];
+  const live = () => threadState().Subagents[subagentId()];
   const agent = () => live() ?? props.item;
   const remote = () => props.item.remoteChild ?? live()?.remoteChild;
   const title = () => formatSubagentDisplayTitle(props.item.title ?? "Subagent");
@@ -140,8 +148,8 @@ function SubagentCard(props: ICardProps) {
       <span class="shrink-0 text-xs text-muted-foreground tabular-nums">
         <Show when={props.event} fallback={<AgentElapsed agent={timing()} full />}>
           {(event) => (
-            <span data-tip={fullTimestamp(event().At, environment.timestampFormat())}>
-              {shortTimestamp(event().At, environment.timestampFormat())}
+            <span data-tip={fullTimestamp(event().At, environmentTimestampFormat())}>
+              {shortTimestamp(event().At, environmentTimestampFormat())}
             </span>
           )}
         </Show>
@@ -163,8 +171,8 @@ function SubagentCard(props: ICardProps) {
       {(childThreadId) => {
         const trigger = createSideThreadTrigger((intent) =>
           remote() === undefined
-            ? void environment.openSideThread(childThreadId(), intent)
-            : void environment.selectThread(childThreadId()),
+            ? void dispatch(openSideThread, environment, childThreadId(), intent)
+            : void dispatch(selectThread, environment, childThreadId()),
         );
         return (
           <>
@@ -191,9 +199,10 @@ function asSubagent(item: IWireTurnItem | undefined): ISubagentItem | null {
 }
 
 export function SubagentRow(props: { id: string }) {
-  const thread = OpenThread.use();
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
   return (
-    <Show when={asSubagent(timelineItem(thread.state, props.id))}>
+    <Show when={asSubagent(timelineItem(threadState(), props.id))}>
       {(item) => (
         <div class="pb-2">
           <SubagentCard item={item()} childThreadId={item().childThreadId} />
@@ -218,10 +227,12 @@ export function SubagentNotification(props: { item: INotificationItem; agent: IS
 
 // Follows the subagent rows of V2EventTimelineRow in apps/web/src/components/chat/TimelineV2EventRow.tsx.
 export function SubagentList(props: { ids: string[]; more: IAgentMore | null }) {
-  const thread = OpenThread.use();
-  const session = ThreadSession.use();
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
+  const session = useProvider(ThreadSession);
+  const dispatch = useDispatch();
   const members = createMemo(() =>
-    props.ids.flatMap((id) => asSubagent(timelineItem(thread.state, id)) ?? []),
+    props.ids.flatMap((id) => asSubagent(timelineItem(threadState(), id)) ?? []),
   );
   return (
     <div class="pb-2">
@@ -234,7 +245,7 @@ export function SubagentList(props: { ids: string[]; more: IAgentMore | null }) 
             type="button"
             aria-expanded={more().Expanded ? "true" : "false"}
             class="ms-7 flex min-h-6 cursor-pointer items-center gap-1 rounded-md px-1 text-xs font-medium text-muted-foreground transition-colors select-none hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
-            onClick={() => session.toggleRowExpanded(more().Key)}
+            onClick={() => dispatch(toggleRowExpanded, session, more().Key)}
           >
             {more().Expanded ? "Show less" : `Show ${more().Count} more`}
             <Show when={more().Expanded} fallback={<ChevronDown class="size-3.5 shrink-0" />}>

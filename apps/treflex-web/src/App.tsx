@@ -1,7 +1,7 @@
 import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
 import type { KeybindingCommand } from "@t3tools/contracts";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
-import { useDispatch } from "treflex-solid";
+import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 import {
   createEffect,
   createMemo,
@@ -54,7 +54,12 @@ import { createKeyDispatcher, runPanelShortcut } from "./shortcuts";
 import { Sidebar, SidebarToggle } from "./Sidebar";
 import { SidebarRail } from "./SidebarRail";
 import { shownSidebarWidth } from "./sidebarWidth";
-import ThreadSession, { closeRightPanel } from "./ThreadSession";
+import ThreadSession, {
+  closeRightPanel,
+  projectId,
+  projectName as projectNameSelector,
+  type IThreadSession,
+} from "./ThreadSession";
 import { CHAT_STAGE, ThreadView } from "./ThreadView";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/Empty";
 import { BREADCRUMB, CRUMB_MUTED, CRUMB_SEPARATOR, CRUMB_TITLE, PageHeader } from "./ui/PageHeader";
@@ -74,18 +79,39 @@ import {
   trackVisualViewport,
   useSidebarSheet,
 } from "./viewport";
+import type { IDictation } from "./Dictation";
+import type { IRoot } from "./Root";
+import { confirmThreadUnpin, openView } from "./Settings";
+import { setPreferences, sidebarLayout } from "./Preferences";
+import {
+  type IEnvironment,
+  activeProjects,
+  currentProjectId,
+  keybindings as keybindingsSelector,
+  newThread,
+  panelShortcuts,
+  regenerateTitles,
+  selectThread,
+  selectedDraftSession,
+  selectedOpenThread,
+  threadCommand,
+  toggleSettleOpenThread,
+} from "./Environment";
 
-const NewThreadView = ThreadSession.provider(() => {
-  const session = ThreadSession.use();
-  const environment = Environment.use();
-  const projectName = () => session.projectName() ?? "Unknown project";
+const NewThreadViewBody = () => {
+  const session = useProvider(ThreadSession);
+  const sessionProjectName = useSelect(projectNameSelector, session);
+  const sessionProjectId = useSelect(projectId, session);
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const projectName = () => sessionProjectName() ?? "Unknown project";
   return (
     <FileDropSection>
       <PageHeader>
         <SidebarToggle />
         <div class={BREADCRUMB}>
           <ProjectBadge
-            project={environment.state.Replica.Shell.Projects[session.projectId() ?? ""]}
+            project={environmentState().Replica.Shell.Projects[sessionProjectId() ?? ""]}
             size={14}
           />
           <span class={CRUMB_MUTED}>{projectName()}</span>
@@ -101,28 +127,44 @@ const NewThreadView = ThreadSession.provider(() => {
       </div>
     </FileDropSection>
   );
-});
+};
+const NewThreadView = (props: { state: IThreadSession }) => {
+  return (
+    <ThreadSession value={props.state}>
+      <NewThreadViewBody />
+    </ThreadSession>
+  );
+};
 
 const nextFrame = (run: () => void) => requestAnimationFrame(() => requestAnimationFrame(run));
 
-const EnvironmentView = Environment.provider(() => {
-  const environment = Environment.use();
+const EnvironmentViewBody = () => {
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const environmentKeybindings = useSelect(keybindingsSelector, environment);
+  const environmentActiveProjects = useSelect(activeProjects, environment);
+  const environmentCurrentProjectId = useSelect(currentProjectId, environment);
+  const environmentSidebarLayout = useSelect(sidebarLayout, environment);
+  const environmentConfirmThreadUnpin = useSelect(confirmThreadUnpin, environment);
+  const environmentPanelShortcuts = useSelect(panelShortcuts, environment);
+  const environmentSelectedDraftSession = useSelect(selectedDraftSession, environment);
   const sidebar = createSidebarSheet(
     createMediaQuery(SIDEBAR_SHEET_QUERY),
-    () => environment.state.Local.SelectedThreadId,
+    () => environmentState().Local.SelectedThreadId,
     {
-      collapsed: () => environment.state.Local.Preferences.SidebarCollapsed,
-      onChange: (collapsed) => void environment.setPreferences({ SidebarCollapsed: collapsed }),
+      collapsed: () => environmentState().Local.Preferences.SidebarCollapsed,
+      onChange: (collapsed) =>
+        void dispatch(setPreferences, environment, { SidebarCollapsed: collapsed }),
     },
   );
   // Follows appInit.tsx: styles.css sizes --chat-content-max-width from this attribute.
   createEffect(
-    () => environment.state.Local.ClientSettings?.chatWidth ?? "comfortable",
+    () => environmentState().Local.ClientSettings?.chatWidth ?? "comfortable",
     (chatWidth) => {
       document.documentElement.dataset.chatWidth = chatWidth;
     },
   );
-  const keybindings = () => environment.keybindings();
+  const keybindings = () => environmentKeybindings();
   const platform = navigator.platform;
   const dispatch = useDispatch();
   const [palette, setPalette] = createSignal<IPaletteView | null>(null);
@@ -148,19 +190,19 @@ const EnvironmentView = Environment.provider(() => {
   };
   const goToThread = (threadId: string, searchQuery?: string) => {
     sidebar.choseThread();
-    void environment.selectThread(threadId, searchQuery);
+    void dispatch(selectThread, environment, threadId, searchQuery);
     focusComposer();
   };
-  const projectIds = () => environment.activeProjects().map((project) => project.id);
+  const projectIds = () => environmentActiveProjects().map((project) => project.id);
   const newThreadHere = () => {
-    const projectId = environment.currentProjectId() ?? projectIds()[0] ?? null;
+    const projectId = environmentCurrentProjectId() ?? projectIds()[0] ?? null;
     if (projectId === null) return setPalette("new-thread-in");
-    void environment.newThread(projectId);
+    void dispatch(newThread, environment, projectId);
     focusComposer();
   };
   const renameThread = () => {
-    const threadId = environment.state.Local.SelectedThreadId;
-    if (threadId === null || environment.state.Replica.Shell.Threads[threadId] === undefined)
+    const threadId = environmentState().Local.SelectedThreadId;
+    if (threadId === null || environmentState().Replica.Shell.Threads[threadId] === undefined)
       return false;
     if (sidebar.sheet()) sidebar.setOpen(true);
     else if (sidebar.collapsed()) sidebar.toggle();
@@ -179,13 +221,13 @@ const EnvironmentView = Environment.provider(() => {
         return true;
       case "chat.new": {
         const projectId = newThreadProject(
-          environment.sidebarLayout().Scope,
+          environmentSidebarLayout().Scope,
           projectIds(),
-          environment.currentProjectId(),
+          environmentCurrentProjectId(),
         );
         if (projectId === null) setPalette("new-thread-in");
         else {
-          void environment.newThread(projectId);
+          void dispatch(newThread, environment, projectId);
           focusComposer();
         }
         return true;
@@ -196,8 +238,8 @@ const EnvironmentView = Environment.provider(() => {
       case "thread.previous":
       case "thread.next": {
         const target = adjacentThread(
-          environment.sidebarLayout().Order,
-          environment.state.Local.SelectedThreadId,
+          environmentSidebarLayout().Order,
+          environmentState().Local.SelectedThreadId,
           command === "thread.next" ? "next" : "previous",
         );
         if (target === null) return false;
@@ -210,7 +252,7 @@ const EnvironmentView = Environment.provider(() => {
         else focusSearch();
         return true;
       case "usage.open":
-        void environment.openView({ Kind: "usage" });
+        void dispatch(openView, environment, { Kind: "usage" });
         return true;
       case "composer.dictation":
         if (document.querySelector(COMPOSER_SELECTOR) === null) return false;
@@ -220,30 +262,30 @@ const EnvironmentView = Environment.provider(() => {
         renameThread();
         return true;
       case "thread.settle":
-        if (environment.state.Local.SelectedThreadId === null) return false;
-        void environment.toggleSettleOpenThread();
+        if (environmentState().Local.SelectedThreadId === null) return false;
+        void dispatch(toggleSettleOpenThread, environment);
         return true;
       case "thread.pin": {
-        const threadId = environment.state.Local.SelectedThreadId;
+        const threadId = environmentState().Local.SelectedThreadId;
         const action = pinShortcutAction(
-          threadId === null ? undefined : environment.state.Replica.Shell.Threads[threadId],
-          environment.confirmThreadUnpin(),
+          threadId === null ? undefined : environmentState().Replica.Shell.Threads[threadId],
+          environmentConfirmThreadUnpin(),
         );
         if (threadId === null || action === null) return false;
         if (action === "confirm-unpin")
           window.dispatchEvent(new CustomEvent(CONFIRM_UNPIN_EVENT, { detail: threadId }));
-        else void environment.threadCommand(threadId, { Kind: action });
+        else void dispatch(threadCommand, environment, threadId, { Kind: action });
         return true;
       }
       case "thread.regenerateTitle": {
-        const threadId = environment.state.Local.SelectedThreadId;
-        if (threadId === null || environment.state.Replica.Shell.Threads[threadId] === undefined)
+        const threadId = environmentState().Local.SelectedThreadId;
+        if (threadId === null || environmentState().Replica.Shell.Threads[threadId] === undefined)
           return false;
-        void environment.regenerateTitles([threadId]);
+        void dispatch(regenerateTitles, environment, [threadId]);
         return true;
       }
       default:
-        return runPanelShortcut(command, environment.panelShortcuts(), dispatch);
+        return runPanelShortcut(command, environmentPanelShortcuts(), dispatch);
     }
   };
   const overlays = createOverlayStack();
@@ -252,7 +294,7 @@ const EnvironmentView = Environment.provider(() => {
     overlays.open() ||
     palette() !== null ||
     sidebar.open() ||
-    (panelSheet() && environment.panelShortcuts()?.RightPanelOpen === true);
+    (panelSheet() && environmentPanelShortcuts()?.RightPanelOpen === true);
   let pasteAsTextUntil = 0;
   const onPasteAsTextKey = (event: KeyboardEvent) => {
     if (
@@ -286,8 +328,8 @@ const EnvironmentView = Environment.provider(() => {
           editableFocus: isEditable(event.target),
           composerFocus: event.target instanceof Element && event.target.matches(COMPOSER_SELECTOR),
           draftThreadRoute:
-            environment.state.Local.View === null && environment.selectedDraftSession() !== null,
-          rightPanelOpen: environment.panelShortcuts()?.RightPanelOpen === true,
+            environmentState().Local.View === null && environmentSelectedDraftSession() !== null,
+          rightPanelOpen: environmentPanelShortcuts()?.RightPanelOpen === true,
         },
         platform,
       );
@@ -299,7 +341,7 @@ const EnvironmentView = Environment.provider(() => {
       shouldTypeToFocusComposer(event, composerCovered()) &&
       typeIntoComposer({ Text: event.key, Paste: false, Bypass: false }),
     closeSheet: () => {
-      const panels = environment.panelShortcuts();
+      const panels = environmentPanelShortcuts();
       if (panelSheet() && panels?.RightPanelOpen === true) {
         void dispatch(closeRightPanel, panels.SessionId);
         return true;
@@ -329,7 +371,7 @@ const EnvironmentView = Environment.provider(() => {
   const [dragWidth, setDragWidth] = createSignal<number | null>(null);
   const sidebarWidth = () =>
     dragWidth() ??
-    shownSidebarWidth(environment.state.Local.Preferences.SidebarWidth, viewportWidth());
+    shownSidebarWidth(environmentState().Local.Preferences.SidebarWidth, viewportWidth());
   const navigation: INavigation = {
     keybindings,
     shortcut: (command) => shortcutLabel(keybindings(), command, platform),
@@ -361,21 +403,21 @@ const EnvironmentView = Environment.provider(() => {
                 <SheetBackdrop ref={usePresence().track} onClick={() => sidebar.setOpen(false)} />
               )}
             </Presence>
-            <Sidebar state={environment.state.Replica.Shell} />
+            <Sidebar state={environmentState().Replica.Shell} />
             <Show when={!sidebar.sheet() && !sidebar.collapsed()}>
               <SidebarRail
                 width={sidebarWidth()}
                 onResize={setDragWidth}
                 onDone={(width) => {
                   if (width === null) return setDragWidth(null);
-                  void environment
-                    .setPreferences({ SidebarWidth: width })
-                    .finally(() => setDragWidth(null));
+                  void dispatch(setPreferences, environment, { SidebarWidth: width }).finally(() =>
+                    setDragWidth(null),
+                  );
                 }}
-                onReset={() => void environment.setPreferences({ SidebarWidth: null })}
+                onReset={() => void dispatch(setPreferences, environment, { SidebarWidth: null })}
               />
             </Show>
-            <EnvironmentMain state={environment.state.Local.Dictation} />
+            <EnvironmentMain state={environmentState().Local.Dictation} />
             <CloneToasts />
             <For each={paletteSessions()}>
               {(session) => (
@@ -384,7 +426,10 @@ const EnvironmentView = Environment.provider(() => {
                     session.View === "add-project" ? (
                       <AddProjectPalette onClose={() => setPalette(null)} />
                     ) : (
-                      <CommandPalette state={environment.state.Replica.Shell} view={session.View} />
+                      <CommandPalette
+                        state={environmentState().Replica.Shell}
+                        view={session.View}
+                      />
                     )
                   }
                 </Presence>
@@ -395,10 +440,20 @@ const EnvironmentView = Environment.provider(() => {
       </SidebarSheetContext>
     </div>
   );
-});
+};
+const EnvironmentView = (props: { state: IEnvironment }) => {
+  return (
+    <Environment value={props.state}>
+      <EnvironmentViewBody />
+    </Environment>
+  );
+};
 
-const EnvironmentMain = Dictation.provider(() => {
-  const environment = Environment.use();
+const EnvironmentMainBody = () => {
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const environmentSelectedOpenThread = useSelect(selectedOpenThread, environment);
+  const environmentSelectedDraftSession = useSelect(selectedDraftSession, environment);
   const sidebar = useSidebarSheet();
   return (
     <main class="h-full min-h-0 min-w-0 bg-background" inert={sidebar.open()}>
@@ -424,57 +479,66 @@ const EnvironmentMain = Dictation.provider(() => {
         }
       >
         <Match
-          when={
-            environment.state.Local.View?.Kind === "settings" ? environment.state.Local.View : null
-          }
+          when={(() => {
+            const view = environmentState().Local.View;
+            return view?.Kind === "settings" ? view : null;
+          })()}
         >
           {(view) => <SettingsView page={view().Page} />}
         </Match>
-        <Match when={environment.state.Local.UsagePage} keyed>
+        <Match when={environmentState().Local.UsagePage} keyed>
           {(page) => <UsageView state={page} />}
         </Match>
-        <Match when={environment.selectedOpenThread()} keyed>
+        <Match when={environmentSelectedOpenThread()} keyed>
           {(thread) => <ThreadView state={thread} />}
         </Match>
-        <Match when={environment.selectedDraftSession()} keyed>
+        <Match when={environmentSelectedDraftSession()} keyed>
           {(session) => <NewThreadView state={session} />}
         </Match>
       </Switch>
-      <Show when={environment.state.Local.ViewportDebug}>
+      <Show when={environmentState().Local.ViewportDebug}>
         <ViewportDebug />
       </Show>
       <DictationIndicator />
     </main>
   );
-});
+};
+const EnvironmentMain = (props: { state: IDictation }) => {
+  return (
+    <Dictation value={props.state}>
+      <EnvironmentMainBody />
+    </Dictation>
+  );
+};
 
-export const App = Root.provider(() => {
-  const root = Root.use();
+const AppBody = () => {
+  const root = useProvider(Root);
+  const rootState = useEntity(root);
   const owner = getOwner();
   // trackVisualViewport registers onCleanup, which onSettled's own scope refuses.
   onSettled(() => {
     runWithOwner(owner, () => trackVisualViewport(document.documentElement));
   });
   const activeThread = createMemo(() => {
-    const environment = root.state.Environments.find((entry) => entry.Local.SelectedThreadId);
+    const environment = rootState().Environments.find((entry) => entry.Local.SelectedThreadId);
     const threadId = environment?.Local.SelectedThreadId;
     return environment && threadId ? { environmentId: environment.EnvironmentId, threadId } : null;
   });
   return (
     <>
       <Switch>
-        <Match when={root.state.Phase === "loading"}>
+        <Match when={rootState().Phase === "loading"}>
           <Empty>
             <EmptyHeader>
               <EmptyDescription>Loading…</EmptyDescription>
             </EmptyHeader>
           </Empty>
         </Match>
-        <Match when={root.state.Phase === "unpaired"}>
+        <Match when={rootState().Phase === "unpaired"}>
           <UnpairedPage />
         </Match>
-        <Match when={root.state.Phase === "connected"}>
-          <For each={root.state.Environments}>
+        <Match when={rootState().Phase === "connected"}>
+          <For each={rootState().Environments}>
             {(environment) => <EnvironmentView state={environment} />}
           </For>
         </Match>
@@ -484,4 +548,11 @@ export const App = Root.provider(() => {
       <TooltipHost />
     </>
   );
-});
+};
+export const App = (props: { state: IRoot }) => {
+  return (
+    <Root value={props.state}>
+      <AppBody />
+    </Root>
+  );
+};

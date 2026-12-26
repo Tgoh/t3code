@@ -15,7 +15,7 @@ import {
   Switch,
   untrack,
 } from "solid-js";
-import { useComponentState } from "treflex-solid";
+import { useProvider, useSelect, useEntity, createProvider, useDispatch } from "treflex-solid";
 
 import { copyText } from "./clipboard";
 import Environment from "./Environment";
@@ -79,6 +79,15 @@ import { ScrollArea } from "./ui/ScrollArea";
 import { Spinner } from "./ui/Spinner";
 import { toastManager } from "./ui/toastStore";
 import { Toggle } from "./ui/Toggle";
+import {
+  closeFile,
+  openLauncher,
+  projectName as projectNameSelector,
+  reloadFile,
+  settleFileReveal,
+} from "./ThreadSession";
+import { colorScheme, setPreferences } from "./Preferences";
+import { wordWrap } from "./Settings";
 
 // Follows apps/web/src/components/files/FilePreviewPanel.tsx, AttachmentFilePreview.tsx,
 // fileSurfaceChrome.tsx, FileBreadcrumbs.tsx, PreviewImageContent.tsx and AudioPreview.tsx, and the
@@ -216,13 +225,14 @@ function SourceView(props: {
   onRevealed: (id: number) => void;
   positionKey: string | null;
 }) {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const environmentColorScheme = useSelect(colorScheme, environment);
   return (
     <FileCodeView
       name={props.name}
       text={props.text}
       wrap={props.wrap}
-      scheme={environment.colorScheme()}
+      scheme={environmentColorScheme()}
       positionKey={props.positionKey}
       revealLine={props.revealLine}
       revealId={props.revealId}
@@ -601,19 +611,23 @@ function SignedMedia(props: {
 // WorkspacePdfSaveAction in FilePreviewPanel.tsx: each press signs again, so an expired URL or a
 // rewritten file never downloads the server's error page.
 function SaveAction(props: { resource: AssetResource; name: string }) {
-  const environment = Environment.use();
-  const signing = useComponentState<IMediaUrl>(() => ({ ...EMPTY_MEDIA_URL }));
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const signing = useProvider(MediaUrlProvider, () => ({ ...EMPTY_MEDIA_URL }));
+  const dispatch = useDispatch();
+  const signingState = useEntity(signing);
   const [saving, setSaving] = createSignal(false);
   const save = async () => {
     setSaving(true);
     try {
-      await signing.dispatch(
+      await dispatch(
         retryMediaUrl,
-        environment.state.EnvironmentId,
+        signing,
+        environmentState().EnvironmentId,
         untrack(() => props.resource),
       );
-      const url = signing.state.Url;
-      if (signing.state.Failed || url === null) {
+      const url = signingState().Url;
+      if (signingState().Failed || url === null) {
         throw new Error("Reconnect to the environment and try again.");
       }
       const response = await fetch(url);
@@ -645,6 +659,8 @@ function SaveAction(props: { resource: AssetResource; name: string }) {
   );
 }
 
+const MediaUrlProvider = createProvider<IMediaUrl>("MediaUrl", { component: true });
+
 function NoPreview(props: { name: string; unsupported: IUnsupportedText | null }) {
   return (
     <div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 px-6 text-center">
@@ -666,7 +682,8 @@ function AttachmentView(props: {
   read: IFileRead | null;
   onRetry: () => void;
 }) {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const environmentWordWrap = useSelect(wordWrap, environment);
   const kind = () => filePreviewKind({ name: props.name, mimeType: props.mimeType });
   const needsText = () => attachmentNeedsText(kind());
   const text = () => (props.read?.Kind === "attachment" ? props.read : null);
@@ -675,7 +692,7 @@ function AttachmentView(props: {
     needsText() && props.read?.Kind === "unsupported" ? props.read.Code : null;
   const [rendered, setRendered] = createSignal(true);
   const [wrapOverride, setWrapOverride] = createSignal<boolean | null>(null);
-  const wrap = () => wrapOverride() ?? environment.wordWrap();
+  const wrap = () => wrapOverride() ?? environmentWordWrap();
   const markdownRendered = () => kind() === "markdown" && rendered();
   const download = (): AssetResource =>
     props.resource._tag === "attachment"
@@ -821,9 +838,14 @@ function WorkspaceFile(props: {
   panel: IFilePanel;
   source: Extract<IFileSource, { Kind: "workspace" }>;
 }) {
-  const environment = Environment.use();
-  const session = ThreadSession.use();
-  const thread = OpenThread.use();
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
+  const environmentWordWrap = useSelect(wordWrap, environment);
+  const session = useProvider(ThreadSession);
+  const sessionProjectName = useSelect(projectNameSelector, session);
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
   const path = () => props.source.Path;
   const absolute = () => resolvePathLinkTarget(path(), props.source.Cwd);
   const mediaKind = () => workspaceMediaKind(path());
@@ -851,21 +873,21 @@ function WorkspaceFile(props: {
   const [revealedId, setRevealedId] = createSignal<number | null>(null);
   const revealHandled = () =>
     props.panel.RevealLine === null || handledReveal() === props.panel.RevealId;
-  const rendered = () => environment.state.Local.Preferences.RenderMarkdown && revealHandled();
+  const rendered = () => environmentState().Local.Preferences.RenderMarkdown && revealHandled();
   const markdownRendered = () => markdown() && rendered();
   const [wrapOverride, setWrapOverride] = createSignal<boolean | null>(null);
-  const wrap = () => wrapOverride() ?? environment.wordWrap();
+  const wrap = () => wrapOverride() ?? environmentWordWrap();
   const copyable = () => workspaceCopyable(text(), mediaKind() !== null);
-  const projectName = () => session.projectName() ?? "Project folder";
+  const projectName = () => sessionProjectName() ?? "Project folder";
   const toggleRendered = () => {
     const next = !rendered();
-    void environment.setPreferences({ RenderMarkdown: next });
+    void dispatch(setPreferences, environment, { RenderMarkdown: next });
     setHandledReveal(next ? props.panel.RevealId : null);
-    if (next) void session.settleFileReveal(props.panel.RevealId);
+    if (next) void dispatch(settleFileReveal, session, props.panel.RevealId);
   };
-  const threadId = () => ThreadId.make(thread.state.ThreadId);
+  const threadId = () => ThreadId.make(threadState().ThreadId);
   const mediaResource = (kind: IMediaKind): AssetResource =>
-    workspaceMediaResource(kind, thread.state.ThreadId, absolute(), props.source.Cwd);
+    workspaceMediaResource(kind, threadState().ThreadId, absolute(), props.source.Cwd);
   return (
     <div class="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
       <div class={SUBHEADER} data-surface-subheader>
@@ -927,7 +949,7 @@ function WorkspaceFile(props: {
               disposition: "attachment",
             }}
             read={decoded()}
-            onRetry={() => void session.reloadFile()}
+            onRetry={() => void dispatch(reloadFile, session)}
           />
         </Match>
         <Match when={readError()}>
@@ -960,7 +982,10 @@ function WorkspaceFile(props: {
         </Match>
         <Match when={failed()}>
           {(message) => (
-            <SurfaceFailure message={message()} onRetry={() => void session.reloadFile()} />
+            <SurfaceFailure
+              message={message()}
+              onRetry={() => void dispatch(reloadFile, session)}
+            />
           )}
         </Match>
         <Match when={text()}>
@@ -978,7 +1003,7 @@ function WorkspaceFile(props: {
                   onRevealed={setRevealedId}
                   positionKey={JSON.stringify([
                     props.panel.EnvironmentId,
-                    thread.state.ThreadId,
+                    threadState().ThreadId,
                     props.source.Cwd,
                     path(),
                   ])}
@@ -1002,14 +1027,15 @@ function WorkspaceFile(props: {
 }
 
 export function FilePreviewPanel(props: { panel: IFilePanel }) {
-  const session = ThreadSession.use();
+  const session = useProvider(ThreadSession);
+  const dispatch = useDispatch();
   const name = () => {
     const source = props.panel.Source;
     return source.Kind === "attachment" ? source.Name : fileBasename(source.Path) || source.Path;
   };
   return (
     <>
-      <PanelHeader closeLabel="Close file" onClose={() => session.closeFile()}>
+      <PanelHeader closeLabel="Close file" onClose={() => dispatch(closeFile, session)}>
         <span class="inline-flex h-6 min-w-0 items-center gap-1 rounded-lg bg-accent px-2 text-[12px] font-medium">
           <FileIcon path={name()} class="size-3.5 shrink-0" />
           <span class="truncate">{name()}</span>
@@ -1019,7 +1045,7 @@ export function FilePreviewPanel(props: { panel: IFilePanel }) {
           size="icon-xs"
           aria-label="Add panel surface"
           data-tip="Add panel surface"
-          onClick={() => session.openLauncher()}
+          onClick={() => dispatch(openLauncher, session)}
         >
           <Plus />
         </Button>
@@ -1043,7 +1069,7 @@ export function FilePreviewPanel(props: { panel: IFilePanel }) {
                 disposition: "inline",
               }}
               read={props.panel.Read}
-              onRetry={() => void session.reloadFile()}
+              onRetry={() => void dispatch(reloadFile, session)}
             />
           )}
         </Match>

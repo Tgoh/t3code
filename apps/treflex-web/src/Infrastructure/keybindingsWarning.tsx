@@ -1,4 +1,4 @@
-import type { IResourceImplementation } from "treflex";
+import type { ResourceImplementation } from "treflex";
 
 import { type IConfigIssue, keybindingsWarnings } from "../keybindingsWarning";
 import { clockNow } from "../timestamps";
@@ -6,12 +6,12 @@ import { Button } from "../ui/Button";
 import { stackedThreadToast, toastManager } from "../ui/toastStore";
 
 declare module "treflex" {
-  interface IResourceTypeRegistry {
+  interface ResourceTypeRegistry {
     keybindingsWarning: {
-      Params: {};
+      params: {};
       /** The person pressed the warning's Open keybindings.json. */
-      Message: { Open: string };
-      Methods: {
+      message: { Open: string };
+      methods: {
         /** Takes the issues of each `keybindingsUpdated` event and config snapshot. */
         report(
           issues: readonly IConfigIssue[],
@@ -25,7 +25,7 @@ declare module "treflex" {
 }
 
 /** Follows apps/web/src/components/KeybindingsUpdateToast.tsx and KeybindingsConfigWarning.tsx. */
-export const keybindingsWarning: IResourceImplementation<"keybindingsWarning"> = (_params, r) => {
+export const keybindingsWarning: ResourceImplementation<"keybindingsWarning"> = (_params, r) => {
   const warn = keybindingsWarnings(clockNow);
   r.methods({
     report: (_ctx, issues, source, configPath, canOpen) => {

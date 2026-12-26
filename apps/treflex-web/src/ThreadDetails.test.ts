@@ -3,15 +3,16 @@ import { children, createComponent, createRenderEffect, createRoot, flush } from
 import {
   createTestRuntime,
   guids,
-  type IActionGenerator,
-  type IAskId,
-  type IEntity,
+  type ActionGenerator,
+  type Entity,
   inFlight,
-  type ISelectorGenerator,
+  type SelectorGenerator,
   registerDataSource,
   settled,
+  implementation,
+  action,
 } from "treflex";
-import { TreflexProvider } from "treflex-solid";
+import { TreflexProvider, useProvider } from "treflex-solid";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -50,6 +51,14 @@ import type { IReplica } from "./ThreadSession";
 import { detailsLayout } from "./threadDetailsLayout";
 import { serverFailure } from "./Infrastructure/serverError";
 import { shortcutAction, surfaceActions } from "./surfaces";
+import {
+  gitActionEffect,
+  listBranchesEffect,
+  refreshVcsStatusEffect,
+  switchBranchEffect,
+} from "./Infrastructure/sourceControlEffects";
+import { threadCommandEffect } from "./Infrastructure/commandEffects";
+import { toastEffect } from "./Infrastructure/toasts";
 
 const CHECKOUT: ICheckout = {
   EnvironmentId: "env-1",
@@ -76,15 +85,15 @@ const OUTCOME: IGitActionOutcome = {
   CommitCreated: false,
 };
 
-interface ITestRoot extends IEntity {
+interface ITestRoot extends Entity<ITestRoot> {
   Replica: IReplica;
   Details: IThreadDetails;
   Git: IGitWork;
 }
 
-function* registerReplica(draft: ITestRoot): IActionGenerator {
+const registerReplica = action(function* registerReplica(draft: ITestRoot): ActionGenerator {
   yield* registerDataSource(draft, "Replica", draft.Replica);
-}
+});
 
 async function details(outcome: () => IGitActionResult = () => OUTCOME) {
   const actions: IGitActionRequest[] = [];
@@ -104,25 +113,30 @@ async function details(outcome: () => IGitActionResult = () => OUTCOME) {
       Git: { $Id: "Git", ...getDefaultGitWork(EnvironmentId, ThreadId) },
     },
     {
-      generateGuid: guids("id"),
-      gitAction: (effect: IGitActionRequest) => {
-        actions.push(effect);
-        return outcome();
-      },
-      threadCommand: (effect: { Command: unknown }) => {
-        commands.push(effect.Command);
-      },
-      switchBranch: (effect: { RefName: string; Create: boolean }) => {
-        switches.push([effect.RefName, effect.Create]);
-        return effect.RefName;
-      },
-      refreshVcsStatus: () => {},
-      toast: ({ Type: _type, ...request }: IToastRequest & { Type: string }) => {
-        toasts.push(request);
-      },
+      implementations: [
+        guids("id"),
+        implementation(gitActionEffect, (effect: IGitActionRequest) => {
+          actions.push(effect);
+          return outcome();
+        }),
+        implementation(threadCommandEffect, (effect: { Command: unknown }) => {
+          commands.push(effect.Command);
+        }),
+        implementation(switchBranchEffect, (effect: { RefName: string; Create: boolean }) => {
+          switches.push([effect.RefName, effect.Create]);
+          return effect.RefName;
+        }),
+        implementation(refreshVcsStatusEffect, () => {}),
+        implementation(
+          toastEffect,
+          ({ $Type: _type, ...request }: IToastRequest & { $Type: string }) => {
+            toasts.push(request);
+          },
+        ),
+      ],
     },
   );
-  await runtime.dispatch(registerReplica, "Root");
+  await runtime.dispatch(registerReplica, runtime.state);
   return { runtime, actions, commands, switches, toasts };
 }
 
@@ -140,32 +154,22 @@ const ask = (
 
 describe("runGitAction", () => {
   const confirm = (runtime: Awaited<ReturnType<typeof details>>["runtime"]) =>
-    runtime.processSelector(defaultBranchConfirm, () => runtime.state.Git);
+    runtime.select(defaultBranchConfirm, runtime.state.Git);
   const busy = (runtime: Awaited<ReturnType<typeof details>>["runtime"]) =>
-    runtime.processSelector(
-      function* (draft: IGitWork): ISelectorGenerator<boolean> {
-        return yield* inFlight(runGitAction, draft);
-      },
-      () => runtime.state.Git,
-    );
+    runtime.select(function* (draft: IGitWork): SelectorGenerator<boolean> {
+      return yield* inFlight(runGitAction, draft);
+    }, runtime.state.Git);
   const choose = (
     runtime: Awaited<ReturnType<typeof details>>["runtime"],
     choice?: IDefaultBranchChoice,
-  ) =>
-    runtime.dispatch(
-      chooseDefaultBranch,
-      "Git",
-      confirm(runtime)!.Id as IAskId<IDefaultBranchChoice>,
-      choice,
-    );
+  ) => runtime.dispatch(chooseDefaultBranch, runtime.state.Git, confirm(runtime)!.id, choice);
 
   it("asks before a push from the default branch, busy until the answer", async () => {
     const { runtime, actions } = await details();
-    const running = runtime.dispatch(runGitAction, "Git", ask("commit_push"), ON_MAIN);
+    const running = runtime.dispatch(runGitAction, runtime.state.Git, ask("commit_push"), ON_MAIN);
     await settled();
     expect(actions).toEqual([]);
-    expect(confirm(runtime)?.Request).toEqual({
-      Path: "Git/DefaultBranch",
+    expect(confirm(runtime)?.request).toEqual({
       Action: "commit_push",
       Branch: "main",
       IncludesCommit: true,
@@ -182,14 +186,14 @@ describe("runGitAction", () => {
 
   it("moves a confirmed action to a feature branch, or drops it on abort", async () => {
     const { runtime, actions } = await details();
-    const aborted = runtime.dispatch(runGitAction, "Git", ask("push"), ON_MAIN);
+    const aborted = runtime.dispatch(runGitAction, runtime.state.Git, ask("push"), ON_MAIN);
     await settled();
     await choose(runtime);
     await aborted;
     expect(confirm(runtime)).toBeNull();
     expect(busy(runtime)).toBe(false);
     expect(actions).toEqual([]);
-    const moved = runtime.dispatch(runGitAction, "Git", ask("push"), ON_MAIN);
+    const moved = runtime.dispatch(runGitAction, runtime.state.Git, ask("push"), ON_MAIN);
     await settled();
     await choose(runtime, "featureBranch");
     await moved;
@@ -200,8 +204,8 @@ describe("runGitAction", () => {
 
   it("runs a commit, and anything off the default branch, at once", async () => {
     const { runtime, actions } = await details();
-    await runtime.dispatch(runGitAction, "Git", ask("commit", false, "main"), ON_MAIN);
-    await runtime.dispatch(runGitAction, "Git", ask("push"), ON_FEATURE);
+    await runtime.dispatch(runGitAction, runtime.state.Git, ask("commit", false, "main"), ON_MAIN);
+    await runtime.dispatch(runGitAction, runtime.state.Git, ask("push"), ON_FEATURE);
     expect(confirm(runtime)).toBeNull();
     expect(
       actions.map((held) => [held.Action, held.ThreadId, held.Cwd, held.ExpectedBranch]),
@@ -219,7 +223,7 @@ describe("runGitAction", () => {
       PrCreated: true,
       PrUrl: "https://example.invalid/pr/1",
     }));
-    await runtime.dispatch(runGitAction, "Git", ask("commit", true), ON_MAIN);
+    await runtime.dispatch(runGitAction, runtime.state.Git, ask("commit", true), ON_MAIN);
     expect(commands).toEqual([{ Kind: "branch", Branch: "t3/feature" }]);
     expect(runtime.state.Git.Notice).toMatchObject({
       Title: "Created PR",
@@ -232,7 +236,7 @@ describe("runGitAction", () => {
     const { runtime, toasts } = await details(() => {
       throw serverFailure("nothing to commit");
     });
-    await runtime.dispatch(runGitAction, "Git", ask("commit"), ON_FEATURE);
+    await runtime.dispatch(runGitAction, runtime.state.Git, ask("commit"), ON_FEATURE);
     expect(runtime.state.Git.Notice).toBeNull();
     expect(toasts).toEqual([
       {
@@ -257,9 +261,9 @@ describe("the commit dialog's selection", () => {
       if (fail) throw serverFailure("hook failed");
       return { ...OUTCOME, CommitCreated: true };
     });
-    await runtime.dispatch(setCommitMessage, "Git", "Fix it");
-    await runtime.dispatch(toggleCommitFile, "Git", "b.ts", "feature");
-    await runtime.dispatch(commitFromDialog, "Git", false, FILES, ON_FEATURE);
+    await runtime.dispatch(setCommitMessage, runtime.state.Git, "Fix it");
+    await runtime.dispatch(toggleCommitFile, runtime.state.Git, "b.ts", "feature");
+    await runtime.dispatch(commitFromDialog, runtime.state.Git, false, FILES, ON_FEATURE);
     expect(actions.map((held) => [held.CommitMessage, held.FilePaths])).toEqual([
       ["Fix it", ["a.ts"]],
     ]);
@@ -268,7 +272,7 @@ describe("the commit dialog's selection", () => {
     expect(excluded(runtime, "feature")).toEqual(["b.ts"]);
 
     fail = false;
-    await runtime.dispatch(commitFromDialog, "Git", false, FILES, ON_FEATURE);
+    await runtime.dispatch(commitFromDialog, runtime.state.Git, false, FILES, ON_FEATURE);
     expect(runtime.state.Git.Commit.Message).toBe("");
     expect(excluded(runtime, "feature")).toEqual([]);
   });
@@ -281,11 +285,11 @@ describe("the commit dialog's selection", () => {
           fail = () => reject(serverFailure("hook failed"));
         }) as never,
     );
-    await runtime.dispatch(setCommitMessage, "Git", "First");
-    const running = runtime.dispatch(commitFromDialog, "Git", false, FILES, ON_FEATURE);
+    await runtime.dispatch(setCommitMessage, runtime.state.Git, "First");
+    const running = runtime.dispatch(commitFromDialog, runtime.state.Git, false, FILES, ON_FEATURE);
     await settled();
     expect(runtime.state.Git.Commit.Message).toBe("");
-    await runtime.dispatch(setCommitMessage, "Git", "Second");
+    await runtime.dispatch(setCommitMessage, runtime.state.Git, "Second");
     fail();
     await running;
     expect(runtime.state.Git.Commit.Message).toBe("Second");
@@ -296,9 +300,9 @@ describe("the commit dialog's selection", () => {
       Failed: "hook failed",
       CreatedBranch: "t3/new",
     }));
-    await runtime.dispatch(toggleCommitFile, "Git", "b.ts", "feature");
+    await runtime.dispatch(toggleCommitFile, runtime.state.Git, "b.ts", "feature");
     expect(excluded(runtime, "other")).toEqual([]);
-    await runtime.dispatch(commitFromDialog, "Git", true, FILES, ON_FEATURE);
+    await runtime.dispatch(commitFromDialog, runtime.state.Git, true, FILES, ON_FEATURE);
     expect(actions.map((held) => [held.FeatureBranch, held.ExpectedBranch])).toEqual([
       [true, "feature"],
     ]);
@@ -308,16 +312,16 @@ describe("the commit dialog's selection", () => {
 
   it("commits every file when each listed one is selected, whatever else is excluded", async () => {
     const { runtime, actions } = await details();
-    await runtime.dispatch(toggleCommitFile, "Git", "gone.ts", "feature");
-    await runtime.dispatch(commitFromDialog, "Git", false, FILES, ON_FEATURE);
+    await runtime.dispatch(toggleCommitFile, runtime.state.Git, "gone.ts", "feature");
+    await runtime.dispatch(commitFromDialog, runtime.state.Git, false, FILES, ON_FEATURE);
     expect(actions.map((held) => held.FilePaths)).toEqual([null]);
   });
 
   it("clears on cancel", async () => {
     const { runtime } = await details();
-    await runtime.dispatch(setCommitMessage, "Git", "Fix it");
-    await runtime.dispatch(toggleCommitFile, "Git", "b.ts", "feature");
-    await runtime.dispatch(clearCommit, "Git");
+    await runtime.dispatch(setCommitMessage, runtime.state.Git, "Fix it");
+    await runtime.dispatch(toggleCommitFile, runtime.state.Git, "b.ts", "feature");
+    await runtime.dispatch(clearCommit, runtime.state.Git);
     expect(runtime.state.Git.Commit.Message).toBe("");
     expect(excluded(runtime, "feature")).toEqual([]);
   });
@@ -341,22 +345,35 @@ describe("the branch picker's list", () => {
     WorktreePath: null,
   };
 
-  function picker(listBranches: (effect: { Cwd: string; Query: string }) => unknown) {
+  function picker(
+    listBranches: (effect: { Cwd: string; Query: string }) => IBranchRef[] | Promise<IBranchRef[]>,
+  ) {
     const queries: Array<[string, string]> = [];
-    const runtime = createTestRuntime<IEntity>(
+    const runtime = createTestRuntime<Entity>(
       { $Id: "Root" },
       {
-        listBranches: (effect: { Cwd: string; Query: string }) => {
-          queries.push([effect.Cwd, effect.Query]);
-          return listBranches(effect);
-        },
+        implementations: [
+          implementation(listBranchesEffect, (effect: { Cwd: string; Query: string }) => {
+            queries.push([effect.Cwd, effect.Query]);
+            return listBranches(effect);
+          }),
+        ],
       },
     );
     let list!: ReturnType<typeof useBranchList>;
-    const Picker = BranchList.provider(() => {
+    const Reader = () => {
       list = useBranchList(() => CHECKOUT);
       return null;
-    }, getDefaultBranchList);
+    };
+    const Picker = () => {
+      const value = useProvider(BranchList, getDefaultBranchList);
+      return createComponent(BranchList, {
+        value,
+        get children() {
+          return createComponent(Reader, {});
+        },
+      });
+    };
     const close = createRoot((dispose) => {
       const view = children(() =>
         createComponent(TreflexProvider, {
@@ -413,14 +430,14 @@ describe("selectBranch", () => {
 
   it("checks out the branch and moves the thread to it", async () => {
     const { runtime, switches, commands } = await details();
-    await runtime.dispatch(selectBranch, "Details", { ...ref, WorktreePath: null });
+    await runtime.dispatch(selectBranch, runtime.state.Details, { ...ref, WorktreePath: null });
     expect(switches).toEqual([["other", false]]);
     expect(commands).toEqual([{ Kind: "branch", Branch: "other" }]);
   });
 
   it("refuses a branch checked out in another worktree, but not in this one", async () => {
     const { runtime, switches, toasts } = await details();
-    await runtime.dispatch(selectBranch, "Details", {
+    await runtime.dispatch(selectBranch, runtime.state.Details, {
       ...ref,
       WorktreePath: "G:\\Sorted\\Test\\repo-other",
     });
@@ -428,7 +445,7 @@ describe("selectBranch", () => {
     expect(toasts).toEqual([
       { Kind: "warning", Title: "other is checked out in G:\\Sorted\\Test\\repo-other." },
     ]);
-    await runtime.dispatch(selectBranch, "Details", {
+    await runtime.dispatch(selectBranch, runtime.state.Details, {
       ...ref,
       WorktreePath: "g:/sorted/test/repo/",
     });

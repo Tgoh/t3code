@@ -1,4 +1,4 @@
-import { defineEffect, type IEffect, implementation } from "treflex";
+import { defineEffect, type Effect, implementation } from "treflex";
 
 import { type IAppearanceMode, isAppearanceMode } from "../colorScheme";
 import type { IDiffDefaultScope } from "../Diff";
@@ -29,26 +29,26 @@ export interface IPreferences {
 
 export type IVoiceDestination = "server" | "off" | null;
 
-interface IStoredPreferencesEffect extends IEffect {
-  Type: "storedPreferences";
+interface IStoredPreferencesEffect extends Effect {
+  $Type: "storedPreferences";
 }
 
-interface IStorePreferencesEffect extends IEffect {
-  Type: "storePreferences";
+interface IStorePreferencesEffect extends Effect {
+  $Type: "storePreferences";
   Patch: Partial<IPreferences>;
 }
 
-interface IStoredEditorEffect extends IEffect {
-  Type: "storedEditor";
+interface IStoredEditorEffect extends Effect {
+  $Type: "storedEditor";
 }
 
-interface IStoreEditorEffect extends IEffect {
-  Type: "storeEditor";
+interface IStoreEditorEffect extends Effect {
+  $Type: "storeEditor";
   Editor: string;
 }
 
-interface IClockNowEffect extends IEffect {
-  Type: "clockNow";
+interface IClockNowEffect extends Effect {
+  $Type: "clockNow";
 }
 
 export const storedPreferencesEffect = defineEffect<IStoredPreferencesEffect, IPreferences>(

@@ -1,6 +1,6 @@
 import type { AssetResource } from "@t3tools/contracts";
 import type { Tokens } from "marked";
-import { createTestRuntime } from "treflex";
+import { createTestRuntime, implementation } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
 import { fileLinkFromHref } from "./fileLinks";
@@ -19,6 +19,8 @@ import {
 } from "./markdownImage";
 import { createMarkdownLexer } from "./markdownTokens";
 import { serverFailure } from "./Infrastructure/serverError";
+import { assetUrlEffect } from "./Infrastructure/commandEffects";
+import { clockNowEffect } from "./Infrastructure/preferences";
 
 const THREAD = "thread-1";
 const ROOT = "G:\\Sorted\\Project";
@@ -174,11 +176,16 @@ describe("loadMediaUrl", () => {
     const runtime = createTestRuntime<IMediaUrl>(
       { $Id: "Media", ...EMPTY_MEDIA_URL, ...held },
       {
-        assetUrl: (effect: { EnvironmentId: string; Resource: AssetResource }) => {
-          asked.push([effect.EnvironmentId, effect.Resource]);
-          return reply();
-        },
-        clockNow: () => now,
+        implementations: [
+          implementation(
+            assetUrlEffect,
+            (effect: { EnvironmentId: string; Resource: AssetResource }) => {
+              asked.push([effect.EnvironmentId, effect.Resource]);
+              return reply();
+            },
+          ),
+          implementation(clockNowEffect, () => now),
+        ],
       },
     );
     return { runtime, asked };
@@ -186,7 +193,7 @@ describe("loadMediaUrl", () => {
 
   async function load(reply: () => IAssetUrl, held: Partial<IMediaUrl> = {}) {
     const { runtime, asked } = media(reply, held);
-    await runtime.dispatch(loadMediaUrl, "Media", "env-1", resource);
+    await runtime.dispatch(loadMediaUrl, runtime.state, "env-1", resource);
     return { state: runtime.state, asked };
   }
 
@@ -228,11 +235,11 @@ describe("loadMediaUrl", () => {
       { Url: "/api/assets/old", ExpiresAt: HOUR },
       2 * HOUR,
     );
-    await runtime.dispatch(mediaFailed, "Media", "env-1", resource);
+    await runtime.dispatch(mediaFailed, runtime.state, "env-1", resource);
     expect(asked).toHaveLength(1);
     expect(runtime.state).toMatchObject({ Url: "/api/assets/renewed-1", Failed: false });
 
-    await runtime.dispatch(mediaFailed, "Media", "env-1", resource);
+    await runtime.dispatch(mediaFailed, runtime.state, "env-1", resource);
     expect(asked).toHaveLength(1);
     expect(runtime.state).toMatchObject({ Url: "/api/assets/renewed-1", Failed: true });
   });
@@ -243,7 +250,7 @@ describe("loadMediaUrl", () => {
       { Url: "/api/assets/old", ExpiresAt: HOUR },
       HOUR - 4 * 60_000,
     );
-    await runtime.dispatch(mediaFailed, "Media", "env-1", resource);
+    await runtime.dispatch(mediaFailed, runtime.state, "env-1", resource);
     expect(asked).toHaveLength(1);
     expect(runtime.state).toMatchObject({ Url: "/api/assets/renewed", Failed: false });
   });
@@ -258,7 +265,7 @@ describe("loadMediaUrl", () => {
       },
       { Url: "/api/assets/expired", ExpiresAt: HOUR, Failed: true },
     );
-    const retried = runtime.dispatch(retryMediaUrl, "Media", "env-1", resource);
+    const retried = runtime.dispatch(retryMediaUrl, runtime.state, "env-1", resource);
     await Promise.resolve();
     expect(runtime.state).toMatchObject({ Url: null, Failed: false });
     release();

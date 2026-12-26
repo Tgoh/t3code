@@ -22,7 +22,7 @@ import {
   normalizeSearchQuery,
   scoreQueryMatch,
 } from "@t3tools/shared/searchRanking";
-import { type IActionGenerator, type IEntity, latest } from "treflex";
+import { type ActionGenerator, type Entity, action } from "treflex";
 
 import { searchEntriesEffect } from "./Infrastructure/commandEffects";
 import { delay } from "./Infrastructure/delay";
@@ -48,7 +48,7 @@ export const MENU_PLACEHOLDER = "Ask anything. @ files, $ skills, / commands";
 export const FILE_SEARCH_LIMIT = 80;
 const FILE_SEARCH_DEBOUNCE_MS = 120;
 
-export interface IFileSearch extends IEntity {
+export interface IFileSearch extends Entity<IFileSearch> {
   /** What the shown entries were found for, null before the first search settles. */
   Query: string | null;
   Root: string | null;
@@ -56,32 +56,34 @@ export interface IFileSearch extends IEntity {
 }
 
 /** Each keystroke replaces the search waiting before it, so only a settled query is sent. */
-export function* searchFiles(
-  draft: IFileSearch,
-  environmentId: string,
-  root: string | null,
-  query: string,
-): IActionGenerator {
-  if (query === draft.Query && root === draft.Root) return;
-  yield* delay(FILE_SEARCH_DEBOUNCE_MS);
-  let entries: IProjectEntry[] = [];
-  if (root !== null) {
-    try {
-      entries = (yield* searchEntriesEffect({
-        EnvironmentId: environmentId,
-        Cwd: root,
-        Query: query,
-        Limit: FILE_SEARCH_LIMIT,
-      })).Entries;
-    } catch (error) {
-      serverError(error);
+export const searchFiles = action(
+  function* searchFiles(
+    draft: IFileSearch,
+    environmentId: string,
+    root: string | null,
+    query: string,
+  ): ActionGenerator {
+    if (query === draft.Query && root === draft.Root) return;
+    yield* delay(FILE_SEARCH_DEBOUNCE_MS);
+    let entries: IProjectEntry[] = [];
+    if (root !== null) {
+      try {
+        entries = (yield* searchEntriesEffect({
+          EnvironmentId: environmentId,
+          Cwd: root,
+          Query: query,
+          Limit: FILE_SEARCH_LIMIT,
+        })).Entries;
+      } catch (error) {
+        serverError(error);
+      }
     }
-  }
-  draft.Query = query;
-  draft.Root = root;
-  draft.Entries = entries;
-}
-latest(searchFiles);
+    draft.Query = query;
+    draft.Root = root;
+    draft.Entries = entries;
+  },
+  { whileRunning: "restart" },
+);
 
 /** The menu the caret is in, if any. The client has no pull request menu, so `#` opens none. */
 export function menuTrigger(text: string, cursor: number): IMenuTrigger | null {

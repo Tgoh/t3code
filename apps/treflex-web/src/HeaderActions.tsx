@@ -16,6 +16,9 @@ import { MenuCheckboxItem, MenuPopup, MenuShortcut, openMenuFromKeys } from "./u
 import { PopoverPopup } from "./ui/Popover";
 import { Presence } from "./ui/Presence";
 import { LIMIT_DRIVER_LABELS, LimitsSummary } from "./UsageView";
+import { autoRefreshLimits, openView } from "./Settings";
+import { minute } from "./Infrastructure/clock";
+import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 const TONE: Record<ILimitTone, string> = {
   normal: "text-foreground",
@@ -25,16 +28,19 @@ const TONE: Record<ILimitTone, string> = {
 
 /** The weekly limit left on the Claude instance with the most, as a ring, opening every limit's figures. */
 export function UsageRing() {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
+  const environmentMinute = useSelect(minute, environment);
   const sidebar = useSidebarSheet();
   const presentations = () =>
     limitPresentations(
-      environment.state.EnvironmentId,
-      environment.state.Label,
-      environment.state.Replica.Config,
+      environmentState().EnvironmentId,
+      environmentState().Label,
+      environmentState().Replica.Config,
     );
   const instances = (now: number) => instanceLimitPools(presentations(), now, LIMIT_DRIVER_LABELS);
-  const weekly = createMemo(() => weeklyLimit(instances(environment.minute())), {
+  const weekly = createMemo(() => weeklyLimit(instances(environmentMinute())), {
     equals: (left, right) => left?.UsedPercent === right?.UsedPercent && left?.Tone === right?.Tone,
   });
   const label = () => {
@@ -67,7 +73,7 @@ export function UsageRing() {
         onClick={() => {
           if (open() !== null) return setOpen(null);
           setOpen(clockNow());
-          void environment.autoRefreshLimits();
+          void dispatch(autoRefreshLimits, environment);
         }}
       >
         <svg viewBox="0 0 16 16" class={`size-4 -rotate-90 ${TONE[weekly()?.Tone ?? "normal"]}`}>
@@ -119,7 +125,7 @@ export function UsageRing() {
                   onClick={() => {
                     setOpen(null);
                     sidebar.setOpen(false);
-                    void environment.openView({ Kind: "usage" });
+                    void dispatch(openView, environment, { Kind: "usage" });
                   }}
                 >
                   <ChartNoAxesColumn />

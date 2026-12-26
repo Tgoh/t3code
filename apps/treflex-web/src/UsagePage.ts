@@ -1,7 +1,7 @@
 import { type ProviderInstanceConfig, resolveProviderInstanceEnabled } from "@t3tools/contracts";
 import { makeWindow } from "@t3tools/shared/usageFormat";
-import { type IEntity, type IOpenGenerator, latest, open, workTag } from "treflex";
-import { createEntityFeature } from "treflex-solid";
+import { type Entity, type OpenGenerator, open, action } from "treflex";
+import { createProvider } from "treflex-solid";
 
 import { clockNowEffect } from "./Infrastructure/preferences";
 import { serverError } from "./Infrastructure/serverError";
@@ -31,7 +31,7 @@ interface IUsageWindow {
 }
 
 /** The Usage page's reads, which `showView` makes as the page opens and removes as it closes. */
-export interface IUsagePage extends IEntity {
+export interface IUsagePage extends Entity<IUsagePage> {
   EnvironmentId: string;
   /** The window last asked for; `Usage` holds an earlier one's until its read lands. */
   Window: IUsageWindow | null;
@@ -86,7 +86,7 @@ const settledSummary = (summary: IWireUsageSummary) =>
  * Follows the usage summary query in packages/client-runtime/src/state/server.ts. A `forced` read
  * is the person's refresh: it skips the provisional answer and asks for a fresh scan.
  */
-function* readWindow(draft: IUsagePage, window: IUsageWindow, forced = false): IOpenGenerator {
+function* readWindow(draft: IUsagePage, window: IUsageWindow, forced = false): OpenGenerator {
   const asked = JSON.stringify(window);
   const current = () => draft.Window !== null && JSON.stringify(draft.Window) === asked;
   const input = JSON.stringify(window.Input);
@@ -175,35 +175,40 @@ function* readWindow(draft: IUsagePage, window: IUsageWindow, forced = false): I
  * Shows the window's held summary at once, and reads it again unless it was read under two
  * minutes ago. A `reread` is the scan settings' trigger, which reads whatever is held.
  */
-export function* loadUsage(draft: IUsagePage, days: number, reread = false): IOpenGenerator {
-  const now = yield* clockNowEffect();
-  const window = {
-    Days: days,
-    Input: makeWindow(days, new Date(now), days === 1 ? "hour" : "day") as IWireUsageInput,
-  };
-  draft.Window = window;
-  const cached = yield* heldUsageEffect({
-    EnvironmentId: draft.EnvironmentId,
-    Input: window.Input,
-    Now: now,
-  });
-  if (cached !== null) {
-    draft.Usage = { Days: days, Input: { ...window.Input }, Summary: cached.Summary };
-    const fresh =
-      cached.ReadAt !== null &&
-      now - cached.ReadAt < USAGE_STALE_TIME_MS &&
-      settledSummary(cached.Summary);
-    if (fresh && !reread) return;
-  }
-  yield* readWindow(draft, window);
-}
-latest(loadUsage);
+export const loadUsage = action(
+  function* loadUsage(draft: IUsagePage, days: number, reread = false): OpenGenerator {
+    const now = yield* clockNowEffect();
+    const window = {
+      Days: days,
+      Input: makeWindow(days, new Date(now), days === 1 ? "hour" : "day") as IWireUsageInput,
+    };
+    draft.Window = window;
+    const cached = yield* heldUsageEffect({
+      EnvironmentId: draft.EnvironmentId,
+      Input: window.Input,
+      Now: now,
+    });
+    if (cached !== null) {
+      draft.Usage = { Days: days, Input: { ...window.Input }, Summary: cached.Summary };
+      const fresh =
+        cached.ReadAt !== null &&
+        now - cached.ReadAt < USAGE_STALE_TIME_MS &&
+        settledSummary(cached.Summary);
+      if (fresh && !reread) return;
+    }
+    yield* readWindow(draft, window);
+  },
+  { whileRunning: "restart" },
+);
 
 /**
  * Limits ask the server to re-probe its providers, whose new limits arrive on the config stream;
  * anything else refreshes prices and reads the held window again.
  */
-export function* refreshUsage(draft: IUsagePage, limits: boolean): IOpenGenerator {
+export const refreshUsage = action(function* refreshUsage(
+  draft: IUsagePage,
+  limits: boolean,
+): OpenGenerator {
   const environmentId = draft.EnvironmentId;
   if (limits) {
     yield* open(refreshProvidersEffect({ EnvironmentId: environmentId, Automatic: false }));
@@ -213,8 +218,8 @@ export function* refreshUsage(draft: IUsagePage, limits: boolean): IOpenGenerato
   const window = draft.Window;
   if (window !== null)
     yield* readWindow(draft, { Days: window.Days, Input: { ...window.Input } }, true);
-}
-export const RefreshingUsage = workTag("Usage/Refreshing");
-RefreshingUsage.mark(refreshUsage, loadUsage);
+});
 
-export default createEntityFeature<IUsagePage>("UsagePage")({ refreshUsage }, {});
+export const RefreshingUsage = [refreshUsage, loadUsage];
+
+export default createProvider<IUsagePage>("UsagePage");

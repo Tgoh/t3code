@@ -1,5 +1,5 @@
 import { USAGE_CONTRACT_VERSION } from "@t3tools/contracts";
-import { defineEffect, type IEffect, implementation } from "treflex";
+import { defineEffect, type Effect, implementation } from "treflex";
 
 import type { IWireUsageInput, IWireUsageSummary } from "./settings";
 
@@ -15,15 +15,15 @@ export interface IHeldUsage {
   ReadAt: number | null;
 }
 
-interface IHeldUsageEffect extends IEffect {
-  Type: "heldUsage";
+interface IHeldUsageEffect extends Effect {
+  $Type: "heldUsage";
   EnvironmentId: string;
   Input: IWireUsageInput;
   Now: number;
 }
 
-interface IHoldUsageEffect extends IEffect {
-  Type: "holdUsage";
+interface IHoldUsageEffect extends Effect {
+  $Type: "holdUsage";
   EnvironmentId: string;
   Input: IWireUsageInput;
   Summary: IWireUsageSummary;
@@ -57,7 +57,7 @@ function dropIdle(now: number): void {
   }
 }
 
-export function heldUsage(effect: Omit<IHeldUsageEffect, "Type">): IHeldUsage | null {
+export function heldUsage(effect: Omit<IHeldUsageEffect, "$Type">): IHeldUsage | null {
   dropIdle(effect.Now);
   const key = keyOf(effect.EnvironmentId, effect.Input);
   const held = memory.get(key);
@@ -76,7 +76,7 @@ export function heldUsage(effect: Omit<IHeldUsageEffect, "Type">): IHeldUsage | 
   return { Summary: stored.Summary, ReadAt: null };
 }
 
-export function holdUsage(effect: Omit<IHoldUsageEffect, "Type">): void {
+export function holdUsage(effect: Omit<IHoldUsageEffect, "$Type">): void {
   dropIdle(effect.Now);
   const key = keyOf(effect.EnvironmentId, effect.Input);
   memory.set(key, { Summary: effect.Summary, ReadAt: effect.Now, UsedAt: effect.Now });

@@ -1,5 +1,5 @@
 import { DEFAULT_TERMINAL_ID } from "@t3tools/contracts";
-import { defineEffect, type IEffect, implementation } from "treflex";
+import { defineEffect, type Effect, implementation } from "treflex";
 
 import type { ITerminalLayout } from "../terminalLayout";
 
@@ -17,13 +17,13 @@ export interface IRememberedTerminal {
   Launches: Record<string, ITerminalLaunch>;
 }
 
-interface IRememberedTerminalEffect extends IEffect {
-  Type: "rememberedTerminal";
+interface IRememberedTerminalEffect extends Effect {
+  $Type: "rememberedTerminal";
   ThreadId: string;
 }
 
-interface IRememberTerminalEffect extends IEffect {
-  Type: "rememberTerminal";
+interface IRememberTerminalEffect extends Effect {
+  $Type: "rememberTerminal";
   ThreadId: string;
   Terminal: IRememberedTerminal | null;
 }

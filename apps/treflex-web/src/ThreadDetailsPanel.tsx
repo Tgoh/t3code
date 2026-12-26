@@ -1,7 +1,13 @@
 import { changeRequestTerminologyFor } from "@t3tools/client-runtime/state/vcs";
 import type { ProjectScript, VcsStatusResult } from "@t3tools/contracts";
-import type { IAskId } from "treflex";
-import { useInFlight, useResource } from "treflex-solid";
+import {
+  useInFlight,
+  useResource,
+  useDispatch,
+  useEntity,
+  useProvider,
+  useSelect,
+} from "treflex-solid";
 import { Dynamic, type JSX } from "@solidjs/web";
 import {
   type Component,
@@ -57,6 +63,16 @@ import GitWork, {
   GitRunning,
   type IActionContext,
   type IDefaultBranchChoice,
+  chooseDefaultBranch as chooseDefaultBranchAction,
+  clearCommit,
+  commitFromDialog,
+  defaultBranchConfirm,
+  openEditor as openEditorAction,
+  pull,
+  runGitAction,
+  setCommitMessage,
+  toggleCommitFile,
+  type IGitWork,
 } from "./GitWork";
 import {
   type ILineage,
@@ -78,9 +94,18 @@ import ThreadDetails, {
   loadBranches,
   SwitchingBranch,
   useBranchList,
+  createBranch,
+  refreshStatus,
+  selectBranch,
 } from "./ThreadDetails";
 import { SourceControlIcon } from "./sourceControlIcon";
-import ThreadSession, { mergeBack } from "./ThreadSession";
+import ThreadSession, {
+  mergeBack,
+  mergeBackRunId,
+  openDiff,
+  runScript as runScriptAction,
+  saveScripts,
+} from "./ThreadSession";
 import { AgentElapsed } from "./AgentElapsed";
 import { Button } from "./ui/Button";
 import { Checkbox } from "./ui/Checkbox";
@@ -112,6 +137,14 @@ import { createScrollEnds, getVirtualizedScrollFadeClassName } from "./ui/Scroll
 import { Spinner } from "./ui/Spinner";
 import { Textarea } from "./ui/Textarea";
 import { ADDED_TEXT, DIFF_COUNTS, REMOVED_TEXT } from "./ui/notes";
+import {
+  editors,
+  openInFileManager,
+  openMode,
+  openSideThread,
+  preferEditor,
+  selectThread,
+} from "./Environment";
 
 const COMMIT_DIALOG_TITLE = "Commit changes";
 const COMMIT_DIALOG_DESCRIPTION =
@@ -262,14 +295,16 @@ function CommitDialog(props: {
   onClose: () => void;
   onCommit: (featureBranch: boolean, listed: string[]) => void;
 }) {
-  const work = GitWork.use();
+  const work = useProvider(GitWork);
+  const dispatch = useDispatch();
+  const workState = useEntity(work);
   const excluded = createMemo(
-    () => new Set(commitExcluded(work.state.Commit, props.status.refName)),
+    () => new Set(commitExcluded(workState().Commit, props.status.refName)),
   );
   const files = () => props.status.workingTree.files;
   const selected = () => files().filter((file) => !excluded().has(file.path));
   const cancel = () => {
-    void work.clearCommit();
+    void dispatch(clearCommit, work);
     props.onClose();
   };
   const submit = (featureBranch: boolean) => {
@@ -279,7 +314,8 @@ function CommitDialog(props: {
     );
     props.onClose();
   };
-  const toggle = (path: string) => void work.toggleCommitFile(path, props.status.refName);
+  const toggle = (path: string) =>
+    void dispatch(toggleCommitFile, work, path, props.status.refName);
   return (
     <Dialog onClose={cancel}>
       <DialogPopup>
@@ -333,8 +369,8 @@ function CommitDialog(props: {
               aria-label="Commit message (optional)"
               size="sm"
               placeholder="Leave empty to auto-generate"
-              value={work.state.Commit.Message}
-              onInput={(event) => void work.setCommitMessage(event.currentTarget.value)}
+              value={workState().Commit.Message}
+              onInput={(event) => void dispatch(setCommitMessage, work, event.currentTarget.value)}
             />
           </div>
         </DialogPanel>
@@ -456,8 +492,10 @@ function LineageRow(props: {
   onMerge?: (() => void) | undefined;
   merging?: boolean;
 }) {
-  const environment = Environment.use();
-  const session = ThreadSession.use();
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const session = useProvider(ThreadSession);
+  const sessionMergeBackRunId = useSelect(mergeBackRunId, session);
   const relation = () => RELATIONS[props.row.Relation];
   const title = () => props.row.Title ?? relation().Untitled;
   const remote = () => props.row.Remote;
@@ -465,15 +503,15 @@ function LineageRow(props: {
     const held = props.row.Agent;
     return held !== null && !isFailed(props.row.Status) && held.StartedAt !== null ? held : null;
   };
-  const canMerge = () => session.mergeBackRunId() !== null;
+  const canMerge = () => sessionMergeBackRunId() !== null;
   const side = untrack(
     () => props.row.Relation === "subagent" || props.row.Relation === "sideChat",
   );
   const trigger = createSideThreadTrigger(
-    (intent) => void environment.openSideThread(props.row.ThreadId, intent),
+    (intent) => void dispatch(openSideThread, environment, props.row.ThreadId, intent),
   );
   const open = () => {
-    if (remote() === null) void environment.selectThread(props.row.ThreadId);
+    if (remote() === null) void dispatch(selectThread, environment, props.row.ThreadId);
   };
   return (
     <li
@@ -540,8 +578,10 @@ function LineageRow(props: {
 }
 
 function LineageList(props: { rows: ILineageRow[]; label: string }) {
-  const session = ThreadSession.use();
-  const merging = useInFlight(mergeBack, () => session.state);
+  const session = useProvider(ThreadSession);
+  const dispatch = useDispatch();
+  const sessionState = useEntity(session);
+  const merging = useInFlight(mergeBack, () => sessionState());
   const [shown, setShown] = createSignal(LINEAGE_INITIAL_COUNT);
   const hidden = () => props.rows.length - Math.min(shown(), props.rows.length);
   return (
@@ -552,7 +592,9 @@ function LineageList(props: { rows: ILineageRow[]; label: string }) {
             <LineageRow
               row={row}
               merging={merging()}
-              onMerge={row.MergeTarget ? () => void session.mergeBack(row.ThreadId) : undefined}
+              onMerge={
+                row.MergeTarget ? () => void dispatch(mergeBack, session, row.ThreadId) : undefined
+              }
             />
           )}
         </For>
@@ -610,15 +652,16 @@ const sideChatsRunning = (lineage: ILineage) =>
   lineage.SideChats.filter((row) => row.Status === "running").length;
 
 function LineageSection(props: { threadId: string }) {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
   const input = createMemo(() => {
-    const open = environment.state.Replica.OpenThreads[props.threadId];
+    const open = environmentState().Replica.OpenThreads[props.threadId];
     if (open?.Thread == null) return null;
     return {
       thread: open.Thread,
       subagents: Object.values(open.Subagents),
       contextTransfers: Object.values(open.ContextTransfers),
-      shells: Object.values(environment.state.Replica.Shell.Threads),
+      shells: Object.values(environmentState().Replica.Shell.Threads),
     };
   });
   const untitled = createMemo(
@@ -630,7 +673,7 @@ function LineageSection(props: { threadId: string }) {
   );
   const lineage = createMemo(() => {
     const held = input();
-    const open = environment.state.Replica.OpenThreads[props.threadId];
+    const open = environmentState().Replica.OpenThreads[props.threadId];
     if (held === null || open === undefined) return null;
     return threadLineage({ ...held, titles: lineageTitles(open, untitled()) });
   });
@@ -724,100 +767,111 @@ function BranchPicker(props: {
   );
 }
 
-const BranchMenu = BranchList.provider(
-  (props: { trigger: HTMLElement; value: string | null; onClose: () => void }) => {
-    const details = ThreadDetails.use();
-    const list = useBranchList(() => ({
-      EnvironmentId: details.state.EnvironmentId,
-      Cwd: details.state.Cwd,
-    }));
-    const loading = useInFlight(loadBranches, () => list.state);
-    const [query, setQuery] = createSignal("");
-    const cwd = () => details.state.Cwd;
-    const exactBranch = () => {
-      const trimmed = query().trim();
-      return list.state.Branches?.find((ref) => ref.Name === trimmed);
-    };
-    const matching = createMemo(() =>
-      (list.state.Branches ?? []).filter((ref) => branchMatchesQuery(ref.Name, query())),
-    );
-    const badge = (ref: IBranchRef) =>
-      ref.Current
-        ? "current"
-        : blockedByWorktree(ref, cwd())
-          ? "worktree"
-          : ref.IsRemote
-            ? "remote"
-            : ref.IsDefault
-              ? "default"
-              : null;
-    return (
-      <BranchPicker
-        trigger={props.trigger}
-        value={props.value}
-        query={query()}
-        loading={loading() && list.state.Branches === null}
-        empty={
-          list.state.Error === null && list.state.Branches?.length === 0 && query().trim() === ""
-        }
-        error={list.state.Error}
-        onQuery={(next) => {
-          setQuery(next);
-          list.load(next);
-        }}
-        onClose={props.onClose}
-      >
-        <For each={matching()}>
-          {(ref) => {
-            const blocked = () => blockedByWorktree(ref, cwd());
-            const row = () => (
-              <ComboboxItem
-                value={ref.Name}
-                disabled={blocked()}
-                onClick={() => {
-                  void details.selectBranch(ref);
-                  props.onClose();
-                }}
+const BranchMenuBody = (props: {
+  trigger: HTMLElement;
+  value: string | null;
+  onClose: () => void;
+}) => {
+  const details = useProvider(ThreadDetails);
+  const dispatch = useDispatch();
+  const detailsState = useEntity(details);
+  const list = useBranchList(() => ({
+    EnvironmentId: detailsState().EnvironmentId,
+    Cwd: detailsState().Cwd,
+  }));
+  const loading = useInFlight(loadBranches, () => list.state);
+  const [query, setQuery] = createSignal("");
+  const cwd = () => detailsState().Cwd;
+  const exactBranch = () => {
+    const trimmed = query().trim();
+    return list.state.Branches?.find((ref) => ref.Name === trimmed);
+  };
+  const matching = createMemo(() =>
+    (list.state.Branches ?? []).filter((ref) => branchMatchesQuery(ref.Name, query())),
+  );
+  const badge = (ref: IBranchRef) =>
+    ref.Current
+      ? "current"
+      : blockedByWorktree(ref, cwd())
+        ? "worktree"
+        : ref.IsRemote
+          ? "remote"
+          : ref.IsDefault
+            ? "default"
+            : null;
+  return (
+    <BranchPicker
+      trigger={props.trigger}
+      value={props.value}
+      query={query()}
+      loading={loading() && list.state.Branches === null}
+      empty={
+        list.state.Error === null && list.state.Branches?.length === 0 && query().trim() === ""
+      }
+      error={list.state.Error}
+      onQuery={(next) => {
+        setQuery(next);
+        list.load(next);
+      }}
+      onClose={props.onClose}
+    >
+      <For each={matching()}>
+        {(ref) => {
+          const blocked = () => blockedByWorktree(ref, cwd());
+          const row = () => (
+            <ComboboxItem
+              value={ref.Name}
+              disabled={blocked()}
+              onClick={() => {
+                void dispatch(selectBranch, details, ref);
+                props.onClose();
+              }}
+            >
+              <div class="flex w-full min-w-0 items-center justify-between gap-2">
+                <span class="min-w-0 flex-1 truncate">{ref.Name}</span>
+                <Show when={badge(ref)}>
+                  {(held) => (
+                    <span class="shrink-0 text-3xs text-muted-foreground/45">{held()}</span>
+                  )}
+                </Show>
+              </div>
+            </ComboboxItem>
+          );
+          return (
+            <Show when={blocked()} fallback={row()}>
+              <span
+                class="block w-full cursor-not-allowed"
+                data-tip={`Checked out in ${ref.WorktreePath}`}
+                data-tip-side="left"
               >
-                <div class="flex w-full min-w-0 items-center justify-between gap-2">
-                  <span class="min-w-0 flex-1 truncate">{ref.Name}</span>
-                  <Show when={badge(ref)}>
-                    {(held) => (
-                      <span class="shrink-0 text-3xs text-muted-foreground/45">{held()}</span>
-                    )}
-                  </Show>
-                </div>
-              </ComboboxItem>
-            );
-            return (
-              <Show when={blocked()} fallback={row()}>
-                <span
-                  class="block w-full cursor-not-allowed"
-                  data-tip={`Checked out in ${ref.WorktreePath}`}
-                  data-tip-side="left"
-                >
-                  {row()}
-                </span>
-              </Show>
-            );
+                {row()}
+              </span>
+            </Show>
+          );
+        }}
+      </For>
+      <Show when={query().trim() !== "" && exactBranch() === undefined}>
+        <ComboboxItem
+          value={`__create_new_branch__:${query().trim()}`}
+          onClick={() => {
+            void dispatch(createBranch, details, query());
+            props.onClose();
           }}
-        </For>
-        <Show when={query().trim() !== "" && exactBranch() === undefined}>
-          <ComboboxItem
-            value={`__create_new_branch__:${query().trim()}`}
-            onClick={() => {
-              void details.createBranch(query());
-              props.onClose();
-            }}
-          >
-            <span class="truncate">Create new ref "{query().trim()}"</span>
-          </ComboboxItem>
-        </Show>
-      </BranchPicker>
-    );
-  },
-  getDefaultBranchList,
-);
+        >
+          <span class="truncate">Create new ref "{query().trim()}"</span>
+        </ComboboxItem>
+      </Show>
+    </BranchPicker>
+  );
+};
+const BranchMenu = (props: { trigger: HTMLElement; value: string | null; onClose: () => void }) => {
+  const value = useProvider(BranchList, getDefaultBranchList);
+  return (
+    <BranchList value={value}>
+      <BranchMenuBody {...props} />
+    </BranchList>
+  );
+};
 
 interface IDetailsProps {
   /** The thread's branch, which stands in for git status until status arrives. */
@@ -829,15 +883,23 @@ interface IDetailsProps {
 }
 
 const Body = (props: IDetailsProps) => {
-  const details = ThreadDetails.use();
-  const work = GitWork.use();
-  const session = ThreadSession.use();
-  const environment = Environment.use();
-  const status = useResource(() => details.state, "Details/Status");
-  const switchingBranch = useInFlight(SwitchingBranch, () => details.state);
-  const busy = useInFlight(GitRunning, () => work.state);
+  const details = useProvider(ThreadDetails);
+  const dispatch = useDispatch();
+  const detailsState = useEntity(details);
+  const work = useProvider(GitWork);
+  const workState = useEntity(work);
+  const workDefaultBranchConfirm = useSelect(defaultBranchConfirm, work);
+  const session = useProvider(ThreadSession);
+  const sessionState = useEntity(session);
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const environmentEditors = useSelect(editors, environment);
+  const environmentOpenMode = useSelect(openMode, environment);
+  const status = useResource(() => detailsState(), "Details/Status");
+  const switchingBranch = useInFlight(SwitchingBranch, () => detailsState());
+  const busy = useInFlight(GitRunning, () => workState());
   const git = () => status.value()?.Status ?? null;
-  const cwd = () => details.state.Cwd;
+  const cwd = () => detailsState().Cwd;
   const [menu, setMenu] = createSignal<{
     Kind: "editor" | "git" | "scripts";
     Anchor: IMenuAnchor;
@@ -874,7 +936,7 @@ const Body = (props: IDetailsProps) => {
     return status === null ? props.branch : status.refName;
   };
   const preferredLabel = () => {
-    const preferred = environment.editors().Preferred;
+    const preferred = environmentEditors().Preferred;
     return preferred === null
       ? "Open in editor"
       : `Open in ${editorLabel(preferred, navigator.platform)}`;
@@ -882,23 +944,25 @@ const Body = (props: IDetailsProps) => {
   // Follows OpenInPicker in apps/web/src/components/chat/OpenInPicker.tsx, whose editors run on the
   // server's machine only when this client is on it.
   const editorUnavailable = () =>
-    editorUnavailableReason(environment.openMode(), environment.state.Label);
+    editorUnavailableReason(environmentOpenMode(), environmentState().Label);
   const closeMenu = () => setMenu(null);
   const toggleMenu = (kind: "editor" | "git" | "scripts", anchor: IMenuAnchor) => {
     if (menu()?.Anchor.Trigger === anchor.Trigger) closeMenu();
     else setMenu({ Kind: kind, Anchor: anchor });
   };
   const openEditor = (editor: string | null) => {
-    const target = editor ?? environment.editors().Preferred;
-    if (target !== null) void environment.preferEditor(target);
-    void work.openEditor(target);
+    const target = editor ?? environmentEditors().Preferred;
+    if (target !== null) void dispatch(preferEditor, environment, target);
+    void dispatch(openEditorAction, work, target);
   };
 
   const runQuick = () => {
     const action = quick();
-    if (action.kind === "run_pull") return void work.pull();
+    if (action.kind === "run_pull") return void dispatch(pull, work);
     if (action.kind === "run_action" && action.action !== undefined) {
-      void work.runGitAction(
+      void dispatch(
+        runGitAction,
+        work,
         {
           Action: action.action,
           CommitMessage: null,
@@ -914,7 +978,9 @@ const Body = (props: IDetailsProps) => {
     closeMenu();
     if (item.disabled) return;
     if (item.dialogAction === "commit") return setCommitting(true);
-    void work.runGitAction(
+    void dispatch(
+      runGitAction,
+      work,
       {
         Action: item.dialogAction === "push" ? "push" : "create_pr",
         CommitMessage: null,
@@ -927,12 +993,12 @@ const Body = (props: IDetailsProps) => {
   };
   const runScript = (script: ProjectScript) => {
     closeMenu();
-    void session.runScript(script);
+    void dispatch(runScriptAction, session, script);
   };
   const openBranches = (trigger: HTMLElement) =>
     setBranchPicker(branchPicker() === null ? { Trigger: trigger } : null);
   const pendingCopy = () => {
-    const pending = work.defaultBranchConfirm()?.Request;
+    const pending = workDefaultBranchConfirm()?.request;
     if (pending === undefined) return null;
     return defaultBranchDialogCopy({
       action: pending.Action,
@@ -942,7 +1008,7 @@ const Body = (props: IDetailsProps) => {
     });
   };
   const featureBranchBlock = () => {
-    const pending = work.defaultBranchConfirm()?.Request;
+    const pending = workDefaultBranchConfirm()?.request;
     return pending === undefined
       ? null
       : featureBranchUnavailableReason({
@@ -952,35 +1018,34 @@ const Body = (props: IDetailsProps) => {
         });
   };
   const chooseDefaultBranch = (choice?: IDefaultBranchChoice) => {
-    const entry = work.defaultBranchConfirm();
-    if (entry !== null)
-      void work.chooseDefaultBranch(entry.Id as IAskId<IDefaultBranchChoice>, choice);
+    const entry = workDefaultBranchConfirm();
+    if (entry !== null) void dispatch(chooseDefaultBranchAction, work, entry.id, choice);
   };
-  const noticeLabel = () => work.state.Notice?.Title ?? null;
+  const noticeLabel = () => workState().Notice?.Title ?? null;
 
   return (
     <div>
       <section class={SECTION} aria-label="Workspace">
-        <div class={INERT_ROW} aria-label={`Run context: ${environment.state.Label}`}>
+        <div class={INERT_ROW} aria-label={`Run context: ${environmentState().Label}`}>
           <Server />
-          <span class={LABEL}>{environment.state.Label || "This machine"}</span>
+          <span class={LABEL}>{environmentState().Label || "This machine"}</span>
           <Show when={editorUnavailable() === null}>
             <button
               class={ICON_ACTION}
               aria-label="Open folder"
               data-tip="Open folder"
-              onClick={() => void environment.openInFileManager(cwd())}
+              onClick={() => void dispatch(openInFileManager, environment, cwd())}
             >
               <Folder />
             </button>
           </Show>
         </div>
-        <Show when={environment.editors().Available.length > 0}>
+        <Show when={environmentEditors().Available.length > 0}>
           <SplitRow
             label={editorUnavailable() === null ? preferredLabel() : "Open in editor"}
             icon={
               <EditorIcon
-                editor={editorUnavailable() === null ? (environment.editors().Preferred ?? "") : ""}
+                editor={editorUnavailable() === null ? (environmentEditors().Preferred ?? "") : ""}
               />
             }
             disabled={editorUnavailable() !== null}
@@ -1010,7 +1075,7 @@ const Body = (props: IDetailsProps) => {
             />
           )}
         </Show>
-        <Show when={session.state.ScriptError}>{(error) => <p class={ERROR}>{error()}</p>}</Show>
+        <Show when={sessionState().ScriptError}>{(error) => <p class={ERROR}>{error()}</p>}</Show>
       </section>
 
       <Show when={git()?.isRepo ?? props.branch !== null}>
@@ -1039,7 +1104,7 @@ const Body = (props: IDetailsProps) => {
                   <Spinner aria-hidden="true" />
                 </Show>
                 <span class={LABEL}>{busy() ? "Working…" : noticeLabel()}</span>
-                <Show when={!busy() && work.state.Notice?.Url}>
+                <Show when={!busy() && workState().Notice?.Url}>
                   {(url) => (
                     <a
                       class={ICON_ACTION}
@@ -1070,12 +1135,12 @@ const Body = (props: IDetailsProps) => {
               menuDisabled={busy()}
               onRun={runQuick}
               onMenu={(anchor) => {
-                if (menu() === null) void details.refreshStatus();
+                if (menu() === null) void dispatch(refreshStatus, details);
                 toggleMenu("git", anchor);
               }}
             />
           </Show>
-          <button class={ROW} onClick={() => void session.openDiff(null, null)}>
+          <button class={ROW} onClick={() => void dispatch(openDiff, session, null, null)}>
             <FileDiff />
             <span class="flex min-w-0 flex-1 items-baseline gap-1.5">
               <span>Changes</span>
@@ -1097,7 +1162,7 @@ const Body = (props: IDetailsProps) => {
         </section>
       </Show>
 
-      <LineageSection threadId={session.state.ThreadId} />
+      <LineageSection threadId={sessionState().ThreadId} />
 
       <Presence when={menu()} keyed>
         {(held) => {
@@ -1118,7 +1183,7 @@ const Body = (props: IDetailsProps) => {
                 )}
               </Show>
               <Show when={open.Kind === "editor" && editorUnavailable() === null}>
-                <For each={environment.editors().Available}>
+                <For each={environmentEditors().Available}>
                   {(editor) => (
                     <MenuItem onClick={() => openEditor(editor)}>
                       <EditorIcon editor={editor} />
@@ -1201,7 +1266,7 @@ const Body = (props: IDetailsProps) => {
             status={held()}
             onClose={() => setCommitting(false)}
             onCommit={(featureBranch, listed) =>
-              void work.commitFromDialog(featureBranch, listed, actionContext(held()))
+              void dispatch(commitFromDialog, work, featureBranch, listed, actionContext(held()))
             }
           />
         )}
@@ -1212,7 +1277,7 @@ const Body = (props: IDetailsProps) => {
           <AddScriptDialog
             onClose={() => setAddingScript(false)}
             onAdd={(name, command) =>
-              void session.saveScripts([
+              void dispatch(saveScripts, session, [
                 ...props.scripts,
                 {
                   id: newScriptId(name, props.scripts),
@@ -1272,14 +1337,29 @@ const Body = (props: IDetailsProps) => {
   );
 };
 
-const DetailsCard = ThreadDetails.provider(Body);
+const DetailsCard = (props: Parameters<typeof Body>[0] & { state: IThreadDetails }) => {
+  return (
+    <ThreadDetails value={props.state}>
+      <Body {...props} />
+    </ThreadDetails>
+  );
+};
 
-export const ThreadDetailsCard = GitWork.provider<IDetailsProps & { details: IThreadDetails }>(
-  (props) => {
-    const card = omit(props, "state", "details");
-    return <DetailsCard {...card} state={props.details} />;
-  },
-);
+const ThreadDetailsCardBody = (
+  props: IDetailsProps & { details: IThreadDetails } & { state: IGitWork },
+) => {
+  const card = omit(props, "state", "details");
+  return <DetailsCard {...card} state={props.details} />;
+};
+export const ThreadDetailsCard = (
+  props: IDetailsProps & { details: IThreadDetails } & { state: IGitWork },
+) => {
+  return (
+    <GitWork value={props.state}>
+      <ThreadDetailsCardBody {...props} />
+    </GitWork>
+  );
+};
 
 /**
  * The card's frame: pinned in the chat's corner when it fits there, else a popover under the

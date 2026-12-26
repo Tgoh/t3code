@@ -1,10 +1,22 @@
 import { projectCloneProgressSummary } from "@t3tools/client-runtime/contract-labels";
 import { projectCloneDisplayName, type ProjectCloneSnapshot } from "@t3tools/contracts";
-import { useInFlight, useResource } from "treflex-solid";
+import {
+  useInFlight,
+  useResource,
+  useDispatch,
+  useEntity,
+  useProvider,
+  useSelect,
+} from "treflex-solid";
 import { createEffect, createMemo, onCleanup, Show, untrack } from "solid-js";
 
 import { cloneToastTracker } from "./cloneToasts";
-import Environment, { cloneControl } from "./Environment";
+import Environment, {
+  cloneControl,
+  newThread,
+  projectCommand,
+  selectedDraftSession,
+} from "./Environment";
 import { Download } from "./icons";
 import { Button } from "./ui/Button";
 import { BANNER, BANNER_ACTIONS, BANNER_BODY, BANNER_TITLE } from "./ui/notice";
@@ -12,8 +24,9 @@ import { toastManager } from "./ui/toastStore";
 
 // Follows useProjectClone in apps/web/src/state/projectClones.ts.
 export function useProjectClone(projectId: () => string | null) {
-  const environment = Environment.use();
-  const clones = useResource(environment.state, "Project/Clones");
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const clones = useResource(() => environmentState(), "Project/Clones");
   return createMemo((): ProjectCloneSnapshot | null => {
     const id = projectId();
     if (id === null) return null;
@@ -25,17 +38,21 @@ export function useProjectClone(projectId: () => string | null) {
 const silenced = new Set<string>();
 
 export function CloneToasts() {
-  const environment = Environment.use();
-  const clones = useResource(environment.state, "Project/Clones");
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
+  const environmentSelectedDraftSession = useSelect(selectedDraftSession, environment);
+  const clones = useResource(() => environmentState(), "Project/Clones");
   const tracker = cloneToastTracker(toastManager, silenced, {
-    cancel: (projectId) => void environment.cloneControl(projectId, "cancel"),
-    retry: (projectId) => void environment.cloneControl(projectId, "retry"),
-    remove: (projectId) => void environment.projectCommand(projectId, { Kind: "delete" }),
-    open: (projectId) => void environment.newThread(projectId),
+    cancel: (projectId) => void dispatch(cloneControl, environment, projectId, "cancel"),
+    retry: (projectId) => void dispatch(cloneControl, environment, projectId, "retry"),
+    remove: (projectId) =>
+      void dispatch(projectCommand, environment, projectId, { Kind: "delete" }),
+    open: (projectId) => void dispatch(newThread, environment, projectId),
   });
   createEffect(
     () => ({
-      viewed: environment.selectedDraftSession()?.NewThreadProjectId ?? null,
+      viewed: environmentSelectedDraftSession()?.NewThreadProjectId ?? null,
       listed: (clones.value() ?? []).map((clone) => ({ ...clone })),
     }),
     ({ viewed, listed }) => untrack(() => tracker.sync(listed, viewed)),
@@ -52,8 +69,10 @@ export function cloneSendBlock(clone: ProjectCloneSnapshot | null): string | nul
 
 // Follows useProjectCloneBanner in apps/web/src/components/chat/useProjectCloneBanner.tsx.
 export function ProjectCloneBanner(props: { clone: ProjectCloneSnapshot }) {
-  const environment = Environment.use();
-  const controlling = useInFlight(cloneControl, () => environment.state);
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
+  const controlling = useInFlight(cloneControl, () => environmentState());
   const name = () => projectCloneDisplayName(props.clone);
   const projectId = () => props.clone.projectId;
   const cancelled = () => props.clone.phase === "cancelled";
@@ -79,7 +98,9 @@ export function ProjectCloneBanner(props: { clone: ProjectCloneSnapshot }) {
               <Button
                 size="xs"
                 variant="ghost"
-                onClick={() => environment.projectCommand(projectId(), { Kind: "delete" })}
+                onClick={() =>
+                  dispatch(projectCommand, environment, projectId(), { Kind: "delete" })
+                }
               >
                 Remove project
               </Button>
@@ -87,7 +108,7 @@ export function ProjectCloneBanner(props: { clone: ProjectCloneSnapshot }) {
                 size="xs"
                 variant="ghost"
                 disabled={controlling()}
-                onClick={() => environment.cloneControl(projectId(), "retry")}
+                onClick={() => dispatch(cloneControl, environment, projectId(), "retry")}
               >
                 Retry
               </Button>
@@ -102,7 +123,7 @@ export function ProjectCloneBanner(props: { clone: ProjectCloneSnapshot }) {
             size="xs"
             variant="ghost"
             disabled={controlling()}
-            onClick={() => environment.cloneControl(projectId(), "cancel")}
+            onClick={() => dispatch(cloneControl, environment, projectId(), "cancel")}
           >
             Cancel
           </Button>

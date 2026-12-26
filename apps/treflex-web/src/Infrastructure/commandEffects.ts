@@ -10,7 +10,7 @@ import type {
   ThreadHandoffOption,
 } from "@t3tools/contracts";
 import type { EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
-import { defineEffect, generateGuid, type IActionGenerator, type IEffect } from "treflex";
+import { defineEffect, generateGuid, type ActionGenerator, type Effect } from "treflex";
 
 import type { IFileReadError, IPreviewText } from "../filePreview";
 import type { IWireProjection, IWireTurnItem } from "./wire";
@@ -90,8 +90,8 @@ export interface IRewind {
   Checkpoint: { Id: string; ScopeId: string } | null;
 }
 
-interface IRewindEffect extends IEffect, IRewind {
-  Type: "rewind";
+interface IRewindEffect extends Effect, IRewind {
+  $Type: "rewind";
 }
 
 export const rewindEffect = defineEffect<IRewindEffect, void>("rewind");
@@ -106,8 +106,8 @@ export interface IForkThread {
   Title: string;
 }
 
-interface IForkThreadEffect extends IEffect, IForkThread {
-  Type: "forkThread";
+interface IForkThreadEffect extends Effect, IForkThread {
+  $Type: "forkThread";
 }
 
 export const forkThreadEffect = defineEffect<IForkThreadEffect, void>("forkThread");
@@ -120,14 +120,14 @@ export interface IMergeBack {
   RunId: string;
 }
 
-interface IMergeBackEffect extends IEffect, IMergeBack {
-  Type: "mergeBack";
+interface IMergeBackEffect extends Effect, IMergeBack {
+  $Type: "mergeBack";
 }
 
 export const mergeBackEffect = defineEffect<IMergeBackEffect, void>("mergeBack");
 
-interface IThreadTitlesEffect extends IEffect {
-  Type: "threadTitles";
+interface IThreadTitlesEffect extends Effect {
+  $Type: "threadTitles";
   EnvironmentId: string;
   ThreadIds: string[];
 }
@@ -166,14 +166,14 @@ export interface IModelFavorite {
   Model: string;
 }
 
-interface IStartTurnEffect extends IEffect, IStartTurn {
-  Type: "startTurn";
+interface IStartTurnEffect extends Effect, IStartTurn {
+  $Type: "startTurn";
 }
-interface IStopThreadEffect extends IEffect, IStopThread {
-  Type: "stopThread";
+interface IStopThreadEffect extends Effect, IStopThread {
+  $Type: "stopThread";
 }
-interface IRespondRequestEffect extends IEffect, IRespondRequest {
-  Type: "respondRequest";
+interface IRespondRequestEffect extends Effect, IRespondRequest {
+  $Type: "respondRequest";
 }
 
 export interface IThreadDiff {
@@ -199,8 +199,8 @@ export interface ITurnDiff {
   Repositories: IRepositoryDiff[];
 }
 
-interface IThreadDiffEffect extends IEffect, IThreadDiff {
-  Type: "threadDiff";
+interface IThreadDiffEffect extends Effect, IThreadDiff {
+  $Type: "threadDiff";
 }
 
 export interface ITurnItemRequest {
@@ -209,8 +209,8 @@ export interface ITurnItemRequest {
   ItemId: string;
 }
 
-interface ITurnItemEffect extends IEffect, ITurnItemRequest {
-  Type: "turnItem";
+interface ITurnItemEffect extends Effect, ITurnItemRequest {
+  $Type: "turnItem";
 }
 
 export type IThreadCommand =
@@ -233,8 +233,8 @@ export type IThreadCommand =
   | { Kind: "runtimeMode"; Mode: IWireRuntimeMode }
   | { Kind: "branch"; Branch: string | null };
 
-interface IThreadCommandEffect extends IEffect {
-  Type: "threadCommand";
+interface IThreadCommandEffect extends Effect {
+  $Type: "threadCommand";
   EnvironmentId: string;
   ThreadId: string;
   CommandId: string;
@@ -253,8 +253,8 @@ export type IProjectCommand =
   | { Kind: "delete"; Force?: boolean; ExpectedThreadIds?: string[]; SnapshotSequence?: number }
   | { Kind: "scripts"; Scripts: ProjectScript[] };
 
-interface IProjectCommandEffect extends IEffect {
-  Type: "projectCommand";
+interface IProjectCommandEffect extends Effect {
+  $Type: "projectCommand";
   EnvironmentId: string;
   ProjectId: string;
   CommandId: string;
@@ -268,8 +268,8 @@ export interface IFolderListing {
   Entries: Array<{ name: string; fullPath: string }>;
 }
 
-interface IBrowseFoldersEffect extends IEffect {
-  Type: "browseFolders";
+interface IBrowseFoldersEffect extends Effect {
+  $Type: "browseFolders";
   EnvironmentId: string;
   PartialPath: string;
   Cwd: string | null;
@@ -279,8 +279,8 @@ export interface IProjectEntries {
   Entries: Array<{ path: string; kind: "file" | "directory" }>;
 }
 
-interface ISearchEntriesEffect extends IEffect {
-  Type: "searchEntries";
+interface ISearchEntriesEffect extends Effect {
+  $Type: "searchEntries";
   EnvironmentId: string;
   Cwd: string;
   Query: string;
@@ -295,8 +295,8 @@ export const browseFoldersEffect = defineEffect<IBrowseFoldersEffect, IFolderLis
   "browseFolders",
 );
 
-interface IFileKindsEffect extends IEffect {
-  Type: "fileKinds";
+interface IFileKindsEffect extends Effect {
+  $Type: "fileKinds";
   EnvironmentId: string;
   /** Absolute host paths, or `~/` ones. */
   Paths: string[];
@@ -308,8 +308,8 @@ export const fileKindsEffect = defineEffect<
   Array<"file" | "directory" | "other" | null>
 >("fileKinds");
 
-interface ISearchThreadsEffect extends IEffect {
-  Type: "searchThreads";
+interface ISearchThreadsEffect extends Effect {
+  $Type: "searchThreads";
   EnvironmentId: string;
   Query: string;
   ProjectIds?: string[];
@@ -328,16 +328,17 @@ export interface IStartClone {
   DestinationPath: string;
 }
 
-interface IStartCloneEffect extends IEffect, IStartClone {
-  Type: "startClone";
+interface IStartCloneEffect extends Effect, IStartClone {
+  $Type: "startClone";
 }
 
-export const startCloneEffect = defineEffect<IStartCloneEffect, void>("startClone", {
+/** Answers with the server's refusal, or null: treflex keeps a `redact` effect's thrown message from its action. */
+export const startCloneEffect = defineEffect<IStartCloneEffect, string | null>("startClone", {
   redact: true,
 });
 
-interface ICloneControlEffect extends IEffect {
-  Type: "cloneControl";
+interface ICloneControlEffect extends Effect {
+  $Type: "cloneControl";
   EnvironmentId: string;
   ProjectId: string;
   Kind: "cancel" | "retry";
@@ -351,16 +352,16 @@ export interface INewProject {
   CommitError: string | null;
 }
 
-interface INewProjectEffect extends IEffect {
-  Type: "newProject";
+interface INewProjectEffect extends Effect {
+  $Type: "newProject";
   EnvironmentId: string;
   Name: string;
 }
 
 export const newProjectEffect = defineEffect<INewProjectEffect, INewProject>("newProject");
 
-interface IOpenInFileManagerEffect extends IEffect {
-  Type: "openInFileManager";
+interface IOpenInFileManagerEffect extends Effect {
+  $Type: "openInFileManager";
   EnvironmentId: string;
   Path: string;
   /** Selects the file in its folder rather than opening the folder. */
@@ -371,8 +372,8 @@ export const openInFileManagerEffect = defineEffect<IOpenInFileManagerEffect, vo
   "openInFileManager",
 );
 
-interface IOpenInEditorEffect extends IEffect {
-  Type: "openInEditor";
+interface IOpenInEditorEffect extends Effect {
+  $Type: "openInEditor";
   EnvironmentId: string;
   // An absolute path, with a `:line:column` suffix when it names a position, unless `Exact`.
   Path: string;
@@ -386,8 +387,8 @@ export const openInEditorEffect = defineEffect<IOpenInEditorEffect, string>("ope
 
 export const threadDiffEffect = defineEffect<IThreadDiffEffect, ITurnDiff>("threadDiff");
 
-interface ITaskFolderEffect extends IEffect {
-  Type: "taskFolder";
+interface ITaskFolderEffect extends Effect {
+  $Type: "taskFolder";
   EnvironmentId: string;
   WorktreePath: string;
 }
@@ -407,8 +408,8 @@ export type IMcpAppRequest =
       StructuredContent?: Record<string, unknown>;
     };
 
-interface IMcpAppEffect extends IEffect {
-  Type: "mcpApp";
+interface IMcpAppEffect extends Effect {
+  $Type: "mcpApp";
   EnvironmentId: string;
   ThreadId: string;
   ItemId: string;
@@ -421,8 +422,8 @@ export const mcpAppEffect = defineEffect<IMcpAppEffect, unknown>("mcpApp");
 /** The whole item, with the output and input the wire leaves out, or null once it's gone. */
 export const turnItemEffect = defineEffect<ITurnItemEffect, IWireTurnItem | null>("turnItem");
 
-interface IAssetUrlEffect extends IEffect {
-  Type: "assetUrl";
+interface IAssetUrlEffect extends Effect {
+  $Type: "assetUrl";
   EnvironmentId: string;
   Resource: AssetResource;
 }
@@ -440,8 +441,8 @@ export interface IAssetUrl {
 
 export const assetUrlEffect = defineEffect<IAssetUrlEffect, IAssetUrl>("assetUrl");
 
-interface IReadProjectFileEffect extends IEffect {
-  Type: "readProjectFile";
+interface IReadProjectFileEffect extends Effect {
+  $Type: "readProjectFile";
   EnvironmentId: string;
   Cwd: string;
   /** Workspace-relative, or an absolute host path. */
@@ -457,8 +458,8 @@ export const readProjectFileEffect = defineEffect<IReadProjectFileEffect, IProje
   "readProjectFile",
 );
 
-interface IAssetTextEffect extends IEffect {
-  Type: "assetText";
+interface IAssetTextEffect extends Effect {
+  $Type: "assetText";
   EnvironmentId: string;
   Resource: AssetResource;
   SizeBytes: number;
@@ -467,12 +468,12 @@ interface IAssetTextEffect extends IEffect {
 /** The first megabyte of a signed asset, as text. */
 export const assetTextEffect = defineEffect<IAssetTextEffect, IPreviewText>("assetText");
 
-interface IQueueCommandEffect extends IEffect, IQueueCommand {
-  Type: "queueCommand";
+interface IQueueCommandEffect extends Effect, IQueueCommand {
+  $Type: "queueCommand";
 }
 
-interface ICloseTerminalEffect extends IEffect {
-  Type: "closeTerminal";
+interface ICloseTerminalEffect extends Effect {
+  $Type: "closeTerminal";
   EnvironmentId: string;
   ThreadId: string;
   TerminalId: string;
@@ -489,11 +490,12 @@ export interface ISecretAnswer {
   Input: SecretRequestAnswerInput;
 }
 
-interface ISecretAnswerEffect extends IEffect, ISecretAnswer {
-  Type: "answerSecret";
+interface ISecretAnswerEffect extends Effect, ISecretAnswer {
+  $Type: "answerSecret";
 }
 
-export const answerSecretEffect = defineEffect<ISecretAnswerEffect, void>("answerSecret", {
+/** Answers with the server's refusal, or null, as `startCloneEffect` does. */
+export const answerSecretEffect = defineEffect<ISecretAnswerEffect, string | null>("answerSecret", {
   redact: true,
 });
 
@@ -502,11 +504,12 @@ export interface ILinkAnswer {
   Input: PeerLinkRequestAnswerInput;
 }
 
-interface ILinkAnswerEffect extends IEffect, ILinkAnswer {
-  Type: "answerLink";
+interface ILinkAnswerEffect extends Effect, ILinkAnswer {
+  $Type: "answerLink";
 }
 
-export const answerLinkEffect = defineEffect<ILinkAnswerEffect, void>("answerLink", {
+/** Answers with the server's refusal, or null, as `startCloneEffect` does. */
+export const answerLinkEffect = defineEffect<ILinkAnswerEffect, string | null>("answerLink", {
   redact: true,
 });
 
@@ -515,14 +518,17 @@ export interface IFeedbackAnswer {
   Input: AgentFeedbackAnswerInput;
 }
 
-interface IFeedbackAnswerEffect extends IEffect, IFeedbackAnswer {
-  Type: "answerFeedback";
+interface IFeedbackAnswerEffect extends Effect, IFeedbackAnswer {
+  $Type: "answerFeedback";
 }
 
-export const answerFeedbackEffect = defineEffect<IFeedbackAnswerEffect, void>("answerFeedback");
+/** Answers with the server's refusal, or null. */
+export const answerFeedbackEffect = defineEffect<IFeedbackAnswerEffect, string | null>(
+  "answerFeedback",
+);
 
-interface IHandoffOptionsEffect extends IEffect {
-  Type: "handoffOptions";
+interface IHandoffOptionsEffect extends Effect {
+  $Type: "handoffOptions";
   EnvironmentId: string;
   ThreadId: string;
 }
@@ -541,8 +547,8 @@ export type IHandoffAnswer =
   | { Kind: "move"; EnvironmentId: string; ProjectId: string | null }
   | { Kind: "decline" };
 
-interface IHandoffAnswerEffect extends IEffect {
-  Type: "answerHandoff";
+interface IHandoffAnswerEffect extends Effect {
+  $Type: "answerHandoff";
   EnvironmentId: string;
   ThreadId: string;
   ItemId: string;
@@ -552,7 +558,7 @@ interface IHandoffAnswerEffect extends IEffect {
 export const answerHandoffEffect = defineEffect<IHandoffAnswerEffect, void>("answerHandoff");
 
 export function* withCommandId<R>(
-  run: (commandId: string) => IActionGenerator<R>,
-): IActionGenerator<R> {
+  run: (commandId: string) => ActionGenerator<R>,
+): ActionGenerator<R> {
   return yield* run(yield* generateGuid());
 }

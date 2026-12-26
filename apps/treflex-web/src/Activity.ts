@@ -1,15 +1,17 @@
 import type { BackgroundScope } from "@t3tools/contracts";
 import {
-  type IActionGenerator,
-  type IOpenGenerator,
+  type ActionGenerator,
+  type OpenGenerator,
   isEnded,
   open,
   openResource,
-  receiver,
-  start,
+  handOff,
   startTimer,
   stopTimer,
-  transient,
+  transientKind,
+  named,
+  type ResourceDeliveryOf,
+  action,
 } from "treflex";
 
 import type { IEnvironment } from "./Environment";
@@ -18,22 +20,17 @@ import { clockNowEffect } from "./Infrastructure/preferences";
 import { followViewing } from "./Shell";
 
 declare module "treflex" {
-  interface IResourceRegistry {
-    "Device/Activity": { Type: "deviceActivity" };
-    "Activity/Connected": { Type: "environmentConnected" };
-  }
-  interface ITimerRegistry {
-    "Activity/Report": {};
-    "Activity/Retry": {};
+  interface ResourceRegistry {
+    "Device/Activity": { type: "deviceActivity" };
+    "Activity/Connected": { type: "environmentConnected" };
   }
 }
 
-const deviceActivity = (draft: IEnvironment) =>
-  transient<IDeviceActivity>(draft, "Activity/Device", {
-    Visible: false,
-    Focused: false,
-    RecentlyInteracted: false,
-  });
+const deviceActivity = transientKind<IDeviceActivity>("Activity/Device", {
+  Visible: false,
+  Focused: false,
+  RecentlyInteracted: false,
+});
 
 interface IReports {
   Seq: number;
@@ -44,13 +41,12 @@ interface IReports {
   Sent: { Fingerprint: string; At: number } | null;
 }
 
-const reportsOf = (draft: IEnvironment) =>
-  transient<IReports>(draft, "Activity/Reports", {
-    Seq: 0,
-    Latest: null,
-    InFlight: null,
-    Sent: null,
-  });
+const reportsOf = transientKind<IReports>("Activity/Reports", {
+  Seq: 0,
+  Latest: null,
+  InFlight: null,
+  Sent: null,
+});
 
 /** Shorter than the 120 s lease the report asks for, so a lease never lapses between reports. */
 const REPORT_INTERVAL_MS = 75_000;
@@ -61,12 +57,15 @@ const UNCHANGED_SKIP_MS = 15_000;
  * Follows apps/web/src/lib/backgroundActivityReporter.ts: the server refreshes provider status
  * and git status in the background only for scopes a client holds a live lease on.
  */
-export function* followActivity(draft: IEnvironment): IActionGenerator {
-  yield* startTimer(draft, "Activity/Report", ActivityReceiver, REPORT_INTERVAL_MS);
-  yield* openResource(draft, "Device/Activity", ActivityReceiver, { Type: "deviceActivity" });
-  yield* openResource(draft, "Activity/Connected", ActivityReceiver, {
-    Type: "environmentConnected",
-    EnvironmentId: draft.EnvironmentId,
+export function* followActivity(draft: IEnvironment): ActionGenerator {
+  yield* startTimer(Report, draft, { everyMs: REPORT_INTERVAL_MS });
+  yield* openResource(draft, "Device/Activity", { type: "deviceActivity", action: Activity });
+  yield* openResource(draft, "Activity/Connected", {
+    type: "environmentConnected",
+    action: Connected,
+    params: {
+      EnvironmentId: draft.EnvironmentId,
+    },
   });
 }
 
@@ -79,6 +78,11 @@ function scopes(draft: IEnvironment): BackgroundScope[] {
   return held;
 }
 
+export const Retry = action(function* runRetry(draft: IEnvironment): ActionGenerator {
+  yield* stopTimer(Retry, draft);
+  yield* handOff(reportActivity(draft, { Retry: true }));
+});
+
 interface IReportOptions {
   /** The one retry after a failure, which only a visible page sends. */
   Retry?: boolean;
@@ -87,7 +91,10 @@ interface IReportOptions {
 }
 
 // Follows forkEnvironmentReport and scheduleRetry in backgroundActivityReporter.ts.
-export function* reportActivity(draft: IEnvironment, options: IReportOptions = {}): IOpenGenerator {
+export const reportActivity = action(function* runReportActivity(
+  draft: IEnvironment,
+  options: IReportOptions = {},
+): OpenGenerator {
   const device = { ...(yield* deviceActivity(draft)) };
   if (options.Retry === true && !device.Visible) return;
   const held = scopes(draft);
@@ -105,7 +112,7 @@ export function* reportActivity(draft: IEnvironment, options: IReportOptions = {
       return;
     if (reports.InFlight?.Fingerprint === fingerprint) return;
   }
-  yield* stopTimer(draft, "Activity/Retry");
+  yield* stopTimer(Retry, draft);
   const seq = reports.Seq + 1;
   reports.Seq = seq;
   reports.Latest = { Seq: seq, Fingerprint: fingerprint };
@@ -120,48 +127,54 @@ export function* reportActivity(draft: IEnvironment, options: IReportOptions = {
   if (after.Latest?.Seq !== seq) {
     // Only a report of other state could have overwritten the newer one on the server.
     if (after.Latest !== null && after.Latest.Fingerprint !== fingerprint)
-      yield* start(reportActivity, draft, { Reassert: true });
+      yield* handOff(reportActivity(draft, { Reassert: true }));
     return;
   }
   if (outcome === "failed") {
     if (options.Retry !== true && device.Visible)
-      yield* startTimer(draft, "Activity/Retry", ActivityReceiver, RETRY_DELAY_MS);
+      yield* startTimer(Retry, draft, { everyMs: RETRY_DELAY_MS });
     return;
   }
   if (outcome === "sent") after.Sent = { Fingerprint: fingerprint, At: now };
-}
+});
 
 /** Forgets what was sent, so the next report goes out even if nothing changed. */
-function* forgetSent(draft: IEnvironment): IActionGenerator {
+function* forgetSent(draft: IEnvironment): ActionGenerator {
   const reports = yield* reportsOf(draft);
   reports.Sent = null;
   reports.InFlight = null;
-  yield* stopTimer(draft, "Activity/Retry");
+  yield* stopTimer(Retry, draft);
 }
 
-export const ActivityReceiver = receiver<IEnvironment>("ActivityReceiver")({
-  *"Activity/Report"(draft) {
-    yield* start(reportActivity, draft);
-  },
-  *"Activity/Retry"(draft) {
-    yield* stopTimer(draft, "Activity/Retry");
-    yield* start(reportActivity, draft, { Retry: true });
-  },
-  *"Activity/Connected"(draft, message) {
-    if (isEnded(message)) return;
-    yield* forgetSent(draft);
-    yield* start(reportActivity, draft);
-  },
-  *"Device/Activity"(draft, message) {
-    if (isEnded(message)) return;
-    Object.assign(yield* deviceActivity(draft), {
-      Visible: message.Visible,
-      Focused: message.Focused,
-      RecentlyInteracted: message.RecentlyInteracted,
-    });
-    if (message.Online === true) yield* forgetSent(draft);
-    else if (!message.Visible) yield* stopTimer(draft, "Activity/Retry");
-    yield* start(followViewing, draft.Replica.Shell, message.Visible && message.Focused);
-    yield* start(reportActivity, draft);
-  },
+export const Report = action(function* Report(draft: IEnvironment) {
+  yield* handOff(reportActivity(draft));
 });
+
+export const Connected = action(function* Connected(
+  draft: IEnvironment,
+  message: ResourceDeliveryOf<"Activity/Connected">,
+) {
+  if (isEnded(message)) return;
+  yield* forgetSent(draft);
+  yield* handOff(reportActivity(draft));
+});
+
+export const Activity = action(function* Activity(
+  draft: IEnvironment,
+  message: ResourceDeliveryOf<"Device/Activity">,
+) {
+  if (isEnded(message)) return;
+  Object.assign(yield* deviceActivity(draft), {
+    Visible: message.Visible,
+    Focused: message.Focused,
+    RecentlyInteracted: message.RecentlyInteracted,
+  });
+  if (message.Online === true) yield* forgetSent(draft);
+  else if (!message.Visible) yield* stopTimer(Retry, draft);
+  yield* handOff(followViewing(draft.Replica.Shell, message.Visible && message.Focused));
+  yield* handOff(reportActivity(draft));
+});
+
+named("Activity", { Report, Retry, Connected });
+
+named("Device", { Activity });

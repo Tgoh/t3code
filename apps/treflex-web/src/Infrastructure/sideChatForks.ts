@@ -1,21 +1,21 @@
 import { makeUnconfirmedSideChatForks } from "@t3tools/client-runtime/unconfirmed-side-chat-fork";
 import { CommandId, EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { defineEffect, type IEffect, implementation } from "treflex";
+import { defineEffect, type Effect, implementation } from "treflex";
 
 export interface ISideChatFork {
   TargetThreadId: string;
   CommandId: string;
 }
 
-interface IStoredSideChatForkEffect extends IEffect {
-  Type: "storedSideChatFork";
+interface IStoredSideChatForkEffect extends Effect {
+  $Type: "storedSideChatFork";
   EnvironmentId: string;
   ThreadId: string;
 }
 
 /** `Fork` null forgets the stored fork, if it is still the one `CommandId` sent. */
-interface IStoreSideChatForkEffect extends IEffect {
-  Type: "storeSideChatFork";
+interface IStoreSideChatForkEffect extends Effect {
+  $Type: "storeSideChatFork";
   EnvironmentId: string;
   ThreadId: string;
   Fork: ISideChatFork | null;

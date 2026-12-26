@@ -1,15 +1,24 @@
 import { applyOrchestrationV2ProjectionEvent } from "@t3tools/client-runtime/state/orchestration-v2-projection";
 import {
+  AuthAdministrativeClientScopes,
+  DEFAULT_CLIENT_SETTINGS,
   OrchestrationV2ThreadStreamItem,
   type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { createEffect, createMemo, createRoot, mapArray } from "solid-js";
-import { createTestRuntime, guids, settled } from "treflex";
+import { createTestRuntime, fireResource, guids, settled, implementation } from "treflex";
 import { expect, it } from "vite-plus/test";
 
-import { EnvironmentReceiver, openThread } from "../src/Environment";
-import { readPreferences } from "../src/Infrastructure/preferences";
+import { openThread } from "../src/Environment";
+import {
+  readPreferences,
+  clockNowEffect,
+  storeEditorEffect,
+  storePreferencesEffect,
+  storedEditorEffect,
+  storedPreferencesEffect,
+} from "../src/Infrastructure/preferences";
 import type {
   IWireProjection,
   IWireThreadEvent,
@@ -22,11 +31,9 @@ import {
   pendingOtherIds,
   pendingQuestionIds,
   requestItems,
-  ThreadReceiver,
   timelineEntries,
   timelineIds,
 } from "../src/OpenThread";
-import { registerReceivers } from "../src/receivers";
 import { getDefaultRoot, type IRoot, load } from "../src/Root";
 import { compactionOffer, type IThreadSession, setDraft } from "../src/ThreadSession";
 import {
@@ -39,6 +46,29 @@ import {
   snapshotOf,
   THREAD_ID,
 } from "../src/testing/threadFixture";
+import { address, writeAddressEffect } from "../src/Infrastructure/address";
+import { environmentInfo } from "../src/Infrastructure/environmentInfo";
+import { refreshVcsStatusEffect } from "../src/Infrastructure/sourceControlEffects";
+import { rememberModelEffect, rememberedModelsEffect } from "../src/Infrastructure/modelMemory";
+import {
+  rememberTerminalEffect,
+  rememberedTerminalEffect,
+} from "../src/Infrastructure/terminalMemory";
+import { reportActivityEffect } from "../src/Infrastructure/clientActivity";
+import {
+  storeChangedFilesEffect,
+  storedChangedFilesEffect,
+} from "../src/Infrastructure/changedFilesMemory";
+import {
+  storeDraftEffect,
+  storeDraftFilesEffect,
+  storedDraftEffect,
+  storedDraftFilesEffect,
+  storedNewThreadEffect,
+} from "../src/Infrastructure/draftMemory";
+import { storedClientSettingsEffect } from "../src/Infrastructure/settings";
+import { threadCommandEffect } from "../src/Infrastructure/commandEffects";
+import { toastEffect } from "../src/Infrastructure/toasts";
 
 const SIZES = [100, 1_000, 5_000, 20_000];
 const DELTAS = 300;
@@ -77,65 +107,64 @@ function streamingDeltas(projection: IWireProjection, count: number): IWireThrea
 }
 
 async function connected(projection: IWireProjection) {
-  const runtime = createTestRuntime<IRoot>(
-    getDefaultRoot("Root"),
-    {
-      environmentInfo: () => ({ Authenticated: true, EnvironmentId: ENV, Label: "Bench" }),
-      generateGuid: guids("bench"),
-      rememberedTerminal: () => null,
-      storedPreferences: readPreferences,
-      storePreferences: () => {},
-      storedEditor: () => null,
-      storeEditor: () => {},
-      clockNow: () => 0,
-      storedDraft: () => null,
-      storedNewThread: () => null,
-      storeDraft: () => {},
-      storedDraftFiles: () => [],
-      storeDraftFiles: () => {},
-      storedChangedFiles: () => ({}),
-      storeChangedFiles: () => {},
-      rememberTerminal: () => {},
-      storedClientSettings: () => null,
-      rememberedModels: () => ({}),
-      rememberModel: () => {},
-      toast: () => {},
-      address: () => ({ Thread: null, NewThreadIn: null, View: null }),
-      writeAddress: () => {},
-      threadCommand: () => {},
-      refreshVcsStatus: () => {},
-      reportActivity: () => {},
-    },
-    {
-      onError: (error) => console.error("action failed:", error),
-      allowDiags: ["selector/many-tracked-reads"],
-      resources: {
-        methods: {
-          "Terminal/Session": { setScheme: () => {} },
-          "Device/Appearance": { apply: () => {} },
-          "Project/Favicons": { request: () => {} },
-          "Notify/Device": { setMode: () => {}, show: () => {}, opened: () => {} },
-          "Keybindings/Warning": { report: () => {} },
-        },
+  const runtime = createTestRuntime<IRoot>(getDefaultRoot("Root"), {
+    implementations: [
+      implementation(environmentInfo, () => ({
+        Authenticated: true,
+        BootstrapMethods: [],
+        EnvironmentId: ENV,
+        Label: "Bench",
+        FileAttachmentLimit: null,
+        UploadRoute: null,
+        Hostname: "localhost",
+        Session: { authenticated: true, permissions: [...AuthAdministrativeClientScopes] },
+      })),
+      guids("bench"),
+      implementation(rememberedTerminalEffect, () => null),
+      implementation(storedPreferencesEffect, readPreferences),
+      implementation(storePreferencesEffect, () => {}),
+      implementation(storedEditorEffect, () => null),
+      implementation(storeEditorEffect, () => {}),
+      implementation(clockNowEffect, () => 0),
+      implementation(storedDraftEffect, () => null),
+      implementation(storedNewThreadEffect, () => null),
+      implementation(storeDraftEffect, () => {}),
+      implementation(storedDraftFilesEffect, () => []),
+      implementation(storeDraftFilesEffect, () => {}),
+      implementation(storedChangedFilesEffect, () => ({})),
+      implementation(storeChangedFilesEffect, () => {}),
+      implementation(rememberTerminalEffect, () => {}),
+      implementation(storedClientSettingsEffect, () => copy(DEFAULT_CLIENT_SETTINGS) as never),
+      implementation(rememberedModelsEffect, () => ({ Last: null, OptionsByModel: {} })),
+      implementation(rememberModelEffect, () => {}),
+      implementation(toastEffect, () => {}),
+      implementation(address, () => ({ Thread: null, NewThreadIn: null, View: null })),
+      implementation(writeAddressEffect, () => {}),
+      implementation(threadCommandEffect, () => {}),
+      implementation(refreshVcsStatusEffect, () => {}),
+      implementation(reportActivityEffect, () => "sent" as const),
+    ],
+    onError: (error) => console.error("action failed:", error),
+    allowDiags: ["selector/many-tracked-reads"],
+    resources: {
+      methods: {
+        "Terminal/Session": { setScheme: () => {} },
+        "Device/Appearance": { apply: () => {} },
+        "Project/Favicons": { request: () => {} },
+        "Notify/Device": { setMode: () => {}, show: () => {}, opened: () => {} },
+        "Keybindings/Warning": { report: () => {} },
       },
     },
-  );
+  });
   runtime.provideExternal("Minute", { read: () => 0 });
-  registerReceivers(runtime);
-  await runtime.dispatch(load, "Root");
+  await runtime.dispatch(load, runtime.state);
   await settled();
-  expect(runtime.resources().some((row) => row.Key === "Shell/Stream")).toBe(true);
+  expect(runtime.resources().some((row) => row.key === "Shell/Stream")).toBe(true);
   const environment = runtime.state.Environments[0]!;
   await runtime.dispatch(openThread, environment.$Id, THREAD_ID);
   const thread = () => environment.Replica.OpenThreads[THREAD_ID] as IOpenThread;
   const openId = thread().$Id;
-  const send = (Item: IWireThreadItem) =>
-    runtime.dispatch(
-      ThreadReceiver.handle,
-      openId,
-      { Type: "Thread/Stream", Item },
-      { publisher: { Id: openId } },
-    );
+  const send = (Item: IWireThreadItem) => fireResource(runtime, openId, "Thread/Stream", { Item });
   await send(snapshotOf(copy(projection), 1));
   const session = () => environment.Local.ThreadSessions[THREAD_ID] as IThreadSession;
   return { runtime, send, thread, session };
@@ -239,7 +268,7 @@ it("a row-adding delta through <For>'s mapping", async () => {
     const { runtime, send, thread } = await connected(longThread(size));
     const dispose = createRoot((disposeRoot) => {
       const ids = plainIds
-        ? createMemo(() => runtime.processSelector(timelineIds, thread))
+        ? createMemo(() => runtime.select(timelineIds, thread()))
         : () => thread().Timeline;
       const rows = mapArray(ids, (id) => id);
       createEffect(
@@ -294,36 +323,30 @@ it("a keystroke while compaction is offered", async () => {
     ];
     const { runtime, session } = await connected(projection);
     const environment = runtime.state.Environments[0]!;
-    await runtime.dispatch(
-      EnvironmentReceiver.handle,
-      environment.$Id,
-      {
-        Type: "Server/Config",
-        Item: {
-          version: 1,
-          type: "snapshot",
-          config: {
-            settings: { providerInstances: {}, compactIdleThreads: false },
-            providers: [
-              {
-                instanceId: "claudeAgent",
-                driver: "claudeAgent",
-                slashCommands: [{ name: "compact" }],
-              },
-            ],
-            keybindings: [],
-            issues: [],
-            availableEditors: [],
-          },
-        } as never,
-      },
-      { publisher: { Id: environment.$Id } },
-    );
+    await fireResource(runtime, environment, "Server/Config", {
+      Item: {
+        version: 1,
+        type: "snapshot",
+        config: {
+          settings: { providerInstances: {}, compactIdleThreads: false },
+          providers: [
+            {
+              instanceId: "claudeAgent",
+              driver: "claudeAgent",
+              slashCommands: [{ name: "compact" }],
+            },
+          ],
+          keybindings: [],
+          issues: [],
+          availableEditors: [],
+        },
+      } as never,
+    });
     let offered: number | null = null;
     const dispose = createRoot((disposeRoot) => {
       createEffect(
         () => {
-          offered = runtime.processSelector(compactionOffer, session);
+          offered = runtime.select(compactionOffer, session());
         },
         () => {},
       );
@@ -368,29 +391,29 @@ it("a row-adding delta while a request is pending", async () => {
     const { runtime, send, thread } = await connected(projection);
     const selects: number[] = [];
     for (let index = 0; index < 50; index += 1) {
-      selects.push(await timed(() => runtime.processSelector(requestItems, thread)));
+      selects.push(await timed(() => runtime.select(requestItems, thread())));
     }
     const dispose = createRoot((disposeRoot) => {
       createEffect(
-        () => void runtime.processSelector(pendingApprovalIds, thread),
+        () => void runtime.select(pendingApprovalIds, thread()),
         () => {},
       );
       createEffect(
-        () => void runtime.processSelector(pendingQuestionIds, thread),
+        () => void runtime.select(pendingQuestionIds, thread()),
         () => {},
       );
       createEffect(
-        () => void runtime.processSelector(pendingOtherIds, thread),
+        () => void runtime.select(pendingOtherIds, thread()),
         () => {},
       );
       createEffect(
-        () => void runtime.processSelector(requestItems, thread)["r-0"],
+        () => void runtime.select(requestItems, thread())["r-0"],
         () => {},
       );
       return disposeRoot;
     });
     await Promise.resolve();
-    expect(runtime.processSelector(pendingApprovalIds, thread)).toEqual(["r-0"]);
+    expect(runtime.select(pendingApprovalIds, thread())).toEqual(["r-0"]);
     const samples: number[] = [];
     for (let index = 0; index < 50; index += 1) {
       const item = assistantItem(`new-${index}`, "run-0", size + 1 + index, "new");

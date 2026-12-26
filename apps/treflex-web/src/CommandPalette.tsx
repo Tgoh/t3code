@@ -49,10 +49,20 @@ import type { IWireThreadShell } from "./Infrastructure/wire";
 import { useMessageSearch } from "./messageSearch";
 import { orderProjects, toSortableThread } from "./projectOrder";
 import { type IPaletteView, useNavigation } from "./navigation";
-import Shell, { activityAt, isSnoozed, sidebarStatus } from "./Shell";
+import Shell, {
+  activityAt,
+  isSnoozed,
+  sidebarStatus,
+  sidebarThreads,
+  subagentRequests,
+  type IShell,
+} from "./Shell";
 import { rankMessages, threadSubject } from "./threadSearch";
 import { relativeTimeAgo } from "./timestamps";
 import { CommandDialog, CommandDialogPopup, CommandGroup, CommandList } from "./ui/Command";
+import { activeProjects, currentProjectId, newThread } from "./Environment";
+import { projectSort } from "./Preferences";
+import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 const META_TEXT = "min-w-0 truncate";
 const MATCH_LINE = "flex min-w-0 gap-1 text-xs text-muted-foreground/85";
@@ -79,9 +89,17 @@ const ICONS: Record<IPaletteIcon, () => JSX.Element> = {
 
 const NEW_THREAD_IN = "action:new-thread-in";
 
-export const CommandPalette = Shell.provider((props: { view: IPaletteView }) => {
-  const environment = Environment.use();
-  const shell = Shell.use();
+const CommandPaletteBody = (props: { view: IPaletteView }) => {
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
+  const environmentActiveProjects = useSelect(activeProjects, environment);
+  const environmentProjectSort = useSelect(projectSort, environment);
+  const environmentCurrentProjectId = useSelect(currentProjectId, environment);
+  const shell = useProvider(Shell);
+  const shellState = useEntity(shell);
+  const shellSidebarThreads = useSelect(sidebarThreads, shell);
+  const shellSubagentRequests = useSelect(subagentRequests, shell);
   const navigation = useNavigation();
   const listId = createUniqueId();
   const now = Date.now();
@@ -89,17 +107,17 @@ export const CommandPalette = Shell.provider((props: { view: IPaletteView }) => 
 
   const projects = createMemo(() =>
     orderProjects(
-      environment.activeProjects(),
-      environment.projectSort(),
-      environment.state.Local.Preferences.ProjectOrder,
-      shell.sidebarThreads(),
+      environmentActiveProjects(),
+      environmentProjectSort(),
+      environmentState().Local.Preferences.ProjectOrder,
+      shellSidebarThreads(),
     ),
   );
-  const projectTitle = (projectId: string) => shell.state.Projects[projectId]?.title ?? null;
+  const projectTitle = (projectId: string) => shellState().Projects[projectId]?.title ?? null;
   const threads = createMemo(() =>
-    shell.sidebarThreads().filter((thread) => thread.archivedAt == null),
+    shellSidebarThreads().filter((thread) => thread.archivedAt == null),
   );
-  const selected = () => environment.state.Local.SelectedThreadId;
+  const selected = () => environmentState().Local.SelectedThreadId;
 
   const runs = new Map<string, () => void>();
   const keepsOpen = new Set<string>();
@@ -113,15 +131,15 @@ export const CommandPalette = Shell.provider((props: { view: IPaletteView }) => 
     const openable = threads().filter(
       (thread) =>
         thread.settledOverride !== "settled" &&
-        !isSnoozed(thread, at, shell.subagentRequests()[thread.id]),
+        !isSnoozed(thread, at, shellSubagentRequests()[thread.id]),
     );
     const latest = getLatestThreadForProject(
       openable.map(toSortableThread),
-      shell.state.Projects[projectId]!.id,
+      shellState().Projects[projectId]!.id,
       "updated_at",
     );
     if (latest) navigation.goToThread(latest.id);
-    else environment.newThread(projectId);
+    else dispatch(newThread, environment, projectId);
   };
 
   const threadItem = (thread: IWireThreadShell): IPaletteItem => {
@@ -134,7 +152,7 @@ export const CommandPalette = Shell.provider((props: { view: IPaletteView }) => 
       Value: value,
       Title: thread.title,
       SearchTerms: [thread.title],
-      Thread: threadSubject(thread, environment.state.EnvironmentId, title),
+      Thread: threadSubject(thread, environmentState().EnvironmentId, title),
       ThreadId: thread.id,
       Icon: "thread",
       ...(activity === null ? {} : { Timestamp: relativeTimeAgo(activity, now) }),
@@ -159,14 +177,14 @@ export const CommandPalette = Shell.provider((props: { view: IPaletteView }) => 
   const newThreadInItems = createMemo(() =>
     projects().map((project): IPaletteItem => {
       const value = `new-thread-in:${project.id}`;
-      run(value, () => environment.newThread(project.id));
+      run(value, () => dispatch(newThread, environment, project.id));
       return {
         Value: value,
         Title: project.title,
         Description: project.workspaceRoot,
         SearchTerms: [project.title, project.workspaceRoot],
         Icon: "project",
-        ...(project.id === environment.currentProjectId() ? { Shortcut: "chat.newLocal" } : {}),
+        ...(project.id === environmentCurrentProjectId() ? { Shortcut: "chat.newLocal" } : {}),
       };
     }),
   );
@@ -176,10 +194,10 @@ export const CommandPalette = Shell.provider((props: { view: IPaletteView }) => 
 
   const actionItems = createMemo((): IPaletteItem[] => {
     const items: IPaletteItem[] = [];
-    const target = environment.currentProjectId();
+    const target = environmentCurrentProjectId();
     const targetTitle = target === null ? null : projectTitle(target);
     if (target !== null && targetTitle !== null) {
-      run("action:new-thread", () => environment.newThread(target));
+      run("action:new-thread", () => dispatch(newThread, environment, target));
       items.push({
         Value: "action:new-thread",
         Title: `New thread in ${targetTitle}`,
@@ -216,7 +234,7 @@ export const CommandPalette = Shell.provider((props: { view: IPaletteView }) => 
       ],
       Icon: "add-project",
     });
-    if (shell.state.Threads[selected() ?? ""] !== undefined) {
+    if (shellState().Threads[selected() ?? ""] !== undefined) {
       run("action:rename-thread", () => navigation.renameThread());
       items.push({
         Value: "action:rename-thread",
@@ -270,7 +288,7 @@ export const CommandPalette = Shell.provider((props: { view: IPaletteView }) => 
     if (matches.length === 0) return [];
     shown = rankMessages({
       threads: threads(),
-      environmentId: environment.state.EnvironmentId,
+      environmentId: environmentState().EnvironmentId,
       query: messageSearch.query(),
       matches,
       shown,
@@ -448,15 +466,24 @@ export const CommandPalette = Shell.provider((props: { view: IPaletteView }) => 
       </CommandDialogPopup>
     </CommandDialog>
   );
-});
+};
+export const CommandPalette = (props: { view: IPaletteView } & { state: IShell }) => {
+  return (
+    <Shell value={props.state}>
+      <CommandPaletteBody {...props} />
+    </Shell>
+  );
+};
 
 function ThreadStatusLabel(props: { threadId: string }) {
-  const shell = Shell.use();
+  const shell = useProvider(Shell);
+  const shellState = useEntity(shell);
+  const shellSubagentRequests = useSelect(subagentRequests, shell);
   const status = () => {
-    const thread = shell.state.Threads[props.threadId];
+    const thread = shellState().Threads[props.threadId];
     return thread === undefined
       ? null
-      : shownStatus(sidebarStatus(thread, shell.subagentRequests()[props.threadId]));
+      : shownStatus(sidebarStatus(thread, shellSubagentRequests()[props.threadId]));
   };
   return (
     <Show when={status()}>
@@ -475,13 +502,15 @@ function ThreadStatusLabel(props: { threadId: string }) {
 const MetaDot = () => <span class="flex-none opacity-50">·</span>;
 
 function ThreadMeta(props: { threadId: string }) {
-  const environment = Environment.use();
-  const shell = Shell.use();
-  const thread = () => shell.state.Threads[props.threadId];
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const shell = useProvider(Shell);
+  const shellState = useEntity(shell);
+  const thread = () => shellState().Threads[props.threadId];
   return (
     <Show when={thread()}>
       {(held) => {
-        const project = () => shell.state.Projects[held().projectId];
+        const project = () => shellState().Projects[held().projectId];
         const branch = () => held().branch?.trim() || null;
         return (
           <span class="flex min-w-0 items-center gap-1 [&_img]:size-3 [&_img]:flex-none [&_svg]:size-3 [&_svg]:flex-none">
@@ -509,7 +538,7 @@ function ThreadMeta(props: { threadId: string }) {
             <MetaDot />
             <ProviderIcon
               driver={
-                modelDisplay(environment.state.Replica.Providers, held().modelSelection).Driver
+                modelDisplay(environmentState().Replica.Providers, held().modelSelection).Driver
               }
               size={12}
             />

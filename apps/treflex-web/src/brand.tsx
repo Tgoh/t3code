@@ -5,7 +5,7 @@ import {
 } from "@t3tools/client-runtime/state/provider-instance-display";
 import type { ProjectIconColor } from "@t3tools/contracts";
 import type { IconNode } from "lucide";
-import { useResource } from "treflex-solid";
+import { useResource, useDispatch, useEntity, useProvider } from "treflex-solid";
 import { createMemo, createSignal, createUniqueId, For, Match, Show, Switch } from "solid-js";
 
 import Environment from "./Environment";
@@ -20,6 +20,7 @@ import {
   projectIconFace,
   projectMonogram,
 } from "./projectIcon";
+import { refreshFavicon } from "./Environment";
 
 export function T3Mark(props: { class?: string; "aria-hidden"?: "true" }) {
   return (
@@ -111,9 +112,11 @@ function LucideIcon(props: { name: string; color: ProjectIconColor }) {
 // Follows ProjectFavicon in apps/web/src/components/ProjectFavicon.tsx. Every face fills the same
 // fixed box, so swapping the monogram for the image, or back on a load error, never shifts layout.
 export function ProjectBadge(props: { project: IWireProject | undefined; size?: number }) {
-  const environment = Environment.use();
-  const favicons = useResource(() => environment.state.Replica.Shell, "Project/Favicons");
-  const target = createMemo(() => faviconTarget(environment.state.EnvironmentId, props.project));
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
+  const favicons = useResource(() => environmentState().Replica.Shell, "Project/Favicons");
+  const target = createMemo(() => faviconTarget(environmentState().EnvironmentId, props.project));
   const key = createMemo(() => {
     const held = target();
     return held === null ? null : faviconKey(held);
@@ -121,7 +124,7 @@ export function ProjectBadge(props: { project: IWireProject | undefined; size?: 
   const failed = (src: string) => {
     setFailedSrc(src);
     const held = target();
-    if (held !== null) environment.refreshFavicon(held, src);
+    if (held !== null) dispatch(refreshFavicon, environment, held, src);
   };
   const [failedSrc, setFailedSrc] = createSignal<string | null>(null);
   const [loadedSrc, setLoadedSrc] = createSignal<string | null>(null);

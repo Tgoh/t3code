@@ -1,4 +1,4 @@
-import type { IResourceImplementation } from "treflex";
+import type { ResourceImplementation } from "treflex";
 
 import {
   type IAppearanceMode,
@@ -9,17 +9,17 @@ import {
 import { APPEARANCE_MODE_KEY, storedAppearanceMode } from "./preferences";
 
 declare module "treflex" {
-  interface IResourceTypeRegistry {
+  interface ResourceTypeRegistry {
     appearance: {
-      Params: {};
-      Message: { SystemDark: boolean; Mode: IAppearanceMode | null };
-      Methods: { apply(scheme: IColorScheme): void };
+      params: {};
+      message: { SystemDark: boolean; Mode: IAppearanceMode | null };
+      methods: { apply(scheme: IColorScheme): void };
     };
   }
 }
 
 /** Reports the system scheme, and appearance changes made in another tab, and applies a scheme. */
-export const appearance: IResourceImplementation<"appearance"> = (_params, r) => {
+export const appearance: ResourceImplementation<"appearance"> = (_params, r) => {
   const system = matchMedia(SYSTEM_DARK_QUERY);
   const onSystem = () => void r.emit({ SystemDark: system.matches, Mode: null });
   const onStorage = (event: StorageEvent) => {

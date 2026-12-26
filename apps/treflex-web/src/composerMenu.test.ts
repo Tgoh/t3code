@@ -1,16 +1,19 @@
 import type { ServerProviderSkill, ServerProviderSlashCommand } from "@t3tools/contracts";
-import { createTestRuntime, settled } from "treflex";
+import { createTestRuntime, settled, implementation } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   applyMenuItem,
   fileItems,
+  type IFileSearch,
   type IMenuTrigger,
   menuTrigger,
   searchFiles,
   skillItems,
   slashItems,
 } from "./composerMenu";
+import { searchEntriesEffect } from "./Infrastructure/commandEffects";
+import { delayEffect } from "./Infrastructure/delay";
 
 const skill = (name: string, extra: Partial<ServerProviderSkill> = {}) =>
   ({ name, path: `/skills/${name}`, enabled: true, ...extra }) as ServerProviderSkill;
@@ -129,19 +132,21 @@ describe("searchFiles", () => {
   it("sends only the query typed last, and again only when the query or root changes", async () => {
     const waits: Array<() => void> = [];
     const sent: Array<[string, string]> = [];
-    const runtime = createTestRuntime(
+    const runtime = createTestRuntime<IFileSearch>(
       { $Id: "Files", Query: null, Root: null, Entries: [] },
       {
-        delay: () => new Promise<void>((resolve) => waits.push(resolve)),
-        searchEntries: (effect: { Cwd: string; Query: string }) => {
-          sent.push([effect.Cwd, effect.Query]);
-          return { Entries: [{ path: `${effect.Query}.ts`, kind: "file" }] };
-        },
+        implementations: [
+          implementation(delayEffect, () => new Promise<void>((resolve) => waits.push(resolve))),
+          implementation(searchEntriesEffect, (effect: { Cwd: string; Query: string }) => {
+            sent.push([effect.Cwd, effect.Query]);
+            return { Entries: [{ path: `${effect.Query}.ts`, kind: "file" }] };
+          }),
+        ],
       },
     );
     const search = async (root: string | null, ...queries: string[]) => {
       for (const query of queries)
-        void runtime.dispatch(searchFiles, "Files", "env-1", root, query);
+        void runtime.dispatch(searchFiles, runtime.state, "env-1", root, query);
       await settled();
       for (const wake of waits.splice(0)) wake();
       await settled();

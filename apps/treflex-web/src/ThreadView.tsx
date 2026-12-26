@@ -1,5 +1,12 @@
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
-import { useDispatch, useInFlight, useResource } from "treflex-solid";
+import {
+  useDispatch,
+  useInFlight,
+  useResource,
+  useEntity,
+  useProvider,
+  useSelect,
+} from "treflex-solid";
 import type { JSX } from "@solidjs/web";
 import {
   createEffect,
@@ -21,12 +28,22 @@ import { ProjectBadge, ProviderIcon } from "./brand";
 import { Composer, COMPOSER_LANE, COMPOSER_SURFACE, FileDropSection } from "./Composer";
 import type { IComposerScrollKey } from "./composerScroll";
 import Environment from "./Environment";
-import HistoryWindow, { loadEarlier } from "./HistoryWindow";
+import HistoryWindow, { loadEarlier, type IHistoryWindow } from "./HistoryWindow";
 import { type IThreadMenuItem, ThreadMenu, UsageRing } from "./HeaderActions";
 import { ArrowUpLeft, ChevronDown, Maximize2 } from "./icons";
 import { isEditable } from "./keybindings";
 import { useNavigation } from "./navigation";
-import OpenThread, { timelineItem } from "./OpenThread";
+import OpenThread, {
+  timelineItem,
+  latestRun,
+  pendingApprovalIds,
+  pendingOtherIds,
+  pendingQuestionIds,
+  threadLoadError,
+  threadSynchronized,
+  timelineIds,
+  type IOpenThread,
+} from "./OpenThread";
 import { PendingApproval, PendingQuestion, UnansweredRequest } from "./RequestViews";
 import { PanelHeader } from "./RightPanel";
 import { runStatus } from "./Shell";
@@ -38,7 +55,25 @@ import { TerminalPanel } from "./TerminalPanel";
 import { DetailsSurface, ThreadDetailsCard } from "./ThreadDetailsPanel";
 import { ThreadErrorBanner } from "./ThreadErrorBanner";
 import { detailsLayout } from "./threadDetailsLayout";
-import ThreadSession, { type IThreadSession } from "./ThreadSession";
+import ThreadSession, {
+  type IThreadSession,
+  closeDetailsPopover,
+  closeLauncher,
+  closeRightPanel,
+  dismissThreadError,
+  effectiveModel,
+  effectiveModelDriver,
+  effectiveModelName,
+  fitDetails,
+  openDiff,
+  panels,
+  projectId,
+  projectName,
+  rememberScroll,
+  threadError,
+  toggleDetails,
+  toggleRightPanel,
+} from "./ThreadSession";
 import { type IResponseSegments, segmentResponses, startsResponse } from "./timelineLayout";
 import { childRequestKey } from "./subagents";
 import { TimelineResponse } from "./TimelineResponse";
@@ -58,6 +93,14 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/Empty";
 import { BREADCRUMB, CRUMB_MUTED, CRUMB_SEPARATOR, CRUMB_TITLE, PageHeader } from "./ui/PageHeader";
 import { SheetBackdrop, sheetPopupVariants } from "./ui/Sheet";
 import { createMediaQuery, enterPanel, PANEL_SHEET_QUERY } from "./viewport";
+import {
+  closeSideThread,
+  newThread,
+  openSideThread,
+  selectThread,
+  startSideChat,
+} from "./Environment";
+import { toggleViewportDebug } from "./Preferences";
 
 const DiffPanel = lazy(() => import("./DiffPanel"));
 const FilePreviewPanel = lazy(() => import("./FilePreviewPanel"));
@@ -90,29 +133,38 @@ const RIGHT_PANEL_SHEET = `${sheetPopupVariants({ side: "right", surface: "right
 const CRUMB_LINK =
   "group/crumb inline-flex flex-none cursor-pointer items-center gap-1.5 rounded-xs border-0 bg-transparent p-0 text-muted-foreground hover:text-foreground";
 
-const LoadEarlier = HistoryWindow.provider(() => {
-  const history = HistoryWindow.use();
-  const loading = useInFlight(loadEarlier, () => history.state);
+const LoadEarlierBody = () => {
+  const history = useProvider(HistoryWindow);
+  const dispatch = useDispatch();
+  const historyState = useEntity(history);
+  const loading = useInFlight(loadEarlier, () => historyState());
   return (
     <>
-      <Show when={history.state.HasMore}>
+      <Show when={historyState().HasMore}>
         <button
           type="button"
           class="mb-4 flex w-full cursor-pointer items-center gap-3 py-1.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default"
           disabled={loading()}
-          onClick={() => history.loadEarlier()}
+          onClick={() => dispatch(loadEarlier, history)}
         >
           <span aria-hidden="true" class="h-px flex-1 bg-border/70" />
           <span class="shrink-0">{loading() ? "Loading…" : "Load earlier"}</span>
           <span aria-hidden="true" class="h-px flex-1 bg-border/70" />
         </button>
       </Show>
-      <Show when={history.state.Error}>
-        <p class={NOTICE}>{history.state.Error}</p>
+      <Show when={historyState().Error}>
+        <p class={NOTICE}>{historyState().Error}</p>
       </Show>
     </>
   );
-});
+};
+const LoadEarlier = (props: { state: IHistoryWindow }) => {
+  return (
+    <HistoryWindow value={props.state}>
+      <LoadEarlierBody />
+    </HistoryWindow>
+  );
+};
 
 const FOCUSABLE =
   "a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex='-1'])";
@@ -178,9 +230,10 @@ function TimelineSentinel(props: {
 }
 
 function useTurnState() {
-  const thread = OpenThread.use();
+  const thread = useProvider(OpenThread);
+  const threadLatestRun = useSelect(latestRun, thread);
   return () => {
-    const run = thread.latestRun();
+    const run = threadLatestRun();
     const status = run === null ? null : runStatus(run.status);
     return status === "running" || status === "waiting" ? status : null;
   };
@@ -188,12 +241,18 @@ function useTurnState() {
 
 // Follows ProviderSubagentBar and ReadOnlyComposerBar in apps/web/src/components/chat.
 function ProviderSubagentBar() {
-  const thread = OpenThread.use();
-  const session = ThreadSession.use();
-  const environment = Environment.use();
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
+  const session = useProvider(ThreadSession);
+  const sessionEffectiveModelDriver = useSelect(effectiveModelDriver, session);
+  const sessionEffectiveModel = useSelect(effectiveModel, session);
+  const sessionEffectiveModelName = useSelect(effectiveModelName, session);
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
   const parentId = () => {
-    const parent = thread.state.Thread?.lineage.parentThreadId ?? null;
-    return parent === environment.state.Local.SelectedThreadId ? null : parent;
+    const parent = threadState().Thread?.lineage.parentThreadId ?? null;
+    return parent === environmentState().Local.SelectedThreadId ? null : parent;
   };
   return (
     <div class={COMPOSER_SURFACE}>
@@ -201,21 +260,25 @@ function ProviderSubagentBar() {
         <div class="flex min-w-0 flex-1 items-center gap-3">
           <span class="flex min-w-0 max-w-full items-center gap-2">
             <ProviderIcon
-              driver={session.effectiveModelDriver()}
+              driver={sessionEffectiveModelDriver()}
               size={16}
               badge={
-                environment.state.Replica.InstanceBadges[session.effectiveModel()?.instanceId ?? ""]
+                environmentState().Replica.InstanceBadges[sessionEffectiveModel()?.instanceId ?? ""]
               }
             />
             <span class="min-w-0 truncate font-medium text-foreground">
-              {session.effectiveModelName() ?? "Subagent"}
+              {sessionEffectiveModelName() ?? "Subagent"}
             </span>
           </span>
         </div>
         <span class="shrink-0 text-muted-foreground">Runs on its own</span>
         <Show when={parentId()}>
           {(parent) => (
-            <Button size="sm" variant="ghost" onClick={() => environment.selectThread(parent())}>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => dispatch(selectThread, environment, parent())}
+            >
               <ArrowUpLeft />
               Open parent
             </Button>
@@ -226,32 +289,48 @@ function ProviderSubagentBar() {
   );
 }
 
-const ThreadConversation = ThreadSession.provider<{
-  children?: JSX.Element;
-  stageClass?: Record<string, boolean>;
-  stageStyle?: JSX.CSSProperties;
-  onStageSize?: (size: { Width: number; Height: number }) => void;
-}>((props) => {
-  const thread = OpenThread.use();
-  const session = ThreadSession.use();
-  const stream = useResource(() => thread.state, "Thread/Stream");
+const ThreadConversationBody = (
+  props: {
+    children?: JSX.Element;
+    stageClass?: Record<string, boolean>;
+    stageStyle?: JSX.CSSProperties;
+    onStageSize?: (size: { Width: number; Height: number }) => void;
+  } & { state: IThreadSession },
+) => {
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
+  const threadTimelineIds = useSelect(timelineIds, thread);
+  const threadThreadSynchronized = useSelect(threadSynchronized, thread);
+  const threadPendingApprovalIds = useSelect(pendingApprovalIds, thread);
+  const threadThreadLoadError = useSelect(threadLoadError, thread);
+  const threadPendingOtherIds = useSelect(pendingOtherIds, thread);
+  const threadPendingQuestionIds = useSelect(pendingQuestionIds, thread);
+  const session = useProvider(ThreadSession);
+  const dispatch = useDispatch();
+  const sessionState = useEntity(session);
+  const sessionThreadError = useSelect(threadError, session);
+  const stream = useResource(() => threadState(), "Thread/Stream");
   const retrying = () => {
     const status = stream.status();
-    return status.State === "live" && status.Detail === "retrying";
+    return status.state === "live" && status.detail === "retrying";
   };
   const endedReason = () => {
     const status = stream.status();
-    return status.State === "ended" ? status.Reason : null;
+    return status.state === "ended" ? status.reason : null;
   };
   const turnState = useTurnState();
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
   const requestKey = createMemo(() =>
-    childRequestKey(Object.values(environment.state.Replica.Shell.Threads), thread.state.ThreadId),
+    childRequestKey(
+      Object.values(environmentState().Replica.Shell.Threads),
+      threadState().ThreadId,
+    ),
   );
   const agentRequests = createMemo(() => new Set(requestKey().split("\n").filter(Boolean)));
   const checklist = useChecklist(() => turnState() !== null);
   const readOnly = () => {
-    const kind = sideThreadKindOf(thread.state.Thread);
+    const kind = sideThreadKindOf(threadState().Thread);
     return kind !== null && sideThreadComposer(kind) === "read-only";
   };
   let scroller!: HTMLDivElement;
@@ -260,7 +339,7 @@ const ThreadConversation = ThreadSession.provider<{
   let pending!: HTMLDivElement;
   let stage!: HTMLDivElement;
   let lane!: HTMLDivElement;
-  const saved = untrack(() => session.state.Scroll);
+  const saved = untrack(() => sessionState().Scroll);
   const [stuck, setStuck] = createSignal(saved === null);
   // The scroller is column-reverse, so scrollTop is 0 at the end and negative above it.
   const fromEnd = () => -scroller.scrollTop;
@@ -531,7 +610,7 @@ const ThreadConversation = ThreadSession.provider<{
   };
 
   const startsAt = (id: string) => {
-    const item = untrack(() => timelineItem(thread.state, id));
+    const item = untrack(() => timelineItem(threadState(), id));
     return item !== undefined && startsResponse(item);
   };
   // A response lays out as a whole, so the window starts at a prompt.
@@ -552,12 +631,12 @@ const ThreadConversation = ThreadSession.provider<{
   const [timeline, setTimeline] = createSignal<ITimelineWindow>(
     untrack(() => {
       const empty = { Ids: [], First: 0, Floor: INITIAL_ROWS };
-      const ids = thread.timelineIds();
+      const ids = threadTimelineIds();
       return { ...empty, Ids: ids, First: placed(empty, ids, stuck()) };
     }),
   );
   createRenderEffect(
-    () => thread.timelineIds(),
+    () => threadTimelineIds(),
     (ids) => {
       const held = untrack(timeline);
       setTimeline({ ...held, Ids: ids, First: placed(held, ids, untrack(stuck)) });
@@ -614,7 +693,7 @@ const ThreadConversation = ThreadSession.provider<{
     const scroll = isStuck ? null : readingAt();
     if (scroll?.RowId === remembered?.RowId && scroll?.Offset === remembered?.Offset) return;
     remembered = scroll;
-    void session.rememberScroll(scroll);
+    void dispatch(rememberScroll, session, scroll);
   };
   // History pages the server sent before the thread expired aren't fetched again, so a place
   // in them is gone and the return follows the end instead.
@@ -643,7 +722,7 @@ const ThreadConversation = ThreadSession.provider<{
         stuck();
         return { Grow: ids.indexOf(saved.RowId) };
       }
-      return thread.threadSynchronized() && ids.length > 0 ? { End: true } : null;
+      return threadThreadSynchronized() && ids.length > 0 ? { End: true } : null;
     },
     (step) => {
       if (step === null) return;
@@ -715,14 +794,14 @@ const ThreadConversation = ThreadSession.provider<{
         ref={stage}
         style={{ "--checklist-rows": statusRows(), ...props.stageStyle }}
       >
-        <Show when={session.threadError()}>
+        <Show when={sessionThreadError()}>
           {(error) => (
             <div
               class={`pointer-events-none absolute inset-x-0 top-0 z-30 flex flex-col ${CONTENT_COLUMN}`}
             >
               <ThreadErrorBanner
                 error={error()}
-                onDismiss={() => session.dismissThreadError(error())}
+                onDismiss={() => dispatch(dismissThreadError, session, error())}
               />
             </div>
           )}
@@ -806,7 +885,7 @@ const ThreadConversation = ThreadSession.provider<{
                   </Show>
                 }
               >
-                <Show when={thread.state.History} keyed>
+                <Show when={threadState().History} keyed>
                   {(history) => <LoadEarlier state={history} />}
                 </Show>
               </Show>
@@ -823,11 +902,11 @@ const ThreadConversation = ThreadSession.provider<{
               )}
             </For>
             <div class="flow-root" ref={pending}>
-              <For each={thread.pendingApprovalIds()}>
-                {(id) => <PendingApproval state={thread.state.RuntimeRequests[id]!} />}
+              <For each={threadPendingApprovalIds()}>
+                {(id) => <PendingApproval state={threadState().RuntimeRequests[id]!} />}
               </For>
             </div>
-            <Show when={thread.threadLoadError()}>
+            <Show when={threadThreadLoadError()}>
               {(error) => (
                 <Empty class="py-12">
                   <EmptyHeader>
@@ -837,7 +916,7 @@ const ThreadConversation = ThreadSession.provider<{
                 </Empty>
               )}
             </Show>
-            <Show when={thread.state.Thread !== null && thread.state.Timeline.length === 0}>
+            <Show when={threadState().Thread !== null && threadState().Timeline.length === 0}>
               <p class="py-12 text-center text-sm text-muted-foreground">
                 Send a message to start the conversation.
               </p>
@@ -857,12 +936,12 @@ const ThreadConversation = ThreadSession.provider<{
             </Button>
           </Show>
           <TurnStatus state={turnState()} checklist={checklist()} />
-          <For each={thread.pendingOtherIds()}>
-            {(id) => <UnansweredRequest state={thread.state.RuntimeRequests[id]!} />}
+          <For each={threadPendingOtherIds()}>
+            {(id) => <UnansweredRequest state={threadState().RuntimeRequests[id]!} />}
           </For>
           <Show when={!readOnly()} fallback={<ProviderSubagentBar />}>
             <Show
-              when={thread.pendingQuestionIds()[0]}
+              when={threadPendingQuestionIds()[0]}
               keyed
               fallback={
                 <Composer
@@ -874,7 +953,7 @@ const ThreadConversation = ThreadSession.provider<{
             >
               {(id) => (
                 <PendingQuestion
-                  state={thread.state.RuntimeRequests[id]!}
+                  state={threadState().RuntimeRequests[id]!}
                   composer={(answering) => (
                     <Composer
                       active={turnState() !== null}
@@ -892,20 +971,37 @@ const ThreadConversation = ThreadSession.provider<{
       </div>
     </>
   );
-});
+};
+const ThreadConversation = (
+  props: {
+    children?: JSX.Element;
+    stageClass?: Record<string, boolean>;
+    stageStyle?: JSX.CSSProperties;
+    onStageSize?: (size: { Width: number; Height: number }) => void;
+  } & { state: IThreadSession },
+) => {
+  return (
+    <ThreadSession value={props.state}>
+      <ThreadConversationBody {...props} />
+    </ThreadSession>
+  );
+};
 
-const SidePaneBody = ThreadSession.provider(() => {
-  const thread = OpenThread.use();
-  const session = ThreadSession.use();
-  const environment = Environment.use();
-  const title = () => thread.state.Thread?.title ?? "Loading thread…";
+const SidePaneBodyBody = () => {
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
+  const session = useProvider(ThreadSession);
+  const sessionState = useEntity(session);
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const title = () => threadState().Thread?.title ?? "Loading thread…";
   const kindLabel = () =>
-    sideThreadKindOf(thread.state.Thread) === "side-chat" ? "side chat" : "thread";
+    sideThreadKindOf(threadState().Thread) === "side-chat" ? "side chat" : "thread";
   return (
     <FileDropSection>
       <PanelHeader
         closeLabel={`Close ${kindLabel()}`}
-        onClose={() => void environment.closeSideThread()}
+        onClose={() => void dispatch(closeSideThread, environment)}
       >
         <h2 class={`${CRUMB_TITLE} min-w-0 pl-1`} data-tip={title()}>
           {title()}
@@ -915,43 +1011,66 @@ const SidePaneBody = ThreadSession.provider(() => {
           size="icon-sm"
           aria-label="Open in main view"
           data-tip="Open in main view"
-          onClick={() => void environment.openSideThread(thread.state.ThreadId, "main")}
+          onClick={() => void dispatch(openSideThread, environment, threadState().ThreadId, "main")}
         >
           <Maximize2 />
         </Button>
       </PanelHeader>
-      <ThreadConversation state={session.state} />
+      <ThreadConversation state={sessionState()} />
     </FileDropSection>
   );
-});
-
-// Follows SideThreadPane in apps/web/src/components/chat/SideThreadPane.tsx.
-const SidePane = OpenThread.provider(() => {
-  const thread = OpenThread.use();
-  const environment = Environment.use();
+};
+const SidePaneBody = (props: { state: IThreadSession }) => {
   return (
-    <Show when={environment.state.Local.ThreadSessions[thread.state.ThreadId]} keyed>
+    <ThreadSession value={props.state}>
+      <SidePaneBodyBody />
+    </ThreadSession>
+  );
+};
+
+const SidePaneBody2 = () => {
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  return (
+    <Show when={environmentState().Local.ThreadSessions[threadState().ThreadId]} keyed>
       {(session) => <SidePaneBody state={session} />}
     </Show>
   );
-});
+};
+// Follows SideThreadPane in apps/web/src/components/chat/SideThreadPane.tsx.
+const SidePane = (props: { state: IOpenThread }) => {
+  return (
+    <OpenThread value={props.state}>
+      <SidePaneBody2 />
+    </OpenThread>
+  );
+};
 
-const ThreadBody = ThreadSession.provider(() => {
-  const thread = OpenThread.use();
-  const session = ThreadSession.use();
-  const environment = Environment.use();
+const ThreadBodyBody = () => {
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
+  const threadThreadSynchronized = useSelect(threadSynchronized, thread);
+  const session = useProvider(ThreadSession);
+  const sessionState = useEntity(session);
+  const sessionPanels = useSelect(panels, session);
+  const sessionProjectName = useSelect(projectName, session);
+  const sessionProjectId = useSelect(projectId, session);
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
   const turnState = useTurnState();
   const dispatch = useDispatch();
   const onTerminal = (action: typeof openTerminal) =>
-    void dispatch(action, session.state.Terminal.$Id);
-  const terminalOpen = () => session.state.Terminal.Open;
-  const diffOpen = () => session.state.Panels.Diff !== null;
-  const fileOpen = () => session.state.Panels.File !== null;
+    void dispatch(action, sessionState().Terminal.$Id);
+  const terminalOpen = () => sessionState().Terminal.Open;
+  const diffOpen = () => sessionState().Panels.Diff !== null;
+  const fileOpen = () => sessionState().Panels.File !== null;
   const side = () => {
-    const held = session.state.Panels.Side;
-    return held === null ? null : (environment.state.Replica.OpenThreads[held.ThreadId] ?? null);
+    const held = sessionState().Panels.Side;
+    return held === null ? null : (environmentState().Replica.OpenThreads[held.ThreadId] ?? null);
   };
-  const launcherOpen = () => session.state.Panels.Launcher.Open;
+  const launcherOpen = () => sessionState().Panels.Launcher.Open;
   const rightPanelOpen = () => diffOpen() || fileOpen() || side() !== null || launcherOpen();
   const panelSheet = createMediaQuery(PANEL_SHEET_QUERY);
   const [panelMotion, setPanelMotion] = createSignal(false);
@@ -960,62 +1079,62 @@ const ThreadBody = ThreadSession.provider(() => {
     requestAnimationFrame(() => requestAnimationFrame(() => setPanelMotion(true)));
   });
   const closeTopSheet = () =>
-    rightPanelOpen() ? void session.closeRightPanel() : onTerminal(closeTerminal);
+    rightPanelOpen() ? void dispatch(closeRightPanel, session) : onTerminal(closeTerminal);
   const [stageSize, setStageSize] = createSignal({ Width: 0, Height: 0 });
-  const details = () => session.state.Panels.Details;
+  const details = () => sessionState().Panels.Details;
   const layoutOf = (size: { Width: number; Height: number }) =>
     detailsLayout({
       ...size,
       Padding: 48,
       MaxChatWidth: 736,
-      Open: environment.state.Local.Preferences.DetailsOpen,
+      Open: environmentState().Local.Preferences.DetailsOpen,
     });
   const layout = createMemo(() => layoutOf(stageSize()));
   // The session toggles the card by whether it fits, which only this view can measure.
   const measureStage = (size: { Width: number; Height: number }) => {
     setStageSize(size);
     const inline = layoutOf(size).Inline;
-    if (inline !== details().Fits) void session.fitDetails(inline);
+    if (inline !== details().Fits) void dispatch(fitDetails, session, inline);
   };
-  const detailsInline = () => layout().Inline && environment.state.Local.Preferences.DetailsOpen;
+  const detailsInline = () => layout().Inline && environmentState().Local.Preferences.DetailsOpen;
   const detailsShown = () => detailsInline() || details().Popover;
   const navigation = useNavigation();
   const projectScripts = () => {
-    const projectId = thread.state.Thread?.projectId;
+    const projectId = threadState().Thread?.projectId;
     return projectId === undefined
       ? []
-      : (environment.state.Replica.Shell.Projects[projectId]?.scripts ?? []);
+      : (environmentState().Replica.Shell.Projects[projectId]?.scripts ?? []);
   };
   const launcher = () =>
     surfaceActions({
-      TerminalAvailable: session.panels().Terminal,
-      DiffAvailable: session.panels().Details,
-      SideChatAvailable: session.panels().SideChats,
+      TerminalAvailable: sessionPanels().Terminal,
+      DiffAvailable: sessionPanels().Details,
+      SideChatAvailable: sessionPanels().SideChats,
     });
   const openSurface = (kind: ISurfaceKind) => {
     if (kind === "terminal") {
-      void session.closeLauncher();
+      void dispatch(closeLauncher, session);
       onTerminal(openTerminal);
     } else if (kind === "diff") {
-      void session.openDiff(null, null);
+      void dispatch(openDiff, session, null, null);
     } else if (kind === "sideChat") {
-      void session.closeLauncher();
-      void environment.startSideChat();
+      void dispatch(closeLauncher, session);
+      void dispatch(startSideChat, environment);
     }
   };
   let menuButton: HTMLButtonElement | undefined;
   const menuItems = (): IThreadMenuItem[] => [
-    ...(!session.panels().Details
+    ...(!sessionPanels().Details
       ? []
       : [
           {
             Label: "Details",
             On: detailsShown(),
             Shortcut: navigation.shortcut("threadPanel.toggle"),
-            Run: () => void session.toggleDetails(),
+            Run: () => void dispatch(toggleDetails, session),
           },
         ]),
-    ...(!session.panels().Terminal
+    ...(!sessionPanels().Terminal
       ? []
       : [
           {
@@ -1029,13 +1148,13 @@ const ThreadBody = ThreadSession.provider(() => {
       Label: "Diff",
       On: rightPanelOpen(),
       Shortcut: navigation.shortcut("rightPanel.toggle"),
-      Run: () => void session.toggleRightPanel(),
+      Run: () => void dispatch(toggleRightPanel, session),
     },
     {
       Label: "Layout debug",
-      On: environment.state.Local.ViewportDebug,
+      On: environmentState().Local.ViewportDebug,
       Shortcut: null,
-      Run: () => void environment.toggleViewportDebug(),
+      Run: () => void dispatch(toggleViewportDebug, environment),
     },
   ];
   return (
@@ -1047,7 +1166,7 @@ const ThreadBody = ThreadSession.provider(() => {
         <PageHeader>
           <SidebarToggle />
           <div class={BREADCRUMB}>
-            <Show when={session.projectName()}>
+            <Show when={sessionProjectName()}>
               {(name) => (
                 <>
                   <button
@@ -1055,12 +1174,12 @@ const ThreadBody = ThreadSession.provider(() => {
                     aria-label={`New thread in ${name()}`}
                     data-tip={`New thread in ${name()}`}
                     onClick={() => {
-                      const projectId = thread.state.Thread?.projectId;
-                      if (projectId !== undefined) environment.newThread(projectId);
+                      const projectId = threadState().Thread?.projectId;
+                      if (projectId !== undefined) dispatch(newThread, environment, projectId);
                     }}
                   >
                     <ProjectBadge
-                      project={environment.state.Replica.Shell.Projects[session.projectId() ?? ""]}
+                      project={environmentState().Replica.Shell.Projects[sessionProjectId() ?? ""]}
                       size={14}
                     />
                     <span class={`${CRUMB_MUTED} group-hover/crumb:text-foreground`}>{name()}</span>
@@ -1069,10 +1188,10 @@ const ThreadBody = ThreadSession.provider(() => {
                 </>
               )}
             </Show>
-            <h1 class={CRUMB_TITLE} data-tip={thread.state.Thread?.title}>
-              {thread.state.Thread?.title ?? "Loading thread…"}
+            <h1 class={CRUMB_TITLE} data-tip={threadState().Thread?.title}>
+              {threadState().Thread?.title ?? "Loading thread…"}
             </h1>
-            <Show when={!thread.threadSynchronized()}>
+            <Show when={!threadThreadSynchronized()}>
               <span class="flex-none text-[12px] font-normal text-muted-foreground">syncing</span>
             </Show>
           </div>
@@ -1082,7 +1201,7 @@ const ThreadBody = ThreadSession.provider(() => {
           </div>
         </PageHeader>
         <ThreadConversation
-          state={session.state}
+          state={sessionState()}
           stageClass={{ "with-details": detailsInline() }}
           stageStyle={{
             "--details-shift": `${layout().Shift}px`,
@@ -1090,18 +1209,18 @@ const ThreadBody = ThreadSession.provider(() => {
           }}
           onStageSize={measureStage}
         >
-          <Show when={session.state.Details} keyed>
+          <Show when={sessionState().Details} keyed>
             {(details) => (
               <DetailsSurface
                 inline={layout().Inline}
                 shown={detailsShown()}
                 anchor={menuButton}
-                onDismiss={() => session.closeDetailsPopover()}
+                onDismiss={() => dispatch(closeDetailsPopover, session)}
               >
                 <ThreadDetailsCard
-                  state={session.state.Git}
+                  state={sessionState().Git}
                   details={details}
-                  branch={thread.state.Thread?.branch ?? null}
+                  branch={threadState().Thread?.branch ?? null}
                   scripts={projectScripts()}
                   running={turnState() !== null}
                   shown={detailsShown()}
@@ -1111,7 +1230,7 @@ const ThreadBody = ThreadSession.provider(() => {
           </Show>
         </ThreadConversation>
         <Show when={terminalOpen()}>
-          <TerminalPanel state={session.state.Terminal} />
+          <TerminalPanel state={sessionState().Terminal} />
         </Show>
       </FileDropSection>
       <Show when={rightPanelOpen()}>
@@ -1125,14 +1244,14 @@ const ThreadBody = ThreadSession.provider(() => {
               <SurfaceLauncher
                 actions={launcher()}
                 onRun={openSurface}
-                onClose={() => session.closeLauncher()}
+                onClose={() => dispatch(closeLauncher, session)}
               />
             }
           >
-            <Match when={!launcherOpen() && session.state.Panels.Diff} keyed>
+            <Match when={!launcherOpen() && sessionState().Panels.Diff} keyed>
               {(panel) => <DiffPanel panel={panel} />}
             </Match>
-            <Match when={!launcherOpen() && session.state.Panels.File} keyed>
+            <Match when={!launcherOpen() && sessionState().Panels.File} keyed>
               {(panel) => <FilePreviewPanel panel={panel} />}
             </Match>
             <Match when={side()} keyed>
@@ -1143,14 +1262,30 @@ const ThreadBody = ThreadSession.provider(() => {
       </Show>
     </div>
   );
-});
-
-export const ThreadView = OpenThread.provider(() => {
-  const thread = OpenThread.use();
-  const environment = Environment.use();
+};
+const ThreadBody = (props: { state: IThreadSession }) => {
   return (
-    <Show when={environment.state.Local.ThreadSessions[thread.state.ThreadId]} keyed>
+    <ThreadSession value={props.state}>
+      <ThreadBodyBody />
+    </ThreadSession>
+  );
+};
+
+const ThreadViewBody = () => {
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  return (
+    <Show when={environmentState().Local.ThreadSessions[threadState().ThreadId]} keyed>
       {(session) => <ThreadBody state={session} />}
     </Show>
   );
-});
+};
+export const ThreadView = (props: { state: IOpenThread }) => {
+  return (
+    <OpenThread value={props.state}>
+      <ThreadViewBody />
+    </OpenThread>
+  );
+};

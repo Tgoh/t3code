@@ -57,6 +57,20 @@ import {
   withSelectValue,
 } from "./modelOptions";
 import ThreadSession from "./ThreadSession";
+import {
+  chooseModel,
+  effectiveModel,
+  effectiveModelDriver,
+  effectiveModelName,
+  effectiveRuntimeMode,
+  modelSwitch,
+  runtimeModes,
+  setModelSelection,
+  setRuntimeMode,
+  toggleKeepFullHistory,
+} from "./ThreadSession";
+import { toggleModelFavorite } from "./Settings";
+import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 // Labels, descriptions and icons copy apps/web/src/components/chat/runtimeModeConfig.ts.
 export const RUNTIME_MODE_CONFIG: Record<
@@ -189,13 +203,16 @@ function PermissionsPopup(props: {
   align: "start" | "end";
   onClose: () => void;
 }) {
-  const session = ThreadSession.use();
+  const session = useProvider(ThreadSession);
+  const dispatch = useDispatch();
+  const sessionEffectiveRuntimeMode = useSelect(effectiveRuntimeMode, session);
+  const sessionRuntimeModes = useSelect(runtimeModes, session);
   return (
     <MenuPopup anchor={props.anchor} side="top" align={props.align} onClose={props.onClose}>
       <PermissionsSection
-        mode={session.effectiveRuntimeMode()}
-        modes={session.runtimeModes()}
-        onPick={(picked) => session.setRuntimeMode(picked)}
+        mode={sessionEffectiveRuntimeMode()}
+        modes={sessionRuntimeModes()}
+        onPick={(picked) => dispatch(setRuntimeMode, session, picked)}
       />
     </MenuPopup>
   );
@@ -203,8 +220,10 @@ function PermissionsPopup(props: {
 
 // Follows the compact-before-send toggle in apps/web/src/components/chat/ComposerPrimaryActions.tsx.
 export function CompactToggle(props: { tokens: number }) {
-  const session = ThreadSession.use();
-  const keep = () => session.state.KeepFullHistory;
+  const session = useProvider(ThreadSession);
+  const dispatch = useDispatch();
+  const sessionState = useEntity(session);
+  const keep = () => sessionState().KeepFullHistory;
   const tokens = () => formatContextTokens(props.tokens);
   return (
     <button
@@ -217,7 +236,7 @@ export function CompactToggle(props: { tokens: number }) {
           ? `Next send keeps all ${tokens()} tokens. Click to compact first`
           : `Next send compacts ${tokens()} tokens first. Click to keep full history`
       }
-      onClick={() => session.toggleKeepFullHistory()}
+      onClick={() => dispatch(toggleKeepFullHistory, session)}
     >
       <Minimize2 />
       <span class="max-sm:hidden">{keep() ? "Keep" : "Compact"}</span>
@@ -227,10 +246,11 @@ export function CompactToggle(props: { tokens: number }) {
 }
 
 export function PermissionsChip(props: { context?: boolean }) {
-  const session = ThreadSession.use();
+  const session = useProvider(ThreadSession);
+  const sessionEffectiveRuntimeMode = useSelect(effectiveRuntimeMode, session);
   const [open, setOpen] = createSignal(false);
   const [trigger, setTrigger] = createSignal<HTMLButtonElement>();
-  const mode = () => RUNTIME_MODE_CONFIG[session.effectiveRuntimeMode()];
+  const mode = () => RUNTIME_MODE_CONFIG[sessionEffectiveRuntimeMode()];
   return (
     <>
       <button
@@ -265,11 +285,15 @@ export function PermissionsChip(props: { context?: boolean }) {
 }
 
 export function ModelPicker() {
-  const environment = Environment.use();
-  const session = ThreadSession.use();
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const session = useProvider(ThreadSession);
+  const sessionEffectiveModel = useSelect(effectiveModel, session);
+  const sessionEffectiveModelName = useSelect(effectiveModelName, session);
+  const sessionEffectiveModelDriver = useSelect(effectiveModelDriver, session);
   const [open, setOpen] = createSignal(false);
-  const providers = () => environment.state.Replica.Providers;
-  const selection = () => session.effectiveModel();
+  const providers = () => environmentState().Replica.Providers;
+  const selection = () => sessionEffectiveModel();
   const traits = createMemo(() => {
     const held = selection();
     return held === null
@@ -282,7 +306,7 @@ export function ModelPicker() {
     return held === null || shown === null ? null : triggerSuffix(shown, held);
   });
   const [trigger, setTrigger] = createSignal<HTMLButtonElement>();
-  const name = () => session.effectiveModelName() ?? "No model";
+  const name = () => sessionEffectiveModelName() ?? "No model";
   return (
     <>
       {/* model-trigger has no rule: Composer.tsx keeps it visible in the collapsed phone composer. */}
@@ -297,8 +321,8 @@ export function ModelPicker() {
         onClick={() => setOpen(!open())}
       >
         <ProviderIcon
-          driver={session.effectiveModelDriver()}
-          badge={environment.state.Replica.InstanceBadges[selection()?.instanceId ?? ""]}
+          driver={sessionEffectiveModelDriver()}
+          badge={environmentState().Replica.InstanceBadges[selection()?.instanceId ?? ""]}
           surface="var(--composer-surface)"
         />
         <span class={LABEL}>{name()}</span>
@@ -354,7 +378,8 @@ function ProviderGlyph(props: {
   size: number;
   surface: string;
 }) {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
   return (
     <Show
       when={hasProviderIcon(props.driver)}
@@ -363,7 +388,7 @@ function ProviderGlyph(props: {
       <ProviderIcon
         driver={props.driver}
         size={props.size}
-        badge={environment.state.Replica.InstanceBadges[props.instanceId]}
+        badge={environmentState().Replica.InstanceBadges[props.instanceId]}
         surface={props.surface}
       />
     </Show>
@@ -449,11 +474,16 @@ function ModelListRow(props: {
 }
 
 function PickerContent(props: { traits: ITraits | null; onClose: () => void }) {
-  const environment = Environment.use();
-  const session = ThreadSession.use();
-  const providers = () => environment.state.Replica.Providers;
-  const favorites = () => environment.state.Replica.ModelFavorites;
-  const selection = () => session.effectiveModel();
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
+  const session = useProvider(ThreadSession);
+  const sessionEffectiveModel = useSelect(effectiveModel, session);
+  const sessionModelSwitch = useSelect(modelSwitch, session);
+  const sessionEffectiveModelName = useSelect(effectiveModelName, session);
+  const providers = () => environmentState().Replica.Providers;
+  const favorites = () => environmentState().Replica.ModelFavorites;
+  const selection = () => sessionEffectiveModel();
   const offered = () => providersKeeping(providers(), selection());
   const [tab, setTab] = createSignal(
     untrack(() =>
@@ -461,7 +491,7 @@ function PickerContent(props: { traits: ITraits | null; onClose: () => void }) {
         Providers: offered(),
         Favorites: favorites(),
         ActiveInstanceId: selection()?.instanceId ?? null,
-        Started: session.modelSwitch().Started,
+        Started: sessionModelSwitch().Started,
       }),
     ),
   );
@@ -498,7 +528,7 @@ function PickerContent(props: { traits: ITraits | null; onClose: () => void }) {
     setExpanded(next);
   };
   const blockOf = (instanceId: string) =>
-    modelChangeBlock({ ...session.modelSwitch(), NextInstanceId: instanceId });
+    modelChangeBlock({ ...sessionModelSwitch(), NextInstanceId: instanceId });
   const isSelected = (model: IPickerModel) =>
     selection()?.instanceId === model.InstanceId && selection()?.model === model.Slug;
   const [search, setSearch] = createSignal<HTMLInputElement>();
@@ -523,7 +553,7 @@ function PickerContent(props: { traits: ITraits | null; onClose: () => void }) {
   };
   const choose = (model: IPickerModel) => {
     if (blockOf(model.InstanceId) !== null) return;
-    void session.chooseModel(model.InstanceId, model.Slug);
+    void dispatch(chooseModel, session, model.InstanceId, model.Slug);
     requestAnimationFrame(() => {
       if (!focusEffort()) search()?.focus();
     });
@@ -679,7 +709,12 @@ function PickerContent(props: { traits: ITraits | null; onClose: () => void }) {
                           disabledReason={blockOf(model.InstanceId)}
                           onChoose={() => choose(model)}
                           onToggleFavorite={() =>
-                            void environment.toggleModelFavorite(model.InstanceId, model.Slug)
+                            void dispatch(
+                              toggleModelFavorite,
+                              environment,
+                              model.InstanceId,
+                              model.Slug,
+                            )
                           }
                         />
                       </>
@@ -725,7 +760,7 @@ function PickerContent(props: { traits: ITraits | null; onClose: () => void }) {
             {props.traits?.Effort?.Descriptor.label ??
               (props.traits?.Others.length ? "Options" : "Effort")}
           </span>
-          <span class="ml-auto min-w-0 truncate text-[12px]">{session.effectiveModelName()}</span>
+          <span class="ml-auto min-w-0 truncate text-[12px]">{sessionEffectiveModelName()}</span>
         </div>
         <div class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain px-2 pt-2 pb-1.5">
           <Show
@@ -782,21 +817,27 @@ function moveBetweenRows(event: KeyboardEvent & { currentTarget: HTMLElement }) 
 }
 
 function usePick() {
-  const session = ThreadSession.use();
+  const session = useProvider(ThreadSession);
+  const dispatch = useDispatch();
+  const sessionEffectiveModel = useSelect(effectiveModel, session);
   return {
     select: (traits: ITraits, descriptor: ISelectDescriptor, value: string) => {
-      const current = session.effectiveModel();
+      const current = sessionEffectiveModel();
       if (current === null) return;
       const next = withSelectValue(traits, current, descriptor, value);
-      if (next !== null) void session.setModelSelection(next);
+      if (next !== null) void dispatch(setModelSelection, session, next);
     },
     toggle: (traits: ITraits, descriptorId: string, value: boolean) => {
-      const current = session.effectiveModel();
+      const current = sessionEffectiveModel();
       if (current === null) return;
-      void session.setModelSelection(withBooleanValue(traits, current, descriptorId, value));
+      void dispatch(
+        setModelSelection,
+        session,
+        withBooleanValue(traits, current, descriptorId, value),
+      );
     },
     value: (descriptor: ISelectDescriptor) => {
-      const current = session.effectiveModel();
+      const current = sessionEffectiveModel();
       return current === null ? "" : selectValue(descriptor, current);
     },
   };
@@ -970,10 +1011,11 @@ function SpeedSegment(props: {
 }
 
 function PickerFooter(props: { traits: ITraits | null }) {
-  const session = ThreadSession.use();
+  const session = useProvider(ThreadSession);
+  const sessionEffectiveRuntimeMode = useSelect(effectiveRuntimeMode, session);
   const pick = usePick();
   const [permissionsOpen, setPermissionsOpen] = createSignal(false);
-  const mode = () => RUNTIME_MODE_CONFIG[session.effectiveRuntimeMode()];
+  const mode = () => RUNTIME_MODE_CONFIG[sessionEffectiveRuntimeMode()];
   const [permissions, setPermissions] = createSignal<HTMLButtonElement>();
   return (
     <div class="flex flex-wrap items-center gap-2 border-t border-border/70 bg-muted/40 px-3 py-2 [grid-area:footer]">

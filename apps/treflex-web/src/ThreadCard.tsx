@@ -9,7 +9,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-status";
 import { findSearchTokenRanges, type SearchRange } from "@t3tools/shared/paletteSearch";
 import { createMemo, createSignal, For, Match, onSettled, Show, Switch, untrack } from "solid-js";
-import { useResource } from "treflex-solid";
+import { useResource, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 import { ProjectBadge, ProviderIcon } from "./brand";
 import Environment from "./Environment";
@@ -55,6 +55,8 @@ import Shell, {
   sidebarStatus,
   statusInput,
   workingStartedAt,
+  sidebarRowThreadId,
+  subagentRequests,
 } from "./Shell";
 import type { IInstanceBadge } from "./modelOptions";
 import { modelDisplay } from "./ThreadSession";
@@ -83,6 +85,21 @@ import { Button } from "./ui/Button";
 import { toastManager } from "./ui/toastStore";
 import { hoverCard } from "./ui/Tooltip";
 import { longPress, useSidebarSheet } from "./viewport";
+import {
+  archiveThread,
+  regenerateTitles,
+  selectThread,
+  settleThread,
+  settleThreads,
+  threadCommand,
+} from "./Environment";
+import {
+  confirmThreadArchive,
+  confirmThreadDelete,
+  confirmThreadUnpin,
+  timestampFormat,
+} from "./Settings";
+import { minute } from "./Infrastructure/clock";
 
 const HOVER_LINE =
   "flex min-w-0 items-center gap-2 [&_.provider-icon]:opacity-60 [&_.provider-icon]:grayscale [&_span]:min-w-0 [&_span]:truncate [&_svg.lucide]:size-3";
@@ -109,8 +126,9 @@ export const shownStatus = (status: ISidebarStatus): IShownStatus | null =>
 
 /** The shell stream's connection, which a busy row shows in place of its status. */
 export function useRowConnection() {
-  const shell = Shell.use();
-  const stream = useResource(() => shell.state, "Shell/Stream");
+  const shell = useProvider(Shell);
+  const shellState = useEntity(shell);
+  const stream = useResource(() => shellState(), "Shell/Stream");
   return () => rowConnection(stream.status());
 }
 
@@ -196,7 +214,8 @@ function ThreadHoverCard(props: {
   status: IShownStatus | null;
   statusText: string;
 }) {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
   return (
     <div class="flex min-w-0 flex-col gap-2 px-1 py-2">
       <div class="truncate leading-tight font-medium">{props.thread.title}</div>
@@ -211,7 +230,7 @@ function ThreadHoverCard(props: {
         </Show>
         <div class={hoverLine}>
           <ProjectBadge
-            project={environment.state.Replica.Shell.Projects[props.thread.projectId]}
+            project={environmentState().Replica.Shell.Projects[props.thread.projectId]}
             size={12}
           />
           <span>{props.projectName}</span>
@@ -319,12 +338,18 @@ export function ThreadCard(props: {
       }
     | undefined;
 }) {
-  const environment = Environment.use();
-  const shell = Shell.use();
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
+  const environmentMinute = useSelect(minute, environment);
+  const shell = useProvider(Shell);
+  const shellState = useEntity(shell);
+  const shellSidebarRowThreadId = useSelect(sidebarRowThreadId, shell);
+  const shellSubagentRequests = useSelect(subagentRequests, shell);
   const sidebar = useSidebarSheet();
-  const selected = () => shell.sidebarRowThreadId() === props.thread.id;
-  const now = () => environment.minute();
-  const providers = () => environment.state.Replica.Providers;
+  const selected = () => shellSidebarRowThreadId() === props.thread.id;
+  const now = () => environmentMinute();
+  const providers = () => environmentState().Replica.Providers;
   // Follows resolveThreadProviderStack in packages/client-runtime/src/state/models.ts.
   const instanceId = () =>
     runtimeStatus(props.thread) === null
@@ -332,13 +357,13 @@ export function ThreadCard(props: {
       : props.thread.providerInstanceId;
   const model = () =>
     modelDisplay(providers(), { ...props.thread.modelSelection, instanceId: instanceId() });
-  const badge = () => environment.state.Replica.InstanceBadges[instanceId()];
+  const badge = () => environmentState().Replica.InstanceBadges[instanceId()];
   const projectName = () =>
-    shell.state.Projects[props.thread.projectId]?.title ?? "Unknown project";
+    shellState().Projects[props.thread.projectId]?.title ?? "Unknown project";
   const select = () => {
     sidebar.choseThread();
     if (props.search) props.search.onSelect();
-    else void environment.selectThread(props.thread.id);
+    else void dispatch(selectThread, environment, props.thread.id);
   };
   const renamed = (title: string | null) => {
     props.onRenameEnd();
@@ -347,12 +372,12 @@ export function ThreadCard(props: {
     if (trimmed === "")
       toastManager.add({ type: "warning", title: "Thread title cannot be empty" });
     else if (trimmed && trimmed !== props.thread.title) {
-      environment.threadCommand(props.thread.id, { Kind: "rename", Title: trimmed });
+      dispatch(threadCommand, environment, props.thread.id, { Kind: "rename", Title: trimmed });
     }
   };
   const connection = useRowConnection();
   const rowStatus = () =>
-    sidebarStatus(props.thread, shell.subagentRequests()[props.thread.id], connection());
+    sidebarStatus(props.thread, shellSubagentRequests()[props.thread.id], connection());
   const status = () => {
     const held = shownStatus(rowStatus());
     return held === "done" && selected() ? null : held;
@@ -394,7 +419,7 @@ export function ThreadCard(props: {
   };
   const act = (event: MouseEvent, command: IThreadCommand) => {
     event.stopPropagation();
-    environment.threadCommand(props.thread.id, command);
+    dispatch(threadCommand, environment, props.thread.id, command);
   };
   const press = longPress((x, y) => props.onMenu(x, y));
   const title = () => (
@@ -500,7 +525,7 @@ export function ThreadCard(props: {
             fallback={
               <>
                 <ProjectBadge
-                  project={environment.state.Replica.Shell.Projects[props.thread.projectId]}
+                  project={environmentState().Replica.Shell.Projects[props.thread.projectId]}
                 />
                 <span class="min-w-0 flex-1 truncate text-[12px] leading-4 text-secondary-label">
                   {projectName()}
@@ -572,7 +597,7 @@ export function ThreadCard(props: {
                   data-tip="Settle thread"
                   onClick={(event) => {
                     event.stopPropagation();
-                    environment.settleThread(props.thread.id);
+                    dispatch(settleThread, environment, props.thread.id);
                   }}
                 >
                   <Check />
@@ -616,11 +641,13 @@ export function ThreadCard(props: {
 }
 
 function useSnoozePresets(canSnoozeNow: () => boolean) {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const environmentMinute = useSelect(minute, environment);
+  const environmentTimestampFormat = useSelect(timestampFormat, environment);
   return createMemo(() =>
     canSnoozeNow()
-      ? resolveSnoozePresets(new Date(environment.minute()), {
-          formatTime: (date) => shortTimestamp(date.toISOString(), environment.timestampFormat()),
+      ? resolveSnoozePresets(new Date(environmentMinute()), {
+          formatTime: (date) => shortTimestamp(date.toISOString(), environmentTimestampFormat()),
         })
       : [],
   );
@@ -665,18 +692,26 @@ export function ThreadMenu(props: {
   onCustomSnooze: () => void;
   onClose: () => void;
 }) {
-  const environment = Environment.use();
-  const shell = Shell.use();
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
+  const environmentMinute = useSelect(minute, environment);
+  const environmentConfirmThreadUnpin = useSelect(confirmThreadUnpin, environment);
+  const environmentConfirmThreadArchive = useSelect(confirmThreadArchive, environment);
+  const environmentConfirmThreadDelete = useSelect(confirmThreadDelete, environment);
+  const shell = useProvider(Shell);
+  const shellSubagentRequests = useSelect(subagentRequests, shell);
   const navigation = useNavigation();
-  const now = () => environment.minute();
-  const subagent = () => shell.subagentRequests()[props.thread.id];
+  const now = () => environmentMinute();
+  const subagent = () => shellSubagentRequests()[props.thread.id];
   const snoozed = () => isSnoozed(props.thread, now(), subagent());
   const settled = () => props.thread.settledOverride === "settled";
   const pinned = () => props.thread.pinnedAt != null;
   const canSnoozeNow = () => !snoozed() && canSnooze(props.thread, subagent(), now());
   const presets = useSnoozePresets(canSnoozeNow);
   const regenerating = () => props.thread.titleRegeneration != null;
-  const run = (command: IThreadCommand) => environment.threadCommand(props.thread.id, command);
+  const run = (command: IThreadCommand) =>
+    dispatch(threadCommand, environment, props.thread.id, command);
   return (
     <MenuPopup
       anchor={{ X: props.x, Y: props.y }}
@@ -710,8 +745,8 @@ export function ThreadMenu(props: {
             Un-settle
           </MenuItem>
         </Match>
-        <Match when={environment.state.Local.SelectedThreadId === props.thread.id}>
-          <MenuItem onClick={() => environment.settleThread(props.thread.id)}>
+        <Match when={environmentState().Local.SelectedThreadId === props.thread.id}>
+          <MenuItem onClick={() => dispatch(settleThread, environment, props.thread.id)}>
             <Check />
             Settle
           </MenuItem>
@@ -731,7 +766,7 @@ export function ThreadMenu(props: {
       >
         <MenuItem
           onClick={() =>
-            environment.confirmThreadUnpin() ? props.onConfirm("unpin") : run({ Kind: "unpin" })
+            environmentConfirmThreadUnpin() ? props.onConfirm("unpin") : run({ Kind: "unpin" })
           }
         >
           <PinOff />
@@ -750,7 +785,7 @@ export function ThreadMenu(props: {
       </MenuItem>
       <MenuItem
         disabled={regenerating()}
-        onClick={() => void environment.regenerateTitles([props.thread.id])}
+        onClick={() => void dispatch(regenerateTitles, environment, [props.thread.id])}
       >
         <RefreshCw />
         {regenerating() ? "Regenerating…" : "Regenerate title"}
@@ -768,9 +803,9 @@ export function ThreadMenu(props: {
       <MenuItem
         disabled={!canArchive(props.thread)}
         onClick={() =>
-          environment.confirmThreadArchive()
+          environmentConfirmThreadArchive()
             ? props.onConfirm("archive")
-            : void environment.archiveThread(props.thread.id)
+            : void dispatch(archiveThread, environment, props.thread.id)
         }
       >
         <Archive />
@@ -779,7 +814,7 @@ export function ThreadMenu(props: {
       <MenuItem
         variant="destructive"
         onClick={() =>
-          environment.confirmThreadDelete() ? props.onConfirm("delete") : run({ Kind: "delete" })
+          environmentConfirmThreadDelete() ? props.onConfirm("delete") : run({ Kind: "delete" })
         }
       >
         <Trash2 />
@@ -800,8 +835,13 @@ export function BulkThreadMenu(props: {
   onDone: () => void;
   onClose: () => void;
 }) {
-  const environment = Environment.use();
-  const shell = Shell.use();
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentMinute = useSelect(minute, environment);
+  const environmentConfirmThreadUnpin = useSelect(confirmThreadUnpin, environment);
+  const environmentConfirmThreadDelete = useSelect(confirmThreadDelete, environment);
+  const shell = useProvider(Shell);
+  const shellSubagentRequests = useSelect(subagentRequests, shell);
   const count = () => props.threads.length;
   const ids = () => props.threads.map((thread) => thread.id);
   const pinned = () => props.threads.filter((thread) => thread.pinnedAt != null);
@@ -810,11 +850,11 @@ export function BulkThreadMenu(props: {
   const unreadable = () => props.threads.filter(canMarkUnread);
   const canSnoozeAll = () =>
     props.threads.every((thread) =>
-      canSnooze(thread, shell.subagentRequests()[thread.id], environment.minute()),
+      canSnooze(thread, shellSubagentRequests()[thread.id], environmentMinute()),
     );
   const presets = useSnoozePresets(canSnoozeAll);
   const each = (threads: IWireThreadShell[], command: IThreadCommand) => {
-    for (const thread of threads) void environment.threadCommand(thread.id, command);
+    for (const thread of threads) void dispatch(threadCommand, environment, thread.id, command);
     props.onDone();
   };
   return (
@@ -829,7 +869,7 @@ export function BulkThreadMenu(props: {
       <Show when={pinned().length > 0}>
         <MenuItem
           onClick={() => {
-            if (environment.confirmThreadUnpin()) props.onConfirm("unpin", pinned());
+            if (environmentConfirmThreadUnpin()) props.onConfirm("unpin", pinned());
             else each(pinned(), { Kind: "unpin" });
           }}
         >
@@ -840,7 +880,11 @@ export function BulkThreadMenu(props: {
       <MenuItem
         disabled={unsettled().length === 0}
         onClick={() => {
-          void environment.settleThreads(unsettled().map((thread) => thread.id));
+          void dispatch(
+            settleThreads,
+            environment,
+            unsettled().map((thread) => thread.id),
+          );
           props.onDone();
         }}
       >
@@ -858,7 +902,11 @@ export function BulkThreadMenu(props: {
       <MenuItem
         disabled={regeneratable().length === 0}
         onClick={() => {
-          void environment.regenerateTitles(regeneratable().map((thread) => thread.id));
+          void dispatch(
+            regenerateTitles,
+            environment,
+            regeneratable().map((thread) => thread.id),
+          );
           props.onDone();
         }}
       >
@@ -877,9 +925,10 @@ export function BulkThreadMenu(props: {
       <MenuItem
         variant="destructive"
         onClick={() => {
-          if (environment.confirmThreadDelete()) props.onConfirm("delete", props.threads);
+          if (environmentConfirmThreadDelete()) props.onConfirm("delete", props.threads);
           else {
-            for (const id of ids()) void environment.threadCommand(id, { Kind: "delete" });
+            for (const id of ids())
+              void dispatch(threadCommand, environment, id, { Kind: "delete" });
             props.onDone();
           }
         }}

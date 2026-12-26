@@ -1,7 +1,7 @@
 import { type AssetResource, ThreadId } from "@t3tools/contracts";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
-import { type IEntity, type IOpenGenerator, latest, open } from "treflex";
+import { type Entity, type OpenGenerator, open, action } from "treflex";
 
 import { attachmentNeedsText, isWorkspaceMediaPath, type IUnsupportedText } from "./filePreview";
 import {
@@ -34,7 +34,7 @@ export type IFileRead =
   | { Kind: "failed"; Message: string };
 
 /** The file the right panel shows. Opening another replaces it, which stops its read. */
-export interface IFilePanel extends IEntity {
+export interface IFilePanel extends Entity<IFilePanel> {
   EnvironmentId: string;
   ThreadId: string;
   Source: IFileSource;
@@ -66,7 +66,7 @@ function* readText(
   draft: IFilePanel,
   resource: AssetResource,
   sizeBytes: number,
-): IOpenGenerator<IFileRead> {
+): OpenGenerator<IFileRead> {
   const text = yield* open(
     assetTextEffect({
       EnvironmentId: draft.EnvironmentId,
@@ -79,7 +79,7 @@ function* readText(
     : { Kind: "attachment", Text: text.Text, Truncated: text.Truncated };
 }
 
-function* readFile(draft: IFilePanel, source: IFileSource): IOpenGenerator<IFileRead> {
+function* readFile(draft: IFilePanel, source: IFileSource): OpenGenerator<IFileRead> {
   try {
     if (source.Kind === "attachment") {
       return yield* readText(
@@ -146,10 +146,12 @@ export function keptRead(held: IFileRead | null, next: IFileRead): IFileRead | n
   return sameRead(held, next) ? held : next;
 }
 
-export function* loadFile(draft: IFilePanel): IOpenGenerator {
-  if (!needsRead(draft.Source)) return;
-  const read = yield* readFile(draft, draft.Source);
-  const kept = keptRead(draft.Read, read);
-  if (kept !== draft.Read) draft.Read = kept;
-}
-latest(loadFile);
+export const loadFile = action(
+  function* loadFile(draft: IFilePanel): OpenGenerator {
+    if (!needsRead(draft.Source)) return;
+    const read = yield* readFile(draft, draft.Source);
+    const kept = keptRead(draft.Read, read);
+    if (kept !== draft.Read) draft.Read = kept;
+  },
+  { whileRunning: "restart" },
+);

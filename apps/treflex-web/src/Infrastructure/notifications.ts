@@ -1,4 +1,4 @@
-import { defineEffect, type IEffect, implementation, type IResourceImplementation } from "treflex";
+import { defineEffect, type Effect, implementation, type ResourceImplementation } from "treflex";
 
 import completionUrl from "../../../web/src/assets/notification-completion.mp3";
 import inputUrl from "../../../web/src/assets/notification-input.mp3";
@@ -29,12 +29,12 @@ export interface INotificationShow extends IShownNotification {
 }
 
 declare module "treflex" {
-  interface IResourceTypeRegistry {
+  interface ResourceTypeRegistry {
     threadNotifier: {
-      Params: {};
+      params: {};
       /** The person clicked a system notification or a toast's Open thread for this thread. */
-      Message: { Opened: string };
-      Methods: {
+      message: { Opened: string };
+      methods: {
         /** `onlyWhenNeeded` keeps finished turns to in-app toasts. */
         setMode(mode: INotificationMode, inApp: boolean, onlyWhenNeeded: boolean): void;
         show(note: INotificationShow): void;
@@ -146,7 +146,7 @@ function setBadge(count: number) {
 const isWindows = () => /^Win/i.test(navigator.platform);
 
 /** Plays sounds and shows system notifications for the mode it's given, and reports their clicks. */
-export const threadNotifier: IResourceImplementation<"threadNotifier"> = (_params, r) => {
+export const threadNotifier: ResourceImplementation<"threadNotifier"> = (_params, r) => {
   const pending = new Map<string, { ThreadId: string; Notification: Notification }>();
   const clearPending = () => {
     for (const entry of pending.values()) entry.Notification.close();
@@ -266,8 +266,8 @@ export const threadNotifier: IResourceImplementation<"threadNotifier"> = (_param
 
 export type INotificationPermission = "granted" | "denied" | "unsupported" | "unavailable";
 
-interface IChooseNotificationModeEffect extends IEffect {
-  Type: "chooseNotificationMode";
+interface IChooseNotificationModeEffect extends Effect {
+  $Type: "chooseNotificationMode";
   Mode: INotificationMode;
 }
 

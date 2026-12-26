@@ -7,15 +7,14 @@ import {
 } from "@t3tools/contracts";
 import {
   entity,
-  type IActionGenerator,
-  type IOpenGenerator,
-  type ISelectorGenerator,
-  leading,
+  type ActionGenerator,
+  type OpenGenerator,
+  type SelectorGenerator,
   open,
   parallelSettled,
   resource,
-  start,
-  workTag,
+  handOff,
+  action,
 } from "treflex";
 
 import { getDefaultArchivePage, type IArchivePage, loadArchived } from "./ArchivePage";
@@ -68,7 +67,7 @@ import { loadModels } from "./VoiceModels";
  * Writes the selection and page to the address. A push adds a back-button entry, unless the
  * address already holds them, as it does after a back or forward.
  */
-export function* syncAddress(draft: IEnvironment, push = true): IActionGenerator {
+export function* syncAddress(draft: IEnvironment, push = true): ActionGenerator {
   const selected = draft.Local.SelectedThreadId;
   const newThreadIn =
     selected === null ? null : (draft.Local.ThreadSessions[selected]?.NewThreadProjectId ?? null);
@@ -83,35 +82,38 @@ export function* syncAddress(draft: IEnvironment, push = true): IActionGenerator
   });
 }
 
-export function* openView(draft: IEnvironment, view: IAddressView | null): IActionGenerator {
+export const openView = action(function* openView(
+  draft: IEnvironment,
+  view: IAddressView | null,
+): ActionGenerator {
   const covered = draft.Local.View !== null;
   yield* showView(draft, view);
   yield* syncAddress(draft);
   const selected = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
-  if (selected !== undefined) yield* start(followCheckout, selected);
-  if (covered && view === null) yield* start(visitShown, draft.Replica.Shell, { Again: true });
-}
+  if (selected !== undefined) yield* handOff(followCheckout(selected));
+  if (covered && view === null) yield* handOff(visitShown(draft.Replica.Shell, { Again: true }));
+});
 
 /** Opens or closes a page without the visit closing one makes, for a caller that shows a thread. */
-export function* showView(draft: IEnvironment, view: IAddressView | null): IActionGenerator {
+export function* showView(draft: IEnvironment, view: IAddressView | null): ActionGenerator {
   const next: IAddressView | null =
     view?.Kind === "settings" ? { Kind: "settings", Page: builtSettingsPage(view.Page) } : view;
   draft.Local.View = next;
   if (yield* placePages(draft, next)) yield* loadPages(draft);
   if (next === null) return;
   const covered = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
-  if (covered !== undefined) yield* start(closeDetailsPopover, covered);
-  yield* start(loadSettings, draft);
+  if (covered !== undefined) yield* handOff(closeDetailsPopover(covered));
+  yield* handOff(loadSettings(draft));
   if (
     next.Kind === "settings" &&
     next.Page === "voice" &&
     draft.Local.Preferences.VoiceDestination === "server"
   )
-    yield* start(loadModels, draft.Local.Dictation);
+    yield* handOff(loadModels(draft.Local.Dictation));
 }
 
 /** Makes the shown page's entity and removes the other's, returning whether it made one. */
-function* placePages(draft: IEnvironment, view: IAddressView | null): IActionGenerator<boolean> {
+function* placePages(draft: IEnvironment, view: IAddressView | null): ActionGenerator<boolean> {
   const local = draft.Local;
   const usage = view?.Kind === "usage";
   const archive = view?.Kind === "settings" && view.Page === "archived";
@@ -129,22 +131,23 @@ function* placePages(draft: IEnvironment, view: IAddressView | null): IActionGen
 }
 
 /** Reads what the open page shows. A restore's repair runs it too, since a load it cut short is dropped. */
-export function* loadPages(draft: IEnvironment): IActionGenerator {
+export const loadPages = action(function* loadPages(draft: IEnvironment): ActionGenerator {
   const { UsagePage, ArchivePage, Preferences } = draft.Local;
   if (UsagePage !== null) {
-    yield* start(loadUsage, UsagePage, usageDays(Preferences.Usage.Days));
-    if (usageMetric(Preferences.Usage.Metric) === "limits") yield* start(autoRefreshLimits, draft);
+    yield* handOff(loadUsage(UsagePage, usageDays(Preferences.Usage.Days)));
+    if (usageMetric(Preferences.Usage.Metric) === "limits")
+      yield* handOff(autoRefreshLimits(draft));
   }
-  if (ArchivePage !== null) yield* start(loadArchived, ArchivePage);
-}
+  if (ArchivePage !== null) yield* handOff(loadArchived(ArchivePage));
+});
 
-export function* loadSettings(draft: IEnvironment): IActionGenerator {
+export const loadSettings = action(function* loadSettings(draft: IEnvironment): ActionGenerator {
   draft.Local.ClientSettings = yield* storedClientSettingsEffect();
   yield* applyNotificationMode(draft);
-  yield* start(notifyChanges, draft.Replica.Shell);
-}
+  yield* handOff(notifyChanges(draft.Replica.Shell));
+});
 
-export function* applyNotificationMode(draft: IEnvironment): IActionGenerator {
+export function* applyNotificationMode(draft: IEnvironment): ActionGenerator {
   const settings = draft.Local.ClientSettings;
   yield* resource(draft, "Notify/Device").setMode(
     settings?.notificationMode ?? "off",
@@ -166,15 +169,15 @@ const PERMISSION_MESSAGES: Record<Exclude<INotificationPermission, "granted">, s
  * Sets Thread notifications once the browser allows what the mode needs. Returns why it didn't,
  * for the row to show in place of its description.
  */
-export function* chooseNotificationMode(
+export const chooseNotificationMode = action(function* chooseNotificationMode(
   draft: IEnvironment,
   mode: INotificationMode,
-): IOpenGenerator<string | null> {
+): OpenGenerator<string | null> {
   const permission = yield* open(chooseNotificationModeEffect({ Mode: mode }));
   if (permission !== "granted") return PERMISSION_MESSAGES[permission];
   yield* setClientSettings(draft, { notificationMode: mode });
   return null;
-}
+});
 
 // Follows applyServerConfigProjection in packages/client-runtime/src/state/serverConfigProjection.ts,
 // for the events a session subscribed with `SERVER_CONFIG_OPT_INS` receives.
@@ -240,21 +243,21 @@ export const usageScanOf = (draft: IEnvironment): string | null => {
  * Follows the usage summary query's `refreshTrigger` in packages/client-runtime/src/state/server.ts:
  * the open Usage page reads its window again once the settings its scan used have changed.
  */
-export function* followUsageScan(draft: IEnvironment, before: string | null): IActionGenerator {
+export function* followUsageScan(draft: IEnvironment, before: string | null): ActionGenerator {
   const page = draft.Local.UsagePage;
   if (before === null || page?.Window == null || usageScanOf(draft) === before) return;
-  yield* start(loadUsage, page, page.Window.Days, true);
+  yield* handOff(loadUsage(page, page.Window.Days, true));
 }
 
 /**
  * The server publishes every write on the config stream before it replies, and settings carry no
  * sequence, so only the stream writes them: a late reply could undo a later change.
  */
-export function* updateServerSettings(
+export const updateServerSettings = action(function* updateServerSettings(
   draft: IEnvironment,
   patch: IWireSettingsPatch,
   mutation: IWireInstanceMutation | null = null,
-): IOpenGenerator {
+): OpenGenerator {
   yield* open(
     updateServerSettingsEffect({
       EnvironmentId: draft.EnvironmentId,
@@ -262,71 +265,71 @@ export function* updateServerSettings(
       InstanceMutation: mutation,
     }),
   );
-}
+});
 
-export function* toggleModelFavorite(
+export const toggleModelFavorite = action(function* toggleModelFavorite(
   draft: IEnvironment,
   provider: string,
   model: string,
-): IOpenGenerator {
+): OpenGenerator {
   const favorite = !draft.Replica.ModelFavorites.some(
     (held) => held.Provider === provider && held.Model === model,
   );
   yield* updateServerSettings(draft, modelFavoritePatch(provider, model, favorite));
-}
+});
 
 export function* setClientSettings(
   draft: IEnvironment,
   patch: Partial<IWireClientSettings>,
-): IActionGenerator {
+): ActionGenerator {
   const held = draft.Local.ClientSettings ?? (yield* storedClientSettingsEffect());
   const next = { ...held, ...patch };
   draft.Local.ClientSettings = next;
   yield* storeClientSettingsEffect({ Settings: next });
   if (patch.notificationMode !== undefined || patch.inAppNotificationsEnabled !== undefined) {
     yield* applyNotificationMode(draft);
-    yield* start(notifyChanges, draft.Replica.Shell);
+    yield* handOff(notifyChanges(draft.Replica.Shell));
   } else if (patch.notificationsOnlyWhenNeeded !== undefined) yield* applyNotificationMode(draft);
   if (patch.sidebarWorkingShelfEnabled !== undefined)
-    yield* start(followInbox, draft.Replica.Shell);
+    yield* handOff(followInbox(draft.Replica.Shell));
 }
 
-export function* timestampFormat(draft: IEnvironment): ISelectorGenerator<ITimestampFormat> {
+export function* timestampFormat(draft: IEnvironment): SelectorGenerator<ITimestampFormat> {
   return draft.Local.ClientSettings?.timestampFormat ?? "locale";
 }
 
 export function* toolCallVisibility(
   draft: IEnvironment,
-): ISelectorGenerator<IWireClientSettings["toolCallVisibility"]> {
+): SelectorGenerator<IWireClientSettings["toolCallVisibility"]> {
   return draft.Local.ClientSettings?.toolCallVisibility ?? "showAll";
 }
 
 export function* sendShortcut(
   draft: IEnvironment,
-): ISelectorGenerator<IWireClientSettings["sendShortcut"]> {
+): SelectorGenerator<IWireClientSettings["sendShortcut"]> {
   return draft.Local.ClientSettings?.sendShortcut ?? "enter";
 }
 
-export function* confirmThreadUnpin(draft: IEnvironment): ISelectorGenerator<boolean> {
+export function* confirmThreadUnpin(draft: IEnvironment): SelectorGenerator<boolean> {
   return draft.Local.ClientSettings?.confirmThreadUnpin ?? false;
 }
 
-export function* confirmThreadArchive(draft: IEnvironment): ISelectorGenerator<boolean> {
+export function* confirmThreadArchive(draft: IEnvironment): SelectorGenerator<boolean> {
   return draft.Local.ClientSettings?.confirmThreadArchive ?? false;
 }
 
-export function* confirmThreadDelete(draft: IEnvironment): ISelectorGenerator<boolean> {
+export function* confirmThreadDelete(draft: IEnvironment): SelectorGenerator<boolean> {
   return draft.Local.ClientSettings?.confirmThreadDelete ?? true;
 }
 
-export function* wordWrap(draft: IEnvironment): ISelectorGenerator<boolean> {
+export function* wordWrap(draft: IEnvironment): SelectorGenerator<boolean> {
   return draft.Local.ClientSettings?.wordWrap ?? true;
 }
 
 /** The agents the open Usage page's summary still waits on a usage access answer for. */
 export function* usageAccessRequests(
   draft: IEnvironment,
-): ISelectorGenerator<readonly UsageAccessRequest[]> {
+): SelectorGenerator<readonly UsageAccessRequest[]> {
   const summary = draft.Local.UsagePage?.Usage?.Summary ?? null;
   return unansweredUsageAccessRequests({
     canAnswer: sessionGrantsScope(draft.Session, AuthProvidersManageScope),
@@ -343,41 +346,46 @@ export interface IUsageAccessAnswer {
 
 // Follows useUsageAccessChoices in apps/web/src/components/usage/UsageAccessDialog.tsx.
 /** Saves each agent's answer on its instance, then reads the open Usage page's window again. */
-export function* answerUsageAccess(
-  draft: IEnvironment,
-  answers: readonly IUsageAccessAnswer[],
-): IOpenGenerator {
-  for (const answer of answers) {
-    const settings = draft.Replica.Config?.settings;
-    if (settings === undefined) return;
-    try {
-      yield* updateServerSettings(
-        draft,
-        {},
-        usageAccessWrite(settings, answer.InstanceId, answer.Driver, answer.Allowed),
-      );
-    } catch (error) {
-      yield* toast({
-        Kind: "error",
-        Title: "Could not save usage access",
-        Description: serverError(error).message,
-      });
-      return;
+export const answerUsageAccess = action(
+  function* answerUsageAccess(
+    draft: IEnvironment,
+    answers: readonly IUsageAccessAnswer[],
+  ): OpenGenerator {
+    for (const answer of answers) {
+      const settings = draft.Replica.Config?.settings;
+      if (settings === undefined) return;
+      try {
+        yield* updateServerSettings(
+          draft,
+          {},
+          usageAccessWrite(settings, answer.InstanceId, answer.Driver, answer.Allowed),
+        );
+      } catch (error) {
+        yield* toast({
+          Kind: "error",
+          Title: "Could not save usage access",
+          Description: serverError(error).message,
+        });
+        return;
+      }
     }
-  }
-}
-leading(answerUsageAccess);
+  },
+  { whileRunning: "ignore" },
+);
 
-export function* writeSetting(draft: IEnvironment, write: ISettingWrite): IOpenGenerator {
+export const writeSetting = action(function* writeSetting(
+  draft: IEnvironment,
+  write: ISettingWrite,
+): OpenGenerator {
   if (write.Store === "client") yield* setClientSettings(draft, write.Patch);
   else yield* updateServerSettings(draft, write.Patch);
-}
+});
 
 function* runProviderUpdate(
   environmentId: string,
   target: IProviderUpdateTarget,
   targetVersion: string | null,
-): IActionGenerator<IWireProvider[]> {
+): ActionGenerator<IWireProvider[]> {
   return yield* updateProviderEffect({
     EnvironmentId: environmentId,
     Driver: target.Driver,
@@ -389,60 +397,66 @@ function* runProviderUpdate(
 // Follows runProviderUpdate in apps/web/src/components/settings/ProviderSettingsPanel.tsx. The
 // stream shows the update's progress and result; only a refusal to start it is toasted.
 /** Updates one provider from its Settings card, to `targetVersion` or else its latest. */
-export function* updateProvider(
-  draft: IEnvironment,
-  instanceId: string,
-  targetVersion: string | null,
-): IOpenGenerator {
-  const provider = draft.Replica.Config?.providers.find(
-    (candidate) => candidate.instanceId === instanceId,
-  );
-  if (provider === undefined || isProviderUpdateActive(provider)) return;
-  const name = PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver;
-  try {
-    yield* open(
-      runProviderUpdate(
-        draft.EnvironmentId,
-        { Driver: provider.driver, InstanceId: instanceId, Name: name },
-        targetVersion,
-      ),
+export const updateProvider = action(
+  function* updateProvider(
+    draft: IEnvironment,
+    instanceId: string,
+    targetVersion: string | null,
+  ): OpenGenerator {
+    const provider = draft.Replica.Config?.providers.find(
+      (candidate) => candidate.instanceId === instanceId,
     );
-  } catch (error) {
-    yield* toast({
-      Kind: "error",
-      Title: `Could not update ${name}`,
-      Description: serverError(error).message,
-    });
-  }
-}
-leading(updateProvider);
+    if (provider === undefined || isProviderUpdateActive(provider)) return;
+    const name = PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver;
+    try {
+      yield* open(
+        runProviderUpdate(
+          draft.EnvironmentId,
+          { Driver: provider.driver, InstanceId: instanceId, Name: name },
+          targetVersion,
+        ),
+      );
+    } catch (error) {
+      yield* toast({
+        Kind: "error",
+        Title: `Could not update ${name}`,
+        Description: serverError(error).message,
+      });
+    }
+  },
+  { whileRunning: "ignore" },
+);
 
 // Follows useProviderUpdates in apps/web/src/components/ProviderUpdatesAction.tsx.
 /** Updates every provider with a one-click update, together, and toasts how they went. */
-export function* updateAllProviders(draft: IEnvironment): IOpenGenerator {
-  const targets = oneClickUpdates(draft.Replica.Config?.providers ?? []);
-  if (targets.length === 0) return;
-  const outcomes = yield* open(
-    parallelSettled(
-      ...targets.map((target) => runProviderUpdate(draft.EnvironmentId, target, null)),
-    ),
-  );
-  const runs = outcomes.map((outcome, index): IProviderUpdateRun => {
-    const target = targets[index]!;
-    return outcome.ok
-      ? { ...target, Providers: outcome.value }
-      : { ...target, Error: serverError(outcome.error).message };
-  });
-  const view = providerUpdateToast(runs, draft.Label || "This machine");
-  if (view !== null) yield* toast(view);
-}
-leading(updateAllProviders);
-export const UpdatingProviders = workTag("Environment/UpdatingProviders");
-UpdatingProviders.mark(updateProvider, updateAllProviders);
+export const updateAllProviders = action(
+  function* updateAllProviders(draft: IEnvironment): OpenGenerator {
+    const targets = oneClickUpdates(draft.Replica.Config?.providers ?? []);
+    if (targets.length === 0) return;
+    const outcomes = yield* open(
+      parallelSettled(
+        ...targets.map((target) => runProviderUpdate(draft.EnvironmentId, target, null)),
+      ),
+    );
+    const runs = outcomes.map((outcome, index): IProviderUpdateRun => {
+      const target = targets[index]!;
+      return outcome.ok
+        ? { ...target, Providers: outcome.value }
+        : { ...target, Error: serverError(outcome.error).message };
+    });
+    const view = providerUpdateToast(runs, draft.Label || "This machine");
+    if (view !== null) yield* toast(view);
+  },
+  { whileRunning: "ignore" },
+);
+
+export const UpdatingProviders = [updateProvider, updateAllProviders];
 
 // Follows the automatic refresh in apps/web/src/components/usage/UsagePage.tsx, which runs when
 // the limits show and skips an environment refreshed in the last five minutes.
-export function* autoRefreshLimits(draft: IEnvironment): IOpenGenerator {
+export const autoRefreshLimits = action(function* autoRefreshLimits(
+  draft: IEnvironment,
+): OpenGenerator {
   const environmentId = draft.EnvironmentId;
   yield* open(refreshProvidersEffect({ EnvironmentId: environmentId, Automatic: true }));
-}
+});

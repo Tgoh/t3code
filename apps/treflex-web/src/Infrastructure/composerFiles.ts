@@ -11,7 +11,7 @@ import {
   WS_METHODS,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import type { IResourceImplementation } from "treflex";
+import type { ResourceImplementation } from "treflex";
 
 import { attachmentKey, type IAdmittedFile, type IAttachmentKind } from "../attachmentIntake";
 import { errorText } from "../errorText";
@@ -43,13 +43,13 @@ export interface IComposerFilesView {
 }
 
 declare module "treflex" {
-  interface IResourceTypeRegistry {
+  interface ResourceTypeRegistry {
     composerFiles: {
-      Params: { EnvironmentId: string; ThreadId: string };
-      Value: IComposerFilesView;
+      params: { EnvironmentId: string; ThreadId: string };
+      value: IComposerFilesView;
       /** The kept files an open couldn't hold again. */
-      Message: { Lost: string[] };
-      Methods: {
+      message: { Lost: string[] };
+      methods: {
         upload(id: string): IWireAttachment;
         retry(id: string): void;
         remove(id: string): void;
@@ -57,9 +57,9 @@ declare module "treflex" {
         stored(ids: string[]): IStoredAttachment[];
         recall(attachments: IWireAttachment[]): IPickedFile[];
       };
-      Supply: ReadonlyArray<IAdmittedFile>;
+      supply: ReadonlyArray<IAdmittedFile>;
       /** `Preparing` counts the images other supplies are still preparing. */
-      SupplyResponse: { Picked: IPickedFile[]; Error: string | null; Preparing: number };
+      supplyResponse: { Picked: IPickedFile[]; Error: string | null; Preparing: number };
     };
   }
 }
@@ -159,7 +159,7 @@ function postFile(
   });
 }
 
-export const composerFiles: IResourceImplementation<"composerFiles"> = (params, r) => {
+export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r) => {
   const environmentId = EnvironmentId.make(params.EnvironmentId);
   const held = new Map<string, IHeldFile>();
   const preparing = new Map<string, string>();

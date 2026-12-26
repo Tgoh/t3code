@@ -1,11 +1,4 @@
-import {
-  getData,
-  type IOpenGenerator,
-  type ISelectorGenerator,
-  latest,
-  open,
-  select,
-} from "treflex";
+import { getData, type OpenGenerator, type SelectorGenerator, open, select, action } from "treflex";
 
 import { threadTitlesEffect } from "./Infrastructure/commandEffects";
 import { serverError } from "./Infrastructure/serverError";
@@ -20,7 +13,7 @@ export interface ILineageTitles {
 }
 
 /** Related threads the shell doesn't carry, whose titles the server has to look up. */
-export function* lineageLookup(draft: IOpenThread): ISelectorGenerator<string[]> {
+export function* lineageLookup(draft: IOpenThread): SelectorGenerator<string[]> {
   const replica = yield* getData(draft, "Replica");
   if (draft.Thread === null || replica === undefined) return [];
   return threadLineage({
@@ -33,23 +26,25 @@ export function* lineageLookup(draft: IOpenThread): ISelectorGenerator<string[]>
 }
 
 /** The server's titles for related threads the shell doesn't carry, as stock's `threadTitles` query finds them. */
-export function* lookUpLineageTitles(draft: IOpenThread): IOpenGenerator {
-  const threadIds = yield* select(lineageLookup);
-  const key = threadIds.join(",");
-  if (key === draft.LineageTitles.Key) return;
-  let titles: Record<string, string> | null = null;
-  if (threadIds.length > 0) {
-    try {
-      titles = (yield* open(
-        threadTitlesEffect({ EnvironmentId: draft.EnvironmentId, ThreadIds: threadIds }),
-      )).Titles;
-    } catch (error) {
-      serverError(error);
+export const lookUpLineageTitles = action(
+  function* lookUpLineageTitles(draft: IOpenThread): OpenGenerator {
+    const threadIds = yield* select(lineageLookup, draft);
+    const key = threadIds.join(",");
+    if (key === draft.LineageTitles.Key) return;
+    let titles: Record<string, string> | null = null;
+    if (threadIds.length > 0) {
+      try {
+        titles = (yield* open(
+          threadTitlesEffect({ EnvironmentId: draft.EnvironmentId, ThreadIds: threadIds }),
+        )).Titles;
+      } catch (error) {
+        serverError(error);
+      }
     }
-  }
-  draft.LineageTitles = { Key: key, Titles: titles };
-}
-latest(lookUpLineageTitles);
+    draft.LineageTitles = { Key: key, Titles: titles };
+  },
+  { whileRunning: "restart" },
+);
 
 /**
  * The looked-up titles when the lookup covered every one of `threadIds`, "failed" when that lookup

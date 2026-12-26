@@ -556,15 +556,14 @@ export default defineConfig({
     },
     overrides: [
       {
-        // The treflex client's treflex-eslint, vendored and installed in its own folder. Only its
-        // type-free rules: the others need type information, which oxlint can't give them.
+        // Only treflex-eslint's type-free rules: oxlint can't give the others type information.
         files: ["apps/treflex-web/**"],
         jsPlugins: ["./apps/treflex-web/node_modules/treflex-eslint/dist/index.js"],
         rules: {
           "treflex/named": "error",
           "treflex/no-yield-in-finally": "error",
           "treflex/no-global-open": "error",
-          "treflex/no-main-state-in-lifecycle": "error",
+          "treflex/no-action-in-lifecycle": "error",
         },
       },
       {
@@ -583,8 +582,14 @@ export default defineConfig({
           "eslint/require-yield": "off",
           // Solid assigns `let el!: T` through `ref={el}`.
           "eslint/no-unassigned-vars": "off",
-          // Solid components, which React's rules misread.
+          // Solid components, which React's rules misread: they take treflex-solid's `useProvider`
+          // and `useSelect` for React hooks.
           "react/globals": "off",
+          "react/hooks": "off",
+          "react/immutability": "off",
+          "react/no-unstable-nested-components": "off",
+          "react/purity": "off",
+          "react/refs": "off",
         },
       },
       {

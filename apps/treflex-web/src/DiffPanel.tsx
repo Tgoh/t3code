@@ -5,7 +5,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-repositories";
 import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
-import { useInFlight } from "treflex-solid";
+import { useInFlight, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 import { type IDiffPanel, loadDiff, repositoryFileTarget } from "./Diff";
 import DiffCodeView from "./DiffCodeView";
@@ -51,6 +51,26 @@ import { RefreshIcon } from "./ui/RefreshIcon";
 import { Skeleton } from "./ui/Skeleton";
 import { Toggle } from "./ui/Toggle";
 import { Toggle as GroupToggle, ToggleGroup } from "./ui/ToggleGroup";
+import {
+  chooseDiffScope,
+  closeDiff,
+  diffGitRepositories,
+  diffRepositoryRoot,
+  diffSettings,
+  fileSearchRoot,
+  openDiff,
+  openFile as openFileAction,
+  openLauncher,
+  projectName,
+  refreshDiff,
+  selectDiffGitRepository,
+  selectDiffRepository,
+  setDiffFilesCollapsed,
+  toggleDiffWhitespace,
+} from "./ThreadSession";
+import { colorScheme } from "./Preferences";
+import { openInEditor } from "./Environment";
+import { timestampFormat, wordWrap, writeSetting } from "./Settings";
 
 // Follows apps/web/src/components/DiffPanel.tsx and DiffPanelShell.tsx. ThreadView loads this
 // module with the first diff, so Pierre's parser and viewer stay out of the main bundle.
@@ -182,21 +202,31 @@ function Picker(props: {
 }
 
 export function DiffPanel(props: { panel: IDiffPanel }) {
-  const session = ThreadSession.use();
-  const thread = OpenThread.use();
-  const environment = Environment.use();
+  const session = useProvider(ThreadSession);
+  const dispatch = useDispatch();
+  const sessionDiffSettings = useSelect(diffSettings, session);
+  const sessionDiffGitRepositories = useSelect(diffGitRepositories, session);
+  const sessionProjectName = useSelect(projectName, session);
+  const sessionFileSearchRoot = useSelect(fileSearchRoot, session);
+  const sessionDiffRepositoryRoot = useSelect(diffRepositoryRoot, session);
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
+  const environment = useProvider(Environment);
+  const environmentWordWrap = useSelect(wordWrap, environment);
+  const environmentColorScheme = useSelect(colorScheme, environment);
+  const environmentTimestampFormat = useSelect(timestampFormat, environment);
   const panel = () => props.panel;
-  const settings = () => session.diffSettings();
-  const turns = createMemo(() => diffTurns(thread.state));
-  const gitRepositories = () => session.diffGitRepositories();
+  const settings = () => sessionDiffSettings();
+  const turns = createMemo(() => diffTurns(threadState()));
+  const gitRepositories = () => sessionDiffGitRepositories();
   const gitRepository = () =>
     gitRepositories().Repositories.find(
       (repository) => repository.RepositoryPath === panel().GitRepository,
     ) ?? null;
   const latestTurn = () => turns()[0]?.TurnCount ?? null;
   const [wrapOverride, setWrapOverride] = createSignal<boolean | null>(null);
-  const wrap = () => wrapOverride() ?? environment.wordWrap();
-  const folderName = () => session.projectName() ?? "Project folder";
+  const wrap = () => wrapOverride() ?? environmentWordWrap();
+  const folderName = () => sessionProjectName() ?? "Project folder";
 
   const sections = createMemo(() =>
     panel().Scope === "turn" && panel().Text !== null
@@ -212,7 +242,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
   const selectedSection = () =>
     repositorySections().find((section) => section.key === panel().Repository) ?? null;
   const patch = createMemo((): IRenderablePatch | null => {
-    const cacheScope = `diff-panel:${environment.colorScheme()}`;
+    const cacheScope = `diff-panel:${environmentColorScheme()}`;
     const shown = selectedSection() === null ? repositorySections() : [selectedSection()!];
     if (shown.length > 0) {
       return renderablePatchSections(
@@ -260,10 +290,12 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
   };
   const chooseScope = (value: string) => {
     if (value === "branch" || value === "unstaged" || value === "latest")
-      void session.chooseDiffScope(value);
-    else if (value.startsWith("turn:")) void session.openDiff("turn", Number(value.slice(5)));
+      void dispatch(chooseDiffScope, session, value);
+    else if (value.startsWith("turn:"))
+      void dispatch(openDiff, session, "turn", Number(value.slice(5)));
   };
-  const toggleFile = (key: string) => void session.setDiffFilesCollapsed([key], !collapsedOf(key));
+  const toggleFile = (key: string) =>
+    void dispatch(setDiffFilesCollapsed, session, [key], !collapsedOf(key));
   // Follows `repositoryFileTarget` and `openDiffFile` in stock's DiffPanel.tsx and
   // openDiffFilePrimaryAction in apps/web/src/diffFileActions.ts: the Files preview reads below the
   // thread's folder, so a repository outside it opens in the editor.
@@ -276,38 +308,38 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
     return cwd === undefined ? match.path : joinPath(cwd, match.path);
   };
   const openFile = (path: string) => {
-    const projectRoot = session.fileSearchRoot();
+    const projectRoot = sessionFileSearchRoot();
     if (projectRoot === null) return;
     const repository = gitScope() ? gitRepository() : null;
     if (repository !== null) {
       const target = repositoryFileTarget(path, repository.Cwd, projectRoot);
-      if ("Workspace" in target) void session.openFile(target.Workspace, null);
-      else void environment.openInEditor(target.Editor, projectRoot, undefined, true);
+      if ("Workspace" in target) void dispatch(openFileAction, session, target.Workspace, null);
+      else void dispatch(openInEditor, environment, target.Editor, projectRoot, undefined, true);
       return;
     }
     const outside = outsideFolder(path);
     if (outside !== null) {
-      void environment.openInEditor(outside, projectRoot, undefined, true);
+      void dispatch(openInEditor, environment, outside, projectRoot, undefined, true);
       return;
     }
     const inSection = repositorySectionForPath(repositorySections(), path) !== null;
     const workspacePath = diffPathForWorkspace({
       filePath: path,
       workspaceRoot: projectRoot,
-      repositoryRoot: inSection ? undefined : (session.diffRepositoryRoot() ?? undefined),
+      repositoryRoot: inSection ? undefined : (sessionDiffRepositoryRoot() ?? undefined),
     });
-    if (workspacePath !== null) void session.openFile(workspacePath, null);
+    if (workspacePath !== null) void dispatch(openFileAction, session, workspacePath, null);
   };
   // Follows `comparisonHeadRef` and `comparisonBaseRef` in stock's DiffPanel.tsx.
   const headRef = () =>
-    panel().HeadRef ?? (gitRepository() === null ? thread.state.Thread?.branch : null) ?? "HEAD";
+    panel().HeadRef ?? (gitRepository() === null ? threadState().Thread?.branch : null) ?? "HEAD";
   const baseRef = () => panel().BaseRef ?? "Automatic";
   const refreshing = useInFlight(loadDiff, () => props.panel);
   const gitScope = () => panel().Scope !== "turn";
 
   return (
     <>
-      <PanelHeader closeLabel="Close diff" onClose={() => session.closeDiff()}>
+      <PanelHeader closeLabel="Close diff" onClose={() => dispatch(closeDiff, session)}>
         <span class="inline-flex h-6 items-center gap-1 rounded-lg bg-accent px-2 text-[12px] font-medium [&_svg]:size-3.5">
           <FileDiff />
           Diff
@@ -317,7 +349,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
           size="icon-xs"
           aria-label="Add panel surface"
           data-tip="Add panel surface"
-          onClick={() => session.openLauncher()}
+          onClick={() => dispatch(openLauncher, session)}
         >
           <Plus />
         </Button>
@@ -365,7 +397,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
                               <span class="flex items-center gap-2">
                                 <span>Turn {turn.TurnCount}</span>
                                 <span class="ml-auto text-xs text-muted-foreground tabular-nums">
-                                  {shortTimestamp(turn.CompletedAt, environment.timestampFormat())}
+                                  {shortTimestamp(turn.CompletedAt, environmentTimestampFormat())}
                                 </span>
                               </span>
                             </MenuRadioItem>
@@ -391,7 +423,11 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
                   value={gitRepository()?.RepositoryPath ?? THREAD_FOLDER}
                   onValueChange={(value) => {
                     close();
-                    void session.selectDiffGitRepository(value === THREAD_FOLDER ? null : value);
+                    void dispatch(
+                      selectDiffGitRepository,
+                      session,
+                      value === THREAD_FOLDER ? null : value,
+                    );
                   }}
                 >
                   <Show when={gitRepositories().FolderIsRepository}>
@@ -423,7 +459,11 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
                   value={selectedSection()?.key ?? ALL_REPOSITORIES}
                   onValueChange={(value) => {
                     close();
-                    void session.selectDiffRepository(value === ALL_REPOSITORIES ? null : value);
+                    void dispatch(
+                      selectDiffRepository,
+                      session,
+                      value === ALL_REPOSITORIES ? null : value,
+                    );
                   }}
                 >
                   <MenuRadioItem value={ALL_REPOSITORIES}>All repositories</MenuRadioItem>
@@ -484,7 +524,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
               variant="ghost"
               aria-label={refreshing() ? "Refreshing diff" : "Refresh diff"}
               data-tip={refreshing() ? "Refreshing diff…" : "Refresh diff"}
-              onClick={() => session.refreshDiff()}
+              onClick={() => dispatch(refreshDiff, session)}
             >
               <RefreshIcon size="sm" refreshing={refreshing()} />
             </Button>
@@ -496,7 +536,9 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
               aria-label={allCollapsed() ? "Expand all files" : "Collapse all files"}
               data-tip={allCollapsed() ? "Expand all files" : "Collapse all files"}
               onClick={() =>
-                void session.setDiffFilesCollapsed(
+                void dispatch(
+                  setDiffFilesCollapsed,
+                  session,
                   shownFiles().map((file) => file.Entry.Key),
                   !allCollapsed(),
                 )
@@ -522,7 +564,10 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
               onValueChange={(value) => {
                 const next = value[0];
                 if (next === "stacked" || next === "split") {
-                  void environment.writeSetting({ Store: "client", Patch: { diffLayout: next } });
+                  void dispatch(writeSetting, environment, {
+                    Store: "client",
+                    Patch: { diffLayout: next },
+                  });
                 }
               }}
             >
@@ -554,7 +599,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
             data-tip={
               panel().IgnoreWhitespace ? "Show whitespace changes" : "Hide whitespace changes"
             }
-            onClick={() => session.toggleDiffWhitespace()}
+            onClick={() => dispatch(toggleDiffWhitespace, session)}
           >
             <Pilcrow class="size-3.5" />
           </Toggle>
@@ -579,7 +624,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
                 files={shownFiles()}
                 split={settings().Split}
                 wrap={wrap()}
-                scheme={environment.colorScheme()}
+                scheme={environmentColorScheme()}
                 reveal={revealed()}
                 onToggle={toggleFile}
                 onOpen={openFile}

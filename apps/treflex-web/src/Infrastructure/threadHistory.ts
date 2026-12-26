@@ -4,13 +4,13 @@ import {
   OrchestrationV2ThreadHistoryPage,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { defineEffect, type IEffect, implementation } from "treflex";
+import { defineEffect, type Effect, implementation } from "treflex";
 
 import { serverFailure, serverFetch } from "./serverError";
 import { type IWireHistoryPage, wireCodec } from "./wire";
 
-interface IThreadHistoryPageEffect extends IEffect {
-  Type: "threadHistoryPage";
+interface IThreadHistoryPageEffect extends Effect {
+  $Type: "threadHistoryPage";
   ThreadId: string;
   Cursor: string;
 }

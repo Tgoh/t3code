@@ -83,26 +83,21 @@ const CASES: ICase[] = [
   {
     name: "shellStream",
     tag: ORCHESTRATION_V2_WS_METHODS.subscribeShell,
-    start: (r) => shellStream({ Type: "shellStream", EnvironmentId: ENVIRONMENT_ID }, r),
+    start: (r) => shellStream({ EnvironmentId: ENVIRONMENT_ID }, r),
     event: () => ({ kind: "synchronized" }),
     delivered: items,
   },
   {
     name: "threadStream",
     tag: ORCHESTRATION_V2_WS_METHODS.subscribeThread,
-    start: (r) =>
-      threadStream(
-        { Type: "threadStream", EnvironmentId: ENVIRONMENT_ID, ThreadId: "thread-1" },
-        r,
-      ),
+    start: (r) => threadStream({ EnvironmentId: ENVIRONMENT_ID, ThreadId: "thread-1" }, r),
     event: () => ({ kind: "synchronized" }),
     delivered: items,
   },
   {
     name: "serverConfigStream",
     tag: WS_METHODS.subscribeServerConfig,
-    start: (r) =>
-      serverConfigStream({ Type: "serverConfigStream", EnvironmentId: ENVIRONMENT_ID }, r),
+    start: (r) => serverConfigStream({ EnvironmentId: ENVIRONMENT_ID }, r),
     event: keybindingsUpdated,
     input: SERVER_CONFIG_OPT_INS,
     delivered: items,
@@ -110,7 +105,7 @@ const CASES: ICase[] = [
   {
     name: "vcsStatus",
     tag: WS_METHODS.subscribeVcsStatus,
-    start: (r) => vcsStatus({ Type: "vcsStatus", EnvironmentId: ENVIRONMENT_ID, Cwd: "/repo" }, r),
+    start: (r) => vcsStatus({ EnvironmentId: ENVIRONMENT_ID, Cwd: "/repo" }, r),
     event: (marker) => ({
       _tag: "snapshot",
       local: {
@@ -125,7 +120,7 @@ const CASES: ICase[] = [
   {
     name: "projectClones",
     tag: WS_METHODS.subscribeProjectClones,
-    start: (r) => projectClones({ Type: "projectClones", EnvironmentId: ENVIRONMENT_ID }, r),
+    start: (r) => projectClones({ EnvironmentId: ENVIRONMENT_ID }, r),
     event: (marker) => [{ id: marker }],
     delivered: values,
   },
@@ -135,7 +130,6 @@ const CASES: ICase[] = [
     start: (r) =>
       commandOutput(
         {
-          Type: "commandOutput",
           EnvironmentId: ENVIRONMENT_ID,
           ThreadId: "thread-1",
           ItemId: "item-1",
@@ -190,7 +184,6 @@ describe("a session swap", () => {
     const resource = startResource((r) =>
       terminalSession(
         {
-          Type: "terminalSession",
           EnvironmentId: ENVIRONMENT_ID,
           ThreadId: "thread-1",
           TerminalId: "default",
@@ -230,7 +223,7 @@ describe("a session swap", () => {
     const sessions = sessionSwap();
     const report = () =>
       reportActivityImpl.fn({
-        Type: "reportActivity",
+        $Type: "reportActivity",
         EnvironmentId: ENVIRONMENT_ID,
         Visible: true,
         Focused: true,

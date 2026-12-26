@@ -109,18 +109,17 @@ import {
   storePreferencesImpl,
 } from "./Infrastructure/preferences";
 import { resolveScheme, SYSTEM_DARK_QUERY } from "./colorScheme";
-import { registerReceivers } from "./receivers";
-import { getDefaultRoot, load } from "./Root";
+import { getDefaultRoot, type IRoot, load } from "./Root";
 import { raiseCaughtError, ViewCrash } from "./ViewCrash";
 
 await pairFromUrl();
 
-const runtime = createRuntime(getDefaultRoot("Root"), {
+const runtime = createRuntime<IRoot>(getDefaultRoot("Root"), {
   // Takes what nothing else does, so the browser doesn't report it again as an unhandled rejection.
   onError: () => {},
 });
 runtime.on("failure", (failure) =>
-  console.error(`[treflex-web] ${failure.Label} failed:`, failure.Error),
+  console.error(`[treflex-web] ${failure.label} failed:`, failure.error),
 );
 provideMinute(runtime);
 runtime.registerImplementation(environmentInfoImpl);
@@ -179,7 +178,7 @@ runtime.registerResourceType("commandOutput", commandOutput);
 runtime.registerResourceType("projectClones", projectClones);
 runtime.registerResourceType("projectFavicons", projectFavicons);
 runtime.registerResourceType("serverConfigStream", serverConfigStream, {
-  endOnReceiverFailure: true,
+  endOnActionFailure: true,
 });
 runtime.registerResourceType("terminalSession", terminalSession);
 runtime.registerResourceType("dictation", dictation);
@@ -214,15 +213,14 @@ runtime.registerResourceType("appearance", appearance);
 runtime.registerResourceType("deviceActivity", deviceActivity);
 runtime.registerResourceType("environmentConnected", environmentConnected);
 runtime.registerImplementation(reportActivityImpl);
-runtime.registerResourceType("shellStream", shellStream, { endOnReceiverFailure: true });
-runtime.registerResourceType("threadStream", threadStream, { endOnReceiverFailure: true });
-registerReceivers(runtime);
+runtime.registerResourceType("shellStream", shellStream, { endOnActionFailure: true });
+runtime.registerResourceType("threadStream", threadStream, { endOnActionFailure: true });
 // The Environment applies the scheme once it connects; this paints the loading screen in it.
 document.documentElement.dataset.theme = resolveScheme(
   storedAppearanceMode(),
   matchMedia(SYSTEM_DARK_QUERY).matches,
 );
-void runtime.dispatch(load, "Root");
+void runtime.dispatch(load, runtime.state);
 openExternalLinksInSafari();
 registerServiceWorker();
 keepSessionRenewed();

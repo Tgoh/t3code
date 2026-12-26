@@ -1,11 +1,17 @@
 import { planProjectRemoval } from "@t3tools/client-runtime/state/projects";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
-import { useInFlight } from "treflex-solid";
+import { useInFlight, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 import { Show, untrack } from "solid-js";
 
 import { ProjectBadge } from "./brand";
 import { copyText } from "./clipboard";
-import Environment, { removeProject } from "./Environment";
+import Environment, {
+  removeProject,
+  newThread,
+  openInFileManager,
+  openMode,
+  projectCommand,
+} from "./Environment";
 import {
   ChevronRight,
   Copy,
@@ -20,7 +26,7 @@ import {
 } from "./icons";
 import type { IProjectCommand } from "./Infrastructure/commandEffects";
 import type { IWireProject } from "./Infrastructure/wire";
-import Shell, { type IProjectFolder, isBusy, sidebarStatus } from "./Shell";
+import Shell, { type IProjectFolder, isBusy, sidebarStatus, subagentRequests } from "./Shell";
 import { RenameInput } from "./ThreadCard";
 import { Button } from "./ui/Button";
 import { MenuItem, MenuPopup, MenuSeparator } from "./ui/Menu";
@@ -44,9 +50,11 @@ export function ProjectMenu(props: {
   onHide: () => void;
   onClose: () => void;
 }) {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentOpenMode = useSelect(openMode, environment);
   const command = (command: IProjectCommand) =>
-    environment.projectCommand(props.project.id, command);
+    dispatch(projectCommand, environment, props.project.id, command);
   return (
     <MenuPopup
       anchor={{ X: props.x, Y: props.y }}
@@ -56,7 +64,7 @@ export function ProjectMenu(props: {
       label="Project actions"
       onClose={props.onClose}
     >
-      <MenuItem onClick={() => environment.newThread(props.project.id)}>
+      <MenuItem onClick={() => dispatch(newThread, environment, props.project.id)}>
         <SquarePen />
         New thread
       </MenuItem>
@@ -94,8 +102,10 @@ export function ProjectMenu(props: {
         <PenLine />
         Rename
       </MenuItem>
-      <Show when={environment.openMode() === "local-exec"}>
-        <MenuItem onClick={() => environment.openInFileManager(props.project.workspaceRoot)}>
+      <Show when={environmentOpenMode() === "local-exec"}>
+        <MenuItem
+          onClick={() => dispatch(openInFileManager, environment, props.project.workspaceRoot)}
+        >
           <FolderOpen />
           Open in file manager
         </MenuItem>
@@ -114,13 +124,16 @@ export function ProjectMenu(props: {
 }
 
 export function RemoveProjectDialog(props: { project: IWireProject; onClose: () => void }) {
-  const environment = Environment.use();
-  const removing = useInFlight(removeProject, () => environment.state);
-  const shell = Shell.use();
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
+  const removing = useInFlight(removeProject, () => environmentState());
+  const shell = useProvider(Shell);
+  const shellState = useEntity(shell);
   // Read once, as the dialog opens: the delete confirms exactly the threads this count showed.
   const plan = untrack(() => {
-    const environmentId = EnvironmentId.make(environment.state.EnvironmentId);
-    const sequence = shell.state.LastSequence;
+    const environmentId = EnvironmentId.make(environmentState().EnvironmentId);
+    const sequence = shellState().LastSequence;
     const { confirmationMessage, confirmedThreads } = planProjectRemoval({
       members: [
         {
@@ -128,13 +141,13 @@ export function RemoveProjectDialog(props: { project: IWireProject; onClose: () 
           environmentId,
           title: props.project.title,
           workspaceRoot: props.project.workspaceRoot,
-          environmentLabel: environment.state.Label || null,
+          environmentLabel: environmentState().Label || null,
         },
       ],
       groupMemberCount: 1,
       hasOtherMembers: false,
       displayName: props.project.title,
-      threads: Object.values(shell.state.Threads).map((thread) => ({
+      threads: Object.values(shellState().Threads).map((thread) => ({
         id: ThreadId.make(thread.id),
         environmentId,
         projectId: ProjectId.make(thread.projectId),
@@ -158,7 +171,7 @@ export function RemoveProjectDialog(props: { project: IWireProject; onClose: () 
   });
   // Follows removeMembers in apps/web/src/components/settings/ProjectSettingsPanel.tsx.
   const confirm = async () => {
-    const error = await environment.removeProject(props.project.id, plan.Confirmed);
+    const error = await dispatch(removeProject, environment, props.project.id, plan.Confirmed);
     if (typeof error === "string") {
       toastManager.add({
         type: "error",
@@ -202,12 +215,14 @@ export function FolderHeader(props: {
   onRenamed: (title: string | null) => void;
   onDragStart: (event: PointerEvent) => void;
 }) {
-  const environment = Environment.use();
-  const shell = Shell.use();
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const shell = useProvider(Shell);
+  const shellSubagentRequests = useSelect(subagentRequests, shell);
   const title = () => props.folder.Project?.title ?? "Unknown project";
   const needsYou = () =>
     props.folder.Threads.some((thread) => {
-      const status = sidebarStatus(thread, shell.subagentRequests()[thread.id]);
+      const status = sidebarStatus(thread, shellSubagentRequests()[thread.id]);
       return status !== "ready" && status !== "waiting" && !isBusy(status);
     });
   return (
@@ -267,7 +282,7 @@ export function FolderHeader(props: {
                 data-tip="New thread"
                 onClick={(event) => {
                   event.stopPropagation();
-                  environment.newThread(props.folder.ProjectId);
+                  dispatch(newThread, environment, props.folder.ProjectId);
                 }}
               >
                 <SquarePen />

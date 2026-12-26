@@ -6,6 +6,8 @@ import { Alert, AlertDescription } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Input } from "./ui/Input";
 import { StandalonePage, StandalonePageHeader } from "./ui/StandalonePage";
+import { load } from "./Root";
+import { useDispatch, useEntity, useProvider } from "treflex-solid";
 
 // Follows PairingRouteSurface, describeAuthGate and describeSupportedMethods in
 // apps/web/src/components/auth/PairingRouteSurface.tsx.
@@ -24,7 +26,9 @@ function supportedMethods(methods: readonly string[]): string {
 }
 
 export function UnpairedPage() {
-  const root = Root.use();
+  const root = useProvider(Root);
+  const dispatch = useDispatch();
+  const rootState = useEntity(root);
   const [credential, setCredential] = createSignal("");
   const [error, setError] = createSignal(pairingErrorFromUrl() ?? "");
   const [submitting, setSubmitting] = createSignal(false);
@@ -33,16 +37,16 @@ export function UnpairedPage() {
     setSubmitting(true);
     setError("");
     const failure = await pairWithToken(credential());
-    if (failure === null) return void root.load();
+    if (failure === null) return void dispatch(load, root);
     setSubmitting(false);
     setError(failure);
   };
   return (
     <StandalonePage>
       <StandalonePageHeader
-        context={root.state.Label}
+        context={rootState().Label}
         title="Pair with this environment"
-        description={authGate(root.state.BootstrapMethods)}
+        description={authGate(rootState().BootstrapMethods)}
       />
       <form class="mt-6 space-y-4" onSubmit={(event) => void submit(event)}>
         <div class="space-y-2">
@@ -81,7 +85,7 @@ export function UnpairedPage() {
         </div>
       </form>
       <div class="mt-6 rounded-lg border border-border/70 bg-background/55 px-3 py-3 text-xs leading-relaxed text-muted-foreground">
-        {supportedMethods(root.state.BootstrapMethods)}
+        {supportedMethods(rootState().BootstrapMethods)}
       </div>
     </StandalonePage>
   );

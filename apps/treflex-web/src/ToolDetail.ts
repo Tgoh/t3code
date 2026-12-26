@@ -1,11 +1,12 @@
-import type { IActionGenerator, IEntity } from "treflex";
+import type { ActionGenerator, Entity } from "treflex";
 
 import { turnItemEffect } from "./Infrastructure/commandEffects";
 import { serverError } from "./Infrastructure/serverError";
 import type { IWireTurnItem } from "./Infrastructure/wire";
+import { action } from "treflex";
 
 /** An expanded tool row's whole item, which the wire sends without its output. */
-export interface IToolDetail extends IEntity {
+export interface IToolDetail extends Entity<IToolDetail> {
   /** The thread that ran the tool, which differs from the session's for an inherited row. */
   ThreadId: string;
   ItemId: string;
@@ -15,7 +16,10 @@ export interface IToolDetail extends IEntity {
   Error: string | null;
 }
 
-export function* loadToolDetail(draft: IToolDetail, environmentId: string): IActionGenerator {
+export const loadToolDetail = action(function* loadToolDetail(
+  draft: IToolDetail,
+  environmentId: string,
+): ActionGenerator {
   try {
     const item = yield* turnItemEffect({
       EnvironmentId: environmentId,
@@ -27,4 +31,4 @@ export function* loadToolDetail(draft: IToolDetail, environmentId: string): IAct
   } catch (error) {
     draft.Error = serverError(error).message;
   }
-}
+});

@@ -19,17 +19,25 @@ import { createEffect, createMemo, createRoot } from "solid-js";
 import {
   createTestRuntime,
   defineEffect,
-  EntityReplacedError,
-  type IActionContext,
-  type IActionGenerator,
-  type IEffect,
-  type IEntity,
-  type IFailureEvent,
+  fireResource,
+  fireTimer,
+  guids,
+  publishToNearest,
+  TreflexRefusal,
+  type Action,
+  type ActionContext,
+  type ActionGenerator,
+  type Effect,
+  type Entity,
+  type FailureEvent,
+  type ImplementationTag,
   inFlight,
-  type IRuntime,
-  type ISelectorGenerator,
-  type ITestRuntimeOptions,
+  type Runtime,
+  type SelectorGenerator,
+  type Target,
+  type TestRuntimeOptions,
   settled,
+  action,
 } from "treflex";
 import { createSnapshot, restoreTestRuntime } from "treflex/snapshot";
 import { pinOrderKeyBetween } from "@t3tools/shared/pinOrderKey";
@@ -43,8 +51,8 @@ import {
   cloneProject,
   closeSideThread,
   closeThread,
+  ConfigReopen,
   editors,
-  EnvironmentReceiver,
   type IEnvironment,
   keybindings,
   openMode,
@@ -62,16 +70,17 @@ import {
   selectThread,
   settleThread,
   settleThreads,
+  ShellWait,
   startSideChat,
   threadCommand,
   toggleSettleOpenThread,
 } from "./Environment";
-import { ActivityReceiver } from "./Activity";
-import type { IReportActivity } from "./Infrastructure/clientActivity";
+import { Report, Retry } from "./Activity";
+import type { IDeviceActivity, IReportActivity } from "./Infrastructure/clientActivity";
+import type { ITerminalStatus } from "./Infrastructure/terminalSession";
 import { adjacentThread } from "./keybindings";
 import {
   cancelDictation,
-  DictationReceiver,
   editDictation,
   type IRecording,
   MISSING_MODEL,
@@ -82,7 +91,7 @@ import {
   STALE_DRAFT,
   startDictation,
 } from "./Dictation";
-import { downloadModel, POLL_MS, selectModel, VoiceModelsReceiver } from "./VoiceModels";
+import { downloadModel, Poll, POLL_MS, selectModel } from "./VoiceModels";
 import { pull, runGitAction } from "./GitWork";
 import { loadEarlier } from "./HistoryWindow";
 import { refreshUsage } from "./UsagePage";
@@ -138,7 +147,6 @@ import type { IRememberedModels } from "./Infrastructure/modelMemory";
 import type { IPreferences } from "./Infrastructure/preferences";
 import {
   colorScheme,
-  PreferencesReceiver,
   setAppearanceMode,
   setPreferences,
   setProjectHidden,
@@ -152,6 +160,7 @@ import { type IShelves, layoutSidebar } from "./sidebarLayout";
 import {
   diffTurnOf,
   diffTurns,
+  Expire as expireThread,
   fileChangeCounts,
   type IOpenThread,
   isRowVisible,
@@ -161,14 +170,13 @@ import {
   RETAIN_MS,
   folderIsRepository,
   gitRepositories,
+  Reopen as reopenThread,
   requestItems,
-  ThreadReceiver,
   threadLoadError,
   threadSynchronized,
   timelineEntries,
   timelineIds,
 } from "./OpenThread";
-import { registerReceivers } from "./receivers";
 import { getDefaultRoot, type IRoot, load, repairRestore } from "./Root";
 import { type IQuestion, questionProgress } from "./questions";
 import {
@@ -182,8 +190,9 @@ import { answerLink, answerSecret, itemAnswerError } from "./ItemRequest";
 import {
   activityAt,
   canSnooze,
+  InboxGrace,
   projectFolders,
-  ShellReceiver,
+  Reopen as reopenShell,
   sidebarSections,
   sidebarRowThreadId,
   sidebarStatus,
@@ -242,10 +251,9 @@ import {
   setQuestionIndex,
   setRuntimeMode,
   STOP_PENDING_MAX_MS,
-  StopReceiver,
-  ComposerFilesReceiver,
   stoppingRun,
   stopRun,
+  Timeout as stopTimeout,
   codeWrapped,
   toggleCodeWrap,
   toggleKeepFullHistory,
@@ -265,7 +273,6 @@ import {
   openTerminal,
   restartShell,
   setTerminalHeight,
-  TerminalShellReceiver,
 } from "./Terminal";
 import {
   assistantItem,
@@ -334,14 +341,22 @@ const configSnapshot = (
   },
 });
 
-const inFlightOf = (
-  runtime: IRuntime<IRoot>,
-  reading: Parameters<typeof inFlight>[0],
-  owner: () => IEntity,
+const inFlightOf = <S extends Entity>(
+  runtime: Runtime<IRoot>,
+  reading: Action<S, any[], any> | readonly Action<S, any[], any>[],
+  owner: () => NoInfer<S>,
 ) =>
-  runtime.processSelector(function* (draft: IEntity): ISelectorGenerator<boolean> {
-    return yield* inFlight(reading, draft);
-  }, owner);
+  runtime.select(function* (draft: S): SelectorGenerator<boolean> {
+    return yield* inFlight(reading, draft as unknown as Target<S>);
+  }, owner());
+
+/** Publishes a thread's news to whatever holds it, as the thread's own actions do. */
+const publishThread = action(function* publishThread(
+  draft: IOpenThread,
+  topic: "Thread/Expired" | "Thread/Missing",
+): ActionGenerator {
+  yield* publishToNearest(draft, topic, { ThreadId: draft.ThreadId });
+});
 
 const storedPreferences: IPreferences = {
   GroupByProject: true,
@@ -371,9 +386,9 @@ async function connect(
   initialAddress: string | null = null,
   commands: Record<string, (effect: never) => unknown> = {},
   stored: IStoredDrafts = { Drafts: new Map(), Files: new Map() },
-  resources?: ITestRuntimeOptions["resources"],
+  resources?: TestRuntimeOptions["resources"],
   preferences: IPreferences = storedPreferences,
-  allowFailures?: ITestRuntimeOptions["allowFailures"],
+  allowFailures?: TestRuntimeOptions["allowFailures"],
 ) {
   const history = {
     entries: [{ Thread: initialAddress, NewThreadIn: null, View: null }] as IAddress[],
@@ -409,7 +424,6 @@ async function connect(
     Visited: [] as string[],
     KeybindingReports: [] as unknown[][],
   };
-  let guid = 0;
   const sideChatForks = new Map<string, ISideChatFork>();
   const effects = {
     environmentInfo: () => ({
@@ -422,7 +436,6 @@ async function connect(
       Hostname: "localhost",
       Session: { authenticated: true, permissions: [...AuthAdministrativeClientScopes] },
     }),
-    generateGuid: () => `guid-${(guid += 1)}`,
     address: () => copy(history.entries[history.index]!),
     writeAddress: (effect: { Address: IAddress; Push: boolean }) => {
       const next = copy(effect.Address);
@@ -489,7 +502,7 @@ async function connect(
       device.Editor = effect.Editor;
     },
     clockNow: () => device.Now,
-    toast: ({ Type: _type, ...request }: IToastRequest & { Type: string }) => {
+    toast: ({ $Type: _type, ...request }: IToastRequest & { $Type: string }) => {
       toasts.push(request);
     },
     rememberedTerminal: (effect: { ThreadId: string }) => terminals.get(effect.ThreadId) ?? null,
@@ -498,8 +511,14 @@ async function connect(
       else terminals.set(effect.ThreadId, copy(effect.Terminal));
     },
   };
-  const options = (more?: ITestRuntimeOptions["resources"]) => ({
+  // One list for both runtimes, so a restored one's ids carry on from the first's.
+  const implementations = [
+    guids(),
+    ...Object.entries(effects).map(([type, fn]) => ({ type, fn }) as ImplementationTag),
+  ];
+  const options = (more?: TestRuntimeOptions["resources"]) => ({
     allowFailures,
+    implementations,
     resources: {
       ...resources,
       methods: {
@@ -537,30 +556,24 @@ async function connect(
       },
     },
   });
-  const runtime = createTestRuntime<IRoot>(getDefaultRoot("Root"), effects, options());
+  const runtime = createTestRuntime<IRoot>(getDefaultRoot("Root"), options());
   const clock = runtime.provideExternal("Minute", { read: () => device.Now });
   const strayWriters = new Set<string | null>();
   tapReplicaWriters(runtime, (name) => {
     if (!REPLICA_WRITERS.has(name)) strayWriters.add(name);
   });
   onTestFinished(() => expect([...strayWriters], "actions that wrote the replica").toEqual([]));
-  const failures: IFailureEvent[] = [];
+  const failures: FailureEvent[] = [];
   runtime.on("failure", (failure) => failures.push(failure));
-  registerReceivers(runtime);
-  await runtime.dispatch(load, "Root");
+  await runtime.dispatch(load, runtime.state);
   await settled();
   const environment = () => runtime.state.Environments[0] as IEnvironment;
   const sendConfig = (Item: Record<string, unknown>) =>
-    runtime.dispatch(
-      EnvironmentReceiver.handle,
-      environment().$Id,
-      { Type: "Server/Config", Item: Item as never },
-      { publisher: { Id: environment().$Id } },
-    );
+    fireResource(runtime, environment(), "Server/Config", { Item: Item as never });
   await sendConfig(configSnapshot([replayProvider()]));
   expect(environment().Replica.Providers).toHaveLength(1);
   if (initialAddress !== null) expect(address.thread).toBe(initialAddress);
-  else expect(runtime.resources().some((row) => row.Key === "Shell/Stream")).toBe(true);
+  else expect(runtime.resources().some((row) => row.key === "Shell/Stream")).toBe(true);
   const session = (threadId = THREAD_ID) =>
     environment().Local.ThreadSessions[threadId] as IThreadSession;
   const thread = () => environment().Replica.OpenThreads[THREAD_ID] as IOpenThread;
@@ -570,28 +583,25 @@ async function connect(
   /** Moves through the history as the back (-1) and forward (1) buttons do. */
   const go = async (delta: number) => {
     history.index += delta;
-    await runtime.dispatch(
-      EnvironmentReceiver.handle,
-      environment().$Id,
-      { Type: "Device/History", Address: copy(history.entries[history.index]!) },
-      { publisher: { Id: environment().$Id } },
-    );
+    await fireResource(runtime, environment(), "Device/History", {
+      Address: copy(history.entries[history.index]!),
+    });
     await settled();
   };
   return {
     runtime,
     /** Restores a snapshot of this runtime as a reload would, with `resources` as the reopened ones. */
-    restore: (more?: ITestRuntimeOptions["resources"]) =>
+    restore: (more?: TestRuntimeOptions["resources"]) =>
       restoreTestRuntime<IRoot>(createSnapshot(runtime), {
         rootId: "Root",
-        effectStubs: effects,
-        options: options(more),
-        setup: (restored) => {
-          restored.provideExternal("Minute", { read: () => device.Now });
-          tapReplicaWriters(restored, (name) => {
-            if (!REPLICA_WRITERS.has(name)) strayWriters.add(name);
-          });
-          registerReceivers(restored);
+        options: {
+          ...options(more),
+          setup: (restored) => {
+            restored.provideExternal("Minute", { read: () => device.Now });
+            tapReplicaWriters(restored, (name) => {
+              if (!REPLICA_WRITERS.has(name)) strayWriters.add(name);
+            });
+          },
         },
         repair: repairRestore,
       }),
@@ -616,24 +626,14 @@ async function connect(
     shellId,
     open: () => runtime.dispatch(openThread, envId(), THREAD_ID),
     sendThread: (Item: IWireThreadItem) =>
-      runtime.dispatch(
-        ThreadReceiver.handle,
-        openId(),
-        { Type: "Thread/Stream", Item },
-        { publisher: { Id: openId() } },
-      ),
-    sendShell: (Item: IWireShellItem) =>
-      runtime.dispatch(
-        ShellReceiver.handle,
-        shellId(),
-        { Type: "Shell/Stream", Item },
-        { publisher: { Id: shellId() } },
-      ),
+      fireResource(runtime, openId(), "Thread/Stream", { Item }),
+    sendShell: (Item: IWireShellItem) => fireResource(runtime, shellId(), "Shell/Stream", { Item }),
+    dropShell: () => fireResource(runtime, shellId(), "Shell/Stream", { Resubscribing: true }),
     sendConfig,
     disposed: (id: string) =>
       new Promise<void>((resolve) => {
         runtime.on("record", (record) => {
-          if (record.Kind === "entity:dispose" && record.EntityId === id) resolve();
+          if (record.kind === "entity:dispose" && record.entityId === id) resolve();
         });
       }),
   };
@@ -967,7 +967,7 @@ describe("thread events", () => {
       createEffect(
         () => {
           runs.ids += 1;
-          server.runtime.processSelector(timelineIds, () => thread);
+          server.runtime.select(timelineIds, thread);
         },
         () => {},
       );
@@ -1100,7 +1100,7 @@ describe("random event traces", () => {
     });
     let expected = copy(start) as unknown as OrchestrationV2ThreadProjection;
     const { ids, dispose } = createRoot((disposeRoot) => ({
-      ids: createMemo(() => server.runtime.processSelector(timelineIds, () => server.thread())),
+      ids: createMemo(() => server.runtime.select(timelineIds, server.thread())),
       dispose: disposeRoot,
     }));
     let watermark: number | null = 20;
@@ -1242,15 +1242,15 @@ describe("markdown", () => {
 
 describe("snapshots and identity", () => {
   it("treflex refuses a fresh node over a live $Id, so a reconnect snapshot merges in place", async () => {
-    function* replace(draft: IEnvironment): IActionGenerator {
+    const replace = action(function* replace(draft: IEnvironment): ActionGenerator {
       draft.Replica.OpenThreads[THREAD_ID] = { ...copy(draft.Replica.OpenThreads[THREAD_ID]!) };
-    }
+    });
     const server = await connect(undefined, null, {}, undefined, undefined, undefined, [replace]);
     await server.open();
-    await expect(server.runtime.dispatch(replace, server.envId())).rejects.toThrow(
-      EntityReplacedError,
+    await expect(server.runtime.dispatch(replace, server.envId())).rejects.toSatisfy(
+      TreflexRefusal.is,
     );
-    expect(server.takeFailures().map((failure) => failure.Label)).toEqual(["replace"]);
+    expect(server.takeFailures().map((failure) => failure.label)).toEqual(["replace"]);
 
     const start = longThread(6);
     await server.sendThread(snapshotOf(copy(start), 1));
@@ -1262,12 +1262,12 @@ describe("snapshots and identity", () => {
     expect(server.thread().TurnItems["item-0"]).toBe(item);
     expect(server.thread().TurnItems["item-5"]).toBeUndefined();
 
-    function* foldParsed(draft: IOpenThread): IActionGenerator {
+    const foldParsed = action(function* foldParsed(draft: IOpenThread): ActionGenerator {
       const parsed = JSON.parse(
         JSON.stringify(run("run-0", 1, "failed")).replace("{", '{"__proto__":{"x":1},'),
       );
       reconcile(draft.Runs["run-0"]!, parsed);
-    }
+    });
     await server.runtime.dispatch(foldParsed, server.openId());
     expect(server.thread().Runs["run-0"]).toMatchObject({ id: "run-0", status: "failed" });
     expect("x" in server.thread().Runs["run-0"]!).toBe(false);
@@ -1326,11 +1326,11 @@ describe("lifetimes", () => {
   it("closing keeps the session and retires the stream; reopening resumes nothing stale", async () => {
     const server = await connect();
     await server.open();
-    expect(server.runtime.resources().some((row) => row.Key === "Thread/Stream")).toBe(true);
+    expect(server.runtime.resources().some((row) => row.key === "Thread/Stream")).toBe(true);
     await server.runtime.dispatch(setDraft, server.sessionId(), "kept");
     await server.runtime.dispatch(closeThread, server.envId(), THREAD_ID);
     expect(server.thread()).toBeUndefined();
-    expect(server.runtime.resources().some((row) => row.Key === "Thread/Stream")).toBe(false);
+    expect(server.runtime.resources().some((row) => row.key === "Thread/Stream")).toBe(false);
     expect(server.environment().Local.ThreadSessions[THREAD_ID]!.Draft).toBe("kept");
   });
 
@@ -1349,50 +1349,41 @@ describe("lifetimes", () => {
     expect(server.environment().Local.ThreadSessions[THREAD_ID]).toBeUndefined();
   });
 
-  it("reopens a stream that ended on a timer, unless the receiver failed it", async () => {
+  it("reopens a stream that ended on a timer, unless its own action failed", async () => {
     const server = await connect();
     await server.open();
     const opened: string[] = [];
     server.runtime.on("record", (record) => {
-      if (record.Kind === "effect" && record.Type === "openResource")
-        opened.push((record.Descriptor as { Key: string }).Key);
+      if (record.kind === "effect" && record.type === "openResource")
+        opened.push((record.descriptor as { key: string }).key);
     });
-    const deliver = (message: object) =>
-      server.runtime.dispatch(ThreadReceiver.handle, server.openId(), message as never, {
-        publisher: { Id: server.openId() },
-      });
-    await deliver({ Type: "Thread/Stream", $Ended: { Reason: "failed" } });
-    expect(server.runtime.timers(server.openId())).toMatchObject([{ Key: "Thread/Reopen" }]);
-    await deliver({ Type: "Thread/Reopen" });
-    expect(server.runtime.timers(server.openId())).toEqual([]);
+    const { runtime } = server;
+    const failed = { $Ended: { reason: "failed" } };
+    const actionFailed = { $Ended: { reason: "action-failed" } };
+    await fireResource(runtime, server.openId(), "Thread/Stream", failed);
+    expect(runtime.timers(server.openId())).toMatchObject([{ action: "Thread/Reopen" }]);
+    await fireTimer(runtime, server.openId(), reopenThread);
+    expect(runtime.timers(server.openId())).toEqual([]);
     expect(opened).toEqual(["Thread/Stream"]);
-    await deliver({ Type: "Thread/Stream", $Ended: { Reason: "receiver-failed" } });
-    expect(server.runtime.timers(server.openId())).toEqual([]);
+    await fireResource(runtime, server.openId(), "Thread/Stream", actionFailed);
+    expect(runtime.timers(server.openId())).toEqual([]);
 
-    const deliverShell = (message: object) =>
-      server.runtime.dispatch(ShellReceiver.handle, server.shellId(), message as never, {
-        publisher: { Id: server.shellId() },
-      });
-    await deliverShell({ Type: "Shell/Stream", $Ended: { Reason: "failed" } });
-    expect(server.runtime.timers(server.shellId())).toMatchObject([{ Key: "Shell/Reopen" }]);
-    await deliverShell({ Type: "Shell/Reopen" });
-    expect(server.runtime.timers(server.shellId())).toEqual([]);
+    await fireResource(runtime, server.shellId(), "Shell/Stream", failed);
+    expect(runtime.timers(server.shellId())).toMatchObject([{ action: "Shell/Reopen" }]);
+    await fireTimer(runtime, server.shellId(), reopenShell);
+    expect(runtime.timers(server.shellId())).toEqual([]);
     expect(opened).toEqual(["Thread/Stream", "Shell/Stream"]);
-    await deliverShell({ Type: "Shell/Stream", $Ended: { Reason: "receiver-failed" } });
-    expect(server.runtime.timers(server.shellId())).toEqual([]);
+    await fireResource(runtime, server.shellId(), "Shell/Stream", actionFailed);
+    expect(runtime.timers(server.shellId())).toEqual([]);
 
-    const deliverConfig = (message: object) =>
-      server.runtime.dispatch(EnvironmentReceiver.handle, server.envId(), message as never, {
-        publisher: { Id: server.envId() },
-      });
     const configTimers = () =>
-      server.runtime.timers(server.envId()).filter((row) => row.Key === "Server/ConfigReopen");
-    await deliverConfig({ Type: "Server/Config", $Ended: { Reason: "failed" } });
+      runtime.timers(server.envId()).filter((row) => row.action === "Server/ConfigReopen");
+    await fireResource(runtime, server.envId(), "Server/Config", failed);
     expect(configTimers()).toHaveLength(1);
-    await deliverConfig({ Type: "Server/ConfigReopen" });
+    await fireTimer(runtime, server.envId(), ConfigReopen);
     expect(configTimers()).toEqual([]);
     expect(opened).toEqual(["Thread/Stream", "Shell/Stream", "Server/Config"]);
-    await deliverConfig({ Type: "Server/Config", $Ended: { Reason: "receiver-failed" } });
+    await fireResource(runtime, server.envId(), "Server/Config", actionFailed);
     expect(configTimers()).toEqual([]);
   });
 });
@@ -1410,7 +1401,7 @@ describe("runs", () => {
         1,
       ),
     );
-    const latest = () => server.runtime.processSelector(latestRun, () => server.thread())?.id;
+    const latest = () => server.runtime.select(latestRun, server.thread())?.id;
     expect(latest()).toBe("r5");
     await server.sendThread({
       kind: "event",
@@ -1480,8 +1471,8 @@ describe("history pages", () => {
     );
     await server.open();
     await server.sendThread(window());
-    const recall = () => server.runtime.processSelector(promptHistory, () => server.session());
-    const more = () => server.runtime.processSelector(earlierPrompts, () => server.session());
+    const recall = () => server.runtime.select(promptHistory, server.session());
+    const more = () => server.runtime.select(earlierPrompts, server.session());
     expect(recall()).toEqual([]);
     expect(more()).toBe(historyId(server));
     await server.runtime.dispatch(loadEarlier, more()!);
@@ -1549,9 +1540,9 @@ describe("history pages", () => {
     await server.open();
     await server.sendThread(window());
     const loading = server.runtime.dispatch(loadEarlier, historyId(server));
-    function* hold(draft: IOpenThread): IActionGenerator {
+    const hold = action(function* hold(draft: IOpenThread): ActionGenerator {
       yield* threadHistoryPage(draft.ThreadId, "hold");
-    }
+    });
     const holding = server.runtime.dispatch(hold, server.openId());
     const replaced = server.sendThread({
       ...window(),
@@ -1633,12 +1624,7 @@ describe("thread notifications", () => {
       },
     ]);
 
-    await server.runtime.dispatch(
-      ShellReceiver.handle,
-      server.shellId(),
-      { Type: "Shell/Stream", Resubscribing: true } as never,
-      { publisher: { Id: server.shellId() } },
-    );
+    await server.dropShell();
     const done = shellRow("completed", { latestRunCompletedAt: "2026-01-01T00:09:00.000Z" });
     await server.sendShell(
       update(5, {
@@ -1650,12 +1636,7 @@ describe("thread notifications", () => {
     await server.sendShell({ kind: "synchronized" } as unknown as IWireShellItem);
     expect(server.device.Notified).toHaveLength(1);
 
-    await server.runtime.dispatch(
-      EnvironmentReceiver.handle,
-      server.envId(),
-      { Type: "Notify/Device", Opened: "t-1" } as never,
-      { publisher: { Id: server.envId() } },
-    );
+    await fireResource(server.runtime, server.envId(), "Notify/Device", { Opened: "t-1" });
     expect(server.environment().Local.SelectedThreadId).toBe("t-1");
   });
 
@@ -1777,10 +1758,7 @@ describe("the sidebar", () => {
     } as unknown as IWireShellItem);
     const rowOf = async (threadId: string) => {
       await server.runtime.dispatch(selectThread, server.envId(), threadId);
-      return server.runtime.processSelector(
-        sidebarRowThreadId,
-        () => server.environment().Replica.Shell,
-      );
+      return server.runtime.select(sidebarRowThreadId, server.environment().Replica.Shell);
     };
     expect(await rowOf("parent")).toBe("parent");
     expect(await rowOf("subagent")).toBe("parent");
@@ -1806,7 +1784,7 @@ describe("the sidebar", () => {
   it("lists top-level threads and leaves subagents out, live", async () => {
     const server = await connect();
     const requestsOf = () =>
-      server.runtime.processSelector(subagentRequests, () => server.environment().Replica.Shell);
+      server.runtime.select(subagentRequests, server.environment().Replica.Shell);
     const empty = requestsOf();
     expect(empty).toEqual({});
     expect(requestsOf()).toBe(empty);
@@ -1833,11 +1811,11 @@ describe("the sidebar", () => {
     const shell = server.environment().Replica.Shell;
     const read = () =>
       server.runtime
-        .processSelector(sidebarThreads, () => shell)
+        .select(sidebarThreads, shell)
         .map((thread) => thread.id)
         .sort();
     expect(read()).toEqual(["old"]);
-    expect(server.runtime.processSelector(subagentRequests, () => shell)).toEqual({
+    expect(server.runtime.select(subagentRequests, shell)).toEqual({
       old: "approval",
     });
     await server.sendShell({
@@ -1889,7 +1867,7 @@ describe("the sidebar", () => {
         archivedThreads: [],
       },
     } as unknown as IWireShellItem);
-    expect(server.runtime.processSelector(subagentRequests, () => shell)).toEqual({
+    expect(server.runtime.select(subagentRequests, shell)).toEqual({
       "side-parent": "user_input",
       mid: "approval",
       top: "approval",
@@ -2210,7 +2188,7 @@ describe("the sidebar", () => {
     } as unknown as IWireShellItem);
     const envId = server.envId();
     const selected = () => server.environment().Local.SelectedThreadId;
-    const order = () => server.runtime.processSelector(sidebarLayout, server.environment).Order;
+    const order = () => server.runtime.select(sidebarLayout, server.environment()).Order;
     const take = () => commands.splice(0).map((sent) => [sent.ThreadId, sent.Command.Kind]);
 
     await server.runtime.dispatch(selectThread, envId, "a1");
@@ -2445,7 +2423,7 @@ describe("the sidebar", () => {
       undefined,
       { ...storedPreferences, GroupByProject: false },
     );
-    const read = () => server.runtime.processSelector(sidebarLayout, server.environment);
+    const read = () => server.runtime.select(sidebarLayout, server.environment());
     const ids = (list: { id: string }[]) => list.map((thread) => thread.id);
     const at = "1970-01-01T00:00:00.000Z";
     const running = row("busy", "p-1", at, {
@@ -2479,14 +2457,9 @@ describe("the sidebar", () => {
       thread: { ...running, status: "completed", activeRunId: null, latestRunCompletedAt: at },
     } as unknown as IWireShellItem);
     expect(ids(read().Sections.Working)).toEqual(["busy"]);
-    expect(server.runtime.timers(server.shellId())).toMatchObject([{ Key: "Shell/InboxGrace" }]);
+    expect(server.runtime.timers(server.shellId())).toMatchObject([{ action: "Shell/InboxGrace" }]);
     server.device.Now = 3_000;
-    await server.runtime.dispatch(
-      ShellReceiver.handle,
-      server.shellId(),
-      { Type: "Shell/InboxGrace" } as never,
-      { publisher: { Id: server.shellId() } },
-    );
+    await fireTimer(server.runtime, server.shellId(), InboxGrace);
     expect(read().Sections.Working).toEqual([]);
     expect(ids(read().Sections.Active)).toEqual(["busy", "idle"]);
     expect(server.runtime.timers(server.shellId())).toEqual([]);
@@ -2507,7 +2480,7 @@ describe("the sidebar", () => {
 
   it("keeps this device's choices, restores them in a fresh client, and wakes snoozed rows on the clock", async () => {
     const first = await connect(undefined, null, { storeClientSettings: () => undefined });
-    const read = () => first.runtime.processSelector(sidebarLayout, first.environment);
+    const read = () => first.runtime.select(sidebarLayout, first.environment());
     await first.sendShell({
       kind: "snapshot",
       snapshot: {
@@ -2581,13 +2554,8 @@ describe("the sidebar", () => {
   it("applies the color scheme from the mode and the system, and passes it to an open terminal", async () => {
     const server = await connect();
     const appearance = (SystemDark: boolean, Mode: IAppearanceMode | null = null) =>
-      server.runtime.dispatch(
-        PreferencesReceiver.handle,
-        server.envId(),
-        { Type: "Device/Appearance", SystemDark, Mode },
-        { publisher: { Id: server.envId() } },
-      );
-    const scheme = () => server.runtime.processSelector(colorScheme, server.environment);
+      fireResource(server.runtime, server.envId(), "Device/Appearance", { SystemDark, Mode });
+    const scheme = () => server.runtime.select(colorScheme, server.environment());
     await appearance(true);
     await settled();
     expect(scheme()).toBe("dark");
@@ -2703,8 +2671,8 @@ describe("selection", () => {
   const streams = (server: Awaited<ReturnType<typeof connect>>) =>
     server.runtime
       .resources()
-      .filter((resource) => resource.Key === "Thread/Stream")
-      .map((resource) => (resource.Params as unknown as { ThreadId: string }).ThreadId);
+      .filter((resource) => resource.key === "Thread/Stream")
+      .map((resource) => (resource.params as unknown as { ThreadId: string }).ThreadId);
 
   it("opening a thread closes the previous one's stream and keeps its session", async () => {
     const server = await connect();
@@ -2724,13 +2692,13 @@ describe("selection", () => {
     await server.sendThread(snapshotOf(longThread(3), 5));
     await server.sendThread({ kind: "synchronized" });
     const node = server.thread();
-    const synchronized = () => server.runtime.processSelector(threadSynchronized, server.thread);
+    const synchronized = () => server.runtime.select(threadSynchronized, server.thread());
 
     await server.runtime.dispatch(selectThread, server.envId(), "b");
     expect(streams(server)).toEqual(["b"]);
     expect(server.thread()).toBe(node);
     expect(server.runtime.timers(server.openId())).toMatchObject([
-      { Key: "Thread/Expire", IntervalMs: RETAIN_MS },
+      { action: "Thread/Expire", everyMs: RETAIN_MS },
     ]);
     expect(synchronized()).toBe(false);
 
@@ -2739,8 +2707,8 @@ describe("selection", () => {
     expect(server.runtime.timers(server.openId())).toEqual([]);
     const row = server.runtime
       .resources()
-      .find((resource) => resource.Key === "Thread/Stream" && resource.OwnerId === node.$Id);
-    expect(row?.ResumeFrom).toBe("LastSequence");
+      .find((resource) => resource.key === "Thread/Stream" && resource.ownerId === node.$Id);
+    expect(row?.resumeFrom).toBe("LastSequence");
     expect(server.thread().LastSequence).toBe(5);
     expect(server.thread().Timeline).toEqual(["item-0", "item-1", "item-2"]);
     await server.sendThread({
@@ -2757,13 +2725,8 @@ describe("selection", () => {
     const server = await connect();
     await server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
     await server.sendThread(snapshotOf(longThread(3), 5));
-    const expire = () =>
-      server.runtime.dispatch(
-        ThreadReceiver.handle,
-        server.openId(),
-        { Type: "Thread/Expire" },
-        { publisher: { Id: server.openId() } },
-      );
+    // Dispatched, since the selected thread has no timer running to fire.
+    const expire = () => server.runtime.dispatch(expireThread, server.openId());
     await expire();
     await settled();
     expect(server.thread()).toBeDefined();
@@ -2821,7 +2784,7 @@ describe("selection", () => {
     await server.runtime.dispatch(closeSideThread, server.envId());
     expect(server.session("a").Panels.Side).toBeNull();
     expect(streams(server)).toEqual(["a"]);
-    expect(server.runtime.timers(side.$Id)).toMatchObject([{ Key: "Thread/Expire" }]);
+    expect(server.runtime.timers(side.$Id)).toMatchObject([{ action: "Thread/Expire" }]);
   });
 
   it("the modifier opens a side thread in the other place, and the setting swaps them", async () => {
@@ -2864,12 +2827,8 @@ describe("selection", () => {
     await server.runtime.dispatch(selectThread, server.envId(), "a");
     expect(streams(server)).toEqual(["a", "s"]);
     const side = server.environment().Replica.OpenThreads["s"]!;
-    await server.runtime.dispatch(
-      EnvironmentReceiver.handle,
-      server.envId(),
-      { Type: "Thread/Expired", ThreadId: "s" },
-      { publisher: { Id: side.$Id } },
-    );
+    await server.runtime.dispatch(publishThread, side, "Thread/Expired");
+    await settled();
     expect(server.environment().Replica.OpenThreads["s"]).toBeDefined();
   });
 
@@ -2881,18 +2840,15 @@ describe("selection", () => {
     await server.runtime.dispatch(openSideThread, server.envId(), "s", "primary");
     await server.runtime.dispatch(threadCommand, server.envId(), "a", { Kind: "delete" });
     expect(streams(server)).not.toContain("s");
-    expect(expiring("s")).toMatchObject([{ Key: "Thread/Expire" }]);
+    expect(expiring("s")).toMatchObject([{ action: "Thread/Expire" }]);
 
     await server.runtime.dispatch(selectThread, server.envId(), "c");
     await server.runtime.dispatch(openSideThread, server.envId(), "t", "primary");
-    await server.runtime.dispatch(
-      EnvironmentReceiver.handle,
-      server.envId(),
-      { Type: "Thread/Missing", ThreadId: "c" },
-      { publisher: { Id: server.envId() } },
-    );
+    const missing = server.environment().Replica.OpenThreads["c"]!;
+    await server.runtime.dispatch(publishThread, missing, "Thread/Missing");
+    await settled();
     expect(streams(server)).not.toContain("t");
-    expect(expiring("t")).toMatchObject([{ Key: "Thread/Expire" }]);
+    expect(expiring("t")).toMatchObject([{ action: "Thread/Expire" }]);
   });
 
   let shellSequence = 10;
@@ -3020,8 +2976,10 @@ describe("selection", () => {
     await settled();
     expect(server.session("a").Panels.Side).toBeNull();
     const shellWait = () =>
-      server.runtime.timers(server.envId()).filter((timer) => timer.Key === "SideChat/ShellWait");
-    expect(shellWait()).toMatchObject([{ IntervalMs: 5_000 }]);
+      server.runtime
+        .timers(server.envId())
+        .filter((timer) => timer.action === "SideChat/ShellWait");
+    expect(shellWait()).toMatchObject([{ everyMs: 5_000 }]);
     await sideChatRow(server, forks[0]!.TargetThreadId);
     await waiting;
     expect(server.session("a").Panels.Side).toEqual({ ThreadId: forks[0]!.TargetThreadId });
@@ -3031,12 +2989,7 @@ describe("selection", () => {
     await server.runtime.dispatch(selectThread, server.envId(), "b");
     const lost = server.runtime.dispatch(startSideChat, server.envId());
     await settled();
-    await server.runtime.dispatch(
-      EnvironmentReceiver.handle,
-      server.envId(),
-      { Type: "SideChat/ShellWait" },
-      { publisher: { Id: server.envId() } },
-    );
+    await fireTimer(server.runtime, server.envId(), ShellWait);
     await lost;
     expect(server.session("b").SideChatError).toBe(
       "The side chat was created, but it did not reach this client.",
@@ -3129,13 +3082,10 @@ describe("selection", () => {
 
   it("a thread that fails to load shows the error until a retry loads it", async () => {
     const server = await connect(undefined, THREAD_ID);
-    const loadError = () => server.runtime.processSelector(threadLoadError, server.thread);
-    await server.runtime.dispatch(
-      ThreadReceiver.handle,
-      server.openId(),
-      { Type: "Thread/Stream", Failed: "Thread not readable" },
-      { publisher: { Id: server.openId() } },
-    );
+    const loadError = () => server.runtime.select(threadLoadError, server.thread());
+    await fireResource(server.runtime, server.openId(), "Thread/Stream", {
+      Failed: "Thread not readable",
+    });
     expect(loadError()).toBe("Thread not readable");
     await server.sendThread({ kind: "synchronized" });
     expect(loadError()).toBe("Thread not readable");
@@ -3146,12 +3096,7 @@ describe("selection", () => {
   it("a thread the server doesn't have closes, and its address goes without a history entry", async () => {
     const server = await connect(undefined, THREAD_ID);
     const gone = server.disposed(server.openId());
-    await server.runtime.dispatch(
-      ThreadReceiver.handle,
-      server.openId(),
-      { Type: "Thread/Stream", Missing: true },
-      { publisher: { Id: server.openId() } },
-    );
+    await fireResource(server.runtime, server.openId(), "Thread/Stream", { Missing: true });
     await gone;
     await settled();
     expect(server.environment().Local.SelectedThreadId).toBeNull();
@@ -3188,7 +3133,7 @@ describe("writing to the server", () => {
       prompt: "rm -rf build",
     }) as unknown as IWireTurnItem;
   const pendingOf = (server: Awaited<ReturnType<typeof connect>>) =>
-    server.runtime.processSelector(pendingApprovalIds, () => server.thread());
+    server.runtime.select(pendingApprovalIds, server.thread());
 
   it("send mints one command, clears the draft, and leaves the replica to the stream", async () => {
     const sent: IStartTurn[] = [];
@@ -3411,7 +3356,7 @@ describe("writing to the server", () => {
         Description: "Cannot read properties of undefined",
       },
     ]);
-    expect(server.takeFailures()).toMatchObject([{ Label: "send", Taken: true }]);
+    expect(server.takeFailures()).toMatchObject([{ label: "send", taken: true }]);
   });
 
   it("a second send during the wait is ignored", async () => {
@@ -3466,7 +3411,7 @@ describe("writing to the server", () => {
     await server.open();
     await server.sendThread(snapshotOf(emptyProjection(), 1));
     const model = (threadId: string) =>
-      server.runtime.processSelector(effectiveModel, () => server.session(threadId));
+      server.runtime.select(effectiveModel, server.session(threadId));
     expect(model(THREAD_ID)).toEqual({ instanceId: "codex", model: "gpt-5.4" });
     await server.runtime.dispatch(newThread, server.envId(), "project-1");
     const draftId = server.environment().Local.SelectedThreadId!;
@@ -3487,8 +3432,8 @@ describe("writing to the server", () => {
     );
     await server.runtime.dispatch(newThread, server.envId(), "project-1");
     const draft = () => server.session(server.environment().Local.SelectedThreadId!);
-    expect(server.runtime.processSelector(effectiveModel, draft)).toEqual(replay);
-    expect(server.runtime.processSelector(effectiveRuntimeMode, draft)).toBe("approval-required");
+    expect(server.runtime.select(effectiveModel, draft())).toEqual(replay);
+    expect(server.runtime.select(effectiveRuntimeMode, draft())).toBe("approval-required");
   });
 
   it("a new thread takes the project's default, else the open thread's model, over the last pick", async () => {
@@ -3650,9 +3595,7 @@ describe("writing to the server", () => {
     await server.open();
     await server.sendThread(snapshotOf(emptyProjection(), 1));
     await server.runtime.dispatch(setRuntimeMode, server.sessionId(), "approval-required");
-    expect(server.runtime.processSelector(effectiveRuntimeMode, () => server.session())).toBe(
-      "approval-required",
-    );
+    expect(server.runtime.select(effectiveRuntimeMode, server.session())).toBe("approval-required");
     expect(log).toEqual([]);
     await server.runtime.dispatch(setDraft, server.sessionId(), "careful");
     await server.runtime.dispatch(send, server.sessionId());
@@ -3756,14 +3699,14 @@ describe("writing to the server", () => {
     await server.sendThread(
       snapshotOf({ ...emptyProjection(), runs: [run("run-1", 1, "running")] }, 1),
     );
-    const stopping = () => server.runtime.processSelector(stoppingRun, () => server.session());
+    const stopping = () => server.runtime.select(stoppingRun, server.session());
     expect(stopping()).toBe(false);
     await server.runtime.dispatch(stopRun, server.sessionId());
     await settled();
     expect(inFlightOf(server.runtime, stopRun, () => server.session())).toBe(false);
     expect(stopping()).toBe(true);
     expect(server.runtime.timers(server.sessionId())).toMatchObject([
-      { Key: "Stop/Timeout", IntervalMs: STOP_PENDING_MAX_MS },
+      { action: "Stop/Timeout", everyMs: STOP_PENDING_MAX_MS },
     ]);
     await server.sendThread({
       kind: "event",
@@ -3805,12 +3748,7 @@ describe("writing to the server", () => {
     expect(server.environment().Replica.Shell.Threads[THREAD_ID]?.latestRunStopRequested).toBe(
       true,
     );
-    await server.runtime.dispatch(
-      StopReceiver.handle,
-      server.sessionId(),
-      { Type: "Stop/Timeout" },
-      { publisher: { Id: server.sessionId() } },
-    );
+    await fireTimer(server.runtime, server.sessionId(), stopTimeout);
     expect(stopping()).toBe(false);
     expect(server.runtime.timers(server.sessionId())).toEqual([]);
   });
@@ -3988,7 +3926,7 @@ describe("writing to the server", () => {
   it("a send can't steer while Stop, compaction or the provider rules it out", async () => {
     const server = await connect();
     await server.open();
-    const steerable = () => server.runtime.processSelector(canSteer, () => server.session());
+    const steerable = () => server.runtime.select(canSteer, server.session());
     const running = run("run-1", 1, "running");
     const deliver = (projection: Partial<IWireProjection>, sequence: number) =>
       server.sendThread(
@@ -4189,7 +4127,7 @@ describe("writing to the server", () => {
       return projection;
     }
     const offer = (server: Awaited<ReturnType<typeof connect>>) =>
-      server.runtime.processSelector(compactionOffer, () => server.session());
+      server.runtime.select(compactionOffer, server.session());
 
     it("sends /compact marked onReturn, then queues the message behind it", async () => {
       const { server, sent } = await staleClaudeThread();
@@ -4300,7 +4238,7 @@ describe("writing to the server", () => {
       ),
     );
     expect(pendingOf(server)).toEqual(["r-1", "r-2"]);
-    expect(server.runtime.processSelector(requestItems, () => server.thread())["r-1"]?.type).toBe(
+    expect(server.runtime.select(requestItems, server.thread())["r-1"]?.type).toBe(
       "approval_request",
     );
 
@@ -4313,9 +4251,9 @@ describe("writing to the server", () => {
     expect([busy("r-1"), busy("r-2")]).toEqual([true, false]);
     expect(await answer("r-1", "decline")).toBeUndefined();
     const folded: string[] = [];
-    function* fold(draft: IRuntimeRequest): IActionGenerator {
+    const fold = action(function* fold(draft: IRuntimeRequest): ActionGenerator {
       folded.push(draft.kind);
-    }
+    });
     void server.runtime.dispatch(fold, node("r-1").$Id);
     await settled();
     expect(folded).toEqual(["command"]);
@@ -4374,13 +4312,14 @@ describe("writing to the server", () => {
     const server = await connect(undefined, null, {
       answerSecret: (effect: ISecretAnswer) => {
         secrets.push(effect);
-        if (refusal !== null) throw serverFailure(refusal);
-        return new Promise<void>((resolve) => {
-          releases.push(resolve);
+        if (refusal !== null) return refusal;
+        return new Promise<null>((resolve) => {
+          releases.push(() => resolve(null));
         });
       },
       answerLink: (effect: ILinkAnswer) => {
         links.push(effect);
+        return null;
       },
     });
     await server.open();
@@ -4441,14 +4380,14 @@ describe("writing to the server", () => {
         type: "decline",
       }),
     ).toBe(false);
-    expect(server.runtime.processSelector(itemAnswerError, () => node("s-2"))).toBe(refusal);
-    expect(server.runtime.processSelector(itemAnswerError, () => node("s-1"))).toBeNull();
+    expect(server.runtime.select(itemAnswerError, node("s-2"))).toBe(refusal);
+    expect(server.runtime.select(itemAnswerError, node("s-1"))).toBeNull();
     refusal = null;
     const retry = server.runtime.dispatch(answerSecret, node("s-2").$Id, ENV, THREAD_ID, single, {
       type: "decline",
     });
     await settled();
-    expect(server.runtime.processSelector(itemAnswerError, () => node("s-2"))).toBeNull();
+    expect(server.runtime.select(itemAnswerError, node("s-2"))).toBeNull();
     releases.forEach((release) => release());
     await retry;
     expect(secrets.at(-1)?.Input.answer).toEqual({ type: "decline" });
@@ -4825,15 +4764,8 @@ describe("writing to the server", () => {
       server.runtime.dispatch(openView, server.envId(), next).then(settled);
     const select = (threadId: string, searchQuery?: string) =>
       server.runtime.dispatch(selectThread, server.envId(), threadId, searchQuery).then(settled);
-    const drop = () =>
-      server.runtime.dispatch(
-        ShellReceiver.handle,
-        server.shellId(),
-        { Type: "Shell/Stream", Resubscribing: true },
-        { publisher: { Id: server.shellId() } },
-      );
     const resync = () => server.sendShell({ kind: "synchronized" } as IWireShellItem).then(settled);
-    const reconnect = () => drop().then(resync);
+    const reconnect = () => server.dropShell().then(resync);
     const T1 = "2026-01-01T01:00:00.000Z";
     const T2 = "2026-01-01T02:00:00.000Z";
     const T3 = "2026-01-01T03:00:00.000Z";
@@ -4871,7 +4803,7 @@ describe("writing to the server", () => {
     expect(take()).toEqual([]);
 
     // A visit lost while the stream is down is retried once it resyncs, and only that once.
-    await drop();
+    await server.dropShell();
     refuse = true;
     await deliver(THREAD_ID, T3, T2);
     await settled();
@@ -4927,14 +4859,11 @@ describe("writing to the server", () => {
       },
     });
     const device = (Visible: boolean, Focused: boolean) =>
-      server.runtime
-        .dispatch(
-          ActivityReceiver.handle,
-          server.envId(),
-          { Type: "Device/Activity", Visible, Focused, RecentlyInteracted: false } as never,
-          { publisher: { Id: server.envId() } },
-        )
-        .then(settled);
+      fireResource(server.runtime, server.envId(), "Device/Activity", {
+        Visible,
+        Focused,
+        RecentlyInteracted: false,
+      }).then(settled);
     let sequence = 1;
     const complete = (completedAt: string) =>
       server
@@ -5094,8 +5023,9 @@ describe("writing to the server", () => {
     let refuse = false;
     const server = await connect(undefined, null, {
       startClone: (effect: IStartClone) => {
-        if (refuse) throw serverFailure("destination exists");
+        if (refuse) return "destination exists";
         clones.push(effect);
+        return null;
       },
     });
     const url = "https://github.com/pingdotgg/t3code.git";
@@ -5362,12 +5292,7 @@ describe("drafts", () => {
     await server.open();
     await settled();
     expect(server.session().Attachments.map((file) => file.Id)).toEqual(["a", "b"]);
-    await server.runtime.dispatch(
-      ComposerFilesReceiver.handle,
-      server.sessionId(),
-      { Type: "Composer/Files", Lost: ["b"] } as never,
-      { publisher: { Id: server.sessionId() } },
-    );
+    await fireResource(server.runtime, server.sessionId(), "Composer/Files", { Lost: ["b"] });
     await settled();
     expect(server.session().Attachments.map((file) => file.Id)).toEqual(["a"]);
     expect(server.stored.Files.get(THREAD_ID)?.map((file) => file.Id)).toEqual(["a"]);
@@ -5377,7 +5302,7 @@ describe("drafts", () => {
   });
 
   const held = (server: Awaited<ReturnType<typeof connect>>) =>
-    server.runtime.processSelector(heldSend, () => server.session());
+    server.runtime.select(heldSend, server.session());
 
   it("a send held for preparing images goes once they join the draft, and an edit cancels it", async () => {
     const sent: IStartTurn[] = [];
@@ -5760,7 +5685,7 @@ describe("diffs", () => {
     });
     await server.open();
     const panel = () => server.environment().Local.ThreadSessions[THREAD_ID]!.Panels.Diff;
-    const loading = () => server.runtime.processSelector(diffLoading, () => server.session());
+    const loading = () => server.runtime.select(diffLoading, server.session());
     await server.runtime.dispatch(openDiff, server.sessionId(), "turn", 1);
     const stale = panel()!.$Id;
     const staleGone = server.disposed(stale);
@@ -5820,7 +5745,7 @@ describe("diffs", () => {
       ),
     );
     const panel = () => server.session().Panels.Diff;
-    const loading = () => server.runtime.processSelector(diffLoading, () => server.session());
+    const loading = () => server.runtime.select(diffLoading, server.session());
     await server.runtime.dispatch(openDiff, server.sessionId(), "turn", null);
     replyTo!("through 1");
     await settled();
@@ -6087,10 +6012,10 @@ describe("diffs", () => {
     await server.open();
     await server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
     await server.sendThread(snapshotOf(emptyProjection(), 1));
-    const shown = () => server.runtime.processSelector(panelShortcuts, server.environment);
+    const shown = () => server.runtime.select(panelShortcuts, server.environment());
     const run = async (command: KeybindingCommand) => {
       const applied = runPanelShortcut(command, shown(), (action, target, ...args) =>
-        server.runtime.dispatch(action, target, ...args),
+        server.runtime.dispatch(action, target as never, ...args),
       );
       await settled();
       return applied;
@@ -6132,10 +6057,10 @@ describe("diffs", () => {
     expect(server.device.Preferences.DetailsOpen).toBe(false);
     await server.runtime.dispatch(selectThread, server.envId(), "b");
     await server.runtime.dispatch(fitDetails, server.sessionId("b"), true);
-    expect(server.runtime.processSelector(detailsOpen, () => server.session("b"))).toBe(false);
+    expect(server.runtime.select(detailsOpen, server.session("b"))).toBe(false);
     await server.runtime.dispatch(toggleDetails, server.sessionId("b"));
     await settled();
-    expect(server.runtime.processSelector(detailsOpen, () => server.session("a"))).toBe(true);
+    expect(server.runtime.select(detailsOpen, server.session("a"))).toBe(true);
     await server.runtime.dispatch(toggleDetails, server.sessionId("b"));
     await settled();
 
@@ -6149,7 +6074,7 @@ describe("diffs", () => {
     );
     expect(reloaded.environment().Local.Preferences.DetailsOpen).toBe(false);
     await reloaded.runtime.dispatch(selectThread, reloaded.envId(), "a");
-    expect(reloaded.runtime.processSelector(detailsOpen, () => reloaded.session("a"))).toBe(false);
+    expect(reloaded.runtime.select(detailsOpen, reloaded.session("a"))).toBe(false);
   });
 
   it("takes a file change's counts from its run's checkpoint when the item has none", async () => {
@@ -6489,7 +6414,7 @@ describe("the files preview", () => {
 
   it("opens editors on the server's machine only for a client reaching it at a loopback address", async () => {
     const local = await connect();
-    expect(local.runtime.processSelector(openMode, local.environment)).toBe("local-exec");
+    expect(local.runtime.select(openMode, local.environment())).toBe("local-exec");
     const remote = await connect(undefined, null, {
       environmentInfo: () => ({
         Authenticated: true,
@@ -6502,7 +6427,7 @@ describe("the files preview", () => {
         Session: { authenticated: true, permissions: [...AuthAdministrativeClientScopes] },
       }),
     });
-    expect(remote.runtime.processSelector(openMode, remote.environment)).toBe("remote-unavailable");
+    expect(remote.runtime.select(openMode, remote.environment())).toBe("remote-unavailable");
   });
 });
 
@@ -6536,8 +6461,8 @@ describe("the terminal", () => {
   const attached = (server: Awaited<ReturnType<typeof connect>>) =>
     server.runtime
       .resources()
-      .filter((row) => row.Key === "Terminal/Session")
-      .map((row) => row.Params as unknown as { ThreadId: string; TerminalId: string; Cwd: string });
+      .filter((row) => row.key === "Terminal/Session")
+      .map((row) => row.params as unknown as { ThreadId: string; TerminalId: string; Cwd: string });
 
   it("starts in the worktree when the thread has one, and a shell keeps where it started", async () => {
     const server = await connect();
@@ -6642,15 +6567,13 @@ describe("the terminal", () => {
     await withProject(server, null);
     await server.runtime.dispatch(openTerminal, server.terminalId());
     const shellId = server.terminalShellId();
-    await server.runtime.dispatch(
-      TerminalShellReceiver.handle,
-      shellId,
-      { Type: "Terminal/Session", Status: "exited", Error: "gone" } as never,
-      { publisher: { Id: shellId } },
-    );
-    const before = server.runtime.resources().find((row) => row.Key === "Terminal/Session");
+    await fireResource(server.runtime, shellId, "Terminal/Session", {
+      Status: "exited",
+      Error: "gone",
+    });
+    const before = server.runtime.resources().find((row) => row.key === "Terminal/Session");
     await server.runtime.dispatch(restartShell, shellId);
-    const after = server.runtime.resources().find((row) => row.Key === "Terminal/Session");
+    const after = server.runtime.resources().find((row) => row.key === "Terminal/Session");
     expect(panel(server).Shells["term-1"]).toMatchObject({ Status: null, FocusOnMount: true });
     expect(panel(server).Shells["term-1"]!.Error).toBeUndefined();
     expect(after).toBeDefined();
@@ -6718,13 +6641,8 @@ describe("the terminal", () => {
     await withProject(server, null);
     await server.runtime.dispatch(openTerminal, server.terminalId());
     const shellId = server.terminalShellId();
-    const deliver = (message: object) =>
-      server.runtime.dispatch(
-        TerminalShellReceiver.handle,
-        shellId,
-        { Type: "Terminal/Session", ...message } as never,
-        { publisher: { Id: shellId } },
-      );
+    const deliver = (message: { Status: ITerminalStatus; Error: string | null }) =>
+      fireResource(server.runtime, shellId, "Terminal/Session", message);
     const shell = () => panel(server).Shells["term-1"]!;
     await deliver({ Status: "running", Error: null });
     expect(shell().Status).toBe("running");
@@ -6741,12 +6659,10 @@ describe("the terminal", () => {
     await withProject(server, null);
     await server.runtime.dispatch(openTerminal, server.terminalId());
     const shellId = server.terminalShellId();
-    await server.runtime.dispatch(
-      TerminalShellReceiver.handle,
-      shellId,
-      { Type: "Terminal/Session", Status: "running", Error: "lost a line" } as never,
-      { publisher: { Id: shellId } },
-    );
+    await fireResource(server.runtime, shellId, "Terminal/Session", {
+      Status: "running",
+      Error: "lost a line",
+    });
     expect(JSON.parse(JSON.stringify(panel(server).Shells["term-1"]))).toEqual({
       $Id: shellId,
       EnvironmentId: ENV,
@@ -6861,8 +6777,8 @@ describe("work started by events", () => {
     const outputs = () =>
       server.runtime
         .resources()
-        .filter((row) => row.Key === "Command/Output")
-        .map((row) => row.Params as unknown as { ThreadId: string; ItemId: string });
+        .filter((row) => row.key === "Command/Output")
+        .map((row) => row.params as unknown as { ThreadId: string; ItemId: string });
     const rows = () => server.session().CommandOutputs;
 
     await server.runtime.dispatch(toggleRowExpanded, server.sessionId(), "cmd-1", {
@@ -6939,7 +6855,7 @@ describe("work started by events", () => {
 
   it("lists the editors from the server config and keeps the one last opened with", async () => {
     const server = await connect();
-    const listed = () => server.runtime.processSelector(editors, server.environment);
+    const listed = () => server.runtime.select(editors, server.environment());
     expect(listed()).toEqual({ Available: [], Preferred: null });
     await server.sendConfig({
       ...configSnapshot([replayProvider()]),
@@ -6956,7 +6872,7 @@ describe("work started by events", () => {
 
   it("takes Add project's folders and platform from the config it holds, and follows its settings", async () => {
     const server = await connect();
-    const settings = () => server.runtime.processSelector(addProjectSettings, server.environment);
+    const settings = () => server.runtime.select(addProjectSettings, server.environment());
     const base = configSnapshot([replayProvider()]);
     await server.sendConfig({
       ...base,
@@ -6987,7 +6903,7 @@ describe("work started by events", () => {
 
   it("reads the keybindings from the config stream, with no stream of their own, and reports each snapshot's and reload's issues", async () => {
     const server = await connect();
-    const bound = () => server.runtime.processSelector(keybindings, server.environment);
+    const bound = () => server.runtime.select(keybindings, server.environment());
     const binding = (key: string) => ({ command: "sidebar.toggle", shortcut: { key } });
     const issue = { kind: "keybindings.malformed-config", message: "Unexpected token" };
     const snapshot = configSnapshot([replayProvider()]);
@@ -7019,8 +6935,8 @@ describe("work started by events", () => {
     ]);
     const streams = server.runtime
       .resources()
-      .filter((row) => row.Key.startsWith("Server/"))
-      .map((row) => row.Key);
+      .filter((row) => row.key.startsWith("Server/"))
+      .map((row) => row.key);
     expect(streams).toEqual(["Server/Config"]);
   });
 
@@ -7156,11 +7072,8 @@ describe("reconnect", () => {
     await server.sendThread(snapshotOf(longThread(3), 5));
     await server.sendThread({ kind: "synchronized" });
     const node = server.thread();
-    const resubscribed = { Type: "Thread/Stream", Resubscribing: true } as const;
-    await server.runtime.dispatch(ThreadReceiver.handle, server.openId(), resubscribed, {
-      publisher: { Id: server.openId() },
-    });
-    const synchronized = () => server.runtime.processSelector(threadSynchronized, server.thread);
+    await fireResource(server.runtime, server.openId(), "Thread/Stream", { Resubscribing: true });
+    const synchronized = () => server.runtime.select(threadSynchronized, server.thread());
     expect(synchronized()).toBe(false);
     expect(server.thread().Timeline).toEqual(["item-0", "item-1", "item-2"]);
 
@@ -7179,8 +7092,8 @@ describe("reconnect", () => {
     expect(server.thread().Timeline).toEqual(["item-0", "item-1", "item-2", "missed"]);
     expect(server.thread().LastSequence).toBe(6);
     expect(synchronized()).toBe(true);
-    const row = server.runtime.resources().find((resource) => resource.Key === "Thread/Stream");
-    expect(row?.ResumeFrom).toBe("LastSequence");
+    const row = server.runtime.resources().find((resource) => resource.key === "Thread/Stream");
+    expect(row?.resumeFrom).toBe("LastSequence");
   });
 });
 
@@ -7561,7 +7474,7 @@ function pagesServer() {
     },
     usageSummary: (
       effect: { EnvironmentId: string; Input: Record<string, unknown> },
-      action?: IActionContext,
+      action?: ActionContext,
     ) => {
       calls.push({
         Type: "usageSummary",
@@ -7698,7 +7611,7 @@ describe("the usage and archive pages", () => {
       },
     });
     await show(server, { Kind: "usage" });
-    const requests = () => server.runtime.processSelector(usageAccessRequests, server.environment);
+    const requests = () => server.runtime.select(usageAccessRequests, server.environment());
     expect(requests()).toEqual([access]);
     const reads = fake.usageReads().length;
     await server.runtime.dispatch(answerUsageAccess, server.envId(), [
@@ -7741,7 +7654,7 @@ describe("the usage and archive pages", () => {
       }),
     });
     await show(server, { Kind: "usage" });
-    expect(server.runtime.processSelector(usageAccessRequests, server.environment)).toEqual([]);
+    expect(server.runtime.select(usageAccessRequests, server.environment())).toEqual([]);
   });
 
   it("shows a window's held summary, reading it again only once it's two minutes old", async () => {
@@ -8085,13 +7998,13 @@ describe("rewinding and forking", () => {
       if (settle) await settled();
     };
     const thread = () => server.thread().Thread!;
-    const confirm = () => server.runtime.processSelector(rewindConfirm, () => server.session());
+    const confirm = () => server.runtime.select(rewindConfirm, server.session());
     const editFrom = (itemId: string, turnCount: number) =>
       server.runtime.dispatch(editFromHere, server.sessionId(), itemId, turnCount);
     const choose = async (choice?: IRewindChoice) => {
       const entry = confirm();
       expect(entry).not.toBeNull();
-      await server.runtime.dispatch(chooseRewind, server.sessionId(), entry!.Id as never, choice);
+      await server.runtime.dispatch(chooseRewind, server.sessionId(), entry!.id as never, choice);
       await settled();
     };
     const land = async (commandId: string, settle = true) => {
@@ -8120,11 +8033,11 @@ describe("rewinding and forking", () => {
 
   it("offers each settled turn-start message the checkpoint before it", async () => {
     const { server, deliver } = await rewindServer();
-    const targets = () => server.runtime.processSelector(revertTargets, () => server.session());
+    const targets = () => server.runtime.select(revertTargets, server.session());
     expect(targets()).toEqual({ "user-1": 0, "user-2": 1 });
     await deliver("run.created", { ...run("run-3", 3, "running"), completedAt: null });
     expect(targets()).toEqual({ "user-1": 0, "user-2": 1 });
-    expect(server.runtime.processSelector(threadWorking, () => server.session())).toBe(true);
+    expect(server.runtime.select(threadWorking, server.session())).toBe(true);
   });
 
   it("edit from here rolls back, then returns the message and its files to the composer", async () => {
@@ -8133,11 +8046,7 @@ describe("rewinding and forking", () => {
     await server.runtime.dispatch(setDraft, server.sessionId(), "half written");
     const editing = rig.editFrom("user-2", 1);
     await settled();
-    expect(rig.confirm()?.Request).toEqual({
-      Path: "Rewind/Confirm",
-      TurnCount: 1,
-      FileRestore: null,
-    });
+    expect(rig.confirm()?.request).toEqual({ TurnCount: 1, FileRestore: null });
     await rig.choose("keepChanges");
     expect(rig.rewinds).toMatchObject([
       {
@@ -8211,7 +8120,7 @@ describe("rewinding and forking", () => {
       configSnapshot([replayProvider({ supportsConversationRollback: false })]),
     );
     const session = () => unsupported.server.session();
-    expect(unsupported.server.runtime.processSelector(revertTargets, session)).toEqual({});
+    expect(unsupported.server.runtime.select(revertTargets, session())).toEqual({});
     expect(await unsupported.editFrom("user-1", 0)).toBe(false);
     expect(session().RewindError).toBe(
       "This provider does not support reverting conversation history. Start a new thread instead.",
@@ -8257,7 +8166,7 @@ describe("rewinding and forking", () => {
     const editing = rig.editFrom("user-2", 1);
     await settled();
     expect(asked).toEqual(["C:/tasks/one/project"]);
-    expect(rig.confirm()?.Request).toMatchObject({ FileRestore: "repositories" });
+    expect(rig.confirm()?.request).toMatchObject({ FileRestore: "repositories" });
     await rig.choose("restoreFiles");
     expect(rig.rewinds).toMatchObject([
       { RestoreFiles: true, Checkpoint: { Id: "cp-1", ScopeId: "scope-1" } },
@@ -8389,14 +8298,9 @@ describe("dictation", () => {
     await server.open();
     const voice = () => server.environment().Local.Dictation;
     const voiceId = () => voice().$Id;
-    const state = () => server.runtime.processSelector(recording, voice) as IRecording;
+    const state = () => server.runtime.select(recording, voice()) as IRecording;
     const deliver = (message: object) =>
-      server.runtime.dispatch(
-        DictationReceiver.handle,
-        voiceId(),
-        { Type: "Voice/Dictation", ...message } as never,
-        { publisher: { Id: voiceId() } },
-      );
+      fireResource(server.runtime, voiceId(), "Voice/Dictation", message as never);
     const phase = (Phase: string, Error: string | null = null) =>
       deliver({ Kind: "state", ThreadId: THREAD_ID, Phase, Error, ErrorAction: null });
     const methods = () => calls.map((call) => call.Method);
@@ -8502,15 +8406,10 @@ describe("dictation", () => {
     await settled();
     await server.runtime.dispatch(openView, server.envId(), null);
     expect(server.runtime.timers(voiceId())).toContainEqual(
-      expect.objectContaining({ Key: "Voice/Poll", IntervalMs: POLL_MS }),
+      expect.objectContaining({ action: "Voice/Poll", everyMs: POLL_MS }),
     );
     catalog = [{ ...voiceModel("parakeet", "downloading"), downloaded: 40 }];
-    await server.runtime.dispatch(
-      VoiceModelsReceiver.handle,
-      voiceId(),
-      { Type: "Voice/Poll" },
-      { publisher: { Id: voiceId() } },
-    );
+    await fireTimer(server.runtime, voiceId(), Poll);
     expect(voice().Models).toEqual(catalog);
   });
 
@@ -8578,15 +8477,15 @@ describe("dictation", () => {
   });
 
   it("refuses a transcript when a keystroke queued on the session lands before it", async () => {
-    const wait = defineEffect<{ Type: "Test/Wait" } & IEffect, void>("Test/Wait");
+    const wait = defineEffect<{ $Type: "Test/Wait" } & Effect, void>("Test/Wait");
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
     const { server, state, deliver, phase } = await dictating(READY, { "Test/Wait": () => gate });
-    function* holdSession(_draft: IThreadSession): IActionGenerator {
+    const holdSession = action(function* holdSession(_draft: IThreadSession): ActionGenerator {
       yield* wait();
-    }
+    });
     await server.runtime.dispatch(startDictation, server.envId(), THREAD_ID, EMPTY);
     await phase("recording");
     await phase("transcribing");
@@ -8649,19 +8548,14 @@ describe("dictation", () => {
 
     const { runtime } = await server.restore();
     const voice = () => runtime.state.Environments[0]!.Local.Dictation;
-    const state = () => runtime.processSelector(recording, voice) as IRecording;
+    const state = () => runtime.select(recording, voice()) as IRecording;
     expect(state()).toMatchObject({ ThreadId: null, Phase: "idle", SubmitMode: null });
     const envId = runtime.state.Environments[0]!.$Id;
     await runtime.dispatch(startDictation, envId, THREAD_ID, EMPTY);
     expect(methods()).toEqual(["start", "stop", "start"]);
 
     const deliver = (message: object) =>
-      runtime.dispatch(
-        DictationReceiver.handle,
-        voice().$Id,
-        { Type: "Voice/Dictation", ...message } as never,
-        { publisher: { Id: voice().$Id } },
-      );
+      fireResource(runtime, voice(), "Voice/Dictation", message as never);
     await deliver({
       Kind: "state",
       ThreadId: THREAD_ID,
@@ -8694,11 +8588,10 @@ describe("client activity", () => {
       },
       ...commands,
     });
-    const deliver = (message: object) =>
-      server.runtime.dispatch(ActivityReceiver.handle, server.envId(), message as never, {
-        publisher: { Id: server.envId() },
-      });
-    return { server, reports, deliver, tick: () => deliver({ Type: "Activity/Report" }) };
+    const deliver = (message: IDeviceActivity & { Online?: boolean }) =>
+      fireResource(server.runtime, server.envId(), "Device/Activity", message);
+    const tick = () => fireTimer(server.runtime, server.envId(), Report);
+    return { server, reports, deliver, tick };
   }
 
   it("opens git status from selectThread, closes it on leave or under a page, and reports each change at once", async () => {
@@ -8706,8 +8599,8 @@ describe("client activity", () => {
     const status = () =>
       server.runtime
         .resources()
-        .filter((row) => row.Key === "Details/Status")
-        .map((row) => (row.Params as unknown as { Cwd: string }).Cwd);
+        .filter((row) => row.key === "Details/Status")
+        .map((row) => (row.params as unknown as { Cwd: string }).Cwd);
     const lastScopes = () => reports.at(-1)?.Scopes.slice(1);
     await server.sendShell({
       kind: "snapshot",
@@ -8761,7 +8654,7 @@ describe("client activity", () => {
   it("reports on the interval, with git status for the shown thread's checkout", async () => {
     const { server, reports, tick } = await reporting();
     expect(server.runtime.timers(server.envId())).toContainEqual(
-      expect.objectContaining({ Key: "Activity/Report", IntervalMs: 75_000 }),
+      expect.objectContaining({ action: "Activity/Report", everyMs: 75_000 }),
     );
     await tick();
     expect(reports.at(-1)).toMatchObject({
@@ -8794,7 +8687,6 @@ describe("client activity", () => {
   it("reports the device's visibility, focus and interaction as each changes", async () => {
     const { reports, deliver } = await reporting();
     await deliver({
-      Type: "Device/Activity",
       Visible: true,
       Focused: true,
       RecentlyInteracted: true,
@@ -8802,7 +8694,6 @@ describe("client activity", () => {
     expect(reports).toHaveLength(1);
     expect(reports[0]).toMatchObject({ Visible: true, Focused: true, RecentlyInteracted: true });
     await deliver({
-      Type: "Device/Activity",
       Visible: false,
       Focused: false,
       RecentlyInteracted: false,
@@ -8811,7 +8702,7 @@ describe("client activity", () => {
     expect(reports[1]).toMatchObject({ Visible: false, Focused: false, RecentlyInteracted: false });
   });
 
-  const shown = { Type: "Device/Activity", Visible: true, Focused: true, RecentlyInteracted: true };
+  const shown = { Visible: true, Focused: true, RecentlyInteracted: true };
 
   it("skips an unchanged report within 15 seconds, but not after a reconnect", async () => {
     const { server, reports, deliver, tick } = await reporting();
@@ -8821,7 +8712,7 @@ describe("client activity", () => {
     server.device.Now = 15_000;
     await tick();
     expect(reports).toHaveLength(2);
-    await deliver({ Type: "Activity/Connected" });
+    await fireResource(server.runtime, server.envId(), "Activity/Connected", {} as never);
     expect(reports).toHaveLength(3);
     await deliver({ ...shown, Online: true });
     expect(reports).toHaveLength(4);
@@ -8836,10 +8727,10 @@ describe("client activity", () => {
       },
     });
     const retry = () =>
-      server.runtime.timers(server.envId()).filter((timer) => timer.Key === "Activity/Retry");
+      server.runtime.timers(server.envId()).filter((timer) => timer.action === "Activity/Retry");
     await deliver(shown);
-    expect(retry()).toMatchObject([{ IntervalMs: 2_000 }]);
-    await deliver({ Type: "Activity/Retry" });
+    expect(retry()).toMatchObject([{ everyMs: 2_000 }]);
+    await fireTimer(server.runtime, server.envId(), Retry);
     expect(sent).toHaveLength(2);
     expect(retry()).toEqual([]);
 

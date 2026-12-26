@@ -21,6 +21,8 @@ import { Input } from "./ui/Input";
 import { Label } from "./ui/Label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/Select";
 import { Toggle, ToggleGroup } from "./ui/ToggleGroup";
+import { minute } from "./Infrastructure/clock";
+import { useProvider, useSelect } from "treflex-solid";
 
 const FIELD = "flex min-w-0 flex-col gap-2";
 const UNITS = { minutes: "Minutes", hours: "Hours", days: "Days" } as const;
@@ -32,10 +34,11 @@ export function CustomSnoozeDialog(props: {
   onSnooze: (snoozedUntil: string) => void;
   onClose: () => void;
 }) {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const environmentMinute = useSelect(minute, environment);
   const id = createUniqueId();
-  const today = () => localSnoozeDate(new Date(environment.minute()));
-  const initial = new Date(untrack(environment.minute) + 3_600_000);
+  const today = () => localSnoozeDate(new Date(environmentMinute()));
+  const initial = new Date(untrack(environmentMinute) + 3_600_000);
   const [mode, setMode] = createSignal<CustomSnoozeInput["mode"]>("date");
   const [date, setDate] = createSignal(localSnoozeDate(initial));
   const [time, setTime] = createSignal(localSnoozeTime(initial));

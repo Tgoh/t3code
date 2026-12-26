@@ -50,7 +50,7 @@ The bench shows the selector tracking 166,726 reads in one run at 20,000 items, 
 
 ## Cost: stream items queue in treflex, not the socket
 
-`r.emit` resolves once a message is queued, not delivered, so the shell and thread streams read the socket with no backpressure from the receivers, and the cursor advances as each emit is queued. A receiver failure ends the stream with `receiver-failed` through `endOnReceiverFailure`.
+`r.emit` resolves once a message is queued, not delivered, so the shell and thread streams read the socket with no backpressure from the receivers, and the cursor advances as each emit is queued. A failure of the action that takes a delivery ends the stream with `action-failed` through `endOnActionFailure`.
 
 ## Mismatch: replaying terminal history after resizes can misdraw a line
 
@@ -58,9 +58,9 @@ The server's history is the raw PTY bytes, written at whatever width the shell h
 
 ## Limit: busy marks are per action
 
-Every busy mark is an `inFlight` read, which says whether an action runs on an entity and not which arguments it runs with, and only a repeat of the same `latest` action or the removal of its entity stops a running one. So where a mark has to be per row, or end with the data it's about, the row is an entity of its own:
+Every busy mark is an `inFlight` read, which says whether an action runs on an entity and not which arguments it runs with, and only a repeat of the same `whileRunning: "restart"` action or the removal of its entity stops a running one. So where a mark has to be per row, or end with the data it's about, the row is an entity of its own:
 
-- Each runtime request, so an answer marks only its own request's buttons. The answer waits inside `open(...)`, so a server update or snapshot folds into the request while nothing holds it, and `leading` still drops a second press during the wait. Its typed answers stay on the `ThreadSession`, keyed by request, because the replica's fold would delete them and an expired thread drops its data. `settleQuestions` clears them once the request is no longer pending.
+- Each runtime request, so an answer marks only its own request's buttons. The answer waits inside `open(...)`, so a server update or snapshot folds into the request while nothing holds it, and `whileRunning: "ignore"` still drops a second press during the wait. Its typed answers stay on the `ThreadSession`, keyed by request, because the replica's fold would delete them and an expired thread drops its data. `settleQuestions` clears them once the request is no longer pending.
 - The history window, which a snapshot with another cursor or has-more, or over a window holding a fetch error, replaces, ending its fetch and its mark. Its pages reach the thread through `History/Page`, and the thread drops a page from a window it no longer holds, which a page queued behind that snapshot would be. The window holds only its cursor, has-more and error; the rows stay on `OpenThread`. Once treflex has `stop(action, owner)`, `loadEarlier` can move onto `OpenThread` and the window entity can go.
 
 ## Gap: a selector can't search every turn item for a request's
@@ -87,9 +87,8 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 - A transient costs a named helper and a selector for each view that reads it. Nothing here snapshots, so they buy no behaviour in this app.
 - No entity hears its own failures, so `Root`, the parent of `Environment`, is the nearest error boundary for the Environment's own commands. A failure the boundary writes has no clearing rule of its own, so `Root` needed a dismiss action.
 - There's no public way to react to derived state (`watch` is internal to treflex), so `Shell.visitShown` has to be called from each event that can show a thread or complete one: `selectThread`, `openView(null)`, the shell receiver and its reconnect. A new way to change `SelectedThreadId` or `Local.View` has to join that list; a hand-written one first missed closing Settings. `startWatch` would replace the list.
-- `leading` goes by entity, which broke the visit: it ran on the Shell for any thread id, so a visit to thread B was dropped while thread A's visit was in flight, a real per-argument `leading` case.
+- `whileRunning: "ignore"` goes by entity, which broke the visit: it ran on the Shell for any thread id, so a visit to thread B was dropped while thread A's visit was in flight, a real per-argument case.
 - Rows that belong to one ordered list with the parent's live rows can't be owned by the child. Moving loaded history pages onto the window entity split one sequence across two entities, so placement had to read and write both, and two ordering bugs followed. Lifetime fit the "results live and die with the window" case; order did not.
-- A timer recurs, so every backoff tick starts with `stopTimer`. There's no one-shot timer.
 - Keeping an entity for a while after its view leaves has no mechanism of its own. Retaining a left thread composes one: close its stream, start an expiry timer on it, and on the tick publish to the parent, because an entity can't remove itself inside its own delivery.
 - The timeline's `<For>` iterates ids from the `timelineIds` selector, a plain `[...draft.Timeline]` copy. Each row-adding delta re-runs the copy, which reads every id through the view proxy: about 31 ms p50 at 20,000 rows. The history window keeps a cold open near 500 rows, so this doesn't show at real sizes. If it does, send treflex the size and the timing; they've said they'd make the whole-array copy cheaper inside treflex rather than add an API.
 - A resource has one `r.status` detail string, and the terminal's connection phase already uses it, so the shell process's status goes through `emit` into the shell entity's `Status` field.

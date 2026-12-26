@@ -29,7 +29,14 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
-import { useComponentState, useInFlight } from "treflex-solid";
+import {
+  useInFlight,
+  useProvider,
+  useEntity,
+  useDispatch,
+  useSelect,
+  createProvider,
+} from "treflex-solid";
 import { Dynamic, type JSX } from "@solidjs/web";
 import {
   type Component,
@@ -73,6 +80,7 @@ import ItemRequest, {
   type ISecretReply,
   loadHandoffTargets,
   NO_HANDOFF_TARGETS,
+  itemAnswerError,
 } from "./ItemRequest";
 import OpenThread from "./OpenThread";
 import { Alert, AlertDescription, AlertTitle } from "./ui/Alert";
@@ -132,9 +140,10 @@ const asSecretAsk = (item: SecretRequestItem) => ({
 
 /** A card an agent asked for in the timeline, by its turn item. */
 export function ItemRequestRow(props: { id: string; item: IWireTurnItem }) {
-  const thread = OpenThread.use();
-  const visibility = (): IVisibility => thread.state.Rows[props.id]?.visibility ?? "local";
-  const entity = () => thread.state.ItemRequests[props.id];
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
+  const visibility = (): IVisibility => threadState().Rows[props.id]?.visibility ?? "local";
+  const entity = () => threadState().ItemRequests[props.id];
   const of = <T extends IWireTurnItem["type"]>(type: T) =>
     props.item.type === type ? (props.item as Extract<IWireTurnItem, { type: T }>) : null;
   return (
@@ -211,15 +220,21 @@ function FeedbackCard(props: {
   );
 }
 
-const PendingFeedback = ItemRequest.provider<{ item: FeedbackRequestItem }>((props) => {
-  const thread = OpenThread.use();
-  const request = ItemRequest.use();
-  const busy = useInFlight([answerFeedback], () => request.state);
+const PendingFeedbackBody = (props: { item: FeedbackRequestItem } & { state: IItemRequest }) => {
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
+  const request = useProvider(ItemRequest);
+  const dispatch = useDispatch();
+  const requestState = useEntity(request);
+  const requestItemAnswerError = useSelect(itemAnswerError, request);
+  const busy = useInFlight([answerFeedback], () => requestState());
   const [includeConversation, setIncludeConversation] = createSignal(false);
   const send = (reply: "send" | "decline") =>
-    void request.answerFeedback(
-      thread.state.EnvironmentId,
-      thread.state.ThreadId,
+    void dispatch(
+      answerFeedback,
+      request,
+      threadState().EnvironmentId,
+      threadState().ThreadId,
       reply,
       includeConversation(),
     );
@@ -254,7 +269,7 @@ const PendingFeedback = ItemRequest.provider<{ item: FeedbackRequestItem }>((pro
         <div class="px-1">
           <FeedbackPreview preview={feedbackCardPreview(props.item, includeConversation())} />
         </div>
-        <Show when={request.itemAnswerError()}>
+        <Show when={requestItemAnswerError()}>
           {(error) => (
             <p role="alert" class={ASK_ERROR}>
               {error()}
@@ -277,7 +292,14 @@ const PendingFeedback = ItemRequest.provider<{ item: FeedbackRequestItem }>((pro
       </div>
     </section>
   );
-});
+};
+const PendingFeedback = (props: { item: FeedbackRequestItem } & { state: IItemRequest }) => {
+  return (
+    <ItemRequest value={props.state}>
+      <PendingFeedbackBody {...props} />
+    </ItemRequest>
+  );
+};
 
 function FeedbackPreview(props: { preview: AgentFeedbackPreview }) {
   const [open, setOpen] = createSignal(false);
@@ -355,13 +377,18 @@ function HandoffCard(props: {
   );
 }
 
-const PendingHandoff = ItemRequest.provider<{ item: HandoffRequestItem }>((props) => {
-  const thread = OpenThread.use();
-  const request = ItemRequest.use();
-  const busy = useInFlight([answerHandoff], () => request.state);
-  const targets = useComponentState<IHandoffTargets>(() => ({ ...NO_HANDOFF_TARGETS }));
+const PendingHandoffBody = (props: { item: HandoffRequestItem } & { state: IItemRequest }) => {
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
+  const request = useProvider(ItemRequest);
+  const dispatch = useDispatch();
+  const requestState = useEntity(request);
+  const requestItemAnswerError = useSelect(itemAnswerError, request);
+  const busy = useInFlight([answerHandoff], () => requestState());
+  const targets = useProvider(HandoffTargetsProvider, () => ({ ...NO_HANDOFF_TARGETS }));
+  const targetsState = useEntity(targets);
   onSettled(() => {
-    void targets.dispatch(loadHandoffTargets, thread.state.EnvironmentId, thread.state.ThreadId);
+    void dispatch(loadHandoffTargets, targets, threadState().EnvironmentId, threadState().ThreadId);
   });
   const [picked, setPicked] = createSignal<string | null>(null);
   const [pickedProject, setPickedProject] = createSignal<{
@@ -369,11 +396,17 @@ const PendingHandoff = ItemRequest.provider<{ item: HandoffRequestItem }>((props
     ProjectId: string;
   } | null>(null);
   const choice = createMemo(() =>
-    handoffChoice(targets.state.Options, props.item, picked(), pickedProject()),
+    handoffChoice(targetsState().Options, props.item, picked(), pickedProject()),
   );
   const answer = (reply: IHandoffAnswer) =>
-    void request.answerHandoff(thread.state.EnvironmentId, thread.state.ThreadId, reply);
-  const error = () => request.itemAnswerError() ?? targets.state.Error;
+    void dispatch(
+      answerHandoff,
+      request,
+      threadState().EnvironmentId,
+      threadState().ThreadId,
+      reply,
+    );
+  const error = () => requestItemAnswerError() ?? targetsState().Error;
   return (
     <section data-item-type={props.item.type} aria-label={HANDOFF_TITLE} class={ASK_CARD}>
       <div class={ASK_HEADER}>
@@ -387,13 +420,13 @@ const PendingHandoff = ItemRequest.provider<{ item: HandoffRequestItem }>((props
         </p>
         <Select
           value={choice().Target?.environmentId ?? null}
-          disabled={busy() || targets.state.Options.length === 0}
+          disabled={busy() || targetsState().Options.length === 0}
           onValueChange={setPicked}
         >
           <SelectTrigger size="sm" aria-label="Machine to continue on">
             <SelectValue
               placeholder={
-                !targets.state.Loaded && targets.state.Error === null
+                !targetsState().Loaded && targetsState().Error === null
                   ? "Asking linked machines…"
                   : "Choose a machine"
               }
@@ -402,7 +435,7 @@ const PendingHandoff = ItemRequest.provider<{ item: HandoffRequestItem }>((props
             </SelectValue>
           </SelectTrigger>
           <SelectPopup alignItemWithTrigger={false}>
-            <For each={targets.state.Options}>
+            <For each={targetsState().Options}>
               {(option) => {
                 const available = () => option.reason === null || option.projectSelectionRequired;
                 return (
@@ -478,6 +511,17 @@ const PendingHandoff = ItemRequest.provider<{ item: HandoffRequestItem }>((props
       </div>
     </section>
   );
+};
+const PendingHandoff = (props: { item: HandoffRequestItem } & { state: IItemRequest }) => {
+  return (
+    <ItemRequest value={props.state}>
+      <PendingHandoffBody {...props} />
+    </ItemRequest>
+  );
+};
+
+const HandoffTargetsProvider = createProvider<IHandoffTargets>("HandoffTargets", {
+  component: true,
 });
 
 // Follows SecretRequestCard in apps/web/src/components/chat/SecretRequestCard.tsx.
@@ -517,10 +561,14 @@ function SecretCard(props: {
   );
 }
 
-const SecretForm = ItemRequest.provider<{ item: SecretRequestItem }>((props) => {
-  const thread = OpenThread.use();
-  const request = ItemRequest.use();
-  const busy = useInFlight([answerSecret], () => request.state);
+const SecretFormBody = (props: { item: SecretRequestItem } & { state: IItemRequest }) => {
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
+  const request = useProvider(ItemRequest);
+  const dispatch = useDispatch();
+  const requestState = useEntity(request);
+  const requestItemAnswerError = useSelect(itemAnswerError, request);
+  const busy = useInFlight([answerSecret], () => requestState());
   const formId = createUniqueId();
   const errorId = createUniqueId();
   const privacyId = createUniqueId();
@@ -541,7 +589,7 @@ const SecretForm = ItemRequest.provider<{ item: SecretRequestItem }>((props) => 
   const prefix = () =>
     !multiple() && VARIABLE_NAME.test(props.item.label) ? props.item.label : null;
   const describedBy = () =>
-    request.itemAnswerError() === null ? privacyId : `${privacyId} ${errorId}`;
+    requestItemAnswerError() === null ? privacyId : `${privacyId} ${errorId}`;
 
   const send = async (reply: ISecretReply) => {
     // A password field that leaves the page with text in it can prompt to save a login, so the
@@ -549,9 +597,11 @@ const SecretForm = ItemRequest.provider<{ item: SecretRequestItem }>((props) => 
     const typed = typedValues();
     for (const element of elements.values()) element.value = "";
     setComplete(false);
-    const sent = await request.answerSecret(
-      thread.state.EnvironmentId,
-      thread.state.ThreadId,
+    const sent = await dispatch(
+      answerSecret,
+      request,
+      threadState().EnvironmentId,
+      threadState().ThreadId,
       props.item,
       reply,
     );
@@ -592,7 +642,7 @@ const SecretForm = ItemRequest.provider<{ item: SecretRequestItem }>((props) => 
           data-bwignore=""
           placeholder={input.placeholder}
           disabled={busy()}
-          aria-invalid={request.itemAnswerError() !== null ? "true" : undefined}
+          aria-invalid={requestItemAnswerError() !== null ? "true" : undefined}
           aria-describedby={describedBy()}
           onInput={refreshComplete}
         />
@@ -696,7 +746,7 @@ const SecretForm = ItemRequest.provider<{ item: SecretRequestItem }>((props) => 
           <For each={inputs()}>{(input, index) => field(input, index())}</For>
         </div>
       </Show>
-      <Show when={request.itemAnswerError()}>
+      <Show when={requestItemAnswerError()}>
         {(error) => (
           <p id={errorId} role="alert" class={ERROR}>
             {error()}
@@ -722,7 +772,14 @@ const SecretForm = ItemRequest.provider<{ item: SecretRequestItem }>((props) => 
       </div>
     </form>
   );
-});
+};
+const SecretForm = (props: { item: SecretRequestItem } & { state: IItemRequest }) => {
+  return (
+    <ItemRequest value={props.state}>
+      <SecretFormBody {...props} />
+    </ItemRequest>
+  );
+};
 
 /** The variable's name before the value; the title above shows it whole when this is cut. */
 function VariablePrefix(props: { prefix: string }) {
@@ -770,10 +827,14 @@ function LinkCard(props: {
   );
 }
 
-const PendingLink = ItemRequest.provider<{ item: LinkRequestItem }>((props) => {
-  const thread = OpenThread.use();
-  const request = ItemRequest.use();
-  const busy = useInFlight([answerLink], () => request.state);
+const PendingLinkBody = (props: { item: LinkRequestItem } & { state: IItemRequest }) => {
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
+  const request = useProvider(ItemRequest);
+  const dispatch = useDispatch();
+  const requestState = useEntity(request);
+  const requestItemAnswerError = useSelect(itemAnswerError, request);
+  const busy = useInFlight([answerLink], () => requestState());
   // Each open is its own; an answer that lands after a close and reopen leaves the new one open.
   const [opened, setOpened] = createSignal<number | null>(null);
   let opens = 0;
@@ -789,7 +850,7 @@ const PendingLink = ItemRequest.provider<{ item: LinkRequestItem }>((props) => {
           <p class="m-0 text-[14px] text-muted-foreground">{props.item.reason}</p>
         </Show>
       </div>
-      <Show when={opened() === null && request.itemAnswerError()}>
+      <Show when={opened() === null && requestItemAnswerError()}>
         {(error) => (
           <p role="alert" class={ERROR}>
             {error()}
@@ -802,9 +863,15 @@ const PendingLink = ItemRequest.provider<{ item: LinkRequestItem }>((props) => {
           variant="ghost-muted"
           disabled={busy()}
           onClick={() =>
-            void request.answerLink(thread.state.EnvironmentId, thread.state.ThreadId, {
-              type: "decline",
-            })
+            void dispatch(
+              answerLink,
+              request,
+              threadState().EnvironmentId,
+              threadState().ThreadId,
+              {
+                type: "decline",
+              },
+            )
           }
         >
           Decline
@@ -825,14 +892,25 @@ const PendingLink = ItemRequest.provider<{ item: LinkRequestItem }>((props) => {
       </Presence>
     </div>
   );
-});
+};
+const PendingLink = (props: { item: LinkRequestItem } & { state: IItemRequest }) => {
+  return (
+    <ItemRequest value={props.state}>
+      <PendingLinkBody {...props} />
+    </ItemRequest>
+  );
+};
 
 type ILinkStep = "machine" | "access";
 
 function LinkDialog(props: { item: LinkRequestItem; onClose: () => void }) {
-  const thread = OpenThread.use();
-  const request = ItemRequest.use();
-  const busy = useInFlight([answerLink], () => request.state);
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
+  const request = useProvider(ItemRequest);
+  const dispatch = useDispatch();
+  const requestState = useEntity(request);
+  const requestItemAnswerError = useSelect(itemAnswerError, request);
+  const busy = useInFlight([answerLink], () => requestState());
   const formId = createUniqueId();
   const { pickMachine, target, targetName, asksAddress, url, defaultAccess } = untrack(() => {
     const item = props.item;
@@ -860,12 +938,18 @@ function LinkDialog(props: { item: LinkRequestItem; onClose: () => void }) {
   const submit = async () => {
     if (busy() || !ready()) return;
     setAttempted(true);
-    const sent = await request.answerLink(thread.state.EnvironmentId, thread.state.ThreadId, {
-      type: "link",
-      target: { url: address() },
-      access: access(),
-      pairingCode: pairingCode(),
-    });
+    const sent = await dispatch(
+      answerLink,
+      request,
+      threadState().EnvironmentId,
+      threadState().ThreadId,
+      {
+        type: "link",
+        target: { url: address() },
+        access: access(),
+        pairingCode: pairingCode(),
+      },
+    );
     if (sent === true) props.onClose();
   };
 
@@ -947,7 +1031,7 @@ function LinkDialog(props: { item: LinkRequestItem; onClose: () => void }) {
                 </Show>
               </label>
             </Show>
-            <Show when={attempted() && request.itemAnswerError()}>
+            <Show when={attempted() && requestItemAnswerError()}>
               {(error) => (
                 <p role="alert" class={ERROR}>
                   {error()}

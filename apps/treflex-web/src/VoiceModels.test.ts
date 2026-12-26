@@ -1,19 +1,20 @@
-import { createTestRuntime, type IFailureEvent, settled, type ITestRuntimeOptions } from "treflex";
+import {
+  createTestRuntime,
+  type FailureEvent,
+  fireTimer,
+  settled,
+  type TestRuntimeOptions,
+  implementation,
+} from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
 import { getDefaultDictation, type IDictation } from "./Dictation";
-import type { IVoiceModel } from "./Infrastructure/dictation";
+import type { IVoiceModel, IVoiceModelCommandResult } from "./Infrastructure/dictation";
 import { serverFailure } from "./Infrastructure/serverError";
 import type { IToastRequest } from "./Infrastructure/toasts";
-import {
-  downloadModel,
-  loadModels,
-  POLL_MS,
-  selectModel,
-  VoiceModelsReceiver,
-} from "./VoiceModels";
-
-const ID = "Voice";
+import { downloadModel, loadModels, Poll, POLL_MS, selectModel } from "./VoiceModels";
+import { toastEffect } from "./Infrastructure/toasts";
+import { voiceModelCommandEffect, voiceModelsEffect } from "./Infrastructure/dictation";
 
 const model = (id: string, state: IVoiceModel["state"], active = false) =>
   ({ id, name: id, description: "", size: 100, state, active, recommended: false }) as IVoiceModel;
@@ -25,42 +26,42 @@ interface ICommand {
 
 function rig(
   catalog: () => IVoiceModel[],
-  command: (effect: ICommand) => unknown = () => [],
-  options?: ITestRuntimeOptions,
+  command: (
+    effect: ICommand,
+  ) => IVoiceModel[] | IVoiceModelCommandResult | Promise<IVoiceModel[]> = () => [],
+  options?: TestRuntimeOptions,
 ) {
   const commands: ICommand[] = [];
-  const failures: IFailureEvent[] = [];
+  const failures: FailureEvent[] = [];
   const toasts: IToastRequest[] = [];
   const runtime = createTestRuntime<IDictation>(
-    { $Id: ID, ...getDefaultDictation() },
+    { $Id: "Voice", ...getDefaultDictation() },
     {
-      toast: ({ Type: _type, ...request }: IToastRequest & { Type: string }) => {
-        toasts.push(request);
-      },
-      voiceModels: catalog,
-      voiceModelCommand: async (effect: ICommand) => {
-        commands.push({ Command: effect.Command, ModelId: effect.ModelId });
-        const answer = await command(effect);
-        return Array.isArray(answer) ? { Models: answer, Cancelled: false } : answer;
-      },
+      ...options,
+      implementations: [
+        implementation(
+          toastEffect,
+          ({ $Type: _type, ...request }: IToastRequest & { $Type: string }) => {
+            toasts.push(request);
+          },
+        ),
+        implementation(voiceModelsEffect, catalog),
+        implementation(voiceModelCommandEffect, async (effect: ICommand) => {
+          commands.push({ Command: effect.Command, ModelId: effect.ModelId });
+          const answer = await command(effect);
+          return Array.isArray(answer) ? { Models: answer, Cancelled: false } : answer;
+        }),
+      ],
     },
-    options,
   );
-  runtime.registerReceiver(VoiceModelsReceiver);
   runtime.on("failure", (failure) => failures.push(failure));
   return {
     runtime,
     failures,
     toasts,
     commands,
-    polling: () => runtime.timers(ID).some((row) => row.Key === "Voice/Poll"),
-    tick: () =>
-      runtime.dispatch(
-        VoiceModelsReceiver.handle,
-        ID,
-        { Type: "Voice/Poll" },
-        { publisher: { Id: ID } },
-      ),
+    polling: () => runtime.timers(runtime.state).some((row) => row.action === "Voice/Poll"),
+    tick: () => fireTimer(runtime, runtime.state, Poll),
   };
 }
 
@@ -68,9 +69,9 @@ describe("voice models", () => {
   it("polls while a model downloads, and stops in the tick that finds none", async () => {
     let catalog = [model("base", "downloading")];
     const voice = rig(() => catalog);
-    await voice.runtime.dispatch(loadModels, ID);
+    await voice.runtime.dispatch(loadModels, voice.runtime.state);
     expect(voice.runtime.state.Models).toEqual(catalog);
-    expect(voice.runtime.timers(ID)).toMatchObject([{ Key: "Voice/Poll", IntervalMs: POLL_MS }]);
+    expect(voice.runtime.timers()).toMatchObject([{ action: "Voice/Poll", everyMs: POLL_MS }]);
 
     await voice.tick();
     expect(voice.polling()).toBe(true);
@@ -92,8 +93,8 @@ describe("voice models", () => {
             })
           : [model("base", "installed", true)],
     );
-    const downloading = voice.runtime.dispatch(downloadModel, ID, "base");
-    void voice.runtime.dispatch(downloadModel, ID, "base");
+    const downloading = voice.runtime.dispatch(downloadModel, voice.runtime.state, "base");
+    void voice.runtime.dispatch(downloadModel, voice.runtime.state, "base");
     await settled();
     expect(voice.commands).toEqual([{ Command: "download", ModelId: "base" }]);
     expect(voice.polling()).toBe(true);
@@ -120,7 +121,7 @@ describe("voice models", () => {
       () => [],
       () => ({ Models: [model("base", "installed")], Cancelled: true }),
     );
-    await voice.runtime.dispatch(downloadModel, ID, "base");
+    await voice.runtime.dispatch(downloadModel, voice.runtime.state, "base");
     expect(voice.commands).toEqual([{ Command: "download", ModelId: "base" }]);
     expect(voice.runtime.state.Models).toEqual([model("base", "installed")]);
   });
@@ -134,13 +135,15 @@ describe("voice models", () => {
       },
       { allowFailures: [selectModel] },
     );
-    await voice.runtime.dispatch(selectModel, ID, "base");
+    await voice.runtime.dispatch(selectModel, voice.runtime.state, "base");
     expect(voice.toasts).toEqual([
       { Kind: "error", Title: "Could not select the model", Description: "Model not found." },
     ]);
 
     fail = new TypeError("models is undefined");
-    await expect(voice.runtime.dispatch(selectModel, ID, "base")).rejects.toThrow(TypeError);
-    expect(voice.failures).toMatchObject([{ Label: "selectModel" }]);
+    await expect(voice.runtime.dispatch(selectModel, voice.runtime.state, "base")).rejects.toThrow(
+      TypeError,
+    );
+    expect(voice.failures).toMatchObject([{ label: "selectModel" }]);
   });
 });

@@ -1,6 +1,6 @@
 import { leadFor, type ShownOrder } from "@t3tools/client-runtime/state/thread-search";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
-import { useResource } from "treflex-solid";
+import { useResource, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 import { Portal } from "@solidjs/web";
 import {
   createEffect,
@@ -36,7 +36,15 @@ import { FolderHeader, ProjectMenu, RemoveProjectDialog } from "./ProjectFolder"
 import { createListDrag } from "./listDrag";
 import { isProjectSort, orderProjects, PROJECT_SORT_LABELS } from "./projectOrder";
 import { arrowStep, stepHighlight } from "./listNavigation";
-import Shell, { isBusy, sidebarStatus } from "./Shell";
+import Shell, {
+  isBusy,
+  sidebarStatus,
+  shellSynchronized,
+  sidebarRowThreadId,
+  sidebarThreads,
+  subagentRequests,
+  type IShell,
+} from "./Shell";
 import { SidebarFooter } from "./SidebarFooter";
 import { StageArt } from "./StageArt";
 import {
@@ -75,6 +83,27 @@ import { Presence } from "./ui/Presence";
 import { sheetPopupVariants } from "./ui/Sheet";
 import { SidebarContent, SidebarGroup, SidebarInput, SidebarMenuButton } from "./ui/Sidebar";
 import { useSidebarSheet } from "./viewport";
+import {
+  activeProjects,
+  archiveThread,
+  currentProjectId,
+  newThread,
+  projectCommand,
+  reorderPin,
+  threadCommand,
+} from "./Environment";
+import { minute } from "./Infrastructure/clock";
+import {
+  projectSort as projectSortSelector,
+  setPreferences,
+  setProjectHidden,
+  showMoreSettled,
+  sidebarLayout,
+  toggleFolder,
+  toggleProjectScope,
+  toggleShelf,
+} from "./Preferences";
+import { writeSetting } from "./Settings";
 
 const CONNECTION_LABEL: Record<string, string> = {
   connected: "connected",
@@ -177,9 +206,21 @@ export function SidebarToggle(props: { inSidebar?: boolean }) {
   );
 }
 
-export const Sidebar = Shell.provider(() => {
-  const environment = Environment.use();
-  const shell = Shell.use();
+const SidebarBody = () => {
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
+  const environmentSidebarLayout = useSelect(sidebarLayout, environment);
+  const environmentMinute = useSelect(minute, environment);
+  const environmentActiveProjects = useSelect(activeProjects, environment);
+  const environmentProjectSort = useSelect(projectSortSelector, environment);
+  const environmentCurrentProjectId = useSelect(currentProjectId, environment);
+  const shell = useProvider(Shell);
+  const shellState = useEntity(shell);
+  const shellSidebarRowThreadId = useSelect(sidebarRowThreadId, shell);
+  const shellShellSynchronized = useSelect(shellSynchronized, shell);
+  const shellSubagentRequests = useSelect(subagentRequests, shell);
+  const shellSidebarThreads = useSelect(sidebarThreads, shell);
   const navigation = useNavigation();
   const sheet = useSidebarSheet();
   const closedSheet = () => sheet.sheet() && !sheet.open();
@@ -187,44 +228,44 @@ export const Sidebar = Shell.provider(() => {
   const onSheetTransition = (event: TransitionEvent & { currentTarget: HTMLElement }) => {
     if (event.target === event.currentTarget) setSettled(event.type === "transitionend");
   };
-  const selected = () => shell.sidebarRowThreadId();
-  const providers = () => environment.state.Replica.Providers;
-  const stream = useResource(() => shell.state, "Shell/Stream");
+  const selected = () => shellSidebarRowThreadId();
+  const providers = () => environmentState().Replica.Providers;
+  const stream = useResource(() => shellState(), "Shell/Stream");
   const connection = () => {
     const status = stream.status();
-    if (status.State !== "live") return status.State;
-    const label = CONNECTION_LABEL[status.Detail ?? "connected"] ?? status.Detail;
-    return label === "connected" && !shell.shellSynchronized() ? "syncing" : label;
+    if (status.state !== "live") return status.state;
+    const label = CONNECTION_LABEL[status.detail ?? "connected"] ?? status.detail;
+    return label === "connected" && !shellShellSynchronized() ? "syncing" : label;
   };
   const endedReason = () => {
     const status = stream.status();
-    return status.State === "ended" ? status.Reason : null;
+    return status.state === "ended" ? status.reason : null;
   };
-  const local = () => environment.state.Local;
+  const local = () => environmentState().Local;
   const preferences = () => local().Preferences;
-  const layout = createMemo(() => environment.sidebarLayout());
-  const now = () => environment.minute();
+  const layout = createMemo(() => environmentSidebarLayout());
+  const now = () => environmentMinute();
   const [second, setSecond] = createSignal(Date.now());
   const hiddenProjects = createMemo(() => new Set(preferences().HiddenProjects));
   const hiddenList = () =>
-    Object.values(shell.state.Projects)
+    Object.values(shellState().Projects)
       .filter((project) => hiddenProjects().has(project.id))
       .sort((left, right) => left.title.localeCompare(right.title));
   const [moreMenu, setMoreMenu] = createSignal<HTMLElement | null>(null);
   const projects = () =>
-    environment.activeProjects().filter((project) => !hiddenProjects().has(project.id));
+    environmentActiveProjects().filter((project) => !hiddenProjects().has(project.id));
   const scope = createMemo(() => new Set(layout().Scope));
   const [scopeMenu, setScopeMenu] = createSignal<HTMLElement | null>(null);
   const scopeLabel = () => {
     const held = [...scope()];
     if (held.length === 0) return "All projects";
-    if (held.length === 1) return shell.state.Projects[held[0]!]?.title ?? "1 project";
+    if (held.length === 1) return shellState().Projects[held[0]!]?.title ?? "1 project";
     return `${held.length} projects`;
   };
   const visibleThreads = () => layout().Visible;
   const anyWorking = createMemo(() =>
     visibleThreads().some((thread) =>
-      isBusy(sidebarStatus(thread, shell.subagentRequests()[thread.id])),
+      isBusy(sidebarStatus(thread, shellSubagentRequests()[thread.id])),
     ),
   );
   createEffect(anyWorking, (working) => {
@@ -242,11 +283,11 @@ export const Sidebar = Shell.provider(() => {
   const [menu, setMenu] = createSignal<{ Id: string; X: number; Y: number } | null>(null);
   const menuThread = () => {
     const held = menu();
-    return held === null ? undefined : shell.state.Threads[held.Id];
+    return held === null ? undefined : shellState().Threads[held.Id];
   };
   const grouped = () => preferences().GroupByProject;
   const closedFolders = createMemo(() => new Set(preferences().ClosedFolders));
-  const projectSort = () => environment.projectSort();
+  const projectSort = () => environmentProjectSort();
   const folders = createMemo(
     () => new Map(layout().Folders.map((folder) => [folder.ProjectId, folder])),
   );
@@ -256,18 +297,18 @@ export const Sidebar = Shell.provider(() => {
     blocks: (held) => [...held.querySelectorAll<HTMLElement>("[data-folder-id]")],
     idOf: (block) => block.dataset.folderId!,
     anchorOf: (block) => block.querySelector("[data-folder-header]"),
-    onDrop: (_, order) => void environment.setPreferences({ ProjectOrder: order }),
+    onDrop: (_, order) => void dispatch(setPreferences, environment, { ProjectOrder: order }),
   });
   const pinDrag = createListDrag({
     list,
     blocks: (held, threadId) =>
       [...held.querySelectorAll<HTMLElement>("[data-pin-id]")].filter(
-        (block) => block.dataset.pinFolder === shell.state.Threads[threadId]?.projectId,
+        (block) => block.dataset.pinFolder === shellState().Threads[threadId]?.projectId,
       ),
     idOf: (block) => block.dataset.pinId!,
-    onDrop: (threadId, order) => void environment.reorderPin(threadId, order),
+    onDrop: (threadId, order) => void dispatch(reorderPin, environment, threadId, order),
   });
-  const draggedPin = () => shell.state.Threads[pinDrag.dragging() ?? ""];
+  const draggedPin = () => shellState().Threads[pinDrag.dragging() ?? ""];
   const dropLine = () => {
     const top = drag.lineTop() ?? pinDrag.lineTop();
     return top === null ? null : { Top: top };
@@ -286,12 +327,12 @@ export const Sidebar = Shell.provider(() => {
     null,
   );
   const [picked, setPicked] = createSignal<IThreadSelection>(EMPTY_SELECTION);
-  const selection = createMemo(() => keepSelected(picked(), (id) => id in shell.state.Threads));
+  const selection = createMemo(() => keepSelected(picked(), (id) => id in shellState().Threads));
   const clearPicked = () => setPicked(EMPTY_SELECTION);
   const [bulkMenu, setBulkMenu] = createSignal<{ X: number; Y: number } | null>(null);
   const bulkThreads = () =>
     [...selection().Ids].flatMap((id) => {
-      const thread = shell.state.Threads[id];
+      const thread = shellState().Threads[id];
       return thread === undefined ? [] : [thread];
     });
   // Follows handleThreadClick and navigateToThread in apps/web/src/components/Sidebar.tsx.
@@ -322,24 +363,24 @@ export const Sidebar = Shell.provider(() => {
   );
   const menuProject = () => {
     const held = projectMenu();
-    return held === null ? undefined : shell.state.Projects[held.Id];
+    return held === null ? undefined : shellState().Projects[held.Id];
   };
   const shelf = (threads: IWireThreadShell[], open: boolean, limit = Infinity) =>
     open ? threads.slice(0, limit) : threads.filter((thread) => thread.id === selected());
-  const targetProject = () => environment.currentProjectId() ?? projects()[0]?.id ?? null;
+  const targetProject = () => environmentCurrentProjectId() ?? projects()[0]?.id ?? null;
 
   const [query, setQuery] = createSignal("");
   const searching = () => query().trim().length > 0;
   const messageSearch = useMessageSearch(query, () => [...scope()]);
   // The server limits message matches to the filter's projects, so a new filter needs new matches.
   const searchAgain = () => messageSearch.search(query());
-  const projectTitleOf = (projectId: string) => shell.state.Projects[projectId]?.title ?? null;
+  const projectTitleOf = (projectId: string) => shellState().Projects[projectId]?.title ?? null;
   let shownMessages: ShownOrder | null = null;
   const messageOrder = createMemo((): ShownOrder | null => {
     if (messageSearch.matches().length === 0) return null;
     shownMessages = rankMessages({
       threads: visibleThreads(),
-      environmentId: environment.state.EnvironmentId,
+      environmentId: environmentState().EnvironmentId,
       query: messageSearch.query(),
       matches: messageSearch.matches(),
       shown: shownMessages,
@@ -358,7 +399,7 @@ export const Sidebar = Shell.provider(() => {
       ? groupResults(
           searchThreads({
             threads: visibleThreads(),
-            environmentId: environment.state.EnvironmentId,
+            environmentId: environmentState().EnvironmentId,
             query: query(),
             messages: messageSearch.matches(),
             messageOrder: messageOrder()?.keys ?? [],
@@ -500,7 +541,7 @@ export const Sidebar = Shell.provider(() => {
                 closeOnClick
                 onClick={() => {
                   clearPicked();
-                  void environment.toggleProjectScope(null).then(searchAgain);
+                  void dispatch(toggleProjectScope, environment, null).then(searchAgain);
                 }}
               >
                 All projects
@@ -510,7 +551,7 @@ export const Sidebar = Shell.provider(() => {
                   projects(),
                   projectSort(),
                   preferences().ProjectOrder,
-                  shell.sidebarThreads(),
+                  shellSidebarThreads(),
                 )}
               >
                 {(project) => (
@@ -518,7 +559,7 @@ export const Sidebar = Shell.provider(() => {
                     checked={scope().has(project.id)}
                     onClick={() => {
                       clearPicked();
-                      void environment.toggleProjectScope(project.id).then(searchAgain);
+                      void dispatch(toggleProjectScope, environment, project.id).then(searchAgain);
                     }}
                   >
                     {project.title}
@@ -534,7 +575,7 @@ export const Sidebar = Shell.provider(() => {
               <MenuCheckboxItem
                 checked={grouped()}
                 onCheckedChange={(checked) =>
-                  void environment.setPreferences({ GroupByProject: checked })
+                  void dispatch(setPreferences, environment, { GroupByProject: checked })
                 }
               >
                 Group by project
@@ -547,7 +588,7 @@ export const Sidebar = Shell.provider(() => {
                     value={projectSort()}
                     onValueChange={(value) => {
                       if (isProjectSort(value))
-                        void environment.writeSetting({
+                        void dispatch(writeSetting, environment, {
                           Store: "client",
                           Patch: { sidebarProjectSortOrder: value },
                         });
@@ -567,7 +608,9 @@ export const Sidebar = Shell.provider(() => {
                     {(project) => (
                       <MenuItem
                         closeOnClick={false}
-                        onClick={() => void environment.setProjectHidden(project.id, false)}
+                        onClick={() =>
+                          void dispatch(setProjectHidden, environment, project.id, false)
+                        }
                       >
                         <Eye />
                         <MenuItemLabel>{project.title}</MenuItemLabel>
@@ -657,7 +700,7 @@ export const Sidebar = Shell.provider(() => {
                         <SidebarHeaderButton
                           aria-label="New thread"
                           data-tip={withShortcut("New thread", navigation.shortcut("chat.new"))}
-                          onClick={() => environment.newThread(projectId())}
+                          onClick={() => dispatch(newThread, environment, projectId())}
                         >
                           <SquarePen />
                         </SidebarHeaderButton>
@@ -745,11 +788,11 @@ export const Sidebar = Shell.provider(() => {
                                 role="presentation"
                               >
                                 <ProjectBadge
-                                  project={shell.state.Projects[projectId()]}
+                                  project={shellState().Projects[projectId()]}
                                   size={12}
                                 />
                                 <span class="truncate">
-                                  {shell.state.Projects[projectId()]?.title ?? "Unknown project"}
+                                  {shellState().Projects[projectId()]?.title ?? "Unknown project"}
                                 </span>
                                 <span class={COUNT}>{group.Results.length}</span>
                               </li>
@@ -772,7 +815,7 @@ export const Sidebar = Shell.provider(() => {
               fallback={
                 <Show when={!searching()}>
                   <p class="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
-                    {!shell.shellSynchronized()
+                    {!shellShellSynchronized()
                       ? "Loading threads…"
                       : scope().size > 0
                         ? "No threads in these projects yet"
@@ -818,13 +861,13 @@ export const Sidebar = Shell.provider(() => {
                                   setProjectMenu({ Id: projectId, X: x, Y: y }),
                                 )
                               }
-                              onToggle={() => void environment.toggleFolder(projectId)}
+                              onToggle={() => void dispatch(toggleFolder, environment, projectId)}
                               onMenu={(x, y) => setProjectMenu({ Id: projectId, X: x, Y: y })}
                               onRenamed={(title) => {
                                 setRenamingProject(null);
                                 const trimmed = title?.trim();
                                 if (trimmed && trimmed !== folder().Project?.title) {
-                                  environment.projectCommand(projectId, {
+                                  dispatch(projectCommand, environment, projectId, {
                                     Kind: "rename",
                                     Title: trimmed,
                                   });
@@ -865,7 +908,7 @@ export const Sidebar = Shell.provider(() => {
                     label="Working"
                     count={sections().Working.length}
                     open={shelves().WorkingOpen}
-                    onToggle={() => void environment.toggleShelf("Working")}
+                    onToggle={() => void dispatch(toggleShelf, environment, "Working")}
                   />
                   <For each={shelf(sections().Working, shelves().WorkingOpen)}>
                     {(thread) => card(thread, "active")}
@@ -876,7 +919,7 @@ export const Sidebar = Shell.provider(() => {
                     label="Snoozed"
                     count={sections().Snoozed.length}
                     open={shelves().SnoozedOpen}
-                    onToggle={() => void environment.toggleShelf("Snoozed")}
+                    onToggle={() => void dispatch(toggleShelf, environment, "Snoozed")}
                   />
                   <For each={shelf(sections().Snoozed, shelves().SnoozedOpen)}>
                     {(thread) => card(thread, "snoozed")}
@@ -887,7 +930,7 @@ export const Sidebar = Shell.provider(() => {
                     label="Settled"
                     count={sections().Settled.length}
                     open={shelves().SettledOpen}
-                    onToggle={() => void environment.toggleShelf("Settled")}
+                    onToggle={() => void dispatch(toggleShelf, environment, "Settled")}
                   />
                   <For
                     each={shelf(sections().Settled, shelves().SettledOpen, shelves().SettledShown)}
@@ -903,7 +946,7 @@ export const Sidebar = Shell.provider(() => {
                       <button
                         type="button"
                         class="cursor-pointer border-0 bg-transparent px-2.5 py-1 text-[12px] text-sidebar-muted-foreground hover:text-sidebar-foreground"
-                        onClick={() => void environment.showMoreSettled()}
+                        onClick={() => void dispatch(showMoreSettled, environment)}
                       >
                         Show more
                       </button>
@@ -917,7 +960,7 @@ export const Sidebar = Shell.provider(() => {
         <Presence when={menuThread() === undefined ? undefined : menu()} keyed>
           {(held) => {
             const at = held();
-            const thread = untrack(() => shell.state.Threads[at.Id]!);
+            const thread = untrack(() => shellState().Threads[at.Id]!);
             return (
               <ThreadMenu
                 thread={thread}
@@ -952,7 +995,7 @@ export const Sidebar = Shell.provider(() => {
               <CustomSnoozeDialog
                 onSnooze={(until) => {
                   for (const id of held().Ids)
-                    void environment.threadCommand(id, { Kind: "snooze", Until: until });
+                    void dispatch(threadCommand, environment, id, { Kind: "snooze", Until: until });
                   if (held().Bulk) clearPicked();
                 }}
                 onClose={() => setCustomSnooze(null)}
@@ -963,7 +1006,7 @@ export const Sidebar = Shell.provider(() => {
         <Presence when={menuProject() === undefined ? undefined : projectMenu()} keyed>
           {(held) => {
             const at = held();
-            const project = untrack(() => shell.state.Projects[at.Id]!);
+            const project = untrack(() => shellState().Projects[at.Id]!);
             return (
               <ProjectMenu
                 project={project}
@@ -971,13 +1014,13 @@ export const Sidebar = Shell.provider(() => {
                 y={at.Y}
                 onRename={() => setRenamingProject(project.id)}
                 onRemove={() => setRemovingProject(project.id)}
-                onHide={() => void environment.setProjectHidden(project.id, true)}
+                onHide={() => void dispatch(setProjectHidden, environment, project.id, true)}
                 onClose={() => setProjectMenu(null)}
               />
             );
           }}
         </Presence>
-        <Presence when={shell.state.Projects[removingProject() ?? ""]} keyed>
+        <Presence when={shellState().Projects[removingProject() ?? ""]} keyed>
           {(project) => (
             <Portal>
               <RemoveProjectDialog project={project()} onClose={() => setRemovingProject(null)} />
@@ -994,13 +1037,13 @@ export const Sidebar = Shell.provider(() => {
                   title={
                     bulk && (kind === "delete" || threadIds.length > 1)
                       ? threadIds.length
-                      : (shell.state.Threads[threadIds[0]!]?.title ?? "this thread")
+                      : (shellState().Threads[threadIds[0]!]?.title ?? "this thread")
                   }
                   onConfirm={() => {
                     if (bulk) clearPicked();
                     for (const threadId of threadIds) {
-                      if (kind === "archive") void environment.archiveThread(threadId);
-                      else void environment.threadCommand(threadId, { Kind: kind });
+                      if (kind === "archive") void dispatch(archiveThread, environment, threadId);
+                      else void dispatch(threadCommand, environment, threadId, { Kind: kind });
                     }
                   }}
                   onClose={() => setConfirming(null)}
@@ -1032,4 +1075,11 @@ export const Sidebar = Shell.provider(() => {
       </div>
     </nav>
   );
-});
+};
+export const Sidebar = (props: { state: IShell }) => {
+  return (
+    <Shell value={props.state}>
+      <SidebarBody />
+    </Shell>
+  );
+};

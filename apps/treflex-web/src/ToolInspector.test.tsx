@@ -3,10 +3,9 @@ import { createSignal, Errored, flush, For } from "solid-js";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { IWireTurnItem } from "./Infrastructure/wire";
+import { featureTree } from "./testing/featureTree";
 import { ToolInspector } from "./ToolInspector";
 
-vi.mock("./Environment", () => ({ default: { use: () => ({ colorScheme: () => "dark" }) } }));
-vi.mock("./ThreadSession", () => ({ default: {} }));
 vi.mock("./Markdown", () => ({ ViewedImage: () => null }));
 vi.mock("./workspaceRoot", () => ({ useWorkspaceRoot: () => () => undefined }));
 vi.mock("./codeHighlight", () => ({
@@ -49,25 +48,28 @@ describe("ToolInspector", () => {
     ]);
     const onError = vi.fn();
     using logged = vi.spyOn(console, "error");
+    const { Features } = featureTree();
     const host = document.createElement("div");
     const dispose = render(
       () => (
-        <Errored fallback="crashed">
-          <p>header</p>
-          <For each={items()} keyed={false}>
-            {(item) => (
-              <section>
-                <ToolInspector
-                  id="row"
-                  item={item()}
-                  detail={undefined}
-                  liveOutput={false}
-                  label=""
-                />
-              </section>
-            )}
-          </For>
-        </Errored>
+        <Features>
+          <Errored fallback="crashed">
+            <p>header</p>
+            <For each={items()} keyed={false}>
+              {(item) => (
+                <section>
+                  <ToolInspector
+                    id="row"
+                    item={item()}
+                    detail={undefined}
+                    liveOutput={false}
+                    label=""
+                  />
+                </section>
+              )}
+            </For>
+          </Errored>
+        </Features>
       ),
       host,
       undefined,
@@ -95,16 +97,19 @@ describe("ToolInspector", () => {
   });
 
   const inspect = (item: Record<string, unknown>, label = "") => {
+    const { Features } = featureTree();
     const host = document.createElement("div");
     const dispose = render(
       () => (
-        <ToolInspector
-          id="row"
-          item={item as unknown as IWireTurnItem}
-          detail={undefined}
-          liveOutput={false}
-          label={label}
-        />
+        <Features>
+          <ToolInspector
+            id="row"
+            item={item as unknown as IWireTurnItem}
+            detail={undefined}
+            liveOutput={false}
+            label={label}
+          />
+        </Features>
       ),
       host,
     );

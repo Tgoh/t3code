@@ -1,6 +1,6 @@
 import type { IndirectUploadRoute } from "@t3tools/client-runtime/connection";
 import type { SessionGrantInput } from "@t3tools/contracts";
-import { defineEffect, type IEffect } from "treflex";
+import { defineEffect, type Effect } from "treflex";
 
 export interface IEnvironmentInfo {
   Authenticated: boolean;
@@ -15,8 +15,8 @@ export interface IEnvironmentInfo {
   Session: SessionGrantInput;
 }
 
-interface IEnvironmentInfoEffect extends IEffect {
-  Type: "environmentInfo";
+interface IEnvironmentInfoEffect extends Effect {
+  $Type: "environmentInfo";
 }
 
 export const environmentInfo = defineEffect<IEnvironmentInfoEffect, IEnvironmentInfo>(

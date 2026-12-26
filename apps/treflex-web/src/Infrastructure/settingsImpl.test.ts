@@ -41,7 +41,7 @@ function stubStorage(entries: Record<string, string>) {
 }
 
 const read = () =>
-  storedClientSettingsImpl.fn({ Type: "storedClientSettings" }) as IWireClientSettings;
+  storedClientSettingsImpl.fn({ $Type: "storedClientSettings" }) as IWireClientSettings;
 
 describe("client settings in localStorage", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -62,7 +62,7 @@ describe("client settings in localStorage", () => {
     const loaded = read();
     expect(loaded).toMatchObject({ chatWidth: "wide", followUpBehavior: "steer" });
 
-    storeClientSettingsImpl.fn({ Type: "storeClientSettings", Settings: loaded });
+    storeClientSettingsImpl.fn({ $Type: "storeClientSettings", Settings: loaded });
     expect(held.get(KEY)).toBe(saved);
   });
 
@@ -109,12 +109,12 @@ describe("refreshing usage limits", () => {
   it("asks only for limits, read afresh when the person refreshed", async () => {
     requested.length = 0;
     await refreshProvidersImpl.fn({
-      Type: "refreshProviders",
+      $Type: "refreshProviders",
       EnvironmentId: "e",
       Automatic: false,
     });
     await refreshProvidersImpl.fn({
-      Type: "refreshProviders",
+      $Type: "refreshProviders",
       EnvironmentId: "f",
       Automatic: true,
     });

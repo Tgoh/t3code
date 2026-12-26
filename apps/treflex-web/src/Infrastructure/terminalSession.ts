@@ -19,7 +19,7 @@ import {
 } from "@t3tools/terminal-ghostty/links";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
-import type { IResourceImplementation } from "treflex";
+import type { ResourceImplementation } from "treflex";
 
 import type { IColorScheme } from "../colorScheme";
 import { errorText } from "../errorText";
@@ -48,9 +48,9 @@ export interface ITerminalView {
 }
 
 declare module "treflex" {
-  interface IResourceTypeRegistry {
+  interface ResourceTypeRegistry {
     terminalSession: {
-      Params: {
+      params: {
         EnvironmentId: string;
         ThreadId: string;
         TerminalId: string;
@@ -58,9 +58,9 @@ declare module "treflex" {
         WorktreePath: string | null;
         ProjectRoot: string;
       };
-      Message: { Status: ITerminalStatus; Error: string | null };
-      Methods: { setScheme(scheme: IColorScheme): void };
-      Value: ITerminalView;
+      message: { Status: ITerminalStatus; Error: string | null };
+      methods: { setScheme(scheme: IColorScheme): void };
+      value: ITerminalView;
     };
   }
 }
@@ -135,7 +135,7 @@ function terminalTheme(scheme: IColorScheme) {
   return theme;
 }
 
-export const terminalSession: IResourceImplementation<"terminalSession"> = async (params, r) => {
+export const terminalSession: ResourceImplementation<"terminalSession"> = async (params, r) => {
   // Methods register only before the first await, so a scheme that arrives while xterm loads waits here.
   let scheme: IColorScheme = "light";
   let applyScheme = () => {};

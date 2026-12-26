@@ -1,5 +1,5 @@
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
-import { useInFlight } from "treflex-solid";
+import { useInFlight, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 import type { JSX } from "@solidjs/web";
 import {
   type Accessor,
@@ -25,9 +25,16 @@ import {
 import { isAlternate, MOD_LABEL } from "./Composer";
 import Environment from "./Environment";
 import { ChevronUp, CornerUpRight, PenLine, Square, SquareCheck, X } from "./icons";
-import OpenThread, { isRowVisible, runMessage, timelineItem } from "./OpenThread";
+import OpenThread, {
+  isRowVisible,
+  runMessage,
+  timelineItem,
+  latestRun,
+  queuedRunIds,
+  timelineIds,
+} from "./OpenThread";
 import { workingStartedAt } from "./Shell";
-import ThreadSession, { queueAction } from "./ThreadSession";
+import ThreadSession, { queueAction, followUpBehavior, queueWorkflow } from "./ThreadSession";
 import { QueuedMessage } from "./TimelineRows";
 import { Button } from "./ui/Button";
 import { PopoverPopup } from "./ui/Popover";
@@ -52,32 +59,38 @@ function workingTimer(since: string, now: number): string {
 
 /** How long the thread's turn has worked, ticking each second while mounted. */
 export function useWorkingTimer(): Accessor<string | null> {
-  const thread = OpenThread.use();
-  const environment = Environment.use();
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
   const now = useTick(() => true);
   return () => {
-    const row = environment.state.Replica.Shell.Threads[thread.state.ThreadId];
+    const row = environmentState().Replica.Shell.Threads[threadState().ThreadId];
     const since = row === undefined ? null : workingStartedAt(row);
     return since === null ? null : workingTimer(since, now());
   };
 }
 
 function useActivity(): Accessor<string | null> {
-  const thread = OpenThread.use();
-  const environment = Environment.use();
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
+  const threadTimelineIds = useSelect(timelineIds, thread);
+  const threadLatestRun = useSelect(latestRun, thread);
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
   const workspaceRoot = useWorkspaceRoot();
   return createMemo(() => {
-    const ids = thread.timelineIds();
+    const ids = threadTimelineIds();
     return currentActivity({
       Count: ids.length,
       ItemAt: (index) => {
         const id = ids[index]!;
-        return isRowVisible(thread.state, id) ? timelineItem(thread.state, id) : undefined;
+        return isRowVisible(threadState(), id) ? timelineItem(threadState(), id) : undefined;
       },
-      RunId: thread.latestRun()?.id,
-      Subagents: thread.state.Subagents,
+      RunId: threadLatestRun()?.id,
+      Subagents: threadState().Subagents,
       WorkspaceRoot: workspaceRoot(),
-      WindowsHost: environment.state.Replica.Config?.environment.platform.os === "windows",
+      WindowsHost: environmentState().Replica.Config?.environment.platform.os === "windows",
     });
   });
 }
@@ -99,20 +112,23 @@ export interface IChecklist {
 
 /** The running turn's to-do list, or null before it has one and once the turn ends. */
 export function useChecklist(running: Accessor<boolean>): Accessor<IChecklist | null> {
-  const thread = OpenThread.use();
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
+  const threadLatestRun = useSelect(latestRun, thread);
+  const threadTimelineIds = useSelect(timelineIds, thread);
   return createMemo(() => {
-    const run = thread.latestRun();
+    const run = threadLatestRun();
     if (!running() || run === null) return null;
-    const ids = thread.timelineIds();
+    const ids = threadTimelineIds();
     function* newestFirst() {
       for (let index = ids.length - 1; index >= 0; index -= 1)
-        yield timelineItem(thread.state, ids[index]!);
+        yield timelineItem(threadState(), ids[index]!);
     }
-    const runOrdinal = (runId: string) => thread.state.Runs[runId]?.ordinal;
+    const runOrdinal = (runId: string) => threadState().Runs[runId]?.ordinal;
     const current = currentTodoSteps(newestFirst(), run, runOrdinal);
     if (current === null) return null;
     const earlier = earlierCompletedSteps(
-      Object.values(thread.state.Plans).flatMap((plan) =>
+      Object.values(threadState().Plans).flatMap((plan) =>
         plan.kind === "todo_list" &&
         plan.runId !== null &&
         (runOrdinal(plan.runId) ?? Infinity) < run.ordinal
@@ -259,21 +275,31 @@ function Checklist(props: { checklist: IChecklist }) {
 
 // Follows QueuedMessage's actions in apps/web/src/components/chat/QueuedRunsControl.tsx.
 function QueuedRow(props: { runId: string }) {
-  const thread = OpenThread.use();
-  const session = ThreadSession.use();
-  const queueing = useInFlight(queueAction, () => session.state);
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
+  const session = useProvider(ThreadSession);
+  const dispatch = useDispatch();
+  const sessionState = useEntity(session);
+  const sessionQueueWorkflow = useSelect(queueWorkflow, session);
+  const sessionFollowUpBehavior = useSelect(followUpBehavior, session);
+  const queueing = useInFlight(queueAction, () => sessionState());
   const [editing, setEditing] = createSignal<string | null>(null);
   const [editor, setEditor] = createSignal<HTMLTextAreaElement>();
-  const message = () => runMessage(thread.state, props.runId);
+  const message = () => runMessage(threadState(), props.runId);
   const editable = () => message()?.context?.guest === undefined;
-  const workflow = () => session.queueWorkflow();
+  const workflow = () => sessionQueueWorkflow();
   const canSendNow = () =>
     workflow().CanSendNow ||
     (workflow().CanSteer && !workflow().SteerBlocked.includes(props.runId));
   const save = (alternate: boolean) => {
     const text = editing() ?? "";
     if (text.trim() === "") return;
-    session.queueAction({ Kind: "edit", RunId: props.runId, Text: text, Alternate: alternate });
+    dispatch(queueAction, session, {
+      Kind: "edit",
+      RunId: props.runId,
+      Text: text,
+      Alternate: alternate,
+    });
     setEditing(null);
   };
   return (
@@ -304,7 +330,7 @@ function QueuedRow(props: { runId: string }) {
               size="xs"
               disabled={queueing()}
               data-tip={
-                workflow().CanSteer && session.followUpBehavior() === "queue"
+                workflow().CanSteer && sessionFollowUpBehavior() === "queue"
                   ? `${MOD_LABEL}-click or ${MOD_LABEL}+Enter to save and steer`
                   : undefined
               }
@@ -323,7 +349,7 @@ function QueuedRow(props: { runId: string }) {
             aria-label="Send now"
             data-tip="Send now"
             disabled={queueing() || !canSendNow()}
-            onClick={() => session.queueAction({ Kind: "sendNow", RunId: props.runId })}
+            onClick={() => dispatch(queueAction, session, { Kind: "sendNow", RunId: props.runId })}
           >
             <CornerUpRight />
           </Button>
@@ -348,7 +374,7 @@ function QueuedRow(props: { runId: string }) {
             aria-label="Remove queued message"
             data-tip="Remove"
             disabled={queueing()}
-            onClick={() => session.queueAction({ Kind: "cancel", RunId: props.runId })}
+            onClick={() => dispatch(queueAction, session, { Kind: "cancel", RunId: props.runId })}
           >
             <X />
           </Button>
@@ -363,9 +389,12 @@ function QueuedPopover(props: {
   toggle: HTMLButtonElement;
   onClose: () => void;
 }) {
-  const thread = OpenThread.use();
-  const session = ThreadSession.use();
-  const queueing = useInFlight(queueAction, () => session.state);
+  const thread = useProvider(OpenThread);
+  const threadQueuedRunIds = useSelect(queuedRunIds, thread);
+  const session = useProvider(ThreadSession);
+  const dispatch = useDispatch();
+  const sessionState = useEntity(session);
+  const queueing = useInFlight(queueAction, () => sessionState());
   onCleanup(untrack(() => props.onClose));
   return (
     <StatusPopover label="Queued messages" toggle={props.toggle} onClose={props.onClose}>
@@ -376,13 +405,13 @@ function QueuedPopover(props: {
             size="xs"
             variant="ghost-muted"
             disabled={queueing()}
-            onClick={() => session.queueAction({ Kind: "resume" })}
+            onClick={() => dispatch(queueAction, session, { Kind: "resume" })}
           >
             Resume
           </Button>
         </Show>
       </div>
-      <For each={thread.queuedRunIds()}>{(runId) => <QueuedRow runId={runId} />}</For>
+      <For each={threadQueuedRunIds()}>{(runId) => <QueuedRow runId={runId} />}</For>
     </StatusPopover>
   );
 }
@@ -396,10 +425,11 @@ export function TurnStatus(props: {
   state: "running" | "waiting" | null;
   checklist: IChecklist | null;
 }) {
-  const thread = OpenThread.use();
+  const thread = useProvider(OpenThread);
+  const threadQueuedRunIds = useSelect(queuedRunIds, thread);
   const [open, setOpen] = createSignal(false);
   const [toggle, setToggle] = createSignal<HTMLButtonElement>();
-  const queued = () => thread.queuedRunIds().length;
+  const queued = () => threadQueuedRunIds().length;
   return (
     <div
       class="group/status absolute right-(--gutter) bottom-full left-(--gutter) flex h-(--turn-status-height) items-center gap-1 rounded-lg bg-[color-mix(in_srgb,var(--background)_var(--glass-opacity),transparent)] px-3.5 text-[13px] text-muted-foreground tabular-nums backdrop-blur-(--glass-blur) backdrop-saturate-(--glass-saturation) data-checklist:items-start data-checklist:py-1 data-idle:invisible"

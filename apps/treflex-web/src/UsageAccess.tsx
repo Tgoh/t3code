@@ -1,6 +1,6 @@
 import { usageAccessReadsLabel } from "@t3tools/client-runtime/state/usage-access";
 import { PROVIDER_DISPLAY_NAMES, type UsageAccessRequest } from "@t3tools/contracts";
-import { useInFlight } from "treflex-solid";
+import { useInFlight, useDispatch, useEntity, useProvider } from "treflex-solid";
 import { createSignal, For } from "solid-js";
 
 import { ProviderIcon } from "./brand";
@@ -15,11 +15,13 @@ const GROUP =
 
 /** Follows UsageAccessQuestion in apps/web/src/components/usage/UsageAccessDialog.tsx. */
 export function UsageAccessQuestion(props: { requests: readonly UsageAccessRequest[] }) {
-  const environment = Environment.use();
-  const saving = useInFlight(answerUsageAccess, () => environment.state);
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
+  const saving = useInFlight(answerUsageAccess, () => environmentState());
   const [declined, setDeclined] = createSignal<ReadonlySet<string>>(new Set());
   const label = (request: UsageAccessRequest) =>
-    environment.state.Replica.Config?.providers.find(
+    environmentState().Replica.Config?.providers.find(
       (provider) => provider.instanceId === request.instanceId,
     )?.displayName ??
     PROVIDER_DISPLAY_NAMES[request.driver as keyof typeof PROVIDER_DISPLAY_NAMES] ??
@@ -32,7 +34,9 @@ export function UsageAccessQuestion(props: { requests: readonly UsageAccessReque
       return next;
     });
   const answer = (allowSelected: boolean) =>
-    void environment.answerUsageAccess(
+    void dispatch(
+      answerUsageAccess,
+      environment,
       props.requests.map((request) => ({
         InstanceId: request.instanceId,
         Driver: request.driver,

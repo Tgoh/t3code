@@ -14,7 +14,7 @@ import {
   useContext,
 } from "solid-js";
 import { Dynamic, type JSX } from "@solidjs/web";
-import { useComponentState, useDispatch } from "treflex-solid";
+import { useDispatch, useProvider, useEntity, useSelect, createProvider } from "treflex-solid";
 
 import { ProjectBadge } from "./brand";
 import {
@@ -71,7 +71,7 @@ import {
 import { assistantHtml, blockTokens, containsHtml, createMarkdownLexer } from "./markdownTokens";
 import OpenThread from "./OpenThread";
 import { EXTERNAL_LINK, sanitizeHtml, THREAD_LINK, THREAD_LINK_UNAVAILABLE } from "./sanitize";
-import ThreadSession, { codeWrapped, openFile } from "./ThreadSession";
+import ThreadSession, { codeWrapped, openFile, toggleCodeWrap } from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { Caught } from "./ui/Caught";
 import { MenuItem, MenuItemLabel, MenuPopup } from "./ui/Menu";
@@ -88,6 +88,9 @@ import {
   threadLinkTarget,
 } from "./userMessage";
 import { useWorkspaceRoot } from "./workspaceRoot";
+import { colorScheme } from "./Preferences";
+import { editors, openInEditor, openInFileManager, openMode, openThreadLink } from "./Environment";
+import { wordWrap } from "./Settings";
 
 interface ITokenProps {
   token: Token;
@@ -176,26 +179,30 @@ function FileChip(props: {
   /** A link's own descriptive text, which then is the link in place of the chip. */
   label?: JSX.Element;
 }) {
-  const environment = Environment.use();
-  const thread = OpenThread.use();
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const environmentOpenMode = useSelect(openMode, environment);
+  const environmentEditors = useSelect(editors, environment);
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
   const files = useContext(FileLinkContext);
   const dispatch = useDispatch();
   const media = createMemo(
-    () => mediaLinkTarget(props.link, files.cwd(), thread.state.Thread?.id),
+    () => mediaLinkTarget(props.link, files.cwd(), threadState().Thread?.id),
     { equals: sameTarget },
   );
-  const onHost = () => environment.openMode() === "local-exec";
+  const onHost = () => environmentOpenMode() === "local-exec";
   const panelPath = () => chipPanelPath(props.link, files.cwd(), media() !== null);
   const [viewing, setViewing] = createSignal<IMediaTarget | null>(null);
   const [menu, setMenu] = createSignal<{ X: number; Y: number } | null>(null);
   const label = () => chipLabel(props.link, files.suffixes());
   const openEditor = () =>
-    void environment.openInEditor(props.link.TargetPath, files.cwd() ?? null);
+    void dispatch(openInEditor, environment, props.link.TargetPath, files.cwd() ?? null);
   // A side pane's file opens in the panel it sits in, which is the selected thread's.
   const openInPanel = (path: string) => {
-    const selected = environment.state.Local.SelectedThreadId;
+    const selected = environmentState().Local.SelectedThreadId;
     const session =
-      selected === null ? undefined : environment.state.Local.ThreadSessions[selected];
+      selected === null ? undefined : environmentState().Local.ThreadSessions[selected];
     if (session !== undefined) void dispatch(openFile, session.$Id, path, props.link.Line ?? null);
   };
   const menuItems = () =>
@@ -203,8 +210,8 @@ function FileChip(props: {
       Link: props.link,
       Cwd: files.cwd(),
       Media: media() !== null,
-      EditorLabel: onHost() ? openInEditorLabel(environment.editors()) : null,
-      RevealLabel: onHost() ? revealLabel(environment.state.Replica.Config) : null,
+      EditorLabel: onHost() ? openInEditorLabel(environmentEditors()) : null,
+      RevealLabel: onHost() ? revealLabel(environmentState().Replica.Config) : null,
     });
   const runMenuItem = (item: IFileChipMenuItem) => {
     setMenu(null);
@@ -224,7 +231,7 @@ function FileChip(props: {
       });
     } else if (item.Id === "preview-media") setViewing(media());
     else if (item.Id === "open") openEditor();
-    else void environment.openInFileManager(props.link.FilePath, true);
+    else void dispatch(openInFileManager, environment, props.link.FilePath, true);
   };
   const showMenu = (event: MouseEvent) => {
     event.preventDefault();
@@ -399,12 +406,15 @@ function BrToken() {
 const MessageContext = createContext<ISentMessage | null>(null);
 
 function useThreadTitle(): IThreadTitle {
-  const environment = Environment.use();
-  return (threadId) => environment.state.Replica.Shell.Threads[threadId]?.title;
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  return (threadId) => environmentState().Replica.Shell.Threads[threadId]?.title;
 }
 
 function ThreadChip(props: { target: ILinkTarget }) {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
   return (
     <Show
       when={"Ref" in props.target && props.target.Openable ? props.target : null}
@@ -420,7 +430,7 @@ function ThreadChip(props: { target: ILinkTarget }) {
     >
       {(target) => {
         const project = () => {
-          const shell = environment.state.Replica.Shell;
+          const shell = environmentState().Replica.Shell;
           const projectId = shell.Threads[target().Ref.threadId]?.projectId;
           return projectId === undefined ? undefined : shell.Projects[projectId];
         };
@@ -430,7 +440,7 @@ function ThreadChip(props: { target: ILinkTarget }) {
             class={`${THREAD_LINK} group/link`}
             aria-label={`Thread, ${target().Title}`}
             data-tip="Open thread"
-            onClick={() => environment.openThreadLink(target().Ref.threadId)}
+            onClick={() => dispatch(openThreadLink, environment, target().Ref.threadId)}
           >
             <Show when={project()} fallback={<MessagesSquare />}>
               {(held) => <ProjectBadge project={held()} />}
@@ -447,14 +457,15 @@ function ThreadChip(props: { target: ILinkTarget }) {
 
 function LinkToken(props: ITokenProps) {
   const link = () => of<Tokens.Link>(props);
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
   const message = useContext(MessageContext);
   const title = useThreadTitle();
   const thread = createMemo((): ILinkTarget | null => {
     const { href, text } = link();
     // An autolink's text is its own URL, which is no label.
     const label = text.trim() && parseThreadLinkHref(text, appOrigins()) === null ? text : null;
-    const environmentId = environment.state.EnvironmentId;
+    const environmentId = environmentState().EnvironmentId;
     return (
       contextThreadTarget(href, message, environmentId, title) ??
       threadLinkTarget(href, label, environmentId, title)
@@ -552,21 +563,26 @@ function ImageUnavailable(props: { alt: string; kind?: IMediaKind }) {
 }
 
 export function useMediaUrl(resource: AssetResource) {
-  const environment = Environment.use();
-  const local = useComponentState<IMediaUrl>(() => ({ ...EMPTY_MEDIA_URL }));
-  const load = () => local.dispatch(loadMediaUrl, environment.state.EnvironmentId, resource);
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const local = useProvider(MediaUrlProvider, () => ({ ...EMPTY_MEDIA_URL }));
+  const dispatch = useDispatch();
+  const localState = useEntity(local);
+  const load = () => dispatch(loadMediaUrl, local, environmentState().EnvironmentId, resource);
   onSettled(() => {
     void load();
   });
   return {
     get state() {
-      return local.state;
+      return localState();
     },
     reload: load,
-    retry: () => local.dispatch(retryMediaUrl, environment.state.EnvironmentId, resource),
-    failed: () => void local.dispatch(mediaFailed, environment.state.EnvironmentId, resource),
+    retry: () => dispatch(retryMediaUrl, local, environmentState().EnvironmentId, resource),
+    failed: () => void dispatch(mediaFailed, local, environmentState().EnvironmentId, resource),
   };
 }
+
+const MediaUrlProvider = createProvider<IMediaUrl>("MediaUrl", { component: true });
 
 const MEDIA_PLACEHOLDER = `rounded-lg ${IMAGE_BORDER} bg-[color-mix(in_srgb,var(--muted)_60%,transparent)]`;
 
@@ -977,10 +993,11 @@ function ShownImage(props: {
 }
 
 function MarkdownImage(props: { token: Tokens.Image; standalone: boolean }) {
-  const thread = OpenThread.use();
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
   const files = useContext(FileLinkContext);
   const target = createMemo(
-    () => markdownImageTarget(props.token.href, files.baseDir(), thread.state.Thread?.id),
+    () => markdownImageTarget(props.token.href, files.baseDir(), threadState().Thread?.id),
     { equals: sameTarget },
   );
   return (
@@ -1201,27 +1218,31 @@ function CodeTitle(props: { fence: IFence }) {
 // Follows MarkdownCodeBlock and SuspenseShikiCodeBlock in
 // apps/web/src/components/chat/MarkdownCodeBlock.tsx, highlighting only settled blocks.
 function CodeToken(props: ITokenProps) {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const environmentWordWrap = useSelect(wordWrap, environment);
+  const environmentColorScheme = useSelect(colorScheme, environment);
   const code = () => of<Tokens.Code>(props);
   const fence = createMemo(() => fenceOf(code().lang), {
     equals: (a, b) => a.Language === b.Language && a.Title === b.Title,
   });
   const key = useContext(BlockPath);
-  const session = key === null ? null : ThreadSession.use();
+  const session = key === null ? null : useProvider(ThreadSession);
+  const sessionState = session === null ? null : useEntity(session);
+  const dispatch = useDispatch();
   const [unkeyedWrap, setUnkeyedWrap] = createSignal<boolean | null>(null);
   const wrapped = () =>
-    key === null || session === null
-      ? (unkeyedWrap() ?? environment.wordWrap())
-      : codeWrapped(session.state.CodeWrap, key, environment.wordWrap());
+    key === null || sessionState === null
+      ? (unkeyedWrap() ?? environmentWordWrap())
+      : codeWrapped(sessionState().CodeWrap, key, environmentWordWrap());
   const toggleWrap = () => {
     if (key === null || session === null) setUnkeyedWrap(!wrapped());
-    else void session.toggleCodeWrap(key, wrapped());
+    else void dispatch(toggleCodeWrap, session, key, wrapped());
   };
   const wrapLabel = () => (wrapped() ? "Disable line wrap" : "Wrap lines");
   const wanted = createMemo(
     () =>
       isSettled(code()) && !isPlainLanguage(fence().Language)
-        ? { Text: code().text, Language: fence().Language, Scheme: environment.colorScheme() }
+        ? { Text: code().text, Language: fence().Language, Scheme: environmentColorScheme() }
         : null,
     {
       equals: (a, b) =>
@@ -1337,14 +1358,16 @@ export function Markdown(props: {
   // A previewed file is no reply, so its `:::` lines stay.
   const lex = createMarkdownLexer(props.fromUser, { Questions: props.files === undefined });
   const lexed = createMemo(() => lex(props.text));
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
   const title = useThreadTitle();
   const workspaceRoot = useWorkspaceRoot();
   const cwd = () => (props.files === undefined ? workspaceRoot() : props.files.Cwd);
   const baseDir = () => (props.files === undefined ? workspaceRoot() : props.files.BaseDir);
   const host = createMemo(
     (): IFileLinkHost => {
-      const config = environment.state.Replica.Config;
+      const config = environmentState().Replica.Config;
       return {
         WindowsDrivePaths: config?.environment.capabilities.windowsDrivePaths,
         HomeDirectory: config?.homeDirectory,
@@ -1364,9 +1387,9 @@ export function Markdown(props: {
       .closest("[data-thread-href]")
       ?.getAttribute("data-thread-href");
     if (href == null) return;
-    const target = threadLinkTarget(href, null, environment.state.EnvironmentId, title);
+    const target = threadLinkTarget(href, null, environmentState().EnvironmentId, title);
     if (target !== null && "Ref" in target && target.Openable)
-      environment.openThreadLink(target.Ref.threadId);
+      dispatch(openThreadLink, environment, target.Ref.threadId);
   };
   return (
     <MessageContext value={untrack(() => props.message) ?? null}>

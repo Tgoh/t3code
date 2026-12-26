@@ -1,20 +1,20 @@
 import type { GitStackedAction } from "@t3tools/contracts";
-import { defineEffect, type IEffect } from "treflex";
+import { defineEffect, type Effect } from "treflex";
 
-interface IInCheckout extends IEffect {
+interface IInCheckout extends Effect {
   EnvironmentId: string;
   Cwd: string;
 }
 
 interface IOpenWithEditorEffect extends IInCheckout {
-  Type: "openWithEditor";
+  $Type: "openWithEditor";
   Editor: string;
 }
 
 export const openWithEditorEffect = defineEffect<IOpenWithEditorEffect, void>("openWithEditor");
 
 interface IRefreshVcsStatusEffect extends IInCheckout {
-  Type: "refreshVcsStatus";
+  $Type: "refreshVcsStatus";
 }
 
 export const refreshVcsStatusEffect = defineEffect<IRefreshVcsStatusEffect, void>(
@@ -30,14 +30,14 @@ export interface IBranchRef {
 }
 
 interface IListBranchesEffect extends IInCheckout {
-  Type: "listBranches";
+  $Type: "listBranches";
   Query: string;
 }
 
 export const listBranchesEffect = defineEffect<IListBranchesEffect, IBranchRef[]>("listBranches");
 
 interface ISwitchBranchEffect extends IInCheckout {
-  Type: "switchBranch";
+  $Type: "switchBranch";
   RefName: string;
   Create: boolean;
 }
@@ -74,14 +74,14 @@ export interface IGitActionRequest {
   ThreadId: string;
 }
 
-interface IGitActionEffect extends IEffect, IGitActionRequest {
-  Type: "gitAction";
+interface IGitActionEffect extends Effect, IGitActionRequest {
+  $Type: "gitAction";
 }
 
 export const gitActionEffect = defineEffect<IGitActionEffect, IGitActionResult>("gitAction");
 
 interface IPullEffect extends IInCheckout {
-  Type: "pull";
+  $Type: "pull";
 }
 
 export const pullEffect = defineEffect<
@@ -97,7 +97,7 @@ export interface IBranchDiff {
 }
 
 interface IBranchDiffEffect extends IInCheckout {
-  Type: "branchDiff";
+  $Type: "branchDiff";
   /** The branch's changes against its base, or what isn't committed yet. */
   Source: "branch-range" | "working-tree";
   IgnoreWhitespace: boolean;
@@ -106,7 +106,7 @@ interface IBranchDiffEffect extends IInCheckout {
 export const branchDiffEffect = defineEffect<IBranchDiffEffect, IBranchDiff>("branchDiff");
 
 interface IRunScriptEffect extends IInCheckout {
-  Type: "runScript";
+  $Type: "runScript";
   ThreadId: string;
   TerminalId: string;
   WorktreePath: string | null;

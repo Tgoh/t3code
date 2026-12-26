@@ -1,4 +1,4 @@
-import type { IRuntime } from "treflex";
+import type { Runtime } from "treflex";
 
 import type {
   IWireProjection,
@@ -9,13 +9,15 @@ import type {
 import type { IRoot } from "../Root";
 
 /**
- * The actions allowed to write under `Replica`, as README's state model lists them: the stream
- * receivers, the reads of server data, and opening, leaving and closing a thread, which the
- * selecting actions reach with `yield*`. `foldParsed` is a test's stand-in for a receiver's fold.
+ * The actions allowed to write under `Replica`, as README's state model lists them: the streams'
+ * actions, the reads of server data, and opening, leaving and closing a thread, which the
+ * selecting actions reach with `yield*`. `foldParsed` is a test's stand-in for a stream's fold.
  */
 export const REPLICA_WRITERS: ReadonlySet<string | null> = new Set([
+  "Server/Config",
+  "Shell/Stream",
+  "Thread/Stream",
   "EnvironmentReceiver",
-  "ShellReceiver",
   "ThreadReceiver",
   "loadEarlier",
   "lookUpLineageTitles",
@@ -39,21 +41,24 @@ export const REPLICA_WRITERS: ReadonlySet<string | null> = new Set([
 
 /** Reports each action whose step writes under an environment's `Replica`, once per step. */
 export function tapReplicaWriters(
-  runtime: IRuntime<IRoot>,
+  runtime: Runtime<IRoot>,
   report: (name: string | null) => void,
 ): void {
-  const actions = new Map<string, { Label: string | null; Path: string[] }>();
+  const actions = new Map<
+    string,
+    { name: string | null; label: string | null; path: readonly string[] }
+  >();
   runtime.on("record", (record) => {
-    if (record.Kind === "action:start") actions.set(record.ActionId, record);
-    if (record.Kind !== "step" || record.Root !== "AppState") return;
-    const changes = record.Changes.filter((change) => change.Path[0] !== "TransientState");
+    if (record.kind === "action:start") actions.set(record.actionId, record);
+    if (record.kind !== "step" || record.root !== "appState") return;
+    const changes = record.changes.filter((change) => change.path[0] !== "transientState");
     if (changes.length === 0) return;
-    const action = actions.get(record.ActionId);
-    const replicas = new Set(runtime.state.Environments.map((held) => held.Replica.$Id));
+    const action = actions.get(record.actionId);
+    const replicas = new Set<string>(runtime.state.Environments.map((held) => held.Replica.$Id));
     const onReplica =
-      action?.Path.some((id) => replicas.has(id)) === true ||
-      changes.some((change) => change.Path.includes("Replica"));
-    if (onReplica) report(action?.Label ?? null);
+      action?.path.some((id) => replicas.has(id)) === true ||
+      changes.some((change) => change.path.includes("Replica"));
+    if (onReplica) report(action?.name ?? action?.label ?? null);
   });
 }
 

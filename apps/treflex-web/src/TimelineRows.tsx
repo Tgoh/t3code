@@ -12,8 +12,14 @@ import {
 import type { AssetResource } from "@t3tools/contracts";
 import { htmlRenderReferencesEqual } from "@t3tools/shared/htmlRender";
 import { mcpAppReferencesEqual } from "@t3tools/shared/mcpApp";
-import type { IAskId } from "treflex";
-import { useComponentState, useDispatch, useInFlight } from "treflex-solid";
+import {
+  useDispatch,
+  useInFlight,
+  useProvider,
+  useSelect,
+  createProvider,
+  useEntity,
+} from "treflex-solid";
 import { Dynamic } from "@solidjs/web";
 import { type Component, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
 
@@ -81,6 +87,7 @@ import OpenThread, {
   isRowVisible,
   runMessage,
   timelineItem,
+  turnRepositories,
 } from "./OpenThread";
 import { focusComposerAtEnd } from "./composerFocus";
 import { canForkItem } from "./rewind";
@@ -90,6 +97,15 @@ import ThreadSession, {
   forkFromRun,
   type IRewindChoice,
   openAttachment,
+  chooseRewind,
+  openDiff,
+  projectName,
+  revertTargets,
+  rewindConfirm,
+  threadWorking,
+  toggleChangedFilesExpanded,
+  toggleChangedFilesOpen,
+  toggleRowExpanded,
 } from "./ThreadSession";
 import { dayAwareTimestamp, fullTimestamp } from "./timestamps";
 import { Button, buttonVariants } from "./ui/Button";
@@ -123,6 +139,8 @@ import {
   workLogEntry,
 } from "./workLog";
 import { useWorkspaceRoot } from "./workspaceRoot";
+import { selectThread } from "./Environment";
+import { timestampFormat } from "./Settings";
 
 const WORK_TEXT = `${WORK_PRE} ml-7`;
 
@@ -180,10 +198,11 @@ function Body(props: {
 }
 
 export function MessageTime(props: { at: string; class?: string }) {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const environmentTimestampFormat = useSelect(timestampFormat, environment);
   return (
-    <span class={props.class} data-tip={fullTimestamp(props.at, environment.timestampFormat())}>
-      {dayAwareTimestamp(props.at, environment.timestampFormat())}
+    <span class={props.class} data-tip={fullTimestamp(props.at, environmentTimestampFormat())}>
+      {dayAwareTimestamp(props.at, environmentTimestampFormat())}
     </span>
   );
 }
@@ -276,26 +295,30 @@ function LoadedAttachment(props: {
   file: IWireAttachment;
   grouped: boolean;
 }) {
-  const local = useComponentState<IMediaUrl>(() => ({ ...EMPTY_MEDIA_URL }));
+  const local = useProvider(MediaUrlProvider, () => ({ ...EMPTY_MEDIA_URL }));
+  const dispatch = useDispatch();
+  const localState = useEntity(local);
   const resource = untrack(() => attachmentResource(props.file));
   onSettled(() => {
-    local.dispatch(loadMediaUrl, props.environmentId, resource);
+    dispatch(loadMediaUrl, local, props.environmentId, resource);
   });
   return (
     <Show
       when={props.file.type === "image"}
-      fallback={<AttachmentFile file={props.file} url={local.state.Url} />}
+      fallback={<AttachmentFile file={props.file} url={localState().Url} />}
     >
       <AttachmentImage
         file={props.file}
         grouped={props.grouped}
-        url={local.state.Url}
-        failed={local.state.Failed}
-        onError={() => local.dispatch(mediaFailed, props.environmentId, resource)}
+        url={localState().Url}
+        failed={localState().Failed}
+        onError={() => dispatch(mediaFailed, local, props.environmentId, resource)}
       />
     </Show>
   );
 }
+
+const MediaUrlProvider = createProvider<IMediaUrl>("MediaUrl", { component: true });
 
 function AttachmentFile(props: { file: IWireAttachment; url: string | null }) {
   const pastedText = () =>
@@ -317,13 +340,14 @@ function AttachmentFile(props: { file: IWireAttachment; url: string | null }) {
       </span>
     </>
   );
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
   const dispatch = useDispatch();
   // A side pane's attachment opens in the panel it sits in, which is the selected thread's.
   const preview = () => {
-    const selected = environment.state.Local.SelectedThreadId;
+    const selected = environmentState().Local.SelectedThreadId;
     const session =
-      selected === null ? undefined : environment.state.Local.ThreadSessions[selected];
+      selected === null ? undefined : environmentState().Local.ThreadSessions[selected];
     if (session !== undefined)
       void dispatch(openAttachment, session.$Id, attachmentSource(props.file));
   };
@@ -413,7 +437,10 @@ function ChangedFiles(props: {
   repositories: ReadonlyArray<TurnRepositoryChanges> | undefined;
   class: string;
 }) {
-  const session = ThreadSession.use();
+  const session = useProvider(ThreadSession);
+  const dispatch = useDispatch();
+  const sessionState = useEntity(session);
+  const sessionProjectName = useSelect(projectName, session);
   const source = () => ({
     files: props.item.files,
     ...(props.item.filesTotal === undefined ? {} : { filesTotal: props.item.filesTotal }),
@@ -421,14 +448,14 @@ function ChangedFiles(props: {
   });
   const totals = () => turnChanges(source()).totals;
   const groups = createMemo(() =>
-    changedFilesGroups(source(), session.projectName() ?? "Project folder"),
+    changedFilesGroups(source(), sessionProjectName() ?? "Project folder"),
   );
   const listed = () => groups()?.flatMap((group) => group.Files) ?? props.item.files;
   const hiddenCount = () => totals().count - listed().length;
   const hasFolders = () => listed().some((file) => /[/\\]/.test(file.path));
   const runId = () => props.item.runId ?? props.item.id;
-  const open = () => session.state.ChangedFiles[runId()]?.Open === true;
-  const allExpanded = () => session.state.ChangedFiles[runId()]?.Expanded === true;
+  const open = () => sessionState().ChangedFiles[runId()]?.Open === true;
+  const allExpanded = () => sessionState().ChangedFiles[runId()]?.Expanded === true;
   const firstPath = () => {
     const held = groups();
     if (held === null) return props.item.files[0]?.path ?? null;
@@ -437,7 +464,7 @@ function ChangedFiles(props: {
     return first === undefined || path === undefined ? null : groupDiffPath(first, path);
   };
   const openTurnDiff = (path: string | null) => {
-    if (props.turn !== null) void session.openDiff("turn", props.turn, path);
+    if (props.turn !== null) void dispatch(openDiff, session, "turn", props.turn, path);
   };
   return (
     <article class={`${props.class} min-w-0 rounded-lg bg-muted`} data-changed-files>
@@ -446,7 +473,7 @@ function ChangedFiles(props: {
           type="button"
           class="group flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent py-2 pl-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           aria-expanded={open() ? "true" : "false"}
-          onClick={() => void session.toggleChangedFilesOpen(runId())}
+          onClick={() => void dispatch(toggleChangedFilesOpen, session, runId())}
         >
           <ChevronRight
             class={`size-3.5 shrink-0 text-muted-foreground/70 group-hover:text-foreground/80 ${open() ? "rotate-90" : ""}`}
@@ -462,7 +489,7 @@ function ChangedFiles(props: {
             variant="ghost-muted"
             aria-label={allExpanded() ? "Collapse all folders" : "Expand all folders"}
             data-tip={allExpanded() ? "Collapse all folders" : "Expand all folders"}
-            onClick={() => void session.toggleChangedFilesExpanded(runId())}
+            onClick={() => void dispatch(toggleChangedFilesExpanded, session, runId())}
           >
             <Show when={allExpanded()} fallback={<ChevronsUpDown class="size-3" />}>
               <ChevronsDownUp class="size-3" />
@@ -652,16 +679,17 @@ interface IRowProps {
 }
 
 function useRow(props: IRowProps) {
-  const thread = OpenThread.use();
+  const thread = useEntity(useProvider(OpenThread));
   return {
     thread,
-    item: () => timelineItem(thread.state, props.id),
-    inherited: () => thread.state.Rows[props.id]?.visibility === "inherited",
+    item: () => timelineItem(thread(), props.id),
+    inherited: () => thread().Rows[props.id]?.visibility === "inherited",
   };
 }
 
 export function FoldHeader(props: { fold: IMessageFold; expanded: boolean; onToggle: () => void }) {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
   return (
     <div class="flex min-w-0 items-center gap-1.5 px-3 py-2 text-[14px] [&>svg]:size-4 [&>svg]:flex-none [&>svg]:text-muted-foreground">
       <Dynamic component={props.fold.Kind === "agent" ? MessagesSquare : CalendarClock} />
@@ -674,7 +702,7 @@ export function FoldHeader(props: { fold: IMessageFold; expanded: boolean; onTog
             type="button"
             class={`${FOLD_LABEL} cursor-pointer border-0 bg-transparent p-0 hover:text-foreground hover:underline`}
             data-tip="Open thread"
-            onClick={() => environment.selectThread(sender().Ref.threadId)}
+            onClick={() => dispatch(selectThread, environment, sender().Ref.threadId)}
           >
             {props.fold.Label}
           </button>
@@ -694,10 +722,12 @@ export function FoldHeader(props: { fold: IMessageFold; expanded: boolean; onTog
 }
 
 export function QueuedMessage(props: { runId: string }) {
-  const thread = OpenThread.use();
-  const environment = Environment.use();
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
   const sent = createMemo(() => {
-    const held = runMessage(thread.state, props.runId);
+    const held = runMessage(threadState(), props.runId);
     return held === undefined ? null : fromMessage(held);
   });
   const fold = createMemo(() => {
@@ -706,8 +736,8 @@ export function QueuedMessage(props: { runId: string }) {
       ? null
       : messageFold(
           held,
-          thread.state.EnvironmentId,
-          (threadId) => environment.state.Replica.Shell.Threads[threadId]?.title,
+          threadState().EnvironmentId,
+          (threadId) => environmentState().Replica.Shell.Threads[threadId]?.title,
         );
   });
   const text = () => {
@@ -735,8 +765,11 @@ export function QueuedMessage(props: { runId: string }) {
 
 function UserRow(props: IRowProps) {
   const { thread, item, inherited } = useRow(props);
-  const environment = Environment.use();
-  const session = ThreadSession.use();
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const session = useProvider(ThreadSession);
+  const dispatch = useDispatch();
+  const sessionState = useEntity(session);
   const message = () => {
     const held = item();
     return held?.type === "user_message" ? held : null;
@@ -755,12 +788,12 @@ function UserRow(props: IRowProps) {
       ? null
       : messageFold(
           held,
-          thread.state.EnvironmentId,
-          (threadId) => environment.state.Replica.Shell.Threads[threadId]?.title,
+          thread().EnvironmentId,
+          (threadId) => environmentState().Replica.Shell.Threads[threadId]?.title,
         );
   });
   const steer = () => steerLabel(message()?.inputIntent, message()?.status);
-  const expanded = () => session.state.ExpandedRows[props.id] === true;
+  const expanded = () => sessionState().ExpandedRows[props.id] === true;
   const attachments = () => message()?.attachments ?? [];
   const createdAt = () => {
     const held = message();
@@ -771,7 +804,7 @@ function UserRow(props: IRowProps) {
       <For each={attachments()}>
         {(file) => (
           <UserAttachment
-            environmentId={thread.state.EnvironmentId}
+            environmentId={thread().EnvironmentId}
             file={file}
             grouped={folded || Boolean(text())}
           />
@@ -827,7 +860,7 @@ function UserRow(props: IRowProps) {
             <FoldHeader
               fold={held()}
               expanded={expanded()}
-              onToggle={() => void session.toggleRowExpanded(props.id)}
+              onToggle={() => void dispatch(toggleRowExpanded, session, props.id)}
             />
             <Show when={expanded()}>
               <div class="flex max-h-96 flex-col gap-2 overflow-auto px-3 pb-3">
@@ -849,9 +882,13 @@ function UserRow(props: IRowProps) {
 }
 
 function EditFromHere(props: IRowProps) {
-  const session = ThreadSession.use();
-  const turn = () => session.revertTargets()[props.id];
-  const rewinding = useInFlight(editFromHere, () => session.state);
+  const session = useProvider(ThreadSession);
+  const dispatch = useDispatch();
+  const sessionState = useEntity(session);
+  const sessionRevertTargets = useSelect(revertTargets, session);
+  const sessionThreadWorking = useSelect(threadWorking, session);
+  const turn = () => sessionRevertTargets()[props.id];
+  const rewinding = useInFlight(editFromHere, () => sessionState());
   return (
     <Show when={turn() !== undefined}>
       <Button
@@ -859,12 +896,12 @@ function EditFromHere(props: IRowProps) {
         size="xs"
         aria-label="Edit from here"
         data-tip="Edit from here"
-        disabled={rewinding() || session.threadWorking()}
+        disabled={rewinding() || sessionThreadWorking()}
         onClick={() => {
           const at = turn();
           if (at === undefined) return;
-          void session.editFromHere(props.id, at).then((filled) => {
-            if (filled) focusComposerAtEnd(session.state.ThreadId);
+          void dispatch(editFromHere, session, props.id, at).then((filled) => {
+            if (filled) focusComposerAtEnd(sessionState().ThreadId);
           });
         }}
       >
@@ -876,11 +913,13 @@ function EditFromHere(props: IRowProps) {
 
 function ForkFromHere(props: IRowProps) {
   const { thread, item } = useRow(props);
-  const session = ThreadSession.use();
-  const forking = useInFlight(forkFromRun, () => session.state);
+  const session = useProvider(ThreadSession);
+  const dispatch = useDispatch();
+  const sessionState = useEntity(session);
+  const forking = useInFlight(forkFromRun, () => sessionState());
   const runId = () => {
     const held = item();
-    return held === undefined || held.runId === null || !canForkItem(thread.state, held)
+    return held === undefined || held.runId === null || !canForkItem(thread(), held)
       ? null
       : held.runId;
   };
@@ -894,8 +933,10 @@ function ForkFromHere(props: IRowProps) {
           data-tip="Fork from this response"
           disabled={forking()}
           onClick={() =>
-            void session.forkFromRun(
-              thread.state.Rows[props.id]?.sourceThreadId ?? thread.state.ThreadId,
+            void dispatch(
+              forkFromRun,
+              session,
+              thread().Rows[props.id]?.sourceThreadId ?? thread().ThreadId,
               run(),
             )
           }
@@ -908,12 +949,14 @@ function ForkFromHere(props: IRowProps) {
 }
 
 export function RewindDialog() {
-  const session = ThreadSession.use();
+  const session = useProvider(ThreadSession);
+  const dispatch = useDispatch();
+  const sessionRewindConfirm = useSelect(rewindConfirm, session);
   return (
-    <Presence when={session.rewindConfirm()}>
+    <Presence when={sessionRewindConfirm()}>
       {(entry) => {
-        const id = () => entry().Id as IAskId<IRewindChoice>;
-        const choose = (choice?: IRewindChoice) => void session.chooseRewind(id(), choice);
+        const choose = (choice?: IRewindChoice) =>
+          void dispatch(chooseRewind, session, entry().id, choice);
         return (
           <AlertDialog onClose={() => choose()}>
             <AlertDialogPopup>
@@ -921,7 +964,7 @@ export function RewindDialog() {
                 <AlertDialogTitle>Edit from here?</AlertDialogTitle>
                 <AlertDialogDescription>
                   <Show
-                    when={entry().Request.FileRestore === "repositories"}
+                    when={entry().request.FileRestore === "repositories"}
                     fallback="Rewind chat to before this message. Your prompt and attachments return to the composer. “Revert files too” also undoes your own edits."
                   >
                     Rewind chat to before this message. Your prompt and attachments return to the
@@ -934,10 +977,10 @@ export function RewindDialog() {
                 <AlertDialogClose variant="outline">Cancel</AlertDialogClose>
                 <Button
                   variant="destructive-outline"
-                  disabled={entry().Request.FileRestore === null}
+                  disabled={entry().request.FileRestore === null}
                   onClick={() => choose("restoreFiles")}
                 >
-                  {entry().Request.FileRestore === "repositories"
+                  {entry().request.FileRestore === "repositories"
                     ? "Revert repositories too"
                     : "Revert files too"}
                 </Button>
@@ -1017,11 +1060,11 @@ function MessageRow(props: IRowProps & { meta: boolean; files?: string | undefin
 // for a turn with no changes (`turnHasChanges`).
 function TurnChangedFiles(props: IRowProps & { class: string }) {
   const { thread, item } = useRow(props);
+  const changesByRun = useSelect(turnRepositories, useProvider(OpenThread));
   const card = createMemo(() => {
     const held = item();
     if (held?.type !== "checkpoint") return null;
-    const repositories =
-      held.runId === null ? undefined : thread.turnRepositories().get(held.runId);
+    const repositories = held.runId === null ? undefined : changesByRun().get(held.runId);
     return turnHasChanges({ files: held.files, repositories })
       ? { Item: held, repositories }
       : null;
@@ -1031,7 +1074,7 @@ function TurnChangedFiles(props: IRowProps & { class: string }) {
       {(held) => (
         <ChangedFiles
           item={held().Item}
-          turn={diffTurnOf(thread.state, held().Item)}
+          turn={diffTurnOf(thread(), held().Item)}
           repositories={held().repositories}
           class={props.class}
         />
@@ -1055,14 +1098,16 @@ const EVENT_TYPES = new Set<IWireTurnItem["type"]>([
 
 export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean }) {
   const { thread, item, inherited } = useRow(props);
-  const session = ThreadSession.use();
+  const session = useProvider(ThreadSession);
+  const dispatch = useDispatch();
+  const sessionState = useEntity(session);
   const workspaceRoot = useWorkspaceRoot();
   const view = createMemo(() => {
     const held = item();
     if (held === undefined) return undefined;
     const base = viewOf(
       held,
-      held.type === "file_change" ? fileChangeCounts(thread.state, held) : null,
+      held.type === "file_change" ? fileChangeCounts(thread(), held) : null,
     );
     if (EVENT_TYPES.has(held.type)) return { ...base, Answers: null, Failed: false };
     const entry = workLogEntry(held);
@@ -1081,13 +1126,13 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
   });
   const counts = () => {
     const held = item();
-    return held?.type === "file_change" ? fileChangeCounts(thread.state, held) : null;
+    return held?.type === "file_change" ? fileChangeCounts(thread(), held) : null;
   };
   const diffTurn = createMemo(() => {
     const held = item();
-    return held === undefined ? null : diffTurnOf(thread.state, held);
+    return held === undefined ? null : diffTurnOf(thread(), held);
   });
-  const expanded = () => session.state.ExpandedRows[props.id] === true;
+  const expanded = () => sessionState().ExpandedRows[props.id] === true;
   const notification = () => {
     const held = item();
     return held?.type === "notification" ? held : null;
@@ -1120,7 +1165,7 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
       </Show>
     </>
   );
-  const detail = () => session.state.ToolDetails[props.id];
+  const detail = () => sessionState().ToolDetails[props.id];
   const inspected = () => {
     const held = item();
     return held !== undefined && INSPECTED_TYPES.has(held.type) ? held : undefined;
@@ -1169,10 +1214,10 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
               fetch === null
                 ? undefined
                 : {
-                    ThreadId: thread.state.Rows[props.id]?.sourceThreadId ?? thread.state.ThreadId,
+                    ThreadId: thread().Rows[props.id]?.sourceThreadId ?? thread().ThreadId,
                     Fetch: fetch,
                   };
-            session.toggleRowExpanded(props.id, source);
+            dispatch(toggleRowExpanded, session, props.id, source);
           }}
         >
           <summary
@@ -1222,8 +1267,8 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
             class="absolute top-0.5 right-0.5"
             onClick={() => {
               const held = item();
-              const path = held?.type === "file_change" ? fileChangePath(thread.state, held) : null;
-              void session.openDiff("turn", turn(), path);
+              const path = held?.type === "file_change" ? fileChangePath(thread(), held) : null;
+              void dispatch(openDiff, session, "turn", turn(), path);
             }}
           >
             View diff
@@ -1269,7 +1314,7 @@ export function CompactionRow(props: { id: string; age: string | null }) {
     <Show when={compaction()}>
       {(held) => (
         <CompactionDivider
-          label={compactionLabel(held(), compactionReason(thread.state, held()), props.age)}
+          label={compactionLabel(held(), compactionReason(thread(), held()), props.age)}
           failure={compactionFailure(held())}
           failed={held().status === "failed"}
         />
@@ -1284,7 +1329,7 @@ export function CompactingRow(props: { id: string; pending: boolean }) {
   const label = () => {
     if (!props.pending) return "Context compaction";
     const held = item();
-    const reason = held === undefined ? undefined : compactionReason(thread.state, held);
+    const reason = held === undefined ? undefined : compactionReason(thread(), held);
     return reason === undefined ? "Compacting context" : IDLE_COMPACTING_LABELS[reason];
   };
   return <CompactionDivider label={label()} />;
@@ -1295,7 +1340,7 @@ function NotificationRow(props: IRowProps) {
   const card = createMemo(() => {
     const held = item();
     if (held?.type !== "notification" || inherited()) return null;
-    const agent = notifiedSubagent(thread.state.Subagents, held);
+    const agent = notifiedSubagent(thread().Subagents, held);
     return agent === null ? null : { Item: held, Agent: agent };
   });
   return (
@@ -1357,7 +1402,7 @@ function McpAppRow(props: IRowProps) {
         left === right || (left !== null && right !== null && mcpAppReferencesEqual(left, right)),
     },
   );
-  const row = () => thread.state.Rows[props.id];
+  const row = () => thread().Rows[props.id];
   return (
     <>
       <WorkRow id={props.id} />
@@ -1366,7 +1411,7 @@ function McpAppRow(props: IRowProps) {
           <div class="min-w-0 px-1">
             <McpAppFrame
               app={held}
-              threadId={row()?.sourceThreadId ?? thread.state.ThreadId}
+              threadId={row()?.sourceThreadId ?? thread().ThreadId}
               itemId={props.id}
             />
           </div>
@@ -1409,10 +1454,11 @@ function rowKind(item: IWireTurnItem): string | null {
 }
 
 export function TimelineRow(props: IRowProps & { meta: boolean; files?: string | undefined }) {
-  const thread = OpenThread.use();
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
   const kind = createMemo(() => {
-    const item = timelineItem(thread.state, props.id);
-    return item === undefined || !isRowVisible(thread.state, props.id) ? null : rowKind(item);
+    const item = timelineItem(threadState(), props.id);
+    return item === undefined || !isRowVisible(threadState(), props.id) ? null : rowKind(item);
   });
   return (
     <Dynamic component={ROWS[kind() ?? ""]} id={props.id} meta={props.meta} files={props.files} />

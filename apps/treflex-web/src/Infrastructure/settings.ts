@@ -8,7 +8,7 @@ import type {
   UsageSummary,
   UsageSummaryInput,
 } from "@t3tools/contracts";
-import { defineEffect, type IEffect } from "treflex";
+import { defineEffect, type Effect } from "treflex";
 
 import type { Wire } from "./wire";
 
@@ -21,8 +21,8 @@ export type IWireArchivedShell = Wire<OrchestrationV2ArchivedShellSnapshot>;
 export type IWireUsageSummary = Wire<UsageSummary>;
 export type IWireUsageInput = Wire<UsageSummaryInput>;
 
-interface IRefreshProvidersEffect extends IEffect {
-  Type: "refreshProviders";
+interface IRefreshProvidersEffect extends Effect {
+  $Type: "refreshProviders";
   EnvironmentId: string;
   /** Skipped when this environment was refreshed in the last five minutes, as stock does. */
   Automatic: boolean;
@@ -32,8 +32,8 @@ export const refreshProvidersEffect = defineEffect<IRefreshProvidersEffect, void
   "refreshProviders",
 );
 
-interface IUpdateProviderEffect extends IEffect {
-  Type: "updateProvider";
+interface IUpdateProviderEffect extends Effect {
+  $Type: "updateProvider";
   EnvironmentId: string;
   Driver: string;
   InstanceId: string;
@@ -46,8 +46,8 @@ export const updateProviderEffect = defineEffect<
   IWireServerConfig["providers"]
 >("updateProvider");
 
-interface IUpdateServerSettingsEffect extends IEffect {
-  Type: "updateServerSettings";
+interface IUpdateServerSettingsEffect extends Effect {
+  $Type: "updateServerSettings";
   EnvironmentId: string;
   Patch: IWireSettingsPatch;
   InstanceMutation: IWireInstanceMutation | null;
@@ -58,8 +58,8 @@ export const updateServerSettingsEffect = defineEffect<
   IWireServerSettings
 >("updateServerSettings");
 
-interface IStoredClientSettingsEffect extends IEffect {
-  Type: "storedClientSettings";
+interface IStoredClientSettingsEffect extends Effect {
+  $Type: "storedClientSettings";
 }
 
 /** The whole object with stock's defaults filled in. */
@@ -68,8 +68,8 @@ export const storedClientSettingsEffect = defineEffect<
   IWireClientSettings
 >("storedClientSettings", { settles: "sync" });
 
-interface IStoreClientSettingsEffect extends IEffect {
-  Type: "storeClientSettings";
+interface IStoreClientSettingsEffect extends Effect {
+  $Type: "storeClientSettings";
   Settings: IWireClientSettings;
 }
 
@@ -77,8 +77,8 @@ export const storeClientSettingsEffect = defineEffect<IStoreClientSettingsEffect
   "storeClientSettings",
 );
 
-interface IArchivedShellEffect extends IEffect {
-  Type: "archivedShell";
+interface IArchivedShellEffect extends Effect {
+  $Type: "archivedShell";
   EnvironmentId: string;
 }
 
@@ -86,8 +86,8 @@ export const archivedShellEffect = defineEffect<IArchivedShellEffect, IWireArchi
   "archivedShell",
 );
 
-interface IUsageSummaryEffect extends IEffect {
-  Type: "usageSummary";
+interface IUsageSummaryEffect extends Effect {
+  $Type: "usageSummary";
   EnvironmentId: string;
   Input: IWireUsageInput;
 }
@@ -96,8 +96,8 @@ export const usageSummaryEffect = defineEffect<IUsageSummaryEffect, IWireUsageSu
   "usageSummary",
 );
 
-interface IRefreshUsageRatesEffect extends IEffect {
-  Type: "refreshUsageRates";
+interface IRefreshUsageRatesEffect extends Effect {
+  $Type: "refreshUsageRates";
   EnvironmentId: string;
 }
 

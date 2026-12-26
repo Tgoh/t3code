@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
-import { useInFlight } from "treflex-solid";
+import { useInFlight, useDispatch, useEntity, useProvider } from "treflex-solid";
 
 import { copyText } from "./clipboard";
 import Environment from "./Environment";
@@ -31,8 +31,9 @@ import { Spinner } from "./ui/Spinner";
 import { toastManager } from "./ui/toastStore";
 
 function useProviders() {
-  const environment = Environment.use();
-  return () => environment.state.Replica.Config?.providers ?? [];
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  return () => environmentState().Replica.Config?.providers ?? [];
 }
 
 // Follows SidebarProviderUpdatePill in apps/web/src/components/sidebar/SidebarProviderUpdatePill.tsx.
@@ -134,10 +135,12 @@ function PillIcon(props: { tone: IPillTone }) {
 // on the web offer only the server's and providers' updates.
 /** The sidebar's update button, shown while providers have a one-click update. */
 export function UpdateProvidersButton() {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
   const providers = useProviders();
   const targets = createMemo(() => oneClickUpdates(providers()));
-  const running = useInFlight(updateAllProviders, () => environment.state);
+  const running = useInFlight(updateAllProviders, () => environmentState());
   const [confirming, setConfirming] = createSignal(false);
   const summary = () => updateProvidersSummary(targets().length);
   return (
@@ -162,7 +165,7 @@ export function UpdateProvidersButton() {
             <UpdateProvidersDialog
               onConfirm={() => {
                 setConfirming(false);
-                void environment.updateAllProviders();
+                void dispatch(updateAllProviders, environment);
               }}
               onClose={() => setConfirming(false)}
             />
@@ -174,7 +177,8 @@ export function UpdateProvidersButton() {
 }
 
 function UpdateProvidersDialog(props: { onConfirm: () => void; onClose: () => void }) {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
   const providers = useProviders();
   const targets = createMemo(() => oneClickUpdates(providers()));
   const count = () => targets().length;
@@ -201,7 +205,7 @@ function UpdateProvidersDialog(props: { onConfirm: () => void; onClose: () => vo
             </div>
             <div role="row" class="col-span-full grid grid-cols-subgrid py-1.5">
               <span role="cell" class="max-w-32 min-w-0 truncate">
-                {environment.state.Label || "This machine"}
+                {environmentState().Label || "This machine"}
               </span>
               <span role="cell">
                 <For each={targets()}>
@@ -230,13 +234,15 @@ function UpdateProvidersDialog(props: { onConfirm: () => void; onClose: () => vo
 // Follows ProviderUpdatesAction in apps/web/src/components/ProviderUpdatesAction.tsx.
 /** Settings > Providers' Update all, shown while providers have a one-click update. */
 export function UpdateAllProvidersButton() {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
   const providers = useProviders();
   const targets = createMemo(() => oneClickUpdates(providers()));
-  const running = useInFlight(updateAllProviders, () => environment.state);
-  const busy = useInFlight(UpdatingProviders, () => environment.state);
+  const running = useInFlight(updateAllProviders, () => environmentState());
+  const busy = useInFlight(UpdatingProviders, () => environmentState());
   const tip = () =>
-    `${environment.state.Label || "This machine"}: ${targets()
+    `${environmentState().Label || "This machine"}: ${targets()
       .map((target) => target.Name)
       .join(", ")}`;
   return (
@@ -246,7 +252,7 @@ export function UpdateAllProvidersButton() {
         variant="ghost-muted"
         disabled={busy()}
         data-tip={tip()}
-        onClick={() => void environment.updateAllProviders()}
+        onClick={() => void dispatch(updateAllProviders, environment)}
       >
         {running() ? "Updating…" : "Update all"}
       </Button>
@@ -283,10 +289,12 @@ const detailText = "m-0 text-[12px] leading-[1.45] [overflow-wrap:anywhere]";
 // Follows the version advisory popover in apps/web/src/components/settings/ProviderInstanceCard.tsx.
 /** The selected provider's version, with its update and the command to run it by hand. */
 export function ProviderVersionDetail(props: { provider: IWireProvider; name: string }) {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
   const [starting, setStarting] = createSignal(false);
-  const sending = useInFlight(updateProvider, () => environment.state);
-  const busy = useInFlight(UpdatingProviders, () => environment.state);
+  const sending = useInFlight(updateProvider, () => environmentState());
+  const busy = useInFlight(UpdatingProviders, () => environmentState());
   const update = () => cardUpdate(props.provider, starting() && sending());
   const copyCommand = (command: string) =>
     void copyText(command).then((copied) =>
@@ -327,9 +335,12 @@ export function ProviderVersionDetail(props: { provider: IWireProvider; name: st
             disabled={busy() || update().Progress !== null}
             onClick={() => {
               setStarting(true);
-              void environment
-                .updateProvider(props.provider.instanceId, action().TargetVersion)
-                .finally(() => setStarting(false));
+              void dispatch(
+                updateProvider,
+                environment,
+                props.provider.instanceId,
+                action().TargetVersion,
+              ).finally(() => setStarting(false));
             }}
           >
             <Show when={update().Progress !== null} fallback={<Download />}>

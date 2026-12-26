@@ -9,7 +9,7 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import type { IResourceImplementation } from "treflex";
+import type { ResourceImplementation } from "treflex";
 
 import { followItems } from "./followItems";
 import { threadMissing } from "./missingThread";
@@ -17,10 +17,10 @@ import { encodeThreadItem } from "./threadItemCodec";
 import type { IWireThreadItem } from "./wire";
 
 declare module "treflex" {
-  interface IResourceTypeRegistry {
+  interface ResourceTypeRegistry {
     threadStream: {
-      Params: { EnvironmentId: string; ThreadId: string };
-      Message:
+      params: { EnvironmentId: string; ThreadId: string };
+      message:
         | { Item: IWireThreadItem }
         | { Resubscribing: true }
         | { Missing: true }
@@ -41,7 +41,7 @@ function loadFailureText(cause: Cause.Cause<unknown>): string {
   return detail || "Could not synchronize the thread.";
 }
 
-export const threadStream: IResourceImplementation<"threadStream"> = (params, r) => {
+export const threadStream: ResourceImplementation<"threadStream"> = (params, r) => {
   let cursor = typeof r.resumeFrom === "number" ? r.resumeFrom : 0;
   let retrying = false;
   let checked = cursor > 0;

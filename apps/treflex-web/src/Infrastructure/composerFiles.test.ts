@@ -1,4 +1,4 @@
-import type { IResourceContext } from "treflex";
+import type { ResourceContext } from "treflex";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { composerFiles, type IComposerFilesView } from "./composerFiles";
@@ -65,8 +65,8 @@ function openFiles() {
   let value: IComposerFilesView | undefined;
   const exposed: IComposerFilesView[] = [];
   const emitted: unknown[] = [];
-  let handlers: Parameters<IResourceContext<"composerFiles">["methods"]>[0] | undefined;
-  let supply: Parameters<IResourceContext<"composerFiles">["onSupply"]>[0] | undefined;
+  let handlers: Parameters<ResourceContext<"composerFiles">["methods"]>[0] | undefined;
+  let supply: Parameters<ResourceContext<"composerFiles">["onSupply"]>[0] | undefined;
   const r = {
     expose: (next: IComposerFilesView) => {
       value = next;
@@ -82,8 +82,8 @@ function openFiles() {
     signal: abort.signal,
     ownerId: "session-1",
     resumeFrom: undefined,
-  } as unknown as IResourceContext<"composerFiles">;
-  void composerFiles({ Type: "composerFiles", EnvironmentId: "env-1", ThreadId: THREAD }, r);
+  } as unknown as ResourceContext<"composerFiles">;
+  void composerFiles({ EnvironmentId: "env-1", ThreadId: THREAD }, r);
   const ctx = { signal: abort.signal };
   return {
     value: () => value!,

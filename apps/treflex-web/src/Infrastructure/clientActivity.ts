@@ -1,5 +1,5 @@
 import type { BackgroundScope } from "@t3tools/contracts";
-import { defineEffect, type IEffect } from "treflex";
+import { defineEffect, type Effect } from "treflex";
 
 export interface IDeviceActivity {
   Visible: boolean;
@@ -8,16 +8,16 @@ export interface IDeviceActivity {
 }
 
 declare module "treflex" {
-  interface IResourceTypeRegistry {
+  interface ResourceTypeRegistry {
     /** `Online` marks the browser coming back online, after which no earlier report counts. */
-    deviceActivity: { Params: {}; Message: IDeviceActivity & { Online?: boolean } };
+    deviceActivity: { params: {}; message: IDeviceActivity & { Online?: boolean } };
     /** Emits once each time the environment reaches connected on a new connection. */
-    environmentConnected: { Params: { EnvironmentId: string }; Message: {} };
+    environmentConnected: { params: { EnvironmentId: string }; message: {} };
   }
 }
 
-export interface IReportActivity extends IEffect, IDeviceActivity {
-  Type: "reportActivity";
+export interface IReportActivity extends Effect, IDeviceActivity {
+  $Type: "reportActivity";
   EnvironmentId: string;
   Scopes: BackgroundScope[];
 }

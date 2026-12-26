@@ -1,9 +1,18 @@
 import { MICROPHONE_PERMISSION_ERROR } from "@t3tools/client-runtime/voice-input";
 import type { SpeechStreamText } from "@t3tools/contracts";
-import { useResource } from "treflex-solid";
+import { useResource, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 
-import Dictation, { type IRecording, MISSING_MODEL, STALE_DRAFT } from "./Dictation";
+import Dictation, {
+  type IRecording,
+  MISSING_MODEL,
+  STALE_DRAFT,
+  cancelDictation,
+  prewarmDictation,
+  recording,
+  startDictation,
+  stopDictation,
+} from "./Dictation";
 import Environment from "./Environment";
 import { canCaptureVoice } from "./Infrastructure/dictation";
 import { Check, CircleAlert, Mic, X } from "./icons";
@@ -11,6 +20,8 @@ import { clockNow } from "./timestamps";
 import { Button } from "./ui/Button";
 import { Spinner } from "./ui/Spinner";
 import { createMediaQuery } from "./viewport";
+import { openView } from "./Settings";
+import { selectThread } from "./Environment";
 
 // iOS can fire mousedown after a prevented pointerdown, and its default blurs the prompt.
 const keepFocus = (event: MouseEvent) => event.preventDefault();
@@ -48,10 +59,11 @@ const RETRYABLE_TRANSCRIPTIONS = new Set([
 
 /** Whether this client offers dictation: not turned off, a server that transcribes, a browser that captures. */
 export function useVoiceOffered() {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
   return () =>
-    environment.state.Local.Preferences.VoiceDestination !== "off" &&
-    environment.state.Replica.Config?.environment.capabilities.voiceTranscription === true &&
+    environmentState().Local.Preferences.VoiceDestination !== "off" &&
+    environmentState().Replica.Config?.environment.capabilities.voiceTranscription === true &&
     canCaptureVoice();
 }
 
@@ -60,9 +72,10 @@ export function MicButton(props: {
   disabled: boolean;
   onStart: () => void;
 }) {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
   const label = () => `Start voice input${props.shortcut ? ` (${props.shortcut})` : ""}`;
-  const prewarm = () => void environment.prewarmDictation();
+  const prewarm = () => void dispatch(prewarmDictation, environment);
   return (
     <Button
       variant="ghost"
@@ -82,8 +95,9 @@ export function MicButton(props: {
 }
 
 function useLive() {
-  const voice = Dictation.use();
-  return useResource(() => voice.state, "Voice/Dictation");
+  const voice = useProvider(Dictation);
+  const voiceState = useEntity(voice);
+  return useResource(() => voiceState(), "Voice/Dictation");
 }
 
 const BARS = Array.from({ length: 24 }, (_, index) => index);
@@ -148,10 +162,11 @@ function Elapsed(props: { startedAt: number | null }) {
 
 // Follows ComposerSpeechRecordingPill and VoiceInputErrorPill in apps/web/src/components/chat.
 export function DictationPill(props: { dictation: IRecording; onRetry: () => void }) {
-  const environment = Environment.use();
-  const voice = Dictation.use();
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const voice = useProvider(Dictation);
   const phase = () => props.dictation.Phase;
-  const cancel = () => void voice.cancelDictation();
+  const cancel = () => void dispatch(cancelDictation, voice);
   return (
     <Show
       when={phase() !== "error"}
@@ -189,7 +204,7 @@ export function DictationPill(props: { dictation: IRecording; onRetry: () => voi
               onClick={() => {
                 if (props.dictation.ErrorAction === "settings") {
                   cancel();
-                  void environment.openView({ Kind: "settings", Page: "voice" });
+                  void dispatch(openView, environment, { Kind: "settings", Page: "voice" });
                 } else props.onRetry();
               }}
             >
@@ -253,7 +268,7 @@ export function DictationPill(props: { dictation: IRecording; onRetry: () => voi
             data-tip="Finish voice input"
             onPointerDown={keepFocus}
             onMouseDown={keepFocus}
-            onClick={() => void voice.stopDictation()}
+            onClick={() => void dispatch(stopDictation, voice)}
           >
             <Check />
           </Button>
@@ -298,24 +313,31 @@ export function DictationPreview() {
 
 /** Shows a recording whose thread isn't on screen, so it can be finished or returned to. */
 export function DictationIndicator() {
-  const environment = Environment.use();
-  const voice = Dictation.use();
-  const held = () => voice.recording();
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
+  const voice = useProvider(Dictation);
+  const voiceRecording = useSelect(recording, voice);
+  const held = () => voiceRecording();
   const threadId = () => held().ThreadId;
   const offScreen = () =>
     threadId() !== null &&
     held().Phase !== "idle" &&
-    (environment.state.Local.SelectedThreadId !== threadId() ||
-      environment.state.Local.View !== null);
+    (environmentState().Local.SelectedThreadId !== threadId() ||
+      environmentState().Local.View !== null);
   const title = () => {
     const id = threadId();
-    return id === null ? "" : (environment.state.Replica.Shell.Threads[id]?.title ?? "New thread");
+    return id === null ? "" : (environmentState().Replica.Shell.Threads[id]?.title ?? "New thread");
   };
   const retry = () => {
     const id = threadId();
-    const text = id === null ? undefined : environment.state.Local.ThreadSessions[id]?.Draft;
+    const text = id === null ? undefined : environmentState().Local.ThreadSessions[id]?.Draft;
     if (id !== null && text !== undefined)
-      void environment.startDictation(id, { Text: text, Start: text.length, End: text.length });
+      void dispatch(startDictation, environment, id, {
+        Text: text,
+        Start: text.length,
+        End: text.length,
+      });
   };
   return (
     <Show when={offScreen()}>
@@ -325,7 +347,7 @@ export function DictationIndicator() {
             size="sm-pill"
             variant="ghost"
             class="min-w-0 shrink"
-            onClick={() => void environment.selectThread(threadId()!)}
+            onClick={() => void dispatch(selectThread, environment, threadId()!)}
           >
             <span class="truncate">{title()}</span>
           </Button>

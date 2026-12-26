@@ -1,13 +1,15 @@
 import {
-  type IActionGenerator,
-  type IEntity,
-  type IReceiverId,
-  type IRuntime,
-  type ISerializedThrow,
+  type ActionGenerator,
+  type Entity,
+  type ReceiverId,
+  type Runtime,
+  type Seed,
+  type SerializedThrow,
   receiver,
-  start,
+  handOff,
+  action,
 } from "treflex";
-import { createEntityFeature } from "treflex-solid";
+import { createProvider } from "treflex-solid";
 
 import { type IEnvironment, init, newEnvironment } from "./Environment";
 import { environmentInfo } from "./Infrastructure/environmentInfo";
@@ -15,18 +17,18 @@ import { toast } from "./Infrastructure/toasts";
 import { loadPages } from "./Settings";
 import { restoreFiles } from "./ThreadSession";
 
-export interface IRoot extends IEntity {
-  readonly $Receiver?: IReceiverId<IRoot>;
+export interface IRoot extends Entity<IRoot> {
+  readonly $Receiver?: ReceiverId<IRoot>;
   Phase: "loading" | "unpaired" | "connected";
   Label: string;
   BootstrapMethods: string[];
   Environments: IEnvironment[];
 }
 
-export function getDefaultRoot(id: string): IRoot {
+export function getDefaultRoot(id: string): Seed<IRoot> {
   return {
     $Id: id,
-    $Receiver: RootReceiver.Id,
+    $Receiver: RootReceiver.id,
     Phase: "loading",
     Label: "",
     BootstrapMethods: [],
@@ -35,7 +37,7 @@ export function getDefaultRoot(id: string): IRoot {
 }
 
 /** Also runs again once the unpaired page has paired, since the session is then authenticated. */
-export function* load(draft: IRoot): IActionGenerator {
+export const load = action(function* load(draft: IRoot): ActionGenerator {
   if (draft.Phase === "connected") return;
   const info = yield* environmentInfo();
   draft.Label = info.Label;
@@ -54,29 +56,31 @@ export function* load(draft: IRoot): IActionGenerator {
   );
   draft.Phase = "connected";
   draft.Environments.push(environment);
-  yield* start(init, environment.$Id);
-}
+  yield* handOff(init(environment.$Id));
+});
 
-const describe = (thrown: ISerializedThrow): string =>
-  thrown.Thrown === "error" ? thrown.Message : JSON.stringify(thrown.Data ?? null);
+const describe = (thrown: SerializedThrow): string =>
+  thrown.$Thrown === "value" ? JSON.stringify(thrown.$Value ?? null) : thrown.message;
 
-export const RootReceiver = receiver<IRoot>("RootReceiver")({
-  *"Action/Error"(_draft, failure) {
+export const RootReceiver = receiver("RootReceiver", {
+  *"Action/Error"(draft: IRoot, failure, { publisher }) {
+    // Quiet for the root's own load, and for work whose thread or panel has already gone.
+    if (publisher.id === draft.$Id || failure.gone !== undefined) return;
     yield* toast({
       Kind: "error",
       Title: "That didn't work",
-      Description: describe(failure.Error),
+      Description: describe(failure.error),
     });
   },
 });
 
-export default createEntityFeature<IRoot>("Root")({ load });
+export default createProvider<IRoot>("Root");
 
 /**
  * The `repair` a restore passes: each draft's files reopen holding only what its draft kept, and
  * the open page reads again, since the restore drops a read in flight.
  */
-export function repairRestore(runtime: IRuntime<IRoot>) {
+export function repairRestore(runtime: Runtime<IRoot>) {
   return Promise.all(
     runtime.state.Environments.flatMap((environment) => [
       ...Object.values(environment.Local.ThreadSessions).map((session) =>

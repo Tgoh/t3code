@@ -34,7 +34,12 @@ import {
   Wrench,
 } from "./icons";
 import { ViewedImage } from "./Markdown";
-import OpenThread, { isRowVisible, timelineItem } from "./OpenThread";
+import OpenThread, {
+  isRowVisible,
+  timelineItem,
+  latestRun as latestRunSelector,
+  turnRepositories,
+} from "./OpenThread";
 import { runStatus } from "./Shell";
 import { SubagentList } from "./SubagentRows";
 import ThreadSession from "./ThreadSession";
@@ -61,6 +66,9 @@ import {
 import { useWorkingTimer } from "./TurnStatus";
 import { workLogEntry, workLogEntryIsToolLike } from "./workLog";
 import { useWorkspaceRoot } from "./workspaceRoot";
+import { toggleRowExpanded } from "./ThreadSession";
+import { toolCallVisibility } from "./Settings";
+import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 type IRowOf<K extends ILayoutRow["Kind"]> = Extract<ILayoutRow, { Kind: K }>;
 
@@ -101,11 +109,16 @@ export function TimelineResponse(props: {
   latest: boolean;
   agentRequests: ReadonlySet<string>;
 }) {
-  const thread = OpenThread.use();
-  const session = ThreadSession.use();
-  const environment = Environment.use();
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
+  const threadTurnRepositories = useSelect(turnRepositories, thread);
+  const threadLatestRun = useSelect(latestRunSelector, thread);
+  const session = useProvider(ThreadSession);
+  const sessionState = useEntity(session);
+  const environment = useProvider(Environment);
+  const environmentToolCallVisibility = useSelect(toolCallVisibility, environment);
   const owner = getOwner();
-  const byRoot = createMemo(() => attemptsByRoot(thread.state));
+  const byRoot = createMemo(() => attemptsByRoot(threadState()));
   const facts = new Map<string, Accessor<IEntryFacts | null>>();
   const factsOf = (id: string) => {
     let held = facts.get(id);
@@ -113,15 +126,15 @@ export function TimelineResponse(props: {
       held = runWithOwner(owner, () =>
         createMemo(
           () => {
-            const item = timelineItem(thread.state, id);
-            return item === undefined || !isRowVisible(thread.state, id)
+            const item = timelineItem(threadState(), id);
+            return item === undefined || !isRowVisible(threadState(), id)
               ? null
               : entryFacts(
                   item,
-                  attemptOf(thread.state, byRoot(), item),
+                  attemptOf(threadState(), byRoot(), item),
                   item.type === "checkpoint" &&
                     item.runId !== null &&
-                    thread.turnRepositories().has(item.runId),
+                    threadTurnRepositories().has(item.runId),
                 );
           },
           { equals: sameFacts },
@@ -133,13 +146,13 @@ export function TimelineResponse(props: {
   };
   const latestRun = createMemo<ILatestRun | null>(
     () => {
-      const run = thread.latestRun();
+      const run = threadLatestRun();
       if (run === null) return null;
       // Follows turnEnded in summarizeThreadRun, packages/client-runtime/src/state/threadExecution.ts.
       const turn =
         props.latest && ACTIVITY_RUN_STATUSES.has(run.status)
           ? latestProviderTurnForAttempt(
-              Object.values(thread.state.ProviderTurns),
+              Object.values(threadState().ProviderTurns),
               run.activeAttemptId as never,
             )
           : undefined;
@@ -167,8 +180,8 @@ export function TimelineResponse(props: {
       Latest: latest(),
       LatestRun: latestRun(),
       Working: working(),
-      Expanded: (key) => session.state.ExpandedRows[key] === true,
-      Visibility: environment.toolCallVisibility(),
+      Expanded: (key) => sessionState().ExpandedRows[key] === true,
+      Visibility: environmentToolCallVisibility(),
       AgentRequests: props.agentRequests,
     }),
   );
@@ -215,13 +228,14 @@ function LayoutRow(props: { row: () => ILayoutRow | undefined }) {
 // Follows ViewedImagesTimelineRow in apps/web/src/components/chat/TimelineWorkEntryRow.tsx: the
 // images a tool group opened stay in view while the group is collapsed.
 function ViewedImages(props: { ids: readonly string[] }) {
-  const thread = OpenThread.use();
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
   const workspaceRoot = useWorkspaceRoot();
   const images = createMemo(
     () =>
       workEntriesViewedImages(
         props.ids.flatMap((id) => {
-          const item = timelineItem(thread.state, id);
+          const item = timelineItem(threadState(), id);
           return item === undefined ? [] : [workLogEntry(item)];
         }),
       ),
@@ -230,7 +244,7 @@ function ViewedImages(props: { ids: readonly string[] }) {
   const paths = createMemo(() => images().map((image) => image.path), { equals: sameKeys });
   const viewed = (path: string) => images().find((image) => image.path === path);
   const imageOf = (path: string) => {
-    const threadId = thread.state.Thread?.id;
+    const threadId = threadState().Thread?.id;
     return threadId === undefined
       ? null
       : resolveViewedImageAsset(path, {
@@ -264,12 +278,13 @@ function ViewedImages(props: { ids: readonly string[] }) {
 
 // Follows AttemptFoldTimelineRow in apps/web/src/components/chat/MessagesTimeline.tsx.
 function AttemptRow(props: { row: IRowOf<"attempt"> }) {
-  const session = ThreadSession.use();
+  const session = useProvider(ThreadSession);
+  const dispatch = useDispatch();
   return (
     <button
       class={`mb-1.5 flex w-full cursor-pointer items-center gap-2 rounded-md border border-border/60 bg-muted/20 px-2.5 py-2 text-left transition-colors select-none hover:bg-muted/35 [&_svg]:size-3.5 [&_svg]:flex-none [&_svg]:text-muted-foreground ${ROW_FOCUS}`}
       aria-expanded={props.row.Expanded ? "true" : "false"}
-      onClick={() => session.toggleRowExpanded(props.row.Key)}
+      onClick={() => dispatch(toggleRowExpanded, session, props.row.Key)}
     >
       <Show when={props.row.Expanded} fallback={<ChevronRight />}>
         <ChevronDown />
@@ -286,13 +301,14 @@ function RunningLabel() {
 }
 
 function FoldRow(props: { row: IRowOf<"fold"> }) {
-  const session = ThreadSession.use();
+  const session = useProvider(ThreadSession);
+  const dispatch = useDispatch();
   return (
     <div class="group/fold mb-1.5 flex items-center gap-1 border-b border-[color-mix(in_srgb,var(--border)_60%,transparent)] pt-1 pr-0.5 pb-2 text-sm leading-relaxed text-muted-foreground tabular-nums">
       <button
         class={`inline-flex cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-1 py-0 transition-colors select-none hover:text-foreground [&_svg]:size-3.5 ${ROW_FOCUS}`}
         aria-expanded={props.row.Expanded ? "true" : "false"}
-        onClick={() => session.toggleRowExpanded(props.row.Key)}
+        onClick={() => dispatch(toggleRowExpanded, session, props.row.Key)}
       >
         <span>
           <Show when={props.row.Running} fallback={props.row.Label}>
@@ -326,11 +342,13 @@ const SUMMARY_ICONS: Partial<Record<ToolGroupSummaryKind, Component>> = {
 
 // Follows the work-toggle row of deriveMessagesTimelineRows and WorkGroupToggleTimelineRow.
 function GroupRow(props: { row: IRowOf<"group"> }) {
-  const thread = OpenThread.use();
-  const session = ThreadSession.use();
+  const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
+  const session = useProvider(ThreadSession);
+  const dispatch = useDispatch();
   const entries = createMemo(() =>
     props.row.Ids.flatMap((id) => {
-      const item = timelineItem(thread.state, id);
+      const item = timelineItem(threadState(), id);
       return item === undefined ? [] : [workLogEntry(item)];
     }),
   );
@@ -350,7 +368,7 @@ function GroupRow(props: { row: IRowOf<"group"> }) {
         class={`group/row relative flex min-h-6 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-0.5 py-0.5 text-left text-sm leading-relaxed text-secondary-label ${ROW_FOCUS}`}
         aria-label={failed() ? `${summary()}, tool call failed` : undefined}
         aria-expanded={props.row.Expanded ? "true" : "false"}
-        onClick={() => session.toggleRowExpanded(props.row.Key)}
+        onClick={() => dispatch(toggleRowExpanded, session, props.row.Key)}
       >
         <span class={WORK_ICON}>
           <Dynamic component={SUMMARY_ICONS[toolGroupSummaryKind(entries())] ?? Wrench} />

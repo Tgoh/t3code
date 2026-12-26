@@ -6,7 +6,14 @@ import {
   resolveComposerDispatchMode,
 } from "@t3tools/client-runtime/state/composer-dispatch";
 import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
-import { useDispatch, useInFlight, useResource } from "treflex-solid";
+import {
+  useDispatch,
+  useInFlight,
+  useResource,
+  useEntity,
+  useProvider,
+  useSelect,
+} from "treflex-solid";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, flush, For, onSettled, Show } from "solid-js";
 
@@ -32,7 +39,15 @@ import { dictationTakesEscape } from "./composerFocusRedirect";
 import { CompactToggle, ModelPicker, PermissionsChip } from "./ComposerMenus";
 import { applyMenuItem, type IMenuItem, MENU_PLACEHOLDER } from "./composerMenu";
 import { composerScrollKey, type IComposerScrollKey } from "./composerScroll";
-import Dictation, { dictationBusy } from "./Dictation";
+import Dictation, {
+  dictationBusy,
+  cancelDictation,
+  editDictation,
+  recording,
+  sendAfterDictation,
+  startDictation as startDictationAction,
+  stopDictation,
+} from "./Dictation";
 import { DictationPill, DictationPreview, MicButton, useVoiceOffered } from "./DictationControls";
 import Environment from "./Environment";
 import { loadEarlier } from "./HistoryWindow";
@@ -60,6 +75,22 @@ import ThreadSession, {
   DEFAULT_RUNTIME_MODE,
   editFromHere,
   send as sendAction,
+  addAttachments,
+  canSteer,
+  cancelHeldSend,
+  compactionOffer,
+  earlierPrompts,
+  effectiveRuntimeMode,
+  followUpBehavior,
+  heldSend,
+  holdSend,
+  projectId,
+  promptHistory,
+  removeAttachment,
+  retryAttachment,
+  setDraft,
+  stopRun,
+  stoppingRun,
 } from "./ThreadSession";
 import { Button, buttonVariants } from "./ui/Button";
 import { cleanupRef } from "./ui/cleanupRef";
@@ -77,6 +108,7 @@ import {
   PHONE_QUERY,
   SHORT_TOUCH_QUERY,
 } from "./viewport";
+import { sendShortcut } from "./Settings";
 
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 export const MOD_LABEL = IS_MAC ? "⌘" : "Ctrl";
@@ -291,15 +323,18 @@ function UploadStatus(props: {
 }
 
 function useAttachmentIntake() {
-  const environment = Environment.use();
-  const session = ThreadSession.use();
-  const files = useResource(() => session.state, "Composer/Files");
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const session = useProvider(ThreadSession);
+  const dispatch = useDispatch();
+  const sessionState = useEntity(session);
+  const files = useResource(() => sessionState(), "Composer/Files");
   const addFiles = async (picked: File[], pastedText = false) => {
     if (picked.length === 0) return;
     const admitted = admitFiles(picked, {
-      Reserved: session.state.Attachments.length + (files.value()?.Preparing.length ?? 0),
-      FileLimit: environment.state.FileAttachmentLimit,
-      UploadRoute: environment.state.UploadRoute,
+      Reserved: sessionState().Attachments.length + (files.value()?.Preparing.length ?? 0),
+      FileLimit: environmentState().FileAttachmentLimit,
+      UploadRoute: environmentState().UploadRoute,
       PastedText: pastedText,
     });
     const others = admitted.Accepted.filter((file) => file.Kind === "file");
@@ -307,14 +342,26 @@ function useAttachmentIntake() {
     // Images prepare for seconds, so other files are supplied first and show at once.
     for (const group of [others, images]) {
       if (group.length === 0) continue;
-      if (group === images) session.cancelHeldSend();
+      if (group === images) dispatch(cancelHeldSend, session);
       const supplied = await files.supply(group);
       if (supplied === undefined) {
-        session.addAttachments([], "Attachments aren't available right now. Try again.", 0);
+        dispatch(
+          addAttachments,
+          session,
+          [],
+          "Attachments aren't available right now. Try again.",
+          0,
+        );
         return;
       }
       const pasted = pastedText ? supplied.Picked[0] : undefined;
-      session.addAttachments(supplied.Picked, supplied.Error ?? admitted.Error, supplied.Preparing);
+      dispatch(
+        addAttachments,
+        session,
+        supplied.Picked,
+        supplied.Error ?? admitted.Error,
+        supplied.Preparing,
+      );
       // Follows the large-paste toast in apps/web/src/components/chat/useComposerAttachmentIntake.ts.
       if (pasted !== undefined) {
         toastManager.add({
@@ -327,7 +374,7 @@ function useAttachmentIntake() {
         });
       }
     }
-    if (admitted.Accepted.length === 0) session.addAttachments([], admitted.Error);
+    if (admitted.Accepted.length === 0) dispatch(addAttachments, session, [], admitted.Error);
   };
   const addFolders = (folders: File[]) => {
     const folder = folders.at(-1);
@@ -493,11 +540,23 @@ export function Composer(props: {
   onScrollKey?: (key: IComposerScrollKey) => void;
   question?: IAnswering;
 }) {
-  const environment = Environment.use();
-  const session = ThreadSession.use();
-  const sending = useInFlight(sendAction, () => session.state);
-  const rewinding = useInFlight(editFromHere, () => session.state);
-  const held = () => session.state;
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const environmentSendShortcut = useSelect(sendShortcut, environment);
+  const session = useProvider(ThreadSession);
+  const sessionState = useEntity(session);
+  const sessionStoppingRun = useSelect(stoppingRun, session);
+  const sessionProjectId = useSelect(projectId, session);
+  const sessionHeldSend = useSelect(heldSend, session);
+  const sessionCompactionOffer = useSelect(compactionOffer, session);
+  const sessionFollowUpBehavior = useSelect(followUpBehavior, session);
+  const sessionCanSteer = useSelect(canSteer, session);
+  const sessionPromptHistory = useSelect(promptHistory, session);
+  const sessionEarlierPrompts = useSelect(earlierPrompts, session);
+  const sessionEffectiveRuntimeMode = useSelect(effectiveRuntimeMode, session);
+  const sending = useInFlight(sendAction, () => sessionState());
+  const rewinding = useInFlight(editFromHere, () => sessionState());
+  const held = () => sessionState();
   const intake = useAttachmentIntake();
   const files = intake.files;
   const asked = () => {
@@ -513,7 +572,7 @@ export function Composer(props: {
   const fileStatus = (id: string) => files.value()?.Status[id];
   const preview = (id: string) => files.value()?.Previews[id];
   const [pasteAsTextUntil, setPasteAsTextUntil] = createSignal(0);
-  const noProvider = () => environment.state.Replica.Providers.length === 0;
+  const noProvider = () => environmentState().Replica.Providers.length === 0;
   const placeholder = () => {
     const question = asked();
     if (question !== null) return answerPlaceholder(question);
@@ -527,7 +586,7 @@ export function Composer(props: {
     );
   };
   const isDraft = () => held().NewThreadProjectId !== null;
-  const stopping = () => session.stoppingRun();
+  const stopping = () => sessionStoppingRun();
   const stopGuard = createStopClickGuard();
   createEffect(
     () => props.active === true,
@@ -542,12 +601,12 @@ export function Composer(props: {
     toolbar.addEventListener("click", swallow, true);
     return () => toolbar.removeEventListener("click", swallow, true);
   });
-  const clone = useProjectClone(() => session.projectId());
+  const clone = useProjectClone(() => sessionProjectId());
   // A dictated send goes from the transcript's arrival, so it can't wait for images.
   const blocked = () =>
     cloneSendBlock(clone()) ??
     (dictating() && preparing().length > 0 ? "Waiting for images to finish preparing" : null);
-  const sendHeld = () => session.heldSend();
+  const sendHeld = () => sessionHeldSend();
   const canSend = () =>
     blocked() === null &&
     !sending() &&
@@ -558,8 +617,9 @@ export function Composer(props: {
   const overlays = useOverlays();
   const navigation = useNavigation();
   const voiceOffered = useVoiceOffered();
-  const dictation = Dictation.use();
-  const voice = () => dictation.recording();
+  const dictation = useProvider(Dictation);
+  const dictationRecording = useSelect(recording, dictation);
+  const voice = () => dictationRecording();
   const ownsVoice = () => voice().ThreadId === held().ThreadId && voice().Phase !== "idle";
   const dictating = () => ownsVoice() && dictationBusy(voice().Phase);
   const voiceElsewhere = () => !ownsVoice() && dictationBusy(voice().Phase);
@@ -605,8 +665,8 @@ export function Composer(props: {
   const coarsePointer = createMediaQuery(COARSE_POINTER_QUERY);
   const alternateHeld = useAlternateHeld();
   const running = () => props.active === true;
-  const requiresModifier = () => composerRequiresModifier(environment.sendShortcut(), held().Draft);
-  const compactTokens = () => (answering() ? null : session.compactionOffer());
+  const requiresModifier = () => composerRequiresModifier(environmentSendShortcut(), held().Draft);
+  const compactTokens = () => (answering() ? null : sessionCompactionOffer());
   const compacts = () => {
     const tokens = compactTokens();
     return tokens === null || held().KeepFullHistory ? null : formatContextTokens(tokens);
@@ -621,24 +681,24 @@ export function Composer(props: {
     const mode = resolveComposerDispatchMode({
       running: running(),
       alternateModifier: alternate,
-      activeTurnDefault: session.followUpBehavior(),
-      canSteer: session.canSteer(),
+      activeTurnDefault: sessionFollowUpBehavior(),
+      canSteer: sessionCanSteer(),
     });
     if (dictating()) {
       props.onSend?.();
-      void dictation.sendAfterDictation(held().ThreadId, mode);
+      void dispatch(sendAfterDictation, dictation, held().ThreadId, mode);
       return;
     }
     if (sendHeld()) return;
     if (canSend()) props.onSend?.();
-    if (preparing().length > 0) session.holdSend(mode);
-    else session.send(mode);
+    if (preparing().length > 0) dispatch(holdSend, session, mode);
+    else dispatch(sendAction, session, mode);
     if (phone()) textarea.blur();
   };
   const startDictation = () => {
     const atCaret = document.activeElement === textarea;
     const text = held().Draft;
-    void environment.startDictation(held().ThreadId, {
+    void dispatch(startDictationAction, environment, held().ThreadId, {
       Text: text,
       Start: atCaret ? textarea.selectionStart : text.length,
       End: atCaret ? textarea.selectionEnd : text.length,
@@ -650,7 +710,7 @@ export function Composer(props: {
     () => {
       if (!owns() || answering() || !voiceOffered()) return;
       if (dictating()) {
-        if (voice().Phase === "recording") void dictation.stopDictation();
+        if (voice().Phase === "recording") void dispatch(stopDictation, dictation);
       } else if (!voiceElsewhere()) startDictation();
     },
     (event, composingIn) => {
@@ -659,7 +719,7 @@ export function Composer(props: {
       if (!dictationTakesEscape(event, layerOpen, composingIn)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      void dictation.cancelDictation();
+      void dispatch(cancelDictation, dictation);
     },
   );
 
@@ -669,9 +729,13 @@ export function Composer(props: {
   };
   const trackCursor = () => moveCaret(textarea.value, textarea.selectionStart);
   const writeDraft = (text: string, start: number, end: number) => {
-    session.setDraft(text);
+    dispatch(setDraft, session, text);
     if (dictating())
-      void dictation.editDictation(held().ThreadId, { Text: text, Start: start, End: end });
+      void dispatch(editDictation, dictation, held().ThreadId, {
+        Text: text,
+        Start: start,
+        End: end,
+      });
   };
   const replaceDraft = (text: string, caret: number) => {
     textarea.value = text;
@@ -727,7 +791,7 @@ export function Composer(props: {
     const recall = () => {
       const step = stepPromptHistory({
         Direction: direction,
-        Entries: session.promptHistory(),
+        Entries: sessionPromptHistory(),
         Position: position,
         Current: current,
       });
@@ -737,7 +801,7 @@ export function Composer(props: {
       return true;
     };
     if (recall()) return true;
-    const earlier = direction === "backward" ? session.earlierPrompts() : null;
+    const earlier = direction === "backward" ? sessionEarlierPrompts() : null;
     if (earlier === null) return false;
     setLoadingEarlier(true);
     void dispatch(loadEarlier, earlier).finally(() => {
@@ -779,7 +843,9 @@ export function Composer(props: {
     const { files: pasted, folders, unreadyImages } = splitTransferredFiles(data);
     const types = Array.from(data.types);
     if (clipboardImageNotReady({ types, files: pasted, folders, unreadyImages })) {
-      session.addAttachments(
+      dispatch(
+        addAttachments,
+        session,
         [],
         "The pasted image has not finished copying. Paste again in a moment.",
       );
@@ -826,7 +892,7 @@ export function Composer(props: {
       Selection: selection,
       AttachedNames: held().Attachments.map((file) => file.Name),
       Reserved: held().Attachments.length,
-      FileLimit: environment.state.FileAttachmentLimit,
+      FileLimit: environmentState().FileAttachmentLimit,
     });
     if (decision.Kind === "inline") return false;
     if (decision.Kind === "refuse") {
@@ -867,7 +933,7 @@ export function Composer(props: {
         <HeldSendBanner
           preparing={preparing().length}
           onCancel={() => {
-            session.cancelHeldSend();
+            dispatch(cancelHeldSend, session);
             textarea.focus();
           }}
         />
@@ -878,7 +944,7 @@ export function Composer(props: {
           if (event.key !== "Escape" || !sendHeld() || event.defaultPrevented) return;
           if (event.isComposing) return;
           event.preventDefault();
-          session.cancelHeldSend();
+          dispatch(cancelHeldSend, session);
         }}
         class={COMPOSER_SURFACE}
         data-collapsed={collapsed() ? "" : undefined}
@@ -909,8 +975,8 @@ export function Composer(props: {
                 <SendButton
                   running={running()}
                   alternate={alternateHeld()}
-                  followUp={session.followUpBehavior()}
-                  canSteer={session.canSteer()}
+                  followUp={sessionFollowUpBehavior()}
+                  canSteer={sessionCanSteer()}
                   sending={sending()}
                   held={sendHeld()}
                   disabled={!canSend()}
@@ -924,7 +990,11 @@ export function Composer(props: {
                 />
               }
             >
-              <StopButton stopping={stopping()} class="ml-0" onStop={() => session.stopRun()} />
+              <StopButton
+                stopping={stopping()}
+                class="ml-0"
+                onStop={() => dispatch(stopRun, session)}
+              />
             </Show>
           </div>
         </Show>
@@ -957,7 +1027,7 @@ export function Composer(props: {
                     status={fileStatus(file.Id)}
                     name={file.Name}
                     tile
-                    onRetry={() => session.retryAttachment(file.Id)}
+                    onRetry={() => dispatch(retryAttachment, session, file.Id)}
                   />
                   <span class="absolute right-1 top-1 flex">
                     <Button
@@ -965,7 +1035,7 @@ export function Composer(props: {
                       size="icon-xs"
                       aria-label={`Remove ${file.Name}`}
                       data-tip={`Remove ${file.Name}`}
-                      onClick={() => session.removeAttachment(file.Id)}
+                      onClick={() => dispatch(removeAttachment, session, file.Id)}
                     >
                       <X />
                     </Button>
@@ -985,7 +1055,7 @@ export function Composer(props: {
                       size="icon-xs"
                       aria-label={`Remove ${image.Name}`}
                       data-tip={`Remove ${image.Name}`}
-                      onClick={() => session.removeAttachment(image.Id)}
+                      onClick={() => dispatch(removeAttachment, session, image.Id)}
                     >
                       <X />
                     </Button>
@@ -1012,14 +1082,14 @@ export function Composer(props: {
                   <UploadStatus
                     status={fileStatus(file.Id)}
                     name={file.Name}
-                    onRetry={() => session.retryAttachment(file.Id)}
+                    onRetry={() => dispatch(retryAttachment, session, file.Id)}
                   />
                   <Button
                     variant="ghost"
                     size="icon-xs"
                     aria-label={`Remove ${file.Name}`}
                     data-tip={`Remove ${file.Name}`}
-                    onClick={() => session.removeAttachment(file.Id)}
+                    onClick={() => dispatch(removeAttachment, session, file.Id)}
                   >
                     <X />
                   </Button>
@@ -1060,7 +1130,7 @@ export function Composer(props: {
             if (isPasteAsTextShortcut(event, IS_MAC)) setPasteAsTextUntil(event.timeStamp + 1_000);
             if (event.key === "Escape" && sendHeld() && !event.isComposing) {
               event.preventDefault();
-              session.cancelHeldSend();
+              dispatch(cancelHeldSend, session);
               return;
             }
             if (!answering() && (onMenuKey(event) || onHistoryKey(event))) {
@@ -1096,7 +1166,7 @@ export function Composer(props: {
               }
             }
             const modifier = composerRequiresModifier(
-              environment.sendShortcut(),
+              environmentSendShortcut(),
               event.currentTarget.value,
             );
             if (!enterSends(event, coarsePointer(), modifier, running())) return;
@@ -1139,7 +1209,7 @@ export function Composer(props: {
                 class="hidden"
                 aria-label="Attach files"
                 multiple
-                disabled={files.status().State !== "live"}
+                disabled={files.status().state !== "live"}
                 onChange={(event) => {
                   void intake.addFiles(Array.from(event.currentTarget.files ?? []));
                   event.currentTarget.value = "";
@@ -1151,7 +1221,7 @@ export function Composer(props: {
           <Show when={!(phone() && ownsVoice())}>
             <ModelPicker />
             <Show when={compactTokens()}>{(tokens) => <CompactToggle tokens={tokens()} />}</Show>
-            <Show when={!isDraft() && session.effectiveRuntimeMode() !== DEFAULT_RUNTIME_MODE}>
+            <Show when={!isDraft() && sessionEffectiveRuntimeMode() !== DEFAULT_RUNTIME_MODE}>
               <PermissionsChip />
             </Show>
           </Show>
@@ -1176,7 +1246,7 @@ export function Composer(props: {
               class="ml-[5px]"
               onStop={() => {
                 stopGuard.stopClicked();
-                session.stopRun();
+                dispatch(stopRun, session);
               }}
             />
           </Show>
@@ -1184,8 +1254,8 @@ export function Composer(props: {
             <SendButton
               running={running()}
               alternate={alternateHeld()}
-              followUp={session.followUpBehavior()}
-              canSteer={session.canSteer()}
+              followUp={sessionFollowUpBehavior()}
+              canSteer={sessionCanSteer()}
               sending={sending()}
               held={sendHeld()}
               disabled={!canSend() && !(dictating() && voice().Phase !== "preparing")}

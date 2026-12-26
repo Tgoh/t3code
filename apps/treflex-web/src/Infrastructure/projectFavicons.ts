@@ -9,20 +9,20 @@ import { request } from "@t3tools/client-runtime/rpc";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { EnvironmentId, WS_METHODS } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import type { IResourceImplementation } from "treflex";
+import type { ResourceImplementation } from "treflex";
 
 import { createProjectFaviconSource, type IProjectFaviconTarget } from "../projectIcon";
 import { connectionRuntime } from "./connection";
 
 declare module "treflex" {
-  interface IResourceTypeRegistry {
+  interface ResourceTypeRegistry {
     projectFavicons: {
-      Params: { EnvironmentId: string };
-      Methods: {
+      params: { EnvironmentId: string };
+      methods: {
         request(target: IProjectFaviconTarget): void;
         refresh(target: IProjectFaviconTarget, failedSrc: string): void;
       };
-      Value: Readonly<Record<string, string | null>>;
+      value: Readonly<Record<string, string | null>>;
     };
   }
 }
@@ -105,7 +105,7 @@ const imageCache = createProjectFaviconCache({
 
 const httpBaseUrl = `${location.origin}/`;
 
-export const projectFavicons: IResourceImplementation<"projectFavicons"> = (params, r) => {
+export const projectFavicons: ResourceImplementation<"projectFavicons"> = (params, r) => {
   const environmentId = EnvironmentId.make(params.EnvironmentId);
   const source = createProjectFaviconSource({
     cache: imageCache,

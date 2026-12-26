@@ -1,47 +1,26 @@
 import { render } from "@solidjs/web";
 import { flush } from "solid-js";
+import { implementation, settled } from "treflex";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import {
+  answerFeedbackEffect,
+  answerHandoffEffect,
+  handoffOptionsEffect,
+  type IHandoffOptions,
+} from "./Infrastructure/commandEffects";
 import type { IWireTurnItem } from "./Infrastructure/wire";
 import { ItemRequestRow } from "./ItemRequestViews";
+import { featureTree } from "./testing/featureTree";
 
-const request = {
-  state: { id: "item-1", $Id: "entity-1" },
-  answerSecret: vi.fn(async () => true),
-  answerLink: vi.fn(async () => true),
-  answerFeedback: vi.fn(async () => true),
-  answerHandoff: vi.fn(async () => true),
-  itemAnswerError: () => null,
-};
+const answerFeedback = vi.fn((_effect: object) => null);
+const answerHandoff = vi.fn((_effect: object) => undefined);
+const handoffOptions = vi.fn((_effect: object) => targets);
+const NO_TARGETS: IHandoffOptions = { Options: [], Scratch: false };
+let targets = NO_TARGETS;
+let rows: Record<string, { visibility: string }> = {};
 
-const thread = {
-  state: {
-    EnvironmentId: "env-1",
-    ThreadId: "thread-1",
-    Rows: {} as Record<string, { visibility: string }>,
-    ItemRequests: { "item-1": request.state } as Record<string, unknown>,
-  },
-};
-
-const targets = {
-  state: { Options: null as unknown[] | null, Scratch: false, Error: null as string | null },
-  dispatch: vi.fn(),
-};
-
-vi.mock("treflex-solid", async (original) => ({
-  ...(await original<typeof import("treflex-solid")>()),
-  useInFlight: () => () => false,
-  useComponentState: () => targets,
-}));
 vi.mock("./ComposerMenus", () => ({ RUNTIME_MODE_CONFIG: {} }));
-vi.mock("./OpenThread", () => ({ default: { use: () => thread } }));
-vi.mock("./ItemRequest", async (original) => ({
-  ...(await original<typeof import("./ItemRequest")>()),
-  default: {
-    provider: (component: (props: object) => unknown) => (props: object) => component(props),
-    use: () => request,
-  },
-}));
 
 Element.prototype.getAnimations ??= () => [];
 
@@ -49,7 +28,8 @@ const disposers: Array<() => void> = [];
 afterEach(() => {
   for (const dispose of disposers.splice(0)) dispose();
   document.body.innerHTML = "";
-  thread.state.Rows = {};
+  rows = {};
+  targets = NO_TARGETS;
   vi.clearAllMocks();
 });
 
@@ -59,9 +39,23 @@ const buttonNamed = (host: HTMLElement, name: string) =>
 function show(item: Record<string, unknown>) {
   const host = document.createElement("div");
   document.body.append(host);
+  const { Features } = featureTree(
+    { Thread: { Rows: rows, ItemRequests: { "item-1": { $Id: "entity-1", id: "item-1" } } } },
+    {
+      implementations: [
+        implementation(answerFeedbackEffect, answerFeedback),
+        implementation(answerHandoffEffect, answerHandoff),
+        implementation(handoffOptionsEffect, handoffOptions),
+      ],
+    },
+  );
   disposers.push(
     render(
-      () => <ItemRequestRow id="item-1" item={{ id: "item-1", ...item } as IWireTurnItem} />,
+      () => (
+        <Features>
+          <ItemRequestRow id="item-1" item={{ id: "item-1", ...item } as IWireTurnItem} />
+        </Features>
+      ),
       host,
     ),
   );
@@ -167,7 +161,7 @@ const feedback = (fields: Record<string, unknown> = {}) => ({
 });
 
 describe("a feedback request", () => {
-  it("asks before sending, previewing exactly what Send sends", () => {
+  it("asks before sending, previewing exactly what Send sends", async () => {
     const host = show(feedback());
     expect(host.textContent).toContain("Send this report to the T3 team?");
     expect(host.textContent).toContain("The diff panel");
@@ -180,10 +174,17 @@ describe("a feedback request", () => {
     host.querySelector<HTMLButtonElement>('[role="switch"]')!.click();
     flush();
     expect(host.textContent).toContain("Open the diff");
+    const answered = (answer: "send" | "decline") =>
+      expect.objectContaining({
+        EnvironmentId: "env-1",
+        Input: { threadId: "thread-1", turnItemId: "item-1", answer, includeConversation: true },
+      });
     buttonNamed(host, "Send")!.click();
-    expect(request.answerFeedback).toHaveBeenCalledWith("env-1", "thread-1", "send", true);
+    await settled();
+    expect(answerFeedback.mock.calls.map(([effect]) => effect)).toEqual([answered("send")]);
     buttonNamed(host, "Don't send")!.click();
-    expect(request.answerFeedback).toHaveBeenLastCalledWith("env-1", "thread-1", "decline", true);
+    await settled();
+    expect(answerFeedback.mock.lastCall?.[0]).toEqual(answered("decline"));
   });
 
   it("once answered, says how and opens to what was sent", () => {
@@ -198,7 +199,7 @@ describe("a feedback request", () => {
   });
 
   it("waits in the thread that asked when a fork inherits it", () => {
-    thread.state.Rows = { "item-1": { visibility: "inherited" } };
+    rows = { "item-1": { visibility: "inherited" } };
     const host = show(feedback());
     expect(host.textContent).toContain("Waiting in the original thread");
     expect(buttonNamed(host, "Send")).toBeUndefined();
@@ -215,39 +216,45 @@ const handoff = (fields: Record<string, unknown> = {}) => ({
   ...fields,
 });
 
-const option = (environmentId: string, label: string, fields: Record<string, unknown> = {}) => ({
-  environmentId,
-  label,
-  projectId: null,
-  reason: null,
-  ...fields,
-});
+const option = (environmentId: string, label: string, fields: Record<string, unknown> = {}) =>
+  ({
+    environmentId,
+    label,
+    projectId: null,
+    reason: null,
+    ...fields,
+  }) as unknown as IHandoffOptions["Options"][number];
 
 describe("a move request", () => {
-  it("reads the machines it can move to and moves to the agent's pick with its project", () => {
-    targets.state = {
+  it("reads the machines it can move to and moves to the agent's pick with its project", async () => {
+    targets = {
       Options: [option("env-2", "Laptop"), option("env-3", "Server", { reason: "Offline" })],
       Scratch: false,
-      Error: null,
     };
     const host = show(handoff());
-    expect(targets.dispatch).toHaveBeenCalled();
+    await settled();
+    expect(handoffOptions).toHaveBeenCalled();
     expect(host.textContent).toContain("Move this thread to another machine?");
     expect(host.querySelector('[data-slot="select-trigger"]')?.textContent).toContain("Laptop");
+    const answered = (Answer: object) =>
+      expect.objectContaining({
+        EnvironmentId: "env-1",
+        ThreadId: "thread-1",
+        ItemId: "item-1",
+        Answer,
+      });
     buttonNamed(host, "Move")!.click();
-    expect(request.answerHandoff).toHaveBeenCalledWith("env-1", "thread-1", {
-      Kind: "move",
-      EnvironmentId: "env-2",
-      ProjectId: "project-2",
-    });
+    await settled();
+    expect(answerHandoff.mock.calls.map(([effect]) => effect)).toEqual([
+      answered({ Kind: "move", EnvironmentId: "env-2", ProjectId: "project-2" }),
+    ]);
     buttonNamed(host, "Not now")!.click();
-    expect(request.answerHandoff).toHaveBeenLastCalledWith("env-1", "thread-1", {
-      Kind: "decline",
-    });
+    await settled();
+    expect(answerHandoff.mock.lastCall?.[0]).toEqual(answered({ Kind: "decline" }));
   });
 
-  it("needs a project picked where the target asks for one", () => {
-    targets.state = {
+  it("needs a project picked where the target asks for one", async () => {
+    targets = {
       Options: [
         option("env-3", "Server", {
           projectSelectionRequired: true,
@@ -255,9 +262,9 @@ describe("a move request", () => {
         }),
       ],
       Scratch: false,
-      Error: null,
     };
     const host = show(handoff({ environmentId: "env-3", projectId: undefined }));
+    await settled();
     expect(buttonNamed(host, "Move")!.disabled).toBe(true);
     expect(host.querySelectorAll('[data-slot="select-trigger"]')[1]?.textContent).toContain(
       "Choose a project",

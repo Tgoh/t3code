@@ -5,7 +5,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { implementation, type IResourceImplementation } from "treflex";
+import { implementation, type ResourceImplementation } from "treflex";
 
 import { reportActivityEffect } from "./clientActivity";
 import { inEnvironment } from "./commandsImpl";
@@ -54,10 +54,7 @@ export const reportActivityImpl = implementation(reportActivityEffect, async (in
   return inEnvironment(input.EnvironmentId, report).catch(() => "failed" as const);
 });
 
-export const environmentConnected: IResourceImplementation<"environmentConnected"> = (
-  params,
-  r,
-) => {
+export const environmentConnected: ResourceImplementation<"environmentConnected"> = (params, r) => {
   let generation: number | null = null;
   const program = Effect.gen(function* () {
     const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
@@ -79,7 +76,7 @@ export const environmentConnected: IResourceImplementation<"environmentConnected
 };
 
 /** Reports visibility, focus and recent interaction, on open and whenever one changes. */
-export const deviceActivity: IResourceImplementation<"deviceActivity"> = (_params, r) => {
+export const deviceActivity: ResourceImplementation<"deviceActivity"> = (_params, r) => {
   let lastInteractionAt = Number.NEGATIVE_INFINITY;
   let recent = false;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;

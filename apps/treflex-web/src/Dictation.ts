@@ -2,22 +2,23 @@ import type { VoiceInputPhase, VoiceInputState } from "@t3tools/client-runtime/v
 import type { SpeechTranscriptionOptions } from "@t3tools/contracts";
 import { resolveSpeechVocabulary } from "@t3tools/shared/speech";
 import {
-  type IActionGenerator,
-  type IEntity,
-  type IOpenGenerator,
-  type ISelectorGenerator,
+  type ActionGenerator,
+  type Entity,
+  type OpenGenerator,
+  type SelectorGenerator,
   isEnded,
-  leading,
   open,
   openResource,
   parallelSettled,
   publishToNearest,
-  receiver,
   resource,
-  start,
-  transient,
+  handOff,
+  transientKind,
+  named,
+  type ResourceDeliveryOf,
+  action,
 } from "treflex";
-import { createEntityFeature } from "treflex-solid";
+import { createProvider } from "treflex-solid";
 
 import type { IEnvironment } from "./Environment";
 import type { IDispatchMode } from "./Infrastructure/commandEffects";
@@ -36,13 +37,13 @@ import { serverError } from "./Infrastructure/serverError";
 import { toast } from "./Infrastructure/toasts";
 import { openView } from "./Settings";
 import { threadProjectId } from "./ThreadSession";
-import { cancelDownload, downloadModel, follow, loadModels, selectModel } from "./VoiceModels";
+import { follow, loadModels } from "./VoiceModels";
 
 declare module "treflex" {
-  interface IResourceRegistry {
-    "Voice/Dictation": { Type: "dictation" };
+  interface ResourceRegistry {
+    "Voice/Dictation": { type: "dictation" };
   }
-  interface IMessageRegistry {
+  interface MessageRegistry {
     /** A transcript for a thread's draft, which only the environment can reach. */
     "Dictation/Commit": {
       ThreadId: string;
@@ -53,7 +54,7 @@ declare module "treflex" {
   }
 }
 
-export interface IDictation extends IEntity {
+export interface IDictation extends Entity<IDictation> {
   Models: IVoiceModel[] | null;
 }
 
@@ -85,7 +86,7 @@ const IDLE: IRecording = {
 };
 
 // A restore can't reopen a live microphone.
-const recordingMark = (draft: IDictation) => transient(draft, "Voice/Recording", IDLE);
+const recordingMark = transientKind("Voice/Recording", IDLE);
 
 export const STALE_DRAFT =
   "The draft changed while voice input was running. The transcript was not added.";
@@ -99,8 +100,8 @@ export const dictationBusy = (phase: VoiceInputPhase) =>
   phase === "transcribing" ||
   phase === "post-processing";
 
-export function* openDictation(draft: IDictation): IActionGenerator {
-  yield* openResource(draft, "Voice/Dictation", DictationReceiver, { Type: "dictation" });
+export function* openDictation(draft: IDictation): ActionGenerator {
+  yield* openResource(draft, "Voice/Dictation", { type: "dictation", action: Dictation });
 }
 
 function* fail(
@@ -108,7 +109,7 @@ function* fail(
   threadId: string,
   error: string,
   action: VoiceInputState["errorAction"],
-): IActionGenerator {
+): ActionGenerator {
   Object.assign(yield* recordingMark(draft), {
     ...IDLE,
     ThreadId: threadId,
@@ -121,7 +122,7 @@ function* fail(
 function* recordingOptions(
   draft: IEnvironment,
   threadId: string,
-): IActionGenerator<{ Options: SpeechTranscriptionOptions; Streaming: boolean }> {
+): ActionGenerator<{ Options: SpeechTranscriptionOptions; Streaming: boolean }> {
   const settings = draft.Local.ClientSettings ?? (yield* storedClientSettingsEffect());
   const projectId = threadProjectId(
     draft.Replica,
@@ -150,7 +151,11 @@ function* recordingOptions(
 
 // Follows start in apps/web/src/speech/useEnvironmentSpeechInput.ts: the destination's status is
 // read fresh first, and a missing model points to Voice settings instead of recording.
-export function* startDictation(draft: IEnvironment, threadId: string, text: IDictationDraft) {
+export const startDictation = action(function* startDictation(
+  draft: IEnvironment,
+  threadId: string,
+  text: IDictationDraft,
+) {
   const state = yield* recordingMark(draft.Local.Dictation);
   if (state.Phase !== "idle" && state.Phase !== "error") return;
   if (draft.Local.Preferences.VoiceDestination === null) {
@@ -195,17 +200,19 @@ export function* startDictation(draft: IEnvironment, threadId: string, text: IDi
     Draft: text,
     ...options,
   });
-}
+});
 
 // Follows prewarm in apps/web/src/speech/useEnvironmentSpeechInput.ts.
-export function* prewarmDictation(draft: IEnvironment): IOpenGenerator {
-  if (draft.Local.Preferences.VoiceDestination !== "server") return;
-  if ((yield* recordingMark(draft.Local.Dictation)).Phase !== "idle") return;
-  yield* open(voicePrewarmEffect());
-}
-leading(prewarmDictation);
+export const prewarmDictation = action(
+  function* prewarmDictation(draft: IEnvironment): OpenGenerator {
+    if (draft.Local.Preferences.VoiceDestination !== "server") return;
+    if ((yield* recordingMark(draft.Local.Dictation)).Phase !== "idle") return;
+    yield* open(voicePrewarmEffect());
+  },
+  { whileRunning: "ignore" },
+);
 
-function* stillPreparing(draft: IDictation, threadId: string): IActionGenerator<boolean> {
+function* stillPreparing(draft: IDictation, threadId: string): ActionGenerator<boolean> {
   const state = yield* recordingMark(draft);
   return state.Phase === "preparing" && state.ThreadId === threadId;
 }
@@ -214,81 +221,89 @@ function* stillPreparing(draft: IDictation, threadId: string): IActionGenerator<
  * The composer stays editable while recording, as stock's `allowDraftEdits` composer does, so
  * the transcript lands relative to the draft as it is when the recording ends.
  */
-export function* editDictation(
+export const editDictation = action(function* editDictation(
   draft: IDictation,
   threadId: string,
   text: IDictationDraft,
-): IActionGenerator {
+): ActionGenerator {
   const state = yield* recordingMark(draft);
   if (state.ThreadId === threadId && dictationBusy(state.Phase))
     yield* resource(draft, "Voice/Dictation").edit(threadId, text);
-}
+});
 
-export function* stopDictation(draft: IDictation): IActionGenerator {
+export const stopDictation = action(function* stopDictation(draft: IDictation): ActionGenerator {
   if ((yield* recordingMark(draft)).Phase === "recording")
     yield* resource(draft, "Voice/Dictation").stop();
-}
+});
 
-export function* cancelDictation(draft: IDictation): IActionGenerator {
+export const cancelDictation = action(function* cancelDictation(
+  draft: IDictation,
+): ActionGenerator {
   const state = yield* recordingMark(draft);
   if (state.Phase === "idle") return;
   Object.assign(state, IDLE);
   yield* resource(draft, "Voice/Dictation").cancel();
-}
+});
 
 /** Follows submitAfterDictation in apps/web/src/speech/useEnvironmentSpeechInput.ts. */
-export function* sendAfterDictation(
+export const sendAfterDictation = action(function* sendAfterDictation(
   draft: IDictation,
   threadId: string,
   mode: IDispatchMode,
-): IActionGenerator {
+): ActionGenerator {
   const state = yield* recordingMark(draft);
   if (state.ThreadId !== threadId || !dictationBusy(state.Phase) || state.Phase === "preparing")
     return;
   if (state.SubmitMode !== null) return;
   state.SubmitMode = mode;
   if (state.Phase === "recording") yield* resource(draft, "Voice/Dictation").stop();
-}
+});
 
 /** Turning voice off stops audio leaving the device at once, as stock's revoked grant does. */
-export function* setVoiceDestination(
+export const setVoiceDestination = action(function* setVoiceDestination(
   draft: IEnvironment,
   destination: IVoiceDestination,
-): IActionGenerator {
+): ActionGenerator {
   yield* setPreferences(draft, { VoiceDestination: destination });
-  if (destination === "server") yield* start(loadModels, draft.Local.Dictation);
+  if (destination === "server") yield* handOff(loadModels(draft.Local.Dictation));
   else yield* cancelDictation(draft.Local.Dictation);
-}
+});
 
 /** A deleted thread's recording has nowhere to go. */
-export function* dropDictation(draft: IDictation, threadId: string): IActionGenerator {
+export function* dropDictation(draft: IDictation, threadId: string): ActionGenerator {
   if ((yield* recordingMark(draft)).ThreadId === threadId) yield* cancelDictation(draft);
 }
 
 /** The controller emits idle after a commit; until then, the refusal's error has to outlast it. */
-export function* refuseTranscript(draft: IDictation, threadId: string): IActionGenerator {
+export const refuseTranscript = action(function* refuseTranscript(
+  draft: IDictation,
+  threadId: string,
+): ActionGenerator {
   const state = yield* recordingMark(draft);
   const { Phase } = state;
   if (Phase === "preparing" || Phase === "recording") return;
   yield* fail(draft, threadId, STALE_DRAFT, "retry");
   state.HoldError = Phase !== "idle" && Phase !== "error";
-}
+});
 
-export function* recording(draft: IDictation): ISelectorGenerator<IRecording> {
+export function* recording(draft: IDictation): SelectorGenerator<IRecording> {
   return yield* recordingMark(draft);
 }
 
-export const DictationReceiver = receiver<IDictation>("DictationReceiver")({
-  *"Voice/Dictation"(draft, message) {
-    if (isEnded(message)) {
-      Object.assign(yield* recordingMark(draft), IDLE);
-      return;
-    }
-    yield* apply(draft, message);
-  },
+export const Dictation = action(function* Dictation(
+  draft: IDictation,
+  message: ResourceDeliveryOf<"Voice/Dictation">,
+) {
+  if (isEnded(message)) {
+    Object.assign(yield* recordingMark(draft), IDLE);
+    return;
+  }
+  yield* apply(draft, message);
 });
 
-function* apply(draft: IDictation, message: IDictationMessage): IActionGenerator {
+named("Voice", { Dictation });
+
+function* apply(draft: IDictation, message: IDictationMessage): ActionGenerator {
   const state = yield* recordingMark(draft);
   if (message.Kind === "commit") {
     const mode = state.SubmitMode;
@@ -319,16 +334,4 @@ function* apply(draft: IDictation, message: IDictationMessage): IActionGenerator
   });
 }
 
-export default createEntityFeature<IDictation>("Dictation")(
-  {
-    editDictation,
-    stopDictation,
-    cancelDictation,
-    sendAfterDictation,
-    loadModels,
-    downloadModel,
-    selectModel,
-    cancelDownload,
-  },
-  { recording },
-);
+export default createProvider<IDictation>("Dictation");

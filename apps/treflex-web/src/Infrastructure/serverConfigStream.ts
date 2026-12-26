@@ -1,7 +1,7 @@
 import { ServerConfigStreamEvent } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import type { IResourceImplementation } from "treflex";
+import type { ResourceImplementation } from "treflex";
 
 import { followItems } from "./followItems";
 import { holdServerConfigEvent, serverConfigEvents } from "./serverConfigEvents";
@@ -10,17 +10,17 @@ import { type Wire, wireCodec } from "./wire";
 export type IWireServerConfigEvent = Wire<ServerConfigStreamEvent>;
 
 declare module "treflex" {
-  interface IResourceTypeRegistry {
+  interface ResourceTypeRegistry {
     serverConfigStream: {
-      Params: { EnvironmentId: string };
-      Message: { Item: IWireServerConfigEvent };
+      params: { EnvironmentId: string };
+      message: { Item: IWireServerConfigEvent };
     };
   }
 }
 
 const encodeEvent = Schema.encodeEffect(wireCodec(ServerConfigStreamEvent));
 
-export const serverConfigStream: IResourceImplementation<"serverConfigStream"> = (params, r) =>
+export const serverConfigStream: ResourceImplementation<"serverConfigStream"> = (params, r) =>
   followItems(
     r,
     params.EnvironmentId,

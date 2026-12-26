@@ -1,31 +1,13 @@
 import { render } from "@solidjs/web";
 import { serializeTableElementToMarkdown } from "@t3tools/shared/markdownClipboard";
 import { createSignal, Errored, flush, For } from "solid-js";
+import { implementation, settled } from "treflex";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { assetUrlEffect } from "./Infrastructure/commandEffects";
 import { Markdown, ViewedImage } from "./Markdown";
+import { featureTree } from "./testing/featureTree";
 
-const mediaDispatch = vi.hoisted(() => vi.fn());
-vi.mock("treflex-solid", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("treflex-solid")>()),
-  useComponentState: () => ({
-    state: { Url: null, Failed: false, Size: null },
-    dispatch: mediaDispatch,
-  }),
-  useDispatch: () => () => Promise.resolve(),
-}));
-
-vi.mock("./Environment", () => ({
-  default: {
-    use: () => ({
-      colorScheme: () => "dark",
-      wordWrap: () => false,
-      openMode: () => "remote",
-      state: { EnvironmentId: "env", Replica: { Shell: { Threads: {}, Projects: {} } } },
-    }),
-  },
-}));
-vi.mock("./OpenThread", () => ({ default: { use: () => ({ state: { Thread: undefined } }) } }));
 vi.mock("./workspaceRoot", () => ({ useWorkspaceRoot: () => () => undefined }));
 vi.mock("./markdownTokens", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./markdownTokens")>();
@@ -46,19 +28,22 @@ describe("Markdown", () => {
     const [texts, setTexts] = createSignal(["**good** one", "bad **two**\nnext"]);
     const onError = vi.fn();
     using logged = vi.spyOn(console, "error");
+    const { Features } = featureTree();
     const host = document.createElement("div");
     const dispose = render(
       () => (
-        <Errored fallback="crashed">
-          <p>header</p>
-          <For each={texts()} keyed={false}>
-            {(text) => (
-              <section>
-                <Markdown text={text()} fromUser={false} />
-              </section>
-            )}
-          </For>
-        </Errored>
+        <Features>
+          <Errored fallback="crashed">
+            <p>header</p>
+            <For each={texts()} keyed={false}>
+              {(text) => (
+                <section>
+                  <Markdown text={text()} fromUser={false} />
+                </section>
+              )}
+            </For>
+          </Errored>
+        </Features>
       ),
       host,
       undefined,
@@ -82,8 +67,13 @@ describe("Markdown", () => {
   it("makes a link's descriptive label the file link, with the chip's menu on the keyboard", () => {
     const host = document.createElement("div");
     document.body.append(host);
+    const { Features } = featureTree();
     const dispose = render(
-      () => <Markdown text="See [the parser](/repo/src/parse.ts:4)." fromUser={false} />,
+      () => (
+        <Features>
+          <Markdown text="See [the parser](/repo/src/parse.ts:4)." fromUser={false} />
+        </Features>
+      ),
       host,
     );
     const link = host.querySelector("a");
@@ -109,12 +99,15 @@ describe("Markdown", () => {
       },
     );
     const host = document.createElement("div");
+    const { Features } = featureTree();
     const dispose = render(
       () => (
-        <Markdown
-          text={"| File | Note |\n| --- | --- |\n| `/repo/a.ts:3` | a \\| b |"}
-          fromUser={false}
-        />
+        <Features>
+          <Markdown
+            text={"| File | Note |\n| --- | --- |\n| `/repo/a.ts:3` | a \\| b |"}
+            fromUser={false}
+          />
+        </Features>
       ),
       host,
     );
@@ -127,19 +120,26 @@ describe("Markdown", () => {
 });
 
 describe("ViewedImage", () => {
-  it("holds a frame sized from the tool's dimensions while it runs, and asks for the file once done", () => {
+  it("holds a frame sized from the tool's dimensions while it runs, and asks for the file once done", async () => {
     const [pending, setPending] = createSignal(true);
+    const sign = vi.fn(() => ({ Url: "https://host/shot.png", ExpiresAt: 1 }));
+    const { Features } = featureTree(
+      {},
+      { implementations: [implementation(assetUrlEffect, sign)] },
+    );
     const host = document.createElement("div");
     const dispose = render(
       () => (
-        <ViewedImage
-          resource={{ _tag: "media-file", threadId: "t", path: "/w/shot.png" } as never}
-          fragment=""
-          alt="shot.png"
-          size="strip"
-          pending={pending()}
-          knownSize={{ Width: 800, Height: 400 }}
-        />
+        <Features>
+          <ViewedImage
+            resource={{ _tag: "media-file", threadId: "t", path: "/w/shot.png" } as never}
+            fragment=""
+            alt="shot.png"
+            size="strip"
+            pending={pending()}
+            knownSize={{ Width: 800, Height: 400 }}
+          />
+        </Features>
       ),
       host,
     );
@@ -148,11 +148,13 @@ describe("ViewedImage", () => {
     expect(frame?.getAttribute("aria-label")).toBe("Loading image");
     expect(frame?.style.aspectRatio).toBe("800 / 400");
     expect(frame?.style.maxWidth).toBe("min(100%, 30rem, 20rem)");
-    expect(mediaDispatch).not.toHaveBeenCalled();
+    await settled();
+    expect(sign).not.toHaveBeenCalled();
 
     setPending(false);
     flush();
-    expect(mediaDispatch).toHaveBeenCalledTimes(1);
+    await settled();
+    expect(sign).toHaveBeenCalledTimes(1);
     dispose();
   });
 });

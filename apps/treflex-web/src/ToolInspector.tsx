@@ -49,6 +49,8 @@ import { cleanupRef } from "./ui/cleanupRef";
 import { ADDED_TEXT, REMOVED_TEXT } from "./ui/notes";
 import { answeredQuestions, formatWorkspaceRelativePath, workLogEntry } from "./workLog";
 import { useWorkspaceRoot } from "./workspaceRoot";
+import { colorScheme } from "./Preferences";
+import { useProvider, useSelect } from "treflex-solid";
 
 /** The item types whose expanded row shows stock's per-tool detail. */
 export const INSPECTED_TYPES = new Set<IWireTurnItem["type"]>([
@@ -80,16 +82,17 @@ const withJsonWrapPoints = (html: string) =>
   html.replace(/>([^<]+)</gu, (_, text: string) => `>${jsonWrapPoints(text).join("<wbr>")}<`);
 
 function HighlightedText(props: { text: string; language: string }) {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const environmentColorScheme = useSelect(colorScheme, environment);
   const [loads, setLoads] = createSignal(0);
   const html = createMemo(() => {
     loads();
-    const markup = cachedHighlight(props.text, props.language, environment.colorScheme());
+    const markup = cachedHighlight(props.text, props.language, environmentColorScheme());
     return markup !== null && props.language === "json" ? withJsonWrapPoints(markup) : markup;
   });
   createEffect(
     () =>
-      html() === null ? ([props.text, props.language, environment.colorScheme()] as const) : null,
+      html() === null ? ([props.text, props.language, environmentColorScheme()] as const) : null,
     (missing) => {
       if (missing === null) return;
       void highlight(...missing).then(
@@ -328,11 +331,12 @@ function FileSearchResults(props: {
 
 // Follows FileReadResult in apps/web/src/components/chat/FileReadResult.tsx.
 function FileReadResult(props: { excerpt: FileReadExcerpt; workspaceRoot: string | undefined }) {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const environmentColorScheme = useSelect(colorScheme, environment);
   const [viewport, setViewport] = createSignal<HTMLDivElement>();
   const [highlighted, setHighlighted] = createSignal<ReadonlyArray<HighlightedChunk>>();
   createEffect(
-    () => [viewport(), props.excerpt, environment.colorScheme()] as const,
+    () => [viewport(), props.excerpt, environmentColorScheme()] as const,
     ([root, excerpt, scheme]) => {
       setHighlighted(undefined);
       if (root === undefined) return;

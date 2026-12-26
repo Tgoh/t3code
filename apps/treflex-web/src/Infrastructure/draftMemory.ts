@@ -1,4 +1,4 @@
-import { defineEffect, type IEffect, implementation } from "treflex";
+import { defineEffect, type Effect, implementation } from "treflex";
 
 import type { IAttachmentKind } from "../attachmentIntake";
 import type { IWireModelSelection, IWireRuntimeMode } from "./commandEffects";
@@ -22,29 +22,29 @@ export interface IStoredAttachment {
   AttachmentId?: string;
 }
 
-interface IStoredDraftEffect extends IEffect {
-  Type: "storedDraft";
+interface IStoredDraftEffect extends Effect {
+  $Type: "storedDraft";
   ThreadId: string;
 }
 
-interface IStoredNewThreadEffect extends IEffect {
-  Type: "storedNewThread";
+interface IStoredNewThreadEffect extends Effect {
+  $Type: "storedNewThread";
   ProjectId: string;
 }
 
-interface IStoreDraftEffect extends IEffect {
-  Type: "storeDraft";
+interface IStoreDraftEffect extends Effect {
+  $Type: "storeDraft";
   ThreadId: string;
   Draft: IStoredDraft | null;
 }
 
-interface IStoredDraftFilesEffect extends IEffect {
-  Type: "storedDraftFiles";
+interface IStoredDraftFilesEffect extends Effect {
+  $Type: "storedDraftFiles";
   ThreadId: string;
 }
 
-interface IStoreDraftFilesEffect extends IEffect {
-  Type: "storeDraftFiles";
+interface IStoreDraftFilesEffect extends Effect {
+  $Type: "storeDraftFiles";
   ThreadId: string;
   Files: IStoredAttachment[];
 }

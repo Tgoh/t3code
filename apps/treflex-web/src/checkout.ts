@@ -1,4 +1,4 @@
-import { getData, type IEntity, type ISelectorGenerator } from "treflex";
+import { getData, type Entity, type SelectorGenerator } from "treflex";
 
 export interface ICheckout {
   EnvironmentId: string;
@@ -9,13 +9,13 @@ export interface ICheckout {
   WorktreePath: string | null;
 }
 
-export interface IThreadPart extends IEntity {
+export interface IThreadPart<S = any> extends Entity<S> {
   EnvironmentId: string;
   ThreadId: string;
 }
 
 /** Null until both the thread and its project have arrived, and always for a new-thread draft. */
-export function* checkout(draft: IThreadPart): ISelectorGenerator<ICheckout | null> {
+export function* checkout(draft: IThreadPart): SelectorGenerator<ICheckout | null> {
   const replica = yield* getData(draft, "Replica");
   const thread = replica?.OpenThreads[draft.ThreadId]?.Thread;
   if (replica === undefined || thread == null) return null;
@@ -31,7 +31,7 @@ export function* checkout(draft: IThreadPart): ISelectorGenerator<ICheckout | nu
   };
 }
 
-export function* threadShown(draft: IThreadPart): ISelectorGenerator<boolean> {
+export function* threadShown(draft: IThreadPart): SelectorGenerator<boolean> {
   const selection = yield* getData(draft, "Selection");
   return selection?.SelectedThreadId === draft.ThreadId && selection.View === null;
 }

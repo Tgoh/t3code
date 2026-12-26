@@ -89,8 +89,6 @@ export default defineConfig(({ mode }) => ({
           include: ["bench/**/*.bench.ts"],
           testTimeout: 0,
           disableConsoleIntercept: true,
-          // Production's setting. In dev the budgeted walk adds a full-tree pause every so many writes.
-          env: { TREFLEX_VERIFY_INDEX: process.env.TREFLEX_VERIFY_INDEX ?? "off" },
         }
       : {
           setupFiles: ["treflex/vitest", "./src/i18n.ts"],

@@ -1,25 +1,20 @@
 import { render } from "@solidjs/web";
-import { createSignal, Errored, flush, For } from "solid-js";
+import { Errored, flush, For } from "solid-js";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { CommandOutput } from "./CommandOutput";
+import { featureTree, setField } from "./testing/featureTree";
 
-const output = (Text: string) => ({ Text, Truncated: false, Running: false, Error: null });
-const [outputs, setOutputs] = createSignal<Record<string, ReturnType<typeof output>>>({});
+const output = (id: string, Text: string) => ({
+  $Id: `Output/${id}`,
+  Text,
+  Truncated: false,
+  Running: false,
+  Error: null,
+});
 
-vi.mock("./Environment", () => ({ default: { use: () => ({ colorScheme: () => "dark" }) } }));
-vi.mock("./ThreadSession", () => ({
-  default: {
-    use: () => ({
-      state: {
-        get CommandOutputs() {
-          return outputs();
-        },
-      },
-    }),
-  },
-}));
-vi.mock("treflex-solid", () => ({
+vi.mock("treflex-solid", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("treflex-solid")>()),
   useResource: (read: () => unknown) => ({ value: read }),
 }));
 vi.mock("@t3tools/shared/terminalOutput", async (importOriginal) => {
@@ -34,17 +29,26 @@ vi.mock("@t3tools/shared/terminalOutput", async (importOriginal) => {
 });
 
 describe("CommandOutput", () => {
-  it("shows output that fails to parse as plain text in its own pre, leaving the rest up", () => {
-    setOutputs({ a: output("\u001b[31mred\u001b[0m"), b: output("bad \u001b[31mraw") });
+  it("shows output that fails to parse as plain text in its own pre, leaving the rest up", async () => {
+    const { runtime, Features } = featureTree({
+      Session: {
+        CommandOutputs: {
+          a: output("a", "\u001b[31mred\u001b[0m"),
+          b: output("b", "bad \u001b[31mraw"),
+        },
+      },
+    });
     const onError = vi.fn();
     using logged = vi.spyOn(console, "error");
     const host = document.createElement("div");
     const dispose = render(
       () => (
-        <Errored fallback="crashed">
-          <p>header</p>
-          <For each={["a", "b"]}>{(id) => <CommandOutput itemId={id} />}</For>
-        </Errored>
+        <Features>
+          <Errored fallback="crashed">
+            <p>header</p>
+            <For each={["a", "b"]}>{(id) => <CommandOutput itemId={id} />}</For>
+          </Errored>
+        </Features>
       ),
       host,
       undefined,
@@ -58,7 +62,8 @@ describe("CommandOutput", () => {
     expect(logged).not.toHaveBeenCalled();
 
     const fallback = pres()[1];
-    setOutputs({ a: output("\u001b[31mred\u001b[0m"), b: output("fine \u001b[32mgreen") });
+    const failed = runtime.state.Session.CommandOutputs["b"]!;
+    await runtime.dispatch(setField, failed, "Text", "fine \u001b[32mgreen");
     flush();
     expect(pres()[1]).toBe(fallback);
     expect(pres()[1]?.querySelector("span")?.textContent).toBe("green");

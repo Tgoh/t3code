@@ -1,5 +1,5 @@
 import { createSignal, For, Show } from "solid-js";
-import { useInFlight } from "treflex-solid";
+import { useInFlight, useDispatch, useEntity, useProvider } from "treflex-solid";
 
 import Dictation from "./Dictation";
 import Environment from "./Environment";
@@ -8,7 +8,8 @@ import type { IVoiceDestination } from "./Infrastructure/preferences";
 import { SettingsRowFrame, SettingsSection } from "./SettingsView";
 import { Button } from "./ui/Button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/Select";
-import { downloadModel } from "./VoiceModels";
+import { downloadModel, cancelDownload, selectModel } from "./VoiceModels";
+import { setVoiceDestination } from "./Dictation";
 
 const rowSelect = "w-full md:w-auto md:min-w-44";
 
@@ -36,10 +37,12 @@ function modelState(model: IVoiceModel): string {
 // Follows the transcription destination and models sections of
 // apps/web/src/components/settings/VoiceSettingsPanel.tsx, for this client's one environment.
 export function VoiceSetup() {
-  const environment = Environment.use();
-  const destination = () => environment.state.Local.Preferences.VoiceDestination;
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
+  const destination = () => environmentState().Local.Preferences.VoiceDestination;
   const supported = () =>
-    environment.state.Replica.Config?.environment.capabilities.voiceTranscription === true;
+    environmentState().Replica.Config?.environment.capabilities.voiceTranscription === true;
   return (
     <SettingsSection title="Voice input">
       <SettingsRowFrame
@@ -47,24 +50,24 @@ export function VoiceSetup() {
         title="Transcribe with"
         description={
           supported()
-            ? `Where your speech is turned into text. ${environment.state.Label} transcribes it with a model on that machine; audio goes nowhere else.`
-            : `${environment.state.Label} can't transcribe audio on this platform.`
+            ? `Where your speech is turned into text. ${environmentState().Label} transcribes it with a model on that machine; audio goes nowhere else.`
+            : `${environmentState().Label} can't transcribe audio on this platform.`
         }
         control={
           <Select
             value={destination()}
             onValueChange={(value) =>
-              void environment.setVoiceDestination(value as IVoiceDestination)
+              void dispatch(setVoiceDestination, environment, value as IVoiceDestination)
             }
           >
             <SelectTrigger size="sm" class={rowSelect} aria-label="Transcribe with">
               <SelectValue placeholder="Choose…">
-                {destination() === "server" ? environment.state.Label : "Off"}
+                {destination() === "server" ? environmentState().Label : "Off"}
               </SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
               <SelectItem value="server" disabled={!supported()}>
-                {environment.state.Label}
+                {environmentState().Label}
               </SelectItem>
               <SelectItem value="off">Off</SelectItem>
             </SelectPopup>
@@ -85,10 +88,12 @@ export function VoiceSetup() {
 }
 
 function ModelRow() {
-  const voice = Dictation.use();
+  const voice = useProvider(Dictation);
+  const dispatch = useDispatch();
+  const voiceState = useEntity(voice);
   const [picked, setPicked] = createSignal<string | null>(null);
-  const downloading = useInFlight(downloadModel, () => voice.state);
-  const models = () => voice.state.Models;
+  const downloading = useInFlight(downloadModel, () => voiceState());
+  const models = () => voiceState().Models;
   const ordered = () =>
     [...(models() ?? [])].sort(
       (a, b) =>
@@ -142,7 +147,7 @@ function ModelRow() {
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => void voice.selectModel(model().id)}
+                          onClick={() => void dispatch(selectModel, voice, model().id)}
                         >
                           Use
                         </Button>
@@ -152,7 +157,7 @@ function ModelRow() {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => void voice.cancelDownload(model().id)}
+                      onClick={() => void dispatch(cancelDownload, voice, model().id)}
                     >
                       Cancel
                     </Button>
@@ -162,7 +167,7 @@ function ModelRow() {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => void voice.downloadModel(model().id)}
+                  onClick={() => void dispatch(downloadModel, voice, model().id)}
                 >
                   Download
                 </Button>

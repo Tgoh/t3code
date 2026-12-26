@@ -15,9 +15,9 @@ import {
   Switch as SolidSwitch,
 } from "solid-js";
 import { Dynamic, type JSX } from "@solidjs/web";
-import { useInFlight } from "treflex-solid";
+import { useInFlight, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
-import ArchivePage, { loadArchived } from "./ArchivePage";
+import ArchivePage, { loadArchived, type IArchivePage } from "./ArchivePage";
 import { ProjectBadge, ProviderIcon } from "./brand";
 import type { IAppearanceMode } from "./colorScheme";
 import Environment from "./Environment";
@@ -105,6 +105,17 @@ import { copyText } from "./clipboard";
 import { Switch } from "./ui/Switch";
 import { Textarea } from "./ui/Textarea";
 import { VoiceSetup } from "./VoiceSettings";
+import type { IShell } from "./Shell";
+import { archivedThreadCommand, currentProjectId, projectCommand } from "./Environment";
+import {
+  chooseNotificationMode as chooseNotificationModeAction,
+  confirmThreadDelete,
+  openView,
+  updateServerSettings,
+  writeSetting,
+} from "./Settings";
+import { minute } from "./Infrastructure/clock";
+import { setAppearanceMode } from "./Preferences";
 
 const PRIVACY_POLICY_URL = "https://t3.codes/privacy-policy";
 
@@ -121,7 +132,9 @@ const headline =
   "inline-flex items-center gap-1.5 text-[12px] leading-[1.35] text-muted-foreground";
 
 export function SettingsView(props: { page: string }) {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
   const page = () => builtSettingsPage(props.page);
   const label = () => settingsPageOf(page())?.Label ?? "";
   return (
@@ -138,7 +151,7 @@ export function SettingsView(props: { page: string }) {
           size="icon-sm"
           aria-label="Close settings"
           data-tip="Close"
-          onClick={() => environment.openView(null)}
+          onClick={() => dispatch(openView, environment, null)}
         >
           <Icons.X />
         </Button>
@@ -169,12 +182,12 @@ export function SettingsView(props: { page: string }) {
                 <ProvidersPage />
               </Match>
               <Match when={page() === "projects"}>
-                <ProjectsPage state={environment.state.Replica.Shell} />
+                <ProjectsPage state={environmentState().Replica.Shell} />
               </Match>
               <Match when={page() === "keybindings"}>
                 <KeybindingsPage />
               </Match>
-              <Match when={environment.state.Local.ArchivePage} keyed>
+              <Match when={environmentState().Local.ArchivePage} keyed>
                 {(archive) => <ArchivedPage state={archive} />}
               </Match>
               <Match when={page() === "about"}>
@@ -191,7 +204,8 @@ export function SettingsView(props: { page: string }) {
 const SEARCH_ITEMS = settingsSearchItems();
 
 function SettingsNav(props: { page: string }) {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
   const [query, setQuery] = createSignal("");
   const [active, setActive] = createSignal(0);
   const results = createMemo(() => searchSettings(SEARCH_ITEMS, query()));
@@ -199,13 +213,9 @@ function SettingsNav(props: { page: string }) {
   const [searchBox, setSearchBox] = createSignal<HTMLInputElement>();
   const open = (item: ISettingsSearchItem) => {
     setQuery("");
-    void environment
-      .openView({ Kind: "settings", Page: item.Page })
-      .then(() =>
-        document
-          .querySelector(`[data-setting-id="${item.Id}"]`)
-          ?.scrollIntoView({ block: "center" }),
-      );
+    void dispatch(openView, environment, { Kind: "settings", Page: item.Page }).then(() =>
+      document.querySelector(`[data-setting-id="${item.Id}"]`)?.scrollIntoView({ block: "center" }),
+    );
   };
   const onKeyDown = (event: KeyboardEvent) => {
     const target = event.target as HTMLElement | null;
@@ -325,7 +335,9 @@ function SettingsNav(props: { page: string }) {
                         aria-current={props.page === entry.Id ? "page" : undefined}
                         isActive={props.page === entry.Id}
                         disabled={!entry.Built}
-                        onClick={() => environment.openView({ Kind: "settings", Page: entry.Id })}
+                        onClick={() =>
+                          dispatch(openView, environment, { Kind: "settings", Page: entry.Id })
+                        }
                       >
                         <Dynamic component={Icons[entry.Icon]} />
                         <span class="truncate max-md:sr-only">{entry.Label}</span>
@@ -402,11 +414,12 @@ export function SettingsRowFrame(props: {
 }
 
 function useHeld(): () => ISettingsHeld | null {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
   return () => {
-    const client = environment.state.Local.ClientSettings;
+    const client = environmentState().Local.ClientSettings;
     if (client === null) return null;
-    return { Server: environment.state.Replica.Config?.settings ?? null, Client: client };
+    return { Server: environmentState().Replica.Config?.settings ?? null, Client: client };
   };
 }
 
@@ -430,7 +443,8 @@ function Sections(props: { sections: ISettingsSection[] }) {
 }
 
 function SettingRowView(props: { row: ISettingRow; held: ISettingsHeld }) {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
   const value = () => props.row.Read(props.held);
   // Follows NotificationSettings.tsx: a mode is saved only once the browser allows it.
   const [notice, setNotice] = createSignal<string | null>(null);
@@ -439,13 +453,13 @@ function SettingRowView(props: { row: ISettingRow; held: ISettingsHeld }) {
     if (!isNotificationMode(next)) return;
     setNotice(null);
     setRequesting(true);
-    const refused = await environment.chooseNotificationMode(next);
+    const refused = await dispatch(chooseNotificationModeAction, environment, next);
     setRequesting(false);
     setNotice(refused ?? null);
   };
   const write = (next: ISettingValue) => {
     if (props.row.Id === "notificationMode") void chooseNotificationMode(next);
-    else void environment.writeSetting(props.row.Write(next, props.held));
+    else void dispatch(writeSetting, environment, props.row.Write(next, props.held));
   };
   // Only availability rebuilds the control, so a change of value keeps its focus.
   const available = createMemo(() => value() !== null);
@@ -595,7 +609,9 @@ const SCHEME_PREVIEW: Record<IAppearanceMode, string> = {
 const schemeLine = "h-1.5 rounded-sm bg-[#8a8a8a] opacity-35";
 
 function ColorSchemeSection() {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
   return (
     <section class={section}>
       <div class={sectionHead}>
@@ -612,9 +628,11 @@ function ColorSchemeSection() {
               class="group flex cursor-pointer flex-col items-stretch gap-1.5 border-0 bg-transparent p-0"
               role="radio"
               aria-checked={
-                environment.state.Local.Preferences.AppearanceMode === entry.Mode ? "true" : "false"
+                environmentState().Local.Preferences.AppearanceMode === entry.Mode
+                  ? "true"
+                  : "false"
               }
-              onClick={() => void environment.setAppearanceMode(entry.Mode)}
+              onClick={() => void dispatch(setAppearanceMode, environment, entry.Mode)}
             >
               <span
                 class={`flex h-[72px] flex-col gap-1.5 overflow-hidden rounded-[10px] border-2 p-2.5 group-aria-checked:border-primary ${SCHEME_PREVIEW[entry.Mode]}`}
@@ -633,8 +651,10 @@ function ColorSchemeSection() {
 }
 
 function ProvidersPage() {
-  const environment = Environment.use();
-  const config = () => environment.state.Replica.Config;
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
+  const config = () => environmentState().Replica.Config;
   const rows = createMemo(() => {
     const held = config();
     return held === null ? [] : providerRows(held);
@@ -706,7 +726,12 @@ function ProvidersPage() {
                         aria-label={`Enable ${row().Name}`}
                         onCheckedChange={(enabled) => {
                           const write = providerEnabledWrite(held().settings, row(), enabled);
-                          void environment.updateServerSettings(write.Patch, write.Mutation);
+                          void dispatch(
+                            updateServerSettings,
+                            environment,
+                            write.Patch,
+                            write.Mutation,
+                          );
                         }}
                       />
                     </li>
@@ -762,7 +787,9 @@ function ProvidersPage() {
                                 checked={row().UsageAccessAllowed}
                                 aria-label={`Usage access for ${row().Name}`}
                                 onCheckedChange={(allowed) =>
-                                  void environment.updateServerSettings(
+                                  void dispatch(
+                                    updateServerSettings,
+                                    environment,
                                     {},
                                     usageAccessWrite(
                                       held().settings,
@@ -785,7 +812,9 @@ function ProvidersPage() {
                               <Select
                                 value={instanceIdleCompaction(held().settings, row())}
                                 onValueChange={(value) =>
-                                  void environment.updateServerSettings(
+                                  void dispatch(
+                                    updateServerSettings,
+                                    environment,
                                     {},
                                     instanceIdleCompactionWrite(held().settings, row(), value),
                                   )
@@ -839,7 +868,8 @@ function ProvidersPage() {
                               variant="ghost-muted"
                               onClick={() => {
                                 const patch = bulkHiddenPatch(row());
-                                if (patch !== null) void environment.updateServerSettings(patch);
+                                if (patch !== null)
+                                  void dispatch(updateServerSettings, environment, patch);
                               }}
                             >
                               {allBuiltInHidden(row()) ? "Enable all" : "Disable all"}
@@ -860,7 +890,9 @@ function ProvidersPage() {
                                 aria-pressed={model().Favorite ? "true" : "false"}
                                 data-tip={model().Favorite ? "Remove favorite" : "Add favorite"}
                                 onClick={() =>
-                                  void environment.updateServerSettings(
+                                  void dispatch(
+                                    updateServerSettings,
+                                    environment,
                                     modelFavoritePatch(
                                       row().InstanceId,
                                       model().Slug,
@@ -905,7 +937,8 @@ function ProvidersPage() {
                                 disabled={row().Models.indexOf(model()) === 0}
                                 onClick={() => {
                                   const patch = modelMovePatch(row(), model().Slug, -1);
-                                  if (patch !== null) void environment.updateServerSettings(patch);
+                                  if (patch !== null)
+                                    void dispatch(updateServerSettings, environment, patch);
                                 }}
                               >
                                 <Icons.ArrowUp class="size-3" />
@@ -918,7 +951,8 @@ function ProvidersPage() {
                                 disabled={row().Models.indexOf(model()) === row().Models.length - 1}
                                 onClick={() => {
                                   const patch = modelMovePatch(row(), model().Slug, 1);
-                                  if (patch !== null) void environment.updateServerSettings(patch);
+                                  if (patch !== null)
+                                    void dispatch(updateServerSettings, environment, patch);
                                 }}
                               >
                                 <Icons.ArrowDown class="size-3" />
@@ -930,7 +964,9 @@ function ProvidersPage() {
                                 aria-label={`Show ${model().Name} in the model picker`}
                                 disabled={model().Custom}
                                 onCheckedChange={(shown) =>
-                                  void environment.updateServerSettings(
+                                  void dispatch(
+                                    updateServerSettings,
+                                    environment,
                                     modelHiddenPatch(row().InstanceId, model().Slug, !shown),
                                   )
                                 }
@@ -970,17 +1006,20 @@ function StatusDot(props: { row: IProviderRow }) {
   );
 }
 
-const ProjectsPage = Shell.provider(() => {
-  const environment = Environment.use();
-  const shell = Shell.use();
+const ProjectsPageBody = () => {
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentCurrentProjectId = useSelect(currentProjectId, environment);
+  const shell = useProvider(Shell);
+  const shellState = useEntity(shell);
   const projects = createMemo(() =>
-    Object.values(shell.state.Projects).toSorted((left, right) =>
+    Object.values(shellState().Projects).toSorted((left, right) =>
       left.title.localeCompare(right.title),
     ),
   );
   const [picked, setPicked] = createSignal<string | null>(null);
   const project = () =>
-    shell.state.Projects[picked() ?? environment.currentProjectId() ?? ""] ?? null;
+    shellState().Projects[picked() ?? environmentCurrentProjectId() ?? ""] ?? null;
   const [removing, setRemoving] = createSignal<IWireProject | null>(null);
   const [scopeMenu, setScopeMenu] = createSignal<HTMLElement | null>(null);
   const [scopeQuery, setScopeQuery] = createSignal("");
@@ -1118,7 +1157,7 @@ const ProjectsPage = Shell.provider(() => {
                           title: "Project title cannot be empty",
                         });
                       } else if (title !== current.title) {
-                        void environment.projectCommand(current.id, {
+                        void dispatch(projectCommand, environment, current.id, {
                           Kind: "rename",
                           Title: title,
                         });
@@ -1144,7 +1183,7 @@ const ProjectsPage = Shell.provider(() => {
                     checked={current.pinnedAt != null}
                     aria-label="Pin project"
                     onCheckedChange={(pinned) =>
-                      void environment.projectCommand(current.id, {
+                      void dispatch(projectCommand, environment, current.id, {
                         Kind: pinned ? "pin" : "unpin",
                       })
                     }
@@ -1163,7 +1202,7 @@ const ProjectsPage = Shell.provider(() => {
                     size="sm"
                     variant="outline"
                     onClick={() =>
-                      void environment.projectCommand(current.id, {
+                      void dispatch(projectCommand, environment, current.id, {
                         Kind: current.archivedAt != null ? "unarchive" : "archive",
                       })
                     }
@@ -1196,13 +1235,21 @@ const ProjectsPage = Shell.provider(() => {
       </Presence>
     </>
   );
-});
+};
+const ProjectsPage = (props: { state: IShell }) => {
+  return (
+    <Shell value={props.state}>
+      <ProjectsPageBody />
+    </Shell>
+  );
+};
 
 function KeybindingsPage() {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
   const [query, setQuery] = createSignal("");
   const groups = createMemo(() => {
-    const config = environment.state.Replica.Config;
+    const config = environmentState().Replica.Config;
     if (config === null) return [];
     const all = keybindingGroups(config.keybindings as unknown as ResolvedKeybindingsConfig);
     const needle = query().trim().toLowerCase();
@@ -1220,7 +1267,7 @@ function KeybindingsPage() {
   });
   return (
     <Show
-      when={environment.state.Replica.Config}
+      when={environmentState().Replica.Config}
       fallback={<p class={loading}>Loading keybindings…</p>}
     >
       {(config) => (
@@ -1291,14 +1338,19 @@ function KeybindingsPage() {
 
 type IArchivedThread = IWireArchivedShell["threads"][number];
 
-const ArchivedPage = ArchivePage.provider(() => {
-  const environment = Environment.use();
-  const page = ArchivePage.use();
-  const loading = useInFlight(loadArchived, () => page.state);
+const ArchivedPageBody = () => {
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
+  const environmentMinute = useSelect(minute, environment);
+  const environmentConfirmThreadDelete = useSelect(confirmThreadDelete, environment);
+  const page = useProvider(ArchivePage);
+  const pageState = useEntity(page);
+  const loading = useInFlight(loadArchived, () => pageState());
   const command = (threadId: string, kind: "unarchive" | "delete") =>
-    void environment.archivedThreadCommand(threadId, kind);
+    void dispatch(archivedThreadCommand, environment, threadId, kind);
   const groups = createMemo(() => {
-    const archived = page.state.Archived;
+    const archived = pageState().Archived;
     if (archived === null) return null;
     const byProject = new Map<string, IArchivedThread[]>();
     for (const thread of archived.threads) {
@@ -1310,12 +1362,12 @@ const ArchivedPage = ArchivePage.provider(() => {
     return [...byProject].map(([projectId, threads]) => ({
       Project:
         archived.projects.find((project) => project.id === projectId) ??
-        environment.state.Replica.Shell.Projects[projectId],
+        environmentState().Replica.Shell.Projects[projectId],
       ProjectId: projectId,
       Threads: threads.toSorted((left, right) => stamp(right).localeCompare(stamp(left))),
     }));
   });
-  const now = () => environment.minute();
+  const now = () => environmentMinute();
   const [deleting, setDeleting] = createSignal<IArchivedThread | null>(null);
   return (
     <Show
@@ -1323,7 +1375,7 @@ const ArchivedPage = ArchivePage.provider(() => {
       fallback={
         <SettingsSection title="Archived threads">
           <Show
-            when={page.state.Failed && !loading()}
+            when={pageState().Failed && !loading()}
             fallback={
               <SettingsRowFrame
                 title={
@@ -1391,7 +1443,7 @@ const ArchivedPage = ArchivePage.provider(() => {
                             aria-label="Delete"
                             data-tip="Delete"
                             onClick={() =>
-                              environment.confirmThreadDelete()
+                              environmentConfirmThreadDelete()
                                 ? setDeleting(thread)
                                 : command(thread.id, "delete")
                             }
@@ -1423,11 +1475,19 @@ const ArchivedPage = ArchivePage.provider(() => {
       )}
     </Show>
   );
-});
+};
+const ArchivedPage = (props: { state: IArchivePage }) => {
+  return (
+    <ArchivePage value={props.state}>
+      <ArchivedPageBody />
+    </ArchivePage>
+  );
+};
 
 function AboutPage() {
-  const environment = Environment.use();
-  const version = () => environment.state.Replica.Config?.environment.serverVersion ?? null;
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const version = () => environmentState().Replica.Config?.environment.serverVersion ?? null;
   const [copied, setCopied] = createSignal(false);
   return (
     <>

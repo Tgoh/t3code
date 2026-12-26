@@ -21,21 +21,24 @@ import {
 import {
   closeResource,
   entity,
-  type IActionGenerator,
-  type IEntity,
-  type IReceiverId,
-  type ISelectorGenerator,
+  type ActionGenerator,
+  type Entity,
+  type ReceiverId,
+  type SelectorGenerator,
   isEnded,
   openResource,
   publishToNearest,
   receiver,
   select,
-  start,
+  handOff,
   startTimer,
   stopTimer,
-  transient,
+  transientKind,
+  named,
+  type ResourceDeliveryOf,
+  action,
 } from "treflex";
-import { createEntityFeature } from "treflex-solid";
+import { createProvider } from "treflex-solid";
 
 import type { IHistoryWindow } from "./HistoryWindow";
 import type {
@@ -52,10 +55,10 @@ import { ANSWERED_ITEM_TYPES, type IItemRequest } from "./ItemRequest";
 import type { IRuntimeRequest } from "./RuntimeRequest";
 
 declare module "treflex" {
-  interface IResourceRegistry {
-    "Thread/Stream": { Type: "threadStream" };
+  interface ResourceRegistry {
+    "Thread/Stream": { type: "threadStream" };
   }
-  interface IMessageRegistry {
+  interface MessageRegistry {
     "Thread/Deleted": { ThreadId: string };
     "Thread/Missing": { ThreadId: string };
     "Thread/Expired": { ThreadId: string };
@@ -67,10 +70,6 @@ declare module "treflex" {
       PendingIds: string[];
       UnansweredIds: string[];
     };
-  }
-  interface ITimerRegistry {
-    "Thread/Reopen": {};
-    "Thread/Expire": {};
   }
 }
 
@@ -91,8 +90,8 @@ export interface ITimelineEntry extends ITimelineRow {
   item: IWireTurnItem;
 }
 
-export interface IOpenThread extends IEntity {
-  readonly $Receiver?: IReceiverId<IOpenThread>;
+export interface IOpenThread extends Entity<IOpenThread> {
+  readonly $Receiver?: ReceiverId<IOpenThread>;
   EnvironmentId: string;
   ThreadId: string;
   LastSequence: number;
@@ -124,18 +123,17 @@ export interface IOpenThread extends IEntity {
   LineageTitles: ILineageTitles;
 }
 
-const streamState = (draft: IOpenThread) =>
-  transient(draft, "Thread/StreamState", {
-    Synchronized: false,
-    LoadError: null as string | null,
-  });
+const streamState = transientKind("Thread/StreamState", {
+  Synchronized: false,
+  LoadError: null as string | null,
+});
 
 export function getDefaultOpenThread(
   environmentId: string,
   threadId: string,
 ): Omit<IOpenThread, "$Id"> {
   return {
-    $Receiver: ThreadReceiver.Id,
+    $Receiver: ThreadReceiver.id,
     EnvironmentId: environmentId,
     ThreadId: threadId,
     LastSequence: 0,
@@ -166,25 +164,24 @@ export function getDefaultOpenThread(
   };
 }
 
-export function* openThreadStream(draft: IOpenThread): IActionGenerator {
-  yield* openResource(
-    draft,
-    "Thread/Stream",
-    ThreadReceiver,
-    { Type: "threadStream", EnvironmentId: draft.EnvironmentId, ThreadId: draft.ThreadId },
-    { ResumeFrom: "LastSequence" },
-  );
+export function* openThreadStream(draft: IOpenThread): ActionGenerator {
+  yield* openResource(draft, "Thread/Stream", {
+    type: "threadStream",
+    action: Stream,
+    params: { EnvironmentId: draft.EnvironmentId, ThreadId: draft.ThreadId },
+    resumeFrom: "LastSequence",
+  });
 }
 
-export function* retainThread(draft: IOpenThread): IActionGenerator {
+export function* retainThread(draft: IOpenThread): ActionGenerator {
   yield* closeResource(draft, "Thread/Stream");
-  yield* stopTimer(draft, "Thread/Reopen");
+  yield* stopTimer(Reopen, draft);
   (yield* streamState(draft)).Synchronized = false;
-  yield* startTimer(draft, "Thread/Expire", ThreadReceiver, RETAIN_MS);
+  yield* startTimer(Expire, draft, { everyMs: RETAIN_MS });
 }
 
-export function* resumeThread(draft: IOpenThread): IActionGenerator {
-  yield* stopTimer(draft, "Thread/Expire");
+export function* resumeThread(draft: IOpenThread): ActionGenerator {
+  yield* stopTimer(Expire, draft);
   yield* openThreadStream(draft);
 }
 
@@ -529,10 +526,7 @@ function answeredItemIds(projection: IWireThreadSnapshot["projection"]): { id: s
 }
 
 // The same window carries on, so a fetch already running in it still lands.
-function* windowOf(
-  draft: IOpenThread,
-  item: IWireThreadSnapshot,
-): IActionGenerator<IHistoryWindow> {
+function* windowOf(draft: IOpenThread, item: IWireThreadSnapshot): ActionGenerator<IHistoryWindow> {
   const cursor = item.historyCursor ?? null;
   const hasMore = item.hasMoreHistory ?? false;
   const held = draft.History;
@@ -550,7 +544,7 @@ function* windowOf(
   });
 }
 
-function* applyItem(draft: IOpenThread, item: IWireThreadItem): IActionGenerator {
+function* applyItem(draft: IOpenThread, item: IWireThreadItem): ActionGenerator {
   if (item.kind === "synchronized") {
     (yield* streamState(draft)).Synchronized = true;
     return;
@@ -567,7 +561,7 @@ function* applyItem(draft: IOpenThread, item: IWireThreadItem): IActionGenerator
     if (snapshotWorkspaceMark(draft) !== workspaceBefore) yield* announceWorkspaceChange(draft);
     yield* announceSettled(draft);
     yield* announceRewind(draft);
-    yield* start(lookUpLineageTitles, draft);
+    yield* handOff(lookUpLineageTitles(draft));
     return;
   }
   if (item.sequence <= draft.LastSequence) return;
@@ -595,7 +589,7 @@ function* applyItem(draft: IOpenThread, item: IWireThreadItem): IActionGenerator
   )
     yield* putEntity<{ id: string }>(draft.ItemRequests, { id: item.event.payload.id });
   if (REWIND_EVENTS.has(item.event.type)) yield* announceRewind(draft);
-  if (LINEAGE_EVENTS.has(item.event.type)) yield* start(lookUpLineageTitles, draft);
+  if (LINEAGE_EVENTS.has(item.event.type)) yield* handOff(lookUpLineageTitles(draft));
 }
 
 // What lineageLookup in lineageTitles.ts reads from the thread.
@@ -648,17 +642,17 @@ function workspaceMark(draft: IOpenThread, event: IWireThreadEvent): number | bo
   }
 }
 
-function* announceWorkspaceChange(draft: IOpenThread): IActionGenerator {
+function* announceWorkspaceChange(draft: IOpenThread): ActionGenerator {
   yield* publishToNearest(draft, "Thread/WorkspaceChanged", { ThreadId: draft.ThreadId });
 }
 
-function* announceRewind(draft: IOpenThread): IActionGenerator {
+function* announceRewind(draft: IOpenThread): ActionGenerator {
   if (draft.Thread?.rollbackRequestId == null) return;
   yield* publishToNearest(draft, "Thread/RewindProgress", { ThreadId: draft.ThreadId });
 }
 
 // Follows makeThreadRequestsResolvedAnnouncer in packages/client-runtime/src/state/threadRequests.ts.
-function* announceSettled(draft: IOpenThread): IActionGenerator {
+function* announceSettled(draft: IOpenThread): ActionGenerator {
   const requests = Object.values(draft.RuntimeRequests);
   yield* publishToNearest(draft, "Thread/RequestsSettled", {
     ThreadId: draft.ThreadId,
@@ -672,56 +666,64 @@ function* announceSettled(draft: IOpenThread): IActionGenerator {
 const checkoutKey = ({ Thread }: IOpenThread) =>
   Thread == null ? null : `${Thread.projectId}\n${Thread.worktreePath}`;
 
-function* reopenLater(draft: IOpenThread): IActionGenerator {
-  yield* startTimer(draft, "Thread/Reopen", ThreadReceiver, REOPEN_MS);
+function* reopenLater(draft: IOpenThread): ActionGenerator {
+  yield* startTimer(Reopen, draft, { everyMs: REOPEN_MS });
 }
 
-export const ThreadReceiver = receiver<IOpenThread>("ThreadReceiver")({
-  *"Thread/Stream"(draft, message) {
-    if (isEnded(message)) {
-      // A batch the receiver failed would fail again on every reopen.
-      if (message.$Ended.Reason !== "receiver-failed") yield* reopenLater(draft);
-      return;
-    }
-    if ("Missing" in message) {
-      yield* publishToNearest(draft, "Thread/Missing", { ThreadId: draft.ThreadId });
-      return;
-    }
-    if ("Failed" in message) {
-      (yield* streamState(draft)).LoadError = message.Failed;
-      return;
-    }
-    if (!("Item" in message)) {
-      (yield* streamState(draft)).Synchronized = false;
-      return;
-    }
-    const before = checkoutKey(draft);
-    yield* applyItem(draft, message.Item);
-    if (checkoutKey(draft) !== before) {
-      yield* publishToNearest(draft, "Thread/CheckoutChanged", { ThreadId: draft.ThreadId });
-    }
-  },
-  *"Thread/Reopen"(draft) {
-    yield* stopTimer(draft, "Thread/Reopen");
-    yield* openThreadStream(draft);
-  },
-  // Removing this entity has to happen outside its own delivery.
-  *"Thread/Expire"(draft) {
-    yield* stopTimer(draft, "Thread/Expire");
-    yield* publishToNearest(draft, "Thread/Expired", { ThreadId: draft.ThreadId });
-  },
+export const ThreadReceiver = receiver("ThreadReceiver", {
   // A page can queue behind a snapshot that replaces its window.
-  *"History/Page"(draft, { WindowId, Items }) {
+  *"History/Page"(draft: IOpenThread, { WindowId, Items }) {
     if (draft.History?.$Id === WindowId) mergeOlderRows(draft, Items);
   },
 });
 
-export function* threadSynchronized(draft: IOpenThread): ISelectorGenerator<boolean> {
+export const Stream = action(function* Stream(
+  draft: IOpenThread,
+  message: ResourceDeliveryOf<"Thread/Stream">,
+) {
+  if (isEnded(message)) {
+    // A batch the receiver failed would fail again on every reopen.
+    if (message.$Ended.reason !== "action-failed") yield* reopenLater(draft);
+    return;
+  }
+  if ("Missing" in message) {
+    yield* publishToNearest(draft, "Thread/Missing", { ThreadId: draft.ThreadId });
+    return;
+  }
+  if ("Failed" in message) {
+    (yield* streamState(draft)).LoadError = message.Failed;
+    return;
+  }
+  if (!("Item" in message)) {
+    (yield* streamState(draft)).Synchronized = false;
+    return;
+  }
+  const before = checkoutKey(draft);
+  yield* applyItem(draft, message.Item);
+  if (checkoutKey(draft) !== before) {
+    yield* publishToNearest(draft, "Thread/CheckoutChanged", { ThreadId: draft.ThreadId });
+  }
+});
+
+export const Reopen = action(function* runReopen(draft: IOpenThread): ActionGenerator {
+  yield* stopTimer(Reopen, draft);
+  yield* openThreadStream(draft);
+});
+
+// Removing this entity has to happen outside its own delivery.
+export const Expire = action(function* runExpire(draft: IOpenThread): ActionGenerator {
+  yield* stopTimer(Expire, draft);
+  yield* publishToNearest(draft, "Thread/Expired", { ThreadId: draft.ThreadId });
+});
+
+named("Thread", { Stream, Reopen, Expire });
+
+export function* threadSynchronized(draft: IOpenThread): SelectorGenerator<boolean> {
   return (yield* streamState(draft)).Synchronized;
 }
 
 /** Follows useThreadLoadFailure in apps/web/src/components/ThreadRouteView.tsx: kept through retries. */
-export function* threadLoadError(draft: IOpenThread): ISelectorGenerator<string | null> {
+export function* threadLoadError(draft: IOpenThread): SelectorGenerator<string | null> {
   return draft.Thread === null ? (yield* streamState(draft)).LoadError : null;
 }
 
@@ -829,7 +831,7 @@ export function gitRepositories(draft: IOpenThread): IGitRepository[] {
 /** The tracked repositories each run changed, as stock's turn diff summaries carry them. */
 export function* turnRepositories(
   draft: IOpenThread,
-): ISelectorGenerator<ReadonlyMap<string, ReadonlyArray<TurnRepositoryChanges>>> {
+): SelectorGenerator<ReadonlyMap<string, ReadonlyArray<TurnRepositoryChanges>>> {
   return deriveTurnRepositoryChanges({
     checkpoints: Object.values(draft.Checkpoints),
     checkpointScopes: Object.values(draft.CheckpointScopes),
@@ -904,13 +906,13 @@ export function timelineEntries(draft: IOpenThread): ITimelineEntry[] {
   });
 }
 
-export function* timelineIds(draft: IOpenThread): ISelectorGenerator<string[]> {
+export function* timelineIds(draft: IOpenThread): SelectorGenerator<string[]> {
   return [...draft.Timeline];
 }
 
 export const ACTIVE_RUN = new Set(["preparing", "starting", "running", "waiting"]);
 
-export function* latestRun(draft: IOpenThread): ISelectorGenerator<IWireRun | null> {
+export function* latestRun(draft: IOpenThread): SelectorGenerator<IWireRun | null> {
   return newestRun(draft);
 }
 
@@ -927,7 +929,7 @@ export function newestRun(draft: IOpenThread): IWireRun | null {
   return active ?? latest;
 }
 
-export function* queuedRunIds(draft: IOpenThread): ISelectorGenerator<string[]> {
+export function* queuedRunIds(draft: IOpenThread): SelectorGenerator<string[]> {
   return Object.values(draft.Runs)
     .filter((run) => run.status === "queued")
     .sort((left, right) => left.ordinal - right.ordinal)
@@ -953,7 +955,7 @@ const pendingIds = (draft: IOpenThread): string[] =>
 // a timeline walk that misses, so the rowless items go first.
 export function* requestItems(
   draft: IOpenThread,
-): ISelectorGenerator<Record<string, IWireTurnItem>> {
+): SelectorGenerator<Record<string, IWireTurnItem>> {
   const items: Record<string, IWireTurnItem> = {};
   const unfound = new Set(pendingIds(draft));
   const claim = (item: IWireTurnItem | undefined) => {
@@ -970,40 +972,26 @@ export function* requestItems(
 function* pendingIdsOfType(
   draft: IOpenThread,
   matches: (type: IWireTurnItem["type"] | undefined) => boolean,
-): ISelectorGenerator<string[]> {
-  const items = yield* select(requestItems);
+): SelectorGenerator<string[]> {
+  const items = yield* select(requestItems, draft);
   return pendingIds(draft).filter((id) => matches(items[id]?.type));
 }
 
 // Ids, because <For> keys by reference and a fresh row object would remount a half-answered form.
-export function* pendingApprovalIds(draft: IOpenThread): ISelectorGenerator<string[]> {
+export function* pendingApprovalIds(draft: IOpenThread): SelectorGenerator<string[]> {
   return yield* pendingIdsOfType(draft, (type) => type === "approval_request");
 }
 
-export function* pendingQuestionIds(draft: IOpenThread): ISelectorGenerator<string[]> {
+export function* pendingQuestionIds(draft: IOpenThread): SelectorGenerator<string[]> {
   return yield* pendingIdsOfType(draft, (type) => type === "user_input_request");
 }
 
 /** Runtime requests this client can show but not answer. */
-export function* pendingOtherIds(draft: IOpenThread): ISelectorGenerator<string[]> {
+export function* pendingOtherIds(draft: IOpenThread): SelectorGenerator<string[]> {
   return yield* pendingIdsOfType(
     draft,
     (type) => type !== "approval_request" && type !== "user_input_request",
   );
 }
 
-export default createEntityFeature<IOpenThread>("OpenThread")(
-  {},
-  {
-    latestRun,
-    pendingApprovalIds,
-    pendingQuestionIds,
-    pendingOtherIds,
-    queuedRunIds,
-    requestItems,
-    threadLoadError,
-    threadSynchronized,
-    timelineIds,
-    turnRepositories,
-  },
-);
+export default createProvider<IOpenThread>("OpenThread");

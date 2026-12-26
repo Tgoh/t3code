@@ -2,7 +2,7 @@ import { GitCommandError } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { describe, expect, it } from "vite-plus/test";
 
-import { isServerError, serverError, serverFailure, thrownOf } from "./serverError";
+import { isServerError, refusalOf, serverError, serverFailure, thrownOf } from "./serverError";
 
 describe("thrownOf", () => {
   it("makes a typed failure a server error with its message, and keeps a defect as it is", () => {
@@ -38,6 +38,16 @@ describe("thrownOf", () => {
     const interrupted = thrownOf(Cause.interrupt());
     expect(isServerError(interrupted)).toBe(true);
     expect((interrupted as Error).message).toMatch(/connection/);
+  });
+});
+
+describe("refusalOf", () => {
+  it("answers with what the server said, and still throws a bug", async () => {
+    expect(await refusalOf(Promise.resolve("taken"))).toBeNull();
+    expect(await refusalOf(Promise.reject(serverFailure("destination exists")))).toBe(
+      "destination exists",
+    );
+    await expect(refusalOf(Promise.reject(new TypeError("bug")))).rejects.toThrow(TypeError);
   });
 });
 

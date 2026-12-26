@@ -17,8 +17,8 @@ import {
   mcpAppFileName,
   type McpAppReference,
 } from "@t3tools/shared/mcpApp";
-import { type IOpenGenerator, open } from "treflex";
-import { useComponentState } from "treflex-solid";
+import { type OpenGenerator, open, action } from "treflex";
+import { useProvider, useDispatch, useEntity, useSelect, createProvider } from "treflex-solid";
 import {
   createEffect,
   createMemo,
@@ -51,6 +51,10 @@ import {
 import { Button } from "./ui/Button";
 import { Presence } from "./ui/Presence";
 import { threadLinkTarget } from "./userMessage";
+import { colorScheme } from "./Preferences";
+import { openThreadLink } from "./Environment";
+import { pendingApprovalIds, pendingQuestionIds } from "./OpenThread";
+import { sendAppMessage } from "./ThreadSession";
 
 // The version stock reports when its build sets none.
 const HOST_VERSION = "0.0.0";
@@ -64,7 +68,7 @@ const INLINE_FRAME = "block h-full w-full border-0";
 const FULLSCREEN_FRAME = "block min-h-0 w-full flex-1 border-0";
 
 /** What a rendered app holds: its document's URL, the call that opened it and its tool's definition. */
-interface IMcpApp extends IMediaUrl {
+interface IMcpApp extends IMediaUrl<IMcpApp> {
   ToolCall: { Arguments: unknown; Result: McpAppCallToolResult | undefined } | null;
   ToolDefinition: unknown;
 }
@@ -82,7 +86,11 @@ interface IAppTarget {
 
 // Follows the turn-item detail and tool-info queries McpAppFrame reads in
 // apps/web/src/components/chat/McpAppFrame.tsx.
-function* loadAppContext(draft: IMcpApp, target: IAppTarget, tool: string): IOpenGenerator {
+const loadAppContext = action(function* loadAppContext(
+  draft: IMcpApp,
+  target: IAppTarget,
+  tool: string,
+): OpenGenerator {
   try {
     const item = yield* open(turnItemEffect(target));
     if (item?.type === "dynamic_tool") {
@@ -102,21 +110,21 @@ function* loadAppContext(draft: IMcpApp, target: IAppTarget, tool: string): IOpe
   } catch (error) {
     serverError(error);
   }
-}
+});
 
 type IAppAnswer = { Value: unknown } | { Error: string };
 
-function* askServer(
+const askServer = action(function* askServer(
   _draft: IMcpApp,
   target: IAppTarget,
   request: IMcpAppRequest,
-): IOpenGenerator<IAppAnswer> {
+): OpenGenerator<IAppAnswer> {
   try {
     return { Value: yield* open(mcpAppEffect({ ...target, Request: request })) };
   } catch (error) {
     return { Error: serverError(error).message };
   }
-}
+});
 
 const fullscreenSupported =
   typeof HTMLElement !== "undefined" && "popover" in HTMLElement.prototype;
@@ -173,23 +181,30 @@ export function McpAppFrame(props: {
   threadId: string;
   itemId: string;
 }) {
-  const environment = Environment.use();
-  const thread = OpenThread.use();
-  const session = ThreadSession.use();
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
+  const environmentColorScheme = useSelect(colorScheme, environment);
+  const thread = useProvider(OpenThread);
+  const threadPendingApprovalIds = useSelect(pendingApprovalIds, thread);
+  const threadPendingQuestionIds = useSelect(pendingQuestionIds, thread);
+  const session = useProvider(ThreadSession);
+  const sessionState = useEntity(session);
   const app = untrack(() => props.app);
   const target = (): IAppTarget => ({
-    EnvironmentId: environment.state.EnvironmentId,
+    EnvironmentId: environmentState().EnvironmentId,
     ThreadId: props.threadId,
     ItemId: props.itemId,
   });
-  const local = useComponentState<IMcpApp>(() => ({
+  const local = useProvider(McpAppProvider, () => ({
     ...EMPTY_MEDIA_URL,
     ToolCall: null,
     ToolDefinition: undefined,
   }));
+  const localState = useEntity(local);
   // Each opened document gets its own id, so the bridge answers only the document signed for it.
   const mint = () =>
-    local.dispatch(loadMediaUrl, environment.state.EnvironmentId, {
+    dispatch(loadMediaUrl, local, environmentState().EnvironmentId, {
       _tag: "attachment",
       attachmentId: app.attachmentId,
       fileName: mcpAppFileName(app),
@@ -200,11 +215,11 @@ export function McpAppFrame(props: {
     });
   onSettled(() => {
     void mint();
-    void local.dispatch(loadAppContext, target(), app.tool);
+    void dispatch(loadAppContext, local, target(), app.tool);
   });
-  const theme = createMemo(() => pageTheme(environment.colorScheme()));
+  const theme = createMemo(() => pageTheme(environmentColorScheme()));
   const awaitingUser = () =>
-    thread.pendingApprovalIds().length > 0 || thread.pendingQuestionIds().length > 0;
+    threadPendingApprovalIds().length > 0 || threadPendingQuestionIds().length > 0;
   const [width, setWidth] = createSignal(0);
   const [height, setHeight] = createSignal(MCP_APP_DEFAULT_HEIGHT);
   const [navigatedAway, setNavigatedAway] = createSignal(false);
@@ -223,8 +238,8 @@ export function McpAppFrame(props: {
       const current = generation();
       if (held.Generation === current && held.Document !== null) return held;
       // A failed mint leaves the previous, possibly expired, URL in place.
-      const url = local.state.Failed ? null : local.state.Url;
-      const proof = local.state.McpAppDocumentProof;
+      const url = localState().Failed ? null : localState().Url;
+      const proof = localState().McpAppDocumentProof;
       if (url === null || proof === null) return { Generation: current, Document: null };
       // The app paints before `ui/initialize`, so it reads the first scheme from its URL.
       const absolute = new URL(url, location.href);
@@ -252,7 +267,7 @@ export function McpAppFrame(props: {
     });
   };
   const request = async (ask: IMcpAppRequest) => {
-    const answer = await local.dispatch(askServer, target(), ask);
+    const answer = await dispatch(askServer, local, target(), ask);
     if (answer === undefined || "Error" in answer) {
       throw refuse(answer?.Error.trim() ? answer.Error : "Request failed.");
     }
@@ -280,9 +295,9 @@ export function McpAppFrame(props: {
       hover: window.matchMedia("(hover: hover)").matches,
     },
     safeAreaInsets: { top: 0, right: 0, bottom: 0, left: 0 },
-    ...(local.state.ToolDefinition === undefined
+    ...(localState().ToolDefinition === undefined
       ? {}
-      : { toolInfo: { tool: plain(local.state.ToolDefinition) } }),
+      : { toolInfo: { tool: plain(localState().ToolDefinition) } }),
   });
 
   // The host belongs to this frame element, which a reopened document replaces.
@@ -342,11 +357,11 @@ export function McpAppFrame(props: {
           const link = threadLinkTarget(
             url,
             null,
-            environment.state.EnvironmentId,
-            (threadId) => environment.state.Replica.Shell.Threads[threadId]?.title,
+            environmentState().EnvironmentId,
+            (threadId) => environmentState().Replica.Shell.Threads[threadId]?.title,
           );
           if (link !== null && "Ref" in link) {
-            void environment.openThreadLink(link.Ref.threadId);
+            void dispatch(openThreadLink, environment, link.Ref.threadId);
             return;
           }
           window.open(url, "_blank", "noopener,noreferrer");
@@ -355,13 +370,13 @@ export function McpAppFrame(props: {
           const approved = await ask(`Send this message from ${app.server}?\n${text}`);
           if (!approved) throw refuse("Declined by the user.");
           requireCurrentDocument();
-          const failed = await session.sendAppMessage(text);
+          const failed = await dispatch(sendAppMessage, session, text);
           if (failed) throw refuse(failed);
         },
         updateModelContext: async (context) => {
           await request({
             Kind: "updateModelContext",
-            ConversationThreadId: session.state.ThreadId,
+            ConversationThreadId: sessionState().ThreadId,
             ...(context.content === undefined ? {} : { Content: [...context.content] }),
             ...(context.structuredContent === undefined
               ? {}
@@ -446,7 +461,7 @@ export function McpAppFrame(props: {
       theme();
       width();
       displayMode();
-      void local.state.ToolDefinition;
+      void localState().ToolDefinition;
       return host();
     },
     (held) => {
@@ -456,7 +471,7 @@ export function McpAppFrame(props: {
   // Each new document needs the call again.
   createEffect(
     () => {
-      const call = local.state.ToolCall;
+      const call = localState().ToolCall;
       page();
       if (call === null) return null;
       return {
@@ -507,9 +522,9 @@ export function McpAppFrame(props: {
   const unsupported = () =>
     bridgeMissing() ||
     (page().Document === null &&
-      local.state.Url !== null &&
-      !local.state.Failed &&
-      local.state.McpAppDocumentProof === null);
+      localState().Url !== null &&
+      !localState().Failed &&
+      localState().McpAppDocumentProof === null);
 
   return (
     <>
@@ -597,7 +612,7 @@ export function McpAppFrame(props: {
                   when={page().Document}
                   keyed
                   fallback={
-                    <Show when={local.state.Failed}>
+                    <Show when={localState().Failed}>
                       <p class="flex size-full items-center justify-center text-muted-foreground text-xs">
                         Unable to load the {app.server} app
                       </p>
@@ -648,3 +663,5 @@ export function McpAppFrame(props: {
     </>
   );
 }
+
+const McpAppProvider = createProvider<IMcpApp>("McpApp", { component: true });

@@ -108,7 +108,14 @@ import { connectionRuntime } from "./connection";
 import { type IWireTurnItem, wireCodec } from "./wire";
 import { errorText } from "../errorText";
 import { previewText } from "../filePreview";
-import { serverFailure, serverFetch, settle, thrownOf, unansweredFailure } from "./serverError";
+import {
+  refusalOf,
+  serverFailure,
+  serverFetch,
+  settle,
+  thrownOf,
+  unansweredFailure,
+} from "./serverError";
 import { runCommand, sourceControl } from "./sourceControl";
 
 const runInEnvironment = <A, E>(
@@ -136,15 +143,15 @@ export const inEnvironment = <A, E>(
   ...args: Parameters<typeof runInEnvironment<A, E>>
 ): Promise<A> => settle(runInEnvironment(...args));
 
-// A failure can carry the request, and with it the secret or pairing code, so none keeps its
-// cause and only a server's own message is shown.
+// A failure can carry the request, and with it the secret or pairing code, so only a server's own
+// message leaves here.
 async function answerPrivately<E>(
   environmentId: string,
   effect: Effect.Effect<void, E, EnvironmentSupervisor.EnvironmentSupervisor>,
   message: (failure: unknown) => string,
-): Promise<void> {
+): Promise<string | null> {
   const exit = await runInEnvironment(environmentId, effect);
-  if (Exit.isFailure(exit)) throw serverFailure(message(Cause.squash(exit.cause)));
+  return Exit.isFailure(exit) ? message(Cause.squash(exit.cause)) : null;
 }
 
 export const answerSecretImpl = implementation(answerSecretEffect, (input) =>
@@ -554,18 +561,20 @@ export const fileKindsImpl = implementation(fileKindsEffect, async (input, actio
   return result.entries.map((entry) => entry?.kind ?? null);
 });
 
-export const startCloneImpl = implementation(startCloneEffect, async (input) => {
-  await runCommand(sourceControl.startProjectClone, {
-    environmentId: EnvironmentId.make(input.EnvironmentId),
-    input: {
-      projectId: ProjectId.make(input.ProjectId),
-      title: input.Title,
-      createdAt: DateTime.formatIso(DateTime.nowUnsafe()),
-      remoteUrl: input.RemoteUrl,
-      destinationPath: input.DestinationPath,
-    },
-  });
-});
+export const startCloneImpl = implementation(startCloneEffect, (input) =>
+  refusalOf(
+    runCommand(sourceControl.startProjectClone, {
+      environmentId: EnvironmentId.make(input.EnvironmentId),
+      input: {
+        projectId: ProjectId.make(input.ProjectId),
+        title: input.Title,
+        createdAt: DateTime.formatIso(DateTime.nowUnsafe()),
+        remoteUrl: input.RemoteUrl,
+        destinationPath: input.DestinationPath,
+      },
+    }),
+  ),
+);
 
 export const cloneControlImpl = implementation(cloneControlEffect, async (input) => {
   await runCommand(

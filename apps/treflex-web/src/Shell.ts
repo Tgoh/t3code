@@ -20,23 +20,26 @@ import {
 import * as DateTime from "effect/DateTime";
 import {
   getData,
-  type IActionGenerator,
-  type IEntity,
-  type IOpenGenerator,
-  type ISelectorGenerator,
+  type ActionGenerator,
+  type Entity,
+  type OpenGenerator,
+  type SelectorGenerator,
   isEnded,
   open,
   openResource,
   publishToNearest,
-  receiver,
   resource,
+  type ResourceStatus,
   select,
-  start,
+  handOff,
   startTimer,
   stopTimer,
-  transient,
+  transientKind,
+  named,
+  type ResourceDeliveryOf,
+  action,
 } from "treflex";
-import { createEntityFeature } from "treflex-solid";
+import { createProvider } from "treflex-solid";
 
 import {
   type IThreadCommand,
@@ -79,16 +82,11 @@ import { byId, put, reconcile } from "./rows";
 import { liveScope } from "./threadSearch";
 
 declare module "treflex" {
-  interface IResourceRegistry {
-    "Shell/Stream": { Type: "shellStream" };
-    "Project/Favicons": { Type: "projectFavicons" };
+  interface ResourceRegistry {
+    "Shell/Stream": { type: "shellStream" };
+    "Project/Favicons": { type: "projectFavicons" };
   }
-  interface ITimerRegistry {
-    "Shell/Reopen": {};
-    "Shell/InboxGrace": {};
-    "Shell/NotifyRelease": {};
-  }
-  interface IMessageRegistry {
+  interface MessageRegistry {
     /** Thread status changes that Thread notifications announce, for the environment to show. */
     "Shell/Notify": { Notes: IShownNotification[] };
     /** Threads visited here or on another client since the last change, whose notifications close. */
@@ -103,7 +101,7 @@ declare module "treflex" {
 
 const REOPEN_MS = 1_000;
 
-export interface IShell extends IEntity {
+export interface IShell extends Entity<IShell> {
   EnvironmentId: string;
   LastSequence: number;
   Projects: Record<string, IWireProject>;
@@ -119,17 +117,15 @@ export function getDefaultShell(environmentId: string): Omit<IShell, "$Id"> {
   };
 }
 
-const streamState = (draft: IShell) =>
-  transient(draft, "Shell/StreamState", { Synchronized: false });
+const streamState = transientKind("Shell/StreamState", { Synchronized: false });
 
-export function* openShellStream(draft: IShell): IActionGenerator {
-  yield* openResource(
-    draft,
-    "Shell/Stream",
-    ShellReceiver,
-    { Type: "shellStream", EnvironmentId: draft.EnvironmentId },
-    { ResumeFrom: "LastSequence" },
-  );
+export function* openShellStream(draft: IShell): ActionGenerator {
+  yield* openResource(draft, "Shell/Stream", {
+    type: "shellStream",
+    action: Stream,
+    params: { EnvironmentId: draft.EnvironmentId },
+    resumeFrom: "LastSequence",
+  });
 }
 
 function retainRepositoryIdentity(
@@ -210,23 +206,22 @@ function applyItem(draft: IShell, item: Exclude<IWireShellItem, { kind: "synchro
   }
 }
 
-function* selectedThreadId(draft: IShell): ISelectorGenerator<string | null> {
+function* selectedThreadId(draft: IShell): SelectorGenerator<string | null> {
   return (yield* getData(draft, "Selection"))?.SelectedThreadId ?? null;
 }
 
 /** The selected thread, when no Settings or Usage page covers it. */
-function* shownThreadId(draft: IShell): ISelectorGenerator<string | null> {
+function* shownThreadId(draft: IShell): SelectorGenerator<string | null> {
   const selection = yield* getData(draft, "Selection");
   return selection === undefined || selection.View !== null ? null : selection.SelectedThreadId;
 }
 
-const lastVisit = (draft: IShell) =>
-  transient(draft, "Shell/Visit", {
-    ThreadId: null as string | null,
-    Completion: null as string | null,
-    /** A visit sent that neither succeeded, nor was refused, nor shows in the thread's row. */
-    Unconfirmed: null as { ThreadId: string; VisitedAt: string } | null,
-  });
+const lastVisit = transientKind("Shell/Visit", {
+  ThreadId: null as string | null,
+  Completion: null as string | null,
+  /** A visit sent that neither succeeded, nor was refused, nor shows in the thread's row. */
+  Unconfirmed: null as { ThreadId: string; VisitedAt: string } | null,
+});
 
 export interface IVisitOptions {
   /** Skips the once-per-completion dedupe. */
@@ -245,8 +240,11 @@ export interface IVisitOptions {
  * until its next completion. A call with nothing to visit still records the completion, which
  * keeps a later mark-unread sticky.
  */
-export function* visitShown(draft: IShell, options: IVisitOptions = {}): IOpenGenerator {
-  const threadId = yield* select(shownThreadId);
+export const visitShown = action(function* visitShown(
+  draft: IShell,
+  options: IVisitOptions = {},
+): OpenGenerator {
+  const threadId = yield* select(shownThreadId, draft);
   const row = threadId === null ? undefined : draft.Threads[threadId];
   if (threadId === null || row === undefined) return;
   if (!(yield* viewingOf(draft)).Viewed) return;
@@ -288,48 +286,50 @@ export function* visitShown(draft: IShell, options: IVisitOptions = {}): IOpenGe
   const held = yield* lastVisit(draft);
   if (held.Unconfirmed?.ThreadId === threadId && held.Unconfirmed.VisitedAt === visitedAt)
     held.Unconfirmed = null;
-}
+});
 
 // Follows viewingAtom in apps/web/src/components/chat/ThreadVisitWatermark.tsx: a hidden or
 // unfocused tab isn't looking at the thread. Viewed until the device first reports.
-const viewingOf = (draft: IShell) => transient(draft, "Shell/Viewing", { Viewed: true });
+const viewingOf = transientKind("Shell/Viewing", { Viewed: true });
 
 /** The device's visibility or focus changed; a look at the shown thread visits it. */
-export function* followViewing(draft: IShell, viewed: boolean): IActionGenerator {
+export const followViewing = action(function* followViewing(
+  draft: IShell,
+  viewed: boolean,
+): ActionGenerator {
   const viewing = yield* viewingOf(draft);
   if (viewing.Viewed === viewed) return;
   viewing.Viewed = viewed;
-  if (viewed) yield* start(visitShown, draft);
-}
+  if (viewed) yield* handOff(visitShown(draft));
+});
 
 // Starts the visit only when the item left the shown thread due, so streaming updates stay cheap.
-function* visitIfDue(draft: IShell): IActionGenerator {
+function* visitIfDue(draft: IShell): ActionGenerator {
   const visit = yield* lastVisit(draft);
   const sent = visit.Unconfirmed;
   const echoed = sent === null ? undefined : draft.Threads[sent.ThreadId]?.lastVisitedAt;
   // The server applied the visit even if its answer was lost, so a later mark-unread stays.
   if (sent !== null && echoed != null && Date.parse(echoed) >= Date.parse(sent.VisitedAt))
     visit.Unconfirmed = null;
-  const shown = yield* select(shownThreadId);
+  const shown = yield* select(shownThreadId, draft);
   const row = shown === null ? undefined : draft.Threads[shown];
-  if (row !== undefined && needsVisit(row)) yield* start(visitShown, draft);
+  if (row !== undefined && needsVisit(row)) yield* handOff(visitShown(draft));
 }
 
-const titleBatchesOf = (draft: IShell) =>
-  transient(draft, "Shell/TitleRegeneration", { Batches: [] as ITitleBatch[] });
+const titleBatchesOf = transientKind("Shell/TitleRegeneration", { Batches: [] as ITitleBatch[] });
 
 /** Waits for the rows to report the Regenerate title requests sent together, then toasts once. */
-export function* trackTitleRegenerations(
+export const trackTitleRegenerations = action(function* trackTitleRegenerations(
   draft: IShell,
   requests: Array<{ ThreadId: string; RequestId: string }>,
-): IActionGenerator {
+): ActionGenerator {
   (yield* titleBatchesOf(draft)).Batches.push({
     Requests: requests.map((request) => titleRequest(request.ThreadId, request.RequestId)),
   });
   yield* settleTitles(draft);
-}
+});
 
-function* settleTitles(draft: IShell): IActionGenerator {
+function* settleTitles(draft: IShell): ActionGenerator {
   const held = yield* titleBatchesOf(draft);
   if (held.Batches.length === 0) return;
   for (const outcomes of settleTitleBatches(held.Batches, draft.Threads)) {
@@ -338,8 +338,8 @@ function* settleTitles(draft: IShell): IActionGenerator {
   }
 }
 
-function* reopenLater(draft: IShell): IActionGenerator {
-  yield* startTimer(draft, "Shell/Reopen", ShellReceiver, REOPEN_MS);
+function* reopenLater(draft: IShell): ActionGenerator {
+  yield* startTimer(Reopen, draft, { everyMs: REOPEN_MS });
 }
 
 const changesProjects = (item: Exclude<IWireShellItem, { kind: "synchronized" }>) =>
@@ -368,12 +368,12 @@ function newFavicons(draft: IShell, previous: Record<string, string | null>) {
   });
 }
 
-export function* requestFavicons(
+export const requestFavicons = action(function* requestFavicons(
   draft: IShell,
   targets: IProjectFaviconTarget[],
-): IActionGenerator {
+): ActionGenerator {
   for (const target of targets) yield* resource(draft, "Project/Favicons").request(target);
-}
+});
 
 const PROJECT_ITEMS = new Set<IWireShellItem["kind"]>([
   "snapshot",
@@ -387,69 +387,75 @@ const THREAD_ITEMS = new Set<IWireShellItem["kind"]>([
   "thread.removed",
 ]);
 
-export const ShellReceiver = receiver<IShell>("ShellReceiver")({
-  *"Shell/Stream"(draft, message) {
-    if (isEnded(message)) {
-      (yield* streamState(draft)).Synchronized = false;
-      yield* pauseNotify(draft);
-      // A batch the receiver failed would fail again on every reopen.
-      if (message.$Ended.Reason !== "receiver-failed") yield* reopenLater(draft);
-      return;
-    }
-    if (!("Item" in message)) {
-      (yield* streamState(draft)).Synchronized = false;
-      yield* pauseNotify(draft);
-    } else if (message.Item.kind === "synchronized") {
-      (yield* streamState(draft)).Synchronized = true;
+export const Stream = action(function* Stream(
+  draft: IShell,
+  message: ResourceDeliveryOf<"Shell/Stream">,
+) {
+  if (isEnded(message)) {
+    (yield* streamState(draft)).Synchronized = false;
+    yield* pauseNotify(draft);
+    // A batch the receiver failed would fail again on every reopen.
+    if (message.$Ended.reason !== "action-failed") yield* reopenLater(draft);
+    return;
+  }
+  if (!("Item" in message)) {
+    (yield* streamState(draft)).Synchronized = false;
+    yield* pauseNotify(draft);
+  } else if (message.Item.kind === "synchronized") {
+    (yield* streamState(draft)).Synchronized = true;
+    yield* followInbox(draft);
+    yield* notifyChanges(draft);
+    if ((yield* lastVisit(draft)).Unconfirmed !== null)
+      yield* handOff(visitShown(draft, { Retry: true }));
+  } else {
+    const projects = changesProjects(message.Item) ? faviconKeys(draft) : null;
+    const threads = dropsThreads(message.Item) ? Object.keys(draft.Threads) : null;
+    const item = message.Item;
+    const arrives =
+      item.kind === "snapshot"
+        ? item.resolvedRepositoryIdentityRoots === undefined
+        : item.kind === "thread.updated" &&
+          item.location === "active" &&
+          draft.Threads[item.thread.id] === undefined;
+    applyItem(draft, message.Item);
+    if (arrives) yield* publishToNearest(draft, "Shell/ThreadsArrived");
+    const favicons = projects === null ? [] : newFavicons(draft, projects);
+    if (favicons.length > 0) yield* handOff(requestFavicons(draft, favicons));
+    if (threads?.some((id) => draft.Threads[id] === undefined))
+      yield* publishToNearest(draft, "Shell/ThreadsDropped");
+    if (PROJECT_ITEMS.has(message.Item.kind))
+      yield* publishToNearest(draft, "Shell/ProjectsChanged");
+    if (THREAD_ITEMS.has(message.Item.kind)) {
       yield* followInbox(draft);
       yield* notifyChanges(draft);
-      if ((yield* lastVisit(draft)).Unconfirmed !== null)
-        yield* start(visitShown, draft, { Retry: true });
-    } else {
-      const projects = changesProjects(message.Item) ? faviconKeys(draft) : null;
-      const threads = dropsThreads(message.Item) ? Object.keys(draft.Threads) : null;
-      const item = message.Item;
-      const arrives =
-        item.kind === "snapshot"
-          ? item.resolvedRepositoryIdentityRoots === undefined
-          : item.kind === "thread.updated" &&
-            item.location === "active" &&
-            draft.Threads[item.thread.id] === undefined;
-      applyItem(draft, message.Item);
-      if (arrives) yield* publishToNearest(draft, "Shell/ThreadsArrived");
-      const favicons = projects === null ? [] : newFavicons(draft, projects);
-      if (favicons.length > 0) yield* start(requestFavicons, draft, favicons);
-      if (threads?.some((id) => draft.Threads[id] === undefined))
-        yield* publishToNearest(draft, "Shell/ThreadsDropped");
-      if (PROJECT_ITEMS.has(message.Item.kind))
-        yield* publishToNearest(draft, "Shell/ProjectsChanged");
-      if (THREAD_ITEMS.has(message.Item.kind)) {
-        yield* followInbox(draft);
-        yield* notifyChanges(draft);
-        yield* settleTitles(draft);
-      }
-      yield* visitIfDue(draft);
+      yield* settleTitles(draft);
     }
-  },
-  *"Shell/Reopen"(draft) {
-    yield* stopTimer(draft, "Shell/Reopen");
-    yield* openShellStream(draft);
-  },
-  *"Shell/NotifyRelease"(draft) {
-    const now = yield* clockNowEffect();
-    const gate = yield* notifyGateOf(draft);
-    yield* announce(draft, releaseNotifications(gate, now));
-    yield* scheduleNotify(draft, gate, now);
-  },
-  *"Shell/InboxGrace"(draft) {
-    const now = yield* clockNowEffect();
-    const inbox = yield* inboxOf(draft);
-    expireInbox(inbox, now);
-    yield* scheduleInbox(draft, inbox, now);
-  },
+    yield* visitIfDue(draft);
+  }
 });
 
-export function* shellSynchronized(draft: IShell): ISelectorGenerator<boolean> {
+export const Reopen = action(function* runReopen(draft: IShell): ActionGenerator {
+  yield* stopTimer(Reopen, draft);
+  yield* openShellStream(draft);
+});
+
+export const NotifyRelease = action(function* NotifyRelease(draft: IShell) {
+  const now = yield* clockNowEffect();
+  const gate = yield* notifyGateOf(draft);
+  yield* announce(draft, releaseNotifications(gate, now));
+  yield* scheduleNotify(draft, gate, now);
+});
+
+export const InboxGrace = action(function* InboxGrace(draft: IShell) {
+  const now = yield* clockNowEffect();
+  const inbox = yield* inboxOf(draft);
+  expireInbox(inbox, now);
+  yield* scheduleInbox(draft, inbox, now);
+});
+
+named("Shell", { Stream, Reopen, NotifyRelease, InboxGrace });
+
+export function* shellSynchronized(draft: IShell): SelectorGenerator<boolean> {
   return (yield* streamState(draft)).Synchronized;
 }
 
@@ -477,14 +483,14 @@ export function runStatus(status: IWireThreadShell["status"]): IThreadStatus {
   }
 }
 
-export function* sidebarThreads(draft: IShell): ISelectorGenerator<IWireThreadShell[]> {
+export function* sidebarThreads(draft: IShell): SelectorGenerator<IWireThreadShell[]> {
   return sortActiveThreadsByOrderKey(
     Object.values(draft.Threads).filter((thread) => isListedThreadLineage(thread.lineage as never)),
   );
 }
 
 /** The row that stands for the selected thread: a subagent, side chat or delegated task has none. */
-export function* sidebarRowThreadId(draft: IShell): ISelectorGenerator<string | null> {
+export function* sidebarRowThreadId(draft: IShell): SelectorGenerator<string | null> {
   const selected = yield* selectedThreadId(draft);
   if (selected === null) return null;
   const environmentId = draft.EnvironmentId;
@@ -567,7 +573,7 @@ const wakeIsPending = (parent: IWireThreadShell, askedAt: string) =>
 // without tasks delegated to linked environments.
 export function* subagentRequests(
   draft: IShell,
-): ISelectorGenerator<Record<string, ISubagentRequest>> {
+): SelectorGenerator<Record<string, ISubagentRequest>> {
   const threads = draft.Threads;
   const requests: Record<string, IRolledUpRequest> = {};
   const flag = (firstParentId: string | null, request: IRolledUpRequest, seen: Set<string>) => {
@@ -688,8 +694,8 @@ const ROW_CONNECTION: Record<string, IRowConnection> = {
   available: "available",
 };
 
-export const rowConnection = (status: { State: string; Detail?: string | undefined }) =>
-  status.State === "live" ? ROW_CONNECTION[status.Detail ?? "connected"] : undefined;
+export const rowConnection = (status: ResourceStatus) =>
+  status.state === "live" ? ROW_CONNECTION[status.detail ?? "connected"] : undefined;
 
 // Follows presentThreadShell and shellRuntime in packages/client-runtime/src/state/models.ts, for
 // the fields the thread-status functions read.
@@ -827,27 +833,26 @@ export const workingShelfShown = (selection: ISelection | undefined): boolean =>
   !selection.Preferences.GroupByProject &&
   (selection.ClientSettings?.sidebarWorkingShelfEnabled ?? true);
 
-function* inboxShown(draft: IShell): ISelectorGenerator<boolean> {
+function* inboxShown(draft: IShell): SelectorGenerator<boolean> {
   return workingShelfShown(yield* getData(draft, "Selection"));
 }
 
-const inboxOf = (draft: IShell) =>
-  transient(draft, "Shell/Inbox", { Entries: {}, Returns: {} } as IInbox);
+const inboxOf = transientKind("Shell/Inbox", { Entries: {}, Returns: {} } as IInbox);
 
-export function* followInbox(draft: IShell): IActionGenerator {
-  const shown = yield* select(inboxShown);
+export const followInbox = action(function* followInbox(draft: IShell): ActionGenerator {
+  const shown = yield* select(inboxShown, draft);
   const inbox = yield* inboxOf(draft);
   if (!shown) {
     if (Object.keys(inbox.Entries).length > 0) {
       inbox.Entries = {};
       inbox.Returns = {};
-      yield* stopTimer(draft, "Shell/InboxGrace");
+      yield* stopTimer(InboxGrace, draft);
     }
     return;
   }
   if (!(yield* streamState(draft)).Synchronized) return;
   const now = yield* clockNowEffect();
-  const subagents = yield* subagentRequests(draft);
+  const subagents = yield* select(subagentRequests, draft);
   observeInbox(
     inbox,
     Object.values(draft.Threads).map((thread) =>
@@ -856,46 +861,53 @@ export function* followInbox(draft: IShell): IActionGenerator {
     now,
   );
   yield* scheduleInbox(draft, inbox, now);
-}
+});
 
-function* scheduleInbox(draft: IShell, inbox: IInbox, now: number): IActionGenerator {
-  yield* stopTimer(draft, "Shell/InboxGrace");
+function* scheduleInbox(draft: IShell, inbox: IInbox, now: number): ActionGenerator {
+  yield* stopTimer(InboxGrace, draft);
   const deadline = inboxDeadline(inbox);
   if (deadline !== null)
-    yield* startTimer(draft, "Shell/InboxGrace", ShellReceiver, Math.max(0, deadline - now));
+    yield* startTimer(InboxGrace, draft, { everyMs: Math.max(0, deadline - now) });
 }
 
 // Follows startThreadNotifications in apps/web/src/components/ThreadNotificationCoordinator.tsx.
-const notifyGateOf = (draft: IShell) => transient(draft, "Shell/Notify", emptyNotifyGate());
+// Written out, since `emptyNotifyGate`'s module imports this one and may not have run yet.
+const notifyGateOf = transientKind<INotifyGate>("Shell/Notify", {
+  Previous: {},
+  Handled: {},
+  Releases: {},
+  Attended: {},
+  Visited: {},
+});
 
 // Follows syncEnvironments in ThreadNotificationCoordinator.tsx: either setting keeps it watching.
-function* notifying(draft: IShell): ISelectorGenerator<boolean> {
+function* notifying(draft: IShell): SelectorGenerator<boolean> {
   const settings = (yield* getData(draft, "Selection"))?.ClientSettings;
   return (
     (settings?.notificationMode ?? "off") !== "off" || settings?.inAppNotificationsEnabled === true
   );
 }
 
-export function* notifyChanges(draft: IShell): IActionGenerator {
+export const notifyChanges = action(function* notifyChanges(draft: IShell): ActionGenerator {
   const gate = yield* notifyGateOf(draft);
-  if (!(yield* select(notifying))) {
+  if (!(yield* select(notifying, draft))) {
     if (Object.keys(gate.Previous).length > 0) Object.assign(gate, emptyNotifyGate());
-    yield* stopTimer(draft, "Shell/NotifyRelease");
+    yield* stopTimer(NotifyRelease, draft);
     return;
   }
   if (!(yield* streamState(draft)).Synchronized) return;
   const now = yield* clockNowEffect();
-  const subagents = yield* subagentRequests(draft);
+  const subagents = yield* select(subagentRequests, draft);
   const threads = Object.values(draft.Threads);
-  const scope = new Set(yield* select(notifyScope));
+  const scope = new Set(yield* select(notifyScope, draft));
   yield* announce(draft, observeNotifications(gate, threads, subagents, now, scope));
   const visited = observeVisits(gate, threads);
   if (visited.length > 0) yield* publishToNearest(draft, "Shell/Visited", { ThreadIds: visited });
   yield* scheduleNotify(draft, gate, now);
-}
+});
 
 // Follows inProjectScope in ThreadNotificationCoordinator.tsx: the sidebar's live project filter.
-function* notifyScope(draft: IShell): ISelectorGenerator<string[]> {
+function* notifyScope(draft: IShell): SelectorGenerator<string[]> {
   const preferences = (yield* getData(draft, "Selection"))?.Preferences;
   if (preferences === undefined || preferences.ProjectScope.length === 0) return [];
   const hidden = new Set(preferences.HiddenProjects);
@@ -907,21 +919,20 @@ function* notifyScope(draft: IShell): ISelectorGenerator<string[]> {
   return [...liveScope(new Set(preferences.ProjectScope), shown)];
 }
 
-function* pauseNotify(draft: IShell): IActionGenerator {
+function* pauseNotify(draft: IShell): ActionGenerator {
   pauseNotifications(yield* notifyGateOf(draft));
-  yield* stopTimer(draft, "Shell/NotifyRelease");
+  yield* stopTimer(NotifyRelease, draft);
 }
 
-function* scheduleNotify(draft: IShell, gate: INotifyGate, now: number): IActionGenerator {
-  yield* stopTimer(draft, "Shell/NotifyRelease");
+function* scheduleNotify(draft: IShell, gate: INotifyGate, now: number): ActionGenerator {
+  yield* stopTimer(NotifyRelease, draft);
   const due = nextRelease(gate);
-  if (due !== null)
-    yield* startTimer(draft, "Shell/NotifyRelease", ShellReceiver, Math.max(0, due - now));
+  if (due !== null) yield* startTimer(NotifyRelease, draft, { everyMs: Math.max(0, due - now) });
 }
 
-function* announce(draft: IShell, notes: IThreadNotification[]): IActionGenerator {
+function* announce(draft: IShell, notes: IThreadNotification[]): ActionGenerator {
   if (notes.length === 0) return;
-  const subagents = yield* subagentRequests(draft);
+  const subagents = yield* select(subagentRequests, draft);
   const shown = notes.flatMap((note): IShownNotification[] => {
     const thread = draft.Threads[note.ThreadId];
     if (thread === undefined) return [];
@@ -941,7 +952,7 @@ function* announce(draft: IShell, notes: IThreadNotification[]): IActionGenerato
 }
 
 /** Which threads the Working section holds, with the exit grace stock gives them. */
-export function* shellInbox(draft: IShell): ISelectorGenerator<IInbox> {
+export function* shellInbox(draft: IShell): SelectorGenerator<IInbox> {
   return yield* inboxOf(draft);
 }
 
@@ -1129,7 +1140,4 @@ export function workingStartedAt(thread: IWireThreadShell): string | null {
   return valid(thread.latestRunStartedAt) ?? valid(thread.latestRunRequestedAt);
 }
 
-export default createEntityFeature<IShell>("Shell")(
-  {},
-  { sidebarThreads, shellSynchronized, subagentRequests, sidebarRowThreadId },
-);
+export default createProvider<IShell>("Shell");

@@ -1,4 +1,4 @@
-import { defineEffect, type IEffect, implementation, type IResourceImplementation } from "treflex";
+import { defineEffect, type Effect, implementation, type ResourceImplementation } from "treflex";
 
 /** A page over the thread view; the thread stays in the address underneath it. */
 export type IAddressView = { Kind: "settings"; Page: string } | { Kind: "usage" };
@@ -11,17 +11,17 @@ export interface IAddress {
 }
 
 declare module "treflex" {
-  interface IResourceTypeRegistry {
-    addressHistory: { Params: {}; Message: { Address: IAddress } };
+  interface ResourceTypeRegistry {
+    addressHistory: { params: {}; message: { Address: IAddress } };
   }
 }
 
-interface IAddressEffect extends IEffect {
-  Type: "address";
+interface IAddressEffect extends Effect {
+  $Type: "address";
 }
 
-interface IWriteAddressEffect extends IEffect {
-  Type: "writeAddress";
+interface IWriteAddressEffect extends Effect {
+  $Type: "writeAddress";
   Address: IAddress;
   Push: boolean;
 }
@@ -60,7 +60,7 @@ export const writeAddressImpl = implementation(writeAddressEffect, ({ Address, P
 });
 
 /** Reports the address the back and forward buttons move to. */
-export const addressHistory: IResourceImplementation<"addressHistory"> = (_params, r) => {
+export const addressHistory: ResourceImplementation<"addressHistory"> = (_params, r) => {
   const onPop = () => void r.emit({ Address: readAddress() });
   window.addEventListener("popstate", onPop);
   r.signal.addEventListener("abort", () => window.removeEventListener("popstate", onPop));

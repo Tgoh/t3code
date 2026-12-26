@@ -1,8 +1,8 @@
 import { visibleThreadSearch } from "@t3tools/client-runtime/state/thread-search";
 import { THREAD_SEARCH_QUERY_MAX_LENGTH } from "@t3tools/contracts";
 import { messageSearchTokens } from "@t3tools/shared/paletteSearch";
-import { type IActionGenerator, type IEntity, latest } from "treflex";
-import { useComponentState } from "treflex-solid";
+import { type ActionGenerator, type Entity, action } from "treflex";
+import { useProvider, useEntity, createProvider, useDispatch } from "treflex-solid";
 import { type Accessor, createMemo } from "solid-js";
 
 import Environment from "./Environment";
@@ -13,7 +13,7 @@ import type { IThreadSearchMatch } from "./threadSearch";
 
 const DEBOUNCE_MS = 120;
 
-interface IMessageSearch extends IEntity {
+export interface IMessageSearch extends Entity<IMessageSearch> {
   Query: string;
   /** The project filter `Matches` were found within; empty for every project. */
   Scope: string[];
@@ -30,30 +30,32 @@ const sameScope = (left: readonly string[], right: readonly string[]) =>
  * useThreadSearch in apps/web/src/state/queries.ts: a project filter goes to the server, so the
  * capped results aren't spent on projects the sidebar hides.
  */
-export function* searchMessages(
-  draft: IMessageSearch,
-  environmentId: string,
-  query: string,
-  scope: readonly string[] = [],
-): IActionGenerator {
-  if (query === draft.Query && sameScope(scope, draft.Scope)) return;
-  yield* delay(DEBOUNCE_MS);
-  try {
-    draft.Matches = (yield* searchThreadsEffect({
-      EnvironmentId: environmentId,
-      Query: query,
-      ...(scope.length === 0 ? {} : { ProjectIds: [...scope] }),
-    })).Matches;
-    draft.Failed = false;
-  } catch (error) {
-    serverError(error);
-    draft.Matches = [];
-    draft.Failed = true;
-  }
-  draft.Query = query;
-  draft.Scope = [...scope];
-}
-latest(searchMessages);
+export const searchMessages = action(
+  function* searchMessages(
+    draft: IMessageSearch,
+    environmentId: string,
+    query: string,
+    scope: readonly string[] = [],
+  ): ActionGenerator {
+    if (query === draft.Query && sameScope(scope, draft.Scope)) return;
+    yield* delay(DEBOUNCE_MS);
+    try {
+      draft.Matches = (yield* searchThreadsEffect({
+        EnvironmentId: environmentId,
+        Query: query,
+        ...(scope.length === 0 ? {} : { ProjectIds: [...scope] }),
+      })).Matches;
+      draft.Failed = false;
+    } catch (error) {
+      serverError(error);
+      draft.Matches = [];
+      draft.Failed = true;
+    }
+    draft.Query = query;
+    draft.Scope = [...scope];
+  },
+  { whileRunning: "restart" },
+);
 
 // Follows normalizedQuery in useThreadSearch, apps/web/src/state/queries.ts: a pasted wall of text
 // searches by its start rather than failing the request.
@@ -73,23 +75,26 @@ export function useMessageSearch(
   query: Accessor<string>,
   scope: Accessor<readonly string[]> = () => [],
 ) {
-  const environment = Environment.use();
-  const held = useComponentState<IMessageSearch>(() => ({
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const held = useProvider(MessageSearchProvider, () => ({
     Query: "",
     Scope: [],
     Matches: [],
     Failed: false,
   }));
+  const dispatch = useDispatch();
+  const heldState = useEntity(held);
   const normalized = createMemo(() => normalizeMessageQuery(query()));
   const active = createMemo(() => searchesMessages(normalized()));
   const search = (next: string) => {
     const normal = normalizeMessageQuery(next);
     if (searchesMessages(normal))
-      void held.dispatch(searchMessages, environment.state.EnvironmentId, normal, scope());
+      void dispatch(searchMessages, held, environmentState().EnvironmentId, normal, scope());
   };
   const visible = createMemo(() => {
     if (!active()) return { query: "", matches: [] as readonly IThreadSearchMatch[] };
-    const last = { query: held.state.Query, matches: held.state.Matches };
+    const last = { query: heldState().Query, matches: heldState().Matches };
     return visibleThreadSearch(
       normalized(),
       last.query === normalized() ? last : null,
@@ -101,9 +106,11 @@ export function useMessageSearch(
     /** The query the shown matches were found for, which lags `query` while a search runs. */
     query: () => visible().query,
     pending: () =>
-      active() && (held.state.Query !== normalized() || !sameScope(held.state.Scope, scope())),
+      active() && (heldState().Query !== normalized() || !sameScope(heldState().Scope, scope())),
     // Follows `failed` in useThreadSearch, apps/web/src/state/queries.ts.
-    failed: () => active() && held.state.Query === normalized() && held.state.Failed,
+    failed: () => active() && heldState().Query === normalized() && heldState().Failed,
     search,
   };
 }
+
+const MessageSearchProvider = createProvider<IMessageSearch>("MessageSearch", { component: true });

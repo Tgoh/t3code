@@ -16,31 +16,30 @@ import {
 } from "@t3tools/client-runtime/state/thread-sort";
 import {
   answer,
-  ask,
+  askKind,
   bind,
   entity,
   generateGuid,
-  type IActionGenerator,
-  type IAskId,
-  type IEntity,
+  type ActionGenerator,
+  type Entity,
+  type Id,
   isEnded,
-  type IOpenGenerator,
-  type ISelectorGenerator,
-  leading,
+  type OpenGenerator,
+  type SelectorGenerator,
   open,
   openResource,
-  pendingAsks,
   receiver,
-  redactArgs,
   registerDataSource,
   resource,
   select,
-  start,
+  handOff,
   startTimer,
   stopTimer,
-  workTag,
+  named,
+  type ResourceDeliveryOf,
+  action,
 } from "treflex";
-import { createEntityFeature } from "treflex-solid";
+import { createProvider } from "treflex-solid";
 import {
   resolveSideThreadOpenTarget,
   type SideThreadOpenIntent,
@@ -84,21 +83,7 @@ import {
   storedPreferencesEffect,
   storeEditorEffect,
 } from "./Infrastructure/preferences";
-import {
-  colorScheme,
-  followDevice,
-  projectSort,
-  setAppearanceMode,
-  setPreferences,
-  setProjectHidden,
-  showMoreSettled,
-  sidebarLayout,
-  sidebarStops,
-  toggleFolder,
-  toggleProjectScope,
-  toggleShelf,
-  toggleViewportDebug,
-} from "./Preferences";
+import { followDevice, setPreferences, sidebarStops } from "./Preferences";
 import { type IShelves, SETTLED_PAGE } from "./sidebarLayout";
 import { type IArchivePage, loadArchived } from "./ArchivePage";
 import type { IUsagePage } from "./UsagePage";
@@ -113,29 +98,13 @@ import {
   retainThread,
 } from "./OpenThread";
 import {
-  answerUsageAccess,
   applyConfigEvent,
   applyNotificationMode,
-  autoRefreshLimits,
-  chooseNotificationMode,
-  confirmThreadArchive,
-  confirmThreadDelete,
-  confirmThreadUnpin,
   followUsageScan,
   openView,
-  sendShortcut,
   showView,
   syncAddress,
-  timestampFormat,
-  toggleModelFavorite,
-  toolCallVisibility,
-  updateAllProviders,
-  updateProvider,
-  updateServerSettings,
-  usageAccessRequests,
   usageScanOf,
-  wordWrap,
-  writeSetting,
 } from "./Settings";
 import { compactionDismissalKey, dismissedIn } from "./compaction";
 import {
@@ -143,16 +112,13 @@ import {
   getDefaultDictation,
   type IDictation,
   openDictation,
-  prewarmDictation,
   refuseTranscript,
-  setVoiceDestination,
-  startDictation,
 } from "./Dictation";
 import type { IWireProject } from "./Infrastructure/wire";
-import { minute } from "./Infrastructure/clock";
 import { isUnanswered, serverError } from "./Infrastructure/serverError";
 import { storedSideChatForkEffect, storeSideChatForkEffect } from "./Infrastructure/sideChatForks";
 import { toast } from "./Infrastructure/toasts";
+import type { IConfigIssue } from "./keybindingsWarning";
 import { lookUpLineageTitles } from "./lineageTitles";
 import type { IProjectFaviconTarget } from "./projectIcon";
 import { toSortableThread } from "./projectOrder";
@@ -166,7 +132,6 @@ import {
 import {
   applyTranscript,
   checkRewind,
-  ComposerFilesReceiver,
   detachThread,
   followCheckout,
   followWorkspace,
@@ -182,19 +147,16 @@ import {
   restoreDraft,
   settleQuestions,
   threadProjectId,
+  Files,
 } from "./ThreadSession";
 
 declare module "treflex" {
-  interface IResourceRegistry {
-    "Project/Clones": { Type: "projectClones" };
-    "Server/Config": { Type: "serverConfigStream" };
-    "Notify/Device": { Type: "threadNotifier" };
-    "Keybindings/Warning": { Type: "keybindingsWarning" };
-    "Device/History": { Type: "addressHistory" };
-  }
-  interface ITimerRegistry {
-    "Server/ConfigReopen": {};
-    "SideChat/ShellWait": {};
+  interface ResourceRegistry {
+    "Project/Clones": { type: "projectClones" };
+    "Server/Config": { type: "serverConfigStream" };
+    "Notify/Device": { type: "threadNotifier" };
+    "Keybindings/Warning": { type: "keybindingsWarning" };
+    "Device/History": { type: "addressHistory" };
   }
 }
 
@@ -202,7 +164,7 @@ const CONFIG_REOPEN_MS = 1_000;
 /** As stock's `waitForThreadShell`. */
 const SIDE_CHAT_SHELL_WAIT_MS = 5_000;
 
-export interface IEnvironment extends IEntity {
+export interface IEnvironment extends Entity<IEnvironment> {
   EnvironmentId: string;
   Label: string;
   FileAttachmentLimit: number | null;
@@ -234,7 +196,7 @@ export function* newEnvironment(
   uploadRoute: IndirectUploadRoute | null,
   hostname: string,
   session: SessionGrantInput,
-): IActionGenerator<IEnvironment> {
+): ActionGenerator<IEnvironment> {
   const shell = yield* entity<IShell>(getDefaultShell(environmentId));
   const replica = yield* entity<IReplica>({
     Providers: [],
@@ -278,7 +240,7 @@ export function* newEnvironment(
 
 // Follows the effect in apps/web/src/components/ChatView.tsx that persists a resume compaction's
 // "Don't ask again" answer, so the offer stays off for that provider in every thread.
-function* rememberCompactionDismissal(draft: IEnvironment, threadId: string): IActionGenerator {
+function* rememberCompactionDismissal(draft: IEnvironment, threadId: string): ActionGenerator {
   const open = draft.Replica.OpenThreads[threadId];
   if (open?.Thread == null || !dismissedIn(open)) return;
   const activeId = open.Thread.activeProviderThreadId;
@@ -291,32 +253,40 @@ function* rememberCompactionDismissal(draft: IEnvironment, threadId: string): IA
   yield* setPreferences(draft, { CompactionDismissed: [...held, key] });
 }
 
-function* openConfigStream(draft: IEnvironment): IActionGenerator {
-  yield* openResource(draft, "Server/Config", EnvironmentReceiver, {
-    Type: "serverConfigStream",
-    EnvironmentId: draft.EnvironmentId,
+function* openConfigStream(draft: IEnvironment): ActionGenerator {
+  yield* openResource(draft, "Server/Config", {
+    type: "serverConfigStream",
+    action: Config,
+    params: {
+      EnvironmentId: draft.EnvironmentId,
+    },
   });
 }
 
-export function* init(draft: IEnvironment): IActionGenerator {
+export const init = action(function* init(draft: IEnvironment): ActionGenerator {
   yield* registerDataSource(draft, "Replica", draft.Replica);
   yield* registerDataSource(draft, "Selection", draft.Local);
   bind(draft, EnvironmentReceiver);
   yield* followDevice(draft);
   yield* followActivity(draft);
-  yield* openResource(draft, "Notify/Device", EnvironmentReceiver, { Type: "threadNotifier" });
-  yield* openResource(draft, "Keybindings/Warning", EnvironmentReceiver, {
-    Type: "keybindingsWarning",
+  yield* openResource(draft, "Notify/Device", { type: "threadNotifier", action: Device });
+  yield* openResource(draft, "Keybindings/Warning", {
+    type: "keybindingsWarning",
+    action: Warning,
   });
   yield* applyNotificationMode(draft);
   yield* openShellStream(draft.Replica.Shell);
   yield* openResource(draft, "Project/Clones", {
-    Type: "projectClones",
-    EnvironmentId: draft.EnvironmentId,
+    type: "projectClones",
+    params: {
+      EnvironmentId: draft.EnvironmentId,
+    },
   });
   yield* openResource(draft.Replica.Shell, "Project/Favicons", {
-    Type: "projectFavicons",
-    EnvironmentId: draft.EnvironmentId,
+    type: "projectFavicons",
+    params: {
+      EnvironmentId: draft.EnvironmentId,
+    },
   });
   yield* openConfigStream(draft);
   yield* openDictation(draft.Local.Dictation);
@@ -328,10 +298,13 @@ export function* init(draft: IEnvironment): IActionGenerator {
   } else if (held.Thread !== null) yield* showThread(draft, held.Thread);
   if (held.View !== null) yield* showView(draft, held.View);
   yield* syncAddress(draft, false);
-  yield* openResource(draft, "Device/History", EnvironmentReceiver, { Type: "addressHistory" });
-}
+  yield* openResource(draft, "Device/History", { type: "addressHistory", action: History });
+});
 
-function* followAddress(draft: IEnvironment, held: IAddress): IActionGenerator {
+const followAddress = action(function* followAddress(
+  draft: IEnvironment,
+  held: IAddress,
+): ActionGenerator {
   const threadId =
     held.NewThreadIn !== null ? yield* newThreadSession(draft, held.NewThreadIn) : held.Thread;
   if (held.View === null && threadId !== null) yield* selectThread(draft, threadId);
@@ -345,13 +318,13 @@ function* followAddress(draft: IEnvironment, held: IAddress): IActionGenerator {
     yield* openView(draft, held.View);
   }
   yield* syncAddress(draft, false);
-}
+});
 
 function* sessionOf(
   draft: IEnvironment,
   threadId: string,
   newThreadProjectId: string | null = null,
-): IActionGenerator<IThreadSession> {
+): ActionGenerator<IThreadSession> {
   const held = draft.Local.ThreadSessions[threadId];
   if (held !== undefined) return held;
   const environmentId = draft.EnvironmentId;
@@ -363,16 +336,22 @@ function* sessionOf(
     Terminal: terminal,
   });
   const session = draft.Local.ThreadSessions[threadId]!;
-  yield* openResource(session, "Composer/Files", ComposerFilesReceiver, {
-    Type: "composerFiles",
-    EnvironmentId: draft.EnvironmentId,
-    ThreadId: threadId,
+  yield* openResource(session, "Composer/Files", {
+    type: "composerFiles",
+    action: Files,
+    params: {
+      EnvironmentId: draft.EnvironmentId,
+      ThreadId: threadId,
+    },
   });
   yield* restoreDraft(session);
   return session;
 }
 
-export function* openThread(draft: IEnvironment, threadId: string): IActionGenerator {
+export const openThread = action(function* openThread(
+  draft: IEnvironment,
+  threadId: string,
+): ActionGenerator {
   const session = yield* sessionOf(draft, threadId);
   const held = draft.Replica.OpenThreads[threadId];
   if (held !== undefined) yield* resumeThread(held);
@@ -382,19 +361,19 @@ export function* openThread(draft: IEnvironment, threadId: string): IActionGener
     );
     yield* openThreadStream(draft.Replica.OpenThreads[threadId]!);
   }
-  yield* start(reattachThread, session.$Id);
-}
+  yield* handOff(reattachThread(session.$Id));
+});
 
 /** `retain` is false for a thread that stays on screen beside the new selection. */
-function* leaveThread(draft: IEnvironment, threadId: string, retain = true): IActionGenerator {
+function* leaveThread(draft: IEnvironment, threadId: string, retain = true): ActionGenerator {
   const held = draft.Replica.OpenThreads[threadId];
   if (held !== undefined && retain) yield* retainThread(held);
   const session = draft.Local.ThreadSessions[threadId];
-  if (session !== undefined) yield* start(detachThread, session);
+  if (session !== undefined) yield* handOff(detachThread(session));
   yield* releaseSide(draft, session);
 }
 
-function* releaseSide(draft: IEnvironment, host: IThreadSession | undefined): IActionGenerator {
+function* releaseSide(draft: IEnvironment, host: IThreadSession | undefined): ActionGenerator {
   const side = host?.Panels.Side?.ThreadId;
   if (side !== undefined && side !== draft.Local.SelectedThreadId) yield* leaveThread(draft, side);
 }
@@ -407,11 +386,11 @@ function sideOfSelected(draft: IEnvironment): string | null {
 // Follows openSideThread in apps/web/src/lib/sideChatPane.ts and the parent check in
 // onOpenThread in apps/web/src/components/chat/useThreadLifecycle.tsx.
 /** Opens a subagent or side chat beside the selected thread, or in its place, by the setting and `intent`. */
-export function* openSideThread(
+export const openSideThread = action(function* openSideThread(
   draft: IEnvironment,
   threadId: string,
   intent: SideThreadOpenIntent,
-): IActionGenerator {
+): ActionGenerator {
   const hostId = draft.Local.SelectedThreadId;
   const host = hostId === null ? undefined : draft.Local.ThreadSessions[hostId];
   const parentId =
@@ -434,13 +413,13 @@ export function* openSideThread(
     return;
   }
   yield* showSideThread(draft, host, threadId);
-}
+});
 
 function* showSideThread(
   draft: IEnvironment,
   host: IThreadSession,
   threadId: string,
-): IActionGenerator {
+): ActionGenerator {
   const held = host.Panels.Side?.ThreadId;
   if (held === threadId) return;
   host.Panels.Side = { ThreadId: threadId };
@@ -451,40 +430,44 @@ function* showSideThread(
   if (host.ThreadId === draft.Local.SelectedThreadId) yield* openThread(draft, threadId);
 }
 
-function* hideSideThread(
-  draft: IEnvironment,
-  threadId: string,
-  discard: boolean,
-): IActionGenerator {
+function* hideSideThread(draft: IEnvironment, threadId: string, discard: boolean): ActionGenerator {
   if (threadId !== draft.Local.SelectedThreadId) yield* leaveThread(draft, threadId);
   if (!discard) return;
   const thread =
     draft.Replica.OpenThreads[threadId]?.Thread ?? draft.Replica.Shell.Threads[threadId];
-  if (sideThreadKindOf(thread) === "side-chat") yield* start(discardSideChat, draft, threadId);
+  if (sideThreadKindOf(thread) === "side-chat") yield* handOff(discardSideChat(draft, threadId));
 }
 
-function* discardSideChat(draft: IEnvironment, threadId: string): IOpenGenerator {
+const discardSideChat = action(function* discardSideChat(
+  draft: IEnvironment,
+  threadId: string,
+): OpenGenerator {
   try {
     yield* threadCommand(draft, threadId, { Kind: "delete", OnlyIfUnused: true });
   } catch (error) {
     serverError(error);
   }
-}
+});
 
-export function* closeSideThread(draft: IEnvironment): IActionGenerator {
+export const closeSideThread = action(function* closeSideThread(
+  draft: IEnvironment,
+): ActionGenerator {
   const host = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
-  if (host !== undefined) yield* start(hideSide, host, true);
-}
+  if (host !== undefined) yield* handOff(hideSide(host, true));
+});
 
 // Follows resolveThreadOpenRoute in apps/web/src/lib/sideChatPane.ts.
 /** A link to a thread opens it, or for a side chat, its parent with the side chat beside it. */
-export function* openThreadLink(draft: IEnvironment, threadId: string): IActionGenerator {
+export const openThreadLink = action(function* openThreadLink(
+  draft: IEnvironment,
+  threadId: string,
+): ActionGenerator {
   const lineage = draft.Replica.Shell.Threads[threadId]?.lineage;
   const parentId = lineage?.sideChat === true ? lineage.parentThreadId : null;
   yield* selectThread(draft, parentId ?? threadId);
   const host = parentId === null ? undefined : draft.Local.ThreadSessions[parentId];
   if (host !== undefined) yield* showSideThread(draft, host, threadId);
-}
+});
 
 const sideChatStarted = (draft: IEnvironment, threadId: string) => {
   const shell = draft.Replica.Shell.Threads[threadId];
@@ -500,114 +483,113 @@ const sideChatStarted = (draft: IEnvironment, threadId: string) => {
 // Follows the fork-only path of useSideChat in apps/web/src/components/chat/useSideChat.ts, which
 // always opens the side chat beside its thread.
 /** Forks the selected thread's latest stable point into a side chat, carrying the composer's picks. */
-export function* startSideChat(draft: IEnvironment): IOpenGenerator {
-  const hostId = draft.Local.SelectedThreadId;
-  const picked = hostId === null ? undefined : draft.Local.ThreadSessions[hostId];
-  if (hostId === null || picked === undefined) return;
-  delete picked.SideChatError;
-  const picks = JSON.parse(
-    JSON.stringify({ ModelSelection: picked.ModelSelection, RuntimeMode: picked.RuntimeMode }),
-  ) as Pick<IThreadSession, "ModelSelection" | "RuntimeMode">;
-  const environmentId = draft.EnvironmentId;
-  const parent = { EnvironmentId: environmentId, ThreadId: hostId };
-  const failed = (message: string) => {
-    const held = draft.Local.ThreadSessions[hostId];
-    if (held !== undefined) held.SideChatError = message;
-  };
-  let targetThreadId: string;
-  // A reused fork not yet loaded at the retry may turn out to have its own run: fork afresh.
-  for (let reuse = true; ; reuse = false) {
-    let reused = reuse ? yield* storedSideChatForkEffect(parent) : null;
-    if (reused !== null && sideChatStarted(draft, reused.TargetThreadId)) {
-      yield* storeSideChatForkEffect({ ...parent, Fork: null, CommandId: reused.CommandId });
-      reused = null;
-    }
-    const fork = reused ?? {
-      TargetThreadId: yield* generateGuid(),
-      CommandId: yield* generateGuid(),
+export const startSideChat = action(
+  function* startSideChat(draft: IEnvironment): OpenGenerator {
+    const hostId = draft.Local.SelectedThreadId;
+    const picked = hostId === null ? undefined : draft.Local.ThreadSessions[hostId];
+    if (hostId === null || picked === undefined) return;
+    delete picked.SideChatError;
+    const picks = JSON.parse(
+      JSON.stringify({ ModelSelection: picked.ModelSelection, RuntimeMode: picked.RuntimeMode }),
+    ) as Pick<IThreadSession, "ModelSelection" | "RuntimeMode">;
+    const environmentId = draft.EnvironmentId;
+    const parent = { EnvironmentId: environmentId, ThreadId: hostId };
+    const failed = (message: string) => {
+      const held = draft.Local.ThreadSessions[hostId];
+      if (held !== undefined) held.SideChatError = message;
     };
-    yield* storeSideChatForkEffect({ ...parent, Fork: fork, CommandId: fork.CommandId });
-    try {
-      yield* open(
-        forkThreadEffect({
-          EnvironmentId: environmentId,
-          CommandId: fork.CommandId,
-          SourceThreadId: hostId,
-          TargetThreadId: fork.TargetThreadId,
-          RunId: null,
-          Title: "Side chat",
-        }),
-      );
-    } catch (error) {
-      const failure = serverError(error);
-      if (!isUnanswered(failure)) {
-        yield* storeSideChatForkEffect({ ...parent, Fork: null, CommandId: fork.CommandId });
+    let targetThreadId: string;
+    // A reused fork not yet loaded at the retry may turn out to have its own run: fork afresh.
+    for (let reuse = true; ; reuse = false) {
+      let reused = reuse ? yield* storedSideChatForkEffect(parent) : null;
+      if (reused !== null && sideChatStarted(draft, reused.TargetThreadId)) {
+        yield* storeSideChatForkEffect({ ...parent, Fork: null, CommandId: reused.CommandId });
+        reused = null;
       }
-      failed(failure.message);
-      return;
-    }
-    if (!(yield* waitForShellRow(draft, fork.TargetThreadId))) {
-      if (reused !== null) {
-        yield* storeSideChatForkEffect({ ...parent, Fork: null, CommandId: fork.CommandId });
+      const fork = reused ?? {
+        TargetThreadId: yield* generateGuid(),
+        CommandId: yield* generateGuid(),
+      };
+      yield* storeSideChatForkEffect({ ...parent, Fork: fork, CommandId: fork.CommandId });
+      try {
+        yield* open(
+          forkThreadEffect({
+            EnvironmentId: environmentId,
+            CommandId: fork.CommandId,
+            SourceThreadId: hostId,
+            TargetThreadId: fork.TargetThreadId,
+            RunId: null,
+            Title: "Side chat",
+          }),
+        );
+      } catch (error) {
+        const failure = serverError(error);
+        if (!isUnanswered(failure)) {
+          yield* storeSideChatForkEffect({ ...parent, Fork: null, CommandId: fork.CommandId });
+        }
+        failed(failure.message);
+        return;
       }
-      failed("The side chat was created, but it did not reach this client.");
-      return;
+      if (!(yield* waitForShellRow(draft, fork.TargetThreadId))) {
+        if (reused !== null) {
+          yield* storeSideChatForkEffect({ ...parent, Fork: null, CommandId: fork.CommandId });
+        }
+        failed("The side chat was created, but it did not reach this client.");
+        return;
+      }
+      yield* storeSideChatForkEffect({ ...parent, Fork: null, CommandId: fork.CommandId });
+      const shell = draft.Replica.Shell.Threads[fork.TargetThreadId];
+      if (shell === undefined || shell.archivedAt != null) {
+        failed("The side chat is no longer available.");
+        return;
+      }
+      if (reused === null || !sideChatStarted(draft, fork.TargetThreadId)) {
+        targetThreadId = fork.TargetThreadId;
+        break;
+      }
     }
-    yield* storeSideChatForkEffect({ ...parent, Fork: null, CommandId: fork.CommandId });
-    const shell = draft.Replica.Shell.Threads[fork.TargetThreadId];
-    if (shell === undefined || shell.archivedAt != null) {
-      failed("The side chat is no longer available.");
-      return;
-    }
-    if (reused === null || !sideChatStarted(draft, fork.TargetThreadId)) {
-      targetThreadId = fork.TargetThreadId;
-      break;
-    }
-  }
-  const side = yield* sessionOf(draft, targetThreadId);
-  side.ModelSelection = picks.ModelSelection;
-  side.RuntimeMode = picks.RuntimeMode;
-  const host = draft.Local.ThreadSessions[hostId];
-  if (host !== undefined) yield* showSideThread(draft, host, targetThreadId);
-}
-leading(startSideChat);
+    const side = yield* sessionOf(draft, targetThreadId);
+    side.ModelSelection = picks.ModelSelection;
+    side.RuntimeMode = picks.RuntimeMode;
+    const host = draft.Local.ThreadSessions[hostId];
+    if (host !== undefined) yield* showSideThread(draft, host, targetThreadId);
+  },
+  { whileRunning: "ignore" },
+);
 
-interface IShellRowWait {
-  Path: "SideChat/Shell";
-  ThreadId: string;
-}
+const AwaitShellRow = askKind<{ ThreadId: string }, boolean>("SideChat/Shell");
 
 // Follows waitForThreadShell in apps/web/src/state/entities.ts.
-function* waitForShellRow(draft: IEnvironment, threadId: string): IOpenGenerator<boolean> {
+function* waitForShellRow(draft: IEnvironment, threadId: string): OpenGenerator<boolean> {
   if (draft.Replica.Shell.Threads[threadId] !== undefined) return true;
-  yield* startTimer(draft, "SideChat/ShellWait", EnvironmentReceiver, SIDE_CHAT_SHELL_WAIT_MS);
-  const wait: IShellRowWait = { Path: "SideChat/Shell", ThreadId: threadId };
-  const arrived = yield* open(ask<boolean>(draft, wait));
-  yield* stopTimer(draft, "SideChat/ShellWait");
+  yield* startTimer(ShellWait, draft, { everyMs: SIDE_CHAT_SHELL_WAIT_MS });
+  const arrived = yield* AwaitShellRow.ask(draft, { ThreadId: threadId });
+  yield* stopTimer(ShellWait, draft);
   return arrived === true;
 }
 
-function* answerShellRowWaits(draft: IEnvironment, timedOut: boolean): IActionGenerator {
-  for (const entry of yield* pendingAsks(draft)) {
-    const wait = entry.Request as Partial<IShellRowWait>;
-    if (wait.Path !== "SideChat/Shell") continue;
-    const arrived = draft.Replica.Shell.Threads[wait.ThreadId!] !== undefined;
-    if (arrived || timedOut) yield* answer(entry.Id as IAskId<boolean>, arrived);
+function* answerShellRowWaits(draft: IEnvironment, timedOut: boolean): ActionGenerator {
+  for (const { id, request } of yield* AwaitShellRow.pending(draft)) {
+    const arrived = draft.Replica.Shell.Threads[request.ThreadId] !== undefined;
+    if (arrived || timedOut) yield* answer(id, arrived);
   }
 }
 
-export function* closeThread(draft: IEnvironment, threadId: string): IActionGenerator {
+export const closeThread = action(function* closeThread(
+  draft: IEnvironment,
+  threadId: string,
+): ActionGenerator {
   delete draft.Replica.OpenThreads[threadId];
   const session = draft.Local.ThreadSessions[threadId];
-  if (session !== undefined) yield* start(detachThread, session);
-}
+  if (session !== undefined) yield* handOff(detachThread(session));
+});
 
 /** `searchQuery` is the palette query that picked the thread, which the server learns for ranking. */
-export function* selectThread(
+export const selectThread = action(function* selectThread(
   draft: IEnvironment,
   threadId: string,
   searchQuery?: string,
-): IActionGenerator {
+): ActionGenerator {
   const covered = draft.Local.View !== null;
   if (covered) yield* showView(draft, null);
   const changed = draft.Local.SelectedThreadId !== threadId;
@@ -615,15 +597,15 @@ export function* selectThread(
   yield* syncAddress(draft);
   if (!changed && covered) {
     const session = draft.Local.ThreadSessions[threadId];
-    if (session !== undefined) yield* start(followCheckout, session);
+    if (session !== undefined) yield* handOff(followCheckout(session));
   }
   if (changed || covered) {
     const options = searchQuery ? { Opened: true, SearchQuery: searchQuery } : { Opened: true };
-    yield* start(visitShown, draft.Replica.Shell, options);
+    yield* handOff(visitShown(draft.Replica.Shell, options));
   }
-}
+});
 
-function* showThread(draft: IEnvironment, threadId: string): IActionGenerator {
+function* showThread(draft: IEnvironment, threadId: string): ActionGenerator {
   const previous = draft.Local.SelectedThreadId;
   draft.Local.SelectedThreadId = threadId;
   yield* resource(draft, "Notify/Device").opened(threadId);
@@ -652,7 +634,7 @@ function* newThreadSession(
   draft: IEnvironment,
   projectId: string,
   reseed = false,
-): IActionGenerator<string> {
+): ActionGenerator<string> {
   const existing = Object.values(draft.Local.ThreadSessions).find(
     (session) => session.NewThreadProjectId === projectId,
   );
@@ -697,12 +679,15 @@ function* newThreadSession(
   return threadId;
 }
 
-export function* newThread(draft: IEnvironment, projectId: string): IActionGenerator {
+export const newThread = action(function* newThread(
+  draft: IEnvironment,
+  projectId: string,
+): ActionGenerator {
   yield* selectThread(draft, yield* newThreadSession(draft, projectId, true));
-}
+});
 
 /** Drops what only this client holds for a deleted thread; the streams remove its replica rows. */
-function* forgetSession(draft: IEnvironment, threadId: string): IActionGenerator {
+function* forgetSession(draft: IEnvironment, threadId: string): ActionGenerator {
   yield* storeDraftEffect({ ThreadId: threadId, Draft: null });
   yield* storeDraftFilesEffect({ ThreadId: threadId, Files: [] });
   yield* dropDictation(draft.Local.Dictation, threadId);
@@ -738,11 +723,11 @@ const COMMAND_FAILURES: Partial<Record<IThreadCommand["Kind"], string>> = {
 };
 
 /** Sends a thread command; a refusal shows as a toast, and the result says whether it went through. */
-export function* threadCommand(
+export const threadCommand = action(function* threadCommand(
   draft: IEnvironment,
   threadId: string,
   command: IThreadCommand,
-): IOpenGenerator<boolean> {
+): OpenGenerator<boolean> {
   const environmentId = draft.EnvironmentId;
   try {
     yield* open(
@@ -767,27 +752,27 @@ export function* threadCommand(
   if (command.Kind === "delete" && command.OnlyIfUnused !== true)
     yield* forgetSession(draft, threadId);
   return true;
-}
+});
 
 /** An unarchive or delete from the Archive page, which reads the archive again once it's taken. */
-export function* archivedThreadCommand(
+export const archivedThreadCommand = action(function* archivedThreadCommand(
   draft: IEnvironment,
   threadId: string,
   kind: "unarchive" | "delete",
-): IOpenGenerator {
+): OpenGenerator {
   if (!(yield* threadCommand(draft, threadId, { Kind: kind }))) return;
   const page = draft.Local.ArchivePage;
-  if (page !== null) yield* start(loadArchived, page);
-}
+  if (page !== null) yield* handOff(loadArchived(page));
+});
 
 // Follows the reorder-pinned plan in apps/web/src/components/Sidebar.tsx, which writes the moved
 // thread's key between its new neighbours, or respreads the keys when they leave no room.
 /** Moves a pinned thread to its place in `order`, the pinned threads it now sits among. */
-export function* reorderPin(
+export const reorderPin = action(function* reorderPin(
   draft: IEnvironment,
   threadId: string,
   order: string[],
-): IOpenGenerator {
+): OpenGenerator {
   const keysById = new Map(
     Object.values(draft.Replica.Shell.Threads)
       .filter((thread) => thread.pinnedAt != null)
@@ -798,17 +783,23 @@ export function* reorderPin(
     if (!(yield* threadCommand(draft, write.id, { Kind: "reorderPin", OrderKey: write.orderKey })))
       return;
   }
-}
+});
 
 // Follows attemptSettle and planForwardNavigation in apps/web/src/components/Sidebar.tsx.
 /** Settles a thread and, when it's the open one, moves on to the next unparked row or a new thread. */
-export function* settleThread(draft: IEnvironment, threadId: string): IOpenGenerator {
+export const settleThread = action(function* settleThread(
+  draft: IEnvironment,
+  threadId: string,
+): OpenGenerator {
   yield* settleThreads(draft, [threadId]);
-}
+});
 
 // Follows settleThreads in apps/web/src/components/Sidebar.tsx, whose co-settling threads the
 // open one's move skips.
-export function* settleThreads(draft: IEnvironment, threadIds: string[]): IOpenGenerator {
+export const settleThreads = action(function* settleThreads(
+  draft: IEnvironment,
+  threadIds: string[],
+): OpenGenerator {
   const unsettled = threadIds.filter(
     (id) => draft.Replica.Shell.Threads[id]?.settledOverride !== "settled",
   );
@@ -821,24 +812,24 @@ export function* settleThreads(draft: IEnvironment, threadIds: string[]): IOpenG
     const settled = yield* threadCommand(draft, threadId, { Kind: "settle" });
     if (threadId !== openId || !settled || advance === null) continue;
     if (draft.Local.SelectedThreadId !== threadId) continue;
-    const { Parked } = yield* select(sidebarStops);
+    const { Parked } = yield* select(sidebarStops, draft);
     const next = advance.Candidates.find(
       (id) => draft.Replica.Shell.Threads[id] !== undefined && !Parked.includes(id),
     );
     if (next !== undefined) yield* selectThread(draft, next);
     else yield* newThread(draft, advance.ProjectId);
   }
-}
+});
 
 /** Fixed before the settle; the move picks among them after it, as others may have parked some. */
 function* candidatesAfterSettling(
   draft: IEnvironment,
   threadId: string,
   settling: ReadonlySet<string>,
-): IActionGenerator<{ Candidates: string[]; ProjectId: string } | null> {
+): ActionGenerator<{ Candidates: string[]; ProjectId: string } | null> {
   const thread = draft.Replica.Shell.Threads[threadId];
   if (thread === undefined) return null;
-  const { Order, Parked } = yield* select(sidebarStops);
+  const { Order, Parked } = yield* select(sidebarStops, draft);
   const index = Order.indexOf(threadId);
   const candidates =
     index === -1
@@ -851,17 +842,23 @@ function* candidatesAfterSettling(
 
 // Follows archiveThread in apps/web/src/hooks/useThreadActions.ts.
 /** Archives a thread; the open one gives way to a new thread in its project. */
-export function* archiveThread(draft: IEnvironment, threadId: string): IOpenGenerator {
+export const archiveThread = action(function* archiveThread(
+  draft: IEnvironment,
+  threadId: string,
+): OpenGenerator {
   const projectId = draft.Replica.Shell.Threads[threadId]?.projectId;
   const wasOpen = draft.Local.SelectedThreadId === threadId;
   if (!(yield* threadCommand(draft, threadId, { Kind: "archive" }))) return;
   if (wasOpen && projectId !== undefined && draft.Local.SelectedThreadId === threadId)
     yield* newThread(draft, projectId);
-}
+});
 
 // Follows the regenerate-title actions in apps/web/src/components/Sidebar.tsx and
 // useThreadActionMenu.ts, which skip a thread whose title is already regenerating.
-export function* regenerateTitles(draft: IEnvironment, threadIds: string[]): IOpenGenerator {
+export const regenerateTitles = action(function* regenerateTitles(
+  draft: IEnvironment,
+  threadIds: string[],
+): OpenGenerator {
   const sent: Array<{ ThreadId: string; RequestId: string }> = [];
   for (const threadId of threadIds) {
     const row = draft.Replica.Shell.Threads[threadId];
@@ -870,24 +867,26 @@ export function* regenerateTitles(draft: IEnvironment, threadIds: string[]): IOp
     if (yield* threadCommand(draft, threadId, { Kind: "regenerateTitle", RequestId: requestId }))
       sent.push({ ThreadId: threadId, RequestId: requestId });
   }
-  if (sent.length > 0) yield* start(trackTitleRegenerations, draft.Replica.Shell, sent);
-}
+  if (sent.length > 0) yield* handOff(trackTitleRegenerations(draft.Replica.Shell, sent));
+});
 
 /** The shortcut's toggle: un-settles the open thread when it's settled, else settles and moves on. */
-export function* toggleSettleOpenThread(draft: IEnvironment): IOpenGenerator {
+export const toggleSettleOpenThread = action(function* toggleSettleOpenThread(
+  draft: IEnvironment,
+): OpenGenerator {
   const threadId = draft.Local.SelectedThreadId;
   const thread = threadId === null ? undefined : draft.Replica.Shell.Threads[threadId];
   if (thread === undefined) return;
   if (thread.settledOverride === "settled")
     yield* threadCommand(draft, thread.id, { Kind: "unsettle" });
   else yield* settleThread(draft, thread.id);
-}
+});
 
 function* sendProjectCommand(
   environmentId: string,
   projectId: string,
   command: IProjectCommand,
-): IOpenGenerator {
+): OpenGenerator {
   yield* open(
     withCommandId((commandId) =>
       projectCommandEffect({
@@ -912,11 +911,11 @@ const PROJECT_FAILURES: Partial<Record<IProjectCommand["Kind"], string>> = {
 };
 
 /** Sends a project command; a refusal shows as a toast. */
-export function* projectCommand(
+export const projectCommand = action(function* projectCommand(
   draft: IEnvironment,
   projectId: string,
   command: IProjectCommand,
-): IOpenGenerator {
+): OpenGenerator {
   try {
     yield* sendProjectCommand(draft.EnvironmentId, projectId, command);
   } catch (error) {
@@ -932,43 +931,45 @@ export function* projectCommand(
     .filter((session) => session.NewThreadProjectId === projectId)
     .map((session) => session.ThreadId);
   for (const threadId of drafts) yield* forgetSession(draft, threadId);
-}
+});
 
 // Follows removeMembers in apps/web/src/components/settings/ProjectSettingsPanel.tsx.
-export function* removeProject(
-  draft: IEnvironment,
-  projectId: string,
-  confirmed: { ExpectedThreadIds?: string[]; SnapshotSequence?: number } = {},
-): IOpenGenerator<string | null> {
-  // Read before the wait: the shell stream can remove the project's rows while it runs.
-  const threadIds = new Set<string>(
-    Object.values(draft.Replica.Shell.Threads)
-      .filter((thread) => thread.projectId === projectId)
-      .map((thread) => thread.id),
-  );
-  for (const session of Object.values(draft.Local.ThreadSessions)) {
-    if (session.NewThreadProjectId === projectId) threadIds.add(session.ThreadId);
-  }
-  try {
-    yield* sendProjectCommand(draft.EnvironmentId, projectId, {
-      Kind: "delete",
-      Force: true,
-      ...confirmed,
-    });
-  } catch (error) {
-    return serverError(error).message;
-  }
-  for (const threadId of threadIds) yield* forgetSession(draft, threadId);
-  return null;
-}
-leading(removeProject);
+export const removeProject = action(
+  function* removeProject(
+    draft: IEnvironment,
+    projectId: string,
+    confirmed: { ExpectedThreadIds?: string[]; SnapshotSequence?: number } = {},
+  ): OpenGenerator<string | null> {
+    // Read before the wait: the shell stream can remove the project's rows while it runs.
+    const threadIds = new Set<string>(
+      Object.values(draft.Replica.Shell.Threads)
+        .filter((thread) => thread.projectId === projectId)
+        .map((thread) => thread.id),
+    );
+    for (const session of Object.values(draft.Local.ThreadSessions)) {
+      if (session.NewThreadProjectId === projectId) threadIds.add(session.ThreadId);
+    }
+    try {
+      yield* sendProjectCommand(draft.EnvironmentId, projectId, {
+        Kind: "delete",
+        Force: true,
+        ...confirmed,
+      });
+    } catch (error) {
+      return serverError(error).message;
+    }
+    for (const threadId of threadIds) yield* forgetSession(draft, threadId);
+    return null;
+  },
+  { whileRunning: "ignore" },
+);
 
 // Follows "Unable to reveal file" in apps/web/src/components/chat/MarkdownFileLink.tsx.
-export function* openInFileManager(
+export const openInFileManager = action(function* openInFileManager(
   draft: IEnvironment,
   path: string,
   reveal = false,
-): IOpenGenerator {
+): OpenGenerator {
   try {
     yield* open(
       openInFileManagerEffect({ EnvironmentId: draft.EnvironmentId, Path: path, Reveal: reveal }),
@@ -980,16 +981,16 @@ export function* openInFileManager(
       Description: serverError(error).message,
     });
   }
-}
+});
 
 // Follows "Unable to open file" in apps/web/src/components/chat/MarkdownFileLink.tsx.
-export function* openInEditor(
+export const openInEditor = action(function* openInEditor(
   draft: IEnvironment,
   path: string,
   projectRoot: string | null,
   failureTitle = "Unable to open file",
   exact = false,
-): IOpenGenerator {
+): OpenGenerator {
   const stored = draft.Local.Editor;
   let opened: string;
   try {
@@ -1011,15 +1012,15 @@ export function* openInEditor(
     return;
   }
   if (opened !== stored) yield* preferEditor(draft, opened);
-}
+});
 
 // Follows validateTerminalLink in apps/web/src/components/ThreadTerminalDrawer.tsx.
 /** Opens the first of a terminal link's resolved readings that names a file or folder. */
-export function* openTerminalPath(
+export const openTerminalPath = action(function* openTerminalPath(
   draft: IEnvironment,
   targets: string[],
   projectRoot: string,
-): IOpenGenerator {
+): OpenGenerator {
   const paths = [...new Set(targets.flatMap((target) => terminalMetadataPath(target) ?? []))].slice(
     0,
     FILESYSTEM_METADATA_BATCH_LIMIT,
@@ -1037,79 +1038,81 @@ export function* openTerminalPath(
   }
   const target = existingTarget(targets, kinds);
   if (target !== null) yield* openInEditor(draft, target, projectRoot);
-}
+});
 
-export function* preferEditor(draft: IEnvironment, editor: string): IActionGenerator {
+export const preferEditor = action(function* preferEditor(
+  draft: IEnvironment,
+  editor: string,
+): ActionGenerator {
   draft.Local.Editor = editor;
   yield* storeEditorEffect({ Editor: editor });
-}
+});
 
 /** Whether editors and file managers open on this client's machine, as stock decides it. */
-export function* openMode(draft: IEnvironment): ISelectorGenerator<IRemoteOpenMode> {
+export function* openMode(draft: IEnvironment): SelectorGenerator<IRemoteOpenMode> {
   return remoteOpenMode(draft.Hostname, draft.Replica.Config?.remoteOpenTargets);
 }
 
 /** The editors the server reports installed, which change only with a server restart. */
-export function* editors(draft: IEnvironment): ISelectorGenerator<IEditors> {
+export function* editors(draft: IEnvironment): SelectorGenerator<IEditors> {
   return editorChoices(draft.Replica.Config?.availableEditors ?? [], draft.Local.Editor);
 }
 
 // Follows handleAddProjectForEnvironment in apps/web/src/components/CommandPalette.tsx.
-export function* addFolder(
-  draft: IEnvironment,
-  workspaceRoot: string,
-): IOpenGenerator<string | null> {
-  const environmentId = draft.EnvironmentId;
-  const existing = findProjectByPath(Object.values(draft.Replica.Shell.Projects), workspaceRoot);
-  const created = existing === undefined;
-  const archived = existing?.archivedAt != null;
-  const projectId = existing?.id ?? (yield* generateGuid());
-  const place = () => JSON.stringify([draft.Local.SelectedThreadId, draft.Local.View ?? null]);
-  const before = place();
-  try {
-    if (created) {
-      yield* sendProjectCommand(environmentId, projectId, {
-        Kind: "create",
-        Title: inferProjectTitleFromPath(workspaceRoot),
-        WorkspaceRoot: workspaceRoot,
-      });
-    } else if (archived) {
-      yield* sendProjectCommand(environmentId, projectId, { Kind: "unarchive" });
+export const addFolder = action(
+  function* addFolder(draft: IEnvironment, workspaceRoot: string): OpenGenerator<string | null> {
+    const environmentId = draft.EnvironmentId;
+    const existing = findProjectByPath(Object.values(draft.Replica.Shell.Projects), workspaceRoot);
+    const created = existing === undefined;
+    const archived = existing?.archivedAt != null;
+    const projectId = existing?.id ?? (yield* generateGuid());
+    const place = () => JSON.stringify([draft.Local.SelectedThreadId, draft.Local.View ?? null]);
+    const before = place();
+    try {
+      if (created) {
+        yield* sendProjectCommand(environmentId, projectId, {
+          Kind: "create",
+          Title: inferProjectTitleFromPath(workspaceRoot),
+          WorkspaceRoot: workspaceRoot,
+        });
+      } else if (archived) {
+        yield* sendProjectCommand(environmentId, projectId, { Kind: "unarchive" });
+      }
+    } catch (error) {
+      return serverError(error).message;
     }
-  } catch (error) {
-    return serverError(error).message;
-  }
-  const project = draft.Replica.Shell.Projects[projectId];
-  if (!created && project === undefined) {
-    return "This project was removed while it was being added.";
-  }
-  // Follows captureProjectOpen in apps/web/src/components/CommandPalette.tsx.
-  if (place() !== before) return null;
-  const latest =
-    project === undefined || created
-      ? null
-      : getLatestThreadForProject(
-          Object.values(draft.Replica.Shell.Threads).map(toSortableThread),
-          project.id,
-          "updated_at",
-        );
-  if (latest !== null && latest.settledOverride !== "settled")
-    yield* selectThread(draft, latest.id);
-  else yield* newThread(draft, projectId);
-  return null;
-}
-leading(addFolder);
+    const project = draft.Replica.Shell.Projects[projectId];
+    if (!created && project === undefined) {
+      return "This project was removed while it was being added.";
+    }
+    // Follows captureProjectOpen in apps/web/src/components/CommandPalette.tsx.
+    if (place() !== before) return null;
+    const latest =
+      project === undefined || created
+        ? null
+        : getLatestThreadForProject(
+            Object.values(draft.Replica.Shell.Threads).map(toSortableThread),
+            project.id,
+            "updated_at",
+          );
+    if (latest !== null && latest.settledOverride !== "settled")
+      yield* selectThread(draft, latest.id);
+    else yield* newThread(draft, projectId);
+    return null;
+  },
+  { whileRunning: "ignore" },
+);
 
 // Follows submitAddProjectCloneFlow in apps/web/src/components/CommandPalette.tsx.
-export function* cloneProject(
-  draft: IEnvironment,
-  remoteUrl: string,
-  destinationPath: string,
-): IOpenGenerator<string | null> {
-  const environmentId = draft.EnvironmentId;
-  const projectId = yield* generateGuid();
-  try {
-    yield* open(
+export const cloneProject = action(
+  function* cloneProject(
+    draft: IEnvironment,
+    remoteUrl: string,
+    destinationPath: string,
+  ): OpenGenerator<string | null> {
+    const environmentId = draft.EnvironmentId;
+    const projectId = yield* generateGuid();
+    const refusal = yield* open(
       startCloneEffect({
         EnvironmentId: environmentId,
         ProjectId: projectId,
@@ -1118,90 +1121,92 @@ export function* cloneProject(
         DestinationPath: destinationPath,
       }),
     );
-  } catch (error) {
-    return serverError(error).message;
-  }
-  yield* newThread(draft, projectId);
-  return null;
-}
-leading(cloneProject);
-redactArgs(cloneProject);
+    if (refusal !== null) return refusal;
+    yield* newThread(draft, projectId);
+    return null;
+  },
+  { whileRunning: "ignore", redactArgs: true },
+);
 
 // Follows useNewProject in apps/web/src/hooks/useNewProject.ts.
-export function* newProject(
-  draft: IEnvironment,
-  name: string,
-): IOpenGenerator<{ Error: string } | INewProject> {
-  const environmentId = draft.EnvironmentId;
-  let created: INewProject;
-  try {
-    created = yield* open(newProjectEffect({ EnvironmentId: environmentId, Name: name }));
-  } catch (error) {
-    return { Error: serverError(error).message };
-  }
-  yield* newThread(draft, created.ProjectId);
-  return created;
-}
-leading(newProject);
-export const AddingProject = workTag("Environment/AddingProject");
-AddingProject.mark(addFolder, cloneProject, newProject);
+export const newProject = action(
+  function* newProject(
+    draft: IEnvironment,
+    name: string,
+  ): OpenGenerator<{ Error: string } | INewProject> {
+    const environmentId = draft.EnvironmentId;
+    let created: INewProject;
+    try {
+      created = yield* open(newProjectEffect({ EnvironmentId: environmentId, Name: name }));
+    } catch (error) {
+      return { Error: serverError(error).message };
+    }
+    yield* newThread(draft, created.ProjectId);
+    return created;
+  },
+  { whileRunning: "ignore" },
+);
 
-export function* cloneControl(
-  draft: IEnvironment,
-  projectId: string,
-  kind: "cancel" | "retry",
-): IOpenGenerator {
-  const environmentId = draft.EnvironmentId;
-  try {
-    yield* open(
-      cloneControlEffect({ EnvironmentId: environmentId, ProjectId: projectId, Kind: kind }),
-    );
-  } catch (error) {
-    // Follows runCloneAction in apps/web/src/components/ProjectCloneToastCoordinator.tsx.
-    yield* toast({
-      Kind: "error",
-      Title: kind === "cancel" ? "Failed to cancel clone" : "Failed to retry clone",
-      Description: serverError(error).message,
-    });
-  }
-}
-leading(cloneControl);
+export const AddingProject = [addFolder, cloneProject, newProject];
 
-export function* selectedOpenThread(draft: IEnvironment): ISelectorGenerator<IOpenThread | null> {
+export const cloneControl = action(
+  function* cloneControl(
+    draft: IEnvironment,
+    projectId: string,
+    kind: "cancel" | "retry",
+  ): OpenGenerator {
+    const environmentId = draft.EnvironmentId;
+    try {
+      yield* open(
+        cloneControlEffect({ EnvironmentId: environmentId, ProjectId: projectId, Kind: kind }),
+      );
+    } catch (error) {
+      // Follows runCloneAction in apps/web/src/components/ProjectCloneToastCoordinator.tsx.
+      yield* toast({
+        Kind: "error",
+        Title: kind === "cancel" ? "Failed to cancel clone" : "Failed to retry clone",
+        Description: serverError(error).message,
+      });
+    }
+  },
+  { whileRunning: "ignore" },
+);
+
+export function* selectedOpenThread(draft: IEnvironment): SelectorGenerator<IOpenThread | null> {
   const id = draft.Local.SelectedThreadId;
   return id === null ? null : (draft.Replica.OpenThreads[id] ?? null);
 }
 
 export function* selectedDraftSession(
   draft: IEnvironment,
-): ISelectorGenerator<IThreadSession | null> {
+): SelectorGenerator<IThreadSession | null> {
   const id = draft.Local.SelectedThreadId;
   const session = id === null ? undefined : draft.Local.ThreadSessions[id];
   return session?.NewThreadProjectId == null ? null : session;
 }
 
 export interface IPanelShortcuts extends IPanels {
-  SessionId: string;
+  SessionId: Id<IThreadSession>;
 }
 
 /** Null while no thread view is on screen. */
-export function* panelShortcuts(draft: IEnvironment): ISelectorGenerator<IPanelShortcuts | null> {
+export function* panelShortcuts(draft: IEnvironment): SelectorGenerator<IPanelShortcuts | null> {
   const id = draft.Local.SelectedThreadId;
   if (draft.Local.View !== null || id === null) return null;
   const session = draft.Local.ThreadSessions[id];
   if (draft.Replica.OpenThreads[id] === undefined || session === undefined) return null;
-  const shown = yield* select(panels, (held: IEnvironment) => held.Local.ThreadSessions[id]!);
+  const shown = yield* select(panels, session);
   return { SessionId: session.$Id, ...shown };
 }
 
-export function* currentProjectId(draft: IEnvironment): ISelectorGenerator<string | null> {
+export function* currentProjectId(draft: IEnvironment): SelectorGenerator<string | null> {
   const id = draft.Local.SelectedThreadId;
   if (id === null) return null;
   return threadProjectId(draft.Replica, id, draft.Local.ThreadSessions[id]?.NewThreadProjectId);
 }
 
 /** The user's keybindings, merged with the defaults by the server. */
-export function* keybindings(draft: IEnvironment): ISelectorGenerator<ResolvedKeybindingsConfig> {
+export function* keybindings(draft: IEnvironment): SelectorGenerator<ResolvedKeybindingsConfig> {
   const held = draft.Replica.Config?.keybindings as unknown as
     | ResolvedKeybindingsConfig
     | undefined;
@@ -1210,58 +1215,26 @@ export function* keybindings(draft: IEnvironment): ISelectorGenerator<ResolvedKe
 
 export function* addProjectSettings(
   draft: IEnvironment,
-): ISelectorGenerator<IAddProjectSettings | null> {
+): SelectorGenerator<IAddProjectSettings | null> {
   const config = draft.Replica.Config;
   return config === null ? null : addProjectSettingsOf(config);
 }
 
-export function* activeProjects(draft: IEnvironment): ISelectorGenerator<IWireProject[]> {
+export function* activeProjects(draft: IEnvironment): SelectorGenerator<IWireProject[]> {
   return Object.values(draft.Replica.Shell.Projects).filter(
     (project) => project.archivedAt == null,
   );
 }
 
-export function* currentProjectRoot(draft: IEnvironment): ISelectorGenerator<string | null> {
+export function* currentProjectRoot(draft: IEnvironment): SelectorGenerator<string | null> {
   const projectId = yield* currentProjectId(draft);
   return projectId === null
     ? null
     : (draft.Replica.Shell.Projects[projectId]?.workspaceRoot ?? null);
 }
 
-export const EnvironmentReceiver = receiver<IEnvironment>("EnvironmentReceiver")({
-  *"Server/Config"(draft, message): IOpenGenerator {
-    if (!isEnded(message)) {
-      const usageScan = usageScanOf(draft);
-      applyConfigEvent(draft, message.Item);
-      yield* followUsageScan(draft, usageScan);
-      const config = draft.Replica.Config;
-      const item = message.Item;
-      // A file already invalid when the app connects arrives in the snapshot, not as a reload.
-      const issues =
-        item.type === "keybindingsUpdated"
-          ? item.payload.issues
-          : item.type === "snapshot"
-            ? item.config.issues
-            : null;
-      if (issues !== null && config !== null) {
-        yield* resource(draft, "Keybindings/Warning").report(
-          issues,
-          item.type === "snapshot" ? "snapshot" : "update",
-          config.keybindingsConfigPath,
-          config.availableEditors.length > 0,
-        );
-      }
-    }
-    // A batch the receiver failed would fail again on every reopen.
-    else if (message.$Ended.Reason !== "receiver-failed") {
-      yield* startTimer(draft, "Server/ConfigReopen", EnvironmentReceiver, CONFIG_REOPEN_MS);
-    }
-  },
-  *"Server/ConfigReopen"(draft) {
-    yield* stopTimer(draft, "Server/ConfigReopen");
-    yield* openConfigStream(draft);
-  },
-  *"Shell/Notify"(draft, { Notes }) {
+export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
+  *"Shell/Notify"(draft: IEnvironment, { Notes }) {
     const inApp = draft.Local.ClientSettings?.inAppNotificationsEnabled === true;
     for (const note of Notes) {
       const viewing = draft.Local.SelectedThreadId === note.ThreadId && draft.Local.View === null;
@@ -1270,14 +1243,6 @@ export const EnvironmentReceiver = receiver<IEnvironment>("EnvironmentReceiver")
   },
   *"Shell/Visited"(draft, { ThreadIds }) {
     yield* resource(draft, "Notify/Device").visited(ThreadIds);
-  },
-  *"Notify/Device"(draft, message) {
-    if (isEnded(message)) return;
-    yield* start(selectThread, draft, message.Opened);
-  },
-  *"Keybindings/Warning"(draft, message) {
-    if (isEnded(message)) return;
-    yield* start(openInEditor, draft, message.Open, null, "Unable to open keybindings file");
   },
   *"Thread/Deleted"(draft, { ThreadId }) {
     delete draft.Replica.OpenThreads[ThreadId];
@@ -1298,21 +1263,21 @@ export const EnvironmentReceiver = receiver<IEnvironment>("EnvironmentReceiver")
   },
   *"Thread/RequestsSettled"(draft, { ThreadId, PendingIds, UnansweredIds }) {
     const session = draft.Local.ThreadSessions[ThreadId];
-    if (session !== undefined) yield* start(settleQuestions, session, PendingIds, UnansweredIds);
+    if (session !== undefined) yield* handOff(settleQuestions(session, PendingIds, UnansweredIds));
     yield* rememberCompactionDismissal(draft, ThreadId);
   },
   *"Thread/CheckoutChanged"(draft, { ThreadId }) {
     const session = draft.Local.ThreadSessions[ThreadId];
-    if (session !== undefined) yield* start(followCheckout, session);
+    if (session !== undefined) yield* handOff(followCheckout(session));
   },
   *"Thread/WorkspaceChanged"(draft, { ThreadId }) {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session !== undefined && (session.Panels.Diff !== null || session.Panels.File !== null))
-      yield* start(followWorkspace, session);
+      yield* handOff(followWorkspace(session));
   },
   *"Shell/ProjectsChanged"(draft) {
     const session = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
-    if (session !== undefined) yield* start(followCheckout, session);
+    if (session !== undefined) yield* handOff(followCheckout(session));
   },
   *"Details/Pinned"(draft, { Open }) {
     yield* setPreferences(draft, { DetailsOpen: Open });
@@ -1324,11 +1289,11 @@ export const EnvironmentReceiver = receiver<IEnvironment>("EnvironmentReceiver")
     yield* hideSideThread(draft, ThreadId, Discard);
   },
   *"Git/StatusFollowed"(draft) {
-    yield* start(reportActivity, draft);
+    yield* handOff(reportActivity(draft));
   },
   *"Thread/RewindProgress"(draft, { ThreadId }) {
     const session = draft.Local.ThreadSessions[ThreadId];
-    if (session !== undefined) yield* start(checkRewind, session);
+    if (session !== undefined) yield* handOff(checkRewind(session));
   },
   *"Thread/Forked"(draft, { ThreadId }) {
     yield* selectThread(draft, ThreadId);
@@ -1339,114 +1304,121 @@ export const EnvironmentReceiver = receiver<IEnvironment>("EnvironmentReceiver")
   *"Shell/ThreadsArrived"(draft) {
     yield* answerShellRowWaits(draft, false);
   },
-  *"SideChat/ShellWait"(draft) {
-    yield* stopTimer(draft, "SideChat/ShellWait");
-    yield* answerShellRowWaits(draft, true);
-  },
   *"Shell/ThreadsDropped"(draft) {
     for (const thread of Object.values(draft.Replica.OpenThreads))
-      yield* start(lookUpLineageTitles, thread);
+      yield* handOff(lookUpLineageTitles(thread));
   },
   *"Thread/Expired"(draft, { ThreadId }) {
     if (draft.Local.SelectedThreadId !== ThreadId && sideOfSelected(draft) !== ThreadId)
       yield* closeThread(draft, ThreadId);
   },
   *"Dictation/TranscriptRefused"(draft, { ThreadId }) {
-    yield* start(refuseTranscript, draft.Local.Dictation, ThreadId);
+    yield* handOff(refuseTranscript(draft.Local.Dictation, ThreadId));
   },
   *"Dictation/Commit"(draft, { ThreadId, Before, Text, Mode }) {
     const session = draft.Local.ThreadSessions[ThreadId];
-    if (session === undefined) yield* start(refuseTranscript, draft.Local.Dictation, ThreadId);
-    else yield* start(applyTranscript, session, Before, Text, Mode);
+    if (session === undefined) yield* handOff(refuseTranscript(draft.Local.Dictation, ThreadId));
+    else yield* handOff(applyTranscript(session, Before, Text, Mode));
   },
   *"Thread/Started"(draft, { ThreadId }) {
     if (draft.Local.SelectedThreadId !== ThreadId) return;
     yield* openThread(draft, ThreadId);
     yield* syncAddress(draft, false);
   },
-  *"Device/History"(draft, message) {
-    if (!isEnded(message)) yield* followAddress(draft, message.Address);
-  },
 });
 
-function* refreshFavicon(
+const reportKeybindings = action(function* reportKeybindings(
+  draft: IEnvironment,
+  issues: readonly IConfigIssue[],
+  source: "snapshot" | "update",
+): ActionGenerator {
+  const config = draft.Replica.Config;
+  if (config === null) return;
+  yield* resource(draft, "Keybindings/Warning").report(
+    issues,
+    source,
+    config.keybindingsConfigPath,
+    config.availableEditors.length > 0,
+  );
+});
+
+export const Config = action(function* Config(
+  draft: IEnvironment,
+  message: ResourceDeliveryOf<"Server/Config">,
+): OpenGenerator {
+  if (!isEnded(message)) {
+    const usageScan = usageScanOf(draft);
+    applyConfigEvent(draft, message.Item);
+    yield* followUsageScan(draft, usageScan);
+    const item = message.Item;
+    // A file already invalid when the app connects arrives in the snapshot, not as a reload.
+    const issues =
+      item.type === "keybindingsUpdated"
+        ? item.payload.issues
+        : item.type === "snapshot"
+          ? item.config.issues
+          : null;
+    if (issues !== null) {
+      yield* handOff(
+        reportKeybindings(draft, issues, item.type === "snapshot" ? "snapshot" : "update"),
+      );
+    }
+  }
+  // A batch this action failed on would fail again on every reopen.
+  else if (message.$Ended.reason !== "action-failed") {
+    yield* startTimer(ConfigReopen, draft, { everyMs: CONFIG_REOPEN_MS });
+  }
+});
+
+export const ConfigReopen = action(function* runConfigReopen(draft: IEnvironment): ActionGenerator {
+  yield* stopTimer(ConfigReopen, draft);
+  yield* openConfigStream(draft);
+});
+
+export const Device = action(function* Device(
+  draft: IEnvironment,
+  message: ResourceDeliveryOf<"Notify/Device">,
+) {
+  if (isEnded(message)) return;
+  yield* handOff(selectThread(draft, message.Opened));
+});
+
+export const Warning = action(function* Warning(
+  draft: IEnvironment,
+  message: ResourceDeliveryOf<"Keybindings/Warning">,
+) {
+  if (isEnded(message)) return;
+  yield* handOff(openInEditor(draft, message.Open, null, "Unable to open keybindings file"));
+});
+
+export const ShellWait = action(function* runShellWait(draft: IEnvironment): ActionGenerator {
+  yield* stopTimer(ShellWait, draft);
+  yield* answerShellRowWaits(draft, true);
+});
+
+export const History = action(function* History(
+  draft: IEnvironment,
+  message: ResourceDeliveryOf<"Device/History">,
+) {
+  if (!isEnded(message)) yield* handOff(followAddress(draft, message.Address));
+});
+
+named("Server", { Config, ConfigReopen });
+
+named("Notify", { Device });
+
+named("Keybindings", { Warning });
+
+named("SideChat", { ShellWait });
+
+named("Device", { History });
+
+export const refreshFavicon = action(function* refreshFavicon(
   draft: IEnvironment,
   target: IProjectFaviconTarget,
   failedSrc: string,
-): IActionGenerator {
+): ActionGenerator {
   yield* resource(draft.Replica.Shell, "Project/Favicons").refresh(target, failedSrc);
-}
+});
 
-export default createEntityFeature<IEnvironment>("Environment")(
-  {
-    refreshFavicon,
-    selectThread,
-    openSideThread,
-    openThreadLink,
-    closeSideThread,
-    startSideChat,
-    newThread,
-    threadCommand,
-    archivedThreadCommand,
-    reorderPin,
-    settleThread,
-    settleThreads,
-    archiveThread,
-    regenerateTitles,
-    toggleSettleOpenThread,
-    projectCommand,
-    addFolder,
-    cloneProject,
-    newProject,
-    cloneControl,
-    toggleModelFavorite,
-    removeProject,
-    openInFileManager,
-    openInEditor,
-    openTerminalPath,
-    preferEditor,
-    openView,
-    writeSetting,
-    chooseNotificationMode,
-    updateServerSettings,
-    updateProvider,
-    updateAllProviders,
-    autoRefreshLimits,
-    answerUsageAccess,
-    setPreferences,
-    setProjectHidden,
-    toggleFolder,
-    toggleProjectScope,
-    toggleShelf,
-    toggleViewportDebug,
-    showMoreSettled,
-    setAppearanceMode,
-    startDictation,
-    prewarmDictation,
-    setVoiceDestination,
-  },
-  {
-    sidebarLayout,
-    projectSort,
-    minute,
-    colorScheme,
-    selectedOpenThread,
-    selectedDraftSession,
-    panelShortcuts,
-    currentProjectId,
-    currentProjectRoot,
-    activeProjects,
-    keybindings,
-    openMode,
-    addProjectSettings,
-    editors,
-    timestampFormat,
-    toolCallVisibility,
-    wordWrap,
-    confirmThreadUnpin,
-    confirmThreadArchive,
-    confirmThreadDelete,
-    sendShortcut,
-    usageAccessRequests,
-  },
-);
+export default createProvider<IEnvironment>("Environment");

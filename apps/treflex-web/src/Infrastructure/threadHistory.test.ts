@@ -50,7 +50,7 @@ describe("a history page", () => {
     };
     vi.stubGlobal("fetch", async () => Response.json(page));
     const loaded = await threadHistoryPageImpl.fn({
-      Type: "threadHistoryPage",
+      $Type: "threadHistoryPage",
       ThreadId: "thread-1",
       Cursor: "cursor-1",
     });

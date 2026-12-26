@@ -28,7 +28,7 @@ import {
   type MergedUsage,
   mergeUsage,
 } from "@t3tools/shared/usageMerge";
-import { useInFlight } from "treflex-solid";
+import { useInFlight, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { ProviderIcon } from "./brand";
@@ -49,6 +49,7 @@ import UsagePage, {
   usageDays,
   usageMetric,
   WINDOW_DAYS,
+  refreshUsage,
 } from "./UsagePage";
 import { SidebarToggle } from "./Sidebar";
 import { UsageAccessQuestion } from "./UsageAccess";
@@ -69,6 +70,9 @@ import {
   speedCostSegments,
   tokenTypeSegments,
 } from "./usageChart";
+import { minute } from "./Infrastructure/clock";
+import { openView, usageAccessRequests } from "./Settings";
+import { setPreferences } from "./Preferences";
 
 const loading = "m-0 px-4 text-[13px] text-muted-foreground";
 const HEADING = "m-0 flex items-center gap-2 text-[14px] font-medium";
@@ -125,14 +129,18 @@ type IUsageShown = NonNullable<IUsagePage["Usage"]>;
 const metricField = (metric: "cost" | "tokens"): "costUsd" | "totalTokens" =>
   metric === "cost" ? "costUsd" : "totalTokens";
 
-export const UsageView = UsagePage.provider(() => {
-  const environment = Environment.use();
-  const page = UsagePage.use();
-  const metric = () => usageMetric(environment.state.Local.Preferences.Usage.Metric);
-  const days = () => usageDays(environment.state.Local.Preferences.Usage.Days);
-  const refreshing = useInFlight(RefreshingUsage, () => page.state);
+const UsageViewBody = () => {
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
+  const environmentUsageAccessRequests = useSelect(usageAccessRequests, environment);
+  const page = useProvider(UsagePage);
+  const pageState = useEntity(page);
+  const metric = () => usageMetric(environmentState().Local.Preferences.Usage.Metric);
+  const days = () => usageDays(environmentState().Local.Preferences.Usage.Days);
+  const refreshing = useInFlight(RefreshingUsage, () => pageState());
   const choose = (nextMetric: IUsageMetric, nextDays: number) =>
-    void environment.setPreferences({ Usage: { Metric: nextMetric, Days: nextDays } });
+    void dispatch(setPreferences, environment, { Usage: { Metric: nextMetric, Days: nextDays } });
   const choosePeriod = (value: string | undefined) => {
     const picked = WINDOWS.find((entry) => String(entry.Days) === value);
     if (picked !== undefined) choose(metric(), picked.Days);
@@ -142,13 +150,13 @@ export const UsageView = UsagePage.provider(() => {
     if (picked !== undefined) choose(picked.Value, days());
   };
   const merged = createMemo((): { Merged: MergedUsage; Held: IUsageShown } | null => {
-    const held = page.state.Usage;
+    const held = pageState().Usage;
     if (held === null) return null;
     const merged = mergeUsage(
       [
         {
-          environmentId: EnvironmentId.make(environment.state.EnvironmentId),
-          label: environment.state.Label,
+          environmentId: EnvironmentId.make(environmentState().EnvironmentId),
+          label: environmentState().Label,
           summary: held.Summary as unknown as UsageSummary,
         },
       ],
@@ -157,7 +165,7 @@ export const UsageView = UsagePage.provider(() => {
     return { Merged: merged, Held: held };
   });
   const windowLabel = () => {
-    const held = page.state.Window?.Input;
+    const held = pageState().Window?.Input;
     if (held === undefined) return "";
     return held.resolution === "hour"
       ? "Past 24 hours"
@@ -241,7 +249,7 @@ export const UsageView = UsagePage.provider(() => {
             data-tip={metric() === "limits" ? "Refresh limits" : "Refresh usage"}
             aria-busy={refreshing() ? "true" : "false"}
             disabled={refreshing()}
-            onClick={() => void page.refreshUsage(metric() === "limits")}
+            onClick={() => void dispatch(refreshUsage, page, metric() === "limits")}
           >
             <RefreshIcon size="sm" refreshing={refreshing()} />
           </Button>
@@ -250,7 +258,7 @@ export const UsageView = UsagePage.provider(() => {
             size="icon-sm"
             aria-label="Close usage"
             data-tip="Close"
-            onClick={() => environment.openView(null)}
+            onClick={() => dispatch(openView, environment, null)}
           >
             <X />
           </Button>
@@ -259,12 +267,12 @@ export const UsageView = UsagePage.provider(() => {
       <ScrollArea class="min-h-0 min-w-0 flex-1">
         <div class="mx-auto flex max-w-6xl flex-col gap-8 px-6 pt-6 pb-12">
           <Show
-            when={environment.usageAccessRequests().length === 0}
-            fallback={<UsageAccessQuestion requests={environment.usageAccessRequests()} />}
+            when={environmentUsageAccessRequests().length === 0}
+            fallback={<UsageAccessQuestion requests={environmentUsageAccessRequests()} />}
           >
             <Show
               when={metric() !== "limits"}
-              fallback={<UsageLimits config={environment.state.Replica.Config} />}
+              fallback={<UsageLimits config={environmentState().Replica.Config} />}
             >
               <Show when={merged()} fallback={<UsageSkeleton />}>
                 {(usage) => (
@@ -285,7 +293,14 @@ export const UsageView = UsagePage.provider(() => {
       </ScrollArea>
     </div>
   );
-});
+};
+export const UsageView = (props: { state: IUsagePage }) => {
+  return (
+    <UsagePage value={props.state}>
+      <UsageViewBody />
+    </UsagePage>
+  );
+};
 
 function UsageSkeleton() {
   return (
@@ -833,11 +848,13 @@ export const LIMIT_DRIVER_LABELS: Record<string, string> = Object.fromEntries(
 );
 
 function UsageLimits(props: { config: ILimitSources | null }) {
-  const environment = Environment.use();
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const environmentMinute = useSelect(minute, environment);
   // The minute clock only paces this: "resets in" reads the wall clock, as the header's popover does.
-  const now = createMemo(() => Math.max(environment.minute(), clockNow()));
+  const now = createMemo(() => Math.max(environmentMinute(), clockNow()));
   const presentations = () =>
-    limitPresentations(environment.state.EnvironmentId, environment.state.Label, props.config);
+    limitPresentations(environmentState().EnvironmentId, environmentState().Label, props.config);
   const instances = createMemo(() =>
     instanceLimitPools(presentations(), now(), LIMIT_DRIVER_LABELS),
   );

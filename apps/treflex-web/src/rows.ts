@@ -1,4 +1,4 @@
-import { entity, type IActionGenerator, type IWithId } from "treflex";
+import { entity, type ActionGenerator, type WithId } from "treflex";
 
 export function byId<T extends { id: string }>(rows: ReadonlyArray<T>): Record<string, T> {
   const out: Record<string, T> = {};
@@ -70,22 +70,22 @@ export function put<T extends { id: string }>(rows: Record<string, T>, row: T): 
 }
 
 export function* putEntity<T extends { id: string }>(
-  rows: Record<string, IWithId<T>>,
+  rows: Record<string, WithId<T>>,
   row: T,
-): IActionGenerator {
+): ActionGenerator {
   const held = rows[row.id];
-  if (held === undefined) rows[row.id] = (yield* entity(row as object)) as IWithId<T>;
+  if (held === undefined) rows[row.id] = (yield* entity(row as object)) as WithId<T>;
   else reconcile<object>(held, row);
 }
 
 /** `reconcile` over a record of entities by wire id: a held row keeps its node, a new one is minted. */
 export function* reconcileEntities<T extends { id: string }>(
-  rows: Record<string, IWithId<T>>,
+  rows: Record<string, WithId<T>>,
   next: ReadonlyArray<T>,
-): IActionGenerator {
-  const minted: Record<string, IWithId<T>> = {};
+): ActionGenerator {
+  const minted: Record<string, WithId<T>> = {};
   for (const row of next) {
-    if (rows[row.id] === undefined) minted[row.id] = (yield* entity(row as object)) as IWithId<T>;
+    if (rows[row.id] === undefined) minted[row.id] = (yield* entity(row as object)) as WithId<T>;
   }
   reconcile<object>(rows, { ...byId(next), ...minted });
 }
