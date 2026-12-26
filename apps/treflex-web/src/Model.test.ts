@@ -238,7 +238,10 @@ import {
   closeFile,
   reloadFile,
   settleFileReveal,
+  beginQueuedEdit,
+  cancelQueuedEdit,
   queueAction,
+  setQueuedEdit,
   runScript,
   selectDiffRepository,
   setDiffFilesCollapsed,
@@ -4106,6 +4109,104 @@ describe("writing to the server", () => {
       Alternate: true,
     });
     expect(commands.map((command) => command.Operation.Kind)).toEqual(["edit"]);
+  });
+
+  describe("a half-made edit to a queued message", () => {
+    const queue = (...runIds: string[]) => ({
+      ...emptyProjection(),
+      runs: runIds.map((id, index) => run(id, index + 1, "queued")),
+      messages: runIds.map(
+        (id) => ({ ...message(`message-${id}`, id, `ask ${id}`), role: "user" }) as never,
+      ),
+    });
+
+    async function editingQueue(commands: Record<string, (effect: never) => unknown> = {}) {
+      const stored: IStoredDrafts = { Drafts: new Map(), Files: new Map() };
+      const server = await connect(undefined, null, commands, stored);
+      await server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
+      await server.sendThread(snapshotOf(queue("run-1", "run-2"), 1));
+      const edit = async (runId: string, text: string) => {
+        await server.runtime.dispatch(beginQueuedEdit, server.sessionId(), runId);
+        await server.runtime.dispatch(setQueuedEdit, server.sessionId(), runId, text);
+      };
+      return { server, stored, edit, edits: () => copy(server.session().QueuedEdits) };
+    }
+
+    it("survives leaving the thread and a reload", async () => {
+      const { server, stored, edit, edits } = await editingQueue();
+      await edit("run-1", "half");
+      await server.runtime.dispatch(selectThread, server.envId(), "b");
+      await server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
+      const held = { "run-1": { Text: "half", Original: "ask run-1" } };
+      expect(edits()).toEqual(held);
+      const reloaded = await connect(undefined, THREAD_ID, {}, stored);
+      expect(copy(reloaded.session().QueuedEdits)).toEqual(held);
+      await reloaded.sendThread(snapshotOf(queue("run-1"), 1));
+      expect(copy(reloaded.session().QueuedEdits)).toEqual(held);
+      await reloaded.runtime.dispatch(cancelQueuedEdit, reloaded.sessionId(), "run-1");
+      expect(stored.Drafts.has(THREAD_ID)).toBe(false);
+    });
+
+    it("ends once saved, but not when the save fails or it changed meanwhile", async () => {
+      let answer: () => void = () => {
+        throw serverFailure("Refused");
+      };
+      const { server, edit, edits } = await editingQueue({ queueCommand: () => answer() });
+      const save = (text: string) =>
+        server.runtime.dispatch(queueAction, server.sessionId(), {
+          Kind: "edit",
+          RunId: "run-1",
+          Text: text,
+          Alternate: false,
+        });
+      await edit("run-1", "half");
+      await save("half");
+      expect(edits()).toMatchObject({ "run-1": { Text: "half" } });
+      expect(server.takeToasts()).toHaveLength(1);
+
+      let reply!: () => void;
+      answer = () => new Promise<void>((resolve) => (reply = resolve));
+      const saving = save("half");
+      await settled();
+      await edit("run-1", "half more");
+      reply();
+      await saving;
+      expect(edits()).toEqual({ "run-1": { Text: "half more", Original: "half" } });
+      answer = () => {};
+      await save("half more");
+      expect(edits()).toEqual({});
+    });
+
+    it("moves to an empty composer when its message leaves the queue, and is dropped with a notice when it can't", async () => {
+      const { server, edit, edits } = await editingQueue();
+      await edit("run-1", "half");
+      await edit("run-2", "other half");
+      const start = (runId: string, ordinal: number, sequence: number) =>
+        server.sendThread({
+          kind: "event",
+          sequence,
+          event: event("run.updated", run(runId, ordinal, "running")),
+        } as IWireThreadItem);
+      await start("run-1", 1, 2);
+      expect(server.session().Draft).toBe("half");
+      expect(Object.keys(edits())).toEqual(["run-2"]);
+      expect(server.takeToasts()).toMatchObject([
+        { Kind: "info", Title: "Queued message is no longer queued" },
+      ]);
+      await start("run-2", 2, 3);
+      expect(server.session().Draft).toBe("half");
+      expect(edits()).toEqual({});
+      expect(server.takeToasts()).toMatchObject([{ Kind: "warning" }]);
+    });
+
+    it("says nothing when an unchanged one's message leaves the queue", async () => {
+      const { server, edit, edits } = await editingQueue();
+      await edit("run-1", "ask run-1");
+      await server.sendThread(snapshotOf(queue("run-2"), 2));
+      expect(edits()).toEqual({});
+      expect(server.session().Draft).toBe("");
+      expect(server.takeToasts()).toEqual([]);
+    });
   });
 
   it("an edit keeps a multi-line message's first-line indent", async () => {

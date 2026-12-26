@@ -1,10 +1,11 @@
 import { render } from "@solidjs/web";
 import { createSignal, flush } from "solid-js";
-import { held } from "treflex";
+import { held, implementation } from "treflex";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import type { IChecklistStep } from "./checklist";
 import { delayEffect } from "./Infrastructure/delay";
+import { storeDraftEffect } from "./Infrastructure/draftMemory";
 import { featureTree, setField } from "./testing/featureTree";
 import { type IChecklist, TurnStatus } from "./TurnStatus";
 
@@ -23,6 +24,8 @@ vi.stubGlobal("matchMedia", () => ({
   removeEventListener() {},
 }));
 
+Element.prototype.getAnimations = () => [];
+
 const steps = (count: number): IChecklist => ({
   Steps: Array.from(
     { length: count },
@@ -37,7 +40,7 @@ const queuedRun = { "run-1": { id: "run-1", ordinal: 1, status: "queued" } };
 function show(initial: IChecklist | null, runs: Record<string, unknown>) {
   const { runtime, Features } = featureTree(
     { Thread: { Runs: runs, Messages: {} } },
-    { implementations: [held(delayEffect)] },
+    { implementations: [held(delayEffect), implementation(storeDraftEffect, () => {})] },
   );
   const [checklist, setChecklist] = createSignal<IChecklist | null>(initial);
   const host = document.createElement("div");
@@ -95,5 +98,25 @@ describe("the turn status popovers", () => {
     expect(status.toggle()).toBeNull();
     await status.runs(queuedRun);
     expect(status.expanded()).toBe("false");
+  });
+
+  it("closing the queue keeps a half-made edit, which the toggle mentions, for when it opens again", async () => {
+    const status = show(null, queuedRun);
+    const editor = () =>
+      document.querySelector<HTMLTextAreaElement>(
+        '[aria-label="Edit queued message"]:is(textarea)',
+      );
+    status.press();
+    document.querySelector<HTMLButtonElement>('button[aria-label="Edit queued message"]')!.click();
+    flush();
+    expect(document.activeElement).toBe(editor());
+    editor()!.value = "half";
+    editor()!.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    flush();
+    status.press();
+    await vi.waitFor(() => expect(editor()).toBeNull());
+    status.press();
+    expect(editor()?.value).toBe("half");
+    expect(status.toggle()!.textContent).toContain("1 queued, editing");
   });
 });

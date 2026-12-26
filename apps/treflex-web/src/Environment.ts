@@ -148,6 +148,7 @@ import {
   reattachThread,
   restoreDraft,
   settleQuestions,
+  settleQueuedEdits,
   threadProjectId,
   Files,
 } from "./ThreadSession";
@@ -1293,6 +1294,11 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session !== undefined) yield* handOff(settleQuestions(session, PendingIds, UnansweredIds));
     yield* rememberCompactionDismissal(draft, ThreadId);
+  },
+  *"Thread/TurnsChanged"(draft, { ThreadId }) {
+    const session = draft.Local.ThreadSessions[ThreadId];
+    if (session !== undefined && Object.keys(session.QueuedEdits).length > 0)
+      yield* handOff(settleQueuedEdits(session));
   },
   *"Thread/CheckoutChanged"(draft, { ThreadId }) {
     const session = draft.Local.ThreadSessions[ThreadId];

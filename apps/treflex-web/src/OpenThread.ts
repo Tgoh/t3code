@@ -63,6 +63,8 @@ declare module "treflex" {
     "Thread/Missing": { ThreadId: string };
     "Thread/Expired": { ThreadId: string };
     "Thread/RewindProgress": { ThreadId: string };
+    /** A run or a message the person sent arrived or changed. */
+    "Thread/TurnsChanged": { ThreadId: string };
     "Thread/CheckoutChanged": { ThreadId: string };
     "Thread/WorkspaceChanged": { ThreadId: string };
     "Thread/RequestsSettled": {
@@ -561,6 +563,7 @@ function* applyItem(draft: IOpenThread, item: IWireThreadItem): ActionGenerator 
     if (snapshotWorkspaceMark(draft) !== workspaceBefore) yield* announceWorkspaceChange(draft);
     yield* announceSettled(draft);
     yield* announceRewind(draft);
+    yield* announceTurns(draft);
     yield* handOff(lookUpLineageTitles(draft));
     return;
   }
@@ -589,7 +592,16 @@ function* applyItem(draft: IOpenThread, item: IWireThreadItem): ActionGenerator 
   )
     yield* putEntity<{ id: string }>(draft.ItemRequests, { id: item.event.payload.id });
   if (REWIND_EVENTS.has(item.event.type)) yield* announceRewind(draft);
+  if (
+    item.event.type === "run.updated" ||
+    (item.event.type === "message.updated" && item.event.payload.role === "user")
+  )
+    yield* announceTurns(draft);
   if (LINEAGE_EVENTS.has(item.event.type)) yield* handOff(lookUpLineageTitles(draft));
+}
+
+function* announceTurns(draft: IOpenThread): ActionGenerator {
+  yield* publishToNearest(draft, "Thread/TurnsChanged", { ThreadId: draft.ThreadId });
 }
 
 // What lineageLookup in lineageTitles.ts reads from the thread.

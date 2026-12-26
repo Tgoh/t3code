@@ -8,6 +8,13 @@ export interface IStoredDraft {
   NewThreadProjectId: string | null;
   ModelSelection: IWireModelSelection | null;
   RuntimeMode: IWireRuntimeMode | null;
+  QueuedEdits?: Record<string, IQueuedEdit>;
+}
+
+/** A queued message being rewritten, and the text it had when the edit began or was last saved. */
+export interface IQueuedEdit {
+  Text: string;
+  Original: string;
 }
 
 /** An image keeps its bytes, as stock's draft store does; a file keeps only its finished upload. */

@@ -98,6 +98,7 @@ import {
   storedDraftEffect,
   storedDraftFilesEffect,
   storeDraftFilesEffect,
+  type IQueuedEdit,
 } from "./Infrastructure/draftMemory";
 import {
   type IChangedFilesCard,
@@ -131,6 +132,7 @@ import {
   type IGitRepository,
   latestDiffTurn,
   newestRun,
+  runMessage,
   timelineItem,
 } from "./OpenThread";
 import { type IPromptHistoryEntry, promptHistoryEntries, recallablePrompt } from "./promptHistory";
@@ -265,6 +267,8 @@ export interface IThreadSession extends Entity<IThreadSession> {
   ThreadId: string;
   NewThreadProjectId: string | null;
   Draft: string;
+  /** Unsaved edits to queued messages, by run id. */
+  QueuedEdits: Record<string, IQueuedEdit>;
   Attachments: IAttachmentDraft[];
   AttachmentError?: string;
   /** Only a model the person picked; a new thread's reseeding leaves it alone. */
@@ -326,6 +330,7 @@ export function getDefaultThreadSession(
     ThreadId: threadId,
     NewThreadProjectId: newThreadProjectId,
     Draft: "",
+    QueuedEdits: {},
     Attachments: [],
     ModelSelection: null,
     SeededModel: null,
@@ -761,7 +766,9 @@ export function* forgetPicks(draft: IThreadSession): ActionGenerator {
 }
 
 function* storeDraft(draft: IThreadSession): ActionGenerator {
-  const kept = draft.Draft !== "" || draft.ModelSelection !== null || draft.RuntimeMode !== null;
+  const editing = Object.keys(draft.QueuedEdits).length > 0;
+  const kept =
+    draft.Draft !== "" || draft.ModelSelection !== null || draft.RuntimeMode !== null || editing;
   yield* storeDraftEffect({
     ThreadId: draft.ThreadId,
     Draft: kept
@@ -770,6 +777,7 @@ function* storeDraft(draft: IThreadSession): ActionGenerator {
           NewThreadProjectId: draft.NewThreadProjectId,
           ModelSelection: draft.ModelSelection,
           RuntimeMode: draft.RuntimeMode,
+          ...(editing ? { QueuedEdits: draft.QueuedEdits } : {}),
         }
       : null,
   });
@@ -794,6 +802,7 @@ export function* restoreDraft(draft: IThreadSession): ActionGenerator {
     draft.Draft = stored.Text;
     draft.ModelSelection = stored.ModelSelection;
     draft.RuntimeMode = stored.RuntimeMode;
+    draft.QueuedEdits = stored.QueuedEdits ?? {};
   }
   yield* restoreFiles(draft);
   draft.ChangedFiles = yield* storedChangedFilesEffect({ ThreadId: draft.ThreadId });
@@ -1335,62 +1344,131 @@ export type IQueuePress =
 // steer in apps/web/src/components/chat/useQueuedRunEdit.ts.
 export const queueAction = action(
   function* queueAction(draft: IThreadSession, press: IQueuePress): OpenGenerator {
-    let operation: IQueueOperation | null;
-    if (press.Kind === "edit") {
-      const text = trimMessageText(press.Text);
-      if (text === "") return;
-      operation = { Kind: "edit", RunId: press.RunId, Text: text };
-    } else if (press.Kind !== "sendNow") operation = press;
-    else if ((yield* select(queueWorkflow, draft)).CanSendNow) {
-      operation = { Kind: "start", RunId: press.RunId };
-    } else
-      operation = yield* select((held: IThreadSession) => steerOperation(held, press.RunId), draft);
-    const environmentId = draft.EnvironmentId;
-    const threadId = draft.ThreadId;
-    const run = (operation: IQueueOperation) =>
-      open(
-        withCommandId((commandId) =>
-          queueCommandEffect({
-            EnvironmentId: environmentId,
-            ThreadId: threadId,
-            CommandId: commandId,
-            Operation: operation,
-          }),
-        ),
-      );
-    try {
-      if (operation === null) return;
-      yield* run(operation);
-      // Only the opposite of the follow-up default asks to steer, as it does for a new follow-up.
-      if (press.Kind !== "edit" || !press.Alternate) return;
-      const followUp = yield* select(followUpBehavior, draft);
-      const mode = resolveComposerDispatchMode({
-        running: true,
-        alternateModifier: true,
-        activeTurnDefault: followUp,
-      });
-      if (mode !== "steer") return;
-      const steer = yield* select(
-        (held: IThreadSession) => steerOperation(held, press.RunId),
-        draft,
-      );
-      if (steer !== null) yield* run(steer);
-    } catch (error) {
-      // Follows QueuedRunsControl.tsx for a send and useQueuedRunEdit.ts for an edit.
-      yield* toast({
-        Kind: "error",
-        Title:
-          press.Kind === "sendNow"
-            ? "Could not send queued message"
-            : press.Kind === "edit"
-              ? "Could not save the edited queued message."
-              : "Could not change the queue",
-        Description: serverError(error).message,
-      });
-    }
+    yield* pressQueue(draft, press);
+    yield* endQueuedEdits(draft);
   },
   { whileRunning: "ignore" },
 );
+
+export const beginQueuedEdit = action(function* beginQueuedEdit(
+  draft: IThreadSession,
+  runId: string,
+): ActionGenerator {
+  if (draft.QueuedEdits[runId] !== undefined) return;
+  const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
+  const text = (open === undefined ? undefined : runMessage(open, runId))?.text ?? "";
+  draft.QueuedEdits[runId] = { Text: text, Original: text };
+  yield* storeDraft(draft);
+});
+
+export const setQueuedEdit = action(function* setQueuedEdit(
+  draft: IThreadSession,
+  runId: string,
+  text: string,
+): ActionGenerator {
+  const edit = draft.QueuedEdits[runId];
+  if (edit === undefined) return;
+  edit.Text = text;
+  yield* storeDraft(draft);
+});
+
+export const cancelQueuedEdit = action(function* cancelQueuedEdit(
+  draft: IThreadSession,
+  runId: string,
+): ActionGenerator {
+  delete draft.QueuedEdits[runId];
+  yield* storeDraft(draft);
+});
+
+/** Ends the edits whose message left the queue, once a queue command that may have taken it has answered. */
+export const settleQueuedEdits = action(function* settleQueuedEdits(
+  draft: IThreadSession,
+): ActionGenerator {
+  if (!(yield* inFlight(queueAction, draft))) yield* endQueuedEdits(draft);
+});
+
+// Follows the recovery in `openEdit` in apps/web/src/components/chat/useQueuedRunEdit.ts.
+function* endQueuedEdits(draft: IThreadSession): ActionGenerator {
+  const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
+  if (open?.Thread == null) return;
+  const ended = Object.entries(draft.QueuedEdits).filter(
+    ([runId]) => open.Runs[runId]?.status !== "queued",
+  );
+  if (ended.length === 0) return;
+  const title = open.Thread.title;
+  for (const [runId, { Text, Original }] of ended) {
+    delete draft.QueuedEdits[runId];
+    const text = trimMessageText(Text);
+    if (text === "" || text === trimMessageText(Original)) continue;
+    const kept = !/\S/.test(draft.Draft) && draft.Attachments.length === 0;
+    if (kept) draft.Draft = Text;
+    yield* toast({
+      Kind: kept ? "info" : "warning",
+      Title: "Queued message is no longer queued",
+      Description: `Your unsaved edit in “${title}” was ${kept ? "kept in the composer" : "discarded"}.`,
+    });
+  }
+  yield* storeDraft(draft);
+}
+
+function* pressQueue(draft: IThreadSession, press: IQueuePress): OpenGenerator {
+  let operation: IQueueOperation | null;
+  if (press.Kind === "edit") {
+    const text = trimMessageText(press.Text);
+    if (text === "") return;
+    operation = { Kind: "edit", RunId: press.RunId, Text: text };
+  } else if (press.Kind !== "sendNow") operation = press;
+  else if ((yield* select(queueWorkflow, draft)).CanSendNow) {
+    operation = { Kind: "start", RunId: press.RunId };
+  } else
+    operation = yield* select((held: IThreadSession) => steerOperation(held, press.RunId), draft);
+  const environmentId = draft.EnvironmentId;
+  const threadId = draft.ThreadId;
+  const run = (operation: IQueueOperation) =>
+    open(
+      withCommandId((commandId) =>
+        queueCommandEffect({
+          EnvironmentId: environmentId,
+          ThreadId: threadId,
+          CommandId: commandId,
+          Operation: operation,
+        }),
+      ),
+    );
+  try {
+    if (operation === null) return;
+    yield* run(operation);
+    const edit = press.Kind === "edit" ? draft.QueuedEdits[press.RunId] : undefined;
+    if (press.Kind === "edit" && edit !== undefined) {
+      if (edit.Text === press.Text) delete draft.QueuedEdits[press.RunId];
+      else edit.Original = press.Text;
+      yield* storeDraft(draft);
+    }
+    // Only the opposite of the follow-up default asks to steer, as it does for a new follow-up.
+    if (press.Kind !== "edit" || !press.Alternate) return;
+    const followUp = yield* select(followUpBehavior, draft);
+    const mode = resolveComposerDispatchMode({
+      running: true,
+      alternateModifier: true,
+      activeTurnDefault: followUp,
+    });
+    if (mode !== "steer") return;
+    const steer = yield* select((held: IThreadSession) => steerOperation(held, press.RunId), draft);
+    if (steer !== null) yield* run(steer);
+  } catch (error) {
+    // Follows QueuedRunsControl.tsx for a send and useQueuedRunEdit.ts for an edit.
+    yield* toast({
+      Kind: "error",
+      Title:
+        press.Kind === "sendNow"
+          ? "Could not send queued message"
+          : press.Kind === "edit"
+            ? "Could not save the edited queued message."
+            : "Could not change the queue",
+      Description: serverError(error).message,
+    });
+  }
+}
 
 const REWIND_TIMEOUT_MS = 120_000;
 const EMPTY_TARGETS: Record<string, number> = {};

@@ -25,7 +25,14 @@ import OpenThread, {
   timelineIds,
 } from "./OpenThread";
 import { workingStartedAt } from "./Shell";
-import ThreadSession, { queueAction, followUpBehavior, queueWorkflow } from "./ThreadSession";
+import ThreadSession, {
+  beginQueuedEdit,
+  cancelQueuedEdit,
+  queueAction,
+  followUpBehavior,
+  queueWorkflow,
+  setQueuedEdit,
+} from "./ThreadSession";
 import { QueuedMessage } from "./TimelineRows";
 import { Button } from "./ui/Button";
 import { PopoverPopup } from "./ui/Popover";
@@ -280,7 +287,8 @@ function QueuedRow(props: { runId: string }) {
   const sessionQueueWorkflow = useSelect(queueWorkflow, session);
   const sessionFollowUpBehavior = useSelect(followUpBehavior, session);
   const queueing = useInFlight(queueAction, () => sessionState());
-  const [editing, setEditing] = createSignal<string | null>(null);
+  const editing = () => sessionState().QueuedEdits[props.runId]?.Text ?? null;
+  const cancel = () => dispatch(cancelQueuedEdit, session, props.runId);
   const [editor, setEditor] = createSignal<HTMLTextAreaElement>();
   const message = () => runMessage(threadState(), props.runId);
   const editable = () => message()?.context?.guest === undefined;
@@ -297,7 +305,6 @@ function QueuedRow(props: { runId: string }) {
       Text: text,
       Alternate: alternate,
     });
-    setEditing(null);
   };
   return (
     <div class="mt-1.5 flex items-center gap-2 wrap-anywhere">
@@ -308,11 +315,13 @@ function QueuedRow(props: { runId: string }) {
             rows={3}
             value={editing() ?? ""}
             ref={setEditor}
-            onInput={(event) => setEditing(event.currentTarget.value)}
+            onInput={(event) =>
+              dispatch(setQueuedEdit, session, props.runId, event.currentTarget.value)
+            }
             onKeyDown={(event) => {
               if (event.key === "Escape") {
                 event.preventDefault();
-                setEditing(null);
+                cancel();
               } else if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
                 event.preventDefault();
                 save(isAlternate(event));
@@ -320,7 +329,7 @@ function QueuedRow(props: { runId: string }) {
             }}
           />
           <div class="flex justify-end gap-1.5">
-            <Button size="xs" variant="ghost" onClick={() => setEditing(null)}>
+            <Button size="xs" variant="ghost" onClick={cancel}>
               Cancel
             </Button>
             <Button
@@ -358,7 +367,7 @@ function QueuedRow(props: { runId: string }) {
               data-tip="Edit"
               disabled={queueing()}
               onClick={() => {
-                setEditing(message()?.text ?? "");
+                dispatch(beginQueuedEdit, session, props.runId);
                 onSettled(() => untrack(editor)?.focus());
               }}
             >
@@ -413,6 +422,9 @@ function QueuedPopover(props: {
 }
 
 function QueuedToggle(props: { queued: number; working: boolean }) {
+  const session = useProvider(ThreadSession);
+  const sessionState = useEntity(session);
+  const editing = () => Object.keys(sessionState().QueuedEdits).length > 0;
   const [open, setOpen] = createSignal(false);
   const [toggle, setToggle] = createSignal<HTMLButtonElement>();
   return (
@@ -427,7 +439,7 @@ function QueuedToggle(props: { queued: number; working: boolean }) {
         <Show when={props.working}>
           <span class="mr-0.5">·</span>
         </Show>
-        {props.queued} queued
+        {props.queued} queued{editing() ? ", editing" : ""}
         <ChevronUp />
       </button>
       <Presence when={open() && toggle()}>

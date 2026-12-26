@@ -68,6 +68,7 @@ export function featureTree(
         EnvironmentId: "env-1",
         ThreadId: "thread-1",
         Draft: "",
+        QueuedEdits: {},
         CommandOutputs: {},
         QuestionAnswers: {},
         QuestionIndex: {},
