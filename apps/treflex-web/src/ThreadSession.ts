@@ -917,42 +917,46 @@ export const applyTranscript = action(function* applyTranscript(
 });
 
 /** Holds the pick for the next turn, and on a started thread's own provider saves it at once. */
+function* saveModelSelection(draft: IThreadSession, selection: IWireModelSelection): OpenGenerator {
+  draft.ModelSelection = selection;
+  yield* cancelHeldSend(draft);
+  yield* storeDraft(draft);
+  yield* rememberModelEffect({ Selection: selection });
+  const thread = yield* select(threadModelSelection, draft);
+  if (draft.NewThreadProjectId !== null || thread?.instanceId !== selection.instanceId) return;
+  const provider = yield* select(effectiveProvider, draft);
+  const command = {
+    Kind: "modelSelection" as const,
+    Selection: dispatchSelection(provider, selection),
+  };
+  const environmentId = draft.EnvironmentId;
+  const threadId = draft.ThreadId;
+  try {
+    yield* open(
+      withCommandId((commandId) =>
+        threadCommandEffect({
+          EnvironmentId: environmentId,
+          ThreadId: threadId,
+          CommandId: commandId,
+          Command: command,
+        }),
+      ),
+    );
+  } catch (error) {
+    yield* toast({
+      Kind: "error",
+      Title: "Could not apply model selection",
+      Description: `This model pick was not saved. ${serverError(error).message}`,
+    });
+  }
+}
+
 export const setModelSelection = action(
   function* setModelSelection(
     draft: IThreadSession,
     selection: IWireModelSelection,
   ): OpenGenerator {
-    draft.ModelSelection = selection;
-    yield* cancelHeldSend(draft);
-    yield* storeDraft(draft);
-    yield* rememberModelEffect({ Selection: selection });
-    const thread = yield* select(threadModelSelection, draft);
-    if (draft.NewThreadProjectId !== null || thread?.instanceId !== selection.instanceId) return;
-    const provider = yield* select(effectiveProvider, draft);
-    const command = {
-      Kind: "modelSelection" as const,
-      Selection: dispatchSelection(provider, selection),
-    };
-    const environmentId = draft.EnvironmentId;
-    const threadId = draft.ThreadId;
-    try {
-      yield* open(
-        withCommandId((commandId) =>
-          threadCommandEffect({
-            EnvironmentId: environmentId,
-            ThreadId: threadId,
-            CommandId: commandId,
-            Command: command,
-          }),
-        ),
-      );
-    } catch (error) {
-      yield* toast({
-        Kind: "error",
-        Title: "Could not apply model selection",
-        Description: `This model pick was not saved. ${serverError(error).message}`,
-      });
-    }
+    yield* saveModelSelection(draft, selection);
   },
   { whileRunning: "restart" },
 );
@@ -977,7 +981,7 @@ export const chooseModel = action(function* chooseModel(
   }
   const current = yield* select(effectiveModel, draft);
   if (current?.instanceId === instanceId && current.model === model) {
-    yield* setModelSelection(draft, current);
+    yield* saveModelSelection(draft, current);
     return;
   }
   const remembered = yield* rememberedModelsEffect();
@@ -990,7 +994,7 @@ export const chooseModel = action(function* chooseModel(
     remembered.OptionsByModel[rememberedModelKey(instanceId, model)],
     yield* select(threadModelSelection, draft),
   );
-  yield* setModelSelection(draft, selection);
+  yield* saveModelSelection(draft, selection);
 });
 
 export const setRuntimeMode = action(function* setRuntimeMode(
