@@ -145,6 +145,7 @@ import type { ISideChatFork } from "./Infrastructure/sideChatForks";
 import type { IToastRequest } from "./Infrastructure/toasts";
 import type { IRememberedModels } from "./Infrastructure/modelMemory";
 import type { IPreferences } from "./Infrastructure/preferences";
+import { lineageTitles } from "./lineageTitles";
 import {
   colorScheme,
   setAppearanceMode,
@@ -7027,6 +7028,43 @@ describe("work started by events", () => {
     for (const answer of answers) answer();
     await settled();
     expect(server.thread().LineageTitles).toEqual({ Key: "gone", Titles: { gone: "Title gone" } });
+  });
+
+  it("asks for a related thread's title again at the next lineage event after a failed lookup, and not before", async () => {
+    let refused = true;
+    let asked = 0;
+    const server = await connect(undefined, null, {
+      threadTitles: () => {
+        asked += 1;
+        if (refused) throw serverFailure("The connection dropped.");
+        return { Titles: { gone: "Title gone" } };
+      },
+    });
+    await server.open();
+    const forkOfGone = {
+      ...emptyProjection().thread,
+      lineage: { rootThreadId: "gone", parentThreadId: "gone", relationshipToParent: "fork" },
+      forkedFrom: { type: "run", threadId: "gone", runId: "run-1" },
+    };
+    const rename = (sequence: number, title: string) =>
+      server.sendThread({
+        kind: "event",
+        sequence,
+        event: event("thread.metadata-updated", { ...forkOfGone, title }),
+      } as IWireThreadItem);
+    await server.sendThread(snapshotOf({ ...emptyProjection(), thread: forkOfGone } as never, 1));
+    await settled();
+    expect(asked).toBe(1);
+    expect(lineageTitles(server.thread(), ["gone"])).toBe("failed");
+
+    refused = false;
+    await rename(2, "Renamed");
+    await settled();
+    expect(asked).toBe(2);
+    expect(lineageTitles(server.thread(), ["gone"])).toEqual({ gone: "Title gone" });
+    await rename(3, "Renamed again");
+    await settled();
+    expect(asked).toBe(2);
   });
 
   it("asks for each project's favicon as its row arrives or its favicon source changes", async () => {
