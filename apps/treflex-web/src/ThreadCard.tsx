@@ -553,7 +553,7 @@ export function ThreadCard(props: {
             <Show
               when={status()}
               fallback={
-                <span class="flex-none text-[12px] leading-4 text-secondary-label tabular-nums">
+                <span class="flex-none text-[12px] leading-4 text-secondary-label tabular-nums group-data-read/card:font-medium group-data-read/card:text-success-foreground">
                   {props.section === "snoozed"
                     ? timeUntil(props.thread.snoozedUntil ?? "", now())
                     : relativeTime(activityAt(props.thread) ?? props.thread.updatedAt, now())}
