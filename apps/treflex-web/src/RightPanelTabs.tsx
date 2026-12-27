@@ -37,7 +37,6 @@ import { shortcutLabel, withShortcut } from "./keybindings";
 import { FileIcon } from "./Markdown";
 import { useNavigation } from "./navigation";
 import { isPreviewTab, type ISurface, surfaceId, surfaceOf } from "./RightPanel";
-import { confirmTerminalClose } from "./Settings";
 import { statusInput, subagentRequests } from "./Shell";
 import { CLOSE_SELECTED_TABS_EVENT, OPEN_SURFACE_MENU_EVENT } from "./shortcuts";
 import { SidebarToggle } from "./Sidebar";
@@ -45,7 +44,6 @@ import { SURFACE_ICONS } from "./SurfaceLauncher";
 import { type ISurfaceAction, type ISurfaceKind, shortcutAction } from "./surfaces";
 import { createTabDrag } from "./tabDrag";
 import { terminalTabLabels } from "./Terminal";
-import { ConfirmTerminalClose } from "./TerminalPanel";
 import ThreadSession, {
   closeSurfaces,
   hideRightPanel,
@@ -96,8 +94,6 @@ function useTabInfo() {
     environmentState().Replica.OpenThreads[threadId]?.Thread ??
     null;
   return {
-    /** The names of the shells that closing these tabs would end. */
-    shellsIn: (ids: readonly string[]): string[] => ids.flatMap((id) => terminals()[id] ?? []),
     title: (surface: ISurface): string => {
       if (surface.Kind === "terminal") return terminals()[surfaceId(surface)]?.[0] ?? "Terminal";
       if (surface.Kind === "diff") return "Diff";
@@ -530,12 +526,6 @@ function PanelControl(props: {
   );
 }
 
-/** A close waiting for the person to agree to end its shells. */
-interface ITabsClose {
-  Ids: string[];
-  Shells: string[];
-}
-
 /** The right panel's top bar: its tabs, the "+" menu and the panel's own controls. */
 export function RightPanelTabs(props: {
   actions: readonly ISurfaceAction[];
@@ -567,13 +557,7 @@ export function RightPanelTabs(props: {
     },
     { defer: true },
   );
-  const confirmsClose = useSelect(confirmTerminalClose, useProvider(Environment));
-  const [asking, setAsking] = createSignal<ITabsClose | null>(null);
-  const closeTabs = (ids: string[]) => {
-    const shells = info.shellsIn(ids);
-    if (shells.length > 0 && confirmsClose()) setAsking({ Ids: ids, Shells: shells });
-    else void dispatch(closeSurfaces, session, ids);
-  };
+  const closeTabs = (ids: string[]) => void dispatch(closeSurfaces, session, ids);
   const keep = (id: string) => void dispatch(keepFile, session, id);
   const activate = (id: string, extend: boolean) => {
     const front = panel().FrontId;
@@ -726,15 +710,6 @@ export function RightPanelTabs(props: {
             onKeep={keep}
             onCloseTabs={closeTabs}
             onClose={() => setMenu(null)}
-          />
-        )}
-      </Presence>
-      <Presence when={asking()}>
-        {(close) => (
-          <ConfirmTerminalClose
-            shells={close().Shells}
-            onConfirm={() => void dispatch(closeSurfaces, session, close().Ids)}
-            onClose={() => setAsking(null)}
           />
         )}
       </Presence>

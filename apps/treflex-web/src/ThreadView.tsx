@@ -57,7 +57,7 @@ import { runStatus } from "./Shell";
 import { SidebarToggle } from "./Sidebar";
 import { SurfaceLauncher } from "./SurfaceLauncher";
 import { type ISurfaceKind, surfaceActions } from "./surfaces";
-import { closeTerminal } from "./Terminal";
+import { closeTerminal, openTerminal } from "./Terminal";
 import { TerminalPanel, TerminalTab, useTerminalMenuItem } from "./TerminalPanel";
 import { createDetailsStage, StageDetails } from "./detailsStage";
 import { CONTENT_COLUMN, ThreadBanners } from "./ThreadBanners";
@@ -75,6 +75,7 @@ import ThreadSession, {
   projectName,
   rememberScroll,
   resizeRightPanel,
+  restoreSize,
   searchRoot,
   toggleRightPanel,
 } from "./ThreadSession";
@@ -1054,6 +1055,8 @@ const ThreadBodyBody = () => {
   const environmentState = useEntity(environment);
   const turnState = useTurnState();
   const dispatch = useDispatch();
+  const onTerminal = (action: typeof openTerminal) =>
+    void dispatch(action, sessionState().Terminal.$Id);
   const terminalOpen = () => sessionState().Terminal.Open;
   const front = <K extends ISurface["Kind"]>(kind: K) => {
     const surface = shownSurface(sessionState().Panels.Right);
@@ -1087,22 +1090,23 @@ const ThreadBodyBody = () => {
     requestAnimationFrame(() => requestAnimationFrame(() => setPanelMotion(true)));
   });
   const closeTopSheet = () =>
-    void (rightPanelOpen()
-      ? dispatch(hideRightPanel, session)
-      : dispatch(closeTerminal, sessionState().Terminal.$Id));
+    rightPanelOpen() ? void dispatch(hideRightPanel, session) : onTerminal(closeTerminal);
   const stage = createDetailsStage();
   const terminalItem = useTerminalMenuItem();
   const navigation = useNavigation();
   const launcher = () =>
     surfaceActions({
-      TerminalAvailable: sessionPanels().Details,
+      TerminalAvailable: sessionPanels().Terminal,
       FilesAvailable: filesRoot() !== null,
       DiffAvailable: sessionPanels().Details,
       SideChatAvailable: sessionPanels().SideChats,
     });
   const openSurface = (kind: ISurfaceKind) => {
     if (kind === "terminal") {
-      void dispatch(openTerminalTab, session);
+      // The drawer opens in the thread's column, which a sheet or a maximized panel covers.
+      const empty = sessionState().Panels.Right.FrontId === null;
+      void dispatch(narrow() || empty ? hideRightPanel : restoreSize, session);
+      onTerminal(openTerminal);
     } else if (kind === "files") {
       void dispatch(openFiles, session);
     } else if (kind === "diff") {
