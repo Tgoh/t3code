@@ -1,4 +1,5 @@
 import {
+  attempt,
   type OpenGenerator,
   type SelectorGenerator,
   type WithId,
@@ -8,7 +9,7 @@ import {
 } from "treflex";
 import { createProvider } from "treflex-solid";
 
-import { serverError } from "./Infrastructure/serverError";
+import { ServerError } from "./Infrastructure/serverError";
 import {
   type IApprovalDecision,
   type IRespondRequest,
@@ -37,8 +38,8 @@ function* respond(
 ): OpenGenerator {
   (yield* outcome(draft)).Error = null;
   const requestId = draft.id;
-  try {
-    yield* open(
+  const [failure] = yield* attempt(
+    open(
       withCommandId((commandId) =>
         respondRequestEffect({
           EnvironmentId: environmentId,
@@ -48,10 +49,10 @@ function* respond(
           ...response,
         }),
       ),
-    );
-  } catch (error) {
-    (yield* outcome(draft)).Error = serverError(error).message;
-  }
+    ),
+    ServerError,
+  );
+  if (failure) (yield* outcome(draft)).Error = failure.message;
 }
 
 export const answerRequest = action(

@@ -13,6 +13,7 @@ import {
 } from "@t3tools/contracts";
 import {
   type ActionGenerator,
+  attempt,
   type Entity,
   type OpenGenerator,
   type SelectorGenerator,
@@ -32,7 +33,7 @@ import {
   type IHandoffAnswer,
   type IHandoffOptions,
 } from "./Infrastructure/commandEffects";
-import { serverError } from "./Infrastructure/serverError";
+import { ServerError } from "./Infrastructure/serverError";
 import type { IWireTurnItem } from "./Infrastructure/wire";
 
 /** A card an agent asked for: a turn item the server answers by its id, with no runtime request row. */
@@ -62,12 +63,8 @@ function* answer(
   send: () => ActionGenerator<string | null | void>,
 ): OpenGenerator<boolean> {
   (yield* outcome(draft)).Error = null;
-  let refusal: string | null;
-  try {
-    refusal = (yield* open(send())) ?? null;
-  } catch (error) {
-    refusal = serverError(error).message;
-  }
+  const [failure, answered] = yield* attempt(open(send()), ServerError);
+  const refusal = failure ? failure.message : (answered ?? null);
   if (refusal === null) return true;
   (yield* outcome(draft)).Error = refusal;
   return false;
@@ -163,12 +160,14 @@ export const loadHandoffTargets = action(function* loadHandoffTargets(
   threadId: string,
 ): ActionGenerator {
   draft.Error = null;
-  try {
-    const read = yield* handoffOptionsEffect({ EnvironmentId: environmentId, ThreadId: threadId });
+  const [failure, read] = yield* attempt(
+    handoffOptionsEffect({ EnvironmentId: environmentId, ThreadId: threadId }),
+    ServerError,
+  );
+  if (failure) draft.Error = failure.message;
+  else {
     draft.Options = read.Options;
     draft.Scratch = read.Scratch;
-  } catch (error) {
-    draft.Error = serverError(error).message;
   }
   draft.Loaded = true;
 });

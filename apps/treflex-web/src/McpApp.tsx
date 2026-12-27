@@ -17,7 +17,7 @@ import {
   mcpAppFileName,
   type McpAppReference,
 } from "@t3tools/shared/mcpApp";
-import { type OpenGenerator, open, action } from "treflex";
+import { attempt, type OpenGenerator, open, action } from "treflex";
 import { useProvider, useDispatch, useEntity, useSelect, createProvider } from "treflex-solid";
 import {
   createEffect,
@@ -33,7 +33,7 @@ import Environment from "./Environment";
 import { pageTheme } from "./HtmlRender";
 import { Minimize2 } from "./icons";
 import { type IMcpAppRequest, mcpAppEffect, turnItemEffect } from "./Infrastructure/commandEffects";
-import { serverError } from "./Infrastructure/serverError";
+import { ServerError } from "./Infrastructure/serverError";
 import { randomId } from "./Infrastructure/randomId";
 import { EMPTY_MEDIA_URL, type IMediaUrl, loadMediaUrl } from "./markdownImage";
 import { attachMcpAppDocumentLink } from "./mcpAppDocumentLink";
@@ -91,25 +91,18 @@ const loadAppContext = action(function* loadAppContext(
   target: IAppTarget,
   tool: string,
 ): OpenGenerator {
-  try {
-    const item = yield* open(turnItemEffect(target));
-    if (item?.type === "dynamic_tool") {
-      draft.ToolCall = {
-        Arguments: item.input,
-        Result: (item.output as { result?: McpAppCallToolResult } | undefined)?.result,
-      };
-    }
-  } catch (error) {
-    serverError(error);
+  const [itemFailure, item] = yield* attempt(open(turnItemEffect(target)), ServerError);
+  if (!itemFailure && item?.type === "dynamic_tool") {
+    draft.ToolCall = {
+      Arguments: item.input,
+      Result: (item.output as { result?: McpAppCallToolResult } | undefined)?.result,
+    };
   }
-  try {
-    const info = (yield* open(
-      mcpAppEffect({ ...target, Request: { Kind: "toolInfo", Name: tool } }),
-    )) as { tool?: unknown } | null;
-    draft.ToolDefinition = info?.tool;
-  } catch (error) {
-    serverError(error);
-  }
+  const [infoFailure, info] = yield* attempt(
+    open(mcpAppEffect({ ...target, Request: { Kind: "toolInfo", Name: tool } })),
+    ServerError,
+  );
+  if (!infoFailure) draft.ToolDefinition = (info as { tool?: unknown } | null)?.tool;
 });
 
 type IAppAnswer = { Value: unknown } | { Error: string };
@@ -119,11 +112,11 @@ const askServer = action(function* askServer(
   target: IAppTarget,
   request: IMcpAppRequest,
 ): OpenGenerator<IAppAnswer> {
-  try {
-    return { Value: yield* open(mcpAppEffect({ ...target, Request: request })) };
-  } catch (error) {
-    return { Error: serverError(error).message };
-  }
+  const [failure, value] = yield* attempt(
+    open(mcpAppEffect({ ...target, Request: request })),
+    ServerError,
+  );
+  return failure ? { Error: failure.message } : { Value: value };
 });
 
 const fullscreenSupported =
