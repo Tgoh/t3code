@@ -82,16 +82,3 @@ export function stepPromptHistory(input: {
   const entry = entries[active + 1];
   return entry === undefined ? { Position: null, Prompt: "" } : recall(entry);
 }
-
-/** Whether the caret sits on the textarea's first line (backward) or last line (forward). */
-export function caretOnEdge(
-  text: string,
-  start: number,
-  end: number,
-  direction: "backward" | "forward",
-): boolean {
-  if (start !== end) return false;
-  return direction === "backward"
-    ? !text.slice(0, start).includes("\n")
-    : !text.slice(end).includes("\n");
-}

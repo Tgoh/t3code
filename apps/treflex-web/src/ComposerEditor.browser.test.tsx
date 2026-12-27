@@ -571,6 +571,22 @@ describe("layout", () => {
     expect(host.scrollTop).toBe(0);
   });
 
+  it("knows the first and last line as drawn, wrapped ones included", () => {
+    const wrapped = "alpha beta gamma delta epsilon zeta eta theta";
+    const { editor } = mount({ width: 120, value: wrapped });
+    const edges = () => [editor.caretOnEdge("start"), editor.caretOnEdge("end")];
+    editor.focusEnd();
+    expect(edges()).toEqual([false, true]);
+    editor.replace(wrapped, 0);
+    expect(edges()).toEqual([true, false]);
+    editor.replace(wrapped, 20);
+    expect(edges()).toEqual([false, false]);
+    editor.replace("one\ntwo", 2);
+    expect(edges()).toEqual([true, false]);
+    editor.replace("", 0);
+    expect(edges()).toEqual([true, true]);
+  });
+
   it("takes no focus while disabled", () => {
     const { editor, set, setDisabled } = mount();
     set(() => setDisabled(true));
