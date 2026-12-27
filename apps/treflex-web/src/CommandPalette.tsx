@@ -44,8 +44,17 @@ import { Highlighted } from "./Highlighted";
 import { shortcutContextForCommand, shortcutLabel } from "./keybindings";
 import { Folder, FolderGit2 } from "./icons";
 import { shownStatus, STATUS_LABEL, STATUS_TONE } from "./ThreadCard";
-import { modelDisplay } from "./ThreadSession";
-import { FolderOpen, FolderPlus, Link2, MessageSquare, PenLine, Search, SquarePen } from "./icons";
+import { modelDisplay, openSubagents } from "./ThreadSession";
+import {
+  Bot,
+  FolderOpen,
+  FolderPlus,
+  Link2,
+  MessageSquare,
+  PenLine,
+  Search,
+  SquarePen,
+} from "./icons";
 import type { IWireThreadShell } from "./Infrastructure/wire";
 import { openPullRequests } from "./LinkedPullRequests";
 import { openLinkDialog } from "./LinkPullRequestDialog";
@@ -64,7 +73,7 @@ import Shell, {
 import { rankMessages, threadSubject } from "./threadSearch";
 import { relativeTimeAgo } from "./timestamps";
 import { CommandDialog, CommandDialogPopup, CommandGroup, CommandList } from "./ui/Command";
-import { activeProjects, currentProjectId, newThread } from "./Environment";
+import { activeProjects, currentProjectId, newThread, subagentsHost } from "./Environment";
 import { projectSort } from "./Preferences";
 import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
@@ -90,6 +99,7 @@ const ICONS: Record<IPaletteIcon, () => JSX.Element> = {
   focus: () => <Search class={ITEM_ICON_CLASS} />,
   rename: () => <PenLine class={ITEM_ICON_CLASS} />,
   link: () => <Link2 class={ITEM_ICON_CLASS} />,
+  subagents: () => <Bot class={ITEM_ICON_CLASS} />,
 };
 
 const NEW_THREAD_IN = "action:new-thread-in";
@@ -101,6 +111,7 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
   const environmentActiveProjects = useSelect(activeProjects, environment);
   const environmentProjectSort = useSelect(projectSort, environment);
   const environmentCurrentProjectId = useSelect(currentProjectId, environment);
+  const environmentSubagentsHost = useSelect(subagentsHost, environment);
   const shell = useProvider(Shell);
   const shellState = useEntity(shell);
   const shellSidebarThreads = useSelect(sidebarThreads, shell);
@@ -272,6 +283,16 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
           Icon: "link",
         });
       }
+    }
+    const host = environmentSubagentsHost();
+    if (host !== null) {
+      run("action:open-thread-subagents", () => void dispatch(openSubagents, host));
+      items.push({
+        Value: "action:open-thread-subagents",
+        Title: "Show subagents",
+        SearchTerms: ["subagents", "agents", "lineage", "delegated", "children", "panel"],
+        Icon: "subagents",
+      });
     }
     run("action:search-threads", () => navigation.focusSearch());
     items.push({

@@ -2,6 +2,7 @@ import type { JSX } from "@solidjs/web";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 
 import {
+  Bot,
   FileDiff,
   Files,
   GitPullRequest,
@@ -37,6 +38,7 @@ export const SURFACE_ICONS: Record<ISurfaceKind, () => JSX.Element> = {
   pullRequest: () => <GitPullRequest />,
   pullRequests: () => <Link2 />,
   device: () => <Smartphone />,
+  subagents: () => <Bot />,
   sideChat: () => <MessagesSquare />,
 };
 

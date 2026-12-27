@@ -93,6 +93,7 @@ import {
   sendThreadCommand,
   stopThreadEffect,
   taskFolderEffect,
+  threadFamilyEffect,
   withCommandId,
 } from "./Infrastructure/commandEffects";
 import {
@@ -262,7 +263,7 @@ import { linkPullRequest, readyWorkspace, settleWorkspace } from "./newThreadWor
 import { type IModelStart, sendToModels } from "./SeveralModels";
 import { delay } from "./Infrastructure/delay";
 import type { IWireServerConfig } from "./Infrastructure/settings";
-import type { IShell } from "./Shell";
+import { type IShell, shellSynchronized } from "./Shell";
 import type { INotificationMode } from "./threadNotifications";
 import {
   isUnanswered,
@@ -3594,6 +3595,10 @@ function* readShown(draft: IThreadSession): ActionGenerator {
     if (shown.Panel.Stale) yield* readDiff(draft, shown.Panel);
     return;
   }
+  if (shown.Kind === "subagents") {
+    if (Right.Family?.Stale !== false) yield* handOff(loadFamily(draft));
+    return;
+  }
   if (shown.Kind === "files") shown.Cwd = (yield* select(searchRoot, draft)) ?? shown.Cwd;
   else if (shown.Panel.Stale) {
     shown.Panel.Stale = false;
@@ -3601,6 +3606,54 @@ function* readShown(draft: IThreadSession): ActionGenerator {
   }
   yield* settleTree(Right, draft.EnvironmentId);
 }
+
+// Follows familyQueryAtom in packages/client-runtime/src/state/threadFamilies.ts.
+/** Reads the thread's idle subagents, which the shell leaves out. The shell's catching up reads again. */
+const loadFamily = action(
+  function* loadFamily(draft: IThreadSession): OpenGenerator {
+    const { Right } = draft.Panels;
+    const replica = yield* getData(draft, "Replica");
+    Right.Family ??= { Read: "pending", Stale: true, Rows: null };
+    if (replica === undefined || !(yield* select(shellSynchronized, replica.Shell))) return;
+    Right.Family.Stale = false;
+    // A server without families sends every subagent in the shell.
+    if (replica.Config !== null && replica.Config.shellThreadFamilies !== true) {
+      Right.Family.Read = "settled";
+      return;
+    }
+    if (Right.Family.Read === "failed") Right.Family.Read = "pending";
+    const [failure, rows] = yield* attempt(
+      open(threadFamilyEffect({ EnvironmentId: draft.EnvironmentId, ThreadId: draft.ThreadId })),
+      ServerError,
+    );
+    Right.Family = {
+      Read: failure ? "failed" : "settled",
+      Stale: false,
+      Rows: failure ? (Right.Family?.Rows ?? null) : rows,
+    };
+  },
+  { whileRunning: "restart" },
+);
+
+export const retryFamily = action(function* retryFamily(draft: IThreadSession): ActionGenerator {
+  yield* handOff(loadFamily(draft));
+});
+
+/** The shell caught up, perhaps from a snapshot without the idle subagents it held. */
+export const followFamily = action(function* followFamily(draft: IThreadSession): ActionGenerator {
+  if (draft.Panels.Right.Family === null) return;
+  draft.Panels.Right.Family.Stale = true;
+  yield* readShown(draft);
+});
+
+export const openSubagents = action(function* openSubagents(
+  draft: IThreadSession,
+): ActionGenerator {
+  const { Right } = draft.Panels;
+  if (Right.Family?.Read === "failed") Right.Family.Stale = true;
+  openSurface(Right, { Kind: "subagents" });
+  yield* panelChanged(draft);
+});
 
 /** Follows what a tab's read found out: whether its path is a folder, which shows as one. */
 export const followFileKind = action(function* followFileKind(
@@ -4099,6 +4152,8 @@ function rememberedSurface(surface: ISurface): IRememberedSurface {
       const { Id, Panel } = surface;
       return { Kind: "terminal", Id, Layout: Panel.Layout, Launches: launchesOf(Panel) };
     }
+    case "subagents":
+      return { Kind: "subagents" };
     case "thread":
       return { Kind: "thread", ThreadId: surface.ThreadId };
     case "file": {
@@ -4157,7 +4212,12 @@ function* restoredSurface(
   draft: IThreadSession,
   surface: IRememberedSurface,
 ): ActionGenerator<ISurface> {
-  if (surface.Kind === "thread" || surface.Kind === "files" || surface.Kind === "pullRequests")
+  if (
+    surface.Kind === "thread" ||
+    surface.Kind === "files" ||
+    surface.Kind === "pullRequests" ||
+    surface.Kind === "subagents"
+  )
     return surface;
   if (surface.Kind === "file") {
     const { Source, RevealLine, Trail, Preview } = surface;

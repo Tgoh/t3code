@@ -635,6 +635,7 @@ describe("surface launcher shortcuts", () => {
     FilesAvailable: false,
     DiffAvailable: false,
     PullRequestsLinked: true,
+    SubagentsAvailable: false,
     SideChatAvailable: false,
   });
   const key = (value: string, extra: Partial<KeyboardEvent> = {}) => ({
