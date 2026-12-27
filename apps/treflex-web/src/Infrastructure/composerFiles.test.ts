@@ -1,18 +1,32 @@
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts";
 import type { ResourceContext } from "treflex";
-import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { composerFiles, type IComposerFilesView } from "./composerFiles";
 import type { IStoredAttachment } from "./draftMemory";
 
-const server = vi.hoisted(() => ({ connected: true, expired: false }));
+const server = vi.hoisted(() => ({
+  connected: true,
+  expired: false,
+  /** How many of the next requests find their upload gone. */
+  expiredNext: 0,
+}));
+const kept = vi.hoisted(() => new Map<string, File>());
+
+vi.mock("./voiceRecordings", () => ({
+  voiceRecordings: {
+    save: (file: File) => void kept.set(file.name, file),
+    read: async (file: { name: string }) => kept.get(file.name) ?? null,
+    forget: (name: string) => void kept.delete(name),
+  },
+}));
 
 vi.mock("./connection", async () => {
   const Exit = await import("effect/Exit");
   return {
     connectionRuntime: {
       runPromiseExit: async () =>
-        server.expired
+        server.expired || server.expiredNext-- > 0
           ? Exit.fail({ _tag: "AssetAttachmentNotFoundError", message: "gone" })
           : server.connected
             ? Exit.succeed({ attachmentId: "minted", relativeUrl: "/upload" })
@@ -220,6 +234,74 @@ describe("composerFiles", () => {
     onTestFinished(() => void (server.expired = false));
     const late = await files.methods.unstash(files.ctx, [storedFile("late", "d.txt")], 0);
     expect(late).toMatchObject({ Picked: [], Expired: ["d.txt"] });
+  });
+
+  describe("a recording made here", () => {
+    const NAME = "recording-1790000000000.wav";
+    const recording = new File([new Uint8Array(32_044)], NAME, { type: "audio/wav" });
+    const stored: IStoredAttachment = {
+      ...storedFile("voice", NAME),
+      MimeType: "audio/wav",
+      SizeBytes: recording.size,
+    };
+    beforeEach(() => {
+      vi.stubGlobal("XMLHttpRequest", AcceptingXhr);
+      kept.set(NAME, recording);
+      server.expiredNext = 0;
+      return () => {
+        kept.clear();
+        server.connected = true;
+      };
+    });
+
+    it("is kept when picked, and dropped when taken off", async () => {
+      kept.clear();
+      keep([]);
+      const files = openFiles();
+      const { Picked } = await files.supply([{ Kind: "file", File: recording, PastedText: false }]);
+      expect(kept.get(NAME)).toBe(recording);
+      await files.methods.forget(files.ctx, []);
+      expect(kept.has(NAME)).toBe(true);
+      await files.methods.remove(files.ctx, Picked[0]!.Id);
+      expect(kept.has(NAME)).toBe(false);
+    });
+
+    it("sends its stored upload, or uploads again once the server dropped it", async () => {
+      keep([stored]);
+      const files = openFiles();
+      expect((await files.methods.upload(files.ctx, "voice")).id).toBe(`uploaded-${NAME}`);
+      expect(files.value().Previews["voice"]).toBeDefined();
+      server.expiredNext = 1;
+      expect((await files.methods.upload(files.ctx, "voice")).id).toBe("minted");
+    });
+
+    it("is stored without an upload when the server can't be reached, and sent later", async () => {
+      keep([]);
+      server.connected = false;
+      const first = openFiles();
+      const { Picked } = await first.supply([{ Kind: "file", File: recording, PastedText: false }]);
+      const drafted = await first.methods.stored(first.ctx, [Picked[0]!.Id]);
+      expect(drafted).toMatchObject([{ Name: NAME }]);
+      expect(drafted[0]).not.toHaveProperty("AttachmentId");
+      server.connected = true;
+      keep(drafted);
+      const reopened = openFiles();
+      expect((await reopened.methods.upload(reopened.ctx, Picked[0]!.Id)).id).toBe("minted");
+    });
+
+    it("comes back from the stash after its upload expired, unless its bytes are gone", async () => {
+      keep([]);
+      server.expiredNext = 1;
+      const files = openFiles();
+      const back = await files.methods.unstash(files.ctx, [stored], 0);
+      expect(back).toMatchObject({ Picked: [{ Id: "voice" }], Expired: [] });
+      expect((await files.methods.upload(files.ctx, "voice")).id).toBe("minted");
+      kept.clear();
+      server.expiredNext = 1;
+      const other = openFiles();
+      const late = await other.methods.unstash(other.ctx, [stored], 0);
+      expect(late).toMatchObject({ Picked: [], Expired: [NAME] });
+    });
   });
 
   it("holds a question's file apart from the message's, until it's set aside for the message", async () => {

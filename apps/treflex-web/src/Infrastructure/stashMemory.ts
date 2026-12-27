@@ -55,7 +55,7 @@ export const takeFromStashEffect = defineEffect<ITakeFromStashEffect, IStashEntr
 
 const KEY = "treflex-web:stash";
 
-function readStash(): IStashEntry[] {
+export function readStash(): IStashEntry[] {
   try {
     const held: unknown = JSON.parse(localStorage.getItem(KEY) ?? "[]");
     return Array.isArray(held) ? (held as IStashEntry[]) : [];
