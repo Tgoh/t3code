@@ -5,7 +5,7 @@ import type { IPanelShortcuts } from "./Environment";
 import type { IOverlayStack } from "./overlays";
 import { commandScriptId } from "./projectScripts";
 import { DIFF_SURFACE } from "./RightPanel";
-import { addTerminal, cycleShell, endShell, toggleTerminal } from "./Terminal";
+import { addTerminal, cycleShell, toggleTerminal } from "./Terminal";
 import {
   closeSurfaces,
   hideRightPanel,
@@ -18,9 +18,10 @@ import {
 
 export const OPEN_SURFACE_MENU_EVENT = "treflex:open-surface-menu";
 export const CLOSE_SELECTED_TABS_EVENT = "treflex:close-selected-tabs";
+export const CLOSE_TERMINAL_EVENT = "treflex:close-terminal";
 
-/** Asks the tab strip on screen, which alone knows its menu and selection, and says whether it did. */
-const askTabs = (event: string): boolean =>
+/** Asks the tab strip or terminal on screen, which alone knows its menu, selection or dialog, and says whether it did. */
+const askScreen = (event: string): boolean =>
   !window.dispatchEvent(new CustomEvent(event, { cancelable: true }));
 
 /** A handler for plain keys while something on screen takes them, as the surface launcher does. */
@@ -112,9 +113,7 @@ export function runPanelShortcut(
       );
       return true;
     case "terminal.close":
-      if (panels.ActiveShellId === null) return false;
-      void dispatch(endShell, panels.ActiveShellId);
-      return true;
+      return panels.ActiveShellId !== null && askScreen(CLOSE_TERMINAL_EVENT);
     case "terminal.previous":
     case "terminal.next":
       if (panels.ActiveShellId === null) return false;
@@ -131,10 +130,10 @@ export function runPanelShortcut(
       void dispatch(toggleMaximized, session);
       return true;
     case "rightPanel.new":
-      return askTabs(OPEN_SURFACE_MENU_EVENT);
+      return askScreen(OPEN_SURFACE_MENU_EVENT);
     case "rightPanel.close":
       if (panels.ShownSurfaceId === null) return false;
-      if (!askTabs(CLOSE_SELECTED_TABS_EVENT))
+      if (!askScreen(CLOSE_SELECTED_TABS_EVENT))
         void dispatch(closeSurfaces, session, [panels.ShownSurfaceId]);
       return true;
     case "diff.toggle":
