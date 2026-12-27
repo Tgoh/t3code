@@ -48,6 +48,7 @@ import Shell, {
   subagentRequests,
   type IShell,
 } from "./Shell";
+import { restorableProjects } from "./sidebarLayout";
 import { SidebarFooter } from "./SidebarFooter";
 import { StageArt } from "./StageArt";
 import {
@@ -252,9 +253,7 @@ const SidebarBody = () => {
   const [second, setSecond] = createSignal(Date.now());
   const hiddenProjects = createMemo(() => new Set(preferences().HiddenProjects));
   const hiddenList = () =>
-    Object.values(shellState().Projects)
-      .filter((project) => hiddenProjects().has(project.id))
-      .sort((left, right) => left.title.localeCompare(right.title));
+    restorableProjects(shellState().Projects, hiddenProjects(), shellSidebarThreads());
   const [moreMenu, setMoreMenu] = createSignal<HTMLElement | null>(null);
   const projects = () =>
     environmentActiveProjects().filter((project) => !hiddenProjects().has(project.id));
