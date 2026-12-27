@@ -16,6 +16,7 @@ import { inEnvironment } from "./commandsImpl";
 import { isServerError, thrownOf } from "./serverError";
 import {
   filesystem,
+  git,
   type IFolder,
   runCommand,
   runTracked,
@@ -29,7 +30,9 @@ import {
   approveLayoutEffect,
   branchChangesEffect,
   branchDiffEffect,
+  checkoutPullRequestEffect,
   gitActionEffect,
+  holdsBranchEffect,
   initGitEffect,
   listBranchesEffect,
   openWithEditorEffect,
@@ -38,8 +41,10 @@ import {
   publishRepositoryEffect,
   pullEffect,
   refreshVcsStatusEffect,
+  resolvePullRequestEffect,
   runScriptEffect,
   switchBranchEffect,
+  tracksGitEffect,
   unapprovedLayoutEffect,
 } from "./sourceControlEffects";
 
@@ -71,15 +76,77 @@ export const listBranchesImpl = implementation(listBranchesEffect, async (input)
       cwd: input.Cwd,
       limit: BRANCH_LIMIT,
       ...(query === "" ? {} : { query: query.slice(0, 256) }),
+      ...(input.Cursor === undefined ? {} : { cursor: input.Cursor }),
+      ...(input.Refresh === undefined ? {} : { refresh: input.Refresh }),
     },
   });
-  return result.refs.map((ref) => ({
-    Name: ref.name,
-    IsRemote: ref.isRemote === true,
-    Current: ref.current,
-    IsDefault: ref.isDefault,
-    WorktreePath: ref.worktreePath,
-  }));
+  return {
+    Refs: result.refs.map((ref) => ({
+      Name: ref.name,
+      IsRemote: ref.isRemote === true,
+      Current: ref.current,
+      IsDefault: ref.isDefault,
+      WorktreePath: ref.worktreePath,
+    })),
+    NextCursor: result.nextCursor,
+    Total: result.totalCount,
+  };
+});
+
+// Follows resolveConfirmedSelectedRef in apps/web/src/components/BranchToolbar.logic.ts.
+export const holdsBranchImpl = implementation(holdsBranchEffect, async (input) => {
+  const { refs } = await runCommand(vcs.readRefs, {
+    environmentId: EnvironmentId.make(input.EnvironmentId),
+    input: { cwd: input.Cwd, query: input.RefName, refKind: "local", limit: 1 },
+  });
+  return refs.some(
+    (ref) =>
+      ref.name === input.RefName &&
+      ref.isRemote !== true &&
+      (ref.current || ref.worktreePath === input.Cwd),
+  );
+});
+
+export const tracksGitImpl = implementation(tracksGitEffect, async (input) => {
+  const { folders } = await inEnvironment(
+    input.EnvironmentId,
+    request(WS_METHODS.workspaceListFolders, { projectId: ProjectId.make(input.ProjectId) }),
+  );
+  return folders.some((folder) => folder.state === "git");
+});
+
+export const resolvePullRequestImpl = implementation(resolvePullRequestEffect, async (input) => {
+  const { pullRequest } = await inEnvironment(
+    input.EnvironmentId,
+    request(WS_METHODS.gitResolvePullRequest, { cwd: input.Cwd, reference: input.Reference }),
+  );
+  return {
+    Number: pullRequest.number,
+    Title: pullRequest.title,
+    Url: pullRequest.url,
+    BaseBranch: pullRequest.baseBranch,
+    HeadBranch: pullRequest.headBranch,
+    State: pullRequest.state,
+  };
+});
+
+export const checkoutPullRequestImpl = implementation(checkoutPullRequestEffect, async (input) => {
+  const prepared = await runCommand(git.preparePullRequestThread, {
+    environmentId: EnvironmentId.make(input.EnvironmentId),
+    input: {
+      cwd: input.Cwd,
+      reference: input.Reference,
+      ...(input.WorktreeFor === null
+        ? { mode: "local" as const }
+        : { mode: "worktree" as const, threadId: ThreadId.make(input.WorktreeFor) }),
+    },
+  });
+  return {
+    Url: prepared.pullRequest.url,
+    Branch: prepared.branch,
+    WorktreePath: prepared.worktreePath,
+    IsOnHead: prepared.isOnPullRequestHead,
+  };
 });
 
 export const switchBranchImpl = implementation(switchBranchEffect, async (input) => {
@@ -296,6 +363,10 @@ export const sourceControlImplementations = [
   openWithEditorImpl,
   refreshVcsStatusImpl,
   listBranchesImpl,
+  holdsBranchImpl,
+  tracksGitImpl,
+  resolvePullRequestImpl,
+  checkoutPullRequestImpl,
   switchBranchImpl,
   gitActionImpl,
   pullImpl,

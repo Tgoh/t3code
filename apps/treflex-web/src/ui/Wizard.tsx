@@ -215,7 +215,7 @@ export function WizardPanel(props: {
       data-slot="dialog-panel"
       class="flex min-h-0 min-w-0 flex-col bg-background/80 ring-1 ring-black/5 dark:bg-white/2 dark:ring-white/5"
     >
-      <ScrollArea>
+      <ScrollArea overlayScrollbars>
         <div class={`px-6 py-5 ${props.class ?? ""}`}>
           <AnimatedHeight holdHeight={props.holdHeight === true}>{props.children}</AnimatedHeight>
         </div>

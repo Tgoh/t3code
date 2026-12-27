@@ -91,6 +91,7 @@ import {
   getDefaultDraftWorkspace,
   type IDraftWorkspace,
   type INewWorktree,
+  pullRequestToLink,
 } from "./draftWorkspace";
 import { type IFilePanel, type IFileSource, loadFile } from "./FilePanel";
 import { isWorkspaceMediaPath, panelFilePath, previewPath } from "./filePreview";
@@ -127,8 +128,10 @@ import {
   type IInstanceBadge,
   keepingModel,
   modelChangeBlock,
+  modelTraits,
   pickedSelection,
   providerOf,
+  withSteppedEffort,
 } from "./modelOptions";
 import { compactBeforeSendTokens } from "./compaction";
 import type { IWireTurnItem } from "./Infrastructure/wire";
@@ -143,6 +146,7 @@ import {
   latestDiffTurn,
   newestRun,
   pendingApprovalIds,
+  queuedRunIds,
   runMessage,
   threadSynchronized,
   timelineItem,
@@ -202,7 +206,7 @@ import {
 } from "./RuntimeRequest";
 import { minute } from "./Infrastructure/clock";
 import { draftModel, projectRuntimeMode } from "./newThreadDefaults";
-import { readyWorkspace, settleWorkspace } from "./newThreadWorkspace";
+import { linkPullRequest, readyWorkspace, settleWorkspace } from "./newThreadWorkspace";
 import { delay } from "./Infrastructure/delay";
 import type { IWireServerConfig } from "./Infrastructure/settings";
 import type { IShell } from "./Shell";
@@ -578,6 +582,26 @@ export function* canSteer(draft: IThreadSession): SelectorGenerator<boolean> {
   );
 }
 
+export interface IQueueShortcuts {
+  /** The message Send now takes, still first while it's blocked or being edited. */
+  Next: string | null;
+  /** The message Edit takes, or null while it can't be edited. */
+  Editable: string | null;
+}
+
+// Follows steerNext and editLatest in apps/web/src/components/chat/QueuedRunsControl.tsx.
+export function* queueShortcuts(draft: IThreadSession): SelectorGenerator<IQueueShortcuts> {
+  const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
+  const ids = open?.Thread == null ? [] : yield* queuedRunIds(open);
+  const last = ids.at(-1);
+  const editable =
+    last !== undefined &&
+    runMessage(open!, last)?.context?.guest === undefined &&
+    Object.keys(draft.QueuedEdits).length === 0 &&
+    !(yield* inFlight(queueAction, draft));
+  return { Next: ids[0] ?? null, Editable: editable ? last : null };
+}
+
 function* steerOperation(
   draft: IThreadSession,
   runId: string,
@@ -874,6 +898,7 @@ export function* storeDraft(draft: IThreadSession): ActionGenerator {
                   FromOrigin: workspace.FromOrigin,
                   Branch: workspace.Branch,
                   WorktreePath: workspace.WorktreePath,
+                  PullRequest: workspace.PullRequest,
                 },
               }),
           ...(editing ? { QueuedEdits: draft.QueuedEdits } : {}),
@@ -1077,6 +1102,17 @@ export const setModelSelection = action(
   { whileRunning: "restart" },
 );
 
+export const stepEffort = action(
+  function* stepEffort(draft: IThreadSession, direction: 1 | -1): OpenGenerator {
+    const model = yield* select(effectiveModel, draft);
+    if (model === null) return;
+    const traits = modelTraits(yield* select(effectiveProvider, draft), model);
+    const stepped = withSteppedEffort(traits, model, direction);
+    if (stepped !== null) yield* saveModelSelection(draft, stepped);
+  },
+  { whileRunning: "restart" },
+);
+
 /** A model chosen from the list: re-picking keeps its options, another starts from remembered ones. */
 export const chooseModel = action(function* chooseModel(
   draft: IThreadSession,
@@ -1203,6 +1239,8 @@ export function* clearSent(
 
 /** Turns a new thread's draft into the thread its send started. */
 function* becomeThread(draft: IThreadSession): ActionGenerator {
+  const pullRequest = pullRequestToLink(draft.Workspace);
+  if (pullRequest !== null) yield* handOff(linkPullRequest(draft, pullRequest));
   draft.NewThreadProjectId = null;
   draft.Workspace = null;
   const shell = (yield* getData(draft, "Replica"))?.Shell;

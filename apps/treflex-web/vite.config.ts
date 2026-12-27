@@ -25,6 +25,19 @@ const nodeEntityDecoder = ["remark-parse", "mdast-util-from-markdown"]
   )
   .resolve("decode-named-character-reference");
 
+/**
+ * A cache for this run alone. Vite doesn't rescan a kept one when an import is added, so it reloads
+ * mid-test and fails; with `optimizeDeps.force`, a run deletes the cache another is using.
+ */
+function browserTestCache(): string {
+  const dir = NodePath.resolve(
+    import.meta.dirname,
+    `node_modules/.vite/browser-test-${process.pid}-${Date.now()}`,
+  );
+  process.once("exit", () => NodeFS.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
+  return dir;
+}
+
 /** Writes dist/sw.js from src/sw.ts, with the build's file list and the shell to precache. */
 function serviceWorker(): Plugin {
   return {
@@ -107,6 +120,9 @@ export default defineConfig(({ mode }) => ({
             },
             {
               extends: true,
+              // Vitest's browser server inherits `server`, so two test runs would want one port.
+              server: { strictPort: false },
+              cacheDir: browserTestCache(),
               test: {
                 name: "browser",
                 include: ["src/**/*.browser.test.tsx"],

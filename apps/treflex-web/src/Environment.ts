@@ -1558,9 +1558,9 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     if (session !== undefined && session.Workspace !== null)
       yield* handOff(readHead(session, IsRepo, RefName));
   },
-  *"Draft/BranchMoved"(draft, { ThreadId, Branch }) {
+  *"Draft/BranchMoved"(draft, { ThreadId, Branch, WorktreePath }) {
     const session = draft.Local.ThreadSessions[ThreadId];
-    if (session !== undefined) yield* handOff(moveDraftBranch(session, Branch));
+    if (session !== undefined) yield* handOff(moveDraftBranch(session, Branch, WorktreePath));
   },
   *"Details/Pinned"(draft, { Open }) {
     yield* setPreferences(draft, { DetailsOpen: Open });

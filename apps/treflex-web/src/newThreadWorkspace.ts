@@ -1,5 +1,7 @@
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
-import { T3_PROJECT_FILE_NAME } from "@t3tools/contracts";
+import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { planThreadPullRequestMutation } from "@t3tools/client-runtime/thread-pull-request-compatibility";
+import { T3_PROJECT_FILE_NAME, type ThreadId } from "@t3tools/contracts";
 import {
   action,
   type ActionGenerator,
@@ -21,6 +23,7 @@ import { checkout } from "./checkout";
 import {
   defaultBase,
   fileModeOf,
+  type IBaseRef,
   type IEnvMode,
   type INewWorktree,
   type IPreviousWorktree,
@@ -31,16 +34,21 @@ import {
   planWorktree,
   previousWorktree,
   resolveWorkspace,
+  tracksFolders,
 } from "./draftWorkspace";
-import { readProjectFileEffect } from "./Infrastructure/commandEffects";
+import { readProjectFileEffect, sendThreadCommand } from "./Infrastructure/commandEffects";
 import { ServerError } from "./Infrastructure/serverError";
 import {
   approveLayoutEffect,
+  checkoutPullRequestEffect,
   type ILayoutCommand,
   listBranchesEffect,
+  tracksGitEffect,
   unapprovedLayoutEffect,
 } from "./Infrastructure/sourceControlEffects";
+import { toast } from "./Infrastructure/toasts";
 import { newestRun } from "./OpenThread";
+import { refreshStatus } from "./ThreadDetails";
 import { followCheckout, type IThreadSession, send, storeDraft } from "./ThreadSession";
 
 function* workspaceContext(draft: IThreadSession): SelectorGenerator<IWorkspaceContext> {
@@ -105,6 +113,20 @@ function* readFileMode(draft: IThreadSession): OpenGenerator {
     read.Kind === "text" && !read.Truncated ? fileModeOf(read.Contents) : "none";
 }
 
+/** Reads whether a plain project folder tracks a repository a new worktree could hold. */
+function* readTracksGit(draft: IThreadSession): OpenGenerator {
+  const held = draft.Workspace;
+  const projectId = draft.NewThreadProjectId;
+  if (held === null || projectId === null || held.Head?.IsRepo !== false) return;
+  if (held.TracksGit === true || !tracksFolders(yield* select(workspaceContext, draft))) return;
+  const [failure, tracksGit] = yield* attempt(
+    open(tracksGitEffect({ EnvironmentId: draft.EnvironmentId, ProjectId: projectId })),
+    ServerError,
+  );
+  if (failure || draft.Workspace === null) return;
+  draft.Workspace.TracksGit = tracksGit;
+}
+
 function* followBranch(draft: IThreadSession): ActionGenerator {
   const held = draft.Workspace;
   const shown = yield* select(draftWorkspace, draft);
@@ -128,13 +150,30 @@ function* seedBase(draft: IThreadSession): OpenGenerator {
   };
   const cwd = (yield* select(checkout, draft))?.Cwd;
   if (cwd === undefined || !(yield* wanted())) return;
-  const [failure, refs] = yield* attempt(
+  const [failure, page] = yield* attempt(
     open(listBranchesEffect({ EnvironmentId: draft.EnvironmentId, Cwd: cwd, Query: "" })),
     ServerError,
   );
   if (failure || !(yield* wanted())) return;
-  draft.Workspace!.Branch = defaultBase(refs);
+  const base = defaultBase(page.Refs);
+  draft.Workspace!.Branch = base?.Name ?? null;
+  draft.Workspace!.BaseRef = base === null ? null : { Name: base.Name, IsRemote: base.IsRemote };
   yield* storeDraft(draft);
+}
+
+/** Learns whether a restored base is a remote's, which the branch row's label depends on. */
+function* describeBase(draft: IThreadSession): OpenGenerator {
+  const shown = yield* select(draftWorkspace, draft);
+  const cwd = (yield* select(checkout, draft))?.Cwd;
+  const branch = shown?.SelectsBase === true && shown.FromOrigin ? shown.Branch : null;
+  if (branch === null || cwd === undefined || draft.Workspace?.BaseRef?.Name === branch) return;
+  const [failure, page] = yield* attempt(
+    open(listBranchesEffect({ EnvironmentId: draft.EnvironmentId, Cwd: cwd, Query: branch })),
+    ServerError,
+  );
+  if (failure || draft.Workspace === null) return;
+  const listed = page.Refs.find((ref) => ref.Name === branch);
+  draft.Workspace.BaseRef = { Name: branch, IsRemote: listed?.IsRemote ?? null };
 }
 
 /**
@@ -143,9 +182,11 @@ function* seedBase(draft: IThreadSession): OpenGenerator {
  */
 export const settleWorkspace = action(
   function* settleWorkspace(draft: IThreadSession): OpenGenerator {
+    yield* readTracksGit(draft);
     yield* readFileMode(draft);
     yield* followBranch(draft);
     yield* seedBase(draft);
+    yield* describeBase(draft);
   },
   { whileRunning: "restart" },
 );
@@ -200,21 +241,123 @@ export const chooseWorktree = action(function* chooseWorktree(
 /** Picks the branch a new worktree starts from. */
 export const chooseBase = action(function* chooseBase(
   draft: IThreadSession,
-  branch: string,
+  base: IBaseRef,
 ): ActionGenerator {
   if (!(yield* changeable(draft))) return;
-  draft.Workspace!.Branch = branch;
+  draft.Workspace!.Branch = base.Name;
+  draft.Workspace!.BaseRef = { Name: base.Name, IsRemote: base.IsRemote };
   yield* storeDraft(draft);
 });
 
-/** Records the branch a checkout or git action left the draft's folder on. */
+/** Whether a new worktree starts from the remote's copy of its base. */
+export const chooseFromOrigin = action(function* chooseFromOrigin(
+  draft: IThreadSession,
+  fromOrigin: boolean,
+): ActionGenerator {
+  if (!(yield* changeable(draft))) return;
+  draft.Workspace!.FromOrigin = fromOrigin;
+  yield* storeDraft(draft);
+  yield* handOff(settleWorkspace(draft));
+});
+
+/**
+ * Records the branch a checkout or git action left the draft's folder on, and with `worktreePath`
+ * moves the draft to the folder that has it, null being the project's own.
+ */
 export const moveDraftBranch = action(function* moveDraftBranch(
   draft: IThreadSession,
   branch: string,
+  worktreePath?: string | null,
 ): ActionGenerator {
-  if (draft.Workspace === null) return;
-  draft.Workspace.Branch = branch;
-  yield* storeDraft(draft);
+  const held = draft.Workspace;
+  if (held === null) return;
+  if (worktreePath === undefined) {
+    held.Branch = branch;
+    yield* storeDraft(draft);
+    return;
+  }
+  if (!(yield* changeable(draft))) return;
+  held.Branch = branch;
+  held.Mode = worktreePath === null ? "local" : "worktree";
+  held.WorktreePath = worktreePath;
+  yield* workspaceChanged(draft);
+});
+
+/**
+ * Checks a pull request out for a new thread, into a worktree of its own or the project's folder,
+ * and answers why it failed. Follows usePullRequestDraftThread in apps/web/src/components/chat.
+ */
+export const checkoutPullRequest = action(
+  function* checkoutPullRequest(
+    draft: IThreadSession,
+    reference: string,
+    mode: IEnvMode,
+    term: string,
+  ): OpenGenerator<string | null> {
+    const cwd = (yield* select(checkout, draft))?.Cwd;
+    if (cwd === undefined || !(yield* changeable(draft))) return null;
+    const [failure, prepared] = yield* attempt(
+      open(
+        checkoutPullRequestEffect({
+          EnvironmentId: draft.EnvironmentId,
+          Cwd: cwd,
+          Reference: reference,
+          WorktreeFor: mode === "worktree" ? draft.ThreadId : null,
+        }),
+      ),
+      ServerError,
+    );
+    if (failure) return failure.message;
+    if (!(yield* changeable(draft))) return null;
+    const held = draft.Workspace!;
+    held.Mode = prepared.WorktreePath === null ? "local" : "worktree";
+    held.WorktreePath = prepared.WorktreePath;
+    held.Branch = prepared.Branch;
+    held.PullRequest = { Url: prepared.Url, Branch: prepared.Branch };
+    // Git status still reports the branch from before the checkout, which the draft would follow.
+    held.Head = { IsRepo: true, RefName: prepared.Branch };
+    yield* workspaceChanged(draft);
+    if (draft.Details !== null) yield* handOff(refreshStatus(draft.Details));
+    if (!prepared.IsOnHead) {
+      yield* toast({
+        Kind: "warning",
+        Title: "Checked out, but not confirmed on the latest commit",
+        Description: `This checkout could not be confirmed at the ${term}'s latest commit, so its code may differ. Local commits or uncommitted work keep a checkout where it is.`,
+      });
+    }
+    return null;
+  },
+  { whileRunning: "ignore" },
+);
+
+/** Links the pull request a new thread was checked out from, once the server has the thread. */
+export const linkPullRequest = action(function* linkPullRequest(
+  draft: IThreadSession,
+  url: string,
+): OpenGenerator {
+  const link = sourceControlClients.parseChangeRequestUrl(url)?.link;
+  if (link === undefined) return;
+  const plan = planThreadPullRequestMutation({
+    capabilities: (yield* getData(draft, "Replica"))?.Config?.environment.capabilities,
+    threadId: draft.ThreadId as ThreadId,
+    reference: { ...link, url },
+    linked: true,
+  });
+  if (plan?.type !== "thread.pull-request.link") return;
+  const { host, repository, number } = plan.input;
+  // The thread has started by now, so a link that fails goes unreported, as in stock.
+  void (yield* attempt(
+    open(
+      sendThreadCommand(draft.EnvironmentId, draft.ThreadId, {
+        Kind: "linkPullRequest",
+        Host: host,
+        Repository: repository,
+        Number: number,
+        Url: url,
+      }),
+    ),
+    ServerError,
+  ));
 });
 
 export interface ILayoutApproval {
@@ -279,6 +422,7 @@ export function* readyWorkspace(
   draft: IThreadSession,
   projectId: string,
 ): OpenGenerator<IReadyWorkspace> {
+  if (draft.Workspace?.TracksGit === null) yield* readTracksGit(draft);
   yield* readFileMode(draft);
   yield* followBranch(draft);
   yield* seedBase(draft);

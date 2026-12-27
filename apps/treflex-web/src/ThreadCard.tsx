@@ -741,10 +741,10 @@ export function ThreadCard(props: {
                   <AlarmClockOff />
                 </button>
               </Match>
-              <Match when={selected() || props.search === undefined}>
+              <Match when={selected()}>
                 <button
                   type="button"
-                  class={selected() ? CARD_ACTION : `${CARD_ACTION} [@media(hover:none)]:hidden`}
+                  class={CARD_ACTION}
                   aria-label="Settle thread"
                   data-tip="Settle thread"
                   onPointerDown={(event) => props.onSweepStart?.(event, "settle")}
@@ -856,7 +856,6 @@ export function ThreadMenu(props: {
 }) {
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
-  const environmentState = useEntity(environment);
   const environmentMinute = useSelect(minute, environment);
   const environmentConfirmThreadUnpin = useSelect(confirmThreadUnpin, environment);
   const environmentConfirmThreadArchive = useSelect(confirmThreadArchive, environment);
@@ -898,20 +897,20 @@ export function ThreadMenu(props: {
       <Show when={canSnoozeNow() || snoozed()}>
         <MenuSeparator />
       </Show>
-      <Switch>
-        <Match when={settled()}>
-          <MenuItem onClick={() => run({ Kind: "unsettle" })}>
-            <Undo2 />
-            Un-settle
-          </MenuItem>
-        </Match>
-        <Match when={environmentState().Local.SelectedThreadId === props.thread.id}>
+      <Show
+        when={settled()}
+        fallback={
           <MenuItem onClick={() => dispatch(settleThread, environment, props.thread.id)}>
             <Check />
             Settle
           </MenuItem>
-        </Match>
-      </Switch>
+        }
+      >
+        <MenuItem onClick={() => run({ Kind: "unsettle" })}>
+          <Undo2 />
+          Un-settle
+        </MenuItem>
+      </Show>
       <Show
         when={pinned()}
         fallback={

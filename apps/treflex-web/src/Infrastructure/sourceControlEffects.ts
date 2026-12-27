@@ -34,9 +34,75 @@ export interface IBranchRef {
 interface IListBranchesEffect extends IInCheckout {
   $Type: "listBranches";
   Query: string;
+  /** Where the next page starts, as the last one gave it. */
+  Cursor?: number;
+  /** Reads the refs again, past the server's snapshot. */
+  Refresh?: true;
 }
 
-export const listBranchesEffect = defineEffect<IListBranchesEffect, IBranchRef[]>("listBranches");
+export interface IBranchPage {
+  Refs: IBranchRef[];
+  NextCursor: number | null;
+  Total: number;
+}
+
+export const listBranchesEffect = defineEffect<IListBranchesEffect, IBranchPage>("listBranches");
+
+interface ITracksGitEffect extends Effect {
+  $Type: "tracksGit";
+  EnvironmentId: string;
+  ProjectId: string;
+}
+
+/** Whether any folder the project covers is a Git repository now. */
+export const tracksGitEffect = defineEffect<ITracksGitEffect, boolean>("tracksGit");
+
+interface IHoldsBranchEffect extends IInCheckout {
+  $Type: "holdsBranch";
+  RefName: string;
+}
+
+/** Whether the worktree at `Cwd` still has the branch checked out. */
+export const holdsBranchEffect = defineEffect<IHoldsBranchEffect, boolean>("holdsBranch");
+
+export interface IResolvedPullRequest {
+  Number: number;
+  Title: string;
+  Url: string;
+  BaseBranch: string;
+  HeadBranch: string;
+  State: "open" | "closed" | "merged";
+}
+
+interface IResolvePullRequestEffect extends IInCheckout {
+  $Type: "resolvePullRequest";
+  Reference: string;
+}
+
+export const resolvePullRequestEffect = defineEffect<
+  IResolvePullRequestEffect,
+  IResolvedPullRequest
+>("resolvePullRequest");
+
+interface ICheckoutPullRequestEffect extends IInCheckout {
+  $Type: "checkoutPullRequest";
+  Reference: string;
+  /** The thread the new worktree is for, or null to check out in the project's own folder. */
+  WorktreeFor: string | null;
+}
+
+export interface ICheckedOutPullRequest {
+  Url: string;
+  Branch: string;
+  WorktreePath: string | null;
+  /** False when local commits or edits kept the checkout off the pull request's latest commit. */
+  IsOnHead: boolean;
+}
+
+export const checkoutPullRequestEffect = defineEffect<
+  ICheckoutPullRequestEffect,
+  ICheckedOutPullRequest
+>("checkoutPullRequest");
 
 interface ISwitchBranchEffect extends IInCheckout {
   $Type: "switchBranch";

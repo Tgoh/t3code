@@ -7,7 +7,7 @@ Everything in the pipeline for the treflex client, in the order to do it. Within
 Nothing hand-rolled that stock already has. Before parity and the missing features, so new work uses the shared components.
 
 - **Shared components, the gaps left.** Stock's tokens and `components/ui` are ported (see the README's "Components copied from stock"). What remains:
-  - Stock's overlay scrollbars, which need JavaScript scrollbars; treflex keeps native ones.
+  - Stock's overlay scrollbars (`ScrollArea`'s `overlayScrollbars`) where the code belongs to other work: the composer's banners, the thread details card, the subagents panel, the Git actions dialog's file list, the pull request checks popover, project content search, and rendered Markdown in the file preview (`FilePreviewPanel.tsx`). Stock's virtualized lists keep native scrollbars, and its right panel tabs and file breadcrumbs hide theirs.
   - Press-and-drag to pick a menu item, and Select's popup growing as it scrolls in aligned mode.
   - `MiddleTruncate`, for branch and path names.
   - The timeline sender label, which stock replaces with an "Open thread" button in the message actions, and the sidebar's "Show more", which stock draws as a full row with a chevron.
@@ -78,13 +78,13 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
     - the side chat header's "Add to chat" and Delete;
     - the read-only bar's live status line (stock's `formatProviderSubagentStatus`), and the pane's "Subagent of" and "Context from" dividers;
     - forgetting the session of a side chat that was deleted unused, which stays until reload.
-- **Composer.** Chips in place of markdown links, keyboard shortcuts, the stash and multi-model send. See "Composer: no stash…".
-- **Thread details and git.** The rest of the branch picker: paging, worktree moves, pull request checkout and "Start from remote". See "Thread details, branches".
+- **Composer.** Escape to stop, the Enter variants that start or move to another thread, the stash and multi-model send. See "Composer: no stash…".
+- **Workspace and branch pickers under the message box,** placed and labelled as stock's, on new threads, and on started ones with stock's `persistComposerContextStrip` setting. See "Permissions: no overflow menu…".
 - **What's left of the right panel's tabs.** Preview file tabs, shown in italics and replaced by the next file, reopening a closed tab, and the setting that shares one panel width between threads. See "Right panel".
 - **Diff panel.** The Commits submenu, the base ref picker, the file tree, hide test files and lazy loading of large Git diffs. See the "Diff panel" entries.
 - **Terminal.** The thread's other server terminals as tabs, from the terminal metadata stream, and stock's script reuse of an idle shell. See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
 - **Right panel surfaces.** The rest of Files, then Pull request and Browser, which the launcher lists but disables (Tam left the order open, 2026-11-23). Keep right-panel changes from the diff panel and these from running at once.
-  - What's left of Files: the folder browser (`FileBrowserPanel`, `FileExplorerPane`, the breadcrumbs' folder menus), which the launcher's Files entry opens, then the header's editor picker, editing and saving, the large-text viewer, and the PDF, Office, font, notebook, Mermaid, HTML and delimited-table previews. The HTML preview keeps its scroll across chat switches, as stock's `FileDocument` does with `savedScrolls` (`apps/web/src/components/files/BrowserDocumentFrame.tsx`). See "Files preview".
+  - What's left of Files: preview tabs, with reopening a closed tab and the shared panel width setting, then editing and saving, the large-text viewer, and the PDF, Office, font, notebook, Mermaid, HTML and delimited-table previews. The HTML preview keeps its scroll across chat switches, as stock's `FileDocument` does with `savedScrolls` (`apps/web/src/components/files/BrowserDocumentFrame.tsx`). See "Files preview".
 - **Settings pages.** Build the pages greyed out in the nav, starting with Labs, Worktrees and Source control (Tam left the order open, 2026-11-23).
 
 ## 4. Performance

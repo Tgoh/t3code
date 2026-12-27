@@ -45,6 +45,17 @@ export function rankComposerModelMentions<T>(
   return [];
 }
 
+/** The model's name without the sub-provider it can start with, which clients show beside it. */
+export function modelNameWithoutSubProvider(
+  name: string,
+  subProvider: string | null | undefined,
+): string {
+  const qualifier = subProvider?.trim();
+  if (!qualifier) return name;
+  const pattern = new RegExp(`^${escapeRegExp(qualifier)}(?:\\s*[.:/-]\\s*|\\s+)`, "iu");
+  return name.replace(pattern, "").trim() || name;
+}
+
 /** Prompt text naming a provider instance and model for the agent. No `@`, which the editor would turn into a file chip. */
 export function formatComposerModelMention(instanceId: string, model: string): string {
   return `model:${instanceId}/${model}`;

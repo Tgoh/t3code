@@ -439,7 +439,7 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
           escapeLabel={submenu() === null ? "Close" : "Back"}
         >
           <Show when={rows().length > 0} fallback={<PaletteEmptyState message={emptyMessage()} />}>
-            <CommandList id={listId} ref={setList}>
+            <CommandList id={listId} ref={setList} nativeScrollbars>
               <For each={groups()}>
                 {(group) => (
                   <CommandGroup label={group.Label}>

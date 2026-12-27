@@ -14,7 +14,7 @@ export interface IStoredDraft {
   SeededModel?: IWireModelSelection;
   RuntimeMode: IWireRuntimeMode | null;
   /** Where a new thread will run. */
-  Workspace?: Omit<IDraftWorkspace, "Head" | "FileMode">;
+  Workspace?: Omit<IDraftWorkspace, "Head" | "FileMode" | "TracksGit" | "BaseRef">;
   QueuedEdits?: Record<string, IQueuedEdit>;
   UnansweredSend?: IHeldSend;
 }

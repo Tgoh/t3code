@@ -45,9 +45,10 @@ import {
 } from "./fileLinks";
 import { copyText } from "./clipboard";
 import { openContextMenuFromKeyboard } from "./contextMenuKey";
+import { MentionText, useOpenInPanel } from "./ContextChip";
 import { CopyButton } from "./CopyButton";
 import { openInEditorLabel, revealLabel } from "./editors";
-import { RawHtml, TableCopyMenu } from "./TableCopy";
+import { RawHtml, TableCopyMenu, TableScroller } from "./TableCopy";
 import Environment from "./Environment";
 import { MessagesSquare, RotateCw, TriangleAlert, WrapText } from "./icons";
 import { ImageDialog, MEDIA_DIALOG_FIT, MediaDialog } from "./ImageDialog";
@@ -72,13 +73,11 @@ import {
 import { assistantHtml, blockTokens, containsHtml, createMarkdownLexer } from "./markdownTokens";
 import OpenThread from "./OpenThread";
 import { EXTERNAL_LINK, sanitizeHtml, THREAD_LINK, THREAD_LINK_UNAVAILABLE } from "./sanitize";
-import ThreadSession, { codeWrapped, openFile, toggleCodeWrap } from "./ThreadSession";
-import { openLinkedFile } from "./Files";
+import ThreadSession, { codeWrapped, toggleCodeWrap } from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { Caught } from "./ui/Caught";
 import { MenuItem, MenuItemLabel, MenuPopup } from "./ui/Menu";
 import { Presence } from "./ui/Presence";
-import { ScrollArea } from "./ui/ScrollArea";
 import { Spinner } from "./ui/Spinner";
 import { stackedThreadToast, toastManager } from "./ui/toastStore";
 import {
@@ -149,6 +148,8 @@ interface IFileLinks {
   host: () => IFileLinkHost;
   // Text inside a link already belongs to it, so its paths don't become chips.
   inLink: boolean;
+  /** Skills and models named in the text become chips. */
+  mentions: boolean;
 }
 
 const FileLinkContext = createContext<IFileLinks>({
@@ -157,6 +158,7 @@ const FileLinkContext = createContext<IFileLinks>({
   suffixes: () => new Map(),
   host: () => ({}),
   inLink: false,
+  mentions: false,
 });
 
 export function FileIcon(props: { path: string; class: string }) {
@@ -201,16 +203,7 @@ function FileChip(props: {
   const label = () => chipLabel(props.link, files.suffixes());
   const openEditor = () =>
     void dispatch(openInEditor, environment, props.link.TargetPath, files.cwd() ?? null);
-  // A side pane's file opens in the panel it sits in, which is the selected thread's.
-  const openInPanel = (path: string) => {
-    const selected = environmentState().Local.SelectedThreadId;
-    const session =
-      selected === null ? undefined : environmentState().Local.ThreadSessions[selected];
-    if (session === undefined) return;
-    const { LookupPath, Line } = props.link;
-    if (LookupPath === undefined) void dispatch(openFile, session.$Id, path, Line ?? null);
-    else void dispatch(openLinkedFile, session.$Id, path, LookupPath, Line ?? null);
-  };
+  const openInPanel = useOpenInPanel();
   const menuItems = () =>
     fileChipMenu({
       Link: props.link,
@@ -258,7 +251,8 @@ function FileChip(props: {
     });
     if (action === "menu") showMenu(event);
     else if (action === "editor") openEditor();
-    else if (action === "panel") openInPanel(panelPath()!);
+    else if (action === "panel")
+      openInPanel(panelPath()!, props.link.Line ?? null, props.link.LookupPath);
     else setViewing(media());
   };
   return (
@@ -338,17 +332,31 @@ function ProseText(props: { text: string }) {
   const parts = createMemo(() =>
     files.inLink ? [props.text] : prosePathParts(props.text, files.host().WindowsDrivePaths),
   );
+  const plain = (text: () => string) => (
+    <Show when={files.mentions} fallback={text()}>
+      <MentionText text={text()} />
+    </Show>
+  );
   return (
-    <Show when={parts().length > 1} fallback={props.text}>
+    <Show when={parts().length > 1} fallback={plain(() => props.text)}>
       <For each={parts()} keyed={false}>
-        {(part) =>
-          untrack(() => {
+        {(part) => {
+          const text = () => {
             const held = part();
-            if (typeof held === "string") return held;
-            const link = fileLinkFromProse(held.Path, files.cwd(), files.host());
-            return link === null ? held.Path : <FileChip link={link} copy={held.Path} />;
-          })
-        }
+            return typeof held === "string" ? held : held.Path;
+          };
+          const link = createMemo(() => {
+            const held = part();
+            return typeof held === "string"
+              ? null
+              : fileLinkFromProse(held.Path, files.cwd(), files.host());
+          });
+          return (
+            <Show when={link()} fallback={plain(text)}>
+              {(held) => <FileChip link={held()} copy={text()} />}
+            </Show>
+          );
+        }}
       </For>
     </Show>
   );
@@ -411,7 +419,7 @@ function BrToken() {
 // The message whose context records name the thread chips in its text.
 const MessageContext = createContext<ISentMessage | null>(null);
 
-function useThreadTitle(): IThreadTitle {
+export function useThreadTitle(): IThreadTitle {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
   return (threadId) => environmentState().Replica.Shell.Threads[threadId]?.title;
@@ -426,7 +434,7 @@ function UnavailableThread(props: { label: string; tip: string }) {
   );
 }
 
-function ThreadChip(props: { target: ILinkTarget }) {
+export function ThreadChip(props: { target: ILinkTarget }) {
   const openable = () =>
     "Ref" in props.target && props.target.Openable ? props.target : undefined;
   return (
@@ -509,7 +517,7 @@ function LinkToken(props: ITokenProps) {
   );
   const [viewing, setViewing] = createSignal<IMediaTarget | null>(null);
   const inner = () => (
-    <FileLinkContext value={{ ...files, inLink: true }}>
+    <FileLinkContext value={{ ...files, inLink: true, mentions: false }}>
       <Inline tokens={link().tokens} />
     </FileLinkContext>
   );
@@ -1113,9 +1121,12 @@ function ParagraphToken(props: ITokenProps) {
 
 function HeadingToken(props: ITokenProps) {
   const heading = () => of<Tokens.Heading>(props);
+  const files = useContext(FileLinkContext);
   return (
     <Dynamic component={`h${heading().depth}`}>
-      <Inline tokens={heading().tokens} />
+      <FileLinkContext value={{ ...files, mentions: false }}>
+        <Inline tokens={heading().tokens} />
+      </FileLinkContext>
     </Dynamic>
   );
 }
@@ -1184,7 +1195,7 @@ function TableToken(props: ITokenProps) {
   let element: HTMLTableElement | undefined;
   return (
     <div class="chat-markdown-table-container">
-      <ScrollArea radius="none" chainVerticalScroll scrollFade class="w-full max-w-full">
+      <TableScroller>
         <table ref={element}>
           <thead>
             <tr>
@@ -1205,7 +1216,7 @@ function TableToken(props: ITokenProps) {
             </For>
           </tbody>
         </table>
-      </ScrollArea>
+      </TableScroller>
       <TableCopyMenu table={() => element} />
     </div>
   );
@@ -1412,7 +1423,14 @@ export function Markdown(props: {
   );
   const pathsKey = createMemo(() => fileLinkPathsKey(props.text, cwd(), baseDir(), host()));
   const suffixes = createMemo(() => parentSuffixes(pathsKey()));
-  const files: IFileLinks = { cwd, baseDir, suffixes, host, inLink: false };
+  const files: IFileLinks = {
+    cwd,
+    baseDir,
+    suffixes,
+    host,
+    inLink: false,
+    mentions: untrack(() => props.files) === undefined,
+  };
   // Raw HTML can't hold a component, so sanitize marks its thread links and a click here opens them.
   const openHtmlThreadLink = (event: MouseEvent) => {
     const href = (event.target as Element)

@@ -33,6 +33,7 @@ import {
   heldSend,
   holdSend,
   queueAction,
+  queueShortcuts,
   removeAttachment,
   send,
   sendAppMessage,
@@ -1017,6 +1018,30 @@ describe("writing to the server", () => {
       expect(copy(reloaded.session().QueuedEdits)).toEqual(held);
       await reloaded.runtime.dispatch(cancelQueuedEdit, reloaded.sessionId(), "run-1");
       expect(stored.Drafts.has(THREAD_ID)).toBe(false);
+    });
+
+    it("the shortcuts take the first message to send, and the last to edit while none is edited", async () => {
+      const { server, edit } = await editingQueue();
+      const shortcuts = () => server.runtime.select(queueShortcuts, server.session());
+      expect(shortcuts()).toEqual({ Next: "run-1", Editable: "run-2" });
+      await edit("run-1", "half");
+      expect(shortcuts()).toEqual({ Next: "run-1", Editable: null });
+      await server.runtime.dispatch(cancelQueuedEdit, server.sessionId(), "run-1");
+      const held = queue("run-1", "run-2");
+      await server.sendThread(
+        snapshotOf(
+          {
+            ...held,
+            messages: held.messages.map(
+              (entry) => ({ ...(entry as object), context: { guest: { name: "Guest" } } }) as never,
+            ),
+          },
+          2,
+        ),
+      );
+      expect(shortcuts()).toEqual({ Next: "run-1", Editable: null });
+      await server.sendThread(snapshotOf(queue(), 3));
+      expect(shortcuts()).toEqual({ Next: null, Editable: null });
     });
 
     it("ends once saved, but not when the save fails or it changed meanwhile", async () => {

@@ -38,7 +38,8 @@ import {
 
 declare module "treflex" {
   interface MessageRegistry {
-    "Draft/BranchMoved": { ThreadId: string; Branch: string };
+    /** With `WorktreePath`, the draft also moves to that folder, null being the project's own. */
+    "Draft/BranchMoved": { ThreadId: string; Branch: string; WorktreePath?: string | null };
   }
 }
 
@@ -109,22 +110,23 @@ const includesCommit = ({ Action, FeatureBranch }: IGitActionAsk, context: IActi
   (Action === "commit" || Action === "commit_push" || Action === "commit_push_pr") &&
   (Action === "commit" || context.HasWorkingTreeChanges || FeatureBranch);
 
-/** Moves the thread, or the draft of a new one, to `branch`; throws the server's refusal. */
+/**
+ * Moves the thread, or the draft of a new one, to `branch`, and to another folder when `to` names
+ * one; throws the server's refusal.
+ */
 export function* moveThreadBranch(
   draft: Pick<ICheckout, "EnvironmentId" | "ThreadId"> & Entity<any>,
   branch: string,
+  to: { WorktreePath?: string | null } = {},
 ): OpenGenerator {
   const { EnvironmentId, ThreadId } = draft;
   const session = (yield* getData(draft, "Selection"))?.ThreadSessions[ThreadId];
   if (session?.NewThreadProjectId != null) {
-    yield* publishToNearest(draft, "Draft/BranchMoved", { ThreadId, Branch: branch });
+    yield* publishToNearest(draft, "Draft/BranchMoved", { ThreadId, Branch: branch, ...to });
     return;
   }
   yield* open(
-    sendThreadCommand(EnvironmentId, ThreadId, {
-      Kind: "branch",
-      Branch: branch,
-    }),
+    sendThreadCommand(EnvironmentId, ThreadId, { Kind: "branch", Branch: branch, ...to }),
   );
 }
 

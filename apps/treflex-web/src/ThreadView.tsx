@@ -31,6 +31,7 @@ import type { IComposerScrollKey } from "./composerScroll";
 import Environment from "./Environment";
 import { openFiles } from "./Files";
 import { FilesSurface } from "./FilesSurface";
+import { FolderCatalog } from "./FolderCatalog";
 import HistoryWindow, { loadEarlier, type IHistoryWindow } from "./HistoryWindow";
 import { type IThreadMenuItem, ThreadMenu, UsageRing } from "./HeaderActions";
 import { ArrowUpLeft, ArrowUpRight, ChevronDown, X } from "./icons";
@@ -985,7 +986,9 @@ const ThreadConversation = (
 ) => {
   return (
     <ThreadSession value={props.state}>
-      <ThreadConversationBody {...props} />
+      <FolderCatalog>
+        <ThreadConversationBody {...props} />
+      </FolderCatalog>
     </ThreadSession>
   );
 };

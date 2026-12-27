@@ -13,6 +13,7 @@ import {
   forkSideChat,
   forkThreadFromRun,
   interruptThreadTurn,
+  linkThreadPullRequest,
   markThreadUnread,
   mergeThreadBack,
   pinThread,
@@ -28,6 +29,7 @@ import {
   setThreadRuntimeMode,
   snoozeThread,
   startThreadTurn,
+  stopThreadSession,
   unarchiveThread,
   unpinThread,
   unsettleThread,
@@ -513,7 +515,29 @@ export const threadCommandImpl = implementation(threadCommandEffect, async (inpu
     case "runtimeMode":
       return void (await run(setThreadRuntimeMode({ ...common, runtimeMode: command.Mode })));
     case "branch":
-      return void (await run(updateThreadMetadata({ ...common, branch: command.Branch })));
+      if (command.WorktreePath === undefined) {
+        return void (await run(updateThreadMetadata({ ...common, branch: command.Branch })));
+      }
+      // The provider's session runs in the old folder until it is stopped.
+      await run(stopThreadSession({ threadId: common.threadId }));
+      return void (await run(
+        updateThreadMetadata({
+          ...common,
+          branch: command.Branch,
+          worktreePath: command.WorktreePath,
+        }),
+      ));
+    case "linkPullRequest":
+      return void (await run(
+        linkThreadPullRequest({
+          ...common,
+          host: command.Host,
+          repository: command.Repository,
+          number: command.Number,
+          url: command.Url,
+          source: "manual",
+        }),
+      ));
     default:
       command satisfies never;
   }

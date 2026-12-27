@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  baseLabel,
   defaultBase,
   fileModeOf,
   getDefaultDraftWorkspace,
   type IDraftWorkspace,
+  type IResolvedWorkspace,
   type IWorkspaceContext,
   liveBranch,
   planWorktree,
@@ -60,9 +62,15 @@ describe("where a new thread runs", () => {
     const plain = held({ Mode: "worktree", Head: { IsRepo: false, RefName: null } });
     expect(resolveWorkspace(plain, context())).toMatchObject({ Mode: "local", OffersModes: false });
     const tracking = context({}, { trackedFolders: [{ path: "/code/two" }] });
-    expect(resolveWorkspace(plain, tracking)).toMatchObject({
-      Mode: "worktree",
-      OffersModes: true,
+    for (const TracksGit of [null, true]) {
+      expect(resolveWorkspace({ ...plain, TracksGit }, tracking)).toMatchObject({
+        Mode: "worktree",
+        OffersModes: true,
+      });
+    }
+    expect(resolveWorkspace({ ...plain, TracksGit: false }, tracking)).toMatchObject({
+      Mode: "local",
+      OffersModes: false,
     });
   });
 
@@ -124,9 +132,22 @@ describe("a draft's branch", () => {
       IsRemote: false,
       WorktreePath: null,
     });
-    expect(defaultBase([ref("a", false, true), ref("main", true, false)])).toBe("main");
-    expect(defaultBase([ref("a", false, true), ref("b", false, false)])).toBe("a");
+    expect(defaultBase([ref("a", false, true), ref("main", true, false)])?.Name).toBe("main");
+    expect(defaultBase([ref("a", false, true), ref("b", false, false)])?.Name).toBe("a");
     expect(defaultBase([])).toBeNull();
+  });
+
+  it("says a worktree starts from the remote only for a local base", () => {
+    const label = (FromOrigin: boolean, Name: string, IsRemote: boolean | null) =>
+      baseLabel({ Branch: "main", FromOrigin } as IResolvedWorkspace, { Name, IsRemote });
+    expect(label(true, "main", false)).toBe("From main (remote)");
+    expect(label(false, "main", false)).toBe("From main");
+    expect(label(true, "main", true)).toBe("From main");
+    expect(label(true, "main", null)).toBe("From main");
+    expect(label(true, "other", false)).toBe("From main");
+    expect(baseLabel({ Branch: null, FromOrigin: true } as IResolvedWorkspace, null)).toBe(
+      "Select ref",
+    );
   });
 });
 

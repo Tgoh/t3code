@@ -30,6 +30,18 @@ export interface IDraftWorkspace {
   WorktreePath: string | null;
   /** Null until the checkout's git status arrives. */
   Head: ICheckoutHead | null;
+  /** Whether a folder the project tracks is a repository; null until the server says. */
+  TracksGit: boolean | null;
+  /** What's known of a new worktree's base; out of date once `Branch` names another. */
+  BaseRef: IBaseRef | null;
+  /** The pull request checked out for this thread, which its send links to it. */
+  PullRequest: { Url: string; Branch: string } | null;
+}
+
+export interface IBaseRef {
+  Name: string;
+  /** Null when the server doesn't list it. */
+  IsRemote: boolean | null;
 }
 
 export const getDefaultDraftWorkspace = (): IDraftWorkspace => ({
@@ -39,7 +51,19 @@ export const getDefaultDraftWorkspace = (): IDraftWorkspace => ({
   Branch: null,
   WorktreePath: null,
   Head: null,
+  TracksGit: null,
+  BaseRef: null,
+  PullRequest: null,
 });
+
+/**
+ * Follows checkoutPullRequestUrlToLink in apps/web/src/composerDraftStore.ts: a draft that has
+ * since moved to another branch isn't the pull request's any more.
+ */
+export const pullRequestToLink = (held: IDraftWorkspace | null): string | null =>
+  held?.PullRequest != null && held.PullRequest.Branch === held.Branch
+    ? held.PullRequest.Url
+    : null;
 
 export interface IWorkspaceContext {
   Config: IWireServerConfig | null;
@@ -94,8 +118,7 @@ const isScratch = ({ Config, Project }: IWorkspaceContext): boolean =>
     Config?.scratchWorkspaceRoot ?? null,
   );
 
-/** A project's tracked repositories get worktrees too, so it offers them from a plain folder. */
-const tracksFolders = ({ Project }: IWorkspaceContext): boolean =>
+export const tracksFolders = ({ Project }: IWorkspaceContext): boolean =>
   (Project?.trackedFolders?.length ?? 0) > 0;
 
 export function resolveWorkspace(
@@ -105,7 +128,9 @@ export function resolveWorkspace(
   const file = held.FileMode === "none" ? null : held.FileMode;
   const settings = projectSettings(context, file);
   const scratch = isScratch(context);
-  const offersModes = !scratch && (held.Head?.IsRepo !== false || tracksFolders(context));
+  // Follows useWorktreeRepositoryChoices in apps/web/src/hooks: unread folders count as Git.
+  const tracksGit = tracksFolders(context) && held.TracksGit !== false;
+  const offersModes = !scratch && (held.Head?.IsRepo !== false || tracksGit);
   const configured =
     settings === null
       ? "local"
@@ -152,8 +177,16 @@ export function liveBranch(held: string | null, refName: string | null): string 
 }
 
 /** Follows resolveDefaultWorktreeBaseBranch in apps/web/src/components/BranchToolbar.logic.ts. */
-export const defaultBase = (refs: readonly IBranchRef[]): string | null =>
-  (refs.find((ref) => ref.IsDefault) ?? refs.find((ref) => ref.Current))?.Name ?? null;
+export const defaultBase = (refs: readonly IBranchRef[]): IBranchRef | null =>
+  refs.find((ref) => ref.IsDefault) ?? refs.find((ref) => ref.Current) ?? null;
+
+/** Follows the base half of resolveBranchTriggerLabel in BranchToolbar.logic.ts. */
+export function baseLabel({ Branch, FromOrigin }: IResolvedWorkspace, base: IBaseRef | null) {
+  if (Branch === null) return "Select ref";
+  // Only the server can tell which remote branch a local one follows.
+  const fromRemote = FromOrigin && base?.Name === Branch && base.IsRemote === false;
+  return fromRemote ? `From ${Branch} (remote)` : `From ${Branch}`;
+}
 
 export interface IPreviousWorktree {
   Branch: string | null;

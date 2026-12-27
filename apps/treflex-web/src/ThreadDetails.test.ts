@@ -32,6 +32,7 @@ import {
   toggleCommitFile,
 } from "./GitWork";
 import type {
+  IBranchPage,
   IBranchRef,
   IGitActionOutcome,
   IGitActionResult,
@@ -41,8 +42,8 @@ import type { IToastRequest } from "./Infrastructure/toasts";
 import type { ICheckout } from "./checkout";
 import {
   BranchList,
-  branchMatchesQuery,
   changesTotals,
+  createBranch,
   getDefaultBranchList,
   getDefaultThreadDetails,
   initGit,
@@ -57,6 +58,7 @@ import { serverFailure } from "./Infrastructure/serverError";
 import { shortcutAction, surfaceActions } from "./surfaces";
 import {
   gitActionEffect,
+  holdsBranchEffect,
   listBranchesEffect,
   refreshVcsStatusEffect,
   switchBranchEffect,
@@ -104,7 +106,14 @@ const registerReplica = action(function* registerReplica(draft: ITestRoot): Acti
   yield* registerDataSource(draft, "Replica", draft.Replica);
 });
 
-async function details(outcome: () => IGitActionResult = () => OUTCOME) {
+async function details(
+  outcome: () => IGitActionResult = () => OUTCOME,
+  {
+    holdsBranch = true,
+    runs = {},
+    switchBranch = (name) => name,
+  }: { holdsBranch?: boolean; runs?: object; switchBranch?: (name: string) => string } = {},
+) {
   const actions: IGitActionRequest[] = [];
   const commands: unknown[] = [];
   const switches: unknown[] = [];
@@ -116,7 +125,9 @@ async function details(outcome: () => IGitActionResult = () => OUTCOME) {
       Replica: {
         $Id: "Replica",
         Shell: { Projects: { [ProjectId]: { workspaceRoot: ProjectRoot } } },
-        OpenThreads: { [ThreadId]: { Thread: { projectId: ProjectId, worktreePath: null } } },
+        OpenThreads: {
+          [ThreadId]: { Thread: { projectId: ProjectId, worktreePath: null }, Runs: runs },
+        },
       } as never,
       Details: { $Id: "Details", ...getDefaultThreadDetails(EnvironmentId, ThreadId, Cwd) },
       Git: { $Id: "Git", ...getDefaultGitWork(EnvironmentId, ThreadId) },
@@ -133,9 +144,10 @@ async function details(outcome: () => IGitActionResult = () => OUTCOME) {
         }),
         implementation(switchBranchEffect, (effect: { RefName: string; Create: boolean }) => {
           switches.push([effect.RefName, effect.Create]);
-          return effect.RefName;
+          return switchBranch(effect.RefName);
         }),
         implementation(refreshVcsStatusEffect, () => {}),
+        implementation(holdsBranchEffect, () => holdsBranch),
         implementation(
           toastEffect,
           ({ $Type: _type, ...request }: IToastRequest & { $Type: string }) => {
@@ -348,15 +360,6 @@ describe("the commit dialog's selection", () => {
   });
 });
 
-describe("branchMatchesQuery", () => {
-  it("keeps only branches the query names, so a stale search's rows drop out", () => {
-    expect(branchMatchesQuery("treflex-main", "")).toBe(true);
-    expect(branchMatchesQuery("treflex-main", " Main ")).toBe(true);
-    expect(branchMatchesQuery("treflex-main", "new-feature")).toBe(false);
-    expect(branchMatchesQuery("feature/my-branch", "my branch")).toBe(true);
-  });
-});
-
 describe("the branch picker's list", () => {
   const MAIN: IBranchRef = {
     Name: "main",
@@ -366,18 +369,38 @@ describe("the branch picker's list", () => {
     WorktreePath: null,
   };
 
-  function picker(
-    listBranches: (effect: { Cwd: string; Query: string }) => IBranchRef[] | Promise<IBranchRef[]>,
-  ) {
-    const queries: Array<[string, string]> = [];
+  const page = (Refs: IBranchRef[], NextCursor: number | null = null): IBranchPage => ({
+    Refs,
+    NextCursor,
+    Total: 3,
+  });
+
+  interface IListed {
+    Cwd: string;
+    Query: string;
+    Cursor?: number;
+    Refresh?: true;
+  }
+
+  function picker(listBranches: (effect: IListed) => IBranchPage | Promise<IBranchPage>) {
+    const queries: IListed[] = [];
     const runtime = createTestRuntime<Entity>(
       { $Id: "Root" },
       {
         implementations: [
-          implementation(listBranchesEffect, (effect: { Cwd: string; Query: string }) => {
-            queries.push([effect.Cwd, effect.Query]);
-            return listBranches(effect);
-          }),
+          implementation(
+            listBranchesEffect,
+            ({ Cwd, Query, Cursor, Refresh }: IListed & { $Type: string }) => {
+              const listed = {
+                Cwd,
+                Query,
+                ...(Cursor === undefined ? {} : { Cursor }),
+                ...(Refresh === undefined ? {} : { Refresh }),
+              };
+              queries.push(listed);
+              return listBranches(listed);
+            },
+          ),
         ],
       },
     );
@@ -412,14 +435,56 @@ describe("the branch picker's list", () => {
   }
 
   it("lists the checkout's refs as it opens and searches on each query", async () => {
-    const open = picker((effect) => (effect.Query === "" ? [MAIN] : []));
+    const open = picker((effect) => page(effect.Query === "" ? [MAIN] : []));
     await settled();
-    expect(open.queries).toEqual([[CHECKOUT.Cwd, ""]]);
+    expect(open.queries).toEqual([{ Cwd: CHECKOUT.Cwd, Query: "", Refresh: true }]);
     expect(open.list().state).toMatchObject({ Branches: [MAIN], Error: null });
-    open.list().load("nope");
+    open.list().load(" no such ");
     await settled();
-    expect(open.queries.at(-1)).toEqual([CHECKOUT.Cwd, "nope"]);
+    expect(open.queries.at(-1)).toEqual({ Cwd: CHECKOUT.Cwd, Query: "no-such" });
     expect(open.list().state.Branches).toEqual([]);
+    open.close();
+  });
+
+  it("adds the next page, and says so when it can't", async () => {
+    const other = { ...MAIN, Name: "other", Current: false };
+    let fails = true;
+    const open = picker(({ Cursor }) => {
+      if (Cursor === undefined) return page([MAIN], 1);
+      if (fails) throw serverFailure("offline");
+      return page([MAIN, other]);
+    });
+    await settled();
+    open.list().loadMore();
+    await settled();
+    expect(open.list().state).toMatchObject({ Branches: [MAIN], NextCursor: 1, Error: "offline" });
+    fails = false;
+    open.list().loadMore();
+    await settled();
+    expect(open.queries.at(-1)).toEqual({ Cwd: CHECKOUT.Cwd, Query: "", Cursor: 1 });
+    expect(open.list().state).toMatchObject({ Branches: [MAIN, other], NextCursor: null });
+    const asked = open.queries.length;
+    open.list().loadMore();
+    await settled();
+    expect(open.queries).toHaveLength(asked);
+    open.close();
+  });
+
+  it("drops a next page that arrives after a new search", async () => {
+    let more!: (held: IBranchPage) => void;
+    const found = { ...MAIN, Name: "found" };
+    const open = picker(({ Query, Cursor }) => {
+      if (Query !== "") return page([found]);
+      return Cursor === undefined ? page([MAIN], 1) : new Promise((resolve) => (more = resolve));
+    });
+    await settled();
+    open.list().loadMore();
+    await settled();
+    open.list().load("found");
+    await settled();
+    more(page([MAIN]));
+    await settled();
+    expect(open.list().state).toMatchObject({ Branches: [found], NextCursor: null });
     open.close();
   });
 
@@ -435,12 +500,12 @@ describe("the branch picker's list", () => {
   });
 
   it("drops a load still in flight when it closes", async () => {
-    let answer: ((refs: IBranchRef[]) => void) | null = null;
+    let answer: ((held: IBranchPage) => void) | null = null;
     const open = picker(() => new Promise((resolve) => (answer = resolve)));
     await settled();
     const held = open.list().state;
     open.close();
-    answer!([MAIN]);
+    answer!(page([MAIN]));
     await settled();
     expect(open.runtime.locate(held)).toBeUndefined();
   });
@@ -449,6 +514,8 @@ describe("the branch picker's list", () => {
 describe("selectBranch", () => {
   const ref = { Name: "other", IsRemote: false, Current: false, IsDefault: false };
 
+  const TREE = "G:/Sorted/Test/repo-other";
+
   it("checks out the branch and moves the thread to it", async () => {
     const { runtime, switches, commands } = await details();
     await runtime.dispatch(selectBranch, runtime.state.Details, { ...ref, WorktreePath: null });
@@ -456,21 +523,54 @@ describe("selectBranch", () => {
     expect(commands).toEqual([{ Kind: "branch", Branch: "other" }]);
   });
 
-  it("refuses a branch checked out in another worktree, but not in this one", async () => {
-    const { runtime, switches, toasts } = await details();
-    await runtime.dispatch(selectBranch, runtime.state.Details, {
-      ...ref,
-      WorktreePath: "G:\\Sorted\\Test\\repo-other",
-    });
+  it("moves the thread to the worktree that has the branch, checking nothing out", async () => {
+    const { runtime, switches, commands } = await details();
+    await runtime.dispatch(selectBranch, runtime.state.Details, { ...ref, WorktreePath: TREE });
     expect(switches).toEqual([]);
-    expect(toasts).toEqual([
-      { Kind: "warning", Title: "other is checked out in G:\\Sorted\\Test\\repo-other." },
-    ]);
-    await runtime.dispatch(selectBranch, runtime.state.Details, {
-      ...ref,
-      WorktreePath: "g:/sorted/test/repo/",
-    });
+    expect(commands).toEqual([{ Kind: "branch", Branch: "other", WorktreePath: TREE }]);
+  });
+
+  it("checks the branch out here once its worktree has let it go", async () => {
+    const { runtime, switches, commands } = await details(undefined, { holdsBranch: false });
+    await runtime.dispatch(selectBranch, runtime.state.Details, { ...ref, WorktreePath: TREE });
     expect(switches).toEqual([["other", false]]);
+    expect(commands).toEqual([{ Kind: "branch", Branch: "other" }]);
+  });
+
+  it("won't move a thread to another folder while its turn runs", async () => {
+    const { runtime, switches, commands, toasts } = await details(undefined, {
+      runs: { "run-1": { id: "run-1", ordinal: 1, status: "running" } },
+    });
+    await runtime.dispatch(selectBranch, runtime.state.Details, { ...ref, WorktreePath: TREE });
+    expect([switches, commands]).toEqual([[], []]);
+    expect(toasts).toEqual([
+      { Kind: "warning", Title: "Stop the current turn to switch worktrees." },
+    ]);
+  });
+
+  it("leaves a switch in the thread's own folder while its turn runs to the server", async () => {
+    const { runtime, switches, commands, toasts } = await details(undefined, {
+      runs: { "run-1": { id: "run-1", ordinal: 1, status: "running" } },
+      switchBranch: () => {
+        throw serverFailure("'Thread' is still working in this checkout.");
+      },
+    });
+    await runtime.dispatch(selectBranch, runtime.state.Details, { ...ref, WorktreePath: null });
+    expect(switches).toEqual([["other", false]]);
+    expect(commands).toEqual([]);
+    expect(toasts).toMatchObject([
+      {
+        Title: "Failed to switch ref.",
+        Description: "'Thread' is still working in this checkout.",
+      },
+    ]);
+  });
+
+  it("creates a branch under a name Git takes", async () => {
+    const { runtime, switches, commands } = await details();
+    await runtime.dispatch(createBranch, runtime.state.Details, " my new  branch ");
+    expect(switches).toEqual([["my-new-branch", true]]);
+    expect(commands).toEqual([{ Kind: "branch", Branch: "my-new-branch" }]);
   });
 });
 

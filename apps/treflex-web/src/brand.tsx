@@ -322,6 +322,16 @@ function ProviderMark(props: { driver: string | undefined; size: number }) {
   );
 }
 
+// Follows providerLogoColor in apps/web/src/components/chat/ProviderInstanceIcon.tsx.
+const LOGO_COLORS: Record<string, string> = { claudeAgent: "#d97757", antigravity: "#5b87bf" };
+
+/** The logo's own colour, or null for one that swaps between black and white. */
+export function providerLogoColor(driver: string | undefined): string | null {
+  const fill = packageIcon(driver)?.fill;
+  if (fill) return fill.light === fill.dark ? fill.light : null;
+  return LOGO_COLORS[driver ?? ""] ?? null;
+}
+
 /** Whether `ProviderIcon` draws a mark for this driver, rather than nothing. */
 export const hasProviderIcon = (driver: string | undefined) =>
   driver === "claudeAgent" || driver === "codex" || packageIcon(driver) !== undefined;

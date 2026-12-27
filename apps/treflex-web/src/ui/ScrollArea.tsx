@@ -1,7 +1,8 @@
 import type { JSX } from "@solidjs/web";
-import { createSignal, omit, onCleanup, onSettled, untrack } from "solid-js";
+import { createSignal, omit, onCleanup, onSettled, Show, untrack } from "solid-js";
 
 import { overrides } from "./merge";
+import { createOverlayScrollbars, type IOverflow } from "./overlayScrollbars";
 import { trackScrollOverflow } from "./scrollOverflow";
 
 const ROOT = "size-full min-h-0 overflow-hidden";
@@ -66,6 +67,8 @@ interface IScrollAreaOptions {
   scrollbarGutter?: boolean | undefined;
   hideScrollbars?: boolean | undefined;
   chainVerticalScroll?: boolean | undefined;
+  /** Read once, on mount. */
+  overlayScrollbars?: boolean | undefined;
 }
 
 function scrollAreaClass(
@@ -91,15 +94,49 @@ function scrollAreaViewportClass(options: IScrollAreaOptions = {}) {
     fade && fadePadding && "scroll-p-[var(--fade-size)]",
     fade && !fadePadding && "has-focus-visible:mask-none",
     options.scrollbarGutter === true && "scrollbar-gutter-stable",
-    options.hideScrollbars === true && HIDDEN_SCROLLBARS,
+    (options.hideScrollbars === true || options.overlayScrollbars === true) && HIDDEN_SCROLLBARS,
   ]
     .filter(Boolean)
     .join(" ");
 }
 
+const SCROLLBAR =
+  "absolute touch-none select-none flex opacity-0 transition-opacity delay-300 data-[orientation=horizontal]:mx-1 data-[orientation=horizontal]:mb-px data-[orientation=horizontal]:h-1.5 data-[orientation=vertical]:my-1 data-[orientation=vertical]:mr-px data-[orientation=vertical]:w-1.5 data-[orientation=horizontal]:flex-col data-hovering:opacity-100 data-scrolling:opacity-100 data-hovering:delay-0 data-scrolling:delay-0 data-hovering:duration-100 data-scrolling:duration-100";
+
+const THUMB =
+  "relative flex-1 rounded-full bg-[var(--app-scrollbar-thumb)] transition-colors hover:bg-[var(--app-scrollbar-thumb-hover)]";
+
+function ScrollBar(props: {
+  axis: "x" | "y";
+  /** Stops short of the end edge, where the other bar runs. */
+  cornered: boolean;
+  attach: (axis: "x" | "y", track: HTMLElement, thumb: HTMLElement) => () => void;
+}) {
+  let track!: HTMLDivElement;
+  let thumb!: HTMLDivElement;
+  onSettled(() => untrack(() => props.attach(props.axis, track, thumb)));
+  const end = () => (props.cornered ? "var(--app-scrollbar-width)" : "0px");
+  return (
+    <div
+      ref={track}
+      class={SCROLLBAR}
+      style={
+        props.axis === "y"
+          ? { top: "0px", bottom: end(), "inset-inline-end": "0px" }
+          : { "inset-inline-start": "0px", "inset-inline-end": end(), bottom: "0px" }
+      }
+      aria-hidden="true"
+      data-orientation={props.axis === "y" ? "vertical" : "horizontal"}
+      data-slot="scroll-area-scrollbar"
+    >
+      <div ref={thumb} class={THUMB} data-slot="scroll-area-thumb" />
+    </div>
+  );
+}
+
 /**
- * A native scroller with Base UI's ScrollArea viewport attributes and fade variables. The
- * scrollbars stay the page's native ones rather than Base UI's overlay thumbs.
+ * A native scroller with Base UI's ScrollArea viewport attributes and fade variables. It shows the
+ * page's native scrollbars, or Base UI's overlay ones with `overlayScrollbars`.
  */
 export function ScrollArea(
   props: JSX.HTMLAttributes<HTMLDivElement> &
@@ -120,22 +157,36 @@ export function ScrollArea(
     "scrollbarGutter",
     "hideScrollbars",
     "chainVerticalScroll",
+    "overlayScrollbars",
   );
-  const [viewport, setViewport] = createSignal<HTMLDivElement>();
+  let viewport!: HTMLDivElement;
+  let scrollbars: ReturnType<typeof createOverlayScrollbars> | undefined;
+  const [overflow, setOverflow] = createSignal<IOverflow>({ x: false, y: false });
+  const attach = (axis: "x" | "y", track: HTMLElement, thumb: HTMLElement) =>
+    scrollbars!.attach(axis, track, thumb);
   onSettled(() => {
-    const element = untrack(viewport);
-    if (element === undefined) return;
-    return trackScrollOverflow(element, { tabIndex: untrack(() => props.viewportTabIndex) });
+    const { tabIndex, overlay } = untrack(() => ({
+      tabIndex: props.viewportTabIndex,
+      overlay: props.overlayScrollbars === true,
+    }));
+    if (!overlay) return trackScrollOverflow(viewport, { tabIndex }).stop;
+    scrollbars = createOverlayScrollbars(viewport.parentElement!, viewport, {
+      tabIndex,
+      onOverflow: setOverflow,
+    });
+    return scrollbars.dispose;
   });
   return (
     <div {...rest} class={scrollAreaClass({ radius: props.radius, class: props.class })}>
-      <div
-        ref={setViewport}
-        class={scrollAreaViewportClass(props)}
-        data-slot="scroll-area-viewport"
-      >
+      <div ref={viewport} class={scrollAreaViewportClass(props)} data-slot="scroll-area-viewport">
         {props.children}
       </div>
+      <Show when={overflow().y}>
+        <ScrollBar axis="y" cornered={overflow().x} attach={attach} />
+      </Show>
+      <Show when={overflow().x}>
+        <ScrollBar axis="x" cornered={overflow().y} attach={attach} />
+      </Show>
     </div>
   );
 }

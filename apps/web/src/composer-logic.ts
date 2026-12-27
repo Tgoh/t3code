@@ -231,16 +231,6 @@ export function collapseExpandedComposerCursor(
   return collapsedCursor;
 }
 
-export function pastedPathQueryLength(
-  lineBefore: string,
-  pasted: string,
-  pathQueryActive = true,
-): number {
-  if (!pathQueryActive) return 0;
-  if (detectComposerTrigger(lineBefore, lineBefore.length)?.kind !== "path") return 0;
-  return /^\S*/.exec(pasted)![0].length;
-}
-
 export function composerStateAtPromptEnd(
   text: string,
   literalText = false,

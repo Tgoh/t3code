@@ -8,12 +8,15 @@ import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireShellItem } from "./Infrastructure/wire";
 import {
   answerLayout,
+  checkoutPullRequest,
   chooseBase,
   chooseEnvMode,
+  chooseFromOrigin,
   chooseWorktree,
   draftWorkspace,
   layoutApproval,
   offeredWorktree,
+  settleWorkspace,
 } from "./newThreadWorkspace";
 import { runPanelShortcut } from "./shortcuts";
 import {
@@ -24,6 +27,7 @@ import {
   replayProvider,
   WIRE_SETTINGS,
 } from "./testing/server";
+import { selectBranch } from "./ThreadDetails";
 import { send, setDraft } from "./ThreadSession";
 
 const ref = (Name: string, fields: Record<string, unknown> = {}) => ({
@@ -35,12 +39,18 @@ const ref = (Name: string, fields: Record<string, unknown> = {}) => ({
   ...fields,
 });
 
+const page = (Refs: unknown[]) => ({ Refs, NextCursor: null, Total: Refs.length });
+
+const RELEASE = { Name: "release", IsRemote: false };
+
 async function draftIn({
   settings = {},
   commands = {},
   stored,
   threads = [],
+  project = {},
 }: {
+  project?: Record<string, unknown>;
   settings?: Record<string, unknown>;
   commands?: IEffectStubs;
   stored?: IStoredDrafts;
@@ -50,7 +60,8 @@ async function draftIn({
   const server = await connect({
     ...(stored === undefined ? {} : { stored }),
     commands: {
-      listBranches: () => [ref("work", { Current: true }), ref("main", { IsDefault: true })],
+      listBranches: () =>
+        page([ref("work", { Current: true }), ref("main", { IsDefault: true }), ref("release")]),
       unapprovedLayout: () => [],
       startTurn: (effect: IStartTurn) => {
         sent.push(effect);
@@ -63,7 +74,7 @@ async function draftIn({
     kind: "snapshot",
     snapshot: {
       snapshotSequence: 1,
-      projects: [{ id: "project-1", title: "One", workspaceRoot: "/repo" }],
+      projects: [{ id: "project-1", title: "One", workspaceRoot: "/repo", ...project }],
       threads,
     },
   } as unknown as IWireShellItem);
@@ -132,7 +143,7 @@ describe("a new thread's workspace", () => {
     const at = await draftIn({ settings: WORKTREES });
     await at.head("work");
     expect(at.shown()).toMatchObject({ SelectsBase: true, Branch: "main" });
-    await at.runtime.dispatch(chooseBase, at.draft(), "release");
+    await at.runtime.dispatch(chooseBase, at.draft(), RELEASE);
     await at.head("other");
     await at.write("go");
     await at.post();
@@ -142,8 +153,41 @@ describe("a new thread's workspace", () => {
     });
   });
 
+  it("starts the worktree from the local base once the remote is switched off", async () => {
+    const at = await draftIn({ settings: WORKTREES });
+    await at.head("work");
+    await at.runtime.dispatch(chooseFromOrigin, at.draft(), false);
+    await at.write("go");
+    await at.post();
+    expect(at.sent[0]!.NewThread).toMatchObject({
+      NewWorktree: { BaseBranch: "main", FromOrigin: false },
+    });
+  });
+
+  it("goes to the worktree that has the picked branch, and back to the project's folder", async () => {
+    const at = await draftIn({ commands: { holdsBranch: () => true } });
+    await at.head("work");
+    const pick = async (listed: ReturnType<typeof ref>) => {
+      await at.runtime.dispatch(selectBranch, at.draft().Details!, listed);
+      await settled();
+      return { ...at.shown(), Cwd: at.draft().Details!.Cwd };
+    };
+    expect(await pick(ref("fix", { WorktreePath: "/trees/fix" }))).toMatchObject({
+      Mode: "local",
+      Branch: "fix",
+      Cwd: "/trees/fix",
+    });
+    expect(at.draft().Workspace!.Mode).toBe("worktree");
+    expect(await pick(ref("work", { WorktreePath: "/repo" }))).toMatchObject({
+      Mode: "local",
+      WorktreePath: null,
+      Branch: "work",
+      Cwd: "/repo",
+    });
+  });
+
   it("keeps the message when a repository has no branch to start from", async () => {
-    const at = await draftIn({ settings: WORKTREES, commands: { listBranches: () => [] } });
+    const at = await draftIn({ settings: WORKTREES, commands: { listBranches: () => page([]) } });
     await at.head(null);
     await at.write("go");
     await at.post();
@@ -195,17 +239,36 @@ describe("a new thread's workspace", () => {
     expect(at.shown()).toMatchObject({ Mode: "worktree", WorktreePath: null });
   });
 
+  it("offers a plain folder a worktree only once a folder it tracks is a repository", async () => {
+    let tracksGit = false;
+    const at = await draftIn({
+      settings: WORKTREES,
+      project: { trackedFolders: [{ path: "/notes", name: "notes" }] },
+      commands: { tracksGit: () => tracksGit },
+    });
+    await at.head(null, false);
+    expect(at.shown()).toMatchObject({ Mode: "local", OffersModes: false });
+    tracksGit = true;
+    await at.runtime.dispatch(settleWorkspace, at.draft());
+    expect(at.shown()).toMatchObject({ Mode: "worktree", OffersModes: true });
+    await at.write("go");
+    await at.post();
+    expect(at.sent[0]!.NewThread!.NewWorktree).toMatchObject({ BaseBranch: "HEAD" });
+  });
+
   it("comes back with what was picked, though nothing was written", async () => {
     const first = await draftIn();
     await first.head("work");
     await first.runtime.dispatch(chooseEnvMode, first.draft(), "worktree");
-    await first.runtime.dispatch(chooseBase, first.draft(), "release");
+    await first.runtime.dispatch(chooseBase, first.draft(), RELEASE);
     const second = await draftIn({
       stored: first.stored,
       commands: { address: () => ({ Thread: null, NewThreadIn: "project-1", View: null }) },
     });
     expect(second.threadId).toBe(first.threadId);
     expect(second.shown()).toMatchObject({ Mode: "worktree", Branch: "release" });
+    await second.head("work");
+    expect(second.draft().Workspace!.BaseRef).toEqual(RELEASE);
   });
 
   it("won't send a message that changed while the workspace was settling", async () => {
@@ -223,6 +286,114 @@ describe("a new thread's workspace", () => {
     await posting;
     expect(at.sent).toEqual([]);
     expect(at.draft()).toMatchObject({ Draft: "go on", SendError: expect.any(String) });
+  });
+});
+
+describe("checking out a pull request for a new thread", () => {
+  const URL = "https://github.com/example/repo/pull/42";
+  const prepared = (more: Record<string, unknown> = {}) => ({
+    Url: URL,
+    Branch: "change-42",
+    WorktreePath: null,
+    IsOnHead: true,
+    ...more,
+  });
+
+  async function pullRequestDraft(answer: () => unknown, stored?: IStoredDrafts) {
+    const asked: unknown[] = [];
+    const linked: unknown[] = [];
+    const at = await draftIn({
+      ...(stored === undefined ? {} : { stored }),
+      commands: {
+        checkoutPullRequest: ({ $Type: _type, ...effect }: { $Type: string }) => {
+          asked.push(effect);
+          return answer();
+        },
+        threadCommand: (effect: { Command: { Kind: string } }) => {
+          if (effect.Command.Kind === "linkPullRequest") linked.push(effect.Command);
+        },
+        ...(stored === undefined
+          ? {}
+          : { address: () => ({ Thread: null, NewThreadIn: "project-1", View: null }) }),
+      },
+    });
+    const loaded = configSnapshot([replayProvider()], WIRE_SETTINGS);
+    await at.sendConfig({
+      ...loaded,
+      config: { ...loaded.config, environment: { capabilities: {} } },
+    });
+    await at.head(stored === undefined ? "work" : "change-42");
+    const checkOut = (mode: "local" | "worktree") =>
+      at.runtime.dispatch(checkoutPullRequest, at.draft(), "42", mode, "pull request");
+    return { ...at, asked, linked, checkOut };
+  }
+
+  const LINK = {
+    Kind: "linkPullRequest",
+    Host: "github.com",
+    Repository: "example/repo",
+    Number: 42,
+    Url: URL,
+  };
+
+  it("in the project's folder moves the draft to its branch, and links it on the send", async () => {
+    const at = await pullRequestDraft(() => prepared());
+    expect(await at.checkOut("local")).toBeNull();
+    expect(at.asked).toEqual([
+      { EnvironmentId: "env-1", Cwd: "/repo", Reference: "42", WorktreeFor: null },
+    ]);
+    expect(at.shown()).toMatchObject({ Mode: "local", Branch: "change-42", WorktreePath: null });
+    expect(at.linked).toEqual([]);
+    await at.write("go");
+    await at.post();
+    await settled();
+    expect(at.sent).toHaveLength(1);
+    expect(at.linked).toEqual([LINK]);
+  });
+
+  it("in a worktree runs the thread there, and survives a reload", async () => {
+    const worktree = () => prepared({ WorktreePath: "/trees/change-42" });
+    const first = await pullRequestDraft(worktree);
+    await first.checkOut("worktree");
+    expect(first.asked).toMatchObject([{ WorktreeFor: first.threadId }]);
+    const second = await pullRequestDraft(worktree, first.stored);
+    expect(second.shown()).toMatchObject({
+      Branch: "change-42",
+      WorktreePath: "/trees/change-42",
+    });
+    await second.write("go");
+    await second.post();
+    await settled();
+    expect(second.linked).toEqual([LINK]);
+  });
+
+  it("isn't linked once the draft has moved to another branch", async () => {
+    const at = await pullRequestDraft(() => prepared());
+    await at.checkOut("local");
+    await at.head("work");
+    await at.write("go");
+    await at.post();
+    await settled();
+    expect(at.sent).toHaveLength(1);
+    expect(at.linked).toEqual([]);
+  });
+
+  it("leaves the draft alone when it fails, and says why", async () => {
+    const at = await pullRequestDraft(() => {
+      throw serverFailure("no such pull request");
+    });
+    expect(await at.checkOut("worktree")).toBe("no such pull request");
+    expect(at.shown()).toMatchObject({ Mode: "local", Branch: "work", WorktreePath: null });
+    expect(at.draft().Workspace!.PullRequest).toBeNull();
+  });
+
+  it("warns when the checkout isn't on the pull request's latest commit", async () => {
+    const at = await pullRequestDraft(() => prepared({ IsOnHead: false }));
+    await at.checkOut("local");
+    await settled();
+    expect(at.takeToasts()).toMatchObject([
+      { Kind: "warning", Title: "Checked out, but not confirmed on the latest commit" },
+    ]);
   });
 });
 

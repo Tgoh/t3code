@@ -30,6 +30,7 @@ import Dictation from "./Dictation";
 import { DictationIndicator } from "./DictationControls";
 import { createDetailsStage, StageDetails } from "./detailsStage";
 import Environment from "./Environment";
+import { FolderCatalog } from "./FolderCatalog";
 import { ThreadMenu } from "./HeaderActions";
 import { LayoutApprovalDialog } from "./ThreadDetailsWorkspace";
 import {
@@ -43,6 +44,7 @@ import {
 import {
   COMPOSER_SELECTOR,
   CONFIRM_UNPIN_EVENT,
+  type IComposerCommands,
   type INavigation,
   type IPaletteView,
   NavigationContext,
@@ -163,7 +165,9 @@ const NewThreadViewBody = () => {
 const NewThreadView = (props: { state: IThreadSession }) => {
   return (
     <ThreadSession value={props.state}>
-      <NewThreadViewBody />
+      <FolderCatalog>
+        <NewThreadViewBody />
+      </FolderCatalog>
     </ThreadSession>
   );
 };
@@ -322,8 +326,20 @@ const EnvironmentViewBody = () => {
         return true;
       }
       default:
-        return runPanelShortcut(command, environmentPanelShortcuts(), dispatch);
+        return (
+          runPanelShortcut(command, environmentPanelShortcuts(), dispatch) ||
+          activeComposer()?.run(command) === true
+        );
     }
+  };
+  const composers = new Set<IComposerCommands>();
+  // A side pane's open picker renders outside the pane, so focus there can't name its box.
+  const activeComposer = () => {
+    const held = [...composers];
+    return (
+      held.find((composer) => composer.context().modelPickerOpen) ??
+      held.find((composer) => composer.owns())
+    );
   };
   const overlays = createOverlayStack();
   const panelSheet = createMediaQuery(PANEL_SHEET_QUERY);
@@ -365,6 +381,7 @@ const EnvironmentViewBody = () => {
         draftThreadRoute:
           environmentState().Local.View === null && environmentSelectedDraftSession() !== null,
         rightPanelOpen: environmentPanelShortcuts()?.RightPanelOpen === true,
+        ...activeComposer()?.context(),
       },
       platform,
     );
@@ -428,7 +445,7 @@ const EnvironmentViewBody = () => {
     shownSidebarWidth(environmentState().Local.Preferences.SidebarWidth, viewportWidth());
   const navigation: INavigation = {
     keybindings,
-    shortcut: (command) => shortcutLabel(keybindings(), command, platform),
+    shortcut: (command, context) => shortcutLabel(keybindings(), command, platform, context),
     palette,
     setPalette,
     goToThread,
@@ -436,6 +453,11 @@ const EnvironmentViewBody = () => {
     focusSearch,
     renameThread,
     takeLetters: keys.takeLetters,
+    command: (event) => resolveCommand(event),
+    addComposer: (composer) => {
+      composers.add(composer);
+      return () => composers.delete(composer);
+    },
   };
   return (
     <div

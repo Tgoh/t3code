@@ -16,7 +16,7 @@ import {
 
 import { X } from "../icons";
 import { useOverlays } from "../overlays";
-import { COARSE_POINTER_QUERY } from "../viewport";
+import { lastPressWasTouch, raisesKeyboard } from "./touch";
 import { Button, type ButtonVariant } from "./Button";
 import {
   DIALOG_DESCRIPTION_CLASS,
@@ -83,21 +83,23 @@ export function Dialog(props: { onClose: () => void; children: JSX.Element }) {
 
 const DIALOG_ACTION = '[data-slot="dialog-action"]:not(:disabled):not([aria-disabled="true"])';
 
-let lastPointerType = "";
-if (typeof document !== "undefined") {
-  document.addEventListener("pointerdown", (event) => (lastPointerType = event.pointerType), true);
-  document.addEventListener("keydown", () => (lastPointerType = ""), true);
-}
+const fieldFocus =
+  (selector: "input" | "textarea") =>
+  (popup: HTMLElement): HTMLElement | null => {
+    if (raisesKeyboard()) return null;
+    const field = popup.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector);
+    if (selector === "input") field?.select();
+    return field;
+  };
 
-/** An `initialFocus` for a dialog led by its message box; touch gets none, as it raises a keyboard. */
-export const focusTextarea = (popup: HTMLElement): HTMLElement | null =>
-  lastPointerType === "touch" || window.matchMedia(COARSE_POINTER_QUERY).matches
-    ? null
-    : popup.querySelector("textarea");
+/** `initialFocus` for a dialog led by one field; touch gets none, as it raises a keyboard. */
+export const focusTextarea = fieldFocus("textarea");
+/** As `focusTextarea`, with the field's text selected. */
+export const focusInput = fieldFocus("input");
 
 /** What takes focus on open: the first `DialogAction`, else Base UI's default. */
 function initialFocusTarget(popup: HTMLElement): HTMLElement | null {
-  if (lastPointerType === "touch") return null;
+  if (lastPressWasTouch()) return null;
   return popup.querySelector<HTMLElement>(DIALOG_ACTION) ?? tabbables(popup)[0] ?? null;
 }
 
@@ -434,7 +436,7 @@ export function DialogDescription(props: Omit<JSX.HTMLAttributes<HTMLParagraphEl
 export function DialogPanel(props: JSX.HTMLAttributes<HTMLDivElement> & { scrollFade?: boolean }) {
   const rest = omit(props, "class", "scrollFade");
   return (
-    <ScrollArea scrollFade={props.scrollFade ?? true}>
+    <ScrollArea overlayScrollbars scrollFade={props.scrollFade ?? true}>
       <div
         {...rest}
         class={`${DIALOG_PANEL_CLASS} ${props.class ?? ""}`}

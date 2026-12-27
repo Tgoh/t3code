@@ -2,6 +2,7 @@ import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/cont
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { type Accessor, createContext, useContext } from "solid-js";
 
+import type { IShortcutContext } from "./keybindings";
 import type { ILetterKeys } from "./shortcuts";
 
 export type IPaletteView = "root" | "new-thread-in" | "add-project";
@@ -9,7 +10,7 @@ export type IPaletteView = "root" | "new-thread-in" | "add-project";
 export interface INavigation {
   keybindings: Accessor<ResolvedKeybindingsConfig>;
   /** The command's shortcut label, or null when nothing binds it. */
-  shortcut: (command: KeybindingCommand) => string | null;
+  shortcut: (command: KeybindingCommand, context?: Partial<IShortcutContext>) => string | null;
   palette: Accessor<IPaletteView | null>;
   setPalette: (view: IPaletteView | null) => void;
   /**
@@ -23,6 +24,25 @@ export interface INavigation {
   renameThread: () => boolean;
   /** Hands plain keys to a handler until the returned release, while nothing is open over it. */
   takeLetters: (handler: ILetterKeys) => () => void;
+  /** The command a key press runs where it was pressed, or null. */
+  command: (event: KeyboardEvent) => KeybindingCommand | null;
+  /** Adds a message box to those on screen until the returned release. */
+  addComposer: (composer: IComposerCommands) => () => void;
+}
+
+/** What a message box on screen tells the app's shortcuts, and runs for them. */
+export interface IComposerCommands {
+  /** Whether it takes the shortcuts now, of the thread's box and its side pane's. */
+  owns: () => boolean;
+  /** The identifiers it adds to a shortcut's `when` rule. */
+  context: () => {
+    composerEmpty: boolean;
+    composerRequiresModifier: boolean;
+    modelPickerOpen: boolean;
+    turnRunning: boolean;
+  };
+  /** Runs a command, and says whether it was one it could run. */
+  run: (command: KeybindingCommand) => boolean;
 }
 
 export const NavigationContext = createContext<INavigation>({
@@ -35,6 +55,8 @@ export const NavigationContext = createContext<INavigation>({
   focusSearch: () => {},
   renameThread: () => false,
   takeLetters: () => () => {},
+  command: () => null,
+  addComposer: () => () => {},
 });
 
 export const useNavigation = () => useContext(NavigationContext);
