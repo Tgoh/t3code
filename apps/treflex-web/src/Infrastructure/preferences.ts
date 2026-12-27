@@ -32,6 +32,8 @@ export interface IPreferences {
   RenderTable: boolean;
   /** The Files preview shows an HTML file as a page rather than as source. */
   RenderHtml: boolean;
+  /** The Files preview shows a Mermaid file as a diagram rather than as source. */
+  RenderMermaid: boolean;
   DiffScope: IDiffDefaultScope;
   /** The details card's limit groups opened or folded by hand, by provider instance and group. */
   FoldedLimits: Record<string, boolean>;
@@ -100,6 +102,7 @@ const KEYS = {
   RenderMarkdown: "t3code.renderMarkdown",
   RenderTable: "t3code.renderTable",
   RenderHtml: "t3code.renderBrowserFile",
+  RenderMermaid: "t3code.renderMermaid",
   DiffScope: "reflex-web:diff-scope",
   FoldedLimits: "reflex-web:folded-limits",
 } as const;
@@ -181,6 +184,7 @@ export function readPreferences(): IPreferences {
     RenderMarkdown: readJson(KEYS.RenderMarkdown) === true,
     RenderTable: readJson(KEYS.RenderTable) !== false,
     RenderHtml: readJson(KEYS.RenderHtml) !== false,
+    RenderMermaid: readJson(KEYS.RenderMermaid) !== false,
     DiffScope: diffScope(readJson(KEYS.DiffScope)),
     FoldedLimits: flags(readJson(KEYS.FoldedLimits)),
   };

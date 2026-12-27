@@ -31,6 +31,7 @@ describe("this device's preferences", () => {
       "t3code.renderMarkdown": "true",
       "t3code.renderTable": "false",
       "t3code.renderBrowserFile": "false",
+      "t3code.renderMermaid": "false",
       "reflex-web:diff-scope": '"latest-turn"',
       "reflex-web:folded-limits": '{"a":true,"b":"yes"}',
     });
@@ -52,6 +53,7 @@ describe("this device's preferences", () => {
       RenderMarkdown: true,
       RenderTable: false,
       RenderHtml: false,
+      RenderMermaid: false,
       DiffScope: "latest-turn",
       FoldedLimits: { a: true },
     });
@@ -82,6 +84,7 @@ describe("this device's preferences", () => {
       RenderMarkdown: false,
       RenderTable: true,
       RenderHtml: true,
+      RenderMermaid: true,
       DiffScope: "branch",
       FoldedLimits: {},
     });

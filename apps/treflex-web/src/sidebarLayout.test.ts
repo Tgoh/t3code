@@ -23,6 +23,7 @@ const preferences: IPreferences = {
   RenderMarkdown: false,
   RenderTable: true,
   RenderHtml: true,
+  RenderMermaid: true,
   DiffScope: "branch",
   FoldedLimits: {},
 };

@@ -25,6 +25,7 @@ import {
   offersWordWrap,
   isHtmlPreviewFile,
   isMarkdownPreviewFile,
+  isMermaidPreviewFile,
   type IRenderedMode,
   type IUnsupportedText,
   type IWorkspaceMediaKind,
@@ -42,7 +43,7 @@ import {
   workspaceCopyable,
   workspaceMediaKind,
 } from "./filePreview";
-import { SourceView, SurfaceFailure, SurfaceLoading, useSignedMedia } from "./fileSurface";
+import { NOTICE, SourceView, SurfaceFailure, SurfaceLoading, useSignedMedia } from "./fileSurface";
 import {
   Check,
   ChevronRight,
@@ -90,6 +91,7 @@ import { wordWrap } from "./Settings";
 const LargeFile = lazy(() => import("./LargeFile"));
 const HtmlFile = lazy(() => import("./HtmlFile"));
 const FontFile = lazy(() => import("./FontFile"));
+const MermaidFile = lazy(() => import("./MermaidFile"));
 const LargeTextView = lazy(async () => ({
   default: (await import("./LargeTextView")).LargeTextView,
 }));
@@ -101,6 +103,7 @@ const RENDER_PREFERENCE = {
   markdown: "RenderMarkdown",
   table: "RenderTable",
   html: "RenderHtml",
+  mermaid: "RenderMermaid",
 } as const satisfies Record<IRenderedMode, string>;
 
 /** Reads a large file's text from its viewer, which alone holds all of it. */
@@ -179,6 +182,25 @@ function SmallTable(props: {
         positionKey={props.positionKey}
       />
     </Loading>
+  );
+}
+
+function RenderedDiagram(props: {
+  text: string;
+  /** The whole file's size when `text` is only its first megabyte, else null. */
+  cutFrom: number | null;
+}) {
+  return (
+    <>
+      <Show when={props.cutFrom !== null}>
+        <div class={NOTICE}>
+          Preview limited to the first 1 MB of a {props.cutFrom?.toLocaleString()} byte file.
+        </div>
+      </Show>
+      <Loading fallback={<SurfaceLoading />}>
+        <MermaidFile text={props.text} />
+      </Loading>
+    </>
   );
 }
 
@@ -640,11 +662,12 @@ function AttachmentView(props: {
   const mode = (): IRenderedMode | null => {
     const shown = kind();
     if (props.sourceOnly === true) return null;
-    if (shown === "markdown" || shown === "html") return shown;
+    if (shown === "markdown" || shown === "html" || shown === "mermaid") return shown;
     return delimiter() !== null && needsText() ? "table" : null;
   };
   const markdownRendered = () => mode() === "markdown" && rendered();
   const htmlRendered = () => mode() === "html" && rendered();
+  const mermaidRendered = () => mode() === "mermaid" && rendered();
   const table = () => (mode() === "table" && rendered() ? delimiter() : null);
   const copy: ICopySource = { current: null };
   const download = (): AssetResource =>
@@ -673,6 +696,7 @@ function AttachmentView(props: {
           text() !== null &&
           !markdownRendered() &&
           !htmlRendered() &&
+          !mermaidRendered() &&
           table() === null
         }
       >
@@ -684,7 +708,7 @@ function AttachmentView(props: {
           <TextWrap class="size-3.5" />
         </SurfaceAction>
       </Show>
-      <Show when={text()}>
+      <Show when={mermaidRendered() && text()?.Truncated ? null : text()}>
         {(held) => (
           <CopyAction read={() => (held().Truncated ? readCopySource(copy) : held().Text)} />
         )}
@@ -739,6 +763,14 @@ function AttachmentView(props: {
         </Match>
         <Match when={needsText() && text() === null && unsupported() === null}>
           <SurfaceLoading />
+        </Match>
+        <Match when={mermaidRendered() ? text() : null}>
+          {(held) => (
+            <RenderedDiagram
+              text={held().Text}
+              cutFrom={held().Truncated ? props.sizeBytes : null}
+            />
+          )}
         </Match>
         <Match when={text()?.Truncated ? text() : null}>
           {(held) => (
@@ -864,6 +896,7 @@ function WorkspaceFile(props: {
     if (isMarkdownPreviewFile(path()))
       return (text()?.ByteLength ?? 0) <= FULL_TEXT_MAX_BYTES ? "markdown" : null;
     if (isHtmlPreviewFile(path())) return "html";
+    if (isMermaidPreviewFile(path())) return "mermaid";
     return delimiter() === null ? null : "table";
   };
   const [handledReveal, setHandledReveal] = createSignal<number | null>(null);
@@ -880,6 +913,7 @@ function WorkspaceFile(props: {
   };
   const markdownRendered = () => mode() === "markdown" && rendered();
   const htmlRendered = () => mode() === "html" && rendered();
+  const mermaidRendered = () => mode() === "mermaid" && rendered();
   const table = () => (mode() === "table" && rendered() ? delimiter() : null);
   const copy: ICopySource = { current: null };
   const [wrapOverride, setWrapOverride] = createSignal<boolean | null>(null);
@@ -941,7 +975,7 @@ function WorkspaceFile(props: {
           when={offersWordWrap({
             text: text() !== null,
             media: mediaKind() !== null,
-            rendered: markdownRendered() || htmlRendered() || table() !== null,
+            rendered: markdownRendered() || htmlRendered() || mermaidRendered() || table() !== null,
           })}
         >
           <SurfaceAction
@@ -957,7 +991,7 @@ function WorkspaceFile(props: {
             <RenderedToggle mode={held()} rendered={rendered()} onPress={toggleRendered} />
           )}
         </Show>
-        <Show when={large() || copyable() !== null}>
+        <Show when={(large() && !mermaidRendered()) || copyable() !== null}>
           <CopyAction read={() => copyable() ?? readCopySource(copy)} />
         </Show>
         <Show when={!attachmentShown()}>
@@ -1078,6 +1112,14 @@ function WorkspaceFile(props: {
               <SurfaceFailure
                 message={message()}
                 onRetry={() => void dispatch(reloadFile, session)}
+              />
+            )}
+          </Match>
+          <Match when={mermaidRendered() && text()}>
+            {(held) => (
+              <RenderedDiagram
+                text={held().Contents}
+                cutFrom={held().Truncated ? held().ByteLength : null}
               />
             )}
           </Match>
