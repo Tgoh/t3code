@@ -88,6 +88,7 @@ import { type IArchivePage, loadArchived } from "./ArchivePage";
 import type { IUsagePage } from "./UsagePage";
 import { getDefaultTerminal, type ITerminal } from "./Terminal";
 import { type IWireClientSettings, storedClientSettingsEffect } from "./Infrastructure/settings";
+import { rememberPanelEffect } from "./Infrastructure/rightPanelMemory";
 import { rememberTerminalEffect } from "./Infrastructure/terminalMemory";
 import {
   getDefaultOpenThread,
@@ -135,9 +136,8 @@ import {
 import {
   diffOf,
   DIFF_SURFACE,
-  fileOf,
   openSurface,
-  removeSurface,
+  removeSurfaces,
   sideThreadOf,
   threadSurfaceId,
 } from "./RightPanel";
@@ -159,6 +159,7 @@ import {
   type IThreadSession,
   placeSession,
   restoreDraft,
+  settlePanel,
   settleQuestions,
   settleQueuedEdits,
   settleSend,
@@ -365,7 +366,10 @@ function* sessionOf(
   return session;
 }
 
-/** The selected thread, unless it's a draft no send has started, and the one beside it, if any. */
+/**
+ * The selected thread, unless it's a draft no send has started, and the side thread on screen
+ * beside it. The other side threads its panel has tabs for aren't placed.
+ */
 function placedThreads(draft: IEnvironment): Map<string, IThreadPlace> {
   const placed = new Map<string, IThreadPlace>();
   const selected = draft.Local.SelectedThreadId;
@@ -393,6 +397,8 @@ function* isLive(draft: IEnvironment, threadId: string): ActionGenerator<boolean
  * one beside it. Whatever changes the selection, a side thread or a wait on a stream calls it after.
  */
 export const followLive = action(function* followLive(draft: IEnvironment): ActionGenerator {
+  // A fresh session restores its panel's tabs, which place a side thread too.
+  if (draft.Local.SelectedThreadId !== null) yield* sessionOf(draft, draft.Local.SelectedThreadId);
   for (const thread of Object.values(draft.Replica.OpenThreads)) {
     if (!(yield* isLive(draft, thread.ThreadId))) yield* retainThread(thread);
   }
@@ -443,22 +449,23 @@ export const openSideThread = action(function* openSideThread(
     panelAvailable,
   });
   if (target === "main" || host === undefined) {
-    if (host !== undefined) dropPanels(host, threadId);
+    if (host !== undefined) yield* dropPanels(host, threadId);
     yield* selectThread(draft, threadId);
     return;
   }
   yield* showSideThread(draft, host, threadId);
 });
 
-function dropPanels(host: IThreadSession, threadId: string): void {
+function* dropPanels(host: IThreadSession, threadId: string): ActionGenerator {
   const { Right } = host.Panels;
-  if (diffOf(Right)?.ThreadId === threadId && host.ThreadId !== threadId)
-    removeSurface(Right, DIFF_SURFACE);
-  removeSurface(Right, threadSurfaceId(threadId));
+  const held = Right.Surfaces.length;
+  const diffs = diffOf(Right)?.ThreadId === threadId && host.ThreadId !== threadId;
+  removeSurfaces(Right, [threadSurfaceId(threadId), ...(diffs ? [DIFF_SURFACE] : [])]);
+  if (Right.Surfaces.length < held) yield* settlePanel(host);
 }
 
-function dropFromPanels(draft: IEnvironment, threadId: string): void {
-  for (const host of Object.values(draft.Local.ThreadSessions)) dropPanels(host, threadId);
+function* dropFromPanels(draft: IEnvironment, threadId: string): ActionGenerator {
+  for (const host of Object.values(draft.Local.ThreadSessions)) yield* dropPanels(host, threadId);
 }
 
 // Follows `parentPanel.openToolDiff` in apps/web/src/components/ChatView.tsx.
@@ -478,11 +485,8 @@ function* showSideThread(
   host: IThreadSession,
   threadId: string,
 ): ActionGenerator {
-  const { Right } = host.Panels;
-  const held = sideThreadOf(Right);
-  openSurface(Right, { Kind: "thread", ThreadId: threadId });
-  if (held === threadId) return;
-  if (held !== null && !isSideChat(draft, held)) removeSurface(Right, threadSurfaceId(held));
+  openSurface(host.Panels.Right, { Kind: "thread", ThreadId: threadId });
+  yield* settlePanel(host);
   yield* followLive(draft);
 }
 
@@ -743,8 +747,9 @@ function* forgetSession(draft: IEnvironment, threadId: string): ActionGenerator 
   yield* storeDraftFilesEffect({ ThreadId: threadId, Files: [] });
   yield* dropDictation(draft.Local.Dictation, threadId);
   delete draft.Local.ThreadSessions[threadId];
-  dropFromPanels(draft, threadId);
+  yield* dropFromPanels(draft, threadId);
   yield* rememberTerminalEffect({ ThreadId: threadId, Terminal: null });
+  yield* rememberPanelEffect({ ThreadId: threadId, Panel: null });
   if (draft.Local.SelectedThreadId === threadId) {
     draft.Local.SelectedThreadId = null;
     yield* syncAddress(draft, false);
@@ -1309,7 +1314,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   // missing thread for home, replacing its address.
   *"Thread/Missing"(draft, { ThreadId }) {
     yield* closeThread(draft, ThreadId);
-    dropFromPanels(draft, ThreadId);
+    yield* dropFromPanels(draft, ThreadId);
     if (draft.Local.SelectedThreadId === ThreadId) {
       draft.Local.SelectedThreadId = null;
       yield* syncAddress(draft, false);
@@ -1334,8 +1339,8 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"Thread/WorkspaceChanged"(draft, { ThreadId }) {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session === undefined) return;
-    const { Right } = session.Panels;
-    if (diffOf(Right) !== null || fileOf(Right) !== null) yield* handOff(followWorkspace(session));
+    if (session.Panels.Right.Surfaces.some((surface) => surface.Kind !== "thread"))
+      yield* handOff(followWorkspace(session));
   },
   *"Shell/ProjectsChanged"(draft) {
     const session = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
@@ -1347,8 +1352,10 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"Diff/DefaultScope"(draft, { Scope }) {
     yield* setPreferences(draft, { DiffScope: Scope });
   },
-  *"Side/Closed"(draft, { ThreadId }) {
+  *"Side/Placed"(draft) {
     yield* followLive(draft);
+  },
+  *"Side/Closed"(draft, { ThreadId }) {
     if (yield* isDiscardable(draft, ThreadId)) yield* handOff(discardSideChat(draft, ThreadId));
   },
   *"Git/StatusFollowed"(draft) {

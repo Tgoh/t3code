@@ -13,7 +13,6 @@ import {
 } from "./icons";
 import { arrowStep, stepHighlight } from "./listNavigation";
 import { useNavigation } from "./navigation";
-import { PanelHeader } from "./PanelHeader";
 import { type ISurfaceAction, type ISurfaceKind, shortcutAction } from "./surfaces";
 import { Kbd } from "./ui/Kbd";
 
@@ -23,14 +22,14 @@ const ITEM =
 function ItemContent(props: { action: ISurfaceAction }) {
   return (
     <>
-      {ICONS[props.action.Kind]()}
+      {SURFACE_ICONS[props.action.Kind]()}
       <span class="min-w-0 flex-1 truncate">{props.action.Label}</span>
       <Kbd>{props.action.Shortcut}</Kbd>
     </>
   );
 }
 
-const ICONS: Record<ISurfaceKind, () => JSX.Element> = {
+export const SURFACE_ICONS: Record<ISurfaceKind, () => JSX.Element> = {
   browser: () => <Globe />,
   terminal: () => <SquareTerminal />,
   files: () => <Files />,
@@ -44,7 +43,6 @@ const ICONS: Record<ISurfaceKind, () => JSX.Element> = {
 export function SurfaceLauncher(props: {
   actions: ISurfaceAction[];
   onRun: (kind: ISurfaceKind) => void;
-  onClose: () => void;
 }) {
   const available = () => props.actions.filter((action) => action.Unavailable === null);
   const [highlight, setHighlight] = createSignal(-1);
@@ -76,46 +74,43 @@ export function SurfaceLauncher(props: {
     }
   };
   return (
-    <>
-      <PanelHeader closeLabel="Close panel" onClose={props.onClose} />
-      <div
-        class="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-6 pt-0 pb-(--workspace-topbar-height) outline-none"
-        tabindex={0}
-        aria-label="Open a surface"
-        onKeyDown={onKeyDown}
-      >
-        <div class="w-full max-w-80 py-6">
-          <h3 class="mx-0 mt-0 mb-3 text-center text-[14px] font-medium">Open a surface</h3>
-          <div class="flex flex-col gap-0.5">
-            <For each={props.actions}>
-              {(action) => (
-                <Show
-                  when={action.Unavailable === null}
-                  fallback={
-                    <div
-                      class={ITEM}
-                      tabindex={0}
-                      aria-disabled="true"
-                      data-tip={action.Unavailable ?? undefined}
-                    >
-                      <ItemContent action={action} />
-                    </div>
-                  }
-                >
-                  <button
+    <div
+      class="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-6 pt-0 pb-(--workspace-topbar-height) outline-none"
+      tabindex={0}
+      aria-label="Open a surface"
+      onKeyDown={onKeyDown}
+    >
+      <div class="w-full max-w-80 py-6">
+        <h3 class="mx-0 mt-0 mb-3 text-center text-[14px] font-medium">Open a surface</h3>
+        <div class="flex flex-col gap-0.5">
+          <For each={props.actions}>
+            {(action) => (
+              <Show
+                when={action.Unavailable === null}
+                fallback={
+                  <div
                     class={ITEM}
-                    data-highlighted={available()[highlight()] === action ? "" : undefined}
-                    onMouseEnter={() => setHighlight(available().indexOf(action))}
-                    onClick={() => props.onRun(action.Kind)}
+                    tabindex={0}
+                    aria-disabled="true"
+                    data-tip={action.Unavailable ?? undefined}
                   >
                     <ItemContent action={action} />
-                  </button>
-                </Show>
-              )}
-            </For>
-          </div>
+                  </div>
+                }
+              >
+                <button
+                  class={ITEM}
+                  data-highlighted={available()[highlight()] === action ? "" : undefined}
+                  onMouseEnter={() => setHighlight(available().indexOf(action))}
+                  onClick={() => props.onRun(action.Kind)}
+                >
+                  <ItemContent action={action} />
+                </button>
+              </Show>
+            )}
+          </For>
         </div>
       </div>
-    </>
+    </div>
   );
 }

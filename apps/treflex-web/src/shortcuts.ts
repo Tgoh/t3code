@@ -6,12 +6,20 @@ import type { IOverlayStack } from "./overlays";
 import { DIFF_SURFACE } from "./RightPanel";
 import { addTerminal, endShell, toggleTerminal } from "./Terminal";
 import {
-  closeRightPanel,
-  closeSurface,
+  closeSurfaces,
+  hideRightPanel,
   openDiff,
   toggleDetails,
+  toggleMaximized,
   toggleRightPanel,
 } from "./ThreadSession";
+
+export const OPEN_SURFACE_MENU_EVENT = "treflex:open-surface-menu";
+export const CLOSE_SELECTED_TABS_EVENT = "treflex:close-selected-tabs";
+
+/** Asks the tab strip on screen, which alone knows its menu and selection, and says whether it did. */
+const askTabs = (event: string): boolean =>
+  !window.dispatchEvent(new CustomEvent(event, { cancelable: true }));
 
 /** A handler for plain keys while something on screen takes them, as the surface launcher does. */
 export type ILetterKeys = (event: KeyboardEvent) => boolean;
@@ -105,12 +113,18 @@ export function runPanelShortcut(
     case "rightPanel.toggle":
       void dispatch(toggleRightPanel, session);
       return true;
+    case "rightPanel.toggleMaximized":
+      void dispatch(toggleMaximized, session);
+      return true;
+    case "rightPanel.new":
+      return askTabs(OPEN_SURFACE_MENU_EVENT);
     case "rightPanel.close":
-      if (!panels.RightPanelOpen) return false;
-      void dispatch(closeRightPanel, session);
+      if (panels.ShownSurfaceId === null) return false;
+      if (!askTabs(CLOSE_SELECTED_TABS_EVENT))
+        void dispatch(closeSurfaces, session, [panels.ShownSurfaceId]);
       return true;
     case "diff.toggle":
-      if (panels.DiffOpen) void dispatch(closeSurface, session, DIFF_SURFACE);
+      if (panels.ShownSurfaceId === DIFF_SURFACE) void dispatch(hideRightPanel, session);
       else if (panels.Diff) void dispatch(openDiff, session, null, null);
       else return false;
       return true;

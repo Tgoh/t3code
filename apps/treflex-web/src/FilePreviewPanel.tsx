@@ -61,7 +61,7 @@ import {
   TriangleAlert,
 } from "./icons";
 import { ImageDialog } from "./ImageDialog";
-import { FileIcon, Markdown, useMediaUrl } from "./Markdown";
+import { Markdown, useMediaUrl } from "./Markdown";
 import {
   EMPTY_MEDIA_URL,
   type IMediaUrl,
@@ -69,8 +69,6 @@ import {
   retryMediaUrl,
 } from "./markdownImage";
 import OpenThread from "./OpenThread";
-import { PanelHeader } from "./PanelHeader";
-import { surfaceId } from "./RightPanel";
 import ThreadSession from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { Presence } from "./ui/Presence";
@@ -80,20 +78,13 @@ import { ScrollArea } from "./ui/ScrollArea";
 import { Spinner } from "./ui/Spinner";
 import { toastManager } from "./ui/toastStore";
 import { Toggle } from "./ui/Toggle";
-import {
-  closeSurface,
-  openLauncher,
-  projectName as projectNameSelector,
-  reloadFile,
-  settleFileReveal,
-} from "./ThreadSession";
+import { projectName as projectNameSelector, reloadFile, settleFileReveal } from "./ThreadSession";
 import { colorScheme, setPreferences } from "./Preferences";
 import { wordWrap } from "./Settings";
 
 // Follows apps/web/src/components/files/FilePreviewPanel.tsx, AttachmentFilePreview.tsx,
-// fileSurfaceChrome.tsx, FileBreadcrumbs.tsx, PreviewImageContent.tsx and AudioPreview.tsx, and the
-// file tab of apps/web/src/components/RightPanelTabs.tsx. ThreadView loads this module with the
-// first file, so Pierre's viewer stays out of the main bundle.
+// fileSurfaceChrome.tsx, FileBreadcrumbs.tsx, PreviewImageContent.tsx and AudioPreview.tsx.
+// ThreadView loads this module with the first file, so Pierre's viewer stays out of the main bundle.
 
 const SUBHEADER =
   "flex h-10 min-h-10 shrink-0 items-center gap-2 border-b border-border/60 bg-background px-3";
@@ -1030,57 +1021,31 @@ function WorkspaceFile(props: {
 export function FilePreviewPanel(props: { panel: IFilePanel }) {
   const session = useProvider(ThreadSession);
   const dispatch = useDispatch();
-  const name = () => {
-    const source = props.panel.Source;
-    return source.Kind === "attachment" ? source.Name : fileBasename(source.Path) || source.Path;
-  };
   return (
-    <>
-      <PanelHeader
-        closeLabel="Close file"
-        onClose={() =>
-          dispatch(closeSurface, session, surfaceId({ Kind: "file", Panel: props.panel }))
-        }
-      >
-        <span class="inline-flex h-6 min-w-0 items-center gap-1 rounded-lg bg-accent px-2 text-[12px] font-medium">
-          <FileIcon path={name()} class="size-3.5 shrink-0" />
-          <span class="truncate">{name()}</span>
-        </span>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label="Add panel surface"
-          data-tip="Add panel surface"
-          onClick={() => dispatch(openLauncher, session)}
-        >
-          <Plus />
-        </Button>
-      </PanelHeader>
-      <Switch>
-        <Match when={props.panel.Source.Kind === "workspace" ? props.panel.Source : null} keyed>
-          {(source) => <WorkspaceFile panel={props.panel} source={source} />}
-        </Match>
-        <Match when={props.panel.Source.Kind === "attachment" ? props.panel.Source : null} keyed>
-          {(source) => (
-            <AttachmentView
-              name={source.Name}
-              mimeType={source.MimeType}
-              sizeBytes={source.SizeBytes}
-              origin="Attachment"
-              resource={{
-                _tag: "attachment",
-                attachmentId: source.Id,
-                fileName: source.Name,
-                mimeType: source.MimeType,
-                disposition: "inline",
-              }}
-              read={props.panel.Read}
-              onRetry={() => void dispatch(reloadFile, session)}
-            />
-          )}
-        </Match>
-      </Switch>
-    </>
+    <Switch>
+      <Match when={props.panel.Source.Kind === "workspace" ? props.panel.Source : null} keyed>
+        {(source) => <WorkspaceFile panel={props.panel} source={source} />}
+      </Match>
+      <Match when={props.panel.Source.Kind === "attachment" ? props.panel.Source : null} keyed>
+        {(source) => (
+          <AttachmentView
+            name={source.Name}
+            mimeType={source.MimeType}
+            sizeBytes={source.SizeBytes}
+            origin="Attachment"
+            resource={{
+              _tag: "attachment",
+              attachmentId: source.Id,
+              fileName: source.Name,
+              mimeType: source.MimeType,
+              disposition: "inline",
+            }}
+            read={props.panel.Read}
+            onRetry={() => void dispatch(reloadFile, session)}
+          />
+        )}
+      </Match>
+    </Switch>
   );
 }
 

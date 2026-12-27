@@ -66,18 +66,17 @@ Medium. Touches `ItemRequestViews.tsx` (`HandoffCard`) and `ItemRequest.ts` (`ha
 
 ### New in stock, not ports
 
-For Tam to pick from: the Workflows page and inbox; cancelling a running push; host pressure warnings; `/fork`; reordering queued messages; drag-to-collapse sidebar; Ctrl+Tab recent threads; folder previews of six threads with a folder dot; dropping a thread on a folder to move it; usage bars showing used or remaining; changed-image previews in diffs; Claude's Auto shown unavailable where its settings turn it off; chat file links opening in a dialog or the diff; download from Files and chat links; table "Copy for chat apps" and "Copy as PNG"; the new commands (`thread.toggleRead`, `thread.previousTurn`, `thread.nextTurn`, `composer.sendAndNextThread`, `terminal.previous`, `terminal.next`, `rightPanel.toggleMaximized`, Escape for `thread.stop`).
+For Tam to pick from: the Workflows page and inbox; cancelling a running push; host pressure warnings; `/fork`; reordering queued messages; drag-to-collapse sidebar; Ctrl+Tab recent threads; folder previews of six threads with a folder dot; dropping a thread on a folder to move it; usage bars showing used or remaining; changed-image previews in diffs; Claude's Auto shown unavailable where its settings turn it off; chat file links opening in a dialog or the diff; download from Files and chat links; table "Copy for chat apps" and "Copy as PNG"; the new commands (`thread.toggleRead`, `thread.previousTurn`, `thread.nextTurn`, `composer.sendAndNextThread`, `terminal.previous`, `terminal.next`, Escape for `thread.stop`).
 
 ## Before the missing features
 
-One at a time, in this order. The reasons, and what each could break, are in two reports on Tam's PC: `G:\Sorted\Code\t3code-dev-home\notes\treflex-0.4-simplify.md` and `treflex-client-as-scenes.md` beside it.
+The reasons, and what it could break, are in two reports on Tam's PC: `G:\Sorted\Code\t3code-dev-home\notes\treflex-0.4-simplify.md` and `treflex-client-as-scenes.md` beside it.
 
-1. **The right panel's tabs,** which is "Multi-surface right panel tabs" below.
-2. **Server failures through `attempt`,** in place of a `catch` that has to remember `serverError()`, then the lint rule that enforces it (`catch-round-yield`). It also fixes `openTerminalPath` in `Environment.ts`, whose bare `catch` hides our own bugs.
+1. **Server failures through `attempt`,** in place of a `catch` that has to remember `serverError()`, then the lint rule that enforces it (`catch-round-yield`). It also fixes `openTerminalPath` in `Environment.ts`, whose bare `catch` hides our own bugs.
 
 ## 3. Missing features
 
-Each item groups related gaps from `issues.md`, which lists them in full. They can run in parallel, apart from items that touch the same view, and new right panel surfaces wait for its tabs, from the section above, to merge.
+Each item groups related gaps from `issues.md`, which lists them in full. They can run in parallel, apart from items that touch the same view.
 
 - **Stock features from the 2026-11-22 sync,** Tam's picks:
   - **What's left of side threads.** Subagents and side chats open beside the thread or in its place. Still missing:
@@ -85,16 +84,11 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
     - the side chat header's "Add to chat" and Delete;
     - `/side` and `/btw`;
     - the read-only bar's live status line (stock's `formatProviderSubagentStatus`), and the pane's "Subagent of" and "Context from" dividers;
-    - tabs and keeping the open side thread across a reload, under "Multi-surface right panel tabs";
     - forgetting the session of a side chat that was deleted unused, which stays until reload.
 - **Composer.** `@` thread items and chips in place of markdown links, the built-in `/model` and `/clear`, keyboard shortcuts, project skills from the workspace snapshot with the Show skills in slash menu setting, and stock's steer-while-approvals-show override. See "Composer: no stash…" and "A send during a run…".
 - **Sidebar.** Moving on from the open thread when it's snoozed, stock's sweep (drag from a row's Settle, Un-settle or Wake across others), the Archived undo notice, the auto-settle toggle, and snooze presets on the Threads settings page, which the custom snooze dialog's "Edit snooze options" link needs. See the "Sidebar" entries.
 - **Thread details and git.** Context and usage rows, environment and worktree pickers, git progress phases and hook output, View PR, Initialize Git and Publish repository. See "Thread details" and "Thread details, git". Two threads on one checkout also need to share its running git work, as stock's `vcsAction.ts` does by environment and folder: each session has its own `Git` today, so a second thread's button looks idle during the first one's push and can start another. The commit message being typed stays with the thread.
-- **Multi-surface right panel tabs.** Stock's tab strip (`RightPanelTabs.tsx`, `rightPanelStore.ts`): the diff, side threads and other surfaces open as tabs side by side, with "+", maximize and reordering, and the open tabs and side thread kept across a reload. See "Right panel: … No tabs or maximize". The panel already holds a list of surfaces and which is in front (`RightPanel.ts`). What changes with tabs:
-  - `openSurface` stops closing the diff and the file, and moving a held surface to the end, and `showSideThread` in `Environment.ts` stops closing a subagent.
-  - `fallBack` picks the closed tab's neighbour, as stock does, where today it's the last opened.
-  - `sideThreadOf`, which says whose stream stays open, can't go by the list's order once tabs can be reordered.
-  - `toggleRightPanel` hides the panel with its tabs kept, where today it closes the front one. Only the person closing a side chat's tab may delete it, and never while it holds text, files or an unanswered send, so every tab's X goes through `closeSurface` in `ThreadSession.ts`.
+- **What's left of the right panel's tabs.** Preview file tabs, shown in italics and replaced by the next file, reopening a closed tab, and the setting that shares one panel width between threads. See "Right panel".
 - **Diff panel.** The Commits submenu, the base ref picker, the file tree, hide test files and lazy loading of large Git diffs. See the "Diff panel" entries.
 - **Terminal.** The thread's other server terminals as tabs, from the terminal metadata stream, and stock's script reuse of an idle shell. See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
 - **Right panel surfaces.** The rest of Files, then Pull request and Browser, which the launcher lists but disables (Tam left the order open, 2026-11-23). Keep right-panel changes from the diff panel and these from running at once.

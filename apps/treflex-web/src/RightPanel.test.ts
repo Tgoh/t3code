@@ -1,5 +1,6 @@
+import type { KeybindingCommand } from "@t3tools/contracts";
 import { settled } from "treflex";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import {
   openSideThread,
@@ -10,24 +11,26 @@ import {
 } from "./Environment";
 import type { IThreadCommand } from "./Infrastructure/commandEffects";
 import type { IWireShellItem } from "./Infrastructure/wire";
-import { diffOf, frontSurface, launcherShown } from "./RightPanel";
+import { diffOf, fileOf, movedOrder, shownSurface, surfaceId } from "./RightPanel";
 import { runPanelShortcut } from "./shortcuts";
-import { connect } from "./testing/server";
+import { connect, type IStoredDrafts } from "./testing/server";
 import { emptyProjection, run, snapshotOf, THREAD_ID } from "./testing/threadFixture";
 import {
   chooseDiffScope,
-  closeLauncher,
-  closeRightPanel,
+  closeSurfaces,
   followWorkspace,
+  moveSurfaces,
   openAttachment,
+  openDiff,
   openFile,
-  openLauncher,
-  panels,
+  resizeRightPanel,
+  restoreSize,
+  showSurface,
+  toggleMaximized,
   toggleRightPanel,
 } from "./ThreadSession";
 
 const HOST = THREAD_ID;
-const HOST_DIFF = `diff of ${HOST}`;
 
 const row = (id: string, sideChat = false) => ({
   id,
@@ -48,64 +51,75 @@ const row = (id: string, sideChat = false) => ({
 });
 
 /** The host thread on screen, which has the side chats `chat-1` to `chat-3` and two subagents. */
-async function beside() {
+async function beside(stored?: IStoredDrafts, shellLate = false) {
   const deleted: string[] = [];
+  const reads: string[] = [];
   const server = await connect({
+    ...(stored === undefined ? {} : { stored }),
     commands: {
       threadCommand: (effect: { ThreadId: string; Command: IThreadCommand }) => {
         if (effect.Command.Kind === "delete" && effect.Command.OnlyIfUnused === true)
           deleted.push(effect.ThreadId);
       },
-      threadDiff: () => ({ Diff: "patch", Repositories: [] }),
-      branchDiff: () => ({ Diff: "patch", HeadRef: null, BaseRef: null, Truncated: false }),
-      readProjectFile: () => ({
-        Kind: "text",
-        Contents: "text",
-        ByteLength: 4,
-        Truncated: false,
-      }),
+      threadDiff: () => {
+        reads.push("turn diff");
+        return { Diff: "patch", Repositories: [] };
+      },
+      branchDiff: () => {
+        reads.push("branch diff");
+        return { Diff: "patch", HeadRef: null, BaseRef: null, Truncated: false };
+      },
+      readProjectFile: (effect: { Path: string }) => {
+        reads.push(effect.Path);
+        return { Kind: "text", Contents: "text", ByteLength: 4, Truncated: false };
+      },
     },
   });
-  await server.sendShell({
-    kind: "snapshot",
-    snapshot: {
-      snapshotSequence: 1,
-      projects: [{ id: "project-1", title: "One", workspaceRoot: "/1" }],
-      threads: [
-        row(HOST),
-        row("chat-1", true),
-        row("chat-2", true),
-        row("chat-3", true),
-        row("agent-1"),
-        row("agent-2"),
-      ],
-      archivedThreads: [],
-    },
-  } as unknown as IWireShellItem);
+  const sendShell = () =>
+    server.sendShell({
+      kind: "snapshot",
+      snapshot: {
+        snapshotSequence: 1,
+        projects: [{ id: "project-1", title: "One", workspaceRoot: "/1" }],
+        threads: [
+          row(HOST),
+          row("chat-1", true),
+          row("chat-2", true),
+          row("chat-3", true),
+          row("agent-1"),
+          row("agent-2"),
+        ],
+        archivedThreads: [],
+      },
+    } as unknown as IWireShellItem);
+  if (!shellLate) await sendShell();
   await server.open();
   await server.sendThread(snapshotOf(emptyProjection(), 1));
+  await settled();
   const { runtime } = server;
   const host = () => server.sessionId(HOST);
+  const panel = () => server.session(HOST).Panels.Right;
   const then = async (work: Promise<unknown>) => {
     await work;
     await settled();
   };
   return {
     server,
+    sendShell: () => then(sendShell()),
     deleted,
+    reads,
+    panel,
+    tabs: () => panel().Surfaces.map(surfaceId),
+    /** The tab on screen, "launcher" for an open panel without one, or null for a hidden panel. */
     shows: () => {
-      const { Right } = server.session(HOST).Panels;
-      const front = frontSurface(Right);
-      expect(runtime.select(panels, server.session(HOST)).RightPanelOpen).toBe(
-        launcherShown(Right) || front !== null,
-      );
-      if (front === null) return launcherShown(Right) ? "launcher" : null;
-      if (front.Kind === "thread") return front.ThreadId;
-      if (front.Kind === "diff") return `diff of ${front.Panel.ThreadId}`;
-      const { Source } = front.Panel;
-      return Source.Kind === "attachment" ? Source.Id : Source.Path;
+      const shown = shownSurface(panel());
+      return shown !== null ? surfaceId(shown) : panel().Open ? "launcher" : null;
     },
-    scope: () => diffOf(server.session(HOST).Panels.Right)?.Scope,
+    live: () =>
+      runtime
+        .resources()
+        .filter((resource) => resource.key === "Thread/Stream")
+        .map((resource) => (resource.params as unknown as { ThreadId: string }).ThreadId),
     diff: (threadId = HOST) =>
       then(runtime.dispatch(openTurnDiff, server.envId(), threadId, 1, null)),
     attachment: (id = "shot") =>
@@ -121,22 +135,28 @@ async function beside() {
     file: (path: string) => then(runtime.dispatch(openFile, host(), path, null)),
     side: (threadId: string) =>
       then(runtime.dispatch(openSideThread, server.envId(), threadId, "primary")),
-    launcher: () => then(runtime.dispatch(openLauncher, host())),
+    remove: (threadId: string) =>
+      then(runtime.dispatch(threadCommand, server.envId(), threadId, { Kind: "delete" })),
+    show: (id: string) => then(runtime.dispatch(showSurface, host(), id)),
     toggle: () => then(runtime.dispatch(toggleRightPanel, host())),
-    close: () => then(runtime.dispatch(closeRightPanel, host())),
-    diffShortcut: () => {
+    close: (...ids: string[]) => then(runtime.dispatch(closeSurfaces, host(), ids)),
+    move: (ids: string[], targetId: string) =>
+      then(runtime.dispatch(moveSurfaces, host(), ids, targetId)),
+    maximize: () => then(runtime.dispatch(toggleMaximized, host())),
+    shortcut: async (command: KeybindingCommand) => {
       const shown = runtime.select(panelShortcuts, server.environment());
-      runPanelShortcut("diff.toggle", shown, (action, target, ...args) =>
+      const applied = runPanelShortcut(command, shown, (action, target, ...args) =>
         runtime.dispatch(action, target as never, ...args),
       );
-      return settled();
+      await settled();
+      return applied;
     },
   };
 }
 
 describe("the right panel", () => {
-  it("toggles the launcher while nothing is open, and otherwise closes what's in front", async () => {
-    const { shows, toggle, side, diff } = await beside();
+  it("opens the launcher while it has no tabs, and otherwise hides and shows its tabs", async () => {
+    const { tabs, shows, toggle, side, diff } = await beside();
     expect(shows()).toBeNull();
     await toggle();
     expect(shows()).toBe("launcher");
@@ -146,154 +166,197 @@ describe("the right panel", () => {
     await side("chat-1");
     await diff();
     await toggle();
-    expect(shows()).toBe("chat-1");
-    await toggle();
     expect(shows()).toBeNull();
+    expect(tabs()).toEqual(["thread:chat-1", "diff"]);
+    await toggle();
+    expect(shows()).toBe("diff");
   });
 
-  it("covers any surface with the launcher, and shows it again when the launcher closes", async () => {
-    const panel = await beside();
-    const { server, shows, launcher, close } = panel;
-    for (const [open, name] of [
-      [() => panel.side("chat-1"), "chat-1"],
-      [() => panel.diff(), HOST_DIFF],
-      [() => panel.attachment(), "shot"],
+  it("holds diffs, files, side chats and subagents side by side, in the order they opened", async () => {
+    const { tabs, shows, side, diff, attachment, file } = await beside();
+    await side("chat-1");
+    await diff();
+    await file("src/one.ts");
+    await side("agent-1");
+    await attachment();
+    await side("agent-2");
+    const order = [
+      "thread:chat-1",
+      "diff",
+      "file:src/one.ts",
+      "thread:agent-1",
+      "attachment:shot",
+      "thread:agent-2",
+    ];
+    expect(tabs()).toEqual(order);
+
+    for (const [open, id] of [
+      [() => side("chat-1"), "thread:chat-1"],
+      [() => diff("agent-1"), "diff"],
+      [() => file("src/one.ts"), "file:src/one.ts"],
     ] as const) {
       await open();
-      await launcher();
-      expect(shows()).toBe("launcher");
-      await close();
-      expect(shows()).toBe(name);
-      await launcher();
-      await server.runtime.dispatch(closeLauncher, server.sessionId(HOST));
-      expect(shows()).toBe(name);
-      await launcher();
-      await open();
-      expect(shows()).toBe(name);
+      expect(shows()).toBe(id);
+      expect(tabs()).toEqual(order);
     }
   });
 
-  it("replaces a diff with a file and a file with a diff, both over the side thread", async () => {
-    const { shows, side, diff, attachment, file, close } = await beside();
-    await side("agent-1");
-    await diff();
-    await attachment();
-    expect(shows()).toBe("shot");
-    await file("src/one.ts");
-    await file("src/two.ts");
-    expect(shows()).toBe("src/two.ts");
-    await diff();
-    await diff("agent-1");
-    expect(shows()).toBe("diff of agent-1");
-    await close();
-    expect(shows()).toBe("agent-1");
-    await close();
-    expect(shows()).toBeNull();
+  it("shows the tab to the right of a closed front one, else the left, and closes with its last tab", async () => {
+    const { tabs, shows, side, show, close, panel } = await beside();
+    for (const id of ["agent-1", "agent-2", "chat-1", "chat-2"]) await side(id);
+    await show("thread:agent-2");
+    await close("thread:agent-2");
+    expect(shows()).toBe("thread:chat-1");
+    await close("thread:agent-1");
+    expect(shows()).toBe("thread:chat-1");
+    await show("thread:chat-2");
+    await close("thread:chat-2");
+    expect(shows()).toBe("thread:chat-1");
+    await close("thread:chat-1");
+    expect(tabs()).toEqual([]);
+    expect(panel()).toMatchObject({ Open: false, FrontId: null });
   });
 
-  it("closes a diff or a file when a side thread opens, the one already beside included", async () => {
-    const { shows, side, diff, attachment, close } = await beside();
-    await diff();
-    await side("agent-1");
-    expect(shows()).toBe("agent-1");
-    await attachment();
-    await side("agent-1");
-    expect(shows()).toBe("agent-1");
-    await close();
-    expect(shows()).toBeNull();
-  });
-
-  it("covers a side chat with another side thread, but closes a subagent", async () => {
-    const { deleted, shows, side, close } = await beside();
+  it("closes several tabs at once, and deletes the unused side chats among them", async () => {
+    const { deleted, tabs, shows, side, diff, show, close } = await beside();
     await side("chat-1");
     await side("agent-1");
-    await side("agent-2");
+    await diff();
     await side("chat-2");
     await side("chat-3");
-    await side("chat-1");
-    const order: Array<string | null> = [];
-    while (shows() !== null) {
-      order.push(shows());
-      await close();
-    }
-    expect(order).toEqual(["chat-1", "chat-3", "chat-2"]);
-    expect(deleted).toEqual(["chat-1", "chat-3", "chat-2"]);
+    await show("thread:agent-1");
+    await close("thread:chat-1", "thread:agent-1", "thread:chat-2");
+    expect(tabs()).toEqual(["diff", "thread:chat-3"]);
+    expect(shows()).toBe("diff");
+    expect(deleted).toEqual(["chat-1", "chat-2"]);
   });
 
-  it("keeps the thread under a diff or the launcher live, and no thread another one covers", async () => {
-    const { server, side, diff, launcher } = await beside();
-    const live = () =>
-      server.runtime
-        .resources()
-        .filter((resource) => resource.key === "Thread/Stream")
-        .map((resource) => (resource.params as unknown as { ThreadId: string }).ThreadId);
+  it("keeps the side thread on screen live, and none behind it or in a hidden panel", async () => {
+    const { live, side, diff, show, toggle, move } = await beside();
     await side("chat-1");
-    await side("chat-2");
+    await side("agent-1");
+    expect(live()).toEqual([HOST, "agent-1"]);
+    await move(["thread:agent-1"], "thread:chat-1");
+    expect(live()).toEqual([HOST, "agent-1"]);
+    await show("thread:chat-1");
+    expect(live()).toEqual([HOST, "chat-1"]);
+    await toggle();
+    expect(live()).toEqual([HOST]);
+    await toggle();
+    expect(live()).toEqual([HOST, "chat-1"]);
     await diff();
-    await launcher();
-    expect(live()).toEqual([HOST, "chat-2"]);
+    expect(live()).toEqual([HOST]);
   });
 
-  it("closes the diff under the launcher with the diff shortcut, and leaves the launcher", async () => {
-    const { shows, side, diff, launcher, close, diffShortcut } = await beside();
-    await side("chat-1");
+  it("reorders its tabs with the front one kept", async () => {
+    const { tabs, shows, side, show, move } = await beside();
+    for (const id of ["agent-1", "agent-2", "chat-1"]) await side(id);
+    await show("thread:agent-2");
+    await move(["thread:agent-1"], "thread:chat-1");
+    expect(tabs()).toEqual(["thread:agent-2", "thread:chat-1", "thread:agent-1"]);
+    expect(shows()).toBe("thread:agent-2");
+  });
+
+  it("drops a group past its target when it moves right and before it when it moves left", () => {
+    const order = ["a", "b", "c", "d"];
+    expect(movedOrder(order, ["a", "b"], "c")).toEqual(["c", "a", "b", "d"]);
+    expect(movedOrder(order, ["c", "d"], "a")).toEqual(["c", "d", "a", "b"]);
+    expect(movedOrder(order, ["a", "b"], "b")).toBeNull();
+    expect(movedOrder(order, ["gone"], "b")).toBeNull();
+  });
+
+  it("maximizes, a hidden panel included, and is back at its size once hidden or restored", async () => {
+    const { server, panel, diff, toggle, maximize } = await beside();
     await diff();
-    await launcher();
-    await diffShortcut();
-    expect(shows()).toBe("launcher");
-    await close();
-    expect(shows()).toBe("chat-1");
+    await maximize();
+    expect(panel().Maximized).toBe(true);
+    await maximize();
+    expect(panel()).toMatchObject({ Open: true, Maximized: false });
+    await toggle();
+    await maximize();
+    expect(panel()).toMatchObject({ Open: true, Maximized: true });
+    await toggle();
+    expect(panel()).toMatchObject({ Open: false, Maximized: false });
+    await maximize();
+    await server.runtime.dispatch(restoreSize, server.sessionId(HOST));
+    expect(panel()).toMatchObject({ Open: true, Maximized: false });
   });
 
-  it("rereads the diff and the file under the launcher without bringing them forward", async () => {
-    const { server, shows, scope, file, launcher, close } = await beside();
+  it("brings the diff forward with the diff shortcut, and hides the panel when it's already there", async () => {
+    const { server, tabs, shows, side, diff, shortcut } = await beside();
+    const withTurn = {
+      ...emptyProjection(),
+      runs: [run("run-1", 1)],
+      checkpoints: [
+        {
+          id: "checkpoint-1",
+          threadId: HOST,
+          runId: "run-1",
+          appRunOrdinal: 1,
+          status: "ready",
+          files: [],
+        },
+      ],
+    };
+    await server.sendThread(snapshotOf(withTurn as never, 2));
+    await diff();
+    await side("chat-1");
+    await shortcut("diff.toggle");
+    expect(shows()).toBe("diff");
+    await shortcut("diff.toggle");
+    expect(shows()).toBeNull();
+    expect(tabs()).toEqual(["diff", "thread:chat-1"]);
+  });
+
+  it("closes the tab on screen with its shortcut, and leaves the key alone without one", async () => {
+    vi.stubGlobal("window", new EventTarget());
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const { shows, side, toggle, shortcut } = await beside();
+    await side("agent-1");
+    await side("agent-2");
+    expect(await shortcut("rightPanel.close")).toBe(true);
+    expect(shows()).toBe("thread:agent-1");
+    await toggle();
+    expect(await shortcut("rightPanel.close")).toBe(false);
+    await toggle();
+    expect(shows()).toBe("thread:agent-1");
+  });
+
+  it("rereads a diff or a file behind another tab only once it's shown", async () => {
+    const { server, reads, panel, shows, file, show } = await beside();
     const host = server.sessionId(HOST);
     await server.runtime.dispatch(chooseDiffScope, host, "latest");
-    expect(scope()).toBe("branch");
-    await launcher();
-    const checkpoint = {
-      id: "checkpoint-1",
-      threadId: HOST,
-      runId: "run-1",
-      appRunOrdinal: 1,
-      status: "ready",
-      files: [],
-    };
-    const withTurn = { ...emptyProjection(), runs: [run("run-1", 1)], checkpoints: [checkpoint] };
-    await server.sendThread(snapshotOf(withTurn as never, 2));
-    await server.runtime.dispatch(followWorkspace, host);
     await settled();
-    expect(scope()).toBe("turn");
-    expect(shows()).toBe("launcher");
-    await close();
-    expect(shows()).toBe(HOST_DIFF);
     await file("src/one.ts");
-    await launcher();
+    await file("src/two.ts");
+    reads.length = 0;
     await server.runtime.dispatch(followWorkspace, host);
     await settled();
-    expect(shows()).toBe("launcher");
+    expect(reads).toEqual(["src/two.ts"]);
+    expect(shows()).toBe("file:src/two.ts");
+    await show("file:src/one.ts");
+    expect(reads).toEqual(["src/two.ts", "src/one.ts"]);
+    expect(fileOf(panel())?.Stale).toBe(false);
+    await show("file:src/two.ts");
+    expect(reads).toEqual(["src/two.ts", "src/one.ts"]);
+    await show("diff");
+    expect(reads).toEqual(["src/two.ts", "src/one.ts", "branch diff"]);
+    expect(diffOf(panel())?.Stale).toBe(false);
   });
 
   it("takes out a thread that's deleted or opened in the main view, with its diff", async () => {
-    const { server, deleted, shows, side, diff, launcher, close } = await beside();
-    const remove = (threadId: string) =>
-      server.runtime.dispatch(threadCommand, server.envId(), threadId, { Kind: "delete" });
+    const { server, deleted, tabs, shows, side, diff, remove } = await beside();
     await side("chat-1");
     await side("chat-2");
     await diff("chat-2");
     await remove("chat-2");
-    expect(shows()).toBe("chat-1");
+    expect(tabs()).toEqual(["thread:chat-1"]);
+    expect(shows()).toBe("thread:chat-1");
 
-    await side("chat-3");
     await diff();
-    await remove("chat-3");
-    expect(shows()).toBe(HOST_DIFF);
-    await launcher();
     await remove("chat-1");
-    expect(shows()).toBe("launcher");
-    await close();
-    await close();
-    expect(shows()).toBeNull();
+    expect(tabs()).toEqual(["diff"]);
+    expect(shows()).toBe("diff");
 
     await side("agent-1");
     await diff("agent-1");
@@ -303,15 +366,61 @@ describe("the right panel", () => {
   });
 
   it("belongs to its thread, and is as it was left on return", async () => {
-    const { server, deleted, shows, side, diff, close } = await beside();
-    await side("chat-1");
+    const { server, deleted, tabs, shows, live, side, diff } = await beside();
     await diff();
+    await side("chat-1");
     await server.runtime.dispatch(selectThread, server.envId(), "agent-1");
     await server.runtime.dispatch(openSideThread, server.envId(), "agent-2", "primary");
+    expect(live()).toEqual(["agent-1", "agent-2"]);
     await server.runtime.dispatch(selectThread, server.envId(), HOST);
-    expect(shows()).toBe(HOST_DIFF);
-    await close();
-    expect(shows()).toBe("chat-1");
+    expect(tabs()).toEqual(["diff", "thread:chat-1"]);
+    expect(shows()).toBe("thread:chat-1");
+    expect(live()).toEqual([HOST, "chat-1"]);
     expect(deleted).toEqual([]);
+  });
+
+  it("comes back after a reload with its tabs, size and front one, and reads only that one", async () => {
+    const before = await beside();
+    await before.diff("agent-1");
+    await before.file("src/one.ts");
+    await before.attachment();
+    await before.side("chat-1");
+    await before.move(["thread:chat-1"], "diff");
+    await before.maximize();
+    await before.server.runtime.dispatch(resizeRightPanel, before.server.sessionId(HOST), 700);
+    const order = ["thread:chat-1", "diff", "file:src/one.ts", "attachment:shot"];
+
+    const after = await beside(before.server.stored);
+    expect(after.tabs()).toEqual(order);
+    expect(after.shows()).toBe("thread:chat-1");
+    expect(after.panel()).toMatchObject({ Open: true, Maximized: true, Width: 700 });
+    expect(after.live()).toEqual([HOST, "chat-1"]);
+    expect(after.reads).toEqual([]);
+    await after.show("diff");
+    expect(after.reads).toEqual(["turn diff"]);
+    expect(diffOf(after.panel())).toMatchObject({ ThreadId: "agent-1", Text: "patch" });
+    await after.show("file:src/one.ts");
+    expect(fileOf(after.panel())?.Read).toMatchObject({ Contents: "text" });
+    await after.toggle();
+
+    const hidden = await beside(after.server.stored);
+    expect(hidden.shows()).toBeNull();
+    expect(hidden.tabs()).toEqual(order);
+    expect(hidden.live()).toEqual([HOST]);
+    await hidden.close(...order);
+    expect((await beside(hidden.server.stored)).tabs()).toEqual([]);
+  });
+
+  it("keeps a restored diff loading until its project arrives", async () => {
+    const before = await beside();
+    await before.server.runtime.dispatch(openDiff, before.server.sessionId(HOST), "branch", null);
+    await settled();
+
+    const after = await beside(before.server.stored, true);
+    expect(diffOf(after.panel())).toMatchObject({ Text: null });
+    expect(diffOf(after.panel())?.Error).toBeUndefined();
+    expect(after.reads).toEqual([]);
+    await after.sendShell();
+    expect(diffOf(after.panel())?.Text).toBe("patch");
   });
 });

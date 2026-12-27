@@ -1,0 +1,680 @@
+import type { JSX } from "@solidjs/web";
+import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
+import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
+import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
+import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+import { fileBasename } from "@t3tools/shared/path";
+import {
+  createEffect,
+  createMemo,
+  createRenderEffect,
+  createSignal,
+  For,
+  Match,
+  onSettled,
+  Show,
+  Switch,
+} from "solid-js";
+import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
+
+import { copyText } from "./clipboard";
+import Environment, { openSideThread } from "./Environment";
+import {
+  Bot,
+  ChevronLeft,
+  ChevronRight,
+  FileDiff,
+  Maximize2,
+  MessagesSquare,
+  Minimize2,
+  PanelRight,
+  Plus,
+} from "./icons";
+import { shortcutLabel, withShortcut } from "./keybindings";
+import { FileIcon } from "./Markdown";
+import { useNavigation } from "./navigation";
+import { type ISurface, surfaceId, surfaceOf } from "./RightPanel";
+import { statusInput, subagentRequests } from "./Shell";
+import { CLOSE_SELECTED_TABS_EVENT, OPEN_SURFACE_MENU_EVENT } from "./shortcuts";
+import { SidebarToggle } from "./Sidebar";
+import { SURFACE_ICONS } from "./SurfaceLauncher";
+import { type ISurfaceAction, type ISurfaceKind, shortcutAction } from "./surfaces";
+import { createTabDrag } from "./tabDrag";
+import ThreadSession, {
+  closeSurfaces,
+  hideRightPanel,
+  moveSurfaces,
+  showSurface,
+  toggleMaximized,
+} from "./ThreadSession";
+import { Button } from "./ui/Button";
+import { MenuItem, MenuPopup, MenuShortcut, openMenuFromKeys } from "./ui/Menu";
+import { PanelTabCloseButton } from "./ui/PanelTabCloseButton";
+import { Presence } from "./ui/Presence";
+import { ScrollArea } from "./ui/ScrollArea";
+import { toastManager } from "./ui/toastStore";
+import { Toggle } from "./ui/Toggle";
+import { longPress } from "./viewport";
+
+// Follows apps/web/src/components/RightPanelTabs.tsx and RightPanelMaximizeControl in
+// apps/web/src/components/chat/PanelLayoutControls.tsx.
+
+const TAB =
+  "group/tab relative isolate flex h-6 max-w-36 shrink-0 cursor-pointer items-center gap-0.5 rounded-md pr-2 pl-1.5 text-xs select-none data-dragging:z-10";
+const TAB_LOOK = {
+  idle: "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+  active:
+    "bg-accent text-foreground forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
+  selected:
+    "bg-primary/15 text-foreground ring-1 ring-inset ring-primary/50 hover:bg-primary/20 forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2",
+};
+
+const BAR =
+  "flex h-(--workspace-topbar-height) shrink-0 items-center gap-1 bg-background pr-3 pl-2 data-maximized:in-[.sidebar-collapsed]:pl-(--workspace-controls-left)";
+
+type ITabState = "needs approval" | "needs input" | "running";
+
+// Chromium on Linux pastes the primary selection unless the middle button's mouseup is cancelled.
+const preventMiddleButton = (event: MouseEvent) => {
+  if (event.button === 1) event.preventDefault();
+};
+
+function useTabInfo() {
+  const environmentState = useEntity(useProvider(Environment));
+  const shellState = () => environmentState().Replica.Shell;
+  const requests = useSelect(subagentRequests, shellState);
+  const threadOf = (threadId: string) =>
+    shellState().Threads[threadId] ??
+    environmentState().Replica.OpenThreads[threadId]?.Thread ??
+    null;
+  return {
+    title: (surface: ISurface): string => {
+      if (surface.Kind === "diff") return "Diff";
+      if (surface.Kind === "file") {
+        const { Source } = surface.Panel;
+        return Source.Kind === "attachment"
+          ? Source.Name
+          : fileBasename(Source.Path) || Source.Path;
+      }
+      const thread = threadOf(surface.ThreadId);
+      if (thread === null) return "Thread";
+      return thread.lineage.sideChat === true
+        ? thread.title
+        : formatSubagentDisplayTitle(thread.title);
+    },
+    sideChat: (threadId: string) => threadOf(threadId)?.lineage.sideChat === true,
+    state: (surface: ISurface): ITabState | null => {
+      if (surface.Kind !== "thread") return null;
+      const thread = shellState().Threads[surface.ThreadId];
+      if (thread === undefined) return null;
+      const input = statusInput(thread, requests()[surface.ThreadId]);
+      if (input.hasPendingApprovals || input.pendingSubagentRequest === "approval")
+        return "needs approval";
+      if (input.hasPendingUserInput || input.pendingSubagentRequest === "user_input")
+        return "needs input";
+      return threadRuntimeIsActive(input.runtime) ? "running" : null;
+    },
+  };
+}
+
+type ITabInfo = ReturnType<typeof useTabInfo>;
+
+function Tab(props: {
+  id: string;
+  surface: ISurface;
+  info: ITabInfo;
+  active: boolean;
+  selected: boolean;
+  drag: ReturnType<typeof createTabDrag>;
+  onActivate: (extend: boolean) => void;
+  onClose: () => void;
+  onMenu: (x: number, y: number) => void;
+}) {
+  const title = createMemo(() => props.info.title(props.surface));
+  const state = createMemo(() => props.info.state(props.surface));
+  const press = longPress((x, y) => props.onMenu(x, y));
+  const activate = (event: MouseEvent) => {
+    if (!press.swallowsClick()) props.onActivate(event.shiftKey);
+  };
+  const transform = () => {
+    const shift = props.drag.shift(props.id);
+    return shift === 0 ? undefined : `translateX(${shift}px)`;
+  };
+  return (
+    <div
+      data-tab-id={props.id}
+      data-active-tab={props.active ? "true" : "false"}
+      data-dragging={props.drag.dragging(props.id) ? "" : undefined}
+      class={`${TAB} ${TAB_LOOK[props.selected ? "selected" : props.active ? "active" : "idle"]}`}
+      style={{
+        transform: transform(),
+        transition:
+          props.drag.active() && !props.drag.dragging(props.id)
+            ? "transform 200ms ease"
+            : undefined,
+      }}
+      onPointerDown={(event) => {
+        press.onPointerDown(event);
+        props.drag.onPointerDown(event, props.id);
+      }}
+      onPointerMove={press.onPointerMove}
+      onPointerUp={press.onPointerUp}
+      onPointerCancel={press.onPointerCancel}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) activate(event);
+      }}
+      onMouseDown={preventMiddleButton}
+      onMouseUp={preventMiddleButton}
+      onAuxClick={(event) => {
+        if (event.button !== 1) return;
+        event.preventDefault();
+        event.stopPropagation();
+        props.onClose();
+      }}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        press.onPointerCancel();
+        props.onMenu(event.clientX, event.clientY);
+      }}
+    >
+      <PanelTabCloseButton
+        label={`Close ${title()}`}
+        onClick={() => {
+          if (!press.swallowsClick()) props.onClose();
+        }}
+      >
+        <Switch>
+          <Match when={props.surface.Kind === "diff"}>
+            <FileDiff class="size-3" />
+          </Match>
+          <Match when={props.surface.Kind === "file"}>
+            <FileIcon path={title()} class="size-3" />
+          </Match>
+          <Match when={props.surface.Kind === "thread" ? props.surface.ThreadId : null}>
+            {(threadId) => (
+              <>
+                <Show when={props.info.sideChat(threadId())} fallback={<Bot class="size-3" />}>
+                  <MessagesSquare class="size-3" />
+                </Show>
+                <Show when={state()}>
+                  {(held) => (
+                    <span
+                      class={`absolute -top-0.5 -right-0.5 size-1.5 rounded-full ${held() === "running" ? "bg-muted-foreground" : "bg-info"}`}
+                      aria-hidden="true"
+                    />
+                  )}
+                </Show>
+              </>
+            )}
+          </Match>
+        </Switch>
+      </PanelTabCloseButton>
+      <button
+        type="button"
+        class="flex min-w-0 cursor-pointer items-center before:absolute before:inset-0 before:-z-10 before:rounded-md"
+        aria-pressed={props.active || props.selected ? "true" : "false"}
+        aria-label={state() === null ? undefined : `${title()}, ${state()}`}
+        data-tip={title()}
+        onClick={activate}
+      >
+        <span class="truncate" dir="auto">
+          {title()}
+        </span>
+      </button>
+    </div>
+  );
+}
+
+function AddSurfaceItems(props: {
+  actions: readonly ISurfaceAction[];
+  onRun: (kind: ISurfaceKind) => void;
+}) {
+  onSettled(() => {
+    // Captured on the window: the menu's own typeahead would take the letter first.
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const action = shortcutAction(props.actions, event, target);
+      if (action === null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      props.onRun(action.Kind);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  });
+  return (
+    <For each={props.actions}>
+      {(action) => (
+        <div data-tip={action.Unavailable ?? undefined} data-tip-side="left">
+          <MenuItem
+            disabled={action.Unavailable !== null}
+            aria-keyshortcuts={action.Shortcut}
+            onClick={() => props.onRun(action.Kind)}
+          >
+            {SURFACE_ICONS[action.Kind]()}
+            {action.Label}
+            <MenuShortcut>{action.Shortcut}</MenuShortcut>
+          </MenuItem>
+        </div>
+      )}
+    </For>
+  );
+}
+
+function AddSurfaceButton(props: {
+  actions: readonly ISurfaceAction[];
+  onAdd: (kind: ISurfaceKind) => void;
+}) {
+  const navigation = useNavigation();
+  const [button, setButton] = createSignal<HTMLButtonElement>();
+  const [open, setOpen] = createSignal(false);
+  onSettled(() => {
+    const onOpen = (event: Event) => {
+      event.preventDefault();
+      button()?.focus();
+      setOpen(true);
+    };
+    window.addEventListener(OPEN_SURFACE_MENU_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_SURFACE_MENU_EVENT, onOpen);
+  });
+  return (
+    <>
+      <Button
+        ref={setButton}
+        variant="ghost-muted"
+        size="icon-xs"
+        class="shrink-0"
+        aria-label="Add panel surface"
+        aria-haspopup="menu"
+        aria-expanded="false"
+        data-tip={withShortcut(
+          "Add panel surface",
+          shortcutLabel(navigation.keybindings(), "rightPanel.new", navigator.platform, {
+            rightPanelOpen: true,
+          }),
+        )}
+        data-tip-side="bottom"
+        onClick={() => setOpen((held) => !held)}
+        onKeyDown={(event) => openMenuFromKeys(event, () => setOpen(true))}
+      >
+        <Plus class="size-3.5" />
+      </Button>
+      <Presence when={open() && button()}>
+        {(anchor) => (
+          <MenuPopup
+            anchor={anchor()}
+            align="start"
+            side="bottom"
+            sideOffset={6}
+            onClose={() => setOpen(false)}
+          >
+            <AddSurfaceItems
+              actions={props.actions}
+              onRun={(kind) => {
+                setOpen(false);
+                props.onAdd(kind);
+              }}
+            />
+          </MenuPopup>
+        )}
+      </Presence>
+    </>
+  );
+}
+
+interface ITabMenu {
+  Id: string;
+  X: number;
+  Y: number;
+}
+
+function TabMenu(props: {
+  menu: ITabMenu;
+  order: readonly string[];
+  selected: readonly string[];
+  surface: ISurface;
+  onCloseTabs: (ids: string[]) => void;
+  onClose: () => void;
+}) {
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const id = () => props.menu.Id;
+  const copyPath = (path: string) =>
+    void copyText(path).then((copied) => {
+      if (copied) return;
+      toastManager.add({
+        type: "error",
+        title: "Failed to copy path",
+        description: "The browser refused the copy.",
+      });
+    });
+  const thread = () => (props.surface.Kind === "thread" ? props.surface.ThreadId : null);
+  const path = () => {
+    const source = props.surface.Kind === "file" ? props.surface.Panel.Source : null;
+    return source?.Kind === "workspace"
+      ? formatFilePathForClipboard(resolvePathLinkTarget(source.Path, source.Cwd))
+      : null;
+  };
+  return (
+    <MenuPopup
+      anchor={{ X: props.menu.X, Y: props.menu.Y }}
+      side="bottom"
+      align="start"
+      sideOffset={0}
+      label="Tab actions"
+      onClose={props.onClose}
+    >
+      <Show when={thread()}>
+        {(threadId) => (
+          <MenuItem onClick={() => void dispatch(openSideThread, environment, threadId(), "main")}>
+            Open in main view
+          </MenuItem>
+        )}
+      </Show>
+      <Show when={path()}>
+        {(held) => <MenuItem onClick={() => copyPath(held())}>Copy path</MenuItem>}
+      </Show>
+      <Show
+        when={props.selected.includes(id())}
+        fallback={<MenuItem onClick={() => props.onCloseTabs([id()])}>Close</MenuItem>}
+      >
+        <MenuItem onClick={() => props.onCloseTabs([...props.selected])}>
+          Close selected tabs
+        </MenuItem>
+      </Show>
+      <MenuItem
+        disabled={props.order.length <= 1}
+        onClick={() => props.onCloseTabs(props.order.filter((held) => held !== id()))}
+      >
+        Close others
+      </MenuItem>
+      <MenuItem
+        disabled={props.order.at(-1) === id()}
+        onClick={() => props.onCloseTabs(props.order.slice(props.order.indexOf(id()) + 1))}
+      >
+        Close to the right
+      </MenuItem>
+      <MenuItem onClick={() => props.onCloseTabs([...props.order])}>Close all</MenuItem>
+    </MenuPopup>
+  );
+}
+
+interface IStripScroll {
+  Overflow: boolean;
+  Left: boolean;
+  Right: boolean;
+}
+
+/** Scrolls the strip by wheel and arrow, and tells which way it can still go. */
+function createStripScroll() {
+  const [scroll, setScroll] = createSignal<IStripScroll>(
+    { Overflow: false, Left: false, Right: false },
+    {
+      equals: (left, right) =>
+        left.Overflow === right.Overflow && left.Left === right.Left && left.Right === right.Right,
+    },
+  );
+  const [viewport, setViewport] = createSignal<HTMLElement>();
+  let strip: HTMLElement | undefined;
+  onSettled(() => {
+    const outer = strip;
+    const held = outer?.querySelector<HTMLElement>("[data-slot=scroll-area-viewport]");
+    if (outer === undefined || held == null) return;
+    const update = () => {
+      // The arrows take room only while the tabs overflow, so the whole strip is the measure.
+      const overflow = held.scrollWidth - outer.clientWidth > 1;
+      setScroll({
+        Overflow: overflow,
+        Left: overflow && held.scrollLeft > 1,
+        Right: overflow && held.scrollLeft + held.clientWidth < held.scrollWidth - 1,
+      });
+    };
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+      const unit =
+        event.deltaMode === WheelEvent.DOM_DELTA_LINE
+          ? 16
+          : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+            ? held.clientWidth
+            : 1;
+      const before = held.scrollLeft;
+      held.scrollLeft += event.deltaY * unit;
+      if (held.scrollLeft !== before) event.preventDefault();
+    };
+    const observer = new ResizeObserver(update);
+    for (const element of [outer, held, held.firstElementChild])
+      if (element !== null) observer.observe(element);
+    held.addEventListener("scroll", update, { passive: true });
+    held.addEventListener("wheel", onWheel, { passive: false });
+    setViewport(() => held);
+    return () => {
+      observer.disconnect();
+      held.removeEventListener("scroll", update);
+      held.removeEventListener("wheel", onWheel);
+    };
+  });
+  return {
+    scroll,
+    viewport,
+    track: (element: HTMLElement) => {
+      strip = element;
+    },
+    by: (direction: -1 | 1) => {
+      const held = viewport();
+      held?.scrollBy({
+        left: direction * Math.max(120, held.clientWidth * 0.75),
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      });
+    },
+  };
+}
+
+function PanelControl(props: {
+  label: string;
+  shortcut: string | null;
+  pressed: boolean;
+  onToggle: () => void;
+  children: JSX.Element;
+}) {
+  return (
+    <Toggle
+      variant="ghost"
+      size="sm"
+      class="shrink-0"
+      pressed={props.pressed}
+      aria-label={props.label}
+      data-tip={withShortcut(props.label, props.shortcut)}
+      data-tip-side="bottom"
+      onClick={() => props.onToggle()}
+    >
+      {props.children}
+    </Toggle>
+  );
+}
+
+/** The right panel's top bar: its tabs, the "+" menu and the panel's own controls. */
+export function RightPanelTabs(props: {
+  actions: readonly ISurfaceAction[];
+  /** The panel is a sheet, which has no size to maximize. */
+  sheet: boolean;
+  onAdd: (kind: ISurfaceKind) => void;
+}) {
+  const session = useProvider(ThreadSession);
+  const sessionState = useEntity(session);
+  const dispatch = useDispatch();
+  const navigation = useNavigation();
+  const info = useTabInfo();
+  const panel = () => sessionState().Panels.Right;
+  const order = createMemo(() => panel().Surfaces.map(surfaceId), {
+    equals: (left: string[], right: string[]) =>
+      left.length === right.length && left.every((id, index) => id === right[index]),
+  });
+  const [range, setRange] = createSignal<{ AnchorId: string; EndId: string } | null>(null);
+  const selected = createMemo(() => {
+    const held = range();
+    if (held === null || held.AnchorId !== panel().FrontId) return [];
+    const ends = [order().indexOf(held.AnchorId), order().indexOf(held.EndId)];
+    return ends.includes(-1) ? [] : order().slice(Math.min(...ends), Math.max(...ends) + 1);
+  });
+  createRenderEffect(
+    () => `${session} ${panel().FrontId}`,
+    () => {
+      setRange(null);
+    },
+    { defer: true },
+  );
+  const closeTabs = (ids: string[]) => void dispatch(closeSurfaces, session, ids);
+  const activate = (id: string, extend: boolean) => {
+    const front = panel().FrontId;
+    if (extend && front !== null) {
+      setRange(id === front ? null : { AnchorId: front, EndId: id });
+      return;
+    }
+    setRange(null);
+    if (id !== front) void dispatch(showSurface, session, id);
+  };
+  onSettled(() => {
+    const onCloseSelected = (event: Event) => {
+      if (selected().length === 0) return;
+      event.preventDefault();
+      closeTabs(selected());
+    };
+    window.addEventListener(CLOSE_SELECTED_TABS_EVENT, onCloseSelected);
+    return () => window.removeEventListener(CLOSE_SELECTED_TABS_EVENT, onCloseSelected);
+  });
+  const strip = createStripScroll();
+  // Memos, so that scrolling away from the front tab doesn't run the effect and scroll back.
+  const overflows = createMemo(() => strip.scroll().Overflow);
+  const frontId = createMemo(() => panel().FrontId);
+  createEffect(
+    () => [strip.viewport(), overflows(), frontId()] as const,
+    ([viewport, overflow]) => {
+      if (!overflow) return;
+      viewport
+        ?.querySelector("[data-active-tab='true']")
+        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    },
+  );
+  const drag = createTabDrag({
+    viewport: strip.viewport,
+    grab: (id) => {
+      if (selected().includes(id)) return selected();
+      setRange(null);
+      return [id];
+    },
+    drop: (ids, targetId) => dispatch(moveSurfaces, session, ids, targetId),
+  });
+  const [menu, setMenu] = createSignal<ITabMenu | null>(null);
+  const menuShown = () => {
+    const held = menu();
+    const surface = held === null ? null : surfaceOf(panel(), held.Id);
+    return held === null || surface === null ? null : { Menu: held, Surface: surface };
+  };
+  return (
+    <div class={BAR} data-maximized={panel().Maximized ? "" : undefined}>
+      <Show when={panel().Maximized}>
+        <SidebarToggle />
+      </Show>
+      <div ref={strip.track} class="flex h-full min-w-0 flex-1 items-center gap-1">
+        <ScrollArea
+          radius="none"
+          hideScrollbars
+          scrollFade
+          class="min-w-0 flex-1"
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || event.defaultPrevented || selected().length === 0) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setRange(null);
+          }}
+        >
+          <div class="flex h-full w-max min-w-full items-center gap-1">
+            <For each={order()}>
+              {(id) => (
+                <Show when={surfaceOf(panel(), id)}>
+                  {(surface) => (
+                    <Tab
+                      id={id}
+                      surface={surface()}
+                      info={info}
+                      active={panel().FrontId === id}
+                      selected={selected().includes(id)}
+                      drag={drag}
+                      onActivate={(extend) => activate(id, extend)}
+                      onClose={() => closeTabs([id])}
+                      onMenu={(X, Y) => setMenu({ Id: id, X, Y })}
+                    />
+                  )}
+                </Show>
+              )}
+            </For>
+            <Show when={props.actions.some((action) => action.Unavailable === null)}>
+              <AddSurfaceButton actions={props.actions} onAdd={props.onAdd} />
+            </Show>
+          </div>
+        </ScrollArea>
+        <Show when={strip.scroll().Overflow}>
+          <div
+            class="flex shrink-0 items-center gap-0.5"
+            role="group"
+            aria-label="Scroll panel tabs"
+          >
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Scroll tabs left"
+              data-tip="Scroll tabs left"
+              disabled={!strip.scroll().Left}
+              onClick={() => strip.by(-1)}
+            >
+              <ChevronLeft />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Scroll tabs right"
+              data-tip="Scroll tabs right"
+              disabled={!strip.scroll().Right}
+              onClick={() => strip.by(1)}
+            >
+              <ChevronRight />
+            </Button>
+          </div>
+        </Show>
+      </div>
+      <Show when={!props.sheet}>
+        <PanelControl
+          label={panel().Maximized ? "Restore panel size" : "Maximize panel"}
+          shortcut={navigation.shortcut("rightPanel.toggleMaximized")}
+          pressed={panel().Maximized}
+          onToggle={() => void dispatch(toggleMaximized, session)}
+        >
+          <Show when={panel().Maximized} fallback={<Maximize2 class="size-4" />}>
+            <Minimize2 class="size-4" />
+          </Show>
+        </PanelControl>
+      </Show>
+      <PanelControl
+        label="Toggle right panel"
+        shortcut={navigation.shortcut("rightPanel.toggle")}
+        pressed
+        onToggle={() => void dispatch(hideRightPanel, session)}
+      >
+        <PanelRight class="size-4" />
+      </PanelControl>
+      <Presence when={menuShown()}>
+        {(shown) => (
+          <TabMenu
+            menu={shown().Menu}
+            surface={shown().Surface}
+            order={order()}
+            selected={selected()}
+            onCloseTabs={closeTabs}
+            onClose={() => setMenu(null)}
+          />
+        )}
+      </Presence>
+    </div>
+  );
+}

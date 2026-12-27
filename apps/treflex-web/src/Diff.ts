@@ -40,7 +40,8 @@ export const Status = action(function* Status(
     }),
   );
 });
-/** The open diff panel. Opening another scope replaces it, which stops its load. */
+
+/** The diff tab. Opening another scope replaces it, which stops its load. */
 export interface IDiffPanel extends Entity<IDiffPanel> {
   /** The thread whose turn shows: the panel's own, or the side thread open beside it. */
   ThreadId: string;
@@ -65,6 +66,8 @@ export interface IDiffPanel extends Entity<IDiffPanel> {
   Error?: string;
   /** The repository the branch or working tree scope reads, and the status revision it was read at. */
   Status?: { EnvironmentId: string; Cwd: string; Revision: string | null };
+  /** Its next showing reads it. */
+  Stale: boolean;
 }
 
 declare module "treflex" {

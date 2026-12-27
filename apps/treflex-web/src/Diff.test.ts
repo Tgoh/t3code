@@ -16,19 +16,16 @@ import {
   gitRepositories,
   latestDiffTurn,
 } from "./OpenThread";
-import { diffOf, DIFF_SURFACE, launcherShown } from "./RightPanel";
+import { diffOf, shownSurface } from "./RightPanel";
 import { openView } from "./Settings";
 import { runPanelShortcut } from "./shortcuts";
 import {
   chooseDiffScope,
   closeDetailsPopover,
-  closeRightPanel,
-  closeSurface,
   detailsOpen,
   diffLoading,
   fitDetails,
   openDiff,
-  openLauncher,
   selectDiffRepository,
   setDiffFilesCollapsed,
   toggleDetails,
@@ -67,6 +64,7 @@ function panel(scope: IDiffScope) {
         Collapsed: {},
         Text: null,
         Repositories: [],
+        Stale: false,
       },
     },
     {
@@ -225,7 +223,7 @@ describe("diffs", () => {
       Text: "patch for turn 1",
       Truncated: false,
     });
-    await server.runtime.dispatch(closeSurface, server.sessionId(), DIFF_SURFACE);
+    await server.closeFront();
     expect(panel()).toBeNull();
     await server.runtime.dispatch(openDiff, server.sessionId(), "turn", null);
     await settled();
@@ -286,7 +284,7 @@ describe("diffs", () => {
     await server.runtime.dispatch(openDiff, server.sessionId(), "unstaged", null);
     await settled();
     expect(diffOf(server.session().Panels.Right)).toMatchObject({ Scope: "unstaged" });
-    await server.runtime.dispatch(closeSurface, server.sessionId(), DIFF_SURFACE);
+    await server.closeFront();
 
     await server.sendThread(folderWithRepository(2));
     await server.runtime.dispatch(openDiff, server.sessionId(), null, null);
@@ -406,7 +404,7 @@ describe("diffs", () => {
     expect(loading()).toBe(false);
     await server.runtime.dispatch(openDiff, server.sessionId(), "turn", 1);
     const closedGone = server.disposed(panel()!.$Id);
-    await server.runtime.dispatch(closeSurface, server.sessionId(), DIFF_SURFACE);
+    await server.closeFront();
     await closedGone;
     expect(loading()).toBe(false);
     replies.get(1)!("late");
@@ -601,7 +599,7 @@ describe("diffs", () => {
     await server.sendThread(snapshotOf(emptyProjection(), 1));
     const panel = () => diffOf(server.session().Panels.Right);
     const reopen = async () => {
-      await server.runtime.dispatch(closeSurface, server.sessionId(), DIFF_SURFACE);
+      await server.closeFront();
       await server.runtime.dispatch(openDiff, server.sessionId(), null, null);
       await settled();
     };
@@ -663,7 +661,7 @@ describe("diffs", () => {
     expect(panel).toMatchObject({ Error: "checkpoint is missing", Text: null });
   });
 
-  it("diffs the branch in the thread's checkout, and the right panel toggle closes it", async () => {
+  it("diffs the branch in the thread's checkout, and the right panel toggle hides it", async () => {
     const asked: unknown[] = [];
     const server = await connect({
       commands: {
@@ -691,24 +689,18 @@ describe("diffs", () => {
     const panels = () => server.environment().Local.ThreadSessions[THREAD_ID]!.Panels;
     expect(server.environment().Local.Preferences.DetailsOpen).toBe(true);
     await server.runtime.dispatch(toggleRightPanel, server.sessionId());
-    expect(launcherShown(panels().Right)).toBe(true);
+    expect(panels().Right).toMatchObject({ Open: true, FrontId: null });
     await server.runtime.dispatch(openDiff, server.sessionId(), "branch", null);
     await settled();
     expect(asked).toEqual(["/repo"]);
-    expect(launcherShown(panels().Right)).toBe(false);
     expect(diffOf(panels().Right)).toMatchObject({
       Scope: "branch",
       Text: "branch patch",
       BaseRef: "origin/main",
     });
-    await server.runtime.dispatch(openLauncher, server.sessionId());
-    expect(launcherShown(panels().Right)).toBe(true);
-    await server.runtime.dispatch(closeRightPanel, server.sessionId());
-    expect(launcherShown(panels().Right)).toBe(false);
-    expect(diffOf(panels().Right)).not.toBeNull();
     await server.runtime.dispatch(toggleRightPanel, server.sessionId());
-    expect(diffOf(panels().Right)).toBeNull();
-    expect(launcherShown(panels().Right)).toBe(false);
+    expect(shownSurface(panels().Right)).toBeNull();
+    expect(diffOf(panels().Right)).toMatchObject({ Text: "branch patch" });
   });
 
   it("runs the panel shortcuts on the shown thread's session, toggling details by fit", async () => {
@@ -737,7 +729,7 @@ describe("diffs", () => {
     expect(shown()?.SessionId).toBe(server.sessionId());
 
     expect(await run("rightPanel.toggle")).toBe(true);
-    expect(launcherShown(panels().Right)).toBe(true);
+    expect(panels().Right.Open).toBe(true);
     expect(await run("diff.toggle")).toBe(false);
 
     expect(refreshes).toBe(1);
@@ -758,7 +750,7 @@ describe("diffs", () => {
     await server.runtime.dispatch(openView, server.envId(), { Kind: "settings", Page: "general" });
     expect(shown()).toBeNull();
     expect(await run("rightPanel.toggle")).toBe(false);
-    expect(launcherShown(panels().Right)).toBe(true);
+    expect(panels().Right.Open).toBe(true);
   });
 
   it("pins the details card for every thread on this device, across a reload", async () => {

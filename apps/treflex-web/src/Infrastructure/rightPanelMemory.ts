@@ -1,0 +1,59 @@
+import { defineEffect, type Effect, implementation } from "treflex";
+
+import type { IDiffPanel } from "../Diff";
+import type { IFilePanel } from "../FilePanel";
+
+export type IRememberedSurface =
+  | ({ Kind: "diff" } & Pick<
+      IDiffPanel,
+      "ThreadId" | "Scope" | "TurnCount" | "Latest" | "File" | "Repository" | "GitRepository"
+    >)
+  | ({ Kind: "file" } & Pick<IFilePanel, "Source" | "RevealLine">)
+  | { Kind: "thread"; ThreadId: string };
+
+/** A thread's right panel as this device left it, without what its tabs had loaded. */
+export interface IRememberedPanel {
+  Open: boolean;
+  Maximized: boolean;
+  Width: number | null;
+  FrontId: string | null;
+  Surfaces: IRememberedSurface[];
+}
+
+interface IRememberedPanelEffect extends Effect {
+  $Type: "rememberedPanel";
+  ThreadId: string;
+}
+
+interface IRememberPanelEffect extends Effect {
+  $Type: "rememberPanel";
+  ThreadId: string;
+  Panel: IRememberedPanel | null;
+}
+
+const PREFIX = "treflex-web:right-panel:";
+
+export const rememberedPanelEffect = defineEffect<IRememberedPanelEffect, IRememberedPanel | null>(
+  "rememberedPanel",
+  { settles: "sync" },
+);
+
+export const rememberPanelEffect = defineEffect<IRememberPanelEffect, void>("rememberPanel");
+
+export const rememberedPanelImpl = implementation(rememberedPanelEffect, (effect) => {
+  try {
+    const held = JSON.parse(localStorage.getItem(PREFIX + effect.ThreadId) ?? "null");
+    return Array.isArray(held?.Surfaces) ? (held as IRememberedPanel) : null;
+  } catch {
+    return null;
+  }
+});
+
+export const rememberPanelImpl = implementation(rememberPanelEffect, (effect) => {
+  try {
+    if (effect.Panel === null) localStorage.removeItem(PREFIX + effect.ThreadId);
+    else localStorage.setItem(PREFIX + effect.ThreadId, JSON.stringify(effect.Panel));
+  } catch {
+    // A full store drops the write; the tabs hold until the page reloads.
+  }
+});

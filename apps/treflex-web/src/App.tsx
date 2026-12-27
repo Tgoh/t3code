@@ -55,7 +55,7 @@ import { Sidebar, SidebarToggle } from "./Sidebar";
 import { SidebarRail } from "./SidebarRail";
 import { shownSidebarWidth } from "./sidebarWidth";
 import ThreadSession, {
-  closeRightPanel,
+  hideRightPanel,
   projectId,
   projectName as projectNameSelector,
   type IThreadSession,
@@ -296,6 +296,7 @@ const EnvironmentViewBody = () => {
     overlays.open() ||
     palette() !== null ||
     sidebar.open() ||
+    environmentPanelShortcuts()?.RightPanelMaximized === true ||
     (panelSheet() && environmentPanelShortcuts()?.RightPanelOpen === true);
   let pasteAsTextUntil = 0;
   const onPasteAsTextKey = (event: KeyboardEvent) => {
@@ -344,8 +345,8 @@ const EnvironmentViewBody = () => {
       typeIntoComposer({ Text: event.key, Paste: false, Bypass: false }),
     closeSheet: () => {
       const panels = environmentPanelShortcuts();
-      if (panelSheet() && panels?.RightPanelOpen === true) {
-        void dispatch(closeRightPanel, panels.SessionId);
+      if (panelSheet() && panels?.RightPanelOpen === true && !panels.RightPanelMaximized) {
+        void dispatch(hideRightPanel, panels.SessionId);
         return true;
       }
       if (!sidebar.open()) return false;

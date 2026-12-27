@@ -25,15 +25,11 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   Columns2,
-  FileDiff,
   Pilcrow,
-  Plus,
   Rows3,
   TextWrap,
 } from "./icons";
 import OpenThread, { diffTurns } from "./OpenThread";
-import { PanelHeader } from "./PanelHeader";
-import { DIFF_SURFACE } from "./RightPanel";
 import ThreadSession from "./ThreadSession";
 import { shortTimestamp } from "./timestamps";
 import { Button } from "./ui/Button";
@@ -54,14 +50,12 @@ import { Toggle } from "./ui/Toggle";
 import { Toggle as GroupToggle, ToggleGroup } from "./ui/ToggleGroup";
 import {
   chooseDiffScope,
-  closeSurface,
   diffGitRepositories,
   diffRepositoryRoot,
   diffSettings,
   fileSearchRoot,
   openDiff,
   openFile as openFileAction,
-  openLauncher,
   projectName,
   refreshDiff,
   selectDiffGitRepository,
@@ -344,24 +338,6 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
 
   return (
     <>
-      <PanelHeader
-        closeLabel="Close diff"
-        onClose={() => dispatch(closeSurface, session, DIFF_SURFACE)}
-      >
-        <span class="inline-flex h-6 items-center gap-1 rounded-lg bg-accent px-2 text-[12px] font-medium [&_svg]:size-3.5">
-          <FileDiff />
-          Diff
-        </span>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label="Add panel surface"
-          data-tip="Add panel surface"
-          onClick={() => dispatch(openLauncher, session)}
-        >
-          <Plus />
-        </Button>
-      </PanelHeader>
       <div
         class="@container/diff-header flex h-10 min-h-10 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background px-4"
         data-surface-subheader

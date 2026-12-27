@@ -49,7 +49,6 @@ import {
 import { diffOf, fileOf, sideThreadOf } from "./RightPanel";
 import { openView, writeSetting } from "./Settings";
 import {
-  closeRightPanel,
   effectiveModel,
   effectiveRuntimeMode,
   openAttachment,
@@ -206,7 +205,7 @@ describe("selection", () => {
     expect(streams(server)).toEqual(["a", "s"]);
     expect(server.address.history.entries).toHaveLength(2);
     const side = server.environment().Replica.OpenThreads["s"]!;
-    await server.runtime.dispatch(closeRightPanel, server.sessionId("a"));
+    await server.closeFront("a");
     expect(beside(server, "a").Side).toBeNull();
     expect(streams(server)).toEqual(["a"]);
     expect(server.runtime.timers(side.$Id)).toMatchObject([{ action: "Thread/Expire" }]);
@@ -364,16 +363,17 @@ describe("selection", () => {
       open: (threadId: string) =>
         server.runtime.dispatch(openSideThread, server.envId(), threadId, "primary"),
       close: async () => {
-        await server.runtime.dispatch(closeRightPanel, server.sessionId("a"));
+        await server.closeFront("a");
         await settled();
       },
     };
   }
 
-  it("a diff or a file covers a side chat, and closing it shows the side chat again", async () => {
+  it("a diff or a file opens in front of a side chat, and closing it shows the side chat again", async () => {
     const { server, deleted, panels, close } = await besideSideChat();
     await server.runtime.dispatch(openDiff, server.sessionId("a"), "turn", 1);
-    expect(panels()).toMatchObject({ Side: "side", Diff: { TurnCount: 1 } });
+    expect(panels()).toMatchObject({ Side: null, Diff: { TurnCount: 1 } });
+    expect(streams(server)).toEqual(["a"]);
     await close();
     expect(panels()).toMatchObject({ Side: "side", Diff: null });
 
@@ -384,17 +384,16 @@ describe("selection", () => {
       MimeType: "image/png",
       SizeBytes: 1,
     });
-    expect(panels()).toMatchObject({ Side: "side", File: { ThreadId: "a" } });
+    expect(panels()).toMatchObject({ Side: null, File: { ThreadId: "a" } });
     await close();
     expect(panels()).toMatchObject({ Side: "side", File: null });
     expect(streams(server)).toEqual(["a", "side"]);
     expect(deleted).toEqual([]);
   });
 
-  it("another side thread covers a side chat, and an unused one is deleted only once it's closed itself", async () => {
+  it("another side thread opens in front of a side chat, and an unused one is deleted only once it's closed itself", async () => {
     const { server, deleted, panels, open, close } = await besideSideChat();
     await sideChatRow(server, "later");
-    await open("agent");
     await open("later");
     await settled();
     expect(panels().Side).toBe("later");
@@ -444,7 +443,7 @@ describe("selection", () => {
     expect(withFile.deleted).toEqual([]);
   });
 
-  it("a deleted side chat gives way to the one it covered, and a covered one that's deleted doesn't come back", async () => {
+  it("a deleted side chat gives way to the tab beside it, and one behind that's deleted loses its tab", async () => {
     const { server, panels, open, close } = await besideSideChat();
     await sideChatRow(server, "later");
     const remove = (threadId: string) =>
@@ -461,7 +460,7 @@ describe("selection", () => {
     expect(panels().Side).toBeNull();
   });
 
-  it("a side thread's turn diff covers it in the panel, and closing the diff shows the side thread again", async () => {
+  it("a side thread's turn diff opens in front of it, and closing the diff shows the side thread again", async () => {
     const asked: Array<[string, number]> = [];
     const server = await connect({
       commands: {
@@ -478,7 +477,7 @@ describe("selection", () => {
     await settled();
     const panels = () => beside(server, "a");
     expect(panels()).toMatchObject({
-      Side: "side",
+      Side: null,
       Diff: { ThreadId: "side", TurnCount: 2, File: "src/hello.txt", Text: "patch" },
     });
     expect(beside(server, "side").Diff).toBeNull();
@@ -489,13 +488,13 @@ describe("selection", () => {
       ["side", 2],
     ]);
 
-    await server.runtime.dispatch(closeRightPanel, server.sessionId("a"));
+    await server.closeFront("a");
     expect(panels()).toMatchObject({ Side: "side", Diff: null });
     expect(streams(server)).toEqual(["a", "side"]);
 
     await server.runtime.dispatch(openTurnDiff, server.envId(), "side", 2, null);
     await server.runtime.dispatch(openSideThread, server.envId(), "side", "primary");
-    expect(panels()).toMatchObject({ Side: "side", Diff: null });
+    expect(panels()).toMatchObject({ Side: "side", Diff: { ThreadId: "side" } });
 
     await server.runtime.dispatch(openTurnDiff, server.envId(), "side", 2, null);
     await server.runtime.dispatch(threadCommand, server.envId(), "side", { Kind: "delete" });
@@ -587,7 +586,7 @@ describe("selection", () => {
     expect(beside(server, "a").Side).toBe(forks[0]!.TargetThreadId);
     expect(shellWait()).toEqual([]);
 
-    await server.runtime.dispatch(closeRightPanel, server.sessionId("a"));
+    await server.closeFront("a");
     await server.runtime.dispatch(selectThread, server.envId(), "b");
     const lost = server.runtime.dispatch(startSideChat, server.envId());
     await settled();

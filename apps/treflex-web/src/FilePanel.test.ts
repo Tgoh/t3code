@@ -6,15 +6,7 @@ import { openMode } from "./Environment";
 import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireShellItem, IWireThreadItem } from "./Infrastructure/wire";
 import { diffOf, fileOf } from "./RightPanel";
-import {
-  closeRightPanel,
-  closeSurface,
-  openAttachment,
-  openDiff,
-  openFile,
-  reloadFile,
-  settleFileReveal,
-} from "./ThreadSession";
+import { openAttachment, openDiff, openFile, reloadFile, settleFileReveal } from "./ThreadSession";
 import { connect, ENV, type IEffectStubs } from "./testing/server";
 import { emptyProjection, event, run, snapshotOf, THREAD_ID } from "./testing/threadFixture";
 
@@ -44,7 +36,7 @@ describe("the files preview", () => {
     Truncated: false,
   });
 
-  it("reads a linked file in the thread's folder, scrolls again on a second link, and trades places with the diff", async () => {
+  it("reads a linked file in the thread's folder, scrolls again on a second link, and has a tab beside the diff's", async () => {
     const asked: string[] = [];
     const server = await withRepo({
       readProjectFile: (effect: { Cwd: string; Path: string }) => {
@@ -91,7 +83,6 @@ describe("the files preview", () => {
     expect(fileOf(panels().Right)).toBeNull();
     await server.runtime.dispatch(openFile, server.sessionId(), "/elsewhere/b.ts", null);
     await settled();
-    expect(diffOf(panels().Right)).toBeNull();
     expect(fileOf(panels().Right)).toMatchObject({ RevealLine: null, Read: text("read 2") });
 
     await server.sendThread({
@@ -114,8 +105,9 @@ describe("the files preview", () => {
     await settled();
     expect(asked).toEqual(["/repo src/a.ts", "/repo /elsewhere/b.ts", "/repo /elsewhere/b.ts"]);
     expect(fileOf(panels().Right)?.Read).toEqual(text("read 3"));
-    await server.runtime.dispatch(closeRightPanel, server.sessionId());
+    await server.closeFront();
     expect(fileOf(panels().Right)).toBeNull();
+    expect(diffOf(panels().Right)).not.toBeNull();
   });
 
   it("lets a second link and Try again in while a read is out, and rereads only text files when the workspace changes", async () => {
@@ -256,7 +248,7 @@ describe("the files preview", () => {
     await server.runtime.dispatch(openFile, server.sessionId(), "logs", null);
     await settled();
     expect(file()?.Read).toEqual(refusal);
-    await server.runtime.dispatch(closeSurface, server.sessionId(), "file:logs");
+    await server.closeFront();
 
     reply = () => {
       throw serverFailure("socket closed");

@@ -389,7 +389,11 @@ function useAttachmentIntake() {
 }
 
 /** The thread's drop target for files, with stock's "Drop files to attach" overlay. */
-export function FileDropSection(props: { children: JSX.Element }) {
+export function FileDropSection(props: {
+  /** A maximized panel covers it. It keeps a full width, since a thread at none loses its scroll. */
+  away?: boolean;
+  children: JSX.Element;
+}) {
   const intake = useAttachmentIntake();
   const [dragActive, setDragActive] = createSignal(false);
   const isFileDrag = (event: DragEvent) => event.dataTransfer?.types.includes("Files") === true;
@@ -407,7 +411,8 @@ export function FileDropSection(props: { children: JSX.Element }) {
   });
   return (
     <section
-      class="relative flex h-full min-w-0 flex-1 flex-col"
+      class={`flex h-full min-w-0 flex-col ${props.away === true ? "invisible absolute inset-0" : "relative flex-1"}`}
+      inert={props.away === true}
       onDragEnter={(event) => {
         if (!isFileDrag(event)) return;
         event.preventDefault();

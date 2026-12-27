@@ -1,4 +1,5 @@
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
+import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
 import {
   useDispatch,
   useInFlight,
@@ -30,7 +31,7 @@ import type { IComposerScrollKey } from "./composerScroll";
 import Environment from "./Environment";
 import HistoryWindow, { loadEarlier, type IHistoryWindow } from "./HistoryWindow";
 import { type IThreadMenuItem, ThreadMenu, UsageRing } from "./HeaderActions";
-import { ArrowUpLeft, ChevronDown, Maximize2 } from "./icons";
+import { ArrowUpLeft, ArrowUpRight, ChevronDown, X } from "./icons";
 import { isEditable } from "./keybindings";
 import { useNavigation } from "./navigation";
 import OpenThread, {
@@ -45,8 +46,10 @@ import OpenThread, {
   type IOpenThread,
 } from "./OpenThread";
 import { PendingApproval, PendingQuestion, UnansweredRequest } from "./RequestViews";
-import { PanelHeader } from "./PanelHeader";
-import { frontSurface, type ISurface, launcherShown, threadSurfaceId } from "./RightPanel";
+import { type ISurface, shownSurface, threadSurfaceId } from "./RightPanel";
+import { RightPanelRail } from "./RightPanelRail";
+import { RightPanelTabs } from "./RightPanelTabs";
+import { DEFAULT_PANEL_WIDTH, panelBasis } from "./rightPanelWidth";
 import { runStatus } from "./Shell";
 import { SidebarToggle } from "./Sidebar";
 import { SurfaceLauncher } from "./SurfaceLauncher";
@@ -59,19 +62,20 @@ import { detailsLayout } from "./threadDetailsLayout";
 import ThreadSession, {
   type IThreadSession,
   closeDetailsPopover,
-  closeLauncher,
-  closeRightPanel,
-  closeSurface,
+  closeSurfaces,
   dismissThreadError,
   effectiveModel,
   effectiveModelDriver,
   effectiveModelName,
   fitDetails,
+  hideRightPanel,
   openDiff,
   panels,
   projectId,
   projectName,
   rememberScroll,
+  resizeRightPanel,
+  restoreSize,
   threadError,
   toggleDetails,
   toggleRightPanel,
@@ -122,7 +126,9 @@ const NOTICE =
   "mx-auto my-0 w-full max-w-(--chat-content-max-width) py-1 text-[14px] text-warning-foreground";
 
 const RIGHT_PANEL_COLUMN =
-  "flex h-full min-w-0 flex-[0_0_min(42rem,53%)] flex-col border-l border-border bg-background transition-[translate,opacity] duration-200 ease-in-out data-starting-style:translate-x-8 data-starting-style:opacity-0";
+  "relative flex h-full min-w-0 shrink-0 flex-col border-l border-border bg-background transition-[translate,opacity] duration-200 ease-in-out data-starting-style:translate-x-8 data-starting-style:opacity-0";
+
+const RIGHT_PANEL_MAXIMIZED = "relative flex h-full min-w-0 flex-1 flex-col bg-background";
 
 const RIGHT_PANEL_SHEET = `${sheetPopupVariants({ side: "right", surface: "right-panel" })} pr-[env(safe-area-inset-right)]`;
 
@@ -990,25 +996,31 @@ const SidePaneBodyBody = (props: { onClose: () => void }) => {
   const sessionState = useEntity(session);
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
-  const title = () => threadState().Thread?.title ?? "Loading thread…";
-  const kindLabel = () =>
-    sideThreadKindOf(threadState().Thread) === "side-chat" ? "side chat" : "thread";
+  const title = () => {
+    const held = threadState().Thread;
+    if (held === null) return "Loading thread…";
+    return held.lineage.sideChat === true ? held.title : formatSubagentDisplayTitle(held.title);
+  };
   return (
     <FileDropSection>
-      <PanelHeader closeLabel={`Close ${kindLabel()}`} onClose={props.onClose}>
-        <h2 class={`${CRUMB_TITLE} min-w-0 pl-1`} data-tip={title()}>
+      <div class="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/60 pr-1.5 pl-2">
+        <h2 class="min-w-0 flex-1 truncate text-xs font-medium text-foreground" dir="auto">
           {title()}
         </h2>
         <Button
-          variant="ghost"
-          size="icon-sm"
+          variant="ghost-muted"
+          size="icon-xs"
           aria-label="Open in main view"
           data-tip="Open in main view"
+          data-tip-side="bottom"
           onClick={() => void dispatch(openSideThread, environment, threadState().ThreadId, "main")}
         >
-          <Maximize2 />
+          <ArrowUpRight />
         </Button>
-      </PanelHeader>
+        <Button variant="ghost-muted" size="icon-xs" aria-label="Close" onClick={props.onClose}>
+          <X />
+        </Button>
+      </div>
       <ThreadConversation state={sessionState()} />
     </FileDropSection>
   );
@@ -1058,7 +1070,7 @@ const ThreadBodyBody = () => {
     void dispatch(action, sessionState().Terminal.$Id);
   const terminalOpen = () => sessionState().Terminal.Open;
   const front = <K extends ISurface["Kind"]>(kind: K) => {
-    const surface = frontSurface(sessionState().Panels.Right);
+    const surface = shownSurface(sessionState().Panels.Right);
     return surface?.Kind === kind ? (surface as Extract<ISurface, { Kind: K }>) : null;
   };
   const side = () => {
@@ -1066,14 +1078,22 @@ const ThreadBodyBody = () => {
     return held === null ? null : (environmentState().Replica.OpenThreads[held.ThreadId] ?? null);
   };
   const rightPanelOpen = () => sessionPanels().RightPanelOpen;
-  const panelSheet = createMediaQuery(PANEL_SHEET_QUERY);
+  const maximized = () => sessionPanels().RightPanelMaximized;
+  const narrow = createMediaQuery(PANEL_SHEET_QUERY);
+  const panelSheet = () => narrow() && !maximized();
+  const [dragWidth, setDragWidth] = createSignal<number | null>(null);
+  const panelWidth = () => dragWidth() ?? sessionState().Panels.Right.Width ?? DEFAULT_PANEL_WIDTH;
+  const resized = (width: number | null) => {
+    if (width === null) return setDragWidth(null);
+    void dispatch(resizeRightPanel, session, width).finally(() => setDragWidth(null));
+  };
   const [panelMotion, setPanelMotion] = createSignal(false);
   // Late, so panels already open on a thread switch don't slide in again.
   onSettled(() => {
     requestAnimationFrame(() => requestAnimationFrame(() => setPanelMotion(true)));
   });
   const closeTopSheet = () =>
-    rightPanelOpen() ? void dispatch(closeRightPanel, session) : onTerminal(closeTerminal);
+    rightPanelOpen() ? void dispatch(hideRightPanel, session) : onTerminal(closeTerminal);
   const [stageSize, setStageSize] = createSignal({ Width: 0, Height: 0 });
   const details = () => sessionState().Panels.Details;
   const layoutOf = (size: { Width: number; Height: number }) =>
@@ -1107,12 +1127,13 @@ const ThreadBodyBody = () => {
     });
   const openSurface = (kind: ISurfaceKind) => {
     if (kind === "terminal") {
-      void dispatch(closeLauncher, session);
+      // The drawer opens in the thread's column, which a sheet or a maximized panel covers.
+      const empty = sessionState().Panels.Right.FrontId === null;
+      void dispatch(narrow() || empty ? hideRightPanel : restoreSize, session);
       onTerminal(openTerminal);
     } else if (kind === "diff") {
       void dispatch(openDiff, session, null, null);
     } else if (kind === "sideChat") {
-      void dispatch(closeLauncher, session);
       void dispatch(startSideChat, environment);
     }
   };
@@ -1139,7 +1160,7 @@ const ThreadBodyBody = () => {
           },
         ]),
     {
-      Label: "Diff",
+      Label: "Right panel",
       On: rightPanelOpen(),
       Shortcut: navigation.shortcut("rightPanel.toggle"),
       Run: () => void dispatch(toggleRightPanel, session),
@@ -1156,7 +1177,7 @@ const ThreadBodyBody = () => {
       <Show when={panelSheet() && (rightPanelOpen() || terminalOpen())}>
         <SheetBackdrop contained ref={enterPanel} onClick={closeTopSheet} />
       </Show>
-      <FileDropSection>
+      <FileDropSection away={maximized()}>
         <PageHeader>
           <SidebarToggle />
           <div class={BREADCRUMB}>
@@ -1230,16 +1251,25 @@ const ThreadBodyBody = () => {
       <Show when={rightPanelOpen()}>
         <aside
           ref={enterPanel}
-          class={panelSheet() ? RIGHT_PANEL_SHEET : RIGHT_PANEL_COLUMN}
+          class={
+            maximized()
+              ? RIGHT_PANEL_MAXIMIZED
+              : panelSheet()
+                ? RIGHT_PANEL_SHEET
+                : RIGHT_PANEL_COLUMN
+          }
+          style={{
+            "flex-basis": maximized() || panelSheet() ? undefined : panelBasis(panelWidth()),
+          }}
           data-side-pane={side() === null ? undefined : ""}
         >
+          <Show when={!maximized() && !panelSheet()}>
+            <RightPanelRail onResize={setDragWidth} onDone={resized} />
+          </Show>
+          <RightPanelTabs actions={launcher()} sheet={panelSheet()} onAdd={openSurface} />
           <Switch>
-            <Match when={launcherShown(sessionState().Panels.Right)}>
-              <SurfaceLauncher
-                actions={launcher()}
-                onRun={openSurface}
-                onClose={() => dispatch(closeLauncher, session)}
-              />
+            <Match when={shownSurface(sessionState().Panels.Right) === null}>
+              <SurfaceLauncher actions={launcher()} onRun={openSurface} />
             </Match>
             <Match when={front("diff")?.Panel} keyed>
               {(panel) => <DiffPanel panel={panel} />}
@@ -1252,7 +1282,7 @@ const ThreadBodyBody = () => {
                 <SidePane
                   state={held}
                   onClose={() =>
-                    void dispatch(closeSurface, session, threadSurfaceId(held.ThreadId))
+                    void dispatch(closeSurfaces, session, [threadSurfaceId(held.ThreadId)])
                   }
                 />
               )}

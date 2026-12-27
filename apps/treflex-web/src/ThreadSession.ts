@@ -138,15 +138,26 @@ import {
   timelineItem,
 } from "./OpenThread";
 import {
+  type IRememberedSurface,
+  rememberedPanelEffect,
+  rememberPanelEffect,
+} from "./Infrastructure/rightPanelMemory";
+import {
   bringForward,
+  DIFF_SURFACE,
   diffOf,
   fileOf,
-  hideLauncher,
+  fileSurfaceId,
+  getDefaultRightPanel,
+  hidePanel,
   type IRightPanel,
-  launcherShown,
+  type ISurface,
+  movedOrder,
   openSurface,
-  removeSurface,
+  removeSurfaces,
+  shownSurface,
   surfaceId,
+  surfaceOf,
 } from "./RightPanel";
 import { type IPromptHistoryEntry, promptHistoryEntries, recallablePrompt } from "./promptHistory";
 import {
@@ -219,6 +230,8 @@ declare module "treflex" {
     /** Work began, or ended, that waits on news only the thread's stream brings: `awaitsStream`. */
     "Stream/Awaited": { ThreadId: string };
     "Stream/WaitEnded": {};
+    /** The right panel may show another side thread than it did, or none. */
+    "Side/Placed": {};
     /** The person closed the side thread, which nothing else that takes it off screen does. */
     "Side/Closed": { ThreadId: string };
   }
@@ -352,7 +365,7 @@ export function getDefaultThreadSession(
     QuestionIndex: {},
     Panels: {
       Details: { Popover: false, Fits: false },
-      Right: { Open: false, Surfaces: [], FrontId: null },
+      Right: getDefaultRightPanel(),
     },
     ExpandedRows: {},
     ChangedFiles: {},
@@ -693,8 +706,11 @@ export interface IPanels {
   Terminal: boolean;
   /** The thread has a turn to diff. */
   Diff: boolean;
-  DiffOpen: boolean;
   RightPanelOpen: boolean;
+  /** The right panel is open and covers the thread. */
+  RightPanelMaximized: boolean;
+  /** The right panel's tab on screen. */
+  ShownSurfaceId: string | null;
   TerminalEntityId: Id<ITerminal>;
   /** The focused shell's entity while the drawer is open, which split, new and close act on. */
   ActiveShellId: Id<ITerminalShell> | null;
@@ -708,8 +724,9 @@ export function* panels(draft: IThreadSession): SelectorGenerator<IPanels> {
     Details: (yield* checkout(draft)) !== null,
     Terminal: thread?.Thread != null,
     Diff: thread !== undefined && latestDiffTurn(thread) !== null,
-    DiffOpen: diffOf(draft.Panels.Right) !== null,
     RightPanelOpen: draft.Panels.Right.Open,
+    RightPanelMaximized: draft.Panels.Right.Open && draft.Panels.Right.Maximized,
+    ShownSurfaceId: draft.Panels.Right.Open ? draft.Panels.Right.FrontId : null,
     SideChats:
       thread?.Thread != null &&
       sideThreadKindOf(thread.Thread) === null &&
@@ -818,6 +835,7 @@ export function* restoreDraft(draft: IThreadSession): ActionGenerator {
   }
   yield* restoreFiles(draft);
   draft.ChangedFiles = yield* storedChangedFilesEffect({ ThreadId: draft.ThreadId });
+  yield* restorePanel(draft);
 }
 
 function* toggleChangedFilesCard(
@@ -2183,7 +2201,7 @@ export const openDiff = action(function* openDiff(
       ? yield* defaultDiff(draft, yield* select(diffDefaultScope, draft))
       : yield* newDiff(draft, scope, turnCount, file, false, threadId);
   openSurface(draft.Panels.Right, { Kind: "diff", Panel: panel });
-  yield* reloadDiff(draft);
+  yield* panelChanged(draft);
 });
 
 /** The scope menu's pick, which later opens start on, as stock's `setDefaultScope`. */
@@ -2194,7 +2212,7 @@ export const chooseDiffScope = action(function* chooseDiffScope(
   const chosen: IDiffDefaultScope = scope === "latest" ? "latest-turn" : scope;
   yield* publishToNearest(draft, "Diff/DefaultScope", { Scope: chosen });
   openSurface(draft.Panels.Right, { Kind: "diff", Panel: yield* defaultDiff(draft, chosen) });
-  yield* reloadDiff(draft);
+  yield* panelChanged(draft);
 });
 
 function* diffDefaultScope(draft: IThreadSession): SelectorGenerator<IDiffDefaultScope> {
@@ -2213,11 +2231,11 @@ function* defaultDiff(
   return yield* newDiff(draft, latest === null ? "branch" : "turn", null, null, true);
 }
 
-/** Doesn't bring the diff forward, since this can run while the launcher covers it. */
+/** Doesn't bring the diff forward, since this can run while another tab is in front. */
 function* replaceDiff(draft: IThreadSession, scope: IDiffDefaultScope): ActionGenerator {
   const panel = yield* defaultDiff(draft, scope);
-  const surface = draft.Panels.Right.Surfaces.find((held) => held.Kind === "diff");
-  if (surface === undefined) return;
+  const surface = surfaceOf(draft.Panels.Right, DIFF_SURFACE);
+  if (surface?.Kind !== "diff") return;
   surface.Panel = panel;
   yield* reloadDiff(draft);
 }
@@ -2250,13 +2268,40 @@ function* newDiff(
     Collapsed: {},
     Text: chosen === "turn" && toTurnCount === null ? "" : null,
     Repositories: [],
+    Stale: true,
   });
 }
 
 function* reloadDiff(draft: IThreadSession): ActionGenerator {
   const panel = diffOf(draft.Panels.Right);
   if (panel === null) return;
+  panel.Stale = true;
+  yield* readShown(draft);
+}
+
+/** Reads the tab on screen if it's stale, and stops following Git status for a diff that isn't. */
+function* readShown(draft: IThreadSession): ActionGenerator {
+  const { Right } = draft.Panels;
+  const selection = yield* getData(draft, "Selection");
+  const shown = selection?.SelectedThreadId === draft.ThreadId ? shownSurface(Right) : null;
+  const diff = diffOf(Right);
+  if (diff?.Status !== undefined && shown?.Kind !== "diff") {
+    yield* closeResource(diff, "Diff/Status");
+    delete diff.Status;
+    diff.Stale = true;
+  }
+  if (shown === null || shown.Kind === "thread" || !shown.Panel.Stale) return;
+  if (shown.Kind === "diff") {
+    yield* readDiff(draft, shown.Panel);
+    return;
+  }
+  shown.Panel.Stale = false;
+  yield* handOff(loadFile(shown.Panel));
+}
+
+function* readDiff(draft: IThreadSession, panel: IDiffPanel): ActionGenerator {
   if (panel.Scope === "turn") {
+    panel.Stale = false;
     if (panel.TurnCount === null) return;
     yield* handOff(
       loadDiff(panel, {
@@ -2274,9 +2319,16 @@ function* reloadDiff(draft: IThreadSession): ActionGenerator {
   );
   const cwd = repository?.Cwd ?? (yield* select(searchRoot, draft));
   if (cwd === null) {
-    panel.Error = "This thread's project isn't loaded yet.";
+    const replica = yield* getData(draft, "Replica");
+    // After a reload the thread can arrive before the projects, whose arrival reads this again.
+    if (
+      replica?.OpenThreads[draft.ThreadId]?.Thread != null &&
+      Object.keys(replica.Shell.Projects).length > 0
+    )
+      panel.Error = "This thread's project isn't loaded yet.";
     return;
   }
+  panel.Stale = false;
   yield* followDiffStatus(panel, draft.EnvironmentId, cwd);
 }
 
@@ -2291,6 +2343,7 @@ export const selectDiffGitRepository = action(function* selectDiffGitRepository(
   panel.Collapsed = {};
   clearDiff(panel);
   yield* reloadDiff(draft);
+  yield* storePanel(draft);
 });
 
 function clearDiff(panel: IDiffPanel): void {
@@ -2306,14 +2359,20 @@ function clearDiff(panel: IDiffPanel): void {
 export const followWorkspace = action(function* followWorkspace(
   draft: IThreadSession,
 ): ActionGenerator {
-  const file = fileOf(draft.Panels.Right);
-  if (file?.Source.Kind === "workspace") {
-    file.Revision += 1;
+  for (const surface of draft.Panels.Right.Surfaces) {
+    if (surface.Kind !== "file" || surface.Panel.Source.Kind !== "workspace") continue;
+    surface.Panel.Revision += 1;
     // Stock rereads media through its revisioned URL, never as text.
-    if (!isWorkspaceMediaPath(file.Source.Path)) yield* handOff(loadFile(file));
+    if (!isWorkspaceMediaPath(surface.Panel.Source.Path)) surface.Panel.Stale = true;
   }
+  yield* readShown(draft);
   const panel = diffOf(draft.Panels.Right);
   if (panel === null) return;
+  yield* followTurns(draft, panel);
+  yield* storePanel(draft);
+});
+
+function* followTurns(draft: IThreadSession, panel: IDiffPanel): ActionGenerator {
   if (panel.Scope !== "turn") {
     if (panel.Latest && (yield* select(latestThreadDiffTurn, draft)) !== null)
       yield* replaceDiff(draft, "latest-turn");
@@ -2332,7 +2391,7 @@ export const followWorkspace = action(function* followWorkspace(
   panel.Collapsed = {};
   clearDiff(panel);
   yield* reloadDiff(draft);
-});
+}
 
 // Follows `reconcileTurnSelection` in apps/web/src/diffPanelStore.ts: a pinned turn that drops
 // out, as a discard does, moves to the latest turn, or to the default scope when none is left.
@@ -2366,6 +2425,7 @@ export const selectDiffRepository = action(function* selectDiffRepository(
   if (panel === null) return;
   panel.Repository = key;
   panel.File = null;
+  yield* storePanel(draft);
 });
 
 export const toggleDiffWhitespace = action(function* toggleDiffWhitespace(
@@ -2400,13 +2460,6 @@ export const openFile = action(function* openFile(
   const path = previewPath(panelFilePath(requestedPath), cwd);
   if (path === null) return;
   const revealLine = line !== null && Number.isInteger(line) && line > 0 ? line : null;
-  const held = fileOf(draft.Panels.Right);
-  if (held?.Source.Kind === "workspace" && held.Source.Path === path && held.Source.Cwd === cwd) {
-    held.RevealLine = revealLine;
-    held.RevealId += 1;
-    bringForward(draft.Panels.Right, surfaceId({ Kind: "file", Panel: held }));
-    return;
-  }
   yield* showFile(draft, { Kind: "workspace", Path: path, Cwd: cwd }, revealLine);
 });
 
@@ -2414,15 +2467,6 @@ export const openAttachment = action(function* openAttachment(
   draft: IThreadSession,
   source: IFileSource,
 ): ActionGenerator {
-  const held = fileOf(draft.Panels.Right);
-  if (
-    held?.Source.Kind === "attachment" &&
-    source.Kind === "attachment" &&
-    held.Source.Id === source.Id
-  ) {
-    bringForward(draft.Panels.Right, surfaceId({ Kind: "file", Panel: held }));
-    return;
-  }
   yield* showFile(draft, source, null);
 });
 
@@ -2431,7 +2475,26 @@ function* showFile(
   source: IFileSource,
   revealLine: number | null,
 ): ActionGenerator {
-  const panel = yield* entity<IFilePanel>({
+  const { Right } = draft.Panels;
+  const id = fileSurfaceId(source);
+  const held = surfaceOf(Right, id);
+  const cwdOf = (from: IFileSource) => (from.Kind === "workspace" ? from.Cwd : null);
+  if (held?.Kind === "file" && cwdOf(held.Panel.Source) === cwdOf(source)) {
+    held.Panel.RevealLine = revealLine;
+    held.Panel.RevealId += 1;
+    bringForward(Right, id);
+  } else {
+    openSurface(Right, { Kind: "file", Panel: yield* newFile(draft, source, revealLine) });
+  }
+  yield* panelChanged(draft);
+}
+
+function* newFile(
+  draft: IThreadSession,
+  source: IFileSource,
+  revealLine: number | null,
+): ActionGenerator<IFilePanel> {
+  return yield* entity<IFilePanel>({
     EnvironmentId: draft.EnvironmentId,
     ThreadId: draft.ThreadId,
     Source: source,
@@ -2439,11 +2502,11 @@ function* showFile(
     RevealId: 1,
     Read: null,
     Revision: 0,
+    Stale: true,
   });
-  openSurface(draft.Panels.Right, { Kind: "file", Panel: panel });
-  yield* handOff(loadFile(panel));
 }
 
+/** Tries the file on screen again. */
 export const reloadFile = action(function* reloadFile(draft: IThreadSession): ActionGenerator {
   const panel = fileOf(draft.Panels.Right);
   if (panel === null) return;
@@ -2460,6 +2523,7 @@ export const settleFileReveal = action(function* settleFileReveal(
   const file = fileOf(draft.Panels.Right);
   if (file === null || file.RevealLine === null || file.RevealId !== revealId) return;
   file.RevealLine = null;
+  yield* storePanel(draft);
 });
 
 export function* detailsOpen(draft: IThreadSession): SelectorGenerator<boolean> {
@@ -2512,6 +2576,7 @@ export const fitDetails = action(function* fitDetails(
 export const followCheckout = action(function* followCheckout(
   draft: IThreadSession,
 ): ActionGenerator {
+  yield* readShown(draft);
   const cwd = (yield* select(threadVisible, draft))
     ? ((yield* select(checkout, draft))?.Cwd ?? null)
     : null;
@@ -2527,20 +2592,110 @@ export const followCheckout = action(function* followCheckout(
   yield* publishToNearest(draft, "Git/StatusFollowed");
 });
 
+function rememberedSurface(surface: ISurface): IRememberedSurface {
+  switch (surface.Kind) {
+    case "thread":
+      return { Kind: "thread", ThreadId: surface.ThreadId };
+    case "file": {
+      const { Source, RevealLine } = surface.Panel;
+      return { Kind: "file", Source, RevealLine };
+    }
+    case "diff": {
+      const { ThreadId, Scope, TurnCount, Latest, File, Repository, GitRepository } = surface.Panel;
+      return { Kind: "diff", ThreadId, Scope, TurnCount, Latest, File, Repository, GitRepository };
+    }
+  }
+}
+
+function* storePanel(draft: IThreadSession): ActionGenerator {
+  const { Open, Maximized, Width, FrontId, Surfaces } = draft.Panels.Right;
+  yield* rememberPanelEffect({
+    ThreadId: draft.ThreadId,
+    Panel:
+      Open || Width !== null || Surfaces.length > 0
+        ? { Open, Maximized, Width, FrontId, Surfaces: Surfaces.map(rememberedSurface) }
+        : null,
+  });
+}
+
+function* restorePanel(draft: IThreadSession): ActionGenerator {
+  const held = yield* rememberedPanelEffect({ ThreadId: draft.ThreadId });
+  if (held === null) return;
+  const { Right } = draft.Panels;
+  for (const surface of held.Surfaces) {
+    if (surface.Kind === "thread") Right.Surfaces.push(surface);
+    else if (surface.Kind === "file") {
+      const panel = yield* newFile(draft, surface.Source, surface.RevealLine);
+      Right.Surfaces.push({ Kind: "file", Panel: panel });
+    } else {
+      const { Kind: _kind, ...kept } = surface;
+      const panel = yield* entity<IDiffPanel>({
+        ...kept,
+        IgnoreWhitespace: (yield* select(diffSettings, draft)).IgnoreWhitespace,
+        Collapsed: {},
+        Text: null,
+        Repositories: [],
+        Stale: true,
+      });
+      Right.Surfaces.push({ Kind: "diff", Panel: panel });
+    }
+  }
+  const front = surfaceOf(Right, held.FrontId) ?? Right.Surfaces[0];
+  Right.FrontId = front === undefined ? null : surfaceId(front);
+  Right.Open = held.Open;
+  Right.Maximized = held.Maximized;
+  Right.Width = held.Width;
+}
+
+/** Stores the panel and reads its tab on screen. The caller then runs `followLive`. */
+export function* settlePanel(draft: IThreadSession): ActionGenerator {
+  yield* storePanel(draft);
+  yield* readShown(draft);
+}
+
+function* panelChanged(draft: IThreadSession): ActionGenerator {
+  yield* settlePanel(draft);
+  yield* publishToNearest(draft, "Side/Placed");
+}
+
 /**
  * Only for the person's own close: the environment then deletes a side chat that holds nothing.
- * Whatever else takes a surface out calls `removeSurface`.
+ * Whatever else takes a tab out calls `removeSurfaces`.
  */
-export const closeSurface = action(function* closeSurface(
+export const closeSurfaces = action(function* closeSurfaces(
+  draft: IThreadSession,
+  ids: string[],
+): ActionGenerator {
+  const { Right } = draft.Panels;
+  const threadIds = Right.Surfaces.flatMap((held) =>
+    held.Kind === "thread" && ids.includes(surfaceId(held)) ? [held.ThreadId] : [],
+  );
+  removeSurfaces(Right, ids);
+  yield* panelChanged(draft);
+  for (const threadId of threadIds)
+    yield* publishToNearest(draft, "Side/Closed", { ThreadId: threadId });
+});
+
+export const showSurface = action(function* showSurface(
   draft: IThreadSession,
   id: string,
 ): ActionGenerator {
+  if (surfaceOf(draft.Panels.Right, id) === null) return;
+  bringForward(draft.Panels.Right, id);
+  yield* panelChanged(draft);
+});
+
+/** Moves tabs together to the place of the one they were dropped on. */
+export const moveSurfaces = action(function* moveSurfaces(
+  draft: IThreadSession,
+  ids: string[],
+  targetId: string,
+): ActionGenerator {
   const { Right } = draft.Panels;
-  const closed = Right.Surfaces.find((held) => surfaceId(held) === id);
-  if (closed === undefined) return;
-  const threadId = closed.Kind === "thread" ? closed.ThreadId : null;
-  removeSurface(Right, id);
-  if (threadId !== null) yield* publishToNearest(draft, "Side/Closed", { ThreadId: threadId });
+  const order = movedOrder(Right.Surfaces.map(surfaceId), ids, targetId);
+  if (order === null) return;
+  Right.Surfaces = order.map((id) => surfaceOf(Right, id)!);
+  yield* storePanel(draft);
 });
 
 /** Whether closing the thread's view would lose something the person hasn't sent. */
@@ -2556,26 +2711,42 @@ export function* holdsUnsent(draft: IThreadSession): SelectorGenerator<boolean> 
 export const toggleRightPanel = action(function* toggleRightPanel(
   draft: IThreadSession,
 ): ActionGenerator {
-  if (draft.Panels.Right.Open) yield* closeRightPanel(draft);
-  else bringForward(draft.Panels.Right, null);
+  const { Right } = draft.Panels;
+  if (Right.Open) hidePanel(Right);
+  else Right.Open = true;
+  yield* panelChanged(draft);
 });
 
-export const openLauncher = action(function* openLauncher(draft: IThreadSession): ActionGenerator {
-  bringForward(draft.Panels.Right, null);
-});
-
-export const closeLauncher = action(function* closeLauncher(
+export const hideRightPanel = action(function* hideRightPanel(
   draft: IThreadSession,
 ): ActionGenerator {
-  hideLauncher(draft.Panels.Right);
+  hidePanel(draft.Panels.Right);
+  yield* panelChanged(draft);
 });
 
-export const closeRightPanel = action(function* closeRightPanel(
+/** A hidden panel opens maximized. */
+export const toggleMaximized = action(function* toggleMaximized(
   draft: IThreadSession,
 ): ActionGenerator {
   const { Right } = draft.Panels;
-  if (launcherShown(Right)) hideLauncher(Right);
-  else if (Right.FrontId !== null) yield* closeSurface(draft, Right.FrontId);
+  Right.Maximized = !(Right.Open && Right.Maximized);
+  Right.Open = true;
+  yield* panelChanged(draft);
+});
+
+/** Gives the thread its room back, for something that opens under a maximized panel. */
+export const restoreSize = action(function* restoreSize(draft: IThreadSession): ActionGenerator {
+  if (!draft.Panels.Right.Maximized) return;
+  draft.Panels.Right.Maximized = false;
+  yield* storePanel(draft);
+});
+
+export const resizeRightPanel = action(function* resizeRightPanel(
+  draft: IThreadSession,
+  width: number,
+): ActionGenerator {
+  draft.Panels.Right.Width = width;
+  yield* storePanel(draft);
 });
 
 export const runScript = action(function* runScript(

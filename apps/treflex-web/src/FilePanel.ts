@@ -33,7 +33,7 @@ export type IFileRead =
   | { Kind: "unsupported"; Code: IUnsupportedText }
   | { Kind: "failed"; Message: string };
 
-/** The file the right panel shows. Opening another replaces it, which stops its read. */
+/** A file in a tab of the right panel. */
 export interface IFilePanel extends Entity<IFilePanel> {
   EnvironmentId: string;
   ThreadId: string;
@@ -45,6 +45,8 @@ export interface IFilePanel extends Entity<IFilePanel> {
   Read: IFileRead | null;
   /** Counts the workspace changes seen since the file opened, which media URLs key on. */
   Revision: number;
+  /** Its next showing reads it. */
+  Stale: boolean;
 }
 
 export const attachmentSource = (attachment: IWireAttachment): IFileSource => ({

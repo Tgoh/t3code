@@ -31,6 +31,7 @@ import type { IStoredAttachment, IStoredDraft } from "../Infrastructure/draftMem
 import type { IRememberedModels } from "../Infrastructure/modelMemory";
 import type { INotificationShow } from "../Infrastructure/notifications";
 import type { IPreferences } from "../Infrastructure/preferences";
+import type { IRememberedPanel } from "../Infrastructure/rightPanelMemory";
 import type { ISideChatFork } from "../Infrastructure/sideChatForks";
 import type { IRememberedTerminal } from "../Infrastructure/terminalMemory";
 import type { IToastRequest } from "../Infrastructure/toasts";
@@ -38,7 +39,7 @@ import type { IWireHistoryPage, IWireShellItem, IWireThreadItem } from "../Infra
 import type { IOpenThread } from "../OpenThread";
 import type { IProjectFaviconTarget } from "../projectIcon";
 import { getDefaultRoot, type IRoot, load, repairRestore } from "../Root";
-import type { IThreadSession } from "../ThreadSession";
+import { closeSurfaces, type IThreadSession } from "../ThreadSession";
 import type { INotificationMode } from "../threadNotifications";
 import { REPLICA_WRITERS, tapReplicaWriters, THREAD_ID } from "./threadFixture";
 
@@ -127,6 +128,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/modelMemory")
   | typeof import("../Infrastructure/notifications")
   | typeof import("../Infrastructure/preferences")
+  | typeof import("../Infrastructure/rightPanelMemory")
   | typeof import("../Infrastructure/settings")
   | typeof import("../Infrastructure/sideChatForks")
   | typeof import("../Infrastructure/sourceControlEffects")
@@ -155,6 +157,7 @@ export interface IStoredDrafts {
   Drafts: Map<string, IStoredDraft>;
   Files: Map<string, IStoredAttachment[]>;
   ChangedFiles?: Map<string, Record<string, IChangedFilesCard>>;
+  RightPanels?: Map<string, IRememberedPanel>;
 }
 
 export interface IConnectOptions {
@@ -281,6 +284,12 @@ export async function connect({
     storeChangedFiles: (effect) => {
       stored.ChangedFiles ??= new Map();
       stored.ChangedFiles.set(effect.ThreadId, copy(effect.Cards));
+    },
+    rememberedPanel: (effect) => copy(stored.RightPanels?.get(effect.ThreadId) ?? null),
+    rememberPanel: (effect) => {
+      stored.RightPanels ??= new Map();
+      if (effect.Panel === null) stored.RightPanels.delete(effect.ThreadId);
+      else stored.RightPanels.set(effect.ThreadId, copy(effect.Panel));
     },
     storedPreferences: () => copy(device.Preferences),
     storePreferences: (effect) => {
@@ -416,6 +425,11 @@ export async function connect({
       session(threadId).Terminal.Shells[terminalId]!.$Id,
     openId,
     shellId,
+    /** Closes the right panel's tab in front, as its own close button does. */
+    closeFront: (threadId = THREAD_ID) => {
+      const held = session(threadId);
+      return runtime.dispatch(closeSurfaces, held.$Id, [held.Panels.Right.FrontId!]);
+    },
     open: () => runtime.dispatch(selectThread, envId(), THREAD_ID),
     sendThread: (Item: IWireThreadItem) =>
       fireResource(runtime, openId(), "Thread/Stream", { Item }),
