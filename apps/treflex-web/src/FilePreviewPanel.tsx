@@ -32,6 +32,7 @@ import {
   type IWorkspaceMediaKind,
   markdownBaseDir,
   noPreviewHint,
+  officeKind,
   previewsFromUrl,
   readErrorMessage,
   renderedToggleLabel,
@@ -95,6 +96,7 @@ const HtmlFile = lazy(() => import("./HtmlFile"));
 const FontFile = lazy(() => import("./FontFile"));
 const MermaidFile = lazy(() => import("./MermaidFile"));
 const PdfFile = lazy(() => import("./PdfFile"));
+const OfficeFile = lazy(() => import("./OfficeFile"));
 const LargeTextView = lazy(async () => ({
   default: (await import("./LargeTextView")).LargeTextView,
 }));
@@ -771,6 +773,19 @@ function AttachmentView(props: {
             />
           </Loading>
         </Match>
+        <Match when={officeKind(props)} keyed>
+          {(office) => (
+            <Loading fallback={<SurfaceLoading />}>
+              <OfficeFile
+                resource={props.resource}
+                kind={office}
+                sizeBytes={props.sizeBytes}
+                revision={props.revision}
+                positionKey={JSON.stringify(props.resource)}
+              />
+            </Loading>
+          )}
+        </Match>
         <Match when={failure()}>
           {(message) => <SurfaceFailure message={message()} onRetry={props.onRetry} />}
         </Match>
@@ -1072,6 +1087,19 @@ function WorkspaceFile(props: {
                 positionKey={positionKey()}
               />
             </Loading>
+          </Match>
+          <Match when={officeKind({ name: path() })} keyed>
+            {(office) => (
+              <Loading fallback={<SurfaceLoading />}>
+                <OfficeFile
+                  resource={{ _tag: "media-file", threadId: threadId(), path: absolute() }}
+                  kind={office}
+                  sizeBytes={0}
+                  revision={props.panel.Revision}
+                  positionKey={positionKey()}
+                />
+              </Loading>
+            )}
           </Match>
           <Match when={htmlRendered()}>
             <Loading fallback={<SurfaceLoading />}>

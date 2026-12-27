@@ -80,6 +80,7 @@ import {
   voicePrewarmImpl,
   voiceStatusImpl,
 } from "./Infrastructure/dictation";
+import { deviceImplementations, deviceState } from "./Infrastructure/devicesImpl";
 import {
   diagnosticsImplementations,
   processDiagnostics,
@@ -263,6 +264,10 @@ for (const accessImpl of accessImplementations) {
 }
 runtime.registerResourceType("accessList", accessList);
 runtime.registerResourceType("connectLink", connectLink);
+for (const deviceImpl of deviceImplementations) {
+  runtime.registerImplementation(deviceImpl);
+}
+runtime.registerResourceType("deviceState", deviceState);
 runtime.registerImplementation(saveSecretSettingsImpl);
 runtime.registerResourceType("composerFiles", composerFiles);
 runtime.registerResourceType("vcsStatus", vcsStatus);

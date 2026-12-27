@@ -40,6 +40,96 @@ function browserTestCache(): string {
   return dir;
 }
 
+/**
+ * Vite emits every `new URL("x.wasm", import.meta.url)` it sees before tree-shaking, so Office
+ * engines nothing calls would ship too. A hashed name can only be loaded by output that spells it;
+ * unhashed ones (pdf.js's decoders) are looked up by name.
+ */
+function dropUnreferencedAssets(): Plugin {
+  return {
+    name: "treflex-drop-unreferenced-assets",
+    apply: "build",
+    enforce: "post",
+    generateBundle(_options, bundle) {
+      const files = Object.values(bundle);
+      const candidates = files
+        .filter(
+          (file) =>
+            file.type === "asset" &&
+            /\.(?:wasm|m?js)$/.test(file.fileName) &&
+            !file.names.some((name) => file.fileName.endsWith(`/${name}`)),
+        )
+        .map(({ fileName }) => ({
+          fileName,
+          name: fileName.slice(fileName.lastIndexOf("/") + 1),
+          referencedBy: new Set<string>(),
+        }));
+      if (candidates.length === 0) return;
+
+      // A suffix lookup checks each extension occurrence without rescanning the bundle per asset.
+      const suffixLength = candidates.reduce(
+        (length, { name }) => Math.min(length, name.length),
+        12,
+      );
+      const candidatesBySuffix = new Map<string, typeof candidates>();
+      for (const candidate of candidates) {
+        const suffix = candidate.name.slice(-suffixLength);
+        const matches = candidatesBySuffix.get(suffix);
+        if (matches) matches.push(candidate);
+        else candidatesBySuffix.set(suffix, [candidate]);
+      }
+      const decoder = new TextDecoder();
+      for (const file of files) {
+        const content = file.type === "chunk" ? file.code : file.source;
+        if (
+          typeof content !== "string" &&
+          !/\.(?:m?js|css|html|json|webmanifest)$/.test(file.fileName)
+        )
+          continue;
+        const source = typeof content === "string" ? content : decoder.decode(content);
+        for (const match of source.matchAll(/\.(?:wasm|m?js)/g)) {
+          const end = match.index + match[0].length;
+          for (const candidate of candidatesBySuffix.get(
+            source.substring(end - suffixLength, end),
+          ) ?? []) {
+            if (candidate.fileName !== file.fileName && source.endsWith(candidate.name, end))
+              candidate.referencedBy.add(file.fileName);
+          }
+        }
+      }
+
+      const dropped: string[] = [];
+      let removed = true;
+      while (removed) {
+        removed = false;
+        for (const { fileName, referencedBy } of candidates) {
+          if (!(fileName in bundle) || [...referencedBy].some((by) => by in bundle)) continue;
+          delete bundle[fileName];
+          delete bundle[`${fileName}.map`];
+          dropped.push(fileName);
+          removed = true;
+        }
+      }
+      this.info(`dropped ${dropped.length} files nothing loads: ${dropped.join(", ")}`);
+    },
+  };
+}
+
+// @betteroffice/fonts-cjk lists each CJK face twice: whole (`<Face>.otf.zst`) and as progressive
+// slices (`<Face>/...`), 27 MB each. Stock's Office previews fetch only the whole ones.
+const CJK_SLICE_ENTRY = /^[ \t]*"[^"\n/]+\/[^"\n]*": \(\) => new URL\([^\n]*\),?[ \t]*$/gm;
+function wholeCjkFontsOnly(): Plugin {
+  return {
+    name: "treflex-whole-cjk-fonts-only",
+    transform(code, id) {
+      if (!/[/\\]@betteroffice[/\\]fonts-cjk[/\\]dist[/\\]index\.js$/.test(id)) return;
+      const stripped = code.replace(CJK_SLICE_ENTRY, "");
+      if (stripped === code) this.error("found no CJK font slice entries to drop");
+      return { code: stripped, map: null };
+    },
+  };
+}
+
 /** Writes dist/sw.js from src/sw.ts, with the build's file list and the shell to precache. */
 function serviceWorker(): Plugin {
   return {
@@ -92,9 +182,13 @@ export default defineConfig(({ mode }) => ({
       configFile: new URL("../../third-party-licenses.config.json", import.meta.url),
       packageManifests: [
         { bundle: "web", path: new URL("./package.json", import.meta.url) },
+        // The document workers in officeStock.ts bundle packages only this one names.
+        { bundle: "web", path: new URL("../web/package.json", import.meta.url) },
         { bundle: "server", path: new URL("../server/package.json", import.meta.url) },
       ],
     }),
+    wholeCjkFontsOnly(),
+    dropUnreferencedAssets(),
     serviceWorker(),
   ],
   // Pre-bundling would give the app a second copy of treflex's contexts.
@@ -112,7 +206,7 @@ export default defineConfig(({ mode }) => ({
     },
   },
   // Pierre's diff worker splits its highlighter into chunks, which a classic worker can't load.
-  worker: { format: "es" },
+  worker: { format: "es", plugins: () => [wholeCjkFontsOnly()] },
   // Without "browser", Node resolves solid-js and @solidjs/web to their server builds.
   resolve: { conditions: ["browser"] },
   ssr: { resolve: { conditions: ["browser"] } },
@@ -148,6 +242,10 @@ export default defineConfig(({ mode }) => ({
               // Vitest's browser server inherits `server`, so two test runs would want one port.
               server: { strictPort: false },
               cacheDir: browserTestCache(),
+              // The scan doesn't follow workers, and one whose packages it missed reloads the test.
+              optimizeDeps: {
+                entries: ["../web/src/components/files/officePreview.worker.ts"],
+              },
               test: {
                 name: "browser",
                 include: ["src/**/*.browser.test.tsx"],

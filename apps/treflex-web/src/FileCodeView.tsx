@@ -103,6 +103,8 @@ export default function FileCodeView(props: {
    * enough to highlight.
    */
   large?: { Complete: boolean; Highlight: boolean } | undefined;
+  /** Told the drawn text's element each time it's drawn. */
+  onRendered?: ((node: HTMLElement) => void) | undefined;
 }) {
   const workers = acquireDiffWorkers(untrack(() => props.scheme));
   const editable = untrack(() => props.onEdit !== undefined);
@@ -151,6 +153,7 @@ export default function FileCodeView(props: {
       if (phase === "unmount") return;
       markRevealedLine(node, untrack(line));
       noteLongLines(node);
+      untrack(() => props.onRendered)?.(node);
     },
     ...(editable && {
       createEditor: (type, editorOptions, key) => new Editor(type, editorOptions, key),

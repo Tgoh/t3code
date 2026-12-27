@@ -13,8 +13,8 @@ vi.mock("./markdownTokens", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./markdownTokens")>();
   return {
     ...actual,
-    createMarkdownLexer: (fromUser: boolean) => {
-      const lex = actual.createMarkdownLexer(fromUser);
+    createMarkdownLexer: (...args: Parameters<typeof actual.createMarkdownLexer>) => {
+      const lex = actual.createMarkdownLexer(...args);
       return (text: string) => {
         if (text.startsWith("bad")) throw new Error(`can't lex ${text}`);
         return lex(text);
@@ -133,6 +133,59 @@ describe("Markdown", () => {
       [false, true, "P"],
     ]);
     dispose();
+  });
+
+  it("shows untrusted Markdown as text and layout, with nothing that loads or acts", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    const every = [
+      "[a](https://x.dev) ![b](https://x.dev/i.png) `/repo/c.ts` <img src=y> [**d** e](f)",
+      "https://x.dev/auto and /repo/src/parse.ts:4 and `&lt;`",
+      "![alone](https://x.dev/j.png)",
+      "<details><img src=z onerror=alert(1)></details>",
+      "> - [nested](https://x.dev) <b>bold</b>\n> - [ ] ![task](k.png)",
+      "| [h](https://x.dev) |\n| --- |\n| ![cell](l.png) `/repo/m.ts` |",
+      "# [heading](/repo/n.ts)",
+      "[ref][r] t3://thread/1\n\n[r]: https://x.dev",
+      "```mermaid\nflowchart LR\nA --> B\n```",
+    ].join("\n\n");
+    const { Features } = featureTree();
+    const host = document.createElement("div");
+    const dispose = render(
+      () => (
+        <Features>
+          <Markdown text={every} fromUser={false} inert />
+        </Features>
+      ),
+      host,
+    );
+    expect(host.querySelectorAll("a, img, video, audio, details, iframe, svg.pele")).toHaveLength(
+      0,
+    );
+    const buttons = [...host.querySelectorAll("button")];
+    expect([...new Set(buttons.map((button) => button.getAttribute("aria-label")))]).toEqual([
+      "Copy table",
+      "Wrap lines",
+      "Copy code",
+    ]);
+    const paragraphs = [...host.querySelectorAll(".chat-markdown > p")];
+    expect(paragraphs.map((p) => p.textContent)).toEqual([
+      "a b /repo/c.ts  d e",
+      "https://x.dev/auto and /repo/src/parse.ts:4 and &lt;",
+      "alone",
+      "ref t3://thread/1",
+    ]);
+    expect(host.querySelector("p strong")?.textContent).toBe("d");
+    expect(host.querySelector("blockquote")?.textContent).toContain("nested bold");
+    expect(host.querySelector("pre")?.textContent).toContain("A --> B");
+    dispose();
+    vi.unstubAllGlobals();
   });
 
   it("copies a table's file chips as the Markdown they came from", () => {

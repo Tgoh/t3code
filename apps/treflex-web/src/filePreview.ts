@@ -7,6 +7,7 @@ import {
   isWorkspaceAudioPreviewPath,
   isWorkspaceImagePreviewPath,
   isWorkspaceVideoPreviewPath,
+  officePreviewKind,
 } from "@t3tools/shared/filePreview";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { resolveEventKeys, type ShortcutEventLike } from "@t3tools/shared/keybindingMatching";
@@ -132,6 +133,16 @@ export const isHtmlPreviewFile = (path: string): boolean => /\.html?$/i.test(pat
 export const isMermaidPreviewFile = (path: string): boolean => /\.(?:mmd|mermaid)$/i.test(path);
 
 export const isPdfPreviewFile = (path: string): boolean => /\.pdf$/i.test(path);
+
+const OFFICE_KINDS = ["ipynb"] as const;
+
+export type IOfficeKind = (typeof OFFICE_KINDS)[number];
+
+/** The document kinds with a preview here, by the workspace path or an attachment's type. */
+export function officeKind(file: { name: string; mimeType?: string }): IOfficeKind | null {
+  const kind = officePreviewKind(file);
+  return OFFICE_KINDS.find((supported) => supported === kind) ?? null;
+}
 
 export type IRenderedMode = "markdown" | "table" | "html" | "mermaid";
 
@@ -269,7 +280,9 @@ export function createPositionMemory<T>(limit = 100) {
 
 /** The preview downloads the file from its signed URL, so its text is never read. */
 export const previewsFromUrl = (path: string): boolean =>
-  workspaceMediaKind(path) !== null || isPdfPreviewFile(path);
+  workspaceMediaKind(path) !== null ||
+  isPdfPreviewFile(path) ||
+  officeKind({ name: path }) !== null;
 
 // Follows the revision suffix in WorkspaceImagePreview, WorkspaceVideoPreview and
 // WorkspaceAudioPreview in apps/web/src/components/files/FilePreviewPanel.tsx. Two mints in the

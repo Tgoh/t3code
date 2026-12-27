@@ -1,11 +1,8 @@
 import type { AssetResource } from "@t3tools/contracts";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
-import { createEffect, createSignal, lazy, Loading, Show, untrack } from "solid-js";
-import { useEntity, useProvider, useResource } from "treflex-solid";
+import { lazy, Loading, Show, untrack } from "solid-js";
 
-import Environment from "./Environment";
-import { SurfaceFailure, SurfaceLoading, useSignedMedia } from "./fileSurface";
-import { rowConnection } from "./Shell";
+import { SurfaceFailure, SurfaceLoading, useReconnects, useSignedMedia } from "./fileSurface";
 
 const PdfViewer = lazy(() => import("./PdfViewer"));
 
@@ -32,17 +29,7 @@ export default function PdfFile(props: {
     untrack(() => props.resource),
     () => props.revision,
   );
-  const environment = useProvider(Environment);
-  const environmentState = useEntity(environment);
-  const stream = useResource(() => environmentState().Replica.Shell, "Shell/Stream");
-  const [reconnects, setReconnects] = createSignal(0);
-  createEffect(
-    () => rowConnection(stream.status()) === "connected",
-    (connected) => {
-      if (connected) setReconnects((count) => count + 1);
-    },
-    { defer: true },
-  );
+  const reconnects = useReconnects();
   return (
     <Show
       when={!media.state.Failed}

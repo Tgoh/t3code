@@ -207,6 +207,9 @@ export function SecretSourceInput(props: {
   onCommit?: (text: string) => void;
   /** Null once a reference is cleared. */
   onSecretChange: (secret: SecretReference | null) => void;
+  /** Whether the field can be saved: not while a provider is picked without a reference for it. */
+  onValidityChange?: (valid: boolean) => void;
+  placeholder?: string | undefined;
 }) {
   // A provider picked here applies only once there's a reference for it.
   const [picked, setPicked] = createSignal<string | null>(null);
@@ -223,16 +226,20 @@ export function SecretSourceInput(props: {
   const pick = (next: string | null) => {
     setRejected(null);
     setPicked(next === secret()?.provider ? null : next);
+    props.onValidityChange?.(next === null || next === secret()?.provider);
     if (next === null && secret() !== null) props.onSecretChange(null);
   };
   const commit = (text: string) => {
     if (text.trim() === "") {
+      const clears = picked() === null && secret() !== null;
       setRejected(null);
-      if (picked() === null && secret() !== null) props.onSecretChange(null);
+      props.onValidityChange?.(clears);
+      if (clears) props.onSecretChange(null);
       return;
     }
     const from = source();
     const next = from && secretRequestReference(from, text);
+    props.onValidityChange?.(next !== undefined);
     if (next === undefined) {
       setRejected(text);
       return;
@@ -260,6 +267,7 @@ export function SecretSourceInput(props: {
             class="min-w-0 flex-1"
             aria-label={props.label}
             configured={props.configured}
+            placeholder={props.placeholder}
             value={typeof props.value === "string" ? props.value : ""}
             {...(props.onInput
               ? {
