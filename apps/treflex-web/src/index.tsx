@@ -78,6 +78,14 @@ import {
   voicePrewarmImpl,
   voiceStatusImpl,
 } from "./Infrastructure/dictation";
+import {
+  diagnosticsImplementations,
+  processDiagnostics,
+  processResourceHistory,
+  resourceTelemetry,
+  resourceTelemetryHistory,
+  traceDiagnostics,
+} from "./Infrastructure/diagnosticsImpl";
 import { environmentInfoImpl } from "./Infrastructure/environmentInfoImpl";
 import { rememberedFoldersImpl, rememberFoldersImpl } from "./Infrastructure/fileTreeMemory";
 import { scanFolderImpl } from "./Infrastructure/folderCatalogImpl";
@@ -233,6 +241,14 @@ for (const maintenanceImpl of maintenanceImplementations) {
 }
 runtime.registerResourceType("lastCleanup", lastCleanup);
 runtime.registerResourceType("databaseStorage", databaseStorage);
+for (const diagnosticsImpl of diagnosticsImplementations) {
+  runtime.registerImplementation(diagnosticsImpl);
+}
+runtime.registerResourceType("resourceTelemetry", resourceTelemetry);
+runtime.registerResourceType("resourceTelemetryHistory", resourceTelemetryHistory);
+runtime.registerResourceType("processDiagnostics", processDiagnostics);
+runtime.registerResourceType("processResourceHistory", processResourceHistory);
+runtime.registerResourceType("traceDiagnostics", traceDiagnostics);
 runtime.registerImplementation(saveSecretSettingsImpl);
 runtime.registerResourceType("composerFiles", composerFiles);
 runtime.registerResourceType("vcsStatus", vcsStatus);

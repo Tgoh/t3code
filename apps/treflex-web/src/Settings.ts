@@ -1,6 +1,8 @@
 import { unansweredUsageAccessRequests } from "@t3tools/client-runtime/state/usage-access";
 import {
+  AuthDiagnosticsReadScope,
   AuthProvidersManageScope,
+  AuthSettingsWriteScope,
   PROVIDER_DISPLAY_NAMES,
   sessionGrantsScope,
   type UsageAccessRequest,
@@ -23,6 +25,12 @@ import {
 
 import { getDefaultArchivePage, type IArchivePage, loadArchived } from "./ArchivePage";
 import { type IDetailsItem, withDetailsItem } from "./detailsItems";
+import {
+  checkEndpointsInUse,
+  getDefaultDiagnosticsPage,
+  type IDiagnosticsPage,
+  openDiagnostics,
+} from "./DiagnosticsPage";
 import type { IEnvironment } from "./Environment";
 import { type IAddress, type IAddressView, writeAddressEffect } from "./Infrastructure/address";
 import {
@@ -142,6 +150,8 @@ function* placePages(draft: IEnvironment, view: IAddressView | null): ActionGene
   if (!licenses && local.LicensesPage !== null) local.LicensesPage = null;
   const maintenance = view?.Kind === "settings" && view.Page === "maintenance";
   if (!maintenance && local.MaintenancePage !== null) local.MaintenancePage = null;
+  const diagnostics = view?.Kind === "settings" && view.Page === "diagnostics";
+  if (!diagnostics && local.DiagnosticsPage !== null) local.DiagnosticsPage = null;
   if (usage && local.UsagePage === null) {
     local.UsagePage = yield* entity<IUsagePage>(getDefaultUsagePage(draft.EnvironmentId));
     return true;
@@ -166,6 +176,12 @@ function* placePages(draft: IEnvironment, view: IAddressView | null): ActionGene
     );
     return true;
   }
+  if (diagnostics && local.DiagnosticsPage === null) {
+    local.DiagnosticsPage = yield* entity<IDiagnosticsPage>(
+      getDefaultDiagnosticsPage(draft.EnvironmentId),
+    );
+    return true;
+  }
   return false;
 }
 
@@ -173,6 +189,7 @@ function* placePages(draft: IEnvironment, view: IAddressView | null): ActionGene
 export const loadPages = action(function* loadPages(draft: IEnvironment): ActionGenerator {
   const { UsagePage, ArchivePage, SourceControlPage, LicensesPage, Preferences } = draft.Local;
   yield* followMaintenance(draft);
+  yield* followDiagnostics(draft);
   if (LicensesPage !== null) yield* handOff(loadLicenses(LicensesPage));
   if (SourceControlPage !== null) yield* handOff(openSourceControl(SourceControlPage));
   if (UsagePage !== null) {
@@ -194,6 +211,19 @@ export function* followMaintenance(draft: IEnvironment): ActionGenerator {
       Database: capabilities.databaseStorage === true,
     }),
   );
+}
+
+/** Opens the Diagnostics page's reads, and checks its export endpoints once the config has them. */
+export function* followDiagnostics(draft: IEnvironment): ActionGenerator {
+  const page = draft.Local.DiagnosticsPage;
+  if (page === null || !sessionGrantsScope(draft.Session, AuthDiagnosticsReadScope)) return;
+  yield* handOff(openDiagnostics(page));
+  const config = draft.Replica.Config;
+  if (
+    config?.environment?.capabilities.otlpEndpointCheck === true &&
+    sessionGrantsScope(draft.Session, AuthSettingsWriteScope)
+  )
+    yield* handOff(checkEndpointsInUse(page, config.settings.observability, config.observability));
 }
 
 export const loadSettings = action(function* loadSettings(draft: IEnvironment): ActionGenerator {

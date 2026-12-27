@@ -1429,12 +1429,18 @@ importers:
       heic-to:
         specifier: ^1.5.2
         version: 1.5.2
+      katex:
+        specifier: ^0.18.2
+        version: 0.18.10
       lucide:
         specifier: 0.564.0
         version: 0.564.0
       marked:
         specifier: ^16.0.0
         version: 16.4.2
+      pele:
+        specifier: 'catalog:'
+        version: 1.8.0
       solid-js:
         specifier: ^2.0.3
         version: 2.0.6

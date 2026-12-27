@@ -645,7 +645,7 @@ export const listEntriesImpl = implementation(listEntriesEffect, async (input, a
   else await new Promise<void>((resolve) => waitingListings.push(resolve));
   try {
     action?.signal.throwIfAborted();
-    const result = await inEnvironment(
+    const result = await onceConnected(
       input.EnvironmentId,
       request(WS_METHODS.projectsListEntries, {
         cwd: input.Cwd,
@@ -936,12 +936,12 @@ export const mcpAppImpl = implementation(mcpAppEffect, async (input, action) => 
 });
 
 export const assetUrlImpl = implementation(assetUrlEffect, async (input, action) => {
-  const { relativeUrl, expiresAt, imageDimensions, fileRevision, mcpAppDocumentProof } =
-    await inEnvironment(
-      input.EnvironmentId,
-      request(WS_METHODS.assetsCreateUrl, { resource: input.Resource }),
-      action?.signal,
-    );
+  const run = input.WaitForSession ? onceConnected : inEnvironment;
+  const { relativeUrl, expiresAt, imageDimensions, fileRevision, mcpAppDocumentProof } = await run(
+    input.EnvironmentId,
+    request(WS_METHODS.assetsCreateUrl, { resource: input.Resource }),
+    action?.signal,
+  );
   return {
     Url: relativeUrl,
     ExpiresAt: expiresAt,
@@ -956,35 +956,31 @@ export const assetUrlImpl = implementation(assetUrlEffect, async (input, action)
 const isProjectReadFileError = Schema.is(ProjectReadFileError);
 
 // Follows useProjectFileQuery in apps/web/src/components/files/projectFilesQueryState.ts.
-export const readProjectFileImpl = implementation(readProjectFileEffect, async (input, action) => {
-  const exit = await runInEnvironment(
+export const readProjectFileImpl = implementation(readProjectFileEffect, (input, action) =>
+  (input.WaitForSession ? onceConnected : inEnvironment)(
     input.EnvironmentId,
-    request(WS_METHODS.projectsReadFile, { cwd: input.Cwd, relativePath: input.Path }),
+    request(WS_METHODS.projectsReadFile, { cwd: input.Cwd, relativePath: input.Path }).pipe(
+      Effect.map((read) => ({
+        Kind: "text" as const,
+        Contents: read.contents,
+        ByteLength: read.byteLength,
+        Truncated: read.truncated,
+        ...(read.readOnly === true && { ReadOnly: true as const }),
+      })),
+      Effect.catchIf(isProjectReadFileError, (failure) =>
+        Effect.succeed({
+          Kind: "error" as const,
+          Message: failure.message,
+          Failure: failure.failure ?? null,
+          Operation: failure.operation ?? null,
+          AttemptedPath: failure.resolvedPath ?? failure.operationPath ?? null,
+          Cwd: failure.cwd ?? null,
+        }),
+      ),
+    ),
     action?.signal,
-  );
-  if (Exit.isSuccess(exit)) {
-    const read = exit.value;
-    return {
-      Kind: "text" as const,
-      Contents: read.contents,
-      ByteLength: read.byteLength,
-      Truncated: read.truncated,
-      ...(read.readOnly === true && { ReadOnly: true as const }),
-    };
-  }
-  const failure = Cause.squash(exit.cause);
-  if (!Cause.hasDies(exit.cause) && isProjectReadFileError(failure)) {
-    return {
-      Kind: "error" as const,
-      Message: failure.message,
-      Failure: failure.failure ?? null,
-      Operation: failure.operation ?? null,
-      AttemptedPath: failure.resolvedPath ?? failure.operationPath ?? null,
-      Cwd: failure.cwd ?? null,
-    };
-  }
-  throw thrownOf(exit.cause);
-});
+  ),
+);
 
 const isProjectWriteFileError = Schema.is(ProjectWriteFileError);
 
@@ -1059,7 +1055,11 @@ export const onceConnected = <A, E>(
   followOnce(
     environmentId,
     effect.pipe(
-      Effect.retry({ times: 30, schedule: Schedule.spaced("1 second"), while: isRpcUnavailable }),
+      Effect.retry({
+        times: 120,
+        schedule: Schedule.spaced("250 millis"),
+        while: isRpcUnavailable,
+      }),
     ),
     signal,
   );

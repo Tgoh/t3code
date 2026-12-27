@@ -41,7 +41,7 @@ export const loadMediaUrl = action(function* loadMediaUrl(
 ): ActionGenerator {
   draft.Failed = false;
   const [failure, asset] = yield* attempt(
-    assetUrlEffect({ EnvironmentId: environmentId, Resource: resource }),
+    assetUrlEffect({ EnvironmentId: environmentId, Resource: resource, WaitForSession: true }),
     ServerError,
   );
   if (failure) {

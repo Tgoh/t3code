@@ -125,6 +125,8 @@ export const storedPreferences: IPreferences = {
   VoiceDestination: "server",
   RenderMarkdown: false,
   RenderTable: true,
+  RenderHtml: true,
+  RenderMermaid: true,
   DiffScope: "branch",
   FoldedLimits: {},
 };
@@ -136,6 +138,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/closedTabsMemory")
   | typeof import("../Infrastructure/commandEffects")
   | typeof import("../Infrastructure/delay")
+  | typeof import("../Infrastructure/diagnostics")
   | typeof import("../Infrastructure/dictation")
   | typeof import("../Infrastructure/draftMemory")
   | typeof import("../Infrastructure/environmentInfo")

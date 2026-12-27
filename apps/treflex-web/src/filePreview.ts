@@ -127,9 +127,15 @@ export const workspaceCopyable = (
 ): string | null =>
   read !== null && !media && !read.Truncated && read.Contents.length > 0 ? read.Contents : null;
 
-export type IRenderedMode = "markdown" | "table";
+export const isHtmlPreviewFile = (path: string): boolean => /\.html?$/i.test(path);
+
+export const isMermaidPreviewFile = (path: string): boolean => /\.(?:mmd|mermaid)$/i.test(path);
+
+export type IRenderedMode = "markdown" | "table" | "html" | "mermaid";
 
 export function renderedToggleLabel(mode: IRenderedMode, rendered: boolean): string {
+  if (mode === "mermaid") return rendered ? "Show Mermaid source" : "Show rendered diagram";
+  if (mode === "html") return rendered ? "Show HTML source" : "Show rendered page";
   if (mode === "table") return rendered ? "Show source" : "Show table";
   return rendered ? "Show markdown source" : "Show rendered markdown";
 }

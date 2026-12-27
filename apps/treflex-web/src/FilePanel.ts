@@ -120,6 +120,7 @@ function* readFile(draft: IFilePanel, source: IFileSource): OpenGenerator<IFileR
       EnvironmentId: draft.EnvironmentId,
       Cwd: source.Cwd,
       Path: source.Path,
+      WaitForSession: true,
     }),
   );
   // The server refuses anything not UTF-8; stock decodes those bytes itself, UTF-16 included.
@@ -167,6 +168,7 @@ export const loadFile = action(
     const { Saves } = draft;
     const [failure, answer] = yield* attempt(readFile(draft, draft.Source), ServerError);
     if (draft.Saves !== Saves) return;
+    if (failure) draft.Stale = true;
     const read: IFileRead = failure ? { Kind: "failed", Message: failure.message } : answer;
     const kept = keptRead(draft.Read, read);
     const wasFolder = isFolder(draft);

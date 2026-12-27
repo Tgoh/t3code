@@ -28,6 +28,7 @@ import {
   isDefaultVisibility,
   RESET_DETAILS_ITEMS,
 } from "./detailsItems";
+import { DiagnosticsSettings } from "./DiagnosticsSettings";
 import { ThreadDetailsItemsMenu } from "./ThreadDetailsItemsMenu";
 import Environment from "./Environment";
 import * as Icons from "./icons";
@@ -183,7 +184,9 @@ export function SettingsView(props: { page: string }) {
       <div class="flex min-h-0 flex-1">
         <SettingsNav page={settingsNavId(page())} />
         <div class="min-w-0 flex-1 overflow-y-auto">
-          <div class="mx-auto flex max-w-4xl flex-col gap-8 px-6 pt-6 pb-12">
+          <div
+            class={`mx-auto flex flex-col px-6 pt-6 pb-12 ${page() === "diagnostics" ? "max-w-6xl gap-10" : "max-w-4xl gap-8"}`}
+          >
             <SolidSwitch>
               <Match when={page() === "appearance"}>
                 <ColorSchemeSection />
@@ -237,6 +240,9 @@ export function SettingsView(props: { page: string }) {
               </Match>
               <Match when={environmentState().Local.MaintenancePage} keyed>
                 {(maintenance) => <MaintenanceSettings state={maintenance} />}
+              </Match>
+              <Match when={environmentState().Local.DiagnosticsPage} keyed>
+                {(diagnostics) => <DiagnosticsSettings state={diagnostics} />}
               </Match>
               <Match when={environmentState().Local.LicensesPage} keyed>
                 {(licenses) => <LicensesSettings state={licenses} />}
@@ -422,6 +428,7 @@ const sectionTitle = "m-0 text-[16px] font-semibold";
 
 export function SettingsSection(props: {
   title: string;
+  icon?: JSX.Element;
   action?: JSX.Element;
   plain?: boolean;
   children: JSX.Element;
@@ -429,7 +436,10 @@ export function SettingsSection(props: {
   return (
     <section class={section}>
       <div class={sectionHead}>
-        <h2 class={sectionTitle}>{props.title}</h2>
+        <h2 class={`${sectionTitle} flex items-center gap-2`}>
+          {props.icon}
+          {props.title}
+        </h2>
         {props.action}
       </div>
       <div

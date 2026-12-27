@@ -2788,10 +2788,11 @@ export const followFileKind = action(function* followFileKind(
   yield* readShown(draft);
 });
 
-/** Tries again what the folder browser couldn't list while the server was out of reach. */
+/** Tries again the file and folders that couldn't be read while the server was out of reach. */
 export const followReconnect = action(function* followReconnect(
   draft: IThreadSession,
 ): ActionGenerator {
+  yield* readShown(draft);
   const tree = draft.Panels.Right.Tree;
   if (tree !== null && shownTree(draft.Panels.Right) !== null)
     yield* handOff(retryFailedFolders(tree));
