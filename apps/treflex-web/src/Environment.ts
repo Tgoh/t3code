@@ -130,6 +130,7 @@ import {
 } from "./Terminal";
 import { type IWireClientSettings, storedClientSettingsEffect } from "./Infrastructure/settings";
 import { forgetClosed, rememberClosed } from "./ClosedTabs";
+import { followDiffNotes } from "./DiffNotes";
 import { fileSaved, fileSaveFailed, type IFileDraft, saveShownFile } from "./FileDrafts";
 import { type IClosedTab, storedClosedTabsEffect } from "./Infrastructure/closedTabsMemory";
 import { rememberPanelEffect } from "./Infrastructure/rightPanelMemory";
@@ -1628,6 +1629,10 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"File/KindRead"(draft, { ThreadId }) {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session !== undefined) yield* handOff(followFileKind(session));
+  },
+  *"Diff/PatchesRead"(draft, { ThreadId }) {
+    const session = draft.Local.ThreadSessions[ThreadId];
+    if (session !== undefined) yield* handOff(followDiffNotes(session));
   },
   *"Shell/ProjectsChanged"(draft) {
     const session = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];

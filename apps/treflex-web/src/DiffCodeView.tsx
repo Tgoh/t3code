@@ -2,13 +2,27 @@ import {
   CodeView,
   type CodeViewDiffItem,
   type CodeViewOptions,
+  type DiffLineAnnotation,
   type FileDiffContentsLoader,
+  type SelectedLineRange,
 } from "@pierre/diffs";
+import type { ReviewCommentContextRecord } from "@t3tools/contracts";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createSignal, onCleanup, untrack } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  onCleanup,
+  Show,
+  Switch,
+  untrack,
+} from "solid-js";
 
 import { copyText } from "./clipboard";
 import { THEME_NAMES } from "./codeHighlighter";
+import { fileDiffRows, type INoteRange, movedRecord, noteRange, noteRecord } from "./diffNoteRows";
 import {
   compactCount,
   DIFF_VIEW_UNSAFE_CSS,
@@ -18,6 +32,8 @@ import {
 } from "./diffRendering";
 import { acquireDiffWorkers, followScheme } from "./diffWorkers";
 import { createFileJump, type IJump } from "./fileJump";
+import { newNoteId } from "./FileNotes";
+import { LineNote, LineNoteDraft } from "./LineNote";
 import { createNoteSlots } from "./lineNoteSlots";
 import { noteLongLines } from "./previewDom";
 import { buttonVariants } from "./ui/Button";
@@ -202,24 +218,92 @@ function headerClick(event: MouseEvent): IHeaderClick | null {
   return key ? { Toggle: key } : null;
 }
 
-/** An image drawn below its file's header. */
-interface IImageNote {
+/** What's drawn below a line: comments, the one being written, or an image below the header. */
+interface INoteMark {
   Key: string;
-  Path: string;
+  Image?: string;
+  Comments?: string[];
 }
 
-const toItem = (file: IShownFile): CodeViewDiffItem<IImageNote> => ({
+export interface IDiffNotes {
+  /** Names the scope in its comments. */
+  Section: { Id: string; Title: string };
+  Comments: readonly ReviewCommentContextRecord[];
+  /** The comment being written, and the file it's in. */
+  Writing: { FileKey: string; Record: ReviewCommentContextRecord } | null;
+  Text: string;
+  Begin: (fileKey: string, record: ReviewCommentContextRecord) => void;
+  Write: (text: string) => void;
+  Cancel: () => void;
+  /** Puts the note in the message, as `record` on the lines it's on now. */
+  Finish: (record: ReviewCommentContextRecord, text: string) => void;
+  Delete: (id: string) => void;
+}
+
+interface IPlacedNotes {
+  ByFile: Map<string, DiffLineAnnotation<INoteMark>[]>;
+  /** The comment being written, with the lines it's on now. */
+  Writing: { FileKey: string; Range: INoteRange; Record: ReviewCommentContextRecord } | null;
+}
+
+/** Puts each comment below the last of its lines, with the ones that end on the same line together. */
+function placeNotes(
+  files: readonly IShownFile[],
+  comments: readonly ReviewCommentContextRecord[],
+  writing: IDiffNotes["Writing"],
+): IPlacedNotes {
+  const placed: IPlacedNotes = { ByFile: new Map(), Writing: null };
+  if (comments.length === 0 && writing === null) return placed;
+  for (const { Entry: entry } of files) {
+    const path = fileDiffPath(entry.FileDiff);
+    const here = comments.filter((record) => record.filePath === path);
+    const written = writing?.FileKey === entry.Key ? writing.Record : null;
+    if (here.length === 0 && written === null) continue;
+    const rows = fileDiffRows(entry.FileDiff);
+    const groups = new Map<string, DiffLineAnnotation<{ Key: string; Comments: string[] }>>();
+    for (const record of here) {
+      const range = noteRange(rows, record, false);
+      if (range === null) continue;
+      const Key = `lines:${entry.Key}:${range.endSide}:${range.end}`;
+      const group = groups.get(Key) ?? {
+        side: range.endSide,
+        lineNumber: range.end,
+        metadata: { Key, Comments: [] },
+      };
+      group.metadata.Comments.push(record.contextId);
+      groups.set(Key, group);
+    }
+    const marks: DiffLineAnnotation<INoteMark>[] = [...groups.values()];
+    const range = written === null ? null : noteRange(rows, written, true);
+    if (written !== null && range !== null) {
+      placed.Writing = { FileKey: entry.Key, Range: range, Record: movedRecord(rows, written) };
+      marks.push({
+        side: range.endSide,
+        lineNumber: range.end,
+        metadata: { Key: `writing:${written.contextId}` },
+      });
+    }
+    if (marks.length > 0) placed.ByFile.set(entry.Key, marks);
+  }
+  return placed;
+}
+
+const toItem = (
+  file: IShownFile,
+  notes: DiffLineAnnotation<INoteMark>[],
+): CodeViewDiffItem<INoteMark> => ({
   id: file.Entry.Key,
   type: "diff",
   fileDiff: file.Entry.FileDiff,
   annotations:
     file.Image === null
-      ? []
+      ? notes
       : [
+          ...notes,
           {
             side: "additions",
             lineNumber: 0,
-            metadata: { Key: file.Entry.Key, Path: file.Image },
+            metadata: { Key: `image:${file.Entry.Key}`, Image: file.Image },
           },
         ],
   collapsed: file.Collapsed,
@@ -232,6 +316,7 @@ const toItem = (file: IShownFile): CodeViewDiffItem<IImageNote> => ({
       file.Stat?.deletions,
       file.Problem,
       file.Image,
+      ...notes.map((note) => note.metadata),
     ]),
   ),
 });
@@ -257,12 +342,45 @@ export default function DiffCodeView(props: {
   /** Reads a file whole for the lines between its hunks, which stay hidden for good without it. */
   loadFile: FileDiffContentsLoader | null;
   image: (path: string) => JSX.Element;
+  notes: IDiffNotes;
 }) {
-  const slots = createNoteSlots<IImageNote>({ key: (note) => note.Key });
+  const slots = createNoteSlots<INoteMark>({ key: (mark) => mark.Key });
   let shown = new Map<string, IShownFile>();
-  const toItems = (files: IShownFile[]) => {
+  const placed = createMemo(() =>
+    placeNotes(props.files, props.notes.Comments, props.notes.Writing),
+  );
+  const writing = createMemo(() => placed().Writing !== null);
+  const setFiles = (files: IShownFile[], notes: IPlacedNotes) => {
     shown = new Map(files.map((file) => [file.Entry.Key, file]));
-    return files.map(toItem);
+    view.setItems(files.map((file) => toItem(file, notes.ByFile.get(file.Entry.Key) ?? [])));
+    selectNote(notes.Writing);
+  };
+  let selected = "";
+  /** Keeps the lines being commented on selected, and drops the selection after. */
+  const selectNote = (note: IPlacedNotes["Writing"]) => {
+    const next = note === null ? "" : JSON.stringify(note);
+    if (next === selected) return;
+    selected = next;
+    view.setSelectedLines(note && { id: note.FileKey, range: note.Range }, { notify: false });
+  };
+  /** The note begun here, whose card takes the focus once; one drawn again doesn't. */
+  let begun: string | null = null;
+  const takesFocus = (id: string) => {
+    if (id !== begun) return false;
+    begun = null;
+    return true;
+  };
+  const begin = (range: SelectedLineRange, { id, fileDiff }: CodeViewDiffItem<INoteMark>) => {
+    const { Section, Begin } = untrack(() => props.notes);
+    const record = noteRecord(fileDiffRows(fileDiff), range, {
+      Id: newNoteId(),
+      SectionId: Section.Id,
+      SectionTitle: Section.Title,
+      Path: fileDiffPath(fileDiff),
+    });
+    if (record === null) return;
+    begun = record.contextId;
+    Begin(id, record);
   };
   let drawn: Set<string> | null = null;
   const wantLines = (path: string) => {
@@ -281,8 +399,13 @@ export default function DiffCodeView(props: {
     if (props.loadFile === null) throw new Error("This diff's files can't be read.");
     return props.loadFile(fileDiff);
   };
-  const options = (): CodeViewOptions<IImageNote, undefined> => ({
+  const options = (): CodeViewOptions<INoteMark, undefined> => ({
     ...(props.loadFile === null ? {} : { loadDiffFiles }),
+    enableGutterUtility: !writing(),
+    enableLineSelection: !writing(),
+    onGutterUtilityClick: (range, { item }) => {
+      if (item.type === "diff") begin(range, item);
+    },
     diffStyle: props.split ? "split" : "unified",
     lineDiffType: "none",
     overflow: props.wrap ? "wrap" : "scroll",
@@ -326,7 +449,7 @@ export default function DiffCodeView(props: {
       if ((next.collapsed === true) !== (_item.collapsed === true)) props.onToggle(next.id);
     },
   });
-  const view = new CodeView<IImageNote, undefined>(untrack(options), workers.pool);
+  const view = new CodeView<INoteMark, undefined>(untrack(options), workers.pool);
   // Captured, so a header's click is handled before Pierre's own handlers inside its shadow root.
   const onClick = (event: MouseEvent) => {
     const action = headerClick(event);
@@ -351,7 +474,7 @@ export default function DiffCodeView(props: {
   createEffect(host, (element) => {
     if (element === undefined) return;
     view.setup(element);
-    view.setItems(untrack(() => toItems(props.files)));
+    untrack(() => setFiles(props.files, placed()));
     view.render(true);
     jump.request(untrack(() => props.reveal));
     element.addEventListener("click", onClick, true);
@@ -371,17 +494,27 @@ export default function DiffCodeView(props: {
     { defer: true },
   );
   createEffect(
-    () => [props.split, props.wrap, props.scheme, props.listed, props.loadFile === null],
-    () => {
+    () =>
+      [
+        props.split,
+        props.wrap,
+        props.scheme,
+        props.listed,
+        props.loadFile === null,
+        writing(),
+      ] as const,
+    ([split], held) => {
+      // Lines picked in the left column can have no + button in one column.
+      if (!split && held?.[0] && selected === "") view.setSelectedLines(null);
       view.setOptions(untrack(options));
       view.render(true);
     },
     { defer: true },
   );
   createEffect(
-    () => props.files,
-    (files) => {
-      view.setItems(toItems(files));
+    () => [props.files, placed()] as const,
+    ([files, notes]) => {
+      setFiles(files, notes);
       view.render();
       jump.request(untrack(() => props.reveal));
     },
@@ -403,7 +536,48 @@ export default function DiffCodeView(props: {
         ref={setHost}
         class="diff-render-surface h-full min-h-0 overflow-auto outline-none [--code-background:var(--background)]"
       />
-      <slots.Notes>{(note) => props.image(note().Path)}</slots.Notes>
+      <slots.Notes>
+        {(mark) => (
+          <Switch>
+            <Match when={mark().Image}>{(path) => props.image(path())}</Match>
+            <Match when={mark().Comments}>
+              {(ids) => (
+                <div class="divide-y divide-border/30 border-y border-border/30">
+                  <For each={ids()}>
+                    {(id) => (
+                      <Show when={props.notes.Comments.find((held) => held.contextId === id)}>
+                        {(record) => (
+                          <LineNote
+                            text={record().text}
+                            onDelete={() => {
+                              view.setSelectedLines(null);
+                              props.notes.Delete(id);
+                            }}
+                          />
+                        )}
+                      </Show>
+                    )}
+                  </For>
+                </div>
+              )}
+            </Match>
+            <Match when={placed().Writing}>
+              {(note) => (
+                <div class="py-1">
+                  <LineNoteDraft
+                    rangeLabel={note().Record.rangeLabel}
+                    text={props.notes.Text}
+                    onTextChange={(text) => props.notes.Write(text)}
+                    onComment={(text) => props.notes.Finish(note().Record, text)}
+                    onCancel={() => props.notes.Cancel()}
+                    focusOnMount={untrack(() => takesFocus(note().Record.contextId))}
+                  />
+                </div>
+              )}
+            </Match>
+          </Switch>
+        )}
+      </slots.Notes>
     </>
   );
 }

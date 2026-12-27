@@ -3509,6 +3509,7 @@ function* newDiff(
     GitRepository: repository?.RepositoryPath ?? held?.GitRepository ?? null,
     ...target,
     ...(held?.ComparesWith === undefined ? {} : { ComparesWith: held.ComparesWith }),
+    ...(held?.Note === undefined ? {} : { Note: { ...held.Note } }),
     IgnoreWhitespace: settings.IgnoreWhitespace,
     Collapsed: {},
     Text: chosen === "turn" && toTurnCount === null ? "" : null,
