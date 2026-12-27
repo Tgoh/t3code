@@ -21,6 +21,7 @@ import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, For, Match, onSettled, Show, Switch, untrack } from "solid-js";
 import { createProvider, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
+import { AttachMedia } from "./AttachMedia";
 import {
   ChipPopover,
   CONTEXT_CHIP,
@@ -464,7 +465,22 @@ function ImageOverlay(props: { file: IWireAttachment; onClose: () => void }) {
   const image = useAttachmentUrl(untrack(() => props.file.id));
   return (
     <Show when={image.url()}>
-      {(url) => <ImageDialog src={url()} alt={props.file.name} onClose={props.onClose} />}
+      {(url) => (
+        <ImageDialog
+          src={url()}
+          alt={props.file.name}
+          onClose={props.onClose}
+          action={
+            <AttachMedia
+              media={{
+                Kind: "image",
+                Name: props.file.name,
+                Source: { Resource: { _tag: "attachment", attachmentId: props.file.id } },
+              }}
+            />
+          }
+        />
+      )}
     </Show>
   );
 }
