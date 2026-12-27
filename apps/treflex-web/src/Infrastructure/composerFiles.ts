@@ -17,6 +17,7 @@ import type { ResourceImplementation } from "treflex";
 
 import { attachmentKey, type IAdmittedFile, type IAttachmentKind } from "../attachmentIntake";
 import { errorText } from "../errorText";
+import { type IQuestionPlace, samePlace } from "../questions";
 import type { IWireAttachment } from "./commandEffects";
 import { type IStoredAttachment, storedDraftFiles } from "./draftMemory";
 import { connectionRuntime } from "./connection";
@@ -31,6 +32,8 @@ export interface IPickedFile {
   MimeType: string;
   SizeBytes: number;
   PastedText: boolean;
+  /** Set when it's attached to a question's answer rather than the message. */
+  Question?: IQuestionPlace;
 }
 
 export type IFileStatus =
@@ -38,7 +41,7 @@ export type IFileStatus =
   | { Phase: "failed"; Error: string };
 
 export interface IComposerFilesView {
-  Preparing: Array<{ Id: string; Name: string }>;
+  Preparing: Array<{ Id: string; Name: string; Question?: IQuestionPlace }>;
   Status: Record<string, IFileStatus>;
   /** Image previews by attachment id; they don't outlive this instance. */
   Previews: Record<string, string>;
@@ -81,9 +84,12 @@ declare module "treflex" {
         stash(ids: string[]): IStashFiles;
         /** Holds stashed files again, up to the attachment limit less the `reserved` ones. */
         unstash(files: IStoredAttachment[], reserved: number): IUnstashedFiles;
+        /** Gives a question's files, those still preparing included, to the message. */
+        setAside(place: IQuestionPlace): void;
       };
+      /** One supply's files all go to the same place. */
       supply: ReadonlyArray<IAdmittedFile>;
-      /** `Preparing` counts the images other supplies are still preparing. */
+      /** `Preparing` counts the message's images that other supplies are still preparing. */
       supplyResponse: { Picked: IPickedFile[]; Error: string | null; Preparing: number };
     };
   }
@@ -105,6 +111,7 @@ interface IHeldFile {
   Keys: string[];
   Status: IFileStatus | null;
   ShowProgress: boolean;
+  Question?: IQuestionPlace;
 }
 
 const MAX_UPLOADS = 3;
@@ -191,7 +198,9 @@ function postFile(
 export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r) => {
   const environmentId = EnvironmentId.make(params.EnvironmentId);
   const held = new Map<string, IHeldFile>();
-  const preparing = new Map<string, string>();
+  const preparing = new Map<string, { Name: string; Question?: IQuestionPlace }>();
+  const preparingForMessage = () =>
+    Array.from(preparing.values()).filter((image) => image.Question === undefined).length;
   let active = 0;
   const waiting: Array<() => void> = [];
   const rpc = <A, E>(effect: Effect.Effect<A, E, EnvironmentSupervisor.EnvironmentSupervisor>) =>
@@ -216,24 +225,26 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
       status[id] = entry.Status;
     }
     r.expose({
-      Preparing: Array.from(preparing, ([Id, Name]) => ({ Id, Name })),
+      Preparing: Array.from(preparing, ([Id, image]) => ({ Id, ...image })),
       Status: status,
       Previews: previews,
     });
   };
   show();
 
-  const isHeld = (keys: ReadonlyArray<string>) => {
+  const isHeld = (keys: ReadonlyArray<string>, place?: IQuestionPlace) => {
     for (const entry of held.values()) {
+      if (!samePlace(entry.Question, place)) continue;
       if (entry.Keys.some((key) => keys.includes(key))) return true;
     }
     return false;
   };
 
   // A file kept from before a reload has no bytes to compare, so it never counts as a repeat.
-  const isHeldFile = async (key: string, file: File) => {
+  const isHeldFile = async (key: string, file: File, place?: IQuestionPlace) => {
     const matches = Array.from(held.values()).filter(
-      (entry) => entry.Keys.includes(key) && entry.File !== null,
+      (entry) =>
+        samePlace(entry.Question, place) && entry.Keys.includes(key) && entry.File !== null,
     );
     for (const entry of matches) if (await sameBytes(entry.File!, file)) return true;
     return false;
@@ -303,22 +314,24 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
     );
   };
 
+  const pickedOf = (entry: IHeldFile): IPickedFile => ({
+    Id: entry.Id,
+    Kind: entry.Kind,
+    Name: entry.Name,
+    MimeType: entry.MimeType,
+    SizeBytes: entry.SizeBytes,
+    PastedText: entry.PastedText,
+    ...(entry.Question === undefined ? {} : { Question: entry.Question }),
+  });
   const hold = (entry: IHeldFile): IPickedFile => {
     held.set(entry.Id, entry);
-    return {
-      Id: entry.Id,
-      Kind: entry.Kind,
-      Name: entry.Name,
-      MimeType: entry.MimeType,
-      SizeBytes: entry.SizeBytes,
-      PastedText: entry.PastedText,
-    };
+    return pickedOf(entry);
   };
 
   const heldFile = (
     kind: IAttachmentKind,
     file: File | null,
-    described: Pick<IHeldFile, "Name" | "MimeType" | "SizeBytes" | "PastedText">,
+    described: Pick<IHeldFile, "Name" | "MimeType" | "SizeBytes" | "PastedText" | "Question">,
     keys: string[],
     id: string = randomId(),
   ): IHeldFile => ({
@@ -337,14 +350,7 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
   });
 
   const storedOf = async (entry: IHeldFile): Promise<IStoredAttachment | null> => {
-    const described = {
-      Id: entry.Id,
-      Kind: entry.Kind,
-      Name: entry.Name,
-      MimeType: entry.MimeType,
-      SizeBytes: entry.SizeBytes,
-      PastedText: entry.PastedText,
-    };
+    const described = pickedOf(entry);
     try {
       if (entry.Kind === "image" && entry.File !== null) {
         entry.DataUrl ??= await readDataUrl(entry.File);
@@ -468,7 +474,7 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
   const prepareImage = async (id: string, source: File): Promise<IHeldFile | string | null> => {
     if (!preparing.has(id)) return null;
     const sourceKey = await keyOf("image", source);
-    if (isHeld([sourceKey])) return null;
+    if (isHeld([sourceKey], preparing.get(id)?.Question)) return null;
     const prepared = await prepareImageForAttachment(source, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES);
     if (!preparing.has(id)) return null;
     if (!prepared.ok) {
@@ -478,21 +484,24 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
     }
     const file = prepared.file;
     const keys = file === source ? [sourceKey] : [sourceKey, await keyOf("image", file)];
-    if (!preparing.has(id) || isHeld(keys)) return null;
-    const name = nameOr(file.name, "image");
+    const image = preparing.get(id);
+    if (image === undefined || isHeld(keys, image.Question)) return null;
+    const described = { MimeType: file.type, SizeBytes: file.size, PastedText: false };
     return heldFile(
       "image",
       file,
-      { Name: name, MimeType: file.type, SizeBytes: file.size, PastedText: false },
+      { ...image, ...described, Name: nameOr(file.name, "image") },
       keys,
       id,
     );
   };
 
   r.onSupply(async (admitted) => {
+    const place = admitted[0]?.Question;
+    const placed = place === undefined ? {} : { Question: place };
     const ids = admitted.map(({ Kind, File: file }) => {
       const id = randomId();
-      if (Kind === "image") preparing.set(id, nameOr(file.name, "image"));
+      if (Kind === "image") preparing.set(id, { Name: nameOr(file.name, "image"), ...placed });
       return id;
     });
     if (preparing.size > 0) show();
@@ -503,8 +512,9 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
       const id = ids[index]!;
       if (Kind === "file") {
         const key = attachmentKey(Kind, file);
-        if (await isHeldFile(key, file)) continue;
+        if (await isHeldFile(key, file, place)) continue;
         const described = {
+          ...placed,
           Name: nameOr(file.name, Kind),
           MimeType: file.type,
           SizeBytes: file.size,
@@ -526,9 +536,13 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
     for (const id of ids) preparing.delete(id);
     show();
     return {
-      Picked: picked.filter((file) => held.has(file.Id)),
+      // Read again, since a file can be removed or set aside while a later one prepares.
+      Picked: picked.flatMap(({ Id }) => {
+        const entry = held.get(Id);
+        return entry === undefined ? [] : [pickedOf(entry)];
+      }),
       Error: error,
-      Preparing: preparing.size,
+      Preparing: preparingForMessage(),
     };
   });
 
@@ -585,7 +599,7 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
     // Follows stashCurrentPrompt in apps/web/src/components/chat/useComposerStash.ts.
     stash: async (_ctx, ids) => {
       await restored;
-      if (preparing.size > 0) return { Refused: "preparing" };
+      if (preparingForMessage() > 0) return { Refused: "preparing" };
       const entries = ids.flatMap((id) => held.get(id) ?? []);
       const uploads = entries.filter((entry) => entry.Kind === "file");
       if (uploads.some((entry) => entry.Status?.Phase === "failed")) return { Refused: "failed" };
@@ -637,7 +651,7 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
         if (expired[index]) result.Expired.push(name);
         else if (entry === null) result.Unreadable.push(name);
         else {
-          const room = PROVIDER_SEND_TURN_MAX_ATTACHMENTS - reserved - preparing.size;
+          const room = PROVIDER_SEND_TURN_MAX_ATTACHMENTS - reserved - preparingForMessage();
           const repeated = isHeld(entry.Keys);
           if (!repeated && result.Picked.length < room) {
             result.Picked.push(hold(entry));
@@ -650,6 +664,13 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
       }
       show();
       return result;
+    },
+    setAside: async (_ctx, place) => {
+      await restored;
+      for (const file of [...preparing.values(), ...held.values()]) {
+        if (samePlace(file.Question, place)) delete file.Question;
+      }
+      show();
     },
   });
 };

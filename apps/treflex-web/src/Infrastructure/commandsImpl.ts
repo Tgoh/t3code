@@ -417,6 +417,9 @@ export const respondRequestImpl = implementation(respondRequestEffect, async (in
         : respondToThreadUserInput({
             ...common,
             answers: input.Answers ?? {},
+            ...(input.Attachments === undefined
+              ? {}
+              : { attachmentsByQuestionId: input.Attachments as never }),
             ...(input.ModelSelection === undefined
               ? {}
               : { modelSelection: input.ModelSelection as never }),
