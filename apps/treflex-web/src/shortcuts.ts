@@ -33,7 +33,7 @@ export function createKeyDispatcher(input: {
   overlays: IOverlayStack;
   paletteOpen: () => boolean;
   resolve: (event: KeyboardEvent) => KeybindingCommand | null;
-  run: (command: KeybindingCommand) => boolean;
+  run: (command: KeybindingCommand, event: KeyboardEvent) => boolean;
   /** Closes a sheet once nothing is open over it, and says whether one was open. */
   closeSheet: () => boolean;
   /** Types the key into the composer, and says whether it did. */
@@ -65,9 +65,12 @@ export function createKeyDispatcher(input: {
         return;
       }
       if (command !== null) {
-        if (input.paletteOpen() ? command !== "commandPalette.toggle" : input.overlays.modal())
+        if (input.paletteOpen() ? command !== "commandPalette.toggle" : input.overlays.modal()) {
+          // Ctrl+S would open the browser's save dialog.
+          if (command === "composer.stash") event.preventDefault();
           return;
-        if (input.run(command)) handled(event);
+        }
+        if (input.run(command, event)) handled(event);
         return;
       }
       if (input.overlays.open() || input.paletteOpen()) return;
