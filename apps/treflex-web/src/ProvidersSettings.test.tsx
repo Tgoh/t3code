@@ -428,6 +428,7 @@ describe("the Providers page", () => {
 
 describe("adding and removing provider instances", () => {
   async function adding(given: Parameters<typeof opened>[0] = {}) {
+    await import("./AddProviderDialog");
     const app = await opened(given);
     await app.press(app.button("Add provider"));
     await vi.waitFor(() => {

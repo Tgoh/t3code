@@ -1,44 +1,15 @@
 import type { ServerProviderSkill } from "@t3tools/contracts";
-import { fileDisplayName } from "@t3tools/shared/path";
 import { createMemo, Show } from "solid-js";
-import { useEntity, useProvider, useSelect } from "treflex-solid";
+import { useEntity, useProvider } from "treflex-solid";
 
 import { modelKey } from "./chipDocument";
 import type { IComposerChips } from "./ComposerEditor";
-import {
-  CONTEXT_CHIP,
-  CONTEXT_CHIP_LABEL,
-  ModelChip,
-  SecretChip,
-  SkillChip,
-  useOpenInPanel,
-} from "./ContextChip";
-import { ContextRecordChip } from "./ReviewComment";
+import { ModelChip, SecretChip, SkillChip } from "./ContextChip";
+import { ContextRecordChip, PathChip } from "./ContextRecordChip";
 import Environment from "./Environment";
 import { ThreadChip, useThreadTitle } from "./Markdown";
-import { PathIcon } from "./PathIcon";
-import ThreadSession, { fileSearchRoot } from "./ThreadSession";
+import ThreadSession from "./ThreadSession";
 import { threadLinkTarget } from "./userMessage";
-
-// Follows ComposerMentionNodeView in apps/web/src/components/ComposerPromptEditorTiptap.tsx.
-function FileChip(props: { path: string }) {
-  const root = useSelect(fileSearchRoot, useProvider(ThreadSession));
-  const openInPanel = useOpenInPanel();
-  return (
-    <button
-      type="button"
-      class={`${CONTEXT_CHIP} text-(--file-link)`}
-      dir="ltr"
-      aria-label={`Preview ${props.path}`}
-      data-tip={props.path}
-      data-tip-variant="code"
-      onClick={() => openInPanel(props.path, null)}
-    >
-      <PathIcon path={props.path} cwd={root() ?? undefined} class="" />
-      <span class={CONTEXT_CHIP_LABEL}>{fileDisplayName(props.path)}</span>
-    </button>
-  );
-}
 
 function LinkedThreadChip(props: { href: string; label: string }) {
   const environmentState = useEntity(useProvider(Environment));
@@ -69,19 +40,15 @@ export function useComposerChips(skills: () => readonly ServerProviderSkill[]): 
   );
   const title = useThreadTitle();
   const sessionState = useEntity(useProvider(ThreadSession));
-  const records = createMemo(
-    (): ReadonlySet<string> => new Set(sessionState().Contexts.map((record) => record.contextId)),
-  );
   return {
     skills,
     models,
-    records,
     threadTitle: (threadId, environmentId) =>
       environmentId === environmentState().EnvironmentId ? title(threadId) : undefined,
     render: (chip) => {
       switch (chip.Kind) {
         case "file":
-          return <FileChip path={chip.Path} />;
+          return <PathChip path={chip.Path} />;
         case "skill":
           return (
             <SkillChip
@@ -101,7 +68,9 @@ export function useComposerChips(skills: () => readonly ServerProviderSkill[]): 
           return (
             <ContextRecordChip
               label={chip.Label}
+              kind={chip.Of}
               record={sessionState().Contexts.find((record) => record.contextId === chip.Id)}
+              heldNames={sessionState().Attachments.map((file) => file.Name)}
             />
           );
       }

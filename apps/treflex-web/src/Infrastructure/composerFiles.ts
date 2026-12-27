@@ -30,6 +30,7 @@ import { connectionRuntime } from "./connection";
 import { prepareImageForAttachment } from "./imagePreparation";
 import { randomId } from "./randomId";
 import { serverFailure, serverFetch, settle } from "./serverError";
+import { voiceRecordings } from "./voiceRecordings";
 
 export interface IPickedFile {
   Id: string;
@@ -155,6 +156,10 @@ async function fileOfDataUrl(dataUrl: string, name: string, mimeType: string) {
 const showsSource = (file: File) => file.size <= MAX_SHOWN_SOURCE_BYTES && !isHeicFile(file);
 
 const nameOr = (name: string, fallback: string) => (name.trim() ? name : fallback);
+
+/** One made here, whose bytes the browser keeps by name. A phone's "Voice 1.wav" isn't unique. */
+const isKeptRecording = (file: { Name: string; MimeType: string; SizeBytes: number }) =>
+  file.Name.startsWith("recording-") && recordingSeconds(file) !== null;
 
 /** Follows composerFilesHaveSameBytes in apps/web/src/components/chat/composerAttachmentFiles.ts. */
 async function sameBytes(left: File, right: File): Promise<boolean> {
@@ -393,8 +398,14 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
       }
       return { ...described, AttachmentId: await entry.Upload };
     } catch {
-      return null;
+      return isKeptRecording(entry) ? described : null;
     }
+  };
+
+  /** Opens before the connection is up, so the send starts the upload. */
+  const leaveUploadToSend = (entry: IHeldFile) => {
+    entry.Upload = Promise.reject(serverFailure("Not uploaded yet."));
+    entry.Upload.catch(() => undefined);
   };
 
   const restoreOne = async (stored: IStoredAttachment): Promise<IHeldFile | null> => {
@@ -406,18 +417,23 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
       const keys = [await keyOf(stored.Kind, file)];
       const entry = heldFile(stored.Kind, file, stored, keys, stored.Id);
       entry.DataUrl = stored.DataUrl;
-      // Opens before the connection is up, so the send starts the upload.
-      entry.Upload = Promise.reject(serverFailure("Not uploaded yet."));
-      entry.Upload.catch(() => undefined);
+      leaveUploadToSend(entry);
       return entry;
     }
-    if (stored.AttachmentId === undefined) return null;
+    const recording = isKeptRecording(stored)
+      ? await voiceRecordings.read({ name: stored.Name, sizeBytes: stored.SizeBytes })
+      : null;
+    if (stored.AttachmentId === undefined && recording === null) return null;
     const key = attachmentKey(stored.Kind, {
       name: stored.Name,
       type: stored.MimeType,
       size: stored.SizeBytes,
     });
-    const entry = heldFile(stored.Kind, null, stored, [key], stored.Id);
+    const entry = heldFile(stored.Kind, recording, stored, [key], stored.Id);
+    if (stored.AttachmentId === undefined) {
+      leaveUploadToSend(entry);
+      return entry;
+    }
     entry.Minted = stored.AttachmentId;
     entry.Upload = Promise.resolve(stored.AttachmentId);
     return entry;
@@ -501,8 +517,6 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
         else if (r.signal.aborted) {
           entry.Abort.abort();
           if (entry.PreviewUrl) URL.revokeObjectURL(entry.PreviewUrl);
-          // A file entry's upload is the stored one, which the draft still names.
-          if (entry.File !== null && entry.Minted !== null) deleteUpload(entry.Minted);
         } else hold(entry);
       }
       show();
@@ -572,6 +586,7 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
         };
         const entry = heldFile(Kind, file, { ...described, PastedText }, [key], id);
         picked.push(hold(entry));
+        if (isKeptRecording(entry)) voiceRecordings.save(file, Date.now());
         startUpload(entry);
         continue;
       }
@@ -614,6 +629,9 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
       let attachmentId: string;
       try {
         attachmentId = await entry.Upload;
+        if (entry.File !== null && isKeptRecording(entry) && (await uploadExpired(attachmentId))) {
+          throw serverFailure("The upload expired.");
+        }
       } catch {
         if (!held.has(id)) throw serverFailure("That file was removed during its upload.");
         startUpload(entry);
@@ -635,6 +653,8 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
     },
     remove: async (_ctx, id) => {
       await restored;
+      const entry = held.get(id);
+      if (entry !== undefined && isKeptRecording(entry)) voiceRecordings.forget(entry.Name);
       return release(id, true);
     },
     forget: async (_ctx, ids) => {
@@ -706,14 +726,14 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
       const result: IUnstashedFiles = { Picked: [], Expired: [], Unreadable: [], Skipped: [] };
       for (const [index, entry] of entries.entries()) {
         const name = files[index]!.Name;
-        if (expired[index]) result.Expired.push(name);
+        if (expired[index] && !entry?.File) result.Expired.push(name);
         else if (entry === null) result.Unreadable.push(name);
         else {
           const room = PROVIDER_SEND_TURN_MAX_ATTACHMENTS - reserved - preparingForMessage();
           const repeated = isHeld(entry.Keys);
           if (!repeated && result.Picked.length < room) {
             result.Picked.push(hold(entry));
-            if (entry.File !== null) startUpload(entry);
+            if (expired[index] || entry.Minted === null) startUpload(entry);
             continue;
           }
           if (entry.PreviewUrl !== null) URL.revokeObjectURL(entry.PreviewUrl);
