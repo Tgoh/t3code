@@ -31,6 +31,7 @@ import {
 import { toast } from "./Infrastructure/toasts";
 import {
   cancelHeldSend,
+  dropOldRecords,
   editFromHere,
   type IThreadSession,
   send,
@@ -128,6 +129,7 @@ export const stashDraft = action(
       return;
     }
     if (session.Draft === text) session.Draft = "";
+    dropOldRecords(session, text);
     session.Attachments = session.Attachments.filter((file) => !ids.includes(file.Id));
     delete session.AttachmentError;
     delete session.SendError;

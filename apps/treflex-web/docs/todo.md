@@ -71,7 +71,7 @@ Medium. Touches `ItemRequestViews.tsx` (`HandoffCard`) and `ItemRequest.ts` (`ha
 
 ### New in stock, not ports
 
-For Tam to pick from: the Workflows page and inbox; cancelling a running push; host pressure warnings; drag-to-collapse sidebar; Ctrl+Tab recent threads; folder previews of six threads with a folder dot; dropping a thread on a folder to move it; usage bars showing used or remaining; changed-image previews in diffs; Claude's Auto shown unavailable where its settings turn it off; chat file links opening in a dialog or the diff; download from Files and chat links; table "Copy for chat apps" and "Copy as PNG"; the new commands (`thread.toggleRead`, `thread.previousTurn`, `thread.nextTurn`, `terminal.previous`, `terminal.next`).
+For Tam to pick from: the Workflows page and inbox; cancelling a running push; host pressure warnings; drag-to-collapse sidebar; Ctrl+Tab recent threads; folder previews of six threads with a folder dot; dropping a thread on a folder to move it; usage bars showing used or remaining; changed-image previews in diffs; Claude's Auto shown unavailable where its settings turn it off; chat file links opening in a dialog or the diff; download from Files and chat links; table "Copy for chat apps" and "Copy as PNG"; the new commands (`thread.toggleRead`, `thread.previousTurn`, `thread.nextTurn`).
 
 ## 3. Missing features
 
@@ -84,7 +84,7 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
     - the read-only bar's live status line (stock's `formatProviderSubagentStatus`), and the pane's "Subagent of" and "Context from" dividers;
     - forgetting the session of a side chat that was deleted unused, which stays until reload.
 - **Diff panel.** The Commits submenu, the base ref picker, a folder project's other repositories, expanding unchanged lines, the file menu and copy path button, changed-image previews, tool-call diffs, and line comments. See the "Diff panel" entries.
-- **Terminal.** The thread's other server terminals as tabs, from the terminal metadata stream, and stock's script reuse of an idle shell. See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
+- **Terminal.** Stock's script reuse of an idle shell, and editing scripts. See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
 - **Right panel surfaces.** Pull request and Browser, which the launcher lists but disables (Tam left the order open, 2026-11-23). Keep right-panel changes from the diff panel and these from running at once.
   - What's left of Files: commenting on or quoting a file's lines, with a selection toolbar and note card the diff panel's line comments share, and an attachment's "Add to chat".
   - Files cases not tried on a real iPhone: the find panel and heading links in rendered Markdown, touch scrolling a very long text file or table, scrolling inside an HTML page, a font's specimen, a notebook with long code cells and tables, a spreadsheet (where a touch that starts a scroll also selects the cell under it, as in stock), a long Word file or slide deck and selecting a Word file's text, an OpenDocument or rich text file, an archive's list and a database's table, an EPUB (scrolling a chapter, its links, narration, and playing a sound or video inside one), and a PDF: scrolling, pinching to zoom and selecting its text. Not tried in the whole app: Word, Excel and PowerPoint files attached to a message, and a PDF in the browser's own viewer, which the preview browser doesn't have.

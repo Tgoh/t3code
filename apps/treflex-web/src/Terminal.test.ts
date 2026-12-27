@@ -1,3 +1,4 @@
+import type { TerminalSummary } from "@t3tools/contracts";
 import { fireResource, settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -10,10 +11,12 @@ import {
   activateShell,
   addTerminal,
   closeTerminal,
+  cycleShell,
   endShell,
   openTerminal,
   restartShell,
   setTerminalHeight,
+  shellLabel,
 } from "./Terminal";
 import { runScript } from "./ThreadSession";
 import { connect, ENV, type ITestServer } from "./testing/server";
@@ -107,7 +110,7 @@ describe("the terminal", () => {
     });
     expect(attached(server).map((row) => row.TerminalId)).toEqual(["term-1", "term-2", "term-3"]);
     expect(panel(server).Shells["term-3"]).toMatchObject({ FocusOnMount: true });
-    await server.runtime.dispatch(activateShell, server.terminalId(), "term-1");
+    await server.runtime.dispatch(activateShell, server.terminalId(), "term-1", false);
     expect(server.terminals.get(THREAD_ID)).toMatchObject({
       Open: true,
       Layout: { ActiveTerminalId: "term-1", ActiveGroupId: "group-term-1" },
@@ -262,6 +265,178 @@ describe("the terminal", () => {
       Status: "running",
       FocusOnMount: true,
     });
+  });
+
+  const summary = (terminalId: string, more: Partial<TerminalSummary> = {}): TerminalSummary => ({
+    threadId: THREAD_ID,
+    terminalId,
+    cwd: "/root/agent",
+    worktreePath: null,
+    status: "running",
+    pid: 1,
+    exitCode: null,
+    exitSignal: null,
+    hasRunningSubprocess: false,
+    label: terminalId.replace("term-", "Terminal "),
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    ...more,
+  });
+  const listed = (managerId: string, ...terminals: TerminalSummary[]) =>
+    ({ type: "snapshot", managerId, terminals }) as const;
+
+  it("gives a shell another client opened a tab, without starting it again", async () => {
+    const server = await connect();
+    await server.open();
+    await withProject(server, null);
+    await server.runtime.dispatch(openTerminal, server.terminalId());
+    await server.sendTerminals({ type: "upsert", terminal: summary("term-1") });
+    await server.sendTerminals({ type: "upsert", terminal: summary("term-2") });
+    await server.sendTerminals({
+      type: "upsert",
+      terminal: summary("term-9", { threadId: "other" }),
+    });
+    expect(panel(server).Layout).toMatchObject({
+      TerminalIds: ["term-1", "term-2"],
+      ActiveTerminalId: "term-1",
+    });
+    expect(attached(server)).toMatchObject([
+      { TerminalId: "term-1", Cwd: "/root", Adopted: false },
+      { TerminalId: "term-2", Cwd: "/root/agent", ProjectRoot: "/root", Adopted: true },
+    ]);
+    await server.runtime.dispatch(restartShell, server.terminalShellId("term-2"));
+    expect(attached(server).find((row) => row.TerminalId === "term-2")).toMatchObject({
+      Adopted: false,
+    });
+    await server.sendTerminals({ type: "remove", threadId: THREAD_ID, terminalId: "term-1" });
+    expect(panel(server).Layout).toMatchObject({
+      TerminalIds: ["term-2"],
+      ActiveTerminalId: "term-2",
+    });
+    await server.sendTerminals({ type: "remove", threadId: THREAD_ID, terminalId: "term-2" });
+    expect(panel(server)).toMatchObject({ Open: false, Shells: {} });
+    expect(attached(server)).toEqual([]);
+  });
+
+  it("opens onto the shells the thread already has, and starts one only when it has none", async () => {
+    const server = await connect();
+    await server.sendTerminals(listed("manager-1", summary("term-1")));
+    await server.open();
+    await withProject(server, null);
+    await settled();
+    expect(panel(server)).toMatchObject({ Open: false, Layout: { TerminalIds: ["term-1"] } });
+    expect(attached(server)).toEqual([]);
+    await server.runtime.dispatch(openTerminal, server.terminalId());
+    expect(attached(server)).toMatchObject([{ TerminalId: "term-1", Adopted: true }]);
+    await server.runtime.dispatch(addTerminal, server.terminalId(), null);
+    expect(panel(server).Layout.TerminalIds).toEqual(["term-1", "term-2"]);
+  });
+
+  it("keeps its tabs over a server restart, and drops those closed while it was away", async () => {
+    const server = await connect();
+    await server.open();
+    await withProject(server, null);
+    await server.runtime.dispatch(openTerminal, server.terminalId());
+    await server.runtime.dispatch(addTerminal, server.terminalId(), null);
+    await server.sendTerminals(listed("manager-1", summary("term-1"), summary("term-2")));
+    await server.sendTerminals(listed("manager-2"));
+    expect(panel(server).Layout.TerminalIds).toEqual(["term-1", "term-2"]);
+    await server.sendTerminals(listed("manager-2", summary("term-1"), summary("term-2")));
+    await server.runtime.dispatch(selectThread, server.envId(), "other");
+    await settled();
+    await server.sendTerminals({ type: "remove", threadId: THREAD_ID, terminalId: "term-2" });
+    expect(panel(server).Layout.TerminalIds).toEqual(["term-1", "term-2"]);
+    await server.open();
+    await settled();
+    expect(panel(server).Layout.TerminalIds).toEqual(["term-1"]);
+    expect(server.terminals.get(THREAD_ID)).toMatchObject({
+      Observed: { SnapshotId: "manager-2", TerminalIds: ["term-1"] },
+    });
+  });
+
+  it("a shell ended here stays gone while the server still lists it, and its id can come back", async () => {
+    const server = await connect({ commands: { closeTerminal: () => {} } });
+    await server.open();
+    await withProject(server, null);
+    await server.runtime.dispatch(openTerminal, server.terminalId());
+    await server.runtime.dispatch(addTerminal, server.terminalId(), null);
+    await server.sendTerminals(listed("manager-1", summary("term-1"), summary("term-2")));
+    await server.runtime.dispatch(endShell, server.terminalShellId("term-2"));
+    await settled();
+    await server.sendTerminals({ type: "upsert", terminal: summary("term-3") });
+    expect(panel(server).Layout.TerminalIds).toEqual(["term-1", "term-3"]);
+    await server.sendTerminals({ type: "remove", threadId: THREAD_ID, terminalId: "term-2" });
+    await server.sendTerminals({ type: "upsert", terminal: summary("term-2") });
+    expect(panel(server).Layout.TerminalIds).toEqual(["term-1", "term-3", "term-2"]);
+  });
+
+  it("ends cleanly when the server drops the shell from its list before it answers", async () => {
+    let server!: ITestServer;
+    let answer!: () => void;
+    server = await connect({
+      commands: {
+        closeTerminal: () => new Promise<void>((resolve) => (answer = resolve)),
+      },
+    });
+    await server.open();
+    await withProject(server, null);
+    await server.runtime.dispatch(openTerminal, server.terminalId());
+    await server.sendTerminals({ type: "upsert", terminal: summary("term-1") });
+    const ending = server.runtime.dispatch(endShell, server.terminalShellId());
+    await server.sendTerminals({ type: "remove", threadId: THREAD_ID, terminalId: "term-1" });
+    answer();
+    await ending;
+    await settled();
+    expect(panel(server)).toMatchObject({ Open: false, Shells: {} });
+    expect(server.takeFailures()).toEqual([]);
+  });
+
+  it("names a new shell apart from ones the server hasn't listed yet", async () => {
+    const server = await connect({ terminals: null });
+    await server.open();
+    await withProject(server, null);
+    await server.runtime.dispatch(openTerminal, server.terminalId());
+    const [own] = panel(server).Layout.TerminalIds;
+    expect(own).toMatch(/^term-1-./);
+    await server.sendTerminals(listed("manager-1", summary("term-1")));
+    expect(panel(server).Layout).toMatchObject({
+      TerminalIds: [own, "term-1"],
+      ActiveTerminalId: own,
+    });
+  });
+
+  it("the previous and next commands move through the tabs and wrap, taking focus", async () => {
+    const server = await connect();
+    await server.open();
+    await withProject(server, null);
+    await server.runtime.dispatch(openTerminal, server.terminalId());
+    await server.runtime.dispatch(addTerminal, server.terminalId(), "horizontal");
+    await server.runtime.dispatch(addTerminal, server.terminalId(), null);
+    const step = async (direction: "previous" | "next") => {
+      await server.runtime.dispatch(cycleShell, server.terminalId(), direction);
+      const { Layout, Shells } = panel(server);
+      expect(Object.values(Shells).filter((shell) => shell.FocusOnMount)).toEqual([
+        Shells[Layout.ActiveTerminalId],
+      ]);
+      return Layout.ActiveTerminalId;
+    };
+    expect(await step("next")).toBe("term-1");
+    expect(await step("next")).toBe("term-2");
+    expect(await step("previous")).toBe("term-1");
+    expect(await step("previous")).toBe("term-3");
+  });
+
+  it("names a tab after the process it runs", async () => {
+    const server = await connect();
+    await server.open();
+    await withProject(server, null);
+    await server.runtime.dispatch(openTerminal, server.terminalId());
+    const label = () => server.runtime.select(shellLabel, panel(server).Shells["term-1"]!);
+    expect(label()).toBe("Terminal 1");
+    await server.sendTerminals({
+      type: "upsert",
+      terminal: summary("term-1", { hasRunningSubprocess: true, label: "vite" }),
+    });
+    expect(label()).toBe("vite");
   });
 
   it("a project script runs in the thread's terminal and shows it, unless the server refuses", async () => {

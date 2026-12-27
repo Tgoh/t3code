@@ -144,6 +144,7 @@ import {
   sourceControlSettingsImplementations,
   windowReturn,
 } from "./Infrastructure/sourceControlSettingsImpl";
+import { terminalList } from "./Infrastructure/terminalList";
 import { terminalSession } from "./Infrastructure/terminalSession";
 import { textGeneratorImplementations } from "./Infrastructure/textGeneratorsImpl";
 import { vcsStatus } from "./Infrastructure/vcsStatus";
@@ -309,6 +310,7 @@ runtime.registerResourceType("projectFavicons", projectFavicons);
 runtime.registerResourceType("serverConfigStream", serverConfigStream, {
   endOnActionFailure: true,
 });
+runtime.registerResourceType("terminalList", terminalList);
 runtime.registerResourceType("terminalSession", terminalSession);
 runtime.registerResourceType("dictation", dictation);
 runtime.registerImplementation(voiceStatusImpl);

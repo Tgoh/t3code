@@ -57,9 +57,11 @@ declare module "treflex" {
         Cwd: string;
         WorktreePath: string | null;
         ProjectRoot: string;
+        /** Shows the shell as the server has it, and never starts a finished one again. */
+        Adopted: boolean;
       };
       message: { Status: ITerminalStatus; Error: string | null };
-      methods: { setScheme(scheme: IColorScheme): void };
+      methods: { setScheme(scheme: IColorScheme): void; focus(): void };
       value: ITerminalView;
     };
   }
@@ -72,6 +74,26 @@ const FIND_DECORATIONS = {
   activeMatchBackground: "#ea580c",
   activeMatchColorOverviewRuler: "#ea580c",
 };
+
+// The sequences xterm answers through onData, as its InputHandler registers them.
+const CSI_QUERIES = [
+  { final: "c" },
+  { prefix: ">", final: "c" },
+  { final: "n" },
+  { prefix: "?", final: "n" },
+  { final: "t" },
+  { intermediates: "$", final: "p" },
+  { prefix: "?", intermediates: "$", final: "p" },
+];
+const OSC_COLOR_QUERIES = [4, 10, 11, 12];
+
+interface IGrid {
+  cols: number;
+  rows: number;
+}
+
+const sameGrid = (left: IGrid | null, right: IGrid | null) =>
+  left?.cols === right?.cols && left?.rows === right?.rows;
 
 // terminal.write takes at most 65,536 characters.
 const WRITE_CHUNK = 60_000;
@@ -139,11 +161,13 @@ export const terminalSession: ResourceImplementation<"terminalSession"> = async 
   // Methods register only before the first await, so a scheme that arrives while xterm loads waits here.
   let scheme: IColorScheme = "light";
   let applyScheme = () => {};
+  let focus = () => {};
   r.methods({
     setScheme: (_ctx, next) => {
       scheme = next;
       applyScheme();
     },
+    focus: () => focus(),
   });
   const [{ Terminal }, { FitAddon }, { SearchAddon }] = await Promise.all([
     import("@xterm/xterm"),
@@ -196,6 +220,7 @@ export const terminalSession: ResourceImplementation<"terminalSession"> = async 
   applyScheme = () => {
     terminal.options.theme = terminalTheme(scheme);
   };
+  focus = () => terminal.focus();
 
   const ids = { threadId: params.ThreadId, terminalId: params.TerminalId };
   const environmentId = EnvironmentId.make(params.EnvironmentId);
@@ -207,8 +232,8 @@ export const terminalSession: ResourceImplementation<"terminalSession"> = async 
     void r.emit({ Status: next, Error: null });
   };
 
-  let input = "";
-  let grid: { cols: number; rows: number } | null = null;
+  let input: Array<{ data: string; reply: boolean }> = [];
+  let resize: IGrid | null = null;
   let pumping = false;
   const rpc = <A, E>(effect: Effect.Effect<A, E, EnvironmentSupervisor.EnvironmentSupervisor>) =>
     connectionRuntime.runPromise(
@@ -217,20 +242,24 @@ export const terminalSession: ResourceImplementation<"terminalSession"> = async 
       ),
     );
   const sendNext = (): Promise<unknown> => {
-    if (grid !== null) {
-      const size = grid;
-      grid = null;
+    if (resize !== null) {
+      const size = resize;
+      resize = null;
       return rpc(request(WS_METHODS.terminalResize, { ...ids, ...size }));
     }
-    const data = nextChunk(input);
-    input = input.slice(data.length);
-    return rpc(request(WS_METHODS.terminalWrite, { ...ids, data }));
+    const { data: held, reply } = input[0]!;
+    const data = nextChunk(held);
+    if (data.length === held.length) input.shift();
+    else input[0] = { data: held.slice(data.length), reply };
+    return rpc(
+      request(WS_METHODS.terminalWrite, { ...ids, data, ...(reply ? { reply: true } : {}) }),
+    );
   };
   // One request at a time keeps keystrokes in order and coalesces what arrives during a round trip.
   const pump = async () => {
     if (pumping) return;
     pumping = true;
-    while (!r.signal.aborted && (grid !== null || input !== "")) {
+    while (!r.signal.aborted && (resize !== null || input.length > 0)) {
       await sendNext().catch((error: unknown) => {
         void r.emit({
           Status: status,
@@ -244,18 +273,62 @@ export const terminalSession: ResourceImplementation<"terminalSession"> = async 
   // History can hold the shell's own queries (ConPTY asks for the cursor position). Replaying them
   // makes the emulator answer, which would type the answers into the live shell.
   let replays = 0;
+  // Every client showing a shell answers its queries, and the server passes on one client's
+  // answers, which it knows by their mark. xterm answers in the same step it parses the query, so
+  // the mark is off again before a key can arrive.
+  let answering = false;
+  const markAnswer = () => {
+    if (!answering) {
+      answering = true;
+      queueMicrotask(() => {
+        answering = false;
+      });
+    }
+    return false;
+  };
+  for (const query of CSI_QUERIES) terminal.parser.registerCsiHandler(query, markAnswer);
+  for (const query of OSC_COLOR_QUERIES) terminal.parser.registerOscHandler(query, markAnswer);
+  terminal.parser.registerDcsHandler({ intermediates: "$", final: "q" }, markAnswer);
   terminal.onData((data) => {
     if (replays > 0) return;
-    input += data;
+    const last = input.at(-1);
+    if (last?.reply === answering) last.data += data;
+    else input.push({ data, reply: answering });
     void pump();
   });
+
   let replied = false;
+  /** What this pane has room for, and what the server last heard of it. */
+  let fitted: IGrid | null = null;
+  let reported: IGrid | null = null;
+  /** The shell's own grid: the smallest of the clients showing it, on each axis. */
+  let shared: IGrid | null = null;
+  const draw = () => {
+    if (fitted === null) return;
+    const limit = accepting() && shared !== null ? shared : fitted;
+    const cols = Math.min(limit.cols, fitted.cols);
+    const rows = Math.min(limit.rows, fitted.rows);
+    if (cols !== terminal.cols || rows !== terminal.rows) terminal.resize(cols, rows);
+  };
   // The attach carries the grid, and a resize ahead of it fails on a shell that doesn't exist yet.
-  terminal.onResize(({ cols, rows }) => {
-    if (!replied || !accepting()) return;
-    grid = { cols, rows };
+  const report = () => {
+    if (!replied || !accepting() || sameGrid(reported, fitted)) return;
+    reported = fitted;
+    resize = fitted;
     void pump();
-  });
+  };
+  const measure = () => {
+    const room = fit.proposeDimensions();
+    if (room === undefined || !Number.isFinite(room.cols) || !Number.isFinite(room.rows)) return;
+    fitted = { cols: room.cols, rows: room.rows };
+    draw();
+    report();
+  };
+  const share = (grid: { cols?: number | undefined; rows?: number | undefined }) => {
+    if (grid.cols === undefined || grid.rows === undefined) return;
+    shared = { cols: grid.cols, rows: grid.rows };
+    draw();
+  };
   terminal.attachCustomKeyEventHandler((event) => {
     if (event.type !== "keydown" || !(event.ctrlKey || event.metaKey)) return true;
     const key = event.key.toLowerCase();
@@ -283,8 +356,8 @@ export const terminalSession: ResourceImplementation<"terminalSession"> = async 
         mountOptions = options;
         if (terminal.element === undefined) terminal.open(element);
         else element.append(terminal.element);
-        fit.fit();
-        const observer = new ResizeObserver(() => fit.fit());
+        measure();
+        const observer = new ResizeObserver(measure);
         observer.observe(element);
         if (options.focus) terminal.focus();
         markMounted();
@@ -320,31 +393,31 @@ export const terminalSession: ResourceImplementation<"terminalSession"> = async 
   ) => {
     replays += 1;
     terminal.reset();
+    setStatus(snapshot.status);
+    share(snapshot);
     terminal.write(snapshot.history, () => {
       replays -= 1;
     });
-    setStatus(snapshot.status);
-    if (accepting() && (snapshot.cols !== terminal.cols || snapshot.rows !== terminal.rows)) {
-      grid = { cols: terminal.cols, rows: terminal.rows };
-      void pump();
-    }
+    report();
   };
 
   const events = subscribeDynamicWithSession(
     WS_METHODS.terminalAttach,
     () =>
-      Effect.sync(() => ({
-        ...ids,
-        cwd: params.Cwd,
-        worktreePath: params.WorktreePath,
-        cols: terminal.cols,
-        rows: terminal.rows,
-        env: projectScriptRuntimeEnv({
-          project: { cwd: params.ProjectRoot },
+      Effect.sync(() => {
+        reported = fitted ?? { cols: terminal.cols, rows: terminal.rows };
+        return {
+          ...ids,
+          cwd: params.Cwd,
           worktreePath: params.WorktreePath,
-        }),
-        ...(replied ? { resume: true } : { restartIfNotRunning: true }),
-      })),
+          ...reported,
+          env: projectScriptRuntimeEnv({
+            project: { cwd: params.ProjectRoot },
+            worktreePath: params.WorktreePath,
+          }),
+          ...(replied || params.Adopted ? { resume: true } : { restartIfNotRunning: true }),
+        };
+      }),
     {
       onExpectedFailure: (cause) =>
         Effect.sync(() => {
@@ -380,6 +453,7 @@ export const terminalSession: ResourceImplementation<"terminalSession"> = async 
           void r.emit({ Status: status, Error: event.message });
           return;
         case "activity":
+          share(event);
           return;
         default:
           event satisfies never;

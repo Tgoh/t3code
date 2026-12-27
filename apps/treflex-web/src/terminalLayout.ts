@@ -171,6 +171,49 @@ export function removeTerminal(current: ITerminalLayout, terminalId: string): IT
   });
 }
 
+/**
+ * The layout once the server's list changes from `observed` to `listed`: a shell new to the list
+ * gets a tab, and one gone from it loses its tab. A shell this client just opened is in neither,
+ * and one it just closed is still in both, so neither moves.
+ * Follows `reconcileThreadTerminalSessionIds` in `apps/web/src/terminalUiStateStore.ts`.
+ */
+export function reconcileLayout(
+  current: ITerminalLayout,
+  listed: readonly string[],
+  observed: readonly string[],
+): ITerminalLayout {
+  const layout = normalizeLayout(current);
+  const added = listed.filter((id) => !observed.includes(id) && !layout.TerminalIds.includes(id));
+  let next =
+    added.length === 0
+      ? layout
+      : normalizeLayout({ ...layout, TerminalIds: [...layout.TerminalIds, ...added] });
+  const gone = observed.filter((id) => !listed.includes(id));
+  // The active one goes last, so the tab that takes over is one that stays.
+  for (const id of gone) if (id !== layout.ActiveTerminalId) next = removeTerminal(next, id);
+  return gone.includes(layout.ActiveTerminalId)
+    ? removeTerminal(next, layout.ActiveTerminalId)
+    : next;
+}
+
+/**
+ * The terminal before or after the active one, a group at a time, wrapping round.
+ * Follows `cycleThreadTerminal` in `apps/web/src/lib/cycleThreadTerminal.ts`.
+ */
+export function neighbourTerminal(
+  layout: ITerminalLayout,
+  direction: "previous" | "next",
+): string | null {
+  const rank = (group: ITerminalGroup) =>
+    Math.min(...group.TerminalIds.map((id) => layout.TerminalIds.indexOf(id)));
+  const ids = [...layout.Groups]
+    .sort((left, right) => rank(left) - rank(right))
+    .flatMap((group) => group.TerminalIds);
+  const index = ids.indexOf(layout.ActiveTerminalId);
+  if (index < 0) return null;
+  return ids[(index + (direction === "next" ? 1 : -1) + ids.length) % ids.length] ?? null;
+}
+
 export function shownGroup(layout: ITerminalLayout): ITerminalGroup | undefined {
   return (
     layout.Groups.find((group) => group.Id === layout.ActiveGroupId) ??

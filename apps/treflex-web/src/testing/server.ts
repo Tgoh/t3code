@@ -2,6 +2,8 @@ import {
   AuthAdministrativeClientScopes,
   DEFAULT_SERVER_SETTINGS,
   ServerSettings,
+  type TerminalMetadataStreamEvent,
+  type TerminalSummary,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import {
@@ -207,6 +209,8 @@ export interface IConnectOptions {
   /** What an earlier client on this device kept; pass another server's `stored` to reload it. */
   stored?: IStoredDrafts;
   preferences?: IPreferences;
+  /** The shells the server lists as the app loads, or null before it has. */
+  terminals?: TerminalSummary[] | null;
   resources?: TestRuntimeOptions["resources"];
   allowFailures?: TestRuntimeOptions["allowFailures"];
 }
@@ -223,6 +227,7 @@ export async function connect({
   historyPage,
   stored = { Drafts: new Map(), Files: new Map() },
   preferences = storedPreferences,
+  terminals: listedTerminals = [],
   resources,
   allowFailures,
 }: IConnectOptions = {}) {
@@ -393,6 +398,7 @@ export async function connect({
       methods: {
         "Terminal/Session": {
           setScheme: (_ctx: unknown, scheme: IColorScheme) => void device.Schemes.push(scheme),
+          focus: () => {},
         },
         "Device/Appearance": {
           apply: (_ctx: unknown, scheme: IColorScheme) => void device.Applied.push(scheme),
@@ -439,6 +445,13 @@ export async function connect({
   const environment = () => runtime.state.Environments[0] as IEnvironment;
   const sendConfig = (Item: Record<string, unknown>) =>
     fireResource(runtime, environment(), "Server/Config", { Item: Item as never });
+  const sendTerminals = async (Item: TerminalMetadataStreamEvent) => {
+    await fireResource(runtime, environment(), "Terminal/List", { Item });
+    await settled();
+  };
+  const followsTerminals = runtime.resources().some((row) => row.key === "Terminal/List");
+  if (listedTerminals !== null && followsTerminals)
+    await sendTerminals({ type: "snapshot", managerId: "manager-1", terminals: listedTerminals });
   await sendConfig(configSnapshot([replayProvider()]));
   expect(environment().Replica.Providers).toHaveLength(1);
   if (initialAddress !== null) expect(address.thread).toBe(initialAddress);
@@ -504,6 +517,7 @@ export async function connect({
     sendShell: (Item: IWireShellItem) => fireResource(runtime, shellId(), "Shell/Stream", { Item }),
     dropShell: () => fireResource(runtime, shellId(), "Shell/Stream", { Resubscribing: true }),
     sendConfig,
+    sendTerminals,
     disposed: (id: string) =>
       new Promise<void>((resolve) => {
         runtime.on("record", (record) => {
