@@ -120,6 +120,7 @@ function* readFile(draft: IFilePanel, source: IFileSource): OpenGenerator<IFileR
       EnvironmentId: draft.EnvironmentId,
       Cwd: source.Cwd,
       Path: source.Path,
+      WaitForSession: true,
     }),
   );
   // The server refuses anything not UTF-8; stock decodes those bytes itself, UTF-16 included.

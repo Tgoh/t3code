@@ -354,7 +354,7 @@ interface IListEntriesEffect extends Effect {
   Folder: string;
 }
 
-/** What one folder holds, named from `Cwd`. */
+/** What one folder holds, named from `Cwd`. Waits up to 30 seconds for a session. */
 export const listEntriesEffect = defineEffect<IListEntriesEffect, IProjectEntries>("listEntries");
 
 export const browseFoldersEffect = defineEffect<IBrowseFoldersEffect, IFolderListing>(
@@ -520,6 +520,8 @@ interface IAssetUrlEffect extends Effect {
   $Type: "assetUrl";
   EnvironmentId: string;
   Resource: AssetResource;
+  /** Waits up to 30 seconds for a session rather than failing. */
+  WaitForSession?: true;
 }
 
 export interface IAssetUrl {
@@ -541,6 +543,8 @@ interface IReadProjectFileEffect extends Effect {
   Cwd: string;
   /** Workspace-relative, or an absolute host path. */
   Path: string;
+  /** Waits up to 30 seconds for a session rather than failing. */
+  WaitForSession?: true;
 }
 
 export type IProjectFileRead =
