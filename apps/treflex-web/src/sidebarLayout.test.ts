@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { IInbox } from "./inbox";
 import type { IPreferences } from "./Infrastructure/preferences";
-import { type ISidebarInput, layoutSidebar } from "./sidebarLayout";
+import { type ISidebarInput, layoutSidebar, restorableProjects } from "./sidebarLayout";
 
 const preferences: IPreferences = {
   GroupByProject: false,
@@ -53,6 +53,35 @@ const layout = (threads: object[], input: Partial<ISidebarInput>) =>
 
 const active = (threads: object[], inbox: IInbox) =>
   layout(threads, { Inbox: inbox }).Sections.Active.map((thread) => thread.id);
+
+it("offers to show a hidden project only when that brings something back", () => {
+  const project = (id: string, archivedAt: string | null) => ({
+    id,
+    title: id,
+    workspaceRoot: `/${id}`,
+    archivedAt,
+  });
+  const at = "2026-12-20T00:00:00.000Z";
+  const projects = {
+    shown: project("shown", null),
+    idle: project("idle", null),
+    archived: project("archived", at),
+    busy: project("busy", at),
+  };
+  const threads = [row("t", at, { projectId: "busy" })];
+  const hidden = ["idle", "archived", "busy"];
+  const offered = restorableProjects(projects as never, new Set(hidden), threads as never);
+  expect(offered.map((held) => held.id)).toEqual(["busy", "idle"]);
+  const folders = (ids: string[]) =>
+    layout(threads, {
+      Projects: projects as never,
+      Preferences: { ...preferences, GroupByProject: true, HiddenProjects: ids },
+    }).Folders.map((folder) => folder.ProjectId);
+  const returned = hidden.filter((id) =>
+    folders(hidden.filter((other) => other !== id)).includes(id),
+  );
+  expect(returned.toSorted()).toEqual(["busy", "idle"]);
+});
 
 describe("Active with the Working shelf on", () => {
   const dragged = row("old", "2026-12-20T00:00:00.000Z", {

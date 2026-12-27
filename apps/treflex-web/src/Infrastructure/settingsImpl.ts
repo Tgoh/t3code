@@ -192,11 +192,12 @@ export const archivedShellImpl = implementation(archivedShellEffect, async (inpu
   ),
 );
 
-export const usageSummaryImpl = implementation(usageSummaryEffect, async (input) =>
+export const usageSummaryImpl = implementation(usageSummaryEffect, async (input, action) =>
   encodeUsage(
     await onceRegistered(
       input.EnvironmentId,
       request(WS_METHODS.serverGetUsageSummary, decodeUsageInput(input.Input)),
+      action?.signal,
     ),
   ),
 );

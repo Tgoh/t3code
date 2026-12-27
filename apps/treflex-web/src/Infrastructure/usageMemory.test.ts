@@ -29,14 +29,21 @@ beforeEach(() => {
 const look = (input: object, now: number) =>
   heldUsage({ EnvironmentId: "env", Input: input as IWireUsageInput, Now: now });
 const hold = (input: object, held: IWireUsageSummary, now: number) =>
-  holdUsage({ EnvironmentId: "env", Input: input as IWireUsageInput, Summary: held, Now: now });
+  holdUsage({
+    EnvironmentId: "env",
+    Input: input as IWireUsageInput,
+    Scan: "all",
+    Summary: held,
+    Now: now,
+  });
 
 describe("held usage summaries", () => {
   it("keep each window's summary while it's used, and drop it after 30 idle minutes", () => {
     hold(DAY, summary(), 1_000);
-    expect(look(DAY, 2_000)).toEqual({ Summary: summary(), ReadAt: 1_000 });
+    const held = { Summary: summary(), Scan: "all", ReadAt: 1_000 };
+    expect(look(DAY, 2_000)).toEqual(held);
     expect(look(HOUR, 2_000)).toBeNull();
-    expect(look(DAY, 2_000 + USAGE_IDLE_TTL_MS - 1)).toEqual({ Summary: summary(), ReadAt: 1_000 });
+    expect(look(DAY, 2_000 + USAGE_IDLE_TTL_MS - 1)).toEqual(held);
     hold(HOUR, summary(), 1_000);
     expect(look(HOUR, 1_000 + USAGE_IDLE_TTL_MS)).toBeNull();
   });
@@ -46,7 +53,7 @@ describe("held usage summaries", () => {
     hold(HOUR, summary(), 1_000);
     hold({ ...DAY, sinceDay: "2026-12-19" }, summary({ sources: [{ refreshing: true }] }), 1_000);
     forgetHeldUsage();
-    expect(look(DAY, 2_000)).toEqual({ Summary: summary(), ReadAt: null });
+    expect(look(DAY, 2_000)).toEqual({ Summary: summary(), Scan: null, ReadAt: null });
     expect(look(HOUR, 2_000)).toBeNull();
     expect(look({ ...DAY, sinceDay: "2026-12-19" }, 2_000)).toBeNull();
   });

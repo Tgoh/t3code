@@ -104,7 +104,6 @@ import {
   openView,
   showView,
   syncAddress,
-  usageScanOf,
 } from "./Settings";
 import { shownPlace, threadStarted, visibleThreadId } from "./checkout";
 import { compactionDismissalKey, dismissedIn } from "./compaction";
@@ -163,6 +162,7 @@ import {
   settleQuestions,
   settleQueuedEdits,
   settleSend,
+  storeDraft,
   threadProjectId,
   Files,
 } from "./ThreadSession";
@@ -708,7 +708,8 @@ function* newThreadSession(
   ) {
     yield* forgetPicks(session);
   }
-  if (session.ModelSelection !== null || (existing !== undefined && !reseed)) return threadId;
+  const held = existing !== undefined || session.SeededModel !== null;
+  if (session.ModelSelection !== null || (held && !reseed)) return threadId;
   const last = (yield* rememberedModelsEffect()).Last;
   const offered = draft.Replica.Providers.some(
     (provider) =>
@@ -731,6 +732,7 @@ function* newThreadSession(
         );
   const chosen = override ?? (offered ? last : null);
   session.SeededModel = chosen === null ? null : JSON.parse(JSON.stringify(chosen));
+  yield* storeDraft(session);
   return threadId;
 }
 
@@ -1426,9 +1428,8 @@ export const Config = action(function* Config(
   message: ResourceDeliveryOf<"Server/Config">,
 ): OpenGenerator {
   if (!isEnded(message)) {
-    const usageScan = usageScanOf(draft);
     applyConfigEvent(draft, message.Item);
-    yield* followUsageScan(draft, usageScan);
+    yield* followUsageScan(draft);
     const item = message.Item;
     // A file already invalid when the app connects arrives in the snapshot, not as a reload.
     const issues =

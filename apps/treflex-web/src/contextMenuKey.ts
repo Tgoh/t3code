@@ -1,3 +1,17 @@
+/**
+ * Where a menu button's click opens its menu: at the pointer, or under the button's row for a click
+ * from the keyboard, whose coordinates are the window's corner.
+ */
+export function menuPoint(
+  event: MouseEvent & { readonly currentTarget: Element },
+  row: string,
+): { X: number; Y: number } {
+  if (event.detail !== 0) return { X: event.clientX, Y: event.clientY };
+  const button = event.currentTarget;
+  const bounds = (button.closest(row) ?? button).getBoundingClientRect();
+  return { X: bounds.left, Y: bounds.bottom };
+}
+
 // Follows openContextMenuFromKeyboard in apps/web/src/contextMenuSource.ts.
 
 /**

@@ -156,6 +156,24 @@ function waitingFirst(threads: IWireThreadShell[], input: ISidebarInput): IWireT
   return [...waiting, ...working];
 }
 
+/**
+ * The hidden projects that showing again would bring back: an archived one has no folder of its
+ * own, so only while it has `threads`.
+ */
+export function restorableProjects(
+  projects: Record<string, IWireProject>,
+  hidden: ReadonlySet<string>,
+  threads: readonly IWireThreadShell[],
+): IWireProject[] {
+  return Object.values(projects)
+    .filter(
+      (project) =>
+        hidden.has(project.id) &&
+        (project.archivedAt == null || threads.some((thread) => thread.projectId === project.id)),
+    )
+    .sort((left, right) => left.title.localeCompare(right.title));
+}
+
 export function layoutSidebar(input: ISidebarInput): ISidebarLayout {
   const { Preferences: preferences, Shelves: shelves, SelectedId: selectedId } = input;
   const hidden = new Set(preferences.HiddenProjects);

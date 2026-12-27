@@ -9,8 +9,16 @@ import type { IThreadCommand } from "./Infrastructure/commandEffects";
 import { serverFailure, thrownOf } from "./Infrastructure/serverError";
 import { setPreferences } from "./Preferences";
 import { answerUsageAccess, openView, usageAccessRequests } from "./Settings";
-import { refreshUsage } from "./UsagePage";
-import { connect, copy, ENV, type ITestServer, WIRE_SETTINGS } from "./testing/server";
+import { refreshUsage, usageLoading } from "./UsagePage";
+import {
+  configSnapshot,
+  connect,
+  copy,
+  ENV,
+  type ITestServer,
+  replayProvider,
+  WIRE_SETTINGS,
+} from "./testing/server";
 
 const ARCHIVE = { projects: [], threads: [{ id: "t-9" }] };
 
@@ -25,14 +33,18 @@ function pagesServer() {
     /** A summary kept from an earlier visit, as a cold open finds it. */
     Kept: null as Record<string, unknown> | null,
   };
-  const held = new Map<string, { Summary: unknown; ReadAt: number | null }>();
+  const held = new Map<string, { Summary: unknown; Scan: string | null; ReadAt: number | null }>();
   let release: (() => void) | null = null;
   const commands = {
     heldUsage: (effect: { Input: unknown }) =>
       held.get(JSON.stringify(effect.Input)) ??
-      (state.Kept === null ? null : { Summary: state.Kept, ReadAt: null }),
-    holdUsage: (effect: { Input: unknown; Summary: unknown; Now: number }) => {
-      held.set(JSON.stringify(effect.Input), { Summary: copy(effect.Summary), ReadAt: effect.Now });
+      (state.Kept === null ? null : { Summary: state.Kept, Scan: null, ReadAt: null }),
+    holdUsage: (effect: { Input: unknown; Scan: string | null; Summary: unknown; Now: number }) => {
+      held.set(JSON.stringify(effect.Input), {
+        Summary: copy(effect.Summary),
+        Scan: effect.Scan,
+        ReadAt: effect.Now,
+      });
     },
     refreshProviders: (effect: { Automatic: boolean }) => {
       calls.push({ Type: "refreshProviders", Automatic: effect.Automatic });
@@ -193,6 +205,174 @@ describe("the usage and archive pages", () => {
     ]);
     expect(requests()).toEqual([]);
     expect(fake.usageReads().length).toBeGreaterThan(reads);
+  });
+
+  /** A server whose usage stays empty until every agent's usage access is answered. */
+  const unansweredServer = async () => {
+    const agents = ["one", "two", "three"];
+    const reads: { Days: string; Allowed: string[] }[] = [];
+    const allowed: Record<string, unknown> = {};
+    const gate = { Wait: false, Open: () => {} };
+    const held = new Map<string, unknown>();
+    const instances = () =>
+      Object.fromEntries(
+        agents.map((id) => [
+          id,
+          { driver: "devReplay", enabled: true, ...(id in allowed ? allowed[id]! : {}) },
+        ]),
+      );
+    const settings = () => ({ ...WIRE_SETTINGS, providerInstances: instances() });
+    const publish = () =>
+      server.sendConfig({
+        version: 1,
+        type: "settingsUpdated",
+        payload: { settings: settings() },
+      });
+    const server: ITestServer = await connect({
+      commands: {
+        heldUsage: (effect: { Input: unknown }) => held.get(JSON.stringify(effect.Input)) ?? null,
+        holdUsage: (effect: { Input: unknown; Now: number }) => {
+          const { Input, Now, ...entry } = copy(effect);
+          held.set(JSON.stringify(Input), { ...entry, ReadAt: Now });
+        },
+        usageSummary: async (effect: { Input: Record<string, unknown> }) => {
+          const answered = Object.keys(allowed);
+          reads.push({ Days: String(effect.Input.sinceDay), Allowed: answered });
+          if (gate.Wait) await new Promise<void>((resolve) => (gate.Open = resolve));
+          const counted = answered.length > 0;
+          return {
+            buckets: counted ? [{ model: "counted" }] : [],
+            sources: [],
+            contractVersion: 6,
+            revision: counted ? "counted" : "empty",
+            accessRequests: agents
+              .filter((id) => !answered.includes(id))
+              .map((id) => ({
+                instanceId: id,
+                driver: "devReplay",
+                provider: "claude",
+                paths: [],
+              })),
+          };
+        },
+        updateServerSettings: async (effect: {
+          InstanceMutation: { instanceId: string; instance?: unknown } | null;
+        }) => {
+          const { instanceId, instance } = effect.InstanceMutation!;
+          allowed[instanceId] = instance;
+          await publish();
+          return settings();
+        },
+      },
+    });
+    await server.sendConfig(
+      configSnapshot(
+        agents.map((id) => ({ ...replayProvider(), instanceId: id })) as never,
+        settings(),
+      ),
+    );
+    await choose(server, "cost", 30);
+    const answerAll = () =>
+      server.runtime.dispatch(
+        answerUsageAccess,
+        server.envId(),
+        agents.map((id) => ({ InstanceId: id, Driver: "devReplay", Allowed: id === "one" })),
+      );
+    const models = () =>
+      server
+        .environment()
+        .Local.UsagePage?.Usage?.Summary.buckets.map((bucket) => bucket.model as string);
+    return { server, reads, gate, answerAll, models };
+  };
+
+  it("reads the window once after the last usage access answer, and marks the old figures as loading until it lands", async () => {
+    const { server, reads, gate, answerAll, models } = await unansweredServer();
+    await show(server, { Kind: "usage" });
+    const loading = () =>
+      server.runtime.select(usageLoading, server.environment().Local.UsagePage!);
+    expect(models()).toEqual([]);
+    expect(loading()).toEqual({ Partial: false, EveryProvider: false, Providers: [] });
+    reads.length = 0;
+    gate.Wait = true;
+    await answerAll();
+    await settled();
+    expect(reads.map((read) => read.Allowed)).toEqual([["one", "two", "three"]]);
+    expect(models()).toEqual([]);
+    expect(loading()).toMatchObject({ Partial: true, EveryProvider: true });
+    gate.Wait = false;
+    gate.Open();
+    await settled();
+    expect(reads).toHaveLength(1);
+    expect(models()).toEqual(["counted"]);
+    expect(loading()).toEqual({ Partial: false, EveryProvider: false, Providers: [] });
+  });
+
+  it("reads every period again after the answers, though each was read moments before them", async () => {
+    const { server, answerAll, models } = await unansweredServer();
+    await show(server, { Kind: "usage" });
+    for (const days of [7, 90, 30]) await choose(server, "cost", days);
+    await answerAll();
+    await settled();
+    for (const days of [7, 90, 30]) {
+      await choose(server, "tokens", days);
+      expect(models(), `${days} days`).toEqual(["counted"]);
+    }
+  });
+
+  it("reads again on reopening after a close cut off the read the answers started", async () => {
+    const { server, gate, answerAll, models } = await unansweredServer();
+    await show(server, { Kind: "usage" });
+    gate.Wait = true;
+    await answerAll();
+    await show(server, null);
+    gate.Wait = false;
+    gate.Open();
+    await settled();
+    await show(server, { Kind: "usage" });
+    expect(models()).toEqual(["counted"]);
+  });
+
+  it("marks only the providers still being scanned once the window has answered", async () => {
+    const waiting = { refreshing: true, fingerprint: { provider: "codex" } };
+    let release = () => {};
+    const server = await connect({
+      commands: {
+        usageSummary: async (effect: { Input: Record<string, unknown> }) => {
+          const last = effect.Input.awaitRefresh === true;
+          if (last) await new Promise<void>((resolve) => (release = resolve));
+          return { buckets: [], sources: last ? [] : [waiting], contractVersion: 6, revision: "r" };
+        },
+      },
+    });
+    await choose(server, "cost", 30);
+    await show(server, { Kind: "usage" });
+    const loading = () =>
+      server.runtime.select(usageLoading, server.environment().Local.UsagePage!);
+    expect(loading()).toEqual({ Partial: true, EveryProvider: false, Providers: ["codex"] });
+    release();
+    await settled();
+    expect(loading()).toEqual({ Partial: false, EveryProvider: false, Providers: [] });
+  });
+
+  it("says a read failed instead of showing the figures as final, and a refresh that works clears it", async () => {
+    let refuse = true;
+    const server = await connect({
+      commands: {
+        refreshUsageRates: () => {},
+        usageSummary: () => {
+          if (refuse) throw serverFailure("no disk");
+          return { buckets: [], sources: [], contractVersion: 6, revision: "r" };
+        },
+      },
+    });
+    await choose(server, "cost", 30);
+    await show(server, { Kind: "usage" });
+    const page = () => server.environment().Local.UsagePage!;
+    expect(page()).toMatchObject({ Usage: null, Failed: true });
+    refuse = false;
+    await server.runtime.dispatch(refreshUsage, page().$Id, false);
+    expect(page().Failed).toBe(false);
+    expect(page().Usage).not.toBeNull();
   });
 
   it("asks a session without the providers-manage permission nothing about usage access", async () => {

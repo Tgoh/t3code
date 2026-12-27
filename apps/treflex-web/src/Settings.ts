@@ -15,6 +15,7 @@ import {
   resource,
   handOff,
   action,
+  select,
 } from "treflex";
 
 import { getDefaultArchivePage, type IArchivePage, loadArchived } from "./ArchivePage";
@@ -59,7 +60,7 @@ import {
   loadUsage,
   usageDays,
   usageMetric,
-  usageScanSettings,
+  usageScan,
 } from "./UsagePage";
 import { loadModels } from "./VoiceModels";
 
@@ -237,19 +238,24 @@ function syncProviders(draft: IEnvironment): void {
   }
 }
 
-export const usageScanOf = (draft: IEnvironment): string | null => {
-  const settings = draft.Replica.Config?.settings;
-  return settings === undefined ? null : usageScanSettings(settings);
-};
-
 /**
  * Follows the usage summary query's `refreshTrigger` in packages/client-runtime/src/state/server.ts:
- * the open Usage page reads its window again once the settings its scan used have changed.
+ * the open Usage page reads its window again once the settings its scan used have changed. It
+ * waits while the usage access question covers the figures, because each agent's answer is a
+ * change of its own and the server scans everything for every read.
  */
-export function* followUsageScan(draft: IEnvironment, before: string | null): ActionGenerator {
+export function* followUsageScan(draft: IEnvironment): ActionGenerator {
   const page = draft.Local.UsagePage;
-  if (before === null || page?.Window == null || usageScanOf(draft) === before) return;
-  yield* handOff(loadUsage(page, page.Window.Days, true));
+  if (page?.Window == null) return;
+  const scan = yield* select(usageScan, page);
+  if (scan === null || scan === page.Scan) return;
+  if (page.Scan === null) {
+    page.Scan = scan;
+    if (page.Usage !== null) page.Usage.Scan = scan;
+    return;
+  }
+  if ((yield* select(usageAccessRequests, draft)).length > 0) return;
+  yield* handOff(loadUsage(page, page.Window.Days));
 }
 
 /**
@@ -346,7 +352,7 @@ export interface IUsageAccessAnswer {
 }
 
 // Follows useUsageAccessChoices in apps/web/src/components/usage/UsageAccessDialog.tsx.
-/** Saves each agent's answer on its instance, then reads the open Usage page's window again. */
+/** Saves each agent's answer on its instance; `followUsageScan` reads the window after the last. */
 export const answerUsageAccess = action(
   function* answerUsageAccess(
     draft: IEnvironment,

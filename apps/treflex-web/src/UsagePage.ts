@@ -1,6 +1,21 @@
-import { type ProviderInstanceConfig, resolveProviderInstanceEnabled } from "@t3tools/contracts";
+import { usageLoadingState } from "@t3tools/client-runtime/state/usage-progress";
+import {
+  type ProviderInstanceConfig,
+  resolveProviderInstanceEnabled,
+  type UsageProviderKind,
+  type UsageSummary,
+} from "@t3tools/contracts";
 import { makeWindow } from "@t3tools/shared/usageFormat";
-import { type Entity, type OpenGenerator, open, action } from "treflex";
+import {
+  action,
+  type Entity,
+  getData,
+  inFlight,
+  open,
+  type OpenGenerator,
+  select,
+  type SelectorGenerator,
+} from "treflex";
 import { createProvider } from "treflex-solid";
 
 import { clockNowEffect } from "./Infrastructure/preferences";
@@ -35,11 +50,15 @@ export interface IUsagePage extends Entity<IUsagePage> {
   EnvironmentId: string;
   /** The window last asked for; `Usage` holds an earlier one's until its read lands. */
   Window: IUsageWindow | null;
-  Usage: (IUsageWindow & { Summary: IWireUsageSummary }) | null;
+  /** The `usageScanSettings` the window was last asked for under, or null before they load. */
+  Scan: string | null;
+  Usage: (IUsageWindow & { Scan: string | null; Summary: IWireUsageSummary }) | null;
+  /** The last read failed. */
+  Failed: boolean;
 }
 
 export function getDefaultUsagePage(environmentId: string): Omit<IUsagePage, "$Id"> {
-  return { EnvironmentId: environmentId, Window: null, Usage: null };
+  return { EnvironmentId: environmentId, Window: null, Scan: null, Usage: null, Failed: false };
 }
 
 /**
@@ -76,6 +95,11 @@ export function usageScanSettings(settings: IWireServerSettings): string {
   ]);
 }
 
+export function* usageScan(draft: IUsagePage): SelectorGenerator<string | null> {
+  const settings = (yield* getData(draft, "Replica"))?.Config?.settings;
+  return settings === undefined ? null : usageScanSettings(settings);
+}
+
 const USAGE_MAX_STALE_MS = 60_000;
 const USAGE_STALE_TIME_MS = 2 * 60_000;
 
@@ -88,7 +112,26 @@ const settledSummary = (summary: IWireUsageSummary) =>
  */
 function* readWindow(draft: IUsagePage, window: IUsageWindow, forced = false): OpenGenerator {
   const asked = JSON.stringify(window);
-  const current = () => draft.Window !== null && JSON.stringify(draft.Window) === asked;
+  const scan = draft.Scan;
+  const current = () =>
+    draft.Window !== null &&
+    JSON.stringify(draft.Window) === asked &&
+    (scan === null || draft.Scan === scan);
+  draft.Failed = false;
+  try {
+    yield* readCurrent(draft, window, forced, current);
+  } catch (error) {
+    serverError(error);
+    if (current()) draft.Failed = true;
+  }
+}
+
+function* readCurrent(
+  draft: IUsagePage,
+  window: IUsageWindow,
+  forced: boolean,
+  current: () => boolean,
+): OpenGenerator {
   const input = JSON.stringify(window.Input);
   // The held summary is re-found after each wait: a newer read can replace it meanwhile.
   const held = () =>
@@ -96,7 +139,12 @@ function* readWindow(draft: IUsagePage, window: IUsageWindow, forced = false): O
       ? draft.Usage.Summary
       : null;
   const show = (summary: IWireUsageSummary) => {
-    draft.Usage = { Days: window.Days, Input: { ...window.Input }, Summary: summary };
+    draft.Usage = {
+      Days: window.Days,
+      Input: { ...window.Input },
+      Scan: draft.Scan,
+      Summary: summary,
+    };
   };
   // Follows hydrateUsageSummary in packages/client-runtime/src/state/server.ts: an unchanged
   // reply keeps the held buckets.
@@ -113,6 +161,7 @@ function* readWindow(draft: IUsagePage, window: IUsageWindow, forced = false): O
     }
     const { notModified: _notModified, buckets: _buckets, ...rest } = reply;
     Object.assign(base, rest);
+    draft.Usage!.Scan = draft.Scan;
     return base;
   };
   const read = (extra: Partial<IWireUsageInput>, since: string | undefined) =>
@@ -132,6 +181,7 @@ function* readWindow(draft: IUsagePage, window: IUsageWindow, forced = false): O
     yield* holdUsageEffect({
       EnvironmentId: draft.EnvironmentId,
       Input: window.Input,
+      Scan: draft.Scan,
       Summary: summary,
       Now: now,
     });
@@ -173,11 +223,13 @@ function* readWindow(draft: IUsagePage, window: IUsageWindow, forced = false): O
 
 /**
  * Shows the window's held summary at once, and reads it again unless it was read under two
- * minutes ago. A `reread` is the scan settings' trigger, which reads whatever is held.
+ * minutes ago with the same scan settings.
  */
 export const loadUsage = action(
-  function* loadUsage(draft: IUsagePage, days: number, reread = false): OpenGenerator {
+  function* loadUsage(draft: IUsagePage, days: number): OpenGenerator {
     const now = yield* clockNowEffect();
+    draft.Failed = false;
+    draft.Scan = yield* select(usageScan, draft);
     const window = {
       Days: days,
       Input: makeWindow(days, new Date(now), days === 1 ? "hour" : "day") as IWireUsageInput,
@@ -189,12 +241,18 @@ export const loadUsage = action(
       Now: now,
     });
     if (cached !== null) {
-      draft.Usage = { Days: days, Input: { ...window.Input }, Summary: cached.Summary };
+      draft.Usage = {
+        Days: days,
+        Input: { ...window.Input },
+        Scan: cached.Scan,
+        Summary: cached.Summary,
+      };
       const fresh =
         cached.ReadAt !== null &&
         now - cached.ReadAt < USAGE_STALE_TIME_MS &&
+        cached.Scan === draft.Scan &&
         settledSummary(cached.Summary);
-      if (fresh && !reread) return;
+      if (fresh) return;
     }
     yield* readWindow(draft, window);
   },
@@ -221,5 +279,39 @@ export const refreshUsage = action(function* refreshUsage(
 });
 
 export const RefreshingUsage = [refreshUsage, loadUsage];
+
+export interface IUsageLoading {
+  /** Any figure on the page can still change. */
+  Partial: boolean;
+  EveryProvider: boolean;
+  /** The providers still being scanned, once the window has answered for the rest. */
+  Providers: UsageProviderKind[];
+}
+
+/** Follows usageLoading in apps/web/src/components/usage/UsagePage.tsx. */
+export function* usageLoading(draft: IUsagePage): SelectorGenerator<IUsageLoading> {
+  const { Usage: usage, Window: window } = draft;
+  const kept =
+    usage !== null &&
+    (usage.Scan !== draft.Scan || JSON.stringify(usage.Input) !== JSON.stringify(window?.Input));
+  if (kept) return { Partial: true, EveryProvider: true, Providers: [] };
+  const state = usageLoadingState(
+    [
+      {
+        label: "",
+        isConnected: true,
+        isPending: yield* inFlight(loadUsage, draft),
+        error: draft.Failed ? "failed" : null,
+        summary: (usage?.Summary ?? null) as UsageSummary | null,
+      },
+    ],
+    yield* inFlight(refreshUsage, draft),
+  );
+  return {
+    Partial: state.partial,
+    EveryProvider: state.everyProvider,
+    Providers: [...state.providers],
+  };
+}
 
 export default createProvider<IUsagePage>("UsagePage");

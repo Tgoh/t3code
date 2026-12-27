@@ -853,7 +853,72 @@ describe("writing to the server", () => {
     expect(server.session(draftId).ModelSelection).toBeNull();
     expect(server.session(draftId).RuntimeMode).toBeNull();
     expect(server.session(draftId).SeededModel).toEqual({ instanceId: "codex", model: "gpt-5.4" });
-    expect(server.stored.Drafts.has(draftId)).toBe(false);
+    expect(server.stored.Drafts.get(draftId)).toMatchObject({
+      ModelSelection: null,
+      SeededModel: { instanceId: "codex", model: "gpt-5.4" },
+      RuntimeMode: null,
+    });
+  });
+
+  describe("a new thread started from another thread's model", () => {
+    const inherited = { instanceId: "codex", model: "gpt-5.4" };
+    // Replay leads, so a seed worked out again without the source thread is the wrong one.
+    const config = configSnapshot([replayProvider(), codex()]);
+
+    async function started() {
+      const server = await connect({ commands: { startTurn: () => {} } });
+      await server.sendConfig(config);
+      await server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
+      await server.sendThread(snapshotOf(emptyProjection(), 1));
+      await server.runtime.dispatch(newThread, server.envId(), "project-1");
+      const draftId = server.environment().Local.SelectedThreadId!;
+      const reload = async (newThreadIn: string | null = "project-1") => {
+        const reloaded = await connect({
+          commands: { address: () => ({ Thread: null, NewThreadIn: newThreadIn, View: null }) },
+          stored: server.stored,
+        });
+        await reloaded.sendConfig(config);
+        return reloaded;
+      };
+      return { server, draftId, reload };
+    }
+    const modelOf = (server: ITestServer, threadId: string) =>
+      server.runtime.select(effectiveModel, server.session(threadId));
+
+    it("keeps that model across a reload with nothing typed", async () => {
+      const { draftId, reload } = await started();
+      const reloaded = await reload();
+      expect(reloaded.environment().Local.SelectedThreadId).toBe(draftId);
+      expect(modelOf(reloaded, draftId)).toEqual(inherited);
+    });
+
+    it("keeps a picked model over it across a reload", async () => {
+      const { server, draftId, reload } = await started();
+      await server.runtime.dispatch(
+        setModelSelection,
+        server.sessionId(draftId),
+        replay as IWireModelSelection,
+      );
+      expect(modelOf(await reload(), draftId)).toEqual(replay);
+    });
+
+    it("works the model out again when New thread reopens the empty draft after a reload", async () => {
+      const { draftId, reload } = await started();
+      const reloaded = await reload(null);
+      await reloaded.runtime.dispatch(newThread, reloaded.envId(), "project-1");
+      expect(reloaded.environment().Local.SelectedThreadId).toBe(draftId);
+      expect(modelOf(reloaded, draftId)).toEqual(replay);
+      expect(reloaded.stored.Drafts.get(draftId)?.SeededModel).not.toEqual(inherited);
+    });
+
+    it("forgets it once the thread is sent", async () => {
+      const { server, draftId } = await started();
+      expect(server.stored.Drafts.get(draftId)?.SeededModel).toEqual(inherited);
+      await server.runtime.dispatch(setDraft, server.sessionId(draftId), "go");
+      await server.runtime.dispatch(send, server.sessionId(draftId));
+      expect(server.session(draftId).NewThreadProjectId).toBeNull();
+      expect(server.stored.Drafts.has(draftId)).toBe(false);
+    });
   });
 
   it("a new thread starts on the last picked model while its provider still offers it", async () => {

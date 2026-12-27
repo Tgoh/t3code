@@ -5,6 +5,7 @@ import { Show, untrack } from "solid-js";
 
 import { ProjectBadge } from "./brand";
 import { copyText } from "./clipboard";
+import { menuPoint } from "./contextMenuKey";
 import Environment, {
   removeProject,
   newThread,
@@ -314,6 +315,16 @@ export function FolderHeader(props: {
         <Show when={props.folder.Project?.pinnedAt != null}>
           <Pin class="size-3 flex-none text-sidebar-muted-foreground" />
         </Show>
+        <Show when={props.folder.Project?.archivedAt != null}>
+          <span
+            class="flex-none text-sidebar-muted-foreground"
+            role="img"
+            aria-label="Archived"
+            data-tip="Archived"
+          >
+            <Archive class="size-3" />
+          </span>
+        </Show>
         <Show when={!props.open && needsYou()}>
           <span class="size-1.5 flex-none rounded-full bg-info-foreground" aria-label="Needs you" />
         </Show>
@@ -342,7 +353,8 @@ export function FolderHeader(props: {
                 data-tip="Project actions"
                 onClick={(event) => {
                   event.stopPropagation();
-                  props.onMenu(event.clientX, event.clientY);
+                  const at = menuPoint(event, "[data-folder-header]");
+                  props.onMenu(at.X, at.Y);
                 }}
               >
                 <Ellipsis />

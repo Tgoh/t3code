@@ -807,6 +807,7 @@ export const assetTextImpl = implementation(assetTextEffect, async (input, actio
 const followOnce = <A, E>(
   environmentId: string,
   effect: Effect.Effect<A, E, EnvironmentSupervisor.EnvironmentSupervisor>,
+  signal?: AbortSignal,
 ) =>
   settle(
     connectionRuntime.runPromiseExit(
@@ -818,6 +819,7 @@ const followOnce = <A, E>(
         ),
         Effect.map(Option.getOrThrow),
       ),
+      { signal },
     ),
   );
 
@@ -825,8 +827,10 @@ const followOnce = <A, E>(
 export const onceRegistered = <A, E>(
   environmentId: string,
   effect: Effect.Effect<A, E, EnvironmentSupervisor.EnvironmentSupervisor>,
+  signal?: AbortSignal,
 ) =>
   followOnce(
     environmentId,
     effect.pipe(Effect.retry({ times: 30, schedule: Schedule.spaced("1 second") })),
+    signal,
   );
