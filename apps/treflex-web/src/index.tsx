@@ -95,6 +95,7 @@ import {
 import { environmentInfoImpl } from "./Infrastructure/environmentInfoImpl";
 import { rememberedFoldersImpl, rememberFoldersImpl } from "./Infrastructure/fileTreeMemory";
 import { scanFolderImpl } from "./Infrastructure/folderCatalogImpl";
+import { modeLimitsImpl } from "./Infrastructure/modeLimitsImpl";
 import {
   storeDraftFilesImpl,
   storeDraftImpl,
@@ -197,6 +198,7 @@ runtime.registerImplementation(fileKindsImpl);
 runtime.registerImplementation(searchEntriesImpl);
 runtime.registerImplementation(listEntriesImpl);
 runtime.registerImplementation(scanFolderImpl);
+runtime.registerImplementation(modeLimitsImpl);
 runtime.registerImplementation(searchThreadsImpl);
 runtime.registerImplementation(olderSettledImpl);
 runtime.registerImplementation(threadFamilyImpl);

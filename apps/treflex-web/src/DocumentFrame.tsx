@@ -47,20 +47,17 @@ export function sanitizeDocumentHtml(source: string): string {
   return container.innerHTML;
 }
 
-/** Untrusted saved output, as tall as its content. */
-export function DocumentFrame(props: {
-  html: string;
-  title: string;
-  /** Holds the place until the content is measured. */
-  estimatedHeight: number;
-}) {
+/** The page that shows `html` in a sandboxed frame, in the app's colours. */
+export function createDocumentPage(source: {
+  html: () => string;
+  zoom: () => number;
+  /** Saved output, which fills its frame instead of sitting on a page. */
+  output: boolean;
+}): () => string {
   const environment = useProvider(Environment);
   const scheme = useSelect(colorScheme, environment);
-  const [height, setHeight] = createSignal(untrack(() => props.estimatedHeight));
-  let observer: ResizeObserver | undefined;
-  onCleanup(() => observer?.disconnect());
-  const content = createMemo(() => sanitizeDocumentHtml(props.html));
-  const page = () => {
+  const content = createMemo(() => sanitizeDocumentHtml(source.html()));
+  return createMemo(() => {
     const { variables } = pageTheme(scheme());
     return previewHtml(documentPageHtml, {
       css: documentPageCss,
@@ -69,11 +66,24 @@ export function DocumentFrame(props: {
       foreground: variables["--foreground"]!,
       card: variables["--card"]!,
       border: variables["--border"]!,
-      zoom: "1",
-      output: "true",
+      zoom: String(source.zoom()),
+      output: String(source.output),
       content: content(),
     });
-  };
+  });
+}
+
+/** Untrusted saved output, as tall as its content. */
+export function DocumentFrame(props: {
+  html: string;
+  title: string;
+  /** Holds the place until the content is measured. */
+  estimatedHeight: number;
+}) {
+  const [height, setHeight] = createSignal(untrack(() => props.estimatedHeight));
+  let observer: ResizeObserver | undefined;
+  onCleanup(() => observer?.disconnect());
+  const page = createDocumentPage({ html: () => props.html, zoom: () => 1, output: true });
   const follow = (frame: HTMLIFrameElement) => {
     observer?.disconnect();
     const view = frame.contentWindow;

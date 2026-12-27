@@ -1,4 +1,4 @@
-// Small Word, Excel and PowerPoint files, built in code so a test shows what it opens.
+// Small office files, built in code so a test shows what it opens.
 
 function crc32(bytes: Uint8Array): number {
   let crc = 0xffffffff;
@@ -58,6 +58,39 @@ function zip(files: Record<string, string>): Uint8Array<ArrayBuffer> {
   }
   return archive;
 }
+
+/** An OpenDocument file of `body`, the XML inside `office:body`. */
+export function openDocumentFile(
+  kind: "text" | "spreadsheet" | "presentation",
+  body: string,
+): Uint8Array<ArrayBuffer> {
+  const type = `application/vnd.oasis.opendocument.${kind}`;
+  const names = ["office", "style", "text", "table", "drawing"]
+    .map(
+      (name) =>
+        `xmlns:${name === "drawing" ? "draw" : name}="urn:oasis:names:tc:opendocument:xmlns:${name}:1.0"`,
+    )
+    .join(" ");
+  return zip({
+    mimetype: type,
+    "META-INF/manifest.xml": `<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"><manifest:file-entry manifest:full-path="/" manifest:media-type="${type}"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>`,
+    "content.xml": `<office:document-content ${names}><office:body><office:${kind}>${body}</office:${kind}></office:body></office:document-content>`,
+  });
+}
+
+/** One sheet's rows; a row given as null is hidden. */
+export const openSheet = (name: string, rows: readonly (readonly string[] | null)[]): string =>
+  `<table:table table:name="${name}">${rows
+    .map((row) => {
+      const cells = (row ?? ["hidden"])
+        .map(
+          (cell) =>
+            `<table:table-cell office:value-type="string"><text:p>${cell}</text:p></table:table-cell>`,
+        )
+        .join("");
+      return `<table:table-row${row === null ? ' table:visibility="collapse"' : ""}>${cells}</table:table-row>`;
+    })
+    .join("")}</table:table>`;
 
 const OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const MAIN_TYPE = "application/vnd.openxmlformats-officedocument";

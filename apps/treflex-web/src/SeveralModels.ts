@@ -1,3 +1,4 @@
+import { getAntigravitySendBlockReason } from "@t3tools/client-runtime/provider-setup";
 import {
   action,
   type ActionGenerator,
@@ -108,8 +109,12 @@ export function* sendToModels(draft: IThreadSession, turn: ILaunchTurn): OpenGen
     const provider = replica?.Config?.providers.find(
       (held) => held.instanceId === selection.instanceId,
     );
-    if (providerOf(replica?.Providers ?? [], selection) && provider?.status === "ready") continue;
-    draft.SendError = `Provider for ${selection.model} is unavailable.`;
+    const reason =
+      providerOf(replica?.Providers ?? [], selection) && provider?.status === "ready"
+        ? getAntigravitySendBlockReason(provider, selection.model)
+        : `Provider for ${selection.model} is unavailable.`;
+    if (reason === null) continue;
+    draft.SendError = reason;
     return;
   }
   const sent = { Text: turn.Text, FileIds: draft.Attachments.map((file) => file.Id) };
