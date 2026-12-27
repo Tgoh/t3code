@@ -15,6 +15,9 @@ import { Spinner } from "./ui/Spinner";
 export const NOTICE =
   "shrink-0 border-b border-warning/20 bg-warning-surface px-3 py-1.5 text-2xs text-warning-foreground";
 
+export const SUBHEADER =
+  "flex h-10 min-h-10 shrink-0 items-center gap-2 border-b border-border/60 bg-background px-3";
+
 export function SurfaceLoading() {
   return (
     <div

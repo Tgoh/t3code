@@ -9,6 +9,7 @@ import type { IFilePanel } from "./FilePanel";
 import { AttachmentPreview } from "./FilePreviewPanel";
 import { assetUrlEffect } from "./Infrastructure/commandEffects";
 import { featureTree } from "./testing/featureTree";
+import { slidesFile, wordFile, workbookFile } from "./testing/officeFiles";
 
 const machine = vi.hoisted(() => ({ local: true }));
 vi.mock("@t3tools/shared/hostClassification", async (importOriginal) => ({
@@ -17,11 +18,14 @@ vi.mock("@t3tools/shared/hostClassification", async (importOriginal) => ({
 }));
 
 const LOADING = { timeout: 8_000 };
+/** The first page of an Office file waits for its engine to compile, tens of megabytes for Word. */
+const ENGINE = { timeout: 14_000 };
 const cleanups: (() => void)[] = [];
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
   document.body.replaceChildren();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   machine.local = true;
 });
 
@@ -35,7 +39,7 @@ const notebook = (cells: object[]) =>
   JSON.stringify({ nbformat: 4, metadata: { language_info: { name: "python" } }, cells });
 
 /** Opens an attachment that downloads as `body`, and returns the preview and its close. */
-function open(name: string, body: string, sizeBytes = body.length) {
+function open(name: string, body: string | Uint8Array<ArrayBuffer>, sizeBytes = body.length) {
   const address = "https://files.example.test/";
   const original = globalThis.fetch;
   const requested: string[] = [];
@@ -176,4 +180,124 @@ it("offers to load a notebook over the limit, and says what's wrong with a broke
   await expect
     .element(page.getByText(/Preview supports version 4 notebooks with up to 500 cells\. Save it/))
     .toBeVisible();
+});
+
+const pageOf = (host: HTMLElement, label: string) =>
+  host.querySelector<HTMLElement>(`[role="group"][aria-label="${label}"]`)!;
+/** A canvas nothing has painted is 300 wide. */
+const drawn = (host: HTMLElement, label: string) =>
+  ![0, 300].includes(pageOf(host, label).querySelector("canvas")!.width);
+/** How far a page's top is below its scroller's. */
+const below = (host: HTMLElement, label: string) =>
+  pageOf(host, label).getBoundingClientRect().top -
+  host.querySelector(".overflow-auto")!.getBoundingClientRect().top;
+
+it("draws a Word file's pages with text to select, and follows its links", async () => {
+  const opened = vi.spyOn(window, "open").mockReturnValue(null);
+  const parts = Array.from({ length: 12 }, (_, at) => `Body of part ${at + 1}.`);
+  const { host } = open("report.docx", wordFile(parts, "https://example.test/site"));
+  await vi.waitFor(() => expect(host.textContent).toContain("12 pages · Fit to width"), ENGINE);
+  await vi.waitFor(() => expect(drawn(host, "Page 1")).toBe(true), ENGINE);
+  await vi.waitFor(() => expect(pageOf(host, "Page 1").textContent).toContain("Body of part 1."));
+  await vi.waitFor(() => expect(drawn(host, "Page 12")).toBe(false));
+  expect(pageOf(host, "Page 12").textContent).toBe("");
+
+  await page.getByRole("link", { name: "https://example.test/site" }).click();
+  expect(opened).toHaveBeenCalledWith("https://example.test/site", "_blank", "noopener,noreferrer");
+  await page.getByRole("link", { name: "Jump to the end" }).click();
+  await vi.waitFor(() => expect(drawn(host, "Page 12")).toBe(true), LOADING);
+  expect(below(host, "Page 12")).toBeLessThan(200);
+  await vi.waitFor(() => expect(drawn(host, "Page 1")).toBe(false));
+});
+
+it("asks for a Word file's password", async () => {
+  const locked = await fetch(
+    new URL("../../web/test/fixtures/file-passwords/locked.docx", import.meta.url),
+  );
+  const { host } = open("locked.docx", new Uint8Array(await locked.arrayBuffer()));
+  await page.getByLabelText("File password").fill("wrong");
+  await page.getByRole("button", { name: "Unlock" }).click();
+  await expect.element(page.getByText("Incorrect password. Try again."), LOADING).toBeVisible();
+  await page.getByLabelText("File password").fill("open me");
+  await page.getByRole("button", { name: "Unlock" }).click();
+  await vi.waitFor(() => expect(host.textContent).toContain("Unlocked Word"), ENGINE);
+});
+
+it("draws slides with their notes, and steps through them", async () => {
+  const { host } = open(
+    "deck.pptx",
+    slidesFile([
+      { Title: "Opening", Colour: "1F3864", Notes: "Welcome everyone." },
+      { Title: "Backup", Colour: "217346", Hidden: true },
+      { Title: "Results", Colour: "5B2C6F" },
+      { Title: "Questions", Colour: "444444" },
+    ]),
+  );
+  await vi.waitFor(() => expect(host.textContent).toContain("4 slides · Fit to width"), ENGINE);
+  await vi.waitFor(() => expect(drawn(host, "Slide 1")).toBe(true), ENGINE);
+  await expect.element(page.getByRole("note", { name: "Speaker notes" })).toBeVisible();
+  expect(pageOf(host, "Slide 2").parentElement!.textContent).toContain("Hidden slide");
+
+  const next = page.getByRole("button", { name: "Next slide" });
+  await next.click();
+  await next.click();
+  await expect.element(page.getByText("Slide 3 of 4")).toBeVisible();
+  await vi.waitFor(() => expect(Math.abs(below(host, "Slide 3") - 24)).toBeLessThan(2));
+  await next.click();
+  await expect.element(page.getByText("Slide 4 of 4")).toBeVisible();
+  await expect.element(next).toBeDisabled();
+  host.querySelector(".overflow-auto")!.scrollTo({ top: 0 });
+  await expect.element(page.getByText("Slide 1 of 4")).toBeVisible();
+});
+
+it("shows a workbook's sheets, moves by key, copies cells and follows a link between sheets", async () => {
+  const { host } = open(
+    "budget.xlsx",
+    workbookFile([
+      {
+        Name: "Summary",
+        Links: { A3: "Costs!B40" },
+        Rows: [
+          ["Team", "Budget"],
+          ["North", 1200],
+          ["See costs", 7],
+        ],
+      },
+      { Name: "Costs", Rows: Array.from({ length: 60 }, (_, at) => [`Item ${at + 1}`, at * 2]) },
+    ]),
+  );
+  const grid = (name: string) => page.getByRole("grid", { name });
+  await expect.element(grid("Summary"), ENGINE).toBeVisible();
+  const active = () => {
+    const id = host.querySelector('[role="grid"]')!.getAttribute("aria-activedescendant")!;
+    return document.getElementById(id)?.textContent;
+  };
+  await vi.waitFor(() => expect(active()).toBe("Team"), ENGINE);
+  const sheet = grid("Summary").element() as HTMLElement;
+  sheet.focus();
+  const press = (key: string, options: KeyboardEventInit = {}) =>
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options }),
+    );
+  press("ArrowDown");
+  press("ArrowRight", { shiftKey: true });
+  await vi.waitFor(() => expect(active()).toBe("1200"));
+  const copied = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  press("c", { ctrlKey: true, code: "KeyC" });
+  await vi.waitFor(() => expect(copied).toHaveBeenCalledWith("North\t1200"));
+
+  press("Home");
+  press("ArrowDown");
+  await vi.waitFor(() => expect(active()).toBe("See costs"));
+  press("Enter");
+  await expect.element(grid("Costs"), LOADING).toBeVisible();
+  await vi.waitFor(() => expect(active()).toBe("78"), LOADING);
+  expect(grid("Costs").element().scrollTop).toBeGreaterThan(0);
+  expect(document.activeElement).toBe(grid("Costs").element());
+
+  await page.getByRole("tab", { name: "Summary" }).click();
+  await expect.element(grid("Summary"), LOADING).toBeVisible();
+  await expect
+    .element(page.getByRole("tab", { name: "Summary" }))
+    .toHaveAttribute("aria-selected", "true");
 });

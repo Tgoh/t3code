@@ -4688,8 +4688,35 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread list", (it) => {
           shells.some((thread) => thread.projectId === id)
             ? Effect.succeedSome(makeProject({ id, title: id, workspaceRoot: `/projects/${id}` }))
             : Effect.succeedNone,
+        listShells: () =>
+          Effect.succeed(
+            [...new Set(shells.map((thread) => thread.projectId))].map((id) =>
+              makeProject({ id, workspaceRoot: `/projects/${id}` }),
+            ),
+          ),
       }),
   });
+
+  it.effect("lists a thread named with its project from another project", () =>
+    Effect.gen(function* () {
+      const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const projectId = ProjectId.make("project:c");
+      const named = yield* mcp.listThreads(client, {
+        projectId,
+        titleContains: "Project:A/resume parser fix",
+      });
+      assert.deepStrictEqual(
+        named.threads.map((thread) => [thread.threadId, thread.projectTitle]),
+        [["thread:a-awake", "project:a"]],
+      );
+      const plain = yield* mcp.listThreads(client, {
+        projectId,
+        titleContains: "resume parser fix",
+      });
+      assert.deepStrictEqual(plain.threads, []);
+      assert.deepStrictEqual(plain.sameTitleElsewhere, ["project:a/Re\u0301sume\u0301 parser fix"]);
+    }).pipe(Effect.provide(service)),
+  );
 
   it.effect("lists snoozed threads across every project with allProjects", () =>
     Effect.gen(function* () {

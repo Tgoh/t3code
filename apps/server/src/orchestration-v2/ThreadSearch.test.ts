@@ -1193,6 +1193,48 @@ it.layer(layerTest)("ThreadSearch.searchThreads", (it) => {
     }),
   );
 
+  it.effect("finds a thread by project and title from any project", () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const search = yield* ThreadSearch.ThreadSearch;
+      const own = ProjectId.make("Heron");
+      const other = ProjectId.make("Réflex");
+      yield* createProject(own);
+      yield* createProject(other);
+      const ownMain = ThreadId.make("thread:heron-main");
+      const slashTitle = ThreadId.make("thread:heron-slash");
+      const otherMain = ThreadId.make("thread:reflex-main");
+      const otherSettled = ThreadId.make("thread:reflex-main-settled");
+      yield* Effect.forEach(
+        [
+          thread(ownMain, own, { title: "Main" }),
+          thread(slashTitle, own, { title: "Rename reflex/main" }),
+          thread(otherSettled, other, { title: "Main", settledAt: at(5) }),
+          thread(otherMain, other, { title: "Main" }),
+          thread(ThreadId.make("thread:reflex-maintenance"), other, { title: "Maintenance" }),
+        ],
+        projections.apply,
+        { discard: true },
+      );
+
+      const named = yield* search.searchThreads({ query: "reflex/MAIN", projectId: own });
+      assert.deepEqual(
+        named.matches.map((match) => [match.threadId, match.projectTitle, match.settled]),
+        [
+          [otherMain, "Réflex", false],
+          [otherSettled, "Réflex", true],
+          [slashTitle, "Heron", false],
+        ],
+      );
+      const plain = yield* search.searchThreads({ query: "main", projectId: own });
+      assert.sameMembers(
+        plain.matches.map((match) => match.threadId),
+        [ownMain, slashTitle],
+      );
+      assert.deepEqual(plain.sameTitleElsewhere, ["Réflex/Main"]);
+    }),
+  );
+
   it.effect("reads only the fields it scores from each candidate thread", () =>
     Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;

@@ -229,13 +229,16 @@ const ThreadSearchTool = Tool.make("t3_thread_search", {
       Schema.Struct({
         threadId: OrchestrationThreadSearchMatch.fields.threadId,
         projectId: OrchestrationThreadSearchMatch.fields.projectId,
+        projectTitle: Schema.optional(Schema.String),
         title: Schema.String,
+        settled: Schema.optional(Schema.Boolean),
         link: Schema.optional(Schema.String),
         source: Schema.Literals(["title", "user", "assistant"]),
         snippet: Schema.optional(OrchestrationThreadSearchMatch.fields.snippet),
         messageCreatedAt: Schema.optional(OrchestrationThreadSearchMatch.fields.messageCreatedAt),
       }),
     ),
+    sameTitleElsewhere: Schema.optional(Schema.Array(Schema.String)),
   }),
   dependencies: [...commandTool.dependencies, ThreadSearch.ThreadSearch],
 })

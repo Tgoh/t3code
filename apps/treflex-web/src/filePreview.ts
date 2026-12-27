@@ -134,7 +134,7 @@ export const isMermaidPreviewFile = (path: string): boolean => /\.(?:mmd|mermaid
 
 export const isPdfPreviewFile = (path: string): boolean => /\.pdf$/i.test(path);
 
-const OFFICE_KINDS = ["ipynb"] as const;
+const OFFICE_KINDS = ["ipynb", "docx", "xlsx", "pptx"] as const;
 
 export type IOfficeKind = (typeof OFFICE_KINDS)[number];
 
