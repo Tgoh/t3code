@@ -13,6 +13,7 @@ import {
   prosePathParts,
 } from "./fileLinks";
 import { collectFindRuns } from "./findRuns";
+import { anchorIds, findAnchor, headingText } from "./markdownAnchors";
 import {
   FRAGMENT_PREFIX,
   type IAnchor,
@@ -22,64 +23,15 @@ import {
   type IHeading,
   type IMarkdownFile,
 } from "./markdownFileTokens";
-import { everyToken, fileHtml, type IFootnoteScope, lexMarkdownFile } from "./markdownFootnotes";
+import {
+  everyToken,
+  type IFootnoteScope,
+  lexMarkdownFile,
+  markdownHtml,
+} from "./markdownFootnotes";
 import { decodeEntities, plainText } from "./markdownText";
 import { blockTokens, containsHtml } from "./markdownTokens";
 import { sanitizeFileHtml } from "./sanitize";
-
-function headingText(tokens: readonly Token[]): string {
-  return tokens
-    .map((token) => {
-      if (token.type === "image" || token.type === "html") return "";
-      if (token.type === "footnoteRef") return String((token as unknown as IFootnoteRef).Number);
-      const held = token as { tokens?: Token[]; text?: string };
-      if (held.tokens !== undefined) return headingText(held.tokens);
-      return token.type === "codespan" ? (held.text ?? "") : decodeEntities(held.text ?? "");
-    })
-    .join("");
-}
-
-/** The ids of a file's anchors, repeats of a heading numbered as GitHub does. */
-export function anchorIds(anchors: readonly IAnchor[]): string[] {
-  const taken = new Set(anchors.flatMap(({ Id }) => Id ?? []));
-  const suffixes = new Map<string, number>();
-  return anchors.map(({ Id, Slug }) => {
-    if (Id !== null) return Id;
-    let count = suffixes.get(Slug) ?? 0;
-    let id = `${FRAGMENT_PREFIX}${Slug}`;
-    while (taken.has(id)) {
-      count++;
-      id = `${FRAGMENT_PREFIX}${Slug}-${count}`;
-    }
-    suffixes.set(Slug, count);
-    taken.add(id);
-    return id;
-  });
-}
-
-const withoutPrefix = (id: string) => {
-  let bare = id;
-  while (bare.startsWith(FRAGMENT_PREFIX)) bare = bare.slice(FRAGMENT_PREFIX.length);
-  return bare;
-};
-
-export function fragmentOf(href: string): string {
-  try {
-    return decodeURIComponent(href.slice(1));
-  } catch {
-    return href.slice(1);
-  }
-}
-
-/** Which of these ids a `#…` link names, or -1. Links written with GitHub's prefix count too. */
-export function findAnchor(ids: readonly string[], href: string): number {
-  const fragment = fragmentOf(href);
-  if (fragment === "") return -1;
-  const exact = ids.indexOf(`${FRAGMENT_PREFIX}${fragment}`);
-  if (exact !== -1) return exact;
-  const bare = withoutPrefix(fragment);
-  return ids.findIndex((id) => withoutPrefix(id) === bare);
-}
 
 /** Brings the place a `#…` link names into view, when it's under `root`. */
 export function openFragment(href: string, root: Element) {
@@ -97,7 +49,7 @@ export function readMarkdownFile(text: string, scope?: IFootnoteScope): IMarkdow
   const addHtml = (key: Token | null, tokens: Token[]) => {
     // Not cleaned yet: a template runs and loads nothing, and cleaning has to be the last step.
     const template = document.createElement("template");
-    template.innerHTML = fileHtml(tokens);
+    template.innerHTML = markdownHtml(tokens);
     held.set(key, template);
     for (const element of template.content.querySelectorAll("[id],h1,h2,h3,h4,h5,h6")) {
       const { id } = element;

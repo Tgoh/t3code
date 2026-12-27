@@ -1,5 +1,4 @@
-import { blankCodexQuestionFences } from "@t3tools/shared/codexQuestionBlocks";
-import { Marked, type Token, type Tokens } from "marked";
+import type { Token, Tokens } from "marked";
 
 const escapeHtml = (text: string): string =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
@@ -11,9 +10,6 @@ const RAW_TEXT_TAG =
 
 export const htmlSource = ({ text }: { text: string }): string =>
   RAW_TEXT_TAG.test(text) ? escapeHtml(text) : text;
-
-const assistantParser = new Marked({ renderer: { html: htmlSource } });
-const userParser = new Marked({ breaks: true });
 
 const FENCE = /^ {0,3}(```|~~~)/;
 const ORDERED_ITEM = /^ {0,3}\d{1,9}[.)][ \t]+\S/;
@@ -87,15 +83,6 @@ export function blockTasks(token: Token): Tokens.ListItem[] {
   ];
 }
 
-export const assistantHtml = (tokens: Token[]): string => assistantParser.parser(tokens);
-
-export interface ILexedMarkdown {
-  Blocks: Token[];
-  // Set when raw HTML can span blocks, as <details> around markdown does, so the blocks can't be
-  // rendered one by one.
-  WholeHtml: Token[] | null;
-}
-
 /** Text shown as it is, with no entities decoded or paths made into links. */
 const literal = (raw: string, text: string): Token => ({ type: "escape", raw, text });
 
@@ -136,34 +123,4 @@ export function inertTokens(tokens: Token[]): Token[] {
         ];
     }
   });
-}
-
-// Reuses the token of a block whose source didn't change, so a delta only touches the last block.
-export function createMarkdownLexer(
-  fromUser: boolean,
-  /**
-   * `Questions`: the text is an agent's reply, whose Codex question fences are hidden.
-   * `Inert`: the text is untrusted, so nothing in it loads or acts.
-   */
-  options: { Questions?: boolean; Inert?: boolean } = {},
-): (text: string) => ILexedMarkdown {
-  const questions = !fromUser && options.Questions === true;
-  let held = new Map<string, Token>();
-  return (text) => {
-    const next = new Map<string, Token>();
-    const source = questions ? blankCodexQuestionFences(text) : text;
-    const lexed = blockTokens(
-      (fromUser ? userParser : assistantParser).lexer(separateListsFromLabels(source)),
-    );
-    const blocks = (options.Inert === true ? inertTokens(lexed) : lexed).map((token) => {
-      const reused = held.get(token.raw) ?? token;
-      next.set(token.raw, reused);
-      return reused;
-    });
-    held = next;
-    return {
-      Blocks: blocks,
-      WholeHtml: !fromUser && blocks.some((token) => token.type === "html") ? blocks : null,
-    };
-  };
 }
