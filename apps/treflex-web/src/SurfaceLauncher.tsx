@@ -6,7 +6,7 @@ import {
   Files,
   GitPullRequest,
   Globe,
-  Link,
+  Link2,
   MessagesSquare,
   Smartphone,
   SquareTerminal,
@@ -35,7 +35,7 @@ export const SURFACE_ICONS: Record<ISurfaceKind, () => JSX.Element> = {
   files: () => <Files />,
   diff: () => <FileDiff />,
   pullRequest: () => <GitPullRequest />,
-  pullRequests: () => <Link />,
+  pullRequests: () => <Link2 />,
   device: () => <Smartphone />,
   sideChat: () => <MessagesSquare />,
 };
