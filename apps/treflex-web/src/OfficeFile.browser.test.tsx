@@ -9,7 +9,13 @@ import type { IFilePanel } from "./FilePanel";
 import { AttachmentPreview } from "./FilePreviewPanel";
 import { assetUrlEffect } from "./Infrastructure/commandEffects";
 import { featureTree } from "./testing/featureTree";
-import { slidesFile, wordFile, workbookFile } from "./testing/officeFiles";
+import {
+  openDocumentFile,
+  openSheet,
+  slidesFile,
+  wordFile,
+  workbookFile,
+} from "./testing/officeFiles";
 
 const machine = vi.hoisted(() => ({ local: true }));
 vi.mock("@t3tools/shared/hostClassification", async (importOriginal) => ({
@@ -300,4 +306,102 @@ it("shows a workbook's sheets, moves by key, copies cells and follows a link bet
   await expect
     .element(page.getByRole("tab", { name: "Summary" }))
     .toHaveAttribute("aria-selected", "true");
+});
+
+it("shows a rich text file's pages in a frame that can do nothing, at a chosen size", async () => {
+  const { host } = open(
+    "memo.rtf",
+    new TextEncoder().encode(
+      String.raw`{\rtf1\ansi {\b First <script>} part\par\page Second part\par}`,
+    ),
+  );
+  await expect.element(page.getByText("Page 1 of 2"), LOADING).toBeVisible();
+  const frame = () => host.querySelector("iframe")!;
+  expect(frame().getAttribute("sandbox")).toBe("");
+  expect(frame().srcdoc).toContain("First &lt;script&gt;");
+  expect(frame().srcdoc).toContain("default-src 'none'");
+  await page.getByRole("button", { name: "Increase reading size" }).click();
+  expect(frame().srcdoc).toContain("--zoom: 1.25;");
+
+  const steps = history.length;
+  await page.getByRole("button", { name: "Next page" }).click();
+  await expect.element(page.getByText("Page 2 of 2")).toBeVisible();
+  expect(frame().srcdoc).toContain("Second part");
+  expect(frame().srcdoc).not.toContain("First");
+  expect(frame().srcdoc).toContain("--zoom: 1.25;");
+  await new Promise((resolve) => frame().addEventListener("load", resolve, { once: true }));
+  expect(history.length).toBe(steps);
+});
+
+it("steps through an OpenDocument deck's slides", async () => {
+  const slide = (text: string) =>
+    `<draw:page><draw:frame><draw:text-box><text:p>${text}</text:p></draw:text-box></draw:frame></draw:page>`;
+  const { host } = open(
+    "talk.odp",
+    openDocumentFile("presentation", slide("Opening words") + slide("Closing words")),
+  );
+  await expect.element(page.getByText("Slide 1 of 2"), LOADING).toBeVisible();
+  expect(host.querySelector("iframe")!.srcdoc).toContain("Opening words");
+  await page.getByRole("button", { name: "Next slide" }).click();
+  await expect.element(page.getByText("Slide 2 of 2")).toBeVisible();
+  expect(host.querySelector("iframe")!.srcdoc).toContain("Closing words");
+});
+
+it("asks for an OpenDocument file's password", async () => {
+  const locked = await fetch(
+    new URL("../../web/test/fixtures/file-passwords/locked.odt", import.meta.url),
+  );
+  const { host } = open("locked.odt", new Uint8Array(await locked.arrayBuffer()));
+  await page.getByLabelText("File password").fill("open me");
+  await page.getByRole("button", { name: "Unlock" }).click();
+  await vi.waitFor(() => expect(host.querySelector("iframe")).not.toBeNull(), LOADING);
+  expect(host.textContent).toContain("1 page · ");
+});
+
+it("shows an OpenDocument spreadsheet's values under their own addresses, and copies a sheet", async () => {
+  const { host } = open(
+    "costs.ods",
+    openDocumentFile(
+      "spreadsheet",
+      openSheet("Costs", [
+        ["Item", "Cost"],
+        null,
+        ...Array.from({ length: 100 }, (_, at) => [`Item ${at + 1}`, String(at * 2)]),
+      ]) + openSheet("Teams", [["North"], ["South"]]),
+    ),
+  );
+  await expect
+    .element(page.getByText(/Sheet 1 of 2 · 101 rows · 2 columns · /), LOADING)
+    .toBeVisible();
+  const table = () => host.querySelector<HTMLElement>('[role="table"]')!;
+  const rows = () =>
+    [...table().querySelectorAll('[role="row"]')].map((row) =>
+      [...row.children].map((cell) => cell.textContent).filter(Boolean),
+    );
+  await vi.waitFor(() =>
+    expect(rows().slice(0, 3)).toEqual([
+      ["A", "B"],
+      ["1", "Item", "Cost"],
+      ["3", "Item 1", "0"],
+    ]),
+  );
+  const key = (init: KeyboardEventInit) =>
+    table().dispatchEvent(
+      new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }),
+    );
+  key({ key: "End" });
+  await vi.waitFor(() => expect(rows().at(-1)).toEqual(["102", "Item 100", "198"]));
+
+  const mac = navigator.platform.startsWith("Mac");
+  key({ key: "a", ctrlKey: !mac, metaKey: mac });
+  const clipboard = new DataTransfer();
+  await vi.waitFor(() => {
+    table().dispatchEvent(
+      new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData: clipboard }),
+    );
+    expect(clipboard.getData("text/plain").split(/\r?\n/)).toHaveLength(101);
+  });
+
+  await page.getByRole("button", { name: "Next sheet" }).click();
+  await vi.waitFor(() => expect(rows()).toEqual([["A"], ["1", "North"], ["2", "South"]]));
 });

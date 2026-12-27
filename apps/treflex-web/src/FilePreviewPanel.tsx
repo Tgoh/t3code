@@ -778,6 +778,7 @@ function AttachmentView(props: {
             <Loading fallback={<SurfaceLoading />}>
               <OfficeFile
                 resource={props.resource}
+                name={props.name}
                 kind={office}
                 sizeBytes={props.sizeBytes}
                 revision={props.revision}
@@ -1093,6 +1094,7 @@ function WorkspaceFile(props: {
               <Loading fallback={<SurfaceLoading />}>
                 <OfficeFile
                   resource={{ _tag: "media-file", threadId: threadId(), path: absolute() }}
+                  name={path()}
                   kind={office}
                   sizeBytes={0}
                   revision={props.panel.Revision}
