@@ -50,6 +50,7 @@ import Terminal, {
   type ITerminalShell,
 } from "./Terminal";
 import { type ITerminalGroup, MAX_TERMINALS_PER_GROUP, shownGroup } from "./terminalLayout";
+import { TerminalMenu } from "./TerminalMenu";
 import ThreadSession, { panels } from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
@@ -733,6 +734,7 @@ const ShellPaneBody = (props: {
         class="terminal-host min-h-0 flex-1 overflow-hidden bg-(--terminal-background)"
         ref={setHost}
       />
+      <TerminalMenu host={host()} view={live.value()} />
     </div>
   );
 };

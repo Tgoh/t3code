@@ -151,7 +151,7 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 - A shell keeps the directory it started in; only a new tab follows a worktree the thread gains since.
 - A thread deleted elsewhere while closed keeps its remembered drawer in `localStorage`, for the reason under `thread.removed`.
 - Terminal links: a path opens in the editor, and a URL in a new browser tab, not stock's in-app preview.
-- The terminal has no "add selection to the composer" action, and a right-click shows the browser's menu, not stock's (Copy, Paste, Select all, Jump to latest).
+- The terminal's right-click menu needs the browser to send a `contextmenu` event for a long press, as stock's does. Safari on an iPhone doesn't send one, so the menu can't be opened there. After Add to chat the cursor stays in the terminal, where stock moves it to the message box.
 - On a Windows server, Alt+Left and Alt+Right go to the shell as the emulator sends them, not as stock's word movement, which PowerShell doesn't understand (see `stock-bugs.md`).
 - The terminal doesn't pass `providerInstanceId`, as stock's default launch doesn't.
 - The benchmark uses a generated fixture: `~/.t3` doesn't exist here and the dev home holds only a few short threads.

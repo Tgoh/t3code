@@ -60,6 +60,16 @@ export interface ITerminalView {
   clearFind(): void;
   selection(): ITerminalSelection | null;
   clearSelection(): void;
+  /** The selection just as the emulator copies it. */
+  selectedText(): string;
+  selectAll(): void;
+  scrollToBottom(): void;
+  /** Types `text` into the shell, marked as a paste for a program that asks for that. */
+  paste(text: string): void;
+  /** Shows a message of the app's among the output, on this screen only. */
+  print(message: string): void;
+  /** Whether the program in the shell gets this click, as one that tracks the mouse does. */
+  takesMouse(event: MouseEvent): boolean;
   focus(): void;
 }
 
@@ -205,6 +215,8 @@ export const terminalSession: ResourceImplementation<"terminalSession"> = async 
     disableStdin: true,
     fontFamily: fontFamily(),
     fontSize: font.Size,
+    // On a Mac it's on by default, and a right-click would replace what the menu is opened for.
+    rightClickSelectsWord: false,
     scrollback: 10_000,
     theme: terminalTheme(scheme),
   });
@@ -479,6 +491,25 @@ export const terminalSession: ResourceImplementation<"terminalSession"> = async 
       },
       clearSelection() {
         terminal.clearSelection();
+      },
+      selectedText() {
+        return terminal.getSelection();
+      },
+      selectAll() {
+        terminal.selectAll();
+      },
+      scrollToBottom() {
+        terminal.scrollToBottom();
+      },
+      paste(text) {
+        terminal.paste(text);
+      },
+      print(message) {
+        terminal.write(`\r\n[terminal] ${message}\r\n`);
+      },
+      takesMouse(event) {
+        const tracking = terminal.modes.mouseTrackingMode !== "none";
+        return tracking && !event.shiftKey && !event.ctrlKey && !event.metaKey;
       },
       focus() {
         terminal.focus();
