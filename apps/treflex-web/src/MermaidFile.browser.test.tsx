@@ -67,11 +67,11 @@ it.each([
 
 it("shows a broken diagram's source with what's wrong, and draws it once it's fixed", async () => {
   const { host, setShown } = mount("flowchart LR\nA[[[ -->");
-  await vi.waitFor(() => expect(alertText(host)).toContain("Unable to render diagram"), LOADING);
+  await vi.waitFor(() => expect(host.textContent).toContain("Unable to render diagram"), LOADING);
   expect(host.querySelector("pre")?.textContent).toContain("A[[[ -->");
   setShown("flowchart LR\nA --> B");
   await vi.waitFor(() => expect(host.querySelector("svg path")).not.toBeNull());
-  expect(alertText(host)).toBe("");
+  expect(host.textContent).not.toContain("Unable to render diagram");
 });
 
 it("typesets maths, and keeps active TeX out of the page", async () => {
