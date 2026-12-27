@@ -103,6 +103,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** found by reading the code, not reproduced live. Treflex's test of the same flow failed before its fix.
 - **Treflex:** was affected until 2026-12-26. `send` in `ThreadSession.ts` now keeps an unanswered send's ids, and sends the same message again under them.
 
+## Composer: undoing a send brings a comment's chip back without its comment
+
+- **Where:** `onPromptChange` in `apps/web/src/components/chat/ChatComposer.tsx`, and the payloads kept for undo in `composerContextUndo.ts`.
+- **What goes wrong:** after a message with a comment on some lines is sent, undo in the empty box brings back its text and chip but not the comment. The chip shows a dashed circle, and sending it sends a `t3-context://` link with nothing behind it.
+- **Status:** reproduced in stock web on 2026-12-28.
+- **Treflex:** shares it only after a second message is sent. Undo straight after the send keeps the comment.
+
 ## History: a snapshot re-enables Load earlier while a fetch is running
 
 - **Where:** `packages/client-runtime/src/state/threads.ts`, `loadEarlier` and the `snapshot` case of `applyItem`.
