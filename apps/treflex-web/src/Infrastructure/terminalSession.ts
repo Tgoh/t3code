@@ -35,6 +35,7 @@ import {
   terminalLinks,
   terminalMetadataPath,
 } from "../terminalLinks";
+import { type ITerminalSelection, terminalSelection } from "../terminalSelection";
 import { connectionRuntime } from "./connection";
 import { failureText, followLive } from "./followItems";
 
@@ -57,6 +58,8 @@ export interface ITerminalView {
   /** "typed" grows the current match as the query lengthens, where "next" moves past it. */
   find(query: string, direction: "typed" | "next" | "previous"): void;
   clearFind(): void;
+  selection(): ITerminalSelection | null;
+  clearSelection(): void;
   focus(): void;
 }
 
@@ -460,6 +463,21 @@ export const terminalSession: ResourceImplementation<"terminalSession"> = async 
       },
       clearFind() {
         search.clearDecorations();
+        terminal.clearSelection();
+      },
+      selection() {
+        const range = terminal.getSelectionPosition();
+        if (range === undefined) return null;
+        const { start, end } = range;
+        const rows: string[] = [];
+        for (let y = start.y; y <= end.y; y += 1) {
+          const line = terminal.buffer.active.getLine(y);
+          const from = y === start.y ? start.x : 0;
+          rows.push(line?.translateToString(true, from, y === end.y ? end.x : undefined) ?? "");
+        }
+        return terminalSelection(terminal.getSelection(), start.y, rows);
+      },
+      clearSelection() {
         terminal.clearSelection();
       },
       focus() {
