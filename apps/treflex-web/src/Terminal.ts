@@ -48,6 +48,7 @@ import {
 } from "./Infrastructure/terminalMemory";
 import type { ITerminalStatus } from "./Infrastructure/terminalSession";
 import { reusableShell } from "./projectScripts";
+import { type ITerminalSurface, surfaceId, terminalOf, terminalTabsOf } from "./RightPanel";
 import type { ITerminalFont } from "./terminalFont";
 import {
   activateTerminal,
@@ -67,10 +68,12 @@ declare module "treflex" {
   }
   interface MessageRegistry {
     "Terminal/ShellEnded": { TerminalId: string };
+    /** A right panel tab's shells changed. `ClosedHere` when one was closed from this client. */
+    "Terminal/TabChanged": { ThreadId: string; ClosedHere: boolean };
   }
 }
 
-/** One shell in the drawer, a tab or a pane of a split. */
+/** One shell in the drawer or a right panel tab, alone or a pane of a split. */
 export interface ITerminalShell extends IThreadPart<ITerminalShell> {
   TerminalId: string;
   Launch: ITerminalLaunch;
@@ -80,8 +83,11 @@ export interface ITerminalShell extends IThreadPart<ITerminalShell> {
   FocusOnMount: boolean;
 }
 
+/** A thread's drawer, or one of its right panel's terminal tabs, whose layout is a single group. */
 export interface ITerminal extends IThreadPart<ITerminal> {
   readonly $Receiver?: ReceiverId<ITerminal>;
+  InPanel: boolean;
+  /** Its shells are attached. For a tab, it's the one on screen. */
   Open: boolean;
   Height: number;
   Layout: ITerminalLayout;
@@ -119,6 +125,7 @@ export function getDefaultTerminal(
     $Receiver: TerminalReceiver.id,
     EnvironmentId: environmentId,
     ThreadId: threadId,
+    InPanel: false,
     Open: false,
     Height: DEFAULT_TERMINAL_HEIGHT,
     Layout: EMPTY_TERMINAL_LAYOUT,
@@ -184,19 +191,39 @@ function* detachShell(shell: ITerminalShell): ActionGenerator {
   yield* closeResource(shell, "Terminal/Session");
 }
 
-function* remember(draft: ITerminal): ActionGenerator {
-  const terminal: IRememberedTerminal | null =
-    draft.Layout.TerminalIds.length === 0
-      ? null
-      : {
-          Open: draft.Open,
-          Height: draft.Height,
-          Layout: draft.Layout,
-          Launches: Object.fromEntries(
-            Object.values(draft.Shells).map((shell) => [shell.TerminalId, shell.Launch]),
-          ),
-          ...(draft.Observed === undefined ? {} : { Observed: draft.Observed }),
-        };
+function* detachAll(draft: ITerminal): ActionGenerator {
+  for (const shell of Object.values(draft.Shells)) yield* detachShell(shell);
+}
+
+export const launchesOf = (draft: ITerminal): Record<string, ITerminalLaunch> =>
+  Object.fromEntries(Object.values(draft.Shells).map((shell) => [shell.TerminalId, shell.Launch]));
+
+/** The right panel's terminal tabs, in their shown order. */
+function* terminalTabs(draft: IThreadPart): SelectorGenerator<ITerminalSurface[]> {
+  const session = (yield* getData(draft, "Selection"))?.ThreadSessions[draft.ThreadId];
+  return session === undefined ? [] : terminalTabsOf(session.Panels.Right);
+}
+
+function* remember(draft: ITerminal, closedHere = false): ActionGenerator {
+  if (draft.InPanel) {
+    yield* publishToNearest(draft, "Terminal/TabChanged", {
+      ThreadId: draft.ThreadId,
+      ClosedHere: closedHere,
+    });
+    return;
+  }
+  // The tabs rely on what the drawer observed to tell which of their shells ended while away.
+  const empty =
+    draft.Layout.TerminalIds.length === 0 && (yield* select(terminalTabs, draft)).length === 0;
+  const terminal: IRememberedTerminal | null = empty
+    ? null
+    : {
+        Open: draft.Open,
+        Height: draft.Height,
+        Layout: draft.Layout,
+        Launches: launchesOf(draft),
+        ...(draft.Observed === undefined ? {} : { Observed: draft.Observed }),
+      };
   yield* rememberTerminalEffect({ ThreadId: draft.ThreadId, Terminal: terminal });
 }
 
@@ -227,7 +254,9 @@ const followLook = action(function* followLook(draft: ITerminal): ActionGenerato
 /** Gives the open thread's shells the color scheme and font held now. */
 export function* applyTerminalLook(draft: IEnvironment): ActionGenerator {
   const session = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
-  if (session?.Terminal.Open === true) yield* handOff(followLook(session.Terminal));
+  if (session === undefined) return;
+  yield* handOff(followLook(session.Terminal));
+  for (const tab of yield* select(terminalTabs, session)) yield* handOff(followLook(tab.Panel));
 }
 
 /** Puts back the drawer this device left. */
@@ -235,6 +264,7 @@ function* recall(draft: ITerminal): ActionGenerator {
   if (draft.Layout.TerminalIds.length > 0) return;
   const held = yield* rememberedTerminalEffect({ ThreadId: draft.ThreadId });
   if (held === null) return;
+  if (held.Observed !== undefined) draft.Observed ??= held.Observed;
   const layout = normalizeLayout(held.Layout);
   const launched = layout.TerminalIds.filter((id) => held.Launches[id] !== undefined);
   if (launched.length === 0) return;
@@ -245,7 +275,6 @@ function* recall(draft: ITerminal): ActionGenerator {
   draft.Layout = kept;
   draft.Height = held.Height;
   draft.Open = held.Open;
-  if (held.Observed !== undefined) draft.Observed = held.Observed;
   for (const id of kept.TerminalIds) yield* addShell(draft, id, held.Launches[id]!);
 }
 
@@ -258,7 +287,32 @@ function* followClosedTab(draft: ITerminal, closedHere: boolean): ActionGenerato
   yield* activateShell(draft, draft.Layout.ActiveTerminalId, true);
 }
 
-/** Matches the tabs to the thread's shells on the server, and returns the ones it added. */
+/** Drops the shells the layout has lost, and says whether one was being closed from here. */
+function* pruneShells(draft: ITerminal): ActionGenerator<boolean> {
+  let closedHere = false;
+  for (const shell of Object.values(draft.Shells)) {
+    if (draft.Layout.TerminalIds.includes(shell.TerminalId)) continue;
+    // The server can drop a shell from its list before it answers the close.
+    closedHere ||= yield* select(isEnding, shell);
+    delete draft.Shells[shell.TerminalId];
+  }
+  return closedHere;
+}
+
+const dropShells = action(function* dropShells(
+  draft: ITerminal,
+  gone: readonly string[],
+): ActionGenerator {
+  draft.Layout = reconcileLayout(draft.Layout, [], gone);
+  const closedHere = yield* pruneShells(draft);
+  yield* followClosedTab(draft, closedHere);
+  yield* remember(draft, closedHere);
+});
+
+/**
+ * Matches the drawer to the thread's shells on the server, less those in the right panel's tabs,
+ * and returns the ones it added. The panel's tabs lose the shells the server dropped.
+ */
 function* reconcile(draft: ITerminal): ActionGenerator<ITerminalShell[]> {
   const server = (yield* getData(draft, "Replica"))?.Terminals ?? null;
   const launch = yield* select(terminalLaunch, draft);
@@ -273,16 +327,21 @@ function* reconcile(draft: ITerminal): ActionGenerator<ITerminalShell[]> {
   const observed =
     draft.Observed?.SnapshotId === server.SnapshotId ? [...draft.Observed.TerminalIds] : null;
   if (observed?.length === listed.length && observed.every((id) => summaries.has(id))) return [];
-  const previousId = draft.Layout.ActiveTerminalId;
-  draft.Layout = reconcileLayout(draft.Layout, listed, observed ?? []);
-  draft.Observed = { SnapshotId: server.SnapshotId, TerminalIds: listed };
-  let closedHere = false;
-  for (const shell of Object.values(draft.Shells)) {
-    if (draft.Layout.TerminalIds.includes(shell.TerminalId)) continue;
-    // The server can drop a shell from its list before it answers the close.
-    closedHere ||= yield* select(isEnding, shell);
-    delete draft.Shells[shell.TerminalId];
+  const gone = (observed ?? []).filter((id) => !summaries.has(id));
+  const inTabs = new Set<string>();
+  for (const { Panel } of yield* select(terminalTabs, draft)) {
+    const { TerminalIds } = Panel.Layout;
+    for (const id of TerminalIds) inTabs.add(id);
+    if (TerminalIds.some((id) => gone.includes(id))) yield* handOff(dropShells(Panel, gone));
   }
+  const previousId = draft.Layout.ActiveTerminalId;
+  draft.Layout = reconcileLayout(
+    draft.Layout,
+    listed.filter((id) => !inTabs.has(id)),
+    observed ?? [],
+  );
+  draft.Observed = { SnapshotId: server.SnapshotId, TerminalIds: listed };
+  const closedHere = yield* pruneShells(draft);
   if (draft.Layout.TerminalIds.length === 0) draft.Open = false;
   if (closedHere || draft.Layout.ActiveTerminalId !== previousId)
     yield* followClosedTab(draft, closedHere);
@@ -314,13 +373,76 @@ export const followServerTerminals = action(function* followServerTerminals(
   for (const shell of added) yield* attachShell(shell, look);
 });
 
-/** An id no shell has. Until the server lists its shells, one it holds could have any short id. */
-function* freshTerminalId(draft: ITerminal): ActionGenerator<string> {
-  const server = (yield* getData(draft, "Replica"))?.Terminals ?? null;
-  if (server === null) return nextTerminalId(draft.Layout.TerminalIds, yield* generateGuid());
-  const listed = server.List.filter((held) => held.threadId === draft.ThreadId);
-  return nextTerminalId([...draft.Layout.TerminalIds, ...listed.map((held) => held.terminalId)]);
+/** The ids of the shells in the thread's drawer and tabs, and those its tabs are named after. */
+function* heldTerminalIds(draft: IThreadPart): SelectorGenerator<string[]> {
+  const session = (yield* getData(draft, "Selection"))?.ThreadSessions[draft.ThreadId];
+  const tabs = yield* terminalTabs(draft);
+  return [
+    ...(session?.Terminal.Layout.TerminalIds ?? []),
+    ...tabs.flatMap((tab) => [tab.Id, ...tab.Panel.Layout.TerminalIds]),
+  ];
 }
+
+/** An id no shell has. Until the server lists its shells, one it holds could have any short id. */
+function* freshTerminalId(draft: IThreadPart): ActionGenerator<string> {
+  const held = yield* select(heldTerminalIds, draft);
+  const server = (yield* getData(draft, "Replica"))?.Terminals ?? null;
+  if (server === null) return nextTerminalId(held, yield* generateGuid());
+  const listed = server.List.filter((row) => row.threadId === draft.ThreadId);
+  return nextTerminalId([...held, ...listed.map((row) => row.terminalId)]);
+}
+
+/** A tab's shells as this device left them. The tab attaches them once it's on screen. */
+export function* terminalTab(
+  draft: IThreadPart,
+  layout: ITerminalLayout,
+  launches: Record<string, ITerminalLaunch>,
+): ActionGenerator<ITerminal> {
+  const { EnvironmentId, ThreadId } = draft;
+  const tab = yield* entity<ITerminal>({
+    ...getDefaultTerminal(EnvironmentId, ThreadId),
+    InPanel: true,
+    Layout: normalizeLayout(layout),
+  });
+  for (const id of tab.Layout.TerminalIds) yield* addShell(tab, id, launches[id]!);
+  return tab;
+}
+
+/** A right panel tab with a new shell, or null while the thread's project isn't loaded. */
+export function* newTerminalTab(draft: IThreadPart): ActionGenerator<ITerminalSurface | null> {
+  const launch = yield* select(terminalLaunch, draft);
+  if (launch === null) return null;
+  const id = yield* freshTerminalId(draft);
+  const layout = placeTerminal(EMPTY_TERMINAL_LAYOUT, id, "new");
+  return { Kind: "terminal", Id: id, Panel: yield* terminalTab(draft, layout, { [id]: launch }) };
+}
+
+function* tabOnScreen(draft: ITerminal): SelectorGenerator<boolean> {
+  const session = (yield* getData(draft, "Selection"))?.ThreadSessions[draft.ThreadId];
+  if (session === undefined || !(yield* isThreadSelected(draft))) return false;
+  return terminalOf(session.Panels.Right)?.$Id === draft.$Id;
+}
+
+/** Attaches a tab's shells while it's on screen, and detaches them once it isn't. */
+export const settleTerminalTab = action(function* settleTerminalTab(
+  draft: ITerminal,
+  focus: boolean,
+): ActionGenerator {
+  const shown = yield* select(tabOnScreen, draft);
+  if (shown !== draft.Open) {
+    draft.Open = shown;
+    if (shown) yield* attachAll(draft, null);
+    else yield* detachAll(draft);
+  }
+  if (shown && focus) yield* activateShell(draft, draft.Layout.ActiveTerminalId, true);
+});
+
+/** Attaches a tab's shells again after `detachTerminal`. */
+export const reattachTerminalTab = action(function* reattachTerminalTab(
+  draft: ITerminal,
+): ActionGenerator {
+  if (draft.Open) yield* attachAll(draft, null);
+});
 
 /** Puts back the drawer this device left, and reattaches it if it was open. */
 export const restoreTerminal = action(function* restoreTerminal(draft: ITerminal): ActionGenerator {
@@ -353,12 +475,12 @@ export const openTerminal = action(function* openTerminal(draft: ITerminal): Act
 export const closeTerminal = action(function* closeTerminal(draft: ITerminal): ActionGenerator {
   draft.Open = false;
   delete draft.Error;
-  for (const shell of Object.values(draft.Shells)) yield* detachShell(shell);
+  yield* detachAll(draft);
   yield* remember(draft);
 });
 
 export const detachTerminal = action(function* detachTerminal(draft: ITerminal): ActionGenerator {
-  for (const shell of Object.values(draft.Shells)) yield* detachShell(shell);
+  yield* detachAll(draft);
 });
 
 export const toggleTerminal = action(function* toggleTerminal(draft: ITerminal): ActionGenerator {
@@ -467,7 +589,7 @@ export const TerminalReceiver = receiver("TerminalReceiver", {
     delete draft.Shells[TerminalId];
     if (draft.Layout.TerminalIds.length === 0) draft.Open = false;
     yield* followClosedTab(draft, true);
-    yield* remember(draft);
+    yield* remember(draft, true);
   },
 });
 
@@ -569,6 +691,23 @@ export function* shellLabel(draft: ITerminalShell): SelectorGenerator<string> {
     (held) => held.threadId === draft.ThreadId && held.terminalId === draft.TerminalId,
   );
   return resolveTerminalSessionLabel(draft.TerminalId, listed);
+}
+
+/** Each terminal tab's shell names by `surfaceId`, its active one first, which names the tab. */
+export function* terminalTabLabels(
+  draft: IThreadPart,
+): SelectorGenerator<Record<string, string[]>> {
+  const labels: Record<string, string[]> = {};
+  for (const tab of yield* terminalTabs(draft)) {
+    const { ActiveTerminalId: activeId, TerminalIds: ids } = tab.Panel.Layout;
+    const names: string[] = [];
+    for (const id of [activeId, ...ids.filter((held) => held !== activeId)]) {
+      const shell = tab.Panel.Shells[id];
+      if (shell !== undefined) names.push(yield* shellLabel(shell));
+    }
+    labels[surfaceId(tab)] = names;
+  }
+  return labels;
 }
 
 export const TerminalShell = createProvider<ITerminalShell>("TerminalShell");

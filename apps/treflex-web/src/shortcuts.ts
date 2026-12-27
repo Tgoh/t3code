@@ -5,11 +5,13 @@ import type { IPanelShortcuts } from "./Environment";
 import type { IOverlayStack } from "./overlays";
 import { commandScriptId } from "./projectScripts";
 import { DIFF_SURFACE } from "./RightPanel";
-import { addTerminal, cycleShell, endShell, toggleTerminal } from "./Terminal";
+import { addTerminal, cycleShell, toggleTerminal } from "./Terminal";
 import {
   closeSurfaces,
+  cycleTerminalTab,
   hideRightPanel,
   openDiff,
+  openTerminalTab,
   runScript,
   toggleDetails,
   toggleMaximized,
@@ -18,10 +20,21 @@ import {
 
 export const OPEN_SURFACE_MENU_EVENT = "treflex:open-surface-menu";
 export const CLOSE_SELECTED_TABS_EVENT = "treflex:close-selected-tabs";
+export const CLOSE_TERMINAL_EVENT = "treflex:close-terminal";
 
-/** Asks the tab strip on screen, which alone knows its menu and selection, and says whether it did. */
-const askTabs = (event: string): boolean =>
-  !window.dispatchEvent(new CustomEvent(event, { cancelable: true }));
+/** Asks the tab strip or terminal on screen, which alone knows its menu, selection or dialog, and says whether it did. */
+const askScreen = (event: string, detail?: string): boolean =>
+  !window.dispatchEvent(new CustomEvent(event, { cancelable: true, detail }));
+
+export type ITerminalOwner = "drawer" | "right-panel";
+
+// Follows getTerminalFocusOwner in apps/web/src/lib/terminalFocus.ts.
+/** The terminal an event came from, or null for one from anywhere else. */
+export function terminalOwner(target: EventTarget | null): ITerminalOwner | null {
+  if (!(target instanceof Element)) return null;
+  const held = target.closest<HTMLElement>("[data-terminal-owner]")?.dataset["terminalOwner"];
+  return held === "drawer" || held === "right-panel" ? held : null;
+}
 
 /** A handler for plain keys while something on screen takes them, as the surface launcher does. */
 export type ILetterKeys = (event: KeyboardEvent) => boolean;
@@ -81,13 +94,51 @@ export function createKeyDispatcher(input: {
   };
 }
 
+/** A new thread's page has the details card, the terminal drawer and scripts, and no right panel. */
+const runsInDraft = (command: KeybindingCommand): boolean =>
+  command === "threadPanel.toggle" ||
+  command.startsWith("terminal.") ||
+  commandScriptId(command) !== null;
+
+/** Runs a command that acts on the right panel's terminal while that terminal has focus. */
+function runTabShortcut(
+  command: KeybindingCommand,
+  session: IPanelShortcuts["SessionId"],
+  tab: NonNullable<IPanelShortcuts["TerminalTabId"]>,
+  dispatch: Dispatcher,
+): boolean {
+  switch (command) {
+    case "terminal.split":
+      void dispatch(addTerminal, tab, "horizontal");
+      return true;
+    case "terminal.splitVertical":
+      void dispatch(addTerminal, tab, "vertical");
+      return true;
+    case "terminal.new":
+      void dispatch(openTerminalTab, session);
+      return true;
+    case "terminal.close":
+      askScreen(CLOSE_TERMINAL_EVENT, tab);
+      return true;
+    case "terminal.previous":
+    case "terminal.next":
+      void dispatch(cycleTerminalTab, session, command === "terminal.next" ? "next" : "previous");
+      return true;
+    default:
+      return false;
+  }
+}
+
 export function runPanelShortcut(
   command: KeybindingCommand,
   panels: IPanelShortcuts | null,
   dispatch: Dispatcher,
+  owner: ITerminalOwner | null = null,
 ): boolean {
-  if (panels === null || (panels.IsDraft && command !== "threadPanel.toggle")) return false;
+  if (panels === null || (panels.IsDraft && !runsInDraft(command))) return false;
   const session = panels.SessionId;
+  const tab = owner === "right-panel" ? panels.TerminalTabId : null;
+  if (tab !== null && runTabShortcut(command, session, tab, dispatch)) return true;
   switch (command) {
     case "threadPanel.toggle":
       if (!panels.Details) return false;
@@ -112,9 +163,9 @@ export function runPanelShortcut(
       );
       return true;
     case "terminal.close":
-      if (panels.ActiveShellId === null) return false;
-      void dispatch(endShell, panels.ActiveShellId);
-      return true;
+      return (
+        panels.ActiveShellId !== null && askScreen(CLOSE_TERMINAL_EVENT, panels.TerminalEntityId)
+      );
     case "terminal.previous":
     case "terminal.next":
       if (panels.ActiveShellId === null) return false;
@@ -131,10 +182,10 @@ export function runPanelShortcut(
       void dispatch(toggleMaximized, session);
       return true;
     case "rightPanel.new":
-      return askTabs(OPEN_SURFACE_MENU_EVENT);
+      return askScreen(OPEN_SURFACE_MENU_EVENT);
     case "rightPanel.close":
       if (panels.ShownSurfaceId === null) return false;
-      if (!askTabs(CLOSE_SELECTED_TABS_EVENT))
+      if (!askScreen(CLOSE_SELECTED_TABS_EVENT))
         void dispatch(closeSurfaces, session, [panels.ShownSurfaceId]);
       return true;
     case "diff.toggle":

@@ -16,6 +16,7 @@ import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
 
 import Environment, { openInEditor } from "./Environment";
+import type { IThreadMenuItem } from "./HeaderActions";
 import {
   ChevronDown,
   ChevronUp,
@@ -33,6 +34,7 @@ import { resolveShortcutCommand, shortcutLabel, withShortcut } from "./keybindin
 import { useNavigation } from "./navigation";
 import { commandScriptId } from "./projectScripts";
 import { threadScripts } from "./ScriptEdits";
+import { CLOSE_TERMINAL_EVENT, type ITerminalOwner } from "./shortcuts";
 import Terminal, {
   endShell,
   TerminalShell,
@@ -42,10 +44,12 @@ import Terminal, {
   restartShell,
   setTerminalHeight,
   shellLabel,
+  toggleTerminal,
   type ITerminal,
   type ITerminalShell,
 } from "./Terminal";
 import { type ITerminalGroup, MAX_TERMINALS_PER_GROUP, shownGroup } from "./terminalLayout";
+import ThreadSession, { panels } from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { Input } from "./ui/Input";
 import { ERROR_TEXT } from "./ui/notice";
@@ -132,12 +136,12 @@ function useTerminalShortcut() {
     shortcutLabel(navigation.keybindings(), command, navigator.platform, { terminalFocus: true });
 }
 
-const TerminalPanelBody = () => {
+/** The shells and their toolbar, in the drawer or a right panel tab. */
+const TerminalShells = (props: { onNew: () => void; onHide?: () => void }) => {
   const terminal = useProvider(Terminal);
   const dispatch = useDispatch();
   const terminalState = useEntity(terminal);
   const shortcut = useTerminalShortcut();
-  const panelSheet = createMediaQuery(PANEL_SHEET_QUERY);
   const layout = () => terminalState().Layout;
   const shown = () => shownGroup(layout());
   const hasSidebar = () => layout().TerminalIds.length > 1;
@@ -151,6 +155,15 @@ const TerminalPanelBody = () => {
     const shell = terminalState().Shells[terminalId];
     if (shell !== undefined) void dispatch(endShell, shell.$Id);
   };
+  onSettled(() => {
+    const onClose = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== terminal.$Id) return;
+      event.preventDefault();
+      requestClose(untrack(layout).ActiveTerminalId);
+    };
+    window.addEventListener(CLOSE_TERMINAL_EVENT, onClose);
+    return () => window.removeEventListener(CLOSE_TERMINAL_EVENT, onClose);
+  });
 
   const splitLabel = (direction: string, command: KeybindingCommand) =>
     splitFull()
@@ -185,7 +198,7 @@ const TerminalPanelBody = () => {
       <ActionButton
         class={style}
         label={withShortcut("New Terminal", shortcut("terminal.new"))}
-        onClick={() => void dispatch(addTerminal, terminal, null)}
+        onClick={() => props.onNew()}
       >
         <Plus class="size-3.25" />
       </ActionButton>
@@ -198,78 +211,21 @@ const TerminalPanelBody = () => {
           />
         )}
       </Show>
-      <ActionButton
-        class={style}
-        label={withShortcut("Hide terminal", shortcut("terminal.toggle"))}
-        onClick={() => void dispatch(closeTerminal, terminal)}
-      >
-        <X class="size-3.25" />
-      </ActionButton>
+      <Show when={props.onHide}>
+        {(hide) => (
+          <ActionButton
+            class={style}
+            label={withShortcut("Hide terminal", shortcut("terminal.toggle"))}
+            onClick={() => hide()()}
+          >
+            <X class="size-3.25" />
+          </ActionButton>
+        )}
+      </Show>
     </>
   );
-
-  let drawer: HTMLElement | undefined;
-  const [maxHeight, setMaxHeight] = createSignal(Number.POSITIVE_INFINITY);
-  const [dragHeight, setDragHeight] = createSignal<number | null>(null);
-  const height = () => clampHeight(dragHeight() ?? terminalState().Height, maxHeight());
-  onSettled(() => {
-    const column = drawer?.parentElement ?? null;
-    const measure = () => setMaxHeight(maxDrawerHeight(column));
-    measure();
-    const observer = new ResizeObserver(measure);
-    if (column !== null) observer.observe(column);
-    const composer = column?.querySelector(".composer-lane");
-    if (composer) observer.observe(composer);
-    window.addEventListener("resize", measure);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  });
-  let drag: { pointerId: number; startY: number; startHeight: number } | null = null;
-  const onResizeDown = (event: PointerEvent & { currentTarget: HTMLElement }) => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    drag = { pointerId: event.pointerId, startY: event.clientY, startHeight: height() };
-  };
-  const onResizeMove = (event: PointerEvent) => {
-    if (drag?.pointerId !== event.pointerId) return;
-    event.preventDefault();
-    setDragHeight(clampHeight(drag.startHeight + (drag.startY - event.clientY), maxHeight()));
-  };
-  const onResizeEnd = (event: PointerEvent & { currentTarget: HTMLElement }) => {
-    if (drag?.pointerId !== event.pointerId) return;
-    const start = drag.startHeight;
-    drag = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId))
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    const next = dragHeight();
-    setDragHeight(null);
-    // A drag that ends where it started keeps the stored height, which may be above today's cap.
-    if (next !== null && next !== start) void dispatch(setTerminalHeight, terminal, next);
-  };
-
   return (
-    <aside
-      ref={(element) => {
-        drawer = element;
-        enterPanel(element);
-      }}
-      class={panelSheet() ? DRAWER_SHEET : DRAWER_COLUMN}
-      style={panelSheet() ? undefined : { height: `${height()}px` }}
-      data-terminal-drawer
-    >
-      <Show when={!panelSheet()}>
-        <div
-          class="absolute inset-x-0 top-0 z-20 h-1.5 cursor-row-resize touch-none any-pointer-coarse:h-4"
-          onPointerDown={onResizeDown}
-          onPointerMove={onResizeMove}
-          onPointerUp={onResizeEnd}
-          onPointerCancel={onResizeEnd}
-          onLostPointerCapture={onResizeEnd}
-        />
-      </Show>
+    <>
       <Show when={!hasSidebar()}>
         <div class="pointer-events-none absolute top-2 right-2 z-20">
           <div class="pointer-events-auto inline-flex items-center overflow-hidden rounded-md border border-border/80 bg-background shadow-xs *:not-first:border-l *:not-first:border-border/80">
@@ -335,6 +291,81 @@ const TerminalPanelBody = () => {
           </aside>
         </Show>
       </div>
+    </>
+  );
+};
+
+const TerminalPanelBody = () => {
+  const terminal = useProvider(Terminal);
+  const dispatch = useDispatch();
+  const terminalState = useEntity(terminal);
+  const panelSheet = createMediaQuery(PANEL_SHEET_QUERY);
+  let drawer: HTMLElement | undefined;
+  const [maxHeight, setMaxHeight] = createSignal(Number.POSITIVE_INFINITY);
+  const [dragHeight, setDragHeight] = createSignal<number | null>(null);
+  const height = () => clampHeight(dragHeight() ?? terminalState().Height, maxHeight());
+  onSettled(() => {
+    const column = drawer?.parentElement ?? null;
+    const measure = () => setMaxHeight(maxDrawerHeight(column));
+    measure();
+    const observer = new ResizeObserver(measure);
+    if (column !== null) observer.observe(column);
+    const composer = column?.querySelector(".composer-lane");
+    if (composer) observer.observe(composer);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  });
+  let drag: { pointerId: number; startY: number; startHeight: number } | null = null;
+  const onResizeDown = (event: PointerEvent & { currentTarget: HTMLElement }) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag = { pointerId: event.pointerId, startY: event.clientY, startHeight: height() };
+  };
+  const onResizeMove = (event: PointerEvent) => {
+    if (drag?.pointerId !== event.pointerId) return;
+    event.preventDefault();
+    setDragHeight(clampHeight(drag.startHeight + (drag.startY - event.clientY), maxHeight()));
+  };
+  const onResizeEnd = (event: PointerEvent & { currentTarget: HTMLElement }) => {
+    if (drag?.pointerId !== event.pointerId) return;
+    const start = drag.startHeight;
+    drag = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId))
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    const next = dragHeight();
+    setDragHeight(null);
+    // A drag that ends where it started keeps the stored height, which may be above today's cap.
+    if (next !== null && next !== start) void dispatch(setTerminalHeight, terminal, next);
+  };
+
+  return (
+    <aside
+      ref={(element) => {
+        drawer = element;
+        enterPanel(element);
+      }}
+      class={panelSheet() ? DRAWER_SHEET : DRAWER_COLUMN}
+      style={panelSheet() ? undefined : { height: `${height()}px` }}
+      data-terminal-owner={"drawer" satisfies ITerminalOwner}
+    >
+      <Show when={!panelSheet()}>
+        <div
+          class="absolute inset-x-0 top-0 z-20 h-1.5 cursor-row-resize touch-none any-pointer-coarse:h-4"
+          onPointerDown={onResizeDown}
+          onPointerMove={onResizeMove}
+          onPointerUp={onResizeEnd}
+          onPointerCancel={onResizeEnd}
+          onLostPointerCapture={onResizeEnd}
+        />
+      </Show>
+      <TerminalShells
+        onNew={() => void dispatch(addTerminal, terminal, null)}
+        onHide={() => void dispatch(closeTerminal, terminal)}
+      />
     </aside>
   );
 };
@@ -342,6 +373,40 @@ export const TerminalPanel = (props: { state: ITerminal }) => {
   return (
     <Terminal value={props.state}>
       <TerminalPanelBody />
+    </Terminal>
+  );
+};
+
+/** The drawer's item in a thread's or a new thread's actions menu. */
+export function useTerminalMenuItem(): () => IThreadMenuItem[] {
+  const session = useProvider(ThreadSession);
+  const sessionState = useEntity(session);
+  const sessionPanels = useSelect(panels, session);
+  const navigation = useNavigation();
+  const dispatch = useDispatch();
+  return () =>
+    sessionPanels().Terminal
+      ? [
+          {
+            Label: "Terminal",
+            On: sessionState().Terminal.Open,
+            Shortcut: navigation.shortcut("terminal.toggle"),
+            Run: () => void dispatch(toggleTerminal, sessionState().Terminal.$Id),
+          },
+        ]
+      : [];
+}
+
+/** A terminal in a right panel tab. */
+export const TerminalTab = (props: { state: ITerminal; onNew: () => void }) => {
+  return (
+    <Terminal value={props.state}>
+      <div
+        class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-(--terminal-background)"
+        data-terminal-owner={"right-panel" satisfies ITerminalOwner}
+      >
+        <TerminalShells onNew={props.onNew} />
+      </div>
     </Terminal>
   );
 };
