@@ -8,7 +8,8 @@ import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments"
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
-import { fileBasename, isHostPath } from "@t3tools/shared/path";
+import { fileBasename, isHostPath, workspaceRelativeFilePath } from "@t3tools/shared/path";
+import { Portal } from "@solidjs/web";
 import { createMemo, createSignal, lazy, Loading, Match, Show, Switch, untrack } from "solid-js";
 import { useProvider, useSelect, useEntity, createProvider, useDispatch } from "treflex-solid";
 
@@ -22,6 +23,7 @@ import {
   attachmentNeedsText,
   browserCanPlayAudio,
   offersWordWrap,
+  isHtmlPreviewFile,
   isMarkdownPreviewFile,
   type IRenderedMode,
   type IUnsupportedText,
@@ -86,12 +88,20 @@ import { wordWrap } from "./Settings";
 // so Pierre's viewer stays out of the main bundle.
 
 const LargeFile = lazy(() => import("./LargeFile"));
+const HtmlFile = lazy(() => import("./HtmlFile"));
+const FontFile = lazy(() => import("./FontFile"));
 const LargeTextView = lazy(async () => ({
   default: (await import("./LargeTextView")).LargeTextView,
 }));
 
 const CRUMB_SEPARATOR = "mx-1 size-3.5 shrink-0 text-muted-foreground/60";
 const COPIED_MS = 2_000;
+
+const RENDER_PREFERENCE = {
+  markdown: "RenderMarkdown",
+  table: "RenderTable",
+  html: "RenderHtml",
+} as const satisfies Record<IRenderedMode, string>;
 
 /** Reads a large file's text from its viewer, which alone holds all of it. */
 const readCopySource = (source: ICopySource) =>
@@ -606,7 +616,9 @@ function AttachmentView(props: {
   name: string;
   mimeType: string;
   sizeBytes: number;
-  origin: string;
+  /** The panel's header row, which takes the actions of a workspace file; an attachment has its own. */
+  actionsSlot?: HTMLElement | null;
+  sourceOnly?: boolean;
   resource: AssetResource;
   /** The workspace changes seen since the file opened; 0 for an attachment. */
   revision: number;
@@ -625,9 +637,14 @@ function AttachmentView(props: {
   const [wrapOverride, setWrapOverride] = createSignal<boolean | null>(null);
   const wrap = () => wrapOverride() ?? environmentWordWrap();
   const delimiter = () => fileDelimiter(props.name, props.mimeType);
-  const mode = (): IRenderedMode | null =>
-    kind() === "markdown" ? "markdown" : delimiter() !== null && needsText() ? "table" : null;
+  const mode = (): IRenderedMode | null => {
+    const shown = kind();
+    if (props.sourceOnly === true) return null;
+    if (shown === "markdown" || shown === "html") return shown;
+    return delimiter() !== null && needsText() ? "table" : null;
+  };
   const markdownRendered = () => mode() === "markdown" && rendered();
+  const htmlRendered = () => mode() === "html" && rendered();
   const table = () => (mode() === "table" && rendered() ? delimiter() : null);
   const copy: ICopySource = { current: null };
   const download = (): AssetResource =>
@@ -639,49 +656,84 @@ function AttachmentView(props: {
     if (shown === "audio") return browserCanPlayAudio(props) ? shown : null;
     return shown === "image" || shown === "video" ? shown : null;
   };
+  const actions = () => (
+    <>
+      <Show when={mode()}>
+        {(held) => (
+          <RenderedToggle
+            mode={held()}
+            rendered={rendered()}
+            onPress={() => setRendered(!rendered())}
+          />
+        )}
+      </Show>
+      <Show
+        when={
+          failure() === null &&
+          text() !== null &&
+          !markdownRendered() &&
+          !htmlRendered() &&
+          table() === null
+        }
+      >
+        <SurfaceAction
+          label={wrap() ? "Disable word wrap" : "Enable word wrap"}
+          pressed={wrap()}
+          onPress={() => setWrapOverride(!wrap())}
+        >
+          <TextWrap class="size-3.5" />
+        </SurfaceAction>
+      </Show>
+      <Show when={text()}>
+        {(held) => (
+          <CopyAction read={() => (held().Truncated ? readCopySource(copy) : held().Text)} />
+        )}
+      </Show>
+      <SaveAction resource={download()} name={props.name} />
+    </>
+  );
   return (
     <div class="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <div class={SUBHEADER} data-surface-subheader>
-        <div class="flex min-w-0 flex-1 items-center text-xs">
-          <span class="shrink-0 px-0.5 text-muted-foreground">{props.origin}</span>
-          <ChevronRight class={CRUMB_SEPARATOR} />
-          <span aria-current="page" class="min-w-0 truncate px-0.5 font-medium text-foreground">
-            {props.name}
-          </span>
-          <Show when={props.sizeBytes > 0}>
-            <span class="ml-2 shrink-0 text-muted-foreground">
-              {formatAttachmentSize(props.sizeBytes, undefined, undefined)}
-            </span>
+      <Show
+        when={props.actionsSlot === undefined}
+        fallback={
+          <Show when={props.actionsSlot}>
+            {(slot) => <Portal mount={slot()}>{actions()}</Portal>}
           </Show>
+        }
+      >
+        <div class={SUBHEADER} data-surface-subheader>
+          <div class="flex min-w-0 flex-1 items-center text-xs">
+            <span class="shrink-0 px-0.5 text-muted-foreground">Attachment</span>
+            <ChevronRight class={CRUMB_SEPARATOR} />
+            <span aria-current="page" class="min-w-0 truncate px-0.5 font-medium text-foreground">
+              {props.name}
+            </span>
+            <Show when={props.sizeBytes > 0}>
+              <span class="ml-2 shrink-0 text-muted-foreground">
+                {formatAttachmentSize(props.sizeBytes, undefined, undefined)}
+              </span>
+            </Show>
+          </div>
+          {actions()}
         </div>
-        <Show when={mode()}>
-          {(held) => (
-            <RenderedToggle
-              mode={held()}
-              rendered={rendered()}
-              onPress={() => setRendered(!rendered())}
-            />
-          )}
-        </Show>
-        <Show
-          when={failure() === null && text() !== null && !markdownRendered() && table() === null}
-        >
-          <SurfaceAction
-            label={wrap() ? "Disable word wrap" : "Enable word wrap"}
-            pressed={wrap()}
-            onPress={() => setWrapOverride(!wrap())}
-          >
-            <TextWrap class="size-3.5" />
-          </SurfaceAction>
-        </Show>
-        <Show when={text()}>
-          {(held) => (
-            <CopyAction read={() => (held().Truncated ? readCopySource(copy) : held().Text)} />
-          )}
-        </Show>
-        <SaveAction resource={download()} name={props.name} />
-      </div>
+      </Show>
       <Switch fallback={<NoPreview name={props.name} unsupported={unsupported()} />}>
+        <Match when={htmlRendered()}>
+          <Loading fallback={<SurfaceLoading />}>
+            <HtmlFile
+              resource={props.resource}
+              title={props.name}
+              revision={props.revision}
+              positionKey={null}
+            />
+          </Loading>
+        </Match>
+        <Match when={kind() === "font"}>
+          <Loading fallback={<SurfaceLoading />}>
+            <FontFile resource={props.resource} name={props.name} revision={props.revision} />
+          </Loading>
+        </Match>
         <Match when={failure()}>
           {(message) => <SurfaceFailure message={message()} onRetry={props.onRetry} />}
         </Match>
@@ -805,11 +857,13 @@ function WorkspaceFile(props: {
     return held?.Kind === "attachment" || held?.Kind === "unsupported" ? held : null;
   };
   /** Shown as an attachment is, with that view's own Save. */
-  const attachmentShown = () => !playable() || decoded() !== null;
+  const attachmentShown = () => !playable() || (decoded() !== null && !htmlRendered());
+  const [actionsSlot, setActionsSlot] = createSignal<HTMLElement | null>(null);
   const delimiter = () => fileDelimiter(path());
   const mode = (): IRenderedMode | null => {
     if (isMarkdownPreviewFile(path()))
       return (text()?.ByteLength ?? 0) <= FULL_TEXT_MAX_BYTES ? "markdown" : null;
+    if (isHtmlPreviewFile(path())) return "html";
     return delimiter() === null ? null : "table";
   };
   const [handledReveal, setHandledReveal] = createSignal<number | null>(null);
@@ -817,10 +871,15 @@ function WorkspaceFile(props: {
   const revealHandled = () =>
     props.panel.RevealLine === null || handledReveal() === props.panel.RevealId;
   const rendered = () => {
-    const { RenderMarkdown, RenderTable } = environmentState().Local.Preferences;
-    return (mode() === "table" ? RenderTable : RenderMarkdown) && revealHandled();
+    const shown = mode();
+    return (
+      shown !== null &&
+      environmentState().Local.Preferences[RENDER_PREFERENCE[shown]] &&
+      revealHandled()
+    );
   };
   const markdownRendered = () => mode() === "markdown" && rendered();
+  const htmlRendered = () => mode() === "html" && rendered();
   const table = () => (mode() === "table" && rendered() ? delimiter() : null);
   const copy: ICopySource = { current: null };
   const [wrapOverride, setWrapOverride] = createSignal<boolean | null>(null);
@@ -834,12 +893,10 @@ function WorkspaceFile(props: {
     return held.Kind !== "error" || held.Failure === "binary_file";
   };
   const toggleRendered = () => {
+    const shown = mode();
+    if (shown === null) return;
     const next = !rendered();
-    void dispatch(
-      setPreferences,
-      environment,
-      mode() === "table" ? { RenderTable: next } : { RenderMarkdown: next },
-    );
+    void dispatch(setPreferences, environment, { [RENDER_PREFERENCE[shown]]: next });
     setHandledReveal(next ? props.panel.RevealId : null);
     if (next) void dispatch(settleFileReveal, session, props.panel.RevealId);
   };
@@ -884,7 +941,7 @@ function WorkspaceFile(props: {
           when={offersWordWrap({
             text: text() !== null,
             media: mediaKind() !== null,
-            rendered: markdownRendered() || table() !== null,
+            rendered: markdownRendered() || htmlRendered() || table() !== null,
           })}
         >
           <SurfaceAction
@@ -895,7 +952,7 @@ function WorkspaceFile(props: {
             <TextWrap class="size-3.5" />
           </SurfaceAction>
         </Show>
-        <Show when={attachmentShown() ? null : mode()}>
+        <Show when={attachmentShown() && mode() !== "html" ? null : mode()}>
           {(held) => (
             <RenderedToggle mode={held()} rendered={rendered()} onPress={toggleRendered} />
           )}
@@ -911,6 +968,7 @@ function WorkspaceFile(props: {
             <Download class="size-3.5" />
           </SurfaceAction>
         </Show>
+        <div ref={setActionsSlot} class="contents" />
       </FileHeader>
       <div class="flex min-h-0 min-w-0 flex-col overflow-hidden bg-background">
         <Show when={mediaKind() === null && text() !== null && !canWrite() && !hostFile()}>
@@ -957,12 +1015,30 @@ function WorkspaceFile(props: {
               />
             )}
           </Match>
+          <Match when={htmlRendered()}>
+            <Loading fallback={<SurfaceLoading />}>
+              <HtmlFile
+                resource={{
+                  _tag:
+                    workspaceRelativeFilePath(absolute(), props.source.Cwd) === null
+                      ? "media-file"
+                      : "workspace-file",
+                  threadId: threadId(),
+                  path: absolute(),
+                }}
+                title={path()}
+                revision={props.panel.Revision}
+                positionKey={positionKey()}
+              />
+            </Loading>
+          </Match>
           <Match when={attachmentShown()}>
             <AttachmentView
               name={fileBasename(path()) || path()}
               mimeType="application/octet-stream"
               sizeBytes={0}
-              origin="File"
+              actionsSlot={actionsSlot()}
+              sourceOnly={mode() === "html"}
               resource={download()}
               revision={props.panel.Revision}
               read={decoded()}
@@ -1080,7 +1156,6 @@ export function AttachmentPreview(props: { panel: IFilePanel }) {
           name={source.Name}
           mimeType={source.MimeType}
           sizeBytes={source.SizeBytes}
-          origin="Attachment"
           resource={{
             _tag: "attachment",
             attachmentId: source.Id,

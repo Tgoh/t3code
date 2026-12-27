@@ -117,6 +117,7 @@ export const storedPreferences: IPreferences = {
   VoiceDestination: "server",
   RenderMarkdown: false,
   RenderTable: true,
+  RenderHtml: true,
   DiffScope: "branch",
   FoldedLimits: {},
 };
