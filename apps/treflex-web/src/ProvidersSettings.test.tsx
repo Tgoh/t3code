@@ -770,12 +770,23 @@ describe("text generators", () => {
     expect(saved.at(-1)).toEqual({
       textGenerators: { openai: { update: { ...GENERATOR, enabled: false } } },
     });
-    await app.press(app.labelled("More actions for OpenAI"));
+    const pick = async (name: string) => {
+      await app.press(app.labelled("More actions for OpenAI"));
+      await app.press(
+        [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(
+          (entry) => entry.textContent.trim() === name,
+        )!,
+      );
+    };
+    await pick("Remove");
+    expect(app.patches).toEqual([]);
     await app.press(
-      [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(
-        (entry) => entry.textContent === "Edit",
+      [...document.querySelectorAll<HTMLButtonElement>("dialog button")].find(
+        (entry) => entry.textContent.trim() === "Remove",
       )!,
     );
+    expect(app.patches).toEqual([{ textGenerators: { openai: null } }]);
+    await pick("Edit");
     typed(app.field("Name (optional)"), "Mine");
     await app.press(app.button("Save and continue"));
     expect(saved.at(-1)).toEqual({
@@ -799,7 +810,7 @@ describe("an ACP agent", () => {
     importedThreadId: null,
   });
 
-  async function agent(commands: IEffectStubs) {
+  async function agent(commands: IEffectStubs, extra?: Parameters<typeof wireProvider>[2]) {
     await import("./AcpAgentSection");
     const app = await opened({
       instances: { made_up: { driver: "acpRegistry", displayName: "Made-up" } },
@@ -809,6 +820,7 @@ describe("an ACP agent", () => {
             driver: "acpRegistry",
             nativeSessions: { canList: true, canLoad: true, canResume: false, canDelete: true },
             configurableProviders: true,
+            ...extra,
           }),
         ],
       },
@@ -864,6 +876,22 @@ describe("an ACP agent", () => {
     );
     expect(deleted).toEqual(["b"]);
     expect(row("b")).toBeUndefined();
+  });
+
+  it("logs out, and forgets the sessions it had listed", async () => {
+    const out: string[] = [];
+    const app = await agent(
+      {
+        acpSessions: () => ({ Sessions: [session("a")], NextCursor: null }),
+        logOutAcpAgent: (effect) => void out.push(effect.InstanceId),
+      },
+      { auth: { status: "authenticated", canLogout: true } },
+    );
+    await app.press(app.button("List sessions"));
+    expect(app.host.textContent).toContain("Session a");
+    await app.press(app.button("Log out"));
+    expect(out).toEqual(["made_up"]);
+    expect(app.host.textContent).not.toContain("Session a");
   });
 
   it("saves write-only headers, and never quotes or keeps them", async () => {
