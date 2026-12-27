@@ -495,6 +495,15 @@ interface ICloseTerminalEffect extends Effect {
 }
 
 export const closeTerminalEffect = defineEffect<ICloseTerminalEffect, void>("closeTerminal");
+
+interface IStopLocalServerEffect extends Effect {
+  $Type: "stopLocalServer";
+  EnvironmentId: string;
+  Pid: number;
+  Port: number;
+}
+
+export const stopLocalServerEffect = defineEffect<IStopLocalServerEffect, void>("stopLocalServer");
 export const queueCommandEffect = defineEffect<IQueueCommandEffect, void>("queueCommand");
 export const startTurnEffect = defineEffect<IStartTurnEffect, void>("startTurn");
 export const stopThreadEffect = defineEffect<IStopThreadEffect, void>("stopThread");

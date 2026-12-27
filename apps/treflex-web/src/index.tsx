@@ -52,6 +52,7 @@ import {
   startCloneImpl,
   startTurnImpl,
   stopThreadImpl,
+  stopLocalServerImpl,
   projectCommandImpl,
   threadCommandImpl,
   taskFolderImpl,
@@ -79,6 +80,8 @@ import {
 } from "./Infrastructure/draftMemory";
 import { rememberedModelsImpl, rememberModelImpl } from "./Infrastructure/modelMemory";
 import { gitProgress } from "./Infrastructure/gitProgress";
+import { hostResources } from "./Infrastructure/hostResources";
+import { localServers } from "./Infrastructure/localServers";
 import { heldUsageImpl, holdUsageImpl } from "./Infrastructure/usageMemory";
 import { registerServiceWorker } from "./Infrastructure/serviceWorker";
 import { storedSideChatForkImpl, storeSideChatForkImpl } from "./Infrastructure/sideChatForks";
@@ -130,6 +133,7 @@ runtime.registerImplementation(environmentInfoImpl);
 runtime.registerImplementation(threadHistoryPageImpl);
 runtime.registerImplementation(startTurnImpl);
 runtime.registerImplementation(stopThreadImpl);
+runtime.registerImplementation(stopLocalServerImpl);
 runtime.registerImplementation(respondRequestImpl);
 runtime.registerImplementation(answerSecretImpl);
 runtime.registerImplementation(answerLinkImpl);
@@ -181,6 +185,8 @@ for (const sourceControlImpl of sourceControlImplementations) {
 runtime.registerResourceType("composerFiles", composerFiles);
 runtime.registerResourceType("vcsStatus", vcsStatus);
 runtime.registerResourceType("gitProgress", gitProgress);
+runtime.registerResourceType("hostResources", hostResources);
+runtime.registerResourceType("localServers", localServers);
 runtime.registerResourceType("commandOutput", commandOutput);
 runtime.registerResourceType("projectClones", projectClones);
 runtime.registerResourceType("projectFavicons", projectFavicons);

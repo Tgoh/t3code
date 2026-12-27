@@ -70,6 +70,26 @@ export function dayAwareTimestamp(iso: string, format: ITimestampFormat = "local
   return `${formatter.format(wallClock)} ${time}`;
 }
 
+// Follows formatUpcomingTimestamp in apps/web/src/timestampFormat.ts.
+export function upcomingTimestamp(
+  iso: string,
+  nowMs: number,
+  format: ITimestampFormat = "locale",
+): string {
+  const date = parsed(iso);
+  if (date === null) return "";
+  const now = new Date(nowMs);
+  const wallClock = wallClockAsUtc(date);
+  const time = timeFormatter(format).format(wallClock);
+  const days = Math.round((startOfDay(date) - startOfDay(now)) / DAY_MS);
+  if (days < 0) return dayAwareTimestamp(iso, format);
+  if (days === 0) return time;
+  if (days === 1) return `tomorrow at ${time}`;
+  const formatter =
+    date.getFullYear() === now.getFullYear() ? dateFormatter : dateWithYearFormatter;
+  return `${formatter.format(wallClock)} ${time}`;
+}
+
 // Follows formatShortTimestamp in apps/web/src/timestampFormat.ts.
 export function shortTimestamp(iso: string, format: ITimestampFormat = "locale"): string {
   const date = parsed(iso);

@@ -4,6 +4,7 @@ import {
   PROVIDER_DISPLAY_NAMES,
   sessionGrantsScope,
   type UsageAccessRequest,
+  worstHostPressureLevel,
 } from "@t3tools/contracts";
 import {
   attempt,
@@ -20,6 +21,7 @@ import {
 } from "treflex";
 
 import { getDefaultArchivePage, type IArchivePage, loadArchived } from "./ArchivePage";
+import { type IDetailsItem, withDetailsItem } from "./detailsItems";
 import type { IEnvironment } from "./Environment";
 import { type IAddressView, writeAddressEffect } from "./Infrastructure/address";
 import {
@@ -188,10 +190,19 @@ export const chooseNotificationMode = action(
 // for the events a session subscribed with `SERVER_CONFIG_OPT_INS` receives.
 export function applyConfigEvent(draft: IEnvironment, event: IWireServerConfigEvent): void {
   if (event.type === "snapshot") {
-    // Wire snapshots never carry the hubs; the held set stays until the next hubs event.
+    // Wire snapshots never carry the hubs or the pressure; the held ones stay until their next event.
     const sources = draft.Replica.Config?.usageLimitSources;
-    const config =
-      sources === undefined ? event.config : { ...event.config, usageLimitSources: sources };
+    const held = draft.Replica.Config?.hostPressure;
+    // A server without the event would never clear carried pressure.
+    const pressure =
+      held !== undefined && event.config.environment.capabilities.hostPressure === true
+        ? held
+        : undefined;
+    const config = {
+      ...event.config,
+      ...(sources === undefined ? {} : { usageLimitSources: sources }),
+      ...(pressure === undefined ? {} : { hostPressure: pressure }),
+    };
     if (draft.Replica.Config === null) draft.Replica.Config = config;
     else reconcile(draft.Replica.Config, config);
     syncProviders(draft);
@@ -211,6 +222,10 @@ export function applyConfigEvent(draft: IEnvironment, event: IWireServerConfigEv
     case "settingsUpdated":
       reconcile(config.settings, event.payload.settings);
       syncProviders(draft);
+      return;
+    case "hostPressureUpdated":
+      if (worstHostPressureLevel(event.payload) === "none") delete config.hostPressure;
+      else config.hostPressure = event.payload;
       return;
     case "usageLimitSourcesUpdated":
       if (event.payload.sources.length === 0) delete config.usageLimitSources;
@@ -385,6 +400,16 @@ export const writeSetting = action(function* writeSetting(
 ): OpenGenerator {
   if (write.Store === "client") yield* setClientSettings(draft, write.Patch);
   else yield* updateServerSettings(draft, write.Patch);
+});
+
+export const showDetailsItem = action(function* showDetailsItem(
+  draft: IEnvironment,
+  item: IDetailsItem,
+  visible: boolean,
+): OpenGenerator {
+  yield* setClientSettings(draft, {
+    threadDetailsItems: withDetailsItem(draft.Local.ClientSettings, item, visible),
+  });
 });
 
 function* runProviderUpdate(

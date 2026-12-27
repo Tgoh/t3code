@@ -1,4 +1,5 @@
 import type { IWireTurnItem } from "./Infrastructure/wire";
+import type { IOpenThread } from "./OpenThread";
 
 export type IChecklistStep = Extract<IWireTurnItem, { type: "todo_list" }>["steps"][number];
 
@@ -67,6 +68,42 @@ export function liveSteps(
 export function activeStepIndex(steps: readonly IChecklistStep[]): number {
   const running = steps.findIndex((step) => step.status === "running");
   return running === -1 ? steps.findIndex((step) => step.status === "pending") : running;
+}
+
+const LIVE_RUN: ReadonlySet<string> = new Set([
+  "preparing",
+  "queued",
+  "starting",
+  "running",
+  "waiting",
+]);
+
+/**
+ * The thread's newest to-do list, whether or not its run has ended. The server never closes a list
+ * when its run ends, so a step an ended run left running reads as not started.
+ * Follows findLatestTaskList in apps/web/src/session-logic.ts.
+ */
+export function latestTaskSteps(
+  open: Pick<IOpenThread, "Plans" | "Runs">,
+): readonly IChecklistStep[] | null {
+  const ordinal = (runId: string | null) =>
+    runId === null ? -1 : (open.Runs[runId]?.ordinal ?? -1);
+  let latest: Extract<IOpenThread["Plans"][string], { kind: "todo_list" }> | null = null;
+  for (const plan of Object.values(open.Plans)) {
+    if (plan.kind !== "todo_list" || plan.status === "superseded") continue;
+    if (latest === null || ordinal(plan.runId) >= ordinal(latest.runId)) latest = plan;
+  }
+  if (latest === null || latest.steps.length === 0) return null;
+  const live = (run: { status: string }) => LIVE_RUN.has(run.status);
+  const reporterId = latest.reportedByRunId ?? latest.runId;
+  const reporter = reporterId === null ? undefined : open.Runs[reporterId];
+  if (reporter === undefined || live(reporter)) return latest.steps;
+  // An older server's list doesn't name the run that last updated it, so any running one may have.
+  if (latest.reportedByRunId === undefined && Object.values(open.Runs).some(live))
+    return latest.steps;
+  return latest.steps.map((step) =>
+    step.status === "running" ? { ...step, status: "pending" as const } : step,
+  );
 }
 
 /**

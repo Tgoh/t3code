@@ -20,6 +20,13 @@ import { useInFlight, useDispatch, useEntity, useProvider, useSelect } from "tre
 import ArchivePage, { loadArchived, type IArchivePage } from "./ArchivePage";
 import { ProjectBadge, ProviderIcon } from "./brand";
 import type { IAppearanceMode } from "./colorScheme";
+import {
+  DETAILS_ITEMS,
+  detailsVisibility,
+  isDefaultVisibility,
+  RESET_DETAILS_ITEMS,
+} from "./detailsItems";
+import { ThreadDetailsItemsMenu } from "./ThreadDetailsItemsMenu";
 import Environment from "./Environment";
 import * as Icons from "./icons";
 import type { IWireArchivedShell } from "./Infrastructure/settings";
@@ -163,7 +170,10 @@ export function SettingsView(props: { page: string }) {
             <SolidSwitch>
               <Match when={page() === "appearance"}>
                 <ColorSchemeSection />
-                <Sections sections={SETTINGS_SECTIONS.appearance} />
+                <Sections
+                  sections={SETTINGS_SECTIONS.appearance}
+                  lastRow={<ThreadDetailsItemsRow />}
+                />
               </Match>
               <Match when={page() === "general"}>
                 <Sections sections={SETTINGS_SECTIONS.general} />
@@ -423,7 +433,7 @@ function useHeld(): () => ISettingsHeld | null {
   };
 }
 
-function Sections(props: { sections: ISettingsSection[] }) {
+function Sections(props: { sections: ISettingsSection[]; lastRow?: JSX.Element }) {
   const held = useHeld();
   return (
     <Show when={held()} fallback={<p class={loading}>Loading settings…</p>}>
@@ -434,6 +444,7 @@ function Sections(props: { sections: ISettingsSection[] }) {
               <For each={section.Rows.filter((row) => row.Visible?.(current()) ?? true)}>
                 {(row) => <SettingRowView row={row} held={current()} />}
               </For>
+              <Show when={section === props.sections.at(-1)}>{props.lastRow}</Show>
             </SettingsSection>
           )}
         </For>
@@ -647,6 +658,66 @@ function ColorSchemeSection() {
         </For>
       </div>
     </section>
+  );
+}
+
+/** Stock's row, and the only way to the list on a touch screen, which can't right-click the card. */
+function ThreadDetailsItemsRow() {
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
+  const visible = () => detailsVisibility(environmentState().Local.ClientSettings);
+  const count = () => DETAILS_ITEMS.filter((item) => visible()[item.Id]).length;
+  const [menu, setMenu] = createSignal<HTMLElement | null>(null);
+  const toggle = (trigger: HTMLElement) => setMenu(menu() === null ? trigger : null);
+  return (
+    <>
+      <SettingsRowFrame
+        settingId="threadDetailsItems"
+        title={
+          <>
+            Thread details
+            <Show when={!isDefaultVisibility(visible())}>
+              <ResetButton
+                label="thread details"
+                onClick={() =>
+                  void dispatch(writeSetting, environment, {
+                    Store: "client",
+                    Patch: RESET_DETAILS_ITEMS,
+                  })
+                }
+              />
+            </Show>
+          </>
+        }
+        description="Choose what the thread details card shows. On the card, right-click for this list."
+        control={
+          <Button
+            variant="outline"
+            size="sm"
+            class="w-full sm:w-40"
+            aria-label={`Thread details: ${count()} of ${DETAILS_ITEMS.length} on`}
+            aria-haspopup="menu"
+            aria-expanded={menu() === null ? "false" : "true"}
+            onClick={(event) => toggle(event.currentTarget)}
+            onKeyDown={(event) => {
+              const trigger = event.currentTarget;
+              openMenuFromKeys(event, () => toggle(trigger));
+            }}
+          >
+            {count()} of {DETAILS_ITEMS.length} on
+            <Icons.ChevronDown aria-hidden="true" class="ms-auto" />
+          </Button>
+        }
+      />
+      <Presence when={menu()} keyed>
+        {(trigger) => (
+          <MenuPopup anchor={trigger()} align="end" onClose={() => setMenu(null)}>
+            <ThreadDetailsItemsMenu />
+          </MenuPopup>
+        )}
+      </Presence>
+    </>
   );
 }
 

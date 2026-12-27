@@ -1239,6 +1239,7 @@ const ThreadBodyBody = () => {
                   scripts={projectScripts()}
                   running={turnState() !== null}
                   shown={detailsShown()}
+                  height={Math.max(0, stageSize().Height - (layout().Inline ? 24 : 52))}
                 />
               </DetailsSurface>
             )}

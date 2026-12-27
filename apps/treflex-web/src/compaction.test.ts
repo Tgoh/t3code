@@ -8,6 +8,7 @@ import {
   compactBeforeSendTokens,
   compactionLabel,
   compactionReason,
+  contextWindow,
   formatContextTokens,
   type ICompactionInput,
 } from "./compaction";
@@ -92,6 +93,15 @@ function input(patch: Partial<ICompactionInput> = {}): ICompactionInput {
     ...patch,
   };
 }
+
+describe("contextWindow", () => {
+  const read = (open: IOpenThread) => contextWindow(open).next().value;
+
+  it("reads the active turn's usage, and nothing before there is any", () => {
+    expect(read(claudeThread(50_000))).toMatchObject({ usedTokens: 50_000 });
+    expect(read(claudeThread(null))).toBeNull();
+  });
+});
 
 describe("compactBeforeSendTokens", () => {
   it("offers the latest context figure once Claude's cache has expired", () => {

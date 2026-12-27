@@ -24,6 +24,7 @@ describe("server config opt-ins", () => {
       keybindingsOverridesOnly: true,
       sparseSettings: true,
       usageLimitSources: true,
+      hostPressure: true,
       providerStatusDeltas: true,
       modelCapabilityProfiles: true,
     });

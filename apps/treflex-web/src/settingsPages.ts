@@ -711,6 +711,12 @@ const OTHER_SEARCH_ITEMS: Array<Omit<ISettingsSearchItem, "Text"> & { Descriptio
     Page: "appearance",
     Description: "System light dark theme",
   },
+  {
+    Id: "threadDetailsItems",
+    Title: "Thread details",
+    Page: "appearance",
+    Description: "Choose what the thread details card shows",
+  },
   { Id: "providers", Title: "Providers", Page: "providers", Description: "Enable provider status" },
   { Id: "models", Title: "Models", Page: "providers", Description: "Hide reorder favorite filter" },
   { Id: "projectName", Title: "Name", Page: "projects", Description: "Project name" },

@@ -53,7 +53,7 @@ interface ICard {
 
 const cards = new WeakMap<Element, ICard>();
 
-/** Shows `card` in a glass popup in place of the trigger's `data-tip` text. */
+/** Shows `card` in place of the trigger's `data-tip` text, in a glass popup unless `data-tip-variant` names another. */
 export const hoverCard = <P extends object>(card: Component<P>, props: P) => {
   const owner = getOwner();
   return (element: HTMLElement) => {
@@ -95,7 +95,7 @@ function followTip(positioner: HTMLElement, trigger: HTMLElement, onLost: () => 
   let placed = false;
   return follow(
     positioner,
-    trigger,
+    trigger.closest<HTMLElement>("[data-tip-anchor]") ?? trigger,
     () => tipPlacement(trigger),
     onLost,
     () => {
@@ -125,10 +125,9 @@ function TipPopup(props: { tip: IOpenTip; onLost: () => void }) {
   const presence = usePresence();
   const trigger = props.tip.Trigger;
   const card = cards.get(trigger);
-  const variant: IVariant =
-    card === undefined
-      ? ((trigger.dataset.tipVariant as IVariant | undefined) ?? "default")
-      : "glass";
+  const variant =
+    (trigger.dataset.tipVariant as IVariant | undefined) ??
+    (card === undefined ? "default" : "glass");
   const classes = [POPUP, POPUP_SURFACE[variant], POPUP_TEXT[variant]];
   if (props.tip.Hoverable) classes.push(HOVERABLE);
   if (card !== undefined) classes.push(CARD);
