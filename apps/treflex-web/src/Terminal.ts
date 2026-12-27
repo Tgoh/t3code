@@ -1,5 +1,6 @@
 import { nextTerminalId } from "@t3tools/shared/terminalLabels";
 import {
+  attempt,
   closeResource,
   entity,
   getData,
@@ -23,7 +24,7 @@ import { createProvider } from "treflex-solid";
 import { checkout, type IThreadPart } from "./checkout";
 import { type IColorScheme, resolveScheme } from "./colorScheme";
 import { closeTerminalEffect } from "./Infrastructure/commandEffects";
-import { serverError } from "./Infrastructure/serverError";
+import { ServerError } from "./Infrastructure/serverError";
 import {
   DEFAULT_TERMINAL_HEIGHT,
   type IRememberedTerminal,
@@ -288,10 +289,9 @@ export const endShell = action(
       ThreadId: draft.ThreadId,
       TerminalId: draft.TerminalId,
     };
-    try {
-      yield* open(closeTerminalEffect(request));
-    } catch (error) {
-      draft.Error = serverError(error).message;
+    const [failure] = yield* attempt(open(closeTerminalEffect(request)), ServerError);
+    if (failure) {
+      draft.Error = failure.message;
       return;
     }
     yield* publishToNearest(draft, "Terminal/ShellEnded", { TerminalId: draft.TerminalId });

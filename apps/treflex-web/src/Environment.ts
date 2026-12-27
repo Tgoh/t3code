@@ -1200,8 +1200,8 @@ export const cloneControl = action(function* cloneControl(
     open(cloneControlEffect({ EnvironmentId: environmentId, ProjectId: projectId, Kind: kind })),
     ServerError,
   );
-  // Follows runCloneAction in apps/web/src/components/ProjectCloneToastCoordinator.tsx.
   if (failure)
+    // Follows runCloneAction in apps/web/src/components/ProjectCloneToastCoordinator.tsx.
     yield* toastFailure(
       kind === "cancel" ? "Failed to cancel clone" : "Failed to retry clone",
       failure,

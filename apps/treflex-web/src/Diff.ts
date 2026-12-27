@@ -2,6 +2,7 @@ import { CHECKPOINT_DIFF_TRUNCATED_MARKER } from "@t3tools/contracts";
 import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import {
   type ActionGenerator,
+  attempt,
   type Entity,
   isEnded,
   openResource,
@@ -13,7 +14,7 @@ import {
 
 import { diffPathForWorkspace } from "./filePreview";
 import { type IRepositoryDiff, threadDiffEffect } from "./Infrastructure/commandEffects";
-import { serverError } from "./Infrastructure/serverError";
+import { ServerError } from "./Infrastructure/serverError";
 import { branchDiffEffect } from "./Infrastructure/sourceControlEffects";
 
 /** Stock's diff scopes: a turn, the branch's changes ("Changes"), or what isn't committed. */
@@ -106,38 +107,39 @@ export type IDiffRequest =
   | { Scope: "turn"; EnvironmentId: string; ThreadId: string; ToTurnCount: number }
   | { Scope: "branch" | "unstaged"; EnvironmentId: string; Cwd: string };
 
+function* readDiff(draft: IDiffPanel, request: IDiffRequest): ActionGenerator {
+  if (request.Scope === "turn") {
+    const diff = yield* threadDiffEffect({
+      EnvironmentId: request.EnvironmentId,
+      ThreadId: request.ThreadId,
+      FromTurnCount: Math.max(0, request.ToTurnCount - 1),
+      ToTurnCount: request.ToTurnCount,
+      IgnoreWhitespace: draft.IgnoreWhitespace,
+    });
+    draft.Text = diff.Diff;
+    draft.Repositories = diff.Repositories;
+    draft.Truncated = [diff.Diff, ...diff.Repositories.map((held) => held.diff)].some((patch) =>
+      patch.endsWith(CHECKPOINT_DIFF_TRUNCATED_MARKER),
+    );
+    return;
+  }
+  const diff = yield* branchDiffEffect({
+    EnvironmentId: request.EnvironmentId,
+    Cwd: request.Cwd,
+    Source: request.Scope === "branch" ? "branch-range" : "working-tree",
+    IgnoreWhitespace: draft.IgnoreWhitespace,
+  });
+  draft.Text = diff.Diff;
+  draft.HeadRef = diff.HeadRef;
+  draft.BaseRef = diff.BaseRef;
+  draft.Truncated = diff.Truncated;
+}
+
 export const loadDiff = action(
   function* loadDiff(draft: IDiffPanel, request: IDiffRequest): ActionGenerator {
-    try {
-      if (request.Scope === "turn") {
-        const diff = yield* threadDiffEffect({
-          EnvironmentId: request.EnvironmentId,
-          ThreadId: request.ThreadId,
-          FromTurnCount: Math.max(0, request.ToTurnCount - 1),
-          ToTurnCount: request.ToTurnCount,
-          IgnoreWhitespace: draft.IgnoreWhitespace,
-        });
-        draft.Text = diff.Diff;
-        draft.Repositories = diff.Repositories;
-        draft.Truncated = [diff.Diff, ...diff.Repositories.map((held) => held.diff)].some((patch) =>
-          patch.endsWith(CHECKPOINT_DIFF_TRUNCATED_MARKER),
-        );
-      } else {
-        const diff = yield* branchDiffEffect({
-          EnvironmentId: request.EnvironmentId,
-          Cwd: request.Cwd,
-          Source: request.Scope === "branch" ? "branch-range" : "working-tree",
-          IgnoreWhitespace: draft.IgnoreWhitespace,
-        });
-        draft.Text = diff.Diff;
-        draft.HeadRef = diff.HeadRef;
-        draft.BaseRef = diff.BaseRef;
-        draft.Truncated = diff.Truncated;
-      }
-      delete draft.Error;
-    } catch (error) {
-      draft.Error = serverError(error).message;
-    }
+    const [failure] = yield* attempt(readDiff(draft, request), ServerError);
+    if (failure) draft.Error = failure.message;
+    else delete draft.Error;
   },
   { whileRunning: "restart" },
 );

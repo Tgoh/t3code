@@ -1,7 +1,7 @@
 import { type AssetResource, ThreadId } from "@t3tools/contracts";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
-import { type Entity, type OpenGenerator, open, action } from "treflex";
+import { attempt, type Entity, type OpenGenerator, open, action } from "treflex";
 
 import { attachmentNeedsText, isWorkspaceMediaPath, type IUnsupportedText } from "./filePreview";
 import {
@@ -10,7 +10,7 @@ import {
   type IWireAttachment,
   readProjectFileEffect,
 } from "./Infrastructure/commandEffects";
-import { serverError } from "./Infrastructure/serverError";
+import { ServerError } from "./Infrastructure/serverError";
 
 export type IFileSource =
   | {
@@ -82,47 +82,39 @@ function* readText(
 }
 
 function* readFile(draft: IFilePanel, source: IFileSource): OpenGenerator<IFileRead> {
-  try {
-    if (source.Kind === "attachment") {
-      return yield* readText(
-        draft,
-        {
-          _tag: "attachment",
-          attachmentId: source.Id,
-          fileName: source.Name,
-          mimeType: source.MimeType,
-          disposition: "inline",
-        },
-        source.SizeBytes,
-      );
-    }
-    const read = yield* open(
-      readProjectFileEffect({
-        EnvironmentId: draft.EnvironmentId,
-        Cwd: source.Cwd,
-        Path: source.Path,
-      }),
-    );
-    // The server refuses anything not UTF-8; stock decodes those bytes itself, UTF-16 included.
-    if (
-      read.Kind !== "error" ||
-      read.Failure !== "binary_file" ||
-      isWorkspaceMediaPath(source.Path)
-    )
-      return read;
+  if (source.Kind === "attachment") {
     return yield* readText(
       draft,
       {
-        _tag: "media-file",
-        threadId: ThreadId.make(draft.ThreadId),
-        path: resolvePathLinkTarget(source.Path, source.Cwd),
-        disposition: "attachment",
+        _tag: "attachment",
+        attachmentId: source.Id,
+        fileName: source.Name,
+        mimeType: source.MimeType,
+        disposition: "inline",
       },
-      0,
+      source.SizeBytes,
     );
-  } catch (error) {
-    return { Kind: "failed", Message: serverError(error).message };
   }
+  const read = yield* open(
+    readProjectFileEffect({
+      EnvironmentId: draft.EnvironmentId,
+      Cwd: source.Cwd,
+      Path: source.Path,
+    }),
+  );
+  // The server refuses anything not UTF-8; stock decodes those bytes itself, UTF-16 included.
+  if (read.Kind !== "error" || read.Failure !== "binary_file" || isWorkspaceMediaPath(source.Path))
+    return read;
+  return yield* readText(
+    draft,
+    {
+      _tag: "media-file",
+      threadId: ThreadId.make(draft.ThreadId),
+      path: resolvePathLinkTarget(source.Path, source.Cwd),
+      disposition: "attachment",
+    },
+    0,
+  );
 }
 
 function sameRead(held: IFileRead, next: IFileRead): boolean {
@@ -151,7 +143,8 @@ export function keptRead(held: IFileRead | null, next: IFileRead): IFileRead | n
 export const loadFile = action(
   function* loadFile(draft: IFilePanel): OpenGenerator {
     if (!needsRead(draft.Source)) return;
-    const read = yield* readFile(draft, draft.Source);
+    const [failure, answer] = yield* attempt(readFile(draft, draft.Source), ServerError);
+    const read: IFileRead = failure ? { Kind: "failed", Message: failure.message } : answer;
     const kept = keptRead(draft.Read, read);
     if (kept !== draft.Read) draft.Read = kept;
   },
