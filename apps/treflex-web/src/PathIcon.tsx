@@ -1,5 +1,5 @@
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
-import { onSettled, Show, untrack } from "solid-js";
+import { createEffect, Show, untrack } from "solid-js";
 import { action, type ActionGenerator, attempt, type Entity } from "treflex";
 import { createProvider, useDispatch, useEntity, useProvider } from "treflex-solid";
 
@@ -34,12 +34,13 @@ function AskedIcon(props: { path: string; cwd: string | undefined; class: string
   const kind = useProvider(PathKind, () => ({ Folder: false }));
   const kindState = useEntity(kind);
   const dispatch = useDispatch();
-  onSettled(() => {
-    const target = untrack(() => resolvePathLinkTarget(props.path, props.cwd ?? ""));
-    const path = terminalMetadataPath(target);
-    if (path !== null)
-      void dispatch(findPathKind, kind, untrack(environmentState).EnvironmentId, path);
-  });
+  createEffect(
+    () => terminalMetadataPath(resolvePathLinkTarget(props.path, props.cwd ?? "")),
+    (path) => {
+      if (path !== null)
+        void dispatch(findPathKind, kind, untrack(environmentState).EnvironmentId, path);
+    },
+  );
   return (
     <Show when={kindState().Folder} fallback={<FileIcon path={props.path} class={props.class} />}>
       <Folder class={`text-icon-muted ${props.class}`} />
