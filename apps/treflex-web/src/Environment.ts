@@ -161,6 +161,7 @@ import {
   settleQuestions,
   settleQueuedEdits,
   settleSend,
+  storeDraft,
   threadProjectId,
   Files,
 } from "./ThreadSession";
@@ -703,7 +704,8 @@ function* newThreadSession(
   ) {
     yield* forgetPicks(session);
   }
-  if (session.ModelSelection !== null || (existing !== undefined && !reseed)) return threadId;
+  const held = existing !== undefined || session.SeededModel !== null;
+  if (session.ModelSelection !== null || (held && !reseed)) return threadId;
   const last = (yield* rememberedModelsEffect()).Last;
   const offered = draft.Replica.Providers.some(
     (provider) =>
@@ -726,6 +728,7 @@ function* newThreadSession(
         );
   const chosen = override ?? (offered ? last : null);
   session.SeededModel = chosen === null ? null : JSON.parse(JSON.stringify(chosen));
+  yield* storeDraft(session);
   return threadId;
 }
 

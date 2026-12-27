@@ -7,6 +7,8 @@ export interface IStoredDraft {
   Text: string;
   NewThreadProjectId: string | null;
   ModelSelection: IWireModelSelection | null;
+  /** The model a new thread started on, which nobody picked. */
+  SeededModel?: IWireModelSelection;
   RuntimeMode: IWireRuntimeMode | null;
   QueuedEdits?: Record<string, IQueuedEdit>;
   UnansweredSend?: IHeldSend;

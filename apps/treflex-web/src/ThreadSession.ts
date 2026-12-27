@@ -771,11 +771,13 @@ export function* forgetPicks(draft: IThreadSession): ActionGenerator {
   yield* storeDraft(draft);
 }
 
-function* storeDraft(draft: IThreadSession): ActionGenerator {
+export function* storeDraft(draft: IThreadSession): ActionGenerator {
   const editing = Object.keys(draft.QueuedEdits).length > 0;
+  const seeded = draft.NewThreadProjectId === null ? null : draft.SeededModel;
   const kept =
     draft.Draft !== "" ||
     draft.ModelSelection !== null ||
+    seeded !== null ||
     draft.RuntimeMode !== null ||
     editing ||
     draft.UnansweredSend !== undefined;
@@ -786,6 +788,7 @@ function* storeDraft(draft: IThreadSession): ActionGenerator {
           Text: draft.Draft,
           NewThreadProjectId: draft.NewThreadProjectId,
           ModelSelection: draft.ModelSelection,
+          ...(seeded === null ? {} : { SeededModel: seeded }),
           RuntimeMode: draft.RuntimeMode,
           ...(editing ? { QueuedEdits: draft.QueuedEdits } : {}),
           ...(draft.UnansweredSend === undefined ? {} : { UnansweredSend: draft.UnansweredSend }),
@@ -812,6 +815,7 @@ export function* restoreDraft(draft: IThreadSession): ActionGenerator {
   if (stored !== null) {
     draft.Draft = stored.Text;
     draft.ModelSelection = stored.ModelSelection;
+    if (draft.NewThreadProjectId !== null) draft.SeededModel = stored.SeededModel ?? null;
     draft.RuntimeMode = stored.RuntimeMode;
     draft.QueuedEdits = stored.QueuedEdits ?? {};
     if (stored.UnansweredSend !== undefined) draft.UnansweredSend = stored.UnansweredSend;
