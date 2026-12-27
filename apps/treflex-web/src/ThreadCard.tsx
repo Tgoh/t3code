@@ -8,7 +8,9 @@ import {
   hasUnseenCompletion,
   shouldRecedeThreadListRow,
 } from "@t3tools/client-runtime/state/thread-status";
+import { type EnvironmentMachineKind, resolveEnvironmentMachineKind } from "@t3tools/contracts";
 import { findSearchTokenRanges, type SearchRange } from "@t3tools/shared/paletteSearch";
+import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import { createMemo, createSignal, For, Match, onSettled, Show, Switch, untrack } from "solid-js";
 import { useResource, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
@@ -25,14 +27,19 @@ import {
   CircleCheck,
   CircleDashed,
   Clock,
+  Cloud,
   Ellipsis,
+  FolderGit2,
   GitBranch,
+  Laptop,
   Mail,
   MessageCircleQuestion,
+  Monitor,
   PenLine,
   Pin,
   PinOff,
   RefreshCw,
+  Server,
   ShieldQuestion,
   Trash2,
   Undo2,
@@ -63,6 +70,7 @@ import Shell, {
   sidebarRowThreadId,
   subagentRequests,
 } from "./Shell";
+import { PullRequestLines } from "./PullRequestLines";
 import type { IInstanceBadge } from "./modelOptions";
 import type { ISweepAction } from "./rowSweep";
 import { modelDisplay } from "./ThreadSession";
@@ -88,11 +96,14 @@ import {
   AlertDialogTitle,
 } from "./ui/AlertDialog";
 import { Button } from "./ui/Button";
+import { MiddleTruncate } from "./ui/MiddleTruncate";
 import { toastManager } from "./ui/toastStore";
 import { hoverCard } from "./ui/Tooltip";
+import { observeVisibleAnimation } from "./ui/visibleAnimation";
 import { longPress, useSidebarSheet } from "./viewport";
 import {
   archiveThread,
+  deleteThreads,
   regenerateTitles,
   selectThread,
   settleThread,
@@ -241,6 +252,49 @@ interface IModelDisplay {
   Name: string;
 }
 
+function MachineIcon(props: { kind: EnvironmentMachineKind }) {
+  return (
+    <Switch fallback={<Server />}>
+      <Match when={props.kind === "cloud"}>
+        <Cloud />
+      </Match>
+      <Match when={props.kind === "desktop"}>
+        <Monitor />
+      </Match>
+      <Match when={props.kind === "laptop"}>
+        <Laptop />
+      </Match>
+    </Switch>
+  );
+}
+
+// Follows ActivityShimmerOverlay in apps/web/src/components/chat/TimelineRowParts.tsx.
+/** A title being regenerated: one muted line that a band of light runs across. */
+function RegeneratingTitle(props: { title: string }) {
+  return (
+    <span
+      class="relative min-w-0 flex-1 truncate text-[14px] leading-5 font-medium text-muted-foreground"
+      aria-busy="true"
+      ref={observeVisibleAnimation()}
+    >
+      {props.title}
+      <span
+        aria-hidden="true"
+        class="live-activity-focus pointer-events-none absolute inset-y-0 select-none"
+      >
+        <span class="live-activity-focus-counter block">
+          <span class="live-activity-focus-aligned block truncate text-foreground">
+            {props.title}
+          </span>
+        </span>
+      </span>
+      <span role="status" class="sr-only">
+        Regenerating title
+      </span>
+    </span>
+  );
+}
+
 function ThreadHoverCard(props: {
   thread: IWireThreadShell;
   projectName: string;
@@ -253,6 +307,9 @@ function ThreadHoverCard(props: {
 }) {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
+  // Follows formatWorktreePathForDisplay in apps/web/src/worktreeCleanup.ts.
+  const worktree = () => props.thread.worktreePath?.split(/[\\/]/).findLast((part) => part !== "");
+  const pullRequests = () => visibleThreadPullRequests(props.thread.pullRequests ?? []);
   return (
     <div class="flex min-w-0 flex-col gap-2 px-1 py-2">
       <div class="truncate leading-tight font-medium">{props.thread.title}</div>
@@ -278,11 +335,23 @@ function ThreadHoverCard(props: {
           />
           <span>{props.projectName}</span>
         </div>
+        <div class={hoverLine}>
+          <MachineIcon kind={resolveEnvironmentMachineKind(environmentState().Replica.Config)} />
+          <span>{environmentState().Label}</span>
+        </div>
         <Show when={props.thread.branch}>
           {(branch) => (
             <div class={hoverLine}>
               <GitBranch />
-              <span>{branch()}</span>
+              <MiddleTruncate value={branch()} />
+            </div>
+          )}
+        </Show>
+        <Show when={worktree()}>
+          {(name) => (
+            <div class={hoverLine}>
+              <FolderGit2 />
+              <MiddleTruncate value={name()} />
             </div>
           )}
         </Show>
@@ -315,6 +384,11 @@ function ThreadHoverCard(props: {
           </div>
         </Show>
       </div>
+      <Show when={pullRequests().length > 0}>
+        <div class="border-t border-border/60 pt-2 pl-0.5 text-muted-foreground">
+          <PullRequestLines links={pullRequests()} />
+        </div>
+      </Show>
     </div>
   );
 }
@@ -484,27 +558,24 @@ export function ThreadCard(props: {
   const swept = () => props.sweep != null;
   const press = longPress((x, y) => props.onMenu(x, y));
   const title = () => (
-    <Show
-      when={props.renaming}
+    <Switch
       fallback={
         <span
-          class={`line-clamp-2 min-w-0 flex-1 text-[14px] wrap-anywhere leading-5 font-medium text-sidebar-foreground group-data-receded/card:font-normal group-data-receded/card:text-[color-mix(in_srgb,var(--sidebar-foreground)_75%,transparent)] group-data-receded/card:group-hover/card:text-sidebar-foreground group-data-read/card:font-normal group-data-quiet/card:font-normal group-data-quiet/card:text-sidebar-muted-foreground data-regenerating:opacity-60 ${MARK}`}
-          data-regenerating={props.thread.titleRegeneration != null ? "" : undefined}
-          aria-busy={props.thread.titleRegeneration != null ? "true" : undefined}
+          class={`line-clamp-2 min-w-0 flex-1 text-[14px] wrap-anywhere leading-5 font-medium text-sidebar-foreground group-data-receded/card:font-normal group-data-receded/card:text-[color-mix(in_srgb,var(--sidebar-foreground)_75%,transparent)] group-data-receded/card:group-hover/card:text-sidebar-foreground group-data-read/card:font-normal group-data-quiet/card:font-normal group-data-quiet/card:text-sidebar-muted-foreground ${MARK}`}
         >
           <Show when={props.search} fallback={props.thread.title}>
             {(search) => <Highlighted text={props.thread.title} ranges={search().ranges} />}
           </Show>
-          <Show when={props.thread.titleRegeneration != null}>
-            <span role="status" class="sr-only">
-              Regenerating title
-            </span>
-          </Show>
         </span>
       }
     >
-      <RenameInput title={props.thread.title} onDone={renamed} />
-    </Show>
+      <Match when={props.renaming}>
+        <RenameInput title={props.thread.title} onDone={renamed} />
+      </Match>
+      <Match when={props.thread.titleRegeneration != null}>
+        <RegeneratingTitle title={props.thread.title} />
+      </Match>
+    </Switch>
   );
   const provider = () => (
     <Show when={props.showProvider}>
@@ -975,7 +1046,7 @@ export function BulkThreadMenu(props: {
         }}
       >
         <Check />
-        Settle ({count()})
+        Settle ({unsettled().length})
       </MenuItem>
       <Show when={canSnoozeAll()}>
         <SnoozeSubmenu
@@ -1014,11 +1085,7 @@ export function BulkThreadMenu(props: {
         variant="destructive"
         onClick={() => {
           if (environmentConfirmThreadDelete()) props.onConfirm("delete", props.threads);
-          else {
-            for (const id of ids())
-              void dispatch(threadCommand, environment, id, { Kind: "delete" });
-            props.onDone();
-          }
+          else void dispatch(deleteThreads, environment, ids());
         }}
       >
         <Trash2 />

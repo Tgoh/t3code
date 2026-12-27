@@ -16,6 +16,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { IAppearanceMode } from "./colorScheme";
 import {
   archiveThread,
+  deleteThreads,
   regenerateTitles,
   reorderPin,
   selectThread,
@@ -1254,9 +1255,7 @@ describe("the sidebar", () => {
     for (const held of sent) {
       expect(held.Command).toEqual({ Kind: "regenerateTitle", RequestId: expect.any(String) });
     }
-    expect(server.takeToasts()).toEqual([
-      { Kind: "error", Title: "Failed to regenerate thread title", Description: refusal },
-    ]);
+    expect(server.takeToasts()).toEqual([]);
     const requestOf = (id: string) =>
       (sent.find((held) => held.ThreadId === id)!.Command as { RequestId: string }).RequestId;
     const report = (sequence: number, id: string, status: string) =>
@@ -1274,11 +1273,36 @@ describe("the sidebar", () => {
     await report(3, "b", "renamed");
     expect(server.takeToasts()).toEqual([
       {
-        Kind: "info",
-        Title: "Kept 1 of 2 titles",
-        Description: "Those titles already fit their threads.",
+        Kind: "error",
+        Title: "Failed to regenerate 1 of 3 thread titles",
+        Description: refusal,
       },
     ]);
+
+    await server.runtime.dispatch(regenerateTitles, server.envId(), ["c"]);
+    expect(server.takeToasts()).toEqual([
+      { Kind: "error", Title: "Failed to regenerate thread title", Description: refusal },
+    ]);
+  });
+
+  it("deletes the selected threads it can, with one toast for those the server refuses", async () => {
+    const deleted: string[] = [];
+    const server = await connect({
+      commands: {
+        threadCommand: ({ ThreadId, Command }: { ThreadId: string; Command: IThreadCommand }) => {
+          if (Command.Kind !== "delete") return;
+          if (ThreadId !== "b") throw serverFailure(`${ThreadId} is busy`);
+          deleted.push(ThreadId);
+        },
+      },
+    });
+    await server.runtime.dispatch(deleteThreads, server.envId(), ["a", "b", "c"]);
+    expect(deleted).toEqual(["b"]);
+    expect(server.takeToasts()).toEqual([
+      { Kind: "error", Title: "Failed to delete threads", Description: "a is busy" },
+    ]);
+    await server.runtime.dispatch(deleteThreads, server.envId(), ["b"]);
+    expect(server.takeToasts()).toEqual([]);
   });
 
   it("folds working threads into the Working section, which holds a finished one for two seconds", async () => {

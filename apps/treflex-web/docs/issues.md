@@ -156,15 +156,13 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 - Thread links: a link to a thread the shell doesn't hold shows its written label, or "Thread", and still opens, where stock asks the server for its title and shows "Thread no longer available" when it's gone. A thread on another machine is named but never opens, since this client connects to one environment. The chip has no hover card; `t3code://` deep links and prompt links aren't recognised, and a raw-HTML block's thread link keeps its written text rather than the thread's title.
 - Messages from other threads and automations: the automation fold shows the prompt's first line, not its scheduled task's title, and has no Open automation link. Consecutive steers each show their Steer label, where stock shows it once, because a row doesn't know its neighbours. Guest messages show the guest's words without the guest name or styling.
 - Project icons: a cloned project's icon isn't asked for again when its clone lands, as stock does, so it shows the monogram until the next request after the 30-minute refresh. An icon file changed in place shows on the next refresh, not straight away.
-- Sidebar: no "Setting up" state for a thread launched from a draft before its first run lands. A title being regenerated dims, where stock runs a shimmer over it.
-
 - Sidebar: no pull requests button in the footer, because this client has no pull requests page.
 - At 390px wide, the diff toolbar's scope select is cut to "C.." and the "+N -N" count overlaps the refresh icon.
 - Command palette: no "Open settings" or "Project settings" actions.
 - Sidebar: the active list uses stock's order key, but stock's inbox places a few threads differently (`ask me` here), and there's no working shelf.
 - Sidebar: only the open thread's row has a Settle button, where stock shows one on every row under the pointer, so a sweep that settles starts from the open thread. Search results take no sweep.
 - Sidebar: only an archive shows the undo notice, where stock's also covers settling, snoozing, unpinning and discarding a draft.
-- Sidebar, multi-select: Ctrl or Cmd-click and Shift-click select rows, and the bulk menu acts on them. Each delete toasts its own failure, where stock's bulk delete toasts once for the batch, and a bulk unpin doesn't ask for the Unpin confirmation. Selected rows can't be dragged together. A Regenerate title send the server refuses toasts on its own rather than counting in the batch's toast.
+- Sidebar, multi-select: Ctrl or Cmd-click and Shift-click select rows, and the bulk menu acts on them. Selected rows can't be dragged together.
 - Custom snooze: the date is the browser's date input, not stock's calendar popover, and the amount is a plain number field, as it is in Settings, Threads, Snooze options.
 - Sidebar: every settled thread is streamed, where stock omits older ones and pages them in.
 - Sidebar: grouped by project, pinned threads lead their own folder, in pin order, where stock lists them in one Pinned section above the folders, so a closed folder hides its pins. Dragging reorders pins only within their folder.
@@ -179,8 +177,8 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 - Projects: removal counts only threads the shell holds, where stock adds the older settled threads it pages in, so the count can be low. It removes one project, with no grouped checkouts, and a failure stays in the dialog rather than a toast.
 - Projects: the order is per browser and port, as stock's is per browser, and keyed by project id where stock keys by environment and path, so a removed and re-added folder goes to the end. The sort choice is a sidebar picker, not a setting, and defaults to Manual (stock: Last user message), whose unsaved order is the old one: pinned first, then by title. The time orders keep pinned projects on top, which stock's don't.
 - Projects: dragging works with a mouse or pen in Manual only, with no keyboard or touch, as stock's old project drag had neither. Folders don't animate into place.
-- Sidebar: Limited and a waiting guest message's Request aren't distinct states, drafts have no card, and the thread list shows no scrollbar.
-- Sidebar hover card: no environment, terminal process or pull request lines, and a long branch is cut at the end rather than the middle.
+- Sidebar: drafts have no card, and the thread list shows no scrollbar.
+- Sidebar hover card: no terminal process, host pressure or other-branch lines. A removed worktree's branch and folder still show, where stock checks git for each row and hides them. Pull request titles and states are the ones saved with the thread, not looked up live. A Linux or Mac machine shows the server icon.
 - Provider icons: Antigravity's bundled image and an ACP Registry agent's registry icon aren't drawn, so those providers (Replay among them) show none. A provider with no icon gets no instance badge either: those two, and the model menu's letter fallback. A thread on a disabled or unavailable instance shows no icon, so no instance badge either, where stock shows both. The model menu and the subagent bar decide their badges by each instance's enabled flag on the server, where stock's apply the project's own provider choices first.
 - New thread: a pen button targets the current project, and a small chevron beside it opens the palette's project picker, where stock has one button that opens that picker.
 - Header: no title menu. The one item of it here, Auto-settle behavior, is in the "⋯" menu.

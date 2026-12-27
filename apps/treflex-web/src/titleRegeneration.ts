@@ -27,12 +27,17 @@ export interface ITitleBatch {
   Requests: ITitleRequest[];
 }
 
-export const titleRequest = (threadId: string, requestId: string): ITitleRequest => ({
+/** `refusal` is why the server didn't take the request, which the row never reports. */
+export const titleRequest = (
+  threadId: string,
+  requestId: string,
+  refusal?: string,
+): ITitleRequest => ({
   ThreadId: threadId,
   RequestId: requestId,
   Armed: false,
-  Done: false,
-  Outcome: null,
+  Done: refusal !== undefined,
+  Outcome: refusal === undefined ? null : { Status: "failed", Message: refusal },
 });
 
 // Follows settledOutcome in packages/client-runtime/src/state/threadTitleRegeneration.ts.

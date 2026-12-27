@@ -97,6 +97,7 @@ import {
   activeProjects,
   archiveThread,
   currentProjectId,
+  deleteThreads,
   newThread,
   projectCommand,
   reorderPin,
@@ -1126,6 +1127,10 @@ const SidebarBody = () => {
                       : (shellState().Threads[threadIds[0]!]?.title ?? "this thread")
                   }
                   onConfirm={() => {
+                    if (bulk && kind === "delete") {
+                      void dispatch(deleteThreads, environment, threadIds);
+                      return;
+                    }
                     if (bulk) clearPicked();
                     for (const threadId of threadIds) {
                       if (kind === "archive") void dispatch(archiveThread, environment, threadId);

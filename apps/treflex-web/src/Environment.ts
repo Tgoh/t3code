@@ -126,6 +126,7 @@ import type { IConfigIssue } from "./keybindingsWarning";
 import { lookUpLineageTitles } from "./lineageTitles";
 import type { IProjectFaviconTarget } from "./projectIcon";
 import { toSortableThread } from "./projectOrder";
+import { type ITitleRequest, titleRequest } from "./titleRegeneration";
 import {
   followInbox,
   getDefaultShell,
@@ -884,6 +885,20 @@ export const snoozeThreads = action(function* snoozeThreads(
   );
 });
 
+// Follows the bulk delete of handleMultiSelectContextMenu in apps/web/src/components/Sidebar.tsx.
+/** Deletes the selected threads and reports the refusals in one toast. */
+export const deleteThreads = action(function* deleteThreads(
+  draft: IEnvironment,
+  threadIds: string[],
+): OpenGenerator {
+  let first: ServerError | null = null;
+  for (const threadId of threadIds) {
+    const failure = yield* tryThreadCommand(draft, threadId, { Kind: "delete" });
+    first ??= failure;
+  }
+  if (first !== null) yield* toastFailure("Failed to delete threads", first);
+});
+
 /** Sends a settle or snooze to each thread, moves on once the open one is parked, and returns the refusals. */
 function* parkThreads(
   draft: IEnvironment,
@@ -965,15 +980,18 @@ export const regenerateTitles = action(function* regenerateTitles(
   draft: IEnvironment,
   threadIds: string[],
 ): OpenGenerator {
-  const sent: Array<{ ThreadId: string; RequestId: string }> = [];
+  const requests: ITitleRequest[] = [];
   for (const threadId of threadIds) {
     const row = draft.Replica.Shell.Threads[threadId];
     if (row === undefined || row.titleRegeneration != null) continue;
     const requestId = yield* generateGuid();
-    if (yield* threadCommand(draft, threadId, { Kind: "regenerateTitle", RequestId: requestId }))
-      sent.push({ ThreadId: threadId, RequestId: requestId });
+    const refusal = yield* tryThreadCommand(draft, threadId, {
+      Kind: "regenerateTitle",
+      RequestId: requestId,
+    });
+    requests.push(titleRequest(threadId, requestId, refusal?.message));
   }
-  if (sent.length > 0) yield* handOff(trackTitleRegenerations(draft.Replica.Shell, sent));
+  if (requests.length > 0) yield* handOff(trackTitleRegenerations(draft.Replica.Shell, requests));
 });
 
 /** The shortcut's toggle: un-settles the open thread when it's settled, else settles and moves on. */
@@ -1405,8 +1423,9 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"Shell/ThreadsArrived"(draft) {
     yield* answerShellRowWaits(draft, false);
     for (const session of Object.values(draft.Local.ThreadSessions)) {
-      if (session.NewThreadProjectId !== null && startedOnServer(draft, session.ThreadId))
-        yield* handOff(settleSend(session));
+      if (!startedOnServer(draft, session.ThreadId)) continue;
+      delete session.Launched;
+      if (session.NewThreadProjectId !== null) yield* handOff(settleSend(session));
     }
   },
   *"Shell/ThreadsDropped"(draft) {
