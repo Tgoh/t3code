@@ -99,7 +99,7 @@ function useTabInfo() {
       if (surface.Kind === "terminal") return terminals()[surfaceId(surface)]?.[0] ?? "Terminal";
       if (surface.Kind === "diff") return "Diff";
       if (surface.Kind === "files") return "Files";
-      if (surface.Kind === "pullRequests") return "Linked pull requests";
+      if (surface.Kind === "pullRequests") return "Linked items";
       if (surface.Kind === "file") {
         const { Source } = surface.Panel;
         return Source.Kind === "attachment"

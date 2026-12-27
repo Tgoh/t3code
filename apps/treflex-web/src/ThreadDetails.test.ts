@@ -650,7 +650,7 @@ describe("surface launcher shortcuts", () => {
 
   it("opens an available surface by its letter, outside text fields and modifiers", () => {
     expect(shortcutAction(actions, key("t"), outside)?.Label).toBe("Terminal");
-    expect(shortcutAction(actions, key("l"), outside)?.Label).toBe("Linked pull requests");
+    expect(shortcutAction(actions, key("l"), outside)?.Label).toBe("Linked items");
     expect(shortcutAction(actions, key("d"), outside)).toBeNull();
     expect(shortcutAction(actions, key("b"), outside)).toBeNull();
     expect(shortcutAction(actions, key("t", { ctrlKey: true }), outside)).toBeNull();

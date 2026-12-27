@@ -54,7 +54,7 @@ export function surfaceActions(input: {
     { Kind: "pullRequest", Label: "Pull request", Shortcut: "P", Unavailable: NOT_HERE_YET },
     {
       Kind: "pullRequests",
-      Label: "Linked pull requests",
+      Label: "Linked items",
       Shortcut: "L",
       Unavailable: input.PullRequestsLinked ? null : "This thread has no linked pull requests.",
     },
