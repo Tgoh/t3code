@@ -179,6 +179,7 @@ export function* retainThread(draft: IOpenThread): ActionGenerator {
   yield* closeResource(draft, "Thread/Stream");
   yield* stopTimer(Reopen, draft);
   (yield* streamState(draft)).Synchronized = false;
+  // Not `afterMs`: `followLive` calls this again for threads already left, which would restart it.
   yield* startTimer(Expire, draft, { everyMs: RETAIN_MS });
 }
 
