@@ -171,6 +171,7 @@ const BranchMenuBody = (props: IBranchMenuProps) => {
         <ComboboxPopup
           anchor={props.trigger}
           class="flex flex-col w-(--anchor-width)"
+          keepsKeyboardDown
           onClose={props.onClose}
         >
           <ComboboxSearchInput

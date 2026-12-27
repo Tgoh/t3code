@@ -15,6 +15,7 @@ import { Search } from "../icons";
 import { createPopup, type IAlign, type IAnchor, inFloating, type ISide } from "./floating";
 import { ScrollArea } from "./ScrollArea";
 import { Spinner } from "./Spinner";
+import { raisesKeyboard } from "./touch";
 
 const SEARCH_LABEL = "block min-w-0 shrink-0 cursor-text px-3 pt-2.5";
 
@@ -42,7 +43,7 @@ const POPUP_FRAME =
 
 // Electron drag hit-testing ignores z-index; items over a drag region would swallow clicks.
 const POPUP =
-  "flex min-w-0 max-h-[min(var(--available-height),23rem)] flex-1 flex-col overflow-hidden text-foreground [-webkit-app-region:no-drag]";
+  "flex min-w-0 max-h-[min(var(--available-height),23rem)] flex-1 flex-col overflow-hidden text-foreground outline-none [-webkit-app-region:no-drag]";
 
 const ITEM_BASE =
   "flex min-h-8 in-data-[side=none]:min-w-[calc(var(--anchor-width)+1.25rem)] cursor-pointer items-center rounded-sm px-2 py-1 text-base outline-none not-data-disabled:hover:bg-foreground/[0.09] data-disabled:cursor-not-allowed data-selected:text-foreground data-highlighted:bg-foreground/[0.09] data-highlighted:text-accent-foreground [&[data-highlighted][data-selected]]:bg-foreground/[0.09] [&[data-highlighted][data-selected]]:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0";
@@ -226,6 +227,16 @@ function comboboxNavigation(options: {
       if (!highlighted.hasAttribute("data-disabled")) highlighted.click();
       return true;
     },
+    onKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing) return;
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        this.move(event.key === "ArrowDown" ? 1 : -1);
+      } else if (event.key === "Enter" && this.activate()) {
+        event.preventDefault();
+      }
+    },
     queryChanged: (query: string) => {
       opening = null;
       if (query.trim() === "") {
@@ -339,14 +350,7 @@ export function ComboboxSearchInput(
               onKeyDown={(event) => {
                 const handler = props.onKeyDown;
                 if (typeof handler === "function") handler(event);
-                if (event.defaultPrevented || event.isComposing) return;
-                if (event.altKey || event.ctrlKey || event.metaKey) return;
-                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                  event.preventDefault();
-                  root.navigation.move(event.key === "ArrowDown" ? 1 : -1);
-                } else if (event.key === "Enter" && root.navigation.activate()) {
-                  event.preventDefault();
-                }
+                root.navigation.onKeyDown(event);
               }}
             />
           </span>
@@ -375,12 +379,15 @@ export function ComboboxPopup(props: {
   align?: IAlign;
   sideOffset?: number;
   alignOffset?: number;
+  /** On touch, focuses the popup rather than its search input. */
+  keepsKeyboardDown?: boolean;
   /** Layout only, or a width. */
   class?: string;
   children: JSX.Element;
 }) {
   const root = useRoot();
   const fallback = pendingOpenHighlight;
+  let body: HTMLElement | undefined;
   const anchor = untrack(() => props.anchor);
   const trigger = untrack(() => props.trigger) ?? (anchor instanceof HTMLElement ? anchor : null);
   const popup = createPopup({
@@ -395,7 +402,8 @@ export function ComboboxPopup(props: {
     }),
     onClose: () => props.onClose(),
     initialFocus: () => {
-      root.navigation.input()?.focus({ preventScroll: true });
+      const surface = props.keepsKeyboardDown === true && raisesKeyboard() ? body : undefined;
+      (surface ?? root.navigation.input())?.focus({ preventScroll: true });
       root.navigation.open(fallback);
     },
   });
@@ -409,10 +417,12 @@ export function ComboboxPopup(props: {
       >
         <span ref={(held) => popup.popup(held)} class={withClass(POPUP_FRAME, props.class)}>
           <div
+            ref={(element) => (body = element)}
             class={POPUP}
             tabindex={-1}
             data-slot="combobox-popup"
             onKeyDown={(event) => {
+              if (event.target === event.currentTarget) root.navigation.onKeyDown(event);
               if (event.key !== "Tab") return;
               // Focus goes back to the trigger first: Tab then moves on from it, Shift+Tab stays.
               popup.restoreFocus();

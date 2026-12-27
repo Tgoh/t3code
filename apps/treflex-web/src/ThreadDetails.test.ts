@@ -108,7 +108,11 @@ const registerReplica = action(function* registerReplica(draft: ITestRoot): Acti
 
 async function details(
   outcome: () => IGitActionResult = () => OUTCOME,
-  { holdsBranch = true, runs = {} }: { holdsBranch?: boolean; runs?: object } = {},
+  {
+    holdsBranch = true,
+    runs = {},
+    switchBranch = (name) => name,
+  }: { holdsBranch?: boolean; runs?: object; switchBranch?: (name: string) => string } = {},
 ) {
   const actions: IGitActionRequest[] = [];
   const commands: unknown[] = [];
@@ -140,7 +144,7 @@ async function details(
         }),
         implementation(switchBranchEffect, (effect: { RefName: string; Create: boolean }) => {
           switches.push([effect.RefName, effect.Create]);
-          return effect.RefName;
+          return switchBranch(effect.RefName);
         }),
         implementation(refreshVcsStatusEffect, () => {}),
         implementation(holdsBranchEffect, () => holdsBranch),
@@ -541,6 +545,24 @@ describe("selectBranch", () => {
     expect([switches, commands]).toEqual([[], []]);
     expect(toasts).toEqual([
       { Kind: "warning", Title: "Stop the current turn to switch worktrees." },
+    ]);
+  });
+
+  it("leaves a switch in the thread's own folder while its turn runs to the server", async () => {
+    const { runtime, switches, commands, toasts } = await details(undefined, {
+      runs: { "run-1": { id: "run-1", ordinal: 1, status: "running" } },
+      switchBranch: () => {
+        throw serverFailure("'Thread' is still working in this checkout.");
+      },
+    });
+    await runtime.dispatch(selectBranch, runtime.state.Details, { ...ref, WorktreePath: null });
+    expect(switches).toEqual([["other", false]]);
+    expect(commands).toEqual([]);
+    expect(toasts).toMatchObject([
+      {
+        Title: "Failed to switch ref.",
+        Description: "'Thread' is still working in this checkout.",
+      },
     ]);
   });
 

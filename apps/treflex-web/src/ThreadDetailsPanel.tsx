@@ -1240,10 +1240,7 @@ const Body = (props: IDetailsProps) => {
                 <ComboboxTrigger
                   class={ROW}
                   aria-label={`Branch: ${branchName() === null && !showsBase() ? "detached HEAD" : branchLabel()}`}
-                  disabled={props.running || switchingBranch() || sending()}
-                  data-tip={
-                    props.running ? "Wait for the turn to finish to switch branches." : undefined
-                  }
+                  disabled={switchingBranch() || sending()}
                   onOpen={openBranches}
                 >
                   <GitBranch />

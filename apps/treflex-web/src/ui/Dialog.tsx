@@ -16,7 +16,7 @@ import {
 
 import { X } from "../icons";
 import { useOverlays } from "../overlays";
-import { COARSE_POINTER_QUERY } from "../viewport";
+import { lastPressWasTouch, raisesKeyboard } from "./touch";
 import { Button, type ButtonVariant } from "./Button";
 import {
   DIALOG_DESCRIPTION_CLASS,
@@ -83,16 +83,10 @@ export function Dialog(props: { onClose: () => void; children: JSX.Element }) {
 
 const DIALOG_ACTION = '[data-slot="dialog-action"]:not(:disabled):not([aria-disabled="true"])';
 
-let lastPointerType = "";
-if (typeof document !== "undefined") {
-  document.addEventListener("pointerdown", (event) => (lastPointerType = event.pointerType), true);
-  document.addEventListener("keydown", () => (lastPointerType = ""), true);
-}
-
 const fieldFocus =
   (selector: "input" | "textarea") =>
   (popup: HTMLElement): HTMLElement | null => {
-    if (lastPointerType === "touch" || window.matchMedia(COARSE_POINTER_QUERY).matches) return null;
+    if (raisesKeyboard()) return null;
     const field = popup.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector);
     if (selector === "input") field?.select();
     return field;
@@ -105,7 +99,7 @@ export const focusInput = fieldFocus("input");
 
 /** What takes focus on open: the first `DialogAction`, else Base UI's default. */
 function initialFocusTarget(popup: HTMLElement): HTMLElement | null {
-  if (lastPointerType === "touch") return null;
+  if (lastPressWasTouch()) return null;
   return popup.querySelector<HTMLElement>(DIALOG_ACTION) ?? tabbables(popup)[0] ?? null;
 }
 
