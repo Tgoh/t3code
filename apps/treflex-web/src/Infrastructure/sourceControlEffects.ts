@@ -60,7 +60,13 @@ export interface IGitActionFailure {
   CreatedBranch: string;
 }
 
-export type IGitActionResult = IGitActionOutcome | IGitActionFailure;
+export interface IGitActionCancelled {
+  Cancelled: true;
+  /** The branch the action made and left checked out, or null. */
+  Branch: string | null;
+}
+
+export type IGitActionResult = IGitActionOutcome | IGitActionFailure | IGitActionCancelled;
 
 export interface IGitActionRequest {
   EnvironmentId: string;
