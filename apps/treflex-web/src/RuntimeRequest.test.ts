@@ -27,7 +27,14 @@ import {
   setQuestionIndex,
   toggleQuestionOption,
 } from "./ThreadSession";
-import { connect, ENV, inFlightOf, type ITestServer } from "./testing/server";
+import {
+  connect,
+  copy,
+  ENV,
+  inFlightOf,
+  type IStoredDrafts,
+  type ITestServer,
+} from "./testing/server";
 import {
   commandItem,
   emptyProjection,
@@ -539,6 +546,65 @@ describe("writing to the server", () => {
     await server.sendThread(snapshotOf(emptyProjection() as never, 6));
     expect(server.session().QuestionAnswers).toEqual({});
     expect(server.session().Draft).toBe(carried);
+  });
+
+  it("brings begun answers back after a reload, and lets go of those closed meanwhile", async () => {
+    const kept: IStoredDrafts = { Drafts: new Map(), Files: new Map() };
+    const request = (id: string, status = "pending", answers?: object) => ({
+      id,
+      kind: "user_input",
+      status,
+      responseCapability: { type: "live" },
+      ...(answers === undefined ? {} : { answers }),
+    });
+    const load = async (requests: object[]) => {
+      kept.Drafts = new Map(copy([...kept.Drafts]));
+      const server = await connect({ stored: kept });
+      await server.open();
+      const before = copy(server.session().QuestionAnswers);
+      await server.sendThread(
+        snapshotOf({ ...emptyProjection(), runtimeRequests: requests } as never, 1),
+      );
+      return { server, before };
+    };
+    const option = (label: string) => ({ label, description: label });
+    const pick = { id: "pick", header: "P", question: "P?", options: [option("a"), option("b")] };
+    const type = { id: "type", header: "T", question: "T?", options: [] };
+    const questions = [pick, type] as unknown as IQuestion[];
+
+    const ids = ["open", "stopped", "answered"];
+    const { server } = await load(ids.map((id) => request(id)));
+    for (const id of ids) {
+      const session = server.sessionId();
+      await server.runtime.dispatch(toggleQuestionOption, session, id, questions, "pick", "b");
+      await server.runtime.dispatch(advanceQuestion, session, id, questions);
+      await server.runtime.dispatch(
+        setQuestionCustomAnswer,
+        session,
+        id,
+        questions[1]!,
+        `my ${id}`,
+      );
+    }
+
+    const held = {
+      pick: { selectedOptionValues: ["b"] },
+      type: { customAnswer: "my open" },
+    };
+    const again = await load([
+      request("open"),
+      request("stopped", "cancelled"),
+      request("answered", "resolved", { type: "my answered" }),
+    ]);
+    expect(again.before["open"]).toMatchObject(held);
+    expect(again.server.session().QuestionAnswers).toMatchObject({ open: held });
+    expect(Object.keys(again.server.session().QuestionAnswers)).toEqual(["open"]);
+    expect(again.server.session().QuestionIndex).toEqual({ open: 1 });
+    expect(again.server.session().Draft).toBe("my stopped");
+
+    const last = await load([request("open")]);
+    expect(Object.keys(last.before)).toEqual(["open"]);
+    expect(last.server.session().Draft).toBe("my stopped");
   });
 
   it("keeps a pending request's id stable when an unrelated row arrives", async () => {

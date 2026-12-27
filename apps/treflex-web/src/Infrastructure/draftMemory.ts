@@ -2,6 +2,7 @@ import { defineEffect, type Effect, implementation } from "treflex";
 
 import type { IAttachmentKind } from "../attachmentIntake";
 import type { IDraftWorkspace } from "../draftWorkspace";
+import type { IQuestionDraft } from "../questions";
 import type { IWireModelSelection, IWireRuntimeMode } from "./commandEffects";
 
 export interface IStoredDraft {
@@ -17,6 +18,10 @@ export interface IStoredDraft {
   Workspace?: Omit<IDraftWorkspace, "Head" | "FileMode" | "TracksGit" | "BaseRef">;
   QueuedEdits?: Record<string, IQueuedEdit>;
   UnansweredSend?: IHeldSend;
+  /** Answers begun for open questions, by request and then question. */
+  QuestionAnswers?: Record<string, Record<string, IQuestionDraft>>;
+  /** The question each request was on. */
+  QuestionIndex?: Record<string, number>;
 }
 
 export interface ITurnIds {

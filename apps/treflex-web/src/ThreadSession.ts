@@ -915,6 +915,8 @@ export function* forgetPicks(draft: IThreadSession): ActionGenerator {
 
 export function* storeDraft(draft: IThreadSession): ActionGenerator {
   const editing = Object.keys(draft.QueuedEdits).length > 0;
+  const answering =
+    Object.keys(draft.QuestionAnswers).length > 0 || Object.keys(draft.QuestionIndex).length > 0;
   const seeded = draft.NewThreadProjectId === null ? null : draft.SeededModel;
   const kept =
     draft.Draft !== "" ||
@@ -924,6 +926,7 @@ export function* storeDraft(draft: IThreadSession): ActionGenerator {
     draft.RuntimeMode !== null ||
     workspacePicked(draft) ||
     editing ||
+    answering ||
     draft.UnansweredSend !== undefined;
   const workspace = draft.Workspace;
   yield* storeDraftEffect({
@@ -948,6 +951,9 @@ export function* storeDraft(draft: IThreadSession): ActionGenerator {
                 },
               }),
           ...(editing ? { QueuedEdits: draft.QueuedEdits } : {}),
+          ...(answering
+            ? { QuestionAnswers: draft.QuestionAnswers, QuestionIndex: draft.QuestionIndex }
+            : {}),
           ...(draft.UnansweredSend === undefined ? {} : { UnansweredSend: draft.UnansweredSend }),
         }
       : null,
@@ -979,6 +985,8 @@ export function* restoreDraft(draft: IThreadSession): ActionGenerator {
     draft.RuntimeMode = stored.RuntimeMode;
     if (draft.Workspace !== null) Object.assign(draft.Workspace, stored.Workspace);
     draft.QueuedEdits = stored.QueuedEdits ?? {};
+    draft.QuestionAnswers = stored.QuestionAnswers ?? {};
+    draft.QuestionIndex = stored.QuestionIndex ?? {};
     if (stored.UnansweredSend !== undefined) {
       draft.UnansweredSend = stored.UnansweredSend;
       draft.FreshSession = stored.UnansweredSend.Fresh === true;
@@ -2477,6 +2485,7 @@ export const setQuestionCustomAnswer = action(function* setQuestionCustomAnswer(
   held[question.id] = plainDraft(
     setPendingUserInputCustomAnswer(question, held[question.id], text),
   );
+  yield* storeDraft(draft);
 });
 
 // Follows onSelectActivePendingUserInputOption in apps/web/src/components/chat/usePendingThreadRequests.ts.
@@ -2499,11 +2508,11 @@ export const toggleQuestionOption = action(function* toggleQuestionOption(
       Description: "It will be back in the composer once the question is answered.",
       Thread: { EnvironmentId: draft.EnvironmentId, ThreadId: draft.ThreadId },
     });
-    yield* storeDraft(draft);
   }
   heldDrafts(draft, requestId)[questionId] = plainDraft(
     togglePendingUserInputOptionSelection(question, current, optionValue),
   );
+  yield* storeDraft(draft);
 });
 
 const QUESTION_ADVANCE_MS = 200;
@@ -2549,7 +2558,9 @@ export const advanceQuestion = action(function* advanceQuestion(
     );
     return;
   }
-  if (current.CanAdvance) draft.QuestionIndex[requestId] = current.QuestionIndex + 1;
+  if (current.CanAdvance) {
+    yield* setQuestionIndex(draft, requestId, current.QuestionIndex + 1);
+  }
 });
 
 /** Follows stock's card: a single-select pick moves on after a beat, unless the person moved first. */
@@ -2581,6 +2592,7 @@ export const setQuestionIndex = action(function* setQuestionIndex(
   index: number,
 ): ActionGenerator {
   draft.QuestionIndex[requestId] = index;
+  yield* storeDraft(draft);
 });
 
 // Follows returnUnsentAnswersToThreadDraft in apps/web/src/questionAttachments.ts.
@@ -2591,6 +2603,7 @@ export const settleQuestions = action(function* settleQuestions(
   unansweredIds: ReadonlyArray<string>,
 ): ActionGenerator {
   const before = draft.Draft;
+  let dropped = false;
   for (const [requestId, drafts] of Object.entries(draft.QuestionAnswers)) {
     if (pendingIds.includes(requestId)) continue;
     if (unansweredIds.includes(requestId)) {
@@ -2599,11 +2612,14 @@ export const settleQuestions = action(function* settleQuestions(
       }
     }
     delete draft.QuestionAnswers[requestId];
+    dropped = true;
   }
   for (const requestId of Object.keys(draft.QuestionIndex)) {
-    if (!pendingIds.includes(requestId)) delete draft.QuestionIndex[requestId];
+    if (pendingIds.includes(requestId)) continue;
+    delete draft.QuestionIndex[requestId];
+    dropped = true;
   }
-  if (draft.Draft !== before) yield* storeDraft(draft);
+  if (draft.Draft !== before || dropped) yield* storeDraft(draft);
 });
 
 /**
