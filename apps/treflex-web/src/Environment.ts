@@ -150,6 +150,7 @@ import {
   clearSent,
   effectiveModel,
   effectiveRuntimeMode,
+  followChanges,
   followCheckout,
   followWorkspace,
   forgetPicks,
@@ -1421,12 +1422,17 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"Thread/WorkspaceChanged"(draft, { ThreadId }) {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session === undefined) return;
+    yield* handOff(followChanges(session));
     if (session.Panels.Right.Surfaces.some((surface) => surface.Kind !== "thread"))
       yield* handOff(followWorkspace(session));
   },
   *"Shell/ProjectsChanged"(draft) {
     const session = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
     if (session !== undefined) yield* handOff(followCheckout(session));
+  },
+  *"Details/ChangesMoved"(draft, { ThreadId }) {
+    const session = draft.Local.ThreadSessions[ThreadId];
+    if (session !== undefined) yield* handOff(followChanges(session));
   },
   *"Details/Pinned"(draft, { Open }) {
     yield* setPreferences(draft, { DetailsOpen: Open });

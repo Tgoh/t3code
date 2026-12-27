@@ -80,7 +80,7 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
     - forgetting the session of a side chat that was deleted unused, which stays until reload.
 - **Composer.** `@` thread items and chips in place of markdown links, keyboard shortcuts, the stash and multi-model send. See "Composer: no stash…".
 - **Sidebar.** Paging in older settled threads, dragging selected rows together, and cards for drafts. See the "Sidebar" entries.
-- **Thread details and git.** Context and usage rows, environment and worktree pickers, View PR, Initialize Git and Publish repository. See "Thread details" and "Thread details, git".
+- **Thread details and git.** Context and usage rows, "Choose what to show", the compact and essential densities, environment and worktree pickers, and the card on a new-thread draft. See "Thread details" and "Thread details, git".
 - **What's left of the right panel's tabs.** Preview file tabs, shown in italics and replaced by the next file, reopening a closed tab, and the setting that shares one panel width between threads. See "Right panel".
 - **Diff panel.** The Commits submenu, the base ref picker, the file tree, hide test files and lazy loading of large Git diffs. See the "Diff panel" entries.
 - **Terminal.** The thread's other server terminals as tabs, from the terminal metadata stream, and stock's script reuse of an idle shell. See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".

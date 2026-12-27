@@ -216,6 +216,7 @@ import {
 import {
   getDefaultThreadDetails,
   type IThreadDetails,
+  loadChanges,
   openDetails,
   refreshStatus,
 } from "./ThreadDetails";
@@ -2701,6 +2702,10 @@ export const toggleDiffWhitespace = action(function* toggleDiffWhitespace(
   const panel = diffOf(draft.Panels.Right);
   if (panel === null) return;
   panel.IgnoreWhitespace = !panel.IgnoreWhitespace;
+  if (draft.Details !== null) {
+    draft.Details.IgnoreWhitespace = panel.IgnoreWhitespace;
+    yield* handOff(followChanges(draft));
+  }
   if (panel.Scope !== "turn" || panel.TurnCount !== null) clearDiff(panel);
   yield* reloadDiff(draft);
 });
@@ -2807,8 +2812,18 @@ function* refreshWhenShown(
 ): ActionGenerator {
   if (!wasShown && detailsShown(draft.Panels.Details, open) && draft.Details !== null) {
     yield* handOff(refreshStatus(draft.Details));
+    yield* handOff(loadChanges(draft.Details));
   }
 }
+
+/** Reads the details card's change counts again, unless it's closed: opening it reads them. */
+export const followChanges = action(function* followChanges(
+  draft: IThreadSession,
+): ActionGenerator {
+  const open = yield* select(detailsOpen, draft);
+  if (draft.Details !== null && detailsShown(draft.Panels.Details, open))
+    yield* handOff(loadChanges(draft.Details));
+});
 
 /** Pinning is this device's choice for every thread, so it goes up to the environment. */
 export const toggleDetails = action(function* toggleDetails(

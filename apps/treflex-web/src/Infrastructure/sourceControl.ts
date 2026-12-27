@@ -7,6 +7,8 @@ import { createSourceControlEnvironmentAtoms } from "@t3tools/client-runtime/sta
 import {
   type BeginVcsActionInput,
   createVcsActionManager,
+  createVcsEnvironmentAtoms,
+  createVcsStatusRevalidationAtomFamily,
   type VcsActionState,
 } from "@t3tools/client-runtime/state/vcs";
 import { EnvironmentId } from "@t3tools/contracts";
@@ -28,10 +30,42 @@ const registry = AtomRegistry.make();
 export const sourceControl = createSourceControlEnvironmentAtoms(atomRuntime);
 export const vcsActions = createVcsActionManager(atomRuntime);
 
+// Only the status-stream atoms read VcsStatuses, which client-runtime doesn't export; the
+// commands used here never do, so the runtime doesn't provide it.
+export const vcs = createVcsEnvironmentAtoms(
+  atomRuntime as Parameters<typeof createVcsEnvironmentAtoms<never, never>>[0],
+);
+
 const vcsTarget = (folder: IFolder) => ({
   environmentId: EnvironmentId.make(folder.EnvironmentId),
   cwd: folder.Cwd,
 });
+
+// Follows subscribeDocumentReturn in apps/web/src/lib/documentActivity.ts.
+function onReturn(wake: () => void): () => void {
+  if (typeof document === "undefined") return () => {};
+  const shown = () => {
+    if (document.visibilityState === "visible") wake();
+  };
+  window.addEventListener("focus", wake);
+  document.addEventListener("visibilitychange", shown);
+  return () => {
+    window.removeEventListener("focus", wake);
+    document.removeEventListener("visibilitychange", shown);
+  };
+}
+
+// Follows vcsStatusRevalidation in apps/web/src/state/vcs.ts.
+const revalidation = createVcsStatusRevalidationAtomFamily({
+  refreshStatus: vcs.refreshStatus,
+  makeInput: (cwd) => ({ cwd, omitResult: true }),
+  subscribeWake: onReturn,
+  wakeDebounceMs: 250,
+});
+
+/** Asks the server for fresh status whenever the person comes back to the window. */
+export const refreshStatusOnReturn = (folder: IFolder): (() => void) =>
+  registry.mount(revalidation(vcsTarget(folder)));
 
 export const settleCommand = <W, A, E>(
   command: AtomCommand<W, A, E>,

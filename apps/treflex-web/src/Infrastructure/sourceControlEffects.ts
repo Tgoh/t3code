@@ -1,6 +1,8 @@
 import type { GitStackedAction } from "@t3tools/contracts";
 import { defineEffect, type Effect } from "treflex";
 
+import type { IPublishProvider } from "../publishProviders";
+
 interface IInCheckout extends Effect {
   EnvironmentId: string;
   Cwd: string;
@@ -110,6 +112,73 @@ interface IBranchDiffEffect extends IInCheckout {
 }
 
 export const branchDiffEffect = defineEffect<IBranchDiffEffect, IBranchDiff>("branchDiff");
+
+export interface IBranchChanges {
+  Insertions: number;
+  Deletions: number;
+  BaseRef: string | null;
+}
+
+interface IBranchChangesEffect extends IInCheckout {
+  $Type: "branchChanges";
+  IgnoreWhitespace: boolean;
+}
+
+/** The branch comparison's totals without its patches; null when the server gives no file stats. */
+export const branchChangesEffect = defineEffect<IBranchChangesEffect, IBranchChanges | null>(
+  "branchChanges",
+);
+
+interface IInitGitEffect extends IInCheckout {
+  $Type: "initGit";
+}
+
+export const initGitEffect = defineEffect<IInitGitEffect, void>("initGit");
+
+interface IPublishProvidersEffect extends Effect {
+  $Type: "publishProviders";
+  EnvironmentId: string;
+}
+
+export const publishProvidersEffect = defineEffect<IPublishProvidersEffect, IPublishProvider[]>(
+  "publishProviders",
+);
+
+interface IPublishHostEffect extends IInCheckout {
+  $Type: "publishHost";
+  Provider: string;
+}
+
+/** The host a repository would be created on, for a provider whose host the checkout decides. */
+export const publishHostEffect = defineEffect<IPublishHostEffect, string | null>("publishHost");
+
+export interface IPublishRequest {
+  Provider: string;
+  Repository: string;
+  Visibility: "private" | "public";
+  RemoteName: string;
+  Protocol: "ssh" | "https";
+}
+
+export interface IPublished {
+  Provider: string;
+  Repository: string;
+  Url: string;
+  RemoteName: string;
+  Branch: string;
+  /** False when the repository was made and its remote added, with no commit to push. */
+  Pushed: boolean;
+}
+
+interface IPublishRepositoryEffect extends IInCheckout, IPublishRequest {
+  $Type: "publishRepository";
+  /** The host shown to the person; the server refuses if it would use another. */
+  ExpectedHost: string | null;
+}
+
+export const publishRepositoryEffect = defineEffect<IPublishRepositoryEffect, IPublished>(
+  "publishRepository",
+);
 
 interface IRunScriptEffect extends IInCheckout {
   $Type: "runScript";

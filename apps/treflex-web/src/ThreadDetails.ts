@@ -4,10 +4,15 @@ import {
   type ActionGenerator,
   attempt,
   type Entity,
+  getData,
+  isEnded,
+  named,
   type OpenGenerator,
   open,
   openResource,
+  publishToNearest,
   resource,
+  type ResourceDeliveryOf,
   action,
 } from "treflex";
 import { createProvider, useProvider, useDispatch, useEntity } from "treflex-solid";
@@ -18,7 +23,10 @@ import { ServerError } from "./Infrastructure/serverError";
 import { toast, toastFailure } from "./Infrastructure/toasts";
 import { sendThreadBranch } from "./GitWork";
 import {
+  branchChangesEffect,
+  type IBranchChanges,
   type IBranchRef,
+  initGitEffect,
   listBranchesEffect,
   refreshVcsStatusEffect,
   switchBranchEffect,
@@ -26,8 +34,11 @@ import {
 
 declare module "treflex" {
   interface ResourceRegistry {
-    "Details/Status": { type: "vcsStatus"; message: never };
+    "Details/Status": { type: "vcsStatus" };
     "Details/GitProgress": { type: "gitProgress" };
+  }
+  interface MessageRegistry {
+    "Details/ChangesMoved": { ThreadId: string };
   }
 }
 
@@ -37,6 +48,10 @@ declare module "treflex" {
  */
 export interface IThreadDetails extends IThreadPart<IThreadDetails> {
   Cwd: string;
+  /** The branch comparison's totals; null until read, or when the server can't give them. */
+  Changes: IBranchChanges | null;
+  /** The diff panel's whitespace switch, once used; null follows the setting. */
+  IgnoreWhitespace: boolean | null;
 }
 
 export function getDefaultThreadDetails(
@@ -48,21 +63,21 @@ export function getDefaultThreadDetails(
     EnvironmentId: environmentId,
     ThreadId: threadId,
     Cwd: cwd,
+    Changes: null,
+    IgnoreWhitespace: null,
   };
 }
 
-export interface IChangesTotals {
-  Insertions: number;
-  Deletions: number;
-  /** Null for uncommitted changes, which are measured against the working tree. */
-  BaseRef: string | null;
-}
-
 /**
- * Follows resolveChangesTotals in apps/web/src/components/GitActionsControl.logic.ts, from status
- * alone: the branch's changes when it has any, else uncommitted ones.
+ * Follows resolveChangesTotals in apps/web/src/components/GitActionsControl.logic.ts: the diff
+ * panel's branch comparison, else from status the branch's changes when it has any, else
+ * uncommitted ones, whose base is null.
  */
-export function changesTotals(status: VcsStatusResult | null): IChangesTotals | null {
+export function changesTotals(
+  status: VcsStatusResult | null,
+  changes: IBranchChanges | null,
+): IBranchChanges | null {
+  if (changes !== null) return changes;
   if (status === null) return null;
   const branch = status.branchChanges;
   const tree = { ...status.workingTree, baseRef: null };
@@ -87,9 +102,58 @@ const samePath = (left: string, right: string) => {
 export const openDetails = action(function* openDetails(draft: IThreadDetails): OpenGenerator {
   const folder = { EnvironmentId: draft.EnvironmentId, Cwd: draft.Cwd };
   yield* openResource(draft, "Details/GitProgress", { type: "gitProgress", params: folder });
-  yield* openResource(draft, "Details/Status", { type: "vcsStatus", params: folder });
+  yield* openResource(draft, "Details/Status", {
+    type: "vcsStatus",
+    action: Status,
+    params: folder,
+  });
   yield* readStatus(draft);
 });
+
+/** The thread's session reads the counts, since it knows whether the card is on screen. */
+export const Status = action(function* Status(
+  draft: IThreadDetails,
+  message: ResourceDeliveryOf<"Details/Status">,
+): ActionGenerator {
+  if (isEnded(message)) return;
+  yield* publishToNearest(draft, "Details/ChangesMoved", { ThreadId: draft.ThreadId });
+});
+
+export const loadChanges = action(
+  function* loadChanges(draft: IThreadDetails): OpenGenerator {
+    const settings = (yield* getData(draft, "Selection"))?.ClientSettings;
+    const [failure, changes] = yield* attempt(
+      open(
+        branchChangesEffect({
+          EnvironmentId: draft.EnvironmentId,
+          Cwd: draft.Cwd,
+          IgnoreWhitespace: draft.IgnoreWhitespace ?? settings?.diffIgnoreWhitespace ?? true,
+        }),
+      ),
+      ServerError,
+    );
+    draft.Changes = failure ? null : changes;
+  },
+  { whileRunning: "restart" },
+);
+
+export const initGit = action(
+  function* initGit(draft: IThreadDetails): OpenGenerator {
+    const folder = { EnvironmentId: draft.EnvironmentId, Cwd: draft.Cwd };
+    const [failure] = yield* attempt(open(initGitEffect(folder)), ServerError);
+    if (failure) {
+      yield* toast({
+        Kind: "error",
+        Title: "Git initialization failed",
+        Description: failure.message,
+        Thread: { EnvironmentId: draft.EnvironmentId, ThreadId: draft.ThreadId },
+      });
+      return;
+    }
+    yield* readStatus(draft);
+  },
+  { whileRunning: "ignore" },
+);
 
 /** Stops the push running in the folder, whichever thread started it. */
 export const cancelGitAction = action(function* cancelGitAction(
@@ -216,5 +280,7 @@ export const createBranch = action(
 );
 
 export const SwitchingBranch = [selectBranch, createBranch];
+
+named("Details", { Status });
 
 export default createProvider<IThreadDetails>("ThreadDetails");
