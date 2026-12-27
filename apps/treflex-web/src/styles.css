@@ -870,6 +870,59 @@ body {
   padding-inline-start: 0.8rem;
 }
 
+.chat-markdown section[data-footnotes] {
+  margin-top: 1.25rem;
+  border-top: 1px solid var(--contrast-border);
+  padding-top: 0.75rem;
+  color: var(--contrast-muted-foreground);
+  font-size: 0.75rem;
+}
+
+.chat-markdown section[data-footnotes] ol {
+  margin: 0;
+}
+
+.chat-markdown section[data-footnotes] li + li {
+  margin-top: 0.35rem;
+}
+
+.chat-markdown a[data-footnote-ref],
+.chat-markdown a[data-footnote-backref] {
+  display: inline-flex;
+  min-width: 1rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.25rem;
+  text-decoration: none;
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+
+/* A bare ::highlight rule makes every element compute a highlight style each time it restyles, so
+   these sit under a marker that's set only while a search paints. */
+[data-file-find-highlights]::highlight(t3-file-find),
+[data-file-find-highlights] ::highlight(t3-file-find) {
+  color: var(--app-theme-search-match-foreground, oklch(0.216164 0.028283 77.423));
+  background-color: var(--app-theme-search-match-background, oklch(0.915 0.11 85));
+}
+
+/* Spelled out because `@variant dark` puts its `:is()` after the pseudo-element, where it matches
+   nothing. */
+[data-theme="dark"] [data-file-find-highlights]::highlight(t3-file-find),
+[data-theme="dark"] [data-file-find-highlights] ::highlight(t3-file-find) {
+  color: var(--app-theme-search-match-foreground, oklch(0.970151 0 0));
+  background-color: var(--app-theme-search-match-background, oklch(0.55 0.1 85));
+}
+
+[data-file-find-highlights]::highlight(t3-file-find-active),
+[data-file-find-highlights] ::highlight(t3-file-find-active) {
+  color: var(--app-theme-search-match-active-foreground, oklch(0.216164 0.028283 77.423));
+  background-color: var(
+    --app-theme-search-match-active-background,
+    oklch(0.774202 0.151946 74.331)
+  );
+}
+
 .chat-markdown hr {
   border-top: 1px solid var(--border);
   margin-block: 0.5em;

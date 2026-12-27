@@ -1,16 +1,8 @@
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
-import type { Token, Tokens } from "marked";
+import type { Token } from "marked";
 
-import { createMarkdownLexer } from "./markdownTokens";
-
-/** The task items of one block, in reading order. */
-export function blockTasks(token: Token): Tokens.ListItem[] {
-  const held = token as { tokens?: Token[]; items?: Tokens.ListItem[] };
-  return [
-    ...(held.items ?? []).flatMap((item) => [...(item.task ? [item] : []), ...blockTasks(item)]),
-    ...(held.tokens ?? []).flatMap(blockTasks),
-  ];
-}
+import { lexMarkdownFile } from "./markdownFootnotes";
+import { blockTasks } from "./markdownTokens";
 
 /** A task, by its block's place in the file and its own place among that block's tasks. */
 export interface IMarkdownTaskRef {
@@ -32,10 +24,10 @@ export function withMarkdownTaskChecked(
   checked: boolean,
   mask: (text: string) => string,
 ): string | null {
-  const lex = createMarkdownLexer(false);
-  const states = (source: string) =>
-    lex(mask(source)).Blocks.map((block) => blockTasks(block).map((item) => item.checked === true));
-  const before = states(text);
+  const blocks = lexMarkdownFile(mask(text));
+  const states = (held: Token[]) =>
+    held.map((block) => blockTasks(block).map((item) => item.checked === true));
+  const before = states(blocks);
   if (before[task.Block]?.[task.Task] !== !checked) return null;
   const wanted = JSON.stringify(
     before.map((block, blockIndex) =>
@@ -44,10 +36,13 @@ export function withMarkdownTaskChecked(
       ),
     ),
   );
-  const earlierTasks = before.slice(0, task.Block).flat().length + task.Task;
+  // Notes are shown last, wherever the file has them.
+  const inNotes = blocks[task.Block]?.type === "footnotes";
+  const earlierTasks = inNotes ? 0 : before.slice(0, task.Block).flat().length + task.Task;
   for (const marker of [...text.matchAll(MARKER)].slice(earlierTasks)) {
     const next = setMarkdownTaskChecked(text, marker.index, checked);
-    if (next !== text && JSON.stringify(states(next)) === wanted) return next;
+    if (next !== text && JSON.stringify(states(lexMarkdownFile(mask(next)))) === wanted)
+      return next;
   }
   return null;
 }
