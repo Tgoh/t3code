@@ -159,8 +159,9 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 - At 390px wide, the diff toolbar's scope select is cut to "C.." and the "+N -N" count overlaps the refresh icon.
 - Command palette: no "Open settings" or "Project settings" actions.
 - Sidebar: the active list uses stock's order key, but stock's inbox places a few threads differently (`ask me` here), and there's no working shelf.
-- Sidebar: a row under the pointer has no Snooze button, which stock shows beside Settle; it's in the row's menu. Search results take no sweep.
-- Sidebar, multi-select: Ctrl or Cmd-click and Shift-click select rows, and the bulk menu acts on them. A mouse or pen drags one row, or all the selected ones, onto a message box, but not onto another project's folder to move a thread there, and not out of the palette.
+- Sidebar: a row under the pointer has no Snooze button, which stock shows beside Settle; it's in the row's menu, where stock lists Pin first and ours lists it after Settle. Search results take no sweep, and only the open thread's has a Settle button outside its menu.
+- Sidebar, undo notice: several undos run one after another, where stock sends them together.
+- Sidebar, multi-select: Ctrl or Cmd-click and Shift-click select rows, and the bulk menu acts on them. A mouse or pen drags one row, or all the selected ones, onto a message box, but not onto another project's folder to move a thread there, and not out of the palette. The links go at the end of the text as raw markdown, where stock draws chips and puts them at the cursor in a question's answer. From search results the drag shows only once the pointer leaves the list.
 - Custom snooze: the date is the browser's date input, not stock's calendar popover, and the amount is a plain number field, as it is in Settings, Threads, Snooze options.
 - Sidebar, older settled threads: the shelf opens on 25 rows, where stock opens on 10, and its button says "Show more" without the number. After a page fails, an older thread read some other way, such as by a search, stays out of the shelf until a retry reaches it, where stock lists it.
 - Sidebar: grouped by project, pinned threads lead their own folder, in pin order, where stock lists them in one Pinned section above the folders, so a closed folder hides its pins. Dragging reorders pins only within their folder.
