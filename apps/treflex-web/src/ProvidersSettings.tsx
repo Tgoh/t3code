@@ -7,9 +7,10 @@ import {
   type ManagedPolicySummary,
   sessionGrantsScope,
 } from "@t3tools/contracts";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, lazy, Loading, Show } from "solid-js";
 import { useDispatch, useEntity, useInFlight, useProvider, useSelect } from "treflex-solid";
 
+import { canAddProviders } from "./addProvider";
 import {
   backgroundActivity,
   presetInterval,
@@ -19,7 +20,7 @@ import {
 import { IntervalField } from "./BackgroundActivitySettings";
 import { hasProviderIcon, ProviderIcon } from "./brand";
 import Environment from "./Environment";
-import { Info } from "./icons";
+import { Info, Plus } from "./icons";
 import { minute } from "./Infrastructure/clock";
 import type { IWireServerConfig, IWireSettingsPatch } from "./Infrastructure/settings";
 import { useInstanceEdits } from "./instanceEdits";
@@ -40,8 +41,12 @@ import { PROVIDER_HEALTH_ID, SETTINGS_SECTIONS } from "./settingsPages";
 import { ResetButton, SettingRows, SettingsRowFrame, SettingsSection } from "./SettingsView";
 import { clockNow, relativeTimeAgo } from "./timestamps";
 import { Button } from "./ui/Button";
+import { Caught } from "./ui/Caught";
+import { Presence } from "./ui/Presence";
 import { RefreshIcon } from "./ui/RefreshIcon";
 import { Switch } from "./ui/Switch";
+
+const AddProviderDialog = lazy(() => import("./AddProviderDialog"));
 
 const VERSION = "shrink-0 font-mono text-[11px] font-normal text-muted-foreground";
 
@@ -98,9 +103,10 @@ function InstanceIcon(props: { row: IProviderRow; config: IWireServerConfig }) {
 
 function Providers(props: { config: IWireServerConfig }) {
   const environmentState = useEntity(useProvider(Environment));
-  const edit = useInstanceEdits();
+  const { edit, remove } = useInstanceEdits();
   const rows = createMemo(() => providerRows(props.config));
   const [selected, setSelected] = createSignal<string | null>(null);
+  const [adding, setAdding] = createSignal(false);
   const current = () => rows().find((row) => row.InstanceId === selected()) ?? rows()[0];
   const grants = (scope: Parameters<typeof sessionGrantsScope>[1]) =>
     sessionGrantsScope(environmentState().Session, scope);
@@ -154,6 +160,18 @@ function Providers(props: { config: IWireServerConfig }) {
               />
             )}
           </For>
+          <Show when={canManage() && canAddProviders(policy())}>
+            <li>
+              <button
+                type="button"
+                class="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent p-2 text-left text-[14px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                onClick={() => setAdding(true)}
+              >
+                <Plus class="size-4 shrink-0" aria-hidden="true" />
+                Add provider
+              </button>
+            </li>
+          </Show>
         </ul>
         <Show when={current()?.InstanceId} keyed>
           {(_instanceId) => (
@@ -165,10 +183,31 @@ function Providers(props: { config: IWireServerConfig }) {
               canManage={canManage()}
               canPrefer={canPrefer()}
               onEdit={edit}
+              onRemove={(removal) => remove(current()!.InstanceId, removal)}
             />
           )}
         </Show>
       </div>
+      <Presence when={adding()}>
+        {() => (
+          <Caught
+            fallback={
+              <p role="alert" class="mx-0 mt-3 mb-0 px-4 text-[13px] text-destructive">
+                Couldn't load the Add provider dialog. Reload to try again.
+              </p>
+            }
+          >
+            <Loading fallback={null}>
+              <AddProviderDialog
+                config={props.config}
+                environmentLabel={environmentState().Label || "this environment"}
+                onAdded={setSelected}
+                onClose={() => setAdding(false)}
+              />
+            </Loading>
+          </Caught>
+        )}
+      </Presence>
     </SettingsSection>
   );
 }

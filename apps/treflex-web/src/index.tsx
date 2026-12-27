@@ -12,6 +12,7 @@ import { App } from "./App";
 import { installDevHook } from "./devHook";
 import { openExternalLinksInSafari } from "./externalLinks";
 import { accessImplementations, accessList, connectLink } from "./Infrastructure/accessImpl";
+import { acpRegistryImplementations } from "./Infrastructure/acpRegistryImpl";
 import { addressHistory, addressImpl, writeAddressImpl } from "./Infrastructure/address";
 import { chooseNotificationModeImpl, threadNotifier } from "./Infrastructure/notifications";
 import {
@@ -277,6 +278,9 @@ runtime.registerResourceType("deviceState", deviceState);
 runtime.registerImplementation(saveSecretSettingsImpl);
 runtime.registerImplementation(saveProviderInstanceImpl);
 runtime.registerImplementation(checkProvidersImpl);
+for (const registryImpl of acpRegistryImplementations) {
+  runtime.registerImplementation(registryImpl);
+}
 runtime.registerResourceType("composerFiles", composerFiles);
 runtime.registerResourceType("vcsStatus", vcsStatus);
 runtime.registerResourceType("gitProgress", gitProgress);
