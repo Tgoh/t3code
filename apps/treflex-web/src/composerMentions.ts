@@ -68,13 +68,17 @@ export function droppedThreadsText(
   return `${leadingBoundary(text, text.length)}${links.join(" ")} `;
 }
 
+/** The environment's threads as `mentionItems` searches them. */
+export const mentionThreads = (threads: readonly IWireThreadShell[], environmentId: string) =>
+  threads.map((thread) => searchShell(thread, environmentId) as ComposerThreadCandidate);
+
 /**
  * The threads, models and projects the `@` menu lists ahead of files. A bare `@` lists none. Follows
  * their items in apps/web/src/components/chat/useComposerMenuItems.ts, but a pick inserts a plain
  * thread link where stock's inserts a reference to a context record.
  */
 export function mentionItems(input: {
-  threads: readonly IWireThreadShell[];
+  threads: readonly ComposerThreadCandidate[];
   projects: readonly IWireProject[];
   providers: IWireServerConfig["providers"];
   /** The models the picker shows, by provider. */
@@ -88,9 +92,7 @@ export function mentionItems(input: {
   if (input.query.trim() === "") return [];
   const environmentId = input.environmentId as EnvironmentId;
   const threads = matchComposerThreadItems({
-    shells: input.threads.map(
-      (thread) => searchShell(thread, environmentId) as ComposerThreadCandidate,
-    ),
+    shells: input.threads,
     environmentId,
     linkedEnvironments: new Map(),
     excludeThreadId: input.threadId as ThreadId,

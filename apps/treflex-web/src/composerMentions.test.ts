@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { droppedThreadsText, mentionItems } from "./composerMentions";
+import { droppedThreadsText, mentionItems, mentionThreads } from "./composerMentions";
 import type { IWireServerConfig } from "./Infrastructure/settings";
 import type { IWireProject, IWireThreadShell } from "./Infrastructure/wire";
 
@@ -49,7 +49,7 @@ const listed = (
   providers: IWireServerConfig["providers"] = [],
 ) =>
   mentionItems({
-    threads,
+    threads: mentionThreads(threads, "env-1"),
     projects,
     providers,
     offered: OFFERED,
