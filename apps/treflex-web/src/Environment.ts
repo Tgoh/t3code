@@ -91,6 +91,7 @@ import { fillSettled, followDevice, setPreferences, sidebarStops } from "./Prefe
 import type { IShelves } from "./sidebarLayout";
 import type { IAccessPage } from "./AccessPage";
 import { type IArchivePage, loadArchived } from "./ArchivePage";
+import type { IDevicesPage } from "./DevicesPage";
 import type { IDiagnosticsPage } from "./DiagnosticsPage";
 import type { ILicensesPage } from "./LicensesPage";
 import type { IMaintenancePage } from "./MaintenancePage";
@@ -258,6 +259,7 @@ export interface IEnvironment extends Entity<IEnvironment> {
     DiagnosticsPage: IDiagnosticsPage | null;
     ScheduledTasksPage: IScheduledTasksPage | null;
     AccessPage: IAccessPage | null;
+    DevicesPage: IDevicesPage | null;
     Drafts: IDrafts;
     /** Messages set aside on this device, newest first. */
     Stash: IStashEntry[];
@@ -312,6 +314,7 @@ export function* newEnvironment(
     DiagnosticsPage: null,
     ScheduledTasksPage: null,
     AccessPage: null,
+    DevicesPage: null,
     Drafts: getDefaultDrafts(),
     Stash: [],
     ThreadUndo: getDefaultThreadUndo(),
