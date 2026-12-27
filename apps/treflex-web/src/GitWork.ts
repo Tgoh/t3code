@@ -7,6 +7,7 @@ import {
   answer,
   askKind,
   type AskOf,
+  attempt,
   generateGuid,
   type ActionGenerator,
   type AskId,
@@ -22,8 +23,8 @@ import {
 import { createProvider } from "treflex-solid";
 
 import { type ICheckout, type IThreadPart, checkout as threadCheckout } from "./checkout";
-import { serverError } from "./Infrastructure/serverError";
-import { threadCommandEffect, withCommandId } from "./Infrastructure/commandEffects";
+import { ServerError } from "./Infrastructure/serverError";
+import { sendThreadCommand } from "./Infrastructure/commandEffects";
 import { toast } from "./Infrastructure/toasts";
 import {
   gitActionEffect,
@@ -103,14 +104,10 @@ export function* sendThreadBranch(
   branch: string,
 ): OpenGenerator {
   yield* open(
-    withCommandId((commandId) =>
-      threadCommandEffect({
-        EnvironmentId: checkout.EnvironmentId,
-        ThreadId: checkout.ThreadId,
-        CommandId: commandId,
-        Command: { Kind: "branch", Branch: branch },
-      }),
-    ),
+    sendThreadCommand(checkout.EnvironmentId, checkout.ThreadId, {
+      Kind: "branch",
+      Branch: branch,
+    }),
   );
 }
 
@@ -151,19 +148,21 @@ export const openEditor = action(function* openEditor(
     });
     return;
   }
-  try {
-    yield* open(
+  const [failure] = yield* attempt(
+    open(
       openWithEditorEffect({
         EnvironmentId: checkout.EnvironmentId,
         Cwd: checkout.Cwd,
         Editor: editor,
       }),
-    );
-  } catch (error) {
+    ),
+    ServerError,
+  );
+  if (failure) {
     yield* toast({
       Kind: "error",
       Title: "Unable to open editor",
-      Description: serverError(error).message,
+      Description: failure.message,
       Thread: { EnvironmentId: draft.EnvironmentId, ThreadId: draft.ThreadId },
     });
   }
@@ -212,9 +211,8 @@ function* run(
   if (checkout === null) return null;
   yield* dismissNotice(draft);
   const actionId = yield* generateGuid();
-  let outcome: IGitActionResult;
-  try {
-    outcome = yield* open(
+  const [failure, outcome] = yield* attempt(
+    open(
       gitActionEffect({
         EnvironmentId: checkout.EnvironmentId,
         Cwd: checkout.Cwd,
@@ -226,9 +224,11 @@ function* run(
         FilePaths: request.FilePaths,
         ThreadId: checkout.ThreadId,
       }),
-    );
-  } catch (error) {
-    yield* failed(draft, "Action failed", serverError(error).message);
+    ),
+    ServerError,
+  );
+  if (failure) {
+    yield* failed(draft, "Action failed", failure.message);
     return null;
   }
   if ("Failed" in outcome) {
@@ -236,11 +236,8 @@ function* run(
     return outcome;
   }
   if (outcome.Branch !== null) {
-    try {
-      yield* sendThreadBranch(checkout, outcome.Branch);
-    } catch (error) {
-      yield* failed(draft, "Failed to switch ref.", serverError(error).message);
-    }
+    const [unsent] = yield* attempt(sendThreadBranch(checkout, outcome.Branch), ServerError);
+    if (unsent) yield* failed(draft, "Failed to switch ref.", unsent.message);
   }
   yield* showNotice(draft, {
     Title: outcome.PrCreated ? "Created PR" : outcome.Title,
@@ -343,20 +340,21 @@ export const pull = action(
     const checkout = yield* select(threadCheckout, draft);
     if (checkout === null) return;
     yield* dismissNotice(draft);
-    try {
-      const result = yield* open(
-        pullEffect({ EnvironmentId: checkout.EnvironmentId, Cwd: checkout.Cwd }),
-      );
-      yield* showNotice(draft, {
-        Title: result.Pulled ? "Pulled" : "Already up to date",
-        Description: result.Pulled
-          ? `Updated ${result.RefName} from ${result.Upstream ?? "upstream"}`
-          : `${result.RefName} is already synchronized.`,
-        Url: null,
-      });
-    } catch (error) {
-      yield* failed(draft, "Pull failed", serverError(error).message);
+    const [failure, result] = yield* attempt(
+      open(pullEffect({ EnvironmentId: checkout.EnvironmentId, Cwd: checkout.Cwd })),
+      ServerError,
+    );
+    if (failure) {
+      yield* failed(draft, "Pull failed", failure.message);
+      return;
     }
+    yield* showNotice(draft, {
+      Title: result.Pulled ? "Pulled" : "Already up to date",
+      Description: result.Pulled
+        ? `Updated ${result.RefName} from ${result.Upstream ?? "upstream"}`
+        : `${result.RefName} is already synchronized.`,
+      Url: null,
+    });
   },
   { whileRunning: "ignore" },
 );

@@ -1,12 +1,12 @@
 import type { VcsStatusResult } from "@t3tools/contracts";
 import { sanitizeNewRefName } from "@t3tools/shared/git";
-import { type Entity, type OpenGenerator, open, openResource, action } from "treflex";
+import { attempt, type Entity, type OpenGenerator, open, openResource, action } from "treflex";
 import { createProvider, useProvider, useDispatch, useEntity } from "treflex-solid";
 import { onSettled } from "solid-js";
 
 import type { IThreadPart } from "./checkout";
-import { serverError } from "./Infrastructure/serverError";
-import { toast } from "./Infrastructure/toasts";
+import { ServerError } from "./Infrastructure/serverError";
+import { toast, toastFailure } from "./Infrastructure/toasts";
 import { sendThreadBranch } from "./GitWork";
 import {
   type IBranchRef,
@@ -86,12 +86,11 @@ export const openStatus = action(function* openStatus(draft: IThreadDetails): Op
 });
 
 function* readStatus(draft: IThreadDetails): OpenGenerator {
-  try {
-    yield* open(refreshVcsStatusEffect({ EnvironmentId: draft.EnvironmentId, Cwd: draft.Cwd }));
-  } catch (error) {
-    // The status stream reports its own failure.
-    serverError(error);
-  }
+  // The status stream reports its own failure.
+  void (yield* attempt(
+    open(refreshVcsStatusEffect({ EnvironmentId: draft.EnvironmentId, Cwd: draft.Cwd })),
+    ServerError,
+  ));
 }
 
 /** Terminal edits and commits made outside a turn publish no status, so a refresh asks for one. */
@@ -120,12 +119,9 @@ export const loadBranches = action(
   ): OpenGenerator {
     draft.Error = null;
     const request = { EnvironmentId: checkout.EnvironmentId, Cwd: checkout.Cwd, Query: query };
-    try {
-      draft.Branches = yield* open(listBranchesEffect(request));
-    } catch (error) {
-      draft.Branches = [];
-      draft.Error = serverError(error).message;
-    }
+    const [failure, branches] = yield* attempt(open(listBranchesEffect(request)), ServerError);
+    draft.Branches = failure ? [] : branches;
+    if (failure) draft.Error = failure.message;
   },
   { whileRunning: "restart" },
 );
@@ -154,24 +150,14 @@ function* switchTo(draft: IThreadDetails, refName: string, create: boolean): Ope
     RefName: refName,
     Create: create,
   };
-  const failed = (error: unknown) =>
-    toast({
-      Kind: "error",
-      Title: create ? "Failed to create and switch ref." : "Failed to switch ref.",
-      Description: serverError(error).message,
-    });
-  let switched: string | null = null;
-  try {
-    switched = yield* open(switchBranchEffect(request));
-  } catch (error) {
-    yield* failed(error);
+  const failed = create ? "Failed to create and switch ref." : "Failed to switch ref.";
+  const [failure, switched] = yield* attempt(open(switchBranchEffect(request)), ServerError);
+  if (failure) {
+    yield* toastFailure(failed, failure);
     return;
   }
-  try {
-    yield* sendThreadBranch(draft, switched ?? refName);
-  } catch (error) {
-    yield* failed(error);
-  }
+  const [unsent] = yield* attempt(sendThreadBranch(draft, switched ?? refName), ServerError);
+  if (unsent) yield* toastFailure(failed, unsent);
   yield* readStatus(draft);
 }
 
