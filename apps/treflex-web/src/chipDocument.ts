@@ -3,6 +3,7 @@ import {
   type IsKnownModel,
   type SkillMeta,
 } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
+import { fileDisplayName } from "@t3tools/shared/path";
 import {
   formatThreadLink,
   parseThreadLinkHref,
@@ -86,6 +87,21 @@ export function chipParagraphs(text: string, lookup: IChipLookup, literalLength 
     }
     return { type: "paragraph", ...(content.length > 0 ? { content } : {}) };
   });
+}
+
+/** `text` on one line, with each file and thread link as its name. */
+export function namedText(text: string): string {
+  return chipParagraphs(text, { Skill: () => null, IsKnownModel: () => false })
+    .map((paragraph) =>
+      (paragraph.content ?? [])
+        .map((node) => {
+          if (node.type === "composer-mention") return fileDisplayName(String(node.attrs?.path));
+          return node.text ?? String(node.attrs?.label ?? "");
+        })
+        .join(""),
+    )
+    .join(" ")
+    .trim();
 }
 
 // Follows threadLinkContextReferences in packages/shared/src/composerContextReferences.ts, but a

@@ -1,9 +1,7 @@
 import type { ServerProviderSkill } from "@t3tools/contracts";
-import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { fileDisplayName } from "@t3tools/shared/path";
-import { createMemo, onSettled, Show, untrack } from "solid-js";
-import { action, type ActionGenerator, attempt, type Entity } from "treflex";
-import { createProvider, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
+import { createMemo, Show } from "solid-js";
+import { useEntity, useProvider, useSelect } from "treflex-solid";
 
 import { modelKey } from "./chipDocument";
 import type { IComposerChips } from "./ComposerEditor";
@@ -15,46 +13,15 @@ import {
   useOpenInPanel,
 } from "./ContextChip";
 import Environment from "./Environment";
-import { Folder } from "./icons";
-import { fileKindsEffect } from "./Infrastructure/commandEffects";
-import { ServerError } from "./Infrastructure/serverError";
-import { FileIcon, ThreadChip, useThreadTitle } from "./Markdown";
-import { terminalMetadataPath } from "./terminalLinks";
+import { ThreadChip, useThreadTitle } from "./Markdown";
+import { PathIcon } from "./PathIcon";
 import ThreadSession, { fileSearchRoot } from "./ThreadSession";
 import { threadLinkTarget } from "./userMessage";
 
-interface IPathKind extends Entity<IPathKind> {
-  Folder: boolean;
-}
-
-const PathKind = createProvider<IPathKind>("PathKind", { component: true });
-
-const findPathKind = action(function* findPathKind(
-  draft: IPathKind,
-  environmentId: string,
-  path: string,
-): ActionGenerator {
-  const [failure, kinds] = yield* attempt(
-    fileKindsEffect({ EnvironmentId: environmentId, Paths: [path] }),
-    ServerError,
-  );
-  if (!failure) draft.Folder = kinds[0] === "directory";
-});
-
 // Follows ComposerMentionNodeView in apps/web/src/components/ComposerPromptEditorTiptap.tsx.
 function FileChip(props: { path: string }) {
-  const environmentState = useEntity(useProvider(Environment));
   const root = useSelect(fileSearchRoot, useProvider(ThreadSession));
-  const kind = useProvider(PathKind, () => ({ Folder: false }));
-  const kindState = useEntity(kind);
-  const dispatch = useDispatch();
   const openInPanel = useOpenInPanel();
-  onSettled(() => {
-    const target = untrack(() => resolvePathLinkTarget(props.path, root() ?? ""));
-    const path = terminalMetadataPath(target);
-    if (path !== null)
-      void dispatch(findPathKind, kind, untrack(environmentState).EnvironmentId, path);
-  });
   return (
     <button
       type="button"
@@ -65,9 +32,7 @@ function FileChip(props: { path: string }) {
       data-tip-variant="code"
       onClick={() => openInPanel(props.path, null)}
     >
-      <Show when={kindState().Folder} fallback={<FileIcon path={props.path} class="" />}>
-        <Folder class="text-icon-muted" />
-      </Show>
+      <PathIcon path={props.path} cwd={root() ?? undefined} class="" />
       <span class={CONTEXT_CHIP_LABEL}>{fileDisplayName(props.path)}</span>
     </button>
   );
