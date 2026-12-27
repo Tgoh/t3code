@@ -204,6 +204,13 @@ const EnvironmentViewBody = () => {
       document.documentElement.dataset.chatWidth = chatWidth;
     },
   );
+  // styles.css sets the diff colors from this attribute.
+  createEffect(
+    () => environmentState().Local.ClientSettings?.diffColorScheme ?? "red-green",
+    (scheme) => {
+      document.documentElement.dataset.diffColorScheme = scheme;
+    },
+  );
   const keybindings = () => environmentKeybindings();
   const platform = navigator.platform;
   const dispatch = useDispatch();

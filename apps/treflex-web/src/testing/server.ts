@@ -131,6 +131,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/draftMemory")
   | typeof import("../Infrastructure/environmentInfo")
   | typeof import("../Infrastructure/fileTreeMemory")
+  | typeof import("../Infrastructure/licenses")
   | typeof import("../Infrastructure/modelMemory")
   | typeof import("../Infrastructure/notifications")
   | typeof import("../Infrastructure/preferences")
@@ -276,6 +277,7 @@ export async function connect({
     rememberedFolders: () => [],
     rememberFolders: () => {},
     archivedShell: () => ({ projects: [], threads: [] }),
+    licenseNotices: () => [],
     storedSideChatFork: (effect) => copy(sideChatForks.get(effect.ThreadId) ?? null),
     storedStash: () => [],
     storeSideChatFork: (effect) => {

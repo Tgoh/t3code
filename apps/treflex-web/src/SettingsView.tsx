@@ -36,6 +36,7 @@ import type { IWireProject } from "./Infrastructure/wire";
 import { keybindingGroups } from "./keybindingRows";
 import { formatShortcutKeyParts } from "./keybindings";
 import { LabsNotice } from "./LabsNotice";
+import { LicensesSettings } from "./LicensesSettings";
 import { arrowStep, stepHighlight } from "./listNavigation";
 import type { IInstanceBadge } from "./modelOptions";
 import { RemoveProjectDialog } from "./ProjectFolder";
@@ -79,6 +80,7 @@ import {
   rowReset,
   searchSettings,
   SETTINGS_SECTIONS,
+  settingsNavId,
   settingsPageOf,
   settingsSearchItems,
   shownRows,
@@ -178,7 +180,7 @@ export function SettingsView(props: { page: string }) {
         </Button>
       </PageHeader>
       <div class="flex min-h-0 flex-1">
-        <SettingsNav page={page()} />
+        <SettingsNav page={settingsNavId(page())} />
         <div class="min-w-0 flex-1 overflow-y-auto">
           <div class="mx-auto flex max-w-4xl flex-col gap-8 px-6 pt-6 pb-12">
             <SolidSwitch>
@@ -195,6 +197,9 @@ export function SettingsView(props: { page: string }) {
               </Match>
               <Match when={page() === "chat"}>
                 <Sections sections={SETTINGS_SECTIONS.chat} />
+              </Match>
+              <Match when={page() === "diffs"}>
+                <Sections sections={SETTINGS_SECTIONS.diffs} />
               </Match>
               <Match when={page() === "threads"}>
                 <Sections sections={SETTINGS_SECTIONS.threads.slice(0, SNOOZE_SECTION_INDEX)} />
@@ -228,6 +233,9 @@ export function SettingsView(props: { page: string }) {
               </Match>
               <Match when={environmentState().Local.SourceControlPage} keyed>
                 {(sourceControl) => <SourceControlSettings state={sourceControl} />}
+              </Match>
+              <Match when={environmentState().Local.LicensesPage} keyed>
+                {(licenses) => <LicensesSettings state={licenses} />}
               </Match>
               <Match when={page() === "about"}>
                 <AboutPage />
@@ -405,7 +413,7 @@ function SettingsNav(props: { page: string }) {
 }
 
 const section = "flex flex-col gap-2.5";
-const sectionHead = "flex min-h-7 items-center justify-between px-4";
+const sectionHead = "flex min-h-7 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4";
 const sectionTitle = "m-0 text-[16px] font-semibold";
 
 export function SettingsSection(props: {
@@ -613,13 +621,21 @@ function SettingRow(props: { row: ISettingRow; held: ISettingsHeld }) {
             onCheckedChange={write}
           />
         );
-      case "select":
+      case "select": {
+        const chosen = () => control.Options.find((option) => option.Value === current());
         return (
           <Select value={current()} disabled={requesting()} onValueChange={write}>
             <SelectTrigger size="sm" class={rowSelect} aria-label={props.row.Title}>
-              <SelectValue>
-                {control.Options.find((option) => option.Value === current())?.Label ?? current()}
-              </SelectValue>
+              <Show when={chosen()?.Dots}>
+                {(dots) => (
+                  <span aria-hidden="true" class="flex shrink-0 gap-1">
+                    <For each={dots()}>
+                      {(color) => <span class={`size-2 rounded-full ${color}`} />}
+                    </For>
+                  </span>
+                )}
+              </Show>
+              <SelectValue>{chosen()?.Chosen ?? chosen()?.Label ?? current()}</SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
               <For each={control.Options}>
@@ -635,6 +651,7 @@ function SettingRow(props: { row: ISettingRow; held: ISettingsHeld }) {
             </SelectPopup>
           </Select>
         );
+      }
       case "number":
         return (
           <Input
@@ -1720,6 +1737,7 @@ const ArchivedPage = (props: { state: IArchivePage }) => {
 
 function AboutPage() {
   const environment = useProvider(Environment);
+  const dispatch = useDispatch();
   const environmentState = useEntity(environment);
   const version = () => environmentState().Replica.Config?.environment.serverVersion ?? null;
   const [copied, setCopied] = createSignal(false);
@@ -1773,6 +1791,25 @@ function AboutPage() {
             >
               View policy
             </a>
+          }
+        />
+        <SettingsRowFrame
+          settingId="openSourceLicenses"
+          title="Open source licenses"
+          description="Notices for dependencies, assets, and optional tools used by T3 Code."
+          control={
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                void dispatch(openView, environment, {
+                  Kind: "settings",
+                  Page: "open-source-licenses",
+                })
+              }
+            >
+              View licenses
+            </Button>
           }
         />
       </SettingsSection>

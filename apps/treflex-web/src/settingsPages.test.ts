@@ -172,6 +172,19 @@ describe("settings rows", () => {
     ).toContain("idleCompaction");
   });
 
+  it("read and write the default diff file state as stock's collapsed flag", () => {
+    const state = row("diffFilesCollapsed");
+    expect(state.Read(held(undefined, clientSettings({ diffFilesCollapsed: false })))).toBe(
+      "expanded",
+    );
+    expect(state.Write("collapsed", held())).toEqual({
+      Store: "client",
+      Patch: { diffFilesCollapsed: true },
+    });
+    for (const { Id } of SETTINGS_SECTIONS.diffs[0]!.Rows)
+      expect(rowReset(row(Id), held()), Id).toBeNull();
+  });
+
   it("map project grouping's switch to stock's modes", () => {
     const grouping = row("sidebarProjectGroupingMode");
     expect(

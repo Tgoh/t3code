@@ -103,6 +103,7 @@ import { storedSideChatForkImpl, storeSideChatForkImpl } from "./Infrastructure/
 import { keepSessionRenewed } from "./Infrastructure/sessionRenewal";
 import { keybindingsWarning } from "./Infrastructure/keybindingsWarning";
 import { pairFromUrl } from "./Infrastructure/pairing";
+import { licenseNoticesImpl } from "./Infrastructure/licenses";
 import { projectClones } from "./Infrastructure/projectClones";
 import { projectFavicons } from "./Infrastructure/projectFavicons";
 import { serverConfigStream } from "./Infrastructure/serverConfigStream";
@@ -251,6 +252,7 @@ runtime.registerResourceType("threadNotifier", threadNotifier);
 runtime.registerResourceType("keybindingsWarning", keybindingsWarning);
 runtime.registerImplementation(chooseNotificationModeImpl);
 runtime.registerImplementation(archivedShellImpl);
+runtime.registerImplementation(licenseNoticesImpl);
 runtime.registerImplementation(usageSummaryImpl);
 runtime.registerImplementation(heldUsageImpl);
 runtime.registerImplementation(holdUsageImpl);
