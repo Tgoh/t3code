@@ -86,7 +86,6 @@ import {
   type IWireMessageContext,
   type IWireModelSelection,
   type IWireRuntimeMode,
-  projectCommandEffect,
   queueCommandEffect,
   rewindEffect,
   startTurnEffect,
@@ -137,7 +136,6 @@ import { settlePendingKeysEffect } from "./Infrastructure/pendingKeys";
 import {
   type IReachedRepositories,
   reachedRepositoriesEffect,
-  runScriptEffect,
 } from "./Infrastructure/sourceControlEffects";
 import {
   storeDraftEffect,
@@ -270,9 +268,8 @@ import {
   type IServerTerminals,
   type ITerminal,
   type ITerminalShell,
-  openTerminal,
   restoreTerminal,
-  scriptTerminalId,
+  runInTerminal,
 } from "./Terminal";
 import {
   getDefaultThreadDetails,
@@ -309,6 +306,7 @@ declare module "treflex" {
     "Details/Pinned": { Open: boolean };
     "Diff/DefaultScope": { Scope: IDiffDefaultScope };
     "Diff/IgnoreWhitespace": { Ignore: boolean };
+    "Script/Run": { ProjectId: string; ScriptId: string };
     /** Work began, or ended, that waits on news only the thread's stream brings: `awaitsStream`. */
     "Stream/Awaited": { ThreadId: string };
     "Stream/WaitEnded": {};
@@ -4172,46 +4170,14 @@ export const runScript = action(function* runScript(
   const held = yield* select(checkout, draft);
   if (held === null) return;
   delete draft.ScriptError;
-  const request = {
-    EnvironmentId: held.EnvironmentId,
-    Cwd: held.Cwd,
-    ThreadId: held.ThreadId,
-    TerminalId: yield* scriptTerminalId(draft.Terminal),
-    WorktreePath: held.WorktreePath,
-    ProjectRoot: held.ProjectRoot,
-    Command: script.command,
-  };
-  const [failure] = yield* attempt(open(runScriptEffect(request)), ServerError);
-  if (failure) {
-    draft.ScriptError = failure.message;
-    return;
-  }
-  yield* handOff(openTerminal(draft.Terminal));
+  yield* publishToNearest(draft, "Script/Run", { ProjectId: held.ProjectId, ScriptId: script.id });
+  const refused = yield* runInTerminal(
+    draft.Terminal,
+    script.command,
+    script.stopOnSettle === true,
+  );
+  if (refused !== null) draft.ScriptError = refused;
 });
-
-/** Replaces the project's scripts, so an add or a removal sends the whole list. */
-export const saveScripts = action(
-  function* saveScripts(draft: IThreadSession, scripts: ProjectScript[]): OpenGenerator {
-    const held = yield* select(checkout, draft);
-    if (held === null) return;
-    delete draft.ScriptError;
-    const [failure] = yield* attempt(
-      open(
-        withCommandId((commandId) =>
-          projectCommandEffect({
-            EnvironmentId: held.EnvironmentId,
-            ProjectId: held.ProjectId,
-            CommandId: commandId,
-            Command: { Kind: "scripts", Scripts: scripts },
-          }),
-        ),
-      ),
-      ServerError,
-    );
-    if (failure) draft.ScriptError = failure.message;
-  },
-  { whileRunning: "ignore" },
-);
 
 export function* diffLoading(draft: IThreadSession): SelectorGenerator<boolean> {
   const panel = diffOf(draft.Panels.Right);

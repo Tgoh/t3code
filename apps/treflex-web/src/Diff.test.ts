@@ -1315,7 +1315,7 @@ describe("diffs", () => {
       kind: "snapshot",
       snapshot: {
         snapshotSequence: 1,
-        projects: [{ id: "project-1", title: "One", workspaceRoot: "/repo" }],
+        projects: [{ id: "project-1", title: "One", workspaceRoot: "/repo", scripts: [] }],
         threads: [],
       },
     } as unknown as IWireShellItem);

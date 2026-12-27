@@ -14,7 +14,10 @@ import {
   ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
-import { projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
+import {
+  projectScriptRuntimeEnv,
+  projectScriptTerminalInput,
+} from "@t3tools/shared/projectScripts";
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
 import { implementation } from "treflex";
@@ -514,6 +517,8 @@ export const runScriptImpl = implementation(runScriptEffect, async (input) => {
       ...ids,
       cwd: input.Cwd,
       worktreePath: input.WorktreePath,
+      ...(input.NewShell ? { cols: 120, rows: 30 } : {}),
+      stopOnSettle: input.StopOnSettle,
       env: projectScriptRuntimeEnv({
         project: { cwd: input.ProjectRoot },
         worktreePath: input.WorktreePath,
@@ -522,7 +527,7 @@ export const runScriptImpl = implementation(runScriptEffect, async (input) => {
   );
   await inEnvironment(
     input.EnvironmentId,
-    request(WS_METHODS.terminalWrite, { ...ids, data: `${input.Command}\r` }),
+    request(WS_METHODS.terminalWrite, { ...ids, data: projectScriptTerminalInput(input.Command) }),
   );
 });
 

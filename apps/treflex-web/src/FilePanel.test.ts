@@ -1,4 +1,4 @@
-import { AuthAdministrativeClientScopes } from "@t3tools/contracts";
+import { AuthAdministrativeClientScopes, T3_PROJECT_FILE_NAME } from "@t3tools/contracts";
 import { fireResource, settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -11,11 +11,15 @@ import { connect, ENV, type IEffectStubs } from "./testing/server";
 import { emptyProjection, event, run, snapshotOf, THREAD_ID } from "./testing/threadFixture";
 
 describe("the files preview", () => {
-  const withRepo = async (commands: IEffectStubs) => {
+  const withRepo = async ({ readProjectFile, ...commands }: IEffectStubs) => {
     const server = await connect({
       commands: {
         branchDiff: () => ({ Diff: "", HeadRef: null, BaseRef: null, Truncated: false }),
         listEntries: () => ({ Entries: [], Truncated: false }),
+        readProjectFile: (effect, action) =>
+          effect.Path === T3_PROJECT_FILE_NAME
+            ? { Kind: "error", Message: "not found" }
+            : readProjectFile!(effect, action),
         ...commands,
       },
     });
