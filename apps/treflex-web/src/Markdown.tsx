@@ -8,6 +8,8 @@ import {
   createSignal,
   createEffect,
   For,
+  lazy,
+  Loading,
   onSettled,
   Show,
   untrack,
@@ -51,7 +53,7 @@ import { CopyButton } from "./CopyButton";
 import { openInEditorLabel, revealLabel } from "./editors";
 import { RawHtml, TableCopyMenu, TableScroller } from "./TableCopy";
 import Environment from "./Environment";
-import { MessagesSquare, RotateCw, TriangleAlert, WrapText } from "./icons";
+import { Code, MessagesSquare, RotateCw, TriangleAlert, Workflow, WrapText } from "./icons";
 import { ImageDialog, MEDIA_DIALOG_FIT, MediaDialog } from "./ImageDialog";
 import type { IAssetUrl } from "./Infrastructure/commandEffects";
 import { useLinkedThread } from "./linkedThread";
@@ -75,7 +77,7 @@ import {
 import { assistantHtml, blockTokens, containsHtml, createMarkdownLexer } from "./markdownTokens";
 import OpenThread from "./OpenThread";
 import { EXTERNAL_LINK, sanitizeHtml, THREAD_LINK, THREAD_LINK_UNAVAILABLE } from "./sanitize";
-import ThreadSession, { codeWrapped, toggleCodeWrap } from "./ThreadSession";
+import ThreadSession, { codeWrapped, toggleCodeWrap, toggleDiagramSource } from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { Caught } from "./ui/Caught";
 import { MenuItem, MenuItemLabel, MenuPopup } from "./ui/Menu";
@@ -111,6 +113,9 @@ const IMAGE_BORDER = "border border-[color-mix(in_srgb,var(--border)_40%,transpa
 // The .chat-markdown prose rules style every pre, including the highlighter's markup in here.
 const CODE_BLOCK =
   "my-[0.65rem] overflow-hidden rounded-lg border border-[color-mix(in_srgb,var(--border)_70%,transparent)] bg-secondary text-start leading-snug [.chat-markdown>&:first-child]:mt-0 [.chat-markdown>&:last-child]:mb-0 [&_pre]:m-0 [&_pre]:rounded-none [&_pre]:border-0 [&_pre]:bg-transparent data-[wrap=true]:[&_pre]:whitespace-pre-wrap data-[wrap=true]:[&_pre]:wrap-anywhere";
+
+const DIAGRAM_BLOCK =
+  "my-[0.65rem] border border-transparent [.chat-markdown>&:first-child]:mt-0 [.chat-markdown>&:last-child]:mb-0";
 
 const decoder = document.createElement("textarea");
 ensureFileIconSprite();
@@ -1315,8 +1320,17 @@ function CodeTitle(props: { fence: IFence }) {
   );
 }
 
+const MermaidDiagram = lazy(() => import("./MermaidDiagram"));
+
+const PlainCode = (props: { text: string }) => (
+  <pre>
+    <code>{props.text}</code>
+  </pre>
+);
+
 // Follows MarkdownCodeBlock and SuspenseShikiCodeBlock in
-// apps/web/src/components/chat/MarkdownCodeBlock.tsx, highlighting only settled blocks.
+// apps/web/src/components/chat/MarkdownCodeBlock.tsx, and MarkdownMermaidCodeBlock.tsx beside it,
+// highlighting and drawing only settled blocks.
 function CodeToken(props: ITokenProps) {
   const environment = useProvider(Environment);
   const environmentWordWrap = useSelect(wordWrap, environment);
@@ -1339,9 +1353,23 @@ function CodeToken(props: ITokenProps) {
     else void dispatch(toggleCodeWrap, session, key, wrapped());
   };
   const wrapLabel = () => (wrapped() ? "Disable line wrap" : "Wrap lines");
+  const hasDiagram = createMemo(
+    () => fence().Language === "mermaid" && isSettled(code()) && code().text.trim() !== "",
+  );
+  const [unkeyedSource, setUnkeyedSource] = createSignal(false);
+  const sourceShown = () =>
+    key === null || sessionState === null
+      ? unkeyedSource()
+      : sessionState().DiagramSource[key] === true;
+  const toggleSource = () => {
+    if (key === null || session === null) setUnkeyedSource(!sourceShown());
+    else void dispatch(toggleDiagramSource, session, key);
+  };
+  const sourceLabel = () => (sourceShown() ? "Show diagram" : "Show code");
+  const diagram = createMemo(() => hasDiagram() && !sourceShown());
   const wanted = createMemo(
     () =>
-      isSettled(code()) && !isPlainLanguage(fence().Language)
+      isSettled(code()) && !diagram() && !isPlainLanguage(fence().Language)
         ? { Text: code().text, Language: fence().Language, Scheme: environmentColorScheme() }
         : null,
     {
@@ -1375,7 +1403,7 @@ function CodeToken(props: ITokenProps) {
   );
   return (
     <div
-      class={CODE_BLOCK}
+      class={diagram() ? DIAGRAM_BLOCK : CODE_BLOCK}
       dir="ltr"
       data-wrap={wrapped() ? "true" : "false"}
       data-language={fence().Language}
@@ -1383,32 +1411,55 @@ function CodeToken(props: ITokenProps) {
       data-tip-hoverable
     >
       <div class="flex items-center justify-between gap-2 pt-1.5 pr-1.5 pl-3 text-[color-mix(in_srgb,var(--foreground)_72%,transparent)] select-none">
-        <CodeTitle fence={fence()} />
+        <Show when={!diagram()} fallback={<span />}>
+          <CodeTitle fence={fence()} />
+        </Show>
         <span class="flex items-center gap-0.5" role="toolbar" aria-label="Code block actions">
-          <Button
-            variant={wrapped() ? "secondary" : "ghost-muted"}
-            size="icon-xs"
-            aria-pressed={wrapped() ? "true" : "false"}
-            aria-label={wrapLabel()}
-            data-tip={wrapLabel()}
-            onClick={toggleWrap}
-          >
-            <WrapText class="size-3" />
-          </Button>
+          <Show when={hasDiagram()}>
+            <Button
+              variant="ghost-muted"
+              size="icon-xs"
+              aria-label={sourceLabel()}
+              data-tip={sourceLabel()}
+              onClick={toggleSource}
+            >
+              <Show when={sourceShown()} fallback={<Code class="size-3" />}>
+                <Workflow class="size-3" />
+              </Show>
+            </Button>
+          </Show>
+          <Show when={!diagram()}>
+            <Button
+              variant={wrapped() ? "secondary" : "ghost-muted"}
+              size="icon-xs"
+              aria-pressed={wrapped() ? "true" : "false"}
+              aria-label={wrapLabel()}
+              data-tip={wrapLabel()}
+              onClick={toggleWrap}
+            >
+              <WrapText class="size-3" />
+            </Button>
+          </Show>
           <CopyButton size="icon-xs" text={code().text} label="Copy code" />
         </span>
       </div>
       <Show
-        when={html()}
+        when={diagram()}
         fallback={
-          <pre>
-            <code>{code().text}</code>
-          </pre>
+          <Show when={html()} fallback={<PlainCode text={code().text} />}>
+            {(markup) => (
+              <div class="[&_:is(pre,.shiki,.diffs)]:bg-transparent!" innerHTML={markup()} />
+            )}
+          </Show>
         }
       >
-        {(markup) => (
-          <div class="[&_:is(pre,.shiki,.diffs)]:bg-transparent!" innerHTML={markup()} />
-        )}
+        <Caught fallback={<PlainCode text={code().text} />}>
+          <Loading fallback={<PlainCode text={code().text} />}>
+            <div class="overflow-x-auto">
+              <MermaidDiagram source={code().text} loading={<PlainCode text={code().text} />} />
+            </div>
+          </Loading>
+        </Caught>
       </Show>
     </div>
   );
