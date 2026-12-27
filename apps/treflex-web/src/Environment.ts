@@ -107,6 +107,7 @@ import {
   withdrawOvertaken,
   withdrawUndo,
 } from "./ThreadUndo";
+import { startModels } from "./SeveralModels";
 import { followStash } from "./Stash";
 import type { IStashEntry } from "./Infrastructure/stashMemory";
 import type { IUsagePage } from "./UsagePage";
@@ -1649,6 +1650,9 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     if (draft.Local.SelectedThreadId !== ThreadId) return;
     yield* followLive(draft);
     yield* syncAddress(draft, false);
+  },
+  *"Thread/ModelsSent"(draft, launch) {
+    yield* handOff(startModels(draft, launch));
   },
 });
 

@@ -124,6 +124,7 @@ import {
 } from "./Infrastructure/modelMemory";
 import type { IAppearanceMode } from "./colorScheme";
 import {
+  anySupportedModes,
   compatibleRuntimeMode,
   dispatchSelection,
   type IInstanceBadge,
@@ -209,6 +210,7 @@ import {
 import { minute } from "./Infrastructure/clock";
 import { draftModel, projectRuntimeMode } from "./newThreadDefaults";
 import { linkPullRequest, readyWorkspace, settleWorkspace } from "./newThreadWorkspace";
+import { type IModelStart, sendToModels } from "./SeveralModels";
 import { delay } from "./Infrastructure/delay";
 import type { IWireServerConfig } from "./Infrastructure/settings";
 import type { IShell } from "./Shell";
@@ -352,6 +354,10 @@ export interface IThreadSession extends Entity<IThreadSession> {
   /** Only a model the person picked; a new thread's reseeding leaves it alone. */
   ModelSelection: IWireModelSelection | null;
   SeededModel: IWireModelSelection | null;
+  /** The models a new thread's next send starts, each in a thread of its own, once several are picked. */
+  SeveralModels?: IWireModelSelection[];
+  /** Starts the server hasn't confirmed, by what was asked of it. */
+  ModelStarts?: Record<string, IModelStart>;
   RuntimeMode: IWireRuntimeMode | null;
   /** The next send skips the compaction the composer offers. */
   KeepFullHistory: boolean;
@@ -647,10 +653,13 @@ function* defaultRuntimeMode(draft: IThreadSession): SelectorGenerator<IWireRunt
 }
 
 function* runtimeModeChoice(draft: IThreadSession) {
-  const provider = yield* effectiveProvider(draft);
+  const supported =
+    draft.SeveralModels === undefined
+      ? (yield* effectiveProvider(draft))?.SupportedRuntimeModes
+      : anySupportedModes(yield* offeredProviders(draft), draft.SeveralModels);
   const held =
     draft.RuntimeMode ?? (yield* threadRuntimeMode(draft)) ?? (yield* defaultRuntimeMode(draft));
-  return compatibleRuntimeMode(held, provider?.SupportedRuntimeModes);
+  return compatibleRuntimeMode(held, supported);
 }
 
 export function* effectiveRuntimeMode(draft: IThreadSession): SelectorGenerator<IWireRuntimeMode> {
@@ -865,6 +874,7 @@ export function* forgetPicks(draft: IThreadSession): ActionGenerator {
   const picked =
     draft.ModelSelection !== null || draft.RuntimeMode !== null || workspacePicked(draft);
   draft.Workspace = getDefaultDraftWorkspace();
+  delete draft.SeveralModels;
   if (!picked) return;
   draft.ModelSelection = null;
   draft.RuntimeMode = null;
@@ -1117,12 +1127,44 @@ export const stepEffort = action(
   { whileRunning: "restart" },
 );
 
-/** A model chosen from the list: re-picking keeps its options, another starts from remembered ones. */
+/** Makes this the one model the next send goes to. */
 export const chooseModel = action(function* chooseModel(
   draft: IThreadSession,
   instanceId: string,
   model: string,
 ): OpenGenerator {
+  delete draft.SeveralModels;
+  yield* pickModel(draft, instanceId, model);
+});
+
+// Follows toggleModel in apps/web/src/components/chat/ComposerFooterControls.tsx.
+/** Adds a model to those the next send starts, or takes it out. */
+export const toggleModel = action(function* toggleModel(
+  draft: IThreadSession,
+  instanceId: string,
+  model: string,
+): OpenGenerator {
+  const shown = yield* select(effectiveModel, draft);
+  const current: IWireModelSelection[] = JSON.parse(
+    JSON.stringify(draft.SeveralModels ?? (shown === null ? [] : [shown])),
+  );
+  const others = current.filter((held) => held.instanceId !== instanceId || held.model !== model);
+  const next =
+    others.length < current.length
+      ? others
+      : [...current, { instanceId, model } as IWireModelSelection];
+  yield* cancelHeldSend(draft);
+  if (next.length > 1) {
+    draft.SeveralModels = next;
+    return;
+  }
+  delete draft.SeveralModels;
+  const left = next[0] ?? shown;
+  if (left !== null) yield* pickModel(draft, left.instanceId, left.model);
+});
+
+/** Re-picking a model keeps its options; another starts from remembered ones. */
+function* pickModel(draft: IThreadSession, instanceId: string, model: string): OpenGenerator {
   const blocked = modelChangeBlock({
     ...(yield* select(modelSwitch, draft)),
     NextInstanceId: instanceId,
@@ -1151,7 +1193,7 @@ export const chooseModel = action(function* chooseModel(
     yield* select(threadModelSelection, draft),
   );
   yield* saveModelSelection(draft, selection);
-});
+}
 
 export const setRuntimeMode = action(function* setRuntimeMode(
   draft: IThreadSession,
@@ -1275,7 +1317,7 @@ function* turnIds(): ActionGenerator<ITurnIds> {
   return { CommandId: yield* generateGuid(), MessageId: yield* generateGuid() };
 }
 
-function* uploadFiles(
+export function* uploadFiles(
   files: ResourceHandle<"Composer/Files">,
   fileIds: string[],
 ): ActionGenerator<IWireAttachment[]> {
@@ -1306,7 +1348,10 @@ export function* approvalPlaceholder(draft: IThreadSession): SelectorGenerator<s
     : "Send a message to decline and redirect the agent";
 }
 
-const draftChanged = (draft: IThreadSession, sent: Pick<IHeldSend, "Text" | "FileIds">): boolean =>
+export const draftChanged = (
+  draft: IThreadSession,
+  sent: Pick<IHeldSend, "Text" | "FileIds">,
+): boolean =>
   trimMessageText(draft.Draft) !== sent.Text ||
   draft.Attachments.map((file) => file.Id).join() !== sent.FileIds.join();
 
@@ -1525,6 +1570,23 @@ export const send = action(
         return;
       }
       newWorktree = ready.NewWorktree;
+      if (draft.SeveralModels !== undefined) {
+        yield* sendToModels(draft, {
+          EnvironmentId: draft.EnvironmentId,
+          Text: text,
+          RuntimeMode: yield* select(effectiveRuntimeMode, draft),
+          InteractionMode: "default",
+          DispatchMode: "auto",
+          NewThread: {
+            ProjectId: projectId,
+            Title: text.slice(0, TITLE_LENGTH) || "New thread",
+            Branch: draft.Workspace?.Branch ?? null,
+            WorktreePath: null,
+            NewWorktree: newWorktree,
+          },
+        });
+        return;
+      }
     }
     const fresh = draft.FreshSession;
     const model = yield* select(effectiveModel, draft);

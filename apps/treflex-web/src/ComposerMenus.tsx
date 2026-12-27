@@ -80,7 +80,9 @@ import {
   setModelSelection,
   setRuntimeMode,
   toggleKeepFullHistory,
+  toggleModel,
 } from "./ThreadSession";
+import { chosenModels, chosenModelsLabel, offersSeveralModels } from "./SeveralModels";
 import { toggleModelFavorite } from "./Settings";
 import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
@@ -301,6 +303,9 @@ export function PermissionsChip(props: {
   );
 }
 
+const STACKED_ICON =
+  "flex size-4 items-center rounded-full bg-(--composer-surface) ring-2 ring-(--composer-surface)";
+
 /** Where the model picker puts focus: a new object moves it there again while the picker is open. */
 export interface IPickerTarget {
   readonly At: "models" | "effort" | "permissions";
@@ -322,7 +327,7 @@ export function ModelPicker(props: {
   // Kept while the picker plays its exit, when `props.target` is already null.
   const target = createMemo<IPickerTarget>((last) => props.target ?? last ?? { At: "models" });
   const tip = () =>
-    [name(), suffix()?.Detail, navigation.shortcut("modelPicker.toggle")]
+    [allNames(), suffix()?.Detail, navigation.shortcut("modelPicker.toggle")]
       .filter(Boolean)
       .join(" · ");
   const providers = () => environmentState().Replica.Providers;
@@ -339,7 +344,17 @@ export function ModelPicker(props: {
     return held === null || shown === null ? null : triggerSuffix(shown, held);
   });
   const [trigger, setTrigger] = createSignal<HTMLButtonElement>();
-  const name = () => sessionEffectiveModelName() ?? "No model";
+  const chosen = useSelect(chosenModels, session);
+  const name = () => {
+    const several = chosen();
+    return several === null
+      ? (sessionEffectiveModelName() ?? "No model")
+      : chosenModelsLabel(several);
+  };
+  const allNames = () =>
+    chosen()
+      ?.map((model) => model.Name)
+      .join(", ") ?? name();
   return (
     <>
       {/* model-trigger has no rule: Composer.tsx keeps it visible in the collapsed phone composer. */}
@@ -347,18 +362,42 @@ export function ModelPicker(props: {
         type="button"
         class={`model-trigger group/trigger ${COMPOSER_CONTROL}`}
         ref={setTrigger}
-        aria-label={`Model: ${name()}${suffix()?.Detail ? `, ${suffix()!.Detail}` : ""}`}
+        aria-label={`Model: ${allNames()}${suffix()?.Detail ? `, ${suffix()!.Detail}` : ""}`}
         aria-haspopup="dialog"
         aria-expanded={open() ? "true" : "false"}
         data-tip={tip()}
         onClick={() => props.onTarget(open() ? null : { At: "models" })}
       >
-        <ProviderIcon
-          driver={sessionEffectiveModelDriver()}
-          badge={environmentState().Replica.InstanceBadges[selection()?.instanceId ?? ""]}
-          surface="var(--composer-surface)"
-        />
-        <span class={LABEL}>{name()}</span>
+        <Show
+          when={chosen()}
+          fallback={
+            <ProviderIcon
+              driver={sessionEffectiveModelDriver()}
+              badge={environmentState().Replica.InstanceBadges[selection()?.instanceId ?? ""]}
+              surface="var(--composer-surface)"
+            />
+          }
+        >
+          {(several) => (
+            <span class="flex shrink-0 items-center -space-x-1" aria-hidden="true">
+              <For each={several().slice(0, 3)}>
+                {(model) => (
+                  <Show when={hasProviderIcon(model.Driver)}>
+                    <span class={STACKED_ICON}>
+                      <ProviderIcon driver={model.Driver} />
+                    </span>
+                  </Show>
+                )}
+              </For>
+              <Show when={several().length > 3}>
+                <span class={`${STACKED_ICON} relative z-30 justify-center text-[10px]`}>
+                  +{several().length - 3}
+                </span>
+              </Show>
+            </span>
+          )}
+        </Show>
+        <span class={`${LABEL} ${chosen() === null ? "" : "max-w-56"}`}>{name()}</span>
         <Show when={suffix()}>
           {(shown) => (
             <span class="-ml-0.5 inline-flex max-w-40 min-w-0 flex-none items-center gap-1.5 text-muted-foreground group-hover/trigger:text-foreground group-aria-expanded/trigger:text-foreground [&_svg]:size-3">
@@ -439,7 +478,7 @@ function ModelListRow(props: {
   favoriteStarOnHover: boolean;
   disabledReason: string | null;
   shortcut: string | null;
-  onChoose: () => void;
+  onChoose: (event: MouseEvent) => void;
   onToggleFavorite: () => void;
 }) {
   const favoriteLabel = () =>
@@ -570,8 +609,13 @@ function PickerContent(props: {
   };
   const blockOf = (instanceId: string) =>
     modelChangeBlock({ ...sessionModelSwitch(), NextInstanceId: instanceId });
-  const isSelected = (model: IPickerModel) =>
+  const offersSeveral = useSelect(offersSeveralModels, session);
+  const chosen = useSelect(chosenModels, session);
+  const isActive = (model: IPickerModel) =>
     selection()?.instanceId === model.InstanceId && selection()?.model === model.Slug;
+  const isSelected = (model: IPickerModel) =>
+    chosen()?.some((held) => held.InstanceId === model.InstanceId && held.Model === model.Slug) ??
+    isActive(model);
   const [search, setSearch] = createSignal<HTMLInputElement>();
   const [column, setColumn] = createSignal<HTMLDivElement>();
   const [rail, setRail] = createSignal<HTMLDivElement>();
@@ -592,8 +636,12 @@ function PickerContent(props: {
     row?.focus({ preventScroll: true });
     return row != null;
   };
-  const choose = (model: IPickerModel) => {
+  const choose = (model: IPickerModel, additive = false) => {
     if (blockOf(model.InstanceId) !== null) return;
+    if (additive && offersSeveral()) {
+      void dispatch(toggleModel, session, model.InstanceId, model.Slug);
+      return;
+    }
     void dispatch(chooseModel, session, model.InstanceId, model.Slug);
     requestAnimationFrame(() => {
       if (!focusEffort()) search()?.focus();
@@ -747,8 +795,15 @@ function PickerContent(props: {
                     event.currentTarget.selectionStart === query().length
                   ) {
                     const model = highlightedModel();
-                    if (model !== undefined && !isSelected(model)) choose(model);
+                    if (model !== undefined && !isActive(model)) choose(model);
                     else if (focusEffort()) event.preventDefault();
+                  } else if (event.key === "Enter" && event.shiftKey) {
+                    // The combobox answers Enter with a click, which carries no Shift.
+                    const model = highlightedModel();
+                    if (model === undefined) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    choose(model, true);
                   }
                 }}
               />
@@ -785,7 +840,7 @@ function PickerContent(props: {
                           favoriteStarOnHover={tab() === FAVORITES_TAB && !searching()}
                           disabledReason={blockOf(model.InstanceId)}
                           shortcut={jumpShortcut(model)}
-                          onChoose={() => choose(model)}
+                          onChoose={(event) => choose(model, event.shiftKey)}
                           onToggleFavorite={() =>
                             void dispatch(
                               toggleModelFavorite,

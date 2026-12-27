@@ -65,6 +65,26 @@ const busy = function* (session: IThreadSession): ActionGenerator<boolean> {
   return (yield* inFlight(send, session)) || (yield* inFlight(editFromHere, session));
 };
 
+export function* keepInStash(
+  draft: IEnvironment,
+  text: string,
+  files: Extract<IStashFiles, { Refused: null }>,
+): ActionGenerator<"kept" | "full" | "rejected"> {
+  const outcome = yield* addToStashEffect({
+    Entry: {
+      Id: yield* generateGuid(),
+      CreatedAt: new Date(yield* clockNowEffect()).toISOString(),
+      Text: text,
+      EnvironmentId: draft.EnvironmentId,
+      Files: files.Files,
+      Oversized: files.Oversized,
+      Unreadable: files.Unreadable,
+    },
+  });
+  if (outcome === "kept") yield* readStash(draft);
+  return outcome;
+}
+
 // Follows stashCurrentPrompt in apps/web/src/components/chat/useComposerStash.ts, except that the
 // images are ready before anything is written, so an entry is never half saved.
 /** Moves a thread's unsent message into the stash. */
@@ -84,17 +104,7 @@ export const stashDraft = action(
       return;
     }
     if (!/\S/.test(text) && ids.length === 0) return;
-    const outcome = yield* addToStashEffect({
-      Entry: {
-        Id: yield* generateGuid(),
-        CreatedAt: new Date(yield* clockNowEffect()).toISOString(),
-        Text: text,
-        EnvironmentId: draft.EnvironmentId,
-        Files: files.Files,
-        Oversized: files.Oversized,
-        Unreadable: files.Unreadable,
-      },
-    });
+    const outcome = yield* keepInStash(draft, text, files);
     if (outcome === "full") {
       yield* toast({
         Kind: "warning",
@@ -123,7 +133,6 @@ export const stashDraft = action(
     yield* held.forget(ids.filter((id) => !pictures.includes(id)));
     yield* storeDraft(session);
     yield* handOff(storeFiles(session));
-    yield* readStash(draft);
   },
   { whileRunning: "ignore" },
 );
