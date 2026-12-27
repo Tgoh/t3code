@@ -9,6 +9,7 @@ import {
   handoffOptionsEffect,
   type IHandoffOptions,
 } from "./Infrastructure/commandEffects";
+import { fillSecretCard } from "./Infrastructure/pendingKeys";
 import type { IWireTurnItem } from "./Infrastructure/wire";
 import { ItemRequestRow } from "./ItemRequestViews";
 import { featureTree } from "./testing/featureTree";
@@ -96,6 +97,24 @@ describe("a secret request", () => {
     expect(saveButton(host).disabled).toBe(true);
     type(key!, "sk-1");
     expect(saveButton(host).disabled).toBe(false);
+  });
+
+  it("takes a key pasted into the message box in its first empty secret field", () => {
+    const host = show(
+      secret({
+        fields: [
+          { name: "email", label: "Email", secret: false },
+          { name: "key", label: "Key" },
+        ],
+      }),
+    );
+    const [email, key] = host.querySelectorAll("input");
+    expect(fillSecretCard("thread-2", "made-up")).toBe(false);
+    expect(fillSecretCard("thread-1", "made-up")).toBe(true);
+    expect([email!.value, key!.value]).toEqual(["", "made-up"]);
+    expect(document.activeElement).toBe(key);
+    expect(fillSecretCard("thread-1", "second")).toBe(false);
+    expect(key!.value).toBe("made-up");
   });
 
   it("keeps its reason's line breaks, with the sign-in link inside it in place of an open button", () => {

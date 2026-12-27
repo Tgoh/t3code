@@ -7,7 +7,9 @@ import {
 } from "@t3tools/client-runtime/state/composer-dispatch";
 import { composerShortcutEmpty } from "@t3tools/client-runtime/composer-shortcut-context";
 import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
+import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import {
+  detectPastedSecrets,
   pastedSecretReference,
   pastedSecretReferenceFiles,
 } from "@t3tools/client-runtime/secret-request";
@@ -43,7 +45,7 @@ import {
   shouldHandleAttachmentPaste,
   splitTransferredFiles,
 } from "./attachmentIntake";
-import { AddSecretDialog } from "./AddSecretDialog";
+import { AddSecretDialog, storeSecret } from "./AddSecretDialog";
 import { namedText } from "./chipDocument";
 import { useComposerChips } from "./ComposerChips";
 import { ComposerCommandMenu, useComposerMenu } from "./ComposerCommandMenu";
@@ -98,16 +100,24 @@ import {
 } from "./icons";
 import type { IWireRuntimeMode } from "./Infrastructure/commandEffects";
 import type { IFileStatus } from "./Infrastructure/composerFiles";
+import {
+  addPendingKeys,
+  changePendingKeys,
+  fillSecretCard,
+  pendingKeys,
+} from "./Infrastructure/pendingKeys";
 import { arrowStep } from "./listNavigation";
 import { runtimeModeCeiling } from "./modelOptions";
 import { useNavigation } from "./navigation";
 import { choosePreviousWorktree } from "./newThreadWorkspace";
 import { useOverlays } from "./overlays";
+import { duplicateKeys, PastedKeyChips } from "./PastedKeys";
 import { cloneSendBlock, ProjectCloneBanner, useProjectClone } from "./ProjectClone";
 import { type IPromptHistoryPosition, stepPromptHistory } from "./promptHistory";
 import { advanceLabel, answerPlaceholder, type IAnswering } from "./questions";
 import { trace } from "./scrollTrace";
 import { StageArt } from "./StageArt";
+import { slashOffers } from "./slashCommands";
 import { deleteStash, restoreStash, stashDraft } from "./Stash";
 import { createStopClickGuard } from "./stopClickGuard";
 import { onThreadDrop, THREAD_DROP_TARGET } from "./threadDrag";
@@ -193,6 +203,7 @@ export const COMPOSER_SURFACE =
 const ROUND_BUTTON =
   "relative isolate inline-flex size-8 flex-none cursor-pointer items-center justify-center overflow-hidden rounded-full border-0 p-0 text-white shadow-[0_1px_2px_rgb(0_0_0/24%)] disabled:cursor-default disabled:opacity-64 disabled:shadow-none";
 const HIDDEN_COLLAPSED = "in-data-collapsed:hidden";
+const KEYS_BLOCK_SEND = "Secure or remove pending keys before sending.";
 
 // iOS can fire mousedown after a prevented pointerdown, and its default blurs the prompt.
 const keepFocus = (event: MouseEvent) => event.preventDefault();
@@ -712,6 +723,7 @@ export function Composer(props: {
   const [secretSpot, setSecretSpot] = createSignal<ISecretSpot | null>(null);
   const rewinding = useInFlight(editFromHere, () => sessionState());
   const held = () => sessionState();
+  const keys = () => pendingKeys(held().ThreadId);
   const intake = useAttachmentIntake();
   const files = intake.files;
   const asked = () => {
@@ -769,6 +781,7 @@ export function Composer(props: {
   // A dictated send goes from the transcript's arrival, so it can't wait for images.
   const blocked = () =>
     cloneSendBlock(clone()) ??
+    (keys().length > 0 ? KEYS_BLOCK_SEND : null) ??
     (dictating() && preparing().length > 0 ? "Waiting for images to finish preparing" : null) ??
     ceiling()?.Denial ??
     sessionProviderSendBlock();
@@ -778,7 +791,11 @@ export function Composer(props: {
   const holdsMessage = () =>
     held().Draft.trim() !== "" || held().Attachments.length > 0 || preparing().length > 0;
   const resumes = () =>
-    !answering() && !dictating() && !holdsMessage() && sessionResumable() !== null;
+    !answering() &&
+    !dictating() &&
+    !holdsMessage() &&
+    keys().length === 0 &&
+    sessionResumable() !== null;
   const canResume = () => resumes() && !resuming() && blocked() === null;
   const [unseen, setUnseen] = createSignal<ReadonlySet<string>>(new Set());
   const typingGuard = createTypingGuard(setUnseen);
@@ -806,6 +823,7 @@ export function Composer(props: {
   const collapsed = () =>
     !answering() &&
     !ownsVoice() &&
+    keys().length === 0 &&
     composerCollapses({
       Phone: phone(),
       Focused: focused(),
@@ -857,6 +875,7 @@ export function Composer(props: {
       question.advance();
       return;
     }
+    if (keys().length > 0) toastManager.add({ type: "info", title: KEYS_BLOCK_SEND });
     if (blocked() !== null) return;
     const mode = resolveComposerDispatchMode({
       running: running(),
@@ -984,6 +1003,13 @@ export function Composer(props: {
       (target.isContentEditable || target.matches("input, textarea, select"))
     )
       return;
+    if (keys().length > 0) {
+      toastManager.add({
+        type: "info",
+        title: "Secure or remove pending keys before stashing.",
+      });
+      return;
+    }
     if (holdsMessage()) {
       stash.close();
       void dispatch(stashDraft, environment, held().ThreadId);
@@ -1040,7 +1066,7 @@ export function Composer(props: {
           pendingQuestion: asked() !== null,
           hasNonPromptContent: held().Attachments.length > 0,
           preparingImages: preparing().length > 0,
-          pendingDraftWork: false,
+          pendingDraftWork: keys().length > 0,
           dictating: dictating(),
           prompt: held().Draft,
         }),
@@ -1073,7 +1099,8 @@ export function Composer(props: {
           ? "next"
           : "stay";
     if (follow === "stay") return false;
-    if (follow === "next" && !answering() && !holdsMessage() && sendNextQueued()) return true;
+    const empty = !answering() && !holdsMessage() && keys().length === 0;
+    if (follow === "next" && empty && sendNextQueued()) return true;
     send(false, form.closest(SIDE_PANE) === null ? follow : "stay");
     return true;
   };
@@ -1134,6 +1161,98 @@ export function Composer(props: {
       pastedSecretReference(name, file),
     );
     replaceDraft(next.Text, next.Cursor);
+  };
+
+  // Follows offerToStorePastedSecret and saveKeys in apps/web/src/components/chat/ChatComposer.tsx.
+  const offers = useSelect(slashOffers, session);
+  const [securingIn, setSecuringIn] = createSignal<string | null>(null);
+  const storingSecret = useInFlight(storeSecret, () => sessionState());
+  const securing = () => securingIn() !== null || storingSecret();
+  const savedNames = () => pastedSecretReferenceFiles(held().Draft).map((entry) => entry.name);
+  /** Holds the keys in a paste back from the draft, and says whether it took the paste. */
+  const holdKeys = (plainText: string, selection: { start: number; end: number }): boolean => {
+    const paste = detectPastedSecrets(plainText);
+    if (paste === null) return false;
+    const { secrets, text: rest } = paste;
+    const { ThreadId: threadId } = held();
+    if (secrets.length === 1 && rest === "" && fillSecretCard(threadId, secrets[0]!.value))
+      return true;
+    if (!offers().Secret) return false;
+    if (sendHeld()) dispatch(cancelHeldSend, session);
+    addPendingKeys(threadId, secrets);
+    if (rest !== "" || selection.start !== selection.end) {
+      const draft = editor.text();
+      replaceDraft(
+        draft.slice(0, selection.start) + rest + draft.slice(selection.end),
+        selection.start + rest.length,
+      );
+    }
+    return true;
+  };
+  // On a touch screen this would raise the keyboard over a box the person had left.
+  const returnToPrompt = () => {
+    if (!raisesKeyboard()) editor.focus();
+  };
+  const removeKey = (id: number) => {
+    changePendingKeys(held().ThreadId, (all) => all.filter((key) => key.Id !== id));
+    returnToPrompt();
+  };
+  const pasteKeyAsIs = (id: number) => {
+    const key = keys().find((item) => item.Id === id);
+    if (key === undefined) return;
+    const draft = held().Draft;
+    const next = draft + leadingBoundary(draft, draft.length) + key.Text;
+    replaceDraft(next, next.length);
+    removeKey(id);
+  };
+  const renameKey = (id: number, name: string) =>
+    changePendingKeys(held().ThreadId, (all) =>
+      all.map((key) => (key.Id === id ? { ...key, Name: name } : key)),
+    );
+  /** Drops whatever holds the key's name before it: a saved key in the draft, or a pending one. */
+  const replaceExistingKey = (id: number) => {
+    const name = keys().find((key) => key.Id === id)?.Name;
+    if (name === undefined) return;
+    const draft = held().Draft;
+    const saved = pastedSecretReferenceFiles(draft).find((entry) => entry.name === name);
+    if (saved !== undefined) {
+      replaceDraft(draft.slice(0, saved.start) + draft.slice(saved.end), saved.start);
+      return;
+    }
+    const first = keys().find((key) => key.Name === name);
+    if (first !== undefined && first.Id !== id)
+      changePendingKeys(held().ThreadId, (all) => all.filter((key) => key !== first));
+  };
+  const secureKeys = async () => {
+    const { ThreadId: threadId } = held();
+    const pending = keys();
+    if (securing() || duplicateKeys(pending, savedNames()).size > 0) return;
+    setSecuringIn(threadId);
+    const saved = new Map<number, string>();
+    try {
+      for (const key of pending) {
+        const file = await dispatch(storeSecret, session, key.Value);
+        if (!form.isConnected || held().ThreadId !== threadId) return;
+        if (!pendingKeys(threadId).includes(key)) continue;
+        if (file == null) {
+          toastManager.add({ type: "error", title: "Could not secure all keys. Try again." });
+          break;
+        }
+        saved.set(key.Id, file);
+      }
+      const names = savedNames();
+      const ready = pending.filter((key) => saved.has(key.Id) && !names.includes(key.Name));
+      if (ready.length === 0) return;
+      const draft = held().Draft;
+      const references = ready.map((key) => pastedSecretReference(key.Name, saved.get(key.Id)!));
+      const next = insertReference(draft, draft.length, references.join(" "));
+      replaceDraft(next.Text, next.Cursor);
+      changePendingKeys(threadId, (all) => all.filter((key) => !ready.includes(key)));
+      returnToPrompt();
+    } finally {
+      setSecuringIn(null);
+      collapseFrame(collapseIfLeft);
+    }
   };
   const onMenuKey = (event: KeyboardEvent): boolean => {
     if (!focused() || menu.open() === null || event.isComposing) return false;
@@ -1203,8 +1322,11 @@ export function Composer(props: {
     if (data === null || answering()) return false;
     const bypass = event.timeStamp <= pasteAsTextUntil();
     setPasteAsTextUntil(0);
+    const plainText = data.getData("text/plain");
     return (
-      pasteFiles(data, bypass) || foldPaste(data.getData("text/plain"), bypass, editor.selection())
+      pasteFiles(data, bypass) ||
+      (!bypass && holdKeys(plainText, editor.selection())) ||
+      foldPaste(plainText, bypass, editor.selection())
     );
   };
   /**
@@ -1284,8 +1406,10 @@ export function Composer(props: {
     const end = editor.text().length;
     if (typed.Data !== undefined && !answering() && pasteFiles(typed.Data, typed.Bypass)) return;
     if (typed.Text === "") return;
-    if (typed.Paste && !answering() && foldPaste(typed.Text, typed.Bypass, { start: end, end }))
-      return;
+    if (typed.Paste && !answering()) {
+      if (!typed.Bypass && holdKeys(typed.Text, { start: end, end })) return;
+      if (foldPaste(typed.Text, typed.Bypass, { start: end, end })) return;
+    }
     editor.insertAtEnd(typed.Text, typed.Paste);
   });
   // Follows useThreadContextDrop's caller in apps/web/src/components/chat/ChatComposer.tsx.
@@ -1570,6 +1694,18 @@ export function Composer(props: {
             return true;
           }}
         />
+        <Show when={!answering() && keys().length > 0}>
+          <PastedKeyChips
+            items={keys()}
+            savedNames={savedNames()}
+            busy={securing()}
+            onRemove={removeKey}
+            onPlain={pasteKeyAsIs}
+            onRename={renameKey}
+            onReplace={replaceExistingKey}
+            onLeave={() => collapseFrame(collapseIfLeft)}
+          />
+        </Show>
         <Show when={held().SendError}>
           <p class={ERROR}>Couldn't send: {held().SendError}</p>
         </Show>
@@ -1621,6 +1757,16 @@ export function Composer(props: {
                   stash.toggle();
                 }}
               />
+            </Show>
+            <Show when={keys().length > 0}>
+              <Button
+                size="xs"
+                class="flex-none"
+                disabled={securing() || duplicateKeys(keys(), savedNames()).size > 0}
+                onClick={() => void secureKeys()}
+              >
+                {keys().length === 1 ? "Secure key" : `Secure all (${keys().length})`}
+              </Button>
             </Show>
           </Show>
           <span class="flex-1" />
@@ -1682,7 +1828,7 @@ export function Composer(props: {
       <Presence when={shownSecretSpot()} keyed>
         {(spot) => (
           <AddSecretDialog
-            takenNames={pastedSecretReferenceFiles(held().Draft).map((entry) => entry.name)}
+            takenNames={[...savedNames(), ...keys().map((key) => key.Name)]}
             onAdd={(name, file) => insertSecret(spot(), name, file)}
             onClose={() => {
               setSecretSpot(null);

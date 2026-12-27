@@ -102,7 +102,7 @@ export function SecretsSettings() {
             fallback={
               <SettingsRowFrame
                 title="No secret providers configured."
-                description="Add a 1Password account, then pick it as the source of a source control token."
+                description="Add a 1Password account, then pick it as the source of a provider variable or a source control token."
               />
             }
           >

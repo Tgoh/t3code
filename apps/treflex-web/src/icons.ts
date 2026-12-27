@@ -98,6 +98,7 @@ import listPlusNode from "lucide/dist/esm/lucide/src/icons/list-plus.js";
 import listTodoNode from "lucide/dist/esm/lucide/src/icons/list-todo.js";
 import loaderCircleNode from "lucide/dist/esm/lucide/src/icons/loader-circle.js";
 import lockNode from "lucide/dist/esm/lucide/src/icons/lock.js";
+import lockOpenNode from "lucide/dist/esm/lucide/src/icons/lock-open.js";
 import mailNode from "lucide/dist/esm/lucide/src/icons/mail.js";
 import messageCircleQuestionNode from "lucide/dist/esm/lucide/src/icons/message-circle-question-mark.js";
 import messageSquareNode from "lucide/dist/esm/lucide/src/icons/message-square.js";
@@ -266,6 +267,7 @@ export const ListPlus = icon("list-plus", listPlusNode);
 export const ListTodo = icon("list-todo", listTodoNode);
 export const LoaderCircle = icon("loader-circle", loaderCircleNode);
 export const Lock = icon("lock", lockNode);
+export const LockOpen = icon("lock-open", lockOpenNode);
 export const Mail = icon("mail", mailNode);
 export const MessageCircleQuestion = icon(
   "message-circle-question-mark",

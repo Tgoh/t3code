@@ -25,6 +25,7 @@ import { isProjectSort } from "../projectOrder";
 import { inEnvironment, onceRegistered } from "./commandsImpl";
 import {
   archivedShellEffect,
+  checkProvidersEffect,
   type IWireArchivedShell,
   type IWireClientSettings,
   type IWireServerConfig,
@@ -32,6 +33,7 @@ import {
   type IWireUsageSummary,
   refreshProvidersEffect,
   refreshUsageRatesEffect,
+  saveProviderInstanceEffect,
   saveSecretSettingsEffect,
   storeClientSettingsEffect,
   storedClientSettingsEffect,
@@ -39,7 +41,7 @@ import {
   updateServerSettingsEffect,
   usageSummaryEffect,
 } from "./settings";
-import { refusalOf } from "./serverError";
+import { answerOf, refusalOf } from "./serverError";
 import { wireCodec } from "./wire";
 
 // Stock's key (CLIENT_SETTINGS_STORAGE_KEY in apps/web/src/clientPersistenceStorage.ts).
@@ -122,6 +124,49 @@ export const saveSecretSettingsImpl = implementation(saveSecretSettingsEffect, (
     ),
   ),
 );
+
+const FIELDS_DROPPED = "This environment does not support this setting. Update T3 Code on it.";
+
+// Follows providerInstanceFieldsDropped in apps/web/src/components/settings/ProviderSettingsPanel.logic.ts.
+/** An older server saves an instance without the fields its schema lacks, and still answers with success. */
+function fieldsDropped(mutation: ProviderInstanceMutation, saved: ServerSettings): boolean {
+  if (mutation.operation === "remove") return false;
+  const kept = saved.providerInstances[mutation.instanceId];
+  if (kept === undefined) return false;
+  return Object.entries(mutation.instance).some(
+    ([key, value]) =>
+      key !== "config" && value !== undefined && kept[key as keyof typeof kept] === undefined,
+  );
+}
+
+export const saveProviderInstanceImpl = implementation(
+  saveProviderInstanceEffect,
+  async (input) => {
+    const mutation = decodeMutation(input.Mutation);
+    const answer = await answerOf(
+      inEnvironment(
+        input.EnvironmentId,
+        request(WS_METHODS.serverUpdateSettings, {
+          patch: decodePatch(input.Patch),
+          providerInstanceMutation: mutation,
+        }),
+      ),
+    );
+    if (answer.Error !== null) return answer.Error;
+    return fieldsDropped(mutation, answer.Data) ? FIELDS_DROPPED : null;
+  },
+);
+
+export const checkProvidersImpl = implementation(checkProvidersEffect, async (input) => {
+  await inEnvironment(
+    input.EnvironmentId,
+    requestGuarded(WS_METHODS.serverRefreshProviders, {
+      refreshModels: true,
+      reloadSecrets: true,
+      omitProviders: true,
+    }).pipe(Effect.provideService(RpcPermissionGuard, allowAll)),
+  );
+});
 
 // Treflex queues follow-ups by default where stock steers. Saved settings always carry stock's
 // "steer", so each browser is switched to "queue" once, and a later choice of "steer" holds.

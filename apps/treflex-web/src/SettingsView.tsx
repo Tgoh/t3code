@@ -1,15 +1,13 @@
-import { getProviderClient } from "@t3tools/client-runtime/provider-clients";
-import {
-  normalizeProviderAccentColor,
-  providerInstanceInitials,
-} from "@t3tools/client-runtime/state/provider-instance-display";
-import { ProviderInstanceId, type ResolvedKeybindingsConfig } from "@t3tools/contracts";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import {
   children as resolveChildren,
   createMemo,
   createSignal,
+  flush,
   For,
+  lazy,
+  Loading,
   Match,
   onCleanup,
   Show,
@@ -21,7 +19,7 @@ import { useInFlight, useDispatch, useEntity, useProvider, useSelect } from "tre
 import { AccessSettings } from "./AccessSettings";
 import { AdvancedSettings } from "./AdvancedSettings";
 import ArchivePage, { loadArchived, type IArchivePage } from "./ArchivePage";
-import { ProjectBadge, ProviderIcon } from "./brand";
+import { ProjectBadge } from "./brand";
 import type { IAppearanceMode } from "./colorScheme";
 import {
   DETAILS_ITEMS,
@@ -42,33 +40,7 @@ import { LabsNotice } from "./LabsNotice";
 import { LicensesSettings } from "./LicensesSettings";
 import { arrowStep, stepHighlight } from "./listNavigation";
 import { MaintenanceSettings } from "./MaintenanceSettings";
-import type { IInstanceBadge } from "./modelOptions";
 import { RemoveProjectDialog } from "./ProjectFolder";
-import {
-  ProviderAdvisoryMark,
-  ProviderVersionDetail,
-  UpdateAllProvidersButton,
-} from "./ProviderUpdateViews";
-import { hasVersionDetail, providerVersionLabel } from "./providerUpdates";
-import {
-  allBuiltInHidden,
-  bulkHiddenPatch,
-  filterModels,
-  hasIdleCompactionOverride,
-  INSTANCE_IDLE_COMPACTION_DESCRIPTION,
-  INSTANCE_IDLE_COMPACTION_OPTIONS,
-  instanceIdleCompaction,
-  instanceIdleCompactionWrite,
-  type IProviderRow,
-  MODEL_FILTER_THRESHOLD,
-  modelFavoritePatch,
-  modelHiddenPatch,
-  modelMovePatch,
-  providerEnabledWrite,
-  providerRows,
-  usageAccessDescription,
-  usageAccessWrite,
-} from "./providerSettings";
 import { RetentionControl } from "./RetentionControl";
 import { ScheduledTasksSettings } from "./ScheduledTasksSettings";
 import { SecretsSettings } from "./SecretsSettings";
@@ -101,6 +73,7 @@ import { isNotificationMode } from "./threadNotifications";
 import { relativeTimeAgo } from "./timestamps";
 import { Badge } from "./ui/Badge";
 import { Button, buttonVariants, InlineButton } from "./ui/Button";
+import { Caught } from "./ui/Caught";
 import {
   Combobox,
   ComboboxEmpty,
@@ -141,7 +114,6 @@ import {
   confirmThreadDelete,
   openView,
   saveServerSettings,
-  updateServerSettings,
   writeSetting,
 } from "./Settings";
 import { minute } from "./Infrastructure/clock";
@@ -158,9 +130,6 @@ const mutedValue = "text-[13px] text-muted-foreground";
 const toolbar = "flex items-center gap-2 px-4 text-[14px]";
 const rowSelect = "w-full md:w-auto md:min-w-44";
 const descriptionLink = "cursor-pointer text-inherit underline underline-offset-2";
-const monoNote = "font-mono text-[11px] font-normal text-muted-foreground";
-const headline =
-  "inline-flex items-center gap-1.5 text-[12px] leading-[1.35] text-muted-foreground";
 
 export function SettingsView(props: { page: string }) {
   const environment = useProvider(Environment);
@@ -233,7 +202,17 @@ export function SettingsView(props: { page: string }) {
                 <Sections sections={SETTINGS_SECTIONS.voice} />
               </Match>
               <Match when={page() === "providers"}>
-                <ProvidersPage />
+                <Caught
+                  fallback={
+                    <p class={loading} role="alert">
+                      Couldn't load the Providers page. Reload to try again.
+                    </p>
+                  }
+                >
+                  <Loading fallback={<p class={loading}>Loading providers…</p>}>
+                    <ProvidersSettings />
+                  </Loading>
+                </Caught>
               </Match>
               <Match when={page() === "projects"}>
                 <ProjectsPage state={environmentState().Replica.Shell} />
@@ -306,9 +285,13 @@ function SettingsNav(props: { page: string }) {
   const [searchBox, setSearchBox] = createSignal<HTMLInputElement>();
   const open = (item: ISettingsSearchItem) => {
     setQuery("");
-    void dispatch(openView, environment, { Kind: "settings", Page: item.Page }).then(() =>
-      scrollToSetting(item.Id),
-    );
+    const loaded = item.Page === "providers" ? loadProvidersSettings() : null;
+    void dispatch(openView, environment, { Kind: "settings", Page: item.Page })
+      .then(() => loaded)
+      .then(() => {
+        flush();
+        scrollToSetting(item.Id);
+      });
   };
   const onKeyDown = (event: KeyboardEvent) => {
     const target = event.target as HTMLElement | null;
@@ -954,361 +937,8 @@ function ThreadDetailsItemsRow() {
   );
 }
 
-function ProvidersPage() {
-  const environment = useProvider(Environment);
-  const dispatch = useDispatch();
-  const environmentState = useEntity(environment);
-  const config = () => environmentState().Replica.Config;
-  const rows = createMemo(() => {
-    const held = config();
-    return held === null ? [] : providerRows(held);
-  });
-  const [selected, setSelected] = createSignal<string | null>(null);
-  const current = () => rows().find((row) => row.InstanceId === selected()) ?? rows()[0] ?? null;
-  // Follows `displayName` and `accentColor` in ProviderInstanceCard, whose icon is badged only
-  // for an accent.
-  const accentBadge = (row: IProviderRow): IInstanceBadge | undefined => {
-    const instance =
-      config()?.settings.providerInstances?.[ProviderInstanceId.make(row.InstanceId)];
-    const accent = normalizeProviderAccentColor(instance?.accentColor);
-    if (accent === undefined) return undefined;
-    const name =
-      instance?.displayName?.trim() || getProviderClient(row.Driver)?.label || row.Driver;
-    return { Name: name, Initials: providerInstanceInitials(name), Accent: accent };
-  };
-  const wireProvider = (row: IProviderRow) =>
-    config()?.providers.find((provider) => provider.instanceId === row.InstanceId);
-  const [modelFilter, setModelFilter] = createSignal("");
-  const modelCount = (row: IProviderRow) => {
-    const favorites = row.Models.filter((model) => model.Favorite).length;
-    const hidden = row.Models.filter((model) => model.Hidden).length;
-    return [
-      `${row.Models.length} model${row.Models.length === 1 ? "" : "s"}`,
-      ...(favorites > 0 ? [`${favorites} favorite${favorites === 1 ? "" : "s"}`] : []),
-      ...(hidden > 0 ? [`${hidden} hidden`] : []),
-    ].join(" · ");
-  };
-  return (
-    <Show when={config()} fallback={<p class={loading}>Loading providers…</p>}>
-      {(held) => (
-        <>
-          <SettingsSection title="Providers" plain action={<UpdateAllProvidersButton />}>
-            <div class="grid grid-cols-[17rem_minmax(0,1fr)] items-start gap-4 max-md:grid-cols-[minmax(0,1fr)]">
-              <ul class="m-0 list-none rounded-xl border border-border/60 p-1">
-                <For each={rows()} keyed={(row) => row.InstanceId}>
-                  {(row) => (
-                    <li
-                      class="flex items-center gap-2 rounded-lg pr-2 data-active:bg-accent"
-                      data-active={current()?.InstanceId === row().InstanceId || undefined}
-                    >
-                      <button
-                        class="flex min-w-0 flex-1 cursor-pointer items-start gap-2 border-0 bg-transparent p-2 text-left text-[14px] [&>svg]:mt-0.5 [&>[data-instance-badge]]:mt-0.5"
-                        onClick={() => {
-                          setSelected(row().InstanceId);
-                          setModelFilter("");
-                        }}
-                      >
-                        <ProviderIcon driver={row().Driver} size={16} badge={accentBadge(row())} />
-                        <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-                          <span class="flex min-w-0 items-baseline gap-1.5">
-                            {row().Name}
-                            <Show when={row().Version}>
-                              {(version) => <code class={monoNote}>v{version()}</code>}
-                            </Show>
-                            <Show when={wireProvider(row())}>
-                              {(provider) => <ProviderAdvisoryMark provider={provider()} />}
-                            </Show>
-                          </span>
-                          <span class={headline}>
-                            <StatusDot row={row()} />
-                            {row().Headline}
-                          </span>
-                        </span>
-                      </button>
-                      <Switch
-                        checked={row().Enabled}
-                        aria-label={`Enable ${row().Name}`}
-                        onCheckedChange={(enabled) => {
-                          const write = providerEnabledWrite(held().settings, row(), enabled);
-                          void dispatch(
-                            updateServerSettings,
-                            environment,
-                            write.Patch,
-                            write.Mutation,
-                          );
-                        }}
-                      />
-                    </li>
-                  )}
-                </For>
-              </ul>
-              <Show when={current()?.InstanceId} keyed>
-                {(_instanceId) => {
-                  const row = () => current()!;
-                  return (
-                    <div class="flex min-w-0 flex-col gap-6">
-                      <SettingsSection title={row().Name}>
-                        <SettingsRowFrame
-                          title="Status"
-                          description={
-                            <>
-                              <span class={headline}>
-                                <StatusDot row={row()} />
-                                {row().Headline}
-                              </span>
-                              <Show when={row().Message}>{(message) => <> · {message()}</>}</Show>
-                            </>
-                          }
-                        />
-                        <Show when={wireProvider(row())}>
-                          {(provider) => (
-                            <SettingsRowFrame
-                              title="Version"
-                              control={
-                                <code class={monoNote}>
-                                  {providerVersionLabel(provider().version) ?? "Unknown"}
-                                </code>
-                              }
-                            >
-                              <Show when={hasVersionDetail(provider())}>
-                                <div class="pb-3.5">
-                                  <ProviderVersionDetail provider={provider()} name={row().Name} />
-                                </div>
-                              </Show>
-                            </SettingsRowFrame>
-                          )}
-                        </Show>
-                        <SettingsRowFrame
-                          title="Display name"
-                          control={<span class={mutedValue}>{row().Name}</span>}
-                        />
-                        <Show when={row().ReadsUsage}>
-                          <SettingsRowFrame
-                            title="Usage access"
-                            description={usageAccessDescription(row().Driver)}
-                            control={
-                              <Switch
-                                checked={row().UsageAccessAllowed}
-                                aria-label={`Usage access for ${row().Name}`}
-                                onCheckedChange={(allowed) =>
-                                  void dispatch(
-                                    updateServerSettings,
-                                    environment,
-                                    {},
-                                    usageAccessWrite(
-                                      held().settings,
-                                      row().InstanceId,
-                                      row().Driver,
-                                      allowed,
-                                    ),
-                                  )
-                                }
-                              />
-                            }
-                          />
-                        </Show>
-                        <Show when={hasIdleCompactionOverride(row())}>
-                          <SettingsRowFrame
-                            title="Compact idle threads"
-                            description={INSTANCE_IDLE_COMPACTION_DESCRIPTION}
-                            settingId="instanceIdleCompaction"
-                            control={
-                              <Select
-                                value={instanceIdleCompaction(held().settings, row())}
-                                onValueChange={(value) =>
-                                  void dispatch(
-                                    updateServerSettings,
-                                    environment,
-                                    {},
-                                    instanceIdleCompactionWrite(held().settings, row(), value),
-                                  )
-                                }
-                              >
-                                <SelectTrigger
-                                  size="sm"
-                                  class={rowSelect}
-                                  aria-label="Compact idle threads"
-                                >
-                                  <SelectValue>
-                                    {INSTANCE_IDLE_COMPACTION_OPTIONS.find(
-                                      (option) =>
-                                        option.Value ===
-                                        instanceIdleCompaction(held().settings, row()),
-                                    )?.Label ?? ""}
-                                  </SelectValue>
-                                </SelectTrigger>
-                                <SelectPopup align="start" alignItemWithTrigger={false}>
-                                  <For each={INSTANCE_IDLE_COMPACTION_OPTIONS}>
-                                    {(option) => (
-                                      <SelectItem value={option.Value}>{option.Label}</SelectItem>
-                                    )}
-                                  </For>
-                                </SelectPopup>
-                              </Select>
-                            }
-                          />
-                        </Show>
-                      </SettingsSection>
-                      <SettingsSection title="Models">
-                        <p class={`${note} py-3`}>
-                          Model preferences and custom models are saved on the selected environment
-                          and shared across connected devices.
-                        </p>
-                        <div class="flex flex-wrap items-center gap-2 px-4 pt-0 pb-2">
-                          <Show when={row().Models.length > MODEL_FILTER_THRESHOLD}>
-                            <Input
-                              size="sm"
-                              class="w-56 max-w-full"
-                              placeholder="Filter models"
-                              aria-label="Filter models"
-                              spellcheck="false"
-                              value={modelFilter()}
-                              onInput={(event) => setModelFilter(event.currentTarget.value)}
-                            />
-                          </Show>
-                          <Show when={row().Models.some((model) => !model.Custom)}>
-                            <Button
-                              size="xs"
-                              variant="ghost-muted"
-                              onClick={() => {
-                                const patch = bulkHiddenPatch(row());
-                                if (patch !== null)
-                                  void dispatch(updateServerSettings, environment, patch);
-                              }}
-                            >
-                              {allBuiltInHidden(row()) ? "Enable all" : "Disable all"}
-                            </Button>
-                          </Show>
-                          <span class="text-[12px] text-muted-foreground">{modelCount(row())}</span>
-                        </div>
-                        <For
-                          each={filterModels(row().Models, modelFilter())}
-                          keyed={(model) => model.Slug}
-                        >
-                          {(model) => (
-                            <div class="flex items-center gap-1 py-1.5 pr-4 pl-2.5 max-md:flex-wrap">
-                              <Button
-                                variant="ghost-muted"
-                                size="icon-micro"
-                                aria-label={model().Favorite ? "Remove favorite" : "Add favorite"}
-                                aria-pressed={model().Favorite ? "true" : "false"}
-                                data-tip={model().Favorite ? "Remove favorite" : "Add favorite"}
-                                onClick={() =>
-                                  void dispatch(
-                                    updateServerSettings,
-                                    environment,
-                                    modelFavoritePatch(
-                                      row().InstanceId,
-                                      model().Slug,
-                                      !model().Favorite,
-                                    ),
-                                  )
-                                }
-                              >
-                                <Icons.Star
-                                  class={
-                                    model().Favorite ? "size-3 fill-current text-warning" : "size-3"
-                                  }
-                                />
-                              </Button>
-                              <span
-                                class={`flex min-w-0 flex-1 items-center gap-2 pl-1 text-[14px] max-md:flex-col max-md:items-start max-md:gap-0 ${model().Hidden ? "text-muted-foreground" : ""}`}
-                              >
-                                {model().Name}
-                                <code class={`${monoNote} max-md:max-w-full max-md:truncate`}>
-                                  {model().Slug}
-                                </code>
-                                <Show when={model().Custom}>
-                                  <span class="shrink-0 text-2xs text-muted-foreground/70">
-                                    custom
-                                  </span>
-                                </Show>
-                              </span>
-                              <span class="contents max-md:order-last max-md:flex max-md:basis-full max-md:pl-8 max-md:empty:hidden">
-                                <For each={model().Tags}>
-                                  {(tag) => (
-                                    <span class="mr-3 text-[12px] whitespace-nowrap text-muted-foreground">
-                                      {tag}
-                                    </span>
-                                  )}
-                                </For>
-                              </span>
-                              <Button
-                                variant="ghost-muted"
-                                size="icon-micro"
-                                aria-label="Move up"
-                                data-tip="Move up"
-                                disabled={row().Models.indexOf(model()) === 0}
-                                onClick={() => {
-                                  const patch = modelMovePatch(row(), model().Slug, -1);
-                                  if (patch !== null)
-                                    void dispatch(updateServerSettings, environment, patch);
-                                }}
-                              >
-                                <Icons.ArrowUp class="size-3" />
-                              </Button>
-                              <Button
-                                variant="ghost-muted"
-                                size="icon-micro"
-                                aria-label="Move down"
-                                data-tip="Move down"
-                                disabled={row().Models.indexOf(model()) === row().Models.length - 1}
-                                onClick={() => {
-                                  const patch = modelMovePatch(row(), model().Slug, 1);
-                                  if (patch !== null)
-                                    void dispatch(updateServerSettings, environment, patch);
-                                }}
-                              >
-                                <Icons.ArrowDown class="size-3" />
-                              </Button>
-                              <Switch
-                                class="ml-2"
-                                size="sm"
-                                checked={!model().Hidden}
-                                aria-label={`Show ${model().Name} in the model picker`}
-                                disabled={model().Custom}
-                                onCheckedChange={(shown) =>
-                                  void dispatch(
-                                    updateServerSettings,
-                                    environment,
-                                    modelHiddenPatch(row().InstanceId, model().Slug, !shown),
-                                  )
-                                }
-                              />
-                            </div>
-                          )}
-                        </For>
-                      </SettingsSection>
-                    </div>
-                  );
-                }}
-              </Show>
-            </div>
-          </SettingsSection>
-          <Sections sections={SETTINGS_SECTIONS.providers} />
-        </>
-      )}
-    </Show>
-  );
-}
-
-const STATUS_DOT: Record<string, string> = {
-  ready: "bg-success",
-  warning: "bg-warning",
-  error: "bg-error",
-};
-
-function StatusDot(props: { row: IProviderRow }) {
-  return (
-    <span
-      class={`size-1.5 flex-none rounded-full ${
-        props.row.Enabled
-          ? (STATUS_DOT[props.row.Status] ?? "bg-muted-foreground")
-          : "bg-muted-foreground opacity-50"
-      }`}
-    />
-  );
-}
+const loadProvidersSettings = () => import("./ProvidersSettings");
+const ProvidersSettings = lazy(loadProvidersSettings);
 
 const ProjectsPageBody = () => {
   const environment = useProvider(Environment);
