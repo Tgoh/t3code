@@ -32,6 +32,9 @@ import {
   buildMenuItems,
   defaultBranchDialogCopy,
   featureBranchUnavailableReason,
+  gitBusy,
+  gitElapsed,
+  gitProgressText,
   type IGitMenuItem,
   type IGitQuickAction,
   menuItemDisabledReason,
@@ -60,7 +63,6 @@ import {
 import { createSideThreadTrigger } from "./sideThreadTrigger";
 import GitWork, {
   commitExcluded,
-  GitRunning,
   type IActionContext,
   type IDefaultBranchChoice,
   chooseDefaultBranch as chooseDefaultBranchAction,
@@ -88,6 +90,7 @@ import ThreadDetails, {
   BranchList,
   blockedByWorktree,
   branchMatchesQuery,
+  cancelGitAction,
   changesTotals,
   getDefaultBranchList,
   type IThreadDetails,
@@ -106,7 +109,7 @@ import ThreadSession, {
   runScript as runScriptAction,
   saveScripts,
 } from "./ThreadSession";
-import { AgentElapsed } from "./AgentElapsed";
+import { AgentElapsed, useTick } from "./AgentElapsed";
 import { Button } from "./ui/Button";
 import { Checkbox } from "./ui/Checkbox";
 import { SectionHeaderStatus } from "./ui/CollapsibleSectionHeader";
@@ -157,6 +160,8 @@ const ACTION =
   "cursor-pointer bg-transparent hover:not-disabled:not-aria-disabled:bg-[color-mix(in_srgb,var(--foreground)_3.5%,transparent)] disabled:cursor-default disabled:opacity-64 aria-disabled:cursor-default aria-disabled:opacity-64";
 const ROW = `${ROW_BASE} ${ACTION} w-full rounded-[8px] px-2.5 py-0`;
 const INERT_ROW = `${ROW_BASE} w-full cursor-default rounded-[8px] px-2.5 py-0`;
+const STATUS_ROW =
+  "grid min-h-8 w-full min-w-0 cursor-default grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[1.125rem] items-center gap-x-2.5 rounded-[8px] border border-transparent px-2.5 py-1.5 text-left text-[13px] font-medium text-[color-mix(in_srgb,var(--foreground)_80%,transparent)] [&>svg]:size-4 [&>svg.brand-icon]:text-foreground [&>svg:not(.brand-icon)]:text-muted-foreground";
 const LABEL = "min-w-0 flex-1 truncate";
 const ICON_ACTION =
   "-mr-1.5 inline-flex size-6 flex-none cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent text-muted-foreground hover:bg-[color-mix(in_srgb,var(--foreground)_3.5%,transparent)] hover:text-foreground [&_svg]:size-4";
@@ -286,6 +291,40 @@ function SplitRow(props: {
       >
         <ChevronDown />
       </button>
+    </div>
+  );
+}
+
+function GitElapsed(props: { startedAt: number }) {
+  const now = useTick(() => true);
+  return (
+    <span aria-live="off" class="text-2xs font-normal text-muted-foreground tabular-nums">
+      {gitElapsed(props.startedAt, now())}
+    </span>
+  );
+}
+
+function GitStatusRow(props: {
+  icon: JSX.Element;
+  label: string;
+  detail: string | null;
+  action: JSX.Element;
+}) {
+  return (
+    <div class={`${STATUS_ROW} ${TINT}`} role="status" aria-atomic="false">
+      {props.icon}
+      <span class="min-w-0 truncate">{props.label}</span>
+      <span class="flex h-4.5 items-center">{props.action}</span>
+      <Show when={props.detail}>
+        {(detail) => (
+          <span
+            class="col-start-2 min-w-0 truncate pt-0.5 text-2xs font-normal text-muted-foreground"
+            data-tip={detail()}
+          >
+            {detail()}
+          </span>
+        )}
+      </Show>
     </div>
   );
 }
@@ -897,7 +936,8 @@ const Body = (props: IDetailsProps) => {
   const environmentOpenMode = useSelect(openMode, environment);
   const status = useResource(() => detailsState(), "Details/Status");
   const switchingBranch = useInFlight(SwitchingBranch, () => detailsState());
-  const busy = useInFlight(GitRunning, () => workState());
+  const running = useResource(() => detailsState(), "Details/GitProgress");
+  const busy = () => gitBusy(running.value());
   const git = () => status.value()?.Status ?? null;
   const cwd = () => detailsState().Cwd;
   const [menu, setMenu] = createSignal<{
@@ -1021,7 +1061,8 @@ const Body = (props: IDetailsProps) => {
     const entry = workDefaultBranchConfirm();
     if (entry !== null) void dispatch(chooseDefaultBranchAction, work, entry.id, choice);
   };
-  const noticeLabel = () => workState().Notice?.Title ?? null;
+  const notice = () => workState().Notice;
+  const progress = createMemo(() => gitProgressText(running.value()));
 
   return (
     <div>
@@ -1097,27 +1138,60 @@ const Body = (props: IDetailsProps) => {
             <ChevronDown class="ml-auto" />
           </ComboboxTrigger>
           <Show
-            when={!busy() && noticeLabel() === null}
+            when={progress() === null && notice() === null}
             fallback={
-              <div class={`${INERT_ROW} ${TINT}`} role="status">
-                <Show when={busy()} fallback={<QuickActionIcon action={quick()} status={git()} />}>
-                  <Spinner aria-hidden="true" />
-                </Show>
-                <span class={LABEL}>{busy() ? "Working…" : noticeLabel()}</span>
-                <Show when={!busy() && workState().Notice?.Url}>
-                  {(url) => (
-                    <a
-                      class={ICON_ACTION}
-                      href={url()}
-                      target="_blank"
-                      rel="noopener"
-                      aria-label="Open pull request"
-                    >
-                      <ExternalLink />
-                    </a>
-                  )}
-                </Show>
-              </div>
+              <Show
+                when={progress()}
+                fallback={
+                  <GitStatusRow
+                    icon={<QuickActionIcon action={quick()} status={git()} />}
+                    label={notice()?.Title ?? ""}
+                    detail={notice()?.Description ?? null}
+                    action={
+                      <Show when={notice()?.Url}>
+                        {(url) => (
+                          <a
+                            class={ICON_ACTION}
+                            href={url()}
+                            target="_blank"
+                            rel="noopener"
+                            aria-label="Open pull request"
+                          >
+                            <ExternalLink />
+                          </a>
+                        )}
+                      </Show>
+                    }
+                  />
+                }
+              >
+                {(held) => (
+                  <GitStatusRow
+                    icon={<Spinner aria-hidden="true" size="md" tone="muted" />}
+                    label={held().Status}
+                    detail={held().Output}
+                    action={
+                      <Show
+                        when={running.value()?.cancel}
+                        fallback={
+                          <Show when={held().StartedAt}>
+                            {(startedAt) => <GitElapsed startedAt={startedAt()} />}
+                          </Show>
+                        }
+                      >
+                        <Button
+                          size="xs"
+                          variant="ghost-destructive"
+                          class="-mr-1.5"
+                          onClick={() => void dispatch(cancelGitAction, details)}
+                        >
+                          Cancel
+                        </Button>
+                      </Show>
+                    }
+                  />
+                )}
+              </Show>
             }
           >
             <SplitRow

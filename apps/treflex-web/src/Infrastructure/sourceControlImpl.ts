@@ -1,15 +1,21 @@
 import { request } from "@t3tools/client-runtime/rpc";
-import {
-  createVcsActionManager,
-  createVcsEnvironmentAtoms,
-} from "@t3tools/client-runtime/state/vcs";
+import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
+import { createVcsEnvironmentAtoms } from "@t3tools/client-runtime/state/vcs";
 import { type EditorId, EnvironmentId, ThreadId, WS_METHODS } from "@t3tools/contracts";
 import { projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
 import { implementation } from "treflex";
 
 import { inEnvironment } from "./commandsImpl";
-import { isServerError } from "./serverError";
-import { atomRuntime, runCommand } from "./sourceControl";
+import { isServerError, thrownOf } from "./serverError";
+import {
+  atomRuntime,
+  type IFolder,
+  runCommand,
+  runTracked,
+  settleCommand,
+  stackedAction,
+  takeCancelled,
+} from "./sourceControl";
 import {
   branchDiffEffect,
   gitActionEffect,
@@ -26,7 +32,6 @@ import {
 const vcs = createVcsEnvironmentAtoms(
   atomRuntime as Parameters<typeof createVcsEnvironmentAtoms<never, never>>[0],
 );
-const vcsActions = createVcsActionManager(atomRuntime);
 
 const BRANCH_LIMIT = 100;
 
@@ -83,29 +88,43 @@ export const switchBranchImpl = implementation(switchBranchEffect, async (input)
   return switched.refName;
 });
 
+async function isCheckedOut(folder: IFolder, branch: string): Promise<boolean> {
+  const status = await settleCommand(vcs.refreshStatus, {
+    environmentId: EnvironmentId.make(folder.EnvironmentId),
+    input: { cwd: folder.Cwd, localOnly: true },
+  });
+  return (
+    status._tag === "Success" && !("omitted" in status.value) && status.value.refName === branch
+  );
+}
+
 export const gitActionImpl = implementation(gitActionEffect, async (input) => {
-  const target = { environmentId: EnvironmentId.make(input.EnvironmentId), cwd: input.Cwd };
   let createdBranch: string | undefined;
-  let result;
-  try {
-    result = await runCommand(vcsActions.runStackedAction(target), {
-      actionId: input.ActionId,
-      action: input.Action,
-      ...(input.CommitMessage === null ? {} : { commitMessage: input.CommitMessage }),
-      ...(input.FeatureBranch ? { featureBranch: true } : {}),
-      ...(input.ExpectedBranch === null ? {} : { expectedBranch: input.ExpectedBranch }),
-      ...(input.FilePaths === null ? {} : { filePaths: input.FilePaths }),
-      threadId: ThreadId.make(input.ThreadId),
-      onProgress: (event) => {
-        if (event.kind === "action_failed" && event.createdBranch !== undefined) {
-          createdBranch = event.createdBranch;
-        }
-      },
-    });
-  } catch (error) {
+  const settled = await settleCommand(stackedAction(input), {
+    actionId: input.ActionId,
+    action: input.Action,
+    ...(input.CommitMessage === null ? {} : { commitMessage: input.CommitMessage }),
+    ...(input.FeatureBranch ? { featureBranch: true } : {}),
+    ...(input.ExpectedBranch === null ? {} : { expectedBranch: input.ExpectedBranch }),
+    ...(input.FilePaths === null ? {} : { filePaths: input.FilePaths }),
+    threadId: ThreadId.make(input.ThreadId),
+    onProgress: (event) => {
+      if ("createdBranch" in event && event.createdBranch !== undefined) {
+        createdBranch = event.createdBranch;
+      }
+    },
+  });
+  const cancelled = takeCancelled(input.ActionId);
+  if (settled._tag === "Failure") {
+    if (cancelled && isAtomCommandInterrupted(settled)) {
+      const kept = createdBranch !== undefined && (await isCheckedOut(input, createdBranch));
+      return { Cancelled: true, Branch: kept ? createdBranch! : null };
+    }
+    const error = thrownOf(settled.cause);
     if (createdBranch === undefined || !isServerError(error)) throw error;
     return { Failed: error.message, CreatedBranch: createdBranch };
   }
+  const result = settled.value;
   return {
     Title: result.toast.title,
     Description: result.toast.description ?? null,
@@ -117,10 +136,12 @@ export const gitActionImpl = implementation(gitActionEffect, async (input) => {
 });
 
 export const pullImpl = implementation(pullEffect, async (input) => {
-  const result = await runCommand(vcs.pull, {
-    environmentId: EnvironmentId.make(input.EnvironmentId),
-    input: { cwd: input.Cwd },
-  });
+  const result = await runTracked(
+    input,
+    { operation: "pull", label: "Pulling latest changes..." },
+    vcs.pull,
+    { environmentId: EnvironmentId.make(input.EnvironmentId), input: { cwd: input.Cwd } },
+  );
   return {
     Pulled: result.status === "pulled",
     RefName: result.refName,
