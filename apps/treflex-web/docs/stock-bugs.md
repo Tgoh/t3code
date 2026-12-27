@@ -103,6 +103,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** found by reading the code, not reproduced live. Treflex's test of the same flow failed before its fix.
 - **Treflex:** was affected until 2026-12-26. `send` in `ThreadSession.ts` now keeps an unanswered send's ids, and sends the same message again under them.
 
+## Composer: undoing a send brings a comment's chip back without its comment
+
+- **Where:** `onPromptChange` in `apps/web/src/components/chat/ChatComposer.tsx`, and the payloads kept for undo in `composerContextUndo.ts`.
+- **What goes wrong:** after a message with a comment on some lines is sent, undo in the empty box brings back its text and chip but not the comment. The chip shows a dashed circle, and sending it sends a `t3-context://` link with nothing behind it.
+- **Status:** reproduced in stock web on 2026-12-28.
+- **Treflex:** shares it only after a second message is sent. Undo straight after the send keeps the comment.
+
 ## History: a snapshot re-enables Load earlier while a fetch is running
 
 - **Where:** `packages/client-runtime/src/state/threads.ts`, `loadEarlier` and the `snapshot` case of `applyItem`.
@@ -223,6 +230,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** closing a terminal hides its id until this client places that id again or the page reloads, even after the server has dropped the shell. Another client's next terminal takes the lowest free number, so it can get the same id, and this client never shows it.
 - **Status:** found by reading the code, not reproduced.
 - **Treflex:** doesn't share it. A closed shell's id is free again once the server stops listing it.
+
+## Terminal: Alt+Left and Alt+Right type a letter into PowerShell
+
+- **Where:** `terminalNavigationShortcutData` in `apps/web/src/keybindings.ts`, used by `components/ThreadTerminalDrawer.tsx`.
+- **What goes wrong:** the keys send Escape then `b` or `f`, which move by word in bash and zsh. PowerShell on Windows has no such binding, so the letter lands in the command.
+- **Status:** Alt+Left reproduced in stock web on 2026-12-28, on a Windows server. Alt+Right not tried.
+- **Treflex:** doesn't share it. `terminalKeys.ts` leaves these keys to the emulator on a Windows server.
 
 ## Project scripts: a refused save in the script dialog can show nothing
 

@@ -100,6 +100,8 @@ import {
   type IDiffPanel,
   type IDiffScope,
   type IKeptDiff,
+  boundPatches,
+  ignoresWhitespace,
   keepDiff,
   keptDiffKey,
   loadDiff,
@@ -131,6 +133,10 @@ import type { IAddressView } from "./Infrastructure/address";
 import type { IClosedTab } from "./Infrastructure/closedTabsMemory";
 import type { IComposerFilesView, IPickedFile } from "./Infrastructure/composerFiles";
 import { settlePendingKeysEffect } from "./Infrastructure/pendingKeys";
+import {
+  type IReachedRepositories,
+  reachedRepositoriesEffect,
+} from "./Infrastructure/sourceControlEffects";
 import {
   storeDraftEffect,
   storedDraftEffect,
@@ -164,7 +170,8 @@ import {
   withSteppedEffort,
 } from "./modelOptions";
 import { compactBeforeSendTokens } from "./compaction";
-import type { IWireTurnItem } from "./Infrastructure/wire";
+import type { IWireProject, IWireTurnItem } from "./Infrastructure/wire";
+import { recordingSeconds } from "./attachmentIntake";
 import {
   ACTIVE_RUN,
   diffTurns,
@@ -299,6 +306,7 @@ declare module "treflex" {
     "Git/StatusFollowed": {};
     "Details/Pinned": { Open: boolean };
     "Diff/DefaultScope": { Scope: IDiffDefaultScope };
+    "Diff/IgnoreWhitespace": { Ignore: boolean };
     "Script/Run": { ProjectId: string; ScriptId: string };
     /** Work began, or ended, that waits on news only the thread's stream brings: `awaitsStream`. */
     "Stream/Awaited": { ThreadId: string };
@@ -373,6 +381,8 @@ export interface ISelection extends Entity<ISelection> {
     ProjectScope: string[];
   };
   SystemDark: boolean;
+  /** The diff panel's whitespace button, once used, for every thread; null follows the setting. */
+  IgnoreWhitespace: boolean | null;
   ClientSettings: {
     followUpBehavior: ActiveTurnComposerAction;
     sidebarWorkingShelfEnabled: boolean;
@@ -382,6 +392,8 @@ export interface ISelection extends Entity<ISelection> {
     diffFilesCollapsed: boolean;
     diffLayout: "stacked" | "split";
     showSkillsInSlashMenu: boolean;
+    fontFamilyTerminal: string;
+    fontSizeTerminal: number;
   } | null;
 }
 
@@ -460,8 +472,13 @@ export interface IThreadSession extends Entity<IThreadSession> {
   Git: IGitWork;
   /** Present while the thread is shown and has a checkout, which is when its git status is open. */
   Details: IThreadDetails | null;
-  /** The Git comparisons the diff tab showed before, by `keptDiffKey`. */
+  /** The Git comparisons the diff tab showed last, by `keptDiffKey`, while the thread is open. */
   KeptDiffs?: Record<string, IKeptDiff>;
+  /**
+   * The project's tracked repositories as the thread in `Cwd` reaches them. `Found` is missing until
+   * they're read, and null when that failed.
+   */
+  Reached?: { Cwd: string; Found?: IReachedRepositories | null; Error?: string };
   ExpandedRows: Record<string, true>;
   /**
    * Changed files cards by run id, kept across a reload. A card missing here is closed to its
@@ -814,9 +831,45 @@ export function* diffGitRepositories(
 ): SelectorGenerator<{ Repositories: IGitRepository[]; FolderIsRepository: boolean }> {
   const replica = yield* getData(draft, "Replica");
   const thread = replica?.OpenThreads[draft.ThreadId];
-  return thread === undefined
-    ? { Repositories: [], FolderIsRepository: true }
-    : { Repositories: gitRepositories(thread), FolderIsRepository: folderIsRepository(thread) };
+  const changed = thread === undefined ? [] : gitRepositories(thread);
+  const found = draft.Reached?.Found ?? null;
+  if (found === null)
+    return {
+      Repositories: changed,
+      FolderIsRepository: thread === undefined || folderIsRepository(thread),
+    };
+  // Follows `threadGitRepositories` in packages/client-runtime/src/state/threadRepositories.ts. A
+  // checkpoint keeps the folder it was captured in, which a moved thread has left.
+  const reached = new Map(found.Repositories.map((held) => [held.RepositoryPath, held]));
+  const listed = new Set(changed.map((held) => held.RepositoryPath));
+  return {
+    Repositories: [
+      ...changed.map((held) => reached.get(held.RepositoryPath) ?? held),
+      ...found.Repositories.filter((held) => !listed.has(held.RepositoryPath)),
+    ],
+    FolderIsRepository: found.FolderIsRepository,
+  };
+}
+
+/** Why the repositories the thread reaches couldn't be listed, or null. */
+export function* diffRepositoriesError(draft: IThreadSession): SelectorGenerator<string | null> {
+  return draft.Reached?.Error ?? null;
+}
+
+/** The checkout the Git scopes read, or null when the thread has none. */
+export function* diffGitCwd(draft: IThreadSession): SelectorGenerator<string | null> {
+  const chosen = diffOf(draft.Panels.Right)?.GitRepository;
+  const repository = pickGitRepository(yield* diffGitRepositories(draft), chosen);
+  return repository?.Cwd ?? (yield* searchRoot(draft));
+}
+
+/** Where the thread's folder is hosted, which its commits link to. */
+export function* diffFolderIdentity(
+  draft: IThreadSession,
+): SelectorGenerator<IWireProject["repositoryIdentity"] | null> {
+  const id = yield* projectId(draft);
+  if (id === null) return null;
+  return (yield* getData(draft, "Replica"))?.Shell.Projects[id]?.repositoryIdentity ?? null;
 }
 
 // Follows `activeRepositoryRoot` in apps/web/src/components/DiffPanel.tsx, without its git status.
@@ -831,7 +884,7 @@ export function* diffRepositoryRoot(draft: IThreadSession): SelectorGenerator<st
 
 // The repository the Git scopes read: the one chosen while it's still listed, else the thread's
 // folder, or the latest changed repository where that folder isn't one.
-function pickGitRepository(
+export function pickGitRepository(
   {
     Repositories,
     FolderIsRepository,
@@ -847,9 +900,10 @@ function pickGitRepository(
 export function* diffSettings(
   draft: IThreadSession,
 ): SelectorGenerator<{ IgnoreWhitespace: boolean; FilesCollapsed: boolean; Split: boolean }> {
-  const settings = (yield* getData(draft, "Selection"))?.ClientSettings;
+  const selection = yield* getData(draft, "Selection");
+  const settings = selection?.ClientSettings;
   return {
-    IgnoreWhitespace: settings?.diffIgnoreWhitespace ?? true,
+    IgnoreWhitespace: ignoresWhitespace(selection),
     FilesCollapsed: settings?.diffFilesCollapsed ?? true,
     Split: settings?.diffLayout === "split",
   };
@@ -887,11 +941,9 @@ export function* searchRoot(draft: IThreadSession): SelectorGenerator<string | n
 }
 
 export interface IPanels {
-  /** The details card has a checkout to show, which the branch diff needs too. */
+  /** The details card has a checkout to show, which the diff needs too. */
   Details: boolean;
   Terminal: boolean;
-  /** The thread has a turn to diff. */
-  Diff: boolean;
   RightPanelOpen: boolean;
   /** The right panel is open and covers the thread. */
   RightPanelMaximized: boolean;
@@ -909,7 +961,6 @@ export function* panels(draft: IThreadSession): SelectorGenerator<IPanels> {
   return {
     Details: (yield* checkout(draft)) !== null,
     Terminal: thread?.Thread != null,
-    Diff: thread !== undefined && latestDiffTurn(thread) !== null,
     RightPanelOpen: draft.Panels.Right.Open,
     RightPanelMaximized: draft.Panels.Right.Open && draft.Panels.Right.Maximized,
     ShownSurfaceId: draft.Panels.Right.Open ? draft.Panels.Right.FrontId : null,
@@ -1821,6 +1872,16 @@ function* runSlashCommand(draft: IThreadSession, text: string): OpenGenerator<bo
   return true;
 }
 
+// Follows the voice case of deriveThreadTitleSeed in
+// packages/client-runtime/src/operations/threadTitle.ts.
+/** What a new thread started without words is called. */
+const fileTitle = (files: ReadonlyArray<IPickedFile>): string =>
+  files[0] !== undefined &&
+  recordingSeconds(files[0]) !== null &&
+  !files.some((file) => file.Kind === "image")
+    ? "Voice"
+    : "New thread";
+
 /**
  * `auto` lets the server choose; during a run the composer asks for `steer` or `queue`.
  * `approvals` are the pending ones on screen as the person pressed send, which it declines.
@@ -1839,7 +1900,7 @@ export const send = action(
     if (yield* waitsForFile(draft)) return;
     if (yield* runSlashCommand(draft, text)) return;
     const contexts = referencedRecords(text, draft.Contexts);
-    const title = titleText(text, contexts).slice(0, TITLE_LENGTH) || "New thread";
+    const title = titleText(text, contexts).slice(0, TITLE_LENGTH) || fileTitle(draft.Attachments);
     const projectId = draft.NewThreadProjectId;
     let newWorktree: INewWorktree | null = null;
     if (projectId !== null) {
@@ -3301,6 +3362,35 @@ export const chooseDiffScope = action(function* chooseDiffScope(
   yield* panelChanged(draft);
 });
 
+/** Shows one commit of the repository the Git scopes read. */
+export const openDiffCommit = action(function* openDiffCommit(
+  draft: IThreadSession,
+  sha: string,
+  subject: string,
+): ActionGenerator {
+  const panel = yield* newDiff(draft, "commit", null, null, false, draft.ThreadId, {
+    Sha: sha,
+    Subject: subject,
+  });
+  openSurface(draft.Panels.Right, { Kind: "diff", Panel: panel });
+  yield* panelChanged(draft);
+});
+
+/** Compares the branch with another one; null goes back to the one the server picks. */
+export const compareDiffWith = action(function* compareDiffWith(
+  draft: IThreadSession,
+  ref: string | null,
+): ActionGenerator {
+  const panel = diffOf(draft.Panels.Right);
+  if (panel?.Scope !== "branch" || (panel.ComparesWith ?? null) === ref) return;
+  keepShownDiff(draft, panel);
+  if (ref === null) delete panel.ComparesWith;
+  else panel.ComparesWith = ref;
+  clearDiff(panel);
+  yield* reloadDiff(draft);
+  yield* storePanel(draft);
+});
+
 function* diffDefaultScope(draft: IThreadSession): SelectorGenerator<IDiffDefaultScope> {
   const local = yield* getData(draft, "Selection");
   return local?.Preferences.DiffScope ?? "branch";
@@ -3333,6 +3423,7 @@ function* newDiff(
   file: string | null,
   followsLatest: boolean,
   threadId: string = draft.ThreadId,
+  commit?: IDiffPanel["Commit"],
 ): ActionGenerator<IDiffPanel> {
   const held = diffOf(draft.Panels.Right);
   if (held !== null) keepShownDiff(draft, held);
@@ -3351,7 +3442,9 @@ function* newDiff(
     File: chosen === "turn" && file !== null && file.trim() !== "" ? file : null,
     Repository: null,
     GitRepository: repository?.RepositoryPath ?? held?.GitRepository ?? null,
-    IgnoreWhitespace: held?.IgnoreWhitespace ?? settings.IgnoreWhitespace,
+    ...(commit === undefined ? {} : { Commit: commit }),
+    ...(held?.ComparesWith === undefined ? {} : { ComparesWith: held.ComparesWith }),
+    IgnoreWhitespace: settings.IgnoreWhitespace,
     Collapsed: {},
     Text: chosen === "turn" && toTurnCount === null ? "" : null,
     Repositories: [],
@@ -3368,15 +3461,32 @@ function* reloadDiff(draft: IThreadSession): ActionGenerator {
   yield* readShown(draft);
 }
 
+/** The whitespace choice can change while the diff is off screen: in another thread or Settings. */
+function* matchWhitespace(draft: IThreadSession, panel: IDiffPanel): ActionGenerator {
+  const { IgnoreWhitespace } = yield* select(diffSettings, draft);
+  if (panel.IgnoreWhitespace === IgnoreWhitespace) return;
+  keepShownDiff(draft, panel);
+  panel.IgnoreWhitespace = IgnoreWhitespace;
+  if (panel.Scope !== "turn" || panel.TurnCount !== null) clearDiff(panel);
+  panel.Stale = true;
+}
+
 /** Reads the tab on screen if it's stale, and stops following Git status for a diff that isn't. */
 function* readShown(draft: IThreadSession): ActionGenerator {
   const { Right } = draft.Panels;
   const selection = yield* getData(draft, "Selection");
-  const shown = selection?.SelectedThreadId === draft.ThreadId ? shownSurface(Right) : null;
+  const selected = selection?.SelectedThreadId === draft.ThreadId;
+  const shown = selected ? shownSurface(Right) : null;
   const diff = diffOf(Right);
   if (diff !== null && shown?.Kind !== "diff") yield* unfollowDiff(diff);
+  if (!selected) {
+    delete draft.KeptDiffs;
+    if (diff !== null) diff.Patches = boundPatches(diff.Patches);
+  }
   if (shown === null || shown.Kind === "thread") return;
   if (shown.Kind === "diff") {
+    yield* reachRepositories(draft);
+    yield* matchWhitespace(draft, shown.Panel);
     if (shown.Panel.Stale) yield* readDiff(draft, shown.Panel);
     return;
   }
@@ -3405,6 +3515,48 @@ export const followReconnect = action(function* followReconnect(
     yield* handOff(retryFailedFolders(tree));
 });
 
+/** Reads which repositories the thread reaches, for a project that tracks folders. */
+function* reachRepositories(draft: IThreadSession, again = false): ActionGenerator {
+  const cwd = yield* select(searchRoot, draft);
+  const id = yield* select(projectId, draft);
+  const project = id === null ? undefined : (yield* getData(draft, "Replica"))?.Shell.Projects[id];
+  if (cwd === null || id === null || (project?.trackedFolders?.length ?? 0) === 0) {
+    delete draft.Reached;
+    return;
+  }
+  if (draft.Reached?.Cwd !== cwd) draft.Reached = { Cwd: cwd };
+  else if (!again) return;
+  yield* handOff(loadReached(draft, id, cwd, cwd === project?.workspaceRoot ? null : cwd));
+}
+
+const loadReached = action(
+  function* loadReached(
+    draft: IThreadSession,
+    project: string,
+    cwd: string,
+    worktreePath: string | null,
+  ): OpenGenerator {
+    const [failure, found] = yield* attempt(
+      open(
+        reachedRepositoriesEffect({
+          EnvironmentId: draft.EnvironmentId,
+          ProjectId: project,
+          Cwd: cwd,
+          WorktreePath: worktreePath,
+        }),
+      ),
+      ServerError,
+    );
+    if (draft.Reached?.Cwd !== cwd) return;
+    draft.Reached = {
+      Cwd: cwd,
+      ...(failure ? { Found: null, Error: failure.message } : { Found: found }),
+    };
+    yield* readShown(draft);
+  },
+  { whileRunning: "restart" },
+);
+
 function* readDiff(draft: IThreadSession, panel: IDiffPanel): ActionGenerator {
   if (panel.Scope === "turn") {
     panel.Stale = false;
@@ -3419,11 +3571,9 @@ function* readDiff(draft: IThreadSession, panel: IDiffPanel): ActionGenerator {
     );
     return;
   }
-  const repository = pickGitRepository(
-    yield* select(diffGitRepositories, draft),
-    panel.GitRepository,
-  );
-  const cwd = repository?.Cwd ?? (yield* select(searchRoot, draft));
+  // Until they're known, the thread's folder could stand in for the repository picked.
+  if (draft.Reached !== undefined && draft.Reached.Found === undefined) return;
+  const cwd = yield* select(diffGitCwd, draft);
   if (cwd === null) {
     const replica = yield* getData(draft, "Replica");
     // After a reload the thread can arrive before the projects, whose arrival reads this again.
@@ -3440,17 +3590,32 @@ function* readDiff(draft: IThreadSession, panel: IDiffPanel): ActionGenerator {
 
 /** What to show in a Git scope until its read lands: its last visit, or the change counts' read. */
 function keptDiff(draft: IThreadSession, panel: IDiffPanel, cwd: string): IKeptDiff | null {
-  const kept = draft.KeptDiffs?.[keptDiffKey(cwd, panel.Scope, panel.IgnoreWhitespace)];
+  const kept = draft.KeptDiffs?.[keptDiffKey(cwd, panel)];
   if (kept !== undefined) return kept;
-  const compared = draft.Details?.Cwd === cwd ? draft.Details.Changes?.Compared : undefined;
-  return panel.Scope === "branch" && compared?.IgnoreWhitespace === panel.IgnoreWhitespace
-    ? { Diff: compared.Diff, Patches: {} }
+  const details = draft.Details?.Cwd === cwd ? draft.Details : null;
+  const compared = details?.Changes?.Compared;
+  return panel.Scope === "branch" &&
+    panel.ComparesWith === undefined &&
+    compared?.IgnoreWhitespace === panel.IgnoreWhitespace
+    ? {
+        Diff: compared.Diff,
+        Patches: {},
+        ReadAt: details?.ChangesRead?.At ?? 0,
+        Revision: details?.ChangesRead?.Revision ?? null,
+      }
     : null;
 }
 
+const KEPT_DIFFS = 4;
+
 function keepShownDiff(draft: IThreadSession, panel: IDiffPanel): void {
   const kept = keepDiff(panel);
-  if (kept !== null) draft.KeptDiffs = { ...draft.KeptDiffs, [kept.Key]: kept.Kept };
+  if (kept === null) return;
+  const others = Object.entries(draft.KeptDiffs ?? {}).filter(([key]) => key !== kept.Key);
+  draft.KeptDiffs = Object.fromEntries([
+    ...others.slice(1 - KEPT_DIFFS),
+    [kept.Key, kept.Kept] as const,
+  ]);
 }
 
 /** Stock's repository picker for the Git scopes; null reads the thread's own folder. */
@@ -3462,6 +3627,10 @@ export const selectDiffGitRepository = action(function* selectDiffGitRepository(
   if (panel === null || panel.GitRepository === repositoryPath) return;
   keepShownDiff(draft, panel);
   panel.GitRepository = repositoryPath;
+  // Neither a commit nor a branch of the repository being left means anything in the next one.
+  if (panel.Scope === "commit") panel.Scope = "branch";
+  delete panel.Commit;
+  delete panel.ComparesWith;
   panel.Collapsed = {};
   clearDiff(panel);
   yield* reloadDiff(draft);
@@ -3492,6 +3661,8 @@ export const followWorkspace = action(function* followWorkspace(
     if (!previewsFromUrl(surface.Panel.Source.Path)) surface.Panel.Stale = true;
   }
   if (draft.Panels.Right.Tree !== null) draft.Panels.Right.Tree.Stale = true;
+  for (const kept of Object.values(draft.KeptDiffs ?? {})) kept.ReadAt = 0;
+  if (draft.Details !== null) draft.Details.ChangesRead = null;
   yield* readShown(draft);
   const panel = diffOf(draft.Panels.Right);
   if (panel === null) return;
@@ -3500,6 +3671,7 @@ export const followWorkspace = action(function* followWorkspace(
 });
 
 function* followTurns(draft: IThreadSession, panel: IDiffPanel): ActionGenerator {
+  if (panel.Scope === "commit") return;
   if (panel.Scope !== "turn") {
     if (panel.Latest && (yield* select(latestThreadDiffTurn, draft)) !== null)
       yield* replaceDiff(draft, "latest-turn");
@@ -3542,8 +3714,8 @@ function* reconcileTurn(draft: IThreadSession, panel: IDiffPanel): ActionGenerat
 
 /** The Refresh button, which reads every loaded patch again whether its file changed or not. */
 export const refreshDiff = action(function* refreshDiff(draft: IThreadSession): ActionGenerator {
-  for (const patch of Object.values(diffOf(draft.Panels.Right)?.Patches ?? {}))
-    patch.Fingerprint = null;
+  for (const patch of Object.values(diffOf(draft.Panels.Right)?.Patches ?? {})) patch.Again = true;
+  yield* reachRepositories(draft, true);
   yield* reloadDiff(draft);
 });
 
@@ -3561,16 +3733,15 @@ export const selectDiffRepository = action(function* selectDiffRepository(
 export const toggleDiffWhitespace = action(function* toggleDiffWhitespace(
   draft: IThreadSession,
 ): ActionGenerator {
-  const panel = diffOf(draft.Panels.Right);
-  if (panel === null) return;
-  keepShownDiff(draft, panel);
-  panel.IgnoreWhitespace = !panel.IgnoreWhitespace;
-  if (draft.Details !== null) {
-    draft.Details.IgnoreWhitespace = panel.IgnoreWhitespace;
-    yield* handOff(followChanges(draft));
-  }
-  if (panel.Scope !== "turn" || panel.TurnCount !== null) clearDiff(panel);
-  yield* reloadDiff(draft);
+  const { IgnoreWhitespace } = yield* select(diffSettings, draft);
+  yield* publishToNearest(draft, "Diff/IgnoreWhitespace", { Ignore: !IgnoreWhitespace });
+});
+
+export const followWhitespace = action(function* followWhitespace(
+  draft: IThreadSession,
+): ActionGenerator {
+  yield* handOff(followChanges(draft));
+  yield* readShown(draft);
 });
 
 export const setDiffFilesCollapsed = action(function* setDiffFilesCollapsed(
@@ -3815,7 +3986,19 @@ function rememberedSurface(surface: ISurface): IRememberedSurface {
       return { Kind: "files", Cwd: surface.Cwd, Trail: surface.Trail };
     case "diff": {
       const { ThreadId, Scope, TurnCount, Latest, File, Repository, GitRepository } = surface.Panel;
-      return { Kind: "diff", ThreadId, Scope, TurnCount, Latest, File, Repository, GitRepository };
+      const { Commit, ComparesWith } = surface.Panel;
+      return {
+        Kind: "diff",
+        ThreadId,
+        Scope,
+        TurnCount,
+        Latest,
+        File,
+        Repository,
+        GitRepository,
+        ...(Commit === undefined ? {} : { Commit: { ...Commit } }),
+        ...(ComparesWith === undefined ? {} : { ComparesWith }),
+      };
     }
   }
 }
@@ -3851,6 +4034,7 @@ function* restoredSurface(
   const { Kind: _kind, ...kept } = surface;
   const panel = yield* entity<IDiffPanel>({
     ...kept,
+    ...(kept.Commit === undefined ? {} : { Commit: { ...kept.Commit } }),
     IgnoreWhitespace: (yield* select(diffSettings, draft)).IgnoreWhitespace,
     Collapsed: {},
     Text: null,

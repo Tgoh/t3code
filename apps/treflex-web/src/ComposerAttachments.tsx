@@ -1,6 +1,7 @@
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { wholeUploadPercent } from "@t3tools/client-runtime/upload-progress";
 import type { AssetResource } from "@t3tools/contracts";
+import { voiceMessageDuration } from "@t3tools/shared/speech";
 import {
   createProvider,
   useDispatch,
@@ -18,6 +19,7 @@ import {
   clipboardImageNotReady,
   foldPastedText,
   imagesToAttachBesidePastedText,
+  recordingSeconds,
   shouldHandleAttachmentPaste,
   splitTransferredFiles,
 } from "./attachmentIntake";
@@ -40,6 +42,7 @@ import ThreadSession, {
 } from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { toastManager } from "./ui/toastStore";
+import { VoicePlayer } from "./VoicePlayer";
 
 export const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -91,13 +94,15 @@ export function useAttachmentIntake(queuedRunId?: string) {
     dispatch(addQueuedFiles, session, queuedRunId, picked);
     if (error !== null) toastManager.add({ type: "error", title: error });
   };
-  const addFiles = async (picked: File[], pastedText = false) => {
-    if (picked.length === 0) return;
+  /** Answers whether any were attached. */
+  const addFiles = async (picked: File[], pastedText = false): Promise<boolean> => {
+    if (picked.length === 0) return false;
     const held = target();
     if (held?.Place === null) {
       toastManager.add({ type: "error", title: "This question cannot accept attachments." });
-      return;
+      return false;
     }
+    let attached = false;
     const place = held === null ? {} : { Place: { ...held.Place } };
     const admitted = admitFiles(picked, {
       Reserved: attachedNames().length,
@@ -115,8 +120,9 @@ export function useAttachmentIntake(queuedRunId?: string) {
       const supplied = await files.supply(group);
       if (supplied === undefined) {
         land([], "Attachments aren't available right now. Try again.", 0);
-        return;
+        return attached;
       }
+      attached ||= supplied.Picked.length > 0;
       const pasted = pastedText ? supplied.Picked[0] : undefined;
       land(supplied.Picked, supplied.Error ?? admitted.Error, supplied.Preparing);
       // Follows the large-paste toast in apps/web/src/components/chat/useComposerAttachmentIntake.ts.
@@ -132,6 +138,7 @@ export function useAttachmentIntake(queuedRunId?: string) {
       }
     }
     if (admitted.Accepted.length === 0) land([], admitted.Error);
+    return attached;
   };
   const addFolders = (folders: File[]) => {
     const folder = folders.at(-1);
@@ -383,7 +390,9 @@ const isPastedText = (file: IWireAttachment): boolean =>
   "_tag" in file.source &&
   file.source._tag === "pasted-text";
 
-/** Images as tiles, then other files as rows. */
+const shownName = (name: string, seconds: number | null) => (seconds === null ? name : "Voice");
+
+/** Images as tiles, then other files as rows, a recording with its player. */
 export function AttachmentStrip(props: {
   /** What a sent message already holds. */
   sent?: ReadonlyArray<IWireAttachment>;
@@ -407,6 +416,13 @@ export function AttachmentStrip(props: {
   const files = () => props.files.filter((file) => file.Kind === "file");
   const remove = (id: string) => dispatch(removeAttachment, session, id);
   const retry = (id: string) => dispatch(retryAttachment, session, id);
+  const playable = (file: IPickedFile) => {
+    const view = held.value();
+    return (
+      status(file.Id)?.Phase !== "failed" &&
+      (view?.Previews[file.Id] ?? view?.Recordings[file.Id]) !== undefined
+    );
+  };
   return (
     <>
       <Show when={sentImages().length + images().length + props.preparing.length > 0}>
@@ -466,17 +482,36 @@ export function AttachmentStrip(props: {
           <For each={sentFiles()} keyed={(file) => file.id}>
             {(file) => (
               <li class="flex min-w-0 items-center gap-2 text-[14px]">
-                <FileLabel
-                  name={file().name}
-                  sizeBytes={file().sizeBytes}
-                  pastedText={isPastedText(file())}
-                />
-                <Show when={props.onRemoveSent}>
-                  {(removeSent) => (
-                    <RemoveFile
+                <Show
+                  when={props.onRemoveSent !== undefined ? voiceMessageDuration(file()) : null}
+                  fallback={
+                    <>
+                      <FileLabel
+                        name={shownName(file().name, voiceMessageDuration(file()))}
+                        sizeBytes={file().sizeBytes}
+                        pastedText={isPastedText(file())}
+                      />
+                      <Show when={props.onRemoveSent}>
+                        {(removeSent) => (
+                          <RemoveFile
+                            name={file().name}
+                            disabled={disabled()}
+                            onRemove={() => removeSent()(file().id)}
+                          />
+                        )}
+                      </Show>
+                    </>
+                  }
+                >
+                  {(seconds) => (
+                    <VoicePlayer
                       name={file().name}
+                      seconds={seconds()}
+                      mimeType={file().mimeType}
+                      attachmentId={file().id}
+                      environmentId={sessionState().EnvironmentId}
                       disabled={disabled()}
-                      onRemove={() => removeSent()(file().id)}
+                      onRemove={() => props.onRemoveSent?.(file().id)}
                     />
                   )}
                 </Show>
@@ -486,21 +521,41 @@ export function AttachmentStrip(props: {
           <For each={files()}>
             {(file) => (
               <li class="flex min-w-0 items-center gap-2 text-[14px]">
-                <FileLabel
-                  name={file.Name}
-                  sizeBytes={file.SizeBytes}
-                  pastedText={file.PastedText}
-                />
-                <UploadStatus
-                  status={status(file.Id)}
-                  name={file.Name}
-                  onRetry={() => retry(file.Id)}
-                />
-                <RemoveFile
-                  name={file.Name}
-                  disabled={disabled()}
-                  onRemove={() => remove(file.Id)}
-                />
+                <Show
+                  when={playable(file) ? recordingSeconds(file) : null}
+                  fallback={
+                    <>
+                      <FileLabel
+                        name={shownName(file.Name, recordingSeconds(file))}
+                        sizeBytes={file.SizeBytes}
+                        pastedText={file.PastedText}
+                      />
+                      <UploadStatus
+                        status={status(file.Id)}
+                        name={file.Name}
+                        onRetry={() => retry(file.Id)}
+                      />
+                      <RemoveFile
+                        name={file.Name}
+                        disabled={disabled()}
+                        onRemove={() => remove(file.Id)}
+                      />
+                    </>
+                  }
+                >
+                  {(seconds) => (
+                    <VoicePlayer
+                      name={file.Name}
+                      seconds={seconds()}
+                      mimeType={file.MimeType}
+                      heldUrl={held.value()?.Previews[file.Id]}
+                      attachmentId={held.value()?.Recordings[file.Id]}
+                      environmentId={sessionState().EnvironmentId}
+                      disabled={disabled()}
+                      onRemove={() => remove(file.Id)}
+                    />
+                  )}
+                </Show>
               </li>
             )}
           </For>

@@ -264,8 +264,9 @@ export default defineConfig(({ mode }) => ({
               // Vitest's browser server inherits `server`, so two test runs would want one port.
               server: { strictPort: false },
               cacheDir: browserTestCache(),
-              // The scan doesn't follow workers, and one whose packages it missed reloads the test.
+              // A package the scan misses, in a worker or this one, reloads the tests that are running.
               optimizeDeps: {
+                include: ["heic-to/csp"],
                 entries: [
                   "../web/src/components/files/binaryPreview.worker.ts",
                   "../web/src/components/files/officePreview.worker.ts",

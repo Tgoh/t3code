@@ -2,7 +2,6 @@ import {
   AuthSettingsWriteScope,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
-  FILESYSTEM_METADATA_BATCH_LIMIT,
   type ProjectScript,
   type ResolvedKeybindingsConfig,
   type SessionGrantInput,
@@ -62,7 +61,6 @@ import {
   type IThreadCommand,
   type IWireModelSelection,
   newProjectEffect,
-  fileKindsEffect,
   openInEditorEffect,
   openInFileManagerEffect,
   projectCommandEffect,
@@ -84,7 +82,6 @@ import { getDefaultGitWork, type IGitWork } from "./GitWork";
 import { newThreadModelOverride } from "./newThreadDefaults";
 import { moveDraftBranch, readHead } from "./newThreadWorkspace";
 import { type IRemoteOpenMode, remoteOpenMode } from "./remoteOpen";
-import { existingTarget, type IFileKind, terminalMetadataPath } from "./terminalLinks";
 import {
   clockNowEffect,
   type IPreferences,
@@ -204,6 +201,7 @@ import {
   effectiveModel,
   effectiveRuntimeMode,
   followChanges,
+  followWhitespace,
   followCheckout,
   followFileKind,
   followWorkspace,
@@ -325,6 +323,7 @@ export function* newEnvironment(
       SettledFailed: false,
     },
     SystemDark: false,
+    IgnoreWhitespace: null,
     ViewportDebug: false,
     Editor: yield* storedEditorEffect(),
     Dictation: dictation,
@@ -1348,29 +1347,6 @@ export const openInEditor = action(function* openInEditor(
   if (opened !== stored && draft.Local.Editor === stored) yield* preferEditor(draft, opened);
 });
 
-// Follows validateTerminalLink in apps/web/src/components/ThreadTerminalDrawer.tsx.
-/** Opens the first of a terminal link's resolved readings that names a file or folder. */
-export const openTerminalPath = action(function* openTerminalPath(
-  draft: IEnvironment,
-  targets: string[],
-  projectRoot: string,
-): OpenGenerator {
-  const paths = [...new Set(targets.flatMap((target) => terminalMetadataPath(target) ?? []))].slice(
-    0,
-    FILESYSTEM_METADATA_BATCH_LIMIT,
-  );
-  let kinds: Map<string, IFileKind> | null = new Map();
-  if (paths.length > 0) {
-    const [failure, found] = yield* attempt(
-      open(fileKindsEffect({ EnvironmentId: draft.EnvironmentId, Paths: paths })),
-      ServerError,
-    );
-    kinds = failure ? null : new Map(paths.map((path, index) => [path, found[index] ?? null]));
-  }
-  const target = existingTarget(targets, kinds);
-  if (target !== null) yield* openInEditor(draft, target, projectRoot);
-});
-
 export const preferEditor = action(function* preferEditor(
   draft: IEnvironment,
   editor: string,
@@ -1651,6 +1627,11 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"Diff/DefaultScope"(draft, { Scope }) {
     yield* setPreferences(draft, { DiffScope: Scope });
   },
+  *"Diff/IgnoreWhitespace"(draft, { Ignore }) {
+    draft.Local.IgnoreWhitespace = Ignore;
+    const session = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
+    if (session !== undefined) yield* handOff(followWhitespace(session));
+  },
   *"Script/Run"(draft, { ProjectId, ScriptId }) {
     const held = draft.Local.Preferences.LastScripts;
     if (held[ProjectId] !== ScriptId)
@@ -1731,6 +1712,10 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session === undefined) yield* handOff(refuseTranscript(draft.Local.Dictation, ThreadId));
     else yield* handOff(applyTranscript(session, Before, Text, Mode, Approvals, Follow));
+  },
+  *"Dictation/Attached"(draft, { ThreadId, Mode, Approvals, Follow }) {
+    const session = draft.Local.ThreadSessions[ThreadId];
+    if (session !== undefined) yield* handOff(sendMessage(session, Mode, Approvals, Follow));
   },
   *"Send/Left"(draft, message) {
     yield* leaveSent(draft, message);
