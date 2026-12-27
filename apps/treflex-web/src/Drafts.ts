@@ -112,7 +112,7 @@ export const discardDraft = action(function* discardDraft(
   if (session.NewThreadProjectId === null || (yield* inFlight(send, session))) return;
   yield* storeDraftEffect({ ThreadId: threadId, Draft: null });
   yield* storeDraftFilesEffect({ ThreadId: threadId, Files: [] });
-  yield* offerUndo(draft, { Action: "discard", ThreadId: threadId, Place: null });
+  yield* offerUndo(draft, { Action: "discard", ThreadId: threadId, Place: null, Steps: [] });
   yield* leaveThread(draft, threadId);
 });
 

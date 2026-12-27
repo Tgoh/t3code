@@ -160,7 +160,6 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 - Command palette: no "Open settings" or "Project settings" actions.
 - Sidebar: the active list uses stock's order key, but stock's inbox places a few threads differently (`ask me` here), and there's no working shelf.
 - Sidebar: only the open thread's row has a Settle button, where stock shows one on every row under the pointer, so a sweep that settles starts from the open thread. Search results take no sweep.
-- Sidebar: only an archive or a discarded draft shows the undo notice, where stock's also covers settling, snoozing and unpinning.
 - Sidebar, multi-select: Ctrl or Cmd-click and Shift-click select rows, and the bulk menu acts on them. Selected rows can't be dragged together.
 - Custom snooze: the date is the browser's date input, not stock's calendar popover, and the amount is a plain number field, as it is in Settings, Threads, Snooze options.
 - Sidebar, older settled threads: the shelf opens on 25 rows, where stock opens on 10, and its button says "Show more" without the number. After a page fails, an older thread read some other way, such as by a search, stays out of the shelf until a retry reaches it, where stock lists it.

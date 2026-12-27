@@ -11,6 +11,9 @@ import { SidebarMenuItem } from "./ui/Sidebar";
 const WORDS: Record<IUndoAction, { Done: string; Undone: string; Noun: string }> = {
   archive: { Done: "Archived", Undone: "Undid archive of", Noun: "thread" },
   discard: { Done: "Discarded", Undone: "Undid discard of", Noun: "draft" },
+  settle: { Done: "Settled", Undone: "Undid settle of", Noun: "thread" },
+  snooze: { Done: "Snoozed", Undone: "Undid snooze of", Noun: "thread" },
+  unpin: { Done: "Unpinned", Undone: "Undid unpin of", Noun: "thread" },
 };
 
 const counted = ({ Action: action, Count: count }: IUndoGroup) =>
