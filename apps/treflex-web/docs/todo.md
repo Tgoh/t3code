@@ -7,7 +7,7 @@ Everything in the pipeline for the treflex client, in the order to do it. Within
 Nothing hand-rolled that stock already has. Before parity and the missing features, so new work uses the shared components.
 
 - **Shared components, the gaps left.** Stock's tokens and `components/ui` are ported (see the README's "Components copied from stock"). What remains:
-  - Stock's overlay scrollbars (`ScrollArea`'s `overlayScrollbars`) where the code belongs to other work: the composer's banners, the thread details card, the subagents panel, the Git actions dialog's file list, the pull request checks popover, project content search, and rendered Markdown in the file preview (`FilePreviewPanel.tsx`). Stock's virtualized lists keep native scrollbars, and its right panel tabs and file breadcrumbs hide theirs.
+  - Stock's overlay scrollbars (`ScrollArea`'s `overlayScrollbars`) where the code belongs to other work: the composer's banners, the thread details card, the Git actions dialog's file list, the pull request checks popover, project content search, and rendered Markdown in the file preview (`FilePreviewPanel.tsx`). Stock's virtualized lists keep native scrollbars, and its right panel tabs and file breadcrumbs hide theirs.
   - Press-and-drag to pick a menu item, and Select's popup growing as it scrolls in aligned mode.
   - `MiddleTruncate`, for branch and path names.
   - The timeline sender label, which stock replaces with an "Open thread" button in the message actions, and the sidebar's "Show more", which stock draws as a full row with a chevron.
@@ -78,9 +78,7 @@ For Tam to pick from: the Workflows page and inbox; cancelling a running push; h
 Each item groups related gaps from `issues.md`, which lists them in full. They can run in parallel, apart from items that touch the same view.
 
 - **Stock features from the 2026-11-22 sync,** Tam's picks:
-  - **What's left of side threads.** Subagents and side chats open beside the thread or in its place. Still missing:
-    - the Subagents panel, the right panel tab that lists a thread's subagents;
-    - linked-environment threads, which need peer-link reads.
+  - **Linked-environment threads,** what's left of side threads. They need peer-link reads.
 - **Diff panel.** Line comments. See the "Diff panel" entries.
 - **Terminal.** See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
 - **Right panel surfaces.** Pull request and Browser, which the launcher lists but disables (Tam left the order open, 2026-11-23). Keep right-panel changes from the diff panel and these from running at once.

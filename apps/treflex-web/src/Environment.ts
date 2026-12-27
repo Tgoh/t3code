@@ -125,6 +125,7 @@ import { startModels } from "./SeveralModels";
 import { followStash } from "./Stash";
 import type { IStashEntry } from "./Infrastructure/stashMemory";
 import { arriveSent, leaveSent } from "./SendFollow";
+import { subagentsTab } from "./subagentsOverview";
 import type { IUsagePage } from "./UsagePage";
 import {
   applyTerminalEvent,
@@ -211,6 +212,7 @@ import {
   followCheckout,
   followFileKind,
   followTerminalTab,
+  followFamily,
   followToolCall,
   followWorkspace,
   forgetPicks,
@@ -1612,6 +1614,13 @@ export function* currentProjectId(draft: IEnvironment): SelectorGenerator<string
   return threadProjectId(draft.Replica, id, draft.Local.ThreadSessions[id]?.NewThreadProjectId);
 }
 
+/** The open thread's session when it has subagents for its panel to list. */
+export function* subagentsHost(draft: IEnvironment): SelectorGenerator<Id<IThreadSession> | null> {
+  const host = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
+  if (host === undefined) return null;
+  return (yield* select(subagentsTab, host)).Available ? host.$Id : null;
+}
+
 /** The user's keybindings, merged with the defaults by the server. */
 export function* keybindings(draft: IEnvironment): SelectorGenerator<ResolvedKeybindingsConfig> {
   const held = draft.Replica.Config?.keybindings as unknown as
@@ -1777,6 +1786,8 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     yield* readStoredDrafts(draft);
     yield* handOff(loadShellRow(draft));
     yield* handOff(fillSettled(draft));
+    for (const session of Object.values(draft.Local.ThreadSessions))
+      yield* handOff(followFamily(session));
   },
   *"Shell/SettledChanged"(draft) {
     yield* handOff(fillSettled(draft));

@@ -30,6 +30,7 @@ export type IRememberedSurface =
       Layout: ITerminalLayout;
       Launches: Record<string, ITerminalLaunch>;
     }
+  | { Kind: "subagents" }
   | { Kind: "thread"; ThreadId: string };
 
 /** A tab that can come back once closed. A terminal's can't, since closing it ends its shells. */

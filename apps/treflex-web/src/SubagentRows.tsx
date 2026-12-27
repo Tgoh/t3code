@@ -46,7 +46,7 @@ const STATUS_VISUALS: Record<IStatus, { Dot: string; Label: string }> = {
   interrupted: { Dot: "bg-muted-foreground/60", Label: "Stopped" },
 };
 
-function SubagentAvatar(props: {
+export function SubagentAvatar(props: {
   driver: string | undefined;
   instanceId: string | undefined;
   status?: IStatus | undefined;

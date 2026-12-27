@@ -6,6 +6,7 @@ export type ISurfaceKind =
   | "pullRequest"
   | "pullRequests"
   | "device"
+  | "subagents"
   | "sideChat";
 
 export interface ISurfaceAction {
@@ -23,6 +24,7 @@ export function surfaceActions(input: {
   TerminalAvailable: boolean;
   FilesAvailable: boolean;
   DiffAvailable: boolean;
+  SubagentsAvailable: boolean;
   SideChatAvailable: boolean;
 }): ISurfaceAction[] {
   return [
@@ -58,6 +60,12 @@ export function surfaceActions(input: {
       Unavailable: NOT_HERE_YET,
     },
     { Kind: "device", Label: "Device", Shortcut: "M", Unavailable: NOT_HERE_YET },
+    {
+      Kind: "subagents",
+      Label: "Subagents",
+      Shortcut: "A",
+      Unavailable: input.SubagentsAvailable ? null : "This thread has no subagents yet.",
+    },
     {
       Kind: "sideChat",
       Label: "Side chat",

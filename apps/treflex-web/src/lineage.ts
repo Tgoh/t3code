@@ -17,6 +17,7 @@ import {
 import {
   isPreferredRemoteSubagent,
   normalizeSubagentStatus,
+  type OverviewSubagentStopTarget,
   resolveOverviewSubagentStopTarget,
   resolveShellReconciledSubagentTiming,
 } from "@t3tools/client-runtime/state/thread-subagents";
@@ -114,9 +115,10 @@ const isFinishedAgentStatus = (status: string | null | undefined) =>
 
 const ACTIVE = new Set(["pending", "running", "waiting"]);
 
-const utc = (value: string | null | undefined) =>
+export const utc = (value: string | null | undefined) =>
   value == null ? null : DateTime.makeUnsafe(value);
-const iso = (value: DateTime.Utc | null) => (value === null ? null : DateTime.formatIso(value));
+export const iso = (value: DateTime.Utc | null) =>
+  value === null ? null : DateTime.formatIso(value);
 
 /**
  * Follows reconcileProjectedSubagent in apps/web/src/components/chat/threadSubagentsPanel.logic.ts:
@@ -164,8 +166,19 @@ function stopOf(
   return task.origin === "app_owned" || native ? "subagent" : null;
 }
 
+export function agentStop(target: OverviewSubagentStopTarget | null): IAgentStop | null {
+  if (target === null) return null;
+  return target.kind === "thread"
+    ? { Kind: "subagent", ThreadId: target.input.threadId, SubagentId: null }
+    : {
+        Kind: target.kind,
+        ThreadId: target.input.threadId,
+        SubagentId: target.input.subagentId,
+      };
+}
+
 /** A task with the decoded times stock's subagent helpers read, which the wire form lacks. */
-const decoded = (agent: ISubagent): OrchestrationV2Subagent =>
+export const decoded = (agent: ISubagent): OrchestrationV2Subagent =>
   ({
     ...agent,
     startedAt: utc(agent.startedAt),
@@ -238,16 +251,7 @@ export function sideAgent(input: {
   return {
     Task: task,
     Agent: active ? { ...own, CompletedAt: null } : own,
-    Stop:
-      target === null
-        ? null
-        : target.kind === "thread"
-          ? { Kind: "subagent", ThreadId: target.input.threadId, SubagentId: null }
-          : {
-              Kind: target.kind,
-              ThreadId: target.input.threadId,
-              SubagentId: target.input.subagentId,
-            },
+    Stop: agentStop(target),
   };
 }
 

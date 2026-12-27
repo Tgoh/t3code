@@ -58,6 +58,8 @@ import { DEFAULT_PANEL_WIDTH, panelBasis } from "./rightPanelWidth";
 import { runStatus } from "./Shell";
 import { SidebarToggle } from "./Sidebar";
 import { SidePaneHeader } from "./SidePaneHeader";
+import { subagentsTab } from "./subagentsOverview";
+import { SubagentsPanel } from "./SubagentsPanel";
 import { SurfaceLauncher } from "./SurfaceLauncher";
 import { type ISurfaceKind, surfaceActions } from "./surfaces";
 import { closeTerminal, openTerminal } from "./Terminal";
@@ -69,6 +71,7 @@ import ThreadSession, {
   closeSurfaces,
   hideRightPanel,
   openDiff,
+  openSubagents,
   openTerminalTab,
   panels,
   projectId,
@@ -978,6 +981,7 @@ const ThreadBodyBody = () => {
   const session = useProvider(ThreadSession);
   const sessionState = useEntity(session);
   const sessionPanels = useSelect(panels, session);
+  const sessionSubagentsTab = useSelect(subagentsTab, session);
   const sessionProjectName = useSelect(projectName, session);
   const sessionProjectId = useSelect(projectId, session);
   const filesRoot = useSelect(searchRoot, session);
@@ -1029,6 +1033,7 @@ const ThreadBodyBody = () => {
       TerminalAvailable: sessionPanels().Terminal,
       FilesAvailable: filesRoot() !== null,
       DiffAvailable: sessionPanels().Details,
+      SubagentsAvailable: sessionSubagentsTab().Available,
       SideChatAvailable: sessionPanels().SideChats,
     });
   const openSurface = (kind: ISurfaceKind) => {
@@ -1041,6 +1046,8 @@ const ThreadBodyBody = () => {
       void dispatch(openFiles, session);
     } else if (kind === "diff") {
       void dispatch(openDiff, session, null, null);
+    } else if (kind === "subagents") {
+      void dispatch(openSubagents, session);
     } else if (kind === "sideChat") {
       void dispatch(startSideChat, environment);
     }
@@ -1162,6 +1169,9 @@ const ThreadBodyBody = () => {
               {(panel) => (
                 <TerminalTab state={panel} onNew={() => void dispatch(openTerminalTab, session)} />
               )}
+            </Match>
+            <Match when={front("subagents")}>
+              <SubagentsPanel />
             </Match>
             <Match when={side()} keyed>
               {(held) => (
