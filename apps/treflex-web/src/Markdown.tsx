@@ -1093,14 +1093,29 @@ const INLINE: Record<string, Component<ITokenProps>> = {
   escape: LiteralToken,
 };
 
-function Blocks(props: { tokens: Token[]; loose?: boolean }) {
+function Blocks(props: {
+  tokens: Token[];
+  loose?: boolean;
+  /** Its checkbox opens the first block, which must be a paragraph. */
+  task?: Tokens.ListItem | undefined;
+}) {
   const path = useContext(BlockPath);
   const blocks = createMemo(() => blockTokens(props.tokens, props.loose));
   return (
     <For each={blocks()} keyed={false}>
       {(token, index) => (
         <BlockPath value={childPath(path, index)}>
-          <Dynamic component={BLOCK[token().type] ?? TextToken} token={token()} />
+          <Show
+            when={index === 0 ? props.task : undefined}
+            fallback={<Dynamic component={BLOCK[token().type] ?? TextToken} token={token()} />}
+          >
+            {(task) => (
+              <p>
+                <TaskCheckbox item={task()} />{" "}
+                <Inline tokens={(token() as Tokens.Paragraph).tokens} />
+              </p>
+            )}
+          </Show>
         </BlockPath>
       )}
     </For>
@@ -1173,12 +1188,18 @@ function TaskCheckbox(props: { item: Tokens.ListItem }) {
 }
 
 function ListItem(props: { item: Tokens.ListItem }) {
+  const inParagraph = () =>
+    props.item.loose && blockTokens(props.item.tokens, true)[0]?.type === "paragraph";
   return (
-    <li>
-      <Show when={props.item.task}>
+    <li class={{ "task-list-item": props.item.task }}>
+      <Show when={props.item.task && !inParagraph()}>
         <TaskCheckbox item={props.item} />{" "}
       </Show>
-      <Blocks tokens={props.item.tokens} loose={props.item.loose} />
+      <Blocks
+        tokens={props.item.tokens}
+        loose={props.item.loose}
+        task={props.item.task && inParagraph() ? props.item : undefined}
+      />
     </li>
   );
 }

@@ -636,6 +636,22 @@ body {
   margin-top: 0.25rem;
 }
 
+.chat-markdown li.task-list-item {
+  list-style-type: none;
+}
+
+.chat-markdown li.task-list-item > input[type="checkbox"],
+.chat-markdown li.task-list-item > p > input[type="checkbox"] {
+  margin-block: 0 0.15em;
+  margin-inline: -1.25rem 0.35em;
+  vertical-align: middle;
+}
+
+.chat-markdown .wide-markers > li.task-list-item > input[type="checkbox"],
+.chat-markdown .wide-markers > li.task-list-item > p > input[type="checkbox"] {
+  margin-inline-start: -1.75rem;
+}
+
 .chat-markdown img {
   display: inline-block;
   vertical-align: baseline;
