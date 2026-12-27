@@ -12,9 +12,9 @@ const ALLOWED_TAGS = [
   ..."li s strike summary details caption figure figcaption abbr bdo cite dfn mark small".split(
     " ",
   ),
-  ..."span time wbr".split(" "),
+  ..."span time wbr section".split(" "),
 ];
-const ALLOWED_ATTR = "href src alt open colspan rowspan align start reversed".split(" ");
+const ALLOWED_ATTR = "id href src alt open colspan rowspan align start reversed".split(" ");
 
 export const EXTERNAL_LINK = /^(?:https?:|mailto:)/i;
 
@@ -28,11 +28,17 @@ const THREAD_ANCHOR = `${THREAD_LINK_BASE} cursor-pointer`;
 
 export const THREAD_LINK_UNAVAILABLE = `${THREAD_LINK_BASE} cursor-default text-inherit`;
 
+let sharesPage = false;
+
 // A relative href is a file path an agent named, and following it would leave the app and lose drafts.
-DOMPurify.addHook("afterSanitizeAttributes", (node, _data, config) => {
+DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+  if (sharesPage && node.id !== "") {
+    node.setAttribute("data-fragment", node.id);
+    node.removeAttribute("id");
+  }
   if (node.nodeName !== "A") return;
   const href = node.getAttribute("href");
-  if (href === null || (href.startsWith("#") && config.SANITIZE_NAMED_PROPS === true)) return;
+  if (href === null || href.startsWith("#")) return;
   if (parseThreadLinkHref(href, appOrigins()) !== null) {
     node.removeAttribute("href");
     node.setAttribute("data-thread-href", href);
@@ -57,15 +63,20 @@ const OPTIONS = {
   ALLOWED_ATTR,
   ALLOWED_URI_REGEXP,
   ADD_ATTR: ["target", "rel"],
+  // Gives each id FRAGMENT_PREFIX.
+  SANITIZE_NAMED_PROPS: true,
 };
 
-export const sanitizeHtml = (html: string): string => DOMPurify.sanitize(html, OPTIONS);
+function sanitize(html: string, shared: boolean): string {
+  sharesPage = shared;
+  try {
+    return DOMPurify.sanitize(html, OPTIONS);
+  } finally {
+    sharesPage = false;
+  }
+}
 
-/** Keeps links within the file and the ids they name, which get `FRAGMENT_PREFIX`. */
-export const sanitizeFileHtml = (html: string): string =>
-  DOMPurify.sanitize(html, {
-    ...OPTIONS,
-    ALLOWED_TAGS: [...ALLOWED_TAGS, "section"],
-    ALLOWED_ATTR: [...ALLOWED_ATTR, "id"],
-    SANITIZE_NAMED_PROPS: true,
-  });
+/** For a message, whose ids become `data-fragment`, since other messages can have the same ones. */
+export const sanitizeHtml = (html: string): string => sanitize(html, true);
+
+export const sanitizeFileHtml = (html: string): string => sanitize(html, false);

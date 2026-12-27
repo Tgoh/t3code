@@ -68,8 +68,15 @@ function readDefinition(source: string) {
   };
 }
 
+/**
+ * Labels taken for a reference before their note arrives: numbers, and words but for a character
+ * range such as `a-z`.
+ */
+const EXPECTED = /^(?:\d+|(?![A-Za-z]-)[A-Za-z][\w-]{2,})$/;
+
 // Marked reads every block before any inline text, so a reference knows whether its note exists.
 let defined = new Set<string>();
+let pending = false;
 
 const parser = new Marked({
   renderer: { html: htmlSource },
@@ -104,7 +111,8 @@ const parser = new Marked({
       tokenizer(source) {
         const read = REFERENCE.exec(source);
         const key = read === null ? "" : footnoteKey(read[1]!);
-        if (read === null || !defined.has(key)) return undefined;
+        if (read === null || !(defined.has(key) || (pending && EXPECTED.test(read[1]!))))
+          return undefined;
         return { type: "footnoteRef", raw: read[0], Key: key, Number: 0, Occurrence: 0 };
       },
       renderer(token) {
@@ -133,7 +141,7 @@ const parser = new Marked({
   ],
 });
 
-export const fileHtml = (tokens: Token[]): string => parser.parser(tokens);
+export const markdownHtml = (tokens: Token[]): string => parser.parser(tokens);
 
 /** Every token under these, in reading order, but for what a note's definition holds. */
 export function* everyToken(tokens: readonly Token[]): Generator<Token> {
@@ -167,13 +175,39 @@ function withBacks(tokens: Token[], number: number, count: number): Token[] {
   return [...tokens, { type: "text", raw: "", text: "", tokens: backs }];
 }
 
+/** A block's references, links back and notes, by number: what its source alone doesn't say. */
+export function footnotePlaces(block: Token): string {
+  let places = "";
+  for (const token of everyToken([block])) {
+    if (token.type === "footnote") places += `[${token.raw}]`;
+    if (token.type !== "footnoteRef" && token.type !== "footnoteBack") continue;
+    const { Number, Occurrence } = token as unknown as IFootnoteRef | IFootnoteBack;
+    places += `${Number}.${Occurrence} `;
+  }
+  return places;
+}
+
 /**
- * A previewed file's blocks, with its footnotes read. Each call makes new tokens, so a place in the
- * file, such as a note's number, can sit on its token.
+ * A text's blocks, with its footnotes read. Each call makes new tokens, so a place in the text, such
+ * as a note's number, can sit on its token.
  */
-export function lexMarkdownFile(text: string, scope?: IFootnoteScope): Token[] {
+export function lexWithFootnotes(
+  text: string,
+  options: {
+    /** A line break in a paragraph shows as one. */
+    Breaks?: boolean;
+    /** More text is coming, so a reference can still get its note. */
+    Pending?: boolean;
+    Scope?: IFootnoteScope | undefined;
+  } = {},
+): Token[] {
+  const scope = options.Scope;
   defined = new Set(scope?.Defined);
-  const lexed = parser.lexer(separateListsFromLabels(text));
+  pending = options.Pending === true;
+  const lexed = parser.lexer(separateListsFromLabels(text), {
+    ...parser.defaults,
+    breaks: options.Breaks === true,
+  });
   const notes = new Map<string, IFootnoteDefinition>();
   for (const note of ofType<IFootnoteDefinition>(lexed, "footnoteDef"))
     if (!notes.has(note.Key)) notes.set(note.Key, note);
@@ -210,3 +244,7 @@ export function lexMarkdownFile(text: string, scope?: IFootnoteScope): Token[] {
   }
   return blocks;
 }
+
+/** A previewed file's blocks. */
+export const lexMarkdownFile = (text: string, scope?: IFootnoteScope): Token[] =>
+  lexWithFootnotes(text, { Scope: scope });

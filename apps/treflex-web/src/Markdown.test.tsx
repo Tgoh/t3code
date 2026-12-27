@@ -9,15 +9,15 @@ import { Markdown, ViewedImage } from "./Markdown";
 import { featureTree } from "./testing/featureTree";
 
 vi.mock("./workspaceRoot", () => ({ useWorkspaceRoot: () => () => undefined }));
-vi.mock("./markdownTokens", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./markdownTokens")>();
+vi.mock("./markdownLexer", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./markdownLexer")>();
   return {
     ...actual,
     createMarkdownLexer: (...args: Parameters<typeof actual.createMarkdownLexer>) => {
       const lex = actual.createMarkdownLexer(...args);
-      return (text: string) => {
+      return (text: string, streaming?: boolean) => {
         if (text.startsWith("bad")) throw new Error(`can't lex ${text}`);
-        return lex(text);
+        return lex(text, streaming);
       };
     },
   };
@@ -133,6 +133,65 @@ describe("Markdown", () => {
       [false, true, "P"],
     ]);
     dispose();
+  });
+
+  it("keeps a message's links to headings and notes within it, with no ids for messages to share", () => {
+    const { Features } = featureTree();
+    const host = document.createElement("div");
+    const text = [
+      "[second](#setup-1) [path](#srcindexts) [gone](#only-below) Claim[^1].",
+      "",
+      "## Setup",
+      "",
+      "## Setup",
+      "",
+      "## `src/index.ts`",
+      "",
+      "[^1]: Note",
+    ].join("\n");
+    const html = "<details>\n\n[named](#spot) [again](#title)\n\n</details>\n\n<b id='spot'>x</b>";
+    const texts = [text, text, `${html}\n\n# Title\n\n# Only below`];
+    const dispose = render(
+      () => (
+        <Features>
+          <For each={texts}>
+            {(held) => (
+              <section>
+                <Markdown text={held} fromUser={false} />
+              </section>
+            )}
+          </For>
+        </Features>
+      ),
+      host,
+    );
+    flush();
+    expect(host.querySelectorAll("[id]")).toHaveLength(0);
+    const shown: Element[] = [];
+    const scroll = vi.fn(function (this: Element) {
+      shown.push(this);
+    });
+    Element.prototype.scrollIntoView = scroll;
+    const [, second, last] = host.querySelectorAll("section:not([data-footnotes])");
+    const follow = (message: Element, selector: string) => {
+      shown.length = 0;
+      const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+      message.querySelector(selector)!.dispatchEvent(click);
+      expect(click.defaultPrevented).toBe(true);
+      return shown[0];
+    };
+    document.body.append(host);
+    expect(follow(second!, '[href="#setup-1"]')).toBe(second!.querySelectorAll("h2")[1]);
+    expect(follow(second!, '[href="#srcindexts"]')).toBe(second!.querySelectorAll("h2")[2]);
+    expect(follow(second!, "[data-footnote-ref]")).toBe(second!.querySelector("li"));
+    expect(follow(second!, "[data-footnote-backref]")).toBe(
+      second!.querySelector("[data-footnote-ref]"),
+    );
+    expect(follow(second!, '[href="#only-below"]')).toBeUndefined();
+    expect(follow(last!, '[href="#spot"]')).toBe(last!.querySelector("b"));
+    expect(follow(last!, '[href="#title"]')).toBe(last!.querySelector("h1"));
+    dispose();
+    host.remove();
   });
 
   it("shows untrusted Markdown as text and layout, with nothing that loads or acts", () => {

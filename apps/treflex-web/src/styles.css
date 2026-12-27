@@ -886,6 +886,11 @@ body {
   margin-top: 0.35rem;
 }
 
+/* The timeline fades out its first 1.5rem. */
+[data-timeline] .chat-markdown :is([data-fragment], h1, h2, h3, h4, h5, h6) {
+  scroll-margin-top: 2rem;
+}
+
 .chat-markdown a[data-footnote-ref],
 .chat-markdown a[data-footnote-backref] {
   display: inline-flex;

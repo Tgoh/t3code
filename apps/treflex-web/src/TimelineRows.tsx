@@ -188,13 +188,14 @@ function Body(props: {
   text: string;
   format: "markdown" | "text" | "code";
   pre?: string | undefined;
+  streaming?: boolean;
 }) {
   return (
     <Show
       when={props.format === "markdown"}
       fallback={<pre class={props.pre ?? WORK_PRE}>{props.text}</pre>}
     >
-      <Markdown text={props.text} fromUser={false} id={props.id} />
+      <Markdown text={props.text} fromUser={false} id={props.id} streaming={props.streaming} />
     </Show>
   );
 }
@@ -1058,6 +1059,10 @@ function MessageRow(props: IRowProps & { meta: boolean; files?: string | undefin
     const held = item();
     return held === undefined ? undefined : viewOf(held);
   });
+  const streaming = () => {
+    const held = item();
+    return held !== undefined && "streaming" in held && held.streaming;
+  };
   return (
     <article
       class={`${MESSAGE_TONES[view()?.Tone ?? ""] ?? "min-w-0"} data-inherited:opacity-70`}
@@ -1067,7 +1072,14 @@ function MessageRow(props: IRowProps & { meta: boolean; files?: string | undefin
         <header class="mb-2 text-[12px] font-medium text-muted-foreground">{view()?.Label}</header>
       </Show>
       <Show when={view()?.Body}>
-        {(text) => <Body id={props.id} text={text()} format={view()?.Format ?? "text"} />}
+        {(text) => (
+          <Body
+            id={props.id}
+            text={text()}
+            format={view()?.Format ?? "text"}
+            streaming={streaming()}
+          />
+        )}
       </Show>
       <Show when={view()?.Tone === "assistant" && props.files}>
         {(id) => <TurnChangedFiles id={id()} class="mt-4" />}

@@ -160,3 +160,10 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** a nested rule can't add to a highlight pseudo-element, so the dark colours compile to a selector that matches nothing. Every match but the current one is pale yellow on the dark page, in a file and in a thread. The comment above the read-aloud rule in the same file describes the limit.
 - **Status:** reproduced in stock web on 2026-12-28 with a file's find: with the `dark` class set, a match computes to `oklch(0.915 0.11 85)`, the light value. Thread find shares the rule and wasn't tried.
 - **Treflex:** doesn't share it. Its dark rule is spelled out.
+
+## Chat: a heading link with no target in its own message jumps to another message
+
+- **Where:** `findMarkdownFragmentTarget` in `apps/web/src/components/chat/markdownFragments.ts`, which searches the whole page when the link's own message has no match.
+- **What goes wrong:** every message uses the same ids for the same headings and notes. A link to a heading its message doesn't have scrolls the thread to whichever other message does have one, though the two are unrelated.
+- **Status:** reproduced in stock web on 2026-12-28: a link in the first reply scrolled to a heading that only the second reply had.
+- **Treflex:** doesn't share it. Such a link does nothing.
