@@ -33,14 +33,19 @@ import { useComposerChips } from "./ComposerChips";
 import { ComposerCommandMenu, useComposerMenu } from "./ComposerCommandMenu";
 import { ComposerEditor, type IComposerEditorHandle } from "./ComposerEditor";
 import {
+  ATTACH_TO_COMPOSER_EVENT,
+  COMPOSER_CARET_EVENT,
   EDIT_QUEUED_EVENT,
   FOCUS_COMPOSER_EVENT,
+  type IAttachToComposer,
+  type IComposerCaretRequest,
   type IEditQueued,
   type ITypedText,
   TOGGLE_DICTATION_EVENT,
   TYPE_INTO_COMPOSER_EVENT,
 } from "./composerFocus";
 import { formatContextTokens } from "./compaction";
+import { draftableRecords, type IContextRecord } from "./contextRecords";
 import { dictationTakesEscape } from "./composerFocusRedirect";
 import { ComposerContext, pressStripControl } from "./ComposerContext";
 import {
@@ -117,12 +122,14 @@ import ThreadSession, {
   heldSend,
   holdSend,
   type ISendFollow,
+  markFileRead,
   pendingApprovals,
   projectId,
   promptHistory,
   providerSendBlock,
   queueAction,
   queueShortcuts,
+  readingFile,
   resumable,
   resumeStopped,
   runtimeModes,
@@ -186,19 +193,11 @@ const keepFocus = (event: MouseEvent) => event.preventDefault();
 const NOTE = "mx-4 my-1 text-[12px]";
 const ERROR = `${NOTE} text-error-foreground ${HIDDEN_COLLAPSED}`;
 
-function useFocusRequests(focus: (threadId: string) => void) {
+function useComposerRequests<T>(name: string, take: (detail: T, event: Event) => void) {
   onSettled(() => {
-    const onRequest = (event: Event) => focus((event as CustomEvent<string>).detail);
-    window.addEventListener(FOCUS_COMPOSER_EVENT, onRequest);
-    return () => window.removeEventListener(FOCUS_COMPOSER_EVENT, onRequest);
-  });
-}
-
-function useTypedText(take: (event: Event, typed: ITypedText) => void) {
-  onSettled(() => {
-    const onTyped = (event: Event) => take(event, (event as CustomEvent<ITypedText>).detail);
-    window.addEventListener(TYPE_INTO_COMPOSER_EVENT, onTyped);
-    return () => window.removeEventListener(TYPE_INTO_COMPOSER_EVENT, onTyped);
+    const onRequest = (event: Event) => take((event as CustomEvent<T>).detail, event);
+    window.addEventListener(name, onRequest);
+    return () => window.removeEventListener(name, onRequest);
   });
 }
 
@@ -574,6 +573,7 @@ export function Composer(props: {
   const sessionApprovalPlaceholder = useSelect(approvalPlaceholder, session);
   const sessionResumable = useSelect(resumable, session);
   const sessionQueueShortcuts = useSelect(queueShortcuts, session);
+  const sessionReadingFile = useSelect(readingFile, session);
   const resuming = useInFlight(resumeStopped, () => sessionState());
   const sendingMessage = useInFlight(sendAction, () => sessionState());
   const forkingSide = useInFlight(startSideChat, () => environmentState());
@@ -712,7 +712,7 @@ export function Composer(props: {
     flush();
     editor.focusEnd();
   };
-  useFocusRequests((threadId) => {
+  useComposerRequests<string>(FOCUS_COMPOSER_EVENT, (threadId) => {
     if (threadId === held().ThreadId) expand();
   });
   // A tap on a control would take focus from the prompt and drop the on-screen keyboard.
@@ -756,6 +756,11 @@ export function Composer(props: {
       props.onSend?.();
       typingGuard.release();
       void dispatch(sendAfterDictation, dictation, held().ThreadId, mode, approvals, follow);
+      return;
+    }
+    if (sessionReadingFile()) {
+      // It only says what the message waits for.
+      if (holdsMessage()) dispatch(sendAction, session, mode);
       return;
     }
     if (resumes()) {
@@ -934,7 +939,7 @@ export function Composer(props: {
           pendingQuestion: asked() !== null,
           hasNonPromptContent: held().Attachments.length > 0,
           preparingImages: preparing().length > 0,
-          pendingDraftWork: keys().length > 0,
+          pendingDraftWork: keys().length > 0 || sessionReadingFile(),
           dictating: dictating(),
           prompt: held().Draft,
         }),
@@ -978,10 +983,10 @@ export function Composer(props: {
     setCursor(caret);
     if (!answering() && caret !== null) menu.search(text, caret);
   };
-  const writeDraft = (text: string, start: number, end: number) => {
+  const writeDraft = (text: string, start: number, end: number, records: IContextRecord[] = []) => {
     typingGuard.typed();
     stash.close();
-    dispatch(setDraft, session, text);
+    dispatch(setDraft, session, text, records);
     if (dictating())
       void dispatch(editDictation, dictation, held().ThreadId, {
         Text: text,
@@ -989,11 +994,15 @@ export function Composer(props: {
         End: end,
       });
   };
-  const replaceDraft = (text: string, caret: number) => {
-    editor.replace(text, caret);
+  const replaceDraft = (text: string, caret: number, records: IContextRecord[] = []) => {
+    editor.replace(
+      text,
+      caret,
+      records.map((record) => record.contextId),
+    );
     moveCaret(text, caret);
     const question = answering();
-    if (question === undefined) writeDraft(text, caret, caret);
+    if (question === undefined) writeDraft(text, caret, caret, records);
     else question.setCustomAnswer(text);
   };
   const pick = (item: IMenuItem) => {
@@ -1187,7 +1196,7 @@ export function Composer(props: {
       });
       if (step === null) return false;
       setHistoryPosition(step.Position);
-      replaceDraft(step.Prompt, step.Prompt.length);
+      replaceDraft(step.Prompt, step.Prompt.length, draftableRecords(step.Context));
       return true;
     };
     if (recall()) return true;
@@ -1223,7 +1232,40 @@ export function Composer(props: {
   ): boolean =>
     asked()?.initialAnswer === undefined &&
     intake.foldPaste(plainText, bypass, editor.text().length, selection);
-  useTypedText((event, typed) => {
+  useComposerRequests<IComposerCaretRequest>(COMPOSER_CARET_EVENT, (request) => {
+    if (request.ThreadId !== held().ThreadId) return;
+    if (answering() || rewinding() || submittingVoice()) return;
+    request.Caret = { Text: editor.text(), At: editor.selection().end };
+  });
+  // Follows onAttachPreviewFile in apps/web/src/components/ChatView.tsx.
+  const attachRead = async (read: () => Promise<File>): Promise<boolean> => {
+    const threadId = held().ThreadId;
+    dispatch(markFileRead, session, "begin");
+    try {
+      const file = await read();
+      if (!form.isConnected || held().ThreadId !== threadId) return false;
+      await intake.addFiles([file]);
+      return true;
+    } catch (error) {
+      if (form.isConnected && held().ThreadId === threadId)
+        toastManager.add({
+          type: "error",
+          title: "Unable to add to chat",
+          description:
+            error instanceof Error && error.message !== ""
+              ? error.message
+              : "The attachment is unavailable.",
+        });
+      return false;
+    } finally {
+      dispatch(markFileRead, session, "end");
+    }
+  };
+  useComposerRequests<IAttachToComposer>(ATTACH_TO_COMPOSER_EVENT, (request) => {
+    if (request.ThreadId !== held().ThreadId || rewinding() || submittingVoice()) return;
+    request.Taken = attachRead(request.Read);
+  });
+  useComposerRequests<ITypedText>(TYPE_INTO_COMPOSER_EVENT, (typed, event) => {
     if (!owns() || rewinding() || answerLocked() || submittingVoice()) return;
     event.preventDefault();
     expand();

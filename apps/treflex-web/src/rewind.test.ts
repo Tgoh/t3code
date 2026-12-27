@@ -32,6 +32,7 @@ import {
   setDraft,
   threadWorking,
 } from "./ThreadSession";
+import { chipOf, commentOn } from "./testing/comments";
 import {
   configSnapshot,
   connect,
@@ -783,6 +784,24 @@ describe("rewinding and forking", () => {
     expect(server.stored.Files.get(THREAD_ID)?.map((file) => file.Name)).toEqual(["recalled-0"]);
     expect(inFlightOf(server.runtime, editFromHere, () => server.session())).toBe(false);
     expect(server.session().RewindError).toBeUndefined();
+  });
+
+  it("edit from here brings back the message's comments as well", async () => {
+    const rig = await rewindServer();
+    const comment = commentOn("review-comment_1");
+    await rig.deliver("turn-item.updated", {
+      ...userTurn(2, `fix ${chipOf(comment)}`),
+      context: { version: 1, records: [comment] },
+    });
+    const editing = rig.editFrom("user-2", 1);
+    await settled();
+    await rig.choose("keepChanges");
+    await rig.land(rig.rewinds[0]!.CommandId);
+    expect(await editing).toBe(true);
+    expect(rig.server.stored.Drafts.get(THREAD_ID)).toMatchObject({
+      Text: `fix ${chipOf(comment)}`,
+      Contexts: [comment],
+    });
   });
 
   it("a rollback the stream delivers before the command returns still lands", async () => {

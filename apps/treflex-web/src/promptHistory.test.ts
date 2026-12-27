@@ -34,6 +34,18 @@ describe("prompt history", () => {
     ]);
   });
 
+  it("brings a prompt's context back with it", () => {
+    const context = { version: 1, records: [{ contextId: "c-1", kind: "review-comment" }] };
+    const entries = promptHistoryEntries([sent("m1", "first", "2026-01-01", { context })]);
+    const step = stepPromptHistory({
+      Direction: "backward",
+      Entries: entries,
+      Position: null,
+      Current: "",
+    });
+    expect(step).toMatchObject({ Prompt: "first", Context: context });
+  });
+
   it("puts prompts from history pages before the snapshot's messages", () => {
     const paged = (id: string, text: string) =>
       ({ id, text, createdBy: "user" }) as unknown as ISentMessage & { id: string };

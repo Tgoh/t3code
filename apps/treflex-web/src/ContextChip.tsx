@@ -60,13 +60,15 @@ export function useOpenInPanel() {
 }
 
 // Follows ContextChipPopover in apps/web/src/components/contextChipParts.tsx.
-function ChipPopover(props: {
+export function ChipPopover(props: {
   color: string;
   icon: JSX.Element;
   label: string;
   /** What the chip names, for a screen reader. */
   kind: string;
-  copy: string;
+  copy?: string | undefined;
+  /** What takes focus on open, as in `PopoverPopup`. */
+  initialFocus?: ((popup: HTMLElement) => HTMLElement | null) | undefined;
   children: (close: () => void) => JSX.Element;
 }) {
   const [open, setOpen] = createSignal(false);
@@ -97,6 +99,7 @@ function ChipPopover(props: {
             width="lg"
             padding="compact"
             label={`${props.kind} ${props.label}`}
+            {...(props.initialFocus === undefined ? {} : { initialFocus: props.initialFocus })}
             onClose={() => setOpen(false)}
           >
             {props.children(() => setOpen(false))}

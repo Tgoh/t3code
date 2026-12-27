@@ -13,6 +13,7 @@ import {
   SkillChip,
   useOpenInPanel,
 } from "./ContextChip";
+import { ContextRecordChip } from "./ReviewComment";
 import Environment from "./Environment";
 import { ThreadChip, useThreadTitle } from "./Markdown";
 import { PathIcon } from "./PathIcon";
@@ -67,9 +68,14 @@ export function useComposerChips(skills: () => readonly ServerProviderSkill[]): 
     },
   );
   const title = useThreadTitle();
+  const sessionState = useEntity(useProvider(ThreadSession));
+  const records = createMemo(
+    (): ReadonlySet<string> => new Set(sessionState().Contexts.map((record) => record.contextId)),
+  );
   return {
     skills,
     models,
+    records,
     threadTitle: (threadId, environmentId) =>
       environmentId === environmentState().EnvironmentId ? title(threadId) : undefined,
     render: (chip) => {
@@ -91,6 +97,13 @@ export function useComposerChips(skills: () => readonly ServerProviderSkill[]): 
           return <SecretChip name={chip.Name} />;
         case "thread":
           return <LinkedThreadChip href={chip.Href} label={chip.Label} />;
+        case "context":
+          return (
+            <ContextRecordChip
+              label={chip.Label}
+              record={sessionState().Contexts.find((record) => record.contextId === chip.Id)}
+            />
+          );
       }
     },
   };
