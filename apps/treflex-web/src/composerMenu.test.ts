@@ -128,6 +128,7 @@ describe("menu items", () => {
         Label: "a (1).ts",
         Description: "src",
         Insert: "[a (1).ts](src/a%20%281%29.ts) ",
+        Path: "src/a (1).ts",
       },
     ]);
     const decomposed = "café/résumé.md";

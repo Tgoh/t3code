@@ -23,6 +23,8 @@ import {
   skillItems,
   slashItems,
 } from "./composerMenu";
+import { mentionItems } from "./composerMentions";
+import Environment from "./Environment";
 import {
   folderKey,
   getDefaultFolderSkills,
@@ -30,8 +32,9 @@ import {
   type IFolderTarget,
   scanFolder,
 } from "./folderSkills";
-import { Blocks, File as FileIcon, Folder, Package, Settings, UserRound } from "./icons";
+import { Blocks, Folder, MessagesSquare, Package, Settings, UserRound } from "./icons";
 import { stepHighlight } from "./listNavigation";
+import { FileIcon } from "./Markdown";
 import { slashOffers } from "./slashCommands";
 import ThreadSession from "./ThreadSession";
 import { clockNow } from "./timestamps";
@@ -39,10 +42,17 @@ import { Badge } from "./ui/Badge";
 import { CommandGroup, CommandItem, CommandList } from "./ui/Command";
 import { fileSearchRoot, menuCatalog } from "./ThreadSession";
 
-const ICONS = { file: FileIcon, directory: Folder, command: null, skill: null };
+const ICONS = {
+  file: null,
+  directory: { Icon: Folder, Class: "size-4 shrink-0 text-icon-muted" },
+  thread: { Icon: MessagesSquare, Class: "size-4 shrink-0 text-secondary-label" },
+  command: null,
+  skill: null,
+};
 
 /** The `@`, `/` and `$` menu state for one composer, driven by its text and caret. */
 export function useComposerMenu(text: () => string, cursor: () => number) {
+  const environmentState = useEntity(useProvider(Environment));
   const session = useProvider(ThreadSession);
   const sessionState = useEntity(session);
   const sessionMenuCatalog = useSelect(menuCatalog, session);
@@ -95,10 +105,29 @@ export function useComposerMenu(text: () => string, cursor: () => number) {
     if (held === null) return false;
     return held.kind === "path" ? filesState().Query !== held.query : scanning();
   };
+  // Follows stock in ranking threads by how recent they were when the composer mounted.
+  const mountedAt = clockNow();
+  const mentions = createMemo(
+    (): IMenuItem[] => {
+      const held = open();
+      if (held?.kind !== "path") return [];
+      const { Threads, Projects } = environmentState().Replica.Shell;
+      return mentionItems({
+        threads: Object.values(Threads),
+        projects: Object.values(Projects),
+        environmentId: sessionState().EnvironmentId,
+        threadId: sessionState().ThreadId,
+        query: held.query,
+        now: mountedAt,
+      });
+    },
+    // A running thread's updates would otherwise redraw the rows under the pointer.
+    { equals: (left, right) => JSON.stringify(left) === JSON.stringify(right) },
+  );
   const items = createMemo((): IMenuItem[] => {
     const held = open();
     if (held === null) return [];
-    if (held.kind === "path") return fileItems(filesState().Entries);
+    if (held.kind === "path") return [...mentions(), ...fileItems(filesState().Entries)];
     const catalog = offered();
     return held.kind === "skill"
       ? skillItems(catalog.Skills, held.query)
@@ -191,7 +220,7 @@ export function ComposerCommandMenu(props: {
           <CommandGroup>
             <For each={props.menu.items()}>
               {(item, index) => {
-                const Icon = ICONS[item.Kind];
+                const icon = ICONS[item.Kind];
                 const active = () => index() === props.menu.highlight();
                 let row: HTMLElement | undefined;
                 createEffect(active, (isActive) => {
@@ -208,14 +237,17 @@ export function ComposerCommandMenu(props: {
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => props.onPick(item)}
                   >
-                    <Show when={Icon}>
-                      {(Shown) => (
+                    <Show when={icon}>
+                      {(shown) => (
                         <Dynamic
-                          component={Shown()}
+                          component={shown().Icon}
                           aria-hidden="true"
-                          class="size-4 shrink-0 text-secondary-label"
+                          class={shown().Class}
                         />
                       )}
+                    </Show>
+                    <Show when={item.Path}>
+                      {(path) => <FileIcon path={path()} class="size-4 shrink-0" />}
                     </Show>
                     <span class="flex min-w-0 flex-1 items-center gap-2">
                       <span class="min-w-0 max-w-[45%] shrink-0 truncate font-sans text-xs font-medium">
