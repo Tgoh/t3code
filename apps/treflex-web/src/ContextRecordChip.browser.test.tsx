@@ -333,6 +333,24 @@ describe("copying a chip", () => {
     expect(copied.getData("text/html")).toContain("data-t3-context-fragment");
   });
 
+  it("copies a whole sent message with its records, and its lost chips as words", async () => {
+    const write = vi.spyOn(navigator.clipboard, "write").mockResolvedValue();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    const text = `see ${chipOf(RECORDS.terminal)}`;
+    const copy = async (records: unknown[]) => {
+      const { host } = await mount({ text, records });
+      host.querySelector<HTMLElement>("[aria-label='Copy message']")!.click();
+    };
+    await copy([RECORDS.terminal]);
+    await vi.waitFor(() => expect(write).toHaveBeenCalledOnce());
+    const [item] = write.mock.calls[0]![0];
+    expect(await (await item!.getType("text/plain")).text()).toBe(text);
+    expect(await (await item!.getType("text/html")).text()).toContain("data-t3-context-fragment");
+    await copy([]);
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("see Terminal 1 lines 3-4"));
+    vi.restoreAllMocks();
+  });
+
   it("leaves a copy of plain words to the browser", async () => {
     const at = await mount({
       text: `words\n\n${chipOf(RECORDS.terminal)}`,
