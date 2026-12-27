@@ -4266,13 +4266,6 @@ export const toggleMaximized = action(function* toggleMaximized(
   yield* panelChanged(draft);
 });
 
-/** Gives the thread its room back, for something that opens under a maximized panel. */
-export const restoreSize = action(function* restoreSize(draft: IThreadSession): ActionGenerator {
-  if (!draft.Panels.Right.Maximized) return;
-  draft.Panels.Right.Maximized = false;
-  yield* storePanel(draft);
-});
-
 export const resizeRightPanel = action(function* resizeRightPanel(
   draft: IThreadSession,
   width: number,
