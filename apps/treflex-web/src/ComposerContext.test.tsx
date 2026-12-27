@@ -1,7 +1,7 @@
 import { render } from "@solidjs/web";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
 import { flush } from "solid-js";
-import { fireResource, settled } from "treflex";
+import { action, fireResource, settled } from "treflex";
 import { TreflexProvider } from "treflex-solid";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vite-plus/test";
 
@@ -10,7 +10,7 @@ import Environment, { newThread } from "./Environment";
 import type { IWireShellItem } from "./Infrastructure/wire";
 import { connect } from "./testing/server";
 import { emptyProjection, snapshotOf, THREAD_ID } from "./testing/threadFixture";
-import ThreadSession, { send, setDraft } from "./ThreadSession";
+import ThreadSession, { type IThreadSession, send, setDraft } from "./ThreadSession";
 
 const PROJECT = { id: "project-1", title: "One", workspaceRoot: "/repo" };
 
@@ -159,6 +159,25 @@ it("locks both controls while the first message is sent", async () => {
   expect(at.control("Workspace")!.tagName).toBe("DIV");
   at.answer();
   await sending;
+});
+
+it("locks the workspace, not the branch, while several models are chosen", async () => {
+  const at = await strip();
+  const models = ["one", "two"].map((model) => ({ instanceId: "codex", model }) as never);
+  await at.server.runtime.dispatch(
+    action(function* choose(draft: IThreadSession) {
+      draft.SeveralModels = models;
+    }),
+    at.session(),
+  );
+  flush();
+  const locked = at.control("Workspace")!;
+  expect([locked.tagName, locked.getAttribute("aria-label"), locked.dataset.tip]).toEqual([
+    "DIV",
+    "Workspace: New worktree",
+    "Each model starts in its own worktree.",
+  ]);
+  expect((at.control("Branch") as HTMLButtonElement).disabled).toBe(false);
 });
 
 it("a pick puts the caret back in the prompt with a mouse", async () => {

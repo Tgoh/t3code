@@ -24,7 +24,7 @@ import {
   skillItems,
   slashItems,
 } from "./composerMenu";
-import { mentionItems } from "./composerMentions";
+import { mentionItems, mentionThreads } from "./composerMentions";
 import Environment from "./Environment";
 import { FolderSkillsProvider, useFolderTarget, useOffered } from "./FolderCatalog";
 import { scanFolder } from "./folderSkills";
@@ -102,14 +102,23 @@ export function useComposerMenu(text: () => string, cursor: () => number | null)
   };
   // Follows stock in ranking threads by how recent they were when the composer mounted.
   const mountedAt = clockNow();
+  const listsMentions = createMemo(() => open()?.kind === "path");
+  // Reads every field of every thread, so it stays out of the memo that runs on each key.
+  const threads = createMemo(() =>
+    listsMentions()
+      ? mentionThreads(
+          Object.values(environmentState().Replica.Shell.Threads),
+          sessionState().EnvironmentId,
+        )
+      : [],
+  );
   const mentions = createMemo(
     (): IMenuItem[] => {
       const held = open();
       if (held?.kind !== "path") return [];
-      const { Threads, Projects } = environmentState().Replica.Shell;
       return mentionItems({
-        threads: Object.values(Threads),
-        projects: Object.values(Projects),
+        threads: threads(),
+        projects: Object.values(environmentState().Replica.Shell.Projects),
         providers: environmentState().Replica.Config?.providers ?? [],
         offered: environmentState().Replica.Providers,
         environmentId: sessionState().EnvironmentId,

@@ -195,7 +195,11 @@ export function WorkspaceControl(props: {
   const previous = useSelect(offeredWorktree, session);
   const sending = useInFlight(send, () => sessionState());
   const [trigger, setTrigger] = createSignal<HTMLElement | null>(null);
-  const tip = () => workspace.path() ?? workspace.label();
+  const several = () => sessionState().SeveralModels !== undefined;
+  const tip = () =>
+    workspace.draft()?.OffersModes === true && several()
+      ? "Each model starts in its own worktree."
+      : (workspace.path() ?? workspace.label());
   const choose = (value: string) => {
     const offered = previous();
     if (value !== PREVIOUS_WORKTREE) void dispatch(chooseEnvMode, session, value as IEnvMode);
@@ -207,7 +211,7 @@ export function WorkspaceControl(props: {
     <PathMenu path={workspace.path()}>
       {(onContextMenu) => (
         <Show
-          when={workspace.draft()?.OffersModes === true && !sending()}
+          when={workspace.draft()?.OffersModes === true && !several() && !sending()}
           fallback={
             <div
               class={props.inertClass}
