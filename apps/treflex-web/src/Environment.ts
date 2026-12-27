@@ -125,6 +125,7 @@ import { lookUpLineageTitles } from "./lineageTitles";
 import type { IProjectFaviconTarget } from "./projectIcon";
 import { toSortableThread } from "./projectOrder";
 import {
+  followInbox,
   getDefaultShell,
   type IShell,
   openShellStream,
@@ -320,6 +321,7 @@ const followAddress = action(function* followAddress(
     if (threadId !== null && threadId !== previous) yield* showThread(draft, threadId);
     if (threadId === null && previous !== null) {
       draft.Local.SelectedThreadId = null;
+      yield* handOff(followInbox(draft.Replica.Shell));
       yield* leaveThread(draft, previous);
     }
     yield* openView(draft, held.View);
@@ -655,6 +657,7 @@ function* showThread(draft: IEnvironment, threadId: string): ActionGenerator {
 function* placeThread(draft: IEnvironment, threadId: string): ActionGenerator {
   const previous = draft.Local.SelectedThreadId;
   draft.Local.SelectedThreadId = threadId;
+  yield* handOff(followInbox(draft.Replica.Shell));
   if (previous !== null) yield* leaveThread(draft, previous, previous !== sideOfSelected(draft));
   if (draft.Local.ThreadSessions[threadId]?.NewThreadProjectId != null) return;
   yield* openThread(draft, threadId);

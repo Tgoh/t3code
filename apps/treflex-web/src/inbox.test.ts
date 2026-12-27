@@ -49,7 +49,7 @@ describe("the Working shelf's exit grace", () => {
   it.each([
     ["needs the user", { Actionable: true }],
     ["moved to another section", { Placement: "pinned" }],
-    ["is pinned, settled or snoozed", { Excluded: true }],
+    ["is settled or snoozed", { Excluded: true }],
     ["ended long ago", { EndedAt: 1_500 - 60_000 }],
   ])("returns a thread at once when it %s", (_label, change: Partial<IInboxFacts>) => {
     const inbox = empty();

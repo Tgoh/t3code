@@ -17,7 +17,6 @@ import { minute } from "./Infrastructure/clock";
 import { type IPreferences, storePreferencesEffect } from "./Infrastructure/preferences";
 import type { IProjectSort } from "./projectOrder";
 import {
-  followInbox,
   heldRows,
   shellInbox,
   sidebarRowThreadId,
@@ -51,7 +50,6 @@ export const setPreferences = action(function* setPreferences(
   const limits = usageMetric(held.Metric) === "limits";
   Object.assign(draft.Local.Preferences, patch);
   yield* storePreferencesEffect({ Patch: patch });
-  if (patch.GroupByProject !== undefined) yield* handOff(followInbox(draft.Replica.Shell));
   const page = draft.Local.UsagePage;
   if (patch.Usage === undefined || page === null) return;
   const nextDays = usageDays(patch.Usage.Days);

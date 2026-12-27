@@ -3,8 +3,12 @@ import {
   action,
   type ActionGenerator,
   createTestRuntime,
+  type Entity,
   fireResource,
   fireTimer,
+  handOff,
+  implementation,
+  registerDataSource,
   settled,
 } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
@@ -20,8 +24,9 @@ import {
   threadCommand,
   toggleSettleOpenThread,
 } from "./Environment";
+import { isWorkingIn } from "./inbox";
 import type { IThreadCommand } from "./Infrastructure/commandEffects";
-import type { IPreferences } from "./Infrastructure/preferences";
+import { clockNowEffect, type IPreferences } from "./Infrastructure/preferences";
 import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireShellItem, IWireThreadShell } from "./Infrastructure/wire";
 import { adjacentThread } from "./keybindings";
@@ -39,8 +44,11 @@ import { type IProjectSort, orderFolders } from "./projectOrder";
 import { openView, writeSetting } from "./Settings";
 import {
   activityAt,
+  backgroundRows,
+  canArchive,
   canMarkUnread,
   canSnooze,
+  followInbox,
   heldRows,
   holdRows,
   InboxGrace,
@@ -48,11 +56,14 @@ import {
   isSnoozed,
   projectFolders,
   rowConnection,
+  runtimeStatus,
+  shellInbox,
   sidebarRowThreadId,
   sidebarSections,
   sidebarStatus,
   sidebarThreads,
   splitsWorking,
+  Stream,
   subagentRequests,
   threadWorking,
   threadWorking as rowWorking,
@@ -66,6 +77,7 @@ import { emptyProjection, snapshotOf, THREAD_ID } from "./testing/threadFixture"
 
 const AT = "2026-01-01T00:00:00.000Z";
 const LATER = "2026-01-01T01:00:00.000Z";
+const EARLIER = "2025-12-31T23:00:00.000Z";
 
 const thread = (overrides: Record<string, unknown> = {}) =>
   ({
@@ -234,6 +246,7 @@ describe("whose turn it is", () => {
     ...ended,
     pendingBackgroundTasks: [{ taskId: "b", kind: "command", awaited: true }],
   };
+  const unread = { lastVisitedAt: EARLIER };
   const plan = { interactionMode: "plan", hasActionableProposedPlan: true };
   const asked = (kind: string) => ({ pendingRuntimeRequest: { id: "q", kind, createdAt: AT } });
   const AGENTS = ["preparing", "working", "waiting", "reconnecting", "offline"];
@@ -243,6 +256,30 @@ describe("whose turn it is", () => {
     ["running", {}, true],
     ["waiting on another thread", { blockedOnThreadWait: true }, true],
     ["waiting on its background work", background, true],
+    ["done with an unread reply over background work", { ...background, ...unread }, false],
+    ["done with a read reply over background work", { ...background, lastVisitedAt: LATER }, true],
+    ["running with an unread reply", { ...unread, latestRunCompletedAt: AT }, true],
+    [
+      "running again over background work, with an unread reply",
+      { ...background, ...unread, status: "running", activeRunId: "run-1" },
+      true,
+    ],
+    [
+      "running a hidden run over background work",
+      { ...background, ...unread, activityRunStatus: "running" },
+      true,
+    ],
+    ["stopped over background work", { ...background, ...unread, status: "interrupted" }, true],
+    [
+      "done with a quiet run over background work",
+      { ...background, ...unread, latestRunQuiet: true },
+      true,
+    ],
+    [
+      "done with a wake's unread reply over background work",
+      { ...background, ...unread, latestRunBackgroundWake: true },
+      false,
+    ],
     ["refreshing its sign-in", asked("auth_refresh"), true],
     ["running with an older plan", plan, true],
     ["waiting for a plan's approval", { ...ended, ...plan }, false],
@@ -289,6 +326,124 @@ describe("whose turn it is", () => {
     expect(runtime.select(heldRows, runtime.state)).toEqual({ "t-1": true });
     await runtime.dispatch(holdRows, runtime.state, false);
     expect(runtime.select(heldRows, runtime.state)).toBeNull();
+  });
+});
+
+describe("a row with an unread reply over background work", () => {
+  const ENDED = Date.parse(AT);
+  const running = { lastVisitedAt: EARLIER, latestRunCompletedAt: null };
+  const replied = {
+    ...running,
+    status: "completed",
+    activeRunId: null,
+    latestRunCompletedAt: AT,
+    pendingBackgroundTasks: [{ taskId: "b", kind: "subagent" }],
+  };
+  const read = { ...replied, lastVisitedAt: LATER };
+
+  interface ITree extends Entity<ITree> {
+    Shell: IShell;
+    Local: Entity & { SelectedThreadId: string | null };
+  }
+  const start = action(function* start(draft: ITree): ActionGenerator {
+    yield* registerDataSource(draft, "Selection", draft.Local as never);
+  });
+  const change = action(function* change(
+    draft: ITree,
+    shown: { Row?: Record<string, unknown>; Selected?: string | null },
+  ): ActionGenerator {
+    if (shown.Row !== undefined) draft.Shell.Threads["t-1"] = thread(shown.Row);
+    if (shown.Selected !== undefined) draft.Local.SelectedThreadId = shown.Selected;
+    yield* handOff(followInbox(draft.Shell));
+  });
+
+  async function sidebar(row: Record<string, unknown>, selected: string | null = null) {
+    let now = ENDED;
+    const runtime = createTestRuntime<ITree>(
+      {
+        $Id: "Tree",
+        Shell: { $Id: "Tree/Shell", EnvironmentId: "e", Threads: { "t-1": thread(row) } },
+        Local: { $Id: "Tree/Local", SelectedThreadId: selected, View: null },
+      } as never,
+      { implementations: [implementation(clockNowEffect, () => now)] },
+    );
+    const shell = () => runtime.state.Shell;
+    await runtime.dispatch(start, runtime.state);
+    await runtime.dispatch(Stream, shell(), { Item: { kind: "synchronized" } } as never);
+    return {
+      update: async (shown: { Row?: Record<string, unknown>; Selected?: string | null }) => {
+        await runtime.dispatch(change, runtime.state, shown);
+        await settled();
+      },
+      wait: async (ms: number) => {
+        now += ms;
+        await runtime.dispatch(InboxGrace, shell());
+      },
+      /** The row's group, and the status it shows, which decides its look. */
+      row: () => {
+        const held = shell().Threads["t-1"]!;
+        const inbox = runtime.select(shellInbox, shell());
+        const rows = runtime.select(backgroundRows, shell());
+        return [
+          isWorkingIn(inbox, held.id, threadWorking(held, undefined)) ? "working" : "waiting",
+          sidebarStatus(held, undefined, undefined, rows[held.id]),
+        ];
+      },
+    };
+  }
+
+  it("waits for the user once the grace ends", async () => {
+    const { row, update, wait } = await sidebar(running);
+    await update({ Row: replied });
+    expect(row()).toEqual(["working", "waiting"]);
+    await wait(2_000);
+    expect(row()).toEqual(["waiting", "done"]);
+  });
+
+  it("gives a pinned row's look the grace too", async () => {
+    const { row, update } = await sidebar({ ...running, pinnedAt: EARLIER });
+    await update({ Row: { ...replied, pinnedAt: EARLIER } });
+    expect(row()).toEqual(["working", "waiting"]);
+  });
+
+  it("never leaves the working ones when the turn starts again within the grace", async () => {
+    const { row, update, wait } = await sidebar(running);
+    await update({ Row: replied });
+    await update({ Row: { ...running, latestRunId: "run-2", activeRunId: "run-2" } });
+    await wait(5_000);
+    expect(row()).toEqual(["working", "working"]);
+  });
+
+  it("keeps its place while it's open, and goes back to the working ones once left", async () => {
+    const { row, update } = await sidebar(replied);
+    expect(row()).toEqual(["waiting", "done"]);
+    await update({ Selected: "t-1" });
+    await update({ Row: read });
+    expect(row()).toEqual(["waiting", "ready"]);
+    await update({ Selected: "t-2" });
+    expect(row()).toEqual(["working", "waiting"]);
+    await update({ Selected: "t-1" });
+    expect(row()).toEqual(["working", "waiting"]);
+  });
+
+  it("stays with the working ones when the reply is read as it lands", async () => {
+    const { row, update, wait } = await sidebar(running, "t-1");
+    await update({ Row: replied });
+    await update({ Row: read });
+    await wait(5_000);
+    expect(row()).toEqual(["working", "waiting"]);
+  });
+
+  it("goes quiet when the open thread's turn starts, held or not", async () => {
+    const { row, update } = await sidebar(replied, "t-1");
+    await update({ Row: read });
+    await update({ Row: { ...running, latestRunId: "run-2", activeRunId: "run-2" } });
+    expect(row()).toEqual(["working", "working"]);
+  });
+
+  it("is no more free to archive than before", () => {
+    expect(canArchive(thread(replied))).toBe(canArchive(thread(read)));
+    expect(runtimeStatus(thread(replied))).toBe("idle");
   });
 });
 
@@ -1249,7 +1404,7 @@ describe("the sidebar", () => {
     expect(status({ status: "running" })).toBe("working");
     const holding = { pendingBackgroundTasks: [{ kind: "subagent", awaited: true }] };
     const unseen = { latestRunCompletedAt: at, lastVisitedAt: "2025-01-01" };
-    expect(status({ status: "completed", ...unseen, ...holding })).toBe("waiting");
+    expect(status({ status: "completed", ...unseen, ...holding })).toBe("done");
     expect(status({ status: "running", ...holding })).toBe("waiting");
     expect(status({ status: "running", blockedOnThreadWait: true })).toBe("waiting");
     expect(
