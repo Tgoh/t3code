@@ -48,6 +48,7 @@ export {
   VOICE_AUDIO_GRANT_STORAGE_KEY,
   voiceAudioGrantSavedKey,
 } from "./destination.ts";
+export { recentRecordingPeaks, recordingFile, recordingPeaks, waveformBars } from "./recording.ts";
 export { openSpeechStream } from "./stream.ts";
 export {
   VoiceTranscriptionError,

@@ -6,12 +6,14 @@ import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import Dictation, {
   type IRecording,
   MISSING_MODEL,
+  RETRYABLE_TRANSCRIPTIONS,
   STALE_DRAFT,
   cancelDictation,
   prewarmDictation,
   recording,
   startDictation,
   stopDictation,
+  takesRecording,
 } from "./Dictation";
 import Environment from "./Environment";
 import { canCaptureVoice } from "./Infrastructure/dictation";
@@ -23,6 +25,7 @@ import { createMediaQuery } from "./viewport";
 import { visibleThreadId } from "./checkout";
 import { openView } from "./Settings";
 import { selectThread } from "./Environment";
+import ThreadSession from "./ThreadSession";
 
 // iOS can fire mousedown after a prevented pointerdown, and its default blurs the prompt.
 const keepFocus = (event: MouseEvent) => event.preventDefault();
@@ -53,35 +56,47 @@ const ERROR_LABELS: Record<string, string> = {
   [MISSING_MODEL]: "No model installed",
 };
 
-const RETRYABLE_TRANSCRIPTIONS = new Set([
-  "Could not transcribe this recording.",
-  "Voice transcription on this environment failed.",
-]);
+/** Whether the mic attaches a recording to this thread's draft instead of dictating. */
+export function useAttachesRecording() {
+  const session = useProvider(ThreadSession);
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const takes = useSelect(takesRecording, session);
+  return () => environmentState().Local.Preferences.RawAudio === true && takes();
+}
 
-/** Whether this client offers dictation: not turned off, a server that transcribes, a browser that captures. */
-export function useVoiceOffered() {
+/**
+ * Whether this client offers voice input: a browser that captures, and either a recording to attach
+ * or dictation that isn't turned off, on a server that transcribes.
+ */
+export function useVoiceOffered(attaches: () => boolean) {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
   return () =>
-    environmentState().Local.Preferences.VoiceDestination !== "off" &&
-    environmentState().Replica.Config?.environment.capabilities.voiceTranscription === true &&
-    canCaptureVoice();
+    canCaptureVoice() &&
+    (attaches() ||
+      (environmentState().Local.Preferences.VoiceDestination !== "off" &&
+        environmentState().Replica.Config?.environment.capabilities.voiceTranscription === true));
 }
 
 export function MicButton(props: {
+  attaches: boolean;
   shortcut: string | null;
   disabled: boolean;
   onStart: () => void;
 }) {
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
-  const label = () => `Start voice input${props.shortcut ? ` (${props.shortcut})` : ""}`;
-  const prewarm = () => void dispatch(prewarmDictation, environment);
+  const name = () => (props.attaches ? "Record audio" : "Start voice input");
+  const label = () => `${name()}${props.shortcut ? ` (${props.shortcut})` : ""}`;
+  const prewarm = () => {
+    if (!props.attaches) void dispatch(prewarmDictation, environment);
+  };
   return (
     <Button
       variant="ghost"
       size="icon-sm"
-      aria-label="Start voice input"
+      aria-label={name()}
       data-tip={label()}
       disabled={props.disabled}
       onPointerEnter={prewarm}
@@ -162,12 +177,18 @@ function Elapsed(props: { startedAt: number | null }) {
 }
 
 // Follows ComposerSpeechRecordingPill and VoiceInputErrorPill in apps/web/src/components/chat.
-export function DictationPill(props: { dictation: IRecording; onRetry: () => void }) {
+export function DictationPill(props: {
+  dictation: IRecording;
+  onRetry: () => void;
+  /** Runs before the recording stops. */
+  onFinish?: () => void;
+}) {
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
   const voice = useProvider(Dictation);
   const phase = () => props.dictation.Phase;
   const cancel = () => void dispatch(cancelDictation, voice);
+  const finishing = () => (props.dictation.Attaches ? "Saving…" : "Transcribing…");
   return (
     <Show
       when={phase() !== "error"}
@@ -240,7 +261,7 @@ export function DictationPill(props: { dictation: IRecording; onRetry: () => voi
             phase() === "recording"
               ? "Recording"
               : phase() === "transcribing"
-                ? "Transcribing…"
+                ? finishing()
                 : "Starting…"
           }
         >
@@ -250,7 +271,7 @@ export function DictationPill(props: { dictation: IRecording; onRetry: () => voi
               <>
                 <Spinner aria-hidden="true" size="sm" tone="muted" class="shrink-0" />
                 <span class="min-w-0 truncate text-[14px] text-muted-foreground">
-                  {phase() === "transcribing" ? "Transcribing…" : "Starting…"}
+                  {phase() === "transcribing" ? finishing() : "Starting…"}
                 </span>
               </>
             }
@@ -269,7 +290,10 @@ export function DictationPill(props: { dictation: IRecording; onRetry: () => voi
             data-tip="Finish voice input"
             onPointerDown={keepFocus}
             onMouseDown={keepFocus}
-            onClick={() => void dispatch(stopDictation, voice)}
+            onClick={() => {
+              props.onFinish?.();
+              void dispatch(stopDictation, voice);
+            }}
           >
             <Check />
           </Button>
@@ -328,6 +352,7 @@ export function DictationIndicator() {
     const id = threadId();
     return id === null ? "" : (environmentState().Replica.Shell.Threads[id]?.title ?? "New thread");
   };
+  const open = () => void dispatch(selectThread, environment, threadId()!);
   const retry = () => {
     const id = threadId();
     const text = id === null ? undefined : environmentState().Local.ThreadSessions[id]?.Draft;
@@ -342,15 +367,17 @@ export function DictationIndicator() {
     <Show when={offScreen()}>
       <div class="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+12px)] z-100 flex justify-center px-4">
         <div class="pointer-events-auto flex max-w-full items-center gap-1 rounded-full bg-popover p-0.5 shadow-lg/5 ring-1 ring-border">
-          <Button
-            size="sm-pill"
-            variant="ghost"
-            class="min-w-0 shrink"
-            onClick={() => void dispatch(selectThread, environment, threadId()!)}
-          >
+          <Button size="sm-pill" variant="ghost" class="min-w-0 shrink" onClick={open}>
             <span class="truncate">{title()}</span>
           </Button>
-          <DictationPill dictation={held()} onRetry={retry} />
+          <DictationPill
+            dictation={held()}
+            onRetry={retry}
+            onFinish={() => {
+              // Only the thread's own composer can attach a recording.
+              if (held().Attaches) open();
+            }}
+          />
         </div>
       </div>
     </Show>

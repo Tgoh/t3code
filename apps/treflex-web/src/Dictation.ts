@@ -8,12 +8,14 @@ import {
   type SelectorGenerator,
   attempt,
   generateGuid,
+  getData,
   isEnded,
   open,
   openResource,
   parallel,
   publishToNearest,
   resource,
+  select,
   handOff,
   transientKind,
   named,
@@ -38,7 +40,13 @@ import { storedClientSettingsEffect } from "./Infrastructure/settings";
 import { ServerError } from "./Infrastructure/serverError";
 import { toast, toastFailure } from "./Infrastructure/toasts";
 import { openView } from "./Settings";
-import { type ISendFollow, threadProjectId } from "./ThreadSession";
+import {
+  effectiveModel,
+  type ISendFollow,
+  type IThreadSession,
+  questionTarget,
+  threadProjectId,
+} from "./ThreadSession";
 import { askList, followList, loadModels } from "./VoiceModels";
 
 declare module "treflex" {
@@ -52,6 +60,13 @@ declare module "treflex" {
       Before: string;
       Text: string;
       Mode: IDispatchMode | null;
+      Approvals: string[];
+      Follow: ISendFollow;
+    };
+    /** A recording is in a thread's draft, and a send was waiting for it. */
+    "Dictation/Attached": {
+      ThreadId: string;
+      Mode: IDispatchMode;
       Approvals: string[];
       Follow: ISendFollow;
     };
@@ -81,6 +96,8 @@ export interface IRecording {
   SubmitFollow: ISendFollow;
   /** The transcript was refused, so the idle that follows it keeps the error showing. */
   HoldError: boolean;
+  /** The recording itself goes into the draft, rather than its transcript. */
+  Attaches: boolean;
 }
 
 const IDLE: IRecording = {
@@ -94,6 +111,7 @@ const IDLE: IRecording = {
   SubmitApprovals: [],
   SubmitFollow: "stay",
   HoldError: false,
+  Attaches: false,
 };
 
 // A restore can't reopen a live microphone.
@@ -103,6 +121,12 @@ export const STALE_DRAFT =
   "The draft changed while voice input was running. The transcript was not added.";
 export const MISSING_MODEL =
   "No transcription model is installed. Download one in Settings → Voice.";
+
+/** Errors that kept the recording, which the next press transcribes again. */
+export const RETRYABLE_TRANSCRIPTIONS = new Set([
+  "Could not transcribe this recording.",
+  "Voice transcription on this environment failed.",
+]);
 
 /** Follows voiceInputBlocksSubmission in packages/client-runtime/src/voice-input/controller.ts. */
 export const dictationBusy = (phase: VoiceInputPhase) =>
@@ -160,6 +184,18 @@ function* recordingOptions(
   };
 }
 
+// Follows acceptsAudio in apps/web/src/components/chat/ChatComposer.tsx.
+/** Whether the draft can go to its model with a recording attached. */
+export function* takesRecording(draft: IThreadSession): SelectorGenerator<boolean> {
+  if (draft.SeveralModels !== undefined || (yield* questionTarget(draft)) !== null) return false;
+  const model = yield* effectiveModel(draft);
+  const providers = (yield* getData(draft, "Replica"))?.Config?.providers ?? [];
+  const provider = providers.find((held) => held.instanceId === model?.instanceId);
+  return (
+    provider?.models.some((held) => held.slug === model?.model && held.supportsAudioInput) === true
+  );
+}
+
 // Follows start in apps/web/src/speech/useEnvironmentSpeechInput.ts: the destination's status is
 // read fresh first, and a missing model points to Voice settings instead of recording.
 export const startDictation = action(function* startDictation(
@@ -169,11 +205,29 @@ export const startDictation = action(function* startDictation(
 ) {
   const state = yield* recordingMark(draft.Local.Dictation);
   if (state.Phase !== "idle" && state.Phase !== "error") return;
+  const session = draft.Local.ThreadSessions[threadId];
+  const takes = session !== undefined && (yield* select(takesRecording, session));
+  const retries = state.ThreadId === threadId && RETRYABLE_TRANSCRIPTIONS.has(state.Error ?? "");
+  if (takes && draft.Local.Preferences.RawAudio === true && !retries) {
+    Object.assign(state, { ...IDLE, ThreadId: threadId, Phase: "preparing", Attaches: true });
+    yield* resource(draft.Local.Dictation, "Voice/Dictation").record({
+      ThreadId: threadId,
+      Draft: text,
+    });
+    return;
+  }
   if (draft.Local.Preferences.VoiceDestination === null) {
     yield* openView(draft, { Kind: "settings", Page: "voice" });
     return;
   }
   if (draft.Local.Preferences.VoiceDestination !== "server") return;
+  if (takes && draft.Local.Preferences.RawAudio === null) {
+    yield* setPreferences(draft, { RawAudio: false });
+    yield* toast({
+      Kind: "info",
+      Title: "This model accepts audio. You can turn on raw audio in Settings → Voice.",
+    });
+  }
   const startId = yield* generateGuid();
   Object.assign(state, { ...IDLE, ThreadId: threadId, StartId: startId, Phase: "preparing" });
   const asked = yield* askList(draft.Local.Dictation);
@@ -286,7 +340,19 @@ export const setVoiceDestination = action(function* setVoiceDestination(
 ): ActionGenerator {
   yield* setPreferences(draft, { VoiceDestination: destination });
   if (destination === "server") yield* handOff(loadModels(draft.Local.Dictation));
-  else yield* cancelDictation(draft.Local.Dictation);
+  else if (!(yield* recordingMark(draft.Local.Dictation)).Attaches)
+    yield* cancelDictation(draft.Local.Dictation);
+});
+
+/** A recording already under way is still attached, as in stock; one still starting is dropped. */
+export const setRawAudio = action(function* setRawAudio(
+  draft: IEnvironment,
+  on: boolean,
+): ActionGenerator {
+  yield* setPreferences(draft, { RawAudio: on });
+  const state = yield* recordingMark(draft.Local.Dictation);
+  if (!on && state.Attaches && state.Phase === "preparing")
+    yield* cancelDictation(draft.Local.Dictation);
 });
 
 /** A deleted thread's recording has nowhere to go. */
@@ -338,6 +404,18 @@ function* apply(draft: IDictation, message: IDictationMessage): ActionGenerator 
     });
     return;
   }
+  if (message.Kind === "attached") {
+    const mode = state.SubmitMode;
+    if (mode === null) return;
+    state.SubmitMode = null;
+    yield* publishToNearest(draft, "Dictation/Attached", {
+      ThreadId: message.ThreadId,
+      Mode: mode,
+      Approvals: [...state.SubmitApprovals],
+      Follow: state.SubmitFollow,
+    });
+    return;
+  }
   if (message.Phase === "idle" && state.HoldError) {
     state.HoldError = false;
     return;
@@ -352,6 +430,7 @@ function* apply(draft: IDictation, message: IDictationMessage): ActionGenerator 
     Error: message.Error,
     ErrorAction: message.ErrorAction,
     StartedAt: startedAt,
+    Attaches: message.Phase !== "idle" && state.Attaches,
     SubmitMode: message.Phase === "idle" || message.Phase === "error" ? null : state.SubmitMode,
   });
 }

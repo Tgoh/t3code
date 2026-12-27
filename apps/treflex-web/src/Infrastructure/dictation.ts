@@ -12,6 +12,7 @@ import {
   type VoiceTranscriptionOptions,
   type PreparedVoiceTranscription,
   type VoiceStreamingSession,
+  recordingFile,
   speechModelDownloadErrorDetail,
 } from "@t3tools/client-runtime/voice-input";
 import {
@@ -22,11 +23,16 @@ import {
   type SpeechStreamText,
   type SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
-import { effectiveSpeechLanguage, encodeSpeechPcmRequest } from "@t3tools/shared/speech";
+import {
+  effectiveSpeechLanguage,
+  encodeSpeechPcmRequest,
+  encodeSpeechWav,
+} from "@t3tools/shared/speech";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { defineEffect, type Effect, implementation, type ResourceImplementation } from "treflex";
 
+import { ATTACH_RECORDING_EVENT, type IAttachRecording } from "../composerFocus";
 import { serverFailure, serverFetch } from "./serverError";
 import { type Wire, wireCodec } from "./wire";
 import workletUrl from "./speech/pcmWorklet.ts?worker&url";
@@ -44,6 +50,9 @@ export interface IDictationRequest {
   Streaming: boolean;
 }
 
+/** A recording that is attached to the draft rather than transcribed. */
+export type IRecordingRequest = Pick<IDictationRequest, "ThreadId" | "Draft">;
+
 export type IDictationMessage =
   | {
       Kind: "state";
@@ -53,7 +62,9 @@ export type IDictationMessage =
       ErrorAction: VoiceInputState["errorAction"];
     }
   /** The whole draft with the transcript inserted, made against `Before`. */
-  | { Kind: "commit"; ThreadId: string; Before: string; Text: string };
+  | { Kind: "commit"; ThreadId: string; Before: string; Text: string }
+  /** The recording is in the draft's attachments. */
+  | { Kind: "attached"; ThreadId: string };
 
 /** What the recording composer reads many times a second, kept out of state. */
 export interface IDictationLive {
@@ -69,6 +80,7 @@ declare module "treflex" {
       message: IDictationMessage;
       methods: {
         start(request: IDictationRequest): void;
+        record(request: IRecordingRequest): void;
         /** The recording thread's draft as edited while recording. */
         edit(threadId: string, draft: IDictationDraft): void;
         stop(): void;
@@ -224,6 +236,8 @@ export interface IDictationPlatform {
   transcriber: VoiceTranscriber;
   cancelRecording(): void;
   deleteRecording(uri: string): void;
+  /** Adds what was recorded to the thread's draft. */
+  attachRecording(threadId: string, uri: string, signal: AbortSignal): Promise<void>;
 }
 
 /**
@@ -234,7 +248,8 @@ export function createDictation(
   makePlatform: (hooks: IDictationHooks) => IDictationPlatform,
   emit: (message: IDictationMessage) => void,
 ) {
-  let request: IDictationRequest | null = null;
+  let request: IDictationRequest | IRecordingRequest | null = null;
+  const transcribed = () => (request !== null && "Options" in request ? request : null);
   let level = 0;
   let preview: SpeechStreamText | null = null;
   let disposed = false;
@@ -246,7 +261,7 @@ export function createDictation(
   };
   let controller!: VoiceInputController;
   const platform = makePlatform({
-    request: () => request,
+    request: transcribed,
     onLevel: (next) => publish({ level: next }),
     onText: (text) => {
       if (!disposed) publish({ preview: text });
@@ -259,6 +274,14 @@ export function createDictation(
     retryFailedRecording: true,
     recorder: platform.recorder,
     getTranscriber: () => platform.transcriber,
+    getRecordingHandler: () => {
+      if (request === null || transcribed() !== null) return null;
+      const { ThreadId } = request;
+      return async (uri, { signal }) => {
+        await platform.attachRecording(ThreadId, uri, signal);
+        if (!disposed && !signal.aborted) emit({ Kind: "attached", ThreadId });
+      };
+    },
     requestPermission: async () => ({ granted: true, canAskAgain: true }),
     configureRecording: async () => undefined,
     releaseRecording: async () => platform.cancelRecording(),
@@ -303,7 +326,7 @@ export function createDictation(
         return () => listeners.delete(listener);
       },
     } satisfies IDictationLive,
-    start(next: IDictationRequest): Promise<void> {
+    start(next: IDictationRequest | IRecordingRequest): Promise<void> {
       if (disposed) return Promise.resolve();
       const state = controller.currentState;
       if (voiceInputBlocksSubmission(state) && request?.ThreadId !== next.ThreadId)
@@ -460,6 +483,24 @@ async function prepareTranscription(
   };
 }
 
+// Follows createTarget's attachRecording in apps/web/src/speech/useEnvironmentSpeechInput.ts.
+async function attachRecording(threadId: string, uri: string, signal: AbortSignal) {
+  const samples = new Float32Array(await (await fetch(uri, { signal })).arrayBuffer());
+  signal.throwIfAborted();
+  const request: IAttachRecording = {
+    ThreadId: threadId,
+    File: recordingFile(encodeSpeechWav(samples), Date.now()),
+    Taken: null,
+  };
+  window.dispatchEvent(new CustomEvent(ATTACH_RECORDING_EVENT, { detail: request }));
+  if (request.Taken === null)
+    throw new VoiceTranscriptionError({
+      code: "unavailable",
+      message: "This draft is no longer available.",
+    });
+  if (!(await request.Taken)) throw new Error("The recording was not attached.");
+}
+
 type IFeedingStream = VoiceStreamingSession & { readonly feed: (pcm: Float32Array) => void };
 
 /** A track can mute for a moment (a device renegotiating) and recover with the take intact. */
@@ -511,9 +552,9 @@ export function browserDictationPlatform(hooks: IDictationHooks): IDictationPlat
     get uri() {
       return recordingUri;
     },
-    prepareToRecordAsync: async () => {
-      const captureSignal = signal;
+    prepareToRecordAsync: async (captureSignal) => {
       if (!captureSignal) throw new Error("Voice transcription is not prepared.");
+      signal = captureSignal;
       captureSignal.throwIfAborted();
       if (recordingUri) URL.revokeObjectURL(recordingUri);
       recordingUri = null;
@@ -643,10 +684,10 @@ export function browserDictationPlatform(hooks: IDictationHooks): IDictationPlat
       URL.revokeObjectURL(uri);
       if (recordingUri === uri) recordingUri = null;
     },
+    attachRecording,
     transcriber: {
       // Returns at once, so the microphone prompt opens while the destination is still read.
       prepare: async (options) => {
-        signal = options.signal;
         let acceptingAudio = true;
         stopAcceptingAudio = () => {
           acceptingAudio = false;
@@ -715,6 +756,7 @@ export const dictation: ResourceImplementation<"dictation"> = (_params, r) => {
   const session = createDictation(browserDictationPlatform, (message) => void r.emit(message));
   r.methods({
     start: (_ctx, request) => void session.start(request),
+    record: (_ctx, request) => void session.start(request),
     edit: (_ctx, threadId, draft) => session.edit(threadId, draft),
     stop: () => void session.stop(),
     cancel: () => session.cancel(),

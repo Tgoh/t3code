@@ -1739,6 +1739,10 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     if (session === undefined) yield* handOff(refuseTranscript(draft.Local.Dictation, ThreadId));
     else yield* handOff(applyTranscript(session, Before, Text, Mode, Approvals, Follow));
   },
+  *"Dictation/Attached"(draft, { ThreadId, Mode, Approvals, Follow }) {
+    const session = draft.Local.ThreadSessions[ThreadId];
+    if (session !== undefined) yield* handOff(sendMessage(session, Mode, Approvals, Follow));
+  },
   *"Send/Left"(draft, message) {
     yield* leaveSent(draft, message);
   },

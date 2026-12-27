@@ -33,10 +33,12 @@ import { useComposerChips } from "./ComposerChips";
 import { ComposerCommandMenu, useComposerMenu } from "./ComposerCommandMenu";
 import { ComposerEditor, type IComposerEditorHandle } from "./ComposerEditor";
 import {
+  ATTACH_RECORDING_EVENT,
   ATTACH_TO_COMPOSER_EVENT,
   COMPOSER_CARET_EVENT,
   EDIT_QUEUED_EVENT,
   FOCUS_COMPOSER_EVENT,
+  type IAttachRecording,
   type IAttachToComposer,
   type IComposerCaretRequest,
   type IEditQueued,
@@ -69,7 +71,13 @@ import Dictation, {
   startDictation as startDictationAction,
   stopDictation,
 } from "./Dictation";
-import { DictationPill, DictationPreview, MicButton, useVoiceOffered } from "./DictationControls";
+import {
+  DictationPill,
+  DictationPreview,
+  MicButton,
+  useAttachesRecording,
+  useVoiceOffered,
+} from "./DictationControls";
 import Environment, { startSideChat } from "./Environment";
 import { loadEarlier } from "./HistoryWindow";
 import {
@@ -680,7 +688,8 @@ export function Composer(props: {
   const [focused, setFocused] = createSignal(false);
   const overlays = useOverlays();
   const navigation = useNavigation();
-  const voiceOffered = useVoiceOffered();
+  const attachesRecording = useAttachesRecording();
+  const voiceOffered = useVoiceOffered(attachesRecording);
   const dictation = useProvider(Dictation);
   const dictationRecording = useSelect(recording, dictation);
   const voice = () => dictationRecording();
@@ -796,7 +805,7 @@ export function Composer(props: {
   const chips = useComposerChips(menu.skills);
   useDictationKeys(
     () => {
-      if (!owns() || answering() || !voiceOffered()) return;
+      if (!owns() || answering() || !(voiceOffered() || ownsVoice())) return;
       if (dictating()) {
         if (voice().Phase === "recording") void dispatch(stopDictation, dictation);
       } else if (!voiceElsewhere()) startDictation();
@@ -1265,6 +1274,10 @@ export function Composer(props: {
     if (request.ThreadId !== held().ThreadId || rewinding() || submittingVoice()) return;
     request.Taken = attachRead(request.Read);
   });
+  useComposerRequests<IAttachRecording>(ATTACH_RECORDING_EVENT, (request) => {
+    if (request.ThreadId !== held().ThreadId || rewinding()) return;
+    request.Taken = intake.addFiles([request.File]);
+  });
   useComposerRequests<ITypedText>(TYPE_INTO_COMPOSER_EVENT, (typed, event) => {
     if (!owns() || rewinding() || answerLocked() || submittingVoice()) return;
     event.preventDefault();
@@ -1549,11 +1562,12 @@ export function Composer(props: {
               <PermissionsChip open={permissionsOpen()} onOpenChange={setPermissionsOpen} />
             </Show>
           </Show>
-          <Show when={!answering() && voiceOffered()}>
+          <Show when={!answering() && (voiceOffered() || ownsVoice())}>
             <Show
               when={ownsVoice()}
               fallback={
                 <MicButton
+                  attaches={attachesRecording()}
                   shortcut={navigation.shortcut("composer.dictation")}
                   disabled={voiceElsewhere()}
                   onStart={startDictation}

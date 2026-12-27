@@ -23,6 +23,7 @@ import {
 } from "@t3tools/contracts";
 import { GENERIC_MIME_TYPES, imageMimeType, isSvgAttachment } from "@t3tools/shared/image";
 import { isWorkspaceImagePreviewPath } from "@t3tools/shared/mediaPreview";
+import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { videoMimeType } from "@t3tools/shared/video";
 
 import type { IFilePlace } from "./questions";
@@ -342,6 +343,14 @@ export function foldPastedText(input: {
   }
   return { Kind: "attach", File: file };
 }
+
+/** How long a voice recording lasts; null for any other file. */
+export const recordingSeconds = (file: {
+  Name: string;
+  MimeType: string;
+  SizeBytes: number;
+}): number | null =>
+  voiceMessageDuration({ name: file.Name, mimeType: file.MimeType, sizeBytes: file.SizeBytes });
 
 /** A file chip's second line: type and size, or size alone for pasted text. */
 export function attachmentDetail(name: string, sizeBytes: number, pastedText: boolean): string {

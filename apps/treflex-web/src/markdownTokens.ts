@@ -1,6 +1,6 @@
 import type { Token, Tokens } from "marked";
 
-const escapeHtml = (text: string): string =>
+export const escapeHtml = (text: string): string =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 // The HTML parser reads everything after one of these as its content, so a mention in prose would
