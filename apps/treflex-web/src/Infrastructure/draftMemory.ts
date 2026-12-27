@@ -1,12 +1,15 @@
 import { defineEffect, type Effect, implementation } from "treflex";
 
 import type { IAttachmentKind } from "../attachmentIntake";
+import type { IContextRecord } from "../contextRecords";
 import type { IDraftWorkspace } from "../draftWorkspace";
 import type { IFilePlace, IQuestionDraft } from "../questions";
 import type { IWireModelSelection, IWireRuntimeMode } from "./commandEffects";
 
 export interface IStoredDraft {
   Text: string;
+  /** What the chips in `Text` stand for. */
+  Contexts?: IContextRecord[];
   NewThreadProjectId: string | null;
   /** When the new thread was started; drafts kept before this was stored have none. */
   CreatedAt?: string;

@@ -147,7 +147,7 @@ import { terminalSession } from "./Infrastructure/terminalSession";
 import { vcsStatus } from "./Infrastructure/vcsStatus";
 import { threadHistoryPageImpl } from "./Infrastructure/threadHistory";
 import { threadStream } from "./Infrastructure/threadStream";
-import { focusComposerImpl } from "./Infrastructure/composerRequests";
+import { composerCaretImpl, focusComposerImpl } from "./Infrastructure/composerRequests";
 import { dismissToastImpl, toastImpl } from "./Infrastructure/toasts";
 import { appearance } from "./Infrastructure/appearance";
 import {
@@ -333,6 +333,7 @@ runtime.registerImplementation(storedEditorImpl);
 runtime.registerImplementation(storeEditorImpl);
 runtime.registerImplementation(clockNowImpl);
 runtime.registerImplementation(focusComposerImpl);
+runtime.registerImplementation(composerCaretImpl);
 runtime.registerImplementation(toastImpl);
 runtime.registerResourceType("appearance", appearance);
 runtime.registerResourceType("deviceActivity", deviceActivity);

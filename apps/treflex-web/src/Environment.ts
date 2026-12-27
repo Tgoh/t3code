@@ -147,9 +147,11 @@ import {
 } from "./Settings";
 import { shownPlace, threadStarted, visibleThreadId } from "./checkout";
 import { compactionDismissalKey, dismissedIn } from "./compaction";
+import { keepRecords, referencedRecords } from "./contextRecords";
 import {
   dictationBusy,
   dropDictation,
+  editDictation,
   getDefaultDictation,
   type IDictation,
   openDictation,
@@ -708,6 +710,7 @@ export const startSideChat = action(
     const host = draft.Local.ThreadSessions[hostId];
     if (message !== undefined) {
       side.Draft = message.Prompt;
+      keepRecords(side.Contexts, referencedRecords(message.Prompt, host?.Contexts ?? []));
       yield* storeDraft(side);
       if (host !== undefined) {
         yield* clearSent(host, { Text: message.Text, FileIds: fileIds });
@@ -1674,6 +1677,10 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   },
   *"Dictation/TranscriptRefused"(draft, { ThreadId }) {
     yield* handOff(refuseTranscript(draft.Local.Dictation, ThreadId));
+  },
+  *"Draft/RecordAdded"(draft, { ThreadId, Text, Cursor }) {
+    const edited = { Text, Start: Cursor, End: Cursor };
+    yield* handOff(editDictation(draft.Local.Dictation, ThreadId, edited));
   },
   *"SideChat/Requested"(draft, message) {
     yield* handOff(startSideChat(draft, { ...message }));

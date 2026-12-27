@@ -26,7 +26,8 @@ import { selectThread, threadCommand } from "./Environment";
 import type { IRespondRequest, IStartTurn } from "./Infrastructure/commandEffects";
 import type { IPreferences } from "./Infrastructure/preferences";
 import { openView } from "./Settings";
-import { type IThreadSession, setDraft } from "./ThreadSession";
+import { addContextRecord, type IThreadSession, setDraft } from "./ThreadSession";
+import { chipOf, commentOn } from "./testing/comments";
 import { connect, copy, type IEffectStubs, storedPreferences } from "./testing/server";
 import { snapshotOf, THREAD_ID, waitingOnApprovals } from "./testing/threadFixture";
 import { downloadModel, Poll, POLL_MS, selectModel } from "./VoiceModels";
@@ -139,6 +140,19 @@ describe("dictation", () => {
       ["start", expect.anything()],
       ["edit", THREAD_ID],
     ]);
+  });
+
+  it("tells the recording about a comment added to its draft meanwhile", async () => {
+    const { server, calls, phase } = await dictating();
+    await server.runtime.dispatch(startDictation, server.envId(), THREAD_ID, EMPTY);
+    await phase("recording");
+    const comment = commentOn("review-comment_1");
+    await server.runtime.dispatch(addContextRecord, server.sessionId(), comment);
+    const Text = `${chipOf(comment)} `;
+    expect(calls.at(-1)).toMatchObject({
+      Method: "edit",
+      Args: [THREAD_ID, { Text, Start: Text.length, End: Text.length }],
+    });
   });
 
   it("prepares the destination's model from an idle mic only", async () => {

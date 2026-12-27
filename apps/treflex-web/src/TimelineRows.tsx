@@ -3,7 +3,10 @@ import {
   toolGroupAction,
   workEntryDisplayIndicatesToolFailure,
 } from "@t3tools/client-runtime/work-log/presentation";
-import { IDLE_COMPACTING_LABELS } from "@t3tools/client-runtime/user-message";
+import {
+  IDLE_COMPACTING_LABELS,
+  splitUserMessageFileQuotes,
+} from "@t3tools/client-runtime/user-message";
 import {
   turnChanges,
   turnHasChanges,
@@ -92,6 +95,8 @@ import OpenThread, {
   turnRepositories,
 } from "./OpenThread";
 import { focusComposerAtEnd } from "./composerFocus";
+import { withLabels } from "./contextRecords";
+import { FileQuoteCard } from "./ReviewComment";
 import { canForkItem } from "./rewind";
 import { attachmentSource } from "./FilePanel";
 import ThreadSession, {
@@ -753,7 +758,7 @@ export function QueuedMessage(props: { runId: string }) {
   });
   const text = () => {
     const held = sent();
-    return held === null ? "" : displayText(held);
+    return held === null ? "" : withLabels(displayText(held));
   };
   const [expanded, setExpanded] = createSignal(false);
   return (
@@ -793,10 +798,12 @@ function UserRow(props: IRowProps) {
     const held = sent();
     return held === null ? "" : displayText(held);
   };
-  const markdown = () => {
+  const body = createMemo(() => {
     const held = sent();
-    return held === null ? "" : displayMarkdown(held);
-  };
+    return held === null
+      ? { text: "", quotes: [] }
+      : splitUserMessageFileQuotes(displayMarkdown(held), held.context?.records);
+  });
   const fold = createMemo(() => {
     const held = sent();
     return held === null
@@ -814,6 +821,20 @@ function UserRow(props: IRowProps) {
     const held = message();
     return held === null ? undefined : (held.startedAt ?? held.updatedAt);
   };
+  const words = () => (
+    <>
+      <Show when={body().text.trim()}>
+        <Markdown text={body().text} fromUser message={sent() ?? undefined} />
+      </Show>
+      <Show when={body().quotes.length > 0}>
+        <div class="flex min-w-0 flex-col gap-2.5 not-first:mt-2.5">
+          <For each={body().quotes} keyed={false}>
+            {(quote) => <FileQuoteCard quote={quote().record} />}
+          </For>
+        </div>
+      </Show>
+    </>
+  );
   const content = (folded: boolean) => (
     <>
       <For each={attachments()}>
@@ -825,20 +846,15 @@ function UserRow(props: IRowProps) {
           />
         )}
       </For>
-      <Show when={markdown()}>
-        {(body) => (
-          <Show
-            when={!folded}
-            fallback={<Markdown text={body()} fromUser message={sent() ?? undefined} />}
+      <Show when={body().text || body().quotes.length > 0}>
+        <Show when={!folded} fallback={words()}>
+          <div
+            class={`${BUBBLE} p-3 data-grouped:rounded-tr-md`}
+            data-grouped={attachments().length > 0 ? "" : undefined}
           >
-            <div
-              class={`${BUBBLE} p-3 data-grouped:rounded-tr-md`}
-              data-grouped={attachments().length > 0 ? "" : undefined}
-            >
-              <Markdown text={body()} fromUser message={sent() ?? undefined} />
-            </div>
-          </Show>
-        )}
+            {words()}
+          </div>
+        </Show>
       </Show>
     </>
   );

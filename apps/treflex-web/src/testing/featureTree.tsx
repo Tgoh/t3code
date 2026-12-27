@@ -69,6 +69,7 @@ export function featureTree(
         ThreadId: "thread-1",
         NewThreadProjectId: null,
         Draft: "",
+        Contexts: [],
         QueuedEdits: {},
         CommandOutputs: {},
         QuestionAnswers: {},

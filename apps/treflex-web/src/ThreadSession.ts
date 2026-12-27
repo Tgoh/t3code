@@ -103,6 +103,16 @@ import {
   loadDiff,
 } from "./Diff";
 import {
+  contextOf,
+  draftableRecords,
+  type IContextRecord,
+  keepRecords,
+  referencedRecords,
+  titleText,
+  withRecord,
+} from "./contextRecords";
+import { composerCaretEffect } from "./Infrastructure/composerRequests";
+import {
   getDefaultDraftWorkspace,
   type IDraftWorkspace,
   type INewWorktree,
@@ -282,6 +292,8 @@ declare module "treflex" {
     "Thread/Forked": { ThreadId: string };
     "Thread/MergedBack": { ThreadId: string };
     "Dictation/TranscriptRefused": { ThreadId: string };
+    /** A chip joined the draft from outside the message box, which a recording has to follow. */
+    "Draft/RecordAdded": { ThreadId: string; Text: string; Cursor: number };
     "Git/StatusFollowed": {};
     "Details/Pinned": { Open: boolean };
     "Diff/DefaultScope": { Scope: IDiffDefaultScope };
@@ -395,6 +407,11 @@ export interface IThreadSession extends Entity<IThreadSession> {
   /** When this client started the new thread, which orders its unsent drafts. */
   CreatedAt?: string;
   Draft: string;
+  /**
+   * What the draft's chips stand for. A record stays once its chip is gone, for undo to bring back;
+   * `referencedRecords` gives those that count.
+   */
+  Contexts: IContextRecord[];
   /** Unsaved edits to queued messages, by run id. */
   QueuedEdits: Record<string, IQueuedEdit>;
   Attachments: IAttachmentDraft[];
@@ -468,6 +485,7 @@ export function getDefaultThreadSession(
     NewThreadProjectId: newThreadProjectId,
     Workspace: newThreadProjectId === null ? null : getDefaultDraftWorkspace(),
     Draft: "",
+    Contexts: [],
     QueuedEdits: {},
     Attachments: [],
     ModelSelection: null,
@@ -972,11 +990,13 @@ export function* storeDraft(draft: IThreadSession): ActionGenerator {
     answering ||
     draft.UnansweredSend !== undefined;
   const workspace = draft.Workspace;
+  const contexts = referencedRecords(draft.Draft, draft.Contexts);
   yield* storeDraftEffect({
     ThreadId: draft.ThreadId,
     Draft: kept
       ? {
           Text: draft.Draft,
+          ...(contexts.length === 0 ? {} : { Contexts: contexts }),
           NewThreadProjectId: draft.NewThreadProjectId,
           ...(draft.CreatedAt === undefined ? {} : { CreatedAt: draft.CreatedAt }),
           ModelSelection: draft.ModelSelection,
@@ -1040,6 +1060,7 @@ export function* restoreDraft(draft: IThreadSession): ActionGenerator {
   const stored = yield* storedDraftEffect({ ThreadId: draft.ThreadId });
   if (stored !== null) {
     draft.Draft = stored.Text;
+    draft.Contexts = stored.Contexts ?? [];
     if (stored.CreatedAt !== undefined) draft.CreatedAt = stored.CreatedAt;
     draft.ModelSelection = stored.ModelSelection;
     if (draft.NewThreadProjectId !== null) draft.SeededModel = stored.SeededModel ?? null;
@@ -1163,11 +1184,60 @@ export const cancelHeldSend = action(function* cancelHeldSend(
 export const setDraft = action(function* setDraft(
   draft: IThreadSession,
   text: string,
+  /** What the text's chips stand for, when it came from another message. */
+  records: ReadonlyArray<IContextRecord> = [],
 ): ActionGenerator {
   draft.Draft = text;
+  keepRecords(draft.Contexts, records);
   yield* cancelHeldSend(draft);
   yield* storeDraft(draft);
 });
+
+// Follows addReviewComment in apps/web/src/composerDraftStore.ts and insertContextReferencesAtCaret
+// in apps/web/src/components/chat/ChatComposer.tsx.
+/**
+ * Adds a record to the draft, with its chip at the caret, or at the end when the message box is off
+ * screen or can't take it. Moves no focus. The record needs a `contextId` of its own.
+ */
+export const addContextRecord = action(function* addContextRecord(
+  draft: IThreadSession,
+  record: IContextRecord,
+): ActionGenerator {
+  const caret = (yield* composerCaretEffect({ ThreadId: draft.ThreadId })) ?? {
+    Text: draft.Draft,
+    At: draft.Draft.length,
+  };
+  const { Text, Cursor } = withRecord(caret.Text, caret.At, record);
+  yield* setDraft(draft, Text, [record]);
+  yield* publishToNearest(draft, "Draft/RecordAdded", { ThreadId: draft.ThreadId, Text, Cursor });
+});
+
+const attachReads = transientKind("Composer/AttachReads", { Count: 0 });
+
+/** Whether a file bound for the draft is still being read, which holds up a send and a stash. */
+export function* readingFile(draft: IThreadSession): SelectorGenerator<boolean> {
+  return (yield* attachReads(draft)).Count > 0;
+}
+
+/** Follows PendingDraftWork's `begin` and `end` in apps/web/src/components/chat/pendingDraftWork.ts. */
+export const markFileRead = action(function* markFileRead(
+  draft: IThreadSession,
+  phase: "begin" | "end",
+): ActionGenerator {
+  const reads = yield* attachReads(draft);
+  reads.Count = Math.max(0, reads.Count + (phase === "begin" ? 1 : -1));
+});
+
+/** Says so when the draft waits for a file, and answers whether it does. */
+export function* waitsForFile(draft: IThreadSession): ActionGenerator<boolean> {
+  if (!(yield* select(readingFile, draft))) return false;
+  yield* toast({
+    Kind: "info",
+    Title: "Still bringing attached context into this message.",
+    Description: "Send again once its chip resolves.",
+  });
+  return true;
+}
 
 /**
  * A dictation's transcript, the whole draft made against `before`. The check and the write are
@@ -1535,8 +1605,11 @@ function* redirectApprovals(
       );
   }
   const feedback = takesFeedback(held[shown[0]!]);
-  if (feedback && sent.FileIds.length > 0) {
-    draft.SendError = "Send approval feedback without attachments.";
+  if (
+    feedback &&
+    (sent.FileIds.length > 0 || referencedRecords(sent.Text, draft.Contexts).length > 0)
+  ) {
+    draft.SendError = "Send approval feedback without attachments or added context.";
     return "withheld";
   }
   for (const id of feedback ? shown.slice(0, 1) : shown) {
@@ -1597,8 +1670,9 @@ function* startTurn(
     });
   }
   if (ids.Compact !== null) {
+    const { Context: _context, ...compact } = turn;
     yield* startTurnEffect({
-      ...turn,
+      ...compact,
       ...ids.Compact,
       Text: "/compact",
       Attachments: [],
@@ -1712,7 +1786,10 @@ export const send = action(
     const fileIds = draft.Attachments.map((file) => file.Id);
     if ((text === "" && fileIds.length === 0) || (yield* inFlight(editFromHere, draft))) return;
     if (yield* inFlight(resumeStopped, draft)) return;
+    if (yield* waitsForFile(draft)) return;
     if (yield* runSlashCommand(draft, text)) return;
+    const contexts = referencedRecords(text, draft.Contexts);
+    const title = titleText(text, contexts).slice(0, TITLE_LENGTH) || "New thread";
     const projectId = draft.NewThreadProjectId;
     let newWorktree: INewWorktree | null = null;
     if (projectId !== null) {
@@ -1731,12 +1808,13 @@ export const send = action(
         yield* sendToModels(draft, {
           EnvironmentId: draft.EnvironmentId,
           Text: text,
+          ...contextOf(contexts),
           RuntimeMode: yield* select(effectiveRuntimeMode, draft),
           InteractionMode: "default",
           DispatchMode: "auto",
           NewThread: {
             ProjectId: projectId,
-            Title: text.slice(0, TITLE_LENGTH) || "New thread",
+            Title: title,
             Branch: draft.Workspace?.Branch ?? null,
             WorktreePath: null,
             NewWorktree: newWorktree,
@@ -1756,6 +1834,7 @@ export const send = action(
       EnvironmentId: draft.EnvironmentId,
       ThreadId: draft.ThreadId,
       Text: text,
+      ...contextOf(contexts),
       ModelSelection: model === null ? null : dispatchSelection(provider, model),
       RuntimeMode: runtimeMode,
       InteractionMode: interaction,
@@ -1766,7 +1845,7 @@ export const send = action(
           ? null
           : {
               ProjectId: projectId,
-              Title: text.slice(0, TITLE_LENGTH) || "New thread",
+              Title: title,
               Branch: draft.Workspace?.Branch ?? null,
               WorktreePath: draft.Workspace?.WorktreePath ?? null,
               NewWorktree: newWorktree,
@@ -2163,6 +2242,7 @@ function* endQueuedEdits(draft: IThreadSession): ActionGenerator {
     const kept = !/\S/.test(draft.Draft) && draft.Attachments.length === 0;
     if (kept) {
       draft.Draft = text;
+      keepRecords(draft.Contexts, draftableRecords(message?.context as IWireMessageContext));
       yield* giveToMessage(draft, files);
       yield* resource(draft, "Composer/Files").setAside({ QueuedRunId: runId });
       yield* handOff(storeFiles(draft));
@@ -2388,6 +2468,7 @@ function* fileRestore(
 
 interface IRewindPlan {
   Prompt: string;
+  Contexts: IContextRecord[];
   Attachments: IWireAttachment[];
   Watch: IRewindWatch;
   Checkpoint: { Id: string; ScopeId: string } | null;
@@ -2407,6 +2488,7 @@ function* rewindPlan(
   const checkpoint = findRevertCheckpoint(thread, turnCount);
   return {
     Prompt: recallablePrompt(item.text),
+    Contexts: draftableRecords(item.context),
     Attachments: item.attachments ?? [],
     Watch: watch,
     Checkpoint:
@@ -2544,6 +2626,7 @@ export const editFromHere = action(
     }
     yield* cancelHeldSend(draft);
     draft.Draft = rewoundPrompt(draft.Draft, plan.Prompt);
+    keepRecords(draft.Contexts, plan.Contexts);
     yield* storeDraft(draft);
     if (recalled.length > 0) {
       draft.Attachments.push(...recalled);
