@@ -43,6 +43,7 @@ import {
 import {
   ArrowRight,
   Bot,
+  Check,
   ChevronDown,
   CloudDownload,
   CloudUpload,
@@ -1144,7 +1145,11 @@ const Body = (props: IDetailsProps) => {
                 when={progress()}
                 fallback={
                   <GitStatusRow
-                    icon={<QuickActionIcon action={quick()} status={git()} />}
+                    icon={
+                      <span class="grid size-4 place-items-center">
+                        <Check aria-hidden="true" class="size-3.5 text-success" />
+                      </span>
+                    }
                     label={notice()?.Title ?? ""}
                     detail={notice()?.Description ?? null}
                     action={
