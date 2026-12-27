@@ -89,6 +89,7 @@ import {
 import { SETTLED_PAGE } from "./olderSettled";
 import { fillSettled, followDevice, setPreferences, sidebarStops } from "./Preferences";
 import type { IShelves } from "./sidebarLayout";
+import type { IAccessPage } from "./AccessPage";
 import { type IArchivePage, loadArchived } from "./ArchivePage";
 import type { IDiagnosticsPage } from "./DiagnosticsPage";
 import type { ILicensesPage } from "./LicensesPage";
@@ -256,6 +257,7 @@ export interface IEnvironment extends Entity<IEnvironment> {
     MaintenancePage: IMaintenancePage | null;
     DiagnosticsPage: IDiagnosticsPage | null;
     ScheduledTasksPage: IScheduledTasksPage | null;
+    AccessPage: IAccessPage | null;
     Drafts: IDrafts;
     /** Messages set aside on this device, newest first. */
     Stash: IStashEntry[];
@@ -309,6 +311,7 @@ export function* newEnvironment(
     MaintenancePage: null,
     DiagnosticsPage: null,
     ScheduledTasksPage: null,
+    AccessPage: null,
     Drafts: getDefaultDrafts(),
     Stash: [],
     ThreadUndo: getDefaultThreadUndo(),

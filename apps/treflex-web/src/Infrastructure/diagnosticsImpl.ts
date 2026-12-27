@@ -58,13 +58,13 @@ function refreshable(r: Pick<IReadSurface<never>, "methods">): Effect.Effect<voi
 }
 
 /** Reads once connected and on each reconnection or refresh, and `every` so often where it's given. */
-function followRead<T, E>(
+export function followRead<T, E>(
   r: IReadSurface<T>,
   environmentId: string,
   read: (
     previous: Option.Option<T>,
   ) => Effect.Effect<T, E, EnvironmentSupervisor.EnvironmentSupervisor>,
-  every?: "5 seconds",
+  every?: "5 seconds" | "30 seconds",
 ): Promise<void> {
   const refreshed = refreshable(r);
   const next =

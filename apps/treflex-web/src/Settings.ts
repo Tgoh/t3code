@@ -2,8 +2,10 @@ import { unansweredUsageAccessRequests } from "@t3tools/client-runtime/state/usa
 import {
   applyServerProviderCheckStamps,
   applyUsageLimitSourceCheckStamps,
+  AuthAccessReadScope,
   AuthDiagnosticsReadScope,
   AuthProvidersManageScope,
+  AuthRelayReadScope,
   AuthSettingsWriteScope,
   PROVIDER_DISPLAY_NAMES,
   sessionGrantsScope,
@@ -25,6 +27,7 @@ import {
   select,
 } from "treflex";
 
+import { getDefaultAccessPage, type IAccessPage, openAccess } from "./AccessPage";
 import { getDefaultArchivePage, type IArchivePage, loadArchived } from "./ArchivePage";
 import { type IDetailsItem, withDetailsItem } from "./detailsItems";
 import {
@@ -161,6 +164,8 @@ function* placePages(draft: IEnvironment, view: IAddressView | null): ActionGene
   if (!diagnostics && local.DiagnosticsPage !== null) local.DiagnosticsPage = null;
   const tasks = view?.Kind === "settings" && view.Page === "scheduled-tasks";
   if (!tasks && local.ScheduledTasksPage !== null) local.ScheduledTasksPage = null;
+  const access = view?.Kind === "settings" && view.Page === "access";
+  if (!access && local.AccessPage !== null) local.AccessPage = null;
   if (usage && local.UsagePage === null) {
     local.UsagePage = yield* entity<IUsagePage>(getDefaultUsagePage(draft.EnvironmentId));
     return true;
@@ -197,6 +202,10 @@ function* placePages(draft: IEnvironment, view: IAddressView | null): ActionGene
     );
     return true;
   }
+  if (access && local.AccessPage === null) {
+    local.AccessPage = yield* entity<IAccessPage>(getDefaultAccessPage(draft.EnvironmentId));
+    return true;
+  }
   return false;
 }
 
@@ -205,8 +214,15 @@ export const loadPages = action(function* loadPages(draft: IEnvironment): Action
   const { UsagePage, ArchivePage, SourceControlPage, LicensesPage, Preferences } = draft.Local;
   yield* followMaintenance(draft);
   yield* followDiagnostics(draft);
-  const { ScheduledTasksPage } = draft.Local;
+  const { AccessPage, ScheduledTasksPage } = draft.Local;
   if (ScheduledTasksPage !== null) yield* handOff(openScheduledTasks(ScheduledTasksPage));
+  if (AccessPage !== null)
+    yield* handOff(
+      openAccess(AccessPage, {
+        ReadAccess: sessionGrantsScope(draft.Session, AuthAccessReadScope),
+        ReadRelay: sessionGrantsScope(draft.Session, AuthRelayReadScope),
+      }),
+    );
   if (LicensesPage !== null) yield* handOff(loadLicenses(LicensesPage));
   if (SourceControlPage !== null) yield* handOff(openSourceControl(SourceControlPage));
   if (UsagePage !== null) {

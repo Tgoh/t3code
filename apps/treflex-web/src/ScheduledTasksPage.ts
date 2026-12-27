@@ -16,13 +16,12 @@ import { createProvider } from "treflex-solid";
 
 import {
   changeScheduledTaskEffect,
-  type IAnswer,
   type IScheduledTaskChange,
   saveScheduledTaskEffect,
   webhookDeliveriesEffect,
   webhookDeliveryEffect,
 } from "./Infrastructure/scheduledTasks";
-import { ServerError } from "./Infrastructure/serverError";
+import { type IAnswer, ServerError } from "./Infrastructure/serverError";
 import { toastFailure } from "./Infrastructure/toasts";
 
 declare module "treflex" {

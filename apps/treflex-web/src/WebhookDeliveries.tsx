@@ -8,7 +8,7 @@ import type { JSX } from "@solidjs/web";
 import { type Accessor, createSignal, For, Show } from "solid-js";
 import { useDispatch, useProvider } from "treflex-solid";
 
-import type { IAnswer } from "./Infrastructure/scheduledTasks";
+import type { IAnswer } from "./Infrastructure/serverError";
 import { deliveryLabel, deliveryVariant, scheduledRelativeLabel } from "./scheduledTaskDraft";
 import ScheduledTasksPage, { readDeliveries, readDelivery } from "./ScheduledTasksPage";
 import { Badge } from "./ui/Badge";

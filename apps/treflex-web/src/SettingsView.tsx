@@ -18,6 +18,7 @@ import {
 import { Dynamic, type JSX } from "@solidjs/web";
 import { useInFlight, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
+import { AccessSettings } from "./AccessSettings";
 import { AdvancedSettings } from "./AdvancedSettings";
 import ArchivePage, { loadArchived, type IArchivePage } from "./ArchivePage";
 import { ProjectBadge, ProviderIcon } from "./brand";
@@ -238,6 +239,9 @@ export function SettingsView(props: { page: string }) {
               </Match>
               <Match when={environmentState().Local.ScheduledTasksPage} keyed>
                 {(tasks) => <ScheduledTasksSettings state={tasks} />}
+              </Match>
+              <Match when={environmentState().Local.AccessPage} keyed>
+                {(access) => <AccessSettings state={access} />}
               </Match>
               <Match when={environmentState().Local.SourceControlPage} keyed>
                 {(sourceControl) => <SourceControlSettings state={sourceControl} />}
