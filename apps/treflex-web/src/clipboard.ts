@@ -14,7 +14,8 @@ function copyBySelection(text: string, html?: string): boolean {
     wroteHtml = true;
   };
   area.addEventListener("copy", onCopy);
-  document.body.append(area);
+  // A modal <dialog> makes the rest of the page inert, where a selection can't be made.
+  (previous?.closest("dialog") ?? document.body).append(area);
   area.select();
   let copied = false;
   try {

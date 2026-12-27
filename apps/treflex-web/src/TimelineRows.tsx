@@ -124,6 +124,7 @@ import { ADDED_TEXT, DIFF_COUNTS, REMOVED_TEXT } from "./ui/notes";
 import { viewOf } from "./turnItemView";
 import {
   attribution,
+  displayMarkdown,
   displayText,
   fromItem,
   fromMessage,
@@ -792,6 +793,10 @@ function UserRow(props: IRowProps) {
     const held = sent();
     return held === null ? "" : displayText(held);
   };
+  const markdown = () => {
+    const held = sent();
+    return held === null ? "" : displayMarkdown(held);
+  };
   const fold = createMemo(() => {
     const held = sent();
     return held === null
@@ -820,7 +825,7 @@ function UserRow(props: IRowProps) {
           />
         )}
       </For>
-      <Show when={text()}>
+      <Show when={markdown()}>
         {(body) => (
           <Show
             when={!folded}

@@ -64,9 +64,14 @@ Medium. Touches `ItemRequestViews.tsx` (`HandoffCard`) and `ItemRequest.ts` (`ha
 - Usage report timing: ported; the rest is "Usage summary caching".
 - The workflows inbox: a page of its own, below.
 
+### Decided against, not to port or add
+
+- Escape doesn't stop a run (Tam, 2026-12-28). The Stop button does.
+- A phone without a keyboard can't stash a message (Tam, 2026-12-28), which is as stock has it: only the shortcut stashes.
+
 ### New in stock, not ports
 
-For Tam to pick from: the Workflows page and inbox; cancelling a running push; host pressure warnings; `/fork`; reordering queued messages; drag-to-collapse sidebar; Ctrl+Tab recent threads; folder previews of six threads with a folder dot; dropping a thread on a folder to move it; usage bars showing used or remaining; changed-image previews in diffs; Claude's Auto shown unavailable where its settings turn it off; chat file links opening in a dialog or the diff; download from Files and chat links; table "Copy for chat apps" and "Copy as PNG"; the new commands (`thread.toggleRead`, `thread.previousTurn`, `thread.nextTurn`, `composer.sendAndNextThread`, `terminal.previous`, `terminal.next`, Escape for `thread.stop`).
+For Tam to pick from: the Workflows page and inbox; cancelling a running push; host pressure warnings; reordering queued messages; drag-to-collapse sidebar; Ctrl+Tab recent threads; folder previews of six threads with a folder dot; dropping a thread on a folder to move it; usage bars showing used or remaining; changed-image previews in diffs; Claude's Auto shown unavailable where its settings turn it off; chat file links opening in a dialog or the diff; download from Files and chat links; table "Copy for chat apps" and "Copy as PNG"; the new commands (`thread.toggleRead`, `thread.previousTurn`, `thread.nextTurn`, `terminal.previous`, `terminal.next`).
 
 ## 3. Missing features
 
@@ -78,14 +83,13 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
     - the side chat header's "Add to chat" and Delete;
     - the read-only bar's live status line (stock's `formatProviderSubagentStatus`), and the pane's "Subagent of" and "Context from" dividers;
     - forgetting the session of a side chat that was deleted unused, which stays until reload.
-- **Composer.** Escape to stop, and the Enter variants that start or move to another thread. See "Composer: Escape doesn't stop a run…".
 - **Diff panel.** The Commits submenu, the base ref picker, the file tree, hide test files and lazy loading of large Git diffs. See the "Diff panel" entries.
 - **Terminal.** The thread's other server terminals as tabs, from the terminal metadata stream, and stock's script reuse of an idle shell. See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
 - **Right panel surfaces.** The rest of Files, then Pull request and Browser, which the launcher lists but disables (Tam left the order open, 2026-11-23). Keep right-panel changes from the diff panel and these from running at once.
   - What's left of Files: the Office and notebook previews, Mermaid blocks in messages and Markdown files, then the EPUB, archive, disk image, SQLite and audio waveform viewers. See "Files preview".
   - Files cases not tried on a real iPhone: touch scrolling a very long text file or table, scrolling inside an HTML page, a font's specimen, and a PDF: scrolling, pinching to zoom and selecting its text. Not tried in the whole app: a PDF in the browser's own viewer, which the preview browser doesn't have.
   - With Pull request, add the Diffs & pull requests page's Pull requests section and its two switches, "Open subagents, pull requests, and changes panels proactively" and "Open pull requests in T3 Code".
-- **Settings pages.** Build the pages still greyed out in the nav, in this order: Scheduled tasks, Sharing & access, Secrets, then the server settings of Browser and Devices.
+- **Settings pages.** Build the pages still greyed out in the nav, in this order: Sharing & access, Secrets, then the server settings of Browser and Devices.
   - Environments: build with the multi-machine work.
   - SnapShots: desktop only, so build it if this client ever runs in the desktop app.
 

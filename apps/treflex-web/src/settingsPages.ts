@@ -42,7 +42,7 @@ export const SETTINGS_NAV = [
       { Id: "threads", Label: "Threads", Icon: "MessagesSquare", Built: true },
       { Id: "browser", Label: "Browser", Icon: "Globe", Built: false },
       { Id: "devices", Label: "Devices", Icon: "Smartphone", Built: false },
-      { Id: "scheduled-tasks", Label: "Scheduled tasks", Icon: "CalendarClock", Built: false },
+      { Id: "scheduled-tasks", Label: "Scheduled tasks", Icon: "CalendarClock", Built: true },
     ],
   },
   {
@@ -1498,6 +1498,7 @@ export interface ISettingsSearchItem {
 
 type IOtherSearchItem = Omit<ISettingsSearchItem, "Text"> & { Description: string };
 
+export const SCHEDULED_TASKS_ID = "scheduledTasks";
 export const VERSION_CONTROL_ID = "sourceControl";
 export const ISSUE_TRACKERS_ID = "issueTrackers";
 export const BACKGROUND_ACTIVITY_ID = "backgroundActivity";
@@ -1559,6 +1560,7 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
     Page: "threads",
     Description: "Snooze presets times later tonight tomorrow next week remind",
   },
+  { Id: SCHEDULED_TASKS_ID, Title: "Scheduled tasks", Page: "scheduled-tasks", Description: "" },
   {
     Id: VERSION_CONTROL_ID,
     Title: "Source control",

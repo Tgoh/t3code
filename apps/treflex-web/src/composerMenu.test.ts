@@ -7,6 +7,7 @@ import {
   fileItems,
   type IFileSearch,
   type IMenuTrigger,
+  insertReference,
   menuTrigger,
   searchFiles,
   skillItems,
@@ -40,10 +41,10 @@ describe("menu triggers", () => {
 
 describe("menu items", () => {
   it("lists provider commands only at the start, skills anywhere, best match first", () => {
-    const commands = [command("review", "Review the diff"), command("compact")];
+    const commands = [command("review", "Review the diff"), command("export")];
     const skills = [skill("debug"), skill("off", { enabled: false })];
     expect(slashItems(commands, skills, "claudeAgent", "", true).map((item) => item.Label)).toEqual(
-      ["/model", "/review", "/compact", "/skill:debug"],
+      ["/model", "/review", "/export", "/skill:debug"],
     );
     expect(
       slashItems(commands, skills, "claudeAgent", "", false).map((item) => item.Label),
@@ -69,22 +70,39 @@ describe("menu items", () => {
     ).toEqual(["/model", "/debug"]);
   });
 
-  it("lists its own commands ahead of the provider's, and hides the provider's /fork and /clear", () => {
-    const provider = [command("clear"), command("fork"), command("review")];
-    const listed = (blocked: string | null, clear: boolean) =>
-      slashItems(provider, [], "claudeAgent", "", true, true, {
-        SideChat: { Blocked: blocked },
-        Clear: clear,
+  it("lists its own commands ahead of the provider's, and hides the provider's own of the same name", () => {
+    const provider = [command("clear"), command("compact"), command("fork"), command("review")];
+    const everything = {
+      SideChat: { Blocked: null as string | null },
+      Secret: true,
+      Fork: true,
+      Clear: true,
+      Compact: true,
+    };
+    const listed = (offers: Partial<typeof everything> = {}, atPromptStart = true) =>
+      slashItems(provider, [], "claudeAgent", "", atPromptStart, true, {
+        ...everything,
+        ...offers,
       });
-    expect(listed(null, true).map((item) => item.Id)).toEqual([
+    const ids = (...args: Parameters<typeof listed>) => listed(...args).map((item) => item.Id);
+    expect(ids()).toEqual([
       "builtin:model",
+      "builtin:secret",
       "builtin:side",
       "builtin:btw",
+      "builtin:fork",
       "builtin:clear",
+      "command:compact",
       "command:review",
     ]);
-    expect(listed(null, false).map((item) => item.Id)).toContain("command:clear");
-    expect(listed("Not yet.", true)[1]).toMatchObject({ Description: "Not yet.", Blocked: true });
+    expect(ids({}, false)).toEqual(["builtin:model", "builtin:secret"]);
+    expect(ids({ Clear: false })).toContain("command:clear");
+    expect(ids({ Fork: false }).filter((id) => id.endsWith(":fork"))).toEqual([]);
+    expect(ids({ Compact: false })).not.toContain("command:compact");
+    expect(listed({ SideChat: { Blocked: "Not yet." } })[2]).toMatchObject({
+      Description: "Not yet.",
+      Blocked: true,
+    });
   });
 
   it("says where each skill comes from", () => {
@@ -149,6 +167,14 @@ describe("inserting a pick", () => {
     });
     const slash = menuTrigger("/re", 3) as IMenuTrigger;
     expect(applyMenuItem("/re", slash, "/review ")).toEqual({ Text: "/review ", Cursor: 8 });
+  });
+});
+
+describe("inserting a reference", () => {
+  it("keeps it apart from the words around it without doubling a space", () => {
+    expect(insertReference("", 0, "REF")).toEqual({ Text: "REF ", Cursor: 4 });
+    expect(insertReference("use  now", 4, "REF")).toEqual({ Text: "use REF now", Cursor: 8 });
+    expect(insertReference("use", 3, "REF")).toEqual({ Text: "use REF ", Cursor: 8 });
   });
 });
 

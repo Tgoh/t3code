@@ -12,7 +12,7 @@ import {
   chooseBase,
   chooseEnvMode,
   chooseFromOrigin,
-  chooseWorktree,
+  choosePreviousWorktree,
   draftWorkspace,
   layoutApproval,
   offeredWorktree,
@@ -225,10 +225,13 @@ describe("a new thread's workspace", () => {
         },
       ],
     });
-    const offered = at.runtime.select(offeredWorktree, at.draft())!;
-    expect(offered).toEqual({ Branch: "fix", WorktreePath: "/trees/fix" });
-    await at.runtime.dispatch(chooseWorktree, at.draft(), offered.WorktreePath, offered.Branch);
+    expect(at.runtime.select(offeredWorktree, at.draft())).toEqual({
+      Branch: "fix",
+      WorktreePath: "/trees/fix",
+    });
+    expect(await at.runtime.dispatch(choosePreviousWorktree, at.draft())).toBe(true);
     await settled();
+    expect(await at.runtime.dispatch(choosePreviousWorktree, at.draft())).toBe(false);
     expect(at.draft().Details!.Cwd).toBe("/trees/fix");
     expect(at.shown()).toMatchObject({ Mode: "local", Branch: "fix" });
     expect(at.runtime.select(offeredWorktree, at.draft())).toBeNull();

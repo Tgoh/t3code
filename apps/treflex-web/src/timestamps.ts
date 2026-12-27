@@ -105,6 +105,34 @@ export function fullTimestamp(iso: string, format: ITimestampFormat = "locale"):
   return `${timeFormatter(format).format(wallClock)}, ${day}${ordinalSuffix(day)} ${monthFormatter.format(wallClock)} ${date.getFullYear()}`;
 }
 
+const dateTimeFormatters = new Map<ITimestampFormat, Intl.DateTimeFormat>();
+
+// Follows formatDateTimeTimestamp in apps/web/src/timestampFormat.ts.
+export function dateTimeTimestamp(iso: string, format: ITimestampFormat = "locale"): string {
+  const date = parsed(iso);
+  if (date === null) return "";
+  let formatter = dateTimeFormatters.get(format);
+  if (formatter === undefined) {
+    formatter = new Intl.DateTimeFormat(undefined, {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: "UTC",
+      ...(format === "locale" ? {} : { hour12: format === "12-hour" }),
+    });
+    dateTimeFormatters.set(format, formatter);
+  }
+  return formatter.format(wallClockAsUtc(date));
+}
+
+// Follows formatTimeOfDay in apps/web/src/timestampFormat.ts.
+/** An `H:MM` or `HH:MM` that names no date or zone. */
+export function timeOfDay(time: string, format: ITimestampFormat = "locale"): string {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(time);
+  return match === null
+    ? time
+    : timeFormatter(format).format(Date.UTC(2000, 0, 1, Number(match[1]), Number(match[2])));
+}
+
 export const MINUTE = 60_000;
 
 export const clockNow = () => Date.now();

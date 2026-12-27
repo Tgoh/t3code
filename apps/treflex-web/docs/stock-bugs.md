@@ -132,3 +132,10 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** iOS raises the keyboard only for a focus made inside the user's gesture. The tap expands the composer, but the focus a frame later raises no keyboard, so a second tap on the prompt is needed to type.
 - **Status:** Tam saw it on the iPhone in Safari on 2026-12-26. The cause was confirmed by reading the code, not by a trace.
 - **Treflex:** doesn't share it. `expand` in `Composer.tsx` flushes the expanded composer and focuses the editor within the tap.
+
+## Diagnostics: on a Windows server, INT kills a process without asking
+
+- **Where:** `process.kill(input.pid, input.signal)` in `apps/server/src/diagnostics/ProcessDiagnostics.ts`, and the confirmation in `apps/web/src/components/settings/DiagnosticsSettings.tsx`, which covers `SIGKILL` only.
+- **What goes wrong:** Windows has no signals, so Node ends the process at once for `SIGINT` too. INT then does what KILL does, but without KILL's confirmation.
+- **Status:** found by reading the code, not reproduced.
+- **Treflex:** shares it, since its Diagnostics page follows stock and uses the same server call.

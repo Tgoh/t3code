@@ -408,7 +408,8 @@ export function ComboboxPopup(props: {
     },
   });
   return (
-    <Portal>
+    // An open <dialog> is in the top layer, above anything mounted on the body.
+    <Portal mount={trigger?.closest("dialog") ?? document.body}>
       <div
         ref={(held) => popup.positioner(held)}
         class={POSITIONER}

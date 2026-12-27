@@ -1,5 +1,8 @@
 export const FOCUS_COMPOSER_EVENT = "treflex:focus-composer";
 
+/** Asks the app to focus whichever message box is open, except on a phone, as New thread does. */
+export const FOCUS_OPEN_COMPOSER_EVENT = "treflex:focus-open-composer";
+
 /** The dictation shortcut, for the composer on screen, which alone knows its caret. */
 export const TOGGLE_DICTATION_EVENT = "treflex:toggle-dictation";
 

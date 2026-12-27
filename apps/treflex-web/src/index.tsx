@@ -44,6 +44,7 @@ import {
   threadTitlesImpl,
   respondRequestImpl,
   answerSecretImpl,
+  storeSecretImpl,
   answerLinkImpl,
   answerFeedbackImpl,
   answerHandoffImpl,
@@ -119,6 +120,7 @@ import {
 } from "./Infrastructure/maintenanceImpl";
 import { projectClones } from "./Infrastructure/projectClones";
 import { projectFavicons } from "./Infrastructure/projectFavicons";
+import { scheduledTaskImplementations, scheduledTasks } from "./Infrastructure/scheduledTasksImpl";
 import { serverConfigStream } from "./Infrastructure/serverConfigStream";
 import { shellStream } from "./Infrastructure/shellStream";
 import { rememberedPanelImpl, rememberPanelImpl } from "./Infrastructure/rightPanelMemory";
@@ -132,6 +134,7 @@ import { terminalSession } from "./Infrastructure/terminalSession";
 import { vcsStatus } from "./Infrastructure/vcsStatus";
 import { threadHistoryPageImpl } from "./Infrastructure/threadHistory";
 import { threadStream } from "./Infrastructure/threadStream";
+import { focusComposerImpl } from "./Infrastructure/composerRequests";
 import { dismissToastImpl, toastImpl } from "./Infrastructure/toasts";
 import { appearance } from "./Infrastructure/appearance";
 import {
@@ -169,6 +172,7 @@ runtime.registerImplementation(stopThreadImpl);
 runtime.registerImplementation(stopLocalServerImpl);
 runtime.registerImplementation(respondRequestImpl);
 runtime.registerImplementation(answerSecretImpl);
+runtime.registerImplementation(storeSecretImpl);
 runtime.registerImplementation(answerLinkImpl);
 runtime.registerImplementation(answerFeedbackImpl);
 runtime.registerImplementation(answerHandoffImpl);
@@ -247,6 +251,10 @@ runtime.registerResourceType("resourceTelemetryHistory", resourceTelemetryHistor
 runtime.registerResourceType("processDiagnostics", processDiagnostics);
 runtime.registerResourceType("processResourceHistory", processResourceHistory);
 runtime.registerResourceType("traceDiagnostics", traceDiagnostics);
+for (const taskImpl of scheduledTaskImplementations) {
+  runtime.registerImplementation(taskImpl);
+}
+runtime.registerResourceType("scheduledTasks", scheduledTasks);
 runtime.registerImplementation(saveSecretSettingsImpl);
 runtime.registerResourceType("composerFiles", composerFiles);
 runtime.registerResourceType("vcsStatus", vcsStatus);
@@ -288,6 +296,7 @@ runtime.registerImplementation(storePreferencesImpl);
 runtime.registerImplementation(storedEditorImpl);
 runtime.registerImplementation(storeEditorImpl);
 runtime.registerImplementation(clockNowImpl);
+runtime.registerImplementation(focusComposerImpl);
 runtime.registerImplementation(toastImpl);
 runtime.registerResourceType("appearance", appearance);
 runtime.registerResourceType("deviceActivity", deviceActivity);

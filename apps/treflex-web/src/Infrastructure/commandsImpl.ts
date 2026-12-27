@@ -81,6 +81,7 @@ import {
   answerHandoffEffect,
   answerLinkEffect,
   answerSecretEffect,
+  storeSecretEffect,
   handoffOptionsEffect,
   assetTextEffect,
   assetUrlEffect,
@@ -177,6 +178,17 @@ export const answerSecretImpl = implementation(answerSecretEffect, (input) =>
     secretRequestFailureMessage,
   ),
 );
+
+export const storeSecretImpl = implementation(storeSecretEffect, async (input) => {
+  const exit = await runInEnvironment(
+    input.EnvironmentId,
+    requestGuarded(WS_METHODS.secretsStorePasted, {
+      threadId: ThreadId.make(input.ThreadId),
+      value: input.Value,
+    }).pipe(Effect.provideService(RpcPermissionGuard, allowAll)),
+  );
+  return Exit.isSuccess(exit) ? exit.value.file : null;
+});
 
 export const answerLinkImpl = implementation(answerLinkEffect, (input) =>
   answerPrivately(
