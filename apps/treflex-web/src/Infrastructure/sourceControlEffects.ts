@@ -291,6 +291,26 @@ interface IFilePatchesEffect extends IInCheckout {
 /** Some files' patches. A file missing from the answer couldn't be read. */
 export const filePatchesEffect = defineEffect<IFilePatchesEffect, IReadPatch[]>("filePatches");
 
+export interface IFileContents {
+  Old: string;
+  New: string;
+}
+
+interface IFileContentsEffect extends IInCheckout {
+  $Type: "diffFileContents";
+  Source: IDiffSource;
+  ChangeType: ReviewDiffChangeType;
+  BaseRef: string | null;
+  HeadRef: string | null;
+  OldPath: string;
+  NewPath: string;
+}
+
+/** A changed file's whole text on both sides of a comparison. */
+export const diffFileContentsEffect = defineEffect<IFileContentsEffect, IFileContents>(
+  "diffFileContents",
+);
+
 export interface IBranchChanges {
   Insertions: number;
   Deletions: number;

@@ -45,6 +45,7 @@ import {
   branchCommitsEffect,
   branchDiffEffect,
   checkoutPullRequestEffect,
+  diffFileContentsEffect,
   filePatchesEffect,
   gitActionEffect,
   holdsBranchEffect,
@@ -432,6 +433,26 @@ export const filePatchesImpl = implementation(filePatchesEffect, (input, action)
   return inEnvironment(input.EnvironmentId, readAll, action?.signal);
 });
 
+export const diffFileContentsImpl = implementation(
+  diffFileContentsEffect,
+  async (input, action) => {
+    const { oldContents, newContents } = await inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.reviewGetDiffFileContents, {
+        cwd: input.Cwd,
+        sourceKind: input.Source,
+        changeType: input.ChangeType,
+        baseRef: input.BaseRef === null ? null : GitRefName.make(input.BaseRef),
+        headRef: input.HeadRef === null ? null : GitRefName.make(input.HeadRef),
+        oldPath: input.OldPath,
+        newPath: input.NewPath,
+      }),
+      action?.signal,
+    );
+    return { Old: oldContents, New: newContents };
+  },
+);
+
 export const branchChangesImpl = implementation(branchChangesEffect, async (input, action) => {
   const preview = await inEnvironment(
     input.EnvironmentId,
@@ -569,6 +590,7 @@ export const sourceControlImplementations = [
   pullImpl,
   branchDiffImpl,
   filePatchesImpl,
+  diffFileContentsImpl,
   branchChangesImpl,
   initGitImpl,
   publishProvidersImpl,

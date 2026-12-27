@@ -72,6 +72,8 @@ export interface IFileNote {
   Id: string;
   Start: number;
   End: number;
+  /** The lines' own text, which finds them again in a changed file; null once an edit took them out. */
+  Lines: string | null;
   Text: string;
 }
 

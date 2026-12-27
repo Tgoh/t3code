@@ -30,6 +30,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** reproduced on 2026-12-28 in the web client at 390 px on a branch with changes.
 - **Treflex:** shared it until 2026-12-28, when its toolbar took a second row in a narrow panel.
 
+## Diff panel: a failed expansion of unchanged lines shows nothing
+
+- **Where:** `loadDiffFiles` in `apps/web/src/components/DiffPanel.tsx`, whose errors `@pierre/diffs` only writes to the console.
+- **What goes wrong:** when a file changed after its diff was read, or can't be read, pressing the arrow beside "unmodified lines" does nothing. The message written for it, "This file changed since the diff was loaded. Refresh the diff to expand it.", never reaches the screen.
+- **Status:** reproduced on 2026-12-28 in the web client, by adding a line to a file just before pressing the arrow.
+- **Treflex:** doesn't share it. The message shows as a toast.
+
 ## Settings: Archive confirmation describes a second click it doesn't ask for
 
 - **Where:** the Archive confirmation row in `GeneralSettingsPanel`, `apps/web/src/components/settings/SettingsPanels.tsx`.
@@ -186,8 +193,8 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 
 - **Where:** `EditableFileSurface` in `apps/web/src/components/files/FilePreviewPanel.tsx`. The editor moves its comments with the person's own edits, but a reload only replaces the text.
 - **What goes wrong:** when an agent adds or removes lines above it, a comment being written ends up under different code, and those lines are what it sends. One already in the message keeps the lines it was made on.
-- **Status:** reproduced in stock web and in treflex on 2026-12-28, with a line added above a half-written comment.
-- **Treflex:** shares it. A finished comment is also drawn at its old line number after the reload.
+- **Status:** reproduced in stock web on 2026-12-28, with a line added above a half-written comment.
+- **Treflex:** doesn't share it, unless the change touched the comment's own lines: then it stays on its line number.
 
 ## Files: a selection made with quick keys can be dropped
 

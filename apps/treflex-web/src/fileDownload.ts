@@ -4,11 +4,15 @@ import Environment from "./Environment";
 import { signDownload } from "./Files";
 import { toastManager } from "./ui/toastStore";
 
-// Follows downloadMedia in apps/web/src/components/media/mediaContent.ts.
-export async function downloadUrl(url: string, path: string): Promise<void> {
+export async function fetchFile(url: string): Promise<Blob> {
   const response = await fetch(url);
   if (!response.ok) throw new Error("The file could not be loaded. Try again.");
-  const held = URL.createObjectURL(await response.blob());
+  return response.blob();
+}
+
+// Follows downloadMedia in apps/web/src/components/media/mediaContent.ts.
+export async function downloadUrl(url: string, path: string): Promise<void> {
+  const held = URL.createObjectURL(await fetchFile(url));
   setTimeout(() => URL.revokeObjectURL(held), 30_000);
   const anchor = document.createElement("a");
   anchor.href = held;

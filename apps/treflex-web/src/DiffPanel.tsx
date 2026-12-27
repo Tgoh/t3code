@@ -4,7 +4,11 @@ import {
   repositorySectionForPath,
   turnDiffSections,
 } from "@t3tools/client-runtime/state/thread-repositories";
+import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
 import { isTestChangedFile } from "@t3tools/shared/changedFileKind";
+import { isWorkspaceImagePreviewPath } from "@t3tools/shared/mediaPreview";
+import { isAbsolutePath } from "@t3tools/shared/path";
+import type { FileDiffMetadata } from "@pierre/diffs/types";
 import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, For, lazy, Loading, Match, Show, Switch } from "solid-js";
 import { useInFlight, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
@@ -12,12 +16,17 @@ import { useInFlight, useDispatch, useEntity, useProvider, useSelect } from "tre
 import {
   comparePaths,
   type IDiffPanel,
+  type IDiffScope,
+  isGitScope,
   loadDiff,
   loadPatches,
+  readFileContents,
   repositoryFileTarget,
   retryPatch,
 } from "./Diff";
 import DiffCodeView, { type IShownFile } from "./DiffCodeView";
+import { expandedFiles } from "./diffFileContents";
+import { DiffImage } from "./DiffImage";
 import {
   compactCount,
   diffLineStat,
@@ -33,7 +42,8 @@ import { diffTreeFiles, sameTreeFiles } from "./diffTree";
 import Environment from "./Environment";
 import { ExplorerPane } from "./ExplorerPane";
 import type { IJump } from "./fileJump";
-import { diffPathForWorkspace } from "./filePreview";
+import { joinHostPath } from "./filePath";
+import { diffPathForWorkspace, workspaceMediaResource } from "./filePreview";
 import {
   ArrowRight,
   ChevronDown,
@@ -47,9 +57,11 @@ import {
   TextWrap,
 } from "./icons";
 import { createListedDiffs } from "./listedDiff";
+import { OpenFileItems, useCanOpenFiles } from "./OpenFileItems";
 import OpenThread, { diffTurns } from "./OpenThread";
 import ThreadSession from "./ThreadSession";
 import { shortTimestamp } from "./timestamps";
+import { recordedPatch, toolCallDiff } from "./toolCallDiff";
 import { Button } from "./ui/Button";
 import { cleanupRef } from "./ui/cleanupRef";
 import {
@@ -65,6 +77,7 @@ import { ADDED_TEXT, DIFF_COUNTS, REMOVED_TEXT } from "./ui/notes";
 import { Presence } from "./ui/Presence";
 import { RefreshIcon } from "./ui/RefreshIcon";
 import { Skeleton } from "./ui/Skeleton";
+import { toastManager } from "./ui/toastStore";
 import { Toggle } from "./ui/Toggle";
 import { Toggle as GroupToggle, ToggleGroup } from "./ui/ToggleGroup";
 import {
@@ -104,6 +117,14 @@ const EMPTY_STATE =
 const NOTICE =
   "shrink-0 border-b border-border/70 bg-muted/40 px-3 py-1.5 text-[11px] text-muted-foreground";
 const PICKER_CHEVRON = "size-3.5 shrink-0 opacity-70";
+
+const LOADING: Record<IDiffScope, string> = {
+  turn: "Loading checkpoint diff...",
+  "tool-call": "Loading tool call diff...",
+  unstaged: "Loading uncommitted changes...",
+  branch: "Loading changes...",
+  commit: "Loading commit...",
+};
 
 const TREE_WIDTH = 256;
 const TREE_SHARE = 0.4;
@@ -277,7 +298,13 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
     sections().some((section) => section.repositoryPath !== null) ? sections() : [];
   const selectedSection = () =>
     repositorySections().find((section) => section.key === panel().Repository) ?? null;
-  const gitScope = () => panel().Scope !== "turn";
+  const gitScope = () => isGitScope(panel().Scope);
+  const toolCall = createMemo(() => {
+    const held = panel().ToolCall;
+    return panel().Scope === "tool-call" && held != null
+      ? toolCallDiff(held, sessionFileSearchRoot() ?? undefined)
+      : null;
+  });
   const cacheScope = () => `diff-panel:${environmentColorScheme()}`;
   const listDiffs = createListedDiffs();
   // Plain copies: each patch that lands runs through every file, which is slow on tracked state.
@@ -296,6 +323,8 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
     const held = listed();
     if (held !== null) return { Kind: "files", Files: held.flatMap((file) => file.Blocks) };
     if (gitScope()) return inPathOrder(gitPatch(panel().Text, cacheScope()));
+    if (panel().Scope === "tool-call")
+      return inPathOrder(recordedPatch(toolCall()?.Patch, cacheScope(), panel().IgnoreWhitespace));
     const shown = selectedSection() === null ? repositorySections() : [selectedSection()!];
     if (shown.length > 0) {
       return inPathOrder(
@@ -315,6 +344,10 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
     const held = patch();
     return held?.Kind === "files" ? fileDiffEntries(held.Files, gitScope() ? "git" : "turn") : [];
   });
+  const omittedFiles = () =>
+    toolCall() !== null && patch()?.Kind === "files"
+      ? Math.max(0, (panel().ToolCall?.changes?.length ?? 0) - entries().length)
+      : 0;
   const listedByPath = createMemo(
     () => new Map(listed()?.map((file) => [file.File.Path, file] as const)),
   );
@@ -329,7 +362,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
   const foldedKeys = createMemo(() => {
     const chosen = collapsed();
     const opened = revealed();
-    const byDefault = settings().FilesCollapsed;
+    const byDefault = settings().FilesCollapsed && panel().Scope !== "tool-call";
     return new Set(
       entries()
         .filter(({ Key }) => chosen[Key] ?? (Key === opened ? false : byDefault))
@@ -342,6 +375,45 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
     return new Set(paths.filter(isTestChangedFile));
   });
   const testFiles = () => testPaths().size;
+  // Follows `repositoryFileTarget` and `openDiffFile` in stock's DiffPanel.tsx and
+  // openDiffFilePrimaryAction in apps/web/src/diffFileActions.ts: the Files preview reads below the
+  // thread's folder, so a repository outside it opens in the editor.
+  const outsideFolder = (path: string): string | null => {
+    const match = repositorySectionForPath(repositorySections(), path);
+    if (match === null || isRelativePathInsideFolder(match.section.relativePath)) return null;
+    const cwd = gitRepositories().Repositories.find(
+      (held) => held.RepositoryPath === match.section.repositoryPath,
+    )?.Cwd;
+    return cwd === undefined ? match.path : joinPath(cwd, match.path);
+  };
+  const workspacePath = (path: string, projectRoot: string): string | null => {
+    const inSection = repositorySectionForPath(repositorySections(), path) !== null;
+    return diffPathForWorkspace({
+      filePath: path,
+      workspaceRoot: projectRoot,
+      repositoryRoot:
+        inSection || panel().Scope === "tool-call"
+          ? undefined
+          : (sessionDiffRepositoryRoot() ?? undefined),
+    });
+  };
+  /** Where a file is on the server's disk, or null when that isn't known. */
+  const absolutePath = (path: string): string | null => {
+    const projectRoot = sessionFileSearchRoot();
+    if (projectRoot === null) return null;
+    const repository = gitScope() ? gitRepository() : null;
+    if (repository !== null) return joinHostPath(repository.Cwd, path);
+    const outside = outsideFolder(path);
+    if (outside !== null) return isAbsolutePath(outside) ? outside : null;
+    const inside = workspacePath(path, projectRoot);
+    return inside === null ? null : joinHostPath(projectRoot, inside);
+  };
+  // Only these scopes end at the working tree, the one version of an image that can be shown.
+  const workingTreeImage = (path: string): string | null =>
+    (panel().Scope === "branch" || panel().Scope === "unstaged") &&
+    isWorkspaceImagePreviewPath(path)
+      ? absolutePath(path)
+      : null;
   const shownFiles = createMemo(() => {
     const hiddenTests = preferences().DiffHidesTests ? testPaths() : null;
     const openedAtPath = panel().File;
@@ -350,7 +422,8 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
     const read = patches();
     const seen = new Set<string>();
     return entries().flatMap((entry): IShownFile[] => {
-      const path = fileDiffPath(entry.FileDiff);
+      const { FileDiff: fileDiff } = entry;
+      const path = fileDiffPath(fileDiff);
       if (path !== openedAtPath && hiddenTests?.has(path)) return [];
       const file = byPath.get(path);
       const repeated = seen.has(path) || (file?.Blocks.length ?? 0) > 1;
@@ -367,6 +440,13 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
               ? null
               : { additions: file.File.Additions, deletions: file.File.Deletions },
           Problem: file?.Problem ?? null,
+          Image:
+            !unread &&
+            fileDiff.hunks.length === 0 &&
+            fileDiff.type !== "deleted" &&
+            workingTreeImage(path) !== null
+              ? path
+              : null,
         },
       ];
     });
@@ -420,6 +500,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
     if (held.Scope === "branch") return "Changes";
     if (held.Scope === "unstaged") return "Uncommitted";
     if (held.Scope === "commit") return held.Commit?.Subject ?? "Commit";
+    if (held.Scope === "tool-call") return "Tool call";
     // The server records no checkpoints for a side chat, so only a subagent's turn shows here.
     if (ofSide()) return `Subagent turn ${held.TurnCount ?? "?"}`;
     if (held.TurnCount !== null && held.TurnCount === latestTurn()) return "Latest turn";
@@ -445,17 +526,6 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
     if (file.Collapsed && panel().Files !== undefined)
       void dispatch(loadPatches, panel(), [fileDiffPath(file.Entry.FileDiff)]);
   };
-  // Follows `repositoryFileTarget` and `openDiffFile` in stock's DiffPanel.tsx and
-  // openDiffFilePrimaryAction in apps/web/src/diffFileActions.ts: the Files preview reads below the
-  // thread's folder, so a repository outside it opens in the editor.
-  const outsideFolder = (path: string): string | null => {
-    const match = repositorySectionForPath(repositorySections(), path);
-    if (match === null || isRelativePathInsideFolder(match.section.relativePath)) return null;
-    const cwd = gitRepositories().Repositories.find(
-      (held) => held.RepositoryPath === match.section.repositoryPath,
-    )?.Cwd;
-    return cwd === undefined ? match.path : joinPath(cwd, match.path);
-  };
   const openFile = (path: string) => {
     const projectRoot = sessionFileSearchRoot();
     if (projectRoot === null) return;
@@ -471,14 +541,37 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
       void dispatch(openInEditor, environment, outside, projectRoot, undefined, true);
       return;
     }
-    const inSection = repositorySectionForPath(repositorySections(), path) !== null;
-    const workspacePath = diffPathForWorkspace({
-      filePath: path,
-      workspaceRoot: projectRoot,
-      repositoryRoot: inSection ? undefined : (sessionDiffRepositoryRoot() ?? undefined),
-    });
-    if (workspacePath !== null) void dispatch(openFileAction, session, workspacePath, null);
+    const inside = workspacePath(path, projectRoot);
+    if (inside !== null) void dispatch(openFileAction, session, inside, null);
   };
+  const canOpenFiles = useCanOpenFiles();
+  const [menu, setMenu] = createSignal<{
+    Name: string;
+    Path: string;
+    At: { X: number; Y: number };
+  } | null>(null);
+  const showMenu = (name: string, at: { X: number; Y: number }) => {
+    const path = absolutePath(name);
+    if (path !== null && canOpenFiles()) setMenu({ Name: name, Path: path, At: at });
+  };
+  const loadFile = async (fileDiff: FileDiffMetadata) => {
+    const name = fileDiffPath(fileDiff);
+    const read = await dispatch(readFileContents, panel(), {
+      ChangeType: fileDiff.type,
+      OldPath: fileDiff.prevName ?? name,
+      NewPath: name,
+    });
+    if (read === undefined) throw new Error("The diff closed before its file was read.");
+    const files = "Error" in read ? null : expandedFiles(fileDiff, read);
+    if (files !== null) return files;
+    const reason =
+      "Error" in read
+        ? read.Error
+        : "This file changed since the diff was loaded. Refresh the diff to expand it.";
+    toastManager.add({ type: "error", title: "Couldn't expand the diff", description: reason });
+    throw new Error(reason);
+  };
+  const lastRead = createMemo((held?: number) => panel().ReadAt || (held ?? 0));
   // Follows `comparisonHeadRef` and `comparisonBaseRef` in stock's DiffPanel.tsx.
   const headRef = () =>
     panel().HeadRef ?? (gitRepository() === null ? threadState().Thread?.branch : null) ?? "HEAD";
@@ -829,8 +922,18 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
               : "Showing tracked changes. Untracked changes could not be loaded. Refresh to retry."}
           </p>
         </Show>
-        <Show when={panel().Truncated === true && panel().Files === undefined}>
+        <Show
+          when={
+            toolCall()?.Truncated || (panel().Truncated === true && panel().Files === undefined)
+          }
+        >
           <p class={NOTICE}>This preview exceeds the size limit. Changes shown are incomplete.</p>
+        </Show>
+        <Show when={omittedFiles() > 0}>
+          <p class={NOTICE}>
+            This tool call changed {panel().ToolCall?.changes?.length} files. The recorded patch
+            omits {omittedFiles()} of them.
+          </p>
         </Show>
         <Show when={gitScope() && sessionDiffRepositoriesError()}>
           {(error) => (
@@ -878,7 +981,41 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
                   onOpen={openFile}
                   onWanted={(paths) => void dispatch(loadPatches, panel(), paths)}
                   onRetry={(path) => void dispatch(retryPatch, panel(), path)}
+                  onMenu={showMenu}
+                  copiedPath={(path) =>
+                    formatFilePathForClipboard(path, sessionFileSearchRoot() ?? undefined)
+                  }
+                  loadFile={gitScope() ? loadFile : null}
+                  image={(name) => (
+                    <Show when={workingTreeImage(name)} keyed>
+                      {(path) => (
+                        <DiffImage
+                          resource={workspaceMediaResource(
+                            "image",
+                            panel().ThreadId,
+                            path,
+                            sessionFileSearchRoot() ?? "",
+                          )}
+                          name={name}
+                          revision={lastRead()}
+                        />
+                      )}
+                    </Show>
+                  )}
                 />
+                <Presence when={menu()} keyed>
+                  {(held) => (
+                    <MenuPopup
+                      anchor={held().At}
+                      align="start"
+                      sideOffset={0}
+                      label={held().Name}
+                      onClose={() => setMenu(null)}
+                    >
+                      <OpenFileItems path={held().Path} />
+                    </MenuPopup>
+                  )}
+                </Presence>
               </div>
               <Show when={preferences().DiffTreeOpen}>
                 <ExplorerPane
@@ -920,18 +1057,35 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
               ) : null
             }
           </Match>
+          <Match when={(toolCall()?.Content.length ?? 0) > 0}>
+            <div class="min-h-0 flex-1 space-y-3 overflow-auto p-3 text-xs">
+              <p class="text-muted-foreground">
+                The provider recorded file content without a diff.
+              </p>
+              <For each={toolCall()?.Content}>
+                {(content) => (
+                  <div class="space-y-1">
+                    <p class="text-muted-foreground">{content.Label}</p>
+                    <pre
+                      class="overflow-auto font-mono text-[11px] data-wrap:whitespace-pre-wrap data-wrap:wrap-break-word"
+                      data-wrap={wrap() ? "" : undefined}
+                    >
+                      {content.Text === "" ? "Empty content." : content.Text}
+                    </pre>
+                  </div>
+                )}
+              </For>
+            </div>
+          </Match>
           <Match
             when={(panel().Text === null || panel().Incomplete) && panel().Error === undefined}
           >
-            <DiffLoadingState
-              label={
-                panel().Scope === "turn"
-                  ? "Loading checkpoint diff..."
-                  : panel().Scope === "unstaged"
-                    ? "Loading uncommitted changes..."
-                    : "Loading changes..."
-              }
-            />
+            <DiffLoadingState label={LOADING[panel().Scope]} />
+          </Match>
+          <Match when={panel().Scope === "tool-call" && toolCall()?.Patch === undefined}>
+            <div class={EMPTY_STATE}>
+              <p>No patch available for this selection.</p>
+            </div>
           </Match>
           <Match when={panel().Text !== null && !panel().Incomplete}>
             <div class={EMPTY_STATE}>
