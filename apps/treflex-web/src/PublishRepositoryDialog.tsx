@@ -1,16 +1,6 @@
 // Follows PublishRepositoryDialog in apps/web/src/components/GitActionsControl.tsx.
 import type { OfferedSourceControlProviders } from "@t3tools/client-runtime/operations/projects";
-import type { JSX } from "@solidjs/web";
-import {
-  createContext,
-  createSignal,
-  createUniqueId,
-  flush,
-  For,
-  onSettled,
-  Show,
-  useContext,
-} from "solid-js";
+import { createSignal, createUniqueId, flush, For, onSettled, Show } from "solid-js";
 import { useDispatch, useEntity, useInFlight, useProvider } from "treflex-solid";
 
 import { Check, ChevronDown, Globe, Lock } from "./icons";
@@ -27,7 +17,7 @@ import { SourceControlIcon } from "./sourceControlIcon";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Input } from "./ui/Input";
-import { createRoving } from "./ui/roving";
+import { Radio, RadioGroup } from "./ui/RadioGroup";
 import { Spinner } from "./ui/Spinner";
 import { Toggle, ToggleGroup } from "./ui/ToggleGroup";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "./ui/Wizard";
@@ -44,54 +34,10 @@ const CARD_UNREADY =
 const CARD_TITLE = "min-w-0 flex-1 truncate text-sm font-medium text-foreground";
 const MESSAGE = "rounded-md border px-3 py-2 text-xs";
 
-const Cards = createContext<ReturnType<typeof createRoving>>();
+const CARDS = "grid grid-cols-2 gap-3";
 
-/** One tab stop, whose arrow keys pick as they move, as Base UI's radio group. */
-function RadioCards(props: { labelledBy: string; children: JSX.Element }) {
-  const roving = createRoving({ orientation: () => "both", homeEnd: false });
-  return (
-    <div
-      role="radiogroup"
-      aria-labelledby={props.labelledBy}
-      class="grid grid-cols-2 gap-3"
-      onFocusIn={roving.onFocusIn}
-      onKeyDown={(event) => {
-        roving.onKeyDown(event);
-        const { activeElement } = document;
-        if (event.defaultPrevented && activeElement instanceof HTMLElement) activeElement.click();
-      }}
-    >
-      <Cards value={roving}>{props.children}</Cards>
-    </div>
-  );
-}
-
-function RadioCard(props: {
-  checked: boolean;
-  disabled?: boolean;
-  class: string;
-  onPick: () => void;
-  children: JSX.Element;
-}) {
-  const { attach, tabIndex } = useContext(Cards).register({
-    active: () => props.checked,
-    disabled: () => props.disabled === true,
-  });
-  return (
-    <button
-      type="button"
-      role="radio"
-      ref={attach}
-      tabindex={tabIndex()}
-      aria-checked={props.checked ? "true" : "false"}
-      disabled={props.disabled}
-      class={`${CARD} ${props.class} ${props.checked ? CARD_CHECKED : CARD_UNCHECKED}`}
-      onClick={() => props.onPick()}
-    >
-      {props.children}
-    </button>
-  );
-}
+const cardClass = (checked: boolean, padding: string) =>
+  `${CARD} ${padding} ${checked ? CARD_CHECKED : CARD_UNCHECKED}`;
 
 const VISIBILITIES = [
   { Value: "private", Label: "Private", Description: "Only invited people", Icon: Lock },
@@ -176,7 +122,7 @@ export function PublishRepositoryDialog(props: {
               }
             >
               {(options) => (
-                <RadioCards labelledBy={`${id}-provider`}>
+                <RadioGroup class={CARDS} aria-labelledby={`${id}-provider`}>
                   <For each={options()}>
                     {(entry) => (
                       <Show
@@ -199,8 +145,8 @@ export function PublishRepositoryDialog(props: {
                           </div>
                         }
                       >
-                        <RadioCard
-                          class="py-3"
+                        <Radio
+                          class={cardClass(state().Provider === entry.Kind, "py-3")}
                           checked={state().Provider === entry.Kind}
                           onPick={() => {
                             if (state().Provider === entry.Kind) return;
@@ -210,11 +156,11 @@ export function PublishRepositoryDialog(props: {
                         >
                           <SourceControlIcon kind={entry.Kind} class="size-5 shrink-0" />
                           <span class={CARD_TITLE}>{entry.Label}</span>
-                        </RadioCard>
+                        </Radio>
                       </Show>
                     )}
                   </For>
-                </RadioCards>
+                </RadioGroup>
               )}
             </Show>
             <Show when={setupHint()}>
@@ -268,11 +214,11 @@ export function PublishRepositoryDialog(props: {
               <span id={`${id}-visibility`} class={FIELD_LABEL}>
                 Visibility
               </span>
-              <RadioCards labelledBy={`${id}-visibility`}>
+              <RadioGroup class={CARDS} aria-labelledby={`${id}-visibility`}>
                 <For each={VISIBILITIES}>
                   {(entry) => (
-                    <RadioCard
-                      class="py-2.5"
+                    <Radio
+                      class={cardClass(visibility() === entry.Value, "py-2.5")}
                       checked={visibility() === entry.Value}
                       disabled={publishing()}
                       onPick={() => setVisibility(entry.Value)}
@@ -285,10 +231,10 @@ export function PublishRepositoryDialog(props: {
                         <span class="block text-sm font-medium text-foreground">{entry.Label}</span>
                         <span class="block text-xs text-muted-foreground">{entry.Description}</span>
                       </span>
-                    </RadioCard>
+                    </Radio>
                   )}
                 </For>
-              </RadioCards>
+              </RadioGroup>
             </div>
 
             <div>

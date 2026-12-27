@@ -1,3 +1,4 @@
+import { getProviderClient } from "@t3tools/client-runtime/provider-clients";
 import { unansweredUsageAccessRequests } from "@t3tools/client-runtime/state/usage-access";
 import {
   applyServerProviderCheckStamps,
@@ -8,6 +9,7 @@ import {
   AuthRelayReadScope,
   AuthSettingsWriteScope,
   PROVIDER_DISPLAY_NAMES,
+  type ProviderInstanceId,
   sessionGrantsScope,
   type UsageAccessRequest,
   worstHostPressureLevel,
@@ -38,6 +40,7 @@ import {
   openDiagnostics,
 } from "./DiagnosticsPage";
 import type { IEnvironment } from "./Environment";
+import { uninstallAcpAgentEffect } from "./Infrastructure/acpRegistry";
 import { type IAddress, type IAddressView, writeAddressEffect } from "./Infrastructure/address";
 import {
   checkProvidersEffect,
@@ -76,7 +79,12 @@ import {
 } from "./providerUpdates";
 import type { IWireServerConfigEvent } from "./Infrastructure/serverConfigStream";
 import { instanceBadges, modelFavoritesOf, providerOptions } from "./modelOptions";
-import { modelFavoritePatch, usageAccessWrite } from "./providerSettings";
+import {
+  type IInstanceRemoval,
+  type IWireInstance,
+  modelFavoritePatch,
+  usageAccessWrite,
+} from "./providerSettings";
 import { reconcile } from "./rows";
 import { notifyChanges, visitShown } from "./Shell";
 import { builtSettingsPage, type ISettingWrite } from "./settingsPages";
@@ -461,27 +469,92 @@ export const saveSecretSettings = action(
   { redactArgs: true },
 );
 
+function* changeInstance(
+  draft: IEnvironment,
+  mutation: IWireInstanceMutation,
+  patch: IWireSettingsPatch,
+  failureTitle: string,
+): OpenGenerator<boolean> {
+  const refusal = yield* open(
+    saveProviderInstanceEffect({
+      EnvironmentId: draft.EnvironmentId,
+      Mutation: mutation,
+      Patch: patch,
+    }),
+  );
+  if (refusal !== null) yield* toastFailure(failureTitle, serverFailure(refusal));
+  return refusal === null;
+}
+
 /** Saves one provider instance with a patch of other settings, and says whether the server took it. */
 export const saveProviderInstance = action(
   function* saveProviderInstance(
     draft: IEnvironment,
-    mutation: IWireInstanceMutation,
+    instanceId: ProviderInstanceId,
+    instance: IWireInstance,
     patch: IWireSettingsPatch,
   ): OpenGenerator<boolean> {
-    const refusal = yield* open(
-      saveProviderInstanceEffect({
-        EnvironmentId: draft.EnvironmentId,
-        Mutation: mutation,
-        Patch: patch,
-      }),
+    return yield* changeInstance(
+      draft,
+      { operation: "upsert", instanceId, instance },
+      patch,
+      "Could not update provider instance",
     );
-    if (refusal !== null) {
-      yield* toastFailure("Could not update provider instance", serverFailure(refusal));
-    }
-    return refusal === null;
   },
   { redactArgs: true },
 );
+
+/** Adds a provider instance, and answers why the server refused it, or null once it's added. */
+export const addProviderInstance = action(
+  function* addProviderInstance(
+    draft: IEnvironment,
+    instanceId: ProviderInstanceId,
+    instance: IWireInstance,
+  ): OpenGenerator<string | null> {
+    const refusal = yield* open(
+      saveProviderInstanceEffect({
+        EnvironmentId: draft.EnvironmentId,
+        Mutation: { operation: "create", instanceId, instance },
+        Patch: {},
+      }),
+    );
+    if (refusal === null) {
+      yield* toast({
+        Kind: "success",
+        Title: "Provider instance added",
+        Description: `${getProviderClient(instance.driver)?.label ?? instance.driver} instance '${instanceId}' was added.`,
+      });
+    }
+    return refusal;
+  },
+  { redactArgs: true, whileRunning: "ignore" },
+);
+
+/** Deletes a provider instance, or puts a default one back to how it came. */
+export const removeProviderInstance = action(function* removeProviderInstance(
+  draft: IEnvironment,
+  instanceId: ProviderInstanceId,
+  removal: Pick<IInstanceRemoval, "Failure" | "AgentId">,
+): OpenGenerator {
+  const removed = yield* changeInstance(
+    draft,
+    { operation: "remove", instanceId },
+    {},
+    removal.Failure,
+  );
+  if (!removed || removal.AgentId === null) return;
+  const [failure] = yield* attempt(
+    open(uninstallAcpAgentEffect({ EnvironmentId: draft.EnvironmentId, AgentId: removal.AgentId })),
+    ServerError,
+  );
+  if (failure) {
+    yield* toast({
+      Kind: "warning",
+      Title: "Provider deleted, but managed files remain",
+      Description: failure.message,
+    });
+  }
+});
 
 /** Checks every provider again, and says whether the server did. */
 export const checkProviders = action(

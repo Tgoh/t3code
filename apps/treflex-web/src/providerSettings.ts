@@ -30,7 +30,7 @@ import type {
   IWireServerSettings,
   IWireSettingsPatch,
 } from "./Infrastructure/settings";
-import { configOf, type IConfig } from "./providerFields";
+import { configOf, configText, type IConfig } from "./providerFields";
 
 type IWireProvider = IWireServerConfig["providers"][number];
 type IWireProviderModel = IWireProvider["models"][number];
@@ -384,6 +384,51 @@ export function disablingPatch(
     textGenerationModelSelection: JSON.parse(
       JSON.stringify(DEFAULT_SERVER_SETTINGS.textGenerationModelSelection),
     ) as IWireServerSettings["textGenerationModelSelection"],
+  };
+}
+
+export interface IInstanceRemoval {
+  Kind: "delete" | "reset";
+  Question: string;
+  /** What goes with it, for the confirmation. */
+  Consequence: string;
+  Failure: string;
+  /** The registry agent whose downloaded files may go too. */
+  AgentId: string | null;
+}
+
+// Follows deleteInstance, resetDefaultInstance and confirmProviderInstanceRemoval in
+// ProviderSettingsPanel.tsx.
+/** How an instance's settings are taken away: a default one is reset. Null when it has none. */
+export function removalOf(
+  settings: IWireServerSettings,
+  row: Pick<IProviderRow, "InstanceId" | "Driver" | "Name">,
+): IInstanceRemoval | null {
+  const instance = settings.providerInstances?.[row.InstanceId as ProviderInstanceId];
+  if (instance === undefined) return null;
+  const lost = "Its saved settings, including any custom binary path, will be removed.";
+  const driver = row.Driver as ProviderDriverKind;
+  if (getProviderClient(driver) && row.InstanceId === defaultInstanceIdForDriver(driver)) {
+    const turnsOff =
+      resolveProviderInstanceEnabled(instance as ProviderInstanceConfig) &&
+      !resolveProviderInstanceEnabled({ driver });
+    return {
+      Kind: "reset",
+      Question: `Reset the ${row.Name} provider to its defaults?`,
+      Consequence: turnsOff ? `${lost} It will also be turned off.` : lost,
+      Failure: "Could not reset provider instance",
+      AgentId: null,
+    };
+  }
+  const agentId = configText(instance.config, "agentId").trim();
+  const downloads =
+    driver === "acpRegistry" && configText(instance.config, "source") !== "local" && agentId !== "";
+  return {
+    Kind: "delete",
+    Question: `Remove the ${row.Name} provider instance?`,
+    Consequence: lost,
+    Failure: "Could not delete provider instance",
+    AgentId: downloads ? agentId : null,
   };
 }
 

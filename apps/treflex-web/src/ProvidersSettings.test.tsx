@@ -26,6 +26,14 @@ import {
 
 const KEY = "made-up-key-123";
 
+const REGISTRY_AGENT = {
+  id: "made-up-agent",
+  name: "Made-up Agent",
+  description: "Writes code",
+  version: "1.0.0",
+  distribution: "binary",
+};
+
 type IStoredInstance = Record<string, unknown> & {
   environment?: Array<{ name: string; value: string; sensitive: boolean }>;
 };
@@ -33,6 +41,15 @@ type IStoredInstance = Record<string, unknown> & {
 beforeEach(() => {
   Element.prototype.getAnimations = () => [];
   Element.prototype.scrollIntoView = () => {};
+  HTMLDialogElement.prototype.showModal = function showModal() {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.show = function show() {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function close() {
+    this.open = false;
+  };
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -94,13 +111,17 @@ async function opened(
       },
       saveProviderInstance: (effect) => {
         const { Mutation: mutation } = effect;
-        if (mutation.operation !== "upsert") throw new Error("expected an upsert");
+        if (mutation.operation === "remove") {
+          delete instances[mutation.instanceId];
+          return null;
+        }
         const instance = copy(mutation.instance) as unknown as IStoredInstance;
         sent.push(instance);
         instances[mutation.instanceId] = instance;
         patches.push(effect.Patch);
         return null;
       },
+      searchAcpRegistry: () => [REGISTRY_AGENT],
       ...given.commands,
     },
   });
@@ -399,5 +420,180 @@ describe("the Providers page", () => {
     await app.press(app.labelled("Select Claude"));
     expect(app.host.textContent).toContain("Managed by Acme.");
     expect(app.field("Binary path").closest("[inert]")).not.toBeNull();
+  });
+});
+
+describe("adding and removing provider instances", () => {
+  async function adding(given: Parameters<typeof opened>[0] = {}) {
+    const app = await opened(given);
+    await app.press(app.button("Add provider"));
+    await vi.waitFor(() => {
+      flush();
+      expect(app.button("Next")).toBeDefined();
+    });
+    await app.press(app.button("Show more"));
+    const dialog = () => document.querySelector("dialog");
+    const type = (input: HTMLInputElement, text: string) => {
+      input.value = text;
+      input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      flush();
+    };
+    const alert = () => dialog()?.querySelector("[role=alert]")?.textContent;
+    return { ...app, dialog, type, alert };
+  }
+
+  it("adds an instance once its ID is free, and opens it in the editor", async () => {
+    const app = await adding();
+    await app.press(app.button("Claude"));
+    await app.press(app.button("Next"));
+    app.type(app.field("Instance ID"), "claudeAgent");
+    await app.press(app.button("Next"));
+    expect(app.alert()).toBe("An instance named 'claudeAgent' already exists.");
+    app.type(app.field("Label"), "Second Claude");
+    app.type(app.field("Instance ID"), "claude_second");
+    await app.press(app.labelled("Add accent color for Second Claude"));
+    // On the body, it would open behind the modal dialog.
+    expect(app.button("Add color").closest("dialog")).not.toBeNull();
+    await app.press(app.button("Add color"));
+    await app.press(app.button("Next"));
+    await app.press(app.button("Add instance"));
+    expect(app.sent).toEqual([
+      {
+        driver: "claudeAgent",
+        enabled: true,
+        displayName: "Second Claude",
+        accentColor: "#2563eb",
+      },
+    ]);
+    expect(Object.keys(app.instances)).toEqual(["claudeAgent", "claude_second"]);
+    expect(app.server.takeToasts()).toMatchObject([{ Title: "Provider instance added" }]);
+    await app.echo();
+    expect(app.labelled("Select Second Claude").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("adds a local command with a secret that reaches neither the log nor the state", async () => {
+    const app = await adding();
+    await app.press(app.button("Local ACP command"));
+    await app.press(app.button("Next"));
+    expect(app.alert()).toBe("Executable is required.");
+    await app.commit(app.field("Executable"), "my-agent");
+    const variables = [...document.querySelectorAll("dialog button")].find(
+      (entry) => entry.textContent.trim() === "Add variable",
+    ) as HTMLElement;
+    await app.press(variables);
+    await app.commit(app.labelled("Environment variable name 1"), "MY_KEY");
+    await app.commit(app.labelled("Environment variable value 1"), KEY);
+    await app.press(app.button("Next"));
+    await app.press(app.button("Add instance"));
+    expect(app.sent).toMatchObject([
+      {
+        driver: "acpRegistry",
+        config: { source: "local", commandPath: "my-agent" },
+        environment: [{ name: "MY_KEY", value: KEY, sensitive: true }],
+      },
+    ]);
+    await app.echo();
+    expect(app.records.length).toBeGreaterThan(0);
+    expect(app.records.join("\n")).not.toContain(KEY);
+    expect(JSON.stringify(app.server.runtime.state)).not.toContain(KEY);
+  });
+
+  it("stays open with the reason when the server refuses, and adds on a second try", async () => {
+    let refusal: string | null = "Not today.";
+    const app = await adding({ commands: { saveProviderInstance: () => refusal } });
+    await app.press(app.button("Next"));
+    await app.press(app.button("Next"));
+    await app.press(app.button("Add instance"));
+    expect(app.alert()).toContain("Not today.");
+    expect(app.server.takeToasts()).toEqual([]);
+    refusal = null;
+    await app.press(app.button("Add instance"));
+    expect(app.server.takeToasts()).toMatchObject([{ Title: "Provider instance added" }]);
+  });
+
+  it("has the server prepare a registry agent before it's named and added", async () => {
+    const prepared: string[] = [];
+    let failure: string | null = "The download failed.";
+    const app = await adding({
+      commands: {
+        prepareAcpAgent: (effect) => {
+          prepared.push(effect.AgentId);
+          if (failure !== null) return Promise.reject(serverFailure(failure));
+          return { agentId: effect.AgentId, version: "1.2.0", distribution: "binary" };
+        },
+      },
+    });
+    await app.press(app.labelled("Add Made-up Agent"));
+    expect(app.dialog()?.textContent).toContain("The download failed.");
+    failure = null;
+    await app.press(app.labelled("Add Made-up Agent"));
+    expect(prepared).toEqual(["made-up-agent", "made-up-agent"]);
+    expect(app.dialog()?.textContent).toContain("v1.2.0");
+    expect(app.field("Label").value).toBe("Made-up Agent");
+    await app.press(app.button("Add instance"));
+    expect(app.sent).toEqual([
+      {
+        driver: "acpRegistry",
+        enabled: true,
+        displayName: "Made-up Agent",
+        config: { agentId: "made-up-agent", distribution: "auto" },
+      },
+    ]);
+  });
+
+  it("removes an instance only once confirmed, then its agent's files", async () => {
+    const uninstalled: string[] = [];
+    const app = await opened({
+      instances: {
+        claudeAgent: { driver: "claudeAgent", displayName: "Work" },
+        made_up: {
+          driver: "acpRegistry",
+          displayName: "Made-up",
+          config: { agentId: "made-up-agent" },
+        },
+      },
+      commands: {
+        uninstallAcpAgent: (effect) => {
+          uninstalled.push(effect.AgentId);
+          return Promise.reject(serverFailure("In use."));
+        },
+      },
+    });
+    await app.press(app.labelled("Select Made-up"));
+    await app.press(app.labelled("Delete instance made_up"));
+    expect(document.querySelector("dialog")?.textContent).toContain(
+      "Remove the Made-up provider instance?",
+    );
+    expect(Object.keys(app.instances)).toEqual(["claudeAgent", "made_up"]);
+    await app.press(app.button("Remove provider"));
+    expect(Object.keys(app.instances)).toEqual(["claudeAgent"]);
+    expect(uninstalled).toEqual(["made-up-agent"]);
+    expect(app.server.takeToasts()).toMatchObject([
+      { Title: "Provider deleted, but managed files remain", Description: "In use." },
+    ]);
+
+    await app.press(app.labelled("Select Work"));
+    await app.press(app.labelled("Reset Work to defaults"));
+    await app.press(app.button("Reset provider"));
+    expect(app.instances).toEqual({});
+    expect(uninstalled).toHaveLength(1);
+    await app.echo();
+    expect(app.labelled("Reset Claude to defaults")).toBeNull();
+  });
+
+  it("offers no adding to a session that can't manage providers, or where no driver is allowed", async () => {
+    const reader = await opened({
+      permissions: AuthAdministrativeClientScopes.filter(
+        (scope) => scope !== AuthProvidersManageScope,
+      ),
+    });
+    expect(reader.button("Add provider")).toBeUndefined();
+    reader.host.remove();
+    const managed = await opened({
+      config: {
+        managedPolicy: { organization: "Acme", limits: { providers: { allowedDrivers: [] } } },
+      },
+    });
+    expect(managed.button("Add provider")).toBeUndefined();
   });
 });

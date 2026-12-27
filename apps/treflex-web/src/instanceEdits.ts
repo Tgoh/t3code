@@ -5,11 +5,12 @@ import Environment from "./Environment";
 import type { IWireSettingsPatch } from "./Infrastructure/settings";
 import {
   type IInstanceEdit,
+  type IInstanceRemoval,
   instanceOf,
   type IProviderRow,
   type IWireInstance,
 } from "./providerSettings";
-import { saveProviderInstance } from "./Settings";
+import { removeProviderInstance, saveProviderInstance } from "./Settings";
 
 export type IEditInstance = (
   target: Pick<IProviderRow, "InstanceId" | "Driver">,
@@ -19,15 +20,24 @@ export type IEditInstance = (
 
 /**
  * Saves edits one after another, since a save writes the whole instance: two at once would each
- * undo the other. Answers whether the server took the edit.
+ * undo the other, and one after a removal would bring the instance back. `edit` answers whether
+ * the server took it.
  */
-export function useInstanceEdits(): IEditInstance {
+export function useInstanceEdits(): {
+  edit: IEditInstance;
+  remove: (instanceId: string, removal: IInstanceRemoval) => void;
+} {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
   const dispatch = useDispatch();
   // What was saved last, and what it replaced: the reply can come before the config stream's echo.
   const saved = new Map<string, { Was: string; Next: IWireInstance }>();
   let queue: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    const run = queue.then(work);
+    queue = run.catch(() => undefined);
+    return run;
+  };
 
   const save: IEditInstance = async (target, edit, patch = {}) => {
     const stored = () => {
@@ -42,7 +52,8 @@ export function useInstanceEdits(): IEditInstance {
     const taken = await dispatch(
       saveProviderInstance,
       environment,
-      { operation: "upsert", instanceId: target.InstanceId as ProviderInstanceId, instance: next },
+      target.InstanceId as ProviderInstanceId,
+      next,
       patch,
     );
     if (taken !== true) return false;
@@ -50,9 +61,17 @@ export function useInstanceEdits(): IEditInstance {
     return true;
   };
 
-  return (target, edit, patch) => {
-    const run = queue.then(() => save(target, edit, patch));
-    queue = run.catch(() => undefined);
-    return run;
+  return {
+    edit: (target, edit, patch) => inTurn(() => save(target, edit, patch)),
+    remove: (instanceId, removal) =>
+      void inTurn(async () => {
+        saved.delete(instanceId);
+        await dispatch(
+          removeProviderInstance,
+          environment,
+          instanceId as ProviderInstanceId,
+          removal,
+        );
+      }),
   };
 }
