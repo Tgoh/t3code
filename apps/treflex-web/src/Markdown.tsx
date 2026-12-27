@@ -53,7 +53,7 @@ import { CopyButton } from "./CopyButton";
 import { openInEditorLabel, revealLabel } from "./editors";
 import { RawHtml, TableCopyMenu, TableScroller } from "./TableCopy";
 import Environment from "./Environment";
-import { Code2, MessagesSquare, RotateCw, TriangleAlert, Workflow, WrapText } from "./icons";
+import { Code, MessagesSquare, RotateCw, TriangleAlert, Workflow, WrapText } from "./icons";
 import { ImageDialog, MEDIA_DIALOG_FIT, MediaDialog } from "./ImageDialog";
 import type { IAssetUrl } from "./Infrastructure/commandEffects";
 import { useLinkedThread } from "./linkedThread";
@@ -1423,7 +1423,7 @@ function CodeToken(props: ITokenProps) {
               data-tip={sourceLabel()}
               onClick={toggleSource}
             >
-              <Show when={sourceShown()} fallback={<Code2 class="size-3" />}>
+              <Show when={sourceShown()} fallback={<Code class="size-3" />}>
                 <Workflow class="size-3" />
               </Show>
             </Button>

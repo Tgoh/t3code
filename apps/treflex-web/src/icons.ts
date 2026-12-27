@@ -45,6 +45,7 @@ import circleDashedNode from "lucide/dist/esm/lucide/src/icons/circle-dashed.js"
 import circleNode from "lucide/dist/esm/lucide/src/icons/circle.js";
 import circleDotNode from "lucide/dist/esm/lucide/src/icons/circle-dot.js";
 import circleHelpNode from "lucide/dist/esm/lucide/src/icons/circle-question-mark.js";
+import codeNode from "lucide/dist/esm/lucide/src/icons/code.js";
 import codeXmlNode from "lucide/dist/esm/lucide/src/icons/code-xml.js";
 import clockNode from "lucide/dist/esm/lucide/src/icons/clock.js";
 import columns2Node from "lucide/dist/esm/lucide/src/icons/columns-2.js";
@@ -210,6 +211,7 @@ export const CircleCheck = icon("circle-check", circleCheckNode);
 export const CircleDashed = icon("circle-dashed", circleDashedNode);
 export const CircleHelp = icon("circle-question-mark", circleHelpNode);
 export const Clock = icon("clock", clockNode);
+export const Code = icon("code", codeNode);
 export const Code2 = icon("code-xml", codeXmlNode);
 export const Columns2 = icon("columns-2", columns2Node);
 export const Cloud = icon("cloud", cloudNode);
