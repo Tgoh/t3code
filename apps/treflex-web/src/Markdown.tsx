@@ -52,6 +52,7 @@ import Environment from "./Environment";
 import { MessagesSquare, RotateCw, TriangleAlert, WrapText } from "./icons";
 import { ImageDialog, MEDIA_DIALOG_FIT, MediaDialog } from "./ImageDialog";
 import type { IAssetUrl } from "./Infrastructure/commandEffects";
+import { useLinkedThread } from "./linkedThread";
 import {
   type IMediaKind,
   type IMediaTarget,
@@ -84,6 +85,7 @@ import {
   contextThreadTarget,
   type ILinkTarget,
   type ISentMessage,
+  type IThreadTarget,
   type IThreadTitle,
   threadLinkTarget,
 } from "./userMessage";
@@ -411,46 +413,72 @@ function useThreadTitle(): IThreadTitle {
   return (threadId) => environmentState().Replica.Shell.Threads[threadId]?.title;
 }
 
+function UnavailableThread(props: { label: string; tip: string }) {
+  return (
+    <span class={THREAD_LINK_UNAVAILABLE} data-tip={props.tip}>
+      <MessagesSquare />
+      {props.label}
+    </span>
+  );
+}
+
 function ThreadChip(props: { target: ILinkTarget }) {
+  const openable = () =>
+    "Ref" in props.target && props.target.Openable ? props.target : undefined;
+  return (
+    <Show
+      when={openable()?.Ref.threadId}
+      keyed
+      fallback={
+        "Unknown" in props.target ? (
+          <UnavailableThread label={props.target.Unknown} tip={props.target.Unknown} />
+        ) : (
+          <UnavailableThread label={props.target.Title} tip="Thread on another machine" />
+        )
+      }
+    >
+      {(threadId: string) => (
+        <Show when={openable()}>
+          {(target) => <OpenableThread threadId={threadId} target={target()} />}
+        </Show>
+      )}
+    </Show>
+  );
+}
+
+/** Mounted once for each thread id. */
+function OpenableThread(props: { threadId: string; target: IThreadTarget }) {
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
   const environmentState = useEntity(environment);
+  const linked = useLinkedThread(untrack(() => props.target.Lookup?.ThreadIds ?? [props.threadId]));
+  const title = () => linked.known()?.Title.trim() || props.target.Title;
+  const project = () => {
+    const projectId = linked.known()?.ProjectId;
+    return projectId == null ? undefined : environmentState().Replica.Shell.Projects[projectId];
+  };
+  const unknown = () => (linked.missing() ? props.target.Lookup?.Unknown : undefined);
   return (
     <Show
-      when={"Ref" in props.target && props.target.Openable ? props.target : null}
-      fallback={
-        <span
-          class={THREAD_LINK_UNAVAILABLE}
-          data-tip={"Unknown" in props.target ? props.target.Unknown : "Thread on another machine"}
-        >
-          <MessagesSquare />
-          {"Unknown" in props.target ? props.target.Unknown : props.target.Title}
-        </span>
-      }
+      when={unknown() == null}
+      fallback={<UnavailableThread label={unknown() ?? ""} tip="Thread no longer available" />}
     >
-      {(target) => {
-        const project = () => {
-          const shell = environmentState().Replica.Shell;
-          const projectId = shell.Threads[target().Ref.threadId]?.projectId;
-          return projectId === undefined ? undefined : shell.Projects[projectId];
-        };
-        return (
-          <button
-            type="button"
-            class={`${THREAD_LINK} group/link`}
-            aria-label={`Thread, ${target().Title}`}
-            data-tip="Open thread"
-            onClick={() => dispatch(openThreadLink, environment, target().Ref.threadId)}
-          >
-            <Show when={project()} fallback={<MessagesSquare />}>
-              {(held) => <ProjectBadge project={held()} />}
-            </Show>
-            <span class="underline decoration-transparent decoration-1 underline-offset-[0.2em] transition-[text-decoration-color] duration-150 ease-[ease] group-hover/link:decoration-current">
-              {target().Title}
-            </span>
-          </button>
-        );
-      }}
+      <button
+        type="button"
+        class={`${THREAD_LINK} group/link`}
+        aria-label={`Thread, ${title()}`}
+        data-tip="Open thread"
+        onClick={() =>
+          dispatch(openThreadLink, environment, linked.known()?.ThreadId ?? props.threadId)
+        }
+      >
+        <Show when={project()} fallback={<MessagesSquare />}>
+          {(held) => <ProjectBadge project={held()} />}
+        </Show>
+        <span class="underline decoration-transparent decoration-1 underline-offset-[0.2em] transition-[text-decoration-color] duration-150 ease-[ease] group-hover/link:decoration-current">
+          {title()}
+        </span>
+      </button>
     </Show>
   );
 }

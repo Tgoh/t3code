@@ -103,6 +103,7 @@ import {
   threadCommandEffect,
   taskFolderEffect,
   threadDiffEffect,
+  threadLinksEffect,
   threadTitlesEffect,
   turnItemEffect,
   mcpAppEffect,
@@ -333,6 +334,24 @@ export const threadTitlesImpl = implementation(threadTitlesEffect, async (input,
     action?.signal,
   ),
 }));
+
+export const threadLinksImpl = implementation(threadLinksEffect, async (input, action) => {
+  const threads = await inEnvironment(
+    input.EnvironmentId,
+    request(ORCHESTRATION_V2_WS_METHODS.getThreadLinkMetadata, {
+      threadIds: input.ThreadIds.map((id) => ThreadId.make(id)),
+    }),
+    action?.signal,
+  );
+  return {
+    Threads: Object.fromEntries(
+      Object.entries(threads).map(([id, { title, projectId }]) => [
+        id,
+        { Title: title, ProjectId: projectId },
+      ]),
+    ),
+  };
+});
 
 export const respondRequestImpl = implementation(respondRequestEffect, async (input) => {
   const common = {

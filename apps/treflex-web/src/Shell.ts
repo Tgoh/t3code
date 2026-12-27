@@ -257,6 +257,18 @@ export const holdOlderRows = action(function* holdOlderRows(
   return true;
 });
 
+// The read can beat the stream item that changed the thread, which then looks like no change to
+// `followItem`, so the counts are read again here.
+/** Holds the rows read for the open thread. False when a newer snapshot outdated them. */
+export const holdOpenedRows = action(function* holdOpenedRows(
+  draft: IShell,
+  read: IOlderRows,
+): ActionGenerator<boolean> {
+  if (!(yield* holdOlderRows(draft, read))) return false;
+  yield* startTimer(Recount, draft, { everyMs: RECOUNT_MS });
+  return true;
+});
+
 /** Holds a page of older settled threads, and records how far down `scope` now reaches. */
 export const holdOlderPage = action(function* holdOlderPage(
   draft: IShell,

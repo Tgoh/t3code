@@ -39,6 +39,7 @@ import {
   queueCommandImpl,
   forkThreadImpl,
   mergeBackImpl,
+  threadLinksImpl,
   threadTitlesImpl,
   respondRequestImpl,
   answerSecretImpl,
@@ -142,6 +143,7 @@ runtime.registerImplementation(handoffOptionsImpl);
 runtime.registerImplementation(rewindImpl);
 runtime.registerImplementation(forkThreadImpl);
 runtime.registerImplementation(mergeBackImpl);
+runtime.registerImplementation(threadLinksImpl);
 runtime.registerImplementation(threadTitlesImpl);
 runtime.registerImplementation(queueCommandImpl);
 runtime.registerImplementation(projectCommandImpl);

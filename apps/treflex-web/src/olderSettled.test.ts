@@ -157,6 +157,11 @@ async function serve(total: number, address: string | null = null) {
       } as unknown as IWireShellItem);
       await settled();
     },
+    /** Brings a removed thread back on the server, before the stream says so. */
+    restore: (id: string) => {
+      rows.set(id, settledRow(Number(id.slice(2))));
+      state.Sequence += 1;
+    },
     recount: async () => {
       await fireTimer(server.runtime, server.shellId(), Recount);
       await settled();
@@ -257,6 +262,22 @@ describe("settled threads the shell leaves out", () => {
     await app.remove("s-7");
     await app.recount();
     expect(app.shelf().Count).toBe(57);
+  });
+
+  it("counts one brought back from the archive and opened before the shell hears of it", async () => {
+    const app = await serve(60, "s-3");
+    await app.snapshot();
+    await app.server.runtime.dispatch(selectThread, app.server.envId(), "open");
+    await app.remove("s-3");
+    await app.recount();
+    expect(app.shelf().Count).toBe(59);
+
+    app.restore("s-3");
+    await app.server.runtime.dispatch(selectThread, app.server.envId(), "s-3");
+    await settled();
+    await app.update("s-3", {});
+    await app.recount();
+    expect(app.shelf().Count).toBe(60);
   });
 
   it("holds back a row that changes below the pages read, so the order stays right", async () => {

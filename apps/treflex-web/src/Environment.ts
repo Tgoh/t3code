@@ -133,6 +133,7 @@ import {
   followInbox,
   getDefaultShell,
   holdOlderRows,
+  holdOpenedRows,
   type IShell,
   type IVisitOptions,
   openShellStream,
@@ -725,7 +726,7 @@ const loadShellRow = action(
       open(threadFamilyEffect({ EnvironmentId: draft.EnvironmentId, ThreadId: threadId })),
       ServerError,
     );
-    if (failure || !(yield* holdOlderRows(draft.Replica.Shell, family))) return;
+    if (failure || !(yield* holdOpenedRows(draft.Replica.Shell, family))) return;
     if (draft.Local.SelectedThreadId === threadId)
       yield* handOff(visitShown(draft.Replica.Shell, options));
   },

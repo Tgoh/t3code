@@ -40,6 +40,7 @@ export const searchMessages = action(
     query: string,
     scope: readonly string[] = [],
     older: Pick<IOlderSettled, "Before" | "AsOfSequence"> | null = null,
+    titlesOnly = !searchesMessages(query),
   ): ActionGenerator {
     const asOf = older?.AsOfSequence ?? null;
     if (query === draft.Query && sameScope(scope, draft.Scope) && asOf === draft.OlderAsOf) return;
@@ -49,9 +50,7 @@ export const searchMessages = action(
         EnvironmentId: environmentId,
         Query: query,
         ...(scope.length === 0 ? {} : { ProjectIds: [...scope] }),
-        ...(older === null
-          ? {}
-          : { OlderSettledBefore: older.Before, TitlesOnly: !searchesMessages(query) }),
+        ...(older === null ? {} : { OlderSettledBefore: older.Before, TitlesOnly: titlesOnly }),
       }),
       ServerError,
     );
@@ -86,13 +85,7 @@ export function useMessageSearch(
 ) {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
-  const held = useProvider(MessageSearchProvider, () => ({
-    Query: "",
-    Scope: [],
-    Matches: [],
-    Failed: false,
-    OlderAsOf: null,
-  }));
+  const held = useProvider(MessageSearchProvider, emptySearch);
   const dispatch = useDispatch();
   const heldState = useEntity(held);
   const normalized = createMemo(() => normalizeMessageQuery(query()));
@@ -134,5 +127,23 @@ export function useMessageSearch(
     search,
   };
 }
+
+// Follows the titlesOnly useThreadSearch in apps/web/src/components/chat/useComposerMenuItems.ts.
+/** A search that brings the left-out settled threads whose titles match into the shell. */
+export function useOlderThreadSearch() {
+  const environmentState = useEntity(useProvider(Environment));
+  const held = useProvider(MessageSearchProvider, emptySearch);
+  const dispatch = useDispatch();
+  return (query: string) => {
+    const normal = normalizeMessageQuery(query);
+    const { EnvironmentId, Replica } = environmentState();
+    const older = Replica.Shell.OlderSettled;
+    if (older === null || normal.length < 2) return;
+    const { Before, AsOfSequence } = older;
+    void dispatch(searchMessages, held, EnvironmentId, normal, [], { Before, AsOfSequence }, true);
+  };
+}
+
+const emptySearch = () => ({ Query: "", Scope: [], Matches: [], Failed: false, OlderAsOf: null });
 
 const MessageSearchProvider = createProvider<IMessageSearch>("MessageSearch", { component: true });

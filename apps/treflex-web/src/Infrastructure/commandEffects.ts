@@ -145,6 +145,18 @@ export const threadTitlesEffect = defineEffect<
   { Titles: Record<string, string> }
 >("threadTitles");
 
+interface IThreadLinksEffect extends Effect {
+  $Type: "threadLinks";
+  EnvironmentId: string;
+  ThreadIds: string[];
+}
+
+/** Deleted and unknown threads are absent from the answer. */
+export const threadLinksEffect = defineEffect<
+  IThreadLinksEffect,
+  { Threads: Record<string, { Title: string; ProjectId: string | null }> }
+>("threadLinks");
+
 export interface IProviderOption {
   InstanceId: string;
   Driver?: string;
