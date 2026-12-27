@@ -62,6 +62,22 @@ describe("a send while approvals are shown", () => {
     expect(server.session().Draft).toBe("");
   });
 
+  it("carries a draft's links and mentions to the server as written, either way", async () => {
+    const text =
+      "use [a.ts](src/a.ts) $deploy model:codex/gpt-6 [Fix \\[it\\]](t3-thread://v2/env-1/t-1)";
+    const steered = await waiting(["r-1"]);
+    await steered.server.runtime.dispatch(setDraft, steered.server.sessionId(), text);
+    await steered.server.runtime.dispatch(send, steered.server.sessionId(), "steer", ["r-1"]);
+    expect(steered.log).toEqual([
+      ["r-1", "decline", null],
+      [text, "steer"],
+    ]);
+    const declined = await waiting(["r-1"], { supportsFeedback: true });
+    await declined.server.runtime.dispatch(setDraft, declined.server.sessionId(), text);
+    await declined.server.runtime.dispatch(send, declined.server.sessionId(), "steer", ["r-1"]);
+    expect(declined.log).toEqual([["r-1", "decline", text]]);
+  });
+
   it("goes as the decline's reason when the provider takes one, without a message of its own", async () => {
     const { server, log } = await waiting(["r-1", "r-2"], { supportsFeedback: true });
     await server.runtime.dispatch(send, server.sessionId(), "steer", ["r-1", "r-2"]);

@@ -25,6 +25,7 @@ import {
   isPlainLanguage,
   isSettled,
 } from "./codeHighlight";
+import { PathIcon } from "./PathIcon";
 import { ensureFileIconSprite, fileIconFor, hasSpecificIcon, languageFileName } from "./fileIcons";
 import {
   chipLabel,
@@ -272,8 +273,9 @@ function FileChip(props: {
             onContextMenu={showMenu}
             onKeyDown={openContextMenuFromKeyboard}
           >
-            <FileIcon
+            <PathIcon
               path={props.link.FilePath}
+              cwd={files.cwd()}
               class="mr-[0.2em] inline size-[1em] align-[-0.125em]"
             />
             <span class="underline decoration-transparent decoration-1 underline-offset-[0.2em] transition-[text-decoration-color] duration-150 ease-[ease] group-hover/file:decoration-current">

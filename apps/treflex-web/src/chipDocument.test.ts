@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { chipParagraphs, type IChipLookup, labelThreadLinks } from "./chipDocument";
+import { chipParagraphs, type IChipLookup, labelThreadLinks, namedText } from "./chipDocument";
 
 const lookup: IChipLookup = {
   Skill: (name) => (name === "deploy" ? { label: "Deploy", description: null } : null),
@@ -64,6 +64,14 @@ describe("chipParagraphs", () => {
 
   it("leaves a thread link in a code block as text", () => {
     expect(kinds(`\`\`\`\n${LINK}\n\`\`\``)[1]).toEqual([LINK]);
+  });
+});
+
+describe("namedText", () => {
+  it("names files and threads, keeps other text, and joins lines", () => {
+    expect(namedText(`see [a.ts](src/a.ts) and ${LINK}\nthen $deploy **now**`)).toBe(
+      "see a.ts and Fix [it] then $deploy **now**",
+    );
   });
 });
 

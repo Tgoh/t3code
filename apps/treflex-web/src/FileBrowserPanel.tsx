@@ -121,9 +121,10 @@ export default function FileBrowserPanel(props: {
   let touched = false;
   let onScreen: Set<string> | null = null;
 
-  const openFile = (path: string) => {
+  const openFile = (path: string, keep = false) => {
     clicked = path;
-    void dispatch(openTreeFile, session, host ? joinHostPath(root, path) : projectPanelPath(path));
+    const target = host ? joinHostPath(root, path) : projectPanelPath(path);
+    void dispatch(openTreeFile, session, target, keep);
   };
   /** Pierre asks for a row's decoration as it draws it, the only sign of which rows are on screen. */
   const drawn = (folder: string) => {
@@ -375,7 +376,7 @@ export default function FileBrowserPanel(props: {
     const selected = model.getSelectedPaths();
     const path = rowOf(event)?.getAttribute("data-item-path");
     if (path == null || selected.length !== 1 || selected[0] !== path) return;
-    if (kinds.get(path) === "file") openFile(path);
+    if (kinds.get(path) === "file") openFile(path, event.detail >= 2);
   };
 
   const mount = cleanupRef((wrapper: HTMLDivElement) => {
@@ -548,7 +549,7 @@ export default function FileBrowserPanel(props: {
             at={held().At}
             root={root}
             host={host}
-            onOpen={() => openFile(held().Row.Path)}
+            onOpen={() => openFile(held().Row.Path, true)}
             onClose={() => setMenu(null)}
           />
         )}

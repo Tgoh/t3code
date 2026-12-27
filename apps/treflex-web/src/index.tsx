@@ -64,6 +64,7 @@ import {
   turnItemImpl,
   mcpAppImpl,
 } from "./Infrastructure/commandsImpl";
+import { storeClosedTabsImpl, storedClosedTabsImpl } from "./Infrastructure/closedTabsMemory";
 import { composerFiles } from "./Infrastructure/composerFiles";
 import { storeChangedFilesImpl, storedChangedFilesImpl } from "./Infrastructure/changedFilesMemory";
 import { delayImpl } from "./Infrastructure/delay";
@@ -179,6 +180,8 @@ runtime.registerImplementation(rememberedTerminalImpl);
 runtime.registerImplementation(rememberTerminalImpl);
 runtime.registerImplementation(rememberedPanelImpl);
 runtime.registerImplementation(rememberPanelImpl);
+runtime.registerImplementation(storedClosedTabsImpl);
+runtime.registerImplementation(storeClosedTabsImpl);
 runtime.registerImplementation(rememberedFoldersImpl);
 runtime.registerImplementation(rememberFoldersImpl);
 runtime.registerImplementation(rememberedModelsImpl);

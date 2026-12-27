@@ -30,6 +30,7 @@ import {
   shouldHandleAttachmentPaste,
   splitTransferredFiles,
 } from "./attachmentIntake";
+import { namedText } from "./chipDocument";
 import { useComposerChips } from "./ComposerChips";
 import { ComposerCommandMenu, useComposerMenu } from "./ComposerCommandMenu";
 import { ComposerEditor, type IComposerEditorHandle } from "./ComposerEditor";
@@ -1182,7 +1183,7 @@ export function Composer(props: {
               onMouseDown={keepFocus}
               onClick={expand}
             >
-              {held().Draft.trim() || placeholder()}
+              {namedText(held().Draft) || placeholder()}
             </button>
             <Show
               when={props.active && !canSend() && !sendHeld()}

@@ -82,6 +82,9 @@ export function fileOf(panel: IRightPanel): IFilePanel | null {
   return shown?.Kind === "file" ? shown.Panel : null;
 }
 
+export const isPreviewTab = (surface: ISurface): boolean =>
+  surface.Kind === "file" && surface.Panel.Preview;
+
 export interface IShownTree {
   Root: string;
   /** The root is a folder outside the workspace. */

@@ -18,6 +18,7 @@ import {
 
 import { AddProjectPalette } from "./AddProject";
 import { ProjectBadge } from "./brand";
+import { reopenClosedTab } from "./ClosedTabs";
 import { CommandPalette } from "./CommandPalette";
 import { Composer, COMPOSER_LANE, FileDropSection } from "./Composer";
 import { TOGGLE_DICTATION_EVENT, typeIntoComposer } from "./composerFocus";
@@ -291,6 +292,10 @@ const EnvironmentViewBody = () => {
       case "workspace.focusPrevious":
         if (document.activeElement?.closest("[data-sidebar]")) focusComposer();
         else focusSearch();
+        return true;
+      case "view.reopenClosed":
+        if (environmentState().Local.ClosedTabs.length === 0) return false;
+        void dispatch(reopenClosedTab, environment);
         return true;
       case "usage.open":
         void dispatch(openView, environment, { Kind: "usage" });
