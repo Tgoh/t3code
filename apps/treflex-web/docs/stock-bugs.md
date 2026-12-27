@@ -139,3 +139,10 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** Windows has no signals, so Node ends the process at once for `SIGINT` too. INT then does what KILL does, but without KILL's confirmation.
 - **Status:** found by reading the code, not reproduced.
 - **Treflex:** shares it, since its Diagnostics page follows stock and uses the same server call.
+
+## Providers: a failed refresh shows nothing
+
+- **Where:** `refreshProviders` in `apps/web/src/components/settings/ProviderSettingsPanel.tsx`.
+- **What goes wrong:** when the server refuses or the request fails, the page only writes a warning to the console. The button stops spinning and "Checked …" keeps its old time, so the person can't tell the check failed.
+- **Status:** found by reading the code, not reproduced.
+- **Treflex:** doesn't share it. The failure shows as a toast.

@@ -861,11 +861,23 @@ const VOICE: ISettingsSection[] = [
 
 const DEFAULT_IDLE_COMPACTION = globalIdleCompaction({ compactIdleThreads: false });
 
-// Follows ScopedCompactIdleThreadsRow in SettingsPanels.tsx, which the Providers panel renders.
+// Follows the Advanced section in ProviderSettingsPanel.tsx and ScopedCompactIdleThreadsRow in
+// SettingsPanels.tsx.
 const PROVIDERS: ISettingsSection[] = [
   {
     Title: "Advanced",
     Rows: [
+      {
+        Id: "autoUpdateProviders",
+        Title: "Automatically update provider CLIs",
+        Description:
+          "Install newer provider CLIs when no agent is working. Needs provider update checks; pinned or manually installed CLIs are left alone.",
+        Control: switchControl,
+        Applied: true,
+        Default: DEFAULT_SERVER_SETTINGS.autoUpdateProviders,
+        Read: (held) => held.Server?.autoUpdateProviders ?? null,
+        Write: (value) => ({ Store: "server", Patch: { autoUpdateProviders: value === true } }),
+      },
       {
         Id: "idleCompaction",
         Title: "Compact idle threads",
@@ -1533,6 +1545,7 @@ export const LOCAL_SIMULATORS_ID = "localSimulators";
 export const VERSION_CONTROL_ID = "sourceControl";
 export const ISSUE_TRACKERS_ID = "issueTrackers";
 export const BACKGROUND_ACTIVITY_ID = "backgroundActivity";
+export const PROVIDER_HEALTH_ID = "providerHealthInterval";
 export const DELETE_NOW_ID = "storageDeleteNow";
 export const DIAGNOSTICS_ID = "diagnostics";
 export const TELEMETRY_EXPORT_ID = "telemetryExport";
@@ -1671,6 +1684,12 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
     Description: "linear jira issues tracker team api key connect bind project",
   },
   ...HOST_SEARCH_ITEMS,
+  {
+    Id: PROVIDER_HEALTH_ID,
+    Title: "Provider health check interval",
+    Page: "providers",
+    Description: "refresh provider status versions models background seconds",
+  },
   {
     Id: BACKGROUND_ACTIVITY_ID,
     Title: "Background activity",

@@ -70,6 +70,30 @@ export const saveSecretSettingsEffect = defineEffect<ISaveSecretSettingsEffect, 
   { redact: true },
 );
 
+interface ISaveProviderInstanceEffect extends Effect {
+  $Type: "saveProviderInstance";
+  EnvironmentId: string;
+  Mutation: IWireInstanceMutation;
+  Patch: IWireSettingsPatch;
+}
+
+/**
+ * Saves one provider instance, whose config and variables can hold secrets, with a patch of other
+ * settings. Answers with why it wasn't saved, or null.
+ */
+export const saveProviderInstanceEffect = defineEffect<ISaveProviderInstanceEffect, string | null>(
+  "saveProviderInstance",
+  { redact: true },
+);
+
+interface ICheckProvidersEffect extends Effect {
+  $Type: "checkProviders";
+  EnvironmentId: string;
+}
+
+/** Checks every provider again, its models and stored secrets included. */
+export const checkProvidersEffect = defineEffect<ICheckProvidersEffect, void>("checkProviders");
+
 interface IStoredClientSettingsEffect extends Effect {
   $Type: "storedClientSettings";
 }

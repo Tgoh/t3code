@@ -53,15 +53,18 @@ const DESCRIPTIONS: Record<BackgroundActivityProfile, string> = {
 
 const isProfile = (value: string): value is BackgroundActivityProfile => value in PROFILES;
 
-interface IIntervalRow {
-  Interval: IActivityInterval;
-  Title: string;
-  Description: string;
+interface IIntervalInput {
   /** The field's name, in a label that starts with it and in one that doesn't. */
   Label: string;
   Inner: string;
   Min: number;
   Step: number;
+}
+
+interface IIntervalRow extends IIntervalInput {
+  Interval: IActivityInterval;
+  Title: string;
+  Description: string;
 }
 
 const INTERVALS: IIntervalRow[] = [
@@ -331,7 +334,7 @@ const secondsOf = (text: string): number | null => {
 // Follows apps/web/src/components/settings/IntervalSecondsField.tsx.
 /** A number of seconds, saved on a step, on Enter and as focus leaves. */
 export function IntervalField(props: {
-  row: IIntervalRow;
+  row: IIntervalInput;
   value: number;
   onSave: (value: number) => Promise<boolean>;
 }) {

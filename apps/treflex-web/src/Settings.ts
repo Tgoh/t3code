@@ -40,10 +40,12 @@ import {
 import type { IEnvironment } from "./Environment";
 import { type IAddress, type IAddressView, writeAddressEffect } from "./Infrastructure/address";
 import {
+  checkProvidersEffect,
   type IWireClientSettings,
   type IWireInstanceMutation,
   type IWireSettingsPatch,
   refreshProvidersEffect,
+  saveProviderInstanceEffect,
   saveSecretSettingsEffect,
   storeClientSettingsEffect,
   storedClientSettingsEffect,
@@ -457,6 +459,41 @@ export const saveSecretSettings = action(
     return refusal === null;
   },
   { redactArgs: true },
+);
+
+/** Saves one provider instance with a patch of other settings, and says whether the server took it. */
+export const saveProviderInstance = action(
+  function* saveProviderInstance(
+    draft: IEnvironment,
+    mutation: IWireInstanceMutation,
+    patch: IWireSettingsPatch,
+  ): OpenGenerator<boolean> {
+    const refusal = yield* open(
+      saveProviderInstanceEffect({
+        EnvironmentId: draft.EnvironmentId,
+        Mutation: mutation,
+        Patch: patch,
+      }),
+    );
+    if (refusal !== null) {
+      yield* toastFailure("Could not update provider instance", serverFailure(refusal));
+    }
+    return refusal === null;
+  },
+  { redactArgs: true },
+);
+
+/** Checks every provider again, and says whether the server did. */
+export const checkProviders = action(
+  function* checkProviders(draft: IEnvironment): OpenGenerator<boolean> {
+    const [failure] = yield* attempt(
+      open(checkProvidersEffect({ EnvironmentId: draft.EnvironmentId })),
+      ServerError,
+    );
+    if (failure) yield* toastFailure("Could not refresh providers", failure);
+    return !failure;
+  },
+  { whileRunning: "ignore" },
 );
 
 export function* snoozePresets(

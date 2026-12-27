@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 import {
   getBackgroundActivityBaseProfile,
+  getBackgroundActivityPresetSettings,
   normalizeServerBackgroundActivitySettings,
   type ResolvedBackgroundActivitySettings,
   resolveServerBackgroundActivitySettings,
@@ -126,6 +127,32 @@ export const setActivityInterval = (
   interval: IActivityInterval,
   value: number,
 ) => overrideActivity(settings, { [interval]: Duration.seconds(value) });
+
+/** What an interval goes back to: the value of the preset the activity is, or builds on. */
+export const presetInterval = (
+  settings: IWireServerSettings,
+  interval: "automaticGitFetchInterval" | "providerHealthRefreshInterval",
+): number =>
+  seconds(getBackgroundActivityPresetSettings(backgroundActivity(settings).Profile)[interval]);
+
+/** Drops an interval set by hand, and keeps everything else as it is now. */
+export function resetActivityInterval(
+  settings: IWireServerSettings,
+  interval: IActivityInterval,
+): IWireSettingsPatch {
+  const held = heldOf(settings);
+  const {
+    profile: _profile,
+    [interval]: _interval,
+    ...overrides
+  }: ResolvedBackgroundActivitySettings = resolveServerBackgroundActivitySettings(held);
+  return patchOf({
+    schemaVersion: 1,
+    profile: "custom",
+    baseProfile: getBackgroundActivityBaseProfile(held.backgroundActivity),
+    overrides,
+  });
+}
 
 export const setActivityPause = (
   settings: IWireServerSettings,
