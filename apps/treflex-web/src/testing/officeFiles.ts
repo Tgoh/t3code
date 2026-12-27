@@ -72,6 +72,85 @@ export function zip(
   return archive;
 }
 
+interface IChapter {
+  /** Its entry in the book's contents; left out of them when null. */
+  Title: string | null;
+  /** The XHTML inside `body`. */
+  Body: string;
+  Head?: string;
+  /** False for notes the book reaches only by a link. */
+  Linear?: boolean;
+  /** Recorded narration, by the id of the element each clip reads. */
+  Narration?: { Audio: Uint8Array; Clips: readonly { Id: string; Begin: number; End: number }[] };
+}
+
+/** An EPUB whose chapters are `c1.xhtml`, `c2.xhtml` and so on. */
+export function bookFile(
+  chapters: readonly IChapter[],
+  options: { RightToLeft?: boolean; Fixed?: boolean } = {},
+): Uint8Array<ArrayBuffer> {
+  const files: Record<string, string | Uint8Array> = {};
+  const items: string[] = [];
+  const references: string[] = [];
+  chapters.forEach((chapter, at) => {
+    const name = `c${at + 1}`;
+    files[`${name}.xhtml`] =
+      `<html xmlns="http://www.w3.org/1999/xhtml"><head>${chapter.Head ?? ""}</head><body>${chapter.Body}</body></html>`;
+    const overlay = chapter.Narration ? ` media-overlay="${name}-smil"` : "";
+    items.push(
+      `<item id="${name}" href="${name}.xhtml" media-type="application/xhtml+xml"${overlay}/>`,
+    );
+    references.push(`<itemref idref="${name}"${chapter.Linear === false ? ' linear="no"' : ""}/>`);
+    if (chapter.Narration) {
+      files[`${name}.wav`] = chapter.Narration.Audio;
+      const clips = chapter.Narration.Clips.map(
+        (clip) =>
+          `<par><text src="${name}.xhtml#${clip.Id}"/><audio src="${name}.wav" clipBegin="${clip.Begin}s" clipEnd="${clip.End}s"/></par>`,
+      );
+      files[`${name}.smil`] =
+        `<smil xmlns="http://www.w3.org/ns/SMIL" version="3.0"><body>${clips.join("")}</body></smil>`;
+      items.push(
+        `<item id="${name}-smil" href="${name}.smil" media-type="application/smil+xml"/>`,
+        `<item id="${name}-wav" href="${name}.wav" media-type="audio/wav"/>`,
+      );
+    }
+  });
+  const contents = chapters.map((chapter, at) =>
+    chapter.Title === null ? "" : `<li><a href="c${at + 1}.xhtml">${chapter.Title}</a></li>`,
+  );
+  const layout = options.Fixed ? '<meta property="rendition:layout">pre-paginated</meta>' : "";
+  return zip({
+    mimetype: "application/epub+zip",
+    "META-INF/container.xml":
+      '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+    "book.opf": `<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata>${layout}</metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>${items.join("")}</manifest><spine${options.RightToLeft ? ' page-progression-direction="rtl"' : ""}>${references.join("")}</spine></package>`,
+    "nav.xhtml": `<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol>${contents.join("")}</ol></nav></body></html>`,
+    ...files,
+  });
+}
+
+/** `seconds` of silence. */
+export function silentWav(seconds: number): Uint8Array {
+  const rate = 8_000;
+  const length = rate * seconds;
+  const wav = new Uint8Array(44 + length).fill(128, 44);
+  const view = new DataView(wav.buffer);
+  const write = (at: number, text: string) => wav.set(new TextEncoder().encode(text), at);
+  write(0, "RIFF");
+  view.setUint32(4, 36 + length, true);
+  write(8, "WAVEfmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate, true);
+  view.setUint16(32, 1, true);
+  view.setUint16(34, 8, true);
+  write(36, "data");
+  view.setUint32(40, length, true);
+  return wav;
+}
+
 /** An OpenDocument file of `body`, the XML inside `office:body`. */
 export function openDocumentFile(
   kind: "text" | "spreadsheet" | "presentation",

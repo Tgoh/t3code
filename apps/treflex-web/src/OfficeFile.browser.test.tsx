@@ -10,8 +10,10 @@ import { AttachmentPreview } from "./FilePreviewPanel";
 import { assetUrlEffect } from "./Infrastructure/commandEffects";
 import { featureTree } from "./testing/featureTree";
 import {
+  bookFile,
   openDocumentFile,
   openSheet,
+  silentWav,
   slidesFile,
   wordFile,
   workbookFile,
@@ -410,4 +412,189 @@ it("shows an OpenDocument spreadsheet's values under their own addresses, and co
 
   await page.getByRole("button", { name: "Next sheet" }).click();
   await vi.waitFor(() => expect(rows()).toEqual([["A"], ["1", "North"], ["2", "South"]]));
+});
+
+/** The loaded chapter's document, once it holds `text`. */
+const chapter = (host: HTMLElement, text: string) =>
+  vi.waitFor(() => {
+    const inner = host.querySelector("iframe")?.contentDocument;
+    expect(inner?.body?.textContent).toContain(text);
+    expect(inner!.readyState).toBe("complete");
+    return inner!;
+  }, LOADING);
+const button = (name: string) => page.getByRole("button", { name, exact: true });
+
+it("reads a book by its chapters, contents and links, and nothing in it runs or loads", async () => {
+  const opened = vi.spyOn(window, "open").mockReturnValue(null);
+  const { host } = open(
+    "guide.epub",
+    bookFile([
+      {
+        Title: "Start",
+        Body: `<h1 onclick="parent.document.title = 'ran'">Welcome</h1><script>parent.document.title = "ran"</script><p><a href="c2.xhtml#deep">Go deeper</a> <a href="c3.xhtml">Note</a> <a href="https://example.test/">Site</a></p><img src="https://example.test/a.png"/>`,
+      },
+      {
+        Title: "Middle",
+        Body: `<p>Top of the middle</p><div style="height: 3000px"></div><p id="deep">Deep passage</p><div style="height: 3000px"></div>`,
+      },
+      { Title: null, Body: "<h1>A side note</h1>", Linear: false },
+      { Title: "End", Body: "<p>The last words</p>" },
+    ]),
+  );
+  document.title = "untouched";
+  const first = await chapter(host, "Welcome");
+  expect(host.querySelector("iframe")!.getAttribute("sandbox")).toBe("allow-same-origin");
+  expect(first.querySelector("script, [onclick], [src]")).toBeNull();
+  await expect.element(button("Previous chapter")).toBeDisabled();
+  expect(host.textContent).toContain("Chapter 1 of 4 · ");
+
+  const frame = () => page.frameLocator(page.getByTitle(/^guide\.epub: /));
+  await frame().getByText("Welcome").click();
+  expect(document.title).toBe("untouched");
+  await frame().getByRole("link", { name: "Site" }).click();
+  expect(opened).toHaveBeenCalledWith("https://example.test/", "_blank", "noopener,noreferrer");
+
+  await button("Increase reading size").click();
+  expect(first.documentElement.style.getPropertyValue("zoom")).toBe("1.25");
+  await frame().getByRole("link", { name: "Go deeper" }).click();
+  const middle = await chapter(host, "Deep passage");
+  expect(middle.documentElement.style.getPropertyValue("zoom")).toBe("1.25");
+  await vi.waitFor(() =>
+    expect(Math.abs(middle.getElementById("deep")!.getBoundingClientRect().top)).toBeLessThan(40),
+  );
+  await expect.element(page.getByRole("combobox", { name: "Chapter" })).toHaveTextContent("Middle");
+
+  // The side note is out of the reading order, so Next passes it.
+  await button("Next chapter").click();
+  await chapter(host, "The last words");
+  await expect.element(button("Next chapter")).toBeDisabled();
+  expect(document.activeElement).toBe(host.querySelector('[role="region"]'));
+
+  await page.getByRole("combobox", { name: "Chapter" }).click();
+  await page.getByRole("option", { name: "Chapter 3" }).click();
+  await chapter(host, "A side note");
+  await expect
+    .element(page.getByRole("combobox", { name: "Chapter" }))
+    .toHaveTextContent("A side note");
+});
+
+it("keeps a hostile book from running scripts, using the network or leaving its frame", async () => {
+  const evil = "https://evil.test";
+  const { host } = open(
+    "hostile.epub",
+    bookFile([
+      {
+        Title: "Trap",
+        Head: `<base href="${evil}/"/><meta http-equiv="refresh" content="0;url=${evil}/refresh"/><link rel="stylesheet" href="${evil}/sheet.css"/><script src="${evil}/head.js"></script><style>@import url("${evil}/import.css"); @font-face { font-family: Spy; src: url(${evil}/font.woff2) } body { background: url(${evil}/rule.png); font-family: Spy }</style>`,
+        Body: `<h1 onclick="parent.document.title = 'ran'" onmouseover="parent.document.title = 'ran'">Trap</h1>
+<script>parent.document.title = "ran"; top.location = "${evil}/script"</script>
+<p style="background: url(${evil}/inline.png)">Styled</p>
+<img src="${evil}/image.png" srcset="${evil}/set.png 2x" onerror="parent.document.title = 'ran'" alt="picture"/>
+<video src="${evil}/film.mp4" poster="${evil}/poster.png" autoplay="autoplay"></video>
+<audio src="${evil}/sound.mp3" autoplay="autoplay"></audio>
+<iframe src="${evil}/frame"></iframe><object data="${evil}/object.png" type="image/png">object</object><embed src="${evil}/embed"/>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="20" height="20" onload="parent.document.title = 'ran'"><script>parent.document.title = "ran"</script><image href="${evil}/svg.png" xlink:href="${evil}/xlink.png" width="9" height="9"/><foreignObject><iframe xmlns="http://www.w3.org/1999/xhtml" src="${evil}/foreign"></iframe></foreignObject></svg>
+<form action="${evil}/form" target="_top"><input name="q" value="secret"/><button type="submit">Send</button></form>
+<p><a href="javascript:parent.document.title='ran'">Script link</a> <a href="${evil}/top" target="_top" ping="${evil}/ping">Top link</a> <a href="data:text/html,ran">Data link</a></p>`,
+      },
+    ]),
+  );
+  document.title = "untouched";
+  const address = location.href;
+  const opened = vi.spyOn(window, "open").mockReturnValue(null);
+  const inner = await chapter(host, "Trap");
+  const frame = page.frameLocator(page.getByTitle(/^hostile\.epub: /));
+
+  await frame.getByRole("heading", { name: "Trap" }).click();
+  await frame.getByText("Script link").click();
+  await frame.getByText("Data link").click();
+  expect(frame.getByRole("button", { name: "Send" }).element()).toBeDisabled();
+  expect(opened).not.toHaveBeenCalled();
+
+  const website = inner.querySelector<HTMLElement>("a[data-epub-external]")!;
+  website.click();
+  expect(opened).not.toHaveBeenCalled();
+  await frame.getByRole("link", { name: "Top link" }).click();
+  expect(opened.mock.calls).toEqual([[`${evil}/top`, "_blank", "noopener,noreferrer"]]);
+
+  expect(host.querySelector("iframe")!.contentDocument).toBe(inner);
+  expect(inner.URL).toBe("about:srcdoc");
+  expect(document.title).toBe("untouched");
+  expect(location.href).toBe(address);
+  const loaded = inner.defaultView!.performance.getEntriesByType("resource");
+  expect(loaded.filter((entry) => entry.name.includes("evil.test"))).toEqual([]);
+  website.removeAttribute("data-epub-external");
+  expect(inner.documentElement.outerHTML).not.toContain("evil.test");
+});
+
+it("fits a fixed-layout page to the panel, and turns a right-to-left book the other way", async () => {
+  const { host } = open(
+    "comic.epub",
+    bookFile(
+      [
+        {
+          Title: "פרק ראשון",
+          Head: '<meta name="viewport" content="width=1200, height=800"/>',
+          Body: "<p>First plate</p>",
+        },
+        { Title: "פרק שני", Body: "<p>Second plate</p>" },
+      ],
+      { RightToLeft: true, Fixed: true },
+    ),
+  );
+  await chapter(host, "First plate");
+  const frame = host.querySelector("iframe")!;
+  const area = host.querySelector('[role="region"]')!;
+  await vi.waitFor(() => {
+    const box = frame.getBoundingClientRect();
+    expect(box.width).toBeGreaterThan(300);
+    expect(box.width).toBeLessThanOrEqual(area.getBoundingClientRect().width);
+    expect(box.width / box.height).toBeCloseTo(1.5, 2);
+  });
+  const left = (name: string) => button(name).element().getBoundingClientRect().left;
+  expect(left("Next chapter")).toBeLessThan(left("Previous chapter"));
+  await page.getByRole("combobox", { name: "Chapter" }).click();
+  await expect
+    .element(page.getByRole("option", { name: "פרק שני" }).getByText("פרק שני"))
+    .toHaveAttribute("dir", "rtl");
+});
+
+it("reads a narrated chapter aloud, marking each passage, and starts over once it ends", async () => {
+  const { host } = open(
+    "story.epub",
+    bookFile([
+      {
+        Title: "One",
+        Body: '<p id="a">First passage</p><p id="b">Second passage</p>',
+        Narration: {
+          Audio: silentWav(2),
+          Clips: [
+            { Id: "a", Begin: 0, End: 0.6 },
+            { Id: "b", Begin: 0.6, End: 1.2 },
+          ],
+        },
+      },
+    ]),
+  );
+  const inner = await chapter(host, "First passage");
+  const marked = () => [...inner.querySelectorAll(".t3-epub-narration-active")].map((el) => el.id);
+  await button("Read aloud").click();
+  await vi.waitFor(() => expect(marked()).toEqual(["a"]), LOADING);
+  await button("Pause narration").click();
+  await expect.element(button("Read aloud")).toBeVisible();
+  expect(marked()).toEqual(["a"]);
+  await button("Read aloud").click();
+  await vi.waitFor(() => expect(marked()).toEqual(["b"]), LOADING);
+  await vi.waitFor(() => expect(marked()).toEqual([]), LOADING);
+  await expect.element(button("Read aloud")).toBeVisible();
+});
+
+it("asks for a locked book's password", async () => {
+  const locked = await fetch(
+    new URL("../../web/test/fixtures/file-passwords/locked.epub", import.meta.url),
+  );
+  const { host } = open("locked.epub", new Uint8Array(await locked.arrayBuffer()));
+  await page.getByLabelText("File password").fill("open me");
+  await button("Unlock").click();
+  await vi.waitFor(() => expect(host.querySelector("iframe")).not.toBeNull(), LOADING);
 });

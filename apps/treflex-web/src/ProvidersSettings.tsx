@@ -42,6 +42,7 @@ import { ResetButton, SettingRows, SettingsRowFrame, SettingsSection } from "./S
 import { clockNow, relativeTimeAgo } from "./timestamps";
 import { Button } from "./ui/Button";
 import { Caught } from "./ui/Caught";
+import { keepFocus } from "./ui/keepFocus";
 import { Presence } from "./ui/Presence";
 import { RefreshIcon } from "./ui/RefreshIcon";
 import { Switch } from "./ui/Switch";
@@ -137,7 +138,10 @@ function Providers(props: { config: IWireServerConfig }) {
           />
         </div>
       </Show>
-      <div class="grid grid-cols-[17rem_minmax(0,1fr)] items-start gap-4 max-md:grid-cols-[minmax(0,1fr)]">
+      <div
+        ref={keepFocus((page) => page.querySelector<HTMLElement>('ul button[aria-pressed="true"]'))}
+        class="grid grid-cols-[17rem_minmax(0,1fr)] items-start gap-4 max-md:grid-cols-[minmax(0,1fr)]"
+      >
         <ul class="m-0 list-none rounded-xl border border-border/60 p-1">
           <For each={rows()} keyed={(row) => row.InstanceId}>
             {(row) => (
