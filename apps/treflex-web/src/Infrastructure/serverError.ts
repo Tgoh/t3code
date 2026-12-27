@@ -1,4 +1,5 @@
 import { gitCommandErrorDetail } from "@t3tools/client-runtime/errors";
+import { downloadError } from "@t3tools/client-runtime/file-preview";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 import type { Kind } from "treflex";
@@ -71,4 +72,32 @@ export async function serverFetch(input: string, init?: RequestInit): Promise<Re
   } catch (error) {
     throw serverFailure(errorText(error), { cause: error });
   }
+}
+
+/** `serverFetch` for a file: a refusal, or a drop partway through the body, is a server failure too. */
+export async function serverDownload(input: string, init?: RequestInit): Promise<Response> {
+  const response = await serverFetch(input, init);
+  if (!response.ok) {
+    // A streamed error body holds the connection open until GC otherwise.
+    void response.body?.cancel().catch(() => undefined);
+    throw downloadError(
+      response,
+      serverFailure("The file could not be loaded. Reconnect and try again."),
+    );
+  }
+  if (response.body === null) return response;
+  const reader = response.body.getReader();
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const next = await reader.read();
+        if (next.done) controller.close();
+        else controller.enqueue(next.value);
+      } catch (error) {
+        controller.error(serverFailure(errorText(error), { cause: error }));
+      }
+    },
+    cancel: (reason) => reader.cancel(reason),
+  });
+  return new Response(body, { status: response.status, headers: response.headers });
 }

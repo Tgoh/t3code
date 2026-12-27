@@ -107,12 +107,11 @@ import {
 import { preferredEditor } from "../editors";
 import { connectionRuntime } from "./connection";
 import { type IWireTurnItem, wireCodec } from "./wire";
-import { errorText } from "../errorText";
 import { previewText } from "../filePreview";
 import {
   refusalOf,
+  serverDownload,
   serverFailure,
-  serverFetch,
   settle,
   thrownOf,
   unansweredFailure,
@@ -790,21 +789,17 @@ export const assetTextImpl = implementation(assetTextEffect, async (input, actio
     action?.signal,
   );
   const signal = action?.signal ?? new AbortController().signal;
-  try {
-    return await previewText(
-      (isRetry) =>
-        serverFetch(relativeUrl, {
-          signal,
-          ...(input.SizeBytes > 0
-            ? { headers: { Range: `bytes=0-${FILE_TEXT_PREVIEW_MAX_BYTES}` } }
-            : {}),
-          cache: isRetry ? "reload" : "default",
-        }),
-      signal,
-    );
-  } catch (error) {
-    throw serverFailure(errorText(error), { cause: error });
-  }
+  return previewText(
+    (isRetry) =>
+      serverDownload(relativeUrl, {
+        signal,
+        ...(input.SizeBytes > 0
+          ? { headers: { Range: `bytes=0-${FILE_TEXT_PREVIEW_MAX_BYTES}` } }
+          : {}),
+        cache: isRetry ? "reload" : "default",
+      }),
+    signal,
+  );
 });
 
 const followOnce = <A, E>(
