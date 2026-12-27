@@ -33,6 +33,9 @@ describe("this device's preferences", () => {
       "t3code.renderBrowserFile": "false",
       "t3code.renderMermaid": "false",
       "reflex-web:diff-scope": '"latest-turn"',
+      "t3code.diffFileTreeOpen": "true",
+      "t3code:diff-file-tree-width": "240",
+      "t3code.diffHideTestFiles": "true",
       "reflex-web:folded-limits": '{"a":true,"b":"yes"}',
     });
     expect(readPreferences()).toEqual({
@@ -55,6 +58,9 @@ describe("this device's preferences", () => {
       RenderHtml: false,
       RenderMermaid: false,
       DiffScope: "latest-turn",
+      DiffTreeOpen: true,
+      DiffTreeWidth: 240,
+      DiffHidesTests: true,
       FoldedLimits: { a: true },
     });
     vi.unstubAllGlobals();
@@ -86,6 +92,9 @@ describe("this device's preferences", () => {
       RenderHtml: true,
       RenderMermaid: true,
       DiffScope: "branch",
+      DiffTreeOpen: false,
+      DiffTreeWidth: null,
+      DiffHidesTests: false,
       FoldedLimits: {},
     });
     vi.unstubAllGlobals();

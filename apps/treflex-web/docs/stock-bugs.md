@@ -23,6 +23,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** reproduced on 2026-11-23 in the Test project's "Live State Check File Creation" thread: Turn 5 to Turn 15 are interrupted runs, and Turn 5 fails to load.
 - **Treflex:** not affected. Its picker lists the turns the server serves (`diffTurns` in `OpenThread.ts`), apart from a run outside the loaded history window, whose status it doesn't hold.
 
+## Diff panel: the toolbar doesn't fit a phone
+
+- **Where:** `headerRow` in `apps/web/src/components/DiffPanel.tsx`.
+- **What goes wrong:** at 390 px wide the buttons keep their size, so the counts cover the scope select, which can't be read or pressed, and the file tree button is cut off at the panel's edge.
+- **Status:** reproduced on 2026-12-28 in the web client at 390 px on a branch with changes.
+- **Treflex:** shared it until 2026-12-28, when its toolbar took a second row in a narrow panel.
+
 ## Settings: Archive confirmation describes a second click it doesn't ask for
 
 - **Where:** the Archive confirmation row in `GeneralSettingsPanel`, `apps/web/src/components/settings/SettingsPanels.tsx`.
@@ -160,3 +167,10 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** a database in WAL mode keeps recent writes in a `-wal` file beside it until a checkpoint. The preview shows the tables without those rows and doesn't say any are missing; a database that was never checkpointed shows no tables at all.
 - **Status:** reproduced in stock web on 2026-12-28, with one row checkpointed and one only in the `-wal`: the preview showed one row.
 - **Treflex:** shares it, since it imports stock's worker.
+
+## Find: matches keep the light theme's colours in the dark theme
+
+- **Where:** the `@variant dark` block inside the `::highlight(t3-thread-find)` and `::highlight(t3-file-find)` rule in `apps/web/src/index.css`.
+- **What goes wrong:** a nested rule can't add to a highlight pseudo-element, so the dark colours compile to a selector that matches nothing. Every match but the current one is pale yellow on the dark page, in a file and in a thread. The comment above the read-aloud rule in the same file describes the limit.
+- **Status:** reproduced in stock web on 2026-12-28 with a file's find: with the `dark` class set, a match computes to `oklch(0.915 0.11 85)`, the light value. Thread find shares the rule and wasn't tried.
+- **Treflex:** doesn't share it. Its dark rule is spelled out.

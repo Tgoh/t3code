@@ -1,12 +1,33 @@
 import { CHECKPOINT_DIFF_TRUNCATED_MARKER, type KeybindingCommand } from "@t3tools/contracts";
-import { createTestRuntime, type Entity, fireResource, implementation, settled } from "treflex";
+import {
+  createTestRuntime,
+  type Entity,
+  fireResource,
+  guids,
+  implementation,
+  settled,
+} from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
-import { followDiffStatus, type IDiffPanel, type IDiffScope, repositoryFileTarget } from "./Diff";
+import {
+  followDiffStatus,
+  type IDiffPanel,
+  type IDiffScope,
+  loadPatches,
+  repositoryFileTarget,
+  retryPatch,
+} from "./Diff";
 import { panelShortcuts, selectThread } from "./Environment";
 import type { IThreadDiff } from "./Infrastructure/commandEffects";
+import { clockNowEffect } from "./Infrastructure/preferences";
 import { serverFailure } from "./Infrastructure/serverError";
-import { branchDiffEffect } from "./Infrastructure/sourceControlEffects";
+import {
+  branchDiffEffect,
+  filePatchesEffect,
+  type IBranchDiff,
+  type IDiffFile,
+  type IReadPatch,
+} from "./Infrastructure/sourceControlEffects";
 import type { IWireShellItem, IWireThreadItem, IWireTurnItem } from "./Infrastructure/wire";
 import {
   diffTurnOf,
@@ -26,6 +47,7 @@ import {
   diffLoading,
   fitDetails,
   openDiff,
+  refreshDiff,
   selectDiffRepository,
   setDiffFilesCollapsed,
   toggleDetails,
@@ -46,8 +68,20 @@ interface ITestRoot extends Entity<ITestRoot> {
   Panel: IDiffPanel;
 }
 
-function panel(scope: IDiffScope) {
+const NO_CHANGES: IBranchDiff = { Diff: "", HeadRef: null, BaseRef: null, Truncated: false };
+
+type IBranchAsk = Parameters<typeof branchDiffEffect>[0];
+type IPatchesAsk = Parameters<typeof filePatchesEffect>[0];
+
+function panel(
+  scope: IDiffScope,
+  answers: {
+    branch?: (ask: IBranchAsk) => IBranchDiff | Promise<IBranchDiff>;
+    patches?: (ask: IPatchesAsk) => IReadPatch[] | Promise<IReadPatch[]>;
+  } = {},
+) {
   const asked: string[] = [];
+  const clock = { Now: 0 };
   const runtime = createTestRuntime<ITestRoot>(
     {
       $Id: "Root",
@@ -64,15 +98,20 @@ function panel(scope: IDiffScope) {
         Collapsed: {},
         Text: null,
         Repositories: [],
+        Patches: {},
+        ReadAt: 0,
         Stale: false,
       },
     },
     {
       implementations: [
-        implementation(branchDiffEffect, (effect: { Source: string; Cwd: string }) => {
+        guids(),
+        implementation(clockNowEffect, () => clock.Now),
+        implementation(branchDiffEffect, (effect) => {
           asked.push(`${effect.Source} ${effect.Cwd}`);
-          return { Diff: "", HeadRef: null, BaseRef: null, Truncated: false };
+          return answers.branch?.(effect) ?? NO_CHANGES;
         }),
+        implementation(filePatchesEffect, (effect) => answers.patches?.(effect) ?? []),
       ],
     },
   );
@@ -83,8 +122,272 @@ function panel(scope: IDiffScope) {
       IsRepo: true,
       RefName: "feature",
     });
-  return { runtime, asked, status };
+  const comeBack = () => fireResource(runtime, runtime.state.Panel, "Diff/Return", {});
+  const follow = () => runtime.dispatch(followDiffStatus, runtime.state.Panel, "env-1", "/repo");
+  return { runtime, asked, status, clock, comeBack, follow };
 }
+
+const changed = (path: string, fingerprint = "1", extra: Partial<IDiffFile> = {}): IDiffFile => ({
+  Path: path,
+  PreviousPath: null,
+  ChangeType: "change",
+  Additions: 1,
+  Deletions: 0,
+  Fingerprint: fingerprint,
+  ...extra,
+});
+const listing = (files: IDiffFile[], extra: Partial<IBranchDiff> = {}): IBranchDiff => ({
+  ...NO_CHANGES,
+  Files: files,
+  ...extra,
+});
+const patchOf = (file: IDiffFile): IReadPatch => ({
+  Path: file.Path,
+  Diff: `patch ${file.Path} ${file.Fingerprint}`,
+  Truncated: false,
+  Fingerprint: file.Fingerprint,
+});
+
+/** Holds each read until the test answers it. */
+function heldReads() {
+  const reads: { Ask: IPatchesAsk; Answer: (patches: IReadPatch[]) => void }[] = [];
+  return {
+    reads,
+    patches: (ask: IPatchesAsk) =>
+      new Promise<IReadPatch[]>((resolve) => reads.push({ Ask: ask, Answer: resolve })),
+  };
+}
+
+/** An open thread of a project whose folder is a repository. */
+async function openThread(
+  commands: NonNullable<NonNullable<Parameters<typeof connect>[0]>["commands"]>,
+) {
+  const server = await connect({ commands });
+  await server.sendShell({
+    kind: "snapshot",
+    snapshot: {
+      snapshotSequence: 1,
+      projects: [{ id: "project-1", title: "One", workspaceRoot: "/repo" }],
+      threads: [],
+    },
+  } as unknown as IWireShellItem);
+  await server.open();
+  await server.sendThread(snapshotOf(emptyProjection(), 1));
+  return server;
+}
+
+describe("a Git scope's file list", () => {
+  it("shows the tracked files first, then every file in number order", async () => {
+    const asks: IBranchAsk[] = [];
+    let answer: (diff: IBranchDiff) => void = () => undefined;
+    const full = new Promise<IBranchDiff>((resolve) => {
+      answer = resolve;
+    });
+    const { runtime, follow } = panel("unstaged", {
+      branch: (ask) => {
+        asks.push(ask);
+        return ask.TrackedOnly
+          ? listing([changed("a10"), changed("a2")], { Incomplete: true, CompletionToken: "t" })
+          : full;
+      },
+      patches: (ask) => ask.Files.map(patchOf),
+    });
+    await follow();
+    await settled();
+    expect(runtime.state.Panel).toMatchObject({ Text: "", Incomplete: true });
+    expect(runtime.state.Panel.Files?.map((file) => file.Path)).toEqual(["a2", "a10"]);
+    answer(listing([changed("a10"), changed("a3"), changed("a2")]));
+    await settled();
+    expect(runtime.state.Panel.Files?.map((file) => file.Path)).toEqual(["a2", "a3", "a10"]);
+    expect(runtime.state.Panel.Incomplete).toBeUndefined();
+    expect(asks.map((ask) => [ask.TrackedOnly, ask.CompletionToken])).toEqual([
+      [true, undefined],
+      [undefined, "t"],
+    ]);
+  });
+
+  it("reads the first files of a long list, then each file once it's asked for", async () => {
+    const files = Array.from({ length: 200 }, (_, index) => changed(`f${index}`));
+    const read: string[][] = [];
+    const { runtime, follow } = panel("branch", {
+      branch: () => listing(files),
+      patches: (ask) => {
+        read.push(ask.Files.map((file) => file.Path));
+        return ask.Files.map(patchOf);
+      },
+    });
+    await follow();
+    await settled();
+    expect(read).toEqual([["f0", "f1", "f2", "f3"]]);
+    await runtime.dispatch(loadPatches, runtime.state.Panel, ["f3", "f90", "f91"]);
+    await settled();
+    expect(read[1]).toEqual(["f90", "f91"]);
+    expect(runtime.state.Panel.Patches["f90"]).toMatchObject({
+      State: "read",
+      Diff: "patch f90 1",
+    });
+  });
+
+  it("reads a renamed file apart from the rest, and keeps a failed file's retry", async () => {
+    const read: string[][] = [];
+    let fails = true;
+    const { runtime, follow } = panel("branch", {
+      branch: () =>
+        listing([changed("a"), changed("b", "1", { PreviousPath: "old" }), changed("c")]),
+      patches: (ask) => {
+        read.push(ask.Files.map((file) => file.Path));
+        return ask.Files.filter((file) => !fails || file.Path !== "c").map(patchOf);
+      },
+    });
+    await follow();
+    await settled();
+    expect(read).toEqual([["a", "c"], ["b"]]);
+    expect(runtime.state.Panel.Patches["a"]?.State).toBe("read");
+    expect(runtime.state.Panel.Patches["c"]?.State).toBe("failed");
+    fails = false;
+    await runtime.dispatch(retryPatch, runtime.state.Panel, "c");
+    await settled();
+    expect(read[2]).toEqual(["c"]);
+    expect(runtime.state.Panel.Patches["c"]?.State).toBe("read");
+  });
+
+  it("rereads only the files whose content moved, and drops the ones that went", async () => {
+    let files = [changed("a"), changed("b"), changed("c")];
+    const read: string[][] = [];
+    const { runtime, follow, status } = panel("unstaged", {
+      branch: () => listing(files),
+      patches: (ask) => {
+        read.push(ask.Files.map((file) => file.Path));
+        return ask.Files.map(patchOf);
+      },
+    });
+    await follow();
+    await status("tree-1", "branch-1");
+    await settled();
+    files = [changed("a"), changed("b", "2")];
+    await status("tree-2", "branch-1");
+    await settled();
+    expect(read).toEqual([["a", "b", "c"], ["b"]]);
+    expect(runtime.state.Panel.Patches["b"]?.Diff).toBe("patch b 2");
+    expect(Object.keys(runtime.state.Panel.Patches)).toEqual(["a", "b"]);
+  });
+
+  it("reads a file again when it changed while its patch was on its way", async () => {
+    let files = [changed("a")];
+    const { reads, patches } = heldReads();
+    const { runtime, follow, status } = panel("unstaged", {
+      branch: () => listing(files),
+      patches,
+    });
+    await follow();
+    await status("tree-1", "branch-1");
+    await settled();
+    files = [changed("a", "2")];
+    await status("tree-2", "branch-1");
+    await settled();
+    expect(reads).toHaveLength(1);
+    reads[0]!.Answer([patchOf(changed("a"))]);
+    await settled();
+    expect(reads).toHaveLength(2);
+    reads[1]!.Answer([patchOf(changed("a", "2"))]);
+    await settled();
+    expect(runtime.state.Panel.Patches["a"]).toMatchObject({ State: "read", Diff: "patch a 2" });
+  });
+
+  it("drops a patch that lands after the whitespace setting changed", async () => {
+    const { reads, patches } = heldReads();
+    const server = await openThread({
+      branchDiff: () => listing([changed("a")]),
+      filePatches: patches,
+    });
+    const shown = () => diffOf(server.session().Panels.Right);
+    await server.runtime.dispatch(openDiff, server.sessionId(), "branch", null);
+    await settled();
+    await server.runtime.dispatch(toggleDiffWhitespace, server.sessionId());
+    await settled();
+    expect(reads.map((read) => read.Ask.IgnoreWhitespace)).toEqual([true, false]);
+    reads[0]!.Answer([{ ...patchOf(changed("a")), Diff: "old" }]);
+    await settled();
+    expect(shown()?.Patches["a"]).toMatchObject({ State: "reading", Diff: null });
+    reads[1]!.Answer([{ ...patchOf(changed("a")), Diff: "new" }]);
+    await settled();
+    expect(shown()?.Patches["a"]).toMatchObject({ State: "read", Diff: "new" });
+  });
+
+  it("shows a scope's last comparison at once when it's picked again", async () => {
+    let answers = true;
+    const read: string[][] = [];
+    const server = await openThread({
+      branchDiff: (ask: IBranchAsk) =>
+        answers
+          ? listing([changed(ask.Source === "branch-range" ? "branch.ts" : "tree.ts")])
+          : new Promise(() => undefined),
+      filePatches: (ask: IPatchesAsk) => {
+        read.push(ask.Files.map((file) => file.Path));
+        return ask.Files.map(patchOf);
+      },
+    });
+    await server.runtime.dispatch(openDiff, server.sessionId(), "branch", null);
+    await settled();
+    await server.runtime.dispatch(chooseDiffScope, server.sessionId(), "unstaged");
+    await settled();
+    answers = false;
+    await server.runtime.dispatch(chooseDiffScope, server.sessionId(), "branch");
+    const shown = diffOf(server.session().Panels.Right);
+    expect(shown?.Files?.map((file) => file.Path)).toEqual(["branch.ts"]);
+    expect(shown?.Patches["branch.ts"]?.State).toBe("read");
+    expect(read).toEqual([["branch.ts"], ["tree.ts"]]);
+  });
+
+  it("opens on the comparison the change counts were read from", async () => {
+    const server = await openThread({
+      branchDiff: () => new Promise(() => undefined),
+      branchChanges: (ask: { IgnoreWhitespace: boolean }) => ({
+        Insertions: 1,
+        Deletions: 0,
+        BaseRef: "main",
+        Compared: { IgnoreWhitespace: ask.IgnoreWhitespace, Diff: listing([changed("a")]) },
+      }),
+      filePatches: (ask: IPatchesAsk) => ask.Files.map(patchOf),
+    });
+    await server.runtime.dispatch(fitDetails, server.session(), true);
+    await settled();
+    await server.runtime.dispatch(openDiff, server.sessionId(), "branch", null);
+    const shown = () => diffOf(server.session().Panels.Right);
+    expect(shown()?.Files?.map((file) => file.Path)).toEqual(["a"]);
+    await server.runtime.dispatch(toggleDiffWhitespace, server.sessionId());
+    expect(shown()?.Files).toBeUndefined();
+  });
+
+  it("rereads every loaded patch from the Refresh button", async () => {
+    let edit = 1;
+    const server = await openThread({
+      branchDiff: () => listing([changed("a")]),
+      filePatches: (ask: IPatchesAsk) =>
+        ask.Files.map((file) => ({ ...patchOf(file), Diff: `read ${edit}` })),
+    });
+    await server.runtime.dispatch(openDiff, server.sessionId(), "branch", null);
+    await settled();
+    edit = 2;
+    await server.runtime.dispatch(refreshDiff, server.sessionId());
+    await settled();
+    expect(diffOf(server.session().Panels.Right)?.Patches["a"]?.Diff).toBe("read 2");
+  });
+
+  it("rereads when the window comes back, at most every ten seconds", async () => {
+    const { asked, clock, comeBack, follow } = panel("branch");
+    await follow();
+    await settled();
+    clock.Now = 9_000;
+    await comeBack();
+    await settled();
+    expect(asked).toHaveLength(1);
+    clock.Now = 10_000;
+    await comeBack();
+    await settled();
+    expect(asked).toHaveLength(2);
+  });
+});
 
 describe("a tracked repository's file", () => {
   it("opens in Files when the repository sits inside the thread's folder, else in the editor", () => {

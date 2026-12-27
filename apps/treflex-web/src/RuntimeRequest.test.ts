@@ -633,7 +633,7 @@ describe("writing to the server", () => {
       PastedText: false,
       ...(questionId === undefined
         ? {}
-        : { Question: { RequestId: requestId, QuestionId: questionId } }),
+        : { Place: { RequestId: requestId, QuestionId: questionId } }),
     });
     const open = async (options: { stored?: IStoredDrafts; upload?: () => void } = {}) => {
       const calls: string[] = [];
@@ -745,7 +745,7 @@ describe("writing to the server", () => {
         "a",
       ]);
       expect(at.ids()).toEqual({ Message: ["a"], Question: ["b"] });
-      expect(at.server.session().Attachments[0]!.Question).toBeUndefined();
+      expect(at.server.session().Attachments[0]!.Place).toBeUndefined();
       expect(at.calls).toEqual(["set aside one"]);
     });
 

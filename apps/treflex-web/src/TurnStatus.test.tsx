@@ -5,6 +5,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import type { IChecklistStep } from "./checklist";
 import { EDIT_QUEUED_EVENT } from "./composerFocus";
+import { type IQueueCommand, queueCommandEffect } from "./Infrastructure/commandEffects";
 import { delayEffect } from "./Infrastructure/delay";
 import { storeDraftEffect } from "./Infrastructure/draftMemory";
 import { featureTree, setField } from "./testing/featureTree";
@@ -38,10 +39,23 @@ const steps = (count: number): IChecklist => ({
 
 const queuedRun = { "run-1": { id: "run-1", ordinal: 1, status: "queued" } };
 
-function show(initial: IChecklist | null, runs: Record<string, unknown>) {
+function show(
+  initial: IChecklist | null,
+  runs: Record<string, unknown>,
+  options: {
+    messages?: Record<string, unknown>;
+    queueCommand?: (command: IQueueCommand) => void;
+  } = {},
+) {
   const { runtime, Features } = featureTree(
-    { Thread: { Runs: runs, Messages: {} } },
-    { implementations: [held(delayEffect), implementation(storeDraftEffect, () => {})] },
+    { Thread: { Runs: runs, Messages: options.messages ?? {} } },
+    {
+      implementations: [
+        held(delayEffect),
+        implementation(storeDraftEffect, () => {}),
+        implementation(queueCommandEffect, (command) => options.queueCommand?.(command)),
+      ],
+    },
   );
   const [checklist, setChecklist] = createSignal<IChecklist | null>(initial);
   const host = document.createElement("div");
@@ -99,6 +113,47 @@ describe("the turn status popovers", () => {
     expect(status.toggle()).toBeNull();
     await status.runs(queuedRun);
     expect(status.expanded()).toBe("false");
+  });
+
+  it("lists the queue in the order it'll be sent, without the server's own messages, and moves a message", async () => {
+    const presses: unknown[] = [];
+    const queued = (id: string, ordinal: number, queuePosition?: number) => ({
+      id,
+      ordinal,
+      queuePosition,
+      status: "queued",
+      userMessageId: `of-${id}`,
+    });
+    const status = show(
+      null,
+      { a: queued("a", 1, 3), b: queued("b", 2, 1), c: queued("c", 3, 2), auto: queued("auto", 4) },
+      {
+        messages: { "of-auto": { id: "of-auto", notification: {} } },
+        queueCommand: (command) => void presses.push(command.Operation),
+      },
+    );
+    expect(status.toggle()!.textContent).toContain("3 queued");
+    status.press();
+    const buttons = (label: string) =>
+      Array.from(document.querySelectorAll<HTMLButtonElement>(`button[aria-label="${label}"]`));
+    expect(buttons("Move up").map((button) => button.disabled)).toEqual([true, false, false]);
+    expect(buttons("Move down").map((button) => button.disabled)).toEqual([false, false, true]);
+    const press = async (label: string, index: number) => {
+      const count = presses.length;
+      buttons(label)[index]!.click();
+      await vi.waitFor(() => expect(presses).toHaveLength(count + 1));
+      await vi.waitFor(() => expect(buttons("Move up")[1]!.disabled).toBe(false));
+    };
+    await press("Move up", 2);
+    await press("Move down", 0);
+    await press("Move down", 1);
+    expect(presses).toEqual([
+      { Kind: "reorder", RunId: "a", BeforeRunId: "c" },
+      { Kind: "reorder", RunId: "b", BeforeRunId: "a" },
+      { Kind: "reorder", RunId: "c", BeforeRunId: null },
+    ]);
+    await status.runs({ a: queued("a", 1) });
+    expect(buttons("Move up")).toEqual([]);
   });
 
   it("closing the queue keeps a half-made edit, which the toggle mentions, for when it opens again", async () => {

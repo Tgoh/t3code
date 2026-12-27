@@ -25,6 +25,9 @@ const preferences: IPreferences = {
   RenderHtml: true,
   RenderMermaid: true,
   DiffScope: "branch",
+  DiffTreeOpen: false,
+  DiffTreeWidth: null,
+  DiffHidesTests: false,
   FoldedLimits: {},
 };
 
