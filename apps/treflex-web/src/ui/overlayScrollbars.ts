@@ -114,8 +114,8 @@ export function createOverlayScrollbars(
             style.setProperty(axis === "y" ? "height" : "width", `${size}px`);
             style.transform =
               axis === "y"
-                ? `translate3d(0,${offset}px,0)`
-                : `translate3d(${metrics.rtl ? -offset : offset}px,0,0)`;
+                ? `translateY(${offset}px)`
+                : `translateX(${metrics.rtl ? -offset : offset}px)`;
           }
           const next = { x: metrics.x.max > 0, y: metrics.y.max > 0 };
           if (next.x === overflow.x && next.y === overflow.y) return;

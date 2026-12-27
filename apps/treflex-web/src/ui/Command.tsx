@@ -147,11 +147,18 @@ export function CommandList(
     ref?: (element: HTMLDivElement) => void;
     /** Layout only. */
     class?: string;
+    /** For a list stock virtualizes, which has native scrollbars there. */
+    nativeScrollbars?: boolean;
   },
 ) {
-  const rest = omit(props, "ref", "class");
+  const rest = omit(props, "ref", "class", "nativeScrollbars");
   return (
-    <ScrollArea class="flex flex-col" overlayScrollbars scrollbarGutter scrollFade>
+    <ScrollArea
+      class="flex flex-col"
+      overlayScrollbars={props.nativeScrollbars !== true}
+      scrollbarGutter
+      scrollFade
+    >
       <div
         {...rest}
         ref={(element) => props.ref?.(element)}
