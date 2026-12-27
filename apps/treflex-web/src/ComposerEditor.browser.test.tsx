@@ -406,6 +406,15 @@ describe("layout", () => {
     expect(editor.focused()).toBe(true);
   });
 
+  it("lets the page scroll to it when it takes focus, with the caret at the end", async () => {
+    const { editor, changes } = mount({ value: "one\ntwo" });
+    const focus = vi.spyOn(editor.element, "focus");
+    editor.focusEnd();
+    expect(focus.mock.calls).toEqual([[]]);
+    await userEvent.keyboard("!");
+    expect(changes.at(-1)?.text).toBe("one\ntwo!");
+  });
+
   it("starts the line after an Arabic one on the right", async () => {
     const { editor } = mount({ value: "مرحبا" });
     editor.focusEnd();
