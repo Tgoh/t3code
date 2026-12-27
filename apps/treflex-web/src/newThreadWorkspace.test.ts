@@ -1,0 +1,324 @@
+import { fireResource, settled } from "treflex";
+import { describe, expect, it } from "vite-plus/test";
+
+import { newThread, panelShortcuts } from "./Environment";
+import { runGitAction } from "./GitWork";
+import type { IStartTurn } from "./Infrastructure/commandEffects";
+import { serverFailure } from "./Infrastructure/serverError";
+import type { IWireShellItem } from "./Infrastructure/wire";
+import {
+  answerLayout,
+  chooseBase,
+  chooseEnvMode,
+  chooseWorktree,
+  draftWorkspace,
+  layoutApproval,
+  offeredWorktree,
+} from "./newThreadWorkspace";
+import { runPanelShortcut } from "./shortcuts";
+import {
+  configSnapshot,
+  connect,
+  type IEffectStubs,
+  type IStoredDrafts,
+  replayProvider,
+  WIRE_SETTINGS,
+} from "./testing/server";
+import { send, setDraft } from "./ThreadSession";
+
+const ref = (Name: string, fields: Record<string, unknown> = {}) => ({
+  Name,
+  IsRemote: false,
+  Current: false,
+  IsDefault: false,
+  WorktreePath: null,
+  ...fields,
+});
+
+async function draftIn({
+  settings = {},
+  commands = {},
+  stored,
+  threads = [],
+}: {
+  settings?: Record<string, unknown>;
+  commands?: IEffectStubs;
+  stored?: IStoredDrafts;
+  threads?: unknown[];
+} = {}) {
+  const sent: IStartTurn[] = [];
+  const server = await connect({
+    ...(stored === undefined ? {} : { stored }),
+    commands: {
+      listBranches: () => [ref("work", { Current: true }), ref("main", { IsDefault: true })],
+      unapprovedLayout: () => [],
+      startTurn: (effect: IStartTurn) => {
+        sent.push(effect);
+      },
+      ...commands,
+    },
+  });
+  await server.sendConfig(configSnapshot([replayProvider()], { ...WIRE_SETTINGS, ...settings }));
+  await server.sendShell({
+    kind: "snapshot",
+    snapshot: {
+      snapshotSequence: 1,
+      projects: [{ id: "project-1", title: "One", workspaceRoot: "/repo" }],
+      threads,
+    },
+  } as unknown as IWireShellItem);
+  await server.runtime.dispatch(newThread, server.envId(), "project-1");
+  await settled();
+  const threadId = server.environment().Local.SelectedThreadId!;
+  const session = () => server.session(threadId);
+  const head = async (RefName: string | null, IsRepo = true) => {
+    await fireResource(server.runtime, session().Details!, "Details/Status", {
+      WorkingTree: "a",
+      BranchChanges: null,
+      IsRepo,
+      RefName,
+    });
+    await settled();
+  };
+  return {
+    ...server,
+    sent,
+    threadId,
+    draft: session,
+    head,
+    shown: () => server.runtime.select(draftWorkspace, session()),
+    write: (text: string) => server.runtime.dispatch(setDraft, session(), text),
+    post: () => server.runtime.dispatch(send, session()),
+  };
+}
+
+const WORKTREES = { defaultThreadEnvMode: "worktree" };
+
+describe("a new thread's workspace", () => {
+  it("follows the checkout's branch, and starts the thread on it", async () => {
+    const at = await draftIn();
+    await at.head("work");
+    expect(at.shown()).toMatchObject({ Mode: "local", Branch: "work" });
+    await at.head("other");
+    expect(at.shown()!.Branch).toBe("other");
+    await at.write("go");
+    await at.post();
+    expect(at.sent[0]!.NewThread).toMatchObject({
+      Branch: "other",
+      WorktreePath: null,
+      NewWorktree: null,
+    });
+    expect(at.draft().Workspace).toBeNull();
+  });
+
+  it("starts from the project file's default, without taking the checkout's branch as a base", async () => {
+    let answer!: (read: unknown) => void;
+    const at = await draftIn({
+      commands: { readProjectFile: () => new Promise((resolve) => (answer = resolve)) },
+    });
+    await at.head("work");
+    expect(at.shown()).toMatchObject({ AwaitsFile: true, Branch: null });
+    answer({
+      Kind: "text",
+      Contents: '{ "defaultThreadEnvMode": "worktree" }',
+      ByteLength: 1,
+      Truncated: false,
+    });
+    await settled();
+    expect(at.shown()).toMatchObject({ Mode: "worktree", Branch: "main", AwaitsFile: false });
+  });
+
+  it("sends into a new worktree from the picked base", async () => {
+    const at = await draftIn({ settings: WORKTREES });
+    await at.head("work");
+    expect(at.shown()).toMatchObject({ SelectsBase: true, Branch: "main" });
+    await at.runtime.dispatch(chooseBase, at.draft(), "release");
+    await at.head("other");
+    await at.write("go");
+    await at.post();
+    expect(at.sent[0]!.NewThread).toMatchObject({
+      Branch: "release",
+      NewWorktree: { ProjectCwd: "/repo", BaseBranch: "release", FromOrigin: true },
+    });
+  });
+
+  it("keeps the message when a repository has no branch to start from", async () => {
+    const at = await draftIn({ settings: WORKTREES, commands: { listBranches: () => [] } });
+    await at.head(null);
+    await at.write("go");
+    await at.post();
+    expect(at.sent).toEqual([]);
+    expect(at.draft()).toMatchObject({
+      Draft: "go",
+      SendError: "Select a base branch before sending in New worktree mode.",
+    });
+    await at.runtime.dispatch(chooseEnvMode, at.draft(), "local");
+    await at.post();
+    expect(at.sent[0]!.NewThread).toMatchObject({ NewWorktree: null });
+  });
+
+  it("runs in the previous worktree once picked, and leaves it for a new one", async () => {
+    const at = await draftIn({
+      threads: [
+        {
+          id: "thread-9",
+          projectId: "project-1",
+          title: "Earlier",
+          status: "idle",
+          branch: "fix",
+          worktreePath: "/trees/fix",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+          archivedAt: null,
+          latestRunId: null,
+          latestUserMessageAt: null,
+          activeProviderThreadId: null,
+          pendingRuntimeRequest: null,
+          lineage: {
+            rootThreadId: "thread-9",
+            parentThreadId: null,
+            relationshipToParent: null,
+          },
+        },
+      ],
+    });
+    const offered = at.runtime.select(offeredWorktree, at.draft())!;
+    expect(offered).toEqual({ Branch: "fix", WorktreePath: "/trees/fix" });
+    await at.runtime.dispatch(chooseWorktree, at.draft(), offered.WorktreePath, offered.Branch);
+    await settled();
+    expect(at.draft().Details!.Cwd).toBe("/trees/fix");
+    expect(at.shown()).toMatchObject({ Mode: "local", Branch: "fix" });
+    expect(at.runtime.select(offeredWorktree, at.draft())).toBeNull();
+
+    await at.runtime.dispatch(chooseEnvMode, at.draft(), "worktree");
+    await settled();
+    expect(at.draft().Details!.Cwd).toBe("/repo");
+    expect(at.shown()).toMatchObject({ Mode: "worktree", WorktreePath: null });
+  });
+
+  it("comes back with what was picked, though nothing was written", async () => {
+    const first = await draftIn();
+    await first.head("work");
+    await first.runtime.dispatch(chooseEnvMode, first.draft(), "worktree");
+    await first.runtime.dispatch(chooseBase, first.draft(), "release");
+    const second = await draftIn({
+      stored: first.stored,
+      commands: { address: () => ({ Thread: null, NewThreadIn: "project-1", View: null }) },
+    });
+    expect(second.threadId).toBe(first.threadId);
+    expect(second.shown()).toMatchObject({ Mode: "worktree", Branch: "release" });
+  });
+
+  it("won't send a message that changed while the workspace was settling", async () => {
+    let answer!: () => void;
+    const at = await draftIn({
+      settings: WORKTREES,
+      commands: { unapprovedLayout: () => new Promise((resolve) => (answer = () => resolve([]))) },
+    });
+    await at.head("work");
+    await at.write("go");
+    const posting = at.post();
+    await settled();
+    await at.write("go on");
+    answer();
+    await posting;
+    expect(at.sent).toEqual([]);
+    expect(at.draft()).toMatchObject({ Draft: "go on", SendError: expect.any(String) });
+  });
+});
+
+describe("a project's own worktree commands", () => {
+  const COMMANDS = [{ Kind: "create", Command: "make tree" }];
+
+  async function asked(approveLayout: () => void) {
+    const approved: unknown[] = [];
+    const at = await draftIn({
+      settings: WORKTREES,
+      commands: {
+        unapprovedLayout: () => COMMANDS,
+        approveLayout: (effect) => {
+          approved.push(effect.Commands);
+          approveLayout();
+        },
+      },
+    });
+    await at.head("work");
+    await at.write("go");
+    const posting = at.post();
+    await settled();
+    const entry = at.runtime.select(layoutApproval, at.draft())!;
+    expect(entry.request).toEqual({ ProjectTitle: "One", Commands: COMMANDS });
+    expect(at.sent).toEqual([]);
+    const reply = async (yes: boolean) => {
+      await at.runtime.dispatch(answerLayout, at.draft(), entry.id, yes);
+      await posting;
+    };
+    return { ...at, approved, reply };
+  }
+
+  it("are approved before the thread starts", async () => {
+    const at = await asked(() => {});
+    await at.reply(true);
+    expect(at.approved).toEqual([COMMANDS]);
+    expect(at.sent).toHaveLength(1);
+  });
+
+  it("stop the send when declined, with nothing to report", async () => {
+    const at = await asked(() => {});
+    await at.reply(false);
+    expect(at.sent).toEqual([]);
+    expect(at.approved).toEqual([]);
+    expect(at.draft().Draft).toBe("go");
+    expect(at.draft().SendError).toBeUndefined();
+  });
+
+  it("stop the send when the approval can't be saved", async () => {
+    const at = await asked(() => {
+      throw serverFailure("changed since");
+    });
+    await at.reply(true);
+    expect(at.sent).toEqual([]);
+    expect(at.draft().SendError).toContain("changed since");
+  });
+});
+
+it("a git action on a new thread moves the draft's branch, and names no thread", async () => {
+  const actions: unknown[] = [];
+  const at = await draftIn({
+    commands: {
+      gitAction: (effect) => {
+        actions.push(effect.ThreadId);
+        return { Kind: "done", Title: "Done", Description: null, Url: null, Branch: "feature/x" };
+      },
+    },
+  });
+  await at.head("work");
+  await at.runtime.dispatch(
+    runGitAction,
+    at.draft().Git,
+    {
+      Action: "commit",
+      CommitMessage: "x",
+      FilePaths: null,
+      FeatureBranch: true,
+      ExpectedBranch: null,
+    },
+    { RefName: "work", IsDefaultRef: false, HasWorkingTreeChanges: true, ChangeRequest: "PR" },
+  );
+  await settled();
+  expect(actions).toEqual([null]);
+  expect(at.shown()!.Branch).toBe("feature/x");
+});
+
+it("a new thread's page answers only the details shortcut", async () => {
+  const at = await draftIn();
+  const panels = at.runtime.select(panelShortcuts, at.environment());
+  const ran: unknown[] = [];
+  const dispatch = ((...args: unknown[]) => {
+    ran.push(args);
+    return Promise.resolve();
+  }) as never;
+  expect(runPanelShortcut("rightPanel.toggle", panels, dispatch)).toBe(false);
+  expect(runPanelShortcut("terminal.toggle", panels, dispatch)).toBe(false);
+  expect(runPanelShortcut("threadPanel.toggle", panels, dispatch)).toBe(true);
+  expect(ran).toHaveLength(1);
+});

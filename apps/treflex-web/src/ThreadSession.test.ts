@@ -565,7 +565,13 @@ describe("writing to the server", () => {
     expect(server.address.thread).toBeNull();
     await server.runtime.dispatch(setDraft, server.sessionId(threadId), "start something");
     await server.runtime.dispatch(send, server.sessionId(threadId));
-    expect(sent[0]!.NewThread).toEqual({ ProjectId: "project-1", Title: "start something" });
+    expect(sent[0]!.NewThread).toEqual({
+      ProjectId: "project-1",
+      Title: "start something",
+      Branch: null,
+      WorktreePath: null,
+      NewWorktree: null,
+    });
     expect(sent[0]!.ModelSelection).toEqual({ instanceId: "devReplay", model: "showcase" });
     expect(sent[0]!.ThreadId).toBe(threadId);
     const session = server.session(threadId);

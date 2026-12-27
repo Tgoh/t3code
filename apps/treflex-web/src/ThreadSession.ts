@@ -87,6 +87,11 @@ import {
   type IDiffScope,
   loadDiff,
 } from "./Diff";
+import {
+  getDefaultDraftWorkspace,
+  type IDraftWorkspace,
+  type INewWorktree,
+} from "./draftWorkspace";
 import { type IFilePanel, type IFileSource, loadFile } from "./FilePanel";
 import { isWorkspaceMediaPath, panelFilePath, previewPath } from "./filePreview";
 import { type IToolDetail, loadToolDetail } from "./ToolDetail";
@@ -194,6 +199,7 @@ import {
 } from "./RuntimeRequest";
 import { minute } from "./Infrastructure/clock";
 import { draftModel, projectRuntimeMode } from "./newThreadDefaults";
+import { readyWorkspace, settleWorkspace } from "./newThreadWorkspace";
 import { delay } from "./Infrastructure/delay";
 import type { IWireServerConfig } from "./Infrastructure/settings";
 import type { IShell } from "./Shell";
@@ -323,6 +329,8 @@ export interface IThreadSession extends Entity<IThreadSession> {
   EnvironmentId: string;
   ThreadId: string;
   NewThreadProjectId: string | null;
+  /** Null once the thread has started. */
+  Workspace: IDraftWorkspace | null;
   Draft: string;
   /** Unsaved edits to queued messages, by run id. */
   QueuedEdits: Record<string, IQueuedEdit>;
@@ -385,6 +393,7 @@ export function getDefaultThreadSession(
     EnvironmentId: environmentId,
     ThreadId: threadId,
     NewThreadProjectId: newThreadProjectId,
+    Workspace: newThreadProjectId === null ? null : getDefaultDraftWorkspace(),
     Draft: "",
     QueuedEdits: {},
     Attachments: [],
@@ -729,10 +738,7 @@ function* searchRoot(draft: IThreadSession): SelectorGenerator<string | null> {
   const held = yield* checkout(draft);
   if (held !== null) return held.Cwd;
   const replica = yield* getData(draft, "Replica");
-  if (replica === undefined) return null;
-  const projectId = draft.NewThreadProjectId;
-  const root = projectId === null ? undefined : replica.Shell.Projects[projectId]?.workspaceRoot;
-  return replica.OpenThreads[draft.ThreadId]?.Thread?.worktreePath ?? root ?? null;
+  return replica?.OpenThreads[draft.ThreadId]?.Thread?.worktreePath ?? null;
 }
 
 export interface IPanels {
@@ -815,9 +821,17 @@ export function* followUpBehavior(
   return selection?.ClientSettings?.followUpBehavior ?? "queue";
 }
 
-/** Drops the model and mode picked on a new thread, so it reseeds from the project. */
+/** Whether the person chose where a new thread runs, which is worth keeping without a message. */
+const workspacePicked = ({ Workspace }: IThreadSession): boolean =>
+  Workspace !== null &&
+  (Workspace.Mode !== null || Workspace.FromOrigin !== null || Workspace.WorktreePath !== null);
+
+/** Drops the model, mode and workspace picked on a new thread, so it reseeds from the project. */
 export function* forgetPicks(draft: IThreadSession): ActionGenerator {
-  if (draft.ModelSelection === null && draft.RuntimeMode === null) return;
+  const picked =
+    draft.ModelSelection !== null || draft.RuntimeMode !== null || workspacePicked(draft);
+  draft.Workspace = getDefaultDraftWorkspace();
+  if (!picked) return;
   draft.ModelSelection = null;
   draft.RuntimeMode = null;
   yield* storeDraft(draft);
@@ -831,8 +845,10 @@ export function* storeDraft(draft: IThreadSession): ActionGenerator {
     draft.ModelSelection !== null ||
     seeded !== null ||
     draft.RuntimeMode !== null ||
+    workspacePicked(draft) ||
     editing ||
     draft.UnansweredSend !== undefined;
+  const workspace = draft.Workspace;
   yield* storeDraftEffect({
     ThreadId: draft.ThreadId,
     Draft: kept
@@ -842,6 +858,16 @@ export function* storeDraft(draft: IThreadSession): ActionGenerator {
           ModelSelection: draft.ModelSelection,
           ...(seeded === null ? {} : { SeededModel: seeded }),
           RuntimeMode: draft.RuntimeMode,
+          ...(workspace === null
+            ? {}
+            : {
+                Workspace: {
+                  Mode: workspace.Mode,
+                  FromOrigin: workspace.FromOrigin,
+                  Branch: workspace.Branch,
+                  WorktreePath: workspace.WorktreePath,
+                },
+              }),
           ...(editing ? { QueuedEdits: draft.QueuedEdits } : {}),
           ...(draft.UnansweredSend === undefined ? {} : { UnansweredSend: draft.UnansweredSend }),
         }
@@ -869,6 +895,7 @@ export function* restoreDraft(draft: IThreadSession): ActionGenerator {
     draft.ModelSelection = stored.ModelSelection;
     if (draft.NewThreadProjectId !== null) draft.SeededModel = stored.SeededModel ?? null;
     draft.RuntimeMode = stored.RuntimeMode;
+    if (draft.Workspace !== null) Object.assign(draft.Workspace, stored.Workspace);
     draft.QueuedEdits = stored.QueuedEdits ?? {};
     if (stored.UnansweredSend !== undefined) {
       draft.UnansweredSend = stored.UnansweredSend;
@@ -1166,6 +1193,7 @@ export function* clearSent(
 /** Turns a new thread's draft into the thread its send started. */
 function* becomeThread(draft: IThreadSession): ActionGenerator {
   draft.NewThreadProjectId = null;
+  draft.Workspace = null;
   const shell = (yield* getData(draft, "Replica"))?.Shell;
   if (!threadStarted(shell?.Threads[draft.ThreadId])) draft.Launched = true;
   yield* storeDraft(draft);
@@ -1225,7 +1253,7 @@ export function* approvalPlaceholder(draft: IThreadSession): SelectorGenerator<s
     : "Send a message to decline and redirect the agent";
 }
 
-const draftChanged = (draft: IThreadSession, sent: IHeldSend): boolean =>
+const draftChanged = (draft: IThreadSession, sent: Pick<IHeldSend, "Text" | "FileIds">): boolean =>
   trimMessageText(draft.Draft) !== sent.Text ||
   draft.Attachments.map((file) => file.Id).join() !== sent.FileIds.join();
 
@@ -1430,8 +1458,22 @@ export const send = action(
     if ((text === "" && fileIds.length === 0) || (yield* inFlight(editFromHere, draft))) return;
     if (yield* inFlight(resumeStopped, draft)) return;
     if (yield* runSlashCommand(draft, text)) return;
-    const fresh = draft.FreshSession;
     const projectId = draft.NewThreadProjectId;
+    let newWorktree: INewWorktree | null = null;
+    if (projectId !== null) {
+      delete draft.SendError;
+      const ready = yield* readyWorkspace(draft, projectId);
+      if (ready.Refused) {
+        if (ready.Reason !== null) draft.SendError = ready.Reason;
+        return;
+      }
+      if (draftChanged(draft, { Text: text, FileIds: fileIds })) {
+        draft.SendError = "Draft changed while preparing this message. Review it and send again.";
+        return;
+      }
+      newWorktree = ready.NewWorktree;
+    }
+    const fresh = draft.FreshSession;
     const model = yield* select(effectiveModel, draft);
     const provider = yield* select(effectiveProvider, draft);
     const runtimeMode = yield* select(effectiveRuntimeMode, draft);
@@ -1450,15 +1492,23 @@ export const send = action(
       NewThread:
         projectId === null
           ? null
-          : { ProjectId: projectId, Title: text.slice(0, TITLE_LENGTH) || "New thread" },
+          : {
+              ProjectId: projectId,
+              Title: text.slice(0, TITLE_LENGTH) || "New thread",
+              Branch: draft.Workspace?.Branch ?? null,
+              WorktreePath: draft.Workspace?.WorktreePath ?? null,
+              NewWorktree: newWorktree,
+            },
     };
+    // The checkout's branch can move between two tries of the same send.
+    const { Branch: _branch, ...launch } = turn.NewThread ?? { Branch: null };
     const key = JSON.stringify([
       text,
       fileIds,
       turn.ModelSelection,
       runtimeMode,
       interaction,
-      turn.NewThread,
+      launch,
       ...(fresh ? ["fresh"] : []),
     ]);
     const held = draft.UnansweredSend;
@@ -2870,7 +2920,9 @@ export const followCheckout = action(function* followCheckout(
       : yield* entity<IThreadDetails>(
           getDefaultThreadDetails(draft.EnvironmentId, draft.ThreadId, cwd),
         );
+  if (draft.Workspace !== null) draft.Workspace.Head = null;
   if (draft.Details !== null) yield* handOff(openDetails(draft.Details));
+  if (draft.Details !== null && draft.Workspace !== null) yield* handOff(settleWorkspace(draft));
   yield* publishToNearest(draft, "Git/StatusFollowed");
 });
 

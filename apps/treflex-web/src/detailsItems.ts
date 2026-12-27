@@ -7,6 +7,7 @@ import type { IWireClientSettings } from "./Infrastructure/settings";
  */
 export const DETAILS_ITEMS = [
   { Id: "environment", Label: "Environment", Default: true },
+  { Id: "workspace", Label: "Local checkout or worktree", Default: true },
   { Id: "openIn", Label: "Open in editor", Default: true },
   { Id: "scripts", Label: "Project scripts", Default: true },
   { Id: "branch", Label: "Branch and pull request", Default: true },
@@ -29,8 +30,12 @@ type IItemSettings = Pick<IWireClientSettings, "threadDetailsItems" | "threadDet
 
 const NO_CHOICES: IItemSettings = { threadDetailsItems: {}, threadDetailsUsageEnabled: false };
 
-const defaultVisible = (item: IDetailsItem, settings: IItemSettings) =>
-  item.Id === "usage" || item.Id === "context" ? settings.threadDetailsUsageEnabled : item.Default;
+function defaultVisible(item: IDetailsItem, settings: IItemSettings): boolean {
+  if (item.Id === "usage" || item.Id === "context") return settings.threadDetailsUsageEnabled;
+  // Stock split this out of Environment, so it starts as that was set until changed itself.
+  if (item.Id === "workspace") return settings.threadDetailsItems.environment ?? true;
+  return item.Default;
+}
 
 export function detailsVisibility(settings: IItemSettings | null): IDetailsVisibility {
   const held = settings ?? NO_CHOICES;
@@ -50,7 +55,11 @@ export function withDetailsItem(
 ): IWireClientSettings["threadDetailsItems"] {
   const held = settings ?? NO_CHOICES;
   const { [item.Id]: _previous, ...rest } = held.threadDetailsItems;
-  return visible === defaultVisible(item, held) ? rest : { ...rest, [item.Id]: visible };
+  const next = visible === defaultVisible(item, held) ? rest : { ...rest, [item.Id]: visible };
+  // Changing Environment would otherwise change the workspace row's default with it.
+  return item.Id === "environment" && rest.workspace === undefined
+    ? { ...next, workspace: held.threadDetailsItems.environment ?? true }
+    : next;
 }
 
 export const isDefaultVisibility = (visibility: IDetailsVisibility) =>

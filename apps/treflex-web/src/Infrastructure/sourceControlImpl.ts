@@ -3,6 +3,7 @@ import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime"
 import {
   type EditorId,
   EnvironmentId,
+  ProjectId,
   SourceControlProviderKind,
   ThreadId,
   WS_METHODS,
@@ -14,6 +15,7 @@ import { publishProviders } from "../publishProviders";
 import { inEnvironment } from "./commandsImpl";
 import { isServerError, thrownOf } from "./serverError";
 import {
+  filesystem,
   type IFolder,
   runCommand,
   runTracked,
@@ -24,6 +26,7 @@ import {
   vcs,
 } from "./sourceControl";
 import {
+  approveLayoutEffect,
   branchChangesEffect,
   branchDiffEffect,
   gitActionEffect,
@@ -37,6 +40,7 @@ import {
   refreshVcsStatusEffect,
   runScriptEffect,
   switchBranchEffect,
+  unapprovedLayoutEffect,
 } from "./sourceControlEffects";
 
 const BRANCH_LIMIT = 100;
@@ -113,7 +117,7 @@ export const gitActionImpl = implementation(gitActionEffect, async (input) => {
     ...(input.FeatureBranch ? { featureBranch: true } : {}),
     ...(input.ExpectedBranch === null ? {} : { expectedBranch: input.ExpectedBranch }),
     ...(input.FilePaths === null ? {} : { filePaths: input.FilePaths }),
-    threadId: ThreadId.make(input.ThreadId),
+    ...(input.ThreadId === null ? {} : { threadId: ThreadId.make(input.ThreadId) }),
     onProgress: (event) => {
       if ("createdBranch" in event && event.createdBranch !== undefined) {
         createdBranch = event.createdBranch;
@@ -266,7 +270,29 @@ export const runScriptImpl = implementation(runScriptEffect, async (input) => {
   );
 });
 
+export const unapprovedLayoutImpl = implementation(unapprovedLayoutEffect, async (input) => {
+  const { commands } = await runCommand(filesystem.readLayoutCommands, {
+    environmentId: EnvironmentId.make(input.EnvironmentId),
+    input: { projectId: ProjectId.make(input.ProjectId) },
+  });
+  return commands
+    .filter((command) => !command.approved)
+    .map(({ kind, command }) => ({ Kind: kind, Command: command }));
+});
+
+export const approveLayoutImpl = implementation(approveLayoutEffect, async (input) => {
+  await runCommand(filesystem.approveLayoutCommands, {
+    environmentId: EnvironmentId.make(input.EnvironmentId),
+    input: {
+      projectId: ProjectId.make(input.ProjectId),
+      approvals: input.Commands.map(({ Kind, Command }) => ({ kind: Kind, command: Command })),
+    },
+  });
+});
+
 export const sourceControlImplementations = [
+  unapprovedLayoutImpl,
+  approveLayoutImpl,
   openWithEditorImpl,
   refreshVcsStatusImpl,
   listBranchesImpl,

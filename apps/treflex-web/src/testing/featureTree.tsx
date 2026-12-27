@@ -72,6 +72,7 @@ export function featureTree(
         CommandOutputs: {},
         QuestionAnswers: {},
         QuestionIndex: {},
+        Workspace: null,
         ...fields.Session,
       },
     } as never,

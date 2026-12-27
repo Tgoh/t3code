@@ -12,6 +12,7 @@ import type {
 import type { EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
 import { defineEffect, generateGuid, type ActionGenerator, type Effect } from "treflex";
 
+import type { INewWorktree } from "../draftWorkspace";
 import type { IFileReadError, IPreviewText } from "../filePreview";
 import type { IWireProjection, IWireTurnItem } from "./wire";
 
@@ -46,7 +47,13 @@ export interface IStartTurn {
   ContinuesRunId?: string;
   /** Starts a new provider session, which sees none of the thread's earlier messages. */
   FreshContext?: true;
-  NewThread: { ProjectId: string; Title: string } | null;
+  NewThread: {
+    ProjectId: string;
+    Title: string;
+    Branch: string | null;
+    WorktreePath: string | null;
+    NewWorktree: INewWorktree | null;
+  } | null;
   /** Marks a `/compact` this client sent on its own before the user's message. */
   IdleCompaction?: "onReturn";
   /** Waits up to 15 seconds for a session rather than failing; only for a send that keeps its draft. */

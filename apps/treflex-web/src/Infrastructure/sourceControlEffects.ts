@@ -1,4 +1,4 @@
-import type { GitStackedAction } from "@t3tools/contracts";
+import type { GitStackedAction, WorktreeLayoutCommandKind } from "@t3tools/contracts";
 import { defineEffect, type Effect } from "treflex";
 
 import type { IPublishProvider } from "../publishProviders";
@@ -79,7 +79,8 @@ export interface IGitActionRequest {
   FeatureBranch: boolean;
   ExpectedBranch: string | null;
   FilePaths: string[] | null;
-  ThreadId: string;
+  /** Null for a draft, which the server has no thread for. */
+  ThreadId: string | null;
 }
 
 interface IGitActionEffect extends Effect, IGitActionRequest {
@@ -179,6 +180,32 @@ interface IPublishRepositoryEffect extends IInCheckout, IPublishRequest {
 export const publishRepositoryEffect = defineEffect<IPublishRepositoryEffect, IPublished>(
   "publishRepository",
 );
+
+export interface ILayoutCommand {
+  Kind: WorktreeLayoutCommandKind;
+  Command: string;
+}
+
+interface IProjectLayoutEffect extends Effect {
+  EnvironmentId: string;
+  ProjectId: string;
+}
+
+interface IUnapprovedLayoutEffect extends IProjectLayoutEffect {
+  $Type: "unapprovedLayout";
+}
+
+/** The project's own worktree commands that nobody has approved as they're written now. */
+export const unapprovedLayoutEffect = defineEffect<IUnapprovedLayoutEffect, ILayoutCommand[]>(
+  "unapprovedLayout",
+);
+
+interface IApproveLayoutEffect extends IProjectLayoutEffect {
+  $Type: "approveLayout";
+  Commands: ILayoutCommand[];
+}
+
+export const approveLayoutEffect = defineEffect<IApproveLayoutEffect, void>("approveLayout");
 
 interface IRunScriptEffect extends IInCheckout {
   $Type: "runScript";

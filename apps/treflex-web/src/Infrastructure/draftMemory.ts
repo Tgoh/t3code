@@ -1,6 +1,7 @@
 import { defineEffect, type Effect, implementation } from "treflex";
 
 import type { IAttachmentKind } from "../attachmentIntake";
+import type { IDraftWorkspace } from "../draftWorkspace";
 import type { IWireModelSelection, IWireRuntimeMode } from "./commandEffects";
 
 export interface IStoredDraft {
@@ -10,6 +11,8 @@ export interface IStoredDraft {
   /** The model a new thread started on, which nobody picked. */
   SeededModel?: IWireModelSelection;
   RuntimeMode: IWireRuntimeMode | null;
+  /** Where a new thread will run. */
+  Workspace?: Omit<IDraftWorkspace, "Head" | "FileMode">;
   QueuedEdits?: Record<string, IQueuedEdit>;
   UnansweredSend?: IHeldSend;
 }

@@ -1,0 +1,294 @@
+import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
+import { T3_PROJECT_FILE_NAME } from "@t3tools/contracts";
+import {
+  action,
+  type ActionGenerator,
+  answer,
+  type AskId,
+  askKind,
+  type AskOf,
+  attempt,
+  getData,
+  handOff,
+  inFlight,
+  open,
+  type OpenGenerator,
+  select,
+  type SelectorGenerator,
+} from "treflex";
+
+import { checkout } from "./checkout";
+import {
+  defaultBase,
+  fileModeOf,
+  type IEnvMode,
+  type INewWorktree,
+  type IPreviousWorktree,
+  type IResolvedWorkspace,
+  type IWorkspaceContext,
+  liveBranch,
+  MISSING_BASE,
+  planWorktree,
+  previousWorktree,
+  resolveWorkspace,
+} from "./draftWorkspace";
+import { readProjectFileEffect } from "./Infrastructure/commandEffects";
+import { ServerError } from "./Infrastructure/serverError";
+import {
+  approveLayoutEffect,
+  type ILayoutCommand,
+  listBranchesEffect,
+  unapprovedLayoutEffect,
+} from "./Infrastructure/sourceControlEffects";
+import { newestRun } from "./OpenThread";
+import { followCheckout, type IThreadSession, send, storeDraft } from "./ThreadSession";
+
+function* workspaceContext(draft: IThreadSession): SelectorGenerator<IWorkspaceContext> {
+  const replica = yield* getData(draft, "Replica");
+  const projectId = draft.NewThreadProjectId ?? "";
+  return {
+    Config: replica?.Config ?? null,
+    Project: replica?.Shell.Projects[projectId],
+    HasThreads: Object.values(replica?.Shell.Threads ?? {}).some(
+      (thread) => thread.projectId === projectId,
+    ),
+  };
+}
+
+/** Where a new thread will run, or null once the thread has started. */
+export function* draftWorkspace(
+  draft: IThreadSession,
+): SelectorGenerator<IResolvedWorkspace | null> {
+  if (draft.Workspace === null || draft.NewThreadProjectId === null) return null;
+  return resolveWorkspace(draft.Workspace, yield* workspaceContext(draft));
+}
+
+/** Whether the server is still making a started thread's worktree. */
+export function* worktreePending(draft: IThreadSession): SelectorGenerator<boolean> {
+  const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
+  return (
+    open?.Thread != null &&
+    open.Thread.worktreePath == null &&
+    newestRun(open)?.status === "preparing"
+  );
+}
+
+/** The worktree offered as "Previous worktree". */
+export function* offeredWorktree(
+  draft: IThreadSession,
+): SelectorGenerator<IPreviousWorktree | null> {
+  const projectId = draft.NewThreadProjectId;
+  if (projectId === null) return null;
+  const threads = Object.values((yield* getData(draft, "Replica"))?.Shell.Threads ?? {});
+  return previousWorktree(
+    threads.filter((thread) => thread.projectId === projectId),
+    draft.Workspace?.WorktreePath ?? null,
+  );
+}
+
+function* readFileMode(draft: IThreadSession): OpenGenerator {
+  const root = (yield* select(checkout, draft))?.ProjectRoot;
+  if (root === undefined || !(yield* select(draftWorkspace, draft))?.AwaitsFile) return;
+  const [failure, read] = yield* attempt(
+    open(
+      readProjectFileEffect({
+        EnvironmentId: draft.EnvironmentId,
+        Cwd: root,
+        Path: T3_PROJECT_FILE_NAME,
+      }),
+    ),
+    ServerError,
+  );
+  // Left unread after a failure, so the send tries once more.
+  if (failure || draft.Workspace === null) return;
+  draft.Workspace.FileMode =
+    read.Kind === "text" && !read.Truncated ? fileModeOf(read.Contents) : "none";
+}
+
+function* followBranch(draft: IThreadSession): ActionGenerator {
+  const held = draft.Workspace;
+  const shown = yield* select(draftWorkspace, draft);
+  if (held === null || held.Head === null || shown === null) return;
+  // Until the default is known, a followed branch could end up as a new worktree's base.
+  if (shown.SelectsBase || shown.AwaitsFile) return;
+  const branch = liveBranch(held.Branch, held.Head.RefName);
+  if (branch === held.Branch) return;
+  held.Branch = branch;
+  yield* storeDraft(draft);
+}
+
+function* seedBase(draft: IThreadSession): OpenGenerator {
+  const wanted = function* (): ActionGenerator<boolean> {
+    const shown = yield* select(draftWorkspace, draft);
+    return (
+      shown?.SelectsBase === true &&
+      shown.Branch === null &&
+      draft.Workspace?.Head?.IsRepo !== false
+    );
+  };
+  const cwd = (yield* select(checkout, draft))?.Cwd;
+  if (cwd === undefined || !(yield* wanted())) return;
+  const [failure, refs] = yield* attempt(
+    open(listBranchesEffect({ EnvironmentId: draft.EnvironmentId, Cwd: cwd, Query: "" })),
+    ServerError,
+  );
+  if (failure || !(yield* wanted())) return;
+  draft.Workspace!.Branch = defaultBase(refs);
+  yield* storeDraft(draft);
+}
+
+/**
+ * Brings a draft's branch in line with where it will run: the checkout's own branch, or a base for
+ * a new worktree, once the project's default says which.
+ */
+export const settleWorkspace = action(
+  function* settleWorkspace(draft: IThreadSession): OpenGenerator {
+    yield* readFileMode(draft);
+    yield* followBranch(draft);
+    yield* seedBase(draft);
+  },
+  { whileRunning: "restart" },
+);
+
+/** What the draft's checkout is on, as git status reports it. */
+export const readHead = action(function* readHead(
+  draft: IThreadSession,
+  isRepo: boolean,
+  refName: string | null,
+): ActionGenerator {
+  if (draft.Workspace === null) return;
+  draft.Workspace.Head = { IsRepo: isRepo, RefName: refName };
+  yield* handOff(settleWorkspace(draft));
+});
+
+/** The workspace can't change under a send that is making a thread from it. */
+function* changeable(draft: IThreadSession): ActionGenerator<boolean> {
+  return draft.Workspace !== null && !(yield* inFlight(send, draft));
+}
+
+function* workspaceChanged(draft: IThreadSession): ActionGenerator {
+  yield* storeDraft(draft);
+  yield* followCheckout(draft);
+  yield* handOff(settleWorkspace(draft));
+}
+
+export const chooseEnvMode = action(function* chooseEnvMode(
+  draft: IThreadSession,
+  mode: IEnvMode,
+): ActionGenerator {
+  if (!(yield* changeable(draft))) return;
+  const held = draft.Workspace!;
+  held.Mode = mode;
+  held.FromOrigin = null;
+  if (mode === "worktree") held.WorktreePath = null;
+  yield* workspaceChanged(draft);
+});
+
+export const chooseWorktree = action(function* chooseWorktree(
+  draft: IThreadSession,
+  worktreePath: string,
+  branch: string | null,
+): ActionGenerator {
+  if (!(yield* changeable(draft))) return;
+  const held = draft.Workspace!;
+  held.Mode = "worktree";
+  held.WorktreePath = worktreePath;
+  held.Branch = branch;
+  yield* workspaceChanged(draft);
+});
+
+/** Picks the branch a new worktree starts from. */
+export const chooseBase = action(function* chooseBase(
+  draft: IThreadSession,
+  branch: string,
+): ActionGenerator {
+  if (!(yield* changeable(draft))) return;
+  draft.Workspace!.Branch = branch;
+  yield* storeDraft(draft);
+});
+
+/** Records the branch a checkout or git action left the draft's folder on. */
+export const moveDraftBranch = action(function* moveDraftBranch(
+  draft: IThreadSession,
+  branch: string,
+): ActionGenerator {
+  if (draft.Workspace === null) return;
+  draft.Workspace.Branch = branch;
+  yield* storeDraft(draft);
+});
+
+export interface ILayoutApproval {
+  ProjectTitle: string;
+  Commands: ILayoutCommand[];
+}
+
+const ApproveLayout = askKind<ILayoutApproval, boolean>("Workspace/ApproveLayout");
+
+export function* layoutApproval(
+  draft: IThreadSession,
+): SelectorGenerator<AskOf<typeof ApproveLayout> | null> {
+  return (yield* ApproveLayout.pending(draft))[0] ?? null;
+}
+
+export const answerLayout = action(function* answerLayout(
+  _draft: IThreadSession,
+  askId: AskId<boolean>,
+  approved: boolean,
+): ActionGenerator {
+  yield* answer(askId, approved);
+});
+
+/** `Reason` is why the thread can't start, or null when the person called it off. */
+interface IRefusedWorkspace {
+  Refused: true;
+  Reason: string | null;
+}
+
+export type IReadyWorkspace =
+  | { Refused: false; NewWorktree: INewWorktree | null }
+  | IRefusedWorkspace;
+
+/**
+ * Follows ensureWorktreeLayoutApproved in apps/web/src/worktreeLayoutApproval.ts. The server
+ * refuses an unapproved command itself, so a read that fails lets the send go on to that answer.
+ */
+function* approveLayout(
+  draft: IThreadSession,
+  projectId: string,
+): OpenGenerator<IRefusedWorkspace | null> {
+  const target = { EnvironmentId: draft.EnvironmentId, ProjectId: projectId };
+  const [unread, commands] = yield* attempt(open(unapprovedLayoutEffect(target)), ServerError);
+  if (unread || commands.length === 0) return null;
+  const { Config, Project } = yield* select(workspaceContext, draft);
+  const policy = Config?.managedPolicy as Parameters<typeof managedCapabilityDenial>[0];
+  if (managedCapabilityDenial(policy, "worktreeLayoutCommands") !== undefined) return null;
+  const approved = yield* ApproveLayout.ask(draft, {
+    ProjectTitle: Project?.title ?? "",
+    Commands: commands,
+  });
+  if (approved !== true) return { Refused: true, Reason: null };
+  const [refused] = yield* attempt(
+    open(approveLayoutEffect({ ...target, Commands: commands })),
+    ServerError,
+  );
+  return refused ? { Refused: true, Reason: refused.message } : null;
+}
+
+/** Settles where a new thread runs before its send, asking for any approval a worktree needs. */
+export function* readyWorkspace(
+  draft: IThreadSession,
+  projectId: string,
+): OpenGenerator<IReadyWorkspace> {
+  yield* readFileMode(draft);
+  yield* followBranch(draft);
+  yield* seedBase(draft);
+  const shown = yield* select(draftWorkspace, draft);
+  const root = (yield* select(checkout, draft))?.ProjectRoot;
+  const plan =
+    shown === null || root === undefined
+      ? null
+      : planWorktree(shown, draft.Workspace?.Head ?? null, root);
+  if (plan === "missingBase") return { Refused: true, Reason: MISSING_BASE };
+  const refused = plan === null ? null : yield* approveLayout(draft, projectId);
+  return refused ?? { Refused: false, NewWorktree: plan };
+}

@@ -74,6 +74,7 @@ import { addProjectSettingsOf, type IAddProjectSettings } from "./addProjectPath
 import { editorChoices, type IEditors } from "./editors";
 import { getDefaultGitWork, type IGitWork } from "./GitWork";
 import { newThreadModelOverride } from "./newThreadDefaults";
+import { moveDraftBranch, readHead } from "./newThreadWorkspace";
 import { type IRemoteOpenMode, remoteOpenMode } from "./remoteOpen";
 import { existingTarget, type IFileKind, terminalMetadataPath } from "./terminalLinks";
 import {
@@ -416,6 +417,8 @@ export const followLive = action(function* followLive(draft: IEnvironment): Acti
   const placed = placedThreads(draft);
   for (const session of Object.values(draft.Local.ThreadSessions)) {
     if (!placed.has(session.ThreadId)) yield* placeSession(session, null);
+    // A draft is never placed, but its page shows its checkout.
+    if (session.NewThreadProjectId !== null) yield* handOff(followCheckout(session));
   }
   for (const [threadId, place] of placed) {
     const session = yield* sessionOf(draft, threadId);
@@ -1331,6 +1334,8 @@ export function* selectedDraftSession(
 
 export interface IPanelShortcuts extends IPanels {
   SessionId: Id<IThreadSession>;
+  /** A new thread's page, which has the details card and no other panel. */
+  IsDraft: boolean;
 }
 
 /** Null while no thread view is on screen. */
@@ -1338,9 +1343,11 @@ export function* panelShortcuts(draft: IEnvironment): SelectorGenerator<IPanelSh
   const id = yield* visibleThreadId(draft);
   if (id === null) return null;
   const session = draft.Local.ThreadSessions[id];
-  if (draft.Replica.OpenThreads[id] === undefined || session === undefined) return null;
+  if (session === undefined) return null;
+  const isDraft = session.NewThreadProjectId !== null;
+  if (!isDraft && draft.Replica.OpenThreads[id] === undefined) return null;
   const shown = yield* select(panels, session);
-  return { SessionId: session.$Id, ...shown };
+  return { SessionId: session.$Id, IsDraft: isDraft, ...shown };
 }
 
 export function* currentProjectId(draft: IEnvironment): SelectorGenerator<string | null> {
@@ -1433,6 +1440,15 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"Details/ChangesMoved"(draft, { ThreadId }) {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session !== undefined) yield* handOff(followChanges(session));
+  },
+  *"Details/HeadRead"(draft, { ThreadId, IsRepo, RefName }) {
+    const session = draft.Local.ThreadSessions[ThreadId];
+    if (session !== undefined && session.Workspace !== null)
+      yield* handOff(readHead(session, IsRepo, RefName));
+  },
+  *"Draft/BranchMoved"(draft, { ThreadId, Branch }) {
+    const session = draft.Local.ThreadSessions[ThreadId];
+    if (session !== undefined) yield* handOff(moveDraftBranch(session, Branch));
   },
   *"Details/Pinned"(draft, { Open }) {
     yield* setPreferences(draft, { DetailsOpen: Open });
