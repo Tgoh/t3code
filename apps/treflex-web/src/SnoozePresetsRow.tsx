@@ -10,7 +10,7 @@ import { useDispatch, useProvider, useSelect } from "treflex-solid";
 import Environment from "./Environment";
 import { Plus, X } from "./icons";
 import { minute } from "./Infrastructure/clock";
-import { saveSnoozePresets, snoozePresets, timestampFormat } from "./Settings";
+import { saveServerSettings, snoozePresets, timestampFormat } from "./Settings";
 import { SNOOZE_OPTIONS_ID } from "./settingsPages";
 import { ResetButton, SettingsRowFrame } from "./SettingsView";
 import {
@@ -64,7 +64,9 @@ export function SnoozePresetsRow() {
   const full = () => editor().Rows.length >= MAX_SNOOZE_PRESETS;
   const save = async (next: ISnoozeEditor) => {
     setEditor(next);
-    const saved = await dispatch(saveSnoozePresets, environment, [...presetsOf(next)]);
+    const saved = await dispatch(saveServerSettings, environment, {
+      snoozePresets: [...presetsOf(next)],
+    });
     if (saved !== true) setEditor((held) => revertSnoozeEditor(held, now()));
   };
   let list: HTMLDivElement | undefined;

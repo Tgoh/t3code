@@ -1,13 +1,20 @@
 import {
+  DEFAULT_SERVER_SETTINGS,
+  DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT,
   globalIdleCompaction,
   IDLE_COMPACTION_MODES,
   idleCompactionPatch,
+  MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
   readsIdleCompactionModes,
+  type ServerSettings,
+  type WorktreeCleanupRules,
 } from "@t3tools/contracts";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
+import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
 
 import type {
   IWireClientSettings,
+  IWireServerConfig,
   IWireServerSettings,
   IWireSettingsPatch,
 } from "./Infrastructure/settings";
@@ -41,7 +48,7 @@ export const SETTINGS_NAV = [
     Pages: [
       { Id: "projects", Label: "Projects", Icon: "PanelsTopLeft", Built: true },
       { Id: "source-control", Label: "Source control", Icon: "GitBranch", Built: false },
-      { Id: "worktrees", Label: "Worktrees", Icon: "FolderTree", Built: false },
+      { Id: "worktrees", Label: "Worktrees", Icon: "FolderTree", Built: true },
     ],
   },
   {
@@ -56,7 +63,7 @@ export const SETTINGS_NAV = [
     Group: null,
     Pages: [
       { Id: "maintenance", Label: "Maintenance", Icon: "Wrench", Built: false },
-      { Id: "labs", Label: "Labs", Icon: "FlaskConical", Built: false },
+      { Id: "labs", Label: "Labs", Icon: "FlaskConical", Built: true },
       { Id: "about", Label: "About", Icon: "Info", Built: true },
       { Id: "archived", Label: "Archive", Icon: "Archive", Built: true },
     ],
@@ -89,13 +96,20 @@ export type ISettingControl =
         Disabled?: (held: ISettingsHeld) => boolean;
       }>;
     }
-  | { Kind: "text"; Placeholder: string }
+  | { Kind: "text"; Placeholder: string; Folder?: true }
   | { Kind: "textarea"; Placeholder: string }
-  | { Kind: "number"; Min: number; Max: number };
+  | { Kind: "number"; Min: number; Max: number }
+  /** A switch with an age in days while it's on; the value is the age, or `RETENTION_OFF`. */
+  | { Kind: "days"; Min: number };
+
+export type IServerCapabilities = IWireServerConfig["environment"]["capabilities"];
+export type ICapability = keyof IServerCapabilities;
 
 export interface ISettingsHeld {
   Server: IWireServerSettings | null;
   Client: IWireClientSettings;
+  /** Null until the server's config arrives. */
+  Capabilities: IServerCapabilities | null;
 }
 
 export type ISettingWrite =
@@ -105,6 +119,7 @@ export type ISettingWrite =
 export interface ISettingRow {
   Id: string;
   Title: string;
+  /** Takes links as `[text](target)`, where the target is a web address or a settings page's id. */
   Description: string | ((held: ISettingsHeld) => string);
   Control: ISettingControl;
   /** False where stock reads the setting but this client doesn't act on it yet. */
@@ -115,11 +130,69 @@ export interface ISettingRow {
   Disabled?: (held: ISettingsHeld) => boolean;
   /** Where set, the row offers a reset while its value differs. */
   Default?: ISettingValue;
+  /** For a reset that isn't a write of `Default`: the write, or null when there's nothing to reset. */
+  Reset?: (held: ISettingsHeld) => ISettingWrite | null;
+  /** The row shows only on a server that has it. */
+  Capability?: ICapability;
+  /** Shown inset, as part of the row above. */
+  Nested?: true;
+  /** The row a search goes to instead, for one that isn't always on the page. */
+  SearchId?: string;
 }
 
 export interface ISettingsSection {
   Title: string;
   Rows: ISettingRow[];
+  /** Folded away under Advanced at the section's end. */
+  Advanced?: ISettingRow[];
+  /** What the section needs of the server, and what it says in place of its rows without it. */
+  Requires?: { Capability: ICapability; Otherwise: string };
+}
+
+const has = (held: ISettingsHeld, capability: ICapability | undefined) =>
+  capability === undefined || held.Capabilities?.[capability] === true;
+
+export const shownRows = (rows: ISettingRow[] | undefined, held: ISettingsHeld): ISettingRow[] =>
+  (rows ?? []).filter((row) => has(held, row.Capability) && (row.Visible?.(held) ?? true));
+
+/** What to show instead of a section's rows, or null when the server supports them. */
+export const unsupportedNote = (section: ISettingsSection, held: ISettingsHeld): string | null =>
+  section.Requires === undefined ||
+  held.Capabilities === null ||
+  has(held, section.Requires.Capability)
+    ? null
+    : section.Requires.Otherwise;
+
+/** The write that puts a row back to its default, or null where it's already there. */
+export function rowReset(row: ISettingRow, held: ISettingsHeld): ISettingWrite | null {
+  if (row.Reset !== undefined) return row.Reset(held);
+  const value = row.Read(held);
+  return row.Default === undefined || value === null || value === row.Default
+    ? null
+    : row.Write(row.Default, held);
+}
+
+export const sectionRows = (section: ISettingsSection): ISettingRow[] => [
+  ...section.Rows,
+  ...(section.Advanced ?? []),
+];
+
+export interface IDescriptionPart {
+  Text: string;
+  Link: string | null;
+}
+
+/** Splits a description at its `[text](target)` links. */
+export function descriptionParts(description: string): IDescriptionPart[] {
+  const parts: IDescriptionPart[] = [];
+  let end = 0;
+  for (const match of description.matchAll(/\[([^\]]+)\]\(([^)\s]+)\)/g)) {
+    if (match.index > end) parts.push({ Text: description.slice(end, match.index), Link: null });
+    parts.push({ Text: match[1]!, Link: match[2]! });
+    end = match.index + match[0].length;
+  }
+  if (end < description.length) parts.push({ Text: description.slice(end), Link: null });
+  return parts;
 }
 
 type IClientKey = keyof IWireClientSettings;
@@ -164,7 +237,14 @@ function serverRow(
     },
     Write: (value) => ({
       Store: "server",
-      Patch: { [key]: nullValue !== undefined && value === nullValue ? null : value },
+      Patch: {
+        [key]:
+          nullValue !== undefined && value === nullValue
+            ? null
+            : typeof value === "string"
+              ? value.trim()
+              : value,
+      },
     }),
   };
 }
@@ -709,6 +789,322 @@ const PROVIDERS: ISettingsSection[] = [
   },
 ];
 
+const WORKFLOWS_ID = "workflowsEnabled";
+const BORING_SIDEBAR_ID = "boringSidebarEnabled";
+
+// Follows LabsSettingsPanel.tsx, leaving out Thread pop-out windows, which only the desktop app has.
+const LABS: ISettingsSection[] = [
+  {
+    Title: "Beta",
+    Rows: [
+      clientRow("boringSidebarEnabled", {
+        Id: BORING_SIDEBAR_ID,
+        Title: "Boring sidebar (group by project)",
+        Description:
+          "Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.",
+        Control: switchControl,
+      }),
+      clientRow("boringSidebarMultilineRows", {
+        Id: "boringSidebarMultilineRows",
+        SearchId: BORING_SIDEBAR_ID,
+        Title: "Two-line folder rows",
+        Description:
+          "Show folder threads on two lines: the title, then the items you place on the sidebar thread card in Appearance.",
+        Control: switchControl,
+        Nested: true,
+        Visible: (held) => held.Client.boringSidebarEnabled,
+      }),
+      serverRow("threadGroupsEnabled", {
+        Id: "threadGroupsEnabled",
+        Title: "Thread groups",
+        Description:
+          "In the sidebar, choose Add to group… or Move to group… (under Organize if shown). Forks and agent-started threads join automatically. Subagents stay separate.",
+        Control: switchControl,
+        Applied: false,
+      }),
+      clientRow("sidebarThreadGroupTint", {
+        Id: "sidebarThreadGroupTint",
+        Title: "Group color background",
+        Description: "Tint a thread group and its threads with the group's icon color.",
+        Control: switchControl,
+      }),
+      clientRow("broadcastMode", {
+        Id: "broadcastMode",
+        Title: "Broadcast mode",
+        Description:
+          "Hide detected emails, IP addresses and API keys on screen. Some details may still be visible. Sent and copied text stays unchanged.",
+        Control: switchControl,
+      }),
+      serverRow("guestSharingEnabled", {
+        Id: "guestSharingEnabled",
+        Title: "Guest links",
+        Description:
+          "Share a thread with a guest who watches it live in a browser and sends messages you approve. Needs T3 Connect: sign in and link this machine in [Sharing & access](access). Turning it off stops every guest link.",
+        Control: switchControl,
+        Applied: false,
+      }),
+      serverRow("workflowsEnabled", {
+        Id: WORKFLOWS_ID,
+        Title: "Workflows",
+        Description:
+          "Run multi-step workflows from files in the workflows folder of this server's T3 home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.",
+        Control: switchControl,
+        Applied: false,
+      }),
+      serverRow("workflowSkippedRunsKept", {
+        Id: "workflowSkippedRunsKept",
+        SearchId: WORKFLOWS_ID,
+        Title: "Skipped runs kept",
+        Description:
+          "How many skipped runs each workflow keeps in its history. Older skipped runs are deleted; runs that did something are always kept.",
+        Control: { Kind: "number", Min: 0, Max: MAX_WORKFLOW_SKIPPED_RUNS_KEPT },
+        Default: DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT,
+        Visible: (held) => held.Server?.workflowsEnabled === true,
+      }),
+      serverRow("backgroundCompactionEnabled", {
+        Id: "backgroundCompactionEnabled",
+        Title: "Background compaction",
+        Description:
+          "Prepare context while the agent works with Codex, Claude, Pi, OpenCode 1.x. For OpenCode 2.3.1+, changes apply the next time T3 Code starts the server. In Codex tests, pauses fell from 7–8 seconds to about 20 ms. Codex requires remote compaction v2 and applies changes on the next turn.",
+        Control: switchControl,
+      }),
+      serverRow("mcpGatewayEnabled", {
+        Id: "mcpGatewayEnabled",
+        Title: "MCP gateway",
+        Description:
+          "T3 Code handles HTTP MCP sign-in. Sign in again here if you signed in elsewhere. Once T3 Code knows the tools, Claude starts command servers on first use. To start a server every session, use Settings → Tools. Changes apply when the agent restarts.",
+        Control: switchControl,
+      }),
+      serverRow("simlockDeviceHostsEnabled", {
+        Id: "simlockDeviceHostsEnabled",
+        Title: "Simlock device hosts (alpha)",
+        Description:
+          "Let the Device panel lease simulators and emulators from your own [Simlock](https://incubator.callstack.com/simlock/) pool, added in [Devices](devices). An alpha that may change or break. T3 Code never installs Simlock.",
+        Control: switchControl,
+        Applied: false,
+      }),
+      serverRow("fastWorktreeCheckout", {
+        Id: "fastWorktreeCheckout",
+        Title: "Fast worktree checkout",
+        Description:
+          "On a Mac, clone new worktrees from a checkout cached in the T3 home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
+        Control: switchControl,
+        Capability: "fastWorktreeCheckout",
+      }),
+      serverRow("deleteOldToolCalls", {
+        Id: "deleteOldToolCalls",
+        Title: "Delete old tool calls",
+        Description:
+          "Permanently delete tool calls and reasoning after a subagent is idle for 2 days or another thread for 30 days, and long tool input and output from before a compaction after 2 days. Messages and answers stay. Runs only when the database is over 1 GiB.",
+        Control: switchControl,
+        Capability: "deleteOldToolCalls",
+      }),
+    ],
+  },
+];
+
+export const RETENTION_OFF = "off";
+export const MAX_RETENTION_DAYS = 3650;
+
+const cleanupRules = (held: ISettingsHeld): WorktreeCleanupRules | null =>
+  held.Server === null
+    ? null
+    : resolveWorktreeCleanup(held.Server as unknown as ServerSettings, null);
+
+function cleanupRow(
+  key: keyof WorktreeCleanupRules,
+  row: Omit<ISettingRow, "Read" | "Write" | "Applied">,
+): ISettingRow {
+  return {
+    Applied: true,
+    ...row,
+    Read: (held) => {
+      const rules = cleanupRules(held);
+      return rules === null ? null : (rules[key] ?? RETENTION_OFF);
+    },
+    Write: (value) => ({
+      Store: "server",
+      Patch: { storageCleanup: { [key]: value === RETENTION_OFF ? null : value } },
+    }),
+  };
+}
+
+const BRANCH_NAMING_ID = "branchNamingMode";
+const SEMANTIC_BRANCH_NOTE =
+  "The model chooses a prefix that describes the work, such as feat/add-search, fix/login-timeout, or refactor/auth.";
+
+// Follows WorktreesSettings.tsx, BranchNamingSettings.tsx, WorktreeSubmodulesRow in
+// ProjectDefaultsSettings.tsx, and WorktreesDirectoryRow and WorktreeCleanupSection in
+// StorageSettings.tsx, all for the environment rather than one project.
+const WORKTREES: ISettingsSection[] = [
+  {
+    Title: "Creation",
+    Rows: [
+      serverRow("worktreesDirectory", {
+        Id: "worktreesDirectory",
+        Title: "Worktree location",
+        Description:
+          "Folder where new worktrees are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to use the T3 home folder.",
+        Control: { Kind: "text", Placeholder: "Default", Folder: true },
+        Default: DEFAULT_SERVER_SETTINGS.worktreesDirectory,
+        Capability: "worktreesDirectory",
+      }),
+      serverRow("newWorktreesStartFromOrigin", {
+        Id: "newWorktreesStartFromOrigin",
+        Title: "Start from remote",
+        Description:
+          "Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.",
+        Control: switchControl,
+        Default: DEFAULT_SERVER_SETTINGS.newWorktreesStartFromOrigin,
+      }),
+    ],
+    Advanced: [
+      {
+        Id: "worktreeSubmodules",
+        Title: "Submodules",
+        Description:
+          "How new worktrees populate git submodules. Projects and their t3.json can override it.",
+        Control: {
+          Kind: "select",
+          Options: options({
+            recursive: "Recursive",
+            "top-level": "Top level only",
+            none: "Skip",
+          }),
+        },
+        Applied: true,
+        // An unset value lets a project's t3.json decide, so choosing Recursive still stores it.
+        Read: (held) =>
+          held.Server === null ? null : (held.Server.worktreeSubmodules ?? "recursive"),
+        Write: (value) => ({
+          Store: "server",
+          Patch: { worktreeSubmodules: value } as IWireSettingsPatch,
+        }),
+        Reset: (held) =>
+          held.Server?.worktreeSubmodules == null
+            ? null
+            : { Store: "server", Patch: { worktreeSubmodules: null } },
+      },
+    ],
+  },
+  {
+    Title: "Branches",
+    Rows: [
+      serverRow("branchNamingMode", {
+        Id: BRANCH_NAMING_ID,
+        Title: "Worktree branch naming",
+        Description: (held) =>
+          `Choose how new worktree branches are named from your first message.${
+            held.Server?.branchNamingMode === "semantic" ? ` ${SEMANTIC_BRANCH_NOTE}` : ""
+          }`,
+        Control: {
+          Kind: "select",
+          Options: options({
+            static: "Static prefix",
+            semantic: "Semantic prefix",
+            custom: "Custom instructions",
+          }),
+        },
+        Default: DEFAULT_SERVER_SETTINGS.branchNamingMode,
+      }),
+      serverRow("branchNamePrefix", {
+        Id: "branchNamePrefix",
+        SearchId: BRANCH_NAMING_ID,
+        Title: "Branch prefix",
+        Description: "For example, t3 or t3/ produces t3/add-search. Leave empty for no prefix.",
+        Control: { Kind: "text", Placeholder: "No prefix" },
+        Default: DEFAULT_SERVER_SETTINGS.branchNamePrefix,
+        Visible: (held) => held.Server?.branchNamingMode === "static",
+      }),
+      serverRow("branchNameInstructions", {
+        Id: "branchNameInstructions",
+        SearchId: BRANCH_NAMING_ID,
+        Title: "Branch naming instructions",
+        Description:
+          "Appended to the naming prompt. The model returns the complete branch name; no prefix or suffix is added.",
+        Control: {
+          Kind: "textarea",
+          Placeholder: "Use julius/ followed by the issue ID and a short description.",
+        },
+        Default: DEFAULT_SERVER_SETTINGS.branchNameInstructions,
+        Visible: (held) => held.Server?.branchNamingMode === "custom",
+      }),
+    ],
+  },
+  {
+    Title: "Cleanup",
+    Requires: {
+      Capability: "storageCleanup",
+      Otherwise:
+        "Update the selected environments to use storage cleanup, or choose a machine that supports it.",
+    },
+    Rows: [
+      cleanupRow("worktreeOnDelete", {
+        Id: "worktreeOnDelete",
+        Title: "Delete worktrees with deleted threads",
+        Description:
+          "Remove unused worktrees when active or archived threads are deleted. Worktrees with local changes are kept.",
+        Control: switchControl,
+        Capability: "storageCleanup",
+      }),
+      cleanupRow("worktreeOnMerge", {
+        Id: "worktreeOnMerge",
+        Title: "Delete merged worktrees",
+        Description:
+          "Remove worktrees whose pull request is merged and whose commits are included in the default branch.",
+        Control: switchControl,
+        Capability: "storageCleanup",
+      }),
+      cleanupRow("worktreeAfterDays", {
+        Id: "worktreeAfterDays",
+        Title: "Delete inactive worktrees",
+        Description:
+          "Remove worktrees after their threads have been inactive for this many days. Branches and thread history are kept.",
+        Control: { Kind: "days", Min: 1 },
+        Capability: "storageCleanup",
+      }),
+    ],
+    Advanced: [
+      cleanupRow("worktreeSettledAfterDays", {
+        Id: "worktreeSettledAfterDays",
+        Title: "Delete settled worktrees",
+        Description:
+          "Remove worktrees this many days after their thread settles. Set 0 days to remove them at the next cleanup. Branches and thread history are kept.",
+        Control: { Kind: "days", Min: 0 },
+        Capability: "settledWorktreeCleanup",
+      }),
+      cleanupRow("worktreeUnchanged", {
+        Id: "worktreeUnchanged",
+        Title: "Delete unchanged worktrees",
+        Description: "Remove worktrees with no commits beyond the default branch.",
+        Control: switchControl,
+        Capability: "storageCleanup",
+      }),
+      cleanupRow("worktreeKeepWhen", {
+        Id: "worktreeKeepWhen",
+        Title: "Keep worktrees with local changes",
+        Description: (held) => {
+          const keep = cleanupRules(held)?.worktreeKeepWhen;
+          return keep === "any-local-files"
+            ? "Includes ignored files, except node_modules."
+            : keep === "tracked-changes"
+              ? "Deletes untracked and ignored files, including .env."
+              : "Keeps edits and untracked files. Deletes ignored files, including .env.";
+        },
+        Control: {
+          Kind: "select",
+          Options: options({
+            "any-local-files": "Any local files",
+            "uncommitted-changes": "Uncommitted changes",
+            "tracked-changes": "Edited tracked files",
+          }),
+        },
+        Capability: "storageCleanupRun",
+      }),
+    ],
+  },
+];
+
 export const SETTINGS_SECTIONS = {
   general: GENERAL,
   appearance: APPEARANCE,
@@ -716,6 +1112,8 @@ export const SETTINGS_SECTIONS = {
   threads: THREADS,
   voice: VOICE,
   providers: PROVIDERS,
+  worktrees: WORKTREES,
+  labs: LABS,
 } as const satisfies Partial<Record<ISettingsPageId, ISettingsSection[]>>;
 
 export interface ISettingsSearchItem {
@@ -723,6 +1121,7 @@ export interface ISettingsSearchItem {
   Title: string;
   Page: ISettingsPageId;
   Text: string;
+  Capability?: ICapability;
 }
 
 // The rows built outside SETTINGS_SECTIONS, so search finds them too.
@@ -767,11 +1166,12 @@ const OTHER_SEARCH_ITEMS: Array<Omit<ISettingsSearchItem, "Text"> & { Descriptio
 export function settingsSearchItems(): ISettingsSearchItem[] {
   const rows = Object.entries(SETTINGS_SECTIONS).flatMap(([page, sections]) =>
     sections.flatMap((section) =>
-      section.Rows.map((row) => ({
-        Id: row.Id,
+      sectionRows(section).map((row) => ({
+        Id: row.SearchId ?? row.Id,
         Title: row.Title,
         Page: page as ISettingsPageId,
-        Description: `${section.Title} ${row.Description}`,
+        Capability: row.Capability,
+        Description: `${section.Title} ${typeof row.Description === "string" ? row.Description : ""}`,
       })),
     ),
   );
@@ -779,6 +1179,9 @@ export function settingsSearchItems(): ISettingsSearchItem[] {
     Id: item.Id,
     Title: item.Title,
     Page: item.Page,
+    ...("Capability" in item && item.Capability !== undefined
+      ? { Capability: item.Capability }
+      : {}),
     Text: `${item.Title} ${item.Description} ${settingsPageOf(item.Page)?.Label ?? ""}`.toLowerCase(),
   }));
 }
@@ -794,6 +1197,4 @@ export function searchSettings(items: ISettingsSearchItem[], query: string): ISe
 }
 
 export const settingRows = (): ISettingRow[] =>
-  Object.values(SETTINGS_SECTIONS).flatMap((sections) =>
-    sections.flatMap((section) => section.Rows),
-  );
+  Object.values(SETTINGS_SECTIONS).flatMap((sections) => sections.flatMap(sectionRows));
