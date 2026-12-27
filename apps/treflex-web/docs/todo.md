@@ -72,13 +72,9 @@ For Tam to pick from: the Workflows page and inbox; cancelling a running push; h
 
 One at a time, in this order. The reasons, and what each could break, are in two reports on Tam's PC: `G:\Sorted\Code\t3code-dev-home\notes\treflex-0.4-simplify.md` and `treflex-client-as-scenes.md` beside it.
 
-1. **One rule for which threads are live.** A thread's stream is open while it's selected or beside the selected one, covered or not, and one function says so instead of each caller opening and closing streams itself.
-   - Give the two other questions names of their own: which threads the person can see, which is none while a page covers them, and where the person is, which is the thread and the page together (`shownPlace` in `checkout.ts`).
-   - A thread with work waiting on its stream, such as a rewind, stays live until that ends. Today, leaving during a rewind for two minutes reports a failure that didn't happen, and the prompt doesn't come back.
-   - It also fixes a side chat that lands late, after the person has moved on, stopping another panel's updates.
-2. **The right panel as a list of tabs,** in two merges. The first changes the state to a list and still shows one surface at a time, so nothing looks different. The second is "Multi-surface right panel tabs" below. Keep hiding and closing apart from the first merge: only the person closing a side chat may delete it, and never while it holds text, files or an unanswered send (`Side/Closed` in `Environment.ts`).
+1. **The right panel as a list of tabs,** in two merges. The first changes the state to a list and still shows one surface at a time, so nothing looks different. The second is "Multi-surface right panel tabs" below. Keep hiding and closing apart from the first merge: only the person closing a side chat may delete it, and never while it holds text, files or an unanswered send (`Side/Closed` in `Environment.ts`).
    - The first merge also fixes a file link (`openFile` in `Markdown.tsx`) or an attachment (`openAttachment` in `TimelineRows.tsx`) clicked in a side thread. It opens on that thread's own panel, which isn't on screen, so nothing seems to happen.
-3. **Server failures through `attempt`,** in place of a `catch` that has to remember `serverError()`, then the lint rule that enforces it (`catch-round-yield`). It also fixes `openTerminalPath` in `Environment.ts`, whose bare `catch` hides our own bugs.
+2. **Server failures through `attempt`,** in place of a `catch` that has to remember `serverError()`, then the lint rule that enforces it (`catch-round-yield`). It also fixes `openTerminalPath` in `Environment.ts`, whose bare `catch` hides our own bugs.
 
 ## 3. Missing features
 
