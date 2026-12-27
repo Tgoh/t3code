@@ -26,6 +26,7 @@ import { rebuildsTree, treePathUpdates } from "./fileTreePaths";
 import themeCss from "./fileTreeTheme.css?inline";
 import { ChevronsDownUp, ChevronsUpDown } from "./icons";
 import type { IFileEntry } from "./Infrastructure/commandEffects";
+import { rowOf, styleTree, titleClippedRow } from "./pierreTree";
 import { colorScheme } from "./Preferences";
 import { DROP_OVER, DROP_TARGET } from "./threadDrag";
 import ThreadSession from "./ThreadSession";
@@ -46,15 +47,6 @@ const treePathOf = (entry: IFileEntry) =>
   entry.kind === "directory" ? `${entry.path}/` : entry.path;
 const plainPath = (path: string) => path.replace(/\/+$/, "");
 
-/** The row an event landed on, which is inside the tree's shadow root. */
-const rowOf = (event: Event): HTMLElement | null =>
-  event
-    .composedPath()
-    .find(
-      (node): node is HTMLElement =>
-        node instanceof HTMLElement && node.hasAttribute("data-item-path"),
-    ) ?? null;
-
 const isTyping = () =>
   document.activeElement?.matches(
     "input, textarea, [contenteditable]:not([contenteditable=false])",
@@ -69,18 +61,6 @@ export interface ISelectedRow {
 interface IRowMenu {
   Row: IFileRow;
   At: { X: number; Y: number };
-}
-
-/** Clipped names can't be scrolled to, so a clipped row gets its full name as its title. */
-function titleClippedRow(event: Event) {
-  const row = rowOf(event);
-  if (row === null) return;
-  const label = row.getAttribute("aria-label");
-  const clipped = [...row.querySelectorAll<HTMLElement>("[data-truncate-content='visible']")].some(
-    (element) => element.scrollWidth > element.clientWidth,
-  );
-  if (label !== null && clipped) row.title = label;
-  else row.removeAttribute("title");
 }
 
 export default function FileBrowserPanel(props: {
@@ -382,15 +362,7 @@ export default function FileBrowserPanel(props: {
   const mount = cleanupRef((wrapper: HTMLDivElement) => {
     model.render({ containerWrapper: wrapper });
     const element = model.getFileTreeContainer();
-    if (element !== undefined) {
-      element.classList.add("min-h-0", "flex-1", "overflow-hidden");
-      for (const [name, value] of [
-        ["--trees-fg-override", "var(--contrast-foreground)"],
-        ["--trees-fg-muted-override", "var(--contrast-muted-foreground)"],
-        ["--trees-status-ignored-override", "var(--contrast-muted-foreground)"],
-      ] as const)
-        element.style.setProperty(name, value);
-    }
+    if (element !== undefined) styleTree(element);
     const onPointerDown = (event: PointerEvent) => {
       touched = event.pointerType === "touch";
       pressedRow = rowOf(event);

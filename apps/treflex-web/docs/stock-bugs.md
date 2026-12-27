@@ -23,6 +23,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** reproduced on 2026-11-23 in the Test project's "Live State Check File Creation" thread: Turn 5 to Turn 15 are interrupted runs, and Turn 5 fails to load.
 - **Treflex:** not affected. Its picker lists the turns the server serves (`diffTurns` in `OpenThread.ts`), apart from a run outside the loaded history window, whose status it doesn't hold.
 
+## Diff panel: the toolbar doesn't fit a phone
+
+- **Where:** `headerRow` in `apps/web/src/components/DiffPanel.tsx`.
+- **What goes wrong:** at 390 px wide the buttons keep their size, so the counts cover the scope select, which can't be read or pressed, and the file tree button is cut off at the panel's edge.
+- **Status:** reproduced on 2026-12-28 in the web client at 390 px on a branch with changes.
+- **Treflex:** shared it until 2026-12-28, when its toolbar took a second row in a narrow panel.
+
 ## Settings: Archive confirmation describes a second click it doesn't ask for
 
 - **Where:** the Archive confirmation row in `GeneralSettingsPanel`, `apps/web/src/components/settings/SettingsPanels.tsx`.
@@ -142,10 +149,17 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 
 ## Providers: a failed refresh shows nothing
 
-- **Where:** `refreshProviders` in `apps/web/src/components/settings/ProviderSettingsPanel.tsx`.
+- **Where:** `refreshProviders` in `apps/web/src/components/settings/ProviderSettingsPanel.tsx`, and `refresh` in `apps/web/src/components/chat/ProviderStatusBanner.tsx`.
 - **What goes wrong:** when the server refuses or the request fails, the page only writes a warning to the console. The button stops spinning and "Checked …" keeps its old time, so the person can't tell the check failed.
 - **Status:** found by reading the code, not reproduced.
 - **Treflex:** doesn't share it. The failure shows as a toast.
+
+## Threads: the provider status banner covers the details card
+
+- **Where:** `ProviderStatusBanner` in `apps/web/src/components/chat/ProviderStatusBanner.tsx`, shown in `ChatBannerLane.tsx`.
+- **What goes wrong:** the banner is as wide as its message, up to the whole chat area, so a long message runs over the left side of the thread details card and hides its icons and labels.
+- **Status:** reproduced in stock web on 2026-12-28 at 1440 px, on an open thread and on a new-thread draft.
+- **Treflex:** doesn't share it. The banner keeps to the messages' column.
 
 ## Files: a live SQLite database's newest rows are left out without a word
 
@@ -167,3 +181,17 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** every message uses the same ids for the same headings and notes. A link to a heading its message doesn't have scrolls the thread to whichever other message does have one, though the two are unrelated.
 - **Status:** reproduced in stock web on 2026-12-28: a link in the first reply scrolled to a heading that only the second reply had.
 - **Treflex:** doesn't share it. Such a link does nothing.
+
+## Providers: saving an ACP agent's provider reports an error after it worked
+
+- **Where:** `loadProviders` after a save or a disable in `apps/web/src/components/settings/AcpSessionManagementSection.tsx`, and `listAcpRegistryProviders` in `apps/server/src/ws.ts`.
+- **What goes wrong:** the server starts checking the agent again after the change, and until that ends it answers as if the agent could do nothing. Stock lists the providers straight away, so the person sees "Could not list ACP providers" and the row keeps its old state. The whole section also disappears until the check ends.
+- **Status:** the toast was reproduced in stock web on 2026-12-28 with the repo's mock ACP agent. The section disappearing was found by reading the code.
+- **Treflex:** doesn't share it. The row shows what the server accepted, and the section stays, with its controls off, until the check ends.
+
+## Providers: an error about an ACP agent's headers can quote them
+
+- **Where:** `parseProviderHeaders` in `apps/web/src/components/settings/AcpSessionManagementSection.tsx`.
+- **What goes wrong:** the headers field is write-only and masked, but when its text isn't valid JSON the toast shows `JSON.parse`'s own message, which quotes part of the text. That can be part of a key.
+- **Status:** found by reading the code, not reproduced.
+- **Treflex:** doesn't share it. Its errors have fixed text.

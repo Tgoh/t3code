@@ -20,6 +20,7 @@ import {
 import { IntervalField } from "./BackgroundActivitySettings";
 import { hasProviderIcon, ProviderIcon } from "./brand";
 import Environment from "./Environment";
+import { offersGenerators } from "./generatorConfig";
 import { Info, Plus } from "./icons";
 import { minute } from "./Infrastructure/clock";
 import type { IWireServerConfig, IWireSettingsPatch } from "./Infrastructure/settings";
@@ -39,6 +40,7 @@ import { ProviderAdvisoryMark, UpdateAllProvidersButton } from "./ProviderUpdate
 import { checkProviders, saveServerSettings } from "./Settings";
 import { PROVIDER_HEALTH_ID, SETTINGS_SECTIONS } from "./settingsPages";
 import { ResetButton, SettingRows, SettingsRowFrame, SettingsSection } from "./SettingsView";
+import { TextGeneratorSettings } from "./TextGeneratorSettings";
 import { clockNow, relativeTimeAgo } from "./timestamps";
 import { Button } from "./ui/Button";
 import { Caught } from "./ui/Caught";
@@ -46,6 +48,7 @@ import { keepFocus } from "./ui/keepFocus";
 import { Presence } from "./ui/Presence";
 import { RefreshIcon } from "./ui/RefreshIcon";
 import { Switch } from "./ui/Switch";
+import { UsageProviderSettings } from "./UsageProviderSettings";
 
 const AddProviderDialog = lazy(() => import("./AddProviderDialog"));
 
@@ -53,6 +56,9 @@ const VERSION = "shrink-0 font-mono text-[11px] font-normal text-muted-foregroun
 
 export default function ProvidersSettings() {
   const environmentState = useEntity(useProvider(Environment));
+  const canManageSources = () =>
+    sessionGrantsScope(environmentState().Session, AuthProvidersManageScope) &&
+    sessionGrantsScope(environmentState().Session, AuthSettingsWriteScope);
   return (
     <Show
       when={environmentState().Replica.Config}
@@ -61,6 +67,10 @@ export default function ProvidersSettings() {
       {(config) => (
         <>
           <Providers config={config()} />
+          <UsageProviderSettings config={config()} canManage={canManageSources()} />
+          <Show when={offersGenerators(config())}>
+            <TextGeneratorSettings config={config()} canManage={canManageSources()} />
+          </Show>
           <SettingsSection title="Advanced">
             <SettingRows rows={ADVANCED.slice(0, 1)} />
             <ProviderHealthRow config={config()} />
