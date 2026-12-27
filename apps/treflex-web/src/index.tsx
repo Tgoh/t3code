@@ -16,6 +16,11 @@ import { acpRegistryImplementations } from "./Infrastructure/acpRegistryImpl";
 import { addressHistory, addressImpl, writeAddressImpl } from "./Infrastructure/address";
 import { chooseNotificationModeImpl, threadNotifier } from "./Infrastructure/notifications";
 import {
+  providerInstall,
+  providerSetupImplementations,
+  providerSignIn,
+} from "./Infrastructure/providerSetupImpl";
+import {
   archivedShellImpl,
   checkProvidersImpl,
   refreshProvidersImpl,
@@ -282,6 +287,11 @@ runtime.registerImplementation(checkProvidersImpl);
 for (const registryImpl of acpRegistryImplementations) {
   runtime.registerImplementation(registryImpl);
 }
+for (const setupImpl of providerSetupImplementations) {
+  runtime.registerImplementation(setupImpl);
+}
+runtime.registerResourceType("providerSignIn", providerSignIn);
+runtime.registerResourceType("providerInstall", providerInstall);
 runtime.registerResourceType("composerFiles", composerFiles);
 runtime.registerResourceType("vcsStatus", vcsStatus);
 runtime.registerResourceType("gitProgress", gitProgress);

@@ -14,6 +14,12 @@ import ThreadSession from "./ThreadSession";
 
 Element.prototype.getAnimations = () => [];
 Element.prototype.scrollIntoView = () => {};
+HTMLDialogElement.prototype.showModal = function showModal() {
+  this.open = true;
+};
+HTMLDialogElement.prototype.close = function close() {
+  this.open = false;
+};
 vi.stubGlobal(
   "ResizeObserver",
   class {
@@ -95,7 +101,7 @@ const button = (label: RegExp) =>
     label.test(held.getAttribute("aria-label") ?? held.textContent),
   );
 
-it("lists a provider that can't be used, with why, and leads to its settings when it needs setup", async () => {
+it("lists a provider that can't be used, with why, and sets it up in a dialog over the thread", async () => {
   const at = await menus(
     configSnapshot([
       replayProvider(),
@@ -114,13 +120,42 @@ it("lists a provider that can't be used, with why, and leads to its settings whe
   flush();
   expect(document.body.textContent).toContain("Open provider setup to sign in.");
   expect(document.body.textContent).not.toContain("No models found");
-  button(/^Open provider settings$/)!.click();
+  button(/^Open provider setup$/)!.click();
+  await import("./ProviderSetupDialog");
+  const dialog = await vi.waitFor(() => {
+    flush();
+    const found = document.querySelector("dialog[open]");
+    expect(found?.textContent).toContain("Set up Codex");
+    return found!;
+  });
+  expect(button(/^Model:/)!.getAttribute("aria-expanded")).toBe("false");
+  expect(at.server.environment().Local.View).toBeNull();
+  [...dialog.querySelectorAll("button")]
+    .find((held) => held.textContent === "Provider settings")!
+    .click();
   await vi.waitFor(() =>
     expect(at.server.environment().Local.View).toMatchObject({
       Kind: "settings",
       Page: "providers",
     }),
   );
+});
+
+it("adds a provider from the menu, unless the policy allows none", async () => {
+  const snapshot = configSnapshot([replayProvider()]);
+  const at = await menus(snapshot);
+  await at.openPicker();
+  expect(button(/^Add provider$/)).toBeDefined();
+  Object.assign(snapshot.config, {
+    managedPolicy: {
+      organization: "Example Corp",
+      lockedSettings: [],
+      limits: { providers: { allowedDrivers: [] } },
+    },
+  });
+  await at.server.sendConfig(snapshot);
+  flush();
+  expect(button(/^Add provider$/)).toBeUndefined();
 });
 
 it("offers setup in place of the model when no provider can be used", async () => {

@@ -25,7 +25,7 @@ import { GENERIC_MIME_TYPES, imageMimeType, isSvgAttachment } from "@t3tools/sha
 import { isWorkspaceImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import { videoMimeType } from "@t3tools/shared/video";
 
-import type { IQuestionPlace } from "./questions";
+import type { IFilePlace } from "./questions";
 
 export type IAttachmentKind = "image" | "file";
 
@@ -33,8 +33,8 @@ export interface IAdmittedFile {
   Kind: IAttachmentKind;
   File: File;
   PastedText: boolean;
-  /** The question whose answer takes the file; the message does without one. */
-  Question?: IQuestionPlace;
+  /** What takes the file; the message being written does without one. */
+  Place?: IFilePlace;
 }
 
 const HEIC_MIME_TYPE = /^image\/hei(?:c|f)$/i;

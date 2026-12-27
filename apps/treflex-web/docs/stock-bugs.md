@@ -153,3 +153,10 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** a database in WAL mode keeps recent writes in a `-wal` file beside it until a checkpoint. The preview shows the tables without those rows and doesn't say any are missing; a database that was never checkpointed shows no tables at all.
 - **Status:** reproduced in stock web on 2026-12-28, with one row checkpointed and one only in the `-wal`: the preview showed one row.
 - **Treflex:** shares it, since it imports stock's worker.
+
+## Find: matches keep the light theme's colours in the dark theme
+
+- **Where:** the `@variant dark` block inside the `::highlight(t3-thread-find)` and `::highlight(t3-file-find)` rule in `apps/web/src/index.css`.
+- **What goes wrong:** a nested rule can't add to a highlight pseudo-element, so the dark colours compile to a selector that matches nothing. Every match but the current one is pale yellow on the dark page, in a file and in a thread. The comment above the read-aloud rule in the same file describes the limit.
+- **Status:** reproduced in stock web on 2026-12-28 with a file's find: with the `dark` class set, a match computes to `oklch(0.915 0.11 85)`, the light value. Thread find shares the rule and wasn't tried.
+- **Treflex:** doesn't share it. Its dark rule is spelled out.

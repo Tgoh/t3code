@@ -29,10 +29,10 @@ const THREAD_ANCHOR = `${THREAD_LINK_BASE} cursor-pointer`;
 export const THREAD_LINK_UNAVAILABLE = `${THREAD_LINK_BASE} cursor-default text-inherit`;
 
 // A relative href is a file path an agent named, and following it would leave the app and lose drafts.
-DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+DOMPurify.addHook("afterSanitizeAttributes", (node, _data, config) => {
   if (node.nodeName !== "A") return;
   const href = node.getAttribute("href");
-  if (href === null) return;
+  if (href === null || (href.startsWith("#") && config.SANITIZE_NAMED_PROPS === true)) return;
   if (parseThreadLinkHref(href, appOrigins()) !== null) {
     node.removeAttribute("href");
     node.setAttribute("data-thread-href", href);
@@ -52,10 +52,20 @@ const ALLOWED_URI_REGEXP = new RegExp(
   "i",
 );
 
-export const sanitizeHtml = (html: string): string =>
+const OPTIONS = {
+  ALLOWED_TAGS,
+  ALLOWED_ATTR,
+  ALLOWED_URI_REGEXP,
+  ADD_ATTR: ["target", "rel"],
+};
+
+export const sanitizeHtml = (html: string): string => DOMPurify.sanitize(html, OPTIONS);
+
+/** Keeps links within the file and the ids they name, which get `FRAGMENT_PREFIX`. */
+export const sanitizeFileHtml = (html: string): string =>
   DOMPurify.sanitize(html, {
-    ALLOWED_TAGS,
-    ALLOWED_ATTR,
-    ALLOWED_URI_REGEXP,
-    ADD_ATTR: ["target", "rel"],
+    ...OPTIONS,
+    ALLOWED_TAGS: [...ALLOWED_TAGS, "section"],
+    ALLOWED_ATTR: [...ALLOWED_ATTR, "id"],
+    SANITIZE_NAMED_PROPS: true,
   });

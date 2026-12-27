@@ -1,6 +1,11 @@
 import { providerRuntimeModeLimitMessage } from "@t3tools/client-runtime/contract-labels";
 import { selectableProviderOptionChoices } from "@t3tools/client-runtime/model-traits";
-import { MODEL_PICKER_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts";
+import {
+  AuthProvidersManageScope,
+  type ManagedPolicySummary,
+  MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
+  sessionGrantsScope,
+} from "@t3tools/contracts";
 import { Dynamic } from "@solidjs/web";
 import {
   type Component,
@@ -14,9 +19,11 @@ import {
   untrack,
 } from "solid-js";
 
+import { canAddProviders } from "./addProvider";
 import { hasProviderIcon, ProviderIcon } from "./brand";
 import { formatContextTokens } from "./compaction";
 import { type IChipStage, watchChipStage } from "./composerChipStage";
+import { ComposerSetupDialogs, type IComposerSetup } from "./ComposerSetupDialogs";
 import Environment from "./Environment";
 import { useModeLimits } from "./FolderCatalog";
 import {
@@ -28,6 +35,7 @@ import {
   Lock,
   Minimize2,
   PenLine,
+  Plus,
   ShieldCheck,
   ShieldOff,
   Star,
@@ -147,6 +155,8 @@ const EFFORT_ROW =
   "flex min-h-8 w-full flex-none cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2 text-left text-[14px] text-foreground hover:bg-foreground/9 focus-visible:bg-foreground/9 [&>svg]:size-3.5 [&>svg]:flex-none";
 const PROVIDER_TAB =
   "relative flex aspect-square w-full flex-none cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-foreground enabled:hover:bg-foreground/10 focus-visible:bg-foreground/10 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 aria-pressed:after:absolute aria-pressed:after:top-[calc(50%-10px)] aria-pressed:after:right-0 aria-pressed:after:h-5 aria-pressed:after:w-[3px] aria-pressed:after:rounded-full aria-pressed:after:bg-primary [&_svg]:size-5 [--badge-surface:color-mix(in_oklab,var(--muted)_30%,transparent)] aria-pressed:not-hover:not-focus:[--badge-surface:var(--background)] enabled:hover:[--badge-surface:var(--muted)] enabled:focus:[--badge-surface:var(--muted)]";
+const ADD_PROVIDER =
+  "flex aspect-square w-full cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground outline-none hover:bg-foreground/10 hover:text-foreground focus-visible:bg-foreground/10 focus-visible:text-foreground [&_svg]:size-5";
 const PICKER_GRID =
   "group/picker grid min-h-0 flex-1 grid-cols-[auto_minmax(0,1fr)_11.75rem] grid-rows-[minmax(0,1fr)_auto] [grid-template-areas:'providers_models_effort'_'footer_footer_footer'] data-searching:grid-cols-[minmax(0,1fr)_11.75rem] data-searching:[grid-template-areas:'models_effort'_'footer_footer'] max-sm:grid-cols-[auto_minmax(0,1fr)] max-sm:grid-rows-[minmax(0,1fr)_minmax(0,auto)_auto] max-sm:[grid-template-areas:'providers_models'_'providers_effort'_'footer_footer'] max-sm:data-searching:grid-cols-[minmax(0,1fr)_11.75rem] max-sm:data-searching:[grid-template-areas:'models_effort'_'footer_footer']";
 
@@ -393,13 +403,13 @@ export function ModelPicker(props: {
     return held === null || shown === null ? null : triggerSuffix(shown, held);
   });
   const [trigger, setTrigger] = createSignal<HTMLButtonElement>();
-  const dispatch = useDispatch();
   const chosen = useSelect(chosenModels, session);
   const noProvider = () => environmentState().Replica.Config !== null && providers().length === 0;
-  const offersSetup = () =>
-    pickerProviders(environmentState().Replica.Config, [], null).some(
+  const firstSetup = () =>
+    pickerProviders(environmentState().Replica.Config, [], null).find(
       (provider) => provider.Setup !== null,
     );
+  const [settingUp, setSettingUp] = createSignal<IComposerSetup | null>(null);
   const name = () => {
     const several = chosen();
     return several === null
@@ -417,14 +427,12 @@ export function ModelPicker(props: {
         <button
           type="button"
           class={`model-trigger ${COMPOSER_CONTROL} disabled:cursor-not-allowed disabled:opacity-64`}
-          disabled={!offersSetup()}
-          onClick={() =>
-            void dispatch(openView, environment, { Kind: "settings", Page: "providers" })
-          }
+          disabled={firstSetup() === undefined}
+          onClick={() => setSettingUp({ Kind: "setup", InstanceId: firstSetup()!.InstanceId })}
         >
           <CircleAlert />
           <span class={LABEL}>
-            {offersSetup() ? "Open provider settings" : "No provider available"}
+            {firstSetup() === undefined ? "No provider available" : "Open provider setup"}
           </span>
         </button>
       </Show>
@@ -509,11 +517,20 @@ export function ModelPicker(props: {
             onClose={close}
           >
             <div class="flex h-96 max-h-(--available-height) w-[min(34rem,calc(100vw-16px))] flex-col max-sm:h-128">
-              <PickerContent traits={traits()} target={target()} onClose={close} />
+              <PickerContent
+                traits={traits()}
+                target={target()}
+                onClose={close}
+                onSetup={(setup) => {
+                  close();
+                  setSettingUp(setup);
+                }}
+              />
             </div>
           </PopoverPopup>
         )}
       </Presence>
+      <ComposerSetupDialogs shown={settingUp()} onClose={() => setSettingUp(null)} />
     </>
   );
 }
@@ -637,6 +654,7 @@ function PickerContent(props: {
   traits: ITraits | null;
   target: IPickerTarget;
   onClose: () => void;
+  onSetup: (setup: IComposerSetup) => void;
 }) {
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
@@ -746,6 +764,10 @@ function PickerContent(props: {
       query(),
     ),
   );
+  const addsProviders = () =>
+    config() !== null &&
+    sessionGrantsScope(environmentState().Session, AuthProvidersManageScope) &&
+    canAddProviders(config()!.managedPolicy as ManagedPolicySummary | undefined);
   const openProviderSettings = () => {
     props.onClose();
     void dispatch(openView, environment, { Kind: "settings", Page: "providers" });
@@ -842,7 +864,7 @@ function PickerContent(props: {
       data-tip-delay="0"
     >
       <div
-        class="flex w-11 flex-col gap-1 overflow-y-auto bg-muted/30 p-1 [grid-area:providers] [scrollbar-width:none] group-data-searching/picker:hidden"
+        class="flex min-h-0 w-11 flex-col bg-muted/30 [grid-area:providers] group-data-searching/picker:hidden"
         role="toolbar"
         aria-label="Providers"
         aria-orientation="vertical"
@@ -859,47 +881,65 @@ function PickerContent(props: {
           if (focusStep(railButtons(), step, "wrap") !== undefined) event.preventDefault();
         }}
       >
-        <button
-          type="button"
-          class={`${PROVIDER_TAB} [&_svg]:fill-current`}
-          aria-pressed={tab() === FAVORITES_TAB && query() === "" ? "true" : "false"}
-          aria-label="Favorites"
-          data-tip="Favorites"
-          data-tip-side="right"
-          onClick={() => pickTab(FAVORITES_TAB)}
-        >
-          <Star />
-        </button>
-        <span class="flex-none border-t border-border/70" />
-        <For each={tabs()} keyed={(provider) => provider.InstanceId}>
-          {(provider) => {
-            const blocked = () => blockOf(provider().InstanceId) !== null;
-            return (
-              <button
-                type="button"
-                class={PROVIDER_TAB}
-                aria-pressed={tab() === provider().InstanceId && query() === "" ? "true" : "false"}
-                aria-label={provider().Tip}
-                data-tip={
-                  blocked()
-                    ? `${provider().Name} is unavailable in this thread. Start a new thread to switch providers.`
-                    : provider().Tip
-                }
-                data-tip-side="right"
-                disabled={blocked() || !provider().Opens}
-                onClick={() => pickTab(provider().InstanceId)}
-              >
-                <ProviderGlyph
-                  driver={provider().Driver}
-                  instanceId={provider().InstanceId}
-                  name={provider().Name}
-                  size={20}
-                  surface="var(--badge-surface)"
-                />
-              </button>
-            );
-          }}
-        </For>
+        <div class="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-1 [scrollbar-width:none]">
+          <button
+            type="button"
+            class={`${PROVIDER_TAB} [&_svg]:fill-current`}
+            aria-pressed={tab() === FAVORITES_TAB && query() === "" ? "true" : "false"}
+            aria-label="Favorites"
+            data-tip="Favorites"
+            data-tip-side="right"
+            onClick={() => pickTab(FAVORITES_TAB)}
+          >
+            <Star />
+          </button>
+          <span class="flex-none border-t border-border/70" />
+          <For each={tabs()} keyed={(provider) => provider.InstanceId}>
+            {(provider) => {
+              const blocked = () => blockOf(provider().InstanceId) !== null;
+              return (
+                <button
+                  type="button"
+                  class={PROVIDER_TAB}
+                  aria-pressed={
+                    tab() === provider().InstanceId && query() === "" ? "true" : "false"
+                  }
+                  aria-label={provider().Tip}
+                  data-tip={
+                    blocked()
+                      ? `${provider().Name} is unavailable in this thread. Start a new thread to switch providers.`
+                      : provider().Tip
+                  }
+                  data-tip-side="right"
+                  disabled={blocked() || !provider().Opens}
+                  onClick={() => pickTab(provider().InstanceId)}
+                >
+                  <ProviderGlyph
+                    driver={provider().Driver}
+                    instanceId={provider().InstanceId}
+                    name={provider().Name}
+                    size={20}
+                    surface="var(--badge-surface)"
+                  />
+                </button>
+              );
+            }}
+          </For>
+        </div>
+        <Show when={addsProviders()}>
+          <div class="shrink-0 p-1 pt-0">
+            <button
+              type="button"
+              class={ADD_PROVIDER}
+              aria-label="Add provider"
+              data-tip="Add provider"
+              data-tip-side="right"
+              onClick={() => props.onSetup({ Kind: "add" })}
+            >
+              <Plus aria-hidden="true" />
+            </button>
+          </div>
+        </Show>
       </div>
       <Combobox value={activeKey()} onItemHighlighted={setHighlighted}>
         <div class="flex min-h-0 flex-col border-r border-l border-border/70 bg-muted/40 [grid-area:models] group-data-searching/picker:border-l-0 max-sm:border-r-0">
@@ -1026,8 +1066,13 @@ function PickerContent(props: {
                 {(provider) => (
                   <div class="px-1 py-1.5 text-xs leading-snug">
                     <p class="line-clamp-3 text-muted-foreground">{provider.Setup}</p>
-                    <InlineButton class="mt-1" onClick={openProviderSettings}>
-                      {setups().length > 1 ? `Set up ${provider.Name}` : "Open provider settings"}
+                    <InlineButton
+                      class="mt-1"
+                      onClick={() =>
+                        props.onSetup({ Kind: "setup", InstanceId: provider.InstanceId })
+                      }
+                    >
+                      {setups().length > 1 ? `Set up ${provider.Name}` : "Open provider setup"}
                     </InlineButton>
                   </div>
                 )}

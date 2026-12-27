@@ -942,10 +942,21 @@ export function newestRun(draft: IOpenThread): IWireRun | null {
   return active ?? latest;
 }
 
+// Follows getUserQueuedThreadRuns and the order in deriveThreadQueueWorkflowState in
+// packages/client-runtime/src/state/threadWorkflows.ts.
+/** The queued messages a person can act on, in the order they'll be sent. */
 export function* queuedRunIds(draft: IOpenThread): SelectorGenerator<string[]> {
   return Object.values(draft.Runs)
-    .filter((run) => run.status === "queued")
-    .sort((left, right) => left.ordinal - right.ordinal)
+    .filter((run) => {
+      if (run.status !== "queued") return false;
+      const message = draft.Messages[run.userMessageId];
+      return message?.delegatedCompletion === undefined && message?.notification === undefined;
+    })
+    .sort(
+      (left, right) =>
+        (left.queuePosition ?? left.ordinal) - (right.queuePosition ?? right.ordinal) ||
+        left.ordinal - right.ordinal,
+    )
     .map((run) => run.id);
 }
 

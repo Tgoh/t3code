@@ -74,6 +74,7 @@ export function featureTree(
         QuestionAnswers: {},
         QuestionIndex: {},
         QuestionFiles: [],
+        QueuedFiles: [],
         Workspace: null,
         ...fields.Session,
       },

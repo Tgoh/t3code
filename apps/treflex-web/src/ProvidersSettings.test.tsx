@@ -429,7 +429,7 @@ describe("adding and removing provider instances", () => {
     await app.press(app.button("Add provider"));
     await vi.waitFor(() => {
       flush();
-      expect(app.button("Next")).toBeDefined();
+      expect(app.button("Show more")).toBeDefined();
     });
     await app.press(app.button("Show more"));
     const dialog = () => document.querySelector("dialog");
@@ -501,7 +501,7 @@ describe("adding and removing provider instances", () => {
   it("stays open with the reason when the server refuses, and adds on a second try", async () => {
     let refusal: string | null = "Not today.";
     const app = await adding({ commands: { saveProviderInstance: () => refusal } });
-    await app.press(app.button("Next"));
+    await app.press(app.button("Configure manually"));
     await app.press(app.button("Next"));
     await app.press(app.button("Add instance"));
     expect(app.alert()).toContain("Not today.");
@@ -530,7 +530,10 @@ describe("adding and removing provider instances", () => {
     expect(prepared).toEqual(["made-up-agent", "made-up-agent"]);
     expect(app.dialog()?.textContent).toContain("v1.2.0");
     expect(app.field("Label").value).toBe("Made-up Agent");
-    await app.press(app.button("Add instance"));
+    await app.press(app.button("Continue to sign-in"));
+    expect(app.dialog()?.textContent).toContain("Discovering sign-in methods…");
+    await app.press(app.button("Skip for now"));
+    expect(app.dialog()).toBeNull();
     expect(app.sent).toEqual([
       {
         driver: "acpRegistry",
@@ -579,6 +582,32 @@ describe("adding and removing provider instances", () => {
     expect(uninstalled).toHaveLength(1);
     await app.echo();
     expect(app.labelled("Reset Claude to defaults")).toBeNull();
+  });
+
+  it("moves focus to the selected provider when a delete or reset takes its button away", async () => {
+    const app = await opened({
+      instances: {
+        claudeAgent: { driver: "claudeAgent", displayName: "Work" },
+        claude_second: { driver: "claudeAgent", displayName: "Second" },
+      },
+    });
+    const remove = async (button: string, confirm: string) => {
+      app.labelled(button).focus();
+      await app.press(app.labelled(button));
+      await app.press(app.button(confirm));
+      expect(document.activeElement).toBe(app.labelled(button));
+      await app.echo();
+      expect(app.labelled(button)).toBeNull();
+      return document.activeElement;
+    };
+    await app.press(app.labelled("Select Second"));
+    const next = await remove("Delete instance claude_second", "Remove provider");
+    expect(next?.getAttribute("aria-label")).toMatch(/^Select /);
+    expect(next?.getAttribute("aria-pressed")).toBe("true");
+    await app.press(app.labelled("Select Work"));
+    expect(await remove("Reset Work to defaults", "Reset provider")).toBe(
+      app.labelled("Select Claude"),
+    );
   });
 
   it("offers no adding to a session that can't manage providers, or where no driver is allowed", async () => {

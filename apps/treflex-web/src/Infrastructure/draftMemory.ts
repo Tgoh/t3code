@@ -2,7 +2,7 @@ import { defineEffect, type Effect, implementation } from "treflex";
 
 import type { IAttachmentKind } from "../attachmentIntake";
 import type { IDraftWorkspace } from "../draftWorkspace";
-import type { IQuestionDraft, IQuestionPlace } from "../questions";
+import type { IFilePlace, IQuestionDraft } from "../questions";
 import type { IWireModelSelection, IWireRuntimeMode } from "./commandEffects";
 
 export interface IStoredDraft {
@@ -47,6 +47,8 @@ export interface IHeldSend extends ITurnIds {
 export interface IQueuedEdit {
   Text: string;
   Original: string;
+  /** Ids of the attachments the edit takes off the message. */
+  Removed?: string[];
 }
 
 /** An image keeps its bytes, as stock's draft store does; a file keeps only its finished upload. */
@@ -59,8 +61,8 @@ export interface IStoredAttachment {
   PastedText: boolean;
   DataUrl?: string;
   AttachmentId?: string;
-  /** Set when it's attached to a question's answer rather than the message. */
-  Question?: IQuestionPlace;
+  /** Set when it isn't attached to the message being written. */
+  Place?: IFilePlace;
 }
 
 interface IStoredDraftEffect extends Effect {

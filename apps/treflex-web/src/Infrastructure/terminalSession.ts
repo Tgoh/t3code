@@ -84,7 +84,7 @@ function nextChunk(input: string): string {
 }
 
 // The tokens are var() chains, which getPropertyValue returns unresolved and xterm can't parse.
-function terminalTheme(scheme: IColorScheme) {
+export function terminalTheme(scheme: IColorScheme) {
   const probe = document.createElement("div");
   document.body.append(probe);
   const read = (token: string) => {
