@@ -72,6 +72,7 @@ import ThreadSession, {
   projectName as projectNameSelector,
   type IThreadSession,
 } from "./ThreadSession";
+import { ThreadBanners } from "./ThreadBanners";
 import { CHAT_STAGE, ThreadView } from "./ThreadView";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/Empty";
 import { BREADCRUMB, CRUMB_MUTED, CRUMB_SEPARATOR, CRUMB_TITLE, PageHeader } from "./ui/PageHeader";
@@ -155,6 +156,7 @@ const NewThreadViewBody = () => {
         </Show>
       </PageHeader>
       <div class={[CHAT_STAGE, details.stageClass()]} style={details.stageStyle()} ref={stage}>
+        <ThreadBanners />
         <StageDetails
           stage={details}
           branch={sessionState().Workspace?.Branch ?? null}

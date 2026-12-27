@@ -457,15 +457,29 @@ export const saveServerSettings = action(function* saveServerSettings(
   return !failure;
 });
 
+/**
+ * Saves a patch, which can hold a secret, and answers why the server refused it, or null. For a
+ * dialog, which would cover the toast.
+ */
+export const trySettings = action(
+  function* trySettings(
+    draft: IEnvironment,
+    patch: IWireSettingsPatch,
+  ): OpenGenerator<string | null> {
+    return yield* open(
+      saveSecretSettingsEffect({ EnvironmentId: draft.EnvironmentId, Patch: patch }),
+    );
+  },
+  { redactArgs: true },
+);
+
 /** `saveServerSettings` for a patch that holds a secret. */
 export const saveSecretSettings = action(
   function* saveSecretSettings(
     draft: IEnvironment,
     patch: IWireSettingsPatch,
   ): OpenGenerator<boolean> {
-    const refusal = yield* open(
-      saveSecretSettingsEffect({ EnvironmentId: draft.EnvironmentId, Patch: patch }),
-    );
+    const refusal = yield* trySettings(draft, patch);
     if (refusal !== null) yield* toastFailure("Setting not saved", serverFailure(refusal));
     return refusal === null;
   },
@@ -618,11 +632,14 @@ export const acceptAgentSignIn = action(function* acceptAgentSignIn(
   }
 });
 
-/** Checks every provider again, and says whether the server did. */
+/** Checks one provider again, or every one, and says whether the server did. */
 export const checkProviders = action(
-  function* checkProviders(draft: IEnvironment): OpenGenerator<boolean> {
+  function* checkProviders(
+    draft: IEnvironment,
+    instanceId: string | null = null,
+  ): OpenGenerator<boolean> {
     const [failure] = yield* attempt(
-      open(checkProvidersEffect({ EnvironmentId: draft.EnvironmentId })),
+      open(checkProvidersEffect({ EnvironmentId: draft.EnvironmentId, InstanceId: instanceId })),
       ServerError,
     );
     if (failure) yield* toastFailure("Could not refresh providers", failure);

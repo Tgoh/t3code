@@ -60,11 +60,10 @@ import { type ISurfaceKind, surfaceActions } from "./surfaces";
 import { closeTerminal, openTerminal, toggleTerminal } from "./Terminal";
 import { TerminalPanel } from "./TerminalPanel";
 import { createDetailsStage, StageDetails } from "./detailsStage";
-import { ThreadErrorBanner } from "./ThreadErrorBanner";
+import { CONTENT_COLUMN, ThreadBanners } from "./ThreadBanners";
 import ThreadSession, {
   type IThreadSession,
   closeSurfaces,
-  dismissThreadError,
   effectiveModel,
   effectiveModelDriver,
   effectiveModelName,
@@ -77,7 +76,6 @@ import ThreadSession, {
   resizeRightPanel,
   restoreSize,
   searchRoot,
-  threadError,
   toggleRightPanel,
 } from "./ThreadSession";
 import { type IResponseSegments, segmentResponses, startsResponse } from "./timelineLayout";
@@ -116,9 +114,6 @@ const PAGE_ALIGNMENT_OFFSET_PX = 36;
 /** `chat-stage` and `with-details` have no rule: the timeline and the composer lane key on them. */
 export const CHAT_STAGE =
   "chat-stage relative flex min-h-0 flex-1 flex-col [--turn-status-height:24px] data-checklist:[--checklist-row-height:22px] data-checklist:[--turn-status-height:calc(var(--checklist-rows)*var(--checklist-row-height)+8px)]";
-
-const CONTENT_COLUMN =
-  "mx-auto w-full max-w-(--chat-content-max-width) min-w-0 in-[.chat-stage.with-details]:max-w-[min(var(--chat-content-max-width),var(--details-lane,100%))] in-[.chat-stage.with-details]:translate-x-(--details-shift)";
 
 // The scroller's only flex child: `mb-auto` puts a short thread at the top of the column-reverse
 // scroller, and the bottom padding keeps the end clear of the composer lane.
@@ -312,7 +307,6 @@ const ThreadConversationBody = (
   const session = useProvider(ThreadSession);
   const dispatch = useDispatch();
   const sessionState = useEntity(session);
-  const sessionThreadError = useSelect(threadError, session);
   const stream = useResource(() => threadState(), "Thread/Stream");
   const retrying = () => {
     const status = stream.status();
@@ -798,18 +792,7 @@ const ThreadConversationBody = (
         ref={stage}
         style={{ "--checklist-rows": statusRows(), ...props.stageStyle }}
       >
-        <Show when={sessionThreadError()}>
-          {(error) => (
-            <div
-              class={`pointer-events-none absolute inset-x-0 top-0 z-30 flex flex-col ${CONTENT_COLUMN}`}
-            >
-              <ThreadErrorBanner
-                error={error()}
-                onDismiss={() => dispatch(dismissThreadError, session, error())}
-              />
-            </div>
-          )}
-        </Show>
+        <ThreadBanners />
         {props.children}
         <div
           class="flex min-h-0 flex-1 flex-col-reverse [overflow-anchor:none] [scrollbar-gutter:stable_both-edges] overflow-x-hidden overflow-y-auto px-[calc(var(--gutter)-var(--app-scrollbar-width))] [mask-image:linear-gradient(to_bottom,transparent_0,black_1.5rem)] focus-visible:outline-none"
