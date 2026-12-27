@@ -273,7 +273,7 @@ const UsageViewBody = () => {
           </Button>
         </div>
       </PageHeader>
-      <ScrollArea class="min-h-0 min-w-0 flex-1">
+      <ScrollArea class="min-h-0 min-w-0 flex-1" overlayScrollbars>
         <div class="mx-auto flex max-w-6xl flex-col gap-8 px-6 pt-6 pb-12">
           <Show
             when={environmentUsageAccessRequests().length === 0}

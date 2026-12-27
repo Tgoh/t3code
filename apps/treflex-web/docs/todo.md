@@ -7,7 +7,7 @@ Everything in the pipeline for the treflex client, in the order to do it. Within
 Nothing hand-rolled that stock already has. Before parity and the missing features, so new work uses the shared components.
 
 - **Shared components, the gaps left.** Stock's tokens and `components/ui` are ported (see the README's "Components copied from stock"). What remains:
-  - Stock's overlay scrollbars, which need JavaScript scrollbars; treflex keeps native ones.
+  - Stock's overlay scrollbars (`ScrollArea`'s `overlayScrollbars`) where the code belongs to other work: the composer's banners, the thread details card, the subagents panel, the Git actions dialog's file list, the pull request checks popover, project content search, and rendered Markdown in the file preview (`FilePreviewPanel.tsx`). Stock's virtualized lists keep native scrollbars, and its right panel tabs and file breadcrumbs hide theirs.
   - Press-and-drag to pick a menu item, and Select's popup growing as it scrolls in aligned mode.
   - `MiddleTruncate`, for branch and path names.
   - The timeline sender label, which stock replaces with an "Open thread" button in the message actions, and the sidebar's "Show more", which stock draws as a full row with a chevron.
