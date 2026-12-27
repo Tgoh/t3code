@@ -29,6 +29,16 @@ import { downloadUrl, useFileDownload } from "./fileDownload";
 import { dropFileDraft, editFile, fileDraftKey, type IFileRef, saveOverDisk } from "./FileDrafts";
 import { type createFileFocus, OfferFocus } from "./fileFocus";
 import { FileHeader, SUBHEADER, SurfaceAction } from "./FileHeader";
+import type { IFileNotes } from "./FileCodeView";
+import {
+  beginNote,
+  dropNote,
+  finishNote,
+  moveNotes,
+  quoteLines,
+  shownNotes,
+  writeNote,
+} from "./FileNotes";
 import type { IFilePanel, IFileRead, IFileSource } from "./FilePanel";
 import {
   attachmentNeedsText,
@@ -58,7 +68,14 @@ import {
   workspaceCopyable,
   workspaceMediaKind,
 } from "./filePreview";
-import { NOTICE, SourceView, SurfaceFailure, SurfaceLoading, useSignedMedia } from "./fileSurface";
+import {
+  type IQuoteLines,
+  NOTICE,
+  SourceView,
+  SurfaceFailure,
+  SurfaceLoading,
+  useSignedMedia,
+} from "./fileSurface";
 import {
   Check,
   ChevronRight,
@@ -92,7 +109,7 @@ import { cleanupRef } from "./ui/cleanupRef";
 import { ScrollArea } from "./ui/ScrollArea";
 import { toastManager } from "./ui/toastStore";
 import { fileSurfaceId } from "./RightPanel";
-import { keepFile, reloadFile, settleFileReveal } from "./ThreadSession";
+import { keepFile, reloadFile, removeContextRecord, settleFileReveal } from "./ThreadSession";
 import { setPreferences } from "./Preferences";
 import { wordWrap } from "./Settings";
 
@@ -800,6 +817,7 @@ function WorkspaceFile(props: {
   const environmentState = useEntity(environment);
   const environmentWordWrap = useSelect(wordWrap, environment);
   const session = useProvider(ThreadSession);
+  const sessionState = useEntity(session);
   const thread = useProvider(OpenThread);
   const threadState = useEntity(thread);
   const downloadFile = useFileDownload();
@@ -905,6 +923,19 @@ function WorkspaceFile(props: {
     Cwd: props.source.Cwd,
     BaseDir: markdownBaseDir(path(), props.source.Cwd),
   });
+  const tab = untrack(() => fileSurfaceId(props.source));
+  const shown = createMemo(() => shownNotes(sessionState(), props.panel));
+  const notes = (): IFileNotes => ({
+    Shown: shown(),
+    Begin: (note) => void dispatch(beginNote, session, tab, note),
+    Write: (text) => void dispatch(writeNote, session, tab, text),
+    Cancel: () => void dispatch(dropNote, session, tab),
+    Finish: (text, contents) => void dispatch(finishNote, session, tab, text, contents),
+    Delete: (id) => void dispatch(removeContextRecord, session, id),
+    Move: (moves, contents) => dispatch(moveNotes, session, tab, moves, contents),
+  });
+  const quote: IQuoteLines = (lines, contents) =>
+    void dispatch(quoteLines, session, path(), lines, contents);
   const source = (onEdit?: (contents: string, base: string) => Promise<void>) => (
     <SourceView
       name={path()}
@@ -916,6 +947,8 @@ function WorkspaceFile(props: {
       onRevealed={setRevealedId}
       positionKey={positionKey()}
       onEdit={onEdit}
+      notes={onEdit && notes()}
+      onQuote={quote}
     />
   );
   return (
@@ -1134,6 +1167,7 @@ function WorkspaceFile(props: {
                   revealedId={revealedId()}
                   onRevealed={setRevealedId}
                   positionKey={positionKey()}
+                  onQuote={quote}
                 />
               </Loading>
             )}

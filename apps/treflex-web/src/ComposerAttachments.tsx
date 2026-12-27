@@ -10,7 +10,7 @@ import {
   useResource,
   useSelect,
 } from "treflex-solid";
-import { For, onSettled, Show, untrack } from "solid-js";
+import { createSignal, For, onSettled, Show, untrack } from "solid-js";
 
 import {
   admitFiles,
@@ -24,8 +24,10 @@ import {
   splitTransferredFiles,
 } from "./attachmentIntake";
 import { ATTACH_TO_COMPOSER_EVENT, type IAttachToComposer } from "./composerFocus";
+import { useAttachmentPreview } from "./ContextChip";
 import Environment from "./Environment";
 import { File as FileIcon, RefreshCw, X } from "./icons";
+import { ImageDialog } from "./ImageDialog";
 import type { IWireAttachment } from "./Infrastructure/commandEffects";
 import type { IComposerFilesView, IFileStatus, IPickedFile } from "./Infrastructure/composerFiles";
 import { EMPTY_MEDIA_URL, type IMediaUrl, loadMediaUrl, mediaFailed } from "./markdownImage";
@@ -41,6 +43,7 @@ import ThreadSession, {
   retryAttachment,
 } from "./ThreadSession";
 import { Button } from "./ui/Button";
+import { Presence } from "./ui/Presence";
 import { toastManager } from "./ui/toastStore";
 import { VoicePlayer } from "./VoicePlayer";
 
@@ -65,8 +68,14 @@ export function useAttachmentIntake(queuedRunId?: string) {
   /** Where files go now: null for the message, and a null `Place` for a question that takes none. */
   const target = (): { Place: IFilePlace | null } | null =>
     queuedRunId === undefined ? sessionQuestionTarget() : { Place: { QueuedRunId: queuedRunId } };
-  const preparing = (place: IFilePlace | null | undefined) =>
-    (files.value()?.Preparing ?? []).filter((image) => samePlace(image.Place, place));
+  /** An image is listed as preparing for a moment after the draft has it, so those are left out. */
+  const preparing = (place: IFilePlace | null | undefined) => {
+    const { Attachments, QuestionFiles, QueuedFiles } = sessionState();
+    const landed = [...Attachments, ...QuestionFiles, ...QueuedFiles];
+    return (files.value()?.Preparing ?? []).filter(
+      ({ Id, Place }) => samePlace(Place, place) && !landed.some((file) => file.Id === Id),
+    );
+  };
   /** The names of what counts against the limit where files go now: a question's whole request. */
   const attachedNames = (): string[] => {
     const place = target()?.Place;
@@ -340,6 +349,29 @@ function SentImageTile(props: { file: IWireAttachment }) {
   );
 }
 
+/** An image waiting in the message box, which opens once it's ready. */
+function HeldImageTile(props: { url: string | null; name: string; ready: boolean }) {
+  const [expanded, setExpanded] = createSignal(false);
+  const [failedUrl, setFailedUrl] = createSignal<string | null>(null);
+  const url = () => (props.url === failedUrl() ? null : props.url);
+  return (
+    <>
+      <button
+        type="button"
+        class="block size-full border-0 bg-transparent p-0 not-disabled:cursor-zoom-in"
+        aria-label={`Preview ${props.name}`}
+        disabled={!props.ready || url() === null}
+        onClick={() => setExpanded(true)}
+      >
+        <ImageTile url={url()} name={props.name} onError={() => setFailedUrl(props.url)} />
+      </button>
+      <Presence when={expanded() && url()}>
+        {(src) => <ImageDialog src={src()} alt={props.name} onClose={() => setExpanded(false)} />}
+      </Presence>
+    </>
+  );
+}
+
 function RemoveImage(props: { name: string; disabled: boolean; onRemove: () => void }) {
   return (
     <span class="absolute right-1 top-1 flex">
@@ -372,11 +404,28 @@ function RemoveFile(props: { name: string; disabled: boolean; onRemove: () => vo
   );
 }
 
-function FileLabel(props: { name: string; sizeBytes: number; pastedText: boolean }) {
+function FileLabel(props: {
+  name: string;
+  sizeBytes: number;
+  pastedText: boolean;
+  onOpen?: (() => void) | undefined;
+}) {
+  const label = () => (props.pastedText ? "Pasted text" : props.name);
   return (
     <>
       <FileIcon />
-      <span class="min-w-0 flex-1 truncate">{props.pastedText ? "Pasted text" : props.name}</span>
+      <Show when={props.onOpen} fallback={<span class="min-w-0 flex-1 truncate">{label()}</span>}>
+        {(open) => (
+          <button
+            type="button"
+            class="min-w-0 flex-1 cursor-pointer truncate rounded-sm border-0 bg-transparent p-0 text-left hover:underline focus-visible:outline-2"
+            aria-label={`Preview ${label()}`}
+            onClick={() => open()()}
+          >
+            {label()}
+          </button>
+        )}
+      </Show>
       <span class="flex-none text-[12px] text-secondary-label">
         {attachmentDetail(props.name, props.sizeBytes, props.pastedText)}
       </span>
@@ -414,13 +463,27 @@ export function AttachmentStrip(props: {
   const sentFiles = () => (props.sent ?? []).filter((file) => file.type !== "image");
   const images = () => props.files.filter((file) => file.Kind === "image");
   const files = () => props.files.filter((file) => file.Kind === "file");
+  /** One list, so an image keeps its tile when it turns from preparing to ready. */
+  const heldImages = () => {
+    const ready = images().map(({ Id, Name }) => ({ Id, Name, Ready: true }));
+    const waiting = props.preparing.filter(({ Id }) => !ready.some((image) => image.Id === Id));
+    return [...ready, ...waiting.map(({ Id, Name }) => ({ Id, Name, Ready: false }))];
+  };
+  const openPreview = useAttachmentPreview();
+  /** Opens a file the server has; one still on its way has nothing to show yet. */
+  const opens = (file: IPickedFile) => {
+    const id = held.value()?.Uploaded[file.Id];
+    if (id === undefined) return undefined;
+    const { Name: name, MimeType: mimeType, SizeBytes: sizeBytes } = file;
+    return () => openPreview({ type: "file", id, name, mimeType, sizeBytes } as IWireAttachment);
+  };
   const remove = (id: string) => dispatch(removeAttachment, session, id);
   const retry = (id: string) => dispatch(retryAttachment, session, id);
   const playable = (file: IPickedFile) => {
     const view = held.value();
     return (
       status(file.Id)?.Phase !== "failed" &&
-      (view?.Previews[file.Id] ?? view?.Recordings[file.Id]) !== undefined
+      (view?.Previews[file.Id] ?? view?.Uploaded[file.Id]) !== undefined
     );
   };
   return (
@@ -443,34 +506,33 @@ export function AttachmentStrip(props: {
               </li>
             )}
           </For>
-          <For each={images()}>
-            {(file) => (
-              <li class={TILE}>
-                <ImageTile url={held.value()?.Previews[file.Id] ?? null} name={file.Name} />
-                <UploadStatus
-                  status={status(file.Id)}
-                  name={file.Name}
-                  tile
-                  onRetry={() => retry(file.Id)}
-                />
-                <RemoveImage
-                  name={file.Name}
-                  disabled={disabled()}
-                  onRemove={() => remove(file.Id)}
-                />
-              </li>
-            )}
-          </For>
-          <For each={props.preparing}>
+          <For each={heldImages()} keyed={(image) => image.Id}>
             {(image) => (
-              <li class={`${TILE} bg-muted outline -outline-offset-1 outline-(--media-ring)`}>
-                <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-background/85 px-1 text-center text-3xs text-foreground">
-                  Preparing
-                </span>
+              <li class={TILE}>
+                <HeldImageTile
+                  url={held.value()?.Previews[image().Id] ?? null}
+                  name={image().Name}
+                  ready={image().Ready}
+                />
+                <Show
+                  when={image().Ready}
+                  fallback={
+                    <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-background/85 px-1 text-center text-3xs text-foreground">
+                      Preparing
+                    </span>
+                  }
+                >
+                  <UploadStatus
+                    status={status(image().Id)}
+                    name={image().Name}
+                    tile
+                    onRetry={() => retry(image().Id)}
+                  />
+                </Show>
                 <RemoveImage
-                  name={image.Name}
+                  name={image().Name}
                   disabled={disabled()}
-                  onRemove={() => remove(image.Id)}
+                  onRemove={() => remove(image().Id)}
                 />
               </li>
             )}
@@ -510,6 +572,7 @@ export function AttachmentStrip(props: {
                       mimeType={file().mimeType}
                       attachmentId={file().id}
                       environmentId={sessionState().EnvironmentId}
+                      onOpen={() => openPreview(file())}
                       disabled={disabled()}
                       onRemove={() => props.onRemoveSent?.(file().id)}
                     />
@@ -529,6 +592,7 @@ export function AttachmentStrip(props: {
                         name={shownName(file.Name, recordingSeconds(file))}
                         sizeBytes={file.SizeBytes}
                         pastedText={file.PastedText}
+                        onOpen={opens(file)}
                       />
                       <UploadStatus
                         status={status(file.Id)}
@@ -549,8 +613,9 @@ export function AttachmentStrip(props: {
                       seconds={seconds()}
                       mimeType={file.MimeType}
                       heldUrl={held.value()?.Previews[file.Id]}
-                      attachmentId={held.value()?.Recordings[file.Id]}
+                      attachmentId={held.value()?.Uploaded[file.Id]}
                       environmentId={sessionState().EnvironmentId}
+                      onOpen={opens(file)}
                       disabled={disabled()}
                       onRemove={() => remove(file.Id)}
                     />

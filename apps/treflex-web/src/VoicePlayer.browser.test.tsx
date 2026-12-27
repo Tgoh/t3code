@@ -184,10 +184,35 @@ describe("a sent recording", () => {
   });
 });
 
-it("another sound file stays a card", async () => {
-  const at = await mount({
-    attachments: [{ ...recording("song"), name: "song.mp3", mimeType: "audio/mpeg" }],
+describe("another sound file", () => {
+  const song = { ...recording("song"), name: "song.wav" };
+
+  it("plays in place, and its name opens it in the panel", async () => {
+    const at = await mount({ attachments: [song] });
+    expect(at.host.querySelector("[data-voice-player]")).toBeNull();
+    const chip = at.host.querySelector("[data-audio-chip]")!;
+    await vi.waitFor(() => expect(chip.textContent).toContain("0:20"));
+    await button("Play song.wav").click();
+    await expect.element(button("Pause song.wav")).toBeVisible();
+    await button("Preview song.wav").click();
+    await expect.element(button("Play song.wav")).toBeVisible();
+    await vi.waitFor(() =>
+      expect(at.server.session().Panels.Right.FrontId).toBe("attachment:song"),
+    );
   });
-  expect(at.host.querySelector("[data-voice-player]")).toBeNull();
-  expect(at.host.textContent).toContain("song.mp3");
+
+  it("sits inside the bubble of the words it was sent with", async () => {
+    const at = await mount({ text: "listen to this", attachments: [song] });
+    const bubble = at.host.querySelector(".bg-message")!;
+    expect(bubble.textContent).toContain("listen to this");
+    expect(bubble.querySelector("[data-audio-chip]")).not.toBeNull();
+  });
+
+  it("says so when it can't be loaded, and still opens", async () => {
+    const at = await mount({ attachments: [song] }, () => "/no-such-song.wav");
+    await button("Audio unavailable. Open song.wav").click();
+    await vi.waitFor(() =>
+      expect(at.server.session().Panels.Right.FrontId).toBe("attachment:song"),
+    );
+  });
 });

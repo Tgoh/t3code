@@ -53,9 +53,12 @@ import {
   type IComposerCommands,
   type INavigation,
   type IPaletteView,
+  type ISettingPlace,
   NavigationContext,
+  OPEN_SETTING_EVENT,
   OPEN_THREAD_EVENT,
   RENAME_THREAD_EVENT,
+  scrollToSetting,
   SEARCH_SELECTOR,
 } from "./navigation";
 import { createOverlayStack, OverlayContext } from "./overlays";
@@ -446,7 +449,14 @@ const EnvironmentViewBody = () => {
     if (event.target instanceof Node) overlays.press(event.target);
   };
   const onOpenThread = (event: Event) => goToThread((event as CustomEvent<string>).detail);
+  const onOpenSetting = (event: Event) => {
+    const { Page, SettingId } = (event as CustomEvent<ISettingPlace>).detail;
+    void dispatch(openView, environment, { Kind: "settings", Page }).then(() =>
+      scrollToSetting(SettingId),
+    );
+  };
   window.addEventListener(OPEN_THREAD_EVENT, onOpenThread);
+  window.addEventListener(OPEN_SETTING_EVENT, onOpenSetting);
   window.addEventListener(FOCUS_OPEN_COMPOSER_EVENT, focusComposer);
   window.addEventListener("keydown", keys.onKeyDown);
   window.addEventListener("keydown", undoKeys.onKeyDown, true);
@@ -469,6 +479,7 @@ const EnvironmentViewBody = () => {
     window.removeEventListener("beforeunload", onBeforeUnload);
     document.removeEventListener("visibilitychange", onVisibilityChange);
     window.removeEventListener(OPEN_THREAD_EVENT, onOpenThread);
+    window.removeEventListener(OPEN_SETTING_EVENT, onOpenSetting);
     window.removeEventListener(FOCUS_OPEN_COMPOSER_EVENT, focusComposer);
     window.removeEventListener("keydown", keys.onKeyDown);
     window.removeEventListener("keydown", undoKeys.onKeyDown, true);

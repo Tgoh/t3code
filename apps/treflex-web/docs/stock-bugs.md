@@ -182,6 +182,27 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** reproduced in stock web on 2026-12-28, with one row checkpointed and one only in the `-wal`: the preview showed one row.
 - **Treflex:** shares it, since it imports stock's worker.
 
+## Files: a half-written comment is lost when the tab or thread changes
+
+- **Where:** `localDraftText` of `DiffCommentAnnotation` in `apps/web/src/components/diffs/DiffCommentAnnotation.tsx`, which holds the text in the card, and `EditableFileSurface` in `apps/web/src/components/files/FilePreviewPanel.tsx`, which holds the card.
+- **What goes wrong:** opening another file's tab, or another thread, throws away a comment being written on a file's lines, without a word. Scrolling its lines away keeps it.
+- **Status:** reproduced in stock web on 2026-12-28, for a tab and for a thread.
+- **Treflex:** doesn't share it. The text is kept with the file's tab.
+
+## Files: a comment stays on its line number when the file changes on disk
+
+- **Where:** `EditableFileSurface` in `apps/web/src/components/files/FilePreviewPanel.tsx`. The editor moves its comments with the person's own edits, but a reload only replaces the text.
+- **What goes wrong:** when an agent adds or removes lines above it, a comment being written ends up under different code, and those lines are what it sends. One already in the message keeps the lines it was made on.
+- **Status:** reproduced in stock web and in treflex on 2026-12-28, with a line added above a half-written comment.
+- **Treflex:** shares it. A finished comment is also drawn at its old line number after the reload.
+
+## Files: a selection made with quick keys can be dropped
+
+- **Where:** the `selectionchange` listener in Pierre's editor (`@pierre/diffs`, `editor/editor.js`), which takes the browser's own caret as the selection. Pierre moves its selection on Shift and an arrow key, and leaves the browser's caret behind.
+- **What goes wrong:** a `selectionchange` left over from the click or Home key before it can land after the selection is made, and replaces it with a bare caret, so Quote and Comment don't appear.
+- **Status:** reproduced in treflex's browser tests on 2026-12-28, in about 1 run in 100 with keys sent within 20 ms of each other, and every time with the event sent by hand. Not seen with a person typing, and not tried in stock, which uses the same editor.
+- **Treflex:** shares it.
+
 ## Find: matches keep the light theme's colours in the dark theme
 
 - **Where:** the `@variant dark` block inside the `::highlight(t3-thread-find)` and `::highlight(t3-file-find)` rule in `apps/web/src/index.css`.

@@ -2,6 +2,7 @@ import {
   CodeView,
   type CodeViewFileItem,
   type CodeViewOptions,
+  type LineAnnotation,
   uniformLineEndings,
 } from "@pierre/diffs";
 import { Editor, type EditorChangeEvent, type EditorType } from "@pierre/diffs/edit";
@@ -12,6 +13,7 @@ import {
   createSignal,
   flush,
   onCleanup,
+  Show,
   untrack,
   useContext,
 } from "solid-js";
@@ -21,8 +23,14 @@ import { DIFF_SURFACE_THEME_UNSAFE_CSS, fnv1a32 } from "./diffRendering";
 import { acquireDiffWorkers, followScheme } from "./diffWorkers";
 import { installFileEditorDismissal } from "./fileEditorDismissal";
 import { OfferFocus } from "./fileFocus";
+import { type INoteMove, type IShownNote, newNoteId } from "./FileNotes";
 import { clampFileLine, createPositionMemory, isSelectAllKey } from "./filePreview";
+import { editorSelection, type ILineRange, lineCountOf, readerSelection } from "./fileSelection";
+import { LineNote, LineNoteDraft } from "./LineNote";
+import { createNoteSlots } from "./lineNoteSlots";
 import { type IReadingPosition, noteLongLines, readingPosition } from "./previewDom";
+import { inSelectionToolbar, SelectionToolbar } from "./SelectionToolbar";
+import { SourceSelection } from "./sourceSelection";
 import { toastManager } from "./ui/toastStore";
 
 // Follows apps/web/src/components/files/ReadOnlySourcePreview.tsx, updateFileLinkReveal in
@@ -90,6 +98,35 @@ function markRevealedLine(node: HTMLElement, line: number | null): void {
 
 const scrollPositions = createPositionMemory<IReadingPosition>();
 
+/** What Pierre holds for a note, whose lines and text are read from `IFileNotes.Shown`. */
+interface INoteMark {
+  Id: string;
+}
+
+export interface IFileNotes {
+  Shown: readonly IShownNote[];
+  Begin: (note: ILineRange & { Id: string }) => void;
+  Write: (text: string) => void;
+  Cancel: () => void;
+  /** Puts the note in the message, with its lines from `contents`. An empty one is a quote. */
+  Finish: (text: string, contents: string) => void;
+  Delete: (id: string) => void;
+  /** Told where an edit left each note; resolves once `Shown` could follow. */
+  Move: (moves: INoteMove[], contents: string) => Promise<unknown>;
+}
+
+const rangeLabel = ({ Start, End }: ILineRange) =>
+  Start === End ? `L${Start}` : `L${Start} to L${End}`;
+
+const inField = (event: Event) =>
+  event
+    .composedPath()
+    .some(
+      (node) =>
+        node instanceof HTMLElement &&
+        (node.matches("input, textarea, [data-search-panel]") || node.isContentEditable),
+    );
+
 export default function FileCodeView(props: {
   name: string;
   text: string;
@@ -107,6 +144,10 @@ export default function FileCodeView(props: {
    * was made in, it resolves once `text` could follow.
    */
   onEdit?: ((text: string, base: string) => Promise<unknown>) | undefined;
+  /** The comments on an editable file's lines. */
+  notes?: IFileNotes | undefined;
+  /** Puts lines of `contents` in the message. */
+  onQuote?: ((lines: ILineRange, contents: string) => void) | undefined;
   /**
    * For a file past the first megabyte: whether `text` is all of it yet, and whether it's short
    * enough to highlight.
@@ -129,10 +170,39 @@ export default function FileCodeView(props: {
   /** The text in the view now, with the person's edits. */
   let current = given;
   let version = 0;
+  /** Counts what makes Pierre draw again: new text, and notes that come, go or move. */
+  let drawing = 0;
   /** Edits not yet in `props.text`, which lags behind the editor until then. */
   let sending = 0;
   let missed = false;
-  const item = (): CodeViewFileItem<undefined> => ({
+  const slots = createNoteSlots<INoteMark>({ key: (mark) => mark.Id });
+  const marks = new Map<string, INoteMark>();
+  const shownNotes = () => props.notes?.Shown ?? [];
+  const noteOf = (id: string) => shownNotes().find((note) => note.Id === id);
+  const draft = createMemo(() => shownNotes().find((note) => note.Draft) ?? null);
+  const writing = createMemo(() => draft() !== null);
+  /** The note begun here, whose card takes the focus once; one drawn again doesn't. */
+  let begun: string | null = null;
+  /** The line Pierre has each note under. */
+  let placed = new Map<string, number>();
+  let moving = 0;
+  const wanted = () => {
+    const notes = untrack(shownNotes);
+    if (notes.length === 0) return new Map<string, number>();
+    // Pierre never draws a note past the end, where a change on disk can leave one.
+    const last = lineCountOf(current);
+    return new Map(notes.map((note) => [note.Id, Math.min(note.End, last)]));
+  };
+  const annotations = () => {
+    placed = wanted();
+    for (const id of marks.keys()) if (!placed.has(id)) marks.delete(id);
+    return [...placed].map(([Id, lineNumber]) => {
+      const metadata = marks.get(Id) ?? { Id };
+      marks.set(Id, metadata);
+      return { lineNumber, metadata };
+    });
+  };
+  const item = (): CodeViewFileItem<INoteMark> => ({
     id: ITEM_ID,
     type: "file",
     file: {
@@ -144,10 +214,11 @@ export default function FileCodeView(props: {
         cacheKey: `${props.name}:${fnv1a32(given)}${version === 0 ? "" : `:${version}`}`,
       }),
     },
-    version,
+    version: drawing,
     edit: editable,
+    annotations: annotations(),
   });
-  const options = (): CodeViewOptions<undefined, undefined> => ({
+  const options = (): CodeViewOptions<INoteMark, undefined> => ({
     disableFileHeader: true,
     overflow: props.wrap ? "wrap" : "scroll",
     theme: THEME_NAMES[props.scheme],
@@ -162,6 +233,7 @@ export default function FileCodeView(props: {
       if (phase === "unmount") return;
       markRevealedLine(node, untrack(line));
       noteLongLines(node);
+      if (!editable && node.shadowRoot) selection.render(node.shadowRoot, current);
       untrack(() => props.onRendered)?.(node);
       queueMicrotask(offerEditor);
     },
@@ -169,8 +241,21 @@ export default function FileCodeView(props: {
       createEditor: (type, editorOptions, key) => new Editor(type, editorOptions, key),
       onItemEditChange: edited,
     }),
+    ...(props.notes !== undefined && {
+      renderAnnotation: ({ metadata }) => slots.element(metadata),
+      enableGutterUtility: !writing(),
+      enableLineSelection: !writing(),
+      // Pierre selects from its + button only with this set; onLineSelectionEnd follows it.
+      onGutterUtilityClick: () => undefined,
+      onLineSelectionEnd: (range) => {
+        if (range)
+          begin({ Start: Math.min(range.start, range.end), End: Math.max(range.start, range.end) });
+      },
+    }),
   });
-  const view = new CodeView<undefined, undefined>(untrack(options), workers.pool);
+  /** What's selected in a file being read, whose rows leave the page as it scrolls. */
+  const selection = new SourceSelection();
+  const view = new CodeView<INoteMark, undefined>(untrack(options), workers.pool);
   const offerFocus = useContext(OfferFocus);
   let stopOffer: (() => void) | undefined;
   let disposed = false;
@@ -186,15 +271,51 @@ export default function FileCodeView(props: {
       else editor?.focus({ preventScroll: true, lineNumber: untrack(line) ?? "first-visible" });
     });
   };
+  /** Changes when the toolbar has to go: a selection dismissed, or new text under it. */
+  const [selectionReset, setSelectionReset] = createSignal(0);
+  const draw = () => {
+    drawing += 1;
+    view.setItems([untrack(item)]);
+    view.render(true);
+  };
   const give = (text: string) => {
     given = text;
     current = text;
     version += 1;
-    view.setItems([untrack(item)]);
-    view.render(true);
+    draw();
+    setSelectionReset((held) => held + 1);
+  };
+  const placeNotes = () => {
+    if (moving > 0) return;
+    const next = wanted();
+    if (next.size === placed.size && [...next].every(([id, line]) => placed.get(id) === line))
+      return;
+    draw();
+  };
+  const moveNotes = (now: readonly LineAnnotation<INoteMark>[], text: string) => {
+    if (placed.size === 0) return;
+    const before = placed;
+    placed = new Map(now.map(({ lineNumber, metadata }) => [metadata.Id, lineNumber]));
+    const moves = [...new Set([...before.keys(), ...placed.keys()])].map((Id) => ({
+      Id,
+      End: placed.get(Id) ?? null,
+    }));
+    moving += 1;
+    void untrack(() => props.notes)
+      ?.Move(moves, text)
+      .finally(() => {
+        moving -= 1;
+        if (disposed || moving > 0) return;
+        flush();
+        placeNotes();
+      });
   };
   // Follows handleEditChange in EditableFileSurface, FilePreviewPanel.tsx.
-  function edited({ file, editor }: EditorChangeEvent<EditorType, undefined, undefined>) {
+  function edited({
+    file,
+    editor,
+    lineAnnotations,
+  }: EditorChangeEvent<EditorType, INoteMark, undefined>) {
     // The editor gives the whole text one line ending, so undoing every edit restores the file's own.
     const restored = file.contents === uniformLineEndings(given);
     if (restored && current === given) {
@@ -215,6 +336,7 @@ export default function FileCodeView(props: {
       const text = untrack(() => props.text);
       if (text !== current) give(text);
     });
+    if (lineAnnotations !== undefined) moveNotes(lineAnnotations, next);
   }
   const reveal = (): boolean => {
     const target = untrack(line);
@@ -257,28 +379,97 @@ export default function FileCodeView(props: {
   };
   createEffect(host, (element) => {
     if (element === undefined || !editable) return;
-    return installFileEditorDismissal(element, () => view.getEditor(ITEM_ID)?.setSelections([]));
+    const { dismiss, stop } = installFileEditorDismissal(
+      element,
+      () => {
+        view.getEditor(ITEM_ID)?.setSelections([]);
+        setSelectionReset((held) => held + 1);
+      },
+      (event) => untrack(writing) || inSelectionToolbar(event),
+    );
+    dismissSelection = dismiss;
+    return stop;
   });
-  // Follows selectAllSource in ReadOnlySourcePreview.tsx. The view mounts only the rows on
-  // screen, so a copy after it takes the file's text rather than the selected rows'.
-  const [allSelected, setAllSelected] = createSignal(false);
+  let dismissSelection: (() => void) | undefined;
+  const begin = (lines: ILineRange) => {
+    dismissSelection?.();
+    begun = newNoteId();
+    untrack(() => props.notes)?.Begin({ ...lines, Id: begun });
+  };
+  const quote = (lines: ILineRange) => {
+    props.onQuote?.(lines, current);
+    if (editable) view.getEditor(ITEM_ID)?.setSelections([]);
+    else selection.clear();
+    document.getSelection()?.removeAllRanges();
+  };
+  const selected = () => {
+    const element = host();
+    if (element === undefined) return null;
+    return editable
+      ? editorSelection(element, view.getEditor(ITEM_ID)?.getViewState().selections, current)
+      : readerSelection(element, selection, current);
+  };
+  const takesFocus = (id: string) => {
+    if (id !== begun) return false;
+    begun = null;
+    return true;
+  };
+  createEffect(
+    () => shownNotes().map(({ Id, End }) => [Id, End]),
+    () => placeNotes(),
+    { defer: true },
+  );
+  createEffect(
+    () => {
+      const note = draft();
+      return note === null ? null : ([note.Start, note.End] as const);
+    },
+    (lines) => {
+      if (untrack(() => props.notes) === undefined) return;
+      view.setSelectedLines(lines && { id: ITEM_ID, range: { start: lines[0], end: lines[1] } }, {
+        notify: false,
+      });
+    },
+  );
+  // Follows ReadOnlySourcePreview.tsx. The view mounts only the rows on screen, so what's selected
+  // is held as places in the text, which Quote and a copy read.
+  const sourceRoot = () => host()?.querySelector("diffs-container")?.shadowRoot ?? null;
+  const syncSelection = () => {
+    const root = untrack(sourceRoot);
+    if (root) selection.sync(root, current);
+  };
+  createEffect(host, (element) => {
+    if (element === undefined || editable) return;
+    const release = () => {
+      const root = untrack(sourceRoot);
+      if (root) selection.release(root, current);
+    };
+    document.addEventListener("selectionchange", syncSelection);
+    window.addEventListener("pointerup", release, true);
+    window.addEventListener("pointercancel", release, true);
+    return () => {
+      document.removeEventListener("selectionchange", syncSelection);
+      window.removeEventListener("pointerup", release, true);
+      window.removeEventListener("pointercancel", release, true);
+    };
+  });
   const selectAll = (event: KeyboardEvent) => {
     setMoved(true);
-    if (editable) return;
-    if (event.shiftKey) setAllSelected(false);
+    if (editable || inField(event)) return;
     if (event.defaultPrevented || !isSelectAllKey(event, isMacPlatform(navigator.platform))) return;
     event.preventDefault();
-    const element = host();
-    const root = element?.querySelector("diffs-container")?.shadowRoot;
-    const pre = root?.querySelector("pre");
-    if (!element || !pre || pre.childNodes.length === 0) return;
-    element.ownerDocument.getSelection()?.selectAllChildren(pre);
-    setAllSelected(true);
+    const pre = sourceRoot()?.querySelector("pre");
+    if (!pre || pre.childNodes.length === 0) return;
+    document.getSelection()?.selectAllChildren(pre);
+    syncSelection();
   };
   const copy = (event: ClipboardEvent) => {
-    if (!allSelected() || !event.clipboardData) return;
+    const root = sourceRoot();
+    if (editable || !event.clipboardData || !root || inField(event)) return;
+    const copied = selection.copy(root, current);
+    if (copied === undefined) return;
     event.preventDefault();
-    if (complete()) event.clipboardData.setData("text/plain", props.text);
+    if (complete() || copied !== current) event.clipboardData.setData("text/plain", copied);
     else
       toastManager.add({
         type: "error",
@@ -287,7 +478,7 @@ export default function FileCodeView(props: {
       });
   };
   createEffect(
-    () => [props.wrap, props.scheme],
+    () => [props.wrap, props.scheme, writing()],
     () => {
       view.setOptions(untrack(options));
       view.render(true);
@@ -339,17 +530,58 @@ export default function FileCodeView(props: {
     workers.release();
   });
   return (
-    <div
-      ref={setHost}
-      class="file-preview-virtualizer min-h-0 flex-1 overflow-auto outline-none"
-      onKeyDown={selectAll}
-      onCopy={copy}
-      onPointerDown={() => {
-        setMoved(true);
-        setAllSelected(false);
-      }}
-      onWheel={() => setMoved(true)}
-      onTouchStart={() => setMoved(true)}
-    />
+    <>
+      <div
+        ref={setHost}
+        class="file-preview-virtualizer min-h-0 flex-1 overflow-auto outline-none"
+        onKeyDown={selectAll}
+        onCopy={copy}
+        onPointerDown={(event) => {
+          setMoved(true);
+          if (!editable && !inField(event)) selection.press(event.button !== 0 || event.shiftKey);
+        }}
+        onWheel={() => setMoved(true)}
+        onTouchStart={() => setMoved(true)}
+        // Rows leave the page as it scrolls, and a selection made just before isn't reported yet.
+        onScroll={() => {
+          if (!editable) syncSelection();
+        }}
+      />
+      <slots.Notes>
+        {(mark) => (
+          <Show when={noteOf(mark().Id)}>
+            {(note) => (
+              <div class="py-1">
+                <Show
+                  when={note().Draft}
+                  fallback={
+                    <LineNote text={note().Text} onDelete={() => props.notes?.Delete(note().Id)} />
+                  }
+                >
+                  <LineNoteDraft
+                    rangeLabel={rangeLabel(note())}
+                    text={note().Text}
+                    onTextChange={(text) => props.notes?.Write(text)}
+                    onComment={(text) => props.notes?.Finish(text, current)}
+                    onQuote={(text) => props.notes?.Finish(text, current)}
+                    onCancel={() => props.notes?.Cancel()}
+                    focusOnMount={untrack(() => takesFocus(mark().Id))}
+                  />
+                </Show>
+              </div>
+            )}
+          </Show>
+        )}
+      </slots.Notes>
+      <SelectionToolbar
+        container={host()}
+        disabled={writing()}
+        resetKey={selectionReset()}
+        watchKeyboard={editable}
+        resolve={() => untrack(selected)}
+        onQuote={props.onQuote && quote}
+        onComment={props.notes && begin}
+      />
+    </>
   );
 }

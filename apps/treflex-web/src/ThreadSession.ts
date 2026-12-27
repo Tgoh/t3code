@@ -1274,6 +1274,29 @@ export const addContextRecord = action(function* addContextRecord(
   yield* publishToNearest(draft, "Draft/RecordAdded", { ThreadId: draft.ThreadId, Text, Cursor });
 });
 
+// Follows removeReviewComment in apps/web/src/composerDraftStore.ts.
+/** Takes a record's chip out of the draft, which leaves the record out of the message. */
+export const removeContextRecord = action(function* removeContextRecord(
+  draft: IThreadSession,
+  contextId: string,
+): ActionGenerator {
+  const { Text } = (yield* composerCaretEffect({ ThreadId: draft.ThreadId })) ?? {
+    Text: draft.Draft,
+  };
+  yield* setDraft(draft, removeInlineContextReference(Text, contextId).prompt);
+});
+
+/** Puts a record in place of the one with its id. The draft's text keeps the old one's label. */
+export const replaceContextRecord = action(
+  function* replaceContextRecord(draft: IThreadSession, record: IContextRecord): ActionGenerator {
+    const at = draft.Contexts.findIndex((held) => held.contextId === record.contextId);
+    if (at === -1) return;
+    draft.Contexts[at] = record;
+    yield* storeDraft(draft);
+  },
+  { redactArgs: true },
+);
+
 const attachReads = transientKind("Composer/AttachReads", { Count: 0 });
 
 /** Whether a file bound for the draft is still being read, which holds up a send and a stash. */
@@ -1521,8 +1544,12 @@ export const removeAttachment = action(function* removeAttachment(
     if (index >= 0) files.splice(index, 1);
   }
   yield* cancelHeldSend(draft);
-  yield* resource(draft, "Composer/Files").remove(id);
+  const uploaded = yield* resource(draft, "Composer/Files").remove(id);
   yield* handOff(storeFiles(draft));
+  const tab = `attachment:${uploaded}`;
+  if (uploaded === null || surfaceOf(draft.Panels.Right, tab) === null) return;
+  removeSurfaces(draft.Panels.Right, [tab]);
+  yield* panelChanged(draft);
 });
 
 export const retryAttachment = action(function* retryAttachment(
@@ -3893,6 +3920,8 @@ export function* newFile(
     Revision: 0,
     Saves: 0,
     Stale: true,
+    Note: null,
+    LostNotes: [],
   });
 }
 

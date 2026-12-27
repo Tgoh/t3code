@@ -22,7 +22,7 @@ import {
   snapshotOf,
   THREAD_ID,
 } from "./testing/threadFixture";
-import ThreadSession, { addContextRecord } from "./ThreadSession";
+import ThreadSession, { addContextRecord, replaceContextRecord } from "./ThreadSession";
 import { TimelineRow } from "./TimelineRows";
 import { toastManager } from "./ui/toastStore";
 
@@ -141,6 +141,16 @@ describe("a comment in the message box", () => {
     expect(card.textContent).toContain("L4 to L5");
     expect(card.textContent).toContain("Rename this");
     expect(card.textContent).toContain("const b = 2;");
+  });
+
+  it("names the lines its record has moved to", async () => {
+    const at = await mount();
+    await at.add();
+    const moved = { ...ONE, label: "a.ts L9 to L10", rangeLabel: "L9 to L10" } as typeof ONE;
+    await at.server.runtime.dispatch(replaceContextRecord, at.server.sessionId(), moved);
+    flush();
+    await expect.element(page.getByRole("button", { name: /a\.ts L9 to L10/ })).toBeVisible();
+    expect(at.chip()).toBeUndefined();
   });
 
   it("goes with its record on Backspace, and undo brings both back to be sent", async () => {

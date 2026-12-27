@@ -421,8 +421,11 @@ describe("dictation", () => {
       await held.phase("idle");
       await held.start();
       expect(held.methods()).toEqual(["start", "start"]);
-      expect(held.server.takeToasts().map((toast) => toast.Title)).toEqual([
-        "This model accepts audio. You can turn on raw audio in Settings → Voice.",
+      expect(held.server.takeToasts()).toMatchObject([
+        {
+          Title: "This model accepts audio. You can turn on raw audio in Voice settings.",
+          Setting: { Label: "Voice settings", Page: "voice", SettingId: "voiceRawAudio" },
+        },
       ]);
       expect(held.server.device.Preferences.RawAudio).toBe(false);
     });
