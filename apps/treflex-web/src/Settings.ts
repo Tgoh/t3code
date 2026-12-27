@@ -44,7 +44,7 @@ import type { IWireServerConfigEvent } from "./Infrastructure/serverConfigStream
 import { instanceBadges, modelFavoritesOf, providerOptions } from "./modelOptions";
 import { modelFavoritePatch, usageAccessWrite } from "./providerSettings";
 import { reconcile } from "./rows";
-import { followInbox, notifyChanges, visitShown } from "./Shell";
+import { notifyChanges, visitShown } from "./Shell";
 import { builtSettingsPage, type ISettingWrite } from "./settingsPages";
 import {
   chooseNotificationModeEffect,
@@ -293,8 +293,6 @@ export function* setClientSettings(
     yield* applyNotificationMode(draft);
     yield* handOff(notifyChanges(draft.Replica.Shell));
   } else if (patch.notificationsOnlyWhenNeeded !== undefined) yield* applyNotificationMode(draft);
-  if (patch.sidebarWorkingShelfEnabled !== undefined)
-    yield* handOff(followInbox(draft.Replica.Shell));
 }
 
 export function* timestampFormat(draft: IEnvironment): SelectorGenerator<ITimestampFormat> {

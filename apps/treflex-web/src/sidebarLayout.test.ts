@@ -84,6 +84,12 @@ describe("the order inside a project folder", () => {
       ...ended,
       pendingBackgroundTasks: [{ taskId: "b", kind: "command", awaited: true }],
     }),
+    row("replied", AT, {
+      ...ended,
+      latestRunCompletedAt: AT,
+      lastVisitedAt: "2026-12-19T00:00:00.000Z",
+      pendingBackgroundTasks: [{ taskId: "b", kind: "subagent" }],
+    }),
     row("asks", AT, { ...run, pendingRuntimeRequest: { id: "q", kind: "user_input" } }),
     row("failed", AT, { ...ended, status: "failed" }),
   ];
@@ -103,6 +109,7 @@ describe("the order inside a project folder", () => {
       "pinned-busy",
       "pinned-read",
       "read",
+      "replied",
       "asks",
       "failed",
       "busy",
@@ -113,6 +120,7 @@ describe("the order inside a project folder", () => {
   it("keeps a thread that just stopped among the working ones through its grace", () => {
     const inbox = { Entries: { read: entry(true) }, Returns: {} };
     expect(order({ Inbox: inbox }).slice(2)).toEqual([
+      "replied",
       "asks",
       "failed",
       "busy",
@@ -122,7 +130,21 @@ describe("the order inside a project folder", () => {
   });
 
   it("changes nobody's group while the rows are held", () => {
-    const Held = { read: true, busy: false, background: true, asks: false, failed: false };
-    expect(order({ Held }).slice(2)).toEqual(["busy", "asks", "failed", "read", "background"]);
+    const Held = {
+      read: true,
+      busy: false,
+      background: true,
+      replied: true,
+      asks: false,
+      failed: false,
+    };
+    expect(order({ Held }).slice(2)).toEqual([
+      "busy",
+      "asks",
+      "failed",
+      "read",
+      "background",
+      "replied",
+    ]);
   });
 });

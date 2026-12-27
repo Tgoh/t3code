@@ -43,18 +43,20 @@ import type { IWireThreadShell } from "./Infrastructure/wire";
 import { useNavigation } from "./navigation";
 import Shell, {
   activityAt,
+  backgroundRows,
   canArchive,
   canMarkUnread,
   canSnooze,
+  isAgentsTurn,
   isBusy,
   type ISidebarStatus,
   isSnoozed,
   listStatus,
+  onlyBackgroundRuns,
   rowConnection,
   runtimeStatus,
   sidebarStatus,
   statusInput,
-  threadWorking,
   workingStartedAt,
   sidebarRowThreadId,
   subagentRequests,
@@ -171,6 +173,8 @@ export const STATUS_LABEL: Record<IShownStatus, string> = {
   done: "Done",
 };
 
+const BACKGROUND_LABEL = "Background work running";
+
 function StatusIcon(props: { status: IShownStatus }) {
   return (
     <Switch>
@@ -215,6 +219,7 @@ function ThreadHoverCard(props: {
   previousProviders: string[];
   status: IShownStatus | null;
   statusText: string;
+  background: boolean;
 }) {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
@@ -229,6 +234,12 @@ function ThreadHoverCard(props: {
               <span>{props.statusText}</span>
             </div>
           )}
+        </Show>
+        <Show when={props.background}>
+          <div class={hoverLine}>
+            <CircleDashed />
+            <span>{BACKGROUND_LABEL}</span>
+          </div>
         </Show>
         <div class={hoverLine}>
           <ProjectBadge
@@ -348,6 +359,7 @@ export function ThreadCard(props: {
   const shellState = useEntity(shell);
   const shellSidebarRowThreadId = useSelect(sidebarRowThreadId, shell);
   const shellSubagentRequests = useSelect(subagentRequests, shell);
+  const shellBackgroundRows = useSelect(backgroundRows, shell);
   const sidebar = useSidebarSheet();
   const selected = () => shellSidebarRowThreadId() === props.thread.id;
   const now = () => environmentMinute();
@@ -379,16 +391,20 @@ export function ThreadCard(props: {
   };
   const connection = useRowConnection();
   const rowStatus = () =>
-    sidebarStatus(props.thread, shellSubagentRequests()[props.thread.id], connection());
+    sidebarStatus(
+      props.thread,
+      shellSubagentRequests()[props.thread.id],
+      connection(),
+      shellBackgroundRows()[props.thread.id],
+    );
   const status = () => {
     const held = shownStatus(rowStatus());
     return held === "done" && selected() ? null : held;
   };
   const parked = () => props.section === "settled" || props.section === "snoozed";
-  // By `threadWorking` rather than the status, so a row looks like the group it's sorted into and
-  // losing the connection changes neither.
-  const quiet = () =>
-    !parked() && threadWorking(props.thread, shellSubagentRequests()[props.thread.id]);
+  const quiet = () => !parked() && isAgentsTurn(rowStatus());
+  const background = () =>
+    !parked() && (status() === null || status() === "done") && onlyBackgroundRuns(props.thread);
   const workingFor = () => {
     const started = workingStartedAt(props.thread);
     return started === null ? null : formatWorkingDurationLabel(props.second - Date.parse(started));
@@ -422,6 +438,9 @@ export function ThreadCard(props: {
     },
     get statusText() {
       return statusText();
+    },
+    get background() {
+      return background();
     },
   };
   const act = (event: MouseEvent, command: IThreadCommand) => {
@@ -549,7 +568,9 @@ export function ThreadCard(props: {
             {provider()}
           </Show>
           {/* Outside the slot, which hover and focus hide from the accessibility tree too. */}
-          <span class="sr-only">{statusText()}</span>
+          <span class="sr-only">
+            {[statusText(), background() ? BACKGROUND_LABEL : ""].filter(Boolean).join(", ")}
+          </span>
           <span class={CARD_SLOT}>
             <Show
               when={status()}

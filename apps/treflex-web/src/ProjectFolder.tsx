@@ -26,7 +26,13 @@ import {
 } from "./icons";
 import type { IProjectCommand } from "./Infrastructure/commandEffects";
 import type { IWireProject } from "./Infrastructure/wire";
-import Shell, { type IProjectFolder, isBusy, sidebarStatus, subagentRequests } from "./Shell";
+import Shell, {
+  backgroundRows,
+  type IProjectFolder,
+  isBusy,
+  sidebarStatus,
+  subagentRequests,
+} from "./Shell";
 import { RenameInput } from "./ThreadCard";
 import { Button } from "./ui/Button";
 import { MenuItem, MenuPopup, MenuSeparator } from "./ui/Menu";
@@ -220,9 +226,15 @@ export function FolderHeader(props: {
   const shell = useProvider(Shell);
   const shellSubagentRequests = useSelect(subagentRequests, shell);
   const title = () => props.folder.Project?.title ?? "Unknown project";
+  const shellBackgroundRows = useSelect(backgroundRows, shell);
   const needsYou = () =>
     props.folder.Threads.some((thread) => {
-      const status = sidebarStatus(thread, shellSubagentRequests()[thread.id]);
+      const status = sidebarStatus(
+        thread,
+        shellSubagentRequests()[thread.id],
+        undefined,
+        shellBackgroundRows()[thread.id],
+      );
       return status !== "ready" && status !== "waiting" && !isBusy(status);
     });
   return (

@@ -2672,7 +2672,7 @@ describe("the sidebar", () => {
     expect(status({ status: "running" })).toBe("working");
     const holding = { pendingBackgroundTasks: [{ kind: "subagent", awaited: true }] };
     const unseen = { latestRunCompletedAt: at, lastVisitedAt: "2025-01-01" };
-    expect(status({ status: "completed", ...unseen, ...holding })).toBe("waiting");
+    expect(status({ status: "completed", ...unseen, ...holding })).toBe("done");
     expect(status({ status: "running", ...holding })).toBe("waiting");
     expect(status({ status: "running", blockedOnThreadWait: true })).toBe("waiting");
     expect(
