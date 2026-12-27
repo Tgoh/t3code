@@ -127,8 +127,10 @@ import {
   type IInstanceBadge,
   keepingModel,
   modelChangeBlock,
+  modelTraits,
   pickedSelection,
   providerOf,
+  withSteppedEffort,
 } from "./modelOptions";
 import { compactBeforeSendTokens } from "./compaction";
 import type { IWireTurnItem } from "./Infrastructure/wire";
@@ -143,6 +145,7 @@ import {
   latestDiffTurn,
   newestRun,
   pendingApprovalIds,
+  queuedRunIds,
   runMessage,
   threadSynchronized,
   timelineItem,
@@ -574,6 +577,26 @@ export function* canSteer(draft: IThreadSession): SelectorGenerator<boolean> {
       activeRunId: activeRunId as never,
     },
   );
+}
+
+export interface IQueueShortcuts {
+  /** The message Send now takes, still first while it's blocked or being edited. */
+  Next: string | null;
+  /** The message Edit takes, or null while it can't be edited. */
+  Editable: string | null;
+}
+
+// Follows steerNext and editLatest in apps/web/src/components/chat/QueuedRunsControl.tsx.
+export function* queueShortcuts(draft: IThreadSession): SelectorGenerator<IQueueShortcuts> {
+  const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
+  const ids = open?.Thread == null ? [] : yield* queuedRunIds(open);
+  const last = ids.at(-1);
+  const editable =
+    last !== undefined &&
+    runMessage(open!, last)?.context?.guest === undefined &&
+    Object.keys(draft.QueuedEdits).length === 0 &&
+    !(yield* inFlight(queueAction, draft));
+  return { Next: ids[0] ?? null, Editable: editable ? last : null };
 }
 
 function* steerOperation(
@@ -1071,6 +1094,17 @@ export const setModelSelection = action(
     selection: IWireModelSelection,
   ): OpenGenerator {
     yield* saveModelSelection(draft, selection);
+  },
+  { whileRunning: "restart" },
+);
+
+export const stepEffort = action(
+  function* stepEffort(draft: IThreadSession, direction: 1 | -1): OpenGenerator {
+    const model = yield* select(effectiveModel, draft);
+    if (model === null) return;
+    const traits = modelTraits(yield* select(effectiveProvider, draft), model);
+    const stepped = withSteppedEffort(traits, model, direction);
+    if (stepped !== null) yield* saveModelSelection(draft, stepped);
   },
   { whileRunning: "restart" },
 );

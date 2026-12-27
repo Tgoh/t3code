@@ -5,7 +5,9 @@ import {
   alternateComposerDispatchAction,
   resolveComposerDispatchMode,
 } from "@t3tools/client-runtime/state/composer-dispatch";
+import { composerShortcutEmpty } from "@t3tools/client-runtime/composer-shortcut-context";
 import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
+import type { KeybindingCommand } from "@t3tools/contracts";
 import { parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import {
   useDispatch,
@@ -32,14 +34,16 @@ import { useComposerChips } from "./ComposerChips";
 import { ComposerCommandMenu, useComposerMenu } from "./ComposerCommandMenu";
 import { ComposerEditor, type IComposerEditorHandle } from "./ComposerEditor";
 import {
+  EDIT_QUEUED_EVENT,
   FOCUS_COMPOSER_EVENT,
+  type IEditQueued,
   type ITypedText,
   TOGGLE_DICTATION_EVENT,
   TYPE_INTO_COMPOSER_EVENT,
 } from "./composerFocus";
 import { formatContextTokens } from "./compaction";
 import { dictationTakesEscape } from "./composerFocusRedirect";
-import { CompactToggle, ModelPicker, PermissionsChip } from "./ComposerMenus";
+import { CompactToggle, type IPickerTarget, ModelPicker, PermissionsChip } from "./ComposerMenus";
 import { droppedThreadsText } from "./composerMentions";
 import { applyMenuItem, type IMenuItem, MENU_PLACEHOLDER } from "./composerMenu";
 import { composerScrollKey, type IComposerScrollKey } from "./composerScroll";
@@ -85,6 +89,7 @@ import ThreadSession, {
   send as sendAction,
   addAttachments,
   approvalPlaceholder,
+  beginQueuedEdit,
   canSteer,
   cancelHeldSend,
   compactionOffer,
@@ -96,12 +101,15 @@ import ThreadSession, {
   pendingApprovals,
   projectId,
   promptHistory,
+  queueAction,
+  queueShortcuts,
   removeAttachment,
   resumable,
   resumeStopped,
   retryAttachment,
   setDraft,
   setFreshSession,
+  stepEffort,
   stopRun,
   stoppingRun,
 } from "./ThreadSession";
@@ -615,12 +623,14 @@ export function Composer(props: {
   const sessionPendingApprovals = useSelect(pendingApprovals, session);
   const sessionApprovalPlaceholder = useSelect(approvalPlaceholder, session);
   const sessionResumable = useSelect(resumable, session);
+  const sessionQueueShortcuts = useSelect(queueShortcuts, session);
   const resuming = useInFlight(resumeStopped, () => sessionState());
   const sendingMessage = useInFlight(sendAction, () => sessionState());
   const forkingSide = useInFlight(startSideChat, () => environmentState());
   const sending = () =>
     sendingMessage() || (forkingSide() && parseSideChatCommand(held().Draft) !== null);
-  const [pickingModel, setPickingModel] = createSignal(false);
+  const [pickerTarget, setPickerTarget] = createSignal<IPickerTarget | null>(null);
+  const [permissionsOpen, setPermissionsOpen] = createSignal(false);
   const rewinding = useInFlight(editFromHere, () => sessionState());
   const held = () => sessionState();
   const intake = useAttachmentIntake();
@@ -820,6 +830,101 @@ export function Composer(props: {
     },
   );
 
+  const showsPermissions = () =>
+    isDraft() || sessionEffectiveRuntimeMode() !== DEFAULT_RUNTIME_MODE;
+  const controlsHidden = () => phone() && ownsVoice();
+  const openPicker = (at: IPickerTarget["At"]) => {
+    if (controlsHidden()) return false;
+    if (pickerTarget() !== null) {
+      setPickerTarget(at === "models" ? null : { At: at });
+      return true;
+    }
+    overlays.press(document.body);
+    setPickerTarget({ At: at });
+    return true;
+  };
+  const openPermissions = () => {
+    if (!showsPermissions() || collapsed() || pickerTarget() !== null)
+      return openPicker("permissions");
+    if (controlsHidden()) return false;
+    const open = permissionsOpen();
+    overlays.press(document.body);
+    setPermissionsOpen(!open);
+    return true;
+  };
+  const sendNextQueued = () => {
+    const { Next: runId } = sessionQueueShortcuts();
+    if (runId === null) return false;
+    if (held().QueuedEdits[runId] === undefined)
+      dispatch(queueAction, session, { Kind: "sendNow", RunId: runId });
+    return true;
+  };
+  const editLastQueued = () => {
+    const { Editable: runId } = sessionQueueShortcuts();
+    const { start, end } = editor.selection();
+    if (runId === null || start !== 0 || end !== 0) return false;
+    dispatch(beginQueuedEdit, session, runId);
+    const detail: IEditQueued = { ThreadId: held().ThreadId, RunId: runId };
+    window.dispatchEvent(new CustomEvent(EDIT_QUEUED_EVENT, { detail }));
+    return true;
+  };
+  const changeEffort = (direction: 1 | -1) => {
+    if (noProvider() || answering()) return false;
+    dispatch(stepEffort, session, direction);
+    return true;
+  };
+  // Follows composerShortcutCommands in apps/web/src/components/chat/composerShortcuts.ts, and the
+  // queue commands in apps/web/src/components/ChatView.tsx.
+  const runShortcut = (command: KeybindingCommand): boolean => {
+    switch (command) {
+      case "modelPicker.toggle":
+        return openPicker("models");
+      case "composer.effort":
+        return openPicker("effort");
+      case "composer.mode":
+        return openPermissions();
+      case "composer.increaseEffort":
+        return changeEffort(1);
+      case "composer.decreaseEffort":
+        return changeEffort(-1);
+      case "thread.steerQueuedMessage":
+        return sendNextQueued();
+      case "thread.editQueuedMessage":
+        return editLastQueued();
+      default:
+        return false;
+    }
+  };
+  onSettled(() =>
+    navigation.addComposer({
+      owns,
+      context: () => ({
+        composerEmpty: composerShortcutEmpty({
+          editingQueuedMessage: false,
+          pendingQuestion: asked() !== null,
+          hasNonPromptContent: held().Attachments.length > 0,
+          preparingImages: preparing().length > 0,
+          pendingDraftWork: false,
+          dictating: dictating(),
+          prompt: held().Draft,
+        }),
+        composerRequiresModifier: requiresModifier(),
+        modelPickerOpen: pickerTarget() !== null,
+        turnRunning: running(),
+      }),
+      run: runShortcut,
+    }),
+  );
+  // The editor would take these keys before the app's shortcuts see them.
+  const onQueueKey = (event: KeyboardEvent): boolean => {
+    if (event.isComposing || event.keyCode === 229) return false;
+    const command = navigation.command(event);
+    if (command !== "thread.steerQueuedMessage" && command !== "thread.editQueuedMessage")
+      return false;
+    if (event.repeat) return sessionQueueShortcuts().Next !== null;
+    return runShortcut(command);
+  };
+
   /** A null `caret` is one where no menu may open. */
   const moveCaret = (text: string, caret: number | null) => {
     setCursor(caret);
@@ -846,7 +951,7 @@ export function Composer(props: {
     const next = applyMenuItem(held().Draft, trigger, item.Insert);
     replaceDraft(next.Text, next.Cursor);
     if (item.BuiltIn === "model") {
-      setPickingModel(true);
+      setPickerTarget({ At: "models" });
       return;
     }
     if (item.BuiltIn === "clear") dispatch(setFreshSession, session, true);
@@ -1237,6 +1342,7 @@ export function Composer(props: {
               dispatch(cancelHeldSend, session);
               return true;
             }
+            if (onQueueKey(event)) return true;
             if (!answering() && (onMenuKey(event) || onHistoryKey(event))) return true;
             if (props.onScrollKey !== undefined && !(focused() && menu.open() !== null)) {
               const area = editor.element;
@@ -1268,8 +1374,6 @@ export function Composer(props: {
             }
             const modifier = composerRequiresModifier(environmentSendShortcut(), editor.text());
             if (!enterSends(event, coarsePointer(), modifier, running())) return false;
-            // In stock, Enter with the modifier sends the next queued message rather than resuming.
-            if (isAlternate(event) && resumes() && sessionResumable()?.QueueHeld) return true;
             send(enterIsAlternate(event, modifier, IS_MAC));
             return true;
           }}
@@ -1319,10 +1423,10 @@ export function Composer(props: {
           </Show>
           <span class="flex-1" />
           <Show when={!(phone() && ownsVoice())}>
-            <ModelPicker open={pickingModel()} onOpenChange={setPickingModel} />
+            <ModelPicker target={pickerTarget()} onTarget={setPickerTarget} />
             <Show when={compactTokens()}>{(tokens) => <CompactToggle tokens={tokens()} />}</Show>
-            <Show when={!isDraft() && sessionEffectiveRuntimeMode() !== DEFAULT_RUNTIME_MODE}>
-              <PermissionsChip />
+            <Show when={!isDraft() && showsPermissions()}>
+              <PermissionsChip open={permissionsOpen()} onOpenChange={setPermissionsOpen} />
             </Show>
           </Show>
           <Show when={!answering() && voiceOffered()}>
@@ -1368,7 +1472,7 @@ export function Composer(props: {
       </form>
       <Show when={isDraft()}>
         <div class="flex justify-end px-2 pt-2 pb-0">
-          <PermissionsChip context />
+          <PermissionsChip context open={permissionsOpen()} onOpenChange={setPermissionsOpen} />
         </div>
       </Show>
     </>

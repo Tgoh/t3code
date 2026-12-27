@@ -1,6 +1,16 @@
 import { selectableProviderOptionChoices } from "@t3tools/client-runtime/model-traits";
+import { MODEL_PICKER_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts";
 import { Dynamic } from "@solidjs/web";
-import { type Component, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
+import {
+  type Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onSettled,
+  Show,
+  untrack,
+} from "solid-js";
 
 import { hasProviderIcon, ProviderIcon } from "./brand";
 import { formatContextTokens } from "./compaction";
@@ -21,6 +31,7 @@ import {
 } from "./icons";
 import type { IWireRuntimeMode } from "./Infrastructure/commandEffects";
 import { arrowStep, focusStep } from "./listNavigation";
+import { useNavigation } from "./navigation";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import {
@@ -30,6 +41,7 @@ import {
   ComboboxListVirtualized,
   ComboboxSearchInput,
 } from "./ui/Combobox";
+import { Kbd } from "./ui/Kbd";
 import { MenuPopup, MenuRadioGroup, MenuRadioItem, openMenuFromKeys } from "./ui/Menu";
 import { PopoverPopup } from "./ui/Popover";
 import { Presence } from "./ui/Presence";
@@ -245,10 +257,15 @@ export function CompactToggle(props: { tokens: number }) {
   );
 }
 
-export function PermissionsChip(props: { context?: boolean }) {
+export function PermissionsChip(props: {
+  context?: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const session = useProvider(ThreadSession);
   const sessionEffectiveRuntimeMode = useSelect(effectiveRuntimeMode, session);
-  const [open, setOpen] = createSignal(false);
+  const open = () => props.open;
+  const setOpen = (next: boolean) => props.onOpenChange(next);
   const [trigger, setTrigger] = createSignal<HTMLButtonElement>();
   const mode = () => RUNTIME_MODE_CONFIG[sessionEffectiveRuntimeMode()];
   return (
@@ -284,15 +301,30 @@ export function PermissionsChip(props: { context?: boolean }) {
   );
 }
 
-export function ModelPicker(props: { open: boolean; onOpenChange: (open: boolean) => void }) {
+/** Where the model picker puts focus: a new object moves it there again while the picker is open. */
+export interface IPickerTarget {
+  readonly At: "models" | "effort" | "permissions";
+}
+
+export function ModelPicker(props: {
+  target: IPickerTarget | null;
+  onTarget: (target: IPickerTarget | null) => void;
+}) {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
   const session = useProvider(ThreadSession);
   const sessionEffectiveModel = useSelect(effectiveModel, session);
   const sessionEffectiveModelName = useSelect(effectiveModelName, session);
   const sessionEffectiveModelDriver = useSelect(effectiveModelDriver, session);
-  const open = () => props.open;
-  const setOpen = (next: boolean) => props.onOpenChange(next);
+  const navigation = useNavigation();
+  const open = () => props.target !== null;
+  const close = () => props.onTarget(null);
+  // Kept while the picker plays its exit, when `props.target` is already null.
+  const target = createMemo<IPickerTarget>((last) => props.target ?? last ?? { At: "models" });
+  const tip = () =>
+    [name(), suffix()?.Detail, navigation.shortcut("modelPicker.toggle")]
+      .filter(Boolean)
+      .join(" · ");
   const providers = () => environmentState().Replica.Providers;
   const selection = () => sessionEffectiveModel();
   const traits = createMemo(() => {
@@ -318,8 +350,8 @@ export function ModelPicker(props: { open: boolean; onOpenChange: (open: boolean
         aria-label={`Model: ${name()}${suffix()?.Detail ? `, ${suffix()!.Detail}` : ""}`}
         aria-haspopup="dialog"
         aria-expanded={open() ? "true" : "false"}
-        data-tip={suffix()?.Detail ?? undefined}
-        onClick={() => setOpen(!open())}
+        data-tip={tip()}
+        onClick={() => props.onTarget(open() ? null : { At: "models" })}
       >
         <ProviderIcon
           driver={sessionEffectiveModelDriver()}
@@ -360,10 +392,10 @@ export function ModelPicker(props: { open: boolean; onOpenChange: (open: boolean
             }
             label="Model"
             class="before:hidden"
-            onClose={() => setOpen(false)}
+            onClose={close}
           >
             <div class="flex h-96 max-h-(--available-height) w-[min(34rem,calc(100vw-16px))] flex-col max-sm:h-128">
-              <PickerContent traits={traits()} onClose={() => setOpen(false)} />
+              <PickerContent traits={traits()} target={target()} onClose={close} />
             </div>
           </PopoverPopup>
         )}
@@ -406,6 +438,7 @@ function ModelListRow(props: {
   /** In Favorites every row is starred, so the star shows only on hover. */
   favoriteStarOnHover: boolean;
   disabledReason: string | null;
+  shortcut: string | null;
   onChoose: () => void;
   onToggleFavorite: () => void;
 }) {
@@ -454,6 +487,9 @@ function ModelListRow(props: {
         </Show>
       </div>
       <div class="flex shrink-0 items-center gap-1.5">
+        <Show when={props.shortcut}>
+          {(shortcut) => <Kbd class="pointer-coarse:hidden">{shortcut()}</Kbd>}
+        </Show>
         <Button
           size="icon-xs"
           variant="ghost-muted"
@@ -474,7 +510,11 @@ function ModelListRow(props: {
   );
 }
 
-function PickerContent(props: { traits: ITraits | null; onClose: () => void }) {
+function PickerContent(props: {
+  traits: ITraits | null;
+  target: IPickerTarget;
+  onClose: () => void;
+}) {
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
   const environmentState = useEntity(environment);
@@ -566,6 +606,34 @@ function PickerContent(props: { traits: ITraits | null; onClose: () => void }) {
     setQuery("");
     search()?.focus();
   };
+  const navigation = useNavigation();
+  const jumps = () => models().filter((model) => blockOf(model.InstanceId) === null);
+  const jumpShortcut = (model: IPickerModel) => {
+    const command = MODEL_PICKER_JUMP_KEYBINDING_COMMANDS[jumps().indexOf(model)];
+    return command === undefined ? null : navigation.shortcut(command, { modelPickerOpen: true });
+  };
+  // Follows onWindowKeyDown in apps/web/src/components/chat/ModelPickerContent.tsx.
+  const onShortcut = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.repeat || event.isComposing) return;
+    const command = navigation.command(event);
+    if (command === "modelPicker.previousProvider" || command === "modelPicker.nextProvider") {
+      event.preventDefault();
+      const tabs = [
+        FAVORITES_TAB,
+        ...providers()
+          .map((provider) => provider.InstanceId)
+          .filter((id) => blockOf(id) === null),
+      ];
+      const step = command === "modelPicker.nextProvider" ? 1 : -1;
+      pickTab(tabs[(tabs.indexOf(tab() ?? FAVORITES_TAB) + step + tabs.length) % tabs.length]!);
+      return;
+    }
+    const jump = MODEL_PICKER_JUMP_KEYBINDING_COMMANDS.findIndex((held) => held === command);
+    if (jump === -1) return;
+    event.preventDefault();
+    const model = jumps()[jump];
+    if (model !== undefined) choose(model);
+  };
   const railButtons = () =>
     Array.from(rail()?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
   const focusRail = () => {
@@ -576,12 +644,20 @@ function PickerContent(props: { traits: ITraits | null; onClose: () => void }) {
   };
 
   onSettled(() => {
-    search()?.focus();
+    if (untrack(() => props.target).At !== "effort" || !focusEffort()) search()?.focus();
   });
+  createEffect(
+    () => props.target,
+    (target) => {
+      if (target.At === "effort") focusEffort();
+    },
+    { defer: true },
+  );
 
   return (
     <div
       class={PICKER_GRID}
+      onKeyDown={onShortcut}
       data-searching={searching() ? "" : undefined}
       data-model-picker
       data-tip-group
@@ -708,6 +784,7 @@ function PickerContent(props: { traits: ITraits | null; onClose: () => void }) {
                           selected={isSelected(model)}
                           favoriteStarOnHover={tab() === FAVORITES_TAB && !searching()}
                           disabledReason={blockOf(model.InstanceId)}
+                          shortcut={jumpShortcut(model)}
                           onChoose={() => choose(model)}
                           onToggleFavorite={() =>
                             void dispatch(
@@ -792,7 +869,7 @@ function PickerContent(props: { traits: ITraits | null; onClose: () => void }) {
           </Show>
         </div>
       </div>
-      <PickerFooter traits={props.traits} />
+      <PickerFooter traits={props.traits} target={props.target} />
     </div>
   );
 }
@@ -1011,11 +1088,17 @@ function SpeedSegment(props: {
   );
 }
 
-function PickerFooter(props: { traits: ITraits | null }) {
+function PickerFooter(props: { traits: ITraits | null; target: IPickerTarget }) {
   const session = useProvider(ThreadSession);
   const sessionEffectiveRuntimeMode = useSelect(effectiveRuntimeMode, session);
   const pick = usePick();
   const [permissionsOpen, setPermissionsOpen] = createSignal(false);
+  createEffect(
+    () => props.target,
+    (target) => {
+      if (target.At === "permissions") setPermissionsOpen(true);
+    },
+  );
   const mode = () => RUNTIME_MODE_CONFIG[sessionEffectiveRuntimeMode()];
   const [permissions, setPermissions] = createSignal<HTMLButtonElement>();
   return (
