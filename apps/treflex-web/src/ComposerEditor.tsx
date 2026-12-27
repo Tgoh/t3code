@@ -267,10 +267,14 @@ export function ComposerEditor(props: IComposerEditorProps) {
     const { view } = editor;
     const stopIdleCaret = installSteadyIdleCaret(editor);
     const focus = () => {
-      // ProseMirror focuses with preventScroll; a plain focus first lets iOS bring the box above
-      // its keyboard, as it does for any field.
+      const held = view.hasFocus();
+      // Never `view.focus()`, even after this: it focuses with preventScroll, and iOS obeys the last
+      // focus call, so the page would no longer pan up with the keyboard.
       view.dom.focus();
-      view.focus();
+      if (held || !view.hasFocus()) return;
+      const anchor = view.domAtPos(view.state.selection.anchor);
+      const head = view.domAtPos(view.state.selection.head);
+      document.getSelection()?.setBaseAndExtent(anchor.node, anchor.offset, head.node, head.offset);
     };
     props.ref({
       element: view.dom,
