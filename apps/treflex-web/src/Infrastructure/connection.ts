@@ -41,7 +41,7 @@ const sharedFetch = shareResponses(
   () => performance.now(),
 );
 
-const layerHttpClient = layerRemoteHttpClient(sharedFetch);
+export const layerHttpClient = layerRemoteHttpClient(sharedFetch);
 
 export const loadDescriptor = fetchRemoteEnvironmentDescriptor({ httpBaseUrl }).pipe(
   Effect.provide(layerHttpClient),

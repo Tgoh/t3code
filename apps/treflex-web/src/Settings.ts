@@ -1,7 +1,11 @@
 import { unansweredUsageAccessRequests } from "@t3tools/client-runtime/state/usage-access";
 import {
+  applyServerProviderCheckStamps,
+  applyUsageLimitSourceCheckStamps,
+  AuthAccessReadScope,
   AuthDiagnosticsReadScope,
   AuthProvidersManageScope,
+  AuthRelayReadScope,
   AuthSettingsWriteScope,
   PROVIDER_DISPLAY_NAMES,
   sessionGrantsScope,
@@ -23,6 +27,7 @@ import {
   select,
 } from "treflex";
 
+import { getDefaultAccessPage, type IAccessPage, openAccess } from "./AccessPage";
 import { getDefaultArchivePage, type IArchivePage, loadArchived } from "./ArchivePage";
 import { type IDetailsItem, withDetailsItem } from "./detailsItems";
 import {
@@ -48,6 +53,11 @@ import { ServerError, serverFailure } from "./Infrastructure/serverError";
 import { toast, toastFailure } from "./Infrastructure/toasts";
 import { getDefaultLicensesPage, type ILicensesPage, loadLicenses } from "./LicensesPage";
 import { followStorage, getDefaultMaintenancePage, type IMaintenancePage } from "./MaintenancePage";
+import {
+  getDefaultScheduledTasksPage,
+  type IScheduledTasksPage,
+  openScheduledTasks,
+} from "./ScheduledTasksPage";
 import {
   getDefaultSourceControlPage,
   type ISourceControlPage,
@@ -152,6 +162,10 @@ function* placePages(draft: IEnvironment, view: IAddressView | null): ActionGene
   if (!maintenance && local.MaintenancePage !== null) local.MaintenancePage = null;
   const diagnostics = view?.Kind === "settings" && view.Page === "diagnostics";
   if (!diagnostics && local.DiagnosticsPage !== null) local.DiagnosticsPage = null;
+  const tasks = view?.Kind === "settings" && view.Page === "scheduled-tasks";
+  if (!tasks && local.ScheduledTasksPage !== null) local.ScheduledTasksPage = null;
+  const access = view?.Kind === "settings" && view.Page === "access";
+  if (!access && local.AccessPage !== null) local.AccessPage = null;
   if (usage && local.UsagePage === null) {
     local.UsagePage = yield* entity<IUsagePage>(getDefaultUsagePage(draft.EnvironmentId));
     return true;
@@ -182,6 +196,16 @@ function* placePages(draft: IEnvironment, view: IAddressView | null): ActionGene
     );
     return true;
   }
+  if (tasks && local.ScheduledTasksPage === null) {
+    local.ScheduledTasksPage = yield* entity<IScheduledTasksPage>(
+      getDefaultScheduledTasksPage(draft.EnvironmentId),
+    );
+    return true;
+  }
+  if (access && local.AccessPage === null) {
+    local.AccessPage = yield* entity<IAccessPage>(getDefaultAccessPage(draft.EnvironmentId));
+    return true;
+  }
   return false;
 }
 
@@ -190,6 +214,15 @@ export const loadPages = action(function* loadPages(draft: IEnvironment): Action
   const { UsagePage, ArchivePage, SourceControlPage, LicensesPage, Preferences } = draft.Local;
   yield* followMaintenance(draft);
   yield* followDiagnostics(draft);
+  const { AccessPage, ScheduledTasksPage } = draft.Local;
+  if (ScheduledTasksPage !== null) yield* handOff(openScheduledTasks(ScheduledTasksPage));
+  if (AccessPage !== null)
+    yield* handOff(
+      openAccess(AccessPage, {
+        ReadAccess: sessionGrantsScope(draft.Session, AuthAccessReadScope),
+        ReadRelay: sessionGrantsScope(draft.Session, AuthRelayReadScope),
+      }),
+    );
   if (LicensesPage !== null) yield* handOff(loadLicenses(LicensesPage));
   if (SourceControlPage !== null) yield* handOff(openSourceControl(SourceControlPage));
   if (UsagePage !== null) {
@@ -314,6 +347,26 @@ export function applyConfigEvent(draft: IEnvironment, event: IWireServerConfigEv
         config.usageLimitSources = event.payload.sources;
       }
       return;
+    case "discoveryUpdated":
+      if (event.payload.availableEditors !== undefined) {
+        delete config.shellRevealInFileManager;
+        delete config.shellRevealInFileManagerKind;
+      }
+      Object.assign(config, event.payload);
+      return;
+    case "checkStampsUpdated": {
+      const { providers, usageLimitSources } = event.payload;
+      if (providers !== undefined) {
+        reconcile(config.providers, applyServerProviderCheckStamps(config.providers, providers));
+      }
+      if (usageLimitSources !== undefined && config.usageLimitSources !== undefined) {
+        reconcile(
+          config.usageLimitSources,
+          applyUsageLimitSourceCheckStamps(config.usageLimitSources, usageLimitSources),
+        );
+      }
+      return;
+    }
   }
 }
 

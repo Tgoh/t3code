@@ -40,6 +40,18 @@ export async function refusalOf(request: Promise<unknown>): Promise<string | nul
   }
 }
 
+export type IAnswer<T> = { Data: T; Error: null } | { Data: null; Error: string };
+
+/** `refusalOf` for a request that answers with something. */
+export async function answerOf<T>(request: Promise<T>): Promise<IAnswer<T>> {
+  try {
+    return { Data: await request, Error: null };
+  } catch (error) {
+    if (isServerError(error)) return { Data: null, Error: error.message };
+    throw error;
+  }
+}
+
 const UNANSWERED = "The connection dropped before the server answered. Try again.";
 
 /** A failure after which the server may still have run the command. */

@@ -1438,6 +1438,9 @@ importers:
       marked:
         specifier: ^16.0.0
         version: 16.4.2
+      pdfjs-dist:
+        specifier: 6.4.299
+        version: 6.4.299
       pele:
         specifier: 'catalog:'
         version: 1.8.0

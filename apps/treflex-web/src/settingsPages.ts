@@ -42,7 +42,7 @@ export const SETTINGS_NAV = [
       { Id: "threads", Label: "Threads", Icon: "MessagesSquare", Built: true },
       { Id: "browser", Label: "Browser", Icon: "Globe", Built: false },
       { Id: "devices", Label: "Devices", Icon: "Smartphone", Built: false },
-      { Id: "scheduled-tasks", Label: "Scheduled tasks", Icon: "CalendarClock", Built: false },
+      { Id: "scheduled-tasks", Label: "Scheduled tasks", Icon: "CalendarClock", Built: true },
     ],
   },
   {
@@ -57,7 +57,7 @@ export const SETTINGS_NAV = [
     Group: "Connections",
     Pages: [
       { Id: "connections", Label: "Environments", Icon: "Server", Built: false },
-      { Id: "access", Label: "Sharing & access", Icon: "ShieldCheck", Built: false },
+      { Id: "access", Label: "Sharing & access", Icon: "ShieldCheck", Built: true },
       { Id: "secrets", Label: "Secrets", Icon: "KeyRound", Built: false },
     ],
   },
@@ -1498,6 +1498,12 @@ export interface ISettingsSearchItem {
 
 type IOtherSearchItem = Omit<ISettingsSearchItem, "Text"> & { Description: string };
 
+export const SCHEDULED_TASKS_ID = "scheduledTasks";
+export const NETWORK_ACCESS_ID = "networkAccess";
+export const T3_CONNECT_ID = "t3Connect";
+export const MCP_URL_ID = "mcpUrl";
+export const PREVIEW_TUNNEL_ID = "enablePreviewTunnel";
+export const AUTHORIZED_CLIENTS_ID = "authorizedClients";
 export const VERSION_CONTROL_ID = "sourceControl";
 export const ISSUE_TRACKERS_ID = "issueTrackers";
 export const BACKGROUND_ACTIVITY_ID = "backgroundActivity";
@@ -1558,6 +1564,41 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
     Title: "Snooze options",
     Page: "threads",
     Description: "Snooze presets times later tonight tomorrow next week remind",
+  },
+  { Id: SCHEDULED_TASKS_ID, Title: "Scheduled tasks", Page: "scheduled-tasks", Description: "" },
+  {
+    Id: NETWORK_ACCESS_ID,
+    Title: "Network access",
+    Page: "access",
+    Description: "expose backend remote pairing local machine interfaces host restart",
+  },
+  {
+    Id: T3_CONNECT_ID,
+    Title: "T3 Connect",
+    Page: "access",
+    Description:
+      "managed tunnel cloud other devices remote publish agent activity hold webhooks while offline require approval for new devices",
+  },
+  {
+    Id: MCP_URL_ID,
+    Title: "MCP URL",
+    Page: "access",
+    Description: "outside agents chatgpt claude codex hosted bot oauth server address copy",
+  },
+  {
+    Id: PREVIEW_TUNNEL_ID,
+    Title: "Preview tunnel",
+    Page: "access",
+    Description:
+      "localhost loopback port forwarding open on this device browser tabs stream security",
+    Capability: "previewTunnelSetting",
+  },
+  {
+    Id: AUTHORIZED_CLIENTS_ID,
+    Title: "Authorized clients",
+    Page: "access",
+    Description:
+      "connections server access permissions scope pairing links qr code sessions revoke devices",
   },
   {
     Id: VERSION_CONTROL_ID,

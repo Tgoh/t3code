@@ -301,7 +301,8 @@ function MenuSurface(props: ISurface & { children: JSX.Element }) {
   const navigation = untrack(() => menuNavigation(props));
   return (
     <MenuContext value={navigation.level}>
-      <Portal>
+      {/* An open <dialog> is in the top layer, above anything mounted on the body. */}
+      <Portal mount={props.trigger?.closest("dialog") ?? document.body}>
         <Show when={props.sub === undefined && !isContextMenu(props)}>
           <div
             ref={(held) => navigation.backdrop(held)}
