@@ -52,6 +52,19 @@ The bench shows the selector tracking 166,726 reads in one run at 20,000 items, 
 
 `r.emit` resolves once a message is queued, not delivered, so the shell and thread streams read the socket with no backpressure from the receivers, and the cursor advances as each emit is queued. A failure of the action that takes a delivery ends the stream with `action-failed` through `endOnActionFailure`.
 
+## Cost: adding or removing any entity wakes every `useSelect` and `useEntity`
+
+Solid logs `HUGE_FAN_OUT` for this once a page has 2,000 of them. treflex-solid 0.4.1 finds an entity with `Object.hasOwn(lookup, id)` (`liveState` in `Hooks/entityArgument.ts`), and treflex's view proxy answers that by tracking the table's shape (`getOwnPropertyDescriptor` in `Runtime/viewProxy.ts`). So every hook given an `$Id` or a provider's ref reads the whole entity table, and any entity that arrives or leaves re-runs its lookup. The lookup returns the same node, so the views below it don't re-run.
+
+Measured on a production build with the read swapped for `lookup[id]?.state`, which tracks only that entity: script time per thread switch, medians of alternating runs. Streaming a reply adds almost no entities, and showed no difference.
+
+| Sidebar rows          | Lookups, now and swapped | Script time, now and swapped |
+| --------------------- | ------------------------ | ---------------------------- |
+| 67 (near Tam's count) | 2,700 and 150            | 40 ms and 34 ms              |
+| 373                   | 11,300 and 150           | 131 ms and 91 ms             |
+
+The fix belongs in treflex. Don't work around it here.
+
 ## Mismatch: replaying terminal history after resizes can misdraw a line
 
 The server's history is the raw PTY bytes, written at whatever width the shell had. After resizing between 47, 53 and 80 columns and then reattaching, one prompt line drew its typed text over the prompt, because ConPTY's cursor positions no longer matched the replayed screen. A shell at one width replayed cleanly. Stock replays the same history.
