@@ -22,6 +22,13 @@ export { isPreviewError, type PreviewFailure } from "../../web/src/components/fi
 export type { PreviewFailureCode } from "../../web/src/components/files/previewFailureMessages";
 export { previewHtml } from "../../web/src/components/files/previewHtml";
 export { readBoundedDocument } from "../../web/src/components/files/readBoundedDocument";
+export { isCommentSubmitShortcut } from "../../web/src/components/diffs/commentSubmitShortcut";
+export {
+  isSelectionRectVisible,
+  observeSelectionActions,
+  resolveSelectionToolbarMaxWidth,
+  resolveSelectionToolbarPosition,
+} from "../../web/src/lib/selectionActions";
 export { formatThreadFindCount } from "../../web/src/components/chat/threadFind";
 export {
   EMPTY_FIND_SEARCH,
