@@ -8,36 +8,15 @@ import {
   providerSkillHasFile,
 } from "@t3tools/client-runtime/providerSkills";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
-import {
-  findChildren,
-  InputRule,
-  Node,
-  wrappingInputRule,
-  type JSONContent,
-  type TiptapEditorHTMLElement,
-} from "@tiptap/core";
+import { findChildren, Node, type JSONContent, type TiptapEditorHTMLElement } from "@tiptap/core";
 import { ReactNodeViewRenderer, NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { Paragraph } from "@tiptap/extension-paragraph";
 import StarterKit from "@tiptap/starter-kit";
 import { useGT } from "gt-react";
-import { newlineInCode, splitBlockKeepMarks } from "@tiptap/pm/commands";
 import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
-import {
-  EditorState,
-  NodeSelection,
-  Plugin,
-  Selection,
-  TextSelection,
-  type Transaction,
-} from "@tiptap/pm/state";
+import { EditorState, Plugin, Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
-import {
-  Fragment,
-  Slice,
-  type Node as ProseMirrorNode,
-  type NodeType,
-  type ResolvedPos,
-} from "@tiptap/pm/model";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import {
   ASSISTANT_CITATION_MAX_COMMENT_LENGTH,
   type AssistantCitation,
@@ -78,19 +57,20 @@ import {
   caretLineDirection,
   ComposerTextDirectionExtension,
 } from "@t3tools/client-runtime/composer-editor/text-direction";
+import { composerCodeBlockHighlight } from "@t3tools/client-runtime/composer-editor/code-block-highlight";
 import {
-  collapseShownMarkdownSource,
-  ComposerMarkdownSourceExtension,
-} from "@t3tools/client-runtime/composer-editor/markdown-source";
-import {
-  inlineMarkdownUnitMarks,
-  MARKDOWN_SOURCE_MARK,
-} from "@t3tools/client-runtime/composer-editor/rich-text";
-import {
-  collectComposerPromptInlineTokens,
-  pastedPathQueryLength,
-  selectionTouchesMentionBoundary,
-} from "@t3tools/client-runtime/composer-editor/mentions";
+  composerMarkdownExtensions,
+  handleCodeBlockKey,
+  isInCode,
+  isInListItem,
+  isRichTextFormattingShortcut,
+  pasteMarkdown,
+  pasteVerbatim,
+  splitMarkdownLine,
+  surroundSelection,
+  textDropTarget,
+} from "@t3tools/client-runtime/composer-editor/markdown-editing";
+import { pastedPathQueryLength } from "@t3tools/client-runtime/composer-editor/mentions";
 import {
   caretTouchesChip,
   ComposerChipSelectionExtension,
@@ -104,39 +84,16 @@ import {
 } from "@t3tools/client-runtime/composer-editor/chips";
 import {
   buildDocJson,
-  ComposerBlockExtensions,
-  ComposerCodeBlockExtension,
-  ComposerListExtensions,
   buildTiptapContent,
-  convertBulletItemToTask,
-  ComposerCodeExtension,
-  ComposerBoldExtension,
-  ComposerItalicExtension,
-  ComposerStrikeExtension,
-  ComposerTaskItemExtension,
-  ComposerTaskListExtension,
   flatToMarkdown,
   pmToFlat,
-  renumberFollowingItems,
   serializeEditorDoc,
   serializeSelection,
   skillChipReplacements,
-  splitOrLiftListItem,
-  surroundSelectionWithMark,
   stepCaretAcrossStyledEdge,
-  type IsKnownModel,
   type RichDocMap,
   type RichRun,
-  type SkillMeta,
 } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
-import {
-  convertCodeFenceOnEnter,
-  exitCodeBlockOnClosingFence,
-  exitCodeBlockOnTrailingBlankLines,
-  indentCodeBlock,
-  indentedNewlineInCodeBlock,
-  selectionInOneCodeBlock,
-} from "@t3tools/client-runtime/composer-editor/code-block";
 import {
   COMPOSER_UNDO_GROUP_DELAY,
   markAsClipboardEdit,
@@ -156,7 +113,8 @@ import {
 } from "@t3tools/client-runtime/composer-editor/editor-view";
 import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { resolveDiffThemeName } from "~/lib/diffRendering";
-import { isRichTextFormattingShortcut } from "~/keybindings";
+import { getSyntaxHighlighterPromise } from "~/lib/syntaxHighlighting";
+import { subscribeToThemeSyntax } from "~/themePalette";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { isThreadNavigationShortcut } from "~/keybindings";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -196,7 +154,7 @@ import {
   writeStoredAssistantCitationComment,
   type AssistantCitationOccurrence,
 } from "./chat/assistantCitationCommentDismissal";
-import { composerCodeBlockHighlight } from "./composerCodeBlockHighlight";
+import { highlighterLanguageOf } from "./chat/MarkdownCodeBlock.logic";
 import {
   importPastedComposerText,
   type PastedComposerClipboard,
@@ -368,20 +326,6 @@ function resolveAssistantCitationOccurrence(
 }
 
 const RichComposerSkillsContext = createContext<ReadonlyArray<ServerProviderSkill>>([]);
-
-const SURROUND_CLOSE: Record<string, string> = {
-  "(": ")",
-  "[": "]",
-  "{": "}",
-  "'": "'",
-  '"': '"',
-  "“": "”",
-  "`": "`",
-  "<": ">",
-  "«": "»",
-  "*": "*",
-  _: "_",
-};
 
 function resolvedThemeFromDocument(): "light" | "dark" {
   return document.documentElement.classList.contains("dark") ? "dark" : "light";
@@ -760,154 +704,6 @@ function ComposerContextReferenceNodeView({ node, editor, getPos, deleteNode }: 
   );
 }
 
-/** Wait for a character after '- ' so task markers reach their input rule before becoming bullets. */
-function listMarkerInputRule(find: RegExp, listType: "bulletList" | "orderedList"): InputRule {
-  return new InputRule({
-    find,
-    handler: ({ state, range, match, chain }) => {
-      const marker = match.groups?.marker ?? "-";
-      const space = match.groups?.space ?? " ";
-      const carried = match.groups?.carried ?? "";
-      // Nested lists would serialize flat, so accept only top-level paragraphs.
-      const $from = state.doc.resolve(range.from);
-      if ($from.parent.type.name !== "paragraph" || $from.depth !== 1) return null;
-      const command = chain()
-        .deleteRange(range)
-        .wrapInList(
-          listType,
-          listType === "orderedList" ? { start: Number.parseInt(marker, 10) || 1 } : {},
-        )
-        .updateAttributes("listItem", { marker, space });
-      (carried ? command.insertContent(carried) : command).run();
-      return undefined;
-    },
-  });
-}
-
-const bulletToTaskInputRule = new InputRule({
-  find: /^\[([ xX])\] $/,
-  handler: ({ state, range, match, chain }) => {
-    const $from = state.doc.resolve(range.from);
-    const item = $from.node(-1);
-    if ($from.parent.type.name !== "paragraph" || item?.type.name !== "listItem") return null;
-    if (!["-", "*", "+"].includes((item.attrs as { marker?: string }).marker ?? "")) return null;
-    const checked = (match[1] ?? " ").toLowerCase() === "x";
-    chain()
-      .command(({ tr }) => {
-        convertBulletItemToTask(tr, range.from, range.to, checked);
-        return true;
-      })
-      .run();
-    return undefined;
-  },
-});
-
-function taskInputRule(type: NodeType): InputRule {
-  const rule = wrappingInputRule({
-    find: /^- \[([ xX])\] $/,
-    type,
-    getAttributes: (match) => ({ checked: match[1]?.toLowerCase() === "x" }),
-  });
-  return new InputRule({
-    find: rule.find,
-    handler: (props) =>
-      props.state.doc.resolve(props.range.from).depth === 1 ? rule.handler(props) : null,
-  });
-}
-
-function hasAncestor($pos: ResolvedPos, name: string): boolean {
-  for (let depth = $pos.depth; depth > 0; depth -= 1) {
-    if ($pos.node(depth).type.name === name) return true;
-  }
-  return false;
-}
-
-const blockquoteInputRule = new InputRule({
-  find: /^>(\s)$/,
-  handler: ({ state, range, match, chain }) => {
-    const $from = state.doc.resolve(range.from);
-    if ($from.parent.type.name !== "paragraph" || $from.depth !== 1) return null;
-    chain()
-      .deleteRange(range)
-      .wrapIn("blockquote", { prefix: `>${match[1] ?? " "}` })
-      .run();
-    return undefined;
-  },
-});
-
-/** Require a space after *** or ___ to preserve bold typing. Lists and quotes cannot serialize rules. */
-const horizontalRuleInputRule = new InputRule({
-  find: /^(---|\*\*\*|___)\s?$/,
-  handler: ({ state, range, match, chain }) => {
-    const source = match[0] ?? "---";
-    if (!source.startsWith("---") && !/\s$/.test(source)) return null;
-    const $from = state.doc.resolve(range.from);
-    if ($from.parent.type.name !== "paragraph" || $from.depth !== 1) return null;
-    chain()
-      .deleteRange(range)
-      .setHorizontalRule()
-      .command(({ tr }) => {
-        const $pos = tr.selection.$from;
-        const index = $pos.index(0) - 1;
-        if (index < 0) return true;
-        const rulePos = $pos.posAtIndex(index, 0);
-        const rule = tr.doc.nodeAt(rulePos);
-        if (rule?.type.name === "horizontalRule") {
-          tr.setNodeMarkup(rulePos, undefined, { ...rule.attrs, source });
-        }
-        return true;
-      })
-      .run();
-    return undefined;
-  },
-});
-
-/** Require a space to preserve PR references; lists and quotes cannot serialize headings. */
-const headingInputRule = new InputRule({
-  find: /^(#{1,6})(\s)$/,
-  handler: ({ state, range, match, chain }) => {
-    const $from = state.doc.resolve(range.from);
-    if ($from.parent.type.name !== "paragraph" || $from.depth !== 1) return null;
-    chain()
-      .deleteRange(range)
-      .setNode("heading", { level: match[1]?.length ?? 1, space: match[2] ?? " " })
-      .run();
-    return undefined;
-  },
-});
-
-function isInCodeBlock(view: EditorView): boolean {
-  return view.state.selection.$from.parent.type.spec.code === true;
-}
-
-/** Pasted links and completion triggers stay literal in code, including inline code shown as its Markdown source. */
-function isInCode(view: EditorView): boolean {
-  if (isInCodeBlock(view)) return true;
-  const {
-    selection: { $from },
-    schema,
-  } = view.state;
-  if (schema.marks.code?.isInSet($from.marks())) return true;
-  const sourceType = schema.marks[MARKDOWN_SOURCE_MARK];
-  if (!sourceType) return false;
-  const regions: { from: number; to: number }[] = [];
-  $from.parent.forEach((child, offset) => {
-    if (!sourceType.isInSet(child.marks)) return;
-    const last = regions.at(-1);
-    if (last?.to === offset) last.to += child.nodeSize;
-    else regions.push({ from: offset, to: offset + child.nodeSize });
-  });
-  const caret = $from.parentOffset;
-  const region = regions.find(({ from, to }) => from <= caret && caret <= to);
-  if (!region) return false;
-  // Shown source keeps its delimiters as text, so parse it to see whether the caret sits in a code span.
-  const units = inlineMarkdownUnitMarks(
-    $from.parent.textBetween(region.from, region.to, undefined, "￼"),
-  );
-  const at = caret - region.from;
-  return Boolean(units[at - 1]?.includes("code") || units[at]?.includes("code"));
-}
-
 type TiptapEditor = NonNullable<ReturnType<typeof useEditor>>;
 
 const SILENT_SELECTION_META = "composerSilentSelection";
@@ -1010,82 +806,27 @@ function createComposerExtensions(richText: boolean) {
     ComposerChipSelectionExtension,
     ComposerImeSelectAll,
     ...(richText
-      ? [
-          ComposerMarkdownSourceExtension,
-          ComposerItalicExtension,
-          ComposerBoldExtension,
-          ComposerStrikeExtension,
-          ComposerCodeExtension,
-          ComposerCodeBlockExtension.extend({
-            addNodeView() {
-              return ReactNodeViewRenderer(ComposerCodeBlockNodeView, {
-                // Tiptap shields only the button; header clicks would move ProseMirror's selection.
-                stopEvent: ({ event }) =>
-                  event.target instanceof Element &&
-                  event.target.closest(".chat-markdown-codeblock-header") !== null,
-              });
-            },
-            // Tiptap's fence rule allows unserializable lists/quotes; use top-level Enter instead.
-            addInputRules() {
-              return [];
-            },
+      ? composerMarkdownExtensions({
+          codeBlock: ReactNodeViewRenderer(ComposerCodeBlockNodeView, {
+            // Tiptap shields only the button; header clicks would move ProseMirror's selection.
+            stopEvent: ({ event }) =>
+              event.target instanceof Element &&
+              event.target.closest(".chat-markdown-codeblock-header") !== null,
           }),
-          composerCodeBlockHighlight({
+          taskItem: null,
+          codeBlockHighlight: composerCodeBlockHighlight({
             resolveTheme: () =>
               resolveDiffThemeName(
                 document.documentElement.classList.contains("dark") ? "dark" : "light",
               ),
-          }),
-          ...ComposerBlockExtensions.map((extension) =>
-            extension.name === "blockquote"
-              ? extension.extend({
-                  addInputRules() {
-                    return [blockquoteInputRule];
-                  },
-                })
-              : extension.name === "horizontalRule"
-                ? extension.extend({
-                    addInputRules() {
-                      return [horizontalRuleInputRule];
-                    },
-                  })
-                : extension.name === "heading"
-                  ? extension.extend({
-                      addInputRules() {
-                        return [headingInputRule];
-                      },
-                    })
-                  : extension,
-          ),
-          ...ComposerListExtensions.map((extension) =>
-            extension.name === "listItem"
-              ? extension
-              : extension.extend({
-                  addInputRules() {
-                    return this.name === "bulletList"
-                      ? [
-                          listMarkerInputRule(/^(?<marker>[*+])(?<space>\s)$/, "bulletList"),
-                          listMarkerInputRule(
-                            /^(?<marker>-)(?<space>[ \t]+)(?<carried>[^\s[])$/,
-                            "bulletList",
-                          ),
-                        ]
-                      : [
-                          listMarkerInputRule(
-                            /^(?<marker>\d{1,9}[.)])(?<space>\s)$/,
-                            "orderedList",
-                          ),
-                        ];
-                  },
-                }),
-          ),
-          ComposerTaskListExtension,
-          ComposerTaskItemExtension.extend({
-            addInputRules() {
-              return [taskInputRule(this.type), bulletToTaskInputRule];
+            tokenize: async (code, language, theme) => {
+              const lang = highlighterLanguageOf(language);
+              const highlighter = await getSyntaxHighlighterPromise(lang);
+              return highlighter.codeToTokens(code, { lang, theme }).tokens;
             },
+            subscribeToTheme: subscribeToThemeSyntax,
           }),
-        ]
+        })
       : []),
   ];
 }
@@ -1264,7 +1005,7 @@ function ComposerPromptEditorTiptapInner(
       contextIds,
     };
     const suppressTrigger =
-      literalText || isInCode(updated.view) || caretTouchesChip(updated.state);
+      literalText || isInCode(updated.state) || caretTouchesChip(updated.state);
     readCallbacks().onChange(
       nextValue,
       nextCursor,
@@ -1316,33 +1057,7 @@ function ComposerPromptEditorTiptapInner(
     const { text: pastedText } = paste;
     if (!pastedText) return false;
     const onNewLine = newLineAt !== undefined;
-    // Paste verbatim inside fences; markdown parsing would split blocks and create unsupported chips.
-    if (!onNewLine && isInCodeBlock(view)) {
-      const { from, to } = view.state.selection;
-      view.dispatch(
-        markAsClipboardEdit(
-          view.state.tr.insertText(pastedText, from, to),
-          "paste",
-        ).scrollIntoView(),
-      );
-      return true;
-    }
-    // Shown Markdown source is parsed when the caret leaves, so paste one line into it as text.
-    const sourceType = view.state.schema.marks[MARKDOWN_SOURCE_MARK];
-    const { from: pasteFrom, to: pasteTo, $from: $pasteFrom } = view.state.selection;
-    if (
-      !onNewLine &&
-      sourceType?.isInSet($pasteFrom.marks()) &&
-      !paste.context?.records.length &&
-      !pastedText.includes("\n") &&
-      collectComposerPromptInlineTokens(`${pastedText}\n`).length === 0
-    ) {
-      view.dispatch(
-        markAsClipboardEdit(
-          view.state.tr.insertText(pastedText, pasteFrom, pasteTo),
-          "paste",
-        ).scrollIntoView(),
-      );
+    if (!onNewLine && pasteVerbatim(view, pastedText, Boolean(paste.context?.records.length))) {
       return true;
     }
     let text = importPastedComposerText(paste, readCallbacks().importContextFragment);
@@ -1357,81 +1072,17 @@ function ComposerPromptEditorTiptapInner(
       : pastedPathQueryLength(lineBefore, text, readCallbacks().isPathQueryActive?.());
     const editorInstance = (view.dom as TiptapEditorHTMLElement).editor;
     if (editorInstance) {
-      const $paste = onNewLine ? view.state.doc.resolve(newLineAt) : view.state.selection.$from;
-      const nested = ["listItem", "taskItem", "blockquote"].some((name) =>
-        hasAncestor($paste, name),
-      );
-      const options = { styling: richText, literalText, literalLength, isKnownModel };
-      const pastedList =
-        !onNewLine &&
-        $paste.parentOffset === 0 &&
-        $paste.depth >= 3 &&
-        ["listItem", "taskItem"].includes($paste.node(-1).type.name)
-          ? listToPaste(
-              buildTiptapContent(text, skillLabelFor, options) as JSONContent[],
-              $paste.node(-2),
-              $paste.node(-1),
-            )
-          : undefined;
-      insertMarkdownParagraphs(
-        text,
-        skillLabelFor,
-        { styling: richText, blocks: !nested, literalText, literalLength, isKnownModel },
-        (content) => {
-          editorInstance
-            .chain()
-            .command(({ tr }) => {
-              markAsClipboardEdit(tr, "paste");
-              if (onNewLine) {
-                tr.insert(newLineAt, tr.doc.type.schema.nodes.paragraph!.create());
-                tr.setSelection(TextSelection.create(tr.doc, newLineAt + 1));
-              }
-              return true;
-            })
-            // Pasted chips and lines would split shown Markdown, so parse it first.
-            .command(collapseShownMarkdownSource)
-            .command(({ tr, commands }) => {
-              if (pastedList) {
-                // Open edges join the first item to the caret's item and the last to the rest of it.
-                const $at = tr.selection.$from;
-                const listPos = $at.before(-2);
-                const list = tr.doc.type.schema.nodeFromJSON(pastedList);
-                tr.replaceSelection(Slice.maxOpen(Fragment.from(list)));
-                if (list.type.name === "orderedList") {
-                  // Number pasted items too: a wider marker (`10.`) moves their nested items.
-                  const marker = String($at.node(-1).attrs.marker);
-                  renumberFollowingItems(tr, listPos, $at.index(-2), marker);
-                }
-                return true;
-              }
-              const nodes = Array.isArray(content)
-                ? content.map((json) => tr.doc.type.schema.nodeFromJSON(json))
-                : [];
-              if (nodes.length < 2 || !nodes.every((node) => node.isBlock)) {
-                return commands.insertContent(content);
-              }
-              // Open paragraph edges join the caret's line and the text after it, as typed lines do.
-              const open = (node: ProseMirrorNode) => (node.type.name === "paragraph" ? 1 : 0);
-              tr.replaceSelection(
-                new Slice(Fragment.from(nodes), open(nodes[0]!), open(nodes.at(-1)!)),
-              );
-              return true;
-            })
-            .command(({ tr }) => {
-              // Move after a pasted rule so the next keystroke cannot replace it; add a trailing line
-              // if needed.
-              const { selection } = tr;
-              if (!(selection instanceof NodeSelection) || !selection.node.isBlock) {
-                return true;
-              }
-              if (!tr.doc.resolve(selection.to).nodeAfter?.isTextblock) {
-                tr.insert(selection.to, tr.doc.type.schema.nodes.paragraph!.create());
-              }
-              tr.setSelection(TextSelection.create(tr.doc, selection.to + 1));
-              return true;
-            })
-            .run();
-        },
+      pasteMarkdown(
+        editorInstance,
+        ({ blocks }) =>
+          buildTiptapContent(text, skillLabelFor, {
+            styling: richText,
+            blocks,
+            literalText,
+            literalLength,
+            isKnownModel,
+          }) as JSONContent[],
+        newLineAt,
       );
       scrollTiptapCaretIntoView(editorInstance);
     }
@@ -1631,83 +1282,20 @@ function ComposerPromptEditorTiptapInner(
             event.preventDefault();
             return true;
           }
-          if (
-            event.key === "Tab" &&
-            !event.metaKey &&
-            !event.ctrlKey &&
-            selectionInOneCodeBlock(view.state)
-          ) {
-            event.preventDefault();
-            event.stopPropagation();
-            return indentCodeBlock(view.state, event.shiftKey ? "out" : "in", (tr) =>
-              view.dispatch(tr),
-            );
-          }
-          if (
-            event.key === "Enter" &&
-            richText &&
-            !event.metaKey &&
-            !event.ctrlKey &&
-            !event.isComposing
-          ) {
-            if (selectionInOneCodeBlock(view.state)) {
-              event.preventDefault();
-              event.stopPropagation();
-              const dispatch = (tr: typeof view.state.tr) => view.dispatch(tr.scrollIntoView());
-              return (
-                exitCodeBlockOnClosingFence(view.state, dispatch) ||
-                exitCodeBlockOnTrailingBlankLines(view) ||
-                indentedNewlineInCodeBlock(view.state, dispatch) ||
-                newlineInCode(view.state, dispatch)
-              );
-            }
-            if (convertCodeFenceOnEnter(view.state, (tr) => view.dispatch(tr))) {
-              event.preventDefault();
-              event.stopPropagation();
-              return true;
-            }
-          }
+          const codeBlockKey = richText ? handleCodeBlockKey(view, event) : undefined;
+          if (codeBlockKey !== undefined) return codeBlockKey;
           const handler = readCallbacks().onCommandKeyDown;
           if (event.key === "Enter") {
             restoreReplayedEnter(view, event, lastKeydownRef.current);
             const instance = (view.dom as TiptapEditorHTMLElement).editor;
-            const isTaskItem = richText && (instance?.isActive("taskItem") ?? false);
-            const isListItem = richText && (instance?.isActive("listItem") ?? false);
-            const handled = handler?.("Enter", event, isTaskItem || isListItem) ?? false;
-            if (handled) {
+            if (!instance) return false;
+            if (handler?.("Enter", event, isInListItem(instance))) {
               event.preventDefault();
               event.stopPropagation();
               return true;
             }
             event.preventDefault();
-            if (
-              (isTaskItem || isListItem) &&
-              instance &&
-              splitOrLiftListItem(instance, collapseShownMarkdownSource)
-            ) {
-              return true;
-            }
-            if (
-              richText &&
-              instance &&
-              hasAncestor(view.state.selection.$from, "blockquote") &&
-              view.state.selection.$from.parent.content.size === 0 &&
-              instance.commands.lift("blockquote")
-            ) {
-              return true;
-            }
-            // Parse shown Markdown first, or the split leaves each half with one delimiter.
-            if (instance) {
-              return instance
-                .chain()
-                .command(collapseShownMarkdownSource)
-                .command(({ state, dispatch }) => splitBlockKeepMarks(state, dispatch))
-                .scrollIntoView()
-                .run();
-            }
-            return splitBlockKeepMarks(view.state, (tr) => {
-              view.dispatch(tr.scrollIntoView());
-            });
+            return splitMarkdownLine(instance);
           }
           if (!handler) return false;
           const handled = handler(event.key, event);
@@ -1717,57 +1305,16 @@ function ComposerPromptEditorTiptapInner(
           }
           return handled;
         },
-        handleTextInput: (view, from, to, text) => {
-          if (!richText || view.composing || text.length !== 1) return false;
-          const closer = SURROUND_CLOSE[text];
-          const { selection } = view.state;
-          // Compose preedit updates replace a range even without a user selection.
-          if (
-            !closer ||
-            !(selection instanceof TextSelection) ||
-            selection.empty ||
-            selection.from !== from ||
-            selection.to !== to
-          ) {
-            return false;
-          }
-          // Do not wrap chips, atoms, or styled text; default replacement preserves marks.
-          // Shown Markdown source is plain text, so typed delimiters wrap it.
-          let touchesSpecial = false;
-          view.state.doc.nodesBetween(from, to, (node) => {
-            if (
-              (node.isAtom && node.isInline && !node.isText) ||
-              (node.isText && node.marks.some((mark) => mark.type.name !== MARKDOWN_SOURCE_MARK))
-            ) {
-              touchesSpecial = true;
-              return false;
-            }
-            return true;
-          });
-          if (touchesSpecial) return false;
-          if (!selectionInOneCodeBlock(view.state)) {
-            const map = serializeEditorDoc(view.state.doc);
-            const startMd = flatToMarkdown(map, pmToFlat(map, from));
-            const endMd = flatToMarkdown(map, pmToFlat(map, to));
-            if (selectionTouchesMentionBoundary(map.value, startMd, endMd)) return false;
-          }
-          const markTr = surroundSelectionWithMark(view.state, from, to, text);
-          if (markTr) {
-            view.dispatch(markTr);
-            return true;
-          }
-          const tr = view.state.tr.insertText(closer, to).insertText(text, from);
-          tr.setSelection(TextSelection.create(tr.doc, from + text.length, to + text.length));
-          view.dispatch(tr);
-          return true;
-        },
+        handleTextInput: (view, from, to, text) =>
+          richText && surroundSelection(view, from, to, text),
         handlePaste: (view, event) => {
           const clipboardData = event.clipboardData;
           if (!clipboardData) return false;
           const captured = capturedPastes.current.get(event);
           capturedPastes.current.delete(event);
           const paste =
-            captured ?? readPastedComposerClipboard(clipboardData, literalText || isInCode(view));
+            captured ??
+            readPastedComposerClipboard(clipboardData, literalText || isInCode(view.state));
           if (!captured && clipboardData.files.length > 0 && !paste.context?.records.length)
             return false;
           if (!insertClipboardText(view, paste)) return false;
@@ -1780,30 +1327,22 @@ function ComposerPromptEditorTiptapInner(
           if (moved || view.dragging || !data || data.files.length > 0) return false;
           const target = view.posAtCoords({ left: event.clientX, top: event.clientY });
           if (!target || !readPastedPlainText(data)) return false;
-          let pos = target.pos;
-          const $target = view.state.doc.resolve(pos);
-          if (!$target.parent.inlineContent) {
-            // Between blocks, fill an adjacent empty paragraph (the padding of an empty composer) or start
-            // a new line at the drop point; a nearby selection would replace or join a block.
-            const isEmptyParagraph = (node: typeof $target.nodeAfter) =>
-              node?.type.name === "paragraph" && node.content.size === 0;
-            if (isEmptyParagraph($target.nodeAfter)) pos += 1;
-            else if (isEmptyParagraph($target.nodeBefore)) pos -= 1;
-            else {
-              const index = $target.index();
-              const paragraph = view.state.schema.nodes.paragraph!;
-              // Between list items a paragraph does not fit; ProseMirror's drop adds an item there.
-              if (!$target.parent.canReplaceWith(index, index, paragraph)) return false;
-              view.focus();
-              return insertClipboardText(view, readPastedComposerClipboard(data, literalText), pos);
-            }
+          const drop = textDropTarget(view.state, target.pos);
+          if (drop === null) return false;
+          if (drop.newLine) {
+            view.focus();
+            return insertClipboardText(
+              view,
+              readPastedComposerClipboard(data, literalText),
+              drop.pos,
+            );
           }
-          view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)));
+          view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, drop.pos)));
           // Handling the drop skips ProseMirror's own focus call.
           view.focus();
           return insertClipboardText(
             view,
-            readPastedComposerClipboard(data, literalText || isInCode(view)),
+            readPastedComposerClipboard(data, literalText || isInCode(view.state)),
           );
         },
       },
@@ -1833,7 +1372,7 @@ function ComposerPromptEditorTiptapInner(
     onPaste(event, (plainTextOnly) => {
       const paste = readPastedComposerClipboard(
         event.clipboardData,
-        plainTextOnly || literalText || (editor !== null && isInCode(editor.view)),
+        plainTextOnly || literalText || (editor !== null && isInCode(editor.state)),
       );
       capturedPastes.current.set(event.nativeEvent, paste);
       return paste;
@@ -2409,77 +1948,4 @@ function ComposerPromptEditorTiptapInner(
       </ComposerContextRecordsContext>
     </RichComposerSkillsContext>
   );
-}
-
-/** Split newlines into paragraphs; trailing hard breaks render no visible line. */
-function insertMarkdownParagraphs(
-  value: string,
-  skillLabelFor: (name: string) => SkillMeta | null,
-  options: {
-    styling: boolean;
-    blocks?: boolean;
-    literalText?: boolean;
-    literalLength?: number;
-    isKnownModel?: IsKnownModel;
-  },
-  insertContent: (content: JSONContent[] | JSONContent) => void,
-): void {
-  const blocks = buildTiptapContent(value, skillLabelFor, options);
-  if (blocks.length === 1 && blocks[0]?.type === "paragraph") {
-    const inline = (blocks[0]?.content ?? []) as JSONContent[];
-    if (inline.length === 0) return;
-    insertContent(inline);
-    return;
-  }
-  insertContent(blocks as JSONContent[]);
-}
-
-/**
- * Several lines pasted at the start of a list item continue its list: a pasted list of the same
- * kind gives its items, and plain lines become one item each. Single lines stay inline edits.
- */
-function listToPaste(
-  blocks: JSONContent[],
-  list: ProseMirrorNode,
-  item: ProseMirrorNode,
-): JSONContent | undefined {
-  const lineItem = (paragraph: JSONContent, index: number): JSONContent => ({
-    type: item.type.name,
-    attrs:
-      index > 0 && item.type.name === "taskItem" ? { ...item.attrs, checked: false } : item.attrs,
-    content: [paragraph],
-  });
-  const [first, ...lines] = blocks;
-  let pasted: JSONContent | undefined;
-  // Final newlines parse as empty lines after the list; each becomes an item, as after plain lines.
-  if (
-    first?.type === list.type.name &&
-    lines.every((line) => line.type === "paragraph" && !line.content?.length)
-  ) {
-    const items = indentListItems(first, String(item.attrs.indent ?? "")).content ?? [];
-    pasted = { ...first, content: [...items, ...lines.map((line, i) => lineItem(line, i + 1))] };
-  } else if (blocks.every((block) => block.type === "paragraph")) {
-    pasted = { type: list.type.name, content: blocks.map(lineItem) };
-  }
-  if (!pasted?.content || pasted.content.length < 2) return undefined;
-  if (list.type.name !== "orderedList") return pasted;
-  // The first item joins the caret's item; the paste numbers the rest and moves their nested items.
-  const [head, ...rest] = pasted.content;
-  return {
-    ...pasted,
-    content: [{ ...head, attrs: { ...head?.attrs, marker: item.attrs.marker } }, ...rest],
-  };
-}
-
-/** Item indents are absolute source whitespace, so items pasted into a nested list take its indent. */
-function indentListItems(node: JSONContent, indent: string): JSONContent {
-  if (!indent) return node;
-  const isItem = node.type === "listItem" || node.type === "taskItem";
-  return {
-    ...node,
-    ...(isItem ? { attrs: { ...node.attrs, indent: `${indent}${node.attrs?.indent ?? ""}` } } : {}),
-    ...(node.content
-      ? { content: node.content.map((child) => indentListItems(child, indent)) }
-      : {}),
-  };
 }

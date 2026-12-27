@@ -3,11 +3,12 @@ import { type EditorState, Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 
-import type { DiffThemeName } from "~/lib/diffRendering";
-import { languageOfInfoString } from "~/composer-code-languages";
-import { getSyntaxHighlighterPromise } from "~/lib/syntaxHighlighting";
-import { subscribeToThemeSyntax } from "~/themePalette";
-import { highlighterLanguageOf } from "./chat/MarkdownCodeBlock.logic";
+import { languageOfInfoString } from "./codeLanguages.ts";
+
+/** Each line's tokens, without the line breaks between them. */
+type TokenLines = ReadonlyArray<
+  ReadonlyArray<{ readonly content: string; readonly color?: string | undefined }>
+>;
 
 interface HighlightedBlock {
   readonly signature: string;
@@ -26,7 +27,7 @@ const DEFERRED_HIGHLIGHT_DELAY_MS = 300;
 function shouldHighlightCodeBlock(code: string): boolean {
   return code.length <= MAX_HIGHLIGHTED_CODE_BLOCK_LENGTH;
 }
-function blockSignature(node: ProseMirrorNode, theme: DiffThemeName): string {
+function blockSignature(node: ProseMirrorNode, theme: string): string {
   return [theme, String(node.attrs.language ?? ""), node.textContent].join("\u0000");
 }
 
@@ -39,8 +40,11 @@ function collectCodeBlocks(state: EditorState): Array<{ node: ProseMirrorNode; p
   return blocks;
 }
 
-export function composerCodeBlockHighlight(options: {
-  resolveTheme: () => DiffThemeName;
+export function composerCodeBlockHighlight<Theme extends string>(options: {
+  resolveTheme: () => Theme;
+  tokenize: (code: string, language: string, theme: Theme) => Promise<TokenLines>;
+  /** Reports theme changes that leave the attributes of <html> as they were. */
+  subscribeToTheme?: (onChange: () => void) => () => void;
 }): Extension {
   return Extension.create({
     name: "composerCodeBlockHighlight",
@@ -108,6 +112,7 @@ export function composerCodeBlockHighlight(options: {
                     )
                   : missing;
               if (pending.length < missing.length) {
+                // oxlint-disable-next-line effecttsgo/global-timers -- a ProseMirror plugin view, outside Effect.
                 deferredRefresh = setTimeout(() => {
                   scannedDoc = null;
                   refresh(false);
@@ -123,20 +128,15 @@ export function composerCodeBlockHighlight(options: {
               void Promise.allSettled(
                 pending.map(async ({ node }) => {
                   // Stored info includes metadata after the language; Shiki needs only the name.
-                  const language = highlighterLanguageOf(
-                    languageOfInfoString(String(node.attrs.language ?? "")) || "text",
-                  );
+                  const language =
+                    languageOfInfoString(String(node.attrs.language ?? "")) || "text";
                   const signature = blockSignature(node, theme);
+                  const code = node.textContent;
                   // Cache failure as plain text to clear retained colors.
-                  const highlighter = await getSyntaxHighlighterPromise(language).catch(() => null);
+                  const tokens = await options.tokenize(code, language, theme).catch(() => []);
                   // An older request must not bypass the debounce if its text returns.
                   if (disposed || live !== signatures || cache.has(signature)) return;
-                  cache.set(signature, {
-                    signature,
-                    decorations: highlighter
-                      ? tokenizeBlock(highlighter, node.textContent, language, theme)
-                      : [],
-                  });
+                  cache.set(signature, { signature, decorations: tokenRanges(tokens, code) });
                 }),
               ).then(() => {
                 if (disposed || live !== signatures) return;
@@ -149,9 +149,9 @@ export function composerCodeBlockHighlight(options: {
             // otherwise tell the view a repaint is due.
             const themeObserver = new MutationObserver(() => refresh(false));
             themeObserver.observe(document.documentElement, {
-              attributeFilter: ["class"],
+              attributeFilter: ["class", "data-theme"],
             });
-            const unsubscribeSyntax = subscribeToThemeSyntax(() => refresh(false));
+            const unsubscribeTheme = options.subscribeToTheme?.(() => refresh(false));
 
             return {
               update: () => refresh(true),
@@ -159,7 +159,7 @@ export function composerCodeBlockHighlight(options: {
                 disposed = true;
                 clearTimeout(deferredRefresh);
                 themeObserver.disconnect();
-                unsubscribeSyntax();
+                unsubscribeTheme?.();
               },
             };
           },
@@ -169,21 +169,10 @@ export function composerCodeBlockHighlight(options: {
   });
 }
 
-type Highlighter = Awaited<ReturnType<typeof getSyntaxHighlighterPromise>>;
-
-function tokenizeBlock(
-  highlighter: Highlighter,
+function tokenRanges(
+  tokens: TokenLines,
   code: string,
-  language: string,
-  theme: DiffThemeName,
 ): ReadonlyArray<{ from: number; to: number; color: string }> {
-  let tokens;
-  try {
-    tokens = highlighter.codeToTokens(code, { lang: language, theme }).tokens;
-  } catch {
-    return [];
-  }
-
   const decorations: Array<{ from: number; to: number; color: string }> = [];
   let offset = 0;
   for (const [lineIndex, line] of tokens.entries()) {
@@ -203,7 +192,7 @@ function tokenizeBlock(
 function buildDecorations(
   state: EditorState,
   cache: Map<string, HighlightedBlock>,
-  theme: DiffThemeName,
+  theme: string,
   previous: DecorationSet,
 ): DecorationSet {
   const decorations: Decoration[] = [];

@@ -116,6 +116,12 @@ export async function createFileTokenizer(
   });
 }
 
+/** The colored tokens of each line. */
+export async function highlightToTokens(code: string, language: string, scheme: "light" | "dark") {
+  const highlighter = await highlighterFor(language);
+  return highlighter.codeToTokens(code, { lang: language, theme: THEME_NAMES[scheme] }).tokens;
+}
+
 export async function highlightToHtml(
   code: string,
   language: string,
