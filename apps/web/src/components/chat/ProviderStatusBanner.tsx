@@ -1,3 +1,8 @@
+import {
+  formatProviderDriverKindLabel,
+  getProviderStatusMessage,
+  hasProviderSetup,
+} from "@t3tools/client-runtime/provider-setup";
 import { isProviderCheckPending } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   AuthProvidersManageScope,
@@ -8,14 +13,12 @@ import {
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
-import { mSource, msg, T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { memo, useRef, useState, useSyncExternalStore } from "react";
 import { InfoIcon, XIcon } from "lucide-react";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button, InlineButton } from "../ui/button";
-import type { MessageResolver } from "../../i18n/messages";
 import { welcomeGuidesInstance } from "../../onboarding/welcomePage.logic";
-import { formatProviderDriverKindLabel } from "../../providerModels";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useEnvironments } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
@@ -100,14 +103,6 @@ export function useProviderStatusBannerDismissed(bannerKey: string | null): bool
   );
 }
 
-export function hasProviderSetup(status: ServerProvider): boolean {
-  return (
-    status.driver === "antigravity" ||
-    status.setup?.canAuthenticate === true ||
-    status.setup?.canInstall === true
-  );
-}
-
 /**
  * What the Welcome page can do for a provider the server can set up: install a CLI that was never
  * installed, or sign in a signed-out one. Null for every other state, which keeps its usual banner.
@@ -118,40 +113,6 @@ export function welcomeSetupFor(status: ServerProvider): "install" | "signIn" | 
   return status.auth.status === "unauthenticated" && status.setup?.canAuthenticate === true
     ? "signIn"
     : null;
-}
-
-/** Components pass `useMessages()` so the message follows a language switch. */
-export function getProviderStatusMessage(
-  status: ServerProvider,
-  resolve: MessageResolver = mSource,
-): string {
-  if (
-    status.auth.status !== "unauthenticated" &&
-    status.compatibilityAdvisory?.status === "broken" &&
-    status.compatibilityAdvisory.message
-  ) {
-    return status.compatibilityAdvisory.message;
-  }
-  if (status.message) return status.message;
-  const providerName = status.displayName?.trim() || formatProviderDriverKindLabel(status.driver);
-  if (!status.installed && hasProviderSetup(status)) {
-    return resolve(
-      msg`Open provider setup to install ${{ provider: formatProviderDriverKindLabel(status.driver) }} on this environment.`,
-    );
-  }
-  if (status.auth.status === "unauthenticated") {
-    if (hasProviderSetup(status)) {
-      return status.driver === "antigravity"
-        ? resolve(msg("Open provider setup to sign in with Google."))
-        : resolve(msg("Open provider setup to sign in."));
-    }
-    return resolve(msg("Sign in via the CLI to authenticate again."));
-  }
-  return status.status === "ready"
-    ? resolve(msg("No models are available for this provider."))
-    : status.status === "error"
-      ? resolve(msg`${{ provider: providerName }} provider is unavailable.`)
-      : resolve(msg`${{ provider: providerName }} provider has limited availability.`);
 }
 
 export const ProviderStatusBanner = memo(function ProviderStatusBanner({

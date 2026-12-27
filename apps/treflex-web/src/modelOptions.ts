@@ -1,3 +1,4 @@
+import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-labels";
 import {
   buildTraitsTriggerDisplay,
   getDescriptorStringValue,
@@ -6,6 +7,10 @@ import {
   replaceDescriptorCurrentValue,
   stepProviderOptionChoice,
 } from "@t3tools/client-runtime/model-traits";
+import {
+  normalizeCustomModelEntries,
+  readInstanceCustomModels,
+} from "@t3tools/client-runtime/custom-models";
 import { rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
 import {
   normalizeProviderAccentColor,
@@ -14,6 +19,7 @@ import {
   shouldShowInstanceBadge,
 } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
+  clampManagedRuntimeMode,
   DEFAULT_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
   isProviderAvailable,
@@ -344,6 +350,7 @@ export interface IPickerModel {
   Slug: string;
   Name: string;
   IsFavorite: boolean;
+  IsNew?: true;
   IsUnavailable?: true;
 }
 
@@ -375,6 +382,43 @@ export function applyModelPreferences<T extends { slug: string; isCustom?: boole
     .map(({ model }) => model);
 }
 
+type IWireModels = IWireServerConfig["providers"][number]["models"];
+
+/**
+ * Follows getAppModelOptionsForInstance in apps/web/src/modelSelection.ts: the user's own models
+ * come from settings, since the provider's list can lag an edit there.
+ */
+function withCustomModels(
+  provider: IWireServerConfig["providers"][number],
+  settings: IWireServerConfig["settings"] | undefined,
+): IWireModels {
+  const builtIn = provider.models.filter((model) => model.isCustom !== true);
+  const custom = normalizeCustomModelEntries(
+    readInstanceCustomModels(
+      { providerInstances: settings?.providerInstances ?? {} } as Parameters<
+        typeof readInstanceCustomModels
+      >[0],
+      ProviderInstanceId.make(provider.instanceId),
+      ProviderDriverKind.make(provider.driver),
+    ),
+    new Set(builtIn.map((model) => model.slug)),
+  );
+  return [
+    ...builtIn,
+    ...custom.map(
+      (entry) =>
+        ({
+          slug: entry.slug,
+          name: entry.name,
+          isCustom: true,
+          capabilities:
+            provider.models.find((model) => model.isCustom === true && model.slug === entry.slug)
+              ?.capabilities ?? entry.capabilities,
+        }) as IWireModels[number],
+    ),
+  ];
+}
+
 /** The providers the composer offers: enabled and available, with the user's model preferences. */
 export function providerOptions(config: IWireServerConfig): IProviderOption[] {
   const preferences = config.settings?.providerModelPreferences ?? {};
@@ -401,7 +445,7 @@ export function providerOptions(config: IWireServerConfig): IProviderOption[] {
         ...((preference?.hiddenModels.length ?? 0) === 0
           ? {}
           : { HiddenModels: [...preference!.hiddenModels] }),
-        ...shownAndHidden(provider.models, preference),
+        ...shownAndHidden(withCustomModels(provider, config.settings), preference),
       };
     });
 }
@@ -409,7 +453,7 @@ export function providerOptions(config: IWireServerConfig): IProviderOption[] {
 type IOfferedModel = IProviderOption["Models"][number];
 
 function shownAndHidden(
-  models: IWireServerConfig["providers"][number]["models"],
+  models: IWireModels,
   preference: Parameters<typeof applyModelPreferences>[1],
 ): Pick<IProviderOption, "Models" | "Hidden"> {
   const hidden = new Set(preference?.hiddenModels ?? []);
@@ -427,6 +471,7 @@ function shownAndHidden(
       ...(model.subProvider === undefined ? {} : { SubProvider: model.subProvider }),
       IsDefault: model.isDefault === true,
       ...(model.isLegacy === true ? { IsLegacy: true } : {}),
+      ...(model.badge === "new" ? { IsNew: true as const } : {}),
       ...(model.capabilities == null
         ? {}
         : { Capabilities: model.capabilities as ModelCapabilities }),
@@ -539,19 +584,26 @@ export const modelFavoritesOf = (config: IWireServerConfig): IModelFavorite[] =>
     Model: favorite.model,
   }));
 
-/** Favorites first when any is offered, except on a started thread, which opens on its own provider. */
+/**
+ * Favorites first when any is offered, except on a started thread, which opens on its own provider,
+ * and when the active provider isn't ready, whose tab says why.
+ */
 export function initialPickerTab(input: {
   Providers: ReadonlyArray<IProviderOption>;
   Favorites: ReadonlyArray<IModelFavorite>;
   ActiveInstanceId: string | null;
   Started: boolean;
+  Unready?: ReadonlySet<string>;
+  /** The active provider offers setup, or holds the thread's unavailable model. */
+  ActiveNeedsAttention?: boolean;
 }): string | null {
   const active = input.ActiveInstanceId ?? input.Providers[0]?.InstanceId ?? null;
-  if (input.Started) return active;
+  if (input.Started || input.ActiveNeedsAttention) return active;
   const offered = input.Favorites.some((favorite) =>
     input.Providers.some(
       (provider) =>
         provider.InstanceId === favorite.Provider &&
+        !input.Unready?.has(provider.InstanceId) &&
         provider.Models.some((model) => model.Slug === favorite.Model),
     ),
   );
@@ -576,12 +628,28 @@ export function legacyStartsExpanded(
   );
 }
 
+// Follows appendUnavailableDynamicModelSelection in apps/web/src/modelSelection.ts.
+/** Whether `active` uses a model this provider's catalog no longer lists, which stays shown for it. */
+export function keepsUnavailable(
+  provider: IProviderOption,
+  active: IWireModelSelection | null,
+): boolean {
+  const slug = active?.instanceId === provider.InstanceId ? active.model.trim() : "";
+  return (
+    slug !== "" &&
+    !(provider.HiddenModels ?? []).includes(slug) &&
+    missingFromCatalog(provider, slug)
+  );
+}
+
 /**
  * A provider tab lists favorites first, then its current models, with older ones behind Show more.
  * The Favorites tab lists favorites in provider order, and a query ranks every provider's models.
  */
 export function pickerList(input: {
   Providers: ReadonlyArray<IProviderOption>;
+  /** Providers whose models can't be picked now. */
+  Unready?: ReadonlySet<string>;
   Favorites: ReadonlyArray<IModelFavorite>;
   Tab: string | null;
   Query: string;
@@ -593,16 +661,10 @@ export function pickerList(input: {
   );
   const active = input.Active;
   const all = input.Providers.flatMap((provider) => {
-    const models: Array<IProviderOption["Models"][number] & { IsUnavailable?: true }> = [
-      ...provider.Models,
-    ];
-    // Follows appendUnavailableDynamicModelSelection in apps/web/src/modelSelection.ts.
-    const slug = active?.instanceId === provider.InstanceId ? active.model.trim() : "";
-    if (
-      slug !== "" &&
-      !(provider.HiddenModels ?? []).includes(slug) &&
-      missingFromCatalog(provider, slug)
-    ) {
+    const models: Array<IProviderOption["Models"][number] & { IsUnavailable?: true }> =
+      input.Unready?.has(provider.InstanceId) ? [] : [...provider.Models];
+    if (active !== null && keepsUnavailable(provider, active)) {
+      const slug = active.model.trim();
       models.push({ Slug: slug, Name: slug, IsDefault: false, IsUnavailable: true });
     }
     return models.map((model) => ({
@@ -612,6 +674,7 @@ export function pickerList(input: {
       Slug: model.Slug,
       Name: model.Name,
       IsFavorite: favorites.has(favoriteKey(provider.InstanceId, model.Slug)),
+      ...(model.IsNew ? { IsNew: true as const } : {}),
       ...(model.IsUnavailable ? { IsUnavailable: true as const } : {}),
       IsLegacy: model.IsLegacy === true,
       ShortName: model.ShortName,
@@ -655,6 +718,32 @@ export const RUNTIME_MODES: ReadonlyArray<IWireRuntimeMode> = [
   "auto",
   "full-access",
 ];
+
+/** Why the organization's policy forbids `mode`, or null when it doesn't. */
+export const runtimeModeDenial = (
+  config: Pick<IWireServerConfig, "managedPolicy"> | null | undefined,
+  mode: IWireRuntimeMode,
+): string | null =>
+  managedRuntimeModeDenial(
+    config?.managedPolicy as Parameters<typeof managedRuntimeModeDenial>[0],
+    mode,
+  ) ?? null;
+
+/**
+ * What the policy says about a thread already in a mode it forbids, with the broadest of `modes` it
+ * allows, or null when `mode` is allowed. Follows runtimeModeCeilingDenial in
+ * apps/web/src/components/chat/ChatComposer.tsx.
+ */
+export function runtimeModeCeiling(
+  config: Pick<IWireServerConfig, "managedPolicy"> | null | undefined,
+  mode: IWireRuntimeMode,
+  modes: ReadonlyArray<IWireRuntimeMode>,
+): { Denial: string; Fallback: IWireRuntimeMode | null } | null {
+  const Denial = runtimeModeDenial(config, mode);
+  if (Denial === null) return null;
+  const policy = config?.managedPolicy as Parameters<typeof clampManagedRuntimeMode>[0];
+  return { Denial, Fallback: clampManagedRuntimeMode(policy, mode, modes) ?? null };
+}
 
 // Follows draftSupportedRuntimeModes in apps/web/src/components/chat/runtimeModeConfig.ts.
 /** The modes at least one of these models' providers supports, or undefined for all of them. */

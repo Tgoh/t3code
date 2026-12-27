@@ -89,7 +89,8 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
   - What's left of Files: the Word, Excel and PowerPoint previews, with OpenDocument and rich text as they fit, then the EPUB, archive, disk image, SQLite and audio waveform viewers. See "Files preview".
   - Files cases not tried on a real iPhone: touch scrolling a very long text file or table, scrolling inside an HTML page, a font's specimen, a notebook with long code cells and tables, and a PDF: scrolling, pinching to zoom and selecting its text. Not tried in the whole app: a PDF in the browser's own viewer, which the preview browser doesn't have.
   - With Pull request, add the Diffs & pull requests page's Pull requests section and its two switches, "Open subagents, pull requests, and changes panels proactively" and "Open pull requests in T3 Code".
-- **Settings pages.** Build the pages still greyed out in the nav, in this order: Secrets, then the server settings of Browser and Devices.
+- **Offer to save a key pasted into the message box** (medium; `offerToStorePastedSecret` in `apps/web/src/components/chat/ChatComposer.tsx`, `PastedSecretChips.tsx`, `pendingKeys.ts`). `detectPastedSecrets` is already shared, and `/secret`'s action saves the key. Still to build: pending keys that outlive the box's remount but never reach the saved draft, a chip for each with its rename, reveal, replace, remove and "Paste as is" menu, the Secure key button, the send block until they're dealt with, and filling a waiting secret card instead. The chips add a row to the box, so it grows on a paste.
+- **Settings pages.** Build the server settings of Browser and Devices, still greyed out in the nav.
   - Environments: build with the multi-machine work.
   - SnapShots: desktop only, so build it if this client ever runs in the desktop app.
 

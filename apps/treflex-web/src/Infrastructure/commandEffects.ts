@@ -4,6 +4,7 @@ import type {
   ModelCapabilities,
   PeerLinkRequestAnswerInput,
   ProjectScript,
+  SecretReference,
   SecretRequestAnswerInput,
   ServerProviderSkill,
   ServerProviderSlashCommand,
@@ -181,6 +182,7 @@ export interface IProviderOption {
     SubProvider?: string;
     IsDefault: boolean;
     IsLegacy?: boolean;
+    IsNew?: true;
     Capabilities?: ModelCapabilities;
   }>;
   /** The models the user hid, each with how many shown models precede it. */
@@ -646,6 +648,15 @@ interface IStoreSecretEffect extends Effect {
 export const storeSecretEffect = defineEffect<IStoreSecretEffect, string | null>("storeSecret", {
   redact: true,
 });
+
+interface ICheckSecretEffect extends Effect {
+  $Type: "checkSecret";
+  EnvironmentId: string;
+  Source: SecretReference;
+}
+
+/** Answers with why the server couldn't read a secret from its provider, or null if it could. */
+export const checkSecretEffect = defineEffect<ICheckSecretEffect, string | null>("checkSecret");
 
 export interface ILinkAnswer {
   EnvironmentId: string;

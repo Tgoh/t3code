@@ -31,7 +31,10 @@ import { ChevronRightIcon } from "lucide-react";
 import { ModelListRow } from "./ModelListRow";
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
 import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
-import { getProviderStatusMessage, hasProviderSetup } from "./ProviderStatusBanner";
+import {
+  getProviderStatusMessage,
+  offersProviderSetup,
+} from "@t3tools/client-runtime/provider-setup";
 import {
   modelPickerLegacySectionKey,
   modelPickerModelKey,
@@ -135,15 +138,11 @@ function shouldOfferModelPickerSetup(
   entry: ProviderInstanceEntry,
   options: ReadonlyArray<ModelEsque>,
 ): boolean {
-  return (
-    entry.enabled &&
-    entry.status !== "disabled" &&
-    hasProviderSetup(entry.snapshot) &&
-    (!isProviderInstancePickerReady(entry) ||
-      !entry.installed ||
-      entry.snapshot.auth.status === "unauthenticated" ||
-      !options.some((option) => !option.isUnavailable))
-  );
+  return offersProviderSetup(entry.snapshot, {
+    enabled: entry.enabled,
+    ready: isProviderInstancePickerReady(entry),
+    hasModels: options.some((option) => !option.isUnavailable),
+  });
 }
 
 function adjacentModelPickerProvider(input: {
