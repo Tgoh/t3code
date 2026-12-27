@@ -65,7 +65,7 @@ import { createOverlayStack, OverlayContext } from "./overlays";
 import { CloneToasts } from "./ProjectClone";
 import Root from "./Root";
 import { SettingsView } from "./SettingsView";
-import { createKeyDispatcher, runPanelShortcut } from "./shortcuts";
+import { createKeyDispatcher, runPanelShortcut, terminalOwner } from "./shortcuts";
 import { Sidebar, SidebarToggle } from "./Sidebar";
 import { SidebarRail } from "./SidebarRail";
 import { shownSidebarWidth } from "./sidebarWidth";
@@ -75,6 +75,8 @@ import ThreadSession, {
   projectName as projectNameSelector,
   type IThreadSession,
 } from "./ThreadSession";
+import { closeTerminal } from "./Terminal";
+import { TerminalPanel, useTerminalMenuItem } from "./TerminalPanel";
 import { ThreadBanners } from "./ThreadBanners";
 import { CHAT_STAGE, ThreadView } from "./ThreadView";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/Empty";
@@ -92,6 +94,7 @@ import { ViewportDebug } from "./ViewportDebug";
 import {
   createMediaQuery,
   createSidebarSheet,
+  enterPanel,
   PANEL_SHEET_QUERY,
   SIDEBAR_SHEET_QUERY,
   SidebarSheetContext,
@@ -127,6 +130,11 @@ const NewThreadViewBody = () => {
   const projectName = () => sessionProjectName() ?? "Unknown project";
   const sessionState = useEntity(session);
   const details = createDetailsStage();
+  const dispatch = useDispatch();
+  const terminalItem = useTerminalMenuItem();
+  const menuItems = () => [...details.menuItems(), ...terminalItem()];
+  const panelSheet = createMediaQuery(PANEL_SHEET_QUERY);
+  const terminal = () => sessionState().Terminal;
   let stage!: HTMLDivElement;
   onSettled(() => {
     const observer = new ResizeObserver(() =>
@@ -148,12 +156,12 @@ const NewThreadViewBody = () => {
           <span class={CRUMB_SEPARATOR}>/</span>
           <h1 class={CRUMB_TITLE}>New thread</h1>
         </div>
-        <Show when={details.menuItems().length > 0}>
+        <Show when={menuItems().length > 0}>
           <div class="flex flex-none gap-1">
             <ThreadMenu
               ref={details.setAnchor}
               threadId={sessionState().ThreadId}
-              items={details.menuItems()}
+              items={menuItems()}
             />
           </div>
         </Show>
@@ -170,6 +178,16 @@ const NewThreadViewBody = () => {
           <Composer />
         </div>
       </div>
+      <Show when={terminal().Open}>
+        <Show when={panelSheet()}>
+          <SheetBackdrop
+            contained
+            ref={enterPanel}
+            onClick={() => void dispatch(closeTerminal, terminal().$Id)}
+          />
+        </Show>
+        <TerminalPanel state={terminal()} />
+      </Show>
       <LayoutApprovalDialog />
     </FileDropSection>
   );
@@ -350,8 +368,12 @@ const EnvironmentViewBody = () => {
       }
       default:
         return (
-          runPanelShortcut(command, environmentPanelShortcuts(), dispatch) ||
-          activeComposer()?.run(command, event) === true
+          runPanelShortcut(
+            command,
+            environmentPanelShortcuts(),
+            dispatch,
+            terminalOwner(event.target),
+          ) || activeComposer()?.run(command, event) === true
         );
     }
   };
@@ -396,8 +418,7 @@ const EnvironmentViewBody = () => {
     // The file editor's field is inside a shadow root, whose host is the event's target out here.
     editableFocus = isEditable(event.composedPath()[0] ?? event.target),
   ) => {
-    const terminalFocus =
-      event.target instanceof Element && event.target.closest("[data-terminal-drawer]") !== null;
+    const terminalFocus = terminalOwner(event.target) !== null;
     const command = resolveShortcutCommand(
       event,
       keybindings(),
