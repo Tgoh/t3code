@@ -1,6 +1,13 @@
 import { leadFor, type ShownOrder } from "@t3tools/client-runtime/state/thread-search";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
-import { useResource, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
+import {
+  useResource,
+  useDispatch,
+  useEntity,
+  useInFlight,
+  useProvider,
+  useSelect,
+} from "treflex-solid";
 import { Portal } from "@solidjs/web";
 import {
   createEffect,
@@ -110,6 +117,7 @@ import {
   projectSort as projectSortSelector,
   setPreferences,
   setProjectHidden,
+  fillSettled,
   showMoreSettled,
   sidebarLayout,
   toggleFolder,
@@ -226,6 +234,7 @@ const SidebarBody = () => {
   const dispatch = useDispatch();
   const environmentState = useEntity(environment);
   const environmentSidebarLayout = useSelect(sidebarLayout, environment);
+  const loadingSettled = useInFlight(fillSettled, () => environmentState());
   const environmentMinute = useSelect(minute, environment);
   const environmentActiveProjects = useSelect(activeProjects, environment);
   const environmentProjectSort = useSelect(projectSortSelector, environment);
@@ -263,7 +272,12 @@ const SidebarBody = () => {
   const [second, setSecond] = createSignal(Date.now());
   const hiddenProjects = createMemo(() => new Set(preferences().HiddenProjects));
   const hiddenList = () =>
-    restorableProjects(shellState().Projects, hiddenProjects(), shellSidebarThreads());
+    restorableProjects(
+      shellState().Projects,
+      hiddenProjects(),
+      shellSidebarThreads(),
+      shellState().OlderSettled,
+    );
   const [moreMenu, setMoreMenu] = createSignal<HTMLElement | null>(null);
   const projects = () =>
     environmentActiveProjects().filter((project) => !hiddenProjects().has(project.id));
@@ -432,8 +446,8 @@ const SidebarBody = () => {
     () => [...folders().keys(), ...layout().Order].join(" "),
     () => shiftGuard?.update(),
   );
-  const shelf = (threads: IWireThreadShell[], open: boolean, limit = Infinity) =>
-    open ? threads.slice(0, limit) : threads.filter((thread) => thread.id === selected());
+  const shelf = (threads: IWireThreadShell[], open: boolean) =>
+    open ? threads : threads.filter((thread) => thread.id === selected());
   const targetProject = () => environmentCurrentProjectId() ?? projects()[0]?.id ?? null;
 
   const [query, setQuery] = createSignal("");
@@ -1007,30 +1021,29 @@ const SidebarBody = () => {
                     {(thread) => card(thread, "snoozed")}
                   </For>
                 </Show>
-                <Show when={sections().Settled.length > 0}>
+                <Show when={layout().Settled.Count > 0}>
                   <SectionHeader
                     label="Settled"
-                    count={sections().Settled.length}
+                    count={layout().Settled.Count}
                     open={shelves().SettledOpen}
                     onToggle={() => void dispatch(toggleShelf, environment, "Settled")}
                   />
-                  <For
-                    each={shelf(sections().Settled, shelves().SettledOpen, shelves().SettledShown)}
-                  >
-                    {(thread) => card(thread, "settled")}
-                  </For>
-                  <Show
-                    when={
-                      shelves().SettledOpen && sections().Settled.length > shelves().SettledShown
-                    }
-                  >
+                  <For each={layout().Settled.Rows}>{(thread) => card(thread, "settled")}</For>
+                  <Show when={shelves().SettledOpen && layout().Settled.Hidden > 0}>
                     <li>
                       <button
                         type="button"
                         class="cursor-pointer border-0 bg-transparent px-2.5 py-1 text-[12px] text-sidebar-muted-foreground hover:text-sidebar-foreground"
-                        onClick={() => void dispatch(showMoreSettled, environment)}
+                        aria-disabled={loadingSettled() ? "true" : undefined}
+                        onClick={() => {
+                          if (!loadingSettled()) void dispatch(showMoreSettled, environment);
+                        }}
                       >
-                        Show more
+                        {loadingSettled()
+                          ? "Loading"
+                          : shelves().SettledFailed
+                            ? "Could not load older threads. Retry"
+                            : "Show more"}
                       </button>
                     </li>
                   </Show>

@@ -48,7 +48,14 @@ const layout = (threads: object[], input: Partial<ISidebarInput>) =>
     ProjectSort: "manual",
     Inbox: { Entries: {}, Returns: {} },
     Held: null,
-    Shelves: { WorkingOpen: true, SnoozedOpen: false, SettledOpen: false, SettledShown: 25 },
+    Shelves: {
+      WorkingOpen: true,
+      SnoozedOpen: false,
+      SettledOpen: false,
+      SettledShown: 25,
+      SettledFailed: false,
+    },
+    Older: null,
     ...input,
   });
 

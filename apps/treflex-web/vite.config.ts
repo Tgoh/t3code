@@ -6,6 +6,7 @@ import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import "vite-plus/test/config";
+import { playwright } from "vite-plus/test/browser-playwright";
 import { defineConfig, type Plugin } from "vite-plus";
 import solidPlugin from "@solidjs/vite-plugin";
 
@@ -97,7 +98,26 @@ export default defineConfig(({ mode }) => ({
             { extends: true, test: { name: "node", include: ["src/**/*.test.ts"] } },
             {
               extends: true,
-              test: { name: "dom", include: ["src/**/*.test.tsx"], environment: "jsdom" },
+              test: {
+                name: "dom",
+                include: ["src/**/*.test.tsx"],
+                exclude: ["src/**/*.browser.test.tsx"],
+                environment: "jsdom",
+              },
+            },
+            {
+              extends: true,
+              test: {
+                name: "browser",
+                include: ["src/**/*.browser.test.tsx"],
+                browser: {
+                  enabled: true,
+                  headless: true,
+                  provider: playwright(),
+                  instances: [{ browser: "chromium" }],
+                  screenshotFailures: false,
+                },
+              },
             },
           ],
         }),

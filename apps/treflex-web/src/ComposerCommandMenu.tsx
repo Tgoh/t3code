@@ -35,6 +35,7 @@ import {
 import { Blocks, Folder, MessagesSquare, Package, Settings, UserRound } from "./icons";
 import { stepHighlight } from "./listNavigation";
 import { FileIcon } from "./Markdown";
+import { useOlderThreadSearch } from "./messageSearch";
 import { slashOffers } from "./slashCommands";
 import ThreadSession from "./ThreadSession";
 import { clockNow } from "./timestamps";
@@ -77,6 +78,7 @@ export function useComposerMenu(text: () => string, cursor: () => number) {
   const files = useProvider(FileSearchProvider, () => ({ Query: null, Root: null, Entries: [] }));
   const dispatch = useDispatch();
   const filesState = useEntity(files);
+  const searchOlderThreads = useOlderThreadSearch();
   const folder = useProvider(FolderSkillsProvider, getDefaultFolderSkills);
   const folderState = useEntity(folder);
   const scanning = useInFlight(scanFolder, () => folderState());
@@ -167,6 +169,7 @@ export function useComposerMenu(text: () => string, cursor: () => number) {
         sessionFileSearchRoot(),
         held.query,
       );
+      searchOlderThreads(held.query);
     },
   };
 }

@@ -1,7 +1,7 @@
 import { visibleThreadSearch } from "@t3tools/client-runtime/state/thread-search";
 import { THREAD_SEARCH_QUERY_MAX_LENGTH } from "@t3tools/contracts";
 import { messageSearchTokens } from "@t3tools/shared/paletteSearch";
-import { type ActionGenerator, attempt, type Entity, action } from "treflex";
+import { type ActionGenerator, attempt, type Entity, action, publishToNearest } from "treflex";
 import { useProvider, useEntity, createProvider, useDispatch } from "treflex-solid";
 import { type Accessor, createMemo } from "solid-js";
 
@@ -9,6 +9,7 @@ import Environment from "./Environment";
 import { searchThreadsEffect } from "./Infrastructure/commandEffects";
 import { delay } from "./Infrastructure/delay";
 import { ServerError } from "./Infrastructure/serverError";
+import type { IOlderSettled } from "./olderSettled";
 import type { IThreadSearchMatch } from "./threadSearch";
 
 const DEBOUNCE_MS = 120;
@@ -20,6 +21,8 @@ export interface IMessageSearch extends Entity<IMessageSearch> {
   Matches: IThreadSearchMatch[];
   /** The server failed the search for `Query`, so its empty `Matches` means nothing. */
   Failed: boolean;
+  /** The shell snapshot the search also found left-out settled threads for: a newer one drops them. */
+  OlderAsOf: number | null;
 }
 
 const sameScope = (left: readonly string[], right: readonly string[]) =>
@@ -36,21 +39,28 @@ export const searchMessages = action(
     environmentId: string,
     query: string,
     scope: readonly string[] = [],
+    older: Pick<IOlderSettled, "Before" | "AsOfSequence"> | null = null,
+    titlesOnly = !searchesMessages(query),
   ): ActionGenerator {
-    if (query === draft.Query && sameScope(scope, draft.Scope)) return;
+    const asOf = older?.AsOfSequence ?? null;
+    if (query === draft.Query && sameScope(scope, draft.Scope) && asOf === draft.OlderAsOf) return;
     yield* delay(DEBOUNCE_MS);
     const [failure, found] = yield* attempt(
       searchThreadsEffect({
         EnvironmentId: environmentId,
         Query: query,
         ...(scope.length === 0 ? {} : { ProjectIds: [...scope] }),
+        ...(older === null ? {} : { OlderSettledBefore: older.Before, TitlesOnly: titlesOnly }),
       }),
       ServerError,
     );
+    if (!failure && found.Older !== null)
+      yield* publishToNearest(draft, "Shell/OlderFound", { Rows: found.Older });
     draft.Matches = failure ? [] : found.Matches;
     draft.Failed = failure !== null;
     draft.Query = query;
     draft.Scope = [...scope];
+    draft.OlderAsOf = asOf;
   },
   { whileRunning: "restart" },
 );
@@ -75,20 +85,27 @@ export function useMessageSearch(
 ) {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
-  const held = useProvider(MessageSearchProvider, () => ({
-    Query: "",
-    Scope: [],
-    Matches: [],
-    Failed: false,
-  }));
+  const held = useProvider(MessageSearchProvider, emptySearch);
   const dispatch = useDispatch();
   const heldState = useEntity(held);
   const normalized = createMemo(() => normalizeMessageQuery(query()));
-  const active = createMemo(() => searchesMessages(normalized()));
+  const olderSettled = () => environmentState().Replica.Shell.OlderSettled;
+  // Follows canSearch in useThreadSearch: the titles of left-out settled threads match from two letters.
+  const searches = (normal: string) =>
+    searchesMessages(normal) || (olderSettled() !== null && normal.length >= 2);
+  const active = createMemo(() => searches(normalized()));
   const search = (next: string) => {
     const normal = normalizeMessageQuery(next);
-    if (searchesMessages(normal))
-      void dispatch(searchMessages, held, environmentState().EnvironmentId, normal, scope());
+    if (!searches(normal)) return;
+    const older = olderSettled();
+    void dispatch(
+      searchMessages,
+      held,
+      environmentState().EnvironmentId,
+      normal,
+      scope(),
+      older === null ? null : { Before: older.Before, AsOfSequence: older.AsOfSequence },
+    );
   };
   const visible = createMemo(() => {
     if (!active()) return { query: "", matches: [] as readonly IThreadSearchMatch[] };
@@ -110,5 +127,23 @@ export function useMessageSearch(
     search,
   };
 }
+
+// Follows the titlesOnly useThreadSearch in apps/web/src/components/chat/useComposerMenuItems.ts.
+/** A search that brings the left-out settled threads whose titles match into the shell. */
+export function useOlderThreadSearch() {
+  const environmentState = useEntity(useProvider(Environment));
+  const held = useProvider(MessageSearchProvider, emptySearch);
+  const dispatch = useDispatch();
+  return (query: string) => {
+    const normal = normalizeMessageQuery(query);
+    const { EnvironmentId, Replica } = environmentState();
+    const older = Replica.Shell.OlderSettled;
+    if (older === null || normal.length < 2) return;
+    const { Before, AsOfSequence } = older;
+    void dispatch(searchMessages, held, EnvironmentId, normal, [], { Before, AsOfSequence }, true);
+  };
+}
+
+const emptySearch = () => ({ Query: "", Scope: [], Matches: [], Failed: false, OlderAsOf: null });
 
 const MessageSearchProvider = createProvider<IMessageSearch>("MessageSearch", { component: true });

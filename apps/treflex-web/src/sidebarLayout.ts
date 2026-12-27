@@ -3,6 +3,15 @@ import { sortInboxThreadsByReturn } from "@t3tools/client-runtime/state/thread-i
 import { type IInbox, isWorkingIn } from "./inbox";
 import type { IPreferences } from "./Infrastructure/preferences";
 import type { IWireProject, IWireThreadShell } from "./Infrastructure/wire";
+import {
+  frontierOf,
+  type IOlderCursor,
+  type IOlderSettled,
+  type ISettledScope,
+  isListedSettled,
+  settledScope,
+  unloadedCount,
+} from "./olderSettled";
 import { type IProjectSort, orderFolders } from "./projectOrder";
 import {
   type IProjectFolder,
@@ -16,14 +25,14 @@ import {
 } from "./Shell";
 import { liveScope, scopeThreads } from "./threadSearch";
 
-export const SETTLED_PAGE = 25;
-
 /** Which of the sidebar's shelves are open on this page. Not kept across reloads. */
 export interface IShelves {
   WorkingOpen: boolean;
   SnoozedOpen: boolean;
   SettledOpen: boolean;
   SettledShown: number;
+  /** The last page of older settled threads failed to load. */
+  SettledFailed: boolean;
 }
 
 export interface ISidebarInput {
@@ -39,6 +48,8 @@ export interface ISidebarInput {
   /** The folders' split as it stood when a hold on the rows began, by thread id. */
   Held: Record<string, boolean> | null;
   Shelves: IShelves;
+  /** The settled threads the shell left out, or null when it holds them all. */
+  Older: IOlderSettled | null;
 }
 
 const sortable = (value: string | null | undefined) => {
@@ -114,12 +125,27 @@ function bySend(threads: IWireThreadShell[]): IWireThreadShell[] {
   return threads.toSorted(newestFirst(stamps));
 }
 
+export interface ISettledShelf {
+  /** The rows to show: a closed shelf keeps only the open thread's. */
+  Rows: IWireThreadShell[];
+  /** How many rows an open shelf could show from the threads held. */
+  Listed: number;
+  /** Every settled thread past the filter, held or not. */
+  Count: number;
+  /** How many of `Count` an open shelf doesn't show yet. */
+  Hidden: number;
+  Scope: ISettledScope;
+  /** Where the next page starts, or null when nothing is left to read. */
+  Frontier: IOlderCursor | null;
+}
+
 export interface ISidebarLayout {
   /** The project filter, less projects that are gone or hidden. */
   Scope: string[];
   /** Threads past the hidden projects and the filter, which search also reads. */
   Visible: IWireThreadShell[];
   Sections: ISidebarSections;
+  Settled: ISettledShelf;
   /** Ordered project folders while grouped by project, else empty. */
   Folders: IProjectFolder[];
   /** Thread ids as the sidebar lists them, for next and previous thread. */
@@ -164,14 +190,42 @@ export function restorableProjects(
   projects: Record<string, IWireProject>,
   hidden: ReadonlySet<string>,
   threads: readonly IWireThreadShell[],
+  older: IOlderSettled | null = null,
 ): IWireProject[] {
   return Object.values(projects)
     .filter(
       (project) =>
         hidden.has(project.id) &&
-        (project.archivedAt == null || threads.some((thread) => thread.projectId === project.id)),
+        (project.archivedAt == null ||
+          (older?.Counts[project.id] ?? 0) > 0 ||
+          threads.some((thread) => thread.projectId === project.id)),
     )
     .sort((left, right) => left.title.localeCompare(right.title));
+}
+
+// Follows the Settled part of deriveThreadListShelves in
+// packages/client-runtime/src/state/threadList.ts.
+function settledShelf(
+  input: ISidebarInput,
+  settled: IWireThreadShell[],
+  visible: IWireThreadShell[],
+  scope: ISettledScope,
+): ISettledShelf {
+  const { Older: older, SelectedId: selectedId, Shelves: shelves } = input;
+  const frontier = frontierOf(older, scope);
+  const listed = settled.filter((thread) => isListedSettled(thread, frontier));
+  const shown = listed.slice(0, shelves.SettledShown);
+  const open = settled.find((thread) => thread.id === selectedId);
+  if (open !== undefined && !shown.includes(open)) shown.push(open);
+  const count = settled.length + unloadedCount(older, scope.ProjectIds, visible);
+  return {
+    Rows: shelves.SettledOpen ? shown : open === undefined ? [] : [open],
+    Listed: listed.length,
+    Count: count,
+    Hidden: Math.max(0, count - shown.length),
+    Scope: scope,
+    Frontier: frontier,
+  };
 }
 
 export function layoutSidebar(input: ISidebarInput): ISidebarLayout {
@@ -213,6 +267,12 @@ export function layoutSidebar(input: ISidebarInput): ISidebarLayout {
   const onlySelected = (threads: IWireThreadShell[]) =>
     threads.filter((thread) => thread.id === selectedId);
   const closed = new Set(preferences.ClosedFolders);
+  const settled = settledShelf(
+    input,
+    sections.Settled,
+    visible,
+    settledScope(Object.keys(input.Projects), hidden, scope),
+  );
   const order = [
     ...sections.Pinned,
     ...(preferences.GroupByProject
@@ -222,14 +282,13 @@ export function layoutSidebar(input: ISidebarInput): ISidebarLayout {
       : sections.Active),
     ...(shelves.WorkingOpen ? sections.Working : onlySelected(sections.Working)),
     ...(shelves.SnoozedOpen ? sections.Snoozed : onlySelected(sections.Snoozed)),
-    ...(shelves.SettledOpen
-      ? sections.Settled.slice(0, shelves.SettledShown)
-      : onlySelected(sections.Settled)),
+    ...settled.Rows,
   ].map((thread) => thread.id);
   return {
     Scope: [...scope],
     Visible: visible,
     Sections: sections,
+    Settled: settled,
     Folders: folders,
     Order: order,
   };

@@ -42,6 +42,12 @@ export interface IThreadTarget {
   Title: string;
   /** Only this client's environment can be opened; another machine's thread is shown, not linked. */
   Openable: boolean;
+  /** For a thread of this environment the shell doesn't hold: the ids it may be, to ask the server for. */
+  Lookup?: {
+    ThreadIds: string[];
+    /** What a link says when the server has none of them; null keeps the title. */
+    Unknown: string | null;
+  };
 }
 
 export interface IMessageFold {
@@ -103,6 +109,9 @@ export function messageFold(
   };
 }
 
+const lookupOf = (threadId: string, title: IThreadTitle): Pick<IThreadTarget, "Lookup"> =>
+  title(threadId) === undefined ? { Lookup: { ThreadIds: [threadId], Unknown: null } } : {};
+
 function senderOf(
   message: ISentMessage,
   environmentId: string,
@@ -115,6 +124,7 @@ function senderOf(
       Ref: { environmentId: linked.environmentId, threadId: linked.threadId } as ScopedThreadRef,
       Title: (here ? title(linked.threadId)?.trim() : undefined) || linked.title.trim(),
       Openable: here,
+      ...(here ? lookupOf(linked.threadId, title) : {}),
     };
   }
   if (message.senderThreadId === undefined) return null;
@@ -122,6 +132,7 @@ function senderOf(
     Ref: { environmentId, threadId: message.senderThreadId } as ScopedThreadRef,
     Title: title(message.senderThreadId)?.trim() ?? "",
     Openable: true,
+    ...lookupOf(message.senderThreadId, title),
   };
 }
 
@@ -169,8 +180,7 @@ export const appOrigins = (): string[] =>
   typeof location === "undefined" ? [] : [location.origin];
 
 // Follows MarkdownThreadLink and threadLinkOrigins in
-// apps/web/src/components/chat/MarkdownThreadLink.tsx, without its metadata lookup: a thread of
-// this environment the shell doesn't hold still opens.
+// apps/web/src/components/chat/MarkdownThreadLink.tsx.
 export function threadLinkTarget(
   href: string,
   label: string | null,
@@ -189,7 +199,15 @@ export function threadLinkTarget(
     if (known !== undefined)
       return { Ref: ref, Title: known.trim() || label || "Thread", Openable: true };
   }
-  return { Ref: candidates[0]!, Title: label ?? "Thread", Openable: true };
+  return {
+    Ref: candidates[0]!,
+    Title: label ?? "Thread",
+    Openable: true,
+    Lookup: {
+      ThreadIds: candidates.map((ref) => ref.threadId),
+      Unknown: label ?? unknownThreadLinkLabel(link, environmentId as EnvironmentId),
+    },
+  };
 }
 
 /** A `t3-context://…/thread/…` chip resolves through the message's own context records. */
@@ -213,5 +231,6 @@ export function contextThreadTarget(
     } as ScopedThreadRef,
     Title: (here ? title(record.threadId)?.trim() : undefined) || record.title,
     Openable: here,
+    ...(here ? lookupOf(record.threadId, title) : {}),
   };
 }

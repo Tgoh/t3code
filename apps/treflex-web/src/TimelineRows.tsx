@@ -73,6 +73,7 @@ import { embedOf } from "./embeds";
 import { HtmlRenderFrame } from "./HtmlRender";
 import { McpAppFrame } from "./McpApp";
 import { ItemRequestRow } from "./ItemRequestViews";
+import { useLinkedThread } from "./linkedThread";
 import { FileIcon, Markdown } from "./Markdown";
 import {
   buildChangedFilesTree,
@@ -689,26 +690,33 @@ function useRow(props: IRowProps) {
   };
 }
 
-export function FoldHeader(props: { fold: IMessageFold; expanded: boolean; onToggle: () => void }) {
+/** Mounted once for each sender. */
+function FoldSender(props: { threadId: string; label: string }) {
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
+  const linked = useLinkedThread([untrack(() => props.threadId)]);
+  return (
+    <button
+      type="button"
+      class={`${FOLD_LABEL} cursor-pointer border-0 bg-transparent p-0 hover:text-foreground hover:underline`}
+      data-tip="Open thread"
+      onClick={() => dispatch(selectThread, environment, props.threadId)}
+    >
+      {linked.known()?.Title.trim() || props.label}
+    </button>
+  );
+}
+
+export function FoldHeader(props: { fold: IMessageFold; expanded: boolean; onToggle: () => void }) {
   return (
     <div class="flex min-w-0 items-center gap-1.5 px-3 py-2 text-[14px] [&>svg]:size-4 [&>svg]:flex-none [&>svg]:text-muted-foreground">
       <Dynamic component={props.fold.Kind === "agent" ? MessagesSquare : CalendarClock} />
       <Show
-        when={props.fold.Sender?.Openable ? props.fold.Sender : null}
+        when={props.fold.Sender?.Openable ? props.fold.Sender.Ref.threadId : null}
+        keyed
         fallback={<span class={FOLD_LABEL}>{props.fold.Label}</span>}
       >
-        {(sender) => (
-          <button
-            type="button"
-            class={`${FOLD_LABEL} cursor-pointer border-0 bg-transparent p-0 hover:text-foreground hover:underline`}
-            data-tip="Open thread"
-            onClick={() => dispatch(selectThread, environment, sender().Ref.threadId)}
-          >
-            {props.fold.Label}
-          </button>
-        )}
+        {(threadId: string) => <FoldSender threadId={threadId} label={props.fold.Label} />}
       </Show>
       <button
         type="button"

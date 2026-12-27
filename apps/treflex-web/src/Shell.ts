@@ -42,7 +42,19 @@ import {
 } from "treflex";
 import { createProvider } from "treflex-solid";
 
-import { type IThreadCommand, sendThreadCommand } from "./Infrastructure/commandEffects";
+import {
+  type IThreadCommand,
+  olderSettledEffect,
+  sendThreadCommand,
+} from "./Infrastructure/commandEffects";
+import {
+  countPart,
+  cursorAfter,
+  type IOlderRows,
+  type IOlderSettled,
+  type ISettledScope,
+  olderSettledOf,
+} from "./olderSettled";
 import type { IShownNotification } from "./Infrastructure/notifications";
 import { clockNowEffect } from "./Infrastructure/preferences";
 import {
@@ -101,16 +113,26 @@ declare module "treflex" {
     /** Thread rows arrived, or a held one started, which a side chat or a new thread's draft may be waiting for. */
     "Shell/ThreadsArrived": {};
     "Shell/ProjectsChanged": {};
+    /** The shell caught up with the server, so rows it left out can be read. */
+    "Shell/Synchronized": {};
+    /** Fewer settled threads are held or counted, so the open Settled shelf may need another page. */
+    "Shell/SettledChanged": {};
+    /** A search found settled threads the shell left out. */
+    "Shell/OlderFound": { Rows: IOlderRows };
   }
 }
 
 const REOPEN_MS = 1_000;
+/** As COUNT_REREAD_DELAY in packages/client-runtime/src/state/olderSettledThreads.ts. */
+const RECOUNT_MS = 500;
 
 export interface IShell extends Entity<IShell> {
   EnvironmentId: string;
   LastSequence: number;
   Projects: Record<string, IWireProject>;
   Threads: Record<string, IWireThreadShell>;
+  /** What the last snapshot left out of `Threads`, or null when it left out no settled thread. */
+  OlderSettled: IOlderSettled | null;
 }
 
 export function getDefaultShell(environmentId: string): Omit<IShell, "$Id"> {
@@ -119,6 +141,7 @@ export function getDefaultShell(environmentId: string): Omit<IShell, "$Id"> {
     LastSequence: 0,
     Projects: {},
     Threads: {},
+    OlderSettled: null,
   };
 }
 
@@ -160,6 +183,7 @@ function applyEnrichment(draft: IShell, projects: IWireProject[], roots: string[
 // settled threads, so nothing about the thread itself follows from its absence here.
 function applySnapshot(draft: IShell, snapshot: IWireShellSnapshot): void {
   draft.LastSequence = snapshot.snapshotSequence;
+  draft.OlderSettled = olderSettledOf(snapshot);
   reconcile(
     draft.Projects,
     byId(snapshot.projects.map((p) => retainRepositoryIdentity(draft.Projects[p.id], p))),
@@ -209,6 +233,110 @@ function applyItem(draft: IShell, item: Exclude<IWireShellItem, { kind: "synchro
     default:
       item satisfies never;
   }
+}
+
+/** When each thread left the shell since its last snapshot, so a read from before then can't bring it back. */
+const removalsOf = transientKind("Shell/Removals", { At: {} as Record<string, number> });
+
+// Follows threadFamilyRowsMissingFromShell in packages/client-runtime/src/state/threadFamilies.ts:
+// a held row is at least as new as any read of it.
+/** Holds the listed threads of a read the shell doesn't have. False when a newer snapshot outdated it. */
+export const holdOlderRows = action(function* holdOlderRows(
+  draft: IShell,
+  read: IOlderRows,
+): ActionGenerator<boolean> {
+  if (draft.OlderSettled === null || read.SnapshotSequence < draft.OlderSettled.AsOfSequence)
+    return false;
+  const removals = yield* removalsOf(draft);
+  for (const thread of read.Threads) {
+    if (!isListedThreadLineage(thread.lineage as never) || draft.Threads[thread.id] !== undefined)
+      continue;
+    if ((removals.At[thread.id] ?? -1) > read.SnapshotSequence) continue;
+    draft.Threads[thread.id] = thread;
+  }
+  return true;
+});
+
+// The read can beat the stream item that changed the thread, which then looks like no change to
+// `followItem`, so the counts are read again here.
+/** Holds the rows read for the open thread. False when a newer snapshot outdated them. */
+export const holdOpenedRows = action(function* holdOpenedRows(
+  draft: IShell,
+  read: IOlderRows,
+): ActionGenerator<boolean> {
+  if (!(yield* holdOlderRows(draft, read))) return false;
+  yield* startTimer(Recount, draft, { everyMs: RECOUNT_MS });
+  return true;
+});
+
+/** Holds a page of older settled threads, and records how far down `scope` now reaches. */
+export const holdOlderPage = action(function* holdOlderPage(
+  draft: IShell,
+  scope: ISettledScope,
+  read: IOlderRows,
+): ActionGenerator {
+  if (!(yield* holdOlderRows(draft, read)) || draft.OlderSettled === null) return;
+  draft.OlderSettled.Frontiers[scope.Key] = cursorAfter(read.Threads);
+});
+
+export const Recount = action(function* runRecount(draft: IShell): ActionGenerator {
+  yield* stopTimer(Recount, draft);
+  yield* handOff(countOlder(draft));
+});
+
+const countOlder = action(
+  function* countOlder(draft: IShell): OpenGenerator {
+    const before = draft.OlderSettled?.Before;
+    if (before === undefined) return;
+    const [failure, read] = yield* attempt(
+      open(
+        olderSettledEffect({
+          EnvironmentId: draft.EnvironmentId,
+          Before: { settledAt: before },
+          ProjectIds: null,
+          Limit: 0,
+        }),
+      ),
+      ServerError,
+    );
+    const older = draft.OlderSettled;
+    if (failure || older === null || read.SnapshotSequence < older.AsOfSequence) return;
+    if (older.Before !== before) return;
+    older.Counts = read.Counts;
+    yield* publishToNearest(draft, "Shell/SettledChanged");
+  },
+  { whileRunning: "restart" },
+);
+
+/** Applies a stream item, noting what it changes about the settled threads the shell left out. */
+function* followItem(
+  draft: IShell,
+  item: Exclude<IWireShellItem, { kind: "synchronized" }>,
+): ActionGenerator {
+  const id =
+    item.kind === "thread.updated"
+      ? item.thread.id
+      : item.kind === "thread.removed"
+        ? item.threadId
+        : null;
+  const before = draft.OlderSettled?.Before;
+  const held = id === null ? undefined : draft.Threads[id];
+  const part = before === undefined ? null : countPart(held, before);
+  const settled = held?.settledOverride === "settled";
+  const last = draft.LastSequence;
+  applyItem(draft, item);
+  if (item.kind === "snapshot") {
+    if (item.resolvedRepositoryIdentityRoots === undefined) (yield* removalsOf(draft)).At = {};
+    return;
+  }
+  if (id === null || draft.LastSequence === last) return;
+  const next = draft.Threads[id];
+  if (next === undefined) (yield* removalsOf(draft)).At[id] = draft.LastSequence;
+  if (settled && next?.settledOverride !== "settled")
+    yield* publishToNearest(draft, "Shell/SettledChanged");
+  // A thread that left may be one of the older ones without having been held here.
+  if (before !== undefined && (next === undefined || countPart(next, before) !== part))
+    yield* startTimer(Recount, draft, { everyMs: RECOUNT_MS });
 }
 
 function* selectedThreadId(draft: IShell): SelectorGenerator<string | null> {
@@ -392,6 +520,7 @@ export const Stream = action(function* Stream(
     yield* notifyChanges(draft);
     if ((yield* lastVisit(draft)).Unconfirmed !== null)
       yield* handOff(visitShown(draft, { Retry: true }));
+    yield* publishToNearest(draft, "Shell/Synchronized");
   } else {
     const projects = changesProjects(message.Item) ? faviconKeys(draft) : null;
     const threads = dropsThreads(message.Item) ? Object.keys(draft.Threads) : null;
@@ -403,7 +532,7 @@ export const Stream = action(function* Stream(
           item.location === "active" &&
           (draft.Threads[item.thread.id] === undefined ||
             (threadStarted(item.thread) && !threadStarted(draft.Threads[item.thread.id])));
-    applyItem(draft, message.Item);
+    yield* followItem(draft, message.Item);
     if (arrives) yield* publishToNearest(draft, "Shell/ThreadsArrived");
     const favicons = projects === null ? [] : newFavicons(draft, projects);
     if (favicons.length > 0) yield* handOff(requestFavicons(draft, favicons));
@@ -439,7 +568,7 @@ export const InboxGrace = action(function* InboxGrace(draft: IShell) {
   yield* scheduleInbox(draft, inbox, now);
 });
 
-named("Shell", { Stream, Reopen, NotifyRelease, InboxGrace });
+named("Shell", { Stream, Reopen, NotifyRelease, InboxGrace, Recount });
 
 export function* shellSynchronized(draft: IShell): SelectorGenerator<boolean> {
   return (yield* streamState(draft)).Synchronized;

@@ -39,6 +39,7 @@ import {
   queueCommandImpl,
   forkThreadImpl,
   mergeBackImpl,
+  threadLinksImpl,
   threadTitlesImpl,
   respondRequestImpl,
   answerSecretImpl,
@@ -49,6 +50,8 @@ import {
   rewindImpl,
   searchEntriesImpl,
   searchThreadsImpl,
+  olderSettledImpl,
+  threadFamilyImpl,
   startCloneImpl,
   startTurnImpl,
   stopThreadImpl,
@@ -144,6 +147,7 @@ runtime.registerImplementation(handoffOptionsImpl);
 runtime.registerImplementation(rewindImpl);
 runtime.registerImplementation(forkThreadImpl);
 runtime.registerImplementation(mergeBackImpl);
+runtime.registerImplementation(threadLinksImpl);
 runtime.registerImplementation(threadTitlesImpl);
 runtime.registerImplementation(queueCommandImpl);
 runtime.registerImplementation(projectCommandImpl);
@@ -152,6 +156,8 @@ runtime.registerImplementation(fileKindsImpl);
 runtime.registerImplementation(searchEntriesImpl);
 runtime.registerImplementation(scanFolderImpl);
 runtime.registerImplementation(searchThreadsImpl);
+runtime.registerImplementation(olderSettledImpl);
+runtime.registerImplementation(threadFamilyImpl);
 runtime.registerImplementation(startCloneImpl);
 runtime.registerImplementation(cloneControlImpl);
 runtime.registerImplementation(newProjectImpl);

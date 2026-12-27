@@ -43,7 +43,7 @@ export const useNavigation = () => useContext(NavigationContext);
 export const scrollToSetting = (id: string) =>
   document.querySelector(`[data-setting-id="${id}"]`)?.scrollIntoView({ block: "center" });
 
-export const COMPOSER_SELECTOR = "main .composer-lane textarea";
+export const COMPOSER_SELECTOR = "main .composer-lane [data-composer-editor]";
 export const SEARCH_SELECTOR = "[data-sidebar] input[type=search]";
 
 /** Asks the sidebar to start renaming this thread's row. */

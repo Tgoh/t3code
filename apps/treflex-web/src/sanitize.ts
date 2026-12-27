@@ -19,7 +19,7 @@ const ALLOWED_ATTR = "href src alt open colspan rowspan align start reversed".sp
 export const EXTERNAL_LINK = /^(?:https?:|mailto:)/i;
 
 const THREAD_LINK_BASE =
-  "inline rounded-sm border-0 bg-transparent p-0 font-medium [text-align:inherit] [&_svg]:size-[1em] [&>:first-child]:mr-[0.2em] [&>:first-child]:align-[-0.15em]";
+  "inline rounded-sm border-0 bg-transparent p-0 font-medium [text-align:inherit] [&_svg]:size-[1em] [&>svg]:inline [&>:first-child]:mr-[0.2em] [&>:first-child]:align-[-0.15em]";
 
 export const THREAD_LINK = `${THREAD_LINK_BASE} cursor-pointer text-(color:--thread-link)`;
 

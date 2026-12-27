@@ -29,6 +29,7 @@ import {
   splitTransferredFiles,
 } from "./attachmentIntake";
 import { ComposerCommandMenu, useComposerMenu } from "./ComposerCommandMenu";
+import { ComposerEditor, type IComposerEditorHandle } from "./ComposerEditor";
 import {
   FOCUS_COMPOSER_EVENT,
   type ITypedText,
@@ -698,6 +699,7 @@ export function Composer(props: {
   const voice = () => dictationRecording();
   const ownsVoice = () => voice().ThreadId === held().ThreadId && voice().Phase !== "idle";
   const dictating = () => ownsVoice() && dictationBusy(voice().Phase);
+  const submittingVoice = () => dictating() && voice().SubmitMode !== null;
   const voiceElsewhere = () => !ownsVoice() && dictationBusy(voice().Phase);
   const collapsed = () =>
     !answering() &&
@@ -709,7 +711,7 @@ export function Composer(props: {
       HasAttachments: held().Attachments.length > 0,
     });
   let form!: HTMLFormElement;
-  let textarea!: HTMLTextAreaElement;
+  let editor!: IComposerEditorHandle;
   // Follows isInSideChatPane in stock: window-wide requests go to the side pane's composer only
   // while focus is in that pane, and to the thread's own composer otherwise.
   const owns = () =>
@@ -718,17 +720,16 @@ export function Composer(props: {
   const expand = () => {
     trace("composer expand");
     setFocused(true);
-    // The collapsed composer hides the textarea, which can't take focus until it shows.
+    // The collapsed composer hides the editor, which can't take focus until it shows.
     flush();
-    textarea.focus();
-    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+    editor.focusEnd();
   };
   useFocusRequests((threadId) => {
     if (threadId === held().ThreadId) expand();
   });
   // A tap on a control would take focus from the prompt and drop the on-screen keyboard.
   const keepPromptFocus = (event: MouseEvent) => {
-    if (phone() && event.target !== textarea) event.preventDefault();
+    if (phone()) event.preventDefault();
   };
   const collapseFrame = nextFrame();
   const collapseIfLeft = () => {
@@ -779,19 +780,21 @@ export function Composer(props: {
     typingGuard.release();
     if (preparing().length > 0) dispatch(holdSend, session, mode, approvals);
     else dispatch(sendAction, session, mode, approvals);
-    if (phone()) textarea.blur();
+    if (phone()) editor.blur();
   };
   const stop = () => {
     stopGuard.stopClicked();
     dispatch(stopRun, session);
   };
   const startDictation = () => {
-    const atCaret = document.activeElement === textarea;
     const text = held().Draft;
+    const { start, end } = editor.focused()
+      ? editor.selection()
+      : { start: text.length, end: text.length };
     void dispatch(startDictationAction, environment, held().ThreadId, {
       Text: text,
-      Start: atCaret ? textarea.selectionStart : text.length,
-      End: atCaret ? textarea.selectionEnd : text.length,
+      Start: start,
+      End: end,
     });
   };
   const [cursor, setCursor] = createSignal(0);
@@ -817,7 +820,6 @@ export function Composer(props: {
     setCursor(caret);
     if (!answering()) menu.search(text, caret);
   };
-  const trackCursor = () => moveCaret(textarea.value, textarea.selectionStart);
   const writeDraft = (text: string, start: number, end: number) => {
     typingGuard.typed();
     dispatch(setDraft, session, text);
@@ -829,8 +831,7 @@ export function Composer(props: {
       });
   };
   const replaceDraft = (text: string, caret: number) => {
-    textarea.value = text;
-    textarea.setSelectionRange(caret, caret);
+    editor.replace(text, caret);
     moveCaret(text, caret);
     writeDraft(text, caret, caret);
   };
@@ -844,7 +845,7 @@ export function Composer(props: {
       return;
     }
     if (item.BuiltIn === "clear") dispatch(setFreshSession, session, true);
-    textarea.focus();
+    editor.focus();
   };
   const onMenuKey = (event: KeyboardEvent): boolean => {
     if (!focused() || menu.open() === null || event.isComposing) return false;
@@ -879,8 +880,8 @@ export function Composer(props: {
     const current = held().Draft;
     if (historyPosition() === null && current.length > 0) return false;
     const direction = event.key === "ArrowUp" ? "backward" : "forward";
-    if (!caretOnEdge(current, textarea.selectionStart, textarea.selectionEnd, direction))
-      return false;
+    const { start, end } = editor.selection();
+    if (!caretOnEdge(current, start, end, direction)) return false;
     if (direction === "forward") setLoadingEarlier(false);
     else if (loadingEarlier()) return true;
     const position = historyPosition();
@@ -904,32 +905,20 @@ export function Composer(props: {
       flush();
       if (!loadingEarlier()) return;
       setLoadingEarlier(false);
-      if (
-        historyPosition() === position &&
-        held().Draft === current &&
-        document.activeElement === textarea
-      )
-        recall();
+      if (historyPosition() === position && held().Draft === current && editor.focused()) recall();
     });
     return true;
   };
 
-  const onPaste = (event: ClipboardEvent & { currentTarget: HTMLTextAreaElement }) => {
+  const onPaste = (event: ClipboardEvent): boolean => {
     const data = event.clipboardData;
-    if (event.currentTarget.readOnly) {
-      event.preventDefault();
-      return;
-    }
-    if (data === null || answering()) return;
+    if (submittingVoice()) return true;
+    if (data === null || answering()) return false;
     const bypass = event.timeStamp <= pasteAsTextUntil();
     setPasteAsTextUntil(0);
-    if (pasteFiles(data, bypass)) {
-      event.preventDefault();
-      return;
-    }
-    const textarea = event.currentTarget;
-    const selection = { start: textarea.selectionStart, end: textarea.selectionEnd };
-    if (foldPaste(data.getData("text/plain"), bypass, selection)) event.preventDefault();
+    return (
+      pasteFiles(data, bypass) || foldPaste(data.getData("text/plain"), bypass, editor.selection())
+    );
   };
   /**
    * Attaches pasted files and folders, and says whether it took the paste. Follows
@@ -984,7 +973,7 @@ export function Composer(props: {
     const decision = foldPastedText({
       Text: plainText,
       Bypass: bypass,
-      DraftLength: textarea.value.length,
+      DraftLength: editor.text().length,
       Selection: selection,
       AttachedNames: held().Attachments.map((file) => file.Name),
       Reserved: held().Attachments.length,
@@ -1002,22 +991,15 @@ export function Composer(props: {
     return true;
   };
   useTypedText((event, typed) => {
-    if (!owns() || rewinding() || textarea.disabled || textarea.readOnly) return;
+    if (!owns() || rewinding() || answerLocked() || submittingVoice()) return;
     event.preventDefault();
     expand();
-    const end = textarea.value.length;
+    const end = editor.text().length;
     if (typed.Data !== undefined && !answering() && pasteFiles(typed.Data, typed.Bypass)) return;
     if (typed.Text === "") return;
     if (typed.Paste && !answering() && foldPaste(typed.Text, typed.Bypass, { start: end, end }))
       return;
-    textarea.setRangeText(typed.Text, end, end, "end");
-    textarea.dispatchEvent(
-      new InputEvent("input", {
-        bubbles: true,
-        inputType: typed.Paste ? "insertFromPaste" : "insertText",
-        data: typed.Text,
-      }),
-    );
+    editor.insertAtEnd(typed.Text, typed.Paste);
   });
 
   return (
@@ -1033,7 +1015,7 @@ export function Composer(props: {
           preparing={preparing().length}
           onCancel={() => {
             dispatch(cancelHeldSend, session);
-            textarea.focus();
+            editor.focus();
           }}
         />
       </Show>
@@ -1054,7 +1036,7 @@ export function Composer(props: {
         }}
         onFocusIn={(event) => {
           setFocused(true);
-          if (event.target === textarea && !answering()) menu.scan();
+          if (event.target === editor.element && !answering()) menu.scan();
           typingGuard.focus();
         }}
         onFocusOut={() => collapseFrame(collapseIfLeft)}
@@ -1204,41 +1186,36 @@ export function Composer(props: {
         <Show when={focused() && !answering() && menu.open()}>
           {(trigger) => <ComposerCommandMenu menu={menu} trigger={trigger()} onPick={pick} />}
         </Show>
-        <textarea
-          ref={textarea}
-          rows={2}
-          class={`block max-h-52 min-h-[69px] w-full resize-none border-0 bg-transparent px-4 pt-4 pb-2 text-[14px] leading-relaxed outline-none transition-opacity duration-150 [field-sizing:content] placeholder:text-muted-foreground placeholder:opacity-100 data-held:opacity-65 ${approvalAsked() ? "placeholder:truncate" : ""} ${HIDDEN_COLLAPSED}`}
-          data-held={sendHeld() ? "" : undefined}
-          data-composer-editor=""
+        <ComposerEditor
+          ref={(handle) => {
+            editor = handle;
+          }}
+          class={HIDDEN_COLLAPSED}
+          draftKey={answering() ? null : held().ThreadId}
+          held={sendHeld()}
           placeholder={placeholder()}
+          truncatePlaceholder={approvalAsked()}
           value={text()}
           disabled={answerLocked()}
-          readonly={dictating() && voice().SubmitMode !== null}
-          onInput={(event) => {
-            const field = event.currentTarget;
-            moveCaret(field.value, field.selectionStart);
+          readOnly={submittingVoice()}
+          onChange={(value, { start, end }, edited) => {
+            moveCaret(value, start);
+            if (!edited) return;
             const question = answering();
-            if (question === undefined) {
-              writeDraft(field.value, field.selectionStart, field.selectionEnd);
-            } else question.setCustomAnswer(field.value);
+            if (question === undefined) writeDraft(value, start, end);
+            else question.setCustomAnswer(value);
           }}
-          onKeyUp={trackCursor}
-          onClick={trackCursor}
-          onSelect={trackCursor}
           onPaste={onPaste}
           onKeyDown={(event) => {
             if (isPasteAsTextShortcut(event, IS_MAC)) setPasteAsTextUntil(event.timeStamp + 1_000);
             if (event.key === "Escape" && sendHeld() && !event.isComposing) {
-              event.preventDefault();
               dispatch(cancelHeldSend, session);
-              return;
+              return true;
             }
-            if (!answering() && (onMenuKey(event) || onHistoryKey(event))) {
-              event.preventDefault();
-              return;
-            }
+            if (!answering() && (onMenuKey(event) || onHistoryKey(event))) return true;
             if (props.onScrollKey !== undefined && !(focused() && menu.open() !== null)) {
-              const area = event.currentTarget;
+              const area = editor.element;
+              const { start, end } = editor.selection();
               const scrollKey = composerScrollKey(
                 {
                   Key: event.key,
@@ -1251,29 +1228,25 @@ export function Composer(props: {
                   DefaultPrevented: event.defaultPrevented,
                 },
                 {
-                  Text: area.value,
-                  SelectionStart: area.selectionStart,
-                  SelectionEnd: area.selectionEnd,
+                  Text: editor.text(),
+                  SelectionStart: start,
+                  SelectionEnd: end,
                   ScrollTop: area.scrollTop,
                   ScrollHeight: area.scrollHeight,
                   ClientHeight: area.clientHeight,
                 },
               );
               if (scrollKey !== null) {
-                event.preventDefault();
                 props.onScrollKey(scrollKey);
-                return;
+                return true;
               }
             }
-            const modifier = composerRequiresModifier(
-              environmentSendShortcut(),
-              event.currentTarget.value,
-            );
-            if (!enterSends(event, coarsePointer(), modifier, running())) return;
-            event.preventDefault();
+            const modifier = composerRequiresModifier(environmentSendShortcut(), editor.text());
+            if (!enterSends(event, coarsePointer(), modifier, running())) return false;
             // In stock, Enter with the modifier sends the next queued message rather than resuming.
-            if (isAlternate(event) && resumes() && sessionResumable()?.QueueHeld) return;
+            if (isAlternate(event) && resumes() && sessionResumable()?.QueueHeld) return true;
             send(enterIsAlternate(event, modifier, IS_MAC));
+            return true;
           }}
         />
         <Show when={held().SendError}>

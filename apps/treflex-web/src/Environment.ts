@@ -50,6 +50,7 @@ import { followActivity, reportActivity } from "./Activity";
 import { address, type IAddress } from "./Infrastructure/address";
 import {
   cloneControlEffect,
+  threadFamilyEffect,
   forkThreadEffect,
   type INewProject,
   type IProjectCommand,
@@ -84,8 +85,9 @@ import {
   storedPreferencesEffect,
   storeEditorEffect,
 } from "./Infrastructure/preferences";
-import { followDevice, setPreferences, sidebarStops } from "./Preferences";
-import { type IShelves, SETTLED_PAGE } from "./sidebarLayout";
+import { SETTLED_PAGE } from "./olderSettled";
+import { fillSettled, followDevice, setPreferences, sidebarStops } from "./Preferences";
+import type { IShelves } from "./sidebarLayout";
 import { type IArchivePage, loadArchived } from "./ArchivePage";
 import { getDefaultArchiveUndo, type IArchiveUndo, offerUndo, withdrawUndo } from "./ArchiveUndo";
 import type { IUsagePage } from "./UsagePage";
@@ -131,7 +133,10 @@ import { type ITitleRequest, titleRequest } from "./titleRegeneration";
 import {
   followInbox,
   getDefaultShell,
+  holdOlderRows,
+  holdOpenedRows,
   type IShell,
+  type IVisitOptions,
   openShellStream,
   trackTitleRegenerations,
   visitShown,
@@ -246,6 +251,7 @@ export function* newEnvironment(
       SnoozedOpen: false,
       SettledOpen: false,
       SettledShown: SETTLED_PAGE,
+      SettledFailed: false,
     },
     SystemDark: false,
     ViewportDebug: false,
@@ -705,7 +711,30 @@ function* placeThread(draft: IEnvironment, threadId: string): ActionGenerator {
   draft.Local.SelectedThreadId = threadId;
   yield* handOff(followInbox(draft.Replica.Shell));
   yield* followLive(draft);
+  yield* handOff(loadShellRow(draft, { Opened: true }));
 }
+
+// Follows the family mount of the open thread, `mount` in
+// packages/client-runtime/src/state/threadFamilies.ts.
+/** Reads the open thread's row, or its listed ancestor's, when the shell left it out, then visits the thread. */
+const loadShellRow = action(
+  function* loadShellRow(draft: IEnvironment, options: IVisitOptions = {}): OpenGenerator {
+    const threadId = draft.Local.SelectedThreadId;
+    const shell = draft.Replica.Shell;
+    if (threadId === null || shell.OlderSettled === null) return;
+    if (shell.Threads[threadId] !== undefined) return;
+    if (draft.Local.ThreadSessions[threadId]?.NewThreadProjectId != null) return;
+    // A failure leaves the thread open without its row until the shell next synchronizes.
+    const [failure, family] = yield* attempt(
+      open(threadFamilyEffect({ EnvironmentId: draft.EnvironmentId, ThreadId: threadId })),
+      ServerError,
+    );
+    if (failure || !(yield* holdOpenedRows(draft.Replica.Shell, family))) return;
+    if (draft.Local.SelectedThreadId === threadId)
+      yield* handOff(visitShown(draft.Replica.Shell, options));
+  },
+  { whileRunning: "restart" },
+);
 
 function carriedModel(draft: IEnvironment, destination: string): IWireModelSelection | null {
   const source = draft.Local.SelectedThreadId;
@@ -1482,6 +1511,16 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
       delete session.Launched;
       if (session.NewThreadProjectId !== null) yield* handOff(settleSend(session));
     }
+  },
+  *"Shell/Synchronized"(draft) {
+    yield* handOff(loadShellRow(draft));
+    yield* handOff(fillSettled(draft));
+  },
+  *"Shell/SettledChanged"(draft) {
+    yield* handOff(fillSettled(draft));
+  },
+  *"Shell/OlderFound"(draft, { Rows }) {
+    yield* holdOlderRows(draft.Replica.Shell, Rows);
   },
   *"Shell/ThreadsDropped"(draft) {
     for (const thread of Object.values(draft.Replica.OpenThreads))
