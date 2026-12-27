@@ -25,6 +25,8 @@ export interface IPreferences {
   /** The Files preview shows a Markdown file rendered rather than as source. */
   RenderMarkdown: boolean;
   DiffScope: IDiffDefaultScope;
+  /** The details card's limit groups opened or folded by hand, by provider instance and group. */
+  FoldedLimits: Record<string, boolean>;
 }
 
 export type IVoiceDestination = "server" | "off" | null;
@@ -87,6 +89,7 @@ const KEYS = {
   CompactionDismissed: "reflex-web:compaction-dismissed",
   RenderMarkdown: "t3code.renderMarkdown",
   DiffScope: "reflex-web:diff-scope",
+  FoldedLimits: "reflex-web:folded-limits",
 } as const;
 
 function readJson(key: string): unknown {
@@ -116,6 +119,13 @@ function remove(key: string) {
 
 const ids = (held: unknown): string[] =>
   Array.isArray(held) ? held.filter((id): id is string => typeof id === "string") : [];
+
+const flags = (held: unknown): Record<string, boolean> =>
+  Object.fromEntries(
+    Object.entries(held !== null && typeof held === "object" ? held : {}).filter(
+      (entry): entry is [string, boolean] => typeof entry[1] === "boolean",
+    ),
+  );
 
 export function storedAppearanceMode(): IAppearanceMode {
   try {
@@ -154,6 +164,7 @@ export function readPreferences(): IPreferences {
     VoiceDestination: voiceDestination(readJson(KEYS.VoiceDestination)),
     RenderMarkdown: readJson(KEYS.RenderMarkdown) === true,
     DiffScope: diffScope(readJson(KEYS.DiffScope)),
+    FoldedLimits: flags(readJson(KEYS.FoldedLimits)),
   };
 }
 

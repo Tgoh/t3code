@@ -13,14 +13,19 @@ import { Switch } from "./ui/Switch";
 const GROUP =
   "relative overflow-visible rounded-xl border border-border/60 bg-card/40 text-foreground shadow-xs/5 *:not-first:border-t *:not-first:border-border/50";
 
+export type IUsageAccessAgent = Pick<UsageAccessRequest, "instanceId" | "driver">;
+
 /** Follows UsageAccessQuestion in apps/web/src/components/usage/UsageAccessDialog.tsx. */
-export function UsageAccessQuestion(props: { requests: readonly UsageAccessRequest[] }) {
+export function UsageAccessQuestion(props: {
+  requests: readonly IUsageAccessAgent[];
+  onAnswered?: () => void;
+}) {
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
   const environmentState = useEntity(environment);
   const saving = useInFlight(answerUsageAccess, () => environmentState());
   const [declined, setDeclined] = createSignal<ReadonlySet<string>>(new Set());
-  const label = (request: UsageAccessRequest) =>
+  const label = (request: IUsageAccessAgent) =>
     environmentState().Replica.Config?.providers.find(
       (provider) => provider.instanceId === request.instanceId,
     )?.displayName ??
@@ -42,7 +47,7 @@ export function UsageAccessQuestion(props: { requests: readonly UsageAccessReque
         Driver: request.driver,
         Allowed: allowSelected && !declined().has(request.instanceId),
       })),
-    );
+    ).then(() => props.onAnswered?.());
   const noneSelected = () => props.requests.every((request) => declined().has(request.instanceId));
   return (
     <section

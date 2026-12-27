@@ -29,6 +29,7 @@ describe("this device's preferences", () => {
       "reflex-web:voice-destination": '"server"',
       "t3code.renderMarkdown": "true",
       "reflex-web:diff-scope": '"latest-turn"',
+      "reflex-web:folded-limits": '{"a":true,"b":"yes"}',
     });
     expect(readPreferences()).toEqual({
       GroupByProject: false,
@@ -45,6 +46,7 @@ describe("this device's preferences", () => {
       VoiceDestination: "server",
       RenderMarkdown: true,
       DiffScope: "latest-turn",
+      FoldedLimits: { a: true },
     });
     vi.unstubAllGlobals();
   });
@@ -70,6 +72,7 @@ describe("this device's preferences", () => {
       VoiceDestination: null,
       RenderMarkdown: false,
       DiffScope: "branch",
+      FoldedLimits: {},
     });
     vi.unstubAllGlobals();
   });

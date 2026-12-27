@@ -63,6 +63,7 @@ import {
   Play,
   Plus,
   Server,
+  SlidersHorizontal,
   SquarePen,
 } from "./icons";
 import { createSideThreadTrigger } from "./sideThreadTrigger";
@@ -89,6 +90,7 @@ import {
   threadLineage,
 } from "./lineage";
 import { lineageTitles } from "./lineageTitles";
+import type { IOpenThread } from "./OpenThread";
 import { useOverlays } from "./overlays";
 import type { IBranchRef } from "./Infrastructure/sourceControlEffects";
 import ThreadDetails, {
@@ -108,7 +110,29 @@ import ThreadDetails, {
   selectBranch,
 } from "./ThreadDetails";
 import { PublishRepositoryDialog } from "./PublishRepositoryDialog";
+import { latestTaskSteps } from "./checklist";
+import { contextWindow } from "./compaction";
+import { DETAILS_ITEMS, detailsDensity, detailsVisibility } from "./detailsItems";
+import { ThreadDetailsItemsMenu } from "./ThreadDetailsItemsMenu";
 import { SourceControlIcon } from "./sourceControlIcon";
+import {
+  ContextSection,
+  LimitsSection,
+  MachineLoadSection,
+  TasksSection,
+} from "./ThreadDetailsRows";
+import { ServersSection } from "./ThreadDetailsServers";
+import {
+  ACTION,
+  ICON_ACTION,
+  LABEL,
+  ROW,
+  ROW_BASE,
+  SECTION,
+  SUB_HEADING,
+  TINT,
+  UNDIVIDED_SECTION,
+} from "./threadDetailsStyles";
 import ThreadSession, {
   diffGitRepositories,
   mergeBack,
@@ -163,19 +187,9 @@ const COMMIT_DIALOG_TITLE = "Commit changes";
 const COMMIT_DIALOG_DESCRIPTION =
   "Review and confirm your commit. Leave the message blank to auto-generate one.";
 
-const TINT = "bg-[color-mix(in_srgb,var(--foreground)_3.5%,transparent)]";
-const ROW_BASE =
-  "flex h-8 min-w-0 items-center gap-2.5 border border-transparent text-left text-[13px] font-medium text-[color-mix(in_srgb,var(--foreground)_80%,transparent)] [&>svg]:size-4 [&>svg]:flex-none [&>svg.brand-icon]:text-foreground [&>svg:not(.brand-icon)]:text-muted-foreground";
-const ACTION =
-  "cursor-pointer bg-transparent hover:not-disabled:not-aria-disabled:bg-[color-mix(in_srgb,var(--foreground)_3.5%,transparent)] disabled:cursor-default disabled:opacity-64 aria-disabled:cursor-default aria-disabled:opacity-64";
-const ROW = `${ROW_BASE} ${ACTION} w-full rounded-[8px] px-2.5 py-0`;
 const INERT_ROW = `${ROW_BASE} w-full cursor-default rounded-[8px] px-2.5 py-0`;
 const STATUS_ROW =
   "grid min-h-8 w-full min-w-0 cursor-default grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[1.125rem] items-center gap-x-2.5 rounded-[8px] border border-transparent px-2.5 py-1.5 text-left text-[13px] font-medium text-[color-mix(in_srgb,var(--foreground)_80%,transparent)] [&>svg]:size-4 [&>svg.brand-icon]:text-foreground [&>svg:not(.brand-icon)]:text-muted-foreground";
-const LABEL = "min-w-0 flex-1 truncate";
-const ICON_ACTION =
-  "-mr-1.5 inline-flex size-6 flex-none cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent text-muted-foreground hover:bg-[color-mix(in_srgb,var(--foreground)_3.5%,transparent)] hover:text-foreground [&_svg]:size-4";
-const SECTION = "flex flex-col px-2 pt-2 pb-2.5";
 const ERROR = "mx-2.5 mt-0.5 mb-1 text-[12px] text-error-foreground wrap-anywhere";
 const NOTE = "m-0 px-2 py-1.5 text-xs";
 const BRANCH_SCROLLER =
@@ -572,9 +586,6 @@ const RELATIONS: Record<ILineageRelation, { Icon: Component; Name: string; Untit
   sideChat: { Icon: MessagesSquare, Name: "side chat", Untitled: "Side chat" },
 };
 
-const SUB_HEADING =
-  "m-0 mb-1 flex min-h-8 items-center px-2.5 text-[11px] font-medium text-muted-foreground select-none";
-
 const LINEAGE_INITIAL_COUNT = 6;
 const LINEAGE_PAGE_COUNT = 12;
 const STATUS_TEXT =
@@ -746,7 +757,7 @@ function LineageGroups(props: { lineage: ILineage }) {
 const sideChatsRunning = (lineage: ILineage) =>
   lineage.SideChats.filter((row) => row.Status === "running").length;
 
-function LineageSection(props: { threadId: string }) {
+function LineageSection(props: { threadId: string; lineage: boolean; sideChats: boolean }) {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
   const input = createMemo(() => {
@@ -772,34 +783,35 @@ function LineageSection(props: { threadId: string }) {
     if (held === null || open === undefined) return null;
     return threadLineage({ ...held, titles: lineageTitles(open, untitled()) });
   });
+  const hasLineage = (held: ILineage) =>
+    props.lineage &&
+    (held.Related.length > 0 ||
+      held.Active.length > 0 ||
+      held.Previous.length > 0 ||
+      held.Running > 0);
+  const hasSideChats = (held: ILineage) => props.sideChats && held.SideChats.length > 0;
   const visible = () => {
     const held = lineage();
-    return (
-      held !== null &&
-      (held.Related.length > 0 ||
-        held.Active.length > 0 ||
-        held.Previous.length > 0 ||
-        held.SideChats.length > 0 ||
-        held.Running > 0)
-    );
+    return held !== null && (hasLineage(held) || hasSideChats(held));
   };
   return (
     <Show when={visible() && lineage()}>
       {(held) => (
-        <section
-          class={`${SECTION} border-t border-[color-mix(in_srgb,var(--border)_65%,transparent)]`}
-          aria-label="Lineage"
-        >
-          {/* A lone "Previous agents" row names itself, as stock's does. */}
-          <Show when={held().Running > 0 || held().Related.length > 0 || held().Active.length > 0}>
-            <h3 class={SUB_HEADING}>
-              {held().Running > 0 ? `Lineage · ${held().Running} running` : "Lineage"}
-            </h3>
+        <section class={SECTION} aria-label="Lineage" data-details-grows>
+          <Show when={hasLineage(held())}>
+            {/* A lone "Previous agents" row names itself, as stock's does. */}
+            <Show
+              when={held().Running > 0 || held().Related.length > 0 || held().Active.length > 0}
+            >
+              <h3 class={SUB_HEADING}>
+                {held().Running > 0 ? `Lineage · ${held().Running} running` : "Lineage"}
+              </h3>
+            </Show>
+            <Show when={props.threadId} keyed>
+              {(_threadId: string) => <LineageGroups lineage={held()} />}
+            </Show>
           </Show>
-          <Show when={props.threadId} keyed>
-            {(_threadId: string) => <LineageGroups lineage={held()} />}
-          </Show>
-          <Show when={held().SideChats.length > 0}>
+          <Show when={hasSideChats(held())}>
             <h3 class={SUB_HEADING}>
               {sideChatsRunning(held()) > 0
                 ? `Side chats · ${sideChatsRunning(held())} running`
@@ -974,7 +986,62 @@ interface IDetailsProps {
   scripts: readonly ProjectScript[];
   running: boolean;
   shown: boolean;
+  /** The room the card has, or 0 before the chat has been measured. */
+  height: number;
   onClose?: () => void;
+}
+
+const CARD_BORDER = 2;
+
+/** Whether a right-click there belongs to the field, link or selected text under it. */
+function keepsOwnMenu(card: HTMLElement, target: EventTarget | null): boolean {
+  if (!(target instanceof Element) || !card.contains(target)) return true;
+  if (target.closest("input, textarea, [contenteditable], a[href]") !== null) return true;
+  const selection = document.getSelection();
+  return (
+    selection !== null &&
+    !selection.isCollapsed &&
+    (card.contains(selection.anchorNode) || card.contains(selection.focusNode))
+  );
+}
+
+/**
+ * The card's density for the room it has, from its measured heights. Lists that scroll as they
+ * grow don't count, or asking to see more would hide the sections above them.
+ */
+function createDensity(height: () => number, contentKey: () => string) {
+  const [content, setContent] = createSignal<HTMLElement>();
+  const [measured, setMeasured] = createSignal({ Key: "", Full: 0, Compact: 0 });
+  const heights = () =>
+    measured().Key === contentKey() ? measured() : { Key: contentKey(), Full: 0, Compact: 0 };
+  const density = createMemo(() => (height() <= 0 ? "full" : detailsDensity(height(), heights())));
+  createEffect(
+    () => ({ Element: content(), Density: density(), Key: contentKey() }),
+    ({ Element: element, Density: at, Key: key }) => {
+      if (element === undefined || at === "essential") return;
+      const observer = new ResizeObserver(() => {
+        const growing = [...element.querySelectorAll<HTMLElement>("[data-details-grows]")];
+        const fitting = growing.reduce(
+          (sum, list) => sum - list.offsetHeight,
+          element.offsetHeight + CARD_BORDER,
+        );
+        const field = at === "full" ? "Full" : "Compact";
+        setMeasured((held) => {
+          const same = held.Key === key;
+          if (same && held[field] === fitting) return held;
+          return { Full: 0, Compact: 0, ...(same ? held : {}), Key: key, [field]: fitting };
+        });
+      });
+      observer.observe(element);
+      return () => observer.disconnect();
+    },
+  );
+  return { density, setContent };
+}
+
+function ContextWindow(props: { open: IOpenThread }) {
+  const usage = useSelect(contextWindow, () => props.open);
+  return <Show when={usage()}>{(held) => <ContextSection usage={held()} />}</Show>;
 }
 
 const Body = (props: IDetailsProps) => {
@@ -1005,15 +1072,36 @@ const Body = (props: IDetailsProps) => {
   const [committing, setCommitting] = createSignal(false);
   const [publishing, setPublishing] = createSignal(false);
   const [addingScript, setAddingScript] = createSignal(false);
+  const [choosing, setChoosing] = createSignal<{ X: number; Y: number } | null>(null);
   createEffect(
     () => props.shown,
     (shown) => {
       if (shown) return;
       setMenu(null);
       setBranchPicker(null);
+      setChoosing(null);
     },
     { defer: true },
   );
+
+  const visible = createMemo(() => detailsVisibility(environmentState().Local.ClientSettings));
+  const { density, setContent } = createDensity(
+    () => props.height,
+    () =>
+      DETAILS_ITEMS.filter((item) => visible()[item.Id])
+        .map((item) => item.Id)
+        .join(),
+  );
+  const full = () => density() === "full";
+  const showsOpenIn = () =>
+    density() !== "essential" && visible().openIn && environmentEditors().Available.length > 0;
+  const showsGitActions = () =>
+    visible().gitActions && (full() || progress() !== null || notice() !== null);
+  const open = () => environmentState().Replica.OpenThreads[sessionState().ThreadId];
+  const steps = createMemo(() => {
+    const held = open();
+    return visible().tasks && held !== undefined ? latestTaskSteps(held) : null;
+  });
 
   const terminology = () => changeRequestTerminologyFor(git());
   const quick = createMemo(() =>
@@ -1159,209 +1247,272 @@ const Body = (props: IDetailsProps) => {
   const progress = createMemo(() => gitProgressText(running.value()));
 
   return (
-    <div>
-      <section class={SECTION} aria-label="Workspace">
-        <div class={INERT_ROW} aria-label={`Run context: ${environmentState().Label}`}>
-          <Server />
-          <span class={LABEL}>{environmentState().Label || "This machine"}</span>
-          <Show when={editorUnavailable() === null}>
-            <button
-              class={ICON_ACTION}
-              aria-label="Open folder"
-              data-tip="Open folder"
-              onClick={() => void dispatch(openInFileManager, environment, cwd())}
-            >
-              <Folder />
-            </button>
-          </Show>
-        </div>
-        <Show when={environmentEditors().Available.length > 0}>
-          <SplitRow
-            label={editorUnavailable() === null ? preferredLabel() : "Open in editor"}
-            icon={
-              <EditorIcon
-                editor={editorUnavailable() === null ? (environmentEditors().Preferred ?? "") : ""}
-              />
-            }
-            disabled={editorUnavailable() !== null}
-            tip={editorUnavailable() ?? undefined}
-            menuLabel="Choose editor"
-            onRun={() => openEditor(null)}
-            onMenu={(anchor) => toggleMenu("editor", anchor)}
-          />
-        </Show>
-        <Show
-          when={props.scripts[0]}
-          fallback={
-            <button class={ROW} onClick={() => setAddingScript(true)}>
-              <Plus />
-              <span class={LABEL}>Add project script</span>
-            </button>
-          }
-        >
-          {(first) => (
-            <SplitRow
-              label={first().name}
-              icon={<Play />}
-              tip={first().command}
-              menuLabel="Project scripts"
-              onRun={() => runScript(first())}
-              onMenu={(anchor) => toggleMenu("scripts", anchor)}
-            />
-          )}
-        </Show>
-        <Show when={sessionState().ScriptError}>{(error) => <p class={ERROR}>{error()}</p>}</Show>
-      </section>
-
-      <Show when={git()?.isRepo ?? props.branch !== null}>
-        <section
-          class={`${SECTION} border-t border-[color-mix(in_srgb,var(--border)_65%,transparent)]`}
-          aria-label="Version Control"
-        >
-          <ComboboxTrigger
-            class={ROW}
-            aria-label={`Branch: ${branchName() ?? "detached HEAD"}`}
-            disabled={props.running || switchingBranch()}
-            data-tip={props.running ? "Wait for the turn to finish to switch branches." : undefined}
-            onOpen={openBranches}
-          >
-            <GitBranch />
-            <span class={LABEL}>
-              {switchingBranch() ? "Switching…" : (branchName() ?? "Detached HEAD")}
-            </span>
-            <ChevronDown class="ml-auto" />
-          </ComboboxTrigger>
-          <Show when={openPullRequest()}>
-            {(pr) => <PullRequestRow pr={pr()} term={terminology().shortLabel} />}
-          </Show>
-          <Show
-            when={progress() === null && notice() === null}
-            fallback={
-              <Show
-                when={progress()}
-                fallback={
-                  <GitStatusRow
-                    icon={
-                      <span class="grid size-4 place-items-center">
-                        <Check aria-hidden="true" class="size-3.5 text-success" />
-                      </span>
-                    }
-                    label={notice()?.Title ?? ""}
-                    detail={notice()?.Description ?? null}
-                    action={
-                      <Show when={notice()?.Url}>
-                        {(url) => (
-                          <a
-                            class={ICON_ACTION}
-                            href={url()}
-                            target="_blank"
-                            rel="noopener"
-                            aria-label="Open pull request"
-                          >
-                            <ExternalLink />
-                          </a>
-                        )}
-                      </Show>
+    <div
+      onContextMenu={(event) => {
+        if (keepsOwnMenu(event.currentTarget, event.target)) return;
+        event.preventDefault();
+        setChoosing({ X: event.clientX, Y: event.clientY });
+      }}
+    >
+      <div ref={setContent} class="group/details">
+        <Show when={(full() && visible().environment) || showsOpenIn() || visible().scripts}>
+          <section class={SECTION} aria-label="Workspace">
+            <Show when={full() && visible().environment}>
+              <div class={INERT_ROW} aria-label={`Run context: ${environmentState().Label}`}>
+                <Server />
+                <span class={LABEL}>{environmentState().Label || "This machine"}</span>
+                <Show when={editorUnavailable() === null}>
+                  <button
+                    class={ICON_ACTION}
+                    aria-label="Open folder"
+                    data-tip="Open folder"
+                    onClick={() => void dispatch(openInFileManager, environment, cwd())}
+                  >
+                    <Folder />
+                  </button>
+                </Show>
+              </div>
+            </Show>
+            <Show when={showsOpenIn()}>
+              <SplitRow
+                label={editorUnavailable() === null ? preferredLabel() : "Open in editor"}
+                icon={
+                  <EditorIcon
+                    editor={
+                      editorUnavailable() === null ? (environmentEditors().Preferred ?? "") : ""
                     }
                   />
                 }
+                disabled={editorUnavailable() !== null}
+                tip={editorUnavailable() ?? undefined}
+                menuLabel="Choose editor"
+                onRun={() => openEditor(null)}
+                onMenu={(anchor) => toggleMenu("editor", anchor)}
+              />
+            </Show>
+            <Show when={visible().scripts}>
+              <Show
+                when={props.scripts[0]}
+                fallback={
+                  <button class={ROW} onClick={() => setAddingScript(true)}>
+                    <Plus />
+                    <span class={LABEL}>Add project script</span>
+                  </button>
+                }
               >
-                {(held) => (
-                  <GitStatusRow
-                    icon={<Spinner aria-hidden="true" size="md" tone="muted" />}
-                    label={held().Status}
-                    detail={held().Output}
-                    action={
-                      <Show
-                        when={running.value()?.cancel}
-                        fallback={
-                          <Show when={held().StartedAt}>
-                            {(startedAt) => <GitElapsed startedAt={startedAt()} />}
-                          </Show>
-                        }
-                      >
-                        <Button
-                          size="xs"
-                          variant="ghost-destructive"
-                          class="-mr-1.5"
-                          onClick={() => void dispatch(cancelGitAction, details)}
-                        >
-                          Cancel
-                        </Button>
-                      </Show>
-                    }
+                {(first) => (
+                  <SplitRow
+                    label={first().name}
+                    icon={<Play />}
+                    tip={first().command}
+                    menuLabel="Project scripts"
+                    onRun={() => runScript(first())}
+                    onMenu={(anchor) => toggleMenu("scripts", anchor)}
                   />
                 )}
               </Show>
-            }
-          >
-            <SplitRow
-              label={quick().label}
-              icon={<QuickActionIcon action={quick()} status={git()} />}
-              disabled={quick().disabled}
-              tip={quick().disabled ? quick().hint : undefined}
-              menuLabel="Git action options"
-              menuDisabled={busy() || (git() === null && statusError() === null)}
-              onRun={runQuick}
-              onMenu={(anchor) => {
-                if (menu() === null) void dispatch(refreshStatus, details);
-                toggleMenu("git", anchor);
-              }}
-            />
-          </Show>
-          <button class={ROW} onClick={() => void dispatch(openDiff, session, null, null)}>
-            <FileDiff />
-            <span class="flex min-w-0 flex-1 items-baseline gap-1.5">
-              <span>Changes</span>
-              <Show when={totals()?.BaseRef !== undefined}>
-                <span class="min-w-0 truncate font-normal text-muted-foreground">
-                  {totals()?.BaseRef === null ? "Uncommitted" : `vs ${totals()?.BaseRef}`}
-                </span>
+              <Show when={sessionState().ScriptError}>
+                {(error) => <p class={ERROR}>{error()}</p>}
               </Show>
+            </Show>
+          </section>
+        </Show>
+
+        <Show
+          when={
+            (git()?.isRepo ?? props.branch !== null) &&
+            (visible().branch || showsGitActions() || visible().changes)
+          }
+        >
+          <section class={full() ? SECTION : UNDIVIDED_SECTION} aria-label="Version Control">
+            <Show when={visible().branch}>
+              <ComboboxTrigger
+                class={ROW}
+                aria-label={`Branch: ${branchName() ?? "detached HEAD"}`}
+                disabled={props.running || switchingBranch()}
+                data-tip={
+                  props.running ? "Wait for the turn to finish to switch branches." : undefined
+                }
+                onOpen={openBranches}
+              >
+                <GitBranch />
+                <span class={LABEL}>
+                  {switchingBranch() ? "Switching…" : (branchName() ?? "Detached HEAD")}
+                </span>
+                <ChevronDown class="ml-auto" />
+              </ComboboxTrigger>
+              <Show when={openPullRequest()}>
+                {(pr) => <PullRequestRow pr={pr()} term={terminology().shortLabel} />}
+              </Show>
+            </Show>
+            <Show when={showsGitActions()}>
               <Show
-                when={totals()}
+                when={progress() === null && notice() === null}
                 fallback={
-                  <Show when={statusError() === null}>
-                    <span class="ml-auto flex shrink-0 items-center gap-2 self-center ps-2">
-                      <Skeleton shape="pill" class="h-3 w-5" />
-                      <Skeleton shape="pill" class="h-3 w-5" />
-                      <span class="sr-only">Loading totals</span>
-                    </span>
+                  <Show
+                    when={progress()}
+                    fallback={
+                      <GitStatusRow
+                        icon={
+                          <span class="grid size-4 place-items-center">
+                            <Check aria-hidden="true" class="size-3.5 text-success" />
+                          </span>
+                        }
+                        label={notice()?.Title ?? ""}
+                        detail={notice()?.Description ?? null}
+                        action={
+                          <Show when={notice()?.Url}>
+                            {(url) => (
+                              <a
+                                class={ICON_ACTION}
+                                href={url()}
+                                target="_blank"
+                                rel="noopener"
+                                aria-label="Open pull request"
+                              >
+                                <ExternalLink />
+                              </a>
+                            )}
+                          </Show>
+                        }
+                      />
+                    }
+                  >
+                    {(held) => (
+                      <GitStatusRow
+                        icon={<Spinner aria-hidden="true" size="md" tone="muted" />}
+                        label={held().Status}
+                        detail={held().Output}
+                        action={
+                          <Show
+                            when={running.value()?.cancel}
+                            fallback={
+                              <Show when={held().StartedAt}>
+                                {(startedAt) => <GitElapsed startedAt={startedAt()} />}
+                              </Show>
+                            }
+                          >
+                            <Button
+                              size="xs"
+                              variant="ghost-destructive"
+                              class="-mr-1.5"
+                              onClick={() => void dispatch(cancelGitAction, details)}
+                            >
+                              Cancel
+                            </Button>
+                          </Show>
+                        }
+                      />
+                    )}
                   </Show>
                 }
               >
-                {(held) => (
-                  <span class="ml-auto flex flex-none gap-2 pl-2 font-mono text-muted-foreground tabular-nums">
-                    <span class={held().Insertions > 0 ? ADDED_TEXT : undefined}>
-                      +{formatCount(held().Insertions)}
-                    </span>
-                    <span class={held().Deletions > 0 ? REMOVED_TEXT : undefined}>
-                      -{formatCount(held().Deletions)}
-                    </span>
-                  </span>
-                )}
+                <SplitRow
+                  label={quick().label}
+                  icon={<QuickActionIcon action={quick()} status={git()} />}
+                  disabled={quick().disabled}
+                  tip={quick().disabled ? quick().hint : undefined}
+                  menuLabel="Git action options"
+                  menuDisabled={busy() || (git() === null && statusError() === null)}
+                  onRun={runQuick}
+                  onMenu={(anchor) => {
+                    if (menu() === null) void dispatch(refreshStatus, details);
+                    toggleMenu("git", anchor);
+                  }}
+                />
               </Show>
-            </span>
-          </button>
-        </section>
-      </Show>
-      <Show when={canInit()}>
-        <section
-          class={`${SECTION} border-t border-[color-mix(in_srgb,var(--border)_65%,transparent)]`}
-          aria-label="Version Control"
-        >
+            </Show>
+            <Show when={visible().changes}>
+              <button class={ROW} onClick={() => void dispatch(openDiff, session, null, null)}>
+                <FileDiff />
+                <span class="flex min-w-0 flex-1 items-baseline gap-1.5">
+                  <span>Changes</span>
+                  <Show when={totals()?.BaseRef !== undefined}>
+                    <span class="min-w-0 truncate font-normal text-muted-foreground">
+                      {totals()?.BaseRef === null ? "Uncommitted" : `vs ${totals()?.BaseRef}`}
+                    </span>
+                  </Show>
+                  <Show
+                    when={totals()}
+                    fallback={
+                      <Show when={statusError() === null}>
+                        <span class="ml-auto flex shrink-0 items-center gap-2 self-center ps-2">
+                          <Skeleton shape="pill" class="h-3 w-5" />
+                          <Skeleton shape="pill" class="h-3 w-5" />
+                          <span class="sr-only">Loading totals</span>
+                        </span>
+                      </Show>
+                    }
+                  >
+                    {(held) => (
+                      <span class="ml-auto flex flex-none gap-2 pl-2 font-mono text-muted-foreground tabular-nums">
+                        <span class={held().Insertions > 0 ? ADDED_TEXT : undefined}>
+                          +{formatCount(held().Insertions)}
+                        </span>
+                        <span class={held().Deletions > 0 ? REMOVED_TEXT : undefined}>
+                          -{formatCount(held().Deletions)}
+                        </span>
+                      </span>
+                    )}
+                  </Show>
+                </span>
+              </button>
+            </Show>
+          </section>
+        </Show>
+        <Show when={canInit() && visible().gitActions}>
+          <section class={full() ? SECTION : UNDIVIDED_SECTION} aria-label="Version Control">
+            <button
+              class={ROW}
+              disabled={initializing()}
+              onClick={() => void dispatch(initGit, details)}
+            >
+              <GitBranchPlus />
+              <span class={LABEL}>{initializing() ? "Initializing..." : "Initialize Git"}</span>
+            </button>
+          </section>
+        </Show>
+
+        <Show when={full() && props.shown && visible().servers}>
+          <ServersSection threadId={sessionState().ThreadId} />
+        </Show>
+        <Show when={full()}>
+          <LineageSection
+            threadId={sessionState().ThreadId}
+            lineage={visible().lineage}
+            sideChats={visible().sideChats}
+          />
+        </Show>
+        <Show when={steps()}>{(held) => <TasksSection steps={held()} density={density()} />}</Show>
+        <Show when={visible().usage}>
+          <LimitsSection />
+        </Show>
+        <Show when={visible().context && open()}>{(held) => <ContextWindow open={held()} />}</Show>
+        <Show when={props.shown && visible().machineLoad}>
+          <MachineLoadSection />
+        </Show>
+
+        <div class="p-2 group-has-[section]/details:hidden">
           <button
             class={ROW}
-            disabled={initializing()}
-            onClick={() => void dispatch(initGit, details)}
+            onClick={(event) => {
+              const rect = event.currentTarget.getBoundingClientRect();
+              setChoosing({ X: rect.left, Y: rect.bottom });
+            }}
           >
-            <GitBranchPlus />
-            <span class={LABEL}>{initializing() ? "Initializing..." : "Initialize Git"}</span>
+            <SlidersHorizontal />
+            <span class={LABEL}>Choose what to show</span>
           </button>
-        </section>
-      </Show>
+        </div>
+      </div>
 
-      <LineageSection threadId={sessionState().ThreadId} />
+      <Presence when={choosing()} keyed>
+        {(point) => (
+          <MenuPopup anchor={point()} align="start" side="bottom" onClose={() => setChoosing(null)}>
+            <ThreadDetailsItemsMenu />
+          </MenuPopup>
+        )}
+      </Presence>
 
       <Presence when={menu()} keyed>
         {(held) => {
@@ -1622,7 +1773,7 @@ export function DetailsSurface(props: {
   return (
     <aside
       ref={setCard}
-      class={`w-[280px] overflow-y-auto rounded-[16px] data-[shown=false]:invisible data-[shown=false]:-translate-y-2 data-[shown=false]:opacity-0 in-[.panel-motion]:motion-safe:transition-[translate,opacity,visibility] in-[.panel-motion]:motion-safe:duration-200 in-[.panel-motion]:motion-safe:ease-in-out border border-[color-mix(in_srgb,var(--foreground)_10%,transparent)] bg-[color-mix(in_srgb,var(--popover)_var(--glass-opacity),transparent)] shadow-[0_10px_25px_-5px_rgb(0_0_0/12%)] backdrop-blur-(--glass-blur) backdrop-saturate-(--glass-saturation) ${props.inline ? "absolute top-3 right-3 z-30 max-h-[calc(100%-24px)]" : "fixed z-70 max-h-[min(calc(100dvh-6.5rem),32rem)] max-w-[calc(100vw-16px)]"}`}
+      class={`w-[280px] overflow-y-auto rounded-[16px] data-[shown=false]:invisible data-[shown=false]:-translate-y-2 data-[shown=false]:opacity-0 in-[.panel-motion]:motion-safe:transition-[translate,opacity,visibility] in-[.panel-motion]:motion-safe:duration-200 in-[.panel-motion]:motion-safe:ease-in-out border border-[color-mix(in_srgb,var(--foreground)_10%,transparent)] bg-[color-mix(in_srgb,var(--popover)_var(--glass-opacity),transparent)] shadow-[0_10px_25px_-5px_rgb(0_0_0/12%)] backdrop-blur-(--glass-blur) backdrop-saturate-(--glass-saturation) ${props.inline ? "absolute top-3 right-3 z-30 max-h-[calc(100%-24px)]" : "fixed z-70 max-h-[calc(100dvh-6.5rem)] max-w-[calc(100vw-16px)]"}`}
       role="region"
       aria-label="Thread details"
       data-shown={props.shown ? "true" : "false"}

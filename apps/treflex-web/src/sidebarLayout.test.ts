@@ -20,6 +20,7 @@ const preferences: IPreferences = {
   VoiceDestination: "server",
   RenderMarkdown: false,
   DiffScope: "branch",
+  FoldedLimits: {},
 };
 
 const row = (id: string, createdAt: string, extra: object = {}) => ({

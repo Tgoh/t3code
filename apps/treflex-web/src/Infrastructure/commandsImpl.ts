@@ -99,6 +99,7 @@ import {
   rewindEffect,
   startCloneEffect,
   startTurnEffect,
+  stopLocalServerEffect,
   stopThreadEffect,
   threadCommandEffect,
   taskFolderEffect,
@@ -725,6 +726,15 @@ export const closeTerminalImpl = implementation(closeTerminalEffect, async (inpu
       terminalId: input.TerminalId,
       deleteHistory: true,
     }),
+  );
+});
+
+export const stopLocalServerImpl = implementation(stopLocalServerEffect, async (input) => {
+  await inEnvironment(
+    input.EnvironmentId,
+    requestGuarded(WS_METHODS.previewStopLocalServer, { pid: input.Pid, port: input.Port }).pipe(
+      Effect.provideService(RpcPermissionGuard, allowAll),
+    ),
   );
 });
 

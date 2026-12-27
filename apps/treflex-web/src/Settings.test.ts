@@ -1,6 +1,7 @@
 import { settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
+import { DETAILS_ITEMS } from "./detailsItems";
 import { selectThread } from "./Environment";
 import type { IThreadCommand } from "./Infrastructure/commandEffects";
 import { serverFailure } from "./Infrastructure/serverError";
@@ -8,6 +9,7 @@ import {
   autoRefreshLimits,
   openView,
   saveSnoozePresets,
+  showDetailsItem,
   toggleModelFavorite,
   updateAllProviders,
   updateProvider,
@@ -333,6 +335,49 @@ describe("settings and usage", () => {
       payload: { sources: [] },
     });
     expect(held()).toBeUndefined();
+  });
+
+  it("holds the machine's pressure through a reconnect only from a server that reports when it ends", async () => {
+    const fake = settingsServer();
+    const server = await connect({ commands: fake.commands });
+    const held = () => server.environment().Replica.Config?.hostPressure;
+    const calm = { memory: "none", cpu: "none", io: "none", disk: "none" };
+    const pressure = { ...calm, memory: "severe" };
+    const push = (payload: object) =>
+      server.sendConfig({ version: 1, type: "hostPressureUpdated", payload });
+    const snapshot = (reports: boolean) => {
+      const next = fake.snapshot();
+      const environment = { capabilities: { hostPressure: reports } };
+      return { ...next, config: { ...next.config, environment } };
+    };
+    await server.sendConfig(snapshot(true));
+    await push(pressure);
+    await push(calm);
+    expect(held()).toBeUndefined();
+    await push(pressure);
+    await server.sendConfig(snapshot(true));
+    expect(held()).toEqual(pressure);
+    await server.sendConfig(snapshot(false));
+    expect(held()).toBeUndefined();
+  });
+
+  it("details items chosen together are all kept", async () => {
+    const fake = settingsServer();
+    const server = await connect({ commands: fake.commands });
+    await server.runtime.dispatch(writeSetting, server.envId(), {
+      Store: "client",
+      Patch: { threadDetailsItems: {}, threadDetailsUsageEnabled: false },
+    });
+    const items = DETAILS_ITEMS.filter((item) => !item.Default);
+    await Promise.all(
+      items.map((item) => server.runtime.dispatch(showDetailsItem, server.envId(), item, true)),
+    );
+    expect(server.environment().Local.ClientSettings?.threadDetailsItems).toEqual({
+      tasks: true,
+      usage: true,
+      context: true,
+      machineLoad: true,
+    });
   });
 
   it("Update all updates each one-click provider together, toasts the outcome, and leaves the rest to the stream", async () => {

@@ -1,5 +1,7 @@
 import { resolvePendingHandoff } from "@t3tools/client-runtime/handoff";
 import {
+  type ContextWindowSnapshot,
+  deriveLatestContextWindowSnapshot,
   hasDismissedResumeCompaction,
   keptProviderTurns,
   latestProviderTurnTokenUsage,
@@ -22,11 +24,12 @@ import {
   resolveIdleCompaction,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import type { SelectorGenerator } from "treflex";
 
 import type { IWireModelSelection } from "./Infrastructure/commandEffects";
 import type { IWireServerConfig } from "./Infrastructure/settings";
 import type { IWireTurnItem } from "./Infrastructure/wire";
-import type { IOpenThread } from "./OpenThread";
+import { type IOpenThread, isRowVisible, timelineItem } from "./OpenThread";
 
 export interface ICompactionInput {
   Thread: IOpenThread;
@@ -61,53 +64,76 @@ const isPrompt = (item: IWireTurnItem) =>
   item.type === "user_message" &&
   (item.text.trim().toLowerCase() !== "/compact" || item.attachments.length > 0);
 
-type IContextUsage = { UsedTokens: number; UpdatedAt: string };
-
-const compactionUsage = (item: ICompactionItem, updatedAt: string): IContextUsage | null => {
-  const used = item.afterTokenCount;
-  return typeof used !== "number" || !Number.isFinite(used) || used < 0
-    ? null
-    : { UsedTokens: used, UpdatedAt: updatedAt };
+const activeProviderThread = (open: IOpenThread) => {
+  const id = open.Thread?.activeProviderThreadId;
+  return id == null ? undefined : open.ProviderThreads[id];
 };
 
-// Follows deriveLatestContextWindowSnapshot in packages/client-runtime/src/state/contextWindow.ts,
-// keeping only the figure and its time, which it reads from DateTime where this has wire strings.
-function contextUsage(
-  live: { usedTokens: number; updatedAt: string } | null,
-  providerThread: IOpenThread["ProviderThreads"][string] | undefined,
-  items: IWireTurnItem[],
-): IContextUsage | null {
-  const retired = (item: ICompactionItem) =>
-    providerThread !== undefined &&
-    item.providerThreadId != null &&
-    item.providerThreadId !== providerThread.id;
-  const completed = items.findLast(
-    (item): item is ICompactionItem =>
-      item.type === "compaction" && item.status === "completed" && !retired(item),
+function liveTokenUsage(
+  open: IOpenThread,
+  counts: (turn: { providerThreadId: string | null }) => boolean,
+  /** Whether a fork that hasn't run yet reads the usage of the conversation it came from. */
+  fromSource: boolean,
+) {
+  return latestProviderTurnTokenUsage(
+    keptProviderTurns({
+      providerTurns: Object.values(open.ProviderTurns),
+      runs: Object.values(open.Runs),
+      attempts: Object.values(open.Attempts),
+    } as never).filter(counts),
+    (fromSource
+      ? { thread: open.Thread, contextTransfers: Object.values(open.ContextTransfers) }
+      : null) as never,
+    (activeProviderThread(open) ?? null) as never,
   );
-  const usageAt =
-    live?.updatedAt ?? (providerThread?.contextUsage != null ? providerThread.updatedAt : null);
-  if (completed !== undefined) {
-    const compactedAt = completed.completedAt ?? completed.updatedAt;
-    // Usage reported before the compaction describes the context it discarded; usage at the same
-    // instant is the provider's own post-compaction report.
-    if (usageAt === null || Date.parse(compactedAt) > Date.parse(usageAt))
-      return compactionUsage(completed, compactedAt);
-  }
-  if (live !== null) return { UsedTokens: Math.max(0, live.usedTokens), UpdatedAt: live.updatedAt };
-  if (providerThread?.contextUsage != null) {
-    return {
-      UsedTokens: providerThread.contextUsage.usedTokens,
-      UpdatedAt: providerThread.updatedAt,
-    };
-  }
-  for (let index = items.length - 1; index >= 0; index -= 1) {
-    const item = items[index]!;
-    if (item.type !== "compaction" || retired(item)) continue;
-    const usage = compactionUsage(item, item.startedAt ?? item.updatedAt);
-    if (usage !== null) return usage;
-  }
-  return null;
+}
+
+const dated = (iso: string | null | undefined) => (iso == null ? null : DateTime.makeUnsafe(iso));
+
+/** The shared snapshot, which reads times as `DateTime` where this client holds wire strings. */
+function contextSnapshot(
+  open: IOpenThread,
+  live: ReturnType<typeof latestProviderTurnTokenUsage>,
+  items: readonly IWireTurnItem[],
+): ContextWindowSnapshot | null {
+  const compactions = items.flatMap((item) =>
+    item.type === "compaction"
+      ? [
+          {
+            item: {
+              ...item,
+              startedAt: dated(item.startedAt),
+              completedAt: dated(item.completedAt),
+              updatedAt: dated(item.updatedAt),
+            },
+          },
+        ]
+      : [],
+  );
+  const providerThread = activeProviderThread(open);
+  return deriveLatestContextWindowSnapshot(
+    compactions as never,
+    live,
+    (providerThread === undefined
+      ? null
+      : { ...providerThread, updatedAt: dated(providerThread.updatedAt) }) as never,
+  );
+}
+
+/** How full the thread's context is, as `activeContextWindow` in stock's ChatView.tsx. */
+export function* contextWindow(
+  draft: IOpenThread,
+): SelectorGenerator<ContextWindowSnapshot | null> {
+  if (draft.Thread === null) return null;
+  const compactions = draft.Timeline.flatMap((id) => {
+    const item = timelineItem(draft, id);
+    return item?.type === "compaction" && isRowVisible(draft, id) ? [item] : [];
+  });
+  return contextSnapshot(
+    draft,
+    liveTokenUsage(draft, () => true, true),
+    compactions,
+  );
 }
 
 /**
@@ -160,29 +186,21 @@ export function compactBeforeSendTokens(input: ICompactionInput): number | null 
   )
     return null;
   if (dismissedIn(open)) return null;
-  const activeId = thread.activeProviderThreadId;
-  const providerThread = activeId == null ? undefined : open.ProviderThreads[activeId];
-  const live = latestProviderTurnTokenUsage(
-    keptProviderTurns({
-      providerTurns: Object.values(open.ProviderTurns),
-      runs,
-      attempts: Object.values(open.Attempts),
-    } as never).filter((turn) => turn.providerThreadId === activeId),
-    (input.Selection.instanceId === thread.modelSelection.instanceId
-      ? { thread, contextTransfers: Object.values(open.ContextTransfers) }
-      : null) as never,
-    (providerThread ?? null) as never,
+  const live = liveTokenUsage(
+    open,
+    (turn) => turn.providerThreadId === thread.activeProviderThreadId,
+    input.Selection.instanceId === thread.modelSelection.instanceId,
   );
-  const usage = contextUsage(live, providerThread, items);
+  const usage = contextSnapshot(open, live, items);
   return usage !== null &&
     shouldOfferResumeCompaction({
       provider: provider.driver,
-      usedTokens: usage.UsedTokens,
-      updatedAt: usage.UpdatedAt,
+      usedTokens: usage.usedTokens,
+      updatedAt: usage.updatedAt,
       promptCacheTtlMs: live?.promptCacheTtlMs,
       now: DateTime.formatIso(DateTime.makeUnsafe(input.Now)),
     })
-    ? usage.UsedTokens
+    ? usage.usedTokens
     : null;
 }
 

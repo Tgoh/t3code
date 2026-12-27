@@ -9,6 +9,7 @@ import {
 } from "../testing/sessionSwap";
 import { reportActivityImpl } from "./clientActivityImpl";
 import { commandOutput } from "./commandOutput";
+import { localServers } from "./localServers";
 import { projectClones } from "./projectClones";
 import { SERVER_CONFIG_OPT_INS } from "./serverConfigEvents";
 import { serverConfigStream } from "./serverConfigStream";
@@ -122,6 +123,13 @@ const CASES: ICase[] = [
     tag: WS_METHODS.subscribeProjectClones,
     start: (r) => projectClones({ EnvironmentId: ENVIRONMENT_ID }, r),
     event: (marker) => [{ id: marker }],
+    delivered: values,
+  },
+  {
+    name: "localServers",
+    tag: WS_METHODS.subscribeDiscoveredLocalServers,
+    start: (r) => localServers({ EnvironmentId: ENVIRONMENT_ID }, r),
+    event: (marker) => ({ servers: [{ processName: marker }] }),
     delivered: values,
   },
   {
