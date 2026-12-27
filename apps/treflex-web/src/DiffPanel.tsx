@@ -73,6 +73,7 @@ import {
   diffFolderIdentity,
   diffGitCwd,
   diffGitRepositories,
+  diffRepositoriesError,
   diffRepositoryRoot,
   diffSettings,
   fileSearchRoot,
@@ -238,6 +239,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
   const dispatch = useDispatch();
   const sessionDiffSettings = useSelect(diffSettings, session);
   const sessionDiffGitRepositories = useSelect(diffGitRepositories, session);
+  const sessionDiffRepositoriesError = useSelect(diffRepositoriesError, session);
   const sessionDiffGitCwd = useSelect(diffGitCwd, session);
   const sessionDiffFolderIdentity = useSelect(diffFolderIdentity, session);
   const sessionProjectName = useSelect(projectName, session);
@@ -831,6 +833,15 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
         </Show>
         <Show when={panel().Truncated === true && panel().Files === undefined}>
           <p class={NOTICE}>This preview exceeds the size limit. Changes shown are incomplete.</p>
+        </Show>
+        <Show when={gitScope() && sessionDiffRepositoriesError()}>
+          {(error) => (
+            <div class="px-3 pt-2">
+              <p class="mb-2 text-[11px] text-error/80">
+                Couldn't list the project's other repositories: {error()}
+              </p>
+            </div>
+          )}
         </Show>
         <Show when={panel().Error}>
           <div class="px-3 pt-2">

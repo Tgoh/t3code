@@ -48,6 +48,7 @@ import {
   detailsOpen,
   diffGitRepositories,
   diffLoading,
+  diffRepositoriesError,
   fitDetails,
   openDiff,
   openDiffCommit,
@@ -496,6 +497,40 @@ describe("what a Git scope compares", () => {
     expect(shownIn(server)).toMatchObject({ Scope: "branch", GitRepository: "/repo/web" });
     expect(shownIn(server)?.Commit).toBeUndefined();
     expect(asks.slice(1)).toEqual(["commit /repo/api", "branch-range /repo/web"]);
+  });
+
+  it("reads the thread's folder when the repositories can't be listed, and lists them on a refresh", async () => {
+    const asks: string[] = [];
+    let refused = true;
+    const server = await openThread(
+      {
+        branchDiff: (ask: IBranchAsk) => {
+          asks.push(ask.Cwd);
+          return listing([changed("a")]);
+        },
+        filePatches: (ask: IPatchesAsk) => ask.Files.map(patchOf),
+        reachedRepositories: () => {
+          if (refused) throw serverFailure("refused");
+          const web = { RepositoryPath: "/repo/web", Name: "web", Cwd: "/repo/web" };
+          return { Repositories: [web], FolderIsRepository: true };
+        },
+      },
+      { trackedFolders: ["/repo/web"] },
+    );
+    const error = () => server.runtime.select(diffRepositoriesError, server.session());
+    await server.runtime.dispatch(openDiff, server.sessionId(), "branch", null);
+    await settled();
+    expect(asks).toEqual(["/repo"]);
+    expect(error()).toBe("refused");
+    refused = false;
+    await server.runtime.dispatch(refreshDiff, server.sessionId());
+    await settled();
+    expect(error()).toBeNull();
+    expect(
+      server.runtime
+        .select(diffGitRepositories, server.session())
+        .Repositories.map((held) => held.Name),
+    ).toEqual(["web"]);
   });
 });
 

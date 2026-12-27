@@ -83,7 +83,7 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
     - the side chat header's "Add to chat" and Delete;
     - the read-only bar's live status line (stock's `formatProviderSubagentStatus`), and the pane's "Subagent of" and "Context from" dividers;
     - forgetting the session of a side chat that was deleted unused, which stays until reload.
-- **Diff panel.** The Commits submenu, the base ref picker, a folder project's other repositories, expanding unchanged lines, the file menu and copy path button, changed-image previews, tool-call diffs, and line comments. See the "Diff panel" entries.
+- **Diff panel.** Expanding unchanged lines, the file menu and copy path button, changed-image previews, tool-call diffs, and line comments. See the "Diff panel" entries.
 - **Terminal.** The thread's other server terminals as tabs, from the terminal metadata stream, and stock's script reuse of an idle shell. See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
 - **Right panel surfaces.** Pull request and Browser, which the launcher lists but disables (Tam left the order open, 2026-11-23). Keep right-panel changes from the diff panel and these from running at once.
   - Heading links and linked footnotes in chat messages, as rendered Markdown files have them: ids unique to each message, links that stay in their own message and leave the address alone, and nothing jumping while a reply streams.

@@ -446,8 +446,11 @@ export interface IThreadSession extends Entity<IThreadSession> {
   Details: IThreadDetails | null;
   /** The Git comparisons the diff tab showed before, by `keptDiffKey`. */
   KeptDiffs?: Record<string, IKeptDiff>;
-  /** The project's tracked repositories as the thread in `Cwd` reaches them, once read. */
-  Reached?: { Cwd: string; Found?: IReachedRepositories };
+  /**
+   * The project's tracked repositories as the thread in `Cwd` reaches them. `Found` is missing until
+   * they're read, and null when that failed.
+   */
+  Reached?: { Cwd: string; Found?: IReachedRepositories | null; Error?: string };
   ExpandedRows: Record<string, true>;
   /**
    * Changed files cards by run id, kept across a reload. A card missing here is closed to its
@@ -800,8 +803,8 @@ export function* diffGitRepositories(
   const replica = yield* getData(draft, "Replica");
   const thread = replica?.OpenThreads[draft.ThreadId];
   const changed = thread === undefined ? [] : gitRepositories(thread);
-  const found = draft.Reached?.Found;
-  if (found === undefined)
+  const found = draft.Reached?.Found ?? null;
+  if (found === null)
     return {
       Repositories: changed,
       FolderIsRepository: thread === undefined || folderIsRepository(thread),
@@ -817,6 +820,11 @@ export function* diffGitRepositories(
     ],
     FolderIsRepository: found.FolderIsRepository,
   };
+}
+
+/** Why the repositories the thread reaches couldn't be listed, or null. */
+export function* diffRepositoriesError(draft: IThreadSession): SelectorGenerator<string | null> {
+  return draft.Reached?.Error ?? null;
 }
 
 /** The checkout the Git scopes read, or null when the thread has none. */
@@ -3380,7 +3388,7 @@ const loadReached = action(
     if (draft.Reached?.Cwd !== cwd) return;
     draft.Reached = {
       Cwd: cwd,
-      Found: failure ? { Repositories: [], FolderIsRepository: true } : found,
+      ...(failure ? { Found: null, Error: failure.message } : { Found: found }),
     };
     yield* readShown(draft);
   },
