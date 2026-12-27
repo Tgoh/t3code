@@ -19,14 +19,8 @@ import {
 
 import { createPositionMemory } from "./filePreview";
 import { Markdown, useFileLinkHost } from "./Markdown";
-import {
-  anchorIds,
-  findAnchor,
-  fragmentOf,
-  openFragment,
-  readMarkdownFile,
-  shownMarkdownText,
-} from "./markdownFile";
+import { anchorIds, findAnchor, fragmentOf } from "./markdownAnchors";
+import { openFragment, readMarkdownFile, shownMarkdownText } from "./markdownFile";
 import { FRAGMENT_PREFIX, type IAnchor } from "./markdownFileTokens";
 import { footnoteKey, type IFootnoteScope } from "./markdownFootnotes";
 import { RenderedMarkdownFind } from "./RenderedMarkdownFind";

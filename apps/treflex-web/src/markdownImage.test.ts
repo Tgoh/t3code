@@ -17,7 +17,7 @@ import {
   retryMediaUrl,
   webMediaLinkTarget,
 } from "./markdownImage";
-import { createMarkdownLexer } from "./markdownTokens";
+import { createMarkdownLexer } from "./markdownLexer";
 import { serverFailure } from "./Infrastructure/serverError";
 import { assetUrlEffect } from "./Infrastructure/commandEffects";
 import { clockNowEffect } from "./Infrastructure/preferences";

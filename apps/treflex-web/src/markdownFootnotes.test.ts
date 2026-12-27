@@ -2,9 +2,9 @@ import type { Token } from "marked";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { IFootnoteRef } from "./markdownFileTokens";
-import { everyToken, fileHtml, lexMarkdownFile } from "./markdownFootnotes";
+import { everyToken, lexMarkdownFile, markdownHtml } from "./markdownFootnotes";
 
-const html = (text: string) => fileHtml(lexMarkdownFile(text)).replace(/\n/g, "");
+const html = (text: string) => markdownHtml(lexMarkdownFile(text)).replace(/\n/g, "");
 const refs = (blocks: Token[]) =>
   [...everyToken(blocks)].flatMap((token) => {
     if (token.type !== "footnoteRef") return [];
@@ -23,7 +23,7 @@ describe("lexMarkdownFile", () => {
       [2, 1],
       [1, 2],
     ]);
-    const markup = fileHtml(blocks);
+    const markup = markdownHtml(blocks);
     expect(markup.indexOf("Second")).toBeLessThan(markup.indexOf("First"));
     expect(markup).toContain('href="#user-content-fnref-1-2"');
   });
@@ -33,7 +33,7 @@ describe("lexMarkdownFile", () => {
       "See[^1].\n\n[^1]: Note\ncarried on\n\n    ```js\n    code()\n    ```\n\nOutside.",
     );
     expect(blocks.map((block) => block.type)).toEqual(["paragraph", "paragraph", "footnotes"]);
-    expect(fileHtml([blocks[2]!])).toMatch(/Note\ncarried on[\s\S]*language-js[\s\S]*code\(\)/);
+    expect(markdownHtml([blocks[2]!])).toMatch(/Note\ncarried on[\s\S]*language-js[\s\S]*code\(\)/);
   });
 
   it("lists a note that only another note refers to, and leaves out one nothing refers to", () => {

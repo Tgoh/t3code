@@ -1,7 +1,9 @@
 import type { Token, Tokens } from "marked";
 import { describe, expect, it } from "vite-plus/test";
 
-import { assistantHtml, blockTokens, containsHtml, createMarkdownLexer } from "./markdownTokens";
+import { markdownHtml } from "./markdownFootnotes";
+import { createMarkdownLexer } from "./markdownLexer";
+import { blockTokens, containsHtml } from "./markdownTokens";
 
 const shape = (tokens: Token[]) => tokens.map((token) => [token.type, token.raw]);
 
@@ -70,7 +72,7 @@ describe("markdown", () => {
 
   it("escapes a raw-text tag in an assistant's HTML, so it can't swallow what follows", () => {
     const { Blocks } = createMarkdownLexer(false)("Mention of <style> in prose");
-    expect(assistantHtml(Blocks)).toContain("&lt;style&gt;");
+    expect(markdownHtml(Blocks)).toContain("&lt;style&gt;");
   });
 
   it("starts a numbered list that follows a one-line label directly, whatever its first number", () => {
