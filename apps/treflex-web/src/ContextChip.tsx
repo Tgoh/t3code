@@ -1,19 +1,22 @@
-import { modelNameWithoutSubProvider } from "@t3tools/client-runtime/composer-model-mentions";
+import {
+  collectComposerModelMentions,
+  modelNameWithoutSubProvider,
+} from "@t3tools/client-runtime/composer-model-mentions";
 import {
   providerSkillHasFile,
   type ProviderMentionSkill,
 } from "@t3tools/client-runtime/providerSkills";
-import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
+import { formatProviderSkillDisplayName, matchInlineSkills } from "@t3tools/shared/inlineSkills";
 import { parseThemeColor } from "@t3tools/shared/themeColors";
 import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, Show } from "solid-js";
-import { useDispatch, useEntity, useProvider } from "treflex-solid";
+import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
+import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 import { ProviderIcon, providerLogoColor } from "./brand";
 import Environment from "./Environment";
 import { Package } from "./icons";
 import { instanceEntries } from "./modelOptions";
-import { openFile } from "./ThreadSession";
+import ThreadSession, { menuCatalog, openFile } from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { PopoverPopup } from "./ui/Popover";
 import { Presence } from "./ui/Presence";
@@ -134,6 +137,81 @@ export function SkillChip(props: {
         </div>
       )}
     </ChipPopover>
+  );
+}
+
+type IProsePiece =
+  | string
+  | { Skill: ProviderMentionSkill }
+  | { InstanceId: string; Model: string; Source: string };
+
+function prosePieces(text: string, skills: readonly ProviderMentionSkill[]): IProsePiece[] {
+  const found = [
+    ...[...matchInlineSkills(text, skills)].map(({ start, end, skill }) => ({
+      start,
+      end,
+      piece: { Skill: skill },
+    })),
+    ...collectComposerModelMentions(text).map(({ start, end, instanceId, model, source }) => ({
+      start,
+      end,
+      piece: { InstanceId: instanceId, Model: model, Source: source },
+    })),
+  ].toSorted((left, right) => left.start - right.start);
+  const pieces: IProsePiece[] = [];
+  let cursor = 0;
+  for (const { start, end, piece } of found) {
+    if (start < cursor) continue;
+    if (start > cursor) pieces.push(text.slice(cursor, start));
+    pieces.push(piece);
+    cursor = end;
+  }
+  if (cursor < text.length) pieces.push(text.slice(cursor));
+  return pieces;
+}
+
+function MentionPieces(props: { text: string }) {
+  const catalog = useSelect(menuCatalog, useProvider(ThreadSession));
+  const pieces = createMemo(() => prosePieces(props.text, catalog().Skills));
+  return (
+    <For each={pieces()} keyed={false}>
+      {(piece) => {
+        const skill = () => {
+          const held = piece();
+          return typeof held === "object" && "Skill" in held ? held.Skill : undefined;
+        };
+        const model = () => {
+          const held = piece();
+          return typeof held === "object" && "Model" in held ? held : undefined;
+        };
+        return (
+          <Switch fallback={piece() as string}>
+            <Match when={skill()}>
+              {(held) => <SkillChip name={held().name} skill={held()} />}
+            </Match>
+            <Match when={model()}>
+              {(held) => (
+                <ModelChip
+                  instanceId={held().InstanceId}
+                  model={held().Model}
+                  source={held().Source}
+                />
+              )}
+            </Match>
+          </Switch>
+        );
+      }}
+    </For>
+  );
+}
+
+// Follows SkillInlineText in apps/web/src/components/chat/SkillInlineText.tsx.
+/** A message's plain text, with the skills and models it names as chips. */
+export function MentionText(props: { text: string }) {
+  return (
+    <Show when={/\p{Sc}|model:/u.test(props.text)} fallback={props.text}>
+      <MentionPieces text={props.text} />
+    </Show>
   );
 }
 
