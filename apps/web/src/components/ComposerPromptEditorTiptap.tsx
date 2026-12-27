@@ -9,7 +9,6 @@ import {
 } from "@t3tools/client-runtime/providerSkills";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import {
-  Extension,
   findChildren,
   InputRule,
   Node,
@@ -27,12 +26,11 @@ import {
   EditorState,
   NodeSelection,
   Plugin,
-  PluginKey,
   Selection,
   TextSelection,
   type Transaction,
 } from "@tiptap/pm/state";
-import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
+import type { EditorView } from "@tiptap/pm/view";
 import {
   Fragment,
   Slice,
@@ -73,7 +71,6 @@ import {
   clampCollapsedComposerCursor,
   collapseExpandedComposerCursor,
   expandCollapsedComposerCursor,
-  pastedPathQueryLength,
 } from "~/composer-logic";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { preserveReadingPosition } from "~/lib/preserveReadingPosition";
@@ -91,8 +88,20 @@ import {
 } from "@t3tools/client-runtime/composer-editor/rich-text";
 import {
   collectComposerPromptInlineTokens,
+  pastedPathQueryLength,
   selectionTouchesMentionBoundary,
 } from "@t3tools/client-runtime/composer-editor/mentions";
+import {
+  caretTouchesChip,
+  ComposerChipSelectionExtension,
+  ComposerContextReferenceNode,
+  ComposerMentionNode,
+  ComposerModelNode,
+  composerSkillMeta,
+  ComposerSkillNode,
+  spacePastedChips,
+  stepCaretOverChip,
+} from "@t3tools/client-runtime/composer-editor/chips";
 import {
   buildDocJson,
   ComposerBlockExtensions,
@@ -131,7 +140,6 @@ import {
 import {
   COMPOSER_UNDO_GROUP_DELAY,
   markAsClipboardEdit,
-  markAsCompositionReplace,
 } from "@t3tools/client-runtime/composer-editor/undo-grouping";
 import {
   blockUnfocusedHistoryInput,
@@ -406,24 +414,7 @@ function ComposerSecretNodeView({ node }: NodeViewProps) {
   );
 }
 
-const ComposerMentionExtension = Node.create({
-  name: "composer-mention",
-  group: "inline",
-  inline: true,
-  atom: true,
-  selectable: true,
-  addAttributes() {
-    return {
-      path: { default: "" },
-      source: { default: "" },
-    };
-  },
-  parseHTML() {
-    return [{ tag: "span[data-composer-mention]" }];
-  },
-  renderHTML({ HTMLAttributes }) {
-    return ["span", { "data-composer-mention": "", ...HTMLAttributes }];
-  },
+const ComposerMentionExtension = ComposerMentionNode.extend({
   addNodeView() {
     return ReactNodeViewRenderer(ComposerMentionNodeView);
   },
@@ -476,25 +467,7 @@ function ComposerMentionNodeView({ node }: NodeViewProps) {
   );
 }
 
-const ComposerSkillExtension = Node.create({
-  name: "composer-skill",
-  group: "inline",
-  inline: true,
-  atom: true,
-  selectable: true,
-  addAttributes() {
-    return {
-      skillName: { default: "" },
-      skillLabel: { default: "" },
-      skillDescription: { default: null },
-    };
-  },
-  parseHTML() {
-    return [{ tag: "span[data-composer-skill]" }];
-  },
-  renderHTML({ HTMLAttributes }) {
-    return ["span", { "data-composer-skill": "", ...HTMLAttributes }];
-  },
+const ComposerSkillExtension = ComposerSkillNode.extend({
   addNodeView() {
     return ReactNodeViewRenderer(ComposerSkillNodeView);
   },
@@ -514,46 +487,11 @@ function ComposerModelNodeView({ node }: NodeViewProps) {
   );
 }
 
-/** `model:<instance>/<model>` from the `@` menu; `source` is the exact prompt text. */
-const ComposerModelExtension = Node.create({
-  name: "composer-model",
-  group: "inline",
-  inline: true,
-  atom: true,
-  selectable: true,
-  addAttributes() {
-    return {
-      instanceId: { default: "" },
-      model: { default: "" },
-      source: { default: "" },
-    };
-  },
-  parseHTML() {
-    return [{ tag: "span[data-composer-model]" }];
-  },
-  renderHTML({ HTMLAttributes }) {
-    return ["span", { "data-composer-model": "", ...HTMLAttributes }];
-  },
+const ComposerModelExtension = ComposerModelNode.extend({
   addNodeView() {
     return ReactNodeViewRenderer(ComposerModelNodeView);
   },
 });
-
-/** Chip presentation for `$name`, or null when the provider does not offer it to users. */
-function composerSkillMeta(
-  skills: ReadonlyArray<ServerProviderSkill>,
-  name: string,
-): SkillMeta | null {
-  const skill = skills.find(
-    (candidate) => candidate.name === name && isProviderSkillUserInvocable(candidate),
-  );
-  if (!skill) return null;
-  const shortDescription = skill.shortDescription?.trim();
-  return {
-    label: formatProviderSkillDisplayName(skill),
-    description: shortDescription || skill.description?.trim() || null,
-  };
-}
 
 function ComposerSkillNodeView({ node }: NodeViewProps) {
   const actions = use(ComposerContextActionsContext);
@@ -785,26 +723,7 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
   );
 }
 
-const ComposerContextReferenceExtension = Node.create({
-  name: "composer-context-reference",
-  group: "inline",
-  inline: true,
-  atom: true,
-  selectable: true,
-  addAttributes() {
-    return {
-      kind: { default: "" },
-      contextId: { default: "" },
-      label: { default: "" },
-      source: { default: "" },
-    };
-  },
-  parseHTML() {
-    return [{ tag: "span[data-composer-context-reference]" }];
-  },
-  renderHTML({ HTMLAttributes }) {
-    return ["span", { "data-composer-context-reference": "", ...HTMLAttributes }];
-  },
+const ComposerContextReferenceExtension = ComposerContextReferenceNode.extend({
   addNodeView() {
     return ReactNodeViewRenderer(ComposerContextReferenceNodeView);
   },
@@ -987,50 +906,6 @@ function isInCode(view: EditorView): boolean {
   );
   const at = caret - region.from;
   return Boolean(units[at - 1]?.includes("code") || units[at]?.includes("code"));
-}
-
-const ChipSelectionPluginKey = new PluginKey<DecorationSet>("composer-chip-range-selection");
-
-/** Highlights chips inside a text selection; their node views draw no native highlight. */
-const ComposerChipSelectionExtension = Extension.create({
-  name: "composer-chip-range-selection",
-  addProseMirrorPlugins() {
-    return [
-      new Plugin<DecorationSet>({
-        key: ChipSelectionPluginKey,
-        state: {
-          init: (_, state) => chipSelectionDecorations(state),
-          apply: (tr, old, _, state) =>
-            tr.docChanged || tr.selectionSet ? chipSelectionDecorations(state) : old,
-        },
-        props: {
-          decorations: (state) => ChipSelectionPluginKey.getState(state),
-          handleDOMEvents: {
-            // Chrome's IME skips deleting a range bounded by a user-select: none chip.
-            compositionstart: (view) => {
-              if (ChipSelectionPluginKey.getState(view.state)?.find().length) {
-                view.dispatch(markAsCompositionReplace(view.state.tr.deleteSelection()));
-              }
-              return false;
-            },
-          },
-        },
-      }),
-    ];
-  },
-});
-
-function chipSelectionDecorations({ doc, selection }: EditorState): DecorationSet {
-  if (selection.empty) return DecorationSet.empty;
-  const decorations: Decoration[] = [];
-  doc.nodesBetween(selection.from, selection.to, (node, pos) => {
-    if (!node.type.name.startsWith("composer-")) return true;
-    decorations.push(
-      Decoration.node(pos, pos + node.nodeSize, { class: "composer-chip-range-selected" }),
-    );
-    return false;
-  });
-  return DecorationSet.create(doc, decorations);
 }
 
 type TiptapEditor = NonNullable<ReturnType<typeof useEditor>>;
@@ -1389,11 +1264,7 @@ function ComposerPromptEditorTiptapInner(
       contextIds,
     };
     const suppressTrigger =
-      literalText ||
-      isInCode(updated.view) ||
-      [updated.state.selection.$from.nodeBefore, updated.state.selection.$from.nodeAfter].some(
-        (node) => node?.isInline && node.isAtom && !node.isText && node.type.name !== "hardBreak",
-      );
+      literalText || isInCode(updated.view) || caretTouchesChip(updated.state);
     readCallbacks().onChange(
       nextValue,
       nextCursor,
@@ -1475,21 +1346,8 @@ function ComposerPromptEditorTiptapInner(
       return true;
     }
     let text = importPastedComposerText(paste, readCallbacks().importContextFragment);
-    const tokens = literalText ? [] : collectComposerPromptInlineTokens(`${text}\n`);
-    const isChip = (token: (typeof tokens)[number] | undefined) =>
-      token?.type === "secret" ||
-      token?.type === "mention" ||
-      (token?.type === "skill" && skillLabelFor(token.value) !== null) ||
-      (token?.type === "model" && isKnownModel(token.instanceId, token.model));
-    const lastToken = tokens.at(-1);
-    if (isChip(lastToken) && lastToken?.end === text.length) {
-      text += " ";
-    }
-    if (!onNewLine && isChip(tokens[0]) && tokens[0]?.start === 0) {
-      const map = serializeEditorDoc(view.state.doc);
-      const offset = flatToMarkdown(map, pmToFlat(map, view.state.selection.from));
-      if (offset > 0 && !/\s/.test(map.value[offset - 1]!)) text = ` ${text}`;
-    }
+    if (!literalText)
+      text = spacePastedChips(view, text, { skillLabelFor, isKnownModel, onNewLine });
     const { $from } = view.state.selection;
     const lineBefore = onNewLine
       ? ""
@@ -1730,17 +1588,9 @@ function ComposerPromptEditorTiptapInner(
               view.dispatch(step);
               return true;
             }
-            const adjacent = direction === -1 ? $from.nodeBefore : $from.nodeAfter;
-            if (horizontal && adjacent?.type.name.startsWith("composer-")) {
+            if (horizontal && stepCaretOverChip(view, direction)) {
               event.preventDefault();
               event.stopPropagation();
-              view.dispatch(
-                view.state.tr
-                  .setSelection(
-                    TextSelection.create(view.state.doc, $from.pos + direction * adjacent.nodeSize),
-                  )
-                  .scrollIntoView(),
-              );
               return true;
             }
           }
