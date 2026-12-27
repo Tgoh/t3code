@@ -3,109 +3,59 @@ import {
   recordingPeaks,
   waveformBars,
 } from "@t3tools/client-runtime/voice-input";
-import type { AssetResource } from "@t3tools/contracts";
 import { createEffect, createSignal, For, Show, untrack } from "solid-js";
-import { createProvider, useDispatch, useEntity, useProvider } from "treflex-solid";
 
+import { clock, createAudioPlayer, type ISound } from "./audioPlayer";
 import { Pause, Play, TriangleAlert, X } from "./icons";
-import {
-  EMPTY_MEDIA_URL,
-  type IMediaUrl,
-  loadMediaUrl,
-  mediaFailed,
-  retryMediaUrl,
-} from "./markdownImage";
-import { cancelDetachedMedia } from "./previewDom";
-import { cleanupRef } from "./ui/cleanupRef";
-
-const RecordingUrl = createProvider<IMediaUrl>("RecordingUrl", { component: true });
 
 const MAX_FETCHED_SECONDS = 60;
 const STEP_SECONDS = 5;
 
-const clock = (seconds: number) =>
-  `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
-
-const finite = (seconds: number) => (Number.isFinite(seconds) ? seconds : 0);
-
 // Follows the voice branch of AudioChip in apps/web/src/components/files/AudioPreview.tsx, with
-// useVoiceSource in voiceWaveform.ts and InlineAudioPreview.tsx beside it.
-/** A recording with its waveform. It loads once scrolled into view and stops when it leaves the page. */
-export function VoicePlayer(props: {
-  name: string;
-  seconds: number;
-  /** The recording where this page holds its bytes; otherwise the server signs `attachmentId`. */
-  heldUrl?: string | undefined;
-  attachmentId?: string | undefined;
-  mimeType: string;
-  environmentId: string;
-  /** A message that is nothing but the recording. */
-  bubble?: boolean;
-  onOpen?: (() => void) | undefined;
-  onRemove?: (() => void) | undefined;
-  /** Holds back `onRemove`; the recording still plays. */
-  disabled?: boolean;
-}) {
-  const signed = useProvider(RecordingUrl, () => ({ ...EMPTY_MEDIA_URL }));
-  const signedState = useEntity(signed);
-  const dispatch = useDispatch();
-  const [visible, setVisible] = createSignal(false);
+// useVoiceSource in voiceWaveform.ts beside it.
+/** A recording with its waveform. */
+export function VoicePlayer(
+  props: ISound & {
+    seconds: number;
+    /** A message that is nothing but the recording. */
+    bubble?: boolean;
+    onRemove?: (() => void) | undefined;
+    /** Holds back `onRemove`; the recording still plays. */
+    disabled?: boolean;
+  },
+) {
   const [prepared, setPrepared] = createSignal<{
     From: string;
     Url: string;
     Peaks: number[];
   } | null>(null);
-  const [failedUrl, setFailedUrl] = createSignal<string | null>(null);
-  const [playing, setPlaying] = createSignal(false);
-  const [readyUrl, setReadyUrl] = createSignal<string | null>(null);
-  const [duration, setDuration] = createSignal(0);
-  const [elapsed, setElapsed] = createSignal(0);
-  let audio: HTMLAudioElement | undefined;
-
   const cachedPeaks = untrack(() => recentRecordingPeaks(props.name));
-  const resource = (): AssetResource | null =>
-    props.attachmentId === undefined
-      ? null
-      : {
-          _tag: "attachment",
-          attachmentId: props.attachmentId,
-          fileName: props.name,
-          mimeType: props.mimeType,
-          disposition: "inline",
-        };
-  const sign = (action: typeof loadMediaUrl) => {
-    const wanted = untrack(resource);
-    if (wanted !== null) {
-      void dispatch(
-        action,
-        signed,
-        untrack(() => props.environmentId),
-        wanted,
-      );
-    }
-  };
-  const address = () => props.heldUrl ?? signedState().Url;
   const drawsPeaks = () => cachedPeaks === undefined && !props.name.endsWith(".m4a");
   /** A signed recording short enough to read whole, which is then played from those bytes. */
   const fetched = () =>
     props.heldUrl === undefined && drawsPeaks() && props.seconds <= MAX_FETCHED_SECONDS;
-  const ready = () => {
+  const read = (address: string | null) => {
     const held = prepared();
-    return held !== null && held.From === address() ? held : null;
+    return held !== null && held.From === address ? held : null;
   };
-  const src = () => ready()?.Url ?? (fetched() ? null : address());
-  const peaks = () => cachedPeaks ?? ready()?.Peaks;
-  const failed = () => signedState().Failed || (src() !== null && failedUrl() === src());
+  const player = createAudioPlayer(
+    props,
+    (address) => read(address)?.Url ?? (fetched() ? null : address),
+  );
+  const { failed, playing } = player;
+  const peaks = () => cachedPeaks ?? read(player.address())?.Peaks;
 
   createEffect(
     () =>
-      visible() && drawsPeaks() && (props.heldUrl !== undefined || fetched()) ? address() : null,
+      player.visible() && drawsPeaks() && (props.heldUrl !== undefined || fetched())
+        ? player.address()
+        : null,
     (from) => {
       if (from === null) return;
       const held = untrack(() => props.heldUrl !== undefined);
       const controller = new AbortController();
       let made: string | undefined;
-      const read = async () => {
+      const load = async () => {
         const response = await fetch(from, { signal: controller.signal });
         if (!response.ok) throw new Error("Audio unavailable");
         const blob = await response.blob();
@@ -114,7 +64,7 @@ export function VoicePlayer(props: {
         if (!held) made = URL.createObjectURL(blob);
         setPrepared({ From: from, Url: made ?? from, Peaks: levels });
       };
-      read().catch(() => {
+      load().catch(() => {
         if (!controller.signal.aborted) setPrepared({ From: from, Url: from, Peaks: [] });
       });
       return () => {
@@ -124,44 +74,8 @@ export function VoicePlayer(props: {
     },
   );
 
-  const fail = () => {
-    setPlaying(false);
-    const shown = src();
-    const wanted = resource();
-    if (wanted !== null && props.heldUrl === undefined && shown === address()) {
-      void dispatch(mediaFailed, signed, props.environmentId, wanted);
-    } else setFailedUrl(shown);
-  };
-  const retry = () => {
-    setFailedUrl(null);
-    if (props.heldUrl === undefined) sign(retryMediaUrl);
-  };
-  const open = () => props.onOpen ?? (failed() ? retry : undefined);
-  const toggle = () => {
-    if (failed()) {
-      open()?.();
-      return;
-    }
-    const element = audio;
-    if (element === undefined) return;
-    if (!element.paused) {
-      element.pause();
-      return;
-    }
-    element.play().catch((error: unknown) => {
-      // A recording that can't load also fires `error`, which reports it.
-      if (element.error !== null) return;
-      if (!(error instanceof DOMException && error.name === "AbortError")) fail();
-    });
-  };
-
-  const total = () => duration() || props.seconds;
-  const position = () => (elapsed() >= total() && !playing() ? 0 : elapsed());
-  const seek = (seconds: number) => {
-    if (audio === undefined) return;
-    audio.currentTime = seconds;
-    setElapsed(audio.currentTime);
-  };
+  const total = () => player.duration() || props.seconds;
+  const position = () => (player.elapsed() >= total() && !playing() ? 0 : player.elapsed());
   const layout = () =>
     props.bubble
       ? "w-60 bg-message-action py-2 pr-4 pl-2 text-message-action-foreground"
@@ -171,52 +85,16 @@ export function VoicePlayer(props: {
 
   return (
     <span
-      ref={cleanupRef((container: HTMLSpanElement) => {
-        const observer = new IntersectionObserver((entries) => {
-          if (!entries.some((entry) => entry.isIntersecting)) return;
-          observer.disconnect();
-          setVisible(true);
-          if (untrack(() => props.heldUrl) === undefined) sign(loadMediaUrl);
-        });
-        observer.observe(container);
-        return () => observer.disconnect();
-      })}
+      ref={player.container}
       dir="ltr"
       data-voice-player
       class={`inline-flex max-w-full items-center gap-2.5 rounded-full align-middle font-medium select-none ${layout()}`}
     >
-      <Show when={visible() && !failed() ? src() : null}>
-        {(url) => (
-          <audio
-            ref={cleanupRef((element: HTMLAudioElement) => {
-              audio = element;
-              return () => {
-                if (audio === element) audio = undefined;
-                cancelDetachedMedia(element);
-              };
-            })}
-            hidden
-            preload="metadata"
-            src={url()}
-            aria-label={props.name}
-            onLoadedMetadata={(event) => {
-              setReadyUrl(url());
-              setDuration(finite(event.currentTarget.duration));
-            }}
-            onDurationChange={(event) => setDuration(finite(event.currentTarget.duration))}
-            onTimeUpdate={(event) => setElapsed(event.currentTarget.currentTime)}
-            onPlay={() => setPlaying(true)}
-            onPause={() => setPlaying(false)}
-            onEnded={() => setPlaying(false)}
-            onError={fail}
-          />
-        )}
-      </Show>
+      {player.element()}
       <button
         type="button"
-        // Not held back until the sound has loaded: iOS may load nothing before the first tap.
-        disabled={!failed() && (!visible() || src() === null)}
-        onClick={toggle}
+        disabled={!player.playable()}
+        onClick={player.toggle}
         class={`flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition-transform active:scale-90 disabled:cursor-default [&_svg]:size-4 ${
           props.bubble
             ? "bg-message-action-foreground text-message-action"
@@ -258,7 +136,7 @@ export function VoicePlayer(props: {
           max={total()}
           step={0.01}
           value={position()}
-          disabled={failed() || src() === null || readyUrl() !== src()}
+          disabled={failed() || !player.ready()}
           class="absolute inset-0 m-0 w-full cursor-pointer opacity-0"
           onKeyDown={(event) => {
             if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -270,18 +148,18 @@ export function VoicePlayer(props: {
                   : 0;
             if (delta === 0) return;
             event.preventDefault();
-            seek(Math.max(0, Math.min(total(), position() + delta)));
+            player.seek(Math.max(0, Math.min(total(), position() + delta)));
           }}
-          onInput={(event) => seek(event.currentTarget.valueAsNumber)}
+          onInput={(event) => player.seek(event.currentTarget.valueAsNumber)}
         />
       </span>
       <button
         type="button"
         onClick={() => {
-          audio?.pause();
-          open()?.();
+          player.pause();
+          player.open()?.();
         }}
-        disabled={open() === undefined}
+        disabled={player.open() === undefined}
         aria-label="Audio preview"
         class="shrink-0 cursor-pointer rounded-sm text-xs tabular-nums disabled:cursor-default"
       >

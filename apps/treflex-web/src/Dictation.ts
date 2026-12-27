@@ -225,7 +225,9 @@ export const startDictation = action(function* startDictation(
     yield* setPreferences(draft, { RawAudio: false });
     yield* toast({
       Kind: "info",
-      Title: "This model accepts audio. You can turn on raw audio in Settings → Voice.",
+      Title: "This model accepts audio. You can turn on raw audio in Voice settings.",
+      Setting: { Label: "Voice settings", Page: "voice", SettingId: "voiceRawAudio" },
+      Milliseconds: 8_000,
     });
   }
   const startId = yield* generateGuid();

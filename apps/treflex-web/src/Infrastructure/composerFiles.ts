@@ -19,6 +19,7 @@ import {
   attachmentKey,
   type IAdmittedFile,
   type IAttachmentKind,
+  isHeicFile,
   recordingSeconds,
 } from "../attachmentIntake";
 import { errorText } from "../errorText";
@@ -48,10 +49,13 @@ export type IFileStatus =
 export interface IComposerFilesView {
   Preparing: Array<{ Id: string; Name: string; Place?: IFilePlace }>;
   Status: Record<string, IFileStatus>;
-  /** URLs of the images and recordings held, by file id; they don't outlive this instance. */
+  /**
+   * URLs of the images and recordings held, by file id; they don't outlive this instance. A
+   * preparing image has its source's.
+   */
   Previews: Record<string, string>;
-  /** The server's id of each recording kept without its bytes, by file id. */
-  Recordings: Record<string, string>;
+  /** The server's id of each file it has, by file id. */
+  Uploaded: Record<string, string>;
 }
 
 /** The files as the stash keeps them, or why they can't go there yet. */
@@ -84,7 +88,8 @@ declare module "treflex" {
       methods: {
         upload(id: string): IWireAttachment;
         retry(id: string): void;
-        remove(id: string): void;
+        /** Answers the id the server had it under, if it was uploaded. */
+        remove(id: string): string | null;
         forget(ids: string[]): void;
         stored(ids: string[]): IStoredAttachment[];
         recall(attachments: IWireAttachment[]): IPickedFile[];
@@ -125,6 +130,8 @@ const MAX_UPLOADS = 3;
 const UPLOAD_STALL_TIMEOUT_MS = 5 * 60_000;
 const PROGRESS_DELAY_MS = 150;
 const PROGRESS_STEPS = 20;
+// MAX_COMPRESSIBLE_SOURCE_BYTES in apps/web/src/lib/imageCompression.ts.
+const MAX_SHOWN_SOURCE_BYTES = 50 * 1024 * 1024;
 // MAX_STASH_IMAGE_DATA_URL_CHARS in apps/web/src/lib/imageCompression.ts, as bytes before base64.
 const MAX_STASH_IMAGE_BYTES = (1_300_000 / 4) * 3;
 // MAX_STASH_ENTRY_ATTACHMENT_CHARS in apps/web/src/promptStashStore.ts.
@@ -142,6 +149,10 @@ async function fileOfDataUrl(dataUrl: string, name: string, mimeType: string) {
   const blob = await (await fetch(dataUrl)).blob();
   return new File([blob], name, { type: mimeType });
 }
+
+// Follows ComposerImageThumbnail in apps/web/src/components/chat/ComposerImageThumbnail.tsx.
+/** A source the browser can draw as it is, and small enough to decode for a tile. */
+const showsSource = (file: File) => file.size <= MAX_SHOWN_SOURCE_BYTES && !isHeicFile(file);
 
 const nameOr = (name: string, fallback: string) => (name.trim() ? name : fallback);
 
@@ -205,9 +216,18 @@ function postFile(
 export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r) => {
   const environmentId = EnvironmentId.make(params.EnvironmentId);
   const held = new Map<string, IHeldFile>();
-  const preparing = new Map<string, { Name: string; Place?: IFilePlace }>();
+  const preparing = new Map<
+    string,
+    { Name: string; Url: string | null; Prepared: boolean; Place?: IFilePlace }
+  >();
+  const endPreparing = (id: string): boolean => {
+    const url = preparing.get(id)?.Url;
+    if (url != null) URL.revokeObjectURL(url);
+    return preparing.delete(id);
+  };
   const preparingForMessage = () =>
-    Array.from(preparing.values()).filter((image) => image.Place === undefined).length;
+    Array.from(preparing.values()).filter((image) => !image.Prepared && image.Place === undefined)
+      .length;
   let active = 0;
   const waiting: Array<() => void> = [];
   const rpc = <A, E>(effect: Effect.Effect<A, E, EnvironmentSupervisor.EnvironmentSupervisor>) =>
@@ -225,20 +245,22 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
     if (r.signal.aborted) return;
     const status: Record<string, IFileStatus> = {};
     const previews: Record<string, string> = {};
-    const recordings: Record<string, string> = {};
+    const uploaded: Record<string, string> = {};
+    for (const [id, image] of preparing) if (image.Url !== null) previews[id] = image.Url;
     for (const [id, entry] of held) {
       if (entry.PreviewUrl !== null) previews[id] = entry.PreviewUrl;
-      else if (entry.Minted !== null && recordingSeconds(entry) !== null)
-        recordings[id] = entry.Minted;
+      if (entry.Minted !== null && entry.Status === null) uploaded[id] = entry.Minted;
       if (entry.Status === null) continue;
       if (entry.Status.Phase === "uploading" && !entry.ShowProgress) continue;
       status[id] = entry.Status;
     }
     r.expose({
-      Preparing: Array.from(preparing, ([Id, image]) => ({ Id, ...image })),
+      Preparing: Array.from(preparing, ([Id, { Name, Place }]) =>
+        Place === undefined ? { Id, Name } : { Id, Name, Place },
+      ),
       Status: status,
       Previews: previews,
-      Recordings: recordings,
+      Uploaded: uploaded,
     });
   };
   show();
@@ -448,21 +470,25 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
         error instanceof Error && isAssetAttachmentNotFoundFailure(error.cause ?? error),
     );
 
-  const release = (id: string, discard: boolean) => {
-    if (preparing.delete(id)) show();
+  const release = (id: string, discard: boolean): string | null => {
+    const removed = endPreparing(id);
     const entry = held.get(id);
-    if (entry === undefined) return;
+    if (entry === undefined) {
+      if (removed) show();
+      return null;
+    }
     held.delete(id);
     if (entry.PreviewUrl) URL.revokeObjectURL(entry.PreviewUrl);
-    if (entry.Status !== null || recordingSeconds(entry) !== null || entry.PreviewUrl !== null)
-      show();
-    if (!discard) return;
-    entry.Abort.abort();
-    if (entry.Minted !== null) deleteUpload(entry.Minted);
+    show();
+    if (discard) {
+      entry.Abort.abort();
+      if (entry.Minted !== null) deleteUpload(entry.Minted);
+    }
+    return entry.Minted;
   };
 
   r.signal.addEventListener("abort", () => {
-    preparing.clear();
+    for (const id of Array.from(preparing.keys())) endPreparing(id);
     for (const id of Array.from(held.keys())) release(id, true);
   });
 
@@ -504,7 +530,11 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
     return heldFile(
       "image",
       file,
-      { ...image, ...described, Name: nameOr(file.name, "image") },
+      {
+        ...described,
+        Name: nameOr(file.name, "image"),
+        ...(image.Place === undefined ? {} : { Place: image.Place }),
+      },
       keys,
       id,
     );
@@ -515,7 +545,14 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
     const placed = place === undefined ? {} : { Place: place };
     const ids = admitted.map(({ Kind, File: file }) => {
       const id = randomId();
-      if (Kind === "image") preparing.set(id, { Name: nameOr(file.name, "image"), ...placed });
+      if (Kind === "image") {
+        preparing.set(id, {
+          Name: nameOr(file.name, "image"),
+          Url: showsSource(file) ? URL.createObjectURL(file) : null,
+          Prepared: false,
+          ...placed,
+        });
+      }
       return id;
     });
     if (preparing.size > 0) show();
@@ -547,8 +584,15 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
         startUpload(prepared);
       }
     }
-    for (const id of ids) preparing.delete(id);
-    show();
+    // Shown until the draft has the images, or their tiles would go and come back.
+    for (const id of ids) {
+      const image = preparing.get(id);
+      if (image !== undefined) image.Prepared = true;
+    }
+    setTimeout(() => {
+      for (const id of ids) endPreparing(id);
+      show();
+    });
     return {
       // Read again, since a file can be removed or set aside while a later one prepares.
       Picked: picked.flatMap(({ Id }) => {
@@ -591,7 +635,7 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
     },
     remove: async (_ctx, id) => {
       await restored;
-      release(id, true);
+      return release(id, true);
     },
     forget: async (_ctx, ids) => {
       await restored;

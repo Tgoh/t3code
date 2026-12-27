@@ -100,6 +100,7 @@ function openFiles() {
   const ctx = { signal: abort.signal };
   return {
     value: () => value!,
+    close: () => abort.abort(),
     emitted,
     exposed,
     methods: handlers!,
@@ -156,8 +157,10 @@ describe("composerFiles", () => {
     expect(files.value().Previews["image-1"]).toMatch(/^blob:/);
     expect((await files.methods.upload(files.ctx, "image-1")).id).toBe("minted");
     expect(files.value().Status["image-1"]).toBeUndefined();
-    await files.methods.remove(files.ctx, "image-1");
+    expect(files.value().Uploaded).toEqual({ "image-1": "minted" });
+    expect(await files.methods.remove(files.ctx, "image-1")).toBe("minted");
     expect(files.value().Previews["image-1"]).toBeUndefined();
+    expect(files.value().Uploaded).toEqual({});
   });
 
   it("tells its owner which kept files it couldn't hold again", async () => {
@@ -260,8 +263,18 @@ describe("composerFiles", () => {
     vi.stubGlobal("fetch", () => new Promise(() => {}));
     const files = openFiles();
     const image = new File(["png"], "paste.png", { type: "image/png" });
-    void files.supply([{ Kind: "image", File: image, PastedText: false }]);
-    expect(files.value().Preparing.map((file) => file.Name)).toEqual(["paste.png"]);
+    const photo = new File(["heic"], "photo.heic", { type: "image/heic" });
+    void files.supply([
+      { Kind: "image", File: image, PastedText: false },
+      { Kind: "image", File: photo, PastedText: false },
+    ]);
+    const { Preparing, Previews } = files.value();
+    expect(Preparing.map((file) => file.Name)).toEqual(["paste.png", "photo.heic"]);
+    expect(Previews[Preparing[0]!.Id]).toMatch(/^blob:/);
+    expect(Previews[Preparing[1]!.Id]).toBeUndefined();
+    const revoked = vi.spyOn(URL, "revokeObjectURL");
+    files.close();
+    expect(revoked).toHaveBeenCalledWith(Previews[Preparing[0]!.Id]);
   });
 
   it("leaves a kept image's upload to the send, so opening before the connection fails nothing", async () => {
@@ -301,6 +314,19 @@ describe("composerFiles", () => {
     expect(await offer(text("xyz"))).toHaveLength(1);
     // A file kept from before a reload has no bytes to compare, so it never counts as a repeat.
     expect(await offer(text("abc", "kept.txt"))).toHaveLength(1);
+  });
+
+  it("lists a prepared image until its owner has had it, without counting it", async () => {
+    vi.stubGlobal("XMLHttpRequest", AcceptingXhr);
+    keep([]);
+    const files = openFiles();
+    const image = new File(["png"], "shot.png", { type: "image/png" });
+    const answer = await files.supply([{ Kind: "image", File: image, PastedText: false }]);
+    const { Id } = answer.Picked[0]!;
+    expect(answer.Preparing).toBe(0);
+    expect(files.value().Preparing).toEqual([{ Id, Name: "shot.png" }]);
+    await vi.waitFor(() => expect(files.value().Preparing).toEqual([]));
+    expect(files.value().Previews[Id]).toMatch(/^blob:/);
   });
 
   it("names a file or image whose name is only spaces", async () => {

@@ -1534,8 +1534,12 @@ export const removeAttachment = action(function* removeAttachment(
     if (index >= 0) files.splice(index, 1);
   }
   yield* cancelHeldSend(draft);
-  yield* resource(draft, "Composer/Files").remove(id);
+  const uploaded = yield* resource(draft, "Composer/Files").remove(id);
   yield* handOff(storeFiles(draft));
+  const tab = `attachment:${uploaded}`;
+  if (uploaded === null || surfaceOf(draft.Panels.Right, tab) === null) return;
+  removeSurfaces(draft.Panels.Right, [tab]);
+  yield* panelChanged(draft);
 });
 
 export const retryAttachment = action(function* retryAttachment(
