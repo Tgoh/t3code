@@ -646,6 +646,7 @@ describe("selection", () => {
     const server = await connect();
     await server.runtime.dispatch(newThread, server.envId(), "project-1");
     const draftId = server.environment().Local.SelectedThreadId!;
+    await server.runtime.dispatch(setDraft, server.sessionId(draftId), "Unsent");
     expect(server.address.newThreadIn).toBe("project-1");
     expect(server.address.thread).toBeNull();
     await server.runtime.dispatch(selectThread, server.envId(), "a");
@@ -655,8 +656,8 @@ describe("selection", () => {
     const reloaded = await connect({
       commands: {
         address: () => ({ Thread: null, NewThreadIn: "project-1", View: null }),
-        storedNewThread: () => draftId,
       },
+      stored: server.stored,
     });
     expect(reloaded.environment().Local.SelectedThreadId).toBe(draftId);
     expect(reloaded.session(draftId).NewThreadProjectId).toBe("project-1");
@@ -830,7 +831,8 @@ describe("writing to the server", () => {
     expect(server.session(draftId).ModelSelection).toEqual(replay);
     await server.runtime.dispatch(setDraft, server.sessionId(draftId), "kept");
     await server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
-    await server.runtime.dispatch(newThread, server.envId(), "project-1");
+    await server.go(-1);
+    expect(server.environment().Local.SelectedThreadId).toBe(draftId);
     expect(server.session(draftId).ModelSelection).toEqual(replay);
     expect(server.session(draftId).SeededModel).toEqual(replay);
   });

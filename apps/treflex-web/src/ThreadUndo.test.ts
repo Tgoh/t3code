@@ -1,12 +1,12 @@
 import { fireTimer } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
-import { Expire, undoArchive } from "./ArchiveUndo";
 import { archiveThread, selectThread, threadCommand } from "./Environment";
 import type { IThreadCommand } from "./Infrastructure/commandEffects";
 import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireShellItem } from "./Infrastructure/wire";
 import { connect } from "./testing/server";
+import { Expire, undoLatest } from "./ThreadUndo";
 
 const row = (id: string) => ({
   id,
@@ -50,9 +50,9 @@ async function setup() {
     sent,
     refusals,
     local,
-    offered: () => local().ArchiveUndo.Entries.map((entry) => entry.ThreadId),
+    offered: () => local().ThreadUndo.Entries.map((entry) => entry.ThreadId),
     archive: (id: string) => server.runtime.dispatch(archiveThread, envId, id),
-    undo: () => server.runtime.dispatch(undoArchive, envId),
+    undo: () => server.runtime.dispatch(undoLatest, envId),
   };
 }
 
@@ -68,7 +68,10 @@ describe("undoing an archive", () => {
     await undo();
     expect(sent).toEqual(["unarchive a2", "unarchive a1"]);
     expect(local().SelectedThreadId).toBe("a1");
-    expect(local().ArchiveUndo).toMatchObject({ Entries: [], Undone: 2 });
+    expect(local().ThreadUndo).toMatchObject({
+      Entries: [],
+      Undone: { Action: "archive", Count: 2 },
+    });
     await undo();
     expect(sent).toHaveLength(2);
   });
@@ -107,6 +110,6 @@ describe("undoing an archive", () => {
     expect(server.takeToasts()).toEqual([
       { Kind: "error", Title: "Failed to undo archive", Description: "gone" },
     ]);
-    expect(local().ArchiveUndo).toMatchObject({ Entries: [], Undone: 0 });
+    expect(local().ThreadUndo).toMatchObject({ Entries: [], Undone: null });
   });
 });

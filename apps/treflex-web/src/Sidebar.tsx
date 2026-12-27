@@ -45,6 +45,8 @@ import {
 } from "./navigation";
 import { groupResults, type ISearchResult, rankMessages, searchThreads } from "./threadSearch";
 import { FolderHeader, ProjectMenu, RemoveProjectDialog } from "./ProjectFolder";
+import { DraftCard, DraftMenu } from "./DraftCard";
+import { draftCards } from "./Drafts";
 import { createListDrag } from "./listDrag";
 import { isProjectSort, orderProjects, PROJECT_SORT_LABELS } from "./projectOrder";
 import { arrowStep, stepHighlight } from "./listNavigation";
@@ -234,6 +236,7 @@ const SidebarBody = () => {
   const dispatch = useDispatch();
   const environmentState = useEntity(environment);
   const environmentSidebarLayout = useSelect(sidebarLayout, environment);
+  const environmentDraftCards = useSelect(draftCards, environment);
   const loadingSettled = useInFlight(fillSettled, () => environmentState());
   const environmentMinute = useSelect(minute, environment);
   const environmentActiveProjects = useSelect(activeProjects, environment);
@@ -413,6 +416,15 @@ const SidebarBody = () => {
     else setMenu({ Id: threadId, X: x, Y: y });
     rowHold.hold();
   };
+  const drafts = createMemo(
+    () => new Map(environmentDraftCards().map((draft) => [draft.ThreadId, draft])),
+  );
+  const [draftMenu, setDraftMenu] = createSignal<{ Id: string; X: number; Y: number } | null>(null);
+  const menuDraft = () => drafts().get(draftMenu()?.Id ?? "");
+  const openDraftMenu = (threadId: string, x: number, y: number) => {
+    setDraftMenu({ Id: threadId, X: x, Y: y });
+    rowHold.hold();
+  };
   const [renamingProject, setRenamingProject] = createSignal<string | null>(null);
   const [projectMenu, setProjectMenu] = createSignal<{ Id: string; X: number; Y: number } | null>(
     null,
@@ -429,6 +441,7 @@ const SidebarBody = () => {
     engaged: () =>
       menuThread() !== undefined ||
       menuProject() !== undefined ||
+      menuDraft() !== undefined ||
       (bulkMenu() !== null && bulkThreads().length > 0) ||
       // The list's only inputs are the rename fields.
       list()?.querySelector("input") != null,
@@ -443,7 +456,7 @@ const SidebarBody = () => {
     return guard.dispose;
   });
   createEffect(
-    () => [...folders().keys(), ...layout().Order].join(" "),
+    () => [...drafts().keys(), ...folders().keys(), ...layout().Order].join(" "),
     () => shiftGuard?.update(),
   );
   const shelf = (threads: IWireThreadShell[], open: boolean) =>
@@ -898,7 +911,10 @@ const SidebarBody = () => {
               </Show>
             </Show>
             <Show
-              when={!searching() && (visibleThreads().length > 0 || folders().size > 0)}
+              when={
+                !searching() &&
+                (visibleThreads().length > 0 || folders().size > 0 || drafts().size > 0)
+              }
               fallback={
                 <Show when={!searching()}>
                   <p class="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
@@ -921,6 +937,24 @@ const SidebarBody = () => {
                 onPointerMove={rowHold.onPointerMove}
                 onPointerDown={rowHold.onPointerDown}
               >
+                <Show when={drafts().size > 0}>
+                  <For each={[...drafts().keys()]}>
+                    {(threadId) => (
+                      <Show when={drafts().get(threadId)}>
+                        {(draft) => (
+                          <DraftCard
+                            draft={draft()}
+                            onMenu={(x, y) => openDraftMenu(threadId, x, y)}
+                          />
+                        )}
+                      </Show>
+                    )}
+                  </For>
+                  <li
+                    class="mx-2.5 my-1 border-t border-sidebar-border opacity-60"
+                    aria-hidden="true"
+                  />
+                </Show>
                 <For each={sections().Pinned}>{(thread) => card(thread, "pinned")}</For>
                 <Show
                   when={
@@ -1067,6 +1101,13 @@ const SidebarBody = () => {
                 onClose={() => setMenu(null)}
               />
             );
+          }}
+        </Presence>
+        <Presence when={menuDraft() === undefined ? undefined : draftMenu()} keyed>
+          {(held) => {
+            const at = held();
+            const draft = untrack(() => menuDraft()!);
+            return <DraftMenu draft={draft} x={at.X} y={at.Y} onClose={() => setDraftMenu(null)} />;
           }}
         </Presence>
         <Presence when={bulkThreads().length > 0 ? bulkMenu() : undefined} keyed>

@@ -47,7 +47,7 @@ import {
 } from "@t3tools/client-runtime/side-thread";
 
 import { followActivity, reportActivity } from "./Activity";
-import { address, type IAddress } from "./Infrastructure/address";
+import { address, type IAddress, writeAddressEffect } from "./Infrastructure/address";
 import {
   cloneControlEffect,
   threadFamilyEffect,
@@ -66,8 +66,9 @@ import {
   withCommandId,
 } from "./Infrastructure/commandEffects";
 import {
+  type INewThreadDraft,
   storeDraftEffect,
-  storedNewThreadEffect,
+  storedNewThreadsEffect,
   storeDraftFilesEffect,
 } from "./Infrastructure/draftMemory";
 import { rememberedModelsEffect } from "./Infrastructure/modelMemory";
@@ -89,7 +90,16 @@ import { SETTLED_PAGE } from "./olderSettled";
 import { fillSettled, followDevice, setPreferences, sidebarStops } from "./Preferences";
 import type { IShelves } from "./sidebarLayout";
 import { type IArchivePage, loadArchived } from "./ArchivePage";
-import { getDefaultArchiveUndo, type IArchiveUndo, offerUndo, withdrawUndo } from "./ArchiveUndo";
+import {
+  getDefaultDrafts,
+  hasContent,
+  type IDrafts,
+  isDiscarded,
+  newestFirst,
+  newThreadDraft,
+  readStoredDrafts,
+} from "./Drafts";
+import { getDefaultThreadUndo, type IThreadUndo, offerUndo, withdrawUndo } from "./ThreadUndo";
 import type { IUsagePage } from "./UsagePage";
 import { getDefaultTerminal, type ITerminal } from "./Terminal";
 import { type IWireClientSettings, storedClientSettingsEffect } from "./Infrastructure/settings";
@@ -103,6 +113,7 @@ import {
   retainThread,
 } from "./OpenThread";
 import {
+  addressOf,
   applyConfigEvent,
   applyNotificationMode,
   followUsageScan,
@@ -218,7 +229,8 @@ export interface IEnvironment extends Entity<IEnvironment> {
     Dictation: IDictation;
     UsagePage: IUsagePage | null;
     ArchivePage: IArchivePage | null;
-    ArchiveUndo: IArchiveUndo;
+    Drafts: IDrafts;
+    ThreadUndo: IThreadUndo;
   };
 }
 
@@ -259,7 +271,8 @@ export function* newEnvironment(
     Dictation: dictation,
     UsagePage: null,
     ArchivePage: null,
-    ArchiveUndo: getDefaultArchiveUndo(),
+    Drafts: getDefaultDrafts(),
+    ThreadUndo: getDefaultThreadUndo(),
   });
   return yield* entity<IEnvironment>({
     EnvironmentId: environmentId,
@@ -329,7 +342,7 @@ export const init = action(function* init(draft: IEnvironment): ActionGenerator 
   // receiver visits a due completion once the row lands and no page covers it.
   const held = yield* address();
   if (held.NewThreadIn !== null) {
-    yield* showThread(draft, yield* newThreadSession(draft, held.NewThreadIn));
+    yield* showThread(draft, yield* addressedDraft(draft, held.NewThreadIn, held.Draft));
   } else if (held.Thread !== null) yield* showThread(draft, held.Thread);
   if (held.View !== null) yield* showView(draft, held.View);
   yield* syncAddress(draft, false);
@@ -340,8 +353,12 @@ const followAddress = action(function* followAddress(
   draft: IEnvironment,
   held: IAddress,
 ): ActionGenerator {
-  const threadId =
-    held.NewThreadIn !== null ? yield* newThreadSession(draft, held.NewThreadIn) : held.Thread;
+  let threadId = held.Thread;
+  if (held.NewThreadIn !== null) {
+    threadId = yield* addressedDraft(draft, held.NewThreadIn, held.Draft);
+    // Corrected in place first: selecting a thread the address doesn't name drops the forward entries.
+    yield* writeAddressEffect({ Address: addressOf(draft, threadId, held.View), Push: false });
+  }
   if (held.View === null && threadId !== null) yield* selectThread(draft, threadId);
   else {
     const previous = draft.Local.SelectedThreadId;
@@ -356,7 +373,7 @@ const followAddress = action(function* followAddress(
   yield* syncAddress(draft, false);
 });
 
-function* sessionOf(
+export function* sessionOf(
   draft: IEnvironment,
   threadId: string,
   newThreadProjectId: string | null = null,
@@ -689,6 +706,9 @@ export const selectThread = action(function* selectThread(
 ): ActionGenerator {
   const covered = draft.Local.View !== null;
   if (covered) yield* showView(draft, null);
+  const kept = draft.Local.Drafts.Stored.find((held) => held.ThreadId === threadId);
+  if (kept !== undefined && !startedOnServer(draft, threadId))
+    yield* sessionOf(draft, threadId, kept.ProjectId);
   const changed = draft.Local.SelectedThreadId !== threadId;
   if (changed) yield* showThread(draft, threadId);
   yield* syncAddress(draft);
@@ -709,9 +729,19 @@ function* showThread(draft: IEnvironment, threadId: string): ActionGenerator {
 
 function* placeThread(draft: IEnvironment, threadId: string): ActionGenerator {
   draft.Local.SelectedThreadId = threadId;
+  draft.Local.Drafts.Opened = newThreadDraft(draft.Local.ThreadSessions[threadId]);
   yield* handOff(followInbox(draft.Replica.Shell));
   yield* followLive(draft);
   yield* handOff(loadShellRow(draft, { Opened: true }));
+}
+
+/** Closes a thread if it's the open one, with none in its place. */
+export function* leaveThread(draft: IEnvironment, threadId: string): ActionGenerator {
+  if (draft.Local.SelectedThreadId !== threadId) return;
+  draft.Local.SelectedThreadId = null;
+  yield* handOff(followInbox(draft.Replica.Shell));
+  yield* syncAddress(draft, false);
+  yield* followLive(draft);
 }
 
 // Follows the family mount of the open thread, `mount` in
@@ -749,35 +779,62 @@ function carriedModel(draft: IEnvironment, destination: string): IWireModelSelec
   );
 }
 
-/** `reseed` is the New thread action's; returning to a held draft keeps its seed, as stock's route does. */
-function* newThreadSession(
+/** A project's unsent new threads, newest first, those kept by another tab included. */
+function* unsentDrafts(draft: IEnvironment, projectId: string): ActionGenerator<INewThreadDraft[]> {
+  const sessions = draft.Local.ThreadSessions;
+  const found = Object.values(sessions).flatMap((session) => newThreadDraft(session) ?? []);
+  for (const held of yield* storedNewThreadsEffect()) {
+    if (sessions[held.ThreadId] !== undefined || held.ProjectId !== projectId) continue;
+    if (startedOnServer(draft, held.ThreadId))
+      yield* handOff(settleSend(yield* sessionOf(draft, held.ThreadId, projectId)));
+    else found.push(held);
+  }
+  return found
+    .filter((held) => held.ProjectId === projectId && !isDiscarded(draft, held.ThreadId))
+    .sort(newestFirst);
+}
+
+// Follows createNewThreadHandler in apps/web/src/hooks/useHandleNewThread.ts.
+/** The draft New thread opens: the project's empty one, or a fresh one when all hold something. */
+function* freshDraft(draft: IEnvironment, projectId: string): ActionGenerator<string> {
+  const empty = (yield* unsentDrafts(draft, projectId)).find(
+    (held) =>
+      !hasContent(held) && draft.Local.ThreadSessions[held.ThreadId]?.UnansweredSend === undefined,
+  );
+  const threadId = empty?.ThreadId ?? (yield* generateGuid());
+  const session = yield* sessionOf(draft, threadId, projectId);
+  session.CreatedAt ??= new Date(yield* clockNowEffect()).toISOString();
+  if (draft.Local.SelectedThreadId !== threadId) yield* forgetPicks(session);
+  if (session.ModelSelection === null) yield* seedModel(draft, session, projectId);
+  return threadId;
+}
+
+/** The thread a new thread's address opens, which keeps its model, as stock's draft route does. */
+function* addressedDraft(
   draft: IEnvironment,
   projectId: string,
-  reseed = false,
+  threadId: string | undefined,
 ): ActionGenerator<string> {
-  const existing = Object.values(draft.Local.ThreadSessions).find(
-    (session) => session.NewThreadProjectId === projectId,
-  );
-  let stored =
-    existing === undefined ? yield* storedNewThreadEffect({ ProjectId: projectId }) : null;
-  if (stored !== null && startedOnServer(draft, stored)) {
-    yield* handOff(settleSend(yield* sessionOf(draft, stored, projectId)));
-    stored = null;
+  if (threadId !== undefined && !isDiscarded(draft, threadId)) {
+    if (draft.Local.ThreadSessions[threadId] !== undefined) return threadId;
+    if (startedOnServer(draft, threadId)) return threadId;
   }
-  const threadId = existing?.ThreadId ?? stored ?? (yield* generateGuid());
-  const carry = carriedModel(draft, threadId);
-  const session = yield* sessionOf(draft, threadId, projectId);
-  // Follows isDraftAlreadyOpen in apps/web/src/hooks/useHandleNewThread.ts.
-  if (
-    reseed &&
-    draft.Local.SelectedThreadId !== threadId &&
-    !/\S/.test(session.Draft) &&
-    session.Attachments.length === 0
-  ) {
-    yield* forgetPicks(session);
-  }
-  const held = existing !== undefined || session.SeededModel !== null;
-  if (session.ModelSelection !== null || (held && !reseed)) return threadId;
+  const unsent = yield* unsentDrafts(draft, projectId);
+  const held =
+    threadId === undefined ? unsent[0] : unsent.find((kept) => kept.ThreadId === threadId);
+  if (held === undefined) return yield* freshDraft(draft, projectId);
+  const session = yield* sessionOf(draft, held.ThreadId, projectId);
+  if (session.ModelSelection === null && session.SeededModel === null)
+    yield* seedModel(draft, session, projectId);
+  return held.ThreadId;
+}
+
+function* seedModel(
+  draft: IEnvironment,
+  session: IThreadSession,
+  projectId: string,
+): ActionGenerator {
+  const carry = carriedModel(draft, session.ThreadId);
   const last = (yield* rememberedModelsEffect()).Last;
   const offered = draft.Replica.Providers.some(
     (provider) =>
@@ -801,18 +858,20 @@ function* newThreadSession(
   const chosen = override ?? (offered ? last : null);
   session.SeededModel = chosen === null ? null : JSON.parse(JSON.stringify(chosen));
   yield* storeDraft(session);
-  return threadId;
 }
 
 export const newThread = action(function* newThread(
   draft: IEnvironment,
   projectId: string,
 ): ActionGenerator {
-  yield* selectThread(draft, yield* newThreadSession(draft, projectId, true));
+  yield* selectThread(draft, yield* freshDraft(draft, projectId));
 });
 
 /** Drops what only this client holds for a deleted thread; the streams remove its replica rows. */
-function* forgetSession(draft: IEnvironment, threadId: string): ActionGenerator {
+export function* forgetSession(draft: IEnvironment, threadId: string): ActionGenerator {
+  yield* withdrawUndo(draft, threadId);
+  const { Drafts: drafts } = draft.Local;
+  drafts.Stored = drafts.Stored.filter((held) => held.ThreadId !== threadId);
   yield* storeDraftEffect({ ThreadId: threadId, Draft: null });
   yield* storeDraftFilesEffect({ ThreadId: threadId, Files: [] });
   yield* dropDictation(draft.Local.Dictation, threadId);
@@ -989,7 +1048,7 @@ function* parkThreads(
     const next = advance.Candidates.find(
       (id) => draft.Replica.Shell.Threads[id] !== undefined && !Parked.includes(id),
     );
-    yield* moveOn(draft, next ?? (yield* newThreadSession(draft, advance.ProjectId, true)));
+    yield* moveOn(draft, next ?? (yield* freshDraft(draft, advance.ProjectId)));
   }
   return failures;
 }
@@ -1034,10 +1093,10 @@ export const archiveThread = action(function* archiveThread(
   if (!(yield* threadCommand(draft, threadId, { Kind: "archive" }))) return;
   let place: string | null = null;
   if (wasOpen && projectId !== undefined && draft.Local.SelectedThreadId === threadId) {
-    place = yield* newThreadSession(draft, projectId, true);
+    place = yield* freshDraft(draft, projectId);
     yield* moveOn(draft, place);
   }
-  yield* offerUndo(draft, threadId, place);
+  yield* offerUndo(draft, { Action: "archive", ThreadId: threadId, Place: place });
 });
 
 // Follows the regenerate-title actions in apps/web/src/components/Sidebar.tsx and
@@ -1114,12 +1173,21 @@ export const projectCommand = action(function* projectCommand(
     return false;
   }
   if (command.Kind !== "delete") return true;
-  const drafts = Object.values(draft.Local.ThreadSessions)
-    .filter((session) => session.NewThreadProjectId === projectId)
-    .map((session) => session.ThreadId);
-  for (const threadId of drafts) yield* forgetSession(draft, threadId);
+  for (const threadId of draftsIn(draft, projectId)) yield* forgetSession(draft, threadId);
   return true;
 });
+
+/** The unsent new threads of a project, opened since the page loaded or not. */
+function draftsIn(draft: IEnvironment, projectId: string): string[] {
+  const { Drafts: drafts, ThreadSessions: sessions } = draft.Local;
+  const opened = Object.values(sessions).filter(
+    (session) => session.NewThreadProjectId === projectId,
+  );
+  const unopened = drafts.Stored.filter(
+    (held) => held.ProjectId === projectId && sessions[held.ThreadId] === undefined,
+  );
+  return [...opened, ...unopened].map((held) => held.ThreadId);
+}
 
 // Follows removeMembers in apps/web/src/components/settings/ProjectSettingsPanel.tsx.
 export const removeProject = action(
@@ -1134,9 +1202,7 @@ export const removeProject = action(
         .filter((thread) => thread.projectId === projectId)
         .map((thread) => thread.id),
     );
-    for (const session of Object.values(draft.Local.ThreadSessions)) {
-      if (session.NewThreadProjectId === projectId) threadIds.add(session.ThreadId);
-    }
+    for (const threadId of draftsIn(draft, projectId)) threadIds.add(threadId);
     const [failure] = yield* attempt(
       sendProjectCommand(draft.EnvironmentId, projectId, {
         Kind: "delete",
@@ -1513,6 +1579,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     }
   },
   *"Shell/Synchronized"(draft) {
+    yield* readStoredDrafts(draft);
     yield* handOff(loadShellRow(draft));
     yield* handOff(fillSettled(draft));
   },

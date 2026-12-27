@@ -1504,8 +1504,10 @@ describe("drafts", () => {
     const threadId = first.environment().Local.SelectedThreadId!;
     await first.runtime.dispatch(setDraft, first.sessionId(threadId), "an idea");
 
-    const second = await connect({ stored: first.stored });
-    await second.runtime.dispatch(newThread, second.envId(), "project-1");
+    const second = await connect({
+      stored: first.stored,
+      commands: { address: () => ({ Thread: null, NewThreadIn: "project-1", View: null }) },
+    });
     expect(second.environment().Local.SelectedThreadId).toBe(threadId);
     expect(second.session(threadId).Draft).toBe("an idea");
     expect(second.session(threadId).NewThreadProjectId).toBe("project-1");

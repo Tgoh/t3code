@@ -70,7 +70,8 @@ import { Presence, usePresence } from "./ui/Presence";
 import { SheetBackdrop } from "./ui/Sheet";
 import { AnchoredToasts, Toasts } from "./ui/Toast";
 import { TooltipHost } from "./ui/Tooltip";
-import { undoArchive } from "./ArchiveUndo";
+import { draftCards } from "./Drafts";
+import { undoLatest } from "./ThreadUndo";
 import { createUndoKeys } from "./undoKeys";
 import { UnpairedPage } from "./UnpairedPage";
 import { UsageView } from "./UsageView";
@@ -176,6 +177,7 @@ const EnvironmentViewBody = () => {
   const environmentActiveProjects = useSelect(activeProjects, environment);
   const environmentCurrentProjectId = useSelect(currentProjectId, environment);
   const environmentSidebarLayout = useSelect(sidebarLayout, environment);
+  const environmentDraftCards = useSelect(draftCards, environment);
   const environmentConfirmThreadUnpin = useSelect(confirmThreadUnpin, environment);
   const environmentPanelShortcuts = useSelect(panelShortcuts, environment);
   const environmentVisibleThreadId = useSelect(visibleThreadId, environment);
@@ -270,7 +272,10 @@ const EnvironmentViewBody = () => {
       case "thread.previous":
       case "thread.next": {
         const target = adjacentThread(
-          environmentSidebarLayout().Order,
+          [
+            ...environmentDraftCards().map((draft) => draft.ThreadId),
+            ...environmentSidebarLayout().Order,
+          ],
           environmentState().Local.SelectedThreadId,
           command === "thread.next" ? "next" : "previous",
         );
@@ -368,14 +373,14 @@ const EnvironmentViewBody = () => {
   };
   const undoKeys = createUndoKeys({
     offer: () => {
-      const undo = environmentState().Local.ArchiveUndo;
+      const undo = environmentState().Local.ThreadUndo;
       return undo.Entries.length === 0 ? null : undo.Offers;
     },
     sidebarShown: () => (sidebar.sheet() ? sidebar.open() : !sidebar.collapsed()),
     covered: () => environmentState().Local.View !== null || palette() !== null || overlays.modal(),
     matches: (event, claimed) =>
       resolveCommand(event, claimed ? false : undefined) === "thread.undo",
-    undo: () => void dispatch(undoArchive, environment),
+    undo: () => void dispatch(undoLatest, environment),
   });
   const keys = createKeyDispatcher({
     overlays,

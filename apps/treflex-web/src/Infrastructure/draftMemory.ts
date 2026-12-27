@@ -7,6 +7,8 @@ import type { IWireModelSelection, IWireRuntimeMode } from "./commandEffects";
 export interface IStoredDraft {
   Text: string;
   NewThreadProjectId: string | null;
+  /** When the new thread was started; drafts kept before this was stored have none. */
+  CreatedAt?: string;
   ModelSelection: IWireModelSelection | null;
   /** The model a new thread started on, which nobody picked. */
   SeededModel?: IWireModelSelection;
@@ -59,9 +61,18 @@ interface IStoredDraftEffect extends Effect {
   ThreadId: string;
 }
 
-interface IStoredNewThreadEffect extends Effect {
-  $Type: "storedNewThread";
+/** An unsent new thread, as far as a list of them shows it. */
+export interface INewThreadDraft {
+  ThreadId: string;
   ProjectId: string;
+  CreatedAt: string | null;
+  Text: string;
+  /** How many files it holds. */
+  Files: number;
+}
+
+interface IStoredNewThreadsEffect extends Effect {
+  $Type: "storedNewThreads";
 }
 
 interface IStoreDraftEffect extends Effect {
@@ -89,8 +100,8 @@ export const storedDraftEffect = defineEffect<IStoredDraftEffect, IStoredDraft |
   "storedDraft",
   { settles: "sync" },
 );
-export const storedNewThreadEffect = defineEffect<IStoredNewThreadEffect, string | null>(
-  "storedNewThread",
+export const storedNewThreadsEffect = defineEffect<IStoredNewThreadsEffect, INewThreadDraft[]>(
+  "storedNewThreads",
   { settles: "sync" },
 );
 export const storeDraftEffect = defineEffect<IStoreDraftEffect, void>("storeDraft");
@@ -122,15 +133,23 @@ export const storedDraftImpl = implementation(storedDraftEffect, (effect) =>
   readJson<IStoredDraft>(TEXT_PREFIX + effect.ThreadId),
 );
 
-export const storedNewThreadImpl = implementation(storedNewThreadEffect, (effect) => {
+export const storedNewThreadsImpl = implementation(storedNewThreadsEffect, () => {
+  const found: INewThreadDraft[] = [];
   for (let index = 0; index < localStorage.length; index += 1) {
     const key = localStorage.key(index);
     if (key === null || !key.startsWith(TEXT_PREFIX)) continue;
-    if (readJson<IStoredDraft>(key)?.NewThreadProjectId === effect.ProjectId) {
-      return key.slice(TEXT_PREFIX.length);
-    }
+    const held = readJson<IStoredDraft>(key);
+    if (held?.NewThreadProjectId == null) continue;
+    const threadId = key.slice(TEXT_PREFIX.length);
+    found.push({
+      ThreadId: threadId,
+      ProjectId: held.NewThreadProjectId,
+      CreatedAt: held.CreatedAt ?? null,
+      Text: held.Text,
+      Files: storedDraftFiles(threadId).length,
+    });
   }
-  return null;
+  return found;
 });
 
 export const storeDraftImpl = implementation(storeDraftEffect, (effect) =>
