@@ -26,11 +26,13 @@ import {
   isHtmlPreviewFile,
   isMarkdownPreviewFile,
   isMermaidPreviewFile,
+  isPdfPreviewFile,
   type IRenderedMode,
   type IUnsupportedText,
   type IWorkspaceMediaKind,
   markdownBaseDir,
   noPreviewHint,
+  previewsFromUrl,
   readErrorMessage,
   renderedToggleLabel,
   shownImage,
@@ -92,6 +94,7 @@ const LargeFile = lazy(() => import("./LargeFile"));
 const HtmlFile = lazy(() => import("./HtmlFile"));
 const FontFile = lazy(() => import("./FontFile"));
 const MermaidFile = lazy(() => import("./MermaidFile"));
+const PdfFile = lazy(() => import("./PdfFile"));
 const LargeTextView = lazy(async () => ({
   default: (await import("./LargeTextView")).LargeTextView,
 }));
@@ -758,6 +761,16 @@ function AttachmentView(props: {
             <FontFile resource={props.resource} name={props.name} revision={props.revision} />
           </Loading>
         </Match>
+        <Match when={kind() === "pdf"}>
+          <Loading fallback={<SurfaceLoading />}>
+            <PdfFile
+              resource={props.resource}
+              title={props.name}
+              revision={props.revision}
+              positionKey={JSON.stringify(props.resource)}
+            />
+          </Loading>
+        </Match>
         <Match when={failure()}>
           {(message) => <SurfaceFailure message={message()} onRetry={props.onRetry} />}
         </Match>
@@ -918,8 +931,9 @@ function WorkspaceFile(props: {
   const copy: ICopySource = { current: null };
   const [wrapOverride, setWrapOverride] = createSignal<boolean | null>(null);
   const wrap = () => wrapOverride() ?? environmentWordWrap();
-  const large = () => mediaKind() === null && text()?.Truncated === true;
-  const copyable = () => workspaceCopyable(text(), mediaKind() !== null);
+  const fromUrl = () => previewsFromUrl(path());
+  const large = () => !fromUrl() && text()?.Truncated === true;
+  const copyable = () => workspaceCopyable(text(), fromUrl());
   /** The path is a file on the host, which a file manager can show. */
   const settled = () => {
     const held = read();
@@ -974,7 +988,7 @@ function WorkspaceFile(props: {
         <Show
           when={offersWordWrap({
             text: text() !== null,
-            media: mediaKind() !== null,
+            media: fromUrl(),
             rendered: markdownRendered() || htmlRendered() || mermaidRendered() || table() !== null,
           })}
         >
@@ -1005,7 +1019,7 @@ function WorkspaceFile(props: {
         <div ref={setActionsSlot} class="contents" />
       </FileHeader>
       <div class="flex min-h-0 min-w-0 flex-col overflow-hidden bg-background">
-        <Show when={mediaKind() === null && text() !== null && !canWrite() && !hostFile()}>
+        <Show when={!fromUrl() && text() !== null && !canWrite() && !hostFile()}>
           <div class="shrink-0 border-b px-3 py-1.5 text-2xs text-muted-foreground">
             Read-only connection. Unsaved edits are kept until write access returns.
           </div>
@@ -1048,6 +1062,16 @@ function WorkspaceFile(props: {
                 revision={props.panel.Revision}
               />
             )}
+          </Match>
+          <Match when={isPdfPreviewFile(path())}>
+            <Loading fallback={<SurfaceLoading />}>
+              <PdfFile
+                resource={{ _tag: "media-file", threadId: threadId(), path: absolute() }}
+                title={path()}
+                revision={props.panel.Revision}
+                positionKey={positionKey()}
+              />
+            </Loading>
           </Match>
           <Match when={htmlRendered()}>
             <Loading fallback={<SurfaceLoading />}>

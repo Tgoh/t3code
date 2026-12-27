@@ -131,6 +131,8 @@ export const isHtmlPreviewFile = (path: string): boolean => /\.html?$/i.test(pat
 
 export const isMermaidPreviewFile = (path: string): boolean => /\.(?:mmd|mermaid)$/i.test(path);
 
+export const isPdfPreviewFile = (path: string): boolean => /\.pdf$/i.test(path);
+
 export type IRenderedMode = "markdown" | "table" | "html" | "mermaid";
 
 export function renderedToggleLabel(mode: IRenderedMode, rendered: boolean): string {
@@ -265,7 +267,9 @@ export function createPositionMemory<T>(limit = 100) {
   };
 }
 
-export const isWorkspaceMediaPath = (path: string): boolean => workspaceMediaKind(path) !== null;
+/** The preview downloads the file from its signed URL, so its text is never read. */
+export const previewsFromUrl = (path: string): boolean =>
+  workspaceMediaKind(path) !== null || isPdfPreviewFile(path);
 
 // Follows the revision suffix in WorkspaceImagePreview, WorkspaceVideoPreview and
 // WorkspaceAudioPreview in apps/web/src/components/files/FilePreviewPanel.tsx. Two mints in the

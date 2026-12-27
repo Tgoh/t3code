@@ -1,5 +1,7 @@
 import { unansweredUsageAccessRequests } from "@t3tools/client-runtime/state/usage-access";
 import {
+  applyServerProviderCheckStamps,
+  applyUsageLimitSourceCheckStamps,
   AuthAccessReadScope,
   AuthDiagnosticsReadScope,
   AuthProvidersManageScope,
@@ -345,6 +347,26 @@ export function applyConfigEvent(draft: IEnvironment, event: IWireServerConfigEv
         config.usageLimitSources = event.payload.sources;
       }
       return;
+    case "discoveryUpdated":
+      if (event.payload.availableEditors !== undefined) {
+        delete config.shellRevealInFileManager;
+        delete config.shellRevealInFileManagerKind;
+      }
+      Object.assign(config, event.payload);
+      return;
+    case "checkStampsUpdated": {
+      const { providers, usageLimitSources } = event.payload;
+      if (providers !== undefined) {
+        reconcile(config.providers, applyServerProviderCheckStamps(config.providers, providers));
+      }
+      if (usageLimitSources !== undefined && config.usageLimitSources !== undefined) {
+        reconcile(
+          config.usageLimitSources,
+          applyUsageLimitSourceCheckStamps(config.usageLimitSources, usageLimitSources),
+        );
+      }
+      return;
+    }
   }
 }
 

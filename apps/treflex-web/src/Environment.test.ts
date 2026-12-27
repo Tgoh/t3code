@@ -1551,6 +1551,48 @@ describe("work started by events", () => {
     expect(server.device.Editor).toBe("zed");
   });
 
+  it("takes editors and check times the server sends after its snapshot", async () => {
+    const server = await connect();
+    const windows = [{ usedPercent: 5 }];
+    const limits = (checkedAt: string) => ({ usageLimits: { checkedAt, windows } });
+    await server.sendConfig(configSnapshot([replayProvider(limits("2026-11-17T00:00:00.000Z"))]));
+    await server.sendConfig({
+      version: 1,
+      type: "usageLimitSourcesUpdated",
+      payload: {
+        sources: [
+          { id: "hub", checkedAt: "2026-11-17T00:00:00.000Z", accounts: [] },
+          { id: "other", checkedAt: "2026-11-17T00:00:00.000Z", accounts: [] },
+        ],
+      },
+    });
+    await server.sendConfig({
+      version: 1,
+      type: "discoveryUpdated",
+      payload: { availableEditors: ["vscode"] },
+    });
+    await server.sendConfig({
+      version: 1,
+      type: "checkStampsUpdated",
+      payload: {
+        providers: [
+          {
+            instanceId: replayProvider().instanceId,
+            usageLimitsCheckedAt: "2026-11-18T00:00:00.000Z",
+          },
+        ],
+        usageLimitSources: [{ id: "hub", checkedAt: "2026-11-18T00:00:00.000Z" }],
+      },
+    });
+    expect(server.runtime.select(editors, server.environment()).Available).toEqual(["vscode"]);
+    const config = server.environment().Replica.Config;
+    expect(config?.providers[0]).toMatchObject(limits("2026-11-18T00:00:00.000Z"));
+    expect(config?.usageLimitSources?.map((source) => source.checkedAt)).toEqual([
+      "2026-11-18T00:00:00.000Z",
+      "2026-11-17T00:00:00.000Z",
+    ]);
+  });
+
   it("takes Add project's folders and platform from the config it holds, and follows its settings", async () => {
     const server = await connect();
     const settings = () => server.runtime.select(addProjectSettings, server.environment());
