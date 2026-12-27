@@ -1,16 +1,31 @@
 import { settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { IStartTurn } from "./Infrastructure/commandEffects";
+import type { IForkThread, IStartTurn } from "./Infrastructure/commandEffects";
 import type { IStoredAttachment } from "./Infrastructure/draftMemory";
 import { serverFailure } from "./Infrastructure/serverError";
-import type { IWireProjection, IWireShellItem } from "./Infrastructure/wire";
+import type {
+  IWireHistoryPage,
+  IWireProjection,
+  IWireShellItem,
+  IWireTurnItem,
+} from "./Infrastructure/wire";
 import { sideThreadOf } from "./RightPanel";
 import { slashOffers } from "./slashCommands";
-import { addAttachments, send, setDraft, setFreshSession, setRuntimeMode } from "./ThreadSession";
+import {
+  addAttachments,
+  forkLatest,
+  send,
+  setDraft,
+  setFreshSession,
+  setRuntimeMode,
+} from "./ThreadSession";
 import { configSnapshot, connect, type ITestServer, replayProvider } from "./testing/server";
 import {
+  assistantItem,
+  commandItem,
   emptyProjection,
+  localRow,
   run,
   snapshotOf,
   THREAD_ID,
@@ -21,6 +36,25 @@ const capable = (capabilities: Record<string, boolean>) => {
   const snapshot = configSnapshot([replayProvider()]);
   return { ...snapshot, config: { ...snapshot.config, environment: { capabilities } } };
 };
+
+const userItem = (id: string, runId: string, ordinal: number, text: string) =>
+  ({
+    ...commandItem(id, runId, ordinal),
+    type: "user_message",
+    messageId: `message-${id}`,
+    text,
+    inputIntent: "turn_start",
+    attachments: [],
+    createdBy: "user",
+  }) as unknown as IWireTurnItem;
+
+const conversation = (turnItems: unknown[], runs: object[] = [run("run-1", 1)]) =>
+  ({
+    ...emptyProjection(),
+    runs,
+    turnItems,
+    visibleTurnItems: (turnItems as IWireTurnItem[]).map(localRow),
+  }) as unknown as IWireProjection;
 
 const picture: IStoredAttachment = {
   Id: "pic",
@@ -55,16 +89,22 @@ async function opened(
     projection?: IWireProjection;
     capabilities?: Record<string, boolean>;
     heldFiles?: boolean;
+    /** Where the thread's earlier history starts, when it has any. */
+    cursor?: string;
+    historyPage?: (cursor: string) => Promise<IWireHistoryPage>;
   } = {},
 ) {
   const turns: IStartTurn[] = [];
+  const forks: IForkThread[] = [];
   const server: ITestServer = await connect({
+    ...(options.historyPage === undefined ? {} : { historyPage: options.historyPage }),
     commands: {
       startTurn: (effect: IStartTurn) => {
         turns.push(effect);
         options.startTurn?.(effect);
       },
-      forkThread: async (effect: { TargetThreadId: string }) => {
+      forkThread: async (effect: IForkThread) => {
+        forks.push(effect);
         options.forkThread?.();
         await server.sendShell(sideRow(effect.TargetThreadId));
       },
@@ -82,17 +122,21 @@ async function opened(
   });
   await server.sendConfig(capable(options.capabilities ?? { sideChats: true, freshContext: true }));
   await server.open();
-  await server.sendThread(
-    snapshotOf(
+  await server.sendThread({
+    ...snapshotOf(
       options.projection ??
         ({ ...emptyProjection(), runs: [run("run-1", 1)] } as unknown as IWireProjection),
       1,
     ),
-  );
+    ...(options.cursor === undefined
+      ? {}
+      : { historyCursor: options.cursor, hasMoreHistory: true, latestLocalTurnOrdinal: 9 }),
+  });
   await server.sendThread({ kind: "synchronized" });
   return {
     server,
     turns,
+    forks,
     offers: () => server.runtime.select(slashOffers, server.session()),
     submit: async (text: string) => {
       await server.runtime.dispatch(setDraft, server.sessionId(), text);
@@ -105,8 +149,26 @@ async function opened(
 
 describe("the commands a thread offers", () => {
   it("offers /side and /clear only where the server can run them", async () => {
-    expect((await opened()).offers()).toEqual({ SideChat: { Blocked: null }, Clear: true });
-    expect((await opened({ capabilities: {} })).offers()).toEqual({ SideChat: null, Clear: false });
+    expect((await opened()).offers()).toMatchObject({ SideChat: { Blocked: null }, Clear: true });
+    expect((await opened({ capabilities: {} })).offers()).toMatchObject({
+      SideChat: null,
+      Clear: false,
+    });
+  });
+
+  it("lists the provider's /compact only for a conversation that can take it now", async () => {
+    const asked = (text: string) => conversation([userItem("user-1", "run-1", 1, text)]);
+    const compact = async (projection: IWireProjection) => {
+      const { server, offers } = await opened({ projection });
+      return { server, offered: () => offers().Compact };
+    };
+    expect((await compact(emptyProjection())).offered()).toBe(false);
+    expect((await compact(asked("/compact"))).offered()).toBe(false);
+    const { server, offered } = await compact(asked("Explain this"));
+    expect(offered()).toBe(true);
+    await server.runtime.dispatch(addAttachments, server.sessionId(), [picture], null);
+    expect(offered()).toBe(false);
+    expect((await compact(waitingOnApprovals(["r-1"]))).offered()).toBe(false);
   });
 
   it("holds /clear back from a thread with no runs, or with a request to answer", async () => {
@@ -148,6 +210,90 @@ describe("/clear", () => {
     await server.runtime.dispatch(setFreshSession, server.sessionId(), false);
     await submit("start over");
     expect(turns.map((turn) => turn.FreshContext)).toEqual([true, undefined]);
+  });
+});
+
+describe("/fork", () => {
+  const reply = (id: string, runId: string, ordinal: number, status = "completed") =>
+    ({ ...assistantItem(id, runId, ordinal, "Done"), status }) as IWireTurnItem;
+  const history = (items: IWireTurnItem[], nextCursor: string | null) =>
+    ({
+      snapshotSequence: 1,
+      items: items.map((item, index) => localRow(item, index)),
+      nextCursor,
+      hasMoreHistory: nextCursor !== null,
+    }) as unknown as IWireHistoryPage;
+
+  it("forks from the last finished response, not the one still coming", async () => {
+    const { forks, submit, offers, server } = await opened({
+      projection: conversation(
+        [reply("a-1", "run-1", 2), reply("a-2", "run-2", 4, "running")],
+        [run("run-1", 1), run("run-2", 2, "running")],
+      ),
+    });
+    expect(offers().Fork).toBe(true);
+    await submit("/fork");
+    expect(forks).toMatchObject([{ SourceThreadId: THREAD_ID, RunId: "run-1" }]);
+    expect(server.session().Draft).toBe("");
+    expect(server.environment().Local.SelectedThreadId).toBe(forks[0]!.TargetThreadId);
+  });
+
+  it("says so, and keeps the message, when nothing can be forked", async () => {
+    const { forks, turns, submit, offers, server } = await opened();
+    expect(offers().Fork).toBe(false);
+    await submit("/fork");
+    expect([forks, turns]).toEqual([[], []]);
+    expect(server.session().Draft).toBe("/fork");
+    expect(server.takeToasts()).toMatchObject([
+      { Kind: "info", Title: "Cannot fork from the last response." },
+    ]);
+  });
+
+  it("goes to the provider as text with an attachment", async () => {
+    const { server, forks, turns, submit } = await opened({
+      projection: conversation([reply("a-1", "run-1", 2)]),
+    });
+    await server.runtime.dispatch(addAttachments, server.sessionId(), [picture], null);
+    await submit("/fork");
+    expect(forks).toEqual([]);
+    expect(turns.map((turn) => turn.Text)).toEqual(["/fork"]);
+  });
+
+  it("loads earlier pages until one holds a response", async () => {
+    const asked: string[] = [];
+    const pages: Record<string, IWireHistoryPage> = {
+      older: history([userItem("user-1", "run-1", 3, "Go on")], "oldest"),
+      oldest: history([reply("a-1", "run-1", 1)], null),
+    };
+    const { forks, submit } = await opened({
+      projection: conversation([commandItem("c-9", "run-1", 9)]),
+      cursor: "older",
+      historyPage: async (cursor) => {
+        asked.push(cursor);
+        return pages[cursor]!;
+      },
+    });
+    await submit("/fork");
+    expect(asked).toEqual(["older", "oldest"]);
+    expect(forks).toMatchObject([{ RunId: "run-1" }]);
+  });
+
+  it("leaves a draft changed while a page loads", async () => {
+    let answer!: (page: IWireHistoryPage) => void;
+    const { server, forks } = await opened({
+      projection: conversation([commandItem("c-9", "run-1", 9)]),
+      cursor: "older",
+      historyPage: () => new Promise((resolve) => (answer = resolve)),
+    });
+    await server.runtime.dispatch(setDraft, server.sessionId(), "/fork");
+    const forking = server.runtime.dispatch(forkLatest, server.sessionId(), "/fork", "");
+    await settled();
+    await server.runtime.dispatch(setDraft, server.sessionId(), "never mind");
+    answer(history([reply("a-1", "run-1", 1)], null));
+    await forking;
+    expect(forks).toEqual([]);
+    expect(server.session().Draft).toBe("never mind");
+    expect(server.takeToasts()).toHaveLength(1);
   });
 });
 

@@ -21,6 +21,7 @@ export type IComposerChip =
   | { Kind: "file"; Path: string }
   | { Kind: "skill"; Name: string; Label: string; Description: string | null }
   | { Kind: "model"; InstanceId: string; Model: string; Source: string }
+  | { Kind: "secret"; Name: string }
   | { Kind: "thread"; Href: string; Label: string };
 
 export const modelKey = (instanceId: string, model: string) => `${instanceId}\u0000${model}`;
@@ -37,7 +38,7 @@ const THREAD_REFERENCE = "t3-context://v1/thread/treflex-link-";
 const THREAD_LINK =
   /\[((?:\\[^\n]|[^\\[\]\n<`])+)\]\((?:<(t3-thread:\/\/v2\/[^\s<>]+)>|(t3-thread:\/\/v2\/[^\s<>()]+))\)/g;
 const THREAD_PLACEHOLDER = new RegExp(`\\[x\\]\\(${THREAD_REFERENCE}(\\d+)\\)`, "g");
-const CHIPS = new Set(["composer-mention", "composer-skill", "composer-model"]);
+const CHIPS = new Set(["composer-mention", "composer-skill", "composer-model", "composer-secret"]);
 
 interface IChipBlockOptions {
   /** Formats Markdown, and with `blocks` makes its lists, quotes, headings, rules and code blocks. */
@@ -48,7 +49,7 @@ interface IChipBlockOptions {
 }
 
 /**
- * The blocks that show `text` with its files, skills, models and thread links as chips. The
+ * The blocks that show `text` with its files, skills, models, saved keys and thread links as chips. The
  * document reads back as exactly `text`.
  */
 export function chipBlocks(
@@ -124,14 +125,14 @@ const mapStrings = (attrs: Record<string, unknown>, change: (held: string) => st
     ]),
   );
 
-/** `text` on one line, with each file and thread link as its name. */
+/** `text` on one line, with each file, saved key and thread link as its name. */
 export function namedText(text: string): string {
   return chipBlocks(text, { Skill: () => null, IsKnownModel: () => false })
     .map((paragraph) =>
       (paragraph.content ?? [])
         .map((node) => {
           if (node.type === "composer-mention") return fileDisplayName(String(node.attrs?.path));
-          return node.text ?? String(node.attrs?.label ?? "");
+          return node.text ?? String(node.attrs?.label ?? node.attrs?.name ?? "");
         })
         .join(""),
     )

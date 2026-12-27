@@ -116,6 +116,7 @@ import {
 import { startModels } from "./SeveralModels";
 import { followStash } from "./Stash";
 import type { IStashEntry } from "./Infrastructure/stashMemory";
+import { arriveSent, leaveSent } from "./SendFollow";
 import type { IUsagePage } from "./UsagePage";
 import { getDefaultTerminal, type ITerminal } from "./Terminal";
 import { type IWireClientSettings, storedClientSettingsEffect } from "./Infrastructure/settings";
@@ -840,7 +841,7 @@ function* unsentDrafts(draft: IEnvironment, projectId: string): ActionGenerator<
 
 // Follows createNewThreadHandler in apps/web/src/hooks/useHandleNewThread.ts.
 /** The draft New thread opens: the project's empty one, or a fresh one when all hold something. */
-function* freshDraft(draft: IEnvironment, projectId: string): ActionGenerator<string> {
+export function* freshDraft(draft: IEnvironment, projectId: string): ActionGenerator<string> {
   const empty = (yield* unsentDrafts(draft, projectId)).find(
     (held) =>
       !hasContent(held) && draft.Local.ThreadSessions[held.ThreadId]?.UnansweredSend === undefined,
@@ -1672,10 +1673,16 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"SideChat/Requested"(draft, message) {
     yield* handOff(startSideChat(draft, { ...message }));
   },
-  *"Dictation/Commit"(draft, { ThreadId, Before, Text, Mode, Approvals }) {
+  *"Dictation/Commit"(draft, { ThreadId, Before, Text, Mode, Approvals, Follow }) {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session === undefined) yield* handOff(refuseTranscript(draft.Local.Dictation, ThreadId));
-    else yield* handOff(applyTranscript(session, Before, Text, Mode, Approvals));
+    else yield* handOff(applyTranscript(session, Before, Text, Mode, Approvals, Follow));
+  },
+  *"Send/Left"(draft, message) {
+    yield* leaveSent(draft, message);
+  },
+  *"Send/Settled"(draft, message) {
+    yield* arriveSent(draft, message);
   },
   *"Thread/Started"(draft, { ThreadId }) {
     if (draft.Local.SelectedThreadId !== ThreadId) return;

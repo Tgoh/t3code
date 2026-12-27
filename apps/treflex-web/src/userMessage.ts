@@ -1,5 +1,9 @@
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import {
+  linkPastedSecretReferences,
+  pastedSecretReferenceFiles,
+} from "@t3tools/client-runtime/secret-request";
+import {
   resolveUserMessageDelivery,
   resolveUserMessagePresentation,
 } from "@t3tools/client-runtime/user-message";
@@ -75,6 +79,23 @@ export const attribution = (message: ISentMessage): IAttribution =>
 
 /** The words people see: a guest's own text, without an automation's legacy prefix or a bootstrap prompt. */
 export const displayText = (message: ISentMessage): string => presentation(message).text;
+
+/** `displayText` as Markdown, where each saved key is a link that `sentSecret` resolves. */
+export const displayMarkdown = (message: ISentMessage): string =>
+  linkPastedSecretReferences(displayText(message)).text;
+
+export function sentSecret(
+  href: string,
+  message: ISentMessage | null,
+): { Name: string; Source: string } | null {
+  const reference = parseComposerContextHref(href);
+  if (reference?.kind !== "secret" || message === null) return null;
+  const text = displayText(message);
+  const secret = pastedSecretReferenceFiles(text)[Number(reference.contextId)];
+  return secret === undefined
+    ? null
+    : { Name: secret.name, Source: text.slice(secret.start, secret.end) };
+}
 
 const firstLine = (text: string): string =>
   text

@@ -45,6 +45,7 @@ import {
   threadTitlesImpl,
   respondRequestImpl,
   answerSecretImpl,
+  storeSecretImpl,
   answerLinkImpl,
   answerFeedbackImpl,
   answerHandoffImpl,
@@ -134,6 +135,7 @@ import { terminalSession } from "./Infrastructure/terminalSession";
 import { vcsStatus } from "./Infrastructure/vcsStatus";
 import { threadHistoryPageImpl } from "./Infrastructure/threadHistory";
 import { threadStream } from "./Infrastructure/threadStream";
+import { focusComposerImpl } from "./Infrastructure/composerRequests";
 import { dismissToastImpl, toastImpl } from "./Infrastructure/toasts";
 import { appearance } from "./Infrastructure/appearance";
 import {
@@ -171,6 +173,7 @@ runtime.registerImplementation(stopThreadImpl);
 runtime.registerImplementation(stopLocalServerImpl);
 runtime.registerImplementation(respondRequestImpl);
 runtime.registerImplementation(answerSecretImpl);
+runtime.registerImplementation(storeSecretImpl);
 runtime.registerImplementation(answerLinkImpl);
 runtime.registerImplementation(answerFeedbackImpl);
 runtime.registerImplementation(answerHandoffImpl);
@@ -299,6 +302,7 @@ runtime.registerImplementation(storePreferencesImpl);
 runtime.registerImplementation(storedEditorImpl);
 runtime.registerImplementation(storeEditorImpl);
 runtime.registerImplementation(clockNowImpl);
+runtime.registerImplementation(focusComposerImpl);
 runtime.registerImplementation(toastImpl);
 runtime.registerResourceType("appearance", appearance);
 runtime.registerResourceType("deviceActivity", deviceActivity);

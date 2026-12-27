@@ -46,7 +46,7 @@ import {
 } from "./fileLinks";
 import { copyText } from "./clipboard";
 import { openContextMenuFromKeyboard } from "./contextMenuKey";
-import { MentionText, useOpenInPanel } from "./ContextChip";
+import { MentionText, SecretChip, useOpenInPanel } from "./ContextChip";
 import { CopyButton } from "./CopyButton";
 import { openInEditorLabel, revealLabel } from "./editors";
 import { RawHtml, TableCopyMenu, TableScroller } from "./TableCopy";
@@ -89,6 +89,7 @@ import {
   type ISentMessage,
   type IThreadTarget,
   type IThreadTitle,
+  sentSecret,
   threadLinkTarget,
 } from "./userMessage";
 import { useWorkspaceRoot } from "./workspaceRoot";
@@ -499,6 +500,16 @@ function OpenableThread(props: { threadId: string; target: IThreadTarget }) {
 }
 
 function LinkToken(props: ITokenProps) {
+  const message = useContext(MessageContext);
+  const secret = createMemo(() => sentSecret(of<Tokens.Link>(props).href, message));
+  return (
+    <Show when={secret()} fallback={<PlainLinkToken token={props.token} />}>
+      {(held) => <SecretChip name={held().Name} copy={held().Source} />}
+    </Show>
+  );
+}
+
+function PlainLinkToken(props: ITokenProps) {
   const link = () => of<Tokens.Link>(props);
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);

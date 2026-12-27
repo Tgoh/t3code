@@ -36,7 +36,9 @@ import { slashOffers } from "./slashCommands";
 import ThreadSession from "./ThreadSession";
 import { clockNow } from "./timestamps";
 import { Badge } from "./ui/Badge";
+import { cleanupRef } from "./ui/cleanupRef";
 import { CommandGroup, CommandItem, CommandList } from "./ui/Command";
+import { HeldTooltip, type IHeldTip } from "./ui/Tooltip";
 import { fileSearchRoot, menuCatalog } from "./ThreadSession";
 
 const ICONS = {
@@ -144,7 +146,11 @@ export function useComposerMenu(text: () => string, cursor: () => number | null)
           held.query,
           isTriggerAtPromptStart(text(), held),
           sessionMenuCatalog().ShowSkills,
-          offers(),
+          {
+            ...offers(),
+            // With text after it, `/compact` would go out as an ordinary message.
+            Compact: offers().Compact && text().slice(held.rangeEnd).trim() === "",
+          },
         );
   });
   return {
@@ -199,13 +205,34 @@ const LISTBOX_LABEL: Record<IMenuTrigger["kind"], string> = {
   skill: "Skills",
 };
 
+const SCROLLER = '[data-slot="scroll-area-viewport"]';
+
 export function ComposerCommandMenu(props: {
   menu: IComposerMenu;
   trigger: IMenuTrigger;
   onPick: (item: IMenuItem) => void;
 }) {
+  // The highlighted row's description, while it is cut off.
+  const [tip, setTip] = createSignal<IHeldTip | null>(null, {
+    equals: (left, right) => left?.Trigger === right?.Trigger && left?.Text === right?.Text,
+  });
+  const [tipDismissed, setTipDismissed] = createSignal(false);
+  // Where the list stood once the highlighted row was brought into view.
+  let highlightedAt: number | null = null;
+  const watchScroll = cleanupRef((list: HTMLDivElement) => {
+    const scrolled = (event: Event) => {
+      if (event.target instanceof HTMLElement && event.target.scrollTop !== highlightedAt)
+        setTipDismissed(true);
+    };
+    list.addEventListener("scroll", scrolled, true);
+    return () => list.removeEventListener("scroll", scrolled, true);
+  });
   return (
-    <div class="absolute inset-x-0 bottom-[calc(100%+4px)] z-40 flex max-h-[min(18rem,40dvh)] min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-popover text-foreground shadow-[0_10px_25px_-5px_rgb(0_0_0/20%)] **:data-[slot=command-item]:rounded-lg">
+    <div
+      ref={watchScroll}
+      class="absolute inset-x-0 bottom-[calc(100%+4px)] z-40 flex max-h-[min(18rem,40dvh)] min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-popover text-foreground shadow-[0_10px_25px_-5px_rgb(0_0_0/20%)] **:data-[slot=command-item]:rounded-lg"
+    >
+      <HeldTooltip tip={tipDismissed() ? null : tip()} onLost={() => setTip(null)} />
       <Show
         when={props.menu.items().length > 0}
         fallback={
@@ -233,9 +260,29 @@ export function ComposerCommandMenu(props: {
                   // A new query keeps the first row when it still matches, but starts from the top.
                   () => (active() ? props.trigger.query : null),
                   (query) => {
-                    if (query !== null) row?.scrollIntoView({ block: "nearest" });
+                    if (query === null || row === undefined) return;
+                    row.scrollIntoView({ block: "nearest" });
+                    highlightedAt = row.closest(SCROLLER)?.scrollTop ?? null;
                   },
                 );
+                let description: HTMLElement | undefined;
+                createEffect(active, (highlighted) => {
+                  const held = description;
+                  if (!highlighted || held === undefined) return;
+                  setTipDismissed(false);
+                  const resized = new ResizeObserver(() =>
+                    setTip(
+                      held.scrollWidth > held.clientWidth
+                        ? { Trigger: held, Text: held.textContent }
+                        : null,
+                    ),
+                  );
+                  resized.observe(held);
+                  return () => {
+                    resized.disconnect();
+                    setTip(null);
+                  };
+                });
                 return (
                   <CommandItem
                     active={active()}
@@ -243,6 +290,12 @@ export function ComposerCommandMenu(props: {
                     ref={(element) => (row = element)}
                     onMouseMove={() => {
                       if (!active()) props.menu.highlightAt(index());
+                    }}
+                    onMouseEnter={() => {
+                      if (active()) setTipDismissed(false);
+                    }}
+                    onMouseLeave={() => {
+                      if (active()) setTipDismissed(true);
                     }}
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => props.onPick(item())}
@@ -272,7 +325,10 @@ export function ComposerCommandMenu(props: {
                           {item().Label.slice(SKILL_PREFIX.length)}
                         </Show>
                       </span>
-                      <span class="min-w-0 flex-1 truncate text-left text-secondary-label text-xs">
+                      <span
+                        ref={(element) => (description = element)}
+                        class="min-w-0 flex-1 truncate text-left text-secondary-label text-xs"
+                      >
                         {item().Description}
                       </span>
                       <Show when={item().Source}>

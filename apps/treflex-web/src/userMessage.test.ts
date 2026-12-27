@@ -1,11 +1,14 @@
+import { pastedSecretReference } from "@t3tools/client-runtime/secret-request";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   contextThreadTarget,
+  displayMarkdown,
   displayText,
   type ISentMessage,
   messageFold,
   sentAttachmentKind,
+  sentSecret,
   steerLabel,
   threadLinkTarget,
 } from "./userMessage";
@@ -201,6 +204,22 @@ describe("contextThreadTarget", () => {
     });
     expect(contextThreadTarget("t3-context://v1/thread/missing", held, ENV, title)).toBeNull();
     expect(contextThreadTarget("t3-context://v1/file/thread_other", held, ENV, title)).toBeNull();
+  });
+});
+
+describe("sentSecret", () => {
+  it("links each saved key by its name and gives its own text back, but no typed link", () => {
+    const [one, two] = ["ONE", "TWO"].map((name) =>
+      pastedSecretReference(name, `/t3/secrets/files/${"0a".repeat(16)}`),
+    );
+    const held = message({ text: `use ${one} and ${two}` });
+    const links = [...displayMarkdown(held).matchAll(/\[(\w+)\]\(([^)]+)\)/g)];
+    expect(links.map((link) => [link[1], sentSecret(link[2]!, held)])).toEqual([
+      ["ONE", { Name: "ONE", Source: one }],
+      ["TWO", { Name: "TWO", Source: two }],
+    ]);
+    expect(sentSecret(links[0]![2]!, message({ text: "no keys" }))).toBeNull();
+    expect(sentSecret("https://example.com", held)).toBeNull();
   });
 });
 

@@ -6,6 +6,7 @@ import {
   providerSkillHasFile,
   type ProviderMentionSkill,
 } from "@t3tools/client-runtime/providerSkills";
+import { secretRequestPrivacyNote } from "@t3tools/client-runtime/secret-request";
 import { formatProviderSkillDisplayName, matchInlineSkills } from "@t3tools/shared/inlineSkills";
 import { parseThemeColor } from "@t3tools/shared/themeColors";
 import type { JSX } from "@solidjs/web";
@@ -16,7 +17,7 @@ import { ProviderIcon, providerLogoColor } from "./brand";
 import Environment from "./Environment";
 import { openLinkedFile } from "./Files";
 import { useOffered } from "./FolderCatalog";
-import { Package } from "./icons";
+import { Lock, Package } from "./icons";
 import { instanceEntries } from "./modelOptions";
 import { openFile } from "./ThreadSession";
 import { Button } from "./ui/Button";
@@ -29,6 +30,20 @@ export const CONTEXT_CHIP =
 
 export const CONTEXT_CHIP_LABEL =
   "block min-w-0 self-baseline overflow-x-clip text-ellipsis whitespace-nowrap underline decoration-transparent decoration-1 underline-offset-[0.2em] transition-colors group-hover/chip:decoration-current motion-reduce:transition-none";
+
+// Follows apps/web/src/components/chat/SavedSecretChip.tsx.
+export function SecretChip(props: { name: string; copy?: string }) {
+  return (
+    <span
+      class={`${CONTEXT_CHIP} ${props.copy === undefined ? "" : "select-all"}`}
+      data-tip={secretRequestPrivacyNote({ delivery: "file" })}
+      data-markdown-copy={props.copy}
+    >
+      <Lock class="text-success" />
+      <span class={CONTEXT_CHIP_LABEL}>{props.name}</span>
+    </span>
+  );
+}
 
 /** Opens a file in the right panel, which is always the selected thread's. */
 export function useOpenInPanel() {
