@@ -72,12 +72,12 @@ For Tam to pick from: the Workflows page and inbox; cancelling a running push; h
 
 One at a time, in this order. The reasons, and what each could break, are in two reports on Tam's PC: `G:\Sorted\Code\t3code-dev-home\notes\treflex-0.4-simplify.md` and `treflex-client-as-scenes.md` beside it.
 
-1. **The right panel as a list of tabs,** in two merges. The first changes the state to a list and still shows one surface at a time, so nothing looks different. The second is "Multi-surface right panel tabs" below. Keep hiding and closing apart from the first merge: only the person closing a side chat may delete it, and never while it holds text, files or an unanswered send (`Side/Closed` in `Environment.ts`).
+1. **The right panel's tabs,** which is "Multi-surface right panel tabs" below.
 2. **Server failures through `attempt`,** in place of a `catch` that has to remember `serverError()`, then the lint rule that enforces it (`catch-round-yield`). It also fixes `openTerminalPath` in `Environment.ts`, whose bare `catch` hides our own bugs.
 
 ## 3. Missing features
 
-Each item groups related gaps from `issues.md`, which lists them in full. They can run in parallel, apart from items that touch the same view, and anything in the right panel waits for the panel's new state, from the section above, to merge.
+Each item groups related gaps from `issues.md`, which lists them in full. They can run in parallel, apart from items that touch the same view, and new right panel surfaces wait for its tabs, from the section above, to merge.
 
 - **Stock features from the 2026-11-22 sync,** Tam's picks:
   - **What's left of side threads.** Subagents and side chats open beside the thread or in its place. Still missing:
@@ -91,7 +91,11 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
 - **Sidebar.** Moving on from the open thread when it's snoozed, stock's sweep (drag from a row's Settle, Un-settle or Wake across others), the Archived undo notice, the auto-settle toggle, and snooze presets on the Threads settings page, which the custom snooze dialog's "Edit snooze options" link needs. See the "Sidebar" entries.
 - **Archive and Unarchive in a project's sidebar menu** (Tam, 2026-12-06). Neither client has it there today, only under Settings → Projects (`SettingsView.tsx`), so clearing out one-off projects, such as cold-build runs, takes a trip to Settings for each. Use the same project command that Settings sends. An archived project with active threads stays at the bottom of the sidebar, so its menu needs Unarchive.
 - **Thread details and git.** Context and usage rows, environment and worktree pickers, git progress phases and hook output, View PR, Initialize Git and Publish repository. See "Thread details" and "Thread details, git". Two threads on one checkout also need to share its running git work, as stock's `vcsAction.ts` does by environment and folder: each session has its own `Git` today, so a second thread's button looks idle during the first one's push and can start another. The commit message being typed stays with the thread.
-- **Multi-surface right panel tabs,** the second merge of "The right panel as a list of tabs" above. Stock's tab strip (`RightPanelTabs.tsx`, `rightPanelStore.ts`): the diff, side threads and other surfaces open as tabs side by side, with "+", maximize and reordering, and the open tabs and side thread kept across a reload. A covered side chat is a tab behind the front one, so `CoveredSides` in `ThreadSession.ts` goes. See "Right panel: … No tabs or maximize".
+- **Multi-surface right panel tabs.** Stock's tab strip (`RightPanelTabs.tsx`, `rightPanelStore.ts`): the diff, side threads and other surfaces open as tabs side by side, with "+", maximize and reordering, and the open tabs and side thread kept across a reload. See "Right panel: … No tabs or maximize". The panel already holds a list of surfaces and which is in front (`RightPanel.ts`). What changes with tabs:
+  - `openSurface` stops closing the diff and the file, and moving a held surface to the end, and `showSideThread` in `Environment.ts` stops closing a subagent.
+  - `fallBack` picks the closed tab's neighbour, as stock does, where today it's the last opened.
+  - `sideThreadOf`, which says whose stream stays open, can't go by the list's order once tabs can be reordered.
+  - `toggleRightPanel` hides the panel with its tabs kept, where today it closes the front one. Only the person closing a side chat's tab may delete it, and never while it holds text, files or an unanswered send, so every tab's X goes through `closeSurface` in `ThreadSession.ts`.
 - **Diff panel.** The Commits submenu, the base ref picker, the file tree, hide test files and lazy loading of large Git diffs. See the "Diff panel" entries.
 - **Terminal.** The thread's other server terminals as tabs, from the terminal metadata stream, and stock's script reuse of an idle shell. See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
 - **Right panel surfaces.** The rest of Files, then Pull request and Browser, which the launcher lists but disables (Tam left the order open, 2026-11-23). Keep right-panel changes from the diff panel and these from running at once.
