@@ -30,6 +30,7 @@ import type { IChangedFilesCard } from "../Infrastructure/changedFilesMemory";
 import type { IStoredAttachment, IStoredDraft } from "../Infrastructure/draftMemory";
 import type { IRememberedModels } from "../Infrastructure/modelMemory";
 import type { INotificationShow } from "../Infrastructure/notifications";
+import { changePendingKeys } from "../Infrastructure/pendingKeys";
 import type { IPreferences } from "../Infrastructure/preferences";
 import type { IClosedTab } from "../Infrastructure/closedTabsMemory";
 import type { IRememberedPanel } from "../Infrastructure/rightPanelMemory";
@@ -150,6 +151,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/maintenance")
   | typeof import("../Infrastructure/modelMemory")
   | typeof import("../Infrastructure/notifications")
+  | typeof import("../Infrastructure/pendingKeys")
   | typeof import("../Infrastructure/preferences")
   | typeof import("../Infrastructure/rightPanelMemory")
   | typeof import("../Infrastructure/scheduledTasks")
@@ -325,6 +327,7 @@ export async function connect({
       else stored.Drafts.set(effect.ThreadId, effect.Draft);
     },
     storedDraftFiles: (effect) => stored.Files.get(effect.ThreadId) ?? [],
+    forgetPendingKeys: (effect) => changePendingKeys(effect.ThreadId, () => []),
     storeDraftFiles: (effect) => {
       if (effect.Files.length === 0) stored.Files.delete(effect.ThreadId);
       else stored.Files.set(effect.ThreadId, effect.Files);

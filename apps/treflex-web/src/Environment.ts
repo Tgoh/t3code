@@ -72,6 +72,7 @@ import {
   storeDraftFilesEffect,
 } from "./Infrastructure/draftMemory";
 import { rememberedModelsEffect } from "./Infrastructure/modelMemory";
+import { forgetPendingKeysEffect } from "./Infrastructure/pendingKeys";
 import { addProjectSettingsOf, type IAddProjectSettings } from "./addProjectPaths";
 import { editorChoices, type IEditors } from "./editors";
 import { getDefaultGitWork, type IGitWork } from "./GitWork";
@@ -922,6 +923,7 @@ export function* forgetSession(draft: IEnvironment, threadId: string): ActionGen
   drafts.Stored = drafts.Stored.filter((held) => held.ThreadId !== threadId);
   yield* storeDraftEffect({ ThreadId: threadId, Draft: null });
   yield* storeDraftFilesEffect({ ThreadId: threadId, Files: [] });
+  yield* forgetPendingKeysEffect({ ThreadId: threadId });
   yield* dropDictation(draft.Local.Dictation, threadId);
   delete draft.Local.ThreadSessions[threadId];
   yield* dropFromPanels(draft, threadId);
