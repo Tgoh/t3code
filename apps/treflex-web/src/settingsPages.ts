@@ -40,7 +40,7 @@ export const SETTINGS_NAV = [
     Pages: [
       { Id: "providers", Label: "Providers", Icon: "Bot", Built: true },
       { Id: "threads", Label: "Threads", Icon: "MessagesSquare", Built: true },
-      { Id: "browser", Label: "Browser", Icon: "Globe", Built: false },
+      { Id: "browser", Label: "Browser", Icon: "Globe", Built: true },
       { Id: "devices", Label: "Devices", Icon: "Smartphone", Built: false },
       { Id: "scheduled-tasks", Label: "Scheduled tasks", Icon: "CalendarClock", Built: true },
     ],
@@ -903,6 +903,23 @@ const PROVIDERS: ISettingsSection[] = [
   },
 ];
 
+// Follows BrowserSettingsPanel in IntegrationsSettings.tsx, whose other rows set up a browser that
+// this client doesn't have.
+const BROWSER: ISettingsSection[] = [
+  {
+    Title: "Agent access",
+    Rows: [
+      serverRow("enableAgentBrowserAccess", {
+        Id: "enableAgentBrowserAccess",
+        Title: "Agent browser access",
+        Description: "Allow agents to use the shared browser. Projects can override it.",
+        Control: switchControl,
+        Default: DEFAULT_SERVER_SETTINGS.enableAgentBrowserAccess,
+      }),
+    ],
+  },
+];
+
 const WORKFLOWS_ID = "workflowsEnabled";
 const BORING_SIDEBAR_ID = "boringSidebarEnabled";
 
@@ -1490,6 +1507,7 @@ export const SETTINGS_SECTIONS = {
   providers: PROVIDERS,
   worktrees: WORKTREES,
   labs: LABS,
+  browser: BROWSER,
 } as const satisfies Partial<Record<ISettingsPageId, ISettingsSection[]>>;
 
 export interface ISettingsSearchItem {

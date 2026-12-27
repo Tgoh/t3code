@@ -224,6 +224,9 @@ export function SettingsView(props: { page: string }) {
                 <LabsNotice />
                 <Sections sections={SETTINGS_SECTIONS.labs} />
               </Match>
+              <Match when={page() === "browser"}>
+                <Sections sections={SETTINGS_SECTIONS.browser} />
+              </Match>
               <Match when={page() === "voice"}>
                 <VoiceSetup />
                 <Sections sections={SETTINGS_SECTIONS.voice} />
