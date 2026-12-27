@@ -51,6 +51,7 @@ import {
   type ILatestRun,
   type ILayoutRow,
   layoutResponse,
+  repeatsAnswer,
   sameFacts,
 } from "./timelineLayout";
 import {
@@ -126,8 +127,11 @@ export function TimelineResponse(props: {
       held = runWithOwner(owner, () =>
         createMemo(
           () => {
-            const item = timelineItem(threadState(), id);
-            return item === undefined || !isRowVisible(threadState(), id)
+            const itemAt = (held: string) => timelineItem(threadState(), held);
+            const item = itemAt(id);
+            return item === undefined ||
+              !isRowVisible(threadState(), id) ||
+              repeatsAnswer(item, itemAt, props.ids, () => threadState().Timeline)
               ? null
               : entryFacts(
                   item,
