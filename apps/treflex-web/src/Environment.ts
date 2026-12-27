@@ -133,6 +133,15 @@ import {
   visitShown,
 } from "./Shell";
 import {
+  diffOf,
+  DIFF_SURFACE,
+  fileOf,
+  openSurface,
+  removeSurface,
+  sideThreadOf,
+  threadSurfaceId,
+} from "./RightPanel";
+import {
   applyTranscript,
   awaitsStream,
   checkRewind,
@@ -140,7 +149,6 @@ import {
   followWorkspace,
   forgetPicks,
   getDefaultThreadSession,
-  closeSide,
   holdsUnsent,
   openDiff,
   type IPanels,
@@ -150,7 +158,6 @@ import {
   type IThreadPlace,
   type IThreadSession,
   placeSession,
-  removeSide,
   restoreDraft,
   settleQuestions,
   settleQueuedEdits,
@@ -365,8 +372,8 @@ function placedThreads(draft: IEnvironment): Map<string, IThreadPlace> {
   const host = draft.Local.ThreadSessions[selected ?? ""];
   if (selected === null || host?.NewThreadProjectId != null) return placed;
   placed.set(selected, "main");
-  const side = host?.Panels.Side?.ThreadId;
-  if (side !== undefined && side !== selected) placed.set(side, "side");
+  const side = host === undefined ? null : sideThreadOf(host.Panels.Right);
+  if (side !== null && side !== selected) placed.set(side, "side");
   return placed;
 }
 
@@ -443,14 +450,13 @@ export const openSideThread = action(function* openSideThread(
   yield* showSideThread(draft, host, threadId);
 });
 
-/** Takes a thread and its diff out of the panel beside `host`. */
 function dropPanels(host: IThreadSession, threadId: string): void {
-  if (host.Panels.Diff?.ThreadId === threadId && host.ThreadId !== threadId)
-    host.Panels.Diff = null;
-  removeSide(host, threadId);
+  const { Right } = host.Panels;
+  if (diffOf(Right)?.ThreadId === threadId && host.ThreadId !== threadId)
+    removeSurface(Right, DIFF_SURFACE);
+  removeSurface(Right, threadSurfaceId(threadId));
 }
 
-/** Takes a thread that's gone out of every panel. A side chat it covered takes its place. */
 function dropFromPanels(draft: IEnvironment, threadId: string): void {
   for (const host of Object.values(draft.Local.ThreadSessions)) dropPanels(host, threadId);
 }
@@ -472,14 +478,11 @@ function* showSideThread(
   host: IThreadSession,
   threadId: string,
 ): ActionGenerator {
-  const held = host.Panels.Side?.ThreadId;
-  host.Panels.Diff = null;
-  host.Panels.File = null;
-  host.Panels.Launcher.Open = false;
+  const { Right } = host.Panels;
+  const held = sideThreadOf(Right);
+  openSurface(Right, { Kind: "thread", ThreadId: threadId });
   if (held === threadId) return;
-  removeSide(host, threadId);
-  host.Panels.Side = { ThreadId: threadId };
-  if (held !== undefined && isSideChat(draft, held)) host.Panels.CoveredSides.push(held);
+  if (held !== null && !isSideChat(draft, held)) removeSurface(Right, threadSurfaceId(held));
   yield* followLive(draft);
 }
 
@@ -507,13 +510,6 @@ const discardSideChat = action(function* discardSideChat(
   } catch (error) {
     serverError(error);
   }
-});
-
-export const closeSideThread = action(function* closeSideThread(
-  draft: IEnvironment,
-): ActionGenerator {
-  const host = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
-  if (host !== undefined) yield* handOff(closeSide(host));
 });
 
 // Follows resolveThreadOpenRoute in apps/web/src/lib/sideChatPane.ts.
@@ -1337,8 +1333,9 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   },
   *"Thread/WorkspaceChanged"(draft, { ThreadId }) {
     const session = draft.Local.ThreadSessions[ThreadId];
-    if (session !== undefined && (session.Panels.Diff !== null || session.Panels.File !== null))
-      yield* handOff(followWorkspace(session));
+    if (session === undefined) return;
+    const { Right } = session.Panels;
+    if (diffOf(Right) !== null || fileOf(Right) !== null) yield* handOff(followWorkspace(session));
   },
   *"Shell/ProjectsChanged"(draft) {
     const session = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];

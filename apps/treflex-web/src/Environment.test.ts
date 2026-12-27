@@ -13,7 +13,6 @@ import {
   addProjectSettings,
   cloneControl,
   cloneProject,
-  closeSideThread,
   editors,
   keybindings,
   newProject,
@@ -47,6 +46,7 @@ import {
   threadLoadError,
   threadSynchronized,
 } from "./OpenThread";
+import { diffOf, fileOf, sideThreadOf } from "./RightPanel";
 import { openView, writeSetting } from "./Settings";
 import {
   closeRightPanel,
@@ -86,6 +86,11 @@ const publishThread = action(function* publishThread(
 ): ActionGenerator {
   yield* publishToNearest(draft, topic, { ThreadId: draft.ThreadId });
 });
+
+function beside(server: ITestServer, hostId: string) {
+  const { Right } = server.session(hostId).Panels;
+  return { Diff: diffOf(Right), File: fileOf(Right), Side: sideThreadOf(Right) };
+}
 
 describe("selection", () => {
   const streams = (server: ITestServer) =>
@@ -197,12 +202,12 @@ describe("selection", () => {
     await server.runtime.dispatch(selectThread, server.envId(), "a");
     await server.runtime.dispatch(openSideThread, server.envId(), "s", "primary");
     expect(server.environment().Local.SelectedThreadId).toBe("a");
-    expect(server.session("a").Panels.Side).toEqual({ ThreadId: "s" });
+    expect(beside(server, "a").Side).toBe("s");
     expect(streams(server)).toEqual(["a", "s"]);
     expect(server.address.history.entries).toHaveLength(2);
     const side = server.environment().Replica.OpenThreads["s"]!;
-    await server.runtime.dispatch(closeSideThread, server.envId());
-    expect(server.session("a").Panels.Side).toBeNull();
+    await server.runtime.dispatch(closeRightPanel, server.sessionId("a"));
+    expect(beside(server, "a").Side).toBeNull();
     expect(streams(server)).toEqual(["a"]);
     expect(server.runtime.timers(side.$Id)).toMatchObject([{ action: "Thread/Expire" }]);
   });
@@ -214,14 +219,14 @@ describe("selection", () => {
     expect(server.environment().Local.SelectedThreadId).toBe("s");
     expect(server.address.thread).toBe("s");
     await server.go(-1);
-    expect(server.session("a").Panels.Side).toBeNull();
+    expect(beside(server, "a").Side).toBeNull();
 
     await server.runtime.dispatch(writeSetting, server.envId(), {
       Store: "client",
       Patch: { sideThreadOpenTarget: "main" },
     });
     await server.runtime.dispatch(openSideThread, server.envId(), "s", "alternate");
-    expect(server.session("a").Panels.Side).toEqual({ ThreadId: "s" });
+    expect(beside(server, "a").Side).toBe("s");
     await server.runtime.dispatch(openSideThread, server.envId(), "t", "primary");
     expect(server.environment().Local.SelectedThreadId).toBe("t");
   });
@@ -230,11 +235,11 @@ describe("selection", () => {
     const server = await connect();
     await server.runtime.dispatch(selectThread, server.envId(), "a");
     await server.runtime.dispatch(openSideThread, server.envId(), "a", "primary");
-    expect(server.session("a").Panels.Side).toBeNull();
+    expect(beside(server, "a").Side).toBeNull();
     await server.runtime.dispatch(openSideThread, server.envId(), "s", "primary");
     await server.runtime.dispatch(openSideThread, server.envId(), "s", "main");
     expect(server.environment().Local.SelectedThreadId).toBe("s");
-    expect(server.session("a").Panels.Side).toBeNull();
+    expect(beside(server, "a").Side).toBeNull();
     expect(streams(server)).toEqual(["s"]);
   });
 
@@ -304,8 +309,8 @@ describe("selection", () => {
     await server.runtime.dispatch(selectThread, server.envId(), "b");
     release();
     await started;
-    const sideId = server.session("a").Panels.Side?.ThreadId;
-    expect(sideId).toBeDefined();
+    const sideId = beside(server, "a").Side;
+    expect(sideId).toEqual(expect.any(String));
     expect(streams(server)).toEqual(["b"]);
     await server.runtime.dispatch(selectThread, server.envId(), "a");
     expect(streams(server)).toEqual(["a", sideId]);
@@ -330,8 +335,8 @@ describe("selection", () => {
     release();
     await started;
     await settled();
-    expect(server.session("a").Panels.Side?.ThreadId).not.toBe("s");
-    expect(server.session("b").Panels.Side).toEqual({ ThreadId: "s" });
+    expect(beside(server, "a").Side).not.toBe("s");
+    expect(beside(server, "b").Side).toBe("s");
     expect(streams(server)).toEqual(["b", "s"]);
     expect(server.runtime.timers(server.environment().Replica.OpenThreads["s"]!.$Id)).toEqual([]);
   });
@@ -355,7 +360,7 @@ describe("selection", () => {
     return {
       server,
       deleted,
-      panels: () => server.session("a").Panels,
+      panels: () => beside(server, "a"),
       open: (threadId: string) =>
         server.runtime.dispatch(openSideThread, server.envId(), threadId, "primary"),
       close: async () => {
@@ -368,9 +373,9 @@ describe("selection", () => {
   it("a diff or a file covers a side chat, and closing it shows the side chat again", async () => {
     const { server, deleted, panels, close } = await besideSideChat();
     await server.runtime.dispatch(openDiff, server.sessionId("a"), "turn", 1);
-    expect(panels()).toMatchObject({ Side: { ThreadId: "side" }, Diff: { TurnCount: 1 } });
+    expect(panels()).toMatchObject({ Side: "side", Diff: { TurnCount: 1 } });
     await close();
-    expect(panels()).toMatchObject({ Side: { ThreadId: "side" }, Diff: null });
+    expect(panels()).toMatchObject({ Side: "side", Diff: null });
 
     await server.runtime.dispatch(openAttachment, server.sessionId("a"), {
       Kind: "attachment",
@@ -379,9 +384,9 @@ describe("selection", () => {
       MimeType: "image/png",
       SizeBytes: 1,
     });
-    expect(panels()).toMatchObject({ Side: { ThreadId: "side" }, File: { ThreadId: "a" } });
+    expect(panels()).toMatchObject({ Side: "side", File: { ThreadId: "a" } });
     await close();
-    expect(panels()).toMatchObject({ Side: { ThreadId: "side" }, File: null });
+    expect(panels()).toMatchObject({ Side: "side", File: null });
     expect(streams(server)).toEqual(["a", "side"]);
     expect(deleted).toEqual([]);
   });
@@ -392,13 +397,13 @@ describe("selection", () => {
     await open("agent");
     await open("later");
     await settled();
-    expect(panels().Side).toEqual({ ThreadId: "later" });
+    expect(panels().Side).toBe("later");
     expect(streams(server)).toEqual(["a", "later"]);
     expect(deleted).toEqual([]);
 
     await close();
     expect(deleted).toEqual(["later"]);
-    expect(panels().Side).toEqual({ ThreadId: "side" });
+    expect(panels().Side).toBe("side");
     expect(streams(server)).toEqual(["a", "side"]);
     await close();
     expect(deleted).toEqual(["later", "side"]);
@@ -446,7 +451,7 @@ describe("selection", () => {
       server.runtime.dispatch(threadCommand, server.envId(), threadId, { Kind: "delete" });
     await open("later");
     await remove("later");
-    expect(panels().Side).toEqual({ ThreadId: "side" });
+    expect(panels().Side).toBe("side");
     expect(streams(server)).toContain("side");
 
     await sideChatRow(server, "last");
@@ -471,12 +476,12 @@ describe("selection", () => {
     await server.runtime.dispatch(openSideThread, server.envId(), "side", "primary");
     await server.runtime.dispatch(openTurnDiff, server.envId(), "side", 2, "src/hello.txt");
     await settled();
-    const panels = () => server.session("a").Panels;
+    const panels = () => beside(server, "a");
     expect(panels()).toMatchObject({
-      Side: { ThreadId: "side" },
+      Side: "side",
       Diff: { ThreadId: "side", TurnCount: 2, File: "src/hello.txt", Text: "patch" },
     });
-    expect(server.session("side").Panels.Diff).toBeNull();
+    expect(beside(server, "side").Diff).toBeNull();
     await server.runtime.dispatch(toggleDiffWhitespace, server.sessionId("a"));
     await settled();
     expect(asked).toEqual([
@@ -485,12 +490,12 @@ describe("selection", () => {
     ]);
 
     await server.runtime.dispatch(closeRightPanel, server.sessionId("a"));
-    expect(panels()).toMatchObject({ Side: { ThreadId: "side" }, Diff: null });
+    expect(panels()).toMatchObject({ Side: "side", Diff: null });
     expect(streams(server)).toEqual(["a", "side"]);
 
     await server.runtime.dispatch(openTurnDiff, server.envId(), "side", 2, null);
     await server.runtime.dispatch(openSideThread, server.envId(), "side", "primary");
-    expect(panels()).toMatchObject({ Side: { ThreadId: "side" }, Diff: null });
+    expect(panels()).toMatchObject({ Side: "side", Diff: null });
 
     await server.runtime.dispatch(openTurnDiff, server.envId(), "side", 2, null);
     await server.runtime.dispatch(threadCommand, server.envId(), "side", { Kind: "delete" });
@@ -505,7 +510,7 @@ describe("selection", () => {
     await sideChatShell(server);
     await server.runtime.dispatch(openThreadLink, server.envId(), "side");
     expect(server.environment().Local.SelectedThreadId).toBe("a");
-    expect(server.session("a").Panels.Side).toEqual({ ThreadId: "side" });
+    expect(beside(server, "a").Side).toBe("side");
     await server.runtime.dispatch(openThreadLink, server.envId(), "b");
     expect(server.environment().Local.SelectedThreadId).toBe("b");
   });
@@ -523,12 +528,12 @@ describe("selection", () => {
     await server.runtime.dispatch(selectThread, server.envId(), "a");
     await server.runtime.dispatch(setRuntimeMode, server.sessionId("a"), "approval-required");
     await server.runtime.dispatch(startSideChat, server.envId());
-    const sideId = server.session("a").Panels.Side?.ThreadId;
+    const sideId = beside(server, "a").Side;
     expect(forks).toMatchObject([
       { SourceThreadId: "a", TargetThreadId: sideId, RunId: null, Title: "Side chat" },
     ]);
     expect(streams(server)).toEqual(["a", sideId]);
-    expect(server.session(sideId).RuntimeMode).toBe("approval-required");
+    expect(server.session(sideId!).RuntimeMode).toBe("approval-required");
   });
 
   it("a side chat retried after an unanswered fork resends the same ids, and a refused one starts afresh", async () => {
@@ -557,7 +562,7 @@ describe("selection", () => {
     });
     expect(third!.TargetThreadId).not.toBe(first!.TargetThreadId);
     expect(third!.CommandId).not.toBe(first!.CommandId);
-    expect(server.session("a").Panels.Side?.ThreadId).toBe(third!.TargetThreadId);
+    expect(beside(server, "a").Side).toBe(third!.TargetThreadId);
   });
 
   it("a side chat opens once its shell row arrives, and one whose row never does says so and keeps its ids", async () => {
@@ -571,7 +576,7 @@ describe("selection", () => {
     await server.runtime.dispatch(selectThread, server.envId(), "a");
     const waiting = server.runtime.dispatch(startSideChat, server.envId());
     await settled();
-    expect(server.session("a").Panels.Side).toBeNull();
+    expect(beside(server, "a").Side).toBeNull();
     const shellWait = () =>
       server.runtime
         .timers(server.envId())
@@ -579,10 +584,10 @@ describe("selection", () => {
     expect(shellWait()).toMatchObject([{ everyMs: 5_000 }]);
     await sideChatRow(server, forks[0]!.TargetThreadId);
     await waiting;
-    expect(server.session("a").Panels.Side).toEqual({ ThreadId: forks[0]!.TargetThreadId });
+    expect(beside(server, "a").Side).toBe(forks[0]!.TargetThreadId);
     expect(shellWait()).toEqual([]);
 
-    await server.runtime.dispatch(closeSideThread, server.envId());
+    await server.runtime.dispatch(closeRightPanel, server.sessionId("a"));
     await server.runtime.dispatch(selectThread, server.envId(), "b");
     const lost = server.runtime.dispatch(startSideChat, server.envId());
     await settled();
@@ -591,7 +596,7 @@ describe("selection", () => {
     expect(server.session("b").SideChatError).toBe(
       "The side chat was created, but it did not reach this client.",
     );
-    expect(server.session("b").Panels.Side).toBeNull();
+    expect(beside(server, "b").Side).toBeNull();
     const retried = server.runtime.dispatch(startSideChat, server.envId());
     await settled();
     expect(forks[2]).toMatchObject({
@@ -600,7 +605,7 @@ describe("selection", () => {
     });
     await sideChatRow(server, forks[2]!.TargetThreadId);
     await retried;
-    expect(server.session("b").Panels.Side).toEqual({ ThreadId: forks[1]!.TargetThreadId });
+    expect(beside(server, "b").Side).toBe(forks[1]!.TargetThreadId);
   });
 
   it("a reload returns to the thread in the address", async () => {

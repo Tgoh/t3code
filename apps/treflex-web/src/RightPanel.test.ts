@@ -10,6 +10,7 @@ import {
 } from "./Environment";
 import type { IThreadCommand } from "./Infrastructure/commandEffects";
 import type { IWireShellItem } from "./Infrastructure/wire";
+import { diffOf, frontSurface, launcherShown } from "./RightPanel";
 import { runPanelShortcut } from "./shortcuts";
 import { connect } from "./testing/server";
 import { emptyProjection, run, snapshotOf, THREAD_ID } from "./testing/threadFixture";
@@ -21,6 +22,7 @@ import {
   openAttachment,
   openFile,
   openLauncher,
+  panels,
   toggleRightPanel,
 } from "./ThreadSession";
 
@@ -92,14 +94,18 @@ async function beside() {
     server,
     deleted,
     shows: () => {
-      const { Diff, File, Launcher, Side } = server.session(HOST).Panels;
-      if (Launcher.Open) return "launcher";
-      if (Diff !== null) return `diff of ${Diff.ThreadId}`;
-      if (File !== null)
-        return File.Source.Kind === "attachment" ? File.Source.Id : File.Source.Path;
-      return Side?.ThreadId ?? null;
+      const { Right } = server.session(HOST).Panels;
+      const front = frontSurface(Right);
+      expect(runtime.select(panels, server.session(HOST)).RightPanelOpen).toBe(
+        launcherShown(Right) || front !== null,
+      );
+      if (front === null) return launcherShown(Right) ? "launcher" : null;
+      if (front.Kind === "thread") return front.ThreadId;
+      if (front.Kind === "diff") return `diff of ${front.Panel.ThreadId}`;
+      const { Source } = front.Panel;
+      return Source.Kind === "attachment" ? Source.Id : Source.Path;
     },
-    scope: () => server.session(HOST).Panels.Diff?.Scope,
+    scope: () => diffOf(server.session(HOST).Panels.Right)?.Scope,
     diff: (threadId = HOST) =>
       then(runtime.dispatch(openTurnDiff, server.envId(), threadId, 1, null)),
     attachment: (id = "shot") =>

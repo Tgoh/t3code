@@ -3,10 +3,11 @@ import type { Dispatcher } from "treflex-solid";
 
 import type { IPanelShortcuts } from "./Environment";
 import type { IOverlayStack } from "./overlays";
+import { DIFF_SURFACE } from "./RightPanel";
 import { addTerminal, endShell, toggleTerminal } from "./Terminal";
 import {
-  closeDiff,
   closeRightPanel,
+  closeSurface,
   openDiff,
   toggleDetails,
   toggleRightPanel,
@@ -109,7 +110,7 @@ export function runPanelShortcut(
       void dispatch(closeRightPanel, session);
       return true;
     case "diff.toggle":
-      if (panels.DiffOpen) void dispatch(closeDiff, session);
+      if (panels.DiffOpen) void dispatch(closeSurface, session, DIFF_SURFACE);
       else if (panels.Diff) void dispatch(openDiff, session, null, null);
       else return false;
       return true;

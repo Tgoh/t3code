@@ -137,6 +137,17 @@ import {
   runMessage,
   timelineItem,
 } from "./OpenThread";
+import {
+  bringForward,
+  diffOf,
+  fileOf,
+  hideLauncher,
+  type IRightPanel,
+  launcherShown,
+  openSurface,
+  removeSurface,
+  surfaceId,
+} from "./RightPanel";
 import { type IPromptHistoryEntry, promptHistoryEntries, recallablePrompt } from "./promptHistory";
 import {
   availableRevertTurnCounts,
@@ -287,7 +298,6 @@ export interface IThreadSession extends Entity<IThreadSession> {
   /** A send the server may have taken, whose ids the same message sends under again. */
   UnansweredSend?: IHeldSend;
   StopError?: string;
-  /** The run a Stop press is waiting to end. */
   StopRunId?: string;
   RewindError?: string;
   ForkError?: string;
@@ -296,17 +306,8 @@ export interface IThreadSession extends Entity<IThreadSession> {
   QuestionAnswers: Record<string, Record<string, IQuestionDraft>>;
   QuestionIndex: Record<string, number>;
   Panels: {
-    Diff: IDiffPanel | null;
-    File: IFilePanel | null;
     Details: IDetailsPanel;
-    Launcher: { Open: boolean };
-    /**
-     * The thread open beside this one in the right panel. A diff, a file or the launcher covers it
-     * without closing it.
-     */
-    Side: { ThreadId: string } | null;
-    /** Side chats another side thread covers, the last covered last. Closing that one shows it again. */
-    CoveredSides: string[];
+    Right: IRightPanel;
   };
   Terminal: ITerminal;
   Git: IGitWork;
@@ -350,12 +351,8 @@ export function getDefaultThreadSession(
     QuestionAnswers: {},
     QuestionIndex: {},
     Panels: {
-      Diff: null,
-      File: null,
       Details: { Popover: false, Fits: false },
-      Launcher: { Open: false },
-      Side: null,
-      CoveredSides: [],
+      Right: { Open: false, Surfaces: [], FrontId: null },
     },
     ExpandedRows: {},
     ChangedFiles: {},
@@ -707,15 +704,12 @@ export interface IPanels {
 export function* panels(draft: IThreadSession): SelectorGenerator<IPanels> {
   const replica = yield* getData(draft, "Replica");
   const thread = replica?.OpenThreads[draft.ThreadId];
-  const diffOpen = draft.Panels.Diff !== null;
-  const fileOpen = draft.Panels.File !== null;
   return {
     Details: (yield* checkout(draft)) !== null,
     Terminal: thread?.Thread != null,
     Diff: thread !== undefined && latestDiffTurn(thread) !== null,
-    DiffOpen: diffOpen,
-    RightPanelOpen:
-      diffOpen || fileOpen || draft.Panels.Side !== null || draft.Panels.Launcher.Open,
+    DiffOpen: diffOf(draft.Panels.Right) !== null,
+    RightPanelOpen: draft.Panels.Right.Open,
     SideChats:
       thread?.Thread != null &&
       sideThreadKindOf(thread.Thread) === null &&
@@ -2184,15 +2178,13 @@ export const openDiff = action(function* openDiff(
   file: string | null = null,
   threadId: string = draft.ThreadId,
 ): ActionGenerator {
-  makeRoomForDiff(draft);
-  if (scope === null) yield* showDefaultDiff(draft, yield* select(diffDefaultScope, draft));
-  else yield* showDiff(draft, scope, turnCount, file, false, threadId);
+  const panel =
+    scope === null
+      ? yield* defaultDiff(draft, yield* select(diffDefaultScope, draft))
+      : yield* newDiff(draft, scope, turnCount, file, false, threadId);
+  openSurface(draft.Panels.Right, { Kind: "diff", Panel: panel });
+  yield* reloadDiff(draft);
 });
-
-function makeRoomForDiff(draft: IThreadSession): void {
-  draft.Panels.Launcher.Open = false;
-  draft.Panels.File = null;
-}
 
 /** The scope menu's pick, which later opens start on, as stock's `setDefaultScope`. */
 export const chooseDiffScope = action(function* chooseDiffScope(
@@ -2201,8 +2193,8 @@ export const chooseDiffScope = action(function* chooseDiffScope(
 ): ActionGenerator {
   const chosen: IDiffDefaultScope = scope === "latest" ? "latest-turn" : scope;
   yield* publishToNearest(draft, "Diff/DefaultScope", { Scope: chosen });
-  makeRoomForDiff(draft);
-  yield* showDefaultDiff(draft, chosen);
+  openSurface(draft.Panels.Right, { Kind: "diff", Panel: yield* defaultDiff(draft, chosen) });
+  yield* reloadDiff(draft);
 });
 
 function* diffDefaultScope(draft: IThreadSession): SelectorGenerator<IDiffDefaultScope> {
@@ -2212,21 +2204,33 @@ function* diffDefaultScope(draft: IThreadSession): SelectorGenerator<IDiffDefaul
 
 // Follows `diffSelection` in apps/web/src/components/DiffPanel.tsx: a latest-turn default shows
 // the branch while the thread has no turn.
-function* showDefaultDiff(draft: IThreadSession, scope: IDiffDefaultScope): ActionGenerator {
-  if (scope !== "latest-turn") return yield* showDiff(draft, scope, null, null, false);
+function* defaultDiff(
+  draft: IThreadSession,
+  scope: IDiffDefaultScope,
+): ActionGenerator<IDiffPanel> {
+  if (scope !== "latest-turn") return yield* newDiff(draft, scope, null, null, false);
   const latest = yield* select(latestThreadDiffTurn, draft);
-  yield* showDiff(draft, latest === null ? "branch" : "turn", null, null, true);
+  return yield* newDiff(draft, latest === null ? "branch" : "turn", null, null, true);
 }
 
-function* showDiff(
+/** Doesn't bring the diff forward, since this can run while the launcher covers it. */
+function* replaceDiff(draft: IThreadSession, scope: IDiffDefaultScope): ActionGenerator {
+  const panel = yield* defaultDiff(draft, scope);
+  const surface = draft.Panels.Right.Surfaces.find((held) => held.Kind === "diff");
+  if (surface === undefined) return;
+  surface.Panel = panel;
+  yield* reloadDiff(draft);
+}
+
+function* newDiff(
   draft: IThreadSession,
   chosen: IDiffScope,
   turnCount: number | null,
   file: string | null,
   followsLatest: boolean,
   threadId: string = draft.ThreadId,
-): ActionGenerator {
-  const held = draft.Panels.Diff;
+): ActionGenerator<IDiffPanel> {
+  const held = diffOf(draft.Panels.Right);
   const settings = yield* select(diffSettings, draft);
   const toTurnCount =
     chosen === "turn" ? (turnCount ?? (yield* select(latestThreadDiffTurn, draft))) : null;
@@ -2234,7 +2238,7 @@ function* showDiff(
     chosen === "turn"
       ? null
       : pickGitRepository(yield* select(diffGitRepositories, draft), held?.GitRepository);
-  draft.Panels.Diff = yield* entity<IDiffPanel>({
+  return yield* entity<IDiffPanel>({
     ThreadId: threadId,
     Scope: chosen,
     TurnCount: toTurnCount,
@@ -2247,11 +2251,10 @@ function* showDiff(
     Text: chosen === "turn" && toTurnCount === null ? "" : null,
     Repositories: [],
   });
-  yield* reloadDiff(draft);
 }
 
 function* reloadDiff(draft: IThreadSession): ActionGenerator {
-  const panel = draft.Panels.Diff;
+  const panel = diffOf(draft.Panels.Right);
   if (panel === null) return;
   if (panel.Scope === "turn") {
     if (panel.TurnCount === null) return;
@@ -2282,7 +2285,7 @@ export const selectDiffGitRepository = action(function* selectDiffGitRepository(
   draft: IThreadSession,
   repositoryPath: string | null,
 ): ActionGenerator {
-  const panel = draft.Panels.Diff;
+  const panel = diffOf(draft.Panels.Right);
   if (panel === null || panel.GitRepository === repositoryPath) return;
   panel.GitRepository = repositoryPath;
   panel.Collapsed = {};
@@ -2303,17 +2306,17 @@ function clearDiff(panel: IDiffPanel): void {
 export const followWorkspace = action(function* followWorkspace(
   draft: IThreadSession,
 ): ActionGenerator {
-  const file = draft.Panels.File;
+  const file = fileOf(draft.Panels.Right);
   if (file?.Source.Kind === "workspace") {
     file.Revision += 1;
     // Stock rereads media through its revisioned URL, never as text.
     if (!isWorkspaceMediaPath(file.Source.Path)) yield* handOff(loadFile(file));
   }
-  const panel = draft.Panels.Diff;
+  const panel = diffOf(draft.Panels.Right);
   if (panel === null) return;
   if (panel.Scope !== "turn") {
     if (panel.Latest && (yield* select(latestThreadDiffTurn, draft)) !== null)
-      yield* showDefaultDiff(draft, "latest-turn");
+      yield* replaceDiff(draft, "latest-turn");
     else yield* reloadDiff(draft);
     return;
   }
@@ -2342,7 +2345,7 @@ function* reconcileTurn(draft: IThreadSession, panel: IDiffPanel): ActionGenerat
   if (turns.some((turn) => turn.TurnCount === panel.TurnCount)) return;
   const latest = turns[0]?.TurnCount;
   if (latest === undefined) {
-    yield* showDefaultDiff(draft, yield* select(diffDefaultScope, draft));
+    yield* replaceDiff(draft, yield* select(diffDefaultScope, draft));
     return;
   }
   panel.TurnCount = latest;
@@ -2351,7 +2354,6 @@ function* reconcileTurn(draft: IThreadSession, panel: IDiffPanel): ActionGenerat
   yield* reloadDiff(draft);
 }
 
-/** Stock's Refresh diff button, offered on the branch and working tree scopes. */
 export const refreshDiff = action(function* refreshDiff(draft: IThreadSession): ActionGenerator {
   yield* reloadDiff(draft);
 });
@@ -2360,15 +2362,16 @@ export const selectDiffRepository = action(function* selectDiffRepository(
   draft: IThreadSession,
   key: string | null,
 ): ActionGenerator {
-  if (draft.Panels.Diff === null) return;
-  draft.Panels.Diff.Repository = key;
-  draft.Panels.Diff.File = null;
+  const panel = diffOf(draft.Panels.Right);
+  if (panel === null) return;
+  panel.Repository = key;
+  panel.File = null;
 });
 
 export const toggleDiffWhitespace = action(function* toggleDiffWhitespace(
   draft: IThreadSession,
 ): ActionGenerator {
-  const panel = draft.Panels.Diff;
+  const panel = diffOf(draft.Panels.Right);
   if (panel === null) return;
   panel.IgnoreWhitespace = !panel.IgnoreWhitespace;
   if (panel.Scope !== "turn" || panel.TurnCount !== null) clearDiff(panel);
@@ -2380,17 +2383,12 @@ export const setDiffFilesCollapsed = action(function* setDiffFilesCollapsed(
   keys: string[],
   collapsed: boolean,
 ): ActionGenerator {
-  const panel = draft.Panels.Diff;
+  const panel = diffOf(draft.Panels.Right);
   if (panel === null) return;
   for (const key of keys) panel.Collapsed[key] = collapsed;
 });
 
-export const closeDiff = action(function* closeDiff(draft: IThreadSession): ActionGenerator {
-  draft.Panels.Diff = null;
-});
-
-// Follows openFile and openAttachment in apps/web/src/rightPanelStore.ts, in a panel that shows
-// one surface at a time.
+// Follows openFile and openAttachment in apps/web/src/rightPanelStore.ts.
 /** Opens a workspace file, or an absolute host path, in the Files preview at `line`. */
 export const openFile = action(function* openFile(
   draft: IThreadSession,
@@ -2402,41 +2400,38 @@ export const openFile = action(function* openFile(
   const path = previewPath(panelFilePath(requestedPath), cwd);
   if (path === null) return;
   const revealLine = line !== null && Number.isInteger(line) && line > 0 ? line : null;
-  const held = draft.Panels.File;
+  const held = fileOf(draft.Panels.Right);
   if (held?.Source.Kind === "workspace" && held.Source.Path === path && held.Source.Cwd === cwd) {
     held.RevealLine = revealLine;
     held.RevealId += 1;
-    yield* showFile(draft, held);
+    bringForward(draft.Panels.Right, surfaceId({ Kind: "file", Panel: held }));
     return;
   }
-  yield* showFile(
-    draft,
-    yield* newFilePanel(draft, { Kind: "workspace", Path: path, Cwd: cwd }, revealLine),
-  );
+  yield* showFile(draft, { Kind: "workspace", Path: path, Cwd: cwd }, revealLine);
 });
 
 export const openAttachment = action(function* openAttachment(
   draft: IThreadSession,
   source: IFileSource,
 ): ActionGenerator {
-  const held = draft.Panels.File;
+  const held = fileOf(draft.Panels.Right);
   if (
     held?.Source.Kind === "attachment" &&
     source.Kind === "attachment" &&
     held.Source.Id === source.Id
   ) {
-    yield* showFile(draft, held);
+    bringForward(draft.Panels.Right, surfaceId({ Kind: "file", Panel: held }));
     return;
   }
-  yield* showFile(draft, yield* newFilePanel(draft, source, null));
+  yield* showFile(draft, source, null);
 });
 
-function* newFilePanel(
+function* showFile(
   draft: IThreadSession,
   source: IFileSource,
   revealLine: number | null,
-): ActionGenerator<IFilePanel> {
-  return yield* entity<IFilePanel>({
+): ActionGenerator {
+  const panel = yield* entity<IFilePanel>({
     EnvironmentId: draft.EnvironmentId,
     ThreadId: draft.ThreadId,
     Source: source,
@@ -2445,19 +2440,12 @@ function* newFilePanel(
     Read: null,
     Revision: 0,
   });
+  openSurface(draft.Panels.Right, { Kind: "file", Panel: panel });
+  yield* handOff(loadFile(panel));
 }
 
-function* showFile(draft: IThreadSession, panel: IFilePanel): ActionGenerator {
-  draft.Panels.Launcher.Open = false;
-  draft.Panels.Diff = null;
-  if (draft.Panels.File === panel) return;
-  draft.Panels.File = panel;
-  yield* handOff(loadFile(draft.Panels.File));
-}
-
-/** Stock's Try again on a preview whose read failed. */
 export const reloadFile = action(function* reloadFile(draft: IThreadSession): ActionGenerator {
-  const panel = draft.Panels.File;
+  const panel = fileOf(draft.Panels.Right);
   if (panel === null) return;
   panel.Read = null;
   yield* handOff(loadFile(panel));
@@ -2469,13 +2457,9 @@ export const settleFileReveal = action(function* settleFileReveal(
   draft: IThreadSession,
   revealId: number,
 ): ActionGenerator {
-  const file = draft.Panels.File;
+  const file = fileOf(draft.Panels.Right);
   if (file === null || file.RevealLine === null || file.RevealId !== revealId) return;
   file.RevealLine = null;
-});
-
-export const closeFile = action(function* closeFile(draft: IThreadSession): ActionGenerator {
-  draft.Panels.File = null;
 });
 
 export function* detailsOpen(draft: IThreadSession): SelectorGenerator<boolean> {
@@ -2543,22 +2527,20 @@ export const followCheckout = action(function* followCheckout(
   yield* publishToNearest(draft, "Git/StatusFollowed");
 });
 
-/** Takes a side thread out of the panel, and says whether it was the open one rather than covered. */
-export function removeSide(draft: IThreadSession, threadId: string): boolean {
-  const panels = draft.Panels;
-  panels.CoveredSides = panels.CoveredSides.filter((id) => id !== threadId);
-  if (panels.Side?.ThreadId !== threadId) return false;
-  const next = panels.CoveredSides.pop();
-  panels.Side = next === undefined ? null : { ThreadId: next };
-  return true;
-}
-
-/** Only for the person's own close: the environment then deletes a side chat that holds nothing. */
-export const closeSide = action(function* closeSide(draft: IThreadSession): ActionGenerator {
-  const held = draft.Panels.Side?.ThreadId;
-  if (held === undefined) return;
-  removeSide(draft, held);
-  yield* publishToNearest(draft, "Side/Closed", { ThreadId: held });
+/**
+ * Only for the person's own close: the environment then deletes a side chat that holds nothing.
+ * Whatever else takes a surface out calls `removeSurface`.
+ */
+export const closeSurface = action(function* closeSurface(
+  draft: IThreadSession,
+  id: string,
+): ActionGenerator {
+  const { Right } = draft.Panels;
+  const closed = Right.Surfaces.find((held) => surfaceId(held) === id);
+  if (closed === undefined) return;
+  const threadId = closed.Kind === "thread" ? closed.ThreadId : null;
+  removeSurface(Right, id);
+  if (threadId !== null) yield* publishToNearest(draft, "Side/Closed", { ThreadId: threadId });
 });
 
 /** Whether closing the thread's view would lose something the person hasn't sent. */
@@ -2571,38 +2553,29 @@ export function* holdsUnsent(draft: IThreadSession): SelectorGenerator<boolean> 
   );
 }
 
-/**
- * The header's right-panel toggle: closes the surface on top, which shows the side thread it
- * covered, or shows the launcher.
- */
 export const toggleRightPanel = action(function* toggleRightPanel(
   draft: IThreadSession,
 ): ActionGenerator {
-  if (draft.Panels.Diff !== null || draft.Panels.File !== null || draft.Panels.Side !== null) {
-    yield* closeRightPanel(draft);
-    return;
-  }
-  draft.Panels.Launcher.Open = !draft.Panels.Launcher.Open;
+  if (draft.Panels.Right.Open) yield* closeRightPanel(draft);
+  else bringForward(draft.Panels.Right, null);
 });
 
-/** The diff header's "+", which shows the launcher over the diff, as stock's new tab does. */
 export const openLauncher = action(function* openLauncher(draft: IThreadSession): ActionGenerator {
-  draft.Panels.Launcher.Open = true;
+  bringForward(draft.Panels.Right, null);
 });
 
 export const closeLauncher = action(function* closeLauncher(
   draft: IThreadSession,
 ): ActionGenerator {
-  draft.Panels.Launcher.Open = false;
+  hideLauncher(draft.Panels.Right);
 });
 
 export const closeRightPanel = action(function* closeRightPanel(
   draft: IThreadSession,
 ): ActionGenerator {
-  if (draft.Panels.Launcher.Open) draft.Panels.Launcher.Open = false;
-  else if (draft.Panels.Diff !== null) yield* closeDiff(draft);
-  else if (draft.Panels.File !== null) yield* closeFile(draft);
-  else yield* closeSide(draft);
+  const { Right } = draft.Panels;
+  if (launcherShown(Right)) hideLauncher(Right);
+  else if (Right.FrontId !== null) yield* closeSurface(draft, Right.FrontId);
 });
 
 export const runScript = action(function* runScript(
@@ -2655,7 +2628,7 @@ export const saveScripts = action(
 );
 
 export function* diffLoading(draft: IThreadSession): SelectorGenerator<boolean> {
-  const panel = draft.Panels.Diff;
+  const panel = diffOf(draft.Panels.Right);
   return panel !== null && panel.Text === null && (yield* inFlight(loadDiff, panel));
 }
 

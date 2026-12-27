@@ -13,7 +13,7 @@ import {
 } from "./icons";
 import { arrowStep, stepHighlight } from "./listNavigation";
 import { useNavigation } from "./navigation";
-import { PanelHeader } from "./RightPanel";
+import { PanelHeader } from "./PanelHeader";
 import { type ISurfaceAction, type ISurfaceKind, shortcutAction } from "./surfaces";
 import { Kbd } from "./ui/Kbd";
 

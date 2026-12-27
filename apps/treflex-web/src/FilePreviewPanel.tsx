@@ -69,7 +69,8 @@ import {
   retryMediaUrl,
 } from "./markdownImage";
 import OpenThread from "./OpenThread";
-import { PanelHeader } from "./RightPanel";
+import { PanelHeader } from "./PanelHeader";
+import { surfaceId } from "./RightPanel";
 import ThreadSession from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { Presence } from "./ui/Presence";
@@ -80,7 +81,7 @@ import { Spinner } from "./ui/Spinner";
 import { toastManager } from "./ui/toastStore";
 import { Toggle } from "./ui/Toggle";
 import {
-  closeFile,
+  closeSurface,
   openLauncher,
   projectName as projectNameSelector,
   reloadFile,
@@ -1035,7 +1036,12 @@ export function FilePreviewPanel(props: { panel: IFilePanel }) {
   };
   return (
     <>
-      <PanelHeader closeLabel="Close file" onClose={() => dispatch(closeFile, session)}>
+      <PanelHeader
+        closeLabel="Close file"
+        onClose={() =>
+          dispatch(closeSurface, session, surfaceId({ Kind: "file", Panel: props.panel }))
+        }
+      >
         <span class="inline-flex h-6 min-w-0 items-center gap-1 rounded-lg bg-accent px-2 text-[12px] font-medium">
           <FileIcon path={name()} class="size-3.5 shrink-0" />
           <span class="truncate">{name()}</span>

@@ -32,7 +32,8 @@ import {
   TextWrap,
 } from "./icons";
 import OpenThread, { diffTurns } from "./OpenThread";
-import { PanelHeader } from "./RightPanel";
+import { PanelHeader } from "./PanelHeader";
+import { DIFF_SURFACE } from "./RightPanel";
 import ThreadSession from "./ThreadSession";
 import { shortTimestamp } from "./timestamps";
 import { Button } from "./ui/Button";
@@ -53,7 +54,7 @@ import { Toggle } from "./ui/Toggle";
 import { Toggle as GroupToggle, ToggleGroup } from "./ui/ToggleGroup";
 import {
   chooseDiffScope,
-  closeDiff,
+  closeSurface,
   diffGitRepositories,
   diffRepositoryRoot,
   diffSettings,
@@ -343,7 +344,10 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
 
   return (
     <>
-      <PanelHeader closeLabel="Close diff" onClose={() => dispatch(closeDiff, session)}>
+      <PanelHeader
+        closeLabel="Close diff"
+        onClose={() => dispatch(closeSurface, session, DIFF_SURFACE)}
+      >
         <span class="inline-flex h-6 items-center gap-1 rounded-lg bg-accent px-2 text-[12px] font-medium [&_svg]:size-3.5">
           <FileDiff />
           Diff

@@ -5,9 +5,10 @@ import { describe, expect, it } from "vite-plus/test";
 import { openMode } from "./Environment";
 import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireShellItem, IWireThreadItem } from "./Infrastructure/wire";
+import { diffOf, fileOf } from "./RightPanel";
 import {
-  closeFile,
   closeRightPanel,
+  closeSurface,
   openAttachment,
   openDiff,
   openFile,
@@ -73,25 +74,25 @@ describe("the files preview", () => {
     const panels = () => server.session().Panels;
     await server.runtime.dispatch(openFile, server.sessionId(), "src/a.ts", 12);
     await settled();
-    expect(panels().File).toMatchObject({
+    expect(fileOf(panels().Right)).toMatchObject({
       Source: { Kind: "workspace", Path: "src/a.ts", Cwd: "/repo" },
       RevealLine: 12,
       RevealId: 1,
       Read: text("read 1"),
     });
-    const held = panels().File!.$Id;
+    const held = fileOf(panels().Right)!.$Id;
     await server.runtime.dispatch(openFile, server.sessionId(), "src/a.ts/", 30);
     await server.runtime.dispatch(openFile, server.sessionId(), ".", null);
     await settled();
-    expect(panels().File).toMatchObject({ $Id: held, RevealLine: 30, RevealId: 2 });
+    expect(fileOf(panels().Right)).toMatchObject({ $Id: held, RevealLine: 30, RevealId: 2 });
     expect(asked).toEqual(["/repo src/a.ts"]);
 
     await server.runtime.dispatch(openDiff, server.sessionId(), "branch", null);
-    expect(panels().File).toBeNull();
+    expect(fileOf(panels().Right)).toBeNull();
     await server.runtime.dispatch(openFile, server.sessionId(), "/elsewhere/b.ts", null);
     await settled();
-    expect(panels().Diff).toBeNull();
-    expect(panels().File).toMatchObject({ RevealLine: null, Read: text("read 2") });
+    expect(diffOf(panels().Right)).toBeNull();
+    expect(fileOf(panels().Right)).toMatchObject({ RevealLine: null, Read: text("read 2") });
 
     await server.sendThread({
       kind: "event",
@@ -112,9 +113,9 @@ describe("the files preview", () => {
     } as IWireThreadItem);
     await settled();
     expect(asked).toEqual(["/repo src/a.ts", "/repo /elsewhere/b.ts", "/repo /elsewhere/b.ts"]);
-    expect(panels().File?.Read).toEqual(text("read 3"));
+    expect(fileOf(panels().Right)?.Read).toEqual(text("read 3"));
     await server.runtime.dispatch(closeRightPanel, server.sessionId());
-    expect(panels().File).toBeNull();
+    expect(fileOf(panels().Right)).toBeNull();
   });
 
   it("lets a second link and Try again in while a read is out, and rereads only text files when the workspace changes", async () => {
@@ -145,7 +146,7 @@ describe("the files preview", () => {
         1,
       ),
     );
-    const file = () => server.session().Panels.File;
+    const file = () => fileOf(server.session().Panels.Right);
     await server.runtime.dispatch(openFile, server.sessionId(), "src/a.ts", 3);
     await server.runtime.dispatch(openFile, server.sessionId(), "src/a.ts", 9);
     expect(file()).toMatchObject({ RevealLine: 9, RevealId: 2, Read: null });
@@ -191,7 +192,7 @@ describe("the files preview", () => {
   it("drops a link's line once rendering is chosen over it, so a remount stays rendered", async () => {
     const server = await withRepo({ readProjectFile: () => text("# Notes") });
     await server.sendThread(snapshotOf(emptyProjection(), 1));
-    const file = () => server.session().Panels.File;
+    const file = () => fileOf(server.session().Panels.Right);
     await server.runtime.dispatch(openFile, server.sessionId(), "notes.md", 4);
     await server.runtime.dispatch(openFile, server.sessionId(), "notes.md", 6);
     await settled();
@@ -220,7 +221,7 @@ describe("the files preview", () => {
       },
     });
     await server.sendThread(snapshotOf(emptyProjection(), 1));
-    const file = () => server.session().Panels.File;
+    const file = () => fileOf(server.session().Panels.Right);
     await server.runtime.dispatch(openFile, server.sessionId(), "logo.bin", null);
     await settled();
     expect(asked).toEqual([
@@ -251,11 +252,11 @@ describe("the files preview", () => {
     let reply: () => unknown = () => refusal;
     const server = await withRepo({ readProjectFile: () => reply() });
     await server.sendThread(snapshotOf(emptyProjection(), 1));
-    const file = () => server.session().Panels.File;
+    const file = () => fileOf(server.session().Panels.Right);
     await server.runtime.dispatch(openFile, server.sessionId(), "logs", null);
     await settled();
     expect(file()?.Read).toEqual(refusal);
-    await server.runtime.dispatch(closeFile, server.sessionId());
+    await server.runtime.dispatch(closeSurface, server.sessionId(), "file:logs");
 
     reply = () => {
       throw serverFailure("socket closed");
@@ -283,7 +284,7 @@ describe("the files preview", () => {
       },
     });
     await server.sendThread(snapshotOf(emptyProjection(), 1));
-    const file = () => server.session().Panels.File;
+    const file = () => fileOf(server.session().Panels.Right);
     const attachment = (Id: string, Name: string, MimeType: string) =>
       ({ Kind: "attachment", Id, Name, MimeType, SizeBytes: 2_000_000 }) as const;
     await server.runtime.dispatch(

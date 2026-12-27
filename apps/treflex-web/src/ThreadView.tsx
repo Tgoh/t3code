@@ -45,7 +45,8 @@ import OpenThread, {
   type IOpenThread,
 } from "./OpenThread";
 import { PendingApproval, PendingQuestion, UnansweredRequest } from "./RequestViews";
-import { PanelHeader } from "./RightPanel";
+import { PanelHeader } from "./PanelHeader";
+import { frontSurface, type ISurface, launcherShown, threadSurfaceId } from "./RightPanel";
 import { runStatus } from "./Shell";
 import { SidebarToggle } from "./Sidebar";
 import { SurfaceLauncher } from "./SurfaceLauncher";
@@ -60,6 +61,7 @@ import ThreadSession, {
   closeDetailsPopover,
   closeLauncher,
   closeRightPanel,
+  closeSurface,
   dismissThreadError,
   effectiveModel,
   effectiveModelDriver,
@@ -93,13 +95,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/Empty";
 import { BREADCRUMB, CRUMB_MUTED, CRUMB_SEPARATOR, CRUMB_TITLE, PageHeader } from "./ui/PageHeader";
 import { SheetBackdrop, sheetPopupVariants } from "./ui/Sheet";
 import { createMediaQuery, enterPanel, PANEL_SHEET_QUERY } from "./viewport";
-import {
-  closeSideThread,
-  newThread,
-  openSideThread,
-  selectThread,
-  startSideChat,
-} from "./Environment";
+import { newThread, openSideThread, selectThread, startSideChat } from "./Environment";
 import { toggleViewportDebug } from "./Preferences";
 
 const DiffPanel = lazy(() => import("./DiffPanel"));
@@ -987,7 +983,7 @@ const ThreadConversation = (
   );
 };
 
-const SidePaneBodyBody = () => {
+const SidePaneBodyBody = (props: { onClose: () => void }) => {
   const thread = useProvider(OpenThread);
   const threadState = useEntity(thread);
   const session = useProvider(ThreadSession);
@@ -999,10 +995,7 @@ const SidePaneBodyBody = () => {
     sideThreadKindOf(threadState().Thread) === "side-chat" ? "side chat" : "thread";
   return (
     <FileDropSection>
-      <PanelHeader
-        closeLabel={`Close ${kindLabel()}`}
-        onClose={() => void dispatch(closeSideThread, environment)}
-      >
+      <PanelHeader closeLabel={`Close ${kindLabel()}`} onClose={props.onClose}>
         <h2 class={`${CRUMB_TITLE} min-w-0 pl-1`} data-tip={title()}>
           {title()}
         </h2>
@@ -1020,30 +1013,30 @@ const SidePaneBodyBody = () => {
     </FileDropSection>
   );
 };
-const SidePaneBody = (props: { state: IThreadSession }) => {
+const SidePaneBody = (props: { state: IThreadSession; onClose: () => void }) => {
   return (
     <ThreadSession value={props.state}>
-      <SidePaneBodyBody />
+      <SidePaneBodyBody onClose={props.onClose} />
     </ThreadSession>
   );
 };
 
-const SidePaneBody2 = () => {
+const SidePaneBody2 = (props: { onClose: () => void }) => {
   const thread = useProvider(OpenThread);
   const threadState = useEntity(thread);
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
   return (
     <Show when={environmentState().Local.ThreadSessions[threadState().ThreadId]} keyed>
-      {(session) => <SidePaneBody state={session} />}
+      {(session) => <SidePaneBody state={session} onClose={props.onClose} />}
     </Show>
   );
 };
 // Follows SideThreadPane in apps/web/src/components/chat/SideThreadPane.tsx.
-const SidePane = (props: { state: IOpenThread }) => {
+const SidePane = (props: { state: IOpenThread; onClose: () => void }) => {
   return (
     <OpenThread value={props.state}>
-      <SidePaneBody2 />
+      <SidePaneBody2 onClose={props.onClose} />
     </OpenThread>
   );
 };
@@ -1064,14 +1057,15 @@ const ThreadBodyBody = () => {
   const onTerminal = (action: typeof openTerminal) =>
     void dispatch(action, sessionState().Terminal.$Id);
   const terminalOpen = () => sessionState().Terminal.Open;
-  const diffOpen = () => sessionState().Panels.Diff !== null;
-  const fileOpen = () => sessionState().Panels.File !== null;
+  const front = <K extends ISurface["Kind"]>(kind: K) => {
+    const surface = frontSurface(sessionState().Panels.Right);
+    return surface?.Kind === kind ? (surface as Extract<ISurface, { Kind: K }>) : null;
+  };
   const side = () => {
-    const held = sessionState().Panels.Side;
+    const held = front("thread");
     return held === null ? null : (environmentState().Replica.OpenThreads[held.ThreadId] ?? null);
   };
-  const launcherOpen = () => sessionState().Panels.Launcher.Open;
-  const rightPanelOpen = () => diffOpen() || fileOpen() || side() !== null || launcherOpen();
+  const rightPanelOpen = () => sessionPanels().RightPanelOpen;
   const panelSheet = createMediaQuery(PANEL_SHEET_QUERY);
   const [panelMotion, setPanelMotion] = createSignal(false);
   // Late, so panels already open on a thread switch don't slide in again.
@@ -1237,27 +1231,31 @@ const ThreadBodyBody = () => {
         <aside
           ref={enterPanel}
           class={panelSheet() ? RIGHT_PANEL_SHEET : RIGHT_PANEL_COLUMN}
-          data-side-pane={
-            side() !== null && !diffOpen() && !fileOpen() && !launcherOpen() ? "" : undefined
-          }
+          data-side-pane={side() === null ? undefined : ""}
         >
-          <Switch
-            fallback={
+          <Switch>
+            <Match when={launcherShown(sessionState().Panels.Right)}>
               <SurfaceLauncher
                 actions={launcher()}
                 onRun={openSurface}
                 onClose={() => dispatch(closeLauncher, session)}
               />
-            }
-          >
-            <Match when={!launcherOpen() && sessionState().Panels.Diff} keyed>
+            </Match>
+            <Match when={front("diff")?.Panel} keyed>
               {(panel) => <DiffPanel panel={panel} />}
             </Match>
-            <Match when={!launcherOpen() && sessionState().Panels.File} keyed>
+            <Match when={front("file")?.Panel} keyed>
               {(panel) => <FilePreviewPanel panel={panel} />}
             </Match>
-            <Match when={!launcherOpen() && side()} keyed>
-              {(held) => <SidePane state={held} />}
+            <Match when={side()} keyed>
+              {(held) => (
+                <SidePane
+                  state={held}
+                  onClose={() =>
+                    void dispatch(closeSurface, session, threadSurfaceId(held.ThreadId))
+                  }
+                />
+              )}
             </Match>
           </Switch>
         </aside>

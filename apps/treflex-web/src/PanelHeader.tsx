@@ -3,7 +3,6 @@ import type { JSX } from "@solidjs/web";
 import { X } from "./icons";
 import { Button } from "./ui/Button";
 
-/** The right panel's top bar, level with the thread header, with whatever it shows and a close button. */
 export function PanelHeader(props: {
   children?: JSX.Element;
   closeLabel: string;
