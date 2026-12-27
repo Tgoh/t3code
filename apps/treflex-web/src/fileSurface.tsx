@@ -4,8 +4,9 @@ import { createEffect, createSignal, Show, untrack } from "solid-js";
 import { useEntity, useProvider, useResource, useSelect } from "treflex-solid";
 
 import Environment from "./Environment";
-import FileCodeView from "./FileCodeView";
+import FileCodeView, { type IFileNotes } from "./FileCodeView";
 import { isSelectAllKey, revisionedUrl } from "./filePreview";
+import type { ILineRange } from "./fileSelection";
 import { useMediaUrl } from "./Markdown";
 import { colorScheme } from "./Preferences";
 import { rowConnection } from "./Shell";
@@ -78,6 +79,8 @@ export function SurfaceFailure(props: {
   );
 }
 
+export type IQuoteLines = (lines: ILineRange, contents: string) => void;
+
 export function SourceView(props: {
   name: string;
   text: string;
@@ -88,6 +91,9 @@ export function SourceView(props: {
   onRevealed: (id: number) => void;
   positionKey: string | null;
   onEdit?: ((text: string, base: string) => Promise<void>) | undefined;
+  notes?: IFileNotes | undefined;
+  /** Puts lines of `contents` in the message. */
+  onQuote?: IQuoteLines | undefined;
   /** For a file past the first megabyte; see `FileCodeView`. */
   large?: { Complete: boolean; Highlight: boolean } | undefined;
   /** Told the drawn text's element each time it's drawn. */
@@ -107,6 +113,8 @@ export function SourceView(props: {
       revealedId={props.revealedId}
       onRevealed={props.onRevealed}
       onEdit={props.onEdit}
+      notes={props.notes}
+      onQuote={props.onQuote}
       large={props.large}
       onRendered={props.onRendered}
     />

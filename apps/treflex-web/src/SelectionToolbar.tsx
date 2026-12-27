@@ -36,6 +36,10 @@ export function visiblePlacement(
   };
 }
 
+/** Whether an event is in the toolbar, which is drawn outside the view its selection is in. */
+export const inSelectionToolbar = (event: Event): boolean =>
+  event.target instanceof Element && event.target.closest("[data-selection-toolbar]") !== null;
+
 /** Quote and Comment, floating beside what's selected in `container`. */
 export function SelectionToolbar<T>(props: {
   container: HTMLElement | null | undefined;
@@ -138,6 +142,7 @@ export function SelectionToolbar<T>(props: {
         <div
           ref={setToolbar}
           role="toolbar"
+          data-selection-toolbar
           aria-label="Selection actions"
           class="fixed z-50 flex flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
           // Keeps the selection, which a press elsewhere drops.

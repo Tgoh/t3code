@@ -35,6 +35,14 @@ vi.mock("@pierre/diffs", () => ({
     }
   },
 }));
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+);
 vi.mock("./codeHighlighter", () => ({ THEME_NAMES: { light: "light", dark: "dark" } }));
 vi.mock("./diffWorkers", () => ({
   acquireDiffWorkers: () => ({ pool: {}, release: () => undefined }),

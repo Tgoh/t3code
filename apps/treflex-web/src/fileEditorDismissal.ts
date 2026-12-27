@@ -17,8 +17,16 @@ function clearNativeSelection(root: HTMLElement): void {
   if (node && (root.contains(node) || shadowRoot?.contains(node))) selection.removeAllRanges();
 }
 
-/** Escape, and a press outside the editor in `root`, take its caret and selection away. */
-export function installFileEditorDismissal(root: HTMLElement, clearSelections: () => void) {
+/**
+ * Escape, and a press outside the editor in `root`, take its caret and selection away. Returns that
+ * as a function too, and what stops it listening.
+ */
+export function installFileEditorDismissal(
+  root: HTMLElement,
+  clearSelections: () => void,
+  /** True for an event to leave alone. */
+  ignores: (event: Event) => boolean,
+) {
   const dismiss = () => {
     clearSelections();
     const focused = shadowRootOf(root)?.activeElement;
@@ -27,10 +35,10 @@ export function installFileEditorDismissal(root: HTMLElement, clearSelections: (
     clearNativeSelection(root);
   };
   const onPointerDown = (event: PointerEvent) => {
-    if (!event.composedPath().includes(root)) dismiss();
+    if (!event.composedPath().includes(root) && !ignores(event)) dismiss();
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Escape") return;
+    if (event.key !== "Escape" || ignores(event)) return;
     if (!shadowRootOf(root)?.activeElement?.hasAttribute("data-content")) return;
     event.stopImmediatePropagation();
     if (event.isComposing || event.keyCode === 229) return;
@@ -40,8 +48,9 @@ export function installFileEditorDismissal(root: HTMLElement, clearSelections: (
   const doc = root.ownerDocument;
   doc.addEventListener("pointerdown", onPointerDown, true);
   doc.addEventListener("keydown", onKeyDown, true);
-  return () => {
+  const stop = () => {
     doc.removeEventListener("pointerdown", onPointerDown, true);
     doc.removeEventListener("keydown", onKeyDown, true);
   };
+  return { dismiss, stop };
 }
