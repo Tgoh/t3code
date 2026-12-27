@@ -1,6 +1,11 @@
+import { fireResource, settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { IWireThreadShell } from "./Infrastructure/wire";
+import { selectThread } from "./Environment";
+import type { IWireShellItem, IWireThreadShell } from "./Infrastructure/wire";
+import { toggleProjectScope } from "./Preferences";
+import { chooseNotificationMode, writeSetting } from "./Settings";
+import { connect, ENV } from "./testing/server";
 import {
   alertMode,
   emptyNotifyGate,
@@ -202,5 +207,169 @@ describe("what a notification says", () => {
   it("tags a thread with a short hash Windows keeps", () => {
     expect(threadNotificationTag("env-1", "t-1")).toMatch(/^[0-9a-f]{16}$/);
     expect(threadNotificationTag("env-1", "t-1")).not.toBe(threadNotificationTag("env-1", "t-2"));
+  });
+});
+
+describe("thread notifications", () => {
+  const at = "2026-01-01T00:00:00.000Z";
+  const shellRow = (status: string, extra: object = {}) => ({
+    id: "t-1",
+    projectId: "p-1",
+    updatedAt: at,
+    createdAt: at,
+    title: "Fix the build",
+    status,
+    latestRunId: "run-1",
+    activeRunId: status === "running" ? "run-1" : null,
+    latestRunCompletedAt: status === "running" ? null : "2026-01-01T00:05:00.000Z",
+    activeProviderThreadId: null,
+    pendingRuntimeRequest: null,
+    lineage: { rootThreadId: "t-1", parentThreadId: null, relationshipToParent: null },
+    ...extra,
+  });
+  const update = (sequence: number, thread: object) =>
+    ({ kind: "thread.updated", sequence, location: "active", thread }) as unknown as IWireShellItem;
+
+  it("announce a finished run from the shell's status events, skip what a reconnect replays, and open the thread on a click", async () => {
+    const server = await connect({
+      commands: {
+        storeClientSettings: () => undefined,
+        chooseNotificationMode: () => "granted",
+      },
+    });
+    expect(server.device.NotifyModes).toEqual(["off"]);
+    await server.sendShell(update(1, shellRow("running")));
+    await server.sendShell({ kind: "synchronized" } as unknown as IWireShellItem);
+    await server.sendShell(update(2, shellRow("completed")));
+    expect(server.device.Notified).toEqual([]);
+    await server.sendShell(update(3, shellRow("running", { latestRunId: "run-2" })));
+
+    expect(
+      await server.runtime.dispatch(chooseNotificationMode, server.envId(), "notifications"),
+    ).toBeNull();
+    expect(server.environment().Local.ClientSettings?.notificationMode).toBe("notifications");
+    expect(server.device.NotifyModes).toEqual(["off", "notifications"]);
+    await server.sendShell(
+      update(4, shellRow("completed", { latestRunCompletedAt: "2026-01-01T00:09:00.000Z" })),
+    );
+    expect(server.device.Notified).toEqual([
+      {
+        ThreadId: "t-1",
+        Kind: "completion",
+        Status: "completion",
+        Title: "Thread completed",
+        Body: "Fix the build",
+        Tag: threadNotificationTag(ENV, "t-1"),
+        InApp: false,
+        Viewing: false,
+      },
+    ]);
+
+    await server.dropShell();
+    const done = shellRow("completed", { latestRunCompletedAt: "2026-01-01T00:09:00.000Z" });
+    await server.sendShell(
+      update(5, {
+        ...done,
+        pendingRuntimeRequest: { id: "req-1", kind: "command_approval", createdAt: at },
+      }),
+    );
+    await server.sendShell(update(6, done));
+    await server.sendShell({ kind: "synchronized" } as unknown as IWireShellItem);
+    expect(server.device.Notified).toHaveLength(1);
+
+    await fireResource(server.runtime, server.envId(), "Notify/Device", { Opened: "t-1" });
+    expect(server.environment().Local.SelectedThreadId).toBe("t-1");
+  });
+
+  it("announce with In-app notifications on alone, saying the status and whether the thread is on screen", async () => {
+    const server = await connect({ commands: { storeClientSettings: () => undefined } });
+    await server.sendShell(update(1, shellRow("running")));
+    await server.sendShell({ kind: "synchronized" } as unknown as IWireShellItem);
+    await server.runtime.dispatch(writeSetting, server.envId(), {
+      Store: "client",
+      Patch: { inAppNotificationsEnabled: true },
+    });
+    expect(server.device.InApp).toEqual([false, true]);
+    await server.sendShell(update(2, shellRow("failed")));
+    await server.runtime.dispatch(selectThread, server.envId(), "t-1");
+    await server.sendShell(update(3, shellRow("completed", { latestRunId: "run-2" })));
+    expect(
+      server.device.Notified.map((note) => [note.Title, note.Status, note.InApp, note.Viewing]),
+    ).toEqual([
+      ["Thread failed", "failed", true, false],
+      ["Thread completed", "completion", true, true],
+    ]);
+    expect(server.device.Opened).toEqual(["t-1"]);
+  });
+
+  it("close a visited thread's notifications, skip threads outside the project filter, and pass Only when needed on", async () => {
+    const server = await connect({ commands: { storeClientSettings: () => undefined } });
+    const project = (id: string) => ({ id, title: id, workspaceRoot: `/${id}` });
+    await server.sendShell({
+      kind: "snapshot",
+      snapshot: {
+        snapshotSequence: 1,
+        projects: [project("p-1"), project("p-2")],
+        threads: [shellRow("running")],
+      },
+    } as unknown as IWireShellItem);
+    await server.sendShell({ kind: "synchronized" } as unknown as IWireShellItem);
+    await server.runtime.dispatch(writeSetting, server.envId(), {
+      Store: "client",
+      Patch: { inAppNotificationsEnabled: true },
+    });
+    await server.sendShell(update(2, shellRow("running", { lastVisitedAt: at })));
+    expect(server.device.Visited).toEqual(["t-1"]);
+
+    await server.runtime.dispatch(toggleProjectScope, server.envId(), "p-2");
+    await server.sendShell(update(3, shellRow("failed", { lastVisitedAt: at })));
+    expect(server.device.Notified).toEqual([]);
+    await server.runtime.dispatch(toggleProjectScope, server.envId(), null);
+    await server.sendShell(update(4, shellRow("running", { latestRunId: "run-2" })));
+    await server.sendShell(update(5, shellRow("failed", { latestRunId: "run-2" })));
+    expect(server.device.Notified.map((note) => note.Title)).toEqual(["Thread failed"]);
+
+    await server.runtime.dispatch(writeSetting, server.envId(), {
+      Store: "client",
+      Patch: { notificationsOnlyWhenNeeded: true },
+    });
+    expect(server.device.OnlyWhenNeeded.at(-1)).toBe(true);
+  });
+
+  it("keep a mode picked while the browser is still asking about another", async () => {
+    let allow!: () => void;
+    const server = await connect({
+      commands: {
+        storeClientSettings: () => undefined,
+        chooseNotificationMode: (effect: { Mode: string }) =>
+          effect.Mode === "sound"
+            ? "granted"
+            : new Promise((resolve) => {
+                allow = () => resolve("granted");
+              }),
+      },
+    });
+    const asked = server.runtime.dispatch(chooseNotificationMode, server.envId(), "notifications");
+    await settled();
+    await server.runtime.dispatch(chooseNotificationMode, server.envId(), "sound");
+    allow();
+    await asked;
+    await settled();
+    expect(server.environment().Local.ClientSettings?.notificationMode).toBe("sound");
+    expect(server.device.NotifyModes).toEqual(["off", "sound"]);
+  });
+
+  it("keep the mode when the browser refuses to notify, and say why", async () => {
+    const server = await connect({
+      commands: {
+        storeClientSettings: () => undefined,
+        chooseNotificationMode: () => "denied",
+      },
+    });
+    expect(
+      await server.runtime.dispatch(chooseNotificationMode, server.envId(), "notifications"),
+    ).toMatch(/^Allow notifications in your browser/);
+    expect(server.environment().Local.ClientSettings?.notificationMode).toBeUndefined();
+    expect(server.device.NotifyModes).toEqual(["off"]);
   });
 });

@@ -1,6 +1,11 @@
+import { settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { IWireTurnItem } from "./Infrastructure/wire";
+import { selectThread } from "./Environment";
+import type { IForkThread, IMergeBack, IRewind } from "./Infrastructure/commandEffects";
+import type { IStoredAttachment } from "./Infrastructure/draftMemory";
+import { serverFailure } from "./Infrastructure/serverError";
+import type { IWireProjection, IWireThreadEvent, IWireTurnItem } from "./Infrastructure/wire";
 import { getDefaultOpenThread, type IOpenThread } from "./OpenThread";
 import {
   availableRevertTurnCounts,
@@ -14,7 +19,38 @@ import {
   threadStartAvailable,
   unsettledRunId,
 } from "./rewind";
-import { assistantItem, commandItem, run, THREAD_ID, thread } from "./testing/threadFixture";
+import { openView } from "./Settings";
+import {
+  chooseRewind,
+  editFromHere,
+  forkFromRun,
+  type IRewindChoice,
+  mergeBack,
+  revertTargets,
+  rewindConfirm,
+  setDraft,
+  threadWorking,
+} from "./ThreadSession";
+import {
+  configSnapshot,
+  connect,
+  copy,
+  ENV,
+  type IEffectStubs,
+  inFlightOf,
+  replayProvider,
+} from "./testing/server";
+import {
+  assistantItem,
+  commandItem,
+  emptyProjection,
+  event,
+  localRow,
+  run,
+  snapshotOf,
+  THREAD_ID,
+  thread,
+} from "./testing/threadFixture";
 
 type ICheckpoint = IOpenThread["Checkpoints"][string];
 
@@ -541,5 +577,395 @@ describe("canForkItem", () => {
     const { open, item } = forkable(undefined);
     expect(canForkItem(open, { ...item, status: "running" } as IWireTurnItem)).toBe(false);
     expect(canForkItem(open, open.TurnItems["user-1"]!)).toBe(false);
+  });
+});
+
+describe("rewinding and forking", () => {
+  const INSTANCE = "devReplay";
+  const ATTACHMENT = { type: "image", id: "a-1", name: "shot.png", mimeType: "image/png" };
+
+  const userTurn = (ordinal: number, text: string, attachments: unknown[] = []) =>
+    ({
+      ...commandItem(`user-${ordinal}`, `run-${ordinal}`, ordinal * 2),
+      type: "user_message",
+      messageId: `message-user-${ordinal}`,
+      text,
+      inputIntent: "turn_start",
+      attachments,
+    }) as unknown as IWireTurnItem;
+
+  const providerThread = (lastRunOrdinal: number) => ({
+    id: "pt-1",
+    driver: "acp",
+    providerInstanceId: INSTANCE,
+    providerSessionId: "session-1",
+    appThreadId: THREAD_ID,
+    ownerNodeId: null,
+    status: "idle",
+    firstRunOrdinal: 1,
+    lastRunOrdinal,
+    handoffIds: [],
+    forkedFrom: null,
+  });
+
+  function twoTurns(): IWireProjection {
+    const projection = emptyProjection();
+    projection.thread = {
+      ...projection.thread,
+      modelSelection: { instanceId: INSTANCE, model: "showcase" },
+      activeProviderThreadId: "pt-1",
+    } as never;
+    const items: IWireTurnItem[] = [];
+    for (const ordinal of [1, 2]) {
+      projection.runs.push({
+        ...run(`run-${ordinal}`, ordinal),
+        activeAttemptId: `at-${ordinal}`,
+      } as never);
+      projection.attempts.push({ id: `at-${ordinal}`, runId: `run-${ordinal}` } as never);
+      projection.providerTurns.push({
+        id: `turn-${ordinal}`,
+        runAttemptId: `at-${ordinal}`,
+        ordinal: 1,
+        providerThreadId: "pt-1",
+      } as never);
+      projection.checkpoints.push({
+        id: `cp-${ordinal}`,
+        scopeId: "scope-1",
+        runId: `run-${ordinal}`,
+        appRunOrdinal: ordinal,
+        ordinalWithinScope: ordinal,
+        status: "ready",
+        files: [],
+      } as never);
+      items.push(
+        userTurn(ordinal, `prompt ${ordinal}`, ordinal === 2 ? [ATTACHMENT] : []),
+        assistantItem(`assistant-${ordinal}`, `run-${ordinal}`, ordinal * 2 + 1, "done"),
+      );
+    }
+    projection.checkpoints.unshift({
+      id: "cp-start",
+      scopeId: "scope-1",
+      runId: null,
+      appRunOrdinal: null,
+      ordinalWithinScope: 0,
+      status: "ready",
+      files: [],
+    } as never);
+    projection.providerThreads.push(providerThread(2) as never);
+    projection.turnItems = items;
+    projection.visibleTurnItems = items.map((item, index) => localRow(item, index));
+    return projection;
+  }
+
+  async function rewindServer(rewind?: (effect: IRewind) => unknown, commands: IEffectStubs = {}) {
+    const rewinds: IRewind[] = [];
+    const forks: IForkThread[] = [];
+    const recalled: string[][] = [];
+    const removed: string[] = [];
+    const server = await connect({
+      commands: {
+        rewind: (effect: IRewind) => {
+          rewinds.push(effect);
+          return rewind?.(effect);
+        },
+        forkThread: (effect: IForkThread) => void forks.push(effect),
+        ...commands,
+      },
+      resources: {
+        methods: {
+          "Composer/Files": {
+            recall: (_ctx: unknown, attachments: Array<{ name: string }>) => {
+              recalled.push(attachments.map((file) => file.name));
+              return attachments.map((file, index) => ({
+                Id: `recalled-${index}`,
+                Kind: "image",
+                Name: file.name,
+                MimeType: "image/png",
+                SizeBytes: 4,
+                PastedText: false,
+              }));
+            },
+            remove: (_ctx: unknown, id: string) => void removed.push(id),
+            stored: (_ctx: unknown, ids: string[]): IStoredAttachment[] =>
+              ids.map((id) => ({
+                Id: id,
+                Kind: "image",
+                Name: id,
+                MimeType: "image/png",
+                SizeBytes: 4,
+                PastedText: false,
+                AttachmentId: `uploaded-${id}`,
+              })),
+          },
+        },
+      },
+    });
+    await server.open();
+    await server.sendThread(snapshotOf(twoTurns(), 1));
+    let sequence = 1;
+    // An effect stub can't wait for settled(), which waits for that effect.
+    const deliver = async (type: IWireThreadEvent["type"], payload: unknown, settle = true) => {
+      sequence += 1;
+      await server.sendThread({ kind: "event", sequence, event: event(type, payload) } as never);
+      if (settle) await settled();
+    };
+    const thread = () => server.thread().Thread!;
+    const confirm = () => server.runtime.select(rewindConfirm, server.session());
+    const editFrom = (itemId: string, turnCount: number) =>
+      server.runtime.dispatch(editFromHere, server.sessionId(), itemId, turnCount);
+    const choose = async (choice?: IRewindChoice) => {
+      const entry = confirm();
+      expect(entry).not.toBeNull();
+      await server.runtime.dispatch(chooseRewind, server.sessionId(), entry!.id as never, choice);
+      await settled();
+    };
+    const land = async (commandId: string, settle = true) => {
+      await deliver(
+        "thread.metadata-updated",
+        { ...thread(), rollbackRequestId: commandId },
+        settle,
+      );
+      await deliver("run.updated", run("run-2", 2, "rolled_back"), settle);
+      await deliver("provider-thread.updated", providerThread(1), settle);
+    };
+    return {
+      server,
+      rewinds,
+      forks,
+      recalled,
+      removed,
+      deliver,
+      thread,
+      confirm,
+      editFrom,
+      choose,
+      land,
+    };
+  }
+
+  it("offers each settled turn-start message the checkpoint before it", async () => {
+    const { server, deliver } = await rewindServer();
+    const targets = () => server.runtime.select(revertTargets, server.session());
+    expect(targets()).toEqual({ "user-1": 0, "user-2": 1 });
+    await deliver("run.created", { ...run("run-3", 3, "running"), completedAt: null });
+    expect(targets()).toEqual({ "user-1": 0, "user-2": 1 });
+    expect(server.runtime.select(threadWorking, server.session())).toBe(true);
+  });
+
+  it("edit from here rolls back, then returns the message and its files to the composer", async () => {
+    const rig = await rewindServer();
+    const { server } = rig;
+    await server.runtime.dispatch(setDraft, server.sessionId(), "half written");
+    const editing = rig.editFrom("user-2", 1);
+    await settled();
+    expect(rig.confirm()?.request).toEqual({ TurnCount: 1, FileRestore: null });
+    await rig.choose("keepChanges");
+    expect(rig.rewinds).toMatchObject([
+      {
+        EnvironmentId: ENV,
+        ThreadId: THREAD_ID,
+        TurnCount: 1,
+        RestoreFiles: false,
+        Checkpoint: { Id: "cp-1", ScopeId: "scope-1" },
+      },
+    ]);
+    expect(rig.recalled).toEqual([["shot.png"]]);
+    expect(inFlightOf(server.runtime, editFromHere, () => server.session())).toBe(true);
+    expect(server.session().Draft).toBe("half written");
+
+    await rig.land(rig.rewinds[0]!.CommandId);
+    expect(await editing).toBe(true);
+    expect(server.session().Draft).toBe("half written\n\nprompt 2");
+    expect(server.session().Attachments.map((file) => file.Name)).toEqual(["shot.png"]);
+    expect(server.stored.Drafts.get(THREAD_ID)?.Text).toBe("half written\n\nprompt 2");
+    expect(server.stored.Files.get(THREAD_ID)?.map((file) => file.Name)).toEqual(["recalled-0"]);
+    expect(inFlightOf(server.runtime, editFromHere, () => server.session())).toBe(false);
+    expect(server.session().RewindError).toBeUndefined();
+  });
+
+  it("a rollback the stream delivers before the command returns still lands", async () => {
+    let rig!: Awaited<ReturnType<typeof rewindServer>>;
+    rig = await rewindServer((effect) => rig.land(effect.CommandId, false));
+    const editing = rig.editFrom("user-2", 1);
+    await settled();
+    await rig.choose("keepChanges");
+    expect(await editing).toBe(true);
+    expect(rig.server.session().Draft).toBe("prompt 2");
+  });
+
+  it("a refused rollback keeps the draft and drops the recalled files", async () => {
+    const rig = await rewindServer();
+    const { server } = rig;
+    const editing = rig.editFrom("user-2", 1);
+    await settled();
+    await rig.choose("keepChanges");
+    const commandId = rig.rewinds[0]!.CommandId;
+    await rig.deliver("thread.metadata-updated", {
+      ...rig.thread(),
+      rollbackRequestId: commandId,
+      rollbackFailure: { requestId: commandId, message: "The provider refused." },
+    });
+    expect(await editing).toBe(false);
+    expect(server.session()).toMatchObject({ Draft: "", RewindError: "The provider refused." });
+    expect(server.session().Attachments).toEqual([]);
+    expect(rig.removed).toEqual(["recalled-0"]);
+  });
+
+  it("cancelling sends nothing, and a running turn or an unsupported provider refuses first", async () => {
+    const rig = await rewindServer();
+    const { server } = rig;
+    const cancelled = rig.editFrom("user-1", 0);
+    await settled();
+    await rig.choose();
+    expect(await cancelled).toBe(false);
+    expect(rig.rewinds).toEqual([]);
+
+    await rig.deliver("run.created", { ...run("run-3", 3, "running"), completedAt: null });
+    expect(await rig.editFrom("user-1", 0)).toBe(false);
+    expect(rig.confirm()).toBeNull();
+    expect(server.session().RewindError).toBe(
+      "Interrupt the current turn before reverting checkpoints.",
+    );
+
+    const unsupported = await rewindServer();
+    await unsupported.server.sendConfig(
+      configSnapshot([replayProvider({ supportsConversationRollback: false })]),
+    );
+    const session = () => unsupported.server.session();
+    expect(unsupported.server.runtime.select(revertTargets, session())).toEqual({});
+    expect(await unsupported.editFrom("user-1", 0)).toBe(false);
+    expect(session().RewindError).toBe(
+      "This provider does not support reverting conversation history. Start a new thread instead.",
+    );
+  });
+
+  it("offers to revert only the repositories of a task folder whose project folder has no snapshot", async () => {
+    const asked: string[] = [];
+    const rig = await rewindServer(undefined, {
+      taskFolder: (effect: { WorktreePath: string }) => {
+        asked.push(effect.WorktreePath);
+        return false;
+      },
+    });
+    await rig.deliver("thread.metadata-updated", {
+      ...rig.thread(),
+      worktreePath: "C:/tasks/one/project",
+    });
+    await rig.deliver("checkpoint.captured", {
+      id: "cp-1",
+      scopeId: "scope-1",
+      runId: "run-1",
+      appRunOrdinal: 1,
+      ordinalWithinScope: 1,
+      status: "missing",
+      files: [],
+    });
+    await rig.deliver("checkpoint-scope.created", {
+      id: "scope-repo",
+      parentScopeId: "scope-1",
+      cwd: "C:/tasks/one/repo",
+      repositoryPath: "C:/work/repo",
+    });
+    await rig.deliver("checkpoint.captured", {
+      id: "cp-repo-1",
+      scopeId: "scope-repo",
+      runId: "run-1",
+      appRunOrdinal: null,
+      ordinalWithinScope: 1,
+      status: "ready",
+      files: [],
+    });
+    const editing = rig.editFrom("user-2", 1);
+    await settled();
+    expect(asked).toEqual(["C:/tasks/one/project"]);
+    expect(rig.confirm()?.request).toMatchObject({ FileRestore: "repositories" });
+    await rig.choose("restoreFiles");
+    expect(rig.rewinds).toMatchObject([
+      { RestoreFiles: true, Checkpoint: { Id: "cp-1", ScopeId: "scope-1" } },
+    ]);
+    await rig.land(rig.rewinds[0]!.CommandId);
+    expect(await editing).toBe(true);
+  });
+
+  it("fork from a response creates the fork and opens it", async () => {
+    const rig = await rewindServer();
+    const { server } = rig;
+    await server.runtime.dispatch(forkFromRun, server.sessionId(), THREAD_ID, "run-1");
+    await settled();
+    expect(rig.forks).toMatchObject([
+      {
+        EnvironmentId: ENV,
+        SourceThreadId: THREAD_ID,
+        RunId: "run-1",
+        Title: "Fixture fork",
+      },
+    ]);
+    expect(server.environment().Local.SelectedThreadId).toBe(rig.forks[0]!.TargetThreadId);
+    expect(server.environment().Replica.OpenThreads[rig.forks[0]!.TargetThreadId]).toBeDefined();
+  });
+
+  it("fork from a response leaves the view alone once another thread is selected", async () => {
+    let reply!: () => void;
+    const rig = await rewindServer(undefined, {
+      forkThread: () => new Promise<void>((resolve) => (reply = resolve)),
+    });
+    const { server } = rig;
+    const forking = server.runtime.dispatch(forkFromRun, server.sessionId(), THREAD_ID, "run-1");
+    await settled();
+    await server.runtime.dispatch(selectThread, server.envId(), "elsewhere");
+    reply();
+    await forking;
+    await settled();
+    expect(server.environment().Local.SelectedThreadId).toBe("elsewhere");
+  });
+
+  it("merge back sends the latest finished run to the parent and opens it, keeping a failure", async () => {
+    const merges: IMergeBack[] = [];
+    let fail = true;
+    const { server } = await rewindServer(undefined, {
+      mergeBack: (effect: IMergeBack) => {
+        merges.push(effect);
+        if (fail) throw serverFailure("No checkpoint yet");
+      },
+    });
+    await server.runtime.dispatch(mergeBack, server.sessionId(), "parent-1");
+    await settled();
+    expect(server.takeToasts()).toEqual([
+      { Kind: "error", Title: "Could not merge back", Description: "No checkpoint yet" },
+    ]);
+    expect(server.environment().Local.SelectedThreadId).not.toBe("parent-1");
+
+    fail = false;
+    await server.runtime.dispatch(mergeBack, server.sessionId(), "parent-1");
+    await settled();
+    expect(merges.at(-1)).toMatchObject({
+      EnvironmentId: ENV,
+      SourceThreadId: THREAD_ID,
+      TargetThreadId: "parent-1",
+      RunId: "run-2",
+    });
+    expect(server.takeToasts()).toEqual([]);
+    expect(server.environment().Local.SelectedThreadId).toBe("parent-1");
+  });
+
+  it("a merge back finishing after the person moved leaves them where they are", async () => {
+    let reply!: () => void;
+    const { server } = await rewindServer(undefined, {
+      mergeBack: () => new Promise<void>((resolve) => (reply = resolve)),
+    });
+    const moves = [
+      () => server.runtime.dispatch(openView, server.envId(), { Kind: "usage" }),
+      () => server.runtime.dispatch(selectThread, server.envId(), "elsewhere"),
+    ];
+    for (const move of moves) {
+      const merging = server.runtime.dispatch(mergeBack, server.sessionId(), "parent-1");
+      await settled();
+      await move();
+      const { SelectedThreadId, View } = copy(server.environment().Local);
+      reply();
+      await merging;
+      await settled();
+      expect(server.environment().Local).toMatchObject({ SelectedThreadId, View });
+    }
   });
 });

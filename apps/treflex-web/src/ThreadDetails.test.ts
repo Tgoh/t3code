@@ -25,6 +25,7 @@ import {
   type IActionContext,
   type IDefaultBranchChoice,
   type IGitWork,
+  pull,
   runGitAction,
   setCommitMessage,
   toggleCommitFile,
@@ -59,6 +60,9 @@ import {
 } from "./Infrastructure/sourceControlEffects";
 import { threadCommandEffect } from "./Infrastructure/commandEffects";
 import { toastEffect } from "./Infrastructure/toasts";
+import type { IWireShellItem } from "./Infrastructure/wire";
+import { connect, inFlightOf } from "./testing/server";
+import { emptyProjection, snapshotOf, THREAD_ID } from "./testing/threadFixture";
 
 const CHECKOUT: ICheckout = {
   EnvironmentId: "env-1",
@@ -522,5 +526,53 @@ describe("surface launcher shortcuts", () => {
     expect(shortcutAction(actions, key("b"), outside)).toBeNull();
     expect(shortcutAction(actions, key("t", { ctrlKey: true }), outside)).toBeNull();
     expect(shortcutAction(actions, key("t"), { closest: () => ({}) })).toBeNull();
+  });
+});
+
+describe("writing to the server", () => {
+  it("a git action's result lands on the thread's session, which outlives the details card", async () => {
+    let finish = () => {};
+    const server = await connect({
+      address: THREAD_ID,
+      commands: {
+        gitAction: () =>
+          new Promise((resolve) => {
+            finish = () =>
+              resolve({
+                Title: "Pushed",
+                Description: null,
+                Branch: null,
+                PrUrl: null,
+                PrCreated: false,
+              });
+          }),
+      },
+    });
+    await server.sendShell({
+      kind: "snapshot",
+      snapshot: {
+        snapshotSequence: 1,
+        projects: [{ id: "project-1", title: "One", workspaceRoot: "/repo" }],
+        threads: [],
+      },
+    } as unknown as IWireShellItem);
+    await server.sendThread(snapshotOf(emptyProjection(), 1));
+    const running = server.runtime.dispatch(
+      runGitAction,
+      server.session().Git.$Id,
+      {
+        Action: "push",
+        CommitMessage: null,
+        FilePaths: null,
+        FeatureBranch: true,
+        ExpectedBranch: null,
+      },
+      { RefName: "feature", IsDefaultRef: false, HasWorkingTreeChanges: false },
+    );
+    await settled();
+    expect(inFlightOf(server.runtime, [runGitAction, pull], () => server.session().Git)).toBe(true);
+    finish();
+    await running;
+    expect(server.session().Git.Notice).toMatchObject({ Title: "Pushed" });
   });
 });

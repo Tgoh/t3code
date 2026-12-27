@@ -68,7 +68,7 @@ export const wireProvider = (
 export const replayProvider = (extra: Record<string, unknown> = {}) =>
   wireProvider("devReplay", [{ slug: "showcase", name: "Showcase", isDefault: true }], extra);
 
-const WIRE_SETTINGS = {
+export const WIRE_SETTINGS = {
   ...Schema.encodeSync(ServerSettings)(DEFAULT_SERVER_SETTINGS),
   providerInstances: { devReplay: { driver: "devReplay", enabled: true } },
 };
