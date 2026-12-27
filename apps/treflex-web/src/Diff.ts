@@ -402,6 +402,26 @@ export interface IKeptDiff {
   Patches: Record<string, IFilePatch>;
 }
 
+/** Follows `diffIgnoreWhitespace` in apps/web/src/components/DiffPanel.tsx. */
+export const ignoresWhitespace = (
+  local:
+    | {
+        IgnoreWhitespace: boolean | null;
+        ClientSettings: { diffIgnoreWhitespace: boolean } | null;
+      }
+    | undefined,
+): boolean => local?.IgnoreWhitespace ?? local?.ClientSettings?.diffIgnoreWhitespace ?? true;
+
+/** The most patch text held for a comparison that isn't on screen; past it, the files read again. */
+const HELD_PATCH_CHARACTERS = 2_000_000;
+
+export function boundPatches(patches: Record<string, IFilePatch>): Record<string, IFilePatch> {
+  let characters = 0;
+  for (const patch of Object.values(patches)) characters += patch.Diff?.length ?? 0;
+  if (characters <= HELD_PATCH_CHARACTERS) return patches;
+  return Object.fromEntries(Object.entries(patches).filter(([, patch]) => patch.State !== "read"));
+}
+
 export const keptDiffKey = (
   cwd: string,
   { Scope, ComparesWith, IgnoreWhitespace }: IDiffPanel,
@@ -435,10 +455,12 @@ export function keepDiff(panel: IDiffPanel): { Key: string; Kept: IKeptDiff } | 
         ...(panel.Files === undefined ? {} : { Files: panel.Files.map((file) => ({ ...file })) }),
         ...(panel.MergeBase === undefined ? {} : { MergeBase: panel.MergeBase }),
       },
-      Patches: Object.fromEntries(
-        Object.entries(panel.Patches)
-          .filter(([, patch]) => patch.State === "read")
-          .map(([path, patch]) => [path, { ...patch }]),
+      Patches: boundPatches(
+        Object.fromEntries(
+          Object.entries(panel.Patches)
+            .filter(([, patch]) => patch.State === "read")
+            .map(([path, patch]) => [path, { ...patch }]),
+        ),
       ),
     },
   };

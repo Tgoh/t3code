@@ -248,7 +248,7 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 - Diff panel: `diff.toggle` opens the diff wherever the thread has a folder, as the right panel's Diff row does. Stock offers neither in a folder it knows isn't a repository and tracks none.
 - Diff panel: a Git scope reads a file's patch as its unfolded header scrolls in or the file is opened. Stock also reads on, four files or more at a time, as the end of the list scrolls in, folded files included. Coming back to a diff doesn't restore how far it was scrolled, as stock does.
 - Diff panel: in a narrow panel the toolbar takes two rows, where stock's one row covers its scope select and cuts off its last button.
-- Diff panel: hiding whitespace is held per open panel and carried to the next scope, where stock holds one choice for the browser session. The turn picker lists turns whose checkpoints the loaded history window holds, so older turns appear once their history pages load.
+- Diff panel: the turn picker lists turns whose checkpoints the loaded history window holds, so older turns appear once their history pages load.
 - Diff panel: picking Latest turn keeps following each newer turn as it lands, where stock pins the turn that was latest when picked.
 - Diff panel: the Git scopes can't expand the unchanged lines between hunks, since stock's `loadDiffFiles` (`reviewEnvironment.diffFileContents`) isn't ported.
 - Terminal drawer: the emulator is xterm, so glyph rendering differs from stock's. Treflex's toolbar adds Find and Hide to stock's split, new and close buttons.

@@ -101,6 +101,8 @@ import {
   type IDiffPanel,
   type IDiffScope,
   type IKeptDiff,
+  boundPatches,
+  ignoresWhitespace,
   keepDiff,
   keptDiffKey,
   loadDiff,
@@ -293,6 +295,7 @@ declare module "treflex" {
     "Git/StatusFollowed": {};
     "Details/Pinned": { Open: boolean };
     "Diff/DefaultScope": { Scope: IDiffDefaultScope };
+    "Diff/IgnoreWhitespace": { Ignore: boolean };
     /** Work began, or ended, that waits on news only the thread's stream brings: `awaitsStream`. */
     "Stream/Awaited": { ThreadId: string };
     "Stream/WaitEnded": {};
@@ -364,6 +367,8 @@ export interface ISelection extends Entity<ISelection> {
     ProjectScope: string[];
   };
   SystemDark: boolean;
+  /** The diff panel's whitespace button, once used, for every thread; null follows the setting. */
+  IgnoreWhitespace: boolean | null;
   ClientSettings: {
     followUpBehavior: ActiveTurnComposerAction;
     sidebarWorkingShelfEnabled: boolean;
@@ -444,7 +449,7 @@ export interface IThreadSession extends Entity<IThreadSession> {
   Git: IGitWork;
   /** Present while the thread is shown and has a checkout, which is when its git status is open. */
   Details: IThreadDetails | null;
-  /** The Git comparisons the diff tab showed before, by `keptDiffKey`. */
+  /** The Git comparisons the diff tab showed last, by `keptDiffKey`, while the thread is open. */
   KeptDiffs?: Record<string, IKeptDiff>;
   /**
    * The project's tracked repositories as the thread in `Cwd` reaches them. `Found` is missing until
@@ -871,9 +876,10 @@ function pickGitRepository(
 export function* diffSettings(
   draft: IThreadSession,
 ): SelectorGenerator<{ IgnoreWhitespace: boolean; FilesCollapsed: boolean; Split: boolean }> {
-  const settings = (yield* getData(draft, "Selection"))?.ClientSettings;
+  const selection = yield* getData(draft, "Selection");
+  const settings = selection?.ClientSettings;
   return {
-    IgnoreWhitespace: settings?.diffIgnoreWhitespace ?? true,
+    IgnoreWhitespace: ignoresWhitespace(selection),
     FilesCollapsed: settings?.diffFilesCollapsed ?? true,
     Split: settings?.diffLayout === "split",
   };
@@ -3298,7 +3304,7 @@ function* newDiff(
     GitRepository: repository?.RepositoryPath ?? held?.GitRepository ?? null,
     ...(commit === undefined ? {} : { Commit: commit }),
     ...(held?.ComparesWith === undefined ? {} : { ComparesWith: held.ComparesWith }),
-    IgnoreWhitespace: held?.IgnoreWhitespace ?? settings.IgnoreWhitespace,
+    IgnoreWhitespace: settings.IgnoreWhitespace,
     Collapsed: {},
     Text: chosen === "turn" && toTurnCount === null ? "" : null,
     Repositories: [],
@@ -3315,16 +3321,32 @@ function* reloadDiff(draft: IThreadSession): ActionGenerator {
   yield* readShown(draft);
 }
 
+/** The whitespace choice can change while the diff is off screen: in another thread or Settings. */
+function* matchWhitespace(draft: IThreadSession, panel: IDiffPanel): ActionGenerator {
+  const { IgnoreWhitespace } = yield* select(diffSettings, draft);
+  if (panel.IgnoreWhitespace === IgnoreWhitespace) return;
+  keepShownDiff(draft, panel);
+  panel.IgnoreWhitespace = IgnoreWhitespace;
+  if (panel.Scope !== "turn" || panel.TurnCount !== null) clearDiff(panel);
+  panel.Stale = true;
+}
+
 /** Reads the tab on screen if it's stale, and stops following Git status for a diff that isn't. */
 function* readShown(draft: IThreadSession): ActionGenerator {
   const { Right } = draft.Panels;
   const selection = yield* getData(draft, "Selection");
-  const shown = selection?.SelectedThreadId === draft.ThreadId ? shownSurface(Right) : null;
+  const selected = selection?.SelectedThreadId === draft.ThreadId;
+  const shown = selected ? shownSurface(Right) : null;
   const diff = diffOf(Right);
   if (diff !== null && shown?.Kind !== "diff") yield* unfollowDiff(diff);
+  if (!selected) {
+    delete draft.KeptDiffs;
+    if (diff !== null) diff.Patches = boundPatches(diff.Patches);
+  }
   if (shown === null || shown.Kind === "thread") return;
   if (shown.Kind === "diff") {
     yield* reachRepositories(draft);
+    yield* matchWhitespace(draft, shown.Panel);
     if (shown.Panel.Stale) yield* readDiff(draft, shown.Panel);
     return;
   }
@@ -3438,9 +3460,16 @@ function keptDiff(draft: IThreadSession, panel: IDiffPanel, cwd: string): IKeptD
     : null;
 }
 
+const KEPT_DIFFS = 4;
+
 function keepShownDiff(draft: IThreadSession, panel: IDiffPanel): void {
   const kept = keepDiff(panel);
-  if (kept !== null) draft.KeptDiffs = { ...draft.KeptDiffs, [kept.Key]: kept.Kept };
+  if (kept === null) return;
+  const others = Object.entries(draft.KeptDiffs ?? {}).filter(([key]) => key !== kept.Key);
+  draft.KeptDiffs = Object.fromEntries([
+    ...others.slice(1 - KEPT_DIFFS),
+    [kept.Key, kept.Kept] as const,
+  ]);
 }
 
 /** Stock's repository picker for the Git scopes; null reads the thread's own folder. */
@@ -3557,16 +3586,15 @@ export const selectDiffRepository = action(function* selectDiffRepository(
 export const toggleDiffWhitespace = action(function* toggleDiffWhitespace(
   draft: IThreadSession,
 ): ActionGenerator {
-  const panel = diffOf(draft.Panels.Right);
-  if (panel === null) return;
-  keepShownDiff(draft, panel);
-  panel.IgnoreWhitespace = !panel.IgnoreWhitespace;
-  if (draft.Details !== null) {
-    draft.Details.IgnoreWhitespace = panel.IgnoreWhitespace;
-    yield* handOff(followChanges(draft));
-  }
-  if (panel.Scope !== "turn" || panel.TurnCount !== null) clearDiff(panel);
-  yield* reloadDiff(draft);
+  const { IgnoreWhitespace } = yield* select(diffSettings, draft);
+  yield* publishToNearest(draft, "Diff/IgnoreWhitespace", { Ignore: !IgnoreWhitespace });
+});
+
+export const followWhitespace = action(function* followWhitespace(
+  draft: IThreadSession,
+): ActionGenerator {
+  yield* handOff(followChanges(draft));
+  yield* readShown(draft);
 });
 
 export const setDiffFilesCollapsed = action(function* setDiffFilesCollapsed(

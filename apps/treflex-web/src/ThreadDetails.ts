@@ -23,6 +23,7 @@ import { onSettled } from "solid-js";
 
 import { branchTarget, mergeBranches, WORKTREE_CHANGE_BLOCKED } from "./branchTarget";
 import { checkout, type IThreadPart } from "./checkout";
+import { ignoresWhitespace } from "./Diff";
 import { ACTIVE_RUN, newestRun } from "./OpenThread";
 import { ServerError } from "./Infrastructure/serverError";
 import { toast, toastFailure } from "./Infrastructure/toasts";
@@ -59,8 +60,6 @@ export interface IThreadDetails extends IThreadPart<IThreadDetails> {
   Changes: IBranchChanges | null;
   /** The branch comparison's revision, as status last gave it. */
   Revision: string | null;
-  /** The diff panel's whitespace switch, once used; null follows the setting. */
-  IgnoreWhitespace: boolean | null;
 }
 
 export function getDefaultThreadDetails(
@@ -74,7 +73,6 @@ export function getDefaultThreadDetails(
     Cwd: cwd,
     Changes: null,
     Revision: null,
-    IgnoreWhitespace: null,
   };
 }
 
@@ -131,13 +129,13 @@ export const Status = action(function* Status(
 
 export const loadChanges = action(
   function* loadChanges(draft: IThreadDetails): OpenGenerator {
-    const settings = (yield* getData(draft, "Selection"))?.ClientSettings;
+    const selection = yield* getData(draft, "Selection");
     const [failure, changes] = yield* attempt(
       open(
         branchChangesEffect({
           EnvironmentId: draft.EnvironmentId,
           Cwd: draft.Cwd,
-          IgnoreWhitespace: draft.IgnoreWhitespace ?? settings?.diffIgnoreWhitespace ?? true,
+          IgnoreWhitespace: ignoresWhitespace(selection),
         }),
       ),
       ServerError,

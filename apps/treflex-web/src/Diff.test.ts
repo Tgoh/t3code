@@ -346,6 +346,68 @@ describe("a Git scope's file list", () => {
     expect(read).toEqual([["branch.ts"], ["tree.ts"]]);
   });
 
+  it("lets go of what isn't on screen: kept comparisons with the thread, and large patches", async () => {
+    let size = 10;
+    const server = await openThread({
+      branchDiff: (ask: IBranchAsk) => listing([changed(ask.BaseRef ?? ask.Source)]),
+      filePatches: (ask: IPatchesAsk) =>
+        ask.Files.map((file) => ({ ...patchOf(file), Diff: "x".repeat(size) })),
+    });
+    const id = server.sessionId();
+    const session = () => server.environment().Local.ThreadSessions[THREAD_ID]!;
+    const patches = () => Object.keys(diffOf(session().Panels.Right)!.Patches);
+    await server.runtime.dispatch(openDiff, id, "branch", null);
+    await settled();
+    for (const ref of ["a", "b", "c", "d", "e"]) {
+      await server.runtime.dispatch(compareDiffWith, id, ref);
+      await settled();
+    }
+    expect(Object.values(session().KeptDiffs!).map((kept) => kept.Diff.Files?.[0]?.Path)).toEqual([
+      "a",
+      "b",
+      "c",
+      "d",
+    ]);
+    await server.runtime.dispatch(selectThread, server.envId(), "other");
+    await settled();
+    expect(session().KeptDiffs).toBeUndefined();
+    expect(patches()).toEqual(["e"]);
+
+    await server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
+    size = 2_000_001;
+    await server.runtime.dispatch(refreshDiff, id);
+    await settled();
+    await server.runtime.dispatch(selectThread, server.envId(), "other");
+    await settled();
+    expect(patches()).toEqual([]);
+    await server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
+    await settled();
+    expect(patches()).toEqual(["e"]);
+  });
+
+  it("hides whitespace by one choice for every thread, which a held diff takes up when shown", async () => {
+    const asks: boolean[] = [];
+    const server = await openThread({
+      branchDiff: (ask: IBranchAsk) => {
+        asks.push(ask.IgnoreWhitespace);
+        return listing([changed("a")]);
+      },
+      filePatches: (ask: IPatchesAsk) => ask.Files.map(patchOf),
+    });
+    const held = () =>
+      diffOf(server.environment().Local.ThreadSessions[THREAD_ID]!.Panels.Right)?.IgnoreWhitespace;
+    await server.runtime.dispatch(openDiff, server.sessionId(), "branch", null);
+    await settled();
+    await server.runtime.dispatch(selectThread, server.envId(), "other");
+    await server.runtime.dispatch(toggleDiffWhitespace, server.sessionId("other"));
+    await settled();
+    expect(held()).toBe(true);
+    await server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
+    await settled();
+    expect(held()).toBe(false);
+    expect(asks).toEqual([true, false]);
+  });
+
   it("opens on the comparison the change counts were read from", async () => {
     const server = await openThread({
       branchDiff: () => new Promise(() => undefined),
