@@ -31,6 +31,7 @@ import Dictation from "./Dictation";
 import { DictationIndicator } from "./DictationControls";
 import { createDetailsStage, StageDetails } from "./detailsStage";
 import Environment from "./Environment";
+import { saveFiles } from "./FileDrafts";
 import { FolderCatalog } from "./FolderCatalog";
 import { ThreadMenu } from "./HeaderActions";
 import { LayoutApprovalDialog } from "./ThreadDetailsWorkspace";
@@ -373,7 +374,11 @@ const EnvironmentViewBody = () => {
     event.preventDefault();
     event.stopPropagation();
   };
-  const resolveCommand = (event: KeyboardEvent, editableFocus = isEditable(event.target)) => {
+  const resolveCommand = (
+    event: KeyboardEvent,
+    // The file editor's field is inside a shadow root, whose host is the event's target out here.
+    editableFocus = isEditable(event.composedPath()[0] ?? event.target),
+  ) => {
     const terminalFocus =
       event.target instanceof Element && event.target.closest("[data-terminal-drawer]") !== null;
     const command = resolveShortcutCommand(
@@ -432,7 +437,20 @@ const EnvironmentViewBody = () => {
   window.addEventListener("keydown", onPasteAsTextKey, true);
   window.addEventListener("paste", onPaste, true);
   document.addEventListener("pointerdown", onPointerDown, true);
+  const onBeforeUnload = (event: BeforeUnloadEvent) => {
+    if (Object.keys(environmentState().Local.FileDrafts).length === 0) return;
+    void dispatch(saveFiles, environment);
+    event.preventDefault();
+  };
+  // An iPhone ends a hidden page without `beforeunload`.
+  const onVisibilityChange = () => {
+    if (document.visibilityState === "hidden") void dispatch(saveFiles, environment);
+  };
+  window.addEventListener("beforeunload", onBeforeUnload);
+  document.addEventListener("visibilitychange", onVisibilityChange);
   onCleanup(() => {
+    window.removeEventListener("beforeunload", onBeforeUnload);
+    document.removeEventListener("visibilitychange", onVisibilityChange);
     window.removeEventListener("keydown", keys.onKeyDown);
     window.removeEventListener("keydown", undoKeys.onKeyDown, true);
     window.removeEventListener("input", undoKeys.onInput, true);

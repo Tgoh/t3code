@@ -55,6 +55,7 @@ import { MessagesSquare, RotateCw, TriangleAlert, WrapText } from "./icons";
 import { ImageDialog, MEDIA_DIALOG_FIT, MediaDialog } from "./ImageDialog";
 import type { IAssetUrl } from "./Infrastructure/commandEffects";
 import { useLinkedThread } from "./linkedThread";
+import { blockTasks, type IMarkdownTaskRef } from "./markdownTasks";
 import {
   type IMediaKind,
   type IMediaTarget,
@@ -1149,11 +1150,33 @@ function HtmlBlockToken(props: ITokenProps) {
   return <p>{of<Tokens.HTML>(props).text}</p>;
 }
 
+/** Set where checking a task edits the file: false when the task couldn't be found in it. */
+const TaskContext = createContext<
+  ((item: Tokens.ListItem, checked: boolean) => boolean) | undefined
+>(undefined);
+
+function TaskCheckbox(props: { item: Tokens.ListItem }) {
+  const toggle = useContext(TaskContext);
+  return (
+    <input
+      type="checkbox"
+      name="markdown-task"
+      aria-label={toggle === undefined ? undefined : "Toggle task"}
+      checked={props.item.checked === true}
+      disabled={toggle === undefined}
+      onChange={(event) => {
+        const input = event.currentTarget;
+        if (toggle?.(props.item, input.checked) !== true) input.checked = !input.checked;
+      }}
+    />
+  );
+}
+
 function ListItem(props: { item: Tokens.ListItem }) {
   return (
     <li>
       <Show when={props.item.task}>
-        <input type="checkbox" checked={props.item.checked === true} disabled />{" "}
+        <TaskCheckbox item={props.item} />{" "}
       </Show>
       <Blocks tokens={props.item.tokens} loose={props.item.loose} />
     </li>
@@ -1370,7 +1393,17 @@ const BLOCK: Record<string, Component<ITokenProps>> = {
   code: CodeToken,
 };
 
-function TopBlock(props: { token: Token; fromUser: boolean; key: string | null }) {
+function TopBlock(props: {
+  token: Token;
+  fromUser: boolean;
+  key: string | null;
+  onTask?: ((task: number, checked: boolean) => boolean) | undefined;
+}) {
+  const toggleTask =
+    untrack(() => props.onTask) === undefined
+      ? undefined
+      : (item: Tokens.ListItem, checked: boolean) =>
+          props.onTask?.(blockTasks(props.token).indexOf(item), checked) === true;
   const html = createMemo(() =>
     !props.fromUser && containsHtml(props.token)
       ? sanitizeHtml(assistantHtml([props.token]))
@@ -1382,7 +1415,9 @@ function TopBlock(props: { token: Token; fromUser: boolean; key: string | null }
       when={html()}
       fallback={
         <BlockPath value={blockKey}>
-          <Dynamic component={BLOCK[props.token.type] ?? TextToken} token={props.token} />
+          <TaskContext value={toggleTask}>
+            <Dynamic component={BLOCK[props.token.type] ?? TextToken} token={props.token} />
+          </TaskContext>
         </BlockPath>
       }
     >
@@ -1399,7 +1434,10 @@ export function Markdown(props: {
   id?: string;
   /** Where links resolve, when not the thread's workspace: a previewed file's. */
   files?: { Cwd: string | undefined; BaseDir: string | undefined };
+  /** Makes task checkboxes work. Fixed for the mount. False leaves the box as it was. */
+  onTask?: ((task: IMarkdownTaskRef, checked: boolean) => boolean) | undefined;
 }) {
+  const editsTasks = untrack(() => props.onTask) !== undefined;
   // A previewed file is no reply, so its `:::` lines stay.
   const lex = createMarkdownLexer(props.fromUser, { Questions: props.files === undefined });
   const lexed = createMemo(() => lex(props.text));
@@ -1457,6 +1495,12 @@ export function Markdown(props: {
                       token={token()}
                       fromUser={props.fromUser}
                       key={props.id === undefined ? null : `${props.id}:${index}`}
+                      onTask={
+                        editsTasks
+                          ? (task, checked) =>
+                              props.onTask?.({ Block: index, Task: task }, checked) === true
+                          : undefined
+                      }
                     />
                   )}
                 </For>
