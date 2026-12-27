@@ -74,11 +74,8 @@ import { subscribeMovedThreadDrafts } from "@t3tools/client-runtime/state/peerLi
 import { waitForDraftHeroTransition } from "./components/chat/draftHeroTransition";
 import { getLocalStorageItem } from "./hooks/useLocalStorage";
 import { readThreadPreviewState } from "./previewStateStore";
-import {
-  readInstanceCustomModels,
-  resolveAppModelSelection,
-  resolveAppModelSelectionForInstance,
-} from "./modelSelection";
+import { readInstanceCustomModels } from "@t3tools/client-runtime/custom-models";
+import { resolveAppModelSelection, resolveAppModelSelectionForInstance } from "./modelSelection";
 import {
   DEFAULT_INTERACTION_MODE,
   DEFAULT_RUNTIME_MODE,

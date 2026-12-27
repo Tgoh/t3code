@@ -6,6 +6,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   onSettled,
   Show,
@@ -14,11 +15,14 @@ import {
 
 import { hasProviderIcon, ProviderIcon } from "./brand";
 import { formatContextTokens } from "./compaction";
+import { type IChipStage, watchChipStage } from "./composerChipStage";
 import Environment from "./Environment";
 import {
   Check,
   ChevronRight,
   ChevronUp,
+  CircleAlert,
+  Ellipsis,
   Lock,
   Minimize2,
   PenLine,
@@ -33,7 +37,7 @@ import type { IWireRuntimeMode } from "./Infrastructure/commandEffects";
 import { arrowStep, focusStep } from "./listNavigation";
 import { useNavigation } from "./navigation";
 import { Badge } from "./ui/Badge";
-import { Button } from "./ui/Button";
+import { Button, InlineButton } from "./ui/Button";
 import {
   Combobox,
   ComboboxEmpty,
@@ -57,17 +61,20 @@ import {
   type ISelectDescriptor,
   type ITraits,
   keepingModel,
+  keepsUnavailable,
   legacyStartsExpanded,
   modelChangeBlock,
   modelTraits,
   pickerList,
   providerOf,
   providersKeeping,
+  runtimeModeDenial,
   selectValue,
   triggerSuffix,
   withBooleanValue,
   withSelectValue,
 } from "./modelOptions";
+import { pickerProviders, registryIconUrl, updateNotices } from "./pickerProviders";
 import ThreadSession from "./ThreadSession";
 import {
   chooseModel,
@@ -83,7 +90,7 @@ import {
   toggleModel,
 } from "./ThreadSession";
 import { chosenModels, chosenModelsLabel, offersSeveralModels } from "./SeveralModels";
-import { toggleModelFavorite } from "./Settings";
+import { openView, toggleModelFavorite } from "./Settings";
 import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 // Labels, descriptions and icons copy apps/web/src/components/chat/runtimeModeConfig.ts.
@@ -146,10 +153,15 @@ const boltClass = (ultra: boolean) => (ultra ? "fill-current text-primary" : "fi
 function PermissionsSection(props: {
   mode: IWireRuntimeMode;
   modes: ReadonlyArray<IWireRuntimeMode>;
+  /** Why the organization's policy forbids a mode, or null. */
+  denial: (mode: IWireRuntimeMode) => string | null;
   onPick: (mode: IWireRuntimeMode) => void;
 }) {
+  const descriptionId = createUniqueId();
   const [preview, setPreview] = createSignal<IWireRuntimeMode | null>(null);
-  const shown = () => RUNTIME_MODE_CONFIG[preview() ?? props.mode];
+  const describe = (mode: IWireRuntimeMode) =>
+    props.denial(mode) ?? RUNTIME_MODE_CONFIG[mode].Description;
+  const shownMode = () => preview() ?? props.mode;
   const [section, setSection] = createSignal<HTMLDivElement>();
   onSettled(() => {
     section()
@@ -186,6 +198,8 @@ function PermissionsSection(props: {
             <MenuRadioItem
               value={mode}
               closeOnClick
+              disabled={props.denial(mode) !== null}
+              aria-describedby={`${descriptionId}-${mode}`}
               label={RUNTIME_MODE_CONFIG[mode].Label}
               aria-label={RUNTIME_MODE_CONFIG[mode].Label}
               class={PERMISSION_ITEM}
@@ -199,14 +213,21 @@ function PermissionsSection(props: {
           )}
         </For>
       </MenuRadioGroup>
+      <For each={props.modes}>
+        {(mode) => (
+          <span id={`${descriptionId}-${mode}`} class="sr-only">
+            {describe(mode)}
+          </span>
+        )}
+      </For>
       <div class="grid gap-0.5" aria-hidden="true">
         <span
           class="text-[14px] text-muted-foreground data-current:text-foreground"
-          data-current={(preview() ?? props.mode) === props.mode ? "" : undefined}
+          data-current={shownMode() === props.mode ? "" : undefined}
         >
-          {shown().Label}
+          {RUNTIME_MODE_CONFIG[shownMode()].Label}
         </span>
-        <span class={`min-h-8 leading-4 ${SMALL_MUTED}`}>{shown().Description}</span>
+        <span class={`min-h-8 leading-4 ${SMALL_MUTED}`}>{describe(shownMode())}</span>
       </div>
     </div>
   );
@@ -221,11 +242,13 @@ function PermissionsPopup(props: {
   const dispatch = useDispatch();
   const sessionEffectiveRuntimeMode = useSelect(effectiveRuntimeMode, session);
   const sessionRuntimeModes = useSelect(runtimeModes, session);
+  const environmentState = useEntity(useProvider(Environment));
   return (
     <MenuPopup anchor={props.anchor} side="top" align={props.align} onClose={props.onClose}>
       <PermissionsSection
         mode={sessionEffectiveRuntimeMode()}
         modes={sessionRuntimeModes()}
+        denial={(mode) => runtimeModeDenial(environmentState().Replica.Config, mode)}
         onPick={(picked) => dispatch(setRuntimeMode, session, picked)}
       />
     </MenuPopup>
@@ -269,6 +292,11 @@ export function PermissionsChip(props: {
   const open = () => props.open;
   const setOpen = (next: boolean) => props.onOpenChange(next);
   const [trigger, setTrigger] = createSignal<HTMLButtonElement>();
+  const [stage, setStage] = createSignal<IChipStage>("label");
+  onSettled(() => {
+    const element = trigger();
+    if (!props.context && element !== undefined) return watchChipStage(element, setStage);
+  });
   const mode = () => RUNTIME_MODE_CONFIG[sessionEffectiveRuntimeMode()];
   return (
     <>
@@ -277,18 +305,31 @@ export function PermissionsChip(props: {
         class={
           props.context
             ? `inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-2 py-0 text-[12px] text-muted-foreground ${OPEN_HOVER} [&_svg]:size-3.5`
-            : `${COMPOSER_CONTROL} in-data-collapsed:hidden`
+            : `${COMPOSER_CONTROL} relative flex-none! overflow-hidden in-data-collapsed:hidden`
         }
         ref={setTrigger}
-        aria-label={`Permissions: ${mode().Label}`}
+        aria-label={
+          stage() === "more"
+            ? `More composer controls. Permissions: ${mode().Label}`
+            : `Permissions: ${mode().Label}`
+        }
         aria-haspopup="menu"
         aria-expanded={open() ? "true" : "false"}
-        data-tip={`Permissions: ${mode().Label}. ${mode().Description}`}
+        data-tip={
+          stage() === "more"
+            ? "More composer controls"
+            : `Permissions: ${mode().Label}. ${mode().Description}`
+        }
         onClick={() => setOpen(!open())}
         onKeyDown={(event) => openMenuFromKeys(event, () => setOpen(true))}
       >
-        <Dynamic component={mode().Icon} />
-        <span class={LABEL}>{mode().Label}</span>
+        <Dynamic component={stage() === "more" ? Ellipsis : mode().Icon} />
+        <span
+          data-chip-label
+          class={stage() === "label" ? LABEL : `${LABEL} pointer-events-none invisible absolute`}
+        >
+          {mode().Label}
+        </span>
       </button>
       <Presence when={open() && trigger()}>
         {(anchor) => (
@@ -344,7 +385,13 @@ export function ModelPicker(props: {
     return held === null || shown === null ? null : triggerSuffix(shown, held);
   });
   const [trigger, setTrigger] = createSignal<HTMLButtonElement>();
+  const dispatch = useDispatch();
   const chosen = useSelect(chosenModels, session);
+  const noProvider = () => environmentState().Replica.Config !== null && providers().length === 0;
+  const offersSetup = () =>
+    pickerProviders(environmentState().Replica.Config, [], null).some(
+      (provider) => provider.Setup !== null,
+    );
   const name = () => {
     const several = chosen();
     return several === null
@@ -358,7 +405,23 @@ export function ModelPicker(props: {
   return (
     <>
       {/* model-trigger has no rule: Composer.tsx keeps it visible in the collapsed phone composer. */}
+      <Show when={noProvider()}>
+        <button
+          type="button"
+          class={`model-trigger ${COMPOSER_CONTROL} disabled:cursor-not-allowed disabled:opacity-64`}
+          disabled={!offersSetup()}
+          onClick={() =>
+            void dispatch(openView, environment, { Kind: "settings", Page: "providers" })
+          }
+        >
+          <CircleAlert />
+          <span class={LABEL}>
+            {offersSetup() ? "Open provider settings" : "No provider available"}
+          </span>
+        </button>
+      </Show>
       <button
+        hidden={noProvider()}
         type="button"
         class={`model-trigger group/trigger ${COMPOSER_CONTROL}`}
         ref={setTrigger}
@@ -373,6 +436,10 @@ export function ModelPicker(props: {
           fallback={
             <ProviderIcon
               driver={sessionEffectiveModelDriver()}
+              registryIcon={registryIconUrl(
+                environmentState().Replica.Config,
+                selection()?.instanceId,
+              )}
               badge={environmentState().Replica.InstanceBadges[selection()?.instanceId ?? ""]}
               surface="var(--composer-surface)"
             />
@@ -459,6 +526,7 @@ function ProviderGlyph(props: {
     >
       <ProviderIcon
         driver={props.driver}
+        registryIcon={registryIconUrl(environmentState().Replica.Config, props.instanceId)}
         size={props.size}
         badge={environmentState().Replica.InstanceBadges[props.instanceId]}
         surface={props.surface}
@@ -519,6 +587,14 @@ function ModelListRow(props: {
         <Show when={props.selected}>
           <Check class="size-3.5 shrink-0" aria-hidden="true" />
         </Show>
+        <Show when={props.model.IsNew}>
+          <span
+            class="shrink-0 rounded border border-update/35 bg-update/15 px-0.5 py-px text-3xs font-bold uppercase leading-none tracking-wide text-update-foreground"
+            aria-label="New model"
+          >
+            New
+          </span>
+        </Show>
         <Show when={props.model.IsUnavailable}>
           <Badge variant="outline" size="sm">
             Unavailable
@@ -565,15 +641,32 @@ function PickerContent(props: {
   const favorites = () => environmentState().Replica.ModelFavorites;
   const selection = () => sessionEffectiveModel();
   const offered = () => providersKeeping(providers(), selection());
+  const config = () => environmentState().Replica.Config;
+  const tabs = createMemo(() => pickerProviders(config(), offered(), selection()));
+  const unready = createMemo(
+    () =>
+      new Set(
+        tabs()
+          .filter((provider) => !provider.Ready)
+          .map((provider) => provider.InstanceId),
+      ),
+  );
   const [tab, setTab] = createSignal(
-    untrack(() =>
-      initialPickerTab({
+    untrack(() => {
+      const active = tabs().find((held) => held.InstanceId === selection()?.instanceId);
+      const option = offered().find((held) => held.InstanceId === active?.InstanceId);
+      return initialPickerTab({
         Providers: offered(),
         Favorites: favorites(),
         ActiveInstanceId: selection()?.instanceId ?? null,
         Started: sessionModelSwitch().Started,
-      }),
-    ),
+        Unready: unready(),
+        ActiveNeedsAttention:
+          active !== undefined &&
+          (active.Setup !== null ||
+            (option !== undefined && keepsUnavailable(option, selection()))),
+      });
+    }),
   );
   const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(
     untrack(
@@ -590,6 +683,7 @@ function PickerContent(props: {
   const list = createMemo(() =>
     pickerList({
       Providers: offered(),
+      Unready: unready(),
       Favorites: favorites(),
       Tab: tab(),
       Query: query(),
@@ -620,6 +714,34 @@ function PickerContent(props: {
   const [column, setColumn] = createSignal<HTMLDivElement>();
   const [rail, setRail] = createSignal<HTMLDivElement>();
   const searching = () => query().trim() !== "";
+  const switchable = () =>
+    tabs().filter(
+      (provider) => blockOf(provider.InstanceId) === null || provider.InstanceId === tab(),
+    );
+  const setups = createMemo(() =>
+    searching()
+      ? []
+      : switchable().filter(
+          (provider) =>
+            provider.Setup !== null &&
+            (tab() === FAVORITES_TAB ? rowCount() === 0 : provider.InstanceId === tab()),
+        ),
+  );
+  const updates = createMemo(() =>
+    updateNotices(
+      config(),
+      new Set(
+        switchable()
+          .map((provider) => provider.InstanceId)
+          .filter((id) => searching() || id === tab()),
+      ),
+      query(),
+    ),
+  );
+  const openProviderSettings = () => {
+    props.onClose();
+    void dispatch(openView, environment, { Kind: "settings", Page: "providers" });
+  };
   const { ends: scrollEnds, track: trackScroll } = createScrollEnds();
   const touch = createMediaQuery(`${PHONE_QUERY}, ${COARSE_POINTER_QUERY}`);
   const activeKey = () => {
@@ -666,14 +788,14 @@ function PickerContent(props: {
     const command = navigation.command(event);
     if (command === "modelPicker.previousProvider" || command === "modelPicker.nextProvider") {
       event.preventDefault();
-      const tabs = [
+      const open = [
         FAVORITES_TAB,
-        ...providers()
-          .map((provider) => provider.InstanceId)
-          .filter((id) => blockOf(id) === null),
+        ...tabs()
+          .filter((provider) => provider.Opens && blockOf(provider.InstanceId) === null)
+          .map((provider) => provider.InstanceId),
       ];
       const step = command === "modelPicker.nextProvider" ? 1 : -1;
-      pickTab(tabs[(tabs.indexOf(tab() ?? FAVORITES_TAB) + step + tabs.length) % tabs.length]!);
+      pickTab(open[(open.indexOf(tab() ?? FAVORITES_TAB) + step + open.length) % open.length]!);
       return;
     }
     const jump = MODEL_PICKER_JUMP_KEYBINDING_COMMANDS.findIndex((held) => held === command);
@@ -741,31 +863,34 @@ function PickerContent(props: {
           <Star />
         </button>
         <span class="flex-none border-t border-border/70" />
-        <For each={providers()}>
-          {(provider) => (
-            <button
-              type="button"
-              class={PROVIDER_TAB}
-              aria-pressed={tab() === provider.InstanceId && query() === "" ? "true" : "false"}
-              aria-label={provider.Name}
-              data-tip={
-                blockOf(provider.InstanceId) === null
-                  ? provider.Name
-                  : `${provider.Name} is unavailable in this thread. Start a new thread to switch providers.`
-              }
-              data-tip-side="right"
-              disabled={blockOf(provider.InstanceId) !== null}
-              onClick={() => pickTab(provider.InstanceId)}
-            >
-              <ProviderGlyph
-                driver={provider.Driver}
-                instanceId={provider.InstanceId}
-                name={provider.Name}
-                size={20}
-                surface="var(--badge-surface)"
-              />
-            </button>
-          )}
+        <For each={tabs()} keyed={(provider) => provider.InstanceId}>
+          {(provider) => {
+            const blocked = () => blockOf(provider().InstanceId) !== null;
+            return (
+              <button
+                type="button"
+                class={PROVIDER_TAB}
+                aria-pressed={tab() === provider().InstanceId && query() === "" ? "true" : "false"}
+                aria-label={provider().Tip}
+                data-tip={
+                  blocked()
+                    ? `${provider().Name} is unavailable in this thread. Start a new thread to switch providers.`
+                    : provider().Tip
+                }
+                data-tip-side="right"
+                disabled={blocked() || !provider().Opens}
+                onClick={() => pickTab(provider().InstanceId)}
+              >
+                <ProviderGlyph
+                  driver={provider().Driver}
+                  instanceId={provider().InstanceId}
+                  name={provider().Name}
+                  size={20}
+                  surface="var(--badge-surface)"
+                />
+              </button>
+            );
+          }}
         </For>
       </div>
       <Combobox value={activeKey()} onItemHighlighted={setHighlighted}>
@@ -876,11 +1001,42 @@ function PickerContent(props: {
               </div>
             </ComboboxListVirtualized>
           </div>
-          <ComboboxEmpty class="empty:h-0">
-            <Show when={rowCount() === 0}>
-              {tab() === FAVORITES_TAB && query() === "" ? "No favorites yet" : "No models found"}
-            </Show>
-          </ComboboxEmpty>
+          <Show
+            when={setups().length > 0}
+            fallback={
+              <ComboboxEmpty class="empty:h-0">
+                <Show when={rowCount() === 0}>
+                  {tab() === FAVORITES_TAB && query() === ""
+                    ? "No favorites yet"
+                    : "No models found"}
+                </Show>
+              </ComboboxEmpty>
+            }
+          >
+            <div class="max-h-44 shrink-0 overflow-y-auto border-t border-border/70 p-2">
+              <For each={setups()}>
+                {(provider) => (
+                  <div class="px-1 py-1.5 text-xs leading-snug">
+                    <p class="line-clamp-3 text-muted-foreground">{provider.Setup}</p>
+                    <InlineButton class="mt-1" onClick={openProviderSettings}>
+                      {setups().length > 1 ? `Set up ${provider.Name}` : "Open provider settings"}
+                    </InlineButton>
+                  </div>
+                )}
+              </For>
+            </div>
+          </Show>
+          <For each={updates()}>
+            {(notice) => (
+              <p class="shrink-0 border-t border-border/70 px-3 py-2 text-xs leading-snug text-muted-foreground">
+                {notice.Text}
+                <Show when={notice.Updatable}>
+                  {" "}
+                  <InlineButton onClick={openProviderSettings}>Provider settings</InlineButton>
+                </Show>
+              </p>
+            )}
+          </For>
         </div>
       </Combobox>
       <div
