@@ -108,6 +108,7 @@ export const storedPreferences: IPreferences = {
   SidebarCollapsed: false,
   SidebarWidth: null,
   ExplorerWidth: null,
+  PanelWidth: null,
   DetailsOpen: true,
   CompactionDismissed: [],
   AppearanceMode: "system",

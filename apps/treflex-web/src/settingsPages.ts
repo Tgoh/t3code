@@ -303,6 +303,14 @@ const APPEARANCE: ISettingsSection[] = [
   {
     Title: "Interface",
     Rows: [
+      clientRow("sharedPanelWidth", {
+        Id: "sharedPanelWidth",
+        Title: "Shared panel width",
+        Description:
+          "Use one right panel width in every thread. When off, each thread keeps its own width.",
+        Control: switchControl,
+        Applied: true,
+      }),
       clientRow("chatWidth", {
         Id: "chatWidth",
         Title: "Chat width",
