@@ -184,8 +184,9 @@ it("offers to load a notebook over the limit, and says what's wrong with a broke
 
 const pageOf = (host: HTMLElement, label: string) =>
   host.querySelector<HTMLElement>(`[role="group"][aria-label="${label}"]`)!;
+/** A canvas nothing has painted is 300 wide. */
 const drawn = (host: HTMLElement, label: string) =>
-  pageOf(host, label).querySelector("canvas")!.width > 0;
+  ![0, 300].includes(pageOf(host, label).querySelector("canvas")!.width);
 /** How far a page's top is below its scroller's. */
 const below = (host: HTMLElement, label: string) =>
   pageOf(host, label).getBoundingClientRect().top -
@@ -198,7 +199,7 @@ it("draws a Word file's pages with text to select, and follows its links", async
   await vi.waitFor(() => expect(host.textContent).toContain("12 pages · Fit to width"), ENGINE);
   await vi.waitFor(() => expect(drawn(host, "Page 1")).toBe(true), ENGINE);
   await vi.waitFor(() => expect(pageOf(host, "Page 1").textContent).toContain("Body of part 1."));
-  expect(drawn(host, "Page 12")).toBe(false);
+  await vi.waitFor(() => expect(drawn(host, "Page 12")).toBe(false));
   expect(pageOf(host, "Page 12").textContent).toBe("");
 
   await page.getByRole("link", { name: "https://example.test/site" }).click();
