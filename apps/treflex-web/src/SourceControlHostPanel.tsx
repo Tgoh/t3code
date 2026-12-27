@@ -9,6 +9,7 @@ import {
   sourceControlHostSettingsFields,
 } from "@t3tools/client-runtime/source-control-clients";
 import {
+  acceptsSecretReference,
   isSecretReference,
   type RepositoryIdentity,
   type ServerSettings,
@@ -34,7 +35,7 @@ import Environment from "./Environment";
 import { BookMarked, Check, ExternalLink, Eye, EyeOff, Plus, Users, X } from "./icons";
 import type { IWireSettingsPatch } from "./Infrastructure/settings";
 import { RedactedLogin, RedactedText } from "./RedactedText";
-import { SecretInput } from "./SecretInput";
+import { SecretSourceInput, useSecretSources } from "./SecretSourceInput";
 import { saveSecretSettings, saveServerSettings, timestampFormat } from "./Settings";
 import { SettingsRowFrame } from "./SettingsView";
 import {
@@ -163,21 +164,28 @@ function HostToken(props: {
   const settings = useHostSettings(() => props.definition.kind);
   const publicHost = () => props.definition.publicHost ?? "";
   const [host, setHost] = createSignal(untrack(publicHost));
-  const [draft, setDraft] = createSignal<{ Host: string; Text: string } | null>(null);
+  const sources = useSecretSources();
+  const [draft, setDraft] = createSignal<{ Host: string; Token: SettingsSecretValue } | null>(null);
   const target = () => host().trim().toLowerCase();
   const tokens = () => settings.credentials().tokens;
   const saved = () => tokens()[target()];
   // What was typed for one host never saves to another.
-  const typed = () => {
+  const entered = (): SettingsSecretValue => {
     const held = draft();
-    return held !== null && held.Host === target() ? held.Text : "";
+    if (held !== null && held.Host === target()) return held.Token;
+    const token = saved();
+    return isSecretReference(token) ? token : "";
+  };
+  const submission = () => {
+    const token = entered();
+    return typeof token === "string" ? token.trim() : token;
   };
   const savedHosts = () =>
     Object.entries(tokens())
       .filter(([, token]) => hasSecret(token))
       .map(([name]) => name);
   const id = (part: string) => `${props.definition.kind}-token-${part}`;
-  const save = async (token: string) => {
+  const save = async (token: SettingsSecretValue) => {
     // The whole map goes up: the other tokens' redaction markers keep their values.
     if (await settings.save({ tokens: { ...tokens(), [target()]: token } }, "secret")) {
       setDraft(null);
@@ -188,7 +196,7 @@ function HostToken(props: {
       class="grid gap-3"
       onSubmit={(event) => {
         event.preventDefault();
-        if (target() !== "" && typed().trim() !== "") void save(typed().trim());
+        if (target() !== "" && submission() !== "") void save(submission());
       }}
     >
       <fieldset disabled={settings.saving()} class="contents">
@@ -218,17 +226,17 @@ function HostToken(props: {
           </div>
           <div class="grid gap-1.5">
             <Label for={id("value")}>Token</Label>
-            <SecretInput
+            <SecretSourceInput
               id={id("value")}
-              size="sm"
-              aria-label={`${props.definition.label} token`}
-              configured={hasSecret(saved())}
-              value={typed()}
-              onInput={(event) => setDraft({ Host: target(), Text: event.currentTarget.value })}
+              label={`${props.definition.label} token`}
+              configured={hasSecret(saved()) && !isSecretReference(saved())}
+              value={entered()}
+              sources={sources()}
+              onInput={(text) => setDraft({ Host: target(), Token: text })}
+              onSecretChange={(secret) => setDraft({ Host: target(), Token: secret ?? "" })}
             />
           </div>
         </div>
-        <SecretReferenceNote value={saved()} />
         <div class={SPLIT}>
           <p class={FINE_PRINT}>
             {savedHosts().length === 0
@@ -249,7 +257,7 @@ function HostToken(props: {
             <Button
               type="submit"
               size="xs"
-              disabled={target() === "" || typed().trim() === "" || settings.saving()}
+              disabled={target() === "" || submission() === "" || settings.saving()}
             >
               Save
             </Button>
@@ -257,20 +265,6 @@ function HostToken(props: {
         </div>
       </fieldset>
     </form>
-  );
-}
-
-/** Says a saved secret is read from a secret provider, which this client can't set up yet. */
-function SecretReferenceNote(props: { value: unknown }) {
-  const reference = () => (isSecretReference(props.value) ? props.value : null);
-  return (
-    <Show when={reference()}>
-      {(held) => (
-        <p class={FINE_PRINT}>
-          Read from the secret provider {held().provider}. A value entered here replaces it.
-        </p>
-      )}
-    </Show>
   );
 }
 
@@ -289,8 +283,10 @@ function HostFields(props: { definition: SourceControlDefinition }) {
     return sourceControlHostSettingsFields(schema).map((field) => ({
       ...field,
       link: linkOf(schema, field.key),
+      readsReference: acceptsSecretReference(schema.fields[field.key]!),
     }));
   };
+  const sources = useSecretSources();
   const clearAll = () =>
     settings.save(
       Object.fromEntries(Object.keys(settings.fields()).map((key) => [key, ""])),
@@ -304,6 +300,10 @@ function HostFields(props: { definition: SourceControlDefinition }) {
           const id = () => `source-control-${props.definition.kind}-${field().key}`;
           const value = () => settings.fields()[field().key];
           const configured = () => hasSecret(value() as SettingsSecretValue | undefined);
+          const reference = () => {
+            const held = value();
+            return isSecretReference(held) ? held : "";
+          };
           return (
             <SettingsRowFrame
               title={<label for={id()}>{field().label}</label>}
@@ -318,7 +318,6 @@ function HostFields(props: { definition: SourceControlDefinition }) {
                       </>
                     )}
                   </Show>
-                  <SecretReferenceNote value={value()} />
                 </>
               }
               control={
@@ -339,13 +338,19 @@ function HostFields(props: { definition: SourceControlDefinition }) {
                     </div>
                   }
                 >
-                  <div class={`flex items-center gap-2 ${FIELD}`}>
-                    <SecretInput
+                  <div
+                    class={`flex items-start gap-2 w-full min-w-0 ${field().readsReference ? "md:w-80" : "md:w-56"}`}
+                  >
+                    <SecretSourceInput
                       id={id()}
-                      size="sm"
-                      class="min-w-0 flex-1"
-                      configured={configured()}
+                      label={field().label}
+                      configured={configured() && !isSecretReference(value())}
+                      value={reference()}
+                      sources={field().readsReference ? sources() : []}
                       onCommit={(next) => void settings.save({ [field().key]: next }, "secret")}
+                      onSecretChange={(secret) =>
+                        void settings.save({ [field().key]: secret ?? "" }, "secret")
+                      }
                     />
                     <Show when={configured()}>
                       <Button

@@ -81,6 +81,7 @@ import {
   answerHandoffEffect,
   answerLinkEffect,
   answerSecretEffect,
+  checkSecretEffect,
   storeSecretEffect,
   handoffOptionsEffect,
   assetTextEffect,
@@ -188,6 +189,16 @@ export const storeSecretImpl = implementation(storeSecretEffect, async (input) =
     }).pipe(Effect.provideService(RpcPermissionGuard, allowAll)),
   );
   return Exit.isSuccess(exit) ? exit.value.file : null;
+});
+
+export const checkSecretImpl = implementation(checkSecretEffect, async (input) => {
+  const result = await inEnvironment(
+    input.EnvironmentId,
+    requestGuarded(WS_METHODS.serverCheckSecretSource, { source: input.Source }).pipe(
+      Effect.provideService(RpcPermissionGuard, allowAll),
+    ),
+  );
+  return result._tag === "Resolved" ? null : result.detail;
 });
 
 export const answerLinkImpl = implementation(answerLinkEffect, (input) =>

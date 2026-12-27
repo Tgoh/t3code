@@ -70,13 +70,16 @@ import {
 } from "./providerSettings";
 import { RetentionControl } from "./RetentionControl";
 import { ScheduledTasksSettings } from "./ScheduledTasksSettings";
+import { SecretsSettings } from "./SecretsSettings";
 import {
   builtSettingsPage,
   descriptionParts,
   type ISettingRow,
   type ISettingsHeld,
+  type ISettingsPageId,
   type ISettingsSection,
   type ISettingValue,
+  offersPage,
   SETTINGS_NAV,
   type ISettingsSearchItem,
   RETENTION_OFF,
@@ -255,6 +258,9 @@ export function SettingsView(props: { page: string }) {
               <Match when={environmentState().Local.LicensesPage} keyed>
                 {(licenses) => <LicensesSettings state={licenses} />}
               </Match>
+              <Match when={page() === "secrets"}>
+                <SecretsSettings />
+              </Match>
               <Match when={page() === "about"}>
                 <AboutPage />
               </Match>
@@ -277,11 +283,15 @@ function SettingsNav(props: { page: string }) {
   const dispatch = useDispatch();
   const [query, setQuery] = createSignal("");
   const [active, setActive] = createSignal(0);
+  const environmentState = useEntity(environment);
   const held = useHeld();
+  const offers = (id: ISettingsPageId) => offersPage(id, environmentState().Replica.Config ?? null);
   const items = createMemo(() => {
     const capabilities = held()?.Capabilities;
     return SEARCH_ITEMS.filter(
-      (item) => item.Capability === undefined || capabilities?.[item.Capability] === true,
+      (item) =>
+        offers(item.Page) &&
+        (item.Capability === undefined || capabilities?.[item.Capability] === true),
     );
   });
   const results = createMemo(() => searchSettings(items(), query()));
@@ -404,7 +414,7 @@ function SettingsNav(props: { page: string }) {
                 )}
               </Show>
               <SidebarMenu>
-                <For each={group.Pages}>
+                <For each={group.Pages.filter((entry) => offers(entry.Id))}>
                   {(entry) => (
                     <SidebarMenuItem data-tip={entry.Built ? undefined : "Not in this client yet"}>
                       <SidebarMenuButton

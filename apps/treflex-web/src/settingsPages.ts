@@ -58,7 +58,7 @@ export const SETTINGS_NAV = [
     Pages: [
       { Id: "connections", Label: "Environments", Icon: "Server", Built: false },
       { Id: "access", Label: "Sharing & access", Icon: "ShieldCheck", Built: true },
-      { Id: "secrets", Label: "Secrets", Icon: "KeyRound", Built: false },
+      { Id: "secrets", Label: "Secrets", Icon: "KeyRound", Built: true },
     ],
   },
   {
@@ -102,6 +102,10 @@ const PAGES: readonly ISettingsPage[] = [
 
 export const settingsPageOf = (id: string): ISettingsPage | null =>
   PAGES.find((page) => page.Id === id) ?? null;
+
+/** Whether the nav and search offer a page: Secrets only where the server has secret providers. */
+export const offersPage = (id: ISettingsPageId, config: IWireServerConfig | null): boolean =>
+  id !== "secrets" || config?.featureFlags?.secretProviders === true;
 
 /** The nav entry to highlight for a page. */
 export const settingsNavId = (id: string): string =>
@@ -1504,6 +1508,7 @@ export const T3_CONNECT_ID = "t3Connect";
 export const MCP_URL_ID = "mcpUrl";
 export const PREVIEW_TUNNEL_ID = "enablePreviewTunnel";
 export const AUTHORIZED_CLIENTS_ID = "authorizedClients";
+export const SECRET_PROVIDERS_ID = "secretProviders";
 export const VERSION_CONTROL_ID = "sourceControl";
 export const ISSUE_TRACKERS_ID = "issueTrackers";
 export const BACKGROUND_ACTIVITY_ID = "backgroundActivity";
@@ -1599,6 +1604,12 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
     Page: "access",
     Description:
       "connections server access permissions scope pairing links qr code sessions revoke devices",
+  },
+  {
+    Id: SECRET_PROVIDERS_ID,
+    Title: "Secret providers",
+    Page: "secrets",
+    Description: "1password vault credentials api key add new op cli account",
   },
   {
     Id: VERSION_CONTROL_ID,
