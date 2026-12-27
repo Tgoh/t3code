@@ -77,7 +77,7 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 - **Kept, Tam 2026-11-24: question collapse and diff wrap** (`RequestViews.tsx`, `DiffPanel.tsx`). Both are signals that reset on a thread switch, as in stock, for parity. The alternative is `QuestionCollapsed` on the session and `Wrap` on `IDiffPanel`.
 - **Kept: a frame after a treflex dispatch** (`App.tsx`, `ComposerMenus.tsx`, `TimelineRows.tsx`). `onFlush` would be wrong there: a dispatch queued behind a held entity lands after the next flush.
 - **Open: `viewport.ts` `enterPanel`** still waits a microtask for its element. It's the ref of elements that `<Show>`s in `ThreadView` mount, which have no component of their own to wait in with `onSettled`. It needs its own component if a `<Loading>` ever holds a commit there.
-- **Open: the restore repair has no caller.** `repairRestore` in `Root.ts` rebuilds draft files and restarts the Usage and Archive loads, and `Model.test.ts` restores through it. Nothing in the app snapshots yet, so it runs only in tests.
+- **Open: the restore repair has no caller.** `repairRestore` in `Root.ts` rebuilds draft files and restarts the Usage and Archive loads, and the test server's `restore` (`testing/server.ts`) goes through it. Nothing in the app snapshots yet, so it runs only in tests.
 
 ## Feedback for treflex
 
