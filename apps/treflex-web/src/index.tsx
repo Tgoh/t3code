@@ -84,6 +84,12 @@ import {
   storedDraftImpl,
   storedNewThreadsImpl,
 } from "./Infrastructure/draftMemory";
+import {
+  addToStashImpl,
+  stashChanges,
+  storedStashImpl,
+  takeFromStashImpl,
+} from "./Infrastructure/stashMemory";
 import { rememberedModelsImpl, rememberModelImpl } from "./Infrastructure/modelMemory";
 import { gitProgress } from "./Infrastructure/gitProgress";
 import { hostResources } from "./Infrastructure/hostResources";
@@ -188,6 +194,10 @@ runtime.registerImplementation(storedNewThreadsImpl);
 runtime.registerImplementation(storeDraftImpl);
 runtime.registerImplementation(storedDraftFilesImpl);
 runtime.registerImplementation(storeDraftFilesImpl);
+runtime.registerImplementation(storedStashImpl);
+runtime.registerImplementation(addToStashImpl);
+runtime.registerImplementation(takeFromStashImpl);
+runtime.registerResourceType("stashChanges", stashChanges);
 runtime.registerImplementation(storedSideChatForkImpl);
 runtime.registerImplementation(storeSideChatForkImpl);
 runtime.registerImplementation(storedChangedFilesImpl);

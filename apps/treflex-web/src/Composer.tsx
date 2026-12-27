@@ -49,6 +49,7 @@ import { CompactToggle, type IPickerTarget, ModelPicker, PermissionsChip } from 
 import { droppedThreadsText } from "./composerMentions";
 import { applyMenuItem, type IMenuItem, MENU_PLACEHOLDER } from "./composerMenu";
 import { composerScrollKey, type IComposerScrollKey } from "./composerScroll";
+import { StashButton, StashDrawer, useStashDrawer } from "./ComposerStash";
 import { createTypingGuard } from "./composerTypingGuard";
 import Dictation, {
   dictationBusy,
@@ -83,6 +84,7 @@ import { caretOnEdge, type IPromptHistoryPosition, stepPromptHistory } from "./p
 import { advanceLabel, answerPlaceholder, type IAnswering } from "./questions";
 import { trace } from "./scrollTrace";
 import { StageArt } from "./StageArt";
+import { deleteStash, restoreStash, stashDraft } from "./Stash";
 import { createStopClickGuard } from "./stopClickGuard";
 import { onThreadDrop, THREAD_DROP_TARGET } from "./threadDrag";
 import ThreadSession, {
@@ -875,9 +877,44 @@ export function Composer(props: {
     dispatch(stepEffort, session, direction);
     return true;
   };
+  const stash = useStashDrawer({
+    restore: (entryId) => {
+      const threadId = held().ThreadId;
+      void dispatch(restoreStash, environment, threadId, entryId).then(() => {
+        if (phone() || !form.isConnected || held().ThreadId !== threadId) return;
+        flush();
+        editor.focusEnd();
+      });
+    },
+    remove: (entryId) => void dispatch(deleteStash, environment, entryId),
+  });
+  const stashShown = () =>
+    stash.open() && !answering() && !ownsVoice() && !collapsed() && menu.open() === null;
+  // Follows handleStashShortcut in apps/web/src/components/chat/useComposerStash.ts.
+  const runStash = (target: EventTarget | null) => {
+    if (answering() || rewinding() || sending() || ownsVoice()) return;
+    if (
+      target instanceof HTMLElement &&
+      !form.contains(target) &&
+      (target.isContentEditable || target.matches("input, textarea, select"))
+    )
+      return;
+    if (holdsMessage()) {
+      stash.close();
+      void dispatch(stashDraft, environment, held().ThreadId);
+      return;
+    }
+    const [only, ...others] = stash.entries();
+    if (only !== undefined && others.length === 0 && !stash.open()) {
+      stash.restore(only.Id);
+      return;
+    }
+    if (!editor.focused()) expand();
+    stash.toggle();
+  };
   // Follows composerShortcutCommands in apps/web/src/components/chat/composerShortcuts.ts, and the
   // queue commands in apps/web/src/components/ChatView.tsx.
-  const runShortcut = (command: KeybindingCommand): boolean => {
+  const runShortcut = (command: KeybindingCommand, event: KeyboardEvent): boolean => {
     switch (command) {
       case "modelPicker.toggle":
         return openPicker("models");
@@ -893,6 +930,9 @@ export function Composer(props: {
         return sendNextQueued();
       case "thread.editQueuedMessage":
         return editLastQueued();
+      case "composer.stash":
+        runStash(event.target);
+        return true;
       default:
         return false;
     }
@@ -924,7 +964,7 @@ export function Composer(props: {
     if (command !== "thread.steerQueuedMessage" && command !== "thread.editQueuedMessage")
       return false;
     if (event.repeat) return sessionQueueShortcuts().Next !== null;
-    return runShortcut(command);
+    return runShortcut(command, event);
   };
 
   /** A null `caret` is one where no menu may open. */
@@ -934,6 +974,7 @@ export function Composer(props: {
   };
   const writeDraft = (text: string, start: number, end: number) => {
     typingGuard.typed();
+    stash.close();
     dispatch(setDraft, session, text);
     if (dictating())
       void dispatch(editDictation, dictation, held().ThreadId, {
@@ -1317,6 +1358,9 @@ export function Composer(props: {
         <Show when={focused() && !answering() && menu.open()}>
           {(trigger) => <ComposerCommandMenu menu={menu} trigger={trigger()} onPick={pick} />}
         </Show>
+        <Show when={stashShown()}>
+          <StashDrawer drawer={stash} />
+        </Show>
         <ComposerEditor
           ref={(handle) => {
             editor = handle;
@@ -1344,6 +1388,7 @@ export function Composer(props: {
               dispatch(cancelHeldSend, session);
               return true;
             }
+            if ((stashShown() || !stash.open()) && stash.onKey(event)) return true;
             if (onQueueKey(event)) return true;
             if (!answering() && (onMenuKey(event) || onHistoryKey(event))) return true;
             if (props.onScrollKey !== undefined && !(focused() && menu.open() !== null)) {
@@ -1422,6 +1467,16 @@ export function Composer(props: {
                 }}
               />
             </label>
+            <Show when={stash.entries().length > 0}>
+              <StashButton
+                drawer={stash}
+                onToggle={() => {
+                  // The drawer takes its keys from the editor; on a phone that would raise the keyboard.
+                  if (!phone() && !editor.focused()) editor.focus();
+                  stash.toggle();
+                }}
+              />
+            </Show>
           </Show>
           <span class="flex-1" />
           <Show when={!(phone() && ownsVoice())}>

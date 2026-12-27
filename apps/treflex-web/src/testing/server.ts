@@ -135,6 +135,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/settings")
   | typeof import("../Infrastructure/sideChatForks")
   | typeof import("../Infrastructure/sourceControlEffects")
+  | typeof import("../Infrastructure/stashMemory")
   | typeof import("../Infrastructure/terminalMemory")
   | typeof import("../Infrastructure/toasts")
   | typeof import("../Infrastructure/usageMemory");
@@ -269,6 +270,7 @@ export async function connect({
     rememberFolders: () => {},
     archivedShell: () => ({ projects: [], threads: [] }),
     storedSideChatFork: (effect) => copy(sideChatForks.get(effect.ThreadId) ?? null),
+    storedStash: () => [],
     storeSideChatFork: (effect) => {
       if (effect.Fork !== null) sideChatForks.set(effect.ThreadId, copy(effect.Fork));
       else if (sideChatForks.get(effect.ThreadId)?.CommandId === effect.CommandId)

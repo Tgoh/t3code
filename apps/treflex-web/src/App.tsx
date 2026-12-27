@@ -249,7 +249,7 @@ const EnvironmentViewBody = () => {
     );
     return true;
   };
-  const runCommand = (command: KeybindingCommand): boolean => {
+  const runCommand = (command: KeybindingCommand, event: KeyboardEvent): boolean => {
     switch (command) {
       case "commandPalette.toggle":
         setPalette(palette() === null ? "root" : null);
@@ -328,7 +328,7 @@ const EnvironmentViewBody = () => {
       default:
         return (
           runPanelShortcut(command, environmentPanelShortcuts(), dispatch) ||
-          activeComposer()?.run(command) === true
+          activeComposer()?.run(command, event) === true
         );
     }
   };
