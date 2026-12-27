@@ -118,6 +118,25 @@ describe("a draft's records", () => {
     expect(at.sent[0]?.Context).toEqual(context(ONE, TWO));
   });
 
+  it("is there for an undo of the last send or stash, and gone once the next message leaves", async () => {
+    const at = await drafting();
+    const held = () => at.server.session().Contexts.map((record) => record.contextId);
+    await at.add();
+    await at.add(TWO);
+    const both = at.server.session().Draft;
+    await at.write(chipOf(ONE));
+    await at.post();
+    expect(held()).toEqual([ONE.contextId, TWO.contextId]);
+    await at.write(both);
+    await at.post();
+    expect(at.sent[1]?.Context).toEqual(context(ONE, TWO));
+    expect(held()).toEqual([ONE.contextId, TWO.contextId]);
+    await at.write("next");
+    await at.keep();
+    await settled();
+    expect(held()).toEqual([]);
+  });
+
   it("comes back with the draft after a reload", async () => {
     const stored: IStoredDrafts = { Drafts: new Map(), Files: new Map() };
     const before = await drafting({}, stored);
