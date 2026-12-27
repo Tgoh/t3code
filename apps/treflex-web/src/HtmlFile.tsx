@@ -52,7 +52,8 @@ export default function HtmlFile(props: {
   const environmentState = useEntity(environment);
   const stream = useResource(() => environmentState().Replica.Shell, "Shell/Stream");
   const media = useMediaUrl(untrack(() => props.resource));
-  const reload = () => untrack(media.reload);
+  // `reload` leaves the last URL in place, which after a failure would show a deleted page again.
+  const reload = () => untrack(() => (media.state.Failed ? media.retry() : media.reload()));
   const [reconnects, setReconnects] = createSignal(0);
   const [pages, setPages] = createSignal<IPages | null>(null);
   const [endingUrl, setEndingUrl] = createSignal<string | null>(null);
@@ -67,7 +68,7 @@ export default function HtmlFile(props: {
     () => rowConnection(stream.status()) === "connected",
     (connected) => {
       if (!connected) lost = untrack(pages) !== null;
-      else if (lost) {
+      else if (lost || untrack(() => media.state.Failed)) {
         lost = false;
         void reload().then(() => setReconnects((count) => count + 1));
       }
@@ -79,8 +80,14 @@ export default function HtmlFile(props: {
       FileRevision: media.state.FileRevision,
       ExpiresAt: media.state.ExpiresAt,
       Reconnects: reconnects(),
+      Failed: media.state.Failed,
     }),
-    ({ Url, FileRevision, ExpiresAt, Reconnects }) => {
+    ({ Url, FileRevision, ExpiresAt, Reconnects, Failed }) => {
+      if (Failed) {
+        setPages(null);
+        restoreOnLoad = scroll;
+        return;
+      }
       if (Url === null) return;
       const now = clockNow();
       const page: IPage = {

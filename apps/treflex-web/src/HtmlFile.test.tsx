@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import HtmlFile from "./HtmlFile";
 import { htmlRenewAt } from "./htmlFrame";
 import { assetUrlEffect } from "./Infrastructure/commandEffects";
+import { serverFailure } from "./Infrastructure/serverError";
 import { featureTree } from "./testing/featureTree";
 
 vi.mock("treflex-solid", async (importOriginal) => ({
@@ -27,16 +28,20 @@ const RESTORED = {
 };
 
 function openPage(positionKey: string) {
-  const signed = { FileRevision: "r1" };
+  const signed = { FileRevision: "r1" as string | null };
   const { Features } = featureTree(
     {},
     {
       implementations: [
-        implementation(assetUrlEffect, () => ({
-          Url: `https://host/page?${signed.FileRevision}`,
-          ExpiresAt: Number.MAX_SAFE_INTEGER,
-          FileRevision: signed.FileRevision,
-        })),
+        implementation(assetUrlEffect, () => {
+          const { FileRevision } = signed;
+          if (FileRevision === null) throw serverFailure("gone");
+          return {
+            Url: `https://host/page?${FileRevision}`,
+            ExpiresAt: Number.MAX_SAFE_INTEGER,
+            FileRevision,
+          };
+        }),
       ],
     },
   );
@@ -59,7 +64,8 @@ function openPage(positionKey: string) {
   const frames = () => [...host.querySelectorAll("iframe")];
   return {
     frames,
-    change: async (next: string) => {
+    alert: () => host.querySelector('[role="alert"]')?.textContent ?? null,
+    change: async (next: string | null) => {
       signed.FileRevision = next;
       setRevision((held) => held + 1);
       await settled();
@@ -115,6 +121,24 @@ describe("HtmlFile", () => {
     expect(page.frames()).toHaveLength(2);
     page.say(next!, RESTORED);
     expect(page.frames()).toEqual([next]);
+    page.close();
+  });
+
+  it("replaces a deleted page with the failure, and shows it where it was once it's back", async () => {
+    const page = openPage("deleted");
+    await settled();
+    page.say(page.frames()[0]!, SCROLLED);
+
+    await page.change(null);
+    expect(page.frames()).toEqual([]);
+    expect(page.alert()).toContain("This file is unavailable.");
+
+    await page.change("r1");
+    expect(page.alert()).toBeNull();
+    const [frame] = page.frames();
+    const post = vi.spyOn(frame!.contentWindow!, "postMessage");
+    frame!.dispatchEvent(new Event("load"));
+    expect(post).toHaveBeenCalledWith(filePreviewRestoreScrollMessage(SCROLLED.params), "*");
     page.close();
   });
 
