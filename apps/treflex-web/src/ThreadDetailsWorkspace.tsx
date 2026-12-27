@@ -34,6 +34,7 @@ import {
   AlertDialogTitle,
 } from "./ui/AlertDialog";
 import { Button } from "./ui/Button";
+import type { ISide } from "./ui/floating";
 import {
   MenuGroup,
   MenuGroupLabel,
@@ -161,11 +162,32 @@ export function MachineRow(props: { badged: boolean; canOpen: boolean }) {
   );
 }
 
+/** The details card's row. */
+export const WorkspaceRow = () => (
+  <WorkspaceControl
+    class={ROW}
+    inertClass={INERT_ROW}
+    labelClass={LABEL}
+    menuClass={() => "w-(--anchor-width)"}
+  >
+    <ChevronDown class="ml-auto" />
+  </WorkspaceControl>
+);
+
 /**
  * Follows the "workspace" RunContextSelector in apps/web/src/components/BranchToolbar.tsx: a new
  * thread picks where it runs, and a started one says where it does.
  */
-export function WorkspaceRow() {
+export function WorkspaceControl(props: {
+  class: string;
+  inertClass: string;
+  labelClass: string;
+  menuClass: (offersPrevious: boolean) => string;
+  side?: ISide;
+  /** Runs before the menu closes, so focus it places isn't taken back by the trigger. */
+  onPick?: () => void;
+  children?: JSX.Element;
+}) {
   const session = useProvider(ThreadSession);
   const sessionState = useEntity(session);
   const dispatch = useDispatch();
@@ -179,6 +201,7 @@ export function WorkspaceRow() {
     if (value !== PREVIOUS_WORKTREE) void dispatch(chooseEnvMode, session, value as IEnvMode);
     else if (offered !== null)
       void dispatch(chooseWorktree, session, offered.WorktreePath, offered.Branch);
+    props.onPick?.();
   };
   return (
     <PathMenu path={workspace.path()}>
@@ -187,18 +210,19 @@ export function WorkspaceRow() {
           when={workspace.draft()?.OffersModes === true && !sending()}
           fallback={
             <div
-              class={INERT_ROW}
+              class={props.inertClass}
               aria-label={`Workspace: ${workspace.label()}`}
               data-tip={tip()}
               onContextMenu={onContextMenu}
             >
               <Dynamic component={workspace.icon()} />
-              <span class={LABEL}>{workspace.label()}</span>
+              <span class={props.labelClass}>{workspace.label()}</span>
             </div>
           }
         >
           <button
-            class={ROW}
+            type="button"
+            class={props.class}
             aria-label={`Workspace: ${workspace.label()}`}
             aria-haspopup="menu"
             aria-expanded="false"
@@ -214,15 +238,16 @@ export function WorkspaceRow() {
             onContextMenu={onContextMenu}
           >
             <Dynamic component={workspace.icon()} />
-            <span class={LABEL}>{workspace.label()}</span>
-            <ChevronDown class="ml-auto" />
+            <span class={props.labelClass}>{workspace.label()}</span>
+            {props.children}
           </button>
           <Presence when={trigger()} keyed>
             {(anchor) => (
               <MenuPopup
                 anchor={anchor()}
+                side={props.side ?? "bottom"}
                 align="start"
-                class="w-(--anchor-width)"
+                class={props.menuClass(previous() !== null)}
                 onClose={() => setTrigger(null)}
               >
                 <MenuGroup>

@@ -335,6 +335,18 @@ const APPEARANCE: ISettingsSection[] = [
       }),
     ],
   },
+  {
+    Title: "Advanced",
+    Rows: [
+      clientRow("persistComposerContextStrip", {
+        Id: "persistComposerContextStrip",
+        Title: "Composer context",
+        Description: "Keep branch and worktree controls below the composer after a thread starts.",
+        Control: switchControl,
+        Applied: true,
+      }),
+    ],
+  },
 ];
 
 // Follows ChatSettingsPanel in SettingsPanels.tsx.

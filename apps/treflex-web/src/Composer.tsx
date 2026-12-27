@@ -43,6 +43,7 @@ import {
 } from "./composerFocus";
 import { formatContextTokens } from "./compaction";
 import { dictationTakesEscape } from "./composerFocusRedirect";
+import { ComposerContext } from "./ComposerContext";
 import { CompactToggle, type IPickerTarget, ModelPicker, PermissionsChip } from "./ComposerMenus";
 import { droppedThreadsText } from "./composerMentions";
 import { applyMenuItem, type IMenuItem, MENU_PLACEHOLDER } from "./composerMenu";
@@ -1470,11 +1471,15 @@ export function Composer(props: {
           </Show>
         </div>
       </form>
-      <Show when={isDraft()}>
-        <div class="flex justify-end px-2 pt-2 pb-0">
+      <ComposerContext
+        running={running()}
+        onPress={keepPromptFocus}
+        onLeave={() => collapseFrame(collapseIfLeft)}
+        focusPrompt={() => editor.focus()}
+        permissions={
           <PermissionsChip context open={permissionsOpen()} onOpenChange={setPermissionsOpen} />
-        </div>
-      </Show>
+        }
+      />
     </>
   );
 }

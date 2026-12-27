@@ -173,9 +173,10 @@ export function SettingsView(props: { page: string }) {
               <Match when={page() === "appearance"}>
                 <ColorSchemeSection />
                 <Sections
-                  sections={SETTINGS_SECTIONS.appearance}
+                  sections={SETTINGS_SECTIONS.appearance.slice(0, 1)}
                   lastRow={<ThreadDetailsItemsRow />}
                 />
+                <Sections sections={SETTINGS_SECTIONS.appearance.slice(1)} />
               </Match>
               <Match when={page() === "general"}>
                 <Sections sections={SETTINGS_SECTIONS.general} />
