@@ -146,3 +146,10 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** when the server refuses or the request fails, the page only writes a warning to the console. The button stops spinning and "Checked …" keeps its old time, so the person can't tell the check failed.
 - **Status:** found by reading the code, not reproduced.
 - **Treflex:** doesn't share it. The failure shows as a toast.
+
+## Files: a live SQLite database's newest rows are left out without a word
+
+- **Where:** `new SQL.Database` in `apps/web/src/components/files/binaryPreview.worker.ts`, which gets the bytes of the main file only.
+- **What goes wrong:** a database in WAL mode keeps recent writes in a `-wal` file beside it until a checkpoint. The preview shows the tables without those rows and doesn't say any are missing; a database that was never checkpointed shows no tables at all.
+- **Status:** reproduced in stock web on 2026-12-28, with one row checkpointed and one only in the `-wal`: the preview showed one row.
+- **Treflex:** shares it, since it imports stock's worker.
