@@ -68,6 +68,7 @@ import {
   usageAccessWrite,
 } from "./providerSettings";
 import { RetentionControl } from "./RetentionControl";
+import { ScheduledTasksSettings } from "./ScheduledTasksSettings";
 import {
   builtSettingsPage,
   descriptionParts,
@@ -234,6 +235,9 @@ export function SettingsView(props: { page: string }) {
               </Match>
               <Match when={environmentState().Local.ArchivePage} keyed>
                 {(archive) => <ArchivedPage state={archive} />}
+              </Match>
+              <Match when={environmentState().Local.ScheduledTasksPage} keyed>
+                {(tasks) => <ScheduledTasksSettings state={tasks} />}
               </Match>
               <Match when={environmentState().Local.SourceControlPage} keyed>
                 {(sourceControl) => <SourceControlSettings state={sourceControl} />}

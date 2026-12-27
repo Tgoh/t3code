@@ -148,6 +148,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/notifications")
   | typeof import("../Infrastructure/preferences")
   | typeof import("../Infrastructure/rightPanelMemory")
+  | typeof import("../Infrastructure/scheduledTasks")
   | typeof import("../Infrastructure/settings")
   | typeof import("../Infrastructure/sideChatForks")
   | typeof import("../Infrastructure/sourceControlEffects")

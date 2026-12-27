@@ -49,6 +49,11 @@ import { toast, toastFailure } from "./Infrastructure/toasts";
 import { getDefaultLicensesPage, type ILicensesPage, loadLicenses } from "./LicensesPage";
 import { followStorage, getDefaultMaintenancePage, type IMaintenancePage } from "./MaintenancePage";
 import {
+  getDefaultScheduledTasksPage,
+  type IScheduledTasksPage,
+  openScheduledTasks,
+} from "./ScheduledTasksPage";
+import {
   getDefaultSourceControlPage,
   type ISourceControlPage,
   openSourceControl,
@@ -152,6 +157,8 @@ function* placePages(draft: IEnvironment, view: IAddressView | null): ActionGene
   if (!maintenance && local.MaintenancePage !== null) local.MaintenancePage = null;
   const diagnostics = view?.Kind === "settings" && view.Page === "diagnostics";
   if (!diagnostics && local.DiagnosticsPage !== null) local.DiagnosticsPage = null;
+  const tasks = view?.Kind === "settings" && view.Page === "scheduled-tasks";
+  if (!tasks && local.ScheduledTasksPage !== null) local.ScheduledTasksPage = null;
   if (usage && local.UsagePage === null) {
     local.UsagePage = yield* entity<IUsagePage>(getDefaultUsagePage(draft.EnvironmentId));
     return true;
@@ -182,6 +189,12 @@ function* placePages(draft: IEnvironment, view: IAddressView | null): ActionGene
     );
     return true;
   }
+  if (tasks && local.ScheduledTasksPage === null) {
+    local.ScheduledTasksPage = yield* entity<IScheduledTasksPage>(
+      getDefaultScheduledTasksPage(draft.EnvironmentId),
+    );
+    return true;
+  }
   return false;
 }
 
@@ -190,6 +203,8 @@ export const loadPages = action(function* loadPages(draft: IEnvironment): Action
   const { UsagePage, ArchivePage, SourceControlPage, LicensesPage, Preferences } = draft.Local;
   yield* followMaintenance(draft);
   yield* followDiagnostics(draft);
+  const { ScheduledTasksPage } = draft.Local;
+  if (ScheduledTasksPage !== null) yield* handOff(openScheduledTasks(ScheduledTasksPage));
   if (LicensesPage !== null) yield* handOff(loadLicenses(LicensesPage));
   if (SourceControlPage !== null) yield* handOff(openSourceControl(SourceControlPage));
   if (UsagePage !== null) {

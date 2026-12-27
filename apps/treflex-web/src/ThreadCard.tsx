@@ -252,7 +252,7 @@ interface IModelDisplay {
   Name: string;
 }
 
-function MachineIcon(props: { kind: EnvironmentMachineKind }) {
+export function MachineIcon(props: { kind: EnvironmentMachineKind }) {
   return (
     <Switch fallback={<Server />}>
       <Match when={props.kind === "cloud"}>

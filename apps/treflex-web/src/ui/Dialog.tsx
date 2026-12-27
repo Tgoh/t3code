@@ -37,6 +37,7 @@ import { ScrollArea } from "./ScrollArea";
 interface IDialogRoot {
   close: () => void;
   alert: boolean;
+  closesOutside: boolean;
   titleId: Accessor<string | undefined>;
   setTitleId: Setter<string | undefined>;
   descriptionId: Accessor<string | undefined>;
@@ -49,7 +50,12 @@ function useDialogRoot(): IDialogRoot {
   return useContext(DialogContext);
 }
 
-export function DialogRoot(props: { alert: boolean; onClose: () => void; children: JSX.Element }) {
+export function DialogRoot(props: {
+  alert: boolean;
+  keepsOnOutsidePress?: boolean;
+  onClose: () => void;
+  children: JSX.Element;
+}) {
   // The title and description set these from their component bodies as they mount.
   const [titleId, setTitleId] = createSignal<string | undefined>(undefined, { ownedWrite: true });
   const [descriptionId, setDescriptionId] = createSignal<string | undefined>(undefined, {
@@ -61,6 +67,7 @@ export function DialogRoot(props: { alert: boolean; onClose: () => void; childre
       if (!presence.exiting()) props.onClose();
     },
     alert: props.alert,
+    closesOutside: !props.alert && props.keepsOnOutsidePress !== true,
     titleId,
     setTitleId,
     descriptionId,
@@ -72,10 +79,19 @@ export function DialogRoot(props: { alert: boolean; onClose: () => void; childre
 /**
  * A dialog's open state lives with its caller: render it in a `Presence` so it plays its exit, and
  * close it from `onClose`, which Escape, a press outside the popup and `DialogClose` all call.
+ * `keepsOnOutsidePress` leaves it open on a press outside, for a form that would lose its edits.
  */
-export function Dialog(props: { onClose: () => void; children: JSX.Element }) {
+export function Dialog(props: {
+  onClose: () => void;
+  keepsOnOutsidePress?: boolean;
+  children: JSX.Element;
+}) {
   return (
-    <DialogRoot alert={false} onClose={props.onClose}>
+    <DialogRoot
+      alert={false}
+      keepsOnOutsidePress={props.keepsOnOutsidePress === true}
+      onClose={props.onClose}
+    >
       {props.children}
     </DialogRoot>
   );
@@ -275,7 +291,7 @@ export function DialogSurface(
         style={props.viewportStyle}
         data-slot={`${props.slot}-viewport`}
         onPointerDown={(event) => {
-          setPressedOutside(!root.alert && event.button === 0 && outside(event));
+          setPressedOutside(root.closesOutside && event.button === 0 && outside(event));
         }}
         onPointerUp={(event) => {
           if (pressedOutside() && outside(event)) root.close();

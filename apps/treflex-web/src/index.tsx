@@ -119,6 +119,7 @@ import {
 } from "./Infrastructure/maintenanceImpl";
 import { projectClones } from "./Infrastructure/projectClones";
 import { projectFavicons } from "./Infrastructure/projectFavicons";
+import { scheduledTaskImplementations, scheduledTasks } from "./Infrastructure/scheduledTasksImpl";
 import { serverConfigStream } from "./Infrastructure/serverConfigStream";
 import { shellStream } from "./Infrastructure/shellStream";
 import { rememberedPanelImpl, rememberPanelImpl } from "./Infrastructure/rightPanelMemory";
@@ -247,6 +248,10 @@ runtime.registerResourceType("resourceTelemetryHistory", resourceTelemetryHistor
 runtime.registerResourceType("processDiagnostics", processDiagnostics);
 runtime.registerResourceType("processResourceHistory", processResourceHistory);
 runtime.registerResourceType("traceDiagnostics", traceDiagnostics);
+for (const taskImpl of scheduledTaskImplementations) {
+  runtime.registerImplementation(taskImpl);
+}
+runtime.registerResourceType("scheduledTasks", scheduledTasks);
 runtime.registerImplementation(saveSecretSettingsImpl);
 runtime.registerResourceType("composerFiles", composerFiles);
 runtime.registerResourceType("vcsStatus", vcsStatus);

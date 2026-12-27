@@ -62,7 +62,7 @@ import { createScrollEnds, getVirtualizedScrollFadeClassName } from "./ui/Scroll
 import { Switch } from "./ui/Switch";
 import { toastManager } from "./ui/toastStore";
 
-const SCROLLER =
+export const BRANCH_SCROLLER =
   "min-h-0 max-h-56 scrollbar-gutter-stable overflow-x-hidden overscroll-y-contain ps-1 pe-0 py-2";
 
 const FROM_REMOTE_TIP =
@@ -112,7 +112,10 @@ function BranchNameMenu(props: { menu: IBranchNameMenu | null; onClose: () => vo
   );
 }
 
-function FromRemoteSwitch(props: { checked: boolean; onChange: (checked: boolean) => void }) {
+export function FromRemoteSwitch(props: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
   const id = createUniqueId();
   return (
     <label
@@ -228,7 +231,7 @@ const BranchMenuBody = (props: IBranchMenuProps) => {
               <ComboboxListVirtualized class="flex size-full min-h-0 min-w-0 flex-col">
                 <div
                   ref={trackScroll}
-                  class={`${SCROLLER} ${getVirtualizedScrollFadeClassName(scrollEnds())}`}
+                  class={`${BRANCH_SCROLLER} ${getVirtualizedScrollFadeClassName(scrollEnds())}`}
                   style={{ "overflow-y": "auto" }}
                   onScroll={(event) => {
                     const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;

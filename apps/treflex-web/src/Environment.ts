@@ -93,6 +93,7 @@ import { type IArchivePage, loadArchived } from "./ArchivePage";
 import type { IDiagnosticsPage } from "./DiagnosticsPage";
 import type { ILicensesPage } from "./LicensesPage";
 import type { IMaintenancePage } from "./MaintenancePage";
+import type { IScheduledTasksPage } from "./ScheduledTasksPage";
 import type { ISourceControlPage } from "./SourceControlPage";
 import {
   getDefaultDrafts,
@@ -253,6 +254,7 @@ export interface IEnvironment extends Entity<IEnvironment> {
     LicensesPage: ILicensesPage | null;
     MaintenancePage: IMaintenancePage | null;
     DiagnosticsPage: IDiagnosticsPage | null;
+    ScheduledTasksPage: IScheduledTasksPage | null;
     Drafts: IDrafts;
     /** Messages set aside on this device, newest first. */
     Stash: IStashEntry[];
@@ -305,6 +307,7 @@ export function* newEnvironment(
     LicensesPage: null,
     MaintenancePage: null,
     DiagnosticsPage: null,
+    ScheduledTasksPage: null,
     Drafts: getDefaultDrafts(),
     Stash: [],
     ThreadUndo: getDefaultThreadUndo(),
