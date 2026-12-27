@@ -1,11 +1,12 @@
 import { render } from "@solidjs/web";
 import { clearAllComposerDraftHistory } from "@t3tools/client-runtime/composer-editor/draft-history-cache";
 import type { ComposerSelectionRange } from "@t3tools/client-runtime/composer-editor/selection";
-import { createSignal, flush } from "solid-js";
+import { createSignal, flush, onCleanup } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import "./index.css";
+import { type IComposerChip, modelKey } from "./chipDocument";
 import { ComposerEditor, type IComposerEditorHandle } from "./ComposerEditor";
 
 const disposers: (() => void)[] = [];
@@ -23,8 +24,33 @@ interface IMountOptions {
   width?: number;
 }
 
+const DEPLOY = { name: "deploy", displayName: "Deploy", path: "/s", enabled: true } as never;
+
+function mountedChip(props: { chip: IComposerChip }) {
+  onCleanup(() => (chipsLeft -= 1));
+  chipsLeft += 1;
+  const { chip } = props;
+  const label =
+    chip.Kind === "file"
+      ? chip.Path
+      : chip.Kind === "skill" || chip.Kind === "thread"
+        ? chip.Label
+        : chip.Model;
+  return (
+    <button type="button" class="chip" onClick={() => chipClicks.push(label)}>
+      {label}
+    </button>
+  );
+}
+let chipsLeft = 0;
+let chipClicks: string[] = [];
+
 /** The editor as the composer holds it: each edit comes back as its value. */
 function mount(options: IMountOptions = {}) {
+  const [skills, setSkills] = createSignal<readonly never[]>([DEPLOY]);
+  const [models] = createSignal<ReadonlySet<string>>(new Set([modelKey("codex", "gpt-6")]));
+  const Chip = mountedChip;
+  chipClicks = [];
   const [draft, setDraft] = createSignal({
     key: options.draftKey === undefined ? "thread-1" : options.draftKey,
     text: options.value ?? "",
@@ -32,6 +58,7 @@ function mount(options: IMountOptions = {}) {
   const [readOnly, setReadOnly] = createSignal(false);
   const [disabled, setDisabled] = createSignal(false);
   const changes: { text: string; selection: ComposerSelectionRange; edited: boolean }[] = [];
+  const touching: boolean[] = [];
   const host = document.createElement("div");
   host.style.width = `${options.width ?? 400}px`;
   document.body.append(host);
@@ -50,8 +77,15 @@ function mount(options: IMountOptions = {}) {
         disabled={disabled()}
         readOnly={readOnly()}
         held={false}
-        onChange={(text, selection, edited) => {
+        chips={{
+          skills,
+          models,
+          threadTitle: (threadId) => (threadId === "t-1" ? "Fix login" : undefined),
+          render: (chip) => <Chip chip={chip} />,
+        }}
+        onChange={(text, selection, edited, atChip) => {
           changes.push({ text, selection, edited });
+          touching.push(atChip);
           if (edited) setDraft((held) => ({ ...held, text }));
         }}
         onKeyDown={options.onKeyDown ?? (() => false)}
@@ -71,6 +105,9 @@ function mount(options: IMountOptions = {}) {
     host,
     editor,
     changes,
+    touching,
+    chips: () => [...host.querySelectorAll(".chip")].map((chip) => chip.textContent),
+    setSkills,
     unmount,
     draft: () => {
       flush();
@@ -374,6 +411,144 @@ describe("undo", () => {
     });
     editor.element.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
+  });
+});
+
+describe("chips", () => {
+  const FILE = "[a.ts](src/a.ts)";
+  const THREAD = "[Fix login](t3-thread://v2/env-1/t-1)";
+  const undo = () => userEvent.keyboard("{ControlOrMeta>}z{/ControlOrMeta}");
+
+  it("shows a draft's files, skills, models and threads as chips, and answers as text", () => {
+    const text = `${FILE} $deploy model:codex/gpt-6 ${THREAD}\n$nope end`;
+    const { editor, chips } = mount({ value: text });
+    expect(chips()).toEqual(["src/a.ts", "Deploy", "gpt-6", "Fix login"]);
+    expect(editor.text()).toBe(text);
+    const answer = mount({ value: text, draftKey: null });
+    expect(answer.chips()).toEqual([]);
+    expect(answer.editor.text()).toBe(text);
+  });
+
+  it("steps the caret over a chip, and opens no menu beside one", async () => {
+    const { editor, touching } = mount({ value: `a${THREAD}b` });
+    caretAt(editor, 0);
+    await userEvent.keyboard("{ArrowRight}");
+    expect(editor.selection().start).toBe(1);
+    expect(touching.at(-1)).toBe(true);
+    await userEvent.keyboard("{ArrowRight}");
+    expect(editor.selection().start).toBe(1 + THREAD.length);
+    await userEvent.keyboard("{ArrowRight}");
+    expect(touching.at(-1)).toBe(false);
+    await userEvent.keyboard("{ArrowLeft}{ArrowLeft}x");
+    expect(editor.text()).toBe(`ax${THREAD}b`);
+  });
+
+  it("takes text on either side of chips that touch the ends of a line", async () => {
+    const { editor, chips } = mount({ value: `${THREAD}${THREAD}` });
+    expect(chips()).toHaveLength(2);
+    editor.focusEnd();
+    await userEvent.keyboard(" z");
+    caretAt(editor, 0);
+    await userEvent.keyboard("a ");
+    expect(editor.text()).toBe(`a ${THREAD}${THREAD} z`);
+  });
+
+  it("deletes a chip whole with one key, and undo brings it back", async () => {
+    const { editor, draft, chips } = mount({ value: `x ${FILE} y` });
+    caretAt(editor, 2 + FILE.length);
+    await userEvent.keyboard("{Backspace}");
+    expect(draft()).toBe("x  y");
+    expect(chipsLeft).toBe(0);
+    await undo();
+    expect(draft()).toBe(`x ${FILE} y`);
+    expect(chips()).toEqual(["src/a.ts"]);
+    caretAt(editor, 2);
+    await userEvent.keyboard("{Delete}");
+    expect(draft()).toBe("x  y");
+  });
+
+  it.each([0, 1, 1 + THREAD.length, 2 + THREAD.length, 3 + THREAD.length])(
+    "reads back a caret at %i around a chip for voice",
+    (offset) => {
+      const { editor, chips } = mount({ value: `a${THREAD}b\nc` });
+      expect(chips()).toEqual(["Fix login"]);
+      caretAt(editor, offset);
+      expect(editor.selection()).toEqual({ start: offset, end: offset });
+    },
+  );
+
+  it("puts spoken words in beside a chip without redrawing it", () => {
+    const { host, editor, setText } = mount({ value: `${FILE} end` });
+    const chip = host.querySelector(".chip");
+    caretAt(editor, FILE.length + 1);
+    setText(`${FILE} spoken end`);
+    expect(editor.selection()).toEqual({ start: FILE.length + 8, end: FILE.length + 8 });
+    expect(host.querySelector(".chip")).toBe(chip);
+  });
+
+  it("makes chips of a paste, spaced from the words around it", () => {
+    const { editor, chips, draft } = mount({ value: "see" });
+    editor.focusEnd();
+    paste(editor.element, FILE);
+    expect(draft()).toBe(`see ${FILE} `);
+    paste(editor.element, "<t3-thread://v2/env-1/t-1>\r\n$deploy");
+    expect(draft()).toBe(`see ${FILE} ${THREAD}\n$deploy `);
+    expect(chips()).toEqual(["src/a.ts", "Fix login", "Deploy"]);
+  });
+
+  it("pastes a path into an open @ search as text", () => {
+    const { editor, chips } = mount({ value: "@src" });
+    editor.focusEnd();
+    paste(editor.element, "/a.ts ");
+    expect(editor.text()).toBe("@src/a.ts ");
+    expect(chips()).toEqual([]);
+  });
+
+  it("copies and cuts a chip as the text it stands for", async () => {
+    const { editor } = mount({ value: `x ${THREAD}` });
+    editor.focus();
+    await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}");
+    expect(editor.element.querySelector(".composer-chip-range-selected")).not.toBeNull();
+    const clipboardData = new DataTransfer();
+    editor.element.dispatchEvent(
+      new ClipboardEvent("cut", { clipboardData, bubbles: true, cancelable: true }),
+    );
+    expect(clipboardData.getData("text/plain")).toBe(`x ${THREAD}`);
+    expect(editor.text()).toBe("");
+  });
+
+  it("follows the skills on offer without reporting an edit", async () => {
+    const { editor, chips, changes, set, setSkills, draft } = mount({ value: "$deploy now" });
+    set(() => setSkills([]));
+    expect(chips()).toEqual([]);
+    set(() => setSkills([DEPLOY]));
+    expect(chips()).toEqual(["Deploy"]);
+    expect(changes.some((change) => change.edited)).toBe(false);
+
+    caretAt(editor, "$deploy".length);
+    await userEvent.keyboard("{Backspace}");
+    set(() => setSkills([]));
+    await undo();
+    expect(draft()).toBe("$deploy now");
+    expect(chips()).toEqual([]);
+  });
+
+  it("clicks a chip's button without moving the caret or taking focus", async () => {
+    const { host, editor } = mount({ value: `${FILE} end` });
+    editor.focusEnd();
+    await userEvent.click(host.querySelector(".chip")!);
+    expect(chipClicks).toEqual(["src/a.ts"]);
+    expect(document.activeElement).toBe(editor.element);
+    expect(editor.selection().start).toBe(FILE.length + 4);
+  });
+
+  it("keeps the box's height for a line with a chip, and cleans chips up", () => {
+    const { host, setText, unmount } = mount({ value: "one\ntwo\nthree\nfour" });
+    const plain = host.offsetHeight;
+    setText(`one ${FILE}\ntwo\nthree\nfour`);
+    expect(host.offsetHeight).toBe(plain);
+    unmount();
+    expect(chipsLeft).toBe(0);
   });
 });
 

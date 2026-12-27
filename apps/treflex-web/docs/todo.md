@@ -78,7 +78,7 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
     - the side chat header's "Add to chat" and Delete;
     - the read-only bar's live status line (stock's `formatProviderSubagentStatus`), and the pane's "Subagent of" and "Context from" dividers;
     - forgetting the session of a side chat that was deleted unused, which stays until reload.
-- **Composer.** Chips in place of markdown links, keyboard shortcuts, the stash and multi-model send. See "Composer: no stash…".
+- **Composer.** Keyboard shortcuts, the stash and multi-model send. See "Composer: no stash…".
 - **Thread details and git.** The rest of the branch picker: paging, worktree moves, pull request checkout and "Start from remote". See "Thread details, branches".
 - **What's left of the right panel's tabs.** Preview file tabs, shown in italics and replaced by the next file, reopening a closed tab, and the setting that shares one panel width between threads. See "Right panel".
 - **Diff panel.** The Commits submenu, the base ref picker, the file tree, hide test files and lazy loading of large Git diffs. See the "Diff panel" entries.

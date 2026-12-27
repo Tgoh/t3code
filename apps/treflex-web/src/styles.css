@@ -106,6 +106,8 @@
   --guest-surface: color-mix(in srgb, var(--guest) 14%, var(--message-surface));
   --thread-link: #006f6b;
   --file-link: oklch(0.5 0.11 215);
+  --skill-link: #92439f;
+  --model-link: #6c6500;
   --success: oklch(69.6% 0.17 162.48);
   --success-foreground: oklch(50.8% 0.118 165.612);
   --warning: oklch(76.9% 0.188 70.08);
@@ -198,6 +200,8 @@
   --error-surface: color-mix(in srgb, var(--error) 16%, transparent);
   --thread-link: oklch(76% 0.12 190);
   --file-link: oklch(0.76 0.11 215);
+  --skill-link: #bf6ecc;
+  --model-link: #989016;
   --border: rgb(255 255 255 / 8%);
   --input: rgb(255 255 255 / 11%);
   --info-foreground: oklch(70.7% 0.165 254.624);

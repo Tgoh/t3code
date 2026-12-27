@@ -35,6 +35,30 @@
   word-spacing: 0.01px;
 }
 
+/* Chromium paints the caret before a wrapped chip on the chip's line. An empty inline box keeps it
+   beside the text before; a selected chip needs a single box for its outline or highlight. */
+.composer-tiptap
+  .composer-chip:not(.ProseMirror-selectednode, .composer-chip-range-selected)::before {
+  content: "";
+  display: inline-block;
+}
+
+.composer-tiptap .ProseMirror-selectednode {
+  outline: 2px solid var(--contrast-ring);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+
+.composer-tiptap.ProseMirror-focused .composer-chip-range-selected::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  background: Highlight;
+  opacity: 0.3;
+  pointer-events: none;
+}
+
 /* Stock keys these on a .dark class;Infrastructure/appearance.ts sets data-theme instead. */
 @custom-variant dark (&:is([data-theme="dark"], [data-theme="dark"] *));
 @custom-variant light (&:not([data-theme="dark"], [data-theme="dark"] *));

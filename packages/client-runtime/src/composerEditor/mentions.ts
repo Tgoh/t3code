@@ -11,6 +11,7 @@ import {
   composerMathRanges,
   type ComposerInlineToken,
 } from "@t3tools/shared/composerInlineTokens";
+import { detectComposerTrigger } from "@t3tools/shared/composerTrigger";
 import { markdownMathRanges } from "./markdownMath.ts";
 
 export type ComposerPromptSegment =
@@ -262,4 +263,14 @@ export function splitPromptIntoComposerSegments(
   references?: ContextReferences,
 ): ComposerPromptSegment[] {
   return splitPromptTextIntoComposerSegments(prompt, references);
+}
+
+export function pastedPathQueryLength(
+  lineBefore: string,
+  pasted: string,
+  pathQueryActive = true,
+): number {
+  if (!pathQueryActive) return 0;
+  if (detectComposerTrigger(lineBefore, lineBefore.length)?.kind !== "path") return 0;
+  return /^\S*/.exec(pasted)![0].length;
 }

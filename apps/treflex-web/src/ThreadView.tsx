@@ -29,6 +29,7 @@ import { ProjectBadge, ProviderIcon } from "./brand";
 import { Composer, COMPOSER_LANE, COMPOSER_SURFACE, FileDropSection } from "./Composer";
 import type { IComposerScrollKey } from "./composerScroll";
 import Environment from "./Environment";
+import { FolderCatalog } from "./FolderCatalog";
 import HistoryWindow, { loadEarlier, type IHistoryWindow } from "./HistoryWindow";
 import { type IThreadMenuItem, ThreadMenu, UsageRing } from "./HeaderActions";
 import { ArrowUpLeft, ArrowUpRight, ChevronDown, X } from "./icons";
@@ -980,7 +981,9 @@ const ThreadConversation = (
 ) => {
   return (
     <ThreadSession value={props.state}>
-      <ThreadConversationBody {...props} />
+      <FolderCatalog>
+        <ThreadConversationBody {...props} />
+      </FolderCatalog>
     </ThreadSession>
   );
 };

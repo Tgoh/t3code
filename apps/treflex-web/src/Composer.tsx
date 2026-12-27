@@ -28,6 +28,7 @@ import {
   shouldHandleAttachmentPaste,
   splitTransferredFiles,
 } from "./attachmentIntake";
+import { useComposerChips } from "./ComposerChips";
 import { ComposerCommandMenu, useComposerMenu } from "./ComposerCommandMenu";
 import { ComposerEditor, type IComposerEditorHandle } from "./ComposerEditor";
 import {
@@ -799,8 +800,9 @@ export function Composer(props: {
       End: end,
     });
   };
-  const [cursor, setCursor] = createSignal(0);
+  const [cursor, setCursor] = createSignal<number | null>(0);
   const menu = useComposerMenu(() => held().Draft, cursor);
+  const chips = useComposerChips(menu.skills);
   useDictationKeys(
     () => {
       if (!owns() || answering() || !voiceOffered()) return;
@@ -818,9 +820,10 @@ export function Composer(props: {
     },
   );
 
-  const moveCaret = (text: string, caret: number) => {
+  /** A null `caret` is one where no menu may open. */
+  const moveCaret = (text: string, caret: number | null) => {
     setCursor(caret);
-    if (!answering()) menu.search(text, caret);
+    if (!answering() && caret !== null) menu.search(text, caret);
   };
   const writeDraft = (text: string, start: number, end: number) => {
     typingGuard.typed();
@@ -1219,8 +1222,9 @@ export function Composer(props: {
           value={text()}
           disabled={answerLocked()}
           readOnly={submittingVoice()}
-          onChange={(value, { start, end }, edited) => {
-            moveCaret(value, start);
+          chips={chips}
+          onChange={(value, { start, end }, edited, atChip) => {
+            moveCaret(value, atChip ? null : start);
             if (!edited) return;
             const question = answering();
             if (question === undefined) writeDraft(value, start, end);

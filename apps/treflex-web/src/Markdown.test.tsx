@@ -90,6 +90,24 @@ describe("Markdown", () => {
     host.remove();
   });
 
+  it("keeps drawing text that streams in after a file path", () => {
+    const [text, setText] = createSignal("See /home/me/a.ts and");
+    const { Features } = featureTree();
+    const host = document.createElement("div");
+    const dispose = render(
+      () => (
+        <Features>
+          <Markdown text={text()} fromUser={false} />
+        </Features>
+      ),
+      host,
+    );
+    setText("See /home/me/a.ts and the rest");
+    flush();
+    expect(host.textContent).toBe("See a.ts and the rest");
+    dispose();
+  });
+
   it("copies a table's file chips as the Markdown they came from", () => {
     vi.stubGlobal(
       "ResizeObserver",
