@@ -238,7 +238,7 @@ describe("positions for voice", () => {
     const { editor } = mount({ value: "one\ntwo" });
     caretAt(editor, 2);
     await userEvent.keyboard("{Shift>}{ArrowRight}{ArrowRight}{ArrowRight}{/Shift}");
-    expect(editor.selection()).toEqual({ start: 2, end: 5 });
+    await vi.waitFor(() => expect(editor.selection()).toEqual({ start: 2, end: 5 }));
   });
 
   it("puts the caret after words that arrive in the middle", () => {
