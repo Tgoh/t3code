@@ -1,13 +1,19 @@
-import { DEFAULT_CLIENT_SETTINGS, type TerminalSummary } from "@t3tools/contracts";
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  type KeybindingCommand,
+  type TerminalSummary,
+} from "@t3tools/contracts";
 import { fireResource, settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
-import { closeThread, selectThread } from "./Environment";
+import { closeThread, panelShortcuts, selectThread } from "./Environment";
 import { serverFailure } from "./Infrastructure/serverError";
 import { readRememberedTerminal } from "./Infrastructure/terminalMemory";
 import type { ITerminalStatus } from "./Infrastructure/terminalSession";
 import type { IWireShellItem, IWireThreadItem } from "./Infrastructure/wire";
+import { surfaceId, terminalOf } from "./RightPanel";
 import { writeSetting } from "./Settings";
+import { runPanelShortcut } from "./shortcuts";
 import {
   activateShell,
   addTerminal,
@@ -19,7 +25,13 @@ import {
   setTerminalHeight,
   shellLabel,
 } from "./Terminal";
-import { runScript } from "./ThreadSession";
+import {
+  closeSurfaces,
+  openTerminalTab,
+  runScript,
+  showSurface,
+  toggleRightPanel,
+} from "./ThreadSession";
 import { connect, ENV, type ITestServer } from "./testing/server";
 import { emptyProjection, event, snapshotOf, THREAD_ID } from "./testing/threadFixture";
 
@@ -29,7 +41,7 @@ describe("the terminal", () => {
       kind: "snapshot",
       snapshot: {
         snapshotSequence: 1,
-        projects: [{ id: "p-1", title: "One", workspaceRoot: "/root" }],
+        projects: [{ id: "p-1", title: "One", workspaceRoot: "/root", scripts: [] }],
         threads: [],
         archivedThreads: [],
       },
@@ -653,5 +665,143 @@ describe("the terminal", () => {
     await server.open();
     await settled();
     expect(attached(server).map((row) => row.TerminalId)).toEqual(["term-1"]);
+  });
+
+  describe("in a right panel tab", () => {
+    /** The drawer open on `term-1`, and a tab for each of `shells` from `term-2` on. */
+    const withTabs = async (count: number, commands: Record<string, unknown> = {}) => {
+      const server = await connect({ commands: commands as never });
+      await server.open();
+      await withProject(server, null);
+      await server.runtime.dispatch(openTerminal, server.terminalId());
+      const run = async (work: Promise<unknown>) => {
+        await work;
+        await settled();
+      };
+      const right = () => server.session().Panels.Right;
+      for (let index = 0; index < count; index += 1)
+        await run(server.runtime.dispatch(openTerminalTab, server.sessionId()));
+      const ids = Array.from({ length: count + 1 }, (_, index) => `term-${index + 1}`);
+      await server.sendTerminals(listed("manager-1", ...ids.map((id) => summary(id))));
+      await settled();
+      return {
+        server,
+        right,
+        tabs: () => right().Surfaces.map(surfaceId),
+        front: () => terminalOf(right())!,
+        attached: () => attached(server).map((row) => row.TerminalId),
+        show: (id: string) => run(server.runtime.dispatch(showSurface, server.sessionId(), id)),
+        close: (...held: string[]) =>
+          run(server.runtime.dispatch(closeSurfaces, server.sessionId(), held)),
+        split: () =>
+          run(server.runtime.dispatch(addTerminal, terminalOf(right())!.$Id, "vertical")),
+        press: async (command: KeybindingCommand) => {
+          const shown = server.runtime.select(panelShortcuts, server.environment());
+          runPanelShortcut(
+            command,
+            shown,
+            (action, target, ...args) => server.runtime.dispatch(action, target as never, ...args),
+            "right-panel",
+          );
+          await settled();
+        },
+      };
+    };
+
+    it("holds its own shells, which the drawer leaves out, attached only while it's on screen", async () => {
+      const held = await withTabs(2);
+      expect(held.tabs()).toEqual(["terminal:term-2", "terminal:term-3"]);
+      expect(panel(held.server).Layout.TerminalIds).toEqual(["term-1"]);
+      expect(held.attached()).toEqual(["term-1", "term-3"]);
+      expect(held.front().Shells["term-3"]).toMatchObject({ FocusOnMount: true });
+      const focuses = held.server.device.ShellFocuses;
+      await held.show("terminal:term-2");
+      expect(held.attached()).toEqual(["term-1", "term-2"]);
+      expect(held.server.device.ShellFocuses).toBe(focuses + 1);
+      await held.server.runtime.dispatch(selectThread, held.server.envId(), "other");
+      await settled();
+      expect(held.attached()).toEqual([]);
+      await held.server.open();
+      await settled();
+      expect(held.attached()).toEqual(["term-1", "term-2"]);
+      expect(held.server.device.ShellFocuses).toBe(focuses + 1);
+      await held.server.runtime.dispatch(toggleRightPanel, held.server.sessionId());
+      await settled();
+      expect(held.attached()).toEqual(["term-1"]);
+    });
+
+    it("comes back after a reload with its split, and starts its shells only once shown", async () => {
+      const before = await withTabs(1);
+      await before.split();
+      await before.server.runtime.dispatch(openTerminalTab, before.server.sessionId());
+      await settled();
+      const after = await connect({ stored: before.server.stored });
+      await after.open();
+      await withProject(after, null);
+      await settled();
+      const { Surfaces } = after.session().Panels.Right;
+      expect(Surfaces.map(surfaceId)).toEqual(["terminal:term-2", "terminal:term-4"]);
+      expect(attached(after).map((row) => row.TerminalId)).toEqual(["term-4"]);
+      await after.runtime.dispatch(showSurface, after.sessionId(), "terminal:term-2");
+      await settled();
+      expect(terminalOf(after.session().Panels.Right)?.Layout.Groups).toMatchObject([
+        { TerminalIds: ["term-2", "term-3"], SplitDirection: "vertical" },
+      ]);
+      expect(attached(after).map((row) => row.TerminalId)).toEqual(["term-2", "term-3"]);
+    });
+
+    it("closing it ends every shell in it, and it stays with the error while the server refuses", async () => {
+      const closes: string[] = [];
+      let refuse = true;
+      const held = await withTabs(1, {
+        closeTerminal: (effect: { TerminalId: string }) => {
+          if (refuse) throw serverFailure("server said no");
+          closes.push(effect.TerminalId);
+        },
+      });
+      await held.split();
+      await held.close("terminal:term-2");
+      expect(held.front().Shells["term-2"]).toMatchObject({ Error: "server said no" });
+      refuse = false;
+      await held.close("terminal:term-2");
+      expect(closes).toEqual(["term-2", "term-3"]);
+      expect(held.tabs()).toEqual([]);
+      expect(held.right().Open).toBe(false);
+      expect(held.server.environment().Local.ClosedTabs).toEqual([]);
+      expect(panel(held.server).Layout.TerminalIds).toEqual(["term-1"]);
+    });
+
+    it("loses a shell another client closed, and goes with its last, without taking the keyboard", async () => {
+      const held = await withTabs(2);
+      await held.split();
+      await held.server.sendTerminals({ type: "upsert", terminal: summary("term-4") });
+      const focuses = held.server.device.ShellFocuses;
+      const drop = async (terminalId: string) => {
+        await held.server.sendTerminals({ type: "remove", threadId: THREAD_ID, terminalId });
+        await settled();
+      };
+      await drop("term-3");
+      expect(held.tabs()).toEqual(["terminal:term-2", "terminal:term-3"]);
+      expect(held.front().Layout.TerminalIds).toEqual(["term-4"]);
+      await drop("term-4");
+      expect(held.tabs()).toEqual(["terminal:term-2"]);
+      expect(held.attached()).toEqual(["term-1", "term-2"]);
+      expect(held.server.device.ShellFocuses).toBe(focuses);
+    });
+
+    it("takes the terminal commands while it has the keyboard, and leaves the drawer alone", async () => {
+      const held = await withTabs(1);
+      await held.press("terminal.split");
+      await held.press("terminal.new");
+      expect(held.tabs()).toEqual(["terminal:term-2", "terminal:term-4"]);
+      const active = () => held.front().Layout.ActiveTerminalId;
+      const seen: string[] = [];
+      for (const command of ["next", "next", "next", "previous"] as const) {
+        await held.press(`terminal.${command}`);
+        seen.push(active());
+      }
+      expect(seen).toEqual(["term-2", "term-3", "term-4", "term-3"]);
+      expect(panel(held.server).Layout.TerminalIds).toEqual(["term-1"]);
+    });
   });
 });

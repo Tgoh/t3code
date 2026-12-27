@@ -186,6 +186,7 @@ import {
 } from "./OpenThread";
 import {
   type IRememberedSurface,
+  type IReopenableSurface,
   rememberedPanelEffect,
   rememberPanelEffect,
 } from "./Infrastructure/rightPanelMemory";
@@ -201,6 +202,7 @@ import {
   isPreviewTab,
   type IRightPanel,
   type ISurface,
+  type ITerminalSurface,
   movedOrder,
   openSurface,
   removeSurfaces,
@@ -208,6 +210,8 @@ import {
   shownTree,
   surfaceId,
   surfaceOf,
+  terminalOf,
+  terminalTabsOf,
 } from "./RightPanel";
 import { type IPromptHistoryEntry, promptHistoryEntries, recallablePrompt } from "./promptHistory";
 import {
@@ -257,14 +261,22 @@ import {
   serverFailure,
   unansweredFailure,
 } from "./Infrastructure/serverError";
+import { typingElsewhereEffect } from "./Infrastructure/terminalFocus";
 import { toast, toastFailure } from "./Infrastructure/toasts";
 import {
+  activateShell,
   detachTerminal,
+  endShell,
   type IServerTerminals,
   type ITerminal,
   type ITerminalShell,
+  launchesOf,
+  newTerminalTab,
+  reattachTerminalTab,
   restoreTerminal,
   runInTerminal,
+  settleTerminalTab,
+  terminalTab,
 } from "./Terminal";
 import {
   getDefaultThreadDetails,
@@ -901,6 +913,8 @@ export interface IPanels {
   /** The right panel's tab on screen. */
   ShownSurfaceId: string | null;
   TerminalEntityId: Id<ITerminal>;
+  /** The right panel's terminal tab on screen. */
+  TerminalTabId: Id<ITerminal> | null;
   /** The focused shell's entity while the drawer is open, which split, new and close act on. */
   ActiveShellId: Id<ITerminalShell> | null;
   SideChats: boolean;
@@ -921,6 +935,7 @@ export function* panels(draft: IThreadSession): SelectorGenerator<IPanels> {
       sideThreadKindOf(thread.Thread) === null &&
       replica?.Config?.environment?.capabilities.sideChats === true,
     TerminalEntityId: draft.Terminal.$Id,
+    TerminalTabId: terminalOf(draft.Panels.Right)?.$Id ?? null,
     ActiveShellId: draft.Terminal.Open
       ? (draft.Terminal.Shells[draft.Terminal.Layout.ActiveTerminalId]?.$Id ?? null)
       : null,
@@ -3219,6 +3234,7 @@ const detachThread = action(function* detachThread(draft: IThreadSession): Actio
     yield* closeResource(row, "Command/Output");
   }
   yield* handOff(detachTerminal(draft.Terminal));
+  for (const { Panel } of terminalTabsOf(draft.Panels.Right)) yield* handOff(detachTerminal(Panel));
   yield* followCheckout(draft);
 });
 
@@ -3227,6 +3243,8 @@ const reattachThread = action(function* reattachThread(draft: IThreadSession): A
     yield* openOutput(draft, row);
   }
   yield* handOff(restoreTerminal(draft.Terminal));
+  for (const { Panel } of terminalTabsOf(draft.Panels.Right))
+    yield* handOff(reattachTerminalTab(Panel));
   yield* followCheckout(draft);
 });
 
@@ -3365,7 +3383,8 @@ function* readShown(draft: IThreadSession): ActionGenerator {
   const shown = selection?.SelectedThreadId === draft.ThreadId ? shownSurface(Right) : null;
   const diff = diffOf(Right);
   if (diff !== null && shown?.Kind !== "diff") yield* unfollowDiff(diff);
-  if (shown === null || shown.Kind === "thread") return;
+  for (const { Panel } of terminalTabsOf(Right)) yield* handOff(settleTerminalTab(Panel, false));
+  if (shown === null || shown.Kind === "thread" || shown.Kind === "terminal") return;
   if (shown.Kind === "diff") {
     if (shown.Panel.Stale) yield* readDiff(draft, shown.Panel);
     return;
@@ -3785,8 +3804,14 @@ export const followCheckout = action(function* followCheckout(
   yield* publishToNearest(draft, "Git/StatusFollowed");
 });
 
+function rememberedSurface(surface: Exclude<ISurface, ITerminalSurface>): IReopenableSurface;
+function rememberedSurface(surface: ISurface): IRememberedSurface;
 function rememberedSurface(surface: ISurface): IRememberedSurface {
   switch (surface.Kind) {
+    case "terminal": {
+      const { Id, Panel } = surface;
+      return { Kind: "terminal", Id, Layout: Panel.Layout, Launches: launchesOf(Panel) };
+    }
     case "thread":
       return { Kind: "thread", ThreadId: surface.ThreadId };
     case "file": {
@@ -3836,6 +3861,10 @@ function* restoredSurface(
     const panel = yield* newFile(draft, Source, RevealLine, Trail ?? null, Preview === true);
     return { Kind: "file", Panel: panel };
   }
+  if (surface.Kind === "terminal") {
+    const { Id, Layout, Launches } = surface;
+    return { Kind: "terminal", Id, Panel: yield* terminalTab(draft, Layout, Launches) };
+  }
   const { Kind: _kind, ...kept } = surface;
   const panel = yield* entity<IDiffPanel>({
     ...kept,
@@ -3852,7 +3881,7 @@ function* restoredSurface(
 
 // Follows reopenClosedView in apps/web/src/reopenClosedView.ts.
 /** Brings a closed tab back in front, in the workspace the thread has now. */
-export function* reopenSurface(draft: IThreadSession, closed: IRememberedSurface): ActionGenerator {
+export function* reopenSurface(draft: IThreadSession, closed: IReopenableSurface): ActionGenerator {
   const cwd = yield* select(searchRoot, draft);
   if (closed.Kind === "file") {
     const { Source, RevealLine, Trail } = closed;
@@ -3900,16 +3929,77 @@ function* closableTabs(draft: IThreadSession): SelectorGenerator<IClosedTab[]> {
   const { Surfaces, FrontId } = draft.Panels.Right;
   const isFront = (held: ISurface) => surfaceId(held) === FrontId;
   const frontLast = [...Surfaces.filter((held) => !isFront(held)), ...Surfaces.filter(isFront)];
-  return frontLast.map((held) => ({
-    ThreadId: draft.ThreadId,
-    SurfaceId: surfaceId(held),
-    Surface: rememberedSurface(held),
-  }));
+  return frontLast.flatMap((held) =>
+    held.Kind === "terminal"
+      ? []
+      : [
+          {
+            ThreadId: draft.ThreadId,
+            SurfaceId: surfaceId(held),
+            Surface: rememberedSurface(held),
+          },
+        ],
+  );
 }
 
+export const openTerminalTab = action(function* openTerminalTab(
+  draft: IThreadSession,
+): ActionGenerator {
+  const surface = yield* newTerminalTab(draft);
+  if (surface === null) return;
+  openSurface(draft.Panels.Right, surface);
+  yield* panelChanged(draft);
+  yield* focusTerminalTab(draft);
+});
+
+/** Moves the keyboard to the terminal tab on screen, if the panel shows one. */
+function* focusTerminalTab(draft: IThreadSession): ActionGenerator {
+  const terminal = terminalOf(draft.Panels.Right);
+  if (terminal !== null) yield* handOff(settleTerminalTab(terminal, true));
+}
+
+/** Follows what a terminal tab's shells did, and takes the tab out with its last one. */
+export const followTerminalTab = action(function* followTerminalTab(
+  draft: IThreadSession,
+  closedHere: boolean,
+): ActionGenerator {
+  const { Right } = draft.Panels;
+  const front = Right.FrontId;
+  const empty = terminalTabsOf(Right).filter((tab) => tab.Panel.Layout.TerminalIds.length === 0);
+  if (empty.length === 0) {
+    yield* storePanel(draft);
+    return;
+  }
+  removeSurfaces(Right, empty.map(surfaceId));
+  yield* panelChanged(draft);
+  if (closedHere && Right.FrontId !== front && !(yield* typingElsewhereEffect()))
+    yield* focusTerminalTab(draft);
+});
+
+// Follows cycleThreadTerminal in apps/web/src/lib/cycleThreadTerminal.ts.
+/** Moves to the shell before or after the active one, across all the panel's terminal tabs. */
+export const cycleTerminalTab = action(function* cycleTerminalTab(
+  draft: IThreadSession,
+  direction: "previous" | "next",
+): ActionGenerator {
+  const { Right } = draft.Panels;
+  const activeId = terminalOf(Right)?.Layout.ActiveTerminalId;
+  const shells = terminalTabsOf(Right).flatMap((tab) =>
+    tab.Panel.Layout.TerminalIds.map((TerminalId) => ({ Tab: tab, TerminalId })),
+  );
+  const index = shells.findIndex((shell) => shell.TerminalId === activeId);
+  if (index === -1) return;
+  const next = shells[(index + (direction === "next" ? 1 : -1) + shells.length) % shells.length]!;
+  bringForward(Right, surfaceId(next.Tab));
+  yield* handOff(activateShell(next.Tab.Panel, next.TerminalId, false));
+  yield* panelChanged(draft);
+  yield* focusTerminalTab(draft);
+});
+
 /**
- * Only for the person's own close: the environment then deletes a side chat that holds nothing.
- * Whatever else takes a tab out calls `removeSurfaces`.
+ * Only for the person's own close: the environment then deletes a side chat that holds nothing, and
+ * a terminal's tab goes once the server has ended its shells. Whatever else takes a tab out calls
+ * `removeSurfaces`.
  */
 export const closeSurfaces = action(function* closeSurfaces(
   draft: IThreadSession,
@@ -3921,8 +4011,17 @@ export const closeSurfaces = action(function* closeSurfaces(
   );
   const tabs = yield* select(closableTabs, draft);
   const closed = tabs.filter((tab) => ids.includes(tab.SurfaceId));
-  removeSurfaces(Right, ids);
+  const terminals = terminalTabsOf(Right).filter((tab) => ids.includes(surfaceId(tab)));
+  const kept = terminals.map(surfaceId);
+  const front = Right.FrontId;
+  removeSurfaces(
+    Right,
+    ids.filter((id) => !kept.includes(id)),
+  );
   yield* panelChanged(draft);
+  if (Right.FrontId !== front) yield* focusTerminalTab(draft);
+  for (const { Panel } of terminals)
+    for (const shell of Object.values(Panel.Shells)) yield* handOff(endShell(shell));
   yield* publishToNearest(draft, "Panel/TabsClosed", { Tabs: closed });
   for (const threadId of threadIds)
     yield* publishToNearest(draft, "Side/Closed", { ThreadId: threadId });
@@ -3935,6 +4034,7 @@ export const showSurface = action(function* showSurface(
   if (surfaceOf(draft.Panels.Right, id) === null) return;
   bringForward(draft.Panels.Right, id);
   yield* panelChanged(draft);
+  yield* focusTerminalTab(draft);
 });
 
 /** Moves tabs together to the place of the one they were dropped on, and keeps a preview tab among them. */
@@ -3971,6 +4071,7 @@ export const toggleRightPanel = action(function* toggleRightPanel(
   if (Right.Open) hidePanel(Right);
   else Right.Open = true;
   yield* panelChanged(draft);
+  yield* focusTerminalTab(draft);
 });
 
 export const hideRightPanel = action(function* hideRightPanel(

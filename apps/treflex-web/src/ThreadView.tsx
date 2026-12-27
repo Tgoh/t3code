@@ -58,7 +58,7 @@ import { SidebarToggle } from "./Sidebar";
 import { SurfaceLauncher } from "./SurfaceLauncher";
 import { type ISurfaceKind, surfaceActions } from "./surfaces";
 import { closeTerminal, openTerminal, toggleTerminal } from "./Terminal";
-import { TerminalPanel } from "./TerminalPanel";
+import { TerminalPanel, TerminalTab } from "./TerminalPanel";
 import { createDetailsStage, StageDetails } from "./detailsStage";
 import { CONTENT_COLUMN, ThreadBanners } from "./ThreadBanners";
 import ThreadSession, {
@@ -69,6 +69,7 @@ import ThreadSession, {
   effectiveModelName,
   hideRightPanel,
   openDiff,
+  openTerminalTab,
   panels,
   projectId,
   projectName,
@@ -1234,6 +1235,11 @@ const ThreadBodyBody = () => {
             </Match>
             <Match when={front("file")?.Panel} keyed>
               {(panel) => <AttachmentPreview panel={panel} />}
+            </Match>
+            <Match when={front("terminal")?.Panel} keyed>
+              {(panel) => (
+                <TerminalTab state={panel} onNew={() => void dispatch(openTerminalTab, session)} />
+              )}
             </Match>
             <Match when={side()} keyed>
               {(held) => (

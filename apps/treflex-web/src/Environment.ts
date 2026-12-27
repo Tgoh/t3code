@@ -203,6 +203,7 @@ import {
   followChanges,
   followCheckout,
   followFileKind,
+  followTerminalTab,
   followWorkspace,
   forgetPicks,
   getDefaultThreadSession,
@@ -1639,6 +1640,10 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"Side/Placed"(draft) {
     yield* followLive(draft);
     yield* saveShownFile(draft);
+  },
+  *"Terminal/TabChanged"(draft, { ThreadId, ClosedHere }) {
+    const session = draft.Local.ThreadSessions[ThreadId];
+    if (session !== undefined) yield* handOff(followTerminalTab(session, ClosedHere));
   },
   *"Panel/TabsClosed"(draft, { Tabs }) {
     yield* rememberClosed(draft, Tabs);

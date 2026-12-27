@@ -62,7 +62,7 @@ import { createOverlayStack, OverlayContext } from "./overlays";
 import { CloneToasts } from "./ProjectClone";
 import Root from "./Root";
 import { SettingsView } from "./SettingsView";
-import { createKeyDispatcher, runPanelShortcut } from "./shortcuts";
+import { createKeyDispatcher, runPanelShortcut, terminalOwner } from "./shortcuts";
 import { Sidebar, SidebarToggle } from "./Sidebar";
 import { SidebarRail } from "./SidebarRail";
 import { shownSidebarWidth } from "./sidebarWidth";
@@ -347,8 +347,12 @@ const EnvironmentViewBody = () => {
       }
       default:
         return (
-          runPanelShortcut(command, environmentPanelShortcuts(), dispatch) ||
-          activeComposer()?.run(command, event) === true
+          runPanelShortcut(
+            command,
+            environmentPanelShortcuts(),
+            dispatch,
+            terminalOwner(event.target),
+          ) || activeComposer()?.run(command, event) === true
         );
     }
   };
@@ -393,8 +397,7 @@ const EnvironmentViewBody = () => {
     // The file editor's field is inside a shadow root, whose host is the event's target out here.
     editableFocus = isEditable(event.composedPath()[0] ?? event.target),
   ) => {
-    const terminalFocus =
-      event.target instanceof Element && event.target.closest("[data-terminal-drawer]") !== null;
+    const terminalFocus = terminalOwner(event.target) !== null;
     const command = resolveShortcutCommand(
       event,
       keybindings(),

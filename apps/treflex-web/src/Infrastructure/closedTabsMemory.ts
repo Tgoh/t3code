@@ -1,12 +1,12 @@
 import { defineEffect, type Effect, implementation } from "treflex";
 
-import type { IRememberedSurface } from "./rightPanelMemory";
+import type { IReopenableSurface } from "./rightPanelMemory";
 
 /** A right panel tab the person closed, as its panel would have remembered it. */
 export interface IClosedTab {
   ThreadId: string;
   SurfaceId: string;
-  Surface: IRememberedSurface;
+  Surface: IReopenableSurface;
 }
 
 interface IStoredClosedTabsEffect extends Effect {
