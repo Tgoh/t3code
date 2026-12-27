@@ -7,6 +7,7 @@ export type IRememberedSurface =
   | ({ Kind: "diff" } & Pick<
       IDiffPanel,
       | "ThreadId"
+      | "ToolCallId"
       | "Scope"
       | "TurnCount"
       | "Latest"

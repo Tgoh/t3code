@@ -13,12 +13,14 @@ import {
   followDiffStatus,
   type IDiffPanel,
   type IDiffScope,
+  type IFileChange,
   loadPatches,
+  readFileContents,
   repositoryFileTarget,
   retryPatch,
 } from "./Diff";
-import { panelShortcuts, selectThread } from "./Environment";
-import type { IThreadDiff } from "./Infrastructure/commandEffects";
+import { openToolDiff, panelShortcuts, selectThread } from "./Environment";
+import type { IThreadDiff, ITurnItemRequest } from "./Infrastructure/commandEffects";
 import { clockNowEffect } from "./Infrastructure/preferences";
 import { serverFailure } from "./Infrastructure/serverError";
 import {
@@ -684,6 +686,120 @@ describe("what a Git scope compares", () => {
         .select(diffGitRepositories, server.session())
         .Repositories.map((held) => held.Name),
     ).toEqual(["web"]);
+  });
+});
+
+describe("a tool call's edit", () => {
+  const edit = (status: string, updatedAt: string, diffStr = "") =>
+    ({
+      ...commandItem("edit", "run-1", 1),
+      type: "file_change",
+      fileName: "a.ts",
+      status,
+      updatedAt,
+      diffStr,
+    }) as unknown as IFileChange;
+  const FIRST = "2026-01-01T00:00:01.000Z";
+  const LATER = "2026-01-01T00:00:02.000Z";
+
+  async function opened() {
+    /** What the server answers with; undefined fails the read. */
+    const held = { item: edit("running", FIRST) as IFileChange | null | undefined };
+    const asked: string[] = [];
+    const server = await openThread({
+      turnItem: (ask: ITurnItemRequest) => {
+        asked.push(`${ask.ThreadId} ${ask.ItemId}`);
+        if (held.item === undefined) throw serverFailure("socket closed");
+        return held.item;
+      },
+      branchDiff: () => listing([]),
+    });
+    let sequence = 1;
+    const send = async (type: Parameters<typeof event>[0], payload: unknown) => {
+      sequence += 1;
+      await server.sendThread({
+        kind: "event",
+        sequence,
+        event: event(type, payload),
+      } as IWireThreadItem);
+      await settled();
+    };
+    await send("run.created", run("run-1", 1, "running"));
+    await send("turn-item.updated", edit("running", FIRST));
+    await server.runtime.dispatch(openToolDiff, server.envId(), THREAD_ID, "edit");
+    await settled();
+    return { server, held, asked, send, shown: () => diffOf(server.session().Panels.Right) };
+  }
+
+  it("is read whole, and again once the call finishes, but not for a whitespace change", async () => {
+    const { server, held, asked, send, shown } = await opened();
+    expect(shown()).toMatchObject({ Scope: "tool-call", ToolCall: { status: "running" } });
+    expect(asked).toEqual([`${THREAD_ID} edit`]);
+    held.item = edit("completed", LATER, "patch");
+    await send("turn-item.updated", edit("completed", LATER));
+    expect(shown()?.ToolCall).toMatchObject({ status: "completed", diffStr: "patch" });
+    await send("turn-item.updated", commandItem("other", "run-1", 2));
+    await server.runtime.dispatch(toggleDiffWhitespace, server.sessionId());
+    await settled();
+    expect(shown()).toMatchObject({ IgnoreWhitespace: false, ToolCall: { diffStr: "patch" } });
+    expect(asked).toHaveLength(2);
+  });
+
+  it("gives way to the branch's changes when its turn is rolled back", async () => {
+    const { send, shown } = await opened();
+    await send("run.updated", run("run-1", 1, "rolled_back"));
+    expect(shown()?.Scope).toBe("branch");
+  });
+
+  it("is read again once the server is back, and says so when it's gone", async () => {
+    const { server, held, shown } = await opened();
+    held.item = undefined;
+    await server.runtime.dispatch(refreshDiff, server.sessionId());
+    await settled();
+    expect(shown()?.Error).toBe("socket closed");
+    held.item = null;
+    await fireResource(server.runtime, server.envId(), "Activity/Connected", {} as never);
+    await settled();
+    expect(shown()?.Error).toBeUndefined();
+    expect(shown()?.ToolCall).toBeNull();
+  });
+});
+
+describe("a file read whole", () => {
+  const file = { ChangeType: "rename-changed", OldPath: "old.ts", NewPath: "new.ts" } as const;
+
+  it("comes from the comparison on screen, and answers with the server's own error", async () => {
+    const asks: object[] = [];
+    let fails = false;
+    const server = await openThread({
+      branchDiff: () => listing([changed("new.ts")], { BaseRef: "main", HeadRef: "feature" }),
+      filePatches: (ask: IPatchesAsk) => ask.Files.map(patchOf),
+      diffFileContents: (ask: object) => {
+        asks.push(ask);
+        if (fails) throw serverFailure("too large");
+        return { Old: "a", New: "b" };
+      },
+      threadDiff: () => ({ Diff: "", Repositories: [] }),
+    });
+    const read = () =>
+      server.runtime.dispatch(readFileContents, diffOf(server.session().Panels.Right)!, file);
+    await server.runtime.dispatch(openDiff, server.sessionId(), "branch", null);
+    await settled();
+    expect(await read()).toEqual({ Old: "a", New: "b" });
+    expect(asks).toEqual([
+      expect.objectContaining({
+        Cwd: "/repo",
+        Source: "branch-range",
+        BaseRef: "main",
+        HeadRef: "feature",
+        ...file,
+      }),
+    ]);
+    fails = true;
+    expect(await read()).toEqual({ Error: "too large" });
+    await server.runtime.dispatch(openDiff, server.sessionId(), "turn", 1);
+    expect(await read()).toHaveProperty("Error");
+    expect(asks).toHaveLength(2);
   });
 });
 

@@ -43,7 +43,7 @@ import {
   patternMatcher,
   visibleLine,
 } from "./toolInspectorLogic";
-import { InlineButton } from "./ui/Button";
+import { Button, InlineButton } from "./ui/Button";
 import { Caught } from "./ui/Caught";
 import { cleanupRef } from "./ui/cleanupRef";
 import { ADDED_TEXT, REMOVED_TEXT } from "./ui/notes";
@@ -549,6 +549,8 @@ export function ToolInspector(props: {
   /** The row's command output streams from the server. */
   liveOutput: boolean;
   label: string;
+  /** Shows a file change's own edit in the diff panel. */
+  onOpenDiff: () => void;
 }) {
   const workspaceRoot = useWorkspaceRoot();
   const item = createMemo(() => {
@@ -599,22 +601,22 @@ export function ToolInspector(props: {
                   <For each={paths().lines}>{(line) => <li>{line.text}</li>}</For>
                 </ul>
               </Show>
-              <Show
-                when={
-                  !(counts() && labelNamesFile(props.label, paths().filePath ?? "")) &&
-                  paths().filePath
-                }
-              >
+              <Show when={!labelNamesFile(props.label, paths().filePath ?? "") && paths().filePath}>
                 {(filePath) => (
                   <div class={`wrap-anywhere text-foreground ${MONO}`}>{filePath()}</div>
                 )}
               </Show>
-              <Show when={counts()}>
-                <span>
-                  <span class={ADDED_TEXT}>+{formatDiffCount(held().additions ?? 0)}</span>{" "}
-                  <span class={REMOVED_TEXT}>-{formatDiffCount(held().deletions ?? 0)}</span>
-                </span>
-              </Show>
+              <div class="flex items-center gap-2">
+                <Show when={counts()}>
+                  <span>
+                    <span class={ADDED_TEXT}>+{formatDiffCount(held().additions ?? 0)}</span>{" "}
+                    <span class={REMOVED_TEXT}>-{formatDiffCount(held().deletions ?? 0)}</span>
+                  </span>
+                </Show>
+                <Button size="xs" variant="outline" onClick={() => props.onOpenDiff()}>
+                  Open diff
+                </Button>
+              </div>
               <Show when={held().status === "failed" && held().diffStr?.trim()}>
                 <StructuredValue value={held().diffStr} />
               </Show>

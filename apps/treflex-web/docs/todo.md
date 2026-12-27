@@ -83,7 +83,7 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
     - the side chat header's "Add to chat" and Delete;
     - the read-only bar's live status line (stock's `formatProviderSubagentStatus`), and the pane's "Subagent of" and "Context from" dividers;
     - forgetting the session of a side chat that was deleted unused, which stays until reload.
-- **Diff panel.** Expanding unchanged lines, the file menu and copy path button, changed-image previews, tool-call diffs, and line comments. See the "Diff panel" entries.
+- **Diff panel.** Line comments. See the "Diff panel" entries.
 - **Terminal.** See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
 - **Right panel surfaces.** Pull request and Browser, which the launcher lists but disables (Tam left the order open, 2026-11-23). Keep right-panel changes from the diff panel and these from running at once.
   - What's left of Files: commenting on or quoting a file's lines, with `SelectionToolbar.tsx` and `LineNote.tsx`, and an attachment's "Add to chat".
