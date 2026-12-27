@@ -3,7 +3,7 @@ import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 import { attempt, type Entity, type OpenGenerator, open, action, publishToNearest } from "treflex";
 
-import { attachmentNeedsText, isWorkspaceMediaPath, type IUnsupportedText } from "./filePreview";
+import { attachmentNeedsText, type IUnsupportedText, previewsFromUrl } from "./filePreview";
 import {
   assetTextEffect,
   type IProjectFileRead,
@@ -124,7 +124,7 @@ function* readFile(draft: IFilePanel, source: IFileSource): OpenGenerator<IFileR
     }),
   );
   // The server refuses anything not UTF-8; stock decodes those bytes itself, UTF-16 included.
-  if (read.Kind !== "error" || read.Failure !== "binary_file" || isWorkspaceMediaPath(source.Path))
+  if (read.Kind !== "error" || read.Failure !== "binary_file" || previewsFromUrl(source.Path))
     return read;
   return yield* readText(
     draft,
