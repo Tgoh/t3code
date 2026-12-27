@@ -128,6 +128,16 @@ export function inferReviewCommentFenceLanguage(filePath: string): string {
   return clampReviewCommentFenceLanguage(rawLanguage) || "text";
 }
 
+/** A comment's lines as a Markdown code block, whatever backticks they hold. */
+export function formatReviewCommentFence(language: string, contents: string): string {
+  const longestBacktickRun = Math.max(
+    0,
+    ...Array.from(contents.matchAll(/`+/g), (match) => match[0].length),
+  );
+  const fence = "`".repeat(Math.max(3, longestBacktickRun + 1));
+  return [`${fence}${language}`, contents.trimEnd(), fence].join("\n");
+}
+
 export function formatReviewSelectedRangeLabel<Line extends ReviewCommentLine>(
   target: ReviewCommentTarget<Line>,
 ): string {

@@ -15,6 +15,8 @@ import {
 export interface IChipLookup {
   Skill: (name: string) => SkillMeta | null;
   IsKnownModel: IsKnownModel;
+  /** Whether a context record is at hand; a reference to any other stays text. */
+  HasRecord: (contextId: string) => boolean;
 }
 
 export type IComposerChip =
@@ -22,7 +24,8 @@ export type IComposerChip =
   | { Kind: "skill"; Name: string; Label: string; Description: string | null }
   | { Kind: "model"; InstanceId: string; Model: string; Source: string }
   | { Kind: "secret"; Name: string }
-  | { Kind: "thread"; Href: string; Label: string };
+  | { Kind: "thread"; Href: string; Label: string }
+  | { Kind: "context"; Id: string; Label: string };
 
 export const modelKey = (instanceId: string, model: string) => `${instanceId}\u0000${model}`;
 
@@ -49,8 +52,8 @@ interface IChipBlockOptions {
 }
 
 /**
- * The blocks that show `text` with its files, skills, models, saved keys and thread links as chips. The
- * document reads back as exactly `text`.
+ * The blocks that show `text` with its files, skills, models, saved keys, thread links and context
+ * records as chips. The document reads back as exactly `text`.
  */
 export function chipBlocks(
   text: string,
@@ -79,6 +82,7 @@ export function chipBlocks(
     const source = String(node.attrs?.source ?? "");
     const index = new RegExp(THREAD_PLACEHOLDER.source).exec(source)?.[1];
     const link = index === undefined ? undefined : links[+index];
+    if (link === undefined && lookup.HasRecord(String(node.attrs?.contextId))) return node;
     return link === undefined
       ? { type: "text", text: source, ...marks }
       : {
@@ -125,9 +129,13 @@ const mapStrings = (attrs: Record<string, unknown>, change: (held: string) => st
     ]),
   );
 
-/** `text` on one line, with each file, saved key and thread link as its name. */
+/** `text` on one line, with each file, saved key, thread link and context record as its name. */
 export function namedText(text: string): string {
-  return chipBlocks(text, { Skill: () => null, IsKnownModel: () => false })
+  return chipBlocks(text, {
+    Skill: () => null,
+    IsKnownModel: () => false,
+    HasRecord: () => true,
+  })
     .map((paragraph) =>
       (paragraph.content ?? [])
         .map((node) => {

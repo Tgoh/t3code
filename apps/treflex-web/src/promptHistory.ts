@@ -9,6 +9,7 @@ const PLAN_IMPLEMENTATION_PREFIX = "PLEASE IMPLEMENT THIS PLAN:\n";
 export interface IPromptHistoryEntry {
   Id: string;
   Prompt: string;
+  Context?: ISentMessage["context"];
 }
 
 export interface IPromptHistoryPosition {
@@ -19,6 +20,7 @@ export interface IPromptHistoryPosition {
 export interface IPromptHistoryStep {
   Position: IPromptHistoryPosition | null;
   Prompt: string;
+  Context?: ISentMessage["context"];
 }
 
 // Follows recallableComposerPrompt in apps/web/src/components/chat/composerPromptHistory.ts.
@@ -49,7 +51,11 @@ export function promptHistoryEntries(
     if (message.role !== "user" || attribution(message) !== null) continue;
     const prompt = recallablePrompt(message.text);
     if (prompt === "") continue;
-    const entry = { Id: message.id, Prompt: prompt };
+    const entry = {
+      Id: message.id,
+      Prompt: prompt,
+      ...(message.context === undefined ? {} : { Context: message.context }),
+    };
     if (entries.at(-1)?.Prompt === prompt) entries[entries.length - 1] = entry;
     else entries.push(entry);
   }
@@ -72,6 +78,7 @@ export function stepPromptHistory(input: {
   const recall = (entry: IPromptHistoryEntry): IPromptHistoryStep => ({
     Position: { EntryId: entry.Id, Recalled: entry.Prompt },
     Prompt: entry.Prompt,
+    ...(entry.Context === undefined ? {} : { Context: entry.Context }),
   });
   if (input.Direction === "backward") {
     if (active < 0 && current.length > 0) return null;

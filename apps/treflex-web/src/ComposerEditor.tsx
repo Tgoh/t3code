@@ -70,6 +70,7 @@ import {
   markAsClipboardEdit,
 } from "@t3tools/client-runtime/composer-editor/undo-grouping";
 import type { ServerProviderSkill } from "@t3tools/contracts";
+import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import { insert, type JSX } from "@solidjs/web";
 import { Editor, Extension, type NodeViewRenderer } from "@tiptap/core";
 import { Document } from "@tiptap/extension-document";
@@ -118,6 +119,8 @@ export interface IComposerChips {
   skills: () => readonly ServerProviderSkill[];
   /** The `modelKey` of each model that `model:` can name. */
   models: () => ReadonlySet<string>;
+  /** The ids of the context records at hand. */
+  records: () => ReadonlySet<string>;
   threadTitle: (threadId: string, environmentId: string) => string | undefined;
   render: (chip: IComposerChip) => JSX.Element;
 }
@@ -132,8 +135,11 @@ export interface IComposerEditorHandle {
   focus(): void;
   focusEnd(): void;
   blur(): void;
-  /** Rewrites the text without reporting it as typed. */
-  replace(text: string, caret: number): void;
+  /**
+   * Rewrites the text without reporting it as typed. `records` are ids of context records the text
+   * brings, which `chips` doesn't list yet.
+   */
+  replace(text: string, caret: number, records?: ReadonlyArray<string>): void;
   /** Adds text at the end as if it had been typed or pasted there. */
   insertAtEnd(text: string, pasted: boolean): void;
 }
@@ -339,7 +345,9 @@ function EditorSurface(
     skills: [],
     models: new Set(),
   };
+  let records: ReadonlySet<string> = new Set();
   const lookup: IChipLookup = {
+    HasRecord: (contextId) => records.has(contextId),
     Skill: (name) => composerSkillMeta(offered.skills, name),
     IsKnownModel: (instanceId, model) => offered.models.has(modelKey(instanceId, model)),
   };
@@ -611,11 +619,11 @@ function EditorSurface(
         }),
         ComposerContextReferenceNode.extend({
           addNodeView: () =>
-            chipView(({ contextId, label }) => ({
-              Kind: "thread",
-              Href: String(contextId),
-              Label: String(label),
-            })),
+            chipView(({ contextId, label }) =>
+              parseThreadLinkHref(String(contextId)) === null
+                ? { Kind: "context", Id: String(contextId), Label: String(label) }
+                : { Kind: "thread", Href: String(contextId), Label: String(label) },
+            ),
         }),
         ComposerChipSelectionExtension,
         UndoRedo.configure({ newGroupDelay: COMPOSER_UNDO_GROUP_DELAY }),
@@ -732,7 +740,10 @@ function EditorSurface(
         // Safari leaves the caret, and with it the keyboard, in an editable element that blurs.
         document.getSelection()?.removeAllRanges();
       },
-      replace,
+      replace: (text, caret, brought = []) => {
+        if (brought.length > 0) records = new Set([...records, ...brought]);
+        replace(text, caret);
+      },
       insertAtEnd: (text, pasted) => {
         const end = TextSelection.atEnd(view.state.doc);
         apply(() => view.dispatch(view.state.tr.setSelection(end)));
@@ -755,8 +766,10 @@ function EditorSurface(
       text: props.value,
       skills: props.chips.skills(),
       models: props.chips.models(),
+      known: props.chips.records(),
     }),
-    ({ key, text, skills, models }) => {
+    ({ key, text, skills, models, known }) => {
+      records = known;
       const offers = skills !== offered.skills || models !== offered.models;
       offered = { skills, models };
       const current = docText(editor.state);

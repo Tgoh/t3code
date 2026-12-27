@@ -6,6 +6,7 @@ import { chipBlocks, type IChipLookup, labelThreadLinks, namedText } from "./chi
 const lookup: IChipLookup = {
   Skill: (name) => (name === "deploy" ? { label: "Deploy", description: null } : null),
   IsKnownModel: (instanceId, model) => instanceId === "codex" && model === "gpt-6",
+  HasRecord: (contextId) => contextId === "known",
 };
 
 const LINK = "[Fix \\[it\\]](t3-thread://v2/env-1/t-1)";
@@ -49,6 +50,14 @@ describe("chipBlocks", () => {
       label: "Fix [it]",
       source: LINK,
     });
+  });
+
+  it("makes a chip of a context record at hand, and leaves any other as text", () => {
+    const at = (id: string) => `[a.ts L4](t3-context://v1/review-comment/${id})`;
+    expect(kinds(`${at("known")} ${at("other")}`)).toEqual([
+      ["composer-context-reference", ` ${at("other")}`],
+    ]);
+    expect(written(`${at("known")} ${at("other")}`)).toBe(`${at("known")} ${at("other")}`);
   });
 
   it("reads back as exactly the text it was given", () => {

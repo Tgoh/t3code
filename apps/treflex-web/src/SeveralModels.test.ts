@@ -9,8 +9,10 @@ import type { IWireShellItem } from "./Infrastructure/wire";
 import { draftWorkspace } from "./newThreadWorkspace";
 import { chosenModels, chosenModelsLabel, offersSeveralModels } from "./SeveralModels";
 import { configSnapshot, connect, copy, replayProvider, WIRE_SETTINGS } from "./testing/server";
+import { commentOn } from "./testing/comments";
 import {
   addAttachments,
+  addContextRecord,
   chooseModel,
   effectiveModel,
   type ISendFollow,
@@ -277,6 +279,27 @@ describe("sending to several models", () => {
     expect(at.draft().Draft).toBe("second");
     expect(at.stash().map((entry) => entry.Text)).toEqual(["first"]);
     expect(at.environment().Local.Stash).toHaveLength(1);
+  });
+
+  it("sends a comment to each model, and stashes it with the message that failed", async () => {
+    let fail!: (error: unknown) => void;
+    const at = await draftIn({
+      startTurn: (turn) =>
+        turn.ModelSelection?.model === "two"
+          ? new Promise((_, reject) => (fail = reject))
+          : undefined,
+    });
+    const comment = commentOn("review-comment_1");
+    await at.toggle("two");
+    await at.runtime.dispatch(addContextRecord, at.draft(), comment);
+    await at.runtime.dispatch(send, at.draft());
+    await at.write("second");
+    fail(serverFailure("No room."));
+    await settled();
+    const context = { version: 1, records: [comment] };
+    expect(at.sent.map((turn) => turn.Context)).toEqual([context, context]);
+    expect(at.sent[0]?.NewThread?.Title).toBe("Review: a.ts L4 to L5");
+    expect(at.stash()).toMatchObject([{ Contexts: [comment] }]);
   });
 
   it("sends nothing outside a Git project", async () => {

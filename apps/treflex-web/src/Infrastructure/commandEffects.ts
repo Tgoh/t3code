@@ -41,6 +41,7 @@ export interface IStartTurn {
   CommandId: string;
   MessageId: string;
   Text: string;
+  Context?: IWireMessageContext;
   Attachments: IWireAttachment[];
   ModelSelection: IWireModelSelection | null;
   RuntimeMode: IWireRuntimeMode;

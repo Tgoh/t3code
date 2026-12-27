@@ -93,7 +93,7 @@ describe("a send while approvals are shown", () => {
     expect(log).toEqual([]);
     expect(server.session()).toMatchObject({
       Draft: "use the other folder",
-      SendError: "Send approval feedback without attachments.",
+      SendError: "Send approval feedback without attachments or added context.",
     });
   });
 

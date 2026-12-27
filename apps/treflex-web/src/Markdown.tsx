@@ -49,6 +49,8 @@ import {
 import { copyText } from "./clipboard";
 import { openContextMenuFromKeyboard } from "./contextMenuKey";
 import { MentionText, SecretChip, useOpenInPanel } from "./ContextChip";
+import { isReviewComment, sentRecord } from "./contextRecords";
+import { ContextRecordChip } from "./ReviewComment";
 import { CopyButton } from "./CopyButton";
 import { openInEditorLabel, revealLabel } from "./editors";
 import { RawHtml, TableCopyMenu, TableScroller } from "./TableCopy";
@@ -511,8 +513,17 @@ function OpenableThread(props: { threadId: string; target: IThreadTarget }) {
 function LinkToken(props: ITokenProps) {
   const message = useContext(MessageContext);
   const secret = createMemo(() => sentSecret(of<Tokens.Link>(props).href, message));
+  const comment = createMemo(() => {
+    const record = sentRecord(of<Tokens.Link>(props).href, message?.context?.records);
+    return isReviewComment(record) ? record : undefined;
+  });
+  const plain = () => (
+    <Show when={comment()} fallback={<PlainLinkToken token={props.token} />}>
+      {(held) => <ContextRecordChip label={held().label} record={held()} copy={props.token.raw} />}
+    </Show>
+  );
   return (
-    <Show when={secret()} fallback={<PlainLinkToken token={props.token} />}>
+    <Show when={secret()} fallback={plain()}>
       {(held) => <SecretChip name={held().Name} copy={held().Source} />}
     </Show>
   );
