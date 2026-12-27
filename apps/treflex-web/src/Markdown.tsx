@@ -1,4 +1,5 @@
 import type { AssetResource } from "@t3tools/contracts";
+import { parseComposerContextHref } from "@t3tools/shared/composerContextReferences";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import type { Token, Tokens } from "marked";
 import {
@@ -50,8 +51,8 @@ import {
 import { copyText } from "./clipboard";
 import { openContextMenuFromKeyboard } from "./contextMenuKey";
 import { MentionText, SecretChip, useOpenInPanel } from "./ContextChip";
-import { isReviewComment, sentRecord } from "./contextRecords";
-import { ContextRecordChip } from "./ReviewComment";
+import { ContextRecordChip } from "./ContextRecordChip";
+import { sentRecord } from "./contextRecords";
 import { CopyButton } from "./CopyButton";
 import { openInEditorLabel, revealLabel } from "./editors";
 import { RawHtml, TableCopyMenu, TableScroller } from "./TableCopy";
@@ -103,7 +104,6 @@ import { Spinner } from "./ui/Spinner";
 import { stackedThreadToast, toastManager } from "./ui/toastStore";
 import {
   appOrigins,
-  contextThreadTarget,
   type ILinkTarget,
   type ISentMessage,
   type IThreadTarget,
@@ -513,20 +513,52 @@ function OpenableThread(props: { threadId: string; target: IThreadTarget }) {
   );
 }
 
-function LinkToken(props: ITokenProps) {
+/** `children`, unless `href` is a sent message's reference to one of its records. */
+function ContextReference(props: {
+  href: string;
+  label: string;
+  source: string;
+  children: JSX.Element;
+}) {
   const message = useContext(MessageContext);
-  const secret = createMemo(() => sentSecret(of<Tokens.Link>(props).href, message));
-  const comment = createMemo(() => {
-    const record = sentRecord(of<Tokens.Link>(props).href, message?.context?.records);
-    return isReviewComment(record) ? record : undefined;
-  });
-  const plain = () => (
-    <Show when={comment()} fallback={<PlainLinkToken token={props.token} />}>
-      {(held) => <ContextRecordChip label={held().label} record={held()} copy={props.token.raw} />}
+  const kind = createMemo(() =>
+    message === null ? undefined : parseComposerContextHref(props.href)?.kind,
+  );
+  const records = () => message?.context?.records ?? [];
+  const record = createMemo(() => sentRecord(props.href, records()));
+  return (
+    <Show when={kind()} fallback={props.children}>
+      {(held) => (
+        <ContextRecordChip
+          label={record()?.label ?? props.label}
+          kind={held()}
+          record={record()}
+          attachments={message?.attachments ?? []}
+          records={records()}
+          copy={props.source}
+        />
+      )}
     </Show>
   );
+}
+
+function LinkToken(props: ITokenProps) {
+  const message = useContext(MessageContext);
+  const link = () => of<Tokens.Link>(props);
+  const secret = createMemo(() => sentSecret(link().href, message));
   return (
-    <Show when={secret()} fallback={plain()}>
+    <Show
+      when={secret()}
+      fallback={
+        <ContextReference
+          href={link().href}
+          label={plainText(link().tokens)}
+          source={props.token.raw}
+        >
+          <PlainLinkToken token={props.token} />
+        </ContextReference>
+      }
+    >
       {(held) => <SecretChip name={held().Name} copy={held().Source} />}
     </Show>
   );
@@ -536,17 +568,12 @@ function PlainLinkToken(props: ITokenProps) {
   const link = () => of<Tokens.Link>(props);
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
-  const message = useContext(MessageContext);
   const title = useThreadTitle();
   const thread = createMemo((): ILinkTarget | null => {
     const { href, text } = link();
     // An autolink's text is its own URL, which is no label.
     const label = text.trim() && parseThreadLinkHref(text, appOrigins()) === null ? text : null;
-    const environmentId = environmentState().EnvironmentId;
-    return (
-      contextThreadTarget(href, message, environmentId, title) ??
-      threadLinkTarget(href, label, environmentId, title)
-    );
+    return threadLinkTarget(href, label, environmentState().EnvironmentId, title);
   });
   const files = useContext(FileLinkContext);
   const file = createMemo(() =>
@@ -1161,7 +1188,12 @@ function MarkdownImage(props: { token: Tokens.Image; standalone: boolean }) {
 }
 
 function ImageToken(props: ITokenProps) {
-  return <MarkdownImage token={of<Tokens.Image>(props)} standalone={false} />;
+  const image = () => of<Tokens.Image>(props);
+  return (
+    <ContextReference href={image().href} label={image().text} source={props.token.raw}>
+      <MarkdownImage token={image()} standalone={false} />
+    </ContextReference>
+  );
 }
 
 /** How a place a link can name is marked: a file has its page to itself, a message doesn't. */
@@ -1250,7 +1282,10 @@ function ParagraphToken(props: ITokenProps) {
   const tokens = () => of<Tokens.Paragraph>(props).tokens;
   const alone = () => {
     const shown = tokens().filter((token) => token.type !== "text" || token.raw.trim() !== "");
-    return shown.length === 1 && shown[0]!.type === "image" ? (shown[0] as Tokens.Image) : null;
+    const image = shown.length === 1 && shown[0]!.type === "image" ? shown[0] : null;
+    return image !== null && parseComposerContextHref((image as Tokens.Image).href) === null
+      ? (image as Tokens.Image)
+      : null;
   };
   return (
     <p>

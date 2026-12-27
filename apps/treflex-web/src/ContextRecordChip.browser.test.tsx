@@ -1,3 +1,4 @@
+import { COMPOSER_CONTEXT_CLIPBOARD_MIME } from "@t3tools/shared/composerContextClipboard";
 import { render } from "@solidjs/web";
 import { flush } from "solid-js";
 import { settled } from "treflex";
@@ -8,12 +9,14 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "./index.css";
 import { Composer } from "./Composer";
 import { attachFileToDraft } from "./ComposerAttachments";
+import { copiedContext } from "./contextRecords";
 import Dictation from "./Dictation";
 import Environment from "./Environment";
 import { FolderCatalog } from "./FolderCatalog";
 import { composerCaretImpl } from "./Infrastructure/composerRequests";
 import OpenThread from "./OpenThread";
 import { chipOf, commentOn } from "./testing/comments";
+import { RECORDS } from "./testing/contextRecords";
 import { configSnapshot, connect, replayProvider } from "./testing/server";
 import {
   commandItem,
@@ -35,13 +38,17 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-async function mount(message?: { text: string; records: unknown[] }) {
+async function mount(message?: { text: string; records: unknown[]; attachments?: unknown[] }) {
   // At the runner's phone width the box starts collapsed, and its editor can't take focus.
   await page.viewport(1000, 700);
   const startTurn = vi.fn();
   const files: string[] = [];
   const server = await connect({
-    commands: { startTurn, composerCaret: composerCaretImpl.fn as never },
+    commands: {
+      startTurn,
+      composerCaret: composerCaretImpl.fn as never,
+      assetUrl: () => ({ Url: "data:,", ExpiresAt: Number.MAX_SAFE_INTEGER }),
+    },
     resources: {
       supplies: {
         "Composer/Files": (_ctx: unknown, added: ReadonlyArray<{ File: File }>) => {
@@ -64,7 +71,7 @@ async function mount(message?: { text: string; records: unknown[] }) {
             type: "user_message",
             messageId: "m-1",
             text: message.text,
-            attachments: [],
+            attachments: message.attachments ?? [],
             context: { version: 1, records: message.records },
           },
         ];
@@ -159,6 +166,183 @@ describe("a comment in the message box", () => {
       Text: chipOf(ONE),
       Context: { version: 1, records: [ONE] },
     });
+  });
+});
+
+const dialogText = () => document.querySelector("[role=dialog]")?.textContent ?? "";
+const pressed = async (host: HTMLElement, name: string) => {
+  const chip = [...host.querySelectorAll<HTMLElement>("button")].find((entry) =>
+    entry.textContent?.includes(name),
+  );
+  await userEvent.click(chip!);
+  await vi.waitFor(() => expect(dialogText()).not.toBe(""));
+  const said = dialogText();
+  await userEvent.click(chip!);
+  await vi.waitFor(() => expect(dialogText()).toBe(""));
+  return said;
+};
+const everyChip = Object.values(RECORDS).map(chipOf).join(" ");
+const clipboardEvent = (type: string, clipboardData = new DataTransfer()) =>
+  new ClipboardEvent(type, { clipboardData, bubbles: true, cancelable: true });
+
+describe("the other kinds of context", () => {
+  it.each([
+    ["sent", async () => mount({ text: everyChip, records: Object.values(RECORDS) })],
+    [
+      "draft",
+      async () => {
+        const at = await mount();
+        for (const record of Object.values(RECORDS)) await at.add(record);
+        return at;
+      },
+    ],
+  ])("show what they stand for when %s", async (_where, open) => {
+    const { host } = await open();
+    expect(host.querySelector("[data-state=unresolved]")).toBeNull();
+    const terminal = await pressed(host, "Terminal 1 lines 3-4");
+    expect(terminal).toContain("Lines 3–4");
+    expect(terminal).toContain("2 failed");
+    const element = await pressed(host, "button.pay");
+    expect(element).toContain("src/Pay.tsx:12");
+    expect(element).toContain("color: red;");
+    const annotation = await pressed(host, "Checkout");
+    expect(annotation).toContain("Screenshot unavailable");
+    expect(annotation).toContain("Make this bigger");
+    expect(annotation).toContain("1 selected element, 1 style change");
+    expect(
+      host.querySelector("[aria-label='Open merged pull request #42: Fix the pay button']"),
+    ).not.toBeNull();
+    expect(host.querySelector("[aria-label='Preview src/Pay.tsx']")).not.toBeNull();
+    expect(host.querySelector("[aria-label='Machine, Build box']")).not.toBeNull();
+    expect(host.textContent).toContain("Far thread");
+    expect(host.textContent).toContain("Deploy");
+    expect(host.textContent).toContain("The tests pass");
+  });
+
+  it("marks a chip with nothing behind it, and terminal text that is gone", async () => {
+    const at = await mount({
+      text: `${chipOf(RECORDS.terminal)} ${chipOf(RECORDS.element)}`,
+      records: [{ ...RECORDS.terminal, text: "" }],
+    });
+    expect(at.host.querySelector("[data-state=invalid]")?.textContent).toContain("Terminal 1");
+    const lost = at.host.querySelector<HTMLElement>("[data-state=unresolved]");
+    expect(lost?.getAttribute("aria-label")).toBe("Unavailable context, button.pay");
+    expect(lost?.dataset.tip).toBe("This context is no longer available.");
+  });
+
+  it("names a sent file in the words, and leaves a sound file to its player", async () => {
+    const file = (id: string, name: string, mimeType: string) => ({
+      attachment: { type: "file", id, name, mimeType, sizeBytes: 10 },
+      record: {
+        version: 1,
+        kind: "file",
+        contextId: `file_${id}`,
+        label: name,
+        attachmentId: id,
+        name,
+        mimeType,
+        sizeBytes: 10,
+      },
+    });
+    const files = [file("f1", "notes.txt", "text/plain"), file("f2", "song.mp3", "audio/mpeg")];
+    const at = await mount({
+      text: `read ${files.map(({ record }) => chipOf(record as never)).join(" ")} now`,
+      records: files.map(({ record }) => record),
+      attachments: files.map(({ attachment }) => attachment),
+    });
+    expect(at.host.querySelector("[aria-label='File attachment, notes.txt']")).not.toBeNull();
+    expect(at.host.querySelector("[aria-label='File attachment, song.mp3']")).toBeNull();
+    expect(at.host.querySelector("[data-state=unresolved]")).toBeNull();
+  });
+});
+
+describe("copying a chip", () => {
+  const copyAll = (host: HTMLElement, from: Element) => {
+    const event = clipboardEvent("copy");
+    from.dispatchEvent(event);
+    expect(host.contains(from)).toBe(true);
+    return event.clipboardData!;
+  };
+  const selectAll = (element: Element) => document.getSelection()!.selectAllChildren(element);
+
+  it("brings its record into another draft, by either clipboard flavour", async () => {
+    const from = await mount();
+    from.editor.focus();
+    await from.add(RECORDS.terminal);
+    await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}");
+    const copied = copyAll(from.host, from.editor);
+    expect(copied.getData("text/plain")).toContain(chipOf(RECORDS.terminal));
+    const htmlOnly = new DataTransfer();
+    for (const type of ["text/plain", "text/html"]) htmlOnly.setData(type, copied.getData(type));
+    for (const clipboard of [copied, htmlOnly]) {
+      const to = await mount();
+      to.editor.focus();
+      to.editor.dispatchEvent(clipboardEvent("paste", clipboard));
+      flush();
+      expect(to.draft()).toContain(chipOf(RECORDS.terminal));
+      expect(to.server.session().Contexts).toEqual([RECORDS.terminal]);
+      expect(await pressed(to.host, "Terminal 1 lines 3-4")).toContain("2 failed");
+    }
+  });
+
+  it("gives a record another id when the draft has its id for something else", async () => {
+    const at = await mount();
+    at.editor.focus();
+    await at.add(RECORDS.terminal);
+    const other = { ...RECORDS.terminal, text: "all passed" } as typeof RECORDS.terminal;
+    const clipboard = new DataTransfer();
+    clipboard.setData("text/plain", chipOf(other));
+    clipboard.setData(
+      COMPOSER_CONTEXT_CLIPBOARD_MIME,
+      copiedContext(chipOf(other), [other], { EnvironmentId: "env-1", ThreadId: null })!,
+    );
+    at.editor.dispatchEvent(clipboardEvent("paste", clipboard));
+    flush();
+    const [first, second] = at.server.session().Contexts;
+    expect(first).toEqual(RECORDS.terminal);
+    expect(second).toMatchObject({ kind: "terminal", text: "all passed" });
+    expect(second!.contextId).not.toBe(first!.contextId);
+    expect(at.draft()).toContain(chipOf(second!));
+  });
+
+  it("marks one pasted as plain text only", async () => {
+    const at = await mount();
+    at.editor.focus();
+    const clipboard = new DataTransfer();
+    clipboard.setData("text/plain", chipOf(RECORDS.terminal));
+    at.editor.dispatchEvent(clipboardEvent("paste", clipboard));
+    flush();
+    expect(at.host.querySelector<HTMLElement>("[data-state=unresolved]")?.dataset.tip).toBe(
+      "This context is no longer available. Remove it or attach it again.",
+    );
+  });
+
+  it("carries the records of the chips selected in a sent message, and no others", async () => {
+    const at = await mount({
+      text: `see ${chipOf(RECORDS.terminal)}\n\nand ${chipOf(RECORDS.element)}`,
+      records: [RECORDS.terminal, RECORDS.element],
+    });
+    const [first] = at.host.querySelectorAll("p");
+    selectAll(first!);
+    const copied = copyAll(at.host, first!);
+    expect(copied.getData("text/plain")).toBe(`see ${chipOf(RECORDS.terminal)}`);
+    const fragment = JSON.parse(copied.getData(COMPOSER_CONTEXT_CLIPBOARD_MIME)) as {
+      records: unknown[];
+    };
+    expect(fragment.records).toEqual([RECORDS.terminal]);
+    expect(copied.getData("text/html")).toContain("data-t3-context-fragment");
+  });
+
+  it("leaves a copy of plain words to the browser", async () => {
+    const at = await mount({
+      text: `words\n\n${chipOf(RECORDS.terminal)}`,
+      records: [RECORDS.terminal],
+    });
+    const words = at.host.querySelector("p")!;
+    selectAll(words);
+    const event = clipboardEvent("copy");
+    words.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
   });
 });
 

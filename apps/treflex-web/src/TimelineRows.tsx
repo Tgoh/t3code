@@ -14,7 +14,7 @@ import {
   type TurnRepositoryChanges,
 } from "@t3tools/client-runtime/state/thread-repositories";
 import type { AssetResource } from "@t3tools/contracts";
-import { filePreviewKind } from "@t3tools/shared/filePreview";
+import { encodeComposerContextClipboardHtml } from "@t3tools/shared/composerContextClipboard";
 import { htmlRenderReferencesEqual } from "@t3tools/shared/htmlRender";
 import { mcpAppReferencesEqual } from "@t3tools/shared/mcpApp";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
@@ -100,7 +100,8 @@ import OpenThread, {
   turnRepositories,
 } from "./OpenThread";
 import { focusComposerAtEnd } from "./composerFocus";
-import { withLabels } from "./contextRecords";
+import { copiedContext, withLabels } from "./contextRecords";
+import { copyWithRecords } from "./sentMessageCopy";
 import { FileQuoteCard } from "./ReviewComment";
 import { canForkItem } from "./rewind";
 import ThreadSession, {
@@ -138,6 +139,8 @@ import {
   fromMessage,
   type IMessageFold,
   messageFold,
+  isSound,
+  namesOnlyAttachments,
   sentAttachmentKind,
   steerLabel,
 } from "./userMessage";
@@ -339,10 +342,6 @@ function LoadedAttachment(props: {
 }
 
 const MediaUrlProvider = createProvider<IMediaUrl>("MediaUrl", { component: true });
-
-const isSound = (file: IWireAttachment) =>
-  file.type === "file" &&
-  (voiceMessageDuration(file) !== null || filePreviewKind(file) === "audio");
 
 function SentSound(props: { file: IWireAttachment; environmentId: string; bubble: boolean }) {
   const openPreview = useAttachmentPreview();
@@ -842,7 +841,7 @@ function UserRow(props: IRowProps) {
   };
   const body = createMemo(() => {
     const held = sent();
-    return held === null
+    return held === null || namesOnlyAttachments(held)
       ? { text: "", quotes: [] }
       : splitUserMessageFileQuotes(
           withoutVoiceReferences(displayMarkdown(held), held.context, attachments()),
@@ -865,6 +864,14 @@ function UserRow(props: IRowProps) {
     const held = message();
     return held === null ? undefined : (held.startedAt ?? held.updatedAt);
   };
+  const records = () => sent()?.context?.records ?? [];
+  const source = () => ({ EnvironmentId: thread().EnvironmentId, ThreadId: thread().ThreadId });
+  const copied = createMemo(() => {
+    const context = copiedContext(text(), records(), source());
+    return context === null
+      ? { Text: withLabels(text()), Html: undefined }
+      : { Text: text(), Html: encodeComposerContextClipboardHtml(text(), context) };
+  });
   const words = () => (
     <>
       <Show when={body().text.trim()}>
@@ -931,6 +938,7 @@ function UserRow(props: IRowProps) {
     <article
       class="group/row flex min-w-0 flex-col items-end gap-1 pb-4 data-inherited:opacity-70"
       data-inherited={inherited() ? "" : undefined}
+      onCopy={(event) => copyWithRecords(event, records(), source())}
     >
       <Show when={message()?.freshContext}>
         <p class={`${WORK_LINE} m-0 w-full pb-2 text-secondary-label`}>
@@ -982,7 +990,9 @@ function UserRow(props: IRowProps) {
         <div class={`${ACTIONS} ${ACTIONS_ON_HOVER} pr-1`}>
           <Show when={createdAt()}>{(at) => <MessageTime at={at()} />}</Show>
           <EditFromHere id={props.id} />
-          <Show when={text()}>{(body) => <CopyButton text={body()} label="Copy message" />}</Show>
+          <Show when={text()}>
+            <CopyButton text={copied().Text} html={copied().Html} label="Copy message" />
+          </Show>
         </div>
       </Show>
     </article>
