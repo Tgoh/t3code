@@ -15,11 +15,13 @@ import { useDispatch, useEntity, useProvider } from "treflex-solid";
 
 import { ProviderIcon, providerLogoColor } from "./brand";
 import Environment from "./Environment";
+import { attachmentSource } from "./FilePanel";
 import { type IAgentReply, openLinkedFile } from "./Files";
 import { useOffered } from "./FolderCatalog";
 import { Lock, Package } from "./icons";
+import type { IWireAttachment } from "./Infrastructure/commandEffects";
 import { instanceEntries } from "./modelOptions";
-import { openFile } from "./ThreadSession";
+import { openAttachment, openFile } from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { PopoverPopup } from "./ui/Popover";
 import { Presence } from "./ui/Presence";
@@ -64,6 +66,17 @@ export function useOpenInPanel() {
     if (session === undefined) return;
     if (lookupPath === undefined) void dispatch(openFile, session.$Id, path, line);
     else void dispatch(openLinkedFile, session.$Id, path, lookupPath, line, reply);
+  };
+}
+
+/** Opens an attachment in the right panel, which is always the selected thread's. */
+export function useAttachmentPreview() {
+  const environmentState = useEntity(useProvider(Environment));
+  const dispatch = useDispatch();
+  return (file: IWireAttachment) => {
+    const { SelectedThreadId, ThreadSessions } = environmentState().Local;
+    const session = SelectedThreadId === null ? undefined : ThreadSessions[SelectedThreadId];
+    if (session !== undefined) void dispatch(openAttachment, session.$Id, attachmentSource(file));
   };
 }
 

@@ -38,6 +38,7 @@ import {
   effectiveRuntimeMode,
   heldSend,
   holdSend,
+  openAttachment,
   queueAction,
   queueShortcuts,
   removeAttachment,
@@ -1612,6 +1613,24 @@ describe("drafts", () => {
     expect(server.takeToasts().map((toast) => toast.Title)).toEqual([
       "Some attachments were not restored",
     ]);
+  });
+
+  it("removing a file from the message closes the tab it was opened in", async () => {
+    const remove = () => "upload-a";
+    const server = await connect({ resources: { methods: { "Composer/Files": { remove } } } });
+    await server.open();
+    const source = (id: string) => ({
+      Kind: "attachment" as const,
+      Id: id,
+      Name: `${id}.pdf`,
+      MimeType: "application/pdf",
+      SizeBytes: 1,
+    });
+    await server.runtime.dispatch(openAttachment, server.sessionId(), source("upload-b"));
+    await server.runtime.dispatch(openAttachment, server.sessionId(), source("upload-a"));
+    await server.runtime.dispatch(removeAttachment, server.sessionId(), "a");
+    const { Surfaces, FrontId } = server.session().Panels.Right;
+    expect([Surfaces.length, FrontId]).toEqual([1, "attachment:upload-b"]);
   });
 
   const held = (server: ITestServer) => server.runtime.select(heldSend, server.session());

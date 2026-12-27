@@ -93,6 +93,13 @@ export const SEARCH_SELECTOR = "[data-sidebar] input[type=search]";
 /** Asks the app to open this thread. */
 export const OPEN_THREAD_EVENT = "treflex:open-thread";
 
+/** Asks the app to open a settings page at one of its settings. */
+export const OPEN_SETTING_EVENT = "treflex:open-setting";
+export interface ISettingPlace {
+  Page: string;
+  SettingId: string;
+}
+
 /** Asks the sidebar to start renaming this thread's row. */
 export const RENAME_THREAD_EVENT = "treflex:rename-thread";
 

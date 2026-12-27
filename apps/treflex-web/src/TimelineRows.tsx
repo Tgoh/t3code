@@ -14,6 +14,7 @@ import {
   type TurnRepositoryChanges,
 } from "@t3tools/client-runtime/state/thread-repositories";
 import type { AssetResource } from "@t3tools/contracts";
+import { filePreviewKind } from "@t3tools/shared/filePreview";
 import { htmlRenderReferencesEqual } from "@t3tools/shared/htmlRender";
 import { mcpAppReferencesEqual } from "@t3tools/shared/mcpApp";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
@@ -70,6 +71,8 @@ import { T3Mark } from "./brand";
 import { SubagentNotification, SubagentRow } from "./SubagentRows";
 import { INSPECTED_TYPES, ToolInspector } from "./ToolInspector";
 import { notifiedSubagent } from "./subagents";
+import { AudioChip } from "./AudioChip";
+import { useAttachmentPreview } from "./ContextChip";
 import Environment from "./Environment";
 import type { IWireAttachment } from "./Infrastructure/commandEffects";
 import { EMPTY_MEDIA_URL, type IMediaUrl, loadMediaUrl, mediaFailed } from "./markdownImage";
@@ -100,12 +103,10 @@ import { focusComposerAtEnd } from "./composerFocus";
 import { withLabels } from "./contextRecords";
 import { FileQuoteCard } from "./ReviewComment";
 import { canForkItem } from "./rewind";
-import { attachmentSource } from "./FilePanel";
 import ThreadSession, {
   editFromHere,
   forkFromRun,
   type IRewindChoice,
-  openAttachment,
   chooseRewind,
   projectName,
   revertTargets,
@@ -339,31 +340,34 @@ function LoadedAttachment(props: {
 
 const MediaUrlProvider = createProvider<IMediaUrl>("MediaUrl", { component: true });
 
-function useAttachmentPreview(file: () => IWireAttachment) {
-  const environment = useProvider(Environment);
-  const environmentState = useEntity(environment);
-  const dispatch = useDispatch();
-  // A side pane's attachment opens in the panel it sits in, which is the selected thread's.
-  return () => {
-    const selected = environmentState().Local.SelectedThreadId;
-    const session =
-      selected === null ? undefined : environmentState().Local.ThreadSessions[selected];
-    if (session !== undefined) void dispatch(openAttachment, session.$Id, attachmentSource(file()));
-  };
-}
+const isSound = (file: IWireAttachment) =>
+  file.type === "file" &&
+  (voiceMessageDuration(file) !== null || filePreviewKind(file) === "audio");
 
-function SentRecording(props: { file: IWireAttachment; environmentId: string; bubble: boolean }) {
-  const preview = useAttachmentPreview(() => props.file);
+function SentSound(props: { file: IWireAttachment; environmentId: string; bubble: boolean }) {
+  const openPreview = useAttachmentPreview();
+  const sound = {
+    get name() {
+      return props.file.name;
+    },
+    get mimeType() {
+      return props.file.mimeType;
+    },
+    get attachmentId() {
+      return props.file.id;
+    },
+    get environmentId() {
+      return props.environmentId;
+    },
+    get bubble() {
+      return props.bubble;
+    },
+    onOpen: () => openPreview(props.file),
+  };
   return (
-    <VoicePlayer
-      name={props.file.name}
-      seconds={voiceMessageDuration(props.file) ?? 0}
-      mimeType={props.file.mimeType}
-      attachmentId={props.file.id}
-      environmentId={props.environmentId}
-      bubble={props.bubble}
-      onOpen={preview}
-    />
+    <Show when={voiceMessageDuration(props.file)} fallback={<AudioChip {...sound} />}>
+      {(seconds) => <VoicePlayer {...sound} seconds={seconds()} />}
+    </Show>
   );
 }
 
@@ -387,10 +391,15 @@ function AttachmentFile(props: { file: IWireAttachment; url: string | null }) {
       </span>
     </>
   );
-  const preview = useAttachmentPreview(() => props.file);
+  const openPreview = useAttachmentPreview();
   return (
     <div class="flex w-64 max-w-full items-center gap-1 rounded-2xl bg-message py-2 pr-1 pl-2">
-      <button type="button" class={FILE_OPEN} aria-label={`Preview ${label()}`} onClick={preview}>
+      <button
+        type="button"
+        class={FILE_OPEN}
+        aria-label={`Preview ${label()}`}
+        onClick={() => openPreview(props.file)}
+      >
         {identity()}
       </button>
       <Show when={props.url}>
@@ -870,15 +879,15 @@ function UserRow(props: IRowProps) {
       </Show>
     </>
   );
-  const recordings = () => attachments().filter((file) => voiceMessageDuration(file) !== null);
-  const others = () => attachments().filter((file) => voiceMessageDuration(file) === null);
+  const sounds = () => attachments().filter(isSound);
+  const others = () => attachments().filter((file) => !isSound(file));
   const hasWords = () => Boolean(body().text) || body().quotes.length > 0;
   const players = (bubble: boolean) => (
-    <Show when={recordings().length > 0}>
-      <div class="flex max-w-full min-w-0 flex-col gap-1 not-last:mb-2">
-        <For each={recordings()} keyed={(file) => file.id}>
+    <Show when={sounds().length > 0}>
+      <div class="flex max-w-full min-w-0 flex-col items-start gap-1 not-last:mb-2">
+        <For each={sounds()} keyed={(file) => file.id}>
           {(file) => (
-            <SentRecording file={file()} environmentId={thread().EnvironmentId} bubble={bubble} />
+            <SentSound file={file()} environmentId={thread().EnvironmentId} bubble={bubble} />
           )}
         </For>
       </div>
@@ -895,7 +904,7 @@ function UserRow(props: IRowProps) {
           />
         )}
       </For>
-      <Show when={hasWords() || recordings().length > 0}>
+      <Show when={hasWords() || sounds().length > 0}>
         <Show
           when={!folded}
           fallback={
