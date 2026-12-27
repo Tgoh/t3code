@@ -228,7 +228,9 @@ export const moveNotes = action(
         panel.LostNotes.push(record.contextId);
         continue;
       }
-      const moved = recordOf(
+      const held = { Start: record.startIndex + 1, End: record.endIndex + 1, Lines: record.diff };
+      const onItsLines = linesAt(base, placeIn(base.split(LINE_BREAK), held)) === record.diff;
+      const drawn = recordOf(
         Path,
         {
           Id: record.contextId,
@@ -238,6 +240,8 @@ export const moveNotes = action(
         },
         contents,
       );
+      // Its code went in a change on disk, or was too long to hold whole.
+      const moved = onItsLines ? drawn : { ...drawn, diff: record.diff };
       if (moved.endIndex !== record.endIndex || moved.diff !== record.diff)
         yield* replaceContextRecord(draft, moved);
     }
