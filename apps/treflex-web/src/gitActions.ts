@@ -7,6 +7,9 @@ import {
   type DefaultBranchConfirmableAction,
   type GitActionIconName,
   type GitDialogAction,
+  type VcsActionOperation,
+  type VcsActionState,
+  vcsActionLabelText,
 } from "@t3tools/client-runtime/state/vcs";
 import type { GitStackedAction, VcsStatusResult } from "@t3tools/contracts";
 
@@ -24,6 +27,45 @@ export interface IGitQuickAction {
   kind: "run_action" | "run_pull" | "open_publish" | "show_hint";
   action?: GitStackedAction;
   hint?: string;
+}
+
+const BUSY_OPERATIONS: ReadonlySet<VcsActionOperation> = new Set([
+  "run_change_request",
+  "pull",
+  "publish_repository",
+]);
+
+/** Whether a folder's running git work keeps the git actions from starting another. */
+export const gitBusy = (state: VcsActionState | null | undefined): boolean =>
+  state?.isRunning === true && state.operation !== null && BUSY_OPERATIONS.has(state.operation);
+
+export interface IGitProgress {
+  Status: string;
+  Output: string | null;
+  StartedAt: number | null;
+}
+
+export function gitProgressText(state: VcsActionState | null | undefined): IGitProgress | null {
+  if (!state?.isRunning) return null;
+  const pulling = state.operation === "pull";
+  if (!pulling && state.operation !== "run_change_request") return null;
+  const label = state.currentLabel?.trim();
+  const output = state.lastOutputLine?.trim();
+  return {
+    Status:
+      label && label !== "Running source control action"
+        ? (vcsActionLabelText({ currentLabel: label, hookName: state.hookName }) ?? label)
+        : pulling
+          ? "Pulling latest changes..."
+          : "Starting source control action...",
+    Output: !pulling && output ? output : null,
+    StartedAt: pulling ? state.phaseStartedAtMs : (state.hookStartedAtMs ?? state.phaseStartedAtMs),
+  };
+}
+
+export function gitElapsed(startedAt: number, now: number): string {
+  const seconds = Math.max(0, Math.floor((now - startedAt) / 1_000));
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
 export function buildMenuItems(

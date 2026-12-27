@@ -200,7 +200,7 @@ import {
 import {
   getDefaultThreadDetails,
   type IThreadDetails,
-  openStatus,
+  openDetails,
   refreshStatus,
 } from "./ThreadDetails";
 import { checkout, shownPlace, threadStarted, threadVisible } from "./checkout";
@@ -2580,7 +2580,7 @@ export const followCheckout = action(function* followCheckout(
       : yield* entity<IThreadDetails>(
           getDefaultThreadDetails(draft.EnvironmentId, draft.ThreadId, cwd),
         );
-  if (draft.Details !== null) yield* handOff(openStatus(draft.Details));
+  if (draft.Details !== null) yield* handOff(openDetails(draft.Details));
   yield* publishToNearest(draft, "Git/StatusFollowed");
 });
 

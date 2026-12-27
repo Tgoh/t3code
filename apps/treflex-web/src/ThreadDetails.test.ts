@@ -321,6 +321,18 @@ describe("the commit dialog's selection", () => {
     expect(actions.map((held) => held.FilePaths)).toEqual([null]);
   });
 
+  it("says nothing of an action the person stopped, and follows a branch it left behind", async () => {
+    const { runtime, commands, toasts } = await details(() => ({
+      Cancelled: true,
+      Branch: "t3/new",
+    }));
+    await runtime.dispatch(setCommitMessage, runtime.state.Git, "Fix it");
+    await runtime.dispatch(commitFromDialog, runtime.state.Git, true, FILES, ON_FEATURE);
+    expect([runtime.state.Git.Notice, toasts]).toEqual([null, []]);
+    expect(commands).toEqual([{ Kind: "branch", Branch: "t3/new" }]);
+    expect(runtime.state.Git.Commit.Message).toBe("Fix it");
+  });
+
   it("clears on cancel", async () => {
     const { runtime } = await details();
     await runtime.dispatch(setCommitMessage, runtime.state.Git, "Fix it");

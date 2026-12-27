@@ -1,6 +1,15 @@
 import type { VcsStatusResult } from "@t3tools/contracts";
 import { sanitizeNewRefName } from "@t3tools/shared/git";
-import { attempt, type Entity, type OpenGenerator, open, openResource, action } from "treflex";
+import {
+  type ActionGenerator,
+  attempt,
+  type Entity,
+  type OpenGenerator,
+  open,
+  openResource,
+  resource,
+  action,
+} from "treflex";
 import { createProvider, useProvider, useDispatch, useEntity } from "treflex-solid";
 import { onSettled } from "solid-js";
 
@@ -18,6 +27,7 @@ import {
 declare module "treflex" {
   interface ResourceRegistry {
     "Details/Status": { type: "vcsStatus"; message: never };
+    "Details/GitProgress": { type: "gitProgress" };
   }
 }
 
@@ -74,15 +84,18 @@ const samePath = (left: string, right: string) => {
   return normal(left) === normal(right);
 };
 
-export const openStatus = action(function* openStatus(draft: IThreadDetails): OpenGenerator {
-  yield* openResource(draft, "Details/Status", {
-    type: "vcsStatus",
-    params: {
-      EnvironmentId: draft.EnvironmentId,
-      Cwd: draft.Cwd,
-    },
-  });
+export const openDetails = action(function* openDetails(draft: IThreadDetails): OpenGenerator {
+  const folder = { EnvironmentId: draft.EnvironmentId, Cwd: draft.Cwd };
+  yield* openResource(draft, "Details/GitProgress", { type: "gitProgress", params: folder });
+  yield* openResource(draft, "Details/Status", { type: "vcsStatus", params: folder });
   yield* readStatus(draft);
+});
+
+/** Stops the push running in the folder, whichever thread started it. */
+export const cancelGitAction = action(function* cancelGitAction(
+  draft: IThreadDetails,
+): ActionGenerator {
+  yield* resource(draft, "Details/GitProgress").cancel();
 });
 
 function* readStatus(draft: IThreadDetails): OpenGenerator {

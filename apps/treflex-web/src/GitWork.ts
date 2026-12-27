@@ -235,15 +235,17 @@ function* run(
     yield* failed(draft, "Action failed", outcome.Failed);
     return outcome;
   }
+  if (!("Cancelled" in outcome)) {
+    yield* showNotice(draft, {
+      Title: outcome.PrCreated ? "Created PR" : outcome.Title,
+      Description: outcome.PrCreated ? null : outcome.Description,
+      Url: outcome.PrUrl,
+    });
+  }
   if (outcome.Branch !== null) {
     const [unsent] = yield* attempt(sendThreadBranch(checkout, outcome.Branch), ServerError);
     if (unsent) yield* failed(draft, "Failed to switch ref.", unsent.message);
   }
-  yield* showNotice(draft, {
-    Title: outcome.PrCreated ? "Created PR" : outcome.Title,
-    Description: outcome.PrCreated ? null : outcome.Description,
-    Url: outcome.PrUrl,
-  });
   return outcome;
 }
 
@@ -278,7 +280,7 @@ export const commitFromDialog = action(
     const unchanged =
       draft.Commit.Excluded.length === submitted.length &&
       draft.Commit.Excluded.every((path, index) => path === submitted[index]);
-    if (result !== null && !("Failed" in result) && result.CommitCreated) {
+    if (result !== null && "CommitCreated" in result && result.CommitCreated) {
       if (unchanged) draft.Commit.Excluded = [];
       return;
     }
@@ -358,8 +360,6 @@ export const pull = action(
   },
   { whileRunning: "ignore" },
 );
-
-export const GitRunning = [runGitAction, commitFromDialog, pull];
 
 named("Git", { Notice });
 

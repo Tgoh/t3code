@@ -1,7 +1,8 @@
+import { beginVcsActionState, EMPTY_VCS_ACTION_STATE } from "@t3tools/client-runtime/state/vcs";
 import type { VcsStatusResult } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { menuItemDisabledReason, resolveQuickAction } from "./gitActions";
+import { gitBusy, gitProgressText, menuItemDisabledReason, resolveQuickAction } from "./gitActions";
 
 const status = (fields: Partial<VcsStatusResult> = {}) =>
   ({
@@ -13,6 +14,37 @@ const status = (fields: Partial<VcsStatusResult> = {}) =>
     pr: null,
     ...fields,
   }) as VcsStatusResult;
+
+describe("gitProgressText", () => {
+  const running = beginVcsActionState({
+    operation: "run_change_request",
+    label: "Running source control action",
+  });
+
+  it("names the hook that is running, its last line, and when the hook began", () => {
+    expect(gitProgressText(running)?.Status).toBe("Starting source control action...");
+    expect(
+      gitProgressText({
+        ...running,
+        currentLabel: "Running pre-commit...",
+        hookName: "pre-commit",
+        lastOutputLine: "  12 files checked \n",
+        phaseStartedAtMs: 1_000,
+        hookStartedAtMs: 5_000,
+      }),
+    ).toEqual({ Status: "Running pre-commit...", Output: "12 files checked", StartedAt: 5_000 });
+  });
+
+  it("shows nothing for idle or unrelated work, and a publish still blocks the actions", () => {
+    expect(gitProgressText(EMPTY_VCS_ACTION_STATE)).toBeNull();
+    const publishing = beginVcsActionState({
+      operation: "publish_repository",
+      label: "Publishing",
+    });
+    expect([gitProgressText(publishing), gitBusy(publishing)]).toEqual([null, true]);
+    expect(gitBusy(beginVcsActionState({ operation: "init", label: "Initializing" }))).toBe(false);
+  });
+});
 
 describe("resolveQuickAction", () => {
   it("pushes, without committing, local commits on the default ref", () => {

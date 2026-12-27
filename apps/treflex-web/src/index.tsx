@@ -78,6 +78,7 @@ import {
   storedNewThreadImpl,
 } from "./Infrastructure/draftMemory";
 import { rememberedModelsImpl, rememberModelImpl } from "./Infrastructure/modelMemory";
+import { gitProgress } from "./Infrastructure/gitProgress";
 import { heldUsageImpl, holdUsageImpl } from "./Infrastructure/usageMemory";
 import { registerServiceWorker } from "./Infrastructure/serviceWorker";
 import { storedSideChatForkImpl, storeSideChatForkImpl } from "./Infrastructure/sideChatForks";
@@ -179,6 +180,7 @@ for (const sourceControlImpl of sourceControlImplementations) {
 }
 runtime.registerResourceType("composerFiles", composerFiles);
 runtime.registerResourceType("vcsStatus", vcsStatus);
+runtime.registerResourceType("gitProgress", gitProgress);
 runtime.registerResourceType("commandOutput", commandOutput);
 runtime.registerResourceType("projectClones", projectClones);
 runtime.registerResourceType("projectFavicons", projectFavicons);
