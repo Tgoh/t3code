@@ -107,6 +107,8 @@ import {
   withdrawOvertaken,
   withdrawUndo,
 } from "./ThreadUndo";
+import { followStash } from "./Stash";
+import type { IStashEntry } from "./Infrastructure/stashMemory";
 import type { IUsagePage } from "./UsagePage";
 import { getDefaultTerminal, type ITerminal } from "./Terminal";
 import { type IWireClientSettings, storedClientSettingsEffect } from "./Infrastructure/settings";
@@ -240,6 +242,8 @@ export interface IEnvironment extends Entity<IEnvironment> {
     UsagePage: IUsagePage | null;
     ArchivePage: IArchivePage | null;
     Drafts: IDrafts;
+    /** Messages set aside on this device, newest first. */
+    Stash: IStashEntry[];
     ThreadUndo: IThreadUndo;
     /** Right panel tabs the person closed in any thread, newest first. */
     ClosedTabs: IClosedTab[];
@@ -284,6 +288,7 @@ export function* newEnvironment(
     UsagePage: null,
     ArchivePage: null,
     Drafts: getDefaultDrafts(),
+    Stash: [],
     ThreadUndo: getDefaultThreadUndo(),
     ClosedTabs: yield* storedClosedTabsEffect(),
   });
@@ -329,6 +334,7 @@ export const init = action(function* init(draft: IEnvironment): ActionGenerator 
   yield* registerDataSource(draft, "Selection", draft.Local);
   bind(draft, EnvironmentReceiver);
   yield* followDevice(draft);
+  yield* followStash(draft);
   yield* followActivity(draft);
   yield* openResource(draft, "Notify/Device", { type: "threadNotifier", action: Device });
   yield* openResource(draft, "Keybindings/Warning", {

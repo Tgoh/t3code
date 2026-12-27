@@ -1,19 +1,22 @@
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts";
 import type { ResourceContext } from "treflex";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { composerFiles, type IComposerFilesView } from "./composerFiles";
 import type { IStoredAttachment } from "./draftMemory";
 
-const server = vi.hoisted(() => ({ connected: true }));
+const server = vi.hoisted(() => ({ connected: true, expired: false }));
 
 vi.mock("./connection", async () => {
   const Exit = await import("effect/Exit");
   return {
     connectionRuntime: {
       runPromiseExit: async () =>
-        server.connected
-          ? Exit.succeed({ attachmentId: "minted", relativeUrl: "/upload" })
-          : Exit.fail({ message: "host is not connected." }),
+        server.expired
+          ? Exit.fail({ _tag: "AssetAttachmentNotFoundError", message: "gone" })
+          : server.connected
+            ? Exit.succeed({ attachmentId: "minted", relativeUrl: "/upload" })
+            : Exit.fail({ message: "host is not connected." }),
     },
   };
 });
@@ -35,6 +38,16 @@ class AcceptingXhr {
   send() {
     this.status = 200;
     queueMicrotask(() => this.#loaded());
+  }
+}
+
+class NodeFileReader {
+  result: string | null = null;
+  onload = () => {};
+  async readAsDataURL(file: Blob) {
+    const bytes = Buffer.from(await file.arrayBuffer());
+    this.result = `data:${file.type};base64,${bytes.toString("base64")}`;
+    this.onload();
   }
 }
 
@@ -163,6 +176,47 @@ describe("composerFiles", () => {
     const files = openFiles();
     expect(await files.methods.stored(files.ctx, ["kept", "broken"])).toHaveLength(1);
     expect(files.emitted).toEqual([{ Lost: ["broken"] }]);
+  });
+
+  it("carries a file and an image through the stash into another thread's box", async () => {
+    vi.stubGlobal("XMLHttpRequest", AcceptingXhr);
+    vi.stubGlobal("FileReader", NodeFileReader);
+    const image = {
+      Id: "image-1",
+      Kind: "image" as const,
+      Name: "shot.png",
+      MimeType: "image/png",
+      SizeBytes: 8,
+      PastedText: false,
+      DataUrl: "data:image/png;base64,iVBORw0KGgo=",
+    };
+    keep([storedFile("notes", "a.txt"), image]);
+    const from = openFiles();
+    const stashed = await from.methods.stash(from.ctx, ["notes", "image-1"]);
+    if (stashed.Refused !== null) throw new Error(stashed.Refused);
+    expect(stashed.Files).toEqual([storedFile("notes", "a.txt"), image]);
+    keep([]);
+    const to = openFiles();
+    const back = await to.methods.unstash(to.ctx, stashed.Files, 0);
+    expect(back.Picked.map((file) => file.Id)).toEqual(["notes", "image-1"]);
+    expect((await to.methods.upload(to.ctx, "notes")).id).toBe("uploaded-a.txt");
+    expect((await to.methods.upload(to.ctx, "image-1")).id).toBe("minted");
+  });
+
+  it("brings back only what there is room for, isn't there already, and the server still has", async () => {
+    keep([storedFile("held", "same.txt")]);
+    const files = openFiles();
+    const back = await files.methods.unstash(
+      files.ctx,
+      [storedFile("again", "same.txt"), storedFile("fits", "b.txt"), storedFile("over", "c.txt")],
+      PROVIDER_SEND_TURN_MAX_ATTACHMENTS - 1,
+    );
+    expect(back.Picked.map((file) => file.Id)).toEqual(["fits"]);
+    expect(back.Skipped).toEqual(["c.txt"]);
+    server.expired = true;
+    onTestFinished(() => void (server.expired = false));
+    const late = await files.methods.unstash(files.ctx, [storedFile("late", "d.txt")], 0);
+    expect(late).toMatchObject({ Picked: [], Expired: ["d.txt"] });
   });
 
   it("shows a supplied image as preparing while kept files are still being held again", () => {

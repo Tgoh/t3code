@@ -3,9 +3,11 @@ import {
   type EnvironmentSupervisor,
 } from "@t3tools/client-runtime/connection";
 import { request } from "@t3tools/client-runtime/rpc";
+import { isAssetAttachmentNotFoundFailure } from "@t3tools/client-runtime/state/attachments";
 import {
   type AttachmentCreateUploadUrlInput,
   EnvironmentId,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
   WS_METHODS,
@@ -42,6 +44,26 @@ export interface IComposerFilesView {
   Previews: Record<string, string>;
 }
 
+/** The files as the stash keeps them, or why they can't go there yet. */
+export type IStashFiles =
+  | { Refused: "preparing" | "uploading" | "failed" }
+  | {
+      Refused: null;
+      Files: IStoredAttachment[];
+      /** Names of images the stash has no room for. */
+      Oversized: string[];
+      Unreadable: string[];
+    };
+
+export interface IUnstashedFiles {
+  Picked: IPickedFile[];
+  /** Names of files whose upload the server no longer has. */
+  Expired: string[];
+  Unreadable: string[];
+  /** Names of files over the attachment limit. */
+  Skipped: string[];
+}
+
 declare module "treflex" {
   interface ResourceTypeRegistry {
     composerFiles: {
@@ -56,6 +78,9 @@ declare module "treflex" {
         forget(ids: string[]): void;
         stored(ids: string[]): IStoredAttachment[];
         recall(attachments: IWireAttachment[]): IPickedFile[];
+        stash(ids: string[]): IStashFiles;
+        /** Holds stashed files again, up to the attachment limit less the `reserved` ones. */
+        unstash(files: IStoredAttachment[], reserved: number): IUnstashedFiles;
       };
       supply: ReadonlyArray<IAdmittedFile>;
       /** `Preparing` counts the images other supplies are still preparing. */
@@ -86,6 +111,10 @@ const MAX_UPLOADS = 3;
 const UPLOAD_STALL_TIMEOUT_MS = 5 * 60_000;
 const PROGRESS_DELAY_MS = 150;
 const PROGRESS_STEPS = 20;
+// MAX_STASH_IMAGE_DATA_URL_CHARS in apps/web/src/lib/imageCompression.ts, as bytes before base64.
+const MAX_STASH_IMAGE_BYTES = (1_300_000 / 4) * 3;
+// MAX_STASH_ENTRY_ATTACHMENT_CHARS in apps/web/src/promptStashStore.ts.
+const MAX_STASH_ENTRY_CHARS = 2_700_000;
 
 const readDataUrl = (file: Blob) =>
   new Promise<string>((resolve, reject) => {
@@ -391,6 +420,15 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
     );
   };
 
+  const uploadExpired = (attachmentId: string): Promise<boolean> =>
+    rpc(
+      request(WS_METHODS.assetsCreateUrl, { resource: { _tag: "attachment", attachmentId } }),
+    ).then(
+      () => false,
+      (error: unknown) =>
+        error instanceof Error && isAssetAttachmentNotFoundFailure(error.cause ?? error),
+    );
+
   const release = (id: string, discard: boolean) => {
     if (preparing.delete(id)) show();
     const entry = held.get(id);
@@ -543,6 +581,75 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
       for (const entry of entries) startUpload(entry);
       show();
       return picked;
+    },
+    // Follows stashCurrentPrompt in apps/web/src/components/chat/useComposerStash.ts.
+    stash: async (_ctx, ids) => {
+      await restored;
+      if (preparing.size > 0) return { Refused: "preparing" };
+      const entries = ids.flatMap((id) => held.get(id) ?? []);
+      const uploads = entries.filter((entry) => entry.Kind === "file");
+      if (uploads.some((entry) => entry.Status?.Phase === "failed")) return { Refused: "failed" };
+      if (uploads.some((entry) => entry.Status !== null)) return { Refused: "uploading" };
+      const files: IStoredAttachment[] = [];
+      const oversized: string[] = [];
+      const unreadable: string[] = [];
+      let chars = 0;
+      for (const entry of entries) {
+        if (entry.Kind === "file" || entry.File === null) {
+          const stored = await storedOf(entry);
+          if (stored === null) return { Refused: "failed" };
+          files.push(stored);
+          continue;
+        }
+        const fitted = await prepareImageForAttachment(entry.File, MAX_STASH_IMAGE_BYTES);
+        const dataUrl = fitted.ok ? await readDataUrl(fitted.file).catch(() => null) : null;
+        if (!fitted.ok && fitted.reason === "too-large") oversized.push(entry.Name);
+        else if (!fitted.ok || dataUrl === null) unreadable.push(entry.Name);
+        else if (chars + dataUrl.length > MAX_STASH_ENTRY_CHARS) oversized.push(entry.Name);
+        else {
+          chars += dataUrl.length;
+          files.push({
+            Id: entry.Id,
+            Kind: "image",
+            Name: fitted.file.name,
+            MimeType: fitted.file.type,
+            SizeBytes: fitted.file.size,
+            PastedText: false,
+            DataUrl: dataUrl,
+          });
+        }
+      }
+      return { Refused: null, Files: files, Oversized: oversized, Unreadable: unreadable };
+    },
+    unstash: async (_ctx, files, reserved) => {
+      await restored;
+      const [expired, entries] = await Promise.all([
+        Promise.all(
+          files.map((file) =>
+            file.AttachmentId === undefined ? false : uploadExpired(file.AttachmentId),
+          ),
+        ),
+        Promise.all(files.map((file) => restoreOne(file).catch(() => null))),
+      ]);
+      const result: IUnstashedFiles = { Picked: [], Expired: [], Unreadable: [], Skipped: [] };
+      for (const [index, entry] of entries.entries()) {
+        const name = files[index]!.Name;
+        if (expired[index]) result.Expired.push(name);
+        else if (entry === null) result.Unreadable.push(name);
+        else {
+          const room = PROVIDER_SEND_TURN_MAX_ATTACHMENTS - reserved - preparing.size;
+          const repeated = isHeld(entry.Keys);
+          if (!repeated && result.Picked.length < room) {
+            result.Picked.push(hold(entry));
+            if (entry.File !== null) startUpload(entry);
+            continue;
+          }
+          if (entry.PreviewUrl !== null) URL.revokeObjectURL(entry.PreviewUrl);
+          if (!repeated) result.Skipped.push(name);
+        }
+      }
+      show();
+      return result;
     },
   });
 };

@@ -42,7 +42,7 @@ export interface IComposerCommands {
     turnRunning: boolean;
   };
   /** Runs a command, and says whether it was one it could run. */
-  run: (command: KeybindingCommand) => boolean;
+  run: (command: KeybindingCommand, event: KeyboardEvent) => boolean;
 }
 
 export const NavigationContext = createContext<INavigation>({
