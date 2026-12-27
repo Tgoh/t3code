@@ -82,8 +82,8 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
 - **Diff panel.** The Commits submenu, the base ref picker, the file tree, hide test files and lazy loading of large Git diffs. See the "Diff panel" entries.
 - **Terminal.** The thread's other server terminals as tabs, from the terminal metadata stream, and stock's script reuse of an idle shell. See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
 - **Right panel surfaces.** The rest of Files, then Pull request and Browser, which the launcher lists but disables (Tam left the order open, 2026-11-23). Keep right-panel changes from the diff panel and these from running at once.
-  - What's left of Files: the PDF, Office, notebook and Mermaid previews, then the EPUB, archive, disk image, SQLite and audio waveform viewers. See "Files preview".
-  - Files cases not tried on a real iPhone: touch scrolling a very long text file or table, scrolling inside an HTML page, and a font's specimen. Not tried in any browser: an attachment over 1 MB, and a failed file or image coming back by itself after a reconnect.
+  - What's left of Files: the PDF, Office and notebook previews, Mermaid blocks in messages and Markdown files, then the EPUB, archive, disk image, SQLite and audio waveform viewers. See "Files preview".
+  - Files cases not tried on a real iPhone: touch scrolling a very long text file or table, scrolling inside an HTML page, and a font's specimen. Not tried in any browser: an attachment over 1 MB, a failed file or image coming back by itself after a reconnect, and a Mermaid file opened in the whole app.
   - With Pull request, add the Diffs & pull requests page's Pull requests section and its two switches, "Open subagents, pull requests, and changes panels proactively" and "Open pull requests in T3 Code".
 - **Settings pages.** Build the pages still greyed out in the nav, in this order: Maintenance's Diagnostics page, Scheduled tasks, Sharing & access, Secrets, then the server settings of Browser and Devices.
   - Environments: build with the multi-machine work.
