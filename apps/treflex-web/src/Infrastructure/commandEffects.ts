@@ -181,6 +181,7 @@ export interface IProviderOption {
     SubProvider?: string;
     IsDefault: boolean;
     IsLegacy?: boolean;
+    IsNew?: true;
     Capabilities?: ModelCapabilities;
   }>;
   /** The models the user hid, each with how many shown models precede it. */

@@ -22,7 +22,16 @@ import {
   useSelect,
 } from "treflex-solid";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createSignal, flush, For, onCleanup, onSettled, Show } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  flush,
+  For,
+  onCleanup,
+  onSettled,
+  Show,
+} from "solid-js";
 
 import {
   admitFiles,
@@ -50,7 +59,13 @@ import {
 import { formatContextTokens } from "./compaction";
 import { dictationTakesEscape } from "./composerFocusRedirect";
 import { ComposerContext, pressStripControl } from "./ComposerContext";
-import { CompactToggle, type IPickerTarget, ModelPicker, PermissionsChip } from "./ComposerMenus";
+import {
+  CompactToggle,
+  type IPickerTarget,
+  ModelPicker,
+  PermissionsChip,
+  RUNTIME_MODE_CONFIG,
+} from "./ComposerMenus";
 import { droppedThreadsText } from "./composerMentions";
 import { applyMenuItem, type IMenuItem, insertReference, MENU_PLACEHOLDER } from "./composerMenu";
 import { composerScrollKey, type IComposerScrollKey } from "./composerScroll";
@@ -70,6 +85,7 @@ import Environment, { startSideChat } from "./Environment";
 import { loadEarlier } from "./HistoryWindow";
 import {
   ArrowUp,
+  Building,
   ChevronLeft,
   CornerUpRight,
   Eraser,
@@ -80,8 +96,10 @@ import {
   RefreshCw,
   X,
 } from "./icons";
+import type { IWireRuntimeMode } from "./Infrastructure/commandEffects";
 import type { IFileStatus } from "./Infrastructure/composerFiles";
 import { arrowStep } from "./listNavigation";
+import { runtimeModeCeiling } from "./modelOptions";
 import { useNavigation } from "./navigation";
 import { choosePreviousWorktree } from "./newThreadWorkspace";
 import { useOverlays } from "./overlays";
@@ -119,8 +137,10 @@ import ThreadSession, {
   resumable,
   resumeStopped,
   retryAttachment,
+  runtimeModes,
   setDraft,
   setFreshSession,
+  setRuntimeMode,
   stepEffort,
   stopRun,
   stoppingRun,
@@ -533,6 +553,38 @@ function HeldSendBanner(props: { preparing: number; onCancel: () => void }) {
   );
 }
 
+// Follows the managed-runtime-mode banner in apps/web/src/components/chat/ChatComposer.tsx.
+function PolicyCeilingBanner(props: {
+  denial: string;
+  fallback: IWireRuntimeMode | null;
+  onSwitch: (mode: IWireRuntimeMode) => void;
+}) {
+  return (
+    <div class={BANNER} data-tone="warning">
+      <div class={`${BANNER_TITLE} flex-wrap`}>
+        <Building class="size-4 flex-none" />
+        <strong class="min-w-0 flex-[1_1_15rem]" aria-live="polite">
+          {props.denial}
+        </strong>
+        <Show when={props.fallback}>
+          {(mode) => (
+            <Button
+              size="xs"
+              variant="ghost"
+              class="ml-auto"
+              onPointerDown={keepFocus}
+              onMouseDown={keepFocus}
+              onClick={() => props.onSwitch(mode())}
+            >
+              Switch to {RUNTIME_MODE_CONFIG[mode()].Label}
+            </Button>
+          )}
+        </Show>
+      </div>
+    </div>
+  );
+}
+
 // Follows freshSessionBannerItem in apps/web/src/components/chat/ComposerFreshSession.tsx.
 function FreshSessionBanner(props: { onKeep: () => void }) {
   return (
@@ -642,6 +694,7 @@ export function Composer(props: {
   const sessionPromptHistory = useSelect(promptHistory, session);
   const sessionEarlierPrompts = useSelect(earlierPrompts, session);
   const sessionEffectiveRuntimeMode = useSelect(effectiveRuntimeMode, session);
+  const sessionRuntimeModes = useSelect(runtimeModes, session);
   const sessionPendingApprovals = useSelect(pendingApprovals, session);
   const sessionApprovalPlaceholder = useSelect(approvalPlaceholder, session);
   const sessionResumable = useSelect(resumable, session);
@@ -703,10 +756,19 @@ export function Composer(props: {
     return () => toolbar.removeEventListener("click", swallow, true);
   });
   const clone = useProjectClone(() => sessionProjectId());
+  const ceiling = createMemo(() =>
+    runtimeModeCeiling(
+      environmentState().Replica.Config,
+      sessionEffectiveRuntimeMode(),
+      sessionRuntimeModes(),
+    ),
+  );
   // A dictated send goes from the transcript's arrival, so it can't wait for images.
   const blocked = () =>
     cloneSendBlock(clone()) ??
-    (dictating() && preparing().length > 0 ? "Waiting for images to finish preparing" : null);
+    (dictating() && preparing().length > 0 ? "Waiting for images to finish preparing" : null) ??
+    ceiling()?.Denial ??
+    null;
   const sendHeld = () => sessionHeldSend();
   const canSend = () =>
     blocked() === null && !sending() && !resuming() && !sendHeld() && holdsMessage();
@@ -1245,6 +1307,15 @@ export function Composer(props: {
       </Show>
       <Show when={held().FreshSession && sessionPendingApprovals().length === 0}>
         <FreshSessionBanner onKeep={() => dispatch(setFreshSession, session, false)} />
+      </Show>
+      <Show when={!answering() && ceiling()}>
+        {(shown) => (
+          <PolicyCeilingBanner
+            denial={shown().Denial}
+            fallback={shown().Fallback}
+            onSwitch={(mode) => dispatch(setRuntimeMode, session, mode)}
+          />
+        )}
       </Show>
       <Show when={sendHeld()}>
         <HeldSendBanner
