@@ -283,6 +283,7 @@ export async function connect({
       else if (sideChatForks.get(effect.ThreadId)?.CommandId === effect.CommandId)
         sideChatForks.delete(effect.ThreadId);
     },
+    dismissToast: () => {},
     ...commands,
     storedDraft: (effect) => stored.Drafts.get(effect.ThreadId) ?? null,
     storedNewThreads: () =>

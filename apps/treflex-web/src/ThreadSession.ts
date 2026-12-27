@@ -2941,6 +2941,7 @@ export function* newFile(
     RevealId: 1,
     Read: null,
     Revision: 0,
+    Saves: 0,
     Stale: true,
   });
 }

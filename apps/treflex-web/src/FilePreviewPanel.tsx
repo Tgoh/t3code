@@ -1,4 +1,9 @@
-import { type AssetResource, ThreadId } from "@t3tools/contracts";
+import {
+  type AssetResource,
+  AuthFilesystemWriteScope,
+  sessionGrantsScope,
+  ThreadId,
+} from "@t3tools/contracts";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
@@ -11,6 +16,7 @@ import { copyText } from "./clipboard";
 import Environment from "./Environment";
 import FileCodeView from "./FileCodeView";
 import { downloadUrl, useFileDownload } from "./fileDownload";
+import { dropFileDraft, editFile, fileDraftKey, type IFileRef, saveOverDisk } from "./FileDrafts";
 import { FileHeader, SUBHEADER, SurfaceAction } from "./FileHeader";
 import type { IFilePanel, IFileRead, IFileSource } from "./FilePanel";
 import {
@@ -59,6 +65,7 @@ import {
   prepareVideoFirstFrame,
   retryMediaUrl,
 } from "./markdownImage";
+import { type IMarkdownTaskRef, withMarkdownTaskChecked } from "./markdownTasks";
 import OpenThread from "./OpenThread";
 import ThreadSession from "./ThreadSession";
 import { Button } from "./ui/Button";
@@ -68,7 +75,8 @@ import { cleanupRef } from "./ui/cleanupRef";
 import { ScrollArea } from "./ui/ScrollArea";
 import { Spinner } from "./ui/Spinner";
 import { toastManager } from "./ui/toastStore";
-import { reloadFile, settleFileReveal } from "./ThreadSession";
+import { fileSurfaceId } from "./RightPanel";
+import { keepFile, reloadFile, settleFileReveal } from "./ThreadSession";
 import { colorScheme, setPreferences } from "./Preferences";
 import { wordWrap } from "./Settings";
 
@@ -141,7 +149,14 @@ function RenderedMarkdown(props: {
   text: string;
   cwd: string | undefined;
   baseDir: string | undefined;
+  onEdit?: ((text: string, base: string) => Promise<void>) | undefined;
 }) {
+  const toggleTask = (task: IMarkdownTaskRef, checked: boolean) => {
+    const next = withMarkdownTaskChecked(props.text, task, checked, maskMarkdownFrontmatter);
+    if (next === null || props.onEdit === undefined) return false;
+    void props.onEdit(next, props.text);
+    return true;
+  };
   return (
     <ScrollArea class="min-h-0 flex-1">
       <div class="mx-auto max-w-4xl px-6 py-5">
@@ -149,6 +164,7 @@ function RenderedMarkdown(props: {
           text={maskMarkdownFrontmatter(props.text)}
           fromUser={false}
           files={{ Cwd: props.cwd, BaseDir: props.baseDir }}
+          onTask={untrack(() => props.onEdit) === undefined ? undefined : toggleTask}
         />
       </div>
     </ScrollArea>
@@ -164,6 +180,7 @@ function SourceView(props: {
   revealedId: number | null;
   onRevealed: (id: number) => void;
   positionKey: string | null;
+  onEdit?: ((text: string, base: string) => Promise<void>) | undefined;
 }) {
   const environment = useProvider(Environment);
   const environmentColorScheme = useSelect(colorScheme, environment);
@@ -178,6 +195,7 @@ function SourceView(props: {
       revealId={props.revealId}
       revealedId={props.revealedId}
       onRevealed={props.onRevealed}
+      onEdit={props.onEdit}
     />
   );
 }
@@ -740,10 +758,28 @@ function WorkspaceFile(props: {
   const mediaKind = () => workspaceMediaKind(path());
   const playable = () => mediaKind() !== "audio" || browserCanPlayAudio({ name: path() });
   const hostFile = () => isHostPath(path());
-  const read = () => props.panel.Read;
+  const file: IFileRef = untrack(() => ({ Cwd: props.source.Cwd, Path: props.source.Path }));
+  const draft = () => environmentState().Local.FileDrafts[fileDraftKey(file)];
+  /** Unsaved text stands in for the file's, even once the file itself can't be read. */
+  const read = createMemo((): IFileRead | null => {
+    const held = draft();
+    if (held === undefined) return props.panel.Read;
+    return { Kind: "text", Contents: held.Contents, ByteLength: 0, Truncated: false };
+  });
   const text = () => {
     const held = read();
     return held?.Kind === "text" ? held : null;
+  };
+  const overwriting = () => draft()?.Replaces === null;
+  const canWrite = () =>
+    sessionGrantsScope(environmentState().Session, AuthFilesystemWriteScope) && !hostFile();
+  const editable = () => {
+    const held = text();
+    return canWrite() && held !== null && !held.Truncated && held.ReadOnly !== true;
+  };
+  const edit = async (contents: string, base: string) => {
+    if (props.panel.Preview) void dispatch(keepFile, session, fileSurfaceId(props.source));
+    await dispatch(editFile, environment, file, contents, base);
   };
   const readError = () => {
     const held = read();
@@ -784,6 +820,24 @@ function WorkspaceFile(props: {
   const threadId = () => ThreadId.make(threadState().ThreadId);
   const mediaResource = (kind: IMediaKind): AssetResource =>
     workspaceMediaResource(kind, threadState().ThreadId, absolute(), props.source.Cwd);
+  const source = (onEdit?: (contents: string, base: string) => Promise<void>) => (
+    <SourceView
+      name={path()}
+      text={text()?.Contents ?? ""}
+      wrap={wrap()}
+      revealLine={props.panel.RevealLine}
+      revealId={props.panel.RevealId}
+      revealedId={revealedId()}
+      onRevealed={setRevealedId}
+      positionKey={JSON.stringify([
+        props.panel.EnvironmentId,
+        threadState().ThreadId,
+        props.source.Cwd,
+        path(),
+      ])}
+      onEdit={onEdit}
+    />
+  );
   return (
     <>
       <FileHeader
@@ -832,6 +886,39 @@ function WorkspaceFile(props: {
         </Show>
       </FileHeader>
       <div class="flex min-h-0 min-w-0 flex-col overflow-hidden bg-background">
+        <Show when={mediaKind() === null && text() !== null && !canWrite() && !hostFile()}>
+          <div class="shrink-0 border-b px-3 py-1.5 text-2xs text-muted-foreground">
+            Read-only connection. Unsaved edits are kept until write access returns.
+          </div>
+        </Show>
+        <Show when={draft()?.ChangedOnDisk}>
+          <div
+            role="status"
+            class="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5 text-xs"
+          >
+            <span class="min-w-48 flex-1 text-muted-foreground">
+              The file changed on disk while you were editing. Saving replaces that change.
+            </span>
+            <div class="flex flex-wrap items-center gap-2">
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={!canWrite() || overwriting()}
+                onClick={() => void dispatch(saveOverDisk, environment, file)}
+              >
+                Save
+              </Button>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={overwriting()}
+                onClick={() => void dispatch(dropFileDraft, environment, file)}
+              >
+                Load the file and drop my changes
+              </Button>
+            </div>
+          </div>
+        </Show>
         <Show when={mediaKind() === null && text()?.Truncated}>
           <div class={NOTICE}>{TRUNCATED_NOTICE(text()!.ByteLength)}</div>
         </Show>
@@ -903,28 +990,21 @@ function WorkspaceFile(props: {
               <Show
                 when={markdownRendered()}
                 fallback={
-                  <SourceView
-                    name={path()}
-                    text={held().Contents}
-                    wrap={wrap()}
-                    revealLine={props.panel.RevealLine}
-                    revealId={props.panel.RevealId}
-                    revealedId={revealedId()}
-                    onRevealed={setRevealedId}
-                    positionKey={JSON.stringify([
-                      props.panel.EnvironmentId,
-                      threadState().ThreadId,
-                      props.source.Cwd,
-                      path(),
-                    ])}
-                  />
+                  <Show when={editable()} fallback={source()}>
+                    {source(edit)}
+                  </Show>
                 }
               >
-                <RenderedMarkdown
-                  text={held().Contents}
-                  cwd={props.source.Cwd}
-                  baseDir={markdownBaseDir(path(), props.source.Cwd)}
-                />
+                <Show when={editable() ? "edits" : "reads"} keyed>
+                  {(mode) => (
+                    <RenderedMarkdown
+                      text={held().Contents}
+                      cwd={props.source.Cwd}
+                      baseDir={markdownBaseDir(path(), props.source.Cwd)}
+                      onEdit={mode === "edits" ? edit : undefined}
+                    />
+                  )}
+                </Show>
               </Show>
             )}
           </Match>

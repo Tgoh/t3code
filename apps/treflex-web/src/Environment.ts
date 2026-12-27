@@ -114,6 +114,7 @@ import type { IUsagePage } from "./UsagePage";
 import { getDefaultTerminal, type ITerminal } from "./Terminal";
 import { type IWireClientSettings, storedClientSettingsEffect } from "./Infrastructure/settings";
 import { forgetClosed, rememberClosed } from "./ClosedTabs";
+import { fileSaved, fileSaveFailed, type IFileDraft, saveShownFile } from "./FileDrafts";
 import { type IClosedTab, storedClosedTabsEffect } from "./Infrastructure/closedTabsMemory";
 import { rememberPanelEffect } from "./Infrastructure/rightPanelMemory";
 import { rememberTerminalEffect } from "./Infrastructure/terminalMemory";
@@ -249,6 +250,8 @@ export interface IEnvironment extends Entity<IEnvironment> {
     ThreadUndo: IThreadUndo;
     /** Right panel tabs the person closed in any thread, newest first. */
     ClosedTabs: IClosedTab[];
+    /** Edited files the server doesn't have yet, by `fileDraftKey`. */
+    FileDrafts: Record<string, IFileDraft>;
   };
 }
 
@@ -294,6 +297,7 @@ export function* newEnvironment(
     Stash: [],
     ThreadUndo: getDefaultThreadUndo(),
     ClosedTabs: yield* storedClosedTabsEffect(),
+    FileDrafts: {},
   });
   return yield* entity<IEnvironment>({
     EnvironmentId: environmentId,
@@ -1583,8 +1587,15 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"Diff/DefaultScope"(draft, { Scope }) {
     yield* setPreferences(draft, { DiffScope: Scope });
   },
+  *"File/Saved"(draft, { File, Contents }) {
+    yield* fileSaved(draft, File, Contents);
+  },
+  *"File/SaveFailed"(draft, { File, Message }) {
+    yield* fileSaveFailed(draft, File, Message);
+  },
   *"Side/Placed"(draft) {
     yield* followLive(draft);
+    yield* saveShownFile(draft);
   },
   *"Panel/TabsClosed"(draft, { Tabs }) {
     yield* rememberClosed(draft, Tabs);

@@ -56,6 +56,7 @@ import {
   type ProjectEntry,
   ProjectId,
   ProjectReadFileError,
+  ProjectWriteFileError,
   RunId,
   RuntimeRequestId,
   THREAD_SEARCH_QUERY_MAX_LENGTH,
@@ -114,13 +115,16 @@ import {
   threadTitlesEffect,
   turnItemEffect,
   mcpAppEffect,
+  writeProjectFileEffect,
 } from "./commandEffects";
+import { errorText } from "../errorText";
 import { preferredEditor } from "../editors";
 import { connectionRuntime } from "./connection";
 import { type IWireThreadShell, type IWireTurnItem, wireCodec } from "./wire";
 import { countsOf, type IOlderRows } from "../olderSettled";
 import { previewText } from "../filePreview";
 import {
+  isServerError,
   refusalOf,
   serverDownload,
   serverFailure,
@@ -953,6 +957,7 @@ export const readProjectFileImpl = implementation(readProjectFileEffect, async (
       Contents: read.contents,
       ByteLength: read.byteLength,
       Truncated: read.truncated,
+      ...(read.readOnly === true && { ReadOnly: true as const }),
     };
   }
   const failure = Cause.squash(exit.cause);
@@ -967,6 +972,30 @@ export const readProjectFileImpl = implementation(readProjectFileEffect, async (
     };
   }
   throw thrownOf(exit.cause);
+});
+
+const isProjectWriteFileError = Schema.is(ProjectWriteFileError);
+
+export const writeProjectFileImpl = implementation(writeProjectFileEffect, async (input) => {
+  const exit = await runInEnvironment(
+    input.EnvironmentId,
+    request(WS_METHODS.projectsWriteFile, {
+      cwd: input.Cwd,
+      relativePath: input.Path,
+      contents: input.Contents,
+      ...(input.Replaces === null ? {} : { ifRevisions: input.Replaces }),
+    }),
+  );
+  if (Exit.isSuccess(exit)) return { Kind: "saved" as const };
+  const failure = Cause.squash(exit.cause);
+  const answered = !Cause.hasDies(exit.cause) && isProjectWriteFileError(failure);
+  if (answered && failure.failure === "changed_on_disk") return { Kind: "changed" as const };
+  const thrown = thrownOf(exit.cause);
+  return {
+    Kind: "failed" as const,
+    Message: isServerError(thrown) ? thrown.message : errorText(thrown),
+    Unanswered: !answered,
+  };
 });
 
 // Follows the text fetch in apps/web/src/components/files/AttachmentFilePreview.tsx.

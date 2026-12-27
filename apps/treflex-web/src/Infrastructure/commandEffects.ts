@@ -544,12 +544,41 @@ interface IReadProjectFileEffect extends Effect {
 }
 
 export type IProjectFileRead =
-  | { Kind: "text"; Contents: string; ByteLength: number; Truncated: boolean }
+  | {
+      Kind: "text";
+      Contents: string;
+      ByteLength: number;
+      Truncated: boolean;
+      /** A link takes the path outside the workspace, where the server refuses writes. */
+      ReadOnly?: true;
+    }
   | ({ Kind: "error" } & IFileReadError);
 
 /** The server's refusal to read the file is its answer, not a failure. */
 export const readProjectFileEffect = defineEffect<IReadProjectFileEffect, IProjectFileRead>(
   "readProjectFile",
+);
+
+interface IWriteProjectFileEffect extends Effect {
+  $Type: "writeProjectFile";
+  EnvironmentId: string;
+  Cwd: string;
+  Path: string;
+  Contents: string;
+  /** The `fileContentRevision` of each text the write may replace, or null to replace any. */
+  Replaces: string[] | null;
+}
+
+export type IProjectFileWrite =
+  | { Kind: "saved" }
+  /** The file holds some other text, or is gone, and was left as it is. */
+  | { Kind: "changed" }
+  /** `Unanswered` when the server may have written it all the same. */
+  | { Kind: "failed"; Message: string; Unanswered: boolean };
+
+/** Never rejects: whoever holds the unsaved text has to hear of every failure. */
+export const writeProjectFileEffect = defineEffect<IWriteProjectFileEffect, IProjectFileWrite>(
+  "writeProjectFile",
 );
 
 interface IAssetTextEffect extends Effect {

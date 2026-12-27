@@ -19,6 +19,7 @@ import type { IEnvironment } from "./Environment";
 import { type IDeviceActivity, reportActivityEffect } from "./Infrastructure/clientActivity";
 import { clockNowEffect } from "./Infrastructure/preferences";
 import { followViewing } from "./Shell";
+import { saveFiles } from "./FileDrafts";
 import { followReconnect } from "./ThreadSession";
 
 declare module "treflex" {
@@ -160,6 +161,7 @@ export const Connected = action(function* Connected(
   if (isEnded(message)) return;
   yield* forgetSent(draft);
   yield* handOff(reportActivity(draft));
+  yield* handOff(saveFiles(draft));
   const session = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
   if (session !== undefined) yield* handOff(followReconnect(session));
 });

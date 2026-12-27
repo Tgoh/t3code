@@ -56,6 +56,8 @@ export interface IFilePanel extends Entity<IFilePanel> {
   Read: IFileRead | null;
   /** Counts the workspace changes seen since the file opened, which media URLs key on. */
   Revision: number;
+  /** Counts this client's writes of the file, so a read that began before one is dropped. */
+  Saves: number;
   /** Its next showing reads it. */
   Stale: boolean;
 }
@@ -140,7 +142,8 @@ function sameRead(held: IFileRead, next: IFileRead): boolean {
     return (
       held.Contents === next.Contents &&
       held.ByteLength === next.ByteLength &&
-      held.Truncated === next.Truncated
+      held.Truncated === next.Truncated &&
+      held.ReadOnly === next.ReadOnly
     );
   }
   if (held.Kind === "attachment" && next.Kind === "attachment") {
@@ -161,7 +164,9 @@ export function keptRead(held: IFileRead | null, next: IFileRead): IFileRead | n
 export const loadFile = action(
   function* loadFile(draft: IFilePanel): OpenGenerator {
     if (!needsRead(draft.Source)) return;
+    const { Saves } = draft;
     const [failure, answer] = yield* attempt(readFile(draft, draft.Source), ServerError);
+    if (draft.Saves !== Saves) return;
     const read: IFileRead = failure ? { Kind: "failed", Message: failure.message } : answer;
     const kept = keptRead(draft.Read, read);
     const wasFolder = isFolder(draft);

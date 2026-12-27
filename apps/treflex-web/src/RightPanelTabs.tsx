@@ -19,6 +19,7 @@ import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 import { copyText } from "./clipboard";
 import Environment, { openSideThread } from "./Environment";
+import { fileDraftKey } from "./FileDrafts";
 import {
   Bot,
   ChevronLeft,
@@ -105,6 +106,10 @@ function useTabInfo() {
         ? thread.title
         : formatSubagentDisplayTitle(thread.title);
     },
+    unsaved: (surface: ISurface): boolean =>
+      surface.Kind === "file" &&
+      surface.Panel.Source.Kind === "workspace" &&
+      environmentState().Local.FileDrafts[fileDraftKey(surface.Panel.Source)] !== undefined,
     sideChat: (threadId: string) => threadOf(threadId)?.lineage.sideChat === true,
     state: (surface: ISurface): ITabState | null => {
       if (surface.Kind !== "thread") return null;
@@ -197,6 +202,13 @@ function Tab(props: {
           </Match>
           <Match when={props.surface.Kind === "file"}>
             <FileIcon path={title()} class="size-3" />
+            <Show when={props.info.unsaved(props.surface)}>
+              <span
+                data-unsaved
+                class="absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full bg-current"
+                aria-hidden="true"
+              />
+            </Show>
           </Match>
           <Match when={props.surface.Kind === "thread" ? props.surface.ThreadId : null}>
             {(threadId) => (
