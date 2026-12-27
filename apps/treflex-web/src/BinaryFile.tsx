@@ -9,6 +9,7 @@ import {
   createSignal,
   flush,
   For,
+  lazy,
   Match,
   onCleanup,
   onSettled,
@@ -39,14 +40,11 @@ import { PreviewImage } from "./PreviewImage";
 import { wordWrap } from "./Settings";
 import {
   archiveImageUrl,
-  BINARY_PREVIEW_MAX_BYTES,
   type BinaryWorkerRequest,
   type BinaryWorkerResult,
-  createArchiveModifiedDateFormatter,
   isPreviewError,
-  listArchiveFolderRows,
+  loadBinaryProtocol,
   readBoundedDocument,
-  SQLITE_PAGE_SIZE,
   startBinaryWorker,
 } from "./stockFiles";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/Select";
@@ -61,7 +59,8 @@ type IArchive = Extract<BinaryWorkerResult, { type: "archive" }>;
 type IDatabase = Extract<BinaryWorkerResult, { type: "sqlite" }>;
 type IRows = Extract<BinaryWorkerResult, { type: "rows" }>;
 type IEntry = Extract<BinaryWorkerResult, { type: "entry" }>;
-type IArchiveRow = ReturnType<typeof listArchiveFolderRows>[number];
+type IProtocol = Awaited<ReturnType<typeof loadBinaryProtocol>>;
+type IArchiveRow = ReturnType<IProtocol["listArchiveFolderRows"]>[number];
 
 interface IFailure {
   Message: string;
@@ -122,10 +121,10 @@ function ArchiveFile(props: { entry: IEntry }) {
 function ArchiveList(props: {
   rows: readonly IArchiveRow[];
   folder: string;
+  modified: (date: string | null) => string;
   ref: (list: HTMLDivElement) => void;
   onOpen: (row: IArchiveRow) => void;
 }) {
-  const modified = createArchiveModifiedDateFormatter();
   return (
     <div
       ref={(list: HTMLDivElement) => props.ref(list)}
@@ -180,7 +179,7 @@ function ArchiveList(props: {
                     {sizeText(row.size)}
                   </td>
                   <td class="w-28 border-b border-border/60 px-3 py-2 text-right whitespace-nowrap text-muted-foreground">
-                    {modified(row.modified)}
+                    {props.modified(row.modified)}
                   </td>
                 </tr>
               );
@@ -252,8 +251,7 @@ function RowsTable(props: { name: string; rows: IRows }) {
   );
 }
 
-/** One opening of an archive or database. Remount it to open the file again. */
-function BinaryViewer(props: {
+interface IViewerProps {
   src: string;
   name: string;
   kind: IBinaryKind;
@@ -263,7 +261,17 @@ function BinaryViewer(props: {
   /** Counts returns of the connection: a file that hadn't opened by then opens again. */
   reconnects: number;
   onRestart: (unlimited: boolean) => void;
-}) {
+}
+
+/** One opening of an archive or database. Remount it to open the file again. */
+function OpenedFile(props: IViewerProps & { protocol: IProtocol }) {
+  const {
+    BINARY_PREVIEW_MAX_BYTES,
+    createArchiveModifiedDateFormatter,
+    listArchiveFolderRows,
+    SQLITE_PAGE_SIZE,
+  } = untrack(() => props.protocol);
+  const modified = createArchiveModifiedDateFormatter();
   const [archive, setArchive] = createSignal<IArchive | null>(null);
   const [database, setDatabase] = createSignal<IDatabase | null>(null);
   const [size, setSize] = createSignal<number | null>(null);
@@ -578,6 +586,7 @@ function BinaryViewer(props: {
             <ArchiveList
               rows={listArchiveFolderRows(held().entries, folder())}
               folder={folder()}
+              modified={modified}
               ref={(element) => (list = element)}
               onOpen={openRow}
             />
@@ -588,6 +597,11 @@ function BinaryViewer(props: {
     </div>
   );
 }
+
+const BinaryViewer = lazy(async () => {
+  const protocol = await loadBinaryProtocol();
+  return { default: (props: IViewerProps) => <OpenedFile {...props} protocol={protocol} /> };
+});
 
 export default function BinaryFile(props: {
   resource: AssetResource;

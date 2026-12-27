@@ -2,14 +2,9 @@
 // files that reach no React and no `~/` module at run time. Listed in docs/stock-logic.md.
 
 export { archiveImageUrl } from "../../web/src/components/files/archiveImageUrl";
-export {
-  type ArchiveEntry,
-  BINARY_PREVIEW_MAX_BYTES,
-  type BinaryWorkerRequest,
-  type BinaryWorkerResult,
-  createArchiveModifiedDateFormatter,
-  listArchiveFolderRows,
-  SQLITE_PAGE_SIZE,
+export type {
+  BinaryWorkerRequest,
+  BinaryWorkerResult,
 } from "../../web/src/components/files/binaryPreviewProtocol";
 export { default as documentPageCss } from "../../web/src/components/files/documentPages.css?inline";
 export { default as documentPageHtml } from "../../web/src/components/files/documentPages.html?raw";
@@ -85,6 +80,10 @@ export {
   type Selection,
   selectionKeyReducer,
 } from "../../web/node_modules/@betteroffice/xlsx/dist/headless.js";
+
+/** Loaded on demand, because it brings JSZip, which would join every Office file's download. */
+export const loadBinaryProtocol = () =>
+  import("../../web/src/components/files/binaryPreviewProtocol");
 
 /** Opens an archive, disk image or database with stock's limits, off the main thread. */
 export const startBinaryWorker = () =>
