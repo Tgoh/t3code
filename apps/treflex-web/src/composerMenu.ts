@@ -4,6 +4,9 @@ import {
   getProviderSkillsForSlashMenu,
   getProviderSlashCommandsForSlashMenu,
   isProviderSkillUserInvocable,
+  providerSkillSearchText,
+  type ProviderSkillSourceKind,
+  resolveProviderSkillSourceKind,
 } from "@t3tools/client-runtime/providerSkills";
 import type {
   ServerProvider,
@@ -17,6 +20,7 @@ import {
   serializeComposerFileLink,
 } from "@t3tools/shared/composerTrigger";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
+import { foldSearchText } from "@t3tools/shared/path";
 import {
   insertRankedSearchResult,
   normalizeSearchQuery,
@@ -30,12 +34,27 @@ import { ServerError } from "./Infrastructure/serverError";
 
 export type IMenuTrigger = ComposerTrigger & { kind: "path" | "slash-command" | "skill" };
 
+export type IBuiltInCommand = "model" | "side" | "btw" | "clear";
+
 export interface IMenuItem {
   Id: string;
   Kind: "file" | "directory" | "command" | "skill";
   Label: string;
   Description: string;
   Insert: string;
+  /** A command this client runs, where the provider's own only insert their text. */
+  BuiltIn?: IBuiltInCommand;
+  /** Listed to say why it can't run yet; picking it does nothing. */
+  Blocked?: true;
+  /** Where a skill comes from. */
+  Source?: ProviderSkillSourceKind;
+}
+
+/** The built-in commands the thread offers besides `/model`. */
+export interface ISlashOffers {
+  /** Null where the thread offers no side chats; `Blocked` says why one can't start yet. */
+  SideChat: { Blocked: string | null } | null;
+  Clear: boolean;
 }
 
 export interface IProjectEntry {
@@ -108,10 +127,11 @@ export function fileItems(entries: ReadonlyArray<IProjectEntry>): IMenuItem[] {
 }
 
 // Follows scoreProviderSkill in apps/web/src/providerSkillSearch.ts.
-function scoreSkill(skill: ServerProviderSkill, query: string): number | null {
+function scoreSkill(skill: ServerProviderSkill, rawQuery: string): number | null {
+  const query = providerSkillSearchText(rawQuery);
   const scores = [
     scoreQueryMatch({
-      value: skill.name.toLowerCase(),
+      value: providerSkillSearchText(skill.name),
       query,
       exactBase: 0,
       prefixBase: 2,
@@ -121,7 +141,7 @@ function scoreSkill(skill: ServerProviderSkill, query: string): number | null {
       boundaryMarkers: ["-", "_", "/"],
     }),
     scoreQueryMatch({
-      value: formatProviderSkillDisplayName(skill).toLowerCase(),
+      value: providerSkillSearchText(formatProviderSkillDisplayName(skill)),
       query,
       exactBase: 1,
       prefixBase: 3,
@@ -130,7 +150,7 @@ function scoreSkill(skill: ServerProviderSkill, query: string): number | null {
       fuzzyBase: 110,
     }),
     scoreQueryMatch({
-      value: skill.shortDescription?.toLowerCase() ?? "",
+      value: providerSkillSearchText(skill.shortDescription),
       query,
       exactBase: 20,
       prefixBase: 22,
@@ -138,7 +158,7 @@ function scoreSkill(skill: ServerProviderSkill, query: string): number | null {
       includesBase: 26,
     }),
     scoreQueryMatch({
-      value: skill.description?.toLowerCase() ?? "",
+      value: providerSkillSearchText(skill.description),
       query,
       exactBase: 30,
       prefixBase: 32,
@@ -146,7 +166,7 @@ function scoreSkill(skill: ServerProviderSkill, query: string): number | null {
       includesBase: 36,
     }),
     scoreQueryMatch({
-      value: skill.scope?.toLowerCase() ?? "",
+      value: providerSkillSearchText(skill.scope),
       query,
       exactBase: 40,
       prefixBase: 42,
@@ -165,6 +185,7 @@ const skillItem = (skill: ServerProviderSkill, label: string): IMenuItem => ({
   Label: label,
   Description: skillDescription(skill),
   Insert: `$${skill.name} `,
+  Source: resolveProviderSkillSourceKind(skill),
 });
 
 // Follows searchProviderSkills in apps/web/src/providerSkillSearch.ts.
@@ -190,9 +211,42 @@ export function skillItems(skills: ReadonlyArray<ServerProviderSkill>, query: st
   );
 }
 
+/** Ahead of a skill's name in the `/` menu, which dims it. */
+export const SKILL_PREFIX = "/skill:";
+
+function builtInCommands(
+  offers: ISlashOffers,
+): Array<{ Name: IBuiltInCommand; Description: string }> {
+  const { SideChat, Clear } = offers;
+  return [
+    { Name: "model", Description: "Switch response model for this thread" },
+    ...(SideChat === null
+      ? []
+      : [
+          {
+            Name: "side" as const,
+            Description: SideChat.Blocked ?? "Ask a side question in a new side chat",
+          },
+          { Name: "btw" as const, Description: SideChat.Blocked ?? "Same as /side" },
+        ]),
+    ...(Clear
+      ? [
+          {
+            Name: "clear" as const,
+            Description: "Start a fresh session; earlier messages stay visible",
+          },
+        ]
+      : []),
+  ];
+}
+
 type ISlashEntry =
+  | { Kind: "builtIn"; Name: IBuiltInCommand; Description: string }
   | { Kind: "command"; Command: ServerProviderSlashCommand }
   | { Kind: "skill"; Skill: ServerProviderSkill };
+
+const commandDescription = (command: ServerProviderSlashCommand) =>
+  command.description ?? command.input?.hint ?? "Run provider command";
 
 function scoreSlash(entry: ISlashEntry, query: string): number | null {
   if (entry.Kind === "skill") {
@@ -202,12 +256,14 @@ function scoreSlash(entry: ISlashEntry, query: string): number | null {
     if (score !== null) return score;
     return "skill".startsWith(query) ? Number.MAX_SAFE_INTEGER : null;
   }
-  const command = entry.Command;
+  const name = entry.Kind === "builtIn" ? entry.Name : entry.Command.name;
+  const folded = foldSearchText(query);
   const scores = [
     scoreQueryMatch({
-      value: command.name.toLowerCase(),
-      query,
-      exactBase: 0,
+      value: foldSearchText(name),
+      query: folded,
+      // "/résumé" typed in full must rank above "/resume".
+      exactBase: name.normalize("NFC").toLowerCase() === query.normalize("NFC") ? 0 : 1,
       prefixBase: 2,
       boundaryBase: 4,
       includesBase: 6,
@@ -215,8 +271,10 @@ function scoreSlash(entry: ISlashEntry, query: string): number | null {
       boundaryMarkers: ["-", "_", "/"],
     }),
     scoreQueryMatch({
-      value: (command.description ?? "").toLowerCase(),
-      query,
+      value: foldSearchText(
+        entry.Kind === "builtIn" ? entry.Description : commandDescription(entry.Command),
+      ),
+      query: folded,
       exactBase: 20,
       prefixBase: 22,
       boundaryBase: 24,
@@ -228,8 +286,8 @@ function scoreSlash(entry: ISlashEntry, query: string): number | null {
 
 /**
  * Follows the slash items in apps/web/src/components/chat/useComposerMenuItems.ts and
- * searchSlashCommandItems in composerSlashCommandSearch.ts. Provider commands work only at the
- * start of the message; skills work anywhere.
+ * searchSlashCommandItems in composerSlashCommandSearch.ts. Commands work only at the start of the
+ * message; skills and `/model` work anywhere.
  */
 export function slashItems(
   commands: ReadonlyArray<ServerProviderSlashCommand>,
@@ -238,19 +296,23 @@ export function slashItems(
   query: string,
   atPromptStart: boolean,
   showSkills = true,
+  offers: ISlashOffers = { SideChat: null, Clear: false },
 ): IMenuItem[] {
   const menuSkills = getProviderSkillsForSlashMenu(skills, showSkills);
   const entries: ISlashEntry[] = [
+    ...builtInCommands(offers)
+      .filter(({ Name }) => atPromptStart || Name === "model")
+      .map((command): ISlashEntry => ({ Kind: "builtIn", ...command })),
     ...(atPromptStart
       ? getProviderSlashCommandsForSlashMenu(
           commands,
           skills,
           driver as ServerProvider["driver"],
           showSkills,
-        ).map((command): ISlashEntry => ({
-          Kind: "command",
-          Command: command,
-        }))
+        )
+          // The provider's own would fork or clear a session this client still treats as live.
+          .filter(({ name }) => name !== "fork" && (name !== "clear" || !offers.Clear))
+          .map((command): ISlashEntry => ({ Kind: "command", Command: command }))
       : []),
     ...menuSkills.map((skill): ISlashEntry => ({ Kind: "skill", Skill: skill })),
   ];
@@ -267,9 +329,11 @@ export function slashItems(
           item: entry,
           score,
           tieBreaker:
-            entry.Kind === "command"
-              ? `1\u0000${entry.Command.name}`
-              : `2\u0000${entry.Skill.name}`,
+            entry.Kind === "builtIn"
+              ? `0\u0000${entry.Name}`
+              : entry.Kind === "command"
+                ? `1\u0000${entry.Command.name}`
+                : `2\u0000${entry.Skill.name}`,
         },
         Number.POSITIVE_INFINITY,
       );
@@ -280,20 +344,32 @@ export function slashItems(
     matched.map((entry) =>
       entry.Kind === "command"
         ? { type: "provider-slash-command", command: entry.Command, entry }
-        : { type: "skill", skill: entry.Skill, entry },
+        : entry.Kind === "skill"
+          ? { type: "skill", skill: entry.Skill, entry }
+          : { type: "slash-command", entry },
     ),
-  ).map(({ entry }) =>
-    entry.Kind === "skill"
-      ? skillItem(entry.Skill, `/skill:${entry.Skill.name}`)
-      : {
-          Id: `command:${entry.Command.name}`,
-          Kind: "command",
-          Label: `/${entry.Command.name}`,
-          Description:
-            entry.Command.description ?? entry.Command.input?.hint ?? "Run provider command",
-          Insert: `/${entry.Command.name} `,
-        },
-  );
+  ).map(({ entry }): IMenuItem => {
+    if (entry.Kind === "skill")
+      return skillItem(entry.Skill, SKILL_PREFIX + formatProviderSkillDisplayName(entry.Skill));
+    if (entry.Kind === "command")
+      return {
+        Id: `command:${entry.Command.name}`,
+        Kind: "command",
+        Label: `/${entry.Command.name}`,
+        Description: commandDescription(entry.Command),
+        Insert: `/${entry.Command.name} `,
+      };
+    const takesPrompt = entry.Name === "side" || entry.Name === "btw";
+    return {
+      Id: `builtin:${entry.Name}`,
+      Kind: "command",
+      Label: `/${entry.Name}`,
+      Description: entry.Description,
+      Insert: takesPrompt ? `/${entry.Name} ` : "",
+      BuiltIn: entry.Name,
+      ...(takesPrompt && offers.SideChat?.Blocked != null ? { Blocked: true as const } : {}),
+    };
+  });
 }
 
 /** Replaces the trigger's token with the pick, swallowing one space already after it. */

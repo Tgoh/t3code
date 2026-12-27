@@ -29,6 +29,8 @@ export interface IHeldSend extends ITurnIds {
   Launch: boolean;
   /** The `/compact` sent before the message. */
   Compact: ITurnIds | null;
+  /** The send starts a fresh session. */
+  Fresh?: true;
 }
 
 /** A queued message being rewritten, and the text it had when the edit began or was last saved. */

@@ -145,6 +145,9 @@ import {
   applyTranscript,
   awaitsStream,
   checkRewind,
+  clearSent,
+  effectiveModel,
+  effectiveRuntimeMode,
   followCheckout,
   followWorkspace,
   forgetPicks,
@@ -155,10 +158,12 @@ import {
   panels,
   type IReplica,
   type ISelection,
+  type ISideChatMessage,
   type IThreadPlace,
   type IThreadSession,
   placeSession,
   restoreDraft,
+  send as sendMessage,
   settlePanel,
   settleQuestions,
   settleQueuedEdits,
@@ -531,10 +536,14 @@ const startedOnServer = (draft: IEnvironment, threadId: string) =>
 
 // Follows the fork-only path of useSideChat in apps/web/src/components/chat/useSideChat.ts, which
 // always opens the side chat beside its thread.
-/** Forks the selected thread's latest stable point into a side chat, carrying the composer's picks. */
+/**
+ * Forks a thread's latest stable point into a side chat, carrying the composer's picks: the selected
+ * thread, or the one `/side` was sent from. That message leaves its composer only once the side chat
+ * holds it, and the side chat's own composer sends it.
+ */
 export const startSideChat = action(
-  function* startSideChat(draft: IEnvironment): OpenGenerator {
-    const hostId = draft.Local.SelectedThreadId;
+  function* startSideChat(draft: IEnvironment, message?: ISideChatMessage): OpenGenerator {
+    const hostId = message?.ThreadId ?? draft.Local.SelectedThreadId;
     const picked = hostId === null ? undefined : draft.Local.ThreadSessions[hostId];
     if (hostId === null || picked === undefined) return;
     delete picked.SideChatError;
@@ -543,10 +552,23 @@ export const startSideChat = action(
     ) as Pick<IThreadSession, "ModelSelection" | "RuntimeMode">;
     const environmentId = draft.EnvironmentId;
     const parent = { EnvironmentId: environmentId, ThreadId: hostId };
-    const failed = (message: string) => {
+    const failed = (error: string) => {
       const held = draft.Local.ThreadSessions[hostId];
-      if (held !== undefined) held.SideChatError = message;
+      if (held !== undefined) held.SideChatError = error;
     };
+    if (message !== undefined) {
+      picks.ModelSelection = yield* select(effectiveModel, picked);
+      picks.RuntimeMode = yield* select(effectiveRuntimeMode, picked);
+    }
+    const fileIds = message === undefined ? [] : picked.Attachments.map((file) => file.Id);
+    const files =
+      fileIds.length === 0
+        ? []
+        : ((yield* open(resource(picked, "Composer/Files").stored(fileIds))) ?? []);
+    if (files.length < fileIds.length) {
+      failed("An attachment couldn't be uploaded.");
+      return;
+    }
     let targetThreadId: string;
     // A reused fork not yet loaded at the retry may turn out to have its own run: fork afresh.
     for (let reuse = true; ; reuse = false) {
@@ -598,11 +620,22 @@ export const startSideChat = action(
         break;
       }
     }
+    // Before the session exists, which picks up the files kept for its thread as it's made.
+    if (files.length > 0) yield* storeDraftFilesEffect({ ThreadId: targetThreadId, Files: files });
     const side = yield* sessionOf(draft, targetThreadId);
     side.ModelSelection = picks.ModelSelection;
     side.RuntimeMode = picks.RuntimeMode;
     const host = draft.Local.ThreadSessions[hostId];
+    if (message !== undefined) {
+      side.Draft = message.Prompt;
+      yield* storeDraft(side);
+      if (host !== undefined) {
+        yield* clearSent(host, { Text: message.Text, FileIds: fileIds });
+        yield* storeDraft(host);
+      }
+    }
     if (host !== undefined) yield* showSideThread(draft, host, targetThreadId);
+    if (message !== undefined) yield* handOff(sendMessage(side));
   },
   { whileRunning: "ignore" },
 );
@@ -1368,6 +1401,9 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   },
   *"Dictation/TranscriptRefused"(draft, { ThreadId }) {
     yield* handOff(refuseTranscript(draft.Local.Dictation, ThreadId));
+  },
+  *"SideChat/Requested"(draft, message) {
+    yield* handOff(startSideChat(draft, { ...message }));
   },
   *"Dictation/Commit"(draft, { ThreadId, Before, Text, Mode, Approvals }) {
     const session = draft.Local.ThreadSessions[ThreadId];

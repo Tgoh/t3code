@@ -230,6 +230,7 @@ export const startTurnImpl = implementation(startTurnEffect, async (input) => {
     ...(input.ContinuesRunId === undefined
       ? {}
       : { manualContinuationOfRunId: RunId.make(input.ContinuesRunId) }),
+    ...(input.FreshContext === undefined ? {} : { freshContext: true }),
     ...(input.WaitForSession === undefined ? {} : { waitForSession: true }),
     ...(input.NewThread === null
       ? {}

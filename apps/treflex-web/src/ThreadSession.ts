@@ -24,6 +24,7 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type ProjectScript,
 } from "@t3tools/contracts";
+import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import { trimMessageText } from "@t3tools/shared/model";
 import {
   answer,
@@ -183,6 +184,7 @@ import {
   seededDrafts,
 } from "./questions";
 import { type IResumePlan, resumePlan } from "./resumeThread";
+import { canClear, sideChatOffer } from "./slashCommands";
 import {
   answerRequest,
   canAnswer,
@@ -249,7 +251,15 @@ declare module "treflex" {
     "Side/Placed": {};
     /** The person closed the side thread, which nothing else that takes it off screen does. */
     "Side/Closed": { ThreadId: string };
+    /** `/side` was sent: `Prompt` and the attachments go to a new side chat, and `Text` is cleared. */
+    "SideChat/Requested": ISideChatMessage;
   }
+}
+
+export interface ISideChatMessage {
+  ThreadId: string;
+  Text: string;
+  Prompt: string;
 }
 
 const TITLE_LENGTH = 60;
@@ -322,6 +332,8 @@ export interface IThreadSession extends Entity<IThreadSession> {
   RuntimeMode: IWireRuntimeMode | null;
   /** The next send skips the compaction the composer offers. */
   KeepFullHistory: boolean;
+  /** `/clear` was used, so the next send starts a new provider session. */
+  FreshSession: boolean;
   SendError?: string;
   /** A send the server may have taken, whose ids the same message sends under again. */
   UnansweredSend?: IHeldSend;
@@ -376,6 +388,7 @@ export function getDefaultThreadSession(
     SeededModel: null,
     RuntimeMode: null,
     KeepFullHistory: false,
+    FreshSession: false,
     QuestionAnswers: {},
     QuestionIndex: {},
     Panels: {
@@ -689,6 +702,7 @@ export interface IMenuCatalog {
   Commands: NonNullable<IProviderOption["SlashCommands"]>;
   Skills: NonNullable<IProviderOption["Skills"]>;
   Driver: string | null;
+  InstanceId: string | null;
   ShowSkills: boolean;
 }
 
@@ -696,8 +710,10 @@ export function* menuCatalog(draft: IThreadSession): SelectorGenerator<IMenuCata
   const provider = yield* effectiveProvider(draft);
   const ShowSkills =
     (yield* getData(draft, "Selection"))?.ClientSettings?.showSkillsInSlashMenu ?? true;
-  if (provider === undefined) return { Commands: [], Skills: [], Driver: null, ShowSkills };
+  if (provider === undefined)
+    return { Commands: [], Skills: [], Driver: null, InstanceId: null, ShowSkills };
   return {
+    InstanceId: provider.InstanceId,
     ShowSkills,
     Commands: provider.SlashCommands ?? [],
     Skills: provider.Skills ?? [],
@@ -850,7 +866,10 @@ export function* restoreDraft(draft: IThreadSession): ActionGenerator {
     if (draft.NewThreadProjectId !== null) draft.SeededModel = stored.SeededModel ?? null;
     draft.RuntimeMode = stored.RuntimeMode;
     draft.QueuedEdits = stored.QueuedEdits ?? {};
-    if (stored.UnansweredSend !== undefined) draft.UnansweredSend = stored.UnansweredSend;
+    if (stored.UnansweredSend !== undefined) {
+      draft.UnansweredSend = stored.UnansweredSend;
+      draft.FreshSession = stored.UnansweredSend.Fresh === true;
+    }
   }
   yield* restoreFiles(draft);
   draft.ChangedFiles = yield* storedChangedFilesEffect({ ThreadId: draft.ThreadId });
@@ -1119,8 +1138,16 @@ function* heldSendShown(draft: IThreadSession): SelectorGenerator<boolean> {
 
 /** Clears what a send took from the composer, leaving anything typed or attached since. */
 function* finishSend(draft: IThreadSession, sent: IHeldSend): ActionGenerator {
-  const { Text, FileIds } = JSON.parse(JSON.stringify(sent)) as IHeldSend;
   draft.KeepFullHistory = false;
+  yield* clearSent(draft, sent);
+}
+
+/** Takes what was sent out of the composer, leaving anything typed or attached since. */
+export function* clearSent(
+  draft: IThreadSession,
+  sent: Pick<IHeldSend, "Text" | "FileIds">,
+): ActionGenerator {
+  const { Text, FileIds } = JSON.parse(JSON.stringify(sent)) as typeof sent;
   if (trimMessageText(draft.Draft) === Text) draft.Draft = "";
   draft.Attachments = draft.Attachments.filter((file) => !FileIds.includes(file.Id));
   delete draft.AttachmentError;
@@ -1146,6 +1173,8 @@ function* catchUpSend(draft: IThreadSession): ActionGenerator {
     yield* becomeThread(draft);
   const held = draft.UnansweredSend;
   if (held === undefined || !(yield* select(heldSendShown, draft))) return;
+  // It did arrive, with the fresh session it was armed for.
+  draft.FreshSession = false;
   yield* finishSend(draft, held);
   yield* storeDraft(draft);
 }
@@ -1311,6 +1340,8 @@ function* startTurn(
  * Follows `resumeCompactionTokens` in apps/web/src/components/ChatView.tsx.
  */
 export function* compactionOffer(draft: IThreadSession): SelectorGenerator<number | null> {
+  // A fresh session doesn't inherit the history this would compact.
+  if (draft.FreshSession) return null;
   const tokens = yield* select(compactionCandidate, draft);
   return tokens === null || COMPACT_COMMAND_PATTERN.test(draft.Draft.trim()) ? null : tokens;
 }
@@ -1346,6 +1377,38 @@ export const toggleKeepFullHistory = action(function* toggleKeepFullHistory(
   yield* cancelHeldSend(draft);
 });
 
+/** Arms or disarms a fresh session for the next message. */
+export const setFreshSession = action(function* setFreshSession(
+  draft: IThreadSession,
+  fresh: boolean,
+): ActionGenerator {
+  draft.FreshSession = fresh;
+  yield* cancelHeldSend(draft);
+});
+
+/** Runs a message that is one of this client's commands, and answers whether it was one. */
+function* runSlashCommand(draft: IThreadSession, text: string): ActionGenerator<boolean> {
+  const side = parseSideChatCommand(text);
+  if (side !== null) {
+    const { Blocked } = yield* select(sideChatOffer, draft);
+    if (Blocked === null)
+      yield* publishToNearest(draft, "SideChat/Requested", {
+        ThreadId: draft.ThreadId,
+        Text: text,
+        Prompt: side.prompt,
+      });
+    else yield* toast({ Kind: "warning", Title: "Side chat not started", Description: Blocked });
+    return true;
+  }
+  if (!isClearComposerCommand(text) || draft.Attachments.length > 0) return false;
+  if (!(yield* select(canClear, draft))) return false;
+  draft.FreshSession = true;
+  draft.Draft = "";
+  delete draft.SendError;
+  yield* storeDraft(draft);
+  return true;
+}
+
 /**
  * `auto` lets the server choose; during a run the composer asks for `steer` or `queue`.
  * `approvals` are the pending ones on screen as the person pressed send, which it declines.
@@ -1360,6 +1423,8 @@ export const send = action(
     const fileIds = draft.Attachments.map((file) => file.Id);
     if ((text === "" && fileIds.length === 0) || (yield* inFlight(editFromHere, draft))) return;
     if (yield* inFlight(resumeStopped, draft)) return;
+    if (yield* runSlashCommand(draft, text)) return;
+    const fresh = draft.FreshSession;
     const projectId = draft.NewThreadProjectId;
     const model = yield* select(effectiveModel, draft);
     const provider = yield* select(effectiveProvider, draft);
@@ -1375,6 +1440,7 @@ export const send = action(
       RuntimeMode: runtimeMode,
       InteractionMode: interaction,
       DispatchMode: mode,
+      ...(fresh ? { FreshContext: true as const } : {}),
       NewThread:
         projectId === null
           ? null
@@ -1387,6 +1453,7 @@ export const send = action(
       runtimeMode,
       interaction,
       turn.NewThread,
+      ...(fresh ? ["fresh"] : []),
     ]);
     const held = draft.UnansweredSend;
     const loaded = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId]?.Thread != null;
@@ -1410,8 +1477,11 @@ export const send = action(
             Launch: projectId !== null,
             ...(yield* turnIds()),
             Compact: compactFirst ? yield* turnIds() : null,
+            ...(fresh ? { Fresh: true as const } : {}),
           };
     delete draft.SendError;
+    // Taken now, so a `/clear` used while this sends arms the message after it.
+    draft.FreshSession = false;
     // Kept from the start, since a reload can lose the answer too.
     draft.UnansweredSend = ids;
     yield* storeDraft(draft);
@@ -1420,6 +1490,7 @@ export const send = action(
       projectId !== null && model === null
         ? [serverFailure("No provider is available."), undefined]
         : yield* attempt(sendTurn(draft, turn, setsMode, ids, approvals), ServerError);
+    if (fresh && outcome !== "sent") draft.FreshSession = true;
     if (outcome === "withheld") {
       delete draft.UnansweredSend;
       yield* storeDraft(draft);

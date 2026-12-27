@@ -76,10 +76,9 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
   - **What's left of side threads.** Subagents and side chats open beside the thread or in its place. Still missing:
     - linked-environment threads, which need peer-link reads;
     - the side chat header's "Add to chat" and Delete;
-    - `/side` and `/btw`;
     - the read-only bar's live status line (stock's `formatProviderSubagentStatus`), and the pane's "Subagent of" and "Context from" dividers;
     - forgetting the session of a side chat that was deleted unused, which stays until reload.
-- **Composer.** `@` thread items and chips in place of markdown links, the built-in `/model` and `/clear`, keyboard shortcuts, and project skills from the workspace snapshot with the Show skills in slash menu setting. See "Composer: no stash…".
+- **Composer.** `@` thread items and chips in place of markdown links, keyboard shortcuts, the stash and multi-model send. See "Composer: no stash…".
 - **Sidebar.** Moving on from the open thread when it's snoozed, stock's sweep (drag from a row's Settle, Un-settle or Wake across others), the Archived undo notice, the auto-settle toggle, and snooze presets on the Threads settings page, which the custom snooze dialog's "Edit snooze options" link needs. See the "Sidebar" entries.
 - **Thread details and git.** Context and usage rows, environment and worktree pickers, View PR, Initialize Git and Publish repository. See "Thread details" and "Thread details, git".
 - **What's left of the right panel's tabs.** Preview file tabs, shown in italics and replaced by the next file, reopening a closed tab, and the setting that shares one panel width between threads. See "Right panel".

@@ -44,6 +44,8 @@ export interface IStartTurn {
   DispatchMode: IDispatchMode | "start";
   /** The stopped run this turn continues, with no message of its own. */
   ContinuesRunId?: string;
+  /** Starts a new provider session, which sees none of the thread's earlier messages. */
+  FreshContext?: true;
   NewThread: { ProjectId: string; Title: string } | null;
   /** Marks a `/compact` this client sent on its own before the user's message. */
   IdleCompaction?: "onReturn";

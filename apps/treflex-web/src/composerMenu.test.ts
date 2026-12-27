@@ -43,11 +43,11 @@ describe("menu items", () => {
     const commands = [command("review", "Review the diff"), command("compact")];
     const skills = [skill("debug"), skill("off", { enabled: false })];
     expect(slashItems(commands, skills, "claudeAgent", "", true).map((item) => item.Label)).toEqual(
-      ["/review", "/compact", "/skill:debug"],
+      ["/model", "/review", "/compact", "/skill:debug"],
     );
     expect(
       slashItems(commands, skills, "claudeAgent", "", false).map((item) => item.Label),
-    ).toEqual(["/skill:debug"]);
+    ).toEqual(["/model", "/skill:debug"]);
     expect(
       slashItems(commands, skills, "claudeAgent", "diff", true).map((item) => item.Label),
     ).toEqual(["/review"]);
@@ -61,12 +61,35 @@ describe("menu items", () => {
       slashItems([command("debug")], [skill("debug")], "claudeAgent", "", true).map(
         (item) => item.Label,
       ),
-    ).toEqual(["/skill:debug"]);
+    ).toEqual(["/model", "/skill:debug"]);
     expect(
       slashItems([command("debug")], [skill("debug")], "antigravity", "", true).map(
         (item) => item.Label,
       ),
-    ).toEqual(["/debug"]);
+    ).toEqual(["/model", "/debug"]);
+  });
+
+  it("lists its own commands ahead of the provider's, and hides the provider's /fork and /clear", () => {
+    const provider = [command("clear"), command("fork"), command("review")];
+    const listed = (blocked: string | null, clear: boolean) =>
+      slashItems(provider, [], "claudeAgent", "", true, true, {
+        SideChat: { Blocked: blocked },
+        Clear: clear,
+      });
+    expect(listed(null, true).map((item) => item.Id)).toEqual([
+      "builtin:model",
+      "builtin:side",
+      "builtin:btw",
+      "builtin:clear",
+      "command:review",
+    ]);
+    expect(listed(null, false).map((item) => item.Id)).toContain("command:clear");
+    expect(listed("Not yet.", true)[1]).toMatchObject({ Description: "Not yet.", Blocked: true });
+  });
+
+  it("says where each skill comes from", () => {
+    const skills = [skill("a", { scope: "user" }), skill("b", { scope: "project" })];
+    expect(skillItems(skills, "").map((item) => item.Source)).toEqual(["personal", "project"]);
   });
 
   it("hides skills, and Claude's commands that mirror them, when the setting is off", () => {
@@ -79,12 +102,12 @@ describe("menu items", () => {
         true,
         false,
       ).map((item) => item.Label),
-    ).toEqual(["/review"]);
+    ).toEqual(["/model", "/review"]);
     expect(
       slashItems([command("debug")], [skill("debug")], "antigravity", "", true, false).map(
         (item) => item.Label,
       ),
-    ).toEqual([]);
+    ).toEqual(["/model"]);
   });
 
   it("ranks skills by name before description and hides ones the user can't invoke", () => {

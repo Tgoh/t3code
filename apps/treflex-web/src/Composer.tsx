@@ -6,6 +6,7 @@ import {
   resolveComposerDispatchMode,
 } from "@t3tools/client-runtime/state/composer-dispatch";
 import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
+import { parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import {
   useDispatch,
   useInFlight,
@@ -50,12 +51,13 @@ import Dictation, {
   stopDictation,
 } from "./Dictation";
 import { DictationPill, DictationPreview, MicButton, useVoiceOffered } from "./DictationControls";
-import Environment from "./Environment";
+import Environment, { startSideChat } from "./Environment";
 import { loadEarlier } from "./HistoryWindow";
 import {
   ArrowUp,
   ChevronLeft,
   CornerUpRight,
+  Eraser,
   File as FileIcon,
   ListPlus,
   Paperclip,
@@ -95,6 +97,7 @@ import ThreadSession, {
   resumeStopped,
   retryAttachment,
   setDraft,
+  setFreshSession,
   stopRun,
   stoppingRun,
 } from "./ThreadSession";
@@ -497,6 +500,38 @@ function HeldSendBanner(props: { preparing: number; onCancel: () => void }) {
   );
 }
 
+// Follows freshSessionBannerItem in apps/web/src/components/chat/ComposerFreshSession.tsx.
+function FreshSessionBanner(props: { onKeep: () => void }) {
+  return (
+    <div class={BANNER}>
+      <div class={BANNER_TITLE}>
+        <Eraser class="size-4 flex-none" />
+        <strong class="min-w-0 truncate" aria-live="polite">
+          Your next message starts a fresh session
+        </strong>
+        <span
+          class="w-0 min-w-0 grow truncate font-normal text-muted-foreground max-sm:sr-only"
+          data-tip="The agent won't see earlier messages in this thread."
+        >
+          The agent won't see earlier messages in this thread.
+        </span>
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          class="ml-auto"
+          aria-label="Keep the current session"
+          data-tip="Keep the current session"
+          onPointerDown={keepFocus}
+          onMouseDown={keepFocus}
+          onClick={() => props.onKeep()}
+        >
+          <X />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function StopButton(props: { stopping: boolean; class: string; onStop: () => void }) {
   return (
     <button
@@ -577,7 +612,11 @@ export function Composer(props: {
   const sessionApprovalPlaceholder = useSelect(approvalPlaceholder, session);
   const sessionResumable = useSelect(resumable, session);
   const resuming = useInFlight(resumeStopped, () => sessionState());
-  const sending = useInFlight(sendAction, () => sessionState());
+  const sendingMessage = useInFlight(sendAction, () => sessionState());
+  const forkingSide = useInFlight(startSideChat, () => environmentState());
+  const sending = () =>
+    sendingMessage() || (forkingSide() && parseSideChatCommand(held().Draft) !== null);
+  const [pickingModel, setPickingModel] = createSignal(false);
   const rewinding = useInFlight(editFromHere, () => sessionState());
   const held = () => sessionState();
   const intake = useAttachmentIntake();
@@ -797,9 +836,14 @@ export function Composer(props: {
   };
   const pick = (item: IMenuItem) => {
     const trigger = menu.open();
-    if (trigger === null) return;
+    if (trigger === null || item.Blocked) return;
     const next = applyMenuItem(held().Draft, trigger, item.Insert);
     replaceDraft(next.Text, next.Cursor);
+    if (item.BuiltIn === "model") {
+      setPickingModel(true);
+      return;
+    }
+    if (item.BuiltIn === "clear") dispatch(setFreshSession, session, true);
     textarea.focus();
   };
   const onMenuKey = (event: KeyboardEvent): boolean => {
@@ -981,6 +1025,9 @@ export function Composer(props: {
       <Show when={cloneSendBlock(clone()) !== null && clone()}>
         {(shown) => <ProjectCloneBanner clone={shown()} />}
       </Show>
+      <Show when={held().FreshSession && sessionPendingApprovals().length === 0}>
+        <FreshSessionBanner onKeep={() => dispatch(setFreshSession, session, false)} />
+      </Show>
       <Show when={sendHeld()}>
         <HeldSendBanner
           preparing={preparing().length}
@@ -1005,8 +1052,9 @@ export function Composer(props: {
           event.preventDefault();
           send();
         }}
-        onFocusIn={() => {
+        onFocusIn={(event) => {
           setFocused(true);
+          if (event.target === textarea && !answering()) menu.scan();
           typingGuard.focus();
         }}
         onFocusOut={() => collapseFrame(collapseIfLeft)}
@@ -1273,7 +1321,7 @@ export function Composer(props: {
           </Show>
           <span class="flex-1" />
           <Show when={!(phone() && ownsVoice())}>
-            <ModelPicker />
+            <ModelPicker open={pickingModel()} onOpenChange={setPickingModel} />
             <Show when={compactTokens()}>{(tokens) => <CompactToggle tokens={tokens()} />}</Show>
             <Show when={!isDraft() && sessionEffectiveRuntimeMode() !== DEFAULT_RUNTIME_MODE}>
               <PermissionsChip />
