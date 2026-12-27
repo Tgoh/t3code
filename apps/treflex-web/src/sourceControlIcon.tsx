@@ -1,5 +1,4 @@
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import type { VcsStatusResult } from "@t3tools/contracts";
 import { createUniqueId, For, Show } from "solid-js";
 
 import { GitPullRequest } from "./icons";
@@ -9,9 +8,9 @@ import { GitPullRequest } from "./icons";
  * sourceControlIcon in apps/web/src/sourceControlPresentation.tsx: the host's mark, or the pull
  * request glyph for a host without one.
  */
-export function SourceControlIcon(props: { status: VcsStatusResult | null; class?: string }) {
+export function SourceControlIcon(props: { kind: string | undefined; class?: string }) {
   const prefix = createUniqueId();
-  const icon = () => sourceControlClients.get(props.status?.sourceControlProvider?.kind).icon;
+  const icon = () => sourceControlClients.get(props.kind).icon;
   return (
     <Show when={icon()} fallback={<GitPullRequest class={props.class ?? ""} />}>
       {(artwork) => {

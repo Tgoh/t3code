@@ -5,6 +5,7 @@ import {
   sessionGrantsScope,
   type UsageAccessRequest,
 } from "@t3tools/contracts";
+import { DEFAULT_SNOOZE_PRESETS, type SnoozePresetSetting } from "@t3tools/contracts/settings";
 import {
   attempt,
   entity,
@@ -276,6 +277,25 @@ export const updateServerSettings = action(function* updateServerSettings(
     }),
   );
 });
+
+/** Saves the snooze menus' options, and says whether the server took them. */
+export const saveSnoozePresets = action(function* saveSnoozePresets(
+  draft: IEnvironment,
+  presets: SnoozePresetSetting[],
+): OpenGenerator<boolean> {
+  const [failure] = yield* attempt(
+    updateServerSettings(draft, { snoozePresets: presets }),
+    ServerError,
+  );
+  if (failure) yield* toastFailure("Setting not saved", failure);
+  return !failure;
+});
+
+export function* snoozePresets(
+  draft: IEnvironment,
+): SelectorGenerator<ReadonlyArray<SnoozePresetSetting>> {
+  return draft.Replica.Config?.settings.snoozePresets ?? DEFAULT_SNOOZE_PRESETS;
+}
 
 export const toggleModelFavorite = action(function* toggleModelFavorite(
   draft: IEnvironment,

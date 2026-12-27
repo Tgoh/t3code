@@ -19,6 +19,7 @@ import type { IStoredAttachment } from "./Infrastructure/draftMemory";
 import { serverFailure, unansweredFailure } from "./Infrastructure/serverError";
 import type { IWireProjection, IWireShellItem, IWireThreadItem } from "./Infrastructure/wire";
 import { openView } from "./Settings";
+import { shellInbox, sidebarStatus, sidebarThreads } from "./Shell";
 import {
   addAttachments,
   beginQueuedEdit,
@@ -330,6 +331,13 @@ describe("writing to the server", () => {
             lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
           },
         } as unknown as IWireShellItem);
+      const listedStatus = (server: IServer, threadId: string) => {
+        const listed = server.runtime.select(sidebarThreads, server.environment().Replica.Shell);
+        return sidebarStatus(
+          listed.find((held) => held.id === threadId)!,
+          undefined,
+        );
+      };
       const load = (server: IServer, threadId: string, projection: Partial<IWireProjection>) =>
         fireResource(
           server.runtime,
@@ -395,6 +403,35 @@ describe("writing to the server", () => {
 
         await server.runtime.dispatch(newThread, server.envId(), "project-1");
         expect(server.environment().Local.SelectedThreadId).not.toBe(threadId);
+      });
+
+      it("lists that thread as setting up, among the working ones, until its run lands", async () => {
+        let answer!: () => void;
+        const { server, threadId } = await launched(
+          () => new Promise<void>((resolve) => (answer = resolve)),
+        );
+        await server.sendShell({ kind: "synchronized" } as unknown as IWireShellItem);
+        const shell = server.environment().Replica.Shell;
+        await arrive(server, threadId, null);
+        expect(listedStatus(server, threadId)).toBe("preparing");
+        expect(server.runtime.select(shellInbox, shell).Entries[threadId]?.Working).toBe(true);
+        answer();
+        await settled();
+        expect(server.session(threadId).NewThreadProjectId).toBeNull();
+        expect(listedStatus(server, threadId)).toBe("preparing");
+        await arrive(server, threadId, at, 3);
+        expect(server.session(threadId).Launched).toBeUndefined();
+      });
+
+      it("stops listing that thread as setting up when the server refuses it", async () => {
+        let refuse!: (error: unknown) => void;
+        const { server, threadId } = await launched(
+          () => new Promise((_, reject) => (refuse = reject)),
+        );
+        await arrive(server, threadId, null);
+        refuse(serverFailure("No worktree"));
+        await settled();
+        expect(listedStatus(server, threadId)).toBe("ready");
       });
 
       it("keeps text typed after sending", async () => {

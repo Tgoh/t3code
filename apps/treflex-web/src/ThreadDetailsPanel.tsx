@@ -52,14 +52,18 @@ import {
   FileDiff,
   Folder,
   GitBranch,
+  GitBranchPlus,
   GitCommitHorizontal,
   GitFork,
   GitMerge,
+  GitPullRequestArrow,
+  GitPullRequestDraft,
   Info,
   MessagesSquare,
   Play,
   Plus,
   Server,
+  SquarePen,
 } from "./icons";
 import { createSideThreadTrigger } from "./sideThreadTrigger";
 import GitWork, {
@@ -94,6 +98,7 @@ import ThreadDetails, {
   cancelGitAction,
   changesTotals,
   getDefaultBranchList,
+  initGit,
   type IThreadDetails,
   loadBranches,
   SwitchingBranch,
@@ -102,8 +107,10 @@ import ThreadDetails, {
   refreshStatus,
   selectBranch,
 } from "./ThreadDetails";
+import { PublishRepositoryDialog } from "./PublishRepositoryDialog";
 import { SourceControlIcon } from "./sourceControlIcon";
 import ThreadSession, {
+  diffGitRepositories,
   mergeBack,
   mergeBackRunId,
   openDiff,
@@ -138,11 +145,13 @@ import {
 } from "./ui/Dialog";
 import { Presence } from "./ui/Presence";
 import { createScrollEnds, getVirtualizedScrollFadeClassName } from "./ui/ScrollArea";
+import { Skeleton } from "./ui/Skeleton";
 import { Spinner } from "./ui/Spinner";
 import { Textarea } from "./ui/Textarea";
 import { ADDED_TEXT, DIFF_COUNTS, REMOVED_TEXT } from "./ui/notes";
 import {
   editors,
+  openInEditor,
   openInFileManager,
   openMode,
   openSideThread,
@@ -168,7 +177,7 @@ const ICON_ACTION =
   "-mr-1.5 inline-flex size-6 flex-none cursor-pointer items-center justify-center rounded-[6px] border-0 bg-transparent text-muted-foreground hover:bg-[color-mix(in_srgb,var(--foreground)_3.5%,transparent)] hover:text-foreground [&_svg]:size-4";
 const SECTION = "flex flex-col px-2 pt-2 pb-2.5";
 const ERROR = "mx-2.5 mt-0.5 mb-1 text-[12px] text-error-foreground wrap-anywhere";
-const NOTE = "m-0 px-2 py-1.5 text-[12px]";
+const NOTE = "m-0 px-2 py-1.5 text-xs";
 const BRANCH_SCROLLER =
   "min-h-0 max-h-56 scrollbar-gutter-stable overflow-x-hidden overscroll-y-contain ps-1 pe-0 py-2";
 
@@ -176,6 +185,7 @@ const actionContext = (status: VcsStatusResult | null): IActionContext => ({
   RefName: status?.refName ?? null,
   IsDefaultRef: status?.isDefaultRef ?? false,
   HasWorkingTreeChanges: status?.hasWorkingTreeChanges ?? false,
+  ChangeRequest: changeRequestTerminologyFor(status).shortLabel,
 });
 
 const formatCount = (count: number) =>
@@ -213,7 +223,7 @@ function QuickActionIcon(props: { action: IGitQuickAction; status: VcsStatusResu
         <CloudDownload />
       </Match>
       <Match when={kind() === "forge"}>
-        <SourceControlIcon status={props.status} />
+        <SourceControlIcon kind={props.status?.sourceControlProvider?.kind} />
       </Match>
       <Match when={kind() === "info"}>
         <Info />
@@ -232,9 +242,39 @@ function MenuIcon(props: { item: IGitMenuItem; status: VcsStatusResult | null })
         <CloudUpload />
       </Match>
       <Match when={props.item.icon === "pr"}>
-        <SourceControlIcon status={props.status} />
+        <SourceControlIcon kind={props.status?.sourceControlProvider?.kind} />
       </Match>
     </Switch>
+  );
+}
+
+// Follows the row ThreadDetailsPrRow shows without the host's own details, in
+// apps/web/src/components/chat/ThreadDetailsPrRow.tsx.
+function PullRequestRow(props: { pr: NonNullable<VcsStatusResult["pr"]>; term: string }) {
+  const draft = () => props.pr.isDraft === true;
+  return (
+    <a
+      class={ROW}
+      href={props.pr.url}
+      target="_blank"
+      rel="noopener"
+      aria-label={`${props.term} #${props.pr.number}, ${draft() ? "draft" : "open"}: ${props.pr.title}`}
+      data-tip={`${props.term} #${props.pr.number} - ${draft() ? "Draft" : "Open"}: ${props.pr.title}`}
+    >
+      <Show
+        when={draft()}
+        fallback={
+          <span class="flex flex-none text-emerald-600 dark:text-emerald-300/90">
+            <GitPullRequestArrow class="size-4" />
+          </span>
+        }
+      >
+        <GitPullRequestDraft />
+      </Show>
+      <span class={LABEL}>
+        #{props.pr.number}: {props.pr.title}
+      </span>
+    </a>
   );
 }
 
@@ -332,6 +372,8 @@ function GitStatusRow(props: {
 
 function CommitDialog(props: {
   status: VcsStatusResult;
+  /** Undefined where no editor here can open the server's files. */
+  onOpenFile: ((path: string) => void) | undefined;
   onClose: () => void;
   onCommit: (featureBranch: boolean, listed: string[]) => void;
 }) {
@@ -376,8 +418,8 @@ function CommitDialog(props: {
             <ul class="col-span-full m-0 flex max-h-48 list-none flex-col gap-0.5 overflow-y-auto p-0">
               <For each={files()}>
                 {(file) => (
-                  <li>
-                    <label class="flex items-center gap-2 font-mono text-[12px]">
+                  <li class="flex items-center gap-1.5">
+                    <label class="flex min-w-0 flex-1 items-center gap-2 font-mono text-[12px]">
                       <Checkbox
                         aria-label={`Include ${file.path}`}
                         checked={!excluded().has(file.path)}
@@ -389,6 +431,19 @@ function CommitDialog(props: {
                         <span class={REMOVED_TEXT}>-{formatCount(file.deletions)}</span>
                       </span>
                     </label>
+                    <Show when={props.onOpenFile}>
+                      {(openFile) => (
+                        <Button
+                          variant="ghost"
+                          size="icon-micro"
+                          aria-label={`Open ${file.path} in editor`}
+                          data-tip="Open in editor"
+                          onClick={() => openFile()(file.path)}
+                        >
+                          <SquarePen />
+                        </Button>
+                      )}
+                    </Show>
                   </li>
                 )}
               </For>
@@ -948,6 +1003,7 @@ const Body = (props: IDetailsProps) => {
   // A fresh object per open, so a reopen during the exit remounts the picker and reloads.
   const [branchPicker, setBranchPicker] = createSignal<{ Trigger: HTMLElement } | null>(null);
   const [committing, setCommitting] = createSignal(false);
+  const [publishing, setPublishing] = createSignal(false);
   const [addingScript, setAddingScript] = createSignal(false);
   createEffect(
     () => props.shown,
@@ -971,7 +1027,28 @@ const Body = (props: IDetailsProps) => {
   const menuItems = createMemo(() =>
     buildMenuItems(git(), busy(), git()?.hasPrimaryRemote ?? false),
   );
-  const totals = () => changesTotals(git());
+  const totals = () => changesTotals(git(), detailsState().Changes);
+  const statusError = () => status.value()?.Error ?? null;
+  const trackedRepositories = useSelect(diffGitRepositories, session);
+  // Stock doesn't ask a plain folder that tracks repositories to become one itself.
+  const canInit = () => git()?.isRepo === false && trackedRepositories().Repositories.length === 0;
+  const initializing = () =>
+    running.value()?.isRunning === true && running.value()?.operation === "init";
+  const canPublish = () => git()?.isRepo === true && !git()!.hasPrimaryRemote;
+  const behindOnly = () => {
+    const held = git();
+    return (
+      held !== null &&
+      held.refName !== null &&
+      !held.hasWorkingTreeChanges &&
+      held.behindCount > 0 &&
+      held.aheadCount === 0
+    );
+  };
+  const openPullRequest = () => {
+    const pr = git()?.pr;
+    return pr?.state === "open" ? pr : null;
+  };
   const branchName = () => {
     const status = git();
     return status === null ? props.branch : status.refName;
@@ -996,9 +1073,25 @@ const Body = (props: IDetailsProps) => {
     if (target !== null) void dispatch(preferEditor, environment, target);
     void dispatch(openEditorAction, work, target);
   };
+  // Changed files are named from the repository's root, which needn't be the thread's folder.
+  const fileOpener = (root: string | undefined) =>
+    root === undefined ||
+    editorUnavailable() !== null ||
+    environmentEditors().Available.length === 0
+      ? undefined
+      : (path: string) =>
+          void dispatch(
+            openInEditor,
+            environment,
+            `${root.replace(/[\\/]+$/, "")}/${path}`,
+            null,
+            undefined,
+            true,
+          );
 
   const runQuick = () => {
     const action = quick();
+    if (action.kind === "open_publish") return void setPublishing(true);
     if (action.kind === "run_pull") return void dispatch(pull, work);
     if (action.kind === "run_action" && action.action !== undefined) {
       void dispatch(
@@ -1138,6 +1231,9 @@ const Body = (props: IDetailsProps) => {
             </span>
             <ChevronDown class="ml-auto" />
           </ComboboxTrigger>
+          <Show when={openPullRequest()}>
+            {(pr) => <PullRequestRow pr={pr()} term={terminology().shortLabel} />}
+          </Show>
           <Show
             when={progress() === null && notice() === null}
             fallback={
@@ -1202,16 +1298,10 @@ const Body = (props: IDetailsProps) => {
             <SplitRow
               label={quick().label}
               icon={<QuickActionIcon action={quick()} status={git()} />}
-              disabled={quick().disabled || quick().kind === "open_publish"}
-              tip={
-                quick().kind === "open_publish"
-                  ? "Publishing a repository is not in this client yet."
-                  : quick().disabled
-                    ? quick().hint
-                    : undefined
-              }
+              disabled={quick().disabled}
+              tip={quick().disabled ? quick().hint : undefined}
               menuLabel="Git action options"
-              menuDisabled={busy()}
+              menuDisabled={busy() || (git() === null && statusError() === null)}
               onRun={runQuick}
               onMenu={(anchor) => {
                 if (menu() === null) void dispatch(refreshStatus, details);
@@ -1228,15 +1318,45 @@ const Body = (props: IDetailsProps) => {
                   {totals()?.BaseRef === null ? "Uncommitted" : `vs ${totals()?.BaseRef}`}
                 </span>
               </Show>
-              <span class="ml-auto flex flex-none gap-2 pl-2 font-mono text-muted-foreground tabular-nums">
-                <span class={(totals()?.Insertions ?? 0) > 0 ? ADDED_TEXT : undefined}>
-                  +{formatCount(totals()?.Insertions ?? 0)}
-                </span>
-                <span class={(totals()?.Deletions ?? 0) > 0 ? REMOVED_TEXT : undefined}>
-                  -{formatCount(totals()?.Deletions ?? 0)}
-                </span>
-              </span>
+              <Show
+                when={totals()}
+                fallback={
+                  <Show when={statusError() === null}>
+                    <span class="ml-auto flex shrink-0 items-center gap-2 self-center ps-2">
+                      <Skeleton shape="pill" class="h-3 w-5" />
+                      <Skeleton shape="pill" class="h-3 w-5" />
+                      <span class="sr-only">Loading totals</span>
+                    </span>
+                  </Show>
+                }
+              >
+                {(held) => (
+                  <span class="ml-auto flex flex-none gap-2 pl-2 font-mono text-muted-foreground tabular-nums">
+                    <span class={held().Insertions > 0 ? ADDED_TEXT : undefined}>
+                      +{formatCount(held().Insertions)}
+                    </span>
+                    <span class={held().Deletions > 0 ? REMOVED_TEXT : undefined}>
+                      -{formatCount(held().Deletions)}
+                    </span>
+                  </span>
+                )}
+              </Show>
             </span>
+          </button>
+        </section>
+      </Show>
+      <Show when={canInit()}>
+        <section
+          class={`${SECTION} border-t border-[color-mix(in_srgb,var(--border)_65%,transparent)]`}
+          aria-label="Version Control"
+        >
+          <button
+            class={ROW}
+            disabled={initializing()}
+            onClick={() => void dispatch(initGit, details)}
+          >
+            <GitBranchPlus />
+            <span class={LABEL}>{initializing() ? "Initializing..." : "Initialize Git"}</span>
           </button>
         </section>
       </Show>
@@ -1317,11 +1437,23 @@ const Body = (props: IDetailsProps) => {
                     );
                   }}
                 </For>
+                <Show when={canPublish()}>
+                  <MenuItem disabled={busy()} onClick={() => setPublishing(true)}>
+                    <CloudUpload />
+                    <MenuItemLabel>Publish repository...</MenuItemLabel>
+                  </MenuItem>
+                </Show>
                 <Show when={git()?.refName === null}>
-                  <p class={`${NOTE} text-warning-foreground`}>
+                  <p class={`${NOTE} text-warning`}>
                     Detached HEAD: create and check out a branch to enable push and{" "}
                     {terminology().singular} actions.
                   </p>
+                </Show>
+                <Show when={behindOnly()}>
+                  <p class={`${NOTE} text-warning`}>Behind upstream. Pull/rebase first.</p>
+                </Show>
+                <Show when={statusError()}>
+                  {(error) => <p class={`${NOTE} text-destructive`}>{error()}</p>}
                 </Show>
               </Show>
             </MenuPopup>
@@ -1343,10 +1475,21 @@ const Body = (props: IDetailsProps) => {
         {(held) => (
           <CommitDialog
             status={held()}
+            onOpenFile={fileOpener(held().workingTree.rootPath)}
             onClose={() => setCommitting(false)}
             onCommit={(featureBranch, listed) =>
               void dispatch(commitFromDialog, work, featureBranch, listed, actionContext(held()))
             }
+          />
+        )}
+      </Presence>
+
+      <Presence when={publishing()}>
+        {() => (
+          <PublishRepositoryDialog
+            checkout={{ EnvironmentId: detailsState().EnvironmentId, Cwd: cwd() }}
+            offered={environmentState().Replica.Config?.settings.offeredSourceControlProviders}
+            onClose={() => setPublishing(false)}
           />
         )}
       </Presence>

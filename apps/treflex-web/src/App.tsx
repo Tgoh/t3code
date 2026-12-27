@@ -67,6 +67,8 @@ import { Presence, usePresence } from "./ui/Presence";
 import { SheetBackdrop } from "./ui/Sheet";
 import { AnchoredToasts, Toasts } from "./ui/Toast";
 import { TooltipHost } from "./ui/Tooltip";
+import { undoArchive } from "./ArchiveUndo";
+import { createUndoKeys } from "./undoKeys";
 import { UnpairedPage } from "./UnpairedPage";
 import { UsageView } from "./UsageView";
 import { ViewportDebug } from "./ViewportDebug";
@@ -317,28 +319,40 @@ const EnvironmentViewBody = () => {
     event.preventDefault();
     event.stopPropagation();
   };
+  const resolveCommand = (event: KeyboardEvent, editableFocus = isEditable(event.target)) => {
+    const terminalFocus =
+      event.target instanceof Element && event.target.closest("[data-terminal-drawer]") !== null;
+    const command = resolveShortcutCommand(
+      event,
+      keybindings(),
+      {
+        terminalFocus,
+        editableFocus,
+        composerFocus: event.target instanceof Element && event.target.matches(COMPOSER_SELECTOR),
+        draftThreadRoute:
+          environmentState().Local.View === null && environmentSelectedDraftSession() !== null,
+        rightPanelOpen: environmentPanelShortcuts()?.RightPanelOpen === true,
+      },
+      platform,
+    );
+    // A focused terminal owns Ctrl chords, such as tmux's Ctrl+B prefix.
+    return command === "sidebar.toggle" && event.ctrlKey && terminalFocus ? null : command;
+  };
+  const undoKeys = createUndoKeys({
+    offer: () => {
+      const undo = environmentState().Local.ArchiveUndo;
+      return undo.Entries.length === 0 ? null : undo.Offers;
+    },
+    sidebarShown: () => (sidebar.sheet() ? sidebar.open() : !sidebar.collapsed()),
+    covered: () => environmentState().Local.View !== null || palette() !== null || overlays.modal(),
+    matches: (event, claimed) =>
+      resolveCommand(event, claimed ? false : undefined) === "thread.undo",
+    undo: () => void dispatch(undoArchive, environment),
+  });
   const keys = createKeyDispatcher({
     overlays,
     paletteOpen: () => palette() !== null,
-    resolve: (event) => {
-      const terminalFocus =
-        event.target instanceof Element && event.target.closest("[data-terminal-drawer]") !== null;
-      const command = resolveShortcutCommand(
-        event,
-        keybindings(),
-        {
-          terminalFocus,
-          editableFocus: isEditable(event.target),
-          composerFocus: event.target instanceof Element && event.target.matches(COMPOSER_SELECTOR),
-          draftThreadRoute:
-            environmentState().Local.View === null && environmentSelectedDraftSession() !== null,
-          rightPanelOpen: environmentPanelShortcuts()?.RightPanelOpen === true,
-        },
-        platform,
-      );
-      // A focused terminal owns Ctrl chords, such as tmux's Ctrl+B prefix.
-      return command === "sidebar.toggle" && event.ctrlKey && terminalFocus ? null : command;
-    },
+    resolve: (event) => resolveCommand(event),
     run: runCommand,
     typeIntoComposer: (event) =>
       shouldTypeToFocusComposer(event, composerCovered()) &&
@@ -358,11 +372,15 @@ const EnvironmentViewBody = () => {
     if (event.target instanceof Node) overlays.press(event.target);
   };
   window.addEventListener("keydown", keys.onKeyDown);
+  window.addEventListener("keydown", undoKeys.onKeyDown, true);
+  window.addEventListener("input", undoKeys.onInput, true);
   window.addEventListener("keydown", onPasteAsTextKey, true);
   window.addEventListener("paste", onPaste, true);
   document.addEventListener("pointerdown", onPointerDown, true);
   onCleanup(() => {
     window.removeEventListener("keydown", keys.onKeyDown);
+    window.removeEventListener("keydown", undoKeys.onKeyDown, true);
+    window.removeEventListener("input", undoKeys.onInput, true);
     window.removeEventListener("keydown", onPasteAsTextKey, true);
     window.removeEventListener("paste", onPaste, true);
     document.removeEventListener("pointerdown", onPointerDown, true);

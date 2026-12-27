@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, Show, untrack } from "solid-js";
 
-import Environment from "./Environment";
+import Environment, { threadCommand } from "./Environment";
 import { ChartNoAxesColumn, Ellipsis } from "./icons";
 import {
   type ILimitTone,
@@ -12,7 +12,19 @@ import {
 import { useSidebarSheet } from "./viewport";
 import { clockNow } from "./timestamps";
 import { Button } from "./ui/Button";
-import { MenuCheckboxItem, MenuPopup, MenuShortcut, openMenuFromKeys } from "./ui/Menu";
+import {
+  MenuCheckboxItem,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuRadioItemIndicator,
+  MenuSeparator,
+  MenuShortcut,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
+  openMenuFromKeys,
+} from "./ui/Menu";
 import { PopoverPopup } from "./ui/Popover";
 import { Presence } from "./ui/Presence";
 import { LIMIT_DRIVER_LABELS, LimitsSummary } from "./UsageView";
@@ -147,8 +159,58 @@ export interface IThreadMenuItem {
   Run: () => void;
 }
 
-/** The thread's panel toggles, behind one "⋯" button. */
+// Follows the auto-settle submenu in apps/web/src/components/threadActionMenu.logic.ts.
+function AutoSettleSubmenu(props: { threadId: string; onPick: () => void }) {
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
+  const thread = () =>
+    environmentState().Replica.Config?.environment.capabilities.threadAutoSettleOptOut === true
+      ? environmentState().Replica.Shell.Threads[props.threadId]
+      : undefined;
+  return (
+    <Show when={thread()}>
+      {(held) => (
+        <>
+          <MenuSeparator />
+          <MenuSub>
+            <MenuSubTrigger inset>Auto-settle behavior</MenuSubTrigger>
+            <MenuSubPopup>
+              <MenuRadioGroup
+                aria-label="Auto-settle behavior"
+                value={held().autoSettleDisabledAt == null ? "enabled" : "disabled"}
+                onValueChange={(value) => {
+                  props.onPick();
+                  void dispatch(threadCommand, environment, props.threadId, {
+                    Kind: "autoSettle",
+                    Enabled: value === "enabled",
+                  });
+                }}
+              >
+                <MenuRadioItem value="enabled">
+                  <span class="flex items-center justify-between gap-3">
+                    Follow settings
+                    <MenuRadioItemIndicator />
+                  </span>
+                </MenuRadioItem>
+                <MenuRadioItem value="disabled">
+                  <span class="flex items-center justify-between gap-3">
+                    Never
+                    <MenuRadioItemIndicator />
+                  </span>
+                </MenuRadioItem>
+              </MenuRadioGroup>
+            </MenuSubPopup>
+          </MenuSub>
+        </>
+      )}
+    </Show>
+  );
+}
+
+/** The thread's panel toggles and auto-settle choice, behind one "⋯" button. */
 export function ThreadMenu(props: {
+  threadId: string;
   items: readonly IThreadMenuItem[];
   ref: (button: HTMLButtonElement) => void;
 }) {
@@ -187,6 +249,7 @@ export function ThreadMenu(props: {
                 </MenuCheckboxItem>
               )}
             </For>
+            <AutoSettleSubmenu threadId={props.threadId} onPick={() => setOpen(false)} />
           </MenuPopup>
         )}
       </Presence>

@@ -224,6 +224,7 @@ export type IThreadCommand =
   | { Kind: "unsettle" }
   | { Kind: "snooze"; Until: string }
   | { Kind: "unsnooze" }
+  | { Kind: "autoSettle"; Enabled: boolean }
   | { Kind: "pin" }
   | { Kind: "unpin" }
   | { Kind: "reorderPin"; OrderKey: string }
