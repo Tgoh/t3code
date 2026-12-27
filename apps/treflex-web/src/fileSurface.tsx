@@ -1,12 +1,13 @@
 import type { AssetResource } from "@t3tools/contracts";
-import { createEffect, Show } from "solid-js";
-import { useProvider, useSelect } from "treflex-solid";
+import { createEffect, Show, untrack } from "solid-js";
+import { useEntity, useProvider, useResource, useSelect } from "treflex-solid";
 
 import Environment from "./Environment";
 import FileCodeView from "./FileCodeView";
 import { revisionedUrl } from "./filePreview";
 import { useMediaUrl } from "./Markdown";
 import { colorScheme } from "./Preferences";
+import { rowConnection } from "./Shell";
 import { Spinner } from "./ui/Spinner";
 
 // Follows apps/web/src/components/files/fileSurfaceChrome.tsx.
@@ -99,6 +100,16 @@ export function useSignedMedia(resource: AssetResource, revision: () => number) 
     revision,
     () => {
       void media.reload();
+    },
+    { defer: true },
+  );
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const stream = useResource(() => environmentState().Replica.Shell, "Shell/Stream");
+  createEffect(
+    () => rowConnection(stream.status()) === "connected",
+    (connected) => {
+      if (connected && untrack(() => media.state.Failed)) void media.retry();
     },
     { defer: true },
   );

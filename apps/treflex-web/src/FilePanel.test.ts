@@ -1,5 +1,5 @@
 import { AuthAdministrativeClientScopes } from "@t3tools/contracts";
-import { settled } from "treflex";
+import { fireResource, settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
 import { openMode } from "./Environment";
@@ -256,6 +256,11 @@ describe("the files preview", () => {
     await server.runtime.dispatch(openFile, server.sessionId(), "notes.txt", null);
     await settled();
     expect(file()?.Read).toEqual({ Kind: "failed", Message: "socket closed" });
+
+    reply = () => text("back");
+    await fireResource(server.runtime, server.envId(), "Activity/Connected", {} as never);
+    await settled();
+    expect(file()?.Read).toEqual(text("back"));
 
     let resolve!: (value: unknown) => void;
     reply = () => new Promise((done) => (resolve = done));
