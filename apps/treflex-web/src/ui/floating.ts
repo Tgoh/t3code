@@ -214,6 +214,13 @@ export const tabbables = (root: HTMLElement) =>
       element.tabIndex >= 0 && element.getClientRects().length > 0 && !element.closest("[inert]"),
   );
 
+/** What has focus, inside a shadow root too: focusing its host instead does nothing. */
+function focusedElement(): HTMLElement | null {
+  let active = document.activeElement;
+  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+  return active instanceof HTMLElement ? active : null;
+}
+
 let nextId = 0;
 
 const elementId = (element: HTMLElement, prefix: string) => {
@@ -259,7 +266,7 @@ export function createPopup(options: {
   let release = () => {};
   let stopContextMenu = () => {};
   let open = false;
-  const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const opener = focusedElement();
   const trigger = options.trigger ?? null;
   const returnTo = () => trigger ?? opener;
   const startFollowing = () => {

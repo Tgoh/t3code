@@ -8,7 +8,6 @@ import {
   createPositionMemory,
   diffPathForWorkspace,
   isSelectAllKey,
-  fileBreadcrumbs,
   followRevision,
   markdownBaseDir,
   noPreviewHint,
@@ -40,20 +39,6 @@ describe("the file a preview opens", () => {
     expect(previewPath("/repo", "/repo")).toBeNull();
     expect(previewPath("src/a.ts", "/repo")).toBe("src/a.ts");
     expect(previewPath("/elsewhere/b.ts", "/repo")).toBe("/elsewhere/b.ts");
-  });
-
-  it("names the project for a workspace path and the root for a host path", () => {
-    expect(fileBreadcrumbs("app", "src/a.ts").map((crumb) => crumb.Label)).toEqual([
-      "app",
-      "src",
-      "a.ts",
-    ]);
-    expect(fileBreadcrumbs("app", "C:\\Users\\me\\x.md").map((crumb) => crumb.Path)).toEqual([
-      "C:\\",
-      "C:\\Users",
-      "C:\\Users\\me",
-      "C:\\Users\\me\\x.md",
-    ]);
   });
 });
 

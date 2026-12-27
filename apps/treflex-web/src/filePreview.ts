@@ -13,7 +13,6 @@ import { resolveEventKeys, type ShortcutEventLike } from "@t3tools/shared/keybin
 import { audioMimeTypeFromExtension } from "@t3tools/shared/mediaPreview";
 import {
   isAbsolutePath,
-  isHostPath,
   isPosixAbsolutePath,
   isWindowsAbsolutePath,
   normalizeFileMetadataPath,
@@ -21,15 +20,15 @@ import {
 } from "@t3tools/shared/path";
 
 // Follows resolveFilePreviewPath, isMarkdownPreviewFile and filePreviewReadErrorMessage in
-// apps/web/src/components/files/filePreviewMode.ts, fileBreadcrumbs in filePath.ts, clampFileLine
-// and the copy and rendered-toggle rules in FilePreviewPanel.tsx and AttachmentFilePreview.tsx, and
-// openFile's path normalization in apps/web/src/rightPanelStore.ts.
+// apps/web/src/components/files/filePreviewMode.ts, clampFileLine and the copy and rendered-toggle
+// rules in FilePreviewPanel.tsx and AttachmentFilePreview.tsx, and openFile's path normalization in
+// apps/web/src/rightPanelStore.ts.
 
 export function panelFilePath(requested: string): string {
   return /^[A-Za-z]:\/+$/.test(requested) ? requested : requested.replace(/\/+$/, "") || requested;
 }
 
-/** Null for the workspace folder itself, which stock shows in its folder browser. */
+/** Null for the workspace folder itself, which opens the folder browser. */
 export function previewPath(path: string, cwd: string): string | null {
   return path === "." || workspaceRelativeFilePath(path, cwd) === "." ? null : path;
 }
@@ -76,30 +75,6 @@ export function readErrorMessage(error: IFileReadError): string {
     default:
       return error.Message;
   }
-}
-
-export interface IFileCrumb {
-  Label: string;
-  Path: string;
-}
-
-export function fileBreadcrumbs(projectName: string, relativePath: string): IFileCrumb[] {
-  const hostPath = isHostPath(relativePath);
-  const windowsPath = isWindowsAbsolutePath(relativePath);
-  const separator = windowsPath ? "\\" : "/";
-  const homePath = relativePath.startsWith("~\\") ? `~/${relativePath.slice(2)}` : relativePath;
-  const parts = homePath.split(windowsPath ? /[\\/]/ : "/").filter(Boolean);
-  const root = relativePath.startsWith("\\\\") ? "\\\\" : relativePath.startsWith("/") ? "/" : "";
-  return [
-    ...(hostPath ? [] : [{ Label: projectName, Path: "" }]),
-    ...parts.map((part, index) => {
-      const path = root + parts.slice(0, index + 1).join(separator);
-      return {
-        Label: part,
-        Path: /^[A-Za-z]:$/.test(path) ? `${path}\\` : hostPath && path === "~" ? "~/" : path,
-      };
-    }),
-  ];
 }
 
 export type IAttachmentPreviewKind = ReturnType<typeof filePreviewKind>;

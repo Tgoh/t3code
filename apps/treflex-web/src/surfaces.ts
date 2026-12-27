@@ -21,6 +21,7 @@ const NOT_HERE_YET = "Not in this client yet.";
 /** Follows RightPanelEmptyState in apps/web/src/components/RightPanelTabs.tsx. */
 export function surfaceActions(input: {
   TerminalAvailable: boolean;
+  FilesAvailable: boolean;
   DiffAvailable: boolean;
   SideChatAvailable: boolean;
 }): ISurfaceAction[] {
@@ -37,7 +38,12 @@ export function surfaceActions(input: {
       Shortcut: "T",
       Unavailable: input.TerminalAvailable ? null : "Available when a project is open.",
     },
-    { Kind: "files", Label: "Files", Shortcut: "F", Unavailable: NOT_HERE_YET },
+    {
+      Kind: "files",
+      Label: "Files",
+      Shortcut: "F",
+      Unavailable: input.FilesAvailable ? null : "Available when a project is open.",
+    },
     {
       Kind: "diff",
       Label: "Diff",

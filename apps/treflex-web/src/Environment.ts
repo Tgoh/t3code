@@ -176,6 +176,7 @@ import {
   effectiveRuntimeMode,
   followChanges,
   followCheckout,
+  followFileKind,
   followWorkspace,
   forgetPicks,
   getDefaultThreadSession,
@@ -1539,6 +1540,10 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     yield* handOff(followChanges(session));
     if (session.Panels.Right.Surfaces.some((surface) => surface.Kind !== "thread"))
       yield* handOff(followWorkspace(session));
+  },
+  *"File/KindRead"(draft, { ThreadId }) {
+    const session = draft.Local.ThreadSessions[ThreadId];
+    if (session !== undefined) yield* handOff(followFileKind(session));
   },
   *"Shell/ProjectsChanged"(draft) {
     const session = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];

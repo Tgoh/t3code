@@ -1,10 +1,21 @@
+import { projectEntryPath } from "@t3tools/client-runtime/project-entry-path";
+import { isHostPath } from "@t3tools/shared/path";
+
 import type { IDiffPanel } from "./Diff";
-import type { IFilePanel, IFileSource } from "./FilePanel";
+import { type IFilePanel, type IFileSource, isFolder } from "./FilePanel";
+import type { IFileTree } from "./FileTree";
 
 // Follows ThreadRightPanelState and RightPanelSurface in apps/web/src/rightPanelStore.ts.
 export type ISurface =
   | { Kind: "diff"; Panel: IDiffPanel }
   | { Kind: "file"; Panel: IFilePanel }
+  /** The workspace's own folder. A folder below it is a `file` whose path names a folder. */
+  | {
+      Kind: "files";
+      Cwd: string;
+      /** The deeper path its breadcrumbs keep after going up, or null. */
+      Trail: string | null;
+    }
   | { Kind: "thread"; ThreadId: string };
 
 export interface IRightPanel {
@@ -17,6 +28,10 @@ export interface IRightPanel {
   Surfaces: ISurface[];
   /** The `surfaceId` of the tab in front, kept while the panel is hidden. Null without tabs. */
   FrontId: string | null;
+  /** An open file has the folder browser beside it. */
+  Explorer: boolean;
+  /** The folder browser last shown, kept with its open folders while other tabs are in front. */
+  Tree: IFileTree | null;
 }
 
 export const getDefaultRightPanel = (): IRightPanel => ({
@@ -25,9 +40,12 @@ export const getDefaultRightPanel = (): IRightPanel => ({
   Width: null,
   Surfaces: [],
   FrontId: null,
+  Explorer: false,
+  Tree: null,
 });
 
 export const DIFF_SURFACE = "diff";
+export const FILES_SURFACE = "files";
 export const threadSurfaceId = (threadId: string): string => `thread:${threadId}`;
 
 export const fileSurfaceId = (source: IFileSource): string =>
@@ -39,6 +57,8 @@ export function surfaceId(surface: ISurface): string {
       return DIFF_SURFACE;
     case "file":
       return fileSurfaceId(surface.Panel.Source);
+    case "files":
+      return FILES_SURFACE;
     case "thread":
       return threadSurfaceId(surface.ThreadId);
   }
@@ -60,6 +80,38 @@ export function diffOf(panel: IRightPanel): IDiffPanel | null {
 export function fileOf(panel: IRightPanel): IFilePanel | null {
   const shown = shownSurface(panel);
   return shown?.Kind === "file" ? shown.Panel : null;
+}
+
+export interface IShownTree {
+  Root: string;
+  /** The root is a folder outside the workspace. */
+  Host: boolean;
+  /** The entry the tab is on, or null at the root. */
+  Path: string | null;
+  PathIsFolder: boolean;
+  /** Changes when a link asks for the same path again. */
+  RevealId: number;
+}
+
+// Follows shouldShowFileExplorer in apps/web/src/components/files/filePreviewMode.ts.
+/** The folder browser the tab on screen shows, alone or beside its file. */
+export function shownTree(panel: IRightPanel): IShownTree | null {
+  const shown = shownSurface(panel);
+  if (shown?.Kind === "files")
+    return { Root: shown.Cwd, Host: false, Path: null, PathIsFolder: false, RevealId: 0 };
+  if (shown?.Kind !== "file" || shown.Panel.Source.Kind !== "workspace") return null;
+  const { Path, Cwd } = shown.Panel.Source;
+  const folder = isFolder(shown.Panel);
+  if (isHostPath(Path))
+    return folder ? { Root: Path, Host: true, Path: null, PathIsFolder: false, RevealId: 0 } : null;
+  if (!folder && !panel.Explorer) return null;
+  return {
+    Root: Cwd,
+    Host: false,
+    Path: projectEntryPath(Path),
+    PathIsFolder: folder,
+    RevealId: shown.Panel.RevealId,
+  };
 }
 
 /** The side thread on screen, the only one whose stream stays open. */

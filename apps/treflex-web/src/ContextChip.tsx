@@ -14,6 +14,7 @@ import { useDispatch, useEntity, useProvider } from "treflex-solid";
 
 import { ProviderIcon, providerLogoColor } from "./brand";
 import Environment from "./Environment";
+import { openLinkedFile } from "./Files";
 import { useOffered } from "./FolderCatalog";
 import { Package } from "./icons";
 import { instanceEntries } from "./modelOptions";
@@ -33,10 +34,13 @@ export const CONTEXT_CHIP_LABEL =
 export function useOpenInPanel() {
   const environmentState = useEntity(useProvider(Environment));
   const dispatch = useDispatch();
-  return (path: string, line: number | null) => {
+  /** `lookupPath` is a link's own text for a path that may need finding in the workspace. */
+  return (path: string, line: number | null, lookupPath?: string) => {
     const { SelectedThreadId, ThreadSessions } = environmentState().Local;
     const session = SelectedThreadId === null ? undefined : ThreadSessions[SelectedThreadId];
-    if (session !== undefined) void dispatch(openFile, session.$Id, path, line);
+    if (session === undefined) return;
+    if (lookupPath === undefined) void dispatch(openFile, session.$Id, path, line);
+    else void dispatch(openLinkedFile, session.$Id, path, lookupPath, line);
   };
 }
 

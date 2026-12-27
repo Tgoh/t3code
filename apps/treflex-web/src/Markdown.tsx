@@ -251,7 +251,8 @@ function FileChip(props: {
     });
     if (action === "menu") showMenu(event);
     else if (action === "editor") openEditor();
-    else if (action === "panel") openInPanel(panelPath()!, props.link.Line ?? null);
+    else if (action === "panel")
+      openInPanel(panelPath()!, props.link.Line ?? null, props.link.LookupPath);
     else setViewing(media());
   };
   return (

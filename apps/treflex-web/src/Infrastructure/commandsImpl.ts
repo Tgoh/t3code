@@ -53,6 +53,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2ThreadShell,
   OrchestrationV2TurnItem,
+  type ProjectEntry,
   ProjectId,
   ProjectReadFileError,
   RunId,
@@ -84,6 +85,8 @@ import {
   assetUrlEffect,
   browseFoldersEffect,
   fileKindsEffect,
+  type IFileEntry,
+  listEntriesEffect,
   olderSettledEffect,
   threadFamilyEffect,
   searchEntriesEffect,
@@ -599,12 +602,47 @@ export const searchEntriesImpl = implementation(searchEntriesEffect, async (inpu
     input.EnvironmentId,
     request(WS_METHODS.projectsSearchEntries, {
       cwd: input.Cwd,
-      query: input.Query.trim().slice(0, 256),
+      query: input.Query.trim()
+        .slice(0, 256)
+        .replace(/[\uD800-\uDBFF]$/, ""),
       limit: input.Limit,
+      ...(input.Kind === undefined ? {} : { kind: input.Kind }),
     }),
     action?.signal,
   );
-  return { Entries: result.entries.map((entry) => ({ path: entry.path, kind: entry.kind })) };
+  return { Entries: result.entries.map(fileEntry), Truncated: result.truncated };
+});
+
+const fileEntry = ({ path, kind, ignored }: ProjectEntry): IFileEntry => ({
+  path,
+  kind,
+  ...(ignored === true ? { ignored } : {}),
+});
+
+const MAX_LISTINGS = 4;
+let listing = 0;
+const waitingListings: Array<() => void> = [];
+
+// Follows the request cap in apps/web/src/components/files/useDirectoryEntries.ts.
+export const listEntriesImpl = implementation(listEntriesEffect, async (input, action) => {
+  if (listing < MAX_LISTINGS) listing += 1;
+  else await new Promise<void>((resolve) => waitingListings.push(resolve));
+  try {
+    action?.signal.throwIfAborted();
+    const result = await inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.projectsListEntries, {
+        cwd: input.Cwd,
+        directoryPath: input.Folder,
+      }),
+      action?.signal,
+    );
+    return { Entries: result.entries.map(fileEntry), Truncated: result.truncated };
+  } finally {
+    const next = waitingListings.shift();
+    if (next === undefined) listing -= 1;
+    else next();
+  }
 });
 
 export const searchThreadsImpl = implementation(searchThreadsEffect, async (input, action) => {
