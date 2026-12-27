@@ -36,7 +36,7 @@ function mountedChip(props: { chip: IComposerChip }) {
   const label =
     chip.Kind === "file"
       ? chip.Path
-      : chip.Kind === "skill" || chip.Kind === "thread"
+      : chip.Kind === "skill" || chip.Kind === "thread" || chip.Kind === "context"
         ? chip.Label
         : chip.Kind === "secret"
           ? chip.Name
@@ -88,6 +88,7 @@ function mount(options: IMountOptions = {}) {
         chips={{
           skills,
           models,
+          records: () => new Set(),
           threadTitle: (threadId) => (threadId === "t-1" ? "Fix login" : undefined),
           render: (chip) => <Chip chip={chip} />,
         }}

@@ -10,6 +10,7 @@ import {
 } from "@t3tools/shared/diffExcerpt";
 import {
   FILE_COMMENT_SECTION_TITLE,
+  formatReviewCommentFence,
   inferReviewCommentFenceLanguage,
   isFileReviewSectionId,
   resolveReviewCommentSectionTitle,
@@ -55,16 +56,7 @@ export interface ReviewCommentContext {
   readonly pullRequest?: PullRequestContextMetadata | undefined;
 }
 
-export function formatReviewCommentFence(language: string, contents: string): string {
-  const longestBacktickRun = Math.max(
-    0,
-    ...Array.from(contents.matchAll(/`+/g), (match) => match[0].length),
-  );
-  const fence = "`".repeat(Math.max(3, longestBacktickRun + 1));
-  return [`${fence}${language}`, contents.trimEnd(), fence].join("\n");
-}
-
-export { inferReviewCommentFenceLanguage };
+export { formatReviewCommentFence, inferReviewCommentFenceLanguage };
 
 export function buildFileReviewComment(input: {
   id: string;

@@ -21,6 +21,7 @@ import {
   shouldHandleAttachmentPaste,
   splitTransferredFiles,
 } from "./attachmentIntake";
+import { ATTACH_TO_COMPOSER_EVENT, type IAttachToComposer } from "./composerFocus";
 import Environment from "./Environment";
 import { File as FileIcon, RefreshCw, X } from "./icons";
 import type { IWireAttachment } from "./Infrastructure/commandEffects";
@@ -210,6 +211,25 @@ export function useAttachmentIntake(queuedRunId?: string) {
     return true;
   };
   return { files, target, preparing, addFiles, addFolders, pasteFiles, foldPaste };
+}
+
+/**
+ * Attaches a file to the thread's draft with the same checks as Attach files, and answers whether
+ * `read` gave it one. The draft can't be sent or stashed until it has. Moves no focus.
+ */
+export async function attachFileToDraft(
+  threadId: string,
+  read: () => Promise<File>,
+): Promise<boolean> {
+  const request: IAttachToComposer = { ThreadId: threadId, Read: read, Taken: null };
+  window.dispatchEvent(new CustomEvent(ATTACH_TO_COMPOSER_EVENT, { detail: request }));
+  if (request.Taken !== null) return request.Taken;
+  toastManager.add({
+    type: "error",
+    title: "Unable to add to chat",
+    description: "The chat isn't ready to accept input right now.",
+  });
+  return false;
 }
 
 // Follows the upload overlays in apps/web/src/components/chat/ComposerAttachmentStrip.tsx.

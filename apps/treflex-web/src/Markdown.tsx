@@ -49,6 +49,8 @@ import {
 import { copyText } from "./clipboard";
 import { openContextMenuFromKeyboard } from "./contextMenuKey";
 import { MentionText, SecretChip, useOpenInPanel } from "./ContextChip";
+import { isReviewComment, sentRecord } from "./contextRecords";
+import { ContextRecordChip } from "./ReviewComment";
 import { CopyButton } from "./CopyButton";
 import { openInEditorLabel, revealLabel } from "./editors";
 import { RawHtml, TableCopyMenu, TableScroller } from "./TableCopy";
@@ -57,6 +59,7 @@ import { Code, MessagesSquare, RotateCw, TriangleAlert, Workflow, WrapText } fro
 import { ImageDialog, MEDIA_DIALOG_FIT, MediaDialog } from "./ImageDialog";
 import type { IAssetUrl } from "./Infrastructure/commandEffects";
 import { useLinkedThread } from "./linkedThread";
+import { headingTokens, openMessageFragment } from "./markdownAnchors";
 import {
   type IFootnoteBack,
   type IFootnoteRef,
@@ -67,6 +70,7 @@ import {
   noteId,
   noteRefId,
 } from "./markdownFileTokens";
+import { markdownHtml } from "./markdownFootnotes";
 import type { IMarkdownTaskRef } from "./markdownTasks";
 import { decodeEntities, plainText } from "./markdownText";
 import {
@@ -85,13 +89,8 @@ import {
   sameTarget,
   webMediaLinkTarget,
 } from "./markdownImage";
-import {
-  assistantHtml,
-  blockTasks,
-  blockTokens,
-  containsHtml,
-  createMarkdownLexer,
-} from "./markdownTokens";
+import { createMarkdownLexer } from "./markdownLexer";
+import { blockTasks, blockTokens, containsHtml } from "./markdownTokens";
 import OpenThread from "./OpenThread";
 import { EXTERNAL_LINK, sanitizeHtml, THREAD_LINK, THREAD_LINK_UNAVAILABLE } from "./sanitize";
 import ThreadSession, { codeWrapped, toggleCodeWrap, toggleDiagramSource } from "./ThreadSession";
@@ -156,8 +155,8 @@ interface IFileLinks {
   inLink: boolean;
   /** Skills and models named in the text become chips. */
   mentions: boolean;
-  /** `#…` links go to a place in the text. */
-  fragments: boolean;
+  /** Whose places `#…` links go to; null where they're text. */
+  fragments: "file" | "message" | null;
 }
 
 /** Whether a find is under way over this text, so what a match can be in stays in the page. */
@@ -170,7 +169,7 @@ const FileLinkContext = createContext<IFileLinks>({
   host: () => ({}),
   inLink: false,
   mentions: false,
-  fragments: false,
+  fragments: null,
 });
 
 export function FileIcon(props: { path: string; class: string }) {
@@ -511,8 +510,17 @@ function OpenableThread(props: { threadId: string; target: IThreadTarget }) {
 function LinkToken(props: ITokenProps) {
   const message = useContext(MessageContext);
   const secret = createMemo(() => sentSecret(of<Tokens.Link>(props).href, message));
+  const comment = createMemo(() => {
+    const record = sentRecord(of<Tokens.Link>(props).href, message?.context?.records);
+    return isReviewComment(record) ? record : undefined;
+  });
+  const plain = () => (
+    <Show when={comment()} fallback={<PlainLinkToken token={props.token} />}>
+      {(held) => <ContextRecordChip label={held().label} record={held()} copy={props.token.raw} />}
+    </Show>
+  );
   return (
-    <Show when={secret()} fallback={<PlainLinkToken token={props.token} />}>
+    <Show when={secret()} fallback={plain()}>
       {(held) => <SecretChip name={held().Name} copy={held().Source} />}
     </Show>
   );
@@ -555,7 +563,7 @@ function PlainLinkToken(props: ITokenProps) {
               when={EXTERNAL_LINK.test(link().href) || isEditorLinkHref(link().href)}
               fallback={
                 <Show
-                  when={files.fragments && link().href.startsWith("#")}
+                  when={files.fragments !== null && link().href.startsWith("#")}
                   fallback={
                     <a data-tip={link().href} data-tip-hoverable>
                       {inner()}
@@ -1108,14 +1116,19 @@ function ImageToken(props: ITokenProps) {
   return <MarkdownImage token={of<Tokens.Image>(props)} standalone={false} />;
 }
 
+/** How a place a link can name is marked: a file has its page to itself, a message doesn't. */
+const fragment = (places: IFileLinks["fragments"], id: string) =>
+  places === "file" ? { id } : { "data-fragment": id };
+
 function FootnoteRefToken(props: ITokenProps) {
   const ref = () => of<IFootnoteRef>(props);
+  const { fragments } = useContext(FileLinkContext);
   return (
     <sup>
       <a
         data-footnote-ref=""
         href={`#${noteId(ref().Number)}`}
-        id={noteRefId(ref().Number, ref().Occurrence)}
+        {...fragment(fragments, noteRefId(ref().Number, ref().Occurrence))}
       >
         {ref().Number}
       </a>
@@ -1204,7 +1217,11 @@ function HeadingToken(props: ITokenProps) {
   const heading = () => of<IHeading>(props);
   const files = useContext(FileLinkContext);
   return (
-    <Dynamic component={`h${heading().depth}`} id={heading().Id}>
+    <Dynamic
+      component={`h${heading().depth}`}
+      id={heading().Id}
+      ref={(element: HTMLElement) => headingTokens.set(element, () => heading().tokens)}
+    >
       <FileLinkContext value={{ ...files, mentions: false }}>
         <Inline tokens={heading().tokens} />
       </FileLinkContext>
@@ -1290,13 +1307,14 @@ function ListToken(props: ITokenProps) {
 
 function FootnotesToken(props: ITokenProps) {
   const path = useContext(BlockPath);
+  const { fragments } = useContext(FileLinkContext);
   return (
     <section data-footnotes="" aria-label="Footnotes">
       <ol>
         <For each={of<IFootnotes>(props).items} keyed={false}>
           {(note, index) => (
             <BlockPath value={childPath(path, index)}>
-              <li id={noteId(note().Number)}>
+              <li {...fragment(fragments, noteId(note().Number))}>
                 <Blocks tokens={note().tokens} />
               </li>
             </BlockPath>
@@ -1569,7 +1587,7 @@ function TopBlock(props: {
   const html = createMemo(() => {
     if (props.markup !== undefined) return props.markup;
     return !props.fromUser && containsHtml(props.token)
-      ? sanitizeHtml(assistantHtml([props.token]))
+      ? sanitizeHtml(markdownHtml([props.token]))
       : null;
   });
   const blockKey = untrack(() => props.key);
@@ -1611,6 +1629,8 @@ export function Markdown(props: {
   text: string;
   fromUser: boolean;
   message?: ISentMessage | undefined;
+  /** More of the text is coming. */
+  streaming?: boolean | undefined;
   // The row the text belongs to, which keys state its blocks keep across remounts.
   id?: string;
   /** Set for a previewed file. */
@@ -1634,10 +1654,10 @@ export function Markdown(props: {
   const lex = createMarkdownLexer(props.fromUser, { Questions: !isFile && !inert, Inert: inert });
   const shown = createMemo((): Pick<IMarkdownFile, "Blocks" | "Whole"> & Partial<IMarkdownFile> => {
     if (props.files !== undefined) return props.files.Read();
-    const { Blocks: blocks, WholeHtml } = lex(props.text);
+    const { Blocks: blocks, WholeHtml } = lex(props.text, props.streaming === true);
     return {
       Blocks: blocks,
-      Whole: WholeHtml === null ? null : sanitizeHtml(assistantHtml(WholeHtml)),
+      Whole: WholeHtml === null ? null : sanitizeHtml(markdownHtml(WholeHtml)),
     };
   });
   const environment = useProvider(Environment);
@@ -1658,7 +1678,7 @@ export function Markdown(props: {
     // Paths in prose become links only outside one.
     inLink: inert,
     mentions: !isFile && !inert,
-    fragments: isFile,
+    fragments: isFile ? "file" : inert ? null : "message",
   };
   // The browser mustn't follow the link itself: that would put it in the app's own address.
   const openFragment = (event: MouseEvent) => {
@@ -1666,7 +1686,9 @@ export function Markdown(props: {
     if (href == null || event.button !== 0) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    props.files?.OpenFragment(href, event.currentTarget as Element);
+    const root = event.currentTarget as Element;
+    if (props.files === undefined) openMessageFragment(href, root);
+    else props.files.OpenFragment(href, root);
   };
   // Raw HTML can't hold a component, so sanitize marks its thread links and a click here opens them.
   const openHtmlThreadLink = (event: MouseEvent) => {
@@ -1680,7 +1702,7 @@ export function Markdown(props: {
   };
   const onClick = (event: MouseEvent) => {
     openHtmlThreadLink(event);
-    if (isFile) openFragment(event);
+    openFragment(event);
   };
   return (
     <MessageContext value={untrack(() => props.message) ?? null}>

@@ -3,7 +3,10 @@ import {
   toolGroupAction,
   workEntryDisplayIndicatesToolFailure,
 } from "@t3tools/client-runtime/work-log/presentation";
-import { IDLE_COMPACTING_LABELS } from "@t3tools/client-runtime/user-message";
+import {
+  IDLE_COMPACTING_LABELS,
+  splitUserMessageFileQuotes,
+} from "@t3tools/client-runtime/user-message";
 import {
   turnChanges,
   turnHasChanges,
@@ -92,6 +95,8 @@ import OpenThread, {
   turnRepositories,
 } from "./OpenThread";
 import { focusComposerAtEnd } from "./composerFocus";
+import { withLabels } from "./contextRecords";
+import { FileQuoteCard } from "./ReviewComment";
 import { canForkItem } from "./rewind";
 import { attachmentSource } from "./FilePanel";
 import ThreadSession, {
@@ -188,13 +193,14 @@ function Body(props: {
   text: string;
   format: "markdown" | "text" | "code";
   pre?: string | undefined;
+  streaming?: boolean;
 }) {
   return (
     <Show
       when={props.format === "markdown"}
       fallback={<pre class={props.pre ?? WORK_PRE}>{props.text}</pre>}
     >
-      <Markdown text={props.text} fromUser={false} id={props.id} />
+      <Markdown text={props.text} fromUser={false} id={props.id} streaming={props.streaming} />
     </Show>
   );
 }
@@ -753,7 +759,7 @@ export function QueuedMessage(props: { runId: string }) {
   });
   const text = () => {
     const held = sent();
-    return held === null ? "" : displayText(held);
+    return held === null ? "" : withLabels(displayText(held));
   };
   const [expanded, setExpanded] = createSignal(false);
   return (
@@ -793,10 +799,12 @@ function UserRow(props: IRowProps) {
     const held = sent();
     return held === null ? "" : displayText(held);
   };
-  const markdown = () => {
+  const body = createMemo(() => {
     const held = sent();
-    return held === null ? "" : displayMarkdown(held);
-  };
+    return held === null
+      ? { text: "", quotes: [] }
+      : splitUserMessageFileQuotes(displayMarkdown(held), held.context?.records);
+  });
   const fold = createMemo(() => {
     const held = sent();
     return held === null
@@ -814,6 +822,20 @@ function UserRow(props: IRowProps) {
     const held = message();
     return held === null ? undefined : (held.startedAt ?? held.updatedAt);
   };
+  const words = () => (
+    <>
+      <Show when={body().text.trim()}>
+        <Markdown text={body().text} fromUser message={sent() ?? undefined} />
+      </Show>
+      <Show when={body().quotes.length > 0}>
+        <div class="flex min-w-0 flex-col gap-2.5 not-first:mt-2.5">
+          <For each={body().quotes} keyed={false}>
+            {(quote) => <FileQuoteCard quote={quote().record} />}
+          </For>
+        </div>
+      </Show>
+    </>
+  );
   const content = (folded: boolean) => (
     <>
       <For each={attachments()}>
@@ -825,20 +847,15 @@ function UserRow(props: IRowProps) {
           />
         )}
       </For>
-      <Show when={markdown()}>
-        {(body) => (
-          <Show
-            when={!folded}
-            fallback={<Markdown text={body()} fromUser message={sent() ?? undefined} />}
+      <Show when={body().text || body().quotes.length > 0}>
+        <Show when={!folded} fallback={words()}>
+          <div
+            class={`${BUBBLE} p-3 data-grouped:rounded-tr-md`}
+            data-grouped={attachments().length > 0 ? "" : undefined}
           >
-            <div
-              class={`${BUBBLE} p-3 data-grouped:rounded-tr-md`}
-              data-grouped={attachments().length > 0 ? "" : undefined}
-            >
-              <Markdown text={body()} fromUser message={sent() ?? undefined} />
-            </div>
-          </Show>
-        )}
+            {words()}
+          </div>
+        </Show>
       </Show>
     </>
   );
@@ -1058,6 +1075,10 @@ function MessageRow(props: IRowProps & { meta: boolean; files?: string | undefin
     const held = item();
     return held === undefined ? undefined : viewOf(held);
   });
+  const streaming = () => {
+    const held = item();
+    return held !== undefined && "streaming" in held && held.streaming;
+  };
   return (
     <article
       class={`${MESSAGE_TONES[view()?.Tone ?? ""] ?? "min-w-0"} data-inherited:opacity-70`}
@@ -1067,7 +1088,14 @@ function MessageRow(props: IRowProps & { meta: boolean; files?: string | undefin
         <header class="mb-2 text-[12px] font-medium text-muted-foreground">{view()?.Label}</header>
       </Show>
       <Show when={view()?.Body}>
-        {(text) => <Body id={props.id} text={text()} format={view()?.Format ?? "text"} />}
+        {(text) => (
+          <Body
+            id={props.id}
+            text={text()}
+            format={view()?.Format ?? "text"}
+            streaming={streaming()}
+          />
+        )}
       </Show>
       <Show when={view()?.Tone === "assistant" && props.files}>
         {(id) => <TurnChangedFiles id={id()} class="mt-4" />}

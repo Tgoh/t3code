@@ -103,6 +103,8 @@ import lockNode from "lucide/dist/esm/lucide/src/icons/lock.js";
 import lockOpenNode from "lucide/dist/esm/lucide/src/icons/lock-open.js";
 import mailNode from "lucide/dist/esm/lucide/src/icons/mail.js";
 import messageCircleQuestionNode from "lucide/dist/esm/lucide/src/icons/message-circle-question-mark.js";
+import messageCircleNode from "lucide/dist/esm/lucide/src/icons/message-circle.js";
+import quoteNode from "lucide/dist/esm/lucide/src/icons/quote.js";
 import messageSquareNode from "lucide/dist/esm/lucide/src/icons/message-square.js";
 import messageSquareTextNode from "lucide/dist/esm/lucide/src/icons/message-square-text.js";
 import messagesSquareNode from "lucide/dist/esm/lucide/src/icons/messages-square.js";
@@ -278,6 +280,8 @@ export const MessageCircleQuestion = icon(
   "message-circle-question-mark",
   messageCircleQuestionNode,
 );
+export const MessageCircle = icon("message-circle", messageCircleNode);
+export const Quote = icon("quote", quoteNode);
 export const MessageSquare = icon("message-square", messageSquareNode);
 export const MessageSquareText = icon("message-square-text", messageSquareTextNode);
 export const MessagesSquare = icon("messages-square", messagesSquareNode);

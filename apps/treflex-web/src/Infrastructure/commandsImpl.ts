@@ -263,6 +263,7 @@ export const startTurnImpl = implementation(startTurnEffect, async (input) => {
       role: "user" as const,
       text: input.Text,
       attachments: input.Attachments as never,
+      ...(input.Context === undefined ? {} : { context: input.Context as never }),
       ...(input.IdleCompaction === undefined ? {} : { idleCompaction: input.IdleCompaction }),
     },
     ...(input.ModelSelection === null ? {} : { modelSelection }),

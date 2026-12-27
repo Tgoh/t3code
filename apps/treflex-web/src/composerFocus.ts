@@ -24,6 +24,29 @@ export function typeIntoComposer(typed: ITypedText): boolean {
   );
 }
 
+/** Asks the thread's composer, if one is on screen, for its caret in the message. */
+export const COMPOSER_CARET_EVENT = "treflex:composer-caret";
+
+export interface IComposerCaret {
+  Text: string;
+  At: number;
+}
+
+export interface IComposerCaretRequest {
+  ThreadId: string;
+  Caret: IComposerCaret | null;
+}
+
+/** Asks the thread's composer to read a file and attach it. */
+export const ATTACH_TO_COMPOSER_EVENT = "treflex:attach-to-composer";
+
+export interface IAttachToComposer {
+  ThreadId: string;
+  Read: () => Promise<File>;
+  /** What the composer that took it is doing; null while none has. */
+  Taken: Promise<boolean> | null;
+}
+
 /** Asks the thread's queue to open with this message's editor focused. */
 export const EDIT_QUEUED_EVENT = "treflex:edit-queued";
 

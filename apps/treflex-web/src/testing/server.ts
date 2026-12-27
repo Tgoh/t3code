@@ -319,6 +319,7 @@ export async function connect({
         sideChatForks.delete(effect.ThreadId);
     },
     dismissToast: () => {},
+    composerCaret: () => null,
     ...commands,
     storedDraft: (effect) => stored.Drafts.get(effect.ThreadId) ?? null,
     storedNewThreads: () =>

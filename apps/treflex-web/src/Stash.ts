@@ -16,6 +16,7 @@ import {
 } from "treflex";
 
 import { namedText } from "./chipDocument";
+import { type IContextRecord, keepRecords, referencedRecords } from "./contextRecords";
 import type { IEnvironment } from "./Environment";
 import type { IStashFiles, IUnstashedFiles } from "./Infrastructure/composerFiles";
 import type { IStoredAttachment } from "./Infrastructure/draftMemory";
@@ -35,6 +36,7 @@ import {
   send,
   storeDraft,
   storeFiles,
+  waitsForFile,
 } from "./ThreadSession";
 
 declare module "treflex" {
@@ -68,13 +70,16 @@ const busy = function* (session: IThreadSession): ActionGenerator<boolean> {
 export function* keepInStash(
   draft: IEnvironment,
   text: string,
+  records: ReadonlyArray<IContextRecord>,
   files: Extract<IStashFiles, { Refused: null }>,
 ): ActionGenerator<"kept" | "full" | "rejected"> {
+  const contexts = referencedRecords(text, records);
   const outcome = yield* addToStashEffect({
     Entry: {
       Id: yield* generateGuid(),
       CreatedAt: new Date(yield* clockNowEffect()).toISOString(),
       Text: text,
+      ...(contexts.length === 0 ? {} : { Contexts: contexts }),
       EnvironmentId: draft.EnvironmentId,
       Files: files.Files,
       Oversized: files.Oversized,
@@ -91,7 +96,7 @@ export function* keepInStash(
 export const stashDraft = action(
   function* stashDraft(draft: IEnvironment, threadId: string): OpenGenerator {
     const session = draft.Local.ThreadSessions[threadId];
-    if (session === undefined || (yield* busy(session))) return;
+    if (session === undefined || (yield* busy(session)) || (yield* waitsForFile(session))) return;
     const text = session.Draft;
     const ids = session.Attachments.map((file) => file.Id);
     const pictures = session.Attachments.filter((file) => file.Kind === "image").map(
@@ -104,7 +109,7 @@ export const stashDraft = action(
       return;
     }
     if (!/\S/.test(text) && ids.length === 0) return;
-    const outcome = yield* keepInStash(draft, text, files);
+    const outcome = yield* keepInStash(draft, text, session.Contexts, files);
     if (outcome === "full") {
       yield* toast({
         Kind: "warning",
@@ -195,6 +200,7 @@ export const restoreStash = action(
     const current = session.Draft;
     if (entry.Text !== "")
       session.Draft = /\S/.test(current) ? `${current.trimEnd()}\n\n${entry.Text}` : entry.Text;
+    keepRecords(session.Contexts, entry.Contexts ?? []);
     session.Attachments.push(...files.Picked);
     yield* cancelHeldSend(session);
     yield* storeDraft(session);

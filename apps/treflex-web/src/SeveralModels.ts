@@ -231,7 +231,7 @@ function* stashFailed(
   const isKept =
     files !== undefined &&
     files.Refused === null &&
-    (yield* keepInStash(draft, Text, files)) === "kept";
+    (yield* keepInStash(draft, Text, session.Contexts, files)) === "kept";
   if (isKept) yield* held.forget(ids);
   else {
     session.Draft = [session.Draft.trimEnd(), Text].filter((text) => text !== "").join("\n\n");
