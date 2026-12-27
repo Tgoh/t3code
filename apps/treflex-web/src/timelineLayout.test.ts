@@ -10,6 +10,7 @@ import {
   type ILatestRun,
   type ILayoutRow,
   layoutResponse,
+  repeatsAnswer,
   segmentResponses,
 } from "./timelineLayout";
 
@@ -491,6 +492,34 @@ describe("a compaction", () => {
   it("drops the stop notice of a compaction that ran, whose divider says it stopped", () => {
     const stopped = item("run_interrupt_result", "i", 2, { message: "Stopped" });
     expect(shape(layout([compactPrompt, compaction, stopped]))).toEqual(["compaction k"]);
+  });
+});
+
+describe("a message that repeats an answer", () => {
+  const question = item("user_input_request", "q", 1, {
+    questions: [],
+    questionAnswer: { requestId: "r", answers: {} },
+  });
+  const answer = (fields: Record<string, unknown> = {}) =>
+    user("m", 3, { runId: "run-1", messageId: "async-answer:r", inputIntent: "steer", ...fields });
+  const repeats = (message: IWireTurnItem, asked: IWireTurnItem | null, responseIds = ["q", "m"]) =>
+    repeatsAnswer(
+      message,
+      (id) => (id === "q" ? (asked ?? undefined) : id === "m" ? message : undefined),
+      responseIds,
+      () => ["q", "m"],
+    );
+
+  it("is hidden beside its answered question, in this response or an earlier one", () => {
+    expect(repeats(answer(), question)).toBe(true);
+    expect(repeats(answer(), question, ["m"])).toBe(true);
+  });
+
+  it("shows when it started a later run, its question isn't here, or it's an ordinary steer", () => {
+    expect(repeats(answer({ runId: "run-2" }), question)).toBe(false);
+    expect(repeats(answer(), null)).toBe(false);
+    expect(repeats(answer(), item("user_input_request", "q", 1, { questions: [] }))).toBe(false);
+    expect(repeats(answer({ messageId: "m" }), question)).toBe(false);
   });
 });
 

@@ -153,6 +153,34 @@ export function startsResponse(item: IWireTurnItem): boolean {
   return (item.type === "user_message" && !isSteer(item)) || item.type === "notification";
 }
 
+const ANSWER_MESSAGE = "async-answer:";
+
+/**
+ * Whether a message only repeats the answer that its question's row already shows. An answer that
+ * started a later run stays a message. `responseIds` is searched first because a reactive caller
+ * re-runs whenever a list it read changes, and the whole timeline changes on every new row.
+ */
+// Follows foldedAnswerRunIdByMessageId in apps/web/src/session-logic.ts.
+export function repeatsAnswer(
+  item: IWireTurnItem,
+  itemAt: (id: string) => IWireTurnItem | undefined,
+  responseIds: readonly string[],
+  timeline: () => readonly string[],
+): boolean {
+  if (item.type !== "user_message" || !item.messageId.startsWith(ANSWER_MESSAGE)) return false;
+  const requestId = item.messageId.slice(ANSWER_MESSAGE.length);
+  const questionIn = (ids: readonly string[]) => {
+    for (let index = ids.length - 1; index >= 0; index -= 1) {
+      const held = itemAt(ids[index]!);
+      if (held?.type === "user_input_request" && held.questionAnswer?.requestId === requestId)
+        return held;
+    }
+    return undefined;
+  };
+  const question = questionIn(responseIds) ?? questionIn(timeline());
+  return question !== undefined && question.runId === item.runId;
+}
+
 const NO_WORK = {
   InProgress: false,
   ToolLike: false,

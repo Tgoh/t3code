@@ -16,6 +16,7 @@ import { AcpRegistrySearch } from "./AcpRegistrySearch";
 import {
   ACP_DRIVER,
   acpSelectionError,
+  addingStep,
   CONFIG_STEP,
   draftInstanceId,
   firstDriver,
@@ -57,6 +58,10 @@ import { Dialog } from "./ui/Dialog";
 import { Input } from "./ui/Input";
 import { Radio, RadioGroup } from "./ui/RadioGroup";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "./ui/Wizard";
+import { AddChatGptDialog } from "./AddChatGptDialog";
+import { useInstanceEdits } from "./instanceEdits";
+import { InstanceSetup } from "./InstanceSetup";
+import { isSignedIn } from "./providerSignIn";
 import { VariablesRow } from "./VariableRows";
 
 const ROWS = "rounded-xl border border-border/60 bg-card/40 [&>*+*]:border-t";
@@ -104,6 +109,10 @@ export default function AddProviderDialog(props: {
   const [showsMore, setShowsMore] = createSignal(false);
   const [query, setQuery] = createSignal("");
   const [refusal, setRefusal] = createSignal<string | null>(null);
+  /** The instance this added and now signs in to. */
+  const [created, setCreated] = createSignal<string | null>(null);
+  const [addsChatGpt, setAddsChatGpt] = createSignal(false);
+  const { edit } = useInstanceEdits();
 
   onSettled(() => {
     if (offeredDrivers(policy()).Acp) void dispatch(searchAcpRegistry, registry, "", false);
@@ -127,8 +136,16 @@ export default function AddProviderDialog(props: {
     attempted() && !saving() ? errors()[key] : null;
   const busy = () => saving() || registryState().Preparing !== null;
   const label = () => definition()?.label ?? driver();
-  const steps = () => wizardSteps(driver());
-  const last = () => step() === steps().length - 1;
+  const steps = () => wizardSteps(driver(), source());
+  const last = () => step() === addingStep(driver());
+  const signsInNext = () => isAcp() && source() !== "local";
+  const offersChatGpt = () =>
+    driver() === "codex" && instanceLocks(policy(), "codex")?.Config.has("setupMode") !== true;
+  const signedIn = () =>
+    isSignedIn(
+      props.config.providers.find((provider) => provider.instanceId === created()),
+      null,
+    );
   const summaries = () => [
     source() === "local" && isAcp()
       ? "Local ACP command"
@@ -171,7 +188,7 @@ export default function AddProviderDialog(props: {
       document.getElementById(`${id}-${error}`)?.scrollIntoView({ block: "nearest" }),
     );
   const go = (to: number) => {
-    const landing = landingStep(step(), to, errors());
+    const landing = landingStep(step(), Math.min(to, addingStep(driver())), errors());
     setStep(landing.Step);
     setRefusal(null);
     if (!landing.Blocked) return;
@@ -194,7 +211,8 @@ export default function AddProviderDialog(props: {
     });
     setStep(IDENTITY_STEP);
   };
-  const save = async () => {
+  /** `signsIn` goes on to the new instance's sign-in, where it would otherwise close. */
+  const save = async (signsIn: boolean) => {
     if (saving()) return;
     setAttempted(true);
     if (errors().Selection !== null || errors().InstanceId !== null) return;
@@ -205,6 +223,7 @@ export default function AddProviderDialog(props: {
       environment,
       added as ProviderInstanceId,
       newInstance(driver(), identity(), config(), source() === "local" ? variables() : []),
+      !signsIn,
     );
     if (answer === undefined) return;
     if (answer !== null) {
@@ -214,9 +233,14 @@ export default function AddProviderDialog(props: {
     }
     setAttempted(false);
     props.onAdded(added);
-    props.onClose();
+    if (!signsIn) {
+      props.onClose();
+      return;
+    }
+    setCreated(added);
+    setStep(CONFIG_STEP);
   };
-  const advance = () => (last() ? void save() : go(step() + 1));
+  const advance = () => (last() ? void save(signsInNext()) : go(step() + 1));
   const onEnter = (event: KeyboardEvent) => {
     if (event.key !== "Enter" || event.repeat || event.isComposing || event.keyCode === 229) return;
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -244,7 +268,7 @@ export default function AddProviderDialog(props: {
     </Show>
   );
 
-  return (
+  const wizard = () => (
     <Dialog keepsOnOutsidePress onClose={props.onClose}>
       <WizardPopup size="wide">
         <WizardHeader
@@ -255,7 +279,7 @@ export default function AddProviderDialog(props: {
             steps={steps()}
             currentStep={step()}
             summaries={summaries()}
-            isStepDisabled={busy}
+            isStepDisabled={() => busy() || created() !== null}
             onStepChange={go}
           />
         </WizardHeader>
@@ -273,6 +297,17 @@ export default function AddProviderDialog(props: {
                 onPick={pick}
               />
               <AccountsNote driver={driver()} providers={props.config.providers} />
+              <Show when={offersChatGpt()}>
+                <Button
+                  variant="ghost-muted"
+                  size="xs"
+                  class="w-fit"
+                  disabled={busy()}
+                  onClick={() => setAddsChatGpt(true)}
+                >
+                  Connect a ChatGPT account instead
+                </Button>
+              </Show>
             </div>
             <Show when={offer().More.length > 0 || offer().Acp}>
               <Collapsible open={showsMore()} onOpenChange={setShowsMore}>
@@ -458,7 +493,14 @@ export default function AddProviderDialog(props: {
             </div>
           </Show>
 
-          <Show when={step() === CONFIG_STEP}>
+          <Show when={created()}>
+            {(instanceId) => (
+              <div class={ROWS}>
+                <InstanceSetup config={props.config} instanceId={instanceId()} onEdit={edit} />
+              </div>
+            )}
+          </Show>
+          <Show when={step() === CONFIG_STEP && created() === null}>
             <Show
               when={definition() !== undefined && hasProviderFields(definition()!)}
               fallback={
@@ -483,20 +525,61 @@ export default function AddProviderDialog(props: {
           </Show>
         </WizardPanel>
         <WizardFooter>
-          <Button
-            size="sm"
-            variant={step() === 0 ? "ghost-muted" : "outline"}
-            disabled={busy()}
-            onClick={() => (step() === 0 ? props.onClose() : go(step() - 1))}
+          <Show
+            when={created() === null}
+            fallback={
+              <Button
+                size="sm"
+                variant={signedIn() ? "default" : "outline"}
+                onClick={() => props.onClose()}
+              >
+                {signedIn() ? "Done" : "Skip for now"}
+              </Button>
+            }
           >
-            {step() === 0 ? "Cancel" : "Back"}
-          </Button>
-          <Button size="sm" disabled={busy()} onClick={advance}>
-            {last() ? (saving() ? "Adding..." : "Add instance") : "Next"}
-          </Button>
+            <Button
+              size="sm"
+              variant={step() === 0 ? "ghost-muted" : "outline"}
+              disabled={busy()}
+              onClick={() => (step() === 0 ? props.onClose() : go(step() - 1))}
+            >
+              {step() === 0 ? "Cancel" : "Back"}
+            </Button>
+            <Show
+              when={step() === 0 && driver() === "codex"}
+              fallback={
+                <Button size="sm" disabled={busy()} onClick={advance}>
+                  {!last()
+                    ? "Next"
+                    : saving()
+                      ? "Adding..."
+                      : signsInNext()
+                        ? "Continue to sign-in"
+                        : "Add instance"}
+                </Button>
+              }
+            >
+              <Button size="sm" variant="outline" disabled={busy()} onClick={() => go(1)}>
+                Configure manually
+              </Button>
+              <Button size="sm" disabled={busy()} onClick={() => void save(true)}>
+                {saving() ? "Adding..." : "Sign in to Codex"}
+              </Button>
+            </Show>
+          </Show>
         </WizardFooter>
       </WizardPopup>
     </Dialog>
+  );
+  return (
+    <Show when={addsChatGpt()} fallback={wizard()}>
+      <AddChatGptDialog
+        config={props.config}
+        note={<AccountsNote driver="codex" providers={props.config.providers} />}
+        onAdded={props.onAdded}
+        onClose={props.onClose}
+      />
+    </Show>
   );
 }
 

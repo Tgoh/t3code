@@ -9,6 +9,7 @@ import {
   AuthRelayReadScope,
   AuthSettingsWriteScope,
   PROVIDER_DISPLAY_NAMES,
+  type ProviderDriverKind,
   type ProviderInstanceId,
   sessionGrantsScope,
   type UsageAccessRequest,
@@ -18,6 +19,7 @@ import { DEFAULT_SNOOZE_PRESETS, type SnoozePresetSetting } from "@t3tools/contr
 import {
   attempt,
   entity,
+  generateGuid,
   type ActionGenerator,
   type OpenGenerator,
   type SelectorGenerator,
@@ -42,6 +44,7 @@ import {
 import type { IEnvironment } from "./Environment";
 import { uninstallAcpAgentEffect } from "./Infrastructure/acpRegistry";
 import { type IAddress, type IAddressView, writeAddressEffect } from "./Infrastructure/address";
+import { acceptAgentSignInEffect } from "./Infrastructure/providerSetup";
 import {
   checkProvidersEffect,
   type IWireClientSettings,
@@ -504,12 +507,16 @@ export const saveProviderInstance = action(
   { redactArgs: true },
 );
 
-/** Adds a provider instance, and answers why the server refused it, or null once it's added. */
+/**
+ * Adds a provider instance, and answers why the server refused it, or null once it's added.
+ * `announces` says so in a toast, for a caller that then closes.
+ */
 export const addProviderInstance = action(
   function* addProviderInstance(
     draft: IEnvironment,
     instanceId: ProviderInstanceId,
     instance: IWireInstance,
+    announces: boolean,
   ): OpenGenerator<string | null> {
     const refusal = yield* open(
       saveProviderInstanceEffect({
@@ -518,7 +525,7 @@ export const addProviderInstance = action(
         Patch: {},
       }),
     );
-    if (refusal === null) {
+    if (refusal === null && announces) {
       yield* toast({
         Kind: "success",
         Title: "Provider instance added",
@@ -528,6 +535,34 @@ export const addProviderInstance = action(
     return refusal;
   },
   { redactArgs: true, whileRunning: "ignore" },
+);
+
+/** Adds a Codex instance on a ChatGPT account of its own, which T3 Code then signs in. */
+export const addChatGptAccount = action(
+  function* addChatGptAccount(
+    draft: IEnvironment,
+    displayName: string,
+  ): OpenGenerator<{ InstanceId: string; Refusal: string | null }> {
+    const InstanceId = `codex_${yield* generateGuid()}`;
+    const Refusal = yield* open(
+      saveProviderInstanceEffect({
+        EnvironmentId: draft.EnvironmentId,
+        Mutation: {
+          operation: "create",
+          instanceId: InstanceId as ProviderInstanceId,
+          instance: {
+            driver: "codex" as ProviderDriverKind,
+            displayName,
+            enabled: true,
+            config: { enabled: true, setupMode: "managed" },
+          },
+        },
+        Patch: {},
+      }),
+    );
+    return { InstanceId, Refusal };
+  },
+  { whileRunning: "ignore" },
 );
 
 /** Deletes a provider instance, or puts a default one back to how it came. */
@@ -552,6 +587,33 @@ export const removeProviderInstance = action(function* removeProviderInstance(
       Kind: "warning",
       Title: "Provider deleted, but managed files remain",
       Description: failure.message,
+    });
+  }
+});
+
+/** Goes with the user's press on an ACP agent's own sign-in link. */
+export const acceptAgentSignIn = action(function* acceptAgentSignIn(
+  draft: IEnvironment,
+  instanceId: ProviderInstanceId,
+  elicitationId: string,
+): OpenGenerator {
+  const [failure, accepted] = yield* attempt(
+    open(
+      acceptAgentSignInEffect({
+        EnvironmentId: draft.EnvironmentId,
+        InstanceId: instanceId,
+        ElicitationId: elicitationId,
+      }),
+    ),
+    ServerError,
+  );
+  if (failure) {
+    yield* toastFailure("Could not continue authentication", failure);
+  } else if (!accepted) {
+    yield* toast({
+      Kind: "warning",
+      Title: "Authentication request expired",
+      Description: "Refresh the provider and start the authentication flow again.",
     });
   }
 });
