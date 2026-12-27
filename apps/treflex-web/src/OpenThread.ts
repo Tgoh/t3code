@@ -628,7 +628,7 @@ const WORKSPACE_ITEM_TYPES = new Set<IWireTurnItem["type"]>([
   "dynamic_tool",
   "subagent",
 ]);
-const UNSETTLED_ITEM = new Set(["pending", "running", "waiting"]);
+export const UNSETTLED_ITEM: ReadonlySet<string> = new Set(["pending", "running", "waiting"]);
 
 function snapshotWorkspaceMark(draft: IOpenThread): string {
   let newest: IWireTurnItem | null = null;

@@ -21,7 +21,7 @@ import {
 // fileCommentAnnotations.ts and buildFileReviewComment in apps/web/src/reviewCommentContext.ts.
 // Stock holds its comments in the view; here they're the message's own records.
 
-export interface IShownNote extends IFileNote {
+export interface IShownNote extends Omit<IFileNote, "Lines"> {
   /** Still being written. */
   Draft: boolean;
 }
@@ -36,12 +36,36 @@ export const newNoteId = (): string => toKindScopedComposerContextId("review-com
 
 const sectionOf = (path: string) => `file:${path}`;
 
+const LINE_BREAK = /\r\n|\r|\n/;
+
+const linesAt = (contents: string, { Start, End }: Pick<IFileNote, "Start" | "End">) =>
+  contents
+    .split(LINE_BREAK, End)
+    .slice(Start - 1)
+    .join("\n");
+
+/** Where a note's lines are in `file`: their nearest copy, or its line numbers if there's none. */
+function placeIn(
+  file: readonly string[],
+  { Start, End, Lines }: Pick<IFileNote, "Start" | "End" | "Lines">,
+): Pick<IFileNote, "Start" | "End"> {
+  if (Lines === null) return { Start, End };
+  const block = Lines.split("\n");
+  const isAt = (start: number) =>
+    start >= 1 && block.every((line, at) => file[start - 1 + at] === line);
+  for (let away = 0; away < Math.max(Start, file.length); away += 1) {
+    const found = [Start - away, Start + away].find(isAt);
+    if (found !== undefined) return { Start: found, End: found + block.length - 1 };
+  }
+  return { Start, End };
+}
+
 function recordOf(
   path: string,
   { Id, Start, End, Text }: Pick<IFileNote, "Id" | "Start" | "End" | "Text">,
   contents: string,
 ) {
-  const lines = contents.split(/\r\n|\r|\n/, End).map((content, at) => ({
+  const lines = contents.split(LINE_BREAK, End).map((content, at) => ({
     content,
     change: "context" as const,
     oldLineNumber: null,
@@ -70,25 +94,29 @@ const commentsOn = (draft: IThreadSession, path: string) =>
       isReviewComment(record) && record.sectionId === sectionOf(path) && record.text !== "",
   );
 
-/** The notes to draw in a file: the one being written, and the message's comments on it. */
-export function shownNotes(session: IThreadSession, panel: IFilePanel): IShownNote[] {
+/**
+ * The notes to draw in a file showing `contents`: the one being written, and the message's
+ * comments on it.
+ */
+export function shownNotes(
+  session: IThreadSession,
+  panel: IFilePanel,
+  contents: string,
+): IShownNote[] {
   if (panel.Source.Kind !== "workspace") return [];
-  const comments = commentsOn(session, panel.Source.Path)
-    .filter((record) => !panel.LostNotes.includes(record.contextId))
-    .flatMap((record) =>
-      isReviewComment(record)
-        ? [
-            {
-              Id: record.contextId,
-              Start: record.startIndex + 1,
-              End: record.endIndex + 1,
-              Text: record.text,
-              Draft: false,
-            },
-          ]
-        : [],
-    );
-  return panel.Note === null ? comments : [...comments, { ...panel.Note, Draft: true }];
+  const comments = commentsOn(session, panel.Source.Path).filter(
+    (record) => !panel.LostNotes.includes(record.contextId),
+  );
+  if (comments.length === 0 && panel.Note === null) return [];
+  const file = contents.split(LINE_BREAK);
+  const shown = comments.flatMap((record) => {
+    if (!isReviewComment(record)) return [];
+    const lines = { Start: record.startIndex + 1, End: record.endIndex + 1, Lines: record.diff };
+    return [{ Id: record.contextId, ...placeIn(file, lines), Text: record.text, Draft: false }];
+  });
+  if (panel.Note === null) return shown;
+  const { Id, Text } = panel.Note;
+  return [...shown, { Id, ...placeIn(file, panel.Note), Text, Draft: true }];
 }
 
 function fileTab(draft: IThreadSession, tab: string) {
@@ -96,15 +124,19 @@ function fileTab(draft: IThreadSession, tab: string) {
   return held?.Kind === "file" ? held.Panel : null;
 }
 
-/** Starts a note on lines of the file in `tab`. */
-export const beginNote = action(function* beginNote(
-  draft: IThreadSession,
-  tab: string,
-  note: Pick<IFileNote, "Id" | "Start" | "End">,
-): ActionGenerator {
-  const panel = fileTab(draft, tab);
-  if (panel !== null) panel.Note = { ...note, Text: "" };
-});
+/** Starts a note on lines of the file in `tab`, which shows `contents`. */
+export const beginNote = action(
+  function* beginNote(
+    draft: IThreadSession,
+    tab: string,
+    note: Pick<IFileNote, "Id" | "Start" | "End">,
+    contents: string,
+  ): ActionGenerator {
+    const panel = fileTab(draft, tab);
+    if (panel !== null) panel.Note = { ...note, Lines: linesAt(contents, note), Text: "" };
+  },
+  { redactArgs: true },
+);
 
 export const writeNote = action(
   function* writeNote(draft: IThreadSession, tab: string, text: string): ActionGenerator {
@@ -134,7 +166,12 @@ export const finishNote = action(
   ): ActionGenerator {
     const panel = fileTab(draft, tab);
     if (panel === null || panel.Note === null || panel.Source.Kind !== "workspace") return;
-    const record = recordOf(panel.Source.Path, { ...panel.Note, Text: text }, contents);
+    const lines = placeIn(contents.split(LINE_BREAK), panel.Note);
+    const record = recordOf(
+      panel.Source.Path,
+      { Id: panel.Note.Id, ...lines, Text: text },
+      contents,
+    );
     panel.Note = null;
     yield* addContextRecord(draft, record);
   },
@@ -156,24 +193,31 @@ export const quoteLines = action(
   { redactArgs: true },
 );
 
-/** Keeps the notes on their lines after an edit, and the message's copy of those lines current. */
+/**
+ * Keeps the notes on their lines after an edit of `base`, and the message's copy of those lines
+ * current.
+ */
 export const moveNotes = action(
   function* moveNotes(
     draft: IThreadSession,
     tab: string,
     moves: readonly INoteMove[],
     contents: string,
+    base: string,
   ): ActionGenerator {
     const panel = fileTab(draft, tab);
     if (panel === null || panel.Source.Kind !== "workspace") return;
     const { Note } = panel;
     const { Path } = panel.Source;
     const ends = new Map(moves.map((move) => [move.Id, move.End]));
-    // Text being written outlives its line, unlike stock's.
     const noteEnd = Note === null ? undefined : ends.get(Note.Id);
-    if (Note !== null && noteEnd != null) {
+    if (Note !== null && noteEnd === null) {
+      // Text being written outlives its line, unlike stock's.
+      Object.assign(Note, placeIn(base.split(LINE_BREAK), Note), { Lines: null });
+    } else if (Note !== null && noteEnd !== undefined && noteEnd !== null) {
       Note.Start = Math.max(1, noteEnd - (Note.End - Note.Start));
       Note.End = noteEnd;
+      Note.Lines = linesAt(contents, Note);
     }
     for (const record of commentsOn(draft, Path)) {
       if (!isReviewComment(record)) continue;

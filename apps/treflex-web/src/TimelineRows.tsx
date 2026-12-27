@@ -153,7 +153,7 @@ import {
 } from "./workLog";
 import { VoicePlayer } from "./VoicePlayer";
 import { useWorkspaceRoot } from "./workspaceRoot";
-import { openTurnDiff, selectThread } from "./Environment";
+import { openToolDiff, openTurnDiff, selectThread } from "./Environment";
 import { timestampFormat } from "./Settings";
 
 const WORK_TEXT = `${WORK_PRE} ml-7`;
@@ -1297,6 +1297,7 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
     </>
   );
   const detail = () => sessionState().ToolDetails[props.id];
+  const sourceThreadId = () => thread().Rows[props.id]?.sourceThreadId ?? thread().ThreadId;
   const inspected = () => {
     const held = item();
     return held !== undefined && INSPECTED_TYPES.has(held.type) ? held : undefined;
@@ -1321,7 +1322,10 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
       data-failed={view()?.Failed === true ? "" : undefined}
     >
       <Show
-        when={view()?.Collapsed && (view()?.Body || view()?.LiveOutput || view()?.Detail)}
+        when={
+          view()?.Collapsed &&
+          (view()?.Body || view()?.LiveOutput || view()?.Detail || item()?.type === "file_change")
+        }
         fallback={
           <>
             <div class={`${workLine(tone())} group-data-action/row:pr-18`}>{label()}</div>
@@ -1342,12 +1346,7 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
                 ? ("detail" as const)
                 : null;
             const source =
-              fetch === null
-                ? undefined
-                : {
-                    ThreadId: thread().Rows[props.id]?.sourceThreadId ?? thread().ThreadId,
-                    Fetch: fetch,
-                  };
+              fetch === null ? undefined : { ThreadId: sourceThreadId(), Fetch: fetch };
             dispatch(toggleRowExpanded, session, props.id, source);
           }}
         >
@@ -1383,6 +1382,9 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
                     detail={detail()}
                     liveOutput={view()?.LiveOutput === true}
                     label={view()?.Label ?? ""}
+                    onOpenDiff={() =>
+                      void dispatch(openToolDiff, environment, sourceThreadId(), props.id)
+                    }
                   />
                 </Show>
               )}

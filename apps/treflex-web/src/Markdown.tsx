@@ -1046,7 +1046,7 @@ function MediaViewer(props: { target: IMediaTarget; name: string; onClose: () =>
 }
 
 // Follows ChatMarkdownImage in apps/web/src/components/chat/ChatMarkdownMedia.tsx.
-function ShownImage(props: {
+export function ShownImage(props: {
   src: string | null;
   sourceFailed: boolean;
   size: IAssetUrl["Size"] | null;
