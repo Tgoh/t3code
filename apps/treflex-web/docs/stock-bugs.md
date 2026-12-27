@@ -224,6 +224,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** found by reading the code, not reproduced.
 - **Treflex:** doesn't share it. A closed shell's id is free again once the server stops listing it.
 
+## Terminal: Alt+Left and Alt+Right type a letter into PowerShell
+
+- **Where:** `terminalNavigationShortcutData` in `apps/web/src/keybindings.ts`, used by `components/ThreadTerminalDrawer.tsx`.
+- **What goes wrong:** the keys send Escape then `b` or `f`, which move by word in bash and zsh. PowerShell on Windows has no such binding, so the letter lands in the command.
+- **Status:** Alt+Left reproduced in stock web on 2026-12-28, on a Windows server. Alt+Right not tried.
+- **Treflex:** doesn't share it. `terminalKeys.ts` leaves these keys to the emulator on a Windows server.
+
 ## Project scripts: a refused save in the script dialog can show nothing
 
 - **Where:** `ProjectScriptEditor` in `apps/web/src/components/projectScriptEditor.tsx`.

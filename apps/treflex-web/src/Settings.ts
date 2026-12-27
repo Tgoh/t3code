@@ -95,6 +95,7 @@ import {
   chooseNotificationModeEffect,
   type INotificationPermission,
 } from "./Infrastructure/notifications";
+import { applyTerminalLook } from "./Terminal";
 import type { INotificationMode } from "./threadNotifications";
 import { closeDetailsPopover, followCheckout } from "./ThreadSession";
 import type { ITimestampFormat } from "./timestamps";
@@ -673,6 +674,8 @@ export function* setClientSettings(
   const next = { ...held, ...patch };
   draft.Local.ClientSettings = next;
   yield* storeClientSettingsEffect({ Settings: next });
+  if (patch.fontFamilyTerminal !== undefined || patch.fontSizeTerminal !== undefined)
+    yield* applyTerminalLook(draft);
   if (patch.notificationMode !== undefined || patch.inAppNotificationsEnabled !== undefined) {
     yield* applyNotificationMode(draft);
     yield* handOff(notifyChanges(draft.Replica.Shell));

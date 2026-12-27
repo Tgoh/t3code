@@ -6,7 +6,9 @@ import {
   globalIdleCompaction,
   IDLE_COMPACTION_MODES,
   idleCompactionPatch,
+  MAX_TERMINAL_FONT_SIZE,
   MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
+  MIN_TERMINAL_FONT_SIZE,
   readsIdleCompactionModes,
   type ServerSettings,
   type WorktreeCleanupRules,
@@ -465,6 +467,28 @@ const APPEARANCE: ISettingsSection[] = [
         Title: "Word wrap",
         Description: "Wrap long lines in code blocks, diffs, and file previews by default.",
         Control: switchControl,
+        Applied: true,
+      }),
+    ],
+  },
+  {
+    Title: "Typography",
+    Rows: [
+      clientRow("fontFamilyTerminal", {
+        Id: "fontFamilyTerminal",
+        Title: "Terminal font",
+        Description:
+          "Terminal output, independent from code blocks and diffs. Name a monospace font installed on this device.",
+        Control: { Kind: "text", Placeholder: "Default" },
+        Default: DEFAULT_CLIENT_SETTINGS.fontFamilyTerminal,
+        Applied: true,
+      }),
+      clientRow("fontSizeTerminal", {
+        Id: "fontSizeTerminal",
+        Title: "Terminal font size",
+        Description: `From ${MIN_TERMINAL_FONT_SIZE} to ${MAX_TERMINAL_FONT_SIZE} pixels.`,
+        Control: { Kind: "number", Min: MIN_TERMINAL_FONT_SIZE, Max: MAX_TERMINAL_FONT_SIZE },
+        Default: DEFAULT_CLIENT_SETTINGS.fontSizeTerminal,
         Applied: true,
       }),
     ],

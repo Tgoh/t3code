@@ -1,4 +1,7 @@
-import { FILESYSTEM_METADATA_PATH_MAX_LENGTH } from "@t3tools/contracts";
+import {
+  FILESYSTEM_METADATA_BATCH_LIMIT,
+  FILESYSTEM_METADATA_PATH_MAX_LENGTH,
+} from "@t3tools/contracts";
 import { parseFileUrlHref, splitFilePathPosition } from "@t3tools/shared/fileLinks";
 import { safeDecodeURIComponent } from "@t3tools/shared/markdownLinks";
 import { isAbsolutePath, isNetworkPath } from "@t3tools/shared/path";
@@ -8,25 +11,32 @@ import { extractTerminalLinks, type TerminalLinkKind } from "@t3tools/terminal-g
 // its first match and keeps the later ones as fallbacks: xterm draws every link it's handed, so
 // overlapping matches become one link here.
 
+export interface ITerminalLinkReading {
+  Text: string;
+  Start: number;
+  End: number;
+}
+
 export interface ITerminalLink {
   Kind: TerminalLinkKind;
   Start: number;
   End: number;
-  /** The readings, best first; a path opens the first that names a file. */
-  Texts: string[];
+  /** Best first; a path is the first that names a file. */
+  Readings: ITerminalLinkReading[];
 }
 
 export function terminalLinks(line: string): ITerminalLink[] {
   const groups: ITerminalLink[] = [];
   for (const match of extractTerminalLinks(line)) {
+    const reading = { Text: match.text, Start: match.start, End: match.end };
     const group = groups.find((held) => match.start < held.End && held.Start < match.end);
     if (group === undefined) {
-      groups.push({ Kind: match.kind, Start: match.start, End: match.end, Texts: [match.text] });
+      groups.push({ Kind: match.kind, Start: match.start, End: match.end, Readings: [reading] });
       continue;
     }
     group.Start = Math.min(group.Start, match.start);
     group.End = Math.max(group.End, match.end);
-    if (!group.Texts.includes(match.text)) group.Texts.push(match.text);
+    if (!group.Readings.some((held) => held.Text === match.text)) group.Readings.push(reading);
   }
   return groups.toSorted((a, b) => a.Start - b.Start);
 }
@@ -46,20 +56,31 @@ export function terminalMetadataPath(target: string): string | null {
 
 export type IFileKind = "file" | "directory" | "other" | null;
 
-/**
- * The target to open: the first reading the server found as a file or folder, or the best one
- * when it couldn't say. Null when it said none exist.
- */
-export function existingTarget(
-  targets: readonly string[],
-  kinds: ReadonlyMap<string, IFileKind> | null,
-): string | null {
-  if (kinds === null) return targets[0] ?? null;
-  return (
-    targets.find((target) => {
-      const path = terminalMetadataPath(target);
-      const kind = path === null ? null : kinds.get(path);
-      return kind === "file" || kind === "directory";
-    }) ?? null
+/** The path links on a line that name a file or folder, each as its first reading that does. */
+export async function existingPathLinks(
+  line: string,
+  resolve: (text: string) => string | null,
+  kindsOf: (paths: string[]) => Promise<readonly IFileKind[]>,
+): Promise<ITerminalLinkReading[]> {
+  const links = terminalLinks(line)
+    .filter((link) => link.Kind === "path")
+    .map((link) =>
+      link.Readings.flatMap((reading) => {
+        const target = resolve(reading.Text);
+        const path = target === null ? null : terminalMetadataPath(target);
+        return path === null ? [] : [{ reading, path }];
+      }),
+    );
+  const paths = [...new Set(links.flat().map(({ path }) => path))].slice(
+    0,
+    FILESYSTEM_METADATA_BATCH_LIMIT,
+  );
+  if (paths.length === 0) return [];
+  const kinds = await kindsOf(paths);
+  const existing = new Set(
+    paths.filter((_path, index) => kinds[index] === "file" || kinds[index] === "directory"),
+  );
+  return links.flatMap(
+    (readings) => readings.find(({ path }) => existing.has(path))?.reading ?? [],
   );
 }
