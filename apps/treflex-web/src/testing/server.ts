@@ -1,0 +1,432 @@
+import {
+  AuthAdministrativeClientScopes,
+  DEFAULT_SERVER_SETTINGS,
+  ServerSettings,
+} from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import {
+  type Action,
+  type ActionContext,
+  createTestRuntime,
+  type Entity,
+  type FailureEvent,
+  fireResource,
+  guids,
+  type ImplementationTag,
+  inFlight,
+  type Runtime,
+  type SelectorGenerator,
+  settled,
+  type Target,
+  type TestRuntimeOptions,
+} from "treflex";
+import { createSnapshot, restoreTestRuntime } from "treflex/snapshot";
+import { expect, onTestFinished } from "vite-plus/test";
+
+import type { IColorScheme } from "../colorScheme";
+import { type IEnvironment, openThread } from "../Environment";
+import type { IAddress } from "../Infrastructure/address";
+import type { IChangedFilesCard } from "../Infrastructure/changedFilesMemory";
+import type { IStoredAttachment, IStoredDraft } from "../Infrastructure/draftMemory";
+import type { IRememberedModels } from "../Infrastructure/modelMemory";
+import type { INotificationShow } from "../Infrastructure/notifications";
+import type { IPreferences } from "../Infrastructure/preferences";
+import type { ISideChatFork } from "../Infrastructure/sideChatForks";
+import type { IRememberedTerminal } from "../Infrastructure/terminalMemory";
+import type { IToastRequest } from "../Infrastructure/toasts";
+import type { IWireHistoryPage, IWireShellItem, IWireThreadItem } from "../Infrastructure/wire";
+import type { IOpenThread } from "../OpenThread";
+import type { IProjectFaviconTarget } from "../projectIcon";
+import { getDefaultRoot, type IRoot, load, repairRestore } from "../Root";
+import type { IThreadSession } from "../ThreadSession";
+import type { INotificationMode } from "../threadNotifications";
+import { REPLICA_WRITERS, tapReplicaWriters, THREAD_ID } from "./threadFixture";
+
+export const ENV = "env-1";
+
+export const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
+
+export const wireProvider = (
+  instanceId: string,
+  models: Array<Record<string, unknown>>,
+  extra: Record<string, unknown> = {},
+) => ({
+  instanceId,
+  driver: instanceId,
+  displayName: instanceId,
+  enabled: true,
+  installed: true,
+  status: "ready",
+  auth: { status: "authenticated" },
+  checkedAt: "2026-11-17T00:00:00.000Z",
+  slashCommands: [],
+  skills: [],
+  models,
+  ...extra,
+});
+
+export const replayProvider = (extra: Record<string, unknown> = {}) =>
+  wireProvider("devReplay", [{ slug: "showcase", name: "Showcase", isDefault: true }], extra);
+
+const WIRE_SETTINGS = {
+  ...Schema.encodeSync(ServerSettings)(DEFAULT_SERVER_SETTINGS),
+  providerInstances: { devReplay: { driver: "devReplay", enabled: true } },
+};
+
+export const configSnapshot = (
+  providers: unknown[],
+  settings: Record<string, unknown> = { ...WIRE_SETTINGS, favorites: [] },
+) => ({
+  version: 1,
+  type: "snapshot",
+  config: {
+    settings,
+    providers,
+    keybindings: [],
+    issues: [],
+    keybindingsConfigPath: "/home/keybindings.json",
+    availableEditors: [],
+  },
+});
+
+export const inFlightOf = <S extends Entity>(
+  runtime: Runtime<IRoot>,
+  reading: Action<S, any[], any> | readonly Action<S, any[], any>[],
+  owner: () => NoInfer<S>,
+) =>
+  runtime.select(function* (draft: S): SelectorGenerator<boolean> {
+    return yield* inFlight(reading, draft as unknown as Target<S>);
+  }, owner());
+
+export const storedPreferences: IPreferences = {
+  GroupByProject: true,
+  ClosedFolders: [],
+  ProjectOrder: [],
+  HiddenProjects: [],
+  ProjectScope: [],
+  SidebarCollapsed: false,
+  SidebarWidth: null,
+  DetailsOpen: true,
+  CompactionDismissed: [],
+  AppearanceMode: "system",
+  Usage: { Metric: "limits", Days: 30 },
+  VoiceDestination: "server",
+  RenderMarkdown: false,
+  DiffScope: "branch",
+};
+
+type IEffectModule =
+  | typeof import("../Infrastructure/address")
+  | typeof import("../Infrastructure/changedFilesMemory")
+  | typeof import("../Infrastructure/clientActivity")
+  | typeof import("../Infrastructure/commandEffects")
+  | typeof import("../Infrastructure/delay")
+  | typeof import("../Infrastructure/dictation")
+  | typeof import("../Infrastructure/draftMemory")
+  | typeof import("../Infrastructure/environmentInfo")
+  | typeof import("../Infrastructure/modelMemory")
+  | typeof import("../Infrastructure/notifications")
+  | typeof import("../Infrastructure/preferences")
+  | typeof import("../Infrastructure/settings")
+  | typeof import("../Infrastructure/sideChatForks")
+  | typeof import("../Infrastructure/sourceControlEffects")
+  | typeof import("../Infrastructure/terminalMemory")
+  | typeof import("../Infrastructure/toasts")
+  | typeof import("../Infrastructure/usageMemory");
+
+type IExportOf<M> = M extends unknown ? M[keyof M] : never;
+
+type IDeclaration = Extract<
+  IExportOf<IEffectModule>,
+  { readonly type: string; (...args: never[]): Generator }
+>;
+
+type IEffectOf<D> = D extends (...args: never[]) => Generator<infer E, unknown> ? E : never;
+
+/**
+ * Stand-ins for the app's effects, by effect type. A test answers with only the fields it reads,
+ * so an answer isn't held to the effect's own type. An effect a test defines itself is `Test/…`.
+ */
+export type IEffectStubs = {
+  [D in IDeclaration as D["type"]]?: (effect: IEffectOf<D>, action?: ActionContext) => unknown;
+} & { [own: `Test/${string}`]: () => unknown };
+
+export interface IStoredDrafts {
+  Drafts: Map<string, IStoredDraft>;
+  Files: Map<string, IStoredAttachment[]>;
+  ChangedFiles?: Map<string, Record<string, IChangedFilesCard>>;
+}
+
+export interface IConnectOptions {
+  /** The thread in the address as the app loads. */
+  address?: string | null;
+  /** Replace the default stand-ins, or add to them. */
+  commands?: IEffectStubs;
+  /** Answers a request for an earlier page of a thread's history. */
+  historyPage?: (cursor: string) => Promise<IWireHistoryPage>;
+  /** What an earlier client on this device kept; pass another server's `stored` to reload it. */
+  stored?: IStoredDrafts;
+  preferences?: IPreferences;
+  resources?: TestRuntimeOptions["resources"];
+  allowFailures?: TestRuntimeOptions["allowFailures"];
+}
+
+export type ITestServer = Awaited<ReturnType<typeof connect>>;
+
+/**
+ * The whole app loaded against stand-in effects, for a test to drive its streams by hand. The
+ * test fails if an action outside `REPLICA_WRITERS` writes the replica.
+ */
+export async function connect({
+  address: initialAddress = null,
+  commands = {},
+  historyPage,
+  stored = { Drafts: new Map(), Files: new Map() },
+  preferences = storedPreferences,
+  resources,
+  allowFailures,
+}: IConnectOptions = {}) {
+  const history = {
+    entries: [{ Thread: initialAddress, NewThreadIn: null, View: null }] as IAddress[],
+    index: 0,
+  };
+  const address = {
+    history,
+    get thread() {
+      return history.entries[history.index]!.Thread;
+    },
+    get newThreadIn() {
+      return history.entries[history.index]!.NewThreadIn;
+    },
+    get view() {
+      return history.entries[history.index]!.View;
+    },
+  };
+  const terminals = new Map<string, IRememberedTerminal>();
+  const toasts: IToastRequest[] = [];
+  const models: IRememberedModels = { Last: null, OptionsByModel: {} };
+  const device = {
+    Preferences: preferences,
+    Editor: null as string | null,
+    Now: 0,
+    Applied: [] as IColorScheme[],
+    Schemes: [] as IColorScheme[],
+    Favicons: [] as IProjectFaviconTarget[],
+    NotifyModes: [] as INotificationMode[],
+    InApp: [] as boolean[],
+    OnlyWhenNeeded: [] as boolean[],
+    Notified: [] as INotificationShow[],
+    Opened: [] as string[],
+    Visited: [] as string[],
+    KeybindingReports: [] as unknown[][],
+  };
+  const sideChatForks = new Map<string, ISideChatFork>();
+  const effects: IEffectStubs = {
+    environmentInfo: () => ({
+      Authenticated: true,
+      BootstrapMethods: ["one-time-token"],
+      EnvironmentId: ENV,
+      Label: "Test",
+      FileAttachmentLimit: null,
+      UploadRoute: null,
+      Hostname: "localhost",
+      Session: { authenticated: true, permissions: [...AuthAdministrativeClientScopes] },
+    }),
+    address: () => copy(history.entries[history.index]!),
+    writeAddress: (effect) => {
+      const next = copy(effect.Address);
+      if (JSON.stringify(next) === JSON.stringify(history.entries[history.index])) return;
+      if (!effect.Push) history.entries[history.index] = next;
+      else {
+        history.entries.splice(history.index + 1, Infinity, next);
+        history.index += 1;
+      }
+    },
+    storedClientSettings: () => null,
+    rememberedModels: () => models,
+    rememberModel: (effect) => {
+      models.Last = effect.Selection;
+    },
+    // Selecting a thread sends a visit.
+    threadCommand: () => {},
+    refreshVcsStatus: () => {},
+    reportActivity: () => "sent",
+    // Opening the Usage or Archive page reads it.
+    usageSummary: () => ({ buckets: [], sources: [], contractVersion: 6 }),
+    heldUsage: () => null,
+    holdUsage: () => {},
+    refreshProviders: () => {},
+    archivedShell: () => ({ projects: [], threads: [] }),
+    storedSideChatFork: (effect) => copy(sideChatForks.get(effect.ThreadId) ?? null),
+    storeSideChatFork: (effect) => {
+      if (effect.Fork !== null) sideChatForks.set(effect.ThreadId, copy(effect.Fork));
+      else if (sideChatForks.get(effect.ThreadId)?.CommandId === effect.CommandId)
+        sideChatForks.delete(effect.ThreadId);
+    },
+    ...commands,
+    storedDraft: (effect) => stored.Drafts.get(effect.ThreadId) ?? null,
+    storedNewThread: (effect) =>
+      [...stored.Drafts].find(([, held]) => held.NewThreadProjectId === effect.ProjectId)?.[0] ??
+      null,
+    storeDraft: (effect) => {
+      if (effect.Draft === null) stored.Drafts.delete(effect.ThreadId);
+      else stored.Drafts.set(effect.ThreadId, effect.Draft);
+    },
+    storedDraftFiles: (effect) => stored.Files.get(effect.ThreadId) ?? [],
+    storeDraftFiles: (effect) => {
+      if (effect.Files.length === 0) stored.Files.delete(effect.ThreadId);
+      else stored.Files.set(effect.ThreadId, effect.Files);
+    },
+    storedChangedFiles: (effect) => copy(stored.ChangedFiles?.get(effect.ThreadId) ?? {}),
+    storeChangedFiles: (effect) => {
+      stored.ChangedFiles ??= new Map();
+      stored.ChangedFiles.set(effect.ThreadId, copy(effect.Cards));
+    },
+    storedPreferences: () => copy(device.Preferences),
+    storePreferences: (effect) => {
+      device.Preferences = { ...device.Preferences, ...copy(effect.Patch) };
+    },
+    storedEditor: () => device.Editor,
+    storeEditor: (effect) => {
+      device.Editor = effect.Editor;
+    },
+    clockNow: () => device.Now,
+    toast: ({ $Type: _type, ...request }) => {
+      toasts.push(request);
+    },
+    rememberedTerminal: (effect) => terminals.get(effect.ThreadId) ?? null,
+    rememberTerminal: (effect) => {
+      if (effect.Terminal === null) terminals.delete(effect.ThreadId);
+      else terminals.set(effect.ThreadId, copy(effect.Terminal));
+    },
+  };
+  // One list for both runtimes, so a restored one's ids carry on from the first's.
+  const implementations = [
+    guids(),
+    ...Object.entries({
+      ...effects,
+      threadHistoryPage: (effect: { Cursor: string }) => historyPage!(effect.Cursor),
+    }).map(([type, fn]) => ({ type, fn }) as ImplementationTag),
+  ];
+  const options = (more?: TestRuntimeOptions["resources"]) => ({
+    allowFailures,
+    implementations,
+    resources: {
+      ...resources,
+      methods: {
+        "Terminal/Session": {
+          setScheme: (_ctx: unknown, scheme: IColorScheme) => void device.Schemes.push(scheme),
+        },
+        "Device/Appearance": {
+          apply: (_ctx: unknown, scheme: IColorScheme) => void device.Applied.push(scheme),
+        },
+        "Project/Favicons": {
+          request: (_ctx: unknown, target: IProjectFaviconTarget) =>
+            void device.Favicons.push(target),
+        },
+        "Notify/Device": {
+          setMode: (
+            _ctx: unknown,
+            mode: INotificationMode,
+            inApp: boolean,
+            onlyWhenNeeded: boolean,
+          ) => {
+            device.NotifyModes.push(mode);
+            device.InApp.push(inApp);
+            device.OnlyWhenNeeded.push(onlyWhenNeeded);
+          },
+          show: (_ctx: unknown, note: INotificationShow) => void device.Notified.push(note),
+          opened: (_ctx: unknown, threadId: string) => void device.Opened.push(threadId),
+          visited: (_ctx: unknown, threadIds: string[]) => void device.Visited.push(...threadIds),
+        },
+        "Keybindings/Warning": {
+          report: (_ctx: unknown, ...report: unknown[]) =>
+            void device.KeybindingReports.push(report),
+        },
+        ...resources?.methods,
+        ...more?.methods,
+      },
+    },
+  });
+  const runtime = createTestRuntime<IRoot>(getDefaultRoot("Root"), options());
+  const clock = runtime.provideExternal("Minute", { read: () => device.Now });
+  const strayWriters = new Set<string | null>();
+  tapReplicaWriters(runtime, (name) => {
+    if (!REPLICA_WRITERS.has(name)) strayWriters.add(name);
+  });
+  onTestFinished(() => expect([...strayWriters], "actions that wrote the replica").toEqual([]));
+  const failures: FailureEvent[] = [];
+  runtime.on("failure", (failure) => failures.push(failure));
+  await runtime.dispatch(load, runtime.state);
+  await settled();
+  const environment = () => runtime.state.Environments[0] as IEnvironment;
+  const sendConfig = (Item: Record<string, unknown>) =>
+    fireResource(runtime, environment(), "Server/Config", { Item: Item as never });
+  await sendConfig(configSnapshot([replayProvider()]));
+  expect(environment().Replica.Providers).toHaveLength(1);
+  if (initialAddress !== null) expect(address.thread).toBe(initialAddress);
+  else expect(runtime.resources().some((row) => row.key === "Shell/Stream")).toBe(true);
+  const session = (threadId = THREAD_ID) =>
+    environment().Local.ThreadSessions[threadId] as IThreadSession;
+  const thread = () => environment().Replica.OpenThreads[THREAD_ID] as IOpenThread;
+  const envId = () => environment().$Id;
+  const openId = () => thread().$Id;
+  const shellId = () => environment().Replica.Shell.$Id;
+  /** Moves through the history as the back (-1) and forward (1) buttons do. */
+  const go = async (delta: number) => {
+    history.index += delta;
+    await fireResource(runtime, environment(), "Device/History", {
+      Address: copy(history.entries[history.index]!),
+    });
+    await settled();
+  };
+  return {
+    runtime,
+    /** Restores a snapshot of this runtime as a reload would, with `more` as the reopened resources. */
+    restore: (more?: TestRuntimeOptions["resources"]) =>
+      restoreTestRuntime<IRoot>(createSnapshot(runtime), {
+        rootId: "Root",
+        options: {
+          ...options(more),
+          setup: (restored) => {
+            restored.provideExternal("Minute", { read: () => device.Now });
+            tapReplicaWriters(restored, (name) => {
+              if (!REPLICA_WRITERS.has(name)) strayWriters.add(name);
+            });
+          },
+        },
+        repair: repairRestore,
+      }),
+    takeFailures: () => failures.splice(0),
+    takeToasts: () => toasts.splice(0),
+    clock,
+    address,
+    go,
+    terminals,
+    models,
+    device,
+    stored,
+    environment,
+    session,
+    thread,
+    envId,
+    sessionId: (threadId = THREAD_ID) => session(threadId).$Id,
+    terminalId: (threadId = THREAD_ID) => session(threadId).Terminal.$Id,
+    terminalShellId: (terminalId = "term-1", threadId = THREAD_ID) =>
+      session(threadId).Terminal.Shells[terminalId]!.$Id,
+    openId,
+    shellId,
+    open: () => runtime.dispatch(openThread, envId(), THREAD_ID),
+    sendThread: (Item: IWireThreadItem) =>
+      fireResource(runtime, openId(), "Thread/Stream", { Item }),
+    sendShell: (Item: IWireShellItem) => fireResource(runtime, shellId(), "Shell/Stream", { Item }),
+    dropShell: () => fireResource(runtime, shellId(), "Shell/Stream", { Resubscribing: true }),
+    sendConfig,
+    disposed: (id: string) =>
+      new Promise<void>((resolve) => {
+        runtime.on("record", (record) => {
+          if (record.kind === "entity:dispose" && record.entityId === id) resolve();
+        });
+      }),
+  };
+}
