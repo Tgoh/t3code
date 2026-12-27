@@ -70,9 +70,7 @@ import Shell, {
   sidebarRowThreadId,
   subagentRequests,
 } from "./Shell";
-import { openThreadPullRequests } from "./LinkedPullRequests";
 import { PullRequestLines } from "./PullRequestLines";
-import { ThreadPullRequestBadge } from "./ThreadPullRequestBadge";
 import type { IInstanceBadge } from "./modelOptions";
 import type { ISweepAction } from "./rowSweep";
 import { modelDisplay } from "./ThreadSession";
@@ -132,7 +130,7 @@ const MARK = "[&_mark]:bg-transparent [&_mark]:font-bold [&_mark]:text-inherit";
 // On touch a tap leaves :hover and focus on the card it selected, so there the status stays and
 // the actions open by long-press; only keyboard focus swaps them.
 const CARD_SLOT =
-  "inline-flex h-5 flex-none items-center justify-end group-data-quiet/card:opacity-70 [@media(hover:hover)]:data-clear-actions:min-w-14 group-hover/card:invisible group-focus-visible/card:invisible group-has-[:focus-visible]/card:invisible [@media(hover:hover)]:group-focus-within/card:invisible";
+  "inline-flex h-5 flex-none items-center group-data-quiet/card:opacity-70 group-hover/card:invisible group-focus-visible/card:invisible group-has-[:focus-visible]/card:invisible [@media(hover:hover)]:group-focus-within/card:invisible";
 // Laid over the line's end, so showing them can't rewrap the title. The row's tint is see-through in
 // dark theme, so covering the title takes the sidebar's surface and grain under the tint.
 const CARD_LINE_END =
@@ -581,18 +579,6 @@ export function ThreadCard(props: {
       </Match>
     </Switch>
   );
-  const openPullRequestList = () => {
-    select();
-    dispatch(openThreadPullRequests, environment, props.thread.id);
-  };
-  /** The pull request badge shares its line with the actions, which would cover it. */
-  const badgeInLine = () =>
-    props.compact && visibleThreadPullRequests(props.thread.pullRequests ?? []).length > 0;
-  const pullRequests = () => (
-    <Show when={props.thread.pullRequests}>
-      {(links) => <ThreadPullRequestBadge links={links()} onOpenList={openPullRequestList} />}
-    </Show>
-  );
   const provider = () => (
     <Show when={props.showProvider}>
       <span class="flex h-5 flex-none items-center">
@@ -688,17 +674,13 @@ export function ThreadCard(props: {
             }
           >
             {title()}
-            {pullRequests()}
             {provider()}
           </Show>
           {/* Outside the slot, which hover and focus hide from the accessibility tree too. */}
           <span class="sr-only">
             {[statusText(), background() ? BACKGROUND_LABEL : ""].filter(Boolean).join(", ")}
           </span>
-          <span
-            class={swept() ? `${CARD_SLOT} invisible` : CARD_SLOT}
-            data-clear-actions={badgeInLine() && selected() ? "" : undefined}
-          >
+          <span class={swept() ? `${CARD_SLOT} invisible` : CARD_SLOT}>
             <Show
               when={status()}
               fallback={
@@ -772,7 +754,7 @@ export function ThreadCard(props: {
                   }}
                 >
                   <Check />
-                  <Show when={!badgeInLine()}>Settle</Show>
+                  Settle
                 </button>
               </Match>
             </Switch>
@@ -794,7 +776,6 @@ export function ThreadCard(props: {
         <Show when={!props.compact}>
           <span class={`${TITLE_LINE} mt-1 [&_.provider-icon]:opacity-60`}>
             {title()}
-            {pullRequests()}
             {provider()}
           </span>
         </Show>
