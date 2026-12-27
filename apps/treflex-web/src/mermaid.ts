@@ -1,5 +1,5 @@
 import DOMPurify from "dompurify";
-import type { MathResolver, MountOptions } from "pele/lazy";
+import type { DiagramType, MathResolver, MountOptions } from "pele/lazy";
 
 // Follows MermaidViewer.tsx in apps/web/src/components/files and MermaidDiagram.tsx in
 // apps/web/src/components/chat.
@@ -141,29 +141,58 @@ const sanitizeMathDiagram = (svg: string): Node =>
     RETURN_DOM_FRAGMENT: true,
   });
 
-/** Loads what draws `source`; each diagram type is its own chunk. Rejects when a chunk doesn't load. */
-export async function loadMermaid(source: string) {
-  const math = source.includes("$$") ? loadMath() : null;
-  const pele = await import("pele/lazy");
-  let type: ReturnType<typeof pele.detectType> = null;
+type Pele = typeof import("pele/lazy");
+
+export type MountMermaid = (
+  container: HTMLElement,
+  on: Pick<MountOptions, "onRender" | "onError">,
+) => { destroy: () => void };
+
+let pele: Pele | null = null;
+const loadedTypes = new Set<DiagramType>();
+let mathResolver: MathResolver | null | undefined;
+
+const usesMath = (source: string) => source.includes("$$");
+
+function diagramType(loaded: Pele, source: string): DiagramType | null {
   try {
-    type = pele.detectType(source);
+    return loaded.detectType(source);
   } catch {
     // Mounting it reports the same problem.
+    return null;
   }
-  if (type !== null) await pele.load(type);
-  const resolver = await math;
-  return (container: HTMLElement, on: Pick<MountOptions, "onRender" | "onError">) =>
-    pele.mount(container, source, {
+}
+
+/** Draws `source` when everything it needs has loaded, or null. */
+export function readyMermaid(source: string): MountMermaid | null {
+  const loaded = pele;
+  if (loaded === null) return null;
+  const type = diagramType(loaded, source);
+  if (type !== null && !loadedTypes.has(type)) return null;
+  const math = usesMath(source) ? mathResolver : null;
+  if (math === undefined) return null;
+  return (container, on) =>
+    loaded.mount(container, source, {
       links: false,
       images: false,
       zoom: false,
       autoDirection: false,
-      ...(resolver === null
-        ? { sanitize: sanitizeDiagram }
-        : { math: resolver, sanitize: sanitizeMathDiagram }),
+      ...(math === null ? { sanitize: sanitizeDiagram } : { math, sanitize: sanitizeMathDiagram }),
       ...on,
     });
+}
+
+/** Loads what draws `source`; each diagram type is its own chunk. Rejects when a chunk doesn't load. */
+export async function loadMermaid(source: string): Promise<void> {
+  const math = usesMath(source) ? loadMath() : null;
+  const loaded = await import("pele/lazy");
+  const type = diagramType(loaded, source);
+  if (type !== null) {
+    await loaded.load(type);
+    loadedTypes.add(type);
+  }
+  if (math !== null) mathResolver = await math;
+  pele = loaded;
 }
 
 const COLOR_VARIABLES = [
