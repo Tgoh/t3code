@@ -1271,18 +1271,19 @@ export const setDraft = action(function* setDraft(
 // Follows addReviewComment in apps/web/src/composerDraftStore.ts and insertContextReferencesAtCaret
 // in apps/web/src/components/chat/ChatComposer.tsx.
 /**
- * Adds a record to the draft, with its chip at the caret, or at the end when the message box is off
- * screen or can't take it. Moves no focus. The record needs a `contextId` of its own.
+ * Adds a record to the draft, with its chip at the caret, or at the end when `atEnd` or the message
+ * box is off screen or can't take it. Moves no focus. The record needs a `contextId` of its own.
  */
 export const addContextRecord = action(function* addContextRecord(
   draft: IThreadSession,
   record: IContextRecord,
+  atEnd = false,
 ): ActionGenerator {
   const caret = (yield* composerCaretEffect({ ThreadId: draft.ThreadId })) ?? {
     Text: draft.Draft,
     At: draft.Draft.length,
   };
-  const { Text, Cursor } = withRecord(caret.Text, caret.At, record);
+  const { Text, Cursor } = withRecord(caret.Text, atEnd ? caret.Text.length : caret.At, record);
   yield* setDraft(draft, Text, [record]);
   yield* publishToNearest(draft, "Draft/RecordAdded", { ThreadId: draft.ThreadId, Text, Cursor });
 });
