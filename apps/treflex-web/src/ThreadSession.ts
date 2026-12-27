@@ -29,6 +29,7 @@ import {
   answer,
   askKind,
   type AskOf,
+  attempt,
   closeResource,
   entity,
   generateGuid,
@@ -73,9 +74,9 @@ import {
   queueCommandEffect,
   rewindEffect,
   startTurnEffect,
+  sendThreadCommand,
   stopThreadEffect,
   taskFolderEffect,
-  threadCommandEffect,
   withCommandId,
 } from "./Infrastructure/commandEffects";
 import {
@@ -186,8 +187,8 @@ import { delay } from "./Infrastructure/delay";
 import type { IWireServerConfig } from "./Infrastructure/settings";
 import type { IShell } from "./Shell";
 import type { INotificationMode } from "./threadNotifications";
-import { isUnanswered, serverError, serverFailure } from "./Infrastructure/serverError";
-import { toast } from "./Infrastructure/toasts";
+import { isUnanswered, ServerError, serverFailure } from "./Infrastructure/serverError";
+import { toast, toastFailure } from "./Infrastructure/toasts";
 import {
   detachTerminal,
   type ITerminal,
@@ -972,26 +973,16 @@ function* saveModelSelection(draft: IThreadSession, selection: IWireModelSelecti
     Kind: "modelSelection" as const,
     Selection: dispatchSelection(provider, selection),
   };
-  const environmentId = draft.EnvironmentId;
-  const threadId = draft.ThreadId;
-  try {
-    yield* open(
-      withCommandId((commandId) =>
-        threadCommandEffect({
-          EnvironmentId: environmentId,
-          ThreadId: threadId,
-          CommandId: commandId,
-          Command: command,
-        }),
-      ),
-    );
-  } catch (error) {
+  const [failure] = yield* attempt(
+    open(sendThreadCommand(draft.EnvironmentId, draft.ThreadId, command)),
+    ServerError,
+  );
+  if (failure)
     yield* toast({
       Kind: "error",
       Title: "Could not apply model selection",
-      Description: `This model pick was not saved. ${serverError(error).message}`,
+      Description: `This model pick was not saved. ${failure.message}`,
     });
-  }
 }
 
 export const setModelSelection = action(
@@ -1160,14 +1151,10 @@ function* uploadAndStart(
     attachments.push(uploaded);
   }
   if (setRuntimeMode) {
-    yield* withCommandId((commandId) =>
-      threadCommandEffect({
-        EnvironmentId: turn.EnvironmentId,
-        ThreadId: turn.ThreadId,
-        CommandId: commandId,
-        Command: { Kind: "runtimeMode", Mode: turn.RuntimeMode },
-      }),
-    );
+    yield* sendThreadCommand(turn.EnvironmentId, turn.ThreadId, {
+      Kind: "runtimeMode",
+      Mode: turn.RuntimeMode,
+    });
   }
   if (ids.Compact !== null) {
     yield* startTurnEffect({
@@ -1293,12 +1280,12 @@ export const send = action(
     // Kept from the start, since a reload can lose the answer too.
     draft.UnansweredSend = ids;
     yield* storeDraft(draft);
-    try {
-      if (projectId !== null && model === null) throw serverFailure("No provider is available.");
-      const setsMode = projectId === null && threadMode !== null && threadMode !== runtimeMode;
-      yield* open(uploadAndStart(files, fileIds, turn, setsMode, ids));
-    } catch (error) {
-      const failure = serverError(error);
+    const setsMode = projectId === null && threadMode !== null && threadMode !== runtimeMode;
+    const [failure] =
+      projectId !== null && model === null
+        ? [serverFailure("No provider is available.")]
+        : yield* attempt(open(uploadAndStart(files, fileIds, turn, setsMode, ids)), ServerError);
+    if (failure) {
       if (!isUnanswered(failure)) {
         delete draft.UnansweredSend;
         yield* storeDraft(draft);
@@ -1322,8 +1309,8 @@ export const sendAppMessage = action(function* sendAppMessage(
 ): OpenGenerator<string | null> {
   if (draft.NewThreadProjectId !== null) return "Messages from apps need a started thread.";
   const runtimeMode = yield* select(effectiveRuntimeMode, draft);
-  try {
-    yield* open(
+  const [failure] = yield* attempt(
+    open(
       startTurnEffect({
         EnvironmentId: draft.EnvironmentId,
         ThreadId: draft.ThreadId,
@@ -1337,11 +1324,10 @@ export const sendAppMessage = action(function* sendAppMessage(
         DispatchMode: "queue",
         NewThread: null,
       }),
-    );
-  } catch (error) {
-    return serverError(error).message;
-  }
-  return null;
+    ),
+    ServerError,
+  );
+  return failure?.message ?? null;
 });
 
 /** How long Stop stays disabled waiting for its run to end, as stock's `STOP_PENDING_MAX_MS`. */
@@ -1394,8 +1380,8 @@ export const stopRun = action(
       yield* stopTimer(Timeout, draft);
       yield* startTimer(Timeout, draft, { everyMs: STOP_PENDING_MAX_MS });
     }
-    try {
-      yield* open(
+    const [failure] = yield* attempt(
+      open(
         withCommandId((commandId) =>
           stopThreadEffect({
             EnvironmentId: environmentId,
@@ -1403,9 +1389,11 @@ export const stopRun = action(
             CommandId: commandId,
           }),
         ),
-      );
-    } catch (error) {
-      draft.StopError = serverError(error).message;
+      ),
+      ServerError,
+    );
+    if (failure) {
+      draft.StopError = failure.message;
       delete draft.StopRunId;
       yield* stopTimer(Timeout, draft);
     }
@@ -1490,6 +1478,20 @@ function* endQueuedEdits(draft: IThreadSession): ActionGenerator {
 }
 
 function* pressQueue(draft: IThreadSession, press: IQueuePress): OpenGenerator {
+  const [failure] = yield* attempt(sendQueuePress(draft, press), ServerError);
+  // Follows QueuedRunsControl.tsx for a send and useQueuedRunEdit.ts for an edit.
+  if (failure)
+    yield* toastFailure(
+      press.Kind === "sendNow"
+        ? "Could not send queued message"
+        : press.Kind === "edit"
+          ? "Could not save the edited queued message."
+          : "Could not change the queue",
+      failure,
+    );
+}
+
+function* sendQueuePress(draft: IThreadSession, press: IQueuePress): OpenGenerator {
   let operation: IQueueOperation | null;
   if (press.Kind === "edit") {
     const text = trimMessageText(press.Text);
@@ -1500,6 +1502,7 @@ function* pressQueue(draft: IThreadSession, press: IQueuePress): OpenGenerator {
     operation = { Kind: "start", RunId: press.RunId };
   } else
     operation = yield* select((held: IThreadSession) => steerOperation(held, press.RunId), draft);
+  if (operation === null) return;
   const environmentId = draft.EnvironmentId;
   const threadId = draft.ThreadId;
   const run = (operation: IQueueOperation) =>
@@ -1513,39 +1516,24 @@ function* pressQueue(draft: IThreadSession, press: IQueuePress): OpenGenerator {
         }),
       ),
     );
-  try {
-    if (operation === null) return;
-    yield* run(operation);
-    const edit = press.Kind === "edit" ? draft.QueuedEdits[press.RunId] : undefined;
-    if (press.Kind === "edit" && edit !== undefined) {
-      if (edit.Text === press.Text) delete draft.QueuedEdits[press.RunId];
-      else edit.Original = press.Text;
-      yield* storeDraft(draft);
-    }
-    // Only the opposite of the follow-up default asks to steer, as it does for a new follow-up.
-    if (press.Kind !== "edit" || !press.Alternate) return;
-    const followUp = yield* select(followUpBehavior, draft);
-    const mode = resolveComposerDispatchMode({
-      running: true,
-      alternateModifier: true,
-      activeTurnDefault: followUp,
-    });
-    if (mode !== "steer") return;
-    const steer = yield* select((held: IThreadSession) => steerOperation(held, press.RunId), draft);
-    if (steer !== null) yield* run(steer);
-  } catch (error) {
-    // Follows QueuedRunsControl.tsx for a send and useQueuedRunEdit.ts for an edit.
-    yield* toast({
-      Kind: "error",
-      Title:
-        press.Kind === "sendNow"
-          ? "Could not send queued message"
-          : press.Kind === "edit"
-            ? "Could not save the edited queued message."
-            : "Could not change the queue",
-      Description: serverError(error).message,
-    });
+  yield* run(operation);
+  const edit = press.Kind === "edit" ? draft.QueuedEdits[press.RunId] : undefined;
+  if (press.Kind === "edit" && edit !== undefined) {
+    if (edit.Text === press.Text) delete draft.QueuedEdits[press.RunId];
+    else edit.Original = press.Text;
+    yield* storeDraft(draft);
   }
+  // Only the opposite of the follow-up default asks to steer, as it does for a new follow-up.
+  if (press.Kind !== "edit" || !press.Alternate) return;
+  const followUp = yield* select(followUpBehavior, draft);
+  const mode = resolveComposerDispatchMode({
+    running: true,
+    alternateModifier: true,
+    activeTurnDefault: followUp,
+  });
+  if (mode !== "steer") return;
+  const steer = yield* select((held: IThreadSession) => steerOperation(held, press.RunId), draft);
+  if (steer !== null) yield* run(steer);
 }
 
 const REWIND_TIMEOUT_MS = 120_000;
@@ -1670,11 +1658,10 @@ function* sendRewind(
   const recalled = attachments.length === 0 ? [] : yield* files.recall(attachments);
   if (recalled === undefined)
     throw serverFailure("The composer closed before its files came back.");
-  try {
-    yield* rewindEffect(request);
-  } catch (error) {
+  const [problem] = yield* attempt(rewindEffect(request));
+  if (problem) {
     for (const file of recalled) yield* files.remove(file.Id);
-    throw error;
+    throw problem;
   }
   return recalled;
 }
@@ -1730,13 +1717,13 @@ export const editFromHere = action(
     );
     let projectIsWorktree: boolean | null | undefined;
     if (taskFolderPath !== null) {
-      try {
-        projectIsWorktree = yield* open(
+      const [failure, isWorktree] = yield* attempt(
+        open(
           taskFolderEffect({ EnvironmentId: draft.EnvironmentId, WorktreePath: taskFolderPath }),
-        );
-      } catch (error) {
-        serverError(error);
-      }
+        ),
+        ServerError,
+      );
+      if (!failure) projectIsWorktree = isWorktree;
     }
     const choice = yield* ConfirmRewind.ask(draft, {
       TurnCount: turnCount,
@@ -1770,11 +1757,12 @@ export const editFromHere = action(
       RestoreFiles: choice === "restoreFiles",
       Checkpoint: plan.Checkpoint,
     };
-    let recalled: IPickedFile[];
-    try {
-      recalled = yield* open(sendRewind(files, plan.Attachments, request));
-    } catch (error) {
-      draft.RewindError = serverError(error).message;
+    const [refused, recalled] = yield* attempt(
+      open(sendRewind(files, plan.Attachments, request)),
+      ServerError,
+    );
+    if (refused) {
+      draft.RewindError = refused.message;
       return false;
     }
     const outcome = yield* open(awaitLanding(draft, plan.Watch));
@@ -1863,8 +1851,8 @@ export const forkFromRun = action(
     const shownBefore = yield* select(shownPlace, draft);
     const targetThreadId = yield* generateGuid();
     const environmentId = draft.EnvironmentId;
-    try {
-      yield* open(
+    const [failure] = yield* attempt(
+      open(
         withCommandId((commandId) =>
           forkThreadEffect({
             EnvironmentId: environmentId,
@@ -1875,9 +1863,11 @@ export const forkFromRun = action(
             Title: `${title} fork`,
           }),
         ),
-      );
-    } catch (error) {
-      draft.ForkError = serverError(error).message;
+      ),
+      ServerError,
+    );
+    if (failure) {
+      draft.ForkError = failure.message;
       return;
     }
     if ((yield* select(shownPlace, draft)) !== shownBefore) return;
@@ -1900,8 +1890,8 @@ export const mergeBack = action(
     const shownBefore = yield* select(shownPlace, draft);
     const environmentId = draft.EnvironmentId;
     const sourceThreadId = draft.ThreadId;
-    try {
-      yield* open(
+    const [failure] = yield* attempt(
+      open(
         withCommandId((commandId) =>
           mergeBackEffect({
             EnvironmentId: environmentId,
@@ -1911,13 +1901,11 @@ export const mergeBack = action(
             RunId: runId,
           }),
         ),
-      );
-    } catch (error) {
-      yield* toast({
-        Kind: "error",
-        Title: "Could not merge back",
-        Description: serverError(error).message,
-      });
+      ),
+      ServerError,
+    );
+    if (failure) {
+      yield* toastFailure("Could not merge back", failure);
       return;
     }
     if ((yield* select(shownPlace, draft)) !== shownBefore) return;
@@ -2769,10 +2757,9 @@ export const runScript = action(function* runScript(
     ProjectRoot: held.ProjectRoot,
     Command: script.command,
   };
-  try {
-    yield* open(runScriptEffect(request));
-  } catch (error) {
-    draft.ScriptError = serverError(error).message;
+  const [failure] = yield* attempt(open(runScriptEffect(request)), ServerError);
+  if (failure) {
+    draft.ScriptError = failure.message;
     return;
   }
   yield* handOff(openTerminal(draft.Terminal));
@@ -2784,8 +2771,8 @@ export const saveScripts = action(
     const held = yield* select(checkout, draft);
     if (held === null) return;
     delete draft.ScriptError;
-    try {
-      yield* open(
+    const [failure] = yield* attempt(
+      open(
         withCommandId((commandId) =>
           projectCommandEffect({
             EnvironmentId: held.EnvironmentId,
@@ -2794,10 +2781,10 @@ export const saveScripts = action(
             Command: { Kind: "scripts", Scripts: scripts },
           }),
         ),
-      );
-    } catch (error) {
-      draft.ScriptError = serverError(error).message;
-    }
+      ),
+      ServerError,
+    );
+    if (failure) draft.ScriptError = failure.message;
   },
   { whileRunning: "ignore" },
 );
