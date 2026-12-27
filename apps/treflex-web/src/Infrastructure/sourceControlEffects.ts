@@ -5,6 +5,7 @@ import type {
 } from "@t3tools/contracts";
 import { defineEffect, type Effect } from "treflex";
 
+import type { IGitRepository } from "../OpenThread";
 import type { IPublishProvider } from "../publishProviders";
 
 interface IInCheckout extends Effect {
@@ -168,8 +169,64 @@ export const pullEffect = defineEffect<
   { Pulled: boolean; RefName: string; Upstream: string | null }
 >("pull");
 
-/** The branch's changes against its base, or what isn't committed yet. */
-export type IDiffSource = "branch-range" | "working-tree";
+/** The repositories a thread works among, whether it changed them or not. */
+export interface IReachedRepositories {
+  Repositories: IGitRepository[];
+  /** Whether the thread's own folder has a Git history. */
+  FolderIsRepository: boolean;
+}
+
+interface IReachedRepositoriesEffect extends IInCheckout {
+  $Type: "reachedRepositories";
+  ProjectId: string;
+  /** Null for a thread in the project's own folder. */
+  WorktreePath: string | null;
+}
+
+export const reachedRepositoriesEffect = defineEffect<
+  IReachedRepositoriesEffect,
+  IReachedRepositories
+>("reachedRepositories");
+
+export interface IBranchCommit {
+  Sha: string;
+  Subject: string;
+  CommittedAt: string;
+}
+
+export interface IBranchCommits {
+  Commits: IBranchCommit[];
+  Truncated: boolean;
+}
+
+interface IBranchCommitsEffect extends IInCheckout {
+  $Type: "branchCommits";
+  /** Null compares with the branch the server picks. */
+  BaseRef: string | null;
+}
+
+export const branchCommitsEffect = defineEffect<IBranchCommitsEffect, IBranchCommits>(
+  "branchCommits",
+);
+
+/** A branch to compare with, which can exist here, on a remote, or both. */
+export interface IBaseRef {
+  Label: string;
+  Local: string | null;
+  Remote: string | null;
+}
+
+interface IBaseRefsEffect extends IInCheckout {
+  $Type: "baseRefs";
+  /** The local branch being compared, which isn't listed; its remote copy is. */
+  Head: string;
+  Query: string;
+}
+
+export const baseRefsEffect = defineEffect<IBaseRefsEffect, IBaseRef[]>("baseRefs");
+
+/** The branch's changes against its base, what isn't committed yet, or one commit. */
+export type IDiffSource = "branch-range" | "working-tree" | "commit";
 
 /** A changed file, which a comparison lists without its patch. */
 export interface IDiffFile {
@@ -195,11 +252,16 @@ export interface IBranchDiff {
   /** Untracked files are still to come, from a read with `CompletionToken`. */
   Incomplete?: true;
   CompletionToken?: string;
+  CommitSubject?: string;
 }
 
 interface IBranchDiffEffect extends IInCheckout {
   $Type: "branchDiff";
   Source: IDiffSource;
+  /** The commit a "commit" source shows. */
+  CommitSha?: string;
+  /** The branch to compare with, in place of the one the server picks. */
+  BaseRef?: string;
   IgnoreWhitespace: boolean;
   /** Answers with the tracked files, before it looks for untracked ones. */
   TrackedOnly?: true;
@@ -218,6 +280,7 @@ export interface IReadPatch {
 interface IFilePatchesEffect extends IInCheckout {
   $Type: "filePatches";
   Source: IDiffSource;
+  CommitSha?: string;
   IgnoreWhitespace: boolean;
   BaseRef: string | null;
   MergeBase: string | null;

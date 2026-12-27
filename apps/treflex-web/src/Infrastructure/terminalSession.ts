@@ -4,6 +4,7 @@ import {
 } from "@t3tools/client-runtime/connection";
 import { request, subscribeDynamicWithSession } from "@t3tools/client-runtime/rpc";
 import {
+  DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
   type TerminalAttachStreamEvent,
   type TerminalSessionStatus,
@@ -15,15 +16,25 @@ import { TERMINAL_PALETTES } from "@t3tools/shared/terminalOutput";
 import {
   collectWrappedTerminalLinkLine,
   isTerminalLinkActivation,
+  isTerminalUrl,
   type TerminalLinkKind,
+  type WrappedTerminalLinkLine,
 } from "@t3tools/terminal-ghostty/links";
+import type { ILink } from "@xterm/xterm";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import type { ResourceImplementation } from "treflex";
 
 import type { IColorScheme } from "../colorScheme";
 import { errorText } from "../errorText";
-import { terminalLinks } from "../terminalLinks";
+import { fontStack, type ITerminalFont } from "../terminalFont";
+import { terminalKeyData } from "../terminalKeys";
+import {
+  existingPathLinks,
+  type ITerminalLinkReading,
+  terminalLinks,
+  terminalMetadataPath,
+} from "../terminalLinks";
 import { connectionRuntime } from "./connection";
 import { failureText, followLive } from "./followItems";
 
@@ -33,8 +44,10 @@ export interface ITerminalMount {
   focus: boolean;
   /** Keys the app's shortcuts take from the emulator, such as split and close. */
   passKey: (event: KeyboardEvent) => boolean;
-  /** `texts` are one link's readings, best first. */
-  openLink: (kind: TerminalLinkKind, texts: string[]) => void;
+  windowsHost: () => boolean;
+  /** The host path or `file://` URL a path in the output names, or null while this session can't open one. */
+  resolvePath: (text: string) => string | null;
+  openLink: (kind: TerminalLinkKind, text: string) => void;
   openFind: () => void;
   findResults: (index: number, count: number) => void;
 }
@@ -61,7 +74,7 @@ declare module "treflex" {
         Adopted: boolean;
       };
       message: { Status: ITerminalStatus; Error: string | null };
-      methods: { setScheme(scheme: IColorScheme): void; focus(): void };
+      methods: { setLook(scheme: IColorScheme, font: ITerminalFont): void; focus(): void };
       value: ITerminalView;
     };
   }
@@ -158,14 +171,16 @@ export function terminalTheme(scheme: IColorScheme) {
 }
 
 export const terminalSession: ResourceImplementation<"terminalSession"> = async (params, r) => {
-  // Methods register only before the first await, so a scheme that arrives while xterm loads waits here.
+  // Methods register only before the first await, so a look that arrives while xterm loads waits here.
   let scheme: IColorScheme = "light";
-  let applyScheme = () => {};
+  let font: ITerminalFont = { Family: "", Size: DEFAULT_CLIENT_SETTINGS.fontSizeTerminal };
+  let applyLook = () => {};
   let focus = () => {};
   r.methods({
-    setScheme: (_ctx, next) => {
-      scheme = next;
-      applyScheme();
+    setLook: (_ctx, nextScheme, nextFont) => {
+      scheme = nextScheme;
+      font = nextFont;
+      applyLook();
     },
     focus: () => focus(),
   });
@@ -175,13 +190,18 @@ export const terminalSession: ResourceImplementation<"terminalSession"> = async 
     import("@xterm/addon-search"),
     import("@xterm/xterm/css/xterm.css"),
   ]);
+  const fontFamily = () =>
+    fontStack(
+      font.Family,
+      getComputedStyle(document.documentElement).getPropertyValue("--font-mono"),
+    );
   const terminal = new Terminal({
     // The search addon's match highlights are decorations, which xterm still calls proposed.
     allowProposedApi: true,
     cursorBlink: false,
     disableStdin: true,
-    fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--font-mono"),
-    fontSize: 12,
+    fontFamily: fontFamily(),
+    fontSize: font.Size,
     scrollback: 10_000,
     theme: terminalTheme(scheme),
   });
@@ -193,33 +213,6 @@ export const terminalSession: ResourceImplementation<"terminalSession"> = async 
   search.onDidChangeResults(({ resultIndex, resultCount }) =>
     mountOptions?.findResults(resultIndex, resultCount),
   );
-  terminal.registerLinkProvider({
-    provideLinks(lineNumber, callback) {
-      const line = collectWrappedTerminalLinkLine(lineNumber, (index) =>
-        terminal.buffer.active.getLine(index),
-      );
-      if (line === null) return callback(undefined);
-      const at = (offset: number) => {
-        const segment =
-          line.segments.find((held) => offset < held.endIndex) ?? line.segments.at(-1)!;
-        return { x: offset - segment.startIndex + 1, y: segment.bufferLineNumber };
-      };
-      const links = terminalLinks(line.text)
-        .map((link) => ({
-          range: { start: at(link.Start), end: at(Math.max(link.Start, link.End - 1)) },
-          text: link.Texts[0]!,
-          decorations: { pointerCursor: true, underline: true },
-          activate: (event: MouseEvent) => {
-            if (isTerminalLinkActivation(event)) mountOptions?.openLink(link.Kind, link.Texts);
-          },
-        }))
-        .filter((link) => link.range.start.y <= lineNumber && link.range.end.y >= lineNumber);
-      callback(links.length === 0 ? undefined : links);
-    },
-  });
-  applyScheme = () => {
-    terminal.options.theme = terminalTheme(scheme);
-  };
   focus = () => terminal.focus();
 
   const ids = { threadId: params.ThreadId, terminalId: params.TerminalId };
@@ -241,6 +234,79 @@ export const terminalSession: ResourceImplementation<"terminalSession"> = async 
         Effect.flatMap((registry) => registry.run(environmentId, effect)),
       ),
     );
+
+  const lineAt = (lineNumber: number) =>
+    collectWrappedTerminalLinkLine(lineNumber, (index) => terminal.buffer.active.getLine(index));
+  const drawnLinks = (
+    kind: TerminalLinkKind,
+    line: WrappedTerminalLinkLine,
+    lineNumber: number,
+    readings: ITerminalLinkReading[],
+  ): ILink[] | undefined => {
+    const at = (offset: number) => {
+      const segment = line.segments.find((held) => offset < held.endIndex) ?? line.segments.at(-1)!;
+      return { x: offset - segment.startIndex + 1, y: segment.bufferLineNumber };
+    };
+    const links = readings
+      .map((reading) => ({
+        range: { start: at(reading.Start), end: at(Math.max(reading.Start, reading.End - 1)) },
+        text: reading.Text,
+        decorations: { pointerCursor: true, underline: true },
+        activate: (event: MouseEvent) => {
+          if (isTerminalLinkActivation(event)) mountOptions?.openLink(kind, reading.Text);
+        },
+      }))
+      .filter((link) => link.range.start.y <= lineNumber && link.range.end.y >= lineNumber);
+    return links.length === 0 ? undefined : links;
+  };
+  terminal.registerLinkProvider({
+    provideLinks(lineNumber, callback) {
+      const line = lineAt(lineNumber);
+      if (line === null) return callback(undefined);
+      const urls = terminalLinks(line.text)
+        .filter((link) => link.Kind === "url")
+        .map((link) => link.Readings[0]!);
+      callback(drawnLinks("url", line, lineNumber, urls));
+    },
+  });
+  const kindsOf = async (paths: string[]) => {
+    const found = await rpc(request(WS_METHODS.filesystemGetMetadata, { paths }));
+    return found.entries.map((entry) => entry?.kind ?? null);
+  };
+  // For links a program marks itself (OSC 8). xterm's own handler asks in a browser dialog.
+  terminal.options.linkHandler = {
+    allowNonHttpProtocols: true,
+    activate: (event, text) => {
+      if (!isTerminalLinkActivation(event)) return;
+      if (isTerminalUrl(text)) {
+        mountOptions?.openLink("url", text);
+        return;
+      }
+      const path = terminalMetadataPath(mountOptions?.resolvePath(text) ?? "");
+      if (path === null) return;
+      kindsOf([path])
+        .catch(() => [])
+        .then(([kind]) => {
+          if (kind === "file" || kind === "directory") mountOptions?.openLink("path", text);
+        });
+    },
+  };
+  let pathsAsked = 0;
+  terminal.registerLinkProvider({
+    provideLinks(lineNumber, callback) {
+      pathsAsked += 1;
+      const asked = pathsAsked;
+      const line = lineAt(lineNumber);
+      if (line === null) return callback(undefined);
+      existingPathLinks(line.text, (text) => mountOptions?.resolvePath(text) ?? null, kindsOf)
+        .catch(() => [])
+        .then((readings) => {
+          // xterm files a late answer under whichever line the pointer is on by then.
+          if (asked === pathsAsked) callback(drawnLinks("path", line, lineNumber, readings));
+        });
+    },
+  });
+
   const sendNext = (): Promise<unknown> => {
     if (resize !== null) {
       const size = resize;
@@ -324,13 +390,19 @@ export const terminalSession: ResourceImplementation<"terminalSession"> = async 
     draw();
     report();
   };
+  applyLook = () => {
+    terminal.options.theme = terminalTheme(scheme);
+    terminal.options.fontFamily = fontFamily();
+    terminal.options.fontSize = font.Size;
+    measure();
+  };
   const share = (grid: { cols?: number | undefined; rows?: number | undefined }) => {
     if (grid.cols === undefined || grid.rows === undefined) return;
     shared = { cols: grid.cols, rows: grid.rows };
     draw();
   };
   terminal.attachCustomKeyEventHandler((event) => {
-    if (event.type !== "keydown" || !(event.ctrlKey || event.metaKey)) return true;
+    if (event.type !== "keydown" || !(event.ctrlKey || event.metaKey || event.altKey)) return true;
     const key = event.key.toLowerCase();
     // Windows Terminal's find is Ctrl+Shift+F, which leaves the shell its Ctrl+F.
     const mac = isMacPlatform(navigator.platform);
@@ -340,7 +412,17 @@ export const terminalSession: ResourceImplementation<"terminalSession"> = async 
       return false;
     }
     if (mountOptions?.passKey(event) === true) return false;
-    if (event.shiftKey) return true;
+    const data = terminalKeyData(event, {
+      Platform: navigator.platform,
+      WindowsHost: mountOptions?.windowsHost() === true,
+      AlternateScreen: terminal.buffer.active.type === "alternate",
+    });
+    if (data !== null) {
+      event.preventDefault();
+      terminal.input(data);
+      return false;
+    }
+    if (event.shiftKey || event.altKey) return true;
     // False hands the key to the browser, whose copy and paste events the emulator listens for.
     // Otherwise Ctrl+V sends ^V and Ctrl+C can't copy a selection.
     return !(key === "v" || (key === "c" && terminal.hasSelection()));

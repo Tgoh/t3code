@@ -30,18 +30,23 @@ import {
   type IDiffSource,
 } from "./Infrastructure/sourceControlEffects";
 
-/** Stock's diff scopes: a turn, the branch's changes ("Changes"), or what isn't committed. */
-export type IDiffScope = "turn" | "branch" | "unstaged";
+type IGitScope = "branch" | "unstaged" | "commit";
+
+/** Stock's diff scopes: a turn, the branch's changes ("Changes"), what isn't committed, or a commit. */
+export type IDiffScope = "turn" | IGitScope;
 
 /** Stock's `DiffPanelDefaultScope`: the scope picked last, which the diff opens on. */
 export type IDiffDefaultScope = "branch" | "unstaged" | "latest-turn";
+
+const movesWithGit = (scope: IDiffScope): scope is "branch" | "unstaged" =>
+  scope === "branch" || scope === "unstaged";
 
 export const Status = action(function* Status(
   draft: IDiffPanel,
   message: ResourceDeliveryOf<"Diff/Status">,
 ) {
   const held = draft.Status;
-  if (isEnded(message) || held === undefined || draft.Scope === "turn") return;
+  if (isEnded(message) || held === undefined || !movesWithGit(draft.Scope)) return;
   if (message.BranchChanges === null) return;
   const revision = draft.Scope === "unstaged" ? message.WorkingTree : message.BranchChanges;
   const last = held.Revision;
@@ -62,7 +67,7 @@ export const Return = action(function* Return(
   message: ResourceDeliveryOf<"Diff/Return">,
 ) {
   const held = draft.Status;
-  if (isEnded(message) || held === undefined || draft.Scope === "turn") return;
+  if (isEnded(message) || held === undefined || !movesWithGit(draft.Scope)) return;
   const now = yield* clockNowEffect();
   if (now - draft.ReadAt < RETURN_FLOOR_MS || (yield* inFlight(loadDiff, draft))) return;
   const { EnvironmentId, Cwd } = held;
@@ -83,6 +88,10 @@ export interface IDiffPanel extends Entity<IDiffPanel> {
   Repository: string | null;
   /** The tracked repository the branch and working tree scopes read; null is the thread's folder. */
   GitRepository: string | null;
+  /** The commit the commit scope shows; its subject arrives with the diff. */
+  Commit?: { Sha: string; Subject: string | null };
+  /** The branch picked to compare with, kept across scopes; absent leaves it to the server. */
+  ComparesWith?: string;
   IgnoreWhitespace: boolean;
   /** Files collapsed or expanded by hand, by file key; the rest follow the setting. */
   Collapsed: Record<string, boolean>;
@@ -102,7 +111,7 @@ export interface IDiffPanel extends Entity<IDiffPanel> {
   Error?: string;
   /** The repository the branch or working tree scope reads, and the status revision it was read at. */
   Status?: { EnvironmentId: string; Cwd: string; Revision: string | null };
-  /** When a Git scope was last read. */
+  /** When a Git scope's list was last read; 0 from the start of a read until it lands. */
   ReadAt: number;
   /** Its next showing reads it. */
   Stale: boolean;
@@ -112,8 +121,10 @@ export interface IDiffPanel extends Entity<IDiffPanel> {
 export interface IFilePatch {
   Diff: string | null;
   Truncated: boolean;
-  /** The file content it was read from, or null to read it again after the next comparison. */
+  /** The file content `Diff` was read from, or null when that isn't known. */
   Fingerprint: string | null;
+  /** The next comparison reads it again even if its file is the same. */
+  Again?: true;
   State: "reading" | "read" | "failed";
   /** Tells its latest read from one started before the scope or its whitespace changed. */
   ReadId: string;
@@ -132,6 +143,8 @@ declare module "treflex" {
 const FIRST_FILES = 4;
 // Follows LIVE_REFRESH_MIN_INTERVAL_MS in apps/web/src/hooks/useLiveRefresh.ts.
 const RETURN_FLOOR_MS = 10_000;
+// Follows `diffPreview`'s staleTimeMs in packages/client-runtime/src/state/review.ts.
+const STALE_MS = 5_000;
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 export const comparePaths = (a: string, b: string): number => collator.compare(a, b);
@@ -189,7 +202,7 @@ function* readPatches(draft: IDiffPanel, files: readonly IDiffFile[]): ActionGen
       draft.Patches[file.Path] = {
         Diff: held?.Diff ?? null,
         Truncated: held?.Truncated ?? false,
-        Fingerprint: null,
+        Fingerprint: held?.Fingerprint ?? null,
         State: "reading",
         ReadId: readId,
         Overtaken: false,
@@ -224,8 +237,11 @@ const readPatchGroup = action(function* readPatchGroup(
         EnvironmentId: status.EnvironmentId,
         Cwd: status.Cwd,
         Source: sourceOf(scope),
+        ...(scope === "commit" && draft.Commit !== undefined
+          ? { CommitSha: draft.Commit.Sha }
+          : {}),
         IgnoreWhitespace: draft.IgnoreWhitespace,
-        BaseRef: draft.BaseRef ?? null,
+        BaseRef: scope === "commit" ? null : (draft.BaseRef ?? null),
         MergeBase: draft.MergeBase ?? null,
         Files: files,
       }),
@@ -239,8 +255,11 @@ const readPatchGroup = action(function* readPatchGroup(
     const held = draft.Patches[path];
     if (held?.ReadId !== readId) continue;
     const read = found.get(path);
-    if (read === undefined) held.State = "failed";
-    else {
+    delete held.Again;
+    if (read === undefined) {
+      held.State = "failed";
+      held.Fingerprint = null;
+    } else {
       held.State = "read";
       held.Diff = read.Diff;
       held.Truncated = read.Truncated;
@@ -253,10 +272,14 @@ const readPatchGroup = action(function* readPatchGroup(
 });
 
 const matches = (patch: IFilePatch, file: IDiffFile) =>
-  patch.Fingerprint !== null && patch.Fingerprint === file.Fingerprint;
+  !patch.Again && patch.Fingerprint !== null && patch.Fingerprint === file.Fingerprint;
 
-const sourceOf = (scope: "branch" | "unstaged"): IDiffSource =>
-  scope === "branch" ? "branch-range" : "working-tree";
+const SOURCES: Record<IGitScope, IDiffSource> = {
+  branch: "branch-range",
+  unstaged: "working-tree",
+  commit: "commit",
+};
+const sourceOf = (scope: IGitScope): IDiffSource => SOURCES[scope];
 
 /**
  * Follows `repositoryFileTarget` in stock's DiffPanel.tsx: a Git scope of a tracked repository
@@ -286,7 +309,7 @@ export function repositoryFileTarget(
 
 export type IDiffRequest =
   | { Scope: "turn"; EnvironmentId: string; ThreadId: string; ToTurnCount: number }
-  | { Scope: "branch" | "unstaged"; EnvironmentId: string; Cwd: string };
+  | { Scope: IGitScope; EnvironmentId: string; Cwd: string };
 
 function* readDiff(draft: IDiffPanel, request: IDiffRequest): OpenGenerator {
   if (request.Scope === "turn") {
@@ -309,7 +332,18 @@ function* readDiff(draft: IDiffPanel, request: IDiffRequest): OpenGenerator {
     Cwd: request.Cwd,
     Source: sourceOf(request.Scope),
     IgnoreWhitespace: draft.IgnoreWhitespace,
+    ...(request.Scope === "branch" && draft.ComparesWith !== undefined
+      ? { BaseRef: draft.ComparesWith }
+      : {}),
   };
+  if (request.Scope === "commit") {
+    const { Commit: commit } = draft;
+    if (commit === undefined) return;
+    const diff = yield* open(branchDiffEffect({ ...asked, CommitSha: commit.Sha }));
+    yield* listFiles(draft, diff);
+    draft.Commit = { Sha: commit.Sha, Subject: diff.CommitSubject ?? null };
+    return;
+  }
   // Untracked files can take long to find, so a first read shows the rest without them.
   if (draft.Text !== null && draft.Incomplete === undefined) {
     yield* listFiles(draft, yield* open(branchDiffEffect(asked)));
@@ -362,6 +396,7 @@ function* listFiles(draft: IDiffPanel, diff: IBranchDiff): ActionGenerator {
 
 export const loadDiff = action(
   function* loadDiff(draft: IDiffPanel, request: IDiffRequest): OpenGenerator {
+    draft.ReadAt = 0;
     const [failure] = yield* attempt(readDiff(draft, request), ServerError);
     if (failure) draft.Error = failure.message;
     else delete draft.Error;
@@ -373,18 +408,56 @@ export const loadDiff = action(
 export interface IKeptDiff {
   Diff: IBranchDiff;
   Patches: Record<string, IFilePatch>;
+  /** When it was read, or 0 once something may have changed since. */
+  ReadAt: number;
+  /** The status revision it was read at, or null when status hadn't said. */
+  Revision: string | null;
 }
 
-export const keptDiffKey = (cwd: string, scope: IDiffScope, ignoreWhitespace: boolean): string =>
-  JSON.stringify([cwd, scope, ignoreWhitespace]);
+/** Follows `diffIgnoreWhitespace` in apps/web/src/components/DiffPanel.tsx. */
+export const ignoresWhitespace = (
+  local:
+    | {
+        IgnoreWhitespace: boolean | null;
+        ClientSettings: { diffIgnoreWhitespace: boolean } | null;
+      }
+    | undefined,
+): boolean => local?.IgnoreWhitespace ?? local?.ClientSettings?.diffIgnoreWhitespace ?? true;
+
+/** The most patch text held for a comparison that isn't on screen; past it, the files read again. */
+const HELD_PATCH_CHARACTERS = 4_000_000;
+
+export function boundPatches(patches: Record<string, IFilePatch>): Record<string, IFilePatch> {
+  let characters = 0;
+  for (const patch of Object.values(patches)) characters += patch.Diff?.length ?? 0;
+  if (characters <= HELD_PATCH_CHARACTERS) return patches;
+  return Object.fromEntries(Object.entries(patches).filter(([, patch]) => patch.State !== "read"));
+}
+
+export const keptDiffKey = (
+  cwd: string,
+  { Scope, ComparesWith, IgnoreWhitespace }: IDiffPanel,
+): string =>
+  JSON.stringify([
+    cwd,
+    Scope,
+    Scope === "branch" ? (ComparesWith ?? null) : null,
+    IgnoreWhitespace,
+  ]);
 
 /** What a Git scope's panel holds, by its key, or null while that's incomplete. */
 export function keepDiff(panel: IDiffPanel): { Key: string; Kept: IKeptDiff } | null {
   const { Status: status, Text: text } = panel;
-  if (status === undefined || text === null || panel.Incomplete || panel.Error !== undefined)
+  if (
+    status === undefined ||
+    text === null ||
+    panel.Incomplete ||
+    panel.Error !== undefined ||
+    !movesWithGit(panel.Scope)
+  )
     return null;
   return {
-    Key: keptDiffKey(status.Cwd, panel.Scope, panel.IgnoreWhitespace),
+    Key: keptDiffKey(status.Cwd, panel),
     Kept: {
       Diff: {
         Diff: text,
@@ -394,11 +467,15 @@ export function keepDiff(panel: IDiffPanel): { Key: string; Kept: IKeptDiff } | 
         ...(panel.Files === undefined ? {} : { Files: panel.Files.map((file) => ({ ...file })) }),
         ...(panel.MergeBase === undefined ? {} : { MergeBase: panel.MergeBase }),
       },
-      Patches: Object.fromEntries(
-        Object.entries(panel.Patches)
-          .filter(([, patch]) => patch.State === "read")
-          .map(([path, patch]) => [path, { ...patch }]),
+      Patches: boundPatches(
+        Object.fromEntries(
+          Object.entries(panel.Patches)
+            .filter(([, patch]) => patch.Diff !== null && patch.State !== "failed")
+            .map(([path, { Again: _, ...patch }]) => [path, { ...patch, State: "read" as const }]),
+        ),
       ),
+      ReadAt: panel.ReadAt,
+      Revision: status.Revision,
     },
   };
 }
@@ -416,8 +493,22 @@ export const followDiffStatus = action(function* followDiffStatus(
 ): ActionGenerator {
   if (draft.Scope === "turn") return;
   const held = draft.Status;
-  if (held?.EnvironmentId !== environmentId || held.Cwd !== cwd) {
-    draft.Status = { EnvironmentId: environmentId, Cwd: cwd, Revision: null };
+  const followed = held?.EnvironmentId === environmentId && held.Cwd === cwd;
+  const recent =
+    draft.Text === null &&
+    kept !== null &&
+    kept.Revision !== null &&
+    (yield* clockNowEffect()) - kept.ReadAt < STALE_MS &&
+    // Only another load stops one that's still answering for the comparison being left.
+    !(yield* inFlight(loadDiff, draft)) &&
+    (!followed || held.Revision === kept.Revision);
+  if (!followed) {
+    // Status that has moved since a recent comparison reads it again when it arrives.
+    draft.Status = {
+      EnvironmentId: environmentId,
+      Cwd: cwd,
+      Revision: recent ? kept.Revision : null,
+    };
     yield* openResource(draft, "Diff/Status", {
       type: "vcsStatus",
       action: Status,
@@ -435,6 +526,8 @@ export const followDiffStatus = action(function* followDiffStatus(
     const { Files, ...diff } = kept.Diff;
     const files = Files?.map((file) => ({ ...file }));
     yield* listFiles(draft, files === undefined ? diff : { ...diff, Files: files });
+    draft.ReadAt = kept.ReadAt;
+    if (recent) return;
   }
   yield* handOff(loadDiff(draft, { Scope: draft.Scope, EnvironmentId: environmentId, Cwd: cwd }));
 });

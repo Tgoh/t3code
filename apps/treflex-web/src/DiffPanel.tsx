@@ -1,3 +1,4 @@
+import { projectCommitUrl } from "@t3tools/client-runtime/change-request-links";
 import {
   isRelativePathInsideFolder,
   repositorySectionForPath,
@@ -27,6 +28,7 @@ import {
   renderablePatch,
   renderablePatchSections,
 } from "./diffRendering";
+import { BaseRefPicker, CommitsMenu, shortSha } from "./DiffToolbarPickers";
 import { diffTreeFiles, sameTreeFiles } from "./diffTree";
 import Environment from "./Environment";
 import { ExplorerPane } from "./ExplorerPane";
@@ -67,14 +69,20 @@ import { Toggle } from "./ui/Toggle";
 import { Toggle as GroupToggle, ToggleGroup } from "./ui/ToggleGroup";
 import {
   chooseDiffScope,
+  compareDiffWith,
+  diffFolderIdentity,
+  diffGitCwd,
   diffGitRepositories,
+  diffRepositoriesError,
   diffRepositoryRoot,
   diffSettings,
   fileSearchRoot,
   openDiff,
+  openDiffCommit,
   openFile as openFileAction,
   projectName,
   refreshDiff,
+  pickGitRepository,
   selectDiffGitRepository,
   selectDiffRepository,
   setDiffFilesCollapsed,
@@ -191,7 +199,7 @@ function Picker(props: {
   variant: "secondary" | "ghost-muted";
   class?: string;
   menuClass?: string;
-  children: (close: () => void) => JSX.Element;
+  children: JSX.Element;
 }) {
   const [open, setOpen] = createSignal(false);
   const [trigger, setTrigger] = createSignal<HTMLButtonElement>();
@@ -219,7 +227,7 @@ function Picker(props: {
             class={props.menuClass ?? ""}
             onClose={() => setOpen(false)}
           >
-            {props.children(() => setOpen(false))}
+            {props.children}
           </MenuPopup>
         )}
       </Presence>
@@ -232,6 +240,9 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
   const dispatch = useDispatch();
   const sessionDiffSettings = useSelect(diffSettings, session);
   const sessionDiffGitRepositories = useSelect(diffGitRepositories, session);
+  const sessionDiffRepositoriesError = useSelect(diffRepositoriesError, session);
+  const sessionDiffGitCwd = useSelect(diffGitCwd, session);
+  const sessionDiffFolderIdentity = useSelect(diffFolderIdentity, session);
   const sessionProjectName = useSelect(projectName, session);
   const sessionFileSearchRoot = useSelect(fileSearchRoot, session);
   const sessionDiffRepositoryRoot = useSelect(diffRepositoryRoot, session);
@@ -246,10 +257,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
   const settings = () => sessionDiffSettings();
   const turns = createMemo(() => diffTurns(threadState()));
   const gitRepositories = () => sessionDiffGitRepositories();
-  const gitRepository = () =>
-    gitRepositories().Repositories.find(
-      (repository) => repository.RepositoryPath === panel().GitRepository,
-    ) ?? null;
+  const gitRepository = () => pickGitRepository(gitRepositories(), panel().GitRepository);
   const ofSide = () => panel().ThreadId !== threadState().ThreadId;
   const latestTurn = () => turns()[0]?.TurnCount ?? null;
   const [wrapOverride, setWrapOverride] = createSignal<boolean | null>(null);
@@ -411,6 +419,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
     const held = panel();
     if (held.Scope === "branch") return "Changes";
     if (held.Scope === "unstaged") return "Uncommitted";
+    if (held.Scope === "commit") return held.Commit?.Subject ?? "Commit";
     // The server records no checkpoints for a side chat, so only a subagent's turn shows here.
     if (ofSide()) return `Subagent turn ${held.TurnCount ?? "?"}`;
     if (held.TurnCount !== null && held.TurnCount === latestTurn()) return "Latest turn";
@@ -473,7 +482,14 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
   // Follows `comparisonHeadRef` and `comparisonBaseRef` in stock's DiffPanel.tsx.
   const headRef = () =>
     panel().HeadRef ?? (gitRepository() === null ? threadState().Thread?.branch : null) ?? "HEAD";
-  const baseRef = () => panel().BaseRef ?? "Automatic";
+  const baseRef = () => panel().BaseRef ?? panel().ComparesWith ?? "Automatic";
+  const gitCheckout = createMemo(() => {
+    const cwd = sessionDiffGitCwd();
+    return cwd === null ? null : { EnvironmentId: environmentState().EnvironmentId, Cwd: cwd };
+  });
+  // The project's remote is its own folder's; another repository's commits aren't on it.
+  const commitUrl = (sha: string) =>
+    gitRepository() === null ? projectCommitUrl(sessionDiffFolderIdentity(), sha) : null;
   const loading = useInFlight(loadDiff, () => props.panel);
   const refreshing = createMemo(
     () => loading() || Object.values(panel().Patches).some((held) => held.State === "reading"),
@@ -485,61 +501,98 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
         class="@container/diff-header flex min-h-10 shrink-0 items-center border-b border-border/60 bg-background"
         data-surface-subheader
       >
-        <div class="flex w-full min-w-0 items-center justify-between gap-2 px-4 @max-[30rem]/diff-header:flex-wrap @max-[30rem]/diff-header:gap-y-1 @max-[30rem]/diff-header:py-1.5">
+        <div class="flex w-full min-w-0 items-center justify-between gap-2 px-2 @max-[30rem]/diff-header:flex-wrap @max-[30rem]/diff-header:gap-y-1 @max-[30rem]/diff-header:py-1.5">
           <div class="@container/diff-refs flex min-w-0 flex-1 items-center gap-3">
             <Picker
               label={scopeLabel()}
               ariaLabel={`Diff scope: ${scopeLabel()}`}
               variant="secondary"
-              class={repositorySections().length > 0 ? "max-w-full min-w-14 shrink" : "max-w-full"}
+              class={
+                repositorySections().length > 0 || panel().Scope === "commit"
+                  ? "max-w-full min-w-14 shrink"
+                  : "max-w-full"
+              }
             >
-              {(close) => (
-                <>
-                  <MenuRadioGroup
-                    value={scopeValue()}
-                    onValueChange={(value) => {
-                      close();
-                      chooseScope(value);
-                    }}
-                  >
-                    <MenuRadioItem value="branch">Changes</MenuRadioItem>
-                    <MenuRadioItem value="unstaged">Uncommitted</MenuRadioItem>
-                    <Show when={turns().length > 0}>
-                      <MenuRadioItem value="latest">Latest turn</MenuRadioItem>
-                    </Show>
-                  </MenuRadioGroup>
+              <>
+                <MenuRadioGroup value={scopeValue()} onValueChange={chooseScope}>
+                  <MenuRadioItem value="branch" closeOnClick>
+                    Changes
+                  </MenuRadioItem>
+                  <MenuRadioItem value="unstaged" closeOnClick>
+                    Uncommitted
+                  </MenuRadioItem>
                   <Show when={turns().length > 0}>
-                    <MenuSub>
-                      <MenuSubTrigger>Turn</MenuSubTrigger>
-                      <MenuSubPopup>
-                        <MenuRadioGroup
-                          value={
-                            panel().Scope === "turn" && !ofSide() ? `turn:${panel().TurnCount}` : ""
-                          }
-                          onValueChange={(value) => {
-                            close();
-                            chooseScope(value);
-                          }}
-                        >
-                          <For each={turns()}>
-                            {(turn) => (
-                              <MenuRadioItem value={`turn:${turn.TurnCount}`}>
-                                <span class="flex items-center gap-2">
-                                  <span>Turn {turn.TurnCount}</span>
-                                  <span class="ml-auto text-xs text-muted-foreground tabular-nums">
-                                    {shortTimestamp(turn.CompletedAt, environmentTimestampFormat())}
-                                  </span>
-                                </span>
-                              </MenuRadioItem>
-                            )}
-                          </For>
-                        </MenuRadioGroup>
-                      </MenuSubPopup>
-                    </MenuSub>
+                    <MenuRadioItem value="latest" closeOnClick>
+                      Latest turn
+                    </MenuRadioItem>
                   </Show>
-                </>
-              )}
+                </MenuRadioGroup>
+                <Show when={turns().length > 0}>
+                  <MenuSub>
+                    <MenuSubTrigger>Turn</MenuSubTrigger>
+                    <MenuSubPopup>
+                      <MenuRadioGroup
+                        value={
+                          panel().Scope === "turn" && !ofSide() ? `turn:${panel().TurnCount}` : ""
+                        }
+                        onValueChange={chooseScope}
+                      >
+                        <For each={turns()}>
+                          {(turn) => (
+                            <MenuRadioItem value={`turn:${turn.TurnCount}`} closeOnClick>
+                              <span class="flex items-center gap-2">
+                                <span>Turn {turn.TurnCount}</span>
+                                <span class="ml-auto text-xs text-muted-foreground tabular-nums">
+                                  {shortTimestamp(turn.CompletedAt, environmentTimestampFormat())}
+                                </span>
+                              </span>
+                            </MenuRadioItem>
+                          )}
+                        </For>
+                      </MenuRadioGroup>
+                    </MenuSubPopup>
+                  </MenuSub>
+                </Show>
+                <Show when={gitCheckout()}>
+                  {(checkout) => (
+                    <CommitsMenu
+                      checkout={checkout()}
+                      baseRef={panel().ComparesWith ?? null}
+                      selected={panel().Scope === "commit" ? (panel().Commit?.Sha ?? null) : null}
+                      urlOf={commitUrl}
+                      onPick={(commit) => {
+                        if (commit === null) void dispatch(openDiff, session, "branch", null);
+                        else void dispatch(openDiffCommit, session, commit.Sha, commit.Subject);
+                      }}
+                    />
+                  )}
+                </Show>
+              </>
             </Picker>
+            <Show when={panel().Scope === "commit" && panel().Commit?.Sha}>
+              {(sha) => (
+                <Show
+                  when={commitUrl(sha())}
+                  fallback={
+                    <span class="shrink-0 font-mono text-xs text-muted-foreground">
+                      {shortSha(sha())}
+                    </span>
+                  }
+                >
+                  {(url) => (
+                    <a
+                      href={url()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="shrink-0 font-mono text-xs text-muted-foreground underline underline-offset-4"
+                      data-tip={url()}
+                    >
+                      {shortSha(sha())}
+                    </a>
+                  )}
+                </Show>
+              )}
+            </Show>
             <Show when={gitScope() && gitRepositories().Repositories.length > 0}>
               <Picker
                 label={gitRepository()?.Name ?? folderName()}
@@ -548,32 +601,29 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
                 class="max-w-48 min-w-14 shrink"
                 menuClass="max-h-80 max-w-72"
               >
-                {(close) => (
-                  <MenuRadioGroup
-                    value={gitRepository()?.RepositoryPath ?? THREAD_FOLDER}
-                    onValueChange={(value) => {
-                      close();
-                      void dispatch(
-                        selectDiffGitRepository,
-                        session,
-                        value === THREAD_FOLDER ? null : value,
-                      );
-                    }}
-                  >
-                    <Show when={gitRepositories().FolderIsRepository}>
-                      <MenuRadioItem value={THREAD_FOLDER}>
-                        <span class="min-w-0 truncate">{folderName()}</span>
+                <MenuRadioGroup
+                  value={gitRepository()?.RepositoryPath ?? THREAD_FOLDER}
+                  onValueChange={(value) =>
+                    void dispatch(
+                      selectDiffGitRepository,
+                      session,
+                      value === THREAD_FOLDER ? null : value,
+                    )
+                  }
+                >
+                  <Show when={gitRepositories().FolderIsRepository}>
+                    <MenuRadioItem value={THREAD_FOLDER} closeOnClick>
+                      <span class="min-w-0 truncate">{folderName()}</span>
+                    </MenuRadioItem>
+                  </Show>
+                  <For each={gitRepositories().Repositories}>
+                    {(repository) => (
+                      <MenuRadioItem value={repository.RepositoryPath} closeOnClick>
+                        <span class="min-w-0 truncate">{repository.Name}</span>
                       </MenuRadioItem>
-                    </Show>
-                    <For each={gitRepositories().Repositories}>
-                      {(repository) => (
-                        <MenuRadioItem value={repository.RepositoryPath}>
-                          <span class="min-w-0 truncate">{repository.Name}</span>
-                        </MenuRadioItem>
-                      )}
-                    </For>
-                  </MenuRadioGroup>
-                )}
+                    )}
+                  </For>
+                </MenuRadioGroup>
               </Picker>
             </Show>
             <Show when={repositorySections().length > 0}>
@@ -584,53 +634,68 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
                 class="max-w-48 min-w-14 shrink"
                 menuClass="max-h-80 max-w-72"
               >
-                {(close) => (
-                  <MenuRadioGroup
-                    value={selectedSection()?.key ?? ALL_REPOSITORIES}
-                    onValueChange={(value) => {
-                      close();
-                      void dispatch(
-                        selectDiffRepository,
-                        session,
-                        value === ALL_REPOSITORIES ? null : value,
-                      );
-                    }}
-                  >
-                    <MenuRadioItem value={ALL_REPOSITORIES}>All repositories</MenuRadioItem>
-                    <For each={repositorySections()}>
-                      {(section) => (
-                        <MenuRadioItem value={section.key}>
-                          <span class="flex min-w-0 items-center gap-3">
-                            <span class="min-w-0 truncate">{section.name}</span>
-                            <Show
-                              when={
-                                section.relativePath !== "" && section.relativePath !== section.name
-                              }
-                            >
-                              <span class="ml-auto min-w-0 truncate text-xs text-muted-foreground">
-                                {section.relativePath}
-                              </span>
-                            </Show>
-                          </span>
-                        </MenuRadioItem>
-                      )}
-                    </For>
-                  </MenuRadioGroup>
-                )}
+                <MenuRadioGroup
+                  value={selectedSection()?.key ?? ALL_REPOSITORIES}
+                  onValueChange={(value) =>
+                    void dispatch(
+                      selectDiffRepository,
+                      session,
+                      value === ALL_REPOSITORIES ? null : value,
+                    )
+                  }
+                >
+                  <MenuRadioItem value={ALL_REPOSITORIES} closeOnClick>
+                    All repositories
+                  </MenuRadioItem>
+                  <For each={repositorySections()}>
+                    {(section) => (
+                      <MenuRadioItem value={section.key} closeOnClick>
+                        <span class="flex min-w-0 items-center gap-3">
+                          <span class="min-w-0 truncate">{section.name}</span>
+                          <Show
+                            when={
+                              section.relativePath !== "" && section.relativePath !== section.name
+                            }
+                          >
+                            <span class="ml-auto min-w-0 truncate text-xs text-muted-foreground">
+                              {section.relativePath}
+                            </span>
+                          </Show>
+                        </span>
+                      </MenuRadioItem>
+                    )}
+                  </For>
+                </MenuRadioGroup>
               </Picker>
             </Show>
             <Show when={panel().Scope === "branch"}>
               <span
                 class="flex max-w-full min-w-0 items-center gap-2 overflow-hidden text-xs text-muted-foreground"
+                role="group"
                 aria-label={`Comparing ${headRef()} against ${baseRef()}`}
-                data-tip={`${headRef()} → ${baseRef()}`}
               >
-                <span class="max-w-48 min-w-0 truncate @max-[20rem]/diff-refs:hidden">
+                <span
+                  class="max-w-48 min-w-0 truncate @max-[20rem]/diff-refs:hidden"
+                  data-tip={`${headRef()} → ${baseRef()}`}
+                >
                   {headRef()}
                 </span>
                 <ArrowRight class="size-3.5 shrink-0 opacity-70 @max-[20rem]/diff-refs:hidden" />
                 <span class="hidden @max-[20rem]/diff-refs:inline">vs</span>
-                <span class="max-w-48 min-w-0 truncate">{baseRef()}</span>
+                <Show
+                  when={gitCheckout()}
+                  fallback={<span class="max-w-48 min-w-0 truncate">{baseRef()}</span>}
+                >
+                  {(checkout) => (
+                    <BaseRefPicker
+                      checkout={checkout()}
+                      label={baseRef()}
+                      head={headRef()}
+                      selected={panel().ComparesWith ?? null}
+                      onPick={(ref) => void dispatch(compareDiffWith, session, ref)}
+                    />
+                  )}
+                </Show>
               </span>
             </Show>
           </div>
@@ -766,6 +831,15 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
         </Show>
         <Show when={panel().Truncated === true && panel().Files === undefined}>
           <p class={NOTICE}>This preview exceeds the size limit. Changes shown are incomplete.</p>
+        </Show>
+        <Show when={gitScope() && sessionDiffRepositoriesError()}>
+          {(error) => (
+            <div class="px-3 pt-2">
+              <p class="mb-2 text-[11px] text-error/80">
+                Couldn't list the project's other repositories: {error()}
+              </p>
+            </div>
+          )}
         </Show>
         <Show when={panel().Error}>
           <div class="px-3 pt-2">
