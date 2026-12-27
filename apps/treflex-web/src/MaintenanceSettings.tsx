@@ -37,6 +37,7 @@ import MaintenancePage, {
   reclaimDatabase,
   runCleanup,
 } from "./MaintenancePage";
+import { openView } from "./Settings";
 import { DELETE_NOW_ID, DIAGNOSTICS_ID, SETTINGS_SECTIONS } from "./settingsPages";
 import { Sections, SettingRows, SettingsRowFrame, SettingsSection } from "./SettingsView";
 import {
@@ -57,6 +58,8 @@ const GROUP = "rounded-xl border border-border/60 bg-card/40";
 const [UPDATES, BACKGROUND, ARTIFACTS, FEEDBACK] = SETTINGS_SECTIONS.maintenance;
 
 export function MaintenanceSettings(props: { state: IMaintenancePage }) {
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
   return (
     <MaintenancePage value={props.state}>
       <Sections sections={[UPDATES]} />
@@ -74,11 +77,15 @@ export function MaintenanceSettings(props: { state: IMaintenancePage }) {
           title="Diagnostics"
           description="Inspect processes, resource use, and logs on this environment."
           control={
-            <span data-tip="Not in this client yet">
-              <Button size="sm" variant="outline" disabled>
-                View diagnostics
-              </Button>
-            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                void dispatch(openView, environment, { Kind: "settings", Page: "diagnostics" })
+              }
+            >
+              View diagnostics
+            </Button>
           }
         />
       </SettingsSection>

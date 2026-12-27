@@ -75,6 +75,13 @@ export const SETTINGS_NAV = [
 // Pages the nav leaves out, each opened from its parent.
 const DETAIL_PAGES = [
   {
+    Id: "diagnostics",
+    Label: "Diagnostics",
+    Icon: "Activity",
+    Built: true,
+    Parent: "maintenance",
+  },
+  {
     Id: "open-source-licenses",
     Label: "Open source licenses",
     Icon: "Info",
@@ -1496,6 +1503,7 @@ export const ISSUE_TRACKERS_ID = "issueTrackers";
 export const BACKGROUND_ACTIVITY_ID = "backgroundActivity";
 export const DELETE_NOW_ID = "storageDeleteNow";
 export const DIAGNOSTICS_ID = "diagnostics";
+export const TELEMETRY_EXPORT_ID = "telemetryExport";
 export const hostSettingsId = (kind: string) => `sourceControlHost-${kind}`;
 
 // Follows sourceControlHostSearchItems in settingsSearch.ts.
@@ -1578,6 +1586,19 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
     Page: "maintenance",
     Description: "storage cleanup run now results report removed kept failed",
     Capability: "storageCleanupRun",
+  },
+  {
+    Id: DIAGNOSTICS_ID,
+    Title: "Diagnostics",
+    Page: "maintenance",
+    Description:
+      "logs traces processes resource history failures spans cpu memory live processes latest failures most common failures slowest spans top span names resource monitor host & collection resource timeline live process tree instrumented application i/o",
+  },
+  {
+    Id: TELEMETRY_EXPORT_ID,
+    Title: "OpenTelemetry export",
+    Page: "diagnostics",
+    Description: "otel otlp telemetry export endpoints logs traces metrics grafana",
   },
   { Id: "archivedThreads", Title: "Archived threads", Page: "archived", Description: "Unarchive" },
   { Id: "version", Title: "Version", Page: "about", Description: "Current version" },

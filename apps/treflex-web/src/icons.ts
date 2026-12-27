@@ -1,3 +1,10 @@
+import activityNode from "lucide/dist/esm/lucide/src/icons/activity.js";
+import batteryNode from "lucide/dist/esm/lucide/src/icons/battery.js";
+import cpuNode from "lucide/dist/esm/lucide/src/icons/cpu.js";
+import databaseNode from "lucide/dist/esm/lucide/src/icons/database.js";
+import gaugeNode from "lucide/dist/esm/lucide/src/icons/gauge.js";
+import hardDriveNode from "lucide/dist/esm/lucide/src/icons/hard-drive.js";
+import memoryStickNode from "lucide/dist/esm/lucide/src/icons/memory-stick.js";
 import alarmClockOffNode from "lucide/dist/esm/lucide/src/icons/alarm-clock-off.js";
 import archiveNode from "lucide/dist/esm/lucide/src/icons/archive.js";
 import archiveXNode from "lucide/dist/esm/lucide/src/icons/archive-x.js";
@@ -152,6 +159,13 @@ import zapNode from "lucide/dist/esm/lucide/src/icons/zap.js";
 
 import { icon } from "./Icon";
 
+export const Activity = icon("activity", activityNode);
+export const Battery = icon("battery", batteryNode);
+export const Cpu = icon("cpu", cpuNode);
+export const Database = icon("database", databaseNode);
+export const Gauge = icon("gauge", gaugeNode);
+export const HardDrive = icon("hard-drive", hardDriveNode);
+export const MemoryStick = icon("memory-stick", memoryStickNode);
 export const AlarmClockOff = icon("alarm-clock-off", alarmClockOffNode);
 export const Archive = icon("archive", archiveNode);
 export const ArchiveX = icon("archive-x", archiveXNode);
