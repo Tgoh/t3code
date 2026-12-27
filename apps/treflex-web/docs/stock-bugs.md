@@ -182,6 +182,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** reproduced in stock web on 2026-12-28, for a tab and for a thread.
 - **Treflex:** doesn't share it. The text is kept with the file's tab.
 
+## Files: a comment stays on its line number when the file changes on disk
+
+- **Where:** `EditableFileSurface` in `apps/web/src/components/files/FilePreviewPanel.tsx`. The editor moves its comments with the person's own edits, but a reload only replaces the text.
+- **What goes wrong:** when an agent adds or removes lines above it, a comment being written ends up under different code, and those lines are what it sends. One already in the message keeps the lines it was made on.
+- **Status:** reproduced in stock web and in treflex on 2026-12-28, with a line added above a half-written comment.
+- **Treflex:** shares it. A finished comment is also drawn at its old line number after the reload.
+
 ## Files: a selection made with quick keys can be dropped
 
 - **Where:** the `selectionchange` listener in Pierre's editor (`@pierre/diffs`, `editor/editor.js`), which takes the browser's own caret as the selection. Pierre moves its selection on Shift and an arrow key, and leaves the browser's caret behind.
