@@ -429,7 +429,7 @@ describe("adding and removing provider instances", () => {
     await app.press(app.button("Add provider"));
     await vi.waitFor(() => {
       flush();
-      expect(app.button("Next")).toBeDefined();
+      expect(app.button("Show more")).toBeDefined();
     });
     await app.press(app.button("Show more"));
     const dialog = () => document.querySelector("dialog");
@@ -501,7 +501,7 @@ describe("adding and removing provider instances", () => {
   it("stays open with the reason when the server refuses, and adds on a second try", async () => {
     let refusal: string | null = "Not today.";
     const app = await adding({ commands: { saveProviderInstance: () => refusal } });
-    await app.press(app.button("Next"));
+    await app.press(app.button("Configure manually"));
     await app.press(app.button("Next"));
     await app.press(app.button("Add instance"));
     expect(app.alert()).toContain("Not today.");
@@ -530,7 +530,10 @@ describe("adding and removing provider instances", () => {
     expect(prepared).toEqual(["made-up-agent", "made-up-agent"]);
     expect(app.dialog()?.textContent).toContain("v1.2.0");
     expect(app.field("Label").value).toBe("Made-up Agent");
-    await app.press(app.button("Add instance"));
+    await app.press(app.button("Continue to sign-in"));
+    expect(app.dialog()?.textContent).toContain("Discovering sign-in methods…");
+    await app.press(app.button("Skip for now"));
+    expect(app.dialog()).toBeNull();
     expect(app.sent).toEqual([
       {
         driver: "acpRegistry",

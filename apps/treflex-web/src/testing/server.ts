@@ -156,6 +156,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/notifications")
   | typeof import("../Infrastructure/pendingKeys")
   | typeof import("../Infrastructure/preferences")
+  | typeof import("../Infrastructure/providerSetup")
   | typeof import("../Infrastructure/rightPanelMemory")
   | typeof import("../Infrastructure/scheduledTasks")
   | typeof import("../Infrastructure/settings")

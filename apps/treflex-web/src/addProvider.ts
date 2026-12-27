@@ -122,8 +122,13 @@ const PROVIDER_STEP = 0;
 export const IDENTITY_STEP = 1;
 export const CONFIG_STEP = 2;
 
-export const wizardSteps = (driver: string): readonly string[] =>
-  driver === ACP_DRIVER ? ["Provider", "Identity"] : ["Provider", "Identity", "Config"];
+export const wizardSteps = (driver: string, source: IAcpSource): readonly string[] => {
+  if (driver !== ACP_DRIVER) return ["Provider", "Identity", "Config"];
+  return source === "local" ? ["Provider", "Identity"] : ["Provider", "Identity", "Sign in"];
+};
+
+/** The step that adds the instance. Signing in to an ACP agent comes after it. */
+export const addingStep = (driver: string) => (driver === ACP_DRIVER ? IDENTITY_STEP : CONFIG_STEP);
 
 /** The step a move lands on: the first one passed on the way whose error blocks it. */
 export function landingStep(

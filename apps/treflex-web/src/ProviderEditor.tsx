@@ -1,13 +1,18 @@
 // Follows the editor in apps/web/src/components/settings/ProviderInstanceCard.tsx.
 import { getProviderClient } from "@t3tools/client-runtime/provider-clients";
+import type { AcpRegistryUrlAuthAction, ProviderInstanceId } from "@t3tools/contracts";
 import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, For, Show } from "solid-js";
+import { useDispatch, useProvider } from "treflex-solid";
 
 import { AccentPicker } from "./AccentPicker";
-import { ChevronRight, Trash2, Undo2 } from "./icons";
+import { CodexRuntimeRows } from "./CodexRuntimeRows";
+import Environment from "./Environment";
+import { ChevronRight, ExternalLink, Trash2, Undo2 } from "./icons";
 import type { IWireServerConfig } from "./Infrastructure/settings";
 import type { IEditInstance } from "./instanceEdits";
-import { configText, hasProviderFields } from "./providerFields";
+import { InstanceSetup } from "./InstanceSetup";
+import { hasProviderFields } from "./providerFields";
 import { ProviderForm } from "./ProviderForm";
 import { ProviderModels } from "./ProviderModels";
 import {
@@ -21,11 +26,13 @@ import {
   removalOf,
   usageAccessDescription,
 } from "./providerSettings";
+import { setupKind } from "./providerSignIn";
 import { splitVariables, withFieldVariable, withVariables } from "./providerVariables";
 import { hasVersionDetail, providerVersionLabel } from "./providerUpdates";
 import { ProviderVersionDetail } from "./ProviderUpdateViews";
 import { RedactedText } from "./RedactedText";
 import { useSecretSources } from "./SecretSourceInput";
+import { acceptAgentSignIn } from "./Settings";
 import { SettingsRowFrame, SettingsSection } from "./SettingsView";
 import {
   AlertDialog,
@@ -37,7 +44,7 @@ import {
   AlertDialogTitle,
 } from "./ui/AlertDialog";
 import { Badge } from "./ui/Badge";
-import { Button } from "./ui/Button";
+import { Button, buttonVariants } from "./ui/Button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./ui/Collapsible";
 import { DraftInput } from "./ui/DraftInput";
 import { Presence } from "./ui/Presence";
@@ -88,6 +95,41 @@ function FoldedSection(props: { title: string; children: JSX.Element }) {
         </div>
       </CollapsiblePanel>
     </Collapsible>
+  );
+}
+
+/** The page an ACP agent asked for before it can go on. */
+function AgentSignIn(props: {
+  instanceId: string;
+  request: AcpRegistryUrlAuthAction;
+  canManage: boolean;
+}) {
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  return (
+    <div class="grid gap-1.5 pb-3.5 text-[12px]">
+      <p class="m-0">{props.request.message}</p>
+      <code class="text-2xs break-all">{props.request.url}</code>
+      <Show when={props.canManage}>
+        <a
+          class={`${buttonVariants({ variant: "outline", size: "xs" })} w-fit`}
+          href={props.request.url}
+          target="_blank"
+          rel="noreferrer noopener"
+          onClick={() =>
+            void dispatch(
+              acceptAgentSignIn,
+              environment,
+              props.instanceId as ProviderInstanceId,
+              props.request.elicitationId,
+            )
+          }
+        >
+          <ExternalLink aria-hidden="true" />
+          Continue authentication
+        </a>
+      </Show>
+    </div>
   );
 }
 
@@ -197,8 +239,10 @@ export function ProviderEditor(props: {
       )}
     </Show>
   );
-  const managedCodex = () =>
-    row().Driver === "codex" && configText(instance().config, "setupMode") === "managed";
+  const kind = () => setupKind(live(), row().Driver, instance().config);
+  const managedCodex = () => kind() === "chatgpt";
+  const setsUp = () =>
+    kind() !== null && (props.canManage || managedCodex() || row().Driver === "antigravity");
   return (
     <div class="flex min-w-0 flex-col gap-6">
       <SettingsSection
@@ -226,7 +270,17 @@ export function ProviderEditor(props: {
           </div>
         }
       >
-        <SettingsRowFrame title="Status" description={<StatusLine row={row()} />} />
+        <SettingsRowFrame title="Status" description={<StatusLine row={row()} />}>
+          <Show when={live()?.auth.action}>
+            {(request) => (
+              <AgentSignIn
+                instanceId={row().InstanceId}
+                request={request()}
+                canManage={props.canManage}
+              />
+            )}
+          </Show>
+        </SettingsRowFrame>
         <Show when={live()}>
           {(provider) => (
             <SettingsRowFrame
@@ -286,30 +340,40 @@ export function ProviderEditor(props: {
         </Show>
       </SettingsSection>
 
-      <Show when={fields().length > 0}>
+      <Show when={fields().length > 0 || setsUp()}>
         <SettingsSection title="Setup">
-          <Fixed when={!props.canManage}>
-            <For each={fields()}>
-              {(field) => (
-                <VariableFieldRow
-                  field={field}
-                  variable={variables().Fields.find((variable) => variable.name === field.name)}
-                  idPrefix={idPrefix()}
-                  locked={
-                    props.locks?.AllVariables || props.locks?.Variables.has(field.name)
-                      ? props.locks.Reason
-                      : undefined
-                  }
-                  sources={sources()}
-                  onChange={(value) =>
-                    void edit((held) =>
-                      withVariables(held, withFieldVariable(held.environment, field, value)),
-                    )
-                  }
-                />
-              )}
-            </For>
-          </Fixed>
+          <Show when={setsUp()}>
+            <InstanceSetup
+              config={props.config}
+              instanceId={row().InstanceId}
+              offersCli
+              onEdit={props.onEdit}
+            />
+          </Show>
+          <Show when={fields().length > 0}>
+            <Fixed when={!props.canManage}>
+              <For each={fields()}>
+                {(field) => (
+                  <VariableFieldRow
+                    field={field}
+                    variable={variables().Fields.find((variable) => variable.name === field.name)}
+                    idPrefix={idPrefix()}
+                    locked={
+                      props.locks?.AllVariables || props.locks?.Variables.has(field.name)
+                        ? props.locks.Reason
+                        : undefined
+                    }
+                    sources={sources()}
+                    onChange={(value) =>
+                      void edit((held) =>
+                        withVariables(held, withFieldVariable(held.environment, field, value)),
+                      )
+                    }
+                  />
+                )}
+              </For>
+            </Fixed>
+          </Show>
         </SettingsSection>
       </Show>
 
@@ -326,7 +390,9 @@ export function ProviderEditor(props: {
         }
       >
         <Fixed when={!props.canManage}>
-          <FoldedSection title="Runtime">{runtime()}</FoldedSection>
+          <FoldedSection title="Runtime">
+            <CodexRuntimeRows instanceId={row().InstanceId} provider={live()} />
+          </FoldedSection>
         </Fixed>
       </Show>
 
