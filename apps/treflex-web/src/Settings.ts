@@ -24,7 +24,7 @@ import {
 import { getDefaultArchivePage, type IArchivePage, loadArchived } from "./ArchivePage";
 import { type IDetailsItem, withDetailsItem } from "./detailsItems";
 import type { IEnvironment } from "./Environment";
-import { type IAddressView, writeAddressEffect } from "./Infrastructure/address";
+import { type IAddress, type IAddressView, writeAddressEffect } from "./Infrastructure/address";
 import {
   type IWireClientSettings,
   type IWireInstanceMutation,
@@ -73,18 +73,22 @@ import { loadModels } from "./VoiceModels";
  * address already holds them, as it does after a back or forward.
  */
 export function* syncAddress(draft: IEnvironment, push = true): ActionGenerator {
-  const selected = draft.Local.SelectedThreadId;
-  const newThreadIn =
-    selected === null ? null : (draft.Local.ThreadSessions[selected]?.NewThreadProjectId ?? null);
   const view = draft.Local.View;
   yield* writeAddressEffect({
-    Address: {
-      Thread: newThreadIn === null ? selected : null,
-      NewThreadIn: newThreadIn,
-      View: view === null ? null : { ...view },
-    },
+    Address: addressOf(draft, draft.Local.SelectedThreadId, view === null ? null : { ...view }),
     Push: push,
   });
+}
+
+export function addressOf(
+  draft: IEnvironment,
+  threadId: string | null,
+  view: IAddressView | null,
+): IAddress {
+  const newThreadIn = draft.Local.ThreadSessions[threadId ?? ""]?.NewThreadProjectId ?? null;
+  return threadId === null || newThreadIn === null
+    ? { Thread: threadId, NewThreadIn: null, View: view }
+    : { Thread: null, NewThreadIn: newThreadIn, Draft: threadId, View: view };
 }
 
 export const openView = action(function* openView(

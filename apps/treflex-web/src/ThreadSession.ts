@@ -323,6 +323,8 @@ export interface IThreadSession extends Entity<IThreadSession> {
   EnvironmentId: string;
   ThreadId: string;
   NewThreadProjectId: string | null;
+  /** When this client started the new thread, which orders its unsent drafts. */
+  CreatedAt?: string;
   Draft: string;
   /** Unsaved edits to queued messages, by run id. */
   QueuedEdits: Record<string, IQueuedEdit>;
@@ -828,6 +830,7 @@ export function* storeDraft(draft: IThreadSession): ActionGenerator {
   const seeded = draft.NewThreadProjectId === null ? null : draft.SeededModel;
   const kept =
     draft.Draft !== "" ||
+    (draft.NewThreadProjectId !== null && draft.Attachments.length > 0) ||
     draft.ModelSelection !== null ||
     seeded !== null ||
     draft.RuntimeMode !== null ||
@@ -839,6 +842,7 @@ export function* storeDraft(draft: IThreadSession): ActionGenerator {
       ? {
           Text: draft.Draft,
           NewThreadProjectId: draft.NewThreadProjectId,
+          ...(draft.CreatedAt === undefined ? {} : { CreatedAt: draft.CreatedAt }),
           ModelSelection: draft.ModelSelection,
           ...(seeded === null ? {} : { SeededModel: seeded }),
           RuntimeMode: draft.RuntimeMode,
@@ -853,6 +857,8 @@ export const storeFiles = action(
   function* storeFiles(draft: IThreadSession): OpenGenerator {
     const ids = draft.Attachments.map((file) => file.Id);
     const threadId = draft.ThreadId;
+    // A new thread's files are found again through its stored project.
+    if (draft.NewThreadProjectId !== null) yield* storeDraft(draft);
     const files = resource(draft, "Composer/Files");
     const stored = ids.length === 0 ? [] : yield* open(files.stored(ids));
     if (stored === undefined) return;
@@ -866,6 +872,7 @@ export function* restoreDraft(draft: IThreadSession): ActionGenerator {
   const stored = yield* storedDraftEffect({ ThreadId: draft.ThreadId });
   if (stored !== null) {
     draft.Draft = stored.Text;
+    if (stored.CreatedAt !== undefined) draft.CreatedAt = stored.CreatedAt;
     draft.ModelSelection = stored.ModelSelection;
     if (draft.NewThreadProjectId !== null) draft.SeededModel = stored.SeededModel ?? null;
     draft.RuntimeMode = stored.RuntimeMode;
