@@ -40,6 +40,7 @@ const Spreadsheet = lazy(() => import("./Spreadsheet"));
 const Presentation = lazy(() => import("./Presentation"));
 const DocumentPages = lazy(() => import("./DocumentPages"));
 const SheetValues = lazy(() => import("./SheetValues"));
+const EpubView = lazy(() => import("./EpubView"));
 
 // Follows OfficeFilePreview.tsx, ExtendedOfficeViewer in OfficeViewer.tsx and OpenXmlOfficeViewer.tsx,
 // in apps/web/src/components/files.
@@ -52,6 +53,7 @@ type IPrepared = Extract<OfficeWorkerResult, { bytes: ArrayBuffer }>;
 /** An OpenDocument text or presentation, or a rich text file. */
 type IPages = Extract<OfficeWorkerResult, { type: "document" }>;
 type ISheets = Extract<OfficeWorkerResult, { type: "ods" }>["sheets"];
+type IBook = Extract<OfficeWorkerResult, { type: "epub" }>;
 
 type IState =
   | { Kind: "loading" }
@@ -62,7 +64,8 @@ type IState =
   | { Kind: "notebook"; Notebook: INotebook; SizeBytes: number }
   | { Kind: "document"; Document: IPrepared }
   | { Kind: "pages"; Pages: IPages; SizeBytes: number }
-  | { Kind: "sheets"; Sheets: ISheets; SizeBytes: number; Worker: Worker };
+  | { Kind: "sheets"; Sheets: ISheets; SizeBytes: number; Worker: Worker }
+  | { Kind: "book"; Book: IBook; SizeBytes: number; Worker: Worker };
 
 function PreparedDocument(props: { document: IPrepared; onError: (cause: unknown) => void }) {
   const [details, setDetails] = createSignal("");
@@ -178,6 +181,9 @@ function OfficeViewer(props: {
       else if (data.type === "ods") {
         clearTimeout(timeout);
         setState({ Kind: "sheets", Sheets: data.sheets, SizeBytes: sizeBytes, Worker: worker });
+      } else if (data.type === "epub") {
+        clearTimeout(timeout);
+        setState({ Kind: "book", Book: data, SizeBytes: sizeBytes, Worker: worker });
       }
     });
     unlock = (password) => {
@@ -301,6 +307,18 @@ function OfficeViewer(props: {
               name={props.name}
               sizeBytes={held().SizeBytes}
               positionKey={props.positionKey}
+              worker={held().Worker}
+            />
+          </Loading>
+        )}
+      </Match>
+      <Match when={only("book")}>
+        {(held) => (
+          <Loading fallback={<SurfaceLoading />}>
+            <EpubView
+              book={held().Book}
+              name={props.name}
+              sizeBytes={held().SizeBytes}
               worker={held().Worker}
             />
           </Loading>
