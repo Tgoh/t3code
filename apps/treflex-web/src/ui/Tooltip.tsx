@@ -224,7 +224,8 @@ function TipPopup(props: { tip: IOpenTip; onLost: () => void }) {
 }
 
 function tooltipController() {
-  const [open, setOpen] = createSignal<IOpenTip | null>(null);
+  // A closing dialog returns the focus to its opener from a cleanup, which shows the opener's tip.
+  const [open, setOpen] = createSignal<IOpenTip | null>(null, { ownedWrite: true });
   let hovered: HTMLElement | null = null;
   let pending: ReturnType<typeof setTimeout> | undefined;
   let grace: ReturnType<typeof setTimeout> | undefined;

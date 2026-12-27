@@ -490,9 +490,9 @@ function AttachmentChip(props: { file: IWireAttachment; copy?: string | undefine
         </Show>
         <span class={CONTEXT_CHIP_LABEL}>{props.file.name}</span>
       </button>
-      <Show when={expanded()}>
-        <ImageOverlay file={props.file} onClose={() => setExpanded(false)} />
-      </Show>
+      <Presence when={expanded()}>
+        {() => <ImageOverlay file={props.file} onClose={() => setExpanded(false)} />}
+      </Presence>
     </>
   );
 }

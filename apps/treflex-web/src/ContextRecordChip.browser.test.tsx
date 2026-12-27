@@ -264,6 +264,31 @@ describe("the other kinds of context", () => {
     expect(at.host.querySelector("[aria-label='File attachment, song.mp3']")).toBeNull();
     expect(at.host.querySelector("[data-state=unresolved]")).toBeNull();
   });
+
+  it("opens a sent image from its chip, and again after closing it", async () => {
+    const image = { name: "shot.png", mimeType: "image/png", sizeBytes: 10 };
+    const record = {
+      ...image,
+      version: 1,
+      kind: "image",
+      contextId: "image_i1",
+      label: "shot.png",
+      attachmentId: "i1",
+    };
+    await mount({
+      text: `see ${chipOf(record as never)} now`,
+      records: [record],
+      attachments: [{ ...image, type: "image", id: "i1" }],
+    });
+    const chip = page.getByRole("button", { name: "Image attachment, shot.png" });
+    const back = page.getByRole("button", { name: "Back, close preview" });
+    for (let time = 0; time < 2; time++) {
+      await chip.click();
+      await expect.element(back).toBeVisible();
+      await back.click();
+      await expect.element(back).not.toBeInTheDocument();
+    }
+  });
 });
 
 describe("copying a chip", () => {
