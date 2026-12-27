@@ -82,6 +82,7 @@ import {
   openFile as openFileAction,
   projectName,
   refreshDiff,
+  pickGitRepository,
   selectDiffGitRepository,
   selectDiffRepository,
   setDiffFilesCollapsed,
@@ -256,10 +257,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
   const settings = () => sessionDiffSettings();
   const turns = createMemo(() => diffTurns(threadState()));
   const gitRepositories = () => sessionDiffGitRepositories();
-  const gitRepository = () =>
-    gitRepositories().Repositories.find(
-      (repository) => repository.RepositoryPath === panel().GitRepository,
-    ) ?? null;
+  const gitRepository = () => pickGitRepository(gitRepositories(), panel().GitRepository);
   const ofSide = () => panel().ThreadId !== threadState().ThreadId;
   const latestTurn = () => turns()[0]?.TurnCount ?? null;
   const [wrapOverride, setWrapOverride] = createSignal<boolean | null>(null);

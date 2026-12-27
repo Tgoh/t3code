@@ -878,7 +878,7 @@ export function* diffRepositoryRoot(draft: IThreadSession): SelectorGenerator<st
 
 // The repository the Git scopes read: the one chosen while it's still listed, else the thread's
 // folder, or the latest changed repository where that folder isn't one.
-function pickGitRepository(
+export function pickGitRepository(
   {
     Repositories,
     FolderIsRepository,
