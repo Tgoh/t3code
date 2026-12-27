@@ -1,6 +1,13 @@
-import { CodeView, type CodeViewDiffItem, type CodeViewOptions } from "@pierre/diffs";
+import {
+  CodeView,
+  type CodeViewDiffItem,
+  type CodeViewOptions,
+  type FileDiffContentsLoader,
+} from "@pierre/diffs";
+import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, onCleanup, untrack } from "solid-js";
 
+import { copyText } from "./clipboard";
 import { THEME_NAMES } from "./codeHighlighter";
 import {
   compactCount,
@@ -11,9 +18,11 @@ import {
 } from "./diffRendering";
 import { acquireDiffWorkers, followScheme } from "./diffWorkers";
 import { createFileJump, type IJump } from "./fileJump";
+import { createNoteSlots } from "./lineNoteSlots";
 import { noteLongLines } from "./previewDom";
 import { buttonVariants } from "./ui/Button";
 import { ADDED_TEXT, REMOVED_TEXT } from "./ui/notes";
+import { ANCHORED_COPY_TOAST_TIMEOUT_MS, showAnchoredCopyErrorToast } from "./ui/Toast";
 
 // Follows StyledDiffCodeView and AnnotatableCodeView in apps/web/src/components/diffs, and the
 // diff options and header handling of apps/web/src/components/DiffPanel.tsx.
@@ -28,14 +37,21 @@ export interface IShownFile {
   /** The listed totals, which stand in for counts of the lines held; null shows none. */
   Stat: { additions: number; deletions: number } | null;
   Problem: "failed" | "truncated" | null;
+  /** The path of a changed image to draw in place of lines. */
+  Image: string | null;
 }
 
 const CANCELS_JUMP = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
 const DIFF_LINE_KINDS = { "change-deletion": "Removed", "change-addition": "Added" };
 
 const COLLAPSE_BUTTON = buttonVariants({ variant: "ghost", size: "icon-micro", class: "-ms-0.5" });
-const PROBLEM_BUTTON = buttonVariants({ variant: "ghost-muted", size: "icon-micro" });
+const SUFFIX_BUTTON = buttonVariants({ variant: "ghost-muted", size: "icon-micro" });
 const ICONS = {
+  check: ["M20 6 9 17l-5-5"],
+  copy: [
+    "M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z",
+    "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2",
+  ],
   right: ["m9 18 6-6-6-6"],
   down: ["m6 9 6 6 6-6"],
   retry: ["M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8", "M21 3v5h-5"],
@@ -84,7 +100,7 @@ function collapseButton(key: string, path: string, collapsed: boolean): HTMLButt
 function problemButton(path: string, problem: "failed" | "truncated"): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
-  button.className = PROBLEM_BUTTON;
+  button.className = SUFFIX_BUTTON;
   if (problem === "failed") button.dataset.diffRetryPath = path;
   button.dataset.tip =
     problem === "failed"
@@ -117,23 +133,63 @@ function statLabel(stat: { additions: number; deletions: number }): HTMLElement 
   return label;
 }
 
+// Follows apps/web/src/components/DiffFilePathCopyButton.tsx.
+function copyButton(path: string): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = SUFFIX_BUTTON;
+  // styles.css hides it by this attribute until the file is hovered or the button focused.
+  button.dataset.diffCopyPath = path;
+  showCopied(button, false);
+  return button;
+}
+
+function showCopied(button: HTMLButtonElement, copied: boolean): void {
+  button.dataset.tip = copied ? "Copied" : "Copy path";
+  button.setAttribute("aria-label", copied ? "Copied" : "Copy file path");
+  button.replaceChildren(
+    svgIcon(copied ? "check" : "copy", copied ? "size-3 text-success" : "size-3"),
+  );
+}
+
+async function copyPath(button: HTMLButtonElement, text: string): Promise<void> {
+  if (!(await copyText(text))) {
+    showAnchoredCopyErrorToast(button, "Failed to copy text to the clipboard.");
+    return;
+  }
+  showCopied(button, true);
+  setTimeout(() => showCopied(button, false), ANCHORED_COPY_TOAST_TIMEOUT_MS);
+}
+
+/** The path a file header's title names, for an event on it. */
+const titlePath = (event: Event): string | null =>
+  event
+    .composedPath()
+    .find(
+      (node): node is HTMLElement => node instanceof HTMLElement && node.hasAttribute("data-title"),
+    )?.textContent || null;
+
+type IHeaderClick =
+  | { Open: string }
+  | { Toggle: string }
+  | { Retry: string }
+  | { Copy: string; Button: HTMLButtonElement };
+
 /** What a click in a file header asks for: the title opens the file, the rest of it toggles. */
-function headerClick(
-  event: MouseEvent,
-): { Open: string } | { Toggle: string } | { Retry: string } | null {
+function headerClick(event: MouseEvent): IHeaderClick | null {
   const path = event.composedPath();
   const button = path.find((node): node is HTMLButtonElement => node instanceof HTMLButtonElement);
   if (button !== undefined) {
+    const copy = button.dataset.diffCopyPath;
+    if (copy !== undefined) return { Copy: copy, Button: button };
     const retry = button.dataset.diffRetryPath;
     if (retry !== undefined) return { Retry: retry };
     const key = button.dataset.diffFileKey;
     return key === undefined ? null : { Toggle: key };
   }
   if (path.some((node) => node instanceof HTMLAnchorElement)) return null;
-  const title = path.find(
-    (node): node is HTMLElement => node instanceof HTMLElement && node.hasAttribute("data-title"),
-  );
-  if (title?.textContent) return { Open: title.textContent };
+  const title = titlePath(event);
+  if (title !== null) return { Open: title };
   const header = path.find(
     (node): node is HTMLElement =>
       node instanceof HTMLElement && node.hasAttribute("data-diffs-header"),
@@ -146,10 +202,26 @@ function headerClick(
   return key ? { Toggle: key } : null;
 }
 
-const toItem = (file: IShownFile): CodeViewDiffItem<undefined> => ({
+/** An image drawn below its file's header. */
+interface IImageNote {
+  Key: string;
+  Path: string;
+}
+
+const toItem = (file: IShownFile): CodeViewDiffItem<IImageNote> => ({
   id: file.Entry.Key,
   type: "diff",
   fileDiff: file.Entry.FileDiff,
+  annotations:
+    file.Image === null
+      ? []
+      : [
+          {
+            side: "additions",
+            lineNumber: 0,
+            metadata: { Key: file.Entry.Key, Path: file.Image },
+          },
+        ],
   collapsed: file.Collapsed,
   version: fnv1a32(
     JSON.stringify([
@@ -159,6 +231,7 @@ const toItem = (file: IShownFile): CodeViewDiffItem<undefined> => ({
       file.Stat?.additions,
       file.Stat?.deletions,
       file.Problem,
+      file.Image,
     ]),
   ),
 });
@@ -177,7 +250,15 @@ export default function DiffCodeView(props: {
   /** Wanted files drew their headers, in order down the page. */
   onWanted: (paths: string[]) => void;
   onRetry: (path: string) => void;
+  /** A right-click on a file's title. */
+  onMenu: (path: string, at: { X: number; Y: number }) => void;
+  /** A file's path as the copy button copies it. */
+  copiedPath: (path: string) => string;
+  /** Reads a file whole for the lines between its hunks, which stay hidden for good without it. */
+  loadFile: FileDiffContentsLoader | null;
+  image: (path: string) => JSX.Element;
 }) {
+  const slots = createNoteSlots<IImageNote>({ key: (note) => note.Key });
   let shown = new Map<string, IShownFile>();
   const toItems = (files: IShownFile[]) => {
     shown = new Map(files.map((file) => [file.Entry.Key, file]));
@@ -196,7 +277,12 @@ export default function DiffCodeView(props: {
     drawn.add(path);
   };
   const workers = acquireDiffWorkers(untrack(() => props.scheme));
-  const options = (): CodeViewOptions<undefined, undefined> => ({
+  const loadDiffFiles: FileDiffContentsLoader = async (fileDiff) => {
+    if (props.loadFile === null) throw new Error("This diff's files can't be read.");
+    return props.loadFile(fileDiff);
+  };
+  const options = (): CodeViewOptions<IImageNote, undefined> => ({
+    ...(props.loadFile === null ? {} : { loadDiffFiles }),
     diffStyle: props.split ? "split" : "unified",
     lineDiffType: "none",
     overflow: props.wrap ? "wrap" : "scroll",
@@ -223,9 +309,15 @@ export default function DiffCodeView(props: {
       return collapseButton(item.id, path, item.collapsed === true);
     },
     renderHeaderFilenameSuffix: (fileDiff, { item }) => {
+      const path = fileDiffPath(fileDiff);
       const problem = shown.get(item.id)?.Problem;
-      return problem ? problemButton(fileDiffPath(fileDiff), problem) : undefined;
+      const suffix = document.createElement("span");
+      suffix.className = "inline-flex items-center";
+      suffix.append(copyButton(path));
+      if (problem) suffix.append(problemButton(path, problem));
+      return suffix;
     },
+    renderAnnotation: ({ metadata }) => slots.element(metadata),
     renderHeaderMetadata: (_fileDiff, { item }) => {
       const stat = shown.get(item.id)?.Stat;
       return stat ? statLabel(stat) : undefined;
@@ -234,7 +326,7 @@ export default function DiffCodeView(props: {
       if ((next.collapsed === true) !== (_item.collapsed === true)) props.onToggle(next.id);
     },
   });
-  const view = new CodeView<undefined, undefined>(untrack(options), workers.pool);
+  const view = new CodeView<IImageNote, undefined>(untrack(options), workers.pool);
   // Captured, so a header's click is handled before Pierre's own handlers inside its shadow root.
   const onClick = (event: MouseEvent) => {
     const action = headerClick(event);
@@ -242,7 +334,14 @@ export default function DiffCodeView(props: {
     event.stopPropagation();
     if ("Open" in action) props.onOpen(action.Open);
     else if ("Retry" in action) props.onRetry(action.Retry);
+    else if ("Copy" in action) void copyPath(action.Button, props.copiedPath(action.Copy));
     else props.onToggle(action.Toggle);
+  };
+  const onContextMenu = (event: MouseEvent) => {
+    const path = titlePath(event);
+    if (path === null) return;
+    event.preventDefault();
+    props.onMenu(path, { X: event.clientX, Y: event.clientY });
   };
   const jump = createFileJump(
     (key) => view.getItem(key) !== undefined,
@@ -256,11 +355,13 @@ export default function DiffCodeView(props: {
     view.render(true);
     jump.request(untrack(() => props.reveal));
     element.addEventListener("click", onClick, true);
+    element.addEventListener("contextmenu", onContextMenu, true);
     const cancel = () => jump.cancel();
     for (const type of CANCELS_JUMP)
       element.addEventListener(type, cancel, { capture: true, passive: true });
     return () => {
       element.removeEventListener("click", onClick, true);
+      element.removeEventListener("contextmenu", onContextMenu, true);
       for (const type of CANCELS_JUMP) element.removeEventListener(type, cancel, true);
     };
   });
@@ -270,7 +371,7 @@ export default function DiffCodeView(props: {
     { defer: true },
   );
   createEffect(
-    () => [props.split, props.wrap, props.scheme, props.listed],
+    () => [props.split, props.wrap, props.scheme, props.listed, props.loadFile === null],
     () => {
       view.setOptions(untrack(options));
       view.render(true);
@@ -297,9 +398,12 @@ export default function DiffCodeView(props: {
     workers.release();
   });
   return (
-    <div
-      ref={setHost}
-      class="diff-render-surface h-full min-h-0 overflow-auto outline-none [--code-background:var(--background)]"
-    />
+    <>
+      <div
+        ref={setHost}
+        class="diff-render-surface h-full min-h-0 overflow-auto outline-none [--code-background:var(--background)]"
+      />
+      <slots.Notes>{(note) => props.image(note().Path)}</slots.Notes>
+    </>
   );
 }

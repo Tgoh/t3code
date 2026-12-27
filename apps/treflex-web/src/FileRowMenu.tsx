@@ -1,27 +1,18 @@
 import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
-import { For, Show } from "solid-js";
-import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
+import { Show } from "solid-js";
+import { useDispatch, useEntity, useProvider } from "treflex-solid";
 
 import { copyText } from "./clipboard";
 import { typeIntoComposer } from "./composerFocus";
-import { editorLabel, revealLabel } from "./editors";
-import Environment, { editors, openInFileManager, openMode } from "./Environment";
+import Environment from "./Environment";
 import { useFileDownload } from "./fileDownload";
 import { joinHostPath } from "./filePath";
 import { isMarkdownPreviewFile } from "./filePreview";
-import { openWithEditor } from "./Files";
-import { EditorIcon } from "./OpenInPicker";
+import { OpenFileItems } from "./OpenFileItems";
 import { setPreferences } from "./Preferences";
 import ThreadSession from "./ThreadSession";
-import {
-  MenuItem,
-  MenuItemLabel,
-  MenuPopup,
-  MenuSub,
-  MenuSubPopup,
-  MenuSubTrigger,
-} from "./ui/Menu";
+import { MenuItem, MenuPopup } from "./ui/Menu";
 import { toastManager } from "./ui/toastStore";
 
 export interface IFileRow {
@@ -57,21 +48,11 @@ export function FileRowMenu(props: {
   onClose: () => void;
 }) {
   const environment = useProvider(Environment);
-  const environmentState = useEntity(environment);
-  const environmentEditors = useSelect(editors, environment);
-  const environmentOpenMode = useSelect(openMode, environment);
   const dispatch = useDispatch();
   const download = useFileDownload();
   const addToChat = useAddToChat();
   const absolute = () => joinHostPath(props.root, props.row.Path);
   const mention = () => serializeComposerFileLink(props.host ? absolute() : props.row.Path);
-  const installed = () =>
-    environmentOpenMode() === "local-exec" ? environmentEditors().Available : [];
-  const codeEditors = () => installed().filter((editor) => editor !== "file-manager");
-  const reveal = () =>
-    environmentOpenMode() === "local-exec" ? revealLabel(environmentState().Replica.Config) : null;
-  const openWith = (editor: string, failure: string) =>
-    void dispatch(openWithEditor, environment, absolute(), editor, failure);
   const copy = async (text: string, failure: string) => {
     if (await copyText(text)) return;
     toastManager.add({
@@ -101,34 +82,7 @@ export function FileRowMenu(props: {
           Open preview
         </MenuItem>
       </Show>
-      <Show when={installed().includes("file-manager")}>
-        <MenuItem onClick={() => openWith("file-manager", "Could not open file")}>Open</MenuItem>
-      </Show>
-      <Show when={reveal()}>
-        {(label) => (
-          <MenuItem onClick={() => void dispatch(openInFileManager, environment, absolute(), true)}>
-            {label()}
-          </MenuItem>
-        )}
-      </Show>
-      <Show when={codeEditors().length > 0}>
-        <MenuSub>
-          <MenuSubTrigger>Open with</MenuSubTrigger>
-          <MenuSubPopup>
-            <For each={codeEditors()}>
-              {(editor) => {
-                const label = editorLabel(editor, navigator.platform);
-                return (
-                  <MenuItem onClick={() => openWith(editor, `Could not open in ${label}`)}>
-                    <EditorIcon editor={editor} />
-                    <MenuItemLabel>{label}</MenuItemLabel>
-                  </MenuItem>
-                );
-              }}
-            </For>
-          </MenuSubPopup>
-        </MenuSub>
-      </Show>
+      <OpenFileItems path={absolute()} />
       <Show when={!props.row.Folder}>
         <MenuItem onClick={() => download(props.root, props.row.Path)}>Download</MenuItem>
       </Show>
