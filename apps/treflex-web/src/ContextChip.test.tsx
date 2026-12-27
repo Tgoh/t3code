@@ -5,6 +5,7 @@ import { TreflexProvider } from "treflex-solid";
 import { expect, it } from "vite-plus/test";
 
 import Environment from "./Environment";
+import { FolderCatalog } from "./FolderCatalog";
 import { Markdown } from "./Markdown";
 import OpenThread from "./OpenThread";
 import { configSnapshot, connect, replayProvider } from "./testing/server";
@@ -34,7 +35,9 @@ it("shows the skills and models a message names as chips, outside headings, link
         <Environment value={server.environment()}>
           <OpenThread value={server.thread()}>
             <ThreadSession value={server.session()}>
-              <Markdown text={text()} fromUser={false} />
+              <FolderCatalog>
+                <Markdown text={text()} fromUser={false} />
+              </FolderCatalog>
             </ThreadSession>
           </OpenThread>
         </Environment>

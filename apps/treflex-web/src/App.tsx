@@ -29,6 +29,7 @@ import {
 import Dictation from "./Dictation";
 import { DictationIndicator } from "./DictationControls";
 import Environment from "./Environment";
+import { FolderCatalog } from "./FolderCatalog";
 import {
   adjacentThread,
   isEditable,
@@ -134,7 +135,9 @@ const NewThreadViewBody = () => {
 const NewThreadView = (props: { state: IThreadSession }) => {
   return (
     <ThreadSession value={props.state}>
-      <NewThreadViewBody />
+      <FolderCatalog>
+        <NewThreadViewBody />
+      </FolderCatalog>
     </ThreadSession>
   );
 };

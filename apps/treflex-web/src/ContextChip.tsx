@@ -10,13 +10,14 @@ import { formatProviderSkillDisplayName, matchInlineSkills } from "@t3tools/shar
 import { parseThemeColor } from "@t3tools/shared/themeColors";
 import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
-import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
+import { useDispatch, useEntity, useProvider } from "treflex-solid";
 
 import { ProviderIcon, providerLogoColor } from "./brand";
 import Environment from "./Environment";
+import { useOffered } from "./FolderCatalog";
 import { Package } from "./icons";
 import { instanceEntries } from "./modelOptions";
-import ThreadSession, { menuCatalog, openFile } from "./ThreadSession";
+import { openFile } from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { PopoverPopup } from "./ui/Popover";
 import { Presence } from "./ui/Presence";
@@ -171,8 +172,8 @@ function prosePieces(text: string, skills: readonly ProviderMentionSkill[]): IPr
 }
 
 function MentionPieces(props: { text: string }) {
-  const catalog = useSelect(menuCatalog, useProvider(ThreadSession));
-  const pieces = createMemo(() => prosePieces(props.text, catalog().Skills));
+  const offered = useOffered();
+  const pieces = createMemo(() => prosePieces(props.text, offered().Skills));
   return (
     <For each={pieces()} keyed={false}>
       {(piece) => {

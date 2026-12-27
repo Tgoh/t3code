@@ -26,13 +26,8 @@ import {
 } from "./composerMenu";
 import { mentionItems } from "./composerMentions";
 import Environment from "./Environment";
-import {
-  folderKey,
-  getDefaultFolderSkills,
-  type IFolderSkills,
-  type IFolderTarget,
-  scanFolder,
-} from "./folderSkills";
+import { FolderSkillsProvider, useFolderTarget, useOffered } from "./FolderCatalog";
+import { scanFolder } from "./folderSkills";
 import { Blocks, Folder, MessagesSquare, Package, Settings, UserRound } from "./icons";
 import { stepHighlight } from "./listNavigation";
 import { FileIcon } from "./Markdown";
@@ -90,29 +85,16 @@ export function useComposerMenu(text: () => string, cursor: () => number | null)
   const dispatch = useDispatch();
   const filesState = useEntity(files);
   const searchOlderThreads = useOlderThreadSearch();
-  const folder = useProvider(FolderSkillsProvider, getDefaultFolderSkills);
+  const folder = useProvider(FolderSkillsProvider);
   const folderState = useEntity(folder);
   const scanning = useInFlight(scanFolder, () => folderState());
   const offers = useSelect(slashOffers, session);
-  const scanTarget = (): IFolderTarget | null => {
-    const instanceId = sessionMenuCatalog().InstanceId;
-    const cwd = sessionFileSearchRoot();
-    return instanceId === null || cwd === null
-      ? null
-      : { EnvironmentId: sessionState().EnvironmentId, InstanceId: instanceId, Cwd: cwd };
-  };
+  const scanTarget = useFolderTarget();
   const scan = () => {
     const target = scanTarget();
     if (target !== null) void dispatch(scanFolder, folder, target, clockNow());
   };
-  /** What the provider offers in this folder once scanned, and what it offers anywhere until then. */
-  const offered = () => {
-    const target = scanTarget();
-    const { Key, Catalog } = folderState();
-    return target !== null && Catalog !== null && Key === folderKey(target)
-      ? Catalog
-      : sessionMenuCatalog();
-  };
+  const offered = useOffered();
   const searching = () => {
     const held = open();
     if (held === null) return false;
@@ -189,7 +171,6 @@ export function useComposerMenu(text: () => string, cursor: () => number | null)
 }
 
 const FileSearchProvider = createProvider<IFileSearch>("FileSearch", { component: true });
-const FolderSkillsProvider = createProvider<IFolderSkills>("FolderSkills", { component: true });
 
 // Follows SkillSourceBadge in apps/web/src/components/chat/ComposerCommandMenu.tsx.
 const SOURCES: Record<ProviderSkillSourceKind, { Icon: typeof Folder; Label: string }> = {
