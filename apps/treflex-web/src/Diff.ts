@@ -30,18 +30,23 @@ import {
   type IDiffSource,
 } from "./Infrastructure/sourceControlEffects";
 
-/** Stock's diff scopes: a turn, the branch's changes ("Changes"), or what isn't committed. */
-export type IDiffScope = "turn" | "branch" | "unstaged";
+type IGitScope = "branch" | "unstaged" | "commit";
+
+/** Stock's diff scopes: a turn, the branch's changes ("Changes"), what isn't committed, or a commit. */
+export type IDiffScope = "turn" | IGitScope;
 
 /** Stock's `DiffPanelDefaultScope`: the scope picked last, which the diff opens on. */
 export type IDiffDefaultScope = "branch" | "unstaged" | "latest-turn";
+
+const movesWithGit = (scope: IDiffScope): scope is "branch" | "unstaged" =>
+  scope === "branch" || scope === "unstaged";
 
 export const Status = action(function* Status(
   draft: IDiffPanel,
   message: ResourceDeliveryOf<"Diff/Status">,
 ) {
   const held = draft.Status;
-  if (isEnded(message) || held === undefined || draft.Scope === "turn") return;
+  if (isEnded(message) || held === undefined || !movesWithGit(draft.Scope)) return;
   if (message.BranchChanges === null) return;
   const revision = draft.Scope === "unstaged" ? message.WorkingTree : message.BranchChanges;
   const last = held.Revision;
@@ -62,7 +67,7 @@ export const Return = action(function* Return(
   message: ResourceDeliveryOf<"Diff/Return">,
 ) {
   const held = draft.Status;
-  if (isEnded(message) || held === undefined || draft.Scope === "turn") return;
+  if (isEnded(message) || held === undefined || !movesWithGit(draft.Scope)) return;
   const now = yield* clockNowEffect();
   if (now - draft.ReadAt < RETURN_FLOOR_MS || (yield* inFlight(loadDiff, draft))) return;
   const { EnvironmentId, Cwd } = held;
@@ -83,6 +88,10 @@ export interface IDiffPanel extends Entity<IDiffPanel> {
   Repository: string | null;
   /** The tracked repository the branch and working tree scopes read; null is the thread's folder. */
   GitRepository: string | null;
+  /** The commit the commit scope shows; its subject arrives with the diff. */
+  Commit?: { Sha: string; Subject: string | null };
+  /** The branch picked to compare with, kept across scopes; absent leaves it to the server. */
+  ComparesWith?: string;
   IgnoreWhitespace: boolean;
   /** Files collapsed or expanded by hand, by file key; the rest follow the setting. */
   Collapsed: Record<string, boolean>;
@@ -224,8 +233,11 @@ const readPatchGroup = action(function* readPatchGroup(
         EnvironmentId: status.EnvironmentId,
         Cwd: status.Cwd,
         Source: sourceOf(scope),
+        ...(scope === "commit" && draft.Commit !== undefined
+          ? { CommitSha: draft.Commit.Sha }
+          : {}),
         IgnoreWhitespace: draft.IgnoreWhitespace,
-        BaseRef: draft.BaseRef ?? null,
+        BaseRef: scope === "commit" ? null : (draft.BaseRef ?? null),
         MergeBase: draft.MergeBase ?? null,
         Files: files,
       }),
@@ -255,8 +267,12 @@ const readPatchGroup = action(function* readPatchGroup(
 const matches = (patch: IFilePatch, file: IDiffFile) =>
   patch.Fingerprint !== null && patch.Fingerprint === file.Fingerprint;
 
-const sourceOf = (scope: "branch" | "unstaged"): IDiffSource =>
-  scope === "branch" ? "branch-range" : "working-tree";
+const SOURCES: Record<IGitScope, IDiffSource> = {
+  branch: "branch-range",
+  unstaged: "working-tree",
+  commit: "commit",
+};
+const sourceOf = (scope: IGitScope): IDiffSource => SOURCES[scope];
 
 /**
  * Follows `repositoryFileTarget` in stock's DiffPanel.tsx: a Git scope of a tracked repository
@@ -286,7 +302,7 @@ export function repositoryFileTarget(
 
 export type IDiffRequest =
   | { Scope: "turn"; EnvironmentId: string; ThreadId: string; ToTurnCount: number }
-  | { Scope: "branch" | "unstaged"; EnvironmentId: string; Cwd: string };
+  | { Scope: IGitScope; EnvironmentId: string; Cwd: string };
 
 function* readDiff(draft: IDiffPanel, request: IDiffRequest): OpenGenerator {
   if (request.Scope === "turn") {
@@ -309,7 +325,18 @@ function* readDiff(draft: IDiffPanel, request: IDiffRequest): OpenGenerator {
     Cwd: request.Cwd,
     Source: sourceOf(request.Scope),
     IgnoreWhitespace: draft.IgnoreWhitespace,
+    ...(request.Scope === "branch" && draft.ComparesWith !== undefined
+      ? { BaseRef: draft.ComparesWith }
+      : {}),
   };
+  if (request.Scope === "commit") {
+    const { Commit: commit } = draft;
+    if (commit === undefined) return;
+    const diff = yield* open(branchDiffEffect({ ...asked, CommitSha: commit.Sha }));
+    yield* listFiles(draft, diff);
+    draft.Commit = { Sha: commit.Sha, Subject: diff.CommitSubject ?? null };
+    return;
+  }
   // Untracked files can take long to find, so a first read shows the rest without them.
   if (draft.Text !== null && draft.Incomplete === undefined) {
     yield* listFiles(draft, yield* open(branchDiffEffect(asked)));
@@ -375,16 +402,30 @@ export interface IKeptDiff {
   Patches: Record<string, IFilePatch>;
 }
 
-export const keptDiffKey = (cwd: string, scope: IDiffScope, ignoreWhitespace: boolean): string =>
-  JSON.stringify([cwd, scope, ignoreWhitespace]);
+export const keptDiffKey = (
+  cwd: string,
+  { Scope, ComparesWith, IgnoreWhitespace }: IDiffPanel,
+): string =>
+  JSON.stringify([
+    cwd,
+    Scope,
+    Scope === "branch" ? (ComparesWith ?? null) : null,
+    IgnoreWhitespace,
+  ]);
 
 /** What a Git scope's panel holds, by its key, or null while that's incomplete. */
 export function keepDiff(panel: IDiffPanel): { Key: string; Kept: IKeptDiff } | null {
   const { Status: status, Text: text } = panel;
-  if (status === undefined || text === null || panel.Incomplete || panel.Error !== undefined)
+  if (
+    status === undefined ||
+    text === null ||
+    panel.Incomplete ||
+    panel.Error !== undefined ||
+    !movesWithGit(panel.Scope)
+  )
     return null;
   return {
-    Key: keptDiffKey(status.Cwd, panel.Scope, panel.IgnoreWhitespace),
+    Key: keptDiffKey(status.Cwd, panel),
     Kept: {
       Diff: {
         Diff: text,
