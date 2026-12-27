@@ -1,5 +1,5 @@
 import type { AssetResource } from "@t3tools/contracts";
-import { createEffect, Show, untrack } from "solid-js";
+import { createEffect, createSignal, Show, untrack } from "solid-js";
 import { useEntity, useProvider, useResource, useSelect } from "treflex-solid";
 
 import Environment from "./Environment";
@@ -72,6 +72,8 @@ export function SourceView(props: {
   onEdit?: ((text: string, base: string) => Promise<void>) | undefined;
   /** For a file past the first megabyte; see `FileCodeView`. */
   large?: { Complete: boolean; Highlight: boolean } | undefined;
+  /** Told the drawn text's element each time it's drawn. */
+  onRendered?: ((node: HTMLElement) => void) | undefined;
 }) {
   const environment = useProvider(Environment);
   const environmentColorScheme = useSelect(colorScheme, environment);
@@ -88,8 +90,25 @@ export function SourceView(props: {
       onRevealed={props.onRevealed}
       onEdit={props.onEdit}
       large={props.large}
+      onRendered={props.onRendered}
     />
   );
+}
+
+/** Counts returns of the connection, for a preview that loads again if it hadn't by then. */
+export function useReconnects() {
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const stream = useResource(() => environmentState().Replica.Shell, "Shell/Stream");
+  const [reconnects, setReconnects] = createSignal(0);
+  createEffect(
+    () => rowConnection(stream.status()) === "connected",
+    (connected) => {
+      if (connected) setReconnects((count) => count + 1);
+    },
+    { defer: true },
+  );
+  return reconnects;
 }
 
 export function useSignedMedia(resource: AssetResource, revision: () => number) {
