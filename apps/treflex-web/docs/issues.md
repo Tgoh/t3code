@@ -144,7 +144,7 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 - A new thread's last picked model and each model's options are kept in this port's `localStorage`, not stock's draft store, so the two clients remember picks separately.
 - A new thread asks the server to generate its title, which uses the server's title provider. On this machine that's Codex, which fails to spawn, so titles fall back to the text.
 - Assistant markdown is lexed whole on every delta, though only the changed block re-renders. A delta takes about 1 ms at 2 KB, 2.3 ms at 10 KB, 6 ms at 30 KB and 19 ms at 100 KB before layout, so only a very long message overruns a frame.
-- A tab for a shell another client or an agent opened shows a finished shell as exited, with a Restart button, where stock starts it again on opening the drawer.
+- A tab for a shell another client or an agent opened shows a finished shell as exited, with a Restart button, where stock starts it again on opening the drawer. The tab goes if stock has that shell on screen as it exits, since stock then closes it on the server, or once the server holds more than 128 finished shells. The server reports both the same way as a close by a person, with no reason given.
 - A new-thread draft has no terminal until its thread exists.
 - A failed attach retries on the next socket session, or from the shell's Restart button.
 - Closing a shell waits for the server and shows a failure on its pane, with no fallback to typing `exit`. Stock closes the tab at once and types `exit` if the close fails.

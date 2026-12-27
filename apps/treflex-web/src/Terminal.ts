@@ -37,6 +37,7 @@ import type { IEnvironment } from "./Environment";
 import { closeTerminalEffect } from "./Infrastructure/commandEffects";
 import { ServerError } from "./Infrastructure/serverError";
 import { runScriptEffect } from "./Infrastructure/sourceControlEffects";
+import { typingElsewhereEffect } from "./Infrastructure/terminalFocus";
 import {
   DEFAULT_TERMINAL_HEIGHT,
   type IObservedTerminals,
@@ -248,6 +249,15 @@ function* recall(draft: ITerminal): ActionGenerator {
   for (const id of kept.TerminalIds) yield* addShell(draft, id, held.Launches[id]!);
 }
 
+/** The shell shown after a tab goes takes the keyboard only if the tab was closed here. */
+function* followClosedTab(draft: ITerminal, closedHere: boolean): ActionGenerator {
+  for (const shell of Object.values(draft.Shells)) shell.FocusOnMount = false;
+  if (!closedHere || !draft.Open || !(yield* select(isThreadSelected, draft))) return;
+  // The server answers a close late, by when the person may be writing a message.
+  if (yield* typingElsewhereEffect()) return;
+  yield* activateShell(draft, draft.Layout.ActiveTerminalId, true);
+}
+
 /** Matches the tabs to the thread's shells on the server, and returns the ones it added. */
 function* reconcile(draft: ITerminal): ActionGenerator<ITerminalShell[]> {
   const server = (yield* getData(draft, "Replica"))?.Terminals ?? null;
@@ -263,12 +273,19 @@ function* reconcile(draft: ITerminal): ActionGenerator<ITerminalShell[]> {
   const observed =
     draft.Observed?.SnapshotId === server.SnapshotId ? [...draft.Observed.TerminalIds] : null;
   if (observed?.length === listed.length && observed.every((id) => summaries.has(id))) return [];
+  const previousId = draft.Layout.ActiveTerminalId;
   draft.Layout = reconcileLayout(draft.Layout, listed, observed ?? []);
   draft.Observed = { SnapshotId: server.SnapshotId, TerminalIds: listed };
-  for (const id of Object.keys(draft.Shells)) {
-    if (!draft.Layout.TerminalIds.includes(id)) delete draft.Shells[id];
+  let closedHere = false;
+  for (const shell of Object.values(draft.Shells)) {
+    if (draft.Layout.TerminalIds.includes(shell.TerminalId)) continue;
+    // The server can drop a shell from its list before it answers the close.
+    closedHere ||= yield* select(isEnding, shell);
+    delete draft.Shells[shell.TerminalId];
   }
   if (draft.Layout.TerminalIds.length === 0) draft.Open = false;
+  if (closedHere || draft.Layout.ActiveTerminalId !== previousId)
+    yield* followClosedTab(draft, closedHere);
   const added: ITerminalShell[] = [];
   for (const id of draft.Layout.TerminalIds) {
     if (draft.Shells[id] !== undefined) continue;
@@ -449,8 +466,7 @@ export const TerminalReceiver = receiver("TerminalReceiver", {
     draft.Layout = removeTerminal(draft.Layout, TerminalId);
     delete draft.Shells[TerminalId];
     if (draft.Layout.TerminalIds.length === 0) draft.Open = false;
-    else if (draft.Open && (yield* select(isThreadSelected, draft)))
-      yield* activateShell(draft, draft.Layout.ActiveTerminalId, true);
+    yield* followClosedTab(draft, true);
     yield* remember(draft);
   },
 });
@@ -467,6 +483,10 @@ export const Session = action(function* Session(
 
 named("Terminal", { Session });
 
+function* isEnding(draft: ITerminalShell): SelectorGenerator<boolean> {
+  return yield* inFlight(endShell, draft);
+}
+
 /** The shell a script can share, or null while the server hasn't said which are busy. */
 function* idleShell(draft: ITerminal): SelectorGenerator<string | null> {
   const server = (yield* getData(draft, "Replica"))?.Terminals ?? null;
@@ -475,7 +495,7 @@ function* idleShell(draft: ITerminal): SelectorGenerator<string | null> {
     (held) => held.threadId === draft.ThreadId && held.hasRunningSubprocess,
   ).map((held) => held.terminalId);
   for (const shell of Object.values(draft.Shells)) {
-    if (yield* inFlight(endShell, shell)) busy.push(shell.TerminalId);
+    if (yield* isEnding(shell)) busy.push(shell.TerminalId);
   }
   return reusableShell(draft.Layout.TerminalIds, draft.Layout.ActiveTerminalId, busy);
 }

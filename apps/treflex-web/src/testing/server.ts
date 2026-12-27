@@ -171,6 +171,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/sourceControlEffects")
   | typeof import("../Infrastructure/sourceControlSettings")
   | typeof import("../Infrastructure/stashMemory")
+  | typeof import("../Infrastructure/terminalFocus")
   | typeof import("../Infrastructure/terminalMemory")
   | typeof import("../Infrastructure/textGenerators")
   | typeof import("../Infrastructure/toasts")
@@ -259,6 +260,7 @@ export async function connect({
     Applied: [] as IColorScheme[],
     Schemes: [] as IColorScheme[],
     Fonts: [] as ITerminalFont[],
+    ShellFocuses: 0,
     Favicons: [] as IProjectFaviconTarget[],
     NotifyModes: [] as INotificationMode[],
     InApp: [] as boolean[],
@@ -323,6 +325,7 @@ export async function connect({
     },
     dismissToast: () => {},
     composerCaret: () => null,
+    typingElsewhere: () => false,
     ...commands,
     storedDraft: (effect) => stored.Drafts.get(effect.ThreadId) ?? null,
     storedNewThreads: () =>
@@ -404,7 +407,9 @@ export async function connect({
             device.Schemes.push(scheme);
             device.Fonts.push(font);
           },
-          focus: () => {},
+          focus: () => {
+            device.ShellFocuses += 1;
+          },
         },
         "Device/Appearance": {
           apply: (_ctx: unknown, scheme: IColorScheme) => void device.Applied.push(scheme),

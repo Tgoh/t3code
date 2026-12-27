@@ -468,6 +468,82 @@ describe("the terminal", () => {
       terminal: summary("term-1", { hasRunningSubprocess: true, label: "vite" }),
     });
     expect(label()).toBe("vite");
+    await server.sendTerminals({ type: "upsert", terminal: summary("term-1") });
+    expect(label()).toBe("Terminal 1");
+  });
+
+  it("another client's changes to the tabs never take the keyboard", async () => {
+    const server = await connect();
+    await server.open();
+    await withProject(server, null);
+    await server.runtime.dispatch(openTerminal, server.terminalId());
+    await server.runtime.dispatch(addTerminal, server.terminalId(), null);
+    await server.sendTerminals(listed("manager-1", summary("term-1"), summary("term-2")));
+    const focuses = server.device.ShellFocuses;
+    await server.sendTerminals({ type: "upsert", terminal: summary("term-3") });
+    await server.sendTerminals({
+      type: "upsert",
+      terminal: summary("term-2", { hasRunningSubprocess: true, label: "vite" }),
+    });
+    await server.sendTerminals({ type: "remove", threadId: THREAD_ID, terminalId: "term-2" });
+    const { Layout, Shells } = panel(server);
+    expect(Layout.TerminalIds).toEqual(["term-1", "term-3"]);
+    expect(Object.values(Shells).map((shell) => shell.FocusOnMount)).toEqual([false, false]);
+    expect(server.device.ShellFocuses).toBe(focuses);
+  });
+
+  it.each([
+    { listDropsFirst: false, typing: false },
+    { listDropsFirst: true, typing: false },
+    { listDropsFirst: false, typing: true },
+    { listDropsFirst: true, typing: true },
+  ])(
+    "a tab closed here passes the keyboard on, unless a message is being typed: %o",
+    async ({ listDropsFirst, typing }) => {
+      let answer!: () => void;
+      const server = await connect({
+        commands: {
+          closeTerminal: () => new Promise<void>((resolve) => (answer = resolve)),
+          typingElsewhere: () => typing,
+        },
+      });
+      await server.open();
+      await withProject(server, null);
+      await server.runtime.dispatch(openTerminal, server.terminalId());
+      await server.runtime.dispatch(addTerminal, server.terminalId(), null);
+      await server.sendTerminals(listed("manager-1", summary("term-1"), summary("term-2")));
+      const ending = server.runtime.dispatch(endShell, server.terminalShellId("term-2"));
+      if (listDropsFirst)
+        await server.sendTerminals({ type: "remove", threadId: THREAD_ID, terminalId: "term-2" });
+      answer();
+      await ending;
+      await settled();
+      expect(panel(server)).toMatchObject({
+        Layout: { TerminalIds: ["term-1"] },
+        Shells: { "term-1": { FocusOnMount: !typing } },
+      });
+    },
+  );
+
+  it("another client's shell keeps its tab when it exits, and loses it when closed there", async () => {
+    const server = await connect();
+    await server.open();
+    await withProject(server, null);
+    await server.runtime.dispatch(openTerminal, server.terminalId());
+    await server.sendTerminals(
+      listed("manager-1", summary("term-1"), summary("term-2"), summary("term-3")),
+    );
+    await server.sendTerminals({
+      type: "upsert",
+      terminal: summary("term-2", { status: "exited", pid: null, exitCode: 0 }),
+    });
+    await fireResource(server.runtime, server.terminalShellId("term-2"), "Terminal/Session", {
+      Status: "exited",
+      Error: null,
+    });
+    await server.sendTerminals({ type: "remove", threadId: THREAD_ID, terminalId: "term-3" });
+    expect(panel(server).Layout.TerminalIds).toEqual(["term-1", "term-2"]);
+    expect(panel(server).Shells["term-2"]).toMatchObject({ Status: "exited" });
   });
 
   it("a project script runs in the thread's terminal and shows it, unless the server refuses", async () => {
