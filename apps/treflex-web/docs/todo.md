@@ -68,12 +68,6 @@ Medium. Touches `ItemRequestViews.tsx` (`HandoffCard`) and `ItemRequest.ts` (`ha
 
 For Tam to pick from: the Workflows page and inbox; cancelling a running push; host pressure warnings; `/fork`; reordering queued messages; drag-to-collapse sidebar; Ctrl+Tab recent threads; folder previews of six threads with a folder dot; dropping a thread on a folder to move it; usage bars showing used or remaining; changed-image previews in diffs; Claude's Auto shown unavailable where its settings turn it off; chat file links opening in a dialog or the diff; download from Files and chat links; table "Copy for chat apps" and "Copy as PNG"; the new commands (`thread.toggleRead`, `thread.previousTurn`, `thread.nextTurn`, `composer.sendAndNextThread`, `terminal.previous`, `terminal.next`, Escape for `thread.stop`).
 
-## Before the missing features
-
-The reasons, and what it could break, are in two reports on Tam's PC: `G:\Sorted\Code\t3code-dev-home\notes\treflex-0.4-simplify.md` and `treflex-client-as-scenes.md` beside it.
-
-1. **Server failures through `attempt`,** in place of a `catch` that has to remember `serverError()`, then the lint rule that enforces it (`catch-round-yield`). It also fixes `openTerminalPath` in `Environment.ts`, whose bare `catch` hides our own bugs.
-
 ## 3. Missing features
 
 Each item groups related gaps from `issues.md`, which lists them in full. They can run in parallel, apart from items that touch the same view.

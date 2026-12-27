@@ -564,6 +564,7 @@ export default defineConfig({
           "treflex/no-yield-in-finally": "error",
           "treflex/no-global-open": "error",
           "treflex/no-action-in-lifecycle": "error",
+          "treflex/catch-round-yield": "error",
         },
       },
       {
