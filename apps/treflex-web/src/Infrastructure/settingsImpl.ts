@@ -162,8 +162,9 @@ export const checkProvidersImpl = implementation(checkProvidersEffect, async (in
     input.EnvironmentId,
     requestGuarded(WS_METHODS.serverRefreshProviders, {
       refreshModels: true,
-      reloadSecrets: true,
-      omitProviders: true,
+      ...(input.InstanceId === null
+        ? { reloadSecrets: true, omitProviders: true }
+        : { instanceId: ProviderInstanceId.make(input.InstanceId) }),
     }).pipe(Effect.provideService(RpcPermissionGuard, allowAll)),
   );
 });

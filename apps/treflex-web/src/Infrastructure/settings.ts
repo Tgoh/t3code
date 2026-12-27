@@ -89,9 +89,11 @@ export const saveProviderInstanceEffect = defineEffect<ISaveProviderInstanceEffe
 interface ICheckProvidersEffect extends Effect {
   $Type: "checkProviders";
   EnvironmentId: string;
+  /** Null checks every provider, and reads stored secrets again. */
+  InstanceId: string | null;
 }
 
-/** Checks every provider again, its models and stored secrets included. */
+/** Checks providers again, their models included. */
 export const checkProvidersEffect = defineEffect<ICheckProvidersEffect, void>("checkProviders");
 
 interface IStoredClientSettingsEffect extends Effect {

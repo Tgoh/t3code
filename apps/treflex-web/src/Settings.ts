@@ -618,11 +618,14 @@ export const acceptAgentSignIn = action(function* acceptAgentSignIn(
   }
 });
 
-/** Checks every provider again, and says whether the server did. */
+/** Checks one provider again, or every one, and says whether the server did. */
 export const checkProviders = action(
-  function* checkProviders(draft: IEnvironment): OpenGenerator<boolean> {
+  function* checkProviders(
+    draft: IEnvironment,
+    instanceId: string | null = null,
+  ): OpenGenerator<boolean> {
     const [failure] = yield* attempt(
-      open(checkProvidersEffect({ EnvironmentId: draft.EnvironmentId })),
+      open(checkProvidersEffect({ EnvironmentId: draft.EnvironmentId, InstanceId: instanceId })),
       ServerError,
     );
     if (failure) yield* toastFailure("Could not refresh providers", failure);

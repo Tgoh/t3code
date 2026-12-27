@@ -142,10 +142,17 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 
 ## Providers: a failed refresh shows nothing
 
-- **Where:** `refreshProviders` in `apps/web/src/components/settings/ProviderSettingsPanel.tsx`.
+- **Where:** `refreshProviders` in `apps/web/src/components/settings/ProviderSettingsPanel.tsx`, and `refresh` in `apps/web/src/components/chat/ProviderStatusBanner.tsx`.
 - **What goes wrong:** when the server refuses or the request fails, the page only writes a warning to the console. The button stops spinning and "Checked …" keeps its old time, so the person can't tell the check failed.
 - **Status:** found by reading the code, not reproduced.
 - **Treflex:** doesn't share it. The failure shows as a toast.
+
+## Threads: the provider status banner covers the details card
+
+- **Where:** `ProviderStatusBanner` in `apps/web/src/components/chat/ProviderStatusBanner.tsx`, shown in `ChatBannerLane.tsx`.
+- **What goes wrong:** the banner is as wide as its message, up to the whole chat area, so a long message runs over the left side of the thread details card and hides its icons and labels.
+- **Status:** reproduced in stock web on 2026-12-28 at 1440 px, on an open thread and on a new-thread draft.
+- **Treflex:** doesn't share it. The banner keeps to the messages' column.
 
 ## Files: a live SQLite database's newest rows are left out without a word
 

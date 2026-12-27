@@ -269,6 +269,8 @@ export interface IEnvironment extends Entity<IEnvironment> {
     ClosedTabs: IClosedTab[];
     /** Edited files the server doesn't have yet, by `fileDraftKey`. */
     FileDrafts: Record<string, IFileDraft>;
+    /** Provider problems closed in any thread, by `providerStatusKey`, until the page reloads. */
+    DismissedProviderStatuses: string[];
   };
 }
 
@@ -321,6 +323,7 @@ export function* newEnvironment(
     ThreadUndo: getDefaultThreadUndo(),
     ClosedTabs: yield* storedClosedTabsEffect(),
     FileDrafts: {},
+    DismissedProviderStatuses: [],
   });
   return yield* entity<IEnvironment>({
     EnvironmentId: environmentId,
