@@ -925,7 +925,7 @@ export function* panels(draft: IThreadSession): SelectorGenerator<IPanels> {
   const thread = replica?.OpenThreads[draft.ThreadId];
   return {
     Details: (yield* checkout(draft)) !== null,
-    Terminal: thread?.Thread != null,
+    Terminal: thread?.Thread != null || draft.NewThreadProjectId !== null,
     Diff: thread !== undefined && latestDiffTurn(thread) !== null,
     RightPanelOpen: draft.Panels.Right.Open,
     RightPanelMaximized: draft.Panels.Right.Open && draft.Panels.Right.Maximized,

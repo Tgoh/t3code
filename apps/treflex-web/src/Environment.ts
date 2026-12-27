@@ -1491,7 +1491,7 @@ export function* selectedDraftSession(
 
 export interface IPanelShortcuts extends IPanels {
   SessionId: Id<IThreadSession>;
-  /** A new thread's page, which has the details card and no other panel. */
+  /** A new thread's page, which has no right panel. */
   IsDraft: boolean;
   /** The project's scripts, or none where this session can't run them. */
   Scripts: readonly ProjectScript[];

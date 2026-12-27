@@ -57,8 +57,8 @@ import { runStatus } from "./Shell";
 import { SidebarToggle } from "./Sidebar";
 import { SurfaceLauncher } from "./SurfaceLauncher";
 import { type ISurfaceKind, surfaceActions } from "./surfaces";
-import { closeTerminal, openTerminal, toggleTerminal } from "./Terminal";
-import { TerminalPanel, TerminalTab } from "./TerminalPanel";
+import { closeTerminal, openTerminal } from "./Terminal";
+import { TerminalPanel, TerminalTab, useTerminalMenuItem } from "./TerminalPanel";
 import { createDetailsStage, StageDetails } from "./detailsStage";
 import { CONTENT_COLUMN, ThreadBanners } from "./ThreadBanners";
 import ThreadSession, {
@@ -1092,6 +1092,7 @@ const ThreadBodyBody = () => {
   const closeTopSheet = () =>
     rightPanelOpen() ? void dispatch(hideRightPanel, session) : onTerminal(closeTerminal);
   const stage = createDetailsStage();
+  const terminalItem = useTerminalMenuItem();
   const navigation = useNavigation();
   const launcher = () =>
     surfaceActions({
@@ -1116,16 +1117,7 @@ const ThreadBodyBody = () => {
   };
   const menuItems = (): IThreadMenuItem[] => [
     ...stage.menuItems(),
-    ...(!sessionPanels().Terminal
-      ? []
-      : [
-          {
-            Label: "Terminal",
-            On: terminalOpen(),
-            Shortcut: navigation.shortcut("terminal.toggle"),
-            Run: () => onTerminal(toggleTerminal),
-          },
-        ]),
+    ...terminalItem(),
     {
       Label: "Right panel",
       On: rightPanelOpen(),

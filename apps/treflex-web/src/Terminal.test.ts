@@ -6,7 +6,7 @@ import {
 import { fireResource, settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
-import { closeThread, panelShortcuts, selectThread } from "./Environment";
+import { closeThread, newThread, panelShortcuts, selectThread } from "./Environment";
 import { serverFailure } from "./Infrastructure/serverError";
 import { readRememberedTerminal } from "./Infrastructure/terminalMemory";
 import type { ITerminalStatus } from "./Infrastructure/terminalSession";
@@ -665,6 +665,38 @@ describe("the terminal", () => {
     await server.open();
     await settled();
     expect(attached(server).map((row) => row.TerminalId)).toEqual(["term-1"]);
+  });
+
+  it("opens in a new thread's draft, and carries on in the thread it becomes", async () => {
+    const server = await connect();
+    const sendShell = (threads: unknown[]) =>
+      server.sendShell({
+        kind: "snapshot",
+        snapshot: {
+          snapshotSequence: 1,
+          projects: [{ id: "p-1", title: "One", workspaceRoot: "/root", scripts: [] }],
+          threads,
+          archivedThreads: [],
+        },
+      } as unknown as IWireShellItem);
+    await sendShell([]);
+    await server.runtime.dispatch(newThread, server.envId(), "p-1");
+    await settled();
+    const threadId = server.environment().Local.SelectedThreadId!;
+    const shown = server.runtime.select(panelShortcuts, server.environment());
+    const ran = runPanelShortcut("terminal.toggle", shown, (action, target, ...args) =>
+      server.runtime.dispatch(action, target as never, ...args),
+    );
+    expect(ran).toBe(true);
+    await settled();
+    const shells = [{ ThreadId: threadId, TerminalId: "term-1", Cwd: "/root" }];
+    expect(attached(server)).toMatchObject(shells);
+    const { id: _id, ...row } = emptyProjection().thread;
+    await sendShell([{ ...row, id: threadId, projectId: "p-1", latestRunId: "run-1" }]);
+    await settled();
+    expect(server.session(threadId).NewThreadProjectId).toBeNull();
+    expect(panel(server, threadId).Open).toBe(true);
+    expect(attached(server)).toMatchObject(shells);
   });
 
   describe("in a right panel tab", () => {

@@ -16,6 +16,7 @@ import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
 
 import Environment, { openInEditor } from "./Environment";
+import type { IThreadMenuItem } from "./HeaderActions";
 import {
   ChevronDown,
   ChevronUp,
@@ -44,10 +45,12 @@ import Terminal, {
   restartShell,
   setTerminalHeight,
   shellLabel,
+  toggleTerminal,
   type ITerminal,
   type ITerminalShell,
 } from "./Terminal";
 import { type ITerminalGroup, MAX_TERMINALS_PER_GROUP, shownGroup } from "./terminalLayout";
+import ThreadSession, { panels } from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { Input } from "./ui/Input";
@@ -385,6 +388,26 @@ export const TerminalPanel = (props: { state: ITerminal }) => {
     </Terminal>
   );
 };
+
+/** The drawer's item in a thread's or a new thread's actions menu. */
+export function useTerminalMenuItem(): () => IThreadMenuItem[] {
+  const session = useProvider(ThreadSession);
+  const sessionState = useEntity(session);
+  const sessionPanels = useSelect(panels, session);
+  const navigation = useNavigation();
+  const dispatch = useDispatch();
+  return () =>
+    sessionPanels().Terminal
+      ? [
+          {
+            Label: "Terminal",
+            On: sessionState().Terminal.Open,
+            Shortcut: navigation.shortcut("terminal.toggle"),
+            Run: () => void dispatch(toggleTerminal, sessionState().Terminal.$Id),
+          },
+        ]
+      : [];
+}
 
 /** A terminal in a right panel tab. */
 export const TerminalTab = (props: { state: ITerminal; onNew: () => void }) => {
