@@ -38,6 +38,7 @@ import { formatShortcutKeyParts } from "./keybindings";
 import { LabsNotice } from "./LabsNotice";
 import { LicensesSettings } from "./LicensesSettings";
 import { arrowStep, stepHighlight } from "./listNavigation";
+import { MaintenanceSettings } from "./MaintenanceSettings";
 import type { IInstanceBadge } from "./modelOptions";
 import { RemoveProjectDialog } from "./ProjectFolder";
 import {
@@ -233,6 +234,9 @@ export function SettingsView(props: { page: string }) {
               </Match>
               <Match when={environmentState().Local.SourceControlPage} keyed>
                 {(sourceControl) => <SourceControlSettings state={sourceControl} />}
+              </Match>
+              <Match when={environmentState().Local.MaintenancePage} keyed>
+                {(maintenance) => <MaintenanceSettings state={maintenance} />}
               </Match>
               <Match when={environmentState().Local.LicensesPage} keyed>
                 {(licenses) => <LicensesSettings state={licenses} />}
@@ -484,6 +488,20 @@ function useHeld(): () => ISettingsHeld | null {
       Capabilities: config?.environment?.capabilities ?? null,
     };
   };
+}
+
+/** A section's rows on their own, for a page that adds rows of its own beside them. */
+export function SettingRows(props: { rows: ISettingRow[] }) {
+  const held = useHeld();
+  return (
+    <Show when={held()}>
+      {(current) => (
+        <For each={shownRows(props.rows, current())}>
+          {(row) => <SettingRowView row={row} held={current()} />}
+        </For>
+      )}
+    </Show>
+  );
 }
 
 export function Sections(props: { sections: ISettingsSection[]; lastRow?: JSX.Element }) {

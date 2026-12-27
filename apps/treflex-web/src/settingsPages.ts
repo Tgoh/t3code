@@ -64,7 +64,7 @@ export const SETTINGS_NAV = [
   {
     Group: null,
     Pages: [
-      { Id: "maintenance", Label: "Maintenance", Icon: "Wrench", Built: false },
+      { Id: "maintenance", Label: "Maintenance", Icon: "Wrench", Built: true },
       { Id: "labs", Label: "Labs", Icon: "FlaskConical", Built: true },
       { Id: "about", Label: "About", Icon: "Info", Built: true },
       { Id: "archived", Label: "Archive", Icon: "Archive", Built: true },
@@ -1008,6 +1008,12 @@ const LABS: ISettingsSection[] = [
 export const RETENTION_OFF = "off";
 export const MAX_RETENTION_DAYS = 3650;
 
+const NEEDS_STORAGE_CLEANUP: ISettingsSection["Requires"] = {
+  Capability: "storageCleanup",
+  Otherwise:
+    "Update the selected environments to use storage cleanup, or choose a machine that supports it.",
+};
+
 const cleanupRules = (held: ISettingsHeld): WorktreeCleanupRules | null =>
   held.Server === null
     ? null
@@ -1135,11 +1141,7 @@ const WORKTREES: ISettingsSection[] = [
   },
   {
     Title: "Cleanup",
-    Requires: {
-      Capability: "storageCleanup",
-      Otherwise:
-        "Update the selected environments to use storage cleanup, or choose a machine that supports it.",
-    },
+    Requires: NEEDS_STORAGE_CLEANUP,
     Notice: (held) => {
       const keep = cleanupRules(held)?.worktreeKeepWhen;
       if (keep === "any-local-files") return "Changes here take effect at once.";
@@ -1360,7 +1362,112 @@ const SOURCE_CONTROL: ISettingsSection[] = [
   },
 ];
 
+function retentionRow(
+  key: "browserArtifactsAfterDays" | "logsAfterDays",
+  Title: string,
+  Description: string,
+): ISettingRow {
+  return {
+    Id: key,
+    Title,
+    Description,
+    Control: { Kind: "days", Min: 1 },
+    Applied: true,
+    Read: (held) =>
+      held.Server === null ? null : (held.Server.storageCleanup[key] ?? RETENTION_OFF),
+    Write: (value) => ({
+      Store: "server",
+      Patch: { storageCleanup: { [key]: value === RETENTION_OFF ? null : value } },
+    }),
+  };
+}
+
+const AGENT_FEEDBACK: Record<string, string> = {
+  off: "Agents send no feedback to the T3 team.",
+  "on-request":
+    "When you ask, agents show you a short report about T3 Code and send it to the T3 team if you approve.",
+  auto: "Agents also report T3 Code problems they hit on their own, such as a T3 tool that failed.",
+};
+
+// Follows MaintenanceSettingsPanel and AgentFeedbackRow in SettingsPanels.tsx, and
+// StorageCleanupSections in StorageSettings.tsx. MaintenanceSettings.tsx adds the other rows.
+const MAINTENANCE: [ISettingsSection, ISettingsSection, ISettingsSection, ISettingsSection] = [
+  {
+    Title: "Updates",
+    Rows: [
+      serverRow("enableProviderUpdateChecks", {
+        Id: "enableProviderUpdateChecks",
+        Title: "Provider update checks",
+        Description:
+          "Check installed provider CLIs for newer available versions and fetch model catalog updates. When off, new models may not appear.",
+        Control: switchControl,
+        Default: DEFAULT_SERVER_SETTINGS.enableProviderUpdateChecks,
+      }),
+      serverRow("continueThreadsAfterServerUpdate", {
+        Id: "continueThreadsAfterServerUpdate",
+        Title: "Continue threads after restarts",
+        Description:
+          "Automatically resume interrupted threads after an update, crash, or machine restart on the selected environments.",
+        Control: switchControl,
+        Default: DEFAULT_SERVER_SETTINGS.continueThreadsAfterServerUpdate,
+      }),
+    ],
+  },
+  {
+    Title: "Background activity",
+    Rows: [
+      serverRow("keepAwakeWhileAgentsWork", {
+        Id: "keepAwakeWhileAgentsWork",
+        Title: "Keep awake while agents work",
+        Description:
+          "Stop the computer from going to sleep while agents are working, and let it sleep once they finish. Closing a laptop lid still puts it to sleep.",
+        Control: switchControl,
+        Default: DEFAULT_SERVER_SETTINGS.keepAwakeWhileAgentsWork,
+      }),
+    ],
+  },
+  {
+    Title: "Artifacts and logs",
+    Requires: NEEDS_STORAGE_CLEANUP,
+    Rows: [
+      retentionRow(
+        "browserArtifactsAfterDays",
+        "Delete old browser artifacts",
+        "Delete saved browser captures after this many days. Older capture links will no longer open.",
+      ),
+      retentionRow(
+        "logsAfterDays",
+        "Delete old rotated logs",
+        "Delete inactive rotated log files after this many days. Current logs are kept.",
+      ),
+    ],
+  },
+  {
+    Title: "Diagnostics",
+    Rows: [
+      {
+        Id: "agentFeedback",
+        Title: "Agent feedback",
+        Description: (held) =>
+          AGENT_FEEDBACK[held.Server?.agentFeedback.mode ?? "on-request"] ?? "",
+        Control: {
+          Kind: "select",
+          Options: options({ off: "Off", "on-request": "When I ask", auto: "Automatic" }),
+        },
+        Applied: true,
+        Capability: "agentFeedback",
+        Read: (held) => held.Server?.agentFeedback.mode ?? null,
+        Write: (value) => ({
+          Store: "server",
+          Patch: { agentFeedback: { mode: value } } as IWireSettingsPatch,
+        }),
+      },
+    ],
+  },
+];
+
 export const SETTINGS_SECTIONS = {
+  maintenance: MAINTENANCE,
   "source-control": SOURCE_CONTROL,
   general: GENERAL,
   appearance: APPEARANCE,
@@ -1385,6 +1492,9 @@ type IOtherSearchItem = Omit<ISettingsSearchItem, "Text"> & { Description: strin
 
 export const VERSION_CONTROL_ID = "sourceControl";
 export const ISSUE_TRACKERS_ID = "issueTrackers";
+export const BACKGROUND_ACTIVITY_ID = "backgroundActivity";
+export const DELETE_NOW_ID = "storageDeleteNow";
+export const DIAGNOSTICS_ID = "diagnostics";
 export const hostSettingsId = (kind: string) => `sourceControlHost-${kind}`;
 
 // Follows sourceControlHostSearchItems in settingsSearch.ts.
@@ -1454,6 +1564,20 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
     Description: "linear jira issues tracker team api key connect bind project",
   },
   ...HOST_SEARCH_ITEMS,
+  {
+    Id: BACKGROUND_ACTIVITY_ID,
+    Title: "Background activity",
+    Page: "maintenance",
+    Description:
+      "balanced performance battery saver advanced git fetch interval provider health refresh host power monitor idle policy",
+  },
+  {
+    Id: DELETE_NOW_ID,
+    Title: "Delete now",
+    Page: "maintenance",
+    Description: "storage cleanup run now results report removed kept failed",
+    Capability: "storageCleanupRun",
+  },
   { Id: "archivedThreads", Title: "Archived threads", Page: "archived", Description: "Unarchive" },
   { Id: "version", Title: "Version", Page: "about", Description: "Current version" },
   { Id: "privacyPolicy", Title: "Privacy policy", Page: "about", Description: "Legal" },
