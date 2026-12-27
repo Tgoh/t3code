@@ -188,3 +188,10 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** the headers field is write-only and masked, but when its text isn't valid JSON the toast shows `JSON.parse`'s own message, which quotes part of the text. That can be part of a key.
 - **Status:** found by reading the code, not reproduced.
 - **Treflex:** doesn't share it. Its errors have fixed text.
+
+## Terminal: a closed terminal's number stays hidden when another client reuses it
+
+- **Where:** `suppressedTerminalIdsByThreadKey` in `apps/web/src/terminalUiStateStore.ts`, which `reconcileTerminalIds` reads.
+- **What goes wrong:** closing a terminal hides its id until this client places that id again or the page reloads, even after the server has dropped the shell. Another client's next terminal takes the lowest free number, so it can get the same id, and this client never shows it.
+- **Status:** found by reading the code, not reproduced.
+- **Treflex:** doesn't share it. A closed shell's id is free again once the server stops listing it.

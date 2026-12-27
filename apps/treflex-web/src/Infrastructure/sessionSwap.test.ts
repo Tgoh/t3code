@@ -14,17 +14,28 @@ import { projectClones } from "./projectClones";
 import { SERVER_CONFIG_OPT_INS } from "./serverConfigEvents";
 import { serverConfigStream } from "./serverConfigStream";
 import { shellStream } from "./shellStream";
+import { terminalList } from "./terminalList";
 import { terminalSession } from "./terminalSession";
 import { threadStream } from "./threadStream";
 import { vcsStatus } from "./vcsStatus";
 
 vi.mock("./connection", async () => (await import("../testing/sessionSwap")).connectionMock);
 
-const xterm = vi.hoisted(() => ({ writes: [] as string[], onWrite: () => {} }));
+const xterm = vi.hoisted(() => ({
+  writes: [] as string[],
+  onWrite: () => {},
+  room: { cols: 80, rows: 24 },
+  grid: () => ({ cols: 0, rows: 0 }),
+  type: (_data: string) => {},
+  /** Parses a device status query, answering with `data` as the real emulator does. */
+  answer: (_data: string) => {},
+}));
 vi.mock("@xterm/xterm/css/xterm.css", () => ({}));
 vi.mock("@xterm/addon-fit", () => ({
   FitAddon: class {
-    fit() {}
+    proposeDimensions() {
+      return xterm.room;
+    }
   },
 }));
 vi.mock("@xterm/addon-search", () => ({
@@ -38,9 +49,28 @@ vi.mock("@xterm/xterm", () => ({
     cols = 80;
     rows = 24;
     element: unknown = undefined;
+    parser = {
+      registerCsiHandler(id: { prefix?: string; final: string }, handler: () => boolean) {
+        if (id.final !== "n" || id.prefix !== undefined) return;
+        xterm.answer = (data) => {
+          handler();
+          xterm.type(data);
+        };
+      },
+      registerOscHandler() {},
+      registerDcsHandler() {},
+    };
+    constructor() {
+      xterm.grid = () => ({ cols: this.cols, rows: this.rows });
+    }
     loadAddon() {}
-    onData() {}
-    onResize() {}
+    onData(listener: (data: string) => void) {
+      xterm.type = listener;
+    }
+    resize(cols: number, rows: number) {
+      this.cols = cols;
+      this.rows = rows;
+    }
     attachCustomKeyEventHandler() {}
     registerLinkProvider() {}
     open(element: unknown) {
@@ -133,6 +163,13 @@ const CASES: ICase[] = [
     delivered: values,
   },
   {
+    name: "terminalList",
+    tag: WS_METHODS.subscribeTerminalMetadata,
+    start: (r) => terminalList({ EnvironmentId: ENVIRONMENT_ID }, r),
+    event: (marker) => ({ type: "snapshot", managerId: marker, terminals: [] }),
+    delivered: items,
+  },
+  {
     name: "commandOutput",
     tag: ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput,
     start: (r) =>
@@ -173,7 +210,8 @@ describe("a session swap", () => {
     }
   });
 
-  it("reattaches the terminal to the new session, resuming the same shell", async () => {
+  /** A terminal resource with its emulator mounted in a pane of `xterm.room`. */
+  const mountedTerminal = async (Adopted: boolean) => {
     vi.stubGlobal("document", {
       createElement: () => ({ style: {}, remove() {} }),
       body: { append() {} },
@@ -188,7 +226,6 @@ describe("a session swap", () => {
       },
     );
     xterm.writes.length = 0;
-    const sessions = sessionSwap();
     const resource = startResource((r) =>
       terminalSession(
         {
@@ -198,17 +235,77 @@ describe("a session swap", () => {
           Cwd: "/repo",
           WorktreePath: null,
           ProjectRoot: "/repo",
+          Adopted,
         },
         r,
       ),
     );
     xterm.onWrite = resource.changed;
+    await resource.until(() => resource.values.length > 0);
+    (resource.values[0] as { mount(element: unknown, options: object): void }).mount(
+      {},
+      { focus: false },
+    );
+    return resource;
+  };
+
+  it("draws a shared shell at its own size, and still tells the server what this pane fits", async () => {
+    const sessions = sessionSwap();
+    xterm.room = { cols: 120, rows: 40 };
+    const resource = await mountedTerminal(true);
     try {
-      await resource.until(() => resource.values.length > 0);
-      (resource.values[0] as { mount(element: unknown, options: object): void }).mount(
-        {},
-        { focus: false },
-      );
+      const session = sessions.current;
+      const input = await session.opened(WS_METHODS.terminalAttach);
+      expect(input).toMatchObject({ resume: true, cols: 120, rows: 40 });
+      expect(input).not.toHaveProperty("restartIfNotRunning");
+      const seen = async (event: object) => {
+        session.push(WS_METHODS.terminalAttach, event);
+        session.push(WS_METHODS.terminalAttach, { type: "output", data: "seen" });
+        await resource.until(() => xterm.writes.includes("seen"));
+        xterm.writes.length = 0;
+        return xterm.grid();
+      };
+      const snapshot = { history: "", status: "running", cols: 60, rows: 50 };
+      expect(await seen({ type: "snapshot", snapshot })).toEqual({ cols: 60, rows: 40 });
+      expect(await seen({ type: "activity", cols: 120, rows: 40 })).toEqual({
+        cols: 120,
+        rows: 40,
+      });
+      expect(session.requests(WS_METHODS.terminalResize)).toEqual([]);
+    } finally {
+      xterm.room = { cols: 80, rows: 24 };
+      resource.close();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("marks the emulator's own answers apart from what the person types", async () => {
+    const sessions = sessionSwap();
+    const resource = await mountedTerminal(false);
+    try {
+      const session = sessions.current;
+      await session.opened(WS_METHODS.terminalAttach);
+      xterm.type("l");
+      xterm.answer("\x1b[1;1R");
+      await Promise.resolve();
+      xterm.type("s");
+      xterm.type("\r");
+      await vi.waitFor(() => expect(session.requests(WS_METHODS.terminalWrite)).toHaveLength(3));
+      expect(session.requests(WS_METHODS.terminalWrite)).toEqual([
+        { threadId: "thread-1", terminalId: "default", data: "l" },
+        { threadId: "thread-1", terminalId: "default", data: "\x1b[1;1R", reply: true },
+        { threadId: "thread-1", terminalId: "default", data: "s\r" },
+      ]);
+    } finally {
+      resource.close();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("reattaches the terminal to the new session, resuming the same shell", async () => {
+    const sessions = sessionSwap();
+    const resource = await mountedTerminal(false);
+    try {
       const first = sessions.current;
       expect(await first.opened(WS_METHODS.terminalAttach)).toMatchObject({
         restartIfNotRunning: true,

@@ -1,7 +1,9 @@
 import {
+  AuthTerminalReadScope,
   FILESYSTEM_METADATA_BATCH_LIMIT,
   type ResolvedKeybindingsConfig,
   type SessionGrantInput,
+  sessionGrantsScope,
 } from "@t3tools/contracts";
 import type { IndirectUploadRoute } from "@t3tools/client-runtime/connection";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
@@ -120,7 +122,12 @@ import { followStash } from "./Stash";
 import type { IStashEntry } from "./Infrastructure/stashMemory";
 import { arriveSent, leaveSent } from "./SendFollow";
 import type { IUsagePage } from "./UsagePage";
-import { getDefaultTerminal, type ITerminal } from "./Terminal";
+import {
+  applyTerminalEvent,
+  followServerTerminals,
+  getDefaultTerminal,
+  type ITerminal,
+} from "./Terminal";
 import { type IWireClientSettings, storedClientSettingsEffect } from "./Infrastructure/settings";
 import { forgetClosed, rememberClosed } from "./ClosedTabs";
 import { fileSaved, fileSaveFailed, type IFileDraft, saveShownFile } from "./FileDrafts";
@@ -222,6 +229,7 @@ declare module "treflex" {
   interface ResourceRegistry {
     "Project/Clones": { type: "projectClones" };
     "Server/Config": { type: "serverConfigStream" };
+    "Terminal/List": { type: "terminalList" };
     "Notify/Device": { type: "threadNotifier" };
     "Keybindings/Warning": { type: "keybindingsWarning" };
     "Device/History": { type: "addressHistory" };
@@ -290,6 +298,7 @@ export function* newEnvironment(
     Shell: shell,
     OpenThreads: {},
     Config: null,
+    Terminals: null,
   });
   const dictation = yield* entity<IDictation>(getDefaultDictation());
   const local = yield* entity<IEnvironment["Local"]>({
@@ -389,6 +398,13 @@ export const init = action(function* init(draft: IEnvironment): ActionGenerator 
     },
   });
   yield* openConfigStream(draft);
+  if (sessionGrantsScope(draft.Session, AuthTerminalReadScope)) {
+    yield* openResource(draft, "Terminal/List", {
+      type: "terminalList",
+      action: TerminalList,
+      params: { EnvironmentId: draft.EnvironmentId },
+    });
+  }
   yield* openDictation(draft.Local.Dictation);
   // A restored address isn't an open, and its thread's row hasn't arrived yet: the shell
   // receiver visits a due completion once the row lands and no page covers it.
@@ -1578,7 +1594,9 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   },
   *"Thread/CheckoutChanged"(draft, { ThreadId }) {
     const session = draft.Local.ThreadSessions[ThreadId];
-    if (session !== undefined) yield* handOff(followCheckout(session));
+    if (session === undefined) return;
+    yield* handOff(followCheckout(session));
+    yield* handOff(followServerTerminals(session.Terminal));
   },
   *"Thread/WorkspaceChanged"(draft, { ThreadId }) {
     const session = draft.Local.ThreadSessions[ThreadId];
@@ -1593,7 +1611,9 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   },
   *"Shell/ProjectsChanged"(draft) {
     const session = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
-    if (session !== undefined) yield* handOff(followCheckout(session));
+    if (session === undefined) return;
+    yield* handOff(followCheckout(session));
+    yield* handOff(followServerTerminals(session.Terminal));
   },
   *"Details/ChangesMoved"(draft, { ThreadId }) {
     const session = draft.Local.ThreadSessions[ThreadId];
@@ -1753,6 +1773,17 @@ export const ConfigReopen = action(function* runConfigReopen(draft: IEnvironment
   yield* openConfigStream(draft);
 });
 
+export const TerminalList = action(function* TerminalList(
+  draft: IEnvironment,
+  message: ResourceDeliveryOf<"Terminal/List">,
+): ActionGenerator {
+  draft.Replica.Terminals = isEnded(message)
+    ? null
+    : yield* applyTerminalEvent(draft.Replica.Terminals, message.Item);
+  const session = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
+  if (session !== undefined) yield* handOff(followServerTerminals(session.Terminal));
+});
+
 export const Device = action(function* Device(
   draft: IEnvironment,
   message: ResourceDeliveryOf<"Notify/Device">,
@@ -1782,6 +1813,8 @@ export const History = action(function* History(
 });
 
 named("Server", { Config, ConfigReopen });
+
+named("Terminal", { List: TerminalList });
 
 named("Notify", { Device });
 

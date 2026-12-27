@@ -251,6 +251,7 @@ import {
 import { toast, toastFailure } from "./Infrastructure/toasts";
 import {
   detachTerminal,
+  type IServerTerminals,
   type ITerminal,
   type ITerminalShell,
   openTerminal,
@@ -343,6 +344,8 @@ export interface IReplica extends Entity<IReplica> {
   Shell: IShell;
   OpenThreads: Record<string, IOpenThread>;
   Config: IWireServerConfig | null;
+  /** Null until the server lists its shells, and after that stream ends. */
+  Terminals: IServerTerminals | null;
 }
 
 export interface ISelection extends Entity<ISelection> {
@@ -3899,7 +3902,7 @@ export const runScript = action(function* runScript(
     EnvironmentId: held.EnvironmentId,
     Cwd: held.Cwd,
     ThreadId: held.ThreadId,
-    TerminalId: scriptTerminalId(draft.Terminal),
+    TerminalId: yield* scriptTerminalId(draft.Terminal),
     WorktreePath: held.WorktreePath,
     ProjectRoot: held.ProjectRoot,
     Command: script.command,
