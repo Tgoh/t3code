@@ -107,6 +107,8 @@ export default defineConfig(({ mode }) => ({
             },
             {
               extends: true,
+              // Vitest's browser server inherits `server`, so two test runs would want one port.
+              server: { strictPort: false },
               test: {
                 name: "browser",
                 include: ["src/**/*.browser.test.tsx"],
