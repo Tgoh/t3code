@@ -950,15 +950,15 @@ function WorkspaceFile(props: {
     BaseDir: markdownBaseDir(path(), props.source.Cwd),
   });
   const tab = untrack(() => fileSurfaceId(props.source));
-  const shown = createMemo(() => shownNotes(sessionState(), props.panel));
+  const shown = createMemo(() => shownNotes(sessionState(), props.panel, text()?.Contents ?? ""));
   const notes = (): IFileNotes => ({
     Shown: shown(),
-    Begin: (note) => void dispatch(beginNote, session, tab, note),
+    Begin: (note, contents) => void dispatch(beginNote, session, tab, note, contents),
     Write: (text) => void dispatch(writeNote, session, tab, text),
     Cancel: () => void dispatch(dropNote, session, tab),
     Finish: (text, contents) => void dispatch(finishNote, session, tab, text, contents),
     Delete: (id) => void dispatch(removeContextRecord, session, id),
-    Move: (moves, contents) => dispatch(moveNotes, session, tab, moves, contents),
+    Move: (moves, contents, base) => dispatch(moveNotes, session, tab, moves, contents, base),
   });
   const quote: IQuoteLines = (lines, contents) =>
     void dispatch(quoteLines, session, path(), lines, contents);

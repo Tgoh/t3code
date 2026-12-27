@@ -55,18 +55,19 @@ async function mount() {
     panel,
     open,
     begin: (Id: string, Start: number, End: number) =>
-      runtime.dispatch(beginNote, session, TAB, { Id, Start, End }),
+      runtime.dispatch(beginNote, session, TAB, { Id, Start, End }, TEXT),
     write: (text: string) => runtime.dispatch(writeNote, session, TAB, text),
-    finish: (text: string) => runtime.dispatch(finishNote, session, TAB, text, TEXT),
+    finish: (text: string, contents = TEXT) =>
+      runtime.dispatch(finishNote, session, TAB, text, contents),
     quote: (Start: number, End: number) =>
       runtime.dispatch(quoteLines, session, "src/a.ts", { Start, End }, TEXT),
-    move: (moves: INoteMove[], contents: string) =>
-      runtime.dispatch(moveNotes, session, TAB, moves, contents),
+    move: (moves: INoteMove[], contents: string, base = TEXT) =>
+      runtime.dispatch(moveNotes, session, TAB, moves, contents, base),
     remove: (id: string) => runtime.dispatch(removeContextRecord, session, id),
     draft: () => server.session().Draft,
     records: () => server.session().Contexts.filter(isReviewComment),
-    shown: () =>
-      shownNotes(server.session(), panel()).map(({ Id, Start, End, Text, Draft }) =>
+    shown: (contents = TEXT) =>
+      shownNotes(server.session(), panel(), contents).map(({ Id, Start, End, Text, Draft }) =>
         [Draft ? "draft" : "comment", Id, Start, End, Text].join(" "),
       ),
   };
@@ -113,9 +114,10 @@ describe("notes on a file's lines", () => {
       { Id: "review-comment_1", End: 4 },
       { Id: "review-comment_2", End: 2 },
     ];
-    await at.move(moves, "new\none\ntwo\nTHREE\nfour");
+    const edited = "new\none\ntwo\nTHREE\nfour";
+    await at.move(moves, edited);
     expect(at.records()).toMatchObject([{ diff: "two\nTHREE", startIndex: 2, endIndex: 3 }]);
-    expect(at.shown()).toEqual([
+    expect(at.shown(edited)).toEqual([
       "comment review-comment_1 3 4 Rename",
       "draft review-comment_2 2 2 later",
     ]);
@@ -130,8 +132,41 @@ describe("notes on a file's lines", () => {
     const gone = ["review-comment_1", "review-comment_2"].map((Id) => ({ Id, End: null }));
     await at.move(gone, "one\ntwo");
     expect(at.records()).toMatchObject([{ diff: "three" }]);
-    expect(at.shown()).toEqual(["draft review-comment_2 3 3 later"]);
-    await at.move([{ Id: "review-comment_1", End: 3 }], TEXT);
+    expect(at.shown("one\ntwo")).toEqual(["draft review-comment_2 3 3 later"]);
+    await at.move([{ Id: "review-comment_1", End: 3 }], TEXT, "one\ntwo");
     expect(at.shown()).toContain("comment review-comment_1 3 3 Rename");
+  });
+
+  it("follows its lines to their nearest copy when the file changes on disk", async () => {
+    const at = await mount();
+    await at.begin("review-comment_1", 2, 3);
+    await at.finish("Rename");
+    await at.begin("review-comment_2", 4, 4);
+    await at.write("later");
+    const changed = "four\nnew\none\ntwo\nthree\nfour\ntwo\nthree";
+    expect(at.shown(changed)).toEqual([
+      "comment review-comment_1 4 5 Rename",
+      "draft review-comment_2 6 6 later",
+    ]);
+    expect(at.records()).toMatchObject([{ diff: "two\nthree", startIndex: 1, endIndex: 2 }]);
+    await at.finish("later", changed);
+    expect(at.records()[1]).toMatchObject({ diff: "four", rangeLabel: "L6", startIndex: 5 });
+  });
+
+  it("stays on its line numbers when the change on disk took its lines out", async () => {
+    const at = await mount();
+    await at.begin("review-comment_1", 2, 3);
+    expect(at.shown("new\none\ntwo\nTHREE\nfour")).toEqual(["draft review-comment_1 2 3 "]);
+  });
+
+  it("stays where the file showed it when the person deletes its line after a change on disk", async () => {
+    const at = await mount();
+    await at.begin("review-comment_1", 2, 2);
+    await at.move(
+      [{ Id: "review-comment_1", End: null }],
+      "new\none\nthree\ntwo",
+      "new\none\ntwo\nthree\ntwo",
+    );
+    expect(at.shown("new\none\nthree\ntwo")).toEqual(["draft review-comment_1 3 3 "]);
   });
 });
