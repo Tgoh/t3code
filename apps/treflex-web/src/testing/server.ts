@@ -136,6 +136,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/closedTabsMemory")
   | typeof import("../Infrastructure/commandEffects")
   | typeof import("../Infrastructure/delay")
+  | typeof import("../Infrastructure/diagnostics")
   | typeof import("../Infrastructure/dictation")
   | typeof import("../Infrastructure/draftMemory")
   | typeof import("../Infrastructure/environmentInfo")

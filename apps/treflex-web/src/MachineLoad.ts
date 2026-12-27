@@ -21,7 +21,7 @@ export const followMachine = action(function* followMachine(draft: IMachineLoad)
 
 const formats = new Map<number, Intl.NumberFormat>();
 
-function fixed(value: number, digits: number): string {
+export function formatFixed(value: number, digits: number): string {
   let format = formats.get(digits);
   if (format === undefined) {
     format = new Intl.NumberFormat(undefined, {
@@ -46,7 +46,7 @@ const UNITS = ["KB", "MB", "GB", "TB"] as const;
 
 // Follows formatBytes in apps/web/src/lib/formatBytes.ts.
 export function formatBytes(value: number): string {
-  if (Math.round(value) < 1_024) return `${fixed(Math.round(value), 0)} B`;
+  if (Math.round(value) < 1_024) return `${formatFixed(Math.round(value), 0)} B`;
   let next = value / 1_024;
   let unit = 0;
   let scaled = rounded(next);
@@ -56,7 +56,7 @@ export function formatBytes(value: number): string {
     unit += 1;
     scaled = rounded(next);
   }
-  return `${fixed(scaled.Value, scaled.Digits)} ${UNITS[unit]}`;
+  return `${formatFixed(scaled.Value, scaled.Digits)} ${UNITS[unit]}`;
 }
 
 export default createProvider<IMachineLoad>("MachineLoad", { component: true });
