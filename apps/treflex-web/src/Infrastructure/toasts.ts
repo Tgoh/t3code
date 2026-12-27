@@ -1,6 +1,6 @@
 import { defineEffect, type Effect, implementation } from "treflex";
 
-import { OPEN_THREAD_EVENT } from "../navigation";
+import { type ISettingPlace, OPEN_SETTING_EVENT, OPEN_THREAD_EVENT } from "../navigation";
 import { toastManager, type ToastType } from "../ui/toastStore";
 import type { ServerError } from "./serverError";
 
@@ -12,8 +12,12 @@ export interface IToastRequest {
   Thread?: { EnvironmentId: string; ThreadId: string } | null;
   /** A button that opens a thread. */
   Open?: { Label: string; ThreadId: string };
+  /** A button that opens a setting. */
+  Setting?: ISettingPlace & { Label: string };
   /** Stays until dismissed, as stock's `timeout: 0` toasts do. */
   Sticky?: boolean;
+  /** How long it shows, where that isn't the usual time. */
+  Milliseconds?: number;
   /** A second toast with the same id replaces the first, and `dismissToast` closes it. */
   Id?: string;
 }
@@ -51,6 +55,14 @@ export const toastImpl = implementation(toastEffect, (effect) => {
     title: effect.Title,
     ...(effect.Description != null && { description: effect.Description }),
     ...(effect.Sticky === true && { timeout: 0 }),
+    ...(effect.Milliseconds !== undefined && { timeout: effect.Milliseconds }),
+    ...(effect.Setting !== undefined && {
+      actionProps: {
+        children: effect.Setting.Label,
+        onClick: () =>
+          window.dispatchEvent(new CustomEvent(OPEN_SETTING_EVENT, { detail: effect.Setting! })),
+      },
+    }),
     ...(effect.Open !== undefined && {
       actionProps: {
         children: effect.Open.Label,
