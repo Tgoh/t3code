@@ -89,6 +89,8 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
   - What's left of Files: the Office and notebook previews, then the EPUB, archive, disk image, SQLite and audio waveform viewers. See "Files preview".
   - Files cases not tried on a real iPhone: touch scrolling a very long text file or table, scrolling inside an HTML page, a font's specimen, and a PDF: scrolling, pinching to zoom and selecting its text. Not tried in the whole app: a PDF in the browser's own viewer, which the preview browser doesn't have.
   - With Pull request, add the Diffs & pull requests page's Pull requests section and its two switches, "Open subagents, pull requests, and changes panels proactively" and "Open pull requests in T3 Code".
+  - With Browser, add the Browser settings page's Search engine and Custom search URL rows, which stock's web client uses in its address bar. The page's other rows work only in the desktop app: profiles, "Open links in", "Auto-show floating preview", default viewport, zoom and appearance, and the recording settings.
+  - With a Device panel, take "which this client doesn't have" out of the Devices settings page's "Use devices" text.
 - **Settings pages.** Two are still greyed out in the nav.
   - Environments: build with the multi-machine work.
   - SnapShots: desktop only, so build it if this client ever runs in the desktop app.
