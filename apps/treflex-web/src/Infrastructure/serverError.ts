@@ -28,22 +28,14 @@ export const isServerError = (error: unknown): error is ServerError =>
 /** Names the server's failures in `attempt`, which lets a bug or a treflex refusal go on up. */
 export const ServerError: Kind<ServerError> = { is: isServerError };
 
-/**
- * For an action's `catch`: returns a server error, and rethrows anything else, a treflex refusal
- * or a bug, so it takes the failure route.
- */
-export function serverError(error: unknown): ServerError {
-  if (isServerError(error)) return error;
-  throw error;
-}
-
 /** For a `redact` effect: the server's refusal of the request as an answer, or null once it's taken. */
 export async function refusalOf(request: Promise<unknown>): Promise<string | null> {
   try {
     await request;
     return null;
   } catch (error) {
-    return serverError(error).message;
+    if (isServerError(error)) return error.message;
+    throw error;
   }
 }
 

@@ -14,7 +14,7 @@ Workaround: use Node 26.13.0 through nvm. The pin in `package.json` isn't enforc
 
 ## Limit: a server-side defect shows as the sidebar error
 
-An action's `catch` takes only a `ServerError`, which `settle` makes from an Effect run's typed failure, and rethrows a defect as a bug. The RPC client delivers a defect the server died with as a defect too, so it can't be told from a client bug: it reaches Root's sidebar error instead of the inline error line where the action would show a refusal. Telling them apart needs the RPC layer to mark a defect that came over the wire.
+An action's `attempt` names only `ServerError`, which `settle` makes from an Effect run's typed failure, so a defect goes on up as a bug. The RPC client delivers a defect the server died with as a defect too, so it can't be told from a client bug: it reaches Root's sidebar error instead of the inline error line where the action would show a refusal. Telling them apart needs the RPC layer to mark a defect that came over the wire.
 
 ## Gap: the command path assumes atoms
 

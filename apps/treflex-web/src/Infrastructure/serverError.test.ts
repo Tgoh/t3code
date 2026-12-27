@@ -2,7 +2,7 @@ import { GitCommandError } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { describe, expect, it } from "vite-plus/test";
 
-import { isServerError, refusalOf, serverError, serverFailure, thrownOf } from "./serverError";
+import { isServerError, refusalOf, ServerError, serverFailure, thrownOf } from "./serverError";
 
 describe("thrownOf", () => {
   it("makes a typed failure a server error with its message, and keeps a defect as it is", () => {
@@ -51,14 +51,14 @@ describe("refusalOf", () => {
   });
 });
 
-describe("serverError", () => {
-  it("returns a server error, a copy treflex rebuilt from one included, and rethrows anything else", () => {
+describe("ServerError", () => {
+  it("names a server error, a copy treflex rebuilt from one included, and nothing else", () => {
     const refused = serverFailure("no");
     expect(Object.getPrototypeOf(refused)).toBe(Error.prototype);
-    expect(serverError(refused)).toBe(refused);
+    expect(ServerError.is(refused)).toBe(true);
     const copy = Object.assign(new Error("no"), { name: "ServerError" });
-    expect(serverError(copy)).toBe(copy);
-    expect(() => serverError(new TypeError("bug"))).toThrow(TypeError);
-    expect(() => serverError({ name: "ServerError", message: "no" })).toThrow();
+    expect(ServerError.is(copy)).toBe(true);
+    expect(ServerError.is(new TypeError("bug"))).toBe(false);
+    expect(ServerError.is({ name: "ServerError", message: "no" })).toBe(false);
   });
 });
