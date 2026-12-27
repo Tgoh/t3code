@@ -23,6 +23,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** reproduced on 2026-11-23 in the Test project's "Live State Check File Creation" thread: Turn 5 to Turn 15 are interrupted runs, and Turn 5 fails to load.
 - **Treflex:** not affected. Its picker lists the turns the server serves (`diffTurns` in `OpenThread.ts`), apart from a run outside the loaded history window, whose status it doesn't hold.
 
+## Diff panel: the toolbar doesn't fit a phone
+
+- **Where:** `headerRow` in `apps/web/src/components/DiffPanel.tsx`.
+- **What goes wrong:** at 390 px wide the buttons keep their size, so the counts cover the scope select, which can't be read or pressed, and the file tree button is cut off at the panel's edge.
+- **Status:** reproduced on 2026-12-28 in the web client at 390 px on a branch with changes.
+- **Treflex:** shared it until 2026-12-28, when its toolbar took a second row in a narrow panel.
+
 ## Settings: Archive confirmation describes a second click it doesn't ask for
 
 - **Where:** the Archive confirmation row in `GeneralSettingsPanel`, `apps/web/src/components/settings/SettingsPanels.tsx`.
