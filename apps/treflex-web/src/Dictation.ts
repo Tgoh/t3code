@@ -6,11 +6,12 @@ import {
   type Entity,
   type OpenGenerator,
   type SelectorGenerator,
+  attempt,
   generateGuid,
   isEnded,
   open,
   openResource,
-  parallelSettled,
+  parallel,
   publishToNearest,
   resource,
   handOff,
@@ -34,8 +35,8 @@ import {
 import { clockNowEffect, type IVoiceDestination } from "./Infrastructure/preferences";
 import { setPreferences } from "./Preferences";
 import { storedClientSettingsEffect } from "./Infrastructure/settings";
-import { serverError } from "./Infrastructure/serverError";
-import { toast } from "./Infrastructure/toasts";
+import { ServerError } from "./Infrastructure/serverError";
+import { toast, toastFailure } from "./Infrastructure/toasts";
 import { openView } from "./Settings";
 import { threadProjectId } from "./ThreadSession";
 import { askList, followList, loadModels } from "./VoiceModels";
@@ -169,21 +170,23 @@ export const startDictation = action(function* startDictation(
   const startId = yield* generateGuid();
   Object.assign(state, { ...IDLE, ThreadId: threadId, StartId: startId, Phase: "preparing" });
   const asked = yield* askList(draft.Local.Dictation);
-  const [read, listed] = yield* open(parallelSettled(voiceStatusEffect(), voiceModelsEffect()));
+  const [read, list] = yield* open(
+    parallel(attempt(voiceStatusEffect(), ServerError), attempt(voiceModelsEffect(), ServerError)),
+  );
   const dictation = draft.Local.Dictation;
-  if (!read.ok) {
-    const { message } = serverError(read.error);
+  const [unread, status] = read;
+  if (unread) {
     if (!(yield* stillPreparing(dictation, startId))) return;
     Object.assign(yield* recordingMark(dictation), IDLE);
-    yield* toast({ Kind: "error", Title: "Could not start voice input", Description: message });
+    yield* toastFailure("Could not start voice input", unread);
     return;
   }
-  const status = read.value;
   let models: IVoiceModel[] | null = null;
-  if (listed.ok) {
-    yield* followList(dictation, asked, listed.value);
+  const [unlisted, listed] = list;
+  if (!unlisted) {
+    yield* followList(dictation, asked, listed);
     models = dictation.Models;
-  } else serverError(listed.error);
+  }
   if (!(yield* stillPreparing(dictation, startId))) return;
   if (!status.supported) {
     Object.assign(yield* recordingMark(dictation), IDLE);

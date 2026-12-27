@@ -1,5 +1,6 @@
 import {
   type ActionGenerator,
+  attempt,
   inFlight,
   type OpenGenerator,
   open,
@@ -16,8 +17,8 @@ import {
   voiceModelCommandEffect,
   voiceModelsEffect,
 } from "./Infrastructure/dictation";
-import { serverError } from "./Infrastructure/serverError";
-import { toast } from "./Infrastructure/toasts";
+import { ServerError } from "./Infrastructure/serverError";
+import { toastFailure } from "./Infrastructure/toasts";
 
 // Follows the progress poll in apps/web/src/components/settings/VoiceSettingsPanel.tsx.
 export const POLL_MS = 1_000;
@@ -54,37 +55,32 @@ function* follow(draft: IDictation, models: IVoiceModel[]): ActionGenerator {
   if (models.some(busy)) yield* startTimer(Poll, draft, { everyMs: POLL_MS });
 }
 
-// Follows the failure toasts of the model list and its `run` actions in VoiceSettingsPanel.tsx.
-const failed = (title: string, error: unknown) =>
-  toast({ Kind: "error", Title: title, Description: serverError(error).message });
-
+// The failure toasts here follow the model list and its `run` actions in VoiceSettingsPanel.tsx.
 export const loadModels = action(
   function* loadModels(draft: IDictation): OpenGenerator {
     const asked = yield* askList(draft);
-    try {
-      yield* followList(draft, asked, yield* open(voiceModelsEffect()));
-    } catch (error) {
-      yield* failed("Could not load transcription models", error);
-    }
+    const [failure, models] = yield* attempt(open(voiceModelsEffect()), ServerError);
+    if (failure) yield* toastFailure("Could not load transcription models", failure);
+    else yield* followList(draft, asked, models);
   },
   { whileRunning: "restart" },
 );
+
+function* download(modelId: string): OpenGenerator<IVoiceModel[]> {
+  const result = yield* open(voiceModelCommandEffect({ Command: "download", ModelId: modelId }));
+  // Follows getSpeechModelDownloadOutcome in packages/client-runtime/src/voice-input/environment.ts.
+  const model = result.Models.find((held) => held.id === modelId);
+  if (result.Cancelled || model?.state !== "installed" || model.active) return result.Models;
+  return (yield* open(voiceModelCommandEffect({ Command: "select", ModelId: modelId }))).Models;
+}
 
 /** A model just downloaded is put in use unless it already is, as stock's setup does. */
 export const downloadModel = action(
   function* downloadModel(draft: IDictation, modelId: string): OpenGenerator {
     yield* startTimer(Poll, draft, { everyMs: POLL_MS });
-    try {
-      let result = yield* open(voiceModelCommandEffect({ Command: "download", ModelId: modelId }));
-      // Follows getSpeechModelDownloadOutcome in packages/client-runtime/src/voice-input/environment.ts.
-      const model = result.Models.find((held) => held.id === modelId);
-      if (!result.Cancelled && model?.state === "installed" && !model.active) {
-        result = yield* open(voiceModelCommandEffect({ Command: "select", ModelId: modelId }));
-      }
-      yield* followCommand(draft, result.Models);
-    } catch (error) {
-      yield* failed("Could not download the model", error);
-    }
+    const [failure, models] = yield* attempt(download(modelId), ServerError);
+    if (failure) yield* toastFailure("Could not download the model", failure);
+    else yield* followCommand(draft, models);
   },
   { whileRunning: "ignore" },
 );
@@ -104,27 +100,23 @@ export const cancelDownload = action(
 );
 
 function* command(draft: IDictation, kind: "select" | "cancel", modelId: string): OpenGenerator {
-  try {
-    yield* followCommand(
-      draft,
-      (yield* open(voiceModelCommandEffect({ Command: kind, ModelId: modelId }))).Models,
-    );
-  } catch (error) {
-    yield* failed(
+  const [failure, result] = yield* attempt(
+    open(voiceModelCommandEffect({ Command: kind, ModelId: modelId })),
+    ServerError,
+  );
+  if (failure)
+    yield* toastFailure(
       kind === "select" ? "Could not select the model" : "Could not cancel the download",
-      error,
+      failure,
     );
-  }
+  else yield* followCommand(draft, result.Models);
 }
 
 export const Poll = action(function* runPoll(draft: IDictation): OpenGenerator {
   const asked = yield* askList(draft);
-  try {
-    yield* followList(draft, asked, yield* open(voiceModelsEffect()));
-  } catch (error) {
-    // Quiet, as stock's progress refresh is.
-    serverError(error);
-  }
+  // A failure is quiet, as stock's progress refresh is.
+  const [failure, models] = yield* attempt(open(voiceModelsEffect()), ServerError);
+  if (!failure) yield* followList(draft, asked, models);
   if (draft.Models?.some(busy) === true || (yield* inFlight(downloadModel, draft))) return;
   yield* stopTimer(Poll, draft);
 });
