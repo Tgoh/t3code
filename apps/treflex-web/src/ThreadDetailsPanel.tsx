@@ -91,22 +91,13 @@ import {
 import { lineageTitles } from "./lineageTitles";
 import type { IOpenThread } from "./OpenThread";
 import { useOverlays } from "./overlays";
-import type { IBranchRef } from "./Infrastructure/sourceControlEffects";
 import ThreadDetails, {
-  BranchList,
-  blockedByWorktree,
-  branchMatchesQuery,
   cancelGitAction,
   changesTotals,
-  getDefaultBranchList,
   initGit,
   type IThreadDetails,
-  loadBranches,
   SwitchingBranch,
-  useBranchList,
-  createBranch,
   refreshStatus,
-  selectBranch,
 } from "./ThreadDetails";
 import { PublishRepositoryDialog } from "./PublishRepositoryDialog";
 import { latestTaskSteps } from "./checklist";
@@ -122,7 +113,14 @@ import {
 } from "./ThreadDetailsRows";
 import { ServersSection } from "./ThreadDetailsServers";
 import { MachineRow, WorkspaceRow } from "./ThreadDetailsWorkspace";
-import { chooseBase, draftWorkspace, worktreePending } from "./newThreadWorkspace";
+import {
+  BranchMenu,
+  BranchNameMenu,
+  branchNameMenu,
+  type IBranchNameMenu,
+} from "./ThreadDetailsBranches";
+import { baseLabel } from "./draftWorkspace";
+import { draftWorkspace, worktreePending } from "./newThreadWorkspace";
 import {
   ACTION,
   ICON_ACTION,
@@ -150,16 +148,8 @@ import { Checkbox } from "./ui/Checkbox";
 import { SectionHeaderStatus } from "./ui/CollapsibleSectionHeader";
 import { Input } from "./ui/Input";
 import { Label } from "./ui/Label";
-import {
-  Combobox,
-  ComboboxEmpty,
-  ComboboxItem,
-  ComboboxListVirtualized,
-  ComboboxPopup,
-  ComboboxSearchInput,
-  ComboboxStatus,
-  ComboboxTrigger,
-} from "./ui/Combobox";
+import { MiddleTruncate } from "./ui/MiddleTruncate";
+import { ComboboxTrigger } from "./ui/Combobox";
 import { MenuItem, MenuItemLabel, MenuPopup, MenuSeparator, openMenuFromKeys } from "./ui/Menu";
 import {
   Dialog,
@@ -172,7 +162,6 @@ import {
   focusTextarea,
 } from "./ui/Dialog";
 import { Presence } from "./ui/Presence";
-import { createScrollEnds, getVirtualizedScrollFadeClassName } from "./ui/ScrollArea";
 import { Skeleton } from "./ui/Skeleton";
 import { Spinner } from "./ui/Spinner";
 import { Textarea } from "./ui/Textarea";
@@ -194,8 +183,6 @@ const STATUS_ROW =
   "grid min-h-8 w-full min-w-0 cursor-default grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[1.125rem] items-center gap-x-2.5 rounded-[8px] border border-transparent px-2.5 py-1.5 text-left text-[13px] font-medium text-[color-mix(in_srgb,var(--foreground)_80%,transparent)] [&>svg]:size-4 [&>svg.brand-icon]:text-foreground [&>svg:not(.brand-icon)]:text-muted-foreground";
 const ERROR = "mx-2.5 mt-0.5 mb-1 text-[12px] text-error-foreground wrap-anywhere";
 const NOTE = "m-0 px-2 py-1.5 text-xs";
-const BRANCH_SCROLLER =
-  "min-h-0 max-h-56 scrollbar-gutter-stable overflow-x-hidden overscroll-y-contain ps-1 pe-0 py-2";
 
 const actionContext = (status: VcsStatusResult | null): IActionContext => ({
   RefName: status?.refName ?? null,
@@ -827,167 +814,6 @@ function LineageSection(props: { threadId: string; lineage: boolean; sideChats: 
   );
 }
 
-function BranchPicker(props: {
-  trigger: HTMLElement;
-  value: string | null;
-  query: string;
-  loading: boolean;
-  empty: boolean;
-  error: string | null;
-  onQuery: (query: string) => void;
-  onClose: () => void;
-  children: JSX.Element;
-}) {
-  const { ends: scrollEnds, track: trackScroll } = createScrollEnds();
-  return (
-    <Combobox value={props.value}>
-      <ComboboxPopup
-        anchor={props.trigger}
-        class="flex flex-col w-(--anchor-width)"
-        onClose={props.onClose}
-      >
-        <ComboboxSearchInput
-          placeholder="Search refs..."
-          value={props.query}
-          onInput={(event) => props.onQuery(event.currentTarget.value)}
-        />
-        <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <ComboboxEmpty>
-            <Show when={props.empty}>No refs found.</Show>
-          </ComboboxEmpty>
-          <div class="relative flex min-h-0 w-full max-h-56 flex-1 flex-col overflow-hidden">
-            <ComboboxListVirtualized class="flex size-full min-h-0 min-w-0 flex-col">
-              <div
-                ref={trackScroll}
-                class={`${BRANCH_SCROLLER} ${getVirtualizedScrollFadeClassName(scrollEnds())}`}
-                style={{ "overflow-y": "auto" }}
-              >
-                {props.children}
-              </div>
-            </ComboboxListVirtualized>
-          </div>
-          <Show when={props.loading}>
-            <ComboboxStatus>Loading refs...</ComboboxStatus>
-          </Show>
-          <Show when={props.error}>{(error) => <ComboboxStatus>{error()}</ComboboxStatus>}</Show>
-        </div>
-      </ComboboxPopup>
-    </Combobox>
-  );
-}
-
-interface IBranchMenuProps {
-  trigger: HTMLElement;
-  value: string | null;
-  /** Picks what a new worktree starts from, and checks nothing out. */
-  selectsBase: boolean;
-  onClose: () => void;
-}
-
-const BranchMenuBody = (props: IBranchMenuProps) => {
-  const details = useProvider(ThreadDetails);
-  const session = useProvider(ThreadSession);
-  const dispatch = useDispatch();
-  const detailsState = useEntity(details);
-  const list = useBranchList(() => ({
-    EnvironmentId: detailsState().EnvironmentId,
-    Cwd: detailsState().Cwd,
-  }));
-  const loading = useInFlight(loadBranches, () => list.state);
-  const [query, setQuery] = createSignal("");
-  const cwd = () => detailsState().Cwd;
-  const exactBranch = () => {
-    const trimmed = query().trim();
-    return list.state.Branches?.find((ref) => ref.Name === trimmed);
-  };
-  const matching = createMemo(() =>
-    (list.state.Branches ?? []).filter((ref) => branchMatchesQuery(ref.Name, query())),
-  );
-  const badge = (ref: IBranchRef) =>
-    ref.Current
-      ? "current"
-      : blockedByWorktree(ref, cwd())
-        ? "worktree"
-        : ref.IsRemote
-          ? "remote"
-          : ref.IsDefault
-            ? "default"
-            : null;
-  return (
-    <BranchPicker
-      trigger={props.trigger}
-      value={props.value}
-      query={query()}
-      loading={loading() && list.state.Branches === null}
-      empty={
-        list.state.Error === null && list.state.Branches?.length === 0 && query().trim() === ""
-      }
-      error={list.state.Error}
-      onQuery={(next) => {
-        setQuery(next);
-        list.load(next);
-      }}
-      onClose={props.onClose}
-    >
-      <For each={matching()}>
-        {(ref) => {
-          const blocked = () => !props.selectsBase && blockedByWorktree(ref, cwd());
-          const row = () => (
-            <ComboboxItem
-              value={ref.Name}
-              disabled={blocked()}
-              onClick={() => {
-                if (props.selectsBase) void dispatch(chooseBase, session, ref.Name);
-                else void dispatch(selectBranch, details, ref);
-                props.onClose();
-              }}
-            >
-              <div class="flex w-full min-w-0 items-center justify-between gap-2">
-                <span class="min-w-0 flex-1 truncate">{ref.Name}</span>
-                <Show when={badge(ref)}>
-                  {(held) => (
-                    <span class="shrink-0 text-3xs text-muted-foreground/45">{held()}</span>
-                  )}
-                </Show>
-              </div>
-            </ComboboxItem>
-          );
-          return (
-            <Show when={blocked()} fallback={row()}>
-              <span
-                class="block w-full cursor-not-allowed"
-                data-tip={`Checked out in ${ref.WorktreePath}`}
-                data-tip-side="left"
-              >
-                {row()}
-              </span>
-            </Show>
-          );
-        }}
-      </For>
-      <Show when={!props.selectsBase && query().trim() !== "" && exactBranch() === undefined}>
-        <ComboboxItem
-          value={`__create_new_branch__:${query().trim()}`}
-          onClick={() => {
-            void dispatch(createBranch, details, query());
-            props.onClose();
-          }}
-        >
-          <span class="truncate">Create new ref "{query().trim()}"</span>
-        </ComboboxItem>
-      </Show>
-    </BranchPicker>
-  );
-};
-const BranchMenu = (props: IBranchMenuProps) => {
-  const value = useProvider(BranchList, getDefaultBranchList);
-  return (
-    <BranchList value={value}>
-      <BranchMenuBody {...props} />
-    </BranchList>
-  );
-};
-
 interface IDetailsProps {
   /** The thread's branch, which stands in for git status until status arrives. */
   branch: string | null;
@@ -1116,6 +942,7 @@ const Body = (props: IDetailsProps) => {
   } | null>(null);
   // A fresh object per open, so a reopen during the exit remounts the picker and reloads.
   const [branchPicker, setBranchPicker] = createSignal<{ Trigger: HTMLElement } | null>(null);
+  const [branchMenu, setBranchMenu] = createSignal<IBranchNameMenu | null>(null);
   const [committing, setCommitting] = createSignal(false);
   const [publishing, setPublishing] = createSignal(false);
   const [addingScript, setAddingScript] = createSignal(false);
@@ -1126,6 +953,7 @@ const Body = (props: IDetailsProps) => {
       if (shown) return;
       setMenu(null);
       setBranchPicker(null);
+      setBranchMenu(null);
       setChoosing(null);
     },
     { defer: true },
@@ -1215,11 +1043,12 @@ const Body = (props: IDetailsProps) => {
     return status === null || showsBase() ? props.branch : status.refName;
   };
   const branchLabel = () => {
+    const held = draft();
+    if (held?.SelectsBase) return baseLabel(held, sessionState().Workspace?.BaseRef ?? null);
     const name = branchName();
-    if (!showsBase()) return name ?? "Detached HEAD";
-    if (name !== null) return `From ${name}`;
     // The server doesn't say which base a worktree is being made from.
-    return pending() ? "New branch" : "Select ref";
+    if (pending()) return name === null ? "New branch" : `From ${name}`;
+    return name ?? "Detached HEAD";
   };
   const preferredLabel = () => {
     const preferred = environmentEditors().Preferred;
@@ -1398,19 +1227,31 @@ const Body = (props: IDetailsProps) => {
         <Show when={folderIsRepo() && (visible().branch || showsGitActions() || showsChanges())}>
           <section class={full() ? SECTION : UNDIVIDED_SECTION} aria-label="Version Control">
             <Show when={visible().branch}>
-              <ComboboxTrigger
-                class={ROW}
-                aria-label={`Branch: ${branchName() === null && !showsBase() ? "detached HEAD" : branchLabel()}`}
-                disabled={props.running || switchingBranch() || sending()}
-                data-tip={
-                  props.running ? "Wait for the turn to finish to switch branches." : undefined
-                }
-                onOpen={openBranches}
+              <span
+                class="contents"
+                onContextMenu={(event) => {
+                  const name = branchName();
+                  if (name !== null) setBranchMenu(branchNameMenu(event, name));
+                }}
               >
-                <GitBranch />
-                <span class={LABEL}>{switchingBranch() ? "Switching…" : branchLabel()}</span>
-                <ChevronDown class="ml-auto" />
-              </ComboboxTrigger>
+                <ComboboxTrigger
+                  class={ROW}
+                  aria-label={`Branch: ${branchName() === null && !showsBase() ? "detached HEAD" : branchLabel()}`}
+                  disabled={props.running || switchingBranch() || sending()}
+                  data-tip={
+                    props.running ? "Wait for the turn to finish to switch branches." : undefined
+                  }
+                  onOpen={openBranches}
+                >
+                  <GitBranch />
+                  <span class={LABEL}>
+                    <Show when={!switchingBranch()} fallback="Switching…">
+                      <MiddleTruncate value={branchLabel()} />
+                    </Show>
+                  </span>
+                  <ChevronDown class="ml-auto" />
+                </ComboboxTrigger>
+              </span>
               <Show when={!showsBase() && openPullRequest()}>
                 {(pr) => <PullRequestRow pr={pr()} term={terminology().shortLabel} />}
               </Show>
@@ -1665,11 +1506,12 @@ const Body = (props: IDetailsProps) => {
           <BranchMenu
             trigger={open().Trigger}
             value={branchName()}
-            selectsBase={selectsBase()}
+            running={props.running}
             onClose={() => setBranchPicker(null)}
           />
         )}
       </Presence>
+      <BranchNameMenu menu={branchMenu()} onClose={() => setBranchMenu(null)} />
 
       <Presence when={committing() && git()}>
         {(held) => (

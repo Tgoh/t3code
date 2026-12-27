@@ -30,6 +30,14 @@ export interface IDraftWorkspace {
   WorktreePath: string | null;
   /** Null until the checkout's git status arrives. */
   Head: ICheckoutHead | null;
+  /** What's known of a new worktree's base; out of date once `Branch` names another. */
+  BaseRef: IBaseRef | null;
+}
+
+export interface IBaseRef {
+  Name: string;
+  /** Null when the server doesn't list it. */
+  IsRemote: boolean | null;
 }
 
 export const getDefaultDraftWorkspace = (): IDraftWorkspace => ({
@@ -39,6 +47,7 @@ export const getDefaultDraftWorkspace = (): IDraftWorkspace => ({
   Branch: null,
   WorktreePath: null,
   Head: null,
+  BaseRef: null,
 });
 
 export interface IWorkspaceContext {
@@ -152,8 +161,16 @@ export function liveBranch(held: string | null, refName: string | null): string 
 }
 
 /** Follows resolveDefaultWorktreeBaseBranch in apps/web/src/components/BranchToolbar.logic.ts. */
-export const defaultBase = (refs: readonly IBranchRef[]): string | null =>
-  (refs.find((ref) => ref.IsDefault) ?? refs.find((ref) => ref.Current))?.Name ?? null;
+export const defaultBase = (refs: readonly IBranchRef[]): IBranchRef | null =>
+  refs.find((ref) => ref.IsDefault) ?? refs.find((ref) => ref.Current) ?? null;
+
+/** Follows the base half of resolveBranchTriggerLabel in BranchToolbar.logic.ts. */
+export function baseLabel({ Branch, FromOrigin }: IResolvedWorkspace, base: IBaseRef | null) {
+  if (Branch === null) return "Select ref";
+  // Only the server can tell which remote branch a local one follows.
+  const fromRemote = FromOrigin && base?.Name === Branch && base.IsRemote === false;
+  return fromRemote ? `From ${Branch} (remote)` : `From ${Branch}`;
+}
 
 export interface IPreviousWorktree {
   Branch: string | null;

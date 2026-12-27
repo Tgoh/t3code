@@ -34,9 +34,27 @@ export interface IBranchRef {
 interface IListBranchesEffect extends IInCheckout {
   $Type: "listBranches";
   Query: string;
+  /** Where the next page starts, as the last one gave it. */
+  Cursor?: number;
+  /** Reads the refs again, past the server's snapshot. */
+  Refresh?: true;
 }
 
-export const listBranchesEffect = defineEffect<IListBranchesEffect, IBranchRef[]>("listBranches");
+export interface IBranchPage {
+  Refs: IBranchRef[];
+  NextCursor: number | null;
+  Total: number;
+}
+
+export const listBranchesEffect = defineEffect<IListBranchesEffect, IBranchPage>("listBranches");
+
+interface IHoldsBranchEffect extends IInCheckout {
+  $Type: "holdsBranch";
+  RefName: string;
+}
+
+/** Whether the worktree at `Cwd` still has the branch checked out. */
+export const holdsBranchEffect = defineEffect<IHoldsBranchEffect, boolean>("holdsBranch");
 
 interface ISwitchBranchEffect extends IInCheckout {
   $Type: "switchBranch";

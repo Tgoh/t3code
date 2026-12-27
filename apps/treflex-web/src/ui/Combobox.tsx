@@ -6,6 +6,7 @@ import {
   onCleanup,
   onFlush,
   onSettled,
+  Show,
   untrack,
   useContext,
 } from "solid-js";
@@ -13,6 +14,7 @@ import {
 import { Search } from "../icons";
 import { createPopup, type IAlign, type IAnchor, inFloating, type ISide } from "./floating";
 import { ScrollArea } from "./ScrollArea";
+import { Spinner } from "./Spinner";
 
 const SEARCH_LABEL = "block min-w-0 shrink-0 cursor-text px-3 pt-2.5";
 
@@ -299,18 +301,24 @@ export function Combobox(props: {
 export function ComboboxSearchInput(
   props: Omit<JSX.InputHTMLAttributes<HTMLInputElement>, "class" | "size" | "ref"> & {
     ref?: (element: HTMLInputElement) => void;
+    pending?: boolean;
   },
 ) {
   const root = useRoot();
-  const rest = omit(props, "ref", "onInput", "onKeyDown");
+  const rest = omit(props, "ref", "onInput", "onKeyDown", "pending");
   return (
     <label class={SEARCH_LABEL}>
       <div class={SEARCH_FRAME}>
         <Search aria-hidden="true" class={SEARCH_ICON} />
         <div class={SEARCH_ROOT}>
-          <span class={SEARCH_CONTROL} data-size="sm" data-slot="input-control">
+          <span
+            class={withClass(SEARCH_CONTROL, props.pending === true ? "[&_input]:pr-5" : "")}
+            data-size="sm"
+            data-slot="input-control"
+          >
             <input
               role="combobox"
+              aria-label={props.placeholder}
               aria-autocomplete="list"
               aria-expanded="true"
               aria-controls={root.listId}
@@ -343,6 +351,11 @@ export function ComboboxSearchInput(
             />
           </span>
         </div>
+        <Show when={props.pending === true}>
+          <span class="pointer-events-none absolute top-1.75 end-0 inline-flex">
+            <Spinner size="sm" tone="muted" />
+          </span>
+        </Show>
       </div>
     </label>
   );

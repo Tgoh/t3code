@@ -5,6 +5,7 @@ import {
   attempt,
   type Entity,
   getData,
+  inFlight,
   isEnded,
   named,
   type OpenGenerator,
@@ -14,17 +15,22 @@ import {
   resource,
   type ResourceDeliveryOf,
   action,
+  select,
+  type SelectorGenerator,
 } from "treflex";
 import { createProvider, useProvider, useDispatch, useEntity } from "treflex-solid";
 import { onSettled } from "solid-js";
 
-import type { IThreadPart } from "./checkout";
+import { branchTarget, mergeBranches, WORKTREE_CHANGE_BLOCKED } from "./branchTarget";
+import { checkout, type IThreadPart } from "./checkout";
+import { ACTIVE_RUN, newestRun } from "./OpenThread";
 import { ServerError } from "./Infrastructure/serverError";
 import { toast, toastFailure } from "./Infrastructure/toasts";
 import { moveThreadBranch } from "./GitWork";
 import {
   branchChangesEffect,
   type IBranchChanges,
+  holdsBranchEffect,
   type IBranchRef,
   initGitEffect,
   listBranchesEffect,
@@ -97,11 +103,6 @@ export function changesTotals(
     BaseRef: selected.baseRef,
   };
 }
-
-const samePath = (left: string, right: string) => {
-  const normal = (path: string) => path.replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase();
-  return normal(left) === normal(right);
-};
 
 export const openDetails = action(function* openDetails(draft: IThreadDetails): OpenGenerator {
   const folder = { EnvironmentId: draft.EnvironmentId, Cwd: draft.Cwd };
@@ -189,101 +190,181 @@ export const refreshStatus = action(
 
 /** The open branch picker's refs, which go when it closes. */
 export interface IBranchList extends Entity<IBranchList> {
+  /** Null until the first page arrives; a new search keeps the last one's until its own does. */
   Branches: IBranchRef[] | null;
+  Query: string;
+  NextCursor: number | null;
+  Total: number;
   Error: string | null;
 }
 
 export function getDefaultBranchList(): Omit<IBranchList, "$Id"> {
-  return { Branches: null, Error: null };
+  return { Branches: null, Query: "", NextCursor: null, Total: 0, Error: null };
+}
+
+interface IListedFolder {
+  EnvironmentId: string;
+  Cwd: string;
 }
 
 export const loadBranches = action(
   function* loadBranches(
     draft: IBranchList,
-    checkout: { EnvironmentId: string; Cwd: string },
+    { EnvironmentId, Cwd }: IListedFolder,
     query: string,
+    refresh = false,
   ): OpenGenerator {
     draft.Error = null;
-    const request = { EnvironmentId: checkout.EnvironmentId, Cwd: checkout.Cwd, Query: query };
-    const [failure, branches] = yield* attempt(open(listBranchesEffect(request)), ServerError);
-    draft.Branches = failure ? [] : branches;
+    draft.Query = query;
+    const [failure, page] = yield* attempt(
+      open(
+        listBranchesEffect({
+          EnvironmentId,
+          Cwd,
+          Query: query,
+          ...(refresh ? { Refresh: true } : {}),
+        }),
+      ),
+      ServerError,
+    );
+    draft.Branches = failure ? [] : page.Refs;
+    draft.NextCursor = failure ? null : page.NextCursor;
+    draft.Total = failure ? 0 : page.Total;
     if (failure) draft.Error = failure.message;
   },
   { whileRunning: "restart" },
 );
 
+export const loadMoreBranches = action(
+  function* loadMoreBranches(
+    draft: IBranchList,
+    { EnvironmentId, Cwd }: IListedFolder,
+  ): OpenGenerator {
+    const { NextCursor: cursor, Query: query } = draft;
+    if (cursor === null || (yield* inFlight(loadBranches, draft))) return;
+    draft.Error = null;
+    const [failure, page] = yield* attempt(
+      open(listBranchesEffect({ EnvironmentId, Cwd, Query: query, Cursor: cursor })),
+      ServerError,
+    );
+    if (draft.Query !== query || draft.NextCursor !== cursor) return;
+    if (failure) {
+      draft.Error = failure.message;
+      return;
+    }
+    draft.Branches = mergeBranches(draft.Branches ?? [], page.Refs);
+    draft.NextCursor = page.NextCursor;
+    draft.Total = page.Total;
+  },
+  { whileRunning: "ignore" },
+);
+
 export const BranchList = createProvider<IBranchList>("Details/BranchList", { component: true });
 
-export function useBranchList(checkout: () => { EnvironmentId: string; Cwd: string }) {
+export function useBranchList(checkout: () => IListedFolder) {
   const list = useProvider(BranchList);
   const dispatch = useDispatch();
   const listState = useEntity(list);
-  const load = (query: string) => void dispatch(loadBranches, list, checkout(), query);
-  onSettled(() => load(""));
+  onSettled(() => void dispatch(loadBranches, list, checkout(), "", true));
   return {
     get state() {
       return listState();
     },
-    load,
+    load: (query: string) =>
+      void dispatch(loadBranches, list, checkout(), sanitizeNewRefName(query.trim())),
+    loadMore: () => void dispatch(loadMoreBranches, list, checkout()),
   };
 }
 
 // Follows the switch and create failures in apps/web/src/components/BranchToolbarBranchSelector.tsx.
-function* switchTo(draft: IThreadDetails, refName: string, create: boolean): OpenGenerator {
-  const request = {
-    EnvironmentId: draft.EnvironmentId,
-    Cwd: draft.Cwd,
-    RefName: refName,
-    Create: create,
-  };
-  const failed = create ? "Failed to create and switch ref." : "Failed to switch ref.";
-  const [failure, switched] = yield* attempt(open(switchBranchEffect(request)), ServerError);
+function* switchTo(
+  draft: IThreadDetails,
+  refName: string,
+  { Cwd, Create, To }: { Cwd: string; Create: boolean; To?: { WorktreePath: string | null } },
+): OpenGenerator {
+  const failed = Create ? "Failed to create and switch ref." : "Failed to switch ref.";
+  const [failure, switched] = yield* attempt(
+    open(
+      switchBranchEffect({
+        EnvironmentId: draft.EnvironmentId,
+        Cwd,
+        RefName: refName,
+        Create,
+      }),
+    ),
+    ServerError,
+  );
   if (failure) {
     yield* toastFailure(failed, failure);
     return;
   }
-  const [unsent] = yield* attempt(moveThreadBranch(draft, switched ?? refName), ServerError);
+  yield* moveTo(draft, switched ?? refName, failed, To);
+}
+
+function* moveTo(
+  draft: IThreadDetails,
+  branch: string,
+  failed: string,
+  to?: { WorktreePath: string | null },
+): OpenGenerator {
+  const [unsent] = yield* attempt(moveThreadBranch(draft, branch, to), ServerError);
   if (unsent) yield* toastFailure(failed, unsent);
   yield* readStatus(draft);
 }
 
-/**
- * Whether a branch matches the picker's query, as stock's `shouldIncludeBranchPickerItem`: the
- * listed branches can be the previous search's while a new one is in flight.
- */
-export function branchMatchesQuery(name: string, query: string): boolean {
-  const normalized = query.trim().toLowerCase();
-  if (normalized.length === 0) return true;
-  const lower = name.toLowerCase();
-  if (lower.includes(normalized)) return true;
-  const sanitized = sanitizeNewRefName(normalized);
-  return sanitized.length > 0 && sanitized !== normalized && lower.includes(sanitized);
+function* turnRunning(draft: IThreadDetails): SelectorGenerator<boolean> {
+  const thread = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
+  const run = thread === undefined ? null : newestRun(thread);
+  return run !== null && ACTIVE_RUN.has(run.status);
 }
 
-export function blockedByWorktree(ref: IBranchRef, cwd: string): boolean {
-  return ref.WorktreePath !== null && !samePath(ref.WorktreePath, cwd);
+/**
+ * The listed branch, without a worktree that no longer has it: checking it out then either works
+ * or gives Git's own refusal.
+ */
+function* confirmWorktree(draft: IThreadDetails, ref: IBranchRef): OpenGenerator<IBranchRef> {
+  if (ref.WorktreePath === null) return ref;
+  const [failure, held] = yield* attempt(
+    open(
+      holdsBranchEffect({
+        EnvironmentId: draft.EnvironmentId,
+        Cwd: ref.WorktreePath,
+        RefName: ref.Name,
+      }),
+    ),
+    ServerError,
+  );
+  return failure || !held ? { ...ref, WorktreePath: null } : ref;
 }
 
 export const selectBranch = action(
-  function* selectBranch(draft: IThreadDetails, ref: IBranchRef): OpenGenerator {
-    if (ref.Current) return;
-    if (blockedByWorktree(ref, draft.Cwd)) {
-      yield* toast({
-        Kind: "warning",
-        Title: `${ref.Name} is checked out in ${ref.WorktreePath}.`,
-      });
+  function* selectBranch(draft: IThreadDetails, listed: IBranchRef): OpenGenerator {
+    const ref = yield* confirmWorktree(draft, listed);
+    const place = yield* select(checkout, draft);
+    if (place === null) return;
+    const target = branchTarget(ref, place);
+    if (target.Moves && (yield* select(turnRunning, draft))) {
+      yield* toast({ Kind: "warning", Title: WORKTREE_CHANGE_BLOCKED });
       return;
     }
-    yield* switchTo(draft, ref.Name, false);
+    const to = target.Moves ? { WorktreePath: target.WorktreePath } : undefined;
+    if (target.CheckoutCwd === null) yield* moveTo(draft, ref.Name, "Failed to switch ref.", to);
+    else {
+      yield* switchTo(draft, ref.Name, {
+        Cwd: target.CheckoutCwd,
+        Create: false,
+        ...(to === undefined ? {} : { To: to }),
+      });
+    }
   },
   { whileRunning: "ignore" },
 );
 
 export const createBranch = action(
   function* createBranch(draft: IThreadDetails, name: string): OpenGenerator {
-    const trimmed = name.trim();
-    if (trimmed === "") return;
-    yield* switchTo(draft, trimmed, true);
+    const sanitized = sanitizeNewRefName(name.trim());
+    if (sanitized === "") return;
+    yield* switchTo(draft, sanitized, { Cwd: draft.Cwd, Create: true });
   },
   { whileRunning: "ignore" },
 );

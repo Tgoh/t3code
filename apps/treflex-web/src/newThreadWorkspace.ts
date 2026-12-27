@@ -21,6 +21,7 @@ import { checkout } from "./checkout";
 import {
   defaultBase,
   fileModeOf,
+  type IBaseRef,
   type IEnvMode,
   type INewWorktree,
   type IPreviousWorktree,
@@ -128,13 +129,30 @@ function* seedBase(draft: IThreadSession): OpenGenerator {
   };
   const cwd = (yield* select(checkout, draft))?.Cwd;
   if (cwd === undefined || !(yield* wanted())) return;
-  const [failure, refs] = yield* attempt(
+  const [failure, page] = yield* attempt(
     open(listBranchesEffect({ EnvironmentId: draft.EnvironmentId, Cwd: cwd, Query: "" })),
     ServerError,
   );
   if (failure || !(yield* wanted())) return;
-  draft.Workspace!.Branch = defaultBase(refs);
+  const base = defaultBase(page.Refs);
+  draft.Workspace!.Branch = base?.Name ?? null;
+  draft.Workspace!.BaseRef = base === null ? null : { Name: base.Name, IsRemote: base.IsRemote };
   yield* storeDraft(draft);
+}
+
+/** Learns whether a restored base is a remote's, which the branch row's label depends on. */
+function* describeBase(draft: IThreadSession): OpenGenerator {
+  const shown = yield* select(draftWorkspace, draft);
+  const cwd = (yield* select(checkout, draft))?.Cwd;
+  const branch = shown?.SelectsBase === true && shown.FromOrigin ? shown.Branch : null;
+  if (branch === null || cwd === undefined || draft.Workspace?.BaseRef?.Name === branch) return;
+  const [failure, page] = yield* attempt(
+    open(listBranchesEffect({ EnvironmentId: draft.EnvironmentId, Cwd: cwd, Query: branch })),
+    ServerError,
+  );
+  if (failure || draft.Workspace === null) return;
+  const listed = page.Refs.find((ref) => ref.Name === branch);
+  draft.Workspace.BaseRef = { Name: branch, IsRemote: listed?.IsRemote ?? null };
 }
 
 /**
@@ -146,6 +164,7 @@ export const settleWorkspace = action(
     yield* readFileMode(draft);
     yield* followBranch(draft);
     yield* seedBase(draft);
+    yield* describeBase(draft);
   },
   { whileRunning: "restart" },
 );
@@ -200,21 +219,46 @@ export const chooseWorktree = action(function* chooseWorktree(
 /** Picks the branch a new worktree starts from. */
 export const chooseBase = action(function* chooseBase(
   draft: IThreadSession,
-  branch: string,
+  base: IBaseRef,
 ): ActionGenerator {
   if (!(yield* changeable(draft))) return;
-  draft.Workspace!.Branch = branch;
+  draft.Workspace!.Branch = base.Name;
+  draft.Workspace!.BaseRef = { Name: base.Name, IsRemote: base.IsRemote };
   yield* storeDraft(draft);
 });
 
-/** Records the branch a checkout or git action left the draft's folder on. */
+/** Whether a new worktree starts from the remote's copy of its base. */
+export const chooseFromOrigin = action(function* chooseFromOrigin(
+  draft: IThreadSession,
+  fromOrigin: boolean,
+): ActionGenerator {
+  if (!(yield* changeable(draft))) return;
+  draft.Workspace!.FromOrigin = fromOrigin;
+  yield* storeDraft(draft);
+  yield* handOff(settleWorkspace(draft));
+});
+
+/**
+ * Records the branch a checkout or git action left the draft's folder on, and with `worktreePath`
+ * moves the draft to the folder that has it, null being the project's own.
+ */
 export const moveDraftBranch = action(function* moveDraftBranch(
   draft: IThreadSession,
   branch: string,
+  worktreePath?: string | null,
 ): ActionGenerator {
-  if (draft.Workspace === null) return;
-  draft.Workspace.Branch = branch;
-  yield* storeDraft(draft);
+  const held = draft.Workspace;
+  if (held === null) return;
+  if (worktreePath === undefined) {
+    held.Branch = branch;
+    yield* storeDraft(draft);
+    return;
+  }
+  if (!(yield* changeable(draft))) return;
+  held.Branch = branch;
+  held.Mode = worktreePath === null ? "local" : "worktree";
+  held.WorktreePath = worktreePath;
+  yield* workspaceChanged(draft);
 });
 
 export interface ILayoutApproval {

@@ -30,6 +30,7 @@ import {
   branchChangesEffect,
   branchDiffEffect,
   gitActionEffect,
+  holdsBranchEffect,
   initGitEffect,
   listBranchesEffect,
   openWithEditorEffect,
@@ -71,15 +72,35 @@ export const listBranchesImpl = implementation(listBranchesEffect, async (input)
       cwd: input.Cwd,
       limit: BRANCH_LIMIT,
       ...(query === "" ? {} : { query: query.slice(0, 256) }),
+      ...(input.Cursor === undefined ? {} : { cursor: input.Cursor }),
+      ...(input.Refresh === undefined ? {} : { refresh: input.Refresh }),
     },
   });
-  return result.refs.map((ref) => ({
-    Name: ref.name,
-    IsRemote: ref.isRemote === true,
-    Current: ref.current,
-    IsDefault: ref.isDefault,
-    WorktreePath: ref.worktreePath,
-  }));
+  return {
+    Refs: result.refs.map((ref) => ({
+      Name: ref.name,
+      IsRemote: ref.isRemote === true,
+      Current: ref.current,
+      IsDefault: ref.isDefault,
+      WorktreePath: ref.worktreePath,
+    })),
+    NextCursor: result.nextCursor,
+    Total: result.totalCount,
+  };
+});
+
+// Follows resolveConfirmedSelectedRef in apps/web/src/components/BranchToolbar.logic.ts.
+export const holdsBranchImpl = implementation(holdsBranchEffect, async (input) => {
+  const { refs } = await runCommand(vcs.readRefs, {
+    environmentId: EnvironmentId.make(input.EnvironmentId),
+    input: { cwd: input.Cwd, query: input.RefName, refKind: "local", limit: 1 },
+  });
+  return refs.some(
+    (ref) =>
+      ref.name === input.RefName &&
+      ref.isRemote !== true &&
+      (ref.current || ref.worktreePath === input.Cwd),
+  );
 });
 
 export const switchBranchImpl = implementation(switchBranchEffect, async (input) => {
@@ -296,6 +317,7 @@ export const sourceControlImplementations = [
   openWithEditorImpl,
   refreshVcsStatusImpl,
   listBranchesImpl,
+  holdsBranchImpl,
   switchBranchImpl,
   gitActionImpl,
   pullImpl,

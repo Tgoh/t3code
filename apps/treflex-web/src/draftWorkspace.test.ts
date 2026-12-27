@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  baseLabel,
   defaultBase,
   fileModeOf,
   getDefaultDraftWorkspace,
   type IDraftWorkspace,
+  type IResolvedWorkspace,
   type IWorkspaceContext,
   liveBranch,
   planWorktree,
@@ -124,9 +126,22 @@ describe("a draft's branch", () => {
       IsRemote: false,
       WorktreePath: null,
     });
-    expect(defaultBase([ref("a", false, true), ref("main", true, false)])).toBe("main");
-    expect(defaultBase([ref("a", false, true), ref("b", false, false)])).toBe("a");
+    expect(defaultBase([ref("a", false, true), ref("main", true, false)])?.Name).toBe("main");
+    expect(defaultBase([ref("a", false, true), ref("b", false, false)])?.Name).toBe("a");
     expect(defaultBase([])).toBeNull();
+  });
+
+  it("says a worktree starts from the remote only for a local base", () => {
+    const label = (FromOrigin: boolean, Name: string, IsRemote: boolean | null) =>
+      baseLabel({ Branch: "main", FromOrigin } as IResolvedWorkspace, { Name, IsRemote });
+    expect(label(true, "main", false)).toBe("From main (remote)");
+    expect(label(false, "main", false)).toBe("From main");
+    expect(label(true, "main", true)).toBe("From main");
+    expect(label(true, "main", null)).toBe("From main");
+    expect(label(true, "other", false)).toBe("From main");
+    expect(baseLabel({ Branch: null, FromOrigin: true } as IResolvedWorkspace, null)).toBe(
+      "Select ref",
+    );
   });
 });
 
