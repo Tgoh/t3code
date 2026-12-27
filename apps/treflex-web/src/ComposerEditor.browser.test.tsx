@@ -88,7 +88,6 @@ function mount(options: IMountOptions = {}) {
         chips={{
           skills,
           models,
-          records: () => new Set(),
           threadTitle: (threadId) => (threadId === "t-1" ? "Fix login" : undefined),
           render: (chip) => <Chip chip={chip} />,
         }}
@@ -99,6 +98,7 @@ function mount(options: IMountOptions = {}) {
         }}
         onKeyDown={options.onKeyDown ?? (() => false)}
         onPaste={options.onPaste ?? (() => false)}
+        copiedContext={() => null}
       />
     ),
     host,

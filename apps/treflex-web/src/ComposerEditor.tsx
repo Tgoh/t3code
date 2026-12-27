@@ -70,6 +70,10 @@ import {
   markAsClipboardEdit,
 } from "@t3tools/client-runtime/composer-editor/undo-grouping";
 import type { ServerProviderSkill } from "@t3tools/contracts";
+import {
+  COMPOSER_CONTEXT_CLIPBOARD_MIME,
+  encodeComposerContextClipboardHtml,
+} from "@t3tools/shared/composerContextClipboard";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import { insert, type JSX } from "@solidjs/web";
 import { Editor, Extension, type NodeViewRenderer } from "@tiptap/core";
@@ -119,8 +123,6 @@ export interface IComposerChips {
   skills: () => readonly ServerProviderSkill[];
   /** The `modelKey` of each model that `model:` can name. */
   models: () => ReadonlySet<string>;
-  /** The ids of the context records at hand. */
-  records: () => ReadonlySet<string>;
   threadTitle: (threadId: string, environmentId: string) => string | undefined;
   render: (chip: IComposerChip) => JSX.Element;
 }
@@ -135,11 +137,8 @@ export interface IComposerEditorHandle {
   focus(): void;
   focusEnd(): void;
   blur(): void;
-  /**
-   * Rewrites the text without reporting it as typed. `records` are ids of context records the text
-   * brings, which `chips` doesn't list yet.
-   */
-  replace(text: string, caret: number, records?: ReadonlyArray<string>): void;
+  /** Rewrites the text without reporting it as typed. */
+  replace(text: string, caret: number): void;
   /** Adds text at the end as if it had been typed or pasted there. */
   insertAtEnd(text: string, pasted: boolean): void;
 }
@@ -177,8 +176,10 @@ interface IComposerEditorProps {
   onKeyDown: (event: KeyboardEvent) => boolean;
   /** Whether the app has a shortcut on the key, which then wins over formatting. */
   isShortcut: (event: KeyboardEvent) => boolean;
-  /** Returns whether it took the paste. */
-  onPaste: (event: ClipboardEvent) => boolean;
+  /** Returns whether it took the paste, or the text to put in instead. */
+  onPaste: (event: ClipboardEvent) => boolean | string;
+  /** What copied text carries besides itself, as `copiedContext` gives it. */
+  copiedContext: (text: string) => string | null;
 }
 
 const literalParagraphs = (text: string): IDocNode[] =>
@@ -291,11 +292,22 @@ const leavesTextAsTyped = ({ spec }: Plugin) =>
 const documentScheme = (): Scheme =>
   document.documentElement.dataset.theme === "dark" ? "dark" : "light";
 
-function copySelection(view: EditorView, event: ClipboardEvent, cut: boolean): boolean {
+function copySelection(
+  view: EditorView,
+  event: ClipboardEvent,
+  cut: boolean,
+  contextOf: IComposerEditorProps["copiedContext"],
+): boolean {
   const { from, to, empty } = view.state.selection;
   if (event.clipboardData === null || empty) return false;
   event.preventDefault();
-  event.clipboardData.setData("text/plain", serializeSelection(view.state.doc, from, to));
+  const text = serializeSelection(view.state.doc, from, to);
+  event.clipboardData.setData("text/plain", text);
+  const context = contextOf(text);
+  if (context !== null) {
+    event.clipboardData.setData(COMPOSER_CONTEXT_CLIPBOARD_MIME, context);
+    event.clipboardData.setData("text/html", encodeComposerContextClipboardHtml(text, context));
+  }
   if (cut) view.dispatch(markAsClipboardEdit(view.state.tr.deleteSelection(), "cut"));
   return true;
 }
@@ -345,9 +357,7 @@ function EditorSurface(
     skills: [],
     models: new Set(),
   };
-  let records: ReadonlySet<string> = new Set();
   const lookup: IChipLookup = {
-    HasRecord: (contextId) => records.has(contextId),
     Skill: (name) => composerSkillMeta(offered.skills, name),
     IsKnownModel: (instanceId, model) => offered.models.has(modelKey(instanceId, model)),
   };
@@ -619,9 +629,14 @@ function EditorSurface(
         }),
         ComposerContextReferenceNode.extend({
           addNodeView: () =>
-            chipView(({ contextId, label }) =>
+            chipView(({ kind, contextId, label }) =>
               parseThreadLinkHref(String(contextId)) === null
-                ? { Kind: "context", Id: String(contextId), Label: String(label) }
+                ? {
+                    Kind: "context",
+                    Of: String(kind),
+                    Id: String(contextId),
+                    Label: String(label),
+                  }
                 : { Kind: "thread", Href: String(contextId), Label: String(label) },
             ),
         }),
@@ -667,13 +682,14 @@ function EditorSurface(
             event.preventDefault();
             return true;
           },
-          copy: (view, event) => copySelection(view, event, false),
-          cut: (view, event) => copySelection(view, event, true),
+          copy: (view, event) => copySelection(view, event, false, props.copiedContext),
+          cut: (view, event) => copySelection(view, event, true, props.copiedContext),
           paste: (view, event) => {
             if (event.clipboardData === null) return false;
             event.preventDefault();
-            if (props.onPaste(event)) return true;
-            const text = readPlainText(event.clipboardData);
+            const taken = props.onPaste(event);
+            if (taken === true) return true;
+            const text = taken === false ? readPlainText(event.clipboardData) : taken;
             if (text !== "") paste(view, text);
             return true;
           },
@@ -740,10 +756,7 @@ function EditorSurface(
         // Safari leaves the caret, and with it the keyboard, in an editable element that blurs.
         document.getSelection()?.removeAllRanges();
       },
-      replace: (text, caret, brought = []) => {
-        if (brought.length > 0) records = new Set([...records, ...brought]);
-        replace(text, caret);
-      },
+      replace,
       insertAtEnd: (text, pasted) => {
         const end = TextSelection.atEnd(view.state.doc);
         apply(() => view.dispatch(view.state.tr.setSelection(end)));
@@ -766,10 +779,8 @@ function EditorSurface(
       text: props.value,
       skills: props.chips.skills(),
       models: props.chips.models(),
-      known: props.chips.records(),
     }),
-    ({ key, text, skills, models, known }) => {
-      records = known;
+    ({ key, text, skills, models }) => {
       const offers = skills !== offered.skills || models !== offered.models;
       offered = { skills, models };
       const current = docText(editor.state);

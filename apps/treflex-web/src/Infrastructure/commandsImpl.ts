@@ -57,6 +57,7 @@ import {
   CommandId,
   EnvironmentId,
   MessageId,
+  NodeId,
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2ThreadShell,
   OrchestrationV2TurnItem,
@@ -601,6 +602,23 @@ export const threadCommandImpl = implementation(threadCommandEffect, async (inpu
           source: "manual",
         }),
       ));
+    case "stopSubagent":
+      return void (await run(
+        interruptThreadTurn({
+          ...common,
+          ...(command.SubagentId === null ? {} : { subagentId: NodeId.make(command.SubagentId) }),
+        }),
+      ));
+    case "stopWorkflow":
+      return await inEnvironment(
+        input.EnvironmentId,
+        requestGuarded(ORCHESTRATION_V2_WS_METHODS.stopWorkflow, {
+          threadId: common.threadId,
+          subagentId: NodeId.make(command.SubagentId),
+        }).pipe(Effect.provideService(RpcPermissionGuard, allowAll)),
+      );
+    case "disconnect":
+      return void (await run(stopThreadSession(common)));
     default:
       command satisfies never;
   }

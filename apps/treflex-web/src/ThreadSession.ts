@@ -7,6 +7,7 @@ import {
   togglePendingUserInputOptionSelection,
 } from "@t3tools/client-runtime/state/pending-user-input";
 import {
+  canDetachThreadProviderSession,
   deriveThreadQueueWorkflowState,
   resolveLatestMergeBackRun,
   threadCanSteer,
@@ -2935,6 +2936,30 @@ export const mergeBack = action(
     }
     if ((yield* select(shownPlace, draft)) !== shownBefore) return;
     yield* publishToNearest(draft, "Thread/MergedBack", { ThreadId: targetThreadId });
+  },
+  { whileRunning: "ignore" },
+);
+
+/** Whether the thread has a live agent session to disconnect. */
+export function* canDisconnect(draft: IThreadSession): SelectorGenerator<boolean> {
+  const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
+  if (open?.Thread == null) return false;
+  return canDetachThreadProviderSession({
+    thread: open.Thread,
+    runs: Object.values(open.Runs),
+    providerThreads: Object.values(open.ProviderThreads),
+    providerSessions: Object.values(open.ProviderSessions),
+  } as never);
+}
+
+// Follows detach in ThreadRelationshipsPanel, apps/web/src/components/chat/ThreadRelationshipsControl.tsx.
+export const disconnectSession = action(
+  function* disconnectSession(draft: IThreadSession): OpenGenerator {
+    const [failure] = yield* attempt(
+      open(sendThreadCommand(draft.EnvironmentId, draft.ThreadId, { Kind: "disconnect" })),
+      ServerError,
+    );
+    if (failure) yield* toastFailure("Could not disconnect agent session", failure);
   },
   { whileRunning: "ignore" },
 );

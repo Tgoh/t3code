@@ -177,6 +177,17 @@ export function storedDraftFiles(threadId: string): IStoredAttachment[] {
   return (files ?? []).map((file, index) => ({ ...file, Id: file.Id ?? `stored-${index}` }));
 }
 
+/** The files of every draft this browser keeps, other tabs' included. */
+export function everyDraftsFiles(): IStoredAttachment[] {
+  const files: IStoredAttachment[] = [];
+  for (let index = 0; index < localStorage.length; index += 1) {
+    const key = localStorage.key(index);
+    if (key?.startsWith(FILES_PREFIX))
+      files.push(...storedDraftFiles(key.slice(FILES_PREFIX.length)));
+  }
+  return files;
+}
+
 export const storedDraftFilesImpl = implementation(storedDraftFilesEffect, (effect) =>
   storedDraftFiles(effect.ThreadId),
 );

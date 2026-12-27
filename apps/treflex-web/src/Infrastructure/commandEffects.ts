@@ -277,7 +277,11 @@ export type IThreadCommand =
   | { Kind: "runtimeMode"; Mode: IWireRuntimeMode }
   /** With `WorktreePath`, the thread also moves to that folder, null being the project's own. */
   | { Kind: "branch"; Branch: string | null; WorktreePath?: string | null }
-  | { Kind: "linkPullRequest"; Host: string; Repository: string; Number: number; Url: string };
+  | { Kind: "linkPullRequest"; Host: string; Repository: string; Number: number; Url: string }
+  /** Null stops the thread's own turn, for a subagent whose parent this client can't see. */
+  | { Kind: "stopSubagent"; SubagentId: string | null }
+  | { Kind: "stopWorkflow"; SubagentId: string }
+  | { Kind: "disconnect" };
 
 interface IThreadCommandEffect extends Effect {
   $Type: "threadCommand";

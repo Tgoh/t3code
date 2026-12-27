@@ -26,9 +26,27 @@ const TONE: Record<ILook, string> = {
   merged: "text-violet-600 dark:text-violet-300/90",
 };
 
-function lookOf({ snapshot }: ThreadPullRequestLink): ILook {
-  if (snapshot === null) return "unknown";
-  return snapshot.state === "open" && snapshot.isDraft ? "draft" : snapshot.state;
+export const pullRequestLook = (
+  held: { state: "open" | "closed" | "merged"; isDraft?: boolean | undefined } | null,
+): ILook => {
+  if (held === null) return "unknown";
+  return held.state === "open" && held.isDraft ? "draft" : held.state;
+};
+
+export function PullRequestIcon(props: { look: ILook }) {
+  return (
+    <Switch fallback={<GitPullRequestArrow />}>
+      <Match when={props.look === "draft"}>
+        <GitPullRequestDraft />
+      </Match>
+      <Match when={props.look === "closed"}>
+        <GitPullRequestClosed />
+      </Match>
+      <Match when={props.look === "merged"}>
+        <GitMerge />
+      </Match>
+    </Switch>
+  );
 }
 
 /** Runs of lines from one stack, in the order they're listed. */
@@ -51,21 +69,11 @@ const stackLabel = (lines: ILine[]) => {
 };
 
 function PullRequestLine(props: { link: ThreadPullRequestLink }) {
-  const look = () => lookOf(props.link);
+  const look = () => pullRequestLook(props.link.snapshot);
   return (
     <li class="flex min-w-0 items-center gap-2">
       <span class={`flex shrink-0 [&_svg]:size-3 ${TONE[look()]}`}>
-        <Switch fallback={<GitPullRequestArrow />}>
-          <Match when={look() === "draft"}>
-            <GitPullRequestDraft />
-          </Match>
-          <Match when={look() === "closed"}>
-            <GitPullRequestClosed />
-          </Match>
-          <Match when={look() === "merged"}>
-            <GitMerge />
-          </Match>
-        </Switch>
+        <PullRequestIcon look={look()} />
       </span>
       <span class="shrink-0 font-mono tabular-nums">#{props.link.number}</span>
       <span class="min-w-0 truncate text-foreground/75">
