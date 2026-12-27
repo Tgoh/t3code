@@ -30,13 +30,19 @@ import {
   type IWireInstanceMutation,
   type IWireSettingsPatch,
   refreshProvidersEffect,
+  saveSecretSettingsEffect,
   storeClientSettingsEffect,
   storedClientSettingsEffect,
   updateProviderEffect,
   updateServerSettingsEffect,
 } from "./Infrastructure/settings";
-import { ServerError } from "./Infrastructure/serverError";
+import { ServerError, serverFailure } from "./Infrastructure/serverError";
 import { toast, toastFailure } from "./Infrastructure/toasts";
+import {
+  getDefaultSourceControlPage,
+  type ISourceControlPage,
+  openSourceControl,
+} from "./SourceControlPage";
 import {
   isProviderUpdateActive,
   type IProviderUpdateRun,
@@ -128,6 +134,8 @@ function* placePages(draft: IEnvironment, view: IAddressView | null): ActionGene
   const archive = view?.Kind === "settings" && view.Page === "archived";
   if (!usage && local.UsagePage !== null) local.UsagePage = null;
   if (!archive && local.ArchivePage !== null) local.ArchivePage = null;
+  const sourceControl = view?.Kind === "settings" && view.Page === "source-control";
+  if (!sourceControl && local.SourceControlPage !== null) local.SourceControlPage = null;
   if (usage && local.UsagePage === null) {
     local.UsagePage = yield* entity<IUsagePage>(getDefaultUsagePage(draft.EnvironmentId));
     return true;
@@ -136,12 +144,19 @@ function* placePages(draft: IEnvironment, view: IAddressView | null): ActionGene
     local.ArchivePage = yield* entity<IArchivePage>(getDefaultArchivePage(draft.EnvironmentId));
     return true;
   }
+  if (sourceControl && local.SourceControlPage === null) {
+    local.SourceControlPage = yield* entity<ISourceControlPage>(
+      getDefaultSourceControlPage(draft.EnvironmentId),
+    );
+    return true;
+  }
   return false;
 }
 
 /** Reads what the open page shows. A restore's repair runs it too, since a load it cut short is dropped. */
 export const loadPages = action(function* loadPages(draft: IEnvironment): ActionGenerator {
-  const { UsagePage, ArchivePage, Preferences } = draft.Local;
+  const { UsagePage, ArchivePage, SourceControlPage, Preferences } = draft.Local;
+  if (SourceControlPage !== null) yield* handOff(openSourceControl(SourceControlPage));
   if (UsagePage !== null) {
     yield* handOff(loadUsage(UsagePage, usageDays(Preferences.Usage.Days)));
     if (usageMetric(Preferences.Usage.Metric) === "limits")
@@ -306,6 +321,21 @@ export const saveServerSettings = action(function* saveServerSettings(
   if (failure) yield* toastFailure("Setting not saved", failure);
   return !failure;
 });
+
+/** `saveServerSettings` for a patch that holds a secret. */
+export const saveSecretSettings = action(
+  function* saveSecretSettings(
+    draft: IEnvironment,
+    patch: IWireSettingsPatch,
+  ): OpenGenerator<boolean> {
+    const refusal = yield* open(
+      saveSecretSettingsEffect({ EnvironmentId: draft.EnvironmentId, Patch: patch }),
+    );
+    if (refusal !== null) yield* toastFailure("Setting not saved", serverFailure(refusal));
+    return refusal === null;
+  },
+  { redactArgs: true },
+);
 
 export function* snoozePresets(
   draft: IEnvironment,

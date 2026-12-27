@@ -32,12 +32,14 @@ import {
   type IWireUsageSummary,
   refreshProvidersEffect,
   refreshUsageRatesEffect,
+  saveSecretSettingsEffect,
   storeClientSettingsEffect,
   storedClientSettingsEffect,
   updateProviderEffect,
   updateServerSettingsEffect,
   usageSummaryEffect,
 } from "./settings";
+import { refusalOf } from "./serverError";
 import { wireCodec } from "./wire";
 
 // Stock's key (CLIENT_SETTINGS_STORAGE_KEY in apps/web/src/clientPersistenceStorage.ts).
@@ -108,6 +110,15 @@ export const updateServerSettingsImpl = implementation(updateServerSettingsEffec
           ? {}
           : { providerInstanceMutation: decodeMutation(input.InstanceMutation) }),
       }),
+    ),
+  ),
+);
+
+export const saveSecretSettingsImpl = implementation(saveSecretSettingsEffect, (input) =>
+  refusalOf(
+    inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.serverUpdateSettings, { patch: decodePatch(input.Patch) }),
     ),
   ),
 );

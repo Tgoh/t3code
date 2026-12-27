@@ -138,6 +138,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/settings")
   | typeof import("../Infrastructure/sideChatForks")
   | typeof import("../Infrastructure/sourceControlEffects")
+  | typeof import("../Infrastructure/sourceControlSettings")
   | typeof import("../Infrastructure/stashMemory")
   | typeof import("../Infrastructure/terminalMemory")
   | typeof import("../Infrastructure/toasts")
@@ -265,7 +266,9 @@ export async function connect({
     // A new thread reads its project's t3.json, which this project doesn't have.
     readProjectFile: () => ({ Kind: "error", Message: "not found" }),
     reportActivity: () => "sent",
-    // Opening the Usage or Archive page reads it.
+    // Opening the Usage, Archive or Source control page reads it.
+    scanSourceControl: () => ({ VersionControl: [], Hosts: [] }),
+    listTrackers: () => ({ trackers: [], bindings: {} }),
     usageSummary: () => ({ buckets: [], sources: [], contractVersion: 6 }),
     heldUsage: () => null,
     holdUsage: () => {},

@@ -58,6 +58,18 @@ export const updateServerSettingsEffect = defineEffect<
   IWireServerSettings
 >("updateServerSettings");
 
+interface ISaveSecretSettingsEffect extends Effect {
+  $Type: "saveSecretSettings";
+  EnvironmentId: string;
+  Patch: IWireSettingsPatch;
+}
+
+/** Saves a patch that holds a secret, answering with the server's refusal or null. */
+export const saveSecretSettingsEffect = defineEffect<ISaveSecretSettingsEffect, string | null>(
+  "saveSecretSettings",
+  { redact: true },
+);
+
 interface IStoredClientSettingsEffect extends Effect {
   $Type: "storedClientSettings";
 }

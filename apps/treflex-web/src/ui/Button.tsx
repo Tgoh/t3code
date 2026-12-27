@@ -226,7 +226,7 @@ const INLINE_TONES = {
   picker: "gap-1 text-foreground decoration-from-font underline-offset-4 data-popup-open:underline",
 };
 
-function inlineButtonVariants(
+export function inlineButtonVariants(
   options: {
     tone?: keyof typeof INLINE_TONES | undefined;
     touchTarget?: "padded" | undefined;

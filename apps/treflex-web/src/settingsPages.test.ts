@@ -216,6 +216,28 @@ describe("settings rows", () => {
     expect(unsupportedNote(cleanup(), waiting)).toBeNull();
   });
 
+  it("show the custom writing instructions only for that style, and reset both together", () => {
+    const style = row("sourceControlWritingStyle");
+    expect(style.Below?.Read(held())).toBeNull();
+    expect(style.Reset?.(held())).toBeNull();
+    const custom = held(
+      serverSettings({
+        sourceControlWritingStyle: {
+          ...(serverSettings().sourceControlWritingStyle as object),
+          mode: "custom",
+          customInstructions: "Keep it short.",
+        },
+      }),
+    );
+    expect(style.Below?.Read(custom)).toBe("Keep it short.");
+    expect(style.Below?.Write(" Shorter. ").Patch).toEqual({
+      sourceControlWritingStyle: { customInstructions: "Shorter." },
+    });
+    expect(style.Reset?.(custom)?.Patch).toEqual({
+      sourceControlWritingStyle: { mode: "repo_conventions", customInstructions: "" },
+    });
+  });
+
   it("read a cleanup rule's age or off, and patch only that rule", () => {
     const inactive = row("worktreeAfterDays");
     expect(inactive.Read(held())).toBe(RETENTION_OFF);
@@ -232,6 +254,20 @@ describe("settings rows", () => {
     expect(inactive.Write(RETENTION_OFF, aged).Patch).toEqual({
       storageCleanup: { worktreeAfterDays: null },
     });
+  });
+
+  it("warn above the cleanup rules of the files the keep choice deletes", () => {
+    const notice = (worktreeKeepWhen: string) =>
+      cleanup().Notice?.(
+        held(
+          serverSettings({
+            storageCleanup: { ...(serverSettings().storageCleanup as object), worktreeKeepWhen },
+          }),
+        ),
+      );
+    expect(notice("any-local-files")).toBe("Changes here take effect at once.");
+    expect(notice("uncommitted-changes")).toMatch(/at once\. Files git ignores, such as \.env,/);
+    expect(notice("tracked-changes")).toMatch(/at once\. Untracked files, and files git ignores/);
   });
 
   it("show an unset submodules choice as Recursive, and reset only a stored one", () => {

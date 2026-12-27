@@ -13,6 +13,7 @@ import blocksNode from "lucide/dist/esm/lucide/src/icons/blocks.js";
 import eraserNode from "lucide/dist/esm/lucide/src/icons/eraser.js";
 import packageNode from "lucide/dist/esm/lucide/src/icons/package.js";
 import userRoundNode from "lucide/dist/esm/lucide/src/icons/user-round.js";
+import bookMarkedNode from "lucide/dist/esm/lucide/src/icons/book-marked.js";
 import bookmarkNode from "lucide/dist/esm/lucide/src/icons/bookmark.js";
 import botNode from "lucide/dist/esm/lucide/src/icons/bot.js";
 import brainNode from "lucide/dist/esm/lucide/src/icons/brain.js";
@@ -142,6 +143,7 @@ import triangleAlertNode from "lucide/dist/esm/lucide/src/icons/triangle-alert.j
 import undo2Node from "lucide/dist/esm/lucide/src/icons/undo-2.js";
 import unplugNode from "lucide/dist/esm/lucide/src/icons/unplug.js";
 import userNode from "lucide/dist/esm/lucide/src/icons/user.js";
+import usersNode from "lucide/dist/esm/lucide/src/icons/users.js";
 import workflowNode from "lucide/dist/esm/lucide/src/icons/workflow.js";
 import wrenchNode from "lucide/dist/esm/lucide/src/icons/wrench.js";
 import xNode from "lucide/dist/esm/lucide/src/icons/x.js";
@@ -164,6 +166,7 @@ export const Blocks = icon("blocks", blocksNode);
 export const Eraser = icon("eraser", eraserNode);
 export const Package = icon("package", packageNode);
 export const UserRound = icon("user-round", userRoundNode);
+export const BookMarked = icon("book-marked", bookMarkedNode);
 export const Bookmark = icon("bookmark", bookmarkNode);
 export const Bot = icon("bot", botNode);
 export const Brain = icon("brain", brainNode);
@@ -303,6 +306,7 @@ export const UserAlert = icon("user-alert", [
   ["path", { d: "M20 13v4.5" }],
   ["path", { d: "M20 21h.01" }],
 ]);
+export const Users = icon("users", usersNode);
 export const Workflow = icon("workflow", workflowNode);
 export const WrapText = TextWrap;
 export const Wrench = icon("wrench", wrenchNode);
