@@ -41,7 +41,9 @@ export interface IStartTurn {
   ModelSelection: IWireModelSelection | null;
   RuntimeMode: IWireRuntimeMode;
   InteractionMode: IWireInteractionMode;
-  DispatchMode: IDispatchMode;
+  DispatchMode: IDispatchMode | "start";
+  /** The stopped run this turn continues, with no message of its own. */
+  ContinuesRunId?: string;
   NewThread: { ProjectId: string; Title: string } | null;
   /** Marks a `/compact` this client sent on its own before the user's message. */
   IdleCompaction?: "onReturn";

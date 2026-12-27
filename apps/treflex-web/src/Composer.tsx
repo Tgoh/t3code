@@ -59,6 +59,7 @@ import {
   File as FileIcon,
   ListPlus,
   Paperclip,
+  Play,
   RefreshCw,
   X,
 } from "./icons";
@@ -90,6 +91,8 @@ import ThreadSession, {
   projectId,
   promptHistory,
   removeAttachment,
+  resumable,
+  resumeStopped,
   retryAttachment,
   setDraft,
   stopRun,
@@ -206,6 +209,8 @@ function SendButton(props: {
   canSteer: boolean;
   sending: boolean;
   held: boolean;
+  /** With nothing to send, it resumes the stopped run or held queue instead. */
+  resumes: boolean;
   disabled: boolean;
   blocked: string | null;
   /** The tokens this send compacts first, already formatted. */
@@ -228,8 +233,11 @@ function SendButton(props: {
     props.held
       ? "Sending when ready"
       : props.sending
-        ? "Sending"
+        ? props.resumes
+          ? "Resuming"
+          : "Sending"
         : (props.label ??
+          (props.resumes ? "Resume thread" : null) ??
           (props.compacts !== null
             ? "Compact and send"
             : mode() === "queue"
@@ -239,6 +247,7 @@ function SendButton(props: {
                 : "Submit message"));
   const tip = () =>
     props.blocked ??
+    (props.resumes ? "Resume thread" : null) ??
     (props.compacts !== null
       ? `Summarize ${props.compacts} tokens of history, then send`
       : props.running && props.canSteer
@@ -266,9 +275,11 @@ function SendButton(props: {
         when={!props.sending && !props.held}
         fallback={<Spinner size="sm" aria-hidden="true" />}
       >
-        <Show when={mode() !== "auto"} fallback={<ArrowUp />}>
-          <Show when={mode() === "queue"} fallback={<CornerUpRight />}>
-            <ListPlus />
+        <Show when={!props.resumes} fallback={<Play class="fill-current" />}>
+          <Show when={mode() !== "auto"} fallback={<ArrowUp />}>
+            <Show when={mode() === "queue"} fallback={<CornerUpRight />}>
+              <ListPlus />
+            </Show>
           </Show>
         </Show>
       </Show>
@@ -564,6 +575,8 @@ export function Composer(props: {
   const sessionEffectiveRuntimeMode = useSelect(effectiveRuntimeMode, session);
   const sessionPendingApprovals = useSelect(pendingApprovals, session);
   const sessionApprovalPlaceholder = useSelect(approvalPlaceholder, session);
+  const sessionResumable = useSelect(resumable, session);
+  const resuming = useInFlight(resumeStopped, () => sessionState());
   const sending = useInFlight(sendAction, () => sessionState());
   const rewinding = useInFlight(editFromHere, () => sessionState());
   const held = () => sessionState();
@@ -620,10 +633,11 @@ export function Composer(props: {
     (dictating() && preparing().length > 0 ? "Waiting for images to finish preparing" : null);
   const sendHeld = () => sessionHeldSend();
   const canSend = () =>
-    blocked() === null &&
-    !sending() &&
-    !sendHeld() &&
-    (held().Draft.trim() !== "" || held().Attachments.length > 0 || preparing().length > 0);
+    blocked() === null && !sending() && !resuming() && !sendHeld() && holdsMessage();
+  const holdsMessage = () =>
+    held().Draft.trim() !== "" || held().Attachments.length > 0 || preparing().length > 0;
+  const resumes = () =>
+    !answering() && !dictating() && !holdsMessage() && sessionResumable() !== null;
   const [unseen, setUnseen] = createSignal<ReadonlySet<string>>(new Set());
   const typingGuard = createTypingGuard(setUnseen);
   onCleanup(() => typingGuard.dispose());
@@ -690,7 +704,7 @@ export function Composer(props: {
   const alternateHeld = useAlternateHeld();
   const running = () => props.active === true;
   const requiresModifier = () => composerRequiresModifier(environmentSendShortcut(), held().Draft);
-  const compactTokens = () => (answering() ? null : sessionCompactionOffer());
+  const compactTokens = () => (answering() || resumes() ? null : sessionCompactionOffer());
   const compacts = () => {
     const tokens = compactTokens();
     return tokens === null || held().KeepFullHistory ? null : formatContextTokens(tokens);
@@ -713,6 +727,12 @@ export function Composer(props: {
       props.onSend?.();
       typingGuard.release();
       void dispatch(sendAfterDictation, dictation, held().ThreadId, mode, approvals);
+      return;
+    }
+    if (resumes()) {
+      if (resuming() || sending() || rewinding() || stopGuard.swallows()) return;
+      props.onSend?.();
+      dispatch(resumeStopped, session);
       return;
     }
     if (!canSend()) return;
@@ -1012,9 +1032,10 @@ export function Composer(props: {
                   alternate={alternateHeld()}
                   followUp={followUp()}
                   canSteer={sessionCanSteer()}
-                  sending={sending()}
+                  sending={sending() || resuming()}
                   held={sendHeld()}
-                  disabled={!canSend()}
+                  resumes={resumes()}
+                  disabled={!canSend() && (!resumes() || resuming())}
                   blocked={null}
                   compacts={compacts()}
                   shiftAlternate={requiresModifier()}
@@ -1202,6 +1223,8 @@ export function Composer(props: {
             );
             if (!enterSends(event, coarsePointer(), modifier, running())) return;
             event.preventDefault();
+            // In stock, Enter with the modifier sends the next queued message rather than resuming.
+            if (isAlternate(event) && resumes() && sessionResumable()?.QueueHeld) return;
             send(enterIsAlternate(event, modifier, IS_MAC));
           }}
         />
@@ -1280,9 +1303,14 @@ export function Composer(props: {
               alternate={alternateHeld()}
               followUp={followUp()}
               canSteer={sessionCanSteer()}
-              sending={sending()}
+              sending={sending() || resuming()}
               held={sendHeld()}
-              disabled={!canSend() && !(dictating() && voice().Phase !== "preparing")}
+              resumes={resumes()}
+              disabled={
+                !canSend() &&
+                (!resumes() || resuming()) &&
+                !(dictating() && voice().Phase !== "preparing")
+              }
               blocked={blocked()}
               compacts={compacts()}
               shiftAlternate={requiresModifier()}

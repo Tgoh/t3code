@@ -137,6 +137,7 @@ import {
   newestRun,
   pendingApprovalIds,
   runMessage,
+  threadSynchronized,
   timelineItem,
 } from "./OpenThread";
 import {
@@ -181,6 +182,7 @@ import {
   questionProgress,
   seededDrafts,
 } from "./questions";
+import { type IResumePlan, resumePlan } from "./resumeThread";
 import {
   answerRequest,
   canAnswer,
@@ -1357,6 +1359,7 @@ export const send = action(
     const text = trimMessageText(draft.Draft);
     const fileIds = draft.Attachments.map((file) => file.Id);
     if ((text === "" && fileIds.length === 0) || (yield* inFlight(editFromHere, draft))) return;
+    if (yield* inFlight(resumeStopped, draft)) return;
     const projectId = draft.NewThreadProjectId;
     const model = yield* select(effectiveModel, draft);
     const provider = yield* select(effectiveProvider, draft);
@@ -1434,6 +1437,65 @@ export const send = action(
     yield* finishSend(draft, ids);
     if (projectId !== null) yield* becomeThread(draft);
     else yield* storeDraft(draft);
+  },
+  { whileRunning: "ignore" },
+);
+
+/** What Enter on an empty composer resumes, or null when there is nothing to. */
+export function* resumable(draft: IThreadSession): SelectorGenerator<IResumePlan | null> {
+  const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
+  if (open?.Thread == null || !(yield* threadSynchronized(open))) return null;
+  return resumePlan(open);
+}
+
+// Follows apps/web/src/components/chat/useComposerResume.ts.
+/** Continues the run that was stopped or limited, then releases the queue held behind it. */
+export const resumeStopped = action(
+  function* resumeStopped(draft: IThreadSession): OpenGenerator {
+    const plan = yield* select(resumable, draft);
+    if (plan === null || (yield* inFlight(send, draft)) || (yield* inFlight(editFromHere, draft)))
+      return;
+    const { EnvironmentId, ThreadId } = draft;
+    const model = yield* select(effectiveModel, draft);
+    const provider = yield* select(effectiveProvider, draft);
+    const RuntimeMode = yield* select(effectiveRuntimeMode, draft);
+    const threadMode = yield* select(threadRuntimeMode, draft);
+    const InteractionMode = yield* select(interactionMode, draft);
+    const ids = yield* turnIds();
+    function* resume(): ActionGenerator {
+      if (plan!.RunId !== null) {
+        if (threadMode !== RuntimeMode)
+          yield* sendThreadCommand(EnvironmentId, ThreadId, {
+            Kind: "runtimeMode",
+            Mode: RuntimeMode,
+          });
+        yield* startTurnEffect({
+          EnvironmentId,
+          ThreadId,
+          ...ids,
+          Text: "",
+          Attachments: [],
+          ModelSelection: model === null ? null : dispatchSelection(provider, model),
+          RuntimeMode,
+          InteractionMode,
+          DispatchMode: "start",
+          ContinuesRunId: plan!.RunId,
+          NewThread: null,
+        });
+        if (!plan!.QueueHeld) return;
+      }
+      yield* withCommandId((commandId) =>
+        queueCommandEffect({
+          EnvironmentId,
+          ThreadId,
+          CommandId: commandId,
+          Operation: { Kind: "resume" },
+        }),
+      );
+    }
+    delete draft.SendError;
+    const [failure] = yield* attempt(open(resume()), ServerError);
+    if (failure) yield* toastFailure("Could not resume thread", failure);
   },
   { whileRunning: "ignore" },
 );
