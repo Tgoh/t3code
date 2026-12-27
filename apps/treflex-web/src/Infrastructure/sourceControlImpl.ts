@@ -44,6 +44,7 @@ import {
   resolvePullRequestEffect,
   runScriptEffect,
   switchBranchEffect,
+  tracksGitEffect,
   unapprovedLayoutEffect,
 } from "./sourceControlEffects";
 
@@ -104,6 +105,14 @@ export const holdsBranchImpl = implementation(holdsBranchEffect, async (input) =
       ref.isRemote !== true &&
       (ref.current || ref.worktreePath === input.Cwd),
   );
+});
+
+export const tracksGitImpl = implementation(tracksGitEffect, async (input) => {
+  const { folders } = await inEnvironment(
+    input.EnvironmentId,
+    request(WS_METHODS.workspaceListFolders, { projectId: ProjectId.make(input.ProjectId) }),
+  );
+  return folders.some((folder) => folder.state === "git");
 });
 
 export const resolvePullRequestImpl = implementation(resolvePullRequestEffect, async (input) => {
@@ -355,6 +364,7 @@ export const sourceControlImplementations = [
   refreshVcsStatusImpl,
   listBranchesImpl,
   holdsBranchImpl,
+  tracksGitImpl,
   resolvePullRequestImpl,
   checkoutPullRequestImpl,
   switchBranchImpl,

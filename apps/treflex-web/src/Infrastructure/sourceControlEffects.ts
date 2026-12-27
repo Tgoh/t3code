@@ -48,6 +48,15 @@ export interface IBranchPage {
 
 export const listBranchesEffect = defineEffect<IListBranchesEffect, IBranchPage>("listBranches");
 
+interface ITracksGitEffect extends Effect {
+  $Type: "tracksGit";
+  EnvironmentId: string;
+  ProjectId: string;
+}
+
+/** Whether any folder the project covers is a Git repository now. */
+export const tracksGitEffect = defineEffect<ITracksGitEffect, boolean>("tracksGit");
+
 interface IHoldsBranchEffect extends IInCheckout {
   $Type: "holdsBranch";
   RefName: string;

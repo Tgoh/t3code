@@ -62,9 +62,15 @@ describe("where a new thread runs", () => {
     const plain = held({ Mode: "worktree", Head: { IsRepo: false, RefName: null } });
     expect(resolveWorkspace(plain, context())).toMatchObject({ Mode: "local", OffersModes: false });
     const tracking = context({}, { trackedFolders: [{ path: "/code/two" }] });
-    expect(resolveWorkspace(plain, tracking)).toMatchObject({
-      Mode: "worktree",
-      OffersModes: true,
+    for (const TracksGit of [null, true]) {
+      expect(resolveWorkspace({ ...plain, TracksGit }, tracking)).toMatchObject({
+        Mode: "worktree",
+        OffersModes: true,
+      });
+    }
+    expect(resolveWorkspace({ ...plain, TracksGit: false }, tracking)).toMatchObject({
+      Mode: "local",
+      OffersModes: false,
     });
   });
 

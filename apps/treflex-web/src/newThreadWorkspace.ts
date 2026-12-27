@@ -34,6 +34,7 @@ import {
   planWorktree,
   previousWorktree,
   resolveWorkspace,
+  tracksFolders,
 } from "./draftWorkspace";
 import { readProjectFileEffect, sendThreadCommand } from "./Infrastructure/commandEffects";
 import { ServerError } from "./Infrastructure/serverError";
@@ -42,6 +43,7 @@ import {
   checkoutPullRequestEffect,
   type ILayoutCommand,
   listBranchesEffect,
+  tracksGitEffect,
   unapprovedLayoutEffect,
 } from "./Infrastructure/sourceControlEffects";
 import { toast } from "./Infrastructure/toasts";
@@ -111,6 +113,20 @@ function* readFileMode(draft: IThreadSession): OpenGenerator {
     read.Kind === "text" && !read.Truncated ? fileModeOf(read.Contents) : "none";
 }
 
+/** Reads whether a plain project folder tracks a repository a new worktree could hold. */
+function* readTracksGit(draft: IThreadSession): OpenGenerator {
+  const held = draft.Workspace;
+  const projectId = draft.NewThreadProjectId;
+  if (held === null || projectId === null || held.Head?.IsRepo !== false) return;
+  if (held.TracksGit === true || !tracksFolders(yield* select(workspaceContext, draft))) return;
+  const [failure, tracksGit] = yield* attempt(
+    open(tracksGitEffect({ EnvironmentId: draft.EnvironmentId, ProjectId: projectId })),
+    ServerError,
+  );
+  if (failure || draft.Workspace === null) return;
+  draft.Workspace.TracksGit = tracksGit;
+}
+
 function* followBranch(draft: IThreadSession): ActionGenerator {
   const held = draft.Workspace;
   const shown = yield* select(draftWorkspace, draft);
@@ -166,6 +182,7 @@ function* describeBase(draft: IThreadSession): OpenGenerator {
  */
 export const settleWorkspace = action(
   function* settleWorkspace(draft: IThreadSession): OpenGenerator {
+    yield* readTracksGit(draft);
     yield* readFileMode(draft);
     yield* followBranch(draft);
     yield* seedBase(draft);
@@ -405,6 +422,7 @@ export function* readyWorkspace(
   draft: IThreadSession,
   projectId: string,
 ): OpenGenerator<IReadyWorkspace> {
+  if (draft.Workspace?.TracksGit === null) yield* readTracksGit(draft);
   yield* readFileMode(draft);
   yield* followBranch(draft);
   yield* seedBase(draft);

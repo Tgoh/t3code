@@ -16,6 +16,7 @@ import {
   draftWorkspace,
   layoutApproval,
   offeredWorktree,
+  settleWorkspace,
 } from "./newThreadWorkspace";
 import { runPanelShortcut } from "./shortcuts";
 import {
@@ -47,7 +48,9 @@ async function draftIn({
   commands = {},
   stored,
   threads = [],
+  project = {},
 }: {
+  project?: Record<string, unknown>;
   settings?: Record<string, unknown>;
   commands?: IEffectStubs;
   stored?: IStoredDrafts;
@@ -71,7 +74,7 @@ async function draftIn({
     kind: "snapshot",
     snapshot: {
       snapshotSequence: 1,
-      projects: [{ id: "project-1", title: "One", workspaceRoot: "/repo" }],
+      projects: [{ id: "project-1", title: "One", workspaceRoot: "/repo", ...project }],
       threads,
     },
   } as unknown as IWireShellItem);
@@ -234,6 +237,23 @@ describe("a new thread's workspace", () => {
     await settled();
     expect(at.draft().Details!.Cwd).toBe("/repo");
     expect(at.shown()).toMatchObject({ Mode: "worktree", WorktreePath: null });
+  });
+
+  it("offers a plain folder a worktree only once a folder it tracks is a repository", async () => {
+    let tracksGit = false;
+    const at = await draftIn({
+      settings: WORKTREES,
+      project: { trackedFolders: [{ path: "/notes", name: "notes" }] },
+      commands: { tracksGit: () => tracksGit },
+    });
+    await at.head(null, false);
+    expect(at.shown()).toMatchObject({ Mode: "local", OffersModes: false });
+    tracksGit = true;
+    await at.runtime.dispatch(settleWorkspace, at.draft());
+    expect(at.shown()).toMatchObject({ Mode: "worktree", OffersModes: true });
+    await at.write("go");
+    await at.post();
+    expect(at.sent[0]!.NewThread!.NewWorktree).toMatchObject({ BaseBranch: "HEAD" });
   });
 
   it("comes back with what was picked, though nothing was written", async () => {

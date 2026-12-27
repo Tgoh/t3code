@@ -30,6 +30,8 @@ export interface IDraftWorkspace {
   WorktreePath: string | null;
   /** Null until the checkout's git status arrives. */
   Head: ICheckoutHead | null;
+  /** Whether a folder the project tracks is a repository; null until the server says. */
+  TracksGit: boolean | null;
   /** What's known of a new worktree's base; out of date once `Branch` names another. */
   BaseRef: IBaseRef | null;
   /** The pull request checked out for this thread, which its send links to it. */
@@ -49,6 +51,7 @@ export const getDefaultDraftWorkspace = (): IDraftWorkspace => ({
   Branch: null,
   WorktreePath: null,
   Head: null,
+  TracksGit: null,
   BaseRef: null,
   PullRequest: null,
 });
@@ -115,8 +118,7 @@ const isScratch = ({ Config, Project }: IWorkspaceContext): boolean =>
     Config?.scratchWorkspaceRoot ?? null,
   );
 
-/** A project's tracked repositories get worktrees too, so it offers them from a plain folder. */
-const tracksFolders = ({ Project }: IWorkspaceContext): boolean =>
+export const tracksFolders = ({ Project }: IWorkspaceContext): boolean =>
   (Project?.trackedFolders?.length ?? 0) > 0;
 
 export function resolveWorkspace(
@@ -126,7 +128,9 @@ export function resolveWorkspace(
   const file = held.FileMode === "none" ? null : held.FileMode;
   const settings = projectSettings(context, file);
   const scratch = isScratch(context);
-  const offersModes = !scratch && (held.Head?.IsRepo !== false || tracksFolders(context));
+  // Follows useWorktreeRepositoryChoices in apps/web/src/hooks: unread folders count as Git.
+  const tracksGit = tracksFolders(context) && held.TracksGit !== false;
+  const offersModes = !scratch && (held.Head?.IsRepo !== false || tracksGit);
   const configured =
     settings === null
       ? "local"
