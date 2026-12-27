@@ -235,7 +235,7 @@ export interface IDiffNotes {
   Begin: (fileKey: string, record: ReviewCommentContextRecord) => void;
   Write: (text: string) => void;
   Cancel: () => void;
-  /** Puts the note in the message, as `record` on the lines it's on now. */
+  /** Puts the note in the message, as `record` on the lines it's on now. An empty one is a quote. */
   Finish: (record: ReviewCommentContextRecord, text: string) => void;
   Delete: (id: string) => void;
 }
@@ -569,6 +569,7 @@ export default function DiffCodeView(props: {
                     text={props.notes.Text}
                     onTextChange={(text) => props.notes.Write(text)}
                     onComment={(text) => props.notes.Finish(note().Record, text)}
+                    onQuote={(text) => props.notes.Finish(note().Record, text)}
                     onCancel={() => props.notes.Cancel()}
                     focusOnMount={untrack(() => takesFocus(note().Record.contextId))}
                   />

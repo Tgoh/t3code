@@ -142,4 +142,14 @@ describe("comments on a diff's lines", () => {
     await at.change("zero", "one", "TWO");
     expect(at.records()).toMatchObject([{ rangeLabel: "+3", diff: "@@ -0,0 +3,1 @@\n+two" }]);
   });
+
+  it("quotes lines with an empty note, which moves with them but isn't drawn", async () => {
+    const at = await mount();
+    await at.begin(2);
+    await at.finish(2, "");
+    expect(at.draft()).toContain("a.ts L2");
+    expect(at.comments()).toEqual([]);
+    await at.change("zero", "one", "two");
+    expect(at.records()).toMatchObject([{ rangeLabel: "+3", text: "" }]);
+  });
 });

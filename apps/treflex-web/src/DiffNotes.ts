@@ -36,14 +36,18 @@ export function diffSectionId(
 const isDiffComment = (record: ReviewCommentContextRecord, sectionId: string) =>
   record.sectionId === sectionId && (record.fenceLanguage ?? "diff") === "diff";
 
-/** The message's comments on a scope's lines. */
+/** The message's comments on a scope's lines, and its quotes of them, which have no text. */
+const commentsAndQuotes = (session: IThreadSession, sectionId: string) =>
+  referencedRecords(session.Draft, session.Contexts)
+    .filter(isReviewComment)
+    .filter((record) => isDiffComment(record, sectionId));
+
+/** The comments to draw under a scope's lines. */
 export const diffComments = (
   session: IThreadSession,
   sectionId: string,
 ): ReviewCommentContextRecord[] =>
-  referencedRecords(session.Draft, session.Contexts)
-    .filter(isReviewComment)
-    .filter((record) => isDiffComment(record, sectionId) && record.text.trim() !== "");
+  commentsAndQuotes(session, sectionId).filter((record) => record.text.trim() !== "");
 
 const repositoryOf = (panel: IDiffPanel) => (isGitScope(panel.Scope) ? panel.GitRepository : null);
 
@@ -76,7 +80,7 @@ export const dropDiffNote = action(function* dropDiffNote(draft: IDiffPanel): Ac
   delete draft.Note;
 });
 
-/** Puts the note in the message, on the lines `record` says it's on now. */
+/** Puts the note in the message, on the lines `record` says it's on now. An empty one is a quote. */
 export const finishDiffNote = action(
   function* finishDiffNote(
     draft: IThreadSession,
@@ -94,13 +98,13 @@ export const finishDiffNote = action(
   { redactArgs: true },
 );
 
-/** Keeps the message's comments on the lines they quote when a Git scope's patches are read again. */
+/** Keeps comments and quotes on their lines when a Git scope's patches are read again. */
 export const followDiffNotes = action(function* followDiffNotes(
   draft: IThreadSession,
 ): ActionGenerator {
   const panel = diffOf(draft.Panels.Right);
   if (panel === null || !isGitScope(panel.Scope)) return;
-  for (const record of diffComments(draft, diffSectionId(panel, []))) {
+  for (const record of commentsAndQuotes(draft, diffSectionId(panel, []))) {
     const patch = panel.Patches[record.filePath]?.Diff;
     if (patch == null) continue;
     const moved = movedRecord(patchRows(patch), record);
