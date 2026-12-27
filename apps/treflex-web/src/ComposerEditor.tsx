@@ -1,5 +1,5 @@
-// Follows apps/web/src/components/ComposerPromptEditorTiptap.tsx in its plain text mode, and in its
-// literal text mode for text with no draft key.
+// Follows apps/web/src/components/ComposerPromptEditorTiptap.tsx: its rich text mode with
+// `markdown`, else its plain text mode, and its literal text mode for text with no draft key.
 import {
   caretTouchesChip,
   ComposerChipSelectionExtension,
@@ -11,6 +11,11 @@ import {
   spacePastedChips,
   stepCaretOverChip,
 } from "@t3tools/client-runtime/composer-editor/chips";
+import { composerCodeBlockHighlight } from "@t3tools/client-runtime/composer-editor/code-block-highlight";
+import {
+  languageOfInfoString,
+  withInfoStringLanguage,
+} from "@t3tools/client-runtime/composer-editor/code-languages";
 import {
   restoreComposerDraftEditorState,
   saveComposerDraftEditorState,
@@ -18,6 +23,7 @@ import {
 import {
   blockUnfocusedHistoryInput,
   ComposerImeSelectAll,
+  composerImeSelectAllKey,
   ComposerUndoGroupingExtension,
   installSteadyIdleCaret,
   isCaretOnVisualEdge,
@@ -28,11 +34,30 @@ import {
   routeComposerEscape,
   selectMarkdownOffset,
 } from "@t3tools/client-runtime/composer-editor/editor-view";
+import {
+  type ComposerListEdit,
+  listContinuationForEnter,
+  listIndentForTab,
+  listOutdentForTab,
+} from "@t3tools/client-runtime/composer-editor/list-continuation";
+import {
+  composerMarkdownExtensions,
+  handleCodeBlockKey,
+  isInCode,
+  isInListItem,
+  isRichTextFormattingShortcut,
+  pasteMarkdown,
+  pasteVerbatim,
+  splitMarkdownLine,
+  surroundSelection,
+  textDropTarget,
+} from "@t3tools/client-runtime/composer-editor/markdown-editing";
 import { pastedPathQueryLength } from "@t3tools/client-runtime/composer-editor/mentions";
 import {
   serializeEditorDoc,
   serializeSelection,
   skillChipReplacements,
+  stepCaretAcrossStyledEdge,
 } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
 import type { ComposerSelectionRange } from "@t3tools/client-runtime/composer-editor/selection";
 import {
@@ -56,16 +81,35 @@ import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 import { Fragment, Slice } from "@tiptap/pm/model";
 import { EditorState, Plugin, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
-import { createEffect, createRoot, flush, getOwner, runWithOwner, Show } from "solid-js";
+import {
+  createEffect,
+  createRoot,
+  createSignal,
+  flush,
+  getOwner,
+  omit,
+  onSettled,
+  runWithOwner,
+  Show,
+  untrack,
+} from "solid-js";
 
 import {
-  chipParagraphs,
+  chipBlocks,
   type IChipLookup,
   type IComposerChip,
   type IDocNode,
   labelThreadLinks,
   modelKey,
 } from "./chipDocument";
+import { codeTokens, type Scheme } from "./codeHighlight";
+import {
+  CodeLanguagePicker,
+  COMPOSER_CODE_BLOCK,
+  COMPOSER_CODE_BLOCK_CODE,
+  COMPOSER_CODE_BLOCK_HEADER,
+  COMPOSER_CODE_BLOCK_PRE,
+} from "./ComposerCodeBlock";
 import { cleanupRef } from "./ui/cleanupRef";
 
 export interface IComposerChips {
@@ -95,6 +139,8 @@ export interface IComposerEditorHandle {
 
 interface IComposerEditorProps {
   ref: (handle: IComposerEditorHandle) => void;
+  /** Formats Markdown as it is typed. The text stays Markdown. */
+  markdown: boolean;
   /**
    * Whose undo history this is; null for text kept only while it is shown, such as an answer, which
    * shows no chips.
@@ -111,17 +157,19 @@ interface IComposerEditorProps {
   held: boolean;
   class: string;
   /**
-   * A person's edit or caret move, never one made through the handle or `value`. `atChip` says the
-   * caret touches a chip, whose text must not open a menu.
+   * A person's edit or caret move, never one made through the handle or `value`. `literal` says the
+   * caret touches a chip or is in code, whose text must not open a menu.
    */
   onChange: (
     text: string,
     selection: ComposerSelectionRange,
     edited: boolean,
-    atChip: boolean,
+    literal: boolean,
   ) => void;
   /** Returns whether it took the key. */
   onKeyDown: (event: KeyboardEvent) => boolean;
+  /** Whether the app has a shortcut on the key, which then wins over formatting. */
+  isShortcut: (event: KeyboardEvent) => boolean;
   /** Returns whether it took the paste. */
   onPaste: (event: ClipboardEvent) => boolean;
 }
@@ -132,6 +180,7 @@ const literalParagraphs = (text: string): IDocNode[] =>
     ...(line === "" ? {} : { content: [{ type: "text", text: line }] }),
   }));
 const docText = (state: EditorState) => serializeEditorDoc(state.doc).value;
+const isLiteral = (state: EditorState) => caretTouchesChip(state) || isInCode(state);
 const readPlainText = (data: DataTransfer) => data.getData("text/plain").replace(/^\uFEFF/, "");
 
 /** Where the caret goes when the text changes from outside: after what changed. */
@@ -157,15 +206,83 @@ function insertParagraphs(view: EditorView, paragraphs: IDocNode[], pasted: bool
 
 const DRAG_OR_CLIPBOARD = /^(?:drag|drop|copy|cut|paste)/;
 
+const isPlainArrow = (event: KeyboardEvent) =>
+  event.key.startsWith("Arrow") &&
+  !(event.shiftKey || event.altKey || event.metaKey || event.ctrlKey || event.isComposing);
+
+const isBackArrow = (view: EditorView, event: KeyboardEvent) =>
+  event.key === "ArrowUp" ||
+  event.key === (caretLineDirection(view.state) === "rtl" ? "ArrowRight" : "ArrowLeft");
+
 /** Steps the caret over the chip beside it, where the browser's own movement can stop inside. */
 function stepOverChip(view: EditorView, event: KeyboardEvent): boolean {
   if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return false;
-  if (event.shiftKey || event.altKey || event.metaKey || event.ctrlKey || event.isComposing)
-    return false;
-  if (!view.state.selection.empty) return false;
-  const back = caretLineDirection(view.state) === "rtl" ? "ArrowRight" : "ArrowLeft";
-  return stepCaretOverChip(view, event.key === back ? -1 : 1);
+  if (!isPlainArrow(event) || !view.state.selection.empty) return false;
+  return stepCaretOverChip(view, isBackArrow(view, event) ? -1 : 1);
 }
+
+/** Steps between the two caret stops at the edge of formatted text, inside it and outside. */
+function stepOverStyledEdge(view: EditorView, event: KeyboardEvent): boolean {
+  const { doc, selection } = view.state;
+  if (!isPlainArrow(event) || !selection.empty) return false;
+  const direction = isBackArrow(view, event) ? -1 : 1;
+  if (event.key === "ArrowUp" && selection.from !== TextSelection.atStart(doc).from) return false;
+  if (event.key === "ArrowDown" && selection.from !== TextSelection.atEnd(doc).to) return false;
+  const step = stepCaretAcrossStyledEdge(view.state, direction);
+  if (step === null) return false;
+  view.dispatch(step);
+  return true;
+}
+
+const isSyntaxOrOutside = (contentDOM: HTMLElement, mutation: { type: string; target: Node }) =>
+  mutation.type !== "selection" && !contentDOM.contains(mutation.target);
+
+/** A task's checkbox. Tiptap's own calls `view.focus()` when it is pressed; see `focus` below. */
+const taskItemView: NodeViewRenderer = ({ node: first, getPos, editor }) => {
+  let node = first;
+  const dom = document.createElement("li");
+  const label = document.createElement("label");
+  const checkbox = document.createElement("input");
+  const contentDOM = document.createElement("div");
+  label.contentEditable = "false";
+  checkbox.type = "checkbox";
+  label.append(checkbox);
+  dom.append(label, contentDOM);
+  const show = () => {
+    const checked = node.attrs.checked === true;
+    dom.dataset.checked = String(checked);
+    checkbox.checked = checked;
+    checkbox.setAttribute("aria-label", `Task: ${node.firstChild?.textContent ?? ""}`);
+  };
+  show();
+  // Else pressing it would take focus from the text, and a phone's keyboard with it.
+  label.addEventListener("mousedown", (event) => event.preventDefault());
+  checkbox.addEventListener("change", () => {
+    const pos = getPos();
+    if (editor.isEditable && pos !== undefined)
+      editor.view.dispatch(editor.state.tr.setNodeAttribute(pos, "checked", checkbox.checked));
+    show();
+  });
+  return {
+    dom,
+    contentDOM,
+    stopEvent: (event) => event.target instanceof Node && label.contains(event.target),
+    ignoreMutation: (mutation) => isSyntaxOrOutside(contentDOM, mutation),
+    update: (next) => {
+      if (next.type !== node.type) return false;
+      node = next;
+      show();
+      return true;
+    },
+  };
+};
+
+const leavesTextAsTyped = ({ spec }: Plugin) =>
+  !("isInputRules" in spec) &&
+  (spec.appendTransaction === undefined || spec.key === composerImeSelectAllKey);
+
+const documentScheme = (): Scheme =>
+  document.documentElement.dataset.theme === "dark" ? "dark" : "light";
 
 function copySelection(view: EditorView, event: ClipboardEvent, cut: boolean): boolean {
   const { from, to, empty } = view.state.selection;
@@ -177,7 +294,40 @@ function copySelection(view: EditorView, event: ClipboardEvent, cut: boolean): b
 }
 
 export function ComposerEditor(props: IComposerEditorProps) {
+  const rest = omit(props, "markdown");
+  let resume: number | null = null;
+  return (
+    <Show when={props.markdown ? "markdown" : "plain"} keyed>
+      {(mode) => (
+        <EditorSurface
+          {...rest}
+          markdown={mode === "markdown"}
+          resumeAt={() => {
+            const caret = resume;
+            resume = null;
+            return caret;
+          }}
+          onLeave={(caret) => {
+            resume = caret;
+          }}
+        />
+      )}
+    </Show>
+  );
+}
+
+function EditorSurface(
+  props: IComposerEditorProps & {
+    /** Where the caret was in the editor this one replaces, if that had focus. */
+    resumeAt: () => number | null;
+    onLeave: (caret: number | null) => void;
+  },
+) {
+  // An editor's schema can't change, so changing the setting makes another one.
+  const markdown = untrack(() => props.markdown);
+  const historyMode = markdown ? "rich" : "plain";
   let editor!: Editor;
+  let everyPlugin: readonly Plugin[] = [];
   let applying = false;
   let inEffect = false;
   let appliedKey: string | null | undefined;
@@ -193,10 +343,14 @@ export function ComposerEditor(props: IComposerEditorProps) {
     IsKnownModel: (instanceId, model) => offered.models.has(modelKey(instanceId, model)),
   };
 
-  const docJson = (text: string) => ({
-    type: "doc",
-    content: appliedKey === null ? literalParagraphs(text) : chipParagraphs(text, lookup),
-  });
+  /** An answer is sent as typed, so it shares the editor but not the formatting. */
+  const formats = () => markdown && appliedKey !== null;
+  const docJson = (text: string) => {
+    if (appliedKey === null) return { type: "doc", content: literalParagraphs(text) };
+    const content = chipBlocks(text, lookup, { markdown });
+    if (content.at(-1)?.type === "horizontalRule") content.push({ type: "paragraph" });
+    return { type: "doc", content };
+  };
   const reconcileChips = (staleOnly: boolean) => {
     if (appliedKey === null) return;
     const found = skillChipReplacements(editor.state.doc, lookup.Skill, lookup.IsKnownModel);
@@ -237,18 +391,98 @@ export function ComposerEditor(props: IComposerEditorProps) {
         destroy: () => dispose?.(),
       };
     };
-  const paste = (view: EditorView, pasted: string) => {
+  const codeBlockView: NodeViewRenderer = ({ node, getPos }) => {
+    const dom = document.createElement("div");
+    const header = document.createElement("div");
+    const pre = document.createElement("pre");
+    const contentDOM = document.createElement("code");
+    dom.className = COMPOSER_CODE_BLOCK;
+    dom.dir = "ltr";
+    header.className = COMPOSER_CODE_BLOCK_HEADER;
+    header.contentEditable = "false";
+    pre.className = COMPOSER_CODE_BLOCK_PRE;
+    contentDOM.className = COMPOSER_CODE_BLOCK_CODE;
+    pre.append(contentDOM);
+    dom.append(header, pre);
+    const [info, setInfo] = createSignal(String(node.attrs.language ?? ""));
+    const choose = (language: string) => {
+      const pos = getPos();
+      const block = pos === undefined ? null : editor.state.doc.nodeAt(pos);
+      if (pos === undefined || block === null) return;
+      const next = withInfoStringLanguage(String(block.attrs.language ?? ""), language);
+      const tr = editor.state.tr.setNodeAttribute(pos, "language", next);
+      editor.view.dispatch(
+        tr.setSelection(TextSelection.create(tr.doc, pos + 1 + block.content.size)),
+      );
+      focus();
+    };
+    const dispose = runWithOwner(chipOwner, () =>
+      createRoot((stop) => {
+        insert(header, () => (
+          <CodeLanguagePicker
+            language={languageOfInfoString(info())}
+            disabled={props.disabled || props.readOnly}
+            onChange={choose}
+          />
+        ));
+        return stop;
+      }),
+    );
+    if (!inEffect) flush();
+    return {
+      dom,
+      contentDOM,
+      stopEvent: (event) => event.target instanceof Node && header.contains(event.target),
+      ignoreMutation: (mutation) => isSyntaxOrOutside(contentDOM, mutation),
+      update: (next) => {
+        if (next.type !== node.type) return false;
+        setInfo(String(next.attrs.language ?? ""));
+        return true;
+      },
+      destroy: () => dispose?.(),
+    };
+  };
+  const paste = (view: EditorView, pasted: string, newLineAt?: number) => {
     const text = pasted.replace(/\r\n?/g, "\n");
     if (appliedKey === null) return insertParagraphs(view, literalParagraphs(text), true);
+    const onNewLine = newLineAt !== undefined;
+    if (!onNewLine && pasteVerbatim(view, text, false)) return;
     const { $from } = view.state.selection;
-    const before = $from.parent.textBetween(0, $from.parentOffset, undefined, "\uFFFC");
-    const spaced = spacePastedChips(view, labelThreadLinks(text, props.chips.threadTitle), {
+    const before = onNewLine
+      ? ""
+      : $from.parent.textBetween(0, $from.parentOffset, undefined, "\uFFFC");
+    const linked = isInCode(view.state) ? text : labelThreadLinks(text, props.chips.threadTitle);
+    const spaced = spacePastedChips(view, linked, {
       skillLabelFor: lookup.Skill,
       isKnownModel: lookup.IsKnownModel,
-      onNewLine: false,
+      onNewLine,
     });
-    const paragraphs = chipParagraphs(spaced, lookup, pastedPathQueryLength(before, spaced));
-    insertParagraphs(view, paragraphs, true);
+    const literalLength = pastedPathQueryLength(before, spaced);
+    if (!markdown)
+      return insertParagraphs(view, chipBlocks(spaced, lookup, { literalLength }), true);
+    pasteMarkdown(
+      editor,
+      ({ blocks }) => chipBlocks(spaced, lookup, { markdown, blocks, literalLength }),
+      newLineAt,
+    );
+    revealCaretInEditor(editor);
+  };
+  /** Enter, Tab and Shift+Tab in list lines the editor doesn't hold as a list. */
+  const editList = (event: KeyboardEvent): boolean => {
+    if (event.isComposing) return false;
+    const text = docText(editor.state);
+    const { start, end } = markdownSelection(editor);
+    let edit: ComposerListEdit | null = null;
+    if (event.key === "Enter") {
+      if (start === end && !isInListItem(editor)) edit = listContinuationForEnter(text, start);
+    } else if (event.key === "Tab" && !event.ctrlKey && !event.metaKey && !event.altKey)
+      edit = (event.shiftKey ? listOutdentForTab : listIndentForTab)(text, start, end);
+    if (edit === null) return false;
+    const next = text.slice(0, edit.start) + edit.replacement + text.slice(edit.end);
+    const { cursorAfter } = edit;
+    replace(next, cursorAfter);
+    props.onChange(next, { start: cursorAfter, end: cursorAfter }, true, isLiteral(editor.state));
+    return true;
   };
 
   const report = (): boolean => {
@@ -258,7 +492,7 @@ export function ComposerEditor(props: IComposerEditorProps) {
     const moved = start !== reported.start || end !== reported.end;
     reported = next;
     if (applying || (!edited && !moved)) return false;
-    props.onChange(next.text, { start, end }, edited, caretTouchesChip(editor.state));
+    props.onChange(next.text, { start, end }, edited, isLiteral(editor.state));
     return true;
   };
   const apply = (work: () => void) => {
@@ -278,20 +512,21 @@ export function ComposerEditor(props: IComposerEditorProps) {
       revealCaretInEditor(editor);
     });
   const saveHistory = () => {
-    if (appliedKey != null) saveComposerDraftEditorState(appliedKey, editor.state, "plain");
+    if (appliedKey != null) saveComposerDraftEditorState(appliedKey, editor.state, historyMode);
   };
   const openDraft = (key: string | null, text: string) =>
     apply(() => {
       saveHistory();
       appliedKey = key;
       const { schema, view } = editor;
-      const { plugins } = editor.state;
+      const plugins =
+        markdown && key === null ? everyPlugin.filter(leavesTextAsTyped) : everyPlugin;
       const restored =
         key === null
           ? null
           : restoreComposerDraftEditorState({
               draftKey: key,
-              mode: "plain",
+              mode: historyMode,
               expectedValue: text,
               serialize: docText,
               targetSchema: schema,
@@ -384,9 +619,19 @@ export function ComposerEditor(props: IComposerEditorProps) {
         ComposerTextDirectionExtension,
         ComposerImeSelectAll,
         ReadOnly,
+        ...(markdown
+          ? composerMarkdownExtensions({
+              codeBlock: codeBlockView,
+              taskItem: taskItemView,
+              codeBlockHighlight: composerCodeBlockHighlight({
+                resolveTheme: documentScheme,
+                tokenize: codeTokens,
+              }),
+            })
+          : []),
       ],
       enablePasteRules: false,
-      enableInputRules: false,
+      enableInputRules: markdown,
       editorProps: {
         attributes,
         // ProseMirror's own scrolls every ancestor and measures them against a visual viewport
@@ -403,7 +648,12 @@ export function ComposerEditor(props: IComposerEditorProps) {
           },
           keydown: (view, event) => {
             lastKeydown = keydownIdentity(event);
-            return routeComposerEscape(view, event);
+            if (routeComposerEscape(view, event)) return true;
+            if (!markdown || !isRichTextFormattingShortcut(event)) return false;
+            if (props.isShortcut(event)) return true;
+            if (formats()) return false;
+            event.preventDefault();
+            return true;
           },
           copy: (view, event) => copySelection(view, event, false),
           cut: (view, event) => copySelection(view, event, true),
@@ -417,12 +667,19 @@ export function ComposerEditor(props: IComposerEditorProps) {
           },
         },
         handleKeyDown: (view, event) => {
-          if (event.key !== "Enter") return props.onKeyDown(event) || stepOverChip(view, event);
-          if (event.isComposing || event.keyCode === 229) return true;
-          restoreReplayedEnter(view, event, lastKeydown);
-          if (props.onKeyDown(event)) return true;
+          const rich = formats();
+          if (rich && stepOverStyledEdge(view, event)) return true;
+          if (event.key === "Enter" && (event.isComposing || event.keyCode === 229)) return true;
+          const inCodeBlock = rich ? handleCodeBlockKey(view, event) : undefined;
+          if (inCodeBlock !== undefined) return inCodeBlock;
+          if (event.key === "Enter") restoreReplayedEnter(view, event, lastKeydown);
+          if (props.onKeyDown(event) || (rich && editList(event))) return true;
+          if (event.key !== "Enter") return stepOverChip(view, event);
+          if (rich) return splitMarkdownLine(editor);
           return splitBlockKeepMarks(view.state, (tr) => view.dispatch(tr.scrollIntoView()));
         },
+        handleTextInput: (view, from, to, text) =>
+          formats() && surroundSelection(view, from, to, text),
         handleDrop: (view, event, _slice, moved) => {
           const data = event.dataTransfer;
           // Files go to the thread's drop target; a drag within the text keeps ProseMirror's move.
@@ -430,10 +687,16 @@ export function ComposerEditor(props: IComposerEditorProps) {
           const target = view.posAtCoords({ left: event.clientX, top: event.clientY });
           const text = readPlainText(data);
           if (target === null || text === "") return false;
-          const at = TextSelection.near(view.state.doc.resolve(target.pos));
-          view.dispatch(view.state.tr.setSelection(at));
+          const drop = formats()
+            ? textDropTarget(view.state, target.pos)
+            : { pos: target.pos, newLine: false };
+          if (drop === null) return false;
+          if (!drop.newLine) {
+            const at = TextSelection.near(view.state.doc.resolve(drop.pos));
+            view.dispatch(view.state.tr.setSelection(at));
+          }
           focus();
-          paste(view, text);
+          paste(view, text, drop.newLine ? drop.pos : undefined);
           return true;
         },
       },
@@ -444,6 +707,7 @@ export function ComposerEditor(props: IComposerEditorProps) {
       },
     });
     const { view } = editor;
+    everyPlugin = editor.state.plugins;
     const stopIdleCaret = installSteadyIdleCaret(editor);
     props.ref({
       element: view.dom,
@@ -469,10 +733,12 @@ export function ComposerEditor(props: IComposerEditorProps) {
         const end = TextSelection.atEnd(view.state.doc);
         apply(() => view.dispatch(view.state.tr.setSelection(end)));
         if (pasted) paste(view, text);
-        else insertParagraphs(view, literalParagraphs(text), false);
+        else if (text.includes("\n")) insertParagraphs(view, literalParagraphs(text), false);
+        else view.dispatch(view.state.tr.insertText(text).scrollIntoView());
       },
     });
     return () => {
+      props.onLeave(view.hasFocus() ? markdownSelection(editor).end : null);
       saveHistory();
       stopIdleCaret?.();
       editor.destroy();
@@ -501,6 +767,13 @@ export function ComposerEditor(props: IComposerEditorProps) {
       }
     },
   );
+  // An effect's first run comes before the editor is in the document, where it can't take focus.
+  onSettled(() => {
+    const caret = props.resumeAt();
+    if (caret === null) return;
+    replace(docText(editor.state), caret);
+    focus();
+  });
   createEffect(
     () => ({
       placeholder: props.placeholder,

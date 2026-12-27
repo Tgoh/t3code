@@ -415,6 +415,11 @@ export function* sendShortcut(
   return draft.Local.ClientSettings?.sendShortcut ?? "enter";
 }
 
+/** Whether the message box formats Markdown as it is typed. */
+export function* formatsMarkdown(draft: IEnvironment): SelectorGenerator<boolean> {
+  return draft.Local.ClientSettings?.composerRichTextEnabled ?? true;
+}
+
 export function* confirmThreadUnpin(draft: IEnvironment): SelectorGenerator<boolean> {
   return draft.Local.ClientSettings?.confirmThreadUnpin ?? false;
 }

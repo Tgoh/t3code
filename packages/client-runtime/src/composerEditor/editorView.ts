@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/global-timers -- ProseMirror DOM handlers, outside an Effect runtime.
 import { isMacPlatform } from "@t3tools/shared/keybindingMatching";
 import { type Editor, Extension } from "@tiptap/core";
-import { AllSelection, Plugin, TextSelection } from "@tiptap/pm/state";
+import { AllSelection, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 
 import {
@@ -24,6 +24,8 @@ function isComposingSelectAll(view: EditorView, event: KeyboardEvent) {
   return event.key === "Process" || (event.key.length === 1 && !/^[a-z]$/.test(key));
 }
 
+export const composerImeSelectAllKey = new PluginKey("composer-ime-select-all");
+
 // macOS can consume Cmd+A to commit marked text while ProseMirror skips its keymap.
 export const ComposerImeSelectAll = Extension.create({
   name: "composer-ime-select-all",
@@ -32,6 +34,7 @@ export const ComposerImeSelectAll = Extension.create({
     let preserveAllSelection = false;
     return [
       new Plugin({
+        key: composerImeSelectAllKey,
         appendTransaction(transactions, { selection: before }, state) {
           if (!preserveAllSelection) return null;
           if (

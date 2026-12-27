@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { chipParagraphs, type IChipLookup, labelThreadLinks, namedText } from "./chipDocument";
+import { chipBlocks, type IChipLookup, labelThreadLinks, namedText } from "./chipDocument";
 
 const lookup: IChipLookup = {
   Skill: (name) => (name === "deploy" ? { label: "Deploy", description: null } : null),
@@ -9,11 +9,11 @@ const lookup: IChipLookup = {
 
 const LINK = "[Fix \\[it\\]](t3-thread://v2/env-1/t-1)";
 const kinds = (text: string) =>
-  chipParagraphs(text, lookup).map((paragraph) =>
+  chipBlocks(text, lookup).map((paragraph) =>
     (paragraph.content ?? []).map((node) => (node.type === "text" ? node.text : node.type)),
   );
 const written = (text: string, literalLength = 0) =>
-  chipParagraphs(text, lookup, literalLength)
+  chipBlocks(text, lookup, { literalLength })
     .map((paragraph) =>
       (paragraph.content ?? [])
         .map((node) => node.text ?? node.attrs?.source ?? `$${String(node.attrs?.skillName)}`)
@@ -21,7 +21,7 @@ const written = (text: string, literalLength = 0) =>
     )
     .join("\n");
 
-describe("chipParagraphs", () => {
+describe("chipBlocks", () => {
   it("makes chips of files, known skills, known models and thread links", () => {
     expect(kinds(`see [a.ts](src/a.ts) $deploy model:codex/gpt-6 ${LINK} end`)).toEqual([
       [
@@ -40,7 +40,7 @@ describe("chipParagraphs", () => {
   });
 
   it("shows a thread link's label without its escapes", () => {
-    expect(chipParagraphs(LINK, lookup)[0]!.content![0]!.attrs).toEqual({
+    expect(chipBlocks(LINK, lookup)[0]!.content![0]!.attrs).toEqual({
       kind: "thread",
       contextId: "t3-thread://v2/env-1/t-1",
       label: "Fix [it]",
@@ -60,6 +60,12 @@ describe("chipParagraphs", () => {
     ];
     for (const draft of drafts) expect(written(draft)).toBe(draft);
     expect(written(`src/a ${LINK}`, 5)).toBe(`src/a ${LINK}`);
+  });
+
+  it("gives a thread link in a code block's first line back as itself", () => {
+    const [block] = chipBlocks(`\`\`\`${LINK}\n${LINK}\n\`\`\``, lookup, { markdown: true });
+    expect(block?.type).toBe("codeBlock");
+    expect(JSON.stringify(block)).not.toContain("treflex-link");
   });
 
   it("leaves a thread link in a code block as text", () => {

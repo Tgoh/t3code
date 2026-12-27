@@ -34,6 +34,8 @@ it.each([
           editor = handle;
         }}
         class=""
+        markdown={false}
+        isShortcut={() => false}
         draftKey={null}
         value="line one"
         placeholder=""
