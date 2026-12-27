@@ -47,6 +47,9 @@ export interface IFileLinkHost {
 
 export type ProsePart = string | { Path: string };
 
+/** A link's path without the leading `./` that says it names its file exactly. */
+export const exactLinkPath = (path: string) => path.replace(/^(?:\.[\\/]+)+/, "");
+
 const WINDOWS_DRIVE_PATH = /^[A-Za-z]:[\\/]/;
 
 export function linkHrefKey(href: string): string {

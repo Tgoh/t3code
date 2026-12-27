@@ -1,5 +1,5 @@
 import { type JSX, Portal } from "@solidjs/web";
-import { createRenderEffect, createSignal, For, Show } from "solid-js";
+import { createRenderEffect, createSignal, For, Show, untrack } from "solid-js";
 
 import { copyHtml, copyText } from "./clipboard";
 import { Check, Copy } from "./icons";
@@ -108,12 +108,32 @@ function wrapTables(container: HTMLElement): ITableMount[] {
   });
 }
 
+const INPUT = /<input\b[^>]*>/g;
+const CHECKED = ' checked=""';
+
+/** Shows each checkbox as `markup` has it, or answers false when more than that differs. */
+function syncCheckboxes(container: HTMLElement, from: string, markup: string): boolean {
+  const unchecked = (html: string) => html.replace(INPUT, (input) => input.replace(CHECKED, ""));
+  if (unchecked(from) !== unchecked(markup)) return false;
+  const inputs = container.querySelectorAll("input");
+  for (const [index, [input]] of [...markup.matchAll(INPUT)].entries())
+    if (inputs[index] !== undefined) inputs[index].checked = input.includes(CHECKED);
+  return true;
+}
+
 /** Sanitized HTML markup, whose tables get the copy menu that stock's rehype-raw tables have. */
 export function RawHtml(props: {
   markup: string;
   class: string;
   onClick?: JSX.EventHandler<HTMLDivElement, MouseEvent>;
+  /**
+   * Makes the checkboxes with a `data-task` work, told that number. Fixed for the mount. False
+   * leaves the box as it was.
+   */
+  onTask?: ((task: number, checked: boolean) => boolean) | undefined;
 }) {
+  const editsTasks = untrack(() => props.onTask) !== undefined;
+  let drawn: string | null = null;
   const [element, setElement] = createSignal<HTMLDivElement>();
   const [tables, setTables] = createSignal<ITableMount[]>([]);
   createRenderEffect(
@@ -124,13 +144,33 @@ export function RawHtml(props: {
     (held) => {
       if (held === undefined) return;
       const [container, markup] = held;
+      const before = drawn;
+      drawn = markup;
+      // New elements would close the <details> a ticked box is in, and drop the box's focus.
+      if (before !== null && syncCheckboxes(container, before, markup)) return;
       container.innerHTML = markup;
+      if (editsTasks)
+        for (const input of container.querySelectorAll<HTMLInputElement>("input[data-task]")) {
+          input.disabled = false;
+          input.name = "markdown-task";
+          input.setAttribute("aria-label", "Toggle task");
+        }
       setTables(wrapTables(container));
     },
   );
+  const onChange = (event: Event) => {
+    const input = event.target as HTMLInputElement;
+    if (props.onTask?.(Number(input.dataset.task), input.checked) !== true)
+      input.checked = !input.checked;
+  };
   return (
     <>
-      <div ref={setElement} class={props.class} onClick={(event) => props.onClick?.(event)} />
+      <div
+        ref={setElement}
+        class={props.class}
+        onClick={(event) => props.onClick?.(event)}
+        onChange={onChange}
+      />
       <For each={tables()}>
         {(mount) => (
           <>

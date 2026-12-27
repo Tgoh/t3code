@@ -12,14 +12,29 @@ import {
   treeEntries,
   treeStatus,
 } from "./FileTree";
-import { navigateFolder, openFiles, openLinkedFile, openTreeFile, toggleExplorer } from "./Files";
+import {
+  type IAgentReply,
+  navigateFolder,
+  openFiles,
+  openLinkedFile,
+  openTreeFile,
+  toggleExplorer,
+} from "./Files";
 import type { IFileEntry } from "./Infrastructure/commandEffects";
 import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireShellItem } from "./Infrastructure/wire";
 import { fileOf, shownTree, surfaceId } from "./RightPanel";
 import { followWorkspace, openFile } from "./ThreadSession";
 import { connect, type IEffectStubs, type IStoredDrafts } from "./testing/server";
-import { emptyProjection, snapshotOf } from "./testing/threadFixture";
+import {
+  assistantItem,
+  commandItem,
+  emptyProjection,
+  localRow,
+  snapshotOf,
+  thread,
+  THREAD_ID,
+} from "./testing/threadFixture";
 
 /** Each folder's listing by its path, where a trailing slash marks a folder. */
 type IDisk = Record<string, string[]>;
@@ -45,7 +60,13 @@ const NOT_A_FILE = {
 
 async function withDisk(
   disk: IDisk,
-  options: { commands?: IEffectStubs; ignored?: string[]; stored?: IStoredDrafts } = {},
+  options: {
+    commands?: IEffectStubs;
+    ignored?: string[];
+    stored?: IStoredDrafts;
+    /** The second project is archived. */
+    archived?: boolean;
+  } = {},
 ) {
   const asked: string[] = [];
   const remembered: string[][] = [];
@@ -72,7 +93,12 @@ async function withDisk(
       snapshotSequence: 1,
       projects: [
         { id: "project-1", title: "One", workspaceRoot: "/repo" },
-        { id: "project-2", title: "Two", workspaceRoot: "/two" },
+        {
+          id: "project-2",
+          title: "Two",
+          workspaceRoot: "/two",
+          archivedAt: options.archived === true ? "2026-06-20T00:00:00.000Z" : null,
+        },
       ],
       threads: [],
     },
@@ -351,6 +377,68 @@ describe("a link that names its file loosely", () => {
     );
     await openLink(at, "src/a.ts");
     expect(fileOf(at.right())).toMatchObject({ Source: { Path: "src/a.ts" } });
+  });
+
+  it("looks in archived projects, then where a reply's agent and its subagents worked", async () => {
+    const commands = search({ "/two": ["lib/other.ts"] });
+    const asked: string[][] = [];
+    const subagent = (id: string, worktreePath: string, createdAt: string) => ({
+      ...thread(id),
+      worktreePath,
+      createdAt,
+      lineage: {
+        rootThreadId: THREAD_ID,
+        parentThreadId: THREAD_ID,
+        relationshipToParent: "subagent",
+      },
+    });
+    const at = await withDisk(
+      {},
+      {
+        archived: true,
+        commands: {
+          ...commands,
+          agentFile: ({ Path, Folders }) => {
+            asked.push(Folders);
+            return Folders.includes(`/has/${Path}`) ? `/has/${Path}/found.ts` : null;
+          },
+          threadFamily: () => ({
+            SnapshotSequence: 1,
+            Threads: [
+              subagent("early", "/has/delegated.ts", "2026-06-19T00:00:00.000Z"),
+              subagent("late", "/late", "2026-06-21T00:00:00.000Z"),
+            ] as never,
+          }),
+        },
+      },
+    );
+    const items = [
+      commandItem("item-1", null, 1, "cd /has/visited.ts && ls"),
+      commandItem("item-2", null, 2, "cd /repo"),
+      assistantItem("item-3", null, 3, "done"),
+      commandItem("item-4", null, 4, "cd /after"),
+    ];
+    await at.sendThread(
+      snapshotOf(
+        { ...emptyProjection(), turnItems: items, visibleTurnItems: items.map(localRow) },
+        2,
+      ),
+    );
+    await settled();
+    const openFrom = async (path: string, reply: IAgentReply | null) => {
+      await at.go(at.runtime.dispatch(openLinkedFile, at.sessionId(), path, path, null, reply));
+      const source = fileOf(at.right())?.Source;
+      return source?.Kind === "workspace" ? source.Path : null;
+    };
+    const reply = { ThreadId: THREAD_ID, RowId: "item-3" };
+    expect(await openFrom("other.ts", reply)).toBe("/two/lib/other.ts");
+    expect(asked).toEqual([]);
+    expect(await openFrom("visited.ts", reply)).toBe("/has/visited.ts/found.ts");
+    expect(asked).toEqual([["/has/visited.ts"]]);
+    expect(await openFrom("delegated.ts", reply)).toBe("/has/delegated.ts/found.ts");
+    expect(asked.slice(1)).toEqual([["/has/visited.ts"], ["/has/delegated.ts"]]);
+    expect(await openFrom("delegated.ts", null)).toBe("delegated.ts");
+    expect(asked).toHaveLength(3);
   });
 
   it("gives way to what the person opened while it looked", async () => {

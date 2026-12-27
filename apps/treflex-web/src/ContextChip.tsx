@@ -15,7 +15,7 @@ import { useDispatch, useEntity, useProvider } from "treflex-solid";
 
 import { ProviderIcon, providerLogoColor } from "./brand";
 import Environment from "./Environment";
-import { openLinkedFile } from "./Files";
+import { type IAgentReply, openLinkedFile } from "./Files";
 import { useOffered } from "./FolderCatalog";
 import { Lock, Package } from "./icons";
 import { instanceEntries } from "./modelOptions";
@@ -49,13 +49,21 @@ export function SecretChip(props: { name: string; copy?: string }) {
 export function useOpenInPanel() {
   const environmentState = useEntity(useProvider(Environment));
   const dispatch = useDispatch();
-  /** `lookupPath` is a link's own text for a path that may need finding in the workspace. */
-  return (path: string, line: number | null, lookupPath?: string) => {
+  /**
+   * `lookupPath` is a link's own text for a path that may need finding in the workspace, or where
+   * the agent that wrote `reply` worked.
+   */
+  return (
+    path: string,
+    line: number | null,
+    lookupPath?: string,
+    reply: IAgentReply | null = null,
+  ) => {
     const { SelectedThreadId, ThreadSessions } = environmentState().Local;
     const session = SelectedThreadId === null ? undefined : ThreadSessions[SelectedThreadId];
     if (session === undefined) return;
     if (lookupPath === undefined) void dispatch(openFile, session.$Id, path, line);
-    else void dispatch(openLinkedFile, session.$Id, path, lookupPath, line);
+    else void dispatch(openLinkedFile, session.$Id, path, lookupPath, line, reply);
   };
 }
 

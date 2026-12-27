@@ -10,13 +10,24 @@ import { filePreviewKind } from "@t3tools/shared/filePreview";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { fileBasename, isHostPath, workspaceRelativeFilePath } from "@t3tools/shared/path";
 import { Portal } from "@solidjs/web";
-import { createMemo, createSignal, lazy, Loading, Match, Show, Switch, untrack } from "solid-js";
+import {
+  createMemo,
+  createSignal,
+  lazy,
+  Loading,
+  Match,
+  Show,
+  Switch,
+  untrack,
+  useContext,
+} from "solid-js";
 import { useProvider, useSelect, useEntity, createProvider, useDispatch } from "treflex-solid";
 
 import { copyText } from "./clipboard";
 import Environment from "./Environment";
 import { downloadUrl, useFileDownload } from "./fileDownload";
 import { dropFileDraft, editFile, fileDraftKey, type IFileRef, saveOverDisk } from "./FileDrafts";
+import { type createFileFocus, OfferFocus } from "./fileFocus";
 import { FileHeader, SUBHEADER, SurfaceAction } from "./FileHeader";
 import type { IFilePanel, IFileRead, IFileSource } from "./FilePanel";
 import {
@@ -220,10 +231,18 @@ function RenderedMarkdown(props: {
     void props.onEdit(next, props.text);
     return true;
   };
+  const offerFocus = useContext(OfferFocus);
+  const attach = cleanupRef((element: HTMLDivElement) =>
+    offerFocus?.(() =>
+      element
+        .closest<HTMLElement>("[data-slot=scroll-area-viewport]")
+        ?.focus({ preventScroll: true }),
+    ),
+  );
   return (
     <RenderedMarkdownFind content={props.text} rowCount={1}>
-      <ScrollArea class="min-h-0 flex-1">
-        <div class="mx-auto max-w-4xl px-6 py-5" data-markdown-find-row="0">
+      <ScrollArea class="min-h-0 flex-1" viewportTabIndex={0}>
+        <div ref={attach} class="mx-auto max-w-4xl px-6 py-5" data-markdown-find-row="0">
           <Markdown
             text={maskMarkdownFrontmatter(props.text)}
             fromUser={false}
@@ -1189,10 +1208,17 @@ export function AttachmentPreview(props: { panel: IFilePanel }) {
 }
 
 /** A workspace file's header and contents, as two cells of the Files grid. */
-export default function WorkspacePreview(props: { panel: IFilePanel }) {
+export default function WorkspacePreview(props: {
+  panel: IFilePanel;
+  offerFocus: ReturnType<typeof createFileFocus>["offer"];
+}) {
   return (
     <Show when={props.panel.Source.Kind === "workspace" ? props.panel.Source : null} keyed>
-      {(source) => <WorkspaceFile panel={props.panel} source={source} />}
+      {(source) => (
+        <OfferFocus value={(focus) => props.offerFocus(source.Path, focus)}>
+          <WorkspaceFile panel={props.panel} source={source} />
+        </OfferFocus>
+      )}
     </Show>
   );
 }

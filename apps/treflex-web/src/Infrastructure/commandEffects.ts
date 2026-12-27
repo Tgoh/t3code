@@ -390,6 +390,18 @@ export const fileKindsEffect = defineEffect<
   Array<"file" | "directory" | "other" | null>
 >("fileKinds");
 
+interface IAgentFileEffect extends Effect {
+  $Type: "agentFile";
+  EnvironmentId: string;
+  /** As an agent's reply wrote it. */
+  Path: string;
+  /** Host folders the agent may have written it from, the likeliest first. */
+  Folders: string[];
+}
+
+/** The host path of the file a reply names in one of the folders, or null. */
+export const agentFileEffect = defineEffect<IAgentFileEffect, string | null>("agentFile");
+
 interface ISearchThreadsEffect extends Effect {
   $Type: "searchThreads";
   EnvironmentId: string;
