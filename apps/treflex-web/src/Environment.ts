@@ -86,6 +86,7 @@ import {
 import { followDevice, setPreferences, sidebarStops } from "./Preferences";
 import { type IShelves, SETTLED_PAGE } from "./sidebarLayout";
 import { type IArchivePage, loadArchived } from "./ArchivePage";
+import { getDefaultArchiveUndo, type IArchiveUndo, offerUndo, withdrawUndo } from "./ArchiveUndo";
 import type { IUsagePage } from "./UsagePage";
 import { getDefaultTerminal, type ITerminal } from "./Terminal";
 import { type IWireClientSettings, storedClientSettingsEffect } from "./Infrastructure/settings";
@@ -125,6 +126,7 @@ import type { IConfigIssue } from "./keybindingsWarning";
 import { lookUpLineageTitles } from "./lineageTitles";
 import type { IProjectFaviconTarget } from "./projectIcon";
 import { toSortableThread } from "./projectOrder";
+import { type ITitleRequest, titleRequest } from "./titleRegeneration";
 import {
   followInbox,
   getDefaultShell,
@@ -209,6 +211,7 @@ export interface IEnvironment extends Entity<IEnvironment> {
     Dictation: IDictation;
     UsagePage: IUsagePage | null;
     ArchivePage: IArchivePage | null;
+    ArchiveUndo: IArchiveUndo;
   };
 }
 
@@ -248,6 +251,7 @@ export function* newEnvironment(
     Dictation: dictation,
     UsagePage: null,
     ArchivePage: null,
+    ArchiveUndo: getDefaultArchiveUndo(),
   });
   return yield* entity<IEnvironment>({
     EnvironmentId: environmentId,
@@ -806,7 +810,27 @@ const COMMAND_FAILURES: Partial<Record<IThreadCommand["Kind"], string>> = {
   archive: "Failed to archive thread",
   unarchive: "Failed to unarchive thread",
   delete: "Failed to delete thread",
+  autoSettle: "Failed to update auto-settle",
 };
+
+/** Sends a thread command and hands back the server's refusal, or null once it's taken. */
+export function* tryThreadCommand(
+  draft: IEnvironment,
+  threadId: string,
+  command: IThreadCommand,
+): OpenGenerator<ServerError | null> {
+  const [failure] = yield* attempt(
+    open(sendThreadCommand(draft.EnvironmentId, threadId, command)),
+    ServerError,
+  );
+  if (failure) return failure;
+  if (command.Kind === "delete" || command.Kind === "unarchive")
+    yield* withdrawUndo(draft, threadId);
+  // Only an open thread's stream reports a deletion; the shell doesn't say why a row left.
+  if (command.Kind === "delete" && command.OnlyIfUnused !== true)
+    yield* forgetSession(draft, threadId);
+  return null;
+}
 
 /** Sends a thread command; a refusal shows as a toast, and the result says whether it went through. */
 export const threadCommand = action(function* threadCommand(
@@ -814,18 +838,10 @@ export const threadCommand = action(function* threadCommand(
   threadId: string,
   command: IThreadCommand,
 ): OpenGenerator<boolean> {
-  const [failure] = yield* attempt(
-    open(sendThreadCommand(draft.EnvironmentId, threadId, command)),
-    ServerError,
-  );
-  if (failure) {
-    yield* toastFailure(COMMAND_FAILURES[command.Kind] ?? "That didn't work", failure);
-    return false;
-  }
-  // Only an open thread's stream reports a deletion; the shell doesn't say why a row left.
-  if (command.Kind === "delete" && command.OnlyIfUnused !== true)
-    yield* forgetSession(draft, threadId);
-  return true;
+  const failure = yield* tryThreadCommand(draft, threadId, command);
+  if (failure === null) return true;
+  yield* toastFailure(COMMAND_FAILURES[command.Kind] ?? "That didn't work", failure);
+  return false;
 });
 
 /** An unarchive or delete from the Archive page, which reads the archive again once it's taken. */
@@ -877,14 +893,64 @@ export const settleThreads = action(function* settleThreads(
   const unsettled = threadIds.filter(
     (id) => draft.Replica.Shell.Threads[id]?.settledOverride !== "settled",
   );
+  for (const failure of yield* parkThreads(draft, unsettled, { Kind: "settle" }))
+    yield* toastFailure("Failed to settle thread", failure);
+});
+
+// Follows attemptSnooze and snoozeThreads in apps/web/src/components/Sidebar.tsx.
+/** Snoozes threads, moving on from the open one, and reports a batch's refusals in one toast. */
+export const snoozeThreads = action(function* snoozeThreads(
+  draft: IEnvironment,
+  threadIds: string[],
+  until: string,
+): OpenGenerator {
+  const failures = yield* parkThreads(draft, threadIds, { Kind: "snooze", Until: until });
+  const [first] = failures;
+  if (first === undefined) return;
+  const count = failures.length;
+  yield* toastFailure(
+    threadIds.length === 1
+      ? "Failed to snooze thread"
+      : count === threadIds.length
+        ? "Failed to snooze threads"
+        : `Failed to snooze ${count} ${count === 1 ? "thread" : "threads"}`,
+    first,
+  );
+});
+
+// Follows the bulk delete of handleMultiSelectContextMenu in apps/web/src/components/Sidebar.tsx.
+/** Deletes the selected threads and reports the refusals in one toast. */
+export const deleteThreads = action(function* deleteThreads(
+  draft: IEnvironment,
+  threadIds: string[],
+): OpenGenerator {
+  let first: ServerError | null = null;
+  for (const threadId of threadIds) {
+    const failure = yield* tryThreadCommand(draft, threadId, { Kind: "delete" });
+    first ??= failure;
+  }
+  if (first !== null) yield* toastFailure("Failed to delete threads", first);
+});
+
+/** Sends a settle or snooze to each thread, moves on once the open one is parked, and returns the refusals. */
+function* parkThreads(
+  draft: IEnvironment,
+  threadIds: string[],
+  command: Extract<IThreadCommand, { Kind: "settle" | "snooze" }>,
+): OpenGenerator<ServerError[]> {
   const openId = draft.Local.SelectedThreadId;
   const advance =
-    openId !== null && unsettled.includes(openId)
-      ? yield* candidatesAfterSettling(draft, openId, new Set(unsettled))
+    openId !== null && threadIds.includes(openId)
+      ? yield* candidatesAfterParking(draft, openId, new Set(threadIds))
       : null;
-  for (const threadId of unsettled) {
-    const settled = yield* threadCommand(draft, threadId, { Kind: "settle" });
-    if (threadId !== openId || !settled || advance === null) continue;
+  const failures: ServerError[] = [];
+  for (const threadId of threadIds) {
+    const failure = yield* tryThreadCommand(draft, threadId, command);
+    if (failure !== null) {
+      failures.push(failure);
+      continue;
+    }
+    if (threadId !== openId || advance === null) continue;
     if (draft.Local.SelectedThreadId !== threadId) continue;
     const { Parked } = yield* select(sidebarStops, draft);
     const next = advance.Candidates.find(
@@ -892,10 +958,11 @@ export const settleThreads = action(function* settleThreads(
     );
     yield* moveOn(draft, next ?? (yield* newThreadSession(draft, advance.ProjectId, true)));
   }
-});
+  return failures;
+}
 
 /** Replaces a thread that left the active list. A page over it stays, and only what it covers changes. */
-function* moveOn(draft: IEnvironment, threadId: string): ActionGenerator {
+export function* moveOn(draft: IEnvironment, threadId: string): ActionGenerator {
   if (draft.Local.View === null) {
     yield* selectThread(draft, threadId);
     return;
@@ -904,11 +971,11 @@ function* moveOn(draft: IEnvironment, threadId: string): ActionGenerator {
   yield* syncAddress(draft, false);
 }
 
-/** Fixed before the settle; the move picks among them after it, as others may have parked some. */
-function* candidatesAfterSettling(
+/** Fixed before the command; the move picks among them after it, as others may have parked some. */
+function* candidatesAfterParking(
   draft: IEnvironment,
   threadId: string,
-  settling: ReadonlySet<string>,
+  parking: ReadonlySet<string>,
 ): ActionGenerator<{ Candidates: string[]; ProjectId: string } | null> {
   const thread = draft.Replica.Shell.Threads[threadId];
   if (thread === undefined) return null;
@@ -918,13 +985,13 @@ function* candidatesAfterSettling(
     index === -1
       ? []
       : [...Order.slice(index + 1), ...Order.slice(0, index)].filter(
-          (id) => !settling.has(id) && !Parked.includes(id),
+          (id) => !parking.has(id) && !Parked.includes(id),
         );
   return { Candidates: candidates, ProjectId: thread.projectId };
 }
 
 // Follows archiveThread in apps/web/src/hooks/useThreadActions.ts.
-/** Archives a thread; the open one gives way to a new thread in its project. */
+/** Archives a thread and offers to undo it; the open one gives way to a new thread in its project. */
 export const archiveThread = action(function* archiveThread(
   draft: IEnvironment,
   threadId: string,
@@ -932,8 +999,12 @@ export const archiveThread = action(function* archiveThread(
   const projectId = draft.Replica.Shell.Threads[threadId]?.projectId;
   const wasOpen = draft.Local.SelectedThreadId === threadId;
   if (!(yield* threadCommand(draft, threadId, { Kind: "archive" }))) return;
-  if (wasOpen && projectId !== undefined && draft.Local.SelectedThreadId === threadId)
-    yield* moveOn(draft, yield* newThreadSession(draft, projectId, true));
+  let place: string | null = null;
+  if (wasOpen && projectId !== undefined && draft.Local.SelectedThreadId === threadId) {
+    place = yield* newThreadSession(draft, projectId, true);
+    yield* moveOn(draft, place);
+  }
+  yield* offerUndo(draft, threadId, place);
 });
 
 // Follows the regenerate-title actions in apps/web/src/components/Sidebar.tsx and
@@ -942,15 +1013,18 @@ export const regenerateTitles = action(function* regenerateTitles(
   draft: IEnvironment,
   threadIds: string[],
 ): OpenGenerator {
-  const sent: Array<{ ThreadId: string; RequestId: string }> = [];
+  const requests: ITitleRequest[] = [];
   for (const threadId of threadIds) {
     const row = draft.Replica.Shell.Threads[threadId];
     if (row === undefined || row.titleRegeneration != null) continue;
     const requestId = yield* generateGuid();
-    if (yield* threadCommand(draft, threadId, { Kind: "regenerateTitle", RequestId: requestId }))
-      sent.push({ ThreadId: threadId, RequestId: requestId });
+    const refusal = yield* tryThreadCommand(draft, threadId, {
+      Kind: "regenerateTitle",
+      RequestId: requestId,
+    });
+    requests.push(titleRequest(threadId, requestId, refusal?.message));
   }
-  if (sent.length > 0) yield* handOff(trackTitleRegenerations(draft.Replica.Shell, sent));
+  if (requests.length > 0) yield* handOff(trackTitleRegenerations(draft.Replica.Shell, requests));
 });
 
 /** The shortcut's toggle: un-settles the open thread when it's settled, else settles and moves on. */
@@ -1382,8 +1456,9 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"Shell/ThreadsArrived"(draft) {
     yield* answerShellRowWaits(draft, false);
     for (const session of Object.values(draft.Local.ThreadSessions)) {
-      if (session.NewThreadProjectId !== null && startedOnServer(draft, session.ThreadId))
-        yield* handOff(settleSend(session));
+      if (!startedOnServer(draft, session.ThreadId)) continue;
+      delete session.Launched;
+      if (session.NewThreadProjectId !== null) yield* handOff(settleSend(session));
     }
   },
   *"Shell/ThreadsDropped"(draft) {

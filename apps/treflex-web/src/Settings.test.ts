@@ -7,6 +7,7 @@ import { serverFailure } from "./Infrastructure/serverError";
 import {
   autoRefreshLimits,
   openView,
+  saveSnoozePresets,
   toggleModelFavorite,
   updateAllProviders,
   updateProvider,
@@ -251,6 +252,26 @@ describe("settings and usage", () => {
     reply();
     await writing;
     expect(server.environment().Replica.Config?.settings.sidebarAutoSettleAfterDays).toBe(3);
+  });
+
+  it("say so when the server refuses new snooze options, which the row then takes back", async () => {
+    let refusal: string | null = "settings.json is read-only";
+    const server = await connect({
+      commands: {
+        updateServerSettings: () => {
+          if (refusal !== null) throw serverFailure(refusal);
+        },
+      },
+    });
+    const save = () =>
+      server.runtime.dispatch(saveSnoozePresets, server.envId(), [{ kind: "after", minutes: 45 }]);
+    expect(await save()).toBe(false);
+    expect(server.takeToasts().map((toast) => [toast.Title, toast.Description])).toEqual([
+      ["Setting not saved", "settings.json is read-only"],
+    ]);
+    refusal = null;
+    expect(await save()).toBe(true);
+    expect(server.takeToasts()).toEqual([]);
   });
 
   it("follow the config stream, so a provider push replaces the limits held since the snapshot", async () => {

@@ -23,6 +23,7 @@ import {
   resumeThreadQueue,
   revertThreadCheckpoint,
   settleThread,
+  setThreadAutoSettle,
   setThreadRuntimeMode,
   snoozeThread,
   startThreadTurn,
@@ -414,6 +415,8 @@ export const threadCommandImpl = implementation(threadCommandEffect, async (inpu
       return void (await run(snoozeThread({ ...common, snoozedUntil: command.Until })));
     case "unsnooze":
       return void (await run(unsnoozeThread({ ...common, reason: "user" })));
+    case "autoSettle":
+      return void (await run(setThreadAutoSettle({ ...common, enabled: command.Enabled })));
     case "pin":
       return void (await run(pinThread(common)));
     case "unpin":

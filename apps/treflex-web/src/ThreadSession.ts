@@ -277,6 +277,7 @@ export interface IReplica extends Entity<IReplica> {
 
 export interface ISelection extends Entity<ISelection> {
   SelectedThreadId: string | null;
+  ThreadSessions: Record<string, IThreadSession>;
   /** A Settings or Usage page, which covers the selected thread. */
   View: IAddressView | null;
   Preferences: {
@@ -337,6 +338,8 @@ export interface IThreadSession extends Entity<IThreadSession> {
   SendError?: string;
   /** A send the server may have taken, whose ids the same message sends under again. */
   UnansweredSend?: IHeldSend;
+  /** The server took the send that starts this thread, and its row doesn't show it started yet. */
+  Launched?: true;
   StopError?: string;
   StopRunId?: string;
   RewindError?: string;
@@ -1162,6 +1165,8 @@ export function* clearSent(
 /** Turns a new thread's draft into the thread its send started. */
 function* becomeThread(draft: IThreadSession): ActionGenerator {
   draft.NewThreadProjectId = null;
+  const shell = (yield* getData(draft, "Replica"))?.Shell;
+  if (!threadStarted(shell?.Threads[draft.ThreadId])) draft.Launched = true;
   yield* storeDraft(draft);
   yield* publishToNearest(draft, "Thread/Started", { ThreadId: draft.ThreadId });
 }

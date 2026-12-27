@@ -1,3 +1,4 @@
+import { ArchiveUndoNotice } from "./ArchiveUndoNotice";
 import Environment from "./Environment";
 import { Settings } from "./icons";
 import { ProviderUpdatePill, UpdateProvidersButton } from "./ProviderUpdateViews";
@@ -40,6 +41,7 @@ export function SidebarFooter() {
             <Settings />
           </SidebarMenuButton>
         </SidebarMenuItem>
+        <ArchiveUndoNotice />
         <UpdateProvidersButton />
       </SidebarMenu>
     </Footer>

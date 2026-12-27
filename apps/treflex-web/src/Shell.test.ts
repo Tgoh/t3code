@@ -16,11 +16,13 @@ import { describe, expect, it } from "vite-plus/test";
 import type { IAppearanceMode } from "./colorScheme";
 import {
   archiveThread,
+  deleteThreads,
   regenerateTitles,
   reorderPin,
   selectThread,
   settleThread,
   settleThreads,
+  snoozeThreads,
   threadCommand,
   toggleSettleOpenThread,
 } from "./Environment";
@@ -1024,6 +1026,63 @@ describe("the sidebar", () => {
     expect(server.environment().Local.SelectedThreadId).toBe("a3");
   });
 
+  it("snoozes threads, moving on from the open one once it's snoozed, with one toast for a batch", async () => {
+    const until = "2099-01-01T00:00:00.000Z";
+    const at = "2026-01-01T00:00:00.000Z";
+    const refused = new Set<string>();
+    const sent: string[] = [];
+    const server = await connect({
+      commands: {
+        threadCommand: (effect: { ThreadId: string; Command: IThreadCommand }) => {
+          if (effect.Command.Kind === "visit") return;
+          if (refused.has(effect.ThreadId)) throw serverFailure(`${effect.ThreadId} is busy`);
+          expect(effect.Command).toEqual({ Kind: "snooze", Until: until });
+          sent.push(effect.ThreadId);
+        },
+      },
+    });
+    await server.sendShell({
+      kind: "snapshot",
+      snapshot: {
+        snapshotSequence: 1,
+        projects: [{ id: "a", title: "Alpha", workspaceRoot: "/a" }],
+        threads: [
+          row("a1", "a", "2026-01-05T00:00:00.000Z"),
+          row("a2", "a", "2026-01-04T00:00:00.000Z"),
+          row("a3", "a", "2026-01-03T00:00:00.000Z"),
+          row("done", "a", at, { settledOverride: "settled", settledAt: at }),
+        ],
+        archivedThreads: [],
+      },
+    } as unknown as IWireShellItem);
+    const envId = server.envId();
+    const selected = () => server.environment().Local.SelectedThreadId;
+    const snooze = (...ids: string[]) => server.runtime.dispatch(snoozeThreads, envId, ids, until);
+    const toasts = () => server.takeToasts().map((toast) => [toast.Title, toast.Description]);
+
+    await server.runtime.dispatch(selectThread, envId, "a1");
+    await snooze("a3");
+    expect(selected()).toBe("a1");
+    await snooze("a1", "a2");
+    expect(sent).toEqual(["a3", "a1", "a2"]);
+    expect(selected()).toBe("a3");
+    expect(toasts()).toEqual([]);
+
+    refused.add("a3").add("a2");
+    await snooze("a3");
+    expect(selected()).toBe("a3");
+    await snooze("a3", "a2");
+    await snooze("a3", "a1", "a2");
+    await snooze("a1", "a2");
+    expect(toasts()).toEqual([
+      ["Failed to snooze thread", "a3 is busy"],
+      ["Failed to snooze threads", "a3 is busy"],
+      ["Failed to snooze 2 threads", "a3 is busy"],
+      ["Failed to snooze 1 thread", "a2 is busy"],
+    ]);
+    expect(selected()).toBe("a3");
+  });
+
   it("moves past a next thread that another client settled, snoozed or deleted while the settle was pending", async () => {
     const at = "2026-01-01T00:00:00.000Z";
     const later = (id: string, sequence: number, fields: Record<string, unknown>): IWireShellItem =>
@@ -1196,9 +1255,7 @@ describe("the sidebar", () => {
     for (const held of sent) {
       expect(held.Command).toEqual({ Kind: "regenerateTitle", RequestId: expect.any(String) });
     }
-    expect(server.takeToasts()).toEqual([
-      { Kind: "error", Title: "Failed to regenerate thread title", Description: refusal },
-    ]);
+    expect(server.takeToasts()).toEqual([]);
     const requestOf = (id: string) =>
       (sent.find((held) => held.ThreadId === id)!.Command as { RequestId: string }).RequestId;
     const report = (sequence: number, id: string, status: string) =>
@@ -1216,11 +1273,36 @@ describe("the sidebar", () => {
     await report(3, "b", "renamed");
     expect(server.takeToasts()).toEqual([
       {
-        Kind: "info",
-        Title: "Kept 1 of 2 titles",
-        Description: "Those titles already fit their threads.",
+        Kind: "error",
+        Title: "Failed to regenerate 1 of 3 thread titles",
+        Description: refusal,
       },
     ]);
+
+    await server.runtime.dispatch(regenerateTitles, server.envId(), ["c"]);
+    expect(server.takeToasts()).toEqual([
+      { Kind: "error", Title: "Failed to regenerate thread title", Description: refusal },
+    ]);
+  });
+
+  it("deletes the selected threads it can, with one toast for those the server refuses", async () => {
+    const deleted: string[] = [];
+    const server = await connect({
+      commands: {
+        threadCommand: ({ ThreadId, Command }: { ThreadId: string; Command: IThreadCommand }) => {
+          if (Command.Kind !== "delete") return;
+          if (ThreadId !== "b") throw serverFailure(`${ThreadId} is busy`);
+          deleted.push(ThreadId);
+        },
+      },
+    });
+    await server.runtime.dispatch(deleteThreads, server.envId(), ["a", "b", "c"]);
+    expect(deleted).toEqual(["b"]);
+    expect(server.takeToasts()).toEqual([
+      { Kind: "error", Title: "Failed to delete threads", Description: "a is busy" },
+    ]);
+    await server.runtime.dispatch(deleteThreads, server.envId(), ["b"]);
+    expect(server.takeToasts()).toEqual([]);
   });
 
   it("folds working threads into the Working section, which holds a finished one for two seconds", async () => {
