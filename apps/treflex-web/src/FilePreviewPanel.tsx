@@ -21,12 +21,12 @@ import {
   untrack,
   useContext,
 } from "solid-js";
-import { useProvider, useSelect, useEntity, createProvider, useDispatch } from "treflex-solid";
+import { useProvider, useSelect, useEntity, useDispatch } from "treflex-solid";
 
 import { copyText } from "./clipboard";
 import Environment from "./Environment";
 import { attachFileToDraft } from "./ComposerAttachments";
-import { downloadUrl, fetchFile, useFileDownload } from "./fileDownload";
+import { downloadUrl, fetchFile, useFileDownload, useFreshUrl } from "./fileDownload";
 import { dropFileDraft, editFile, fileDraftKey, type IFileRef, saveOverDisk } from "./FileDrafts";
 import { type createFileFocus, OfferFocus } from "./fileFocus";
 import { FileHeader, SUBHEADER, SurfaceAction } from "./FileHeader";
@@ -93,12 +93,7 @@ import {
 import { fileDelimiter, FULL_TEXT_MAX_BYTES, type IDelimiter } from "./largeText";
 import type { ICopySource } from "./LargeTextView";
 import { Markdown } from "./Markdown";
-import {
-  EMPTY_MEDIA_URL,
-  type IMediaUrl,
-  prepareVideoFirstFrame,
-  retryMediaUrl,
-} from "./markdownImage";
+import { prepareVideoFirstFrame } from "./markdownImage";
 import { openFragment, readMarkdownFile } from "./markdownFile";
 import { type IMarkdownTaskRef, withMarkdownTaskChecked } from "./markdownTasks";
 import { RenderedMarkdownFind } from "./RenderedMarkdownFind";
@@ -512,34 +507,17 @@ function SignedMedia(props: {
   );
 }
 
-// Follows `prepareDownload` in apps/web/src/components/files/AttachmentFilePreview.tsx and
-// WorkspacePdfSaveAction in FilePreviewPanel.tsx.
-/** Signs a file's URL again on each call, so neither an expired one nor a rewritten file is read. */
-function useFreshUrl(resource: () => AssetResource): () => Promise<string> {
-  const environmentState = useEntity(useProvider(Environment));
-  const signing = useProvider(MediaUrlProvider, () => ({ ...EMPTY_MEDIA_URL }));
-  const signingState = useEntity(signing);
-  const dispatch = useDispatch();
-  return async () => {
-    await dispatch(retryMediaUrl, signing, environmentState().EnvironmentId, untrack(resource));
-    const url = signingState().Url;
-    if (signingState().Failed || url === null)
-      throw new Error("Reconnect to the environment and try again.");
-    return url;
-  };
-}
-
 // Follows onAttachFile in apps/web/src/components/files/AttachmentFilePreview.tsx.
 function AddToChatAction(props: { resource: AssetResource; name: string; mimeType: string }) {
   const sessionState = useEntity(useProvider(ThreadSession));
-  const freshUrl = useFreshUrl(() => props.resource);
+  const freshUrl = useFreshUrl();
   const [attaching, setAttaching] = createSignal(false);
   const attach = () => {
-    const { name, mimeType: type } = props;
+    const { name, mimeType: type, resource } = props;
     setAttaching(true);
     void attachFileToDraft(
       sessionState().ThreadId,
-      async () => new File([await fetchFile(await freshUrl())], name, { type }),
+      async () => new File([await fetchFile(await freshUrl(resource))], name, { type }),
     ).finally(() => setAttaching(false));
   };
   return (
@@ -551,12 +529,12 @@ function AddToChatAction(props: { resource: AssetResource; name: string; mimeTyp
 
 // Follows `save` in apps/web/src/components/files/AttachmentFilePreview.tsx.
 function SaveAction(props: { resource: AssetResource; name: string }) {
-  const freshUrl = useFreshUrl(() => props.resource);
+  const freshUrl = useFreshUrl();
   const [saving, setSaving] = createSignal(false);
   const save = async () => {
     setSaving(true);
     try {
-      await downloadUrl(await freshUrl(), props.name);
+      await downloadUrl(await freshUrl(props.resource), props.name);
     } catch (cause) {
       toastManager.add({
         type: "error",
@@ -577,8 +555,6 @@ function SaveAction(props: { resource: AssetResource; name: string }) {
     </SurfaceAction>
   );
 }
-
-const MediaUrlProvider = createProvider<IMediaUrl>("MediaUrl", { component: true });
 
 function NoPreview(props: { name: string; unsupported: IUnsupportedText | null }) {
   return (

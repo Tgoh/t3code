@@ -1,8 +1,29 @@
-import { useDispatch, useProvider } from "treflex-solid";
+import type { AssetResource } from "@t3tools/contracts";
+import { createProvider, useDispatch, useEntity, useProvider } from "treflex-solid";
 
 import Environment from "./Environment";
 import { signDownload } from "./Files";
+import { EMPTY_MEDIA_URL, type IMediaUrl, retryMediaUrl } from "./markdownImage";
 import { toastManager } from "./ui/toastStore";
+
+const FreshUrl = createProvider<IMediaUrl>("FreshUrl", { component: true });
+
+// Follows `prepareDownload` in apps/web/src/components/files/AttachmentFilePreview.tsx and
+// WorkspacePdfSaveAction in FilePreviewPanel.tsx.
+/** Signs a file's URL again on each call, so neither an expired one nor a rewritten file is read. */
+export function useFreshUrl(): (resource: AssetResource) => Promise<string> {
+  const environmentState = useEntity(useProvider(Environment));
+  const signing = useProvider(FreshUrl, () => ({ ...EMPTY_MEDIA_URL }));
+  const signingState = useEntity(signing);
+  const dispatch = useDispatch();
+  return async (resource) => {
+    await dispatch(retryMediaUrl, signing, environmentState().EnvironmentId, resource);
+    const url = signingState().Url;
+    if (signingState().Failed || url === null)
+      throw new Error("Reconnect to the environment and try again.");
+    return url;
+  };
+}
 
 export async function fetchFile(url: string): Promise<Blob> {
   const response = await fetch(url);
