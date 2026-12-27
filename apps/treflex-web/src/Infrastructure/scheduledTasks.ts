@@ -6,6 +6,8 @@ import type {
 } from "@t3tools/contracts";
 import { defineEffect, type Effect } from "treflex";
 
+import type { IAnswer } from "./serverError";
+
 /** A webhook task's `webhook` holds its secret address, so this is never copied into main state. */
 export interface IScheduledTaskList {
   Data: ScheduledTaskListResult | null;
@@ -45,8 +47,6 @@ export const saveScheduledTaskEffect = defineEffect<ISaveScheduledTaskEffect, st
   "saveScheduledTask",
   { redact: true },
 );
-
-export type IAnswer<T> = { Data: T; Error: null } | { Data: null; Error: string };
 
 interface IWebhookDeliveriesEffect extends Effect {
   $Type: "webhookDeliveries";

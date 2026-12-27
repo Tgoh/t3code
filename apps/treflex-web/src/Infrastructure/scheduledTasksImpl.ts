@@ -13,13 +13,12 @@ import { inEnvironment } from "./commandsImpl";
 import { failureText, followLive } from "./followItems";
 import {
   changeScheduledTaskEffect,
-  type IAnswer,
   type IScheduledTaskChange,
   saveScheduledTaskEffect,
   webhookDeliveriesEffect,
   webhookDeliveryEffect,
 } from "./scheduledTasks";
-import { isServerError, refusalOf } from "./serverError";
+import { answerOf, refusalOf } from "./serverError";
 
 export const scheduledTasks: ResourceImplementation<"scheduledTasks"> = (params, r) => {
   r.expose({ Data: null, Error: null });
@@ -53,15 +52,6 @@ function changeRequest(change: IScheduledTaskChange, id: ScheduledTaskId) {
       return Effect.asVoid(requestGuarded(WS_METHODS.scheduledTasksDelete, { id }));
     case "rotate":
       return Effect.asVoid(requestGuarded(WS_METHODS.scheduledTasksRotateWebhookToken, { id }));
-  }
-}
-
-async function answerOf<T>(work: Promise<T>): Promise<IAnswer<T>> {
-  try {
-    return { Data: await work, Error: null };
-  } catch (error) {
-    if (isServerError(error)) return { Data: null, Error: error.message };
-    throw error;
   }
 }
 

@@ -132,6 +132,7 @@ export const storedPreferences: IPreferences = {
 };
 
 type IEffectModule =
+  | typeof import("../Infrastructure/access")
   | typeof import("../Infrastructure/address")
   | typeof import("../Infrastructure/changedFilesMemory")
   | typeof import("../Infrastructure/clientActivity")

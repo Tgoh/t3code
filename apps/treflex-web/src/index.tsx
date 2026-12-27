@@ -11,6 +11,7 @@ import "./index.css";
 import { App } from "./App";
 import { installDevHook } from "./devHook";
 import { openExternalLinksInSafari } from "./externalLinks";
+import { accessImplementations, accessList, connectLink } from "./Infrastructure/accessImpl";
 import { addressHistory, addressImpl, writeAddressImpl } from "./Infrastructure/address";
 import { chooseNotificationModeImpl, threadNotifier } from "./Infrastructure/notifications";
 import {
@@ -252,6 +253,11 @@ for (const taskImpl of scheduledTaskImplementations) {
   runtime.registerImplementation(taskImpl);
 }
 runtime.registerResourceType("scheduledTasks", scheduledTasks);
+for (const accessImpl of accessImplementations) {
+  runtime.registerImplementation(accessImpl);
+}
+runtime.registerResourceType("accessList", accessList);
+runtime.registerResourceType("connectLink", connectLink);
 runtime.registerImplementation(saveSecretSettingsImpl);
 runtime.registerResourceType("composerFiles", composerFiles);
 runtime.registerResourceType("vcsStatus", vcsStatus);
