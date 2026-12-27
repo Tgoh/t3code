@@ -209,3 +209,17 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** closing a terminal hides its id until this client places that id again or the page reloads, even after the server has dropped the shell. Another client's next terminal takes the lowest free number, so it can get the same id, and this client never shows it.
 - **Status:** found by reading the code, not reproduced.
 - **Treflex:** doesn't share it. A closed shell's id is free again once the server stops listing it.
+
+## Project scripts: a refused save in the script dialog can show nothing
+
+- **Where:** `ProjectScriptEditor` in `apps/web/src/components/projectScriptEditor.tsx`.
+- **What goes wrong:** the error is the last thing in the dialog's scrolling form. On a window too short for the whole form, saving with no name or command, or a save the server refuses, puts it below the visible part, so the button seems to do nothing.
+- **Status:** reproduced in stock web on 2026-12-28, at 1280 by 800.
+- **Treflex:** doesn't share it. The error sits between the form and the buttons, outside the part that scrolls.
+
+## Project scripts: a script can be typed into a shell that has just become busy
+
+- **Where:** `hasRunningSubprocess` in `apps/server/src/terminal/Manager.ts`, which `findReusableProjectScriptTerminal` in `apps/web/src/lib/projectScriptTerminal.ts` relies on.
+- **What goes wrong:** the server looks for running commands on a timer. A script started in the few seconds after a command starts goes to that command's shell, as input to it, instead of to a new shell.
+- **Status:** reproduced in treflex on 2026-12-28, on Windows, about four seconds after starting `ping`. Stock follows the same flag; not tried there.
+- **Treflex:** shares it.

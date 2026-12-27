@@ -1,5 +1,5 @@
 import { changeRequestTerminologyFor } from "@t3tools/client-runtime/state/vcs";
-import type { ProjectScript, VcsStatusResult } from "@t3tools/contracts";
+import type { VcsStatusResult } from "@t3tools/contracts";
 import {
   useInFlight,
   useResource,
@@ -14,7 +14,6 @@ import {
   createEffect,
   createMemo,
   createSignal,
-  createUniqueId,
   For,
   Match,
   omit,
@@ -59,7 +58,6 @@ import {
   GitPullRequestDraft,
   Info,
   MessagesSquare,
-  Play,
   Plus,
   SlidersHorizontal,
   SquarePen,
@@ -109,17 +107,17 @@ import {
   MachineLoadSection,
   TasksSection,
 } from "./ThreadDetailsRows";
+import { createScriptsRow } from "./ThreadDetailsScripts";
 import { ServersSection } from "./ThreadDetailsServers";
+import { type IMenuAnchor, SplitRow } from "./ThreadDetailsSplitRow";
 import { MachineRow, WorkspaceRow } from "./ThreadDetailsWorkspace";
 import { createBranchPicker } from "./ThreadDetailsBranches";
 import { draftWorkspace } from "./newThreadWorkspace";
 import {
-  ACTION,
   ICON_ACTION,
   INERT_ROW,
   LABEL,
   ROW,
-  ROW_BASE,
   SECTION,
   SUB_HEADING,
   TINT,
@@ -130,16 +128,12 @@ import ThreadSession, {
   mergeBack,
   mergeBackRunId,
   openDiff,
-  runScript as runScriptAction,
-  saveScripts,
 } from "./ThreadSession";
 import { AgentElapsed, useTick } from "./AgentElapsed";
 import { Button } from "./ui/Button";
 import { Checkbox } from "./ui/Checkbox";
 import { SectionHeaderStatus } from "./ui/CollapsibleSectionHeader";
-import { Input } from "./ui/Input";
-import { Label } from "./ui/Label";
-import { MenuItem, MenuItemLabel, MenuPopup, MenuSeparator, openMenuFromKeys } from "./ui/Menu";
+import { MenuItem, MenuItemLabel, MenuPopup } from "./ui/Menu";
 import {
   Dialog,
   DialogDescription,
@@ -182,12 +176,6 @@ const actionContext = (status: VcsStatusResult | null): IActionContext => ({
 
 const formatCount = (count: number) =>
   count >= 10_000 ? `${Math.round(count / 1000)}k` : String(count);
-
-interface IMenuAnchor {
-  /** The row the menu opens under, as wide as it. */
-  Row: HTMLElement;
-  Trigger: HTMLElement;
-}
 
 function QuickActionIcon(props: { action: IGitQuickAction; status: VcsStatusResult | null }) {
   const kind = () => {
@@ -275,56 +263,6 @@ function EditorIcon(props: { editor: string }) {
     <Show when={editorIcon(props.editor, navigator.platform)} fallback={<Folder />}>
       {(icon) => <Dynamic component={icon()} class="brand-icon" />}
     </Show>
-  );
-}
-
-function SplitRow(props: {
-  label: string;
-  icon: JSX.Element;
-  disabled?: boolean;
-  tip?: string | undefined;
-  menuLabel: string;
-  menuDisabled?: boolean;
-  onRun: () => void;
-  onMenu: (anchor: IMenuAnchor) => void;
-}) {
-  let group!: HTMLDivElement;
-  return (
-    <div
-      class="group/split flex w-full items-center rounded-[8px] hover:bg-[color-mix(in_srgb,var(--foreground)_3.5%,transparent)]"
-      role="group"
-      ref={group}
-    >
-      <button
-        class={`${ROW_BASE} ${ACTION} w-full flex-1 rounded-[8px_0_0_8px] px-2.5 py-0`}
-        aria-disabled={props.disabled === true ? "true" : undefined}
-        data-tip={props.tip}
-        onClick={() => {
-          if (props.disabled !== true) props.onRun();
-        }}
-      >
-        {props.icon}
-        <span class={LABEL}>{props.label}</span>
-      </button>
-      <span
-        class="h-4 w-px flex-none bg-transparent group-hover/split:bg-[color-mix(in_srgb,var(--border)_65%,transparent)] group-has-[[data-popup-open]]/split:bg-[color-mix(in_srgb,var(--border)_65%,transparent)]"
-        aria-hidden="true"
-      />
-      <button
-        class={`${ROW_BASE} ${ACTION} w-8 justify-center rounded-[0_8px_8px_0] p-0`}
-        aria-label={props.menuLabel}
-        aria-haspopup="menu"
-        aria-expanded="false"
-        disabled={props.menuDisabled === true}
-        onClick={(event) => props.onMenu({ Row: group, Trigger: event.currentTarget })}
-        onKeyDown={(event) => {
-          const trigger = event.currentTarget;
-          openMenuFromKeys(event, () => props.onMenu({ Row: group, Trigger: trigger }));
-        }}
-      >
-        <ChevronDown />
-      </button>
-    </div>
   );
 }
 
@@ -481,78 +419,6 @@ function CommitDialog(props: {
     </Dialog>
   );
 }
-
-function AddScriptDialog(props: {
-  onClose: () => void;
-  onAdd: (name: string, command: string) => void;
-}) {
-  const [name, setName] = createSignal("");
-  const [command, setCommand] = createSignal("");
-  const ready = () => name().trim() !== "" && command().trim() !== "";
-  const formId = createUniqueId();
-  return (
-    <Dialog onClose={props.onClose}>
-      <DialogPopup>
-        <DialogHeader>
-          <DialogTitle>Add project script</DialogTitle>
-          <DialogDescription>
-            Scripts run in this thread's terminal, from its working folder.
-          </DialogDescription>
-        </DialogHeader>
-        <DialogPanel>
-          <form
-            id={formId}
-            class="space-y-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!ready()) return;
-              props.onAdd(name().trim(), command().trim());
-              props.onClose();
-            }}
-          >
-            <div class="space-y-1.5">
-              <Label for="script-name">Name</Label>
-              <Input
-                id="script-name"
-                value={name()}
-                onInput={(event) => setName(event.currentTarget.value)}
-              />
-            </div>
-            <div class="space-y-1.5">
-              <Label for="script-command">Command</Label>
-              <Textarea
-                id="script-command"
-                value={command()}
-                onInput={(event) => setCommand(event.currentTarget.value)}
-              />
-            </div>
-          </form>
-        </DialogPanel>
-        <DialogFooter variant="bare">
-          <Button variant="outline" onClick={props.onClose}>
-            Cancel
-          </Button>
-          <Button form={formId} type="submit" disabled={!ready()}>
-            Add script
-          </Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
-  );
-}
-
-const newScriptId = (name: string, scripts: readonly ProjectScript[]) => {
-  const base =
-    name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "") || "script";
-  let id = base;
-  for (let suffix = 2; scripts.some((script) => script.id === id); suffix += 1) {
-    id = `${base}-${suffix}`;
-  }
-  return id;
-};
 
 const RELATIONS: Record<ILineageRelation, { Icon: Component; Name: string; Untitled: string }> = {
   parent: { Icon: CornerLeftUp, Name: "parent thread", Untitled: "Parent thread" },
@@ -806,7 +672,6 @@ function LineageSection(props: { threadId: string; lineage: boolean; sideChats: 
 interface IDetailsProps {
   /** The thread's branch, which stands in for git status until status arrives. */
   branch: string | null;
-  scripts: readonly ProjectScript[];
   running: boolean;
   shown: boolean;
   /** The room the card has, or 0 before the chat has been measured. */
@@ -925,7 +790,7 @@ const Body = (props: IDetailsProps) => {
   const git = () => status.value()?.Status ?? null;
   const cwd = () => detailsState().Cwd;
   const [menu, setMenu] = createSignal<{
-    Kind: "editor" | "git" | "scripts";
+    Kind: "editor" | "git";
     Anchor: IMenuAnchor;
   } | null>(null);
   const branches = createBranchPicker({
@@ -934,7 +799,7 @@ const Body = (props: IDetailsProps) => {
   });
   const [committing, setCommitting] = createSignal(false);
   const [publishing, setPublishing] = createSignal(false);
-  const [addingScript, setAddingScript] = createSignal(false);
+  const scripts = createScriptsRow();
   const [choosing, setChoosing] = createSignal<{ X: number; Y: number } | null>(null);
   createEffect(
     () => props.shown,
@@ -942,6 +807,7 @@ const Body = (props: IDetailsProps) => {
       if (shown) return;
       setMenu(null);
       branches.close();
+      scripts.close();
       setChoosing(null);
     },
     { defer: true },
@@ -1031,7 +897,7 @@ const Body = (props: IDetailsProps) => {
   const editorUnavailable = () =>
     editorUnavailableReason(environmentOpenMode(), environmentState().Label);
   const closeMenu = () => setMenu(null);
-  const toggleMenu = (kind: "editor" | "git" | "scripts", anchor: IMenuAnchor) => {
+  const toggleMenu = (kind: "editor" | "git", anchor: IMenuAnchor) => {
     if (menu()?.Anchor.Trigger === anchor.Trigger) closeMenu();
     else setMenu({ Kind: kind, Anchor: anchor });
   };
@@ -1091,10 +957,6 @@ const Body = (props: IDetailsProps) => {
       },
       actionContext(git()),
     );
-  };
-  const runScript = (script: ProjectScript) => {
-    closeMenu();
-    void dispatch(runScriptAction, session, script);
   };
   const pendingCopy = () => {
     const pending = workDefaultBranchConfirm()?.request;
@@ -1165,26 +1027,7 @@ const Body = (props: IDetailsProps) => {
               />
             </Show>
             <Show when={showsScripts()}>
-              <Show
-                when={props.scripts[0]}
-                fallback={
-                  <button class={ROW} onClick={() => setAddingScript(true)}>
-                    <Plus />
-                    <span class={LABEL}>Add project script</span>
-                  </button>
-                }
-              >
-                {(first) => (
-                  <SplitRow
-                    label={first().name}
-                    icon={<Play />}
-                    tip={first().command}
-                    menuLabel="Project scripts"
-                    onRun={() => runScript(first())}
-                    onMenu={(anchor) => toggleMenu("scripts", anchor)}
-                  />
-                )}
-              </Show>
+              <scripts.Row />
               <Show when={sessionState().ScriptError}>
                 {(error) => <p class={ERROR}>{error()}</p>}
               </Show>
@@ -1377,21 +1220,6 @@ const Body = (props: IDetailsProps) => {
                   )}
                 </For>
               </Show>
-              <Show when={open.Kind === "scripts"}>
-                <For each={props.scripts}>
-                  {(script) => (
-                    <MenuItem data-tip={script.command} onClick={() => runScript(script)}>
-                      <Play />
-                      <MenuItemLabel>{script.name}</MenuItemLabel>
-                    </MenuItem>
-                  )}
-                </For>
-                <MenuSeparator />
-                <MenuItem onClick={() => setAddingScript(true)}>
-                  <Plus />
-                  <MenuItemLabel>Add project script</MenuItemLabel>
-                </MenuItem>
-              </Show>
               <Show when={open.Kind === "git"}>
                 <For each={menuItems()}>
                   {(item) => {
@@ -1472,25 +1300,7 @@ const Body = (props: IDetailsProps) => {
         )}
       </Presence>
 
-      <Presence when={addingScript()}>
-        {() => (
-          <AddScriptDialog
-            onClose={() => setAddingScript(false)}
-            onAdd={(name, command) =>
-              void dispatch(saveScripts, session, [
-                ...props.scripts,
-                {
-                  id: newScriptId(name, props.scripts),
-                  name,
-                  command,
-                  icon: "play",
-                  runOnWorktreeCreate: false,
-                },
-              ])
-            }
-          />
-        )}
-      </Presence>
+      <scripts.Popups />
 
       <Presence when={pendingCopy()}>
         {(copy) => (

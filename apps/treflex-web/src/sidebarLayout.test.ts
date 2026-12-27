@@ -29,6 +29,7 @@ const preferences: IPreferences = {
   DiffTreeWidth: null,
   DiffHidesTests: false,
   FoldedLimits: {},
+  LastScripts: {},
 };
 
 const row = (id: string, createdAt: string, extra: object = {}) => ({

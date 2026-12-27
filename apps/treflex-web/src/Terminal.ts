@@ -8,6 +8,7 @@ import {
   entity,
   generateGuid,
   getData,
+  inFlight,
   type ActionGenerator,
   type OpenGenerator,
   type ReceiverId,
@@ -29,6 +30,7 @@ import { checkout, type IThreadPart } from "./checkout";
 import { type IColorScheme, resolveScheme } from "./colorScheme";
 import { closeTerminalEffect } from "./Infrastructure/commandEffects";
 import { ServerError } from "./Infrastructure/serverError";
+import { runScriptEffect } from "./Infrastructure/sourceControlEffects";
 import {
   DEFAULT_TERMINAL_HEIGHT,
   type IObservedTerminals,
@@ -38,6 +40,7 @@ import {
   rememberTerminalEffect,
 } from "./Infrastructure/terminalMemory";
 import type { ITerminalStatus } from "./Infrastructure/terminalSession";
+import { reusableShell } from "./projectScripts";
 import {
   activateTerminal,
   EMPTY_TERMINAL_LAYOUT,
@@ -441,10 +444,81 @@ export const Session = action(function* Session(
 
 named("Terminal", { Session });
 
-/** The shell a project script runs in: the active one, or the first a new drawer opens. */
-export function* scriptTerminalId(draft: ITerminal): ActionGenerator<string> {
-  return draft.Layout.ActiveTerminalId || (yield* freshTerminalId(draft));
+/** The shell a script can share, or null while the server hasn't said which are busy. */
+function* idleShell(draft: ITerminal): SelectorGenerator<string | null> {
+  const server = (yield* getData(draft, "Replica"))?.Terminals ?? null;
+  if (server === null) return null;
+  const busy = server.List.filter(
+    (held) => held.threadId === draft.ThreadId && held.hasRunningSubprocess,
+  ).map((held) => held.terminalId);
+  for (const shell of Object.values(draft.Shells)) {
+    if (yield* inFlight(endShell, shell)) busy.push(shell.TerminalId);
+  }
+  return reusableShell(draft.Layout.TerminalIds, draft.Layout.ActiveTerminalId, busy);
 }
+
+/**
+ * Runs a script in an idle shell, or in a new tab, then shows it with the keyboard there. Answers
+ * why it couldn't, or null.
+ */
+export const runInTerminal = action(function* runInTerminal(
+  draft: ITerminal,
+  command: string,
+  stopOnSettle: boolean,
+): OpenGenerator<string | null> {
+  const launch = yield* select(terminalLaunch, draft);
+  if (launch === null) return "This thread's project isn't loaded yet.";
+  yield* recall(draft);
+  const added = yield* reconcile(draft);
+  if (draft.Open) {
+    const scheme = yield* select(terminalScheme, draft);
+    for (const shell of added) yield* attachShell(shell, scheme);
+  }
+  const reused = stopOnSettle ? null : yield* select(idleShell, draft);
+  const previousId = draft.Layout.ActiveTerminalId;
+  const terminalId = reused ?? (yield* freshTerminalId(draft));
+  if (reused === null) {
+    // Held before the server lists it, which would adopt it as another client's.
+    draft.Layout = placeTerminal(draft.Layout, terminalId, "new");
+    yield* addShell(draft, terminalId, launch);
+  }
+  const [failure] = yield* attempt(
+    open(
+      runScriptEffect({
+        EnvironmentId: draft.EnvironmentId,
+        ThreadId: draft.ThreadId,
+        TerminalId: terminalId,
+        Cwd: launch.Cwd,
+        WorktreePath: launch.WorktreePath,
+        ProjectRoot: launch.ProjectRoot,
+        Command: command,
+        NewShell: reused === null,
+        StopOnSettle: stopOnSettle,
+      }),
+    ),
+    ServerError,
+  );
+  if (failure) {
+    if (reused === null) {
+      draft.Layout = activateTerminal(removeTerminal(draft.Layout, terminalId), previousId);
+      delete draft.Shells[terminalId];
+    }
+    return failure.message;
+  }
+  const shell = draft.Shells[terminalId];
+  if (shell === undefined) return null;
+  shell.Launch = launch;
+  delete shell.Error;
+  draft.Layout = activateTerminal(draft.Layout, terminalId);
+  if (!(yield* select(isThreadSelected, draft))) {
+    draft.Open = true;
+    yield* remember(draft);
+    return null;
+  }
+  yield* openTerminal(draft);
+  yield* resource(shell, "Terminal/Session").focus();
+  return null;
+});
 
 /** Named after what it runs, as the server reports it. */
 export function* shellLabel(draft: ITerminalShell): SelectorGenerator<string> {
