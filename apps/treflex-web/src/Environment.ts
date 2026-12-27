@@ -967,12 +967,11 @@ const PROJECT_FAILURES: Partial<Record<IProjectCommand["Kind"], string>> = {
   delete: "Failed to remove project",
 };
 
-/** Sends a project command; a refusal shows as a toast. */
 export const projectCommand = action(function* projectCommand(
   draft: IEnvironment,
   projectId: string,
   command: IProjectCommand,
-): OpenGenerator {
+): OpenGenerator<boolean> {
   try {
     yield* sendProjectCommand(draft.EnvironmentId, projectId, command);
   } catch (error) {
@@ -981,13 +980,14 @@ export const projectCommand = action(function* projectCommand(
       Title: PROJECT_FAILURES[command.Kind] ?? "That didn't work",
       Description: serverError(error).message,
     });
-    return;
+    return false;
   }
-  if (command.Kind !== "delete") return;
+  if (command.Kind !== "delete") return true;
   const drafts = Object.values(draft.Local.ThreadSessions)
     .filter((session) => session.NewThreadProjectId === projectId)
     .map((session) => session.ThreadId);
   for (const threadId of drafts) yield* forgetSession(draft, threadId);
+  return true;
 });
 
 // Follows removeMembers in apps/web/src/components/settings/ProjectSettingsPanel.tsx.
