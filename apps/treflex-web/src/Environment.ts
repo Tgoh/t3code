@@ -201,6 +201,7 @@ import {
   effectiveModel,
   effectiveRuntimeMode,
   followChanges,
+  followWhitespace,
   followCheckout,
   followFileKind,
   followTerminalTab,
@@ -323,6 +324,7 @@ export function* newEnvironment(
       SettledFailed: false,
     },
     SystemDark: false,
+    IgnoreWhitespace: null,
     ViewportDebug: false,
     Editor: yield* storedEditorEffect(),
     Dictation: dictation,
@@ -1625,6 +1627,11 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   },
   *"Diff/DefaultScope"(draft, { Scope }) {
     yield* setPreferences(draft, { DiffScope: Scope });
+  },
+  *"Diff/IgnoreWhitespace"(draft, { Ignore }) {
+    draft.Local.IgnoreWhitespace = Ignore;
+    const session = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
+    if (session !== undefined) yield* handOff(followWhitespace(session));
   },
   *"Script/Run"(draft, { ProjectId, ScriptId }) {
     const held = draft.Local.Preferences.LastScripts;

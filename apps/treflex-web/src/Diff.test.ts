@@ -26,6 +26,7 @@ import {
   filePatchesEffect,
   type IBranchDiff,
   type IDiffFile,
+  type IReachedRepositories,
   type IReadPatch,
 } from "./Infrastructure/sourceControlEffects";
 import type { IWireShellItem, IWireThreadItem, IWireTurnItem } from "./Infrastructure/wire";
@@ -43,11 +44,17 @@ import { runPanelShortcut } from "./shortcuts";
 import {
   chooseDiffScope,
   closeDetailsPopover,
+  compareDiffWith,
   detailsOpen,
+  diffGitRepositories,
   diffLoading,
+  diffRepositoriesError,
   fitDetails,
+  followWorkspace,
   openDiff,
+  openDiffCommit,
   refreshDiff,
+  selectDiffGitRepository,
   selectDiffRepository,
   setDiffFilesCollapsed,
   toggleDetails,
@@ -161,13 +168,14 @@ function heldReads() {
 /** An open thread of a project whose folder is a repository. */
 async function openThread(
   commands: NonNullable<NonNullable<Parameters<typeof connect>[0]>["commands"]>,
+  project: object = {},
 ) {
   const server = await connect({ commands });
   await server.sendShell({
     kind: "snapshot",
     snapshot: {
       snapshotSequence: 1,
-      projects: [{ id: "project-1", title: "One", workspaceRoot: "/repo" }],
+      projects: [{ id: "project-1", title: "One", workspaceRoot: "/repo", ...project }],
       threads: [],
     },
   } as unknown as IWireShellItem);
@@ -339,6 +347,135 @@ describe("a Git scope's file list", () => {
     expect(read).toEqual([["branch.ts"], ["tree.ts"]]);
   });
 
+  it("doesn't read a comparison again within five seconds, unless Git or the files moved since", async () => {
+    const asks: string[] = [];
+    const server = await openThread({
+      branchChanges: (ask: { IgnoreWhitespace: boolean }) => ({
+        Insertions: 1,
+        Deletions: 0,
+        BaseRef: "main",
+        Compared: { IgnoreWhitespace: ask.IgnoreWhitespace, Diff: listing([changed("a")]) },
+      }),
+      branchDiff: (ask: IBranchAsk) => {
+        asks.push(ask.Source);
+        return listing([changed("a")]);
+      },
+      filePatches: (ask: IPatchesAsk) => ask.Files.map(patchOf),
+    });
+    const status = (revision: string) => ({
+      WorkingTree: `tree ${revision}`,
+      BranchChanges: revision,
+      IsRepo: true,
+      RefName: "feature",
+    });
+    const moveGit = (revision: string) =>
+      fireResource(
+        server.runtime,
+        diffOf(server.session().Panels.Right)!,
+        "Diff/Status",
+        status(revision),
+      );
+    const choose = async (scope: "branch" | "unstaged") => {
+      await server.runtime.dispatch(chooseDiffScope, server.sessionId(), scope);
+      await settled();
+      return asks.splice(0);
+    };
+    server.device.Now = 100_000;
+    await fireResource(server.runtime, server.session().Details!, "Details/Status", status("1"));
+    await server.runtime.dispatch(fitDetails, server.session(), true);
+    await settled();
+    server.device.Now += 4_000;
+    await server.runtime.dispatch(openDiff, server.sessionId(), "branch", null);
+    await settled();
+    expect(asks).toEqual([]);
+
+    await moveGit("1");
+    await settled();
+    expect(asks).toEqual([]);
+    await moveGit("2");
+    await settled();
+    expect(asks.splice(0)).toEqual(["branch-range"]);
+
+    expect(await choose("unstaged")).toEqual(["working-tree"]);
+    server.device.Now += 4_000;
+    expect(await choose("branch")).toEqual([]);
+    await moveGit("3");
+    await settled();
+    expect(asks.splice(0)).toEqual(["branch-range"]);
+
+    await choose("unstaged");
+    server.device.Now += 5_000;
+    expect(await choose("branch")).toEqual(["branch-range"]);
+
+    await choose("unstaged");
+    await server.runtime.dispatch(followWorkspace, server.sessionId());
+    await settled();
+    asks.length = 0;
+    expect(await choose("branch")).toEqual(["branch-range"]);
+  });
+
+  it("lets go of what isn't on screen: kept comparisons with the thread, and large patches", async () => {
+    let size = 10;
+    const server = await openThread({
+      branchDiff: (ask: IBranchAsk) => listing([changed(ask.BaseRef ?? ask.Source)]),
+      filePatches: (ask: IPatchesAsk) =>
+        ask.Files.map((file) => ({ ...patchOf(file), Diff: "x".repeat(size) })),
+    });
+    const id = server.sessionId();
+    const session = () => server.environment().Local.ThreadSessions[THREAD_ID]!;
+    const patches = () => Object.keys(diffOf(session().Panels.Right)!.Patches);
+    await server.runtime.dispatch(openDiff, id, "branch", null);
+    await settled();
+    for (const ref of ["a", "b", "c", "d", "e"]) {
+      await server.runtime.dispatch(compareDiffWith, id, ref);
+      await settled();
+    }
+    expect(Object.values(session().KeptDiffs!).map((kept) => kept.Diff.Files?.[0]?.Path)).toEqual([
+      "a",
+      "b",
+      "c",
+      "d",
+    ]);
+    await server.runtime.dispatch(selectThread, server.envId(), "other");
+    await settled();
+    expect(session().KeptDiffs).toBeUndefined();
+    expect(patches()).toEqual(["e"]);
+
+    await server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
+    size = 4_000_001;
+    await server.runtime.dispatch(refreshDiff, id);
+    await settled();
+    await server.runtime.dispatch(selectThread, server.envId(), "other");
+    await settled();
+    expect(patches()).toEqual([]);
+    await server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
+    await settled();
+    expect(patches()).toEqual(["e"]);
+  });
+
+  it("hides whitespace by one choice for every thread, which a held diff takes up when shown", async () => {
+    const asks: boolean[] = [];
+    const server = await openThread({
+      branchDiff: (ask: IBranchAsk) => {
+        asks.push(ask.IgnoreWhitespace);
+        return listing([changed("a")]);
+      },
+      filePatches: (ask: IPatchesAsk) => ask.Files.map(patchOf),
+    });
+    const held = () =>
+      diffOf(server.environment().Local.ThreadSessions[THREAD_ID]!.Panels.Right)?.IgnoreWhitespace;
+    await server.runtime.dispatch(openDiff, server.sessionId(), "branch", null);
+    await settled();
+    await server.runtime.dispatch(selectThread, server.envId(), "other");
+    await server.runtime.dispatch(toggleDiffWhitespace, server.sessionId("other"));
+    await settled();
+    expect(held()).toBe(true);
+    await server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
+    await settled();
+    expect(held()).toBe(false);
+    expect(asks).toEqual([true, false]);
+  });
+
   it("opens on the comparison the change counts were read from", async () => {
     const server = await openThread({
       branchDiff: () => new Promise(() => undefined),
@@ -374,6 +511,29 @@ describe("a Git scope's file list", () => {
     expect(diffOf(server.session().Panels.Right)?.Patches["a"]?.Diff).toBe("read 2");
   });
 
+  it("keeps a file's lines when its scope is left while they're read again", async () => {
+    const { reads, patches } = heldReads();
+    const server = await openThread({
+      branchDiff: (ask: IBranchAsk) =>
+        listing(ask.Source === "branch-range" ? [changed("a")] : [], { Diff: "" }),
+      filePatches: patches,
+    });
+    const shown = () => diffOf(server.session().Panels.Right)?.Patches["a"];
+    await server.runtime.dispatch(openDiff, server.sessionId(), "branch", null);
+    await settled();
+    reads[0]!.Answer([patchOf(changed("a"))]);
+    await settled();
+    await server.runtime.dispatch(refreshDiff, server.sessionId());
+    await settled();
+    expect(reads).toHaveLength(2);
+    await server.runtime.dispatch(chooseDiffScope, server.sessionId(), "unstaged");
+    await settled();
+    await server.runtime.dispatch(chooseDiffScope, server.sessionId(), "branch");
+    await settled();
+    expect(shown()).toMatchObject({ Diff: "patch a 1", State: "read" });
+    expect(reads).toHaveLength(2);
+  });
+
   it("rereads when the window comes back, at most every ten seconds", async () => {
     const { asked, clock, comeBack, follow } = panel("branch");
     await follow();
@@ -386,6 +546,144 @@ describe("a Git scope's file list", () => {
     await comeBack();
     await settled();
     expect(asked).toHaveLength(2);
+  });
+});
+
+describe("what a Git scope compares", () => {
+  const shownIn = (server: Awaited<ReturnType<typeof openThread>>) =>
+    diffOf(server.session().Panels.Right);
+
+  it("shows a commit by its sha, and leaves it alone when Git moves", async () => {
+    const asks: IBranchAsk[] = [];
+    const reads: IPatchesAsk[] = [];
+    const server = await openThread({
+      branchDiff: (ask: IBranchAsk) => {
+        asks.push(ask);
+        return listing([changed("a")], { BaseRef: "parent", CommitSubject: "Fixed it" });
+      },
+      filePatches: (ask: IPatchesAsk) => {
+        reads.push(ask);
+        return ask.Files.map(patchOf);
+      },
+    });
+    await server.runtime.dispatch(openDiffCommit, server.sessionId(), "abc1234", "Listed");
+    await settled();
+    expect(shownIn(server)).toMatchObject({
+      Scope: "commit",
+      Commit: { Sha: "abc1234", Subject: "Fixed it" },
+    });
+    expect(asks).toHaveLength(1);
+    expect(asks[0]).toMatchObject({ Source: "commit", CommitSha: "abc1234" });
+    // The base a commit answers with is its parent, not a branch to compare with.
+    expect(reads[0]).toMatchObject({ Source: "commit", CommitSha: "abc1234", BaseRef: null });
+    for (const tree of ["tree-1", "tree-2"])
+      await fireResource(server.runtime, shownIn(server)!, "Diff/Status", {
+        WorkingTree: tree,
+        BranchChanges: tree,
+        IsRepo: true,
+        RefName: "feature",
+      });
+    await settled();
+    expect(asks).toHaveLength(1);
+  });
+
+  it("keeps the branch picked to compare with across scopes, until it's put back", async () => {
+    const asks: IBranchAsk[] = [];
+    const server = await openThread({
+      branchDiff: (ask: IBranchAsk) => {
+        asks.push(ask);
+        return listing([changed(ask.BaseRef ?? "automatic")], { BaseRef: ask.BaseRef ?? "main" });
+      },
+      filePatches: (ask: IPatchesAsk) => ask.Files.map(patchOf),
+    });
+    const paths = () => shownIn(server)?.Files?.map((file) => file.Path);
+    await server.runtime.dispatch(openDiff, server.sessionId(), "branch", null);
+    await settled();
+    await server.runtime.dispatch(compareDiffWith, server.sessionId(), "release");
+    await settled();
+    expect(paths()).toEqual(["release"]);
+    await server.runtime.dispatch(chooseDiffScope, server.sessionId(), "unstaged");
+    await settled();
+    expect(asks.at(-1)?.BaseRef).toBeUndefined();
+    await server.runtime.dispatch(chooseDiffScope, server.sessionId(), "branch");
+    expect(paths()).toEqual(["release"]);
+    await settled();
+    expect(asks.at(-1)?.BaseRef).toBe("release");
+    await server.runtime.dispatch(compareDiffWith, server.sessionId(), null);
+    expect(paths()).toEqual(["automatic"]);
+  });
+
+  it("lists the project's tracked repositories, and drops a commit when another is picked", async () => {
+    const asks: string[] = [];
+    let answer: (found: IReachedRepositories) => void = () => undefined;
+    const server = await openThread(
+      {
+        branchDiff: (ask: IBranchAsk) => {
+          asks.push(`${ask.Source} ${ask.Cwd}`);
+          return listing([changed("a")]);
+        },
+        filePatches: (ask: IPatchesAsk) => ask.Files.map(patchOf),
+        reachedRepositories: () =>
+          new Promise<IReachedRepositories>((resolve) => {
+            answer = resolve;
+          }),
+      },
+      { trackedFolders: ["/repo/api"] },
+    );
+    await server.runtime.dispatch(openDiff, server.sessionId(), "branch", null);
+    await settled();
+    // The folder itself isn't a repository, which only the answer tells.
+    expect(asks).toEqual([]);
+    const api = { RepositoryPath: "/repo/api", Name: "api", Cwd: "/repo/api" };
+    const web = { RepositoryPath: "/repo/web", Name: "web", Cwd: "/repo/web" };
+    answer({ Repositories: [api, web], FolderIsRepository: false });
+    await settled();
+    expect(asks).toEqual(["branch-range /repo/api"]);
+    expect(server.runtime.select(diffGitRepositories, server.session())).toEqual({
+      Repositories: [api, web],
+      FolderIsRepository: false,
+    });
+    await server.runtime.dispatch(openDiffCommit, server.sessionId(), "abc1234", "Listed");
+    await settled();
+    await server.runtime.dispatch(selectDiffGitRepository, server.sessionId(), "/repo/web");
+    await settled();
+    expect(shownIn(server)).toMatchObject({ Scope: "branch", GitRepository: "/repo/web" });
+    expect(shownIn(server)?.Commit).toBeUndefined();
+    expect(asks.slice(1)).toEqual(["commit /repo/api", "branch-range /repo/web"]);
+  });
+
+  it("reads the thread's folder when the repositories can't be listed, and lists them on a refresh", async () => {
+    const asks: string[] = [];
+    let refused = true;
+    const server = await openThread(
+      {
+        branchDiff: (ask: IBranchAsk) => {
+          asks.push(ask.Cwd);
+          return listing([changed("a")]);
+        },
+        filePatches: (ask: IPatchesAsk) => ask.Files.map(patchOf),
+        reachedRepositories: () => {
+          if (refused) throw serverFailure("refused");
+          const web = { RepositoryPath: "/repo/web", Name: "web", Cwd: "/repo/web" };
+          return { Repositories: [web], FolderIsRepository: true };
+        },
+      },
+      { trackedFolders: ["/repo/web"] },
+    );
+    const error = () => server.runtime.select(diffRepositoriesError, server.session());
+    await server.runtime.dispatch(openDiff, server.sessionId(), "branch", null);
+    await settled();
+    expect(asks).toEqual(["/repo"]);
+    expect(error()).toBe("refused");
+    refused = false;
+    await server.runtime.dispatch(refreshDiff, server.sessionId());
+    await settled();
+    expect(error()).toBeNull();
+    expect(
+      server.runtime
+        .select(diffGitRepositories, server.session())
+        .Repositories.map((held) => held.Name),
+    ).toEqual(["web"]);
   });
 });
 
@@ -1010,7 +1308,9 @@ describe("diffs", () => {
 
   it("runs the panel shortcuts on the shown thread's session, toggling details by fit", async () => {
     let refreshes = 0;
-    const server = await connect({ commands: { refreshVcsStatus: () => void refreshes++ } });
+    const server = await connect({
+      commands: { refreshVcsStatus: () => void refreshes++, branchDiff: () => NO_CHANGES },
+    });
     await server.sendShell({
       kind: "snapshot",
       snapshot: {
@@ -1035,7 +1335,8 @@ describe("diffs", () => {
 
     expect(await run("rightPanel.toggle")).toBe(true);
     expect(panels().Right.Open).toBe(true);
-    expect(await run("diff.toggle")).toBe(false);
+    expect(await run("diff.toggle")).toBe(true);
+    expect(diffOf(panels().Right)).toMatchObject({ Scope: "branch" });
 
     expect(refreshes).toBe(1);
     expect(await run("threadPanel.toggle")).toBe(true);

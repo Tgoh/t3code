@@ -8,7 +8,15 @@ import type { ITerminalLaunch } from "./terminalMemory";
 export type IRememberedSurface =
   | ({ Kind: "diff" } & Pick<
       IDiffPanel,
-      "ThreadId" | "Scope" | "TurnCount" | "Latest" | "File" | "Repository" | "GitRepository"
+      | "ThreadId"
+      | "Scope"
+      | "TurnCount"
+      | "Latest"
+      | "File"
+      | "Repository"
+      | "GitRepository"
+      | "Commit"
+      | "ComparesWith"
     >)
   | ({ Kind: "file"; Trail?: string; Preview?: boolean } & Pick<
       IFilePanel,
