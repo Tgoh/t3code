@@ -29,6 +29,7 @@ import {
   isDefaultVisibility,
   RESET_DETAILS_ITEMS,
 } from "./detailsItems";
+import { DevicesSettings } from "./DevicesSettings";
 import { DiagnosticsSettings } from "./DiagnosticsSettings";
 import { ThreadDetailsItemsMenu } from "./ThreadDetailsItemsMenu";
 import Environment from "./Environment";
@@ -248,6 +249,9 @@ export function SettingsView(props: { page: string }) {
               </Match>
               <Match when={environmentState().Local.AccessPage} keyed>
                 {(access) => <AccessSettings state={access} />}
+              </Match>
+              <Match when={environmentState().Local.DevicesPage} keyed>
+                {(devices) => <DevicesSettings state={devices} />}
               </Match>
               <Match when={environmentState().Local.SourceControlPage} keyed>
                 {(sourceControl) => <SourceControlSettings state={sourceControl} />}

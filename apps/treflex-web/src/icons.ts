@@ -56,6 +56,7 @@ import cornerLeftUpNode from "lucide/dist/esm/lucide/src/icons/corner-left-up.js
 import cornerUpRightNode from "lucide/dist/esm/lucide/src/icons/corner-up-right.js";
 import downloadNode from "lucide/dist/esm/lucide/src/icons/download.js";
 import ellipsisNode from "lucide/dist/esm/lucide/src/icons/ellipsis.js";
+import ellipsisVerticalNode from "lucide/dist/esm/lucide/src/icons/ellipsis-vertical.js";
 import externalLinkNode from "lucide/dist/esm/lucide/src/icons/external-link.js";
 import squareArrowOutUpRightNode from "lucide/dist/esm/lucide/src/icons/square-arrow-out-up-right.js";
 import eyeNode from "lucide/dist/esm/lucide/src/icons/eye.js";
@@ -222,6 +223,7 @@ export const CornerLeftUp = icon("corner-left-up", cornerLeftUpNode);
 export const CornerUpRight = icon("corner-up-right", cornerUpRightNode);
 export const Download = icon("download", downloadNode);
 export const Ellipsis = icon("ellipsis", ellipsisNode);
+export const EllipsisVertical = icon("ellipsis-vertical", ellipsisVerticalNode);
 export const ExternalLink = icon("external-link", externalLinkNode);
 export const SquareArrowOutUpRight = icon("square-arrow-out-up-right", squareArrowOutUpRightNode);
 export const Eye = icon("eye", eyeNode);

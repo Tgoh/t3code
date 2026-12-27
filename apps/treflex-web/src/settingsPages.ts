@@ -41,7 +41,7 @@ export const SETTINGS_NAV = [
       { Id: "providers", Label: "Providers", Icon: "Bot", Built: true },
       { Id: "threads", Label: "Threads", Icon: "MessagesSquare", Built: true },
       { Id: "browser", Label: "Browser", Icon: "Globe", Built: true },
-      { Id: "devices", Label: "Devices", Icon: "Smartphone", Built: false },
+      { Id: "devices", Label: "Devices", Icon: "Smartphone", Built: true },
       { Id: "scheduled-tasks", Label: "Scheduled tasks", Icon: "CalendarClock", Built: true },
     ],
   },
@@ -1012,7 +1012,6 @@ const LABS: ISettingsSection[] = [
         Description:
           "Let the Device panel lease simulators and emulators from your own [Simlock](https://incubator.callstack.com/simlock/) pool, added in [Devices](devices). An alpha that may change or break. T3 Code never installs Simlock.",
         Control: switchControl,
-        Applied: false,
       }),
       serverRow("fastWorktreeCheckout", {
         Id: "fastWorktreeCheckout",
@@ -1527,6 +1526,10 @@ export const MCP_URL_ID = "mcpUrl";
 export const PREVIEW_TUNNEL_ID = "enablePreviewTunnel";
 export const AUTHORIZED_CLIENTS_ID = "authorizedClients";
 export const SECRET_PROVIDERS_ID = "secretProviders";
+export const USE_DEVICES_ID = "enableDeviceSupport";
+export const AGENT_DEVICES_ID = "enableAgentDeviceAccess";
+export const DEVICE_SOURCES_ID = "deviceSources";
+export const LOCAL_SIMULATORS_ID = "localSimulators";
 export const VERSION_CONTROL_ID = "sourceControl";
 export const ISSUE_TRACKERS_ID = "issueTrackers";
 export const BACKGROUND_ACTIVITY_ID = "backgroundActivity";
@@ -1628,6 +1631,31 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
     Title: "Secret providers",
     Page: "secrets",
     Description: "1password vault credentials api key add new op cli account",
+  },
+  {
+    Id: USE_DEVICES_ID,
+    Title: "Use devices",
+    Page: "devices",
+    Description: "device hub simulator emulator ios android install start version",
+  },
+  {
+    Id: AGENT_DEVICES_ID,
+    Title: "Agents can use devices",
+    Page: "devices",
+    Description: "allow simulator emulator ios android drive tools sessions",
+  },
+  {
+    Id: DEVICE_SOURCES_ID,
+    Title: "Device sources",
+    Page: "devices",
+    Description:
+      "device hosts ssh remote mac mini identity key connection eas expo cloud simlock pool gateway local simulators",
+  },
+  {
+    Id: LOCAL_SIMULATORS_ID,
+    Title: "Local simulators",
+    Page: "devices",
+    Description: "simulator support xcode android studio sdk avd runtime",
   },
   {
     Id: VERSION_CONTROL_ID,
