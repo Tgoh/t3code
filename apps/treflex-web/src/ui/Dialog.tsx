@@ -434,7 +434,7 @@ export function DialogDescription(props: Omit<JSX.HTMLAttributes<HTMLParagraphEl
 export function DialogPanel(props: JSX.HTMLAttributes<HTMLDivElement> & { scrollFade?: boolean }) {
   const rest = omit(props, "class", "scrollFade");
   return (
-    <ScrollArea scrollFade={props.scrollFade ?? true}>
+    <ScrollArea overlayScrollbars scrollFade={props.scrollFade ?? true}>
       <div
         {...rest}
         class={`${DIALOG_PANEL_CLASS} ${props.class ?? ""}`}

@@ -151,7 +151,7 @@ export function CommandList(
 ) {
   const rest = omit(props, "ref", "class");
   return (
-    <ScrollArea class="flex flex-col" scrollbarGutter scrollFade>
+    <ScrollArea class="flex flex-col" overlayScrollbars scrollbarGutter scrollFade>
       <div
         {...rest}
         ref={(element) => props.ref?.(element)}

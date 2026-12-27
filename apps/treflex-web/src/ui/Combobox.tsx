@@ -426,7 +426,7 @@ export function ComboboxList(props: { children: JSX.Element }) {
   const root = useRoot();
   const setList = root.navigation.list();
   return (
-    <ScrollArea scrollbarGutter scrollFade>
+    <ScrollArea overlayScrollbars scrollbarGutter scrollFade>
       <div
         ref={setList}
         id={root.listId}
