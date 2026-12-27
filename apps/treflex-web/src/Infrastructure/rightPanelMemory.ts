@@ -2,6 +2,8 @@ import { defineEffect, type Effect, implementation } from "treflex";
 
 import type { IDiffPanel } from "../Diff";
 import type { IFilePanel } from "../FilePanel";
+import type { ITerminalLayout } from "../terminalLayout";
+import type { ITerminalLaunch } from "./terminalMemory";
 
 export type IRememberedSurface =
   | ({ Kind: "diff" } & Pick<
@@ -21,7 +23,16 @@ export type IRememberedSurface =
       "Source" | "RevealLine"
     >)
   | { Kind: "files"; Cwd: string; Trail: string | null }
+  | {
+      Kind: "terminal";
+      Id: string;
+      Layout: ITerminalLayout;
+      Launches: Record<string, ITerminalLaunch>;
+    }
   | { Kind: "thread"; ThreadId: string };
+
+/** A tab that can come back once closed. A terminal's can't, since closing it ends its shells. */
+export type IReopenableSurface = Exclude<IRememberedSurface, { Kind: "terminal" }>;
 
 /** A thread's right panel as this device left it, without what its tabs had loaded. */
 export interface IRememberedPanel {

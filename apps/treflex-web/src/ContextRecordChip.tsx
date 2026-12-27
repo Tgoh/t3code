@@ -501,6 +501,7 @@ function AttachmentChip(props: { file: IWireAttachment; copy?: string | undefine
 // apps/web/src/components/chat/UserMessageContextChips.tsx for a sent message.
 /** A context reference in a message: a chip that shows what it stands for. */
 export function ContextRecordChip(props: {
+  /** The name in the message's text. A comment shows its record's, which follows its lines. */
   label: string;
   kind: string;
   record: IContextRecord | undefined;
@@ -575,7 +576,7 @@ export function ContextRecordChip(props: {
           <ChipPopover
             color="var(--comment-link)"
             icon={isFileQuoteReviewComment(record()) ? <Quote /> : <MessageCircle />}
-            label={props.label}
+            label={record().label}
             kind={kindOf(record())}
             copy={props.copy}
             initialFocus={cardFocus}

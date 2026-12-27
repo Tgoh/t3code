@@ -48,7 +48,7 @@ export function referencedRecords(
 export const draftableRecords = (context: IWireMessageContext | undefined): IContextRecord[] =>
   plain((context?.records ?? []).filter((record) => !("attachmentId" in record)));
 
-/** Adds the records `held` lacks. A record never changes, so one with the same id is the same. */
+/** Adds the records `held` lacks. One it has stays, since an edit to a file moves its comments. */
 export function keepRecords(held: IContextRecord[], records: ReadonlyArray<IContextRecord>): void {
   for (const record of records)
     if (!held.some((known) => known.contextId === record.contextId)) held.push(plain(record));

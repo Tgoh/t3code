@@ -13,7 +13,13 @@ import {
 } from "solid-js";
 
 import { type IPlaybackSource, shownImage } from "./filePreview";
-import { SourceView, SurfaceFailure, SurfaceLoading, useSignedMedia } from "./fileSurface";
+import {
+  type IQuoteLines,
+  SourceView,
+  SurfaceFailure,
+  SurfaceLoading,
+  useSignedMedia,
+} from "./fileSurface";
 import { estimatedLines, type IDelimiter, readFullText } from "./largeText";
 import {
   type ICopySource,
@@ -56,6 +62,7 @@ export default function LargeFile(
     markdown: { Cwd: string | undefined; BaseDir: string | undefined } | null;
     wrap: boolean;
     copy: ICopySource;
+    onQuote?: IQuoteLines | undefined;
   },
 ) {
   const resource = untrack(() => props.resource);
@@ -187,6 +194,7 @@ export default function LargeFile(
           onRevealed={props.onRevealed}
           positionKey={props.positionKey}
           large={{ Complete: done(), Highlight: highlight }}
+          onQuote={props.onQuote}
         />
       </Match>
     </Switch>

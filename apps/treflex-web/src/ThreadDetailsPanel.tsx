@@ -832,7 +832,7 @@ const Body = (props: IDetailsProps) => {
   // With the machine row hidden, this one still says where the thread runs.
   const showsWorkspace = () =>
     full() && visible().workspace && (offersWorkspaces() || !visible().environment);
-  const showsScripts = () => visible().scripts && !isDraft();
+  const showsScripts = () => visible().scripts;
   const showsChanges = () => visible().changes && !quiet();
   // Follows quietEmptyDraft in apps/web/src/components/GitActionsControl.tsx.
   const quiet = () =>

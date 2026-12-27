@@ -4,6 +4,7 @@ import { isHostPath } from "@t3tools/shared/path";
 import type { IDiffPanel } from "./Diff";
 import { type IFilePanel, type IFileSource, isFolder } from "./FilePanel";
 import type { IFileTree } from "./FileTree";
+import type { ITerminal } from "./Terminal";
 
 // Follows ThreadRightPanelState and RightPanelSurface in apps/web/src/rightPanelStore.ts.
 export type ISurface =
@@ -16,6 +17,8 @@ export type ISurface =
       /** The deeper path its breadcrumbs keep after going up, or null. */
       Trail: string | null;
     }
+  /** `Id` is its first shell's id, kept once that shell is closed. */
+  | { Kind: "terminal"; Id: string; Panel: ITerminal }
   | { Kind: "thread"; ThreadId: string };
 
 export interface IRightPanel {
@@ -59,6 +62,8 @@ export function surfaceId(surface: ISurface): string {
       return fileSurfaceId(surface.Panel.Source);
     case "files":
       return FILES_SURFACE;
+    case "terminal":
+      return `terminal:${surface.Id}`;
     case "thread":
       return threadSurfaceId(surface.ThreadId);
   }
@@ -74,6 +79,17 @@ export const shownSurface = (panel: IRightPanel): ISurface | null =>
 export function diffOf(panel: IRightPanel): IDiffPanel | null {
   const held = surfaceOf(panel, DIFF_SURFACE);
   return held?.Kind === "diff" ? held.Panel : null;
+}
+
+export type ITerminalSurface = Extract<ISurface, { Kind: "terminal" }>;
+
+export const terminalTabsOf = (panel: IRightPanel): ITerminalSurface[] =>
+  panel.Surfaces.filter((surface) => surface.Kind === "terminal");
+
+/** The terminal tab on screen. */
+export function terminalOf(panel: IRightPanel): ITerminal | null {
+  const shown = shownSurface(panel);
+  return shown?.Kind === "terminal" ? shown.Panel : null;
 }
 
 /** The file on screen. */

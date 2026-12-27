@@ -31,6 +31,7 @@ import {
   Minimize2,
   PanelRight,
   Plus,
+  SquareTerminal,
 } from "./icons";
 import { shortcutLabel, withShortcut } from "./keybindings";
 import { FileIcon } from "./Markdown";
@@ -42,6 +43,7 @@ import { SidebarToggle } from "./Sidebar";
 import { SURFACE_ICONS } from "./SurfaceLauncher";
 import { type ISurfaceAction, type ISurfaceKind, shortcutAction } from "./surfaces";
 import { createTabDrag } from "./tabDrag";
+import { terminalTabLabels } from "./Terminal";
 import ThreadSession, {
   closeSurfaces,
   hideRightPanel,
@@ -84,6 +86,7 @@ const preventMiddleButton = (event: MouseEvent) => {
 
 function useTabInfo() {
   const environmentState = useEntity(useProvider(Environment));
+  const terminals = useSelect(terminalTabLabels, useProvider(ThreadSession));
   const shellState = () => environmentState().Replica.Shell;
   const requests = useSelect(subagentRequests, shellState);
   const threadOf = (threadId: string) =>
@@ -92,6 +95,7 @@ function useTabInfo() {
     null;
   return {
     title: (surface: ISurface): string => {
+      if (surface.Kind === "terminal") return terminals()[surfaceId(surface)]?.[0] ?? "Terminal";
       if (surface.Kind === "diff") return "Diff";
       if (surface.Kind === "files") return "Files";
       if (surface.Kind === "file") {
@@ -196,6 +200,9 @@ function Tab(props: {
         <Switch>
           <Match when={props.surface.Kind === "diff"}>
             <FileDiff class="size-3" />
+          </Match>
+          <Match when={props.surface.Kind === "terminal"}>
+            <SquareTerminal class="size-3" />
           </Match>
           <Match when={props.surface.Kind === "files"}>
             <Files class="size-3" />
@@ -563,9 +570,11 @@ export function RightPanelTabs(props: {
   };
   onSettled(() => {
     const onCloseSelected = (event: Event) => {
-      if (selected().length === 0) return;
+      const front = panel().FrontId;
+      const ids = selected().length > 0 || front === null ? selected() : [front];
+      if (ids.length === 0) return;
       event.preventDefault();
-      closeTabs(selected());
+      closeTabs(ids);
     };
     window.addEventListener(CLOSE_SELECTED_TABS_EVENT, onCloseSelected);
     return () => window.removeEventListener(CLOSE_SELECTED_TABS_EVENT, onCloseSelected);
