@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { chipParagraphs, type IChipLookup, labelThreadLinks } from "./chipDocument";
+
+const lookup: IChipLookup = {
+  Skill: (name) => (name === "deploy" ? { label: "Deploy", description: null } : null),
+  IsKnownModel: (instanceId, model) => instanceId === "codex" && model === "gpt-6",
+};
+
+const LINK = "[Fix \\[it\\]](t3-thread://v2/env-1/t-1)";
+const kinds = (text: string) =>
+  chipParagraphs(text, lookup).map((paragraph) =>
+    (paragraph.content ?? []).map((node) => (node.type === "text" ? node.text : node.type)),
+  );
+const written = (text: string, literalLength = 0) =>
+  chipParagraphs(text, lookup, literalLength)
+    .map((paragraph) =>
+      (paragraph.content ?? [])
+        .map((node) => node.text ?? node.attrs?.source ?? `$${String(node.attrs?.skillName)}`)
+        .join(""),
+    )
+    .join("\n");
+
+describe("chipParagraphs", () => {
+  it("makes chips of files, known skills, known models and thread links", () => {
+    expect(kinds(`see [a.ts](src/a.ts) $deploy model:codex/gpt-6 ${LINK} end`)).toEqual([
+      [
+        "see ",
+        "composer-mention",
+        " ",
+        "composer-skill",
+        " ",
+        "composer-model",
+        " ",
+        "composer-context-reference",
+        " end",
+      ],
+    ]);
+    expect(kinds("$other model:codex/nope x")).toEqual([["$other model:codex/nope x"]]);
+  });
+
+  it("shows a thread link's label without its escapes", () => {
+    expect(chipParagraphs(LINK, lookup)[0]!.content![0]!.attrs).toEqual({
+      kind: "thread",
+      contextId: "t3-thread://v2/env-1/t-1",
+      label: "Fix [it]",
+      source: LINK,
+    });
+  });
+
+  it("reads back as exactly the text it was given", () => {
+    const drafts = [
+      `${LINK}${LINK}\n\n${LINK}`,
+      `\`\`\`\n${LINK}\n\`\`\`\nafter ${LINK}`,
+      `$$x ${LINK} y$$ [a.ts](src/a.ts) `,
+      "[page](t3-context://v1/image/abc) and [x](t3-context://v1/thread/treflex-link-0)",
+      `[x](t3-context://v1/thread/treflex-link-0) ${LINK}`,
+      "[bad](t3-thread://v2/only) [v1](t3-thread://v1/t-1)",
+      "@src/a.ts $deploy \n  - x\t",
+    ];
+    for (const draft of drafts) expect(written(draft)).toBe(draft);
+    expect(written(`src/a ${LINK}`, 5)).toBe(`src/a ${LINK}`);
+  });
+
+  it("leaves a thread link in a code block as text", () => {
+    expect(kinds(`\`\`\`\n${LINK}\n\`\`\``)[1]).toEqual([LINK]);
+  });
+});
+
+describe("labelThreadLinks", () => {
+  const title = (threadId: string) => (threadId === "t-1" ? "Fix login" : undefined);
+
+  it("names a bare or web link after its thread, and keeps one already named", () => {
+    expect(labelThreadLinks("<t3-thread://v2/env-1/t-1>", title)).toBe(
+      "[Fix login](t3-thread://v2/env-1/t-1)",
+    );
+    expect(labelThreadLinks("https://app.t3.codes/threads/env-1/t-1", title)).toBe(
+      "[Fix login](t3-thread://v2/env-1/t-1)",
+    );
+    expect(labelThreadLinks("https://app.t3.codes/threads/env-1/t-9", title)).toBe(
+      "[Thread](t3-thread://v2/env-1/t-9)",
+    );
+    expect(labelThreadLinks(`a ${LINK} b`, title)).toBe(`a ${LINK} b`);
+  });
+});

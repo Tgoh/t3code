@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { mentionItems } from "./composerMentions";
+import type { IWireServerConfig } from "./Infrastructure/settings";
 import type { IWireProject, IWireThreadShell } from "./Infrastructure/wire";
 
 const thread = (id: string, title: string, extra: object = {}) =>
@@ -20,10 +21,38 @@ const thread = (id: string, title: string, extra: object = {}) =>
 const project = (id: string, title: string, workspaceRoot: string) =>
   ({ id, title, workspaceRoot, archivedAt: null }) as unknown as IWireProject;
 
-const listed = (threads: IWireThreadShell[], query: string, projects: IWireProject[] = []) =>
+const provider = (instanceId: string, status: string) =>
+  ({
+    instanceId,
+    driver: "opencode",
+    displayName: `Open ${instanceId}`,
+    enabled: true,
+    installed: true,
+    auth: { status: "authenticated" },
+    status,
+    models: [],
+  }) as unknown as IWireServerConfig["providers"][number];
+
+const OFFERED = ["main", "broken"].map((instanceId) => ({
+  InstanceId: instanceId,
+  Name: instanceId,
+  Models: [
+    { Slug: "login/one", Name: "Login One", SubProvider: "Login", IsDefault: true },
+    { Slug: "login-old", Name: "Login Old", IsDefault: false, IsLegacy: true },
+  ],
+}));
+
+const listed = (
+  threads: IWireThreadShell[],
+  query: string,
+  projects: IWireProject[] = [],
+  providers: IWireServerConfig["providers"] = [],
+) =>
   mentionItems({
     threads,
     projects,
+    providers,
+    offered: OFFERED,
     environmentId: "env-1",
     threadId: "own",
     query,
@@ -31,16 +60,25 @@ const listed = (threads: IWireThreadShell[], query: string, projects: IWireProje
   });
 
 describe("mentionItems", () => {
-  it("lists matching threads, then projects, and nothing for a bare @", () => {
+  it("lists matching threads, usable models, then projects, and nothing for a bare @", () => {
     const threads = [thread("t-1", "Fix the login page"), thread("t-2", "Unrelated")];
     const projects = [project("p-1", "Login service", "C:\\code\\login")];
-    expect(listed(threads, "login", projects)).toEqual([
+    const providers = [provider("main", "ready"), provider("broken", "error")];
+    expect(listed(threads, "login", projects, providers)).toEqual([
       {
         Id: "thread:env-1:t-1",
         Kind: "thread",
         Label: "Fix the login page",
         Description: "Thread",
         Insert: "[Fix the login page](t3-thread://v2/env-1/t-1) ",
+      },
+      {
+        Id: "model:main:login/one",
+        Kind: "model",
+        Label: "One",
+        Description: "Login",
+        Insert: "model:main/login/one ",
+        Driver: "opencode",
       },
       {
         Id: "project:env-1:p-1",
@@ -50,7 +88,7 @@ describe("mentionItems", () => {
         Insert: expect.stringMatching(/^\[login\]\(.+\) $/),
       },
     ]);
-    expect(listed(threads, "", projects)).toEqual([]);
+    expect(listed(threads, "", projects, providers)).toEqual([]);
   });
 
   it("leaves out the composer's own thread, archived ones and subagents", () => {

@@ -11,6 +11,7 @@ import {
 import { Dynamic } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js";
 
+import { ProviderIcon } from "./brand";
 import {
   fileItems,
   type IFileSearch,
@@ -47,24 +48,34 @@ const ICONS = {
   file: null,
   directory: { Icon: Folder, Class: "size-4 shrink-0 text-icon-muted" },
   thread: { Icon: MessagesSquare, Class: "size-4 shrink-0 text-secondary-label" },
+  model: null,
   command: null,
   skill: null,
 };
 
-/** The `@`, `/` and `$` menu state for one composer, driven by its text and caret. */
-export function useComposerMenu(text: () => string, cursor: () => number) {
+/**
+ * The `@`, `/` and `$` menu state for one composer, driven by its text and caret, which is null
+ * where no menu may open.
+ */
+export function useComposerMenu(text: () => string, cursor: () => number | null) {
   const environmentState = useEntity(useProvider(Environment));
   const session = useProvider(ThreadSession);
   const sessionState = useEntity(session);
   const sessionMenuCatalog = useSelect(menuCatalog, session);
   const sessionFileSearchRoot = useSelect(fileSearchRoot, session);
-  const trigger = createMemo(() => menuTrigger(text(), cursor()), {
-    equals: (left, right) =>
-      left?.kind === right?.kind &&
-      left?.query === right?.query &&
-      left?.rangeStart === right?.rangeStart &&
-      left?.rangeEnd === right?.rangeEnd,
-  });
+  const trigger = createMemo(
+    () => {
+      const caret = cursor();
+      return caret === null ? null : menuTrigger(text(), caret);
+    },
+    {
+      equals: (left, right) =>
+        left?.kind === right?.kind &&
+        left?.query === right?.query &&
+        left?.rangeStart === right?.rangeStart &&
+        left?.rangeEnd === right?.rangeEnd,
+    },
+  );
   const [dismissedAt, setDismissedAt] = createSignal<number | null>(null);
   const [highlight, setHighlight] = createSignal(0);
   const open = () => {
@@ -117,6 +128,8 @@ export function useComposerMenu(text: () => string, cursor: () => number) {
       return mentionItems({
         threads: Object.values(Threads),
         projects: Object.values(Projects),
+        providers: environmentState().Replica.Config?.providers ?? [],
+        offered: environmentState().Replica.Providers,
         environmentId: sessionState().EnvironmentId,
         threadId: sessionState().ThreadId,
         query: held.query,
@@ -146,6 +159,7 @@ export function useComposerMenu(text: () => string, cursor: () => number) {
   return {
     open,
     scan,
+    skills: () => offered().Skills,
     items,
     searching,
     highlight,
@@ -249,6 +263,7 @@ export function ComposerCommandMenu(props: {
                         />
                       )}
                     </Show>
+                    <Show when={item.Driver}>{(driver) => <ProviderIcon driver={driver()} />}</Show>
                     <Show when={item.Path}>
                       {(path) => <FileIcon path={path()} class="size-4 shrink-0" />}
                     </Show>

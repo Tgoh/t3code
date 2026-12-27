@@ -1,4 +1,16 @@
-// Follows apps/web/src/components/ComposerPromptEditorTiptap.tsx in its literal text mode.
+// Follows apps/web/src/components/ComposerPromptEditorTiptap.tsx in its plain text mode, and in its
+// literal text mode for text with no draft key.
+import {
+  caretTouchesChip,
+  ComposerChipSelectionExtension,
+  ComposerContextReferenceNode,
+  ComposerMentionNode,
+  ComposerModelNode,
+  composerSkillMeta,
+  ComposerSkillNode,
+  spacePastedChips,
+  stepCaretOverChip,
+} from "@t3tools/client-runtime/composer-editor/chips";
 import {
   restoreComposerDraftEditorState,
   saveComposerDraftEditorState,
@@ -15,31 +27,54 @@ import {
   routeComposerEscape,
   selectMarkdownOffset,
 } from "@t3tools/client-runtime/composer-editor/editor-view";
+import { pastedPathQueryLength } from "@t3tools/client-runtime/composer-editor/mentions";
 import {
-  buildDocJson,
   serializeEditorDoc,
   serializeSelection,
+  skillChipReplacements,
 } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
 import type { ComposerSelectionRange } from "@t3tools/client-runtime/composer-editor/selection";
-import { ComposerTextDirectionExtension } from "@t3tools/client-runtime/composer-editor/text-direction";
+import {
+  caretLineDirection,
+  ComposerTextDirectionExtension,
+} from "@t3tools/client-runtime/composer-editor/text-direction";
 import {
   COMPOSER_UNDO_GROUP_DELAY,
   markAsClipboardEdit,
 } from "@t3tools/client-runtime/composer-editor/undo-grouping";
-import { Editor, Extension } from "@tiptap/core";
+import type { ServerProviderSkill } from "@t3tools/contracts";
+import { insert, type JSX } from "@solidjs/web";
+import { Editor, Extension, type NodeViewRenderer } from "@tiptap/core";
 import { Document } from "@tiptap/extension-document";
 import { HardBreak } from "@tiptap/extension-hard-break";
 import { Paragraph } from "@tiptap/extension-paragraph";
 import { Text } from "@tiptap/extension-text";
 import { UndoRedo } from "@tiptap/extensions";
 import { splitBlockKeepMarks } from "@tiptap/pm/commands";
-import { closeHistory } from "@tiptap/pm/history";
+import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 import { Fragment, Slice } from "@tiptap/pm/model";
 import { EditorState, Plugin, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
-import { createEffect, Show } from "solid-js";
+import { createEffect, createRoot, flush, getOwner, runWithOwner, Show } from "solid-js";
 
+import {
+  chipParagraphs,
+  type IChipLookup,
+  type IComposerChip,
+  type IDocNode,
+  labelThreadLinks,
+  modelKey,
+} from "./chipDocument";
 import { cleanupRef } from "./ui/cleanupRef";
+
+export interface IComposerChips {
+  /** What `$name` can name. */
+  skills: () => readonly ServerProviderSkill[];
+  /** The `modelKey` of each model that `model:` can name. */
+  models: () => ReadonlySet<string>;
+  threadTitle: (threadId: string, environmentId: string) => string | undefined;
+  render: (chip: IComposerChip) => JSX.Element;
+}
 
 export interface IComposerEditorHandle {
   readonly element: HTMLElement;
@@ -57,9 +92,13 @@ export interface IComposerEditorHandle {
 
 interface IComposerEditorProps {
   ref: (handle: IComposerEditorHandle) => void;
-  /** Whose undo history this is; null for text kept only while it is shown, such as an answer. */
+  /**
+   * Whose undo history this is; null for text kept only while it is shown, such as an answer, which
+   * shows no chips.
+   */
   draftKey: string | null;
   value: string;
+  chips: IComposerChips;
   placeholder: string;
   truncatePlaceholder: boolean;
   /** Takes no focus. */
@@ -68,17 +107,27 @@ interface IComposerEditorProps {
   readOnly: boolean;
   held: boolean;
   class: string;
-  /** A person's edit or caret move, never one made through the handle or `value`. */
-  onChange: (text: string, selection: ComposerSelectionRange, edited: boolean) => void;
+  /**
+   * A person's edit or caret move, never one made through the handle or `value`. `atChip` says the
+   * caret touches a chip, whose text must not open a menu.
+   */
+  onChange: (
+    text: string,
+    selection: ComposerSelectionRange,
+    edited: boolean,
+    atChip: boolean,
+  ) => void;
   /** Returns whether it took the key. */
   onKeyDown: (event: KeyboardEvent) => boolean;
   /** Returns whether it took the paste. */
   onPaste: (event: ClipboardEvent) => boolean;
 }
 
-const NO_SKILLS = () => null;
-const docJson = (text: string) =>
-  buildDocJson(text, NO_SKILLS, { styling: false, literalText: true });
+const literalParagraphs = (text: string): IDocNode[] =>
+  text.split("\n").map((line) => ({
+    type: "paragraph",
+    ...(line === "" ? {} : { content: [{ type: "text", text: line }] }),
+  }));
 const docText = (state: EditorState) => serializeEditorDoc(state.doc).value;
 const readPlainText = (data: DataTransfer) => data.getData("text/plain").replace(/^\uFEFF/, "");
 
@@ -94,14 +143,25 @@ function caretAfterRewrite(before: string, caret: number, after: string): number
   return after.length - kept;
 }
 
-function insertText(view: EditorView, text: string, pasted: boolean) {
+function insertParagraphs(view: EditorView, paragraphs: IDocNode[], pasted: boolean) {
   const { schema, tr } = view.state;
-  const lines = text
-    .split(/\r\n?|\n/)
-    .map((line) => schema.nodes.paragraph!.create(null, line === "" ? null : schema.text(line)));
   // Open ends join the first and last lines to the text around the caret.
-  tr.replaceSelection(new Slice(Fragment.from(lines), 1, 1));
+  tr.replaceSelection(
+    new Slice(Fragment.from(paragraphs.map((json) => schema.nodeFromJSON(json))), 1, 1),
+  );
   view.dispatch((pasted ? markAsClipboardEdit(tr, "paste") : tr).scrollIntoView());
+}
+
+const DRAG_OR_CLIPBOARD = /^(?:drag|drop|copy|cut|paste)/;
+
+/** Steps the caret over the chip beside it, where the browser's own movement can stop inside. */
+function stepOverChip(view: EditorView, event: KeyboardEvent): boolean {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return false;
+  if (event.shiftKey || event.altKey || event.metaKey || event.ctrlKey || event.isComposing)
+    return false;
+  if (!view.state.selection.empty) return false;
+  const back = caretLineDirection(view.state) === "rtl" ? "ArrowRight" : "ArrowLeft";
+  return stepCaretOverChip(view, event.key === back ? -1 : 1);
 }
 
 function copySelection(view: EditorView, event: ClipboardEvent, cut: boolean): boolean {
@@ -116,9 +176,70 @@ function copySelection(view: EditorView, event: ClipboardEvent, cut: boolean): b
 export function ComposerEditor(props: IComposerEditorProps) {
   let editor!: Editor;
   let applying = false;
+  let inEffect = false;
   let appliedKey: string | null | undefined;
   let reported = { text: "", start: 0, end: 0 };
   let lastKeydown = { code: "", shiftKey: false };
+  const owner = getOwner();
+  let offered: { skills: readonly ServerProviderSkill[]; models: ReadonlySet<string> } = {
+    skills: [],
+    models: new Set(),
+  };
+  const lookup: IChipLookup = {
+    Skill: (name) => composerSkillMeta(offered.skills, name),
+    IsKnownModel: (instanceId, model) => offered.models.has(modelKey(instanceId, model)),
+  };
+
+  const docJson = (text: string) => ({
+    type: "doc",
+    content: appliedKey === null ? literalParagraphs(text) : chipParagraphs(text, lookup),
+  });
+  const reconcileChips = (staleOnly: boolean) => {
+    if (appliedKey === null) return;
+    const found = skillChipReplacements(editor.state.doc, lookup.Skill, lookup.IsKnownModel);
+    const replacements = staleOnly ? found.filter(({ node }) => node.isText) : found;
+    if (replacements.length === 0) return;
+    const tr = editor.state.tr.setMeta("addToHistory", false);
+    for (const { from, to, node } of replacements) tr.replaceWith(from, to, node);
+    editor.view.dispatch(tr);
+  };
+  const chipView =
+    (chipOf: (attrs: Record<string, unknown>) => IComposerChip): NodeViewRenderer =>
+    ({ node }) => {
+      const dom = document.createElement("span");
+      dom.className =
+        "composer-chip relative inline-flex min-w-0 max-w-full select-none items-baseline";
+      const dispose = runWithOwner(owner, () =>
+        createRoot((stop) => {
+          insert(dom, () => props.chips.render(chipOf(node.attrs)));
+          return stop;
+        }),
+      );
+      // Scrolling to the caret measures the chip as soon as it is in the document.
+      if (!inEffect) flush();
+      return {
+        dom,
+        stopEvent: (event) =>
+          !DRAG_OR_CLIPBOARD.test(event.type) &&
+          event.target instanceof Element &&
+          event.target.closest("button") !== null,
+        ignoreMutation: (mutation) => mutation.type !== "selection",
+        destroy: () => dispose?.(),
+      };
+    };
+  const paste = (view: EditorView, pasted: string) => {
+    const text = pasted.replace(/\r\n?/g, "\n");
+    if (appliedKey === null) return insertParagraphs(view, literalParagraphs(text), true);
+    const { $from } = view.state.selection;
+    const before = $from.parent.textBetween(0, $from.parentOffset, undefined, "\uFFFC");
+    const spaced = spacePastedChips(view, labelThreadLinks(text, props.chips.threadTitle), {
+      skillLabelFor: lookup.Skill,
+      isKnownModel: lookup.IsKnownModel,
+      onNewLine: false,
+    });
+    const paragraphs = chipParagraphs(spaced, lookup, pastedPathQueryLength(before, spaced));
+    insertParagraphs(view, paragraphs, true);
+  };
 
   const report = (): boolean => {
     const { start, end } = markdownSelection(editor);
@@ -127,7 +248,7 @@ export function ComposerEditor(props: IComposerEditorProps) {
     const moved = start !== reported.start || end !== reported.end;
     reported = next;
     if (applying || (!edited && !moved)) return false;
-    props.onChange(next.text, { start, end }, edited);
+    props.onChange(next.text, { start, end }, edited, caretTouchesChip(editor.state));
     return true;
   };
   const apply = (work: () => void) => {
@@ -147,7 +268,7 @@ export function ComposerEditor(props: IComposerEditorProps) {
       revealCaretInEditor(editor);
     });
   const saveHistory = () => {
-    if (appliedKey != null) saveComposerDraftEditorState(appliedKey, editor.state, "literal");
+    if (appliedKey != null) saveComposerDraftEditorState(appliedKey, editor.state, "plain");
   };
   const openDraft = (key: string | null, text: string) =>
     apply(() => {
@@ -160,7 +281,7 @@ export function ComposerEditor(props: IComposerEditorProps) {
           ? null
           : restoreComposerDraftEditorState({
               draftKey: key,
-              mode: "literal",
+              mode: "plain",
               expectedValue: text,
               serialize: docText,
               targetSchema: schema,
@@ -171,6 +292,7 @@ export function ComposerEditor(props: IComposerEditorProps) {
       );
       // Another draft's edits were grouped last, so the next edit starts its own undo step.
       view.dispatch(closeHistory(editor.state.tr));
+      reconcileChips(false);
       selectMarkdownOffset(editor, text, text.length);
       revealCaretInEditor(editor);
     });
@@ -196,6 +318,18 @@ export function ComposerEditor(props: IComposerEditorProps) {
     ],
   });
 
+  const focus = () => {
+    const { view } = editor;
+    const held = view.hasFocus();
+    // Never `view.focus()`, even after this: it focuses with preventScroll, and iOS obeys the last
+    // focus call, so the page would no longer pan up with the keyboard.
+    view.dom.focus();
+    if (held || !view.hasFocus()) return;
+    const anchor = view.domAtPos(view.state.selection.anchor);
+    const head = view.domAtPos(view.state.selection.head);
+    document.getSelection()?.setBaseAndExtent(anchor.node, anchor.offset, head.node, head.offset);
+  };
+
   const mount = cleanupRef((host: HTMLDivElement) => {
     editor = new Editor({
       element: host,
@@ -203,7 +337,38 @@ export function ComposerEditor(props: IComposerEditorProps) {
         Document,
         Text,
         HardBreak,
-        Paragraph,
+        // Else a Ctrl+click selects, and outlines, the whole line.
+        Paragraph.extend({ selectable: false }),
+        ComposerMentionNode.extend({
+          addNodeView: () => chipView(({ path }) => ({ Kind: "file", Path: String(path) })),
+        }),
+        ComposerSkillNode.extend({
+          addNodeView: () =>
+            chipView(({ skillName, skillLabel, skillDescription }) => ({
+              Kind: "skill",
+              Name: String(skillName),
+              Label: String(skillLabel),
+              Description: skillDescription as string | null,
+            })),
+        }),
+        ComposerModelNode.extend({
+          addNodeView: () =>
+            chipView(({ instanceId, model, source }) => ({
+              Kind: "model",
+              InstanceId: String(instanceId),
+              Model: String(model),
+              Source: String(source),
+            })),
+        }),
+        ComposerContextReferenceNode.extend({
+          addNodeView: () =>
+            chipView(({ contextId, label }) => ({
+              Kind: "thread",
+              Href: String(contextId),
+              Label: String(label),
+            })),
+        }),
+        ComposerChipSelectionExtension,
         UndoRedo.configure({ newGroupDelay: COMPOSER_UNDO_GROUP_DELAY }),
         ComposerUndoGroupingExtension,
         ComposerTextDirectionExtension,
@@ -237,12 +402,12 @@ export function ComposerEditor(props: IComposerEditorProps) {
             event.preventDefault();
             if (props.onPaste(event)) return true;
             const text = readPlainText(event.clipboardData);
-            if (text !== "") insertText(view, text, true);
+            if (text !== "") paste(view, text);
             return true;
           },
         },
         handleKeyDown: (view, event) => {
-          if (event.key !== "Enter") return props.onKeyDown(event);
+          if (event.key !== "Enter") return props.onKeyDown(event) || stepOverChip(view, event);
           if (event.isComposing || event.keyCode === 229) return true;
           restoreReplayedEnter(view, event, lastKeydown);
           if (props.onKeyDown(event)) return true;
@@ -257,25 +422,19 @@ export function ComposerEditor(props: IComposerEditorProps) {
           if (target === null || text === "") return false;
           const at = TextSelection.near(view.state.doc.resolve(target.pos));
           view.dispatch(view.state.tr.setSelection(at));
-          view.focus();
-          insertText(view, text, true);
+          focus();
+          paste(view, text);
           return true;
         },
       },
-      onTransaction: report,
+      onTransaction: ({ transaction }) => {
+        // Undo can bring back a chip for a skill or model that is no longer offered.
+        if (isHistoryTransaction(transaction)) reconcileChips(true);
+        report();
+      },
     });
     const { view } = editor;
     const stopIdleCaret = installSteadyIdleCaret(editor);
-    const focus = () => {
-      const held = view.hasFocus();
-      // Never `view.focus()`, even after this: it focuses with preventScroll, and iOS obeys the last
-      // focus call, so the page would no longer pan up with the keyboard.
-      view.dom.focus();
-      if (held || !view.hasFocus()) return;
-      const anchor = view.domAtPos(view.state.selection.anchor);
-      const head = view.domAtPos(view.state.selection.head);
-      document.getSelection()?.setBaseAndExtent(anchor.node, anchor.offset, head.node, head.offset);
-    };
     props.ref({
       element: view.dom,
       text: () => docText(editor.state),
@@ -297,7 +456,8 @@ export function ComposerEditor(props: IComposerEditorProps) {
       insertAtEnd: (text, pasted) => {
         const end = TextSelection.atEnd(view.state.doc);
         apply(() => view.dispatch(view.state.tr.setSelection(end)));
-        insertText(view, text, pasted);
+        if (pasted) paste(view, text);
+        else insertParagraphs(view, literalParagraphs(text), false);
       },
     });
     return () => {
@@ -308,12 +468,25 @@ export function ComposerEditor(props: IComposerEditorProps) {
   });
 
   createEffect(
-    () => ({ key: props.draftKey, text: props.value }),
-    ({ key, text }) => {
+    () => ({
+      key: props.draftKey,
+      text: props.value,
+      skills: props.chips.skills(),
+      models: props.chips.models(),
+    }),
+    ({ key, text, skills, models }) => {
+      const offers = skills !== offered.skills || models !== offered.models;
+      offered = { skills, models };
       const current = docText(editor.state);
-      if (key !== appliedKey) openDraft(key, text);
-      else if (text !== current)
-        replace(text, caretAfterRewrite(current, markdownSelection(editor).end, text));
+      inEffect = true;
+      try {
+        if (key !== appliedKey) openDraft(key, text);
+        else if (text !== current)
+          replace(text, caretAfterRewrite(current, markdownSelection(editor).end, text));
+        else if (offers) apply(() => reconcileChips(false));
+      } finally {
+        inEffect = false;
+      }
     },
   );
   createEffect(

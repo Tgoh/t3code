@@ -45,6 +45,7 @@ import {
 } from "./fileLinks";
 import { copyText } from "./clipboard";
 import { openContextMenuFromKeyboard } from "./contextMenuKey";
+import { useOpenInPanel } from "./ContextChip";
 import { CopyButton } from "./CopyButton";
 import { openInEditorLabel, revealLabel } from "./editors";
 import { RawHtml, TableCopyMenu } from "./TableCopy";
@@ -72,7 +73,7 @@ import {
 import { assistantHtml, blockTokens, containsHtml, createMarkdownLexer } from "./markdownTokens";
 import OpenThread from "./OpenThread";
 import { EXTERNAL_LINK, sanitizeHtml, THREAD_LINK, THREAD_LINK_UNAVAILABLE } from "./sanitize";
-import ThreadSession, { codeWrapped, openFile, toggleCodeWrap } from "./ThreadSession";
+import ThreadSession, { codeWrapped, toggleCodeWrap } from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { Caught } from "./ui/Caught";
 import { MenuItem, MenuItemLabel, MenuPopup } from "./ui/Menu";
@@ -200,13 +201,7 @@ function FileChip(props: {
   const label = () => chipLabel(props.link, files.suffixes());
   const openEditor = () =>
     void dispatch(openInEditor, environment, props.link.TargetPath, files.cwd() ?? null);
-  // A side pane's file opens in the panel it sits in, which is the selected thread's.
-  const openInPanel = (path: string) => {
-    const selected = environmentState().Local.SelectedThreadId;
-    const session =
-      selected === null ? undefined : environmentState().Local.ThreadSessions[selected];
-    if (session !== undefined) void dispatch(openFile, session.$Id, path, props.link.Line ?? null);
-  };
+  const openInPanel = useOpenInPanel();
   const menuItems = () =>
     fileChipMenu({
       Link: props.link,
@@ -254,7 +249,7 @@ function FileChip(props: {
     });
     if (action === "menu") showMenu(event);
     else if (action === "editor") openEditor();
-    else if (action === "panel") openInPanel(panelPath()!);
+    else if (action === "panel") openInPanel(panelPath()!, props.link.Line ?? null);
     else setViewing(media());
   };
   return (
@@ -407,7 +402,7 @@ function BrToken() {
 // The message whose context records name the thread chips in its text.
 const MessageContext = createContext<ISentMessage | null>(null);
 
-function useThreadTitle(): IThreadTitle {
+export function useThreadTitle(): IThreadTitle {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
   return (threadId) => environmentState().Replica.Shell.Threads[threadId]?.title;
@@ -422,7 +417,7 @@ function UnavailableThread(props: { label: string; tip: string }) {
   );
 }
 
-function ThreadChip(props: { target: ILinkTarget }) {
+export function ThreadChip(props: { target: ILinkTarget }) {
   const openable = () =>
     "Ref" in props.target && props.target.Openable ? props.target : undefined;
   return (
