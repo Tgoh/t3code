@@ -584,6 +584,32 @@ describe("adding and removing provider instances", () => {
     expect(app.labelled("Reset Claude to defaults")).toBeNull();
   });
 
+  it("moves focus to the selected provider when a delete or reset takes its button away", async () => {
+    const app = await opened({
+      instances: {
+        claudeAgent: { driver: "claudeAgent", displayName: "Work" },
+        claude_second: { driver: "claudeAgent", displayName: "Second" },
+      },
+    });
+    const remove = async (button: string, confirm: string) => {
+      app.labelled(button).focus();
+      await app.press(app.labelled(button));
+      await app.press(app.button(confirm));
+      expect(document.activeElement).toBe(app.labelled(button));
+      await app.echo();
+      expect(app.labelled(button)).toBeNull();
+      return document.activeElement;
+    };
+    await app.press(app.labelled("Select Second"));
+    const next = await remove("Delete instance claude_second", "Remove provider");
+    expect(next?.getAttribute("aria-label")).toMatch(/^Select /);
+    expect(next?.getAttribute("aria-pressed")).toBe("true");
+    await app.press(app.labelled("Select Work"));
+    expect(await remove("Reset Work to defaults", "Reset provider")).toBe(
+      app.labelled("Select Claude"),
+    );
+  });
+
   it("offers no adding to a session that can't manage providers, or where no driver is allowed", async () => {
     const reader = await opened({
       permissions: AuthAdministrativeClientScopes.filter(

@@ -121,6 +121,7 @@ it("lists a provider that can't be used, with why, and sets it up in a dialog ov
   expect(document.body.textContent).toContain("Open provider setup to sign in.");
   expect(document.body.textContent).not.toContain("No models found");
   button(/^Open provider setup$/)!.click();
+  await import("./ProviderSetupDialog");
   const dialog = await vi.waitFor(() => {
     flush();
     const found = document.querySelector("dialog[open]");
