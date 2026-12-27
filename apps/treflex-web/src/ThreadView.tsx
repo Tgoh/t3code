@@ -24,6 +24,7 @@ import {
   untrack,
 } from "solid-js";
 
+import { MediaAttaching } from "./AttachMedia";
 import { ProjectBadge } from "./brand";
 import { Composer, COMPOSER_LANE, FileDropSection } from "./Composer";
 import type { IComposerScrollKey } from "./composerScroll";
@@ -828,17 +829,19 @@ const ThreadConversationBody = (
                 <OriginDivider />
               </Show>
             </div>
-            <For each={responses()?.Starts}>
-              {(start) => (
-                <div class="flow-root" data-response={start}>
-                  <TimelineResponse
-                    ids={responses()?.Segments[start] ?? []}
-                    latest={start === lastStart()}
-                    agentRequests={agentRequests()}
-                  />
-                </div>
-              )}
-            </For>
+            <MediaAttaching value={() => !readOnly()}>
+              <For each={responses()?.Starts}>
+                {(start) => (
+                  <div class="flow-root" data-response={start}>
+                    <TimelineResponse
+                      ids={responses()?.Segments[start] ?? []}
+                      latest={start === lastStart()}
+                      agentRequests={agentRequests()}
+                    />
+                  </div>
+                )}
+              </For>
+            </MediaAttaching>
             <div class="flow-root" ref={pending}>
               <For each={threadPendingApprovalIds()}>
                 {(id) => <PendingApproval state={threadState().RuntimeRequests[id]!} />}

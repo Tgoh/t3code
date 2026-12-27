@@ -192,8 +192,8 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 ## Files: a comment stays on its line number when the file changes on disk
 
 - **Where:** `EditableFileSurface` in `apps/web/src/components/files/FilePreviewPanel.tsx`. The editor moves its comments with the person's own edits, but a reload only replaces the text.
-- **What goes wrong:** when an agent adds or removes lines above it, a comment being written ends up under different code, and those lines are what it sends. One already in the message keeps the lines it was made on.
-- **Status:** reproduced in stock web on 2026-12-28, with a line added above a half-written comment.
+- **What goes wrong:** when an agent adds or removes lines above it, a comment being written ends up under different code, and those lines are what it sends. One already in the message keeps the lines it was made on until the person next edits the file, then takes whatever is on its line numbers.
+- **Status:** reproduced in stock web on 2026-12-28, with a line added above a half-written comment. The change at the next edit is from reading the code.
 - **Treflex:** doesn't share it, unless the change touched the comment's own lines: then it stays on its line number.
 
 ## Files: a selection made with quick keys can be dropped
