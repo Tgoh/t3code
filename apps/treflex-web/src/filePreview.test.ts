@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
-  attachmentCopyLabel,
   attachmentNeedsText,
   browserCanPlayAudio,
   clampFileLine,
@@ -56,12 +55,6 @@ describe("a preview's text", () => {
     expect(workspaceCopyable({ Contents: "x", Truncated: true }, false)).toBeNull();
     expect(workspaceCopyable({ Contents: "", Truncated: false }, false)).toBeNull();
     expect(workspaceCopyable({ Contents: "x", Truncated: false }, true)).toBeNull();
-  });
-
-  it("copies an attachment's cut-off text as a preview", () => {
-    expect(attachmentCopyLabel(false, false)).toBe("Copy contents");
-    expect(attachmentCopyLabel(false, true)).toBe("Copy preview");
-    expect(attachmentCopyLabel(true, true)).toBe("Copied");
   });
 
   it("reads an attachment's text only for kinds shown as text", () => {

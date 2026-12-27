@@ -29,6 +29,7 @@ describe("this device's preferences", () => {
       "t3code:usage-page-preferences:v1": '{"metric":"cost","windowDays":7}',
       "reflex-web:voice-destination": '"server"',
       "t3code.renderMarkdown": "true",
+      "t3code.renderTable": "false",
       "reflex-web:diff-scope": '"latest-turn"',
       "reflex-web:folded-limits": '{"a":true,"b":"yes"}',
     });
@@ -48,6 +49,7 @@ describe("this device's preferences", () => {
       Usage: { Metric: "cost", Days: 7 },
       VoiceDestination: "server",
       RenderMarkdown: true,
+      RenderTable: false,
       DiffScope: "latest-turn",
       FoldedLimits: { a: true },
     });
@@ -76,6 +78,7 @@ describe("this device's preferences", () => {
       Usage: { Metric: "limits", Days: 30 },
       VoiceDestination: null,
       RenderMarkdown: false,
+      RenderTable: true,
       DiffScope: "branch",
       FoldedLimits: {},
     });

@@ -1093,14 +1093,29 @@ const INLINE: Record<string, Component<ITokenProps>> = {
   escape: LiteralToken,
 };
 
-function Blocks(props: { tokens: Token[]; loose?: boolean }) {
+function Blocks(props: {
+  tokens: Token[];
+  loose?: boolean;
+  /** Its checkbox opens the first block, which must be a paragraph. */
+  task?: Tokens.ListItem | undefined;
+}) {
   const path = useContext(BlockPath);
   const blocks = createMemo(() => blockTokens(props.tokens, props.loose));
   return (
     <For each={blocks()} keyed={false}>
       {(token, index) => (
         <BlockPath value={childPath(path, index)}>
-          <Dynamic component={BLOCK[token().type] ?? TextToken} token={token()} />
+          <Show
+            when={index === 0 ? props.task : undefined}
+            fallback={<Dynamic component={BLOCK[token().type] ?? TextToken} token={token()} />}
+          >
+            {(task) => (
+              <p>
+                <TaskCheckbox item={task()} />{" "}
+                <Inline tokens={(token() as Tokens.Paragraph).tokens} />
+              </p>
+            )}
+          </Show>
         </BlockPath>
       )}
     </For>
@@ -1151,9 +1166,9 @@ function HtmlBlockToken(props: ITokenProps) {
 }
 
 /** Set where checking a task edits the file: false when the task couldn't be found in it. */
-const TaskContext = createContext<
-  ((item: Tokens.ListItem, checked: boolean) => boolean) | undefined
->(undefined);
+const TaskContext = createContext<((item: Tokens.ListItem, checked: boolean) => boolean) | null>(
+  null,
+);
 
 function TaskCheckbox(props: { item: Tokens.ListItem }) {
   const toggle = useContext(TaskContext);
@@ -1161,9 +1176,9 @@ function TaskCheckbox(props: { item: Tokens.ListItem }) {
     <input
       type="checkbox"
       name="markdown-task"
-      aria-label={toggle === undefined ? undefined : "Toggle task"}
+      aria-label={toggle === null ? undefined : "Toggle task"}
       checked={props.item.checked === true}
-      disabled={toggle === undefined}
+      disabled={toggle === null}
       onChange={(event) => {
         const input = event.currentTarget;
         if (toggle?.(props.item, input.checked) !== true) input.checked = !input.checked;
@@ -1173,12 +1188,18 @@ function TaskCheckbox(props: { item: Tokens.ListItem }) {
 }
 
 function ListItem(props: { item: Tokens.ListItem }) {
+  const inParagraph = () =>
+    props.item.loose && blockTokens(props.item.tokens, true)[0]?.type === "paragraph";
   return (
-    <li>
-      <Show when={props.item.task}>
+    <li class={{ "task-list-item": props.item.task }}>
+      <Show when={props.item.task && !inParagraph()}>
         <TaskCheckbox item={props.item} />{" "}
       </Show>
-      <Blocks tokens={props.item.tokens} loose={props.item.loose} />
+      <Blocks
+        tokens={props.item.tokens}
+        loose={props.item.loose}
+        task={props.item.task && inParagraph() ? props.item : undefined}
+      />
     </li>
   );
 }
@@ -1401,7 +1422,7 @@ function TopBlock(props: {
 }) {
   const toggleTask =
     untrack(() => props.onTask) === undefined
-      ? undefined
+      ? null
       : (item: Tokens.ListItem, checked: boolean) =>
           props.onTask?.(blockTasks(props.token).indexOf(item), checked) === true;
   const html = createMemo(() =>

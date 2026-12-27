@@ -1,0 +1,112 @@
+import type { AssetResource } from "@t3tools/contracts";
+import { createEffect, Show } from "solid-js";
+import { useProvider, useSelect } from "treflex-solid";
+
+import Environment from "./Environment";
+import FileCodeView from "./FileCodeView";
+import { revisionedUrl } from "./filePreview";
+import { useMediaUrl } from "./Markdown";
+import { colorScheme } from "./Preferences";
+import { Spinner } from "./ui/Spinner";
+
+// Follows apps/web/src/components/files/fileSurfaceChrome.tsx.
+
+export const NOTICE =
+  "shrink-0 border-b border-warning/20 bg-warning-surface px-3 py-1.5 text-2xs text-warning-foreground";
+
+export function SurfaceLoading() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading file"
+      class="flex min-h-0 flex-1 items-center justify-center text-muted-foreground"
+    >
+      <Spinner size="lg" />
+    </div>
+  );
+}
+
+export function SurfaceFailure(props: {
+  message: string;
+  detail?: string | undefined;
+  onRetry?: () => void;
+  /** What `onRetry` does, when not trying again. */
+  action?: string;
+}) {
+  return (
+    <div
+      role="alert"
+      class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-xs leading-relaxed"
+    >
+      <div class="space-y-1">
+        <p class="text-destructive">{props.message}</p>
+        <Show when={props.detail}>
+          <p class="text-muted-foreground tabular-nums">{props.detail}</p>
+        </Show>
+      </div>
+      <Show when={props.onRetry}>
+        {(retry) => (
+          <button
+            type="button"
+            onClick={() => retry()()}
+            class="cursor-pointer rounded-md border border-input px-2.5 py-1 text-xs text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            {props.action ?? "Try again"}
+          </button>
+        )}
+      </Show>
+    </div>
+  );
+}
+
+export function SourceView(props: {
+  name: string;
+  text: string;
+  wrap: boolean;
+  revealLine: number | null;
+  revealId: number;
+  revealedId: number | null;
+  onRevealed: (id: number) => void;
+  positionKey: string | null;
+  onEdit?: ((text: string, base: string) => Promise<void>) | undefined;
+  /** For a file past the first megabyte; see `FileCodeView`. */
+  large?: { Complete: boolean; Highlight: boolean } | undefined;
+}) {
+  const environment = useProvider(Environment);
+  const environmentColorScheme = useSelect(colorScheme, environment);
+  return (
+    <FileCodeView
+      name={props.name}
+      text={props.text}
+      wrap={props.wrap}
+      scheme={environmentColorScheme()}
+      positionKey={props.positionKey}
+      revealLine={props.revealLine}
+      revealId={props.revealId}
+      revealedId={props.revealedId}
+      onRevealed={props.onRevealed}
+      onEdit={props.onEdit}
+      large={props.large}
+    />
+  );
+}
+
+export function useSignedMedia(resource: AssetResource, revision: () => number) {
+  const media = useMediaUrl(resource);
+  // Follows WorkspaceImagePreview, WorkspaceVideoPreview and WorkspaceAudioPreview, which sign the
+  // URL again on each workspace change.
+  createEffect(
+    revision,
+    () => {
+      void media.reload();
+    },
+    { defer: true },
+  );
+  const latest = () =>
+    media.state.Url === null
+      ? null
+      : revisionedUrl(media.state.Url, media.state.FileRevision, revision());
+  const revisionKey = () =>
+    media.state.FileRevision ?? (revision() === 0 ? null : String(revision()));
+  return { media, latest, revisionKey };
+}

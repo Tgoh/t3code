@@ -21,6 +21,7 @@ const preferences: IPreferences = {
   Usage: { Metric: "limits", Days: 30 },
   VoiceDestination: "server",
   RenderMarkdown: false,
+  RenderTable: true,
   DiffScope: "branch",
   FoldedLimits: {},
 };

@@ -121,19 +121,18 @@ export function noPreviewHint(name: string, unsupported: IUnsupportedText | null
     : "Save it to open in an app that supports this format.";
 }
 
-export type ICopyLabel = "Copied" | "Copy preview" | "Copy contents";
-
-export const attachmentCopyLabel = (copied: boolean, truncated: boolean): ICopyLabel =>
-  copied ? "Copied" : truncated ? "Copy preview" : "Copy contents";
-
 export const workspaceCopyable = (
   read: { Contents: string; Truncated: boolean } | null,
   media: boolean,
 ): string | null =>
   read !== null && !media && !read.Truncated && read.Contents.length > 0 ? read.Contents : null;
 
-export const renderedToggleLabel = (rendered: boolean): string =>
-  rendered ? "Show markdown source" : "Show rendered markdown";
+export type IRenderedMode = "markdown" | "table";
+
+export function renderedToggleLabel(mode: IRenderedMode, rendered: boolean): string {
+  if (mode === "table") return rendered ? "Show source" : "Show table";
+  return rendered ? "Show markdown source" : "Show rendered markdown";
+}
 
 // Follows resolveDiffPathForWorkspace in apps/web/src/diffFileActions.ts.
 function relativeSegments(
