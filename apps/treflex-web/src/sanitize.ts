@@ -12,9 +12,9 @@ const ALLOWED_TAGS = [
   ..."li s strike summary details caption figure figcaption abbr bdo cite dfn mark small".split(
     " ",
   ),
-  ..."span time wbr section".split(" "),
+  ..."span time wbr section input".split(" "),
 ];
-const ALLOWED_ATTR = "id href src alt open colspan rowspan align start reversed".split(" ");
+const ALLOWED_ATTR = "id href src alt open colspan rowspan align start reversed checked".split(" ");
 
 export const EXTERNAL_LINK = /^(?:https?:|mailto:)/i;
 
@@ -35,6 +35,12 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
   if (sharesPage && node.id !== "") {
     node.setAttribute("data-fragment", node.id);
     node.removeAttribute("id");
+  }
+  if (node.nodeName === "INPUT") {
+    // As in rehype-sanitize's default schema, every input is a checkbox that can't be ticked.
+    node.setAttribute("type", "checkbox");
+    node.setAttribute("disabled", "");
+    if (node.hasAttribute("data-task")) node.closest("li")?.setAttribute("class", "task-list-item");
   }
   if (node.nodeName !== "A") return;
   const href = node.getAttribute("href");
