@@ -223,9 +223,14 @@ export function DialogSurface(
     dialog()?.close();
     returnFocus();
   });
-  const outside = (target: EventTarget | null) => {
-    const element = popup();
-    return target instanceof Node && element !== undefined && !element.contains(target);
+  // Solid also hands the viewport the presses in a list or menu portalled from the popup.
+  const outside = (event: PointerEvent & { currentTarget: HTMLElement }) => {
+    const { target, currentTarget } = event;
+    return (
+      target instanceof Node &&
+      currentTarget.contains(target) &&
+      popup()?.contains(target) === false
+    );
   };
   const open = (element: HTMLDialogElement) => {
     const surface = untrack(popup);
@@ -270,10 +275,10 @@ export function DialogSurface(
         style={props.viewportStyle}
         data-slot={`${props.slot}-viewport`}
         onPointerDown={(event) => {
-          setPressedOutside(!root.alert && event.button === 0 && outside(event.target));
+          setPressedOutside(!root.alert && event.button === 0 && outside(event));
         }}
         onPointerUp={(event) => {
-          if (pressedOutside() && outside(event.target)) root.close();
+          if (pressedOutside() && outside(event)) root.close();
           setPressedOutside(false);
         }}
       >

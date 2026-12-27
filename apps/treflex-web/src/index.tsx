@@ -104,6 +104,11 @@ import { keepSessionRenewed } from "./Infrastructure/sessionRenewal";
 import { keybindingsWarning } from "./Infrastructure/keybindingsWarning";
 import { pairFromUrl } from "./Infrastructure/pairing";
 import { licenseNoticesImpl } from "./Infrastructure/licenses";
+import {
+  databaseStorage,
+  lastCleanup,
+  maintenanceImplementations,
+} from "./Infrastructure/maintenanceImpl";
 import { projectClones } from "./Infrastructure/projectClones";
 import { projectFavicons } from "./Infrastructure/projectFavicons";
 import { serverConfigStream } from "./Infrastructure/serverConfigStream";
@@ -221,6 +226,11 @@ for (const settingsImpl of sourceControlSettingsImplementations) {
   runtime.registerImplementation(settingsImpl);
 }
 runtime.registerResourceType("windowReturn", windowReturn);
+for (const maintenanceImpl of maintenanceImplementations) {
+  runtime.registerImplementation(maintenanceImpl);
+}
+runtime.registerResourceType("lastCleanup", lastCleanup);
+runtime.registerResourceType("databaseStorage", databaseStorage);
 runtime.registerImplementation(saveSecretSettingsImpl);
 runtime.registerResourceType("composerFiles", composerFiles);
 runtime.registerResourceType("vcsStatus", vcsStatus);

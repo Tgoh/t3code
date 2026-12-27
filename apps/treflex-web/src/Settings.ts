@@ -39,6 +39,7 @@ import {
 import { ServerError, serverFailure } from "./Infrastructure/serverError";
 import { toast, toastFailure } from "./Infrastructure/toasts";
 import { getDefaultLicensesPage, type ILicensesPage, loadLicenses } from "./LicensesPage";
+import { followStorage, getDefaultMaintenancePage, type IMaintenancePage } from "./MaintenancePage";
 import {
   getDefaultSourceControlPage,
   type ISourceControlPage,
@@ -139,6 +140,8 @@ function* placePages(draft: IEnvironment, view: IAddressView | null): ActionGene
   if (!sourceControl && local.SourceControlPage !== null) local.SourceControlPage = null;
   const licenses = view?.Kind === "settings" && view.Page === "open-source-licenses";
   if (!licenses && local.LicensesPage !== null) local.LicensesPage = null;
+  const maintenance = view?.Kind === "settings" && view.Page === "maintenance";
+  if (!maintenance && local.MaintenancePage !== null) local.MaintenancePage = null;
   if (usage && local.UsagePage === null) {
     local.UsagePage = yield* entity<IUsagePage>(getDefaultUsagePage(draft.EnvironmentId));
     return true;
@@ -157,12 +160,19 @@ function* placePages(draft: IEnvironment, view: IAddressView | null): ActionGene
     local.LicensesPage = yield* entity<ILicensesPage>(getDefaultLicensesPage());
     return true;
   }
+  if (maintenance && local.MaintenancePage === null) {
+    local.MaintenancePage = yield* entity<IMaintenancePage>(
+      getDefaultMaintenancePage(draft.EnvironmentId),
+    );
+    return true;
+  }
   return false;
 }
 
 /** Reads what the open page shows. A restore's repair runs it too, since a load it cut short is dropped. */
 export const loadPages = action(function* loadPages(draft: IEnvironment): ActionGenerator {
   const { UsagePage, ArchivePage, SourceControlPage, LicensesPage, Preferences } = draft.Local;
+  yield* followMaintenance(draft);
   if (LicensesPage !== null) yield* handOff(loadLicenses(LicensesPage));
   if (SourceControlPage !== null) yield* handOff(openSourceControl(SourceControlPage));
   if (UsagePage !== null) {
@@ -172,6 +182,19 @@ export const loadPages = action(function* loadPages(draft: IEnvironment): Action
   }
   if (ArchivePage !== null) yield* handOff(loadArchived(ArchivePage));
 });
+
+/** Opens the Maintenance page's live reads once the server's config says which ones it has. */
+export function* followMaintenance(draft: IEnvironment): ActionGenerator {
+  const page = draft.Local.MaintenancePage;
+  const capabilities = draft.Replica.Config?.environment?.capabilities;
+  if (page === null || capabilities === undefined) return;
+  yield* handOff(
+    followStorage(page, {
+      Cleanup: capabilities.storageCleanupRun === true,
+      Database: capabilities.databaseStorage === true,
+    }),
+  );
+}
 
 export const loadSettings = action(function* loadSettings(draft: IEnvironment): ActionGenerator {
   draft.Local.ClientSettings = yield* storedClientSettingsEffect();

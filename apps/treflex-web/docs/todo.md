@@ -83,7 +83,8 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
 - **Terminal.** The thread's other server terminals as tabs, from the terminal metadata stream, and stock's script reuse of an idle shell. See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
 - **Right panel surfaces.** The rest of Files, then Pull request and Browser, which the launcher lists but disables (Tam left the order open, 2026-11-23). Keep right-panel changes from the diff panel and these from running at once.
   - What's left of Files: the PDF, Office, notebook and Mermaid previews, then the EPUB, archive, disk image, SQLite and audio waveform viewers. See "Files preview".
-- **Settings pages.** Build the pages still greyed out in the nav, in this order: Maintenance and its Diagnostics page, Scheduled tasks, Sharing & access, Secrets, then the server settings of Browser and Devices.
+  - With Pull request, add the Diffs & pull requests page's Pull requests section and its two switches, "Open subagents, pull requests, and changes panels proactively" and "Open pull requests in T3 Code".
+- **Settings pages.** Build the pages still greyed out in the nav, in this order: Maintenance's Diagnostics page, Scheduled tasks, Sharing & access, Secrets, then the server settings of Browser and Devices.
   - Environments: build with the multi-machine work.
   - SnapShots: desktop only, so build it if this client ever runs in the desktop app.
 

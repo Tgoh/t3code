@@ -14,7 +14,13 @@ const STEP_CORNERS = {
 };
 
 const INPUT =
-  "h-7.5 w-auto min-w-0 grow-0 bg-transparent px-[calc(--spacing(2.5)-1px)] text-right leading-7.5 tabular-nums outline-none [transition:background-color_5000000s_ease-in-out_0s] sm:h-6.5 sm:leading-6.5";
+  "h-7.5 min-w-0 bg-transparent px-[calc(--spacing(2.5)-1px)] leading-7.5 tabular-nums outline-none [transition:background-color_5000000s_ease-in-out_0s] sm:h-6.5 sm:leading-6.5";
+const INPUT_WIDTHS = {
+  /** Fills the group, its number centred. */
+  fill: "w-full grow text-center",
+  /** As wide as its `size`, its number against the unit that follows. */
+  size: "w-auto grow-0 text-right",
+};
 
 /** The small number field's look. The caller owns its text, steps and commits. */
 export function NumberFieldGroup(props: { children: JSX.Element }) {
@@ -47,9 +53,11 @@ export function NumberFieldStep(props: {
 }
 
 export function NumberFieldInput(
-  props: Omit<JSX.InputHTMLAttributes<HTMLInputElement>, "class" | "type">,
+  props: Omit<JSX.InputHTMLAttributes<HTMLInputElement>, "class" | "type" | "width"> & {
+    width?: keyof typeof INPUT_WIDTHS;
+  },
 ) {
-  const rest = omit(props, "size");
+  const rest = omit(props, "size", "width");
   return (
     <input
       type="text"
@@ -58,7 +66,7 @@ export function NumberFieldInput(
       data-slot="number-field-input"
       {...rest}
       size={props.size ?? 5}
-      class={INPUT}
+      class={`${INPUT} ${INPUT_WIDTHS[props.width ?? "size"]}`}
     />
   );
 }
