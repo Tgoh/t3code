@@ -169,6 +169,7 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
+  focusTextarea,
 } from "./ui/Dialog";
 import { Presence } from "./ui/Presence";
 import { createScrollEnds, getVirtualizedScrollFadeClassName } from "./ui/ScrollArea";
@@ -415,7 +416,7 @@ function CommitDialog(props: {
     void dispatch(toggleCommitFile, work, path, props.status.refName);
   return (
     <Dialog onClose={cancel}>
-      <DialogPopup>
+      <DialogPopup initialFocus={focusTextarea}>
         <DialogHeader>
           <DialogTitle>{COMMIT_DIALOG_TITLE}</DialogTitle>
           <DialogDescription>{COMMIT_DIALOG_DESCRIPTION}</DialogDescription>
