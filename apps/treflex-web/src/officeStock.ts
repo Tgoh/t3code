@@ -14,8 +14,87 @@ export type { PreviewFailureCode } from "../../web/src/components/files/previewF
 export { previewHtml } from "../../web/src/components/files/previewHtml";
 export { readBoundedDocument } from "../../web/src/components/files/readBoundedDocument";
 
+export { externalUrl } from "../../web/src/components/files/office/links";
+export {
+  columnName,
+  contains,
+  coverMerges,
+  extendSelection,
+  hiddenSpan,
+  lastCell,
+  selectCell,
+} from "../../web/src/components/files/office/sheet-cells";
+export {
+  headerHeight,
+  paintCells,
+  type Painted,
+  paintHeaders,
+  paintSelection,
+  shiftGrid,
+} from "../../web/src/components/files/office/sheet-paint";
+export type {
+  SheetFrameRequest,
+  SheetLayout,
+  SheetMethods,
+  SheetTab,
+} from "../../web/src/components/files/office/sheet-protocol";
+export {
+  bufferedViewport,
+  cachedViewport,
+  retainCachedViewport,
+} from "../../web/src/components/files/office/sheet-viewport";
+export type {
+  SlideMethods,
+  SlideSummary,
+} from "../../web/src/components/files/office/slide-protocol";
+export {
+  rasterize,
+  type VectorBitmap,
+  type VectorRequest,
+} from "../../web/src/components/files/office/vector-pictures";
+export {
+  layerFont,
+  lineHeight,
+  type WordLink,
+  type WordMethods,
+  type WordPageSize,
+  type WordSpan,
+} from "../../web/src/components/files/office/word-protocol";
+export {
+  createWorkerClient,
+  SupersededError,
+} from "../../web/src/components/files/office/worker-rpc";
+// By path, because only apps/web depends on the package.
+export {
+  type CellAddr,
+  cellAtPoint,
+  extendTo,
+  normalizeRange,
+  parseHyperlinkLocation,
+  safeExternalHyperlink,
+  type Selection,
+  selectionKeyReducer,
+} from "../../web/node_modules/@betteroffice/xlsx/dist/headless.js";
+
 /** Opens a document with stock's limits on untrusted files, off the main thread. */
 export const startOfficeWorker = () =>
   new Worker(new URL("../../web/src/components/files/officePreview.worker.ts", import.meta.url), {
     type: "module",
   });
+
+export const startWordWorker = () =>
+  new Worker(new URL("../../web/src/components/files/office/document.worker.ts", import.meta.url), {
+    type: "module",
+  });
+
+export const startSlideWorker = () =>
+  new Worker(
+    new URL("../../web/src/components/files/office/presentation.worker.ts", import.meta.url),
+    { type: "module" },
+  );
+
+export const startSheetWorker = () =>
+  new Worker(
+    new URL("../../web/src/components/files/office/spreadsheet.worker.ts", import.meta.url),
+    { type: "module" },
+  );

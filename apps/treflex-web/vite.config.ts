@@ -64,7 +64,6 @@ function dropUnreferencedAssets(): Plugin {
           name: fileName.slice(fileName.lastIndexOf("/") + 1),
           referencedBy: new Set<string>(),
         }));
-      if (candidates.length === 0) return;
 
       // A suffix lookup checks each extension occurrence without rescanning the bundle per asset.
       const suffixLength = candidates.reduce(
@@ -110,6 +109,8 @@ function dropUnreferencedAssets(): Plugin {
           removed = true;
         }
       }
+      if (!dropped.some((fileName) => fileName.endsWith(".wasm")))
+        this.error("found no unused Office engine to drop");
       this.info(`dropped ${dropped.length} files nothing loads: ${dropped.join(", ")}`);
     },
   };
@@ -126,6 +127,26 @@ function wholeCjkFontsOnly(): Plugin {
       const stripped = code.replace(CJK_SLICE_ENTRY, "");
       if (stripped === code) this.error("found no CJK font slice entries to drop");
       return { code: stripped, map: null };
+    },
+  };
+}
+
+/**
+ * Vitest routes every dynamic import through a global it sets in a worker's own body, which runs
+ * after the worker's imports. The PowerPoint engine imports dynamically as it loads, so the global
+ * has to come from an import ahead of it.
+ */
+function earlyWorkerImports(): Plugin {
+  const runner = "globalThis.__vitest_browser_runner__={wrapDynamicImport:(load)=>load()}";
+  return {
+    name: "treflex-early-worker-imports",
+    enforce: "pre",
+    transform(code, id) {
+      if (!/[?&]worker_file&type=module/.test(id)) return;
+      return {
+        code: `import "data:text/javascript,${encodeURIComponent(runner)}";${code}`,
+        map: null,
+      };
     },
   };
 }
@@ -239,12 +260,16 @@ export default defineConfig(({ mode }) => ({
             },
             {
               extends: true,
+              plugins: [earlyWorkerImports()],
               // Vitest's browser server inherits `server`, so two test runs would want one port.
               server: { strictPort: false },
               cacheDir: browserTestCache(),
               // The scan doesn't follow workers, and one whose packages it missed reloads the test.
               optimizeDeps: {
-                entries: ["../web/src/components/files/officePreview.worker.ts"],
+                entries: [
+                  "../web/src/components/files/officePreview.worker.ts",
+                  "../web/src/components/files/office/*.worker.ts",
+                ],
               },
               test: {
                 name: "browser",
