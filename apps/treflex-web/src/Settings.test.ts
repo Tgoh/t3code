@@ -8,7 +8,7 @@ import { serverFailure } from "./Infrastructure/serverError";
 import {
   autoRefreshLimits,
   openView,
-  saveSnoozePresets,
+  saveServerSettings,
   showDetailsItem,
   toggleModelFavorite,
   updateAllProviders,
@@ -266,7 +266,9 @@ describe("settings and usage", () => {
       },
     });
     const save = () =>
-      server.runtime.dispatch(saveSnoozePresets, server.envId(), [{ kind: "after", minutes: 45 }]);
+      server.runtime.dispatch(saveServerSettings, server.envId(), {
+        snoozePresets: [{ kind: "after", minutes: 45 }],
+      });
     expect(await save()).toBe(false);
     expect(server.takeToasts().map((toast) => [toast.Title, toast.Description])).toEqual([
       ["Setting not saved", "settings.json is read-only"],
