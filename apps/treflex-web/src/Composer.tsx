@@ -142,6 +142,7 @@ import ThreadSession, {
   pendingApprovals,
   projectId,
   promptHistory,
+  providerSendBlock,
   questionTarget,
   queueAction,
   queueShortcuts,
@@ -305,7 +306,8 @@ function SendButton(props: {
         ? props.resumes
           ? "Resuming"
           : "Sending"
-        : (props.label ??
+        : (props.blocked ??
+          props.label ??
           (props.resumes ? "Resume thread" : null) ??
           (props.compacts !== null
             ? "Compact and send"
@@ -725,6 +727,7 @@ export function Composer(props: {
   const sessionEarlierPrompts = useSelect(earlierPrompts, session);
   const sessionEffectiveRuntimeMode = useSelect(effectiveRuntimeMode, session);
   const sessionRuntimeModes = useSelect(runtimeModes, session);
+  const sessionProviderSendBlock = useSelect(providerSendBlock, session);
   const sessionPendingApprovals = useSelect(pendingApprovals, session);
   const sessionApprovalPlaceholder = useSelect(approvalPlaceholder, session);
   const sessionResumable = useSelect(resumable, session);
@@ -812,7 +815,7 @@ export function Composer(props: {
     (keys().length > 0 ? KEYS_BLOCK_SEND : null) ??
     (dictating() && preparing().length > 0 ? "Waiting for images to finish preparing" : null) ??
     ceiling()?.Denial ??
-    null;
+    sessionProviderSendBlock();
   const sendHeld = () => sessionHeldSend();
   const canSend = () =>
     blocked() === null && !sending() && !resuming() && !sendHeld() && holdsMessage();
@@ -824,6 +827,7 @@ export function Composer(props: {
     !holdsMessage() &&
     keys().length === 0 &&
     sessionResumable() !== null;
+  const canResume = () => resumes() && !resuming() && blocked() === null;
   const [unseen, setUnseen] = createSignal<ReadonlySet<string>>(new Set());
   const typingGuard = createTypingGuard(setUnseen);
   onCleanup(() => typingGuard.dispose());
@@ -1552,8 +1556,8 @@ export function Composer(props: {
                   sending={sending() || resuming()}
                   held={sendHeld()}
                   resumes={resumes()}
-                  disabled={!canSend() && (!resumes() || resuming())}
-                  blocked={null}
+                  disabled={!canSend() && !canResume()}
+                  blocked={blocked()}
                   compacts={compacts()}
                   shiftAlternate={requiresModifier()}
                   // The collapsed composer hides the compact toggle, so it opens rather than sends.
@@ -1853,9 +1857,7 @@ export function Composer(props: {
               held={sendHeld()}
               resumes={resumes()}
               disabled={
-                !canSend() &&
-                (!resumes() || resuming()) &&
-                !(dictating() && voice().Phase !== "preparing")
+                !canSend() && !canResume() && !(dictating() && voice().Phase !== "preparing")
               }
               blocked={blocked()}
               compacts={compacts()}

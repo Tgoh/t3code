@@ -1,6 +1,5 @@
 import { EXTENSION_TO_FILE_FORMAT } from "@pierre/diffs";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
-import { isMacPlatform } from "@t3tools/shared/keybindings";
 import {
   createEffect,
   createSignal,
@@ -16,11 +15,11 @@ import { useProvider, useSelect } from "treflex-solid";
 
 import { DocumentFrame } from "./DocumentFrame";
 import Environment from "./Environment";
-import { createPositionMemory, isSelectAllKey } from "./filePreview";
-import { NOTICE, SourceView } from "./fileSurface";
+import { createPositionMemory } from "./filePreview";
+import { NOTICE, selectContents, SourceView } from "./fileSurface";
 import { Markdown } from "./Markdown";
-import type { NotebookCell, OfficeWorkerResult } from "./officeStock";
 import { wordWrap } from "./Settings";
+import type { NotebookCell, OfficeWorkerResult } from "./stockFiles";
 import { Button } from "./ui/Button";
 
 // Follows apps/web/src/components/files/NotebookPreview.tsx.
@@ -232,14 +231,7 @@ export default function NotebookView(props: {
       <div
         ref={(element: HTMLDivElement) => (scroller = element)}
         class="scrollbar-gutter-both min-h-0 flex-1 overflow-auto"
-        onKeyDown={(event) => {
-          // A code cell's view answers for itself; this sees fields inside its shadow root too.
-          const origin = event.composedPath()[0];
-          if (event.defaultPrevented || (origin as Element).matches("input, textarea")) return;
-          if (!isSelectAllKey(event, isMacPlatform(navigator.platform))) return;
-          event.preventDefault();
-          scroller.ownerDocument.getSelection()?.selectAllChildren(scroller);
-        }}
+        onKeyDown={(event) => selectContents(event, scroller)}
         onScroll={() => save(shown())}
       >
         <div tabindex={-1} aria-keyshortcuts="Space Shift+Space" class="min-h-full outline-none">

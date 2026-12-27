@@ -37,6 +37,7 @@ import {
   named,
   providerRows,
   providerSummary,
+  removalOf,
   removedModelPatch,
   usageAccessDescription,
   usageAccessWrite,
@@ -378,6 +379,36 @@ describe("a change to a provider", () => {
     expect(driverDenial(policy, "claudeAgent")).toBeNull();
     expect(driverDenial(policy, "codex")).toContain("Codex");
     expect(driverDenial(undefined, "codex")).toBeNull();
+  });
+});
+
+describe("removing a provider's settings", () => {
+  const removal = (InstanceId: string, instance: Record<string, unknown> & { driver: string }) =>
+    removalOf(settingsOf({ providerInstances: { [InstanceId]: instance } }), {
+      InstanceId,
+      Driver: instance.driver,
+      Name: "Mine",
+    });
+
+  it("resets a driver's own instance, and warns when that turns it off", () => {
+    expect(removal("codex", { driver: "codex" })).toMatchObject({ Kind: "reset", AgentId: null });
+    expect(removal("codex", { driver: "codex" })?.Consequence).not.toContain("turned off");
+    expect(removal("kiro", { driver: "kiro", enabled: true })?.Consequence).toContain("turned off");
+    expect(
+      removalOf(settingsOf(), { InstanceId: "codex", Driver: "codex", Name: "Codex" }),
+    ).toBeNull();
+  });
+
+  it("deletes any other, naming only a registry agent's files to go too", () => {
+    const config = { agentId: "made-up-agent" };
+    expect(removal("codex_2", { driver: "codex" })).toMatchObject({ Kind: "delete" });
+    expect(removal("one", { driver: "acpRegistry", config })).toMatchObject({
+      Kind: "delete",
+      AgentId: "made-up-agent",
+    });
+    expect(
+      removal("one", { driver: "acpRegistry", config: { ...config, source: "local" } })?.AgentId,
+    ).toBeNull();
   });
 });
 

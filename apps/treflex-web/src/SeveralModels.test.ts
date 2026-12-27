@@ -18,6 +18,8 @@ import {
   send,
   setDraft,
   toggleModel,
+  limitingInstance,
+  providerSendBlock,
 } from "./ThreadSession";
 
 const MODELS = [
@@ -168,6 +170,16 @@ describe("choosing several models", () => {
     await at.toggle("two");
     expect(at.runtime.select(runtimeModes, at.draft())).toEqual(["full-access"]);
   });
+
+  it("is under a provider's folder limits only while every model chosen is that provider's", async () => {
+    const at = await draftIn();
+    const limiting = () => at.runtime.select(limitingInstance, at.draft());
+    expect(limiting()).toBe("devReplay");
+    await at.toggle("two");
+    expect(limiting()).toBe("devReplay");
+    await at.runtime.dispatch(toggleModel, at.draft(), "claudeAgent", "opus");
+    expect(limiting()).toBeNull();
+  });
 });
 
 describe("sending to several models", () => {
@@ -285,5 +297,20 @@ describe("sending to several models", () => {
     await at.post();
     expect(at.sent).toEqual([]);
     expect(at.draft().SendError).toBe("Provider for one is unavailable.");
+  });
+
+  it("sends nothing to an Antigravity that isn't signed in, saying so beforehand for one model", async () => {
+    const at = await draftIn({
+      provider: { driver: "antigravity", auth: { status: "unauthenticated" } },
+    });
+    await at.pick("one");
+    const reason = "Sign in to Antigravity in provider settings before sending.";
+    expect(at.runtime.select(providerSendBlock, at.draft())).toBe(reason);
+    await at.toggle("two");
+    expect(at.runtime.select(providerSendBlock, at.draft())).toBeNull();
+    await at.write("go");
+    await at.post();
+    expect(at.sent).toEqual([]);
+    expect(at.draft().SendError).toBe(reason);
   });
 });

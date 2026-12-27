@@ -199,7 +199,8 @@ export function PopoverPopup(
       class: props.class,
     });
   return (
-    <Portal>
+    // An open <dialog> is in the top layer, above anything mounted on the body.
+    <Portal mount={trigger?.closest("dialog") ?? document.body}>
       <Show when={props.touchBackdrop}>
         <div
           ref={(held) => popup.backdrop(held)}

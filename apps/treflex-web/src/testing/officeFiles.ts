@@ -9,21 +9,34 @@ function crc32(bytes: Uint8Array): number {
   return ~crc >>> 0;
 }
 
-/** An archive with its entries stored, not compressed. */
-function zip(files: Record<string, string>): Uint8Array<ArrayBuffer> {
+interface IDeflated {
+  /** Raw deflate data. */
+  Data: Uint8Array;
+  /** The expanded size the archive claims, which needn't be true. */
+  Size: number;
+}
+
+/** An archive with its entries stored, apart from those given as already compressed. */
+export function zip(
+  files: Record<string, string | Uint8Array | IDeflated>,
+): Uint8Array<ArrayBuffer> {
   const encoder = new TextEncoder();
   const parts: Uint8Array[] = [];
   const directory: Uint8Array[] = [];
   let offset = 0;
-  for (const [path, text] of Object.entries(files)) {
+  for (const [path, content] of Object.entries(files)) {
     const name = encoder.encode(path);
-    const data = encoder.encode(text);
+    const deflated = typeof content === "object" && "Data" in content ? content : null;
+    const data =
+      deflated?.Data ??
+      (typeof content === "string" ? encoder.encode(content) : (content as Uint8Array));
     const fields = new DataView(new ArrayBuffer(26));
     fields.setUint16(0, 20, true);
+    fields.setUint16(4, deflated ? 8 : 0, true);
     fields.setUint16(8, 0x21, true);
     fields.setUint32(10, crc32(data), true);
     fields.setUint32(14, data.length, true);
-    fields.setUint32(18, data.length, true);
+    fields.setUint32(18, deflated?.Size ?? data.length, true);
     fields.setUint16(22, name.length, true);
     const shared = new Uint8Array(fields.buffer);
     const entry = new DataView(new ArrayBuffer(16));

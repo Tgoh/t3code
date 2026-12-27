@@ -5,7 +5,7 @@ import { createDocumentPage } from "./DocumentFrame";
 import { SurfaceAction } from "./FileHeader";
 import { NOTICE, SUBHEADER } from "./fileSurface";
 import { ChevronLeft, ChevronRight, Minus, Plus, RotateCcw } from "./icons";
-import type { OfficeWorkerResult } from "./officeStock";
+import type { OfficeWorkerResult } from "./stockFiles";
 
 // Follows DocumentPages.tsx and ExtendedOfficeViewer in OfficeViewer.tsx, in
 // apps/web/src/components/files.

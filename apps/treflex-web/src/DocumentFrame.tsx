@@ -4,8 +4,8 @@ import { useProvider, useSelect } from "treflex-solid";
 
 import Environment from "./Environment";
 import { pageTheme } from "./HtmlRender";
-import { documentPageCss, documentPageHtml, previewHtml } from "./officeStock";
 import { colorScheme } from "./Preferences";
+import { documentPageCss, documentPageHtml, previewHtml } from "./stockFiles";
 
 // Follows apps/web/src/components/files/DocumentPages.tsx.
 

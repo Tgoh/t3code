@@ -134,6 +134,7 @@ export const storedPreferences: IPreferences = {
 
 type IEffectModule =
   | typeof import("../Infrastructure/access")
+  | typeof import("../Infrastructure/acpRegistry")
   | typeof import("../Infrastructure/address")
   | typeof import("../Infrastructure/changedFilesMemory")
   | typeof import("../Infrastructure/clientActivity")
@@ -147,9 +148,11 @@ type IEffectModule =
   | typeof import("../Infrastructure/composerRequests")
   | typeof import("../Infrastructure/environmentInfo")
   | typeof import("../Infrastructure/fileTreeMemory")
+  | typeof import("../Infrastructure/folderCatalog")
   | typeof import("../Infrastructure/licenses")
   | typeof import("../Infrastructure/maintenance")
   | typeof import("../Infrastructure/modelMemory")
+  | typeof import("../Infrastructure/modeLimits")
   | typeof import("../Infrastructure/notifications")
   | typeof import("../Infrastructure/pendingKeys")
   | typeof import("../Infrastructure/preferences")

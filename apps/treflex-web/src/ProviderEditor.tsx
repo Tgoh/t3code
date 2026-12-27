@@ -4,7 +4,7 @@ import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { AccentPicker } from "./AccentPicker";
-import { ChevronRight } from "./icons";
+import { ChevronRight, Trash2, Undo2 } from "./icons";
 import type { IWireServerConfig } from "./Infrastructure/settings";
 import type { IEditInstance } from "./instanceEdits";
 import { configText, hasProviderFields } from "./providerFields";
@@ -14,9 +14,11 @@ import {
   accented,
   type IInstanceEdit,
   type IInstanceLocks,
+  type IInstanceRemoval,
   instanceOf,
   type IProviderRow,
   named,
+  removalOf,
   usageAccessDescription,
 } from "./providerSettings";
 import { splitVariables, withFieldVariable, withVariables } from "./providerVariables";
@@ -25,9 +27,20 @@ import { ProviderVersionDetail } from "./ProviderUpdateViews";
 import { RedactedText } from "./RedactedText";
 import { useSecretSources } from "./SecretSourceInput";
 import { SettingsRowFrame, SettingsSection } from "./SettingsView";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "./ui/AlertDialog";
 import { Badge } from "./ui/Badge";
+import { Button } from "./ui/Button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./ui/Collapsible";
 import { DraftInput } from "./ui/DraftInput";
+import { Presence } from "./ui/Presence";
 import { Switch } from "./ui/Switch";
 import { VariableFieldRow, VariablesRow } from "./VariableRows";
 
@@ -78,6 +91,58 @@ function FoldedSection(props: { title: string; children: JSX.Element }) {
   );
 }
 
+function RemoveButton(props: {
+  row: IProviderRow;
+  removal: IInstanceRemoval;
+  disabled: boolean;
+  onRemove: (removal: IInstanceRemoval) => void;
+}) {
+  const [asking, setAsking] = createSignal<IInstanceRemoval | null>(null);
+  const resets = () => props.removal.Kind === "reset";
+  const label = () =>
+    resets() ? `Reset ${props.row.Name} to defaults` : `Delete instance ${props.row.InstanceId}`;
+  return (
+    <>
+      <Button
+        size="icon-xs"
+        variant={resets() ? "ghost-muted" : "ghost-destructive"}
+        disabled={props.disabled}
+        aria-label={label()}
+        data-tip={resets() ? "Reset to defaults" : "Delete provider"}
+        onClick={() => setAsking(props.removal)}
+      >
+        <Show when={resets()} fallback={<Trash2 />}>
+          <Undo2 />
+        </Show>
+      </Button>
+      <Presence when={asking()}>
+        {(removal) => (
+          <AlertDialog onClose={() => setAsking(null)}>
+            <AlertDialogPopup>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{removal().Question}</AlertDialogTitle>
+                <AlertDialogDescription>{removal().Consequence}</AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogClose variant="outline">Cancel</AlertDialogClose>
+                <Button
+                  variant="destructive"
+                  onClick={() => {
+                    props.onRemove(removal());
+                    setAsking(null);
+                  }}
+                >
+                  {removal().Kind === "reset" ? "Reset provider" : "Remove provider"}
+                </Button>
+              </AlertDialogFooter>
+            </AlertDialogPopup>
+          </AlertDialog>
+        )}
+      </Presence>
+    </>
+  );
+}
+
 export function ProviderEditor(props: {
   row: IProviderRow;
   config: IWireServerConfig;
@@ -86,6 +151,7 @@ export function ProviderEditor(props: {
   canManage: boolean;
   canPrefer: boolean;
   onEdit: IEditInstance;
+  onRemove: (removal: IInstanceRemoval) => void;
 }) {
   const row = () => props.row;
   const client = () => getProviderClient(row().Driver);
@@ -139,13 +205,25 @@ export function ProviderEditor(props: {
         title={row().Name}
         icon={props.icon}
         action={
-          <Show when={client()?.badgeLabel}>
-            {(label) => (
-              <Badge variant="warning" size="sm">
-                {label()}
-              </Badge>
-            )}
-          </Show>
+          <div class="-me-2 flex shrink-0 items-center gap-1.5">
+            <Show when={client()?.badgeLabel}>
+              {(label) => (
+                <Badge variant="warning" size="sm">
+                  {label()}
+                </Badge>
+              )}
+            </Show>
+            <Show when={removalOf(props.config.settings, row())}>
+              {(removal) => (
+                <RemoveButton
+                  row={row()}
+                  removal={removal()}
+                  disabled={!props.canManage}
+                  onRemove={props.onRemove}
+                />
+              )}
+            </Show>
+          </div>
         }
       >
         <SettingsRowFrame title="Status" description={<StatusLine row={row()} />} />

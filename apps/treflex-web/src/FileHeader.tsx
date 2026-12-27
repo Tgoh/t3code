@@ -23,9 +23,13 @@ export function SurfaceAction(props: {
   label: string;
   pressed?: boolean;
   disabled?: boolean;
+  /** Keeps keyboard focus on the button when pressing it disables it. */
+  focusableWhenDisabled?: boolean;
   onPress: () => void;
   children: JSX.Element;
 }) {
+  const disabled = () => props.disabled === true;
+  const focusable = () => disabled() && props.focusableWhenDisabled === true;
   return (
     <Show
       when={props.pressed !== undefined}
@@ -36,8 +40,11 @@ export function SurfaceAction(props: {
           class="shrink-0"
           aria-label={props.label}
           data-tip={props.label}
-          disabled={props.disabled ?? false}
-          onClick={() => props.onPress()}
+          disabled={disabled() && !focusable()}
+          aria-disabled={focusable() ? "true" : undefined}
+          onClick={() => {
+            if (!disabled()) props.onPress();
+          }}
         >
           {props.children}
         </Button>
@@ -50,7 +57,7 @@ export function SurfaceAction(props: {
         pressed={props.pressed === true}
         aria-label={props.label}
         data-tip={props.label}
-        disabled={props.disabled ?? false}
+        disabled={disabled()}
         onClick={() => props.onPress()}
       >
         {props.children}

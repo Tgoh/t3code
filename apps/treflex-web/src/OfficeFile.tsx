@@ -24,6 +24,7 @@ import {
   useReconnects,
   useSignedMedia,
 } from "./fileSurface";
+import { errorText, failureText } from "./previewFailureText";
 import {
   isPreviewError,
   officePreviewDownloadLimit,
@@ -31,8 +32,7 @@ import {
   type OfficeWorkerResult,
   readBoundedDocument,
   startOfficeWorker,
-} from "./officeStock";
-import { errorText, failureText } from "./previewFailureText";
+} from "./stockFiles";
 
 const NotebookView = lazy(() => import("./NotebookView"));
 const WordDocument = lazy(() => import("./WordDocument"));

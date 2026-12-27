@@ -3,7 +3,7 @@ import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, For, onCleanup, Show, untrack } from "solid-js";
 
 import { isSelectAllKey } from "./filePreview";
-import { rasterize, type VectorBitmap, type VectorRequest } from "./officeStock";
+import { rasterize, type VectorBitmap, type VectorRequest } from "./stockFiles";
 import { cleanupRef } from "./ui/cleanupRef";
 
 // Follows OfficePages.tsx and the paint functions of WordDocument.tsx and Presentation.tsx, in

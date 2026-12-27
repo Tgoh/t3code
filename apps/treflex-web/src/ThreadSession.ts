@@ -13,6 +13,7 @@ import {
   threadSupportsProviderHandoff,
 } from "@t3tools/client-runtime/state/thread-workflows";
 import { COMPACT_COMMAND_PATTERN } from "@t3tools/client-runtime/state/context-window";
+import { getAntigravitySendBlockReason } from "@t3tools/client-runtime/provider-setup";
 import { sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { rewindFileRestore } from "@t3tools/client-runtime/state/thread-repositories";
 import {
@@ -517,6 +518,24 @@ function* effectiveProvider(draft: IThreadSession): SelectorGenerator<IProviderO
 
 function* offeredProviders(draft: IThreadSession): SelectorGenerator<IProviderOption[]> {
   return (yield* getData(draft, "Replica"))?.Providers ?? [];
+}
+
+// Follows providerSendBlockReason in apps/web/src/components/chat/ChatComposer.tsx.
+/** Why the provider shown can't take a message, or null. Several models are each checked as they start. */
+export function* providerSendBlock(draft: IThreadSession): SelectorGenerator<string | null> {
+  const model = yield* effectiveModel(draft);
+  if (model === null || draft.SeveralModels !== undefined) return null;
+  const providers = (yield* getData(draft, "Replica"))?.Config?.providers ?? [];
+  const provider = providers.find((held) => held.instanceId === model.instanceId);
+  return getAntigravitySendBlockReason(provider, model.model);
+}
+
+// Follows draftRuntimeModeLimitsInstance in apps/web/src/components/chat/runtimeModeConfig.ts.
+/** The one provider the next send uses, whose limits in the folder apply; null for a mix of them. */
+export function* limitingInstance(draft: IThreadSession): SelectorGenerator<string | null> {
+  const [first, ...others] = draft.SeveralModels ?? [];
+  if (first === undefined) return (yield* effectiveProvider(draft))?.InstanceId ?? null;
+  return others.every((held) => held.instanceId === first.instanceId) ? first.instanceId : null;
 }
 
 function* threadModelSelection(

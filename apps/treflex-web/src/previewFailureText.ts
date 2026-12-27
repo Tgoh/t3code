@@ -1,7 +1,7 @@
 import { isZipError, type ZipErrorCode } from "@t3tools/client-runtime/zip/error";
 import { zipErrorText } from "@t3tools/client-runtime/zip/error-messages";
 
-import { isPreviewError, type PreviewFailure, type PreviewFailureCode } from "./officeStock";
+import { isPreviewError, type PreviewFailure, type PreviewFailureCode } from "./stockFiles";
 
 // Follows apps/web/src/components/files/previewFailureMessages.ts, which needs React at run time.
 
