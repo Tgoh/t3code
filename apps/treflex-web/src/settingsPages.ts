@@ -1,3 +1,4 @@
+import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
   DEFAULT_SERVER_SETTINGS,
   DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT,
@@ -47,7 +48,7 @@ export const SETTINGS_NAV = [
     Group: "Code",
     Pages: [
       { Id: "projects", Label: "Projects", Icon: "PanelsTopLeft", Built: true },
-      { Id: "source-control", Label: "Source control", Icon: "GitBranch", Built: false },
+      { Id: "source-control", Label: "Source control & issues", Icon: "GitBranch", Built: true },
       { Id: "worktrees", Label: "Worktrees", Icon: "FolderTree", Built: true },
     ],
   },
@@ -138,10 +139,20 @@ export interface ISettingRow {
   Nested?: true;
   /** The row a search goes to instead, for one that isn't always on the page. */
   SearchId?: string;
+  /** A text box under the row's control, which belongs to one of its choices. */
+  Below?: {
+    Label: string;
+    Placeholder: string;
+    /** Null while the box doesn't apply. */
+    Read: (held: ISettingsHeld) => string | null;
+    Write: (text: string) => ISettingWrite;
+  };
 }
 
 export interface ISettingsSection {
   Title: string;
+  /** Shown above the rows, for what someone should know before changing any of them. */
+  Notice?: (held: ISettingsHeld) => string;
   Rows: ISettingRow[];
   /** Folded away under Advanced at the section's end. */
   Advanced?: ISettingRow[];
@@ -1038,6 +1049,15 @@ const WORKTREES: ISettingsSection[] = [
       Otherwise:
         "Update the selected environments to use storage cleanup, or choose a machine that supports it.",
     },
+    Notice: (held) => {
+      const keep = cleanupRules(held)?.worktreeKeepWhen;
+      if (keep === "any-local-files") return "Changes here take effect at once.";
+      const files =
+        keep === "tracked-changes"
+          ? "Untracked files, and files git ignores, such as .env,"
+          : "Files git ignores, such as .env,";
+      return `Changes here take effect at once. ${files} are deleted with a worktree unless you keep worktrees with any local files.`;
+    },
     Rows: [
       cleanupRow("worktreeOnDelete", {
         Id: "worktreeOnDelete",
@@ -1105,7 +1125,152 @@ const WORKTREES: ISettingsSection[] = [
   },
 ];
 
+const WRITING_DEFAULTS = DEFAULT_SERVER_SETTINGS.sourceControlWritingStyle;
+const REVIEW_GUIDES_ID = "reviewGuidesEnabled";
+
+const WRITING_STYLES: Record<string, { Label: string; Description: string }> = {
+  repo_conventions: {
+    Label: "Repository conventions",
+    Description:
+      "Commit messages and pull request titles and descriptions match each project's history.",
+  },
+  conventional_commits: {
+    Label: "Conventional Commits",
+    Description: "Conventional Commit prefixes, with short pull request titles and descriptions.",
+  },
+  custom: {
+    Label: "Custom instructions",
+    Description:
+      "Your instructions shape commit messages and pull request titles and descriptions.",
+  },
+};
+
+const writingStyle = (patch: Record<string, unknown>): ISettingWrite => ({
+  Store: "server",
+  Patch: { sourceControlWritingStyle: patch } as IWireSettingsPatch,
+});
+
+// Follows the source control rows of ProjectDefaultsSettings.tsx and SourceControlWritingSettings.tsx,
+// leaving out the writer and review guide models, since Settings has no model picker here.
+const SOURCE_CONTROL: ISettingsSection[] = [
+  {
+    Title: "Repositories",
+    Rows: [
+      serverRow("defaultAutoPull", {
+        Id: "defaultAutoPull",
+        Title: "Automatically pull",
+        Description:
+          "Keeps the default branch current when the checkout has no local changes or commits. Projects can override it.",
+        Control: switchControl,
+        Default: false,
+      }),
+      serverRow("removeAgentCreditsOnMerge", {
+        Id: "removeAgentCreditsOnMerge",
+        Title: "Remove agent credits when merging",
+        Description:
+          "Remove recognized agent credit lines from merge and squash messages on hosts that support it, keeping human co-authors. Includes auto-merge. Excludes merge queues, stack merges, and existing commits.",
+        Control: switchControl,
+        Default: false,
+      }),
+      serverRow(
+        "pullRequestMergeMethod",
+        {
+          Id: "pullRequestMergeMethod",
+          Title: "Default merge method",
+          Description:
+            "Pull requests start with this method. Last selected reuses whatever you chose most recently on this device.",
+          Control: {
+            Kind: "select",
+            Options: options({
+              last: "Last selected",
+              merge: "Merge",
+              squash: "Squash and merge",
+              rebase: "Rebase and merge",
+            }),
+          },
+          Default: "last",
+          Applied: false,
+        },
+        "last",
+      ),
+    ],
+  },
+  {
+    Title: "Commits & pull requests",
+    Rows: [
+      {
+        Id: "sourceControlWritingStyle",
+        Title: "Commit and pull request writing",
+        Description: (held) =>
+          WRITING_STYLES[held.Server?.sourceControlWritingStyle.mode ?? WRITING_DEFAULTS.mode]
+            ?.Description ?? "",
+        Control: {
+          Kind: "select",
+          Options: Object.entries(WRITING_STYLES).map(([Value, { Label }]) => ({ Value, Label })),
+        },
+        Applied: true,
+        Read: (held) => held.Server?.sourceControlWritingStyle.mode ?? null,
+        Write: (value) => writingStyle({ mode: value }),
+        Reset: (held) => {
+          const style = held.Server?.sourceControlWritingStyle;
+          const { mode, customInstructions } = WRITING_DEFAULTS;
+          return style === undefined ||
+            (style.mode === mode && style.customInstructions === customInstructions)
+            ? null
+            : writingStyle({ mode, customInstructions });
+        },
+        Below: {
+          Label: "Custom commit and pull request instructions",
+          Placeholder:
+            "Keep commit subjects under 60 characters. Keep pull request descriptions short and plain.",
+          Read: (held) => {
+            const style = held.Server?.sourceControlWritingStyle;
+            return style?.mode === "custom" ? style.customInstructions : null;
+          },
+          Write: (text) => writingStyle({ customInstructions: text.trim() }),
+        },
+      },
+      serverRow("reviewGuidesEnabled", {
+        Id: REVIEW_GUIDES_ID,
+        Title: "Review guides (beta)",
+        Description:
+          "Add a Guide tab to pull requests. An agent explains the changes and points out decisions that need review.",
+        Control: switchControl,
+        Applied: false,
+      }),
+      serverRow("reviewGuideInstructions", {
+        Id: "reviewGuideInstructions",
+        SearchId: REVIEW_GUIDES_ID,
+        Title: "Review guide instructions",
+        Description:
+          "Your preferences for review guides: what to show first, dwell on, or skip. The guide's format and coverage stay the same.",
+        Control: {
+          Kind: "textarea",
+          Placeholder:
+            "Show service interfaces before implementations. Skip test files unless they change behavior. Keep summaries to two sentences.",
+        },
+        Default: "",
+        Applied: false,
+        Visible: (held) => held.Server?.reviewGuidesEnabled === true,
+      }),
+    ],
+    Advanced: [
+      {
+        Id: "followChangeRequestTemplates",
+        Title: "Follow pull request templates",
+        Description: "Use the repository's pull request template when it has one.",
+        Control: switchControl,
+        Applied: true,
+        Default: WRITING_DEFAULTS.followChangeRequestTemplates,
+        Read: (held) => held.Server?.sourceControlWritingStyle.followChangeRequestTemplates ?? null,
+        Write: (value) => writingStyle({ followChangeRequestTemplates: value }),
+      },
+    ],
+  },
+];
+
 export const SETTINGS_SECTIONS = {
+  "source-control": SOURCE_CONTROL,
   general: GENERAL,
   appearance: APPEARANCE,
   chat: CHAT,
@@ -1124,8 +1289,33 @@ export interface ISettingsSearchItem {
   Capability?: ICapability;
 }
 
+type IOtherSearchItem = Omit<ISettingsSearchItem, "Text"> & { Description: string };
+
+export const VERSION_CONTROL_ID = "sourceControl";
+export const ISSUE_TRACKERS_ID = "issueTrackers";
+export const hostSettingsId = (kind: string) => `sourceControlHost-${kind}`;
+
+// Follows sourceControlHostSearchItems in settingsSearch.ts.
+const HOST_SEARCH_ITEMS = sourceControlClients.definitions.flatMap(
+  (definition): IOtherSearchItem[] => {
+    const { credentials, kind, label, searchKeywords, settings } = definition;
+    if (settings === undefined) return [];
+    const words = credentials
+      ? `${credentials.cliName} account login user host switch multiple accounts disable sign in token personal access token pat api key credential${credentials.accountRules ? " owner organization org work company per repository" : ""}`
+      : `${Object.keys(settings.fields).join(" ")} token credentials sign in`;
+    return [
+      {
+        Id: hostSettingsId(kind),
+        Title: credentials ? `${label} accounts and token` : `${label} credentials`,
+        Page: "source-control",
+        Description: `${(searchKeywords ?? []).join(" ")} ${words}`,
+      },
+    ];
+  },
+);
+
 // The rows built outside SETTINGS_SECTIONS, so search finds them too.
-const OTHER_SEARCH_ITEMS: Array<Omit<ISettingsSearchItem, "Text"> & { Description: string }> = [
+const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
   {
     Id: "colorScheme",
     Title: "Color scheme",
@@ -1158,6 +1348,20 @@ const OTHER_SEARCH_ITEMS: Array<Omit<ISettingsSearchItem, "Text"> & { Descriptio
     Page: "threads",
     Description: "Snooze presets times later tonight tomorrow next week remind",
   },
+  {
+    Id: VERSION_CONTROL_ID,
+    Title: "Source control",
+    Page: "source-control",
+    Description:
+      "Version control git jujutsu hosting integrations credentials scan server environment",
+  },
+  {
+    Id: ISSUE_TRACKERS_ID,
+    Title: "Issue trackers",
+    Page: "source-control",
+    Description: "linear jira issues tracker team api key connect bind project",
+  },
+  ...HOST_SEARCH_ITEMS,
   { Id: "archivedThreads", Title: "Archived threads", Page: "archived", Description: "Unarchive" },
   { Id: "version", Title: "Version", Page: "about", Description: "Current version" },
   { Id: "privacyPolicy", Title: "Privacy policy", Page: "about", Description: "Legal" },

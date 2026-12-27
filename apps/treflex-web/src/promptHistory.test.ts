@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { caretOnEdge, promptHistoryEntries, stepPromptHistory } from "./promptHistory";
+import { promptHistoryEntries, stepPromptHistory } from "./promptHistory";
 import type { ISentMessage } from "./userMessage";
 
 const sent = (id: string, text: string, at: string, extra: Record<string, unknown> = {}) =>
@@ -97,13 +97,5 @@ describe("prompt history", () => {
     expect(
       stepPromptHistory({ Direction: "forward", Entries: entries, Position: null, Current: "" }),
     ).toBeNull();
-  });
-
-  it("moves only from the first line up or the last line down", () => {
-    expect(caretOnEdge("one\ntwo", 2, 2, "backward")).toBe(true);
-    expect(caretOnEdge("one\ntwo", 5, 5, "backward")).toBe(false);
-    expect(caretOnEdge("one\ntwo", 5, 5, "forward")).toBe(true);
-    expect(caretOnEdge("one\ntwo", 2, 2, "forward")).toBe(false);
-    expect(caretOnEdge("one", 0, 2, "backward")).toBe(false);
   });
 });

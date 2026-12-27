@@ -24,6 +24,7 @@ import {
   defaultBase,
   fileModeOf,
   type IBaseRef,
+  type IDraftWorkspace,
   type IEnvMode,
   type INewWorktree,
   type IPreviousWorktree,
@@ -68,7 +69,12 @@ export function* draftWorkspace(
   draft: IThreadSession,
 ): SelectorGenerator<IResolvedWorkspace | null> {
   if (draft.Workspace === null || draft.NewThreadProjectId === null) return null;
-  return resolveWorkspace(draft.Workspace, yield* workspaceContext(draft));
+  // Each of several models gets its own worktree, whatever was picked.
+  const held: IDraftWorkspace =
+    draft.SeveralModels === undefined
+      ? draft.Workspace
+      : { ...draft.Workspace, Mode: "worktree", WorktreePath: null };
+  return resolveWorkspace(held, yield* workspaceContext(draft));
 }
 
 /** Whether the server is still making a started thread's worktree. */
@@ -428,10 +434,24 @@ export function* readyWorkspace(
   yield* seedBase(draft);
   const shown = yield* select(draftWorkspace, draft);
   const root = (yield* select(checkout, draft))?.ProjectRoot;
-  const plan =
-    shown === null || root === undefined
-      ? null
-      : planWorktree(shown, draft.Workspace?.Head ?? null, root);
+  const head = draft.Workspace?.Head ?? null;
+  // Follows multipleModelSendBlock in apps/web/src/components/chat/composerSend.logic.ts.
+  if (
+    draft.SeveralModels !== undefined &&
+    (shown?.Mode !== "worktree" ||
+      shown.Branch === null ||
+      head?.IsRepo === false ||
+      root === undefined)
+  ) {
+    yield* toast({
+      Kind: "warning",
+      Title: "Choose models and a base branch",
+      Description:
+        "Multiple models need a new thread in a Git project. Each gets its own worktree.",
+    });
+    return { Refused: true, Reason: null };
+  }
+  const plan = shown === null || root === undefined ? null : planWorktree(shown, head, root);
   if (plan === "missingBase") return { Refused: true, Reason: MISSING_BASE };
   const refused = plan === null ? null : yield* approveLayout(draft, projectId);
   return refused ?? { Refused: false, NewWorktree: plan };

@@ -51,7 +51,7 @@ const vcsTarget = (folder: IFolder) => ({
 });
 
 // Follows subscribeDocumentReturn in apps/web/src/lib/documentActivity.ts.
-function onReturn(wake: () => void): () => void {
+export function onReturn(wake: () => void): () => void {
   if (typeof document === "undefined") return () => {};
   const shown = () => {
     if (document.visibilityState === "visible") wake();

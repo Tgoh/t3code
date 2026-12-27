@@ -90,6 +90,7 @@ import { SETTLED_PAGE } from "./olderSettled";
 import { fillSettled, followDevice, setPreferences, sidebarStops } from "./Preferences";
 import type { IShelves } from "./sidebarLayout";
 import { type IArchivePage, loadArchived } from "./ArchivePage";
+import type { ISourceControlPage } from "./SourceControlPage";
 import {
   getDefaultDrafts,
   hasContent,
@@ -107,6 +108,7 @@ import {
   withdrawOvertaken,
   withdrawUndo,
 } from "./ThreadUndo";
+import { startModels } from "./SeveralModels";
 import { followStash } from "./Stash";
 import type { IStashEntry } from "./Infrastructure/stashMemory";
 import type { IUsagePage } from "./UsagePage";
@@ -242,6 +244,7 @@ export interface IEnvironment extends Entity<IEnvironment> {
     Dictation: IDictation;
     UsagePage: IUsagePage | null;
     ArchivePage: IArchivePage | null;
+    SourceControlPage: ISourceControlPage | null;
     Drafts: IDrafts;
     /** Messages set aside on this device, newest first. */
     Stash: IStashEntry[];
@@ -290,6 +293,7 @@ export function* newEnvironment(
     Dictation: dictation,
     UsagePage: null,
     ArchivePage: null,
+    SourceControlPage: null,
     Drafts: getDefaultDrafts(),
     Stash: [],
     ThreadUndo: getDefaultThreadUndo(),
@@ -1660,6 +1664,9 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     if (draft.Local.SelectedThreadId !== ThreadId) return;
     yield* followLive(draft);
     yield* syncAddress(draft, false);
+  },
+  *"Thread/ModelsSent"(draft, launch) {
+    yield* handOff(startModels(draft, launch));
   },
 });
 

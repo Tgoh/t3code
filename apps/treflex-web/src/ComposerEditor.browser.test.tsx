@@ -238,7 +238,7 @@ describe("positions for voice", () => {
     const { editor } = mount({ value: "one\ntwo" });
     caretAt(editor, 2);
     await userEvent.keyboard("{Shift>}{ArrowRight}{ArrowRight}{ArrowRight}{/Shift}");
-    expect(editor.selection()).toEqual({ start: 2, end: 5 });
+    await vi.waitFor(() => expect(editor.selection()).toEqual({ start: 2, end: 5 }));
   });
 
   it("puts the caret after words that arrive in the middle", () => {
@@ -569,6 +569,22 @@ describe("layout", () => {
     const lastLine = element.lastElementChild!.getBoundingClientRect();
     expect(lastLine.bottom).toBeLessThan(element.getBoundingClientRect().bottom);
     expect(host.scrollTop).toBe(0);
+  });
+
+  it("knows the first and last line as drawn, wrapped ones included", () => {
+    const wrapped = "alpha beta gamma delta epsilon zeta eta theta";
+    const { editor } = mount({ width: 120, value: wrapped });
+    const edges = () => [editor.caretOnEdge("start"), editor.caretOnEdge("end")];
+    editor.focusEnd();
+    expect(edges()).toEqual([false, true]);
+    editor.replace(wrapped, 0);
+    expect(edges()).toEqual([true, false]);
+    editor.replace(wrapped, 20);
+    expect(edges()).toEqual([false, false]);
+    editor.replace("one\ntwo", 2);
+    expect(edges()).toEqual([true, false]);
+    editor.replace("", 0);
+    expect(edges()).toEqual([true, true]);
   });
 
   it("takes no focus while disabled", () => {

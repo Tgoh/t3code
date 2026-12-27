@@ -656,6 +656,21 @@ export const RUNTIME_MODES: ReadonlyArray<IWireRuntimeMode> = [
   "full-access",
 ];
 
+// Follows draftSupportedRuntimeModes in apps/web/src/components/chat/runtimeModeConfig.ts.
+/** The modes at least one of these models' providers supports, or undefined for all of them. */
+export function anySupportedModes(
+  providers: readonly IProviderOption[],
+  selections: ReadonlyArray<{ readonly instanceId: string }>,
+): ReadonlyArray<IWireRuntimeMode> | undefined {
+  const supported = selections.map(
+    (selection) =>
+      providers.find((provider) => provider.InstanceId === selection.instanceId)
+        ?.SupportedRuntimeModes ?? [],
+  );
+  if (supported.some((modes) => modes.length === 0)) return undefined;
+  return RUNTIME_MODES.filter((mode) => supported.some((modes) => modes.includes(mode)));
+}
+
 /** The modes a provider supports (all when it reports none) and the mode a thread really runs in. */
 export function compatibleRuntimeMode(
   mode: IWireRuntimeMode,

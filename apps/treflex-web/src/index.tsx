@@ -17,6 +17,7 @@ import {
   archivedShellImpl,
   refreshProvidersImpl,
   refreshUsageRatesImpl,
+  saveSecretSettingsImpl,
   storeClientSettingsImpl,
   storedClientSettingsImpl,
   updateProviderImpl,
@@ -109,6 +110,10 @@ import { shellStream } from "./Infrastructure/shellStream";
 import { rememberedPanelImpl, rememberPanelImpl } from "./Infrastructure/rightPanelMemory";
 import { rememberedTerminalImpl, rememberTerminalImpl } from "./Infrastructure/terminalMemory";
 import { sourceControlImplementations } from "./Infrastructure/sourceControlImpl";
+import {
+  sourceControlSettingsImplementations,
+  windowReturn,
+} from "./Infrastructure/sourceControlSettingsImpl";
 import { terminalSession } from "./Infrastructure/terminalSession";
 import { vcsStatus } from "./Infrastructure/vcsStatus";
 import { threadHistoryPageImpl } from "./Infrastructure/threadHistory";
@@ -211,6 +216,11 @@ runtime.registerImplementation(storeChangedFilesImpl);
 for (const sourceControlImpl of sourceControlImplementations) {
   runtime.registerImplementation(sourceControlImpl);
 }
+for (const settingsImpl of sourceControlSettingsImplementations) {
+  runtime.registerImplementation(settingsImpl);
+}
+runtime.registerResourceType("windowReturn", windowReturn);
+runtime.registerImplementation(saveSecretSettingsImpl);
 runtime.registerResourceType("composerFiles", composerFiles);
 runtime.registerResourceType("vcsStatus", vcsStatus);
 runtime.registerResourceType("gitProgress", gitProgress);

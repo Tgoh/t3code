@@ -122,6 +122,7 @@ import { Switch } from "./ui/Switch";
 import { Textarea } from "./ui/Textarea";
 import { scrollToSetting } from "./navigation";
 import { SnoozePresetsRow } from "./SnoozePresetsRow";
+import { SourceControlSettings } from "./SourceControlSettings";
 import { VoiceSetup } from "./VoiceSettings";
 import type { IShell } from "./Shell";
 import { archivedThreadCommand, currentProjectId, projectCommand } from "./Environment";
@@ -224,6 +225,9 @@ export function SettingsView(props: { page: string }) {
               </Match>
               <Match when={environmentState().Local.ArchivePage} keyed>
                 {(archive) => <ArchivedPage state={archive} />}
+              </Match>
+              <Match when={environmentState().Local.SourceControlPage} keyed>
+                {(sourceControl) => <SourceControlSettings state={sourceControl} />}
               </Match>
               <Match when={page() === "about"}>
                 <AboutPage />
@@ -474,7 +478,7 @@ function useHeld(): () => ISettingsHeld | null {
   };
 }
 
-function Sections(props: { sections: ISettingsSection[]; lastRow?: JSX.Element }) {
+export function Sections(props: { sections: ISettingsSection[]; lastRow?: JSX.Element }) {
   const held = useHeld();
   return (
     <Show when={held()} fallback={<p class={loading}>Loading settings…</p>}>
@@ -491,6 +495,9 @@ function Sections(props: { sections: ISettingsSection[]; lastRow?: JSX.Element }
                     when={unsupported()}
                     fallback={
                       <>
+                        <Show when={section.Notice?.(current())}>
+                          {(text) => <p class={`${note} py-3.5`}>{text()}</p>}
+                        </Show>
                         <For each={rows()}>
                           {(row) => <SettingRowView row={row} held={current()} />}
                         </For>
@@ -681,21 +688,36 @@ function SettingRow(props: { row: ISettingRow; held: ISettingsHeld }) {
   const below = (): JSX.Element => {
     const control = props.row.Control;
     const current = value();
-    if (control.Kind !== "textarea" || current === null) return undefined;
-    return (
-      <div class="mt-3 max-w-2xl pb-3.5">
-        <Textarea
-          rows={4}
-          aria-label={props.row.Title}
-          placeholder={control.Placeholder}
-          value={String(current)}
-          onBlur={(event) => {
-            if (event.currentTarget.value !== current) write(event.currentTarget.value);
-          }}
-        />
-      </div>
+    if (control.Kind === "textarea" && current !== null)
+      return textBox(props.row.Title, control.Placeholder, String(current), write);
+    const box = props.row.Below;
+    const text = box?.Read(props.held) ?? null;
+    if (box === undefined || text === null) return undefined;
+    return textBox(
+      box.Label,
+      box.Placeholder,
+      text,
+      (next) => void dispatch(writeSetting, environment, box.Write(next)),
     );
   };
+  const textBox = (
+    label: string,
+    placeholder: string,
+    text: string,
+    save: (next: string) => void,
+  ) => (
+    <div class="mt-3 max-w-2xl pb-3.5">
+      <Textarea
+        rows={4}
+        aria-label={label}
+        placeholder={placeholder}
+        value={text}
+        onBlur={(event) => {
+          if (event.currentTarget.value !== text) save(event.currentTarget.value);
+        }}
+      />
+    </div>
+  );
   return (
     <SettingsRowFrame
       title={
