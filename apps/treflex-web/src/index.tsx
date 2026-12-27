@@ -80,7 +80,7 @@ import {
   storeDraftImpl,
   storedDraftFilesImpl,
   storedDraftImpl,
-  storedNewThreadImpl,
+  storedNewThreadsImpl,
 } from "./Infrastructure/draftMemory";
 import { rememberedModelsImpl, rememberModelImpl } from "./Infrastructure/modelMemory";
 import { gitProgress } from "./Infrastructure/gitProgress";
@@ -179,7 +179,7 @@ runtime.registerImplementation(rememberPanelImpl);
 runtime.registerImplementation(rememberedModelsImpl);
 runtime.registerImplementation(rememberModelImpl);
 runtime.registerImplementation(storedDraftImpl);
-runtime.registerImplementation(storedNewThreadImpl);
+runtime.registerImplementation(storedNewThreadsImpl);
 runtime.registerImplementation(storeDraftImpl);
 runtime.registerImplementation(storedDraftFilesImpl);
 runtime.registerImplementation(storeDraftFilesImpl);

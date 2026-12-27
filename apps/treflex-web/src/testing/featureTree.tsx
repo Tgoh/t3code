@@ -67,6 +67,7 @@ export function featureTree(
         $Id: "Tree/Session",
         EnvironmentId: "env-1",
         ThreadId: "thread-1",
+        NewThreadProjectId: null,
         Draft: "",
         QueuedEdits: {},
         CommandOutputs: {},
