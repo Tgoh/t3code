@@ -63,6 +63,8 @@ export interface IRespondRequest {
   Decision: IApprovalDecision | null;
   Answers: Record<string, string | ReadonlyArray<string>> | null;
   Dismiss?: true;
+  /** Why an approval is declined, for a provider that takes it. */
+  Feedback?: string;
   /** The composer's pick, when a question answered by message goes to another instance. */
   ModelSelection?: IWireModelSelection;
 }

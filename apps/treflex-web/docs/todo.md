@@ -79,7 +79,7 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
     - `/side` and `/btw`;
     - the read-only bar's live status line (stock's `formatProviderSubagentStatus`), and the pane's "Subagent of" and "Context from" dividers;
     - forgetting the session of a side chat that was deleted unused, which stays until reload.
-- **Composer.** `@` thread items and chips in place of markdown links, the built-in `/model` and `/clear`, keyboard shortcuts, project skills from the workspace snapshot with the Show skills in slash menu setting, and stock's steer-while-approvals-show override. See "Composer: no stash…" and "A send during a run…".
+- **Composer.** `@` thread items and chips in place of markdown links, the built-in `/model` and `/clear`, keyboard shortcuts, and project skills from the workspace snapshot with the Show skills in slash menu setting. See "Composer: no stash…".
 - **Sidebar.** Moving on from the open thread when it's snoozed, stock's sweep (drag from a row's Settle, Un-settle or Wake across others), the Archived undo notice, the auto-settle toggle, and snooze presets on the Threads settings page, which the custom snooze dialog's "Edit snooze options" link needs. See the "Sidebar" entries.
 - **Thread details and git.** Context and usage rows, environment and worktree pickers, View PR, Initialize Git and Publish repository. See "Thread details" and "Thread details, git".
 - **What's left of the right panel's tabs.** Preview file tabs, shown in italics and replaced by the next file, reopening a closed tab, and the setting that shares one panel width between threads. See "Right panel".

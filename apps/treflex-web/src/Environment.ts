@@ -1369,10 +1369,10 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"Dictation/TranscriptRefused"(draft, { ThreadId }) {
     yield* handOff(refuseTranscript(draft.Local.Dictation, ThreadId));
   },
-  *"Dictation/Commit"(draft, { ThreadId, Before, Text, Mode }) {
+  *"Dictation/Commit"(draft, { ThreadId, Before, Text, Mode, Approvals }) {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session === undefined) yield* handOff(refuseTranscript(draft.Local.Dictation, ThreadId));
-    else yield* handOff(applyTranscript(session, Before, Text, Mode));
+    else yield* handOff(applyTranscript(session, Before, Text, Mode, Approvals));
   },
   *"Thread/Started"(draft, { ThreadId }) {
     if (draft.Local.SelectedThreadId !== ThreadId) return;

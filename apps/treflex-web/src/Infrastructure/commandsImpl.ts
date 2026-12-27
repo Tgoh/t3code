@@ -336,7 +336,11 @@ export const respondRequestImpl = implementation(respondRequestEffect, async (in
     input.Dismiss
       ? dismissThreadUserInput(common)
       : input.Decision !== null
-        ? respondToThreadApproval({ ...common, decision: input.Decision })
+        ? respondToThreadApproval({
+            ...common,
+            decision: input.Decision,
+            ...(input.Feedback === undefined ? {} : { feedback: input.Feedback }),
+          })
         : respondToThreadUserInput({
             ...common,
             answers: input.Answers ?? {},

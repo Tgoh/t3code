@@ -15,7 +15,7 @@ import {
   useSelect,
 } from "treflex-solid";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createSignal, flush, For, onSettled, Show } from "solid-js";
+import { createEffect, createSignal, flush, For, onCleanup, onSettled, Show } from "solid-js";
 
 import {
   admitFiles,
@@ -39,6 +39,7 @@ import { dictationTakesEscape } from "./composerFocusRedirect";
 import { CompactToggle, ModelPicker, PermissionsChip } from "./ComposerMenus";
 import { applyMenuItem, type IMenuItem, MENU_PLACEHOLDER } from "./composerMenu";
 import { composerScrollKey, type IComposerScrollKey } from "./composerScroll";
+import { createTypingGuard } from "./composerTypingGuard";
 import Dictation, {
   dictationBusy,
   cancelDictation,
@@ -76,6 +77,7 @@ import ThreadSession, {
   editFromHere,
   send as sendAction,
   addAttachments,
+  approvalPlaceholder,
   canSteer,
   cancelHeldSend,
   compactionOffer,
@@ -84,6 +86,7 @@ import ThreadSession, {
   followUpBehavior,
   heldSend,
   holdSend,
+  pendingApprovals,
   projectId,
   promptHistory,
   removeAttachment,
@@ -559,6 +562,8 @@ export function Composer(props: {
   const sessionPromptHistory = useSelect(promptHistory, session);
   const sessionEarlierPrompts = useSelect(earlierPrompts, session);
   const sessionEffectiveRuntimeMode = useSelect(effectiveRuntimeMode, session);
+  const sessionPendingApprovals = useSelect(pendingApprovals, session);
+  const sessionApprovalPlaceholder = useSelect(approvalPlaceholder, session);
   const sending = useInFlight(sendAction, () => sessionState());
   const rewinding = useInFlight(editFromHere, () => sessionState());
   const held = () => sessionState();
@@ -578,10 +583,12 @@ export function Composer(props: {
   const preview = (id: string) => files.value()?.Previews[id];
   const [pasteAsTextUntil, setPasteAsTextUntil] = createSignal(0);
   const noProvider = () => environmentState().Replica.Providers.length === 0;
+  const approvalAsked = () => !answering() && sessionApprovalPlaceholder() !== null;
   const placeholder = () => {
     const question = asked();
     if (question !== null) return answerPlaceholder(question);
-    return noProvider() ? "Enable a provider in Settings to send a message" : MENU_PLACEHOLDER;
+    if (noProvider()) return "Enable a provider in Settings to send a message";
+    return sessionApprovalPlaceholder() ?? MENU_PLACEHOLDER;
   };
   const text = () => answering()?.progress().CustomAnswer ?? held().Draft;
   const answerLocked = () => {
@@ -617,6 +624,17 @@ export function Composer(props: {
     !sending() &&
     !sendHeld() &&
     (held().Draft.trim() !== "" || held().Attachments.length > 0 || preparing().length > 0);
+  const [unseen, setUnseen] = createSignal<ReadonlySet<string>>(new Set());
+  const typingGuard = createTypingGuard(setUnseen);
+  onCleanup(() => typingGuard.dispose());
+  createEffect(
+    () => sessionPendingApprovals(),
+    (ids) => typingGuard.requests(ids),
+  );
+  const shownApprovals = () => sessionPendingApprovals().filter((id) => !unseen().has(id));
+  // Follows followUpBehavior in apps/web/src/components/chat/ChatComposer.tsx: a send declines the
+  // approvals shown, so it steers the run that waits on them.
+  const followUp = () => (shownApprovals().length > 0 ? "steer" : sessionFollowUpBehavior());
   const phone = createMediaQuery(`${PHONE_QUERY}, ${SHORT_TOUCH_QUERY}`);
   const [focused, setFocused] = createSignal(false);
   const overlays = useOverlays();
@@ -666,6 +684,7 @@ export function Composer(props: {
     if (overlays.open()) return;
     trace("composer left");
     setFocused(false);
+    typingGuard.leave();
   };
   const coarsePointer = createMediaQuery(COARSE_POINTER_QUERY);
   const alternateHeld = useAlternateHeld();
@@ -686,18 +705,21 @@ export function Composer(props: {
     const mode = resolveComposerDispatchMode({
       running: running(),
       alternateModifier: alternate,
-      activeTurnDefault: sessionFollowUpBehavior(),
+      activeTurnDefault: followUp(),
       canSteer: sessionCanSteer(),
     });
+    const approvals = shownApprovals();
     if (dictating()) {
       props.onSend?.();
-      void dispatch(sendAfterDictation, dictation, held().ThreadId, mode);
+      typingGuard.release();
+      void dispatch(sendAfterDictation, dictation, held().ThreadId, mode, approvals);
       return;
     }
-    if (sendHeld()) return;
-    if (canSend()) props.onSend?.();
-    if (preparing().length > 0) dispatch(holdSend, session, mode);
-    else dispatch(sendAction, session, mode);
+    if (!canSend()) return;
+    props.onSend?.();
+    typingGuard.release();
+    if (preparing().length > 0) dispatch(holdSend, session, mode, approvals);
+    else dispatch(sendAction, session, mode, approvals);
     if (phone()) textarea.blur();
   };
   const stop = () => {
@@ -738,6 +760,7 @@ export function Composer(props: {
   };
   const trackCursor = () => moveCaret(textarea.value, textarea.selectionStart);
   const writeDraft = (text: string, start: number, end: number) => {
+    typingGuard.typed();
     dispatch(setDraft, session, text);
     if (dictating())
       void dispatch(editDictation, dictation, held().ThreadId, {
@@ -962,7 +985,10 @@ export function Composer(props: {
           event.preventDefault();
           send();
         }}
-        onFocusIn={() => setFocused(true)}
+        onFocusIn={() => {
+          setFocused(true);
+          typingGuard.focus();
+        }}
         onFocusOut={() => collapseFrame(collapseIfLeft)}
       >
         <Show when={collapsed()}>
@@ -984,7 +1010,7 @@ export function Composer(props: {
                 <SendButton
                   running={running()}
                   alternate={alternateHeld()}
-                  followUp={sessionFollowUpBehavior()}
+                  followUp={followUp()}
                   canSteer={sessionCanSteer()}
                   sending={sending()}
                   held={sendHeld()}
@@ -1112,7 +1138,7 @@ export function Composer(props: {
         <textarea
           ref={textarea}
           rows={2}
-          class={`block max-h-52 min-h-[69px] w-full resize-none border-0 bg-transparent px-4 pt-4 pb-2 text-[14px] leading-relaxed outline-none transition-opacity duration-150 [field-sizing:content] placeholder:text-muted-foreground placeholder:opacity-100 data-held:opacity-65 ${HIDDEN_COLLAPSED}`}
+          class={`block max-h-52 min-h-[69px] w-full resize-none border-0 bg-transparent px-4 pt-4 pb-2 text-[14px] leading-relaxed outline-none transition-opacity duration-150 [field-sizing:content] placeholder:text-muted-foreground placeholder:opacity-100 data-held:opacity-65 ${approvalAsked() ? "placeholder:truncate" : ""} ${HIDDEN_COLLAPSED}`}
           data-held={sendHeld() ? "" : undefined}
           data-composer-editor=""
           placeholder={placeholder()}
@@ -1252,7 +1278,7 @@ export function Composer(props: {
             <SendButton
               running={running()}
               alternate={alternateHeld()}
-              followUp={sessionFollowUpBehavior()}
+              followUp={followUp()}
               canSteer={sessionCanSteer()}
               sending={sending()}
               held={sendHeld()}

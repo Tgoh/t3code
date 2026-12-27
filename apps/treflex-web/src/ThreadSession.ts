@@ -135,6 +135,7 @@ import {
   type IGitRepository,
   latestDiffTurn,
   newestRun,
+  pendingApprovalIds,
   runMessage,
   timelineItem,
 } from "./OpenThread";
@@ -180,14 +181,25 @@ import {
   questionProgress,
   seededDrafts,
 } from "./questions";
-import { answerRequest, canAnswer, type IRuntimeRequest } from "./RuntimeRequest";
+import {
+  answerRequest,
+  canAnswer,
+  declineRequest,
+  type IRuntimeRequest,
+  Responding,
+} from "./RuntimeRequest";
 import { minute } from "./Infrastructure/clock";
 import { draftModel, projectRuntimeMode } from "./newThreadDefaults";
 import { delay } from "./Infrastructure/delay";
 import type { IWireServerConfig } from "./Infrastructure/settings";
 import type { IShell } from "./Shell";
 import type { INotificationMode } from "./threadNotifications";
-import { isUnanswered, ServerError, serverFailure } from "./Infrastructure/serverError";
+import {
+  isUnanswered,
+  ServerError,
+  serverFailure,
+  unansweredFailure,
+} from "./Infrastructure/serverError";
 import { toast, toastFailure } from "./Infrastructure/toasts";
 import {
   detachTerminal,
@@ -909,7 +921,10 @@ export const Files = action(function* Files(
 
 named("Composer", { Files });
 
-const heldSendMark = transientKind("Composer/HeldSend", { Mode: null as IDispatchMode | null });
+const heldSendMark = transientKind("Composer/HeldSend", {
+  Mode: null as IDispatchMode | null,
+  Approvals: [] as string[],
+});
 
 // Follows holdComposerSend and useComposerSendHeld in apps/web/src/components/chat/preparingComposerImages.ts.
 /** Whether a send waits for images still preparing, which go with it once they join the draft. */
@@ -920,10 +935,13 @@ export function* heldSend(draft: IThreadSession): SelectorGenerator<boolean> {
 export const holdSend = action(function* holdSend(
   draft: IThreadSession,
   mode: IDispatchMode,
+  approvals: string[] = [],
 ): ActionGenerator {
   if (yield* inFlight(send, draft)) return;
   const mark = yield* heldSendMark(draft);
-  if (mark.Mode === null) mark.Mode = mode;
+  if (mark.Mode !== null) return;
+  mark.Mode = mode;
+  mark.Approvals = approvals;
 });
 
 export const cancelHeldSend = action(function* cancelHeldSend(
@@ -951,13 +969,14 @@ export const applyTranscript = action(function* applyTranscript(
   before: string,
   text: string,
   mode: IDispatchMode | null,
+  approvals: string[] = [],
 ): ActionGenerator {
   if (draft.Draft !== before) {
     yield* publishToNearest(draft, "Dictation/TranscriptRefused", { ThreadId: draft.ThreadId });
     return;
   }
   yield* setDraft(draft, text);
-  if (mode !== null) yield* handOff(send(draft, mode));
+  if (mode !== null) yield* handOff(send(draft, mode, approvals));
 });
 
 /** Holds the pick for the next turn, and on a started thread's own provider saves it at once. */
@@ -1061,8 +1080,9 @@ export const addAttachments = action(function* addAttachments(
     mark.Mode = null;
   } else if (preparing === 0) {
     const mode = mark.Mode;
+    const approvals = [...mark.Approvals];
     mark.Mode = null;
-    yield* handOff(send(draft, mode));
+    yield* handOff(send(draft, mode, approvals));
   }
 });
 
@@ -1137,19 +1157,125 @@ function* turnIds(): ActionGenerator<ITurnIds> {
   return { CommandId: yield* generateGuid(), MessageId: yield* generateGuid() };
 }
 
-function* uploadAndStart(
+function* uploadFiles(
   files: ResourceHandle<"Composer/Files">,
   fileIds: string[],
-  turn: Omit<IStartTurn, "CommandId" | "MessageId" | "Attachments">,
-  setRuntimeMode: boolean,
-  ids: IHeldSend,
-): ActionGenerator {
+): ActionGenerator<IWireAttachment[]> {
   const attachments: IWireAttachment[] = [];
   for (const id of fileIds) {
     const uploaded = yield* files.upload(id);
     if (uploaded === undefined) throw serverFailure("An attachment couldn't be uploaded.");
     attachments.push(uploaded);
   }
+  return attachments;
+}
+
+export function* pendingApprovals(draft: IThreadSession): SelectorGenerator<string[]> {
+  const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
+  return open === undefined ? [] : yield* pendingApprovalIds(open);
+}
+
+const takesFeedback = (request: IRuntimeRequest | undefined): boolean =>
+  request?.responseCapability.type === "live" &&
+  request.responseCapability.supportsFeedback === true;
+
+/** What the composer asks for while an approval is pending, or null. */
+export function* approvalPlaceholder(draft: IThreadSession): SelectorGenerator<string | null> {
+  const [first] = yield* pendingApprovals(draft);
+  if (first === undefined) return null;
+  return takesFeedback((yield* threadRequests(draft))[first])
+    ? "Send feedback to decline this request"
+    : "Send a message to decline and redirect the agent";
+}
+
+const draftChanged = (draft: IThreadSession, sent: IHeldSend): boolean =>
+  trimMessageText(draft.Draft) !== sent.Text ||
+  draft.Attachments.map((file) => file.Id).join() !== sent.FileIds.join();
+
+function* sendWithheld(title: string): ActionGenerator<"withheld"> {
+  yield* toast({ Kind: "info", Title: title, Description: "Send again when it's ready." });
+  return "withheld";
+}
+
+// Follows the approval redirect in apps/web/src/components/chat/useComposerSend.ts.
+/**
+ * Declines the approvals on screen that a message redirects the agent from, since the run would
+ * wait behind them. A provider that takes feedback gets the message as the decline's reason, and
+ * then no message is sent.
+ */
+function* redirectApprovals(
+  draft: IThreadSession,
+  sent: IHeldSend,
+  shownIds: string[],
+): OpenGenerator<"send" | "withheld" | "delivered"> {
+  const before = yield* select(pendingApprovals, draft);
+  const held = yield* select(threadRequests, draft);
+  const shown = before.filter((id) => shownIds.includes(id));
+  if (shown.length === 0) return "send";
+  if (draftChanged(draft, sent))
+    return yield* sendWithheld("Your message changed, so it wasn't sent.");
+  for (const id of shown) {
+    if (yield* inFlight(Responding, held[id]!))
+      return yield* sendWithheld(
+        "An approval is already being answered, so your message wasn't sent.",
+      );
+  }
+  const feedback = takesFeedback(held[shown[0]!]);
+  if (feedback && sent.FileIds.length > 0) {
+    draft.SendError = "Send approval feedback without attachments.";
+    return "withheld";
+  }
+  for (const id of feedback ? shown.slice(0, 1) : shown) {
+    const request = (yield* select(threadRequests, draft))[id];
+    if (request === undefined) continue;
+    const refusal = yield* open(
+      declineRequest(
+        request.$Id,
+        draft.EnvironmentId,
+        draft.ThreadId,
+        feedback ? { Text: sent.Text, CommandId: sent.CommandId } : null,
+      ),
+    );
+    // The server may have taken the message with the decline. Failing the send as unanswered keeps
+    // its command id, so sending again can't deliver it twice.
+    if (feedback && refusal === unansweredFailure().message) throw unansweredFailure();
+    if (refusal === undefined)
+      return yield* sendWithheld(
+        "An approval is already being answered, so your message wasn't sent.",
+      );
+    if (refusal !== null) {
+      draft.SendError = refusal;
+      return "withheld";
+    }
+  }
+  if (feedback) return "delivered";
+  if (draftChanged(draft, sent))
+    return yield* sendWithheld("Approval declined. Your message changed, so it wasn't sent.");
+  if ((yield* select(pendingApprovals, draft)).some((id) => !before.includes(id)))
+    return yield* sendWithheld("Another approval arrived, so your message wasn't sent.");
+  return "send";
+}
+
+function* sendTurn(
+  draft: IThreadSession,
+  turn: Omit<IStartTurn, "CommandId" | "MessageId" | "Attachments">,
+  setRuntimeMode: boolean,
+  ids: IHeldSend,
+  approvals: string[],
+): OpenGenerator<"sent" | "withheld" | "delivered"> {
+  const attachments = yield* open(uploadFiles(resource(draft, "Composer/Files"), ids.FileIds));
+  const redirected = yield* redirectApprovals(draft, ids, approvals);
+  if (redirected !== "send") return redirected;
+  yield* open(startTurn(turn, attachments, setRuntimeMode, ids));
+  return "sent";
+}
+
+function* startTurn(
+  turn: Omit<IStartTurn, "CommandId" | "MessageId" | "Attachments">,
+  attachments: IWireAttachment[],
+  setRuntimeMode: boolean,
+  ids: IHeldSend,
+): ActionGenerator {
   if (setRuntimeMode) {
     yield* sendThreadCommand(turn.EnvironmentId, turn.ThreadId, {
       Kind: "runtimeMode",
@@ -1218,9 +1344,16 @@ export const toggleKeepFullHistory = action(function* toggleKeepFullHistory(
   yield* cancelHeldSend(draft);
 });
 
-/** `auto` lets the server choose; during a run the composer asks for `steer` or `queue`. */
+/**
+ * `auto` lets the server choose; during a run the composer asks for `steer` or `queue`.
+ * `approvals` are the pending ones on screen as the person pressed send, which it declines.
+ */
 export const send = action(
-  function* send(draft: IThreadSession, mode: IDispatchMode = "auto"): OpenGenerator {
+  function* send(
+    draft: IThreadSession,
+    mode: IDispatchMode = "auto",
+    approvals: string[] = [],
+  ): OpenGenerator {
     const text = trimMessageText(draft.Draft);
     const fileIds = draft.Attachments.map((file) => file.Id);
     if ((text === "" && fileIds.length === 0) || (yield* inFlight(editFromHere, draft))) return;
@@ -1231,7 +1364,6 @@ export const send = action(
     const threadMode = yield* select(threadRuntimeMode, draft);
     const interaction = yield* select(interactionMode, draft);
     const compactFirst = !draft.KeepFullHistory && (yield* select(compactionOffer, draft)) !== null;
-    const files = resource(draft, "Composer/Files");
     const turn = {
       EnvironmentId: draft.EnvironmentId,
       ThreadId: draft.ThreadId,
@@ -1281,10 +1413,15 @@ export const send = action(
     draft.UnansweredSend = ids;
     yield* storeDraft(draft);
     const setsMode = projectId === null && threadMode !== null && threadMode !== runtimeMode;
-    const [failure] =
+    const [failure, outcome] =
       projectId !== null && model === null
-        ? [serverFailure("No provider is available.")]
-        : yield* attempt(open(uploadAndStart(files, fileIds, turn, setsMode, ids)), ServerError);
+        ? [serverFailure("No provider is available."), undefined]
+        : yield* attempt(sendTurn(draft, turn, setsMode, ids, approvals), ServerError);
+    if (outcome === "withheld") {
+      delete draft.UnansweredSend;
+      yield* storeDraft(draft);
+      return;
+    }
     if (failure) {
       if (!isUnanswered(failure)) {
         delete draft.UnansweredSend;

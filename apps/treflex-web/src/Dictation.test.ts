@@ -23,12 +23,12 @@ import {
   startDictation,
 } from "./Dictation";
 import { selectThread, threadCommand } from "./Environment";
-import type { IStartTurn } from "./Infrastructure/commandEffects";
+import type { IRespondRequest, IStartTurn } from "./Infrastructure/commandEffects";
 import type { IPreferences } from "./Infrastructure/preferences";
 import { openView } from "./Settings";
 import { type IThreadSession, setDraft } from "./ThreadSession";
 import { connect, copy, type IEffectStubs, storedPreferences } from "./testing/server";
-import { THREAD_ID } from "./testing/threadFixture";
+import { snapshotOf, THREAD_ID, waitingOnApprovals } from "./testing/threadFixture";
 import { downloadModel, Poll, POLL_MS, selectModel } from "./VoiceModels";
 
 describe("dictation", () => {
@@ -348,6 +348,22 @@ describe("dictation", () => {
     await settled();
     expect(sent.map((turn) => turn.Text)).toEqual(["ship it"]);
     expect(server.session().Draft).toBe("");
+  });
+
+  it("a send while recording declines the approvals that were on screen as it was pressed", async () => {
+    const log: string[] = [];
+    const { server, deliver, phase, voiceId } = await dictating(READY, {
+      respondRequest: (effect: IRespondRequest) => void log.push(effect.RequestId),
+      startTurn: (effect: IStartTurn) => void log.push(effect.Text),
+    });
+    await server.sendThread(snapshotOf(waitingOnApprovals(["r-1", "r-2"]), 1));
+    await server.runtime.dispatch(startDictation, server.envId(), THREAD_ID, EMPTY);
+    await phase("recording");
+    await server.runtime.dispatch(sendAfterDictation, voiceId(), THREAD_ID, "steer", ["r-1"]);
+    await deliver({ Kind: "commit", ThreadId: THREAD_ID, Before: "", Text: "ship it" });
+    await phase("idle");
+    await settled();
+    expect(log).toEqual(["r-1", "ship it"]);
   });
 
   it("a failed transcript forgets the queued send, and cancel ends a recording", async () => {
