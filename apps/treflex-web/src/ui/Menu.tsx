@@ -763,6 +763,8 @@ export function MenuSubPopup(props: {
   align?: IAlign;
   sideOffset?: number;
   alignOffset?: number;
+  /** Layout only. */
+  class?: string;
   children: JSX.Element;
 }) {
   const sub = useSub();
@@ -782,6 +784,7 @@ export function MenuSubPopup(props: {
               alignOffset: props.alignOffset ?? (align() !== "center" ? -5 : 0),
             }}
             width="default"
+            class={props.class}
             slot="menu-sub-content"
             sub={sub}
             highlight={sub.open() === "keyboard" ? "first" : null}

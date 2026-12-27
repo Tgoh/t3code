@@ -22,6 +22,7 @@ import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
 import { implementation } from "treflex";
 
+import { pairBaseRefs } from "../baseRefs";
 import { publishProviders } from "../publishProviders";
 import { inEnvironment } from "./commandsImpl";
 import { isServerError, thrownOf } from "./serverError";
@@ -39,7 +40,9 @@ import {
 } from "./sourceControl";
 import {
   approveLayoutEffect,
+  baseRefsEffect,
   branchChangesEffect,
+  branchCommitsEffect,
   branchDiffEffect,
   checkoutPullRequestEffect,
   filePatchesEffect,
@@ -56,6 +59,7 @@ import {
   publishProvidersEffect,
   publishRepositoryEffect,
   pullEffect,
+  reachedRepositoriesEffect,
   refreshVcsStatusEffect,
   resolvePullRequestEffect,
   runScriptEffect,
@@ -129,6 +133,85 @@ export const tracksGitImpl = implementation(tracksGitEffect, async (input) => {
     request(WS_METHODS.workspaceListFolders, { projectId: ProjectId.make(input.ProjectId) }),
   );
   return folders.some((folder) => folder.state === "git");
+});
+
+// Follows `taskFolderQuery` and `projectFoldersQuery` in apps/web/src/components/DiffPanel.tsx.
+export const reachedRepositoriesImpl = implementation(
+  reachedRepositoriesEffect,
+  async (input, action) => {
+    if (input.WorktreePath !== null) {
+      const { taskFolder } = await inEnvironment(
+        input.EnvironmentId,
+        request(WS_METHODS.workspaceTaskFolder, { worktreePath: input.WorktreePath }),
+        action?.signal,
+      );
+      return {
+        Repositories: (taskFolder?.repositories ?? []).map((repository) => ({
+          RepositoryPath: repository.repositoryPath,
+          Name: repository.name,
+          Cwd: repository.worktreePath,
+        })),
+        FolderIsRepository: taskFolder?.projectIsWorktree ?? true,
+      };
+    }
+    const [{ folders }, status] = await Promise.all([
+      inEnvironment(
+        input.EnvironmentId,
+        request(WS_METHODS.workspaceListFolders, { projectId: ProjectId.make(input.ProjectId) }),
+        action?.signal,
+      ),
+      runCommand(vcs.refreshStatus, {
+        environmentId: EnvironmentId.make(input.EnvironmentId),
+        input: { cwd: input.Cwd, localOnly: true },
+      }),
+    ]);
+    return {
+      Repositories: folders
+        .filter((folder) => folder.state === "git" && folder.path !== input.Cwd)
+        .map((folder) => ({ RepositoryPath: folder.path, Name: folder.name, Cwd: folder.path })),
+      FolderIsRepository: "omitted" in status || status.isRepo,
+    };
+  },
+);
+
+export const branchCommitsImpl = implementation(branchCommitsEffect, async (input, action) => {
+  const { commits, truncated } = await inEnvironment(
+    input.EnvironmentId,
+    request(WS_METHODS.reviewGetBranchCommits, {
+      cwd: input.Cwd,
+      ...(input.BaseRef === null ? {} : { baseRef: GitRefName.make(input.BaseRef) }),
+    }),
+    action?.signal,
+  );
+  return {
+    Commits: commits.map((commit) => ({
+      Sha: commit.sha,
+      Subject: commit.subject,
+      CommittedAt: commit.committedAt,
+    })),
+    Truncated: truncated,
+  };
+});
+
+// Follows `localBranchRefs` and `remoteBranchRefs` in apps/web/src/components/DiffPanel.tsx.
+export const baseRefsImpl = implementation(baseRefsEffect, async (input) => {
+  const query = input.Query.trim();
+  const read = (refKind: "local" | "remote") =>
+    runCommand(vcs.readRefs, {
+      environmentId: EnvironmentId.make(input.EnvironmentId),
+      input: {
+        cwd: input.Cwd,
+        includeMatchingRemoteRefs: true,
+        refKind,
+        limit: BRANCH_LIMIT,
+        ...(query === "" ? {} : { query: query.slice(0, 256) }),
+      },
+    });
+  const [local, remote] = await Promise.all([read("local"), read("remote")]);
+  return pairBaseRefs(
+    local.refs.filter((ref) => ref.name !== input.Head),
+    remote.refs,
+  );
 });
 
 export const resolvePullRequestImpl = implementation(resolvePullRequestEffect, async (input) => {
@@ -264,6 +347,7 @@ function comparison(preview: ReviewDiffPreviewResult, kind: IDiffSource): IBranc
     ...(source?.mergeBase === undefined ? {} : { MergeBase: source.mergeBase }),
     ...(preview.incomplete === true ? { Incomplete: true as const } : {}),
     ...(preview.completionToken === undefined ? {} : { CompletionToken: preview.completionToken }),
+    ...(source?.commitSubject === undefined ? {} : { CommitSubject: source.commitSubject }),
   };
 }
 
@@ -272,7 +356,10 @@ export const branchDiffImpl = implementation(branchDiffEffect, async (input, act
     input.EnvironmentId,
     request(WS_METHODS.reviewGetDiffPreview, {
       cwd: input.Cwd,
-      sourceKind: input.Source,
+      ...(input.Source === "commit"
+        ? { commitSha: input.CommitSha }
+        : { sourceKind: input.Source }),
+      ...(input.BaseRef === undefined ? {} : { baseRef: GitRefName.make(input.BaseRef) }),
       ignoreWhitespace: input.IgnoreWhitespace,
       metadataOnly: true,
       includeFileFingerprints: true,
@@ -293,10 +380,13 @@ export const filePatchesImpl = implementation(filePatchesEffect, (input, action)
       cwd: input.Cwd,
       ignoreWhitespace: input.IgnoreWhitespace,
       includeFileFingerprints: true,
+      ...(input.CommitSha === undefined ? {} : { commitSha: input.CommitSha }),
       ...(input.BaseRef === null ? {} : { baseRef: GitRefName.make(input.BaseRef) }),
       ...(input.MergeBase === null ? {} : { mergeBase: input.MergeBase }),
       ...files,
     }).pipe(
+      // The server takes longer to stop Git than to finish, and holds up the next scope's read.
+      Effect.uninterruptible,
       patchReads.withPermit,
       Effect.map((result) => result.sources.filter((source) => source.kind === input.Source)),
     );
@@ -469,6 +559,9 @@ export const sourceControlImplementations = [
   listBranchesImpl,
   holdsBranchImpl,
   tracksGitImpl,
+  reachedRepositoriesImpl,
+  branchCommitsImpl,
+  baseRefsImpl,
   resolvePullRequestImpl,
   checkoutPullRequestImpl,
   switchBranchImpl,
