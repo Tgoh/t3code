@@ -15,7 +15,12 @@ import {
 import * as Effect from "effect/Effect";
 import type { ResourceImplementation } from "treflex";
 
-import { attachmentKey, type IAdmittedFile, type IAttachmentKind } from "../attachmentIntake";
+import {
+  attachmentKey,
+  type IAdmittedFile,
+  type IAttachmentKind,
+  recordingSeconds,
+} from "../attachmentIntake";
 import { errorText } from "../errorText";
 import { type IFilePlace, samePlace } from "../questions";
 import type { IWireAttachment } from "./commandEffects";
@@ -43,8 +48,10 @@ export type IFileStatus =
 export interface IComposerFilesView {
   Preparing: Array<{ Id: string; Name: string; Place?: IFilePlace }>;
   Status: Record<string, IFileStatus>;
-  /** Image previews by attachment id; they don't outlive this instance. */
+  /** URLs of the images and recordings held, by file id; they don't outlive this instance. */
   Previews: Record<string, string>;
+  /** The server's id of each recording kept without its bytes, by file id. */
+  Recordings: Record<string, string>;
 }
 
 /** The files as the stash keeps them, or why they can't go there yet. */
@@ -218,8 +225,11 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
     if (r.signal.aborted) return;
     const status: Record<string, IFileStatus> = {};
     const previews: Record<string, string> = {};
+    const recordings: Record<string, string> = {};
     for (const [id, entry] of held) {
       if (entry.PreviewUrl !== null) previews[id] = entry.PreviewUrl;
+      else if (entry.Minted !== null && recordingSeconds(entry) !== null)
+        recordings[id] = entry.Minted;
       if (entry.Status === null) continue;
       if (entry.Status.Phase === "uploading" && !entry.ShowProgress) continue;
       status[id] = entry.Status;
@@ -228,6 +238,7 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
       Preparing: Array.from(preparing, ([Id, image]) => ({ Id, ...image })),
       Status: status,
       Previews: previews,
+      Recordings: recordings,
     });
   };
   show();
@@ -338,7 +349,10 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
     Id: id,
     Kind: kind,
     File: file,
-    PreviewUrl: kind === "image" && file !== null ? URL.createObjectURL(file) : null,
+    PreviewUrl:
+      file !== null && (kind === "image" || recordingSeconds(described) !== null)
+        ? URL.createObjectURL(file)
+        : null,
     DataUrl: null,
     Abort: new AbortController(),
     Minted: null,
@@ -440,7 +454,8 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
     if (entry === undefined) return;
     held.delete(id);
     if (entry.PreviewUrl) URL.revokeObjectURL(entry.PreviewUrl);
-    if (entry.Status !== null || entry.PreviewUrl !== null) show();
+    if (entry.Status !== null || recordingSeconds(entry) !== null || entry.PreviewUrl !== null)
+      show();
     if (!discard) return;
     entry.Abort.abort();
     if (entry.Minted !== null) deleteUpload(entry.Minted);

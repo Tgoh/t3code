@@ -26,6 +26,8 @@ export interface IPreferences {
   Usage: { Metric: string; Days: number };
   /** Where dictated audio goes: this client's server, nowhere, or not yet chosen. */
   VoiceDestination: IVoiceDestination;
+  /** A recording is attached rather than transcribed where the model takes audio; null until asked. */
+  RawAudio: boolean | null;
   /** The Files preview shows a Markdown file rendered rather than as source. */
   RenderMarkdown: boolean;
   /** The Files preview shows a CSV or TSV file as a table rather than as source. */
@@ -84,8 +86,8 @@ export const clockNowEffect = defineEffect<IClockNowEffect, number>("clockNow", 
   settles: "sync",
 });
 
-// The theme, usage, editor, width, Render, DiffTreeOpen and DiffHidesTests keys must match stock's
-// in apps/web, so a browser on stock's origin reads the same values.
+// The theme, usage, editor, width, RawAudio, Render, DiffTreeOpen and DiffHidesTests keys must match
+// stock's in apps/web, so a browser on stock's origin reads the same values.
 export const APPEARANCE_MODE_KEY = "t3code:theme-appearance-mode";
 const USAGE_KEY = "t3code:usage-page-preferences:v1";
 const EDITOR_KEY = "t3code:last-editor";
@@ -105,6 +107,7 @@ const KEYS = {
   SidebarCollapsed: "reflex-web:sidebar-collapsed",
   DetailsOpen: "reflex-web:details-open",
   VoiceDestination: "reflex-web:voice-destination",
+  RawAudio: "t3code:voice-raw-audio:v1",
   CompactionDismissed: "reflex-web:compaction-dismissed",
   RenderMarkdown: "t3code.renderMarkdown",
   RenderTable: "t3code.renderTable",
@@ -166,6 +169,8 @@ const storedWidth = (held: unknown): number | null =>
 const voiceDestination = (held: unknown): IVoiceDestination =>
   held === "server" || held === "off" ? held : null;
 
+const rawAudio = (held: unknown): boolean | null => (typeof held === "boolean" ? held : null);
+
 const diffScope = (held: unknown): IDiffDefaultScope =>
   held === "unstaged" || held === "latest-turn" ? held : "branch";
 
@@ -190,6 +195,7 @@ export function readPreferences(): IPreferences {
       Days: typeof usage?.windowDays === "number" ? usage.windowDays : 30,
     },
     VoiceDestination: voiceDestination(readJson(KEYS.VoiceDestination)),
+    RawAudio: rawAudio(readJson(KEYS.RawAudio)),
     RenderMarkdown: readJson(KEYS.RenderMarkdown) === true,
     RenderTable: readJson(KEYS.RenderTable) !== false,
     RenderHtml: readJson(KEYS.RenderHtml) !== false,

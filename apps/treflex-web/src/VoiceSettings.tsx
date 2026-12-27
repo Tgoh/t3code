@@ -8,8 +8,9 @@ import type { IVoiceDestination } from "./Infrastructure/preferences";
 import { SettingsRowFrame, SettingsSection } from "./SettingsView";
 import { Button } from "./ui/Button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/Select";
+import { Switch } from "./ui/Switch";
 import { downloadModel, cancelDownload, selectModel } from "./VoiceModels";
-import { setVoiceDestination } from "./Dictation";
+import { setRawAudio, setVoiceDestination } from "./Dictation";
 
 const rowSelect = "w-full md:w-auto md:min-w-44";
 
@@ -34,7 +35,7 @@ function modelState(model: IVoiceModel): string {
   }
 }
 
-// Follows the transcription destination and models sections of
+// Follows the transcription destination, models and raw audio rows of
 // apps/web/src/components/settings/VoiceSettingsPanel.tsx, for this client's one environment.
 export function VoiceSetup() {
   const environment = useProvider(Environment);
@@ -83,6 +84,18 @@ export function VoiceSetup() {
       <Show when={destination() === "server" && supported()}>
         <ModelRow />
       </Show>
+      <SettingsRowFrame
+        settingId="voiceRawAudio"
+        title="Raw audio"
+        description="Attach a recording instead of transcribing it when the model supports audio."
+        control={
+          <Switch
+            checked={environmentState().Local.Preferences.RawAudio === true}
+            aria-label="Raw audio"
+            onCheckedChange={(on) => void dispatch(setRawAudio, environment, on)}
+          />
+        }
+      />
     </SettingsSection>
   );
 }

@@ -6,6 +6,7 @@ import {
 import {
   IDLE_COMPACTING_LABELS,
   splitUserMessageFileQuotes,
+  withoutVoiceReferences,
 } from "@t3tools/client-runtime/user-message";
 import {
   turnChanges,
@@ -15,6 +16,7 @@ import {
 import type { AssetResource } from "@t3tools/contracts";
 import { htmlRenderReferencesEqual } from "@t3tools/shared/htmlRender";
 import { mcpAppReferencesEqual } from "@t3tools/shared/mcpApp";
+import { voiceMessageDuration } from "@t3tools/shared/speech";
 import {
   useDispatch,
   useInFlight,
@@ -145,6 +147,7 @@ import {
   workEntryDisplayLabel,
   workLogEntry,
 } from "./workLog";
+import { VoicePlayer } from "./VoicePlayer";
 import { useWorkspaceRoot } from "./workspaceRoot";
 import { openTurnDiff, selectThread } from "./Environment";
 import { timestampFormat } from "./Settings";
@@ -328,6 +331,34 @@ function LoadedAttachment(props: {
 
 const MediaUrlProvider = createProvider<IMediaUrl>("MediaUrl", { component: true });
 
+function useAttachmentPreview(file: () => IWireAttachment) {
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const dispatch = useDispatch();
+  // A side pane's attachment opens in the panel it sits in, which is the selected thread's.
+  return () => {
+    const selected = environmentState().Local.SelectedThreadId;
+    const session =
+      selected === null ? undefined : environmentState().Local.ThreadSessions[selected];
+    if (session !== undefined) void dispatch(openAttachment, session.$Id, attachmentSource(file()));
+  };
+}
+
+function SentRecording(props: { file: IWireAttachment; environmentId: string; bubble: boolean }) {
+  const preview = useAttachmentPreview(() => props.file);
+  return (
+    <VoicePlayer
+      name={props.file.name}
+      seconds={voiceMessageDuration(props.file) ?? 0}
+      mimeType={props.file.mimeType}
+      attachmentId={props.file.id}
+      environmentId={props.environmentId}
+      bubble={props.bubble}
+      onOpen={preview}
+    />
+  );
+}
+
 function AttachmentFile(props: { file: IWireAttachment; url: string | null }) {
   const pastedText = () =>
     "source" in props.file &&
@@ -348,17 +379,7 @@ function AttachmentFile(props: { file: IWireAttachment; url: string | null }) {
       </span>
     </>
   );
-  const environment = useProvider(Environment);
-  const environmentState = useEntity(environment);
-  const dispatch = useDispatch();
-  // A side pane's attachment opens in the panel it sits in, which is the selected thread's.
-  const preview = () => {
-    const selected = environmentState().Local.SelectedThreadId;
-    const session =
-      selected === null ? undefined : environmentState().Local.ThreadSessions[selected];
-    if (session !== undefined)
-      void dispatch(openAttachment, session.$Id, attachmentSource(props.file));
-  };
+  const preview = useAttachmentPreview(() => props.file);
   return (
     <div class="flex w-64 max-w-full items-center gap-1 rounded-2xl bg-message py-2 pr-1 pl-2">
       <button type="button" class={FILE_OPEN} aria-label={`Preview ${label()}`} onClick={preview}>
@@ -791,19 +812,25 @@ function UserRow(props: IRowProps) {
     const held = item();
     return held?.type === "user_message" ? held : null;
   };
+  const attachments = () => message()?.attachments ?? [];
   const sent = createMemo(() => {
     const held = message();
     return held === null ? null : fromItem(held);
   });
   const text = () => {
     const held = sent();
-    return held === null ? "" : displayText(held);
+    return held === null
+      ? ""
+      : withoutVoiceReferences(displayText(held), held.context, attachments());
   };
   const body = createMemo(() => {
     const held = sent();
     return held === null
       ? { text: "", quotes: [] }
-      : splitUserMessageFileQuotes(displayMarkdown(held), held.context?.records);
+      : splitUserMessageFileQuotes(
+          withoutVoiceReferences(displayMarkdown(held), held.context, attachments()),
+          held.context?.records,
+        );
   });
   const fold = createMemo(() => {
     const held = sent();
@@ -817,7 +844,6 @@ function UserRow(props: IRowProps) {
   });
   const steer = () => steerLabel(message()?.inputIntent, message()?.status);
   const expanded = () => sessionState().ExpandedRows[props.id] === true;
-  const attachments = () => message()?.attachments ?? [];
   const createdAt = () => {
     const held = message();
     return held === null ? undefined : (held.startedAt ?? held.updatedAt);
@@ -836,9 +862,23 @@ function UserRow(props: IRowProps) {
       </Show>
     </>
   );
+  const recordings = () => attachments().filter((file) => voiceMessageDuration(file) !== null);
+  const others = () => attachments().filter((file) => voiceMessageDuration(file) === null);
+  const hasWords = () => Boolean(body().text) || body().quotes.length > 0;
+  const players = (bubble: boolean) => (
+    <Show when={recordings().length > 0}>
+      <div class="flex max-w-full min-w-0 flex-col gap-1 not-last:mb-2">
+        <For each={recordings()} keyed={(file) => file.id}>
+          {(file) => (
+            <SentRecording file={file()} environmentId={thread().EnvironmentId} bubble={bubble} />
+          )}
+        </For>
+      </div>
+    </Show>
+  );
   const content = (folded: boolean) => (
     <>
-      <For each={attachments()}>
+      <For each={others()}>
         {(file) => (
           <UserAttachment
             environmentId={thread().EnvironmentId}
@@ -847,14 +887,25 @@ function UserRow(props: IRowProps) {
           />
         )}
       </For>
-      <Show when={body().text || body().quotes.length > 0}>
-        <Show when={!folded} fallback={words()}>
-          <div
-            class={`${BUBBLE} p-3 data-grouped:rounded-tr-md`}
-            data-grouped={attachments().length > 0 ? "" : undefined}
-          >
-            {words()}
-          </div>
+      <Show when={hasWords() || recordings().length > 0}>
+        <Show
+          when={!folded}
+          fallback={
+            <>
+              {players(false)}
+              {words()}
+            </>
+          }
+        >
+          <Show when={hasWords() || others().length > 0} fallback={players(true)}>
+            <div
+              class={`${BUBBLE} p-3 data-grouped:rounded-tr-md`}
+              data-grouped={others().length > 0 ? "" : undefined}
+            >
+              {players(false)}
+              {words()}
+            </div>
+          </Show>
         </Show>
       </Show>
     </>

@@ -47,6 +47,16 @@ export interface IAttachToComposer {
   Taken: Promise<boolean> | null;
 }
 
+/** Asks the thread's composer to attach what was just recorded. */
+export const ATTACH_RECORDING_EVENT = "treflex:attach-recording";
+
+export interface IAttachRecording {
+  ThreadId: string;
+  File: File;
+  /** Whether it was attached; null while no composer has taken it. */
+  Taken: Promise<boolean> | null;
+}
+
 /** Asks the thread's queue to open with this message's editor focused. */
 export const EDIT_QUEUED_EVENT = "treflex:edit-queued";
 

@@ -1615,6 +1615,12 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
   },
   { Id: "voiceModel", Title: "Model", Page: "voice", Description: "Speech transcription download" },
   {
+    Id: "voiceRawAudio",
+    Title: "Raw audio",
+    Page: "voice",
+    Description: "Attach a voice recording message instead of transcribing it",
+  },
+  {
     Id: SNOOZE_OPTIONS_ID,
     Title: "Snooze options",
     Page: "threads",
