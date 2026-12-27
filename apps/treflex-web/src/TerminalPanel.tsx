@@ -34,6 +34,7 @@ import { resolveShortcutCommand, shortcutLabel, withShortcut } from "./keybindin
 import { useNavigation } from "./navigation";
 import { commandScriptId } from "./projectScripts";
 import { threadScripts } from "./ScriptEdits";
+import { confirmTerminalClose } from "./Settings";
 import { CLOSE_TERMINAL_EVENT, type ITerminalOwner } from "./shortcuts";
 import Terminal, {
   endShell,
@@ -51,9 +52,11 @@ import Terminal, {
 import { type ITerminalGroup, MAX_TERMINALS_PER_GROUP, shownGroup } from "./terminalLayout";
 import ThreadSession, { panels } from "./ThreadSession";
 import { Button } from "./ui/Button";
+import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { Input } from "./ui/Input";
 import { ERROR_TEXT } from "./ui/notice";
 import { PanelTabCloseButton } from "./ui/PanelTabCloseButton";
+import { Presence } from "./ui/Presence";
 import { sheetPopupVariants } from "./ui/Sheet";
 import { createMediaQuery, enterPanel, PANEL_SHEET_QUERY } from "./viewport";
 
@@ -151,9 +154,15 @@ const TerminalShells = (props: { onNew: () => void; onHide?: () => void }) => {
   const activeShell = () => terminalState().Shells[layout().ActiveTerminalId];
   const [findIn, setFindIn] = createSignal<string | null>(null);
 
+  const environment = useProvider(Environment);
+  const confirmsClose = useSelect(confirmTerminalClose, environment);
+  const [closingId, setClosingId] = createSignal<string | null>(null);
+  const closingShell = () => terminalState().Shells[closingId() ?? ""];
   const requestClose = (terminalId: string) => {
     const shell = terminalState().Shells[terminalId];
-    if (shell !== undefined) void dispatch(endShell, shell.$Id);
+    if (shell === undefined) return;
+    if (confirmsClose()) setClosingId(terminalId);
+    else void dispatch(endShell, shell.$Id);
   };
   onSettled(() => {
     const onClose = (event: Event) => {
@@ -291,6 +300,9 @@ const TerminalShells = (props: { onNew: () => void; onHide?: () => void }) => {
           </aside>
         </Show>
       </div>
+      <Presence when={closingShell()}>
+        {(shell) => <CloseDialog state={shell()} onClose={() => setClosingId(null)} />}
+      </Presence>
     </>
   );
 };
@@ -408,6 +420,51 @@ export const TerminalTab = (props: { state: ITerminal; onNew: () => void }) => {
         <TerminalShells onNew={props.onNew} />
       </div>
     </Terminal>
+  );
+};
+
+// Follows confirmTerminalClose in apps/web/src/lib/terminalCloseConfirm.ts.
+export function ConfirmTerminalClose(props: {
+  /** The names of the shells it would end. */
+  shells: readonly string[];
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  const one = () => props.shells.length === 1;
+  return (
+    <ConfirmDialog
+      question={
+        one() ? `Close terminal "${props.shells[0]}"?` : `Close ${props.shells.length} terminals?`
+      }
+      consequence={
+        one()
+          ? "This stops the running process and clears its history."
+          : `This stops their running processes and clears their histories: ${props.shells.map((name) => `"${name}"`).join(", ")}.`
+      }
+      action="Confirm"
+      onConfirm={props.onConfirm}
+      onClose={props.onClose}
+    />
+  );
+}
+
+const CloseDialogBody = (props: { onClose: () => void }) => {
+  const shell = useProvider(TerminalShell);
+  const dispatch = useDispatch();
+  const label = useSelect(shellLabel, shell);
+  return (
+    <ConfirmTerminalClose
+      shells={[label()]}
+      onConfirm={() => void dispatch(endShell, shell)}
+      onClose={props.onClose}
+    />
+  );
+};
+const CloseDialog = (props: { onClose: () => void } & { state: ITerminalShell }) => {
+  return (
+    <TerminalShell value={props.state}>
+      <CloseDialogBody {...props} />
+    </TerminalShell>
   );
 };
 
