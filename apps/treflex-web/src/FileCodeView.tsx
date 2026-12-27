@@ -105,14 +105,15 @@ interface INoteMark {
 
 export interface IFileNotes {
   Shown: readonly IShownNote[];
-  Begin: (note: ILineRange & { Id: string }) => void;
+  /** Starts a note on lines of `contents`. */
+  Begin: (note: ILineRange & { Id: string }, contents: string) => void;
   Write: (text: string) => void;
   Cancel: () => void;
   /** Puts the note in the message, with its lines from `contents`. An empty one is a quote. */
   Finish: (text: string, contents: string) => void;
   Delete: (id: string) => void;
-  /** Told where an edit left each note; resolves once `Shown` could follow. */
-  Move: (moves: INoteMove[], contents: string) => Promise<unknown>;
+  /** Told where an edit of `base` left each note; resolves once `Shown` could follow. */
+  Move: (moves: INoteMove[], contents: string, base: string) => Promise<unknown>;
 }
 
 const rangeLabel = ({ Start, End }: ILineRange) =>
@@ -292,7 +293,7 @@ export default function FileCodeView(props: {
       return;
     draw();
   };
-  const moveNotes = (now: readonly LineAnnotation<INoteMark>[], text: string) => {
+  const moveNotes = (now: readonly LineAnnotation<INoteMark>[], text: string, base: string) => {
     if (placed.size === 0) return;
     const before = placed;
     placed = new Map(now.map(({ lineNumber, metadata }) => [metadata.Id, lineNumber]));
@@ -302,7 +303,7 @@ export default function FileCodeView(props: {
     }));
     moving += 1;
     void untrack(() => props.notes)
-      ?.Move(moves, text)
+      ?.Move(moves, text, base)
       .finally(() => {
         moving -= 1;
         if (disposed || moving > 0) return;
@@ -336,7 +337,7 @@ export default function FileCodeView(props: {
       const text = untrack(() => props.text);
       if (text !== current) give(text);
     });
-    if (lineAnnotations !== undefined) moveNotes(lineAnnotations, next);
+    if (lineAnnotations !== undefined) moveNotes(lineAnnotations, next, base);
   }
   const reveal = (): boolean => {
     const target = untrack(line);
@@ -394,7 +395,7 @@ export default function FileCodeView(props: {
   const begin = (lines: ILineRange) => {
     dismissSelection?.();
     begun = newNoteId();
-    untrack(() => props.notes)?.Begin({ ...lines, Id: begun });
+    untrack(() => props.notes)?.Begin({ ...lines, Id: begun }, current);
   };
   const quote = (lines: ILineRange) => {
     props.onQuote?.(lines, current);
