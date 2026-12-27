@@ -6,7 +6,12 @@ import { Button } from "./ui/Button";
 import { Dialog, DialogPopup, DialogTitle } from "./ui/Dialog";
 
 /** A full-screen viewer that a click outside an interactive child closes. */
-export function MediaDialog(props: { onClose: () => void; children: JSX.Element }) {
+export function MediaDialog(props: {
+  onClose: () => void;
+  /** Goes in the corner across from Back. */
+  action?: JSX.Element;
+  children: JSX.Element;
+}) {
   const [back, setBack] = createSignal<HTMLButtonElement>();
   return (
     <Dialog onClose={props.onClose}>
@@ -31,6 +36,7 @@ export function MediaDialog(props: { onClose: () => void; children: JSX.Element 
           <ArrowLeft aria-hidden="true" />
           Back
         </Button>
+        {props.action}
         <div class="relative isolate z-10 flex max-h-full max-w-[var(--media-width)] flex-col items-center">
           {props.children}
         </div>
@@ -42,9 +48,14 @@ export function MediaDialog(props: { onClose: () => void; children: JSX.Element 
 export const MEDIA_DIALOG_FIT =
   "block max-h-[var(--media-height)] max-w-[var(--media-width)] rounded-lg object-contain";
 
-export function ImageDialog(props: { src: string; alt: string; onClose: () => void }) {
+export function ImageDialog(props: {
+  src: string;
+  alt: string;
+  onClose: () => void;
+  action?: JSX.Element;
+}) {
   return (
-    <MediaDialog onClose={props.onClose}>
+    <MediaDialog onClose={props.onClose} action={props.action}>
       <img class={MEDIA_DIALOG_FIT} src={props.src} alt={props.alt} />
     </MediaDialog>
   );
