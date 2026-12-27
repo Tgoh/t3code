@@ -80,8 +80,8 @@ async function setup() {
   return { server, sent, answers, project, pick, toasts };
 }
 
-it("a folder's actions button opens the menu under the row from the keyboard", async () => {
-  const { server, project } = await setup();
+it("a folder marks an archived project, and its actions button opens the menu under the row", async () => {
+  const { server, project, pick } = await setup();
   const opened: [number, number][] = [];
   const host = document.body.appendChild(document.createElement("div"));
   const nothing = () => {};
@@ -111,6 +111,12 @@ it("a folder's actions button opens the menu under the row from the keyboard", a
     host.remove();
   });
   flush();
+  const archived = () => host.querySelector('[role=img][aria-label="Archived"]');
+  expect(archived()).toBeNull();
+  await pick("Archive project");
+  flush();
+  expect(archived()).not.toBeNull();
+
   const header = host.querySelector("[data-folder-header]")!;
   header.getBoundingClientRect = () => new DOMRect(8, 200, 240, 28);
   const button = host.querySelector('[aria-label="Project actions"]')!;

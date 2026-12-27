@@ -315,6 +315,16 @@ export function FolderHeader(props: {
         <Show when={props.folder.Project?.pinnedAt != null}>
           <Pin class="size-3 flex-none text-sidebar-muted-foreground" />
         </Show>
+        <Show when={props.folder.Project?.archivedAt != null}>
+          <span
+            class="flex-none text-sidebar-muted-foreground"
+            role="img"
+            aria-label="Archived"
+            data-tip="Archived"
+          >
+            <Archive class="size-3" />
+          </span>
+        </Show>
         <Show when={!props.open && needsYou()}>
           <span class="size-1.5 flex-none rounded-full bg-info-foreground" aria-label="Needs you" />
         </Show>
