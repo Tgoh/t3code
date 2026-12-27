@@ -54,8 +54,6 @@ import {
   GitCommitHorizontal,
   GitFork,
   GitMerge,
-  GitPullRequestArrow,
-  GitPullRequestDraft,
   Info,
   MessagesSquare,
   Plus,
@@ -86,6 +84,8 @@ import {
   threadLineage,
 } from "./lineage";
 import { lineageTitles } from "./lineageTitles";
+import { LinkedPullRequestRows } from "./LinkedPullRequestRows";
+import { currentPullRequest, threadPullRequests } from "./LinkedPullRequests";
 import type { IOpenThread } from "./OpenThread";
 import { useOverlays } from "./overlays";
 import ThreadDetails, {
@@ -225,36 +225,6 @@ function MenuIcon(props: { item: IGitMenuItem; status: VcsStatusResult | null })
         <SourceControlIcon kind={props.status?.sourceControlProvider?.kind} />
       </Match>
     </Switch>
-  );
-}
-
-// Follows the row ThreadDetailsPrRow shows without the host's own details, in
-// apps/web/src/components/chat/ThreadDetailsPrRow.tsx.
-function PullRequestRow(props: { pr: NonNullable<VcsStatusResult["pr"]>; term: string }) {
-  const draft = () => props.pr.isDraft === true;
-  return (
-    <a
-      class={ROW}
-      href={props.pr.url}
-      target="_blank"
-      rel="noopener"
-      aria-label={`${props.term} #${props.pr.number}, ${draft() ? "draft" : "open"}: ${props.pr.title}`}
-      data-tip={`${props.term} #${props.pr.number} - ${draft() ? "Draft" : "Open"}: ${props.pr.title}`}
-    >
-      <Show
-        when={draft()}
-        fallback={
-          <span class="flex flex-none text-emerald-600 dark:text-emerald-300/90">
-            <GitPullRequestArrow class="size-4" />
-          </span>
-        }
-      >
-        <GitPullRequestDraft />
-      </Show>
-      <span class={LABEL}>
-        #{props.pr.number}: {props.pr.title}
-      </span>
-    </a>
   );
 }
 
@@ -832,6 +802,8 @@ const Body = (props: IDetailsProps) => {
   // With the machine row hidden, this one still says where the thread runs.
   const showsWorkspace = () =>
     full() && visible().workspace && (offersWorkspaces() || !visible().environment);
+  const links = useSelect(threadPullRequests, session);
+  const showsLinked = () => currentPullRequest(links()).Current !== null;
   const showsScripts = () => visible().scripts;
   const showsChanges = () => visible().changes && !quiet();
   // Follows quietEmptyDraft in apps/web/src/components/GitActionsControl.tsx.
@@ -1035,14 +1007,19 @@ const Body = (props: IDetailsProps) => {
           </section>
         </Show>
 
+        <Show when={!branches.isRepo() && visible().branch && showsLinked()}>
+          <section class={full() ? SECTION : UNDIVIDED_SECTION} aria-label="Pull requests">
+            <LinkedPullRequestRows branch={null} />
+          </section>
+        </Show>
         <Show when={branches.isRepo() && (visible().branch || showsGitActions() || showsChanges())}>
           <section class={full() ? SECTION : UNDIVIDED_SECTION} aria-label="Version Control">
             <Show when={visible().branch}>
               <branches.Trigger class={ROW} labelClass={LABEL}>
                 <ChevronDown class="ml-auto" />
               </branches.Trigger>
-              <Show when={!branches.showsBase() && openPullRequest()}>
-                {(pr) => <PullRequestRow pr={pr()} term={terminology().shortLabel} />}
+              <Show when={!branches.showsBase()}>
+                <LinkedPullRequestRows branch={openPullRequest()} />
               </Show>
             </Show>
             <Show when={showsGitActions()}>

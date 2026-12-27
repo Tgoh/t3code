@@ -17,6 +17,7 @@ export type ISurface =
       /** The deeper path its breadcrumbs keep after going up, or null. */
       Trail: string | null;
     }
+  | { Kind: "pullRequests" }
   /** `Id` is its first shell's id, kept once that shell is closed. */
   | { Kind: "terminal"; Id: string; Panel: ITerminal }
   | { Kind: "thread"; ThreadId: string };
@@ -62,6 +63,8 @@ export function surfaceId(surface: ISurface): string {
       return fileSurfaceId(surface.Panel.Source);
     case "files":
       return FILES_SURFACE;
+    case "pullRequests":
+      return "pull-requests";
     case "terminal":
       return `terminal:${surface.Id}`;
     case "thread":

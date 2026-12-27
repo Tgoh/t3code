@@ -39,6 +39,7 @@ describe("this device's preferences", () => {
       "t3code.diffHideTestFiles": "true",
       "reflex-web:folded-limits": '{"a":true,"b":"yes"}',
       "t3code:last-invoked-script-by-project": '{"p-1":"dev","p-2":3}',
+      "t3code.linkedPullRequestsSort": '"blocked"',
     });
     expect(readPreferences()).toEqual({
       GroupByProject: false,
@@ -66,6 +67,7 @@ describe("this device's preferences", () => {
       DiffHidesTests: true,
       FoldedLimits: { a: true },
       LastScripts: { "p-1": "dev" },
+      LinkedPullRequestsSort: "blocked",
     });
     vi.unstubAllGlobals();
   });
@@ -102,6 +104,7 @@ describe("this device's preferences", () => {
       DiffHidesTests: false,
       FoldedLimits: {},
       LastScripts: {},
+      LinkedPullRequestsSort: "updated",
     });
     vi.unstubAllGlobals();
   });

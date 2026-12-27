@@ -1,3 +1,7 @@
+import {
+  LINKED_PULL_REQUEST_SORTS,
+  type LinkedPullRequestSort,
+} from "@t3tools/client-runtime/thread-pull-requests";
 import { defineEffect, type Effect, implementation } from "treflex";
 
 import { type IAppearanceMode, isAppearanceMode } from "../colorScheme";
@@ -47,6 +51,7 @@ export interface IPreferences {
   FoldedLimits: Record<string, boolean>;
   /** The script last run in each project, which its details row offers. */
   LastScripts: Record<string, string>;
+  LinkedPullRequestsSort: LinkedPullRequestSort;
 }
 
 export type IVoiceDestination = "server" | "off" | null;
@@ -88,8 +93,9 @@ export const clockNowEffect = defineEffect<IClockNowEffect, number>("clockNow", 
   settles: "sync",
 });
 
-// The theme, usage, editor, width, RawAudio, Render, DiffTreeOpen, DiffHidesTests and LastScripts
-// keys must match stock's in apps/web, so a browser on stock's origin reads the same values.
+// The theme, usage, editor, width, RawAudio, Render, DiffTreeOpen, DiffHidesTests, LastScripts and
+// LinkedPullRequestsSort keys must match stock's in apps/web, so a browser on stock's origin reads
+// the same values.
 export const APPEARANCE_MODE_KEY = "t3code:theme-appearance-mode";
 const USAGE_KEY = "t3code:usage-page-preferences:v1";
 const EDITOR_KEY = "t3code:last-editor";
@@ -120,6 +126,7 @@ const KEYS = {
   DiffHidesTests: "t3code.diffHideTestFiles",
   FoldedLimits: "reflex-web:folded-limits",
   LastScripts: "t3code:last-invoked-script-by-project",
+  LinkedPullRequestsSort: "t3code.linkedPullRequestsSort",
 } as const;
 
 function readJson(key: string): unknown {
@@ -183,6 +190,9 @@ const rawAudio = (held: unknown): boolean | null => (typeof held === "boolean" ?
 const diffScope = (held: unknown): IDiffDefaultScope =>
   held === "unstaged" || held === "latest-turn" ? held : "branch";
 
+const linkedSort = (held: unknown): LinkedPullRequestSort =>
+  LINKED_PULL_REQUEST_SORTS.find((sort) => sort === held) ?? "updated";
+
 export function readPreferences(): IPreferences {
   const usage = readJson(USAGE_KEY) as { metric?: unknown; windowDays?: unknown } | undefined;
   return {
@@ -215,6 +225,7 @@ export function readPreferences(): IPreferences {
     DiffHidesTests: readJson(KEYS.DiffHidesTests) === true,
     FoldedLimits: flags(readJson(KEYS.FoldedLimits)),
     LastScripts: texts(readJson(KEYS.LastScripts)),
+    LinkedPullRequestsSort: linkedSort(readJson(KEYS.LinkedPullRequestsSort)),
   };
 }
 

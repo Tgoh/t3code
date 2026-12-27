@@ -31,6 +31,7 @@ const preferences: IPreferences = {
   DiffHidesTests: false,
   FoldedLimits: {},
   LastScripts: {},
+  LinkedPullRequestsSort: "updated",
 };
 
 const row = (id: string, createdAt: string, extra: object = {}) => ({

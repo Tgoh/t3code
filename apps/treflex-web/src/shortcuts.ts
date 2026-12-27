@@ -21,6 +21,7 @@ import {
 export const OPEN_SURFACE_MENU_EVENT = "treflex:open-surface-menu";
 export const CLOSE_SELECTED_TABS_EVENT = "treflex:close-selected-tabs";
 export const CLOSE_TERMINAL_EVENT = "treflex:close-terminal";
+export const LINK_PULL_REQUEST_EVENT = "treflex:link-pull-request";
 
 /** Asks the tab strip or terminal on screen, which alone knows its menu, selection or dialog, and says whether it did. */
 const askScreen = (event: string, detail?: string): boolean =>

@@ -1,4 +1,5 @@
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
+import { visibleThreadPullRequests } from "@t3tools/client-runtime/thread-pull-requests";
 import {
   useDispatch,
   useInFlight,
@@ -36,6 +37,9 @@ import HistoryWindow, { loadEarlier, type IHistoryWindow } from "./HistoryWindow
 import { type IThreadMenuItem, ThreadMenu, UsageRing } from "./HeaderActions";
 import { ChevronDown } from "./icons";
 import { isEditable } from "./keybindings";
+import { openPullRequests, threadPullRequests } from "./LinkedPullRequests";
+import { LinkedPullRequestsPanel } from "./LinkedPullRequestsPanel";
+import { LinkPullRequestDialogHost } from "./LinkPullRequestDialog";
 import { useNavigation } from "./navigation";
 import OpenThread, {
   timelineItem,
@@ -1021,11 +1025,13 @@ const ThreadBodyBody = () => {
   const stage = createDetailsStage();
   const terminalItem = useTerminalMenuItem();
   const navigation = useNavigation();
+  const linked = useSelect(threadPullRequests, session);
   const launcher = () =>
     surfaceActions({
       TerminalAvailable: sessionPanels().Terminal,
       FilesAvailable: filesRoot() !== null,
       DiffAvailable: sessionPanels().Details,
+      PullRequestsLinked: visibleThreadPullRequests(linked()).length > 0,
       SideChatAvailable: sessionPanels().SideChats,
     });
   const openSurface = (kind: ISurfaceKind) => {
@@ -1038,6 +1044,8 @@ const ThreadBodyBody = () => {
       void dispatch(openFiles, session);
     } else if (kind === "diff") {
       void dispatch(openDiff, session, null, null);
+    } else if (kind === "pullRequests") {
+      void dispatch(openPullRequests, session);
     } else if (kind === "sideChat") {
       void dispatch(startSideChat, environment);
     }
@@ -1155,6 +1163,9 @@ const ThreadBodyBody = () => {
             <Match when={front("file")?.Panel} keyed>
               {(panel) => <AttachmentPreview panel={panel} />}
             </Match>
+            <Match when={front("pullRequests")}>
+              <LinkedPullRequestsPanel />
+            </Match>
             <Match when={front("terminal")?.Panel} keyed>
               {(panel) => (
                 <TerminalTab state={panel} onNew={() => void dispatch(openTerminalTab, session)} />
@@ -1173,6 +1184,7 @@ const ThreadBodyBody = () => {
           </Switch>
         </aside>
       </Show>
+      <LinkPullRequestDialogHost />
     </div>
   );
 };

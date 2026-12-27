@@ -254,6 +254,12 @@ interface ITurnItemEffect extends Effect, ITurnItemRequest {
   $Type: "turnItem";
 }
 
+export interface IPullRequestKey {
+  Host: string;
+  Repository: string;
+  Number: number;
+}
+
 export type IThreadCommand =
   | { Kind: "settle" }
   /** An undo puts back the time of an earlier un-settle, or null for a thread that had none. */
@@ -277,7 +283,9 @@ export type IThreadCommand =
   | { Kind: "runtimeMode"; Mode: IWireRuntimeMode }
   /** With `WorktreePath`, the thread also moves to that folder, null being the project's own. */
   | { Kind: "branch"; Branch: string | null; WorktreePath?: string | null }
-  | { Kind: "linkPullRequest"; Host: string; Repository: string; Number: number; Url: string };
+  | ({ Kind: "linkPullRequest"; Url: string } & IPullRequestKey)
+  | ({ Kind: "unlinkPullRequest" } & IPullRequestKey)
+  | ({ Kind: "watchPullRequest"; Watching: boolean } & IPullRequestKey);
 
 interface IThreadCommandEffect extends Effect {
   $Type: "threadCommand";

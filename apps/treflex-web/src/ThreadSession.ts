@@ -499,6 +499,8 @@ export interface IThreadSession extends Entity<IThreadSession> {
    * header, which stock's never is; Expand all is kept as stock keeps it.
    */
   ChangedFiles: Record<string, IChangedFilesCard>;
+  /** Present while the details list every linked pull request, not just the current one. */
+  PullRequestsUnfolded?: true;
   CommandOutputs: Record<string, ICommandOutputRow>;
   ToolDetails: Record<string, IToolDetail>;
   /** Whether a code block the person toggled wraps, by block key; others follow Word wrap. */
@@ -1630,6 +1632,7 @@ export function* clearSent(
 /** Turns a new thread's draft into the thread its send started. */
 function* becomeThread(draft: IThreadSession): ActionGenerator {
   const pullRequest = pullRequestToLink(draft.Workspace);
+  // The thread has started by now, so a link that fails goes unreported, as in stock.
   if (pullRequest !== null) yield* handOff(linkPullRequest(draft, pullRequest));
   draft.NewThreadProjectId = null;
   draft.Workspace = null;
@@ -3552,6 +3555,7 @@ function* readShown(draft: IThreadSession): ActionGenerator {
   }
   for (const { Panel } of terminalTabsOf(Right)) yield* handOff(settleTerminalTab(Panel, false));
   if (shown === null || shown.Kind === "thread" || shown.Kind === "terminal") return;
+  if (shown.Kind === "pullRequests") return;
   if (shown.Kind === "diff") {
     yield* reachRepositories(draft);
     yield* matchWhitespace(draft, shown.Panel);
@@ -4077,6 +4081,8 @@ function rememberedSurface(surface: ISurface): IRememberedSurface {
     }
     case "files":
       return { Kind: "files", Cwd: surface.Cwd, Trail: surface.Trail };
+    case "pullRequests":
+      return { Kind: "pullRequests" };
     case "diff": {
       const { ThreadId, Scope, TurnCount, Latest, File, Repository, GitRepository } = surface.Panel;
       const { Commit, ComparesWith, ToolCallId } = surface.Panel;
@@ -4119,7 +4125,8 @@ function* restoredSurface(
   draft: IThreadSession,
   surface: IRememberedSurface,
 ): ActionGenerator<ISurface> {
-  if (surface.Kind === "thread" || surface.Kind === "files") return surface;
+  if (surface.Kind === "thread" || surface.Kind === "files" || surface.Kind === "pullRequests")
+    return surface;
   if (surface.Kind === "file") {
     const { Source, RevealLine, Trail, Preview } = surface;
     const panel = yield* newFile(draft, Source, RevealLine, Trail ?? null, Preview === true);

@@ -23,6 +23,7 @@ export function surfaceActions(input: {
   TerminalAvailable: boolean;
   FilesAvailable: boolean;
   DiffAvailable: boolean;
+  PullRequestsLinked: boolean;
   SideChatAvailable: boolean;
 }): ISurfaceAction[] {
   return [
@@ -55,7 +56,7 @@ export function surfaceActions(input: {
       Kind: "pullRequests",
       Label: "Linked pull requests",
       Shortcut: "L",
-      Unavailable: NOT_HERE_YET,
+      Unavailable: input.PullRequestsLinked ? null : "This thread has no linked pull requests.",
     },
     { Kind: "device", Label: "Device", Shortcut: "M", Unavailable: NOT_HERE_YET },
     {
