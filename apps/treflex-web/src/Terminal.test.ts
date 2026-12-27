@@ -475,4 +475,76 @@ describe("the terminal", () => {
     await settled();
     expect(server.session().ScriptError).toBeUndefined();
   });
+
+  it("a script takes an idle shell, another client's included, and opens a tab when none is free", async () => {
+    const ran: Array<{ TerminalId: string; NewShell: boolean }> = [];
+    let refuse = false;
+    const server = await connect({
+      commands: {
+        runScript: (effect: { TerminalId: string; NewShell: boolean }) => {
+          if (refuse) throw serverFailure("no shell");
+          ran.push(effect);
+        },
+      },
+    });
+    await server.sendTerminals(
+      listed("manager-1", summary("term-1", { hasRunningSubprocess: true }), summary("term-2")),
+    );
+    await server.open();
+    await withProject(server, null);
+    const run = async (more: object = {}) => {
+      const script = { id: "dev", name: "Dev", command: "vp dev", icon: "play", ...more };
+      await server.runtime.dispatch(runScript, server.sessionId(), script as never);
+      await settled();
+      return ran.splice(0).map(({ TerminalId, NewShell }) => [TerminalId, NewShell]);
+    };
+    expect(await run()).toEqual([["term-2", false]]);
+    expect(panel(server)).toMatchObject({ Open: true, Layout: { ActiveTerminalId: "term-2" } });
+    expect(attached(server).find((row) => row.TerminalId === "term-2")).toMatchObject({
+      Cwd: "/root",
+      Adopted: false,
+    });
+    expect(await run({ stopOnSettle: true })).toEqual([["term-3", true]]);
+    await server.sendTerminals({
+      type: "upsert",
+      terminal: summary("term-2", { hasRunningSubprocess: true }),
+    });
+    await server.sendTerminals({
+      type: "upsert",
+      terminal: summary("term-3", { hasRunningSubprocess: true }),
+    });
+    expect(await run()).toEqual([["term-4", true]]);
+    await server.sendTerminals({
+      type: "upsert",
+      terminal: summary("term-4", { hasRunningSubprocess: true }),
+    });
+    await server.runtime.dispatch(activateShell, server.terminalId(), "term-1", false);
+    refuse = true;
+    await run();
+    expect(panel(server).Layout).toMatchObject({
+      TerminalIds: ["term-1", "term-2", "term-3", "term-4"],
+      ActiveTerminalId: "term-1",
+    });
+  });
+
+  it("a script started before a switch away leaves the drawer open for the return", async () => {
+    let start = () => {};
+    const started = new Promise<void>((resolve) => {
+      start = resolve;
+    });
+    const server = await connect({ commands: { runScript: () => started } });
+    await server.open();
+    await withProject(server, null);
+    const script = { id: "dev", name: "Dev", command: "vp dev", icon: "play" };
+    const running = server.runtime.dispatch(runScript, server.sessionId(), script as never);
+    await server.runtime.dispatch(selectThread, server.envId(), "other");
+    start();
+    await running;
+    await settled();
+    expect(panel(server).Open).toBe(true);
+    expect(attached(server)).toEqual([]);
+    await server.open();
+    await settled();
+    expect(attached(server).map((row) => row.TerminalId)).toEqual(["term-1"]);
+  });
 });

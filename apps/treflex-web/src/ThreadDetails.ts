@@ -1,10 +1,16 @@
-import type { VcsStatusResult } from "@t3tools/contracts";
+import {
+  T3_PROJECT_FILE_NAME,
+  type T3ProjectFileScript,
+  type VcsStatusResult,
+} from "@t3tools/contracts";
 import { sanitizeNewRefName } from "@t3tools/shared/git";
+import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import {
   type ActionGenerator,
   attempt,
   type Entity,
   getData,
+  handOff,
   inFlight,
   isEnded,
   named,
@@ -24,6 +30,7 @@ import { onSettled } from "solid-js";
 import { branchTarget, mergeBranches, WORKTREE_CHANGE_BLOCKED } from "./branchTarget";
 import { checkout, type IThreadPart } from "./checkout";
 import { ACTIVE_RUN, newestRun } from "./OpenThread";
+import { readProjectFileEffect } from "./Infrastructure/commandEffects";
 import { ServerError } from "./Infrastructure/serverError";
 import { toast, toastFailure } from "./Infrastructure/toasts";
 import { moveThreadBranch } from "./GitWork";
@@ -61,6 +68,8 @@ export interface IThreadDetails extends IThreadPart<IThreadDetails> {
   Revision: string | null;
   /** The diff panel's whitespace switch, once used; null follows the setting. */
   IgnoreWhitespace: boolean | null;
+  /** The scripts in the checkout's `t3.json`; null until read. */
+  FileScripts: readonly T3ProjectFileScript[] | null;
 }
 
 export function getDefaultThreadDetails(
@@ -75,6 +84,7 @@ export function getDefaultThreadDetails(
     Changes: null,
     Revision: null,
     IgnoreWhitespace: null,
+    FileScripts: null,
   };
 }
 
@@ -112,8 +122,29 @@ export const openDetails = action(function* openDetails(draft: IThreadDetails): 
     action: Status,
     params: folder,
   });
+  yield* handOff(readFileScripts(draft));
   yield* readStatus(draft);
 });
+
+/** A failed read keeps the scripts last read. */
+export const readFileScripts = action(
+  function* readFileScripts(draft: IThreadDetails): OpenGenerator {
+    const [failure, read] = yield* attempt(
+      open(
+        readProjectFileEffect({
+          EnvironmentId: draft.EnvironmentId,
+          Cwd: draft.Cwd,
+          Path: T3_PROJECT_FILE_NAME,
+        }),
+      ),
+      ServerError,
+    );
+    if (failure) return;
+    const file = read.Kind === "text" && !read.Truncated ? parseT3ProjectFile(read.Contents) : null;
+    draft.FileScripts = file?.scripts ?? [];
+  },
+  { whileRunning: "restart" },
+);
 
 /** The thread's session reads the counts, since it knows whether the card is on screen. */
 export const Status = action(function* Status(

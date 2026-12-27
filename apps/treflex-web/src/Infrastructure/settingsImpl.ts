@@ -25,6 +25,7 @@ import { isProjectSort } from "../projectOrder";
 import { inEnvironment, onceRegistered } from "./commandsImpl";
 import {
   archivedShellEffect,
+  changeKeybindingEffect,
   checkProvidersEffect,
   type IWireArchivedShell,
   type IWireClientSettings,
@@ -115,6 +116,19 @@ export const updateServerSettingsImpl = implementation(updateServerSettingsEffec
     ),
   ),
 );
+
+export const changeKeybindingImpl = implementation(changeKeybindingEffect, async (input) => {
+  const { Change: change } = input;
+  await inEnvironment(
+    input.EnvironmentId,
+    change.Kind === "remove"
+      ? request(WS_METHODS.serverRemoveKeybinding, change.Rule).pipe(Effect.asVoid)
+      : request(WS_METHODS.serverUpsertKeybinding, {
+          ...change.Rule,
+          ...(change.Replace === null ? {} : { replace: change.Replace }),
+        }).pipe(Effect.asVoid),
+  );
+});
 
 export const saveSecretSettingsImpl = implementation(saveSecretSettingsEffect, (input) =>
   refusalOf(

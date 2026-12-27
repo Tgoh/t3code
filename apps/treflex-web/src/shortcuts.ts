@@ -3,12 +3,14 @@ import type { Dispatcher } from "treflex-solid";
 
 import type { IPanelShortcuts } from "./Environment";
 import type { IOverlayStack } from "./overlays";
+import { commandScriptId } from "./projectScripts";
 import { DIFF_SURFACE } from "./RightPanel";
 import { addTerminal, cycleShell, endShell, toggleTerminal } from "./Terminal";
 import {
   closeSurfaces,
   hideRightPanel,
   openDiff,
+  runScript,
   toggleDetails,
   toggleMaximized,
   toggleRightPanel,
@@ -140,7 +142,12 @@ export function runPanelShortcut(
       else if (panels.Diff) void dispatch(openDiff, session, null, null);
       else return false;
       return true;
-    default:
-      return false;
+    default: {
+      const scriptId = commandScriptId(command);
+      const script = panels.Scripts.find((held) => held.id === scriptId);
+      if (script === undefined) return false;
+      void dispatch(runScript, session, script);
+      return true;
+    }
   }
 }

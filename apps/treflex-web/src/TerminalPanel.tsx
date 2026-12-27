@@ -27,6 +27,8 @@ import {
 } from "./icons";
 import { resolveShortcutCommand, shortcutLabel, withShortcut } from "./keybindings";
 import { useNavigation } from "./navigation";
+import { commandScriptId } from "./projectScripts";
+import { threadScripts } from "./ScriptEdits";
 import Terminal, {
   endShell,
   TerminalShell,
@@ -484,6 +486,7 @@ const ShellPaneBody = (props: {
     const held = live.status();
     return shellState().Error ?? (held.state === "ended" ? held.reason : undefined);
   };
+  const scripts = useSelect(threadScripts, shell);
   const passKey = (event: KeyboardEvent) => {
     const command = resolveShortcutCommand(
       event,
@@ -491,7 +494,10 @@ const ShellPaneBody = (props: {
       { terminalFocus: true, editableFocus: true, composerFocus: false },
       navigator.platform,
     );
-    return command !== null && TERMINAL_PASSED_COMMANDS.has(command);
+    if (command === null) return false;
+    if (TERMINAL_PASSED_COMMANDS.has(command)) return true;
+    const scriptId = commandScriptId(command);
+    return scriptId !== null && scripts().some((script) => script.id === scriptId);
   };
   const openLink = (kind: "url" | "path", texts: string[]) => {
     if (kind === "url") {

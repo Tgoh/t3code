@@ -1,6 +1,7 @@
 import type {
   ClientServerSettingsPatch,
   ClientSettings,
+  KeybindingRule,
   OrchestrationV2ArchivedShellSnapshot,
   ProviderInstanceMutation,
   ServerConfig,
@@ -57,6 +58,21 @@ export const updateServerSettingsEffect = defineEffect<
   IUpdateServerSettingsEffect,
   IWireServerSettings
 >("updateServerSettings");
+
+export type IKeybindingChange =
+  | { Kind: "remove"; Rule: KeybindingRule }
+  | { Kind: "upsert"; Rule: KeybindingRule; Replace: KeybindingRule | null };
+
+interface IChangeKeybindingEffect extends Effect {
+  $Type: "changeKeybinding";
+  EnvironmentId: string;
+  Change: IKeybindingChange;
+}
+
+/** The config stream delivers the changed shortcuts. */
+export const changeKeybindingEffect = defineEffect<IChangeKeybindingEffect, void>(
+  "changeKeybinding",
+);
 
 interface ISaveSecretSettingsEffect extends Effect {
   $Type: "saveSecretSettings";
