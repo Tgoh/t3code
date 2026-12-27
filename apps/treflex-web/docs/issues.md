@@ -147,7 +147,7 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 - A tab for a shell another client or an agent opened shows a finished shell as exited, with a Restart button, where stock starts it again on opening the drawer. The tab goes if stock has that shell on screen as it exits, since stock then closes it on the server, or once the server holds more than 128 finished shells. The server reports both the same way as a close by a person, with no reason given.
 - A new-thread draft has no terminal until its thread exists.
 - A failed attach retries on the next socket session, or from the shell's Restart button.
-- Closing a shell waits for the server and shows a failure on its pane, with no fallback to typing `exit`. Stock closes the tab at once and types `exit` if the close fails.
+- Closing a shell doesn't ask first, where stock does by default. It waits for the server and shows a failure on its pane, with no fallback to typing `exit`. Stock closes the tab at once and types `exit` if the close fails.
 - A second viewer's grid isn't followed: the server sizes the PTY to the smallest viewer, and this client still draws its own size.
 - A shell keeps the directory it started in; only a new tab follows a worktree the thread gains since.
 - A thread deleted elsewhere while closed keeps its remembered drawer in `localStorage`, for the reason under `thread.removed`.
