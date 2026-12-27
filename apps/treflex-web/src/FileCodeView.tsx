@@ -1,10 +1,17 @@
-import { CodeView, type CodeViewFileItem, type CodeViewOptions } from "@pierre/diffs";
+import {
+  CodeView,
+  type CodeViewFileItem,
+  type CodeViewOptions,
+  uniformLineEndings,
+} from "@pierre/diffs";
+import { Editor, type EditorChangeEvent, type EditorType } from "@pierre/diffs/edit";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
-import { createEffect, createSignal, onCleanup, untrack } from "solid-js";
+import { createEffect, createSignal, flush, onCleanup, untrack } from "solid-js";
 
 import { THEME_NAMES } from "./codeHighlighter";
 import { DIFF_SURFACE_THEME_UNSAFE_CSS, fnv1a32 } from "./diffRendering";
 import { acquireDiffWorkers, followScheme } from "./diffWorkers";
+import { installFileEditorDismissal } from "./fileEditorDismissal";
 import { clampFileLine, createPositionMemory, isSelectAllKey } from "./filePreview";
 import { type IReadingPosition, noteLongLines, readingPosition } from "./previewDom";
 
@@ -85,19 +92,35 @@ export default function FileCodeView(props: {
   revealId: number;
   revealedId: number | null;
   onRevealed: (id: number) => void;
+  /**
+   * Makes the text editable, for as long as the view is mounted. Told each new text and the one it
+   * was made in, it resolves once `text` could follow.
+   */
+  onEdit?: ((text: string, base: string) => Promise<unknown>) | undefined;
 }) {
   const workers = acquireDiffWorkers(untrack(() => props.scheme));
+  const editable = untrack(() => props.onEdit !== undefined);
   const line = () =>
     props.revealLine === null ? null : clampFileLine(props.text, props.revealLine);
+  /** The text last put in the view. */
+  let given = untrack(() => props.text);
+  /** The text in the view now, with the person's edits. */
+  let current = given;
+  let version = 0;
+  /** Edits not yet in `props.text`, which lags behind the editor until then. */
+  let sending = 0;
+  let missed = false;
   const item = (): CodeViewFileItem<undefined> => ({
     id: ITEM_ID,
     type: "file",
     file: {
       name: props.name,
-      contents: props.text,
-      cacheKey: `${props.name}:${fnv1a32(props.text)}`,
+      contents: given,
+      // The version tells an edited file apart from one put back to the same text.
+      cacheKey: `${props.name}:${fnv1a32(given)}${version === 0 ? "" : `:${version}`}`,
     },
-    version: fnv1a32(props.text),
+    version,
+    edit: editable,
   });
   const options = (): CodeViewOptions<undefined, undefined> => ({
     disableFileHeader: true,
@@ -112,8 +135,42 @@ export default function FileCodeView(props: {
       markRevealedLine(node, untrack(line));
       noteLongLines(node);
     },
+    ...(editable && {
+      createEditor: (type, editorOptions, key) => new Editor(type, editorOptions, key),
+      onItemEditChange: edited,
+    }),
   });
   const view = new CodeView<undefined, undefined>(untrack(options), workers.pool);
+  const give = (text: string) => {
+    given = text;
+    current = text;
+    version += 1;
+    view.setItems([untrack(item)]);
+    view.render(true);
+  };
+  // Follows handleEditChange in EditableFileSurface, FilePreviewPanel.tsx.
+  function edited({ file, editor }: EditorChangeEvent<EditorType, undefined, undefined>) {
+    // The editor gives the whole text one line ending, so undoing every edit restores the file's own.
+    const restored = file.contents === uniformLineEndings(given);
+    if (restored && current === given) {
+      // Undoing a reload would save the file's previous text over it.
+      editor.getEditState()?.document?.clearHistory();
+      return;
+    }
+    const next = restored ? given : file.contents;
+    if (next === current) return;
+    const base = current;
+    current = next;
+    sending += 1;
+    void untrack(() => props.onEdit)?.(next, base).finally(() => {
+      sending -= 1;
+      if (sending > 0 || !missed) return;
+      missed = false;
+      flush();
+      const text = untrack(() => props.text);
+      if (text !== current) give(text);
+    });
+  }
   const reveal = (): boolean => {
     const target = untrack(line);
     const id = untrack(() => props.revealId);
@@ -149,11 +206,16 @@ export default function FileCodeView(props: {
       offset: kept.Wrap === untrack(() => props.wrap) ? -kept.Into : Math.max(-kept.Into, 0),
     });
   });
+  createEffect(host, (element) => {
+    if (element === undefined || !editable) return;
+    return installFileEditorDismissal(element, () => view.getEditor(ITEM_ID)?.setSelections([]));
+  });
   // Follows selectAllSource in ReadOnlySourcePreview.tsx. The view mounts only the rows on
   // screen, so a copy after it takes the file's text rather than the selected rows'.
   const [allSelected, setAllSelected] = createSignal(false);
   const selectAll = (event: KeyboardEvent) => {
     setMoved(true);
+    if (editable) return;
     if (event.shiftKey) setAllSelected(false);
     if (event.defaultPrevented || !isSelectAllKey(event, isMacPlatform(navigator.platform))) return;
     event.preventDefault();
@@ -179,9 +241,9 @@ export default function FileCodeView(props: {
   );
   createEffect(
     () => props.text,
-    () => {
-      view.setItems([untrack(item)]);
-      view.render(true);
+    (text) => {
+      missed = sending > 0 && text !== current;
+      if (!missed && text !== current) give(text);
     },
     { defer: true },
   );

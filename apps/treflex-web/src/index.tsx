@@ -63,6 +63,7 @@ import {
   threadDiffImpl,
   turnItemImpl,
   mcpAppImpl,
+  writeProjectFileImpl,
 } from "./Infrastructure/commandsImpl";
 import { storeClosedTabsImpl, storedClosedTabsImpl } from "./Infrastructure/closedTabsMemory";
 import { composerFiles } from "./Infrastructure/composerFiles";
@@ -112,7 +113,7 @@ import { terminalSession } from "./Infrastructure/terminalSession";
 import { vcsStatus } from "./Infrastructure/vcsStatus";
 import { threadHistoryPageImpl } from "./Infrastructure/threadHistory";
 import { threadStream } from "./Infrastructure/threadStream";
-import { toastImpl } from "./Infrastructure/toasts";
+import { dismissToastImpl, toastImpl } from "./Infrastructure/toasts";
 import { appearance } from "./Infrastructure/appearance";
 import {
   deviceActivity,
@@ -181,6 +182,8 @@ runtime.registerImplementation(mcpAppImpl);
 runtime.registerImplementation(assetUrlImpl);
 runtime.registerImplementation(assetTextImpl);
 runtime.registerImplementation(readProjectFileImpl);
+runtime.registerImplementation(writeProjectFileImpl);
+runtime.registerImplementation(dismissToastImpl);
 runtime.registerImplementation(closeTerminalImpl);
 runtime.registerImplementation(rememberedTerminalImpl);
 runtime.registerImplementation(rememberTerminalImpl);
