@@ -38,7 +38,7 @@ import { storedClientSettingsEffect } from "./Infrastructure/settings";
 import { ServerError } from "./Infrastructure/serverError";
 import { toast, toastFailure } from "./Infrastructure/toasts";
 import { openView } from "./Settings";
-import { threadProjectId } from "./ThreadSession";
+import { type ISendFollow, threadProjectId } from "./ThreadSession";
 import { askList, followList, loadModels } from "./VoiceModels";
 
 declare module "treflex" {
@@ -53,6 +53,7 @@ declare module "treflex" {
       Text: string;
       Mode: IDispatchMode | null;
       Approvals: string[];
+      Follow: ISendFollow;
     };
   }
 }
@@ -77,6 +78,7 @@ export interface IRecording {
   SubmitMode: IDispatchMode | null;
   /** The approvals on screen as that send was made, which it declines. */
   SubmitApprovals: string[];
+  SubmitFollow: ISendFollow;
   /** The transcript was refused, so the idle that follows it keeps the error showing. */
   HoldError: boolean;
 }
@@ -90,6 +92,7 @@ const IDLE: IRecording = {
   StartedAt: null,
   SubmitMode: null,
   SubmitApprovals: [],
+  SubmitFollow: "stay",
   HoldError: false,
 };
 
@@ -264,6 +267,7 @@ export const sendAfterDictation = action(function* sendAfterDictation(
   threadId: string,
   mode: IDispatchMode,
   approvals: string[] = [],
+  follow: ISendFollow = "stay",
 ): ActionGenerator {
   const state = yield* recordingMark(draft);
   if (state.ThreadId !== threadId || !dictationBusy(state.Phase) || state.Phase === "preparing")
@@ -271,6 +275,7 @@ export const sendAfterDictation = action(function* sendAfterDictation(
   if (state.SubmitMode !== null) return;
   state.SubmitMode = mode;
   state.SubmitApprovals = approvals;
+  state.SubmitFollow = follow;
   if (state.Phase === "recording") yield* resource(draft, "Voice/Dictation").stop();
 });
 
@@ -329,6 +334,7 @@ function* apply(draft: IDictation, message: IDictationMessage): ActionGenerator 
       Text: message.Text,
       Mode: mode,
       Approvals: [...state.SubmitApprovals],
+      Follow: state.SubmitFollow,
     });
     return;
   }

@@ -279,7 +279,30 @@ declare module "treflex" {
     "Panel/TabsClosed": { Tabs: IClosedTab[] };
     /** `/side` was sent: `Prompt` and the attachments go to a new side chat, and `Text` is cleared. */
     "SideChat/Requested": ISideChatMessage;
+    "Send/Left": ISendLeft;
+    "Send/Settled": ISendSettled;
   }
+}
+
+/** Where a send leaves the person: here, on a new thread, or on the next one in the sidebar. */
+export type ISendFollow = "stay" | "background" | "next";
+
+/** A send that moves on has gone to the server. */
+export interface ISendLeft {
+  ThreadId: string;
+  Follow: ISendFollow;
+  /** Set for a new thread, with the workspace its fresh one starts from. */
+  ProjectId: string | null;
+  Workspace: Pick<IDraftWorkspace, "Mode" | "FromOrigin" | "Branch" | "WorktreePath"> | null;
+}
+
+/** The server answered a send that moves on. */
+export interface ISendSettled {
+  ThreadId: string;
+  Follow: ISendFollow;
+  /** The send started a new thread, rather than adding to one. */
+  Started: boolean;
+  Failure: string | null;
 }
 
 export interface ISideChatMessage {
@@ -1032,6 +1055,7 @@ named("Composer", { Files });
 const heldSendMark = transientKind("Composer/HeldSend", {
   Mode: null as IDispatchMode | null,
   Approvals: [] as string[],
+  Follow: "stay" as ISendFollow,
 });
 
 // Follows holdComposerSend and useComposerSendHeld in apps/web/src/components/chat/preparingComposerImages.ts.
@@ -1044,12 +1068,14 @@ export const holdSend = action(function* holdSend(
   draft: IThreadSession,
   mode: IDispatchMode,
   approvals: string[] = [],
+  follow: ISendFollow = "stay",
 ): ActionGenerator {
   if (yield* inFlight(send, draft)) return;
   const mark = yield* heldSendMark(draft);
   if (mark.Mode !== null) return;
   mark.Mode = mode;
   mark.Approvals = approvals;
+  mark.Follow = follow;
 });
 
 export const cancelHeldSend = action(function* cancelHeldSend(
@@ -1078,13 +1104,14 @@ export const applyTranscript = action(function* applyTranscript(
   text: string,
   mode: IDispatchMode | null,
   approvals: string[] = [],
+  follow: ISendFollow = "stay",
 ): ActionGenerator {
   if (draft.Draft !== before) {
     yield* publishToNearest(draft, "Dictation/TranscriptRefused", { ThreadId: draft.ThreadId });
     return;
   }
   yield* setDraft(draft, text);
-  if (mode !== null) yield* handOff(send(draft, mode, approvals));
+  if (mode !== null) yield* handOff(send(draft, mode, approvals, follow));
 });
 
 /** Holds the pick for the next turn, and on a started thread's own provider saves it at once. */
@@ -1233,7 +1260,7 @@ export const addAttachments = action(function* addAttachments(
     const mode = mark.Mode;
     const approvals = [...mark.Approvals];
     mark.Mode = null;
-    yield* handOff(send(draft, mode, approvals));
+    yield* handOff(send(draft, mode, approvals, mark.Follow));
   }
 });
 
@@ -1561,6 +1588,7 @@ export const send = action(
     draft: IThreadSession,
     mode: IDispatchMode = "auto",
     approvals: string[] = [],
+    follow: ISendFollow = "stay",
   ): OpenGenerator {
     const text = trimMessageText(draft.Draft);
     const fileIds = draft.Attachments.map((file) => file.Id);
@@ -1667,6 +1695,22 @@ export const send = action(
     // Kept from the start, since a reload can lose the answer too.
     draft.UnansweredSend = ids;
     yield* storeDraft(draft);
+    const settled = (failure: string | null) =>
+      publishToNearest(draft, "Send/Settled", {
+        ThreadId: draft.ThreadId,
+        Follow: follow,
+        Started: projectId !== null,
+        Failure: failure,
+      });
+    if (follow !== "stay") {
+      const { Mode, FromOrigin, Branch } = draft.Workspace ?? getDefaultDraftWorkspace();
+      yield* publishToNearest(draft, "Send/Left", {
+        ThreadId: draft.ThreadId,
+        Follow: follow,
+        ProjectId: projectId,
+        Workspace: projectId === null ? null : { Mode, FromOrigin, Branch, WorktreePath: null },
+      });
+    }
     const setsMode = projectId === null && threadMode !== null && threadMode !== runtimeMode;
     const [failure, outcome] =
       projectId !== null && model === null
@@ -1685,11 +1729,13 @@ export const send = action(
       }
       draft.SendError = failure.message;
       yield* catchUpSend(draft);
+      if (follow !== "stay") yield* settled(failure.message);
       return;
     }
     yield* finishSend(draft, ids);
     if (projectId !== null) yield* becomeThread(draft);
     else yield* storeDraft(draft);
+    if (follow !== "stay") yield* settled(null);
   },
   { whileRunning: "ignore" },
 );

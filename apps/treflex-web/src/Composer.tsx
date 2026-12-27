@@ -109,6 +109,7 @@ import ThreadSession, {
   forkLatest,
   heldSend,
   holdSend,
+  type ISendFollow,
   pendingApprovals,
   projectId,
   promptHistory,
@@ -784,7 +785,7 @@ export function Composer(props: {
     const tokens = compactTokens();
     return tokens === null || held().KeepFullHistory ? null : formatContextTokens(tokens);
   };
-  const send = (alternate = false) => {
+  const send = (alternate = false, follow: ISendFollow = "stay") => {
     const question = answering();
     if (question !== undefined) {
       question.advance();
@@ -801,7 +802,7 @@ export function Composer(props: {
     if (dictating()) {
       props.onSend?.();
       typingGuard.release();
-      void dispatch(sendAfterDictation, dictation, held().ThreadId, mode, approvals);
+      void dispatch(sendAfterDictation, dictation, held().ThreadId, mode, approvals, follow);
       return;
     }
     if (resumes()) {
@@ -813,8 +814,8 @@ export function Composer(props: {
     if (!canSend()) return;
     props.onSend?.();
     typingGuard.release();
-    if (preparing().length > 0) dispatch(holdSend, session, mode, approvals);
-    else dispatch(sendAction, session, mode, approvals);
+    if (preparing().length > 0) dispatch(holdSend, session, mode, approvals, follow);
+    else dispatch(sendAction, session, mode, approvals, follow);
     if (phone()) editor.blur();
   };
   const stop = () => {
@@ -992,6 +993,23 @@ export function Composer(props: {
       return false;
     if (event.repeat) return sessionQueueShortcuts().Next !== null;
     return runShortcut(command, event);
+  };
+
+  // Follows composerSubmissionIntentForKey in apps/web/src/composer-logic.ts, and submitComposer in
+  // apps/web/src/components/chat/ChatComposer.tsx for an empty box.
+  const onFollowKey = (event: KeyboardEvent): boolean => {
+    if (event.isComposing || event.keyCode === 229 || event.repeat) return false;
+    const command = navigation.command(event);
+    const follow: ISendFollow =
+      command === (isDraft() ? "composer.sendBackground" : "composer.sendAndNewThread")
+        ? "background"
+        : command === "composer.sendAndNextThread" && !isDraft()
+          ? "next"
+          : "stay";
+    if (follow === "stay") return false;
+    if (follow === "next" && !answering() && !holdsMessage() && sendNextQueued()) return true;
+    send(false, form.closest(SIDE_PANE) === null ? follow : "stay");
+    return true;
   };
 
   /** A null `caret` is one where no menu may open. */
@@ -1441,7 +1459,7 @@ export function Composer(props: {
               return true;
             }
             if ((stashShown() || !stash.open()) && stash.onKey(event)) return true;
-            if (onQueueKey(event)) return true;
+            if (onQueueKey(event) || onFollowKey(event)) return true;
             if (!answering() && (onMenuKey(event) || onHistoryKey(event))) return true;
             if (props.onScrollKey !== undefined && !(focused() && menu.open() !== null)) {
               const area = editor.element;
