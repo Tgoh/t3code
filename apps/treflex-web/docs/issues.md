@@ -162,7 +162,6 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 - At 390px wide, the diff toolbar's scope select is cut to "C.." and the "+N -N" count overlaps the refresh icon.
 - Command palette: no "Open settings" or "Project settings" actions.
 - Sidebar: the active list uses stock's order key, but stock's inbox places a few threads differently (`ask me` here), and there's no working shelf.
-- Sidebar: no auto-settle toggle.
 - Sidebar: only the open thread's row has a Settle button, where stock shows one on every row under the pointer, so a sweep that settles starts from the open thread. Search results take no sweep.
 - Sidebar: only an archive shows the undo notice, where stock's also covers settling, snoozing, unpinning and discarding a draft.
 - Sidebar, multi-select: Ctrl or Cmd-click and Shift-click select rows, and the bulk menu acts on them. Each delete toasts its own failure, where stock's bulk delete toasts once for the batch, and a bulk unpin doesn't ask for the Unpin confirmation. Selected rows can't be dragged together. A Regenerate title send the server refuses toasts on its own rather than counting in the batch's toast.
@@ -184,7 +183,7 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 - Sidebar hover card: no environment, terminal process or pull request lines, and a long branch is cut at the end rather than the middle.
 - Provider icons: Antigravity's bundled image and an ACP Registry agent's registry icon aren't drawn, so those providers (Replay among them) show none. A provider with no icon gets no instance badge either: those two, and the model menu's letter fallback. A thread on a disabled or unavailable instance shows no icon, so no instance badge either, where stock shows both. The model menu and the subagent bar decide their badges by each instance's enabled flag on the server, where stock's apply the project's own provider choices first.
 - New thread: a pen button targets the current project, and a small chevron beside it opens the palette's project picker, where stock has one button that opens that picker.
-- Header: no title menu.
+- Header: no title menu. The one item of it here, Auto-settle behavior, is in the "⋯" menu.
 - Thread details: no environment or worktree pickers (the machine row only names it), no usage, context, servers, automations or linked pull request rows, no "Choose what to show" menu, and no compact or essential density for a short window. Only an open thread has the card; a new-thread draft doesn't.
 - Thread details, lineage: no delegated-from row, workflow groups, stop-subagent button or disconnect menu, and the rows have a plain tip where stock has a subagent hover card and provider icons. A task delegated to a linked environment is listed but can't be opened from here.
 - Merge back (Tam's choice): it opens the parent thread only if the person is still where they started it, page included, as fork does. Stock opens the parent wherever they are by then.
