@@ -1,7 +1,12 @@
+import { ComposerContextId } from "@t3tools/contracts";
 import {
   CLAUDE_RESUME_COMPACTION_NEVER_ANSWER,
   formatClaudeResumeCompactionQuestion,
 } from "@t3tools/shared/claudeCompaction";
+import {
+  ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+  formatComposerContextReference,
+} from "@t3tools/shared/composerContextReferences";
 import { fireResource, fireTimer, settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -22,6 +27,7 @@ import { openView } from "./Settings";
 import { shellInbox, sidebarStatus, sidebarThreads } from "./Shell";
 import {
   addAttachments,
+  addQueuedFiles,
   beginQueuedEdit,
   cancelQueuedEdit,
   canSteer,
@@ -35,6 +41,7 @@ import {
   queueAction,
   queueShortcuts,
   removeAttachment,
+  removeQueuedAttachment,
   send,
   sendAppMessage,
   setDraft,
@@ -55,6 +62,7 @@ import {
   connect,
   copy,
   ENV,
+  type IConnectOptions,
   type IEffectStubs,
   inFlightOf,
   type IStoredDrafts,
@@ -993,17 +1001,163 @@ describe("writing to the server", () => {
       ),
     });
 
+    const picked = (id: string, runId?: string): IPickedFile => ({
+      Id: id,
+      Kind: "file",
+      Name: `${id}.txt`,
+      MimeType: "text/plain",
+      SizeBytes: 1,
+      PastedText: false,
+      ...(runId === undefined ? {} : { Place: { QueuedRunId: runId } }),
+    });
+
     async function editingQueue(commands: IEffectStubs = {}) {
       const stored: IStoredDrafts = { Drafts: new Map(), Files: new Map() };
-      const server = await connect({ commands, stored });
+      const calls: string[] = [];
+      const resources: NonNullable<IConnectOptions["resources"]> = {
+        methods: {
+          "Composer/Files": {
+            stored: (_, ids: string[]) => ids.map((id) => picked(id)),
+            upload: (_, id: string) => ({
+              type: "file",
+              id: `up-${id}`,
+              name: `${id}.txt`,
+              mimeType: "text/plain",
+              sizeBytes: 1,
+            }),
+            remove: (_, id: string) => void calls.push(`remove ${id}`),
+            forget: (_, ids: string[]) => void calls.push(`forget ${ids.join()}`),
+            setAside: (_, place: { QueuedRunId: string }) =>
+              void calls.push(`set aside ${place.QueuedRunId}`),
+          },
+        },
+      };
+      const server = await connect({ commands, stored, resources });
       await server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
       await server.sendThread(snapshotOf(queue("run-1", "run-2"), 1));
       const edit = async (runId: string, text: string) => {
         await server.runtime.dispatch(beginQueuedEdit, server.sessionId(), runId);
         await server.runtime.dispatch(setQueuedEdit, server.sessionId(), runId, text);
       };
-      return { server, stored, edit, edits: () => copy(server.session().QueuedEdits) };
+      const attach = (runId: string, ...ids: string[]) =>
+        server.runtime.dispatch(
+          addQueuedFiles,
+          server.sessionId(),
+          runId,
+          ids.map((id) => picked(id, runId)),
+        );
+      const files = () => ({
+        Queued: server.session().QueuedFiles.map((file) => file.Id),
+        Message: server.session().Attachments.map((file) => file.Id),
+      });
+      const edits = () => copy(server.session().QueuedEdits);
+      return { server, stored, resources, calls, edit, attach, files, edits };
     }
+
+    it("saves what it removed and added with the text, and the removed file's reference goes too", async () => {
+      const commands: IQueueCommand[] = [];
+      const { server, edit, attach, calls, files, edits } = await editingQueue({
+        queueCommand: (effect: IQueueCommand) => void commands.push(effect),
+      });
+      const sent = (id: string) => ({
+        type: "file",
+        id,
+        name: `${id}.txt`,
+        mimeType: "text/plain",
+        sizeBytes: 1,
+      });
+      const record = (id: string) => ({ kind: "file", contextId: `ctx-${id}`, attachmentId: id });
+      const reference = (id: string) =>
+        formatComposerContextReference({
+          kind: "file",
+          contextId: ComposerContextId.make(`ctx-${id}`),
+          label: id,
+        });
+      const held = queue("run-1");
+      await server.sendThread(
+        snapshotOf(
+          {
+            ...held,
+            messages: [
+              {
+                ...(held.messages[0] as unknown as object),
+                text: `Read ${reference("a")} and ${reference("b")}`,
+                attachments: [sent("a"), sent("b")],
+                context: { version: 1, records: [record("a"), record("b")] },
+              } as never,
+            ],
+          },
+          2,
+        ),
+      );
+      const save = (text: string) =>
+        server.runtime.dispatch(queueAction, server.sessionId(), {
+          Kind: "edit",
+          RunId: "run-1",
+          Text: text,
+          Alternate: false,
+        });
+      await edit("run-1", "plain");
+      await save("plain");
+      expect(commands.pop()!.Operation).toEqual({ Kind: "edit", RunId: "run-1", Text: "plain" });
+
+      await server.runtime.dispatch(beginQueuedEdit, server.sessionId(), "run-1");
+      await server.runtime.dispatch(removeQueuedAttachment, server.sessionId(), "run-1", "a");
+      await attach("run-1", "new");
+      const text = `Read and ${reference("b")}`;
+      expect(edits()["run-1"]).toMatchObject({ Text: text, Removed: ["a"] });
+      await save(text);
+      expect(commands.pop()!.Operation).toEqual({
+        Kind: "edit",
+        RunId: "run-1",
+        Text: text,
+        Attached: {
+          MessageId: "message-run-1",
+          Files: [sent("b"), sent("up-new")].map((file) =>
+            file.id === "up-new" ? { ...file, name: "new.txt" } : file,
+          ),
+          Context: { version: 1, records: [record("b")] },
+        },
+      });
+      expect(edits()).toEqual({});
+      expect(files()).toEqual({ Queued: [], Message: [] });
+      expect(calls).toEqual(["forget new"]);
+
+      await edit("run-1", "");
+      await save("");
+      expect(commands.pop()!.Operation).toMatchObject({ Text: ATTACHMENT_ONLY_BOOTSTRAP_PROMPT });
+    });
+
+    it("keeps added files over a reload, and gives them to an empty composer when the message is sent", async () => {
+      const { server, stored, resources, calls, edit, attach, files } = await editingQueue();
+      await edit("run-1", "half");
+      await attach("run-1", "a");
+      await edit("run-2", "other half");
+      await attach("run-2", "b");
+      await settled();
+      const reloaded = await connect({ address: THREAD_ID, stored, resources });
+      expect(reloaded.session().QueuedFiles.map((file) => copy(file.Place))).toEqual([
+        { QueuedRunId: "run-1" },
+        { QueuedRunId: "run-2" },
+      ]);
+
+      await server.sendThread(snapshotOf(queue("run-2"), 2));
+      expect(files()).toEqual({ Queued: ["b"], Message: ["a"] });
+      expect(calls).toContain("set aside run-1");
+      await attach("run-1", "late");
+      expect(calls.at(-1)).toBe("remove late");
+      await server.runtime.dispatch(cancelQueuedEdit, server.sessionId(), "run-2");
+      expect(files()).toEqual({ Queued: [], Message: ["a"] });
+      expect(calls.at(-1)).toBe("remove b");
+
+      await edit("run-2", "again");
+      await attach("run-2", "c");
+      server.takeToasts();
+      await server.sendThread(snapshotOf(queue(), 3));
+      expect(files()).toEqual({ Queued: [], Message: ["a"] });
+      expect(calls.at(-1)).toBe("remove c");
+      expect(server.takeToasts()).toMatchObject([{ Kind: "warning" }]);
+    });
 
     it("survives leaving the thread and a reload", async () => {
       const { server, stored, edit, edits } = await editingQueue();

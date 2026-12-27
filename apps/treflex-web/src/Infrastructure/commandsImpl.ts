@@ -466,7 +466,22 @@ export const queueCommandImpl = implementation(queueCommandEffect, async (input)
       ));
     case "edit":
       return void (await run(
-        editQueuedRun({ ...common, runId: RunId.make(operation.RunId), text: operation.Text }),
+        editQueuedRun({
+          ...common,
+          runId: RunId.make(operation.RunId),
+          text: operation.Text,
+          ...(operation.Attached === undefined
+            ? {}
+            : {
+                edit: {
+                  messageId: MessageId.make(operation.Attached.MessageId),
+                  attachments: operation.Attached.Files as never,
+                  ...(operation.Attached.Context === undefined
+                    ? {}
+                    : { context: operation.Attached.Context }),
+                },
+              }),
+        }),
       ));
     default:
       operation satisfies never;

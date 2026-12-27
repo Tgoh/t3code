@@ -21,11 +21,28 @@ export interface IQuestionPlace {
   QuestionId: string;
 }
 
-/** Whether two files, or a file and a view, belong to the same question or both to the message. */
-export const samePlace = (
-  left: IQuestionPlace | null | undefined,
-  right: IQuestionPlace | null | undefined,
-): boolean => left?.RequestId === right?.RequestId && left?.QuestionId === right?.QuestionId;
+/** The queued message whose edit a file is attached to. */
+export interface IQueuedPlace {
+  QueuedRunId: string;
+}
+
+/** What takes a file; one without a place goes with the message being written. */
+export type IFilePlace = IQuestionPlace | IQueuedPlace;
+
+export const isQueuedPlace = (place: IFilePlace | null | undefined): place is IQueuedPlace =>
+  place != null && "QueuedRunId" in place;
+
+/** Whether two files, or a file and a view, share a place or both go with the message. */
+export function samePlace(
+  left: IFilePlace | null | undefined,
+  right: IFilePlace | null | undefined,
+): boolean {
+  if (left == null || right == null) return left == right;
+  if (isQueuedPlace(left) || isQueuedPlace(right)) {
+    return isQueuedPlace(left) && isQueuedPlace(right) && left.QueuedRunId === right.QueuedRunId;
+  }
+  return left.RequestId === right.RequestId && left.QuestionId === right.QuestionId;
+}
 
 /** What is attached to one question; `Busy` while any of it is still preparing or uploading. */
 export interface IQuestionFiles {
