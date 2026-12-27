@@ -205,11 +205,13 @@ import {
   followCheckout,
   followFileKind,
   followTerminalTab,
+  followToolCall,
   followWorkspace,
   forgetPicks,
   getDefaultThreadSession,
   holdsUnsent,
   openDiff,
+  openToolCallDiff,
   type IPanels,
   panels,
   type IReplica,
@@ -595,6 +597,28 @@ export const openTurnDiff = action(function* openTurnDiff(
   const host = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
   if (host !== undefined) yield* handOff(openDiff(host, "turn", turnCount, file, threadId));
 });
+
+/** Opens a tool call's edit in the selected thread's panel. */
+export const openToolDiff = action(function* openToolDiff(
+  draft: IEnvironment,
+  threadId: string,
+  itemId: string,
+): ActionGenerator {
+  const host = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
+  if (host !== undefined) yield* handOff(openToolCallDiff(host, threadId, itemId));
+});
+
+/** Any session's diff can show a tool call of `threadId`: a side thread's opens in its host's. */
+function* followToolCalls(draft: IEnvironment, threadId: string): ActionGenerator {
+  for (const session of Object.values(draft.Local.ThreadSessions)) {
+    const panel = diffOf(session.Panels.Right);
+    if (
+      panel?.Scope === "tool-call" &&
+      (panel.ThreadId === threadId || session.ThreadId === threadId)
+    )
+      yield* handOff(followToolCall(session));
+  }
+}
 
 function* showSideThread(
   draft: IEnvironment,
@@ -1581,6 +1605,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     yield* rememberCompactionDismissal(draft, ThreadId);
   },
   *"Thread/TurnsChanged"(draft, { ThreadId }) {
+    yield* followToolCalls(draft, ThreadId);
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session === undefined) return;
     if (Object.keys(session.QueuedEdits).length > 0) yield* handOff(settleQueuedEdits(session));
@@ -1593,6 +1618,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     yield* handOff(followServerTerminals(session.Terminal));
   },
   *"Thread/WorkspaceChanged"(draft, { ThreadId }) {
+    yield* followToolCalls(draft, ThreadId);
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session === undefined) return;
     yield* handOff(followChanges(session));

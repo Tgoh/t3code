@@ -1,5 +1,5 @@
 import { reviewFileGroupSize } from "@t3tools/client-runtime/state/review";
-import { CHECKPOINT_DIFF_TRUNCATED_MARKER } from "@t3tools/contracts";
+import { CHECKPOINT_DIFF_TRUNCATED_MARKER, type ReviewDiffChangeType } from "@t3tools/contracts";
 import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import {
   type ActionGenerator,
@@ -19,21 +19,36 @@ import {
 } from "treflex";
 
 import { diffPathForWorkspace } from "./filePreview";
-import { type IRepositoryDiff, threadDiffEffect } from "./Infrastructure/commandEffects";
+import {
+  type IRepositoryDiff,
+  threadDiffEffect,
+  turnItemEffect,
+} from "./Infrastructure/commandEffects";
 import { clockNowEffect } from "./Infrastructure/preferences";
 import { ServerError } from "./Infrastructure/serverError";
 import {
   branchDiffEffect,
+  diffFileContentsEffect,
   filePatchesEffect,
   type IBranchDiff,
   type IDiffFile,
   type IDiffSource,
+  type IFileContents,
 } from "./Infrastructure/sourceControlEffects";
+import type { IWireTurnItem } from "./Infrastructure/wire";
 
 type IGitScope = "branch" | "unstaged" | "commit";
 
-/** Stock's diff scopes: a turn, the branch's changes ("Changes"), what isn't committed, or a commit. */
-export type IDiffScope = "turn" | IGitScope;
+/**
+ * Stock's diff scopes: a turn, one tool call's edit, the branch's changes ("Changes"), what isn't
+ * committed, or a commit.
+ */
+export type IDiffScope = "turn" | "tool-call" | IGitScope;
+
+export type IFileChange = Extract<IWireTurnItem, { type: "file_change" }>;
+
+export const isGitScope = (scope: IDiffScope): scope is IGitScope =>
+  scope !== "turn" && scope !== "tool-call";
 
 /** Stock's `DiffPanelDefaultScope`: the scope picked last, which the diff opens on. */
 export type IDiffDefaultScope = "branch" | "unstaged" | "latest-turn";
@@ -76,8 +91,12 @@ export const Return = action(function* Return(
 
 /** The diff tab. Opening another scope replaces it, which stops its load. */
 export interface IDiffPanel extends Entity<IDiffPanel> {
-  /** The thread whose turn shows: the panel's own, or the side thread open beside it. */
+  /** The thread whose turn or tool call shows: the panel's own, or the side thread open beside it. */
   ThreadId: string;
+  /** The timeline row whose edit the tool call scope shows. */
+  ToolCallId?: string;
+  /** That row's whole item: absent until it's read, and null when the server no longer has it. */
+  ToolCall?: IFileChange | null;
   Scope: IDiffScope;
   TurnCount: number | null;
   /** Follows the latest turn; on a Git scope, it moves to the first turn to complete. */
@@ -226,7 +245,7 @@ const readPatchGroup = action(function* readPatchGroup(
   const { Status: status, Scope: scope } = draft;
   const listed = new Set(paths);
   const files = (draft.Files ?? []).filter((file) => listed.has(file.Path));
-  if (status === undefined || scope === "turn" || files.length === 0) {
+  if (status === undefined || !isGitScope(scope) || files.length === 0) {
     for (const path of paths)
       if (draft.Patches[path]?.ReadId === readId) delete draft.Patches[path];
     return;
@@ -274,6 +293,30 @@ const readPatchGroup = action(function* readPatchGroup(
 const matches = (patch: IFilePatch, file: IDiffFile) =>
   !patch.Again && patch.Fingerprint !== null && patch.Fingerprint === file.Fingerprint;
 
+/** Reads both sides of a file in a Git scope, for the lines its patch leaves out. */
+export const readFileContents = action(function* readFileContents(
+  draft: IDiffPanel,
+  file: { ChangeType: ReviewDiffChangeType; OldPath: string; NewPath: string },
+): OpenGenerator<IFileContents | { Error: string }> {
+  const { Status: status, Scope: scope } = draft;
+  if (status === undefined || !isGitScope(scope))
+    return { Error: "Diff file contents are unavailable for this selection." };
+  const [failure, contents] = yield* attempt(
+    open(
+      diffFileContentsEffect({
+        EnvironmentId: status.EnvironmentId,
+        Cwd: status.Cwd,
+        Source: sourceOf(scope),
+        BaseRef: draft.BaseRef ?? null,
+        HeadRef: draft.HeadRef ?? null,
+        ...file,
+      }),
+    ),
+    ServerError,
+  );
+  return failure ? { Error: failure.message } : contents;
+});
+
 const SOURCES: Record<IGitScope, IDiffSource> = {
   branch: "branch-range",
   unstaged: "working-tree",
@@ -309,9 +352,20 @@ export function repositoryFileTarget(
 
 export type IDiffRequest =
   | { Scope: "turn"; EnvironmentId: string; ThreadId: string; ToTurnCount: number }
+  | { Scope: "tool-call"; EnvironmentId: string; ThreadId: string; ItemId: string }
   | { Scope: IGitScope; EnvironmentId: string; Cwd: string };
 
 function* readDiff(draft: IDiffPanel, request: IDiffRequest): OpenGenerator {
+  if (request.Scope === "tool-call") {
+    const item = yield* turnItemEffect({
+      EnvironmentId: request.EnvironmentId,
+      ThreadId: request.ThreadId,
+      ItemId: request.ItemId,
+    });
+    draft.ToolCall = item?.type === "file_change" ? item : null;
+    draft.Text = "";
+    return;
+  }
   if (request.Scope === "turn") {
     const diff = yield* threadDiffEffect({
       EnvironmentId: request.EnvironmentId,
@@ -491,7 +545,7 @@ export const followDiffStatus = action(function* followDiffStatus(
   cwd: string,
   kept: IKeptDiff | null = null,
 ): ActionGenerator {
-  if (draft.Scope === "turn") return;
+  if (!isGitScope(draft.Scope)) return;
   const held = draft.Status;
   const followed = held?.EnvironmentId === environmentId && held.Cwd === cwd;
   const recent =

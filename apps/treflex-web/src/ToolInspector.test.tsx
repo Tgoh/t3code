@@ -64,6 +64,7 @@ describe("ToolInspector", () => {
                     detail={undefined}
                     liveOutput={false}
                     label=""
+                    onOpenDiff={() => {}}
                   />
                 </section>
               )}
@@ -96,7 +97,7 @@ describe("ToolInspector", () => {
     dispose();
   });
 
-  const inspect = (item: Record<string, unknown>, label = "") => {
+  const inspect = (item: Record<string, unknown>, label = "", onOpenDiff = () => {}) => {
     const { Features } = featureTree();
     const host = document.createElement("div");
     const dispose = render(
@@ -108,6 +109,7 @@ describe("ToolInspector", () => {
             detail={undefined}
             liveOutput={false}
             label={label}
+            onOpenDiff={onOpenDiff}
           />
         </Features>
       ),
@@ -173,11 +175,14 @@ describe("ToolInspector", () => {
       deletions: 2,
       changes: [{ operation: "modify", path: "src/a.ts" }],
     };
-    const named = inspect(edit, "Edited src/a.ts");
-    expect(named.host.textContent).toBe("+1 -2");
+    const onOpenDiff = vi.fn();
+    const named = inspect(edit, "Edited src/a.ts", onOpenDiff);
+    expect(named.host.textContent).toBe("+1 -2Open diff");
+    named.host.querySelector("button")?.click();
+    expect(onOpenDiff).toHaveBeenCalledOnce();
     named.dispose();
     const unnamed = inspect(edit, "Edited a file");
-    expect(unnamed.host.textContent).toBe("src/a.ts+1 -2");
+    expect(unnamed.host.textContent).toBe("src/a.ts+1 -2Open diff");
     unnamed.dispose();
   });
 
