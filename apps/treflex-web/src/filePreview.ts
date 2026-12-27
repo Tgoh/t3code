@@ -8,7 +8,7 @@ import {
   isWorkspaceAudioPreviewPath,
   isWorkspaceImagePreviewPath,
   isWorkspaceVideoPreviewPath,
-  officePreviewKind,
+  officePreviewKind as officeKind,
 } from "@t3tools/shared/filePreview";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { resolveEventKeys, type ShortcutEventLike } from "@t3tools/shared/keybindingMatching";
@@ -135,18 +135,9 @@ export const isMermaidPreviewFile = (path: string): boolean => /\.(?:mmd|mermaid
 
 export const isPdfPreviewFile = (path: string): boolean => /\.pdf$/i.test(path);
 
-const OFFICE_KINDS = ["ipynb", "docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf"] as const;
+export { binaryKind, officeKind };
 
-export type IOfficeKind = (typeof OFFICE_KINDS)[number];
-
-/** The document kinds with a preview here, by the workspace path or an attachment's type. */
-export function officeKind(file: { name: string; mimeType?: string }): IOfficeKind | null {
-  const kind = officePreviewKind(file);
-  return OFFICE_KINDS.find((supported) => supported === kind) ?? null;
-}
-
-export { binaryKind };
-
+export type IOfficeKind = NonNullable<ReturnType<typeof officeKind>>;
 export type IBinaryKind = NonNullable<ReturnType<typeof binaryKind>>;
 
 export type IRenderedMode = "markdown" | "table" | "html" | "mermaid";
