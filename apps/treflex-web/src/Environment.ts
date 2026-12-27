@@ -2,7 +2,6 @@ import {
   AuthSettingsWriteScope,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
-  FILESYSTEM_METADATA_BATCH_LIMIT,
   type ProjectScript,
   type ResolvedKeybindingsConfig,
   type SessionGrantInput,
@@ -62,7 +61,6 @@ import {
   type IThreadCommand,
   type IWireModelSelection,
   newProjectEffect,
-  fileKindsEffect,
   openInEditorEffect,
   openInFileManagerEffect,
   projectCommandEffect,
@@ -84,7 +82,6 @@ import { getDefaultGitWork, type IGitWork } from "./GitWork";
 import { newThreadModelOverride } from "./newThreadDefaults";
 import { moveDraftBranch, readHead } from "./newThreadWorkspace";
 import { type IRemoteOpenMode, remoteOpenMode } from "./remoteOpen";
-import { existingTarget, type IFileKind, terminalMetadataPath } from "./terminalLinks";
 import {
   clockNowEffect,
   type IPreferences,
@@ -1346,29 +1343,6 @@ export const openInEditor = action(function* openInEditor(
     return;
   }
   if (opened !== stored && draft.Local.Editor === stored) yield* preferEditor(draft, opened);
-});
-
-// Follows validateTerminalLink in apps/web/src/components/ThreadTerminalDrawer.tsx.
-/** Opens the first of a terminal link's resolved readings that names a file or folder. */
-export const openTerminalPath = action(function* openTerminalPath(
-  draft: IEnvironment,
-  targets: string[],
-  projectRoot: string,
-): OpenGenerator {
-  const paths = [...new Set(targets.flatMap((target) => terminalMetadataPath(target) ?? []))].slice(
-    0,
-    FILESYSTEM_METADATA_BATCH_LIMIT,
-  );
-  let kinds: Map<string, IFileKind> | null = new Map();
-  if (paths.length > 0) {
-    const [failure, found] = yield* attempt(
-      open(fileKindsEffect({ EnvironmentId: draft.EnvironmentId, Paths: paths })),
-      ServerError,
-    );
-    kinds = failure ? null : new Map(paths.map((path, index) => [path, found[index] ?? null]));
-  }
-  const target = existingTarget(targets, kinds);
-  if (target !== null) yield* openInEditor(draft, target, projectRoot);
 });
 
 export const preferEditor = action(function* preferEditor(

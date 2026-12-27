@@ -1,5 +1,9 @@
 import { applyTerminalMetadataStreamEvent } from "@t3tools/client-runtime/state/terminal";
-import type { TerminalMetadataStreamEvent, TerminalSummary } from "@t3tools/contracts";
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  type TerminalMetadataStreamEvent,
+  type TerminalSummary,
+} from "@t3tools/contracts";
 import { nextTerminalId } from "@t3tools/shared/terminalLabels";
 import { resolveTerminalSessionLabel } from "@t3tools/shared/terminalLabelsCopy";
 import {
@@ -8,6 +12,7 @@ import {
   entity,
   generateGuid,
   getData,
+  handOff,
   inFlight,
   type ActionGenerator,
   type OpenGenerator,
@@ -28,6 +33,7 @@ import { createProvider } from "treflex-solid";
 
 import { checkout, type IThreadPart } from "./checkout";
 import { type IColorScheme, resolveScheme } from "./colorScheme";
+import type { IEnvironment } from "./Environment";
 import { closeTerminalEffect } from "./Infrastructure/commandEffects";
 import { ServerError } from "./Infrastructure/serverError";
 import { runScriptEffect } from "./Infrastructure/sourceControlEffects";
@@ -41,6 +47,7 @@ import {
 } from "./Infrastructure/terminalMemory";
 import type { ITerminalStatus } from "./Infrastructure/terminalSession";
 import { reusableShell } from "./projectScripts";
+import type { ITerminalFont } from "./terminalFont";
 import {
   activateTerminal,
   EMPTY_TERMINAL_LAYOUT,
@@ -129,14 +136,24 @@ function* isThreadSelected(draft: IThreadPart): SelectorGenerator<boolean> {
   return selection?.SelectedThreadId === draft.ThreadId;
 }
 
-function* terminalScheme(draft: IThreadPart): SelectorGenerator<IColorScheme> {
-  const selection = yield* getData(draft, "Selection");
-  return selection === undefined
-    ? "light"
-    : resolveScheme(selection.Preferences.AppearanceMode, selection.SystemDark);
+interface ITerminalLook {
+  Scheme: IColorScheme;
+  Font: ITerminalFont;
 }
 
-function* attachShell(shell: ITerminalShell, scheme: IColorScheme): ActionGenerator {
+function* terminalLook(draft: IThreadPart): SelectorGenerator<ITerminalLook> {
+  const selection = yield* getData(draft, "Selection");
+  const settings = selection?.ClientSettings ?? DEFAULT_CLIENT_SETTINGS;
+  return {
+    Scheme:
+      selection === undefined
+        ? "light"
+        : resolveScheme(selection.Preferences.AppearanceMode, selection.SystemDark),
+    Font: { Family: settings.fontFamilyTerminal, Size: settings.fontSizeTerminal },
+  };
+}
+
+function* attachShell(shell: ITerminalShell, look: ITerminalLook): ActionGenerator {
   yield* openResource(shell, "Terminal/Session", {
     type: "terminalSession",
     action: Session,
@@ -150,14 +167,14 @@ function* attachShell(shell: ITerminalShell, scheme: IColorScheme): ActionGenera
       Adopted: shell.Launch.Adopted === true,
     },
   });
-  yield* resource(shell, "Terminal/Session").setScheme(scheme);
+  yield* resource(shell, "Terminal/Session").setLook(look.Scheme, look.Font);
 }
 
 function* attachAll(draft: ITerminal, focusId: string | null): ActionGenerator {
-  const scheme = yield* select(terminalScheme, draft);
+  const look = yield* select(terminalLook, draft);
   for (const shell of Object.values(draft.Shells)) {
     shell.FocusOnMount = shell.TerminalId === focusId;
-    yield* attachShell(shell, scheme);
+    yield* attachShell(shell, look);
   }
 }
 
@@ -198,15 +215,19 @@ function* addShell(
   return draft.Shells[terminalId]!;
 }
 
-export const followColorScheme = action(function* followColorScheme(
-  draft: ITerminal,
-  scheme: IColorScheme,
-): ActionGenerator {
+const followLook = action(function* followLook(draft: ITerminal): ActionGenerator {
   if (!draft.Open) return;
+  const look = yield* select(terminalLook, draft);
   for (const shell of Object.values(draft.Shells)) {
-    yield* resource(shell, "Terminal/Session").setScheme(scheme);
+    yield* resource(shell, "Terminal/Session").setLook(look.Scheme, look.Font);
   }
 });
+
+/** Gives the open thread's shells the color scheme and font held now. */
+export function* applyTerminalLook(draft: IEnvironment): ActionGenerator {
+  const session = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
+  if (session?.Terminal.Open === true) yield* handOff(followLook(session.Terminal));
+}
 
 /** Puts back the drawer this device left. */
 function* recall(draft: ITerminal): ActionGenerator {
@@ -272,8 +293,8 @@ export const followServerTerminals = action(function* followServerTerminals(
   yield* recall(draft);
   const added = yield* reconcile(draft);
   if (!draft.Open) return;
-  const scheme = yield* select(terminalScheme, draft);
-  for (const shell of added) yield* attachShell(shell, scheme);
+  const look = yield* select(terminalLook, draft);
+  for (const shell of added) yield* attachShell(shell, look);
 });
 
 /** An id no shell has. Until the server lists its shells, one it holds could have any short id. */
@@ -351,7 +372,7 @@ export const addTerminal = action(function* addTerminal(
   draft.Open = true;
   const shell = yield* addShell(draft, terminalId, launch);
   shell.FocusOnMount = true;
-  yield* attachShell(shell, yield* select(terminalScheme, draft));
+  yield* attachShell(shell, yield* select(terminalLook, draft));
   yield* remember(draft);
 });
 
@@ -420,7 +441,7 @@ export const restartShell = action(function* restartShell(draft: ITerminalShell)
   delete draft.Launch.Adopted;
   draft.FocusOnMount = true;
   yield* detachShell(draft);
-  yield* attachShell(draft, yield* select(terminalScheme, draft));
+  yield* attachShell(draft, yield* select(terminalLook, draft));
 });
 
 export const TerminalReceiver = receiver("TerminalReceiver", {
@@ -428,6 +449,8 @@ export const TerminalReceiver = receiver("TerminalReceiver", {
     draft.Layout = removeTerminal(draft.Layout, TerminalId);
     delete draft.Shells[TerminalId];
     if (draft.Layout.TerminalIds.length === 0) draft.Open = false;
+    else if (draft.Open && (yield* select(isThreadSelected, draft)))
+      yield* activateShell(draft, draft.Layout.ActiveTerminalId, true);
     yield* remember(draft);
   },
 });
@@ -471,8 +494,8 @@ export const runInTerminal = action(function* runInTerminal(
   yield* recall(draft);
   const added = yield* reconcile(draft);
   if (draft.Open) {
-    const scheme = yield* select(terminalScheme, draft);
-    for (const shell of added) yield* attachShell(shell, scheme);
+    const look = yield* select(terminalLook, draft);
+    for (const shell of added) yield* attachShell(shell, look);
   }
   const reused = stopOnSettle ? null : yield* select(idleShell, draft);
   const previousId = draft.Layout.ActiveTerminalId;

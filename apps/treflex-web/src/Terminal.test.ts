@@ -1,4 +1,4 @@
-import type { TerminalSummary } from "@t3tools/contracts";
+import { DEFAULT_CLIENT_SETTINGS, type TerminalSummary } from "@t3tools/contracts";
 import { fireResource, settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -7,6 +7,7 @@ import { serverFailure } from "./Infrastructure/serverError";
 import { readRememberedTerminal } from "./Infrastructure/terminalMemory";
 import type { ITerminalStatus } from "./Infrastructure/terminalSession";
 import type { IWireShellItem, IWireThreadItem } from "./Infrastructure/wire";
+import { writeSetting } from "./Settings";
 import {
   activateShell,
   addTerminal,
@@ -144,6 +145,7 @@ describe("the terminal", () => {
       Layout: { TerminalIds: ["term-1"], ActiveTerminalId: "term-1" },
     });
     expect(Object.keys(panel(server).Shells)).toEqual(["term-1"]);
+    expect(panel(server).Shells["term-1"]).toMatchObject({ FocusOnMount: true });
     expect(attached(server).map((row) => row.TerminalId)).toEqual(["term-1"]);
     await server.runtime.dispatch(endShell, server.terminalShellId("term-1"));
     await settled();
@@ -151,6 +153,35 @@ describe("the terminal", () => {
     expect(panel(server).Open).toBe(false);
     expect(attached(server)).toEqual([]);
     expect(server.terminals.size).toBe(0);
+  });
+
+  it("a new font setting reaches the open shells, and ones opened after it", async () => {
+    const server = await connect({
+      commands: {
+        storedClientSettings: () => DEFAULT_CLIENT_SETTINGS,
+        storeClientSettings: () => {},
+      },
+    });
+    await server.open();
+    await withProject(server, null);
+    await server.runtime.dispatch(openTerminal, server.terminalId());
+    await server.runtime.dispatch(writeSetting, server.envId(), {
+      Store: "client",
+      Patch: { fontSizeTerminal: 16 },
+    });
+    await settled();
+    await server.runtime.dispatch(writeSetting, server.envId(), {
+      Store: "client",
+      Patch: { fontFamilyTerminal: "Fira Code" },
+    });
+    await settled();
+    await server.runtime.dispatch(addTerminal, server.terminalId(), null);
+    expect(server.device.Fonts).toEqual([
+      { Family: "", Size: 12 },
+      { Family: "", Size: 16 },
+      { Family: "Fira Code", Size: 16 },
+      { Family: "Fira Code", Size: 16 },
+    ]);
   });
 
   it("restarts an exited shell in its own tab", async () => {

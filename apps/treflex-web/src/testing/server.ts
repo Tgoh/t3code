@@ -49,6 +49,7 @@ import {
 import type { IOpenThread } from "../OpenThread";
 import type { IProjectFaviconTarget } from "../projectIcon";
 import { getDefaultRoot, type IRoot, load, repairRestore } from "../Root";
+import type { ITerminalFont } from "../terminalFont";
 import { closeSurfaces, type IThreadSession } from "../ThreadSession";
 import type { INotificationMode } from "../threadNotifications";
 import { REPLICA_WRITERS, tapReplicaWriters, THREAD_ID } from "./threadFixture";
@@ -257,6 +258,7 @@ export async function connect({
     Now: 0,
     Applied: [] as IColorScheme[],
     Schemes: [] as IColorScheme[],
+    Fonts: [] as ITerminalFont[],
     Favicons: [] as IProjectFaviconTarget[],
     NotifyModes: [] as INotificationMode[],
     InApp: [] as boolean[],
@@ -398,7 +400,10 @@ export async function connect({
       ...resources,
       methods: {
         "Terminal/Session": {
-          setScheme: (_ctx: unknown, scheme: IColorScheme) => void device.Schemes.push(scheme),
+          setLook: (_ctx: unknown, scheme: IColorScheme, font: ITerminalFont) => {
+            device.Schemes.push(scheme);
+            device.Fonts.push(font);
+          },
           focus: () => {},
         },
         "Device/Appearance": {
