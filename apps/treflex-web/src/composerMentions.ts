@@ -3,6 +3,7 @@ import {
   matchComposerProjectItems,
   matchComposerThreadItems,
 } from "@t3tools/client-runtime/composerThreadItems";
+import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { appThreadOpens } from "@t3tools/client-runtime/state/thread-search";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
@@ -10,7 +11,23 @@ import { formatThreadLink } from "@t3tools/shared/threadLinks";
 
 import type { IMenuItem } from "./composerMenu";
 import type { IWireProject, IWireThreadShell } from "./Infrastructure/wire";
+import type { IDraggedThread } from "./threadDrag";
 import { searchShell } from "./threadSearch";
+
+/** What threads dropped on a message add to the end of its text: the links the `@` menu inserts. */
+export function droppedThreadsText(
+  environmentId: string,
+  text: string,
+  threads: readonly IDraggedThread[],
+): string {
+  const links = threads.map((thread) =>
+    formatThreadLink(
+      { environmentId: environmentId as EnvironmentId, threadId: thread.Id as ThreadId },
+      thread.Title,
+    ),
+  );
+  return `${leadingBoundary(text, text.length)}${links.join(" ")} `;
+}
 
 /**
  * The threads and projects the `@` menu lists ahead of files. A bare `@` lists neither. Follows the

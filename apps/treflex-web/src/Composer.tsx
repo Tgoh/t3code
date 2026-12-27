@@ -39,6 +39,7 @@ import {
 import { formatContextTokens } from "./compaction";
 import { dictationTakesEscape } from "./composerFocusRedirect";
 import { CompactToggle, ModelPicker, PermissionsChip } from "./ComposerMenus";
+import { droppedThreadsText } from "./composerMentions";
 import { applyMenuItem, type IMenuItem, MENU_PLACEHOLDER } from "./composerMenu";
 import { composerScrollKey, type IComposerScrollKey } from "./composerScroll";
 import { createTypingGuard } from "./composerTypingGuard";
@@ -76,6 +77,7 @@ import { advanceLabel, answerPlaceholder, type IAnswering } from "./questions";
 import { trace } from "./scrollTrace";
 import { StageArt } from "./StageArt";
 import { createStopClickGuard } from "./stopClickGuard";
+import { onThreadDrop, THREAD_DROP_TARGET } from "./threadDrag";
 import ThreadSession, {
   DEFAULT_RUNTIME_MODE,
   editFromHere,
@@ -1001,6 +1003,21 @@ export function Composer(props: {
       return;
     editor.insertAtEnd(typed.Text, typed.Paste);
   });
+  // Follows useThreadContextDrop's caller in apps/web/src/components/chat/ChatComposer.tsx.
+  const takesThreads = cleanupRef((element: HTMLFormElement) =>
+    onThreadDrop(element, (threads) => {
+      if (rewinding() || answerLocked() || submittingVoice()) {
+        toastManager.add({
+          type: "error",
+          title: "Unable to add thread",
+          description: "The composer is busy; try again once it is ready.",
+        });
+        return;
+      }
+      const { EnvironmentId: environmentId } = environmentState();
+      editor.insertAtEnd(droppedThreadsText(environmentId, editor.text(), threads), true);
+    }),
+  );
 
   return (
     <>
@@ -1020,14 +1037,18 @@ export function Composer(props: {
         />
       </Show>
       <form
-        ref={form}
+        ref={(element) => {
+          form = element;
+          takesThreads(element);
+        }}
+        {...THREAD_DROP_TARGET}
         onKeyDown={(event) => {
           if (event.key !== "Escape" || !sendHeld() || event.defaultPrevented) return;
           if (event.isComposing) return;
           event.preventDefault();
           dispatch(cancelHeldSend, session);
         }}
-        class={COMPOSER_SURFACE}
+        class={`${COMPOSER_SURFACE} data-thread-over:inset-ring data-thread-over:inset-ring-primary/70 data-thread-over:bg-accent/45`}
         data-collapsed={collapsed() ? "" : undefined}
         inert={rewinding()}
         onSubmit={(event) => {
