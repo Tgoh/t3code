@@ -66,7 +66,7 @@ function FileChip(props: { path: string }) {
       onClick={() => openInPanel(props.path, null)}
     >
       <Show when={kindState().Folder} fallback={<FileIcon path={props.path} class="" />}>
-        <Folder />
+        <Folder class="text-icon-muted" />
       </Show>
       <span class={CONTEXT_CHIP_LABEL}>{fileDisplayName(props.path)}</span>
     </button>
