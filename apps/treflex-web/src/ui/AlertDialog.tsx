@@ -18,6 +18,7 @@ import {
   alertDialogPopupClass,
   alertDialogViewportClass,
   dialogBackdropClass,
+  type IAlertDialogSize,
 } from "./DialogStyles";
 
 /** A dialog that a press outside doesn't close; Escape and `AlertDialogClose` still do. */
@@ -29,8 +30,10 @@ export function AlertDialog(props: { onClose: () => void; children: JSX.Element 
   );
 }
 
-export function AlertDialogPopup(props: IPopupProps & { bottomStickOnMobile?: boolean }) {
-  const rest = omit(props, "bottomStickOnMobile");
+export function AlertDialogPopup(
+  props: IPopupProps & { bottomStickOnMobile?: boolean; size?: IAlertDialogSize },
+) {
+  const rest = omit(props, "bottomStickOnMobile", "size");
   const bottomStick = () => props.bottomStickOnMobile ?? true;
   return (
     <DialogSurface
@@ -38,7 +41,7 @@ export function AlertDialogPopup(props: IPopupProps & { bottomStickOnMobile?: bo
       slot="alert-dialog"
       backdropClass={dialogBackdropClass("default")}
       viewportClass={alertDialogViewportClass(bottomStick())}
-      popupClass={alertDialogPopupClass(bottomStick())}
+      popupClass={alertDialogPopupClass(bottomStick(), props.size ?? "default")}
       closeButton={false}
     />
   );

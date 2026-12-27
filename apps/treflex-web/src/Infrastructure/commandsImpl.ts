@@ -17,6 +17,7 @@ import {
   mergeThreadBack,
   pinThread,
   promoteQueuedRun,
+  reorderActiveThread,
   reorderPinnedThread,
   respondToThreadApproval,
   respondToThreadUserInput,
@@ -220,6 +221,7 @@ export const answerHandoffImpl = implementation(answerHandoffEffect, async (inpu
 
 export const startTurnImpl = implementation(startTurnEffect, async (input) => {
   const modelSelection = input.ModelSelection as never;
+  const worktree = input.NewThread?.NewWorktree ?? null;
   const turn = {
     commandId: CommandId.make(input.CommandId),
     threadId: ThreadId.make(input.ThreadId),
@@ -251,9 +253,19 @@ export const startTurnImpl = implementation(startTurnEffect, async (input) => {
               modelSelection,
               runtimeMode: input.RuntimeMode,
               interactionMode: input.InteractionMode,
-              branch: null,
-              worktreePath: null,
+              branch: input.NewThread.Branch,
+              worktreePath: input.NewThread.WorktreePath,
             },
+            ...(worktree === null
+              ? {}
+              : {
+                  prepareWorktree: {
+                    projectCwd: worktree.ProjectCwd,
+                    ...(worktree.BaseBranch === null ? {} : { baseBranch: worktree.BaseBranch }),
+                    ...(worktree.FromOrigin ? { startFromOrigin: true } : {}),
+                  },
+                  runSetupScript: true,
+                }),
           },
         }),
   };
@@ -434,7 +446,15 @@ export const threadCommandImpl = implementation(threadCommandEffect, async (inpu
     case "settle":
       return void (await run(settleThread(common)));
     case "unsettle":
-      return void (await run(unsettleThread({ ...common, reason: "user" })));
+      return void (await run(
+        unsettleThread({
+          ...common,
+          reason: "user",
+          ...(command.RestoreUnsettledAt !== undefined && {
+            restoreUnsettledAt: command.RestoreUnsettledAt,
+          }),
+        }),
+      ));
     case "snooze":
       return void (await run(snoozeThread({ ...common, snoozedUntil: command.Until })));
     case "unsnooze":
@@ -442,7 +462,14 @@ export const threadCommandImpl = implementation(threadCommandEffect, async (inpu
     case "autoSettle":
       return void (await run(setThreadAutoSettle({ ...common, enabled: command.Enabled })));
     case "pin":
-      return void (await run(pinThread(common)));
+      return void (await run(
+        pinThread({
+          ...common,
+          ...(command.OrderKey !== undefined && { orderKey: command.OrderKey }),
+        }),
+      ));
+    case "reorderActive":
+      return void (await run(reorderActiveThread({ ...common, orderKey: command.OrderKey })));
     case "unpin":
       return void (await run(unpinThread(common)));
     case "reorderPin":

@@ -29,6 +29,7 @@ import {
   Eye,
   FolderPlus,
   ListFilter,
+  MessagesSquare,
   PanelLeft,
   Search,
   SquarePen,
@@ -45,6 +46,8 @@ import {
 } from "./navigation";
 import { groupResults, type ISearchResult, rankMessages, searchThreads } from "./threadSearch";
 import { FolderHeader, ProjectMenu, RemoveProjectDialog } from "./ProjectFolder";
+import { DraftCard, DraftMenu } from "./DraftCard";
+import { draftCards } from "./Drafts";
 import { createListDrag } from "./listDrag";
 import { isProjectSort, orderProjects, PROJECT_SORT_LABELS } from "./projectOrder";
 import { arrowStep, stepHighlight } from "./listNavigation";
@@ -72,6 +75,7 @@ import {
   ThreadMenu,
 } from "./ThreadCard";
 import { CustomSnoozeDialog } from "./CustomSnoozeDialog";
+import { createThreadDrag, type IDraggedThread } from "./threadDrag";
 import {
   EMPTY_SELECTION,
   type IThreadConfirmation,
@@ -234,6 +238,7 @@ const SidebarBody = () => {
   const dispatch = useDispatch();
   const environmentState = useEntity(environment);
   const environmentSidebarLayout = useSelect(sidebarLayout, environment);
+  const environmentDraftCards = useSelect(draftCards, environment);
   const loadingSettled = useInFlight(fillSettled, () => environmentState());
   const environmentMinute = useSelect(minute, environment);
   const environmentActiveProjects = useSelect(activeProjects, environment);
@@ -329,8 +334,10 @@ const SidebarBody = () => {
     anchorOf: (block) => block.querySelector("[data-folder-header]"),
     onDrop: (_, order) => void dispatch(setPreferences, environment, { ProjectOrder: order }),
   });
+  const threadDrag = createThreadDrag({ list });
   const pinDrag = createListDrag({
     list,
+    isOutside: threadDrag.isOutside,
     blocks: (held, threadId) =>
       [...held.querySelectorAll<HTMLElement>("[data-pin-id]")].filter(
         (block) => block.dataset.pinFolder === shellState().Threads[threadId]?.projectId,
@@ -389,6 +396,15 @@ const SidebarBody = () => {
       const thread = shellState().Threads[id];
       return thread === undefined ? [] : [thread];
     });
+  // Follows contextDragThreads in apps/web/src/components/Sidebar.tsx.
+  /** The threads a drag of this row carries: all the selected ones when it's among them. */
+  const carriedFrom = (threadId: string): IDraggedThread[] => {
+    const { Ids: ids } = selection();
+    return (ids.has(threadId) ? [...ids] : [threadId]).flatMap((id) => {
+      const thread = shellState().Threads[id];
+      return thread === undefined ? [] : [{ Id: id, Title: thread.title.trim() || "Thread" }];
+    });
+  };
   // Follows handleThreadClick and navigateToThread in apps/web/src/components/Sidebar.tsx.
   const selectionClick = (threadId: string, event: MouseEvent): boolean => {
     const order = layout().Order;
@@ -413,6 +429,15 @@ const SidebarBody = () => {
     else setMenu({ Id: threadId, X: x, Y: y });
     rowHold.hold();
   };
+  const drafts = createMemo(
+    () => new Map(environmentDraftCards().map((draft) => [draft.ThreadId, draft])),
+  );
+  const [draftMenu, setDraftMenu] = createSignal<{ Id: string; X: number; Y: number } | null>(null);
+  const menuDraft = () => drafts().get(draftMenu()?.Id ?? "");
+  const openDraftMenu = (threadId: string, x: number, y: number) => {
+    setDraftMenu({ Id: threadId, X: x, Y: y });
+    rowHold.hold();
+  };
   const [renamingProject, setRenamingProject] = createSignal<string | null>(null);
   const [projectMenu, setProjectMenu] = createSignal<{ Id: string; X: number; Y: number } | null>(
     null,
@@ -429,6 +454,7 @@ const SidebarBody = () => {
     engaged: () =>
       menuThread() !== undefined ||
       menuProject() !== undefined ||
+      menuDraft() !== undefined ||
       (bulkMenu() !== null && bulkThreads().length > 0) ||
       // The list's only inputs are the rename fields.
       list()?.querySelector("input") != null,
@@ -443,7 +469,7 @@ const SidebarBody = () => {
     return guard.dispose;
   });
   createEffect(
-    () => [...folders().keys(), ...layout().Order].join(" "),
+    () => [...drafts().keys(), ...folders().keys(), ...layout().Order].join(" "),
     () => shiftGuard?.update(),
   );
   const shelf = (threads: IWireThreadShell[], open: boolean) =>
@@ -559,6 +585,7 @@ const SidebarBody = () => {
               pinDrag.begin(event, thread.id, (x, y) => setMenu({ Id: thread.id, X: x, Y: y }))
           : undefined
       }
+      onCarryStart={(event) => threadDrag.begin(event, thread.id, () => carriedFrom(thread.id))}
       dragging={pinDrag.dragging() === thread.id}
       onSweepStart={
         search === undefined
@@ -898,7 +925,10 @@ const SidebarBody = () => {
               </Show>
             </Show>
             <Show
-              when={!searching() && (visibleThreads().length > 0 || folders().size > 0)}
+              when={
+                !searching() &&
+                (visibleThreads().length > 0 || folders().size > 0 || drafts().size > 0)
+              }
               fallback={
                 <Show when={!searching()}>
                   <p class="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
@@ -921,6 +951,24 @@ const SidebarBody = () => {
                 onPointerMove={rowHold.onPointerMove}
                 onPointerDown={rowHold.onPointerDown}
               >
+                <Show when={drafts().size > 0}>
+                  <For each={[...drafts().keys()]}>
+                    {(threadId) => (
+                      <Show when={drafts().get(threadId)}>
+                        {(draft) => (
+                          <DraftCard
+                            draft={draft()}
+                            onMenu={(x, y) => openDraftMenu(threadId, x, y)}
+                          />
+                        )}
+                      </Show>
+                    )}
+                  </For>
+                  <li
+                    class="mx-2.5 my-1 border-t border-sidebar-border opacity-60"
+                    aria-hidden="true"
+                  />
+                </Show>
                 <For each={sections().Pinned}>{(thread) => card(thread, "pinned")}</For>
                 <Show
                   when={
@@ -1069,6 +1117,13 @@ const SidebarBody = () => {
             );
           }}
         </Presence>
+        <Presence when={menuDraft() === undefined ? undefined : draftMenu()} keyed>
+          {(held) => {
+            const at = held();
+            const draft = untrack(() => menuDraft()!);
+            return <DraftMenu draft={draft} x={at.X} y={at.Y} onClose={() => setDraftMenu(null)} />;
+          }}
+        </Presence>
         <Presence when={bulkThreads().length > 0 ? bulkMenu() : undefined} keyed>
           {(held) => (
             <BulkThreadMenu
@@ -1169,8 +1224,31 @@ const SidebarBody = () => {
         <Show when={draggedPin()} keyed>
           {(thread) => (
             <Portal>
-              <div class={DRAG_GHOST} ref={pinDrag.setGhost} aria-hidden="true">
+              <div
+                class={[DRAG_GHOST, { invisible: threadDrag.carried() !== null }]}
+                ref={pinDrag.setGhost}
+                aria-hidden="true"
+              >
                 <span class="truncate">{thread.title}</span>
+              </div>
+            </Portal>
+          )}
+        </Show>
+        <Show when={threadDrag.carried()}>
+          {(carried) => (
+            <Portal>
+              <div
+                class="pointer-events-none fixed top-0 left-0 z-140 flex max-w-72 items-center gap-2 rounded-lg border border-border bg-popover px-3 py-2 text-sm text-foreground shadow-lg [&_svg]:size-4 [&_svg]:flex-none [&_svg]:text-secondary-label"
+                ref={threadDrag.setGhost}
+                aria-hidden="true"
+              >
+                <MessagesSquare />
+                <span class="truncate">{carried().Title}</span>
+                <Show when={carried().Count > 1}>
+                  <span class="flex-none rounded-full bg-muted px-1.5 text-xs text-secondary-label">
+                    +{carried().Count - 1}
+                  </span>
+                </Show>
               </div>
             </Portal>
           )}

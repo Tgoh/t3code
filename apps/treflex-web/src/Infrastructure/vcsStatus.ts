@@ -21,14 +21,21 @@ declare module "treflex" {
     vcsStatus: {
       params: { EnvironmentId: string; Cwd: string };
       value: IVcsStatus;
-      message: { WorkingTree: string; BranchChanges: string };
+      /** The change revisions are null until the server reports them. */
+      message: {
+        WorkingTree: string;
+        BranchChanges: string | null;
+        IsRepo: boolean;
+        RefName: string | null;
+      };
     };
   }
 }
 
 export const vcsStatus: ResourceImplementation<"vcsStatus"> = (params, r) => {
   let status: VcsStatusResult | null = null;
-  let emitted: string | undefined;
+  let emitted: { BranchChanges: string | null; IsRepo: boolean; RefName: string | null } | null =
+    null;
   r.signal.addEventListener("abort", refreshStatusOnReturn(params));
   const events = subscribe(
     WS_METHODS.subscribeVcsStatus,
@@ -42,13 +49,20 @@ export const vcsStatus: ResourceImplementation<"vcsStatus"> = (params, r) => {
     Effect.sync(() => {
       status = applyGitStatusStreamEvent(status, event);
       r.expose({ Status: status, Error: null });
-      const branchChanges = branchChangesStatusRevision(status);
-      if (branchChanges === undefined || branchChanges === emitted) return;
-      emitted = branchChanges;
-      void r.emit({
+      const next = {
         WorkingTree: workingTreeStatusRevision(status) ?? "",
-        BranchChanges: branchChanges,
-      });
+        BranchChanges: branchChangesStatusRevision(status) ?? null,
+        IsRepo: status.isRepo,
+        RefName: status.refName,
+      };
+      if (
+        emitted?.BranchChanges === next.BranchChanges &&
+        emitted.IsRepo === next.IsRepo &&
+        emitted.RefName === next.RefName
+      )
+        return;
+      emitted = next;
+      void r.emit(next);
     }),
   );
 };

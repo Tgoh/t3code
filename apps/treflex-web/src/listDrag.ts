@@ -36,6 +36,8 @@ export function createListDrag(options: {
   /** The part of a block whose middle splits the drop gaps, if not the whole block. */
   anchorOf?: (block: HTMLElement) => Element | null;
   onDrop: (id: string, order: string[]) => void;
+  /** Whether the pointer is where the block can't land, so a release there reorders nothing. */
+  isOutside?: (event: PointerEvent) => boolean;
 }) {
   const [dragging, setDragging] = createSignal<string | null>(null, { ownedWrite: true });
   const [gap, setGap] = createSignal<number | null>(null, { ownedWrite: true });
@@ -123,6 +125,12 @@ export function createListDrag(options: {
       if (gap() === null && distance < ACTIVATION_DISTANCE) return;
       if (measured === null) lift();
       moveGhost();
+      if (options.isOutside?.(move) === true) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+        setGap(null);
+        return;
+      }
       place();
       if (frame === 0) frame = requestAnimationFrame(scroll);
     };

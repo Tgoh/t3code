@@ -81,7 +81,7 @@ export function runPanelShortcut(
   panels: IPanelShortcuts | null,
   dispatch: Dispatcher,
 ): boolean {
-  if (panels === null) return false;
+  if (panels === null || (panels.IsDraft && command !== "threadPanel.toggle")) return false;
   const session = panels.SessionId;
   switch (command) {
     case "threadPanel.toggle":

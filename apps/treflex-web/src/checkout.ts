@@ -10,6 +10,8 @@ export interface ICheckout {
   Cwd: string;
   ProjectRoot: string;
   WorktreePath: string | null;
+  /** A new thread's, before it is sent. */
+  IsDraft: boolean;
 }
 
 export interface IThreadPart<S = any> extends Entity<S> {
@@ -17,20 +19,26 @@ export interface IThreadPart<S = any> extends Entity<S> {
   ThreadId: string;
 }
 
-/** Null until both the thread and its project have arrived, and always for a new-thread draft. */
+/** Null until the thread, or a new thread's draft, and its project have arrived. */
 export function* checkout(draft: IThreadPart): SelectorGenerator<ICheckout | null> {
   const replica = yield* getData(draft, "Replica");
-  const thread = replica?.OpenThreads[draft.ThreadId]?.Thread;
-  if (replica === undefined || thread == null) return null;
-  const root = replica.Shell.Projects[thread.projectId]?.workspaceRoot;
-  if (root === undefined) return null;
+  if (replica === undefined) return null;
+  const session = (yield* getData(draft, "Selection"))?.ThreadSessions[draft.ThreadId];
+  const draftProjectId = session?.NewThreadProjectId ?? null;
+  const thread = replica.OpenThreads[draft.ThreadId]?.Thread;
+  const projectId = draftProjectId ?? thread?.projectId;
+  const root = projectId === undefined ? undefined : replica.Shell.Projects[projectId];
+  if (projectId === undefined || root === undefined) return null;
+  const isDraft = draftProjectId !== null;
+  const worktreePath = (isDraft ? session?.Workspace?.WorktreePath : thread?.worktreePath) ?? null;
   return {
     EnvironmentId: draft.EnvironmentId,
     ThreadId: draft.ThreadId,
-    ProjectId: thread.projectId,
-    Cwd: thread.worktreePath ?? root,
-    ProjectRoot: root,
-    WorktreePath: thread.worktreePath,
+    ProjectId: projectId,
+    Cwd: worktreePath ?? root.workspaceRoot,
+    ProjectRoot: root.workspaceRoot,
+    WorktreePath: worktreePath,
+    IsDraft: isDraft,
   };
 }
 

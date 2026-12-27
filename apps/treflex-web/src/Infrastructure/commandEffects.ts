@@ -12,6 +12,7 @@ import type {
 import type { EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
 import { defineEffect, generateGuid, type ActionGenerator, type Effect } from "treflex";
 
+import type { INewWorktree } from "../draftWorkspace";
 import type { IFileReadError, IPreviewText } from "../filePreview";
 import type { IOlderCursor, IOlderRows } from "../olderSettled";
 import type { IWireProjection, IWireTurnItem } from "./wire";
@@ -47,7 +48,13 @@ export interface IStartTurn {
   ContinuesRunId?: string;
   /** Starts a new provider session, which sees none of the thread's earlier messages. */
   FreshContext?: true;
-  NewThread: { ProjectId: string; Title: string } | null;
+  NewThread: {
+    ProjectId: string;
+    Title: string;
+    Branch: string | null;
+    WorktreePath: string | null;
+    NewWorktree: INewWorktree | null;
+  } | null;
   /** Marks a `/compact` this client sent on its own before the user's message. */
   IdleCompaction?: "onReturn";
   /** Waits up to 15 seconds for a session rather than failing; only for a send that keeps its draft. */
@@ -234,11 +241,13 @@ interface ITurnItemEffect extends Effect, ITurnItemRequest {
 
 export type IThreadCommand =
   | { Kind: "settle" }
-  | { Kind: "unsettle" }
+  /** An undo puts back the time of an earlier un-settle, or null for a thread that had none. */
+  | { Kind: "unsettle"; RestoreUnsettledAt?: string | null }
   | { Kind: "snooze"; Until: string }
   | { Kind: "unsnooze" }
   | { Kind: "autoSettle"; Enabled: boolean }
-  | { Kind: "pin" }
+  | { Kind: "pin"; OrderKey?: string }
+  | { Kind: "reorderActive"; OrderKey: string }
   | { Kind: "unpin" }
   | { Kind: "reorderPin"; OrderKey: string }
   | { Kind: "rename"; Title: string }

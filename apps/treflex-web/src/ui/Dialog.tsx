@@ -16,6 +16,7 @@ import {
 
 import { X } from "../icons";
 import { useOverlays } from "../overlays";
+import { COARSE_POINTER_QUERY } from "../viewport";
 import { Button, type ButtonVariant } from "./Button";
 import {
   DIALOG_DESCRIPTION_CLASS,
@@ -87,6 +88,12 @@ if (typeof document !== "undefined") {
   document.addEventListener("pointerdown", (event) => (lastPointerType = event.pointerType), true);
   document.addEventListener("keydown", () => (lastPointerType = ""), true);
 }
+
+/** An `initialFocus` for a dialog led by its message box; touch gets none, as it raises a keyboard. */
+export const focusTextarea = (popup: HTMLElement): HTMLElement | null =>
+  lastPointerType === "touch" || window.matchMedia(COARSE_POINTER_QUERY).matches
+    ? null
+    : popup.querySelector("textarea");
 
 /** What takes focus on open: the first `DialogAction`, else Base UI's default. */
 function initialFocusTarget(popup: HTMLElement): HTMLElement | null {

@@ -565,7 +565,13 @@ describe("writing to the server", () => {
     expect(server.address.thread).toBeNull();
     await server.runtime.dispatch(setDraft, server.sessionId(threadId), "start something");
     await server.runtime.dispatch(send, server.sessionId(threadId));
-    expect(sent[0]!.NewThread).toEqual({ ProjectId: "project-1", Title: "start something" });
+    expect(sent[0]!.NewThread).toEqual({
+      ProjectId: "project-1",
+      Title: "start something",
+      Branch: null,
+      WorktreePath: null,
+      NewWorktree: null,
+    });
     expect(sent[0]!.ModelSelection).toEqual({ instanceId: "devReplay", model: "showcase" });
     expect(sent[0]!.ThreadId).toBe(threadId);
     const session = server.session(threadId);
@@ -1498,8 +1504,10 @@ describe("drafts", () => {
     const threadId = first.environment().Local.SelectedThreadId!;
     await first.runtime.dispatch(setDraft, first.sessionId(threadId), "an idea");
 
-    const second = await connect({ stored: first.stored });
-    await second.runtime.dispatch(newThread, second.envId(), "project-1");
+    const second = await connect({
+      stored: first.stored,
+      commands: { address: () => ({ Thread: null, NewThreadIn: "project-1", View: null }) },
+    });
     expect(second.environment().Local.SelectedThreadId).toBe(threadId);
     expect(second.session(threadId).Draft).toBe("an idea");
     expect(second.session(threadId).NewThreadProjectId).toBe("project-1");

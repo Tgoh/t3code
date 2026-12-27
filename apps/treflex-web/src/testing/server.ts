@@ -255,6 +255,8 @@ export async function connect({
     threadCommand: () => {},
     refreshVcsStatus: () => {},
     branchChanges: () => null,
+    // A new thread reads its project's t3.json, which this project doesn't have.
+    readProjectFile: () => ({ Kind: "error", Message: "not found" }),
     reportActivity: () => "sent",
     // Opening the Usage or Archive page reads it.
     usageSummary: () => ({ buckets: [], sources: [], contractVersion: 6 }),
@@ -270,9 +272,20 @@ export async function connect({
     },
     ...commands,
     storedDraft: (effect) => stored.Drafts.get(effect.ThreadId) ?? null,
-    storedNewThread: (effect) =>
-      [...stored.Drafts].find(([, held]) => held.NewThreadProjectId === effect.ProjectId)?.[0] ??
-      null,
+    storedNewThreads: () =>
+      [...stored.Drafts].flatMap(([threadId, held]) =>
+        held.NewThreadProjectId === null
+          ? []
+          : [
+              {
+                ThreadId: threadId,
+                ProjectId: held.NewThreadProjectId,
+                CreatedAt: held.CreatedAt ?? null,
+                Text: held.Text,
+                Files: stored.Files.get(threadId)?.length ?? 0,
+              },
+            ],
+      ),
     storeDraft: (effect) => {
       if (effect.Draft === null) stored.Drafts.delete(effect.ThreadId);
       else stored.Drafts.set(effect.ThreadId, effect.Draft);

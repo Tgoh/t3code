@@ -1,3 +1,4 @@
+import { createFilesystemEnvironmentAtoms } from "@t3tools/client-runtime/state/filesystem";
 import {
   type AtomCommand,
   type AtomCommandResult,
@@ -28,6 +29,7 @@ export const atomRuntime = Atom.runtime(Layer.effectContext(connectionRuntime.co
 const registry = AtomRegistry.make();
 
 export const sourceControl = createSourceControlEnvironmentAtoms(atomRuntime);
+export const filesystem = createFilesystemEnvironmentAtoms(atomRuntime);
 export const vcsActions = createVcsActionManager(atomRuntime);
 
 // Only the status-stream atoms read VcsStatuses, which client-runtime doesn't export; the

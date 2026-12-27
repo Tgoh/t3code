@@ -64,7 +64,7 @@ import {
   storeDraftFilesEffect,
   storedDraftEffect,
   storedDraftFilesEffect,
-  storedNewThreadEffect,
+  storedNewThreadsEffect,
 } from "../src/Infrastructure/draftMemory";
 import { storedClientSettingsEffect } from "../src/Infrastructure/settings";
 import { threadCommandEffect } from "../src/Infrastructure/commandEffects";
@@ -129,7 +129,7 @@ async function connected(projection: IWireProjection) {
       implementation(storeEditorEffect, () => {}),
       implementation(clockNowEffect, () => 0),
       implementation(storedDraftEffect, () => null),
-      implementation(storedNewThreadEffect, () => null),
+      implementation(storedNewThreadsEffect, () => []),
       implementation(storeDraftEffect, () => {}),
       implementation(storedDraftFilesEffect, () => []),
       implementation(storeDraftFilesEffect, () => {}),

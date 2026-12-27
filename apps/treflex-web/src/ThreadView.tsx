@@ -57,18 +57,15 @@ import { SurfaceLauncher } from "./SurfaceLauncher";
 import { type ISurfaceKind, surfaceActions } from "./surfaces";
 import { closeTerminal, openTerminal, toggleTerminal } from "./Terminal";
 import { TerminalPanel } from "./TerminalPanel";
-import { DetailsSurface, ThreadDetailsCard } from "./ThreadDetailsPanel";
+import { createDetailsStage, StageDetails } from "./detailsStage";
 import { ThreadErrorBanner } from "./ThreadErrorBanner";
-import { detailsLayout } from "./threadDetailsLayout";
 import ThreadSession, {
   type IThreadSession,
-  closeDetailsPopover,
   closeSurfaces,
   dismissThreadError,
   effectiveModel,
   effectiveModelDriver,
   effectiveModelName,
-  fitDetails,
   hideRightPanel,
   openDiff,
   panels,
@@ -78,7 +75,6 @@ import ThreadSession, {
   resizeRightPanel,
   restoreSize,
   threadError,
-  toggleDetails,
   toggleRightPanel,
 } from "./ThreadSession";
 import { type IResponseSegments, segmentResponses, startsResponse } from "./timelineLayout";
@@ -1097,31 +1093,8 @@ const ThreadBodyBody = () => {
   });
   const closeTopSheet = () =>
     rightPanelOpen() ? void dispatch(hideRightPanel, session) : onTerminal(closeTerminal);
-  const [stageSize, setStageSize] = createSignal({ Width: 0, Height: 0 });
-  const details = () => sessionState().Panels.Details;
-  const layoutOf = (size: { Width: number; Height: number }) =>
-    detailsLayout({
-      ...size,
-      Padding: 48,
-      MaxChatWidth: 736,
-      Open: environmentState().Local.Preferences.DetailsOpen,
-    });
-  const layout = createMemo(() => layoutOf(stageSize()));
-  // The session toggles the card by whether it fits, which only this view can measure.
-  const measureStage = (size: { Width: number; Height: number }) => {
-    setStageSize(size);
-    const inline = layoutOf(size).Inline;
-    if (inline !== details().Fits) void dispatch(fitDetails, session, inline);
-  };
-  const detailsInline = () => layout().Inline && environmentState().Local.Preferences.DetailsOpen;
-  const detailsShown = () => detailsInline() || details().Popover;
+  const stage = createDetailsStage();
   const navigation = useNavigation();
-  const projectScripts = () => {
-    const projectId = threadState().Thread?.projectId;
-    return projectId === undefined
-      ? []
-      : (environmentState().Replica.Shell.Projects[projectId]?.scripts ?? []);
-  };
   const launcher = () =>
     surfaceActions({
       TerminalAvailable: sessionPanels().Terminal,
@@ -1140,18 +1113,8 @@ const ThreadBodyBody = () => {
       void dispatch(startSideChat, environment);
     }
   };
-  let menuButton: HTMLButtonElement | undefined;
   const menuItems = (): IThreadMenuItem[] => [
-    ...(!sessionPanels().Details
-      ? []
-      : [
-          {
-            Label: "Details",
-            On: detailsShown(),
-            Shortcut: navigation.shortcut("threadPanel.toggle"),
-            Run: () => void dispatch(toggleDetails, session),
-          },
-        ]),
+    ...stage.menuItems(),
     ...(!sessionPanels().Terminal
       ? []
       : [
@@ -1216,7 +1179,7 @@ const ThreadBodyBody = () => {
           <div class="flex flex-none gap-1">
             <UsageRing />
             <ThreadMenu
-              ref={(button) => (menuButton = button)}
+              ref={stage.setAnchor}
               threadId={threadState().ThreadId}
               items={menuItems()}
             />
@@ -1224,33 +1187,15 @@ const ThreadBodyBody = () => {
         </PageHeader>
         <ThreadConversation
           state={sessionState()}
-          stageClass={{ "with-details": detailsInline() }}
-          stageStyle={{
-            "--details-shift": `${layout().Shift}px`,
-            "--details-lane": layout().LaneWidth === null ? undefined : `${layout().LaneWidth}px`,
-          }}
-          onStageSize={measureStage}
+          stageClass={stage.stageClass()}
+          stageStyle={stage.stageStyle()}
+          onStageSize={stage.measure}
         >
-          <Show when={sessionState().Details} keyed>
-            {(details) => (
-              <DetailsSurface
-                inline={layout().Inline}
-                shown={detailsShown()}
-                anchor={menuButton}
-                onDismiss={() => dispatch(closeDetailsPopover, session)}
-              >
-                <ThreadDetailsCard
-                  state={sessionState().Git}
-                  details={details}
-                  branch={threadState().Thread?.branch ?? null}
-                  scripts={projectScripts()}
-                  running={turnState() !== null}
-                  shown={detailsShown()}
-                  height={Math.max(0, stageSize().Height - (layout().Inline ? 24 : 52))}
-                />
-              </DetailsSurface>
-            )}
-          </Show>
+          <StageDetails
+            stage={stage}
+            branch={threadState().Thread?.branch ?? null}
+            running={turnState() !== null}
+          />
         </ThreadConversation>
         <Show when={terminalOpen()}>
           <TerminalPanel state={sessionState().Terminal} />

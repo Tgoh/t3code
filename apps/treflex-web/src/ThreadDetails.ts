@@ -21,7 +21,7 @@ import { onSettled } from "solid-js";
 import type { IThreadPart } from "./checkout";
 import { ServerError } from "./Infrastructure/serverError";
 import { toast, toastFailure } from "./Infrastructure/toasts";
-import { sendThreadBranch } from "./GitWork";
+import { moveThreadBranch } from "./GitWork";
 import {
   branchChangesEffect,
   type IBranchChanges,
@@ -39,6 +39,7 @@ declare module "treflex" {
   }
   interface MessageRegistry {
     "Details/ChangesMoved": { ThreadId: string };
+    "Details/HeadRead": { ThreadId: string; IsRepo: boolean; RefName: string | null };
   }
 }
 
@@ -50,6 +51,8 @@ export interface IThreadDetails extends IThreadPart<IThreadDetails> {
   Cwd: string;
   /** The branch comparison's totals; null until read, or when the server can't give them. */
   Changes: IBranchChanges | null;
+  /** The branch comparison's revision, as status last gave it. */
+  Revision: string | null;
   /** The diff panel's whitespace switch, once used; null follows the setting. */
   IgnoreWhitespace: boolean | null;
 }
@@ -64,6 +67,7 @@ export function getDefaultThreadDetails(
     ThreadId: threadId,
     Cwd: cwd,
     Changes: null,
+    Revision: null,
     IgnoreWhitespace: null,
   };
 }
@@ -116,7 +120,12 @@ export const Status = action(function* Status(
   message: ResourceDeliveryOf<"Details/Status">,
 ): ActionGenerator {
   if (isEnded(message)) return;
-  yield* publishToNearest(draft, "Details/ChangesMoved", { ThreadId: draft.ThreadId });
+  const { BranchChanges, IsRepo, RefName } = message;
+  if (BranchChanges !== null && BranchChanges !== draft.Revision) {
+    draft.Revision = BranchChanges;
+    yield* publishToNearest(draft, "Details/ChangesMoved", { ThreadId: draft.ThreadId });
+  }
+  yield* publishToNearest(draft, "Details/HeadRead", { ThreadId: draft.ThreadId, IsRepo, RefName });
 });
 
 export const loadChanges = action(
@@ -233,7 +242,7 @@ function* switchTo(draft: IThreadDetails, refName: string, create: boolean): Ope
     yield* toastFailure(failed, failure);
     return;
   }
-  const [unsent] = yield* attempt(sendThreadBranch(draft, switched ?? refName), ServerError);
+  const [unsent] = yield* attempt(moveThreadBranch(draft, switched ?? refName), ServerError);
   if (unsent) yield* toastFailure(failed, unsent);
   yield* readStatus(draft);
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { mentionItems } from "./composerMentions";
+import { droppedThreadsText, mentionItems } from "./composerMentions";
 import type { IWireServerConfig } from "./Infrastructure/settings";
 import type { IWireProject, IWireThreadShell } from "./Infrastructure/wire";
 
@@ -116,5 +116,18 @@ describe("mentionItems", () => {
     ]);
     (mine as { archivedAt: string | null }).archivedAt = "2026-05-03T00:00:00.000Z";
     expect(listed(threads, "login")).toEqual([]);
+  });
+});
+
+describe("dropped threads", () => {
+  it("adds the links a pick would insert, apart from the text before them", () => {
+    const threads = [
+      { Id: "t-1", Title: "Fix the login page" },
+      { Id: "t-2", Title: "Docs" },
+    ];
+    const links =
+      "[Fix the login page](t3-thread://v2/env-1/t-1) [Docs](t3-thread://v2/env-1/t-2) ";
+    expect(droppedThreadsText("env-1", "", threads)).toBe(links);
+    expect(droppedThreadsText("env-1", "Compare", threads)).toBe(` ${links}`);
   });
 });
