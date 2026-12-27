@@ -159,7 +159,6 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 - Sidebar: no "Setting up" state for a thread launched from a draft before its first run lands. A title being regenerated dims, where stock runs a shimmer over it.
 
 - Sidebar: no pull requests button in the footer, because this client has no pull requests page.
-- At 390px wide, a row's "More actions" menu opened from the keyboard appears at the viewport's top-left corner instead of beside the row.
 - At 390px wide, Thread actions → Diff opens the "Open a surface" picker instead of the diff.
 - At 390px wide, the diff toolbar's scope select is cut to "C.." and the "+N -N" count overlaps the refresh icon.
 - Command palette: no "Open settings" or "Project settings" actions.

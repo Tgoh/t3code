@@ -8,7 +8,8 @@ import Environment, { newThread } from "./Environment";
 import type { IProjectCommand } from "./Infrastructure/commandEffects";
 import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireProject, IWireShellItem } from "./Infrastructure/wire";
-import { ProjectMenu } from "./ProjectFolder";
+import { FolderHeader, ProjectMenu } from "./ProjectFolder";
+import Shell from "./Shell";
 import { connect } from "./testing/server";
 import { setDraft } from "./ThreadSession";
 import { toastManager } from "./ui/toastStore";
@@ -78,6 +79,50 @@ async function setup() {
   const toasts = () => toastManager.toasts.filter((toast) => toast.transitionStatus !== "ending");
   return { server, sent, answers, project, pick, toasts };
 }
+
+it("a folder's actions button opens the menu under the row from the keyboard", async () => {
+  const { server, project } = await setup();
+  const opened: [number, number][] = [];
+  const host = document.body.appendChild(document.createElement("div"));
+  const nothing = () => {};
+  const dispose = render(
+    () => (
+      <TreflexProvider value={server.runtime}>
+        <Environment value={server.environment()}>
+          <Shell value={server.environment().Replica.Shell}>
+            <FolderHeader
+              folder={{ ProjectId: "p-1", Project: project(), Threads: [] }}
+              open
+              renaming={false}
+              draggable={false}
+              onToggle={nothing}
+              onMenu={(x, y) => opened.push([x, y])}
+              onRenamed={nothing}
+              onDragStart={nothing}
+            />
+          </Shell>
+        </Environment>
+      </TreflexProvider>
+    ),
+    host,
+  );
+  onTestFinished(() => {
+    dispose();
+    host.remove();
+  });
+  flush();
+  const header = host.querySelector("[data-folder-header]")!;
+  header.getBoundingClientRect = () => new DOMRect(8, 200, 240, 28);
+  const button = host.querySelector('[aria-label="Project actions"]')!;
+  const click = (init: MouseEventInit) =>
+    button.dispatchEvent(new MouseEvent("click", { bubbles: true, ...init }));
+  click({ detail: 0 });
+  click({ detail: 1, clientX: 230, clientY: 214 });
+  expect(opened).toEqual([
+    [8, 228],
+    [230, 214],
+  ]);
+});
 
 it("archiving a project from its menu offers an Undo, and keeps its open new-thread draft", async () => {
   const { server, sent, project, pick, toasts } = await setup();

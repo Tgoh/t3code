@@ -5,6 +5,7 @@ import { Show, untrack } from "solid-js";
 
 import { ProjectBadge } from "./brand";
 import { copyText } from "./clipboard";
+import { menuPoint } from "./contextMenuKey";
 import Environment, {
   removeProject,
   newThread,
@@ -342,7 +343,8 @@ export function FolderHeader(props: {
                 data-tip="Project actions"
                 onClick={(event) => {
                   event.stopPropagation();
-                  props.onMenu(event.clientX, event.clientY);
+                  const at = menuPoint(event, "[data-folder-header]");
+                  props.onMenu(at.X, at.Y);
                 }}
               >
                 <Ellipsis />

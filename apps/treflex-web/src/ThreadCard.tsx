@@ -12,6 +12,7 @@ import { createMemo, createSignal, For, Match, onSettled, Show, Switch, untrack 
 import { useResource, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 import { ProjectBadge, ProviderIcon } from "./brand";
+import { menuPoint } from "./contextMenuKey";
 import Environment from "./Environment";
 import { Highlighted } from "./Highlighted";
 import {
@@ -645,7 +646,8 @@ export function ThreadCard(props: {
               data-tip="More actions"
               onClick={(event) => {
                 event.stopPropagation();
-                props.onMenu(event.clientX, event.clientY);
+                const at = menuPoint(event, "li");
+                props.onMenu(at.X, at.Y);
               }}
             >
               <Ellipsis />
