@@ -253,6 +253,7 @@ export async function connect({
     // Selecting a thread sends a visit.
     threadCommand: () => {},
     refreshVcsStatus: () => {},
+    branchChanges: () => null,
     reportActivity: () => "sent",
     // Opening the Usage or Archive page reads it.
     usageSummary: () => ({ buckets: [], sources: [], contractVersion: 6 }),

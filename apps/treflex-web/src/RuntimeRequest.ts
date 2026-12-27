@@ -34,7 +34,11 @@ function* respond(
   draft: IRuntimeRequest,
   environmentId: string,
   threadId: string,
-  response: Pick<IRespondRequest, "Decision" | "Answers" | "Dismiss" | "ModelSelection">,
+  response: Pick<
+    IRespondRequest,
+    "Decision" | "Answers" | "Dismiss" | "ModelSelection" | "Feedback"
+  >,
+  heldCommandId: string | null = null,
 ): OpenGenerator {
   (yield* outcome(draft)).Error = null;
   const requestId = draft.id;
@@ -44,7 +48,7 @@ function* respond(
         respondRequestEffect({
           EnvironmentId: environmentId,
           ThreadId: threadId,
-          CommandId: commandId,
+          CommandId: heldCommandId ?? commandId,
           RequestId: requestId,
           ...response,
         }),
@@ -90,7 +94,37 @@ export const dismissRequest = action(
   { whileRunning: "ignore" },
 );
 
-export const Responding = [answerRequest, dismissRequest];
+// Follows declinePendingApprovals and sendApprovalFeedback in
+// packages/client-runtime/src/state/threadRequests.ts.
+/**
+ * Declines an approval for a message that redirects the agent, and answers why it failed.
+ * `feedback` is the message itself, under its own command id, as the decline's reason.
+ */
+export const declineRequest = action(
+  function* declineRequest(
+    draft: IRuntimeRequest,
+    environmentId: string,
+    threadId: string,
+    feedback: { Text: string; CommandId: string } | null,
+  ): OpenGenerator<string | null> {
+    if (!canAnswer(draft)) return null;
+    yield* respond(
+      draft,
+      environmentId,
+      threadId,
+      {
+        Decision: "decline",
+        Answers: null,
+        ...(feedback === null ? {} : { Feedback: feedback.Text }),
+      },
+      feedback?.CommandId,
+    );
+    return (yield* outcome(draft)).Error;
+  },
+  { whileRunning: "ignore" },
+);
+
+export const Responding = [answerRequest, dismissRequest, declineRequest];
 
 export function* answerError(draft: IRuntimeRequest): SelectorGenerator<string | null> {
   return (yield* outcome(draft)).Error;

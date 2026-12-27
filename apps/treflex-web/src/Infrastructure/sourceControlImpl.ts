@@ -1,37 +1,43 @@
 import { request } from "@t3tools/client-runtime/rpc";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
-import { createVcsEnvironmentAtoms } from "@t3tools/client-runtime/state/vcs";
-import { type EditorId, EnvironmentId, ThreadId, WS_METHODS } from "@t3tools/contracts";
+import {
+  type EditorId,
+  EnvironmentId,
+  SourceControlProviderKind,
+  ThreadId,
+  WS_METHODS,
+} from "@t3tools/contracts";
 import { projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
 import { implementation } from "treflex";
 
+import { publishProviders } from "../publishProviders";
 import { inEnvironment } from "./commandsImpl";
 import { isServerError, thrownOf } from "./serverError";
 import {
-  atomRuntime,
   type IFolder,
   runCommand,
   runTracked,
   settleCommand,
+  sourceControl,
   stackedAction,
   takeCancelled,
+  vcs,
 } from "./sourceControl";
 import {
+  branchChangesEffect,
   branchDiffEffect,
   gitActionEffect,
+  initGitEffect,
   listBranchesEffect,
   openWithEditorEffect,
+  publishHostEffect,
+  publishProvidersEffect,
+  publishRepositoryEffect,
   pullEffect,
   refreshVcsStatusEffect,
   runScriptEffect,
   switchBranchEffect,
 } from "./sourceControlEffects";
-
-// Only the status-stream atoms read VcsStatuses, which client-runtime doesn't export; the
-// commands used here never do, so the runtime doesn't provide it.
-const vcs = createVcsEnvironmentAtoms(
-  atomRuntime as Parameters<typeof createVcsEnvironmentAtoms<never, never>>[0],
-);
 
 const BRANCH_LIMIT = 100;
 
@@ -168,6 +174,78 @@ export const branchDiffImpl = implementation(branchDiffEffect, async (input, act
   };
 });
 
+export const branchChangesImpl = implementation(branchChangesEffect, async (input, action) => {
+  const preview = await inEnvironment(
+    input.EnvironmentId,
+    request(WS_METHODS.reviewGetDiffPreview, {
+      cwd: input.Cwd,
+      ignoreWhitespace: input.IgnoreWhitespace,
+      metadataOnly: true,
+      sourceKind: "branch-range",
+    }),
+    action?.signal,
+  );
+  const source = preview.sources.find((held) => held.kind === "branch-range");
+  if (source?.files === undefined) return null;
+  return {
+    Insertions: source.files.reduce((sum, file) => sum + file.additions, 0),
+    Deletions: source.files.reduce((sum, file) => sum + file.deletions, 0),
+    BaseRef: source.baseRef,
+  };
+});
+
+export const initGitImpl = implementation(initGitEffect, async (input) => {
+  await runTracked(input, { operation: "init", label: "Initializing repository" }, vcs.init, {
+    environmentId: EnvironmentId.make(input.EnvironmentId),
+    input: { cwd: input.Cwd },
+  });
+});
+
+export const publishProvidersImpl = implementation(publishProvidersEffect, async (input) =>
+  publishProviders(
+    await inEnvironment(input.EnvironmentId, request(WS_METHODS.serverDiscoverSourceControl, {})),
+  ),
+);
+
+export const publishHostImpl = implementation(publishHostEffect, async (input) => {
+  const { host } = await inEnvironment(
+    input.EnvironmentId,
+    request(WS_METHODS.sourceControlPublishHost, {
+      cwd: input.Cwd,
+      provider: SourceControlProviderKind.make(input.Provider),
+    }),
+  );
+  return host;
+});
+
+export const publishRepositoryImpl = implementation(publishRepositoryEffect, async (input) => {
+  const published = await runTracked(
+    input,
+    { operation: "publish_repository", label: "Publishing repository" },
+    sourceControl.publishRepository,
+    {
+      environmentId: EnvironmentId.make(input.EnvironmentId),
+      input: {
+        cwd: input.Cwd,
+        provider: SourceControlProviderKind.make(input.Provider),
+        repository: input.Repository,
+        visibility: input.Visibility,
+        ...(input.ExpectedHost === null ? {} : { expectedHost: input.ExpectedHost }),
+        remoteName: input.RemoteName,
+        protocol: input.Protocol,
+      },
+    },
+  );
+  return {
+    Provider: published.repository.provider,
+    Repository: published.repository.nameWithOwner,
+    Url: published.repository.url,
+    RemoteName: published.remoteName,
+    Branch: published.branch,
+    Pushed: published.status === "pushed",
+  };
+});
+
 export const runScriptImpl = implementation(runScriptEffect, async (input) => {
   const ids = { threadId: input.ThreadId, terminalId: input.TerminalId };
   await inEnvironment(
@@ -196,5 +274,10 @@ export const sourceControlImplementations = [
   gitActionImpl,
   pullImpl,
   branchDiffImpl,
+  branchChangesImpl,
+  initGitImpl,
+  publishProvidersImpl,
+  publishHostImpl,
+  publishRepositoryImpl,
   runScriptImpl,
 ];

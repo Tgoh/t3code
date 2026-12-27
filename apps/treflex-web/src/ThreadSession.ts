@@ -24,6 +24,7 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type ProjectScript,
 } from "@t3tools/contracts";
+import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import { trimMessageText } from "@t3tools/shared/model";
 import {
   answer,
@@ -135,7 +136,9 @@ import {
   type IGitRepository,
   latestDiffTurn,
   newestRun,
+  pendingApprovalIds,
   runMessage,
+  threadSynchronized,
   timelineItem,
 } from "./OpenThread";
 import {
@@ -180,14 +183,27 @@ import {
   questionProgress,
   seededDrafts,
 } from "./questions";
-import { answerRequest, canAnswer, type IRuntimeRequest } from "./RuntimeRequest";
+import { type IResumePlan, resumePlan } from "./resumeThread";
+import { canClear, sideChatOffer } from "./slashCommands";
+import {
+  answerRequest,
+  canAnswer,
+  declineRequest,
+  type IRuntimeRequest,
+  Responding,
+} from "./RuntimeRequest";
 import { minute } from "./Infrastructure/clock";
 import { draftModel, projectRuntimeMode } from "./newThreadDefaults";
 import { delay } from "./Infrastructure/delay";
 import type { IWireServerConfig } from "./Infrastructure/settings";
 import type { IShell } from "./Shell";
 import type { INotificationMode } from "./threadNotifications";
-import { isUnanswered, ServerError, serverFailure } from "./Infrastructure/serverError";
+import {
+  isUnanswered,
+  ServerError,
+  serverFailure,
+  unansweredFailure,
+} from "./Infrastructure/serverError";
 import { toast, toastFailure } from "./Infrastructure/toasts";
 import {
   detachTerminal,
@@ -200,6 +216,7 @@ import {
 import {
   getDefaultThreadDetails,
   type IThreadDetails,
+  loadChanges,
   openDetails,
   refreshStatus,
 } from "./ThreadDetails";
@@ -235,7 +252,15 @@ declare module "treflex" {
     "Side/Placed": {};
     /** The person closed the side thread, which nothing else that takes it off screen does. */
     "Side/Closed": { ThreadId: string };
+    /** `/side` was sent: `Prompt` and the attachments go to a new side chat, and `Text` is cleared. */
+    "SideChat/Requested": ISideChatMessage;
   }
+}
+
+export interface ISideChatMessage {
+  ThreadId: string;
+  Text: string;
+  Prompt: string;
 }
 
 const TITLE_LENGTH = 60;
@@ -309,6 +334,8 @@ export interface IThreadSession extends Entity<IThreadSession> {
   RuntimeMode: IWireRuntimeMode | null;
   /** The next send skips the compaction the composer offers. */
   KeepFullHistory: boolean;
+  /** `/clear` was used, so the next send starts a new provider session. */
+  FreshSession: boolean;
   SendError?: string;
   /** A send the server may have taken, whose ids the same message sends under again. */
   UnansweredSend?: IHeldSend;
@@ -365,6 +392,7 @@ export function getDefaultThreadSession(
     SeededModel: null,
     RuntimeMode: null,
     KeepFullHistory: false,
+    FreshSession: false,
     QuestionAnswers: {},
     QuestionIndex: {},
     Panels: {
@@ -678,6 +706,7 @@ export interface IMenuCatalog {
   Commands: NonNullable<IProviderOption["SlashCommands"]>;
   Skills: NonNullable<IProviderOption["Skills"]>;
   Driver: string | null;
+  InstanceId: string | null;
   ShowSkills: boolean;
 }
 
@@ -685,8 +714,10 @@ export function* menuCatalog(draft: IThreadSession): SelectorGenerator<IMenuCata
   const provider = yield* effectiveProvider(draft);
   const ShowSkills =
     (yield* getData(draft, "Selection"))?.ClientSettings?.showSkillsInSlashMenu ?? true;
-  if (provider === undefined) return { Commands: [], Skills: [], Driver: null, ShowSkills };
+  if (provider === undefined)
+    return { Commands: [], Skills: [], Driver: null, InstanceId: null, ShowSkills };
   return {
+    InstanceId: provider.InstanceId,
     ShowSkills,
     Commands: provider.SlashCommands ?? [],
     Skills: provider.Skills ?? [],
@@ -839,7 +870,10 @@ export function* restoreDraft(draft: IThreadSession): ActionGenerator {
     if (draft.NewThreadProjectId !== null) draft.SeededModel = stored.SeededModel ?? null;
     draft.RuntimeMode = stored.RuntimeMode;
     draft.QueuedEdits = stored.QueuedEdits ?? {};
-    if (stored.UnansweredSend !== undefined) draft.UnansweredSend = stored.UnansweredSend;
+    if (stored.UnansweredSend !== undefined) {
+      draft.UnansweredSend = stored.UnansweredSend;
+      draft.FreshSession = stored.UnansweredSend.Fresh === true;
+    }
   }
   yield* restoreFiles(draft);
   draft.ChangedFiles = yield* storedChangedFilesEffect({ ThreadId: draft.ThreadId });
@@ -912,7 +946,10 @@ export const Files = action(function* Files(
 
 named("Composer", { Files });
 
-const heldSendMark = transientKind("Composer/HeldSend", { Mode: null as IDispatchMode | null });
+const heldSendMark = transientKind("Composer/HeldSend", {
+  Mode: null as IDispatchMode | null,
+  Approvals: [] as string[],
+});
 
 // Follows holdComposerSend and useComposerSendHeld in apps/web/src/components/chat/preparingComposerImages.ts.
 /** Whether a send waits for images still preparing, which go with it once they join the draft. */
@@ -923,10 +960,13 @@ export function* heldSend(draft: IThreadSession): SelectorGenerator<boolean> {
 export const holdSend = action(function* holdSend(
   draft: IThreadSession,
   mode: IDispatchMode,
+  approvals: string[] = [],
 ): ActionGenerator {
   if (yield* inFlight(send, draft)) return;
   const mark = yield* heldSendMark(draft);
-  if (mark.Mode === null) mark.Mode = mode;
+  if (mark.Mode !== null) return;
+  mark.Mode = mode;
+  mark.Approvals = approvals;
 });
 
 export const cancelHeldSend = action(function* cancelHeldSend(
@@ -954,13 +994,14 @@ export const applyTranscript = action(function* applyTranscript(
   before: string,
   text: string,
   mode: IDispatchMode | null,
+  approvals: string[] = [],
 ): ActionGenerator {
   if (draft.Draft !== before) {
     yield* publishToNearest(draft, "Dictation/TranscriptRefused", { ThreadId: draft.ThreadId });
     return;
   }
   yield* setDraft(draft, text);
-  if (mode !== null) yield* handOff(send(draft, mode));
+  if (mode !== null) yield* handOff(send(draft, mode, approvals));
 });
 
 /** Holds the pick for the next turn, and on a started thread's own provider saves it at once. */
@@ -1064,8 +1105,9 @@ export const addAttachments = action(function* addAttachments(
     mark.Mode = null;
   } else if (preparing === 0) {
     const mode = mark.Mode;
+    const approvals = [...mark.Approvals];
     mark.Mode = null;
-    yield* handOff(send(draft, mode));
+    yield* handOff(send(draft, mode, approvals));
   }
 });
 
@@ -1100,8 +1142,16 @@ function* heldSendShown(draft: IThreadSession): SelectorGenerator<boolean> {
 
 /** Clears what a send took from the composer, leaving anything typed or attached since. */
 function* finishSend(draft: IThreadSession, sent: IHeldSend): ActionGenerator {
-  const { Text, FileIds } = JSON.parse(JSON.stringify(sent)) as IHeldSend;
   draft.KeepFullHistory = false;
+  yield* clearSent(draft, sent);
+}
+
+/** Takes what was sent out of the composer, leaving anything typed or attached since. */
+export function* clearSent(
+  draft: IThreadSession,
+  sent: Pick<IHeldSend, "Text" | "FileIds">,
+): ActionGenerator {
+  const { Text, FileIds } = JSON.parse(JSON.stringify(sent)) as typeof sent;
   if (trimMessageText(draft.Draft) === Text) draft.Draft = "";
   draft.Attachments = draft.Attachments.filter((file) => !FileIds.includes(file.Id));
   delete draft.AttachmentError;
@@ -1129,6 +1179,8 @@ function* catchUpSend(draft: IThreadSession): ActionGenerator {
     yield* becomeThread(draft);
   const held = draft.UnansweredSend;
   if (held === undefined || !(yield* select(heldSendShown, draft))) return;
+  // It did arrive, with the fresh session it was armed for.
+  draft.FreshSession = false;
   yield* finishSend(draft, held);
   yield* storeDraft(draft);
 }
@@ -1142,19 +1194,125 @@ function* turnIds(): ActionGenerator<ITurnIds> {
   return { CommandId: yield* generateGuid(), MessageId: yield* generateGuid() };
 }
 
-function* uploadAndStart(
+function* uploadFiles(
   files: ResourceHandle<"Composer/Files">,
   fileIds: string[],
-  turn: Omit<IStartTurn, "CommandId" | "MessageId" | "Attachments">,
-  setRuntimeMode: boolean,
-  ids: IHeldSend,
-): ActionGenerator {
+): ActionGenerator<IWireAttachment[]> {
   const attachments: IWireAttachment[] = [];
   for (const id of fileIds) {
     const uploaded = yield* files.upload(id);
     if (uploaded === undefined) throw serverFailure("An attachment couldn't be uploaded.");
     attachments.push(uploaded);
   }
+  return attachments;
+}
+
+export function* pendingApprovals(draft: IThreadSession): SelectorGenerator<string[]> {
+  const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
+  return open === undefined ? [] : yield* pendingApprovalIds(open);
+}
+
+const takesFeedback = (request: IRuntimeRequest | undefined): boolean =>
+  request?.responseCapability.type === "live" &&
+  request.responseCapability.supportsFeedback === true;
+
+/** What the composer asks for while an approval is pending, or null. */
+export function* approvalPlaceholder(draft: IThreadSession): SelectorGenerator<string | null> {
+  const [first] = yield* pendingApprovals(draft);
+  if (first === undefined) return null;
+  return takesFeedback((yield* threadRequests(draft))[first])
+    ? "Send feedback to decline this request"
+    : "Send a message to decline and redirect the agent";
+}
+
+const draftChanged = (draft: IThreadSession, sent: IHeldSend): boolean =>
+  trimMessageText(draft.Draft) !== sent.Text ||
+  draft.Attachments.map((file) => file.Id).join() !== sent.FileIds.join();
+
+function* sendWithheld(title: string): ActionGenerator<"withheld"> {
+  yield* toast({ Kind: "info", Title: title, Description: "Send again when it's ready." });
+  return "withheld";
+}
+
+// Follows the approval redirect in apps/web/src/components/chat/useComposerSend.ts.
+/**
+ * Declines the approvals on screen that a message redirects the agent from, since the run would
+ * wait behind them. A provider that takes feedback gets the message as the decline's reason, and
+ * then no message is sent.
+ */
+function* redirectApprovals(
+  draft: IThreadSession,
+  sent: IHeldSend,
+  shownIds: string[],
+): OpenGenerator<"send" | "withheld" | "delivered"> {
+  const before = yield* select(pendingApprovals, draft);
+  const held = yield* select(threadRequests, draft);
+  const shown = before.filter((id) => shownIds.includes(id));
+  if (shown.length === 0) return "send";
+  if (draftChanged(draft, sent))
+    return yield* sendWithheld("Your message changed, so it wasn't sent.");
+  for (const id of shown) {
+    if (yield* inFlight(Responding, held[id]!))
+      return yield* sendWithheld(
+        "An approval is already being answered, so your message wasn't sent.",
+      );
+  }
+  const feedback = takesFeedback(held[shown[0]!]);
+  if (feedback && sent.FileIds.length > 0) {
+    draft.SendError = "Send approval feedback without attachments.";
+    return "withheld";
+  }
+  for (const id of feedback ? shown.slice(0, 1) : shown) {
+    const request = (yield* select(threadRequests, draft))[id];
+    if (request === undefined) continue;
+    const refusal = yield* open(
+      declineRequest(
+        request.$Id,
+        draft.EnvironmentId,
+        draft.ThreadId,
+        feedback ? { Text: sent.Text, CommandId: sent.CommandId } : null,
+      ),
+    );
+    // The server may have taken the message with the decline. Failing the send as unanswered keeps
+    // its command id, so sending again can't deliver it twice.
+    if (feedback && refusal === unansweredFailure().message) throw unansweredFailure();
+    if (refusal === undefined)
+      return yield* sendWithheld(
+        "An approval is already being answered, so your message wasn't sent.",
+      );
+    if (refusal !== null) {
+      draft.SendError = refusal;
+      return "withheld";
+    }
+  }
+  if (feedback) return "delivered";
+  if (draftChanged(draft, sent))
+    return yield* sendWithheld("Approval declined. Your message changed, so it wasn't sent.");
+  if ((yield* select(pendingApprovals, draft)).some((id) => !before.includes(id)))
+    return yield* sendWithheld("Another approval arrived, so your message wasn't sent.");
+  return "send";
+}
+
+function* sendTurn(
+  draft: IThreadSession,
+  turn: Omit<IStartTurn, "CommandId" | "MessageId" | "Attachments">,
+  setRuntimeMode: boolean,
+  ids: IHeldSend,
+  approvals: string[],
+): OpenGenerator<"sent" | "withheld" | "delivered"> {
+  const attachments = yield* open(uploadFiles(resource(draft, "Composer/Files"), ids.FileIds));
+  const redirected = yield* redirectApprovals(draft, ids, approvals);
+  if (redirected !== "send") return redirected;
+  yield* open(startTurn(turn, attachments, setRuntimeMode, ids));
+  return "sent";
+}
+
+function* startTurn(
+  turn: Omit<IStartTurn, "CommandId" | "MessageId" | "Attachments">,
+  attachments: IWireAttachment[],
+  setRuntimeMode: boolean,
+  ids: IHeldSend,
+): ActionGenerator {
   if (setRuntimeMode) {
     yield* sendThreadCommand(turn.EnvironmentId, turn.ThreadId, {
       Kind: "runtimeMode",
@@ -1188,6 +1346,8 @@ function* uploadAndStart(
  * Follows `resumeCompactionTokens` in apps/web/src/components/ChatView.tsx.
  */
 export function* compactionOffer(draft: IThreadSession): SelectorGenerator<number | null> {
+  // A fresh session doesn't inherit the history this would compact.
+  if (draft.FreshSession) return null;
   const tokens = yield* select(compactionCandidate, draft);
   return tokens === null || COMPACT_COMMAND_PATTERN.test(draft.Draft.trim()) ? null : tokens;
 }
@@ -1223,12 +1383,54 @@ export const toggleKeepFullHistory = action(function* toggleKeepFullHistory(
   yield* cancelHeldSend(draft);
 });
 
-/** `auto` lets the server choose; during a run the composer asks for `steer` or `queue`. */
+/** Arms or disarms a fresh session for the next message. */
+export const setFreshSession = action(function* setFreshSession(
+  draft: IThreadSession,
+  fresh: boolean,
+): ActionGenerator {
+  draft.FreshSession = fresh;
+  yield* cancelHeldSend(draft);
+});
+
+/** Runs a message that is one of this client's commands, and answers whether it was one. */
+function* runSlashCommand(draft: IThreadSession, text: string): ActionGenerator<boolean> {
+  const side = parseSideChatCommand(text);
+  if (side !== null) {
+    const { Blocked } = yield* select(sideChatOffer, draft);
+    if (Blocked === null)
+      yield* publishToNearest(draft, "SideChat/Requested", {
+        ThreadId: draft.ThreadId,
+        Text: text,
+        Prompt: side.prompt,
+      });
+    else yield* toast({ Kind: "warning", Title: "Side chat not started", Description: Blocked });
+    return true;
+  }
+  if (!isClearComposerCommand(text) || draft.Attachments.length > 0) return false;
+  if (!(yield* select(canClear, draft))) return false;
+  draft.FreshSession = true;
+  draft.Draft = "";
+  delete draft.SendError;
+  yield* storeDraft(draft);
+  return true;
+}
+
+/**
+ * `auto` lets the server choose; during a run the composer asks for `steer` or `queue`.
+ * `approvals` are the pending ones on screen as the person pressed send, which it declines.
+ */
 export const send = action(
-  function* send(draft: IThreadSession, mode: IDispatchMode = "auto"): OpenGenerator {
+  function* send(
+    draft: IThreadSession,
+    mode: IDispatchMode = "auto",
+    approvals: string[] = [],
+  ): OpenGenerator {
     const text = trimMessageText(draft.Draft);
     const fileIds = draft.Attachments.map((file) => file.Id);
     if ((text === "" && fileIds.length === 0) || (yield* inFlight(editFromHere, draft))) return;
+    if (yield* inFlight(resumeStopped, draft)) return;
+    if (yield* runSlashCommand(draft, text)) return;
+    const fresh = draft.FreshSession;
     const projectId = draft.NewThreadProjectId;
     const model = yield* select(effectiveModel, draft);
     const provider = yield* select(effectiveProvider, draft);
@@ -1236,7 +1438,6 @@ export const send = action(
     const threadMode = yield* select(threadRuntimeMode, draft);
     const interaction = yield* select(interactionMode, draft);
     const compactFirst = !draft.KeepFullHistory && (yield* select(compactionOffer, draft)) !== null;
-    const files = resource(draft, "Composer/Files");
     const turn = {
       EnvironmentId: draft.EnvironmentId,
       ThreadId: draft.ThreadId,
@@ -1245,6 +1446,7 @@ export const send = action(
       RuntimeMode: runtimeMode,
       InteractionMode: interaction,
       DispatchMode: mode,
+      ...(fresh ? { FreshContext: true as const } : {}),
       NewThread:
         projectId === null
           ? null
@@ -1257,6 +1459,7 @@ export const send = action(
       runtimeMode,
       interaction,
       turn.NewThread,
+      ...(fresh ? ["fresh"] : []),
     ]);
     const held = draft.UnansweredSend;
     const loaded = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId]?.Thread != null;
@@ -1280,16 +1483,25 @@ export const send = action(
             Launch: projectId !== null,
             ...(yield* turnIds()),
             Compact: compactFirst ? yield* turnIds() : null,
+            ...(fresh ? { Fresh: true as const } : {}),
           };
     delete draft.SendError;
+    // Taken now, so a `/clear` used while this sends arms the message after it.
+    draft.FreshSession = false;
     // Kept from the start, since a reload can lose the answer too.
     draft.UnansweredSend = ids;
     yield* storeDraft(draft);
     const setsMode = projectId === null && threadMode !== null && threadMode !== runtimeMode;
-    const [failure] =
+    const [failure, outcome] =
       projectId !== null && model === null
-        ? [serverFailure("No provider is available.")]
-        : yield* attempt(open(uploadAndStart(files, fileIds, turn, setsMode, ids)), ServerError);
+        ? [serverFailure("No provider is available."), undefined]
+        : yield* attempt(sendTurn(draft, turn, setsMode, ids, approvals), ServerError);
+    if (fresh && outcome !== "sent") draft.FreshSession = true;
+    if (outcome === "withheld") {
+      delete draft.UnansweredSend;
+      yield* storeDraft(draft);
+      return;
+    }
     if (failure) {
       if (!isUnanswered(failure)) {
         delete draft.UnansweredSend;
@@ -1302,6 +1514,65 @@ export const send = action(
     yield* finishSend(draft, ids);
     if (projectId !== null) yield* becomeThread(draft);
     else yield* storeDraft(draft);
+  },
+  { whileRunning: "ignore" },
+);
+
+/** What Enter on an empty composer resumes, or null when there is nothing to. */
+export function* resumable(draft: IThreadSession): SelectorGenerator<IResumePlan | null> {
+  const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
+  if (open?.Thread == null || !(yield* threadSynchronized(open))) return null;
+  return resumePlan(open);
+}
+
+// Follows apps/web/src/components/chat/useComposerResume.ts.
+/** Continues the run that was stopped or limited, then releases the queue held behind it. */
+export const resumeStopped = action(
+  function* resumeStopped(draft: IThreadSession): OpenGenerator {
+    const plan = yield* select(resumable, draft);
+    if (plan === null || (yield* inFlight(send, draft)) || (yield* inFlight(editFromHere, draft)))
+      return;
+    const { EnvironmentId, ThreadId } = draft;
+    const model = yield* select(effectiveModel, draft);
+    const provider = yield* select(effectiveProvider, draft);
+    const RuntimeMode = yield* select(effectiveRuntimeMode, draft);
+    const threadMode = yield* select(threadRuntimeMode, draft);
+    const InteractionMode = yield* select(interactionMode, draft);
+    const ids = yield* turnIds();
+    function* resume(): ActionGenerator {
+      if (plan!.RunId !== null) {
+        if (threadMode !== RuntimeMode)
+          yield* sendThreadCommand(EnvironmentId, ThreadId, {
+            Kind: "runtimeMode",
+            Mode: RuntimeMode,
+          });
+        yield* startTurnEffect({
+          EnvironmentId,
+          ThreadId,
+          ...ids,
+          Text: "",
+          Attachments: [],
+          ModelSelection: model === null ? null : dispatchSelection(provider, model),
+          RuntimeMode,
+          InteractionMode,
+          DispatchMode: "start",
+          ContinuesRunId: plan!.RunId,
+          NewThread: null,
+        });
+        if (!plan!.QueueHeld) return;
+      }
+      yield* withCommandId((commandId) =>
+        queueCommandEffect({
+          EnvironmentId,
+          ThreadId,
+          CommandId: commandId,
+          Operation: { Kind: "resume" },
+        }),
+      );
+    }
+    delete draft.SendError;
+    const [failure] = yield* attempt(open(resume()), ServerError);
+    if (failure) yield* toastFailure("Could not resume thread", failure);
   },
   { whileRunning: "ignore" },
 );
@@ -2431,6 +2702,10 @@ export const toggleDiffWhitespace = action(function* toggleDiffWhitespace(
   const panel = diffOf(draft.Panels.Right);
   if (panel === null) return;
   panel.IgnoreWhitespace = !panel.IgnoreWhitespace;
+  if (draft.Details !== null) {
+    draft.Details.IgnoreWhitespace = panel.IgnoreWhitespace;
+    yield* handOff(followChanges(draft));
+  }
   if (panel.Scope !== "turn" || panel.TurnCount !== null) clearDiff(panel);
   yield* reloadDiff(draft);
 });
@@ -2537,8 +2812,18 @@ function* refreshWhenShown(
 ): ActionGenerator {
   if (!wasShown && detailsShown(draft.Panels.Details, open) && draft.Details !== null) {
     yield* handOff(refreshStatus(draft.Details));
+    yield* handOff(loadChanges(draft.Details));
   }
 }
+
+/** Reads the details card's change counts again, unless it's closed: opening it reads them. */
+export const followChanges = action(function* followChanges(
+  draft: IThreadSession,
+): ActionGenerator {
+  const open = yield* select(detailsOpen, draft);
+  if (draft.Details !== null && detailsShown(draft.Panels.Details, open))
+    yield* handOff(loadChanges(draft.Details));
+});
 
 /** Pinning is this device's choice for every thread, so it goes up to the environment. */
 export const toggleDetails = action(function* toggleDetails(

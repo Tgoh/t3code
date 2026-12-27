@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { mentionItems } from "./composerMentions";
+import type { IWireProject, IWireThreadShell } from "./Infrastructure/wire";
+
+const thread = (id: string, title: string, extra: object = {}) =>
+  ({
+    id,
+    title,
+    projectId: "p-1",
+    branch: null,
+    createdAt: "2026-05-01T00:00:00.000Z",
+    updatedAt: "2026-05-01T00:00:00.000Z",
+    latestUserMessageAt: null,
+    archivedAt: null,
+    lineage: { rootThreadId: id, parentThreadId: null, relationshipToParent: null },
+    ...extra,
+  }) as unknown as IWireThreadShell;
+
+const project = (id: string, title: string, workspaceRoot: string) =>
+  ({ id, title, workspaceRoot, archivedAt: null }) as unknown as IWireProject;
+
+const listed = (threads: IWireThreadShell[], query: string, projects: IWireProject[] = []) =>
+  mentionItems({
+    threads,
+    projects,
+    environmentId: "env-1",
+    threadId: "own",
+    query,
+    now: Date.parse("2026-06-01T00:00:00.000Z"),
+  });
+
+describe("mentionItems", () => {
+  it("lists matching threads, then projects, and nothing for a bare @", () => {
+    const threads = [thread("t-1", "Fix the login page"), thread("t-2", "Unrelated")];
+    const projects = [project("p-1", "Login service", "C:\\code\\login")];
+    expect(listed(threads, "login", projects)).toEqual([
+      {
+        Id: "thread:env-1:t-1",
+        Kind: "thread",
+        Label: "Fix the login page",
+        Description: "Thread",
+        Insert: "[Fix the login page](t3-thread://v2/env-1/t-1) ",
+      },
+      {
+        Id: "project:env-1:p-1",
+        Kind: "directory",
+        Label: "Login service",
+        Description: "C:\\code\\login",
+        Insert: expect.stringMatching(/^\[login\]\(.+\) $/),
+      },
+    ]);
+    expect(listed(threads, "", projects)).toEqual([]);
+  });
+
+  it("leaves out the composer's own thread, archived ones and subagents", () => {
+    const threads = [
+      thread("own", "login"),
+      thread("gone", "login", { archivedAt: "2026-05-02T00:00:00.000Z" }),
+      thread("agent", "login", {
+        lineage: { rootThreadId: "own", parentThreadId: "own", relationshipToParent: "subagent" },
+      }),
+      thread("t-1", "login"),
+    ];
+    expect(listed(threads, "login").map((item) => item.Id)).toEqual(["thread:env-1:t-1"]);
+  });
+
+  it("offers its own side chats, but no other thread's, and follows a row archived in place", () => {
+    const side = (id: string, parent: string) =>
+      thread(id, "login", {
+        latestUserMessageAt: "2026-05-02T00:00:00.000Z",
+        lineage: { rootThreadId: parent, parentThreadId: parent, sideChat: true },
+      });
+    const mine = side("mine", "own");
+    const threads = [mine, side("theirs", "t-9")];
+    expect(listed(threads, "login")).toMatchObject([
+      { Id: "thread:env-1:mine", Description: "Side chat" },
+    ]);
+    (mine as { archivedAt: string | null }).archivedAt = "2026-05-03T00:00:00.000Z";
+    expect(listed(threads, "login")).toEqual([]);
+  });
+});

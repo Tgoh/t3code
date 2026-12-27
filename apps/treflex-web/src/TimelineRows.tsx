@@ -38,6 +38,7 @@ import {
   CircleAlert,
   CircleHelp,
   Download,
+  Eraser,
   File,
   FileDiff,
   FileSearch,
@@ -833,6 +834,14 @@ function UserRow(props: IRowProps) {
       class="group/row flex min-w-0 flex-col items-end gap-1 pb-4 data-inherited:opacity-70"
       data-inherited={inherited() ? "" : undefined}
     >
+      <Show when={message()?.freshContext}>
+        <p class={`${WORK_LINE} m-0 w-full pb-2 text-secondary-label`}>
+          <span class={WORK_ICON}>
+            <Eraser />
+          </span>
+          New session
+        </p>
+      </Show>
       <Show when={sent() !== null && attribution(sent()!) === "t3code"}>
         <p class={NOTE}>Sent by T3 Code</p>
       </Show>

@@ -59,6 +59,8 @@ export interface IActionContext {
   RefName: string | null;
   IsDefaultRef: boolean;
   HasWorkingTreeChanges: boolean;
+  /** The host's short name for a pull request, such as "PR" or "MR". */
+  ChangeRequest: string;
 }
 
 export interface IGitActionAsk {
@@ -237,7 +239,7 @@ function* run(
   }
   if (!("Cancelled" in outcome)) {
     yield* showNotice(draft, {
-      Title: outcome.PrCreated ? "Created PR" : outcome.Title,
+      Title: outcome.PrCreated ? `Created ${context.ChangeRequest}` : outcome.Title,
       Description: outcome.PrCreated ? null : outcome.Description,
       Url: outcome.PrUrl,
     });

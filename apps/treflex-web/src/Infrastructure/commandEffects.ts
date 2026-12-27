@@ -42,7 +42,11 @@ export interface IStartTurn {
   ModelSelection: IWireModelSelection | null;
   RuntimeMode: IWireRuntimeMode;
   InteractionMode: IWireInteractionMode;
-  DispatchMode: IDispatchMode;
+  DispatchMode: IDispatchMode | "start";
+  /** The stopped run this turn continues, with no message of its own. */
+  ContinuesRunId?: string;
+  /** Starts a new provider session, which sees none of the thread's earlier messages. */
+  FreshContext?: true;
   NewThread: { ProjectId: string; Title: string } | null;
   /** Marks a `/compact` this client sent on its own before the user's message. */
   IdleCompaction?: "onReturn";
@@ -64,6 +68,8 @@ export interface IRespondRequest {
   Decision: IApprovalDecision | null;
   Answers: Record<string, string | ReadonlyArray<string>> | null;
   Dismiss?: true;
+  /** Why an approval is declined, for a provider that takes it. */
+  Feedback?: string;
   /** The composer's pick, when a question answered by message goes to another instance. */
   ModelSelection?: IWireModelSelection;
 }
