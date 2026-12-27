@@ -1,6 +1,9 @@
 import {
+  AuthSettingsWriteScope,
+  AuthTerminalOperateScope,
   AuthTerminalReadScope,
   FILESYSTEM_METADATA_BATCH_LIMIT,
+  type ProjectScript,
   type ResolvedKeybindingsConfig,
   type SessionGrantInput,
   sessionGrantsScope,
@@ -226,6 +229,7 @@ import {
   threadProjectId,
   Files,
 } from "./ThreadSession";
+import { getDefaultScriptEdits, type IScriptEdits, threadScripts } from "./ScriptEdits";
 
 declare module "treflex" {
   interface ResourceRegistry {
@@ -262,6 +266,7 @@ export interface IEnvironment extends Entity<IEnvironment> {
     /** The editor this device last opened with, as stock stores it. */
     Editor: string | null;
     Dictation: IDictation;
+    ScriptEdits: IScriptEdits;
     UsagePage: IUsagePage | null;
     ArchivePage: IArchivePage | null;
     SourceControlPage: ISourceControlPage | null;
@@ -303,6 +308,9 @@ export function* newEnvironment(
     Terminals: null,
   });
   const dictation = yield* entity<IDictation>(getDefaultDictation());
+  const scriptEdits = yield* entity<IScriptEdits>(
+    getDefaultScriptEdits(environmentId, sessionGrantsScope(session, AuthSettingsWriteScope)),
+  );
   const local = yield* entity<IEnvironment["Local"]>({
     SelectedThreadId: null,
     ThreadSessions: {},
@@ -320,6 +328,7 @@ export function* newEnvironment(
     ViewportDebug: false,
     Editor: yield* storedEditorEffect(),
     Dictation: dictation,
+    ScriptEdits: scriptEdits,
     UsagePage: null,
     ArchivePage: null,
     SourceControlPage: null,
@@ -1509,6 +1518,8 @@ export interface IPanelShortcuts extends IPanels {
   SessionId: Id<IThreadSession>;
   /** A new thread's page, which has the details card and no other panel. */
   IsDraft: boolean;
+  /** The project's scripts, or none where this session can't run them. */
+  Scripts: readonly ProjectScript[];
 }
 
 /** Null while no thread view is on screen. */
@@ -1520,7 +1531,10 @@ export function* panelShortcuts(draft: IEnvironment): SelectorGenerator<IPanelSh
   const isDraft = session.NewThreadProjectId !== null;
   if (!isDraft && draft.Replica.OpenThreads[id] === undefined) return null;
   const shown = yield* select(panels, session);
-  return { SessionId: session.$Id, IsDraft: isDraft, ...shown };
+  const scripts = sessionGrantsScope(draft.Session, AuthTerminalOperateScope)
+    ? yield* select(threadScripts, session)
+    : [];
+  return { SessionId: session.$Id, IsDraft: isDraft, Scripts: scripts, ...shown };
 }
 
 export function* currentProjectId(draft: IEnvironment): SelectorGenerator<string | null> {
@@ -1636,6 +1650,11 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   },
   *"Diff/DefaultScope"(draft, { Scope }) {
     yield* setPreferences(draft, { DiffScope: Scope });
+  },
+  *"Script/Run"(draft, { ProjectId, ScriptId }) {
+    const held = draft.Local.Preferences.LastScripts;
+    if (held[ProjectId] !== ScriptId)
+      yield* setPreferences(draft, { LastScripts: { ...held, [ProjectId]: ScriptId } });
   },
   *"File/Saved"(draft, { File, Contents }) {
     yield* fileSaved(draft, File, Contents);

@@ -330,6 +330,9 @@ interface IRunScriptEffect extends IInCheckout {
   WorktreePath: string | null;
   ProjectRoot: string;
   Command: string;
+  /** The terminal id is one the server doesn't have. */
+  NewShell: boolean;
+  StopOnSettle: boolean;
 }
 
 export const runScriptEffect = defineEffect<IRunScriptEffect, void>("runScript");

@@ -74,7 +74,9 @@ async function draftIn({
     kind: "snapshot",
     snapshot: {
       snapshotSequence: 1,
-      projects: [{ id: "project-1", title: "One", workspaceRoot: "/repo", ...project }],
+      projects: [
+        { id: "project-1", title: "One", workspaceRoot: "/repo", scripts: [], ...project },
+      ],
       threads,
     },
   } as unknown as IWireShellItem);

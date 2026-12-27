@@ -1,4 +1,3 @@
-import type { ProjectScript } from "@t3tools/contracts";
 import { createMemo, createSignal, Show } from "solid-js";
 import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
@@ -11,11 +10,8 @@ import ThreadSession, {
   closeDetailsPopover,
   fitDetails,
   panels,
-  projectId,
   toggleDetails,
 } from "./ThreadSession";
-
-const NO_SCRIPTS: readonly ProjectScript[] = [];
 
 /** Where the details card sits on a chat stage, and how the chat makes room for it. */
 export function createDetailsStage() {
@@ -74,13 +70,8 @@ export function StageDetails(props: {
 }) {
   const session = useProvider(ThreadSession);
   const sessionState = useEntity(session);
-  const sessionProjectId = useSelect(projectId, session);
   const sessionPanels = useSelect(panels, session);
-  const environment = useProvider(Environment);
-  const environmentState = useEntity(environment);
   const dispatch = useDispatch();
-  const scripts = () =>
-    environmentState().Replica.Shell.Projects[sessionProjectId() ?? ""]?.scripts ?? NO_SCRIPTS;
   return (
     <Show when={sessionState().Details} keyed>
       {(details) => (
@@ -95,7 +86,6 @@ export function StageDetails(props: {
             state={sessionState().Git}
             details={details}
             branch={props.branch}
-            scripts={scripts()}
             running={props.running}
             shown={props.stage.shown()}
             height={props.stage.height()}

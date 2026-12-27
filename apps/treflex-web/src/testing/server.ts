@@ -136,6 +136,7 @@ export const storedPreferences: IPreferences = {
   DiffTreeWidth: null,
   DiffHidesTests: false,
   FoldedLimits: {},
+  LastScripts: {},
 };
 
 type IEffectModule =
@@ -297,7 +298,7 @@ export async function connect({
     threadCommand: () => {},
     refreshVcsStatus: () => {},
     branchChanges: () => null,
-    // A new thread reads its project's t3.json, which this project doesn't have.
+    // An open thread and a new one read their project's t3.json, which this project doesn't have.
     readProjectFile: () => ({ Kind: "error", Message: "not found" }),
     reportActivity: () => "sent",
     // Opening the Usage, Archive or Source control page reads it.
