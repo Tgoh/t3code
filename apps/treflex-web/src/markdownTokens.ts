@@ -9,11 +9,10 @@ const escapeHtml = (text: string): string =>
 const RAW_TEXT_TAG =
   /<\/?(?:style|script|title|textarea|xmp|iframe|noembed|noframes|noscript|plaintext)\b/i;
 
-const assistantParser = new Marked({
-  renderer: {
-    html: ({ text }) => (RAW_TEXT_TAG.test(text) ? escapeHtml(text) : text),
-  },
-});
+export const htmlSource = ({ text }: { text: string }): string =>
+  RAW_TEXT_TAG.test(text) ? escapeHtml(text) : text;
+
+const assistantParser = new Marked({ renderer: { html: htmlSource } });
 const userParser = new Marked({ breaks: true });
 
 const FENCE = /^ {0,3}(```|~~~)/;
@@ -24,7 +23,7 @@ const LIST_ITEM = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
  * CommonMark only lets a list that starts at 1 interrupt a paragraph, so a one-line label followed
  * by `2. …` lexes as one run-on paragraph. Agents write sections that way, continuing the count.
  */
-function separateListsFromLabels(text: string): string {
+export function separateListsFromLabels(text: string): string {
   const lines = text.split("\n");
   const out: string[] = [];
   let fenced = false;
@@ -66,7 +65,7 @@ export function containsHtml(token: Token): boolean {
 // A loose list item lexes its paragraphs as bare text tokens, which marked's own parser wraps in <p>.
 export function blockTokens(tokens: Token[], loose = false): Token[] {
   return tokens
-    .filter((token) => token.type !== "space" && token.type !== "def")
+    .filter(({ type }) => type !== "space" && type !== "def" && type !== "footnoteDef")
     .map((token): Token =>
       loose && token.type === "text"
         ? {
@@ -77,6 +76,15 @@ export function blockTokens(tokens: Token[], loose = false): Token[] {
           }
         : token,
     );
+}
+
+/** The task items of one block, in reading order. */
+export function blockTasks(token: Token): Tokens.ListItem[] {
+  const held = token as { tokens?: Token[]; items?: Tokens.ListItem[] };
+  return [
+    ...(held.items ?? []).flatMap((item) => [...(item.task ? [item] : []), ...blockTasks(item)]),
+    ...(held.tokens ?? []).flatMap(blockTasks),
+  ];
 }
 
 export const assistantHtml = (tokens: Token[]): string => assistantParser.parser(tokens);

@@ -129,6 +129,9 @@ export const storedPreferences: IPreferences = {
   RenderHtml: true,
   RenderMermaid: true,
   DiffScope: "branch",
+  DiffTreeOpen: false,
+  DiffTreeWidth: null,
+  DiffHidesTests: false,
   FoldedLimits: {},
 };
 
@@ -165,6 +168,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/sourceControlSettings")
   | typeof import("../Infrastructure/stashMemory")
   | typeof import("../Infrastructure/terminalMemory")
+  | typeof import("../Infrastructure/textGenerators")
   | typeof import("../Infrastructure/toasts")
   | typeof import("../Infrastructure/usageMemory");
 

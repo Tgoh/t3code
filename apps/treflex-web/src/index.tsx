@@ -144,6 +144,7 @@ import {
   windowReturn,
 } from "./Infrastructure/sourceControlSettingsImpl";
 import { terminalSession } from "./Infrastructure/terminalSession";
+import { textGeneratorImplementations } from "./Infrastructure/textGeneratorsImpl";
 import { vcsStatus } from "./Infrastructure/vcsStatus";
 import { threadHistoryPageImpl } from "./Infrastructure/threadHistory";
 import { threadStream } from "./Infrastructure/threadStream";
@@ -286,6 +287,9 @@ runtime.registerImplementation(saveProviderInstanceImpl);
 runtime.registerImplementation(checkProvidersImpl);
 for (const registryImpl of acpRegistryImplementations) {
   runtime.registerImplementation(registryImpl);
+}
+for (const generatorImpl of textGeneratorImplementations) {
+  runtime.registerImplementation(generatorImpl);
 }
 for (const setupImpl of providerSetupImplementations) {
   runtime.registerImplementation(setupImpl);

@@ -1,14 +1,14 @@
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { describe, expect, it } from "vite-plus/test";
 
-import { blockTasks, withMarkdownTaskChecked } from "./markdownTasks";
-import { createMarkdownLexer } from "./markdownTokens";
+import { lexMarkdownFile } from "./markdownFootnotes";
+import { withMarkdownTaskChecked } from "./markdownTasks";
+import { blockTasks } from "./markdownTokens";
 
 /** Flips the nth task of the file, as the preview addresses it. */
 const flip = (text: string, nth: number) => {
-  const refs = createMarkdownLexer(false)(maskMarkdownFrontmatter(text)).Blocks.flatMap(
-    (block, Block) =>
-      blockTasks(block).map((item, Task) => ({ Block, Task, Checked: item.checked === true })),
+  const refs = lexMarkdownFile(maskMarkdownFrontmatter(text)).flatMap((block, Block) =>
+    blockTasks(block).map((item, Task) => ({ Block, Task, Checked: item.checked === true })),
   );
   const { Checked, ...ref } = refs[nth]!;
   return withMarkdownTaskChecked(text, ref, !Checked, maskMarkdownFrontmatter);
@@ -30,6 +30,12 @@ describe("withMarkdownTaskChecked", () => {
     expect(flip(text, 2)).toBe(text.replace("[ ] nested", "[x] nested"));
     expect(flip(text, 3)).toBe(text.replace("[ ] quoted", "[x] quoted"));
     expect(flip(text, 4)).toBe(text.replace("[ ] numbered", "[x] numbered"));
+  });
+
+  it("finds tasks around footnotes, and in a note, which is shown last", () => {
+    const text = "Top[^1]\n\n[^1]: Note\n\n    - [ ] noted\n\n- [ ] body\n";
+    expect(flip(text, 0)).toBe(text.replace("[ ] body", "[x] body"));
+    expect(flip(text, 1)).toBe(text.replace("[ ] noted", "[x] noted"));
   });
 
   it("tells apart two lists with the same text", () => {

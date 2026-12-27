@@ -35,6 +35,12 @@ export interface IPreferences {
   /** The Files preview shows a Mermaid file as a diagram rather than as source. */
   RenderMermaid: boolean;
   DiffScope: IDiffDefaultScope;
+  /** The diff shows its files as a folder tree beside the changes. */
+  DiffTreeOpen: boolean;
+  /** The dragged width of that tree, or null for the default. */
+  DiffTreeWidth: number | null;
+  /** The diff leaves test files out. */
+  DiffHidesTests: boolean;
   /** The details card's limit groups opened or folded by hand, by provider instance and group. */
   FoldedLimits: Record<string, boolean>;
 }
@@ -78,8 +84,8 @@ export const clockNowEffect = defineEffect<IClockNowEffect, number>("clockNow", 
   settles: "sync",
 });
 
-// The theme, usage, editor, width and Render keys must match stock's in apps/web, so a browser on
-// stock's origin reads the same values.
+// The theme, usage, editor, width, Render, DiffTreeOpen and DiffHidesTests keys must match stock's
+// in apps/web, so a browser on stock's origin reads the same values.
 export const APPEARANCE_MODE_KEY = "t3code:theme-appearance-mode";
 const USAGE_KEY = "t3code:usage-page-preferences:v1";
 const EDITOR_KEY = "t3code:last-editor";
@@ -87,6 +93,7 @@ const WIDTH_KEYS = {
   SidebarWidth: "chat_thread_sidebar_width",
   ExplorerWidth: "t3code.fileExplorerWidth",
   PanelWidth: "t3code:preview-panel-width",
+  DiffTreeWidth: "t3code:diff-file-tree-width",
 } as const;
 // Named before the client became treflex; renaming them would drop every stored value.
 const KEYS = {
@@ -104,6 +111,8 @@ const KEYS = {
   RenderHtml: "t3code.renderBrowserFile",
   RenderMermaid: "t3code.renderMermaid",
   DiffScope: "reflex-web:diff-scope",
+  DiffTreeOpen: "t3code.diffFileTreeOpen",
+  DiffHidesTests: "t3code.diffHideTestFiles",
   FoldedLimits: "reflex-web:folded-limits",
 } as const;
 
@@ -186,9 +195,15 @@ export function readPreferences(): IPreferences {
     RenderHtml: readJson(KEYS.RenderHtml) !== false,
     RenderMermaid: readJson(KEYS.RenderMermaid) !== false,
     DiffScope: diffScope(readJson(KEYS.DiffScope)),
+    DiffTreeOpen: readJson(KEYS.DiffTreeOpen) === true,
+    DiffTreeWidth: storedWidth(readJson(WIDTH_KEYS.DiffTreeWidth)),
+    DiffHidesTests: readJson(KEYS.DiffHidesTests) === true,
     FoldedLimits: flags(readJson(KEYS.FoldedLimits)),
   };
 }
+
+const isWidth = (field: keyof IPreferences): field is keyof typeof WIDTH_KEYS =>
+  field in WIDTH_KEYS;
 
 export function writePreferences(patch: Partial<IPreferences>) {
   for (const [field, value] of Object.entries(patch) as [keyof IPreferences, unknown][]) {
@@ -196,7 +211,7 @@ export function writePreferences(patch: Partial<IPreferences>) {
     else if (field === "Usage") {
       const usage = value as IPreferences["Usage"];
       write(USAGE_KEY, JSON.stringify({ metric: usage.Metric, windowDays: usage.Days }));
-    } else if (field === "SidebarWidth" || field === "ExplorerWidth" || field === "PanelWidth") {
+    } else if (isWidth(field)) {
       if (value === null) remove(WIDTH_KEYS[field]);
       else write(WIDTH_KEYS[field], JSON.stringify(value));
     } else write(KEYS[field], JSON.stringify(value));

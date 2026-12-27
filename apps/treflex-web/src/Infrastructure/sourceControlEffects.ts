@@ -1,4 +1,8 @@
-import type { GitStackedAction, WorktreeLayoutCommandKind } from "@t3tools/contracts";
+import type {
+  GitStackedAction,
+  ReviewDiffChangeType,
+  WorktreeLayoutCommandKind,
+} from "@t3tools/contracts";
 import { defineEffect, type Effect } from "treflex";
 
 import type { IPublishProvider } from "../publishProviders";
@@ -164,26 +168,72 @@ export const pullEffect = defineEffect<
   { Pulled: boolean; RefName: string; Upstream: string | null }
 >("pull");
 
+/** The branch's changes against its base, or what isn't committed yet. */
+export type IDiffSource = "branch-range" | "working-tree";
+
+/** A changed file, which a comparison lists without its patch. */
+export interface IDiffFile {
+  Path: string;
+  PreviousPath: string | null;
+  ChangeType: ReviewDiffChangeType | null;
+  Additions: number;
+  Deletions: number;
+  /** Changes with the file's content, or null when the server doesn't give one. */
+  Fingerprint: string | null;
+}
+
 export interface IBranchDiff {
+  /** The whole patch, or "" when `Files` stands in for it. */
   Diff: string;
   HeadRef: string | null;
   BaseRef: string | null;
   Truncated: boolean;
+  /** The changed files, whose patches `filePatches` reads. */
+  Files?: IDiffFile[];
+  /** The commit the base ref resolved to, which a file's read takes back. */
+  MergeBase?: string;
+  /** Untracked files are still to come, from a read with `CompletionToken`. */
+  Incomplete?: true;
+  CompletionToken?: string;
 }
 
 interface IBranchDiffEffect extends IInCheckout {
   $Type: "branchDiff";
-  /** The branch's changes against its base, or what isn't committed yet. */
-  Source: "branch-range" | "working-tree";
+  Source: IDiffSource;
   IgnoreWhitespace: boolean;
+  /** Answers with the tracked files, before it looks for untracked ones. */
+  TrackedOnly?: true;
+  CompletionToken?: string;
 }
 
 export const branchDiffEffect = defineEffect<IBranchDiffEffect, IBranchDiff>("branchDiff");
+
+export interface IReadPatch {
+  Path: string;
+  Diff: string;
+  Truncated: boolean;
+  Fingerprint: string | null;
+}
+
+interface IFilePatchesEffect extends IInCheckout {
+  $Type: "filePatches";
+  Source: IDiffSource;
+  IgnoreWhitespace: boolean;
+  BaseRef: string | null;
+  MergeBase: string | null;
+  /** At most what `reviewFileGroupSize` puts in one read. */
+  Files: IDiffFile[];
+}
+
+/** Some files' patches. A file missing from the answer couldn't be read. */
+export const filePatchesEffect = defineEffect<IFilePatchesEffect, IReadPatch[]>("filePatches");
 
 export interface IBranchChanges {
   Insertions: number;
   Deletions: number;
   BaseRef: string | null;
+  /** The comparison they total, which the diff panel opens on. */
+  Compared?: { IgnoreWhitespace: boolean; Diff: IBranchDiff };
 }
 
 interface IBranchChangesEffect extends IInCheckout {

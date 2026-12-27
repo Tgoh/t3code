@@ -59,7 +59,18 @@ import { Code, MessagesSquare, RotateCw, TriangleAlert, Workflow, WrapText } fro
 import { ImageDialog, MEDIA_DIALOG_FIT, MediaDialog } from "./ImageDialog";
 import type { IAssetUrl } from "./Infrastructure/commandEffects";
 import { useLinkedThread } from "./linkedThread";
-import { blockTasks, type IMarkdownTaskRef } from "./markdownTasks";
+import {
+  type IFootnoteBack,
+  type IFootnoteRef,
+  type IFootnotes,
+  type IHeading,
+  type IMarkdownFile,
+  noteBackLabel,
+  noteId,
+  noteRefId,
+} from "./markdownFileTokens";
+import type { IMarkdownTaskRef } from "./markdownTasks";
+import { decodeEntities, plainText } from "./markdownText";
 import {
   type IMediaKind,
   type IMediaTarget,
@@ -76,7 +87,13 @@ import {
   sameTarget,
   webMediaLinkTarget,
 } from "./markdownImage";
-import { assistantHtml, blockTokens, containsHtml, createMarkdownLexer } from "./markdownTokens";
+import {
+  assistantHtml,
+  blockTasks,
+  blockTokens,
+  containsHtml,
+  createMarkdownLexer,
+} from "./markdownTokens";
 import OpenThread from "./OpenThread";
 import { EXTERNAL_LINK, sanitizeHtml, THREAD_LINK, THREAD_LINK_UNAVAILABLE } from "./sanitize";
 import ThreadSession, { codeWrapped, toggleCodeWrap, toggleDiagramSource } from "./ThreadSession";
@@ -119,28 +136,9 @@ const CODE_BLOCK =
 const DIAGRAM_BLOCK =
   "my-[0.65rem] border border-transparent [.chat-markdown>&:first-child]:mt-0 [.chat-markdown>&:last-child]:mb-0";
 
-const decoder = document.createElement("textarea");
 ensureFileIconSprite();
 
-// Marked leaves entities in text for its HTML output, and a text node would show them literally.
-function decodeEntities(text: string): string {
-  if (!text.includes("&")) return text;
-  decoder.innerHTML = text;
-  return decoder.value;
-}
-
 const of = <T,>(props: ITokenProps) => props.token as unknown as T;
-
-const plainText = (tokens: Token[] | undefined): string =>
-  (tokens ?? [])
-    .map((token) =>
-      "tokens" in token && token.tokens
-        ? plainText(token.tokens)
-        : "text" in token
-          ? token.text
-          : "",
-    )
-    .join("");
 
 function Inline(props: { tokens: Token[] | undefined }) {
   return (
@@ -160,7 +158,12 @@ interface IFileLinks {
   inLink: boolean;
   /** Skills and models named in the text become chips. */
   mentions: boolean;
+  /** `#…` links go to a place in the text. */
+  fragments: boolean;
 }
+
+/** Whether a find is under way over this text, so what a match can be in stays in the page. */
+export const MarkdownFinding = createContext<() => boolean>(() => false);
 
 const FileLinkContext = createContext<IFileLinks>({
   cwd: () => undefined,
@@ -169,6 +172,7 @@ const FileLinkContext = createContext<IFileLinks>({
   host: () => ({}),
   inLink: false,
   mentions: false,
+  fragments: false,
 });
 
 export function FileIcon(props: { path: string; class: string }) {
@@ -561,9 +565,16 @@ function PlainLinkToken(props: ITokenProps) {
             <Show
               when={EXTERNAL_LINK.test(link().href) || isEditorLinkHref(link().href)}
               fallback={
-                <a data-tip={link().href} data-tip-hoverable>
-                  {inner()}
-                </a>
+                <Show
+                  when={files.fragments && link().href.startsWith("#")}
+                  fallback={
+                    <a data-tip={link().href} data-tip-hoverable>
+                      {inner()}
+                    </a>
+                  }
+                >
+                  <a href={link().href}>{inner()}</a>
+                </Show>
               }
             >
               <a
@@ -1108,7 +1119,43 @@ function ImageToken(props: ITokenProps) {
   return <MarkdownImage token={of<Tokens.Image>(props)} standalone={false} />;
 }
 
+function FootnoteRefToken(props: ITokenProps) {
+  const ref = () => of<IFootnoteRef>(props);
+  return (
+    <sup>
+      <a
+        data-footnote-ref=""
+        href={`#${noteId(ref().Number)}`}
+        id={noteRefId(ref().Number, ref().Occurrence)}
+      >
+        {ref().Number}
+      </a>
+    </sup>
+  );
+}
+
+function FootnoteBackToken(props: ITokenProps) {
+  const back = () => of<IFootnoteBack>(props);
+  return (
+    <>
+      {" "}
+      <a
+        data-footnote-backref=""
+        aria-label={noteBackLabel(back())}
+        href={`#${noteRefId(back().Number, back().Occurrence)}`}
+      >
+        ↩
+        <Show when={back().Occurrence > 1}>
+          <sup>{back().Occurrence}</sup>
+        </Show>
+      </a>
+    </>
+  );
+}
+
 const INLINE: Record<string, Component<ITokenProps>> = {
+  footnoteRef: FootnoteRefToken,
+  footnoteBack: FootnoteBackToken,
   codespan: CodeSpanToken,
   strong: StrongToken,
   em: EmToken,
@@ -1165,10 +1212,10 @@ function ParagraphToken(props: ITokenProps) {
 }
 
 function HeadingToken(props: ITokenProps) {
-  const heading = () => of<Tokens.Heading>(props);
+  const heading = () => of<IHeading>(props);
   const files = useContext(FileLinkContext);
   return (
-    <Dynamic component={`h${heading().depth}`}>
+    <Dynamic component={`h${heading().depth}`} id={heading().Id}>
       <FileLinkContext value={{ ...files, mentions: false }}>
         <Inline tokens={heading().tokens} />
       </FileLinkContext>
@@ -1249,6 +1296,25 @@ function ListToken(props: ITokenProps) {
         )}
       </For>
     </Dynamic>
+  );
+}
+
+function FootnotesToken(props: ITokenProps) {
+  const path = useContext(BlockPath);
+  return (
+    <section data-footnotes="" aria-label="Footnotes">
+      <ol>
+        <For each={of<IFootnotes>(props).items} keyed={false}>
+          {(note, index) => (
+            <BlockPath value={childPath(path, index)}>
+              <li id={noteId(note().Number)}>
+                <Blocks tokens={note().tokens} />
+              </li>
+            </BlockPath>
+          )}
+        </For>
+      </ol>
+    </section>
   );
 }
 
@@ -1376,6 +1442,11 @@ function CodeToken(props: ITokenProps) {
     if (key === null || session === null) setUnkeyedSource(!sourceShown());
     else void dispatch(toggleDiagramSource, session, key);
   };
+  const finding = useContext(MarkdownFinding);
+  const showSourceForMatch = (source: HTMLElement) =>
+    source.addEventListener("beforematch", () => {
+      if (!sourceShown()) toggleSource();
+    });
   const sourceLabel = () => (sourceShown() ? "Show diagram" : "Show code");
   const diagram = createMemo(() => hasDiagram() && !sourceShown());
   const wanted = createMemo(
@@ -1469,6 +1540,11 @@ function CodeToken(props: ITokenProps) {
             <div class="overflow-x-auto">
               <MermaidDiagram source={code().text} loading={<PlainCode text={code().text} />} />
             </div>
+            <Show when={finding()}>
+              <pre hidden ref={showSourceForMatch}>
+                {code().text}
+              </pre>
+            </Show>
           </Loading>
         </Caught>
       </Show>
@@ -1485,12 +1561,15 @@ const BLOCK: Record<string, Component<ITokenProps>> = {
   list: ListToken,
   table: TableToken,
   code: CodeToken,
+  footnotes: FootnotesToken,
 };
 
 function TopBlock(props: {
   token: Token;
   fromUser: boolean;
   key: string | null;
+  /** A previewed file's block that holds raw HTML; null for its other blocks. */
+  markup?: string | null | undefined;
   onTask?: ((task: number, checked: boolean) => boolean) | undefined;
 }) {
   const toggleTask =
@@ -1498,11 +1577,12 @@ function TopBlock(props: {
       ? null
       : (item: Tokens.ListItem, checked: boolean) =>
           props.onTask?.(blockTasks(props.token).indexOf(item), checked) === true;
-  const html = createMemo(() =>
-    !props.fromUser && containsHtml(props.token)
+  const html = createMemo(() => {
+    if (props.markup !== undefined) return props.markup;
+    return !props.fromUser && containsHtml(props.token)
       ? sanitizeHtml(assistantHtml([props.token]))
-      : null,
-  );
+      : null;
+  });
   const blockKey = untrack(() => props.key);
   return (
     <Show
@@ -1520,35 +1600,10 @@ function TopBlock(props: {
   );
 }
 
-export function Markdown(props: {
-  text: string;
-  fromUser: boolean;
-  message?: ISentMessage | undefined;
-  // The row the text belongs to, which keys state its blocks keep across remounts.
-  id?: string;
-  /** Where links resolve, when not the thread's workspace: a previewed file's. */
-  files?: { Cwd: string | undefined; BaseDir: string | undefined };
-  /** Makes task checkboxes work. Fixed for the mount. False leaves the box as it was. */
-  onTask?: ((task: IMarkdownTaskRef, checked: boolean) => boolean) | undefined;
-  /** The text is untrusted: nothing in it loads or acts, and links are text. Fixed for the mount. */
-  inert?: boolean;
-}) {
-  const editsTasks = untrack(() => props.onTask) !== undefined;
-  const inert = untrack(() => props.inert) === true;
-  // A previewed file is no reply, so its `:::` lines stay.
-  const lex = createMarkdownLexer(props.fromUser, {
-    Questions: props.files === undefined && !inert,
-    Inert: inert,
-  });
-  const lexed = createMemo(() => lex(props.text));
+export function useFileLinkHost() {
   const environment = useProvider(Environment);
-  const dispatch = useDispatch();
   const environmentState = useEntity(environment);
-  const title = useThreadTitle();
-  const workspaceRoot = useWorkspaceRoot();
-  const cwd = () => (props.files === undefined ? workspaceRoot() : props.files.Cwd);
-  const baseDir = () => (props.files === undefined ? workspaceRoot() : props.files.BaseDir);
-  const host = createMemo(
+  return createMemo(
     (): IFileLinkHost => {
       const config = environmentState().Replica.Config;
       return {
@@ -1561,6 +1616,49 @@ export function Markdown(props: {
         a.WindowsDrivePaths === b.WindowsDrivePaths && a.HomeDirectory === b.HomeDirectory,
     },
   );
+}
+
+export function Markdown(props: {
+  text: string;
+  fromUser: boolean;
+  message?: ISentMessage | undefined;
+  // The row the text belongs to, which keys state its blocks keep across remounts.
+  id?: string;
+  /** Set for a previewed file. */
+  files?: {
+    /** Where its links resolve, in place of the thread's workspace. */
+    Cwd: string | undefined;
+    BaseDir: string | undefined;
+    /** Reads `text`. */
+    Read: () => IMarkdownFile;
+    /** Follows a `#…` link clicked under `root`. */
+    OpenFragment: (href: string, root: Element) => void;
+  };
+  /** Makes task checkboxes work. Fixed for the mount. False leaves the box as it was. */
+  onTask?: ((task: IMarkdownTaskRef, checked: boolean) => boolean) | undefined;
+  /** The text is untrusted: nothing in it loads or acts, and links are text. Fixed for the mount. */
+  inert?: boolean;
+}) {
+  const editsTasks = untrack(() => props.onTask) !== undefined;
+  const inert = untrack(() => props.inert) === true;
+  const isFile = untrack(() => props.files) !== undefined;
+  const lex = createMarkdownLexer(props.fromUser, { Questions: !isFile && !inert, Inert: inert });
+  const shown = createMemo((): Pick<IMarkdownFile, "Blocks" | "Whole"> & Partial<IMarkdownFile> => {
+    if (props.files !== undefined) return props.files.Read();
+    const { Blocks: blocks, WholeHtml } = lex(props.text);
+    return {
+      Blocks: blocks,
+      Whole: WholeHtml === null ? null : sanitizeHtml(assistantHtml(WholeHtml)),
+    };
+  });
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const environmentState = useEntity(environment);
+  const title = useThreadTitle();
+  const workspaceRoot = useWorkspaceRoot();
+  const cwd = () => (props.files === undefined ? workspaceRoot() : props.files.Cwd);
+  const baseDir = () => (props.files === undefined ? workspaceRoot() : props.files.BaseDir);
+  const host = useFileLinkHost();
   const pathsKey = createMemo(() => fileLinkPathsKey(props.text, cwd(), baseDir(), host()));
   const suffixes = createMemo(() => parentSuffixes(pathsKey()));
   const files: IFileLinks = {
@@ -1570,7 +1668,16 @@ export function Markdown(props: {
     host,
     // Paths in prose become links only outside one.
     inLink: inert,
-    mentions: untrack(() => props.files) === undefined && !inert,
+    mentions: !isFile && !inert,
+    fragments: isFile,
+  };
+  // The browser mustn't follow the link itself: that would put it in the app's own address.
+  const openFragment = (event: MouseEvent) => {
+    const href = (event.target as Element).closest('a[href^="#"]')?.getAttribute("href");
+    if (href == null || event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    props.files?.OpenFragment(href, event.currentTarget as Element);
   };
   // Raw HTML can't hold a component, so sanitize marks its thread links and a click here opens them.
   const openHtmlThreadLink = (event: MouseEvent) => {
@@ -1582,19 +1689,24 @@ export function Markdown(props: {
     if (target !== null && "Ref" in target && target.Openable)
       dispatch(openThreadLink, environment, target.Ref.threadId);
   };
+  const onClick = (event: MouseEvent) => {
+    openHtmlThreadLink(event);
+    if (isFile) openFragment(event);
+  };
   return (
     <MessageContext value={untrack(() => props.message) ?? null}>
       <FileLinkContext value={files}>
         <Caught fallback={<div class="chat-markdown whitespace-pre-wrap">{props.text}</div>}>
           <Show
-            when={lexed().WholeHtml}
+            when={shown().Whole !== null}
             fallback={
-              <div class="chat-markdown" onClick={openHtmlThreadLink} data-tip-shared>
-                <For each={lexed().Blocks} keyed={false}>
+              <div class="chat-markdown" onClick={onClick} data-tip-shared>
+                <For each={shown().Blocks} keyed={false}>
                   {(token, index) => (
                     <TopBlock
                       token={token()}
                       fromUser={props.fromUser}
+                      markup={isFile ? (shown().Markup?.get(token()) ?? null) : undefined}
                       key={props.id === undefined ? null : `${props.id}:${index}`}
                       onTask={
                         editsTasks
@@ -1608,13 +1720,7 @@ export function Markdown(props: {
               </div>
             }
           >
-            {(tokens) => (
-              <RawHtml
-                class="chat-markdown"
-                onClick={openHtmlThreadLink}
-                markup={sanitizeHtml(assistantHtml(tokens()))}
-              />
-            )}
+            <RawHtml class="chat-markdown" onClick={onClick} markup={shown().Whole ?? ""} />
           </Show>
         </Caught>
       </FileLinkContext>

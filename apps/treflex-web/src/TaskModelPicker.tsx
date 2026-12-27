@@ -3,6 +3,7 @@
 import { modelNameWithoutSubProvider } from "@t3tools/client-runtime/composer-model-mentions";
 import { selectableProviderOptionChoices } from "@t3tools/client-runtime/model-traits";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
+import type { JSX } from "@solidjs/web";
 import type { ProviderDriverKind } from "@t3tools/contracts";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { useEntity, useProvider } from "treflex-solid";
@@ -53,15 +54,38 @@ const TRIGGER =
 
 const keyOf = (instanceId: string, slug: string) => `${instanceId}\n${slug}`;
 
+/** Draws the icon of a target that isn't a provider instance, and answers undefined for one that is. */
+export type IIconOf = (instanceId: string, surface?: string) => JSX.Element | undefined;
+
+function TargetIcon(props: {
+  instanceId: string;
+  driver: string | undefined;
+  iconOf?: IIconOf | undefined;
+  surface?: string;
+}) {
+  const environmentState = useEntity(useProvider(Environment));
+  return (
+    <>
+      {props.iconOf?.(props.instanceId, props.surface) ?? (
+        <ProviderIcon
+          driver={props.driver}
+          badge={environmentState().Replica.InstanceBadges[props.instanceId]}
+          {...(props.surface === undefined ? {} : { surface: props.surface })}
+        />
+      )}
+    </>
+  );
+}
+
 export function TaskModelPicker(props: {
   providers: IProviderOption[];
   selection: IWireModelSelection | null;
   disabled: boolean;
   /** Whether the model's options can be chosen too. */
   offersOptions: boolean;
+  iconOf?: IIconOf;
   onChange: (selection: IWireModelSelection) => void;
 }) {
-  const environmentState = useEntity(useProvider(Environment));
   const [open, setOpen] = createSignal<HTMLElement | null>(null);
   const provider = () => {
     const held = props.selection;
@@ -84,9 +108,10 @@ export function TaskModelPicker(props: {
         disabled={props.disabled}
         onOpen={(trigger) => setOpen(open() === null ? trigger : null)}
       >
-        <ProviderIcon
+        <TargetIcon
+          instanceId={props.selection?.instanceId ?? ""}
           driver={provider()?.Driver}
-          badge={environmentState().Replica.InstanceBadges[props.selection?.instanceId ?? ""]}
+          iconOf={props.iconOf}
         />
         <span class="min-w-0 truncate">{name()}</span>{" "}
       </ComboboxTrigger>
@@ -96,6 +121,7 @@ export function TaskModelPicker(props: {
             trigger={trigger()}
             providers={providersKeeping(props.providers, props.selection)}
             selection={props.selection}
+            iconOf={props.iconOf}
             onPick={(model) => {
               setOpen(null);
               const held = props.selection;
@@ -127,10 +153,10 @@ function ModelMenu(props: {
   trigger: HTMLElement;
   providers: IProviderOption[];
   selection: IWireModelSelection | null;
+  iconOf: IIconOf | undefined;
   onPick: (model: IPickerModel) => void;
   onClose: () => void;
 }) {
-  const environmentState = useEntity(useProvider(Environment));
   const [query, setQuery] = createSignal("");
   const list = (tab: string | null) =>
     pickerList({
@@ -175,9 +201,10 @@ function ModelMenu(props: {
                   onClick={() => props.onPick(model())}
                 >
                   <span class="flex min-w-0 items-center gap-2">
-                    <ProviderIcon
+                    <TargetIcon
+                      instanceId={model().InstanceId}
                       driver={model().Driver}
-                      badge={environmentState().Replica.InstanceBadges[model().InstanceId]}
+                      iconOf={props.iconOf}
                       surface="var(--popover)"
                     />
                     <span class="min-w-0 flex-1 truncate">

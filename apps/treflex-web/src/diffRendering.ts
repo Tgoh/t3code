@@ -1,6 +1,8 @@
 import type { FileDiffMetadata } from "@pierre/diffs/types";
 import { parsePatchFiles } from "@pierre/diffs/utils/parsePatchFiles";
 
+import type { IDiffFile } from "./Infrastructure/sourceControlEffects";
+
 // Follows apps/web/src/lib/diffRendering.ts.
 
 const FNV_OFFSET_BASIS_32 = 0x811c9dc5;
@@ -46,6 +48,21 @@ export function diffLineStat(files: readonly FileDiffMetadata[]): {
   return { additions, deletions };
 }
 
+/** `1234` as `1.2k`. Follows formatCompactDiffCount in apps/web/src/components/chat/DiffStatLabel.tsx. */
+export function compactCount(value: number): string {
+  for (const [unit, suffix] of [
+    [1e9, "b"],
+    [1e6, "m"],
+    [1e3, "k"],
+  ] as const) {
+    // What rounds up to 1000 of the unit below reads as 1 of this one.
+    if (value < (unit === 1e3 ? unit : unit * 0.9995)) continue;
+    const scaled = value / unit;
+    return `${scaled < 10 ? Math.round(scaled * 10) / 10 : Math.round(scaled)}${suffix}`;
+  }
+  return String(value);
+}
+
 export function renderablePatch(
   patch: string | null | undefined,
   cacheScope: string,
@@ -61,6 +78,73 @@ export function renderablePatch(
     return { Kind: "raw", Text: patch, Reason: "Failed to parse patch. Showing raw patch." };
   }
 }
+
+/**
+ * Pierre counts a partial patch's rows from the lines it leaves out, which puts Git scopes' hunks
+ * at rows that don't exist.
+ */
+function compactPartialHunkOffsets(file: FileDiffMetadata): FileDiffMetadata {
+  if (!file.isPartial) return file;
+  let splitLineStart = 0;
+  let unifiedLineStart = 0;
+  const hunks = file.hunks.map((hunk) => {
+    const compacted = { ...hunk, splitLineStart, unifiedLineStart };
+    splitLineStart += hunk.splitLineCount;
+    unifiedLineStart += hunk.unifiedLineCount;
+    return compacted;
+  });
+  return {
+    ...file,
+    hunks,
+    splitLineCount: splitLineStart,
+    unifiedLineCount: unifiedLineStart,
+    ...(file.cacheKey ? { cacheKey: `${file.cacheKey}:compact-partial` } : {}),
+  };
+}
+
+/** A Git scope's whole patch, for a server that sends no file list. */
+export function gitPatch(patch: string | null, cacheScope: string): IRenderablePatch | null {
+  const held = renderablePatch(patch, cacheScope);
+  return held?.Kind === "files"
+    ? { Kind: "files", Files: held.Files.map(compactPartialHunkOffsets) }
+    : held;
+}
+
+/** The blocks one file's own patch gives it, or none when the patch doesn't hold it. */
+export function filePatchDiffs(
+  file: Pick<IDiffFile, "Path" | "PreviousPath">,
+  diff: string,
+  cacheScope: string,
+): FileDiffMetadata[] {
+  const patch = gitPatch(diff, cacheScope);
+  if (patch?.Kind !== "files") return [];
+  const [only] = patch.Files;
+  if (patch.Files.length > 1 || only === undefined)
+    return patch.Files.filter((block) => fileDiffPath(block) === file.Path);
+  const { prevName: _prevName, ...block } = only;
+  return [
+    {
+      ...block,
+      name: file.Path,
+      ...(file.PreviousPath === null ? {} : { prevName: file.PreviousPath }),
+    },
+  ];
+}
+
+/** Stands in for a file whose patch hasn't been read, as a header without lines. */
+export const unreadFileDiff = (file: IDiffFile): FileDiffMetadata => ({
+  name: file.Path,
+  ...(file.PreviousPath === null ? {} : { prevName: file.PreviousPath }),
+  type: file.ChangeType ?? (file.PreviousPath === null ? "change" : "rename-changed"),
+  hunks: [],
+  additionLines: [],
+  deletionLines: [],
+  additionCharacterCount: 0,
+  deletionCharacterCount: 0,
+  splitLineCount: 0,
+  unifiedLineCount: 0,
+  isPartial: true,
+});
 
 export interface IDiffSection {
   Key: string;
@@ -99,7 +183,7 @@ export function renderablePatchSections(
   return files.length === 0 ? null : { Kind: "files", Files: files };
 }
 
-export function fileDiffPath(fileDiff: FileDiffMetadata): string {
+export function fileDiffPath(fileDiff: { name: string; prevName?: string | undefined }): string {
   return fileDiff.name ?? fileDiff.prevName ?? "";
 }
 
@@ -169,15 +253,23 @@ export interface IFileDiffEntry {
 
 const entryCache = new WeakMap<FileDiffMetadata, IFileDiffEntry>();
 
+// A listed file's change type can differ from its patch's, so a Git scope's keys leave it out.
+const gitIdentityKey = (fileDiff: FileDiffMetadata) =>
+  JSON.stringify([fileDiff.prevName ?? fileDiff.name, fileDiff.name]);
+
 /** Gives repeated blocks independent viewer state without tying identity to patch content. */
-export function fileDiffEntries(files: readonly FileDiffMetadata[]): IFileDiffEntry[] {
+export function fileDiffEntries(
+  files: readonly FileDiffMetadata[],
+  source: "turn" | "git",
+): IFileDiffEntry[] {
+  const identityKey = source === "git" ? gitIdentityKey : fileDiffIdentityKey;
   const occurrences = new Map<string, number>();
   return files.map((fileDiff) => {
     let entry = entryCache.get(fileDiff);
     if (entry === undefined) {
       entry = {
         FileDiff: fileDiff,
-        Key: fileDiffIdentityKey(fileDiff),
+        Key: identityKey(fileDiff),
         Version: fileDiffContentVersion(fileDiff),
       };
       entryCache.set(fileDiff, entry);

@@ -22,6 +22,14 @@ export { isPreviewError, type PreviewFailure } from "../../web/src/components/fi
 export type { PreviewFailureCode } from "../../web/src/components/files/previewFailureMessages";
 export { previewHtml } from "../../web/src/components/files/previewHtml";
 export { readBoundedDocument } from "../../web/src/components/files/readBoundedDocument";
+export { formatThreadFindCount } from "../../web/src/components/chat/threadFind";
+export {
+  EMPTY_FIND_SEARCH,
+  findCountAt,
+  type FindMatch,
+  stepFindMatch,
+  withActiveFindMatch,
+} from "../../web/src/components/files/RenderedMarkdownFind.logic";
 
 export { externalUrl } from "../../web/src/components/files/office/links";
 export {
