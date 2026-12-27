@@ -5,6 +5,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
+import pdfjs from "pdfjs-dist/package.json" with { type: "json" };
 import "vite-plus/test/config";
 import { playwright } from "vite-plus/test/browser-playwright";
 import { defineConfig, type Plugin } from "vite-plus";
@@ -98,7 +99,18 @@ export default defineConfig(({ mode }) => ({
   ],
   // Pre-bundling would give the app a second copy of treflex's contexts.
   optimizeDeps: { exclude: ["treflex", "treflex-solid"] },
-  build: { target: "esnext" },
+  build: {
+    target: "esnext",
+    rolldownOptions: {
+      output: {
+        // pdf.js finds its decoders by name, relative to `wasmUrl`.
+        assetFileNames: (asset) =>
+          asset.originalFileNames.some((path) => /[/\\]pdfjs-dist[/\\]wasm[/\\]/.test(path))
+            ? `assets/pdfjs-${pdfjs.version}/[name][extname]`
+            : "assets/[name]-[hash][extname]",
+      },
+    },
+  },
   // Pierre's diff worker splits its highlighter into chunks, which a classic worker can't load.
   worker: { format: "es" },
   // Without "browser", Node resolves solid-js and @solidjs/web to their server builds.

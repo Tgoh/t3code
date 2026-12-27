@@ -94,7 +94,7 @@ import {
   pullRequestToLink,
 } from "./draftWorkspace";
 import { type IFilePanel, type IFileSource, loadFile } from "./FilePanel";
-import { isWorkspaceMediaPath, panelFilePath, previewPath } from "./filePreview";
+import { panelFilePath, previewPath, previewsFromUrl } from "./filePreview";
 import { keepTreePlace, retryFailedFolders, settleTree } from "./FileTree";
 import { type IToolDetail, loadToolDetail } from "./ToolDetail";
 import type { IGitWork } from "./GitWork";
@@ -2817,7 +2817,7 @@ export const followWorkspace = action(function* followWorkspace(
     if (surface.Kind !== "file" || surface.Panel.Source.Kind !== "workspace") continue;
     surface.Panel.Revision += 1;
     // Stock rereads media through its revisioned URL, never as text.
-    if (!isWorkspaceMediaPath(surface.Panel.Source.Path)) surface.Panel.Stale = true;
+    if (!previewsFromUrl(surface.Panel.Source.Path)) surface.Panel.Stale = true;
   }
   if (draft.Panels.Right.Tree !== null) draft.Panels.Right.Tree.Stale = true;
   yield* readShown(draft);

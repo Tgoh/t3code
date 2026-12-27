@@ -21,7 +21,7 @@ import {
 } from "treflex";
 
 import { isFolder, loadFile } from "./FilePanel";
-import { isWorkspaceMediaPath } from "./filePreview";
+import { previewsFromUrl } from "./filePreview";
 import { refreshTree } from "./FileTree";
 import type { IEnvironment } from "./Environment";
 import {
@@ -121,7 +121,7 @@ export const refreshFiles = action(function* refreshFiles(draft: IThreadSession)
   const file = fileOf(Right);
   if (file === null || isFolder(file) || file.Source.Kind !== "workspace") return;
   file.Revision += 1;
-  if (!isWorkspaceMediaPath(file.Source.Path)) yield* handOff(loadFile(file));
+  if (!previewsFromUrl(file.Source.Path)) yield* handOff(loadFile(file));
 });
 
 /** Opens a path in one editor, or with "file-manager" in its default app, whatever is preferred. */
