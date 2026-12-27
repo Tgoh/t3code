@@ -89,6 +89,8 @@ export type IQueueOperation =
   | { Kind: "cancel"; RunId: string }
   | { Kind: "start"; RunId: string }
   | { Kind: "steer"; RunId: string; TargetRunId: string }
+  /** `BeforeRunId` is the message it moves in front of, or null for the end. */
+  | { Kind: "reorder"; RunId: string; BeforeRunId: string | null }
   | { Kind: "edit"; RunId: string; Text: string };
 
 export interface IQueueCommand {

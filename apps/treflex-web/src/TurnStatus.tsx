@@ -1,3 +1,5 @@
+import { queuedRunMoves } from "@t3tools/client-runtime/state/thread-workflows";
+import { RunId } from "@t3tools/contracts";
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
 import { useInFlight, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 import type { JSX } from "@solidjs/web";
@@ -25,7 +27,7 @@ import {
 import { isAlternate, MOD_LABEL } from "./Composer";
 import { EDIT_QUEUED_EVENT, focusComposerAtEnd, type IEditQueued } from "./composerFocus";
 import Environment from "./Environment";
-import { ChevronUp, CornerUpRight, PenLine, Square, SquareCheck, X } from "./icons";
+import { ChevronDown, ChevronUp, CornerUpRight, PenLine, Square, SquareCheck, X } from "./icons";
 import { withShortcut } from "./keybindings";
 import { useNavigation } from "./navigation";
 import OpenThread, {
@@ -291,10 +293,20 @@ function Checklist(props: { checklist: IChecklist }) {
   );
 }
 
-/** Whether the queue's shortcuts act on this message: Send now on the first, Edit on the last. */
 interface IQueuePlace {
+  /** Whether the queue's shortcuts act on this message: Send now on the first, Edit on the last. */
   First: boolean;
   Last: boolean;
+  Moves: ReturnType<typeof queuedRunMoves>;
+}
+
+function queuePlace(ids: ReadonlyArray<string>, index: number): IQueuePlace {
+  const queued = ids.map((id) => ({ run: { id: RunId.make(id) } }));
+  return {
+    First: index === 0,
+    Last: index === ids.length - 1,
+    Moves: queuedRunMoves(queued, index),
+  };
 }
 
 // Follows QueuedMessage's actions in apps/web/src/components/chat/QueuedRunsControl.tsx.
@@ -376,6 +388,30 @@ function QueuedRow(props: { runId: string; place: IQueuePlace; onEdited: () => v
       </Show>
       <Show when={editing() === null}>
         <div class="flex flex-none gap-0.5">
+          <For each={props.place.Moves} keyed={(move) => move.id}>
+            {(move) => (
+              <Button
+                variant="ghost-muted"
+                size="icon-xs"
+                aria-label={move().title}
+                data-tip={move().title}
+                disabled={queueing() || move().beforeRunId === undefined}
+                onClick={() => {
+                  const before = move().beforeRunId;
+                  if (before === undefined) return;
+                  void dispatch(queueAction, session, {
+                    Kind: "reorder",
+                    RunId: props.runId,
+                    BeforeRunId: before,
+                  });
+                }}
+              >
+                <Show when={move().id === "moveUp"} fallback={<ChevronDown />}>
+                  <ChevronUp />
+                </Show>
+              </Button>
+            )}
+          </For>
           <Button
             variant="ghost-muted"
             size="icon-xs"
@@ -467,7 +503,7 @@ function QueuedPopover(props: {
         {(runId, index) => (
           <QueuedRow
             runId={runId}
-            place={{ First: index() === 0, Last: index() === threadQueuedRunIds().length - 1 }}
+            place={queuePlace(threadQueuedRunIds(), index())}
             onEdited={() => {
               if (!props.forEdit) return;
               props.onClose();

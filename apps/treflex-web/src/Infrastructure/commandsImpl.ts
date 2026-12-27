@@ -20,6 +20,7 @@ import {
   promoteQueuedRun,
   reorderActiveThread,
   reorderPinnedThread,
+  reorderQueuedRun,
   respondToThreadApproval,
   respondToThreadUserInput,
   resumeThreadQueue,
@@ -455,6 +456,14 @@ export const queueCommandImpl = implementation(queueCommandEffect, async (input)
       ));
     case "cancel":
       return void (await run(cancelQueuedRun({ ...common, runId: RunId.make(operation.RunId) })));
+    case "reorder":
+      return void (await run(
+        reorderQueuedRun({
+          ...common,
+          runId: RunId.make(operation.RunId),
+          beforeRunId: operation.BeforeRunId === null ? null : RunId.make(operation.BeforeRunId),
+        }),
+      ));
     case "edit":
       return void (await run(
         editQueuedRun({ ...common, runId: RunId.make(operation.RunId), text: operation.Text }),
