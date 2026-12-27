@@ -90,6 +90,7 @@ import { SETTLED_PAGE } from "./olderSettled";
 import { fillSettled, followDevice, setPreferences, sidebarStops } from "./Preferences";
 import type { IShelves } from "./sidebarLayout";
 import { type IArchivePage, loadArchived } from "./ArchivePage";
+import type { ILicensesPage } from "./LicensesPage";
 import type { ISourceControlPage } from "./SourceControlPage";
 import {
   getDefaultDrafts,
@@ -245,6 +246,7 @@ export interface IEnvironment extends Entity<IEnvironment> {
     UsagePage: IUsagePage | null;
     ArchivePage: IArchivePage | null;
     SourceControlPage: ISourceControlPage | null;
+    LicensesPage: ILicensesPage | null;
     Drafts: IDrafts;
     /** Messages set aside on this device, newest first. */
     Stash: IStashEntry[];
@@ -294,6 +296,7 @@ export function* newEnvironment(
     UsagePage: null,
     ArchivePage: null,
     SourceControlPage: null,
+    LicensesPage: null,
     Drafts: getDefaultDrafts(),
     Stash: [],
     ThreadUndo: getDefaultThreadUndo(),

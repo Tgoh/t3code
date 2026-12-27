@@ -10,6 +10,7 @@ import { playwright } from "vite-plus/test/browser-playwright";
 import { defineConfig, type Plugin } from "vite-plus";
 import solidPlugin from "@solidjs/vite-plugin";
 
+import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
 import { serviceWorker as worker, type WorkerBuild } from "./src/sw";
 
 const backend = `http://localhost:${process.env.T3CODE_PORT ?? 13773}/`;
@@ -82,7 +83,19 @@ function serviceWorker(): Plugin {
 }
 
 export default defineConfig(({ mode }) => ({
-  plugins: [solidPlugin(), tailwindcss(), serviceWorker()],
+  plugins: [
+    solidPlugin(),
+    tailwindcss(),
+    thirdPartyLicensesPlugin({
+      bundleName: "web",
+      configFile: new URL("../../third-party-licenses.config.json", import.meta.url),
+      packageManifests: [
+        { bundle: "web", path: new URL("./package.json", import.meta.url) },
+        { bundle: "server", path: new URL("../server/package.json", import.meta.url) },
+      ],
+    }),
+    serviceWorker(),
+  ],
   // Pre-bundling would give the app a second copy of treflex's contexts.
   optimizeDeps: { exclude: ["treflex", "treflex-solid"] },
   build: { target: "esnext" },
