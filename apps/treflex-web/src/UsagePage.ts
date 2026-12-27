@@ -8,6 +8,7 @@ import {
 import { makeWindow } from "@t3tools/shared/usageFormat";
 import {
   action,
+  attempt,
   type Entity,
   getData,
   inFlight,
@@ -19,7 +20,7 @@ import {
 import { createProvider } from "treflex-solid";
 
 import { clockNowEffect } from "./Infrastructure/preferences";
-import { serverError } from "./Infrastructure/serverError";
+import { ServerError } from "./Infrastructure/serverError";
 import {
   type IWireServerSettings,
   type IWireUsageInput,
@@ -118,12 +119,8 @@ function* readWindow(draft: IUsagePage, window: IUsageWindow, forced = false): O
     JSON.stringify(draft.Window) === asked &&
     (scan === null || draft.Scan === scan);
   draft.Failed = false;
-  try {
-    yield* readCurrent(draft, window, forced, current);
-  } catch (error) {
-    serverError(error);
-    if (current()) draft.Failed = true;
-  }
+  const [failure] = yield* attempt(readCurrent(draft, window, forced, current), ServerError);
+  if (failure && current()) draft.Failed = true;
 }
 
 function* readCurrent(
@@ -187,19 +184,17 @@ function* readCurrent(
     });
   }
   if (held() === null && !forced) {
-    let provisional: IWireUsageSummary | null = null;
-    try {
-      provisional = yield* open(
+    const [failure, provisional] = yield* attempt(
+      open(
         usageSummaryEffect({
           EnvironmentId: draft.EnvironmentId,
           Input: { ...window.Input, provisional: true },
         }),
-      );
-    } catch (error) {
-      serverError(error);
-    }
+      ),
+      ServerError,
+    );
     if (!current()) return;
-    if (provisional !== null) {
+    if (!failure) {
       show(provisional);
       yield* hold(provisional);
       if (settledSummary(provisional)) return;
@@ -210,14 +205,11 @@ function* readCurrent(
   const taken = take(summary);
   yield* hold(taken);
   if (settledSummary(taken)) return;
-  let refreshed: IWireUsageSummary;
-  try {
-    refreshed = yield* read({ awaitRefresh: true }, held()?.revision);
-  } catch (error) {
-    serverError(error);
-    return;
-  }
-  if (!current()) return;
+  const [failure, refreshed] = yield* attempt(
+    read({ awaitRefresh: true }, held()?.revision),
+    ServerError,
+  );
+  if (failure || !current()) return;
   yield* hold(take(refreshed));
 }
 

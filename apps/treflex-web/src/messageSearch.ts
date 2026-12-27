@@ -1,14 +1,14 @@
 import { visibleThreadSearch } from "@t3tools/client-runtime/state/thread-search";
 import { THREAD_SEARCH_QUERY_MAX_LENGTH } from "@t3tools/contracts";
 import { messageSearchTokens } from "@t3tools/shared/paletteSearch";
-import { type ActionGenerator, type Entity, action } from "treflex";
+import { type ActionGenerator, attempt, type Entity, action } from "treflex";
 import { useProvider, useEntity, createProvider, useDispatch } from "treflex-solid";
 import { type Accessor, createMemo } from "solid-js";
 
 import Environment from "./Environment";
 import { searchThreadsEffect } from "./Infrastructure/commandEffects";
 import { delay } from "./Infrastructure/delay";
-import { serverError } from "./Infrastructure/serverError";
+import { ServerError } from "./Infrastructure/serverError";
 import type { IThreadSearchMatch } from "./threadSearch";
 
 const DEBOUNCE_MS = 120;
@@ -39,18 +39,16 @@ export const searchMessages = action(
   ): ActionGenerator {
     if (query === draft.Query && sameScope(scope, draft.Scope)) return;
     yield* delay(DEBOUNCE_MS);
-    try {
-      draft.Matches = (yield* searchThreadsEffect({
+    const [failure, found] = yield* attempt(
+      searchThreadsEffect({
         EnvironmentId: environmentId,
         Query: query,
         ...(scope.length === 0 ? {} : { ProjectIds: [...scope] }),
-      })).Matches;
-      draft.Failed = false;
-    } catch (error) {
-      serverError(error);
-      draft.Matches = [];
-      draft.Failed = true;
-    }
+      }),
+      ServerError,
+    );
+    draft.Matches = failure ? [] : found.Matches;
+    draft.Failed = failure !== null;
     draft.Query = query;
     draft.Scope = [...scope];
   },

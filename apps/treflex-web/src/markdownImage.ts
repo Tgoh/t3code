@@ -5,12 +5,12 @@ import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { mediaKindFromPath, mediaMimeTypeFromExtension } from "@t3tools/shared/mediaPreview";
 import { fileBasename } from "@t3tools/shared/path";
 import type { JSX } from "@solidjs/web";
-import { action, type ActionGenerator, type Entity } from "treflex";
+import { action, type ActionGenerator, attempt, type Entity } from "treflex";
 
 import type { IFileLink } from "./fileLinks";
 import { assetUrlEffect, type IAssetUrl } from "./Infrastructure/commandEffects";
 import { clockNowEffect } from "./Infrastructure/preferences";
-import { serverError } from "./Infrastructure/serverError";
+import { ServerError } from "./Infrastructure/serverError";
 
 export interface IMediaUrl<S = any> extends Entity<S> {
   Url: string | null;
@@ -40,17 +40,19 @@ export const loadMediaUrl = action(function* loadMediaUrl(
   resource: AssetResource,
 ): ActionGenerator {
   draft.Failed = false;
-  try {
-    const asset = yield* assetUrlEffect({ EnvironmentId: environmentId, Resource: resource });
-    draft.Url = asset.Url;
-    draft.ExpiresAt = asset.ExpiresAt;
-    draft.Size = asset.Size ?? null;
-    draft.FileRevision = asset.FileRevision ?? null;
-    draft.McpAppDocumentProof = asset.McpAppDocumentProof ?? null;
-  } catch (error) {
-    serverError(error);
+  const [failure, asset] = yield* attempt(
+    assetUrlEffect({ EnvironmentId: environmentId, Resource: resource }),
+    ServerError,
+  );
+  if (failure) {
     draft.Failed = true;
+    return;
   }
+  draft.Url = asset.Url;
+  draft.ExpiresAt = asset.ExpiresAt;
+  draft.Size = asset.Size ?? null;
+  draft.FileRevision = asset.FileRevision ?? null;
+  draft.McpAppDocumentProof = asset.McpAppDocumentProof ?? null;
 });
 
 /** Signs again from scratch, so a view keyed on the URL sees the new one. */

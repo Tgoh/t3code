@@ -1,7 +1,15 @@
-import { getData, type OpenGenerator, type SelectorGenerator, open, select, action } from "treflex";
+import {
+  action,
+  attempt,
+  getData,
+  open,
+  type OpenGenerator,
+  select,
+  type SelectorGenerator,
+} from "treflex";
 
 import { threadTitlesEffect } from "./Infrastructure/commandEffects";
-import { serverError } from "./Infrastructure/serverError";
+import { ServerError } from "./Infrastructure/serverError";
 import { type ILineageInput, threadLineage } from "./lineage";
 import type { IOpenThread } from "./OpenThread";
 
@@ -34,13 +42,11 @@ export const lookUpLineageTitles = action(
     if (key === draft.LineageTitles.Key && !failed) return;
     let titles: Record<string, string> | null = null;
     if (threadIds.length > 0) {
-      try {
-        titles = (yield* open(
-          threadTitlesEffect({ EnvironmentId: draft.EnvironmentId, ThreadIds: threadIds }),
-        )).Titles;
-      } catch (error) {
-        serverError(error);
-      }
+      const [failure, found] = yield* attempt(
+        open(threadTitlesEffect({ EnvironmentId: draft.EnvironmentId, ThreadIds: threadIds })),
+        ServerError,
+      );
+      if (!failure) titles = found.Titles;
     }
     draft.LineageTitles = { Key: key, Titles: titles };
   },

@@ -22,11 +22,11 @@ import {
   normalizeSearchQuery,
   scoreQueryMatch,
 } from "@t3tools/shared/searchRanking";
-import { type ActionGenerator, type Entity, action } from "treflex";
+import { type ActionGenerator, attempt, type Entity, action } from "treflex";
 
 import { searchEntriesEffect } from "./Infrastructure/commandEffects";
 import { delay } from "./Infrastructure/delay";
-import { serverError } from "./Infrastructure/serverError";
+import { ServerError } from "./Infrastructure/serverError";
 
 export type IMenuTrigger = ComposerTrigger & { kind: "path" | "slash-command" | "skill" };
 
@@ -67,16 +67,16 @@ export const searchFiles = action(
     yield* delay(FILE_SEARCH_DEBOUNCE_MS);
     let entries: IProjectEntry[] = [];
     if (root !== null) {
-      try {
-        entries = (yield* searchEntriesEffect({
+      const [failure, found] = yield* attempt(
+        searchEntriesEffect({
           EnvironmentId: environmentId,
           Cwd: root,
           Query: query,
           Limit: FILE_SEARCH_LIMIT,
-        })).Entries;
-      } catch (error) {
-        serverError(error);
-      }
+        }),
+        ServerError,
+      );
+      if (!failure) entries = found.Entries;
     }
     draft.Query = query;
     draft.Root = root;

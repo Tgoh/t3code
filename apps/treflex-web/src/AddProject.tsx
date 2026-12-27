@@ -9,7 +9,7 @@ import {
   hasTrailingPathSeparator,
   isExplicitRelativeProjectPath,
 } from "@t3tools/client-runtime/state/projects";
-import { type ActionGenerator, type Entity, action } from "treflex";
+import { type ActionGenerator, attempt, type Entity, action } from "treflex";
 import {
   useInFlight,
   useProvider,
@@ -68,7 +68,7 @@ import Environment, {
   currentProjectRoot,
   newProject,
 } from "./Environment";
-import { serverError } from "./Infrastructure/serverError";
+import { ServerError } from "./Infrastructure/serverError";
 import { arrowStep, stepHighlight } from "./listNavigation";
 import { CornerLeftUp, Folder, FolderGit2, FolderPlus, Link } from "./icons";
 import { toastManager } from "./ui/toastStore";
@@ -112,15 +112,12 @@ const browse = action(
     draft.Path = path;
     draft.Listing = null;
     draft.Error = null;
-    try {
-      draft.Listing = yield* browseFoldersEffect({
-        EnvironmentId: environmentId,
-        PartialPath: path,
-        Cwd: cwd,
-      });
-    } catch (error) {
-      draft.Error = serverError(error).message;
-    }
+    const [failure, listing] = yield* attempt(
+      browseFoldersEffect({ EnvironmentId: environmentId, PartialPath: path, Cwd: cwd }),
+      ServerError,
+    );
+    if (failure) draft.Error = failure.message;
+    else draft.Listing = listing;
   },
   { whileRunning: "restart" },
 );
