@@ -216,6 +216,28 @@ describe("settings rows", () => {
     expect(unsupportedNote(cleanup(), waiting)).toBeNull();
   });
 
+  it("show the custom writing instructions only for that style, and reset both together", () => {
+    const style = row("sourceControlWritingStyle");
+    expect(style.Below?.Read(held())).toBeNull();
+    expect(style.Reset?.(held())).toBeNull();
+    const custom = held(
+      serverSettings({
+        sourceControlWritingStyle: {
+          ...(serverSettings().sourceControlWritingStyle as object),
+          mode: "custom",
+          customInstructions: "Keep it short.",
+        },
+      }),
+    );
+    expect(style.Below?.Read(custom)).toBe("Keep it short.");
+    expect(style.Below?.Write(" Shorter. ").Patch).toEqual({
+      sourceControlWritingStyle: { customInstructions: "Shorter." },
+    });
+    expect(style.Reset?.(custom)?.Patch).toEqual({
+      sourceControlWritingStyle: { mode: "repo_conventions", customInstructions: "" },
+    });
+  });
+
   it("read a cleanup rule's age or off, and patch only that rule", () => {
     const inactive = row("worktreeAfterDays");
     expect(inactive.Read(held())).toBe(RETENTION_OFF);

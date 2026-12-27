@@ -1009,6 +1009,20 @@ const followOnce = <A, E>(
     ),
   );
 
+/** `onceRegistered` for a read whose refusal should show at once: it retries only the connection. */
+export const onceConnected = <A, E>(
+  environmentId: string,
+  effect: Effect.Effect<A, E, EnvironmentSupervisor.EnvironmentSupervisor>,
+  signal?: AbortSignal,
+) =>
+  followOnce(
+    environmentId,
+    effect.pipe(
+      Effect.retry({ times: 30, schedule: Schedule.spaced("1 second"), while: isRpcUnavailable }),
+    ),
+    signal,
+  );
+
 /** A read that can run at startup: it waits for the environment to register and connect. */
 export const onceRegistered = <A, E>(
   environmentId: string,

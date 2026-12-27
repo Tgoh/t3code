@@ -61,16 +61,30 @@ export const NavigationContext = createContext<INavigation>({
 
 export const useNavigation = () => useContext(NavigationContext);
 
+let awaitedSetting: string | null = null;
+
+/** Whether a search went to this setting before its page had loaded it; answers true once. */
+export function takeAwaitedSetting(id: string): boolean {
+  if (awaitedSetting !== id) return false;
+  awaitedSetting = null;
+  return true;
+}
+
 /** Brings a row of the open settings page into view, opening the fold it's in. */
 export function scrollToSetting(id: string): void {
+  awaitedSetting = null;
   const row = document.querySelector(`[data-setting-id="${id}"]`);
   if (row !== null) {
     row.scrollIntoView({ block: "center" });
     return;
   }
   const fold = document.querySelector<HTMLElement>(`[data-setting-fold~="${id}"]`);
-  fold?.click();
-  fold?.scrollIntoView({ block: "center" });
+  if (fold === null) {
+    awaitedSetting = id;
+    return;
+  }
+  fold.click();
+  fold.scrollIntoView({ block: "center" });
 }
 
 export const COMPOSER_SELECTOR = "main .composer-lane [data-composer-editor]";
