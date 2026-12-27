@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { discardDraft, draftCards, draftPreview } from "./Drafts";
 import { archiveThread, newThread, projectCommand, selectThread } from "./Environment";
 import type { IStoredAttachment, IStoredDraft } from "./Infrastructure/draftMemory";
+import { addPendingKeys, pendingKeys } from "./Infrastructure/pendingKeys";
 import type { IWireShellItem } from "./Infrastructure/wire";
 import { toggleProjectScope } from "./Preferences";
 import { connect, type IStoredDrafts } from "./testing/server";
@@ -261,11 +262,14 @@ describe("discarding a draft", () => {
     expect(app.stored.Drafts.get("d1")).toMatchObject({ Text: "Idea", NewThreadProjectId: "a" });
   });
 
-  it("forgets it once the undo lapses", async () => {
+  it("forgets it and its pasted keys once the undo lapses", async () => {
     const app = await open({ d1: kept("a", "Idea") });
+    addPendingKeys("d1", [{ name: "KEY", value: "made-up", text: "KEY=made-up" }]);
     await app.discard("d1");
+    expect(pendingKeys("d1")).toHaveLength(1);
     await fireTimer(app.server.runtime, app.envId, Expire);
     expect(app.local().ThreadSessions.d1).toBeUndefined();
+    expect(pendingKeys("d1")).toEqual([]);
     await app.undo();
     expect(app.ids()).toEqual([]);
   });
