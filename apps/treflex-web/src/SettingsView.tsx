@@ -481,30 +481,34 @@ function Sections(props: { sections: ISettingsSection[]; lastRow?: JSX.Element }
       {(current) => (
         <For each={props.sections}>
           {(section) => {
+            const rows = () => shownRows(section.Rows, current());
             const advanced = () => shownRows(section.Advanced, current());
+            const unsupported = () => unsupportedNote(section, current());
             return (
-              <SettingsSection title={section.Title}>
-                <Show
-                  when={unsupportedNote(section, current())}
-                  fallback={
-                    <>
-                      <For each={shownRows(section.Rows, current())}>
-                        {(row) => <SettingRowView row={row} held={current()} />}
-                      </For>
-                      <Show when={section === props.sections.at(-1)}>{props.lastRow}</Show>
-                      <Show when={advanced().length > 0}>
-                        <AdvancedSettings settingIds={advanced().map((row) => row.Id)}>
-                          <For each={advanced()}>
-                            {(row) => <SettingRowView row={row} held={current()} />}
-                          </For>
-                        </AdvancedSettings>
-                      </Show>
-                    </>
-                  }
-                >
-                  {(text) => <p class={`${note} py-3.5`}>{text()}</p>}
-                </Show>
-              </SettingsSection>
+              <Show when={rows().length > 0 || advanced().length > 0 || unsupported() !== null}>
+                <SettingsSection title={section.Title}>
+                  <Show
+                    when={unsupported()}
+                    fallback={
+                      <>
+                        <For each={rows()}>
+                          {(row) => <SettingRowView row={row} held={current()} />}
+                        </For>
+                        <Show when={section === props.sections.at(-1)}>{props.lastRow}</Show>
+                        <Show when={advanced().length > 0}>
+                          <AdvancedSettings settingIds={advanced().map((row) => row.Id)}>
+                            <For each={advanced()}>
+                              {(row) => <SettingRowView row={row} held={current()} />}
+                            </For>
+                          </AdvancedSettings>
+                        </Show>
+                      </>
+                    }
+                  >
+                    {(text) => <p class={`${note} py-3.5`}>{text()}</p>}
+                  </Show>
+                </SettingsSection>
+              </Show>
             );
           }}
         </For>
