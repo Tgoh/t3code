@@ -174,3 +174,17 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** a nested rule can't add to a highlight pseudo-element, so the dark colours compile to a selector that matches nothing. Every match but the current one is pale yellow on the dark page, in a file and in a thread. The comment above the read-aloud rule in the same file describes the limit.
 - **Status:** reproduced in stock web on 2026-12-28 with a file's find: with the `dark` class set, a match computes to `oklch(0.915 0.11 85)`, the light value. Thread find shares the rule and wasn't tried.
 - **Treflex:** doesn't share it. Its dark rule is spelled out.
+
+## Providers: saving an ACP agent's provider reports an error after it worked
+
+- **Where:** `loadProviders` after a save or a disable in `apps/web/src/components/settings/AcpSessionManagementSection.tsx`, and `listAcpRegistryProviders` in `apps/server/src/ws.ts`.
+- **What goes wrong:** the server starts checking the agent again after the change, and until that ends it answers as if the agent could do nothing. Stock lists the providers straight away, so the person sees "Could not list ACP providers" and the row keeps its old state. The whole section also disappears until the check ends.
+- **Status:** the toast was reproduced in stock web on 2026-12-28 with the repo's mock ACP agent. The section disappearing was found by reading the code.
+- **Treflex:** doesn't share it. The row shows what the server accepted, and the section stays, with its controls off, until the check ends.
+
+## Providers: an error about an ACP agent's headers can quote them
+
+- **Where:** `parseProviderHeaders` in `apps/web/src/components/settings/AcpSessionManagementSection.tsx`.
+- **What goes wrong:** the headers field is write-only and masked, but when its text isn't valid JSON the toast shows `JSON.parse`'s own message, which quotes part of the text. That can be part of a key.
+- **Status:** found by reading the code, not reproduced.
+- **Treflex:** doesn't share it. Its errors have fixed text.
