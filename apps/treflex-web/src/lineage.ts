@@ -1,5 +1,10 @@
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
-import { promptTitle } from "@t3tools/client-runtime/state/subagentRuntime";
+import {
+  deriveWorkflowGroups,
+  projectedSubagentsToRuntime,
+  promptTitle,
+  type SubagentWorkflowGroup,
+} from "@t3tools/client-runtime/state/subagentRuntime";
 import {
   deriveThreadRelationshipGraph,
   immediateThreadRelationships,
@@ -53,9 +58,17 @@ export interface ILineageRow {
   Agent: ILineageAgent | null;
   /** The linked environment's label, for a remote task. */
   Remote: string | null;
+  /** The task as the server sent it, whose status and times `Agent` may have moved on from. */
+  Task: ISubagent | null;
+  /** The phases and agents of the workflow this task runs. */
+  Workflow: SubagentWorkflowGroup | null;
+  /** What a stop button on the row would stop. */
+  Stop: "subagent" | "workflow" | null;
 }
 
 export interface ILineage {
+  /** The thread on a linked environment whose agent delegated this one. */
+  DelegatedFrom: { Title: string; Label: string | null } | null;
   /** Parent, merge target, forks and context transfers. */
   Related: ILineageRow[];
   Active: ILineageRow[];
@@ -82,6 +95,8 @@ export interface ILineageInput {
 // Follows isFinishedAgentStatus in apps/web/src/components/chat/ThreadRelationshipsControl.tsx.
 const isFinishedAgentStatus = (status: string | null | undefined) =>
   ["completed", "failed", "error", "cancelled", "interrupted", "idle"].includes(status ?? "");
+
+const ACTIVE = new Set(["pending", "running", "waiting"]);
 
 const utc = (value: string | null | undefined) =>
   value == null ? null : DateTime.makeUnsafe(value);
@@ -113,6 +128,24 @@ function currentAgent(agent: ISubagent, child: IWireThreadShell | undefined): IL
     StartedAt: iso(timing.startedAt),
     CompletedAt: iso(timing.completedAt),
   };
+}
+
+// Follows canStop and canStopWorkflow in renderRelationshipRow, ThreadRelationshipsControl.tsx.
+function stopOf(
+  task: ISubagent,
+  agent: ILineageAgent,
+  group: SubagentWorkflowGroup | undefined,
+): ILineageRow["Stop"] {
+  const claude = task.origin === "provider_native" && task.driver === "claudeAgent";
+  if (group !== undefined) return claude && group.workflow.status === "running" ? "workflow" : null;
+  if (agent.StartedAt === null || !ACTIVE.has(agent.Status)) return null;
+  const native =
+    claude &&
+    task.runId !== null &&
+    task.nativeTaskRef?.strength === "strong" &&
+    task.nativeTaskRef.nativeId !== null &&
+    ACTIVE.has(task.status);
+  return task.origin === "app_owned" || native ? "subagent" : null;
 }
 
 /** A task with the decoded times stock's subagent helpers read, which the wire form lacks. */
@@ -151,8 +184,7 @@ const byPinThenNewest = (left: ILineageRow, right: ILineageRow) =>
 
 /**
  * The threads related to this one, grouped as ThreadRelationshipsPanel in
- * apps/web/src/components/chat/ThreadRelationshipsControl.tsx groups them, leaving out workflow
- * groups and the delegated-from row.
+ * apps/web/src/components/chat/ThreadRelationshipsControl.tsx groups them.
  */
 export function threadLineage(input: ILineageInput): ILineage {
   const threadId = input.thread.id as ThreadId;
@@ -167,6 +199,12 @@ export function threadLineage(input: ILineageInput): ILineage {
     } as never,
   });
   const agentsByChild = latestByChild(input.subagents);
+  const workflows = new Map(
+    deriveWorkflowGroups(projectedSubagentsToRuntime(input.subagents.map(decoded))).map((group) => [
+      group.workflow.id,
+      group,
+    ]),
+  );
   const finished = new Set<string>();
   const mergeTarget = resolveMergeBackTargetThreadId({ thread: input.thread } as never);
   const lookup: string[] = [];
@@ -190,10 +228,16 @@ export function threadLineage(input: ILineageInput): ILineage {
         return null;
     }
     const titles = input.titles === "failed" ? null : input.titles;
-    const title = titles?.[relatedId] ?? shell?.title ?? ownTitle;
-    const status = threadRelationshipRowStatus(graph, { threadId: relatedId, edge });
+    const workflow = agent === undefined ? undefined : workflows.get(agent.id);
+    const title =
+      workflow?.workflow.workflowName ?? titles?.[relatedId] ?? shell?.title ?? ownTitle;
+    const status =
+      workflow?.workflow.status ??
+      threadRelationshipRowStatus(graph, { threadId: relatedId, edge });
     if (isFinishedAgentStatus(status)) finished.add(relatedId);
     const parked = agent?.status === "idle" && agent.parked === true;
+    const current =
+      agent === undefined ? null : currentAgent(agent, workflow === undefined ? shell : undefined);
     return {
       ThreadId: relatedId,
       Title: title !== null && edge.kind === "subagent" ? formatSubagentDisplayTitle(title) : title,
@@ -209,8 +253,11 @@ export function threadLineage(input: ILineageInput): ILineage {
       Status: parked ? "waiting" : status,
       CreatedAt: shell?.createdAt ?? null,
       MergeTarget: relatedId === mergeTarget,
-      Agent: agent === undefined || parked ? null : currentAgent(agent, shell),
+      Agent: parked ? null : current,
       Remote: null,
+      Task: agent ?? null,
+      Workflow: workflow ?? null,
+      Stop: agent === undefined || current === null ? null : stopOf(agent, current, workflow),
     };
   };
 
@@ -248,6 +295,9 @@ export function threadLineage(input: ILineageInput): ILineage {
       MergeTarget: false,
       Agent: { Status: agent.status, StartedAt: agent.startedAt, CompletedAt: agent.completedAt },
       Remote: remoteChild.label,
+      Task: null,
+      Workflow: null,
+      Stop: null,
     });
   }
   const running =
@@ -261,7 +311,12 @@ export function threadLineage(input: ILineageInput): ILineage {
       (row) =>
         (row.Relation === "subagent" || row.Relation === "remote") && row.Status === "running",
     ).length;
+  const { delegatedFrom, linkOrigin } = input.thread;
   return {
+    DelegatedFrom:
+      delegatedFrom === undefined
+        ? null
+        : { Title: delegatedFrom.title, Label: linkOrigin?.label ?? null },
     Related: related,
     Active: active,
     Previous: previous,
@@ -269,6 +324,30 @@ export function threadLineage(input: ILineageInput): ILineage {
     Running: running,
     Lookup: lookup,
   };
+}
+
+export type IWorkflowPhase = SubagentWorkflowGroup["phases"][number];
+
+// Follows phaseElapsed in apps/web/src/components/chat/ThreadLineageWorkflowRow.tsx.
+export function phaseTiming(phase: IWorkflowPhase): ILineageAgent {
+  const instants = (key: "startedAt" | "completedAt") =>
+    phase.members.flatMap((member) => member[key] ?? []).sort();
+  const running = phase.state === "running";
+  const completedAt = running ? null : (instants("completedAt").at(-1) ?? null);
+  return {
+    Status: running ? "running" : "completed",
+    StartedAt: running || completedAt !== null ? (instants("startedAt")[0] ?? null) : null,
+    CompletedAt: completedAt,
+  };
+}
+
+// Follows phaseStatusLabel in ThreadLineageWorkflowRow.tsx.
+export function phaseStatus(phase: IWorkflowPhase): string {
+  if (phase.state === "running") return "running";
+  const statuses = new Set(phase.members.map((member) => member.status));
+  if (statuses.has("failed")) return "failed";
+  if (statuses.has("cancelled") || statuses.has("interrupted")) return "stopped";
+  return phase.state === "done" ? "done" : "not started";
 }
 
 // Follows formatCompactElapsedSeconds in apps/web/src/components/chat/AgentElapsed.tsx.

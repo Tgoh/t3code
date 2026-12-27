@@ -29,11 +29,13 @@ import {
   addAttachments,
   addQueuedFiles,
   beginQueuedEdit,
+  canDisconnect,
   cancelQueuedEdit,
   canSteer,
   chooseModel,
   codeWrapped,
   compactionOffer,
+  disconnectSession,
   effectiveModel,
   effectiveRuntimeMode,
   heldSend,
@@ -50,6 +52,7 @@ import {
   setQueuedEdit,
   setRuntimeMode,
   STOP_PENDING_MAX_MS,
+  stopAgent,
   stoppingRun,
   stopRun,
   Timeout as stopTimeout,
@@ -650,6 +653,56 @@ describe("writing to the server", () => {
     ]);
     expect(server.session().ModelSelection).toBeNull();
     expect(commands).toEqual([]);
+  });
+
+  it("stops an agent or a workflow and disconnects the session, each saying when it's refused", async () => {
+    const commands: IThreadCommand[] = [];
+    let refuse = false;
+    const server = await connect({
+      commands: {
+        threadCommand: (effect: { Command: IThreadCommand }) => {
+          commands.push(effect.Command);
+          if (refuse) throw serverFailure("Not now");
+        },
+      },
+    });
+    await server.open();
+    const run = async () => {
+      await server.runtime.dispatch(stopAgent, server.sessionId(), "subagent", "task-1");
+      await server.runtime.dispatch(stopAgent, server.sessionId(), "workflow", "task-2");
+      await server.runtime.dispatch(disconnectSession, server.sessionId());
+    };
+    await run();
+    expect(commands).toEqual([
+      { Kind: "stopSubagent", SubagentId: "task-1" },
+      { Kind: "stopWorkflow", SubagentId: "task-2" },
+      { Kind: "disconnect" },
+    ]);
+    expect(server.takeToasts()).toEqual([]);
+    refuse = true;
+    await run();
+    expect(server.takeToasts().map((toast) => toast.Title)).toEqual([
+      "Could not stop subagent",
+      "Could not stop workflow",
+      "Could not disconnect agent session",
+    ]);
+  });
+
+  it("offers to disconnect only while the thread's session is live", async () => {
+    const server = await connect();
+    await server.open();
+    const offered = async (status: string, sequence: number) => {
+      await server.sendThread(
+        snapshotOf(
+          { ...emptyProjection(), providerSessions: [{ id: "s", status } as never] },
+          sequence,
+        ),
+      );
+      return server.runtime.select(canDisconnect, server.session());
+    };
+    expect(server.runtime.select(canDisconnect, server.session())).toBe(false);
+    expect(await offered("ready", 1)).toBe(true);
+    expect(await offered("stopped", 2)).toBe(false);
   });
 
   it("a permission change on a started thread applies just before the next turn", async () => {

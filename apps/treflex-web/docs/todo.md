@@ -80,7 +80,6 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
 - **Stock features from the 2026-11-22 sync,** Tam's picks:
   - **What's left of side threads.** Subagents and side chats open beside the thread or in its place. Still missing:
     - linked-environment threads, which need peer-link reads;
-    - the "Thread details, lineage" and "Timeline, subagent cards" entries in `issues.md`;
     - a thread chip for a side chat added to the message box (see "Side chats").
 - **Diff panel.** Line comments. See the "Diff panel" entries.
 - **Terminal.** See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
