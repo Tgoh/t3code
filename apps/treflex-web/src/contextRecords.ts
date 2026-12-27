@@ -1,13 +1,26 @@
-import type { ReviewCommentContextRecord } from "@t3tools/contracts";
+import { isSameComposerContextPayload } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import type {
+  ComposerContextClipboardFragment,
+  ComposerContextId,
+  ReviewCommentContextRecord,
+} from "@t3tools/contracts";
+import {
+  COMPOSER_CONTEXT_CLIPBOARD_MIME,
+  decodeComposerContextClipboardHtml,
+  decodeComposerContextFragment,
+  encodeComposerContextFragment,
+} from "@t3tools/shared/composerContextClipboard";
 import {
   collectComposerContextReferences,
   formatComposerContextReference,
   parseComposerContextHref,
   replaceComposerContextReferences,
+  toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
 
 import { insertReference } from "./composerMenu";
 import type { IWireMessageContext } from "./Infrastructure/commandEffects";
+import { randomId } from "./Infrastructure/randomId";
 
 /** What a chip in a message stands for: a comment on lines, terminal text, a page element… */
 export type IContextRecord = IWireMessageContext["records"][number];
@@ -43,6 +56,76 @@ export function keepRecords(held: IContextRecord[], records: ReadonlyArray<ICont
 
 export const contextOf = (records: IContextRecord[]): { Context?: IWireMessageContext } =>
   records.length === 0 ? {} : { Context: { version: 1, records } };
+
+type IClipboardSource = ComposerContextClipboardFragment["source"];
+
+// Follows selectedMessageContextFragment in apps/web/src/lib/composerContextRecords.ts.
+/** What a copy of `text` carries so that its chips keep their records, or null when it has none. */
+export function copiedContext(
+  text: string,
+  records: ReadonlyArray<IContextRecord>,
+  source: { EnvironmentId: string; ThreadId: string | null },
+): string | null {
+  const held = referencedRecords(text, records);
+  if (held.length === 0) return null;
+  const shots = new Set(
+    held.flatMap((record) =>
+      "screenshotContextId" in record ? [record.screenshotContextId as string] : [],
+    ),
+  );
+  const own = new Set(held.map((record) => record.contextId));
+  const extra = records.filter(({ contextId }) => shots.has(contextId) && !own.has(contextId));
+  return encodeComposerContextFragment({
+    version: 1,
+    source: {
+      environmentId: source.EnvironmentId as IClipboardSource["environmentId"],
+      ...(source.ThreadId === null
+        ? {}
+        : { threadId: source.ThreadId as NonNullable<IClipboardSource["threadId"]> }),
+    },
+    records: [...held, ...plain(extra)] as ComposerContextClipboardFragment["records"],
+  });
+}
+
+// Follows readPastedComposerClipboard in apps/web/src/components/composerInlineTokenPaste.ts and
+// importContextRecords in apps/web/src/components/chat/useComposerContextImport.ts.
+/**
+ * Pasted text and the records it brings. A record whose id the draft has for something else gets
+ * another, in the text too. An attachment's record stays behind, since its file isn't copied.
+ */
+export function pastedContext(
+  data: Pick<DataTransfer, "getData">,
+  held: ReadonlyArray<IContextRecord>,
+): { Text: string; Records: IContextRecord[] } | null {
+  const copied =
+    decodeComposerContextFragment(data.getData(COMPOSER_CONTEXT_CLIPBOARD_MIME)) ??
+    decodeComposerContextClipboardHtml(data.getData("text/html"));
+  if (copied === null) return null;
+  const text = data
+    .getData("text/plain")
+    .replace(/^\uFEFF/, "")
+    .replace(/\r\n?/g, "\n");
+  const context = { version: 1, records: copied.records } as unknown as IWireMessageContext;
+  const renamed = new Map<string, ComposerContextId>();
+  const records = referencedRecords(text, draftableRecords(context)).flatMap((record) => {
+    const known = held.find(({ contextId }) => contextId === record.contextId);
+    if (known === undefined) return [record];
+    type IRecord = Parameters<typeof isSameComposerContextPayload>[0];
+    if (isSameComposerContextPayload(known as IRecord, record as IRecord)) return [];
+    const contextId = toKindScopedComposerContextId(record.kind, randomId());
+    renamed.set(record.contextId, contextId);
+    return [{ ...record, contextId } as IContextRecord];
+  });
+  return {
+    Text: replaceComposerContextReferences(text, (reference) => {
+      const contextId = renamed.get(reference.contextId);
+      return contextId === undefined
+        ? reference.source
+        : formatComposerContextReference({ ...reference, contextId });
+    }),
+    Records: records,
+  };
+}
 
 /** `text` with the record's chip at `at`, or on a line after it where the chip can't be read. */
 export function withRecord(

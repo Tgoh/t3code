@@ -12,6 +12,7 @@ import type { IWireTurnItem } from "./Infrastructure/wire";
 import type { ILineageAgent } from "./lineage";
 import OpenThread, { timelineItem } from "./OpenThread";
 import { createSideThreadTrigger } from "./sideThreadTrigger";
+import { type ISubagentHoverCard, SubagentHoverCard } from "./SubagentHoverCard";
 import {
   type INotificationItem,
   type IStatus,
@@ -29,6 +30,8 @@ import { AgentElapsed } from "./AgentElapsed";
 import { openSideThread, selectThread } from "./Environment";
 import { timestampFormat } from "./Settings";
 import { toggleRowExpanded } from "./ThreadSession";
+import { MiddleTruncate } from "./ui/MiddleTruncate";
+import { hoverCard } from "./ui/Tooltip";
 import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 // Follows STATUS_VISUALS in apps/web/src/components/chat/V2LifecycleRow.tsx.
@@ -91,6 +94,7 @@ function SubagentCard(props: ICardProps) {
   const thread = useProvider(OpenThread);
   const threadState = useEntity(thread);
   const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
   const dispatch = useDispatch();
   const environmentTimestampFormat = useSelect(timestampFormat, environment);
   const subagentId = () => ("subagentId" in props.item ? props.item.subagentId : props.item.id);
@@ -114,6 +118,55 @@ function SubagentCard(props: ICardProps) {
     StartedAt: agent().startedAt,
     CompletedAt: agent().completedAt,
   });
+  const child = () => {
+    const threadId = props.childThreadId ?? live()?.childThreadId;
+    return threadId == null ? undefined : environmentState().Replica.Shell.Threads[threadId];
+  };
+  const selection = () =>
+    live()?.modelSelection ??
+    (props.item.origin === "app_owned" ? child()?.modelSelection : undefined);
+  const card: ISubagentHoverCard = {
+    get title() {
+      const held = child()?.title;
+      return held === undefined ? title() : formatSubagentDisplayTitle(held);
+    },
+    get remote() {
+      return remote() !== undefined;
+    },
+    get driver() {
+      return remote() === undefined ? props.item.driver : undefined;
+    },
+    get instanceId() {
+      return selection()?.instanceId ?? props.item.providerInstanceId;
+    },
+    get model() {
+      return live()?.executedModel ?? live()?.model ?? null;
+    },
+    get selection() {
+      return selection();
+    },
+    get status() {
+      return liveStatus();
+    },
+    elapsed: () => (
+      <Show when={live()}>
+        <AgentElapsed agent={timing()} full />
+      </Show>
+    ),
+    get result() {
+      return agent().result;
+    },
+    get progress() {
+      return agent().progress;
+    },
+    get parent() {
+      return threadState().Thread ?? undefined;
+    },
+    get child() {
+      return child();
+    },
+  };
+  const isPath = (text: string) => text.includes("/") && !text.includes(" ");
   const content = (): JSX.Element => (
     <>
       <SubagentAvatar
@@ -134,7 +187,9 @@ function SubagentCard(props: ICardProps) {
           class="block truncate text-2xs leading-relaxed text-muted-foreground data-failed:text-destructive"
           data-failed={failed() ? "" : undefined}
         >
-          {detail() ?? statusLabel()}
+          <Show when={isPath(detail() ?? "")} fallback={detail() ?? statusLabel()}>
+            <MiddleTruncate value={detail() ?? ""} />
+          </Show>
         </span>
       </span>
       <Show when={detail() !== null && (props.event !== undefined || status() !== "completed")}>
@@ -163,7 +218,14 @@ function SubagentCard(props: ICardProps) {
     <Show
       when={props.childThreadId}
       fallback={
-        <div class={CARD} data-subagent aria-description={statusLabel()}>
+        <div
+          class={`${CARD} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset`}
+          data-subagent
+          tabindex="0"
+          aria-description={statusLabel()}
+          data-tip=""
+          ref={hoverCard(SubagentHoverCard, card)}
+        >
           {content()}
         </div>
       }
@@ -182,6 +244,8 @@ function SubagentCard(props: ICardProps) {
               data-subagent
               aria-label={`Open ${title()}`}
               aria-description={statusLabel()}
+              data-tip=""
+              ref={hoverCard(SubagentHoverCard, card)}
               {...trigger.handlers}
             >
               {content()}

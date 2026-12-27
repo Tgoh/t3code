@@ -2,11 +2,11 @@ import { pastedSecretReference } from "@t3tools/client-runtime/secret-request";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  contextThreadTarget,
   displayMarkdown,
   displayText,
   type ISentMessage,
   messageFold,
+  recordThreadTarget,
   sentAttachmentKind,
   sentSecret,
   steerLabel,
@@ -184,26 +184,19 @@ describe("threadLinkTarget", () => {
   });
 });
 
-describe("contextThreadTarget", () => {
-  const record = {
-    version: 1,
-    kind: "thread",
-    contextId: "thread_other",
-    label: "Old title",
-    environmentId: ENV,
-    threadId: "other",
-    title: "Old title",
-  };
-  const held = { context: { version: 1, records: [record] } } as never;
+describe("recordThreadTarget", () => {
+  const record = { environmentId: ENV, threadId: "other", title: "Old title" } as never;
 
-  it("resolves a thread chip through the message's records", () => {
-    expect(contextThreadTarget("t3-context://v1/thread/thread_other", held, ENV, title)).toEqual({
+  it("prefers the title the thread has now, and opens only this machine's", () => {
+    expect(recordThreadTarget(record, ENV, title)).toEqual({
       Ref: { environmentId: ENV, threadId: "other" },
       Title: "Other thread",
       Openable: true,
     });
-    expect(contextThreadTarget("t3-context://v1/thread/missing", held, ENV, title)).toBeNull();
-    expect(contextThreadTarget("t3-context://v1/file/thread_other", held, ENV, title)).toBeNull();
+    expect(recordThreadTarget(record, "env-far", title)).toMatchObject({
+      Title: "Old title",
+      Openable: false,
+    });
   });
 });
 

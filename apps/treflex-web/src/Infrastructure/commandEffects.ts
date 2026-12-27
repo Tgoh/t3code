@@ -285,8 +285,11 @@ export type IThreadCommand =
   | { Kind: "branch"; Branch: string | null; WorktreePath?: string | null }
   | ({ Kind: "linkPullRequest"; Url: string } & IPullRequestKey)
   | ({ Kind: "unlinkPullRequest" } & IPullRequestKey)
-  | ({ Kind: "watchPullRequest"; Watching: boolean } & IPullRequestKey);
-
+  | ({ Kind: "watchPullRequest"; Watching: boolean } & IPullRequestKey)
+  /** Null stops the thread's own turn, for a subagent whose parent this client can't see. */
+  | { Kind: "stopSubagent"; SubagentId: string | null }
+  | { Kind: "stopWorkflow"; SubagentId: string }
+  | { Kind: "disconnect" };
 interface IThreadCommandEffect extends Effect {
   $Type: "threadCommand";
   EnvironmentId: string;

@@ -62,10 +62,15 @@ export function pullRequestLook(
 
 export const lookLabel = (look: IPullRequestLook): string => LOOKS[look].Label;
 
+/** The state's icon in the colour around it; `PullRequestIcon` has the state's own. */
+export const PullRequestGlyph = (props: { look: IPullRequestLook; class?: string }) => (
+  <Dynamic component={LOOKS[props.look].Icon} class={props.class} />
+);
+
 export function PullRequestIcon(props: { look: IPullRequestLook; class: string }) {
   return (
     <span class={`flex shrink-0 ${LOOKS[props.look].Tone}`}>
-      <Dynamic component={LOOKS[props.look].Icon} class={props.class} />
+      <PullRequestGlyph look={props.look} class={props.class} />
     </span>
   );
 }

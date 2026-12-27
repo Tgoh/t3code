@@ -1,4 +1,8 @@
-import type { ComposerContextId, ComposerContextKind } from "@t3tools/contracts";
+import type {
+  ComposerContextId,
+  ComposerContextKind,
+  ComposerContextRecord,
+} from "@t3tools/contracts";
 import {
   collectComposerContextReferences,
   formatComposerContextReference,
@@ -37,6 +41,28 @@ export function collectInlineContextIds(prompt: string): string[] {
 
 export function stripInlineContextReferences(prompt: string): string {
   return replaceComposerContextReferences(prompt, () => "");
+}
+
+/** Labels are display-only; folded ids can collide, so paste deduplication compares payloads. */
+export function isSameComposerContextPayload(
+  left: ComposerContextRecord,
+  right: ComposerContextRecord,
+): boolean {
+  if (left.kind !== right.kind) return false;
+  const stableKey = (record: ComposerContextRecord) => {
+    const { label: _label, contextId: _contextId, ...rest } = record;
+    const sortDeep = (value: unknown): unknown => {
+      if (Array.isArray(value)) return value.map(sortDeep);
+      if (value === null || typeof value !== "object") return value;
+      return Object.fromEntries(
+        Object.entries(value)
+          .sort(([leftKey], [rightKey]) => leftKey.localeCompare(rightKey))
+          .map(([key, nested]) => [key, sortDeep(nested)]),
+      );
+    };
+    return JSON.stringify(sortDeep(rest));
+  };
+  return stableKey(left) === stableKey(right);
 }
 
 const FENCE_LINE = /^[ \t>]*(?:`{3,}|~{3,})[ \t\r]*$/;

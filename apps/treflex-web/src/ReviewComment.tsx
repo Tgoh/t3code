@@ -7,14 +7,11 @@ import {
 } from "@t3tools/shared/reviewCommentFormat";
 import { createSignal, For, Show } from "solid-js";
 
-import { type IContextRecord, isReviewComment } from "./contextRecords";
-import { ChipPopover, CONTEXT_CHIP, CONTEXT_CHIP_LABEL } from "./ContextChip";
-import { MessageCircle, Quote } from "./icons";
 import { Markdown } from "./Markdown";
 import { PopoverPopup } from "./ui/Popover";
 import { Presence } from "./ui/Presence";
 
-const kindOf = (comment: ReviewCommentContextRecord) =>
+export const kindOf = (comment: ReviewCommentContextRecord) =>
   isFileQuoteReviewComment(comment) ? "File excerpt" : "Review comment";
 
 // The first button's tip would cover the note.
@@ -42,40 +39,6 @@ export function ReviewCommentCard(props: { comment: ReviewCommentContextRecord }
         />
       </Show>
     </div>
-  );
-}
-
-// Follows ReviewCommentContextChip in apps/web/src/components/composerContextPresentation.tsx.
-/** A record in a message: a comment on lines opens its card, and any other kind shows its name. */
-export function ContextRecordChip(props: {
-  /** The name in the message's text. A comment shows its record's, which follows its lines. */
-  label: string;
-  record: IContextRecord | undefined;
-  copy?: string;
-}) {
-  const comment = () => (isReviewComment(props.record) ? props.record : undefined);
-  return (
-    <Show
-      when={comment()}
-      fallback={
-        <span class={`${CONTEXT_CHIP} cursor-default`} data-markdown-copy={props.copy}>
-          <span class={CONTEXT_CHIP_LABEL}>{props.label}</span>
-        </span>
-      }
-    >
-      {(held) => (
-        <ChipPopover
-          color="var(--comment-link)"
-          icon={isFileQuoteReviewComment(held()) ? <Quote /> : <MessageCircle />}
-          label={held().label}
-          kind={kindOf(held())}
-          copy={props.copy}
-          initialFocus={cardFocus}
-        >
-          {() => <ReviewCommentCard comment={held()} />}
-        </ChipPopover>
-      )}
-    </Show>
   );
 }
 

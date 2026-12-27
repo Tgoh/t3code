@@ -1,16 +1,8 @@
 import { changeRequestTerminologyFor } from "@t3tools/client-runtime/state/vcs";
 import type { VcsStatusResult } from "@t3tools/contracts";
-import {
-  useInFlight,
-  useResource,
-  useDispatch,
-  useEntity,
-  useProvider,
-  useSelect,
-} from "treflex-solid";
+import { useResource, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 import { Dynamic, type JSX } from "@solidjs/web";
 import {
-  type Component,
   createEffect,
   createMemo,
   createSignal,
@@ -40,27 +32,19 @@ import {
   resolveQuickAction,
 } from "./gitActions";
 import {
-  ArrowRight,
-  Bot,
   Check,
   ChevronDown,
   CloudDownload,
   CloudUpload,
-  CornerLeftUp,
   ExternalLink,
   FileDiff,
   Folder,
   GitBranchPlus,
   GitCommitHorizontal,
-  GitFork,
-  GitMerge,
   Info,
-  MessagesSquare,
-  Plus,
   SlidersHorizontal,
   SquarePen,
 } from "./icons";
-import { createSideThreadTrigger } from "./sideThreadTrigger";
 import GitWork, {
   commitExcluded,
   type IActionContext,
@@ -76,14 +60,6 @@ import GitWork, {
   toggleCommitFile,
   type IGitWork,
 } from "./GitWork";
-import {
-  type ILineage,
-  type ILineageRelation,
-  type ILineageRow,
-  lineageStatusLabel,
-  threadLineage,
-} from "./lineage";
-import { lineageTitles } from "./lineageTitles";
 import { LinkedPullRequestRows } from "./LinkedPullRequestRows";
 import { currentPullRequest, threadPullRequests } from "./LinkedPullRequests";
 import type { IOpenThread } from "./OpenThread";
@@ -100,6 +76,7 @@ import { latestTaskSteps } from "./checklist";
 import { contextWindow } from "./compaction";
 import { DETAILS_ITEMS, detailsDensity, detailsVisibility } from "./detailsItems";
 import { ThreadDetailsItemsMenu } from "./ThreadDetailsItemsMenu";
+import { LineageSection } from "./ThreadDetailsLineage";
 import { SourceControlIcon } from "./sourceControlIcon";
 import {
   ContextSection,
@@ -119,20 +96,13 @@ import {
   LABEL,
   ROW,
   SECTION,
-  SUB_HEADING,
   TINT,
   UNDIVIDED_SECTION,
 } from "./threadDetailsStyles";
-import ThreadSession, {
-  diffGitRepositories,
-  mergeBack,
-  mergeBackRunId,
-  openDiff,
-} from "./ThreadSession";
-import { AgentElapsed, useTick } from "./AgentElapsed";
+import ThreadSession, { diffGitRepositories, openDiff } from "./ThreadSession";
+import { useTick } from "./AgentElapsed";
 import { Button } from "./ui/Button";
 import { Checkbox } from "./ui/Checkbox";
-import { SectionHeaderStatus } from "./ui/CollapsibleSectionHeader";
 import { MenuItem, MenuItemLabel, MenuPopup } from "./ui/Menu";
 import {
   Dialog,
@@ -149,14 +119,7 @@ import { Skeleton } from "./ui/Skeleton";
 import { Spinner } from "./ui/Spinner";
 import { Textarea } from "./ui/Textarea";
 import { ADDED_TEXT, DIFF_COUNTS, REMOVED_TEXT } from "./ui/notes";
-import {
-  editors,
-  openInEditor,
-  openMode,
-  openSideThread,
-  preferEditor,
-  selectThread,
-} from "./Environment";
+import { editors, openInEditor, openMode, preferEditor } from "./Environment";
 
 const COMMIT_DIALOG_TITLE = "Commit changes";
 const COMMIT_DIALOG_DESCRIPTION =
@@ -387,255 +350,6 @@ function CommitDialog(props: {
         </DialogFooter>
       </DialogPopup>
     </Dialog>
-  );
-}
-
-const RELATIONS: Record<ILineageRelation, { Icon: Component; Name: string; Untitled: string }> = {
-  parent: { Icon: CornerLeftUp, Name: "parent thread", Untitled: "Parent thread" },
-  parentAgent: { Icon: CornerLeftUp, Name: "parent agent", Untitled: "Parent agent" },
-  fork: { Icon: GitFork, Name: "fork", Untitled: "Fork" },
-  transfer: { Icon: GitFork, Name: "context transfer", Untitled: "Context transfer" },
-  subagent: { Icon: Bot, Name: "subagent", Untitled: "Subagent" },
-  remote: { Icon: Bot, Name: "subagent", Untitled: "Subagent" },
-  sideChat: { Icon: MessagesSquare, Name: "side chat", Untitled: "Side chat" },
-};
-
-const LINEAGE_INITIAL_COUNT = 6;
-const LINEAGE_PAGE_COUNT = 12;
-const STATUS_TEXT =
-  "flex-none text-[11px] font-normal text-muted-foreground tabular-nums group-data-failed/lineage:text-destructive";
-
-const isFailed = (status: string | null) => status === "failed" || status === "error";
-
-function LineageRow(props: {
-  row: ILineageRow;
-  onMerge?: (() => void) | undefined;
-  merging?: boolean;
-}) {
-  const environment = useProvider(Environment);
-  const dispatch = useDispatch();
-  const session = useProvider(ThreadSession);
-  const sessionMergeBackRunId = useSelect(mergeBackRunId, session);
-  const relation = () => RELATIONS[props.row.Relation];
-  const title = () => props.row.Title ?? relation().Untitled;
-  const remote = () => props.row.Remote;
-  const agent = () => {
-    const held = props.row.Agent;
-    return held !== null && !isFailed(props.row.Status) && held.StartedAt !== null ? held : null;
-  };
-  const canMerge = () => sessionMergeBackRunId() !== null;
-  const side = untrack(
-    () => props.row.Relation === "subagent" || props.row.Relation === "sideChat",
-  );
-  const trigger = createSideThreadTrigger(
-    (intent) => void dispatch(openSideThread, environment, props.row.ThreadId, intent),
-  );
-  const open = () => {
-    if (remote() === null) void dispatch(selectThread, environment, props.row.ThreadId);
-  };
-  return (
-    <li
-      class="group/lineage flex items-center"
-      data-failed={isFailed(props.row.Status) ? "" : undefined}
-    >
-      <button
-        class={ROW}
-        aria-disabled={remote() !== null ? "true" : undefined}
-        data-tip={
-          remote() !== null
-            ? `${title()}: runs on ${remote()}`
-            : `Open ${relation().Name}: ${title()}`
-        }
-        {...(side ? trigger.handlers : { onClick: open })}
-      >
-        <Dynamic component={relation().Icon} />
-        <span class={LABEL}>{title()}</span>
-        <Show when={remote() === null && props.row.Agent === null}>
-          <ArrowRight class="size-3! flex-none opacity-0 group-hover/lineage:opacity-100" />
-        </Show>
-        <Show when={remote()}>
-          {(label) => (
-            <span class="max-w-1/2 flex-none truncate text-[11px] font-normal text-muted-foreground">
-              on {label()}
-            </span>
-          )}
-        </Show>
-        <Show when={!props.onMerge}>
-          <span class={STATUS_TEXT}>
-            <Show when={agent()} fallback={lineageStatusLabel(props.row.Status)}>
-              {(held) => <AgentElapsed agent={held()} />}
-            </Show>
-          </span>
-        </Show>
-      </button>
-      <Show when={props.onMerge}>
-        {(onMerge) => (
-          <>
-            <button
-              class={ICON_ACTION}
-              aria-label={`Merge back to ${title()}`}
-              aria-disabled={!canMerge() || props.merging ? "true" : undefined}
-              data-tip={
-                canMerge()
-                  ? `Merge this conversation back into ${title()}`
-                  : "Complete a run in this fork before merging it back"
-              }
-              onClick={() => {
-                if (canMerge() && !props.merging) onMerge()();
-              }}
-            >
-              <Show when={props.merging} fallback={<GitMerge />}>
-                <Spinner size="xs" />
-              </Show>
-            </button>
-            <span class={`${STATUS_TEXT} pr-2.5 pl-2`}>{lineageStatusLabel(props.row.Status)}</span>
-          </>
-        )}
-      </Show>
-      {side ? trigger.menu() : null}
-    </li>
-  );
-}
-
-function LineageList(props: { rows: ILineageRow[]; label: string }) {
-  const session = useProvider(ThreadSession);
-  const dispatch = useDispatch();
-  const sessionState = useEntity(session);
-  const merging = useInFlight(mergeBack, () => sessionState());
-  const [shown, setShown] = createSignal(LINEAGE_INITIAL_COUNT);
-  const hidden = () => props.rows.length - Math.min(shown(), props.rows.length);
-  return (
-    <Show when={props.rows.length > 0}>
-      <ul class="m-0 max-h-[13.5rem] list-none overflow-y-auto p-0" aria-label={props.label}>
-        <For each={props.rows.slice(0, shown())}>
-          {(row) => (
-            <LineageRow
-              row={row}
-              merging={merging()}
-              onMerge={
-                row.MergeTarget ? () => void dispatch(mergeBack, session, row.ThreadId) : undefined
-              }
-            />
-          )}
-        </For>
-      </ul>
-      <Show when={hidden() > 0}>
-        <button class={ROW} onClick={() => setShown((count) => count + LINEAGE_PAGE_COUNT)}>
-          <Plus />
-          <span class="text-muted-foreground">
-            Show {Math.min(hidden(), LINEAGE_PAGE_COUNT)} more
-          </span>
-        </button>
-      </Show>
-    </Show>
-  );
-}
-
-function LineageGroups(props: { lineage: ILineage }) {
-  const [previousOpen, setPreviousOpen] = createSignal(false);
-  const previousFailed = () => props.lineage.Previous.filter((row) => isFailed(row.Status)).length;
-  return (
-    <>
-      <LineageList
-        rows={[...props.lineage.Related, ...props.lineage.Active]}
-        label="Related threads"
-      />
-      <Show when={props.lineage.Previous.length > 0}>
-        <button
-          class={ROW}
-          aria-expanded={previousOpen() ? "true" : "false"}
-          onClick={() => setPreviousOpen(!previousOpen())}
-        >
-          <Bot />
-          <span class={LABEL}>Previous agents</span>
-          <Show when={previousFailed() > 0}>
-            <SectionHeaderStatus>{previousFailed()} failed</SectionHeaderStatus>
-          </Show>
-          <Show when={!previousOpen()}>
-            <span class="flex-none text-[11px] font-normal text-muted-foreground tabular-nums">
-              {props.lineage.Previous.length}
-            </span>
-          </Show>
-          <ChevronDown
-            class={`size-3.5! transition-transform ${previousOpen() ? "" : "-rotate-90"}`}
-          />
-        </button>
-        <Show when={previousOpen()}>
-          <LineageList rows={props.lineage.Previous} label="Previous agents" />
-        </Show>
-      </Show>
-    </>
-  );
-}
-
-const sideChatsRunning = (lineage: ILineage) =>
-  lineage.SideChats.filter((row) => row.Status === "running").length;
-
-function LineageSection(props: { threadId: string; lineage: boolean; sideChats: boolean }) {
-  const environment = useProvider(Environment);
-  const environmentState = useEntity(environment);
-  const input = createMemo(() => {
-    const open = environmentState().Replica.OpenThreads[props.threadId];
-    if (open?.Thread == null) return null;
-    return {
-      thread: open.Thread,
-      subagents: Object.values(open.Subagents),
-      contextTransfers: Object.values(open.ContextTransfers),
-      shells: Object.values(environmentState().Replica.Shell.Threads),
-    };
-  });
-  const untitled = createMemo(
-    () => {
-      const held = input();
-      return held === null ? [] : threadLineage({ ...held, titles: null }).Lookup;
-    },
-    { equals: (left, right) => left.join(",") === right.join(",") },
-  );
-  const lineage = createMemo(() => {
-    const held = input();
-    const open = environmentState().Replica.OpenThreads[props.threadId];
-    if (held === null || open === undefined) return null;
-    return threadLineage({ ...held, titles: lineageTitles(open, untitled()) });
-  });
-  const hasLineage = (held: ILineage) =>
-    props.lineage &&
-    (held.Related.length > 0 ||
-      held.Active.length > 0 ||
-      held.Previous.length > 0 ||
-      held.Running > 0);
-  const hasSideChats = (held: ILineage) => props.sideChats && held.SideChats.length > 0;
-  const visible = () => {
-    const held = lineage();
-    return held !== null && (hasLineage(held) || hasSideChats(held));
-  };
-  return (
-    <Show when={visible() && lineage()}>
-      {(held) => (
-        <section class={SECTION} aria-label="Lineage" data-details-grows>
-          <Show when={hasLineage(held())}>
-            {/* A lone "Previous agents" row names itself, as stock's does. */}
-            <Show
-              when={held().Running > 0 || held().Related.length > 0 || held().Active.length > 0}
-            >
-              <h3 class={SUB_HEADING}>
-                {held().Running > 0 ? `Lineage · ${held().Running} running` : "Lineage"}
-              </h3>
-            </Show>
-            <Show when={props.threadId} keyed>
-              {(_threadId: string) => <LineageGroups lineage={held()} />}
-            </Show>
-          </Show>
-          <Show when={hasSideChats(held())}>
-            <h3 class={SUB_HEADING}>
-              {sideChatsRunning(held()) > 0
-                ? `Side chats · ${sideChatsRunning(held())} running`
-                : "Side chats"}
-            </h3>
-            <LineageList rows={held().SideChats} label="Side chats" />
-          </Show>
-        </section>
-      )}
-    </Show>
   );
 }
 

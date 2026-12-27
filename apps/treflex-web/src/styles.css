@@ -107,6 +107,10 @@
   --thread-link: #006f6b;
   --file-link: oklch(0.5 0.11 215);
   --comment-link: oklch(0.5 0.16 292);
+  --terminal-link: oklch(0.5 0.12 163);
+  --element-link: oklch(0.5 0.11 70);
+  --machine-link: oklch(0.5 0.11 145);
+  --pr-closed-link: oklch(0.5 0.16 16);
   --skill-link: #92439f;
   --model-link: #6c6500;
   --success: oklch(69.6% 0.17 162.48);
@@ -202,6 +206,10 @@
   --thread-link: oklch(76% 0.12 190);
   --file-link: oklch(0.76 0.11 215);
   --comment-link: oklch(0.76 0.13 292);
+  --terminal-link: oklch(0.76 0.13 163);
+  --element-link: oklch(0.76 0.13 70);
+  --machine-link: oklch(0.76 0.11 145);
+  --pr-closed-link: oklch(0.76 0.13 16);
   --skill-link: #bf6ecc;
   --model-link: #989016;
   --border: rgb(255 255 255 / 8%);

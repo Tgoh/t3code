@@ -46,7 +46,6 @@ it.each([
         chips={{
           skills: () => [],
           models: () => new Set(),
-          records: () => new Set(),
           threadTitle: () => undefined,
           render: () => null,
         }}
@@ -56,6 +55,7 @@ it.each([
           return false;
         }}
         onPaste={() => false}
+        copiedContext={() => null}
       />
     ),
     host,

@@ -84,7 +84,7 @@ import ThreadSession, {
   toggleRightPanel,
 } from "./ThreadSession";
 import { type IResponseSegments, segmentResponses, startsResponse } from "./timelineLayout";
-import { childRequestKey } from "./subagents";
+import { childRequestKey, runlessWorkStartedAt } from "./subagents";
 import { TimelineResponse } from "./TimelineResponse";
 import { RewindDialog } from "./TimelineRows";
 import {
@@ -235,11 +235,14 @@ function TimelineSentinel(props: {
 
 function useTurnState() {
   const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
   const threadLatestRun = useSelect(latestRun, thread);
+  const runless = createMemo(() => runlessWorkStartedAt(threadState()) !== null);
   return () => {
     const run = threadLatestRun();
     const status = run === null ? null : runStatus(run.status);
-    return status === "running" || status === "waiting" ? status : null;
+    if (status === "running" || status === "waiting") return status;
+    return runless() ? "running" : null;
   };
 }
 

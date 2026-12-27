@@ -64,6 +64,7 @@ import {
   WORK_ICON,
   WorkRow,
 } from "./TimelineRows";
+import { runlessWorkStartedAt } from "./subagents";
 import { useWorkingTimer } from "./TurnStatus";
 import { workLogEntry, workLogEntryIsToolLike } from "./workLog";
 import { useWorkspaceRoot } from "./workspaceRoot";
@@ -175,6 +176,7 @@ export function TimelineResponse(props: {
     const status = run === null ? null : runStatus(run.Status as never);
     return status === "running" || status === "waiting";
   };
+  const runless = createMemo(() => props.latest && runlessWorkStartedAt(threadState()) !== null);
   // The parent's segments change on every added row, but an earlier response keeps its array.
   const ids = createMemo(() => props.ids);
   const latest = createMemo(() => props.latest);
@@ -183,7 +185,8 @@ export function TimelineResponse(props: {
       Entries: ids().flatMap((id) => factsOf(id) ?? []),
       Latest: latest(),
       LatestRun: latestRun(),
-      Working: working(),
+      Working: working() || runless(),
+      Runless: runless(),
       Expanded: (key) => sessionState().ExpandedRows[key] === true,
       Visibility: environmentToolCallVisibility(),
       AgentRequests: props.agentRequests,
