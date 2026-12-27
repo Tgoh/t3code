@@ -30,6 +30,7 @@ import {
 import { getDefaultAccessPage, type IAccessPage, openAccess } from "./AccessPage";
 import { getDefaultArchivePage, type IArchivePage, loadArchived } from "./ArchivePage";
 import { type IDetailsItem, withDetailsItem } from "./detailsItems";
+import { getDefaultDevicesPage, type IDevicesPage, openDevices } from "./DevicesPage";
 import {
   checkEndpointsInUse,
   getDefaultDiagnosticsPage,
@@ -166,6 +167,8 @@ function* placePages(draft: IEnvironment, view: IAddressView | null): ActionGene
   if (!tasks && local.ScheduledTasksPage !== null) local.ScheduledTasksPage = null;
   const access = view?.Kind === "settings" && view.Page === "access";
   if (!access && local.AccessPage !== null) local.AccessPage = null;
+  const devices = view?.Kind === "settings" && view.Page === "devices";
+  if (!devices && local.DevicesPage !== null) local.DevicesPage = null;
   if (usage && local.UsagePage === null) {
     local.UsagePage = yield* entity<IUsagePage>(getDefaultUsagePage(draft.EnvironmentId));
     return true;
@@ -206,6 +209,10 @@ function* placePages(draft: IEnvironment, view: IAddressView | null): ActionGene
     local.AccessPage = yield* entity<IAccessPage>(getDefaultAccessPage(draft.EnvironmentId));
     return true;
   }
+  if (devices && local.DevicesPage === null) {
+    local.DevicesPage = yield* entity<IDevicesPage>(getDefaultDevicesPage(draft.EnvironmentId));
+    return true;
+  }
   return false;
 }
 
@@ -214,7 +221,8 @@ export const loadPages = action(function* loadPages(draft: IEnvironment): Action
   const { UsagePage, ArchivePage, SourceControlPage, LicensesPage, Preferences } = draft.Local;
   yield* followMaintenance(draft);
   yield* followDiagnostics(draft);
-  const { AccessPage, ScheduledTasksPage } = draft.Local;
+  const { AccessPage, DevicesPage, ScheduledTasksPage } = draft.Local;
+  if (DevicesPage !== null) yield* handOff(openDevices(DevicesPage));
   if (ScheduledTasksPage !== null) yield* handOff(openScheduledTasks(ScheduledTasksPage));
   if (AccessPage !== null)
     yield* handOff(
