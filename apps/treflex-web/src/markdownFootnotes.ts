@@ -1,3 +1,4 @@
+import { inlineCodeFilePathCandidate } from "@t3tools/shared/markdownLinks";
 import { Marked, type Token, type Tokens } from "marked";
 
 import {
@@ -9,7 +10,15 @@ import {
   noteId,
   noteRefId,
 } from "./markdownFileTokens";
-import { blockTasks, blockTokens, htmlSource, separateListsFromLabels } from "./markdownTokens";
+import { prosePathParts } from "./fileLinks";
+import { decodeEntities } from "./markdownText";
+import {
+  blockTasks,
+  blockTokens,
+  escapeHtml,
+  htmlSource,
+  separateListsFromLabels,
+} from "./markdownTokens";
 
 interface IFootnoteDefinition {
   type: "footnoteDef";
@@ -84,6 +93,29 @@ let tasks = new Map<Tokens.ListItem, number>();
 const parser = new Marked({
   renderer: {
     html: htmlSource,
+    codespan: ({ text }) =>
+      inlineCodeFilePathCandidate(text) === null
+        ? false
+        : `<code data-file-code>${escapeHtml(text)}</code>`,
+    text(token) {
+      if (("tokens" in token && token.tokens) || ("escaped" in token && token.escaped))
+        return false;
+      const parts = prosePathParts(decodeEntities(token.text));
+      if (parts.length === 1 && typeof parts[0] === "string") return false;
+      return parts
+        .map((part) =>
+          typeof part === "string"
+            ? escapeHtml(part)
+            : `<span data-file-path>${escapeHtml(part.Path)}</span>`,
+        )
+        .join("");
+    },
+    // Marked's own writes `\` as `%5C`, which hides a drive path.
+    link({ href, tokens }) {
+      if (!href.includes("\\")) return false;
+      const value = escapeHtml(href).replaceAll('"', "&quot;");
+      return `<a href="${value}">${this.parser.parseInline(tokens)}</a>`;
+    },
     // Marked's own puts the checkbox in the item's tokens, so drawing them again adds another.
     listitem(item) {
       if (!item.task) return false;
@@ -155,7 +187,10 @@ const parser = new Marked({
   ],
 });
 
-/** Each task's checkbox has its place among `blockTasks` of all these in `data-task`. */
+/**
+ * Each task's checkbox has its place among `blockTasks` of all these in `data-task`. Code and prose
+ * that may name a file are marked for `RawHtml`.
+ */
 export function markdownHtml(tokens: Token[]): string {
   tasks = new Map(tokens.flatMap(blockTasks).map((item, index) => [item, index]));
   return parser.parser(tokens);

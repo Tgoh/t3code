@@ -38,6 +38,7 @@ import {
   fileLinkFromHref,
   fileLinkFromProse,
   fileLinkPathsKey,
+  fileLinkSource,
   type IFileChipMenuItem,
   type IFileLink,
   type IFileLinkHost,
@@ -626,6 +627,48 @@ function PlainLinkToken(props: ITokenProps) {
       }
     >
       {(target) => <ThreadChip target={target()} />}
+    </Show>
+  );
+}
+
+/** A file link among raw HTML: a link, code or a bare path that `RawHtml` found. */
+function HtmlFileLink(props: { source: HTMLElement }) {
+  const files = useContext(FileLinkContext);
+  const source = untrack(() => props.source);
+  const text = source.textContent ?? "";
+  const href = source.getAttribute("data-file-href");
+  const link = createMemo(() => {
+    if (href !== null) return fileLinkFromHref(href, files.cwd(), files.baseDir(), files.host());
+    return source.nodeName === "CODE"
+      ? fileLinkFromCode(text, files.cwd(), files.baseDir(), files.host())
+      : fileLinkFromProse(text, files.cwd(), files.host());
+  });
+  if (href === null)
+    return (
+      <Show when={link()} fallback={source}>
+        {(held) => (
+          <FileChip link={held()} copy={source.nodeName === "CODE" ? `\`${text}\`` : text} />
+        )}
+      </Show>
+    );
+  const label = [...source.childNodes];
+  const named = labelNamesFile(text, href);
+  return (
+    <Show
+      when={link()}
+      fallback={
+        <a data-tip={href} data-tip-hoverable>
+          {label}
+        </a>
+      }
+    >
+      {(held) => (
+        <FileChip
+          link={held()}
+          copy={fileLinkSource(text, href, held())}
+          {...(named ? {} : { label })}
+        />
+      )}
     </Show>
   );
 }
@@ -1608,7 +1651,12 @@ function TopBlock(props: {
       }
     >
       {(markup) => (
-        <RawHtml class="contents" markup={markup()} onTask={untrack(() => props.onTask)} />
+        <RawHtml
+          class="contents"
+          markup={markup()}
+          fileLink={(source) => <HtmlFileLink source={source} />}
+          onTask={untrack(() => props.onTask)}
+        />
       )}
     </Show>
   );
@@ -1700,7 +1748,6 @@ export function Markdown(props: {
     if (props.files === undefined) openMessageFragment(href, root);
     else props.files.OpenFragment(href, root);
   };
-  // Raw HTML can't hold a component, so sanitize marks its thread links and a click here opens them.
   const openHtmlThreadLink = (event: MouseEvent) => {
     const href = (event.target as Element)
       .closest("[data-thread-href]")
@@ -1752,6 +1799,7 @@ export function Markdown(props: {
               class="chat-markdown"
               onClick={onClick}
               markup={shown().Whole ?? ""}
+              fileLink={(source) => <HtmlFileLink source={source} />}
               onTask={editsTasks ? toggleInWhole : undefined}
             />
           </Show>

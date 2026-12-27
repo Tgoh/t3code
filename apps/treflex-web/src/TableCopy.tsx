@@ -108,6 +108,32 @@ function wrapTables(container: HTMLElement): ITableMount[] {
   });
 }
 
+/** An element that may name a file, taken out of the page for `Place` to hold its link. */
+export interface IFileLinkMount {
+  Source: HTMLElement;
+  Place: HTMLElement;
+}
+
+const FILE_LINKS = "a[data-file-href], code[data-file-code], span[data-file-path]";
+
+function takeFileLinks(container: HTMLElement): IFileLinkMount[] {
+  const found = [...container.querySelectorAll<HTMLElement>(FILE_LINKS)].filter(
+    (source) => source.parentElement?.closest("a") == null,
+  );
+  return found.map((source) => {
+    const place = document.createElement("span");
+    // A `#…` link can lead to an anchor that is a file link too.
+    for (const name of ["id", "data-fragment"]) {
+      const value = source.getAttribute(name);
+      if (value === null) continue;
+      place.setAttribute(name, value);
+      source.removeAttribute(name);
+    }
+    source.replaceWith(place);
+    return { Source: source, Place: place };
+  });
+}
+
 const INPUT = /<input\b[^>]*>/g;
 const CHECKED = ' checked=""';
 
@@ -125,6 +151,7 @@ function syncCheckboxes(container: HTMLElement, from: string, markup: string): b
 export function RawHtml(props: {
   markup: string;
   class: string;
+  fileLink: (source: HTMLElement) => JSX.Element;
   onClick?: JSX.EventHandler<HTMLDivElement, MouseEvent>;
   /**
    * Makes the checkboxes with a `data-task` work, told that number. Fixed for the mount. False
@@ -136,6 +163,7 @@ export function RawHtml(props: {
   let drawn: string | null = null;
   const [element, setElement] = createSignal<HTMLDivElement>();
   const [tables, setTables] = createSignal<ITableMount[]>([]);
+  const [links, setLinks] = createSignal<IFileLinkMount[]>([]);
   createRenderEffect(
     () => {
       const container = element();
@@ -155,6 +183,8 @@ export function RawHtml(props: {
           input.name = "markdown-task";
           input.setAttribute("aria-label", "Toggle task");
         }
+      // First, while the tables' own links are still in the container.
+      setLinks(takeFileLinks(container));
       setTables(wrapTables(container));
     },
   );
@@ -182,6 +212,9 @@ export function RawHtml(props: {
             </Portal>
           </>
         )}
+      </For>
+      <For each={links()}>
+        {(mount) => <Portal mount={mount.Place}>{props.fileLink(mount.Source)}</Portal>}
       </For>
     </>
   );
