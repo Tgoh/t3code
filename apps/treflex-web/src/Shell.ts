@@ -19,6 +19,7 @@ import {
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import {
+  attempt,
   getData,
   type ActionGenerator,
   type Entity,
@@ -41,11 +42,7 @@ import {
 } from "treflex";
 import { createProvider } from "treflex-solid";
 
-import {
-  type IThreadCommand,
-  threadCommandEffect,
-  withCommandId,
-} from "./Infrastructure/commandEffects";
+import { type IThreadCommand, sendThreadCommand } from "./Infrastructure/commandEffects";
 import type { IShownNotification } from "./Infrastructure/notifications";
 import { clockNowEffect } from "./Infrastructure/preferences";
 import {
@@ -62,7 +59,7 @@ import {
   threadNotificationTag,
 } from "./threadNotifications";
 import type { ISelection } from "./ThreadSession";
-import { serverError } from "./Infrastructure/serverError";
+import { ServerError } from "./Infrastructure/serverError";
 import { toast } from "./Infrastructure/toasts";
 import {
   type ITitleBatch,
@@ -258,7 +255,6 @@ export const visitShown = action(function* visitShown(
   visit.ThreadId = threadId;
   visit.Completion = completion;
   if (!needsVisit(row) && options.Opened !== true) return;
-  const environmentId = draft.EnvironmentId;
   const visitedAt = row.updatedAt;
   const command: IThreadCommand = {
     Kind: "visit",
@@ -267,23 +263,13 @@ export const visitShown = action(function* visitShown(
     ...(options.SearchQuery ? { SearchQuery: options.SearchQuery.slice(0, 200) } : {}),
   };
   visit.Unconfirmed = { ThreadId: threadId, VisitedAt: visitedAt };
-  try {
-    yield* open(
-      withCommandId((commandId) =>
-        threadCommandEffect({
-          EnvironmentId: environmentId,
-          ThreadId: threadId,
-          CommandId: commandId,
-          Command: command,
-        }),
-      ),
-    );
-  } catch (error) {
-    // A visit is bookkeeping the user didn't ask for, and the next one covers it.
-    serverError(error);
-    // A refusal and a dropped socket both arrive as a ServerError; only the second is worth a retry.
-    if (!(yield* streamState(draft)).Synchronized) return;
-  }
+  // A visit is bookkeeping the user didn't ask for, so its failure isn't shown.
+  const [failure] = yield* attempt(
+    open(sendThreadCommand(draft.EnvironmentId, threadId, command)),
+    ServerError,
+  );
+  // A refusal and a dropped socket both arrive as a ServerError; only the second is worth a retry.
+  if (failure && !(yield* streamState(draft)).Synchronized) return;
   const held = yield* lastVisit(draft);
   if (held.Unconfirmed?.ThreadId === threadId && held.Unconfirmed.VisitedAt === visitedAt)
     held.Unconfirmed = null;

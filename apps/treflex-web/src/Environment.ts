@@ -60,8 +60,8 @@ import {
   openInEditorEffect,
   openInFileManagerEffect,
   projectCommandEffect,
+  sendThreadCommand,
   startCloneEffect,
-  threadCommandEffect,
   withCommandId,
 } from "./Infrastructure/commandEffects";
 import {
@@ -118,9 +118,9 @@ import {
   refuseTranscript,
 } from "./Dictation";
 import type { IWireProject } from "./Infrastructure/wire";
-import { isUnanswered, ServerError, serverError } from "./Infrastructure/serverError";
+import { isUnanswered, ServerError } from "./Infrastructure/serverError";
 import { storedSideChatForkEffect, storeSideChatForkEffect } from "./Infrastructure/sideChatForks";
-import { toast } from "./Infrastructure/toasts";
+import { toastFailure } from "./Infrastructure/toasts";
 import type { IConfigIssue } from "./keybindingsWarning";
 import { lookUpLineageTitles } from "./lineageTitles";
 import type { IProjectFaviconTarget } from "./projectIcon";
@@ -510,11 +510,7 @@ const discardSideChat = action(function* discardSideChat(
   draft: IEnvironment,
   threadId: string,
 ): OpenGenerator {
-  try {
-    yield* threadCommand(draft, threadId, { Kind: "delete", OnlyIfUnused: true });
-  } catch (error) {
-    serverError(error);
-  }
+  yield* threadCommand(draft, threadId, { Kind: "delete", OnlyIfUnused: true });
 });
 
 // Follows resolveThreadOpenRoute in apps/web/src/lib/sideChatPane.ts.
@@ -564,8 +560,8 @@ export const startSideChat = action(
         CommandId: yield* generateGuid(),
       };
       yield* storeSideChatForkEffect({ ...parent, Fork: fork, CommandId: fork.CommandId });
-      try {
-        yield* open(
+      const [failure] = yield* attempt(
+        open(
           forkThreadEffect({
             EnvironmentId: environmentId,
             CommandId: fork.CommandId,
@@ -574,9 +570,10 @@ export const startSideChat = action(
             RunId: null,
             Title: "Side chat",
           }),
-        );
-      } catch (error) {
-        const failure = serverError(error);
+        ),
+        ServerError,
+      );
+      if (failure) {
         if (!isUnanswered(failure)) {
           yield* storeSideChatForkEffect({ ...parent, Fork: null, CommandId: fork.CommandId });
         }
@@ -784,24 +781,12 @@ export const threadCommand = action(function* threadCommand(
   threadId: string,
   command: IThreadCommand,
 ): OpenGenerator<boolean> {
-  const environmentId = draft.EnvironmentId;
-  try {
-    yield* open(
-      withCommandId((commandId) =>
-        threadCommandEffect({
-          EnvironmentId: environmentId,
-          ThreadId: threadId,
-          CommandId: commandId,
-          Command: command,
-        }),
-      ),
-    );
-  } catch (error) {
-    yield* toast({
-      Kind: "error",
-      Title: COMMAND_FAILURES[command.Kind] ?? "That didn't work",
-      Description: serverError(error).message,
-    });
+  const [failure] = yield* attempt(
+    open(sendThreadCommand(draft.EnvironmentId, threadId, command)),
+    ServerError,
+  );
+  if (failure) {
+    yield* toastFailure(COMMAND_FAILURES[command.Kind] ?? "That didn't work", failure);
     return false;
   }
   // Only an open thread's stream reports a deletion; the shell doesn't say why a row left.
@@ -980,14 +965,12 @@ export const projectCommand = action(function* projectCommand(
   projectId: string,
   command: IProjectCommand,
 ): OpenGenerator<boolean> {
-  try {
-    yield* sendProjectCommand(draft.EnvironmentId, projectId, command);
-  } catch (error) {
-    yield* toast({
-      Kind: "error",
-      Title: PROJECT_FAILURES[command.Kind] ?? "That didn't work",
-      Description: serverError(error).message,
-    });
+  const [failure] = yield* attempt(
+    sendProjectCommand(draft.EnvironmentId, projectId, command),
+    ServerError,
+  );
+  if (failure) {
+    yield* toastFailure(PROJECT_FAILURES[command.Kind] ?? "That didn't work", failure);
     return false;
   }
   if (command.Kind !== "delete") return true;
@@ -1014,15 +997,15 @@ export const removeProject = action(
     for (const session of Object.values(draft.Local.ThreadSessions)) {
       if (session.NewThreadProjectId === projectId) threadIds.add(session.ThreadId);
     }
-    try {
-      yield* sendProjectCommand(draft.EnvironmentId, projectId, {
+    const [failure] = yield* attempt(
+      sendProjectCommand(draft.EnvironmentId, projectId, {
         Kind: "delete",
         Force: true,
         ...confirmed,
-      });
-    } catch (error) {
-      return serverError(error).message;
-    }
+      }),
+      ServerError,
+    );
+    if (failure) return failure.message;
     for (const threadId of threadIds) yield* forgetSession(draft, threadId);
     return null;
   },
@@ -1035,17 +1018,13 @@ export const openInFileManager = action(function* openInFileManager(
   path: string,
   reveal = false,
 ): OpenGenerator {
-  try {
-    yield* open(
+  const [failure] = yield* attempt(
+    open(
       openInFileManagerEffect({ EnvironmentId: draft.EnvironmentId, Path: path, Reveal: reveal }),
-    );
-  } catch (error) {
-    yield* toast({
-      Kind: "error",
-      Title: "Unable to reveal file",
-      Description: serverError(error).message,
-    });
-  }
+    ),
+    ServerError,
+  );
+  if (failure) yield* toastFailure("Unable to reveal file", failure);
 });
 
 // Follows "Unable to open file" in apps/web/src/components/chat/MarkdownFileLink.tsx.
@@ -1057,9 +1036,8 @@ export const openInEditor = action(function* openInEditor(
   exact = false,
 ): OpenGenerator {
   const stored = draft.Local.Editor;
-  let opened: string;
-  try {
-    opened = yield* open(
+  const [failure, opened] = yield* attempt(
+    open(
       openInEditorEffect({
         EnvironmentId: draft.EnvironmentId,
         Path: path,
@@ -1067,13 +1045,11 @@ export const openInEditor = action(function* openInEditor(
         ProjectRoot: projectRoot,
         Stored: stored,
       }),
-    );
-  } catch (error) {
-    yield* toast({
-      Kind: "error",
-      Title: failureTitle,
-      Description: serverError(error).message,
-    });
+    ),
+    ServerError,
+  );
+  if (failure) {
+    yield* toastFailure(failureTitle, failure);
     return;
   }
   if (opened !== stored && draft.Local.Editor === stored) yield* preferEditor(draft, opened);
@@ -1123,24 +1099,26 @@ export function* editors(draft: IEnvironment): SelectorGenerator<IEditors> {
 // Follows handleAddProjectForEnvironment in apps/web/src/components/CommandPalette.tsx.
 export const addFolder = action(
   function* addFolder(draft: IEnvironment, workspaceRoot: string): OpenGenerator<string | null> {
-    const environmentId = draft.EnvironmentId;
     const existing = findProjectByPath(Object.values(draft.Replica.Shell.Projects), workspaceRoot);
     const created = existing === undefined;
     const archived = existing?.archivedAt != null;
     const projectId = existing?.id ?? (yield* generateGuid());
     const shownBefore = yield* select(shownPlace, draft);
-    try {
-      if (created) {
-        yield* sendProjectCommand(environmentId, projectId, {
+    const command: IProjectCommand | null = created
+      ? {
           Kind: "create",
           Title: inferProjectTitleFromPath(workspaceRoot),
           WorkspaceRoot: workspaceRoot,
-        });
-      } else if (archived) {
-        yield* sendProjectCommand(environmentId, projectId, { Kind: "unarchive" });
-      }
-    } catch (error) {
-      return serverError(error).message;
+        }
+      : archived
+        ? { Kind: "unarchive" }
+        : null;
+    if (command !== null) {
+      const [failure] = yield* attempt(
+        sendProjectCommand(draft.EnvironmentId, projectId, command),
+        ServerError,
+      );
+      if (failure) return failure.message;
     }
     const project = draft.Replica.Shell.Projects[projectId];
     if (!created && project === undefined) {
@@ -1198,12 +1176,11 @@ export const newProject = action(
   ): OpenGenerator<{ Error: string } | INewProject> {
     const environmentId = draft.EnvironmentId;
     const shownBefore = yield* select(shownPlace, draft);
-    let created: INewProject;
-    try {
-      created = yield* open(newProjectEffect({ EnvironmentId: environmentId, Name: name }));
-    } catch (error) {
-      return { Error: serverError(error).message };
-    }
+    const [failure, created] = yield* attempt(
+      open(newProjectEffect({ EnvironmentId: environmentId, Name: name })),
+      ServerError,
+    );
+    if (failure) return { Error: failure.message };
     if ((yield* select(shownPlace, draft)) === shownBefore)
       yield* newThread(draft, created.ProjectId);
     return created;
@@ -1219,18 +1196,16 @@ export const cloneControl = action(function* cloneControl(
   kind: "cancel" | "retry",
 ): OpenGenerator {
   const environmentId = draft.EnvironmentId;
-  try {
-    yield* open(
-      cloneControlEffect({ EnvironmentId: environmentId, ProjectId: projectId, Kind: kind }),
+  const [failure] = yield* attempt(
+    open(cloneControlEffect({ EnvironmentId: environmentId, ProjectId: projectId, Kind: kind })),
+    ServerError,
+  );
+  // Follows runCloneAction in apps/web/src/components/ProjectCloneToastCoordinator.tsx.
+  if (failure)
+    yield* toastFailure(
+      kind === "cancel" ? "Failed to cancel clone" : "Failed to retry clone",
+      failure,
     );
-  } catch (error) {
-    // Follows runCloneAction in apps/web/src/components/ProjectCloneToastCoordinator.tsx.
-    yield* toast({
-      Kind: "error",
-      Title: kind === "cancel" ? "Failed to cancel clone" : "Failed to retry clone",
-      Description: serverError(error).message,
-    });
-  }
 });
 
 export function* selectedOpenThread(draft: IEnvironment): SelectorGenerator<IOpenThread | null> {

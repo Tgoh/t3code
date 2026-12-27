@@ -6,6 +6,7 @@ import {
   type UsageAccessRequest,
 } from "@t3tools/contracts";
 import {
+  attempt,
   entity,
   type ActionGenerator,
   type OpenGenerator,
@@ -31,8 +32,8 @@ import {
   updateProviderEffect,
   updateServerSettingsEffect,
 } from "./Infrastructure/settings";
-import { serverError } from "./Infrastructure/serverError";
-import { toast } from "./Infrastructure/toasts";
+import { ServerError } from "./Infrastructure/serverError";
+import { toast, toastFailure } from "./Infrastructure/toasts";
 import {
   isProviderUpdateActive,
   type IProviderUpdateRun,
@@ -361,18 +362,16 @@ export const answerUsageAccess = action(
     for (const answer of answers) {
       const settings = draft.Replica.Config?.settings;
       if (settings === undefined) return;
-      try {
-        yield* updateServerSettings(
+      const [failure] = yield* attempt(
+        updateServerSettings(
           draft,
           {},
           usageAccessWrite(settings, answer.InstanceId, answer.Driver, answer.Allowed),
-        );
-      } catch (error) {
-        yield* toast({
-          Kind: "error",
-          Title: "Could not save usage access",
-          Description: serverError(error).message,
-        });
+        ),
+        ServerError,
+      );
+      if (failure) {
+        yield* toastFailure("Could not save usage access", failure);
         return;
       }
     }
@@ -415,21 +414,17 @@ export const updateProvider = action(
     );
     if (provider === undefined || isProviderUpdateActive(provider)) return;
     const name = PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver;
-    try {
-      yield* open(
+    const [failure] = yield* attempt(
+      open(
         runProviderUpdate(
           draft.EnvironmentId,
           { Driver: provider.driver, InstanceId: instanceId, Name: name },
           targetVersion,
         ),
-      );
-    } catch (error) {
-      yield* toast({
-        Kind: "error",
-        Title: `Could not update ${name}`,
-        Description: serverError(error).message,
-      });
-    }
+      ),
+      ServerError,
+    );
+    if (failure) yield* toastFailure(`Could not update ${name}`, failure);
   },
   { whileRunning: "ignore" },
 );
@@ -442,14 +437,16 @@ export const updateAllProviders = action(
     if (targets.length === 0) return;
     const outcomes = yield* open(
       parallelSettled(
-        ...targets.map((target) => runProviderUpdate(draft.EnvironmentId, target, null)),
+        ...targets.map((target) =>
+          attempt(runProviderUpdate(draft.EnvironmentId, target, null), ServerError),
+        ),
       ),
     );
     const runs = outcomes.map((outcome, index): IProviderUpdateRun => {
+      if (!outcome.ok) throw outcome.error;
       const target = targets[index]!;
-      return outcome.ok
-        ? { ...target, Providers: outcome.value }
-        : { ...target, Error: serverError(outcome.error).message };
+      const [failure, providers] = outcome.value;
+      return failure ? { ...target, Error: failure.message } : { ...target, Providers: providers };
     });
     const view = providerUpdateToast(runs, draft.Label || "This machine");
     if (view !== null) yield* toast(view);

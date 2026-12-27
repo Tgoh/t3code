@@ -243,6 +243,21 @@ interface IThreadCommandEffect extends Effect {
 
 export const threadCommandEffect = defineEffect<IThreadCommandEffect, void>("threadCommand");
 
+/** Sends a thread command under a new command id; throws the server's refusal. */
+export const sendThreadCommand = (
+  environmentId: string,
+  threadId: string,
+  command: IThreadCommand,
+) =>
+  withCommandId((commandId) =>
+    threadCommandEffect({
+      EnvironmentId: environmentId,
+      ThreadId: threadId,
+      CommandId: commandId,
+      Command: command,
+    }),
+  );
+
 export type IProjectCommand =
   | { Kind: "create"; Title: string; WorkspaceRoot: string }
   | { Kind: "pin" }
