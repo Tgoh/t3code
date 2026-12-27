@@ -21,6 +21,14 @@ export function typeIntoComposer(typed: ITypedText): boolean {
   );
 }
 
+/** Asks the thread's queue to open with this message's editor focused. */
+export const EDIT_QUEUED_EVENT = "treflex:edit-queued";
+
+export interface IEditQueued {
+  ThreadId: string;
+  RunId: string;
+}
+
 /**
  * Asks the thread's composer to expand and put the caret at the end, once the restored text has
  * rendered. An event, because a collapsed phone composer hides its prompt and only it can expand.

@@ -4,6 +4,7 @@ import {
   getTraitSelectChange,
   isReasoningControl,
   replaceDescriptorCurrentValue,
+  stepProviderOptionChoice,
 } from "@t3tools/client-runtime/model-traits";
 import { rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
 import {
@@ -191,6 +192,18 @@ export function withSelectValue(
       change.modelOptions,
     ),
   );
+}
+
+/** The selection one reasoning level up or down, or null when the model has no other level. */
+export function withSteppedEffort(
+  traits: ITraits,
+  selection: IWireModelSelection,
+  direction: 1 | -1,
+): IWireModelSelection | null {
+  if (traits.Effort?.Kind !== "select") return null;
+  const descriptor = traits.Effort.Descriptor;
+  const next = stepProviderOptionChoice(descriptor, selectValue(descriptor, selection), direction);
+  return next === null ? null : withSelectValue(traits, selection, descriptor, next.id);
 }
 
 export function withBooleanValue(

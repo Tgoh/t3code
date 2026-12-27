@@ -4,6 +4,7 @@ import { held, implementation } from "treflex";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import type { IChecklistStep } from "./checklist";
+import { EDIT_QUEUED_EVENT } from "./composerFocus";
 import { delayEffect } from "./Infrastructure/delay";
 import { storeDraftEffect } from "./Infrastructure/draftMemory";
 import { featureTree, setField } from "./testing/featureTree";
@@ -118,5 +119,27 @@ describe("the turn status popovers", () => {
     status.press();
     expect(editor()?.value).toBe("half");
     expect(status.toggle()!.textContent).toContain("1 queued, editing");
+  });
+
+  it("the edit shortcut opens its own thread's queue on the editor, and ending the edit closes it", async () => {
+    const status = show(null, queuedRun);
+    const ask = (ThreadId: string) => {
+      window.dispatchEvent(
+        new CustomEvent(EDIT_QUEUED_EVENT, { detail: { ThreadId, RunId: "run-1" } }),
+      );
+      flush();
+    };
+    ask("another");
+    expect(status.expanded()).toBe("false");
+    status.press();
+    document.querySelector<HTMLButtonElement>('button[aria-label="Edit queued message"]')!.click();
+    flush();
+    status.press();
+    ask("thread-1");
+    const editor = document.querySelector<HTMLTextAreaElement>("textarea")!;
+    expect(document.activeElement).toBe(editor);
+    editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    flush();
+    expect(status.expanded()).toBe("false");
   });
 });

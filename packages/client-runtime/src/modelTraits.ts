@@ -68,6 +68,27 @@ export function selectableProviderOptionChoices(
   );
 }
 
+/** The next level a picker offers in `direction`, wrapping past the end, or null with no other. */
+export function stepProviderOptionChoice(
+  descriptor: Extract<ProviderOptionDescriptor, { type: "select" }>,
+  current: string | null,
+  direction: 1 | -1,
+): ProviderOptionChoice | null {
+  const choices = selectableProviderOptionChoices(descriptor);
+  if (choices.length < 2) return null;
+  // Walk the full catalog order so a typed Ultrathink keeps its place, then land on a pickable level.
+  const ordered = direction > 0 ? descriptor.options : [...descriptor.options].reverse();
+  const position =
+    [current, getDescriptorStringValue(descriptor)]
+      .map((value) => ordered.findIndex((option) => option.id === value))
+      .find((index) => index >= 0) ?? -1;
+  return (
+    [...ordered.slice(position + 1), ...ordered.slice(0, Math.max(position, 0))].find((option) =>
+      choices.includes(option),
+    ) ?? null
+  );
+}
+
 export function getPromptControlledTraits(
   descriptors: ReadonlyArray<ProviderOptionDescriptor>,
   prompt: string,

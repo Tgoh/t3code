@@ -1,7 +1,16 @@
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
 import { useInFlight, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 import type { JSX } from "@solidjs/web";
-import { type Accessor, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
+import {
+  type Accessor,
+  createMemo,
+  createSignal,
+  flush,
+  For,
+  onSettled,
+  Show,
+  untrack,
+} from "solid-js";
 
 import { SECOND, useTick } from "./AgentElapsed";
 import {
@@ -14,8 +23,11 @@ import {
   liveSteps,
 } from "./checklist";
 import { isAlternate, MOD_LABEL } from "./Composer";
+import { EDIT_QUEUED_EVENT, focusComposerAtEnd, type IEditQueued } from "./composerFocus";
 import Environment from "./Environment";
 import { ChevronUp, CornerUpRight, PenLine, Square, SquareCheck, X } from "./icons";
+import { withShortcut } from "./keybindings";
+import { useNavigation } from "./navigation";
 import OpenThread, {
   isRowVisible,
   runMessage,
@@ -183,6 +195,7 @@ function ChecklistSteps(props: {
 function StatusPopover(props: {
   label: string;
   toggle: HTMLButtonElement;
+  initialFocus?: ((popup: HTMLElement) => HTMLElement | null) | undefined;
   onClose: () => void;
   children: JSX.Element;
 }) {
@@ -195,6 +208,7 @@ function StatusPopover(props: {
       padding="compact"
       class="w-(--anchor-width)"
       label={props.label}
+      {...(props.initialFocus ? { initialFocus: props.initialFocus } : {})}
       onClose={props.onClose}
     >
       <div class="max-h-[min(24rem,50dvh)] overflow-y-auto text-[14px] text-foreground">
@@ -277,8 +291,14 @@ function Checklist(props: { checklist: IChecklist }) {
   );
 }
 
+/** Whether the queue's shortcuts act on this message: Send now on the first, Edit on the last. */
+interface IQueuePlace {
+  First: boolean;
+  Last: boolean;
+}
+
 // Follows QueuedMessage's actions in apps/web/src/components/chat/QueuedRunsControl.tsx.
-function QueuedRow(props: { runId: string }) {
+function QueuedRow(props: { runId: string; place: IQueuePlace; onEdited: () => void }) {
   const thread = useProvider(OpenThread);
   const threadState = useEntity(thread);
   const session = useProvider(ThreadSession);
@@ -288,7 +308,11 @@ function QueuedRow(props: { runId: string }) {
   const sessionFollowUpBehavior = useSelect(followUpBehavior, session);
   const queueing = useInFlight(queueAction, () => sessionState());
   const editing = () => sessionState().QueuedEdits[props.runId]?.Text ?? null;
-  const cancel = () => dispatch(cancelQueuedEdit, session, props.runId);
+  const cancel = () => {
+    void dispatch(cancelQueuedEdit, session, props.runId);
+    props.onEdited();
+  };
+  const navigation = useNavigation();
   const [editor, setEditor] = createSignal<HTMLTextAreaElement>();
   const message = () => runMessage(threadState(), props.runId);
   const editable = () => message()?.context?.guest === undefined;
@@ -299,11 +323,14 @@ function QueuedRow(props: { runId: string }) {
   const save = (alternate: boolean) => {
     const text = editing() ?? "";
     if (text.trim() === "") return;
-    dispatch(queueAction, session, {
+    void dispatch(queueAction, session, {
       Kind: "edit",
       RunId: props.runId,
       Text: text,
       Alternate: alternate,
+    }).then(() => {
+      flush();
+      if (editing() === null) props.onEdited();
     });
   };
   return (
@@ -353,7 +380,15 @@ function QueuedRow(props: { runId: string }) {
             variant="ghost-muted"
             size="icon-xs"
             aria-label="Send now"
-            data-tip="Send now"
+            data-tip={withShortcut(
+              "Send now",
+              props.place.First
+                ? navigation.shortcut("thread.steerQueuedMessage", {
+                    composerFocus: true,
+                    composerEmpty: true,
+                  })
+                : null,
+            )}
             disabled={queueing() || !canSendNow()}
             onClick={() => dispatch(queueAction, session, { Kind: "sendNow", RunId: props.runId })}
           >
@@ -364,7 +399,12 @@ function QueuedRow(props: { runId: string }) {
               variant="ghost-muted"
               size="icon-xs"
               aria-label="Edit queued message"
-              data-tip="Edit"
+              data-tip={withShortcut(
+                "Edit",
+                props.place.Last
+                  ? navigation.shortcut("thread.editQueuedMessage", { composerFocus: true })
+                  : null,
+              )}
               disabled={queueing()}
               onClick={() => {
                 dispatch(beginQueuedEdit, session, props.runId);
@@ -392,6 +432,8 @@ function QueuedRow(props: { runId: string }) {
 
 function QueuedPopover(props: {
   working: boolean;
+  /** Opened by the Edit shortcut: focus starts in the editor, and goes back once the edit ends. */
+  forEdit: boolean;
   toggle: HTMLButtonElement;
   onClose: () => void;
 }) {
@@ -402,7 +444,12 @@ function QueuedPopover(props: {
   const sessionState = useEntity(session);
   const queueing = useInFlight(queueAction, () => sessionState());
   return (
-    <StatusPopover label="Queued messages" toggle={props.toggle} onClose={props.onClose}>
+    <StatusPopover
+      label="Queued messages"
+      toggle={props.toggle}
+      initialFocus={props.forEdit ? (popup) => popup.querySelector("textarea") : undefined}
+      onClose={props.onClose}
+    >
       <div class={BANNER_TITLE}>
         <strong>Queued</strong>
         <Show when={!props.working}>
@@ -416,7 +463,19 @@ function QueuedPopover(props: {
           </Button>
         </Show>
       </div>
-      <For each={threadQueuedRunIds()}>{(runId) => <QueuedRow runId={runId} />}</For>
+      <For each={threadQueuedRunIds()}>
+        {(runId, index) => (
+          <QueuedRow
+            runId={runId}
+            place={{ First: index() === 0, Last: index() === threadQueuedRunIds().length - 1 }}
+            onEdited={() => {
+              if (!props.forEdit) return;
+              props.onClose();
+              focusComposerAtEnd(sessionState().ThreadId);
+            }}
+          />
+        )}
+      </For>
     </StatusPopover>
   );
 }
@@ -425,16 +484,24 @@ function QueuedToggle(props: { queued: number; working: boolean }) {
   const session = useProvider(ThreadSession);
   const sessionState = useEntity(session);
   const editing = () => Object.keys(sessionState().QueuedEdits).length > 0;
-  const [open, setOpen] = createSignal(false);
+  const [open, setOpen] = createSignal<"list" | "edit" | null>(null);
   const [toggle, setToggle] = createSignal<HTMLButtonElement>();
+  onSettled(() => {
+    const onEdit = (event: Event) => {
+      if ((event as CustomEvent<IEditQueued>).detail.ThreadId === sessionState().ThreadId)
+        setOpen("edit");
+    };
+    window.addEventListener(EDIT_QUEUED_EVENT, onEdit);
+    return () => window.removeEventListener(EDIT_QUEUED_EVENT, onEdit);
+  });
   return (
     <>
       <button
         ref={setToggle}
         class={`${QUEUED_TOGGLE} group-data-checklist/status:h-(--checklist-row-height)`}
         aria-haspopup="dialog"
-        aria-expanded={open() ? "true" : "false"}
-        onClick={() => setOpen((held) => !held)}
+        aria-expanded={open() !== null ? "true" : "false"}
+        onClick={() => setOpen((held) => (held === null ? "list" : null))}
       >
         <Show when={props.working}>
           <span class="mr-0.5">·</span>
@@ -442,9 +509,14 @@ function QueuedToggle(props: { queued: number; working: boolean }) {
         {props.queued} queued{editing() ? ", editing" : ""}
         <ChevronUp />
       </button>
-      <Presence when={open() && toggle()}>
+      <Presence when={open() !== null && toggle()}>
         {(held) => (
-          <QueuedPopover working={props.working} toggle={held()} onClose={() => setOpen(false)} />
+          <QueuedPopover
+            working={props.working}
+            forEdit={open() === "edit"}
+            toggle={held()}
+            onClose={() => setOpen(null)}
+          />
         )}
       </Presence>
     </>
