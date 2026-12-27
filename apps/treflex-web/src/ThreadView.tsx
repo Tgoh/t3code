@@ -47,6 +47,7 @@ import OpenThread, {
   timelineIds,
   type IOpenThread,
 } from "./OpenThread";
+import { OriginDivider } from "./OriginDivider";
 import { ProviderSubagentBar } from "./ProviderSubagentBar";
 import { PendingApproval, PendingQuestion, UnansweredRequest } from "./RequestViews";
 import { type ISurface, shownSurface, threadSurfaceId } from "./RightPanel";
@@ -824,6 +825,7 @@ const ThreadConversationBody = (
                 <Show when={threadState().History} keyed>
                   {(history) => <LoadEarlier state={history} />}
                 </Show>
+                <OriginDivider />
               </Show>
             </div>
             <For each={responses()?.Starts}>
