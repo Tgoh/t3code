@@ -828,25 +828,25 @@ function PickerContent(props: {
                 style={{ "overflow-y": "auto" }}
               >
                 <div class="pl-2 pr-px">
-                  <For each={models()}>
+                  <For each={models()} keyed={(model) => modelKey(model.InstanceId, model.Slug)}>
                     {(model, index) => (
                       <>
                         <Show when={index() > 0}>
                           <div class="h-0.5" />
                         </Show>
                         <ModelListRow
-                          model={model}
-                          selected={isSelected(model)}
+                          model={model()}
+                          selected={isSelected(model())}
                           favoriteStarOnHover={tab() === FAVORITES_TAB && !searching()}
-                          disabledReason={blockOf(model.InstanceId)}
-                          shortcut={jumpShortcut(model)}
-                          onChoose={(event) => choose(model, event.shiftKey)}
+                          disabledReason={blockOf(model().InstanceId)}
+                          shortcut={jumpShortcut(model())}
+                          onChoose={(event) => choose(model(), event.shiftKey)}
                           onToggleFavorite={() =>
                             void dispatch(
                               toggleModelFavorite,
                               environment,
-                              model.InstanceId,
-                              model.Slug,
+                              model().InstanceId,
+                              model().Slug,
                             )
                           }
                         />
