@@ -1,3 +1,4 @@
+import { pastedSecretReference } from "@t3tools/client-runtime/secret-request";
 import { describe, expect, it } from "vite-plus/test";
 
 import { chipBlocks, type IChipLookup, labelThreadLinks, namedText } from "./chipDocument";
@@ -8,6 +9,7 @@ const lookup: IChipLookup = {
 };
 
 const LINK = "[Fix \\[it\\]](t3-thread://v2/env-1/t-1)";
+const SECRET = pastedSecretReference("MY_KEY", `C:\\t3\\secrets\\files\\${"0a".repeat(16)}`);
 const kinds = (text: string) =>
   chipBlocks(text, lookup).map((paragraph) =>
     (paragraph.content ?? []).map((node) => (node.type === "text" ? node.text : node.type)),
@@ -37,6 +39,7 @@ describe("chipBlocks", () => {
       ],
     ]);
     expect(kinds("$other model:codex/nope x")).toEqual([["$other model:codex/nope x"]]);
+    expect(kinds(`use ${SECRET} now`)).toEqual([["use ", "composer-secret", " now"]]);
   });
 
   it("shows a thread link's label without its escapes", () => {
@@ -57,6 +60,7 @@ describe("chipBlocks", () => {
       `[x](t3-context://v1/thread/treflex-link-0) ${LINK}`,
       "[bad](t3-thread://v2/only) [v1](t3-thread://v1/t-1)",
       "@src/a.ts $deploy \n  - x\t",
+      `use ${SECRET} now`,
     ];
     for (const draft of drafts) expect(written(draft)).toBe(draft);
     expect(written(`src/a ${LINK}`, 5)).toBe(`src/a ${LINK}`);
@@ -74,9 +78,9 @@ describe("chipBlocks", () => {
 });
 
 describe("namedText", () => {
-  it("names files and threads, keeps other text, and joins lines", () => {
-    expect(namedText(`see [a.ts](src/a.ts) and ${LINK}\nthen $deploy **now**`)).toBe(
-      "see a.ts and Fix [it] then $deploy **now**",
+  it("names files, saved keys and threads, keeps other text, and joins lines", () => {
+    expect(namedText(`see [a.ts](src/a.ts) and ${LINK}\nthen $deploy **now** ${SECRET}`)).toBe(
+      "see a.ts and Fix [it] then $deploy **now** MY_KEY",
     );
   });
 });

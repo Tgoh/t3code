@@ -244,6 +244,18 @@ export const chooseWorktree = action(function* chooseWorktree(
   yield* workspaceChanged(draft);
 });
 
+/** Picks "Previous worktree" where the workspace menu offers it, and answers whether it did. */
+export const choosePreviousWorktree = action(function* choosePreviousWorktree(
+  draft: IThreadSession,
+): ActionGenerator<boolean> {
+  const offered = yield* select(offeredWorktree, draft);
+  if (offered === null || draft.SeveralModels !== undefined || !(yield* changeable(draft)))
+    return false;
+  if ((yield* select(draftWorkspace, draft))?.OffersModes !== true) return false;
+  yield* chooseWorktree(draft, offered.WorktreePath, offered.Branch);
+  return true;
+});
+
 /** Picks the branch a new worktree starts from. */
 export const chooseBase = action(function* chooseBase(
   draft: IThreadSession,

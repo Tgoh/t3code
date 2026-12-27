@@ -1,8 +1,12 @@
 import { sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
+import { canForkFromRun } from "@t3tools/client-runtime/state/thread-workflows";
 import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
 import { getData, type SelectorGenerator } from "treflex";
 
+import { hasCompactableConversation } from "./compaction";
 import type { ISlashOffers } from "./composerMenu";
+import { isRowVisible, threadSynchronized, timelineItem } from "./OpenThread";
+import { canForkItem } from "./rewind";
 import type { IThreadSession } from "./ThreadSession";
 
 export interface ISideChatOffer {
@@ -48,7 +52,65 @@ export function* canClear(draft: IThreadSession): SelectorGenerator<boolean> {
   );
 }
 
+export type ILatestFork =
+  | { Kind: "run"; SourceThreadId: string; RunId: string }
+  /** The loaded history holds no finished response, so an earlier page has to say. */
+  | { Kind: "earlier"; Cursor: string };
+
+// Follows latestForkTargetAtom in packages/client-runtime/src/state/threadDetail.ts.
+/** What `/fork` forks from, or null when the last response can't be. */
+export function* latestFork(draft: IThreadSession): SelectorGenerator<ILatestFork | null> {
+  const replica = yield* getData(draft, "Replica");
+  const open = replica?.OpenThreads[draft.ThreadId];
+  if (open?.Thread == null) return null;
+  const id = open.Timeline.findLast((entry) => {
+    const item = timelineItem(open, entry);
+    return (
+      item?.type === "assistant_message" && item.status === "completed" && isRowVisible(open, entry)
+    );
+  });
+  if (id === undefined) {
+    const history = open.History;
+    return history?.HasMore === true && history.Cursor !== null
+      ? { Kind: "earlier", Cursor: history.Cursor }
+      : null;
+  }
+  const item = timelineItem(open, id)!;
+  if (item.runId === null) return null;
+  const sourceThreadId = open.Rows[id]!.sourceThreadId;
+  const source = replica?.OpenThreads[sourceThreadId] ?? open;
+  const run = source.Runs[item.runId];
+  if ((run !== undefined && !canForkFromRun(run)) || !canForkItem(source, item)) return null;
+  return { Kind: "run", SourceThreadId: sourceThreadId, RunId: item.runId };
+}
+
+// Follows compactThreadUnavailable in apps/web/src/components/ChatView.tsx.
+/** Whether the thread can take the provider's `/compact`. */
+function* canCompact(draft: IThreadSession): SelectorGenerator<boolean> {
+  const replica = yield* getData(draft, "Replica");
+  const open = replica?.OpenThreads[draft.ThreadId];
+  if (open?.Thread == null || !(yield* threadSynchronized(open))) return false;
+  return (
+    draft.Attachments.length === 0 &&
+    !orchestrationV2WorktreePending(
+      open.Thread.worktreePath ?? null,
+      Object.values(open.Runs) as never,
+    ) &&
+    Object.values(open.RuntimeRequests).every((request) => request.status !== "pending") &&
+    hasCompactableConversation(
+      open,
+      replica?.Shell.Threads[draft.ThreadId]?.latestUserMessageAt ?? null,
+    )
+  );
+}
+
 export function* slashOffers(draft: IThreadSession): SelectorGenerator<ISlashOffers> {
   const { Listed, Blocked } = yield* sideChatOffer(draft);
-  return { SideChat: Listed ? { Blocked } : null, Clear: yield* canClear(draft) };
+  return {
+    SideChat: Listed ? { Blocked } : null,
+    Secret: (yield* getData(draft, "Replica"))?.Config?.pastedSecretFiles === true,
+    Fork: (yield* latestFork(draft)) !== null,
+    Clear: yield* canClear(draft),
+    Compact: yield* canCompact(draft),
+  };
 }

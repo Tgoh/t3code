@@ -78,6 +78,19 @@ export const ComposerModelNode = Node.create({
   },
 });
 
+export const ComposerSecretNode = Node.create({
+  name: "composer-secret",
+  group: "inline",
+  inline: true,
+  atom: true,
+  addAttributes() {
+    return { name: { default: "" }, source: { default: "" } };
+  },
+  renderHTML({ node }) {
+    return ["span", {}, node.attrs.source];
+  },
+});
+
 export const ComposerContextReferenceNode = Node.create({
   name: "composer-context-reference",
   group: "inline",

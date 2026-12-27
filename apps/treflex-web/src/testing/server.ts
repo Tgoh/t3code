@@ -141,6 +141,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/diagnostics")
   | typeof import("../Infrastructure/dictation")
   | typeof import("../Infrastructure/draftMemory")
+  | typeof import("../Infrastructure/composerRequests")
   | typeof import("../Infrastructure/environmentInfo")
   | typeof import("../Infrastructure/fileTreeMemory")
   | typeof import("../Infrastructure/licenses")
@@ -350,6 +351,7 @@ export async function connect({
       device.Editor = effect.Editor;
     },
     clockNow: () => device.Now,
+    focusComposer: () => {},
     toast: ({ $Type: _type, ...request }) => {
       toasts.push(request);
     },

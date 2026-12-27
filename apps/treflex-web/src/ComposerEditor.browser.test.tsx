@@ -1,6 +1,7 @@
 import { render } from "@solidjs/web";
 import { clearAllComposerDraftHistory } from "@t3tools/client-runtime/composer-editor/draft-history-cache";
 import type { ComposerSelectionRange } from "@t3tools/client-runtime/composer-editor/selection";
+import { pastedSecretReference } from "@t3tools/client-runtime/secret-request";
 import { createSignal, flush, onCleanup } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -37,7 +38,9 @@ function mountedChip(props: { chip: IComposerChip }) {
       ? chip.Path
       : chip.Kind === "skill" || chip.Kind === "thread"
         ? chip.Label
-        : chip.Model;
+        : chip.Kind === "secret"
+          ? chip.Name
+          : chip.Model;
   return (
     <button type="button" class="chip" onClick={() => chipClicks.push(label)}>
       {label}
@@ -234,6 +237,14 @@ describe("formatting", () => {
     const { editor, chips } = rich({ value });
     expect(editor.text()).toBe(value);
     expect(chips()).toEqual(["Fix login", "Fix login", "Fix login"]);
+  });
+
+  it("shows a saved key by its name and keeps its reference", () => {
+    const key = pastedSecretReference("MY_KEY", `C:\\t3\\secrets\\files\\${"0a".repeat(16)}`);
+    const { editor, chips } = rich({ value: "use please" });
+    editor.replace(`use ${key} please`, 0);
+    expect(editor.text()).toBe(`use ${key} please`);
+    expect(chips()).toEqual(["MY_KEY"]);
   });
 
   it("tells the menus to stay shut in code", async () => {

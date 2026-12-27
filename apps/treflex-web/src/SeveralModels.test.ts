@@ -13,6 +13,7 @@ import {
   addAttachments,
   chooseModel,
   effectiveModel,
+  type ISendFollow,
   runtimeModes,
   send,
   setDraft,
@@ -122,8 +123,8 @@ async function draftIn({
     pick: (model: string) => server.runtime.dispatch(chooseModel, session(), instance, model),
     toggle: (model: string) => server.runtime.dispatch(toggleModel, session(), instance, model),
     write: (text: string) => server.runtime.dispatch(setDraft, session(), text),
-    post: async () => {
-      await server.runtime.dispatch(send, session());
+    post: async (follow: ISendFollow = "stay") => {
+      await server.runtime.dispatch(send, session(), "auto", [], follow);
       await settled();
     },
   };
@@ -192,6 +193,21 @@ describe("sending to several models", () => {
     expect(at.chosen()).toEqual(["one", "two"]);
     expect(at.forgotten).toEqual(["file-1"]);
     expect(at.takeToasts()).toMatchObject([{ Title: "Started 2 threads in background" }]);
+  });
+
+  it("stays in the same box for a background send, which starts in the background anyway", async () => {
+    const at = await draftIn();
+    await at.pick("one");
+    await at.toggle("two");
+    const open = at.environment().Local.SelectedThreadId;
+    await at.write("Fix it");
+    await at.post("background");
+    expect(models(at.sent)).toEqual(["one", "two"]);
+    expect(at.environment().Local.SelectedThreadId).toBe(open);
+    expect(at.draft().Draft).toBe("");
+    expect(at.takeToasts().map((toast) => toast.Title)).toEqual([
+      "Started 2 threads in background",
+    ]);
   });
 
   it("brings the message back for the models that failed", async () => {

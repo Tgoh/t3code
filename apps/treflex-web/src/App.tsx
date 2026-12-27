@@ -21,7 +21,11 @@ import { ProjectBadge } from "./brand";
 import { reopenClosedTab } from "./ClosedTabs";
 import { CommandPalette } from "./CommandPalette";
 import { Composer, COMPOSER_LANE, FileDropSection } from "./Composer";
-import { TOGGLE_DICTATION_EVENT, typeIntoComposer } from "./composerFocus";
+import {
+  FOCUS_OPEN_COMPOSER_EVENT,
+  TOGGLE_DICTATION_EVENT,
+  typeIntoComposer,
+} from "./composerFocus";
 import {
   pasteToFocusComposer,
   shouldRedirectInputToComposer,
@@ -50,6 +54,7 @@ import {
   type INavigation,
   type IPaletteView,
   NavigationContext,
+  OPEN_THREAD_EVENT,
   RENAME_THREAD_EVENT,
   SEARCH_SELECTOR,
 } from "./navigation";
@@ -438,6 +443,9 @@ const EnvironmentViewBody = () => {
   const onPointerDown = (event: PointerEvent) => {
     if (event.target instanceof Node) overlays.press(event.target);
   };
+  const onOpenThread = (event: Event) => goToThread((event as CustomEvent<string>).detail);
+  window.addEventListener(OPEN_THREAD_EVENT, onOpenThread);
+  window.addEventListener(FOCUS_OPEN_COMPOSER_EVENT, focusComposer);
   window.addEventListener("keydown", keys.onKeyDown);
   window.addEventListener("keydown", undoKeys.onKeyDown, true);
   window.addEventListener("input", undoKeys.onInput, true);
@@ -458,6 +466,8 @@ const EnvironmentViewBody = () => {
   onCleanup(() => {
     window.removeEventListener("beforeunload", onBeforeUnload);
     document.removeEventListener("visibilitychange", onVisibilityChange);
+    window.removeEventListener(OPEN_THREAD_EVENT, onOpenThread);
+    window.removeEventListener(FOCUS_OPEN_COMPOSER_EVENT, focusComposer);
     window.removeEventListener("keydown", keys.onKeyDown);
     window.removeEventListener("keydown", undoKeys.onKeyDown, true);
     window.removeEventListener("input", undoKeys.onInput, true);

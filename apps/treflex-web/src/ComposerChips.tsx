@@ -9,6 +9,7 @@ import {
   CONTEXT_CHIP,
   CONTEXT_CHIP_LABEL,
   ModelChip,
+  SecretChip,
   SkillChip,
   useOpenInPanel,
 } from "./ContextChip";
@@ -86,6 +87,8 @@ export function useComposerChips(skills: () => readonly ServerProviderSkill[]): 
           );
         case "model":
           return <ModelChip instanceId={chip.InstanceId} model={chip.Model} source={chip.Source} />;
+        case "secret":
+          return <SecretChip name={chip.Name} />;
         case "thread":
           return <LinkedThreadChip href={chip.Href} label={chip.Label} />;
       }

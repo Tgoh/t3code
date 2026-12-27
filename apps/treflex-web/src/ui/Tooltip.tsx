@@ -1,4 +1,4 @@
-import type { JSX } from "@solidjs/web";
+import { type JSX, Portal } from "@solidjs/web";
 import {
   type Component,
   createComponent,
@@ -119,6 +119,53 @@ function renderCard(card: ICard): JSX.Element {
   );
   onCleanup(() => dispose());
   return view;
+}
+
+export interface IHeldTip {
+  Trigger: HTMLElement;
+  Text: string;
+}
+
+/** A tooltip its caller opens and closes, for a trigger that needs neither the pointer nor focus. */
+export function HeldTooltip(props: { tip: IHeldTip | null; onLost: () => void }) {
+  return (
+    <Presence when={props.tip} keyed>
+      {(tip) => (
+        <Portal>
+          <HeldPopup tip={tip()} onLost={props.onLost} />
+        </Portal>
+      )}
+    </Presence>
+  );
+}
+
+function HeldPopup(props: { tip: IHeldTip; onLost: () => void }) {
+  const presence = usePresence();
+  const { Trigger: trigger, Text: text } = props.tip;
+  const [positioner, setPositioner] = createSignal<HTMLDivElement>();
+  onSettled(() => {
+    const element = positioner();
+    return element === undefined ? undefined : followTip(element, trigger, () => props.onLost());
+  });
+  return (
+    <div
+      ref={setPositioner}
+      class={POSITIONER}
+      style={{ position: "fixed", left: "0px", top: "0px", transition: "none" }}
+      data-slot="tooltip-positioner"
+    >
+      <div
+        ref={(popup) => presence.track(popup)}
+        class={[POPUP, POPUP_SURFACE.default, POPUP_TEXT.default].join(" ")}
+        role="tooltip"
+        data-slot="tooltip-popup"
+      >
+        <div class={`${VIEWPORT} [unicode-bidi:plaintext]`} data-slot="tooltip-viewport">
+          {text}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function TipPopup(props: { tip: IOpenTip; onLost: () => void }) {

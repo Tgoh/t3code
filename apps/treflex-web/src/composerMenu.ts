@@ -1,3 +1,4 @@
+import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import {
   dedupeProviderSkillsByName,
   dedupeSlashMenuItems,
@@ -34,7 +35,7 @@ import { ServerError } from "./Infrastructure/serverError";
 
 export type IMenuTrigger = ComposerTrigger & { kind: "path" | "slash-command" | "skill" };
 
-export type IBuiltInCommand = "model" | "side" | "btw" | "clear";
+export type IBuiltInCommand = "model" | "secret" | "side" | "btw" | "fork" | "clear";
 
 export interface IMenuItem {
   Id: string;
@@ -58,8 +59,20 @@ export interface IMenuItem {
 export interface ISlashOffers {
   /** Null where the thread offers no side chats; `Blocked` says why one can't start yet. */
   SideChat: { Blocked: string | null } | null;
+  Secret: boolean;
+  Fork: boolean;
   Clear: boolean;
+  /** Whether the provider's own `/compact` is listed. */
+  Compact: boolean;
 }
+
+const NO_OFFERS: ISlashOffers = {
+  SideChat: null,
+  Secret: false,
+  Fork: false,
+  Clear: false,
+  Compact: false,
+};
 
 export interface IProjectEntry {
   path: string;
@@ -222,9 +235,12 @@ export const SKILL_PREFIX = "/skill:";
 function builtInCommands(
   offers: ISlashOffers,
 ): Array<{ Name: IBuiltInCommand; Description: string }> {
-  const { SideChat, Clear } = offers;
+  const { SideChat, Secret, Fork, Clear } = offers;
   return [
     { Name: "model", Description: "Switch response model for this thread" },
+    ...(Secret
+      ? [{ Name: "secret" as const, Description: "Add a key or password, kept out of chat" }]
+      : []),
     ...(SideChat === null
       ? []
       : [
@@ -234,6 +250,7 @@ function builtInCommands(
           },
           { Name: "btw" as const, Description: SideChat.Blocked ?? "Same as /side" },
         ]),
+    ...(Fork ? [{ Name: "fork" as const, Description: "Fork from the last response" }] : []),
     ...(Clear
       ? [
           {
@@ -292,7 +309,7 @@ function scoreSlash(entry: ISlashEntry, query: string): number | null {
 /**
  * Follows the slash items in apps/web/src/components/chat/useComposerMenuItems.ts and
  * searchSlashCommandItems in composerSlashCommandSearch.ts. Commands work only at the start of the
- * message; skills and `/model` work anywhere.
+ * message; skills, `/model` and `/secret` work anywhere.
  */
 export function slashItems(
   commands: ReadonlyArray<ServerProviderSlashCommand>,
@@ -301,12 +318,12 @@ export function slashItems(
   query: string,
   atPromptStart: boolean,
   showSkills = true,
-  offers: ISlashOffers = { SideChat: null, Clear: false },
+  offers: ISlashOffers = NO_OFFERS,
 ): IMenuItem[] {
   const menuSkills = getProviderSkillsForSlashMenu(skills, showSkills);
   const entries: ISlashEntry[] = [
     ...builtInCommands(offers)
-      .filter(({ Name }) => atPromptStart || Name === "model")
+      .filter(({ Name }) => atPromptStart || Name === "model" || Name === "secret")
       .map((command): ISlashEntry => ({ Kind: "builtIn", ...command })),
     ...(atPromptStart
       ? getProviderSlashCommandsForSlashMenu(
@@ -316,7 +333,12 @@ export function slashItems(
           showSkills,
         )
           // The provider's own would fork or clear a session this client still treats as live.
-          .filter(({ name }) => name !== "fork" && (name !== "clear" || !offers.Clear))
+          .filter(
+            ({ name }) =>
+              name !== "fork" &&
+              (name !== "clear" || !offers.Clear) &&
+              (name !== "compact" || offers.Compact),
+          )
           .map((command): ISlashEntry => ({ Kind: "command", Command: command }))
       : []),
     ...menuSkills.map((skill): ISlashEntry => ({ Kind: "skill", Skill: skill })),
@@ -388,6 +410,18 @@ export function applyMenuItem(
       ? trigger.rangeEnd + 1
       : trigger.rangeEnd;
   const { text: next, cursor } = replaceTextRange(text, trigger.rangeStart, end, insert);
+  return { Text: next, Cursor: cursor };
+}
+
+/** Puts a reference in the text with the space around it that keeps it apart from other words. */
+export function insertReference(
+  text: string,
+  at: number,
+  reference: string,
+): { Text: string; Cursor: number } {
+  const insert = `${leadingBoundary(text, at)}${reference} `;
+  const end = text[at] === " " ? at + 1 : at;
+  const { text: next, cursor } = replaceTextRange(text, at, end, insert);
   return { Text: next, Cursor: cursor };
 }
 
