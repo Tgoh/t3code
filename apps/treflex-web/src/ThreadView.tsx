@@ -100,7 +100,7 @@ import { BREADCRUMB, CRUMB_MUTED, CRUMB_SEPARATOR, CRUMB_TITLE, PageHeader } fro
 import { SheetBackdrop, sheetPopupVariants } from "./ui/Sheet";
 import { createMediaQuery, enterPanel, PANEL_SHEET_QUERY } from "./viewport";
 import { newThread, openSideThread, selectThread, startSideChat } from "./Environment";
-import { toggleViewportDebug } from "./Preferences";
+import { setPreferences, toggleViewportDebug } from "./Preferences";
 
 const DiffPanel = lazy(() => import("./DiffPanel"));
 const AttachmentPreview = lazy(async () => ({
@@ -1087,10 +1087,18 @@ const ThreadBodyBody = () => {
   const narrow = createMediaQuery(PANEL_SHEET_QUERY);
   const panelSheet = () => narrow() && !maximized();
   const [dragWidth, setDragWidth] = createSignal<number | null>(null);
-  const panelWidth = () => dragWidth() ?? sessionState().Panels.Right.Width ?? DEFAULT_PANEL_WIDTH;
+  const sharesWidth = () => environmentState().Local.ClientSettings?.sharedPanelWidth ?? false;
+  const keptWidth = () =>
+    sharesWidth()
+      ? environmentState().Local.Preferences.PanelWidth
+      : sessionState().Panels.Right.Width;
+  const panelWidth = () => dragWidth() ?? keptWidth() ?? DEFAULT_PANEL_WIDTH;
   const resized = (width: number | null) => {
     if (width === null) return setDragWidth(null);
-    void dispatch(resizeRightPanel, session, width).finally(() => setDragWidth(null));
+    const kept = sharesWidth()
+      ? dispatch(setPreferences, environment, { PanelWidth: width })
+      : dispatch(resizeRightPanel, session, width);
+    void kept.finally(() => setDragWidth(null));
   };
   const [panelMotion, setPanelMotion] = createSignal(false);
   // Late, so panels already open on a thread switch don't slide in again.

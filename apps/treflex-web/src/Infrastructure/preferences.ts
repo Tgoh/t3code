@@ -16,6 +16,8 @@ export interface IPreferences {
   SidebarWidth: number | null;
   /** The dragged width of the folder browser beside a file, or null for the default. */
   ExplorerWidth: number | null;
+  /** The right panel's dragged width while every thread shares one, or null for the default. */
+  PanelWidth: number | null;
   /** The details card is pinned beside the chat where it fits, in every thread. */
   DetailsOpen: boolean;
   /** `environment:instance` keys of providers whose resume compaction was answered "Don't ask again". */
@@ -70,16 +72,17 @@ export const clockNowEffect = defineEffect<IClockNowEffect, number>("clockNow", 
   settles: "sync",
 });
 
-// The theme, usage, editor, sidebar and explorer width and rendered Markdown keys are stock's
+// The theme, usage, editor, width and rendered Markdown keys are stock's
 // (THEME_APPEARANCE_MODE_STORAGE_KEY, usagePagePreferences.ts, editorPreferences.ts,
-// THREAD_SIDEBAR_WIDTH_STORAGE_KEY, FileExplorerPane.tsx, RENDER_MARKDOWN_STORAGE_KEY), so a
-// browser on stock's origin reads the same values.
+// THREAD_SIDEBAR_WIDTH_STORAGE_KEY, FileExplorerPane.tsx, usePreviewPanelInlineSize.ts,
+// RENDER_MARKDOWN_STORAGE_KEY), so a browser on stock's origin reads the same values.
 export const APPEARANCE_MODE_KEY = "t3code:theme-appearance-mode";
 const USAGE_KEY = "t3code:usage-page-preferences:v1";
 const EDITOR_KEY = "t3code:last-editor";
 const WIDTH_KEYS = {
   SidebarWidth: "chat_thread_sidebar_width",
   ExplorerWidth: "t3code.fileExplorerWidth",
+  PanelWidth: "t3code:preview-panel-width",
 } as const;
 // Named before the client became treflex; renaming them would drop every stored value.
 const KEYS = {
@@ -161,6 +164,7 @@ export function readPreferences(): IPreferences {
     SidebarCollapsed: readJson(KEYS.SidebarCollapsed) === true,
     SidebarWidth: storedWidth(readJson(WIDTH_KEYS.SidebarWidth)),
     ExplorerWidth: storedWidth(readJson(WIDTH_KEYS.ExplorerWidth)),
+    PanelWidth: storedWidth(readJson(WIDTH_KEYS.PanelWidth)),
     // Open by default, as DEFAULT_THREAD_PANEL_VISIBILITY in apps/web/src/rightPanelStore.ts.
     DetailsOpen: readJson(KEYS.DetailsOpen) !== false,
     CompactionDismissed: ids(readJson(KEYS.CompactionDismissed)),
@@ -182,7 +186,7 @@ export function writePreferences(patch: Partial<IPreferences>) {
     else if (field === "Usage") {
       const usage = value as IPreferences["Usage"];
       write(USAGE_KEY, JSON.stringify({ metric: usage.Metric, windowDays: usage.Days }));
-    } else if (field === "SidebarWidth" || field === "ExplorerWidth") {
+    } else if (field === "SidebarWidth" || field === "ExplorerWidth" || field === "PanelWidth") {
       if (value === null) remove(WIDTH_KEYS[field]);
       else write(WIDTH_KEYS[field], JSON.stringify(value));
     } else write(KEYS[field], JSON.stringify(value));

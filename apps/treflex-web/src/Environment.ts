@@ -112,6 +112,8 @@ import type { IStashEntry } from "./Infrastructure/stashMemory";
 import type { IUsagePage } from "./UsagePage";
 import { getDefaultTerminal, type ITerminal } from "./Terminal";
 import { type IWireClientSettings, storedClientSettingsEffect } from "./Infrastructure/settings";
+import { forgetClosed, rememberClosed } from "./ClosedTabs";
+import { type IClosedTab, storedClosedTabsEffect } from "./Infrastructure/closedTabsMemory";
 import { rememberPanelEffect } from "./Infrastructure/rightPanelMemory";
 import { rememberTerminalEffect } from "./Infrastructure/terminalMemory";
 import {
@@ -243,6 +245,8 @@ export interface IEnvironment extends Entity<IEnvironment> {
     /** Messages set aside on this device, newest first. */
     Stash: IStashEntry[];
     ThreadUndo: IThreadUndo;
+    /** Right panel tabs the person closed in any thread, newest first. */
+    ClosedTabs: IClosedTab[];
   };
 }
 
@@ -286,6 +290,7 @@ export function* newEnvironment(
     Drafts: getDefaultDrafts(),
     Stash: [],
     ThreadUndo: getDefaultThreadUndo(),
+    ClosedTabs: yield* storedClosedTabsEffect(),
   });
   return yield* entity<IEnvironment>({
     EnvironmentId: environmentId,
@@ -893,6 +898,7 @@ export function* forgetSession(draft: IEnvironment, threadId: string): ActionGen
   yield* dropFromPanels(draft, threadId);
   yield* rememberTerminalEffect({ ThreadId: threadId, Terminal: null });
   yield* rememberPanelEffect({ ThreadId: threadId, Panel: null });
+  yield* forgetClosed(draft, threadId);
   if (draft.Local.SelectedThreadId === threadId) {
     draft.Local.SelectedThreadId = null;
     yield* syncAddress(draft, false);
@@ -1576,6 +1582,9 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   },
   *"Side/Placed"(draft) {
     yield* followLive(draft);
+  },
+  *"Panel/TabsClosed"(draft, { Tabs }) {
+    yield* rememberClosed(draft, Tabs);
   },
   *"Side/Closed"(draft, { ThreadId }) {
     if (yield* isDiscardable(draft, ThreadId)) yield* handOff(discardSideChat(draft, ThreadId));

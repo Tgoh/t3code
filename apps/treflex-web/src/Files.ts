@@ -57,12 +57,13 @@ export const openFiles = action(function* openFiles(draft: IThreadSession): Acti
   yield* openFile(draft, ".", null);
 });
 
-/** Opens a file picked in the folder browser, which stays beside it as it is. */
+/** Opens a file picked in the folder browser, in the one preview tab or, with `keep`, in its own. */
 export const openTreeFile = action(function* openTreeFile(
   draft: IThreadSession,
   path: string,
+  keep: boolean,
 ): ActionGenerator {
-  yield* openFileAt(draft, path, null, true);
+  yield* openFileAt(draft, path, null, { FromTree: true, Preview: !keep });
 });
 
 // Follows navigateFolder in apps/web/src/rightPanelStore.ts.

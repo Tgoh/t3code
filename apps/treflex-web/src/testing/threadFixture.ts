@@ -33,6 +33,7 @@ export const REPLICA_WRITERS: ReadonlySet<string | null> = new Set([
   "followAddress",
   "openSideThread",
   "openThreadLink",
+  "reopenClosedTab",
   "startSideChat",
   "newThread",
   "settleThread",

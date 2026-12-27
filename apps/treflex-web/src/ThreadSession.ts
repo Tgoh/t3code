@@ -100,6 +100,7 @@ import { type IToolDetail, loadToolDetail } from "./ToolDetail";
 import type { IGitWork } from "./GitWork";
 import type { IHistoryWindow } from "./HistoryWindow";
 import type { IAddressView } from "./Infrastructure/address";
+import type { IClosedTab } from "./Infrastructure/closedTabsMemory";
 import type { IPickedFile } from "./Infrastructure/composerFiles";
 import { runScriptEffect } from "./Infrastructure/sourceControlEffects";
 import {
@@ -165,6 +166,7 @@ import {
   fileSurfaceId,
   getDefaultRightPanel,
   hidePanel,
+  isPreviewTab,
   type IRightPanel,
   type ISurface,
   movedOrder,
@@ -265,6 +267,8 @@ declare module "treflex" {
     "Side/Placed": {};
     /** The person closed the side thread, which nothing else that takes it off screen does. */
     "Side/Closed": { ThreadId: string };
+    /** The person closed these tabs, the one that was in front last. */
+    "Panel/TabsClosed": { Tabs: IClosedTab[] };
     /** `/side` was sent: `Prompt` and the attachments go to a new side chat, and `Text` is cleared. */
     "SideChat/Requested": ISideChatMessage;
   }
@@ -2850,14 +2854,22 @@ export const openFile = action(function* openFile(
   requestedPath: string,
   line: number | null,
 ): ActionGenerator {
-  yield* openFileAt(draft, requestedPath, line, false);
+  yield* openFileAt(draft, requestedPath, line, {});
 });
+
+interface IShowFileOptions {
+  /** Picked in the folder browser, which stays beside the file as it is. */
+  FromTree?: boolean;
+  /** Opens a tab that the next file opened this way replaces. */
+  Preview?: boolean;
+  Trail?: string | null;
+}
 
 export function* openFileAt(
   draft: IThreadSession,
   requestedPath: string,
   line: number | null,
-  fromTree: boolean,
+  options: IShowFileOptions,
 ): ActionGenerator {
   const cwd = yield* select(searchRoot, draft);
   if (cwd === null) return;
@@ -2868,36 +2880,47 @@ export function* openFileAt(
     return;
   }
   const revealLine = line !== null && Number.isInteger(line) && line > 0 ? line : null;
-  yield* showFile(draft, { Kind: "workspace", Path: path, Cwd: cwd }, revealLine, fromTree);
+  yield* showFile(draft, { Kind: "workspace", Path: path, Cwd: cwd }, revealLine, options);
 }
 
 export const openAttachment = action(function* openAttachment(
   draft: IThreadSession,
   source: IFileSource,
 ): ActionGenerator {
-  yield* showFile(draft, source, null, false);
+  yield* showFile(draft, source, null, {});
 });
 
 function* showFile(
   draft: IThreadSession,
   source: IFileSource,
   revealLine: number | null,
-  fromTree: boolean,
+  { FromTree = false, Preview = false, Trail = null }: IShowFileOptions,
 ): ActionGenerator {
   const { Right } = draft.Panels;
-  if (fromTree || surfaceOf(Right, FILES_SURFACE) !== null) Right.Explorer = true;
+  if (FromTree || surfaceOf(Right, FILES_SURFACE) !== null) Right.Explorer = true;
   removeSurfaces(Right, [FILES_SURFACE]);
   const id = fileSurfaceId(source);
   const held = surfaceOf(Right, id);
   const cwdOf = (from: IFileSource) => (from.Kind === "workspace" ? from.Cwd : null);
+  const preview = Preview && (held?.Kind !== "file" || held.Panel.Preview);
   if (held?.Kind === "file" && cwdOf(held.Panel.Source) === cwdOf(source)) {
     held.Panel.RevealLine = revealLine;
     held.Panel.RevealId += 1;
+    held.Panel.Preview = preview;
     bringForward(Right, id);
   } else {
-    openSurface(Right, { Kind: "file", Panel: yield* newFile(draft, source, revealLine, null) });
+    const opened: ISurface = {
+      Kind: "file",
+      Panel: yield* newFile(draft, source, revealLine, Trail, preview),
+    };
+    const at = preview && held === null ? Right.Surfaces.findIndex(isPreviewTab) : -1;
+    if (at === -1) openSurface(Right, opened);
+    else {
+      Right.Surfaces[at] = opened;
+      bringForward(Right, id);
+    }
   }
-  if (fromTree) keepTreePlace(Right);
+  if (FromTree) keepTreePlace(Right);
   yield* panelChanged(draft);
 }
 
@@ -2906,12 +2929,14 @@ export function* newFile(
   source: IFileSource,
   revealLine: number | null,
   trail: string | null,
+  preview = false,
 ): ActionGenerator<IFilePanel> {
   return yield* entity<IFilePanel>({
     EnvironmentId: draft.EnvironmentId,
     ThreadId: draft.ThreadId,
     Source: source,
     Trail: trail,
+    Preview: preview,
     RevealLine: revealLine,
     RevealId: 1,
     Read: null,
@@ -2919,6 +2944,18 @@ export function* newFile(
     Stale: true,
   });
 }
+
+// Follows keepFile in apps/web/src/rightPanelStore.ts.
+/** Keeps a preview tab, so the next file picked in the folder browser opens beside it. */
+export const keepFile = action(function* keepFile(
+  draft: IThreadSession,
+  id: string,
+): ActionGenerator {
+  const held = surfaceOf(draft.Panels.Right, id);
+  if (held?.Kind !== "file" || !held.Panel.Preview) return;
+  held.Panel.Preview = false;
+  yield* storePanel(draft);
+});
 
 /** Tries the file on screen again. */
 export const reloadFile = action(function* reloadFile(draft: IThreadSession): ActionGenerator {
@@ -3023,8 +3060,14 @@ function rememberedSurface(surface: ISurface): IRememberedSurface {
     case "thread":
       return { Kind: "thread", ThreadId: surface.ThreadId };
     case "file": {
-      const { Source, RevealLine, Trail } = surface.Panel;
-      return { Kind: "file", Source, RevealLine, ...(Trail === null ? {} : { Trail }) };
+      const { Source, RevealLine, Trail, Preview } = surface.Panel;
+      return {
+        Kind: "file",
+        Source,
+        RevealLine,
+        ...(Trail === null ? {} : { Trail }),
+        ...(Preview ? { Preview } : {}),
+      };
     }
     case "files":
       return { Kind: "files", Cwd: surface.Cwd, Trail: surface.Trail };
@@ -3053,29 +3096,54 @@ function* storePanel(draft: IThreadSession): ActionGenerator {
   });
 }
 
+function* restoredSurface(
+  draft: IThreadSession,
+  surface: IRememberedSurface,
+): ActionGenerator<ISurface> {
+  if (surface.Kind === "thread" || surface.Kind === "files") return surface;
+  if (surface.Kind === "file") {
+    const { Source, RevealLine, Trail, Preview } = surface;
+    const panel = yield* newFile(draft, Source, RevealLine, Trail ?? null, Preview === true);
+    return { Kind: "file", Panel: panel };
+  }
+  const { Kind: _kind, ...kept } = surface;
+  const panel = yield* entity<IDiffPanel>({
+    ...kept,
+    IgnoreWhitespace: (yield* select(diffSettings, draft)).IgnoreWhitespace,
+    Collapsed: {},
+    Text: null,
+    Repositories: [],
+    Stale: true,
+  });
+  return { Kind: "diff", Panel: panel };
+}
+
+// Follows reopenClosedView in apps/web/src/reopenClosedView.ts.
+/** Brings a closed tab back in front, in the workspace the thread has now. */
+export function* reopenSurface(draft: IThreadSession, closed: IRememberedSurface): ActionGenerator {
+  const cwd = yield* select(searchRoot, draft);
+  if (closed.Kind === "file") {
+    const { Source, RevealLine, Trail } = closed;
+    const source =
+      Source.Kind === "workspace" && cwd !== null ? { ...Source, Cwd: cwd } : { ...Source };
+    yield* showFile(draft, source, RevealLine, { Trail: Trail ?? null });
+    return;
+  }
+  const { Right } = draft.Panels;
+  const surface = yield* restoredSurface(
+    draft,
+    closed.Kind === "files" ? { ...closed, Cwd: cwd ?? closed.Cwd } : { ...closed },
+  );
+  if (surfaceOf(Right, surfaceId(surface)) === null) openSurface(Right, surface);
+  else bringForward(Right, surfaceId(surface));
+  yield* panelChanged(draft);
+}
+
 function* restorePanel(draft: IThreadSession): ActionGenerator {
   const held = yield* rememberedPanelEffect({ ThreadId: draft.ThreadId });
   if (held === null) return;
   const { Right } = draft.Panels;
-  for (const surface of held.Surfaces) {
-    if (surface.Kind === "thread" || surface.Kind === "files") Right.Surfaces.push(surface);
-    else if (surface.Kind === "file") {
-      const { Source, RevealLine, Trail } = surface;
-      const panel = yield* newFile(draft, Source, RevealLine, Trail ?? null);
-      Right.Surfaces.push({ Kind: "file", Panel: panel });
-    } else {
-      const { Kind: _kind, ...kept } = surface;
-      const panel = yield* entity<IDiffPanel>({
-        ...kept,
-        IgnoreWhitespace: (yield* select(diffSettings, draft)).IgnoreWhitespace,
-        Collapsed: {},
-        Text: null,
-        Repositories: [],
-        Stale: true,
-      });
-      Right.Surfaces.push({ Kind: "diff", Panel: panel });
-    }
-  }
+  for (const surface of held.Surfaces) Right.Surfaces.push(yield* restoredSurface(draft, surface));
   const front = surfaceOf(Right, held.FrontId) ?? Right.Surfaces[0];
   Right.FrontId = front === undefined ? null : surfaceId(front);
   Right.Open = held.Open;
@@ -3095,6 +3163,18 @@ export function* panelChanged(draft: IThreadSession): ActionGenerator {
   yield* publishToNearest(draft, "Side/Placed");
 }
 
+/** What to remember of the tabs once they're closed, the one in front last. */
+function* closableTabs(draft: IThreadSession): SelectorGenerator<IClosedTab[]> {
+  const { Surfaces, FrontId } = draft.Panels.Right;
+  const isFront = (held: ISurface) => surfaceId(held) === FrontId;
+  const frontLast = [...Surfaces.filter((held) => !isFront(held)), ...Surfaces.filter(isFront)];
+  return frontLast.map((held) => ({
+    ThreadId: draft.ThreadId,
+    SurfaceId: surfaceId(held),
+    Surface: rememberedSurface(held),
+  }));
+}
+
 /**
  * Only for the person's own close: the environment then deletes a side chat that holds nothing.
  * Whatever else takes a tab out calls `removeSurfaces`.
@@ -3107,8 +3187,11 @@ export const closeSurfaces = action(function* closeSurfaces(
   const threadIds = Right.Surfaces.flatMap((held) =>
     held.Kind === "thread" && ids.includes(surfaceId(held)) ? [held.ThreadId] : [],
   );
+  const tabs = yield* select(closableTabs, draft);
+  const closed = tabs.filter((tab) => ids.includes(tab.SurfaceId));
   removeSurfaces(Right, ids);
   yield* panelChanged(draft);
+  yield* publishToNearest(draft, "Panel/TabsClosed", { Tabs: closed });
   for (const threadId of threadIds)
     yield* publishToNearest(draft, "Side/Closed", { ThreadId: threadId });
 });
@@ -3122,7 +3205,7 @@ export const showSurface = action(function* showSurface(
   yield* panelChanged(draft);
 });
 
-/** Moves tabs together to the place of the one they were dropped on. */
+/** Moves tabs together to the place of the one they were dropped on, and keeps a preview tab among them. */
 export const moveSurfaces = action(function* moveSurfaces(
   draft: IThreadSession,
   ids: string[],
@@ -3132,6 +3215,8 @@ export const moveSurfaces = action(function* moveSurfaces(
   const order = movedOrder(Right.Surfaces.map(surfaceId), ids, targetId);
   if (order === null) return;
   Right.Surfaces = order.map((id) => surfaceOf(Right, id)!);
+  for (const surface of Right.Surfaces)
+    if (surface.Kind === "file" && ids.includes(surfaceId(surface))) surface.Panel.Preview = false;
   yield* storePanel(draft);
 });
 
