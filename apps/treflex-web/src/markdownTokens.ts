@@ -1,5 +1,5 @@
 import { blankCodexQuestionFences } from "@t3tools/shared/codexQuestionBlocks";
-import { Marked, type Token } from "marked";
+import { Marked, type Token, type Tokens } from "marked";
 
 const escapeHtml = (text: string): string =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
@@ -88,20 +88,66 @@ export interface ILexedMarkdown {
   WholeHtml: Token[] | null;
 }
 
+/** Text shown as it is, with no entities decoded or paths made into links. */
+const literal = (raw: string, text: string): Token => ({ type: "escape", raw, text });
+
+// Follows makeInert in apps/web/src/markdown/wordsHast.ts.
+/** Only text and layout: raw HTML goes, and links, images, inline code and diagrams are text. */
+export function inertTokens(tokens: Token[]): Token[] {
+  return tokens.flatMap((token): Token[] => {
+    switch (token.type) {
+      case "html":
+        return [];
+      case "link":
+        return inertTokens(token.tokens ?? []);
+      case "image":
+      case "codespan":
+        return [literal(token.raw, token.text)];
+      case "code":
+        return [/^mermaid\b/i.test(token.lang ?? "") ? { ...token, lang: "text" } : token];
+      case "list":
+        return [
+          {
+            ...token,
+            items: (token as Tokens.List).items.map((item) => ({
+              ...item,
+              tokens: inertTokens(item.tokens),
+            })),
+          },
+        ];
+      case "table": {
+        const { header, rows } = token as Tokens.Table;
+        const cell = (held: Tokens.TableCell) => ({ ...held, tokens: inertTokens(held.tokens) });
+        return [{ ...token, header: header.map(cell), rows: rows.map((row) => row.map(cell)) }];
+      }
+      default:
+        return [
+          "tokens" in token && token.tokens
+            ? { ...token, tokens: inertTokens(token.tokens) }
+            : token,
+        ];
+    }
+  });
+}
+
 // Reuses the token of a block whose source didn't change, so a delta only touches the last block.
 export function createMarkdownLexer(
   fromUser: boolean,
-  /** `Questions`: the text is an agent's reply, whose Codex question fences are hidden. */
-  options: { Questions?: boolean } = {},
+  /**
+   * `Questions`: the text is an agent's reply, whose Codex question fences are hidden.
+   * `Inert`: the text is untrusted, so nothing in it loads or acts.
+   */
+  options: { Questions?: boolean; Inert?: boolean } = {},
 ): (text: string) => ILexedMarkdown {
   const questions = !fromUser && options.Questions === true;
   let held = new Map<string, Token>();
   return (text) => {
     const next = new Map<string, Token>();
     const source = questions ? blankCodexQuestionFences(text) : text;
-    const blocks = blockTokens(
+    const lexed = blockTokens(
       (fromUser ? userParser : assistantParser).lexer(separateListsFromLabels(source)),
-    ).map((token) => {
+    );
+    const blocks = (options.Inert === true ? inertTokens(lexed) : lexed).map((token) => {
       const reused = held.get(token.raw) ?? token;
       next.set(token.raw, reused);
       return reused;

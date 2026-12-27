@@ -1519,10 +1519,16 @@ export function Markdown(props: {
   files?: { Cwd: string | undefined; BaseDir: string | undefined };
   /** Makes task checkboxes work. Fixed for the mount. False leaves the box as it was. */
   onTask?: ((task: IMarkdownTaskRef, checked: boolean) => boolean) | undefined;
+  /** The text is untrusted: nothing in it loads or acts, and links are text. Fixed for the mount. */
+  inert?: boolean;
 }) {
   const editsTasks = untrack(() => props.onTask) !== undefined;
+  const inert = untrack(() => props.inert) === true;
   // A previewed file is no reply, so its `:::` lines stay.
-  const lex = createMarkdownLexer(props.fromUser, { Questions: props.files === undefined });
+  const lex = createMarkdownLexer(props.fromUser, {
+    Questions: props.files === undefined && !inert,
+    Inert: inert,
+  });
   const lexed = createMemo(() => lex(props.text));
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
@@ -1551,8 +1557,9 @@ export function Markdown(props: {
     baseDir,
     suffixes,
     host,
-    inLink: false,
-    mentions: untrack(() => props.files) === undefined,
+    // Paths in prose become links only outside one.
+    inLink: inert,
+    mentions: untrack(() => props.files) === undefined && !inert,
   };
   // Raw HTML can't hold a component, so sanitize marks its thread links and a click here opens them.
   const openHtmlThreadLink = (event: MouseEvent) => {
