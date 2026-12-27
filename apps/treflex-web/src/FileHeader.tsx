@@ -106,7 +106,7 @@ export function FileHeader(props: {
         onFolder={goToFolder}
         onFile={(path) =>
           void (props.folder
-            ? dispatch(openTreeFile, session, path)
+            ? dispatch(openTreeFile, session, path, true)
             : dispatch(openFile, session, path, null))
         }
       />

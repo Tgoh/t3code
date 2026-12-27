@@ -11,7 +11,8 @@ import {
 } from "./Environment";
 import type { IThreadCommand } from "./Infrastructure/commandEffects";
 import type { IWireShellItem } from "./Infrastructure/wire";
-import { diffOf, fileOf, movedOrder, shownSurface, surfaceId } from "./RightPanel";
+import { openTreeFile } from "./Files";
+import { diffOf, fileOf, isPreviewTab, movedOrder, shownSurface, surfaceId } from "./RightPanel";
 import { runPanelShortcut } from "./shortcuts";
 import { connect, type IStoredDrafts } from "./testing/server";
 import { emptyProjection, run, snapshotOf, THREAD_ID } from "./testing/threadFixture";
@@ -19,6 +20,7 @@ import {
   chooseDiffScope,
   closeSurfaces,
   followWorkspace,
+  keepFile,
   moveSurfaces,
   openAttachment,
   openDiff,
@@ -61,6 +63,7 @@ async function beside(stored?: IStoredDrafts, shellLate = false) {
         if (effect.Command.Kind === "delete" && effect.Command.OnlyIfUnused === true)
           deleted.push(effect.ThreadId);
       },
+      listEntries: () => ({ Entries: [], Truncated: false }),
       threadDiff: () => {
         reads.push("turn diff");
         return { Diff: "patch", Repositories: [] };
@@ -133,6 +136,8 @@ async function beside(stored?: IStoredDrafts, shellLate = false) {
         }),
       ),
     file: (path: string) => then(runtime.dispatch(openFile, host(), path, null)),
+    pick: (path: string, kept = false) => then(runtime.dispatch(openTreeFile, host(), path, kept)),
+    keep: (id: string) => then(runtime.dispatch(keepFile, host(), id)),
     side: (threadId: string) =>
       then(runtime.dispatch(openSideThread, server.envId(), threadId, "primary")),
     remove: (threadId: string) =>
@@ -409,6 +414,38 @@ describe("the right panel", () => {
     expect(hidden.live()).toEqual([HOST]);
     await hidden.close(...order);
     expect((await beside(hidden.server.stored)).tabs()).toEqual([]);
+  });
+
+  it("shows files picked in the folder browser in one tab, in its place, until that tab is kept", async () => {
+    const { server, tabs, shows, panel, file, pick, move, keep } = await beside();
+    const previews = () => panel().Surfaces.filter(isPreviewTab).map(surfaceId);
+    await pick("one.ts");
+    await file("linked.ts");
+    await pick("two.ts");
+    expect(tabs()).toEqual(["file:two.ts", "file:linked.ts"]);
+    expect(shows()).toBe("file:two.ts");
+    expect(server.environment().Local.ClosedTabs).toEqual([]);
+
+    await pick("linked.ts");
+    expect(tabs()).toEqual(["file:two.ts", "file:linked.ts"]);
+    expect(previews()).toEqual(["file:two.ts"]);
+
+    await keep("file:two.ts");
+    await pick("three.ts");
+    await move(["file:three.ts"], "file:two.ts");
+    await pick("four.ts");
+    expect(tabs()).toEqual(["file:three.ts", "file:two.ts", "file:linked.ts", "file:four.ts"]);
+    expect(previews()).toEqual(["file:four.ts"]);
+
+    const after = await beside(server.stored);
+    await after.pick("five.ts");
+    expect(after.tabs().at(-1)).toBe("file:five.ts");
+    expect(after.tabs()).toHaveLength(4);
+    await after.pick("five.ts", true);
+    await after.pick("six.ts");
+    await after.file("six.ts");
+    await after.pick("seven.ts");
+    expect(after.tabs().slice(-3)).toEqual(["file:five.ts", "file:six.ts", "file:seven.ts"]);
   });
 
   it("keeps a restored diff loading until its project arrives", async () => {

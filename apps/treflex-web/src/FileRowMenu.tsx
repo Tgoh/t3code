@@ -88,6 +88,9 @@ export function FileRowMenu(props: {
       label={props.row.Path}
       onClose={props.onClose}
     >
+      <Show when={!props.row.Folder}>
+        <MenuItem onClick={() => props.onOpen()}>Open in new tab</MenuItem>
+      </Show>
       <Show when={!props.row.Folder && isMarkdownPreviewFile(props.row.Path)}>
         <MenuItem
           onClick={() => {

@@ -34,7 +34,7 @@ import {
 import { shortcutLabel, withShortcut } from "./keybindings";
 import { FileIcon } from "./Markdown";
 import { useNavigation } from "./navigation";
-import { type ISurface, surfaceId, surfaceOf } from "./RightPanel";
+import { isPreviewTab, type ISurface, surfaceId, surfaceOf } from "./RightPanel";
 import { statusInput, subagentRequests } from "./Shell";
 import { CLOSE_SELECTED_TABS_EVENT, OPEN_SURFACE_MENU_EVENT } from "./shortcuts";
 import { SidebarToggle } from "./Sidebar";
@@ -44,6 +44,7 @@ import { createTabDrag } from "./tabDrag";
 import ThreadSession, {
   closeSurfaces,
   hideRightPanel,
+  keepFile,
   moveSurfaces,
   showSurface,
   toggleMaximized,
@@ -129,6 +130,7 @@ function Tab(props: {
   selected: boolean;
   drag: ReturnType<typeof createTabDrag>;
   onActivate: (extend: boolean) => void;
+  onKeep: () => void;
   onClose: () => void;
   onMenu: (x: number, y: number) => void;
 }) {
@@ -222,8 +224,11 @@ function Tab(props: {
         aria-label={state() === null ? undefined : `${title()}, ${state()}`}
         data-tip={title()}
         onClick={activate}
+        onDblClick={(event) => {
+          if (!event.shiftKey) props.onKeep();
+        }}
       >
-        <span class="truncate" dir="auto">
+        <span class={`truncate ${isPreviewTab(props.surface) ? "italic" : ""}`} dir="auto">
           {title()}
         </span>
       </button>
@@ -339,6 +344,7 @@ function TabMenu(props: {
   order: readonly string[];
   selected: readonly string[];
   surface: ISurface;
+  onKeep: (id: string) => void;
   onCloseTabs: (ids: string[]) => void;
   onClose: () => void;
 }) {
@@ -376,6 +382,9 @@ function TabMenu(props: {
             Open in main view
           </MenuItem>
         )}
+      </Show>
+      <Show when={isPreviewTab(props.surface)}>
+        <MenuItem onClick={() => props.onKeep(id())}>Keep open</MenuItem>
       </Show>
       <Show when={path()}>
         {(held) => <MenuItem onClick={() => copyPath(held())}>Copy path</MenuItem>}
@@ -530,6 +539,7 @@ export function RightPanelTabs(props: {
     { defer: true },
   );
   const closeTabs = (ids: string[]) => void dispatch(closeSurfaces, session, ids);
+  const keep = (id: string) => void dispatch(keepFile, session, id);
   const activate = (id: string, extend: boolean) => {
     const front = panel().FrontId;
     if (extend && front !== null) {
@@ -607,6 +617,7 @@ export function RightPanelTabs(props: {
                       selected={selected().includes(id)}
                       drag={drag}
                       onActivate={(extend) => activate(id, extend)}
+                      onKeep={() => keep(id)}
                       onClose={() => closeTabs([id])}
                       onMenu={(X, Y) => setMenu({ Id: id, X, Y })}
                     />
@@ -675,6 +686,7 @@ export function RightPanelTabs(props: {
             surface={shown().Surface}
             order={order()}
             selected={selected()}
+            onKeep={keep}
             onCloseTabs={closeTabs}
             onClose={() => setMenu(null)}
           />

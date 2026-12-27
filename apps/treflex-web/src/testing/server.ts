@@ -31,6 +31,7 @@ import type { IStoredAttachment, IStoredDraft } from "../Infrastructure/draftMem
 import type { IRememberedModels } from "../Infrastructure/modelMemory";
 import type { INotificationShow } from "../Infrastructure/notifications";
 import type { IPreferences } from "../Infrastructure/preferences";
+import type { IClosedTab } from "../Infrastructure/closedTabsMemory";
 import type { IRememberedPanel } from "../Infrastructure/rightPanelMemory";
 import type { ISideChatFork } from "../Infrastructure/sideChatForks";
 import type { IRememberedTerminal } from "../Infrastructure/terminalMemory";
@@ -123,6 +124,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/address")
   | typeof import("../Infrastructure/changedFilesMemory")
   | typeof import("../Infrastructure/clientActivity")
+  | typeof import("../Infrastructure/closedTabsMemory")
   | typeof import("../Infrastructure/commandEffects")
   | typeof import("../Infrastructure/delay")
   | typeof import("../Infrastructure/dictation")
@@ -162,6 +164,7 @@ export interface IStoredDrafts {
   Files: Map<string, IStoredAttachment[]>;
   ChangedFiles?: Map<string, Record<string, IChangedFilesCard>>;
   RightPanels?: Map<string, IRememberedPanel>;
+  ClosedTabs?: IClosedTab[];
 }
 
 export interface IConnectOptions {
@@ -310,6 +313,10 @@ export async function connect({
       stored.RightPanels ??= new Map();
       if (effect.Panel === null) stored.RightPanels.delete(effect.ThreadId);
       else stored.RightPanels.set(effect.ThreadId, copy(effect.Panel));
+    },
+    storedClosedTabs: () => copy(stored.ClosedTabs ?? []),
+    storeClosedTabs: (effect) => {
+      stored.ClosedTabs = copy(effect.Tabs);
     },
     storedPreferences: () => copy(device.Preferences),
     storePreferences: (effect) => {

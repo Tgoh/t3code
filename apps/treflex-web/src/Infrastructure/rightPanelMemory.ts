@@ -8,7 +8,10 @@ export type IRememberedSurface =
       IDiffPanel,
       "ThreadId" | "Scope" | "TurnCount" | "Latest" | "File" | "Repository" | "GitRepository"
     >)
-  | ({ Kind: "file"; Trail?: string } & Pick<IFilePanel, "Source" | "RevealLine">)
+  | ({ Kind: "file"; Trail?: string; Preview?: boolean } & Pick<
+      IFilePanel,
+      "Source" | "RevealLine"
+    >)
   | { Kind: "files"; Cwd: string; Trail: string | null }
   | { Kind: "thread"; ThreadId: string };
 

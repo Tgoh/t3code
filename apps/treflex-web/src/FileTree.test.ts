@@ -253,7 +253,7 @@ describe("the folder browser's tabs", () => {
     const at = await withDisk(DISK);
     await at.go(at.runtime.dispatch(openFiles, at.sessionId()));
     const tree = at.tree().$Id;
-    await at.go(at.runtime.dispatch(openTreeFile, at.sessionId(), "a.ts"));
+    await at.go(at.runtime.dispatch(openTreeFile, at.sessionId(), "a.ts", false));
     expect(at.right().Surfaces.map(surfaceId)).toEqual(["file:a.ts"]);
     expect(at.right()).toMatchObject({ Explorer: true, Tree: { $Id: tree, Expanded: {} } });
     await at.go(at.runtime.dispatch(openFile, at.sessionId(), "src/lib/c.ts", null));

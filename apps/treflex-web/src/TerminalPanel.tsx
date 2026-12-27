@@ -53,6 +53,7 @@ const TERMINAL_PASSED_COMMANDS = new Set<KeybindingCommand>([
   "terminal.new",
   "terminal.close",
   "diff.toggle",
+  "view.reopenClosed",
   "thread.previous",
   "thread.next",
 ]);

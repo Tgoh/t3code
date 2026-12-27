@@ -47,6 +47,8 @@ export interface IFilePanel extends Entity<IFilePanel> {
   Source: IFileSource;
   /** The deeper path a folder's breadcrumbs keep after going up to it, or null. */
   Trail: string | null;
+  /** The next file picked in the folder browser replaces its tab. */
+  Preview: boolean;
   RevealLine: number | null;
   /** Counts the opens that asked for `RevealLine`, so asking again scrolls back to it. */
   RevealId: number;
