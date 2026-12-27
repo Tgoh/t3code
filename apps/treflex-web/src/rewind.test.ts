@@ -1,4 +1,4 @@
-import { settled } from "treflex";
+import { fireResource, fireTimer, settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
 import { selectThread } from "./Environment";
@@ -28,6 +28,7 @@ import {
   mergeBack,
   revertTargets,
   rewindConfirm,
+  RewindTimeout,
   setDraft,
   threadWorking,
 } from "./ThreadSession";
@@ -38,6 +39,7 @@ import {
   ENV,
   type IEffectStubs,
   inFlightOf,
+  type ITestServer,
   replayProvider,
 } from "./testing/server";
 import {
@@ -791,6 +793,104 @@ describe("rewinding and forking", () => {
     await rig.choose("keepChanges");
     expect(await editing).toBe(true);
     expect(rig.server.session().Draft).toBe("prompt 2");
+  });
+
+  const streaming = (server: ITestServer) =>
+    server.runtime
+      .resources()
+      .filter((row) => row.key === "Thread/Stream")
+      .map((row) => (row.params as unknown as { ThreadId: string }).ThreadId);
+  const timersOf = (server: ITestServer) =>
+    server.runtime.timers(server.openId()).map((timer) => timer.action);
+
+  it("a rewind keeps a left thread's stream open until it lands, and its prompt and files come back", async () => {
+    const rig = await rewindServer();
+    const { server } = rig;
+    await server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
+    const editing = rig.editFrom("user-2", 1);
+    await settled();
+    await rig.choose("keepChanges");
+    await server.runtime.dispatch(selectThread, server.envId(), "elsewhere");
+    await settled();
+    expect(streaming(server)).toEqual([THREAD_ID, "elsewhere"]);
+    expect(timersOf(server)).toEqual([]);
+    expect(inFlightOf(server.runtime, editFromHere, () => server.session())).toBe(true);
+
+    await rig.land(rig.rewinds[0]!.CommandId);
+    expect(await editing).toBe(true);
+    await settled();
+    expect(server.session()).toMatchObject({ Draft: "prompt 2" });
+    expect(server.session().RewindError).toBeUndefined();
+    expect(server.session().Attachments.map((file) => file.Name)).toEqual(["shot.png"]);
+    expect(streaming(server)).toEqual(["elsewhere"]);
+    expect(timersOf(server)).toEqual(["Thread/Expire"]);
+  });
+
+  it("a rewind left while its command is out picks the stream up again to wait", async () => {
+    let answer = () => {};
+    const rig = await rewindServer(() => new Promise<void>((resolve) => (answer = resolve)));
+    const { server } = rig;
+    await server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
+    const editing = rig.editFrom("user-2", 1);
+    await settled();
+    await rig.choose("keepChanges");
+    await server.runtime.dispatch(selectThread, server.envId(), "elsewhere");
+    expect(streaming(server)).toEqual(["elsewhere"]);
+    answer();
+    await settled();
+    expect(streaming(server)).toEqual(["elsewhere", THREAD_ID]);
+    expect(timersOf(server)).toEqual([]);
+    await rig.land(rig.rewinds[0]!.CommandId);
+    expect(await editing).toBe(true);
+    await settled();
+    expect(server.session().Draft).toBe("prompt 2");
+    expect(streaming(server)).toEqual(["elsewhere"]);
+  });
+
+  it("a left rewind lets the stream go when it's refused, times out, or its thread is deleted", async () => {
+    const leaveRewinding = async () => {
+      const rig = await rewindServer();
+      const { server } = rig;
+      await server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
+      const editing = rig.editFrom("user-2", 1);
+      await settled();
+      await rig.choose("keepChanges");
+      await server.runtime.dispatch(selectThread, server.envId(), "elsewhere");
+      await settled();
+      expect(streaming(server)).toEqual([THREAD_ID, "elsewhere"]);
+      return { rig, server, editing };
+    };
+
+    const refused = await leaveRewinding();
+    const commandId = refused.rig.rewinds[0]!.CommandId;
+    await refused.rig.deliver("thread.metadata-updated", {
+      ...refused.rig.thread(),
+      rollbackRequestId: commandId,
+      rollbackFailure: { requestId: commandId, message: "The provider refused." },
+    });
+    expect(await refused.editing).toBe(false);
+    await settled();
+    expect(refused.server.session().RewindError).toBe("The provider refused.");
+    expect(streaming(refused.server)).toEqual(["elsewhere"]);
+
+    const lost = await leaveRewinding();
+    await fireResource(lost.server.runtime, lost.server.openId(), "Thread/Stream", {
+      $Ended: { reason: "failed" },
+    } as never);
+    expect(timersOf(lost.server)).toEqual(["Thread/Reopen"]);
+    await fireTimer(lost.server.runtime, lost.server.sessionId(), RewindTimeout);
+    expect(await lost.editing).toBe(false);
+    await settled();
+    expect(lost.server.session().RewindError).toBe("Timed out waiting for the thread to rewind.");
+    expect(streaming(lost.server)).toEqual(["elsewhere"]);
+    expect(timersOf(lost.server)).toEqual(["Thread/Expire"]);
+
+    const deleted = await leaveRewinding();
+    await deleted.rig.deliver("thread.deleted", {});
+    await deleted.editing;
+    await settled();
+    expect(deleted.server.session()).toBeUndefined();
+    expect(streaming(deleted.server)).toEqual(["elsewhere"]);
   });
 
   it("a refused rollback keeps the draft and drops the recalled files", async () => {

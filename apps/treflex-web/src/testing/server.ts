@@ -24,7 +24,7 @@ import { createSnapshot, restoreTestRuntime } from "treflex/snapshot";
 import { expect, onTestFinished } from "vite-plus/test";
 
 import type { IColorScheme } from "../colorScheme";
-import { type IEnvironment, openThread } from "../Environment";
+import { type IEnvironment, selectThread } from "../Environment";
 import type { IAddress } from "../Infrastructure/address";
 import type { IChangedFilesCard } from "../Infrastructure/changedFilesMemory";
 import type { IStoredAttachment, IStoredDraft } from "../Infrastructure/draftMemory";
@@ -416,7 +416,7 @@ export async function connect({
       session(threadId).Terminal.Shells[terminalId]!.$Id,
     openId,
     shellId,
-    open: () => runtime.dispatch(openThread, envId(), THREAD_ID),
+    open: () => runtime.dispatch(selectThread, envId(), THREAD_ID),
     sendThread: (Item: IWireThreadItem) =>
       fireResource(runtime, openId(), "Thread/Stream", { Item }),
     sendShell: (Item: IWireShellItem) => fireResource(runtime, shellId(), "Shell/Stream", { Item }),

@@ -22,7 +22,7 @@ export const REPLICA_WRITERS: ReadonlySet<string | null> = new Set([
   "loadEarlier",
   "lookUpLineageTitles",
   "init",
-  "openThread",
+  "followLive",
   "closeThread",
   "selectThread",
   "openSideThread",

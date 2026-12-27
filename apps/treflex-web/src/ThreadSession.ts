@@ -141,6 +141,7 @@ import { type IPromptHistoryEntry, promptHistoryEntries, recallablePrompt } from
 import {
   availableRevertTurnCounts,
   findRevertCheckpoint,
+  type IRewindOutcome,
   type IRewindWatch,
   revertTurnCounts,
   rewindOutcome,
@@ -179,7 +180,7 @@ import {
   openStatus,
   refreshStatus,
 } from "./ThreadDetails";
-import { checkout, shownPlace, threadShown, threadStarted } from "./checkout";
+import { checkout, shownPlace, threadStarted, threadVisible } from "./checkout";
 import {
   type IThreadError,
   shownThreadError,
@@ -204,6 +205,9 @@ declare module "treflex" {
     "Git/StatusFollowed": {};
     "Details/Pinned": { Open: boolean };
     "Diff/DefaultScope": { Scope: IDiffDefaultScope };
+    /** Work began, or ended, that waits on news only the thread's stream brings: `awaitsStream`. */
+    "Stream/Awaited": { ThreadId: string };
+    "Stream/WaitEnded": {};
     /** The person closed the side thread, which nothing else that takes it off screen does. */
     "Side/Closed": { ThreadId: string };
   }
@@ -1659,6 +1663,31 @@ function* sendRewind(
   return recalled;
 }
 
+/** Waits for a rollback to land or fail. Undefined if the wait was abandoned. */
+const awaitLanding = action(function* awaitLanding(
+  draft: IThreadSession,
+  watch: IRewindWatch,
+): OpenGenerator<IRewindOutcome | undefined> {
+  // The stream may have delivered the rollback while the command was in flight.
+  const landed = yield* select((held: IThreadSession) => rewindLanded(held, watch), draft);
+  if (landed !== null) return landed;
+  yield* publishToNearest(draft, "Stream/Awaited", { ThreadId: draft.ThreadId });
+  yield* startTimer(RewindTimeout, draft, { everyMs: REWIND_TIMEOUT_MS });
+  const failure = yield* AwaitRewind.ask(draft, { Watch: watch });
+  if (failure === undefined) return undefined;
+  yield* stopTimer(RewindTimeout, draft);
+  return failure === null ? { Done: true } : { Error: failure };
+});
+
+/**
+ * Whether work in the session waits on news only the thread's stream brings, which keeps the
+ * stream open once the person leaves. Anything added must end by itself, as a landing's timer makes
+ * it, and publish `Stream/Awaited` as it starts and `Stream/WaitEnded` once this is false again.
+ */
+export function* awaitsStream(draft: IThreadSession): SelectorGenerator<boolean> {
+  return yield* inFlight(awaitLanding, draft);
+}
+
 /**
  * Rewinds the thread to before a user message and puts that message back in the composer, after
  * the person confirms. Follows onRevertToTurnCount in useTimelineRewind.ts and rewindToMessage in
@@ -1732,15 +1761,9 @@ export const editFromHere = action(
       draft.RewindError = serverError(error).message;
       return false;
     }
-    // The stream may have delivered the rollback while the command was in flight.
-    let outcome = yield* select((held: IThreadSession) => rewindLanded(held, plan.Watch), draft);
-    if (outcome === null) {
-      yield* startTimer(RewindTimeout, draft, { everyMs: REWIND_TIMEOUT_MS });
-      const failure = yield* AwaitRewind.ask(draft, { Watch: plan.Watch });
-      if (failure === undefined) return false;
-      yield* stopTimer(RewindTimeout, draft);
-      outcome = failure === null ? { Done: true } : { Error: failure };
-    }
+    const outcome = yield* open(awaitLanding(draft, plan.Watch));
+    yield* publishToNearest(draft, "Stream/WaitEnded");
+    if (outcome === undefined) return false;
     if ("Error" in outcome) {
       for (const file of recalled) yield* files.remove(file.Id);
       draft.RewindError = outcome.Error;
@@ -2090,8 +2113,28 @@ function* openOutput(draft: IThreadSession, row: ICommandOutputRow): ActionGener
   });
 }
 
+/** Where a thread's view is: the main one, the one beside it, or neither. A page may cover both. */
+export type IThreadPlace = "main" | "side" | null;
+
+const placeOf = transientKind("Thread/Place", { Place: null as IThreadPlace });
+
+/** Moves the session's terminals, command output and git status to a new place; false if it's there already. */
+export function* placeSession(
+  draft: IThreadSession,
+  place: IThreadPlace,
+): ActionGenerator<boolean> {
+  const held = yield* placeOf(draft);
+  const before = held.Place;
+  if (before === place) return false;
+  held.Place = place;
+  // A thread beside the main one has no terminal drawer, so one moving there detaches first.
+  if (place === null || before === "main") yield* handOff(detachThread(draft));
+  if (place !== null) yield* handOff(reattachThread(draft));
+  return true;
+}
+
 /** Closes what only a shown thread needs; `reattachThread` opens it again. */
-export const detachThread = action(function* detachThread(draft: IThreadSession): ActionGenerator {
+const detachThread = action(function* detachThread(draft: IThreadSession): ActionGenerator {
   draft.Panels.Details.Popover = false;
   for (const row of Object.values(draft.CommandOutputs)) {
     yield* closeResource(row, "Command/Output");
@@ -2100,9 +2143,7 @@ export const detachThread = action(function* detachThread(draft: IThreadSession)
   yield* followCheckout(draft);
 });
 
-export const reattachThread = action(function* reattachThread(
-  draft: IThreadSession,
-): ActionGenerator {
+const reattachThread = action(function* reattachThread(draft: IThreadSession): ActionGenerator {
   for (const row of Object.values(draft.CommandOutputs)) {
     yield* openOutput(draft, row);
   }
@@ -2487,7 +2528,7 @@ export const fitDetails = action(function* fitDetails(
 export const followCheckout = action(function* followCheckout(
   draft: IThreadSession,
 ): ActionGenerator {
-  const cwd = (yield* select(threadShown, draft))
+  const cwd = (yield* select(threadVisible, draft))
     ? ((yield* select(checkout, draft))?.Cwd ?? null)
     : null;
   if (cwd === (draft.Details?.Cwd ?? null)) return;

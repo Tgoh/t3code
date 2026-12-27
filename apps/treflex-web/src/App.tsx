@@ -81,6 +81,7 @@ import {
 } from "./viewport";
 import type { IDictation } from "./Dictation";
 import type { IRoot } from "./Root";
+import { visibleThreadId } from "./checkout";
 import { confirmThreadUnpin, openView } from "./Settings";
 import { setPreferences, sidebarLayout } from "./Preferences";
 import {
@@ -147,6 +148,7 @@ const EnvironmentViewBody = () => {
   const environmentSidebarLayout = useSelect(sidebarLayout, environment);
   const environmentConfirmThreadUnpin = useSelect(confirmThreadUnpin, environment);
   const environmentPanelShortcuts = useSelect(panelShortcuts, environment);
+  const environmentVisibleThreadId = useSelect(visibleThreadId, environment);
   const environmentSelectedDraftSession = useSelect(selectedDraftSession, environment);
   const sidebar = createSidebarSheet(
     createMediaQuery(SIDEBAR_SHEET_QUERY),
@@ -262,11 +264,7 @@ const EnvironmentViewBody = () => {
         renameThread();
         return true;
       case "thread.settle":
-        if (
-          environmentState().Local.SelectedThreadId === null ||
-          environmentState().Local.View !== null
-        )
-          return false;
+        if (environmentVisibleThreadId() === null) return false;
         void dispatch(toggleSettleOpenThread, environment);
         return true;
       case "thread.pin": {

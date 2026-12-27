@@ -20,6 +20,7 @@ import { clockNow } from "./timestamps";
 import { Button } from "./ui/Button";
 import { Spinner } from "./ui/Spinner";
 import { createMediaQuery } from "./viewport";
+import { visibleThreadId } from "./checkout";
 import { openView } from "./Settings";
 import { selectThread } from "./Environment";
 
@@ -320,11 +321,9 @@ export function DictationIndicator() {
   const voiceRecording = useSelect(recording, voice);
   const held = () => voiceRecording();
   const threadId = () => held().ThreadId;
+  const visible = useSelect(visibleThreadId, environment);
   const offScreen = () =>
-    threadId() !== null &&
-    held().Phase !== "idle" &&
-    (environmentState().Local.SelectedThreadId !== threadId() ||
-      environmentState().Local.View !== null);
+    threadId() !== null && held().Phase !== "idle" && visible() !== threadId();
   const title = () => {
     const id = threadId();
     return id === null ? "" : (environmentState().Replica.Shell.Threads[id]?.title ?? "New thread");

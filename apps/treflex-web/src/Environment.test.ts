@@ -311,6 +311,31 @@ describe("selection", () => {
     expect(streams(server)).toEqual(["a", sideId]);
   });
 
+  it("a side chat that arrives after the person moved on leaves the thread now beside them live", async () => {
+    let release = () => {};
+    const server: ITestServer = await connect({
+      commands: {
+        forkThread: (effect: { TargetThreadId: string }) =>
+          new Promise<void>((resolve) => {
+            release = () => void sideChatRow(server, effect.TargetThreadId).then(() => resolve());
+          }),
+      },
+    });
+    await server.runtime.dispatch(selectThread, server.envId(), "a");
+    await server.runtime.dispatch(openSideThread, server.envId(), "s", "primary");
+    const started = server.runtime.dispatch(startSideChat, server.envId());
+    await settled();
+    await server.runtime.dispatch(selectThread, server.envId(), "b");
+    await server.runtime.dispatch(openSideThread, server.envId(), "s", "primary");
+    release();
+    await started;
+    await settled();
+    expect(server.session("a").Panels.Side?.ThreadId).not.toBe("s");
+    expect(server.session("b").Panels.Side).toEqual({ ThreadId: "s" });
+    expect(streams(server)).toEqual(["b", "s"]);
+    expect(server.runtime.timers(server.environment().Replica.OpenThreads["s"]!.$Id)).toEqual([]);
+  });
+
   async function besideSideChat(commands: IEffectStubs = {}, files: IStoredAttachment[] = []) {
     const deleted: string[] = [];
     const server = await connect({
@@ -1389,7 +1414,7 @@ describe("writing to the server", () => {
     expect(server.stored.Drafts.has(THREAD_ID)).toBe(false);
   });
 
-  it("deleting forgets the session and selection on the reply, and leaves the thread to its stream", async () => {
+  it("deleting forgets the session and selection on the reply, and closes the thread's stream", async () => {
     const server = await connect({
       address: THREAD_ID,
       commands: { threadCommand: () => undefined },
@@ -1399,13 +1424,8 @@ describe("writing to the server", () => {
     expect(server.environment().Local.ThreadSessions[THREAD_ID]).toBeUndefined();
     expect(server.environment().Local.SelectedThreadId).toBeNull();
     expect(server.address.thread).toBeNull();
-    expect(server.environment().Replica.OpenThreads[THREAD_ID]).toBeDefined();
-    await server.sendThread({
-      kind: "event",
-      sequence: 1,
-      event: event("thread.deleted", {}),
-    } as IWireThreadItem);
-    await settled();
+    expect(server.runtime.resources().some((row) => row.key === "Thread/Stream")).toBe(false);
+    await fireTimer(server.runtime, server.openId(), expireThread);
     expect(server.environment().Replica.OpenThreads[THREAD_ID]).toBeUndefined();
   });
 });

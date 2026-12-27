@@ -105,7 +105,7 @@ import {
   syncAddress,
   usageScanOf,
 } from "./Settings";
-import { shownPlace, threadStarted } from "./checkout";
+import { shownPlace, threadStarted, visibleThreadId } from "./checkout";
 import { compactionDismissalKey, dismissedIn } from "./compaction";
 import {
   dictationBusy,
@@ -134,8 +134,8 @@ import {
 } from "./Shell";
 import {
   applyTranscript,
+  awaitsStream,
   checkRewind,
-  detachThread,
   followCheckout,
   followWorkspace,
   forgetPicks,
@@ -147,8 +147,9 @@ import {
   panels,
   type IReplica,
   type ISelection,
+  type IThreadPlace,
   type IThreadSession,
-  reattachThread,
+  placeSession,
   removeSide,
   restoreDraft,
   settleQuestions,
@@ -322,7 +323,7 @@ const followAddress = action(function* followAddress(
     if (threadId === null && previous !== null) {
       draft.Local.SelectedThreadId = null;
       yield* handOff(followInbox(draft.Replica.Shell));
-      yield* leaveThread(draft, previous);
+      yield* followLive(draft);
     }
     yield* openView(draft, held.View);
   }
@@ -357,39 +358,57 @@ function* sessionOf(
   return session;
 }
 
-export const openThread = action(function* openThread(
-  draft: IEnvironment,
-  threadId: string,
-): ActionGenerator {
-  const session = yield* sessionOf(draft, threadId);
-  const held = draft.Replica.OpenThreads[threadId];
-  if (held !== undefined) yield* resumeThread(held);
-  else {
-    draft.Replica.OpenThreads[threadId] = yield* entity<IOpenThread>(
-      getDefaultOpenThread(draft.EnvironmentId, threadId),
-    );
-    yield* openThreadStream(draft.Replica.OpenThreads[threadId]!);
+/** The selected thread, unless it's a draft no send has started, and the one beside it, if any. */
+function placedThreads(draft: IEnvironment): Map<string, IThreadPlace> {
+  const placed = new Map<string, IThreadPlace>();
+  const selected = draft.Local.SelectedThreadId;
+  const host = draft.Local.ThreadSessions[selected ?? ""];
+  if (selected === null || host?.NewThreadProjectId != null) return placed;
+  placed.set(selected, "main");
+  const side = host?.Panels.Side?.ThreadId;
+  if (side !== undefined && side !== selected) placed.set(side, "side");
+  return placed;
+}
+
+/**
+ * Whether a thread's stream stays open: while it's selected or beside the selected one, covered by
+ * a page or not, or while its session waits on the stream. For which thread the person can see use
+ * `visibleThreadId`, and for where they are, `shownPlace`.
+ */
+function* isLive(draft: IEnvironment, threadId: string): ActionGenerator<boolean> {
+  if (placedThreads(draft).has(threadId)) return true;
+  const session = draft.Local.ThreadSessions[threadId];
+  return session !== undefined && (yield* select(awaitsStream, session));
+}
+
+/**
+ * Closes the stream of every thread that isn't live and opens those of the selected thread and the
+ * one beside it. Whatever changes the selection, a side thread or a wait on a stream calls it after.
+ */
+export const followLive = action(function* followLive(draft: IEnvironment): ActionGenerator {
+  for (const thread of Object.values(draft.Replica.OpenThreads)) {
+    if (!(yield* isLive(draft, thread.ThreadId))) yield* retainThread(thread);
   }
-  yield* handOff(reattachThread(session.$Id));
+  const placed = placedThreads(draft);
+  for (const session of Object.values(draft.Local.ThreadSessions)) {
+    if (!placed.has(session.ThreadId)) yield* placeSession(session, null);
+  }
+  for (const [threadId, place] of placed) {
+    const session = yield* sessionOf(draft, threadId);
+    if (yield* placeSession(session, place)) yield* openStream(draft, threadId);
+  }
 });
 
-/** `retain` is false for a thread that stays on screen beside the new selection. */
-function* leaveThread(draft: IEnvironment, threadId: string, retain = true): ActionGenerator {
+function* openStream(draft: IEnvironment, threadId: string): ActionGenerator {
   const held = draft.Replica.OpenThreads[threadId];
-  if (held !== undefined && retain) yield* retainThread(held);
-  const session = draft.Local.ThreadSessions[threadId];
-  if (session !== undefined) yield* handOff(detachThread(session));
-  yield* releaseSide(draft, session);
-}
-
-function* releaseSide(draft: IEnvironment, host: IThreadSession | undefined): ActionGenerator {
-  const side = host?.Panels.Side?.ThreadId;
-  if (side !== undefined && side !== draft.Local.SelectedThreadId) yield* leaveThread(draft, side);
-}
-
-function sideOfSelected(draft: IEnvironment): string | null {
-  const selected = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
-  return selected?.Panels.Side?.ThreadId ?? null;
+  if (held !== undefined) {
+    yield* resumeThread(held);
+    return;
+  }
+  draft.Replica.OpenThreads[threadId] = yield* entity<IOpenThread>(
+    getDefaultOpenThread(draft.EnvironmentId, threadId),
+  );
+  yield* openThreadStream(draft.Replica.OpenThreads[threadId]!);
 }
 
 // Follows openSideThread in apps/web/src/lib/sideChatPane.ts and the parent check in
@@ -424,24 +443,16 @@ export const openSideThread = action(function* openSideThread(
   yield* showSideThread(draft, host, threadId);
 });
 
-/** Takes a thread and its diff out of the panel beside `host`, and says whether it was the open side thread. */
-function dropPanels(host: IThreadSession, threadId: string): boolean {
+/** Takes a thread and its diff out of the panel beside `host`. */
+function dropPanels(host: IThreadSession, threadId: string): void {
   if (host.Panels.Diff?.ThreadId === threadId && host.ThreadId !== threadId)
     host.Panels.Diff = null;
-  return removeSide(host, threadId);
+  removeSide(host, threadId);
 }
 
-/** Takes a thread that's gone out of every panel; the side chat it covered beside the selected one shows. */
-function* dropFromPanels(draft: IEnvironment, threadId: string): ActionGenerator {
-  for (const host of Object.values(draft.Local.ThreadSessions)) {
-    if (dropPanels(host, threadId) && host.ThreadId === draft.Local.SelectedThreadId)
-      yield* openSideOfSelected(draft);
-  }
-}
-
-function* openSideOfSelected(draft: IEnvironment): ActionGenerator {
-  const side = sideOfSelected(draft);
-  if (side !== null) yield* openThread(draft, side);
+/** Takes a thread that's gone out of every panel. A side chat it covered takes its place. */
+function dropFromPanels(draft: IEnvironment, threadId: string): void {
+  for (const host of Object.values(draft.Local.ThreadSessions)) dropPanels(host, threadId);
 }
 
 // Follows `parentPanel.openToolDiff` in apps/web/src/components/ChatView.tsx.
@@ -468,11 +479,8 @@ function* showSideThread(
   if (held === threadId) return;
   removeSide(host, threadId);
   host.Panels.Side = { ThreadId: threadId };
-  if (held !== undefined) {
-    if (isSideChat(draft, held)) host.Panels.CoveredSides.push(held);
-    if (held !== draft.Local.SelectedThreadId) yield* leaveThread(draft, held);
-  }
-  if (host.ThreadId === draft.Local.SelectedThreadId) yield* openThread(draft, threadId);
+  if (held !== undefined && isSideChat(draft, held)) host.Panels.CoveredSides.push(held);
+  yield* followLive(draft);
 }
 
 function isSideChat(draft: IEnvironment, threadId: string): boolean {
@@ -625,7 +633,7 @@ export const closeThread = action(function* closeThread(
 ): ActionGenerator {
   delete draft.Replica.OpenThreads[threadId];
   const session = draft.Local.ThreadSessions[threadId];
-  if (session !== undefined) yield* handOff(detachThread(session));
+  if (session !== undefined) yield* placeSession(session, null);
 });
 
 /** `searchQuery` is the palette query that picked the thread, which the server learns for ranking. */
@@ -655,13 +663,9 @@ function* showThread(draft: IEnvironment, threadId: string): ActionGenerator {
 }
 
 function* placeThread(draft: IEnvironment, threadId: string): ActionGenerator {
-  const previous = draft.Local.SelectedThreadId;
   draft.Local.SelectedThreadId = threadId;
   yield* handOff(followInbox(draft.Replica.Shell));
-  if (previous !== null) yield* leaveThread(draft, previous, previous !== sideOfSelected(draft));
-  if (draft.Local.ThreadSessions[threadId]?.NewThreadProjectId != null) return;
-  yield* openThread(draft, threadId);
-  yield* openSideOfSelected(draft);
+  yield* followLive(draft);
 }
 
 function carriedModel(draft: IEnvironment, destination: string): IWireModelSelection | null {
@@ -742,15 +746,14 @@ function* forgetSession(draft: IEnvironment, threadId: string): ActionGenerator 
   yield* storeDraftEffect({ ThreadId: threadId, Draft: null });
   yield* storeDraftFilesEffect({ ThreadId: threadId, Files: [] });
   yield* dropDictation(draft.Local.Dictation, threadId);
-  if (draft.Local.SelectedThreadId === threadId)
-    yield* releaseSide(draft, draft.Local.ThreadSessions[threadId]);
   delete draft.Local.ThreadSessions[threadId];
-  yield* dropFromPanels(draft, threadId);
+  dropFromPanels(draft, threadId);
   yield* rememberTerminalEffect({ ThreadId: threadId, Terminal: null });
   if (draft.Local.SelectedThreadId === threadId) {
     draft.Local.SelectedThreadId = null;
     yield* syncAddress(draft, false);
   }
+  yield* followLive(draft);
 }
 
 // Follows the failure toasts of the thread actions in apps/web/src/components/Sidebar.tsx and
@@ -1248,8 +1251,8 @@ export interface IPanelShortcuts extends IPanels {
 
 /** Null while no thread view is on screen. */
 export function* panelShortcuts(draft: IEnvironment): SelectorGenerator<IPanelShortcuts | null> {
-  const id = draft.Local.SelectedThreadId;
-  if (draft.Local.View !== null || id === null) return null;
+  const id = yield* visibleThreadId(draft);
+  if (id === null) return null;
   const session = draft.Local.ThreadSessions[id];
   if (draft.Replica.OpenThreads[id] === undefined || session === undefined) return null;
   const shown = yield* select(panels, session);
@@ -1293,8 +1296,9 @@ export function* currentProjectRoot(draft: IEnvironment): SelectorGenerator<stri
 export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"Shell/Notify"(draft: IEnvironment, { Notes }) {
     const inApp = draft.Local.ClientSettings?.inAppNotificationsEnabled === true;
+    const visible = yield* select(visibleThreadId, draft);
     for (const note of Notes) {
-      const viewing = draft.Local.SelectedThreadId === note.ThreadId && draft.Local.View === null;
+      const viewing = note.ThreadId === visible;
       yield* resource(draft, "Notify/Device").show({ ...note, InApp: inApp, Viewing: viewing });
     }
   },
@@ -1308,13 +1312,13 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   // Follows ThreadRouteView in apps/web/src/components/ThreadRouteView.tsx, which leaves a
   // missing thread for home, replacing its address.
   *"Thread/Missing"(draft, { ThreadId }) {
-    if (draft.Local.SelectedThreadId === ThreadId)
-      yield* releaseSide(draft, draft.Local.ThreadSessions[ThreadId]);
     yield* closeThread(draft, ThreadId);
-    yield* dropFromPanels(draft, ThreadId);
-    if (draft.Local.SelectedThreadId !== ThreadId) return;
-    draft.Local.SelectedThreadId = null;
-    yield* syncAddress(draft, false);
+    dropFromPanels(draft, ThreadId);
+    if (draft.Local.SelectedThreadId === ThreadId) {
+      draft.Local.SelectedThreadId = null;
+      yield* syncAddress(draft, false);
+    }
+    yield* followLive(draft);
   },
   *"Thread/RequestsSettled"(draft, { ThreadId, PendingIds, UnansweredIds }) {
     const session = draft.Local.ThreadSessions[ThreadId];
@@ -1347,8 +1351,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     yield* setPreferences(draft, { DiffScope: Scope });
   },
   *"Side/Closed"(draft, { ThreadId }) {
-    if (ThreadId !== draft.Local.SelectedThreadId) yield* leaveThread(draft, ThreadId);
-    yield* openSideOfSelected(draft);
+    yield* followLive(draft);
     if (yield* isDiscardable(draft, ThreadId)) yield* handOff(discardSideChat(draft, ThreadId));
   },
   *"Git/StatusFollowed"(draft) {
@@ -1376,8 +1379,13 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
       yield* handOff(lookUpLineageTitles(thread));
   },
   *"Thread/Expired"(draft, { ThreadId }) {
-    if (draft.Local.SelectedThreadId !== ThreadId && sideOfSelected(draft) !== ThreadId)
-      yield* closeThread(draft, ThreadId);
+    if (!(yield* isLive(draft, ThreadId))) yield* closeThread(draft, ThreadId);
+  },
+  *"Stream/Awaited"(draft, { ThreadId }) {
+    yield* openStream(draft, ThreadId);
+  },
+  *"Stream/WaitEnded"(draft) {
+    yield* followLive(draft);
   },
   *"Dictation/TranscriptRefused"(draft, { ThreadId }) {
     yield* handOff(refuseTranscript(draft.Local.Dictation, ThreadId));
@@ -1389,7 +1397,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   },
   *"Thread/Started"(draft, { ThreadId }) {
     if (draft.Local.SelectedThreadId !== ThreadId) return;
-    yield* openThread(draft, ThreadId);
+    yield* followLive(draft);
     yield* syncAddress(draft, false);
   },
 });

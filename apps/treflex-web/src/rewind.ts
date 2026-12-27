@@ -206,11 +206,10 @@ export function rewindWatch(
   };
 }
 
+export type IRewindOutcome = { Done: true } | { Error: string };
+
 /** Null while the rollback is still landing. */
-export function rewindOutcome(
-  thread: IOpenThread,
-  watch: IRewindWatch,
-): { Done: true } | { Error: string } | null {
+export function rewindOutcome(thread: IOpenThread, watch: IRewindWatch): IRewindOutcome | null {
   const failure = thread.Thread?.rollbackFailure;
   if (failure?.requestId === watch.CommandId) return { Error: failure.message };
   const landed = Object.values(thread.ProviderThreads).some(

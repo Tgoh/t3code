@@ -542,13 +542,13 @@ describe("writing to the server", () => {
 
   it("reads the model through the replica, from the thread or the project's default", async () => {
     const server = await connect();
+    await server.runtime.dispatch(newThread, server.envId(), "project-1");
+    const draftId = server.environment().Local.SelectedThreadId!;
     await server.open();
     await server.sendThread(snapshotOf(emptyProjection(), 1));
     const model = (threadId: string) =>
       server.runtime.select(effectiveModel, server.session(threadId));
     expect(model(THREAD_ID)).toEqual({ instanceId: "codex", model: "gpt-5.4" });
-    await server.runtime.dispatch(newThread, server.envId(), "project-1");
-    const draftId = server.environment().Local.SelectedThreadId!;
     expect(model(draftId)).toEqual({ instanceId: "devReplay", model: "showcase" });
   });
 

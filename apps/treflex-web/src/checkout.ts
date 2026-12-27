@@ -48,7 +48,15 @@ export function* shownPlace(draft: Entity<any>): SelectorGenerator<string> {
   return JSON.stringify([selection?.SelectedThreadId ?? null, selection?.View ?? null]);
 }
 
-export function* threadShown(draft: IThreadPart): SelectorGenerator<boolean> {
+/**
+ * The thread the person can see in the main view, or null while a page covers it. A thread beside
+ * it isn't counted: visits, notifications and git status follow only the main one.
+ */
+export function* visibleThreadId(draft: Entity<any>): SelectorGenerator<string | null> {
   const selection = yield* getData(draft, "Selection");
-  return selection?.SelectedThreadId === draft.ThreadId && selection.View === null;
+  return selection === undefined || selection.View !== null ? null : selection.SelectedThreadId;
+}
+
+export function* threadVisible(draft: IThreadPart): SelectorGenerator<boolean> {
+  return (yield* visibleThreadId(draft)) === draft.ThreadId;
 }

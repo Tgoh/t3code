@@ -85,7 +85,7 @@ import type {
   IWireShellSnapshot,
   IWireThreadShell,
 } from "./Infrastructure/wire";
-import { threadStarted } from "./checkout";
+import { threadStarted, visibleThreadId } from "./checkout";
 import { byId, put, reconcile } from "./rows";
 import { liveScope } from "./threadSearch";
 
@@ -218,12 +218,6 @@ function* selectedThreadId(draft: IShell): SelectorGenerator<string | null> {
   return (yield* getData(draft, "Selection"))?.SelectedThreadId ?? null;
 }
 
-/** The selected thread, when no Settings or Usage page covers it. */
-function* shownThreadId(draft: IShell): SelectorGenerator<string | null> {
-  const selection = yield* getData(draft, "Selection");
-  return selection === undefined || selection.View !== null ? null : selection.SelectedThreadId;
-}
-
 const lastVisit = transientKind("Shell/Visit", {
   ThreadId: null as string | null,
   Completion: null as string | null,
@@ -243,16 +237,15 @@ export interface IVisitOptions {
 }
 
 /**
- * Marks the shown thread visited: the selected one, when no Settings or Usage page covers it.
- * Once per completion unless `Again`, so a thread marked unread while it's shown stays unread
- * until its next completion. A call with nothing to visit still records the completion, which
- * keeps a later mark-unread sticky.
+ * Marks the thread the person can see visited, once per completion unless `Again`: a thread marked
+ * unread while it's shown stays unread until its next completion. A call with nothing to visit
+ * still records the completion, which keeps a later mark-unread sticky.
  */
 export const visitShown = action(function* visitShown(
   draft: IShell,
   options: IVisitOptions = {},
 ): OpenGenerator {
-  const threadId = yield* select(shownThreadId, draft);
+  const threadId = yield* select(visibleThreadId, draft);
   const row = threadId === null ? undefined : draft.Threads[threadId];
   if (threadId === null || row === undefined) return;
   if (!(yield* viewingOf(draft)).Viewed) return;
@@ -319,7 +312,7 @@ function* visitIfDue(draft: IShell): ActionGenerator {
   // The server applied the visit even if its answer was lost, so a later mark-unread stays.
   if (sent !== null && echoed != null && Date.parse(echoed) >= Date.parse(sent.VisitedAt))
     visit.Unconfirmed = null;
-  const shown = yield* select(shownThreadId, draft);
+  const shown = yield* select(visibleThreadId, draft);
   const row = shown === null ? undefined : draft.Threads[shown];
   if (row !== undefined && needsVisit(row)) yield* handOff(visitShown(draft));
 }

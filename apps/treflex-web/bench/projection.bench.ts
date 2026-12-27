@@ -10,7 +10,7 @@ import { createEffect, createMemo, createRoot, mapArray } from "solid-js";
 import { createRuntime, fireResource, guids, settled, implementation } from "treflex";
 import { expect, it } from "vite-plus/test";
 
-import { openThread } from "../src/Environment";
+import { selectThread } from "../src/Environment";
 import {
   readPreferences,
   clockNowEffect,
@@ -155,7 +155,7 @@ async function connected(projection: IWireProjection) {
   await settled();
   expect(runtime.resources().some((row) => row.key === "Shell/Stream")).toBe(true);
   const environment = runtime.state.Environments[0]!;
-  await runtime.dispatch(openThread, environment.$Id, THREAD_ID);
+  await runtime.dispatch(selectThread, environment.$Id, THREAD_ID);
   const thread = () => environment.Replica.OpenThreads[THREAD_ID] as IOpenThread;
   const openId = thread().$Id;
   const send = (Item: IWireThreadItem) => fireResource(runtime, openId, "Thread/Stream", { Item });

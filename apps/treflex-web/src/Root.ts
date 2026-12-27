@@ -11,7 +11,7 @@ import {
 } from "treflex";
 import { createProvider } from "treflex-solid";
 
-import { type IEnvironment, init, newEnvironment } from "./Environment";
+import { type IEnvironment, followLive, init, newEnvironment } from "./Environment";
 import { environmentInfo } from "./Infrastructure/environmentInfo";
 import { toast } from "./Infrastructure/toasts";
 import { loadPages } from "./Settings";
@@ -77,8 +77,9 @@ export const RootReceiver = receiver("RootReceiver", {
 export default createProvider<IRoot>("Root");
 
 /**
- * The `repair` a restore passes: each draft's files reopen holding only what its draft kept, and
- * the open page reads again, since the restore drops a read in flight.
+ * The `repair` a restore passes: each draft's files reopen holding only what its draft kept, the
+ * open page reads again, since the restore drops a read in flight, and a stream held for work the
+ * restore dropped closes.
  */
 export function repairRestore(runtime: Runtime<IRoot>) {
   return Promise.all(
@@ -86,6 +87,7 @@ export function repairRestore(runtime: Runtime<IRoot>) {
       ...Object.values(environment.Local.ThreadSessions).map((session) =>
         runtime.dispatch(restoreFiles, session.$Id),
       ),
+      runtime.dispatch(followLive, environment.$Id),
       runtime.dispatch(loadPages, environment.$Id),
     ]),
   );
