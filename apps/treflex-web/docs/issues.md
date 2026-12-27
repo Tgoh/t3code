@@ -162,7 +162,8 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 - At 390px wide, the diff toolbar's scope select is cut to "C.." and the "+N -N" count overlaps the refresh icon.
 - Command palette: no "Open settings" or "Project settings" actions.
 - Sidebar: the active list uses stock's order key, but stock's inbox places a few threads differently (`ask me` here), and there's no working shelf.
-- Sidebar: no auto-settle toggle, and no drag across rows from a Settle, Un-settle or Wake button to apply it to each (stock's sweep).
+- Sidebar: no auto-settle toggle.
+- Sidebar: only the open thread's row has a Settle button, where stock shows one on every row under the pointer, so a sweep that settles starts from the open thread. Search results take no sweep.
 - Sidebar: only an archive shows the undo notice, where stock's also covers settling, snoozing, unpinning and discarding a draft.
 - Sidebar, multi-select: Ctrl or Cmd-click and Shift-click select rows, and the bulk menu acts on them. Each delete toasts its own failure, where stock's bulk delete toasts once for the batch, and a bulk unpin doesn't ask for the Unpin confirmation. Selected rows can't be dragged together. A Regenerate title send the server refuses toasts on its own rather than counting in the batch's toast.
 - Custom snooze: the date is the browser's date input, not stock's calendar popover, and the amount is a plain number field, as it is in Settings, Threads, Snooze options.

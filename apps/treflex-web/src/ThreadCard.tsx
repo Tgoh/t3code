@@ -64,6 +64,7 @@ import Shell, {
   subagentRequests,
 } from "./Shell";
 import type { IInstanceBadge } from "./modelOptions";
+import type { ISweepAction } from "./rowSweep";
 import { modelDisplay } from "./ThreadSession";
 import { confirmationCopy, type IThreadConfirmation } from "./threadSelection";
 import { relativeTime, shortTimestamp, timeUntil } from "./timestamps";
@@ -121,8 +122,9 @@ const CARD_SLOT =
   "inline-flex h-5 flex-none items-center group-data-quiet/card:opacity-70 group-hover/card:invisible group-focus-visible/card:invisible group-has-[:focus-visible]/card:invisible [@media(hover:hover)]:group-focus-within/card:invisible";
 // Laid over the line's end, so showing them can't rewrap the title. The row's tint is see-through in
 // dark theme, so covering the title takes the sidebar's surface and grain under the tint.
-const CARD_ACTIONS =
-  "invisible absolute top-0 -right-1 inline-flex h-5 items-center gap-0.5 bg-(--row-surface) bg-[linear-gradient(var(--row-tint),var(--row-tint)),var(--surface-grain)] bg-size-[256px_256px] pl-1 before:absolute before:inset-y-0 before:right-full before:w-4 before:bg-(--row-surface) before:bg-[linear-gradient(var(--row-tint),var(--row-tint)),var(--surface-grain)] before:bg-size-[256px_256px] before:[mask-image:linear-gradient(to_right,transparent,black)] group-hover/card:visible group-focus-visible/card:visible group-has-[:focus-visible]/card:visible [@media(hover:hover)]:group-focus-within/card:visible";
+const CARD_LINE_END =
+  "absolute top-0 inline-flex h-5 items-center gap-0.5 bg-(--row-surface) bg-[linear-gradient(var(--row-tint),var(--row-tint)),var(--surface-grain)] bg-size-[256px_256px] pl-1 before:absolute before:inset-y-0 before:right-full before:w-4 before:bg-(--row-surface) before:bg-[linear-gradient(var(--row-tint),var(--row-tint)),var(--surface-grain)] before:bg-size-[256px_256px] before:[mask-image:linear-gradient(to_right,transparent,black)]";
+const CARD_ACTIONS = `${CARD_LINE_END} invisible -right-1 group-hover/card:visible group-focus-visible/card:visible group-has-[:focus-visible]/card:visible [@media(hover:hover)]:group-focus-within/card:visible`;
 const CARD_ACTION =
   "inline-flex h-5 cursor-pointer items-center gap-1 rounded-sm border-0 bg-transparent px-1 py-0 text-[12px] leading-4 text-muted-foreground hover:bg-accent hover:text-foreground [&_svg]:size-3.5";
 
@@ -207,6 +209,30 @@ function StatusIcon(props: { status: IShownStatus }) {
         <CircleCheck />
       </Match>
     </Switch>
+  );
+}
+
+function SweepBadge(props: { action: ISweepAction }) {
+  return (
+    <span
+      role="status"
+      class="inline-flex h-5 shrink-0 items-center gap-1 rounded-sm border border-primary/40 bg-primary/10 px-1.5 text-2xs font-medium text-primary [&_svg]:size-3"
+    >
+      <Switch>
+        <Match when={props.action === "settle"}>
+          <CircleCheck />
+          Settle
+        </Match>
+        <Match when={props.action === "unsettle"}>
+          <Undo2 />
+          Un-settle
+        </Match>
+        <Match when={props.action === "unsnooze"}>
+          <AlarmClockOff />
+          Wake
+        </Match>
+      </Switch>
+    </span>
   );
 }
 
@@ -338,6 +364,10 @@ export function ThreadCard(props: {
   /** Starts a drag that reorders the row; a touch drag's long-press also stands in for the menu's. */
   onDragStart?: ((event: PointerEvent) => void) | undefined;
   dragging?: boolean;
+  /** Presses an action button, which a drag across other rows applies to each. */
+  onSweepStart?: ((event: PointerEvent, action: ISweepAction) => void) | undefined;
+  /** What a sweep over this row would do to it. */
+  sweep?: ISweepAction | null;
   /** In the sidebar's multi-selection; a search result never is. */
   multiSelected?: boolean;
   /** Takes a click that changes the multi-selection, returning whether it did. */
@@ -451,6 +481,7 @@ export function ThreadCard(props: {
     event.stopPropagation();
     dispatch(threadCommand, environment, props.thread.id, command);
   };
+  const swept = () => props.sweep != null;
   const press = longPress((x, y) => props.onMenu(x, y));
   const title = () => (
     <Show
@@ -488,6 +519,7 @@ export function ThreadCard(props: {
       id={props.search?.id}
       role={props.search ? "option" : undefined}
       aria-selected={props.search ? (props.search.highlighted ? "true" : "false") : undefined}
+      data-thread-item={props.thread.id}
       data-pin-id={props.onDragStart ? props.thread.id : undefined}
       data-pin-folder={props.onDragStart ? props.thread.projectId : undefined}
       data-dragging={props.dragging ? "" : undefined}
@@ -503,7 +535,7 @@ export function ThreadCard(props: {
         data-compact={props.compact ? "" : undefined}
         data-pinned={props.thread.pinnedAt != null ? "" : undefined}
         data-selected={selected() ? "" : undefined}
-        data-multi-selected={props.multiSelected === true ? "" : undefined}
+        data-multi-selected={props.multiSelected === true || swept() ? "" : undefined}
         aria-pressed={props.onSelectionClick && props.multiSelected === true ? "true" : undefined}
         data-highlighted={props.search?.highlighted === true ? "" : undefined}
         data-quiet={quiet() ? "" : undefined}
@@ -575,7 +607,7 @@ export function ThreadCard(props: {
           <span class="sr-only">
             {[statusText(), background() ? BACKGROUND_LABEL : ""].filter(Boolean).join(", ")}
           </span>
-          <span class={CARD_SLOT}>
+          <span class={swept() ? `${CARD_SLOT} invisible` : CARD_SLOT}>
             <Show
               when={status()}
               fallback={
@@ -602,7 +634,15 @@ export function ThreadCard(props: {
               )}
             </Show>
           </span>
-          <span class={CARD_ACTIONS}>
+          <Show when={props.sweep}>
+            {(action) => (
+              <span class={`${CARD_LINE_END} right-0`}>
+                <SweepBadge action={action()} />
+              </span>
+            )}
+          </Show>
+          {/* Hidden rather than removed: a finger's moves go to the button it pressed. */}
+          <span class={swept() ? "hidden" : CARD_ACTIONS}>
             <Switch>
               <Match when={props.section === "settled"}>
                 <button
@@ -610,6 +650,7 @@ export function ThreadCard(props: {
                   class={CARD_ACTION}
                   aria-label="Un-settle thread"
                   data-tip="Un-settle thread"
+                  onPointerDown={(event) => props.onSweepStart?.(event, "unsettle")}
                   onClick={(event) => act(event, { Kind: "unsettle" })}
                 >
                   <Undo2 />
@@ -621,6 +662,7 @@ export function ThreadCard(props: {
                   class={CARD_ACTION}
                   aria-label="Wake thread now"
                   data-tip="Wake thread now"
+                  onPointerDown={(event) => props.onSweepStart?.(event, "unsnooze")}
                   onClick={(event) => act(event, { Kind: "unsnooze" })}
                 >
                   <AlarmClockOff />
@@ -632,6 +674,7 @@ export function ThreadCard(props: {
                   class={CARD_ACTION}
                   aria-label="Settle thread"
                   data-tip="Settle thread"
+                  onPointerDown={(event) => props.onSweepStart?.(event, "settle")}
                   onClick={(event) => {
                     event.stopPropagation();
                     dispatch(settleThread, environment, props.thread.id);
