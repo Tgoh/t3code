@@ -133,7 +133,7 @@ import {
   replaceTextRange,
 } from "../../composer-logic";
 import { DEFAULT_COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
-import { deriveComposerSendState, getAntigravitySendBlockReason } from "../ChatView.logic";
+import { deriveComposerSendState } from "../ChatView.logic";
 import { threadHasStarted } from "../../lib/chatThreadActions";
 import {
   dataTransferHasComposerMention,
@@ -326,7 +326,10 @@ import { Button } from "../ui/button";
 import { closeOpenPopups } from "../ui/open-popups";
 import { Spinner } from "../ui/spinner";
 import { useManagedPolicy } from "../../state/managedPolicy";
-import { hasProviderSetup } from "@t3tools/client-runtime/provider-setup";
+import {
+  getAntigravitySendBlockReason,
+  hasProviderSetup,
+} from "@t3tools/client-runtime/provider-setup";
 import { type AppModelOption, getAppModelOptionsForInstance } from "../../modelSelection";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import { isVideoAttachment, type SessionPhase, type Thread } from "../../types";

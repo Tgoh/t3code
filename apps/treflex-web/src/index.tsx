@@ -16,8 +16,10 @@ import { addressHistory, addressImpl, writeAddressImpl } from "./Infrastructure/
 import { chooseNotificationModeImpl, threadNotifier } from "./Infrastructure/notifications";
 import {
   archivedShellImpl,
+  checkProvidersImpl,
   refreshProvidersImpl,
   refreshUsageRatesImpl,
+  saveProviderInstanceImpl,
   saveSecretSettingsImpl,
   storeClientSettingsImpl,
   storedClientSettingsImpl,
@@ -92,6 +94,7 @@ import {
 import { environmentInfoImpl } from "./Infrastructure/environmentInfoImpl";
 import { rememberedFoldersImpl, rememberFoldersImpl } from "./Infrastructure/fileTreeMemory";
 import { scanFolderImpl } from "./Infrastructure/folderCatalogImpl";
+import { modeLimitsImpl } from "./Infrastructure/modeLimitsImpl";
 import {
   storeDraftFilesImpl,
   storeDraftImpl,
@@ -194,6 +197,7 @@ runtime.registerImplementation(fileKindsImpl);
 runtime.registerImplementation(searchEntriesImpl);
 runtime.registerImplementation(listEntriesImpl);
 runtime.registerImplementation(scanFolderImpl);
+runtime.registerImplementation(modeLimitsImpl);
 runtime.registerImplementation(searchThreadsImpl);
 runtime.registerImplementation(olderSettledImpl);
 runtime.registerImplementation(threadFamilyImpl);
@@ -271,6 +275,8 @@ for (const deviceImpl of deviceImplementations) {
 }
 runtime.registerResourceType("deviceState", deviceState);
 runtime.registerImplementation(saveSecretSettingsImpl);
+runtime.registerImplementation(saveProviderInstanceImpl);
+runtime.registerImplementation(checkProvidersImpl);
 runtime.registerResourceType("composerFiles", composerFiles);
 runtime.registerResourceType("vcsStatus", vcsStatus);
 runtime.registerResourceType("gitProgress", gitProgress);

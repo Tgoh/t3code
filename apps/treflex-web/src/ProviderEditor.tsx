@@ -1,0 +1,332 @@
+// Follows the editor in apps/web/src/components/settings/ProviderInstanceCard.tsx.
+import { getProviderClient } from "@t3tools/client-runtime/provider-clients";
+import type { JSX } from "@solidjs/web";
+import { createMemo, createSignal, For, Show } from "solid-js";
+
+import { AccentPicker } from "./AccentPicker";
+import { ChevronRight } from "./icons";
+import type { IWireServerConfig } from "./Infrastructure/settings";
+import type { IEditInstance } from "./instanceEdits";
+import { configText, hasProviderFields } from "./providerFields";
+import { ProviderForm } from "./ProviderForm";
+import { ProviderModels } from "./ProviderModels";
+import {
+  accented,
+  type IInstanceEdit,
+  type IInstanceLocks,
+  instanceOf,
+  type IProviderRow,
+  named,
+  usageAccessDescription,
+} from "./providerSettings";
+import { splitVariables, withFieldVariable, withVariables } from "./providerVariables";
+import { hasVersionDetail, providerVersionLabel } from "./providerUpdates";
+import { ProviderVersionDetail } from "./ProviderUpdateViews";
+import { RedactedText } from "./RedactedText";
+import { useSecretSources } from "./SecretSourceInput";
+import { SettingsRowFrame, SettingsSection } from "./SettingsView";
+import { Badge } from "./ui/Badge";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./ui/Collapsible";
+import { DraftInput } from "./ui/DraftInput";
+import { Switch } from "./ui/Switch";
+import { VariableFieldRow, VariablesRow } from "./VariableRows";
+
+const VERSION = "font-mono text-[11px] font-normal text-muted-foreground";
+
+const STATUS_DOT: Record<string, string> = {
+  ready: "bg-success",
+  warning: "bg-warning",
+  error: "bg-error",
+  neutral: "bg-muted-foreground",
+  disabled: "bg-muted-foreground opacity-50",
+};
+
+export function StatusDot(props: { row: IProviderRow }) {
+  return <span class={`size-1.5 flex-none rounded-full ${STATUS_DOT[props.row.Status]}`} />;
+}
+
+/** Holds back what this session, or the organization's policy, can't change. */
+function Fixed(props: { when: boolean; children: JSX.Element }) {
+  return (
+    <div
+      inert={props.when}
+      aria-disabled={props.when ? "true" : undefined}
+      class={props.when ? "opacity-50 select-none" : undefined}
+    >
+      {props.children}
+    </div>
+  );
+}
+
+function FoldedSection(props: { title: string; children: JSX.Element }) {
+  const [open, setOpen] = createSignal(false);
+  return (
+    <Collapsible open={open()} onOpenChange={setOpen}>
+      <CollapsibleTrigger class="group flex min-h-7 w-full items-center gap-1.5 rounded-lg px-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+        <ChevronRight
+          aria-hidden="true"
+          class="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none"
+        />
+        <h2 class="m-0 text-[16px] font-semibold">{props.title}</h2>
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <div class="mt-2.5 rounded-xl border border-border/60 bg-card/40 [&>*+*]:border-t">
+          {props.children}
+        </div>
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
+export function ProviderEditor(props: {
+  row: IProviderRow;
+  config: IWireServerConfig;
+  locks: IInstanceLocks | null;
+  icon: JSX.Element;
+  canManage: boolean;
+  canPrefer: boolean;
+  onEdit: IEditInstance;
+}) {
+  const row = () => props.row;
+  const client = () => getProviderClient(row().Driver);
+  const instance = createMemo(() => instanceOf(props.config.settings, row()));
+  const live = () =>
+    props.config.providers.find((provider) => provider.instanceId === row().InstanceId);
+  const sources = useSecretSources();
+  const edit = (change: IInstanceEdit) => props.onEdit(row(), change);
+  const idPrefix = () => `provider-instance-${row().InstanceId}`;
+  const fields = () => client()?.environmentFields ?? [];
+  const variables = createMemo(() => splitVariables(instance().environment, fields()));
+  const runtime = () => (
+    <Show
+      when={client()}
+      fallback={
+        <SettingsRowFrame
+          title="Driver"
+          description={
+            <Show
+              when={row().Driver === "grok" ? live()?.unavailableReason : undefined}
+              fallback={
+                <>
+                  This instance uses <code>{row().Driver}</code>, which is not available in this
+                  build. Its configuration is preserved.
+                </>
+              }
+            >
+              {(reason) => reason()}
+            </Show>
+          }
+        />
+      }
+    >
+      {(definition) => (
+        <ProviderForm
+          definition={definition()}
+          instance={instance()}
+          idPrefix={idPrefix()}
+          locks={props.locks}
+          sources={sources()}
+          onEdit={(change) => void edit(change)}
+        />
+      )}
+    </Show>
+  );
+  const managedCodex = () =>
+    row().Driver === "codex" && configText(instance().config, "setupMode") === "managed";
+  return (
+    <div class="flex min-w-0 flex-col gap-6">
+      <SettingsSection
+        title={row().Name}
+        icon={props.icon}
+        action={
+          <Show when={client()?.badgeLabel}>
+            {(label) => (
+              <Badge variant="warning" size="sm">
+                {label()}
+              </Badge>
+            )}
+          </Show>
+        }
+      >
+        <SettingsRowFrame title="Status" description={<StatusLine row={row()} />} />
+        <Show when={live()}>
+          {(provider) => (
+            <SettingsRowFrame
+              title="Version"
+              control={
+                <code class={VERSION}>{providerVersionLabel(provider().version) ?? "Unknown"}</code>
+              }
+            >
+              <Show when={hasVersionDetail(provider())}>
+                <div class="pb-3.5">
+                  <Fixed when={!props.canManage}>
+                    <ProviderVersionDetail provider={provider()} name={row().Name} />
+                  </Fixed>
+                </div>
+              </Show>
+            </SettingsRowFrame>
+          )}
+        </Show>
+        <Fixed when={!props.canManage}>
+          <SettingsRowFrame
+            title={<label for={`${idPrefix()}-display-name`}>Display name</label>}
+            control={
+              <>
+                <AccentPicker
+                  name={row().Name}
+                  value={row().Accent}
+                  onCommit={(color) => edit(accented(color))}
+                />
+                <DraftInput
+                  id={`${idPrefix()}-display-name`}
+                  size="sm"
+                  class="min-w-0 flex-1 md:w-56"
+                  value={instance().displayName ?? ""}
+                  placeholder={client()?.label ?? "Instance label"}
+                  spellcheck="false"
+                  onCommit={(name) => void edit(named(name))}
+                />
+              </>
+            }
+          />
+        </Fixed>
+        <Show when={row().ReadsUsage}>
+          <SettingsRowFrame
+            title="Usage access"
+            description={usageAccessDescription(row().Driver)}
+            control={
+              <Switch
+                checked={row().UsageAccessAllowed}
+                disabled={!props.canManage}
+                aria-label={`Usage access for ${row().Name}`}
+                onCheckedChange={(allowed) =>
+                  void edit((held) => ({ ...held, usageAccess: allowed ? "allowed" : "denied" }))
+                }
+              />
+            }
+          />
+        </Show>
+      </SettingsSection>
+
+      <Show when={fields().length > 0}>
+        <SettingsSection title="Setup">
+          <Fixed when={!props.canManage}>
+            <For each={fields()}>
+              {(field) => (
+                <VariableFieldRow
+                  field={field}
+                  variable={variables().Fields.find((variable) => variable.name === field.name)}
+                  idPrefix={idPrefix()}
+                  locked={
+                    props.locks?.AllVariables || props.locks?.Variables.has(field.name)
+                      ? props.locks.Reason
+                      : undefined
+                  }
+                  sources={sources()}
+                  onChange={(value) =>
+                    void edit((held) =>
+                      withVariables(held, withFieldVariable(held.environment, field, value)),
+                    )
+                  }
+                />
+              )}
+            </For>
+          </Fixed>
+        </SettingsSection>
+      </Show>
+
+      <Show
+        when={managedCodex()}
+        fallback={
+          <Show when={client() === undefined || hasProviderFields(client()!)}>
+            <SettingsSection title="Runtime">
+              <Fixed when={!props.canManage}>
+                <div class="[&>*+*]:border-t">{runtime()}</div>
+              </Fixed>
+            </SettingsSection>
+          </Show>
+        }
+      >
+        <Fixed when={!props.canManage}>
+          <FoldedSection title="Runtime">{runtime()}</FoldedSection>
+        </Fixed>
+      </Show>
+
+      <SettingsSection title="Environment">
+        <Show when={props.locks?.AllVariables}>
+          <p class="m-0 px-4 pt-3.5 text-[12px] text-muted-foreground">{props.locks?.Reason}</p>
+        </Show>
+        <Fixed when={!props.canManage || props.locks?.AllVariables === true}>
+          <VariablesRow
+            variables={variables().Rest}
+            locks={props.locks}
+            sources={sources()}
+            onSave={(saved) => {
+              const own = fields();
+              void edit((held) =>
+                withVariables(held, [...splitVariables(held.environment, own).Fields, ...saved]),
+              );
+            }}
+          />
+        </Fixed>
+      </SettingsSection>
+
+      <SettingsSection title="Models">
+        <p class="m-0 px-4 py-3 text-[13px] text-muted-foreground">
+          Model preferences and custom models are saved on the selected environment and shared
+          across connected devices.
+        </p>
+        <ProviderModels
+          row={row()}
+          config={props.config}
+          canManage={props.canManage}
+          canPrefer={props.canPrefer}
+          onEdit={props.onEdit}
+        />
+      </SettingsSection>
+    </div>
+  );
+}
+
+function StatusLine(props: { row: IProviderRow }) {
+  const row = () => props.row;
+  const attention = () => row().Status === "warning" || row().Status === "error";
+  return (
+    <span
+      class="inline-flex min-w-0 flex-wrap items-center gap-x-1.5"
+      tabindex={row().Diagnostic === null ? undefined : 0}
+      data-tip={row().Diagnostic ?? undefined}
+    >
+      <Show
+        when={row().Email}
+        fallback={
+          <>
+            <StatusDot row={row()} />
+            <span>{row().Headline}</span>
+          </>
+        }
+      >
+        {(email) => (
+          <>
+            <Show when={attention()}>
+              <StatusDot row={row()} />
+            </Show>
+            <span class="inline-flex max-w-full min-w-0 items-center gap-1">
+              Authenticated as
+              <RedactedText
+                value={email()}
+                label="Toggle account email visibility"
+                revealTip="Click to reveal email"
+                hideTip="Click to hide email"
+              />
+            </span>
+            <Show when={row().AuthLabel}>{(label) => <span>· {label()}</span>}</Show>
+          </>
+        )}
+      </Show>
+      <Show when={row().Detail}>
+        {(detail) => <span class="min-w-0 wrap-anywhere">· {detail()}</span>}
+      </Show>
+    </span>
+  );
+}

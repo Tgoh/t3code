@@ -1,3 +1,4 @@
+import { providerRuntimeModeLimitMessage } from "@t3tools/client-runtime/contract-labels";
 import { selectableProviderOptionChoices } from "@t3tools/client-runtime/model-traits";
 import { MODEL_PICKER_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts";
 import { Dynamic } from "@solidjs/web";
@@ -17,6 +18,7 @@ import { hasProviderIcon, ProviderIcon } from "./brand";
 import { formatContextTokens } from "./compaction";
 import { type IChipStage, watchChipStage } from "./composerChipStage";
 import Environment from "./Environment";
+import { useModeLimits } from "./FolderCatalog";
 import {
   Check,
   ChevronRight,
@@ -153,7 +155,7 @@ const boltClass = (ultra: boolean) => (ultra ? "fill-current text-primary" : "fi
 function PermissionsSection(props: {
   mode: IWireRuntimeMode;
   modes: ReadonlyArray<IWireRuntimeMode>;
-  /** Why the organization's policy forbids a mode, or null. */
+  /** Why the organization's policy or the provider's settings in this folder rule a mode out. */
   denial: (mode: IWireRuntimeMode) => string | null;
   onPick: (mode: IWireRuntimeMode) => void;
 }) {
@@ -243,12 +245,18 @@ function PermissionsPopup(props: {
   const sessionEffectiveRuntimeMode = useSelect(effectiveRuntimeMode, session);
   const sessionRuntimeModes = useSelect(runtimeModes, session);
   const environmentState = useEntity(useProvider(Environment));
+  const { limits, refresh } = useModeLimits();
+  onSettled(refresh);
   return (
     <MenuPopup anchor={props.anchor} side="top" align={props.align} onClose={props.onClose}>
       <PermissionsSection
         mode={sessionEffectiveRuntimeMode()}
         modes={sessionRuntimeModes()}
-        denial={(mode) => runtimeModeDenial(environmentState().Replica.Config, mode)}
+        denial={(mode) =>
+          runtimeModeDenial(environmentState().Replica.Config, mode) ??
+          providerRuntimeModeLimitMessage(limits(), mode) ??
+          null
+        }
         onPick={(picked) => dispatch(setRuntimeMode, session, picked)}
       />
     </MenuPopup>

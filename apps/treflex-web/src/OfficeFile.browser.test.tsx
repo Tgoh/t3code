@@ -324,12 +324,18 @@ it("shows a rich text file's pages in a frame that can do nothing, at a chosen s
   expect(frame().srcdoc).toContain("--zoom: 1.25;");
 
   const steps = history.length;
+  const secondPageLoaded = new Promise<void>((resolve) => {
+    const onLoad = ({ target }: Event) => {
+      if (target instanceof HTMLIFrameElement && target.srcdoc.includes("Second part")) resolve();
+    };
+    host.addEventListener("load", onLoad, { capture: true });
+  });
   await page.getByRole("button", { name: "Next page" }).click();
   await expect.element(page.getByText("Page 2 of 2")).toBeVisible();
   expect(frame().srcdoc).toContain("Second part");
   expect(frame().srcdoc).not.toContain("First");
   expect(frame().srcdoc).toContain("--zoom: 1.25;");
-  await new Promise((resolve) => frame().addEventListener("load", resolve, { once: true }));
+  await secondPageLoaded;
   expect(history.length).toBe(steps);
 });
 
