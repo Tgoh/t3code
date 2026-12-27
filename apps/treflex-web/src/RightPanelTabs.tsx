@@ -26,7 +26,7 @@ import {
   ChevronRight,
   FileDiff,
   Files,
-  Link,
+  Link2,
   Maximize2,
   MessagesSquare,
   Minimize2,
@@ -210,7 +210,7 @@ function Tab(props: {
             <Files class="size-3" />
           </Match>
           <Match when={props.surface.Kind === "pullRequests"}>
-            <Link class="size-3" />
+            <Link2 class="size-3" />
           </Match>
           <Match when={props.surface.Kind === "file"}>
             <FileIcon path={title()} class="size-3" />
