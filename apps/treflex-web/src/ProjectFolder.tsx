@@ -29,6 +29,7 @@ import {
 } from "./icons";
 import type { IProjectCommand } from "./Infrastructure/commandEffects";
 import type { IWireProject } from "./Infrastructure/wire";
+import { unloadedCount } from "./olderSettled";
 import Shell, {
   backgroundRows,
   type IProjectFolder,
@@ -196,6 +197,11 @@ export function RemoveProjectDialog(props: { project: IWireProject; onClose: () 
         projectId: ProjectId.make(thread.projectId),
         lineage: thread.lineage,
       })),
+      unloadedThreadCount: unloadedCount(
+        shellState().OlderSettled,
+        [props.project.id],
+        Object.values(shellState().Threads),
+      ),
       snapshotSequence: () => sequence,
     });
     const [title = "", ...rest] = confirmationMessage.split("\n");

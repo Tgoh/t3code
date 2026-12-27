@@ -1,7 +1,10 @@
 import {
   type ActionGenerator,
+  attempt,
+  type OpenGenerator,
   type SelectorGenerator,
   isEnded,
+  open,
   openResource,
   resource,
   select,
@@ -14,17 +17,21 @@ import {
 import { type IAppearanceMode, type IColorScheme, resolveScheme } from "./colorScheme";
 import { activeProjects, type IEnvironment } from "./Environment";
 import { minute } from "./Infrastructure/clock";
+import { olderSettledEffect } from "./Infrastructure/commandEffects";
 import { type IPreferences, storePreferencesEffect } from "./Infrastructure/preferences";
+import { ServerError } from "./Infrastructure/serverError";
 import type { IProjectSort } from "./projectOrder";
 import {
   heldRows,
+  holdOlderPage,
   shellInbox,
   sidebarRowThreadId,
   sidebarThreads,
   splitsWorking,
   subagentRequests,
 } from "./Shell";
-import { type ISidebarLayout, layoutSidebar, SETTLED_PAGE } from "./sidebarLayout";
+import { SETTLED_PAGE } from "./olderSettled";
+import { type ISidebarLayout, layoutSidebar } from "./sidebarLayout";
 import { autoRefreshLimits } from "./Settings";
 import { followColorScheme } from "./Terminal";
 import { loadUsage, usageDays, usageMetric } from "./UsagePage";
@@ -50,6 +57,8 @@ export const setPreferences = action(function* setPreferences(
   const limits = usageMetric(held.Metric) === "limits";
   Object.assign(draft.Local.Preferences, patch);
   yield* storePreferencesEffect({ Patch: patch });
+  if (patch.ProjectScope !== undefined || patch.HiddenProjects !== undefined)
+    yield* handOff(fillSettled(draft));
   const page = draft.Local.UsagePage;
   if (patch.Usage === undefined || page === null) return;
   const nextDays = usageDays(patch.Usage.Days);
@@ -106,14 +115,51 @@ export const toggleShelf = action(function* toggleShelf(
   const shelves = draft.Local.Shelves;
   if (shelf === "Working") shelves.WorkingOpen = !shelves.WorkingOpen;
   else if (shelf === "Snoozed") shelves.SnoozedOpen = !shelves.SnoozedOpen;
-  else shelves.SettledOpen = !shelves.SettledOpen;
+  else {
+    shelves.SettledOpen = !shelves.SettledOpen;
+    yield* handOff(fillSettled(draft));
+  }
 });
 
 export const showMoreSettled = action(function* showMoreSettled(
   draft: IEnvironment,
 ): ActionGenerator {
-  draft.Local.Shelves.SettledShown += SETTLED_PAGE;
+  const shelves = draft.Local.Shelves;
+  // The page that failed was already counted when it was first asked for.
+  if (!shelves.SettledFailed) shelves.SettledShown += SETTLED_PAGE;
+  yield* handOff(fillSettled(draft));
 });
+
+// Follows wantedOlderSettledPages in packages/client-runtime/src/state/olderSettledThreads.ts and
+// useOlderSettledShelfGrowth in apps/web/src/state/olderSettledShelf.ts.
+/** Reads pages of older settled threads until the open Settled shelf has as many rows as it shows. */
+export const fillSettled = action(
+  function* fillSettled(draft: IEnvironment): OpenGenerator {
+    const shelves = draft.Local.Shelves;
+    shelves.SettledFailed = false;
+    while (shelves.SettledOpen) {
+      const { Listed, Scope, Frontier } = (yield* select(sidebarLayout, draft)).Settled;
+      if (Frontier === null || Listed >= shelves.SettledShown) return;
+      const [failure, page] = yield* attempt(
+        open(
+          olderSettledEffect({
+            EnvironmentId: draft.EnvironmentId,
+            Before: { ...Frontier },
+            ProjectIds: Scope.ProjectIds,
+            Limit: SETTLED_PAGE,
+          }),
+        ),
+        ServerError,
+      );
+      if (failure) {
+        shelves.SettledFailed = true;
+        return;
+      }
+      yield* holdOlderPage(draft.Replica.Shell, Scope, page);
+    }
+  },
+  { whileRunning: "ignore" },
+);
 
 export const toggleViewportDebug = action(function* toggleViewportDebug(
   draft: IEnvironment,
@@ -154,6 +200,7 @@ export function* sidebarLayout(draft: IEnvironment): SelectorGenerator<ISidebarL
     Inbox: splitsWorking(draft.Local) ? yield* shellInbox(shell) : null,
     Held: yield* heldRows(shell),
     Shelves: draft.Local.Shelves,
+    Older: shell.OlderSettled,
   });
 }
 

@@ -39,6 +39,7 @@ import {
   queueCommandImpl,
   forkThreadImpl,
   mergeBackImpl,
+  threadLinksImpl,
   threadTitlesImpl,
   respondRequestImpl,
   answerSecretImpl,
@@ -49,9 +50,12 @@ import {
   rewindImpl,
   searchEntriesImpl,
   searchThreadsImpl,
+  olderSettledImpl,
+  threadFamilyImpl,
   startCloneImpl,
   startTurnImpl,
   stopThreadImpl,
+  stopLocalServerImpl,
   projectCommandImpl,
   threadCommandImpl,
   taskFolderImpl,
@@ -80,6 +84,8 @@ import {
 } from "./Infrastructure/draftMemory";
 import { rememberedModelsImpl, rememberModelImpl } from "./Infrastructure/modelMemory";
 import { gitProgress } from "./Infrastructure/gitProgress";
+import { hostResources } from "./Infrastructure/hostResources";
+import { localServers } from "./Infrastructure/localServers";
 import { heldUsageImpl, holdUsageImpl } from "./Infrastructure/usageMemory";
 import { registerServiceWorker } from "./Infrastructure/serviceWorker";
 import { storedSideChatForkImpl, storeSideChatForkImpl } from "./Infrastructure/sideChatForks";
@@ -131,6 +137,7 @@ runtime.registerImplementation(environmentInfoImpl);
 runtime.registerImplementation(threadHistoryPageImpl);
 runtime.registerImplementation(startTurnImpl);
 runtime.registerImplementation(stopThreadImpl);
+runtime.registerImplementation(stopLocalServerImpl);
 runtime.registerImplementation(respondRequestImpl);
 runtime.registerImplementation(answerSecretImpl);
 runtime.registerImplementation(answerLinkImpl);
@@ -140,6 +147,7 @@ runtime.registerImplementation(handoffOptionsImpl);
 runtime.registerImplementation(rewindImpl);
 runtime.registerImplementation(forkThreadImpl);
 runtime.registerImplementation(mergeBackImpl);
+runtime.registerImplementation(threadLinksImpl);
 runtime.registerImplementation(threadTitlesImpl);
 runtime.registerImplementation(queueCommandImpl);
 runtime.registerImplementation(projectCommandImpl);
@@ -148,6 +156,8 @@ runtime.registerImplementation(fileKindsImpl);
 runtime.registerImplementation(searchEntriesImpl);
 runtime.registerImplementation(scanFolderImpl);
 runtime.registerImplementation(searchThreadsImpl);
+runtime.registerImplementation(olderSettledImpl);
+runtime.registerImplementation(threadFamilyImpl);
 runtime.registerImplementation(startCloneImpl);
 runtime.registerImplementation(cloneControlImpl);
 runtime.registerImplementation(newProjectImpl);
@@ -183,6 +193,8 @@ for (const sourceControlImpl of sourceControlImplementations) {
 runtime.registerResourceType("composerFiles", composerFiles);
 runtime.registerResourceType("vcsStatus", vcsStatus);
 runtime.registerResourceType("gitProgress", gitProgress);
+runtime.registerResourceType("hostResources", hostResources);
+runtime.registerResourceType("localServers", localServers);
 runtime.registerResourceType("commandOutput", commandOutput);
 runtime.registerResourceType("projectClones", projectClones);
 runtime.registerResourceType("projectFavicons", projectFavicons);

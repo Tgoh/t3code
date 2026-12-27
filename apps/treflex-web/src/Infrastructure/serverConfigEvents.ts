@@ -10,6 +10,7 @@ export const SERVER_CONFIG_OPT_INS = {
   keybindingsOverridesOnly: true,
   sparseSettings: true,
   usageLimitSources: true,
+  hostPressure: true,
   providerStatusDeltas: true,
   modelCapabilityProfiles: true,
 } as const;

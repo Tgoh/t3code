@@ -48,6 +48,7 @@ import {
   EnvironmentId,
   MessageId,
   ORCHESTRATION_V2_WS_METHODS,
+  OrchestrationV2ThreadShell,
   OrchestrationV2TurnItem,
   ProjectId,
   ProjectReadFileError,
@@ -80,6 +81,8 @@ import {
   assetUrlEffect,
   browseFoldersEffect,
   fileKindsEffect,
+  olderSettledEffect,
+  threadFamilyEffect,
   searchEntriesEffect,
   searchThreadsEffect,
   cloneControlEffect,
@@ -96,17 +99,20 @@ import {
   rewindEffect,
   startCloneEffect,
   startTurnEffect,
+  stopLocalServerEffect,
   stopThreadEffect,
   threadCommandEffect,
   taskFolderEffect,
   threadDiffEffect,
+  threadLinksEffect,
   threadTitlesEffect,
   turnItemEffect,
   mcpAppEffect,
 } from "./commandEffects";
 import { preferredEditor } from "../editors";
 import { connectionRuntime } from "./connection";
-import { type IWireTurnItem, wireCodec } from "./wire";
+import { type IWireThreadShell, type IWireTurnItem, wireCodec } from "./wire";
+import { countsOf, type IOlderRows } from "../olderSettled";
 import { previewText } from "../filePreview";
 import {
   refusalOf,
@@ -330,6 +336,24 @@ export const threadTitlesImpl = implementation(threadTitlesEffect, async (input,
   ),
 }));
 
+export const threadLinksImpl = implementation(threadLinksEffect, async (input, action) => {
+  const threads = await inEnvironment(
+    input.EnvironmentId,
+    request(ORCHESTRATION_V2_WS_METHODS.getThreadLinkMetadata, {
+      threadIds: input.ThreadIds.map((id) => ThreadId.make(id)),
+    }),
+    action?.signal,
+  );
+  return {
+    Threads: Object.fromEntries(
+      Object.entries(threads).map(([id, { title, projectId }]) => [
+        id,
+        { Title: title, ProjectId: projectId },
+      ]),
+    ),
+  };
+});
+
 export const respondRequestImpl = implementation(respondRequestEffect, async (input) => {
   const common = {
     commandId: CommandId.make(input.CommandId),
@@ -540,12 +564,70 @@ export const searchThreadsImpl = implementation(searchThreadsEffect, async (inpu
       ...(input.ProjectIds === undefined
         ? {}
         : { projectIds: input.ProjectIds.map((id) => ProjectId.make(id)) }),
+      ...(input.OlderSettledBefore === undefined
+        ? {}
+        : {
+            olderSettledBefore: input.OlderSettledBefore,
+            ...(input.TitlesOnly === true ? { titlesOnly: true } : {}),
+          }),
     }),
     action?.signal,
   );
   const environmentId = EnvironmentId.make(input.EnvironmentId);
-  return { Matches: result.matches.map((match) => ({ ...match, environmentId })) };
+  return {
+    Matches: result.matches.map((match) => ({ ...match, environmentId })),
+    Older:
+      result.threads === undefined || result.snapshotSequence === undefined
+        ? null
+        : olderRows({ snapshotSequence: result.snapshotSequence, threads: result.threads }),
+  };
 });
+
+const encodeThreads = Schema.encodeSync(wireCodec(Schema.Array(OrchestrationV2ThreadShell)));
+
+const olderRows = (read: {
+  readonly snapshotSequence: number;
+  readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
+}): IOlderRows => ({
+  SnapshotSequence: read.snapshotSequence,
+  Threads: encodeThreads(read.threads) as unknown as IWireThreadShell[],
+});
+
+export const olderSettledImpl = implementation(olderSettledEffect, async (input, action) => {
+  const page = await inEnvironment(
+    input.EnvironmentId,
+    request(ORCHESTRATION_V2_WS_METHODS.getOlderSettledThreads, {
+      before: {
+        settledAt: input.Before.settledAt,
+        ...(input.Before.threadId === undefined
+          ? {}
+          : { threadId: ThreadId.make(input.Before.threadId) }),
+      },
+      ...(input.ProjectIds === null
+        ? {}
+        : { projectIds: input.ProjectIds.map((id) => ProjectId.make(id)) }),
+      limit: input.Limit,
+      compactShell: true,
+      compactIds: true,
+    }),
+    action?.signal,
+  );
+  return { ...olderRows(page), Counts: countsOf(page.counts) };
+});
+
+export const threadFamilyImpl = implementation(threadFamilyEffect, async (input, action) =>
+  olderRows(
+    await inEnvironment(
+      input.EnvironmentId,
+      request(ORCHESTRATION_V2_WS_METHODS.getThreadFamily, {
+        threadId: ThreadId.make(input.ThreadId),
+        compactShell: true,
+        compactIds: true,
+      }),
+      action?.signal,
+    ),
+  ),
+);
 
 export const browseFoldersImpl = implementation(browseFoldersEffect, async (input, action) => {
   const listing = await inEnvironment(
@@ -644,6 +726,15 @@ export const closeTerminalImpl = implementation(closeTerminalEffect, async (inpu
       terminalId: input.TerminalId,
       deleteHistory: true,
     }),
+  );
+});
+
+export const stopLocalServerImpl = implementation(stopLocalServerEffect, async (input) => {
+  await inEnvironment(
+    input.EnvironmentId,
+    requestGuarded(WS_METHODS.previewStopLocalServer, { pid: input.Pid, port: input.Port }).pipe(
+      Effect.provideService(RpcPermissionGuard, allowAll),
+    ),
   );
 });
 

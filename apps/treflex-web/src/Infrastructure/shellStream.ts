@@ -26,6 +26,7 @@ export const shellStream: ResourceImplementation<"shellStream"> = (params, r) =>
       Effect.andThen(session.initialConfig),
       Effect.map((config) => ({
         omitIdleSubagents: config.shellThreadFamilies === true,
+        omitOlderSettled: config.shellThreadFamilies === true && config.shellOlderSettled === true,
       })),
       Effect.orElseSucceed(() => ({})),
       Effect.map((options) => ({

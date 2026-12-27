@@ -114,6 +114,7 @@ export const storedPreferences: IPreferences = {
   VoiceDestination: "server",
   RenderMarkdown: false,
   DiffScope: "branch",
+  FoldedLimits: {},
 };
 
 type IEffectModule =

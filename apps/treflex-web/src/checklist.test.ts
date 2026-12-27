@@ -6,6 +6,7 @@ import {
   currentTodoSteps,
   earlierCompletedSteps,
   type IChecklistStep,
+  latestTaskSteps,
   liveSteps,
 } from "./checklist";
 import type { IWireTurnItem } from "./Infrastructure/wire";
@@ -43,6 +44,44 @@ describe("currentTodoSteps", () => {
 
   it("treats an empty list as none", () => {
     expect(currentTodoSteps([todo("run-2")], run2, runOrdinal)).toBeNull();
+  });
+});
+
+describe("latestTaskSteps", () => {
+  type IOpen = Parameters<typeof latestTaskSteps>[0];
+  const runs = (one: string, two: string) => ({
+    "run-1": { ordinal: 1, status: one },
+    "run-2": { ordinal: 2, status: two },
+  });
+  const list = (runId: string, extra: object, ...steps: IChecklistStep[]) => ({
+    kind: "todo_list",
+    status: "active",
+    runId,
+    steps,
+    ...extra,
+  });
+  const steps = (Plans: object, Runs: object) =>
+    latestTaskSteps({ Plans, Runs } as unknown as IOpen)?.map((held) => [held.id, held.status]);
+
+  it("keeps the newest run's list after that run ends, passing over superseded and empty ones", () => {
+    const plans = {
+      old: list("run-1", {}, step("a", "completed")),
+      gone: list("run-2", { status: "superseded" }, step("b", "pending")),
+      current: list("run-2", {}, step("c", "completed")),
+    };
+    expect(steps(plans, runs("completed", "completed"))).toEqual([["c", "completed"]]);
+    expect(steps({ empty: list("run-2", {}) }, runs("completed", "completed"))).toBeUndefined();
+  });
+
+  it("reads a step an ended run left running as not started", () => {
+    const plans = { p: list("run-1", { reportedByRunId: "run-1" }, step("a", "running")) };
+    expect(steps(plans, runs("running", "pending"))).toEqual([["a", "running"]]);
+    expect(steps(plans, runs("completed", "running"))).toEqual([["a", "pending"]]);
+  });
+
+  it("trusts any live run for a list from a server that doesn't name its reporter", () => {
+    const plans = { p: list("run-1", {}, step("a", "running")) };
+    expect(steps(plans, runs("completed", "running"))).toEqual([["a", "running"]]);
   });
 });
 

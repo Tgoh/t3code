@@ -7,6 +7,7 @@ import {
   relativeTimeAgo,
   shortTimestamp,
   timeUntil,
+  upcomingTimestamp,
 } from "./timestamps";
 
 // Node re-resolves the default zone when TZ is assigned, like a browser after the OS zone changes.
@@ -82,6 +83,19 @@ describe("a time that isn't a date", () => {
     expect(shortTimestamp(iso)).toBe("");
     expect(fullTimestamp(iso)).toBe("");
     expect(dayAwareTimestamp(iso)).toBe("");
+  });
+});
+
+describe("upcomingTimestamp", () => {
+  const now = Date.parse("2026-11-07T15:00:00.000Z");
+
+  it("adds the day from tomorrow on", () => {
+    using _zone = useTimeZone("UTC");
+    const at = (iso: string) => upcomingTimestamp(iso, now, "24-hour");
+    expect(at("2026-11-07T18:30:00.000Z")).toBe("18:30");
+    expect(at("2026-11-08T09:00:00.000Z")).toMatch(/^tomorrow at 0?9:00$/);
+    expect(at("2026-11-12T09:00:00.000Z")).toMatch(/12.* 0?9:00$/);
+    expect(at("2027-01-02T09:00:00.000Z")).toContain("2027");
   });
 });
 
