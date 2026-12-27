@@ -4,6 +4,8 @@ import type { detectPastedSecrets } from "@t3tools/client-runtime/secret-request
 import { createSignal } from "solid-js";
 import { defineEffect, type Effect, implementation } from "treflex";
 
+import type { IQuestionPlace } from "../questions";
+
 type IDetectedKey = NonNullable<ReturnType<typeof detectPastedSecrets>>["secrets"][number];
 
 export interface IPendingKey {
@@ -22,28 +24,65 @@ const held = new Map<string, IKeys>();
 const [version, setVersion] = createSignal(0);
 let lastId = 0;
 
-/** A thread's pasted keys that are neither saved nor dropped yet. */
-export function pendingKeys(threadId: string): IKeys {
+const requestOwner = (threadId: string, requestId: string) => `${threadId}\n${requestId}\n`;
+
+/** Whose keys they are: the message's, under its thread's id, or a question's answer's. */
+export const keysOwner = (threadId: string, place: IQuestionPlace | null): string =>
+  place === null ? threadId : requestOwner(threadId, place.RequestId) + place.QuestionId;
+
+/** An owner's pasted keys that are neither saved nor dropped yet. */
+export function pendingKeys(owner: string): IKeys {
   version();
-  return held.get(threadId) ?? NONE;
+  return held.get(owner) ?? NONE;
 }
 
-export function changePendingKeys(threadId: string, change: (keys: IKeys) => IKeys) {
-  const next = change(held.get(threadId) ?? NONE);
-  if (next.length > 0) held.set(threadId, next);
-  else if (!held.delete(threadId)) return;
+export function changePendingKeys(owner: string, change: (keys: IKeys) => IKeys) {
+  const next = change(held.get(owner) ?? NONE);
+  if (next.length > 0) held.set(owner, next);
+  else if (!held.delete(owner)) return;
   setVersion((count) => count + 1);
 }
 
-export function addPendingKeys(threadId: string, found: readonly IDetectedKey[]) {
+export function addPendingKeys(owner: string, found: readonly IDetectedKey[]) {
   const added = found.map((key) => ({
     Id: ++lastId,
     Name: key.name,
     Value: key.value,
     Text: key.text,
   }));
-  changePendingKeys(threadId, (keys) => [...keys, ...added]);
+  changePendingKeys(owner, (keys) => [...keys, ...added]);
 }
+
+/** Drops the keys of a thread's closed questions, giving the message those of unanswered ones. */
+export function settlePendingKeys(
+  threadId: string,
+  pendingIds: ReadonlyArray<string>,
+  unansweredIds: ReadonlyArray<string>,
+) {
+  const ownedBy = (ids: ReadonlyArray<string>, owner: string) =>
+    ids.some((id) => owner.startsWith(requestOwner(threadId, id)));
+  for (const [owner, keys] of Array.from(held)) {
+    if (!owner.startsWith(`${threadId}\n`) || ownedBy(pendingIds, owner)) continue;
+    if (ownedBy(unansweredIds, owner))
+      changePendingKeys(threadId, (message) => [...message, ...keys]);
+    changePendingKeys(owner, () => NONE);
+  }
+}
+
+interface ISettlePendingKeysEffect extends Effect {
+  $Type: "settlePendingKeys";
+  ThreadId: string;
+  PendingIds: ReadonlyArray<string>;
+  UnansweredIds: ReadonlyArray<string>;
+}
+
+export const settlePendingKeysEffect = defineEffect<ISettlePendingKeysEffect, void>(
+  "settlePendingKeys",
+);
+
+export const settlePendingKeysImpl = implementation(settlePendingKeysEffect, (effect) =>
+  settlePendingKeys(effect.ThreadId, effect.PendingIds, effect.UnansweredIds),
+);
 
 interface IForgetPendingKeysEffect extends Effect {
   $Type: "forgetPendingKeys";
@@ -54,9 +93,10 @@ export const forgetPendingKeysEffect = defineEffect<IForgetPendingKeysEffect, vo
   "forgetPendingKeys",
 );
 
-export const forgetPendingKeysImpl = implementation(forgetPendingKeysEffect, (effect) =>
-  changePendingKeys(effect.ThreadId, () => NONE),
-);
+export const forgetPendingKeysImpl = implementation(forgetPendingKeysEffect, (effect) => {
+  changePendingKeys(effect.ThreadId, () => NONE);
+  settlePendingKeys(effect.ThreadId, [], []);
+});
 
 type IFill = (value: string) => boolean;
 const cards = new Map<string, Set<IFill>>();

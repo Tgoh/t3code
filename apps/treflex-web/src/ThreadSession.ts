@@ -107,7 +107,8 @@ import type { IGitWork } from "./GitWork";
 import { type IHistoryWindow, loadEarlier } from "./HistoryWindow";
 import type { IAddressView } from "./Infrastructure/address";
 import type { IClosedTab } from "./Infrastructure/closedTabsMemory";
-import type { IPickedFile } from "./Infrastructure/composerFiles";
+import type { IComposerFilesView, IPickedFile } from "./Infrastructure/composerFiles";
+import { settlePendingKeysEffect } from "./Infrastructure/pendingKeys";
 import { runScriptEffect } from "./Infrastructure/sourceControlEffects";
 import {
   storeDraftEffect,
@@ -154,7 +155,9 @@ import {
   latestDiffTurn,
   newestRun,
   pendingApprovalIds,
+  pendingQuestionIds,
   queuedRunIds,
+  requestItems,
   runMessage,
   threadSynchronized,
   timelineItem,
@@ -201,7 +204,9 @@ import {
   carryIntoPrompt,
   type IQuestion,
   type IQuestionDraft,
+  type IQuestionPlace,
   questionProgress,
+  samePlace,
   seededDrafts,
 } from "./questions";
 import { type IResumePlan, resumePlan } from "./resumeThread";
@@ -405,6 +410,8 @@ export interface IThreadSession extends Entity<IThreadSession> {
   ScriptError?: string;
   QuestionAnswers: Record<string, Record<string, IQuestionDraft>>;
   QuestionIndex: Record<string, number>;
+  /** What's attached to open questions, each file naming its question. */
+  QuestionFiles: IAttachmentDraft[];
   Panels: {
     Details: IDetailsPanel;
     Right: IRightPanel;
@@ -454,6 +461,7 @@ export function getDefaultThreadSession(
     FreshSession: false,
     QuestionAnswers: {},
     QuestionIndex: {},
+    QuestionFiles: [],
     Panels: {
       Details: { Popover: false, Fits: false },
       Right: getDefaultRightPanel(),
@@ -962,14 +970,26 @@ export function* storeDraft(draft: IThreadSession): ActionGenerator {
 
 export const storeFiles = action(
   function* storeFiles(draft: IThreadSession): OpenGenerator {
-    const ids = draft.Attachments.map((file) => file.Id);
+    const places = new Map(
+      [...draft.Attachments, ...draft.QuestionFiles].map((file) => [
+        file.Id,
+        file.Question === undefined ? undefined : { ...file.Question },
+      ]),
+    );
+    const ids = Array.from(places.keys());
     const threadId = draft.ThreadId;
     // A new thread's files are found again through its stored project.
     if (draft.NewThreadProjectId !== null) yield* storeDraft(draft);
     const files = resource(draft, "Composer/Files");
     const stored = ids.length === 0 ? [] : yield* open(files.stored(ids));
     if (stored === undefined) return;
-    yield* storeDraftFilesEffect({ ThreadId: threadId, Files: stored });
+    yield* storeDraftFilesEffect({
+      ThreadId: threadId,
+      Files: stored.map(({ Question: _, ...file }) => {
+        const place = places.get(file.Id);
+        return place === undefined ? file : { ...file, Question: place };
+      }),
+    });
   },
   { whileRunning: "restart" },
 );
@@ -1030,15 +1050,22 @@ export const toggleChangedFilesExpanded = action(function* toggleChangedFilesExp
  */
 export const restoreFiles = action(function* restoreFiles(draft: IThreadSession): ActionGenerator {
   const stored = yield* storedDraftFilesEffect({ ThreadId: draft.ThreadId });
-  const lost = draft.Attachments.some((file) => !stored.some((kept) => kept.Id === file.Id));
-  draft.Attachments = stored.map(({ Id, Kind, Name, MimeType, SizeBytes, PastedText }) => ({
-    Id,
-    Kind,
-    Name,
-    MimeType,
-    SizeBytes,
-    PastedText,
-  }));
+  const lost = [...draft.Attachments, ...draft.QuestionFiles].some(
+    (file) => !stored.some((kept) => kept.Id === file.Id),
+  );
+  const files = stored.map(
+    ({ Id, Kind, Name, MimeType, SizeBytes, PastedText, Question }): IAttachmentDraft => ({
+      Id,
+      Kind,
+      Name,
+      MimeType,
+      SizeBytes,
+      PastedText,
+      ...(Question === undefined ? {} : { Question }),
+    }),
+  );
+  draft.Attachments = files.filter((file) => file.Question === undefined);
+  draft.QuestionFiles = files.filter((file) => file.Question !== undefined);
   if (lost) yield* lostFilesToast(draft);
 });
 
@@ -1057,6 +1084,7 @@ export const Files = action(function* Files(
 ) {
   if (isEnded(message)) return;
   draft.Attachments = draft.Attachments.filter((file) => !message.Lost.includes(file.Id));
+  draft.QuestionFiles = draft.QuestionFiles.filter((file) => !message.Lost.includes(file.Id));
   yield* lostFilesToast(draft);
   yield* handOff(storeFiles(draft));
 });
@@ -1261,7 +1289,15 @@ export const addAttachments = action(function* addAttachments(
 ): ActionGenerator {
   if (error === null) delete draft.AttachmentError;
   else draft.AttachmentError = error;
-  draft.Attachments.push(...picked);
+  const requests = yield* select(threadRequests, draft);
+  const isOpen = (place: IQuestionPlace) => requests[place.RequestId]?.status === "pending";
+  const late: IAttachmentDraft[] = [];
+  for (const file of picked) {
+    if (file.Question === undefined) draft.Attachments.push(file);
+    else if (isOpen(file.Question)) draft.QuestionFiles.push(file);
+    else late.push(file);
+  }
+  yield* giveToMessage(draft, late);
   if (picked.length > 0) yield* handOff(storeFiles(draft));
   const mark = yield* heldSendMark(draft);
   if (mark.Mode === null || preparing === null) return;
@@ -1275,12 +1311,40 @@ export const addAttachments = action(function* addAttachments(
   }
 });
 
+/** Takes the matching files off their questions, as copies that outlive the list. */
+function takeQuestionFiles(
+  draft: IThreadSession,
+  matches: (place: IQuestionPlace) => boolean,
+): IAttachmentDraft[] {
+  const taken = draft.QuestionFiles.filter((file) => matches(file.Question!)).map(
+    (file): IAttachmentDraft => ({ ...file, Question: { ...file.Question! } }),
+  );
+  draft.QuestionFiles = draft.QuestionFiles.filter((file) => !matches(file.Question!));
+  return taken;
+}
+
+/** Puts files taken off their questions in the message, and lets go of any past its limit. */
+function* giveToMessage(draft: IThreadSession, files: IAttachmentDraft[]): ActionGenerator {
+  if (files.length === 0) return;
+  const held = resource(draft, "Composer/Files");
+  const room = Math.max(0, PROVIDER_SEND_TURN_MAX_ATTACHMENTS - draft.Attachments.length);
+  for (const file of files.slice(room)) yield* held.remove(file.Id);
+  const places: IQuestionPlace[] = [];
+  for (const { Question: place, ...file } of files.slice(0, room)) {
+    draft.Attachments.push(file);
+    if (place !== undefined && !places.some((known) => samePlace(known, place))) places.push(place);
+  }
+  for (const place of places) yield* held.setAside(place);
+}
+
 export const removeAttachment = action(function* removeAttachment(
   draft: IThreadSession,
   id: string,
 ): ActionGenerator {
-  const index = draft.Attachments.findIndex((held) => held.Id === id);
-  if (index >= 0) draft.Attachments.splice(index, 1);
+  for (const files of [draft.Attachments, draft.QuestionFiles]) {
+    const index = files.findIndex((held) => held.Id === id);
+    if (index >= 0) files.splice(index, 1);
+  }
   yield* cancelHeldSend(draft);
   yield* resource(draft, "Composer/Files").remove(id);
   yield* handOff(storeFiles(draft));
@@ -2488,16 +2552,43 @@ export const setQuestionCustomAnswer = action(function* setQuestionCustomAnswer(
   yield* storeDraft(draft);
 });
 
+/** An image still preparing, as the files resource shows it. */
+type IPreparingImage = IComposerFilesView["Preparing"][number];
+
 // Follows onSelectActivePendingUserInputOption in apps/web/src/components/chat/usePendingThreadRequests.ts.
+/** Answers whether the option was taken: the question's files must fit beside the message's. */
 export const toggleQuestionOption = action(function* toggleQuestionOption(
   draft: IThreadSession,
   requestId: string,
   questions: ReadonlyArray<IQuestion>,
   questionId: string,
   optionValue: string,
-): ActionGenerator {
+  preparing: ReadonlyArray<IPreparingImage> = [],
+): ActionGenerator<boolean> {
   const question = questions.find((entry) => entry.id === questionId);
-  if (question === undefined) return;
+  if (question === undefined) return false;
+  const place = { RequestId: requestId, QuestionId: questionId };
+  const moving = draft.QuestionFiles.filter((file) => samePlace(file.Question, place)).length;
+  const landing = preparing.filter((image) => samePlace(image.Question, place)).length;
+  if (moving + landing > 0) {
+    const waiting = preparing.filter((image) => image.Question === undefined).length;
+    const total = draft.Attachments.length + waiting + moving + landing;
+    if (total > PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
+      yield* toast({
+        Kind: "error",
+        Title: "The attachment limit has been reached.",
+        Thread: { EnvironmentId: draft.EnvironmentId, ThreadId: draft.ThreadId },
+      });
+      return false;
+    }
+    if (moving > 0) {
+      yield* giveToMessage(
+        draft,
+        takeQuestionFiles(draft, (held) => samePlace(held, place)),
+      );
+      yield* handOff(storeFiles(draft));
+    } else yield* resource(draft, "Composer/Files").setAside(place);
+  }
   const current = seededDrafts(questions, draft.QuestionAnswers[requestId])[questionId];
   const prompt = carryIntoPrompt(draft.Draft, current?.customAnswer);
   if (prompt !== draft.Draft) {
@@ -2513,6 +2604,7 @@ export const toggleQuestionOption = action(function* toggleQuestionOption(
     togglePendingUserInputOptionSelection(question, current, optionValue),
   );
   yield* storeDraft(draft);
+  return true;
 });
 
 const QUESTION_ADVANCE_MS = 200;
@@ -2524,18 +2616,103 @@ function* threadRequests(
   return replica?.OpenThreads[draft.ThreadId]?.RuntimeRequests ?? {};
 }
 
-/** Answers on the last question, else moves to the next one once the current one is answered. */
+/** Where files go while a question holds the composer: `Place` is null when it can't take any. */
+export function* questionTarget(
+  draft: IThreadSession,
+): SelectorGenerator<{ Place: IQuestionPlace | null } | null> {
+  const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
+  if (open === undefined) return null;
+  const [requestId] = yield* select(pendingQuestionIds, open);
+  if (requestId === undefined) return null;
+  const item = (yield* select(requestItems, open))[requestId];
+  const request = open.RuntimeRequests[requestId];
+  if (item?.type !== "user_input_request" || request === undefined) return null;
+  const { Question: question } = questionProgress(
+    item.questions,
+    undefined,
+    draft.QuestionIndex[requestId] ?? 0,
+  );
+  if (question === null) return null;
+  const takesFiles =
+    question.allowCustomAnswer !== false &&
+    canAnswer(request) &&
+    !(yield* inFlight(Responding, request)) &&
+    !(yield* inFlight(answerWithFiles, draft));
+  return { Place: takesFiles ? { RequestId: requestId, QuestionId: question.id } : null };
+}
+
+const requestFiles = (draft: IThreadSession, requestId: string) =>
+  draft.QuestionFiles.filter((file) => file.Question?.RequestId === requestId);
+
+/** Uploads what's attached to the answers, then sends both. */
+export const answerWithFiles = action(
+  function* answerWithFiles(
+    draft: IThreadSession,
+    requestId: string,
+    answers: NonNullable<ReturnType<typeof questionProgress>["Answers"]>,
+    modelSelection: IWireModelSelection | null,
+  ): OpenGenerator {
+    delete draft.AttachmentError;
+    const files = requestFiles(draft, requestId).map((file) => ({
+      Id: file.Id,
+      QuestionId: file.Question!.QuestionId,
+    }));
+    const [failure, uploaded] = yield* attempt(
+      open(
+        uploadFiles(
+          resource(draft, "Composer/Files"),
+          files.map((file) => file.Id),
+        ),
+      ),
+      ServerError,
+    );
+    if (failure) {
+      draft.AttachmentError = failure.message;
+      return;
+    }
+    const byQuestion: Record<string, IWireAttachment[]> = {};
+    for (const [index, { QuestionId }] of files.entries()) {
+      (byQuestion[QuestionId] ??= []).push(uploaded[index]!);
+    }
+    const request = (yield* select(threadRequests, draft))[requestId];
+    if (request === undefined) return;
+    yield* open(
+      answerRequest(
+        request.$Id,
+        draft.EnvironmentId,
+        draft.ThreadId,
+        null,
+        answers,
+        modelSelection,
+        byQuestion,
+      ),
+    );
+  },
+  { whileRunning: "ignore" },
+);
+
+/**
+ * Answers on the last question, else moves to the next one once the current one is answered.
+ * `blockedIds` are the questions whose files or pasted keys aren't ready to go.
+ */
 export const advanceQuestion = action(function* advanceQuestion(
   draft: IThreadSession,
   requestId: string,
   questions: ReadonlyArray<IQuestion>,
+  blockedIds: ReadonlyArray<string> = [],
 ): ActionGenerator {
   const request = (yield* select(threadRequests, draft))[requestId];
   if (request === undefined || !canAnswer(request)) return;
+  if (yield* inFlight(answerWithFiles, draft)) return;
+  const files = requestFiles(draft, requestId);
   const current = questionProgress(
     questions,
     draft.QuestionAnswers[requestId],
     draft.QuestionIndex[requestId] ?? 0,
+    (questionId) => ({
+      Count: files.filter((file) => file.Question?.QuestionId === questionId).length,
+      Busy: blockedIds.includes(questionId),
+    }),
   );
   if (current.IsLastQuestion) {
     if (current.Answers === null) return;
@@ -2546,6 +2723,11 @@ export const advanceQuestion = action(function* advanceQuestion(
       saved as unknown as ModelSelection | undefined,
       pick as unknown as ModelSelection | undefined,
     );
+    const modelSelection = "modelSelection" in model ? (pick ?? null) : null;
+    if (files.length > 0) {
+      yield* handOff(answerWithFiles(draft, requestId, current.Answers, modelSelection));
+      return;
+    }
     yield* handOff(
       answerRequest(
         request.$Id,
@@ -2553,7 +2735,7 @@ export const advanceQuestion = action(function* advanceQuestion(
         draft.ThreadId,
         null,
         current.Answers,
-        "modelSelection" in model ? (pick ?? null) : null,
+        modelSelection,
       ),
     );
     return;
@@ -2571,17 +2753,27 @@ export const chooseQuestionOption = action(
     questions: ReadonlyArray<IQuestion>,
     questionId: string,
     optionValue: string,
+    preparing: ReadonlyArray<IPreparingImage> = [],
+    blockedIds: ReadonlyArray<string> = [],
   ): OpenGenerator {
-    yield* toggleQuestionOption(draft, requestId, questions, questionId, optionValue);
+    const taken = yield* toggleQuestionOption(
+      draft,
+      requestId,
+      questions,
+      questionId,
+      optionValue,
+      preparing,
+    );
     const question = questions.find((entry) => entry.id === questionId);
-    if (question === undefined || question.multiSelect) return;
+    if (!taken || question === undefined || question.multiSelect) return;
     yield* open(delay(QUESTION_ADVANCE_MS));
     const current = questionProgress(
       questions,
       draft.QuestionAnswers[requestId],
       draft.QuestionIndex[requestId] ?? 0,
     );
-    if (current.Question?.id === questionId) yield* advanceQuestion(draft, requestId, questions);
+    if (current.Question?.id === questionId)
+      yield* advanceQuestion(draft, requestId, questions, blockedIds);
   },
   { whileRunning: "restart" },
 );
@@ -2596,7 +2788,7 @@ export const setQuestionIndex = action(function* setQuestionIndex(
 });
 
 // Follows returnUnsentAnswersToThreadDraft in apps/web/src/questionAttachments.ts.
-/** Drops drafts for requests no longer pending; an unanswered one's typed answers move into the draft. */
+/** Drops drafts for requests no longer pending; an unanswered one's text and files move into the draft. */
 export const settleQuestions = action(function* settleQuestions(
   draft: IThreadSession,
   pendingIds: ReadonlyArray<string>,
@@ -2620,6 +2812,19 @@ export const settleQuestions = action(function* settleQuestions(
     dropped = true;
   }
   if (draft.Draft !== before || dropped) yield* storeDraft(draft);
+  yield* settlePendingKeysEffect({
+    ThreadId: draft.ThreadId,
+    PendingIds: [...pendingIds],
+    UnansweredIds: [...unansweredIds],
+  });
+  const closed = takeQuestionFiles(draft, (place) => !pendingIds.includes(place.RequestId));
+  if (closed.length === 0) return;
+  const unsent = closed.filter((file) => unansweredIds.includes(file.Question!.RequestId));
+  for (const file of closed) {
+    if (!unsent.includes(file)) yield* resource(draft, "Composer/Files").remove(file.Id);
+  }
+  yield* giveToMessage(draft, unsent);
+  yield* handOff(storeFiles(draft));
 });
 
 /**
@@ -3408,6 +3613,7 @@ export function* holdsUnsent(draft: IThreadSession): SelectorGenerator<boolean> 
   return (
     /\S/.test(draft.Draft) ||
     draft.Attachments.length > 0 ||
+    draft.QuestionFiles.length > 0 ||
     draft.UnansweredSend !== undefined ||
     (yield* heldSend(draft))
   );

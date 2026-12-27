@@ -1,3 +1,4 @@
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts";
 import { action, type ActionGenerator, settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -7,6 +8,8 @@ import type {
   ISecretAnswer,
   IWireModelSelection,
 } from "./Infrastructure/commandEffects";
+import type { IPickedFile } from "./Infrastructure/composerFiles";
+import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireThreadItem, IWireTurnItem } from "./Infrastructure/wire";
 import { answerLink, answerSecret, itemAnswerError } from "./ItemRequest";
 import { pendingApprovalIds, requestItems } from "./OpenThread";
@@ -19,6 +22,7 @@ import {
   Responding,
 } from "./RuntimeRequest";
 import {
+  addAttachments,
   advanceQuestion,
   chooseQuestionOption,
   setDraft,
@@ -605,6 +609,172 @@ describe("writing to the server", () => {
     const last = await load([request("open")]);
     expect(Object.keys(last.before)).toEqual(["open"]);
     expect(last.server.session().Draft).toBe("my stopped");
+  });
+
+  describe("files on a question's answer", () => {
+    const option = (label: string) => ({ label, description: label });
+    const questions = [
+      { id: "one", header: "One", question: "First?", options: [option("a"), option("b")] },
+      { id: "two", header: "Two", question: "Second?", options: [] },
+    ] as unknown as IQuestion[];
+    const request = (id: string, status = "pending", answers?: object) => ({
+      id,
+      kind: "user_input",
+      status,
+      responseCapability: { type: "live" },
+      ...(answers === undefined ? {} : { answers }),
+    });
+    const picked = (id: string, questionId?: string, requestId = "r-1"): IPickedFile => ({
+      Id: id,
+      Kind: "file",
+      Name: `${id}.txt`,
+      MimeType: "text/plain",
+      SizeBytes: 1,
+      PastedText: false,
+      ...(questionId === undefined
+        ? {}
+        : { Question: { RequestId: requestId, QuestionId: questionId } }),
+    });
+    const open = async (options: { stored?: IStoredDrafts; upload?: () => void } = {}) => {
+      const calls: string[] = [];
+      const answers: IRespondRequest[] = [];
+      const server = await connect({
+        ...(options.stored === undefined ? {} : { stored: options.stored }),
+        commands: {
+          respondRequest: (effect: IRespondRequest) => void answers.push(effect),
+          delay: () => undefined,
+        },
+        resources: {
+          methods: {
+            "Composer/Files": {
+              stored: (_, ids: string[]) => ids.map((id) => picked(id)),
+              upload: (_, id: string) => {
+                options.upload?.();
+                return { type: "file", id: `up-${id}`, name: id, mimeType: "", sizeBytes: 1 };
+              },
+              remove: (_, id: string) => void calls.push(`remove ${id}`),
+              setAside: (_, place: { QuestionId: string }) =>
+                void calls.push(`set aside ${place.QuestionId}`),
+            },
+          },
+        },
+      });
+      await server.open();
+      const show = (...requests: object[]) =>
+        server.sendThread(
+          snapshotOf({ ...emptyProjection(), runtimeRequests: requests } as never, 1),
+        );
+      const attach = (...files: IPickedFile[]) =>
+        server.runtime.dispatch(addAttachments, server.sessionId(), files, null);
+      const ids = () => ({
+        Message: server.session().Attachments.map((file) => file.Id),
+        Question: server.session().QuestionFiles.map((file) => file.Id),
+      });
+      return { server, calls, answers, show, attach, ids };
+    };
+
+    it("sends them with the answers, by question, where a file alone answers one", async () => {
+      const at = await open();
+      await at.show(request("r-1"));
+      await at.attach(picked("m"), picked("a", "one"), picked("b", "two"), picked("c", "two"));
+      expect(at.ids()).toEqual({ Message: ["m"], Question: ["a", "b", "c"] });
+      const advance = (blocked: string[] = []) =>
+        at.server.runtime.dispatch(
+          advanceQuestion,
+          at.server.sessionId(),
+          "r-1",
+          questions,
+          blocked,
+        );
+      await advance(["one"]);
+      expect(at.server.session().QuestionIndex["r-1"]).toBeUndefined();
+      await advance();
+      expect(at.server.session().QuestionIndex["r-1"]).toBe(1);
+      await advance(["two"]);
+      await settled();
+      expect(at.answers).toEqual([]);
+      await advance();
+      await settled();
+      expect(at.answers).toHaveLength(1);
+      expect(at.answers[0]!.Answers).toEqual({ one: "", two: "" });
+      const sent = Object.entries(at.answers[0]!.Attachments!).map(([id, files]) => [
+        id,
+        files.map((file) => file.id),
+      ]);
+      expect(sent).toEqual([
+        ["one", ["up-a"]],
+        ["two", ["up-b", "up-c"]],
+      ]);
+    });
+
+    it("keeps the answer and says why when one can't be uploaded", async () => {
+      const at = await open({
+        upload: () => {
+          throw serverFailure("No room on the server.");
+        },
+      });
+      await at.show(request("r-1"));
+      await at.attach(picked("b", "two"));
+      const only = [questions[1]!];
+      await at.server.runtime.dispatch(advanceQuestion, at.server.sessionId(), "r-1", only);
+      await settled();
+      expect(at.answers).toEqual([]);
+      expect(at.server.session().AttachmentError).toBe("No room on the server.");
+      expect(at.ids().Question).toEqual(["b"]);
+    });
+
+    it("an option gives them to the message, and isn't taken when they don't fit there", async () => {
+      const at = await open();
+      await at.show(request("r-1"));
+      await at.attach(picked("a", "one"), picked("b", "two"));
+      const pick = (preparing: number) =>
+        at.server.runtime.dispatch(
+          toggleQuestionOption,
+          at.server.sessionId(),
+          "r-1",
+          questions,
+          "one",
+          "a",
+          Array.from({ length: preparing }, (_, index) => ({ Id: `${index}`, Name: "shot" })),
+        );
+      await pick(PROVIDER_SEND_TURN_MAX_ATTACHMENTS);
+      expect(at.server.session().QuestionAnswers).toEqual({});
+      expect(at.ids()).toEqual({ Message: [], Question: ["a", "b"] });
+      await pick(0);
+      expect(at.server.session().QuestionAnswers["r-1"]!["one"]!.selectedOptionValues).toEqual([
+        "a",
+      ]);
+      expect(at.ids()).toEqual({ Message: ["a"], Question: ["b"] });
+      expect(at.server.session().Attachments[0]!.Question).toBeUndefined();
+      expect(at.calls).toEqual(["set aside one"]);
+    });
+
+    it("come back after a reload; a question closed unanswered leaves its own to the message", async () => {
+      const stored: IStoredDrafts = { Drafts: new Map(), Files: new Map() };
+      const ids = ["r-1", "stopped", "answered"];
+      const first = await open({ stored });
+      await first.show(...ids.map((id) => request(id)));
+      await first.attach(picked("m"), ...ids.map((id) => picked(`of-${id}`, "two", id)));
+      await settled();
+      stored.Files = new Map(copy([...stored.Files]));
+
+      const again = await open({ stored });
+      expect(again.ids()).toEqual({
+        Message: ["m"],
+        Question: ["of-r-1", "of-stopped", "of-answered"],
+      });
+      await again.show(
+        request("r-1"),
+        request("stopped", "cancelled"),
+        request("answered", "resolved", { two: "" }),
+      );
+      await settled();
+      expect(again.ids()).toEqual({ Message: ["m", "of-stopped"], Question: ["of-r-1"] });
+      expect(again.calls).toEqual(["remove of-answered", "set aside two"]);
+
+      await again.attach(picked("late", "two", "stopped"));
+      expect(again.ids().Message).toEqual(["m", "of-stopped", "late"]);
+    });
   });
 
   it("keeps a pending request's id stable when an unrelated row arrives", async () => {

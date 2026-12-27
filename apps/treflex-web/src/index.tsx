@@ -108,7 +108,7 @@ import {
   takeFromStashImpl,
 } from "./Infrastructure/stashMemory";
 import { rememberedModelsImpl, rememberModelImpl } from "./Infrastructure/modelMemory";
-import { forgetPendingKeysImpl } from "./Infrastructure/pendingKeys";
+import { forgetPendingKeysImpl, settlePendingKeysImpl } from "./Infrastructure/pendingKeys";
 import { gitProgress } from "./Infrastructure/gitProgress";
 import { hostResources } from "./Infrastructure/hostResources";
 import { localServers } from "./Infrastructure/localServers";
@@ -231,6 +231,7 @@ runtime.registerImplementation(storeDraftImpl);
 runtime.registerImplementation(storedDraftFilesImpl);
 runtime.registerImplementation(storeDraftFilesImpl);
 runtime.registerImplementation(forgetPendingKeysImpl);
+runtime.registerImplementation(settlePendingKeysImpl);
 runtime.registerImplementation(storedStashImpl);
 runtime.registerImplementation(addToStashImpl);
 runtime.registerImplementation(takeFromStashImpl);

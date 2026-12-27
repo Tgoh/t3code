@@ -2,7 +2,7 @@ import { defineEffect, type Effect, implementation } from "treflex";
 
 import type { IAttachmentKind } from "../attachmentIntake";
 import type { IDraftWorkspace } from "../draftWorkspace";
-import type { IQuestionDraft } from "../questions";
+import type { IQuestionDraft, IQuestionPlace } from "../questions";
 import type { IWireModelSelection, IWireRuntimeMode } from "./commandEffects";
 
 export interface IStoredDraft {
@@ -59,6 +59,8 @@ export interface IStoredAttachment {
   PastedText: boolean;
   DataUrl?: string;
   AttachmentId?: string;
+  /** Set when it's attached to a question's answer rather than the message. */
+  Question?: IQuestionPlace;
 }
 
 interface IStoredDraftEffect extends Effect {

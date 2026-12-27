@@ -15,6 +15,24 @@ export interface IQuestionDraft {
   customAnswer?: string;
 }
 
+/** The question a file is attached to. */
+export interface IQuestionPlace {
+  RequestId: string;
+  QuestionId: string;
+}
+
+/** Whether two files, or a file and a view, belong to the same question or both to the message. */
+export const samePlace = (
+  left: IQuestionPlace | null | undefined,
+  right: IQuestionPlace | null | undefined,
+): boolean => left?.RequestId === right?.RequestId && left?.QuestionId === right?.QuestionId;
+
+/** What is attached to one question; `Busy` while any of it is still preparing or uploading. */
+export interface IQuestionFiles {
+  Count: number;
+  Busy: boolean;
+}
+
 export interface IQuestionProgress {
   QuestionIndex: number;
   Question: IQuestion | null;
@@ -27,6 +45,7 @@ export interface IQuestionProgress {
 
 /** What the composer needs while it holds the answer to an open question. */
 export interface IAnswering {
+  requestId: string;
   progress: () => IQuestionProgress;
   responding: () => boolean;
   canRespond: () => boolean;
@@ -48,8 +67,15 @@ export function questionProgress(
   questions: ReadonlyArray<IQuestion>,
   held: Record<string, IQuestionDraft> | undefined,
   questionIndex: number,
+  filesOf: (questionId: string) => IQuestionFiles = () => ({ Count: 0, Busy: false }),
 ): IQuestionProgress {
-  const drafts = seededDrafts(questions, held);
+  const seeded = seededDrafts(questions, held);
+  const drafts = Object.fromEntries(
+    questions.map(({ id }) => {
+      const { Count, Busy } = filesOf(id);
+      return [id, { ...seeded[id], attachmentCount: Count, attachmentsBlocked: Busy }];
+    }),
+  );
   const index =
     questions.length === 0 ? 0 : Math.max(0, Math.min(questionIndex, questions.length - 1));
   const question = questions[index] ?? null;
