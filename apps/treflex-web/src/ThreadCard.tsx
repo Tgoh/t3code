@@ -741,10 +741,10 @@ export function ThreadCard(props: {
                   <AlarmClockOff />
                 </button>
               </Match>
-              <Match when={selected() || props.search === undefined}>
+              <Match when={selected()}>
                 <button
                   type="button"
-                  class={selected() ? CARD_ACTION : `${CARD_ACTION} [@media(hover:none)]:hidden`}
+                  class={CARD_ACTION}
                   aria-label="Settle thread"
                   data-tip="Settle thread"
                   onPointerDown={(event) => props.onSweepStart?.(event, "settle")}
