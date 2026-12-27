@@ -167,6 +167,105 @@ describe("Markdown", () => {
     dispose();
   });
 
+  it("links files among raw HTML as it does elsewhere", () => {
+    const written = [
+      "[C:/r/a.ts](C:/r/a.ts) [`b.ts:4`](/r/b.ts:4) [the notes](/r/my%20notes.md)",
+      "[x](/r/a\\(1\\).ts) [win](C:\\r\\w.ts) [url](file:///r/u.ts)",
+      "`/r/c.ts:3` `plain` /home/me/d.ts and /home/me/x&amp;y.ts",
+      "[`/r/in.ts`](https://x.dev) [/home/me/in.ts](nowhere)",
+    ].join(" and ");
+    const { Features } = featureTree();
+    const chips = (text: string) => {
+      const host = document.createElement("div");
+      const dispose = render(
+        () => (
+          <Features>
+            <Markdown text={text} fromUser={false} />
+          </Features>
+        ),
+        host,
+      );
+      flush();
+      const found = [...host.querySelectorAll("a, button")].map((link) => [
+        link.nodeName,
+        link.textContent,
+        link.getAttribute("href"),
+        link.getAttribute("data-tip"),
+      ]);
+      const shown = host.textContent?.trim();
+      dispose();
+      return { found, shown };
+    };
+    const plain = chips(written);
+    expect(plain.found.map(([, label]) => label)).toEqual([
+      "a.ts",
+      "b.ts · L4",
+      "the notes",
+      "x",
+      "win",
+      "url",
+      "c.ts · L3",
+      "d.ts",
+      "x&y.ts",
+      "/r/in.ts",
+      "/home/me/in.ts",
+    ]);
+    expect(chips(`<b></b>${written}`)).toEqual(plain);
+    expect(chips(`<details open>\n\n${written}\n\n</details>`).found).toEqual(plain.found);
+  });
+
+  it("gives raw HTML's own file links the menu and copy text of others, and nothing more", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    const host = document.createElement("div");
+    document.body.append(host);
+    const { Features } = featureTree();
+    const text = [
+      '<details open><summary>Files</summary><a id="spot" href="/r/a.ts:4">the <b>parser</b></a>',
+      '<table><tr><td><a href="C:\\r\\t.ts">t.ts</a></td></tr></table>',
+      '<a class="no" href="javascript:alert(1)//x.ts">run</a>',
+      '<a class="no" href="java&#10;script:alert(1)">run</a>',
+      '<a class="no" href="//host/share/a.ts">share</a>',
+      '<span data-thread-href="https://app.t3.codes/x">thread</span>',
+      '<b data-file-href="/r/hidden.ts">hidden</b>',
+      '<a href="https://x.dev" data-file-href="/r/hidden.ts">web</a></details>',
+    ].join("\n");
+    const dispose = render(
+      () => (
+        <Features>
+          <Markdown text={text} fromUser={false} />
+        </Features>
+      ),
+      host,
+    );
+    flush();
+    const hrefs = [...host.querySelectorAll("a[href]")].map((link) => link.getAttribute("href"));
+    expect(hrefs).toEqual(["/r/a.ts:4", "https://x.dev"]);
+    expect(host.querySelector("[data-thread-href], [data-file-href]")).toBeNull();
+    expect(host.querySelector("[data-fragment]")?.textContent).toBe("the parser");
+    expect(host.querySelectorAll("b")).toHaveLength(2);
+    expect(serializeTableElementToMarkdown(host.querySelector("table")!)).toContain(
+      "[t.ts](C:\\r\\t.ts)",
+    );
+    host
+      .querySelector("a[href] b")!
+      .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 5, clientY: 5 }));
+    flush();
+    const items = [...document.querySelectorAll('[role="menuitem"]')].map(
+      (item) => item.textContent,
+    );
+    expect(items).toEqual(["Copy full path"]);
+    dispose();
+    host.remove();
+    vi.unstubAllGlobals();
+  });
+
   it("ticks a previewed file's tasks among raw HTML, keeping what's on the page", () => {
     const spanning =
       "<details>\n\n- [ ] a\n  - [x] b\n\n</details>\n\n<input type=checkbox>\n\n- [ ] c\n";

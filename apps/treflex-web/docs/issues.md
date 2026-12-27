@@ -117,7 +117,7 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 ## Differences from the immutable reducer
 
 - `Timeline` isn't pruned. A hidden row keeps its place and renders nothing, because `TimelineRow` applies the shared visibility rule itself, so a run status change wakes only that run's rows. A hidden row can therefore come back live: a superseded interrupt result reappears if its request arrives afterwards, where the reducer has already dropped the row and only a reload would restore it. The same goes for a partial window, where the reducer treats the next update to a row it hid as unloaded history.
-- A message with raw block-level HTML renders whole through the sanitizer, because the HTML can span blocks, so its code blocks have no header or copy button, a Mermaid block there shows as code, and its file links are plain text.
+- A message with raw block-level HTML renders whole through the sanitizer, because the HTML can span blocks, so its code blocks have no header or copy button, and a Mermaid block there shows as code.
 - Records don't keep the wire's array order, so anything that needs order sorts by `ordinal`.
 - `archivedThreads` isn't held: the server always sends it empty, and the archive is a separate query.
 - `position` isn't held: it's the row's index.

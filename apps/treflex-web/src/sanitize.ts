@@ -30,7 +30,24 @@ export const THREAD_LINK_UNAVAILABLE = `${THREAD_LINK_BASE} cursor-default text-
 
 let sharesPage = false;
 
-// A relative href is a file path an agent named, and following it would leave the app and lose drafts.
+const isThreadHref = (href: string) => parseThreadLinkHref(href, appOrigins()) !== null;
+
+// Any other href may be a file path an agent named, and following it would leave the app and lose
+// drafts. It's taken before the cleaning, which drops `C:/a.ts` and `a.ts:4` as unknown schemes.
+DOMPurify.addHook("beforeSanitizeAttributes", (node) => {
+  // This hook gets text nodes too, whatever its type says.
+  if (node.nodeType !== Node.ELEMENT_NODE) return;
+  // The source's own markers would make a link of what doesn't look like one.
+  node.removeAttribute("data-thread-href");
+  node.removeAttribute("data-file-href");
+  if (node.nodeName !== "A") return;
+  const href = node.getAttribute("href")?.trim() ?? "";
+  if (href === "" || href.startsWith("#")) return;
+  if (isThreadHref(href) || EXTERNAL_LINK.test(href) || isEditorLinkHref(href)) return;
+  node.removeAttribute("href");
+  node.setAttribute("data-file-href", href);
+});
+
 DOMPurify.addHook("afterSanitizeAttributes", (node) => {
   if (sharesPage && node.id !== "") {
     node.setAttribute("data-fragment", node.id);
@@ -45,16 +62,13 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
   if (node.nodeName !== "A") return;
   const href = node.getAttribute("href");
   if (href === null || href.startsWith("#")) return;
-  if (parseThreadLinkHref(href, appOrigins()) !== null) {
+  if (isThreadHref(href)) {
     node.removeAttribute("href");
     node.setAttribute("data-thread-href", href);
     node.setAttribute("class", THREAD_ANCHOR);
   } else if (EXTERNAL_LINK.test(href)) {
     node.setAttribute("target", "_blank");
     node.setAttribute("rel", "noopener noreferrer");
-  } else if (!isEditorLinkHref(href)) {
-    node.removeAttribute("href");
-    node.setAttribute("data-tip", href);
   }
 });
 

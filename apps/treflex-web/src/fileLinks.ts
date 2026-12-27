@@ -139,6 +139,15 @@ export function fileLinkFromCode(
 export const labelNamesFile = (label: string, href: string): boolean =>
   isMarkdownFileLinkLabel(label, linkHrefKey(href));
 
+/** The Markdown for a file link that raw HTML wrote. */
+export function fileLinkSource(label: string, href: string, link: IFileLink): string {
+  const name = label.trim() || (link.FilePath.split(/[\\/]/).at(-1) ?? link.FilePath);
+  // A drive path keeps backslash escapes literally, so character references stand in.
+  const text = name.replace(/[\\[\]]/g, (char) => `&#${char.charCodeAt(0)};`);
+  const destination = href.replaceAll("<", "%3C").replaceAll(">", "%3E");
+  return `[${text}](${/[\s()]/.test(destination) ? `<${destination}>` : destination})`;
+}
+
 export function isEditorLinkHref(href: string): boolean {
   try {
     return isLocalEditorFileUrl(new URL(href));
