@@ -190,7 +190,7 @@ export function runPanelShortcut(
       return true;
     case "diff.toggle":
       if (panels.ShownSurfaceId === DIFF_SURFACE) void dispatch(hideRightPanel, session);
-      else if (panels.Details) void dispatch(openDiff, session, null, null);
+      else if (panels.Diff) void dispatch(openDiff, session, null, null);
       else return false;
       return true;
     default: {
