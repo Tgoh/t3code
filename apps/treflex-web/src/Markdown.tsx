@@ -157,6 +157,8 @@ interface IFileLinks {
   mentions: boolean;
   /** Whose places `#…` links go to; null where they're text. */
   fragments: "file" | "message" | null;
+  /** The timeline row of the agent's reply the links are in. */
+  replyId: () => string | null;
 }
 
 /** Whether a find is under way over this text, so what a match can be in stays in the page. */
@@ -170,6 +172,7 @@ const FileLinkContext = createContext<IFileLinks>({
   inLink: false,
   mentions: false,
   fragments: null,
+  replyId: () => null,
 });
 
 export function FileIcon(props: { path: string; class: string }) {
@@ -262,9 +265,11 @@ function FileChip(props: {
     });
     if (action === "menu") showMenu(event);
     else if (action === "editor") openEditor();
-    else if (action === "panel")
-      openInPanel(panelPath()!, props.link.Line ?? null, props.link.LookupPath);
-    else setViewing(media());
+    else if (action === "panel") {
+      const row = files.replyId();
+      const reply = row === null ? null : { ThreadId: threadState().ThreadId, RowId: row };
+      openInPanel(panelPath()!, props.link.Line ?? null, props.link.LookupPath, reply);
+    } else setViewing(media());
   };
   return (
     <>
@@ -1602,7 +1607,9 @@ function TopBlock(props: {
         </BlockPath>
       }
     >
-      {(markup) => <RawHtml class="contents" markup={markup()} />}
+      {(markup) => (
+        <RawHtml class="contents" markup={markup()} onTask={untrack(() => props.onTask)} />
+      )}
     </Show>
   );
 }
@@ -1633,6 +1640,8 @@ export function Markdown(props: {
   streaming?: boolean | undefined;
   // The row the text belongs to, which keys state its blocks keep across remounts.
   id?: string;
+  /** The text is the agent's reply in row `id`, whose links can be from a folder it worked in. */
+  reply?: boolean | undefined;
   /** Set for a previewed file. */
   files?: {
     /** Where its links resolve, in place of the thread's workspace. */
@@ -1679,6 +1688,7 @@ export function Markdown(props: {
     inLink: inert,
     mentions: !isFile && !inert,
     fragments: isFile ? "file" : inert ? null : "message",
+    replyId: () => (props.reply === true ? (props.id ?? null) : null),
   };
   // The browser mustn't follow the link itself: that would put it in the app's own address.
   const openFragment = (event: MouseEvent) => {
@@ -1703,6 +1713,13 @@ export function Markdown(props: {
   const onClick = (event: MouseEvent) => {
     openHtmlThreadLink(event);
     openFragment(event);
+  };
+  const toggleInWhole = (place: number, checked: boolean) => {
+    const tasks = shown().Blocks.flatMap((block, Block) =>
+      blockTasks(block).map((_, Task) => ({ Block, Task })),
+    );
+    const task = tasks[place];
+    return task !== undefined && props.onTask?.(task, checked) === true;
   };
   return (
     <MessageContext value={untrack(() => props.message) ?? null}>
@@ -1731,7 +1748,12 @@ export function Markdown(props: {
               </div>
             }
           >
-            <RawHtml class="chat-markdown" onClick={onClick} markup={shown().Whole ?? ""} />
+            <RawHtml
+              class="chat-markdown"
+              onClick={onClick}
+              markup={shown().Whole ?? ""}
+              onTask={editsTasks ? toggleInWhole : undefined}
+            />
           </Show>
         </Caught>
       </FileLinkContext>

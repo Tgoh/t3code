@@ -6,12 +6,21 @@ import {
 } from "@pierre/diffs";
 import { Editor, type EditorChangeEvent, type EditorType } from "@pierre/diffs/edit";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
-import { createEffect, createMemo, createSignal, flush, onCleanup, untrack } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  flush,
+  onCleanup,
+  untrack,
+  useContext,
+} from "solid-js";
 
 import { THEME_NAMES } from "./codeHighlighter";
 import { DIFF_SURFACE_THEME_UNSAFE_CSS, fnv1a32 } from "./diffRendering";
 import { acquireDiffWorkers, followScheme } from "./diffWorkers";
 import { installFileEditorDismissal } from "./fileEditorDismissal";
+import { OfferFocus } from "./fileFocus";
 import { clampFileLine, createPositionMemory, isSelectAllKey } from "./filePreview";
 import { type IReadingPosition, noteLongLines, readingPosition } from "./previewDom";
 import { toastManager } from "./ui/toastStore";
@@ -154,6 +163,7 @@ export default function FileCodeView(props: {
       markRevealedLine(node, untrack(line));
       noteLongLines(node);
       untrack(() => props.onRendered)?.(node);
+      queueMicrotask(offerEditor);
     },
     ...(editable && {
       createEditor: (type, editorOptions, key) => new Editor(type, editorOptions, key),
@@ -161,6 +171,21 @@ export default function FileCodeView(props: {
     }),
   });
   const view = new CodeView<undefined, undefined>(untrack(options), workers.pool);
+  const offerFocus = useContext(OfferFocus);
+  let stopOffer: (() => void) | undefined;
+  let disposed = false;
+  /** Only an editor has a caret, and Pierre makes it some time after the first draw. */
+  const offerEditor = () => {
+    if (!editable || disposed || stopOffer !== undefined) return;
+    if (view.getEditor(ITEM_ID) === undefined) return;
+    stopOffer = offerFocus?.(() => {
+      const editor = view.getEditor(ITEM_ID);
+      // Focused with no caret of its own, the editor would show none and type at the page's selection.
+      if ((editor?.getViewState().selections?.length ?? 0) > 0)
+        editor?.focus({ preventScroll: true });
+      else editor?.focus({ preventScroll: true, lineNumber: untrack(line) ?? "first-visible" });
+    });
+  };
   const give = (text: string) => {
     given = text;
     current = text;
@@ -308,6 +333,8 @@ export default function FileCodeView(props: {
         untrack(() => props.positionKey),
         position,
       );
+    disposed = true;
+    stopOffer?.();
     view.cleanUp();
     workers.release();
   });

@@ -182,6 +182,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** reproduced in stock web on 2026-12-28: a link in the first reply scrolled to a heading that only the second reply had.
 - **Treflex:** doesn't share it. Such a link does nothing.
 
+## Chat: a heading link followed at the end of a streaming reply is scrolled away
+
+- **Where:** `handleMarkdownFragmentClick` in `apps/web/src/components/chat/markdownFragments.ts`, which only scrolls. `onIsAtEndChange` in `useTimelineFollow.ts` keeps following the end.
+- **What goes wrong:** when the heading is already in the last screen of a reply that's still arriving, following a link to it doesn't hold it there. The next text pushes it up and off the screen.
+- **Status:** reproduced in stock web on 2026-12-28: the heading moved up 615px in the 20 seconds after the click.
+- **Treflex:** shares it. See the Timeline entry in `issues.md`.
+
 ## Providers: saving an ACP agent's provider reports an error after it worked
 
 - **Where:** `loadProviders` after a save or a disable in `apps/web/src/components/settings/AcpSessionManagementSection.tsx`, and `listAcpRegistryProviders` in `apps/server/src/ws.ts`.

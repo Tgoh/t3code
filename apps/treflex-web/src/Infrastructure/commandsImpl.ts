@@ -46,7 +46,13 @@ import { isAtomCommandOutcomeUnknown } from "@t3tools/client-runtime/state/runti
 import { request, requestGuarded, RpcPermissionGuard } from "@t3tools/client-runtime/rpc";
 import { EnvironmentRpcUnavailableError } from "@t3tools/client-runtime/rpc";
 import { secretRequestFailureMessage } from "@t3tools/client-runtime/secret-request";
+import {
+  findAgentReplyFile,
+  WORKSPACE_BASENAME_LOOKUP_LIMIT,
+  workspaceLinkLookupQuery,
+} from "@t3tools/client-runtime/workspace-basename-lookup";
 import { FILE_TEXT_PREVIEW_MAX_BYTES } from "@t3tools/shared/filePreview";
+import { resolveWorkspaceFilePath } from "@t3tools/shared/path";
 import {
   CommandId,
   EnvironmentId,
@@ -78,6 +84,7 @@ import { AsyncResult } from "effect/reactivity";
 import { implementation } from "treflex";
 
 import {
+  agentFileEffect,
   answerFeedbackEffect,
   answerHandoffEffect,
   answerLinkEffect,
@@ -125,6 +132,7 @@ import { preferredEditor } from "../editors";
 import { connectionRuntime } from "./connection";
 import { type IWireThreadShell, type IWireTurnItem, wireCodec } from "./wire";
 import { countsOf, type IOlderRows } from "../olderSettled";
+import { exactLinkPath } from "../fileLinks";
 import { previewText } from "../filePreview";
 import {
   isServerError,
@@ -793,6 +801,36 @@ export const fileKindsImpl = implementation(fileKindsEffect, async (input, actio
     action?.signal,
   );
   return result.entries.map((entry) => entry?.kind ?? null);
+});
+
+// Follows searchRoot and literalFile in apps/web/src/components/ChatMarkdown.tsx.
+export const agentFileImpl = implementation(agentFileEffect, (input, action) => {
+  const exactPath = exactLinkPath(input.Path);
+  const searchFolder = async (root: string) => {
+    const query = workspaceLinkLookupQuery(input.Path, root);
+    if (query === null) return { root, entries: [] };
+    const found = await inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.projectsSearchEntries, {
+        cwd: root,
+        query,
+        limit: WORKSPACE_BASENAME_LOOKUP_LIMIT,
+        kind: "file",
+      }),
+      action?.signal,
+    ).catch(() => null);
+    return { root, entries: found?.entries ?? [] };
+  };
+  const literalFile = async (roots: readonly string[]) => {
+    const paths = roots.map((root) => resolveWorkspaceFilePath(exactPath, root));
+    const { entries } = await inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.filesystemGetMetadata, { paths }),
+      action?.signal,
+    );
+    return paths.find((_, index) => entries[index]?.kind === "file") ?? null;
+  };
+  return findAgentReplyFile(input.Path, [() => input.Folders], literalFile, searchFolder);
 });
 
 export const startCloneImpl = implementation(startCloneEffect, (input) =>

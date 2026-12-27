@@ -6,6 +6,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { assetUrlEffect } from "./Infrastructure/commandEffects";
 import { Markdown, ViewedImage } from "./Markdown";
+import { readMarkdownFile } from "./markdownFile";
+import { withMarkdownTaskChecked } from "./markdownTasks";
 import { featureTree } from "./testing/featureTree";
 
 vi.mock("./workspaceRoot", () => ({ useWorkspaceRoot: () => () => undefined }));
@@ -133,6 +135,92 @@ describe("Markdown", () => {
       [false, true, "P"],
     ]);
     dispose();
+  });
+
+  it("draws each task once in a reply with raw HTML, however often its text grows", () => {
+    const reply = "<details>\n\n- [ ] open\n- [x] done\n\n1. [ ] loose\n\n2. plain\n\n</details>";
+    const [text, setText] = createSignal(reply);
+    const { Features } = featureTree();
+    const host = document.createElement("div");
+    const dispose = render(
+      () => (
+        <Features>
+          <Markdown text={text()} fromUser={false} streaming />
+        </Features>
+      ),
+      host,
+    );
+    for (const more of ["\n\nMore", "\n\nMore <input value='x'> text"]) {
+      setText(reply + more);
+      flush();
+    }
+    const boxes = [...host.querySelectorAll("input")];
+    expect(
+      boxes.map((box) => [box.type, box.checked, box.disabled, box.parentElement?.tagName]),
+    ).toEqual([
+      ["checkbox", false, true, "LI"],
+      ["checkbox", true, true, "LI"],
+      ["checkbox", false, true, "P"],
+      ["checkbox", false, true, "P"],
+    ]);
+    expect(host.querySelectorAll("li.task-list-item")).toHaveLength(3);
+    dispose();
+  });
+
+  it("ticks a previewed file's tasks among raw HTML, keeping what's on the page", () => {
+    const spanning =
+      "<details>\n\n- [ ] a\n  - [x] b\n\n</details>\n\n<input type=checkbox>\n\n- [ ] c\n";
+    const inline = "plain\n\n- [ ] <b>a</b>\n- [x] b\n";
+    const { Features } = featureTree();
+    for (const [source, task, expected] of [
+      [spanning, 1, spanning.replace("[x] b", "[ ] b")],
+      [spanning, 2, spanning.replace("[ ] c", "[x] c")],
+      [inline, 0, inline.replace("[ ]", "[x]")],
+    ] as const) {
+      const [text, setText] = createSignal<string>(source);
+      const [refuses, setRefuses] = createSignal(true);
+      const host = document.createElement("div");
+      const dispose = render(
+        () => (
+          <Features>
+            <Markdown
+              text={text()}
+              fromUser={false}
+              files={{
+                Cwd: undefined,
+                BaseDir: undefined,
+                Read: () => readMarkdownFile(text()),
+                OpenFragment: () => {},
+              }}
+              onTask={(ref, checked) => {
+                const next = withMarkdownTaskChecked(text(), ref, checked, (held) => held);
+                if (refuses() || next === null) return false;
+                setText(next);
+                return true;
+              }}
+            />
+          </Features>
+        ),
+        host,
+      );
+      flush();
+      document.body.append(host);
+      const states = () => [...host.querySelectorAll("input")].map((box) => box.checked);
+      const box = host.querySelector<HTMLInputElement>(`[data-task="${task}"]`)!;
+      const before = states();
+      box.click();
+      expect(states()).toEqual(before);
+      setRefuses(false);
+      flush();
+      box.click();
+      flush();
+      expect(text()).toBe(expected);
+      expect(box.isConnected).toBe(true);
+      const changed = states().filter((state, index) => state !== before[index]);
+      expect(changed).toEqual([box.checked]);
+      dispose();
+      host.remove();
+    }
   });
 
   it("keeps a message's links to headings and notes within it, with no ids for messages to share", () => {

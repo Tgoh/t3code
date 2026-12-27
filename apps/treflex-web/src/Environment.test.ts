@@ -33,6 +33,7 @@ import {
 import type { IAddressView } from "./Infrastructure/address";
 import type {
   IStartClone,
+  IStartTurn,
   IThreadCommand,
   IThreadDiff,
   IWireModelSelection,
@@ -50,6 +51,7 @@ import {
 import { diffOf, fileOf, sideThreadOf } from "./RightPanel";
 import { openView, writeSetting } from "./Settings";
 import {
+  addContextRecord,
   effectiveModel,
   effectiveRuntimeMode,
   openAttachment,
@@ -71,6 +73,7 @@ import {
   WIRE_SETTINGS,
   wireProvider,
 } from "./testing/server";
+import { chipOf, commentOn } from "./testing/comments";
 import {
   commandItem,
   emptyProjection,
@@ -534,6 +537,33 @@ describe("selection", () => {
     ]);
     expect(streams(server)).toEqual(["a", sideId]);
     expect(server.session(sideId!).RuntimeMode).toBe("approval-required");
+  });
+
+  it("a side chat sends the comments of the message that starts it", async () => {
+    const sent: IStartTurn[] = [];
+    const server: ITestServer = await connect({
+      commands: {
+        forkThread: (effect: { TargetThreadId: string }) =>
+          sideChatRow(server, effect.TargetThreadId),
+        startTurn: (turn: IStartTurn) => void sent.push(turn),
+      },
+    });
+    await server.runtime.dispatch(selectThread, server.envId(), "a");
+    const comment = commentOn("review-comment_1");
+    await server.runtime.dispatch(addContextRecord, server.sessionId("a"), comment);
+    const Prompt = chipOf(comment);
+    const Text = `/btw ${Prompt}`;
+    await server.runtime.dispatch(setDraft, server.sessionId("a"), Text);
+    await server.runtime.dispatch(startSideChat, server.envId(), { ThreadId: "a", Text, Prompt });
+    await settled();
+    expect(sent).toMatchObject([
+      {
+        ThreadId: beside(server, "a").Side,
+        Text: Prompt,
+        Context: { version: 1, records: [comment] },
+      },
+    ]);
+    expect(server.session("a").Draft).toBe("");
   });
 
   it("a side chat retried after an unanswered fork resends the same ids, and a refused one starts afresh", async () => {

@@ -69,6 +69,7 @@ import {
   type ITestServer,
   wireProvider,
 } from "./testing/server";
+import { chipOf, commentOn } from "./testing/comments";
 import {
   commandItem,
   emptyProjection,
@@ -1248,6 +1249,30 @@ describe("writing to the server", () => {
       expect(server.session().Draft).toBe("half");
       expect(edits()).toEqual({});
       expect(server.takeToasts()).toMatchObject([{ Kind: "warning" }]);
+    });
+
+    it("brings its message's comment with it to the composer", async () => {
+      const { server, stored, edit } = await editingQueue();
+      const comment = commentOn("review-comment_1");
+      const held = queue("run-1");
+      const messages = [
+        {
+          ...(held.messages[0] as unknown as object),
+          text: chipOf(comment),
+          context: { version: 1, records: [comment] },
+        } as never,
+      ];
+      await server.sendThread(snapshotOf({ ...held, messages }, 2));
+      await edit("run-1", `${chipOf(comment)} please`);
+      await server.sendThread({
+        kind: "event",
+        sequence: 3,
+        event: event("run.updated", run("run-1", 1, "running")),
+      } as IWireThreadItem);
+      expect(stored.Drafts.get(THREAD_ID)).toMatchObject({
+        Text: `${chipOf(comment)} please`,
+        Contexts: [comment],
+      });
     });
 
     it("says nothing when an unchanged one's message leaves the queue", async () => {

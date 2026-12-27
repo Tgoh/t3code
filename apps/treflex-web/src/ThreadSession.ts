@@ -413,10 +413,12 @@ export interface IThreadSession extends Entity<IThreadSession> {
   CreatedAt?: string;
   Draft: string;
   /**
-   * What the draft's chips stand for. A record stays once its chip is gone, for undo to bring back;
-   * `referencedRecords` gives those that count.
+   * What the draft's chips stand for. A record outlasts its chip, for undo to bring back, until
+   * `dropOldRecords` takes it; `referencedRecords` gives those that count.
    */
   Contexts: IContextRecord[];
+  /** The `Contexts` that were there when the last message left, which go when the next one does. */
+  OldContextIds?: string[];
   /** Unsaved edits to queued messages, by run id. */
   QueuedEdits: Record<string, IQueuedEdit>;
   Attachments: IAttachmentDraft[];
@@ -1494,6 +1496,23 @@ function* finishSend(draft: IThreadSession, sent: IHeldSend): ActionGenerator {
   yield* clearSent(draft, sent);
 }
 
+/**
+ * Drops the records left from before the last message, now that `gone` has left the composer too.
+ * Those `gone` was written with stay, since undo can bring it back.
+ */
+export function dropOldRecords(draft: IThreadSession, gone: string): void {
+  const used = new Set(
+    [draft.Draft, gone].flatMap((text) =>
+      referencedRecords(text, draft.Contexts).map((record) => record.contextId),
+    ),
+  );
+  const old = new Set(draft.OldContextIds ?? []);
+  draft.Contexts = draft.Contexts.filter(
+    ({ contextId }) => used.has(contextId) || !old.has(contextId),
+  );
+  draft.OldContextIds = draft.Contexts.map((record) => record.contextId);
+}
+
 /** Takes what was sent out of the composer, leaving anything typed or attached since. */
 export function* clearSent(
   draft: IThreadSession,
@@ -1501,6 +1520,7 @@ export function* clearSent(
 ): ActionGenerator {
   const { Text, FileIds } = JSON.parse(JSON.stringify(sent)) as typeof sent;
   if (trimMessageText(draft.Draft) === Text) draft.Draft = "";
+  dropOldRecords(draft, Text);
   draft.Attachments = draft.Attachments.filter((file) => !FileIds.includes(file.Id));
   delete draft.AttachmentError;
   delete draft.SendError;
