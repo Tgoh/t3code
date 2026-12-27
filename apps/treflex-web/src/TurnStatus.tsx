@@ -1,3 +1,6 @@
+import { queuedRunMoves } from "@t3tools/client-runtime/state/thread-workflows";
+import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
+import { RunId } from "@t3tools/contracts";
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
 import { useInFlight, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 import type { JSX } from "@solidjs/web";
@@ -22,10 +25,21 @@ import {
   type IChecklistStep,
   liveSteps,
 } from "./checklist";
+import { splitTransferredFiles } from "./attachmentIntake";
 import { isAlternate, MOD_LABEL } from "./Composer";
+import { AttachmentStrip, IS_MAC, useAttachmentIntake } from "./ComposerAttachments";
 import { EDIT_QUEUED_EVENT, focusComposerAtEnd, type IEditQueued } from "./composerFocus";
 import Environment from "./Environment";
-import { ChevronUp, CornerUpRight, PenLine, Square, SquareCheck, X } from "./icons";
+import {
+  ChevronDown,
+  ChevronUp,
+  CornerUpRight,
+  Paperclip,
+  PenLine,
+  Square,
+  SquareCheck,
+  X,
+} from "./icons";
 import { withShortcut } from "./keybindings";
 import { useNavigation } from "./navigation";
 import OpenThread, {
@@ -40,13 +54,16 @@ import { workingStartedAt } from "./Shell";
 import ThreadSession, {
   beginQueuedEdit,
   cancelQueuedEdit,
+  type IThreadSession,
   queueAction,
+  queuedAttachments,
   followUpBehavior,
   queueWorkflow,
+  removeQueuedAttachment,
   setQueuedEdit,
 } from "./ThreadSession";
 import { QueuedMessage } from "./TimelineRows";
-import { Button } from "./ui/Button";
+import { Button, buttonVariants } from "./ui/Button";
 import { PopoverPopup } from "./ui/Popover";
 import { Presence } from "./ui/Presence";
 import { BANNER_TITLE } from "./ui/notice";
@@ -291,10 +308,155 @@ function Checklist(props: { checklist: IChecklist }) {
   );
 }
 
-/** Whether the queue's shortcuts act on this message: Send now on the first, Edit on the last. */
 interface IQueuePlace {
+  /** Whether the queue's shortcuts act on this message: Send now on the first, Edit on the last. */
   First: boolean;
   Last: boolean;
+  Moves: ReturnType<typeof queuedRunMoves>;
+}
+
+function queuePlace(ids: ReadonlyArray<string>, index: number): IQueuePlace {
+  const queued = ids.map((id) => ({ run: { id: RunId.make(id) } }));
+  return {
+    First: index === 0,
+    Last: index === ids.length - 1,
+    Moves: queuedRunMoves(queued, index),
+  };
+}
+
+function QueuedEditor(props: {
+  runId: string;
+  ref: (editor: HTMLTextAreaElement) => void;
+  onEdited: () => void;
+}) {
+  const session = useProvider(ThreadSession);
+  const dispatch = useDispatch();
+  const sessionState = useEntity(session);
+  const sessionQueueWorkflow = useSelect(queueWorkflow, session);
+  const sessionFollowUpBehavior = useSelect(followUpBehavior, session);
+  const queueing = useInFlight(queueAction, () => sessionState());
+  const runId = untrack(() => props.runId);
+  const attachments = useSelect((held: IThreadSession) => queuedAttachments(held, runId), session);
+  const intake = useAttachmentIntake(runId);
+  const preparing = () => intake.preparing({ QueuedRunId: runId });
+  const edit = () => sessionState().QueuedEdits[runId];
+  const text = () => edit()?.Text ?? "";
+  const savable = () =>
+    !queueing() &&
+    preparing().length === 0 &&
+    (text().trim() !== "" || attachments().Sent.length + attachments().Added.length > 0);
+  const cancel = () => {
+    if (queueing()) return;
+    void dispatch(cancelQueuedEdit, session, runId);
+    props.onEdited();
+  };
+  const save = (alternate: boolean) => {
+    if (!savable()) return;
+    void dispatch(queueAction, session, {
+      Kind: "edit",
+      RunId: runId,
+      Text: text(),
+      Alternate: alternate,
+    }).then(() => {
+      flush();
+      if (edit() === undefined) props.onEdited();
+    });
+  };
+  let pasteAsTextUntil = 0;
+  const onPaste = (event: ClipboardEvent & { currentTarget: HTMLTextAreaElement }) => {
+    const data = event.clipboardData;
+    if (data === null) return;
+    const bypass = event.timeStamp <= pasteAsTextUntil;
+    pasteAsTextUntil = 0;
+    if (queueing()) return;
+    const { value, selectionStart: start, selectionEnd: end } = event.currentTarget;
+    if (
+      intake.pasteFiles(data, bypass) ||
+      intake.foldPaste(data.getData("text/plain"), bypass, value.length, { start, end })
+    )
+      event.preventDefault();
+  };
+  const takesDrop = (event: DragEvent) => event.dataTransfer?.types.includes("Files") === true;
+  return (
+    <div
+      class="flex min-w-0 flex-1 flex-col gap-1.5"
+      onDragOver={(event) => {
+        if (!takesDrop(event)) return;
+        event.preventDefault();
+        event.dataTransfer!.dropEffect = queueing() ? "none" : "copy";
+      }}
+      onDrop={(event) => {
+        if (!takesDrop(event)) return;
+        event.preventDefault();
+        if (queueing()) return;
+        const { files, folders } = splitTransferredFiles(event.dataTransfer!);
+        intake.addFolders(folders);
+        void intake.addFiles(files);
+      }}
+    >
+      <Textarea
+        aria-label="Edit queued message"
+        rows={3}
+        value={text()}
+        ref={(element) => props.ref(element)}
+        onInput={(event) => dispatch(setQueuedEdit, session, runId, event.currentTarget.value)}
+        onPaste={onPaste}
+        onKeyDown={(event) => {
+          if (isPasteAsTextShortcut(event, IS_MAC)) pasteAsTextUntil = event.timeStamp + 1_000;
+          if (event.key === "Escape") {
+            event.preventDefault();
+            cancel();
+          } else if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+            event.preventDefault();
+            save(isAlternate(event));
+          }
+        }}
+      />
+      <AttachmentStrip
+        sent={attachments().Sent}
+        files={attachments().Added}
+        preparing={preparing()}
+        disabled={queueing()}
+        imagesClass=""
+        filesClass=""
+        onRemoveSent={(id) => void dispatch(removeQueuedAttachment, session, runId, id)}
+      />
+      <div class="flex items-center justify-end gap-1.5">
+        <label
+          class={`${buttonVariants({ variant: "ghost", size: "icon-sm" })} mr-auto`}
+          data-tip="Attach files"
+        >
+          <Paperclip />
+          <input
+            type="file"
+            class="hidden"
+            aria-label="Attach files to the queued message"
+            multiple
+            disabled={queueing() || intake.files.status().state !== "live"}
+            onChange={(event) => {
+              void intake.addFiles(Array.from(event.currentTarget.files ?? []));
+              event.currentTarget.value = "";
+            }}
+          />
+        </label>
+        <Button size="xs" variant="ghost" disabled={queueing()} onClick={cancel}>
+          Cancel
+        </Button>
+        <Button
+          size="xs"
+          disabled={!savable()}
+          data-tip={
+            sessionQueueWorkflow().CanSteer && sessionFollowUpBehavior() === "queue"
+              ? `${MOD_LABEL}-click or ${MOD_LABEL}+Enter to save and steer`
+              : undefined
+          }
+          onClick={(event) => save(isAlternate(event))}
+        >
+          Save
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 // Follows QueuedMessage's actions in apps/web/src/components/chat/QueuedRunsControl.tsx.
@@ -305,13 +467,8 @@ function QueuedRow(props: { runId: string; place: IQueuePlace; onEdited: () => v
   const dispatch = useDispatch();
   const sessionState = useEntity(session);
   const sessionQueueWorkflow = useSelect(queueWorkflow, session);
-  const sessionFollowUpBehavior = useSelect(followUpBehavior, session);
   const queueing = useInFlight(queueAction, () => sessionState());
-  const editing = () => sessionState().QueuedEdits[props.runId]?.Text ?? null;
-  const cancel = () => {
-    void dispatch(cancelQueuedEdit, session, props.runId);
-    props.onEdited();
-  };
+  const editing = () => sessionState().QueuedEdits[props.runId] !== undefined;
   const navigation = useNavigation();
   const [editor, setEditor] = createSignal<HTMLTextAreaElement>();
   const message = () => runMessage(threadState(), props.runId);
@@ -320,62 +477,51 @@ function QueuedRow(props: { runId: string; place: IQueuePlace; onEdited: () => v
   const canSendNow = () =>
     workflow().CanSendNow ||
     (workflow().CanSteer && !workflow().SteerBlocked.includes(props.runId));
-  const save = (alternate: boolean) => {
-    const text = editing() ?? "";
-    if (text.trim() === "") return;
-    void dispatch(queueAction, session, {
-      Kind: "edit",
-      RunId: props.runId,
-      Text: text,
-      Alternate: alternate,
-    }).then(() => {
-      flush();
-      if (editing() === null) props.onEdited();
-    });
-  };
   return (
     <div class="mt-1.5 flex items-center gap-2 wrap-anywhere">
-      <Show when={editing() !== null} fallback={<QueuedMessage runId={props.runId} />}>
-        <div class="flex min-w-0 flex-1 flex-col gap-1.5">
-          <Textarea
-            aria-label="Edit queued message"
-            rows={3}
-            value={editing() ?? ""}
-            ref={setEditor}
-            onInput={(event) =>
-              dispatch(setQueuedEdit, session, props.runId, event.currentTarget.value)
-            }
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                event.preventDefault();
-                cancel();
-              } else if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
-                event.preventDefault();
-                save(isAlternate(event));
-              }
-            }}
-          />
-          <div class="flex justify-end gap-1.5">
-            <Button size="xs" variant="ghost" onClick={cancel}>
-              Cancel
-            </Button>
-            <Button
-              size="xs"
-              disabled={queueing()}
-              data-tip={
-                workflow().CanSteer && sessionFollowUpBehavior() === "queue"
-                  ? `${MOD_LABEL}-click or ${MOD_LABEL}+Enter to save and steer`
-                  : undefined
-              }
-              onClick={(event) => save(isAlternate(event))}
-            >
-              Save
-            </Button>
+      <Show
+        when={editing()}
+        fallback={
+          <div class="flex min-w-0 flex-1 flex-col">
+            <QueuedMessage runId={props.runId} />
+            <AttachmentStrip
+              sent={message()?.attachments ?? []}
+              files={[]}
+              preparing={[]}
+              imagesClass="pt-1"
+              filesClass="pt-1"
+            />
           </div>
-        </div>
+        }
+      >
+        <QueuedEditor runId={props.runId} ref={setEditor} onEdited={props.onEdited} />
       </Show>
-      <Show when={editing() === null}>
+      <Show when={!editing()}>
         <div class="flex flex-none gap-0.5">
+          <For each={props.place.Moves} keyed={(move) => move.id}>
+            {(move) => (
+              <Button
+                variant="ghost-muted"
+                size="icon-xs"
+                aria-label={move().title}
+                data-tip={move().title}
+                disabled={queueing() || move().beforeRunId === undefined}
+                onClick={() => {
+                  const before = move().beforeRunId;
+                  if (before === undefined) return;
+                  void dispatch(queueAction, session, {
+                    Kind: "reorder",
+                    RunId: props.runId,
+                    BeforeRunId: before,
+                  });
+                }}
+              >
+                <Show when={move().id === "moveUp"} fallback={<ChevronDown />}>
+                  <ChevronUp />
+                </Show>
+              </Button>
+            )}
+          </For>
           <Button
             variant="ghost-muted"
             size="icon-xs"
@@ -467,7 +613,7 @@ function QueuedPopover(props: {
         {(runId, index) => (
           <QueuedRow
             runId={runId}
-            place={{ First: index() === 0, Last: index() === threadQueuedRunIds().length - 1 }}
+            place={queuePlace(threadQueuedRunIds(), index())}
             onEdited={() => {
               if (!props.forEdit) return;
               props.onClose();

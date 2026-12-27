@@ -340,12 +340,12 @@ const PendingQuestionBody = (
   const requestId = untrack(() => requestState().id);
   const attached = (questionId: string) => {
     const place = { RequestId: requestId, QuestionId: questionId };
-    return sessionState().QuestionFiles.filter((file) => samePlace(file.Question, place));
+    return sessionState().QuestionFiles.filter((file) => samePlace(file.Place, place));
   };
   const filesBlocked = (questionId: string) =>
     attached(questionId).some((file) => files.value()?.Status[file.Id] !== undefined) ||
     preparing().some((image) =>
-      samePlace(image.Question, { RequestId: requestId, QuestionId: questionId }),
+      samePlace(image.Place, { RequestId: requestId, QuestionId: questionId }),
     );
   const keysBlocked = (questionId: string) => {
     const place = { RequestId: requestId, QuestionId: questionId };

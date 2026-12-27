@@ -22,6 +22,7 @@ export type IWireAttachment = Extract<
   IWireTurnItem,
   { type: "user_message" }
 >["attachments"][number];
+export type IWireMessageContext = NonNullable<IWireProjection["messages"][number]["context"]>;
 export type IWireModelSelection = IWireProjection["thread"]["modelSelection"];
 export type IWireRuntimeMode = IWireProjection["thread"]["runtimeMode"];
 export type IWireInteractionMode = IWireProjection["thread"]["interactionMode"];
@@ -89,7 +90,17 @@ export type IQueueOperation =
   | { Kind: "cancel"; RunId: string }
   | { Kind: "start"; RunId: string }
   | { Kind: "steer"; RunId: string; TargetRunId: string }
-  | { Kind: "edit"; RunId: string; Text: string };
+  /** `BeforeRunId` is the message it moves in front of, or null for the end. */
+  | { Kind: "reorder"; RunId: string; BeforeRunId: string | null }
+  | { Kind: "edit"; RunId: string; Text: string; Attached?: IQueuedAttachments };
+
+/** Everything attached to a queued message once its edit is saved. */
+export interface IQueuedAttachments {
+  MessageId: string;
+  Files: IWireAttachment[];
+  /** The message's context, without the records of attachments the edit took off. */
+  Context?: IWireMessageContext;
+}
 
 export interface IQueueCommand {
   EnvironmentId: string;

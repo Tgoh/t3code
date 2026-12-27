@@ -4,6 +4,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
 import {
+  attachmentContextIdsForRecord,
   makeQueuedRunEditStore,
   makeQueuedRunsAtom,
   queuedRunEditBlockedReason,
@@ -80,7 +81,6 @@ import {
 } from "./composerAttachmentFiles";
 import { composerDraftContentChanged } from "./composerSend.logic";
 import {
-  attachmentContextIdsForRecord,
   discardQueuedEditDraft,
   isQueuedFileAttachment,
   prepareQueuedEditAttachments,

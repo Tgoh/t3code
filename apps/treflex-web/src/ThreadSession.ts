@@ -14,6 +14,8 @@ import {
 } from "@t3tools/client-runtime/state/thread-workflows";
 import { COMPACT_COMMAND_PATTERN } from "@t3tools/client-runtime/state/context-window";
 import { getAntigravitySendBlockReason } from "@t3tools/client-runtime/provider-setup";
+import { removeInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import { attachmentContextIdsForRecord } from "@t3tools/client-runtime/queued-run-edit";
 import { sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { rewindFileRestore } from "@t3tools/client-runtime/state/thread-repositories";
 import {
@@ -25,6 +27,10 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type ProjectScript,
 } from "@t3tools/contracts";
+import {
+  restoreAttachmentOnlyBootstrapPrompt,
+  stripAttachmentOnlyBootstrapPrompt,
+} from "@t3tools/shared/composerContextReferences";
 import {
   isClearComposerCommand,
   isForkComposerCommand,
@@ -72,10 +78,12 @@ import {
   type IDispatchMode,
   type IModelFavorite,
   type IProviderOption,
+  type IQueuedAttachments,
   type IQueueOperation,
   type IStartTurn,
   type IWireAttachment,
   type IWireInteractionMode,
+  type IWireMessageContext,
   type IWireModelSelection,
   type IWireRuntimeMode,
   projectCommandEffect,
@@ -203,9 +211,12 @@ import {
 } from "./rewind";
 import {
   carryIntoPrompt,
+  type IFilePlace,
   type IQuestion,
   type IQuestionDraft,
   type IQuestionPlace,
+  type IQueuedPlace,
+  isQueuedPlace,
   questionProgress,
   samePlace,
   seededDrafts,
@@ -359,6 +370,8 @@ export interface ISelection extends Entity<ISelection> {
 
 export type IAttachmentDraft = IPickedFile;
 
+export type IPlacedFile<P extends IFilePlace> = IAttachmentDraft & { Place: P };
+
 /** An expanded command row's output, whose subscription is open while its thread is shown. */
 export interface ICommandOutputRow extends Entity<ICommandOutputRow> {
   /** The thread that ran the command, which differs from the session's for an inherited row. */
@@ -412,7 +425,9 @@ export interface IThreadSession extends Entity<IThreadSession> {
   QuestionAnswers: Record<string, Record<string, IQuestionDraft>>;
   QuestionIndex: Record<string, number>;
   /** What's attached to open questions, each file naming its question. */
-  QuestionFiles: IAttachmentDraft[];
+  QuestionFiles: IPlacedFile<IQuestionPlace>[];
+  /** What's added to queued messages by their edits, each file naming its message. */
+  QueuedFiles: IPlacedFile<IQueuedPlace>[];
   Panels: {
     Details: IDetailsPanel;
     Right: IRightPanel;
@@ -463,6 +478,7 @@ export function getDefaultThreadSession(
     QuestionAnswers: {},
     QuestionIndex: {},
     QuestionFiles: [],
+    QueuedFiles: [],
     Panels: {
       Details: { Popover: false, Fits: false },
       Right: getDefaultRightPanel(),
@@ -987,12 +1003,18 @@ export function* storeDraft(draft: IThreadSession): ActionGenerator {
   });
 }
 
+const attachedFiles = (draft: IThreadSession): IAttachmentDraft[] => [
+  ...draft.Attachments,
+  ...draft.QuestionFiles,
+  ...draft.QueuedFiles,
+];
+
 export const storeFiles = action(
   function* storeFiles(draft: IThreadSession): OpenGenerator {
     const places = new Map(
-      [...draft.Attachments, ...draft.QuestionFiles].map((file) => [
+      attachedFiles(draft).map((file) => [
         file.Id,
-        file.Question === undefined ? undefined : { ...file.Question },
+        file.Place === undefined ? undefined : { ...file.Place },
       ]),
     );
     const ids = Array.from(places.keys());
@@ -1004,9 +1026,9 @@ export const storeFiles = action(
     if (stored === undefined) return;
     yield* storeDraftFilesEffect({
       ThreadId: threadId,
-      Files: stored.map(({ Question: _, ...file }) => {
+      Files: stored.map(({ Place: _, ...file }) => {
         const place = places.get(file.Id);
-        return place === undefined ? file : { ...file, Question: place };
+        return place === undefined ? file : { ...file, Place: place };
       }),
     });
   },
@@ -1069,22 +1091,16 @@ export const toggleChangedFilesExpanded = action(function* toggleChangedFilesExp
  */
 export const restoreFiles = action(function* restoreFiles(draft: IThreadSession): ActionGenerator {
   const stored = yield* storedDraftFilesEffect({ ThreadId: draft.ThreadId });
-  const lost = [...draft.Attachments, ...draft.QuestionFiles].some(
-    (file) => !stored.some((kept) => kept.Id === file.Id),
-  );
-  const files = stored.map(
-    ({ Id, Kind, Name, MimeType, SizeBytes, PastedText, Question }): IAttachmentDraft => ({
-      Id,
-      Kind,
-      Name,
-      MimeType,
-      SizeBytes,
-      PastedText,
-      ...(Question === undefined ? {} : { Question }),
-    }),
-  );
-  draft.Attachments = files.filter((file) => file.Question === undefined);
-  draft.QuestionFiles = files.filter((file) => file.Question !== undefined);
+  const lost = attachedFiles(draft).some((file) => !stored.some((kept) => kept.Id === file.Id));
+  draft.Attachments = [];
+  draft.QuestionFiles = [];
+  draft.QueuedFiles = [];
+  for (const { Place: place, Id, Kind, Name, MimeType, SizeBytes, PastedText } of stored) {
+    const file = { Id, Kind, Name, MimeType, SizeBytes, PastedText };
+    if (place === undefined) draft.Attachments.push(file);
+    else if (isQueuedPlace(place)) draft.QueuedFiles.push({ ...file, Place: place });
+    else draft.QuestionFiles.push({ ...file, Place: place });
+  }
   if (lost) yield* lostFilesToast(draft);
 });
 
@@ -1104,6 +1120,7 @@ export const Files = action(function* Files(
   if (isEnded(message)) return;
   draft.Attachments = draft.Attachments.filter((file) => !message.Lost.includes(file.Id));
   draft.QuestionFiles = draft.QuestionFiles.filter((file) => !message.Lost.includes(file.Id));
+  draft.QueuedFiles = draft.QueuedFiles.filter((file) => !message.Lost.includes(file.Id));
   yield* lostFilesToast(draft);
   yield* handOff(storeFiles(draft));
 });
@@ -1309,12 +1326,12 @@ export const addAttachments = action(function* addAttachments(
   if (error === null) delete draft.AttachmentError;
   else draft.AttachmentError = error;
   const requests = yield* select(threadRequests, draft);
-  const isOpen = (place: IQuestionPlace) => requests[place.RequestId]?.status === "pending";
   const late: IAttachmentDraft[] = [];
-  for (const file of picked) {
-    if (file.Question === undefined) draft.Attachments.push(file);
-    else if (isOpen(file.Question)) draft.QuestionFiles.push(file);
-    else late.push(file);
+  for (const { Place: place, ...file } of picked) {
+    if (place === undefined || isQueuedPlace(place)) draft.Attachments.push(file);
+    else if (requests[place.RequestId]?.status === "pending")
+      draft.QuestionFiles.push({ ...file, Place: place });
+    else late.push({ ...file, Place: place });
   }
   yield* giveToMessage(draft, late);
   if (picked.length > 0) yield* handOff(storeFiles(draft));
@@ -1330,26 +1347,33 @@ export const addAttachments = action(function* addAttachments(
   }
 });
 
-/** Takes the matching files off their questions, as copies that outlive the list. */
+/** Copies files, so they outlive the list they're taken off. */
+const copied = <P extends IFilePlace>(files: IPlacedFile<P>[]): IPlacedFile<P>[] =>
+  files.map((file) => ({ ...file, Place: { ...file.Place } }));
+
 function takeQuestionFiles(
   draft: IThreadSession,
   matches: (place: IQuestionPlace) => boolean,
-): IAttachmentDraft[] {
-  const taken = draft.QuestionFiles.filter((file) => matches(file.Question!)).map(
-    (file): IAttachmentDraft => ({ ...file, Question: { ...file.Question! } }),
-  );
-  draft.QuestionFiles = draft.QuestionFiles.filter((file) => !matches(file.Question!));
+): IPlacedFile<IQuestionPlace>[] {
+  const taken = copied(draft.QuestionFiles.filter((file) => matches(file.Place)));
+  draft.QuestionFiles = draft.QuestionFiles.filter((file) => !matches(file.Place));
   return taken;
 }
 
-/** Puts files taken off their questions in the message, and lets go of any past its limit. */
+function takeQueuedFiles(draft: IThreadSession, runId: string): IPlacedFile<IQueuedPlace>[] {
+  const taken = copied(draft.QueuedFiles.filter((file) => file.Place.QueuedRunId === runId));
+  draft.QueuedFiles = draft.QueuedFiles.filter((file) => file.Place.QueuedRunId !== runId);
+  return taken;
+}
+
+/** Puts files taken off their places in the message, and lets go of any past its limit. */
 function* giveToMessage(draft: IThreadSession, files: IAttachmentDraft[]): ActionGenerator {
   if (files.length === 0) return;
   const held = resource(draft, "Composer/Files");
   const room = Math.max(0, PROVIDER_SEND_TURN_MAX_ATTACHMENTS - draft.Attachments.length);
   for (const file of files.slice(room)) yield* held.remove(file.Id);
-  const places: IQuestionPlace[] = [];
-  for (const { Question: place, ...file } of files.slice(0, room)) {
+  const places: IFilePlace[] = [];
+  for (const { Place: place, ...file } of files.slice(0, room)) {
     draft.Attachments.push(file);
     if (place !== undefined && !places.some((known) => samePlace(known, place))) places.push(place);
   }
@@ -1360,7 +1384,7 @@ export const removeAttachment = action(function* removeAttachment(
   draft: IThreadSession,
   id: string,
 ): ActionGenerator {
-  for (const files of [draft.Attachments, draft.QuestionFiles]) {
+  for (const files of [draft.Attachments, draft.QuestionFiles, draft.QueuedFiles]) {
     const index = files.findIndex((held) => held.Id === id);
     if (index >= 0) files.splice(index, 1);
   }
@@ -2013,11 +2037,74 @@ export const beginQueuedEdit = action(function* beginQueuedEdit(
   runId: string,
 ): ActionGenerator {
   if (draft.QueuedEdits[runId] !== undefined) return;
-  const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
-  const text = (open === undefined ? undefined : runMessage(open, runId))?.text ?? "";
+  const message = yield* select((held: IThreadSession) => queuedMessage(held, runId), draft);
+  const text = stripAttachmentOnlyBootstrapPrompt(message?.text ?? "");
   draft.QueuedEdits[runId] = { Text: text, Original: text };
   yield* storeDraft(draft);
 });
+
+function* queuedMessage(
+  draft: IThreadSession,
+  runId: string,
+): SelectorGenerator<ReturnType<typeof runMessage>> {
+  const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
+  return open === undefined ? undefined : runMessage(open, runId);
+}
+
+/** What a queued message will hold once its edit, if it has one, is saved. */
+export function* queuedAttachments(
+  draft: IThreadSession,
+  runId: string,
+): SelectorGenerator<{ Sent: IWireAttachment[]; Added: IPlacedFile<IQueuedPlace>[] }> {
+  const removed = draft.QueuedEdits[runId]?.Removed ?? [];
+  return {
+    Sent: ((yield* queuedMessage(draft, runId))?.attachments ?? []).filter(
+      (file) => !removed.includes(file.id),
+    ),
+    Added: draft.QueuedFiles.filter((file) => file.Place.QueuedRunId === runId),
+  };
+}
+
+export const addQueuedFiles = action(function* addQueuedFiles(
+  draft: IThreadSession,
+  runId: string,
+  picked: IPickedFile[],
+): ActionGenerator {
+  if (picked.length === 0) return;
+  // The edit can end while an image is still preparing. Its place is gone if the message took it.
+  const editing = draft.QueuedEdits[runId] !== undefined;
+  for (const { Place: place, ...file } of picked) {
+    if (place === undefined) yield* giveToMessage(draft, [file]);
+    else if (editing) draft.QueuedFiles.push({ ...file, Place: { QueuedRunId: runId } });
+    else yield* resource(draft, "Composer/Files").remove(file.Id);
+  }
+  yield* handOff(storeFiles(draft));
+});
+
+// Follows removeEditingAttachment in apps/web/src/components/chat/useQueuedRunEdit.ts.
+/** Takes one of the message's own attachments off it, once the edit is saved. */
+export const removeQueuedAttachment = action(function* removeQueuedAttachment(
+  draft: IThreadSession,
+  runId: string,
+  attachmentId: string,
+): ActionGenerator {
+  const edit = draft.QueuedEdits[runId];
+  const message = yield* select((held: IThreadSession) => queuedMessage(held, runId), draft);
+  const file = message?.attachments.find((held) => held.id === attachmentId);
+  if (edit === undefined || message === undefined || file === undefined) return;
+  edit.Removed = [...(edit.Removed ?? []), attachmentId];
+  edit.Text = withoutReferences(edit.Text, message, [file]);
+  yield* storeDraft(draft);
+});
+
+const withoutReferences = (
+  text: string,
+  message: NonNullable<ReturnType<typeof runMessage>>,
+  files: ReadonlyArray<IWireAttachment>,
+): string =>
+  files
+    .flatMap((file) => attachmentContextIdsForRecord(message.context as never, file as never))
+    .reduce((held, contextId) => removeInlineContextReference(held, contextId).prompt, text);
 
 export const setQueuedEdit = action(function* setQueuedEdit(
   draft: IThreadSession,
@@ -2035,8 +2122,15 @@ export const cancelQueuedEdit = action(function* cancelQueuedEdit(
   runId: string,
 ): ActionGenerator {
   delete draft.QueuedEdits[runId];
+  yield* dropFiles(draft, takeQueuedFiles(draft, runId));
   yield* storeDraft(draft);
 });
+
+function* dropFiles(draft: IThreadSession, files: IAttachmentDraft[]): ActionGenerator {
+  if (files.length === 0) return;
+  for (const file of files) yield* resource(draft, "Composer/Files").remove(file.Id);
+  yield* handOff(storeFiles(draft));
+}
 
 /** Ends the edits whose message left the queue, once a queue command that may have taken it has answered. */
 export const settleQueuedEdits = action(function* settleQueuedEdits(
@@ -2045,7 +2139,8 @@ export const settleQueuedEdits = action(function* settleQueuedEdits(
   if (!(yield* inFlight(queueAction, draft))) yield* endQueuedEdits(draft);
 });
 
-// Follows the recovery in `openEdit` in apps/web/src/components/chat/useQueuedRunEdit.ts.
+// Follows the recovery in `openEdit` in apps/web/src/components/chat/useQueuedRunEdit.ts, and
+// recoverQueuedMessageEdit in queuedMessageEdit.ts beside it.
 function* endQueuedEdits(draft: IThreadSession): ActionGenerator {
   const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
   if (open?.Thread == null) return;
@@ -2054,12 +2149,24 @@ function* endQueuedEdits(draft: IThreadSession): ActionGenerator {
   );
   if (ended.length === 0) return;
   const title = open.Thread.title;
-  for (const [runId, { Text, Original }] of ended) {
+  for (const [runId, { Text, Original, Removed }] of ended) {
     delete draft.QueuedEdits[runId];
-    const text = trimMessageText(Text);
-    if (text === "" || text === trimMessageText(Original)) continue;
+    const files = takeQueuedFiles(draft, runId);
+    const message = runMessage(open, runId);
+    const text =
+      message === undefined ? Text : withoutReferences(Text, message, message.attachments);
+    const changed =
+      files.length > 0 ||
+      (Removed ?? []).length > 0 ||
+      trimMessageText(Text) !== trimMessageText(Original);
+    if (!changed || (files.length === 0 && trimMessageText(text) === "")) continue;
     const kept = !/\S/.test(draft.Draft) && draft.Attachments.length === 0;
-    if (kept) draft.Draft = Text;
+    if (kept) {
+      draft.Draft = text;
+      yield* giveToMessage(draft, files);
+      yield* resource(draft, "Composer/Files").setAside({ QueuedRunId: runId });
+      yield* handOff(storeFiles(draft));
+    } else yield* dropFiles(draft, files);
     yield* toast({
       Kind: kept ? "info" : "warning",
       Title: "Queued message is no longer queued",
@@ -2083,12 +2190,66 @@ function* pressQueue(draft: IThreadSession, press: IQueuePress): OpenGenerator {
     );
 }
 
+// Follows the kept records in submitQueuedRunEdit in apps/web/src/components/chat/useQueuedRunEdit.ts.
+function savedAttachments(
+  message: NonNullable<ReturnType<typeof runMessage>>,
+  files: IWireAttachment[],
+): IQueuedAttachments {
+  const context =
+    message.context === undefined
+      ? undefined
+      : (JSON.parse(JSON.stringify(message.context)) as IWireMessageContext);
+  return {
+    MessageId: message.id,
+    Files: files,
+    ...(context === undefined
+      ? {}
+      : {
+          Context: {
+            ...context,
+            records: context.records.filter(
+              (record) =>
+                !("attachmentId" in record) ||
+                files.some((file) => file.id === record.attachmentId),
+            ),
+          },
+        }),
+  };
+}
+
 function* sendQueuePress(draft: IThreadSession, press: IQueuePress): OpenGenerator {
   let operation: IQueueOperation | null;
+  const saved = { FileIds: [] as string[], Removed: [] as string[] };
   if (press.Kind === "edit") {
-    const text = trimMessageText(press.Text);
+    const { RunId } = press;
+    const held = (session: IThreadSession) => queuedAttachments(session, RunId);
+    saved.FileIds = (yield* select(held, draft)).Added.map((file) => file.Id);
+    saved.Removed = [...(draft.QueuedEdits[RunId]?.Removed ?? [])];
+    const files = resource(draft, "Composer/Files");
+    const uploaded =
+      saved.FileIds.length === 0 ? [] : yield* open(uploadFiles(files, saved.FileIds));
+    const attached: IWireAttachment[] = [
+      ...JSON.parse(JSON.stringify((yield* select(held, draft)).Sent)),
+      ...uploaded,
+    ];
+    const text = restoreAttachmentOnlyBootstrapPrompt(
+      trimMessageText(press.Text),
+      attached.length > 0,
+    );
     if (text === "") return;
-    operation = { Kind: "edit", RunId: press.RunId, Text: text };
+    const message = yield* select(
+      (session: IThreadSession) => queuedMessage(session, RunId),
+      draft,
+    );
+    const changed = saved.FileIds.length > 0 || saved.Removed.length > 0;
+    operation = {
+      Kind: "edit",
+      RunId,
+      Text: text,
+      ...(message === undefined || !changed
+        ? {}
+        : { Attached: savedAttachments(message, attached) }),
+    };
   } else if (press.Kind !== "sendNow") operation = press;
   else if ((yield* select(queueWorkflow, draft)).CanSendNow) {
     operation = { Kind: "start", RunId: press.RunId };
@@ -2109,10 +2270,26 @@ function* sendQueuePress(draft: IThreadSession, press: IQueuePress): OpenGenerat
       ),
     );
   yield* run(operation);
+  if (saved.FileIds.length > 0) {
+    // The message holds these uploads now, so they're let go of without deleting them.
+    draft.QueuedFiles = draft.QueuedFiles.filter((file) => !saved.FileIds.includes(file.Id));
+    yield* resource(draft, "Composer/Files").forget(saved.FileIds);
+    yield* handOff(storeFiles(draft));
+  }
   const edit = press.Kind === "edit" ? draft.QueuedEdits[press.RunId] : undefined;
   if (press.Kind === "edit" && edit !== undefined) {
-    if (edit.Text === press.Text) delete draft.QueuedEdits[press.RunId];
-    else edit.Original = press.Text;
+    const { Added } = yield* select(
+      (session: IThreadSession) => queuedAttachments(session, press.RunId),
+      draft,
+    );
+    const removed = (edit.Removed ?? []).filter((id) => !saved.Removed.includes(id));
+    if (edit.Text === press.Text && Added.length === 0 && removed.length === 0)
+      delete draft.QueuedEdits[press.RunId];
+    else {
+      edit.Original = press.Text;
+      if (removed.length > 0) edit.Removed = removed;
+      else delete edit.Removed;
+    }
     yield* storeDraft(draft);
   }
   // Only the opposite of the follow-up default asks to steer, as it does for a new follow-up.
@@ -2587,10 +2764,10 @@ export const toggleQuestionOption = action(function* toggleQuestionOption(
   const question = questions.find((entry) => entry.id === questionId);
   if (question === undefined) return false;
   const place = { RequestId: requestId, QuestionId: questionId };
-  const moving = draft.QuestionFiles.filter((file) => samePlace(file.Question, place)).length;
-  const landing = preparing.filter((image) => samePlace(image.Question, place)).length;
+  const moving = draft.QuestionFiles.filter((file) => samePlace(file.Place, place)).length;
+  const landing = preparing.filter((image) => samePlace(image.Place, place)).length;
   if (moving + landing > 0) {
-    const waiting = preparing.filter((image) => image.Question === undefined).length;
+    const waiting = preparing.filter((image) => image.Place === undefined).length;
     const total = draft.Attachments.length + waiting + moving + landing;
     if (total > PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
       yield* toast({
@@ -2661,7 +2838,7 @@ export function* questionTarget(
 }
 
 const requestFiles = (draft: IThreadSession, requestId: string) =>
-  draft.QuestionFiles.filter((file) => file.Question?.RequestId === requestId);
+  draft.QuestionFiles.filter((file) => file.Place.RequestId === requestId);
 
 /** Uploads what's attached to the answers, then sends both. */
 export const answerWithFiles = action(
@@ -2674,7 +2851,7 @@ export const answerWithFiles = action(
     delete draft.AttachmentError;
     const files = requestFiles(draft, requestId).map((file) => ({
       Id: file.Id,
-      QuestionId: file.Question!.QuestionId,
+      QuestionId: file.Place.QuestionId,
     }));
     const [failure, uploaded] = yield* attempt(
       open(
@@ -2729,7 +2906,7 @@ export const advanceQuestion = action(function* advanceQuestion(
     draft.QuestionAnswers[requestId],
     draft.QuestionIndex[requestId] ?? 0,
     (questionId) => ({
-      Count: files.filter((file) => file.Question?.QuestionId === questionId).length,
+      Count: files.filter((file) => file.Place.QuestionId === questionId).length,
       Busy: blockedIds.includes(questionId),
     }),
   );
@@ -2838,7 +3015,7 @@ export const settleQuestions = action(function* settleQuestions(
   });
   const closed = takeQuestionFiles(draft, (place) => !pendingIds.includes(place.RequestId));
   if (closed.length === 0) return;
-  const unsent = closed.filter((file) => unansweredIds.includes(file.Question!.RequestId));
+  const unsent = closed.filter((file) => unansweredIds.includes(file.Place.RequestId));
   for (const file of closed) {
     if (!unsent.includes(file)) yield* resource(draft, "Composer/Files").remove(file.Id);
   }
@@ -3633,6 +3810,7 @@ export function* holdsUnsent(draft: IThreadSession): SelectorGenerator<boolean> 
     /\S/.test(draft.Draft) ||
     draft.Attachments.length > 0 ||
     draft.QuestionFiles.length > 0 ||
+    draft.QueuedFiles.length > 0 ||
     draft.UnansweredSend !== undefined ||
     (yield* heldSend(draft))
   );

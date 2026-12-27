@@ -1,5 +1,3 @@
-import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
-import { wholeUploadPercent } from "@t3tools/client-runtime/upload-progress";
 import {
   type ActiveTurnComposerAction,
   alternateComposerDispatchAction,
@@ -15,38 +13,22 @@ import {
 } from "@t3tools/client-runtime/secret-request";
 import type { KeybindingCommand } from "@t3tools/contracts";
 import { parseSideChatCommand } from "@t3tools/shared/composerTrigger";
-import {
-  useDispatch,
-  useInFlight,
-  useResource,
-  useEntity,
-  useProvider,
-  useSelect,
-} from "treflex-solid";
+import { useDispatch, useInFlight, useEntity, useProvider, useSelect } from "treflex-solid";
 import type { JSX } from "@solidjs/web";
 import {
   createEffect,
   createMemo,
   createSignal,
   flush,
-  For,
   onCleanup,
   onSettled,
   Show,
 } from "solid-js";
 
-import {
-  admitFiles,
-  attachmentDetail,
-  clipboardHtmlImageContent,
-  clipboardImageNotReady,
-  foldPastedText,
-  imagesToAttachBesidePastedText,
-  shouldHandleAttachmentPaste,
-  splitTransferredFiles,
-} from "./attachmentIntake";
+import { splitTransferredFiles } from "./attachmentIntake";
 import { AddSecretDialog, storeSecret } from "./AddSecretDialog";
 import { namedText } from "./chipDocument";
+import { AttachmentStrip, IS_MAC, useAttachmentIntake } from "./ComposerAttachments";
 import { useComposerChips } from "./ComposerChips";
 import { ComposerCommandMenu, useComposerMenu } from "./ComposerCommandMenu";
 import { ComposerEditor, type IComposerEditorHandle } from "./ComposerEditor";
@@ -91,15 +73,12 @@ import {
   ChevronLeft,
   CornerUpRight,
   Eraser,
-  File as FileIcon,
   ListPlus,
   Paperclip,
   Play,
-  RefreshCw,
   X,
 } from "./icons";
 import type { IWireRuntimeMode } from "./Infrastructure/commandEffects";
-import type { IFileStatus } from "./Infrastructure/composerFiles";
 import {
   addPendingKeys,
   changePendingKeys,
@@ -126,7 +105,6 @@ import ThreadSession, {
   DEFAULT_RUNTIME_MODE,
   editFromHere,
   send as sendAction,
-  addAttachments,
   approvalPlaceholder,
   beginQueuedEdit,
   canSteer,
@@ -143,13 +121,10 @@ import ThreadSession, {
   projectId,
   promptHistory,
   providerSendBlock,
-  questionTarget,
   queueAction,
   queueShortcuts,
-  removeAttachment,
   resumable,
   resumeStopped,
-  retryAttachment,
   runtimeModes,
   setDraft,
   setFreshSession,
@@ -178,7 +153,6 @@ import {
 } from "./viewport";
 import { formatsMarkdown, sendShortcut } from "./Settings";
 
-const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 export const MOD_LABEL = IS_MAC ? "⌘" : "Ctrl";
 
 export const isAlternate = (event: MouseEvent | KeyboardEvent) =>
@@ -356,138 +330,6 @@ function SendButton(props: {
       </Show>
     </button>
   );
-}
-
-// Follows the upload overlays in apps/web/src/components/chat/ComposerAttachmentStrip.tsx.
-function UploadStatus(props: {
-  status: IFileStatus | undefined;
-  name: string;
-  tile?: boolean;
-  onRetry: () => void;
-}) {
-  const progress = () => {
-    const status = props.status;
-    return status?.Phase === "uploading" ? `${wholeUploadPercent(status.Progress)}%` : null;
-  };
-  const failure = () => {
-    const status = props.status;
-    return status?.Phase === "failed" ? status.Error : null;
-  };
-  return (
-    <>
-      <Show when={progress()}>
-        {(label) => (
-          <span
-            class={
-              props.tile
-                ? "pointer-events-none absolute inset-x-0 bottom-0 bg-background/85 px-1 text-center text-3xs text-foreground"
-                : "flex-none text-[12px] text-secondary-label tabular-nums"
-            }
-          >
-            {label()}
-          </span>
-        )}
-      </Show>
-      <Show when={failure()}>
-        {(error) => (
-          <span class={props.tile ? "absolute bottom-1 left-1 flex" : "flex flex-none"}>
-            <Button
-              variant={props.tile ? "overlay" : "ghost"}
-              size="icon-xs"
-              aria-label={`Retry upload for ${props.name}`}
-              data-tip={error()}
-              onClick={() => props.onRetry()}
-            >
-              <RefreshCw />
-            </Button>
-          </span>
-        )}
-      </Show>
-    </>
-  );
-}
-
-function useAttachmentIntake() {
-  const environment = useProvider(Environment);
-  const environmentState = useEntity(environment);
-  const session = useProvider(ThreadSession);
-  const dispatch = useDispatch();
-  const sessionState = useEntity(session);
-  const sessionQuestionTarget = useSelect(questionTarget, session);
-  const files = useResource(() => sessionState(), "Composer/Files");
-  /** What counts against the limit where files go now: the message's, or its whole request's. */
-  const attached = () => {
-    const requestId = sessionQuestionTarget()?.Place?.RequestId;
-    const { Attachments, QuestionFiles } = sessionState();
-    return [
-      ...(requestId === undefined ? Attachments : QuestionFiles),
-      ...(files.value()?.Preparing ?? []),
-    ].filter((file) => file.Question?.RequestId === requestId);
-  };
-  const addFiles = async (picked: File[], pastedText = false) => {
-    if (picked.length === 0) return;
-    const target = sessionQuestionTarget();
-    if (target?.Place === null) {
-      toastManager.add({ type: "error", title: "This question cannot accept attachments." });
-      return;
-    }
-    const place = target === null ? {} : { Question: { ...target.Place } };
-    const admitted = admitFiles(picked, {
-      Reserved: attached().length,
-      FileLimit: environmentState().FileAttachmentLimit,
-      UploadRoute: environmentState().UploadRoute,
-      PastedText: pastedText,
-    });
-    const accepted = admitted.Accepted.map((file) => ({ ...file, ...place }));
-    const others = accepted.filter((file) => file.Kind === "file");
-    const images = accepted.filter((file) => file.Kind === "image");
-    // Images prepare for seconds, so other files are supplied first and show at once.
-    for (const group of [others, images]) {
-      if (group.length === 0) continue;
-      if (group === images && target === null) dispatch(cancelHeldSend, session);
-      const supplied = await files.supply(group);
-      if (supplied === undefined) {
-        dispatch(
-          addAttachments,
-          session,
-          [],
-          "Attachments aren't available right now. Try again.",
-          0,
-        );
-        return;
-      }
-      const pasted = pastedText ? supplied.Picked[0] : undefined;
-      dispatch(
-        addAttachments,
-        session,
-        supplied.Picked,
-        supplied.Error ?? admitted.Error,
-        supplied.Preparing,
-      );
-      // Follows the large-paste toast in apps/web/src/components/chat/useComposerAttachmentIntake.ts.
-      if (pasted !== undefined) {
-        toastManager.add({
-          type: "info",
-          title: `Large paste attached as ${pasted.Name}`,
-          description: `${formatAttachmentSize(pasted.SizeBytes, undefined, undefined)} · Use ${
-            IS_MAC ? "⌘⇧V" : "Ctrl+Shift+V"
-          } to keep a large paste inline.`,
-          data: { hideCopyButton: true },
-        });
-      }
-    }
-    if (admitted.Accepted.length === 0) dispatch(addAttachments, session, [], admitted.Error);
-  };
-  const addFolders = (folders: File[]) => {
-    const folder = folders.at(-1);
-    if (folder === undefined) return;
-    toastManager.add({
-      type: "error",
-      title: `Couldn't get the path of "${folder.name}"`,
-      description: "Type the folder path with @ instead.",
-    });
-  };
-  return { files, target: sessionQuestionTarget, attached, addFiles, addFolders };
 }
 
 /** The thread's drop target for files, with stock's "Drop files to attach" overlay. */
@@ -761,14 +603,9 @@ export function Composer(props: {
     const shown = shownPlace();
     return shown === null
       ? held().Attachments
-      : held().QuestionFiles.filter((file) => samePlace(file.Question, shown));
+      : held().QuestionFiles.filter((file) => samePlace(file.Place, shown));
   };
-  const images = () => shownFiles().filter((file) => file.Kind === "image");
-  const otherFiles = () => shownFiles().filter((file) => file.Kind === "file");
-  const preparing = () =>
-    (files.value()?.Preparing ?? []).filter((image) => samePlace(image.Question, shownPlace()));
-  const fileStatus = (id: string) => files.value()?.Status[id];
-  const preview = (id: string) => files.value()?.Previews[id];
+  const preparing = () => intake.preparing(shownPlace());
   const [pasteAsTextUntil, setPasteAsTextUntil] = createSignal(0);
   const noProvider = () => environmentState().Replica.Providers.length === 0;
   const approvalAsked = () => !answering() && sessionApprovalPlaceholder() !== null;
@@ -1374,89 +1211,24 @@ export function Composer(props: {
     setPasteAsTextUntil(0);
     const plainText = data.getData("text/plain");
     return (
-      pasteFiles(data, bypass) ||
+      intake.pasteFiles(data, bypass) ||
       (!bypass && holdKeys(plainText, editor.selection())) ||
       foldPaste(plainText, bypass, editor.selection())
     );
   };
-  /**
-   * Attaches pasted files and folders, and says whether it took the paste. Follows
-   * routeComposerPaste in apps/web/src/components/chat/ChatComposer.tsx.
-   */
-  const pasteFiles = (data: DataTransfer, bypass: boolean): boolean => {
-    const { files: pasted, folders, unreadyImages } = splitTransferredFiles(data);
-    const types = Array.from(data.types);
-    if (clipboardImageNotReady({ types, files: pasted, folders, unreadyImages })) {
-      dispatch(
-        addAttachments,
-        session,
-        [],
-        "The pasted image has not finished copying. Paste again in a moment.",
-      );
-      return true;
-    }
-    const plainText = data.getData("text/plain");
-    const htmlImageContent =
-      pasted.length > 0 && plainText.length > 0
-        ? clipboardHtmlImageContent(data.getData("text/html"))
-        : "none";
-    if (
-      folders.length > 0 ||
-      (pasted.length > 0 &&
-        shouldHandleAttachmentPaste({
-          files: pasted,
-          plainText,
-          bypassAutoAttachment: bypass,
-          htmlIsOnlyImage: htmlImageContent === "only-image",
-        }))
-    ) {
-      intake.addFolders(folders);
-      void intake.addFiles(pasted);
-      return true;
-    }
-    const beside = imagesToAttachBesidePastedText({
-      files: pasted,
-      plainText,
-      bypassAutoAttachment: bypass,
-      htmlHasImageAndText: htmlImageContent === "image-and-text",
-    });
-    if (beside.length > 0) void intake.addFiles(beside);
-    return false;
-  };
-  /** Turns a long paste into an attachment, and says whether it did instead of leaving it inline. */
   const foldPaste = (
     plainText: string,
     bypass: boolean,
     selection: { start: number; end: number },
-  ): boolean => {
-    if (asked()?.initialAnswer !== undefined || intake.target()?.Place === null) return false;
-    const attached = intake.attached();
-    const decision = foldPastedText({
-      Text: plainText,
-      Bypass: bypass,
-      DraftLength: editor.text().length,
-      Selection: selection,
-      AttachedNames: attached.map((file) => file.Name),
-      Reserved: attached.length,
-      FileLimit: environmentState().FileAttachmentLimit,
-    });
-    if (decision.Kind === "inline") return false;
-    if (decision.Kind === "refuse") {
-      toastManager.add({
-        type: "error",
-        title: decision.Title,
-        description: decision.Description,
-        data: { hideCopyButton: true },
-      });
-    } else void intake.addFiles([decision.File], true);
-    return true;
-  };
+  ): boolean =>
+    asked()?.initialAnswer === undefined &&
+    intake.foldPaste(plainText, bypass, editor.text().length, selection);
   useTypedText((event, typed) => {
     if (!owns() || rewinding() || answerLocked() || submittingVoice()) return;
     event.preventDefault();
     expand();
     const end = editor.text().length;
-    if (typed.Data !== undefined && pasteFiles(typed.Data, typed.Bypass)) return;
+    if (typed.Data !== undefined && intake.pasteFiles(typed.Data, typed.Bypass)) return;
     if (typed.Text === "") return;
     if (typed.Paste) {
       if (!typed.Bypass && holdKeys(typed.Text, { start: end, end })) return;
@@ -1571,106 +1343,12 @@ export function Composer(props: {
             </Show>
           </div>
         </Show>
-        <Show when={images().length > 0 || preparing().length > 0}>
-          <ul class={`m-0 flex list-none flex-wrap gap-2 px-3 pt-3 pb-0 ${HIDDEN_COLLAPSED}`}>
-            <For each={images()}>
-              {(file) => (
-                <li class="relative size-14 overflow-hidden rounded-xl">
-                  <Show
-                    when={preview(file.Id)}
-                    fallback={
-                      <span
-                        class="flex size-full items-center justify-center bg-muted outline -outline-offset-1 outline-(--media-ring) [&_svg]:size-5"
-                        role="img"
-                        aria-label={file.Name}
-                      >
-                        <FileIcon />
-                      </span>
-                    }
-                  >
-                    {(url) => (
-                      <img
-                        src={url()}
-                        alt={file.Name}
-                        class="block size-full object-cover outline -outline-offset-1 outline-(--media-ring)"
-                      />
-                    )}
-                  </Show>
-                  <UploadStatus
-                    status={fileStatus(file.Id)}
-                    name={file.Name}
-                    tile
-                    onRetry={() => dispatch(retryAttachment, session, file.Id)}
-                  />
-                  <span class="absolute right-1 top-1 flex">
-                    <Button
-                      variant="media-close"
-                      size="icon-xs"
-                      aria-label={`Remove ${file.Name}`}
-                      data-tip={`Remove ${file.Name}`}
-                      onClick={() => dispatch(removeAttachment, session, file.Id)}
-                    >
-                      <X />
-                    </Button>
-                  </span>
-                </li>
-              )}
-            </For>
-            <For each={preparing()}>
-              {(image) => (
-                <li class="relative size-14 overflow-hidden rounded-xl bg-muted outline -outline-offset-1 outline-(--media-ring)">
-                  <span class="pointer-events-none absolute inset-x-0 bottom-0 bg-background/85 px-1 text-center text-3xs text-foreground">
-                    Preparing
-                  </span>
-                  <span class="absolute right-1 top-1 flex">
-                    <Button
-                      variant="media-close"
-                      size="icon-xs"
-                      aria-label={`Remove ${image.Name}`}
-                      data-tip={`Remove ${image.Name}`}
-                      onClick={() => dispatch(removeAttachment, session, image.Id)}
-                    >
-                      <X />
-                    </Button>
-                  </span>
-                </li>
-              )}
-            </For>
-          </ul>
-        </Show>
-        <Show when={otherFiles().length > 0}>
-          <ul
-            class={`m-0 flex list-none flex-col gap-0.5 pt-2.5 pr-3 pb-0 pl-3.5 [&_svg]:size-3.5 ${HIDDEN_COLLAPSED}`}
-          >
-            <For each={otherFiles()}>
-              {(file) => (
-                <li class="flex min-w-0 items-center gap-2 text-[14px]">
-                  <FileIcon />
-                  <span class="min-w-0 flex-1 truncate">
-                    {file.PastedText ? "Pasted text" : file.Name}
-                  </span>
-                  <span class="flex-none text-[12px] text-secondary-label">
-                    {attachmentDetail(file.Name, file.SizeBytes, file.PastedText)}
-                  </span>
-                  <UploadStatus
-                    status={fileStatus(file.Id)}
-                    name={file.Name}
-                    onRetry={() => dispatch(retryAttachment, session, file.Id)}
-                  />
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label={`Remove ${file.Name}`}
-                    data-tip={`Remove ${file.Name}`}
-                    onClick={() => dispatch(removeAttachment, session, file.Id)}
-                  >
-                    <X />
-                  </Button>
-                </li>
-              )}
-            </For>
-          </ul>
-        </Show>
+        <AttachmentStrip
+          files={shownFiles()}
+          preparing={preparing()}
+          imagesClass={`px-3 pt-3 pb-0 ${HIDDEN_COLLAPSED}`}
+          filesClass={`pt-2.5 pr-3 pb-0 pl-3.5 ${HIDDEN_COLLAPSED}`}
+        />
         <Show when={held().AttachmentError}>
           <p class={ERROR}>{held().AttachmentError}</p>
         </Show>

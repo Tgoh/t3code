@@ -222,27 +222,27 @@ describe("composerFiles", () => {
   it("holds a question's file apart from the message's, until it's set aside for the message", async () => {
     vi.stubGlobal("XMLHttpRequest", AcceptingXhr);
     const place = { RequestId: "r-1", QuestionId: "q" };
-    keep([{ ...storedFile("kept", "kept.txt"), Question: place }]);
+    keep([{ ...storedFile("kept", "kept.txt"), Place: place }]);
     const files = openFiles();
     const supply = async (question?: typeof place) => {
       const file = new File(["same"], "a.txt", { type: "text/plain" });
-      const placed = question === undefined ? {} : { Question: question };
+      const placed = question === undefined ? {} : { Place: question };
       const { Picked } = await files.supply([
         { Kind: "file", File: file, PastedText: false, ...placed },
       ]);
       return Picked;
     };
     const [asked] = await supply(place);
-    expect(asked).toMatchObject({ Name: "a.txt", Question: place });
+    expect(asked).toMatchObject({ Name: "a.txt", Place: place });
     expect(await supply(place)).toEqual([]);
     const [message] = await supply();
-    expect(message!.Question).toBeUndefined();
+    expect(message!.Place).toBeUndefined();
 
     await files.methods.remove(files.ctx, message!.Id);
     await files.methods.setAside(files.ctx, place);
     expect(await supply()).toEqual([]);
     const stored = await files.methods.stored(files.ctx, ["kept", asked!.Id]);
-    expect(stored.map((file) => file.Question)).toEqual([undefined, undefined]);
+    expect(stored.map((file) => file.Place)).toEqual([undefined, undefined]);
   });
 
   it("shows a supplied image as preparing while kept files are still being held again", () => {
