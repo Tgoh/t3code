@@ -1151,9 +1151,9 @@ function HtmlBlockToken(props: ITokenProps) {
 }
 
 /** Set where checking a task edits the file: false when the task couldn't be found in it. */
-const TaskContext = createContext<
-  ((item: Tokens.ListItem, checked: boolean) => boolean) | undefined
->(undefined);
+const TaskContext = createContext<((item: Tokens.ListItem, checked: boolean) => boolean) | null>(
+  null,
+);
 
 function TaskCheckbox(props: { item: Tokens.ListItem }) {
   const toggle = useContext(TaskContext);
@@ -1161,9 +1161,9 @@ function TaskCheckbox(props: { item: Tokens.ListItem }) {
     <input
       type="checkbox"
       name="markdown-task"
-      aria-label={toggle === undefined ? undefined : "Toggle task"}
+      aria-label={toggle === null ? undefined : "Toggle task"}
       checked={props.item.checked === true}
-      disabled={toggle === undefined}
+      disabled={toggle === null}
       onChange={(event) => {
         const input = event.currentTarget;
         if (toggle?.(props.item, input.checked) !== true) input.checked = !input.checked;
@@ -1401,7 +1401,7 @@ function TopBlock(props: {
 }) {
   const toggleTask =
     untrack(() => props.onTask) === undefined
-      ? undefined
+      ? null
       : (item: Tokens.ListItem, checked: boolean) =>
           props.onTask?.(blockTasks(props.token).indexOf(item), checked) === true;
   const html = createMemo(() =>

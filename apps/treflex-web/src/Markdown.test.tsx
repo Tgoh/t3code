@@ -24,6 +24,25 @@ vi.mock("./markdownTokens", async (importOriginal) => {
 });
 
 describe("Markdown", () => {
+  it("shows a message's tasks as checkboxes that can't be changed", () => {
+    const { Features } = featureTree();
+    const host = document.createElement("div");
+    const dispose = render(
+      () => (
+        <Features>
+          <Markdown text={"- [ ] one\n- [x] two"} fromUser />
+        </Features>
+      ),
+      host,
+    );
+    const boxes = [...host.querySelectorAll<HTMLInputElement>("li input[type=checkbox]")];
+    expect(boxes.map(({ checked, disabled }) => [checked, disabled])).toEqual([
+      [false, true],
+      [true, true],
+    ]);
+    dispose();
+  });
+
   it("shows a message that fails to render as its source, leaving the rest up", () => {
     const [texts, setTexts] = createSignal(["**good** one", "bad **two**\nnext"]);
     const onError = vi.fn();
