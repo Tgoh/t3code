@@ -68,6 +68,7 @@ import {
   X,
 } from "./icons";
 import type { IHandoffAnswer } from "./Infrastructure/commandEffects";
+import { takesPastedKey } from "./Infrastructure/pendingKeys";
 import type { IWireTurnItem } from "./Infrastructure/wire";
 import ItemRequest, {
   answerFeedback,
@@ -585,6 +586,20 @@ const SecretFormBody = (props: { item: SecretRequestItem } & { state: IItemReque
       secretRequestAnswerInput(asSecretAsk(props.item), { type: "save", values: typedValues() }) !==
         null,
     );
+  onSettled(() =>
+    takesPastedKey(threadState().ThreadId, (value) => {
+      if (busy()) return false;
+      const empty = inputs().find(
+        (input) => input.secret && !elements.get(input.key)?.value.trim(),
+      );
+      const element = empty && elements.get(empty.key);
+      if (element === undefined) return false;
+      element.value = value;
+      refreshComplete();
+      element.focus();
+      return true;
+    }),
+  );
   const reason = () => secretRequestReasonParts(props.item);
   const prefix = () =>
     !multiple() && VARIABLE_NAME.test(props.item.label) ? props.item.label : null;
