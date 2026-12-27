@@ -71,7 +71,7 @@ Medium. Touches `ItemRequestViews.tsx` (`HandoffCard`) and `ItemRequest.ts` (`ha
 
 ### New in stock, not ports
 
-For Tam to pick from: the Workflows page and inbox; cancelling a running push; host pressure warnings; drag-to-collapse sidebar; Ctrl+Tab recent threads; folder previews of six threads with a folder dot; dropping a thread on a folder to move it; usage bars showing used or remaining; changed-image previews in diffs; Claude's Auto shown unavailable where its settings turn it off; chat file links opening in a dialog or the diff; download from Files and chat links; table "Copy for chat apps" and "Copy as PNG"; the new commands (`thread.toggleRead`, `thread.previousTurn`, `thread.nextTurn`, `terminal.previous`, `terminal.next`).
+For Tam to pick from: the Workflows page and inbox; cancelling a running push; host pressure warnings; drag-to-collapse sidebar; Ctrl+Tab recent threads; folder previews of six threads with a folder dot; dropping a thread on a folder to move it; usage bars showing used or remaining; changed-image previews in diffs; Claude's Auto shown unavailable where its settings turn it off; chat file links opening in a dialog or the diff; download from Files and chat links; table "Copy for chat apps" and "Copy as PNG"; the new commands (`thread.toggleRead`, `thread.previousTurn`, `thread.nextTurn`).
 
 ## 3. Missing features
 
@@ -84,7 +84,7 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
     - the read-only bar's live status line (stock's `formatProviderSubagentStatus`), and the pane's "Subagent of" and "Context from" dividers;
     - forgetting the session of a side chat that was deleted unused, which stays until reload.
 - **Diff panel.** Expanding unchanged lines, the file menu and copy path button, changed-image previews, tool-call diffs, and line comments. See the "Diff panel" entries.
-- **Terminal.** The thread's other server terminals as tabs, from the terminal metadata stream, and stock's script reuse of an idle shell. See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
+- **Terminal.** Stock's script reuse of an idle shell, and editing scripts. See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
 - **Right panel surfaces.** Pull request and Browser, which the launcher lists but disables (Tam left the order open, 2026-11-23). Keep right-panel changes from the diff panel and these from running at once.
   - What's left of Files: put the caret in a file opened from the tree, unless that would raise a phone's keyboard where stock doesn't; tick task checkboxes in a block with raw HTML; and find a link's file in folders the agent worked in and in archived projects.
   - Commenting on or quoting a file's lines, and an attachment's "Add to chat", wait for one design shared with the diff panel's line comments, since all three put things in the message box.

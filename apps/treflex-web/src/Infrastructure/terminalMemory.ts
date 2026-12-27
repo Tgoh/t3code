@@ -7,6 +7,14 @@ export interface ITerminalLaunch {
   Cwd: string;
   WorktreePath: string | null;
   ProjectRoot: string;
+  /** Another client or an agent opened it, so showing it must not start its shell again. */
+  Adopted?: boolean;
+}
+
+/** The thread's shells as the server last listed them to this device. */
+export interface IObservedTerminals {
+  SnapshotId: string;
+  TerminalIds: string[];
 }
 
 /** A thread's drawer as this device left it. */
@@ -15,6 +23,7 @@ export interface IRememberedTerminal {
   Height: number;
   Layout: ITerminalLayout;
   Launches: Record<string, ITerminalLaunch>;
+  Observed?: IObservedTerminals;
 }
 
 interface IRememberedTerminalEffect extends Effect {

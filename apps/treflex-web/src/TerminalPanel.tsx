@@ -1,7 +1,13 @@
 import type { KeybindingCommand } from "@t3tools/contracts";
-import { getTerminalLabel } from "@t3tools/shared/terminalLabels";
 import { resolveTerminalLinkTarget } from "@t3tools/terminal-ghostty/links";
-import { useInFlight, useResource, useDispatch, useEntity, useProvider } from "treflex-solid";
+import {
+  useInFlight,
+  useResource,
+  useDispatch,
+  useEntity,
+  useProvider,
+  useSelect,
+} from "treflex-solid";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
 
@@ -29,6 +35,7 @@ import Terminal, {
   closeTerminal,
   restartShell,
   setTerminalHeight,
+  shellLabel,
   type ITerminal,
   type ITerminalShell,
 } from "./Terminal";
@@ -52,6 +59,8 @@ const TERMINAL_PASSED_COMMANDS = new Set<KeybindingCommand>([
   "terminal.splitVertical",
   "terminal.new",
   "terminal.close",
+  "terminal.previous",
+  "terminal.next",
   "diff.toggle",
   "view.reopenClosed",
   "thread.previous",
@@ -280,7 +289,7 @@ const TerminalPanelBody = () => {
                     active={terminalId === layout().ActiveTerminalId}
                     finding={findIn() === terminalId}
                     onFind={(open) => setFindIn(open ? terminalId : null)}
-                    onActivate={() => void dispatch(activateShell, terminal, terminalId)}
+                    onActivate={() => void dispatch(activateShell, terminal, terminalId, false)}
                   />
                 )}
               </Show>
@@ -301,7 +310,7 @@ const TerminalPanelBody = () => {
                     group={group}
                     activeId={layout().ActiveTerminalId}
                     header={groupHeaders()}
-                    onActivate={(id) => void dispatch(activateShell, terminal, id)}
+                    onActivate={(id) => void dispatch(activateShell, terminal, id, true)}
                   />
                 )}
               </For>
@@ -410,7 +419,7 @@ const TabRowBody = (props: { active: boolean; onActivate: () => void }) => {
   const shellState = useEntity(shell);
   const shortcut = useTerminalShortcut();
   const ending = useInFlight(endShell, () => shellState());
-  const label = () => getTerminalLabel(shellState().TerminalId);
+  const label = useSelect(shellLabel, shell);
   const closeLabel = () => {
     return withShortcut(`Close ${label()}`, props.active ? shortcut("terminal.close") : null);
   };
@@ -435,6 +444,7 @@ const TabRowBody = (props: { active: boolean; onActivate: () => void }) => {
       <button
         type="button"
         class="flex min-w-0 flex-1 cursor-pointer items-center gap-1 self-stretch pr-2 text-left"
+        aria-pressed={props.active ? "true" : "false"}
         onClick={() => props.onActivate()}
       >
         <span class="truncate">{label()}</span>

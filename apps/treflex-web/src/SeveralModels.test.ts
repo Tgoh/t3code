@@ -9,7 +9,8 @@ import type { IWireShellItem } from "./Infrastructure/wire";
 import { draftWorkspace } from "./newThreadWorkspace";
 import { chosenModels, chosenModelsLabel, offersSeveralModels } from "./SeveralModels";
 import { configSnapshot, connect, copy, replayProvider, WIRE_SETTINGS } from "./testing/server";
-import { commentOn } from "./testing/comments";
+import { stashDraft } from "./Stash";
+import { chipOf, commentOn } from "./testing/comments";
 import {
   addAttachments,
   addContextRecord,
@@ -293,13 +294,20 @@ describe("sending to several models", () => {
     await at.toggle("two");
     await at.runtime.dispatch(addContextRecord, at.draft(), comment);
     await at.runtime.dispatch(send, at.draft());
+    // Two more messages leave meanwhile, the second of which drops the comment from the box.
+    for (const text of ["next", "last"]) {
+      await at.write(text);
+      await at.runtime.dispatch(stashDraft, at.envId(), at.draft().ThreadId);
+      await settled();
+    }
+    expect(at.draft().Contexts).toEqual([]);
     await at.write("second");
     fail(serverFailure("No room."));
     await settled();
     const context = { version: 1, records: [comment] };
     expect(at.sent.map((turn) => turn.Context)).toEqual([context, context]);
     expect(at.sent[0]?.NewThread?.Title).toBe("Review: a.ts L4 to L5");
-    expect(at.stash()).toMatchObject([{ Contexts: [comment] }]);
+    expect(at.stash()[0]).toMatchObject({ Text: `${chipOf(comment)} `, Contexts: [comment] });
   });
 
   it("sends nothing outside a Git project", async () => {

@@ -4,7 +4,7 @@ import type { Dispatcher } from "treflex-solid";
 import type { IPanelShortcuts } from "./Environment";
 import type { IOverlayStack } from "./overlays";
 import { DIFF_SURFACE } from "./RightPanel";
-import { addTerminal, endShell, toggleTerminal } from "./Terminal";
+import { addTerminal, cycleShell, endShell, toggleTerminal } from "./Terminal";
 import {
   closeSurfaces,
   hideRightPanel,
@@ -112,6 +112,15 @@ export function runPanelShortcut(
     case "terminal.close":
       if (panels.ActiveShellId === null) return false;
       void dispatch(endShell, panels.ActiveShellId);
+      return true;
+    case "terminal.previous":
+    case "terminal.next":
+      if (panels.ActiveShellId === null) return false;
+      void dispatch(
+        cycleShell,
+        panels.TerminalEntityId,
+        command === "terminal.next" ? "next" : "previous",
+      );
       return true;
     case "rightPanel.toggle":
       void dispatch(toggleRightPanel, session);

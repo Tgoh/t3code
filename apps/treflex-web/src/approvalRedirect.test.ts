@@ -5,7 +5,15 @@ import type { IRespondRequest, IStartTurn } from "./Infrastructure/commandEffect
 import type { IPickedFile } from "./Infrastructure/composerFiles";
 import { serverFailure, unansweredFailure } from "./Infrastructure/serverError";
 import { answerRequest } from "./RuntimeRequest";
-import { addAttachments, holdSend, pendingApprovals, send, setDraft } from "./ThreadSession";
+import {
+  addAttachments,
+  addContextRecord,
+  holdSend,
+  pendingApprovals,
+  send,
+  setDraft,
+} from "./ThreadSession";
+import { commentOn } from "./testing/comments";
 import { connect, ENV } from "./testing/server";
 import { snapshotOf, THREAD_ID, waitingOnApprovals } from "./testing/threadFixture";
 
@@ -93,6 +101,20 @@ describe("a send while approvals are shown", () => {
     expect(log).toEqual([]);
     expect(server.session()).toMatchObject({
       Draft: "use the other folder",
+      SendError: "Send approval feedback without attachments or added context.",
+    });
+  });
+
+  it("keeps a message with a comment, which a decline's reason can't carry", async () => {
+    const { server, log } = await waiting(["r-1"], { supportsFeedback: true });
+    const comment = commentOn("review-comment_1");
+    await server.runtime.dispatch(addContextRecord, server.sessionId(), comment);
+    const written = server.session().Draft;
+    await server.runtime.dispatch(send, server.sessionId(), "steer", ["r-1"]);
+    expect(log).toEqual([]);
+    expect(server.session()).toMatchObject({
+      Draft: written,
+      Contexts: [comment],
       SendError: "Send approval feedback without attachments or added context.",
     });
   });

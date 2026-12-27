@@ -15,6 +15,7 @@ import {
   type SelectorGenerator,
 } from "treflex";
 
+import { draftableRecords, keepRecords } from "./contextRecords";
 import type { IEnvironment } from "./Environment";
 import type { IStartTurn, IWireModelSelection } from "./Infrastructure/commandEffects";
 import { startTurnEffect } from "./Infrastructure/commandEffects";
@@ -24,6 +25,7 @@ import { dispatchSelection, keepingModel, providerOf } from "./modelOptions";
 import { keepInStash } from "./Stash";
 import {
   draftChanged,
+  dropOldRecords,
   effectiveModel,
   type IThreadSession,
   modelDisplay,
@@ -159,6 +161,7 @@ export function* sendToModels(draft: IThreadSession, turn: ILaunchTurn): OpenGen
     }),
   );
   draft.Draft = "";
+  dropOldRecords(draft, launch.Text);
   draft.Attachments = [];
   delete draft.AttachmentError;
   delete draft.SendError;
@@ -203,6 +206,7 @@ export const startModels = action(function* startModels(
     yield* resource(session, "Composer/Files").forget(launch.Files.map((file) => file.Id));
     return;
   }
+  keepRecords(session.Contexts, draftableRecords(launch.Starts[0]?.Turn.Context));
   const isFree =
     session.NewThreadProjectId !== null && session.Draft === "" && session.Attachments.length === 0;
   if (isFree) {
