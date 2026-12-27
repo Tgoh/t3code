@@ -501,8 +501,6 @@ export interface IThreadSession extends Entity<IThreadSession> {
    * header, which stock's never is; Expand all is kept as stock keeps it.
    */
   ChangedFiles: Record<string, IChangedFilesCard>;
-  /** Present while the details list every linked pull request, not just the current one. */
-  PullRequestsUnfolded?: true;
   CommandOutputs: Record<string, ICommandOutputRow>;
   ToolDetails: Record<string, IToolDetail>;
   /** Whether a code block the person toggled wraps, by block key; others follow Word wrap. */

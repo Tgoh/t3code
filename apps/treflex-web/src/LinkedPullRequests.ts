@@ -4,7 +4,6 @@ import {
   type LinkedPullRequestSort,
   type PullRequestListLine,
   pullRequestListLines,
-  resolveThreadCurrentPullRequestLink,
   resolveThreadPullRequestChains,
   sortPullRequestListLines,
   visibleThreadPullRequests,
@@ -88,20 +87,6 @@ export function linkedPullRequests(
   };
 }
 
-/** The pull request a thread's details show first, and its others in the order they're listed. */
-export function currentPullRequest(links: ReadonlyArray<ThreadPullRequestLink>): {
-  Current: ThreadPullRequestLink | null;
-  Rest: ThreadPullRequestLink[];
-} {
-  const current = resolveThreadCurrentPullRequestLink(links);
-  if (current === null) return { Current: null, Rest: [] };
-  const lines = pullRequestListLines(resolveThreadPullRequestChains(links));
-  return {
-    Current: current,
-    Rest: lines.map((line) => line.link).filter((link) => linkOf(link) !== linkOf(current)),
-  };
-}
-
 /** Whether the server can watch pull requests, and whether this thread may start a watch. */
 export function* pullRequestWatching(
   draft: IThreadSession,
@@ -126,13 +111,6 @@ export const openPullRequests = action(function* openPullRequests(
 ): ActionGenerator {
   openSurface(draft.Panels.Right, { Kind: "pullRequests" });
   yield* panelChanged(draft);
-});
-
-export const togglePullRequests = action(function* togglePullRequests(
-  draft: IThreadSession,
-): ActionGenerator {
-  if (draft.PullRequestsUnfolded) delete draft.PullRequestsUnfolded;
-  else draft.PullRequestsUnfolded = true;
 });
 
 /** What the open link dialog has read of the pull request typed into it, which goes when it closes. */
