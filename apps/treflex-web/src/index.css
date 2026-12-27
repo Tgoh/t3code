@@ -59,7 +59,7 @@
   pointer-events: none;
 }
 
-/* Stock keys these on a .dark class;Infrastructure/appearance.ts sets data-theme instead. */
+/* Stock keys these on a .dark class; Infrastructure/appearance.ts sets data-theme instead. */
 @custom-variant dark (&:is([data-theme="dark"], [data-theme="dark"] *));
 @custom-variant light (&:not([data-theme="dark"], [data-theme="dark"] *));
 

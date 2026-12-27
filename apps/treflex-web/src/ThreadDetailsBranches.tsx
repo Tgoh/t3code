@@ -1,7 +1,15 @@
 import { parsePullRequestReference } from "@t3tools/client-runtime/pull-request-link-input";
 import type { VcsStatusResult } from "@t3tools/contracts";
 import { sanitizeNewRefName } from "@t3tools/shared/git";
-import { useDispatch, useEntity, useInFlight, useProvider, useSelect } from "treflex-solid";
+import type { JSX } from "@solidjs/web";
+import {
+  useDispatch,
+  useEntity,
+  useInFlight,
+  useProvider,
+  useResource,
+  useSelect,
+} from "treflex-solid";
 import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 
 import {
@@ -12,12 +20,20 @@ import {
 } from "./branchTarget";
 import { checkout } from "./checkout";
 import { copyText } from "./clipboard";
-import { Copy, RefreshCw } from "./icons";
+import { baseLabel } from "./draftWorkspace";
+import { Copy, GitBranch, RefreshCw } from "./icons";
 import type { IBranchRef } from "./Infrastructure/sourceControlEffects";
-import { chooseBase, chooseFromOrigin, draftWorkspace } from "./newThreadWorkspace";
+import {
+  chooseBase,
+  chooseFromOrigin,
+  draftWorkspace,
+  worktreePending,
+} from "./newThreadWorkspace";
 import { pullRequestHost } from "./PullRequestCheckout";
+import { PullRequestCheckoutDialog } from "./PullRequestCheckoutDialog";
 import { SourceControlIcon } from "./sourceControlIcon";
 import ThreadDetails, {
+  SwitchingBranch,
   BranchList,
   createBranch,
   getDefaultBranchList,
@@ -26,7 +42,8 @@ import ThreadDetails, {
   selectBranch,
   useBranchList,
 } from "./ThreadDetails";
-import ThreadSession from "./ThreadSession";
+import ThreadSession, { send } from "./ThreadSession";
+import type { IAlign, ISide } from "./ui/floating";
 import {
   Combobox,
   ComboboxEmpty,
@@ -35,6 +52,7 @@ import {
   ComboboxPopup,
   ComboboxSearchInput,
   ComboboxStatus,
+  ComboboxTrigger,
 } from "./ui/Combobox";
 import { MenuItem, MenuPopup } from "./ui/Menu";
 import { MiddleTruncate } from "./ui/MiddleTruncate";
@@ -50,20 +68,20 @@ const SCROLLER =
 const FROM_REMOTE_TIP =
   "Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.";
 
-export interface IBranchNameMenu {
+interface IBranchNameMenu {
   Name: string;
   X: number;
   Y: number;
 }
 
 /** The menu a right-click on a branch opens, in place of the browser's. */
-export function branchNameMenu(event: MouseEvent, name: string): IBranchNameMenu {
+function branchNameMenu(event: MouseEvent, name: string): IBranchNameMenu {
   event.preventDefault();
   event.stopPropagation();
   return { Name: name, X: event.clientX, Y: event.clientY };
 }
 
-export function BranchNameMenu(props: { menu: IBranchNameMenu | null; onClose: () => void }) {
+function BranchNameMenu(props: { menu: IBranchNameMenu | null; onClose: () => void }) {
   const copy = (name: string) =>
     void copyText(name).then((copied) => {
       if (copied) return;
@@ -124,6 +142,12 @@ interface IBranchMenuProps {
   provider: VcsStatusResult["sourceControlProvider"];
   onCheckoutPullRequest: (reference: string) => void;
   onClose: () => void;
+  /** Its width. */
+  class: string;
+  side?: ISide;
+  align?: IAlign;
+  /** Runs before the picker closes, so focus it places isn't taken back by the trigger. */
+  onPick?: () => void;
 }
 
 // Follows BranchToolbarBranchSelector.tsx and BranchPicker.tsx in apps/web/src/components.
@@ -163,6 +187,7 @@ const BranchMenuBody = (props: IBranchMenuProps) => {
   const choose = (ref: IBranchRef) => {
     if (selectsBase()) void dispatch(chooseBase, session, ref);
     else void dispatch(selectBranch, details, ref);
+    props.onPick?.();
     props.onClose();
   };
   return (
@@ -170,7 +195,9 @@ const BranchMenuBody = (props: IBranchMenuProps) => {
       <Combobox value={props.value}>
         <ComboboxPopup
           anchor={props.trigger}
-          class="flex flex-col w-(--anchor-width)"
+          class={`flex flex-col ${props.class}`}
+          side={props.side ?? "bottom"}
+          align={props.align ?? "start"}
           keepsKeyboardDown
           onClose={props.onClose}
         >
@@ -267,6 +294,7 @@ const BranchMenuBody = (props: IBranchMenuProps) => {
                       value={`__create_new_branch__:${query().trim()}`}
                       onClick={() => {
                         void dispatch(createBranch, details, query());
+                        props.onPick?.();
                         props.onClose();
                       }}
                     >
@@ -308,7 +336,7 @@ const BranchMenuBody = (props: IBranchMenuProps) => {
   );
 };
 
-export const BranchMenu = (props: IBranchMenuProps) => {
+const BranchMenu = (props: IBranchMenuProps) => {
   const value = useProvider(BranchList, getDefaultBranchList);
   return (
     <BranchList value={value}>
@@ -316,3 +344,103 @@ export const BranchMenu = (props: IBranchMenuProps) => {
     </BranchList>
   );
 };
+
+/**
+ * The thread's branch and its picker, for the details card and the strip under the composer.
+ * `branch` is the thread's own, which stands in for git status until status arrives.
+ */
+export function createBranchPicker(options: {
+  branch: () => string | null;
+  running: () => boolean;
+}) {
+  const details = useProvider(ThreadDetails);
+  const detailsState = useEntity(details);
+  const session = useProvider(ThreadSession);
+  const sessionState = useEntity(session);
+  const draft = useSelect(draftWorkspace, session);
+  const pending = useSelect(worktreePending, session);
+  const status = useResource(() => detailsState(), "Details/Status");
+  const switching = useInFlight(SwitchingBranch, () => detailsState());
+  const sending = useInFlight(send, () => sessionState());
+  // A fresh object per open, so a reopen during the exit remounts the picker and reloads.
+  const [open, setOpen] = createSignal<{ Trigger: HTMLElement } | null>(null);
+  const [menu, setMenu] = createSignal<IBranchNameMenu | null>(null);
+  const [checkingOut, setCheckingOut] = createSignal<string | null>(null);
+
+  const git = () => status.value()?.Status ?? null;
+  /** The branch a new worktree starts from shows in place of the one checked out. */
+  const showsBase = () => draft()?.SelectsBase === true || pending();
+  const name = () => {
+    const held = git();
+    return held === null || showsBase() ? options.branch() : held.refName;
+  };
+  const label = () => {
+    const held = draft();
+    if (held?.SelectsBase) return baseLabel(held, sessionState().Workspace?.BaseRef ?? null);
+    const shown = name();
+    // The server doesn't say which base a worktree is being made from.
+    if (pending()) return shown === null ? "New branch" : `From ${shown}`;
+    return shown ?? "Detached HEAD";
+  };
+  return {
+    isRepo: () => draft()?.IsScratch !== true && (git()?.isRepo ?? options.branch() !== null),
+    showsBase,
+    close: () => {
+      setOpen(null);
+      setMenu(null);
+      setCheckingOut(null);
+    },
+    Trigger: (props: { class: string; labelClass: string; children?: JSX.Element }) => (
+      <span
+        class="contents"
+        onContextMenu={(event) => {
+          const shown = name();
+          if (shown !== null) setMenu(branchNameMenu(event, shown));
+        }}
+      >
+        <ComboboxTrigger
+          class={props.class}
+          aria-label={`Branch: ${name() === null && !showsBase() ? "detached HEAD" : label()}`}
+          disabled={switching() || sending()}
+          onOpen={(trigger) => setOpen(open() === null ? { Trigger: trigger } : null)}
+        >
+          <GitBranch />
+          <span class={props.labelClass}>
+            <Show when={!switching()} fallback="Switching…">
+              <MiddleTruncate value={label()} />
+            </Show>
+          </span>
+          {props.children}
+        </ComboboxTrigger>
+      </span>
+    ),
+    Menus: (props: Pick<IBranchMenuProps, "class" | "side" | "align" | "onPick">) => (
+      <>
+        <Presence when={open()} keyed>
+          {(held) => (
+            <BranchMenu
+              {...props}
+              trigger={held().Trigger}
+              value={name()}
+              running={options.running()}
+              provider={git()?.sourceControlProvider}
+              onCheckoutPullRequest={setCheckingOut}
+              onClose={() => setOpen(null)}
+            />
+          )}
+        </Presence>
+        <Presence when={checkingOut()}>
+          {(reference) => (
+            <PullRequestCheckoutDialog
+              folder={{ EnvironmentId: detailsState().EnvironmentId, Cwd: detailsState().Cwd }}
+              provider={git()?.sourceControlProvider}
+              reference={reference()}
+              onClose={() => setCheckingOut(null)}
+            />
+          )}
+        </Presence>
+        <BranchNameMenu menu={menu()} onClose={() => setMenu(null)} />
+      </>
+    ),
+  };
+}

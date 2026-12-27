@@ -51,7 +51,6 @@ import {
   ExternalLink,
   FileDiff,
   Folder,
-  GitBranch,
   GitBranchPlus,
   GitCommitHorizontal,
   GitFork,
@@ -96,11 +95,9 @@ import ThreadDetails, {
   changesTotals,
   initGit,
   type IThreadDetails,
-  SwitchingBranch,
   refreshStatus,
 } from "./ThreadDetails";
 import { PublishRepositoryDialog } from "./PublishRepositoryDialog";
-import { PullRequestCheckoutDialog } from "./PullRequestCheckoutDialog";
 import { latestTaskSteps } from "./checklist";
 import { contextWindow } from "./compaction";
 import { DETAILS_ITEMS, detailsDensity, detailsVisibility } from "./detailsItems";
@@ -114,14 +111,8 @@ import {
 } from "./ThreadDetailsRows";
 import { ServersSection } from "./ThreadDetailsServers";
 import { MachineRow, WorkspaceRow } from "./ThreadDetailsWorkspace";
-import {
-  BranchMenu,
-  BranchNameMenu,
-  branchNameMenu,
-  type IBranchNameMenu,
-} from "./ThreadDetailsBranches";
-import { baseLabel } from "./draftWorkspace";
-import { draftWorkspace, worktreePending } from "./newThreadWorkspace";
+import { createBranchPicker } from "./ThreadDetailsBranches";
+import { draftWorkspace } from "./newThreadWorkspace";
 import {
   ACTION,
   ICON_ACTION,
@@ -141,7 +132,6 @@ import ThreadSession, {
   openDiff,
   runScript as runScriptAction,
   saveScripts,
-  send,
 } from "./ThreadSession";
 import { AgentElapsed, useTick } from "./AgentElapsed";
 import { Button } from "./ui/Button";
@@ -149,8 +139,6 @@ import { Checkbox } from "./ui/Checkbox";
 import { SectionHeaderStatus } from "./ui/CollapsibleSectionHeader";
 import { Input } from "./ui/Input";
 import { Label } from "./ui/Label";
-import { MiddleTruncate } from "./ui/MiddleTruncate";
-import { ComboboxTrigger } from "./ui/Combobox";
 import { MenuItem, MenuItemLabel, MenuPopup, MenuSeparator, openMenuFromKeys } from "./ui/Menu";
 import {
   Dialog,
@@ -932,7 +920,6 @@ const Body = (props: IDetailsProps) => {
   const environmentEditors = useSelect(editors, environment);
   const environmentOpenMode = useSelect(openMode, environment);
   const status = useResource(() => detailsState(), "Details/Status");
-  const switchingBranch = useInFlight(SwitchingBranch, () => detailsState());
   const running = useResource(() => detailsState(), "Details/GitProgress");
   const busy = () => gitBusy(running.value());
   const git = () => status.value()?.Status ?? null;
@@ -941,10 +928,10 @@ const Body = (props: IDetailsProps) => {
     Kind: "editor" | "git" | "scripts";
     Anchor: IMenuAnchor;
   } | null>(null);
-  // A fresh object per open, so a reopen during the exit remounts the picker and reloads.
-  const [branchPicker, setBranchPicker] = createSignal<{ Trigger: HTMLElement } | null>(null);
-  const [branchMenu, setBranchMenu] = createSignal<IBranchNameMenu | null>(null);
-  const [checkingOut, setCheckingOut] = createSignal<string | null>(null);
+  const branches = createBranchPicker({
+    branch: () => props.branch,
+    running: () => props.running,
+  });
   const [committing, setCommitting] = createSignal(false);
   const [publishing, setPublishing] = createSignal(false);
   const [addingScript, setAddingScript] = createSignal(false);
@@ -954,9 +941,7 @@ const Body = (props: IDetailsProps) => {
     (shown) => {
       if (shown) return;
       setMenu(null);
-      setBranchPicker(null);
-      setBranchMenu(null);
-      setCheckingOut(null);
+      branches.close();
       setChoosing(null);
     },
     { defer: true },
@@ -977,13 +962,7 @@ const Body = (props: IDetailsProps) => {
     visible().gitActions && !quiet() && (full() || progress() !== null || notice() !== null);
   const isDraft = () => sessionState().NewThreadProjectId !== null;
   const draft = useSelect(draftWorkspace, session);
-  const sending = useInFlight(send, () => sessionState());
-  const pending = useSelect(worktreePending, session);
-  const selectsBase = () => draft()?.SelectsBase === true;
-  const showsBase = () => selectsBase() || pending();
-  const folderIsRepo = () =>
-    draft()?.IsScratch !== true && (git()?.isRepo ?? props.branch !== null);
-  const offersWorkspaces = () => draft()?.OffersModes ?? folderIsRepo();
+  const offersWorkspaces = () => draft()?.OffersModes ?? branches.isRepo();
   // With the machine row hidden, this one still says where the thread runs.
   const showsWorkspace = () =>
     full() && visible().workspace && (offersWorkspaces() || !visible().environment);
@@ -1040,18 +1019,6 @@ const Body = (props: IDetailsProps) => {
   const openPullRequest = () => {
     const pr = git()?.pr;
     return pr?.state === "open" ? pr : null;
-  };
-  const branchName = () => {
-    const status = git();
-    return status === null || showsBase() ? props.branch : status.refName;
-  };
-  const branchLabel = () => {
-    const held = draft();
-    if (held?.SelectsBase) return baseLabel(held, sessionState().Workspace?.BaseRef ?? null);
-    const name = branchName();
-    // The server doesn't say which base a worktree is being made from.
-    if (pending()) return name === null ? "New branch" : `From ${name}`;
-    return name ?? "Detached HEAD";
   };
   const preferredLabel = () => {
     const preferred = environmentEditors().Preferred;
@@ -1129,8 +1096,6 @@ const Body = (props: IDetailsProps) => {
     closeMenu();
     void dispatch(runScriptAction, session, script);
   };
-  const openBranches = (trigger: HTMLElement) =>
-    setBranchPicker(branchPicker() === null ? { Trigger: trigger } : null);
   const pendingCopy = () => {
     const pending = workDefaultBranchConfirm()?.request;
     if (pending === undefined) return null;
@@ -1227,32 +1192,13 @@ const Body = (props: IDetailsProps) => {
           </section>
         </Show>
 
-        <Show when={folderIsRepo() && (visible().branch || showsGitActions() || showsChanges())}>
+        <Show when={branches.isRepo() && (visible().branch || showsGitActions() || showsChanges())}>
           <section class={full() ? SECTION : UNDIVIDED_SECTION} aria-label="Version Control">
             <Show when={visible().branch}>
-              <span
-                class="contents"
-                onContextMenu={(event) => {
-                  const name = branchName();
-                  if (name !== null) setBranchMenu(branchNameMenu(event, name));
-                }}
-              >
-                <ComboboxTrigger
-                  class={ROW}
-                  aria-label={`Branch: ${branchName() === null && !showsBase() ? "detached HEAD" : branchLabel()}`}
-                  disabled={switchingBranch() || sending()}
-                  onOpen={openBranches}
-                >
-                  <GitBranch />
-                  <span class={LABEL}>
-                    <Show when={!switchingBranch()} fallback="Switching…">
-                      <MiddleTruncate value={branchLabel()} />
-                    </Show>
-                  </span>
-                  <ChevronDown class="ml-auto" />
-                </ComboboxTrigger>
-              </span>
-              <Show when={!showsBase() && openPullRequest()}>
+              <branches.Trigger class={ROW} labelClass={LABEL}>
+                <ChevronDown class="ml-auto" />
+              </branches.Trigger>
+              <Show when={!branches.showsBase() && openPullRequest()}>
                 {(pr) => <PullRequestRow pr={pr()} term={terminology().shortLabel} />}
               </Show>
             </Show>
@@ -1501,29 +1447,7 @@ const Body = (props: IDetailsProps) => {
         }}
       </Presence>
 
-      <Presence when={branchPicker()} keyed>
-        {(open) => (
-          <BranchMenu
-            trigger={open().Trigger}
-            value={branchName()}
-            running={props.running}
-            provider={git()?.sourceControlProvider}
-            onCheckoutPullRequest={setCheckingOut}
-            onClose={() => setBranchPicker(null)}
-          />
-        )}
-      </Presence>
-      <Presence when={checkingOut()}>
-        {(reference) => (
-          <PullRequestCheckoutDialog
-            folder={{ EnvironmentId: detailsState().EnvironmentId, Cwd: cwd() }}
-            provider={git()?.sourceControlProvider}
-            reference={reference()}
-            onClose={() => setCheckingOut(null)}
-          />
-        )}
-      </Presence>
-      <BranchNameMenu menu={branchMenu()} onClose={() => setBranchMenu(null)} />
+      <branches.Menus class="w-(--anchor-width)" />
 
       <Presence when={committing() && git()}>
         {(held) => (
