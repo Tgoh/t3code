@@ -113,6 +113,7 @@ describe("Markdown", () => {
       "ResizeObserver",
       class {
         observe() {}
+        unobserve() {}
         disconnect() {}
       },
     );
