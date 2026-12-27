@@ -27,6 +27,7 @@ import {
 } from "treflex";
 import { createProvider } from "treflex-solid";
 
+import { type IEnvironment, sessionOf } from "./Environment";
 import { delay } from "./Infrastructure/delay";
 import {
   type IPullRequestReference,
@@ -120,6 +121,13 @@ export function* pullRequestWatching(
       } as never),
   };
 }
+
+export const openThreadPullRequests = action(function* openThreadPullRequests(
+  draft: IEnvironment,
+  threadId: string,
+): ActionGenerator {
+  yield* openPullRequests(yield* sessionOf(draft, threadId));
+});
 
 export const openPullRequests = action(function* openPullRequests(
   draft: IThreadSession,
