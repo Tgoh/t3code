@@ -1,6 +1,7 @@
 import { gitCommandErrorDetail } from "@t3tools/client-runtime/errors";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
+import type { Kind } from "treflex";
 
 import { errorText } from "../errorText";
 
@@ -23,6 +24,9 @@ export function serverFailure(message: string, options?: ErrorOptions): ServerEr
 
 export const isServerError = (error: unknown): error is ServerError =>
   error instanceof Error && error.name === NAME;
+
+/** Names the server's failures in `attempt`, which lets a bug or a treflex refusal go on up. */
+export const ServerError: Kind<ServerError> = { is: isServerError };
 
 /**
  * For an action's `catch`: returns a server error, and rethrows anything else, a treflex refusal

@@ -16,6 +16,7 @@ import {
 import {
   answer,
   askKind,
+  attempt,
   bind,
   entity,
   generateGuid,
@@ -117,7 +118,7 @@ import {
   refuseTranscript,
 } from "./Dictation";
 import type { IWireProject } from "./Infrastructure/wire";
-import { isUnanswered, serverError } from "./Infrastructure/serverError";
+import { isUnanswered, ServerError, serverError } from "./Infrastructure/serverError";
 import { storedSideChatForkEffect, storeSideChatForkEffect } from "./Infrastructure/sideChatForks";
 import { toast } from "./Infrastructure/toasts";
 import type { IConfigIssue } from "./keybindingsWarning";
@@ -1091,14 +1092,11 @@ export const openTerminalPath = action(function* openTerminalPath(
   );
   let kinds: Map<string, IFileKind> | null = new Map();
   if (paths.length > 0) {
-    try {
-      const found = yield* open(
-        fileKindsEffect({ EnvironmentId: draft.EnvironmentId, Paths: paths }),
-      );
-      kinds = new Map(paths.map((path, index) => [path, found[index] ?? null]));
-    } catch {
-      kinds = null;
-    }
+    const [failure, found] = yield* attempt(
+      open(fileKindsEffect({ EnvironmentId: draft.EnvironmentId, Paths: paths })),
+      ServerError,
+    );
+    kinds = failure ? null : new Map(paths.map((path, index) => [path, found[index] ?? null]));
   }
   const target = existingTarget(targets, kinds);
   if (target !== null) yield* openInEditor(draft, target, projectRoot);
