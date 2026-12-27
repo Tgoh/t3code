@@ -1,5 +1,4 @@
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
-import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
 import {
   useDispatch,
   useInFlight,
@@ -25,8 +24,8 @@ import {
   untrack,
 } from "solid-js";
 
-import { ProjectBadge, ProviderIcon } from "./brand";
-import { Composer, COMPOSER_LANE, COMPOSER_SURFACE, FileDropSection } from "./Composer";
+import { ProjectBadge } from "./brand";
+import { Composer, COMPOSER_LANE, FileDropSection } from "./Composer";
 import type { IComposerScrollKey } from "./composerScroll";
 import Environment from "./Environment";
 import { openFiles } from "./Files";
@@ -34,7 +33,7 @@ import { FilesSurface } from "./FilesSurface";
 import { FolderCatalog } from "./FolderCatalog";
 import HistoryWindow, { loadEarlier, type IHistoryWindow } from "./HistoryWindow";
 import { type IThreadMenuItem, ThreadMenu, UsageRing } from "./HeaderActions";
-import { ArrowUpLeft, ArrowUpRight, ChevronDown, X } from "./icons";
+import { ChevronDown } from "./icons";
 import { isEditable } from "./keybindings";
 import { useNavigation } from "./navigation";
 import OpenThread, {
@@ -48,6 +47,8 @@ import OpenThread, {
   timelineIds,
   type IOpenThread,
 } from "./OpenThread";
+import { OriginDivider } from "./OriginDivider";
+import { ProviderSubagentBar } from "./ProviderSubagentBar";
 import { PendingApproval, PendingQuestion, UnansweredRequest } from "./RequestViews";
 import { type ISurface, shownSurface, threadSurfaceId } from "./RightPanel";
 import { RightPanelRail } from "./RightPanelRail";
@@ -55,6 +56,7 @@ import { RightPanelTabs } from "./RightPanelTabs";
 import { DEFAULT_PANEL_WIDTH, panelBasis } from "./rightPanelWidth";
 import { runStatus } from "./Shell";
 import { SidebarToggle } from "./Sidebar";
+import { SidePaneHeader } from "./SidePaneHeader";
 import { SurfaceLauncher } from "./SurfaceLauncher";
 import { type ISurfaceKind, surfaceActions } from "./surfaces";
 import { closeTerminal, openTerminal } from "./Terminal";
@@ -64,9 +66,6 @@ import { CONTENT_COLUMN, ThreadBanners } from "./ThreadBanners";
 import ThreadSession, {
   type IThreadSession,
   closeSurfaces,
-  effectiveModel,
-  effectiveModelDriver,
-  effectiveModelName,
   hideRightPanel,
   openDiff,
   openTerminalTab,
@@ -98,7 +97,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/Empty";
 import { BREADCRUMB, CRUMB_MUTED, CRUMB_SEPARATOR, CRUMB_TITLE, PageHeader } from "./ui/PageHeader";
 import { SheetBackdrop, sheetPopupVariants } from "./ui/Sheet";
 import { createMediaQuery, enterPanel, PANEL_SHEET_QUERY } from "./viewport";
-import { newThread, openSideThread, selectThread, startSideChat } from "./Environment";
+import { newThread, startSideChat } from "./Environment";
 import { setPreferences, toggleViewportDebug } from "./Preferences";
 
 const DiffPanel = lazy(() => import("./DiffPanel"));
@@ -237,56 +236,6 @@ function useTurnState() {
     const status = run === null ? null : runStatus(run.status);
     return status === "running" || status === "waiting" ? status : null;
   };
-}
-
-// Follows ProviderSubagentBar and ReadOnlyComposerBar in apps/web/src/components/chat.
-function ProviderSubagentBar() {
-  const thread = useProvider(OpenThread);
-  const threadState = useEntity(thread);
-  const session = useProvider(ThreadSession);
-  const sessionEffectiveModelDriver = useSelect(effectiveModelDriver, session);
-  const sessionEffectiveModel = useSelect(effectiveModel, session);
-  const sessionEffectiveModelName = useSelect(effectiveModelName, session);
-  const environment = useProvider(Environment);
-  const dispatch = useDispatch();
-  const environmentState = useEntity(environment);
-  const parentId = () => {
-    const parent = threadState().Thread?.lineage.parentThreadId ?? null;
-    return parent === environmentState().Local.SelectedThreadId ? null : parent;
-  };
-  return (
-    <div class={COMPOSER_SURFACE}>
-      <div class="flex min-h-12 items-center gap-3 rounded-2xl py-2 ps-5 pe-2 text-sm">
-        <div class="flex min-w-0 flex-1 items-center gap-3">
-          <span class="flex min-w-0 max-w-full items-center gap-2">
-            <ProviderIcon
-              driver={sessionEffectiveModelDriver()}
-              size={16}
-              badge={
-                environmentState().Replica.InstanceBadges[sessionEffectiveModel()?.instanceId ?? ""]
-              }
-            />
-            <span class="min-w-0 truncate font-medium text-foreground">
-              {sessionEffectiveModelName() ?? "Subagent"}
-            </span>
-          </span>
-        </div>
-        <span class="shrink-0 text-muted-foreground">Runs on its own</span>
-        <Show when={parentId()}>
-          {(parent) => (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => dispatch(selectThread, environment, parent())}
-            >
-              <ArrowUpLeft />
-              Open parent
-            </Button>
-          )}
-        </Show>
-      </div>
-    </div>
-  );
 }
 
 const ThreadConversationBody = (
@@ -876,6 +825,7 @@ const ThreadConversationBody = (
                 <Show when={threadState().History} keyed>
                   {(history) => <LoadEarlier state={history} />}
                 </Show>
+                <OriginDivider />
               </Show>
             </div>
             <For each={responses()?.Starts}>
@@ -978,37 +928,11 @@ const ThreadConversation = (
 };
 
 const SidePaneBodyBody = (props: { onClose: () => void }) => {
-  const thread = useProvider(OpenThread);
-  const threadState = useEntity(thread);
   const session = useProvider(ThreadSession);
   const sessionState = useEntity(session);
-  const environment = useProvider(Environment);
-  const dispatch = useDispatch();
-  const title = () => {
-    const held = threadState().Thread;
-    if (held === null) return "Loading thread…";
-    return held.lineage.sideChat === true ? held.title : formatSubagentDisplayTitle(held.title);
-  };
   return (
     <FileDropSection>
-      <div class="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/60 pr-1.5 pl-2">
-        <h2 class="min-w-0 flex-1 truncate text-xs font-medium text-foreground" dir="auto">
-          {title()}
-        </h2>
-        <Button
-          variant="ghost-muted"
-          size="icon-xs"
-          aria-label="Open in main view"
-          data-tip="Open in main view"
-          data-tip-side="bottom"
-          onClick={() => void dispatch(openSideThread, environment, threadState().ThreadId, "main")}
-        >
-          <ArrowUpRight />
-        </Button>
-        <Button variant="ghost-muted" size="icon-xs" aria-label="Close" onClick={props.onClose}>
-          <X />
-        </Button>
-      </div>
+      <SidePaneHeader onClose={props.onClose} />
       <ThreadConversation state={sessionState()} />
     </FileDropSection>
   );

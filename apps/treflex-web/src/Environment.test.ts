@@ -11,6 +11,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   addFolder,
   addProjectSettings,
+  addSideChatToDraft,
   cloneControl,
   cloneProject,
   editors,
@@ -444,6 +445,41 @@ describe("selection", () => {
     await withFile.close();
     expect(withFile.panels().Side).toBeNull();
     expect(withFile.deleted).toEqual([]);
+  });
+
+  it("a side chat deleted unused is forgotten once its row goes, and one the server kept isn't", async () => {
+    const { server, open, close } = await besideSideChat();
+    const held = () => server.environment().Local.ThreadSessions["side"];
+    const rowGoes = () =>
+      server.sendShell({
+        kind: "thread.removed",
+        sequence: shellSequence++,
+        threadId: "side",
+        location: "active",
+      } as unknown as IWireShellItem);
+    await close();
+    expect(held()).toBeDefined();
+    await open("side");
+    await rowGoes();
+    expect(held()).toBeDefined();
+
+    await sideChatRow(server, "side");
+    await close();
+    await rowGoes();
+    expect(held()).toBeUndefined();
+  });
+
+  it("adding a side chat to the main thread's draft puts its chip at the end, once", async () => {
+    const { server } = await besideSideChat();
+    await server.runtime.dispatch(setDraft, server.sessionId("a"), "compare with");
+    await server.runtime.dispatch(addSideChatToDraft, server.envId(), "side");
+    const draft = server.session("a").Draft;
+    expect(draft).toMatch(/^compare with \S/);
+    expect(Object.values(server.session("a").Contexts)).toMatchObject([
+      { kind: "thread", threadId: "side" },
+    ]);
+    await server.runtime.dispatch(addSideChatToDraft, server.envId(), "side");
+    expect(server.session("a").Draft).toBe(draft);
   });
 
   it("a deleted side chat gives way to the tab beside it, and one behind that's deleted loses its tab", async () => {

@@ -1098,7 +1098,7 @@ export function BulkThreadMenu(props: {
 
 // Shown as ConfirmDialogHost.tsx in apps/web shows it.
 export function ThreadConfirmDialog(props: {
-  kind: IThreadConfirmation;
+  kind: IThreadConfirmation | "deleteSideChat";
   /** The thread's title, or how many threads a bulk action takes. */
   title: string | number;
   onConfirm: () => void;
@@ -1119,7 +1119,9 @@ export function ThreadConfirmDialog(props: {
         <AlertDialogFooter>
           <AlertDialogClose variant="outline">Cancel</AlertDialogClose>
           <Button
-            variant={props.kind === "delete" ? "destructive" : "default"}
+            variant={
+              props.kind === "delete" || props.kind === "deleteSideChat" ? "destructive" : "default"
+            }
             onClick={() => {
               props.onClose();
               props.onConfirm();
