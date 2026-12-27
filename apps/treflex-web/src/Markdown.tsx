@@ -19,6 +19,7 @@ import {
 import { Dynamic, type JSX } from "@solidjs/web";
 import { useDispatch, useProvider, useEntity, useSelect, createProvider } from "treflex-solid";
 
+import { AttachMedia, type IViewedMedia } from "./AttachMedia";
 import { ProjectBadge } from "./brand";
 import {
   cachedHighlight,
@@ -883,6 +884,7 @@ function FileMedia(props: {
         size={media.state.Size}
         alt={props.alt}
         standalone={props.standalone}
+        source={{ Resource: props.resource }}
         onSourceError={media.failed}
       />
     </Show>
@@ -948,76 +950,97 @@ function SignedViewedImage(props: {
       alt={props.alt}
       standalone={false}
       tool={props.size}
+      source={{ Resource: props.resource }}
       onSourceError={media.failed}
     />
   );
 }
 
-function ViewerContent(props: {
+function Viewer(props: {
   kind: IMediaKind;
   src: string | null;
   failed: boolean;
   name: string;
+  source: IViewedMedia["Source"];
   onSourceError?: () => void;
+  onClose: () => void;
 }) {
   const [erroredSrc, setErroredSrc] = createSignal<string | null>(null);
   const failed = () => props.failed || (props.src !== null && erroredSrc() === props.src);
   const keep = (event: MouseEvent) => event.stopPropagation();
+  const kind = () => (props.kind === "video" ? "video" : "image");
   return (
-    <Show
-      when={!failed()}
-      fallback={
-        <span
-          role="alert"
-          class="flex max-w-[min(28rem,calc(100vw-32px))] cursor-default flex-col gap-1 rounded-lg bg-popover p-4 text-[13px] text-muted-foreground"
-          onClick={keep}
-        >
-          <ImageUnavailable alt={props.name} kind={props.kind} />
-          The file could not be loaded. It may have been moved or deleted.
-        </span>
+    <MediaDialog
+      onClose={props.onClose}
+      action={
+        <AttachMedia
+          media={{ Kind: kind(), Name: props.name, Source: props.source }}
+          disabled={kind() === "image" && failed()}
+        />
       }
     >
       <Show
-        when={props.src}
-        keyed
-        fallback={<Spinner aria-label="Loading media" class="size-6 text-white/80" />}
-      >
-        {(src) =>
-          props.kind === "video" ? (
-            <video
-              class={`${MEDIA_DIALOG_FIT} cursor-default bg-black`}
-              src={src}
-              aria-label={props.name}
-              controls
-              playsinline
-              preload="metadata"
-              onClick={keep}
-              onLoadedMetadata={(event) => prepareVideoFirstFrame(event.currentTarget)}
-              onError={() => reportError(props.onSourceError, () => setErroredSrc(src))}
-            />
-          ) : (
-            <img
-              class={MEDIA_DIALOG_FIT}
-              src={src}
-              alt={props.name}
-              onError={() => reportError(props.onSourceError, () => setErroredSrc(src))}
-            />
-          )
+        when={!failed()}
+        fallback={
+          <span
+            role="alert"
+            class="flex max-w-[min(28rem,calc(100vw-32px))] cursor-default flex-col gap-1 rounded-lg bg-popover p-4 text-[13px] text-muted-foreground"
+            onClick={keep}
+          >
+            <ImageUnavailable alt={props.name} kind={props.kind} />
+            The file could not be loaded. It may have been moved or deleted.
+          </span>
         }
+      >
+        <Show
+          when={props.src}
+          keyed
+          fallback={<Spinner aria-label="Loading media" class="size-6 text-white/80" />}
+        >
+          {(src) =>
+            props.kind === "video" ? (
+              <video
+                class={`${MEDIA_DIALOG_FIT} cursor-default bg-black`}
+                src={src}
+                aria-label={props.name}
+                controls
+                playsinline
+                preload="metadata"
+                onClick={keep}
+                onLoadedMetadata={(event) => prepareVideoFirstFrame(event.currentTarget)}
+                onError={() => reportError(props.onSourceError, () => setErroredSrc(src))}
+              />
+            ) : (
+              <img
+                class={MEDIA_DIALOG_FIT}
+                src={src}
+                alt={props.name}
+                onError={() => reportError(props.onSourceError, () => setErroredSrc(src))}
+              />
+            )
+          }
+        </Show>
       </Show>
-    </Show>
+    </MediaDialog>
   );
 }
 
-function FileViewerContent(props: { kind: IMediaKind; resource: AssetResource; name: string }) {
+function FileViewer(props: {
+  kind: IMediaKind;
+  resource: AssetResource;
+  name: string;
+  onClose: () => void;
+}) {
   const media = useMediaUrl(untrack(() => props.resource));
   return (
-    <ViewerContent
+    <Viewer
       kind={props.kind}
       src={media.state.Url}
       failed={media.state.Failed}
       name={props.name}
+      source={{ Resource: props.resource }}
       onSourceError={media.failed}
+      onClose={props.onClose}
     />
   );
 }
@@ -1026,22 +1049,25 @@ function FileViewerContent(props: { kind: IMediaKind; resource: AssetResource; n
 // showing a failure in the viewer rather than a toast.
 function MediaViewer(props: { target: IMediaTarget; name: string; onClose: () => void }) {
   return (
-    <MediaDialog onClose={props.onClose}>
+    <>
       {"Direct" in props.target ? (
-        <ViewerContent
+        <Viewer
           kind={props.target.Kind}
           src={props.target.Direct}
           failed={false}
           name={props.name}
+          source={{ Direct: props.target.Direct }}
+          onClose={props.onClose}
         />
       ) : (
-        <FileViewerContent
+        <FileViewer
           kind={props.target.Kind}
           resource={props.target.Resource}
           name={props.name}
+          onClose={props.onClose}
         />
       )}
-    </MediaDialog>
+    </>
   );
 }
 
@@ -1054,6 +1080,7 @@ export function ShownImage(props: {
   standalone: boolean;
   /** A tool's image, at stock's 10rem in a viewed-image strip or 16rem in its expanded row. */
   tool?: IToolImageSize;
+  source: IViewedMedia["Source"];
   onSourceError?: () => void;
 }) {
   const [loaded, setLoaded] = createSignal(false);
@@ -1137,7 +1164,16 @@ export function ShownImage(props: {
             {...events}
           />
           <Presence when={expanded()}>
-            {() => <ImageDialog src={src()} alt={props.alt} onClose={() => setExpanded(false)} />}
+            {() => (
+              <ImageDialog
+                src={src()}
+                alt={props.alt}
+                onClose={() => setExpanded(false)}
+                action={
+                  <AttachMedia media={{ Kind: "image", Name: props.alt, Source: props.source }} />
+                }
+              />
+            )}
           </Presence>
         </>
       )}
@@ -1180,6 +1216,7 @@ function MarkdownImage(props: { token: Tokens.Image; standalone: boolean }) {
             size={null}
             alt={props.token.text}
             standalone={props.standalone}
+            source={{ Direct: held.Direct }}
           />
         )
       }

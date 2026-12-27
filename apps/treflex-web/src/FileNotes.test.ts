@@ -169,4 +169,25 @@ describe("notes on a file's lines", () => {
     );
     expect(at.shown("new\none\nthree\ntwo")).toEqual(["draft review-comment_1 3 3 "]);
   });
+
+  it("keeps the lines the message holds through an edit when the file no longer shows them, or they were cut short", async () => {
+    const at = await mount();
+    const long = "x".repeat(40_000);
+    await at.begin("review-comment_1", 2, 3);
+    await at.finish("Rename");
+    await at.begin("review-comment_2", 5, 5);
+    await at.finish("Split", `one\ntwo\nthree\nfour\n${long}`);
+    const cut = at.records()[1]!.diff;
+    expect(cut.length).toBeLessThan(long.length);
+    const base = `one\nTWO\nTHREE\nfour\n${long}`;
+    const moves = [
+      { Id: "review-comment_1", End: 4 },
+      { Id: "review-comment_2", End: 6 },
+    ];
+    await at.move(moves, `new\none\nTWO\nTHREE\nfour\ny${long}`, base);
+    expect(at.records()).toMatchObject([
+      { diff: "two\nthree", rangeLabel: "L3 to L4" },
+      { diff: cut, rangeLabel: "L6" },
+    ]);
+  });
 });

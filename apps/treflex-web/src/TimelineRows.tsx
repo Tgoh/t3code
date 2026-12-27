@@ -30,6 +30,7 @@ import { Dynamic } from "@solidjs/web";
 import { type Component, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
 
 import { attachmentDetail } from "./attachmentIntake";
+import { AttachMedia } from "./AttachMedia";
 import { CommandOutput, ToolDetailNote, WORK_PRE } from "./CommandOutput";
 import { compactionFailure, compactionLabel, compactionReason } from "./compaction";
 import { CopyButton } from "./CopyButton";
@@ -332,6 +333,7 @@ function LoadedAttachment(props: {
     >
       <AttachmentImage
         file={props.file}
+        resource={resource}
         grouped={props.grouped}
         url={localState().Url}
         failed={localState().Failed}
@@ -422,6 +424,7 @@ function AttachmentFile(props: { file: IWireAttachment; url: string | null }) {
 
 function AttachmentImage(props: {
   file: IWireAttachment;
+  resource: AssetResource;
   grouped: boolean;
   url: string | null;
   failed: boolean;
@@ -451,7 +454,20 @@ function AttachmentImage(props: {
             </button>
             <Presence when={expanded()}>
               {() => (
-                <ImageDialog src={url()} alt={props.file.name} onClose={() => setExpanded(false)} />
+                <ImageDialog
+                  src={url()}
+                  alt={props.file.name}
+                  onClose={() => setExpanded(false)}
+                  action={
+                    <AttachMedia
+                      media={{
+                        Kind: "image",
+                        Name: props.file.name,
+                        Source: { Resource: props.resource },
+                      }}
+                    />
+                  }
+                />
               )}
             </Presence>
           </>
