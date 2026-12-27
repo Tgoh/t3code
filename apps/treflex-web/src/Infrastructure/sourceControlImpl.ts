@@ -1,14 +1,21 @@
-import { request } from "@t3tools/client-runtime/rpc";
+import { getInitialServerConfig, request } from "@t3tools/client-runtime/rpc";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import {
   type EditorId,
   EnvironmentId,
+  GitRefName,
   ProjectId,
+  type ReviewDiffFileInput,
+  type ReviewDiffFileStat,
+  type ReviewDiffPreviewInput,
+  type ReviewDiffPreviewSource,
   SourceControlProviderKind,
   ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
 import { projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
+import * as Effect from "effect/Effect";
+import * as Semaphore from "effect/Semaphore";
 import { implementation } from "treflex";
 
 import { publishProviders } from "../publishProviders";
@@ -31,9 +38,12 @@ import {
   branchChangesEffect,
   branchDiffEffect,
   checkoutPullRequestEffect,
+  filePatchesEffect,
   gitActionEffect,
   holdsBranchEffect,
+  type IDiffFile,
   initGitEffect,
+  type IReadPatch,
   listBranchesEffect,
   openWithEditorEffect,
   publishHostEffect,
@@ -226,6 +236,15 @@ export const pullImpl = implementation(pullEffect, async (input) => {
   };
 });
 
+const diffFile = (file: ReviewDiffFileStat): IDiffFile => ({
+  Path: file.path,
+  PreviousPath: file.previousPath,
+  ChangeType: file.changeType ?? null,
+  Additions: file.additions,
+  Deletions: file.deletions,
+  Fingerprint: file.fingerprint ?? null,
+});
+
 export const branchDiffImpl = implementation(branchDiffEffect, async (input, action) => {
   const preview = await inEnvironment(
     input.EnvironmentId,
@@ -233,16 +252,84 @@ export const branchDiffImpl = implementation(branchDiffEffect, async (input, act
       cwd: input.Cwd,
       sourceKind: input.Source,
       ignoreWhitespace: input.IgnoreWhitespace,
+      metadataOnly: true,
+      includeFileFingerprints: true,
+      ...(input.TrackedOnly ? { trackedOnly: true } : {}),
+      ...(input.CompletionToken === undefined ? {} : { completionToken: input.CompletionToken }),
     }),
     action?.signal,
   );
-  const source = preview.sources.find((held) => held.kind === input.Source) ?? null;
+  const source = preview.sources.find((held) => held.kind === input.Source);
+  const deferred = source?.patchesDeferred === true || source?.truncated === true;
+  const files = deferred ? (source.files ?? []) : [];
   return {
-    Diff: source?.diff ?? "",
+    Diff: files.length > 0 ? "" : (source?.diff ?? ""),
     HeadRef: source?.headRef ?? null,
     BaseRef: source?.baseRef ?? null,
     Truncated: source?.truncated ?? false,
+    ...(files.length > 0 ? { Files: files.map(diffFile) } : {}),
+    ...(source?.mergeBase === undefined ? {} : { MergeBase: source.mergeBase }),
+    ...(preview.incomplete === true ? { Incomplete: true as const } : {}),
+    ...(preview.completionToken === undefined ? {} : { CompletionToken: preview.completionToken }),
   };
+});
+
+// Follows `createReviewEnvironmentAtoms` in packages/client-runtime/src/state/review.ts.
+const patchReads = Semaphore.makeUnsafe(4);
+
+export const filePatchesImpl = implementation(filePatchesEffect, (input, action) => {
+  const read = (files: Pick<ReviewDiffPreviewInput, "file" | "files">) =>
+    request(WS_METHODS.reviewGetDiffPreview, {
+      cwd: input.Cwd,
+      ignoreWhitespace: input.IgnoreWhitespace,
+      includeFileFingerprints: true,
+      ...(input.BaseRef === null ? {} : { baseRef: GitRefName.make(input.BaseRef) }),
+      ...(input.MergeBase === null ? {} : { mergeBase: input.MergeBase }),
+      ...files,
+    }).pipe(
+      patchReads.withPermit,
+      Effect.map((result) => result.sources.filter((source) => source.kind === input.Source)),
+    );
+  const asked = (file: IDiffFile): ReviewDiffFileInput => ({
+    path: file.Path,
+    previousPath: file.PreviousPath,
+    sourceKind: input.Source,
+    ...(file.ChangeType === null ? {} : { changeType: file.ChangeType }),
+  });
+  const patch = (file: IDiffFile, source: ReviewDiffPreviewSource): IReadPatch => ({
+    Path: file.Path,
+    Diff: source.diff,
+    Truncated: source.truncated,
+    Fingerprint: source.files?.find((stat) => stat.path === file.Path)?.fingerprint ?? null,
+  });
+  const readAlone = (file: IDiffFile) =>
+    read({ file: asked(file) }).pipe(
+      Effect.map((sources) => (sources[0] === undefined ? [] : [patch(file, sources[0])])),
+      Effect.orElseSucceed((): IReadPatch[] => []),
+    );
+  const readAll = Effect.gen(function* () {
+    const found: IReadPatch[] = [];
+    let rest = input.Files;
+    const config = rest.length > 1 ? yield* getInitialServerConfig() : null;
+    while (rest.length > 1 && config?.environment.capabilities.reviewFileGroups === true) {
+      const sources = yield* read({ files: rest.map(asked) }).pipe(Effect.orElseSucceed(() => []));
+      const left: IDiffFile[] = [];
+      for (const file of rest) {
+        const source = sources.find((held) =>
+          held.files?.some(
+            (stat) => stat.path === file.Path && stat.previousPath === file.PreviousPath,
+          ),
+        );
+        if (source === undefined) left.push(file);
+        else found.push(patch(file, source));
+      }
+      if (left.length === rest.length) break;
+      rest = left;
+    }
+    const alone = yield* Effect.forEach(rest, readAlone, { concurrency: "unbounded" });
+    return [...found, ...alone.flat()];
+  });
+  return inEnvironment(input.EnvironmentId, readAll, action?.signal);
 });
 
 export const branchChangesImpl = implementation(branchChangesEffect, async (input, action) => {
@@ -371,6 +458,7 @@ export const sourceControlImplementations = [
   gitActionImpl,
   pullImpl,
   branchDiffImpl,
+  filePatchesImpl,
   branchChangesImpl,
   initGitImpl,
   publishProvidersImpl,

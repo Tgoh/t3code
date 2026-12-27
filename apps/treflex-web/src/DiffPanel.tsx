@@ -3,21 +3,34 @@ import {
   repositorySectionForPath,
   turnDiffSections,
 } from "@t3tools/client-runtime/state/thread-repositories";
+import { isTestChangedFile } from "@t3tools/shared/changedFileKind";
 import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
+import { createMemo, createSignal, For, lazy, Loading, Match, Show, Switch } from "solid-js";
 import { useInFlight, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
-import { type IDiffPanel, loadDiff, repositoryFileTarget } from "./Diff";
-import DiffCodeView from "./DiffCodeView";
 import {
+  comparePaths,
+  type IDiffPanel,
+  loadDiff,
+  loadPatches,
+  repositoryFileTarget,
+  retryPatch,
+} from "./Diff";
+import DiffCodeView, { type IShownFile } from "./DiffCodeView";
+import {
+  compactCount,
   diffLineStat,
   fileDiffEntries,
   fileDiffPath,
+  gitPatch,
   type IRenderablePatch,
   renderablePatch,
   renderablePatchSections,
 } from "./diffRendering";
+import { diffTreeFiles } from "./diffTree";
 import Environment from "./Environment";
+import { ExplorerPane } from "./ExplorerPane";
+import type { IJump } from "./fileJump";
 import { diffPathForWorkspace } from "./filePreview";
 import {
   ArrowRight,
@@ -25,14 +38,18 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   Columns2,
+  FlaskConicalOff,
+  FolderTree,
   Pilcrow,
   Rows3,
   TextWrap,
 } from "./icons";
+import { createListedDiffs } from "./listedDiff";
 import OpenThread, { diffTurns } from "./OpenThread";
 import ThreadSession from "./ThreadSession";
 import { shortTimestamp } from "./timestamps";
 import { Button } from "./ui/Button";
+import { cleanupRef } from "./ui/cleanupRef";
 import {
   MenuPopup,
   MenuRadioGroup,
@@ -63,9 +80,11 @@ import {
   setDiffFilesCollapsed,
   toggleDiffWhitespace,
 } from "./ThreadSession";
-import { colorScheme } from "./Preferences";
+import { colorScheme, setPreferences } from "./Preferences";
 import { openInEditor } from "./Environment";
 import { timestampFormat, wordWrap, writeSetting } from "./Settings";
+
+const DiffFileTree = lazy(() => import("./DiffFileTree"));
 
 // Follows apps/web/src/components/DiffPanel.tsx and DiffPanelShell.tsx. ThreadView loads this
 // module with the first diff, so Pierre's parser and viewer stay out of the main bundle.
@@ -78,13 +97,25 @@ const NOTICE =
   "shrink-0 border-b border-border/70 bg-muted/40 px-3 py-1.5 text-[11px] text-muted-foreground";
 const PICKER_CHEVRON = "size-3.5 shrink-0 opacity-70";
 
+const TREE_WIDTH = 256;
+const TREE_SHARE = 0.4;
+
+/** A patch lists its files in Git's byte order, which puts `a10` before `a2`. */
+const inPathOrder = (patch: IRenderablePatch | null): IRenderablePatch | null =>
+  patch?.Kind === "files"
+    ? {
+        ...patch,
+        Files: patch.Files.toSorted((a, b) => comparePaths(fileDiffPath(a), fileDiffPath(b))),
+      }
+    : patch;
+
 const joinPath = (root: string, path: string) => `${root.replace(/[\\/]+$/, "")}/${path}`;
 
 function Counts(props: { additions: number; deletions: number }) {
   return (
     <span class={DIFF_COUNTS}>
-      <span class={ADDED_TEXT}>+{props.additions}</span>{" "}
-      <span class={REMOVED_TEXT}>-{props.deletions}</span>
+      <span class={ADDED_TEXT}>+{compactCount(props.additions)}</span>{" "}
+      <span class={REMOVED_TEXT}>-{compactCount(props.deletions)}</span>
     </span>
   );
 }
@@ -207,6 +238,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
   const thread = useProvider(OpenThread);
   const threadState = useEntity(thread);
   const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
   const environmentWordWrap = useSelect(wordWrap, environment);
   const environmentColorScheme = useSelect(colorScheme, environment);
   const environmentTimestampFormat = useSelect(timestampFormat, environment);
@@ -237,25 +269,39 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
     sections().some((section) => section.repositoryPath !== null) ? sections() : [];
   const selectedSection = () =>
     repositorySections().find((section) => section.key === panel().Repository) ?? null;
+  const gitScope = () => panel().Scope !== "turn";
+  const cacheScope = () => `diff-panel:${environmentColorScheme()}`;
+  const listDiffs = createListedDiffs();
+  const listed = createMemo(() => {
+    const files = panel().Files;
+    return files === undefined ? null : listDiffs(files, panel().Patches, cacheScope());
+  });
   const patch = createMemo((): IRenderablePatch | null => {
-    const cacheScope = `diff-panel:${environmentColorScheme()}`;
+    const held = listed();
+    if (held !== null) return { Kind: "files", Files: held.flatMap((file) => file.Blocks) };
+    if (gitScope()) return inPathOrder(gitPatch(panel().Text, cacheScope()));
     const shown = selectedSection() === null ? repositorySections() : [selectedSection()!];
     if (shown.length > 0) {
-      return renderablePatchSections(
-        shown.map((section) => ({
-          Key: section.key,
-          RelativePath: section.relativePath,
-          Diff: section.diff,
-        })),
-        cacheScope,
+      return inPathOrder(
+        renderablePatchSections(
+          shown.map((section) => ({
+            Key: section.key,
+            RelativePath: section.relativePath,
+            Diff: section.diff,
+          })),
+          cacheScope(),
+        ),
       );
     }
-    return renderablePatch(panel().Text, cacheScope);
+    return inPathOrder(renderablePatch(panel().Text, cacheScope()));
   });
   const entries = createMemo(() => {
     const held = patch();
-    return held?.Kind === "files" ? fileDiffEntries(held.Files) : [];
+    return held?.Kind === "files" ? fileDiffEntries(held.Files, gitScope() ? "git" : "turn") : [];
   });
+  const listedByPath = createMemo(
+    () => new Map(listed()?.map((file) => [file.File.Path, file] as const)),
+  );
   // Follows `revealDiffFile` in stock's DiffPanel.tsx: the file a view opened the diff at shows
   // expanded until it's collapsed by hand.
   const revealed = createMemo(() => {
@@ -265,12 +311,77 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
   });
   const collapsedOf = (key: string) =>
     panel().Collapsed[key] ?? (key === revealed() ? false : settings().FilesCollapsed);
-  const shownFiles = createMemo(() =>
-    entries().map((entry) => ({ Entry: entry, Collapsed: collapsedOf(entry.Key) })),
+  const preferences = () => environmentState().Local.Preferences;
+  const testFiles = createMemo(
+    () => entries().filter((entry) => isTestChangedFile(fileDiffPath(entry.FileDiff))).length,
+  );
+  const shownFiles = createMemo(() => {
+    const hidesTests = preferences().DiffHidesTests;
+    const seen = new Set<string>();
+    return entries().flatMap((entry): IShownFile[] => {
+      const path = fileDiffPath(entry.FileDiff);
+      if (hidesTests && path !== panel().File && isTestChangedFile(path)) return [];
+      const file = listedByPath().get(path);
+      const repeated = seen.has(path) || (file?.Blocks.length ?? 0) > 1;
+      seen.add(path);
+      const collapsed = collapsedOf(entry.Key);
+      const unread = file !== undefined && !file.HasLines;
+      return [
+        {
+          Entry: entry,
+          Collapsed: collapsed || unread,
+          Wanted: unread && !collapsed && panel().Patches[path] === undefined,
+          Stat:
+            file === undefined || repeated
+              ? null
+              : { additions: file.File.Additions, deletions: file.File.Deletions },
+          Problem: file?.Problem ?? null,
+        },
+      ];
+    });
+  });
+  const treeFiles = createMemo(() =>
+    diffTreeFiles(shownFiles().map((file) => file.Entry.FileDiff)),
   );
   const allCollapsed = () =>
-    shownFiles().length > 0 && shownFiles().every((file) => file.Collapsed);
-  const stat = createMemo(() => diffLineStat(entries().map((entry) => entry.FileDiff)));
+    shownFiles().length > 0 && shownFiles().every((file) => collapsedOf(file.Entry.Key));
+  const stat = createMemo(() => {
+    const files = panel().Files;
+    if (files === undefined) return diffLineStat(entries().map((entry) => entry.FileDiff));
+    return {
+      additions: files.reduce((sum, file) => sum + file.Additions, 0),
+      deletions: files.reduce((sum, file) => sum + file.Deletions, 0),
+    };
+  });
+
+  const [treePick, setTreePick] = createSignal<(IJump & { Panel: string }) | null>(null);
+  // A pick's ids start at 1, so it never reads as the file the diff opened at.
+  const jump = createMemo((): IJump | null => {
+    const pick = treePick();
+    if (pick !== null && pick.Panel === panel().$Id) return pick;
+    const key = revealed();
+    return key === null ? null : { Key: key, Id: 0 };
+  });
+  const openedAt = createMemo((): IJump | null => {
+    const file = panel().File;
+    return file === null ? null : { Key: file, Id: 0 };
+  });
+  const pickFile = (path: string) => {
+    const key = shownFiles().find((file) => fileDiffPath(file.Entry.FileDiff) === path)?.Entry.Key;
+    if (key === undefined) return;
+    void dispatch(setDiffFilesCollapsed, session, [key], false);
+    if (panel().Files !== undefined) void dispatch(loadPatches, panel(), [path]);
+    setTreePick((held) => ({ Key: key, Id: (held?.Id ?? 0) + 1, Panel: panel().$Id }));
+  };
+  const [rowWidth, setRowWidth] = createSignal(0);
+  const measure = cleanupRef((row: HTMLDivElement) => {
+    const observer = new ResizeObserver(() => setRowWidth(row.clientWidth));
+    observer.observe(row);
+    return () => observer.disconnect();
+  });
+  const treeWidth = () =>
+    preferences().DiffTreeWidth ?? Math.min(TREE_WIDTH, rowWidth() * TREE_SHARE);
+  const showTests = () => void dispatch(setPreferences, environment, { DiffHidesTests: false });
 
   const scopeLabel = () => {
     const held = panel();
@@ -293,8 +404,14 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
     else if (value.startsWith("turn:"))
       void dispatch(openDiff, session, "turn", Number(value.slice(5)));
   };
-  const toggleFile = (key: string) =>
-    void dispatch(setDiffFilesCollapsed, session, [key], !collapsedOf(key));
+  // A file without lines shows folded whatever was chosen for it, so a click always unfolds it.
+  const toggleFile = (key: string) => {
+    const file = shownFiles().find((held) => held.Entry.Key === key);
+    if (file === undefined) return;
+    void dispatch(setDiffFilesCollapsed, session, [key], !file.Collapsed);
+    if (file.Collapsed && panel().Files !== undefined)
+      void dispatch(loadPatches, panel(), [fileDiffPath(file.Entry.FileDiff)]);
+  };
   // Follows `repositoryFileTarget` and `openDiffFile` in stock's DiffPanel.tsx and
   // openDiffFilePrimaryAction in apps/web/src/diffFileActions.ts: the Files preview reads below the
   // thread's folder, so a repository outside it opens in the editor.
@@ -333,215 +450,203 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
   const headRef = () =>
     panel().HeadRef ?? (gitRepository() === null ? threadState().Thread?.branch : null) ?? "HEAD";
   const baseRef = () => panel().BaseRef ?? "Automatic";
-  const refreshing = useInFlight(loadDiff, () => props.panel);
-  const gitScope = () => panel().Scope !== "turn";
+  const loading = useInFlight(loadDiff, () => props.panel);
+  const refreshing = createMemo(
+    () => loading() || Object.values(panel().Patches).some((held) => held.State === "reading"),
+  );
 
   return (
     <>
       <div
-        class="@container/diff-header flex h-10 min-h-10 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background px-4"
+        class="@container/diff-header flex min-h-10 shrink-0 items-center border-b border-border/60 bg-background"
         data-surface-subheader
       >
-        <div class="@container/diff-refs flex min-w-0 flex-1 items-center gap-3">
-          <Picker
-            label={scopeLabel()}
-            ariaLabel={`Diff scope: ${scopeLabel()}`}
-            variant="secondary"
-            class={repositorySections().length > 0 ? "max-w-full min-w-14 shrink" : "max-w-full"}
-          >
-            {(close) => (
-              <>
-                <MenuRadioGroup
-                  value={scopeValue()}
-                  onValueChange={(value) => {
-                    close();
-                    chooseScope(value);
-                  }}
-                >
-                  <MenuRadioItem value="branch">Changes</MenuRadioItem>
-                  <MenuRadioItem value="unstaged">Uncommitted</MenuRadioItem>
+        <div class="flex w-full min-w-0 items-center justify-between gap-2 px-4 @max-[30rem]/diff-header:flex-wrap @max-[30rem]/diff-header:gap-y-1 @max-[30rem]/diff-header:py-1.5">
+          <div class="@container/diff-refs flex min-w-0 flex-1 items-center gap-3">
+            <Picker
+              label={scopeLabel()}
+              ariaLabel={`Diff scope: ${scopeLabel()}`}
+              variant="secondary"
+              class={repositorySections().length > 0 ? "max-w-full min-w-14 shrink" : "max-w-full"}
+            >
+              {(close) => (
+                <>
+                  <MenuRadioGroup
+                    value={scopeValue()}
+                    onValueChange={(value) => {
+                      close();
+                      chooseScope(value);
+                    }}
+                  >
+                    <MenuRadioItem value="branch">Changes</MenuRadioItem>
+                    <MenuRadioItem value="unstaged">Uncommitted</MenuRadioItem>
+                    <Show when={turns().length > 0}>
+                      <MenuRadioItem value="latest">Latest turn</MenuRadioItem>
+                    </Show>
+                  </MenuRadioGroup>
                   <Show when={turns().length > 0}>
-                    <MenuRadioItem value="latest">Latest turn</MenuRadioItem>
-                  </Show>
-                </MenuRadioGroup>
-                <Show when={turns().length > 0}>
-                  <MenuSub>
-                    <MenuSubTrigger>Turn</MenuSubTrigger>
-                    <MenuSubPopup>
-                      <MenuRadioGroup
-                        value={
-                          panel().Scope === "turn" && !ofSide() ? `turn:${panel().TurnCount}` : ""
-                        }
-                        onValueChange={(value) => {
-                          close();
-                          chooseScope(value);
-                        }}
-                      >
-                        <For each={turns()}>
-                          {(turn) => (
-                            <MenuRadioItem value={`turn:${turn.TurnCount}`}>
-                              <span class="flex items-center gap-2">
-                                <span>Turn {turn.TurnCount}</span>
-                                <span class="ml-auto text-xs text-muted-foreground tabular-nums">
-                                  {shortTimestamp(turn.CompletedAt, environmentTimestampFormat())}
+                    <MenuSub>
+                      <MenuSubTrigger>Turn</MenuSubTrigger>
+                      <MenuSubPopup>
+                        <MenuRadioGroup
+                          value={
+                            panel().Scope === "turn" && !ofSide() ? `turn:${panel().TurnCount}` : ""
+                          }
+                          onValueChange={(value) => {
+                            close();
+                            chooseScope(value);
+                          }}
+                        >
+                          <For each={turns()}>
+                            {(turn) => (
+                              <MenuRadioItem value={`turn:${turn.TurnCount}`}>
+                                <span class="flex items-center gap-2">
+                                  <span>Turn {turn.TurnCount}</span>
+                                  <span class="ml-auto text-xs text-muted-foreground tabular-nums">
+                                    {shortTimestamp(turn.CompletedAt, environmentTimestampFormat())}
+                                  </span>
                                 </span>
-                              </span>
-                            </MenuRadioItem>
-                          )}
-                        </For>
-                      </MenuRadioGroup>
-                    </MenuSubPopup>
-                  </MenuSub>
-                </Show>
-              </>
-            )}
-          </Picker>
-          <Show when={gitScope() && gitRepositories().Repositories.length > 0}>
-            <Picker
-              label={gitRepository()?.Name ?? folderName()}
-              ariaLabel={`Repository: ${gitRepository()?.Name ?? folderName()}`}
-              variant="ghost-muted"
-              class="max-w-48 min-w-14 shrink"
-              menuClass="max-h-80 max-w-72"
-            >
-              {(close) => (
-                <MenuRadioGroup
-                  value={gitRepository()?.RepositoryPath ?? THREAD_FOLDER}
-                  onValueChange={(value) => {
-                    close();
-                    void dispatch(
-                      selectDiffGitRepository,
-                      session,
-                      value === THREAD_FOLDER ? null : value,
-                    );
-                  }}
-                >
-                  <Show when={gitRepositories().FolderIsRepository}>
-                    <MenuRadioItem value={THREAD_FOLDER}>
-                      <span class="min-w-0 truncate">{folderName()}</span>
-                    </MenuRadioItem>
+                              </MenuRadioItem>
+                            )}
+                          </For>
+                        </MenuRadioGroup>
+                      </MenuSubPopup>
+                    </MenuSub>
                   </Show>
-                  <For each={gitRepositories().Repositories}>
-                    {(repository) => (
-                      <MenuRadioItem value={repository.RepositoryPath}>
-                        <span class="min-w-0 truncate">{repository.Name}</span>
-                      </MenuRadioItem>
-                    )}
-                  </For>
-                </MenuRadioGroup>
+                </>
               )}
             </Picker>
-          </Show>
-          <Show when={repositorySections().length > 0}>
-            <Picker
-              label={selectedSection()?.name ?? "All repositories"}
-              ariaLabel={`Repository: ${selectedSection()?.name ?? "All repositories"}`}
-              variant="ghost-muted"
-              class="max-w-48 min-w-14 shrink"
-              menuClass="max-h-80 max-w-72"
-            >
-              {(close) => (
-                <MenuRadioGroup
-                  value={selectedSection()?.key ?? ALL_REPOSITORIES}
-                  onValueChange={(value) => {
-                    close();
-                    void dispatch(
-                      selectDiffRepository,
-                      session,
-                      value === ALL_REPOSITORIES ? null : value,
-                    );
-                  }}
-                >
-                  <MenuRadioItem value={ALL_REPOSITORIES}>All repositories</MenuRadioItem>
-                  <For each={repositorySections()}>
-                    {(section) => (
-                      <MenuRadioItem value={section.key}>
-                        <span class="flex min-w-0 items-center gap-3">
-                          <span class="min-w-0 truncate">{section.name}</span>
-                          <Show
-                            when={
-                              section.relativePath !== "" && section.relativePath !== section.name
-                            }
-                          >
-                            <span class="ml-auto min-w-0 truncate text-xs text-muted-foreground">
-                              {section.relativePath}
-                            </span>
-                          </Show>
-                        </span>
+            <Show when={gitScope() && gitRepositories().Repositories.length > 0}>
+              <Picker
+                label={gitRepository()?.Name ?? folderName()}
+                ariaLabel={`Repository: ${gitRepository()?.Name ?? folderName()}`}
+                variant="ghost-muted"
+                class="max-w-48 min-w-14 shrink"
+                menuClass="max-h-80 max-w-72"
+              >
+                {(close) => (
+                  <MenuRadioGroup
+                    value={gitRepository()?.RepositoryPath ?? THREAD_FOLDER}
+                    onValueChange={(value) => {
+                      close();
+                      void dispatch(
+                        selectDiffGitRepository,
+                        session,
+                        value === THREAD_FOLDER ? null : value,
+                      );
+                    }}
+                  >
+                    <Show when={gitRepositories().FolderIsRepository}>
+                      <MenuRadioItem value={THREAD_FOLDER}>
+                        <span class="min-w-0 truncate">{folderName()}</span>
                       </MenuRadioItem>
-                    )}
-                  </For>
-                </MenuRadioGroup>
-              )}
-            </Picker>
-          </Show>
-          <Show when={panel().Scope === "branch"}>
-            <span
-              class="flex max-w-full min-w-0 items-center gap-2 overflow-hidden text-xs text-muted-foreground"
-              aria-label={`Comparing ${headRef()} against ${baseRef()}`}
-              data-tip={`${headRef()} → ${baseRef()}`}
-            >
-              <span class="max-w-48 min-w-0 truncate @max-[20rem]/diff-refs:hidden">
-                {headRef()}
+                    </Show>
+                    <For each={gitRepositories().Repositories}>
+                      {(repository) => (
+                        <MenuRadioItem value={repository.RepositoryPath}>
+                          <span class="min-w-0 truncate">{repository.Name}</span>
+                        </MenuRadioItem>
+                      )}
+                    </For>
+                  </MenuRadioGroup>
+                )}
+              </Picker>
+            </Show>
+            <Show when={repositorySections().length > 0}>
+              <Picker
+                label={selectedSection()?.name ?? "All repositories"}
+                ariaLabel={`Repository: ${selectedSection()?.name ?? "All repositories"}`}
+                variant="ghost-muted"
+                class="max-w-48 min-w-14 shrink"
+                menuClass="max-h-80 max-w-72"
+              >
+                {(close) => (
+                  <MenuRadioGroup
+                    value={selectedSection()?.key ?? ALL_REPOSITORIES}
+                    onValueChange={(value) => {
+                      close();
+                      void dispatch(
+                        selectDiffRepository,
+                        session,
+                        value === ALL_REPOSITORIES ? null : value,
+                      );
+                    }}
+                  >
+                    <MenuRadioItem value={ALL_REPOSITORIES}>All repositories</MenuRadioItem>
+                    <For each={repositorySections()}>
+                      {(section) => (
+                        <MenuRadioItem value={section.key}>
+                          <span class="flex min-w-0 items-center gap-3">
+                            <span class="min-w-0 truncate">{section.name}</span>
+                            <Show
+                              when={
+                                section.relativePath !== "" && section.relativePath !== section.name
+                              }
+                            >
+                              <span class="ml-auto min-w-0 truncate text-xs text-muted-foreground">
+                                {section.relativePath}
+                              </span>
+                            </Show>
+                          </span>
+                        </MenuRadioItem>
+                      )}
+                    </For>
+                  </MenuRadioGroup>
+                )}
+              </Picker>
+            </Show>
+            <Show when={panel().Scope === "branch"}>
+              <span
+                class="flex max-w-full min-w-0 items-center gap-2 overflow-hidden text-xs text-muted-foreground"
+                aria-label={`Comparing ${headRef()} against ${baseRef()}`}
+                data-tip={`${headRef()} → ${baseRef()}`}
+              >
+                <span class="max-w-48 min-w-0 truncate @max-[20rem]/diff-refs:hidden">
+                  {headRef()}
+                </span>
+                <ArrowRight class="size-3.5 shrink-0 opacity-70 @max-[20rem]/diff-refs:hidden" />
+                <span class="hidden @max-[20rem]/diff-refs:inline">vs</span>
+                <span class="max-w-48 min-w-0 truncate">{baseRef()}</span>
               </span>
-              <ArrowRight class="size-3.5 shrink-0 opacity-70 @max-[20rem]/diff-refs:hidden" />
-              <span class="hidden @max-[20rem]/diff-refs:inline">vs</span>
-              <span class="max-w-48 min-w-0 truncate">{baseRef()}</span>
+            </Show>
+          </div>
+          <Show when={entries().length > 0}>
+            <span class="shrink-0 text-[10px]">
+              <Counts additions={stat().additions} deletions={stat().deletions} />
             </span>
           </Show>
-        </div>
-        <div class="flex shrink-0 items-center gap-1">
-          <Show when={shownFiles().length > 0}>
-            <span
-              class={
-                repositorySections().length > 0
-                  ? "contents @max-[30rem]/diff-header:hidden"
-                  : "contents"
-              }
-            >
-              <span class="mr-1 text-[10px]">
-                <Counts additions={stat().additions} deletions={stat().deletions} />
-              </span>
-            </span>
-          </Show>
-          <Show when={gitScope()}>
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label={refreshing() ? "Refreshing diff" : "Refresh diff"}
-              data-tip={refreshing() ? "Refreshing diff…" : "Refresh diff"}
-              onClick={() => dispatch(refreshDiff, session)}
-            >
-              <RefreshIcon size="sm" refreshing={refreshing()} />
-            </Button>
-          </Show>
-          <Show when={shownFiles().length > 0}>
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label={allCollapsed() ? "Expand all files" : "Collapse all files"}
-              data-tip={allCollapsed() ? "Expand all files" : "Collapse all files"}
-              onClick={() =>
-                void dispatch(
-                  setDiffFilesCollapsed,
-                  session,
-                  shownFiles().map((file) => file.Entry.Key),
-                  !allCollapsed(),
-                )
-              }
-            >
-              <Show when={allCollapsed()} fallback={<ChevronsDownUp class="size-3.5" />}>
-                <ChevronsUpDown class="size-3.5" />
-              </Show>
-            </Button>
-          </Show>
-          <span
-            class={
-              repositorySections().length > 0
-                ? "contents @max-[30rem]/diff-header:hidden"
-                : "contents"
-            }
-          >
+          <div class="flex shrink-0 items-center gap-1 @max-[30rem]/diff-header:basis-full @max-[30rem]/diff-header:justify-end">
+            <Show when={gitScope()}>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={refreshing() ? "Refreshing diff" : "Refresh diff"}
+                data-tip={refreshing() ? "Refreshing diff…" : "Refresh diff"}
+                onClick={() => dispatch(refreshDiff, session)}
+              >
+                <RefreshIcon size="sm" refreshing={refreshing()} />
+              </Button>
+            </Show>
+            <Show when={shownFiles().length > 0}>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={allCollapsed() ? "Expand all files" : "Collapse all files"}
+                data-tip={allCollapsed() ? "Expand all files" : "Collapse all files"}
+                onClick={() =>
+                  void dispatch(
+                    setDiffFilesCollapsed,
+                    session,
+                    shownFiles().map((file) => file.Entry.Key),
+                    !allCollapsed(),
+                  )
+                }
+              >
+                <Show when={allCollapsed()} fallback={<ChevronsDownUp class="size-3.5" />}>
+                  <ChevronsUpDown class="size-3.5" />
+                </Show>
+              </Button>
+            </Show>
             <ToggleGroup
               aria-label="Diff layout"
               class="shrink-0"
@@ -564,35 +669,78 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
                 <Columns2 class="size-3.5" />
               </GroupToggle>
             </ToggleGroup>
-          </span>
-          <Toggle
-            variant="ghost"
-            size="sm"
-            pressed={wrap()}
-            aria-label={wrap() ? "Disable diff line wrapping" : "Enable diff line wrapping"}
-            data-tip={wrap() ? "Disable line wrapping" : "Enable line wrapping"}
-            onClick={() => setWrapOverride(!wrap())}
-          >
-            <TextWrap class="size-3.5" />
-          </Toggle>
-          <Toggle
-            variant="ghost"
-            size="sm"
-            pressed={panel().IgnoreWhitespace}
-            aria-label={
-              panel().IgnoreWhitespace ? "Show whitespace changes" : "Hide whitespace changes"
-            }
-            data-tip={
-              panel().IgnoreWhitespace ? "Show whitespace changes" : "Hide whitespace changes"
-            }
-            onClick={() => dispatch(toggleDiffWhitespace, session)}
-          >
-            <Pilcrow class="size-3.5" />
-          </Toggle>
+            <Toggle
+              variant="ghost"
+              size="sm"
+              pressed={wrap()}
+              aria-label={wrap() ? "Disable diff line wrapping" : "Enable diff line wrapping"}
+              data-tip={wrap() ? "Disable line wrapping" : "Enable line wrapping"}
+              onClick={() => setWrapOverride(!wrap())}
+            >
+              <TextWrap class="size-3.5" />
+            </Toggle>
+            <Toggle
+              variant="ghost"
+              size="sm"
+              pressed={panel().IgnoreWhitespace}
+              aria-label={
+                panel().IgnoreWhitespace ? "Show whitespace changes" : "Hide whitespace changes"
+              }
+              data-tip={
+                panel().IgnoreWhitespace ? "Show whitespace changes" : "Hide whitespace changes"
+              }
+              onClick={() => dispatch(toggleDiffWhitespace, session)}
+            >
+              <Pilcrow class="size-3.5" />
+            </Toggle>
+            <Show when={testFiles() > 0}>
+              <Toggle
+                variant="ghost"
+                size="sm"
+                pressed={preferences().DiffHidesTests}
+                aria-label="Hide test files"
+                data-tip={
+                  preferences().DiffHidesTests
+                    ? `Show ${testFiles()} hidden test ${testFiles() === 1 ? "file" : "files"}`
+                    : "Hide test files"
+                }
+                onClick={() =>
+                  void dispatch(setPreferences, environment, {
+                    DiffHidesTests: !preferences().DiffHidesTests,
+                  })
+                }
+              >
+                <FlaskConicalOff class="size-3.5" />
+              </Toggle>
+            </Show>
+            <Show when={shownFiles().length > 0}>
+              <Toggle
+                variant="ghost"
+                size="sm"
+                pressed={preferences().DiffTreeOpen}
+                aria-label={preferences().DiffTreeOpen ? "Hide file tree" : "Show file tree"}
+                data-tip={preferences().DiffTreeOpen ? "Hide file tree" : "Show file tree"}
+                onClick={() =>
+                  void dispatch(setPreferences, environment, {
+                    DiffTreeOpen: !preferences().DiffTreeOpen,
+                  })
+                }
+              >
+                <FolderTree class="size-3.5" />
+              </Toggle>
+            </Show>
+          </div>
         </div>
       </div>
       <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
-        <Show when={panel().Truncated === true}>
+        <Show when={panel().Incomplete && (entries().length > 0 || panel().Error !== undefined)}>
+          <p class={NOTICE}>
+            {panel().Error === undefined
+              ? "Showing tracked changes. Checking untracked files..."
+              : "Showing tracked changes. Untracked changes could not be loaded. Refresh to retry."}
+          </p>
+        </Show>
+        <Show when={panel().Truncated === true && panel().Files === undefined}>
           <p class={NOTICE}>This preview exceeds the size limit. Changes shown are incomplete.</p>
         </Show>
         <Show when={panel().Error}>
@@ -608,17 +756,53 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
           >
             <div class={EMPTY_STATE}>No completed turns yet.</div>
           </Match>
+          <Match when={testFiles() > 0 && shownFiles().length === 0}>
+            <div class={`${EMPTY_STATE} flex-wrap gap-2`}>
+              <p>
+                {testFiles()} test {testFiles() === 1 ? "file" : "files"} hidden
+              </p>
+              <Button size="xs" variant="link" onClick={showTests}>
+                Show test files
+              </Button>
+            </div>
+          </Match>
           <Match when={patch()?.Kind === "files"}>
-            <div class="min-h-0 min-w-0 flex-1">
-              <DiffCodeView
-                files={shownFiles()}
-                split={settings().Split}
-                wrap={wrap()}
-                scheme={environmentColorScheme()}
-                reveal={revealed()}
-                onToggle={toggleFile}
-                onOpen={openFile}
-              />
+            <div ref={measure} class="flex min-h-0 flex-1 overflow-hidden">
+              <div class="min-h-0 min-w-0 flex-1">
+                <DiffCodeView
+                  files={shownFiles()}
+                  split={settings().Split}
+                  wrap={wrap()}
+                  scheme={environmentColorScheme()}
+                  listed={listed() !== null}
+                  reveal={jump()}
+                  onToggle={toggleFile}
+                  onOpen={openFile}
+                  onWanted={(paths) => void dispatch(loadPatches, panel(), paths)}
+                  onRetry={(path) => void dispatch(retryPatch, panel(), path)}
+                />
+              </div>
+              <Show when={preferences().DiffTreeOpen}>
+                <ExplorerPane
+                  beside={true}
+                  resizeLabel="Resize Changes files"
+                  rowWidth={rowWidth()}
+                  width={treeWidth()}
+                  onWidth={(width) =>
+                    dispatch(setPreferences, environment, { DiffTreeWidth: width })
+                  }
+                >
+                  <Loading>
+                    <DiffFileTree
+                      label={`${scopeLabel()} files`}
+                      files={treeFiles()}
+                      scheme={environmentColorScheme()}
+                      selected={openedAt()}
+                      onSelect={pickFile}
+                    />
+                  </Loading>
+                </ExplorerPane>
+              </Show>
             </div>
           </Match>
           <Match when={patch()} keyed>
@@ -638,7 +822,9 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
               ) : null
             }
           </Match>
-          <Match when={panel().Text === null && panel().Error === undefined}>
+          <Match
+            when={(panel().Text === null || panel().Incomplete) && panel().Error === undefined}
+          >
             <DiffLoadingState
               label={
                 panel().Scope === "turn"
@@ -649,7 +835,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
               }
             />
           </Match>
-          <Match when={panel().Text !== null}>
+          <Match when={panel().Text !== null && !panel().Incomplete}>
             <div class={EMPTY_STATE}>
               <p>No net changes in this selection.</p>
             </div>

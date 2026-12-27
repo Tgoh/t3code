@@ -93,6 +93,7 @@ import {
   type IDiffPanel,
   type IDiffScope,
   loadDiff,
+  unfollowDiff,
 } from "./Diff";
 import {
   getDefaultDraftWorkspace,
@@ -3044,6 +3045,8 @@ function* newDiff(
     Collapsed: {},
     Text: chosen === "turn" && toTurnCount === null ? "" : null,
     Repositories: [],
+    Patches: {},
+    ReadAt: 0,
     Stale: true,
   });
 }
@@ -3061,11 +3064,7 @@ function* readShown(draft: IThreadSession): ActionGenerator {
   const selection = yield* getData(draft, "Selection");
   const shown = selection?.SelectedThreadId === draft.ThreadId ? shownSurface(Right) : null;
   const diff = diffOf(Right);
-  if (diff?.Status !== undefined && shown?.Kind !== "diff") {
-    yield* closeResource(diff, "Diff/Status");
-    delete diff.Status;
-    diff.Stale = true;
-  }
+  if (diff !== null && shown?.Kind !== "diff") yield* unfollowDiff(diff);
   if (shown === null || shown.Kind === "thread") return;
   if (shown.Kind === "diff") {
     if (shown.Panel.Stale) yield* readDiff(draft, shown.Panel);
@@ -3146,8 +3145,12 @@ export const selectDiffGitRepository = action(function* selectDiffGitRepository(
 function clearDiff(panel: IDiffPanel): void {
   panel.Text = null;
   panel.Repositories = [];
+  panel.Patches = {};
+  delete panel.Files;
+  delete panel.Incomplete;
   delete panel.HeadRef;
   delete panel.BaseRef;
+  delete panel.MergeBase;
   delete panel.Truncated;
   delete panel.Error;
 }
@@ -3211,7 +3214,10 @@ function* reconcileTurn(draft: IThreadSession, panel: IDiffPanel): ActionGenerat
   yield* reloadDiff(draft);
 }
 
+/** The Refresh button, which reads every loaded patch again whether its file changed or not. */
 export const refreshDiff = action(function* refreshDiff(draft: IThreadSession): ActionGenerator {
+  for (const patch of Object.values(diffOf(draft.Panels.Right)?.Patches ?? {}))
+    patch.Fingerprint = null;
   yield* reloadDiff(draft);
 });
 
@@ -3520,6 +3526,8 @@ function* restoredSurface(
     Collapsed: {},
     Text: null,
     Repositories: [],
+    Patches: {},
+    ReadAt: 0,
     Stale: true,
   });
   return { Kind: "diff", Panel: panel };
