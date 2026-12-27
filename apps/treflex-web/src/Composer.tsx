@@ -700,6 +700,10 @@ export function Composer(props: {
     else dispatch(sendAction, session, mode);
     if (phone()) textarea.blur();
   };
+  const stop = () => {
+    stopGuard.stopClicked();
+    dispatch(stopRun, session);
+  };
   const startDictation = () => {
     const atCaret = document.activeElement === textarea;
     const text = held().Draft;
@@ -962,7 +966,7 @@ export function Composer(props: {
         onFocusOut={() => collapseFrame(collapseIfLeft)}
       >
         <Show when={collapsed()}>
-          <div class="flex items-center gap-2 pt-2 pr-2 pl-3">
+          <div class="flex items-center gap-2 pt-2 pr-2 pl-3" ref={guardStopLanding}>
             <button
               type="button"
               class="min-w-0 flex-1 truncate border-0 bg-transparent p-0 text-left text-[14px] data-placeholder:text-muted-foreground"
@@ -995,11 +999,7 @@ export function Composer(props: {
                 />
               }
             >
-              <StopButton
-                stopping={stopping()}
-                class="ml-0"
-                onStop={() => dispatch(stopRun, session)}
-              />
+              <StopButton stopping={stopping()} class="ml-0" onStop={stop} />
             </Show>
           </div>
         </Show>
@@ -1246,14 +1246,7 @@ export function Composer(props: {
           </Show>
           <Show when={answering()}>{(question) => <AnswerActions question={question()} />}</Show>
           <Show when={props.active}>
-            <StopButton
-              stopping={stopping()}
-              class="ml-[5px]"
-              onStop={() => {
-                stopGuard.stopClicked();
-                dispatch(stopRun, session);
-              }}
-            />
+            <StopButton stopping={stopping()} class="ml-[5px]" onStop={stop} />
           </Show>
           <Show when={!answering() && (!props.active || canSend() || dictating() || sendHeld())}>
             <SendButton
