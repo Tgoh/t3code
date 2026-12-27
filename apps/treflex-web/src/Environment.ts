@@ -90,6 +90,7 @@ import { SETTLED_PAGE } from "./olderSettled";
 import { fillSettled, followDevice, setPreferences, sidebarStops } from "./Preferences";
 import type { IShelves } from "./sidebarLayout";
 import { type IArchivePage, loadArchived } from "./ArchivePage";
+import type { IDiagnosticsPage } from "./DiagnosticsPage";
 import type { ILicensesPage } from "./LicensesPage";
 import type { IMaintenancePage } from "./MaintenancePage";
 import type { ISourceControlPage } from "./SourceControlPage";
@@ -132,6 +133,7 @@ import {
   addressOf,
   applyConfigEvent,
   applyNotificationMode,
+  followDiagnostics,
   followMaintenance,
   followUsageScan,
   openView,
@@ -250,6 +252,7 @@ export interface IEnvironment extends Entity<IEnvironment> {
     SourceControlPage: ISourceControlPage | null;
     LicensesPage: ILicensesPage | null;
     MaintenancePage: IMaintenancePage | null;
+    DiagnosticsPage: IDiagnosticsPage | null;
     Drafts: IDrafts;
     /** Messages set aside on this device, newest first. */
     Stash: IStashEntry[];
@@ -301,6 +304,7 @@ export function* newEnvironment(
     SourceControlPage: null,
     LicensesPage: null,
     MaintenancePage: null,
+    DiagnosticsPage: null,
     Drafts: getDefaultDrafts(),
     Stash: [],
     ThreadUndo: getDefaultThreadUndo(),
@@ -1700,7 +1704,10 @@ export const Config = action(function* Config(
     applyConfigEvent(draft, message.Item);
     yield* followUsageScan(draft);
     const item = message.Item;
-    if (item.type === "snapshot") yield* followMaintenance(draft);
+    if (item.type === "snapshot") {
+      yield* followMaintenance(draft);
+      yield* followDiagnostics(draft);
+    }
     // A file already invalid when the app connects arrives in the snapshot, not as a reload.
     const issues =
       item.type === "keybindingsUpdated"
