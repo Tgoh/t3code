@@ -1,9 +1,10 @@
 import { render } from "@solidjs/web";
 import { flush } from "solid-js";
-import { held, settled } from "treflex";
+import { held, implementation, settled } from "treflex";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { delayEffect } from "./Infrastructure/delay";
+import { storeDraftEffect } from "./Infrastructure/draftMemory";
 import { PendingApproval, PendingQuestion } from "./RequestViews";
 import { featureTree } from "./testing/featureTree";
 import { setQuestionIndex } from "./ThreadSession";
@@ -31,7 +32,7 @@ const pendingRequest = (kind: string, item: Record<string, unknown>) =>
         Timeline: ["item-1"],
       },
     },
-    { implementations: [held(delayEffect)] },
+    { implementations: [held(delayEffect), implementation(storeDraftEffect, () => undefined)] },
   );
 
 vi.stubGlobal(

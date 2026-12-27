@@ -6,7 +6,14 @@ import {
   pushHooksApprovalRows,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { mSource } from "gt-i18n";
-import { useInFlight, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
+import {
+  useInFlight,
+  useDispatch,
+  useEntity,
+  useProvider,
+  useResource,
+  useSelect,
+} from "treflex-solid";
 import type { JSX } from "@solidjs/web";
 import { AuthSettingsWriteScope, sessionGrantsScope } from "@t3tools/contracts";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
@@ -17,9 +24,10 @@ import Environment from "./Environment";
 
 import { ChevronDown, ShieldQuestion, X } from "./icons";
 import type { IApprovalDecision } from "./Infrastructure/commandEffects";
+import { keysOwner, pendingKeys } from "./Infrastructure/pendingKeys";
 import { Markdown } from "./Markdown";
 import OpenThread from "./OpenThread";
-import { type IAnswering, type IQuestion, questionProgress } from "./questions";
+import { type IAnswering, type IQuestion, questionProgress, samePlace } from "./questions";
 import RuntimeRequest, {
   canAnswer,
   Responding,
@@ -39,6 +47,7 @@ import { cleanupRef } from "./ui/cleanupRef";
 import { BANNER, BANNER_BODY, BANNER_FRAME, BANNER_TITLE, ERROR_TEXT } from "./ui/notice";
 import {
   advanceQuestion,
+  answerWithFiles,
   chooseQuestionOption,
   setQuestionCustomAnswer,
   setQuestionIndex,
@@ -323,8 +332,25 @@ const PendingQuestionBody = (
   const request = useProvider(RuntimeRequest);
   const requestState = useEntity(request);
   const requestAnswerError = useSelect(answerError, request);
-  const responding = useInFlight(Responding, () => requestState());
+  const sendingAnswer = useInFlight(Responding, () => requestState());
+  const uploadingAnswer = useInFlight(answerWithFiles, () => sessionState());
+  const responding = () => sendingAnswer() || uploadingAnswer();
+  const files = useResource(() => sessionState(), "Composer/Files");
+  const preparing = () => files.value()?.Preparing ?? [];
   const requestId = untrack(() => requestState().id);
+  const attached = (questionId: string) => {
+    const place = { RequestId: requestId, QuestionId: questionId };
+    return sessionState().QuestionFiles.filter((file) => samePlace(file.Question, place));
+  };
+  const filesBlocked = (questionId: string) =>
+    attached(questionId).some((file) => files.value()?.Status[file.Id] !== undefined) ||
+    preparing().some((image) =>
+      samePlace(image.Question, { RequestId: requestId, QuestionId: questionId }),
+    );
+  const keysBlocked = (questionId: string) => {
+    const place = { RequestId: requestId, QuestionId: questionId };
+    return pendingKeys(keysOwner(sessionState().ThreadId, place)).length > 0;
+  };
   const item = createMemo(() => {
     const held = threadRequestItems()[requestId];
     return held?.type === "user_input_request" ? held : null;
@@ -335,8 +361,17 @@ const PendingQuestionBody = (
       questions(),
       sessionState().QuestionAnswers[requestId],
       sessionState().QuestionIndex[requestId] ?? 0,
+      (questionId) => ({
+        Count: attached(questionId).length,
+        Busy: filesBlocked(questionId) || keysBlocked(questionId),
+      }),
     ),
   );
+  /** The questions that can't be answered yet, given that `optionId`'s files leave with its pick. */
+  const blockedIds = (optionId?: string) =>
+    questions()
+      .map(({ id }) => id)
+      .filter((id) => keysBlocked(id) || (id !== optionId && filesBlocked(id)));
   const canRespond = () => canAnswer(requestState());
   const locked = () => !canRespond() || responding();
   const dismissible = () =>
@@ -348,9 +383,11 @@ const PendingQuestionBody = (
   };
 
   const advance = () => {
-    if (!responding()) void dispatch(advanceQuestion, session, requestId, questions());
+    if (!responding())
+      void dispatch(advanceQuestion, session, requestId, questions(), blockedIds());
   };
   const answering: IAnswering = {
+    requestId,
     progress,
     responding,
     canRespond,
@@ -372,6 +409,8 @@ const PendingQuestionBody = (
         questions(),
         question.id,
         optionValue,
+        preparing(),
+        blockedIds(question.id),
       );
   };
   const selected = (optionValue: string) =>
@@ -380,7 +419,8 @@ const PendingQuestionBody = (
   let options: HTMLDivElement | undefined;
   let scroller: HTMLDivElement | undefined;
 
-  const [answerBoxFocused, setAnswerBoxFocused] = createSignal(false);
+  // Closing the question removes its focused box, whose `focusout` then fires inside the disposal.
+  const [answerBoxFocused, setAnswerBoxFocused] = createSignal(false, { ownedWrite: true });
   const badgePrefix = () =>
     answerBoxFocused() && !locked() && !collapsed()
       ? isMacPlatform(navigator.platform)

@@ -90,7 +90,6 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
   - With Pull request, add the Diffs & pull requests page's Pull requests section and its two switches, "Open subagents, pull requests, and changes panels proactively" and "Open pull requests in T3 Code".
   - With Browser, add the Browser settings page's Search engine and Custom search URL rows, which stock's web client uses in its address bar. The page's other rows work only in the desktop app: profiles, "Open links in", "Auto-show floating preview", default viewport, zoom and appearance, and the recording settings.
   - With a Device panel, take "which this client doesn't have" out of the Devices settings page's "Use devices" text.
-- **Offer to save a key pasted into a question's answer** (small; `offerToStorePastedSecret` in `apps/web/src/components/chat/ChatComposer.tsx`). The message box already offers it. Build it with the question answers' drafts and attachments.
 - **Settings pages.** Two are still greyed out in the nav.
   - Environments: build with the multi-machine work.
   - SnapShots: desktop only, so build it if this client ever runs in the desktop app.

@@ -104,6 +104,7 @@ import {
   addPendingKeys,
   changePendingKeys,
   fillSecretCard,
+  keysOwner,
   pendingKeys,
 } from "./Infrastructure/pendingKeys";
 import { arrowStep } from "./listNavigation";
@@ -114,7 +115,7 @@ import { useOverlays } from "./overlays";
 import { duplicateKeys, PastedKeyChips } from "./PastedKeys";
 import { cloneSendBlock, ProjectCloneBanner, useProjectClone } from "./ProjectClone";
 import { type IPromptHistoryPosition, stepPromptHistory } from "./promptHistory";
-import { advanceLabel, answerPlaceholder, type IAnswering } from "./questions";
+import { advanceLabel, answerPlaceholder, type IAnswering, samePlace } from "./questions";
 import { trace } from "./scrollTrace";
 import { StageArt } from "./StageArt";
 import { slashOffers } from "./slashCommands";
@@ -142,6 +143,7 @@ import ThreadSession, {
   projectId,
   promptHistory,
   providerSendBlock,
+  questionTarget,
   queueAction,
   queueShortcuts,
   removeAttachment,
@@ -411,21 +413,38 @@ function useAttachmentIntake() {
   const session = useProvider(ThreadSession);
   const dispatch = useDispatch();
   const sessionState = useEntity(session);
+  const sessionQuestionTarget = useSelect(questionTarget, session);
   const files = useResource(() => sessionState(), "Composer/Files");
+  /** What counts against the limit where files go now: the message's, or its whole request's. */
+  const attached = () => {
+    const requestId = sessionQuestionTarget()?.Place?.RequestId;
+    const { Attachments, QuestionFiles } = sessionState();
+    return [
+      ...(requestId === undefined ? Attachments : QuestionFiles),
+      ...(files.value()?.Preparing ?? []),
+    ].filter((file) => file.Question?.RequestId === requestId);
+  };
   const addFiles = async (picked: File[], pastedText = false) => {
     if (picked.length === 0) return;
+    const target = sessionQuestionTarget();
+    if (target?.Place === null) {
+      toastManager.add({ type: "error", title: "This question cannot accept attachments." });
+      return;
+    }
+    const place = target === null ? {} : { Question: { ...target.Place } };
     const admitted = admitFiles(picked, {
-      Reserved: sessionState().Attachments.length + (files.value()?.Preparing.length ?? 0),
+      Reserved: attached().length,
       FileLimit: environmentState().FileAttachmentLimit,
       UploadRoute: environmentState().UploadRoute,
       PastedText: pastedText,
     });
-    const others = admitted.Accepted.filter((file) => file.Kind === "file");
-    const images = admitted.Accepted.filter((file) => file.Kind === "image");
+    const accepted = admitted.Accepted.map((file) => ({ ...file, ...place }));
+    const others = accepted.filter((file) => file.Kind === "file");
+    const images = accepted.filter((file) => file.Kind === "image");
     // Images prepare for seconds, so other files are supplied first and show at once.
     for (const group of [others, images]) {
       if (group.length === 0) continue;
-      if (group === images) dispatch(cancelHeldSend, session);
+      if (group === images && target === null) dispatch(cancelHeldSend, session);
       const supplied = await files.supply(group);
       if (supplied === undefined) {
         dispatch(
@@ -468,7 +487,7 @@ function useAttachmentIntake() {
       description: "Type the folder path with @ instead.",
     });
   };
-  return { files, addFiles, addFolders };
+  return { files, target: sessionQuestionTarget, attached, addFiles, addFolders };
 }
 
 /** The thread's drop target for files, with stock's "Drop files to attach" overlay. */
@@ -723,7 +742,6 @@ export function Composer(props: {
   const [secretSpot, setSecretSpot] = createSignal<ISecretSpot | null>(null);
   const rewinding = useInFlight(editFromHere, () => sessionState());
   const held = () => sessionState();
-  const keys = () => pendingKeys(held().ThreadId);
   const intake = useAttachmentIntake();
   const files = intake.files;
   const asked = () => {
@@ -731,11 +749,24 @@ export function Composer(props: {
     return question == null ? null : question;
   };
   const answering = () => (asked() === null ? undefined : props.question);
-  const images = () =>
-    answering() ? [] : held().Attachments.filter((file) => file.Kind === "image");
-  const otherFiles = () =>
-    answering() ? [] : held().Attachments.filter((file) => file.Kind === "file");
-  const preparing = () => (answering() ? [] : (files.value()?.Preparing ?? []));
+  const shownPlace = () => {
+    const question = asked();
+    return question === null
+      ? null
+      : { RequestId: props.question!.requestId, QuestionId: question.id };
+  };
+  const owner = () => keysOwner(held().ThreadId, shownPlace());
+  const keys = () => pendingKeys(owner());
+  const shownFiles = () => {
+    const shown = shownPlace();
+    return shown === null
+      ? held().Attachments
+      : held().QuestionFiles.filter((file) => samePlace(file.Question, shown));
+  };
+  const images = () => shownFiles().filter((file) => file.Kind === "image");
+  const otherFiles = () => shownFiles().filter((file) => file.Kind === "file");
+  const preparing = () =>
+    (files.value()?.Preparing ?? []).filter((image) => samePlace(image.Question, shownPlace()));
   const fileStatus = (id: string) => files.value()?.Status[id];
   const preview = (id: string) => files.value()?.Previews[id];
   const [pasteAsTextUntil, setPasteAsTextUntil] = createSignal(0);
@@ -870,12 +901,12 @@ export function Composer(props: {
     return tokens === null || held().KeepFullHistory ? null : formatContextTokens(tokens);
   };
   const send = (alternate = false, follow: ISendFollow = "stay") => {
+    if (keys().length > 0) toastManager.add({ type: "info", title: KEYS_BLOCK_SEND });
     const question = answering();
     if (question !== undefined) {
       question.advance();
       return;
     }
-    if (keys().length > 0) toastManager.add({ type: "info", title: KEYS_BLOCK_SEND });
     if (blocked() !== null) return;
     const mode = resolveComposerDispatchMode({
       running: running(),
@@ -1124,7 +1155,9 @@ export function Composer(props: {
   const replaceDraft = (text: string, caret: number) => {
     editor.replace(text, caret);
     moveCaret(text, caret);
-    writeDraft(text, caret, caret);
+    const question = answering();
+    if (question === undefined) writeDraft(text, caret, caret);
+    else question.setCustomAnswer(text);
   };
   const pick = (item: IMenuItem) => {
     const trigger = menu.open();
@@ -1168,7 +1201,16 @@ export function Composer(props: {
   const [securingIn, setSecuringIn] = createSignal<string | null>(null);
   const storingSecret = useInFlight(storeSecret, () => sessionState());
   const securing = () => securingIn() !== null || storingSecret();
-  const savedNames = () => pastedSecretReferenceFiles(held().Draft).map((entry) => entry.name);
+  const savedNames = () => pastedSecretReferenceFiles(text()).map((entry) => entry.name);
+  // Typed text can't stand in for the options such a question requires, so a key can't go there.
+  const onlyOptionsAnswer = () => {
+    const question = asked();
+    return (
+      question?.multiSelect === true &&
+      question.required === true &&
+      question.minSelections !== undefined
+    );
+  };
   /** Holds the keys in a paste back from the draft, and says whether it took the paste. */
   const holdKeys = (plainText: string, selection: { start: number; end: number }): boolean => {
     const paste = detectPastedSecrets(plainText);
@@ -1179,7 +1221,15 @@ export function Composer(props: {
       return true;
     if (!offers().Secret) return false;
     if (sendHeld()) dispatch(cancelHeldSend, session);
-    addPendingKeys(threadId, secrets);
+    addPendingKeys(onlyOptionsAnswer() ? threadId : owner(), secrets);
+    if (onlyOptionsAnswer()) {
+      toastManager.add({
+        type: "info",
+        title:
+          "This answer requires a selection. Review the pasted keys in your draft after answering.",
+      });
+      if (rest === "") return true;
+    }
     if (rest !== "" || selection.start !== selection.end) {
       const draft = editor.text();
       replaceDraft(
@@ -1194,26 +1244,26 @@ export function Composer(props: {
     if (!raisesKeyboard()) editor.focus();
   };
   const removeKey = (id: number) => {
-    changePendingKeys(held().ThreadId, (all) => all.filter((key) => key.Id !== id));
+    changePendingKeys(owner(), (all) => all.filter((key) => key.Id !== id));
     returnToPrompt();
   };
   const pasteKeyAsIs = (id: number) => {
     const key = keys().find((item) => item.Id === id);
     if (key === undefined) return;
-    const draft = held().Draft;
+    const draft = text();
     const next = draft + leadingBoundary(draft, draft.length) + key.Text;
     replaceDraft(next, next.length);
     removeKey(id);
   };
   const renameKey = (id: number, name: string) =>
-    changePendingKeys(held().ThreadId, (all) =>
+    changePendingKeys(owner(), (all) =>
       all.map((key) => (key.Id === id ? { ...key, Name: name } : key)),
     );
   /** Drops whatever holds the key's name before it: a saved key in the draft, or a pending one. */
   const replaceExistingKey = (id: number) => {
     const name = keys().find((key) => key.Id === id)?.Name;
     if (name === undefined) return;
-    const draft = held().Draft;
+    const draft = text();
     const saved = pastedSecretReferenceFiles(draft).find((entry) => entry.name === name);
     if (saved !== undefined) {
       replaceDraft(draft.slice(0, saved.start) + draft.slice(saved.end), saved.start);
@@ -1221,19 +1271,19 @@ export function Composer(props: {
     }
     const first = keys().find((key) => key.Name === name);
     if (first !== undefined && first.Id !== id)
-      changePendingKeys(held().ThreadId, (all) => all.filter((key) => key !== first));
+      changePendingKeys(owner(), (all) => all.filter((key) => key !== first));
   };
   const secureKeys = async () => {
-    const { ThreadId: threadId } = held();
+    const from = owner();
     const pending = keys();
     if (securing() || duplicateKeys(pending, savedNames()).size > 0) return;
-    setSecuringIn(threadId);
+    setSecuringIn(from);
     const saved = new Map<number, string>();
     try {
       for (const key of pending) {
         const file = await dispatch(storeSecret, session, key.Value);
-        if (!form.isConnected || held().ThreadId !== threadId) return;
-        if (!pendingKeys(threadId).includes(key)) continue;
+        if (!form.isConnected || owner() !== from) return;
+        if (!pendingKeys(from).includes(key)) continue;
         if (file == null) {
           toastManager.add({ type: "error", title: "Could not secure all keys. Try again." });
           break;
@@ -1243,11 +1293,11 @@ export function Composer(props: {
       const names = savedNames();
       const ready = pending.filter((key) => saved.has(key.Id) && !names.includes(key.Name));
       if (ready.length === 0) return;
-      const draft = held().Draft;
+      const draft = text();
       const references = ready.map((key) => pastedSecretReference(key.Name, saved.get(key.Id)!));
       const next = insertReference(draft, draft.length, references.join(" "));
       replaceDraft(next.Text, next.Cursor);
-      changePendingKeys(threadId, (all) => all.filter((key) => !ready.includes(key)));
+      changePendingKeys(from, (all) => all.filter((key) => !ready.includes(key)));
       returnToPrompt();
     } finally {
       setSecuringIn(null);
@@ -1319,7 +1369,7 @@ export function Composer(props: {
   const onPaste = (event: ClipboardEvent): boolean => {
     const data = event.clipboardData;
     if (submittingVoice()) return true;
-    if (data === null || answering()) return false;
+    if (data === null) return false;
     const bypass = event.timeStamp <= pasteAsTextUntil();
     setPasteAsTextUntil(0);
     const plainText = data.getData("text/plain");
@@ -1379,13 +1429,15 @@ export function Composer(props: {
     bypass: boolean,
     selection: { start: number; end: number },
   ): boolean => {
+    if (asked()?.initialAnswer !== undefined || intake.target()?.Place === null) return false;
+    const attached = intake.attached();
     const decision = foldPastedText({
       Text: plainText,
       Bypass: bypass,
       DraftLength: editor.text().length,
       Selection: selection,
-      AttachedNames: held().Attachments.map((file) => file.Name),
-      Reserved: held().Attachments.length,
+      AttachedNames: attached.map((file) => file.Name),
+      Reserved: attached.length,
       FileLimit: environmentState().FileAttachmentLimit,
     });
     if (decision.Kind === "inline") return false;
@@ -1404,9 +1456,9 @@ export function Composer(props: {
     event.preventDefault();
     expand();
     const end = editor.text().length;
-    if (typed.Data !== undefined && !answering() && pasteFiles(typed.Data, typed.Bypass)) return;
+    if (typed.Data !== undefined && pasteFiles(typed.Data, typed.Bypass)) return;
     if (typed.Text === "") return;
-    if (typed.Paste && !answering()) {
+    if (typed.Paste) {
       if (!typed.Bypass && holdKeys(typed.Text, { start: end, end })) return;
       if (foldPaste(typed.Text, typed.Bypass, { start: end, end })) return;
     }
@@ -1694,7 +1746,7 @@ export function Composer(props: {
             return true;
           }}
         />
-        <Show when={!answering() && keys().length > 0}>
+        <Show when={keys().length > 0}>
           <PastedKeyChips
             items={keys()}
             savedNames={savedNames()}
@@ -1730,7 +1782,7 @@ export function Composer(props: {
           onMouseDown={keepPromptFocus}
           ref={guardStopLanding}
         >
-          <Show when={!answering() && !(phone() && ownsVoice())}>
+          <Show when={asked()?.allowCustomAnswer !== false && !(phone() && ownsVoice())}>
             <label
               class={buttonVariants({ variant: "ghost", size: "icon-sm" })}
               data-tip="Attach files"
@@ -1741,14 +1793,14 @@ export function Composer(props: {
                 class="hidden"
                 aria-label="Attach files"
                 multiple
-                disabled={files.status().state !== "live"}
+                disabled={files.status().state !== "live" || intake.target()?.Place === null}
                 onChange={(event) => {
                   void intake.addFiles(Array.from(event.currentTarget.files ?? []));
                   event.currentTarget.value = "";
                 }}
               />
             </label>
-            <Show when={stash.entries().length > 0}>
+            <Show when={!answering() && stash.entries().length > 0}>
               <StashButton
                 drawer={stash}
                 onToggle={() => {
