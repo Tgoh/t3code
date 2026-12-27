@@ -28,6 +28,8 @@ export interface IPreferences {
   VoiceDestination: IVoiceDestination;
   /** The Files preview shows a Markdown file rendered rather than as source. */
   RenderMarkdown: boolean;
+  /** The Files preview shows a CSV or TSV file as a table rather than as source. */
+  RenderTable: boolean;
   DiffScope: IDiffDefaultScope;
   /** The details card's limit groups opened or folded by hand, by provider instance and group. */
   FoldedLimits: Record<string, boolean>;
@@ -72,10 +74,8 @@ export const clockNowEffect = defineEffect<IClockNowEffect, number>("clockNow", 
   settles: "sync",
 });
 
-// The theme, usage, editor, width and rendered Markdown keys are stock's
-// (THEME_APPEARANCE_MODE_STORAGE_KEY, usagePagePreferences.ts, editorPreferences.ts,
-// THREAD_SIDEBAR_WIDTH_STORAGE_KEY, FileExplorerPane.tsx, usePreviewPanelInlineSize.ts,
-// RENDER_MARKDOWN_STORAGE_KEY), so a browser on stock's origin reads the same values.
+// The theme, usage, editor, width, RenderMarkdown and RenderTable keys must match stock's in
+// apps/web, so a browser on stock's origin reads the same values.
 export const APPEARANCE_MODE_KEY = "t3code:theme-appearance-mode";
 const USAGE_KEY = "t3code:usage-page-preferences:v1";
 const EDITOR_KEY = "t3code:last-editor";
@@ -96,6 +96,7 @@ const KEYS = {
   VoiceDestination: "reflex-web:voice-destination",
   CompactionDismissed: "reflex-web:compaction-dismissed",
   RenderMarkdown: "t3code.renderMarkdown",
+  RenderTable: "t3code.renderTable",
   DiffScope: "reflex-web:diff-scope",
   FoldedLimits: "reflex-web:folded-limits",
 } as const;
@@ -175,6 +176,7 @@ export function readPreferences(): IPreferences {
     },
     VoiceDestination: voiceDestination(readJson(KEYS.VoiceDestination)),
     RenderMarkdown: readJson(KEYS.RenderMarkdown) === true,
+    RenderTable: readJson(KEYS.RenderTable) !== false,
     DiffScope: diffScope(readJson(KEYS.DiffScope)),
     FoldedLimits: flags(readJson(KEYS.FoldedLimits)),
   };

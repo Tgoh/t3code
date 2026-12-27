@@ -9,22 +9,21 @@ import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { fileBasename, isHostPath } from "@t3tools/shared/path";
-import { createEffect, createMemo, createSignal, Match, Show, Switch, untrack } from "solid-js";
+import { createMemo, createSignal, lazy, Loading, Match, Show, Switch, untrack } from "solid-js";
 import { useProvider, useSelect, useEntity, createProvider, useDispatch } from "treflex-solid";
 
 import { copyText } from "./clipboard";
 import Environment from "./Environment";
-import FileCodeView from "./FileCodeView";
 import { downloadUrl, useFileDownload } from "./fileDownload";
 import { dropFileDraft, editFile, fileDraftKey, type IFileRef, saveOverDisk } from "./FileDrafts";
 import { FileHeader, SUBHEADER, SurfaceAction } from "./FileHeader";
 import type { IFilePanel, IFileRead, IFileSource } from "./FilePanel";
 import {
-  attachmentCopyLabel,
   attachmentNeedsText,
   browserCanPlayAudio,
   offersWordWrap,
   isMarkdownPreviewFile,
+  type IRenderedMode,
   type IUnsupportedText,
   type IWorkspaceMediaKind,
   markdownBaseDir,
@@ -37,11 +36,11 @@ import {
   type IPlaybackSource,
   playerErrorFails,
   playerSource,
-  revisionedUrl,
   videoFailed,
   workspaceCopyable,
   workspaceMediaKind,
 } from "./filePreview";
+import { SourceView, SurfaceFailure, SurfaceLoading, useSignedMedia } from "./fileSurface";
 import {
   Check,
   ChevronRight,
@@ -54,11 +53,14 @@ import {
   Plus,
   RotateCw,
   Scan,
+  Table2,
   TextWrap,
   TriangleAlert,
 } from "./icons";
 import { ImageDialog } from "./ImageDialog";
-import { Markdown, useMediaUrl } from "./Markdown";
+import { fileDelimiter, FULL_TEXT_MAX_BYTES, type IDelimiter } from "./largeText";
+import type { ICopySource } from "./LargeTextView";
+import { Markdown } from "./Markdown";
 import {
   EMPTY_MEDIA_URL,
   type IMediaUrl,
@@ -73,33 +75,39 @@ import { Presence } from "./ui/Presence";
 import { cancelDetachedMedia } from "./previewDom";
 import { cleanupRef } from "./ui/cleanupRef";
 import { ScrollArea } from "./ui/ScrollArea";
-import { Spinner } from "./ui/Spinner";
 import { toastManager } from "./ui/toastStore";
 import { fileSurfaceId } from "./RightPanel";
 import { keepFile, reloadFile, settleFileReveal } from "./ThreadSession";
-import { colorScheme, setPreferences } from "./Preferences";
+import { setPreferences } from "./Preferences";
 import { wordWrap } from "./Settings";
 
 // Follows apps/web/src/components/files/FilePreviewPanel.tsx, AttachmentFilePreview.tsx,
 // fileSurfaceChrome.tsx, PreviewImageContent.tsx and AudioPreview.tsx. Loaded with the first file,
 // so Pierre's viewer stays out of the main bundle.
 
-const NOTICE =
-  "shrink-0 border-b border-warning/20 bg-warning-surface px-3 py-1.5 text-2xs text-warning-foreground";
-const CRUMB_SEPARATOR = "mx-1 size-3.5 shrink-0 text-muted-foreground/60";
-const CENTERED = "flex min-h-0 flex-1 items-center justify-center text-muted-foreground";
-const COPIED_MS = 2_000;
-const TRUNCATED_NOTICE = (bytes: number) =>
-  `Preview limited to the first 1 MB of a ${bytes.toLocaleString()} byte file.`;
+const LargeFile = lazy(() => import("./LargeFile"));
+const LargeTextView = lazy(async () => ({
+  default: (await import("./LargeTextView")).LargeTextView,
+}));
 
-function CopyAction(props: { text: string; label: string }) {
+const CRUMB_SEPARATOR = "mx-1 size-3.5 shrink-0 text-muted-foreground/60";
+const COPIED_MS = 2_000;
+
+/** Reads a large file's text from its viewer, which alone holds all of it. */
+const readCopySource = (source: ICopySource) =>
+  source.current?.() ??
+  Promise.reject(new Error("Wait for the file to finish loading before copying."));
+
+function CopyAction(props: { read: () => string | Promise<string> }) {
   const [copied, setCopied] = createSignal(false);
   const copy = async () => {
-    if (!(await copyText(props.text))) {
+    try {
+      if (!(await copyText(await props.read()))) throw new Error("Clipboard API unavailable.");
+    } catch (cause) {
       toastManager.add({
         type: "error",
         title: "Could not copy file",
-        description: "Clipboard API unavailable.",
+        description: cause instanceof Error ? cause.message : "Try again.",
       });
       return;
     }
@@ -107,7 +115,7 @@ function CopyAction(props: { text: string; label: string }) {
     setTimeout(() => setCopied(false), COPIED_MS);
   };
   return (
-    <SurfaceAction label={copied() ? "Copied" : props.label} onPress={() => void copy()}>
+    <SurfaceAction label={copied() ? "Copied" : "Copy contents"} onPress={() => void copy()}>
       <Show when={copied()} fallback={<Copy class="size-3.5" />}>
         <Check class="size-3.5" />
       </Show>
@@ -115,33 +123,52 @@ function CopyAction(props: { text: string; label: string }) {
   );
 }
 
-function SurfaceLoading() {
+function RenderedToggle(props: { mode: IRenderedMode; rendered: boolean; onPress: () => void }) {
   return (
-    <div role="status" aria-label="Loading file" class={CENTERED}>
-      <Spinner size="lg" />
-    </div>
+    <SurfaceAction
+      label={renderedToggleLabel(props.mode, props.rendered)}
+      pressed={props.rendered}
+      onPress={props.onPress}
+    >
+      <Switch fallback={<Eye class="size-3.5" />}>
+        <Match when={props.rendered}>
+          <Code2 class="size-3.5" />
+        </Match>
+        <Match when={props.mode === "table"}>
+          <Table2 class="size-3.5" />
+        </Match>
+      </Switch>
+    </SurfaceAction>
   );
 }
 
-function SurfaceFailure(props: { message: string; onRetry?: () => void }) {
+/** A CSV or TSV file whose whole text is here. */
+function SmallTable(props: {
+  name: string;
+  text: string;
+  delimiter: IDelimiter;
+  positionKey: string | null;
+}) {
+  const copy: ICopySource = { current: null };
   return (
-    <div
-      role="alert"
-      class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-xs leading-relaxed"
-    >
-      <p class="text-destructive">{props.message}</p>
-      <Show when={props.onRetry}>
-        {(retry) => (
-          <button
-            type="button"
-            onClick={() => retry()()}
-            class="cursor-pointer rounded-md border border-input px-2.5 py-1 text-xs text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          >
-            Try again
-          </button>
-        )}
-      </Show>
-    </div>
+    <Loading fallback={<SurfaceLoading />}>
+      <LargeTextView
+        name={props.name}
+        text={props.text}
+        src={null}
+        sizeBytes={0}
+        delimiter={props.delimiter}
+        wrap={false}
+        local
+        copy={copy}
+        onRetry={() => undefined}
+        revealLine={null}
+        revealId={0}
+        revealedId={0}
+        onRevealed={() => undefined}
+        positionKey={props.positionKey}
+      />
+    </Loading>
   );
 }
 
@@ -168,35 +195,6 @@ function RenderedMarkdown(props: {
         />
       </div>
     </ScrollArea>
-  );
-}
-
-function SourceView(props: {
-  name: string;
-  text: string;
-  wrap: boolean;
-  revealLine: number | null;
-  revealId: number;
-  revealedId: number | null;
-  onRevealed: (id: number) => void;
-  positionKey: string | null;
-  onEdit?: ((text: string, base: string) => Promise<void>) | undefined;
-}) {
-  const environment = useProvider(Environment);
-  const environmentColorScheme = useSelect(colorScheme, environment);
-  return (
-    <FileCodeView
-      name={props.name}
-      text={props.text}
-      wrap={props.wrap}
-      scheme={environmentColorScheme()}
-      positionKey={props.positionKey}
-      revealLine={props.revealLine}
-      revealId={props.revealId}
-      revealedId={props.revealedId}
-      onRevealed={props.onRevealed}
-      onEdit={props.onEdit}
-    />
   );
 }
 
@@ -313,26 +311,6 @@ function PreviewImage(props: { src: string; name: string; onError: () => void })
 }
 
 type IMediaKind = IWorkspaceMediaKind;
-
-function useSignedMedia(resource: AssetResource, revision: () => number) {
-  const media = useMediaUrl(resource);
-  // Follows WorkspaceImagePreview, WorkspaceVideoPreview and WorkspaceAudioPreview, which sign the
-  // URL again on each workspace change.
-  createEffect(
-    revision,
-    () => {
-      void media.reload();
-    },
-    { defer: true },
-  );
-  const latest = () =>
-    media.state.Url === null
-      ? null
-      : revisionedUrl(media.state.Url, media.state.FileRevision, revision());
-  const revisionKey = () =>
-    media.state.FileRevision ?? (revision() === 0 ? null : String(revision()));
-  return { media, latest, revisionKey };
-}
 
 // Follows WorkspaceImagePreview in apps/web/src/components/files/FilePreviewPanel.tsx.
 function SignedImage(props: { resource: AssetResource; name: string; revision: number }) {
@@ -630,6 +608,8 @@ function AttachmentView(props: {
   sizeBytes: number;
   origin: string;
   resource: AssetResource;
+  /** The workspace changes seen since the file opened; 0 for an attachment. */
+  revision: number;
   read: IFileRead | null;
   onRetry: () => void;
 }) {
@@ -644,7 +624,12 @@ function AttachmentView(props: {
   const [rendered, setRendered] = createSignal(true);
   const [wrapOverride, setWrapOverride] = createSignal<boolean | null>(null);
   const wrap = () => wrapOverride() ?? environmentWordWrap();
-  const markdownRendered = () => kind() === "markdown" && rendered();
+  const delimiter = () => fileDelimiter(props.name, props.mimeType);
+  const mode = (): IRenderedMode | null =>
+    kind() === "markdown" ? "markdown" : delimiter() !== null && needsText() ? "table" : null;
+  const markdownRendered = () => mode() === "markdown" && rendered();
+  const table = () => (mode() === "table" && rendered() ? delimiter() : null);
+  const copy: ICopySource = { current: null };
   const download = (): AssetResource =>
     props.resource._tag === "attachment"
       ? { ...props.resource, disposition: "attachment" }
@@ -669,18 +654,18 @@ function AttachmentView(props: {
             </span>
           </Show>
         </div>
-        <Show when={kind() === "markdown"}>
-          <SurfaceAction
-            label={renderedToggleLabel(rendered())}
-            pressed={rendered()}
-            onPress={() => setRendered(!rendered())}
-          >
-            <Show when={rendered()} fallback={<Eye class="size-3.5" />}>
-              <Code2 class="size-3.5" />
-            </Show>
-          </SurfaceAction>
+        <Show when={mode()}>
+          {(held) => (
+            <RenderedToggle
+              mode={held()}
+              rendered={rendered()}
+              onPress={() => setRendered(!rendered())}
+            />
+          )}
         </Show>
-        <Show when={failure() === null && text() !== null && !markdownRendered()}>
+        <Show
+          when={failure() === null && text() !== null && !markdownRendered() && table() === null}
+        >
           <SurfaceAction
             label={wrap() ? "Disable word wrap" : "Enable word wrap"}
             pressed={wrap()}
@@ -691,18 +676,11 @@ function AttachmentView(props: {
         </Show>
         <Show when={text()}>
           {(held) => (
-            <CopyAction text={held().Text} label={attachmentCopyLabel(false, held().Truncated)} />
+            <CopyAction read={() => (held().Truncated ? readCopySource(copy) : held().Text)} />
           )}
         </Show>
         <SaveAction resource={download()} name={props.name} />
       </div>
-      <Show when={text()?.Truncated}>
-        <div role="status" class={NOTICE}>
-          {props.sizeBytes > 0
-            ? `Preview limited to the first 1 MB of a ${props.sizeBytes.toLocaleString()} byte file. Save the file to read it in full.`
-            : "Preview limited to the first 1 MB. Save the file to read it in full."}
-        </div>
-      </Show>
       <Switch fallback={<NoPreview name={props.name} unsupported={unsupported()} />}>
         <Match when={failure()}>
           {(message) => <SurfaceFailure message={message()} onRetry={props.onRetry} />}
@@ -710,10 +688,31 @@ function AttachmentView(props: {
         <Match when={needsText() && text() === null && unsupported() === null}>
           <SurfaceLoading />
         </Match>
+        <Match when={text()?.Truncated ? text() : null}>
+          {(held) => (
+            <Loading fallback={<SurfaceLoading />}>
+              <LargeFile
+                resource={props.resource}
+                revision={props.revision}
+                name={props.name}
+                text={held().Text}
+                sizeBytes={props.sizeBytes}
+                delimiter={table()}
+                markdown={markdownRendered() ? { Cwd: undefined, BaseDir: undefined } : null}
+                wrap={wrap()}
+                copy={copy}
+                revealLine={null}
+                revealId={0}
+                revealedId={0}
+                onRevealed={() => undefined}
+                positionKey={null}
+              />
+            </Loading>
+          )}
+        </Match>
         <Match when={text()}>
           {(held) => (
-            <Show
-              when={markdownRendered()}
+            <Switch
               fallback={
                 <SourceView
                   name={props.name}
@@ -727,8 +726,20 @@ function AttachmentView(props: {
                 />
               }
             >
-              <RenderedMarkdown text={held().Text} cwd={undefined} baseDir={undefined} />
-            </Show>
+              <Match when={markdownRendered()}>
+                <RenderedMarkdown text={held().Text} cwd={undefined} baseDir={undefined} />
+              </Match>
+              <Match when={table()}>
+                {(separator) => (
+                  <SmallTable
+                    name={props.name}
+                    text={held().Text}
+                    delimiter={separator()}
+                    positionKey={null}
+                  />
+                )}
+              </Match>
+            </Switch>
           )}
         </Match>
         <Match when={media()}>
@@ -795,15 +806,26 @@ function WorkspaceFile(props: {
   };
   /** Shown as an attachment is, with that view's own Save. */
   const attachmentShown = () => !playable() || decoded() !== null;
-  const markdown = () => isMarkdownPreviewFile(path());
+  const delimiter = () => fileDelimiter(path());
+  const mode = (): IRenderedMode | null => {
+    if (isMarkdownPreviewFile(path()))
+      return (text()?.ByteLength ?? 0) <= FULL_TEXT_MAX_BYTES ? "markdown" : null;
+    return delimiter() === null ? null : "table";
+  };
   const [handledReveal, setHandledReveal] = createSignal<number | null>(null);
   const [revealedId, setRevealedId] = createSignal<number | null>(null);
   const revealHandled = () =>
     props.panel.RevealLine === null || handledReveal() === props.panel.RevealId;
-  const rendered = () => environmentState().Local.Preferences.RenderMarkdown && revealHandled();
-  const markdownRendered = () => markdown() && rendered();
+  const rendered = () => {
+    const { RenderMarkdown, RenderTable } = environmentState().Local.Preferences;
+    return (mode() === "table" ? RenderTable : RenderMarkdown) && revealHandled();
+  };
+  const markdownRendered = () => mode() === "markdown" && rendered();
+  const table = () => (mode() === "table" && rendered() ? delimiter() : null);
+  const copy: ICopySource = { current: null };
   const [wrapOverride, setWrapOverride] = createSignal<boolean | null>(null);
   const wrap = () => wrapOverride() ?? environmentWordWrap();
+  const large = () => mediaKind() === null && text()?.Truncated === true;
   const copyable = () => workspaceCopyable(text(), mediaKind() !== null);
   /** The path is a file on the host, which a file manager can show. */
   const settled = () => {
@@ -813,13 +835,29 @@ function WorkspaceFile(props: {
   };
   const toggleRendered = () => {
     const next = !rendered();
-    void dispatch(setPreferences, environment, { RenderMarkdown: next });
+    void dispatch(
+      setPreferences,
+      environment,
+      mode() === "table" ? { RenderTable: next } : { RenderMarkdown: next },
+    );
     setHandledReveal(next ? props.panel.RevealId : null);
     if (next) void dispatch(settleFileReveal, session, props.panel.RevealId);
   };
   const threadId = () => ThreadId.make(threadState().ThreadId);
   const mediaResource = (kind: IMediaKind): AssetResource =>
     workspaceMediaResource(kind, threadState().ThreadId, absolute(), props.source.Cwd);
+  const download = (): AssetResource => ({
+    _tag: "media-file",
+    threadId: threadId(),
+    path: absolute(),
+    disposition: "attachment",
+  });
+  const positionKey = () =>
+    JSON.stringify([props.panel.EnvironmentId, threadState().ThreadId, props.source.Cwd, path()]);
+  const files = () => ({
+    Cwd: props.source.Cwd,
+    BaseDir: markdownBaseDir(path(), props.source.Cwd),
+  });
   const source = (onEdit?: (contents: string, base: string) => Promise<void>) => (
     <SourceView
       name={path()}
@@ -829,12 +867,7 @@ function WorkspaceFile(props: {
       revealId={props.panel.RevealId}
       revealedId={revealedId()}
       onRevealed={setRevealedId}
-      positionKey={JSON.stringify([
-        props.panel.EnvironmentId,
-        threadState().ThreadId,
-        props.source.Cwd,
-        path(),
-      ])}
+      positionKey={positionKey()}
       onEdit={onEdit}
     />
   );
@@ -851,7 +884,7 @@ function WorkspaceFile(props: {
           when={offersWordWrap({
             text: text() !== null,
             media: mediaKind() !== null,
-            rendered: markdownRendered(),
+            rendered: markdownRendered() || table() !== null,
           })}
         >
           <SurfaceAction
@@ -862,19 +895,13 @@ function WorkspaceFile(props: {
             <TextWrap class="size-3.5" />
           </SurfaceAction>
         </Show>
-        <Show when={markdown()}>
-          <SurfaceAction
-            label={renderedToggleLabel(rendered())}
-            pressed={rendered()}
-            onPress={toggleRendered}
-          >
-            <Show when={rendered()} fallback={<Eye class="size-3.5" />}>
-              <Code2 class="size-3.5" />
-            </Show>
-          </SurfaceAction>
+        <Show when={attachmentShown() ? null : mode()}>
+          {(held) => (
+            <RenderedToggle mode={held()} rendered={rendered()} onPress={toggleRendered} />
+          )}
         </Show>
-        <Show when={copyable()}>
-          {(held) => <CopyAction text={held()} label="Copy contents" />}
+        <Show when={large() || copyable() !== null}>
+          <CopyAction read={() => copyable() ?? readCopySource(copy)} />
         </Show>
         <Show when={!attachmentShown()}>
           <SurfaceAction
@@ -919,9 +946,6 @@ function WorkspaceFile(props: {
             </div>
           </div>
         </Show>
-        <Show when={mediaKind() === null && text()?.Truncated}>
-          <div class={NOTICE}>{TRUNCATED_NOTICE(text()!.ByteLength)}</div>
-        </Show>
         <Switch>
           <Match when={playable() && mediaKind()} keyed>
             {(kind) => (
@@ -939,12 +963,8 @@ function WorkspaceFile(props: {
               mimeType="application/octet-stream"
               sizeBytes={0}
               origin="File"
-              resource={{
-                _tag: "media-file",
-                threadId: threadId(),
-                path: absolute(),
-                disposition: "attachment",
-              }}
+              resource={download()}
+              revision={props.panel.Revision}
               read={decoded()}
               onRetry={() => void dispatch(reloadFile, session)}
             />
@@ -985,27 +1005,60 @@ function WorkspaceFile(props: {
               />
             )}
           </Match>
+          <Match when={large() && text()}>
+            {(held) => (
+              <Loading fallback={<SurfaceLoading />}>
+                <LargeFile
+                  resource={download()}
+                  revision={props.panel.Revision}
+                  name={path()}
+                  text={held().Contents}
+                  sizeBytes={held().ByteLength}
+                  delimiter={table()}
+                  markdown={markdownRendered() ? files() : null}
+                  wrap={wrap()}
+                  copy={copy}
+                  revealLine={props.panel.RevealLine}
+                  revealId={props.panel.RevealId}
+                  revealedId={revealedId()}
+                  onRevealed={setRevealedId}
+                  positionKey={positionKey()}
+                />
+              </Loading>
+            )}
+          </Match>
           <Match when={text()}>
             {(held) => (
-              <Show
-                when={markdownRendered()}
+              <Switch
                 fallback={
                   <Show when={editable()} fallback={source()}>
                     {source(edit)}
                   </Show>
                 }
               >
-                <Show when={editable() ? "edits" : "reads"} keyed>
-                  {(mode) => (
-                    <RenderedMarkdown
+                <Match when={markdownRendered()}>
+                  <Show when={editable() ? "edits" : "reads"} keyed>
+                    {(access) => (
+                      <RenderedMarkdown
+                        text={held().Contents}
+                        cwd={files().Cwd}
+                        baseDir={files().BaseDir}
+                        onEdit={access === "edits" ? edit : undefined}
+                      />
+                    )}
+                  </Show>
+                </Match>
+                <Match when={table()}>
+                  {(separator) => (
+                    <SmallTable
+                      name={path()}
                       text={held().Contents}
-                      cwd={props.source.Cwd}
-                      baseDir={markdownBaseDir(path(), props.source.Cwd)}
-                      onEdit={mode === "edits" ? edit : undefined}
+                      delimiter={separator()}
+                      positionKey={positionKey()}
                     />
                   )}
-                </Show>
-              </Show>
+                </Match>
+              </Switch>
             )}
           </Match>
           <Match when={true}>
@@ -1035,6 +1088,7 @@ export function AttachmentPreview(props: { panel: IFilePanel }) {
             mimeType: source.MimeType,
             disposition: "inline",
           }}
+          revision={0}
           read={props.panel.Read}
           onRetry={() => void dispatch(reloadFile, session)}
         />

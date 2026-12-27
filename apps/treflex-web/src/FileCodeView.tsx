@@ -6,7 +6,7 @@ import {
 } from "@pierre/diffs";
 import { Editor, type EditorChangeEvent, type EditorType } from "@pierre/diffs/edit";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
-import { createEffect, createSignal, flush, onCleanup, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, flush, onCleanup, untrack } from "solid-js";
 
 import { THEME_NAMES } from "./codeHighlighter";
 import { DIFF_SURFACE_THEME_UNSAFE_CSS, fnv1a32 } from "./diffRendering";
@@ -14,6 +14,7 @@ import { acquireDiffWorkers, followScheme } from "./diffWorkers";
 import { installFileEditorDismissal } from "./fileEditorDismissal";
 import { clampFileLine, createPositionMemory, isSelectAllKey } from "./filePreview";
 import { type IReadingPosition, noteLongLines, readingPosition } from "./previewDom";
+import { toastManager } from "./ui/toastStore";
 
 // Follows apps/web/src/components/files/ReadOnlySourcePreview.tsx, updateFileLinkReveal in
 // FilePreviewPanel.tsx, and FILE_LINK_REVEAL_UNSAFE_CSS in fileSurfaceChrome.tsx. The kept
@@ -97,11 +98,21 @@ export default function FileCodeView(props: {
    * was made in, it resolves once `text` could follow.
    */
   onEdit?: ((text: string, base: string) => Promise<unknown>) | undefined;
+  /**
+   * For a file past the first megabyte: whether `text` is all of it yet, and whether it's short
+   * enough to highlight.
+   */
+  large?: { Complete: boolean; Highlight: boolean } | undefined;
 }) {
   const workers = acquireDiffWorkers(untrack(() => props.scheme));
   const editable = untrack(() => props.onEdit !== undefined);
-  const line = () =>
-    props.revealLine === null ? null : clampFileLine(props.text, props.revealLine);
+  const complete = () => props.large?.Complete !== false;
+  /** The line to show, or null while it may still be on its way. */
+  const arrived = (wanted: number) => {
+    const shown = clampFileLine(props.text, wanted);
+    return shown === wanted || complete() ? shown : null;
+  };
+  const line = createMemo(() => (props.revealLine === null ? null : arrived(props.revealLine)));
   /** The text last put in the view. */
   let given = untrack(() => props.text);
   /** The text in the view now, with the person's edits. */
@@ -116,8 +127,11 @@ export default function FileCodeView(props: {
     file: {
       name: props.name,
       contents: given,
-      // The version tells an edited file apart from one put back to the same text.
-      cacheKey: `${props.name}:${fnv1a32(given)}${version === 0 ? "" : `:${version}`}`,
+      // The version tells an edited file apart from one put back to the same text. Hashing a large
+      // file on each part that arrives would block the page.
+      ...(props.large === undefined && {
+        cacheKey: `${props.name}:${fnv1a32(given)}${version === 0 ? "" : `:${version}`}`,
+      }),
     },
     version,
     edit: editable,
@@ -128,6 +142,9 @@ export default function FileCodeView(props: {
     theme: THEME_NAMES[props.scheme],
     themeType: props.scheme,
     preferredHighlighter: "highlights",
+    ...(props.large !== undefined && {
+      tokenizeMaxLength: props.large.Highlight ? Number.POSITIVE_INFINITY : 0,
+    }),
     unsafeCSS: FILE_VIEW_UNSAFE_CSS,
     layout: { paddingTop: 0, paddingBottom: 0, gap: 0 },
     onPostRender: (node, _instance, phase) => {
@@ -192,20 +209,24 @@ export default function FileCodeView(props: {
       setMoved(true);
       return;
     }
+    restore();
+  });
+  let restored = false;
+  const restore = () => {
+    if (restored || untrack(moved)) return;
     const kept = scrollPositions.get(untrack(() => props.positionKey));
-    if (kept === undefined) return;
+    const lineNumber = kept === undefined ? null : untrack(() => arrived(kept.Line));
+    if (kept === undefined || lineNumber === null) return;
+    restored = true;
     view.scrollTo({
       type: "line",
       id: ITEM_ID,
-      lineNumber: clampFileLine(
-        untrack(() => props.text),
-        kept.Line,
-      ),
+      lineNumber,
       align: "start",
       // A line's rows change with wrapping, so only the padding above line 1 carries across.
       offset: kept.Wrap === untrack(() => props.wrap) ? -kept.Into : Math.max(-kept.Into, 0),
     });
-  });
+  };
   createEffect(host, (element) => {
     if (element === undefined || !editable) return;
     return installFileEditorDismissal(element, () => view.getEditor(ITEM_ID)?.setSelections([]));
@@ -228,8 +249,14 @@ export default function FileCodeView(props: {
   };
   const copy = (event: ClipboardEvent) => {
     if (!allSelected() || !event.clipboardData) return;
-    event.clipboardData.setData("text/plain", props.text);
     event.preventDefault();
+    if (complete()) event.clipboardData.setData("text/plain", props.text);
+    else
+      toastManager.add({
+        type: "error",
+        title: "Could not copy file",
+        description: "The file is still loading. Try again in a moment.",
+      });
   };
   createEffect(
     () => [props.wrap, props.scheme],
@@ -240,10 +267,13 @@ export default function FileCodeView(props: {
     { defer: true },
   );
   createEffect(
-    () => props.text,
-    (text) => {
+    () => [props.text, complete()] as const,
+    ([text]) => {
       missed = sending > 0 && text !== current;
       if (!missed && text !== current) give(text);
+      if (untrack(() => props.large) === undefined) return;
+      if (reveal()) setMoved(true);
+      else restore();
     },
     { defer: true },
   );

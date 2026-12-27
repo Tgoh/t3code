@@ -38,6 +38,7 @@ import {
 } from "./Infrastructure/settings";
 import { ServerError, serverFailure } from "./Infrastructure/serverError";
 import { toast, toastFailure } from "./Infrastructure/toasts";
+import { getDefaultLicensesPage, type ILicensesPage, loadLicenses } from "./LicensesPage";
 import {
   getDefaultSourceControlPage,
   type ISourceControlPage,
@@ -136,6 +137,8 @@ function* placePages(draft: IEnvironment, view: IAddressView | null): ActionGene
   if (!archive && local.ArchivePage !== null) local.ArchivePage = null;
   const sourceControl = view?.Kind === "settings" && view.Page === "source-control";
   if (!sourceControl && local.SourceControlPage !== null) local.SourceControlPage = null;
+  const licenses = view?.Kind === "settings" && view.Page === "open-source-licenses";
+  if (!licenses && local.LicensesPage !== null) local.LicensesPage = null;
   if (usage && local.UsagePage === null) {
     local.UsagePage = yield* entity<IUsagePage>(getDefaultUsagePage(draft.EnvironmentId));
     return true;
@@ -150,12 +153,17 @@ function* placePages(draft: IEnvironment, view: IAddressView | null): ActionGene
     );
     return true;
   }
+  if (licenses && local.LicensesPage === null) {
+    local.LicensesPage = yield* entity<ILicensesPage>(getDefaultLicensesPage());
+    return true;
+  }
   return false;
 }
 
 /** Reads what the open page shows. A restore's repair runs it too, since a load it cut short is dropped. */
 export const loadPages = action(function* loadPages(draft: IEnvironment): ActionGenerator {
-  const { UsagePage, ArchivePage, SourceControlPage, Preferences } = draft.Local;
+  const { UsagePage, ArchivePage, SourceControlPage, LicensesPage, Preferences } = draft.Local;
+  if (LicensesPage !== null) yield* handOff(loadLicenses(LicensesPage));
   if (SourceControlPage !== null) yield* handOff(openSourceControl(SourceControlPage));
   if (UsagePage !== null) {
     yield* handOff(loadUsage(UsagePage, usageDays(Preferences.Usage.Days)));

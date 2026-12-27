@@ -127,6 +127,33 @@ describe("Markdown", () => {
     dispose();
   });
 
+  it("draws a task list in a message, tight or loose, with checkboxes that can't be ticked", () => {
+    const { Features } = featureTree();
+    const host = document.createElement("div");
+    const dispose = render(
+      () => (
+        <Features>
+          <Markdown text={"- [ ] open\n- [x] done\n\n1. [ ] loose\n\n2. plain"} fromUser={false} />
+        </Features>
+      ),
+      host,
+    );
+    const items = [...host.querySelectorAll("li")];
+    expect(items.map((item) => item.className)).toEqual([
+      "task-list-item",
+      "task-list-item",
+      "task-list-item",
+      "",
+    ]);
+    const boxes = [...host.querySelectorAll("input")];
+    expect(boxes.map((box) => [box.checked, box.disabled, box.parentElement?.tagName])).toEqual([
+      [false, true, "LI"],
+      [true, true, "LI"],
+      [false, true, "P"],
+    ]);
+    dispose();
+  });
+
   it("copies a table's file chips as the Markdown they came from", () => {
     vi.stubGlobal(
       "ResizeObserver",

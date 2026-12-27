@@ -249,6 +249,22 @@
   --chat-content-max-width: 100%;
 }
 
+/* Same specificity as the dark block above, so these must stay after it. */
+:root[data-diff-color-scheme="blue-orange"] {
+  --diff-addition: light-dark(var(--color-blue-600), var(--color-blue-400));
+  --diff-deletion: light-dark(var(--color-orange-600), var(--color-orange-400));
+  --diff-addition-foreground: var(--diff-addition);
+  --diff-deletion-foreground: var(--diff-deletion);
+  --diffs-addition-color-override: var(--diff-addition);
+  --diffs-deletion-color-override: var(--diff-deletion);
+  --diff-modified-icon: var(--muted-foreground);
+  --diff-added-icon: initial;
+}
+
+:root[data-theme="dark"][data-diff-color-scheme="blue-orange"] {
+  --diff-modified-icon: color-mix(in srgb, var(--muted-foreground) 65%, transparent);
+}
+
 /* @pierre/diffs renders inside shadow roots, which inherit these custom properties. */
 :root {
   --diffs-font-family: var(--font-mono);
@@ -808,6 +824,22 @@ body {
 
 .chat-markdown li + li {
   margin-top: 0.25rem;
+}
+
+.chat-markdown li.task-list-item {
+  list-style-type: none;
+}
+
+.chat-markdown li.task-list-item > input[type="checkbox"],
+.chat-markdown li.task-list-item > p > input[type="checkbox"] {
+  margin-block: 0 0.15em;
+  margin-inline: -1.25rem 0.35em;
+  vertical-align: middle;
+}
+
+.chat-markdown .wide-markers > li.task-list-item > input[type="checkbox"],
+.chat-markdown .wide-markers > li.task-list-item > p > input[type="checkbox"] {
+  margin-inline-start: -1.75rem;
 }
 
 .chat-markdown img {

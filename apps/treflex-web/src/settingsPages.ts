@@ -1,5 +1,6 @@
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
+  DEFAULT_CLIENT_SETTINGS,
   DEFAULT_SERVER_SETTINGS,
   DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT,
   globalIdleCompaction,
@@ -28,7 +29,7 @@ export const SETTINGS_NAV = [
       { Id: "general", Label: "General", Icon: "Settings2", Built: true },
       { Id: "appearance", Label: "Appearance", Icon: "Palette", Built: true },
       { Id: "chat", Label: "Chat", Icon: "MessageSquareText", Built: true },
-      { Id: "diffs", Label: "Diffs & pull requests", Icon: "FileDiff", Built: false },
+      { Id: "diffs", Label: "Diffs & pull requests", Icon: "FileDiff", Built: true },
       { Id: "keybindings", Label: "Keybindings", Icon: "Keyboard", Built: true },
       { Id: "voice", Label: "Voice", Icon: "Mic", Built: true },
       { Id: "snap-shot", Label: "SnapShots", Icon: "Camera", Built: false },
@@ -71,14 +72,33 @@ export const SETTINGS_NAV = [
   },
 ] as const;
 
-export type ISettingsNavPage = (typeof SETTINGS_NAV)[number]["Pages"][number];
-export type ISettingsPageId = ISettingsNavPage["Id"];
+// Pages the nav leaves out, each opened from its parent.
+const DETAIL_PAGES = [
+  {
+    Id: "open-source-licenses",
+    Label: "Open source licenses",
+    Icon: "Info",
+    Built: true,
+    Parent: "about",
+  },
+] as const;
+
+type ISettingsNavPage = (typeof SETTINGS_NAV)[number]["Pages"][number];
+export type ISettingsPage = ISettingsNavPage | (typeof DETAIL_PAGES)[number];
+export type ISettingsPageId = ISettingsPage["Id"];
 export const DEFAULT_SETTINGS_PAGE: ISettingsPageId = "general";
 
-const NAV_PAGES = SETTINGS_NAV.flatMap((group): readonly ISettingsNavPage[] => group.Pages);
+const PAGES: readonly ISettingsPage[] = [
+  ...SETTINGS_NAV.flatMap((group): readonly ISettingsNavPage[] => group.Pages),
+  ...DETAIL_PAGES,
+];
 
-export const settingsPageOf = (id: string): ISettingsNavPage | null =>
-  NAV_PAGES.find((page) => page.Id === id) ?? null;
+export const settingsPageOf = (id: string): ISettingsPage | null =>
+  PAGES.find((page) => page.Id === id) ?? null;
+
+/** The nav entry to highlight for a page. */
+export const settingsNavId = (id: string): string =>
+  DETAIL_PAGES.find((page) => page.Id === id)?.Parent ?? id;
 
 export const builtSettingsPage = (id: string | null): ISettingsPageId =>
   id !== null && settingsPageOf(id)?.Built === true
@@ -94,6 +114,10 @@ export type ISettingControl =
       Options: ReadonlyArray<{
         Value: string;
         Label: string;
+        /** Shown for the choice once it's made, where that differs from its label in the list. */
+        Chosen?: string;
+        /** Background classes for the dots beside the choice once it's made. */
+        Dots?: readonly string[];
         Disabled?: (held: ISettingsHeld) => boolean;
       }>;
     }
@@ -557,6 +581,73 @@ const CHAT: ISettingsSection[] = [
         Description:
           "Start the window title with the thread's status, like Needs approval, and its name, so screen readers read them first when you switch apps. Taskbars, shared screens, and time trackers see it too.",
         Control: switchControl,
+      }),
+    ],
+  },
+];
+
+// Follows DiffsSettingsPanel in SettingsPanels.tsx, leaving out its Pull requests section, whose
+// two settings act on panels this client doesn't have.
+const DIFFS: ISettingsSection[] = [
+  {
+    Title: "Diffs",
+    Rows: [
+      clientRow("diffLayout", {
+        Id: "diffLayout",
+        Title: "Diff layout",
+        Description:
+          "Show diffs stacked or side by side. The toggle in the diff toolbar changes this too.",
+        Control: { Kind: "select", Options: options({ stacked: "Stacked", split: "Split" }) },
+        Default: DEFAULT_CLIENT_SETTINGS.diffLayout,
+        Applied: true,
+      }),
+      clientRow("diffIgnoreWhitespace", {
+        Id: "diffIgnoreWhitespace",
+        Title: "Hide whitespace changes",
+        Description: "Set whether the diff panel ignores whitespace-only edits by default.",
+        Control: switchControl,
+        Default: DEFAULT_CLIENT_SETTINGS.diffIgnoreWhitespace,
+        Applied: true,
+      }),
+      {
+        Id: "diffFilesCollapsed",
+        Title: "Default diff file state",
+        Description:
+          "Start with files expanded or collapsed when opening diffs or a pull request's Code tab.",
+        Control: {
+          Kind: "select",
+          Options: options({ expanded: "Expanded", collapsed: "Collapsed" }),
+        },
+        Applied: true,
+        Default: DEFAULT_CLIENT_SETTINGS.diffFilesCollapsed ? "collapsed" : "expanded",
+        Read: (held) => (held.Client.diffFilesCollapsed ? "collapsed" : "expanded"),
+        Write: (value) => ({
+          Store: "client",
+          Patch: { diffFilesCollapsed: value === "collapsed" },
+        }),
+      },
+      clientRow("diffColorScheme", {
+        Id: "diffColorScheme",
+        Title: "Diff colors",
+        Description: "Choose colors for additions and deletions, including change counts.",
+        Control: {
+          Kind: "select",
+          Options: [
+            {
+              Value: "red-green",
+              Label: "Red & green (default)",
+              Chosen: "Red & green",
+              Dots: ["bg-diff-deletion", "bg-diff-addition"],
+            },
+            {
+              Value: "blue-orange",
+              Label: "Blue & orange",
+              Dots: ["bg-diff-addition", "bg-diff-deletion"],
+            },
+          ],
+        },
+        Default: DEFAULT_CLIENT_SETTINGS.diffColorScheme,
+        Applied: true,
       }),
     ],
   },
@@ -1275,6 +1366,7 @@ export const SETTINGS_SECTIONS = {
   general: GENERAL,
   appearance: APPEARANCE,
   chat: CHAT,
+  diffs: DIFFS,
   threads: THREADS,
   voice: VOICE,
   providers: PROVIDERS,
@@ -1366,6 +1458,12 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
   { Id: "archivedThreads", Title: "Archived threads", Page: "archived", Description: "Unarchive" },
   { Id: "version", Title: "Version", Page: "about", Description: "Current version" },
   { Id: "privacyPolicy", Title: "Privacy policy", Page: "about", Description: "Legal" },
+  {
+    Id: "openSourceLicenses",
+    Title: "Open source licenses",
+    Page: "about",
+    Description: "Legal Third-party notices",
+  },
 ];
 
 export function settingsSearchItems(): ISettingsSearchItem[] {
