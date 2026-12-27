@@ -38,6 +38,8 @@ const NotebookView = lazy(() => import("./NotebookView"));
 const WordDocument = lazy(() => import("./WordDocument"));
 const Spreadsheet = lazy(() => import("./Spreadsheet"));
 const Presentation = lazy(() => import("./Presentation"));
+const DocumentPages = lazy(() => import("./DocumentPages"));
+const SheetValues = lazy(() => import("./SheetValues"));
 
 // Follows OfficeFilePreview.tsx, ExtendedOfficeViewer in OfficeViewer.tsx and OpenXmlOfficeViewer.tsx,
 // in apps/web/src/components/files.
@@ -47,6 +49,9 @@ const LOAD_TIMEOUT_MS = 30_000;
 type INotebook = Extract<OfficeWorkerResult, { type: "notebook" }>;
 /** A Word, Excel or PowerPoint file, cut down to stock's limits. */
 type IPrepared = Extract<OfficeWorkerResult, { bytes: ArrayBuffer }>;
+/** An OpenDocument text or presentation, or a rich text file. */
+type IPages = Extract<OfficeWorkerResult, { type: "document" }>;
+type ISheets = Extract<OfficeWorkerResult, { type: "ods" }>["sheets"];
 
 type IState =
   | { Kind: "loading" }
@@ -55,7 +60,9 @@ type IState =
   /** `SizeBytes` is undefined while unknown. */
   | { Kind: "too-large"; Message: string; SizeBytes: number | undefined }
   | { Kind: "notebook"; Notebook: INotebook; SizeBytes: number }
-  | { Kind: "document"; Document: IPrepared };
+  | { Kind: "document"; Document: IPrepared }
+  | { Kind: "pages"; Pages: IPages; SizeBytes: number }
+  | { Kind: "sheets"; Sheets: ISheets; SizeBytes: number; Worker: Worker };
 
 function PreparedDocument(props: { document: IPrepared; onError: (cause: unknown) => void }) {
   const [details, setDetails] = createSignal("");
@@ -108,6 +115,7 @@ function PreparedDocument(props: { document: IPrepared; onError: (cause: unknown
 /** One revision of a document. Remount it for another file or revision. */
 function OfficeViewer(props: {
   src: string;
+  name: string;
   kind: IOfficeKind;
   /** Undefined when unknown. */
   sizeBytes: number | undefined;
@@ -165,6 +173,12 @@ function OfficeViewer(props: {
       else if (data.type === "notebook")
         finish({ Kind: "notebook", Notebook: data, SizeBytes: sizeBytes });
       else if ("bytes" in data) finish({ Kind: "document", Document: data });
+      else if (data.type === "document")
+        finish({ Kind: "pages", Pages: data, SizeBytes: sizeBytes });
+      else if (data.type === "ods") {
+        clearTimeout(timeout);
+        setState({ Kind: "sheets", Sheets: data.sheets, SizeBytes: sizeBytes, Worker: worker });
+      }
     });
     unlock = (password) => {
       setState({ Kind: "loading" });
@@ -272,6 +286,26 @@ function OfficeViewer(props: {
           </Loading>
         )}
       </Match>
+      <Match when={only("pages")}>
+        {(held) => (
+          <Loading fallback={<SurfaceLoading />}>
+            <DocumentPages document={held().Pages} name={props.name} sizeBytes={held().SizeBytes} />
+          </Loading>
+        )}
+      </Match>
+      <Match when={only("sheets")}>
+        {(held) => (
+          <Loading fallback={<SurfaceLoading />}>
+            <SheetValues
+              sheets={held().Sheets}
+              name={props.name}
+              sizeBytes={held().SizeBytes}
+              positionKey={props.positionKey}
+              worker={held().Worker}
+            />
+          </Loading>
+        )}
+      </Match>
       <Match when={only("document")?.Document} keyed>
         {(document) => (
           <PreparedDocument
@@ -290,6 +324,7 @@ function OfficeViewer(props: {
 
 export default function OfficeFile(props: {
   resource: AssetResource;
+  name: string;
   kind: IOfficeKind;
   /** 0 when unknown. */
   sizeBytes: number;
@@ -315,6 +350,7 @@ export default function OfficeFile(props: {
           {(_revision) => (
             <OfficeViewer
               src={latest() ?? ""}
+              name={props.name}
               kind={props.kind}
               sizeBytes={props.sizeBytes === 0 ? undefined : props.sizeBytes}
               local={isLocalLoopbackHost(location.hostname)}

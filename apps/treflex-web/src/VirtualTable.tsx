@@ -49,6 +49,10 @@ export function VirtualTable(props: {
   columns: number;
   /** Null shows plain lines. */
   header: readonly string[] | null;
+  /** Gives every column one width, instead of measuring what's in it. */
+  evenColumns?: boolean;
+  /** What a row is numbered, when that isn't its place in the table. */
+  rowNumber?: (index: number) => number;
   row: (index: number) => readonly string[] | undefined;
   /** Asked for each page with a row on screen that `row` doesn't have. */
   onNeed: (page: number) => void;
@@ -61,7 +65,8 @@ export function VirtualTable(props: {
   onRevealed: (id: number) => void;
   /** Names the file, so its reading position outlives the view; null forgets it. */
   positionKey: string | null;
-  onCopyAll: (clipboard: DataTransfer) => void;
+  /** Copies the whole table; null copies the rows on screen, as the browser would. */
+  onCopyAll: ((clipboard: DataTransfer) => void) | null;
 }) {
   let scroller: HTMLDivElement | undefined;
   let track!: HTMLDivElement;
@@ -82,7 +87,7 @@ export function VirtualTable(props: {
   const evenPx = () => Math.max(128, Math.min(320, available() / Math.min(props.columns, 6)));
   const widths = createMemo((): readonly number[] | null => {
     if (!table) return [];
-    if (!wide()) return measured();
+    if (!wide() && props.evenColumns !== true) return measured();
     return Array.from({ length: props.columns }, evenPx);
   });
   const tableWidth = () =>
@@ -365,7 +370,7 @@ export function VirtualTable(props: {
 
   return (
     <div class="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-      <Show when={table && !wide() && size().Width > 0}>
+      <Show when={table && !wide() && props.evenColumns !== true && size().Width > 0}>
         <div class="invisible absolute size-0 overflow-hidden" aria-hidden="true">
           <table
             ref={(node) => (measure = node)}
@@ -425,7 +430,7 @@ export function VirtualTable(props: {
         onTouchStart={reader}
         onKeyDown={onKeyDown}
         onCopy={(event) => {
-          if (!allSelected || event.clipboardData === null) return;
+          if (!allSelected || event.clipboardData === null || props.onCopyAll === null) return;
           event.preventDefault();
           props.onCopyAll(event.clipboardData);
         }}
@@ -483,7 +488,7 @@ export function VirtualTable(props: {
                       class="sticky left-0 z-1 shrink-0 border-r border-border bg-background px-2 py-1.5 text-right text-muted-foreground tabular-nums select-none"
                       style={{ width: `${numberPx()}px` }}
                     >
-                      {index + 1 - headerRows}
+                      {props.rowNumber?.(index) ?? index + 1 - headerRows}
                     </div>
                     <Show
                       when={table}
