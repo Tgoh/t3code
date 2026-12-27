@@ -121,8 +121,10 @@ export interface IDiffPanel extends Entity<IDiffPanel> {
 export interface IFilePatch {
   Diff: string | null;
   Truncated: boolean;
-  /** The file content it was read from, or null to read it again after the next comparison. */
+  /** The file content `Diff` was read from, or null when that isn't known. */
   Fingerprint: string | null;
+  /** The next comparison reads it again even if its file is the same. */
+  Again?: true;
   State: "reading" | "read" | "failed";
   /** Tells its latest read from one started before the scope or its whitespace changed. */
   ReadId: string;
@@ -200,7 +202,7 @@ function* readPatches(draft: IDiffPanel, files: readonly IDiffFile[]): ActionGen
       draft.Patches[file.Path] = {
         Diff: held?.Diff ?? null,
         Truncated: held?.Truncated ?? false,
-        Fingerprint: null,
+        Fingerprint: held?.Fingerprint ?? null,
         State: "reading",
         ReadId: readId,
         Overtaken: false,
@@ -253,8 +255,11 @@ const readPatchGroup = action(function* readPatchGroup(
     const held = draft.Patches[path];
     if (held?.ReadId !== readId) continue;
     const read = found.get(path);
-    if (read === undefined) held.State = "failed";
-    else {
+    delete held.Again;
+    if (read === undefined) {
+      held.State = "failed";
+      held.Fingerprint = null;
+    } else {
       held.State = "read";
       held.Diff = read.Diff;
       held.Truncated = read.Truncated;
@@ -267,7 +272,7 @@ const readPatchGroup = action(function* readPatchGroup(
 });
 
 const matches = (patch: IFilePatch, file: IDiffFile) =>
-  patch.Fingerprint !== null && patch.Fingerprint === file.Fingerprint;
+  !patch.Again && patch.Fingerprint !== null && patch.Fingerprint === file.Fingerprint;
 
 const SOURCES: Record<IGitScope, IDiffSource> = {
   branch: "branch-range",
@@ -466,7 +471,7 @@ export function keepDiff(panel: IDiffPanel): { Key: string; Kept: IKeptDiff } | 
         Object.fromEntries(
           Object.entries(panel.Patches)
             .filter(([, patch]) => patch.Diff !== null && patch.State !== "failed")
-            .map(([path, patch]) => [path, { ...patch, State: "read" as const }]),
+            .map(([path, { Again: _, ...patch }]) => [path, { ...patch, State: "read" as const }]),
         ),
       ),
       ReadAt: panel.ReadAt,

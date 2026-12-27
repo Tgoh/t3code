@@ -530,8 +530,8 @@ describe("a Git scope's file list", () => {
     await settled();
     await server.runtime.dispatch(chooseDiffScope, server.sessionId(), "branch");
     await settled();
-    expect(shown()).toMatchObject({ Diff: "patch a 1", State: "reading" });
-    expect(reads).toHaveLength(3);
+    expect(shown()).toMatchObject({ Diff: "patch a 1", State: "read" });
+    expect(reads).toHaveLength(2);
   });
 
   it("rereads when the window comes back, at most every ten seconds", async () => {

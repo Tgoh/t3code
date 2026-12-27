@@ -3680,8 +3680,7 @@ function* reconcileTurn(draft: IThreadSession, panel: IDiffPanel): ActionGenerat
 
 /** The Refresh button, which reads every loaded patch again whether its file changed or not. */
 export const refreshDiff = action(function* refreshDiff(draft: IThreadSession): ActionGenerator {
-  for (const patch of Object.values(diffOf(draft.Panels.Right)?.Patches ?? {}))
-    patch.Fingerprint = null;
+  for (const patch of Object.values(diffOf(draft.Panels.Right)?.Patches ?? {})) patch.Again = true;
   yield* reachRepositories(draft, true);
   yield* reloadDiff(draft);
 });
