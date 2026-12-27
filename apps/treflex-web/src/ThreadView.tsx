@@ -1022,7 +1022,7 @@ const ThreadBodyBody = () => {
     surfaceActions({
       TerminalAvailable: sessionPanels().Terminal,
       FilesAvailable: filesRoot() !== null,
-      DiffAvailable: sessionPanels().Details,
+      DiffAvailable: sessionPanels().Diff,
       SideChatAvailable: sessionPanels().SideChats,
     });
   const openSurface = (kind: ISurfaceKind) => {
