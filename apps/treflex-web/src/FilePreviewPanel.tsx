@@ -69,7 +69,9 @@ import {
   prepareVideoFirstFrame,
   retryMediaUrl,
 } from "./markdownImage";
+import { openFragment, readMarkdownFile } from "./markdownFile";
 import { type IMarkdownTaskRef, withMarkdownTaskChecked } from "./markdownTasks";
+import { RenderedMarkdownFind } from "./RenderedMarkdownFind";
 import OpenThread from "./OpenThread";
 import ThreadSession from "./ThreadSession";
 import { Button } from "./ui/Button";
@@ -219,16 +221,23 @@ function RenderedMarkdown(props: {
     return true;
   };
   return (
-    <ScrollArea class="min-h-0 flex-1">
-      <div class="mx-auto max-w-4xl px-6 py-5">
-        <Markdown
-          text={maskMarkdownFrontmatter(props.text)}
-          fromUser={false}
-          files={{ Cwd: props.cwd, BaseDir: props.baseDir }}
-          onTask={untrack(() => props.onEdit) === undefined ? undefined : toggleTask}
-        />
-      </div>
-    </ScrollArea>
+    <RenderedMarkdownFind content={props.text} rowCount={1}>
+      <ScrollArea class="min-h-0 flex-1">
+        <div class="mx-auto max-w-4xl px-6 py-5" data-markdown-find-row="0">
+          <Markdown
+            text={maskMarkdownFrontmatter(props.text)}
+            fromUser={false}
+            files={{
+              Cwd: props.cwd,
+              BaseDir: props.baseDir,
+              Read: () => readMarkdownFile(maskMarkdownFrontmatter(props.text)),
+              OpenFragment: openFragment,
+            }}
+            onTask={untrack(() => props.onEdit) === undefined ? undefined : toggleTask}
+          />
+        </div>
+      </ScrollArea>
+    </RenderedMarkdownFind>
   );
 }
 
