@@ -25,6 +25,7 @@ import { branchTarget, mergeBranches, WORKTREE_CHANGE_BLOCKED } from "./branchTa
 import { checkout, type IThreadPart } from "./checkout";
 import { ignoresWhitespace } from "./Diff";
 import { ACTIVE_RUN, newestRun } from "./OpenThread";
+import { clockNowEffect } from "./Infrastructure/preferences";
 import { ServerError } from "./Infrastructure/serverError";
 import { toast, toastFailure } from "./Infrastructure/toasts";
 import { moveThreadBranch } from "./GitWork";
@@ -58,6 +59,8 @@ export interface IThreadDetails extends IThreadPart<IThreadDetails> {
   Cwd: string;
   /** The branch comparison's totals; null until read, or when the server can't give them. */
   Changes: IBranchChanges | null;
+  /** When `Changes` was read and at which revision; null once something may have changed since. */
+  ChangesRead: { At: number; Revision: string | null } | null;
   /** The branch comparison's revision, as status last gave it. */
   Revision: string | null;
 }
@@ -72,6 +75,7 @@ export function getDefaultThreadDetails(
     ThreadId: threadId,
     Cwd: cwd,
     Changes: null,
+    ChangesRead: null,
     Revision: null,
   };
 }
@@ -130,6 +134,8 @@ export const Status = action(function* Status(
 export const loadChanges = action(
   function* loadChanges(draft: IThreadDetails): OpenGenerator {
     const selection = yield* getData(draft, "Selection");
+    const { Revision } = draft;
+    draft.ChangesRead = null;
     const [failure, changes] = yield* attempt(
       open(
         branchChangesEffect({
@@ -141,6 +147,7 @@ export const loadChanges = action(
       ServerError,
     );
     draft.Changes = failure ? null : changes;
+    draft.ChangesRead = { At: yield* clockNowEffect(), Revision };
   },
   { whileRunning: "restart" },
 );

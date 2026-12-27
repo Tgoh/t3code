@@ -111,7 +111,7 @@ export interface IDiffPanel extends Entity<IDiffPanel> {
   Error?: string;
   /** The repository the branch or working tree scope reads, and the status revision it was read at. */
   Status?: { EnvironmentId: string; Cwd: string; Revision: string | null };
-  /** When a Git scope was last read. */
+  /** When a Git scope's list was last read; 0 from the start of a read until it lands. */
   ReadAt: number;
   /** Its next showing reads it. */
   Stale: boolean;
@@ -141,6 +141,8 @@ declare module "treflex" {
 const FIRST_FILES = 4;
 // Follows LIVE_REFRESH_MIN_INTERVAL_MS in apps/web/src/hooks/useLiveRefresh.ts.
 const RETURN_FLOOR_MS = 10_000;
+// Follows `diffPreview`'s staleTimeMs in packages/client-runtime/src/state/review.ts.
+const STALE_MS = 5_000;
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 export const comparePaths = (a: string, b: string): number => collator.compare(a, b);
@@ -389,6 +391,7 @@ function* listFiles(draft: IDiffPanel, diff: IBranchDiff): ActionGenerator {
 
 export const loadDiff = action(
   function* loadDiff(draft: IDiffPanel, request: IDiffRequest): OpenGenerator {
+    draft.ReadAt = 0;
     const [failure] = yield* attempt(readDiff(draft, request), ServerError);
     if (failure) draft.Error = failure.message;
     else delete draft.Error;
@@ -400,6 +403,10 @@ export const loadDiff = action(
 export interface IKeptDiff {
   Diff: IBranchDiff;
   Patches: Record<string, IFilePatch>;
+  /** When it was read, or 0 once something may have changed since. */
+  ReadAt: number;
+  /** The status revision it was read at, or null when status hadn't said. */
+  Revision: string | null;
 }
 
 /** Follows `diffIgnoreWhitespace` in apps/web/src/components/DiffPanel.tsx. */
@@ -462,6 +469,8 @@ export function keepDiff(panel: IDiffPanel): { Key: string; Kept: IKeptDiff } | 
             .map(([path, patch]) => [path, { ...patch }]),
         ),
       ),
+      ReadAt: panel.ReadAt,
+      Revision: status.Revision,
     },
   };
 }
@@ -479,8 +488,22 @@ export const followDiffStatus = action(function* followDiffStatus(
 ): ActionGenerator {
   if (draft.Scope === "turn") return;
   const held = draft.Status;
-  if (held?.EnvironmentId !== environmentId || held.Cwd !== cwd) {
-    draft.Status = { EnvironmentId: environmentId, Cwd: cwd, Revision: null };
+  const followed = held?.EnvironmentId === environmentId && held.Cwd === cwd;
+  const recent =
+    draft.Text === null &&
+    kept !== null &&
+    kept.Revision !== null &&
+    (yield* clockNowEffect()) - kept.ReadAt < STALE_MS &&
+    // Only another load stops one that's still answering for the comparison being left.
+    !(yield* inFlight(loadDiff, draft)) &&
+    (!followed || held.Revision === kept.Revision);
+  if (!followed) {
+    // Status that has moved since a recent comparison reads it again when it arrives.
+    draft.Status = {
+      EnvironmentId: environmentId,
+      Cwd: cwd,
+      Revision: recent ? kept.Revision : null,
+    };
     yield* openResource(draft, "Diff/Status", {
       type: "vcsStatus",
       action: Status,
@@ -498,6 +521,8 @@ export const followDiffStatus = action(function* followDiffStatus(
     const { Files, ...diff } = kept.Diff;
     const files = Files?.map((file) => ({ ...file }));
     yield* listFiles(draft, files === undefined ? diff : { ...diff, Files: files });
+    draft.ReadAt = kept.ReadAt;
+    if (recent) return;
   }
   yield* handOff(loadDiff(draft, { Scope: draft.Scope, EnvironmentId: environmentId, Cwd: cwd }));
 });

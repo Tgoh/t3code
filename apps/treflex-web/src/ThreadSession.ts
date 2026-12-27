@@ -3535,11 +3535,17 @@ function* readDiff(draft: IThreadSession, panel: IDiffPanel): ActionGenerator {
 function keptDiff(draft: IThreadSession, panel: IDiffPanel, cwd: string): IKeptDiff | null {
   const kept = draft.KeptDiffs?.[keptDiffKey(cwd, panel)];
   if (kept !== undefined) return kept;
-  const compared = draft.Details?.Cwd === cwd ? draft.Details.Changes?.Compared : undefined;
+  const details = draft.Details?.Cwd === cwd ? draft.Details : null;
+  const compared = details?.Changes?.Compared;
   return panel.Scope === "branch" &&
     panel.ComparesWith === undefined &&
     compared?.IgnoreWhitespace === panel.IgnoreWhitespace
-    ? { Diff: compared.Diff, Patches: {} }
+    ? {
+        Diff: compared.Diff,
+        Patches: {},
+        ReadAt: details?.ChangesRead?.At ?? 0,
+        Revision: details?.ChangesRead?.Revision ?? null,
+      }
     : null;
 }
 
@@ -3598,6 +3604,8 @@ export const followWorkspace = action(function* followWorkspace(
     if (!previewsFromUrl(surface.Panel.Source.Path)) surface.Panel.Stale = true;
   }
   if (draft.Panels.Right.Tree !== null) draft.Panels.Right.Tree.Stale = true;
+  for (const kept of Object.values(draft.KeptDiffs ?? {})) kept.ReadAt = 0;
+  if (draft.Details !== null) draft.Details.ChangesRead = null;
   yield* readShown(draft);
   const panel = diffOf(draft.Panels.Right);
   if (panel === null) return;

@@ -50,6 +50,7 @@ import {
   diffLoading,
   diffRepositoriesError,
   fitDetails,
+  followWorkspace,
   openDiff,
   openDiffCommit,
   refreshDiff,
@@ -344,6 +345,73 @@ describe("a Git scope's file list", () => {
     expect(shown?.Files?.map((file) => file.Path)).toEqual(["branch.ts"]);
     expect(shown?.Patches["branch.ts"]?.State).toBe("read");
     expect(read).toEqual([["branch.ts"], ["tree.ts"]]);
+  });
+
+  it("doesn't read a comparison again within five seconds, unless Git or the files moved since", async () => {
+    const asks: string[] = [];
+    const server = await openThread({
+      branchChanges: (ask: { IgnoreWhitespace: boolean }) => ({
+        Insertions: 1,
+        Deletions: 0,
+        BaseRef: "main",
+        Compared: { IgnoreWhitespace: ask.IgnoreWhitespace, Diff: listing([changed("a")]) },
+      }),
+      branchDiff: (ask: IBranchAsk) => {
+        asks.push(ask.Source);
+        return listing([changed("a")]);
+      },
+      filePatches: (ask: IPatchesAsk) => ask.Files.map(patchOf),
+    });
+    const status = (revision: string) => ({
+      WorkingTree: `tree ${revision}`,
+      BranchChanges: revision,
+      IsRepo: true,
+      RefName: "feature",
+    });
+    const moveGit = (revision: string) =>
+      fireResource(
+        server.runtime,
+        diffOf(server.session().Panels.Right)!,
+        "Diff/Status",
+        status(revision),
+      );
+    const choose = async (scope: "branch" | "unstaged") => {
+      await server.runtime.dispatch(chooseDiffScope, server.sessionId(), scope);
+      await settled();
+      return asks.splice(0);
+    };
+    server.device.Now = 100_000;
+    await fireResource(server.runtime, server.session().Details!, "Details/Status", status("1"));
+    await server.runtime.dispatch(fitDetails, server.session(), true);
+    await settled();
+    server.device.Now += 4_000;
+    await server.runtime.dispatch(openDiff, server.sessionId(), "branch", null);
+    await settled();
+    expect(asks).toEqual([]);
+
+    await moveGit("1");
+    await settled();
+    expect(asks).toEqual([]);
+    await moveGit("2");
+    await settled();
+    expect(asks.splice(0)).toEqual(["branch-range"]);
+
+    expect(await choose("unstaged")).toEqual(["working-tree"]);
+    server.device.Now += 4_000;
+    expect(await choose("branch")).toEqual([]);
+    await moveGit("3");
+    await settled();
+    expect(asks.splice(0)).toEqual(["branch-range"]);
+
+    await choose("unstaged");
+    server.device.Now += 5_000;
+    expect(await choose("branch")).toEqual(["branch-range"]);
+
+    await choose("unstaged");
+    await server.runtime.dispatch(followWorkspace, server.sessionId());
+    await settled();
+    asks.length = 0;
+    expect(await choose("branch")).toEqual(["branch-range"]);
   });
 
   it("lets go of what isn't on screen: kept comparisons with the thread, and large patches", async () => {
