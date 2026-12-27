@@ -36,7 +36,7 @@ function* respond(
   threadId: string,
   response: Pick<
     IRespondRequest,
-    "Decision" | "Answers" | "Dismiss" | "ModelSelection" | "Feedback"
+    "Decision" | "Answers" | "Attachments" | "Dismiss" | "ModelSelection" | "Feedback"
   >,
   heldCommandId: string | null = null,
 ): OpenGenerator {
@@ -67,11 +67,13 @@ export const answerRequest = action(
     decision: IApprovalDecision | null,
     answers: Record<string, string | ReadonlyArray<string>> | null,
     modelSelection: IWireModelSelection | null = null,
+    attachments: IRespondRequest["Attachments"] | null = null,
   ): OpenGenerator {
     if (!canAnswer(draft)) return;
     yield* respond(draft, environmentId, threadId, {
       Decision: decision,
       Answers: answers,
+      ...(attachments === null ? {} : { Attachments: attachments }),
       ...(modelSelection === null ? {} : { ModelSelection: modelSelection }),
     });
   },

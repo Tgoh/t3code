@@ -203,7 +203,7 @@ export default defineConfig(({ mode }) => ({
       configFile: new URL("../../third-party-licenses.config.json", import.meta.url),
       packageManifests: [
         { bundle: "web", path: new URL("./package.json", import.meta.url) },
-        // The document workers in officeStock.ts bundle packages only this one names.
+        // The workers in stockFiles.ts bundle packages only this one names.
         { bundle: "web", path: new URL("../web/package.json", import.meta.url) },
         { bundle: "server", path: new URL("../server/package.json", import.meta.url) },
       ],
@@ -267,6 +267,7 @@ export default defineConfig(({ mode }) => ({
               // The scan doesn't follow workers, and one whose packages it missed reloads the test.
               optimizeDeps: {
                 entries: [
+                  "../web/src/components/files/binaryPreview.worker.ts",
                   "../web/src/components/files/officePreview.worker.ts",
                   "../web/src/components/files/office/*.worker.ts",
                 ],

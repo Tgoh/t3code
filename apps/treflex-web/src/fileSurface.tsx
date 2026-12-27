@@ -1,10 +1,11 @@
 import type { AssetResource } from "@t3tools/contracts";
+import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { createEffect, createSignal, Show, untrack } from "solid-js";
 import { useEntity, useProvider, useResource, useSelect } from "treflex-solid";
 
 import Environment from "./Environment";
 import FileCodeView from "./FileCodeView";
-import { revisionedUrl } from "./filePreview";
+import { isSelectAllKey, revisionedUrl } from "./filePreview";
 import { useMediaUrl } from "./Markdown";
 import { colorScheme } from "./Preferences";
 import { rowConnection } from "./Shell";
@@ -17,6 +18,20 @@ export const NOTICE =
 
 export const SUBHEADER =
   "flex h-10 min-h-10 shrink-0 items-center gap-2 border-b border-border/60 bg-background px-3";
+
+export const counted = (count: number, noun: string, plural = `${noun}s`) =>
+  `${count.toLocaleString()} ${count === 1 ? noun : plural}`;
+
+// Follows selectRenderedContentOnSelectAll in fileSurfaceChrome.tsx.
+/** Select all takes `container`'s contents, unless a field or a view inside it answered. */
+export function selectContents(event: KeyboardEvent, container: HTMLElement) {
+  // Sees fields inside a shadow root too, such as a code view's find bar.
+  const origin = event.composedPath()[0];
+  if (event.defaultPrevented || (origin as Element).matches("input, textarea")) return;
+  if (!isSelectAllKey(event, isMacPlatform(navigator.platform))) return;
+  event.preventDefault();
+  container.ownerDocument.getSelection()?.selectAllChildren(container);
+}
 
 export function SurfaceLoading() {
   return (

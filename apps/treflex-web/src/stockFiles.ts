@@ -1,6 +1,11 @@
 // Every file this client loads from apps/web, so an upstream rename breaks here alone. Import only
 // files that reach no React and no `~/` module at run time. Listed in docs/stock-logic.md.
 
+export { archiveImageUrl } from "../../web/src/components/files/archiveImageUrl";
+export type {
+  BinaryWorkerRequest,
+  BinaryWorkerResult,
+} from "../../web/src/components/files/binaryPreviewProtocol";
 export { default as documentPageCss } from "../../web/src/components/files/documentPages.css?inline";
 export { default as documentPageHtml } from "../../web/src/components/files/documentPages.html?raw";
 export {
@@ -75,6 +80,16 @@ export {
   type Selection,
   selectionKeyReducer,
 } from "../../web/node_modules/@betteroffice/xlsx/dist/headless.js";
+
+/** Loaded on demand, because it brings JSZip, which would join every Office file's download. */
+export const loadBinaryProtocol = () =>
+  import("../../web/src/components/files/binaryPreviewProtocol");
+
+/** Opens an archive, disk image or database with stock's limits, off the main thread. */
+export const startBinaryWorker = () =>
+  new Worker(new URL("../../web/src/components/files/binaryPreview.worker.ts", import.meta.url), {
+    type: "module",
+  });
 
 /** Opens a document with stock's limits on untrusted files, off the main thread. */
 export const startOfficeWorker = () =>

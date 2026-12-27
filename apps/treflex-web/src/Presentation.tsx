@@ -9,7 +9,7 @@ import {
   type SlideMethods,
   type SlideSummary,
   startSlideWorker,
-} from "./officeStock";
+} from "./stockFiles";
 
 // Follows apps/web/src/components/files/office/Presentation.tsx.
 

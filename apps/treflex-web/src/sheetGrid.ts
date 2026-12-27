@@ -32,7 +32,7 @@ import {
   type SheetMethods,
   shiftGrid,
   SupersededError,
-} from "./officeStock";
+} from "./stockFiles";
 import { isPressMove } from "./pressPointer";
 
 // Follows SpreadsheetGrid's effect in apps/web/src/components/files/office/Spreadsheet.tsx.

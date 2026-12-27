@@ -75,6 +75,8 @@ export interface IRespondRequest {
   RequestId: string;
   Decision: IApprovalDecision | null;
   Answers: Record<string, string | ReadonlyArray<string>> | null;
+  /** Uploaded files sent with the answers, by question id. */
+  Attachments?: Record<string, IWireAttachment[]>;
   Dismiss?: true;
   /** Why an approval is declined, for a provider that takes it. */
   Feedback?: string;

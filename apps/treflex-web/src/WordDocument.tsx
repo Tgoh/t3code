@@ -11,7 +11,7 @@ import {
   type WordMethods,
   type WordPageSize,
   type WordSpan,
-} from "./officeStock";
+} from "./stockFiles";
 
 // Follows apps/web/src/components/files/office/WordDocument.tsx.
 

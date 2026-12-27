@@ -2,10 +2,10 @@ import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments"
 import { createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
 
 import { SurfaceAction } from "./FileHeader";
-import { NOTICE, SUBHEADER } from "./fileSurface";
+import { counted, NOTICE, SUBHEADER } from "./fileSurface";
 import { ChevronLeft, ChevronRight } from "./icons";
 import { PREVIEW_PAGE_ROWS } from "./largeText";
-import { columnName, type OfficeWorkerRequest, type OfficeWorkerResult } from "./officeStock";
+import { columnName, type OfficeWorkerRequest, type OfficeWorkerResult } from "./stockFiles";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/Select";
 import { VirtualTable } from "./VirtualTable";
 
@@ -13,9 +13,6 @@ import { VirtualTable } from "./VirtualTable";
 
 type ISheets = Extract<OfficeWorkerResult, { type: "ods" }>["sheets"];
 type IRows = readonly (readonly string[])[];
-
-const counted = (count: number, noun: string) =>
-  `${count.toLocaleString()} ${noun}${count === 1 ? "" : "s"}`;
 
 function SheetTable(props: {
   name: string;
@@ -114,7 +111,7 @@ export default function SheetValues(props: {
                   if (value !== null) setIndex(Number(value));
                 }}
               >
-                <SelectTrigger size="compact" class="max-w-full" aria-label="Sheet">
+                <SelectTrigger size="xs" class="max-w-full" aria-label="Sheet">
                   <SelectValue>{nameOf(index())}</SelectValue>
                 </SelectTrigger>
                 <SelectPopup>
