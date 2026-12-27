@@ -80,7 +80,7 @@ function threadUrl(client: ClientName, threadId: string): string {
 }
 
 const composerSelector = (client: ClientName) =>
-  client === "stock" ? "div.composer-tiptap[contenteditable='true']" : "textarea";
+  client === "stock" ? "div.composer-tiptap[contenteditable='true']" : "[data-composer-editor]";
 
 async function metrics(cdp: CDPSession): Promise<Record<string, number>> {
   const { metrics: list } = await cdp.send("Performance.getMetrics");

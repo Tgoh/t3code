@@ -487,6 +487,10 @@ body {
   word-spacing: 0.01px;
 }
 
+.composer-tiptap p {
+  margin: 0;
+}
+
 :where(svg.lucide) {
   flex: none;
   height: 16px;
@@ -750,7 +754,7 @@ body {
 /* iOS Safari zooms the page into any focused field under 16px. !important outranks each
    field's own font-size, including text-* utilities in the later utilities layer. */
 @media (max-width: 639px), (pointer: coarse) {
-  :is(input:not([type="checkbox"], [type="radio"]), textarea, select) {
+  :is(input:not([type="checkbox"], [type="radio"]), textarea, select, .composer-prompt) {
     font-size: 16px !important;
   }
 }
