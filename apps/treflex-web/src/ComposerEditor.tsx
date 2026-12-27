@@ -20,6 +20,7 @@ import {
   ComposerImeSelectAll,
   ComposerUndoGroupingExtension,
   installSteadyIdleCaret,
+  isCaretOnVisualEdge,
   keydownIdentity,
   markdownSelection,
   restoreReplayedEnter,
@@ -80,6 +81,8 @@ export interface IComposerEditorHandle {
   readonly element: HTMLElement;
   text(): string;
   selection(): ComposerSelectionRange;
+  /** Whether a caret, not a selection, is on the first or last line as drawn, wrapping included. */
+  caretOnEdge(edge: "start" | "end"): boolean;
   focused(): boolean;
   focus(): void;
   focusEnd(): void;
@@ -446,6 +449,8 @@ export function ComposerEditor(props: IComposerEditorProps) {
       element: view.dom,
       text: () => docText(editor.state),
       selection: () => markdownSelection(editor),
+      caretOnEdge: (edge) =>
+        isCaretOnVisualEdge(view, docText(editor.state), markdownSelection(editor).start, edge),
       focused: () => document.activeElement === view.dom,
       focus,
       focusEnd: () => {

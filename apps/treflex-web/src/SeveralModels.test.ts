@@ -1,0 +1,273 @@
+import { fireResource, settled } from "treflex";
+import { describe, expect, it } from "vite-plus/test";
+
+import { newThread } from "./Environment";
+import type { IStartTurn } from "./Infrastructure/commandEffects";
+import { serverFailure, unansweredFailure } from "./Infrastructure/serverError";
+import type { IStashEntry } from "./Infrastructure/stashMemory";
+import type { IWireShellItem } from "./Infrastructure/wire";
+import { draftWorkspace } from "./newThreadWorkspace";
+import { chosenModels, chosenModelsLabel, offersSeveralModels } from "./SeveralModels";
+import { configSnapshot, connect, copy, replayProvider, WIRE_SETTINGS } from "./testing/server";
+import {
+  addAttachments,
+  chooseModel,
+  effectiveModel,
+  runtimeModes,
+  send,
+  setDraft,
+  toggleModel,
+} from "./ThreadSession";
+
+const MODELS = [
+  { slug: "one", name: "One", isDefault: true },
+  { slug: "two", name: "Two" },
+  { slug: "three", name: "Three" },
+];
+
+const FILE = {
+  Id: "file-1",
+  Kind: "file" as const,
+  Name: "a.txt",
+  MimeType: "text/plain",
+  SizeBytes: 1,
+  PastedText: false,
+};
+
+async function draftIn({
+  provider = {},
+  startTurn,
+  isRepo = true,
+}: {
+  provider?: Record<string, unknown>;
+  startTurn?: (turn: IStartTurn) => unknown;
+  isRepo?: boolean;
+} = {}) {
+  const sent: IStartTurn[] = [];
+  const forgotten: string[] = [];
+  let stash: IStashEntry[] = [];
+  const server = await connect({
+    commands: {
+      listBranches: () => ({
+        Refs: [
+          { Name: "main", IsRemote: false, Current: true, IsDefault: true, WorktreePath: null },
+        ],
+        NextCursor: null,
+        Total: 1,
+      }),
+      unapprovedLayout: () => [],
+      storedStash: () => copy(stash),
+      addToStash: ({ Entry }) => {
+        stash = [copy(Entry), ...stash];
+        return "kept";
+      },
+      startTurn: (turn: IStartTurn) => {
+        sent.push(copy(turn));
+        return startTurn?.(turn);
+      },
+    },
+    resources: {
+      methods: {
+        "Composer/Files": {
+          stored: () => [],
+          upload: (_ctx: unknown, id: string) => ({
+            type: "file",
+            id: `up-${id}`,
+            name: "a.txt",
+            mimeType: "text/plain",
+            sizeBytes: 1,
+          }),
+          forget: (_ctx: unknown, ids: string[]) => void forgotten.push(...ids),
+          stash: () => ({ Refused: null, Files: [], Oversized: [], Unreadable: [] }),
+        },
+      },
+    },
+  });
+  const config = configSnapshot([replayProvider({ models: MODELS, ...provider })], {
+    ...WIRE_SETTINGS,
+    favorites: [],
+  });
+  Object.assign(config.config, {
+    environment: { capabilities: { requiredWorktreeBootstrap: true } },
+  });
+  await server.sendConfig(config);
+  await server.sendShell({
+    kind: "snapshot",
+    snapshot: {
+      snapshotSequence: 1,
+      projects: [{ id: "project-1", title: "One", workspaceRoot: "/repo" }],
+      threads: [],
+    },
+  } as unknown as IWireShellItem);
+  await server.runtime.dispatch(newThread, server.envId(), "project-1");
+  await settled();
+  const threadId = server.environment().Local.SelectedThreadId!;
+  const session = () => server.session(threadId);
+  await fireResource(server.runtime, session().Details!, "Details/Status", {
+    WorkingTree: "a",
+    BranchChanges: null,
+    IsRepo: isRepo,
+    RefName: isRepo ? "main" : null,
+  });
+  await settled();
+  const instance = session().SeededModel?.instanceId ?? "devReplay";
+  return {
+    ...server,
+    sent,
+    forgotten,
+    stash: () => stash,
+    draft: session,
+    chosen: () => server.runtime.select(chosenModels, session())?.map((held) => held.Model) ?? null,
+    shown: () => server.runtime.select(effectiveModel, session())?.model,
+    pick: (model: string) => server.runtime.dispatch(chooseModel, session(), instance, model),
+    toggle: (model: string) => server.runtime.dispatch(toggleModel, session(), instance, model),
+    write: (text: string) => server.runtime.dispatch(setDraft, session(), text),
+    post: async () => {
+      await server.runtime.dispatch(send, session());
+      await settled();
+    },
+  };
+}
+
+const models = (sent: IStartTurn[]) => sent.map((turn) => turn.ModelSelection?.model);
+
+describe("choosing several models", () => {
+  it("adds and removes models, and goes back to one with the last left", async () => {
+    const at = await draftIn();
+    expect(at.runtime.select(offersSeveralModels, at.draft())).toBe(true);
+    await at.pick("one");
+    await at.toggle("two");
+    expect(at.chosen()).toEqual(["one", "two"]);
+    expect(at.runtime.select(draftWorkspace, at.draft())?.Mode).toBe("worktree");
+    await at.toggle("one");
+    expect(at.chosen()).toBeNull();
+    expect(at.runtime.select(draftWorkspace, at.draft())?.Mode).toBe("local");
+    expect(at.shown()).toBe("two");
+    await at.toggle("two");
+    expect(at.chosen()).toBeNull();
+    expect(at.shown()).toBe("two");
+  });
+
+  it("goes back to one with a plain pick", async () => {
+    const at = await draftIn();
+    await at.toggle("two");
+    await at.pick("three");
+    expect(at.chosen()).toBeNull();
+    expect(at.shown()).toBe("three");
+  });
+
+  it("names two models and counts the rest", () => {
+    const named = (Name: string) => ({ InstanceId: "a", Model: Name, Name, Driver: undefined });
+    expect(chosenModelsLabel(["A", "B"].map(named))).toBe("A, B");
+    expect(chosenModelsLabel(["A", "B", "C", "D"].map(named))).toBe("A, B, 2 more");
+  });
+
+  it("offers the permissions any chosen provider supports", async () => {
+    const at = await draftIn({ provider: { supportedRuntimeModes: ["full-access"] } });
+    await at.toggle("two");
+    expect(at.runtime.select(runtimeModes, at.draft())).toEqual(["full-access"]);
+  });
+});
+
+describe("sending to several models", () => {
+  it("starts a thread and worktree for each, and leaves the box empty for the next", async () => {
+    const at = await draftIn();
+    await at.toggle("two");
+    await at.write("go");
+    await at.runtime.dispatch(addAttachments, at.draft(), [FILE], null);
+    await at.post();
+    expect(models(at.sent)).toEqual(["one", "two"]);
+    expect(new Set(at.sent.map((turn) => turn.ThreadId)).size).toBe(2);
+    expect(at.sent.map((turn) => turn.ThreadId)).not.toContain(at.draft().ThreadId);
+    for (const turn of at.sent) {
+      expect(turn).toMatchObject({ Text: "go", Attachments: [{ id: "up-file-1" }] });
+      expect(turn.NewThread).toMatchObject({
+        Branch: "main",
+        WorktreePath: null,
+        NewWorktree: { ProjectCwd: "/repo", BaseBranch: "main" },
+      });
+    }
+    expect(at.draft()).toMatchObject({ Draft: "", Attachments: [] });
+    expect(at.draft().NewThreadProjectId).toBe("project-1");
+    expect(at.chosen()).toEqual(["one", "two"]);
+    expect(at.forgotten).toEqual(["file-1"]);
+    expect(at.takeToasts()).toMatchObject([{ Title: "Started 2 threads in background" }]);
+  });
+
+  it("brings the message back for the models that failed", async () => {
+    const at = await draftIn({
+      startTurn: (turn) => {
+        if (turn.ModelSelection?.model === "two") throw serverFailure("No room.");
+      },
+    });
+    await at.toggle("two");
+    await at.write("go");
+    await at.post();
+    expect(at.takeToasts()).toMatchObject([
+      { Title: "Started 1 thread in background" },
+      { Title: "Could not start two", Description: "No room." },
+    ]);
+    expect(at.draft().Draft).toBe("go");
+    expect(at.chosen()).toEqual(["two"]);
+    await at.post();
+    expect(models(at.sent)).toEqual(["one", "two", "two"]);
+    expect(at.sent[2]!.ThreadId).not.toBe(at.sent[1]!.ThreadId);
+  });
+
+  it("retries an unanswered start under the same ids", async () => {
+    let answers = false;
+    const at = await draftIn({
+      startTurn: (turn) => {
+        if (turn.ModelSelection?.model === "two" && !answers) throw unansweredFailure();
+      },
+    });
+    await at.toggle("two");
+    await at.write("go");
+    await at.post();
+    answers = true;
+    await at.post();
+    const [, first, second] = at.sent;
+    expect(second).toEqual(first);
+    expect(at.draft().Draft).toBe("");
+    expect(at.draft().ModelStarts).toEqual({});
+  });
+
+  it("stashes a failed message when another was typed meanwhile", async () => {
+    let fail!: (error: unknown) => void;
+    const at = await draftIn({
+      startTurn: (turn) =>
+        turn.ModelSelection?.model === "two"
+          ? new Promise((_, reject) => (fail = reject))
+          : undefined,
+    });
+    await at.toggle("two");
+    await at.write("first");
+    await at.runtime.dispatch(send, at.draft());
+    await at.write("second");
+    fail(serverFailure("No room."));
+    await settled();
+    expect(at.draft().Draft).toBe("second");
+    expect(at.stash().map((entry) => entry.Text)).toEqual(["first"]);
+    expect(at.environment().Local.Stash).toHaveLength(1);
+  });
+
+  it("sends nothing outside a Git project", async () => {
+    const at = await draftIn({ isRepo: false });
+    await at.toggle("two");
+    await at.write("go");
+    await at.post();
+    expect(at.sent).toEqual([]);
+    expect(at.draft().Draft).toBe("go");
+    expect(at.takeToasts()).toMatchObject([{ Title: "Choose models and a base branch" }]);
+  });
+
+  it("sends nothing while a chosen provider isn't ready", async () => {
+    const at = await draftIn({ provider: { status: "error" } });
+    await at.pick("one");
+    await at.toggle("two");
+    await at.write("go");
+    await at.post();
+    expect(at.sent).toEqual([]);
+    expect(at.draft().SendError).toBe("Provider for one is unavailable.");
+  });
+});

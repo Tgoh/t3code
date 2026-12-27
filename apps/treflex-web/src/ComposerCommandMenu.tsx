@@ -216,14 +216,17 @@ export function ComposerCommandMenu(props: {
           class="max-h-72 min-h-0 scroll-pb-6"
         >
           <CommandGroup>
-            <For each={props.menu.items()}>
+            <For each={props.menu.items()} keyed={(item) => item.Id}>
               {(item, index) => {
-                const icon = ICONS[item.Kind];
                 const active = () => index() === props.menu.highlight();
                 let row: HTMLElement | undefined;
-                createEffect(active, (isActive) => {
-                  if (isActive) row?.scrollIntoView({ block: "nearest" });
-                });
+                createEffect(
+                  // A new query keeps the first row when it still matches, but starts from the top.
+                  () => (active() ? props.trigger.query : null),
+                  (query) => {
+                    if (query !== null) row?.scrollIntoView({ block: "nearest" });
+                  },
+                );
                 return (
                   <CommandItem
                     active={active()}
@@ -233,9 +236,9 @@ export function ComposerCommandMenu(props: {
                       if (!active()) props.menu.highlightAt(index());
                     }}
                     onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => props.onPick(item)}
+                    onClick={() => props.onPick(item())}
                   >
-                    <Show when={icon}>
+                    <Show when={ICONS[item().Kind]}>
                       {(shown) => (
                         <Dynamic
                           component={shown().Icon}
@@ -244,24 +247,26 @@ export function ComposerCommandMenu(props: {
                         />
                       )}
                     </Show>
-                    <Show when={item.Driver}>{(driver) => <ProviderIcon driver={driver()} />}</Show>
-                    <Show when={item.Path}>
+                    <Show when={item().Driver}>
+                      {(driver) => <ProviderIcon driver={driver()} />}
+                    </Show>
+                    <Show when={item().Path}>
                       {(path) => <FileIcon path={path()} class="size-4 shrink-0" />}
                     </Show>
                     <span class="flex min-w-0 flex-1 items-center gap-2">
                       <span class="min-w-0 max-w-[45%] shrink-0 truncate font-sans text-xs font-medium">
                         <Show
-                          when={item.Kind === "skill" && item.Label.startsWith(SKILL_PREFIX)}
-                          fallback={item.Label}
+                          when={item().Kind === "skill" && item().Label.startsWith(SKILL_PREFIX)}
+                          fallback={item().Label}
                         >
                           <span class="text-secondary-label">{SKILL_PREFIX}</span>
-                          {item.Label.slice(SKILL_PREFIX.length)}
+                          {item().Label.slice(SKILL_PREFIX.length)}
                         </Show>
                       </span>
                       <span class="min-w-0 flex-1 truncate text-left text-secondary-label text-xs">
-                        {item.Description}
+                        {item().Description}
                       </span>
-                      <Show when={item.Source}>
+                      <Show when={item().Source}>
                         {(source) => (
                           <Badge class="ms-auto" variant="secondary">
                             <Dynamic

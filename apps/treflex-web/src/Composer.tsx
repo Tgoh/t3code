@@ -80,7 +80,7 @@ import { arrowStep } from "./listNavigation";
 import { useNavigation } from "./navigation";
 import { useOverlays } from "./overlays";
 import { cloneSendBlock, ProjectCloneBanner, useProjectClone } from "./ProjectClone";
-import { caretOnEdge, type IPromptHistoryPosition, stepPromptHistory } from "./promptHistory";
+import { type IPromptHistoryPosition, stepPromptHistory } from "./promptHistory";
 import { advanceLabel, answerPlaceholder, type IAnswering } from "./questions";
 import { trace } from "./scrollTrace";
 import { StageArt } from "./StageArt";
@@ -1033,8 +1033,7 @@ export function Composer(props: {
     const current = held().Draft;
     if (historyPosition() === null && current.length > 0) return false;
     const direction = event.key === "ArrowUp" ? "backward" : "forward";
-    const { start, end } = editor.selection();
-    if (!caretOnEdge(current, start, end, direction)) return false;
+    if (!editor.caretOnEdge(direction === "backward" ? "start" : "end")) return false;
     if (direction === "forward") setLoadingEarlier(false);
     else if (loadingEarlier()) return true;
     const position = historyPosition();
