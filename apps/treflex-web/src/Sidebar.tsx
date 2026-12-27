@@ -30,7 +30,12 @@ import {
 import type { IWireThreadShell } from "./Infrastructure/wire";
 import { withShortcut } from "./keybindings";
 import { useMessageSearch } from "./messageSearch";
-import { CONFIRM_UNPIN_EVENT, RENAME_THREAD_EVENT, useNavigation } from "./navigation";
+import {
+  CONFIRM_UNPIN_EVENT,
+  RENAME_THREAD_EVENT,
+  scrollToSetting,
+  useNavigation,
+} from "./navigation";
 import { groupResults, type ISearchResult, rankMessages, searchThreads } from "./threadSearch";
 import { FolderHeader, ProjectMenu, RemoveProjectDialog } from "./ProjectFolder";
 import { createListDrag } from "./listDrag";
@@ -94,6 +99,7 @@ import {
   newThread,
   projectCommand,
   reorderPin,
+  snoozeThreads,
   threadCommand,
 } from "./Environment";
 import { minute } from "./Infrastructure/clock";
@@ -107,7 +113,8 @@ import {
   toggleProjectScope,
   toggleShelf,
 } from "./Preferences";
-import { writeSetting } from "./Settings";
+import { openView, writeSetting } from "./Settings";
+import { SNOOZE_OPTIONS_ID } from "./settingsPages";
 
 const CONNECTION_LABEL: Record<string, string> = {
   connected: "connected",
@@ -1033,9 +1040,14 @@ const SidebarBody = () => {
             <Portal>
               <CustomSnoozeDialog
                 onSnooze={(until) => {
-                  for (const id of held().Ids)
-                    void dispatch(threadCommand, environment, id, { Kind: "snooze", Until: until });
+                  void dispatch(snoozeThreads, environment, held().Ids, until);
                   if (held().Bulk) clearPicked();
+                }}
+                onEditOptions={() => {
+                  sheet.setOpen(false);
+                  void dispatch(openView, environment, { Kind: "settings", Page: "threads" }).then(
+                    () => scrollToSetting(SNOOZE_OPTIONS_ID),
+                  );
                 }}
                 onClose={() => setCustomSnooze(null)}
               />

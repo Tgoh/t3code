@@ -162,10 +162,10 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 - At 390px wide, the diff toolbar's scope select is cut to "C.." and the "+N -N" count overlaps the refresh icon.
 - Command palette: no "Open settings" or "Project settings" actions.
 - Sidebar: the active list uses stock's order key, but stock's inbox places a few threads differently (`ask me` here), and there's no working shelf.
-- Sidebar: snoozing the open thread, from a preset, Custom… or the bulk menu, leaves it open, where stock's `performSnooze` moves on to the next row as settling does.
-- Sidebar: no auto-settle toggle, no drag across rows from a Settle, Un-settle or Wake button to apply it to each (stock's sweep), and no Archived undo notice after an archive; the way back is Settings, Archived.
-- Sidebar, multi-select: Ctrl or Cmd-click and Shift-click select rows, and the bulk menu acts on them. Each thread's command toasts its own failure, where stock's bulk snooze and delete toast once for the batch, and a bulk unpin doesn't ask for the Unpin confirmation. Selected rows can't be dragged together. A Regenerate title send the server refuses toasts on its own rather than counting in the batch's toast.
-- Custom snooze: the date is the browser's date input, not stock's calendar popover, the amount is a plain number field, and there's no "Edit snooze options" link, since the Threads settings page has no snooze presets yet.
+- Sidebar: no auto-settle toggle, and no drag across rows from a Settle, Un-settle or Wake button to apply it to each (stock's sweep).
+- Sidebar: only an archive shows the undo notice, where stock's also covers settling, snoozing, unpinning and discarding a draft.
+- Sidebar, multi-select: Ctrl or Cmd-click and Shift-click select rows, and the bulk menu acts on them. Each delete toasts its own failure, where stock's bulk delete toasts once for the batch, and a bulk unpin doesn't ask for the Unpin confirmation. Selected rows can't be dragged together. A Regenerate title send the server refuses toasts on its own rather than counting in the batch's toast.
+- Custom snooze: the date is the browser's date input, not stock's calendar popover, and the amount is a plain number field, as it is in Settings, Threads, Snooze options.
 - Sidebar: every settled thread is streamed, where stock omits older ones and pages them in.
 - Sidebar: grouped by project, pinned threads lead their own folder, in pin order, where stock lists them in one Pinned section above the folders, so a closed folder hides its pins. Dragging reorders pins only within their folder.
 - Sidebar, whose turn it is (Tam's choice; keep it through upstream syncs): gray means only that there's nothing for you to do.
@@ -235,7 +235,7 @@ Settings opens in place of the thread view, not as stock's modal, and keeps the 
 - General: no language select or desktop quit shortcut. Project grouping turns on as "repository" rather than stock's remembered last mode.
 - Providers: enable and disable, hide (one or all), reorder, favorite and filter models only. Models keep the stored order rather than stock's favorites-first grouping. No adding or removing instances, display name or accent edits, setup, runtime or environment forms, custom models, provider refresh, usage-provider hubs, text generators, health check interval or idle compaction, and no project-scoped enable override. Favorites aren't migrated when the server's `favorites` is still null. Providers other than Claude and Codex show no icon.
 - Projects: name, pin, archive and remove for a picked project. No icon picker, new-thread defaults, actions or checkout grouping.
-- Threads: no default model, fallback model or text generation model pickers, and no snooze presets. The workspace select offers "Default" for the inherited value, where stock shows what it resolves to.
+- Threads: no default model, fallback model or text generation model pickers. The workspace select offers "Default" for the inherited value, where stock shows what it resolves to.
 - Keybindings: read-only list with search; editing, recording, conflict warnings and Open keybindings.json aren't built.
 - Archive: one environment, no right-click menu, and a failure goes to the sidebar's error line rather than a toast.
 - About: the server's version, not the client build's, and no update, update track, mobile app or welcome rows.

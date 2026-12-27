@@ -104,6 +104,8 @@ import { toastManager } from "./ui/toastStore";
 import { copyText } from "./clipboard";
 import { Switch } from "./ui/Switch";
 import { Textarea } from "./ui/Textarea";
+import { scrollToSetting } from "./navigation";
+import { SnoozePresetsRow } from "./SnoozePresetsRow";
 import { VoiceSetup } from "./VoiceSettings";
 import type { IShell } from "./Shell";
 import { archivedThreadCommand, currentProjectId, projectCommand } from "./Environment";
@@ -172,7 +174,11 @@ export function SettingsView(props: { page: string }) {
                 <Sections sections={SETTINGS_SECTIONS.chat} />
               </Match>
               <Match when={page() === "threads"}>
-                <Sections sections={SETTINGS_SECTIONS.threads} />
+                <Sections sections={SETTINGS_SECTIONS.threads.slice(0, SNOOZE_SECTION_INDEX)} />
+                <SettingsSection title="Snooze">
+                  <SnoozePresetsRow />
+                </SettingsSection>
+                <Sections sections={SETTINGS_SECTIONS.threads.slice(SNOOZE_SECTION_INDEX)} />
               </Match>
               <Match when={page() === "voice"}>
                 <VoiceSetup />
@@ -201,6 +207,10 @@ export function SettingsView(props: { page: string }) {
   );
 }
 
+const SNOOZE_SECTION_INDEX = SETTINGS_SECTIONS.threads.findIndex(
+  (entry) => entry.Title === "Usage limits",
+);
+
 const SEARCH_ITEMS = settingsSearchItems();
 
 function SettingsNav(props: { page: string }) {
@@ -214,7 +224,7 @@ function SettingsNav(props: { page: string }) {
   const open = (item: ISettingsSearchItem) => {
     setQuery("");
     void dispatch(openView, environment, { Kind: "settings", Page: item.Page }).then(() =>
-      document.querySelector(`[data-setting-id="${item.Id}"]`)?.scrollIntoView({ block: "center" }),
+      scrollToSetting(item.Id),
     );
   };
   const onKeyDown = (event: KeyboardEvent) => {
@@ -581,7 +591,7 @@ function SettingRowView(props: { row: ISettingRow; held: ISettingsHeld }) {
   );
 }
 
-function ResetButton(props: { label: string; onClick: () => void }) {
+export function ResetButton(props: { label: string; onClick: () => void }) {
   return (
     <Button
       variant="ghost-muted"

@@ -21,6 +21,7 @@ import {
   selectThread,
   settleThread,
   settleThreads,
+  snoozeThreads,
   threadCommand,
   toggleSettleOpenThread,
 } from "./Environment";
@@ -1022,6 +1023,63 @@ describe("the sidebar", () => {
       ["a2", "settle"],
     ]);
     expect(server.environment().Local.SelectedThreadId).toBe("a3");
+  });
+
+  it("snoozes threads, moving on from the open one once it's snoozed, with one toast for a batch", async () => {
+    const until = "2099-01-01T00:00:00.000Z";
+    const at = "2026-01-01T00:00:00.000Z";
+    const refused = new Set<string>();
+    const sent: string[] = [];
+    const server = await connect({
+      commands: {
+        threadCommand: (effect: { ThreadId: string; Command: IThreadCommand }) => {
+          if (effect.Command.Kind === "visit") return;
+          if (refused.has(effect.ThreadId)) throw serverFailure(`${effect.ThreadId} is busy`);
+          expect(effect.Command).toEqual({ Kind: "snooze", Until: until });
+          sent.push(effect.ThreadId);
+        },
+      },
+    });
+    await server.sendShell({
+      kind: "snapshot",
+      snapshot: {
+        snapshotSequence: 1,
+        projects: [{ id: "a", title: "Alpha", workspaceRoot: "/a" }],
+        threads: [
+          row("a1", "a", "2026-01-05T00:00:00.000Z"),
+          row("a2", "a", "2026-01-04T00:00:00.000Z"),
+          row("a3", "a", "2026-01-03T00:00:00.000Z"),
+          row("done", "a", at, { settledOverride: "settled", settledAt: at }),
+        ],
+        archivedThreads: [],
+      },
+    } as unknown as IWireShellItem);
+    const envId = server.envId();
+    const selected = () => server.environment().Local.SelectedThreadId;
+    const snooze = (...ids: string[]) => server.runtime.dispatch(snoozeThreads, envId, ids, until);
+    const toasts = () => server.takeToasts().map((toast) => [toast.Title, toast.Description]);
+
+    await server.runtime.dispatch(selectThread, envId, "a1");
+    await snooze("a3");
+    expect(selected()).toBe("a1");
+    await snooze("a1", "a2");
+    expect(sent).toEqual(["a3", "a1", "a2"]);
+    expect(selected()).toBe("a3");
+    expect(toasts()).toEqual([]);
+
+    refused.add("a3").add("a2");
+    await snooze("a3");
+    expect(selected()).toBe("a3");
+    await snooze("a3", "a2");
+    await snooze("a3", "a1", "a2");
+    await snooze("a1", "a2");
+    expect(toasts()).toEqual([
+      ["Failed to snooze thread", "a3 is busy"],
+      ["Failed to snooze threads", "a3 is busy"],
+      ["Failed to snooze 2 threads", "a3 is busy"],
+      ["Failed to snooze 1 thread", "a2 is busy"],
+    ]);
+    expect(selected()).toBe("a3");
   });
 
   it("moves past a next thread that another client settled, snoozed or deleted while the settle was pending", async () => {

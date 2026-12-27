@@ -7,6 +7,7 @@ import {
 import { createSignal, createUniqueId, Show, untrack } from "solid-js";
 
 import Environment from "./Environment";
+import { Settings2 } from "./icons";
 import { Button } from "./ui/Button";
 import {
   Dialog,
@@ -32,6 +33,7 @@ const wallClock = () => new Date();
 // Follows CustomSnoozeDialog in apps/web/src/components/CustomSnoozeDialog.tsx.
 export function CustomSnoozeDialog(props: {
   onSnooze: (snoozedUntil: string) => void;
+  onEditOptions: () => void;
   onClose: () => void;
 }) {
   const environment = useProvider(Environment);
@@ -162,6 +164,19 @@ export function CustomSnoozeDialog(props: {
             </Show>
           </DialogPanel>
           <DialogFooter>
+            <Button
+              type="button"
+              variant="ghost-muted"
+              size="multiline"
+              class="sm:mr-auto"
+              onClick={() => {
+                props.onClose();
+                props.onEditOptions();
+              }}
+            >
+              <Settings2 />
+              Edit snooze options
+            </Button>
             <Button type="button" variant="outline" onClick={props.onClose}>
               Cancel
             </Button>

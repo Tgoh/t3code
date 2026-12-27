@@ -1,5 +1,6 @@
 import { formatWorkingDurationLabel } from "@t3tools/client-runtime/state/models";
 import {
+  pickSnoozePreset,
   resolveSnoozePresets,
   type SnoozePreset,
 } from "@t3tools/client-runtime/state/thread-settled";
@@ -95,12 +96,14 @@ import {
   selectThread,
   settleThread,
   settleThreads,
+  snoozeThreads,
   threadCommand,
 } from "./Environment";
 import {
   confirmThreadArchive,
   confirmThreadDelete,
   confirmThreadUnpin,
+  snoozePresets,
   timestampFormat,
 } from "./Settings";
 import { minute } from "./Infrastructure/clock";
@@ -675,25 +678,35 @@ export function ThreadCard(props: {
   );
 }
 
-function useSnoozePresets(canSnoozeNow: () => boolean) {
-  const environment = useProvider(Environment);
-  const environmentMinute = useSelect(minute, environment);
-  const environmentTimestampFormat = useSelect(timestampFormat, environment);
-  return createMemo(() =>
-    canSnoozeNow()
-      ? resolveSnoozePresets(new Date(environmentMinute()), {
-          formatTime: (date) => shortTimestamp(date.toISOString(), environmentTimestampFormat()),
-        })
-      : [],
-  );
-}
-
 function SnoozeSubmenu(props: {
   label: string;
-  presets: ReadonlyArray<SnoozePreset>;
   onSnooze: (until: string) => void;
   onCustom: () => void;
 }) {
+  const environment = useProvider(Environment);
+  const environmentMinute = useSelect(minute, environment);
+  const environmentPresets = useSelect(snoozePresets, environment);
+  const environmentTimestampFormat = useSelect(timestampFormat, environment);
+  const presets = createMemo(() =>
+    resolveSnoozePresets(new Date(environmentMinute()), {
+      presets: environmentPresets(),
+      formatTime: (date) => shortTimestamp(date.toISOString(), environmentTimestampFormat()),
+    }),
+  );
+  const pick = (preset: SnoozePreset) => {
+    const picked = pickSnoozePreset({
+      shown: presets(),
+      id: preset.id,
+      now: new Date(),
+      presets: environmentPresets(),
+    });
+    if (picked !== undefined) return props.onSnooze(picked.snoozedUntil);
+    toastManager.add({
+      type: "warning",
+      title: "Could not snooze thread",
+      description: "That snooze time has passed. Choose another time.",
+    });
+  };
   return (
     <MenuSub>
       <MenuSubTrigger>
@@ -701,17 +714,15 @@ function SnoozeSubmenu(props: {
         {props.label}
       </MenuSubTrigger>
       <MenuSubPopup>
-        <For each={props.presets}>
+        <For each={presets()}>
           {(preset) => (
-            <MenuItem onClick={() => props.onSnooze(preset.snoozedUntil)}>
+            <MenuItem onClick={() => pick(preset)}>
               {preset.label}
               <MenuItemDetail>{preset.whenLabel}</MenuItemDetail>
             </MenuItem>
           )}
         </For>
-        <Show when={props.presets.length > 0}>
-          <MenuSeparator />
-        </Show>
+        <MenuSeparator />
         <MenuItem onClick={props.onCustom}>Custom…</MenuItem>
       </MenuSubPopup>
     </MenuSub>
@@ -743,7 +754,6 @@ export function ThreadMenu(props: {
   const settled = () => props.thread.settledOverride === "settled";
   const pinned = () => props.thread.pinnedAt != null;
   const canSnoozeNow = () => !snoozed() && canSnooze(props.thread, subagent(), now());
-  const presets = useSnoozePresets(canSnoozeNow);
   const regenerating = () => props.thread.titleRegeneration != null;
   const run = (command: IThreadCommand) =>
     dispatch(threadCommand, environment, props.thread.id, command);
@@ -759,8 +769,7 @@ export function ThreadMenu(props: {
       <Show when={canSnoozeNow()}>
         <SnoozeSubmenu
           label="Snooze"
-          presets={presets()}
-          onSnooze={(until) => run({ Kind: "snooze", Until: until })}
+          onSnooze={(until) => void dispatch(snoozeThreads, environment, [props.thread.id], until)}
           onCustom={props.onCustomSnooze}
         />
       </Show>
@@ -887,7 +896,6 @@ export function BulkThreadMenu(props: {
     props.threads.every((thread) =>
       canSnooze(thread, shellSubagentRequests()[thread.id], environmentMinute()),
     );
-  const presets = useSnoozePresets(canSnoozeAll);
   const each = (threads: IWireThreadShell[], command: IThreadCommand) => {
     for (const thread of threads) void dispatch(threadCommand, environment, thread.id, command);
     props.onDone();
@@ -929,8 +937,10 @@ export function BulkThreadMenu(props: {
       <Show when={canSnoozeAll()}>
         <SnoozeSubmenu
           label={`Snooze (${count()})`}
-          presets={presets()}
-          onSnooze={(until) => each(props.threads, { Kind: "snooze", Until: until })}
+          onSnooze={(until) => {
+            void dispatch(snoozeThreads, environment, ids(), until);
+            props.onDone();
+          }}
           onCustom={props.onCustomSnooze}
         />
       </Show>
