@@ -1545,6 +1545,8 @@ export const LOCAL_SIMULATORS_ID = "localSimulators";
 export const VERSION_CONTROL_ID = "sourceControl";
 export const ISSUE_TRACKERS_ID = "issueTrackers";
 export const BACKGROUND_ACTIVITY_ID = "backgroundActivity";
+export const USAGE_PROVIDERS_ID = "usageProviders";
+export const TEXT_GENERATORS_ID = "textGenerators";
 export const PROVIDER_HEALTH_ID = "providerHealthInterval";
 export const DELETE_NOW_ID = "storageDeleteNow";
 export const DIAGNOSTICS_ID = "diagnostics";
@@ -1586,6 +1588,20 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
   },
   { Id: "providers", Title: "Providers", Page: "providers", Description: "Enable provider status" },
   { Id: "models", Title: "Models", Page: "providers", Description: "Hide reorder favorite filter" },
+  {
+    Id: USAGE_PROVIDERS_ID,
+    Title: "Usage providers",
+    Page: "providers",
+    Description:
+      "usage sources CLIProxyAPI CLI proxy hub quota subscription limits management key add remove",
+  },
+  {
+    Id: TEXT_GENERATORS_ID,
+    Title: "Text generators",
+    Page: "providers",
+    Description:
+      "model api api key openai openrouter anthropic ollama lm studio custom endpoint base url thread titles commit messages",
+  },
   { Id: "projectName", Title: "Name", Page: "projects", Description: "Project name" },
   { Id: "projectPin", Title: "Pin", Page: "projects", Description: "Pinned projects" },
   { Id: "projectArchive", Title: "Archive", Page: "projects", Description: "Archive project" },

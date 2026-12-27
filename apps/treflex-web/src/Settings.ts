@@ -457,15 +457,29 @@ export const saveServerSettings = action(function* saveServerSettings(
   return !failure;
 });
 
+/**
+ * Saves a patch, which can hold a secret, and answers why the server refused it, or null. For a
+ * dialog, which would cover the toast.
+ */
+export const trySettings = action(
+  function* trySettings(
+    draft: IEnvironment,
+    patch: IWireSettingsPatch,
+  ): OpenGenerator<string | null> {
+    return yield* open(
+      saveSecretSettingsEffect({ EnvironmentId: draft.EnvironmentId, Patch: patch }),
+    );
+  },
+  { redactArgs: true },
+);
+
 /** `saveServerSettings` for a patch that holds a secret. */
 export const saveSecretSettings = action(
   function* saveSecretSettings(
     draft: IEnvironment,
     patch: IWireSettingsPatch,
   ): OpenGenerator<boolean> {
-    const refusal = yield* open(
-      saveSecretSettingsEffect({ EnvironmentId: draft.EnvironmentId, Patch: patch }),
-    );
+    const refusal = yield* trySettings(draft, patch);
     if (refusal !== null) yield* toastFailure("Setting not saved", serverFailure(refusal));
     return refusal === null;
   },

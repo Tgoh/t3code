@@ -2,10 +2,11 @@
 import { getProviderClient } from "@t3tools/client-runtime/provider-clients";
 import type { AcpRegistryUrlAuthAction, ProviderInstanceId } from "@t3tools/contracts";
 import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, lazy, Loading, Show } from "solid-js";
 import { useDispatch, useProvider } from "treflex-solid";
 
 import { AccentPicker } from "./AccentPicker";
+import { type IServerProvider, isCheckingAcpAgent, managesAcpAgent } from "./acpAgent";
 import { CodexRuntimeRows } from "./CodexRuntimeRows";
 import Environment from "./Environment";
 import { ChevronRight, ExternalLink, Trash2, Undo2 } from "./icons";
@@ -45,11 +46,14 @@ import {
 } from "./ui/AlertDialog";
 import { Badge } from "./ui/Badge";
 import { Button, buttonVariants } from "./ui/Button";
+import { Caught } from "./ui/Caught";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./ui/Collapsible";
 import { DraftInput } from "./ui/DraftInput";
 import { Presence } from "./ui/Presence";
 import { Switch } from "./ui/Switch";
 import { VariableFieldRow, VariablesRow } from "./VariableRows";
+
+const AcpAgentSection = lazy(() => import("./AcpAgentSection"));
 
 const VERSION = "font-mono text-[11px] font-normal text-muted-foreground";
 
@@ -200,6 +204,12 @@ export function ProviderEditor(props: {
   const instance = createMemo(() => instanceOf(props.config.settings, row()));
   const live = () =>
     props.config.providers.find((provider) => provider.instanceId === row().InstanceId);
+  const agent = createMemo<IServerProvider | null>((held) => {
+    const provider = live();
+    if (provider === undefined) return null;
+    if (managesAcpAgent(provider)) return provider;
+    return held?.instanceId === provider.instanceId && isCheckingAcpAgent(provider) ? held : null;
+  });
   const sources = useSecretSources();
   const edit = (change: IInstanceEdit) => props.onEdit(row(), change);
   const idPrefix = () => `provider-instance-${row().InstanceId}`;
@@ -414,6 +424,24 @@ export function ProviderEditor(props: {
           />
         </Fixed>
       </SettingsSection>
+
+      <Show when={agent()?.instanceId} keyed>
+        <Caught
+          fallback={
+            <p role="alert" class="m-0 px-4 text-[13px] text-destructive">
+              Couldn't load the agent's settings. Reload to try again.
+            </p>
+          }
+        >
+          <Loading fallback={null}>
+            <AcpAgentSection
+              provider={agent()!}
+              checking={agent() !== live()}
+              canManage={props.canManage}
+            />
+          </Loading>
+        </Caught>
+      </Show>
 
       <SettingsSection title="Models">
         <p class="m-0 px-4 py-3 text-[13px] text-muted-foreground">

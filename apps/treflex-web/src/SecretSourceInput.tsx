@@ -59,6 +59,7 @@ function SecretSourceSelect(props: {
   value: string | null;
   sources: readonly SecretRequestSource[];
   label: string;
+  size: "sm" | "default";
   onValueChange: (provider: string | null) => void;
 }) {
   const chosen = () => props.sources.find((source) => source.id === props.value);
@@ -70,7 +71,7 @@ function SecretSourceSelect(props: {
       onValueChange={(next) => props.onValueChange(next === TYPED ? null : next)}
     >
       <SelectTrigger
-        size="sm"
+        size={props.size}
         class="w-auto min-w-0 shrink-0"
         aria-label={`${props.label} source`}
         title={title()}
@@ -210,7 +211,10 @@ export function SecretSourceInput(props: {
   /** Whether the field can be saved: not while a provider is picked without a reference for it. */
   onValidityChange?: (valid: boolean) => void;
   placeholder?: string | undefined;
+  /** Small by default, as in a settings row. */
+  size?: "sm" | "default";
 }) {
+  const size = () => props.size ?? "sm";
   // A provider picked here applies only once there's a reference for it.
   const [picked, setPicked] = createSignal<string | null>(null);
   const [rejected, setRejected] = createSignal<string | null>(null);
@@ -255,6 +259,7 @@ export function SecretSourceInput(props: {
           value={provider()}
           sources={props.sources}
           label={props.label}
+          size={size()}
           onValueChange={pick}
         />
       </Show>
@@ -263,7 +268,7 @@ export function SecretSourceInput(props: {
         fallback={
           <SecretInput
             id={props.id}
-            size="sm"
+            size={size()}
             class="min-w-0 flex-1"
             aria-label={props.label}
             configured={props.configured}
@@ -283,7 +288,7 @@ export function SecretSourceInput(props: {
           <div class="flex min-w-0 items-center gap-1.5">
             <DraftInput
               id={props.id}
-              size="sm"
+              size={size()}
               font="mono"
               class="min-w-0 flex-1"
               value={rejected() ?? reference()}

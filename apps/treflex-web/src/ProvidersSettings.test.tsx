@@ -80,6 +80,8 @@ async function opened(
     permissions?: readonly string[];
     instances?: Record<string, IStoredInstance>;
     config?: Record<string, unknown>;
+    /** Read again by each `echo`. */
+    settings?: Record<string, unknown>;
     commands?: IEffectStubs;
   } = {},
 ) {
@@ -141,6 +143,7 @@ async function opened(
       {
         ...WIRE_SETTINGS,
         favorites: [],
+        ...given.settings,
         providerInstances: Object.fromEntries(
           Object.entries(instances).map(([id, instance]) => [
             id,
@@ -624,5 +627,291 @@ describe("adding and removing provider instances", () => {
       },
     });
     expect(managed.button("Add provider")).toBeUndefined();
+    expect(managed.button("Add hub")).toBeDefined();
+    expect(managed.host.textContent).not.toContain("Text generators");
+  });
+});
+
+const alertText = () => document.querySelector("dialog [role=alert]")?.textContent ?? null;
+
+const typed = (input: HTMLInputElement, text: string) => {
+  input.value = text;
+  input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  flush();
+};
+
+type IOpenedPage = Awaited<ReturnType<typeof opened>>;
+
+function expectNoKey(app: IOpenedPage) {
+  expect(app.records.length).toBeGreaterThan(0);
+  expect(app.records.join("\n")).not.toContain(KEY);
+  expect(JSON.stringify(app.server.runtime.state)).not.toContain(KEY);
+}
+
+describe("usage providers", () => {
+  it("adds a hub whose key stays out of the log, after a refusal, and removes it once confirmed", async () => {
+    await import("./AddUsageSourceDialog");
+    let refusal: string | null = "Not today.";
+    const saved: unknown[] = [];
+    const settings: Record<string, unknown> = {};
+    const app = await opened({
+      settings,
+      commands: {
+        saveSecretSettings: (effect) => {
+          saved.push(effect.Patch);
+          return refusal;
+        },
+      },
+    });
+    await app.press(app.button("Add hub"));
+    const add = () =>
+      [...document.querySelectorAll<HTMLButtonElement>("dialog button")].find(
+        (entry) => entry.textContent.trim() === "Add hub",
+      )!;
+    typed(app.field("Hub URL"), "https://hub.example:8318");
+    expect(add().disabled).toBe(true);
+    typed(app.field("Management key"), KEY);
+    await app.press(add());
+    expect(alertText()).toBe("Not today.");
+    refusal = null;
+    await app.press(add());
+    expect(document.querySelector("dialog")).toBeNull();
+    const source = {
+      kind: "cliproxy",
+      url: "https://hub.example:8318",
+      managementKey: KEY,
+      enabled: true,
+    };
+    expect(saved.at(-1)).toEqual({ usageLimitSources: { "cliproxy-hub.example-8318": source } });
+    expectNoKey(app);
+
+    settings.usageLimitSources = { hub: { ...source, managementKey: "", label: "Work hub" } };
+    await app.echo();
+    await app.press(app.labelled("Remove Work hub"));
+    expect(app.patches).toEqual([]);
+    await app.press(
+      [...document.querySelectorAll<HTMLButtonElement>("dialog button")].find(
+        (entry) => entry.textContent.trim() === "Remove",
+      )!,
+    );
+    expect(app.patches).toEqual([{ usageLimitSources: { hub: null } }]);
+  });
+});
+
+describe("text generators", () => {
+  const MODELS = [{ id: "gpt-tiny", name: "GPT Tiny" }];
+  const GENERATOR = {
+    kind: "openaiCompatible",
+    baseUrl: "https://api.openai.com/v1",
+    apiKey: "stored-marker",
+    enabled: true,
+  };
+
+  it("checks a new generator before saving it, then points a task at it and tests it", async () => {
+    await import("./TextGeneratorWizard");
+    let unreachable: string | null = "The key was refused.";
+    const saved: unknown[] = [];
+    const settings: Record<string, unknown> = {};
+    const app = await opened({
+      settings,
+      commands: {
+        checkGenerator: () =>
+          unreachable === null ? { Data: MODELS, Error: null } : { Data: null, Error: unreachable },
+        testGenerator: () => Promise.reject(serverFailure("No credit left.")),
+        saveSecretSettings: (effect) => {
+          saved.push(effect.Patch);
+          return null;
+        },
+      },
+    });
+    await app.press(app.button("Add generator"));
+    expect(app.button("Connect").disabled).toBe(true);
+    typed(app.field("API key"), KEY);
+    await app.press(app.button("Connect"));
+    expect(alertText()).toBe("The key was refused.");
+    expect(saved).toEqual([]);
+    unreachable = null;
+    await app.press(app.button("Connect"));
+    expect(saved).toEqual([{ textGenerators: { openai: { ...GENERATOR, apiKey: KEY } } }]);
+    expectNoKey(app);
+
+    settings.textGenerators = { openai: GENERATOR };
+    settings.textGenerationModelSelection = { instanceId: "openai", model: "gpt-tiny" };
+    await app.echo();
+    expect(document.querySelector("dialog")?.textContent).toContain(
+      "OpenAI is connected and lists 1 model.",
+    );
+    await app.press(app.labelled("Test the model for Thread titles and other generated text"));
+    expect(alertText()).toBe("No credit left.");
+  });
+
+  it("edits one without its key, and won't bring back one that was removed", async () => {
+    await import("./TextGeneratorWizard");
+    const saved: unknown[] = [];
+    const settings: Record<string, unknown> = { textGenerators: { openai: GENERATOR } };
+    const app = await opened({
+      settings,
+      config: {
+        environment: {
+          serverVersion: "1.2.3",
+          platform: { os: "windows" },
+          capabilities: { textGeneratorUpdates: true },
+        },
+      },
+      commands: {
+        checkGenerator: () => ({ Data: MODELS, Error: null }),
+        saveSecretSettings: (effect) => {
+          saved.push(effect.Patch);
+          return null;
+        },
+      },
+    });
+    await app.press(app.labelled("Enable OpenAI"));
+    expect(saved.at(-1)).toEqual({
+      textGenerators: { openai: { update: { ...GENERATOR, enabled: false } } },
+    });
+    await app.press(app.labelled("More actions for OpenAI"));
+    await app.press(
+      [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(
+        (entry) => entry.textContent === "Edit",
+      )!,
+    );
+    typed(app.field("Name (optional)"), "Mine");
+    await app.press(app.button("Save and continue"));
+    expect(saved.at(-1)).toEqual({
+      textGenerators: { openai: { update: { ...GENERATOR, label: "Mine" } } },
+    });
+    await app.press(app.button("Back"));
+    settings.textGenerators = {};
+    await app.echo();
+    expect(alertText()).toBe("This text generator no longer exists.");
+    expect(app.button("Save and continue").disabled).toBe(true);
+  });
+});
+
+describe("an ACP agent", () => {
+  const session = (id: string) => ({
+    sessionId: id,
+    cwd: "/repo",
+    additionalDirectories: [],
+    title: `Session ${id}`,
+    updatedAt: null,
+    importedThreadId: null,
+  });
+
+  async function agent(commands: IEffectStubs) {
+    await import("./AcpAgentSection");
+    const app = await opened({
+      instances: { made_up: { driver: "acpRegistry", displayName: "Made-up" } },
+      config: {
+        providers: [
+          wireProvider("made_up", [], {
+            driver: "acpRegistry",
+            nativeSessions: { canList: true, canLoad: true, canResume: false, canDelete: true },
+            configurableProviders: true,
+          }),
+        ],
+      },
+      commands,
+    });
+    await app.server.sendShell({
+      kind: "snapshot",
+      snapshot: {
+        snapshotSequence: 1,
+        projects: [{ id: "project-1", title: "One", workspaceRoot: "/repo" }],
+        threads: [],
+      },
+    } as never);
+    await app.press(app.labelled("Select Made-up"));
+    return app;
+  }
+
+  it("lists its sessions by page, imports one until its history is copied, and deletes another", async () => {
+    const deleted: string[] = [];
+    let failure: string | null = "The history couldn't be read.";
+    const app = await agent({
+      acpSessions: (effect) =>
+        effect.Cursor === null
+          ? { Sessions: [session("a")], NextCursor: "next" }
+          : { Sessions: [session("b")], NextCursor: null },
+      importAcpSession: () => ({ ThreadId: "thread-9", Imported: true, Error: failure }),
+      deleteAcpSession: (effect) => void deleted.push(effect.SessionId),
+    });
+    await app.press(app.button("List sessions"));
+    await app.press(app.button("Load more"));
+    const row = (id: string) =>
+      [...app.host.querySelectorAll("li")].find((entry) =>
+        entry.textContent.includes(`Session ${id}`),
+      )!;
+    const [take, remove] = row("a").querySelectorAll("button");
+    await app.press(take!);
+    expect(take!.textContent).toBe("Import");
+    expect(remove!.disabled).toBe(true);
+    failure = null;
+    await app.press(take!);
+    expect(take!.textContent).toBe("Imported");
+    expect(app.server.takeToasts()).toMatchObject([
+      { Title: "Could not import ACP session", Description: "The history couldn't be read." },
+      { Title: "ACP session imported" },
+    ]);
+
+    await app.press(row("b").querySelectorAll("button")[1]!);
+    expect(deleted).toEqual([]);
+    await app.press(
+      [...document.querySelectorAll<HTMLButtonElement>("dialog button")].find(
+        (entry) => entry.textContent === "Delete",
+      )!,
+    );
+    expect(deleted).toEqual(["b"]);
+    expect(row("b")).toBeUndefined();
+  });
+
+  it("saves write-only headers, and never quotes or keeps them", async () => {
+    const sent: unknown[] = [];
+    const app = await agent({
+      acpProviders: () => [
+        { providerId: "main", supported: ["openai"], required: false, current: null },
+      ],
+      configureAcpProvider: (effect) => {
+        sent.push(effect.Routing);
+        return null;
+      },
+    });
+    await app.press(app.button("List providers"));
+    const headers = () => app.labelled("main write-only headers JSON");
+    typed(app.labelled("main base URL"), "https://api.example.com");
+    typed(headers(), `{"Authorization": ${KEY}}`);
+    await app.press(app.button("Save"));
+    expect(app.host.querySelector("[role=alert]")?.textContent).toBe("Headers must be valid JSON.");
+    expect(sent).toEqual([]);
+    typed(headers(), JSON.stringify({ Authorization: KEY }));
+    await app.press(app.button("Save"));
+    expect(sent).toEqual([
+      { ApiType: "openai", BaseUrl: "https://api.example.com", Headers: { Authorization: KEY } },
+    ]);
+    expect(headers().value).toBe("");
+    expect(app.host.textContent).toContain("Configured");
+    expect(app.button("Disable")).toBeDefined();
+    expectNoKey(app);
+
+    const publish = async (extra: Parameters<typeof wireProvider>[2]) => {
+      await app.server.sendConfig({
+        version: 1,
+        type: "providerStatuses",
+        payload: { providers: [wireProvider("made_up", [], { driver: "acpRegistry", ...extra })] },
+      });
+      await settled();
+      flush();
+    };
+    const able = {
+      nativeSessions: { canList: true, canLoad: true, canResume: false },
+      configurableProviders: true,
+    };
+    await publish({ checkedAt: "2026-11-18T00:00:00.000Z" });
+    expect(app.button("Disable").disabled).toBe(true);
+    await publish(able);
+    expect(app.button("Disable").disabled).toBe(false);
+    await publish({ ...able, configurableProviders: false });
+    expect(app.button("Disable")).toBeUndefined();
   });
 });

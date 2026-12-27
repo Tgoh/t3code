@@ -3,6 +3,7 @@ import {
   providerAccentForegroundColor,
   providerInstanceTabMetrics,
 } from "@t3tools/client-runtime/state/provider-instance-display";
+import type { JSX } from "@solidjs/web";
 import type { ProjectIconColor } from "@t3tools/contracts";
 import type { IconNode } from "lucide";
 import { useResource, useDispatch, useEntity, useProvider } from "treflex-solid";
@@ -229,6 +230,8 @@ export function ProviderIcon(props: {
   driver: string | undefined;
   /** An ACP Registry agent's own icon, drawn in place of the protocol's mark. */
   registryIcon?: string | null | undefined;
+  /** Draws the mark of something that isn't a provider driver. */
+  mark?: () => JSX.Element;
   size?: number | undefined;
   badge?: IInstanceBadge | undefined;
   /** An empty badge, drawn only for an instance with an accent. */
@@ -241,12 +244,14 @@ export function ProviderIcon(props: {
   const size = () => props.size ?? 16;
   const placement = () => props.placement ?? (size() >= 20 ? "overlap" : "inline");
   const badge = () =>
-    !hasProviderIcon(props.driver) || (props.dot && props.badge?.Accent === undefined)
+    (props.mark === undefined && !hasProviderIcon(props.driver)) ||
+    (props.dot && props.badge?.Accent === undefined)
       ? undefined
       : props.badge;
-  const mark = () => (
-    <ProviderMark driver={props.driver} registryIcon={props.registryIcon} size={size()} />
-  );
+  const mark = () =>
+    props.mark?.() ?? (
+      <ProviderMark driver={props.driver} registryIcon={props.registryIcon} size={size()} />
+    );
   return (
     <Show when={badge()} fallback={mark()}>
       {(held) => (

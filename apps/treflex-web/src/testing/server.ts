@@ -165,6 +165,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/sourceControlSettings")
   | typeof import("../Infrastructure/stashMemory")
   | typeof import("../Infrastructure/terminalMemory")
+  | typeof import("../Infrastructure/textGenerators")
   | typeof import("../Infrastructure/toasts")
   | typeof import("../Infrastructure/usageMemory");
 
