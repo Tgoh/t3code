@@ -533,11 +533,12 @@ describe("chips", () => {
     expect(chips()).toEqual([]);
   });
 
-  it("clicks a chip's button without moving the caret", async () => {
+  it("clicks a chip's button without moving the caret or taking focus", async () => {
     const { host, editor } = mount({ value: `${FILE} end` });
     editor.focusEnd();
     await userEvent.click(host.querySelector(".chip")!);
     expect(chipClicks).toEqual(["src/a.ts"]);
+    expect(document.activeElement).toBe(editor.element);
     expect(editor.selection().start).toBe(FILE.length + 4);
   });
 

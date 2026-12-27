@@ -180,7 +180,7 @@ export function ComposerEditor(props: IComposerEditorProps) {
   let appliedKey: string | null | undefined;
   let reported = { text: "", start: 0, end: 0 };
   let lastKeydown = { code: "", shiftKey: false };
-  const owner = getOwner();
+  const chipOwner = createRoot(() => getOwner());
   let offered: { skills: readonly ServerProviderSkill[]; models: ReadonlySet<string> } = {
     skills: [],
     models: new Set(),
@@ -209,7 +209,14 @@ export function ComposerEditor(props: IComposerEditorProps) {
       const dom = document.createElement("span");
       dom.className =
         "composer-chip relative inline-flex min-w-0 max-w-full select-none items-baseline";
-      const dispose = runWithOwner(owner, () =>
+      // Taking focus would move the box from under the finger on a phone, and lose the click.
+      const keepFocus = (event: Event) => {
+        if (event.target instanceof Element && event.target.closest("button") !== null)
+          event.preventDefault();
+      };
+      dom.addEventListener("pointerdown", keepFocus);
+      dom.addEventListener("mousedown", keepFocus);
+      const dispose = runWithOwner(chipOwner, () =>
         createRoot((stop) => {
           insert(dom, () => props.chips.render(chipOf(node.attrs)));
           return stop;
