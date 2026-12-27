@@ -442,7 +442,7 @@ describe("a Git scope's file list", () => {
     expect(patches()).toEqual(["e"]);
 
     await server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
-    size = 2_000_001;
+    size = 4_000_001;
     await server.runtime.dispatch(refreshDiff, id);
     await settled();
     await server.runtime.dispatch(selectThread, server.envId(), "other");
@@ -509,6 +509,29 @@ describe("a Git scope's file list", () => {
     await server.runtime.dispatch(refreshDiff, server.sessionId());
     await settled();
     expect(diffOf(server.session().Panels.Right)?.Patches["a"]?.Diff).toBe("read 2");
+  });
+
+  it("keeps a file's lines when its scope is left while they're read again", async () => {
+    const { reads, patches } = heldReads();
+    const server = await openThread({
+      branchDiff: (ask: IBranchAsk) =>
+        listing(ask.Source === "branch-range" ? [changed("a")] : [], { Diff: "" }),
+      filePatches: patches,
+    });
+    const shown = () => diffOf(server.session().Panels.Right)?.Patches["a"];
+    await server.runtime.dispatch(openDiff, server.sessionId(), "branch", null);
+    await settled();
+    reads[0]!.Answer([patchOf(changed("a"))]);
+    await settled();
+    await server.runtime.dispatch(refreshDiff, server.sessionId());
+    await settled();
+    expect(reads).toHaveLength(2);
+    await server.runtime.dispatch(chooseDiffScope, server.sessionId(), "unstaged");
+    await settled();
+    await server.runtime.dispatch(chooseDiffScope, server.sessionId(), "branch");
+    await settled();
+    expect(shown()).toMatchObject({ Diff: "patch a 1", State: "reading" });
+    expect(reads).toHaveLength(3);
   });
 
   it("rereads when the window comes back, at most every ten seconds", async () => {

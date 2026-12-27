@@ -382,6 +382,8 @@ export const filePatchesImpl = implementation(filePatchesEffect, (input, action)
       ...(input.MergeBase === null ? {} : { mergeBase: input.MergeBase }),
       ...files,
     }).pipe(
+      // The server takes longer to stop Git than to finish, and holds up the next scope's read.
+      Effect.uninterruptible,
       patchReads.withPermit,
       Effect.map((result) => result.sources.filter((source) => source.kind === input.Source)),
     );

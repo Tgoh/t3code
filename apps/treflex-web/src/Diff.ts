@@ -420,7 +420,7 @@ export const ignoresWhitespace = (
 ): boolean => local?.IgnoreWhitespace ?? local?.ClientSettings?.diffIgnoreWhitespace ?? true;
 
 /** The most patch text held for a comparison that isn't on screen; past it, the files read again. */
-const HELD_PATCH_CHARACTERS = 2_000_000;
+const HELD_PATCH_CHARACTERS = 4_000_000;
 
 export function boundPatches(patches: Record<string, IFilePatch>): Record<string, IFilePatch> {
   let characters = 0;
@@ -465,8 +465,8 @@ export function keepDiff(panel: IDiffPanel): { Key: string; Kept: IKeptDiff } | 
       Patches: boundPatches(
         Object.fromEntries(
           Object.entries(panel.Patches)
-            .filter(([, patch]) => patch.State === "read")
-            .map(([path, patch]) => [path, { ...patch }]),
+            .filter(([, patch]) => patch.Diff !== null && patch.State !== "failed")
+            .map(([path, patch]) => [path, { ...patch, State: "read" as const }]),
         ),
       ),
       ReadAt: panel.ReadAt,
