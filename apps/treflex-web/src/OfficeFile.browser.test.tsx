@@ -419,6 +419,7 @@ const chapter = (host: HTMLElement, text: string) =>
   vi.waitFor(() => {
     const inner = host.querySelector("iframe")?.contentDocument;
     expect(inner?.body?.textContent).toContain(text);
+    expect(inner!.readyState).toBe("complete");
     return inner!;
   }, LOADING);
 const button = (name: string) => page.getByRole("button", { name, exact: true });
