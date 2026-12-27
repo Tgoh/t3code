@@ -482,4 +482,13 @@ describe("the right panel", () => {
     await after.sendShell();
     expect(diffOf(after.panel())?.Text).toBe("patch");
   });
+
+  it("opens the diff with its shortcut before the projects arrive, and reads it when they do", async () => {
+    const at = await beside(undefined, true);
+    expect(await at.shortcut("diff.toggle")).toBe(true);
+    expect(at.shows()).toBe("diff");
+    expect(at.reads).toEqual([]);
+    await at.sendShell();
+    expect(diffOf(at.panel())).toMatchObject({ Scope: "branch", Text: "patch" });
+  });
 });

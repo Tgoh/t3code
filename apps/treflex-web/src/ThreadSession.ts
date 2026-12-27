@@ -958,8 +958,10 @@ export function* searchRoot(draft: IThreadSession): SelectorGenerator<string | n
 }
 
 export interface IPanels {
-  /** The details card has a checkout to show, which the diff needs too. */
+  /** The details card has a checkout to show. */
   Details: boolean;
+  /** The diff has a checkout to read, or will once the projects arrive, which can be after the thread. */
+  Diff: boolean;
   Terminal: boolean;
   RightPanelOpen: boolean;
   /** The right panel is open and covers the thread. */
@@ -977,8 +979,12 @@ export interface IPanels {
 export function* panels(draft: IThreadSession): SelectorGenerator<IPanels> {
   const replica = yield* getData(draft, "Replica");
   const thread = replica?.OpenThreads[draft.ThreadId];
+  const hasCheckout = (yield* checkout(draft)) !== null;
   return {
-    Details: (yield* checkout(draft)) !== null,
+    Details: hasCheckout,
+    Diff:
+      hasCheckout ||
+      (thread?.Thread != null && Object.keys(replica?.Shell.Projects ?? {}).length === 0),
     Terminal: thread?.Thread != null || draft.NewThreadProjectId !== null,
     RightPanelOpen: draft.Panels.Right.Open,
     RightPanelMaximized: draft.Panels.Right.Open && draft.Panels.Right.Maximized,
@@ -3538,6 +3544,7 @@ function* newDiff(
     GitRepository: repository?.RepositoryPath ?? held?.GitRepository ?? null,
     ...target,
     ...(held?.ComparesWith === undefined ? {} : { ComparesWith: held.ComparesWith }),
+    ...(held?.Note === undefined ? {} : { Note: { ...held.Note } }),
     IgnoreWhitespace: settings.IgnoreWhitespace,
     Collapsed: {},
     Text: chosen === "turn" && toTurnCount === null ? "" : null,

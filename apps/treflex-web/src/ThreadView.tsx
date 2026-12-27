@@ -1033,7 +1033,7 @@ const ThreadBodyBody = () => {
     surfaceActions({
       TerminalAvailable: sessionPanels().Terminal,
       FilesAvailable: filesRoot() !== null,
-      DiffAvailable: sessionPanels().Details,
+      DiffAvailable: sessionPanels().Diff,
       PullRequestsLinked: visibleThreadPullRequests(linked()).length > 0,
       SideChatAvailable: sessionPanels().SideChats,
     });

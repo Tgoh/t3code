@@ -1,5 +1,9 @@
 import { reviewFileGroupSize } from "@t3tools/client-runtime/state/review";
-import { CHECKPOINT_DIFF_TRUNCATED_MARKER, type ReviewDiffChangeType } from "@t3tools/contracts";
+import {
+  CHECKPOINT_DIFF_TRUNCATED_MARKER,
+  type ReviewCommentContextRecord,
+  type ReviewDiffChangeType,
+} from "@t3tools/contracts";
 import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import {
   type ActionGenerator,
@@ -14,6 +18,7 @@ import {
   openResource,
   handOff,
   named,
+  publishToNearest,
   type ResourceDeliveryOf,
   action,
 } from "treflex";
@@ -134,6 +139,17 @@ export interface IDiffPanel extends Entity<IDiffPanel> {
   ReadAt: number;
   /** Its next showing reads it. */
   Stale: boolean;
+  /** The comment being written, kept while another scope shows. */
+  Note?: IDiffNote;
+}
+
+export interface IDiffNote {
+  FileKey: string;
+  /** The `GitRepository` a Git scope showed, since two can hold a file of the same name. */
+  Repository: string | null;
+  /** The comment as it was begun, without its text. */
+  Record: ReviewCommentContextRecord;
+  Text: string;
 }
 
 /** One file's patch in a Git scope. A reread keeps the old lines on screen until the new ones land. */
@@ -155,6 +171,9 @@ declare module "treflex" {
   interface ResourceRegistry {
     "Diff/Status": { type: "vcsStatus" };
     "Diff/Return": { type: "windowReturn" };
+  }
+  interface MessageRegistry {
+    "Diff/PatchesRead": { ThreadId: string };
   }
 }
 
@@ -287,6 +306,8 @@ const readPatchGroup = action(function* readPatchGroup(
     const file = current.get(path);
     if (held.Overtaken && file !== undefined && !matches(held, file)) again.push(file);
   }
+  if (found.size > 0)
+    yield* publishToNearest(draft, "Diff/PatchesRead", { ThreadId: draft.ThreadId });
   yield* readPatches(draft, again);
 });
 
