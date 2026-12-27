@@ -1,5 +1,7 @@
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
-import { T3_PROJECT_FILE_NAME } from "@t3tools/contracts";
+import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { planThreadPullRequestMutation } from "@t3tools/client-runtime/thread-pull-request-compatibility";
+import { T3_PROJECT_FILE_NAME, type ThreadId } from "@t3tools/contracts";
 import {
   action,
   type ActionGenerator,
@@ -33,15 +35,18 @@ import {
   previousWorktree,
   resolveWorkspace,
 } from "./draftWorkspace";
-import { readProjectFileEffect } from "./Infrastructure/commandEffects";
+import { readProjectFileEffect, sendThreadCommand } from "./Infrastructure/commandEffects";
 import { ServerError } from "./Infrastructure/serverError";
 import {
   approveLayoutEffect,
+  checkoutPullRequestEffect,
   type ILayoutCommand,
   listBranchesEffect,
   unapprovedLayoutEffect,
 } from "./Infrastructure/sourceControlEffects";
+import { toast } from "./Infrastructure/toasts";
 import { newestRun } from "./OpenThread";
+import { refreshStatus } from "./ThreadDetails";
 import { followCheckout, type IThreadSession, send, storeDraft } from "./ThreadSession";
 
 function* workspaceContext(draft: IThreadSession): SelectorGenerator<IWorkspaceContext> {
@@ -259,6 +264,83 @@ export const moveDraftBranch = action(function* moveDraftBranch(
   held.Mode = worktreePath === null ? "local" : "worktree";
   held.WorktreePath = worktreePath;
   yield* workspaceChanged(draft);
+});
+
+/**
+ * Checks a pull request out for a new thread, into a worktree of its own or the project's folder,
+ * and answers why it failed. Follows usePullRequestDraftThread in apps/web/src/components/chat.
+ */
+export const checkoutPullRequest = action(
+  function* checkoutPullRequest(
+    draft: IThreadSession,
+    reference: string,
+    mode: IEnvMode,
+    term: string,
+  ): OpenGenerator<string | null> {
+    const cwd = (yield* select(checkout, draft))?.Cwd;
+    if (cwd === undefined || !(yield* changeable(draft))) return null;
+    const [failure, prepared] = yield* attempt(
+      open(
+        checkoutPullRequestEffect({
+          EnvironmentId: draft.EnvironmentId,
+          Cwd: cwd,
+          Reference: reference,
+          WorktreeFor: mode === "worktree" ? draft.ThreadId : null,
+        }),
+      ),
+      ServerError,
+    );
+    if (failure) return failure.message;
+    if (!(yield* changeable(draft))) return null;
+    const held = draft.Workspace!;
+    held.Mode = prepared.WorktreePath === null ? "local" : "worktree";
+    held.WorktreePath = prepared.WorktreePath;
+    held.Branch = prepared.Branch;
+    held.PullRequest = { Url: prepared.Url, Branch: prepared.Branch };
+    // Git status still reports the branch from before the checkout, which the draft would follow.
+    held.Head = { IsRepo: true, RefName: prepared.Branch };
+    yield* workspaceChanged(draft);
+    if (draft.Details !== null) yield* handOff(refreshStatus(draft.Details));
+    if (!prepared.IsOnHead) {
+      yield* toast({
+        Kind: "warning",
+        Title: "Checked out, but not confirmed on the latest commit",
+        Description: `This checkout could not be confirmed at the ${term}'s latest commit, so its code may differ. Local commits or uncommitted work keep a checkout where it is.`,
+      });
+    }
+    return null;
+  },
+  { whileRunning: "ignore" },
+);
+
+/** Links the pull request a new thread was checked out from, once the server has the thread. */
+export const linkPullRequest = action(function* linkPullRequest(
+  draft: IThreadSession,
+  url: string,
+): OpenGenerator {
+  const link = sourceControlClients.parseChangeRequestUrl(url)?.link;
+  if (link === undefined) return;
+  const plan = planThreadPullRequestMutation({
+    capabilities: (yield* getData(draft, "Replica"))?.Config?.environment.capabilities,
+    threadId: draft.ThreadId as ThreadId,
+    reference: { ...link, url },
+    linked: true,
+  });
+  if (plan?.type !== "thread.pull-request.link") return;
+  const { host, repository, number } = plan.input;
+  // The thread has started by now, so a link that fails goes unreported, as in stock.
+  void (yield* attempt(
+    open(
+      sendThreadCommand(draft.EnvironmentId, draft.ThreadId, {
+        Kind: "linkPullRequest",
+        Host: host,
+        Repository: repository,
+        Number: number,
+        Url: url,
+      }),
+    ),
+    ServerError,
+  ));
 });
 
 export interface ILayoutApproval {

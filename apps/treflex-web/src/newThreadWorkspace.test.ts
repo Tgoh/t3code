@@ -8,6 +8,7 @@ import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireShellItem } from "./Infrastructure/wire";
 import {
   answerLayout,
+  checkoutPullRequest,
   chooseBase,
   chooseEnvMode,
   chooseFromOrigin,
@@ -265,6 +266,114 @@ describe("a new thread's workspace", () => {
     await posting;
     expect(at.sent).toEqual([]);
     expect(at.draft()).toMatchObject({ Draft: "go on", SendError: expect.any(String) });
+  });
+});
+
+describe("checking out a pull request for a new thread", () => {
+  const URL = "https://github.com/example/repo/pull/42";
+  const prepared = (more: Record<string, unknown> = {}) => ({
+    Url: URL,
+    Branch: "change-42",
+    WorktreePath: null,
+    IsOnHead: true,
+    ...more,
+  });
+
+  async function pullRequestDraft(answer: () => unknown, stored?: IStoredDrafts) {
+    const asked: unknown[] = [];
+    const linked: unknown[] = [];
+    const at = await draftIn({
+      ...(stored === undefined ? {} : { stored }),
+      commands: {
+        checkoutPullRequest: ({ $Type: _type, ...effect }: { $Type: string }) => {
+          asked.push(effect);
+          return answer();
+        },
+        threadCommand: (effect: { Command: { Kind: string } }) => {
+          if (effect.Command.Kind === "linkPullRequest") linked.push(effect.Command);
+        },
+        ...(stored === undefined
+          ? {}
+          : { address: () => ({ Thread: null, NewThreadIn: "project-1", View: null }) }),
+      },
+    });
+    const loaded = configSnapshot([replayProvider()], WIRE_SETTINGS);
+    await at.sendConfig({
+      ...loaded,
+      config: { ...loaded.config, environment: { capabilities: {} } },
+    });
+    await at.head(stored === undefined ? "work" : "change-42");
+    const checkOut = (mode: "local" | "worktree") =>
+      at.runtime.dispatch(checkoutPullRequest, at.draft(), "42", mode, "pull request");
+    return { ...at, asked, linked, checkOut };
+  }
+
+  const LINK = {
+    Kind: "linkPullRequest",
+    Host: "github.com",
+    Repository: "example/repo",
+    Number: 42,
+    Url: URL,
+  };
+
+  it("in the project's folder moves the draft to its branch, and links it on the send", async () => {
+    const at = await pullRequestDraft(() => prepared());
+    expect(await at.checkOut("local")).toBeNull();
+    expect(at.asked).toEqual([
+      { EnvironmentId: "env-1", Cwd: "/repo", Reference: "42", WorktreeFor: null },
+    ]);
+    expect(at.shown()).toMatchObject({ Mode: "local", Branch: "change-42", WorktreePath: null });
+    expect(at.linked).toEqual([]);
+    await at.write("go");
+    await at.post();
+    await settled();
+    expect(at.sent).toHaveLength(1);
+    expect(at.linked).toEqual([LINK]);
+  });
+
+  it("in a worktree runs the thread there, and survives a reload", async () => {
+    const worktree = () => prepared({ WorktreePath: "/trees/change-42" });
+    const first = await pullRequestDraft(worktree);
+    await first.checkOut("worktree");
+    expect(first.asked).toMatchObject([{ WorktreeFor: first.threadId }]);
+    const second = await pullRequestDraft(worktree, first.stored);
+    expect(second.shown()).toMatchObject({
+      Branch: "change-42",
+      WorktreePath: "/trees/change-42",
+    });
+    await second.write("go");
+    await second.post();
+    await settled();
+    expect(second.linked).toEqual([LINK]);
+  });
+
+  it("isn't linked once the draft has moved to another branch", async () => {
+    const at = await pullRequestDraft(() => prepared());
+    await at.checkOut("local");
+    await at.head("work");
+    await at.write("go");
+    await at.post();
+    await settled();
+    expect(at.sent).toHaveLength(1);
+    expect(at.linked).toEqual([]);
+  });
+
+  it("leaves the draft alone when it fails, and says why", async () => {
+    const at = await pullRequestDraft(() => {
+      throw serverFailure("no such pull request");
+    });
+    expect(await at.checkOut("worktree")).toBe("no such pull request");
+    expect(at.shown()).toMatchObject({ Mode: "local", Branch: "work", WorktreePath: null });
+    expect(at.draft().Workspace!.PullRequest).toBeNull();
+  });
+
+  it("warns when the checkout isn't on the pull request's latest commit", async () => {
+    const at = await pullRequestDraft(() => prepared({ IsOnHead: false }));
+    await at.checkOut("local");
+    await settled();
+    expect(at.takeToasts()).toMatchObject([
+      { Kind: "warning", Title: "Checked out, but not confirmed on the latest commit" },
+    ]);
   });
 });
 

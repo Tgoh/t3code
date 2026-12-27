@@ -89,11 +89,19 @@ if (typeof document !== "undefined") {
   document.addEventListener("keydown", () => (lastPointerType = ""), true);
 }
 
-/** An `initialFocus` for a dialog led by its message box; touch gets none, as it raises a keyboard. */
-export const focusTextarea = (popup: HTMLElement): HTMLElement | null =>
-  lastPointerType === "touch" || window.matchMedia(COARSE_POINTER_QUERY).matches
-    ? null
-    : popup.querySelector("textarea");
+const fieldFocus =
+  (selector: "input" | "textarea") =>
+  (popup: HTMLElement): HTMLElement | null => {
+    if (lastPointerType === "touch" || window.matchMedia(COARSE_POINTER_QUERY).matches) return null;
+    const field = popup.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector);
+    if (selector === "input") field?.select();
+    return field;
+  };
+
+/** `initialFocus` for a dialog led by one field; touch gets none, as it raises a keyboard. */
+export const focusTextarea = fieldFocus("textarea");
+/** As `focusTextarea`, with the field's text selected. */
+export const focusInput = fieldFocus("input");
 
 /** What takes focus on open: the first `DialogAction`, else Base UI's default. */
 function initialFocusTarget(popup: HTMLElement): HTMLElement | null {

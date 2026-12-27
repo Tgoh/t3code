@@ -13,6 +13,7 @@ import {
   forkSideChat,
   forkThreadFromRun,
   interruptThreadTurn,
+  linkThreadPullRequest,
   markThreadUnread,
   mergeThreadBack,
   pinThread,
@@ -505,6 +506,17 @@ export const threadCommandImpl = implementation(threadCommandEffect, async (inpu
           ...common,
           branch: command.Branch,
           worktreePath: command.WorktreePath,
+        }),
+      ));
+    case "linkPullRequest":
+      return void (await run(
+        linkThreadPullRequest({
+          ...common,
+          host: command.Host,
+          repository: command.Repository,
+          number: command.Number,
+          url: command.Url,
+          source: "manual",
         }),
       ));
     default:

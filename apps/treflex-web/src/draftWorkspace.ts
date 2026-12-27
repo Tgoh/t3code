@@ -32,6 +32,8 @@ export interface IDraftWorkspace {
   Head: ICheckoutHead | null;
   /** What's known of a new worktree's base; out of date once `Branch` names another. */
   BaseRef: IBaseRef | null;
+  /** The pull request checked out for this thread, which its send links to it. */
+  PullRequest: { Url: string; Branch: string } | null;
 }
 
 export interface IBaseRef {
@@ -48,7 +50,17 @@ export const getDefaultDraftWorkspace = (): IDraftWorkspace => ({
   WorktreePath: null,
   Head: null,
   BaseRef: null,
+  PullRequest: null,
 });
+
+/**
+ * Follows checkoutPullRequestUrlToLink in apps/web/src/composerDraftStore.ts: a draft that has
+ * since moved to another branch isn't the pull request's any more.
+ */
+export const pullRequestToLink = (held: IDraftWorkspace | null): string | null =>
+  held?.PullRequest != null && held.PullRequest.Branch === held.Branch
+    ? held.PullRequest.Url
+    : null;
 
 export interface IWorkspaceContext {
   Config: IWireServerConfig | null;

@@ -259,7 +259,8 @@ export type IThreadCommand =
   | { Kind: "modelSelection"; Selection: IWireModelSelection }
   | { Kind: "runtimeMode"; Mode: IWireRuntimeMode }
   /** With `WorktreePath`, the thread also moves to that folder, null being the project's own. */
-  | { Kind: "branch"; Branch: string | null; WorktreePath?: string | null };
+  | { Kind: "branch"; Branch: string | null; WorktreePath?: string | null }
+  | { Kind: "linkPullRequest"; Host: string; Repository: string; Number: number; Url: string };
 
 interface IThreadCommandEffect extends Effect {
   $Type: "threadCommand";

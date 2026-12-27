@@ -56,6 +56,45 @@ interface IHoldsBranchEffect extends IInCheckout {
 /** Whether the worktree at `Cwd` still has the branch checked out. */
 export const holdsBranchEffect = defineEffect<IHoldsBranchEffect, boolean>("holdsBranch");
 
+export interface IResolvedPullRequest {
+  Number: number;
+  Title: string;
+  Url: string;
+  BaseBranch: string;
+  HeadBranch: string;
+  State: "open" | "closed" | "merged";
+}
+
+interface IResolvePullRequestEffect extends IInCheckout {
+  $Type: "resolvePullRequest";
+  Reference: string;
+}
+
+export const resolvePullRequestEffect = defineEffect<
+  IResolvePullRequestEffect,
+  IResolvedPullRequest
+>("resolvePullRequest");
+
+interface ICheckoutPullRequestEffect extends IInCheckout {
+  $Type: "checkoutPullRequest";
+  Reference: string;
+  /** The thread the new worktree is for, or null to check out in the project's own folder. */
+  WorktreeFor: string | null;
+}
+
+export interface ICheckedOutPullRequest {
+  Url: string;
+  Branch: string;
+  WorktreePath: string | null;
+  /** False when local commits or edits kept the checkout off the pull request's latest commit. */
+  IsOnHead: boolean;
+}
+
+export const checkoutPullRequestEffect = defineEffect<
+  ICheckoutPullRequestEffect,
+  ICheckedOutPullRequest
+>("checkoutPullRequest");
+
 interface ISwitchBranchEffect extends IInCheckout {
   $Type: "switchBranch";
   RefName: string;

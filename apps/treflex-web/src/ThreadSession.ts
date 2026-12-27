@@ -91,6 +91,7 @@ import {
   getDefaultDraftWorkspace,
   type IDraftWorkspace,
   type INewWorktree,
+  pullRequestToLink,
 } from "./draftWorkspace";
 import { type IFilePanel, type IFileSource, loadFile } from "./FilePanel";
 import { isWorkspaceMediaPath, panelFilePath, previewPath } from "./filePreview";
@@ -199,7 +200,7 @@ import {
 } from "./RuntimeRequest";
 import { minute } from "./Infrastructure/clock";
 import { draftModel, projectRuntimeMode } from "./newThreadDefaults";
-import { readyWorkspace, settleWorkspace } from "./newThreadWorkspace";
+import { linkPullRequest, readyWorkspace, settleWorkspace } from "./newThreadWorkspace";
 import { delay } from "./Infrastructure/delay";
 import type { IWireServerConfig } from "./Infrastructure/settings";
 import type { IShell } from "./Shell";
@@ -870,6 +871,7 @@ export function* storeDraft(draft: IThreadSession): ActionGenerator {
                   FromOrigin: workspace.FromOrigin,
                   Branch: workspace.Branch,
                   WorktreePath: workspace.WorktreePath,
+                  PullRequest: workspace.PullRequest,
                 },
               }),
           ...(editing ? { QueuedEdits: draft.QueuedEdits } : {}),
@@ -1199,6 +1201,8 @@ export function* clearSent(
 
 /** Turns a new thread's draft into the thread its send started. */
 function* becomeThread(draft: IThreadSession): ActionGenerator {
+  const pullRequest = pullRequestToLink(draft.Workspace);
+  if (pullRequest !== null) yield* handOff(linkPullRequest(draft, pullRequest));
   draft.NewThreadProjectId = null;
   draft.Workspace = null;
   const shell = (yield* getData(draft, "Replica"))?.Shell;

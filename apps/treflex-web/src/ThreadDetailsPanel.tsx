@@ -100,6 +100,7 @@ import ThreadDetails, {
   refreshStatus,
 } from "./ThreadDetails";
 import { PublishRepositoryDialog } from "./PublishRepositoryDialog";
+import { PullRequestCheckoutDialog } from "./PullRequestCheckoutDialog";
 import { latestTaskSteps } from "./checklist";
 import { contextWindow } from "./compaction";
 import { DETAILS_ITEMS, detailsDensity, detailsVisibility } from "./detailsItems";
@@ -943,6 +944,7 @@ const Body = (props: IDetailsProps) => {
   // A fresh object per open, so a reopen during the exit remounts the picker and reloads.
   const [branchPicker, setBranchPicker] = createSignal<{ Trigger: HTMLElement } | null>(null);
   const [branchMenu, setBranchMenu] = createSignal<IBranchNameMenu | null>(null);
+  const [checkingOut, setCheckingOut] = createSignal<string | null>(null);
   const [committing, setCommitting] = createSignal(false);
   const [publishing, setPublishing] = createSignal(false);
   const [addingScript, setAddingScript] = createSignal(false);
@@ -954,6 +956,7 @@ const Body = (props: IDetailsProps) => {
       setMenu(null);
       setBranchPicker(null);
       setBranchMenu(null);
+      setCheckingOut(null);
       setChoosing(null);
     },
     { defer: true },
@@ -1507,7 +1510,19 @@ const Body = (props: IDetailsProps) => {
             trigger={open().Trigger}
             value={branchName()}
             running={props.running}
+            provider={git()?.sourceControlProvider}
+            onCheckoutPullRequest={setCheckingOut}
             onClose={() => setBranchPicker(null)}
+          />
+        )}
+      </Presence>
+      <Presence when={checkingOut()}>
+        {(reference) => (
+          <PullRequestCheckoutDialog
+            folder={{ EnvironmentId: detailsState().EnvironmentId, Cwd: cwd() }}
+            provider={git()?.sourceControlProvider}
+            reference={reference()}
+            onClose={() => setCheckingOut(null)}
           />
         )}
       </Presence>

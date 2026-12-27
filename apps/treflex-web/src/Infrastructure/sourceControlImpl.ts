@@ -16,6 +16,7 @@ import { inEnvironment } from "./commandsImpl";
 import { isServerError, thrownOf } from "./serverError";
 import {
   filesystem,
+  git,
   type IFolder,
   runCommand,
   runTracked,
@@ -29,6 +30,7 @@ import {
   approveLayoutEffect,
   branchChangesEffect,
   branchDiffEffect,
+  checkoutPullRequestEffect,
   gitActionEffect,
   holdsBranchEffect,
   initGitEffect,
@@ -39,6 +41,7 @@ import {
   publishRepositoryEffect,
   pullEffect,
   refreshVcsStatusEffect,
+  resolvePullRequestEffect,
   runScriptEffect,
   switchBranchEffect,
   unapprovedLayoutEffect,
@@ -101,6 +104,40 @@ export const holdsBranchImpl = implementation(holdsBranchEffect, async (input) =
       ref.isRemote !== true &&
       (ref.current || ref.worktreePath === input.Cwd),
   );
+});
+
+export const resolvePullRequestImpl = implementation(resolvePullRequestEffect, async (input) => {
+  const { pullRequest } = await inEnvironment(
+    input.EnvironmentId,
+    request(WS_METHODS.gitResolvePullRequest, { cwd: input.Cwd, reference: input.Reference }),
+  );
+  return {
+    Number: pullRequest.number,
+    Title: pullRequest.title,
+    Url: pullRequest.url,
+    BaseBranch: pullRequest.baseBranch,
+    HeadBranch: pullRequest.headBranch,
+    State: pullRequest.state,
+  };
+});
+
+export const checkoutPullRequestImpl = implementation(checkoutPullRequestEffect, async (input) => {
+  const prepared = await runCommand(git.preparePullRequestThread, {
+    environmentId: EnvironmentId.make(input.EnvironmentId),
+    input: {
+      cwd: input.Cwd,
+      reference: input.Reference,
+      ...(input.WorktreeFor === null
+        ? { mode: "local" as const }
+        : { mode: "worktree" as const, threadId: ThreadId.make(input.WorktreeFor) }),
+    },
+  });
+  return {
+    Url: prepared.pullRequest.url,
+    Branch: prepared.branch,
+    WorktreePath: prepared.worktreePath,
+    IsOnHead: prepared.isOnPullRequestHead,
+  };
 });
 
 export const switchBranchImpl = implementation(switchBranchEffect, async (input) => {
@@ -318,6 +355,8 @@ export const sourceControlImplementations = [
   refreshVcsStatusImpl,
   listBranchesImpl,
   holdsBranchImpl,
+  resolvePullRequestImpl,
+  checkoutPullRequestImpl,
   switchBranchImpl,
   gitActionImpl,
   pullImpl,

@@ -1,4 +1,5 @@
 import { createFilesystemEnvironmentAtoms } from "@t3tools/client-runtime/state/filesystem";
+import { createGitEnvironmentAtoms } from "@t3tools/client-runtime/state/git";
 import {
   type AtomCommand,
   type AtomCommandResult,
@@ -31,6 +32,12 @@ const registry = AtomRegistry.make();
 export const sourceControl = createSourceControlEnvironmentAtoms(atomRuntime);
 export const filesystem = createFilesystemEnvironmentAtoms(atomRuntime);
 export const vcsActions = createVcsActionManager(atomRuntime);
+
+// The query atoms keep results in EnvironmentCacheStore, which this client doesn't provide; the
+// command used here never reads it.
+export const git = createGitEnvironmentAtoms(
+  atomRuntime as Parameters<typeof createGitEnvironmentAtoms<never, never>>[0],
+);
 
 // Only the status-stream atoms read VcsStatuses, which client-runtime doesn't export; the
 // commands used here never do, so the runtime doesn't provide it.

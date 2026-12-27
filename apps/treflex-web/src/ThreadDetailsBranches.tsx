@@ -1,3 +1,5 @@
+import { parsePullRequestReference } from "@t3tools/client-runtime/pull-request-link-input";
+import type { VcsStatusResult } from "@t3tools/contracts";
 import { sanitizeNewRefName } from "@t3tools/shared/git";
 import { useDispatch, useEntity, useInFlight, useProvider, useSelect } from "treflex-solid";
 import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
@@ -13,6 +15,8 @@ import { copyText } from "./clipboard";
 import { Copy, RefreshCw } from "./icons";
 import type { IBranchRef } from "./Infrastructure/sourceControlEffects";
 import { chooseBase, chooseFromOrigin, draftWorkspace } from "./newThreadWorkspace";
+import { pullRequestHost } from "./PullRequestCheckout";
+import { SourceControlIcon } from "./sourceControlIcon";
 import ThreadDetails, {
   BranchList,
   createBranch,
@@ -34,6 +38,7 @@ import {
 } from "./ui/Combobox";
 import { MenuItem, MenuPopup } from "./ui/Menu";
 import { MiddleTruncate } from "./ui/MiddleTruncate";
+import { PickerRowContent } from "./ui/PickerRowContent";
 import { Presence } from "./ui/Presence";
 import { createScrollEnds, getVirtualizedScrollFadeClassName } from "./ui/ScrollArea";
 import { Switch } from "./ui/Switch";
@@ -116,6 +121,8 @@ interface IBranchMenuProps {
   trigger: HTMLElement;
   value: string | null;
   running: boolean;
+  provider: VcsStatusResult["sourceControlProvider"];
+  onCheckoutPullRequest: (reference: string) => void;
   onClose: () => void;
 }
 
@@ -142,6 +149,7 @@ const BranchMenuBody = (props: IBranchMenuProps) => {
   const matching = createMemo(() =>
     branches().filter((ref) => branchMatchesQuery(ref.Name, query())),
   );
+  const pullRequest = () => (place()?.IsDraft === true ? parsePullRequestReference(query()) : null);
   const newName = () => sanitizeNewRefName(query().trim());
   const offersNew = () =>
     !selectsBase() &&
@@ -177,7 +185,14 @@ const BranchMenuBody = (props: IBranchMenuProps) => {
           />
           <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
             <ComboboxEmpty>
-              <Show when={matching().length === 0 && !offersNew() && list.state.Error === null}>
+              <Show
+                when={
+                  matching().length === 0 &&
+                  !offersNew() &&
+                  pullRequest() === null &&
+                  list.state.Error === null
+                }
+              >
                 {loading() ? "Loading refs..." : "No refs found."}
               </Show>
             </ComboboxEmpty>
@@ -192,6 +207,37 @@ const BranchMenuBody = (props: IBranchMenuProps) => {
                     if (scrollHeight - scrollTop - clientHeight < clientHeight / 2) list.loadMore();
                   }}
                 >
+                  <Show when={pullRequest()}>
+                    {(reference) => (
+                      <ComboboxItem
+                        value={`__checkout_pull_request__:${reference()}`}
+                        onClick={() => {
+                          props.onCheckoutPullRequest(reference());
+                          props.onClose();
+                        }}
+                      >
+                        <PickerRowContent
+                          class="my-1"
+                          icon={
+                            <SourceControlIcon
+                              kind={props.provider?.kind}
+                              class="size-3.5 shrink-0 text-muted-foreground"
+                            />
+                          }
+                          title={
+                            <span class="truncate font-medium">
+                              Checkout {pullRequestHost(props.provider, null).Term}
+                            </span>
+                          }
+                          description={
+                            <span class="truncate text-muted-foreground text-xs">
+                              {reference()}
+                            </span>
+                          }
+                        />
+                      </ComboboxItem>
+                    )}
+                  </Show>
                   <For each={matching()}>
                     {(ref) => (
                       <ComboboxItem
