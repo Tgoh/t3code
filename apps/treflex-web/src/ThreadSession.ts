@@ -248,6 +248,7 @@ import {
   samePlace,
   seededDrafts,
 } from "./questions";
+import type { IBackgroundState } from "./backgroundWork";
 import { type IResumePlan, resumePlan } from "./resumeThread";
 import { canClear, type ILatestFork, latestFork, sideChatOffer } from "./slashCommands";
 import {
@@ -470,6 +471,7 @@ export interface IThreadSession extends Entity<IThreadSession> {
   Launched?: true;
   StopError?: string;
   StopRunId?: string;
+  Background?: IBackgroundState;
   RewindError?: string;
   ForkError?: string;
   SideChatError?: string;
@@ -3306,7 +3308,7 @@ export const toggleRowExpanded = action(function* toggleRowExpanded(
   yield* openOutput(draft, draft.CommandOutputs[rowId]!);
 });
 
-function* openOutput(draft: IThreadSession, row: ICommandOutputRow): ActionGenerator {
+export function* openOutput(draft: IThreadSession, row: ICommandOutputRow): ActionGenerator {
   yield* openResource(row, "Command/Output", {
     type: "commandOutput",
     params: {

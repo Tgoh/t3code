@@ -68,7 +68,7 @@ const stackLabel = (lines: ILine[]) => {
   return `${lines.length} ${changeRequest.plural}`;
 };
 
-function PullRequestLine(props: { link: ThreadPullRequestLink }) {
+export function PullRequestLine(props: { link: ThreadPullRequestLink }) {
   const look = () => pullRequestLook(props.link.snapshot);
   return (
     <li class="flex min-w-0 items-center gap-2">

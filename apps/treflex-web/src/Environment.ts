@@ -72,6 +72,7 @@ import {
   startCloneEffect,
   withCommandId,
 } from "./Infrastructure/commandEffects";
+import { followBackgroundWork } from "./backgroundWork";
 import {
   type INewThreadDraft,
   storeDraftEffect,
@@ -1688,6 +1689,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     if (session === undefined) return;
     if (Object.keys(session.QueuedEdits).length > 0) yield* handOff(settleQueuedEdits(session));
     if (session.UnansweredSend !== undefined) yield* handOff(settleSend(session));
+    yield* handOff(followBackgroundWork(session));
   },
   *"Thread/CheckoutChanged"(draft, { ThreadId }) {
     const session = draft.Local.ThreadSessions[ThreadId];
@@ -1700,6 +1702,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session === undefined) return;
     yield* handOff(followChanges(session));
+    yield* handOff(followBackgroundWork(session));
     if (session.Panels.Right.Surfaces.some((surface) => surface.Kind !== "thread"))
       yield* handOff(followWorkspace(session));
   },

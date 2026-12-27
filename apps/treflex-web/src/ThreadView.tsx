@@ -57,6 +57,7 @@ import { RightPanelTabs } from "./RightPanelTabs";
 import { DEFAULT_PANEL_WIDTH, panelBasis } from "./rightPanelWidth";
 import { runStatus } from "./Shell";
 import { SidebarToggle } from "./Sidebar";
+import { BackgroundWork } from "./BackgroundWorkLines";
 import { SidePaneHeader } from "./SidePaneHeader";
 import { subagentsTab } from "./subagentsOverview";
 import { SubagentsPanel } from "./SubagentsPanel";
@@ -852,6 +853,7 @@ const ThreadConversationBody = (
               <For each={threadPendingApprovalIds()}>
                 {(id) => <PendingApproval state={threadState().RuntimeRequests[id]!} />}
               </For>
+              <BackgroundWork />
             </div>
             <Show when={threadThreadLoadError()}>
               {(error) => (
