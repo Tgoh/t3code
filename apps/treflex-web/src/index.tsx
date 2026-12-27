@@ -49,6 +49,8 @@ import {
   rewindImpl,
   searchEntriesImpl,
   searchThreadsImpl,
+  olderSettledImpl,
+  threadFamilyImpl,
   startCloneImpl,
   startTurnImpl,
   stopThreadImpl,
@@ -146,6 +148,8 @@ runtime.registerImplementation(browseFoldersImpl);
 runtime.registerImplementation(fileKindsImpl);
 runtime.registerImplementation(searchEntriesImpl);
 runtime.registerImplementation(searchThreadsImpl);
+runtime.registerImplementation(olderSettledImpl);
+runtime.registerImplementation(threadFamilyImpl);
 runtime.registerImplementation(startCloneImpl);
 runtime.registerImplementation(cloneControlImpl);
 runtime.registerImplementation(newProjectImpl);

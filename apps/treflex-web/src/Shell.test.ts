@@ -837,8 +837,10 @@ describe("the sidebar", () => {
           SnoozedOpen: false,
           SettledOpen: false,
           SettledShown: 25,
+          SettledFailed: false,
           ...shelves,
         },
+        Older: null,
       });
     const order = (...args: Parameters<typeof layout>) => layout(...args).Order;
 

@@ -11,13 +11,13 @@ describe("searchMessages", () => {
     const waits: Array<() => void> = [];
     const sent: string[] = [];
     const runtime = createTestRuntime<IMessageSearch>(
-      { $Id: "Search", Query: "", Scope: [], Matches: [], Failed: false },
+      { $Id: "Search", Query: "", Scope: [], Matches: [], Failed: false, OlderAsOf: null },
       {
         implementations: [
           implementation(delayEffect, () => new Promise<void>((resolve) => waits.push(resolve))),
           implementation(searchThreadsEffect, (effect: { Query: string }) => {
             sent.push(effect.Query);
-            return { Matches: [] };
+            return { Matches: [], Older: null };
           }),
         ],
       },
@@ -42,7 +42,7 @@ describe("searchMessages", () => {
   it("sends the project filter's ids, and searches again when only the filter changes", async () => {
     const sent: Array<{ Query: string; ProjectIds?: string[] }> = [];
     const runtime = createTestRuntime<IMessageSearch>(
-      { $Id: "Search", Query: "", Scope: [], Matches: [], Failed: false },
+      { $Id: "Search", Query: "", Scope: [], Matches: [], Failed: false, OlderAsOf: null },
       {
         implementations: [
           implementation(delayEffect, () => {}),
@@ -53,7 +53,7 @@ describe("searchMessages", () => {
                 Query: effect.Query,
                 ...(effect.ProjectIds ? { ProjectIds: effect.ProjectIds } : {}),
               });
-              return { Matches: [] };
+              return { Matches: [], Older: null };
             },
           ),
         ],
@@ -69,13 +69,13 @@ describe("searchMessages", () => {
   it("marks a search the server failed, and clears the mark on the next one that works", async () => {
     let fail = true;
     const runtime = createTestRuntime<IMessageSearch>(
-      { $Id: "Search", Query: "", Scope: [], Matches: [], Failed: false },
+      { $Id: "Search", Query: "", Scope: [], Matches: [], Failed: false, OlderAsOf: null },
       {
         implementations: [
           implementation(delayEffect, () => {}),
           implementation(searchThreadsEffect, () => {
             if (fail) throw serverFailure("down");
-            return { Matches: [] };
+            return { Matches: [], Older: null };
           }),
         ],
       },
@@ -85,5 +85,36 @@ describe("searchMessages", () => {
     fail = false;
     await runtime.dispatch(searchMessages, runtime.state, "env-1", "foob");
     expect(runtime.state).toMatchObject({ Query: "foob", Failed: false });
+  });
+
+  it("asks for left-out settled threads, and again once a new snapshot dropped them", async () => {
+    const sent: unknown[] = [];
+    const runtime = createTestRuntime<IMessageSearch>(
+      { $Id: "Search", Query: "", Scope: [], Matches: [], Failed: false, OlderAsOf: null },
+      {
+        implementations: [
+          implementation(delayEffect, () => {}),
+          implementation(searchThreadsEffect, (effect) => {
+            sent.push([effect.Query, effect.OlderSettledBefore, effect.TitlesOnly]);
+            return { Matches: [], Older: null };
+          }),
+        ],
+      },
+    );
+    const search = (query: string, AsOfSequence: number) =>
+      runtime.dispatch(searchMessages, runtime.state, "env-1", query, [], {
+        Before: "2026-01-01T00:00:00.000Z",
+        AsOfSequence,
+      });
+    await search("fo", 1);
+    await search("foo", 1);
+    await search("foo", 1);
+    await search("foo", 2);
+    const before = "2026-01-01T00:00:00.000Z";
+    expect(sent).toEqual([
+      ["fo", before, true],
+      ["foo", before, false],
+      ["foo", before, false],
+    ]);
   });
 });

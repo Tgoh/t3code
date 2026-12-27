@@ -13,6 +13,7 @@ import type { EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state
 import { defineEffect, generateGuid, type ActionGenerator, type Effect } from "treflex";
 
 import type { IFileReadError, IPreviewText } from "../filePreview";
+import type { IOlderCursor, IOlderRows } from "../olderSettled";
 import type { IWireProjection, IWireTurnItem } from "./wire";
 
 export type IWireAttachment = Extract<
@@ -329,12 +330,40 @@ interface ISearchThreadsEffect extends Effect {
   EnvironmentId: string;
   Query: string;
   ProjectIds?: string[];
+  /** Also finds threads settled before this, which the shell leaves out, and answers their rows. */
+  OlderSettledBefore?: string;
+  TitlesOnly?: boolean;
 }
 
 export const searchThreadsEffect = defineEffect<
   ISearchThreadsEffect,
-  { Matches: EnvironmentThreadSearchMatch[] }
+  { Matches: EnvironmentThreadSearchMatch[]; Older: IOlderRows | null }
 >("searchThreads");
+
+interface IOlderSettledEffect extends Effect {
+  $Type: "olderSettled";
+  EnvironmentId: string;
+  Before: IOlderCursor;
+  /** Null for every project. */
+  ProjectIds: string[] | null;
+  /** 0 reads only the counts. */
+  Limit: number;
+}
+
+/** A page of the settled threads the shell leaves out, newest first. */
+export const olderSettledEffect = defineEffect<
+  IOlderSettledEffect,
+  IOlderRows & { Counts: Record<string, number> }
+>("olderSettled");
+
+interface IThreadFamilyEffect extends Effect {
+  $Type: "threadFamily";
+  EnvironmentId: string;
+  ThreadId: string;
+}
+
+/** The active threads that share a thread's root. An unknown thread has none. */
+export const threadFamilyEffect = defineEffect<IThreadFamilyEffect, IOlderRows>("threadFamily");
 
 export interface IStartClone {
   EnvironmentId: string;
