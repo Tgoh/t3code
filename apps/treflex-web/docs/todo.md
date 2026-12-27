@@ -18,7 +18,7 @@ Nothing hand-rolled that stock already has. Before parity and the missing featur
 
 From a pass over `issues.md` for gaps Tam hits in daily use. Each item names its `issues.md` entry, which has the detail.
 
-- **Settings treflex ignores.** Of Tam's picks (2026-11-23), Rich text composer, Render math, Effort display, the two screen reader settings and Project grouping stay unwired for now.
+- **Settings treflex ignores.** Of Tam's picks (2026-11-23), Render math, Effort display, the two screen reader settings and Project grouping stay unwired for now.
 - **Changed-files card: virtualize past 250 rows,** as stock's `ChangedFilesTree` does (`VIRTUALIZE_AFTER_ROWS`). Left for now: the server sends at most 200 files per folder, so the card passes 250 rows only with Expand all on a deep tree or several repositories, and a virtual list inside the timeline's `column-reverse` scroller has to keep the scroll anchoring right, which needs Tam's phone to check.
 - **Phone: the send button misbehaves near the caret.** On the iPhone (2026-11-23), a tap on the send button sometimes does nothing when the text cursor is close to it, likely iOS's caret and selection handles taking the tap. It's rare; Tam will send a screenshot next time (2026-11-24). Start from that, or reproduce it on the phone, compare stock's phone composer layout, and if the button is the problem, move it or give it room on phone only.
 - **Escape doesn't close the full-screen HTML render while the page has focus** (`fullscreenSrc` in `apps/web/src/components/chat/HtmlRenderFrame.tsx`; row `HtmlRender.tsx`). Stock adds `HTML_RENDER_FULLSCREEN_PARAM` (`t3-fullscreen`, in `packages/shared/src/htmlRender.ts`) to the full-screen URL, so the server injects `HTML_RENDER_ESCAPE_SCRIPT` and the page passes Escape up to the dialog. Treflex loads the plain URL. Found in the HTML reconnect port (2026-12-26).
@@ -79,7 +79,6 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
     - the read-only bar's live status line (stock's `formatProviderSubagentStatus`), and the pane's "Subagent of" and "Context from" dividers;
     - forgetting the session of a side chat that was deleted unused, which stays until reload.
 - **Composer.** Escape to stop, and the Enter variants that start or move to another thread. See "Composer: Escape doesn't stop a run…".
-- **Markdown formatted as you type in the message box.** Stock's `composerRichTextEnabled`. Tam said yes to it.
 - **Diff panel.** The Commits submenu, the base ref picker, the file tree, hide test files and lazy loading of large Git diffs. See the "Diff panel" entries.
 - **Terminal.** The thread's other server terminals as tabs, from the terminal metadata stream, and stock's script reuse of an idle shell. See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
 - **Right panel surfaces.** The rest of Files, then Pull request and Browser, which the launcher lists but disables (Tam left the order open, 2026-11-23). Keep right-panel changes from the diff panel and these from running at once.

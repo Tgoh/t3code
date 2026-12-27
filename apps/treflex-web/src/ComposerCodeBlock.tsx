@@ -26,7 +26,7 @@ export const COMPOSER_CODE_BLOCK_HEADER =
   "flex items-center justify-between gap-2 pt-1.5 pr-1.5 pl-3 select-none";
 export const COMPOSER_CODE_BLOCK_PRE = "max-w-full overflow-x-auto px-3 pt-1 pb-2";
 export const COMPOSER_CODE_BLOCK_CODE =
-  "block min-h-[1lh] font-mono whitespace-pre-wrap text-inherit wrap-anywhere";
+  "block min-h-[1lh] font-mono text-[13px] whitespace-pre-wrap text-inherit wrap-anywhere";
 
 const LanguageIcon = (props: { language: string }) => (
   <FileIcon
