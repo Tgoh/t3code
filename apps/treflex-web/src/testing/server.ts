@@ -107,6 +107,7 @@ export const storedPreferences: IPreferences = {
   ProjectScope: [],
   SidebarCollapsed: false,
   SidebarWidth: null,
+  ExplorerWidth: null,
   DetailsOpen: true,
   CompactionDismissed: [],
   AppearanceMode: "system",
@@ -126,6 +127,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/dictation")
   | typeof import("../Infrastructure/draftMemory")
   | typeof import("../Infrastructure/environmentInfo")
+  | typeof import("../Infrastructure/fileTreeMemory")
   | typeof import("../Infrastructure/modelMemory")
   | typeof import("../Infrastructure/notifications")
   | typeof import("../Infrastructure/preferences")
@@ -263,6 +265,8 @@ export async function connect({
     heldUsage: () => null,
     holdUsage: () => {},
     refreshProviders: () => {},
+    rememberedFolders: () => [],
+    rememberFolders: () => {},
     archivedShell: () => ({ projects: [], threads: [] }),
     storedSideChatFork: (effect) => copy(sideChatForks.get(effect.ThreadId) ?? null),
     storeSideChatFork: (effect) => {

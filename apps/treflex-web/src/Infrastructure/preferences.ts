@@ -14,6 +14,8 @@ export interface IPreferences {
   SidebarCollapsed: boolean;
   /** The dragged width in pixels, or null for the default. */
   SidebarWidth: number | null;
+  /** The dragged width of the folder browser beside a file, or null for the default. */
+  ExplorerWidth: number | null;
   /** The details card is pinned beside the chat where it fits, in every thread. */
   DetailsOpen: boolean;
   /** `environment:instance` keys of providers whose resume compaction was answered "Don't ask again". */
@@ -68,14 +70,17 @@ export const clockNowEffect = defineEffect<IClockNowEffect, number>("clockNow", 
   settles: "sync",
 });
 
-// The theme, usage, editor, sidebar width and rendered Markdown keys are stock's
+// The theme, usage, editor, sidebar and explorer width and rendered Markdown keys are stock's
 // (THEME_APPEARANCE_MODE_STORAGE_KEY, usagePagePreferences.ts, editorPreferences.ts,
-// THREAD_SIDEBAR_WIDTH_STORAGE_KEY, RENDER_MARKDOWN_STORAGE_KEY), so a browser on stock's origin
-// reads the same values.
+// THREAD_SIDEBAR_WIDTH_STORAGE_KEY, FileExplorerPane.tsx, RENDER_MARKDOWN_STORAGE_KEY), so a
+// browser on stock's origin reads the same values.
 export const APPEARANCE_MODE_KEY = "t3code:theme-appearance-mode";
 const USAGE_KEY = "t3code:usage-page-preferences:v1";
 const EDITOR_KEY = "t3code:last-editor";
-const SIDEBAR_WIDTH_KEY = "chat_thread_sidebar_width";
+const WIDTH_KEYS = {
+  SidebarWidth: "chat_thread_sidebar_width",
+  ExplorerWidth: "t3code.fileExplorerWidth",
+} as const;
 // Named before the client became treflex; renaming them would drop every stored value.
 const KEYS = {
   GroupByProject: "reflex-web:group-by-project",
@@ -136,6 +141,9 @@ export function storedAppearanceMode(): IAppearanceMode {
   }
 }
 
+const storedWidth = (held: unknown): number | null =>
+  typeof held === "number" && Number.isFinite(held) ? held : null;
+
 const voiceDestination = (held: unknown): IVoiceDestination =>
   held === "server" || held === "off" ? held : null;
 
@@ -144,7 +152,6 @@ const diffScope = (held: unknown): IDiffDefaultScope =>
 
 export function readPreferences(): IPreferences {
   const usage = readJson(USAGE_KEY) as { metric?: unknown; windowDays?: unknown } | undefined;
-  const width = readJson(SIDEBAR_WIDTH_KEY);
   return {
     GroupByProject: readJson(KEYS.GroupByProject) !== false,
     ClosedFolders: ids(readJson(KEYS.ClosedFolders)),
@@ -152,7 +159,8 @@ export function readPreferences(): IPreferences {
     HiddenProjects: ids(readJson(KEYS.HiddenProjects)),
     ProjectScope: ids(readJson(KEYS.ProjectScope)),
     SidebarCollapsed: readJson(KEYS.SidebarCollapsed) === true,
-    SidebarWidth: typeof width === "number" && Number.isFinite(width) ? width : null,
+    SidebarWidth: storedWidth(readJson(WIDTH_KEYS.SidebarWidth)),
+    ExplorerWidth: storedWidth(readJson(WIDTH_KEYS.ExplorerWidth)),
     // Open by default, as DEFAULT_THREAD_PANEL_VISIBILITY in apps/web/src/rightPanelStore.ts.
     DetailsOpen: readJson(KEYS.DetailsOpen) !== false,
     CompactionDismissed: ids(readJson(KEYS.CompactionDismissed)),
@@ -174,9 +182,9 @@ export function writePreferences(patch: Partial<IPreferences>) {
     else if (field === "Usage") {
       const usage = value as IPreferences["Usage"];
       write(USAGE_KEY, JSON.stringify({ metric: usage.Metric, windowDays: usage.Days }));
-    } else if (field === "SidebarWidth") {
-      if (value === null) remove(SIDEBAR_WIDTH_KEY);
-      else write(SIDEBAR_WIDTH_KEY, JSON.stringify(value));
+    } else if (field === "SidebarWidth" || field === "ExplorerWidth") {
+      if (value === null) remove(WIDTH_KEYS[field]);
+      else write(WIDTH_KEYS[field], JSON.stringify(value));
     } else write(KEYS[field], JSON.stringify(value));
   }
 }

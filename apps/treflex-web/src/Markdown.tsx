@@ -73,6 +73,7 @@ import { assistantHtml, blockTokens, containsHtml, createMarkdownLexer } from ".
 import OpenThread from "./OpenThread";
 import { EXTERNAL_LINK, sanitizeHtml, THREAD_LINK, THREAD_LINK_UNAVAILABLE } from "./sanitize";
 import ThreadSession, { codeWrapped, openFile, toggleCodeWrap } from "./ThreadSession";
+import { openLinkedFile } from "./Files";
 import { Button } from "./ui/Button";
 import { Caught } from "./ui/Caught";
 import { MenuItem, MenuItemLabel, MenuPopup } from "./ui/Menu";
@@ -205,7 +206,10 @@ function FileChip(props: {
     const selected = environmentState().Local.SelectedThreadId;
     const session =
       selected === null ? undefined : environmentState().Local.ThreadSessions[selected];
-    if (session !== undefined) void dispatch(openFile, session.$Id, path, props.link.Line ?? null);
+    if (session === undefined) return;
+    const { LookupPath, Line } = props.link;
+    if (LookupPath === undefined) void dispatch(openFile, session.$Id, path, Line ?? null);
+    else void dispatch(openLinkedFile, session.$Id, path, LookupPath, Line ?? null);
   };
   const menuItems = () =>
     fileChipMenu({

@@ -94,6 +94,7 @@ import {
 } from "./draftWorkspace";
 import { type IFilePanel, type IFileSource, loadFile } from "./FilePanel";
 import { isWorkspaceMediaPath, panelFilePath, previewPath } from "./filePreview";
+import { keepTreePlace, retryFailedFolders, settleTree } from "./FileTree";
 import { type IToolDetail, loadToolDetail } from "./ToolDetail";
 import type { IGitWork } from "./GitWork";
 import type { IHistoryWindow } from "./HistoryWindow";
@@ -155,6 +156,7 @@ import {
   bringForward,
   DIFF_SURFACE,
   diffOf,
+  FILES_SURFACE,
   fileOf,
   fileSurfaceId,
   getDefaultRightPanel,
@@ -165,6 +167,7 @@ import {
   openSurface,
   removeSurfaces,
   shownSurface,
+  shownTree,
   surfaceId,
   surfaceOf,
 } from "./RightPanel";
@@ -736,7 +739,8 @@ export function* menuCatalog(draft: IThreadSession): SelectorGenerator<IMenuCata
   };
 }
 
-function* searchRoot(draft: IThreadSession): SelectorGenerator<string | null> {
+/** The folder the thread works in, which its panel's files are named from. */
+export function* searchRoot(draft: IThreadSession): SelectorGenerator<string | null> {
   const held = yield* checkout(draft);
   if (held !== null) return held.Cwd;
   const replica = yield* getData(draft, "Replica");
@@ -2615,14 +2619,34 @@ function* readShown(draft: IThreadSession): ActionGenerator {
     delete diff.Status;
     diff.Stale = true;
   }
-  if (shown === null || shown.Kind === "thread" || !shown.Panel.Stale) return;
+  if (shown === null || shown.Kind === "thread") return;
   if (shown.Kind === "diff") {
-    yield* readDiff(draft, shown.Panel);
+    if (shown.Panel.Stale) yield* readDiff(draft, shown.Panel);
     return;
   }
-  shown.Panel.Stale = false;
-  yield* handOff(loadFile(shown.Panel));
+  if (shown.Kind === "files") shown.Cwd = (yield* select(searchRoot, draft)) ?? shown.Cwd;
+  else if (shown.Panel.Stale) {
+    shown.Panel.Stale = false;
+    yield* handOff(loadFile(shown.Panel));
+  }
+  yield* settleTree(Right, draft.EnvironmentId);
 }
+
+/** Follows what a tab's read found out: whether its path is a folder, which shows as one. */
+export const followFileKind = action(function* followFileKind(
+  draft: IThreadSession,
+): ActionGenerator {
+  yield* readShown(draft);
+});
+
+/** Tries again what the folder browser couldn't list while the server was out of reach. */
+export const followReconnect = action(function* followReconnect(
+  draft: IThreadSession,
+): ActionGenerator {
+  const tree = draft.Panels.Right.Tree;
+  if (tree !== null && shownTree(draft.Panels.Right) !== null)
+    yield* handOff(retryFailedFolders(tree));
+});
 
 function* readDiff(draft: IThreadSession, panel: IDiffPanel): ActionGenerator {
   if (panel.Scope === "turn") {
@@ -2690,6 +2714,7 @@ export const followWorkspace = action(function* followWorkspace(
     // Stock rereads media through its revisioned URL, never as text.
     if (!isWorkspaceMediaPath(surface.Panel.Source.Path)) surface.Panel.Stale = true;
   }
+  if (draft.Panels.Right.Tree !== null) draft.Panels.Right.Tree.Stale = true;
   yield* readShown(draft);
   const panel = diffOf(draft.Panels.Right);
   if (panel === null) return;
@@ -2778,33 +2803,52 @@ export const setDiffFilesCollapsed = action(function* setDiffFilesCollapsed(
 });
 
 // Follows openFile and openAttachment in apps/web/src/rightPanelStore.ts.
-/** Opens a workspace file, or an absolute host path, in the Files preview at `line`. */
+/**
+ * Opens a workspace path, or an absolute host one, in the Files preview at `line`. A folder opens
+ * in the folder browser, and the workspace's own, ".", in the Files tab.
+ */
 export const openFile = action(function* openFile(
   draft: IThreadSession,
   requestedPath: string,
   line: number | null,
 ): ActionGenerator {
+  yield* openFileAt(draft, requestedPath, line, false);
+});
+
+export function* openFileAt(
+  draft: IThreadSession,
+  requestedPath: string,
+  line: number | null,
+  fromTree: boolean,
+): ActionGenerator {
   const cwd = yield* select(searchRoot, draft);
   if (cwd === null) return;
   const path = previewPath(panelFilePath(requestedPath), cwd);
-  if (path === null) return;
+  if (path === null) {
+    openSurface(draft.Panels.Right, { Kind: "files", Cwd: cwd, Trail: null });
+    yield* panelChanged(draft);
+    return;
+  }
   const revealLine = line !== null && Number.isInteger(line) && line > 0 ? line : null;
-  yield* showFile(draft, { Kind: "workspace", Path: path, Cwd: cwd }, revealLine);
-});
+  yield* showFile(draft, { Kind: "workspace", Path: path, Cwd: cwd }, revealLine, fromTree);
+}
 
 export const openAttachment = action(function* openAttachment(
   draft: IThreadSession,
   source: IFileSource,
 ): ActionGenerator {
-  yield* showFile(draft, source, null);
+  yield* showFile(draft, source, null, false);
 });
 
 function* showFile(
   draft: IThreadSession,
   source: IFileSource,
   revealLine: number | null,
+  fromTree: boolean,
 ): ActionGenerator {
   const { Right } = draft.Panels;
+  if (fromTree || surfaceOf(Right, FILES_SURFACE) !== null) Right.Explorer = true;
+  removeSurfaces(Right, [FILES_SURFACE]);
   const id = fileSurfaceId(source);
   const held = surfaceOf(Right, id);
   const cwdOf = (from: IFileSource) => (from.Kind === "workspace" ? from.Cwd : null);
@@ -2813,20 +2857,23 @@ function* showFile(
     held.Panel.RevealId += 1;
     bringForward(Right, id);
   } else {
-    openSurface(Right, { Kind: "file", Panel: yield* newFile(draft, source, revealLine) });
+    openSurface(Right, { Kind: "file", Panel: yield* newFile(draft, source, revealLine, null) });
   }
+  if (fromTree) keepTreePlace(Right);
   yield* panelChanged(draft);
 }
 
-function* newFile(
+export function* newFile(
   draft: IThreadSession,
   source: IFileSource,
   revealLine: number | null,
+  trail: string | null,
 ): ActionGenerator<IFilePanel> {
   return yield* entity<IFilePanel>({
     EnvironmentId: draft.EnvironmentId,
     ThreadId: draft.ThreadId,
     Source: source,
+    Trail: trail,
     RevealLine: revealLine,
     RevealId: 1,
     Read: null,
@@ -2938,9 +2985,11 @@ function rememberedSurface(surface: ISurface): IRememberedSurface {
     case "thread":
       return { Kind: "thread", ThreadId: surface.ThreadId };
     case "file": {
-      const { Source, RevealLine } = surface.Panel;
-      return { Kind: "file", Source, RevealLine };
+      const { Source, RevealLine, Trail } = surface.Panel;
+      return { Kind: "file", Source, RevealLine, ...(Trail === null ? {} : { Trail }) };
     }
+    case "files":
+      return { Kind: "files", Cwd: surface.Cwd, Trail: surface.Trail };
     case "diff": {
       const { ThreadId, Scope, TurnCount, Latest, File, Repository, GitRepository } = surface.Panel;
       return { Kind: "diff", ThreadId, Scope, TurnCount, Latest, File, Repository, GitRepository };
@@ -2949,12 +2998,19 @@ function rememberedSurface(surface: ISurface): IRememberedSurface {
 }
 
 function* storePanel(draft: IThreadSession): ActionGenerator {
-  const { Open, Maximized, Width, FrontId, Surfaces } = draft.Panels.Right;
+  const { Open, Maximized, Width, FrontId, Surfaces, Explorer } = draft.Panels.Right;
   yield* rememberPanelEffect({
     ThreadId: draft.ThreadId,
     Panel:
       Open || Width !== null || Surfaces.length > 0
-        ? { Open, Maximized, Width, FrontId, Surfaces: Surfaces.map(rememberedSurface) }
+        ? {
+            Open,
+            Maximized,
+            Width,
+            FrontId,
+            Surfaces: Surfaces.map(rememberedSurface),
+            ...(Explorer ? { Explorer } : {}),
+          }
         : null,
   });
 }
@@ -2964,9 +3020,10 @@ function* restorePanel(draft: IThreadSession): ActionGenerator {
   if (held === null) return;
   const { Right } = draft.Panels;
   for (const surface of held.Surfaces) {
-    if (surface.Kind === "thread") Right.Surfaces.push(surface);
+    if (surface.Kind === "thread" || surface.Kind === "files") Right.Surfaces.push(surface);
     else if (surface.Kind === "file") {
-      const panel = yield* newFile(draft, surface.Source, surface.RevealLine);
+      const { Source, RevealLine, Trail } = surface;
+      const panel = yield* newFile(draft, Source, RevealLine, Trail ?? null);
       Right.Surfaces.push({ Kind: "file", Panel: panel });
     } else {
       const { Kind: _kind, ...kept } = surface;
@@ -2986,6 +3043,7 @@ function* restorePanel(draft: IThreadSession): ActionGenerator {
   Right.Open = held.Open;
   Right.Maximized = held.Maximized;
   Right.Width = held.Width;
+  Right.Explorer = held.Explorer === true;
 }
 
 /** Stores the panel and reads its tab on screen. The caller then runs `followLive`. */
@@ -2994,7 +3052,7 @@ export function* settlePanel(draft: IThreadSession): ActionGenerator {
   yield* readShown(draft);
 }
 
-function* panelChanged(draft: IThreadSession): ActionGenerator {
+export function* panelChanged(draft: IThreadSession): ActionGenerator {
   yield* settlePanel(draft);
   yield* publishToNearest(draft, "Side/Placed");
 }

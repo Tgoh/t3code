@@ -1,7 +1,7 @@
 import { type AssetResource, ThreadId } from "@t3tools/contracts";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
-import { attempt, type Entity, type OpenGenerator, open, action } from "treflex";
+import { attempt, type Entity, type OpenGenerator, open, action, publishToNearest } from "treflex";
 
 import { attachmentNeedsText, isWorkspaceMediaPath, type IUnsupportedText } from "./filePreview";
 import {
@@ -11,6 +11,13 @@ import {
   readProjectFileEffect,
 } from "./Infrastructure/commandEffects";
 import { ServerError } from "./Infrastructure/serverError";
+
+declare module "treflex" {
+  interface MessageRegistry {
+    /** A tab's path turned out to be a folder, or no longer is one. */
+    "File/KindRead": { ThreadId: string };
+  }
+}
 
 export type IFileSource =
   | {
@@ -38,6 +45,8 @@ export interface IFilePanel extends Entity<IFilePanel> {
   EnvironmentId: string;
   ThreadId: string;
   Source: IFileSource;
+  /** The deeper path a folder's breadcrumbs keep after going up to it, or null. */
+  Trail: string | null;
   RevealLine: number | null;
   /** Counts the opens that asked for `RevealLine`, so asking again scrolls back to it. */
   RevealId: number;
@@ -56,6 +65,13 @@ export const attachmentSource = (attachment: IWireAttachment): IFileSource => ({
   MimeType: attachment.mimeType,
   SizeBytes: attachment.sizeBytes,
 });
+
+/** The path names a folder, which its read finds out; a breadcrumb trail says so beforehand. */
+export function isFolder(panel: IFilePanel): boolean {
+  if (panel.Source.Kind !== "workspace") return false;
+  if (panel.Read === null) return panel.Trail !== null;
+  return panel.Read.Kind === "error" && panel.Read.Failure === "path_not_file";
+}
 
 export function needsRead(source: IFileSource): boolean {
   return (
@@ -146,7 +162,10 @@ export const loadFile = action(
     const [failure, answer] = yield* attempt(readFile(draft, draft.Source), ServerError);
     const read: IFileRead = failure ? { Kind: "failed", Message: failure.message } : answer;
     const kept = keptRead(draft.Read, read);
+    const wasFolder = isFolder(draft);
     if (kept !== draft.Read) draft.Read = kept;
+    if (isFolder(draft) !== wasFolder)
+      yield* publishToNearest(draft, "File/KindRead", { ThreadId: draft.ThreadId });
   },
   { whileRunning: "restart" },
 );

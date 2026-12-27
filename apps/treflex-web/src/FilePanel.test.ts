@@ -15,6 +15,7 @@ describe("the files preview", () => {
     const server = await connect({
       commands: {
         branchDiff: () => ({ Diff: "", HeadRef: null, BaseRef: null, Truncated: false }),
+        listEntries: () => ({ Entries: [], Truncated: false }),
         ...commands,
       },
     });
@@ -74,7 +75,6 @@ describe("the files preview", () => {
     });
     const held = fileOf(panels().Right)!.$Id;
     await server.runtime.dispatch(openFile, server.sessionId(), "src/a.ts/", 30);
-    await server.runtime.dispatch(openFile, server.sessionId(), ".", null);
     await settled();
     expect(fileOf(panels().Right)).toMatchObject({ $Id: held, RevealLine: 30, RevealId: 2 });
     expect(asked).toEqual(["/repo src/a.ts"]);

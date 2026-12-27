@@ -17,7 +17,12 @@ import {
   parseMarkdownFileLink,
   resolveMarkdownFileLink,
 } from "@t3tools/shared/markdownLinks";
-import { isHostPath, isWindowsDrivePath, workspaceRelativeFilePath } from "@t3tools/shared/path";
+import {
+  isAbsolutePath,
+  isHostPath,
+  isWindowsDrivePath,
+  workspaceRelativeFilePath,
+} from "@t3tools/shared/path";
 
 // Follows resolveMarkdownFileLinkMeta, resolveInlineCodeFileLinkMeta, rewriteMarkdownFileUriHref,
 // normalizeMarkdownLinkHrefKey and isLocalEditorFileHref in apps/web/src/markdown-links.ts, and
@@ -27,6 +32,8 @@ export interface IFileLink {
   FilePath: string;
   // The path with its `:line:column` position, as the editor opens it.
   TargetPath: string;
+  /** The path as written, when it's from the workspace root and may name its file loosely. */
+  LookupPath?: string;
   Line?: number;
   Column?: number;
   EndLine?: number;
@@ -67,6 +74,11 @@ function fileLinkFrom(
   return {
     FilePath: path,
     TargetPath: resolved.targetPath,
+    ...(!isAbsolutePath(resolved.sourcePath) &&
+    baseDir !== undefined &&
+    workspaceRelativeFilePath(baseDir, cwd) === "."
+      ? { LookupPath: resolved.sourcePath }
+      : {}),
     ...(line === undefined ? {} : { Line: line }),
     ...(column === undefined ? {} : { Column: column }),
     ...(endLine === undefined ? {} : { EndLine: endLine }),
@@ -190,7 +202,6 @@ export function chipPanelPath(
   media: boolean,
 ): string | null {
   const relative = workspaceRelativeFilePath(link.FilePath, cwd);
-  if (relative === ".") return null;
   return relative ?? (!media && isHostPath(link.FilePath) ? link.FilePath : null);
 }
 

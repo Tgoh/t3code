@@ -4,8 +4,8 @@ import { isPressMove } from "./pressPointer";
 
 const ACTIVATION_DISTANCE = 6;
 const DROP_EVENT = "treflex-thread-drop";
-const DROP_TARGET = "data-thread-drop";
-const DROP_OVER = "data-thread-over";
+export const DROP_TARGET = "data-thread-drop";
+export const DROP_OVER = "data-thread-over";
 
 export interface IDraggedThread {
   Id: string;

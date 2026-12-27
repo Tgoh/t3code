@@ -319,8 +319,16 @@ interface IBrowseFoldersEffect extends Effect {
   Cwd: string | null;
 }
 
+export interface IFileEntry {
+  path: string;
+  kind: "file" | "directory";
+  /** Git ignores it. */
+  ignored?: boolean;
+}
+
 export interface IProjectEntries {
-  Entries: Array<{ path: string; kind: "file" | "directory" }>;
+  Entries: IFileEntry[];
+  Truncated: boolean;
 }
 
 interface ISearchEntriesEffect extends Effect {
@@ -329,11 +337,23 @@ interface ISearchEntriesEffect extends Effect {
   Cwd: string;
   Query: string;
   Limit: number;
+  Kind?: "file";
 }
 
 export const searchEntriesEffect = defineEffect<ISearchEntriesEffect, IProjectEntries>(
   "searchEntries",
 );
+
+interface IListEntriesEffect extends Effect {
+  $Type: "listEntries";
+  EnvironmentId: string;
+  Cwd: string;
+  /** Relative to `Cwd`, which is "". */
+  Folder: string;
+}
+
+/** What one folder holds, named from `Cwd`. */
+export const listEntriesEffect = defineEffect<IListEntriesEffect, IProjectEntries>("listEntries");
 
 export const browseFoldersEffect = defineEffect<IBrowseFoldersEffect, IFolderListing>(
   "browseFolders",

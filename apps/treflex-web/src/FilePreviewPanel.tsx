@@ -4,28 +4,19 @@ import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { fileBasename, isHostPath } from "@t3tools/shared/path";
-import type { JSX } from "@solidjs/web";
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  Match,
-  Show,
-  Switch,
-  untrack,
-} from "solid-js";
+import { createEffect, createMemo, createSignal, Match, Show, Switch, untrack } from "solid-js";
 import { useProvider, useSelect, useEntity, createProvider, useDispatch } from "treflex-solid";
 
 import { copyText } from "./clipboard";
 import Environment from "./Environment";
 import FileCodeView from "./FileCodeView";
+import { downloadUrl, useFileDownload } from "./fileDownload";
+import { FileHeader, SUBHEADER, SurfaceAction } from "./FileHeader";
 import type { IFilePanel, IFileRead, IFileSource } from "./FilePanel";
 import {
   attachmentCopyLabel,
   attachmentNeedsText,
   browserCanPlayAudio,
-  fileBreadcrumbs,
   offersWordWrap,
   isMarkdownPreviewFile,
   type IUnsupportedText,
@@ -77,17 +68,14 @@ import { cleanupRef } from "./ui/cleanupRef";
 import { ScrollArea } from "./ui/ScrollArea";
 import { Spinner } from "./ui/Spinner";
 import { toastManager } from "./ui/toastStore";
-import { Toggle } from "./ui/Toggle";
-import { projectName as projectNameSelector, reloadFile, settleFileReveal } from "./ThreadSession";
+import { reloadFile, settleFileReveal } from "./ThreadSession";
 import { colorScheme, setPreferences } from "./Preferences";
 import { wordWrap } from "./Settings";
 
 // Follows apps/web/src/components/files/FilePreviewPanel.tsx, AttachmentFilePreview.tsx,
-// fileSurfaceChrome.tsx, FileBreadcrumbs.tsx, PreviewImageContent.tsx and AudioPreview.tsx.
-// ThreadView loads this module with the first file, so Pierre's viewer stays out of the main bundle.
+// fileSurfaceChrome.tsx, PreviewImageContent.tsx and AudioPreview.tsx. Loaded with the first file,
+// so Pierre's viewer stays out of the main bundle.
 
-const SUBHEADER =
-  "flex h-10 min-h-10 shrink-0 items-center gap-2 border-b border-border/60 bg-background px-3";
 const NOTICE =
   "shrink-0 border-b border-warning/20 bg-warning-surface px-3 py-1.5 text-2xs text-warning-foreground";
 const CRUMB_SEPARATOR = "mx-1 size-3.5 shrink-0 text-muted-foreground/60";
@@ -95,46 +83,6 @@ const CENTERED = "flex min-h-0 flex-1 items-center justify-center text-muted-for
 const COPIED_MS = 2_000;
 const TRUNCATED_NOTICE = (bytes: number) =>
   `Preview limited to the first 1 MB of a ${bytes.toLocaleString()} byte file.`;
-
-function SurfaceAction(props: {
-  label: string;
-  pressed?: boolean;
-  disabled?: boolean;
-  onPress: () => void;
-  children: JSX.Element;
-}) {
-  return (
-    <Show
-      when={props.pressed !== undefined}
-      fallback={
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          class="shrink-0"
-          aria-label={props.label}
-          data-tip={props.label}
-          disabled={props.disabled ?? false}
-          onClick={() => props.onPress()}
-        >
-          {props.children}
-        </Button>
-      }
-    >
-      <Toggle
-        variant="ghost"
-        size="sm"
-        class="shrink-0"
-        pressed={props.pressed === true}
-        aria-label={props.label}
-        data-tip={props.label}
-        disabled={props.disabled ?? false}
-        onClick={() => props.onPress()}
-      >
-        {props.children}
-      </Toggle>
-    </Show>
-  );
-}
 
 function CopyAction(props: { text: string; label: string }) {
   const [copied, setCopied] = createSignal(false);
@@ -622,14 +570,7 @@ function SaveAction(props: { resource: AssetResource; name: string }) {
       if (signingState().Failed || url === null) {
         throw new Error("Reconnect to the environment and try again.");
       }
-      const response = await fetch(url);
-      if (!response.ok) throw new Error("The file could not be loaded. Try again.");
-      const downloadUrl = URL.createObjectURL(await response.blob());
-      setTimeout(() => URL.revokeObjectURL(downloadUrl), 30_000);
-      const anchor = document.createElement("a");
-      anchor.href = downloadUrl;
-      anchor.download = props.name.split(/[\\/]/).at(-1) || props.name;
-      anchor.click();
+      await downloadUrl(url, props.name);
     } catch (cause) {
       toastManager.add({
         type: "error",
@@ -782,50 +723,6 @@ function AttachmentView(props: {
   );
 }
 
-function Breadcrumbs(props: { projectName: string; path: string }) {
-  const crumbs = () => fileBreadcrumbs(props.projectName, props.path);
-  const [list, setList] = createSignal<HTMLOListElement>();
-  // Follows the crumb scroll in FilePreviewPanel.tsx: the deepest crumb shows when it fits, but
-  // never at the cost of the current one.
-  createEffect(
-    () => [list(), crumbs()] as const,
-    ([element]) => {
-      if (element === undefined) return;
-      element.lastElementChild?.scrollIntoView({ block: "nearest", inline: "end" });
-      element
-        .querySelector("[aria-current='page']")
-        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    },
-  );
-  return (
-    <ScrollArea radius="none" hideScrollbars scrollFade class="min-w-0 flex-1">
-      <nav aria-label="File path" class="flex h-full w-max min-w-full items-center text-xs">
-        <ol ref={setList} class="flex items-center">
-          <For each={crumbs()}>
-            {(crumb, index) => {
-              const current = () => index() === crumbs().length - 1;
-              return (
-                <li class="flex min-w-0 shrink-0 items-center">
-                  <span
-                    class="block max-w-40 truncate rounded-sm px-0.5 text-muted-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground"
-                    aria-current={current() ? "page" : undefined}
-                    data-tip={crumb.Path || props.projectName}
-                  >
-                    {crumb.Label}
-                  </span>
-                  <Show when={!current()}>
-                    <ChevronRight aria-hidden="true" class={CRUMB_SEPARATOR} />
-                  </Show>
-                </li>
-              );
-            }}
-          </For>
-        </ol>
-      </nav>
-    </ScrollArea>
-  );
-}
-
 function WorkspaceFile(props: {
   panel: IFilePanel;
   source: Extract<IFileSource, { Kind: "workspace" }>;
@@ -835,9 +732,9 @@ function WorkspaceFile(props: {
   const environmentState = useEntity(environment);
   const environmentWordWrap = useSelect(wordWrap, environment);
   const session = useProvider(ThreadSession);
-  const sessionProjectName = useSelect(projectNameSelector, session);
   const thread = useProvider(OpenThread);
   const threadState = useEntity(thread);
+  const downloadFile = useFileDownload();
   const path = () => props.source.Path;
   const absolute = () => resolvePathLinkTarget(path(), props.source.Cwd);
   const mediaKind = () => workspaceMediaKind(path());
@@ -860,6 +757,8 @@ function WorkspaceFile(props: {
     const held = read();
     return held?.Kind === "attachment" || held?.Kind === "unsupported" ? held : null;
   };
+  /** Shown as an attachment is, with that view's own Save. */
+  const attachmentShown = () => !playable() || decoded() !== null;
   const markdown = () => isMarkdownPreviewFile(path());
   const [handledReveal, setHandledReveal] = createSignal<number | null>(null);
   const [revealedId, setRevealedId] = createSignal<number | null>(null);
@@ -870,7 +769,12 @@ function WorkspaceFile(props: {
   const [wrapOverride, setWrapOverride] = createSignal<boolean | null>(null);
   const wrap = () => wrapOverride() ?? environmentWordWrap();
   const copyable = () => workspaceCopyable(text(), mediaKind() !== null);
-  const projectName = () => sessionProjectName() ?? "Project folder";
+  /** The path is a file on the host, which a file manager can show. */
+  const settled = () => {
+    const held = read();
+    if (held === null || held.Kind === "failed") return false;
+    return held.Kind !== "error" || held.Failure === "binary_file";
+  };
   const toggleRendered = () => {
     const next = !rendered();
     void dispatch(setPreferences, environment, { RenderMarkdown: next });
@@ -881,20 +785,14 @@ function WorkspaceFile(props: {
   const mediaResource = (kind: IMediaKind): AssetResource =>
     workspaceMediaResource(kind, threadState().ThreadId, absolute(), props.source.Cwd);
   return (
-    <div class="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <div class={SUBHEADER} data-surface-subheader>
-        <Breadcrumbs projectName={projectName()} path={path()} />
-        <Show when={markdown()}>
-          <SurfaceAction
-            label={renderedToggleLabel(rendered())}
-            pressed={rendered()}
-            onPress={toggleRendered}
-          >
-            <Show when={rendered()} fallback={<Eye class="size-3.5" />}>
-              <Code2 class="size-3.5" />
-            </Show>
-          </SurfaceAction>
-        </Show>
+    <>
+      <FileHeader
+        cwd={props.source.Cwd}
+        path={path()}
+        trail={props.panel.Trail}
+        folder={false}
+        settled={settled()}
+      >
         <Show
           when={offersWordWrap({
             text: text() !== null,
@@ -910,143 +808,166 @@ function WorkspaceFile(props: {
             <TextWrap class="size-3.5" />
           </SurfaceAction>
         </Show>
+        <Show when={markdown()}>
+          <SurfaceAction
+            label={renderedToggleLabel(rendered())}
+            pressed={rendered()}
+            onPress={toggleRendered}
+          >
+            <Show when={rendered()} fallback={<Eye class="size-3.5" />}>
+              <Code2 class="size-3.5" />
+            </Show>
+          </SurfaceAction>
+        </Show>
         <Show when={copyable()}>
           {(held) => <CopyAction text={held()} label="Copy contents" />}
         </Show>
-      </div>
-      <Show when={mediaKind() === null && text()?.Truncated}>
-        <div class={NOTICE}>{TRUNCATED_NOTICE(text()!.ByteLength)}</div>
-      </Show>
-      <Switch>
-        <Match when={playable() && mediaKind()} keyed>
-          {(kind) => (
-            <SignedMedia
-              kind={kind}
-              resource={mediaResource(kind)}
-              name={path()}
-              revision={props.panel.Revision}
-            />
-          )}
-        </Match>
-        <Match when={!playable() || decoded()}>
-          <AttachmentView
-            name={fileBasename(path()) || path()}
-            mimeType="application/octet-stream"
-            sizeBytes={0}
-            origin="File"
-            resource={{
-              _tag: "media-file",
-              threadId: threadId(),
-              path: absolute(),
-              disposition: "attachment",
-            }}
-            read={decoded()}
-            onRetry={() => void dispatch(reloadFile, session)}
-          />
-        </Match>
-        <Match when={readError()}>
-          {(error) => (
-            <div role="alert" class="flex min-h-0 flex-1 flex-col overflow-auto">
-              <div class="my-auto flex shrink-0 flex-col gap-3 px-6 py-6 text-center text-xs leading-relaxed">
-                <p class="text-destructive">{readErrorMessage(error())}</p>
-                <Show when={error().AttemptedPath}>
-                  {(attempted) => (
-                    <p class="text-muted-foreground">
-                      Attempted path
-                      <code class="block font-mono break-all text-foreground select-all">
-                        {attempted()}
-                      </code>
-                    </p>
-                  )}
-                </Show>
-                <Show when={!hostFile()}>
-                  <p class="text-muted-foreground">
-                    Workspace folder:{" "}
-                    <code class="font-mono break-all select-all">
-                      {error().Cwd ?? props.source.Cwd}
-                    </code>
-                    . Check the link's path or locate the file in Files.
-                  </p>
-                </Show>
-              </div>
-            </div>
-          )}
-        </Match>
-        <Match when={failed()}>
-          {(message) => (
-            <SurfaceFailure
-              message={message()}
+        <Show when={!attachmentShown()}>
+          <SurfaceAction
+            label="Save file"
+            onPress={() => downloadFile(props.source.Cwd, absolute())}
+          >
+            <Download class="size-3.5" />
+          </SurfaceAction>
+        </Show>
+      </FileHeader>
+      <div class="flex min-h-0 min-w-0 flex-col overflow-hidden bg-background">
+        <Show when={mediaKind() === null && text()?.Truncated}>
+          <div class={NOTICE}>{TRUNCATED_NOTICE(text()!.ByteLength)}</div>
+        </Show>
+        <Switch>
+          <Match when={playable() && mediaKind()} keyed>
+            {(kind) => (
+              <SignedMedia
+                kind={kind}
+                resource={mediaResource(kind)}
+                name={path()}
+                revision={props.panel.Revision}
+              />
+            )}
+          </Match>
+          <Match when={attachmentShown()}>
+            <AttachmentView
+              name={fileBasename(path()) || path()}
+              mimeType="application/octet-stream"
+              sizeBytes={0}
+              origin="File"
+              resource={{
+                _tag: "media-file",
+                threadId: threadId(),
+                path: absolute(),
+                disposition: "attachment",
+              }}
+              read={decoded()}
               onRetry={() => void dispatch(reloadFile, session)}
             />
-          )}
-        </Match>
-        <Match when={text()}>
-          {(held) => (
-            <Show
-              when={markdownRendered()}
-              fallback={
-                <SourceView
-                  name={path()}
-                  text={held().Contents}
-                  wrap={wrap()}
-                  revealLine={props.panel.RevealLine}
-                  revealId={props.panel.RevealId}
-                  revealedId={revealedId()}
-                  onRevealed={setRevealedId}
-                  positionKey={JSON.stringify([
-                    props.panel.EnvironmentId,
-                    threadState().ThreadId,
-                    props.source.Cwd,
-                    path(),
-                  ])}
-                />
-              }
-            >
-              <RenderedMarkdown
-                text={held().Contents}
-                cwd={props.source.Cwd}
-                baseDir={markdownBaseDir(path(), props.source.Cwd)}
+          </Match>
+          <Match when={readError()}>
+            {(error) => (
+              <div role="alert" class="flex min-h-0 flex-1 flex-col overflow-auto">
+                <div class="my-auto flex shrink-0 flex-col gap-3 px-6 py-6 text-center text-xs leading-relaxed">
+                  <p class="text-destructive">{readErrorMessage(error())}</p>
+                  <Show when={error().AttemptedPath}>
+                    {(attempted) => (
+                      <p class="text-muted-foreground">
+                        Attempted path
+                        <code class="block font-mono break-all text-foreground select-all">
+                          {attempted()}
+                        </code>
+                      </p>
+                    )}
+                  </Show>
+                  <Show when={!hostFile()}>
+                    <p class="text-muted-foreground">
+                      Workspace folder:{" "}
+                      <code class="font-mono break-all select-all">
+                        {error().Cwd ?? props.source.Cwd}
+                      </code>
+                      . Check the link's path or locate the file in Files.
+                    </p>
+                  </Show>
+                </div>
+              </div>
+            )}
+          </Match>
+          <Match when={failed()}>
+            {(message) => (
+              <SurfaceFailure
+                message={message()}
+                onRetry={() => void dispatch(reloadFile, session)}
               />
-            </Show>
-          )}
-        </Match>
-        <Match when={true}>
-          <SurfaceLoading />
-        </Match>
-      </Switch>
-    </div>
+            )}
+          </Match>
+          <Match when={text()}>
+            {(held) => (
+              <Show
+                when={markdownRendered()}
+                fallback={
+                  <SourceView
+                    name={path()}
+                    text={held().Contents}
+                    wrap={wrap()}
+                    revealLine={props.panel.RevealLine}
+                    revealId={props.panel.RevealId}
+                    revealedId={revealedId()}
+                    onRevealed={setRevealedId}
+                    positionKey={JSON.stringify([
+                      props.panel.EnvironmentId,
+                      threadState().ThreadId,
+                      props.source.Cwd,
+                      path(),
+                    ])}
+                  />
+                }
+              >
+                <RenderedMarkdown
+                  text={held().Contents}
+                  cwd={props.source.Cwd}
+                  baseDir={markdownBaseDir(path(), props.source.Cwd)}
+                />
+              </Show>
+            )}
+          </Match>
+          <Match when={true}>
+            <SurfaceLoading />
+          </Match>
+        </Switch>
+      </div>
+    </>
   );
 }
 
-export function FilePreviewPanel(props: { panel: IFilePanel }) {
+export function AttachmentPreview(props: { panel: IFilePanel }) {
   const session = useProvider(ThreadSession);
   const dispatch = useDispatch();
   return (
-    <Switch>
-      <Match when={props.panel.Source.Kind === "workspace" ? props.panel.Source : null} keyed>
-        {(source) => <WorkspaceFile panel={props.panel} source={source} />}
-      </Match>
-      <Match when={props.panel.Source.Kind === "attachment" ? props.panel.Source : null} keyed>
-        {(source) => (
-          <AttachmentView
-            name={source.Name}
-            mimeType={source.MimeType}
-            sizeBytes={source.SizeBytes}
-            origin="Attachment"
-            resource={{
-              _tag: "attachment",
-              attachmentId: source.Id,
-              fileName: source.Name,
-              mimeType: source.MimeType,
-              disposition: "inline",
-            }}
-            read={props.panel.Read}
-            onRetry={() => void dispatch(reloadFile, session)}
-          />
-        )}
-      </Match>
-    </Switch>
+    <Show when={props.panel.Source.Kind === "attachment" ? props.panel.Source : null} keyed>
+      {(source) => (
+        <AttachmentView
+          name={source.Name}
+          mimeType={source.MimeType}
+          sizeBytes={source.SizeBytes}
+          origin="Attachment"
+          resource={{
+            _tag: "attachment",
+            attachmentId: source.Id,
+            fileName: source.Name,
+            mimeType: source.MimeType,
+            disposition: "inline",
+          }}
+          read={props.panel.Read}
+          onRetry={() => void dispatch(reloadFile, session)}
+        />
+      )}
+    </Show>
   );
 }
 
-export default FilePreviewPanel;
+/** A workspace file's header and contents, as two cells of the Files grid. */
+export default function WorkspacePreview(props: { panel: IFilePanel }) {
+  return (
+    <Show when={props.panel.Source.Kind === "workspace" ? props.panel.Source : null} keyed>
+      {(source) => <WorkspaceFile panel={props.panel} source={source} />}
+    </Show>
+  );
+}

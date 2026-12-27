@@ -47,6 +47,7 @@ import {
   answerFeedbackImpl,
   answerHandoffImpl,
   handoffOptionsImpl,
+  listEntriesImpl,
   rewindImpl,
   searchEntriesImpl,
   searchThreadsImpl,
@@ -74,6 +75,7 @@ import {
   voiceStatusImpl,
 } from "./Infrastructure/dictation";
 import { environmentInfoImpl } from "./Infrastructure/environmentInfoImpl";
+import { rememberedFoldersImpl, rememberFoldersImpl } from "./Infrastructure/fileTreeMemory";
 import { scanFolderImpl } from "./Infrastructure/folderCatalogImpl";
 import {
   storeDraftFilesImpl,
@@ -154,6 +156,7 @@ runtime.registerImplementation(projectCommandImpl);
 runtime.registerImplementation(browseFoldersImpl);
 runtime.registerImplementation(fileKindsImpl);
 runtime.registerImplementation(searchEntriesImpl);
+runtime.registerImplementation(listEntriesImpl);
 runtime.registerImplementation(scanFolderImpl);
 runtime.registerImplementation(searchThreadsImpl);
 runtime.registerImplementation(olderSettledImpl);
@@ -176,6 +179,8 @@ runtime.registerImplementation(rememberedTerminalImpl);
 runtime.registerImplementation(rememberTerminalImpl);
 runtime.registerImplementation(rememberedPanelImpl);
 runtime.registerImplementation(rememberPanelImpl);
+runtime.registerImplementation(rememberedFoldersImpl);
+runtime.registerImplementation(rememberFoldersImpl);
 runtime.registerImplementation(rememberedModelsImpl);
 runtime.registerImplementation(rememberModelImpl);
 runtime.registerImplementation(storedDraftImpl);

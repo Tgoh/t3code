@@ -163,7 +163,7 @@ describe("searchFiles", () => {
           implementation(delayEffect, () => new Promise<void>((resolve) => waits.push(resolve))),
           implementation(searchEntriesEffect, (effect: { Cwd: string; Query: string }) => {
             sent.push([effect.Cwd, effect.Query]);
-            return { Entries: [{ path: `${effect.Query}.ts`, kind: "file" }] };
+            return { Entries: [{ path: `${effect.Query}.ts`, kind: "file" }], Truncated: false };
           }),
         ],
       },

@@ -24,6 +24,7 @@ import {
   ChevronLeft,
   ChevronRight,
   FileDiff,
+  Files,
   Maximize2,
   MessagesSquare,
   Minimize2,
@@ -90,6 +91,7 @@ function useTabInfo() {
   return {
     title: (surface: ISurface): string => {
       if (surface.Kind === "diff") return "Diff";
+      if (surface.Kind === "files") return "Files";
       if (surface.Kind === "file") {
         const { Source } = surface.Panel;
         return Source.Kind === "attachment"
@@ -187,6 +189,9 @@ function Tab(props: {
         <Switch>
           <Match when={props.surface.Kind === "diff"}>
             <FileDiff class="size-3" />
+          </Match>
+          <Match when={props.surface.Kind === "files"}>
+            <Files class="size-3" />
           </Match>
           <Match when={props.surface.Kind === "file"}>
             <FileIcon path={title()} class="size-3" />

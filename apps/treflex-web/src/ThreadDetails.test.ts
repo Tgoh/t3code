@@ -532,6 +532,7 @@ describe("detailsLayout", () => {
 describe("surface launcher shortcuts", () => {
   const actions = surfaceActions({
     TerminalAvailable: true,
+    FilesAvailable: false,
     DiffAvailable: false,
     SideChatAvailable: false,
   });

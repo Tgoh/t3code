@@ -8,7 +8,8 @@ export type IRememberedSurface =
       IDiffPanel,
       "ThreadId" | "Scope" | "TurnCount" | "Latest" | "File" | "Repository" | "GitRepository"
     >)
-  | ({ Kind: "file" } & Pick<IFilePanel, "Source" | "RevealLine">)
+  | ({ Kind: "file"; Trail?: string } & Pick<IFilePanel, "Source" | "RevealLine">)
+  | { Kind: "files"; Cwd: string; Trail: string | null }
   | { Kind: "thread"; ThreadId: string };
 
 /** A thread's right panel as this device left it, without what its tabs had loaded. */
@@ -18,6 +19,7 @@ export interface IRememberedPanel {
   Width: number | null;
   FrontId: string | null;
   Surfaces: IRememberedSurface[];
+  Explorer?: boolean;
 }
 
 interface IRememberedPanelEffect extends Effect {

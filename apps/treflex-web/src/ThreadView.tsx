@@ -29,6 +29,8 @@ import { ProjectBadge, ProviderIcon } from "./brand";
 import { Composer, COMPOSER_LANE, COMPOSER_SURFACE, FileDropSection } from "./Composer";
 import type { IComposerScrollKey } from "./composerScroll";
 import Environment from "./Environment";
+import { openFiles } from "./Files";
+import { FilesSurface } from "./FilesSurface";
 import HistoryWindow, { loadEarlier, type IHistoryWindow } from "./HistoryWindow";
 import { type IThreadMenuItem, ThreadMenu, UsageRing } from "./HeaderActions";
 import { ArrowUpLeft, ArrowUpRight, ChevronDown, X } from "./icons";
@@ -73,6 +75,7 @@ import ThreadSession, {
   rememberScroll,
   resizeRightPanel,
   restoreSize,
+  searchRoot,
   threadError,
   toggleRightPanel,
 } from "./ThreadSession";
@@ -99,7 +102,9 @@ import { newThread, openSideThread, selectThread, startSideChat } from "./Enviro
 import { toggleViewportDebug } from "./Preferences";
 
 const DiffPanel = lazy(() => import("./DiffPanel"));
-const FilePreviewPanel = lazy(() => import("./FilePreviewPanel"));
+const AttachmentPreview = lazy(async () => ({
+  default: (await import("./FilePreviewPanel")).AttachmentPreview,
+}));
 
 const SCROLL_UP_KEYS = new Set(["ArrowUp", "PageUp", "Home"]);
 const SCROLL_KEYS = new Set([...SCROLL_UP_KEYS, "ArrowDown", "PageDown", "End"]);
@@ -1058,6 +1063,7 @@ const ThreadBodyBody = () => {
   const sessionPanels = useSelect(panels, session);
   const sessionProjectName = useSelect(projectName, session);
   const sessionProjectId = useSelect(projectId, session);
+  const filesRoot = useSelect(searchRoot, session);
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
   const turnState = useTurnState();
@@ -1095,6 +1101,7 @@ const ThreadBodyBody = () => {
   const launcher = () =>
     surfaceActions({
       TerminalAvailable: sessionPanels().Terminal,
+      FilesAvailable: filesRoot() !== null,
       DiffAvailable: sessionPanels().Details,
       SideChatAvailable: sessionPanels().SideChats,
     });
@@ -1104,6 +1111,8 @@ const ThreadBodyBody = () => {
       const empty = sessionState().Panels.Right.FrontId === null;
       void dispatch(narrow() || empty ? hideRightPanel : restoreSize, session);
       onTerminal(openTerminal);
+    } else if (kind === "files") {
+      void dispatch(openFiles, session);
     } else if (kind === "diff") {
       void dispatch(openDiff, session, null, null);
     } else if (kind === "sideChat") {
@@ -1224,8 +1233,13 @@ const ThreadBodyBody = () => {
             <Match when={front("diff")?.Panel} keyed>
               {(panel) => <DiffPanel panel={panel} />}
             </Match>
+            <Match
+              when={front("files") !== null || front("file")?.Panel.Source.Kind === "workspace"}
+            >
+              <FilesSurface surface={shownSurface(sessionState().Panels.Right)} />
+            </Match>
             <Match when={front("file")?.Panel} keyed>
-              {(panel) => <FilePreviewPanel panel={panel} />}
+              {(panel) => <AttachmentPreview panel={panel} />}
             </Match>
             <Match when={side()} keyed>
               {(held) => (

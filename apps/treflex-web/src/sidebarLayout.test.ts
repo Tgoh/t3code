@@ -13,6 +13,7 @@ const preferences: IPreferences = {
   ProjectScope: [],
   SidebarCollapsed: false,
   SidebarWidth: null,
+  ExplorerWidth: null,
   DetailsOpen: true,
   CompactionDismissed: [],
   AppearanceMode: "system",
