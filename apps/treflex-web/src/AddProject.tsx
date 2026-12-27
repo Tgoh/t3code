@@ -559,7 +559,7 @@ export function AddProjectPalette(props: { onClose: () => void }) {
                 </Show>
               }
             >
-              <CommandList id={listId} ref={setList}>
+              <CommandList id={listId} ref={setList} nativeScrollbars>
                 <Show when={view().Kind === "sources"}>
                   <CommandGroup label="Sources">
                     <For each={sources()}>

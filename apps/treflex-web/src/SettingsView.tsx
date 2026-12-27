@@ -1164,7 +1164,7 @@ const ProjectsPageBody = () => {
                   <ComboboxEmpty>
                     <Show when={scopeMatches().length === 0}>No matches found.</Show>
                   </ComboboxEmpty>
-                  <ComboboxList>
+                  <ComboboxList nativeScrollbars>
                     <For each={scopeMatches()}>
                       {(entry) => (
                         <ComboboxItem

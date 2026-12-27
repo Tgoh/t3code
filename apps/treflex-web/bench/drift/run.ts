@@ -554,7 +554,7 @@ const ACCEPTED: ReadonlyArray<IAccepted> = [
     Slots: ["scroll-area-viewport"],
     Properties: ["border-top-left-radius", "border-bottom-right-radius"],
     Reason:
-      "treflex's command list scrolls in a native ScrollArea that takes the panel's radius; stock's overlay scrollbars are an open gap in docs/todo.md",
+      "treflex's palette scrolls in a ScrollArea that takes the panel's radius; stock's scrolls in its virtualizer's own element",
   },
   {
     Slots: ["badge"],

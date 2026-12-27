@@ -176,7 +176,6 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 - Projects: removal removes one project, with no grouped checkouts, and a failure stays in the dialog rather than a toast.
 - Projects: the order is per browser and port, as stock's is per browser, and keyed by project id where stock keys by environment and path, so a removed and re-added folder goes to the end. The sort choice is a sidebar picker, not a setting, and defaults to Manual (stock: Last user message), whose unsaved order is the old one: pinned first, then by title. The time orders keep pinned projects on top, which stock's don't.
 - Projects: dragging works with a mouse or pen in Manual only, with no keyboard or touch, as stock's old project drag had neither. Folders don't animate into place.
-- Sidebar: the thread list shows no scrollbar.
 - Sidebar, draft cards: files can't be dropped on one, its menu has no Project settings, and it shows no terminal name or jump number. Another tab's drafts and edits show only after a reload or reconnect.
 - New thread's buttons and the palette leave the cursor out of the message box, where stock puts it there; the keyboard shortcuts do put it there.
 - Sidebar hover card: no terminal process, host pressure or other-branch lines. A removed worktree's branch and folder still show, where stock checks git for each row and hides them. Pull request titles and states are the ones saved with the thread, not looked up live. A Linux or Mac machine shows the server icon.

@@ -11,6 +11,7 @@ import {
 import { Button } from "./ui/Button";
 import { MenuItem, MenuPopup, openMenuFromKeys } from "./ui/Menu";
 import { Presence } from "./ui/Presence";
+import { ScrollArea } from "./ui/ScrollArea";
 
 const COPIED_MS = 1_200;
 
@@ -71,8 +72,27 @@ export function TableCopyMenu(props: { table: () => HTMLTableElement | undefined
   );
 }
 
+const TABLE_SCROLLER =
+  "w-full max-w-full [&>[data-slot=scroll-area-scrollbar][data-orientation=horizontal]]:opacity-100 [&>[data-slot=scroll-area-scrollbar][data-orientation=horizontal]]:[--app-scrollbar-thumb:color-mix(in_srgb,var(--muted-foreground)_60%,transparent)] [&>[data-slot=scroll-area-scrollbar][data-orientation=horizontal]]:[--app-scrollbar-thumb-hover:color-mix(in_srgb,var(--muted-foreground)_80%,transparent)]";
+
+/** The scroller round a Markdown table, whose scrollbar always shows while it's too wide. */
+export function TableScroller(props: { children: JSX.Element }) {
+  return (
+    <ScrollArea
+      radius="none"
+      overlayScrollbars
+      chainVerticalScroll
+      scrollFade
+      class={TABLE_SCROLLER}
+    >
+      {props.children}
+    </ScrollArea>
+  );
+}
+
 interface ITableMount {
   table: HTMLTableElement;
+  scroller: HTMLElement;
   menu: HTMLElement;
 }
 
@@ -81,12 +101,10 @@ function wrapTables(container: HTMLElement): ITableMount[] {
     const wrapper = document.createElement("div");
     wrapper.className = "chat-markdown-table-container";
     const scroller = document.createElement("div");
-    scroller.className = "w-full max-w-full overflow-x-auto";
     const menu = document.createElement("div");
     table.replaceWith(wrapper);
-    scroller.append(table);
     wrapper.append(scroller, menu);
-    return { table, menu };
+    return { table, scroller, menu };
   });
 }
 
@@ -115,9 +133,14 @@ export function RawHtml(props: {
       <div ref={setElement} class={props.class} onClick={(event) => props.onClick?.(event)} />
       <For each={tables()}>
         {(mount) => (
-          <Portal mount={mount.menu}>
-            <TableCopyMenu table={() => mount.table} />
-          </Portal>
+          <>
+            <Portal mount={mount.scroller}>
+              <TableScroller>{mount.table}</TableScroller>
+            </Portal>
+            <Portal mount={mount.menu}>
+              <TableCopyMenu table={() => mount.table} />
+            </Portal>
+          </>
         )}
       </For>
     </>

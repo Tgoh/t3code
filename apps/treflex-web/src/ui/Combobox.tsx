@@ -445,11 +445,15 @@ export function ComboboxPopup(props: {
   );
 }
 
-export function ComboboxList(props: { children: JSX.Element }) {
+export function ComboboxList(props: {
+  children: JSX.Element;
+  /** For a list stock virtualizes, which has native scrollbars there. */
+  nativeScrollbars?: boolean;
+}) {
   const root = useRoot();
   const setList = root.navigation.list();
   return (
-    <ScrollArea scrollbarGutter scrollFade>
+    <ScrollArea overlayScrollbars={props.nativeScrollbars !== true} scrollbarGutter scrollFade>
       <div
         ref={setList}
         id={root.listId}

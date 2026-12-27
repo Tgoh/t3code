@@ -48,7 +48,7 @@ import { openContextMenuFromKeyboard } from "./contextMenuKey";
 import { MentionText, useOpenInPanel } from "./ContextChip";
 import { CopyButton } from "./CopyButton";
 import { openInEditorLabel, revealLabel } from "./editors";
-import { RawHtml, TableCopyMenu } from "./TableCopy";
+import { RawHtml, TableCopyMenu, TableScroller } from "./TableCopy";
 import Environment from "./Environment";
 import { MessagesSquare, RotateCw, TriangleAlert, WrapText } from "./icons";
 import { ImageDialog, MEDIA_DIALOG_FIT, MediaDialog } from "./ImageDialog";
@@ -78,7 +78,6 @@ import { Button } from "./ui/Button";
 import { Caught } from "./ui/Caught";
 import { MenuItem, MenuItemLabel, MenuPopup } from "./ui/Menu";
 import { Presence } from "./ui/Presence";
-import { ScrollArea } from "./ui/ScrollArea";
 import { Spinner } from "./ui/Spinner";
 import { stackedThreadToast, toastManager } from "./ui/toastStore";
 import {
@@ -1195,7 +1194,7 @@ function TableToken(props: ITokenProps) {
   let element: HTMLTableElement | undefined;
   return (
     <div class="chat-markdown-table-container">
-      <ScrollArea radius="none" chainVerticalScroll scrollFade class="w-full max-w-full">
+      <TableScroller>
         <table ref={element}>
           <thead>
             <tr>
@@ -1216,7 +1215,7 @@ function TableToken(props: ITokenProps) {
             </For>
           </tbody>
         </table>
-      </ScrollArea>
+      </TableScroller>
       <TableCopyMenu table={() => element} />
     </div>
   );
