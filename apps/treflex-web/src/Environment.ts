@@ -2,12 +2,15 @@ import {
   AuthSettingsWriteScope,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
+  EnvironmentId,
   type ProjectScript,
   type ResolvedKeybindingsConfig,
   type SessionGrantInput,
   sessionGrantsScope,
+  ThreadId,
 } from "@t3tools/contracts";
 import type { IndirectUploadRoute } from "@t3tools/client-runtime/connection";
+import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import {
   findProjectByPath,
@@ -42,6 +45,7 @@ import {
   named,
   type ResourceDeliveryOf,
   action,
+  transientKind,
 } from "treflex";
 import { createProvider } from "treflex-solid";
 import {
@@ -194,6 +198,7 @@ import {
   threadSurfaceId,
 } from "./RightPanel";
 import {
+  addContextRecord,
   applyTranscript,
   awaitsStream,
   checkRewind,
@@ -531,6 +536,9 @@ export const followLive = action(function* followLive(draft: IEnvironment): Acti
 });
 
 function* openStream(draft: IEnvironment, threadId: string): ActionGenerator {
+  const discarded = yield* discards(draft);
+  if (discarded.ThreadIds.includes(threadId))
+    discarded.ThreadIds = discarded.ThreadIds.filter((id) => id !== threadId);
   const held = draft.Replica.OpenThreads[threadId];
   if (held !== undefined) {
     yield* resumeThread(held);
@@ -645,11 +653,54 @@ function* isDiscardable(draft: IEnvironment, threadId: string): ActionGenerator<
   return dictating.ThreadId !== threadId || !dictationBusy(dictating.Phase);
 }
 
+/**
+ * Side chats the server was asked to delete if unused. Its reply doesn't say whether it did, so each
+ * waits here for its row to leave the shell, or until it opens again.
+ */
+const discards = transientKind("SideChat/Discards", { ThreadIds: [] as string[] });
+
 const discardSideChat = action(function* discardSideChat(
   draft: IEnvironment,
   threadId: string,
 ): OpenGenerator {
+  if (draft.Replica.Shell.Threads[threadId] !== undefined)
+    (yield* discards(draft)).ThreadIds.push(threadId);
   yield* threadCommand(draft, threadId, { Kind: "delete", OnlyIfUnused: true });
+});
+
+function* forgetDiscarded(draft: IEnvironment): ActionGenerator {
+  const held = yield* discards(draft);
+  const gone = held.ThreadIds.filter((id) => draft.Replica.Shell.Threads[id] === undefined);
+  if (gone.length === 0) return;
+  held.ThreadIds = held.ThreadIds.filter((id) => !gone.includes(id));
+  for (const threadId of gone) yield* forgetSession(draft, threadId);
+}
+
+// Follows deleteSideChat in apps/web/src/components/chat/SideThreadPane.tsx.
+export const deleteSideChat = action(function* deleteSideChat(
+  draft: IEnvironment,
+  threadId: string,
+): OpenGenerator {
+  const failure = yield* tryThreadCommand(draft, threadId, { Kind: "delete" });
+  if (failure !== null) yield* toastFailure("Could not delete the side chat", failure);
+});
+
+// Follows addToChat in apps/web/src/components/chat/SideThreadPane.tsx.
+/** Adds a side chat to the next message of the thread it's shown beside, once. */
+export const addSideChatToDraft = action(function* addSideChatToDraft(
+  draft: IEnvironment,
+  threadId: string,
+): ActionGenerator {
+  const host = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
+  const thread = draft.Replica.Shell.Threads[threadId];
+  if (host === undefined || thread === undefined) return;
+  const record = threadContextRecord(
+    { environmentId: EnvironmentId.make(draft.EnvironmentId), threadId: ThreadId.make(threadId) },
+    thread.title,
+  );
+  const added = referencedRecords(host.Draft, host.Contexts);
+  if (added.some((held) => held.contextId === record.contextId)) return;
+  yield* handOff(addContextRecord(host, record, true));
 });
 
 // Follows resolveThreadOpenRoute in apps/web/src/lib/sideChatPane.ts.
@@ -1717,6 +1768,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     yield* holdOlderRows(draft.Replica.Shell, Rows);
   },
   *"Shell/ThreadsDropped"(draft) {
+    yield* forgetDiscarded(draft);
     for (const thread of Object.values(draft.Replica.OpenThreads))
       yield* handOff(lookUpLineageTitles(thread));
   },

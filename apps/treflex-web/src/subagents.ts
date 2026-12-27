@@ -1,8 +1,12 @@
-import { notificationChildThreadId } from "@t3tools/client-runtime/state/thread-execution";
+import {
+  notificationChildThreadId,
+  type ProviderSubagentStatus,
+} from "@t3tools/client-runtime/state/thread-execution";
 import { isProviderNativeSubagentThread } from "@t3tools/contracts";
 import { backgroundWorkNeedsUserAction } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 
 import type { IWireProjection, IWireThreadShell, IWireTurnItem } from "./Infrastructure/wire";
+import type { IOpenThread } from "./OpenThread";
 
 export type IStatus = IWireTurnItem["status"];
 export type ISubagentItem = Extract<IWireTurnItem, { type: "subagent" }>;
@@ -73,6 +77,33 @@ export function notificationEvent(
   const status = OUTCOME_STATUS[item.outcome];
   if (status !== null && resumedSince(agent, at)) return undefined;
   return { Status: status, Label: OUTCOME_LABEL[item.outcome], At: at };
+}
+
+// Follows deriveProviderSubagentStatus in packages/client-runtime/src/state/threadExecution.ts,
+// which reads decoded times.
+/** How a provider's own subagent is doing, or null before its work has started. */
+export function providerSubagentStatus(
+  thread: Pick<IOpenThread, "Thread" | "Nodes">,
+): ProviderSubagentStatus | null {
+  if (thread.Thread === null || !isProviderNativeSubagentThread(thread.Thread as never))
+    return null;
+  const node = Object.values(thread.Nodes).findLast(
+    (held) => held.kind === "root_turn" && held.runId === null,
+  );
+  return node === undefined
+    ? null
+    : { status: node.status, startedAt: node.startedAt, completedAt: node.completedAt };
+}
+
+// Follows deriveReportedModelSelection in packages/client-runtime/src/state/threadExecution.ts.
+/** The model the provider says it runs, which can differ from the one asked for. */
+export function reportedModel(thread: Pick<IOpenThread, "Thread" | "ProviderThreads">) {
+  if (thread.Thread === null) return null;
+  const { activeProviderThreadId, modelSelection } = thread.Thread;
+  const held = thread.ProviderThreads[activeProviderThreadId ?? ""];
+  return held?.providerInstanceId === modelSelection.instanceId
+    ? (held.nativeMetadata?.modelSelection ?? null)
+    : null;
 }
 
 const isChildRunLive = (thread: IWireThreadShell) =>
