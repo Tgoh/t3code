@@ -1,4 +1,8 @@
-import type { KeybindingCommand } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  type KeybindingCommand,
+  sessionGrantsScope,
+} from "@t3tools/contracts";
 import { resolveTerminalLinkTarget } from "@t3tools/terminal-ghostty/links";
 import {
   useInFlight,
@@ -11,7 +15,7 @@ import {
 import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
 
-import Environment from "./Environment";
+import Environment, { openInEditor } from "./Environment";
 import {
   ChevronDown,
   ChevronUp,
@@ -48,7 +52,6 @@ import { ERROR_TEXT } from "./ui/notice";
 import { PanelTabCloseButton } from "./ui/PanelTabCloseButton";
 import { sheetPopupVariants } from "./ui/Sheet";
 import { createMediaQuery, enterPanel, PANEL_SHEET_QUERY } from "./viewport";
-import { openTerminalPath } from "./Environment";
 
 const RECONNECTING = new Set(["connecting", "backoff", "offline", "blocked"]);
 const RESTARTABLE = new Set(["exited", "closed", "error"]);
@@ -144,6 +147,11 @@ const TerminalPanelBody = () => {
   const activeShell = () => terminalState().Shells[layout().ActiveTerminalId];
   const [findIn, setFindIn] = createSignal<string | null>(null);
 
+  const requestClose = (terminalId: string) => {
+    const shell = terminalState().Shells[terminalId];
+    if (shell !== undefined) void dispatch(endShell, shell.$Id);
+  };
+
   const splitLabel = (direction: string, command: KeybindingCommand) =>
     splitFull()
       ? `Split Terminal ${direction} (max ${MAX_TERMINALS_PER_GROUP} per group)`
@@ -182,7 +190,13 @@ const TerminalPanelBody = () => {
         <Plus class="size-3.25" />
       </ActionButton>
       <Show when={activeShell()}>
-        {(shell) => <CloseActiveButton state={shell()} class={style} />}
+        {(shell) => (
+          <CloseActiveButton
+            state={shell()}
+            class={style}
+            onClose={() => requestClose(layout().ActiveTerminalId)}
+          />
+        )}
       </Show>
       <ActionButton
         class={style}
@@ -313,6 +327,7 @@ const TerminalPanelBody = () => {
                     activeId={layout().ActiveTerminalId}
                     header={groupHeaders()}
                     onActivate={(id) => void dispatch(activateShell, terminal, id, true)}
+                    onClose={requestClose}
                   />
                 )}
               </For>
@@ -331,9 +346,8 @@ export const TerminalPanel = (props: { state: ITerminal }) => {
   );
 };
 
-const CloseActiveButtonBody = (props: { class: string }) => {
+const CloseActiveButtonBody = (props: { class: string; onClose: () => void }) => {
   const shell = useProvider(TerminalShell);
-  const dispatch = useDispatch();
   const shellState = useEntity(shell);
   const shortcut = useTerminalShortcut();
   const ending = useInFlight(endShell, () => shellState());
@@ -342,13 +356,15 @@ const CloseActiveButtonBody = (props: { class: string }) => {
       class={props.class}
       label={withShortcut("Close Terminal", shortcut("terminal.close"))}
       disabled={ending()}
-      onClick={() => void dispatch(endShell, shell)}
+      onClick={props.onClose}
     >
       <Trash2 class="size-3.25" />
     </ActionButton>
   );
 };
-const CloseActiveButton = (props: { class: string } & { state: ITerminalShell }) => {
+const CloseActiveButton = (
+  props: { class: string; onClose: () => void } & { state: ITerminalShell },
+) => {
   return (
     <TerminalShell value={props.state}>
       <CloseActiveButtonBody {...props} />
@@ -361,6 +377,7 @@ function TabGroup(props: {
   activeId: string;
   header: boolean;
   onActivate: (terminalId: string) => void;
+  onClose: (terminalId: string) => void;
 }) {
   const terminal = useProvider(Terminal);
   const terminalState = useEntity(terminal);
@@ -405,6 +422,7 @@ function TabGroup(props: {
                   state={shell()}
                   active={terminalId === props.activeId}
                   onActivate={() => props.onActivate(terminalId)}
+                  onClose={() => props.onClose(terminalId)}
                 />
               )}
             </Show>
@@ -415,9 +433,14 @@ function TabGroup(props: {
   );
 }
 
-const TabRowBody = (props: { active: boolean; onActivate: () => void }) => {
+interface ITabRowProps {
+  active: boolean;
+  onActivate: () => void;
+  onClose: () => void;
+}
+
+const TabRowBody = (props: ITabRowProps) => {
   const shell = useProvider(TerminalShell);
-  const dispatch = useDispatch();
   const shellState = useEntity(shell);
   const shortcut = useTerminalShortcut();
   const ending = useInFlight(endShell, () => shellState());
@@ -436,11 +459,7 @@ const TabRowBody = (props: { active: boolean; onActivate: () => void }) => {
         if (event.target === event.currentTarget) props.onActivate();
       }}
     >
-      <PanelTabCloseButton
-        label={closeLabel()}
-        disabled={ending()}
-        onClick={() => void dispatch(endShell, shell)}
-      >
+      <PanelTabCloseButton label={closeLabel()} disabled={ending()} onClick={props.onClose}>
         <SquareTerminal class="size-3 shrink-0" />
       </PanelTabCloseButton>
       <button
@@ -454,7 +473,7 @@ const TabRowBody = (props: { active: boolean; onActivate: () => void }) => {
     </div>
   );
 };
-const TabRow = (props: { active: boolean; onActivate: () => void } & { state: ITerminalShell }) => {
+const TabRow = (props: ITabRowProps & { state: ITerminalShell }) => {
   return (
     <TerminalShell value={props.state}>
       <TabRowBody {...props} />
@@ -499,21 +518,30 @@ const ShellPaneBody = (props: {
     const scriptId = commandScriptId(command);
     return scriptId !== null && scripts().some((script) => script.id === scriptId);
   };
-  const openLink = (kind: "url" | "path", texts: string[]) => {
+  const resolvePath = (text: string) => {
+    if (!sessionGrantsScope(environmentState().Session, AuthOrchestrationOperateScope)) return null;
+    const config = environmentState().Replica.Config;
+    return resolveTerminalLinkTarget(
+      text,
+      shellState().Launch.Cwd,
+      config?.hostname,
+      config?.homeDirectory,
+    );
+  };
+  const openLink = (kind: "url" | "path", text: string) => {
     if (kind === "url") {
-      window.open(texts[0], "_blank", "noopener,noreferrer");
+      window.open(text, "_blank", "noopener,noreferrer");
       return;
     }
-    const launch = shellState().Launch;
-    const config = environmentState().Replica.Config;
-    dispatch(
-      openTerminalPath,
-      environment,
-      texts.map((text) =>
-        resolveTerminalLinkTarget(text, launch.Cwd, config?.hostname, config?.homeDirectory),
-      ),
-      launch.ProjectRoot,
-    );
+    const target = resolvePath(text);
+    if (target !== null)
+      void dispatch(
+        openInEditor,
+        environment,
+        target,
+        shellState().Launch.ProjectRoot,
+        "Unable to open path",
+      );
   };
   const [results, setResults] = createSignal<{ Index: number; Count: number } | null>(null);
   const [host, setHost] = createSignal<HTMLDivElement>();
@@ -524,6 +552,8 @@ const ShellPaneBody = (props: {
       return view.mount(element, {
         focus: untrack(() => shellState().FocusOnMount),
         passKey,
+        windowsHost: () => environmentState().Replica.Config?.environment.platform.os === "windows",
+        resolvePath,
         openLink,
         openFind: () => props.onFind(true),
         findResults: (index, count) => setResults({ Index: index, Count: count }),

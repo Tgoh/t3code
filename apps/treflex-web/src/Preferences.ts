@@ -33,7 +33,7 @@ import {
 import { SETTLED_PAGE } from "./olderSettled";
 import { type ISidebarLayout, layoutSidebar } from "./sidebarLayout";
 import { autoRefreshLimits } from "./Settings";
-import { followColorScheme } from "./Terminal";
+import { applyTerminalLook } from "./Terminal";
 import { loadUsage, usageDays, usageMetric } from "./UsagePage";
 import { liveScope } from "./threadSearch";
 
@@ -178,9 +178,7 @@ export const setAppearanceMode = action(function* setAppearanceMode(
 const applyColorScheme = action(function* applyColorScheme(draft: IEnvironment): ActionGenerator {
   const scheme = yield* select(colorScheme, draft);
   yield* resource(draft, "Device/Appearance").apply(scheme);
-  const selectedId = draft.Local.SelectedThreadId;
-  const session = selectedId === null ? undefined : draft.Local.ThreadSessions[selectedId];
-  if (session?.Terminal.Open === true) yield* handOff(followColorScheme(session.Terminal, scheme));
+  yield* applyTerminalLook(draft);
 });
 
 export function* colorScheme(draft: IEnvironment): SelectorGenerator<IColorScheme> {

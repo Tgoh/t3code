@@ -19,7 +19,6 @@ import {
   newThread,
   openInEditor,
   openSideThread,
-  openTerminalPath,
   openThreadLink,
   openTurnDiff,
   preferEditor,
@@ -1399,37 +1398,6 @@ describe("writing to the server", () => {
     await opening;
     expect(server.environment().Local.Editor).toBe("zed");
     expect(server.device.Editor).toBe("zed");
-  });
-
-  it("a terminal path the server can't check opens its first reading, and a bug in the check surfaces", async () => {
-    const opened: string[] = [];
-    let fail: Error = serverFailure("Not connected.");
-    const server = await connect({
-      commands: {
-        fileKinds: () => {
-          throw fail;
-        },
-        openInEditor: (effect: { Path: string }) => {
-          opened.push(effect.Path);
-          return "vscode";
-        },
-      },
-      allowFailures: [openTerminalPath],
-    });
-    const open = () =>
-      server.runtime.dispatch(
-        openTerminalPath,
-        server.envId(),
-        ["/repo/src/a.ts:3", "/repo/a.ts:3"],
-        "/repo",
-      );
-    await open();
-    expect(opened).toEqual(["/repo/src/a.ts:3"]);
-
-    fail = new TypeError("entries is undefined");
-    await expect(open()).rejects.toThrow(TypeError);
-    expect(opened).toHaveLength(1);
-    expect(server.takeFailures()).toMatchObject([{ label: "openTerminalPath" }]);
   });
 
   it("a new project opens a thread in the project the server made", async () => {

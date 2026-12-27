@@ -392,6 +392,8 @@ export interface ISelection extends Entity<ISelection> {
     diffFilesCollapsed: boolean;
     diffLayout: "stacked" | "split";
     showSkillsInSlashMenu: boolean;
+    fontFamilyTerminal: string;
+    fontSizeTerminal: number;
   } | null;
 }
 

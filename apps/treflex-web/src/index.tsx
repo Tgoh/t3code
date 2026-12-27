@@ -139,6 +139,7 @@ import { scheduledTaskImplementations, scheduledTasks } from "./Infrastructure/s
 import { serverConfigStream } from "./Infrastructure/serverConfigStream";
 import { shellStream } from "./Infrastructure/shellStream";
 import { rememberedPanelImpl, rememberPanelImpl } from "./Infrastructure/rightPanelMemory";
+import { typingElsewhereImpl } from "./Infrastructure/terminalFocus";
 import { rememberedTerminalImpl, rememberTerminalImpl } from "./Infrastructure/terminalMemory";
 import { sourceControlImplementations } from "./Infrastructure/sourceControlImpl";
 import {
@@ -230,6 +231,7 @@ runtime.registerImplementation(dismissToastImpl);
 runtime.registerImplementation(closeTerminalImpl);
 runtime.registerImplementation(rememberedTerminalImpl);
 runtime.registerImplementation(rememberTerminalImpl);
+runtime.registerImplementation(typingElsewhereImpl);
 runtime.registerImplementation(rememberedPanelImpl);
 runtime.registerImplementation(rememberPanelImpl);
 runtime.registerImplementation(storedClosedTabsImpl);

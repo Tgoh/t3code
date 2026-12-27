@@ -54,9 +54,9 @@ export default function SignInTerminal(props: {
           .filter((link) => link.Kind === "url")
           .map((link) => ({
             range: { start: { x: link.Start + 1, y: row }, end: { x: link.End, y: row } },
-            text: link.Texts[0]!,
+            text: link.Readings[0]!.Text,
             activate: () => {
-              const url = link.Texts[0]!;
+              const url = link.Readings[0]!.Text;
               if (isWebUrl(url)) window.open(url, "_blank", "noopener,noreferrer");
             },
           })),
