@@ -8,12 +8,15 @@ import {
   askKind,
   type AskOf,
   attempt,
+  type Entity,
   generateGuid,
+  getData,
   type ActionGenerator,
   type AskId,
   type OpenGenerator,
   type SelectorGenerator,
   open,
+  publishToNearest,
   select,
   startTimer,
   stopTimer,
@@ -32,6 +35,12 @@ import {
   openWithEditorEffect,
   pullEffect,
 } from "./Infrastructure/sourceControlEffects";
+
+declare module "treflex" {
+  interface MessageRegistry {
+    "Draft/BranchMoved": { ThreadId: string; Branch: string };
+  }
+}
 
 // Follows GIT_ACTION_SUCCESS_VISIBLE_MS in apps/web/src/components/GitActionsControl.logic.ts.
 export const NOTICE_VISIBLE_MS = 10_000;
@@ -100,13 +109,19 @@ const includesCommit = ({ Action, FeatureBranch }: IGitActionAsk, context: IActi
   (Action === "commit" || Action === "commit_push" || Action === "commit_push_pr") &&
   (Action === "commit" || context.HasWorkingTreeChanges || FeatureBranch);
 
-/** Moves the thread to `branch`; throws the server's refusal. */
-export function* sendThreadBranch(
-  checkout: Pick<ICheckout, "EnvironmentId" | "ThreadId">,
+/** Moves the thread, or the draft of a new one, to `branch`; throws the server's refusal. */
+export function* moveThreadBranch(
+  draft: Pick<ICheckout, "EnvironmentId" | "ThreadId"> & Entity<any>,
   branch: string,
 ): OpenGenerator {
+  const { EnvironmentId, ThreadId } = draft;
+  const session = (yield* getData(draft, "Selection"))?.ThreadSessions[ThreadId];
+  if (session?.NewThreadProjectId != null) {
+    yield* publishToNearest(draft, "Draft/BranchMoved", { ThreadId, Branch: branch });
+    return;
+  }
   yield* open(
-    sendThreadCommand(checkout.EnvironmentId, checkout.ThreadId, {
+    sendThreadCommand(EnvironmentId, ThreadId, {
       Kind: "branch",
       Branch: branch,
     }),
@@ -224,7 +239,7 @@ function* run(
         FeatureBranch: featureBranch,
         ExpectedBranch: expectedBranch,
         FilePaths: request.FilePaths,
-        ThreadId: checkout.ThreadId,
+        ThreadId: checkout.IsDraft ? null : checkout.ThreadId,
       }),
     ),
     ServerError,
@@ -245,7 +260,7 @@ function* run(
     });
   }
   if (outcome.Branch !== null) {
-    const [unsent] = yield* attempt(sendThreadBranch(checkout, outcome.Branch), ServerError);
+    const [unsent] = yield* attempt(moveThreadBranch(draft, outcome.Branch), ServerError);
     if (unsent) yield* failed(draft, "Failed to switch ref.", unsent.message);
   }
   return outcome;

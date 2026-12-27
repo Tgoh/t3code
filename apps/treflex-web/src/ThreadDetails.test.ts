@@ -74,6 +74,7 @@ const CHECKOUT: ICheckout = {
   Cwd: "G:\\Sorted\\Test\\repo",
   ProjectRoot: "G:\\Sorted\\Test\\repo",
   WorktreePath: null,
+  IsDraft: false,
 };
 
 const ON_MAIN: IActionContext = {
@@ -582,6 +583,8 @@ describe("the change counts", () => {
       await fireResource(server.runtime, server.session().Details!, "Details/Status", {
         WorkingTree: revision,
         BranchChanges: revision,
+        IsRepo: true,
+        RefName: "feature",
       });
       await settled();
     };

@@ -255,6 +255,8 @@ export async function connect({
     threadCommand: () => {},
     refreshVcsStatus: () => {},
     branchChanges: () => null,
+    // A new thread reads its project's t3.json, which this project doesn't have.
+    readProjectFile: () => ({ Kind: "error", Message: "not found" }),
     reportActivity: () => "sent",
     // Opening the Usage or Archive page reads it.
     usageSummary: () => ({ buckets: [], sources: [], contractVersion: 6 }),

@@ -29,6 +29,7 @@ export const Status = action(function* Status(
 ) {
   const held = draft.Status;
   if (isEnded(message) || held === undefined || draft.Scope === "turn") return;
+  if (message.BranchChanges === null) return;
   const revision = draft.Scope === "unstaged" ? message.WorkingTree : message.BranchChanges;
   const last = held.Revision;
   held.Revision = revision;

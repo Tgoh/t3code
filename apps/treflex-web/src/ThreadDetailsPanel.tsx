@@ -62,7 +62,6 @@ import {
   MessagesSquare,
   Play,
   Plus,
-  Server,
   SlidersHorizontal,
   SquarePen,
 } from "./icons";
@@ -122,9 +121,12 @@ import {
   TasksSection,
 } from "./ThreadDetailsRows";
 import { ServersSection } from "./ThreadDetailsServers";
+import { MachineRow, WorkspaceRow } from "./ThreadDetailsWorkspace";
+import { chooseBase, draftWorkspace, worktreePending } from "./newThreadWorkspace";
 import {
   ACTION,
   ICON_ACTION,
+  INERT_ROW,
   LABEL,
   ROW,
   ROW_BASE,
@@ -140,6 +142,7 @@ import ThreadSession, {
   openDiff,
   runScript as runScriptAction,
   saveScripts,
+  send,
 } from "./ThreadSession";
 import { AgentElapsed, useTick } from "./AgentElapsed";
 import { Button } from "./ui/Button";
@@ -166,6 +169,7 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
+  focusTextarea,
 } from "./ui/Dialog";
 import { Presence } from "./ui/Presence";
 import { createScrollEnds, getVirtualizedScrollFadeClassName } from "./ui/ScrollArea";
@@ -176,7 +180,6 @@ import { ADDED_TEXT, DIFF_COUNTS, REMOVED_TEXT } from "./ui/notes";
 import {
   editors,
   openInEditor,
-  openInFileManager,
   openMode,
   openSideThread,
   preferEditor,
@@ -187,7 +190,6 @@ const COMMIT_DIALOG_TITLE = "Commit changes";
 const COMMIT_DIALOG_DESCRIPTION =
   "Review and confirm your commit. Leave the message blank to auto-generate one.";
 
-const INERT_ROW = `${ROW_BASE} w-full cursor-default rounded-[8px] px-2.5 py-0`;
 const STATUS_ROW =
   "grid min-h-8 w-full min-w-0 cursor-default grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[1.125rem] items-center gap-x-2.5 rounded-[8px] border border-transparent px-2.5 py-1.5 text-left text-[13px] font-medium text-[color-mix(in_srgb,var(--foreground)_80%,transparent)] [&>svg]:size-4 [&>svg.brand-icon]:text-foreground [&>svg:not(.brand-icon)]:text-muted-foreground";
 const ERROR = "mx-2.5 mt-0.5 mb-1 text-[12px] text-error-foreground wrap-anywhere";
@@ -414,7 +416,7 @@ function CommitDialog(props: {
     void dispatch(toggleCommitFile, work, path, props.status.refName);
   return (
     <Dialog onClose={cancel}>
-      <DialogPopup>
+      <DialogPopup initialFocus={focusTextarea}>
         <DialogHeader>
           <DialogTitle>{COMMIT_DIALOG_TITLE}</DialogTitle>
           <DialogDescription>{COMMIT_DIALOG_DESCRIPTION}</DialogDescription>
@@ -874,12 +876,17 @@ function BranchPicker(props: {
   );
 }
 
-const BranchMenuBody = (props: {
+interface IBranchMenuProps {
   trigger: HTMLElement;
   value: string | null;
+  /** Picks what a new worktree starts from, and checks nothing out. */
+  selectsBase: boolean;
   onClose: () => void;
-}) => {
+}
+
+const BranchMenuBody = (props: IBranchMenuProps) => {
   const details = useProvider(ThreadDetails);
+  const session = useProvider(ThreadSession);
   const dispatch = useDispatch();
   const detailsState = useEntity(details);
   const list = useBranchList(() => ({
@@ -924,13 +931,14 @@ const BranchMenuBody = (props: {
     >
       <For each={matching()}>
         {(ref) => {
-          const blocked = () => blockedByWorktree(ref, cwd());
+          const blocked = () => !props.selectsBase && blockedByWorktree(ref, cwd());
           const row = () => (
             <ComboboxItem
               value={ref.Name}
               disabled={blocked()}
               onClick={() => {
-                void dispatch(selectBranch, details, ref);
+                if (props.selectsBase) void dispatch(chooseBase, session, ref.Name);
+                else void dispatch(selectBranch, details, ref);
                 props.onClose();
               }}
             >
@@ -957,7 +965,7 @@ const BranchMenuBody = (props: {
           );
         }}
       </For>
-      <Show when={query().trim() !== "" && exactBranch() === undefined}>
+      <Show when={!props.selectsBase && query().trim() !== "" && exactBranch() === undefined}>
         <ComboboxItem
           value={`__create_new_branch__:${query().trim()}`}
           onClick={() => {
@@ -971,7 +979,7 @@ const BranchMenuBody = (props: {
     </BranchPicker>
   );
 };
-const BranchMenu = (props: { trigger: HTMLElement; value: string | null; onClose: () => void }) => {
+const BranchMenu = (props: IBranchMenuProps) => {
   const value = useProvider(BranchList, getDefaultBranchList);
   return (
     <BranchList value={value}>
@@ -1044,6 +1052,45 @@ function ContextWindow(props: { open: IOpenThread }) {
   return <Show when={usage()}>{(held) => <ContextSection usage={held()} />}</Show>;
 }
 
+function ChangesLabel(props: { totals: ReturnType<typeof changesTotals>; failed: boolean }) {
+  return (
+    <>
+      <FileDiff />
+      <span class="flex min-w-0 flex-1 items-baseline gap-1.5">
+        <span>Changes</span>
+        <Show when={props.totals?.BaseRef !== undefined}>
+          <span class="min-w-0 truncate font-normal text-muted-foreground">
+            {props.totals?.BaseRef === null ? "Uncommitted" : `vs ${props.totals?.BaseRef}`}
+          </span>
+        </Show>
+        <Show
+          when={props.totals}
+          fallback={
+            <Show when={!props.failed}>
+              <span class="ml-auto flex shrink-0 items-center gap-2 self-center ps-2">
+                <Skeleton shape="pill" class="h-3 w-5" />
+                <Skeleton shape="pill" class="h-3 w-5" />
+                <span class="sr-only">Loading totals</span>
+              </span>
+            </Show>
+          }
+        >
+          {(held) => (
+            <span class="ml-auto flex flex-none gap-2 pl-2 font-mono text-muted-foreground tabular-nums">
+              <span class={held().Insertions > 0 ? ADDED_TEXT : undefined}>
+                +{formatCount(held().Insertions)}
+              </span>
+              <span class={held().Deletions > 0 ? REMOVED_TEXT : undefined}>
+                -{formatCount(held().Deletions)}
+              </span>
+            </span>
+          )}
+        </Show>
+      </span>
+    </>
+  );
+}
+
 const Body = (props: IDetailsProps) => {
   const details = useProvider(ThreadDetails);
   const dispatch = useDispatch();
@@ -1096,7 +1143,30 @@ const Body = (props: IDetailsProps) => {
   const showsOpenIn = () =>
     density() !== "essential" && visible().openIn && environmentEditors().Available.length > 0;
   const showsGitActions = () =>
-    visible().gitActions && (full() || progress() !== null || notice() !== null);
+    visible().gitActions && !quiet() && (full() || progress() !== null || notice() !== null);
+  const isDraft = () => sessionState().NewThreadProjectId !== null;
+  const draft = useSelect(draftWorkspace, session);
+  const sending = useInFlight(send, () => sessionState());
+  const pending = useSelect(worktreePending, session);
+  const selectsBase = () => draft()?.SelectsBase === true;
+  const showsBase = () => selectsBase() || pending();
+  const folderIsRepo = () =>
+    draft()?.IsScratch !== true && (git()?.isRepo ?? props.branch !== null);
+  const offersWorkspaces = () => draft()?.OffersModes ?? folderIsRepo();
+  // With the machine row hidden, this one still says where the thread runs.
+  const showsWorkspace = () =>
+    full() && visible().workspace && (offersWorkspaces() || !visible().environment);
+  const showsScripts = () => visible().scripts && !isDraft();
+  const showsChanges = () => visible().changes && !quiet();
+  // Follows quietEmptyDraft in apps/web/src/components/GitActionsControl.tsx.
+  const quiet = () =>
+    isDraft() &&
+    progress() === null &&
+    notice() === null &&
+    statusError() === null &&
+    quick().disabled &&
+    !totals()?.Insertions &&
+    !totals()?.Deletions;
   const open = () => environmentState().Replica.OpenThreads[sessionState().ThreadId];
   const steps = createMemo(() => {
     const held = open();
@@ -1119,7 +1189,10 @@ const Body = (props: IDetailsProps) => {
   const statusError = () => status.value()?.Error ?? null;
   const trackedRepositories = useSelect(diffGitRepositories, session);
   // Stock doesn't ask a plain folder that tracks repositories to become one itself.
-  const canInit = () => git()?.isRepo === false && trackedRepositories().Repositories.length === 0;
+  const canInit = () =>
+    git()?.isRepo === false &&
+    draft()?.IsScratch !== true &&
+    trackedRepositories().Repositories.length === 0;
   const initializing = () =>
     running.value()?.isRunning === true && running.value()?.operation === "init";
   const canPublish = () => git()?.isRepo === true && !git()!.hasPrimaryRemote;
@@ -1139,7 +1212,14 @@ const Body = (props: IDetailsProps) => {
   };
   const branchName = () => {
     const status = git();
-    return status === null ? props.branch : status.refName;
+    return status === null || showsBase() ? props.branch : status.refName;
+  };
+  const branchLabel = () => {
+    const name = branchName();
+    if (!showsBase()) return name ?? "Detached HEAD";
+    if (name !== null) return `From ${name}`;
+    // The server doesn't say which base a worktree is being made from.
+    return pending() ? "New branch" : "Select ref";
   };
   const preferredLabel = () => {
     const preferred = environmentEditors().Preferred;
@@ -1255,23 +1335,20 @@ const Body = (props: IDetailsProps) => {
       }}
     >
       <div ref={setContent} class="group/details">
-        <Show when={(full() && visible().environment) || showsOpenIn() || visible().scripts}>
+        <Show
+          when={
+            (full() && visible().environment) || showsWorkspace() || showsOpenIn() || showsScripts()
+          }
+        >
           <section class={SECTION} aria-label="Workspace">
             <Show when={full() && visible().environment}>
-              <div class={INERT_ROW} aria-label={`Run context: ${environmentState().Label}`}>
-                <Server />
-                <span class={LABEL}>{environmentState().Label || "This machine"}</span>
-                <Show when={editorUnavailable() === null}>
-                  <button
-                    class={ICON_ACTION}
-                    aria-label="Open folder"
-                    data-tip="Open folder"
-                    onClick={() => void dispatch(openInFileManager, environment, cwd())}
-                  >
-                    <Folder />
-                  </button>
-                </Show>
-              </div>
+              <MachineRow
+                badged={!visible().workspace && offersWorkspaces()}
+                canOpen={editorUnavailable() === null}
+              />
+            </Show>
+            <Show when={showsWorkspace()}>
+              <WorkspaceRow />
             </Show>
             <Show when={showsOpenIn()}>
               <SplitRow
@@ -1290,7 +1367,7 @@ const Body = (props: IDetailsProps) => {
                 onMenu={(anchor) => toggleMenu("editor", anchor)}
               />
             </Show>
-            <Show when={visible().scripts}>
+            <Show when={showsScripts()}>
               <Show
                 when={props.scripts[0]}
                 fallback={
@@ -1318,30 +1395,23 @@ const Body = (props: IDetailsProps) => {
           </section>
         </Show>
 
-        <Show
-          when={
-            (git()?.isRepo ?? props.branch !== null) &&
-            (visible().branch || showsGitActions() || visible().changes)
-          }
-        >
+        <Show when={folderIsRepo() && (visible().branch || showsGitActions() || showsChanges())}>
           <section class={full() ? SECTION : UNDIVIDED_SECTION} aria-label="Version Control">
             <Show when={visible().branch}>
               <ComboboxTrigger
                 class={ROW}
-                aria-label={`Branch: ${branchName() ?? "detached HEAD"}`}
-                disabled={props.running || switchingBranch()}
+                aria-label={`Branch: ${branchName() === null && !showsBase() ? "detached HEAD" : branchLabel()}`}
+                disabled={props.running || switchingBranch() || sending()}
                 data-tip={
                   props.running ? "Wait for the turn to finish to switch branches." : undefined
                 }
                 onOpen={openBranches}
               >
                 <GitBranch />
-                <span class={LABEL}>
-                  {switchingBranch() ? "Switching…" : (branchName() ?? "Detached HEAD")}
-                </span>
+                <span class={LABEL}>{switchingBranch() ? "Switching…" : branchLabel()}</span>
                 <ChevronDown class="ml-auto" />
               </ComboboxTrigger>
-              <Show when={openPullRequest()}>
+              <Show when={!showsBase() && openPullRequest()}>
                 {(pr) => <PullRequestRow pr={pr()} term={terminology().shortLabel} />}
               </Show>
             </Show>
@@ -1422,41 +1492,19 @@ const Body = (props: IDetailsProps) => {
                 />
               </Show>
             </Show>
-            <Show when={visible().changes}>
-              <button class={ROW} onClick={() => void dispatch(openDiff, session, null, null)}>
-                <FileDiff />
-                <span class="flex min-w-0 flex-1 items-baseline gap-1.5">
-                  <span>Changes</span>
-                  <Show when={totals()?.BaseRef !== undefined}>
-                    <span class="min-w-0 truncate font-normal text-muted-foreground">
-                      {totals()?.BaseRef === null ? "Uncommitted" : `vs ${totals()?.BaseRef}`}
-                    </span>
-                  </Show>
-                  <Show
-                    when={totals()}
-                    fallback={
-                      <Show when={statusError() === null}>
-                        <span class="ml-auto flex shrink-0 items-center gap-2 self-center ps-2">
-                          <Skeleton shape="pill" class="h-3 w-5" />
-                          <Skeleton shape="pill" class="h-3 w-5" />
-                          <span class="sr-only">Loading totals</span>
-                        </span>
-                      </Show>
-                    }
-                  >
-                    {(held) => (
-                      <span class="ml-auto flex flex-none gap-2 pl-2 font-mono text-muted-foreground tabular-nums">
-                        <span class={held().Insertions > 0 ? ADDED_TEXT : undefined}>
-                          +{formatCount(held().Insertions)}
-                        </span>
-                        <span class={held().Deletions > 0 ? REMOVED_TEXT : undefined}>
-                          -{formatCount(held().Deletions)}
-                        </span>
-                      </span>
-                    )}
-                  </Show>
-                </span>
-              </button>
+            <Show when={showsChanges()}>
+              <Show
+                when={isDraft()}
+                fallback={
+                  <button class={ROW} onClick={() => void dispatch(openDiff, session, null, null)}>
+                    <ChangesLabel totals={totals()} failed={statusError() !== null} />
+                  </button>
+                }
+              >
+                <div class={INERT_ROW}>
+                  <ChangesLabel totals={totals()} failed={statusError() !== null} />
+                </div>
+              </Show>
             </Show>
           </section>
         </Show>
@@ -1473,10 +1521,10 @@ const Body = (props: IDetailsProps) => {
           </section>
         </Show>
 
-        <Show when={full() && props.shown && visible().servers}>
+        <Show when={full() && !isDraft() && props.shown && visible().servers}>
           <ServersSection threadId={sessionState().ThreadId} />
         </Show>
-        <Show when={full()}>
+        <Show when={full() && !isDraft()}>
           <LineageSection
             threadId={sessionState().ThreadId}
             lineage={visible().lineage}
@@ -1617,6 +1665,7 @@ const Body = (props: IDetailsProps) => {
           <BranchMenu
             trigger={open().Trigger}
             value={branchName()}
+            selectsBase={selectsBase()}
             onClose={() => setBranchPicker(null)}
           />
         )}

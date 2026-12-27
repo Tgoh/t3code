@@ -19,9 +19,16 @@ const EXPANDED_MEDIA_CLASS =
   "row-start-1 h-full w-[92vw] items-center justify-center [--media-width:92vw] [--media-height:min(calc((100vh-var(--native-titlebar-height,0px))*0.86),calc(100vh-var(--native-titlebar-height,0px)-160px))] sm:[--media-width:calc(92vw-96px)]";
 
 export type IDialogVariant = "default" | "media";
-const POPUP_WIDTH = { md: "max-w-md", default: "max-w-lg", xl: "max-w-xl", "3xl": "max-w-3xl" };
+const POPUP_WIDTH = {
+  md: "max-w-md",
+  default: "max-w-lg",
+  xl: "max-w-xl",
+  "2xl": "max-w-2xl",
+  "3xl": "max-w-3xl",
+};
 
-export type IDialogSize = keyof typeof POPUP_WIDTH | "expanded";
+export type IAlertDialogSize = keyof typeof POPUP_WIDTH;
+export type IDialogSize = IAlertDialogSize | "expanded";
 
 export interface IDialogLayout {
   variant: IDialogVariant;
@@ -73,10 +80,11 @@ export const alertDialogViewportClass = (bottomStickOnMobile: boolean) =>
     bottomStickOnMobile && MOBILE_VIEWPORT_CLASS,
   ]);
 
-export const alertDialogPopupClass = (bottomStickOnMobile: boolean) =>
+export const alertDialogPopupClass = (bottomStickOnMobile: boolean, size: IAlertDialogSize) =>
   join([
     DIALOG_POPUP_CLASS,
-    "row-start-2 max-h-full max-w-lg text-popover-foreground",
+    "row-start-2 max-h-full text-popover-foreground",
+    POPUP_WIDTH[size],
     bottomStickOnMobile && DIALOG_MOBILE_SHEET_CLASS,
   ]);
 

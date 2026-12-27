@@ -28,7 +28,10 @@ import {
 } from "./composerFocusRedirect";
 import Dictation from "./Dictation";
 import { DictationIndicator } from "./DictationControls";
+import { createDetailsStage, StageDetails } from "./detailsStage";
 import Environment from "./Environment";
+import { ThreadMenu } from "./HeaderActions";
+import { LayoutApprovalDialog } from "./ThreadDetailsWorkspace";
 import {
   adjacentThread,
   isEditable,
@@ -109,6 +112,16 @@ const NewThreadViewBody = () => {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
   const projectName = () => sessionProjectName() ?? "Unknown project";
+  const sessionState = useEntity(session);
+  const details = createDetailsStage();
+  let stage!: HTMLDivElement;
+  onSettled(() => {
+    const observer = new ResizeObserver(() =>
+      details.measure({ Width: stage.clientWidth, Height: stage.clientHeight }),
+    );
+    observer.observe(stage);
+    return () => observer.disconnect();
+  });
   return (
     <FileDropSection>
       <PageHeader>
@@ -122,13 +135,28 @@ const NewThreadViewBody = () => {
           <span class={CRUMB_SEPARATOR}>/</span>
           <h1 class={CRUMB_TITLE}>New thread</h1>
         </div>
+        <Show when={details.menuItems().length > 0}>
+          <div class="flex flex-none gap-1">
+            <ThreadMenu
+              ref={details.setAnchor}
+              threadId={sessionState().ThreadId}
+              items={details.menuItems()}
+            />
+          </div>
+        </Show>
       </PageHeader>
-      <div class={CHAT_STAGE}>
+      <div class={[CHAT_STAGE, details.stageClass()]} style={details.stageStyle()} ref={stage}>
+        <StageDetails
+          stage={details}
+          branch={sessionState().Workspace?.Branch ?? null}
+          running={false}
+        />
         <div class="min-h-0 flex-1" />
         <div class={COMPOSER_LANE}>
           <Composer />
         </div>
       </div>
+      <LayoutApprovalDialog />
     </FileDropSection>
   );
 };

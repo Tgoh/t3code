@@ -221,6 +221,7 @@ export const answerHandoffImpl = implementation(answerHandoffEffect, async (inpu
 
 export const startTurnImpl = implementation(startTurnEffect, async (input) => {
   const modelSelection = input.ModelSelection as never;
+  const worktree = input.NewThread?.NewWorktree ?? null;
   const turn = {
     commandId: CommandId.make(input.CommandId),
     threadId: ThreadId.make(input.ThreadId),
@@ -252,9 +253,19 @@ export const startTurnImpl = implementation(startTurnEffect, async (input) => {
               modelSelection,
               runtimeMode: input.RuntimeMode,
               interactionMode: input.InteractionMode,
-              branch: null,
-              worktreePath: null,
+              branch: input.NewThread.Branch,
+              worktreePath: input.NewThread.WorktreePath,
             },
+            ...(worktree === null
+              ? {}
+              : {
+                  prepareWorktree: {
+                    projectCwd: worktree.ProjectCwd,
+                    ...(worktree.BaseBranch === null ? {} : { baseBranch: worktree.BaseBranch }),
+                    ...(worktree.FromOrigin ? { startFromOrigin: true } : {}),
+                  },
+                  runSetupScript: true,
+                }),
           },
         }),
   };

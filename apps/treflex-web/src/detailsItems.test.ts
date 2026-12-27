@@ -41,6 +41,16 @@ describe("withDetailsItem", () => {
     expect(withDetailsItem(settings({ tasks: true }), item("tasks"), false)).toEqual({});
     expect(withDetailsItem(settings({}, true), item("usage"), false)).toEqual({ usage: false });
   });
+
+  it("starts the workspace row as Environment was set, then keeps the two apart", () => {
+    const hidden = settings({ environment: false });
+    expect(detailsVisibility(hidden).workspace).toBe(false);
+    const shown = withDetailsItem(hidden, item("environment"), true);
+    expect(detailsVisibility(settings(shown))).toMatchObject({
+      environment: true,
+      workspace: false,
+    });
+  });
 });
 
 describe("detailsDensity", () => {

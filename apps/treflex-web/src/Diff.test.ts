@@ -80,6 +80,8 @@ function panel(scope: IDiffScope) {
     fireResource(runtime, runtime.state.Panel, "Diff/Status", {
       WorkingTree: workingTree,
       BranchChanges: branchChanges,
+      IsRepo: true,
+      RefName: "feature",
     });
   return { runtime, asked, status };
 }
