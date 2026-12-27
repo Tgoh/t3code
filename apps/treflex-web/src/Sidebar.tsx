@@ -29,6 +29,7 @@ import {
   Eye,
   FolderPlus,
   ListFilter,
+  MessagesSquare,
   PanelLeft,
   Search,
   SquarePen,
@@ -74,6 +75,7 @@ import {
   ThreadMenu,
 } from "./ThreadCard";
 import { CustomSnoozeDialog } from "./CustomSnoozeDialog";
+import { createThreadDrag, type IDraggedThread } from "./threadDrag";
 import {
   EMPTY_SELECTION,
   type IThreadConfirmation,
@@ -332,8 +334,10 @@ const SidebarBody = () => {
     anchorOf: (block) => block.querySelector("[data-folder-header]"),
     onDrop: (_, order) => void dispatch(setPreferences, environment, { ProjectOrder: order }),
   });
+  const threadDrag = createThreadDrag({ list });
   const pinDrag = createListDrag({
     list,
+    isOutside: threadDrag.isOutside,
     blocks: (held, threadId) =>
       [...held.querySelectorAll<HTMLElement>("[data-pin-id]")].filter(
         (block) => block.dataset.pinFolder === shellState().Threads[threadId]?.projectId,
@@ -392,6 +396,15 @@ const SidebarBody = () => {
       const thread = shellState().Threads[id];
       return thread === undefined ? [] : [thread];
     });
+  // Follows contextDragThreads in apps/web/src/components/Sidebar.tsx.
+  /** The threads a drag of this row carries: all the selected ones when it's among them. */
+  const carriedFrom = (threadId: string): IDraggedThread[] => {
+    const { Ids: ids } = selection();
+    return (ids.has(threadId) ? [...ids] : [threadId]).flatMap((id) => {
+      const thread = shellState().Threads[id];
+      return thread === undefined ? [] : [{ Id: id, Title: thread.title.trim() || "Thread" }];
+    });
+  };
   // Follows handleThreadClick and navigateToThread in apps/web/src/components/Sidebar.tsx.
   const selectionClick = (threadId: string, event: MouseEvent): boolean => {
     const order = layout().Order;
@@ -572,6 +585,7 @@ const SidebarBody = () => {
               pinDrag.begin(event, thread.id, (x, y) => setMenu({ Id: thread.id, X: x, Y: y }))
           : undefined
       }
+      onCarryStart={(event) => threadDrag.begin(event, thread.id, () => carriedFrom(thread.id))}
       dragging={pinDrag.dragging() === thread.id}
       onSweepStart={
         search === undefined
@@ -1210,8 +1224,31 @@ const SidebarBody = () => {
         <Show when={draggedPin()} keyed>
           {(thread) => (
             <Portal>
-              <div class={DRAG_GHOST} ref={pinDrag.setGhost} aria-hidden="true">
+              <div
+                class={[DRAG_GHOST, { invisible: threadDrag.carried() !== null }]}
+                ref={pinDrag.setGhost}
+                aria-hidden="true"
+              >
                 <span class="truncate">{thread.title}</span>
+              </div>
+            </Portal>
+          )}
+        </Show>
+        <Show when={threadDrag.carried()}>
+          {(carried) => (
+            <Portal>
+              <div
+                class="pointer-events-none fixed top-0 left-0 z-140 flex max-w-72 items-center gap-2 rounded-lg border border-border bg-popover px-3 py-2 text-sm text-foreground shadow-lg [&_svg]:size-4 [&_svg]:flex-none [&_svg]:text-secondary-label"
+                ref={threadDrag.setGhost}
+                aria-hidden="true"
+              >
+                <MessagesSquare />
+                <span class="truncate">{carried().Title}</span>
+                <Show when={carried().Count > 1}>
+                  <span class="flex-none rounded-full bg-muted px-1.5 text-xs text-secondary-label">
+                    +{carried().Count - 1}
+                  </span>
+                </Show>
               </div>
             </Portal>
           )}

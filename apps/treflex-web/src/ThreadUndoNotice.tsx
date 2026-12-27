@@ -7,10 +7,14 @@ import { useNavigation } from "./navigation";
 import { type IUndoAction, type IUndoGroup, undoGroup, undoLatest } from "./ThreadUndo";
 import { InlineButton } from "./ui/Button";
 import { SidebarMenuItem } from "./ui/Sidebar";
+import { COARSE_POINTER_QUERY } from "./viewport";
 
 const WORDS: Record<IUndoAction, { Done: string; Undone: string; Noun: string }> = {
   archive: { Done: "Archived", Undone: "Undid archive of", Noun: "thread" },
   discard: { Done: "Discarded", Undone: "Undid discard of", Noun: "draft" },
+  settle: { Done: "Settled", Undone: "Undid settle of", Noun: "thread" },
+  snooze: { Done: "Snoozed", Undone: "Undid snooze of", Noun: "thread" },
+  unpin: { Done: "Unpinned", Undone: "Undid unpin of", Noun: "thread" },
 };
 
 const counted = ({ Action: action, Count: count }: IUndoGroup) =>
@@ -29,7 +33,9 @@ export function ThreadUndoNotice() {
   };
   const label = () => {
     const shortcut = navigation.shortcut("thread.undo");
-    return shortcut === null ? "Undo" : `${shortcut} to undo`;
+    return shortcut === null || window.matchMedia(COARSE_POINTER_QUERY).matches
+      ? "Undo"
+      : `${shortcut} to undo`;
   };
   const spoken = () => {
     const held = offered();
@@ -61,17 +67,17 @@ export function ThreadUndoNotice() {
             // The reversed wrap drops a summary that doesn't fit beside the button to a second line,
             // which the overflow hides, rather than cutting it mid-word.
             class={[
-              "flex h-6 min-w-0 flex-1 flex-row-reverse flex-wrap gap-x-1 overflow-hidden text-2xs leading-6 whitespace-nowrap text-sidebar-muted-foreground transition-opacity duration-200 ease-out starting:opacity-0",
+              "flex h-6 min-w-0 flex-1 flex-row-reverse flex-wrap gap-x-1 overflow-hidden text-2xs leading-6 whitespace-nowrap text-sidebar-muted-foreground transition-opacity duration-200 ease-out starting:opacity-0 pointer-coarse:h-8 pointer-coarse:gap-x-0 pointer-coarse:leading-8",
               { "opacity-0": summary() === null },
             ]}
           >
             <InlineButton
-              class="min-w-0 shrink!"
+              class="min-w-0 shrink! pointer-coarse:px-2"
               onClick={() => void dispatch(undoLatest, environment)}
             >
               {/* The icon sits in clipped space beside the label, and shows once the label wraps away. */}
-              <span class="flex h-6 min-w-0 flex-wrap justify-end overflow-hidden">
-                <Undo2 class="-ml-4 h-6 w-4 @max-[1rem]:invisible" />
+              <span class="flex h-6 min-w-0 flex-wrap justify-end overflow-hidden pointer-coarse:h-8">
+                <Undo2 class="-ml-4 h-6 w-4 pointer-coarse:h-8 @max-[1rem]:invisible" />
                 <span>{label()}</span>
               </span>
             </InlineButton>

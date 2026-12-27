@@ -38,12 +38,14 @@ export type IBuiltInCommand = "model" | "side" | "btw" | "clear";
 
 export interface IMenuItem {
   Id: string;
-  Kind: "file" | "directory" | "thread" | "command" | "skill";
+  Kind: "file" | "directory" | "thread" | "model" | "command" | "skill";
   Label: string;
   Description: string;
   Insert: string;
   /** A file's path, which picks its icon. */
   Path?: string;
+  /** A model's provider, which picks its icon. */
+  Driver?: string;
   /** A command this client runs, where the provider's own only insert their text. */
   BuiltIn?: IBuiltInCommand;
   /** Listed to say why it can't run yet; picking it does nothing. */

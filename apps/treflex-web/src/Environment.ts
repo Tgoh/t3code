@@ -99,7 +99,14 @@ import {
   newThreadDraft,
   readStoredDrafts,
 } from "./Drafts";
-import { getDefaultThreadUndo, type IThreadUndo, offerUndo, withdrawUndo } from "./ThreadUndo";
+import {
+  getDefaultThreadUndo,
+  type IThreadUndo,
+  offerUndo,
+  planUndo,
+  withdrawOvertaken,
+  withdrawUndo,
+} from "./ThreadUndo";
 import type { IUsagePage } from "./UsagePage";
 import { getDefaultTerminal, type ITerminal } from "./Terminal";
 import { type IWireClientSettings, storedClientSettingsEffect } from "./Infrastructure/settings";
@@ -905,19 +912,24 @@ const COMMAND_FAILURES: Partial<Record<IThreadCommand["Kind"], string>> = {
   autoSettle: "Failed to update auto-settle",
 };
 
-/** Sends a thread command and hands back the server's refusal, or null once it's taken. */
+/**
+ * Sends a thread command and hands back the server's refusal, or null once it's taken. A settle,
+ * snooze or unpin can then be undone for a while.
+ */
 export function* tryThreadCommand(
   draft: IEnvironment,
   threadId: string,
   command: IThreadCommand,
 ): OpenGenerator<ServerError | null> {
+  const undo = yield* planUndo(draft, threadId, command.Kind);
   const [failure] = yield* attempt(
     open(sendThreadCommand(draft.EnvironmentId, threadId, command)),
     ServerError,
   );
   if (failure) return failure;
-  if (command.Kind === "delete" || command.Kind === "unarchive")
-    yield* withdrawUndo(draft, threadId);
+  if (command.Kind === "delete") yield* withdrawUndo(draft, threadId);
+  yield* withdrawOvertaken(draft, threadId, command.Kind);
+  if (undo !== null) yield* offerUndo(draft, undo);
   // Only an open thread's stream reports a deletion; the shell doesn't say why a row left.
   if (command.Kind === "delete" && command.OnlyIfUnused !== true)
     yield* forgetSession(draft, threadId);
@@ -1096,7 +1108,7 @@ export const archiveThread = action(function* archiveThread(
     place = yield* freshDraft(draft, projectId);
     yield* moveOn(draft, place);
   }
-  yield* offerUndo(draft, { Action: "archive", ThreadId: threadId, Place: place });
+  yield* offerUndo(draft, { Action: "archive", ThreadId: threadId, Place: place, Steps: [] });
 });
 
 // Follows the regenerate-title actions in apps/web/src/components/Sidebar.tsx and

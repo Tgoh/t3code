@@ -41,6 +41,12 @@ it.each([
         disabled={false}
         readOnly={false}
         held={false}
+        chips={{
+          skills: () => [],
+          models: () => new Set(),
+          threadTitle: () => undefined,
+          render: () => null,
+        }}
         onChange={() => {}}
         onKeyDown={(event) => {
           if (event.key === "Enter") seen.push({ code: event.code, shiftKey: event.shiftKey });

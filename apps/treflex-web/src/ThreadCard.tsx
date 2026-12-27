@@ -437,6 +437,8 @@ export function ThreadCard(props: {
   onRenameEnd: () => void;
   /** Starts a drag that reorders the row; a touch drag's long-press also stands in for the menu's. */
   onDragStart?: ((event: PointerEvent) => void) | undefined;
+  /** Presses the row, which a mouse or pen can then carry out to a message box. */
+  onCarryStart?: ((event: PointerEvent) => void) | undefined;
   dragging?: boolean;
   /** Presses an action button, which a drag across other rows applies to each. */
   onSweepStart?: ((event: PointerEvent, action: ISweepAction) => void) | undefined;
@@ -643,10 +645,10 @@ export function ThreadCard(props: {
           props.onMenu(event.clientX, event.clientY);
         }}
         onPointerDown={(event) => {
-          const drag = props.renaming ? undefined : props.onDragStart;
-          if (drag !== undefined && !(event.target as Element).closest("button, input")) {
-            drag(event);
-            if (event.pointerType === "touch") return;
+          if (!props.renaming && !(event.target as Element).closest("button, input")) {
+            props.onCarryStart?.(event);
+            props.onDragStart?.(event);
+            if (props.onDragStart !== undefined && event.pointerType === "touch") return;
           }
           press.onPointerDown(event);
         }}
@@ -739,10 +741,10 @@ export function ThreadCard(props: {
                   <AlarmClockOff />
                 </button>
               </Match>
-              <Match when={selected()}>
+              <Match when={selected() || props.search === undefined}>
                 <button
                   type="button"
-                  class={CARD_ACTION}
+                  class={selected() ? CARD_ACTION : `${CARD_ACTION} [@media(hover:none)]:hidden`}
                   aria-label="Settle thread"
                   data-tip="Settle thread"
                   onPointerDown={(event) => props.onSweepStart?.(event, "settle")}
@@ -854,7 +856,6 @@ export function ThreadMenu(props: {
 }) {
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
-  const environmentState = useEntity(environment);
   const environmentMinute = useSelect(minute, environment);
   const environmentConfirmThreadUnpin = useSelect(confirmThreadUnpin, environment);
   const environmentConfirmThreadArchive = useSelect(confirmThreadArchive, environment);
@@ -896,20 +897,20 @@ export function ThreadMenu(props: {
       <Show when={canSnoozeNow() || snoozed()}>
         <MenuSeparator />
       </Show>
-      <Switch>
-        <Match when={settled()}>
-          <MenuItem onClick={() => run({ Kind: "unsettle" })}>
-            <Undo2 />
-            Un-settle
-          </MenuItem>
-        </Match>
-        <Match when={environmentState().Local.SelectedThreadId === props.thread.id}>
+      <Show
+        when={settled()}
+        fallback={
           <MenuItem onClick={() => dispatch(settleThread, environment, props.thread.id)}>
             <Check />
             Settle
           </MenuItem>
-        </Match>
-      </Switch>
+        }
+      >
+        <MenuItem onClick={() => run({ Kind: "unsettle" })}>
+          <Undo2 />
+          Un-settle
+        </MenuItem>
+      </Show>
       <Show
         when={pinned()}
         fallback={
