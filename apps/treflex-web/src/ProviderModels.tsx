@@ -205,7 +205,7 @@ export function ProviderModels(props: {
         }}
       >
         <Show when={shown().length === 0}>
-          <p class="m-0 px-4 pb-3 text-xs text-muted-foreground">
+          <p class="m-0 px-4 py-3 text-xs text-muted-foreground">
             {filtering() ? "No models match." : "No models reported for this provider yet."}
           </p>
         </Show>
@@ -215,7 +215,7 @@ export function ProviderModels(props: {
               <Show when={heading(index())}>
                 {(label) => (
                   <div
-                    class={`px-4 pb-1.5 text-2xs text-muted-foreground ${index() === 0 ? "pt-1" : "pt-5"}`}
+                    class={`px-4 pb-1.5 text-2xs text-muted-foreground ${index() === 0 ? "pt-3" : "pt-5"}`}
                   >
                     {label()}
                   </div>
