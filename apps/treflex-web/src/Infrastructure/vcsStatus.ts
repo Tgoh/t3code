@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import type { ResourceImplementation } from "treflex";
 
 import { failureText, followLive } from "./followItems";
+import { refreshStatusOnReturn } from "./sourceControl";
 
 export interface IVcsStatus {
   Status: VcsStatusResult | null;
@@ -28,6 +29,7 @@ declare module "treflex" {
 export const vcsStatus: ResourceImplementation<"vcsStatus"> = (params, r) => {
   let status: VcsStatusResult | null = null;
   let emitted: string | undefined;
+  r.signal.addEventListener("abort", refreshStatusOnReturn(params));
   const events = subscribe(
     WS_METHODS.subscribeVcsStatus,
     { cwd: params.Cwd },

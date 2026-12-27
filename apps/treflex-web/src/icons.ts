@@ -58,6 +58,8 @@ import gitCommitHorizontalNode from "lucide/dist/esm/lucide/src/icons/git-commit
 import gitForkNode from "lucide/dist/esm/lucide/src/icons/git-fork.js";
 import gitMergeNode from "lucide/dist/esm/lucide/src/icons/git-merge.js";
 import gitPullRequestNode from "lucide/dist/esm/lucide/src/icons/git-pull-request.js";
+import gitPullRequestArrowNode from "lucide/dist/esm/lucide/src/icons/git-pull-request-arrow.js";
+import gitPullRequestDraftNode from "lucide/dist/esm/lucide/src/icons/git-pull-request-draft.js";
 import globeNode from "lucide/dist/esm/lucide/src/icons/globe.js";
 import infoNode from "lucide/dist/esm/lucide/src/icons/info.js";
 import keyboardNode from "lucide/dist/esm/lucide/src/icons/keyboard.js";
@@ -189,6 +191,8 @@ export const GitCommitHorizontal = icon("git-commit-horizontal", gitCommitHorizo
 export const GitFork = icon("git-fork", gitForkNode);
 export const GitMerge = icon("git-merge", gitMergeNode);
 export const GitPullRequest = icon("git-pull-request", gitPullRequestNode);
+export const GitPullRequestArrow = icon("git-pull-request-arrow", gitPullRequestArrowNode);
+export const GitPullRequestDraft = icon("git-pull-request-draft", gitPullRequestDraftNode);
 export const Globe = icon("globe", globeNode);
 export const Info = icon("info", infoNode);
 export const Keyboard = icon("keyboard", keyboardNode);

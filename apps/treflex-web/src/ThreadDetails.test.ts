@@ -2,6 +2,7 @@ import type { VcsStatusResult } from "@t3tools/contracts";
 import { children, createComponent, createRenderEffect, createRoot, flush } from "solid-js";
 import {
   createTestRuntime,
+  fireResource,
   guids,
   type ActionGenerator,
   type Entity,
@@ -44,11 +45,13 @@ import {
   changesTotals,
   getDefaultBranchList,
   getDefaultThreadDetails,
+  initGit,
   type IThreadDetails,
+  loadChanges,
   selectBranch,
   useBranchList,
 } from "./ThreadDetails";
-import type { IReplica } from "./ThreadSession";
+import { fitDetails, type IReplica, toggleDetails } from "./ThreadSession";
 import { detailsLayout } from "./threadDetailsLayout";
 import { serverFailure } from "./Infrastructure/serverError";
 import { shortcutAction, surfaceActions } from "./surfaces";
@@ -77,6 +80,7 @@ const ON_MAIN: IActionContext = {
   RefName: "main",
   IsDefaultRef: true,
   HasWorkingTreeChanges: true,
+  ChangeRequest: "PR",
 };
 const ON_FEATURE: IActionContext = { ...ON_MAIN, RefName: "feature", IsDefaultRef: false };
 
@@ -481,19 +485,28 @@ describe("changesTotals", () => {
     }) as unknown as VcsStatusResult;
 
   it("prefers the branch's changes, then uncommitted ones", () => {
-    expect(changesTotals(status([1, 2], [3, 4]))).toEqual({
+    expect(changesTotals(status([1, 2], [3, 4]), null)).toEqual({
       Insertions: 3,
       Deletions: 4,
       BaseRef: "origin/main",
     });
-    expect(changesTotals(status([1, 2], [0, 0]))).toEqual({
+    expect(changesTotals(status([1, 2], [0, 0]), null)).toEqual({
       Insertions: 1,
       Deletions: 2,
       BaseRef: null,
     });
-    expect(changesTotals(status([0, 0], [0, 0]))).toMatchObject({ BaseRef: "origin/main" });
-    expect(changesTotals(status([0, 0]))).toEqual({ Insertions: 0, Deletions: 0, BaseRef: null });
-    expect(changesTotals(null)).toBeNull();
+    expect(changesTotals(status([0, 0], [0, 0]), null)).toMatchObject({ BaseRef: "origin/main" });
+    expect(changesTotals(status([0, 0]), null)).toEqual({
+      Insertions: 0,
+      Deletions: 0,
+      BaseRef: null,
+    });
+    expect(changesTotals(null, null)).toBeNull();
+  });
+
+  it("prefers the diff panel's comparison, even where it finds nothing", () => {
+    const compared = { Insertions: 0, Deletions: 0, BaseRef: "origin/main" };
+    expect(changesTotals(status([1, 2], [3, 4]), compared)).toEqual(compared);
   });
 });
 
@@ -541,34 +554,109 @@ describe("surface launcher shortcuts", () => {
   });
 });
 
+async function shownThread(commands: NonNullable<Parameters<typeof connect>[0]>["commands"]) {
+  const server = await connect({ address: THREAD_ID, commands: commands ?? {} });
+  await server.sendShell({
+    kind: "snapshot",
+    snapshot: {
+      snapshotSequence: 1,
+      projects: [{ id: "project-1", title: "One", workspaceRoot: "/repo" }],
+      threads: [],
+    },
+  } as unknown as IWireShellItem);
+  await server.sendThread(snapshotOf(emptyProjection(), 1));
+  await settled();
+  return server;
+}
+
+describe("the change counts", () => {
+  it("are read again as Git status moves, but not while the card is closed", async () => {
+    const reads: boolean[] = [];
+    const server = await shownThread({
+      branchChanges: (effect: { IgnoreWhitespace: boolean }) => {
+        reads.push(effect.IgnoreWhitespace);
+        return { Insertions: reads.length, Deletions: 0, BaseRef: "main" };
+      },
+    });
+    const moved = async (revision: string) => {
+      await fireResource(server.runtime, server.session().Details!, "Details/Status", {
+        WorkingTree: revision,
+        BranchChanges: revision,
+      });
+      await settled();
+    };
+    await server.runtime.dispatch(fitDetails, server.session(), true);
+    await settled();
+    const opened = reads.length;
+    await moved("a");
+    expect(reads).toHaveLength(opened + 1);
+    expect(server.session().Details!.Changes).toMatchObject({ Insertions: reads.length });
+
+    await server.runtime.dispatch(toggleDetails, server.session());
+    await moved("b");
+    expect(reads).toHaveLength(opened + 1);
+    await server.runtime.dispatch(toggleDetails, server.session());
+    await settled();
+    expect(reads).toHaveLength(opened + 2);
+  });
+
+  it("fall back to status when the comparison can't be read", async () => {
+    let fail = false;
+    const server = await shownThread({
+      branchChanges: () => {
+        if (fail) throw serverFailure("no base");
+        return { Insertions: 1, Deletions: 0, BaseRef: "main" };
+      },
+    });
+    const details = () => server.session().Details!;
+    await server.runtime.dispatch(loadChanges, details());
+    expect(details().Changes).not.toBeNull();
+    fail = true;
+    await server.runtime.dispatch(loadChanges, details());
+    expect(details().Changes).toBeNull();
+  });
+});
+
+describe("initGit", () => {
+  it("refreshes status once the folder is a repository, and says when it couldn't be", async () => {
+    let fail = true;
+    const refreshed: string[] = [];
+    const server = await shownThread({
+      initGit: () => {
+        if (fail) throw serverFailure("git is not installed");
+      },
+      refreshVcsStatus: (effect: { Cwd: string }) => {
+        refreshed.push(effect.Cwd);
+      },
+    });
+    refreshed.length = 0;
+    await server.runtime.dispatch(initGit, server.session().Details!);
+    expect(refreshed).toEqual([]);
+    expect(server.takeToasts()).toMatchObject([
+      { Title: "Git initialization failed", Description: "git is not installed" },
+    ]);
+    fail = false;
+    await server.runtime.dispatch(initGit, server.session().Details!);
+    expect(refreshed).toEqual(["/repo"]);
+  });
+});
+
 describe("writing to the server", () => {
   it("a git action's result lands on the thread's session, which outlives the details card", async () => {
     let finish = () => {};
-    const server = await connect({
-      address: THREAD_ID,
-      commands: {
-        gitAction: () =>
-          new Promise((resolve) => {
-            finish = () =>
-              resolve({
-                Title: "Pushed",
-                Description: null,
-                Branch: null,
-                PrUrl: null,
-                PrCreated: false,
-              });
-          }),
-      },
+    const server = await shownThread({
+      gitAction: () =>
+        new Promise((resolve) => {
+          finish = () =>
+            resolve({
+              Title: "Pushed",
+              Description: null,
+              Branch: null,
+              PrUrl: null,
+              PrCreated: false,
+            });
+        }),
     });
-    await server.sendShell({
-      kind: "snapshot",
-      snapshot: {
-        snapshotSequence: 1,
-        projects: [{ id: "project-1", title: "One", workspaceRoot: "/repo" }],
-        threads: [],
-      },
-    } as unknown as IWireShellItem);
-    await server.sendThread(snapshotOf(emptyProjection(), 1));
     const running = server.runtime.dispatch(
       runGitAction,
       server.session().Git.$Id,
@@ -579,7 +667,7 @@ describe("writing to the server", () => {
         FeatureBranch: true,
         ExpectedBranch: null,
       },
-      { RefName: "feature", IsDefaultRef: false, HasWorkingTreeChanges: false },
+      { ...ON_FEATURE, HasWorkingTreeChanges: false },
     );
     await settled();
     expect(inFlightOf(server.runtime, [runGitAction, pull], () => server.session().Git)).toBe(true);
