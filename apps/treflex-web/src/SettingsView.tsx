@@ -495,6 +495,9 @@ export function Sections(props: { sections: ISettingsSection[]; lastRow?: JSX.El
                     when={unsupported()}
                     fallback={
                       <>
+                        <Show when={section.Notice?.(current())}>
+                          {(text) => <p class={`${note} py-3.5`}>{text()}</p>}
+                        </Show>
                         <For each={rows()}>
                           {(row) => <SettingRowView row={row} held={current()} />}
                         </For>

@@ -151,6 +151,8 @@ export interface ISettingRow {
 
 export interface ISettingsSection {
   Title: string;
+  /** Shown above the rows, for what someone should know before changing any of them. */
+  Notice?: (held: ISettingsHeld) => string;
   Rows: ISettingRow[];
   /** Folded away under Advanced at the section's end. */
   Advanced?: ISettingRow[];
@@ -1046,6 +1048,15 @@ const WORKTREES: ISettingsSection[] = [
       Capability: "storageCleanup",
       Otherwise:
         "Update the selected environments to use storage cleanup, or choose a machine that supports it.",
+    },
+    Notice: (held) => {
+      const keep = cleanupRules(held)?.worktreeKeepWhen;
+      if (keep === "any-local-files") return "Changes here take effect at once.";
+      const files =
+        keep === "tracked-changes"
+          ? "Untracked files, and files git ignores, such as .env,"
+          : "Files git ignores, such as .env,";
+      return `Changes here take effect at once. ${files} are deleted with a worktree unless you keep worktrees with any local files.`;
     },
     Rows: [
       cleanupRow("worktreeOnDelete", {

@@ -256,6 +256,20 @@ describe("settings rows", () => {
     });
   });
 
+  it("warn above the cleanup rules of the files the keep choice deletes", () => {
+    const notice = (worktreeKeepWhen: string) =>
+      cleanup().Notice?.(
+        held(
+          serverSettings({
+            storageCleanup: { ...(serverSettings().storageCleanup as object), worktreeKeepWhen },
+          }),
+        ),
+      );
+    expect(notice("any-local-files")).toBe("Changes here take effect at once.");
+    expect(notice("uncommitted-changes")).toMatch(/at once\. Files git ignores, such as \.env,/);
+    expect(notice("tracked-changes")).toMatch(/at once\. Untracked files, and files git ignores/);
+  });
+
   it("show an unset submodules choice as Recursive, and reset only a stored one", () => {
     const submodules = row("worktreeSubmodules");
     const unset = held(serverSettings({ worktreeSubmodules: null }));
