@@ -278,7 +278,8 @@ export type IThreadCommand =
   /** With `WorktreePath`, the thread also moves to that folder, null being the project's own. */
   | { Kind: "branch"; Branch: string | null; WorktreePath?: string | null }
   | { Kind: "linkPullRequest"; Host: string; Repository: string; Number: number; Url: string }
-  | { Kind: "stopSubagent"; SubagentId: string }
+  /** Null stops the thread's own turn, for a subagent whose parent this client can't see. */
+  | { Kind: "stopSubagent"; SubagentId: string | null }
   | { Kind: "stopWorkflow"; SubagentId: string }
   | { Kind: "disconnect" };
 

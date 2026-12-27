@@ -17,8 +17,10 @@ import {
 import {
   isPreferredRemoteSubagent,
   normalizeSubagentStatus,
+  resolveOverviewSubagentStopTarget,
   resolveShellReconciledSubagentTiming,
 } from "@t3tools/client-runtime/state/thread-subagents";
+import { resolveActiveThreadRun } from "@t3tools/client-runtime/state/thread-workflows";
 import {
   isOrchestrationV2WorkActive,
   type OrchestrationV2Subagent,
@@ -44,6 +46,20 @@ export interface ILineageAgent {
   StartedAt: string | null;
   CompletedAt: string | null;
 }
+
+export type IAgentStop =
+  | { Kind: "workflow"; ThreadId: string; SubagentId: string }
+  | { Kind: "subagent"; ThreadId: string; SubagentId: string | null };
+
+type IRunTiming = Pick<
+  IWireThreadShell,
+  | "status"
+  | "activityRunStatus"
+  | "activityRunStartedAt"
+  | "latestRunRequestedAt"
+  | "latestRunStartedAt"
+  | "latestRunCompletedAt"
+>;
 
 export interface ILineageRow {
   /** For a remote task, the thread it runs as on the linked environment. */
@@ -106,7 +122,7 @@ const iso = (value: DateTime.Utc | null) => (value === null ? null : DateTime.fo
  * Follows reconcileProjectedSubagent in apps/web/src/components/chat/threadSubagentsPanel.logic.ts:
  * a finished task whose child thread has since run again takes that run's status and times.
  */
-function currentAgent(agent: ISubagent, child: IWireThreadShell | undefined): ILineageAgent {
+function currentAgent(agent: ISubagent, child: IRunTiming | undefined): ILineageAgent {
   const own = {
     Status: normalizeSubagentStatus(agent.status),
     StartedAt: agent.startedAt,
@@ -166,6 +182,73 @@ function latestByChild(subagents: ReadonlyArray<ISubagent>): Map<string, ISubage
       return held === undefined ? [] : [[child as string, held] as const];
     }),
   );
+}
+
+// Follows projectionToTimingSource in apps/web/src/components/chat/threadSubagentsPanel.logic.ts.
+function runTiming(runs: ReadonlyArray<IWireProjection["runs"][number]>): IRunTiming {
+  const ordered = runs.toSorted((left, right) => left.ordinal - right.ordinal);
+  const live = resolveActiveThreadRun({ runs: ordered } as never);
+  const latest = ordered.at(-1);
+  return {
+    status: (live?.status ?? latest?.status ?? "idle") as IRunTiming["status"],
+    activityRunStatus: (live?.status ?? null) as IRunTiming["activityRunStatus"],
+    activityRunStartedAt: ordered.find((held) => held.id === live?.id)?.startedAt ?? null,
+    latestRunRequestedAt: latest?.requestedAt ?? null,
+    latestRunStartedAt: latest?.startedAt ?? null,
+    latestRunCompletedAt: latest?.completedAt ?? null,
+  };
+}
+
+export interface ISideAgent {
+  /** The task that started the subagent, when its parent's record is here. */
+  Task: ISubagent | null;
+  Agent: ILineageAgent;
+  Stop: IAgentStop | null;
+}
+
+/**
+ * The subagent a side pane shows, as SideThreadPane in
+ * apps/web/src/components/chat/SideThreadPane.tsx reads it for its header.
+ */
+export function sideAgent(input: {
+  thread: IWireProjection["thread"];
+  shell: IWireThreadShell | undefined;
+  runs: ReadonlyArray<IWireProjection["runs"][number]>;
+  /** The tasks of the thread that started it. */
+  siblings: ReadonlyArray<ISubagent>;
+}): ISideAgent {
+  const { thread } = input;
+  const task = latestByChild(input.siblings).get(thread.id) ?? null;
+  const timing = input.shell ?? runTiming(input.runs);
+  const own: ILineageAgent =
+    task === null
+      ? {
+          Status: normalizeSubagentStatus(timing.activityRunStatus ?? timing.status),
+          StartedAt: timing.activityRunStartedAt ?? timing.latestRunStartedAt ?? null,
+          CompletedAt: timing.latestRunCompletedAt ?? null,
+        }
+      : currentAgent(task, task.workflow === undefined ? timing : undefined);
+  const active = isOrchestrationV2WorkActive(own.Status as never);
+  const target = resolveOverviewSubagentStopTarget({
+    subagent: task === null ? null : decoded(task),
+    childThreadId: thread.id,
+    childShell: (input.shell ?? thread) as never,
+    active,
+  });
+  return {
+    Task: task,
+    Agent: active ? { ...own, CompletedAt: null } : own,
+    Stop:
+      target === null
+        ? null
+        : target.kind === "thread"
+          ? { Kind: "subagent", ThreadId: target.input.threadId, SubagentId: null }
+          : {
+              Kind: target.kind,
+              ThreadId: target.input.threadId,
+              SubagentId: target.input.subagentId,
+            },
+  };
 }
 
 const pinRank = (row: ILineageRow) =>

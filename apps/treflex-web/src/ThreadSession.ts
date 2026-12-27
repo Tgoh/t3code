@@ -2958,28 +2958,6 @@ export const disconnectSession = action(
   { whileRunning: "ignore" },
 );
 
-// Follows stopSubagent and stopWorkflow in ThreadRelationshipsPanel.
-/** Stops one of the thread's subagents, or the workflow one runs. */
-export const stopAgent = action(
-  function* stopAgent(
-    draft: IThreadSession,
-    kind: "subagent" | "workflow",
-    subagentId: string,
-  ): OpenGenerator {
-    const [failure] = yield* attempt(
-      open(
-        sendThreadCommand(draft.EnvironmentId, draft.ThreadId, {
-          Kind: kind === "workflow" ? "stopWorkflow" : "stopSubagent",
-          SubagentId: subagentId,
-        }),
-      ),
-      ServerError,
-    );
-    if (failure) yield* toastFailure(`Could not stop ${kind}`, failure);
-  },
-  { whileRunning: "ignore" },
-);
-
 function heldDrafts(draft: IThreadSession, requestId: string): Record<string, IQuestionDraft> {
   const held = draft.QuestionAnswers[requestId];
   if (held !== undefined) return held;

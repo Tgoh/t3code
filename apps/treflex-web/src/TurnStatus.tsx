@@ -51,6 +51,7 @@ import OpenThread, {
   timelineIds,
 } from "./OpenThread";
 import { workingStartedAt } from "./Shell";
+import { runlessWorkStartedAt } from "./subagents";
 import ThreadSession, {
   beginQueuedEdit,
   cancelQueuedEdit,
@@ -93,7 +94,8 @@ export function useWorkingTimer(): Accessor<string | null> {
   const now = useTick(() => true);
   return () => {
     const row = environmentState().Replica.Shell.Threads[threadState().ThreadId];
-    const since = row === undefined ? null : workingStartedAt(row);
+    const since =
+      (row === undefined ? null : workingStartedAt(row)) ?? runlessWorkStartedAt(threadState());
     return since === null ? null : workingTimer(since, now());
   };
 }
@@ -114,7 +116,7 @@ function useActivity(): Accessor<string | null> {
         const id = ids[index]!;
         return isRowVisible(threadState(), id) ? timelineItem(threadState(), id) : undefined;
       },
-      RunId: threadLatestRun()?.id,
+      RunId: threadLatestRun()?.id ?? null,
       Subagents: threadState().Subagents,
       WorkspaceRoot: workspaceRoot(),
       WindowsHost: environmentState().Replica.Config?.environment.platform.os === "windows",

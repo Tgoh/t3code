@@ -10,7 +10,7 @@ import {
 import { fireResource, fireTimer, settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
-import { newThread, selectThread, threadCommand } from "./Environment";
+import { newThread, selectThread, stopAgent, threadCommand } from "./Environment";
 import type {
   IQueueCommand,
   IStartTurn,
@@ -23,6 +23,7 @@ import type { IPickedFile } from "./Infrastructure/composerFiles";
 import type { IStoredAttachment } from "./Infrastructure/draftMemory";
 import { serverFailure, unansweredFailure } from "./Infrastructure/serverError";
 import type { IWireProjection, IWireShellItem, IWireThreadItem } from "./Infrastructure/wire";
+import type { IAgentStop } from "./lineage";
 import { openView } from "./Settings";
 import { shellInbox, sidebarStatus, sidebarThreads } from "./Shell";
 import {
@@ -52,7 +53,6 @@ import {
   setQueuedEdit,
   setRuntimeMode,
   STOP_PENDING_MAX_MS,
-  stopAgent,
   stoppingRun,
   stopRun,
   Timeout as stopTimeout,
@@ -668,8 +668,10 @@ describe("writing to the server", () => {
     });
     await server.open();
     const run = async () => {
-      await server.runtime.dispatch(stopAgent, server.sessionId(), "subagent", "task-1");
-      await server.runtime.dispatch(stopAgent, server.sessionId(), "workflow", "task-2");
+      const stop = (target: IAgentStop) =>
+        server.runtime.dispatch(stopAgent, server.environment().$Id, target);
+      await stop({ Kind: "subagent", ThreadId: THREAD_ID, SubagentId: "task-1" });
+      await stop({ Kind: "workflow", ThreadId: THREAD_ID, SubagentId: "task-2" });
       await server.runtime.dispatch(disconnectSession, server.sessionId());
     };
     await run();

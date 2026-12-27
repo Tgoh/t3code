@@ -604,7 +604,10 @@ export const threadCommandImpl = implementation(threadCommandEffect, async (inpu
       ));
     case "stopSubagent":
       return void (await run(
-        interruptThreadTurn({ ...common, subagentId: NodeId.make(command.SubagentId) }),
+        interruptThreadTurn({
+          ...common,
+          ...(command.SubagentId === null ? {} : { subagentId: NodeId.make(command.SubagentId) }),
+        }),
       ));
     case "stopWorkflow":
       return await inEnvironment(
