@@ -3,6 +3,7 @@ import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 import Environment from "./Environment";
 import { ExplorerPane } from "./ExplorerPane";
+import { createFileFocus } from "./fileFocus";
 import { FileHeader } from "./FileHeader";
 import { type IFilePanel, isFolder } from "./FilePanel";
 import { trailChildOf } from "./filePath";
@@ -35,6 +36,7 @@ export function FilesSurface(props: { surface: ISurface | null }) {
   const session = useProvider(ThreadSession);
   const sessionState = useEntity(session);
   const sessionProjectName = useSelect(projectNameSelector, session);
+  const focus = createFileFocus();
   const [rowWidth, setRowWidth] = createSignal(0);
   const right = () => sessionState().Panels.Right;
   const root = () => (props.surface?.Kind === "files" ? props.surface : null);
@@ -94,7 +96,7 @@ export function FilesSurface(props: { surface: ISurface | null }) {
         <Match when={file()} keyed>
           {(held) => (
             <Loading fallback={<Waiting class="row-span-2" />}>
-              <WorkspaceFile panel={held} />
+              <WorkspaceFile panel={held} offerFocus={focus.offer} />
             </Loading>
           )}
         </Match>
@@ -113,6 +115,7 @@ export function FilesSurface(props: { surface: ISurface | null }) {
                 <FileBrowserPanel
                   projectName={tree.Host ? tree.Root : (sessionProjectName() ?? "Project folder")}
                   selected={selected()}
+                  onFocusFile={focus.request}
                 />
               </Loading>
             </ExplorerPane>

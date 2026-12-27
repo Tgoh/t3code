@@ -36,6 +36,7 @@ import {
 import { provideMinute } from "./Infrastructure/clock";
 import { commandOutput } from "./Infrastructure/commandOutput";
 import {
+  agentFileImpl,
   assetTextImpl,
   assetUrlImpl,
   readProjectFileImpl,
@@ -202,6 +203,7 @@ runtime.registerImplementation(queueCommandImpl);
 runtime.registerImplementation(projectCommandImpl);
 runtime.registerImplementation(browseFoldersImpl);
 runtime.registerImplementation(fileKindsImpl);
+runtime.registerImplementation(agentFileImpl);
 runtime.registerImplementation(searchEntriesImpl);
 runtime.registerImplementation(listEntriesImpl);
 runtime.registerImplementation(scanFolderImpl);

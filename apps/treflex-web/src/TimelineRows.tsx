@@ -197,13 +197,21 @@ function Body(props: {
   format: "markdown" | "text" | "code";
   pre?: string | undefined;
   streaming?: boolean;
+  /** The agent's reply, rather than its work. */
+  reply?: boolean;
 }) {
   return (
     <Show
       when={props.format === "markdown"}
       fallback={<pre class={props.pre ?? WORK_PRE}>{props.text}</pre>}
     >
-      <Markdown text={props.text} fromUser={false} id={props.id} streaming={props.streaming} />
+      <Markdown
+        text={props.text}
+        fromUser={false}
+        id={props.id}
+        streaming={props.streaming}
+        reply={props.reply}
+      />
     </Show>
   );
 }
@@ -1145,6 +1153,7 @@ function MessageRow(props: IRowProps & { meta: boolean; files?: string | undefin
             text={text()}
             format={view()?.Format ?? "text"}
             streaming={streaming()}
+            reply={view()?.Tone === "assistant"}
           />
         )}
       </Show>

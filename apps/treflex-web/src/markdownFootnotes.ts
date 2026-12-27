@@ -9,7 +9,7 @@ import {
   noteId,
   noteRefId,
 } from "./markdownFileTokens";
-import { blockTokens, htmlSource, separateListsFromLabels } from "./markdownTokens";
+import { blockTasks, blockTokens, htmlSource, separateListsFromLabels } from "./markdownTokens";
 
 interface IFootnoteDefinition {
   type: "footnoteDef";
@@ -78,8 +78,22 @@ const EXPECTED = /^(?:\d+|(?![A-Za-z]-)[A-Za-z][\w-]{2,})$/;
 let defined = new Set<string>();
 let pending = false;
 
+/** Each task's place among those being drawn as HTML. */
+let tasks = new Map<Tokens.ListItem, number>();
+
 const parser = new Marked({
-  renderer: { html: htmlSource },
+  renderer: {
+    html: htmlSource,
+    // Marked's own puts the checkbox in the item's tokens, so drawing them again adds another.
+    listitem(item) {
+      if (!item.task) return false;
+      const body = this.parser.parse(item.tokens, item.loose);
+      const box = `<input type="checkbox" data-task="${tasks.get(item)}"${item.checked === true ? " checked" : ""}> `;
+      return body.startsWith("<p>")
+        ? `<li><p>${box}${body.slice(3)}</li>\n`
+        : `<li>${box}${body}</li>\n`;
+    },
+  },
   extensions: [
     {
       name: "footnoteDef",
@@ -141,7 +155,11 @@ const parser = new Marked({
   ],
 });
 
-export const markdownHtml = (tokens: Token[]): string => parser.parser(tokens);
+/** Each task's checkbox has its place among `blockTasks` of all these in `data-task`. */
+export function markdownHtml(tokens: Token[]): string {
+  tasks = new Map(tokens.flatMap(blockTasks).map((item, index) => [item, index]));
+  return parser.parser(tokens);
+}
 
 /** Every token under these, in reading order, but for what a note's definition holds. */
 export function* everyToken(tokens: readonly Token[]): Generator<Token> {

@@ -66,6 +66,8 @@ interface IRowMenu {
 export default function FileBrowserPanel(props: {
   projectName: string;
   selected: ISelectedRow | null;
+  /** Told the path of a file picked by a click or Enter, which then takes the focus. */
+  onFocusFile: (path: string) => void;
 }) {
   const environment = useProvider(Environment);
   const scheme = useSelect(colorScheme, environment);
@@ -101,10 +103,10 @@ export default function FileBrowserPanel(props: {
   let touched = false;
   let onScreen: Set<string> | null = null;
 
+  const panelPath = (path: string) => (host ? joinHostPath(root, path) : projectPanelPath(path));
   const openFile = (path: string, keep = false) => {
     clicked = path;
-    const target = host ? joinHostPath(root, path) : projectPanelPath(path);
-    void dispatch(openTreeFile, session, target, keep);
+    void dispatch(openTreeFile, session, panelPath(path), keep);
   };
   /** Pierre asks for a row's decoration as it draws it, the only sign of which rows are on screen. */
   const drawn = (folder: string) => {
@@ -359,6 +361,16 @@ export default function FileBrowserPanel(props: {
     if (kinds.get(path) === "file") openFile(path, event.detail >= 2);
   };
 
+  const focusFile = (event: MouseEvent | KeyboardEvent) => {
+    // A caret would bring up the on-screen keyboard.
+    if (coarse || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const path = rowOf(event)?.getAttribute("data-item-path");
+    if (path != null && kinds.get(path) === "file") props.onFocusFile(panelPath(path));
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Enter") focusFile(event);
+  };
+
   const mount = cleanupRef((wrapper: HTMLDivElement) => {
     model.render({ containerWrapper: wrapper });
     const element = model.getFileTreeContainer();
@@ -379,6 +391,8 @@ export default function FileBrowserPanel(props: {
     const onDragEnd = () => stopDrag?.();
     // Before Pierre's own handlers, which are on the rows.
     wrapper.addEventListener("click", onClick, true);
+    wrapper.addEventListener("click", focusFile);
+    wrapper.addEventListener("keydown", onKeyDown);
     wrapper.addEventListener("contextmenu", onContextMenu, true);
     wrapper.addEventListener("dragstart", startDrag, true);
     wrapper.addEventListener("dragend", onDragEnd);

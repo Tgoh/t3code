@@ -15,8 +15,10 @@ import {
   onSettled,
   Show,
   untrack,
+  useContext,
 } from "solid-js";
 
+import { OfferFocus } from "./fileFocus";
 import { createPositionMemory } from "./filePreview";
 import { Markdown, useFileLinkHost } from "./Markdown";
 import { anchorIds, findAnchor, fragmentOf } from "./markdownAnchors";
@@ -135,6 +137,11 @@ export default function ChunkedMarkdown(props: {
     if (place !== undefined) showPlace(place.Piece, place.Id);
   };
   let scroller!: HTMLDivElement;
+  const offerFocus = useContext(OfferFocus);
+  const attachScroller = cleanupRef((element: HTMLDivElement) => {
+    scroller = element;
+    return offerFocus?.(() => element.focus({ preventScroll: true }));
+  });
   let moved = false;
   const heights = new Map<number, number>();
   const watched = new Map<Element, (near: boolean) => void>();
@@ -255,7 +262,7 @@ export default function ChunkedMarkdown(props: {
       loading={props.loading}
     >
       <div
-        ref={(node) => (scroller = node)}
+        ref={attachScroller}
         class="relative min-h-0 flex-1 overflow-auto overscroll-contain py-5"
         onWheel={() => (moved = true)}
         onPointerDown={() => (moved = true)}

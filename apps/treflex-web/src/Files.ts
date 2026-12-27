@@ -1,4 +1,6 @@
 import {
+  agentDelegateWorktrees,
+  agentWorkingDirectories,
   needsWorkspaceBasenameLookup,
   pickCaseInsensitiveLinkMatch,
   pickProjectLinkMatch,
@@ -8,6 +10,7 @@ import {
   workspaceLinkLookupQuery,
 } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { resolveWorkspaceFilePath } from "@t3tools/shared/path";
+import * as DateTime from "effect/DateTime";
 import {
   action,
   type ActionGenerator,
@@ -20,18 +23,22 @@ import {
   select,
 } from "treflex";
 
+import { exactLinkPath } from "./fileLinks";
 import { isFolder, loadFile } from "./FilePanel";
 import { previewsFromUrl } from "./filePreview";
 import { refreshTree } from "./FileTree";
 import type { IEnvironment } from "./Environment";
 import {
+  agentFileEffect,
   assetUrlEffect,
   fileKindsEffect,
   openInEditorEffect,
   searchEntriesEffect,
+  threadFamilyEffect,
 } from "./Infrastructure/commandEffects";
 import { ServerError } from "./Infrastructure/serverError";
 import { toastFailure } from "./Infrastructure/toasts";
+import { timelineEntries } from "./OpenThread";
 import {
   bringForward,
   FILES_SURFACE,
@@ -199,18 +206,78 @@ function* kindAt(
   return failure ? undefined : (kinds[0] ?? null);
 }
 
-// Follows findWorkspaceFileMatch in apps/web/src/components/ChatMarkdown.tsx, without its last
-// fallback, the folders the agent worked in.
+/** A link's own message, by its row in a thread's timeline. */
+export interface IAgentReply {
+  ThreadId: string;
+  RowId: string;
+}
+
+// Follows agentDirectories in apps/web/src/components/chat/TimelineAssistantRows.tsx.
+/** The file a reply names from a folder its agent had worked in, or from a subagent's worktree. */
+function* findWhereAgentWorked(
+  draft: IThreadSession,
+  cwd: string,
+  path: string,
+  reply: IAgentReply,
+): OpenGenerator<string | null> {
+  const environmentId = draft.EnvironmentId;
+  const thread = (yield* getData(draft, "Replica"))?.OpenThreads[reply.ThreadId];
+  if (thread === undefined) return null;
+  const rows = timelineEntries(thread);
+  const row = rows.find((held) => held.sourceItemId === reply.RowId);
+  if (row === undefined) return null;
+  const { sourceThreadId, sourceItemId } = row;
+  const at = row.item.completedAt;
+  const completedAt = at === null ? null : DateTime.makeUnsafe(at);
+  const visited = agentWorkingDirectories(rows, row, cwd);
+  function* findIn(folders: readonly string[]): OpenGenerator<string | null> {
+    const Folders = folders.filter((folder) => folder !== cwd);
+    if (Folders.length === 0) return null;
+    const [failure, found] = yield* attempt(
+      open(agentFileEffect({ EnvironmentId: environmentId, Path: path, Folders })),
+      ServerError,
+    );
+    return failure ? null : found;
+  }
+  const found = yield* findIn(visited);
+  if (found !== null) return found;
+  // The shell leaves out older settled threads and idle subagents.
+  const [failure, family] = yield* attempt(
+    open(threadFamilyEffect({ EnvironmentId: environmentId, ThreadId: sourceThreadId })),
+    ServerError,
+  );
+  const listed = (yield* getData(draft, "Replica"))?.Shell.Threads ?? {};
+  const threads = { ...listed };
+  for (const held of failure ? [] : family.Threads) threads[held.id] ??= held;
+  const source = { sourceThreadId, sourceItemId };
+  return yield* findIn(
+    agentDelegateWorktrees(
+      [{ ...source, item: { type: "assistant_message", completedAt } }],
+      source,
+      [cwd, ...visited],
+      Object.values(threads).map((held) => ({
+        lineage: held.lineage,
+        worktreePath: held.worktreePath,
+        createdAt: DateTime.makeUnsafe(held.createdAt),
+      })) as Parameters<typeof agentDelegateWorktrees>[3],
+    ),
+  );
+}
+
+// Follows findWorkspaceFileMatch in apps/web/src/components/ChatMarkdown.tsx.
 /** The file a link names loosely, or null to open the path as written. */
 function* findLinkedFile(
   draft: IThreadSession,
   cwd: string,
   path: string,
+  reply: IAgentReply | null,
 ): OpenGenerator<string | null> {
   const environmentId = draft.EnvironmentId;
-  if (workspaceLinkLookupQuery(path, cwd) === null) return null;
+  // A `./` path is never searched for, but a folder the agent worked in can have it.
+  const exactPath = exactLinkPath(path);
+  if (workspaceLinkLookupQuery(exactPath, cwd) === null) return null;
   const bare = needsWorkspaceBasenameLookup(path);
-  const kind = yield* kindAt(environmentId, resolveWorkspaceFilePath(path, cwd));
+  const kind = yield* kindAt(environmentId, resolveWorkspaceFilePath(exactPath, cwd));
   if (kind === "directory" || (!bare && kind !== null)) return null;
   const own = yield* open(searchForLink(environmentId, cwd, path));
   const match = pickWorkspaceLinkMatch(path, cwd, own.entries);
@@ -219,9 +286,7 @@ function* findLinkedFile(
   const replica = yield* getData(draft, "Replica");
   const ownProject = yield* select(projectId, draft);
   const roots = Object.values(replica?.Shell.Projects ?? {}).flatMap((project) =>
-    project.id !== ownProject && project.archivedAt == null && project.workspaceRoot !== cwd
-      ? [project.workspaceRoot]
-      : [],
+    project.id !== ownProject && project.workspaceRoot !== cwd ? [project.workspaceRoot] : [],
   );
   const outcomes = yield* open(
     parallelSettled(...roots.map((root) => searchForLink(environmentId, root, path))),
@@ -231,13 +296,16 @@ function* findLinkedFile(
     return outcome.value;
   });
   return (
-    pickProjectLinkMatch(path, [own, ...others]) ?? pickCaseInsensitiveLinkMatch(path, own, others)
+    pickProjectLinkMatch(path, [own, ...others]) ??
+    (reply === null ? null : yield* findWhereAgentWorked(draft, cwd, path, reply)) ??
+    pickCaseInsensitiveLinkMatch(path, own, others)
   );
 }
 
 /**
- * Opens a link from a reply, which may name a file by its bare name or a path from some folder
- * below the root. Whatever the person opens in the panel meanwhile wins.
+ * Opens a link, which may name a file by its bare name, a path from some folder below the root, or
+ * one from where the agent that wrote `reply` worked. Whatever the person opens in the panel
+ * meanwhile wins.
  */
 export const openLinkedFile = action(
   function* openLinkedFile(
@@ -245,11 +313,12 @@ export const openLinkedFile = action(
     path: string,
     lookupPath: string,
     line: number | null,
+    reply: IAgentReply | null = null,
   ): OpenGenerator {
     const cwd = yield* select(searchRoot, draft);
     if (cwd === null) return;
     const before = panelMark(draft.Panels.Right);
-    const match = yield* findLinkedFile(draft, cwd, lookupPath);
+    const match = yield* findLinkedFile(draft, cwd, lookupPath, reply);
     const selection = yield* getData(draft, "Selection");
     if (selection?.SelectedThreadId !== draft.ThreadId || panelMark(draft.Panels.Right) !== before)
       return;
