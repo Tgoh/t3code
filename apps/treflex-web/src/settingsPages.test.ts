@@ -33,13 +33,21 @@ import {
 } from "./providerSettings";
 import {
   builtSettingsPage,
+  descriptionParts,
+  type IServerCapabilities,
   type ISettingRow,
   type ISettingsHeld,
+  type ISettingsSection,
+  RETENTION_OFF,
+  rowDescription,
+  rowReset,
   searchSettings,
   SETTINGS_SECTIONS,
   settingRows,
   settingsPageOf,
   settingsSearchItems,
+  shownRows,
+  unsupportedNote,
 } from "./settingsPages";
 import { niceScale, smoothPath } from "./usageChart";
 
@@ -55,15 +63,22 @@ const serverSettings = (patch: Record<string, unknown> = {}): IWireServerSetting
   }) as IWireServerSettings;
 const clientSettings = (patch: Record<string, unknown> = {}): IWireClientSettings =>
   encodeClientSettings(decodeClientDefaults(patch)) as IWireClientSettings;
-const held = (server = serverSettings(), client = clientSettings()): ISettingsHeld => ({
+const held = (
+  server = serverSettings(),
+  client = clientSettings(),
+  capabilities: Record<string, boolean> = {},
+): ISettingsHeld => ({
   Server: server,
   Client: client,
+  Capabilities: capabilities as unknown as IServerCapabilities,
 });
 
 const decodePatch = Schema.decodeUnknownSync(Schema.toCodecJson(ClientServerSettingsPatch));
 const decodeClient = Schema.decodeUnknownSync(Schema.toCodecJson(ClientSettingsSchema));
 
 const row = (id: string): ISettingRow => settingRows().find((entry) => entry.Id === id)!;
+const cleanup = (): ISettingsSection =>
+  SETTINGS_SECTIONS.worktrees.find((section) => section.Title === "Cleanup")!;
 
 describe("settings rows", () => {
   it("read stock's defaults and write a patch its schema accepts, to the store stock writes", () => {
@@ -195,7 +210,69 @@ describe("settings rows", () => {
   });
 
   it("show the server rows as unavailable before the config arrives", () => {
-    expect(row("ghqCloneLayout").Read({ Server: null, Client: clientSettings() })).toBeNull();
+    const waiting = { Server: null, Client: clientSettings(), Capabilities: null };
+    expect(row("ghqCloneLayout").Read(waiting)).toBeNull();
+    expect(row("worktreeAfterDays").Read(waiting)).toBeNull();
+    expect(unsupportedNote(cleanup(), waiting)).toBeNull();
+  });
+
+  it("read a cleanup rule's age or off, and patch only that rule", () => {
+    const inactive = row("worktreeAfterDays");
+    expect(inactive.Read(held())).toBe(RETENTION_OFF);
+    const aged = held(
+      serverSettings({
+        storageCleanup: {
+          ...(serverSettings().storageCleanup as object),
+          worktreeAfterDays: 14,
+        },
+      }),
+    );
+    expect(inactive.Read(aged)).toBe(14);
+    expect(inactive.Write(3, aged).Patch).toEqual({ storageCleanup: { worktreeAfterDays: 3 } });
+    expect(inactive.Write(RETENTION_OFF, aged).Patch).toEqual({
+      storageCleanup: { worktreeAfterDays: null },
+    });
+  });
+
+  it("show an unset submodules choice as Recursive, and reset only a stored one", () => {
+    const submodules = row("worktreeSubmodules");
+    const unset = held(serverSettings({ worktreeSubmodules: null }));
+    const stored = held(serverSettings({ worktreeSubmodules: "recursive" }));
+    expect([submodules.Read(unset), submodules.Read(stored)]).toEqual(["recursive", "recursive"]);
+    expect(rowReset(submodules, unset)).toBeNull();
+    expect(rowReset(submodules, stored)).toEqual({
+      Store: "server",
+      Patch: { worktreeSubmodules: null },
+    });
+  });
+
+  it("hide rows the server has no support for, and say so for a whole section", () => {
+    const ids = (capabilities: Record<string, boolean>) =>
+      shownRows(cleanup().Advanced, held(undefined, undefined, capabilities)).map(
+        (entry) => entry.Id,
+      );
+    expect(ids({ storageCleanup: true })).toEqual(["worktreeUnchanged"]);
+    expect(
+      ids({ storageCleanup: true, settledWorktreeCleanup: true, storageCleanupRun: true }),
+    ).toEqual(["worktreeSettledAfterDays", "worktreeUnchanged", "worktreeKeepWhen"]);
+    expect(unsupportedNote(cleanup(), held())).toMatch(/^Update the selected environments/);
+    expect(
+      unsupportedNote(cleanup(), held(undefined, undefined, { storageCleanup: true })),
+    ).toBeNull();
+  });
+
+  it("link only to web addresses and pages that exist", () => {
+    expect(descriptionParts("Sign in under [Sharing & access](access). Done.")).toEqual([
+      { Text: "Sign in under ", Link: null },
+      { Text: "Sharing & access", Link: "access" },
+      { Text: ". Done.", Link: null },
+    ]);
+    for (const entry of settingRows()) {
+      for (const { Link } of descriptionParts(rowDescription(entry, held()))) {
+        if (Link === null || Link.startsWith("https://")) continue;
+        expect(settingsPageOf(Link), `${entry.Id}: ${Link}`).not.toBeNull();
+      }
+    }
   });
 
   it("search finds rows on every built page, title matches first", () => {

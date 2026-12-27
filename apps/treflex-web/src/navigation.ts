@@ -42,7 +42,7 @@ export interface IComposerCommands {
     turnRunning: boolean;
   };
   /** Runs a command, and says whether it was one it could run. */
-  run: (command: KeybindingCommand) => boolean;
+  run: (command: KeybindingCommand, event: KeyboardEvent) => boolean;
 }
 
 export const NavigationContext = createContext<INavigation>({
@@ -61,9 +61,17 @@ export const NavigationContext = createContext<INavigation>({
 
 export const useNavigation = () => useContext(NavigationContext);
 
-/** Brings a row of the open settings page into view. */
-export const scrollToSetting = (id: string) =>
-  document.querySelector(`[data-setting-id="${id}"]`)?.scrollIntoView({ block: "center" });
+/** Brings a row of the open settings page into view, opening the fold it's in. */
+export function scrollToSetting(id: string): void {
+  const row = document.querySelector(`[data-setting-id="${id}"]`);
+  if (row !== null) {
+    row.scrollIntoView({ block: "center" });
+    return;
+  }
+  const fold = document.querySelector<HTMLElement>(`[data-setting-fold~="${id}"]`);
+  fold?.click();
+  fold?.scrollIntoView({ block: "center" });
+}
 
 export const COMPOSER_SELECTOR = "main .composer-lane [data-composer-editor]";
 export const SEARCH_SELECTOR = "[data-sidebar] input[type=search]";

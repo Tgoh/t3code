@@ -297,15 +297,12 @@ export const updateServerSettings = action(function* updateServerSettings(
   );
 });
 
-/** Saves the snooze menus' options, and says whether the server took them. */
-export const saveSnoozePresets = action(function* saveSnoozePresets(
+/** Saves server settings, and says whether the server took them. */
+export const saveServerSettings = action(function* saveServerSettings(
   draft: IEnvironment,
-  presets: SnoozePresetSetting[],
+  patch: IWireSettingsPatch,
 ): OpenGenerator<boolean> {
-  const [failure] = yield* attempt(
-    updateServerSettings(draft, { snoozePresets: presets }),
-    ServerError,
-  );
+  const [failure] = yield* attempt(updateServerSettings(draft, patch), ServerError);
   if (failure) yield* toastFailure("Setting not saved", failure);
   return !failure;
 });

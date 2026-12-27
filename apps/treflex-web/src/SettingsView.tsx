@@ -4,6 +4,7 @@ import {
   providerInstanceInitials,
 } from "@t3tools/client-runtime/state/provider-instance-display";
 import { ProviderInstanceId, type ResolvedKeybindingsConfig } from "@t3tools/contracts";
+import { resolvePastedPath } from "@t3tools/shared/path";
 import {
   children as resolveChildren,
   createMemo,
@@ -17,6 +18,7 @@ import {
 import { Dynamic, type JSX } from "@solidjs/web";
 import { useInFlight, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
+import { AdvancedSettings } from "./AdvancedSettings";
 import ArchivePage, { loadArchived, type IArchivePage } from "./ArchivePage";
 import { ProjectBadge, ProviderIcon } from "./brand";
 import type { IAppearanceMode } from "./colorScheme";
@@ -33,6 +35,7 @@ import type { IWireArchivedShell } from "./Infrastructure/settings";
 import type { IWireProject } from "./Infrastructure/wire";
 import { keybindingGroups } from "./keybindingRows";
 import { formatShortcutKeyParts } from "./keybindings";
+import { LabsNotice } from "./LabsNotice";
 import { arrowStep, stepHighlight } from "./listNavigation";
 import type { IInstanceBadge } from "./modelOptions";
 import { RemoveProjectDialog } from "./ProjectFolder";
@@ -61,19 +64,25 @@ import {
   usageAccessDescription,
   usageAccessWrite,
 } from "./providerSettings";
+import { RetentionControl } from "./RetentionControl";
 import {
   builtSettingsPage,
+  descriptionParts,
   type ISettingRow,
   type ISettingsHeld,
   type ISettingsSection,
   type ISettingValue,
   SETTINGS_NAV,
   type ISettingsSearchItem,
+  RETENTION_OFF,
   rowDescription,
+  rowReset,
   searchSettings,
   SETTINGS_SECTIONS,
   settingsPageOf,
   settingsSearchItems,
+  shownRows,
+  unsupportedNote,
 } from "./settingsPages";
 import Shell from "./Shell";
 import { SidebarToggle } from "./Sidebar";
@@ -120,6 +129,7 @@ import {
   chooseNotificationMode as chooseNotificationModeAction,
   confirmThreadDelete,
   openView,
+  saveServerSettings,
   updateServerSettings,
   writeSetting,
 } from "./Settings";
@@ -136,6 +146,7 @@ const titleIcon = "inline-flex items-center gap-2 [&>svg]:size-4";
 const mutedValue = "text-[13px] text-muted-foreground";
 const toolbar = "flex items-center gap-2 px-4 text-[14px]";
 const rowSelect = "w-full md:w-auto md:min-w-44";
+const descriptionLink = "cursor-pointer text-inherit underline underline-offset-2";
 const monoNote = "font-mono text-[11px] font-normal text-muted-foreground";
 const headline =
   "inline-flex items-center gap-1.5 text-[12px] leading-[1.35] text-muted-foreground";
@@ -191,6 +202,13 @@ export function SettingsView(props: { page: string }) {
                 </SettingsSection>
                 <Sections sections={SETTINGS_SECTIONS.threads.slice(SNOOZE_SECTION_INDEX)} />
               </Match>
+              <Match when={page() === "worktrees"}>
+                <Sections sections={SETTINGS_SECTIONS.worktrees} />
+              </Match>
+              <Match when={page() === "labs"}>
+                <LabsNotice />
+                <Sections sections={SETTINGS_SECTIONS.labs} />
+              </Match>
               <Match when={page() === "voice"}>
                 <VoiceSetup />
                 <Sections sections={SETTINGS_SECTIONS.voice} />
@@ -229,7 +247,14 @@ function SettingsNav(props: { page: string }) {
   const dispatch = useDispatch();
   const [query, setQuery] = createSignal("");
   const [active, setActive] = createSignal(0);
-  const results = createMemo(() => searchSettings(SEARCH_ITEMS, query()));
+  const held = useHeld();
+  const items = createMemo(() => {
+    const capabilities = held()?.Capabilities;
+    return SEARCH_ITEMS.filter(
+      (item) => item.Capability === undefined || capabilities?.[item.Capability] === true,
+    );
+  });
+  const results = createMemo(() => searchSettings(items(), query()));
   const searching = () => query().trim() !== "";
   const [searchBox, setSearchBox] = createSignal<HTMLInputElement>();
   const open = (item: ISettingsSearchItem) => {
@@ -440,7 +465,12 @@ function useHeld(): () => ISettingsHeld | null {
   return () => {
     const client = environmentState().Local.ClientSettings;
     if (client === null) return null;
-    return { Server: environmentState().Replica.Config?.settings ?? null, Client: client };
+    const config = environmentState().Replica.Config;
+    return {
+      Server: config?.settings ?? null,
+      Client: client,
+      Capabilities: config?.environment?.capabilities ?? null,
+    };
   };
 }
 
@@ -450,21 +480,96 @@ function Sections(props: { sections: ISettingsSection[]; lastRow?: JSX.Element }
     <Show when={held()} fallback={<p class={loading}>Loading settings…</p>}>
       {(current) => (
         <For each={props.sections}>
-          {(section) => (
-            <SettingsSection title={section.Title}>
-              <For each={section.Rows.filter((row) => row.Visible?.(current()) ?? true)}>
-                {(row) => <SettingRowView row={row} held={current()} />}
-              </For>
-              <Show when={section === props.sections.at(-1)}>{props.lastRow}</Show>
-            </SettingsSection>
-          )}
+          {(section) => {
+            const rows = () => shownRows(section.Rows, current());
+            const advanced = () => shownRows(section.Advanced, current());
+            const unsupported = () => unsupportedNote(section, current());
+            return (
+              <Show when={rows().length > 0 || advanced().length > 0 || unsupported() !== null}>
+                <SettingsSection title={section.Title}>
+                  <Show
+                    when={unsupported()}
+                    fallback={
+                      <>
+                        <For each={rows()}>
+                          {(row) => <SettingRowView row={row} held={current()} />}
+                        </For>
+                        <Show when={section === props.sections.at(-1)}>{props.lastRow}</Show>
+                        <Show when={advanced().length > 0}>
+                          <AdvancedSettings settingIds={advanced().map((row) => row.Id)}>
+                            <For each={advanced()}>
+                              {(row) => <SettingRowView row={row} held={current()} />}
+                            </For>
+                          </AdvancedSettings>
+                        </Show>
+                      </>
+                    }
+                  >
+                    {(text) => <p class={`${note} py-3.5`}>{text()}</p>}
+                  </Show>
+                </SettingsSection>
+              </Show>
+            );
+          }}
         </For>
       )}
     </Show>
   );
 }
 
+function DescriptionText(props: { text: string }) {
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  return (
+    <For each={descriptionParts(props.text)} keyed={false}>
+      {(part) => {
+        const page = () => settingsPageOf(part().Link ?? "");
+        return (
+          <SolidSwitch fallback={part().Text}>
+            <Match when={/^https?:/.test(part().Link ?? "")}>
+              <a
+                class={descriptionLink}
+                href={part().Link ?? undefined}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {part().Text}
+              </a>
+            </Match>
+            <Match when={page()?.Built === true}>
+              <button
+                type="button"
+                class={descriptionLink}
+                onClick={() =>
+                  void dispatch(openView, environment, {
+                    Kind: "settings",
+                    Page: part().Link ?? "",
+                  })
+                }
+              >
+                {part().Text}
+              </button>
+            </Match>
+          </SolidSwitch>
+        );
+      }}
+    </For>
+  );
+}
+
 function SettingRowView(props: { row: ISettingRow; held: ISettingsHeld }) {
+  return (
+    <Show when={props.row.Nested} fallback={<SettingRow row={props.row} held={props.held} />}>
+      <div class="pb-2 pl-4">
+        <div class="border-l-2 border-border/60">
+          <SettingRow row={props.row} held={props.held} />
+        </div>
+      </div>
+    </Show>
+  );
+}
+
+function SettingRow(props: { row: ISettingRow; held: ISettingsHeld }) {
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
   const value = () => props.row.Read(props.held);
@@ -483,6 +588,8 @@ function SettingRowView(props: { row: ISettingRow; held: ISettingsHeld }) {
     if (props.row.Id === "notificationMode") void chooseNotificationMode(next);
     else void dispatch(writeSetting, environment, props.row.Write(next, props.held));
   };
+  const resetWrite = () => rowReset(props.row, props.held);
+  const serverStored = () => props.row.Write(value() ?? "", props.held).Store === "server";
   // Only availability rebuilds the control, so a change of value keeps its focus.
   const available = createMemo(() => value() !== null);
   const current = () => String(value());
@@ -531,7 +638,12 @@ function SettingRowView(props: { row: ISettingRow; held: ISettingsHeld }) {
             max={control.Max}
             aria-label={props.row.Title}
             value={current()}
-            onChange={(event) => write(Number(event.currentTarget.value))}
+            onChange={(event) => {
+              const input = event.currentTarget;
+              const next = input.valueAsNumber;
+              if (Number.isInteger(next) && next >= control.Min && next <= control.Max) write(next);
+              else input.value = current();
+            }}
           />
         );
       case "text":
@@ -543,7 +655,23 @@ function SettingRowView(props: { row: ISettingRow; held: ISettingsHeld }) {
             placeholder={control.Placeholder}
             spellcheck="false"
             value={current()}
+            resolveEdit={control.Folder === true ? resolvePastedPath : undefined}
             onCommit={write}
+          />
+        );
+      case "days":
+        return (
+          <RetentionControl
+            label={props.row.Title}
+            min={control.Min}
+            value={typeof value() === "number" ? Number(value()) : null}
+            onSave={async (days) => {
+              const next = props.row.Write(days ?? RETENTION_OFF, props.held);
+              return (
+                next.Store === "server" &&
+                (await dispatch(saveServerSettings, environment, next.Patch)) === true
+              );
+            }}
           />
         );
       case "textarea":
@@ -577,24 +705,26 @@ function SettingRowView(props: { row: ISettingRow; held: ISettingsHeld }) {
             <Badge
               variant="outline"
               size="sm"
-              data-tip="Saved in this browser as stock saves it, but this client doesn't use it yet."
+              data-tip={
+                serverStored()
+                  ? "Saved on the server, but this client has no screen that uses it yet."
+                  : "Saved in this browser as stock saves it, but this client doesn't use it yet."
+              }
             >
               Not used here yet
             </Badge>
           </Show>
-          <Show
-            when={
-              props.row.Default !== undefined && value() !== null && value() !== props.row.Default
-            }
-          >
-            <ResetButton
-              label={props.row.Title.toLowerCase()}
-              onClick={() => write(props.row.Default!)}
-            />
+          <Show when={resetWrite()}>
+            {(reset) => (
+              <ResetButton
+                label={props.row.Title.toLowerCase()}
+                onClick={() => void dispatch(writeSetting, environment, reset())}
+              />
+            )}
           </Show>
         </>
       }
-      description={notice() ?? rowDescription(props.row, props.held)}
+      description={<DescriptionText text={notice() ?? rowDescription(props.row, props.held)} />}
       settingId={props.row.Id}
       control={control()}
     >
