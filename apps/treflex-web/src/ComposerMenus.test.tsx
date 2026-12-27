@@ -1,3 +1,4 @@
+import type { ProviderRuntimeModeLimit } from "@t3tools/contracts";
 import { render } from "@solidjs/web";
 import { createSignal, flush } from "solid-js";
 import { settled } from "treflex";
@@ -6,6 +7,7 @@ import { expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { type IPickerTarget, ModelPicker, PermissionsChip } from "./ComposerMenus";
 import Environment from "./Environment";
+import { FolderCatalog } from "./FolderCatalog";
 import { configSnapshot, connect, replayProvider, wireProvider } from "./testing/server";
 import { emptyProjection, snapshotOf } from "./testing/threadFixture";
 import ThreadSession from "./ThreadSession";
@@ -27,10 +29,27 @@ window.matchMedia ??= ((query: string) => ({
   removeEventListener() {},
 })) as never;
 
-async function menus(config: ReturnType<typeof configSnapshot>) {
-  const server = await connect({ address: "thread-1" });
+async function menus(
+  config: ReturnType<typeof configSnapshot>,
+  limitsIn?: (cwd: string) => ProviderRuntimeModeLimit[],
+) {
+  const server = await connect({
+    address: "thread-1",
+    commands: {
+      scanFolder: () => null,
+      modeLimits: ({ Cwd }) => limitsIn!(Cwd),
+    },
+  });
   await server.sendConfig(config);
-  await server.sendThread(snapshotOf(emptyProjection(), 1));
+  const projection = emptyProjection();
+  await server.sendThread(
+    snapshotOf(
+      limitsIn === undefined
+        ? projection
+        : { ...projection, thread: { ...projection.thread, worktreePath: "/repo" } },
+      1,
+    ),
+  );
   const [target, setTarget] = createSignal<IPickerTarget | null>(null);
   const [open, setOpen] = createSignal(false);
   const host = document.body.appendChild(document.createElement("div"));
@@ -39,8 +58,10 @@ async function menus(config: ReturnType<typeof configSnapshot>) {
       <TreflexProvider value={server.runtime}>
         <Environment value={server.environment()}>
           <ThreadSession value={server.session()}>
-            <ModelPicker target={target()} onTarget={setTarget} />
-            <PermissionsChip open={open()} onOpenChange={setOpen} />
+            <FolderCatalog>
+              <ModelPicker target={target()} onTarget={setTarget} />
+              <PermissionsChip open={open()} onOpenChange={setOpen} />
+            </FolderCatalog>
           </ThreadSession>
         </Environment>
       </TreflexProvider>
@@ -106,6 +127,23 @@ it("offers setup in place of the model when no provider can be used", async () =
   await menus(configSnapshot([replayProvider({ enabled: false })]));
   expect(button(/^No provider available$/)!.disabled).toBe(true);
   expect(button(/^Model:/)).toBeUndefined();
+});
+
+it("greys out a mode the provider can't run in this folder, with the reason", async () => {
+  const asked: string[] = [];
+  const codex = wireProvider("codex", [{ slug: "gpt", name: "GPT" }]);
+  const at = await menus(configSnapshot([codex]), (cwd) => {
+    asked.push(cwd);
+    return [{ mode: "auto", reason: "project-settings" }];
+  });
+  await at.openPermissions();
+  expect(new Set(asked)).toEqual(new Set(["/repo"]));
+  const items = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+  const auto = items.find((item) => item.getAttribute("aria-label") === "Auto")!;
+  expect(items.filter((item) => item.getAttribute("aria-disabled") === "true")).toEqual([auto]);
+  expect(document.getElementById(auto.getAttribute("aria-describedby")!)!.textContent).toBe(
+    "This project's Claude settings turn auto mode off.",
+  );
 });
 
 it("keeps a mode the policy forbids listed but not pickable, with the reason", async () => {

@@ -1,6 +1,13 @@
-import type { ProviderDriverKind, ServerProvider, ServerProviderState } from "@t3tools/contracts";
+import {
+  ANTIGRAVITY_DEFAULT_MODEL,
+  type ProviderDriverKind,
+  type ServerProvider,
+  type ServerProviderState,
+} from "@t3tools/contracts";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
+
+import { isProviderCheckPending } from "./state/providerInstanceDisplay.ts";
 
 export function formatProviderDriverKindLabel(provider: ProviderDriverKind): string {
   return provider
@@ -32,6 +39,41 @@ export function offersProviderSetup(
       status.auth.status === "unauthenticated" ||
       !picker.hasModels)
   );
+}
+
+/** Why Antigravity can't take a message for `model`, or null when it can or it isn't Antigravity. */
+export function getAntigravitySendBlockReason(
+  provider:
+    | Pick<ServerProvider, "driver" | "installed" | "auth" | "models" | "status">
+    | null
+    | undefined,
+  model: string,
+  resolve: M = mSource,
+): string | null {
+  if (provider?.driver !== "antigravity") return null;
+  if (isProviderCheckPending(provider)) {
+    return resolve(msg`Checking ${{ name: "Antigravity" }}.`);
+  }
+  if (!provider.installed) {
+    return resolve(msg("Install Antigravity in provider settings before sending."));
+  }
+  if (provider.auth.status === "unauthenticated") {
+    return resolve(msg("Sign in to Antigravity in provider settings before sending."));
+  }
+  const slug = model.trim();
+  if (slug.length === 0) return resolve(msg("Choose an Antigravity model before sending."));
+  if (provider.auth.status === "unknown") return null;
+  if (provider.models.length === 0) {
+    return resolve(msg("Refresh Antigravity models in provider settings before sending."));
+  }
+  if (
+    provider.status === "ready" &&
+    slug !== ANTIGRAVITY_DEFAULT_MODEL &&
+    !provider.models.some((entry) => entry.slug === slug || entry.aliases?.includes(slug))
+  ) {
+    return resolve(msg("That Antigravity model is no longer available. Choose another model."));
+  }
+  return null;
 }
 
 /** Components pass `useMessages()` so the message follows a language switch. */
