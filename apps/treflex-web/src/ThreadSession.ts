@@ -24,15 +24,21 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type ProjectScript,
 } from "@t3tools/contracts";
-import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
+import {
+  isClearComposerCommand,
+  isForkComposerCommand,
+  parseSideChatCommand,
+} from "@t3tools/shared/composerTrigger";
 import { trimMessageText } from "@t3tools/shared/model";
 import {
   answer,
   askKind,
   type AskOf,
   attempt,
+  CallCancelled,
   closeResource,
   entity,
+  EntityRemoved,
   generateGuid,
   getData,
   type ActionGenerator,
@@ -98,7 +104,7 @@ import { isWorkspaceMediaPath, panelFilePath, previewPath } from "./filePreview"
 import { keepTreePlace, retryFailedFolders, settleTree } from "./FileTree";
 import { type IToolDetail, loadToolDetail } from "./ToolDetail";
 import type { IGitWork } from "./GitWork";
-import type { IHistoryWindow } from "./HistoryWindow";
+import { type IHistoryWindow, loadEarlier } from "./HistoryWindow";
 import type { IAddressView } from "./Infrastructure/address";
 import type { IClosedTab } from "./Infrastructure/closedTabsMemory";
 import type { IPickedFile } from "./Infrastructure/composerFiles";
@@ -199,7 +205,7 @@ import {
   seededDrafts,
 } from "./questions";
 import { type IResumePlan, resumePlan } from "./resumeThread";
-import { canClear, sideChatOffer } from "./slashCommands";
+import { canClear, type ILatestFork, latestFork, sideChatOffer } from "./slashCommands";
 import {
   answerRequest,
   canAnswer,
@@ -1519,7 +1525,7 @@ export const setFreshSession = action(function* setFreshSession(
 });
 
 /** Runs a message that is one of this client's commands, and answers whether it was one. */
-function* runSlashCommand(draft: IThreadSession, text: string): ActionGenerator<boolean> {
+function* runSlashCommand(draft: IThreadSession, text: string): OpenGenerator<boolean> {
   const side = parseSideChatCommand(text);
   if (side !== null) {
     const { Blocked } = yield* select(sideChatOffer, draft);
@@ -1532,8 +1538,13 @@ function* runSlashCommand(draft: IThreadSession, text: string): ActionGenerator<
     else yield* toast({ Kind: "warning", Title: "Side chat not started", Description: Blocked });
     return true;
   }
-  if (!isClearComposerCommand(text) || draft.Attachments.length > 0) return false;
-  if (!(yield* select(canClear, draft))) return false;
+  if (draft.Attachments.length > 0) return false;
+  if (isForkComposerCommand(text)) {
+    if ((yield* select(pendingApprovals, draft)).length > 0) return false;
+    yield* forkLastResponse(draft, draft.Draft, "");
+    return true;
+  }
+  if (!isClearComposerCommand(text) || !(yield* select(canClear, draft))) return false;
   draft.FreshSession = true;
   draft.Draft = "";
   delete draft.SendError;
@@ -2280,42 +2291,76 @@ function* threadTitle(draft: IThreadSession): SelectorGenerator<string | null> {
 
 // Follows onForkFromRun in apps/web/src/components/chat/useTimelineRewind.ts. Selecting a thread
 // opens its stream without its shell row, so this doesn't wait for the row as stock does.
-export const forkFromRun = action(
-  function* forkFromRun(
-    draft: IThreadSession,
-    sourceThreadId: string,
-    runId: string,
-  ): OpenGenerator {
-    delete draft.ForkError;
-    const title = yield* select(threadTitle, draft);
-    if (title === null) return;
-    const shownBefore = yield* select(shownPlace, draft);
-    const targetThreadId = yield* generateGuid();
-    const environmentId = draft.EnvironmentId;
-    const [failure] = yield* attempt(
-      open(
-        withCommandId((commandId) =>
-          forkThreadEffect({
-            EnvironmentId: environmentId,
-            CommandId: commandId,
-            SourceThreadId: sourceThreadId,
-            TargetThreadId: targetThreadId,
-            RunId: runId,
-            Title: `${title} fork`,
-          }),
-        ),
+function* forkRun(draft: IThreadSession, sourceThreadId: string, runId: string): OpenGenerator {
+  delete draft.ForkError;
+  const title = yield* select(threadTitle, draft);
+  if (title === null) return;
+  const shownBefore = yield* select(shownPlace, draft);
+  const targetThreadId = yield* generateGuid();
+  const environmentId = draft.EnvironmentId;
+  const [failure] = yield* attempt(
+    open(
+      withCommandId((commandId) =>
+        forkThreadEffect({
+          EnvironmentId: environmentId,
+          CommandId: commandId,
+          SourceThreadId: sourceThreadId,
+          TargetThreadId: targetThreadId,
+          RunId: runId,
+          Title: `${title} fork`,
+        }),
       ),
-      ServerError,
+    ),
+    ServerError,
+  );
+  if (failure) {
+    draft.ForkError = failure.message;
+    return;
+  }
+  if ((yield* select(shownPlace, draft)) !== shownBefore) return;
+  yield* publishToNearest(draft, "Thread/Forked", { ThreadId: targetThreadId });
+}
+
+export const forkFromRun = action(forkRun, { whileRunning: "ignore" });
+
+/**
+ * Loads earlier pages until one shows the last response. Follows resolveLatestForkTarget in
+ * packages/client-runtime/src/state/threadDetail.ts.
+ */
+function* findLatestFork(draft: IThreadSession): OpenGenerator<ILatestFork | null> {
+  let found = yield* select(latestFork, draft);
+  while (found?.Kind === "earlier") {
+    const { Cursor: cursor } = found;
+    const history = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId]?.History;
+    if (history == null) return null;
+    const [failure] = yield* attempt(
+      open(loadEarlier(history)),
+      CallCancelled.about(loadEarlier, history),
+      EntityRemoved.about(loadEarlier, history),
     );
-    if (failure) {
-      draft.ForkError = failure.message;
-      return;
-    }
-    if ((yield* select(shownPlace, draft)) !== shownBefore) return;
-    yield* publishToNearest(draft, "Thread/Forked", { ThreadId: targetThreadId });
-  },
-  { whileRunning: "ignore" },
-);
+    if (failure) return null;
+    found = yield* select(latestFork, draft);
+    if (found?.Kind === "earlier" && found.Cursor === cursor) return null;
+  }
+  return found;
+}
+
+/** Forks from the last response, leaving `rest` of a draft that still reads `sent`. */
+function* forkLastResponse(draft: IThreadSession, sent: string, rest: string): OpenGenerator {
+  const shownBefore = yield* select(shownPlace, draft);
+  const found = yield* findLatestFork(draft);
+  if ((yield* select(shownPlace, draft)) !== shownBefore) return;
+  if (found?.Kind !== "run" || draft.Draft !== sent || draft.Attachments.length > 0) {
+    yield* toast({ Kind: "info", Title: "Cannot fork from the last response." });
+    return;
+  }
+  draft.Draft = rest;
+  delete draft.SendError;
+  yield* storeDraft(draft);
+  yield* forkRun(draft, found.SourceThreadId, found.RunId);
+}
+
+export const forkLatest = action(forkLastResponse, { whileRunning: "ignore" });
 
 export function* mergeBackRunId(draft: IThreadSession): SelectorGenerator<string | null> {
   const replica = yield* getData(draft, "Replica");

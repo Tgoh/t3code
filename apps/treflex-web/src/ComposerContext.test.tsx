@@ -5,7 +5,7 @@ import { action, fireResource, settled } from "treflex";
 import { TreflexProvider } from "treflex-solid";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { ComposerContext } from "./ComposerContext";
+import { ComposerContext, pressStripControl } from "./ComposerContext";
 import Environment, { newThread } from "./Environment";
 import type { IWireShellItem } from "./Infrastructure/wire";
 import { connect } from "./testing/server";
@@ -178,6 +178,37 @@ it("locks the workspace, not the branch, while several models are chosen", async
     "Each model starts in its own worktree.",
   ]);
   expect((at.control("Branch") as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("the shortcuts open the strip's menus, and leave a locked one alone", async () => {
+  Element.prototype.checkVisibility = () => true;
+  const at = await strip();
+  const closePopups = vi.fn();
+  const press = (command: "composer.workspace" | "composer.branch") => {
+    pressStripControl(document.body, command, closePopups);
+    flush();
+  };
+  press("composer.workspace");
+  await vi.waitFor(() =>
+    expect(document.querySelectorAll("[role=menuitemradio]").length).toBeGreaterThan(0),
+  );
+  press("composer.branch");
+  await vi.waitFor(() => expect(document.querySelector("[role=listbox]")).not.toBeNull());
+  expect(closePopups).toHaveBeenCalledTimes(2);
+  at.prompt.focus();
+  flush();
+
+  await at.server.runtime.dispatch(setDraft, at.session(), "go");
+  const sending = at.server.runtime.dispatch(send, at.session());
+  await vi.waitFor(() => {
+    flush();
+    expect(at.control("Workspace")!.tagName).toBe("DIV");
+  });
+  press("composer.workspace");
+  press("composer.branch");
+  expect(closePopups).toHaveBeenCalledTimes(2);
+  at.answer();
+  await sending;
 });
 
 it("a pick puts the caret back in the prompt with a mouse", async () => {

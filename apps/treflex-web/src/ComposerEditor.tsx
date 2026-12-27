@@ -6,6 +6,7 @@ import {
   ComposerContextReferenceNode,
   ComposerMentionNode,
   ComposerModelNode,
+  ComposerSecretNode,
   composerSkillMeta,
   ComposerSkillNode,
   spacePastedChips,
@@ -604,6 +605,9 @@ function EditorSurface(
               Model: String(model),
               Source: String(source),
             })),
+        }),
+        ComposerSecretNode.extend({
+          addNodeView: () => chipView(({ name }) => ({ Kind: "secret", Name: String(name) })),
         }),
         ComposerContextReferenceNode.extend({
           addNodeView: () =>

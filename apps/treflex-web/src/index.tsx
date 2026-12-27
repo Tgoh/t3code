@@ -44,6 +44,7 @@ import {
   threadTitlesImpl,
   respondRequestImpl,
   answerSecretImpl,
+  storeSecretImpl,
   answerLinkImpl,
   answerFeedbackImpl,
   answerHandoffImpl,
@@ -161,6 +162,7 @@ runtime.registerImplementation(stopThreadImpl);
 runtime.registerImplementation(stopLocalServerImpl);
 runtime.registerImplementation(respondRequestImpl);
 runtime.registerImplementation(answerSecretImpl);
+runtime.registerImplementation(storeSecretImpl);
 runtime.registerImplementation(answerLinkImpl);
 runtime.registerImplementation(answerFeedbackImpl);
 runtime.registerImplementation(answerHandoffImpl);

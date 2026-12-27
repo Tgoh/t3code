@@ -19,6 +19,27 @@ const CONTROL = `${CONTROL_BASE} ${TOUCH_TARGET} relative cursor-pointer text-mu
 const INERT_CONTROL = `${CONTROL_BASE} cursor-default text-muted-foreground/70`;
 const LABEL = "min-w-0 max-w-60 truncate @max-lg:hidden";
 
+type IStripShortcut = "composer.workspace" | "composer.branch";
+const shortcut = (command: IStripShortcut) => ({ "data-composer-shortcut": command });
+
+/**
+ * Presses the strip's control for a shortcut, if it has one that can be pressed. Follows
+ * openControl in apps/web/src/components/chat/ChatComposer.tsx.
+ */
+export function pressStripControl(
+  lane: ParentNode | null,
+  command: IStripShortcut,
+  closePopups: () => void,
+): void {
+  const trigger = lane?.querySelector<HTMLButtonElement>(
+    `[data-composer-shortcut="${command}"] button:not(:disabled)`,
+  );
+  if (trigger == null || trigger.closest("[inert]") !== null || !trigger.checkVisibility()) return;
+  if (trigger.getAttribute("aria-expanded") !== "true") closePopups();
+  trigger.focus({ preventScroll: true });
+  trigger.click();
+}
+
 /**
  * The strip under the message box that says where the thread runs and on which branch. Follows
  * shouldShowComposerContextStrip in apps/web/src/components/BranchToolbar.logic.ts.
@@ -95,16 +116,18 @@ function Pickers(props: { running: boolean; onPick: () => void }) {
   return (
     <Show when={draft()?.OffersModes ?? branches.isRepo()}>
       <div class="flex min-w-0 flex-1 items-center gap-1 pointer-coarse:gap-4">
-        <WorkspaceControl
-          class={CONTROL}
-          inertClass={INERT_CONTROL}
-          labelClass={LABEL}
-          menuClass={(previous) => (previous ? "w-[min(21rem,calc(100vw-2rem))]" : "")}
-          side="top"
-          onPick={props.onPick}
-        />
+        <span class="contents" {...shortcut("composer.workspace")}>
+          <WorkspaceControl
+            class={CONTROL}
+            inertClass={INERT_CONTROL}
+            labelClass={LABEL}
+            menuClass={(previous) => (previous ? "w-[min(21rem,calc(100vw-2rem))]" : "")}
+            side="top"
+            onPick={props.onPick}
+          />
+        </span>
         <Show when={branches.isRepo()}>
-          <span class="flex min-w-0 @lg:ml-auto">
+          <span class="flex min-w-0 @lg:ml-auto" {...shortcut("composer.branch")}>
             <branches.Trigger class={CONTROL} labelClass={LABEL} />
           </span>
           <branches.Menus class="w-80" side="top" align="end" onPick={props.onPick} />

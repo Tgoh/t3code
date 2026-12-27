@@ -631,6 +631,18 @@ export const answerSecretEffect = defineEffect<ISecretAnswerEffect, string | nul
   redact: true,
 });
 
+interface IStoreSecretEffect extends Effect {
+  $Type: "storeSecret";
+  EnvironmentId: string;
+  ThreadId: string;
+  Value: string;
+}
+
+/** Keeps a key out of chat: answers with the file the server saved it in, or null if it couldn't. */
+export const storeSecretEffect = defineEffect<IStoreSecretEffect, string | null>("storeSecret", {
+  redact: true,
+});
+
 export interface ILinkAnswer {
   EnvironmentId: string;
   Input: PeerLinkRequestAnswerInput;

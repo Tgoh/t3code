@@ -64,6 +64,21 @@ const isPrompt = (item: IWireTurnItem) =>
   item.type === "user_message" &&
   (item.text.trim().toLowerCase() !== "/compact" || item.attachments.length > 0);
 
+/**
+ * Whether there is anything to compact. Follows hasCompactableConversation in
+ * apps/web/src/components/ChatView.logic.ts: the loaded page may hold no message of a long turn.
+ */
+export function hasCompactableConversation(
+  open: IOpenThread,
+  latestUserMessageAt: string | null,
+): boolean {
+  if (open.History?.HasMore === true && latestUserMessageAt !== null) return true;
+  return open.Timeline.some((id) => {
+    const item = timelineItem(open, id);
+    return item !== undefined && isPrompt(item) && isRowVisible(open, id);
+  });
+}
+
 const activeProviderThread = (open: IOpenThread) => {
   const id = open.Thread?.activeProviderThreadId;
   return id == null ? undefined : open.ProviderThreads[id];

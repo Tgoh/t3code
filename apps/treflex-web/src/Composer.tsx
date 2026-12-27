@@ -7,6 +7,10 @@ import {
 } from "@t3tools/client-runtime/state/composer-dispatch";
 import { composerShortcutEmpty } from "@t3tools/client-runtime/composer-shortcut-context";
 import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
+import {
+  pastedSecretReference,
+  pastedSecretReferenceFiles,
+} from "@t3tools/client-runtime/secret-request";
 import type { KeybindingCommand } from "@t3tools/contracts";
 import { parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import {
@@ -30,6 +34,7 @@ import {
   shouldHandleAttachmentPaste,
   splitTransferredFiles,
 } from "./attachmentIntake";
+import { AddSecretDialog } from "./AddSecretDialog";
 import { namedText } from "./chipDocument";
 import { useComposerChips } from "./ComposerChips";
 import { ComposerCommandMenu, useComposerMenu } from "./ComposerCommandMenu";
@@ -44,10 +49,10 @@ import {
 } from "./composerFocus";
 import { formatContextTokens } from "./compaction";
 import { dictationTakesEscape } from "./composerFocusRedirect";
-import { ComposerContext } from "./ComposerContext";
+import { ComposerContext, pressStripControl } from "./ComposerContext";
 import { CompactToggle, type IPickerTarget, ModelPicker, PermissionsChip } from "./ComposerMenus";
 import { droppedThreadsText } from "./composerMentions";
-import { applyMenuItem, type IMenuItem, MENU_PLACEHOLDER } from "./composerMenu";
+import { applyMenuItem, type IMenuItem, insertReference, MENU_PLACEHOLDER } from "./composerMenu";
 import { composerScrollKey, type IComposerScrollKey } from "./composerScroll";
 import { StashButton, StashDrawer, useStashDrawer } from "./ComposerStash";
 import { createTypingGuard } from "./composerTypingGuard";
@@ -78,6 +83,7 @@ import {
 import type { IFileStatus } from "./Infrastructure/composerFiles";
 import { arrowStep } from "./listNavigation";
 import { useNavigation } from "./navigation";
+import { choosePreviousWorktree } from "./newThreadWorkspace";
 import { useOverlays } from "./overlays";
 import { cloneSendBlock, ProjectCloneBanner, useProjectClone } from "./ProjectClone";
 import { type IPromptHistoryPosition, stepPromptHistory } from "./promptHistory";
@@ -100,6 +106,7 @@ import ThreadSession, {
   earlierPrompts,
   effectiveRuntimeMode,
   followUpBehavior,
+  forkLatest,
   heldSend,
   holdSend,
   pendingApprovals,
@@ -120,8 +127,10 @@ import ThreadSession, {
 import { Button, buttonVariants } from "./ui/Button";
 import { cleanupRef } from "./ui/cleanupRef";
 import { BANNER, BANNER_TITLE } from "./ui/notice";
+import { Presence } from "./ui/Presence";
 import { Spinner } from "./ui/Spinner";
 import { toastManager } from "./ui/toastStore";
+import { raisesKeyboard } from "./ui/touch";
 import {
   COARSE_POINTER_QUERY,
   composerCollapses,
@@ -148,6 +157,13 @@ export const COMPOSER_LANE =
 
 /** The right panel while it shows a side thread, whose composer is the second one on screen. */
 export const SIDE_PANE = "[data-side-pane]";
+
+/** Where `/secret` was typed, which is where its key goes while the draft still reads `Text`. */
+interface ISecretSpot {
+  ThreadId: string;
+  Text: string;
+  At: number;
+}
 
 export const COMPOSER_SURFACE =
   "relative z-1 rounded-2xl border border-(--composer-outline) bg-[color-mix(in_srgb,var(--composer-surface)_var(--glass-opacity),transparent)] shadow-(--composer-shadow) backdrop-blur-(--glass-blur) backdrop-saturate-(--glass-saturation)";
@@ -636,6 +652,7 @@ export function Composer(props: {
     sendingMessage() || (forkingSide() && parseSideChatCommand(held().Draft) !== null);
   const [pickerTarget, setPickerTarget] = createSignal<IPickerTarget | null>(null);
   const [permissionsOpen, setPermissionsOpen] = createSignal(false);
+  const [secretSpot, setSecretSpot] = createSignal<ISecretSpot | null>(null);
   const rewinding = useInFlight(editFromHere, () => sessionState());
   const held = () => sessionState();
   const intake = useAttachmentIntake();
@@ -923,6 +940,15 @@ export function Composer(props: {
         return openPicker("effort");
       case "composer.mode":
         return openPermissions();
+      case "composer.workspace":
+      case "composer.branch":
+        pressStripControl(form.parentElement, command, () => overlays.press(document.body));
+        return true;
+      case "composer.previousWorktree":
+        void dispatch(choosePreviousWorktree, session).then((chosen) => {
+          if (chosen === true) editor.focus();
+        });
+        return true;
       case "composer.increaseEffort":
         return changeEffort(1);
       case "composer.decreaseEffort":
@@ -993,13 +1019,37 @@ export function Composer(props: {
     const trigger = menu.open();
     if (trigger === null || item.Blocked) return;
     const next = applyMenuItem(held().Draft, trigger, item.Insert);
+    if (item.BuiltIn === "fork") {
+      menu.dismiss();
+      void dispatch(forkLatest, session, held().Draft, next.Text);
+      return;
+    }
     replaceDraft(next.Text, next.Cursor);
     if (item.BuiltIn === "model") {
       setPickerTarget({ At: "models" });
       return;
     }
+    if (item.BuiltIn === "secret") {
+      // The dialog gives focus back with preventScroll, which on iOS leaves the box under the keyboard.
+      if (raisesKeyboard()) editor.blur();
+      setSecretSpot({ ThreadId: held().ThreadId, Text: next.Text, At: next.Cursor });
+      return;
+    }
     if (item.BuiltIn === "clear") dispatch(setFreshSession, session, true);
     editor.focus();
+  };
+  const shownSecretSpot = () => {
+    const spot = secretSpot();
+    return spot?.ThreadId === held().ThreadId && !answering() ? spot : null;
+  };
+  const insertSecret = (spot: ISecretSpot, name: string, file: string) => {
+    const draft = held().Draft;
+    const next = insertReference(
+      draft,
+      draft === spot.Text ? spot.At : draft.length,
+      pastedSecretReference(name, file),
+    );
+    replaceDraft(next.Text, next.Cursor);
   };
   const onMenuKey = (event: KeyboardEvent): boolean => {
     if (!focused() || menu.open() === null || event.isComposing) return false;
@@ -1538,6 +1588,18 @@ export function Composer(props: {
           <PermissionsChip context open={permissionsOpen()} onOpenChange={setPermissionsOpen} />
         }
       />
+      <Presence when={shownSecretSpot()} keyed>
+        {(spot) => (
+          <AddSecretDialog
+            takenNames={pastedSecretReferenceFiles(held().Draft).map((entry) => entry.name)}
+            onAdd={(name, file) => insertSecret(spot(), name, file)}
+            onClose={() => {
+              setSecretSpot(null);
+              collapseFrame(collapseIfLeft);
+            }}
+          />
+        )}
+      </Presence>
     </>
   );
 }
