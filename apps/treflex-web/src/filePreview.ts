@@ -1,6 +1,7 @@
 import { downloadWithRetry, readFilePreviewResponse } from "@t3tools/client-runtime/file-preview";
 import { type AssetResource, ThreadId } from "@t3tools/contracts";
 import {
+  binaryPreviewKind as binaryKind,
   type FilePreviewDecodeError,
   filePreviewKind,
   isFilePreviewDecodeError,
@@ -144,6 +145,10 @@ export function officeKind(file: { name: string; mimeType?: string }): IOfficeKi
   return OFFICE_KINDS.find((supported) => supported === kind) ?? null;
 }
 
+export { binaryKind };
+
+export type IBinaryKind = NonNullable<ReturnType<typeof binaryKind>>;
+
 export type IRenderedMode = "markdown" | "table" | "html" | "mermaid";
 
 export function renderedToggleLabel(mode: IRenderedMode, rendered: boolean): string {
@@ -282,7 +287,8 @@ export function createPositionMemory<T>(limit = 100) {
 export const previewsFromUrl = (path: string): boolean =>
   workspaceMediaKind(path) !== null ||
   isPdfPreviewFile(path) ||
-  officeKind({ name: path }) !== null;
+  officeKind({ name: path }) !== null ||
+  binaryKind({ name: path }) !== null;
 
 // Follows the revision suffix in WorkspaceImagePreview, WorkspaceVideoPreview and
 // WorkspaceAudioPreview in apps/web/src/components/files/FilePreviewPanel.tsx. Two mints in the

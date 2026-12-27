@@ -12,7 +12,7 @@ import {
   type SheetMethods,
   type SheetTab,
   startSheetWorker,
-} from "./officeStock";
+} from "./stockFiles";
 import { type IOpenSheet, type IReaderCell, mountSheet } from "./sheetGrid";
 
 // Follows apps/web/src/components/files/office/Spreadsheet.tsx.
