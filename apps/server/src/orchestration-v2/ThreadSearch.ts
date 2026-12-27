@@ -47,6 +47,7 @@ import {
   searchableThreadCondition,
 } from "./messageSearchIndex.ts";
 import { loadOlderSettledThreadsPage } from "./ShellStream.ts";
+import { namesOfThreadsTitled, threadsNamedWithProject } from "./threadProjectNames.ts";
 import { withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
 
 // When the user last wrote in the thread aliased `threads`, as the clients
@@ -633,7 +634,9 @@ const LatestUserMessageRow = Schema.Struct({
 export interface ThreadSearchHit {
   readonly threadId: ThreadId;
   readonly projectId: ProjectId;
+  readonly projectTitle: string;
   readonly title: string;
+  readonly settled: boolean;
   readonly source: "title" | OrchestrationThreadSearchSource;
   readonly snippet?: string;
   readonly messageCreatedAt?: string | null;
@@ -649,11 +652,19 @@ export class ThreadSearch extends Context.Service<
     ) => Effect.Effect<OrchestrationSearchThreadsResult, ThreadSearchError>;
     /**
      * Title, branch, pull request, and project matches ranked as the command
-     * palette ranks them, then message matches for the remaining threads.
+     * palette ranks them, then message matches for the remaining threads. Threads the query
+     * names as "Project/Thread" come first, from any project.
      */
     readonly searchThreads: (
       input: OrchestrationSearchThreadsInput & { readonly projectId?: ProjectId | undefined },
-    ) => Effect.Effect<{ readonly matches: ReadonlyArray<ThreadSearchHit> }, ThreadSearchError>;
+    ) => Effect.Effect<
+      {
+        readonly matches: ReadonlyArray<ThreadSearchHit>;
+        /** "Project/Thread" names of active threads outside `projectId` titled as the query. */
+        readonly sameTitleElsewhere: ReadonlyArray<string>;
+      },
+      ThreadSearchError
+    >;
     /**
      * The settled threads before `before` that clients omitting older settled threads should
      * receive for a query: the best title, branch, pull request and project matches, ranked as
@@ -707,6 +718,13 @@ const TitleCandidateRow = Schema.Struct({
   id: ThreadId,
   fields: Schema.String,
   projectTitle: Schema.String,
+});
+const ThreadNamesRow = Schema.Struct({
+  threadId: ThreadId,
+  projectId: ProjectId,
+  title: Schema.String,
+  projectTitle: Schema.String,
+  settled: Schema.Number,
 });
 const appThreadFields = OrchestrationV2AppThreadJson.fields;
 const decodeTitleCandidateFields = Schema.decodeUnknownEffect(
@@ -887,6 +905,25 @@ export const make = Effect.gen(function* () {
       WHERE ${searchableThreadCondition(sql, "threads")}
         AND projects.deleted_at IS NULL
         ${projectId === null ? sql`` : sql`AND threads.project_id = ${projectId}`}
+    `,
+  });
+
+  const threadNames = SqlSchema.findAll({
+    Request: Schema.Void,
+    Result: ThreadNamesRow,
+    execute: () => sql`
+      SELECT
+        threads.thread_id AS "threadId",
+        threads.project_id AS "projectId",
+        threads.title AS title,
+        projects.title AS "projectTitle",
+        (CASE WHEN json_valid(threads.payload_json) THEN json_extract(threads.payload_json, '$.settledOverride') END) IS 'settled' AS settled
+      FROM orchestration_v2_projection_threads AS threads
+      INNER JOIN projection_projects AS projects
+        ON projects.project_id = threads.project_id
+      WHERE ${searchableThreadCondition(sql, "threads")}
+        AND projects.deleted_at IS NULL
+      ORDER BY threads.updated_at DESC
     `,
   });
 
@@ -1169,8 +1206,18 @@ export const make = Effect.gen(function* () {
       titleCandidateSubject,
     );
     titleCandidateSubjects = kept;
-    const titleById = new Map(
-      candidates.map((subject) => [subject.base.id, subject.title] as const),
+    const threads = yield* read(threadNames());
+    const projectTitles = new Map(
+      threads.map(({ projectId, projectTitle }) => [projectId, projectTitle] as const),
+    );
+    const named = threadsNamedWithProject(input.query, threads, projectTitles).toSorted(
+      (left, right) => left.settled - right.settled,
+    );
+    const namesById = new Map(
+      threads.map(({ threadId, projectTitle, title, settled }) => [
+        threadId,
+        { projectTitle, title, settled: settled === 1 },
+      ]),
     );
     const titleRanked = yield* rankTitles({
       candidates,
@@ -1179,15 +1226,17 @@ export const make = Effect.gen(function* () {
       // An agent's search has no use for the user's palette picks.
       picks: false,
     });
-    const titleHits: ThreadSearchHit[] = titleRanked.slice(0, limit).map(({ item }) => ({
-      threadId: item.base.id,
-      projectId: item.projectId,
-      title: item.title,
-      source: "title",
-    }));
+    const titleMatches = new Map([
+      ...named.map(({ threadId, projectId }) => [threadId, projectId] as const),
+      ...titleRanked.map(({ item }) => [item.base.id, item.projectId] as const),
+    ]);
+    const titleHits = [...titleMatches].flatMap(([threadId, projectId]): ThreadSearchHit[] => {
+      const names = namesById.get(threadId);
+      return names === undefined ? [] : [{ threadId, projectId, ...names, source: "title" }];
+    });
     // The message slots are for threads the titles miss: a weaker title match
     // found again by its messages would push out a better one.
-    const shown = new Set(titleRanked.map(({ item }) => item.base.id));
+    const shown = new Set(titleMatches.keys());
     const { matches } = yield* searchMessages({
       query: input.query,
       limit: 50,
@@ -1195,17 +1244,27 @@ export const make = Effect.gen(function* () {
       excludedThreadIds: shown,
       picks: false,
     });
-    const messageHits = matches
-      .filter((match) => titleById.has(match.threadId))
-      .map(({ quality: _quality, hits: _hits, messageId: _messageId, ...match }) => ({
-        ...match,
-        title: titleById.get(match.threadId)!,
-      }));
+    const messageHits = matches.flatMap(
+      ({ quality: _quality, hits: _hits, messageId: _messageId, ...match }) => {
+        const names = namesById.get(match.threadId);
+        return names === undefined ? [] : [{ ...match, ...names }];
+      },
+    );
     // Titles come first, but a fifth of the slots stay for message matches,
     // as the palette keeps its "In messages" section.
     const messageSlots = Math.min(messageHits.length, Math.floor(limit / 5));
     return {
       matches: [...titleHits.slice(0, limit - messageSlots), ...messageHits].slice(0, limit),
+      sameTitleElsewhere:
+        input.projectId === undefined
+          ? []
+          : namesOfThreadsTitled(
+              input.query,
+              threads.filter(
+                ({ projectId, settled }) => projectId !== input.projectId && settled === 0,
+              ),
+              projectTitles,
+            ),
     };
   });
 

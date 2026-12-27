@@ -128,6 +128,10 @@ import {
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import {
+  namesOfThreadsTitled,
+  threadsNamedWithProject,
+} from "../orchestration-v2/threadProjectNames.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
@@ -4031,6 +4035,11 @@ const make = Effect.gen(function* () {
         input.settled === undefined &&
         statuses === null &&
         input.snoozed === undefined;
+      const projectTitles = new Map(
+        (yield* projects.listShells().pipe(Effect.mapError(listFailure))).map(
+          ({ id, title }) => [id, title] as const,
+        ),
+      );
       const listing = unfiltered
         ? yield* threadManagement
             .listActiveThreadPage({ projectId, cursor, limit })
@@ -4038,7 +4047,8 @@ const make = Effect.gen(function* () {
         : yield* threadManagement
             .listProjectThreads({
               threadId,
-              projectId: projectId ?? undefined,
+              // A title can name a thread in another project.
+              projectId: input.titleContains === undefined ? (projectId ?? undefined) : undefined,
               includeSubagents: input.includeSubagents !== false,
               archived,
               // The index can rule out inactive threads. Shells still determine the exact status.
@@ -4070,6 +4080,7 @@ const make = Effect.gen(function* () {
       // What `cursor` counts. A thread with no shell is in here and not in `page`.
       let counted: ReadonlyArray<{ readonly id: ThreadId }>;
       let total: number;
+      let sameTitleElsewhere: ReadonlyArray<string> = [];
       if ("total" in listing) {
         total = listing.total;
         counted = listing.threads;
@@ -4077,6 +4088,18 @@ const make = Effect.gen(function* () {
       } else {
         const titleContains =
           input.titleContains === undefined ? undefined : foldSearchText(input.titleContains);
+        const named = new Set(
+          threadsNamedWithProject(input.titleContains ?? "", listing, projectTitles),
+        );
+        if (input.titleContains !== undefined && projectId !== null) {
+          sameTitleElsewhere = namesOfThreadsTitled(
+            input.titleContains,
+            listing.filter(
+              (thread) => thread.projectId !== projectId && !threadSettlement(thread).settled,
+            ),
+            projectTitles,
+          );
+        }
         const candidates = listing
           .filter(
             (thread) =>
@@ -4084,7 +4107,10 @@ const make = Effect.gen(function* () {
           )
           .filter(
             (thread) =>
-              titleContains === undefined || foldSearchText(thread.title).includes(titleContains),
+              titleContains === undefined ||
+              named.has(thread) ||
+              ((projectId === null || thread.projectId === projectId) &&
+                foldSearchText(thread.title).includes(titleContains)),
           )
           // Only a snooze that ends later can hold, so the rest skip building a shell.
           .filter(
@@ -4092,6 +4118,11 @@ const make = Effect.gen(function* () {
               input.snoozed !== true ||
               (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs),
           );
+        if (named.size > 0) {
+          const place = (thread: (typeof listing)[number]) =>
+            !named.has(thread) ? 2 : threadSettlement(thread).settled ? 1 : 0;
+          candidates.sort((left, right) => place(left) - place(right));
+        }
         if (statuses === null && input.snoozed === undefined) {
           total = candidates.length;
           counted = candidates.slice(cursor, cursor + limit);
@@ -4109,8 +4140,15 @@ const make = Effect.gen(function* () {
         }
       }
       const currentThreadId = parent?.thread.id ?? null;
-      const rows = page.map((shell) => listItemFromShell(scope, shell, nowMs));
-      const kept = threadListRowsWithinBudget({ projectId, currentThreadId, total }, rows);
+      const rows = page.map((shell) => ({
+        ...listItemFromShell(scope, shell, nowMs),
+        projectTitle: projectTitles.get(shell.projectId),
+      }));
+      const elsewhere = sameTitleElsewhere.length === 0 ? {} : { sameTitleElsewhere };
+      const kept = threadListRowsWithinBudget(
+        { projectId, currentThreadId, total, ...elsewhere },
+        rows,
+      );
       // A page cut short for size resumes at the first thread left out.
       const leftOut = page.at(kept);
       const resumeAt =
@@ -4123,6 +4161,7 @@ const make = Effect.gen(function* () {
         threads: rows.slice(0, kept),
         nextCursor: resumeAt < total ? resumeAt : null,
         total,
+        ...elsewhere,
       } satisfies OrchestratorMcpThreadListResult;
     }),
     readThread: Effect.fn("OrchestratorMcpService.readThread")(function* (scope, input) {

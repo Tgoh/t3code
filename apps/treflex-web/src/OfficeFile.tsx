@@ -16,7 +16,14 @@ import {
 
 import { FilePasswordPrompt } from "./FilePasswordPrompt";
 import type { IOfficeKind } from "./filePreview";
-import { SurfaceFailure, SurfaceLoading, useReconnects, useSignedMedia } from "./fileSurface";
+import {
+  NOTICE,
+  SUBHEADER,
+  SurfaceFailure,
+  SurfaceLoading,
+  useReconnects,
+  useSignedMedia,
+} from "./fileSurface";
 import {
   isPreviewError,
   officePreviewDownloadLimit,
@@ -28,13 +35,18 @@ import {
 import { errorText, failureText } from "./previewFailureText";
 
 const NotebookView = lazy(() => import("./NotebookView"));
+const WordDocument = lazy(() => import("./WordDocument"));
+const Spreadsheet = lazy(() => import("./Spreadsheet"));
+const Presentation = lazy(() => import("./Presentation"));
 
-// Follows OfficeFilePreview.tsx and ExtendedOfficeViewer in OfficeViewer.tsx, in
-// apps/web/src/components/files.
+// Follows OfficeFilePreview.tsx, ExtendedOfficeViewer in OfficeViewer.tsx and OpenXmlOfficeViewer.tsx,
+// in apps/web/src/components/files.
 
 const LOAD_TIMEOUT_MS = 30_000;
 
 type INotebook = Extract<OfficeWorkerResult, { type: "notebook" }>;
+/** A Word, Excel or PowerPoint file, cut down to stock's limits. */
+type IPrepared = Extract<OfficeWorkerResult, { bytes: ArrayBuffer }>;
 
 type IState =
   | { Kind: "loading" }
@@ -42,7 +54,56 @@ type IState =
   | { Kind: "failed"; Message: string }
   /** `SizeBytes` is undefined while unknown. */
   | { Kind: "too-large"; Message: string; SizeBytes: number | undefined }
-  | { Kind: "notebook"; Notebook: INotebook; SizeBytes: number };
+  | { Kind: "notebook"; Notebook: INotebook; SizeBytes: number }
+  | { Kind: "document"; Document: IPrepared };
+
+function PreparedDocument(props: { document: IPrepared; onError: (cause: unknown) => void }) {
+  const [details, setDetails] = createSignal("");
+  return (
+    <>
+      <Show when={details() !== ""}>
+        <div class={SUBHEADER}>
+          <span class="text-xs text-muted-foreground" aria-live="polite">
+            {props.document.type === "xlsx" ? details() : `${details()} · Fit to width`}
+          </span>
+        </div>
+      </Show>
+      <Show when={props.document.truncated}>
+        <div role="status" class={NOTICE}>
+          Preview limited. Save it or open it in another app to read the full document.
+        </div>
+      </Show>
+      <Loading fallback={<SurfaceLoading />}>
+        <Switch>
+          <Match when={props.document.view}>
+            {(view) => (
+              <Spreadsheet
+                bytes={props.document.bytes}
+                view={view()}
+                onDetails={setDetails}
+                onError={props.onError}
+              />
+            )}
+          </Match>
+          <Match when={props.document.type === "docx"}>
+            <WordDocument
+              bytes={props.document.bytes}
+              onDetails={setDetails}
+              onError={props.onError}
+            />
+          </Match>
+          <Match when={props.document.type === "pptx"}>
+            <Presentation
+              bytes={props.document.bytes}
+              onDetails={setDetails}
+              onError={props.onError}
+            />
+          </Match>
+        </Switch>
+      </Loading>
+    </>
+  );
+}
 
 /** One revision of a document. Remount it for another file or revision. */
 function OfficeViewer(props: {
@@ -92,6 +153,9 @@ function OfficeViewer(props: {
     worker.addEventListener("error", () =>
       fail("Could not load the Office viewer. Close the file and try again."),
     );
+    worker.addEventListener("messageerror", () =>
+      fail("Could not read the Office viewer response."),
+    );
     worker.addEventListener("message", ({ data }: MessageEvent<OfficeWorkerResult>) => {
       if (controller.signal.aborted) return;
       if (data.type === "password") {
@@ -100,6 +164,7 @@ function OfficeViewer(props: {
       } else if (data.type === "error") fail(failureText(data));
       else if (data.type === "notebook")
         finish({ Kind: "notebook", Notebook: data, SizeBytes: sizeBytes });
+      else if ("bytes" in data) finish({ Kind: "document", Document: data });
     });
     unlock = (password) => {
       setState({ Kind: "loading" });
@@ -205,6 +270,18 @@ function OfficeViewer(props: {
               positionKey={props.positionKey}
             />
           </Loading>
+        )}
+      </Match>
+      <Match when={only("document")?.Document} keyed>
+        {(document) => (
+          <PreparedDocument
+            document={document}
+            onError={(cause) => {
+              if (only("document")?.Document !== document) return;
+              const message = errorText(cause, "Could not render this Office document.");
+              setState({ Kind: "failed", Message: message });
+            }}
+          />
         )}
       </Match>
     </Switch>

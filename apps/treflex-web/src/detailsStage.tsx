@@ -75,6 +75,7 @@ export function StageDetails(props: {
   const session = useProvider(ThreadSession);
   const sessionState = useEntity(session);
   const sessionProjectId = useSelect(projectId, session);
+  const sessionPanels = useSelect(panels, session);
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
   const dispatch = useDispatch();
@@ -86,6 +87,7 @@ export function StageDetails(props: {
         <DetailsSurface
           inline={props.stage.inline()}
           shown={props.stage.shown()}
+          covered={sessionPanels().RightPanelMaximized}
           anchor={props.stage.anchor()}
           onDismiss={() => dispatch(closeDetailsPopover, session)}
         >
