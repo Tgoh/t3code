@@ -187,7 +187,7 @@ const EnvironmentViewBody = () => {
   // The on-screen keyboard would cover a phone's thread, so the sheet layout leaves focus alone.
   const focusComposer = () => {
     if (sidebar.sheet()) return;
-    nextFrame(() => document.querySelector<HTMLTextAreaElement>(COMPOSER_SELECTOR)?.focus());
+    nextFrame(() => document.querySelector<HTMLElement>(COMPOSER_SELECTOR)?.focus());
   };
   const focusSearch = () => {
     if (sidebar.sheet()) sidebar.setOpen(true);

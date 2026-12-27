@@ -27,7 +27,15 @@
   initial-value: 0px;
 }
 
-/* Stock keys these on a .dark class; Infrastructure/appearance.ts sets data-theme instead. */
+/* Here and not in styles.css because Tiptap injects unlayered rules that turn ligatures off, which
+   beat any layer. The word-spacing is explained at styles.css's rule for inputs. */
+.composer-tiptap.ProseMirror {
+  font-variant-ligatures: normal;
+  font-feature-settings: normal;
+  word-spacing: 0.01px;
+}
+
+/* Stock keys these on a .dark class;Infrastructure/appearance.ts sets data-theme instead. */
 @custom-variant dark (&:is([data-theme="dark"], [data-theme="dark"] *));
 @custom-variant light (&:not([data-theme="dark"], [data-theme="dark"] *));
 

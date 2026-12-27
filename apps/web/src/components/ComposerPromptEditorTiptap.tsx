@@ -24,7 +24,6 @@ import { useGT } from "gt-react";
 import { newlineInCode, splitBlockKeepMarks } from "@tiptap/pm/commands";
 import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 import {
-  AllSelection,
   EditorState,
   NodeSelection,
   Plugin,
@@ -108,12 +107,9 @@ import {
   ComposerTaskItemExtension,
   ComposerTaskListExtension,
   flatToMarkdown,
-  flatToPm,
-  markdownToFlat,
   pmToFlat,
   renumberFollowingItems,
   serializeEditorDoc,
-  serializedMarkdownOffset,
   serializeSelection,
   skillChipReplacements,
   splitOrLiftListItem,
@@ -134,14 +130,24 @@ import {
 } from "@t3tools/client-runtime/composer-editor/code-block";
 import {
   COMPOSER_UNDO_GROUP_DELAY,
-  type ComposerChangeKind,
-  groupUndoByChangeKind,
   markAsClipboardEdit,
   markAsCompositionReplace,
 } from "@t3tools/client-runtime/composer-editor/undo-grouping";
+import {
+  blockUnfocusedHistoryInput,
+  ComposerImeSelectAll,
+  ComposerUndoGroupingExtension,
+  installSteadyIdleCaret,
+  isCaretOnVisualEdge,
+  keydownIdentity,
+  restoreReplayedEnter,
+  revealCaretInEditor,
+  routeComposerEscape,
+  scrollTiptapCaretIntoView,
+  selectMarkdownOffset,
+} from "@t3tools/client-runtime/composer-editor/editor-view";
 import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { resolveDiffThemeName } from "~/lib/diffRendering";
-import { isElementOfAnyWindow } from "~/lib/ownerWindow";
 import { isRichTextFormattingShortcut } from "~/keybindings";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { isThreadNavigationShortcut } from "~/keybindings";
@@ -983,78 +989,6 @@ function isInCode(view: EditorView): boolean {
   return Boolean(units[at - 1]?.includes("code") || units[at]?.includes("code"));
 }
 
-function isComposingSelectAll(view: EditorView, event: KeyboardEvent) {
-  if (!view.editable || !view.composing || event.defaultPrevented || event.repeat) return false;
-  if (!event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false;
-  const key = event.key.toLowerCase();
-  if (key === "a") return true;
-  if (event.code !== "KeyA") return false;
-  return event.key === "Process" || (event.key.length === 1 && !/^[a-z]$/.test(key));
-}
-
-// macOS can consume Cmd+A to commit marked text while ProseMirror skips its keymap.
-const ComposerImeSelectAll = Extension.create({
-  name: "composer-ime-select-all",
-  addProseMirrorPlugins() {
-    if (!isMacPlatform(navigator.platform)) return [];
-    let preserveAllSelection = false;
-    return [
-      new Plugin({
-        appendTransaction(transactions, { selection: before }, state) {
-          if (!preserveAllSelection) return null;
-          if (
-            !(before instanceof AllSelection) ||
-            transactions.some((tr) => tr.docChanged || tr.getMeta("pointer"))
-          ) {
-            preserveAllSelection = false;
-            return null;
-          }
-          const { selection: next } = state;
-          if (!(next instanceof TextSelection)) return null;
-          preserveAllSelection = false;
-          // Delayed IME cleanup reads back only text, omitting leading rules included by atStart.
-          const range = TextSelection.between(before.$from, before.$to);
-          if (next.empty || next.from !== range.from || next.to !== range.to) return null;
-          return state.tr.setSelection(new AllSelection(state.doc));
-        },
-        view(view) {
-          const controller = new AbortController();
-          const { signal } = controller;
-          let generation = 0;
-          let pending = false;
-          const cancel = ({ type }: Event) => {
-            generation++;
-            pending = false;
-            if (type !== "keyup") preserveAllSelection = false;
-          };
-          const onKeyDown = (event: KeyboardEvent) => {
-            cancel(event);
-            pending = isComposingSelectAll(view, event);
-          };
-          const onCompositionEnd = () => {
-            if (!pending) return;
-            pending = false;
-            const current = generation;
-            // ProseMirror queues the final DOM flush in its own compositionend listener.
-            queueMicrotask(() => {
-              if (current !== generation || signal.aborted || view.isDestroyed) return;
-              if (!view.editable || view.composing || !view.hasFocus()) return;
-              view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));
-              preserveAllSelection = view.state.selection instanceof AllSelection;
-            });
-          };
-          for (const type of ["keyup", "blur", "pointerdown", "mousedown", "compositionstart"]) {
-            view.dom.addEventListener(type, cancel, { signal });
-          }
-          view.dom.addEventListener("keydown", onKeyDown, { signal });
-          view.dom.addEventListener("compositionend", onCompositionEnd, { signal });
-          return { destroy: () => controller.abort() };
-        },
-      }),
-    ];
-  },
-});
-
 const ChipSelectionPluginKey = new PluginKey<DecorationSet>("composer-chip-range-selection");
 
 /** Highlights chips inside a text selection; their node views draw no native highlight. */
@@ -1100,65 +1034,6 @@ function chipSelectionDecorations({ doc, selection }: EditorState): DecorationSe
 }
 
 type TiptapEditor = NonNullable<ReturnType<typeof useEditor>>;
-
-// Pausing native caret blink after 15s of rest keeps Chromium's compositor idle when nothing changes.
-function installSteadyIdleCaret(editor: TiptapEditor) {
-  if (typeof CSS === "undefined" || !CSS.supports?.("caret-animation", "manual")) return;
-  const { view } = editor;
-  const controller = new AbortController();
-  const idleDelayMs = 15_000;
-  let timer: number | undefined;
-  let activeUntil = 0;
-
-  const clearIdle = () => {
-    window.clearTimeout(timer);
-    timer = undefined;
-    view.dom.removeAttribute("data-idle-caret");
-  };
-
-  const settle = () => {
-    const remaining = activeUntil - performance.now();
-    if (remaining > 0) {
-      timer = window.setTimeout(settle, remaining);
-      return;
-    }
-    timer = undefined;
-    if (view.hasFocus() && !view.composing) {
-      view.dom.setAttribute("data-idle-caret", "");
-    }
-  };
-
-  const wake = () => {
-    activeUntil = performance.now() + idleDelayMs;
-    if (timer !== undefined) return;
-    view.dom.removeAttribute("data-idle-caret");
-    timer = window.setTimeout(settle, idleDelayMs);
-  };
-
-  const onSelectionUpdate = () => {
-    if (view.hasFocus()) wake();
-  };
-
-  for (const eventType of [
-    "focus",
-    "keydown",
-    "pointerdown",
-    "beforeinput",
-    "compositionstart",
-    "compositionend",
-  ]) {
-    view.dom.addEventListener(eventType, wake, { signal: controller.signal });
-  }
-  view.dom.addEventListener("blur", clearIdle, { signal: controller.signal });
-  editor.on("selectionUpdate", onSelectionUpdate);
-  if (view.hasFocus()) wake();
-
-  return () => {
-    controller.abort();
-    editor.off("selectionUpdate", onSelectionUpdate);
-    clearIdle();
-  };
-}
 
 const SILENT_SELECTION_META = "composerSilentSelection";
 
@@ -1222,21 +1097,6 @@ export function ComposerPromptEditorTiptap(props: ComposerPromptEditorProps) {
     />
   );
 }
-
-/** Decide grouping in dispatch middleware before the history plugin applies the transaction. */
-const ComposerUndoGroupingExtension = Extension.create<
-  Record<string, never>,
-  { previous: ComposerChangeKind | null }
->({
-  name: "composer-undo-grouping",
-  addStorage() {
-    return { previous: null };
-  },
-  dispatchTransaction({ transaction, next }) {
-    this.storage.previous = groupUndoByChangeKind(transaction, this.storage.previous);
-    next(transaction);
-  },
-});
 
 // Module scope keeps extension identity stable; Tiptap hooks read config through this.
 function createComposerExtensions(richText: boolean) {
@@ -1729,37 +1589,12 @@ function ComposerPromptEditorTiptapInner(
       editorProps: {
         attributes: editorAttributes,
         handleDOMEvents: {
-          // Chromium shares one document undo stack across inputs, so undoing past another field's
-          // edits can fire historyUndo/historyRedo on an unfocused composer.
-          beforeinput: (view, event) => {
-            if (
-              (event.inputType === "historyUndo" || event.inputType === "historyRedo") &&
-              !view.hasFocus()
-            ) {
-              event.preventDefault();
-              return true;
-            }
-            return false;
-          },
+          beforeinput: blockUnfocusedHistoryInput,
           // Composer commands keep precedence; otherwise true skips the editor's keymaps without
           // preventDefault, so a bound app command still runs.
           keydown: (view, event) => {
-            lastKeydownRef.current = {
-              code: event.code,
-              shiftKey: event.key === "Enter" && event.shiftKey,
-            };
-            // ProseMirror claims every Escape, which hid it from app commands such as stopping a turn.
-            if (event.key === "Escape" && !event.isComposing && event.keyCode !== 229) {
-              // Some browsers drop isComposing mid-composition; keep that Escape from app commands.
-              if (view.composing) {
-                event.stopPropagation();
-                return true;
-              }
-              if (view.someProp("handleKeyDown", (handler) => handler(view, event))) {
-                event.preventDefault();
-              }
-              return true;
-            }
+            lastKeydownRef.current = keydownIdentity(event);
+            if (routeComposerEscape(view, event)) return true;
             if (!isRichTextFormattingShortcut(event)) return false;
             if (readCallbacks().onCommandKeyDown?.(event.key, event)) {
               event.preventDefault();
@@ -1984,14 +1819,7 @@ function ComposerPromptEditorTiptapInner(
           }
           const handler = readCallbacks().onCommandKeyDown;
           if (event.key === "Enter") {
-            // On Android and iOS (iPadOS Safari included) ProseMirror replays Enter as a made-up
-            // event whose `code` is always "Enter" and that has no modifiers. Restore the real
-            // keydown's code (empty for a software keyboard) and Shift, so Shift+Enter stays a newline.
-            // A thread pop-out's keys are `KeyboardEvent`s of its own window.
-            const editorWindow = view.dom.ownerDocument.defaultView ?? window;
-            if (!(event instanceof editorWindow.KeyboardEvent)) {
-              Object.assign(event, lastKeydownRef.current);
-            }
+            restoreReplayedEnter(view, event, lastKeydownRef.current);
             const instance = (view.dom as TiptapEditorHTMLElement).editor;
             const isTaskItem = richText && (instance?.isActive("taskItem") ?? false);
             const isListItem = richText && (instance?.isActive("listItem") ?? false);
@@ -2649,34 +2477,9 @@ function ComposerPromptEditorTiptapInner(
       },
       readSnapshot,
       isCaretOnVisualEdge: (edge) => {
-        const snapshot = readSnapshot();
-        if (snapshot.value.length === 0) return true;
-        const beforeCaret = snapshot.value.slice(0, snapshot.expandedCursor);
-        const afterCaret = snapshot.value.slice(snapshot.expandedCursor);
-        if (edge === "start" ? beforeCaret.includes("\n") : afterCaret.includes("\n")) {
-          return false;
-        }
-        const rootElement = editor?.view.dom;
-        const selection = rootElement?.ownerDocument.getSelection();
-        if (
-          !rootElement ||
-          !selection ||
-          !selection.isCollapsed ||
-          selection.rangeCount === 0 ||
-          !selection.anchorNode ||
-          !rootElement.contains(selection.anchorNode)
-        ) {
-          return false;
-        }
-        const caretRect = caretLineRect(selection.getRangeAt(0), edge);
-        if (!caretRect) return false;
-        const edgeElement =
-          edge === "start" ? rootElement.firstElementChild : rootElement.lastElementChild;
-        const edgeRect = (edgeElement ?? rootElement).getBoundingClientRect();
-        const threshold = caretRect.height / 2;
-        return edge === "start"
-          ? caretRect.top - edgeRect.top < threshold
-          : edgeRect.bottom - caretRect.bottom < threshold;
+        const { value, expandedCursor } = readSnapshot();
+        if (!editor) return value.length === 0;
+        return isCaretOnVisualEdge(editor.view, value, expandedCursor, edge);
       },
     }),
     [editor, focusAt, literalText, readSnapshot],
@@ -2829,92 +2632,4 @@ function indentListItems(node: JSONContent, indent: string): JSONContent {
       ? { content: node.content.map((child) => indentListItems(child, indent)) }
       : {}),
   };
-}
-
-/** Placing the caret can show Markdown markers, so place it again in the shown source. */
-function selectMarkdownOffset(
-  editor: TiptapEditor,
-  source: string,
-  offset: number,
-  end = offset,
-): void {
-  for (let pass = 0; pass < 2; pass += 1) {
-    const map = serializeEditorDoc(editor.state.doc);
-    const position = (at: number) =>
-      flatToPm(map, markdownToFlat(map, serializedMarkdownOffset(source, map.value, at)));
-    const from = position(offset);
-    const to = offset === end ? from : position(end);
-    const { selection } = editor.state;
-    if (pass > 0 && selection.from === from && selection.to === to) return;
-    editor.commands.setTextSelection({ from, to });
-  }
-}
-
-/** Native scrolling follows only real input; explicitly reveal programmatically placed carets. */
-function scrollTiptapCaretIntoView(editor: TiptapEditor): void {
-  editor.view.dispatch(editor.state.tr.scrollIntoView());
-}
-
-/** Scrolls only the editor's own box: a mounting composer must not move the timeline or page. */
-function revealCaretInEditor(editor: TiptapEditor): void {
-  const scroller = editor.view.dom;
-  const caret = editor.view.coordsAtPos(editor.state.selection.head);
-  const box = scroller.getBoundingClientRect();
-  // Padding can be reserved for controls drawn over the box, such as mobile pending-answer actions.
-  const style = getComputedStyle(scroller);
-  const bottom = box.bottom - parseFloat(style.paddingBottom);
-  const top = box.top + parseFloat(style.paddingTop);
-  if (caret.bottom > bottom) scroller.scrollTop += caret.bottom - bottom;
-  else if (caret.top < top) scroller.scrollTop -= top - caret.top;
-}
-
-function isTextNode(node: ChildNode | null): node is Text {
-  return node?.nodeType === 3;
-}
-
-function caretLineRect(range: Range, edge: "start" | "end"): DOMRect | null {
-  const collapsedRects = Array.from(range.getClientRects()).filter((rect) => rect.height > 0);
-  const collapsedRect = edge === "start" ? collapsedRects.at(-1) : collapsedRects[0];
-  if (collapsedRect) return collapsedRect;
-
-  const container = range.startContainer;
-  const ownerDocument = container.ownerDocument ?? document;
-  if (container.nodeType === 3) {
-    const textNode = container as Text;
-    if (textNode.data.length === 0) return null;
-    const probeStart = Math.max(
-      0,
-      Math.min(
-        edge === "start" ? range.startOffset : range.startOffset - 1,
-        textNode.data.length - 1,
-      ),
-    );
-    const probeRange = ownerDocument.createRange();
-    probeRange.setStart(textNode, probeStart);
-    probeRange.setEnd(textNode, probeStart + 1);
-    const probeRect = Array.from(probeRange.getClientRects()).find((rect) => rect.height > 0);
-    if (probeRect) return probeRect;
-    const boundingRect = probeRange.getBoundingClientRect();
-    return boundingRect.height > 0 ? boundingRect : null;
-  }
-
-  if (!isElementOfAnyWindow(container)) return null;
-  const neighbour =
-    container.childNodes[Math.max(0, range.startOffset - 1)] ??
-    container.childNodes[range.startOffset] ??
-    null;
-  if (isElementOfAnyWindow(neighbour)) {
-    const neighbourRect = neighbour.getBoundingClientRect();
-    if (neighbourRect.height > 0) return neighbourRect;
-  } else if (isTextNode(neighbour) && neighbour.data.length > 0) {
-    const isBeforeCaret = neighbour === container.childNodes[range.startOffset - 1];
-    const probeStart = isBeforeCaret ? neighbour.data.length - 1 : 0;
-    const probeRange = ownerDocument.createRange();
-    probeRange.setStart(neighbour, probeStart);
-    probeRange.setEnd(neighbour, probeStart + 1);
-    const probeRect = Array.from(probeRange.getClientRects()).find((rect) => rect.height > 0);
-    if (probeRect) return probeRect;
-  }
-  const containerRect = container.getBoundingClientRect();
-  return containerRect.height > 0 ? containerRect : null;
 }
