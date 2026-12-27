@@ -103,7 +103,6 @@ import {
   openView,
   showView,
   syncAddress,
-  usageScanOf,
 } from "./Settings";
 import { shownPlace, threadStarted, visibleThreadId } from "./checkout";
 import { compactionDismissalKey, dismissedIn } from "./compaction";
@@ -1419,9 +1418,8 @@ export const Config = action(function* Config(
   message: ResourceDeliveryOf<"Server/Config">,
 ): OpenGenerator {
   if (!isEnded(message)) {
-    const usageScan = usageScanOf(draft);
     applyConfigEvent(draft, message.Item);
-    yield* followUsageScan(draft, usageScan);
+    yield* followUsageScan(draft);
     const item = message.Item;
     // A file already invalid when the app connects arrives in the snapshot, not as a reload.
     const issues =

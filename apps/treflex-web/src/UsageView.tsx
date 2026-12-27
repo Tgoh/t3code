@@ -1,3 +1,4 @@
+import { updatingProvidersLabel } from "@t3tools/client-runtime/state/usage-progress";
 import {
   EnvironmentId,
   USAGE_CONTRACT_VERSION,
@@ -42,6 +43,8 @@ import {
   limitPresentations,
 } from "./limits";
 import UsagePage, {
+  type IUsageLoading,
+  usageLoading,
   type IUsageMetric,
   type IUsagePage,
   METRICS as USAGE_METRICS,
@@ -87,6 +90,11 @@ const CELL = "border-b border-border/50 py-2.5 pr-0 tabular-nums last:pr-2";
 const FIGURE = `${CELL} pl-6 text-right whitespace-nowrap text-muted-foreground`;
 const STRONG_FIGURE = `${CELL} pl-6 text-right whitespace-nowrap text-foreground`;
 const EMPTY_CELL = `${CELL} pl-6 text-center whitespace-nowrap text-muted-foreground`;
+const READ_FAILED = "This environment could not report usage.";
+const NO_ACTIVITY = "No activity in this window.";
+
+const figureClass = (loading: boolean) =>
+  loading ? "transition-opacity opacity-40 delay-150" : "transition-opacity";
 
 const METRIC_LABELS: Record<IUsageMetric, string> = {
   cost: "Cost",
@@ -139,6 +147,7 @@ const UsageViewBody = () => {
   const metric = () => usageMetric(environmentState().Local.Preferences.Usage.Metric);
   const days = () => usageDays(environmentState().Local.Preferences.Usage.Days);
   const refreshing = useInFlight(RefreshingUsage, () => pageState());
+  const loading = useSelect(usageLoading, page);
   const choose = (nextMetric: IUsageMetric, nextDays: number) =>
     void dispatch(setPreferences, environment, { Usage: { Metric: nextMetric, Days: nextDays } });
   const choosePeriod = (value: string | undefined) => {
@@ -274,7 +283,12 @@ const UsageViewBody = () => {
               when={metric() !== "limits"}
               fallback={<UsageLimits config={environmentState().Replica.Config} />}
             >
-              <Show when={merged()} fallback={<UsageSkeleton />}>
+              <Show when={pageState().Failed}>
+                <p class="m-0 text-sm text-muted-foreground" role="alert">
+                  {READ_FAILED}
+                </p>
+              </Show>
+              <Show when={merged()} fallback={pageState().Failed ? null : <UsageSkeleton />}>
                 {(usage) => (
                   <UsageOverview
                     usage={usage().Merged}
@@ -283,7 +297,8 @@ const UsageViewBody = () => {
                     messages={usageSourceMessages(
                       usage().Held.Summary.sources as unknown as UsageSummary["sources"],
                     )}
-                    stale={usage().Held.Days !== days()}
+                    loading={loading()}
+                    failed={pageState().Failed}
                   />
                 )}
               </Show>
@@ -377,18 +392,30 @@ function UsageOverview(props: {
   metric: "cost" | "tokens";
   input: IWireUsageInput;
   messages: readonly string[];
-  stale: boolean;
+  loading: IUsageLoading;
+  failed: boolean;
 }) {
   const field = () => metricField(props.metric);
   const format = (value: number) =>
     props.metric === "cost" ? formatUsd(value) : formatTokens(value);
+  const hasData = (provider: UsageProviderKind) =>
+    props.usage.providers.some(
+      (entry) => entry.provider === provider && (entry.totalTokens > 0 || entry.costUsd > 0),
+    );
   const providers = createMemo(() =>
-    PROVIDER_ORDER.filter((provider) =>
-      props.usage.providers.some(
-        (entry) => entry.provider === provider && (entry.totalTokens > 0 || entry.costUsd > 0),
-      ),
+    PROVIDER_ORDER.filter(
+      (provider) => hasData(provider) || props.loading.Providers.includes(provider),
     ),
   );
+  const providerLoading = (provider: UsageProviderKind) =>
+    props.loading.EveryProvider || props.loading.Providers.includes(provider);
+  const total = () => figureClass(props.loading.Partial);
+  const updating = () => {
+    if (props.failed || !props.loading.Partial) return null;
+    return props.loading.EveryProvider
+      ? "Updating…"
+      : updatingProvidersLabel(props.loading.Providers, (provider) => PROVIDERS[provider].Label);
+  };
   const ranked = createMemo(() => {
     const value = (provider: UsageProviderKind) =>
       props.usage.providers.find((entry) => entry.provider === provider)?.[field()] ?? 0;
@@ -408,19 +435,24 @@ function UsageOverview(props: {
     (hourly() ? props.usage.hourly : props.usage.daily).toReversed(),
   );
   return (
-    <div class="flex flex-col gap-8 data-stale:opacity-60" data-stale={props.stale || undefined}>
+    <div class="flex flex-col gap-8" aria-busy={updating() === null ? "false" : "true"}>
       <For each={props.messages}>
         {(message) => <p class="mb-4 text-sm text-muted-foreground">{message}</p>}
       </For>
       <section class="grid grid-cols-[minmax(0,18rem)_minmax(0,1fr)] gap-8 max-md:grid-cols-[minmax(0,1fr)]">
         <div class="flex flex-col gap-4">
-          <p class="m-0 text-[36px] leading-[1.1] font-semibold tabular-nums">
-            {props.metric === "cost"
-              ? formatUsd(props.usage.costUsd)
-              : formatTokens(props.usage.totalTokens)}
-          </p>
+          <div class="flex items-baseline gap-3">
+            <p class={`m-0 text-[36px] leading-[1.1] font-semibold tabular-nums ${total()}`}>
+              {props.metric === "cost"
+                ? formatUsd(props.usage.costUsd)
+                : formatTokens(props.usage.totalTokens)}
+            </p>
+            <span class="text-[12px] text-muted-foreground" role="status">
+              {updating()}
+            </span>
+          </div>
           <p class="mx-0 mt-1 mb-0 text-[12px] text-muted-foreground">
-            {formatCount(props.usage.sessions)} sessions
+            <span class={total()}>{formatCount(props.usage.sessions)} sessions</span>
             {props.metric === "cost" ? " · API estimate" : ""}
             <Show when={props.metric === "cost" && props.usage.costQuality.unpricedShare > 0}>
               {` · excludes ${formatPercent(props.usage.costQuality.unpricedShare)} unpriced records`}
@@ -432,6 +464,9 @@ function UsageOverview(props: {
                 props.usage.providers.find((entry) => entry.provider === provider);
               const share = () =>
                 props.metric === "cost" ? (totals()?.costShare ?? 0) : (totals()?.tokenShare ?? 0);
+              const awaiting = () => providerLoading(provider) && !hasData(provider);
+              const figures = () =>
+                `${figureClass(providerLoading(provider))}${awaiting() ? " invisible" : ""}`;
               return (
                 <div class="flex flex-col gap-0.5">
                   <div class="flex items-center gap-2 text-[14px]">
@@ -441,13 +476,19 @@ function UsageOverview(props: {
                     />
                     <ProviderIcon driver={PROVIDERS[provider].Driver} size={16} />
                     <span class="min-w-0 truncate">{PROVIDERS[provider].Label}</span>
-                    <span class="flex-1 text-[11px] whitespace-nowrap text-muted-foreground">
+                    <span
+                      class={`flex-1 text-[11px] whitespace-nowrap text-muted-foreground ${figures()}`}
+                    >
                       {formatCount(totals()?.sessions ?? 0)}{" "}
                       {totals()?.sessions === 1 ? "session" : "sessions"}
                     </span>
-                    <span class="font-medium tabular-nums">{format(totals()?.[field()] ?? 0)}</span>
+                    <span
+                      class={`font-medium tabular-nums ${figureClass(providerLoading(provider))}`}
+                    >
+                      {awaiting() ? "-" : format(totals()?.[field()] ?? 0)}
+                    </span>
                   </div>
-                  <p class="m-0 text-[12px] text-muted-foreground">
+                  <p class={`m-0 text-[12px] text-muted-foreground ${figures()}`}>
                     {props.metric === "cost"
                       ? `${formatPercent(share())} of cost · ${formatTokens(totals()?.totalTokens ?? 0)} tokens`
                       : `${formatPercent(share())} of tokens · ${formatUsd(totals()?.costUsd ?? 0)}`}
@@ -465,6 +506,8 @@ function UsageOverview(props: {
           <UsageChart
             usage={props.usage}
             providers={providers()}
+            isLoading={providerLoading}
+            emptyText={updating() ?? NO_ACTIVITY}
             metric={props.metric}
             input={props.input}
           />
@@ -475,28 +518,36 @@ function UsageOverview(props: {
         <dl class="m-0 grid grid-cols-5 gap-x-6 gap-y-4 max-md:grid-cols-2">
           <div>
             <dt class={TOTAL_TERM}>Processed tokens</dt>
-            <dd class={TOTAL_VALUE}>{formatTokens(props.usage.totalTokens)}</dd>
+            <dd class={`${TOTAL_VALUE} ${total()}`}>{formatTokens(props.usage.totalTokens)}</dd>
           </div>
           <div>
             <dt class={TOTAL_TERM}>Cached input</dt>
-            <dd class={TOTAL_VALUE}>{formatTokens(props.usage.cachedInputTokens)}</dd>
+            <dd class={`${TOTAL_VALUE} ${total()}`}>
+              {formatTokens(props.usage.cachedInputTokens)}
+            </dd>
           </div>
           <div>
             <dt class={TOTAL_TERM}>Uncached input</dt>
-            <dd class={TOTAL_VALUE}>{formatTokens(props.usage.uncachedInputTokens)}</dd>
+            <dd class={`${TOTAL_VALUE} ${total()}`}>
+              {formatTokens(props.usage.uncachedInputTokens)}
+            </dd>
           </div>
           <div>
             <dt class={TOTAL_TERM}>Output</dt>
-            <dd class={TOTAL_VALUE}>{formatTokens(props.usage.outputTokens)}</dd>
+            <dd class={`${TOTAL_VALUE} ${total()}`}>{formatTokens(props.usage.outputTokens)}</dd>
           </div>
           <div>
             <dt class={TOTAL_TERM}>Cache savings</dt>
-            <dd class={TOTAL_VALUE}>{formatUsd(props.usage.costQuality.cacheSavingsUsd)}</dd>
+            <dd class={`${TOTAL_VALUE} ${total()}`}>
+              {formatUsd(props.usage.costQuality.cacheSavingsUsd)}
+            </dd>
           </div>
         </dl>
       </section>
       <Show when={props.usage.totalTokens > 0}>
-        <section class="grid grid-cols-[repeat(auto-fit,minmax(18rem,1fr))] gap-x-12 gap-y-8">
+        <section
+          class={`grid grid-cols-[repeat(auto-fit,minmax(18rem,1fr))] gap-x-12 gap-y-8 ${total()}`}
+        >
           <Show
             when={props.metric === "cost"}
             fallback={
@@ -561,7 +612,7 @@ function UsageOverview(props: {
                   fallback={
                     <tr>
                       <td colspan={providers().length + 3} class={EMPTY_CELL}>
-                        No activity in this window.
+                        {updating() ?? NO_ACTIVITY}
                       </td>
                     </tr>
                   }
@@ -576,13 +627,13 @@ function UsageOverview(props: {
                         </td>
                         <For each={providers()}>
                           {(provider) => (
-                            <td class={FIGURE}>
+                            <td class={`${FIGURE} ${figureClass(providerLoading(provider))}`}>
                               {formatUsd(period.byProvider.get(provider)?.costUsd ?? 0)}
                             </td>
                           )}
                         </For>
-                        <td class={STRONG_FIGURE}>{formatUsd(period.costUsd)}</td>
-                        <td class={FIGURE}>{formatTokens(period.totalTokens)}</td>
+                        <td class={`${STRONG_FIGURE} ${total()}`}>{formatUsd(period.costUsd)}</td>
+                        <td class={`${FIGURE} ${total()}`}>{formatTokens(period.totalTokens)}</td>
                       </tr>
                     )}
                   </For>
@@ -608,7 +659,7 @@ function UsageOverview(props: {
                 fallback={
                   <tr>
                     <td colspan={5} class={EMPTY_CELL}>
-                      No activity in this window.
+                      {updating() ?? NO_ACTIVITY}
                     </td>
                   </tr>
                 }
@@ -622,6 +673,7 @@ function UsageOverview(props: {
                         : isModelCostUnknown(model)
                           ? null
                           : model.costShare;
+                    const figures = () => figureClass(providerLoading(model.provider));
                     return (
                       <tr>
                         <td
@@ -635,7 +687,7 @@ function UsageOverview(props: {
                             {model.model}
                           </span>
                           <Show when={value() > 0 && peak() > 0}>
-                            <span class="mt-1.5 block h-0.5 max-w-48">
+                            <span class={`mt-1.5 block h-0.5 max-w-48 ${figures()}`}>
                               <span
                                 class="block h-full rounded-full"
                                 style={{
@@ -646,17 +698,17 @@ function UsageOverview(props: {
                             </span>
                           </Show>
                         </td>
-                        <td class={STRONG_FIGURE}>
+                        <td class={`${STRONG_FIGURE} ${figures()}`}>
                           {isModelCostUnknown(model) ? (
                             <span class="text-muted-foreground">Unpriced</span>
                           ) : (
                             formatUsd(model.costUsd)
                           )}
                         </td>
-                        <td class={`${FIGURE} max-md:hidden`}>
+                        <td class={`${FIGURE} max-md:hidden ${figures()}`}>
                           {share() === null ? "" : formatPercent(share()!)}
                         </td>
-                        <td class={FIGURE}>{formatTokens(model.totalTokens)}</td>
+                        <td class={`${FIGURE} ${figures()}`}>{formatTokens(model.totalTokens)}</td>
                       </tr>
                     );
                   }}
@@ -716,11 +768,14 @@ const CHART_WIDTH = 960;
 const CHART_HEIGHT = 260;
 const CHART_TOP = 8;
 const CHART_TICKS = 4;
+const PLACEHOLDER_TICKS = Array.from({ length: CHART_TICKS + 1 }, (_, index) => index);
 
 // Follows apps/web/src/components/usage/UsageProviderChart.tsx, without its hover tooltip.
 function UsageChart(props: {
   usage: MergedUsage;
   providers: readonly UsageProviderKind[];
+  isLoading: (provider: UsageProviderKind) => boolean;
+  emptyText: string;
   metric: "cost" | "tokens";
   input: IWireUsageInput;
 }) {
@@ -737,17 +792,17 @@ function UsageChart(props: {
     );
     return slots.map((slot) => ({ Slot: slot, Row: rows.get(slot) }));
   });
-  const scale = createMemo(() =>
-    niceScale(
-      Math.max(
-        0,
-        ...points().flatMap((point) =>
-          props.providers.map((provider) => point.Row?.byProvider.get(provider)?.[field()] ?? 0),
-        ),
+  const scale = createMemo(() => {
+    const peak = Math.max(
+      0,
+      ...points().flatMap((point) =>
+        props.providers.map((provider) => point.Row?.byProvider.get(provider)?.[field()] ?? 0),
       ),
-      CHART_TICKS,
-    ),
-  );
+    );
+    return peak === 0 && props.providers.some(props.isLoading)
+      ? { Max: CHART_TICKS, Ticks: PLACEHOLDER_TICKS, Labeled: false }
+      : { ...niceScale(peak, CHART_TICKS), Labeled: true };
+  });
   const x = (index: number) =>
     points().length < 2 ? 0 : (index * CHART_WIDTH) / (points().length - 1);
   const y = (value: number) =>
@@ -778,7 +833,7 @@ function UsageChart(props: {
       fallback={
         <div class="flex h-[260px] flex-col items-center justify-center gap-2 text-[13px] text-muted-foreground">
           <ChartNoAxesColumn />
-          No activity in this window.
+          {props.emptyText}
         </div>
       }
     >
@@ -790,7 +845,7 @@ function UsageChart(props: {
                 class="absolute right-0 -translate-y-1/2 text-[10px] text-muted-foreground tabular-nums"
                 style={{ top: `${(y(tick) / CHART_HEIGHT) * 100}%` }}
               >
-                {tick === 0 ? "0" : format(tick)}
+                {!scale().Labeled ? "" : tick === 0 ? "0" : format(tick)}
               </span>
             )}
           </For>
@@ -818,6 +873,7 @@ function UsageChart(props: {
             {(provider) => (
               <path
                 d={`${line(provider)} L${CHART_WIDTH},${CHART_HEIGHT} L0,${CHART_HEIGHT} Z`}
+                class={figureClass(props.isLoading(provider))}
                 fill={PROVIDERS[provider].Color}
                 fill-opacity="0.12"
               />
@@ -827,6 +883,7 @@ function UsageChart(props: {
             {(provider) => (
               <path
                 d={line(provider)}
+                class={figureClass(props.isLoading(provider))}
                 fill="none"
                 stroke={PROVIDERS[provider].Color}
                 stroke-width="2"

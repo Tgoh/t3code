@@ -11,6 +11,8 @@ const KEY = "treflex-web:usage-summaries";
 
 export interface IHeldUsage {
   Summary: IWireUsageSummary;
+  /** The scan settings it was read with; null for one kept from an earlier visit. */
+  Scan: string | null;
   /** When it was read; null for one kept from an earlier visit, which is always read again. */
   ReadAt: number | null;
 }
@@ -26,6 +28,7 @@ interface IHoldUsageEffect extends Effect {
   $Type: "holdUsage";
   EnvironmentId: string;
   Input: IWireUsageInput;
+  Scan: string | null;
   Summary: IWireUsageSummary;
   Now: number;
 }
@@ -63,7 +66,7 @@ export function heldUsage(effect: Omit<IHeldUsageEffect, "$Type">): IHeldUsage |
   const held = memory.get(key);
   if (held !== undefined) {
     held.UsedAt = effect.Now;
-    return { Summary: held.Summary, ReadAt: held.ReadAt };
+    return { Summary: held.Summary, Scan: held.Scan, ReadAt: held.ReadAt };
   }
   const stored = readStored()[key];
   if (
@@ -73,13 +76,18 @@ export function heldUsage(effect: Omit<IHeldUsageEffect, "$Type">): IHeldUsage |
   ) {
     return null;
   }
-  return { Summary: stored.Summary, ReadAt: null };
+  return { Summary: stored.Summary, Scan: null, ReadAt: null };
 }
 
 export function holdUsage(effect: Omit<IHoldUsageEffect, "$Type">): void {
   dropIdle(effect.Now);
   const key = keyOf(effect.EnvironmentId, effect.Input);
-  memory.set(key, { Summary: effect.Summary, ReadAt: effect.Now, UsedAt: effect.Now });
+  memory.set(key, {
+    Summary: effect.Summary,
+    Scan: effect.Scan,
+    ReadAt: effect.Now,
+    UsedAt: effect.Now,
+  });
   if (
     effect.Input.resolution === "hour" ||
     effect.Summary.notModified === true ||
