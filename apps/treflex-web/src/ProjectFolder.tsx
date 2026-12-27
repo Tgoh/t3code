@@ -13,6 +13,8 @@ import Environment, {
   projectCommand,
 } from "./Environment";
 import {
+  Archive,
+  ArchiveX,
   ChevronRight,
   Copy,
   Ellipsis,
@@ -36,7 +38,7 @@ import Shell, {
 import { RenameInput } from "./ThreadCard";
 import { Button } from "./ui/Button";
 import { MenuItem, MenuPopup, MenuSeparator } from "./ui/Menu";
-import { toastManager } from "./ui/toastStore";
+import { stackedThreadToast, toastManager } from "./ui/toastStore";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -46,6 +48,8 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
 } from "./ui/AlertDialog";
+
+const archivedToastId = (projectId: string) => `project-archived:${projectId}`;
 
 export function ProjectMenu(props: {
   project: IWireProject;
@@ -61,6 +65,24 @@ export function ProjectMenu(props: {
   const environmentOpenMode = useSelect(openMode, environment);
   const command = (command: IProjectCommand) =>
     dispatch(projectCommand, environment, props.project.id, command);
+  const unarchive = (projectId: string) => {
+    toastManager.close(archivedToastId(projectId));
+    void dispatch(projectCommand, environment, projectId, { Kind: "unarchive" });
+  };
+  const archive = async () => {
+    const { id, title } = props.project;
+    if (!(await dispatch(projectCommand, environment, id, { Kind: "archive" }))) return;
+    toastManager.add({
+      ...stackedThreadToast({
+        type: "success",
+        title: `Archived ${title}`,
+        description: "Threads and files are kept. Unarchive it any time in Settings → Projects.",
+        timeout: 8_000,
+        actionProps: { children: "Undo", onClick: () => unarchive(id) },
+      }),
+      id: archivedToastId(id),
+    });
+  };
   return (
     <MenuPopup
       anchor={{ X: props.x, Y: props.y }}
@@ -120,6 +142,20 @@ export function ProjectMenu(props: {
         <EyeOff />
         Hide project
       </MenuItem>
+      <Show
+        when={props.project.archivedAt != null}
+        fallback={
+          <MenuItem onClick={() => void archive()}>
+            <Archive />
+            Archive project
+          </MenuItem>
+        }
+      >
+        <MenuItem onClick={() => unarchive(props.project.id)}>
+          <ArchiveX />
+          Unarchive project
+        </MenuItem>
+      </Show>
       <MenuSeparator />
       <MenuItem variant="destructive" onClick={props.onRemove}>
         <Trash2 />
