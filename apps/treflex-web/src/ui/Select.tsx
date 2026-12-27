@@ -147,7 +147,7 @@ export function Select(props: {
   const [towards, setTowards] = createSignal<"first" | "last">("first");
   const [trigger, setTrigger] = createSignal<HTMLButtonElement>();
   const [valueElement, setValueElement] = createSignal<HTMLElement>();
-  const [focused, setFocused] = createSignal(false);
+  const [focused, setFocused] = createSignal(false, { ownedWrite: true });
   const [shadow, setShadow] = createSignal<HTMLElement>();
   const root: IRoot = {
     value: () => props.value,
@@ -564,7 +564,8 @@ function SelectSurface(props: IPopupProps & { trigger: HTMLButtonElement }) {
   const root = useRoot();
   const surface = untrack(() => selectSurface(root, props));
   return (
-    <Portal>
+    // An open <dialog> is in the top layer, above anything mounted on the body.
+    <Portal mount={props.trigger.closest("dialog") ?? document.body}>
       <div
         ref={(held) => surface.backdrop(held)}
         role="presentation"

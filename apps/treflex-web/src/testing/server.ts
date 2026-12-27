@@ -33,10 +33,16 @@ import type { INotificationShow } from "../Infrastructure/notifications";
 import type { IPreferences } from "../Infrastructure/preferences";
 import type { IClosedTab } from "../Infrastructure/closedTabsMemory";
 import type { IRememberedPanel } from "../Infrastructure/rightPanelMemory";
+import type { IWireServerSettings } from "../Infrastructure/settings";
 import type { ISideChatFork } from "../Infrastructure/sideChatForks";
 import type { IRememberedTerminal } from "../Infrastructure/terminalMemory";
 import type { IToastRequest } from "../Infrastructure/toasts";
-import type { IWireHistoryPage, IWireShellItem, IWireThreadItem } from "../Infrastructure/wire";
+import {
+  type IWireHistoryPage,
+  type IWireShellItem,
+  type IWireThreadItem,
+  wireCodec,
+} from "../Infrastructure/wire";
 import type { IOpenThread } from "../OpenThread";
 import type { IProjectFaviconTarget } from "../projectIcon";
 import { getDefaultRoot, type IRoot, load, repairRestore } from "../Root";
@@ -71,7 +77,9 @@ export const replayProvider = (extra: Record<string, unknown> = {}) =>
   wireProvider("devReplay", [{ slug: "showcase", name: "Showcase", isDefault: true }], extra);
 
 export const WIRE_SETTINGS = {
-  ...Schema.encodeSync(ServerSettings)(DEFAULT_SERVER_SETTINGS),
+  ...(Schema.encodeSync(wireCodec(ServerSettings))(
+    DEFAULT_SERVER_SETTINGS,
+  ) as unknown as IWireServerSettings),
   providerInstances: { devReplay: { driver: "devReplay", enabled: true } },
 };
 
@@ -133,6 +141,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/environmentInfo")
   | typeof import("../Infrastructure/fileTreeMemory")
   | typeof import("../Infrastructure/licenses")
+  | typeof import("../Infrastructure/maintenance")
   | typeof import("../Infrastructure/modelMemory")
   | typeof import("../Infrastructure/notifications")
   | typeof import("../Infrastructure/preferences")
@@ -279,6 +288,7 @@ export async function connect({
     rememberFolders: () => {},
     archivedShell: () => ({ projects: [], threads: [] }),
     licenseNotices: () => [],
+    databaseNoticeDismissed: () => false,
     storedSideChatFork: (effect) => copy(sideChatForks.get(effect.ThreadId) ?? null),
     storedStash: () => [],
     storeSideChatFork: (effect) => {
