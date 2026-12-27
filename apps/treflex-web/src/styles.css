@@ -284,6 +284,12 @@
   color: var(--code-foreground) !important;
 }
 
+@media (hover: hover) {
+  .diff-render-surface diffs-container:not(:hover) [data-diff-copy-path]:not(:focus-visible) {
+    opacity: 0;
+  }
+}
+
 [data-app-sidebar] {
   --background: var(--zinc-25);
   --foreground: var(--zinc-900);

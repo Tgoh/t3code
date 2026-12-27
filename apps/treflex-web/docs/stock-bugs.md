@@ -30,6 +30,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** reproduced on 2026-12-28 in the web client at 390 px on a branch with changes.
 - **Treflex:** shared it until 2026-12-28, when its toolbar took a second row in a narrow panel.
 
+## Diff panel: a failed expansion of unchanged lines shows nothing
+
+- **Where:** `loadDiffFiles` in `apps/web/src/components/DiffPanel.tsx`, whose errors `@pierre/diffs` only writes to the console.
+- **What goes wrong:** when a file changed after its diff was read, or can't be read, pressing the arrow beside "unmodified lines" does nothing. The message written for it, "This file changed since the diff was loaded. Refresh the diff to expand it.", never reaches the screen.
+- **Status:** reproduced on 2026-12-28 in the web client, by adding a line to a file just before pressing the arrow.
+- **Treflex:** doesn't share it. The message shows as a toast.
+
 ## Settings: Archive confirmation describes a second click it doesn't ask for
 
 - **Where:** the Archive confirmation row in `GeneralSettingsPanel`, `apps/web/src/components/settings/SettingsPanels.tsx`.
@@ -174,6 +181,27 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** a database in WAL mode keeps recent writes in a `-wal` file beside it until a checkpoint. The preview shows the tables without those rows and doesn't say any are missing; a database that was never checkpointed shows no tables at all.
 - **Status:** reproduced in stock web on 2026-12-28, with one row checkpointed and one only in the `-wal`: the preview showed one row.
 - **Treflex:** shares it, since it imports stock's worker.
+
+## Files: a half-written comment is lost when the tab or thread changes
+
+- **Where:** `localDraftText` of `DiffCommentAnnotation` in `apps/web/src/components/diffs/DiffCommentAnnotation.tsx`, which holds the text in the card, and `EditableFileSurface` in `apps/web/src/components/files/FilePreviewPanel.tsx`, which holds the card.
+- **What goes wrong:** opening another file's tab, or another thread, throws away a comment being written on a file's lines, without a word. Scrolling its lines away keeps it.
+- **Status:** reproduced in stock web on 2026-12-28, for a tab and for a thread.
+- **Treflex:** doesn't share it. The text is kept with the file's tab.
+
+## Files: a comment stays on its line number when the file changes on disk
+
+- **Where:** `EditableFileSurface` in `apps/web/src/components/files/FilePreviewPanel.tsx`. The editor moves its comments with the person's own edits, but a reload only replaces the text.
+- **What goes wrong:** when an agent adds or removes lines above it, a comment being written ends up under different code, and those lines are what it sends. One already in the message keeps the lines it was made on.
+- **Status:** reproduced in stock web on 2026-12-28, with a line added above a half-written comment.
+- **Treflex:** doesn't share it, unless the change touched the comment's own lines: then it stays on its line number.
+
+## Files: a selection made with quick keys can be dropped
+
+- **Where:** the `selectionchange` listener in Pierre's editor (`@pierre/diffs`, `editor/editor.js`), which takes the browser's own caret as the selection. Pierre moves its selection on Shift and an arrow key, and leaves the browser's caret behind.
+- **What goes wrong:** a `selectionchange` left over from the click or Home key before it can land after the selection is made, and replaces it with a bare caret, so Quote and Comment don't appear.
+- **Status:** reproduced in treflex's browser tests on 2026-12-28, in about 1 run in 100 with keys sent within 20 ms of each other, and every time with the event sent by hand. Not seen with a person typing, and not tried in stock, which uses the same editor.
+- **Treflex:** shares it.
 
 ## Find: matches keep the light theme's colours in the dark theme
 

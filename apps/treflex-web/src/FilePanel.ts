@@ -60,6 +60,21 @@ export interface IFilePanel extends Entity<IFilePanel> {
   Saves: number;
   /** Its next showing reads it. */
   Stale: boolean;
+  /** The comment being written on its lines. */
+  Note: IFileNote | null;
+  /** The message's comments whose lines an edit took out, which the file no longer shows. */
+  LostNotes: string[];
+}
+
+/** A note on a file's lines, counted from 1, `End` included. */
+export interface IFileNote {
+  /** The `contextId` its record has, or gets once it's in the message. */
+  Id: string;
+  Start: number;
+  End: number;
+  /** The lines' own text, which finds them again in a changed file; null once an edit took them out. */
+  Lines: string | null;
+  Text: string;
 }
 
 export const attachmentSource = (attachment: IWireAttachment): IFileSource => ({

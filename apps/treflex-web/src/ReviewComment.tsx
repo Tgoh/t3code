@@ -48,6 +48,7 @@ export function ReviewCommentCard(props: { comment: ReviewCommentContextRecord }
 // Follows ReviewCommentContextChip in apps/web/src/components/composerContextPresentation.tsx.
 /** A record in a message: a comment on lines opens its card, and any other kind shows its name. */
 export function ContextRecordChip(props: {
+  /** The name in the message's text. A comment shows its record's, which follows its lines. */
   label: string;
   record: IContextRecord | undefined;
   copy?: string;
@@ -66,7 +67,7 @@ export function ContextRecordChip(props: {
         <ChipPopover
           color="var(--comment-link)"
           icon={isFileQuoteReviewComment(held()) ? <Quote /> : <MessageCircle />}
-          label={props.label}
+          label={held().label}
           kind={kindOf(held())}
           copy={props.copy}
           initialFocus={cardFocus}

@@ -25,10 +25,21 @@ import { useProvider, useSelect, useEntity, createProvider, useDispatch } from "
 
 import { copyText } from "./clipboard";
 import Environment from "./Environment";
-import { downloadUrl, useFileDownload } from "./fileDownload";
+import { attachFileToDraft } from "./ComposerAttachments";
+import { downloadUrl, fetchFile, useFileDownload } from "./fileDownload";
 import { dropFileDraft, editFile, fileDraftKey, type IFileRef, saveOverDisk } from "./FileDrafts";
 import { type createFileFocus, OfferFocus } from "./fileFocus";
 import { FileHeader, SUBHEADER, SurfaceAction } from "./FileHeader";
+import type { IFileNotes } from "./FileCodeView";
+import {
+  beginNote,
+  dropNote,
+  finishNote,
+  moveNotes,
+  quoteLines,
+  shownNotes,
+  writeNote,
+} from "./FileNotes";
 import type { IFilePanel, IFileRead, IFileSource } from "./FilePanel";
 import {
   attachmentNeedsText,
@@ -58,7 +69,14 @@ import {
   workspaceCopyable,
   workspaceMediaKind,
 } from "./filePreview";
-import { NOTICE, SourceView, SurfaceFailure, SurfaceLoading, useSignedMedia } from "./fileSurface";
+import {
+  type IQuoteLines,
+  NOTICE,
+  SourceView,
+  SurfaceFailure,
+  SurfaceLoading,
+  useSignedMedia,
+} from "./fileSurface";
 import {
   Check,
   ChevronRight,
@@ -66,6 +84,7 @@ import {
   Copy,
   Download,
   Eye,
+  MessageSquarePlus,
   RotateCw,
   Table2,
   TextWrap,
@@ -92,7 +111,7 @@ import { cleanupRef } from "./ui/cleanupRef";
 import { ScrollArea } from "./ui/ScrollArea";
 import { toastManager } from "./ui/toastStore";
 import { fileSurfaceId } from "./RightPanel";
-import { keepFile, reloadFile, settleFileReveal } from "./ThreadSession";
+import { keepFile, reloadFile, removeContextRecord, settleFileReveal } from "./ThreadSession";
 import { setPreferences } from "./Preferences";
 import { wordWrap } from "./Settings";
 
@@ -493,30 +512,51 @@ function SignedMedia(props: {
   );
 }
 
-// Follows `save` in apps/web/src/components/files/AttachmentFilePreview.tsx and
-// WorkspacePdfSaveAction in FilePreviewPanel.tsx: each press signs again, so an expired URL or a
-// rewritten file never downloads the server's error page.
-function SaveAction(props: { resource: AssetResource; name: string }) {
-  const environment = useProvider(Environment);
-  const environmentState = useEntity(environment);
+// Follows `prepareDownload` in apps/web/src/components/files/AttachmentFilePreview.tsx and
+// WorkspacePdfSaveAction in FilePreviewPanel.tsx.
+/** Signs a file's URL again on each call, so neither an expired one nor a rewritten file is read. */
+function useFreshUrl(resource: () => AssetResource): () => Promise<string> {
+  const environmentState = useEntity(useProvider(Environment));
   const signing = useProvider(MediaUrlProvider, () => ({ ...EMPTY_MEDIA_URL }));
-  const dispatch = useDispatch();
   const signingState = useEntity(signing);
+  const dispatch = useDispatch();
+  return async () => {
+    await dispatch(retryMediaUrl, signing, environmentState().EnvironmentId, untrack(resource));
+    const url = signingState().Url;
+    if (signingState().Failed || url === null)
+      throw new Error("Reconnect to the environment and try again.");
+    return url;
+  };
+}
+
+// Follows onAttachFile in apps/web/src/components/files/AttachmentFilePreview.tsx.
+function AddToChatAction(props: { resource: AssetResource; name: string; mimeType: string }) {
+  const sessionState = useEntity(useProvider(ThreadSession));
+  const freshUrl = useFreshUrl(() => props.resource);
+  const [attaching, setAttaching] = createSignal(false);
+  const attach = () => {
+    const { name, mimeType: type } = props;
+    setAttaching(true);
+    void attachFileToDraft(
+      sessionState().ThreadId,
+      async () => new File([await fetchFile(await freshUrl())], name, { type }),
+    ).finally(() => setAttaching(false));
+  };
+  return (
+    <SurfaceAction label="Add to chat" disabled={attaching()} onPress={attach}>
+      <MessageSquarePlus class="size-3.5" />
+    </SurfaceAction>
+  );
+}
+
+// Follows `save` in apps/web/src/components/files/AttachmentFilePreview.tsx.
+function SaveAction(props: { resource: AssetResource; name: string }) {
+  const freshUrl = useFreshUrl(() => props.resource);
   const [saving, setSaving] = createSignal(false);
   const save = async () => {
     setSaving(true);
     try {
-      await dispatch(
-        retryMediaUrl,
-        signing,
-        environmentState().EnvironmentId,
-        untrack(() => props.resource),
-      );
-      const url = signingState().Url;
-      if (signingState().Failed || url === null) {
-        throw new Error("Reconnect to the environment and try again.");
-      }
-      await downloadUrl(url, props.name);
+      await downloadUrl(await freshUrl(), props.name);
     } catch (cause) {
       toastManager.add({
         type: "error",
@@ -632,6 +672,9 @@ function AttachmentView(props: {
         )}
       </Show>
       <SaveAction resource={download()} name={props.name} />
+      <Show when={props.resource._tag === "attachment"}>
+        <AddToChatAction resource={download()} name={props.name} mimeType={props.mimeType} />
+      </Show>
     </>
   );
   return (
@@ -800,6 +843,7 @@ function WorkspaceFile(props: {
   const environmentState = useEntity(environment);
   const environmentWordWrap = useSelect(wordWrap, environment);
   const session = useProvider(ThreadSession);
+  const sessionState = useEntity(session);
   const thread = useProvider(OpenThread);
   const threadState = useEntity(thread);
   const downloadFile = useFileDownload();
@@ -905,6 +949,19 @@ function WorkspaceFile(props: {
     Cwd: props.source.Cwd,
     BaseDir: markdownBaseDir(path(), props.source.Cwd),
   });
+  const tab = untrack(() => fileSurfaceId(props.source));
+  const shown = createMemo(() => shownNotes(sessionState(), props.panel, text()?.Contents ?? ""));
+  const notes = (): IFileNotes => ({
+    Shown: shown(),
+    Begin: (note, contents) => void dispatch(beginNote, session, tab, note, contents),
+    Write: (text) => void dispatch(writeNote, session, tab, text),
+    Cancel: () => void dispatch(dropNote, session, tab),
+    Finish: (text, contents) => void dispatch(finishNote, session, tab, text, contents),
+    Delete: (id) => void dispatch(removeContextRecord, session, id),
+    Move: (moves, contents, base) => dispatch(moveNotes, session, tab, moves, contents, base),
+  });
+  const quote: IQuoteLines = (lines, contents) =>
+    void dispatch(quoteLines, session, path(), lines, contents);
   const source = (onEdit?: (contents: string, base: string) => Promise<void>) => (
     <SourceView
       name={path()}
@@ -916,6 +973,8 @@ function WorkspaceFile(props: {
       onRevealed={setRevealedId}
       positionKey={positionKey()}
       onEdit={onEdit}
+      notes={onEdit && notes()}
+      onQuote={quote}
     />
   );
   return (
@@ -1134,6 +1193,7 @@ function WorkspaceFile(props: {
                   revealedId={revealedId()}
                   onRevealed={setRevealedId}
                   positionKey={positionKey()}
+                  onQuote={quote}
                 />
               </Loading>
             )}

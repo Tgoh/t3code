@@ -102,6 +102,7 @@ import {
   type IKeptDiff,
   boundPatches,
   ignoresWhitespace,
+  isGitScope,
   keepDiff,
   keptDiffKey,
   loadDiff,
@@ -189,6 +190,7 @@ import {
   runMessage,
   threadSynchronized,
   timelineItem,
+  UNSETTLED_ITEM,
 } from "./OpenThread";
 import {
   type IRememberedSurface,
@@ -1286,6 +1288,29 @@ export const addContextRecord = action(function* addContextRecord(
   yield* setDraft(draft, Text, [record]);
   yield* publishToNearest(draft, "Draft/RecordAdded", { ThreadId: draft.ThreadId, Text, Cursor });
 });
+
+// Follows removeReviewComment in apps/web/src/composerDraftStore.ts.
+/** Takes a record's chip out of the draft, which leaves the record out of the message. */
+export const removeContextRecord = action(function* removeContextRecord(
+  draft: IThreadSession,
+  contextId: string,
+): ActionGenerator {
+  const { Text } = (yield* composerCaretEffect({ ThreadId: draft.ThreadId })) ?? {
+    Text: draft.Draft,
+  };
+  yield* setDraft(draft, removeInlineContextReference(Text, contextId).prompt);
+});
+
+/** Puts a record in place of the one with its id. The draft's text keeps the old one's label. */
+export const replaceContextRecord = action(
+  function* replaceContextRecord(draft: IThreadSession, record: IContextRecord): ActionGenerator {
+    const at = draft.Contexts.findIndex((held) => held.contextId === record.contextId);
+    if (at === -1) return;
+    draft.Contexts[at] = record;
+    yield* storeDraft(draft);
+  },
+  { redactArgs: true },
+);
 
 const attachReads = transientKind("Composer/AttachReads", { Count: 0 });
 
@@ -3368,11 +3393,52 @@ export const openDiffCommit = action(function* openDiffCommit(
   subject: string,
 ): ActionGenerator {
   const panel = yield* newDiff(draft, "commit", null, null, false, draft.ThreadId, {
-    Sha: sha,
-    Subject: subject,
+    Commit: { Sha: sha, Subject: subject },
   });
   openSurface(draft.Panels.Right, { Kind: "diff", Panel: panel });
   yield* panelChanged(draft);
+});
+
+/** Shows the edit one tool call recorded. `threadId` is the thread that ran it. */
+export const openToolCallDiff = action(function* openToolCallDiff(
+  draft: IThreadSession,
+  threadId: string,
+  itemId: string,
+): ActionGenerator {
+  const panel = yield* newDiff(draft, "tool-call", null, null, false, threadId, {
+    ToolCallId: itemId,
+  });
+  openSurface(draft.Panels.Right, { Kind: "diff", Panel: panel });
+  yield* panelChanged(draft);
+});
+
+// Follows `resolveToolCallDiffTarget` in apps/web/src/diffPanelStore.ts, and `toolCallRolledBack`
+// in apps/web/src/components/DiffPanel.tsx.
+/** Reads a tool call again once it has finished, and leaves one whose turn was rolled back. */
+export const followToolCall = action(function* followToolCall(
+  draft: IThreadSession,
+): ActionGenerator {
+  const panel = diffOf(draft.Panels.Right);
+  const { ToolCallId: itemId, ToolCall: held } = panel ?? {};
+  if (panel?.Scope !== "tool-call" || itemId === undefined) return;
+  const threads = (yield* getData(draft, "Replica"))?.OpenThreads ?? {};
+  const own = threads[draft.ThreadId];
+  const thread = threads[panel.ThreadId];
+  const rolledBack = (runs: IOpenThread | undefined, runId: string | null | undefined) =>
+    runId != null && runs?.Runs[runId]?.status === "rolled_back";
+  if (
+    rolledBack(thread, held?.runId) ||
+    Object.values(own?.Subagents ?? {}).some(
+      (subagent) => subagent.childThreadId === panel.ThreadId && rolledBack(own, subagent.runId),
+    )
+  ) {
+    yield* replaceDiff(draft, "branch");
+    yield* storePanel(draft);
+    return;
+  }
+  const now = thread?.TurnItems[itemId];
+  if (held == null || now === undefined || UNSETTLED_ITEM.has(now.status)) return;
+  if (now.updatedAt !== held.updatedAt) yield* reloadDiff(draft);
 });
 
 /** Compares the branch with another one; null goes back to the one the server picks. */
@@ -3422,7 +3488,7 @@ function* newDiff(
   file: string | null,
   followsLatest: boolean,
   threadId: string = draft.ThreadId,
-  commit?: IDiffPanel["Commit"],
+  target: Pick<IDiffPanel, "Commit" | "ToolCallId"> = {},
 ): ActionGenerator<IDiffPanel> {
   const held = diffOf(draft.Panels.Right);
   if (held !== null) keepShownDiff(draft, held);
@@ -3430,7 +3496,7 @@ function* newDiff(
   const toTurnCount =
     chosen === "turn" ? (turnCount ?? (yield* select(latestThreadDiffTurn, draft))) : null;
   const repository =
-    chosen === "turn"
+    chosen === "turn" || chosen === "tool-call"
       ? null
       : pickGitRepository(yield* select(diffGitRepositories, draft), held?.GitRepository);
   return yield* entity<IDiffPanel>({
@@ -3441,7 +3507,7 @@ function* newDiff(
     File: chosen === "turn" && file !== null && file.trim() !== "" ? file : null,
     Repository: null,
     GitRepository: repository?.RepositoryPath ?? held?.GitRepository ?? null,
-    ...(commit === undefined ? {} : { Commit: commit }),
+    ...target,
     ...(held?.ComparesWith === undefined ? {} : { ComparesWith: held.ComparesWith }),
     IgnoreWhitespace: settings.IgnoreWhitespace,
     Collapsed: {},
@@ -3466,6 +3532,7 @@ function* matchWhitespace(draft: IThreadSession, panel: IDiffPanel): ActionGener
   if (panel.IgnoreWhitespace === IgnoreWhitespace) return;
   keepShownDiff(draft, panel);
   panel.IgnoreWhitespace = IgnoreWhitespace;
+  if (panel.Scope === "tool-call") return;
   if (panel.Scope !== "turn" || panel.TurnCount !== null) clearDiff(panel);
   panel.Stale = true;
 }
@@ -3505,10 +3572,16 @@ export const followFileKind = action(function* followFileKind(
   yield* readShown(draft);
 });
 
-/** Tries again the file and folders that couldn't be read while the server was out of reach. */
+/** Tries again the file, folders and diff that couldn't be read while the server was out of reach. */
 export const followReconnect = action(function* followReconnect(
   draft: IThreadSession,
 ): ActionGenerator {
+  const diff = diffOf(draft.Panels.Right);
+  // Git status reads a Git scope again by itself.
+  if (diff?.Error !== undefined && !isGitScope(diff.Scope)) {
+    delete diff.Error;
+    diff.Stale = true;
+  }
   yield* readShown(draft);
   const tree = draft.Panels.Right.Tree;
   if (tree !== null && shownTree(draft.Panels.Right) !== null)
@@ -3567,6 +3640,19 @@ function* readDiff(draft: IThreadSession, panel: IDiffPanel): ActionGenerator {
         EnvironmentId: draft.EnvironmentId,
         ThreadId: panel.ThreadId,
         ToTurnCount: panel.TurnCount,
+      }),
+    );
+    return;
+  }
+  if (panel.Scope === "tool-call") {
+    panel.Stale = false;
+    if (panel.ToolCallId === undefined) return;
+    yield* handOff(
+      loadDiff(panel, {
+        Scope: "tool-call",
+        EnvironmentId: draft.EnvironmentId,
+        ThreadId: panel.ThreadId,
+        ItemId: panel.ToolCallId,
       }),
     );
     return;
@@ -3671,7 +3757,7 @@ export const followWorkspace = action(function* followWorkspace(
 });
 
 function* followTurns(draft: IThreadSession, panel: IDiffPanel): ActionGenerator {
-  if (panel.Scope === "commit") return;
+  if (panel.Scope === "commit" || panel.Scope === "tool-call") return;
   if (panel.Scope !== "turn") {
     if (panel.Latest && (yield* select(latestThreadDiffTurn, draft)) !== null)
       yield* replaceDiff(draft, "latest-turn");
@@ -3853,6 +3939,8 @@ export function* newFile(
     Revision: 0,
     Saves: 0,
     Stale: true,
+    Note: null,
+    LostNotes: [],
   });
 }
 
@@ -3990,7 +4078,7 @@ function rememberedSurface(surface: ISurface): IRememberedSurface {
       return { Kind: "files", Cwd: surface.Cwd, Trail: surface.Trail };
     case "diff": {
       const { ThreadId, Scope, TurnCount, Latest, File, Repository, GitRepository } = surface.Panel;
-      const { Commit, ComparesWith } = surface.Panel;
+      const { Commit, ComparesWith, ToolCallId } = surface.Panel;
       return {
         Kind: "diff",
         ThreadId,
@@ -4002,6 +4090,7 @@ function rememberedSurface(surface: ISurface): IRememberedSurface {
         GitRepository,
         ...(Commit === undefined ? {} : { Commit: { ...Commit } }),
         ...(ComparesWith === undefined ? {} : { ComparesWith }),
+        ...(ToolCallId === undefined ? {} : { ToolCallId }),
       };
     }
   }

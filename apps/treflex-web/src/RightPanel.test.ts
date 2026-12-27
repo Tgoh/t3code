@@ -4,12 +4,13 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import {
   openSideThread,
+  openToolDiff,
   openTurnDiff,
   panelShortcuts,
   selectThread,
   threadCommand,
 } from "./Environment";
-import type { IThreadCommand } from "./Infrastructure/commandEffects";
+import type { IThreadCommand, ITurnItemRequest } from "./Infrastructure/commandEffects";
 import type { IWireShellItem } from "./Infrastructure/wire";
 import { openTreeFile } from "./Files";
 import { diffOf, fileOf, isPreviewTab, movedOrder, shownSurface, surfaceId } from "./RightPanel";
@@ -70,6 +71,10 @@ async function beside(stored?: IStoredDrafts, shellLate = false) {
       branchDiff: () => {
         reads.push("branch diff");
         return { Diff: "patch", HeadRef: null, BaseRef: null, Truncated: false };
+      },
+      turnItem: (effect: ITurnItemRequest) => {
+        reads.push(`${effect.ThreadId} ${effect.ItemId}`);
+        return null;
       },
       readProjectFile: (effect: { Path: string }) => {
         if (effect.Path !== T3_PROJECT_FILE_NAME) reads.push(effect.Path);
@@ -442,6 +447,23 @@ describe("the right panel", () => {
     await after.file("six.ts");
     await after.pick("seven.ts");
     expect(after.tabs().slice(-3)).toEqual(["file:five.ts", "file:six.ts", "file:seven.ts"]);
+  });
+
+  it("opens a side thread's tool call in its host's panel, and reads it again after a reload", async () => {
+    const before = await beside();
+    await before.side("agent-1");
+    const { server } = before;
+    await server.runtime.dispatch(openToolDiff, server.envId(), "agent-1", "edit");
+    await settled();
+    expect(before.tabs()).toEqual(["thread:agent-1", "diff"]);
+
+    const after = await beside(server.stored);
+    expect(diffOf(after.panel())).toMatchObject({
+      Scope: "tool-call",
+      ThreadId: "agent-1",
+      ToolCallId: "edit",
+    });
+    expect(after.reads).toEqual(["agent-1 edit"]);
   });
 
   it("keeps a restored diff loading until its project arrives", async () => {
