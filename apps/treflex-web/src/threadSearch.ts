@@ -23,7 +23,7 @@ import type { IWireThreadShell } from "./Infrastructure/wire";
 export type IThreadSearchMatch = EnvironmentThreadSearchMatch;
 
 // threadSearchSubject caches by shell identity, and a wire row is folded in place, so a row's
-// search shell is rebuilt whenever the fields the subject reads change.
+// search shell is rebuilt whenever a field that the subject or the `@` menu's filter reads changes.
 const searchShells = new WeakMap<IWireThreadShell, { Source: string; Shell: ThreadSearchShell }>();
 
 const searchSource = (thread: IWireThreadShell): string =>
@@ -41,9 +41,13 @@ const searchSource = (thread: IWireThreadShell): string =>
     thread.settledOverride,
     thread.pinnedAt,
     thread.issues,
+    thread.archivedAt,
+    thread.lineage,
+    thread.delegatedFrom,
+    thread.handoff,
   ]);
 
-function searchShell(thread: IWireThreadShell, environmentId: string): ThreadSearchShell {
+export function searchShell(thread: IWireThreadShell, environmentId: string): ThreadSearchShell {
   const source = searchSource(thread);
   let held = searchShells.get(thread);
   if (held?.Source !== source) {

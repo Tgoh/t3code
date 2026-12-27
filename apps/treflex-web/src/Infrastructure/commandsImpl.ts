@@ -23,6 +23,7 @@ import {
   resumeThreadQueue,
   revertThreadCheckpoint,
   settleThread,
+  setThreadAutoSettle,
   setThreadRuntimeMode,
   snoozeThread,
   startThreadTurn,
@@ -228,6 +229,10 @@ export const startTurnImpl = implementation(startTurnEffect, async (input) => {
     runtimeMode: input.RuntimeMode,
     interactionMode: input.InteractionMode,
     dispatchMode: input.DispatchMode,
+    ...(input.ContinuesRunId === undefined
+      ? {}
+      : { manualContinuationOfRunId: RunId.make(input.ContinuesRunId) }),
+    ...(input.FreshContext === undefined ? {} : { freshContext: true }),
     ...(input.WaitForSession === undefined ? {} : { waitForSession: true }),
     ...(input.NewThread === null
       ? {}
@@ -337,7 +342,11 @@ export const respondRequestImpl = implementation(respondRequestEffect, async (in
     input.Dismiss
       ? dismissThreadUserInput(common)
       : input.Decision !== null
-        ? respondToThreadApproval({ ...common, decision: input.Decision })
+        ? respondToThreadApproval({
+            ...common,
+            decision: input.Decision,
+            ...(input.Feedback === undefined ? {} : { feedback: input.Feedback }),
+          })
         : respondToThreadUserInput({
             ...common,
             answers: input.Answers ?? {},
@@ -407,6 +416,8 @@ export const threadCommandImpl = implementation(threadCommandEffect, async (inpu
       return void (await run(snoozeThread({ ...common, snoozedUntil: command.Until })));
     case "unsnooze":
       return void (await run(unsnoozeThread({ ...common, reason: "user" })));
+    case "autoSettle":
+      return void (await run(setThreadAutoSettle({ ...common, enabled: command.Enabled })));
     case "pin":
       return void (await run(pinThread(common)));
     case "unpin":

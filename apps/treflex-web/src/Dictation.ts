@@ -52,6 +52,7 @@ declare module "treflex" {
       Before: string;
       Text: string;
       Mode: IDispatchMode | null;
+      Approvals: string[];
     };
   }
 }
@@ -74,6 +75,8 @@ export interface IRecording {
   StartedAt: number | null;
   /** A send made while recording, run once the transcript is in the draft. */
   SubmitMode: IDispatchMode | null;
+  /** The approvals on screen as that send was made, which it declines. */
+  SubmitApprovals: string[];
   /** The transcript was refused, so the idle that follows it keeps the error showing. */
   HoldError: boolean;
 }
@@ -86,6 +89,7 @@ const IDLE: IRecording = {
   ErrorAction: null,
   StartedAt: null,
   SubmitMode: null,
+  SubmitApprovals: [],
   HoldError: false,
 };
 
@@ -259,12 +263,14 @@ export const sendAfterDictation = action(function* sendAfterDictation(
   draft: IDictation,
   threadId: string,
   mode: IDispatchMode,
+  approvals: string[] = [],
 ): ActionGenerator {
   const state = yield* recordingMark(draft);
   if (state.ThreadId !== threadId || !dictationBusy(state.Phase) || state.Phase === "preparing")
     return;
   if (state.SubmitMode !== null) return;
   state.SubmitMode = mode;
+  state.SubmitApprovals = approvals;
   if (state.Phase === "recording") yield* resource(draft, "Voice/Dictation").stop();
 });
 
@@ -322,6 +328,7 @@ function* apply(draft: IDictation, message: IDictationMessage): ActionGenerator 
       Before: message.Before,
       Text: message.Text,
       Mode: mode,
+      Approvals: [...state.SubmitApprovals],
     });
     return;
   }

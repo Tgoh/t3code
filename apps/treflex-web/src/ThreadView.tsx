@@ -1212,7 +1212,11 @@ const ThreadBodyBody = () => {
           </div>
           <div class="flex flex-none gap-1">
             <UsageRing />
-            <ThreadMenu ref={(button) => (menuButton = button)} items={menuItems()} />
+            <ThreadMenu
+              ref={(button) => (menuButton = button)}
+              threadId={threadState().ThreadId}
+              items={menuItems()}
+            />
           </div>
         </PageHeader>
         <ThreadConversation

@@ -39,6 +39,10 @@ export const NavigationContext = createContext<INavigation>({
 
 export const useNavigation = () => useContext(NavigationContext);
 
+/** Brings a row of the open settings page into view. */
+export const scrollToSetting = (id: string) =>
+  document.querySelector(`[data-setting-id="${id}"]`)?.scrollIntoView({ block: "center" });
+
 export const COMPOSER_SELECTOR = "main .composer-lane textarea";
 export const SEARCH_SELECTOR = "[data-sidebar] input[type=search]";
 

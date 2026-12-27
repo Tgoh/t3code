@@ -6,6 +6,7 @@ import {
   resolveComposerDispatchMode,
 } from "@t3tools/client-runtime/state/composer-dispatch";
 import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
+import { parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import {
   useDispatch,
   useInFlight,
@@ -15,7 +16,7 @@ import {
   useSelect,
 } from "treflex-solid";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createSignal, flush, For, onSettled, Show } from "solid-js";
+import { createEffect, createSignal, flush, For, onCleanup, onSettled, Show } from "solid-js";
 
 import {
   admitFiles,
@@ -39,6 +40,7 @@ import { dictationTakesEscape } from "./composerFocusRedirect";
 import { CompactToggle, ModelPicker, PermissionsChip } from "./ComposerMenus";
 import { applyMenuItem, type IMenuItem, MENU_PLACEHOLDER } from "./composerMenu";
 import { composerScrollKey, type IComposerScrollKey } from "./composerScroll";
+import { createTypingGuard } from "./composerTypingGuard";
 import Dictation, {
   dictationBusy,
   cancelDictation,
@@ -49,15 +51,17 @@ import Dictation, {
   stopDictation,
 } from "./Dictation";
 import { DictationPill, DictationPreview, MicButton, useVoiceOffered } from "./DictationControls";
-import Environment from "./Environment";
+import Environment, { startSideChat } from "./Environment";
 import { loadEarlier } from "./HistoryWindow";
 import {
   ArrowUp,
   ChevronLeft,
   CornerUpRight,
+  Eraser,
   File as FileIcon,
   ListPlus,
   Paperclip,
+  Play,
   RefreshCw,
   X,
 } from "./icons";
@@ -76,6 +80,7 @@ import ThreadSession, {
   editFromHere,
   send as sendAction,
   addAttachments,
+  approvalPlaceholder,
   canSteer,
   cancelHeldSend,
   compactionOffer,
@@ -84,11 +89,15 @@ import ThreadSession, {
   followUpBehavior,
   heldSend,
   holdSend,
+  pendingApprovals,
   projectId,
   promptHistory,
   removeAttachment,
+  resumable,
+  resumeStopped,
   retryAttachment,
   setDraft,
+  setFreshSession,
   stopRun,
   stoppingRun,
 } from "./ThreadSession";
@@ -203,6 +212,8 @@ function SendButton(props: {
   canSteer: boolean;
   sending: boolean;
   held: boolean;
+  /** With nothing to send, it resumes the stopped run or held queue instead. */
+  resumes: boolean;
   disabled: boolean;
   blocked: string | null;
   /** The tokens this send compacts first, already formatted. */
@@ -225,8 +236,11 @@ function SendButton(props: {
     props.held
       ? "Sending when ready"
       : props.sending
-        ? "Sending"
+        ? props.resumes
+          ? "Resuming"
+          : "Sending"
         : (props.label ??
+          (props.resumes ? "Resume thread" : null) ??
           (props.compacts !== null
             ? "Compact and send"
             : mode() === "queue"
@@ -236,6 +250,7 @@ function SendButton(props: {
                 : "Submit message"));
   const tip = () =>
     props.blocked ??
+    (props.resumes ? "Resume thread" : null) ??
     (props.compacts !== null
       ? `Summarize ${props.compacts} tokens of history, then send`
       : props.running && props.canSteer
@@ -263,9 +278,11 @@ function SendButton(props: {
         when={!props.sending && !props.held}
         fallback={<Spinner size="sm" aria-hidden="true" />}
       >
-        <Show when={mode() !== "auto"} fallback={<ArrowUp />}>
-          <Show when={mode() === "queue"} fallback={<CornerUpRight />}>
-            <ListPlus />
+        <Show when={!props.resumes} fallback={<Play class="fill-current" />}>
+          <Show when={mode() !== "auto"} fallback={<ArrowUp />}>
+            <Show when={mode() === "queue"} fallback={<CornerUpRight />}>
+              <ListPlus />
+            </Show>
           </Show>
         </Show>
       </Show>
@@ -483,6 +500,38 @@ function HeldSendBanner(props: { preparing: number; onCancel: () => void }) {
   );
 }
 
+// Follows freshSessionBannerItem in apps/web/src/components/chat/ComposerFreshSession.tsx.
+function FreshSessionBanner(props: { onKeep: () => void }) {
+  return (
+    <div class={BANNER}>
+      <div class={BANNER_TITLE}>
+        <Eraser class="size-4 flex-none" />
+        <strong class="min-w-0 truncate" aria-live="polite">
+          Your next message starts a fresh session
+        </strong>
+        <span
+          class="w-0 min-w-0 grow truncate font-normal text-muted-foreground max-sm:sr-only"
+          data-tip="The agent won't see earlier messages in this thread."
+        >
+          The agent won't see earlier messages in this thread.
+        </span>
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          class="ml-auto"
+          aria-label="Keep the current session"
+          data-tip="Keep the current session"
+          onPointerDown={keepFocus}
+          onMouseDown={keepFocus}
+          onClick={() => props.onKeep()}
+        >
+          <X />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function StopButton(props: { stopping: boolean; class: string; onStop: () => void }) {
   return (
     <button
@@ -559,7 +608,15 @@ export function Composer(props: {
   const sessionPromptHistory = useSelect(promptHistory, session);
   const sessionEarlierPrompts = useSelect(earlierPrompts, session);
   const sessionEffectiveRuntimeMode = useSelect(effectiveRuntimeMode, session);
-  const sending = useInFlight(sendAction, () => sessionState());
+  const sessionPendingApprovals = useSelect(pendingApprovals, session);
+  const sessionApprovalPlaceholder = useSelect(approvalPlaceholder, session);
+  const sessionResumable = useSelect(resumable, session);
+  const resuming = useInFlight(resumeStopped, () => sessionState());
+  const sendingMessage = useInFlight(sendAction, () => sessionState());
+  const forkingSide = useInFlight(startSideChat, () => environmentState());
+  const sending = () =>
+    sendingMessage() || (forkingSide() && parseSideChatCommand(held().Draft) !== null);
+  const [pickingModel, setPickingModel] = createSignal(false);
   const rewinding = useInFlight(editFromHere, () => sessionState());
   const held = () => sessionState();
   const intake = useAttachmentIntake();
@@ -578,10 +635,12 @@ export function Composer(props: {
   const preview = (id: string) => files.value()?.Previews[id];
   const [pasteAsTextUntil, setPasteAsTextUntil] = createSignal(0);
   const noProvider = () => environmentState().Replica.Providers.length === 0;
+  const approvalAsked = () => !answering() && sessionApprovalPlaceholder() !== null;
   const placeholder = () => {
     const question = asked();
     if (question !== null) return answerPlaceholder(question);
-    return noProvider() ? "Enable a provider in Settings to send a message" : MENU_PLACEHOLDER;
+    if (noProvider()) return "Enable a provider in Settings to send a message";
+    return sessionApprovalPlaceholder() ?? MENU_PLACEHOLDER;
   };
   const text = () => answering()?.progress().CustomAnswer ?? held().Draft;
   const answerLocked = () => {
@@ -613,10 +672,22 @@ export function Composer(props: {
     (dictating() && preparing().length > 0 ? "Waiting for images to finish preparing" : null);
   const sendHeld = () => sessionHeldSend();
   const canSend = () =>
-    blocked() === null &&
-    !sending() &&
-    !sendHeld() &&
-    (held().Draft.trim() !== "" || held().Attachments.length > 0 || preparing().length > 0);
+    blocked() === null && !sending() && !resuming() && !sendHeld() && holdsMessage();
+  const holdsMessage = () =>
+    held().Draft.trim() !== "" || held().Attachments.length > 0 || preparing().length > 0;
+  const resumes = () =>
+    !answering() && !dictating() && !holdsMessage() && sessionResumable() !== null;
+  const [unseen, setUnseen] = createSignal<ReadonlySet<string>>(new Set());
+  const typingGuard = createTypingGuard(setUnseen);
+  onCleanup(() => typingGuard.dispose());
+  createEffect(
+    () => sessionPendingApprovals(),
+    (ids) => typingGuard.requests(ids),
+  );
+  const shownApprovals = () => sessionPendingApprovals().filter((id) => !unseen().has(id));
+  // Follows followUpBehavior in apps/web/src/components/chat/ChatComposer.tsx: a send declines the
+  // approvals shown, so it steers the run that waits on them.
+  const followUp = () => (shownApprovals().length > 0 ? "steer" : sessionFollowUpBehavior());
   const phone = createMediaQuery(`${PHONE_QUERY}, ${SHORT_TOUCH_QUERY}`);
   const [focused, setFocused] = createSignal(false);
   const overlays = useOverlays();
@@ -666,12 +737,13 @@ export function Composer(props: {
     if (overlays.open()) return;
     trace("composer left");
     setFocused(false);
+    typingGuard.leave();
   };
   const coarsePointer = createMediaQuery(COARSE_POINTER_QUERY);
   const alternateHeld = useAlternateHeld();
   const running = () => props.active === true;
   const requiresModifier = () => composerRequiresModifier(environmentSendShortcut(), held().Draft);
-  const compactTokens = () => (answering() ? null : sessionCompactionOffer());
+  const compactTokens = () => (answering() || resumes() ? null : sessionCompactionOffer());
   const compacts = () => {
     const tokens = compactTokens();
     return tokens === null || held().KeepFullHistory ? null : formatContextTokens(tokens);
@@ -686,18 +758,27 @@ export function Composer(props: {
     const mode = resolveComposerDispatchMode({
       running: running(),
       alternateModifier: alternate,
-      activeTurnDefault: sessionFollowUpBehavior(),
+      activeTurnDefault: followUp(),
       canSteer: sessionCanSteer(),
     });
+    const approvals = shownApprovals();
     if (dictating()) {
       props.onSend?.();
-      void dispatch(sendAfterDictation, dictation, held().ThreadId, mode);
+      typingGuard.release();
+      void dispatch(sendAfterDictation, dictation, held().ThreadId, mode, approvals);
       return;
     }
-    if (sendHeld()) return;
-    if (canSend()) props.onSend?.();
-    if (preparing().length > 0) dispatch(holdSend, session, mode);
-    else dispatch(sendAction, session, mode);
+    if (resumes()) {
+      if (resuming() || sending() || rewinding() || stopGuard.swallows()) return;
+      props.onSend?.();
+      dispatch(resumeStopped, session);
+      return;
+    }
+    if (!canSend()) return;
+    props.onSend?.();
+    typingGuard.release();
+    if (preparing().length > 0) dispatch(holdSend, session, mode, approvals);
+    else dispatch(sendAction, session, mode, approvals);
     if (phone()) textarea.blur();
   };
   const stop = () => {
@@ -738,6 +819,7 @@ export function Composer(props: {
   };
   const trackCursor = () => moveCaret(textarea.value, textarea.selectionStart);
   const writeDraft = (text: string, start: number, end: number) => {
+    typingGuard.typed();
     dispatch(setDraft, session, text);
     if (dictating())
       void dispatch(editDictation, dictation, held().ThreadId, {
@@ -754,9 +836,14 @@ export function Composer(props: {
   };
   const pick = (item: IMenuItem) => {
     const trigger = menu.open();
-    if (trigger === null) return;
+    if (trigger === null || item.Blocked) return;
     const next = applyMenuItem(held().Draft, trigger, item.Insert);
     replaceDraft(next.Text, next.Cursor);
+    if (item.BuiltIn === "model") {
+      setPickingModel(true);
+      return;
+    }
+    if (item.BuiltIn === "clear") dispatch(setFreshSession, session, true);
     textarea.focus();
   };
   const onMenuKey = (event: KeyboardEvent): boolean => {
@@ -938,6 +1025,9 @@ export function Composer(props: {
       <Show when={cloneSendBlock(clone()) !== null && clone()}>
         {(shown) => <ProjectCloneBanner clone={shown()} />}
       </Show>
+      <Show when={held().FreshSession && sessionPendingApprovals().length === 0}>
+        <FreshSessionBanner onKeep={() => dispatch(setFreshSession, session, false)} />
+      </Show>
       <Show when={sendHeld()}>
         <HeldSendBanner
           preparing={preparing().length}
@@ -962,7 +1052,11 @@ export function Composer(props: {
           event.preventDefault();
           send();
         }}
-        onFocusIn={() => setFocused(true)}
+        onFocusIn={(event) => {
+          setFocused(true);
+          if (event.target === textarea && !answering()) menu.scan();
+          typingGuard.focus();
+        }}
         onFocusOut={() => collapseFrame(collapseIfLeft)}
       >
         <Show when={collapsed()}>
@@ -984,11 +1078,12 @@ export function Composer(props: {
                 <SendButton
                   running={running()}
                   alternate={alternateHeld()}
-                  followUp={sessionFollowUpBehavior()}
+                  followUp={followUp()}
                   canSteer={sessionCanSteer()}
-                  sending={sending()}
+                  sending={sending() || resuming()}
                   held={sendHeld()}
-                  disabled={!canSend()}
+                  resumes={resumes()}
+                  disabled={!canSend() && (!resumes() || resuming())}
                   blocked={null}
                   compacts={compacts()}
                   shiftAlternate={requiresModifier()}
@@ -1112,7 +1207,7 @@ export function Composer(props: {
         <textarea
           ref={textarea}
           rows={2}
-          class={`block max-h-52 min-h-[69px] w-full resize-none border-0 bg-transparent px-4 pt-4 pb-2 text-[14px] leading-relaxed outline-none transition-opacity duration-150 [field-sizing:content] placeholder:text-muted-foreground placeholder:opacity-100 data-held:opacity-65 ${HIDDEN_COLLAPSED}`}
+          class={`block max-h-52 min-h-[69px] w-full resize-none border-0 bg-transparent px-4 pt-4 pb-2 text-[14px] leading-relaxed outline-none transition-opacity duration-150 [field-sizing:content] placeholder:text-muted-foreground placeholder:opacity-100 data-held:opacity-65 ${approvalAsked() ? "placeholder:truncate" : ""} ${HIDDEN_COLLAPSED}`}
           data-held={sendHeld() ? "" : undefined}
           data-composer-editor=""
           placeholder={placeholder()}
@@ -1176,6 +1271,8 @@ export function Composer(props: {
             );
             if (!enterSends(event, coarsePointer(), modifier, running())) return;
             event.preventDefault();
+            // In stock, Enter with the modifier sends the next queued message rather than resuming.
+            if (isAlternate(event) && resumes() && sessionResumable()?.QueueHeld) return;
             send(enterIsAlternate(event, modifier, IS_MAC));
           }}
         />
@@ -1224,7 +1321,7 @@ export function Composer(props: {
           </Show>
           <span class="flex-1" />
           <Show when={!(phone() && ownsVoice())}>
-            <ModelPicker />
+            <ModelPicker open={pickingModel()} onOpenChange={setPickingModel} />
             <Show when={compactTokens()}>{(tokens) => <CompactToggle tokens={tokens()} />}</Show>
             <Show when={!isDraft() && sessionEffectiveRuntimeMode() !== DEFAULT_RUNTIME_MODE}>
               <PermissionsChip />
@@ -1252,11 +1349,16 @@ export function Composer(props: {
             <SendButton
               running={running()}
               alternate={alternateHeld()}
-              followUp={sessionFollowUpBehavior()}
+              followUp={followUp()}
               canSteer={sessionCanSteer()}
-              sending={sending()}
+              sending={sending() || resuming()}
               held={sendHeld()}
-              disabled={!canSend() && !(dictating() && voice().Phase !== "preparing")}
+              resumes={resumes()}
+              disabled={
+                !canSend() &&
+                (!resumes() || resuming()) &&
+                !(dictating() && voice().Phase !== "preparing")
+              }
               blocked={blocked()}
               compacts={compacts()}
               shiftAlternate={requiresModifier()}

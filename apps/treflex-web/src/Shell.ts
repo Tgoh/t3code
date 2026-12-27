@@ -63,9 +63,9 @@ import { ServerError } from "./Infrastructure/serverError";
 import { toast } from "./Infrastructure/toasts";
 import {
   type ITitleBatch,
+  type ITitleRequest,
   settleTitleBatches,
   titleRegenerationToast,
-  titleRequest,
 } from "./titleRegeneration";
 import {
   expireInbox,
@@ -308,11 +308,9 @@ const titleBatchesOf = transientKind("Shell/TitleRegeneration", { Batches: [] as
 /** Waits for the rows to report the Regenerate title requests sent together, then toasts once. */
 export const trackTitleRegenerations = action(function* trackTitleRegenerations(
   draft: IShell,
-  requests: Array<{ ThreadId: string; RequestId: string }>,
+  requests: ITitleRequest[],
 ): ActionGenerator {
-  (yield* titleBatchesOf(draft)).Batches.push({
-    Requests: requests.map((request) => titleRequest(request.ThreadId, request.RequestId)),
-  });
+  (yield* titleBatchesOf(draft)).Batches.push({ Requests: requests });
   yield* settleTitles(draft);
 });
 
@@ -471,9 +469,25 @@ export function runStatus(status: IWireThreadShell["status"]): IThreadStatus {
   }
 }
 
+// Follows usePromotingDraftThreadKeys in apps/web/src/composerDraftStore.ts and asLaunchingThread in
+// packages/client-runtime/src/state/threadInbox.ts.
+/** The shell's rows, where a thread this client is launching reads as preparing until its first run lands. */
+function* listedThreads(draft: IShell): SelectorGenerator<IWireThreadShell[]> {
+  const sessions = (yield* getData(draft, "Selection"))?.ThreadSessions;
+  const launching = (id: string) =>
+    sessions?.[id]?.Launched === true || sessions?.[id]?.UnansweredSend?.Launch === true;
+  return Object.values(draft.Threads).map((thread) =>
+    runtimeStatus(thread) === null && launching(thread.id)
+      ? { ...thread, activityRunStatus: "preparing" }
+      : thread,
+  );
+}
+
 export function* sidebarThreads(draft: IShell): SelectorGenerator<IWireThreadShell[]> {
   return sortActiveThreadsByOrderKey(
-    Object.values(draft.Threads).filter((thread) => isListedThreadLineage(thread.lineage as never)),
+    (yield* listedThreads(draft)).filter((thread) =>
+      isListedThreadLineage(thread.lineage as never),
+    ),
   );
 }
 
@@ -871,7 +885,7 @@ export const holdRows = action(function* holdRows(draft: IShell, held: boolean):
   const inbox = yield* inboxOf(draft);
   const subagents = yield* select(subagentRequests, draft);
   hold.Working = Object.fromEntries(
-    Object.values(draft.Threads).map((thread) => [
+    (yield* select(listedThreads, draft)).map((thread) => [
       thread.id,
       isWorkingIn(inbox, thread.id, threadWorking(thread, subagents[thread.id])),
     ]),
@@ -890,7 +904,7 @@ export const followInbox = action(function* followInbox(draft: IShell): ActionGe
   const openId = yield* select(sidebarRowThreadId, draft);
   observeInbox(
     inbox,
-    Object.values(draft.Threads).map((thread) =>
+    (yield* select(listedThreads, draft)).map((thread) =>
       inboxFacts(
         thread,
         subagents[thread.id],

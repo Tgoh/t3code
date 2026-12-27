@@ -1,5 +1,6 @@
 import { formatWorkingDurationLabel } from "@t3tools/client-runtime/state/models";
 import {
+  pickSnoozePreset,
   resolveSnoozePresets,
   type SnoozePreset,
 } from "@t3tools/client-runtime/state/thread-settled";
@@ -7,7 +8,9 @@ import {
   hasUnseenCompletion,
   shouldRecedeThreadListRow,
 } from "@t3tools/client-runtime/state/thread-status";
+import { type EnvironmentMachineKind, resolveEnvironmentMachineKind } from "@t3tools/contracts";
 import { findSearchTokenRanges, type SearchRange } from "@t3tools/shared/paletteSearch";
+import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import { createMemo, createSignal, For, Match, onSettled, Show, Switch, untrack } from "solid-js";
 import { useResource, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
@@ -24,14 +27,19 @@ import {
   CircleCheck,
   CircleDashed,
   Clock,
+  Cloud,
   Ellipsis,
+  FolderGit2,
   GitBranch,
+  Laptop,
   Mail,
   MessageCircleQuestion,
+  Monitor,
   PenLine,
   Pin,
   PinOff,
   RefreshCw,
+  Server,
   ShieldQuestion,
   Trash2,
   Undo2,
@@ -62,7 +70,9 @@ import Shell, {
   sidebarRowThreadId,
   subagentRequests,
 } from "./Shell";
+import { PullRequestLines } from "./PullRequestLines";
 import type { IInstanceBadge } from "./modelOptions";
+import type { ISweepAction } from "./rowSweep";
 import { modelDisplay } from "./ThreadSession";
 import { confirmationCopy, type IThreadConfirmation } from "./threadSelection";
 import { relativeTime, shortTimestamp, timeUntil } from "./timestamps";
@@ -86,21 +96,26 @@ import {
   AlertDialogTitle,
 } from "./ui/AlertDialog";
 import { Button } from "./ui/Button";
+import { MiddleTruncate } from "./ui/MiddleTruncate";
 import { toastManager } from "./ui/toastStore";
 import { hoverCard } from "./ui/Tooltip";
+import { observeVisibleAnimation } from "./ui/visibleAnimation";
 import { longPress, useSidebarSheet } from "./viewport";
 import {
   archiveThread,
+  deleteThreads,
   regenerateTitles,
   selectThread,
   settleThread,
   settleThreads,
+  snoozeThreads,
   threadCommand,
 } from "./Environment";
 import {
   confirmThreadArchive,
   confirmThreadDelete,
   confirmThreadUnpin,
+  snoozePresets,
   timestampFormat,
 } from "./Settings";
 import { minute } from "./Infrastructure/clock";
@@ -118,8 +133,9 @@ const CARD_SLOT =
   "inline-flex h-5 flex-none items-center group-data-quiet/card:opacity-70 group-hover/card:invisible group-focus-visible/card:invisible group-has-[:focus-visible]/card:invisible [@media(hover:hover)]:group-focus-within/card:invisible";
 // Laid over the line's end, so showing them can't rewrap the title. The row's tint is see-through in
 // dark theme, so covering the title takes the sidebar's surface and grain under the tint.
-const CARD_ACTIONS =
-  "invisible absolute top-0 -right-1 inline-flex h-5 items-center gap-0.5 bg-(--row-surface) bg-[linear-gradient(var(--row-tint),var(--row-tint)),var(--surface-grain)] bg-size-[256px_256px] pl-1 before:absolute before:inset-y-0 before:right-full before:w-4 before:bg-(--row-surface) before:bg-[linear-gradient(var(--row-tint),var(--row-tint)),var(--surface-grain)] before:bg-size-[256px_256px] before:[mask-image:linear-gradient(to_right,transparent,black)] group-hover/card:visible group-focus-visible/card:visible group-has-[:focus-visible]/card:visible [@media(hover:hover)]:group-focus-within/card:visible";
+const CARD_LINE_END =
+  "absolute top-0 inline-flex h-5 items-center gap-0.5 bg-(--row-surface) bg-[linear-gradient(var(--row-tint),var(--row-tint)),var(--surface-grain)] bg-size-[256px_256px] pl-1 before:absolute before:inset-y-0 before:right-full before:w-4 before:bg-(--row-surface) before:bg-[linear-gradient(var(--row-tint),var(--row-tint)),var(--surface-grain)] before:bg-size-[256px_256px] before:[mask-image:linear-gradient(to_right,transparent,black)]";
+const CARD_ACTIONS = `${CARD_LINE_END} invisible -right-1 group-hover/card:visible group-focus-visible/card:visible group-has-[:focus-visible]/card:visible [@media(hover:hover)]:group-focus-within/card:visible`;
 const CARD_ACTION =
   "inline-flex h-5 cursor-pointer items-center gap-1 rounded-sm border-0 bg-transparent px-1 py-0 text-[12px] leading-4 text-muted-foreground hover:bg-accent hover:text-foreground [&_svg]:size-3.5";
 
@@ -207,9 +223,76 @@ function StatusIcon(props: { status: IShownStatus }) {
   );
 }
 
+function SweepBadge(props: { action: ISweepAction }) {
+  return (
+    <span
+      role="status"
+      class="inline-flex h-5 shrink-0 items-center gap-1 rounded-sm border border-primary/40 bg-primary/10 px-1.5 text-2xs font-medium text-primary [&_svg]:size-3"
+    >
+      <Switch>
+        <Match when={props.action === "settle"}>
+          <CircleCheck />
+          Settle
+        </Match>
+        <Match when={props.action === "unsettle"}>
+          <Undo2 />
+          Un-settle
+        </Match>
+        <Match when={props.action === "unsnooze"}>
+          <AlarmClockOff />
+          Wake
+        </Match>
+      </Switch>
+    </span>
+  );
+}
+
 interface IModelDisplay {
   Driver: string | undefined;
   Name: string;
+}
+
+function MachineIcon(props: { kind: EnvironmentMachineKind }) {
+  return (
+    <Switch fallback={<Server />}>
+      <Match when={props.kind === "cloud"}>
+        <Cloud />
+      </Match>
+      <Match when={props.kind === "desktop"}>
+        <Monitor />
+      </Match>
+      <Match when={props.kind === "laptop"}>
+        <Laptop />
+      </Match>
+    </Switch>
+  );
+}
+
+// Follows ActivityShimmerOverlay in apps/web/src/components/chat/TimelineRowParts.tsx.
+/** A title being regenerated: one muted line that a band of light runs across. */
+function RegeneratingTitle(props: { title: string }) {
+  return (
+    <span
+      class="relative min-w-0 flex-1 truncate text-[14px] leading-5 font-medium text-muted-foreground"
+      aria-busy="true"
+      ref={observeVisibleAnimation()}
+    >
+      {props.title}
+      <span
+        aria-hidden="true"
+        class="live-activity-focus pointer-events-none absolute inset-y-0 select-none"
+      >
+        <span class="live-activity-focus-counter block">
+          <span class="live-activity-focus-aligned block truncate text-foreground">
+            {props.title}
+          </span>
+        </span>
+      </span>
+      <span role="status" class="sr-only">
+        Regenerating title
+      </span>
+    </span>
+  );
 }
 
 function ThreadHoverCard(props: {
@@ -224,6 +307,9 @@ function ThreadHoverCard(props: {
 }) {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
+  // Follows formatWorktreePathForDisplay in apps/web/src/worktreeCleanup.ts.
+  const worktree = () => props.thread.worktreePath?.split(/[\\/]/).findLast((part) => part !== "");
+  const pullRequests = () => visibleThreadPullRequests(props.thread.pullRequests ?? []);
   return (
     <div class="flex min-w-0 flex-col gap-2 px-1 py-2">
       <div class="truncate leading-tight font-medium">{props.thread.title}</div>
@@ -249,11 +335,23 @@ function ThreadHoverCard(props: {
           />
           <span>{props.projectName}</span>
         </div>
+        <div class={hoverLine}>
+          <MachineIcon kind={resolveEnvironmentMachineKind(environmentState().Replica.Config)} />
+          <span>{environmentState().Label}</span>
+        </div>
         <Show when={props.thread.branch}>
           {(branch) => (
             <div class={hoverLine}>
               <GitBranch />
-              <span>{branch()}</span>
+              <MiddleTruncate value={branch()} />
+            </div>
+          )}
+        </Show>
+        <Show when={worktree()}>
+          {(name) => (
+            <div class={hoverLine}>
+              <FolderGit2 />
+              <MiddleTruncate value={name()} />
             </div>
           )}
         </Show>
@@ -286,6 +384,11 @@ function ThreadHoverCard(props: {
           </div>
         </Show>
       </div>
+      <Show when={pullRequests().length > 0}>
+        <div class="border-t border-border/60 pt-2 pl-0.5 text-muted-foreground">
+          <PullRequestLines links={pullRequests()} />
+        </div>
+      </Show>
     </div>
   );
 }
@@ -335,6 +438,10 @@ export function ThreadCard(props: {
   /** Starts a drag that reorders the row; a touch drag's long-press also stands in for the menu's. */
   onDragStart?: ((event: PointerEvent) => void) | undefined;
   dragging?: boolean;
+  /** Presses an action button, which a drag across other rows applies to each. */
+  onSweepStart?: ((event: PointerEvent, action: ISweepAction) => void) | undefined;
+  /** What a sweep over this row would do to it. */
+  sweep?: ISweepAction | null;
   /** In the sidebar's multi-selection; a search result never is. */
   multiSelected?: boolean;
   /** Takes a click that changes the multi-selection, returning whether it did. */
@@ -448,29 +555,27 @@ export function ThreadCard(props: {
     event.stopPropagation();
     dispatch(threadCommand, environment, props.thread.id, command);
   };
+  const swept = () => props.sweep != null;
   const press = longPress((x, y) => props.onMenu(x, y));
   const title = () => (
-    <Show
-      when={props.renaming}
+    <Switch
       fallback={
         <span
-          class={`line-clamp-2 min-w-0 flex-1 text-[14px] wrap-anywhere leading-5 font-medium text-sidebar-foreground group-data-receded/card:font-normal group-data-receded/card:text-[color-mix(in_srgb,var(--sidebar-foreground)_75%,transparent)] group-data-receded/card:group-hover/card:text-sidebar-foreground group-data-read/card:font-normal group-data-quiet/card:font-normal group-data-quiet/card:text-sidebar-muted-foreground data-regenerating:opacity-60 ${MARK}`}
-          data-regenerating={props.thread.titleRegeneration != null ? "" : undefined}
-          aria-busy={props.thread.titleRegeneration != null ? "true" : undefined}
+          class={`line-clamp-2 min-w-0 flex-1 text-[14px] wrap-anywhere leading-5 font-medium text-sidebar-foreground group-data-receded/card:font-normal group-data-receded/card:text-[color-mix(in_srgb,var(--sidebar-foreground)_75%,transparent)] group-data-receded/card:group-hover/card:text-sidebar-foreground group-data-read/card:font-normal group-data-quiet/card:font-normal group-data-quiet/card:text-sidebar-muted-foreground ${MARK}`}
         >
           <Show when={props.search} fallback={props.thread.title}>
             {(search) => <Highlighted text={props.thread.title} ranges={search().ranges} />}
           </Show>
-          <Show when={props.thread.titleRegeneration != null}>
-            <span role="status" class="sr-only">
-              Regenerating title
-            </span>
-          </Show>
         </span>
       }
     >
-      <RenameInput title={props.thread.title} onDone={renamed} />
-    </Show>
+      <Match when={props.renaming}>
+        <RenameInput title={props.thread.title} onDone={renamed} />
+      </Match>
+      <Match when={props.thread.titleRegeneration != null}>
+        <RegeneratingTitle title={props.thread.title} />
+      </Match>
+    </Switch>
   );
   const provider = () => (
     <Show when={props.showProvider}>
@@ -485,6 +590,7 @@ export function ThreadCard(props: {
       id={props.search?.id}
       role={props.search ? "option" : undefined}
       aria-selected={props.search ? (props.search.highlighted ? "true" : "false") : undefined}
+      data-thread-item={props.thread.id}
       data-pin-id={props.onDragStart ? props.thread.id : undefined}
       data-pin-folder={props.onDragStart ? props.thread.projectId : undefined}
       data-dragging={props.dragging ? "" : undefined}
@@ -500,7 +606,7 @@ export function ThreadCard(props: {
         data-compact={props.compact ? "" : undefined}
         data-pinned={props.thread.pinnedAt != null ? "" : undefined}
         data-selected={selected() ? "" : undefined}
-        data-multi-selected={props.multiSelected === true ? "" : undefined}
+        data-multi-selected={props.multiSelected === true || swept() ? "" : undefined}
         aria-pressed={props.onSelectionClick && props.multiSelected === true ? "true" : undefined}
         data-highlighted={props.search?.highlighted === true ? "" : undefined}
         data-quiet={quiet() ? "" : undefined}
@@ -572,7 +678,7 @@ export function ThreadCard(props: {
           <span class="sr-only">
             {[statusText(), background() ? BACKGROUND_LABEL : ""].filter(Boolean).join(", ")}
           </span>
-          <span class={CARD_SLOT}>
+          <span class={swept() ? `${CARD_SLOT} invisible` : CARD_SLOT}>
             <Show
               when={status()}
               fallback={
@@ -599,7 +705,15 @@ export function ThreadCard(props: {
               )}
             </Show>
           </span>
-          <span class={CARD_ACTIONS}>
+          <Show when={props.sweep}>
+            {(action) => (
+              <span class={`${CARD_LINE_END} right-0`}>
+                <SweepBadge action={action()} />
+              </span>
+            )}
+          </Show>
+          {/* Hidden rather than removed: a finger's moves go to the button it pressed. */}
+          <span class={swept() ? "hidden" : CARD_ACTIONS}>
             <Switch>
               <Match when={props.section === "settled"}>
                 <button
@@ -607,6 +721,7 @@ export function ThreadCard(props: {
                   class={CARD_ACTION}
                   aria-label="Un-settle thread"
                   data-tip="Un-settle thread"
+                  onPointerDown={(event) => props.onSweepStart?.(event, "unsettle")}
                   onClick={(event) => act(event, { Kind: "unsettle" })}
                 >
                   <Undo2 />
@@ -618,6 +733,7 @@ export function ThreadCard(props: {
                   class={CARD_ACTION}
                   aria-label="Wake thread now"
                   data-tip="Wake thread now"
+                  onPointerDown={(event) => props.onSweepStart?.(event, "unsnooze")}
                   onClick={(event) => act(event, { Kind: "unsnooze" })}
                 >
                   <AlarmClockOff />
@@ -629,6 +745,7 @@ export function ThreadCard(props: {
                   class={CARD_ACTION}
                   aria-label="Settle thread"
                   data-tip="Settle thread"
+                  onPointerDown={(event) => props.onSweepStart?.(event, "settle")}
                   onClick={(event) => {
                     event.stopPropagation();
                     dispatch(settleThread, environment, props.thread.id);
@@ -675,25 +792,35 @@ export function ThreadCard(props: {
   );
 }
 
-function useSnoozePresets(canSnoozeNow: () => boolean) {
-  const environment = useProvider(Environment);
-  const environmentMinute = useSelect(minute, environment);
-  const environmentTimestampFormat = useSelect(timestampFormat, environment);
-  return createMemo(() =>
-    canSnoozeNow()
-      ? resolveSnoozePresets(new Date(environmentMinute()), {
-          formatTime: (date) => shortTimestamp(date.toISOString(), environmentTimestampFormat()),
-        })
-      : [],
-  );
-}
-
 function SnoozeSubmenu(props: {
   label: string;
-  presets: ReadonlyArray<SnoozePreset>;
   onSnooze: (until: string) => void;
   onCustom: () => void;
 }) {
+  const environment = useProvider(Environment);
+  const environmentMinute = useSelect(minute, environment);
+  const environmentPresets = useSelect(snoozePresets, environment);
+  const environmentTimestampFormat = useSelect(timestampFormat, environment);
+  const presets = createMemo(() =>
+    resolveSnoozePresets(new Date(environmentMinute()), {
+      presets: environmentPresets(),
+      formatTime: (date) => shortTimestamp(date.toISOString(), environmentTimestampFormat()),
+    }),
+  );
+  const pick = (preset: SnoozePreset) => {
+    const picked = pickSnoozePreset({
+      shown: presets(),
+      id: preset.id,
+      now: new Date(),
+      presets: environmentPresets(),
+    });
+    if (picked !== undefined) return props.onSnooze(picked.snoozedUntil);
+    toastManager.add({
+      type: "warning",
+      title: "Could not snooze thread",
+      description: "That snooze time has passed. Choose another time.",
+    });
+  };
   return (
     <MenuSub>
       <MenuSubTrigger>
@@ -701,17 +828,15 @@ function SnoozeSubmenu(props: {
         {props.label}
       </MenuSubTrigger>
       <MenuSubPopup>
-        <For each={props.presets}>
+        <For each={presets()}>
           {(preset) => (
-            <MenuItem onClick={() => props.onSnooze(preset.snoozedUntil)}>
+            <MenuItem onClick={() => pick(preset)}>
               {preset.label}
               <MenuItemDetail>{preset.whenLabel}</MenuItemDetail>
             </MenuItem>
           )}
         </For>
-        <Show when={props.presets.length > 0}>
-          <MenuSeparator />
-        </Show>
+        <MenuSeparator />
         <MenuItem onClick={props.onCustom}>Custom…</MenuItem>
       </MenuSubPopup>
     </MenuSub>
@@ -743,7 +868,6 @@ export function ThreadMenu(props: {
   const settled = () => props.thread.settledOverride === "settled";
   const pinned = () => props.thread.pinnedAt != null;
   const canSnoozeNow = () => !snoozed() && canSnooze(props.thread, subagent(), now());
-  const presets = useSnoozePresets(canSnoozeNow);
   const regenerating = () => props.thread.titleRegeneration != null;
   const run = (command: IThreadCommand) =>
     dispatch(threadCommand, environment, props.thread.id, command);
@@ -759,8 +883,7 @@ export function ThreadMenu(props: {
       <Show when={canSnoozeNow()}>
         <SnoozeSubmenu
           label="Snooze"
-          presets={presets()}
-          onSnooze={(until) => run({ Kind: "snooze", Until: until })}
+          onSnooze={(until) => void dispatch(snoozeThreads, environment, [props.thread.id], until)}
           onCustom={props.onCustomSnooze}
         />
       </Show>
@@ -887,7 +1010,6 @@ export function BulkThreadMenu(props: {
     props.threads.every((thread) =>
       canSnooze(thread, shellSubagentRequests()[thread.id], environmentMinute()),
     );
-  const presets = useSnoozePresets(canSnoozeAll);
   const each = (threads: IWireThreadShell[], command: IThreadCommand) => {
     for (const thread of threads) void dispatch(threadCommand, environment, thread.id, command);
     props.onDone();
@@ -924,13 +1046,15 @@ export function BulkThreadMenu(props: {
         }}
       >
         <Check />
-        Settle ({count()})
+        Settle ({unsettled().length})
       </MenuItem>
       <Show when={canSnoozeAll()}>
         <SnoozeSubmenu
           label={`Snooze (${count()})`}
-          presets={presets()}
-          onSnooze={(until) => each(props.threads, { Kind: "snooze", Until: until })}
+          onSnooze={(until) => {
+            void dispatch(snoozeThreads, environment, ids(), until);
+            props.onDone();
+          }}
           onCustom={props.onCustomSnooze}
         />
       </Show>
@@ -961,11 +1085,7 @@ export function BulkThreadMenu(props: {
         variant="destructive"
         onClick={() => {
           if (environmentConfirmThreadDelete()) props.onConfirm("delete", props.threads);
-          else {
-            for (const id of ids())
-              void dispatch(threadCommand, environment, id, { Kind: "delete" });
-            props.onDone();
-          }
+          else void dispatch(deleteThreads, environment, ids());
         }}
       >
         <Trash2 />

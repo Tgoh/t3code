@@ -30,7 +30,12 @@ import {
 import type { IWireThreadShell } from "./Infrastructure/wire";
 import { withShortcut } from "./keybindings";
 import { useMessageSearch } from "./messageSearch";
-import { CONFIRM_UNPIN_EVENT, RENAME_THREAD_EVENT, useNavigation } from "./navigation";
+import {
+  CONFIRM_UNPIN_EVENT,
+  RENAME_THREAD_EVENT,
+  scrollToSetting,
+  useNavigation,
+} from "./navigation";
 import { groupResults, type ISearchResult, rankMessages, searchThreads } from "./threadSearch";
 import { FolderHeader, ProjectMenu, RemoveProjectDialog } from "./ProjectFolder";
 import { createListDrag } from "./listDrag";
@@ -38,6 +43,7 @@ import { isProjectSort, orderProjects, PROJECT_SORT_LABELS } from "./projectOrde
 import { arrowStep, stepHighlight } from "./listNavigation";
 import { createRowHold } from "./rowHold";
 import { createRowShiftGuard } from "./rowShiftGuard";
+import { createRowSweep } from "./rowSweep";
 import Shell, {
   holdRows,
   isBusy,
@@ -91,9 +97,12 @@ import {
   activeProjects,
   archiveThread,
   currentProjectId,
+  deleteThreads,
   newThread,
   projectCommand,
   reorderPin,
+  settleThreads,
+  snoozeThreads,
   threadCommand,
 } from "./Environment";
 import { minute } from "./Infrastructure/clock";
@@ -107,7 +116,8 @@ import {
   toggleProjectScope,
   toggleShelf,
 } from "./Preferences";
-import { writeSetting } from "./Settings";
+import { openView, writeSetting } from "./Settings";
+import { SNOOZE_OPTIONS_ID } from "./settingsPages";
 
 const CONNECTION_LABEL: Record<string, string> = {
   connected: "connected",
@@ -314,6 +324,30 @@ const SidebarBody = () => {
     idOf: (block) => block.dataset.pinId!,
     onDrop: (threadId, order) => void dispatch(reorderPin, environment, threadId, order),
   });
+  const sweepSection = (threadId: string): ICardSection | "working" | null => {
+    const thread = shellState().Threads[threadId];
+    if (thread === undefined) return null;
+    const section = sectionOf(thread);
+    if (section !== "active") return section;
+    if (sections().Working.includes(thread)) return "working";
+    // Grouped by project, pinned threads sit in their folder instead of the Pinned section.
+    return thread.pinnedAt != null ? "pinned" : "active";
+  };
+  const rowSweep = createRowSweep({
+    list,
+    canApply: (id, originId) => {
+      const section = sweepSection(id);
+      return section !== null && section === sweepSection(originId);
+    },
+    onApply: (action, ids) => {
+      if (action === "settle") void dispatch(settleThreads, environment, ids);
+      else for (const id of ids) void dispatch(threadCommand, environment, id, { Kind: action });
+    },
+  });
+  const sweepOn = (threadId: string) => {
+    const held = rowSweep.sweep();
+    return held !== null && held.Ids.has(threadId) ? held.Action : null;
+  };
   const draggedPin = () => shellState().Threads[pinDrag.dragging() ?? ""];
   const dropLine = () => {
     const top = drag.lineTop() ?? pinDrag.lineTop();
@@ -360,6 +394,7 @@ const SidebarBody = () => {
     return false;
   };
   const openMenu = (threadId: string, x: number, y: number) => {
+    rowSweep.cancel();
     if (selection().Ids.has(threadId)) setBulkMenu({ X: x, Y: y });
     else setMenu({ Id: threadId, X: x, Y: y });
     rowHold.hold();
@@ -511,6 +546,12 @@ const SidebarBody = () => {
           : undefined
       }
       dragging={pinDrag.dragging() === thread.id}
+      onSweepStart={
+        search === undefined
+          ? (event, action) => rowSweep.begin(event, thread.id, action)
+          : undefined
+      }
+      sweep={search === undefined ? sweepOn(thread.id) : null}
       search={
         search && {
           ranges: search.Ranges,
@@ -857,7 +898,9 @@ const SidebarBody = () => {
               }
             >
               <ul
-                class={THREAD_LIST}
+                class={
+                  rowSweep.sweep() === null ? THREAD_LIST : `${THREAD_LIST} **:pointer-events-none`
+                }
                 ref={setList}
                 data-tip-group
                 data-tip-delay="150"
@@ -1033,9 +1076,14 @@ const SidebarBody = () => {
             <Portal>
               <CustomSnoozeDialog
                 onSnooze={(until) => {
-                  for (const id of held().Ids)
-                    void dispatch(threadCommand, environment, id, { Kind: "snooze", Until: until });
+                  void dispatch(snoozeThreads, environment, held().Ids, until);
                   if (held().Bulk) clearPicked();
+                }}
+                onEditOptions={() => {
+                  sheet.setOpen(false);
+                  void dispatch(openView, environment, { Kind: "settings", Page: "threads" }).then(
+                    () => scrollToSetting(SNOOZE_OPTIONS_ID),
+                  );
                 }}
                 onClose={() => setCustomSnooze(null)}
               />
@@ -1079,6 +1127,10 @@ const SidebarBody = () => {
                       : (shellState().Threads[threadIds[0]!]?.title ?? "this thread")
                   }
                   onConfirm={() => {
+                    if (bulk && kind === "delete") {
+                      void dispatch(deleteThreads, environment, threadIds);
+                      return;
+                    }
                     if (bulk) clearPicked();
                     for (const threadId of threadIds) {
                       if (kind === "archive") void dispatch(archiveThread, environment, threadId);

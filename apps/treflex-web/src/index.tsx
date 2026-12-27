@@ -71,6 +71,7 @@ import {
   voiceStatusImpl,
 } from "./Infrastructure/dictation";
 import { environmentInfoImpl } from "./Infrastructure/environmentInfoImpl";
+import { scanFolderImpl } from "./Infrastructure/folderCatalogImpl";
 import {
   storeDraftFilesImpl,
   storeDraftImpl,
@@ -149,6 +150,7 @@ runtime.registerImplementation(projectCommandImpl);
 runtime.registerImplementation(browseFoldersImpl);
 runtime.registerImplementation(fileKindsImpl);
 runtime.registerImplementation(searchEntriesImpl);
+runtime.registerImplementation(scanFolderImpl);
 runtime.registerImplementation(searchThreadsImpl);
 runtime.registerImplementation(startCloneImpl);
 runtime.registerImplementation(cloneControlImpl);

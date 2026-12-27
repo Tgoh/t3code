@@ -284,14 +284,15 @@ export function PermissionsChip(props: { context?: boolean }) {
   );
 }
 
-export function ModelPicker() {
+export function ModelPicker(props: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
   const session = useProvider(ThreadSession);
   const sessionEffectiveModel = useSelect(effectiveModel, session);
   const sessionEffectiveModelName = useSelect(effectiveModelName, session);
   const sessionEffectiveModelDriver = useSelect(effectiveModelDriver, session);
-  const [open, setOpen] = createSignal(false);
+  const open = () => props.open;
+  const setOpen = (next: boolean) => props.onOpenChange(next);
   const providers = () => environmentState().Replica.Providers;
   const selection = () => sessionEffectiveModel();
   const traits = createMemo(() => {

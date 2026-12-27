@@ -31,7 +31,9 @@ export const REPLICA_WRITERS: ReadonlySet<string | null> = new Set([
   "newThread",
   "settleThread",
   "settleThreads",
+  "snoozeThreads",
   "archiveThread",
+  "undoArchive",
   "toggleSettleOpenThread",
   "addFolder",
   "cloneProject",
@@ -237,6 +239,27 @@ export function longThread(items: number): IWireProjection {
     }
   }
   return projection;
+}
+
+/** A run waiting on a command approval for each id. */
+export function waitingOnApprovals(ids: string[], capability: object = {}): IWireProjection {
+  return {
+    ...emptyProjection(),
+    runs: [run("run-1", 1, "waiting")],
+    runtimeRequests: ids.map((id) => ({
+      id,
+      kind: "command",
+      status: "pending",
+      responseCapability: { type: "live", ...capability },
+    })),
+    turnItems: ids.map((id) => ({
+      ...commandItem(`item-${id}`, "run-1", 1),
+      type: "approval_request",
+      requestId: id,
+      requestKind: "command",
+      prompt: "rm -rf build",
+    })),
+  } as unknown as IWireProjection;
 }
 
 export function snapshotOf(projection: IWireProjection, snapshotSequence: number) {

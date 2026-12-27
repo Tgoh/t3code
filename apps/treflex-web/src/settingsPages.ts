@@ -454,7 +454,9 @@ const DEFAULT_AUTO_SETTLE_DAYS = 7;
 const autoSettleOn = (held: ISettingsHeld) =>
   held.Server !== null && held.Server.sidebarAutoSettleAfterDays != null;
 
-// Follows ThreadsSettingsPanel in SettingsPanels.tsx, leaving out its model pickers and snooze presets.
+export const SNOOZE_OPTIONS_ID = "snoozeOptions";
+
+// Follows ThreadsSettingsPanel in SettingsPanels.tsx, leaving out its model pickers.
 const THREADS: ISettingsSection[] = [
   {
     Title: "New projects",
@@ -731,6 +733,12 @@ const OTHER_SEARCH_ITEMS: Array<Omit<ISettingsSearchItem, "Text"> & { Descriptio
     Description: "Microphone dictation speech audio destination",
   },
   { Id: "voiceModel", Title: "Model", Page: "voice", Description: "Speech transcription download" },
+  {
+    Id: SNOOZE_OPTIONS_ID,
+    Title: "Snooze options",
+    Page: "threads",
+    Description: "Snooze presets times later tonight tomorrow next week remind",
+  },
   { Id: "archivedThreads", Title: "Archived threads", Page: "archived", Description: "Unarchive" },
   { Id: "version", Title: "Version", Page: "about", Description: "Current version" },
   { Id: "privacyPolicy", Title: "Privacy policy", Page: "about", Description: "Legal" },
