@@ -79,7 +79,15 @@ const BULK_DESCRIPTION: Record<IThreadConfirmation, string> = {
 };
 
 /** `target` is the thread's title, or how many threads a bulk action takes. */
-export function confirmationCopy(kind: IThreadConfirmation, target: string | number) {
+export function confirmationCopy(
+  kind: IThreadConfirmation | "deleteSideChat",
+  target: string | number,
+) {
+  if (kind === "deleteSideChat")
+    return {
+      Title: `Delete side chat "${target}"?`,
+      Description: "This permanently clears its conversation history.",
+    };
   if (typeof target === "string")
     return {
       Title: `${SINGLE_COPY[kind].Title} "${target}"?`,
