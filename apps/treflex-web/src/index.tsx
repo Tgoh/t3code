@@ -22,6 +22,7 @@ import {
 } from "./Infrastructure/providerSetupImpl";
 import {
   archivedShellImpl,
+  changeKeybindingImpl,
   checkProvidersImpl,
   refreshProvidersImpl,
   refreshUsageRatesImpl,
@@ -321,6 +322,7 @@ runtime.registerImplementation(writeAddressImpl);
 runtime.registerResourceType("addressHistory", addressHistory);
 runtime.registerImplementation(refreshProvidersImpl);
 runtime.registerImplementation(updateServerSettingsImpl);
+runtime.registerImplementation(changeKeybindingImpl);
 runtime.registerImplementation(updateProviderImpl);
 runtime.registerImplementation(storedClientSettingsImpl);
 runtime.registerImplementation(storeClientSettingsImpl);

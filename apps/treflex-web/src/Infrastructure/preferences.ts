@@ -43,6 +43,8 @@ export interface IPreferences {
   DiffHidesTests: boolean;
   /** The details card's limit groups opened or folded by hand, by provider instance and group. */
   FoldedLimits: Record<string, boolean>;
+  /** The script last run in each project, which its details row offers. */
+  LastScripts: Record<string, string>;
 }
 
 export type IVoiceDestination = "server" | "off" | null;
@@ -84,8 +86,8 @@ export const clockNowEffect = defineEffect<IClockNowEffect, number>("clockNow", 
   settles: "sync",
 });
 
-// The theme, usage, editor, width, Render, DiffTreeOpen and DiffHidesTests keys must match stock's
-// in apps/web, so a browser on stock's origin reads the same values.
+// The theme, usage, editor, width, Render, DiffTreeOpen, DiffHidesTests and LastScripts keys must
+// match stock's in apps/web, so a browser on stock's origin reads the same values.
 export const APPEARANCE_MODE_KEY = "t3code:theme-appearance-mode";
 const USAGE_KEY = "t3code:usage-page-preferences:v1";
 const EDITOR_KEY = "t3code:last-editor";
@@ -114,6 +116,7 @@ const KEYS = {
   DiffTreeOpen: "t3code.diffFileTreeOpen",
   DiffHidesTests: "t3code.diffHideTestFiles",
   FoldedLimits: "reflex-web:folded-limits",
+  LastScripts: "t3code:last-invoked-script-by-project",
 } as const;
 
 function readJson(key: string): unknown {
@@ -144,11 +147,17 @@ function remove(key: string) {
 const ids = (held: unknown): string[] =>
   Array.isArray(held) ? held.filter((id): id is string => typeof id === "string") : [];
 
+const entriesOf = (held: unknown): [string, unknown][] =>
+  Object.entries(held !== null && typeof held === "object" ? held : {});
+
 const flags = (held: unknown): Record<string, boolean> =>
   Object.fromEntries(
-    Object.entries(held !== null && typeof held === "object" ? held : {}).filter(
-      (entry): entry is [string, boolean] => typeof entry[1] === "boolean",
-    ),
+    entriesOf(held).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"),
+  );
+
+const texts = (held: unknown): Record<string, string> =>
+  Object.fromEntries(
+    entriesOf(held).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
   );
 
 export function storedAppearanceMode(): IAppearanceMode {
@@ -199,6 +208,7 @@ export function readPreferences(): IPreferences {
     DiffTreeWidth: storedWidth(readJson(WIDTH_KEYS.DiffTreeWidth)),
     DiffHidesTests: readJson(KEYS.DiffHidesTests) === true,
     FoldedLimits: flags(readJson(KEYS.FoldedLimits)),
+    LastScripts: texts(readJson(KEYS.LastScripts)),
   };
 }
 

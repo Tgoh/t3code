@@ -3,7 +3,6 @@ import type {
   AssetResource,
   ModelCapabilities,
   PeerLinkRequestAnswerInput,
-  ProjectScript,
   SecretReference,
   SecretRequestAnswerInput,
   ServerProviderSkill,
@@ -312,8 +311,7 @@ export type IProjectCommand =
   | { Kind: "archive" }
   | { Kind: "unarchive" }
   | { Kind: "rename"; Title: string }
-  | { Kind: "delete"; Force?: boolean; ExpectedThreadIds?: string[]; SnapshotSequence?: number }
-  | { Kind: "scripts"; Scripts: ProjectScript[] };
+  | { Kind: "delete"; Force?: boolean; ExpectedThreadIds?: string[]; SnapshotSequence?: number };
 
 interface IProjectCommandEffect extends Effect {
   $Type: "projectCommand";

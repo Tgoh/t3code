@@ -1,4 +1,4 @@
-import type { KeybindingCommand } from "@t3tools/contracts";
+import { type KeybindingCommand, T3_PROJECT_FILE_NAME } from "@t3tools/contracts";
 import { settled } from "treflex";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
@@ -73,7 +73,7 @@ async function beside(stored?: IStoredDrafts, shellLate = false) {
         return { Diff: "patch", HeadRef: null, BaseRef: null, Truncated: false };
       },
       readProjectFile: (effect: { Path: string }) => {
-        reads.push(effect.Path);
+        if (effect.Path !== T3_PROJECT_FILE_NAME) reads.push(effect.Path);
         return { Kind: "text", Contents: "text", ByteLength: 4, Truncated: false };
       },
     },
@@ -83,7 +83,7 @@ async function beside(stored?: IStoredDrafts, shellLate = false) {
       kind: "snapshot",
       snapshot: {
         snapshotSequence: 1,
-        projects: [{ id: "project-1", title: "One", workspaceRoot: "/1" }],
+        projects: [{ id: "project-1", title: "One", workspaceRoot: "/1", scripts: [] }],
         threads: [
           row(HOST),
           row("chat-1", true),

@@ -645,8 +645,6 @@ export const projectCommandImpl = implementation(projectCommandEffect, async (in
             : { snapshotSequence: command.SnapshotSequence }),
         }),
       ));
-    case "scripts":
-      return void (await run(updateProject({ ...common, scripts: command.Scripts })));
     default:
       command satisfies never;
   }

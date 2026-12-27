@@ -84,7 +84,7 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
     - the read-only bar's live status line (stock's `formatProviderSubagentStatus`), and the pane's "Subagent of" and "Context from" dividers;
     - forgetting the session of a side chat that was deleted unused, which stays until reload.
 - **Diff panel.** The Commits submenu, the base ref picker, a folder project's other repositories, expanding unchanged lines, the file menu and copy path button, changed-image previews, tool-call diffs, and line comments. See the "Diff panel" entries.
-- **Terminal.** Stock's script reuse of an idle shell, and editing scripts. See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
+- **Terminal.** See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
 - **Right panel surfaces.** Pull request and Browser, which the launcher lists but disables (Tam left the order open, 2026-11-23). Keep right-panel changes from the diff panel and these from running at once.
   - What's left of Files: put the caret in a file opened from the tree, unless that would raise a phone's keyboard where stock doesn't; tick task checkboxes in a block with raw HTML; and find a link's file in folders the agent worked in and in archived projects.
   - Commenting on or quoting a file's lines, and an attachment's "Add to chat", wait for one design shared with the diff panel's line comments, since all three put things in the message box.
