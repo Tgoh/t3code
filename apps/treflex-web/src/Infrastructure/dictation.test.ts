@@ -9,6 +9,7 @@ import {
   createDictation,
   type IDictationHooks,
   type IDictationMessage,
+  type IDictationPlatform,
   type IDictationRequest,
   voiceFailureMessage,
   voicePrewarmer,
@@ -98,7 +99,10 @@ describe("voice request failures", () => {
   });
 });
 
-function rig(transcribe: (uri: string) => Promise<string>) {
+function rig(
+  transcribe: (uri: string) => Promise<string>,
+  attachRecording: IDictationPlatform["attachRecording"] = async () => undefined,
+) {
   const messages: IDictationMessage[] = [];
   let hooks!: IDictationHooks;
   let recordings = 0;
@@ -123,6 +127,7 @@ function rig(transcribe: (uri: string) => Promise<string>) {
         },
         cancelRecording: () => undefined,
         deleteRecording: () => undefined,
+        attachRecording,
       };
     },
     (message) => messages.push(message),
@@ -214,6 +219,46 @@ describe("dictation", () => {
       "blob:recording-1",
     ]);
     expect(held.commits()[0]!.Text).toBe("hello");
+  });
+
+  it("attaches a recording made to be attached, without transcribing it", async () => {
+    const transcribe = vi.fn(async () => "never");
+    const attached: string[][] = [];
+    const held = rig(transcribe, async (threadId, uri) => void attached.push([threadId, uri]));
+    const { ThreadId, Draft } = request("look");
+    await held.session.start({ ThreadId, Draft });
+    await held.session.stop();
+    expect(attached).toEqual([["thread-1", "blob:recording-1"]]);
+    expect(held.messages.slice(-2)).toMatchObject([
+      { Kind: "attached", ThreadId: "thread-1" },
+      { Kind: "state", Phase: "idle", Error: null },
+    ]);
+    expect(transcribe).not.toHaveBeenCalled();
+
+    await held.session.start(request("look"));
+    await held.session.stop();
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    expect(attached).toHaveLength(1);
+  });
+
+  it("a recording its draft can't take is an error, not an attachment", async () => {
+    const held = rig(
+      async () => "never",
+      async () => {
+        throw new VoiceTranscriptionError({
+          code: "unavailable",
+          message: "This draft is no longer available.",
+        });
+      },
+    );
+    const { ThreadId, Draft } = request("");
+    await held.session.start({ ThreadId, Draft });
+    await held.session.stop();
+    expect(held.messages.at(-1)).toMatchObject({
+      Phase: "error",
+      Error: "This draft is no longer available.",
+    });
+    expect(held.messages.some((message) => message.Kind === "attached")).toBe(false);
   });
 
   it("keeps the microphone for its thread, and a cancel drops the recording", async () => {

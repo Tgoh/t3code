@@ -18,6 +18,7 @@ import {
   prewarmDictation,
   recording,
   sendAfterDictation,
+  setRawAudio,
   setVoiceDestination,
   STALE_DRAFT,
   startDictation,
@@ -28,8 +29,20 @@ import type { IPreferences } from "./Infrastructure/preferences";
 import { openView } from "./Settings";
 import { addContextRecord, type IThreadSession, setDraft } from "./ThreadSession";
 import { chipOf, commentOn } from "./testing/comments";
-import { connect, copy, type IEffectStubs, storedPreferences } from "./testing/server";
-import { snapshotOf, THREAD_ID, waitingOnApprovals } from "./testing/threadFixture";
+import {
+  configSnapshot,
+  connect,
+  copy,
+  type IEffectStubs,
+  storedPreferences,
+  wireProvider,
+} from "./testing/server";
+import {
+  emptyProjection,
+  snapshotOf,
+  THREAD_ID,
+  waitingOnApprovals,
+} from "./testing/threadFixture";
 import { downloadModel, Poll, POLL_MS, selectModel } from "./VoiceModels";
 
 describe("dictation", () => {
@@ -80,6 +93,7 @@ describe("dictation", () => {
         methods: {
           "Voice/Dictation": {
             start: record("start"),
+            record: record("record"),
             edit: record("edit"),
             stop: record("stop"),
             cancel: record("cancel"),
@@ -362,6 +376,92 @@ describe("dictation", () => {
     await settled();
     expect(sent.map((turn) => turn.Text)).toEqual(["ship it"]);
     expect(server.session().Draft).toBe("");
+  });
+
+  describe("raw audio", () => {
+    async function recordingRaw(
+      { Raw, Audio = true }: { Raw: boolean | null; Audio?: boolean },
+      commands: IEffectStubs = {},
+    ) {
+      const held = await dictating(READY, commands, { ...storedPreferences, RawAudio: Raw });
+      await held.server.sendThread(snapshotOf(emptyProjection(), 1));
+      const model = {
+        slug: "gpt-5.4",
+        name: "GPT-5.4",
+        isDefault: true,
+        ...(Audio ? { supportsAudioInput: true } : {}),
+      };
+      await held.server.sendConfig(configSnapshot([wireProvider("codex", [model])]));
+      const start = () =>
+        held.server.runtime.dispatch(startDictation, held.server.envId(), THREAD_ID, EMPTY);
+      return { ...held, start };
+    }
+
+    it("attaches the recording only when chosen and the model takes audio", async () => {
+      const raw = await recordingRaw({ Raw: true });
+      await raw.start();
+      expect(raw.calls).toEqual([
+        { Method: "record", Args: [{ ThreadId: THREAD_ID, Draft: EMPTY }] },
+      ]);
+      expect(raw.state()).toMatchObject({ Phase: "preparing", Attaches: true });
+
+      const deaf = await recordingRaw({ Raw: true, Audio: false });
+      await deaf.start();
+      expect(deaf.methods()).toEqual(["start"]);
+
+      const off = await recordingRaw({ Raw: false });
+      await off.start();
+      expect(off.methods()).toEqual(["start"]);
+    });
+
+    it("mentions the setting once, and dictates meanwhile", async () => {
+      const held = await recordingRaw({ Raw: null });
+      await held.start();
+      await held.phase("recording");
+      await held.phase("idle");
+      await held.start();
+      expect(held.methods()).toEqual(["start", "start"]);
+      expect(held.server.takeToasts().map((toast) => toast.Title)).toEqual([
+        "This model accepts audio. You can turn on raw audio in Settings → Voice.",
+      ]);
+      expect(held.server.device.Preferences.RawAudio).toBe(false);
+    });
+
+    it("says nothing about the setting on a model that takes no audio", async () => {
+      const held = await recordingRaw({ Raw: null, Audio: false });
+      await held.start();
+      expect(held.server.takeToasts()).toEqual([]);
+      expect(held.server.device.Preferences.RawAudio).toBeNull();
+    });
+
+    it("a send while recording goes once the recording is attached", async () => {
+      const sent: IStartTurn[] = [];
+      const held = await recordingRaw(
+        { Raw: true },
+        { startTurn: (effect: IStartTurn) => void sent.push(effect) },
+      );
+      await held.server.runtime.dispatch(setDraft, held.server.sessionId(), "listen");
+      await held.start();
+      await held.phase("recording");
+      await held.server.runtime.dispatch(sendAfterDictation, held.voiceId(), THREAD_ID, "auto");
+      await held.phase("transcribing");
+      expect(sent).toEqual([]);
+      await held.deliver({ Kind: "attached", ThreadId: THREAD_ID });
+      await held.phase("idle");
+      await settled();
+      expect(sent.map((turn) => turn.Text)).toEqual(["listen"]);
+      expect(held.state()).toMatchObject({ Phase: "idle", Attaches: false, SubmitMode: null });
+    });
+
+    it("turning voice off leaves it recording; turning raw audio off drops one still starting", async () => {
+      const held = await recordingRaw({ Raw: true });
+      await held.start();
+      await held.server.runtime.dispatch(setVoiceDestination, held.server.envId(), "off");
+      expect(held.methods()).toEqual(["record"]);
+      await held.server.runtime.dispatch(setRawAudio, held.server.envId(), false);
+      expect(held.methods()).toEqual(["record", "cancel"]);
+      expect(held.server.device.Preferences.RawAudio).toBe(false);
+    });
   });
 
   it("a send while recording declines the approvals that were on screen as it was pressed", async () => {

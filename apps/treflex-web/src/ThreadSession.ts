@@ -165,6 +165,7 @@ import {
 } from "./modelOptions";
 import { compactBeforeSendTokens } from "./compaction";
 import type { IWireTurnItem } from "./Infrastructure/wire";
+import { recordingSeconds } from "./attachmentIntake";
 import {
   ACTIVE_RUN,
   diffTurns,
@@ -1800,6 +1801,16 @@ function* runSlashCommand(draft: IThreadSession, text: string): OpenGenerator<bo
   return true;
 }
 
+// Follows the voice case of deriveThreadTitleSeed in
+// packages/client-runtime/src/operations/threadTitle.ts.
+/** What a new thread started without words is called. */
+const fileTitle = (files: ReadonlyArray<IPickedFile>): string =>
+  files[0] !== undefined &&
+  recordingSeconds(files[0]) !== null &&
+  !files.some((file) => file.Kind === "image")
+    ? "Voice"
+    : "New thread";
+
 /**
  * `auto` lets the server choose; during a run the composer asks for `steer` or `queue`.
  * `approvals` are the pending ones on screen as the person pressed send, which it declines.
@@ -1818,7 +1829,7 @@ export const send = action(
     if (yield* waitsForFile(draft)) return;
     if (yield* runSlashCommand(draft, text)) return;
     const contexts = referencedRecords(text, draft.Contexts);
-    const title = titleText(text, contexts).slice(0, TITLE_LENGTH) || "New thread";
+    const title = titleText(text, contexts).slice(0, TITLE_LENGTH) || fileTitle(draft.Attachments);
     const projectId = draft.NewThreadProjectId;
     let newWorktree: INewWorktree | null = null;
     if (projectId !== null) {
