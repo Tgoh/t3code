@@ -2,7 +2,7 @@ import {
   notificationChildThreadId,
   type ProviderSubagentStatus,
 } from "@t3tools/client-runtime/state/thread-execution";
-import { isProviderNativeSubagentThread } from "@t3tools/contracts";
+import { isOrchestrationV2WorkActive, isProviderNativeSubagentThread } from "@t3tools/contracts";
 import { backgroundWorkNeedsUserAction } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 
 import type { IWireProjection, IWireThreadShell, IWireTurnItem } from "./Infrastructure/wire";
@@ -93,6 +93,13 @@ export function providerSubagentStatus(
   return node === undefined
     ? null
     : { status: node.status, startedAt: node.startedAt, completedAt: node.completedAt };
+}
+
+// Follows deriveRunlessWorkStartedAt in packages/client-runtime/src/state/threadExecution.ts.
+/** When a provider's own subagent began the work it's still doing, which belongs to no run. */
+export function runlessWorkStartedAt(thread: Pick<IOpenThread, "Thread" | "Nodes">): string | null {
+  const held = providerSubagentStatus(thread);
+  return held !== null && isOrchestrationV2WorkActive(held.status) ? held.startedAt : null;
 }
 
 // Follows deriveReportedModelSelection in packages/client-runtime/src/state/threadExecution.ts.

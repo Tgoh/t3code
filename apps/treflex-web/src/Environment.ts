@@ -174,6 +174,7 @@ import { isUnanswered, ServerError } from "./Infrastructure/serverError";
 import { storedSideChatForkEffect, storeSideChatForkEffect } from "./Infrastructure/sideChatForks";
 import { toastFailure } from "./Infrastructure/toasts";
 import type { IConfigIssue } from "./keybindingsWarning";
+import type { IAgentStop } from "./lineage";
 import { lookUpLineageTitles } from "./lineageTitles";
 import type { IProjectFaviconTarget } from "./projectIcon";
 import { toSortableThread } from "./projectOrder";
@@ -684,6 +685,22 @@ export const deleteSideChat = action(function* deleteSideChat(
   const failure = yield* tryThreadCommand(draft, threadId, { Kind: "delete" });
   if (failure !== null) yield* toastFailure("Could not delete the side chat", failure);
 });
+
+// Follows stopSubagent and stopWorkflow in ThreadRelationshipsControl.tsx and SideThreadPane.tsx,
+// apps/web/src/components/chat.
+export const stopAgent = action(
+  function* stopAgent(draft: IEnvironment, target: IAgentStop): OpenGenerator {
+    const failure = yield* tryThreadCommand(
+      draft,
+      target.ThreadId,
+      target.Kind === "workflow"
+        ? { Kind: "stopWorkflow", SubagentId: target.SubagentId }
+        : { Kind: "stopSubagent", SubagentId: target.SubagentId },
+    );
+    if (failure !== null) yield* toastFailure(`Could not stop ${target.Kind}`, failure);
+  },
+  { whileRunning: "ignore" },
+);
 
 // Follows addToChat in apps/web/src/components/chat/SideThreadPane.tsx.
 /** Adds a side chat to the next message of the thread it's shown beside, once. */

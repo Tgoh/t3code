@@ -27,7 +27,8 @@ export interface IActivityInput {
   Count: number;
   /** The timeline item at an index, or undefined for a row that isn't shown. */
   ItemAt: (index: number) => IWireTurnItem | undefined;
-  RunId: string | undefined;
+  /** The latest run, or null when the work belongs to no run, as a provider's own subagent's does. */
+  RunId: string | null;
   Subagents: Readonly<Record<string, ISubagent>>;
   WorkspaceRoot: string | undefined;
   WindowsHost: boolean;

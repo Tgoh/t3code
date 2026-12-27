@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { IWireProjection, IWireThreadShell } from "./Infrastructure/wire";
-import { compactElapsed, type ILineageInput, threadLineage } from "./lineage";
+import {
+  compactElapsed,
+  type ILineageInput,
+  phaseStatus,
+  sideAgent,
+  threadLineage,
+} from "./lineage";
 import { thread } from "./testing/threadFixture";
 
 type ISubagent = IWireProjection["subagents"][number];
@@ -323,6 +329,73 @@ describe("threadLineage", () => {
     expect(result.Running).toBe(1);
   });
 
+  it("names a workflow's row after the workflow, takes its status and groups its agents", () => {
+    const current = shell("current", null, "2026-06-20T00:00:00.000Z");
+    const task = (status: string) =>
+      subagent("flow", "child", status, {
+        origin: "provider_native",
+        driver: "claudeAgent",
+        workflow: {
+          name: "Audit",
+          phases: [{ index: 0, title: "Scan" }],
+          agents: [
+            { index: 0, label: "One", state: "completed", phaseIndex: 0 },
+            { index: 1, label: "Two", state: "running", phaseIndex: 0 },
+          ],
+        },
+      });
+    const child = shell("child", "current", "2026-06-20T00:01:00.000Z", {
+      Relationship: "subagent",
+    });
+    const input = { thread: current as never, shells: [current, child] };
+    const running = lineage({ ...input, subagents: [task("running")] });
+    expect(running.Active).toMatchObject([{ Title: "Audit", Status: "running", Stop: "workflow" }]);
+    const phase = running.Active[0]!.Workflow!.phases[0]!;
+    expect(phase.members.map((member) => member.title)).toEqual(["One", "Two"]);
+    expect(phaseStatus(phase)).toBe("running");
+    const done = lineage({ ...input, subagents: [task("completed")] });
+    expect(done.Previous).toMatchObject([{ Title: "Audit", Stop: null }]);
+  });
+
+  it("offers a stop only for a live task the server can stop by itself", () => {
+    const current = shell("current", null, "2026-06-20T00:00:00.000Z");
+    const stopOf = (status: string, extra: Record<string, unknown>) =>
+      lineage({
+        thread: current as never,
+        shells: [current],
+        subagents: [subagent("task", "child", status, { title: "Task", ...extra })],
+      });
+    const native = {
+      origin: "provider_native",
+      driver: "claudeAgent",
+      runId: "run-1",
+      nativeTaskRef: { strength: "strong", nativeId: "native" },
+    };
+    const active = (extra: Record<string, unknown>) => stopOf("running", extra).Active[0]!.Stop;
+    expect(active({ origin: "app_owned" })).toBe("subagent");
+    expect(active({ origin: "app_owned", startedAt: null })).toBeNull();
+    expect(active(native)).toBe("subagent");
+    expect(active({ ...native, driver: "codex" })).toBeNull();
+    expect(active({ ...native, runId: null })).toBeNull();
+    expect(
+      active({ ...native, nativeTaskRef: { strength: "weak", nativeId: "native" } }),
+    ).toBeNull();
+    expect(stopOf("completed", { origin: "app_owned" }).Previous[0]!.Stop).toBeNull();
+  });
+
+  it("names the linked thread that delegated this one", () => {
+    const current = shell("current", null, "2026-06-20T00:00:00.000Z", {
+      Extra: {
+        delegatedFrom: { environmentId: "env-2", threadId: "there", title: "Plan" },
+        linkOrigin: { label: "Laptop" },
+      },
+    });
+    expect(lineage({ thread: current as never, shells: [current] }).DelegatedFrom).toEqual({
+      Title: "Plan",
+      Label: "Laptop",
+    });
+  });
+
   it("collapses follow-ups to one linked thread into one row, where the live task wins", () => {
     const current = shell("current", null, "2026-06-20T00:00:00.000Z");
     const remoteChild = { environmentId: "env-2", threadId: "there", label: "Laptop" };
@@ -370,6 +443,71 @@ describe("threadLineage", () => {
       shells: [current],
     });
     expect(result.Previous).toMatchObject([{ ThreadId: "there", Title: "Newer" }]);
+  });
+});
+
+describe("sideAgent", () => {
+  const child = (status: string, activityRunStatus: string | null, creationSource = "mcp") =>
+    shell("child", "current", "2026-06-20T00:00:00.000Z", {
+      Relationship: "subagent",
+      Status: status,
+      Extra: {
+        creationSource,
+        activityRunStatus,
+        activityRunStartedAt: activityRunStatus === null ? null : "2026-06-20T00:10:00.000Z",
+        latestRunRequestedAt: "2026-06-20T00:10:00.000Z",
+        latestRunStartedAt: "2026-06-20T00:10:00.000Z",
+        latestRunCompletedAt: activityRunStatus === null ? "2026-06-20T00:11:00.000Z" : null,
+      },
+    });
+  const read = (held: IWireThreadShell, siblings: ISubagent[], shown = true) =>
+    sideAgent({
+      thread: held as never,
+      shell: shown ? held : undefined,
+      runs: [],
+      siblings,
+    });
+
+  it("stops a running task through the thread that started it", () => {
+    const held = read(child("running", "running"), [
+      subagent("task", "child", "running", { origin: "app_owned" }),
+    ]);
+    expect(held.Agent.Status).toBe("running");
+    expect(held.Stop).toEqual({ Kind: "subagent", ThreadId: "current", SubagentId: "task" });
+  });
+
+  it("follows a finished task's thread into a newer run, and stops that run itself", () => {
+    const held = read(child("running", "running"), [
+      subagent("task", "child", "completed", { origin: "app_owned" }),
+    ]);
+    expect(held.Agent).toEqual({
+      Status: "running",
+      StartedAt: "2026-06-20T00:10:00.000Z",
+      CompletedAt: null,
+    });
+    expect(held.Stop).toEqual({ Kind: "subagent", ThreadId: "child", SubagentId: null });
+  });
+
+  it("reads the thread's own run when its parent isn't open, and offers no stop once it's done", () => {
+    expect(read(child("completed", null), [])).toEqual({
+      Task: null,
+      Agent: {
+        Status: "completed",
+        StartedAt: "2026-06-20T00:10:00.000Z",
+        CompletedAt: "2026-06-20T00:11:00.000Z",
+      },
+      Stop: null,
+    });
+  });
+
+  it("offers no stop for a provider's own subagent the server can't stop", () => {
+    const held = read(
+      child("idle", null, "provider"),
+      [subagent("task", "child", "running", { origin: "provider_native", driver: "codex" })],
+      false,
+    );
+    expect(held.Agent.Status).toBe("running");
+    expect(held.Stop).toBeNull();
   });
 });
 
