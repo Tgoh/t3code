@@ -22,6 +22,7 @@ import {
   triggerSuffix,
   withBooleanValue,
   withSelectValue,
+  withSteppedEffort,
 } from "./modelOptions";
 
 const effort: ISelectDescriptor = {
@@ -133,6 +134,20 @@ describe("model options", () => {
       ]),
     );
     expect(withSelectValue(modelTraits(claude, opus), opus, effort, "ultrathink")).toBeNull();
+  });
+
+  it("steps the effort through the levels a picker offers, wrapping past either end", () => {
+    const steps = (direction: 1 | -1) => {
+      let held = opus;
+      return Array.from({ length: 3 }, () => {
+        held = withSteppedEffort(modelTraits(claude, held), held, direction)!;
+        return triggerSuffix(modelTraits(claude, held), held).Word;
+      });
+    };
+    expect(steps(1)).toEqual(["Low", "Medium", "High"]);
+    expect(steps(-1)).toEqual(["Medium", "Low", "High"]);
+    const plain = { instanceId: "codex", model: "gpt-5.4" } as IWireModelSelection;
+    expect(withSteppedEffort(modelTraits(codex, plain), plain, 1)).toBeNull();
   });
 
   it("names the effort and speed on the trigger", () => {
