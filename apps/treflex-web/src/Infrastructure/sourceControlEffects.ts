@@ -232,6 +232,8 @@ export interface IBranchChanges {
   Insertions: number;
   Deletions: number;
   BaseRef: string | null;
+  /** The comparison they total, which the diff panel opens on. */
+  Compared?: { IgnoreWhitespace: boolean; Diff: IBranchDiff };
 }
 
 interface IBranchChangesEffect extends IInCheckout {

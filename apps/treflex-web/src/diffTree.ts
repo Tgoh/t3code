@@ -30,6 +30,10 @@ export function diffTreeFiles(files: readonly FileDiffMetadata[]): IDiffTreeFile
   return [...statuses].map(([Path, Status]) => ({ Path, Status }));
 }
 
+export const sameTreeFiles = (a: readonly IDiffTreeFile[], b: readonly IDiffTreeFile[]): boolean =>
+  a.length === b.length &&
+  a.every((file, index) => file.Path === b[index]!.Path && file.Status === b[index]!.Status);
+
 /** Every folder the paths sit in, ending in a slash as Pierre's tree has it. */
 export function foldersOf(paths: readonly string[]): string[] {
   const folders = new Set<string>();

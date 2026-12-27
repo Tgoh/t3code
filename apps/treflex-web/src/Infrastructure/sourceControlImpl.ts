@@ -8,6 +8,7 @@ import {
   type ReviewDiffFileInput,
   type ReviewDiffFileStat,
   type ReviewDiffPreviewInput,
+  type ReviewDiffPreviewResult,
   type ReviewDiffPreviewSource,
   SourceControlProviderKind,
   ThreadId,
@@ -41,7 +42,9 @@ import {
   filePatchesEffect,
   gitActionEffect,
   holdsBranchEffect,
+  type IBranchDiff,
   type IDiffFile,
+  type IDiffSource,
   initGitEffect,
   type IReadPatch,
   listBranchesEffect,
@@ -245,6 +248,22 @@ const diffFile = (file: ReviewDiffFileStat): IDiffFile => ({
   Fingerprint: file.fingerprint ?? null,
 });
 
+function comparison(preview: ReviewDiffPreviewResult, kind: IDiffSource): IBranchDiff {
+  const source = preview.sources.find((held) => held.kind === kind);
+  const deferred = source?.patchesDeferred === true || source?.truncated === true;
+  const files = deferred ? (source.files ?? []) : [];
+  return {
+    Diff: files.length > 0 ? "" : (source?.diff ?? ""),
+    HeadRef: source?.headRef ?? null,
+    BaseRef: source?.baseRef ?? null,
+    Truncated: source?.truncated ?? false,
+    ...(files.length > 0 ? { Files: files.map(diffFile) } : {}),
+    ...(source?.mergeBase === undefined ? {} : { MergeBase: source.mergeBase }),
+    ...(preview.incomplete === true ? { Incomplete: true as const } : {}),
+    ...(preview.completionToken === undefined ? {} : { CompletionToken: preview.completionToken }),
+  };
+}
+
 export const branchDiffImpl = implementation(branchDiffEffect, async (input, action) => {
   const preview = await inEnvironment(
     input.EnvironmentId,
@@ -259,19 +278,7 @@ export const branchDiffImpl = implementation(branchDiffEffect, async (input, act
     }),
     action?.signal,
   );
-  const source = preview.sources.find((held) => held.kind === input.Source);
-  const deferred = source?.patchesDeferred === true || source?.truncated === true;
-  const files = deferred ? (source.files ?? []) : [];
-  return {
-    Diff: files.length > 0 ? "" : (source?.diff ?? ""),
-    HeadRef: source?.headRef ?? null,
-    BaseRef: source?.baseRef ?? null,
-    Truncated: source?.truncated ?? false,
-    ...(files.length > 0 ? { Files: files.map(diffFile) } : {}),
-    ...(source?.mergeBase === undefined ? {} : { MergeBase: source.mergeBase }),
-    ...(preview.incomplete === true ? { Incomplete: true as const } : {}),
-    ...(preview.completionToken === undefined ? {} : { CompletionToken: preview.completionToken }),
-  };
+  return comparison(preview, input.Source);
 });
 
 // Follows `createReviewEnvironmentAtoms` in packages/client-runtime/src/state/review.ts.
@@ -339,6 +346,7 @@ export const branchChangesImpl = implementation(branchChangesEffect, async (inpu
       cwd: input.Cwd,
       ignoreWhitespace: input.IgnoreWhitespace,
       metadataOnly: true,
+      includeFileFingerprints: true,
       sourceKind: "branch-range",
     }),
     action?.signal,
@@ -349,6 +357,10 @@ export const branchChangesImpl = implementation(branchChangesEffect, async (inpu
     Insertions: source.files.reduce((sum, file) => sum + file.additions, 0),
     Deletions: source.files.reduce((sum, file) => sum + file.deletions, 0),
     BaseRef: source.baseRef,
+    Compared: {
+      IgnoreWhitespace: input.IgnoreWhitespace,
+      Diff: comparison(preview, "branch-range"),
+    },
   };
 });
 

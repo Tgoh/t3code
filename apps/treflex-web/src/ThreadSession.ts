@@ -92,6 +92,9 @@ import {
   type IDiffDefaultScope,
   type IDiffPanel,
   type IDiffScope,
+  type IKeptDiff,
+  keepDiff,
+  keptDiffKey,
   loadDiff,
   unfollowDiff,
 } from "./Diff";
@@ -422,6 +425,8 @@ export interface IThreadSession extends Entity<IThreadSession> {
   Git: IGitWork;
   /** Present while the thread is shown and has a checkout, which is when its git status is open. */
   Details: IThreadDetails | null;
+  /** The Git comparisons the diff tab showed before, by `keptDiffKey`. */
+  KeptDiffs?: Record<string, IKeptDiff>;
   ExpandedRows: Record<string, true>;
   /**
    * Changed files cards by run id, kept across a reload. A card missing here is closed to its
@@ -3026,6 +3031,7 @@ function* newDiff(
   threadId: string = draft.ThreadId,
 ): ActionGenerator<IDiffPanel> {
   const held = diffOf(draft.Panels.Right);
+  if (held !== null) keepShownDiff(draft, held);
   const settings = yield* select(diffSettings, draft);
   const toTurnCount =
     chosen === "turn" ? (turnCount ?? (yield* select(latestThreadDiffTurn, draft))) : null;
@@ -3125,7 +3131,22 @@ function* readDiff(draft: IThreadSession, panel: IDiffPanel): ActionGenerator {
     return;
   }
   panel.Stale = false;
-  yield* followDiffStatus(panel, draft.EnvironmentId, cwd);
+  yield* followDiffStatus(panel, draft.EnvironmentId, cwd, keptDiff(draft, panel, cwd));
+}
+
+/** What to show in a Git scope until its read lands: its last visit, or the change counts' read. */
+function keptDiff(draft: IThreadSession, panel: IDiffPanel, cwd: string): IKeptDiff | null {
+  const kept = draft.KeptDiffs?.[keptDiffKey(cwd, panel.Scope, panel.IgnoreWhitespace)];
+  if (kept !== undefined) return kept;
+  const compared = draft.Details?.Cwd === cwd ? draft.Details.Changes?.Compared : undefined;
+  return panel.Scope === "branch" && compared?.IgnoreWhitespace === panel.IgnoreWhitespace
+    ? { Diff: compared.Diff, Patches: {} }
+    : null;
+}
+
+function keepShownDiff(draft: IThreadSession, panel: IDiffPanel): void {
+  const kept = keepDiff(panel);
+  if (kept !== null) draft.KeptDiffs = { ...draft.KeptDiffs, [kept.Key]: kept.Kept };
 }
 
 /** Stock's repository picker for the Git scopes; null reads the thread's own folder. */
@@ -3135,6 +3156,7 @@ export const selectDiffGitRepository = action(function* selectDiffGitRepository(
 ): ActionGenerator {
   const panel = diffOf(draft.Panels.Right);
   if (panel === null || panel.GitRepository === repositoryPath) return;
+  keepShownDiff(draft, panel);
   panel.GitRepository = repositoryPath;
   panel.Collapsed = {};
   clearDiff(panel);
@@ -3237,6 +3259,7 @@ export const toggleDiffWhitespace = action(function* toggleDiffWhitespace(
 ): ActionGenerator {
   const panel = diffOf(draft.Panels.Right);
   if (panel === null) return;
+  keepShownDiff(draft, panel);
   panel.IgnoreWhitespace = !panel.IgnoreWhitespace;
   if (draft.Details !== null) {
     draft.Details.IgnoreWhitespace = panel.IgnoreWhitespace;

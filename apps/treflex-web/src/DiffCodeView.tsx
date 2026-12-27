@@ -281,7 +281,7 @@ export default function DiffCodeView(props: {
     () => props.files,
     (files) => {
       view.setItems(toItems(files));
-      view.render(true);
+      view.render();
       jump.request(untrack(() => props.reveal));
     },
     { defer: true },

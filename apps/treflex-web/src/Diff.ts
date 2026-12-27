@@ -369,6 +369,40 @@ export const loadDiff = action(
   { whileRunning: "restart" },
 );
 
+/** A Git scope's last comparison, which shows on the next visit until a new one lands. */
+export interface IKeptDiff {
+  Diff: IBranchDiff;
+  Patches: Record<string, IFilePatch>;
+}
+
+export const keptDiffKey = (cwd: string, scope: IDiffScope, ignoreWhitespace: boolean): string =>
+  JSON.stringify([cwd, scope, ignoreWhitespace]);
+
+/** What a Git scope's panel holds, by its key, or null while that's incomplete. */
+export function keepDiff(panel: IDiffPanel): { Key: string; Kept: IKeptDiff } | null {
+  const { Status: status, Text: text } = panel;
+  if (status === undefined || text === null || panel.Incomplete || panel.Error !== undefined)
+    return null;
+  return {
+    Key: keptDiffKey(status.Cwd, panel.Scope, panel.IgnoreWhitespace),
+    Kept: {
+      Diff: {
+        Diff: text,
+        HeadRef: panel.HeadRef ?? null,
+        BaseRef: panel.BaseRef ?? null,
+        Truncated: panel.Truncated ?? false,
+        ...(panel.Files === undefined ? {} : { Files: panel.Files.map((file) => ({ ...file })) }),
+        ...(panel.MergeBase === undefined ? {} : { MergeBase: panel.MergeBase }),
+      },
+      Patches: Object.fromEntries(
+        Object.entries(panel.Patches)
+          .filter(([, patch]) => patch.State === "read")
+          .map(([path, patch]) => [path, { ...patch }]),
+      ),
+    },
+  };
+}
+
 /**
  * Loads a branch or working tree diff and follows its repository's Git status, as stock reads
  * `diffPreview` under `branchChangesStatusRevision` or `workingTreeStatusRevision`: a commit,
@@ -378,6 +412,7 @@ export const followDiffStatus = action(function* followDiffStatus(
   draft: IDiffPanel,
   environmentId: string,
   cwd: string,
+  kept: IKeptDiff | null = null,
 ): ActionGenerator {
   if (draft.Scope === "turn") return;
   const held = draft.Status;
@@ -392,6 +427,14 @@ export const followDiffStatus = action(function* followDiffStatus(
       },
     });
     yield* openResource(draft, "Diff/Return", { type: "windowReturn", action: Return, params: {} });
+  }
+  if (draft.Text === null && kept !== null) {
+    draft.Patches = Object.fromEntries(
+      Object.entries(kept.Patches).map(([path, patch]) => [path, { ...patch }]),
+    );
+    const { Files, ...diff } = kept.Diff;
+    const files = Files?.map((file) => ({ ...file }));
+    yield* listFiles(draft, files === undefined ? diff : { ...diff, Files: files });
   }
   yield* handOff(loadDiff(draft, { Scope: draft.Scope, EnvironmentId: environmentId, Cwd: cwd }));
 });

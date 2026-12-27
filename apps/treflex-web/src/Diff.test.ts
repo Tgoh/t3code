@@ -314,6 +314,51 @@ describe("a Git scope's file list", () => {
     expect(shown()?.Patches["a"]).toMatchObject({ State: "read", Diff: "new" });
   });
 
+  it("shows a scope's last comparison at once when it's picked again", async () => {
+    let answers = true;
+    const read: string[][] = [];
+    const server = await openThread({
+      branchDiff: (ask: IBranchAsk) =>
+        answers
+          ? listing([changed(ask.Source === "branch-range" ? "branch.ts" : "tree.ts")])
+          : new Promise(() => undefined),
+      filePatches: (ask: IPatchesAsk) => {
+        read.push(ask.Files.map((file) => file.Path));
+        return ask.Files.map(patchOf);
+      },
+    });
+    await server.runtime.dispatch(openDiff, server.sessionId(), "branch", null);
+    await settled();
+    await server.runtime.dispatch(chooseDiffScope, server.sessionId(), "unstaged");
+    await settled();
+    answers = false;
+    await server.runtime.dispatch(chooseDiffScope, server.sessionId(), "branch");
+    const shown = diffOf(server.session().Panels.Right);
+    expect(shown?.Files?.map((file) => file.Path)).toEqual(["branch.ts"]);
+    expect(shown?.Patches["branch.ts"]?.State).toBe("read");
+    expect(read).toEqual([["branch.ts"], ["tree.ts"]]);
+  });
+
+  it("opens on the comparison the change counts were read from", async () => {
+    const server = await openThread({
+      branchDiff: () => new Promise(() => undefined),
+      branchChanges: (ask: { IgnoreWhitespace: boolean }) => ({
+        Insertions: 1,
+        Deletions: 0,
+        BaseRef: "main",
+        Compared: { IgnoreWhitespace: ask.IgnoreWhitespace, Diff: listing([changed("a")]) },
+      }),
+      filePatches: (ask: IPatchesAsk) => ask.Files.map(patchOf),
+    });
+    await server.runtime.dispatch(fitDetails, server.session(), true);
+    await settled();
+    await server.runtime.dispatch(openDiff, server.sessionId(), "branch", null);
+    const shown = () => diffOf(server.session().Panels.Right);
+    expect(shown()?.Files?.map((file) => file.Path)).toEqual(["a"]);
+    await server.runtime.dispatch(toggleDiffWhitespace, server.sessionId());
+    expect(shown()?.Files).toBeUndefined();
+  });
+
   it("rereads every loaded patch from the Refresh button", async () => {
     let edit = 1;
     const server = await openThread({

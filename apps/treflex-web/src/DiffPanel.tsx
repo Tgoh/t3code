@@ -27,7 +27,7 @@ import {
   renderablePatch,
   renderablePatchSections,
 } from "./diffRendering";
-import { diffTreeFiles } from "./diffTree";
+import { diffTreeFiles, sameTreeFiles } from "./diffTree";
 import Environment from "./Environment";
 import { ExplorerPane } from "./ExplorerPane";
 import type { IJump } from "./fileJump";
@@ -272,9 +272,17 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
   const gitScope = () => panel().Scope !== "turn";
   const cacheScope = () => `diff-panel:${environmentColorScheme()}`;
   const listDiffs = createListedDiffs();
+  // Plain copies: each patch that lands runs through every file, which is slow on tracked state.
+  const files = createMemo(() => panel().Files?.map((file) => ({ ...file })));
+  const patches = createMemo(() =>
+    Object.fromEntries(
+      Object.entries(panel().Patches).map(([path, held]) => [path, { ...held }] as const),
+    ),
+  );
+  const collapsed = createMemo(() => ({ ...panel().Collapsed }));
   const listed = createMemo(() => {
-    const files = panel().Files;
-    return files === undefined ? null : listDiffs(files, panel().Patches, cacheScope());
+    const held = files();
+    return held === undefined ? null : listDiffs(held, patches(), cacheScope());
   });
   const patch = createMemo((): IRenderablePatch | null => {
     const held = listed();
@@ -309,28 +317,43 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
     if (file === null) return null;
     return entries().find((entry) => fileDiffPath(entry.FileDiff) === file)?.Key ?? null;
   });
-  const collapsedOf = (key: string) =>
-    panel().Collapsed[key] ?? (key === revealed() ? false : settings().FilesCollapsed);
   const preferences = () => environmentState().Local.Preferences;
-  const testFiles = createMemo(
-    () => entries().filter((entry) => isTestChangedFile(fileDiffPath(entry.FileDiff))).length,
-  );
+  const foldedKeys = createMemo(() => {
+    const chosen = collapsed();
+    const opened = revealed();
+    const byDefault = settings().FilesCollapsed;
+    return new Set(
+      entries()
+        .filter(({ Key }) => chosen[Key] ?? (Key === opened ? false : byDefault))
+        .map((entry) => entry.Key),
+    );
+  });
+  const testPaths = createMemo(() => {
+    const paths =
+      files()?.map((file) => file.Path) ?? entries().map((entry) => fileDiffPath(entry.FileDiff));
+    return new Set(paths.filter(isTestChangedFile));
+  });
+  const testFiles = () => testPaths().size;
   const shownFiles = createMemo(() => {
-    const hidesTests = preferences().DiffHidesTests;
+    const hiddenTests = preferences().DiffHidesTests ? testPaths() : null;
+    const openedAtPath = panel().File;
+    const byPath = listedByPath();
+    const folded = foldedKeys();
+    const read = patches();
     const seen = new Set<string>();
     return entries().flatMap((entry): IShownFile[] => {
       const path = fileDiffPath(entry.FileDiff);
-      if (hidesTests && path !== panel().File && isTestChangedFile(path)) return [];
-      const file = listedByPath().get(path);
+      if (path !== openedAtPath && hiddenTests?.has(path)) return [];
+      const file = byPath.get(path);
       const repeated = seen.has(path) || (file?.Blocks.length ?? 0) > 1;
       seen.add(path);
-      const collapsed = collapsedOf(entry.Key);
+      const isFolded = folded.has(entry.Key);
       const unread = file !== undefined && !file.HasLines;
       return [
         {
           Entry: entry,
-          Collapsed: collapsed || unread,
-          Wanted: unread && !collapsed && panel().Patches[path] === undefined,
+          Collapsed: isFolded || unread,
+          Wanted: unread && !isFolded && read[path] === undefined,
           Stat:
             file === undefined || repeated
               ? null
@@ -340,17 +363,18 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
       ];
     });
   });
-  const treeFiles = createMemo(() =>
-    diffTreeFiles(shownFiles().map((file) => file.Entry.FileDiff)),
+  const treeFiles = createMemo(
+    () => diffTreeFiles(shownFiles().map((file) => file.Entry.FileDiff)),
+    { equals: sameTreeFiles },
   );
   const allCollapsed = () =>
-    shownFiles().length > 0 && shownFiles().every((file) => collapsedOf(file.Entry.Key));
+    shownFiles().length > 0 && shownFiles().every((file) => foldedKeys().has(file.Entry.Key));
   const stat = createMemo(() => {
-    const files = panel().Files;
-    if (files === undefined) return diffLineStat(entries().map((entry) => entry.FileDiff));
+    const held = files();
+    if (held === undefined) return diffLineStat(entries().map((entry) => entry.FileDiff));
     return {
-      additions: files.reduce((sum, file) => sum + file.Additions, 0),
-      deletions: files.reduce((sum, file) => sum + file.Deletions, 0),
+      additions: held.reduce((sum, file) => sum + file.Additions, 0),
+      deletions: held.reduce((sum, file) => sum + file.Deletions, 0),
     };
   });
 
