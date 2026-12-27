@@ -23,6 +23,7 @@ export function DiffImage(props: { resource: AssetResource; name: string; revisi
         size={media.state.Size ?? null}
         alt={props.name}
         standalone
+        source={{ Resource: props.resource }}
         onSourceError={media.failed}
       />
     </div>
