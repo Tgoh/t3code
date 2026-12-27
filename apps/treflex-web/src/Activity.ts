@@ -2,6 +2,7 @@ import type { BackgroundScope } from "@t3tools/contracts";
 import {
   type ActionGenerator,
   type OpenGenerator,
+  attempt,
   isEnded,
   open,
   openResource,
@@ -119,11 +120,12 @@ export const reportActivity = action(function* runReportActivity(
   reports.InFlight = { Seq: seq, Fingerprint: fingerprint };
   // A failed or superseded report must not hold back a quick restore of the same state.
   reports.Sent = null;
-  const outcome = yield* open(
-    reportActivityEffect({ EnvironmentId: draft.EnvironmentId, ...device, Scopes: held }),
+  const [problem, outcome] = yield* attempt(
+    open(reportActivityEffect({ EnvironmentId: draft.EnvironmentId, ...device, Scopes: held })),
   );
   const after = yield* reportsOf(draft);
   if (after.InFlight?.Seq === seq) after.InFlight = null;
+  if (problem) throw problem;
   if (after.Latest?.Seq !== seq) {
     // Only a report of other state could have overwritten the newer one on the server.
     if (after.Latest !== null && after.Latest.Fingerprint !== fingerprint)

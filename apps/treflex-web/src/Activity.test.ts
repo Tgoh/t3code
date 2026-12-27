@@ -1,18 +1,22 @@
 import { fireResource, fireTimer, settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
-import { Report, Retry } from "./Activity";
+import { Report, reportActivity, Retry } from "./Activity";
 import { selectThread } from "./Environment";
 import type { IDeviceActivity, IReportActivity } from "./Infrastructure/clientActivity";
 import type { IWireShellItem } from "./Infrastructure/wire";
 import { openView } from "./Settings";
-import { connect, copy, ENV, type IEffectStubs } from "./testing/server";
+import { connect, copy, ENV, type IConnectOptions, type IEffectStubs } from "./testing/server";
 import { emptyProjection, snapshotOf, THREAD_ID } from "./testing/threadFixture";
 
 describe("client activity", () => {
-  async function reporting(commands: IEffectStubs = {}) {
+  async function reporting(
+    commands: IEffectStubs = {},
+    allowFailures?: IConnectOptions["allowFailures"],
+  ) {
     const reports: IReportActivity[] = [];
     const server = await connect({
+      allowFailures,
       commands: {
         reportActivity: (effect: IReportActivity) => {
           reports.push(copy(effect));
@@ -170,6 +174,25 @@ describe("client activity", () => {
     await deliver({ ...shown, Visible: false });
     expect(sent).toHaveLength(3);
     expect(retry()).toEqual([]);
+  });
+
+  it("surfaces a bug in a report, and still sends the same state at the next tick", async () => {
+    let sent = 0;
+    const { server, deliver, tick } = await reporting(
+      {
+        reportActivity: () => {
+          sent += 1;
+          throw new TypeError("scopes is undefined");
+        },
+      },
+      [reportActivity],
+    );
+    await deliver(shown);
+    await settled();
+    expect(server.takeFailures()).toMatchObject([{ label: "runReportActivity" }]);
+    await tick();
+    await settled();
+    expect(sent).toBe(2);
   });
 
   it("re-asserts the current state after a superseded report lands", async () => {

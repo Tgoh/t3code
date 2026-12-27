@@ -11,6 +11,7 @@ import { reportActivityEffect } from "./clientActivity";
 import { inEnvironment } from "./commandsImpl";
 import { connectionRuntime } from "./connection";
 import { randomId } from "./randomId";
+import { isServerError } from "./serverError";
 
 // Follows apps/web/src/lib/backgroundActivityReporter.ts.
 const CLIENT_ID_STORAGE_KEY = "t3.backgroundActivity.clientId";
@@ -51,7 +52,10 @@ export const reportActivityImpl = implementation(reportActivityEffect, async (in
     });
     return "sent" as const;
   }).pipe(Effect.timeout(`${REPORT_TIMEOUT_MS} millis`));
-  return inEnvironment(input.EnvironmentId, report).catch(() => "failed" as const);
+  return inEnvironment(input.EnvironmentId, report).catch((error: unknown) => {
+    if (isServerError(error)) return "failed" as const;
+    throw error;
+  });
 });
 
 export const environmentConnected: ResourceImplementation<"environmentConnected"> = (params, r) => {
