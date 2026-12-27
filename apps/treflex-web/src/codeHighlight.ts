@@ -86,6 +86,12 @@ export async function fileTokenizer(
   return createFileTokenizer(path, scheme);
 }
 
+export async function codeTokens(code: string, language: string, scheme: Scheme) {
+  if (isPlainLanguage(language)) return [];
+  const { highlightToTokens } = await import("./codeHighlighter");
+  return highlightToTokens(code, fenceOf(language).Language, scheme);
+}
+
 export async function highlight(code: string, language: string, scheme: Scheme): Promise<string> {
   const held = cachedHighlight(code, language, scheme);
   if (held !== null) return held;

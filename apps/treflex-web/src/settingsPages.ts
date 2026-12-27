@@ -482,6 +482,7 @@ const CHAT: ISettingsSection[] = [
         Title: "Rich text composer",
         Description: "Show formatted Markdown as you type.",
         Control: switchControl,
+        Applied: true,
       }),
       clientRow("sendShortcut", {
         Id: "sendShortcut",

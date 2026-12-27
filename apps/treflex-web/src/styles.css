@@ -507,8 +507,182 @@ body {
   word-spacing: 0.01px;
 }
 
-.composer-tiptap p {
-  margin: 0;
+.composer-tiptap {
+  p {
+    margin: 0;
+  }
+
+  ul,
+  ol,
+  blockquote,
+  hr {
+    margin: 0.65rem 0;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    margin: 1.25rem 0 0.5rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--contrast-foreground);
+  }
+
+  h1 {
+    font-size: 1.25rem;
+  }
+
+  h2 {
+    font-size: 1.125rem;
+  }
+
+  h3 {
+    font-size: 1rem;
+  }
+
+  h6 {
+    color: var(--contrast-muted-foreground);
+  }
+
+  ul {
+    padding-inline-start: max(1.25rem, 2ch);
+    list-style-type: disc;
+  }
+
+  ul ul {
+    list-style-type: circle;
+  }
+
+  ul ul ul {
+    list-style-type: square;
+  }
+
+  ol {
+    --list-gutter: max(1.25rem, 3ch);
+    padding-inline-start: var(--list-gutter);
+    list-style-type: decimal;
+  }
+
+  ol > li::marker {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The marker the text has, `3)` or a nested `7.`, not the browser's own count. */
+  ol > li[data-marker]::marker {
+    content: attr(data-marker) " ";
+  }
+
+  ol:has(> li[data-marker-width="3"]) {
+    --list-gutter: max(1.25rem, 4ch);
+  }
+
+  ol:has(> li[data-marker-width="4"]) {
+    --list-gutter: max(1.25rem, 5ch);
+  }
+
+  ol:has(> li[data-marker-width="5"]) {
+    --list-gutter: max(1.25rem, 6ch);
+  }
+
+  ol:has(> li[data-marker-width="6"]) {
+    --list-gutter: max(1.25rem, 7ch);
+  }
+
+  ol:has(> li[data-marker-width="7"]) {
+    --list-gutter: max(1.25rem, 8ch);
+  }
+
+  ol:has(> li[data-marker-width="8"]) {
+    --list-gutter: max(1.25rem, 9ch);
+  }
+
+  ol:has(> li[data-marker-width="9"]) {
+    --list-gutter: max(1.25rem, 10ch);
+  }
+
+  ol:has(> li[data-marker-width="10"]) {
+    --list-gutter: max(1.25rem, 11ch);
+  }
+
+  blockquote {
+    border-inline-start: 2px solid color-mix(in srgb, currentcolor 35%, transparent);
+    padding-inline-start: 0.8rem;
+  }
+
+  :not(pre) > code {
+    font-family: var(--font-mono);
+    font-size: 0.92em;
+    background: color-mix(in oklab, var(--muted-foreground) 12%, transparent);
+    border-radius: 0.3em;
+    padding: 0.05em 0.25em;
+  }
+
+  ul[data-type="taskList"] {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  ul[data-type="taskList"] ul[data-type="taskList"] {
+    padding-inline-start: 1.375rem;
+  }
+
+  li[data-checked] {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+
+  li[data-checked] > label {
+    display: flex;
+    align-items: center;
+    flex: none;
+    height: 1lh;
+    cursor: pointer;
+  }
+
+  li[data-checked] > label input {
+    display: block;
+    margin: 0;
+    width: 0.95rem;
+    height: 0.95rem;
+    cursor: pointer;
+  }
+
+  li[data-checked] > div {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  > :first-child,
+  :is(h1, h2, h3, h4, h5, h6):first-child {
+    margin-top: 0;
+  }
+
+  > :last-child {
+    margin-bottom: 0;
+  }
+}
+
+:root[data-theme="dark"] .composer-tiptap hr {
+  border-color: var(--contrast-muted-foreground);
+}
+
+/* Markdown's own characters, shown as text around the styled text that holds the caret. */
+.composer-rich-marker {
+  color: var(--muted-foreground);
+  opacity: 0.75;
+  font-weight: 400;
+  font-style: normal;
+  text-decoration: none;
+}
+
+.composer-rich-marker-hidden {
+  display: none;
 }
 
 :where(svg.lucide) {

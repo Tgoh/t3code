@@ -133,7 +133,7 @@ import {
   PHONE_QUERY,
   SHORT_TOUCH_QUERY,
 } from "./viewport";
-import { sendShortcut } from "./Settings";
+import { formatsMarkdown, sendShortcut } from "./Settings";
 
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 export const MOD_LABEL = IS_MAC ? "⌘" : "Ctrl";
@@ -613,6 +613,7 @@ export function Composer(props: {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
   const environmentSendShortcut = useSelect(sendShortcut, environment);
+  const environmentFormatsMarkdown = useSelect(formatsMarkdown, environment);
   const session = useProvider(ThreadSession);
   const sessionState = useEntity(session);
   const sessionStoppingRun = useSelect(stoppingRun, session);
@@ -1365,6 +1366,8 @@ export function Composer(props: {
             editor = handle;
           }}
           class={HIDDEN_COLLAPSED}
+          markdown={environmentFormatsMarkdown()}
+          isShortcut={(event) => navigation.command(event) !== null}
           draftKey={answering() ? null : held().ThreadId}
           held={sendHeld()}
           placeholder={placeholder()}
@@ -1373,8 +1376,8 @@ export function Composer(props: {
           disabled={answerLocked()}
           readOnly={submittingVoice()}
           chips={chips}
-          onChange={(value, { start, end }, edited, atChip) => {
-            moveCaret(value, atChip ? null : start);
+          onChange={(value, { start, end }, edited, literal) => {
+            moveCaret(value, literal ? null : start);
             if (!edited) return;
             const question = answering();
             if (question === undefined) writeDraft(value, start, end);

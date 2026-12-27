@@ -19,7 +19,9 @@ afterEach(() => {
 interface IMountOptions {
   value?: string;
   draftKey?: string | null;
+  markdown?: boolean;
   onKeyDown?: (event: KeyboardEvent) => boolean;
+  isShortcut?: (event: KeyboardEvent) => boolean;
   onPaste?: (event: ClipboardEvent) => boolean;
   width?: number;
 }
@@ -57,6 +59,7 @@ function mount(options: IMountOptions = {}) {
   });
   const [readOnly, setReadOnly] = createSignal(false);
   const [disabled, setDisabled] = createSignal(false);
+  const [markdown, setMarkdown] = createSignal(options.markdown ?? false);
   const changes: { text: string; selection: ComposerSelectionRange; edited: boolean }[] = [];
   const touching: boolean[] = [];
   const host = document.createElement("div");
@@ -70,6 +73,8 @@ function mount(options: IMountOptions = {}) {
           editor = handle;
         }}
         class=""
+        markdown={markdown()}
+        isShortcut={options.isShortcut ?? (() => false)}
         draftKey={draft().key}
         value={draft().text}
         placeholder="Ask anything"
@@ -103,7 +108,10 @@ function mount(options: IMountOptions = {}) {
   disposers.push(unmount);
   return {
     host,
+    /** The first editor; `current` is the one that shows after the setting changes. */
     editor,
+    current: () => editor,
+    setMarkdown,
     changes,
     touching,
     chips: () => [...host.querySelectorAll(".chip")].map((chip) => chip.textContent),
@@ -152,6 +160,163 @@ const key = (target: Element, init: KeyboardEventInit) => {
   target.dispatchEvent(event);
   return event;
 };
+
+describe("formatting", () => {
+  const rich = (options: IMountOptions = {}) => mount({ ...options, markdown: true });
+
+  it.each([
+    { typed: "a **bold** b", shown: "strong", text: "a **bold** b" },
+    { typed: "a `code` b", shown: ":not(pre) > code", text: "a `code` b" },
+    { typed: "## Title", shown: "h2", text: "## Title" },
+    { typed: "> quoted", shown: "blockquote", text: "> quoted" },
+    { typed: "- [[ ] task", shown: "li[data-checked=false]", text: "- [ ] task" },
+    { typed: "- one{Enter}two", shown: "ul li:nth-child(2)", text: "- one\n- two" },
+    { typed: "3) one{Enter}two", shown: "ol li:nth-child(2)", text: "3) one\n4) two" },
+    { typed: "- one{Enter}{Enter}two", shown: "ul + p", text: "- one\n\ntwo" },
+    { typed: "- one{Enter}{Tab}two", shown: "li", text: "- one\n  - two" },
+    { typed: "```ts{Enter}a{Enter}b", shown: "pre code", text: "```ts\na\nb\n```" },
+    { typed: "```{Enter}a{Enter}```{Enter}b", shown: "pre", text: "```\na\n```\nb" },
+  ])("shows $typed as $shown, and keeps its text", async ({ typed, shown, text }) => {
+    const { host, editor, draft } = rich();
+    editor.focus();
+    await userEvent.keyboard(typed);
+    expect(draft()).toBe(text);
+    expect(host.querySelector(shown)).not.toBeNull();
+  });
+
+  it("does none of it when turned off", async () => {
+    const { host, editor, draft } = mount();
+    editor.focus();
+    await userEvent.keyboard("# a **b**{Enter}- `c` d");
+    expect(draft()).toBe("# a **b**\n- `c` d");
+    expect(host.querySelector("h1, strong, li, code")).toBeNull();
+  });
+
+  it("takes Enter in code and leaves it to the composer elsewhere", async () => {
+    const sent: string[] = [];
+    const { editor, draft } = rich({
+      value: "```\na\n```",
+      onKeyDown: (event) => {
+        if (event.key !== "Enter" || event.shiftKey) return false;
+        sent.push(event.key);
+        event.preventDefault();
+        return true;
+      },
+    });
+    caretAt(editor, 5);
+    await userEvent.keyboard("{Enter}b");
+    expect([draft(), sent]).toEqual(["```\na\nb\n```", []]);
+    editor.replace("- one", 5);
+    await userEvent.keyboard("{Enter}");
+    expect(sent).toEqual(["Enter"]);
+    await userEvent.keyboard("{Shift>}{Enter}{/Shift}two");
+    expect(editor.text()).toBe("- one\n- two");
+  });
+
+  it("formats a paste, undoes it in one step, and pastes code into a code block as text", async () => {
+    const { host, editor, draft, chips } = rich();
+    editor.focus();
+    paste(editor.element, "# Title\n- $deploy [a.ts](src/a.ts)\n- **two**");
+    expect(draft()).toBe("# Title\n- $deploy [a.ts](src/a.ts)\n- **two**");
+    expect(chips()).toEqual(["Deploy", "src/a.ts"]);
+    expect(host.querySelector("h1")).not.toBeNull();
+    await userEvent.keyboard("{ControlOrMeta>}z{/ControlOrMeta}");
+    expect(draft()).toBe("");
+    editor.replace("```\n\n```", 4);
+    paste(editor.element, "- $deploy\n**x**");
+    expect(draft()).toBe("```\n- $deploy\n**x**\n```");
+    expect(chips()).toEqual([]);
+  });
+
+  it("keeps thread links as chips inside lists, quotes and headings", () => {
+    const link = "[Fix login](t3-thread://v2/env-1/t-1)";
+    const value = `# ${link}\n- **${link}**\n> ${link}\n\`\`\`\n${link}\n\`\`\``;
+    const { editor, chips } = rich({ value });
+    expect(editor.text()).toBe(value);
+    expect(chips()).toEqual(["Fix login", "Fix login", "Fix login"]);
+  });
+
+  it("tells the menus to stay shut in code", async () => {
+    const { editor, touching } = rich();
+    editor.focus();
+    await userEvent.keyboard("/");
+    expect(touching.at(-1)).toBe(false);
+    await userEvent.keyboard("{Backspace}```{Enter}/");
+    expect(touching.at(-1)).toBe(true);
+  });
+
+  it("ticks a task without focusing the box", async () => {
+    const { host, editor, draft } = rich({ value: "- [ ] one" });
+    const focus = vi.spyOn(editor.element, "focus");
+    await userEvent.click(host.querySelector("input")!);
+    expect(draft()).toBe("- [x] one");
+    expect(focus).not.toHaveBeenCalled();
+    expect(editor.focused()).toBe(false);
+  });
+
+  it("leaves an answer as typed, in the same editor", async () => {
+    const { host, editor, open, draft } = rich({ value: "**a**" });
+    const { element } = editor;
+    editor.focusEnd();
+    open("", "");
+    expect(host.querySelector("strong")).toBeNull();
+    open(null as never, "**a**");
+    expect(host.querySelector("strong")).toBeNull();
+    await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}{Enter}- `b` c");
+    expect(draft()).toBe("**a**\n- `b` c");
+    expect(host.querySelector("strong, li, code")).toBeNull();
+    expect(host.querySelector("[data-composer-editor]")).toBe(element);
+    expect(editor.focused()).toBe(true);
+    await userEvent.keyboard("{ControlOrMeta>}z{/ControlOrMeta}");
+    expect(host.querySelector("strong, li, code")).toBeNull();
+    open("thread-1", "**a**");
+    expect(host.querySelector("strong")).not.toBeNull();
+  });
+
+  it("bolds on its shortcut, unless the app uses those keys", async () => {
+    let taken = false;
+    const app = (event: KeyboardEvent) => taken && event.preventDefault();
+    window.addEventListener("keydown", app);
+    disposers.push(() => window.removeEventListener("keydown", app));
+    const { editor, draft } = rich({ value: "word", isShortcut: () => taken });
+    editor.focus();
+    await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}");
+    taken = true;
+    await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
+    expect(draft()).toBe("word");
+    taken = false;
+    await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
+    expect(draft()).toBe("**word**");
+  });
+
+  it("keeps the draft, the caret and focus when the setting changes", async () => {
+    const value = "# Title\n- **one** two";
+    const { host, editor, current, set, setMarkdown, draft, changes } = rich({ value });
+    caretAt(editor, value.length - 4);
+    const reported = changes.length;
+    set(() => setMarkdown(false));
+    expect(host.querySelector("h1, li, strong")).toBeNull();
+    expect(current().text()).toBe(value);
+    expect(current().focused()).toBe(true);
+    await userEvent.keyboard("!");
+    expect(draft()).toBe("# Title\n- **one**! two");
+    set(() => setMarkdown(true));
+    expect(host.querySelector("h1")).not.toBeNull();
+    expect(changes.length).toBe(reported + 1);
+    await userEvent.keyboard("?");
+    expect(draft()).toBe("# Title\n- **one**!? two");
+  });
+
+  it.each([
+    { value: "- one", text: "- one and two" },
+    { value: "# Title", text: "# Title and two" },
+    { value: "```\na\n```", text: "```\na and two\n```" },
+  ])("adds dictated words to the end of $value", ({ value, text }) => {
+    const { editor, draft } = rich({ value });
+    editor.insertAtEnd(" and two", false);
+    expect(draft()).toBe(text);
+  });
+});
 
 describe("typing", () => {
   it("reports each edit with the caret's place in the text, across lines", async () => {

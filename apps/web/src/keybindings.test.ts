@@ -1,3 +1,4 @@
+import { isRichTextFormattingShortcut } from "@t3tools/client-runtime/composer-editor/markdown-editing";
 import { assert, describe, it } from "vite-plus/test";
 import {
   compileResolvedKeybindingsConfig,
@@ -15,7 +16,6 @@ import {
   findStepFromShortcut,
   formatShortcutLabel,
   isRichTextBoldShortcut,
-  isRichTextFormattingShortcut,
   isSidebarToggleShortcut,
   isTerminalFindShortcut,
   isTerminalNewShortcut,
