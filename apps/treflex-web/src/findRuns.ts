@@ -82,7 +82,7 @@ export function collectFindRuns(scope: Element): IFindRun[] {
     }
     const element = node.nodeType === 1 ? (node as Element) : null;
     if (element?.matches("svg")) return;
-    if (element?.matches('[role="toolbar"], .sr-only')) {
+    if (element?.matches('[role="toolbar"], .sr-only, [data-markdown-alert-label]')) {
       flush();
       return;
     }

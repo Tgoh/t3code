@@ -199,6 +199,7 @@ describe("opening a file chip", () => {
         EditorLabel: null,
         Browser: false,
         RevealLabel: null,
+        Download: false,
         ...input,
       }).map((item) => ("Value" in item ? [item.Id, item.Value] : item.Id));
     expect(ids({})).toEqual([
@@ -206,11 +207,17 @@ describe("opening a file chip", () => {
       ["copy-full", "G:\\Work\\app\\src\\a.ts:42"],
     ]);
     expect(
-      ids({ Media: true, EditorLabel: "Open in VS Code", RevealLabel: "Reveal in File Explorer" }),
+      ids({
+        Media: true,
+        EditorLabel: "Open in VS Code",
+        RevealLabel: "Reveal in File Explorer",
+        Download: true,
+      }),
     ).toEqual([
       "preview-media",
       "open",
       "reveal",
+      "download",
       ["copy-relative", "src\\a.ts:42"],
       ["copy-full", "G:\\Work\\app\\src\\a.ts:42"],
     ]);
