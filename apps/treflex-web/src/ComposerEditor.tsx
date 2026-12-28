@@ -817,7 +817,7 @@ function EditorSurface(
 
   return (
     <div
-      class={`composer-prompt grid grid-cols-[minmax(0,1fr)] text-[14px] leading-relaxed transition-opacity duration-150 data-held:opacity-65 ${props.class}`}
+      class={`composer-prompt grid grid-cols-[minmax(0,1fr)] font-(family-name:--font-composer,var(--font-sans)) text-(length:--font-size-prompt,14px) leading-relaxed transition-opacity duration-150 data-held:opacity-65 ${props.class}`}
       data-held={props.held ? "" : undefined}
     >
       <div ref={mount} class="col-start-1 row-start-1 min-w-0" />

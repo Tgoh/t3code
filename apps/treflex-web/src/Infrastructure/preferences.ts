@@ -35,6 +35,8 @@ export interface IPreferences {
   /** `environment:instance` keys of providers whose resume compaction was answered "Don't ask again". */
   CompactionDismissed: string[];
   AppearanceMode: IAppearanceMode;
+  /** The prompt, code and terminal have a font each rather than one between them; null until asked. */
+  SeparateFonts: boolean | null;
   Usage: { Metric: string; Days: number };
   /** Where dictated audio goes: this client's server, nowhere, or not yet chosen. */
   VoiceDestination: IVoiceDestination;
@@ -136,6 +138,7 @@ const KEYS = {
   DetailsOpen: "reflex-web:details-open",
   VoiceDestination: "reflex-web:voice-destination",
   RawAudio: "t3code:voice-raw-audio:v1",
+  SeparateFonts: "t3code:typography-advanced",
   CompactionDismissed: "reflex-web:compaction-dismissed",
   RenderMarkdown: "t3code.renderMarkdown",
   RenderMarkdownInDialog: "t3code.renderMarkdownInDialog",
@@ -210,7 +213,7 @@ const storedWidth = (held: unknown): number | null =>
 const voiceDestination = (held: unknown): IVoiceDestination =>
   held === "server" || held === "off" ? held : null;
 
-const rawAudio = (held: unknown): boolean | null => (typeof held === "boolean" ? held : null);
+const answered = (held: unknown): boolean | null => (typeof held === "boolean" ? held : null);
 
 const diffScope = (held: unknown): IDiffDefaultScope =>
   held === "unstaged" || held === "latest-turn" ? held : "branch";
@@ -246,7 +249,8 @@ export function readPreferences(): IPreferences {
       Days: typeof usage?.windowDays === "number" ? usage.windowDays : 30,
     },
     VoiceDestination: voiceDestination(readJson(KEYS.VoiceDestination)),
-    RawAudio: rawAudio(readJson(KEYS.RawAudio)),
+    RawAudio: answered(readJson(KEYS.RawAudio)),
+    SeparateFonts: answered(readJson(KEYS.SeparateFonts)),
     RenderMarkdown: readJson(KEYS.RenderMarkdown) === true,
     RenderMarkdownInDialog: readJson(KEYS.RenderMarkdownInDialog) !== false,
     RenderTable: readJson(KEYS.RenderTable) !== false,

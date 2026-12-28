@@ -20,7 +20,7 @@ import { AdvancedSettings } from "./AdvancedSettings";
 import ArchivePage, { loadArchived, type IArchivePage } from "./ArchivePage";
 import { ProjectBadge } from "./brand";
 import type { IAppearanceMode } from "./colorScheme";
-import { DefaultActions, ProjectActions } from "./DefaultActions";
+import { DefaultActions } from "./DefaultActions";
 import {
   DETAILS_ITEMS,
   detailsVisibility,
@@ -42,7 +42,7 @@ import { MaintenanceSettings } from "./MaintenanceSettings";
 import { ModelSetting, ModelSettingNote } from "./ModelSetting";
 import { RemoveProjectDialog } from "./ProjectFolder";
 import { ProjectIconRow } from "./ProjectIconSettings";
-import { ChooseProject, ProjectCheckouts, ProjectNewThreads } from "./ProjectSections";
+import { ChooseProject, ProjectCheckouts, ProjectDefaults } from "./ProjectSections";
 import { RetentionControl } from "./RetentionControl";
 import { ScheduledTasksSettings } from "./ScheduledTasksSettings";
 import { SecretsSettings } from "./SecretsSettings";
@@ -108,6 +108,7 @@ import { Textarea } from "./ui/Textarea";
 import { scrollToSetting } from "./navigation";
 import { SnoozePresetsRow } from "./SnoozePresetsRow";
 import { SourceControlSettings } from "./SourceControlSettings";
+import { TypographySettings } from "./TypographySettings";
 import { VoiceSetup } from "./VoiceSettings";
 import { archivedThreadCommand, currentProjectId, projectCommand } from "./Environment";
 import {
@@ -179,7 +180,7 @@ export function SettingsView(props: { page: string }) {
                   sections={SETTINGS_SECTIONS.appearance.slice(0, 1)}
                   lastRow={<ThreadDetailsItemsRow />}
                 />
-                <Sections sections={SETTINGS_SECTIONS.appearance.slice(1)} />
+                <TypographySettings rows={SETTINGS_SECTIONS.appearance[1]!.Rows} />
               </Match>
               <Match when={page() === "general"}>
                 <Sections sections={SETTINGS_SECTIONS.general} />
@@ -726,6 +727,31 @@ function SettingRow(props: { row: ISettingRow; held: ISettingsHeld }) {
             }}
           />
         );
+      case "slider": {
+        const share = () => (Number(value()) - control.Min) / (control.Max - control.Min);
+        return (
+          <div class="flex w-full items-center gap-3 sm:w-52">
+            <output class="min-w-12 rounded-md bg-muted px-2 py-1 text-center font-mono text-xs font-medium tabular-nums text-foreground">
+              {current()}
+              {control.Unit}
+            </output>
+            <input
+              class="settings-slider min-w-0 flex-1"
+              type="range"
+              aria-label={props.row.Title}
+              min={control.Min}
+              max={control.Max}
+              step={control.Step}
+              style={{
+                "--settings-slider-progress": `${share() * 100}%`,
+                "--settings-slider-fill-offset": `${0.5 - share()}rem`,
+              }}
+              value={current()}
+              onInput={(event) => write(event.currentTarget.valueAsNumber)}
+            />
+          </div>
+        );
+      }
       case "text":
         return (
           <DraftInput
@@ -1196,8 +1222,7 @@ const ProjectsPage = (props: { scope: string | null; onScope: (projectId: string
                 }
               />
             </SettingsSection>
-            <ProjectNewThreads project={current} />
-            <ProjectActions project={current} />
+            <ProjectDefaults project={current} />
             <ProjectCheckouts project={current} />
             <SettingsSection title="Danger">
               <SettingsRowFrame

@@ -80,10 +80,12 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
   - Environments: build with the multi-machine work.
   - With it, **threads on a linked environment,** what's left of side threads. The server and contracts already have the four `peerLinks` reads, which need only the read permission. The main cost is that open threads are keyed by id within one environment. Without a second connection such a thread is read-only, and stock's "Connect to interact" has nothing to connect to.
   - SnapShots: desktop only, so build it if this client ever runs in the desktop app.
-  - Built pages with parts missing: tracked folders and `t3.json` worktree commands in Projects; themes, fonts and the other display settings in Appearance; the archive's right-click menu.
+  - Built pages with parts missing: stock's Repositories (tracked folders) and Worktree layout (`t3.json` worktree commands, with its approval rules copied exactly) in Projects; themes, environment identification, panel animations, HTML preview width and sidebar row layout in Appearance; the archive's right-click menu.
+  - Interface font size: needs this client's fixed pixel text sizes made relative first, in a commit of its own that changes nothing at the default size.
+  - Language: this client's own text is all English, so the select needs the whole client translated first.
 - **Usage.** In the limits view: pooling a provider's accounts.
-- **Voice input.** Cloud destinations, transcript cleanup, the dictionary, language, microphone and hardware settings, hold to talk, and dictating into a question's own answer and the comment cards.
-- **Chat and timeline.** The minimap, find in thread, and the scroll-to-end summary.
+- **Voice input.** Cloud destinations, transcript cleanup, the dictionary, language, microphone and hardware settings, hold to talk, and dictating into the comment boxes on issues and pull requests.
+- **Chat and timeline.** The minimap and find in thread.
 - **Device panel** (`apps/web/src/components/device`). What remains:
   - Not tried on a real simulator or emulator, nor on a real iPhone: tapping, dragging and typing on the device's picture, in the panel and in the floating player, turning and pinching it in 3D, and whether the page stays still under a drag.
 - **Browser tab tools,** if this client ever runs in the desktop app, the only place stock has them: finding text in a page, annotating and picking elements, screenshots and recording, and muting a tab.

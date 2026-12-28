@@ -2,6 +2,8 @@ import { isMacPlatform } from "@t3tools/shared/keybindings";
 import type { JSX } from "@solidjs/web";
 import { onSettled, Show, untrack } from "solid-js";
 
+import type { IFieldSubmit } from "./Dictation";
+import { FieldDictation, type IFieldVoice } from "./FieldDictation";
 import { MessageCircle, Quote, Trash2 } from "./icons";
 import { isCommentSubmitShortcut } from "./stockFiles";
 import { Button } from "./ui/Button";
@@ -59,8 +61,26 @@ export function LineNoteDraft(props: {
   onCancel: () => void;
   /** Read once, as the card is drawn. False leaves the focus where it is; it's taken otherwise. */
   focusOnMount?: boolean | undefined;
+  /** Lets the note be dictated. Read once, as the card is drawn. */
+  voice?: IFieldVoice | undefined;
+  /** What `voice` needs to put the note in the message, by either button. */
+  submitting?: (() => IFieldSubmit) | undefined;
 }) {
   let box!: HTMLTextAreaElement;
+  const voice = untrack(() => props.voice);
+  const dictating = () => voice?.busy() === true;
+  const starting = () => voice?.held()?.Phase === "preparing";
+  /** Finishes with the note, or once what's being said is in it. */
+  const finish = (put: (text: string) => void, allowEmpty: boolean) => {
+    if (dictating()) {
+      if (!starting() && props.submitting !== undefined) voice!.submit(props.submitting());
+      return;
+    }
+    const note = props.text.trim();
+    if (note === "" && !allowEmpty) return;
+    voice?.forget();
+    put(note);
+  };
   onSettled(() => {
     if (untrack(() => props.focusOnMount) === false) return;
     const frame = requestAnimationFrame(() => {
@@ -70,9 +90,10 @@ export function LineNoteDraft(props: {
     });
     return () => cancelAnimationFrame(frame);
   });
-  const comment = () => {
-    const note = props.text.trim();
-    if (note !== "") props.onComment(note);
+  const comment = () => finish(props.onComment, false);
+  const cancel = () => {
+    voice?.forget();
+    props.onCancel();
   };
   const cancelOnEscape = (event: KeyboardEvent) => {
     if (event.key !== "Escape") return;
@@ -80,10 +101,12 @@ export function LineNoteDraft(props: {
     event.stopPropagation();
     if (event.defaultPrevented || isComposing(event)) return;
     event.preventDefault();
-    props.onCancel();
+    if (voice != null && voice.held() !== null) voice.forget();
+    else props.onCancel();
   };
   const submitOnShortcut = (event: KeyboardEvent) => {
-    if (isComposing(event) || !isCommentSubmitShortcut(event, props.text, false)) return;
+    if (isComposing(event) || !isCommentSubmitShortcut(event, props.text, false, dictating()))
+      return;
     event.preventDefault();
     comment();
   };
@@ -91,6 +114,7 @@ export function LineNoteDraft(props: {
     <div
       ref={staysInView()}
       data-line-note
+      data-dictates={voice?.offered() ? "" : undefined}
       class="px-3 py-2 font-sans text-foreground caret-foreground selection:bg-primary selection:text-primary-foreground"
       contenteditable={false}
       onPointerDown={stop}
@@ -102,6 +126,7 @@ export function LineNoteDraft(props: {
         }}
         size="sm"
         value={props.text}
+        readonly={dictating()}
         placeholder="Add a comment…"
         aria-label={`Comment on lines ${props.rangeLabel}`}
         onInput={(event: InputEvent & { currentTarget: HTMLTextAreaElement }) =>
@@ -111,18 +136,28 @@ export function LineNoteDraft(props: {
       />
       <div class="mt-1.5 flex flex-wrap items-center gap-1">
         <span class="mr-auto text-3xs text-muted-foreground/70">{SUBMIT_HINT}</span>
-        <Button variant="ghost-muted" size="xs" onClick={() => props.onCancel()}>
+        <Show when={voice}>{(held) => <FieldDictation voice={held()} box={() => box} />}</Show>
+        <Button variant="ghost-muted" size="xs" onClick={cancel}>
           Cancel
         </Button>
         <Show when={props.onQuote}>
           {(quote) => (
-            <Button size="xs" variant="outline" onClick={() => quote()(props.text.trim())}>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={starting()}
+              onClick={() => finish(quote(), true)}
+            >
               <Quote class="size-3" />
               Quote
             </Button>
           )}
         </Show>
-        <Button size="xs" disabled={props.text.trim() === ""} onClick={comment}>
+        <Button
+          size="xs"
+          disabled={starting() || (!dictating() && props.text.trim() === "")}
+          onClick={comment}
+        >
           Comment
         </Button>
       </div>

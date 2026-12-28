@@ -51,6 +51,7 @@ import { diffTreeFiles, sameTreeFiles } from "./diffTree";
 import type { IShownFile } from "./DiffViewer";
 import Environment from "./Environment";
 import { ExplorerPane } from "./ExplorerPane";
+import { useFieldVoice } from "./FieldDictation";
 import type { IJump } from "./fileJump";
 import { joinHostPath } from "./filePath";
 import { diffPathForWorkspace, draftFileResource, workspaceMediaResource } from "./filePreview";
@@ -637,6 +638,10 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
     Cancel: () => void dispatch(dropDiffNote, panel()),
     Finish: (record, text) => void dispatch(finishDiffNote, session, record, text),
     Delete: (id) => void dispatch(removeContextRecord, session, id),
+    Voice: useFieldVoice(() => {
+      const note = written();
+      return note && { Kind: "diffNote", NoteId: note.Record.contextId };
+    }),
   };
   const loading = useInFlight(loadDiff, () => props.panel);
   const refreshing = createMemo(

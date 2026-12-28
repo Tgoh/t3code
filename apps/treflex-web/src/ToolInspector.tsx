@@ -64,7 +64,8 @@ export const INSPECTED_TYPES = new Set<IWireTurnItem["type"]>([
   "user_input_request",
 ]);
 
-const MONO = "font-mono text-[13px] leading-relaxed wrap-anywhere whitespace-pre-wrap select-text";
+const MONO =
+  "font-mono text-(length:--font-size-code,13px) leading-relaxed wrap-anywhere whitespace-pre-wrap select-text";
 
 function JsonText(props: { text: string }) {
   return (

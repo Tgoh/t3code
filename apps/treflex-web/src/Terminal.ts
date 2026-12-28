@@ -32,6 +32,7 @@ import {
 import { createProvider } from "treflex-solid";
 
 import { checkout, type IThreadPart } from "./checkout";
+import { terminalFont } from "./appearanceVariables";
 import { type IColorScheme, resolveScheme } from "./colorScheme";
 import type { IEnvironment } from "./Environment";
 import { closeTerminalEffect } from "./Infrastructure/commandEffects";
@@ -160,7 +161,7 @@ function* terminalLook(draft: IThreadPart): SelectorGenerator<ITerminalLook> {
       selection === undefined
         ? "light"
         : resolveScheme(selection.Preferences.AppearanceMode, selection.SystemDark),
-    Font: { Family: settings.fontFamilyTerminal, Size: settings.fontSizeTerminal },
+    Font: terminalFont(selection?.Preferences.SeparateFonts ?? null, settings),
   };
 }
 
