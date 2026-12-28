@@ -266,11 +266,11 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** reproduced in treflex on 2026-12-28, on Windows, about four seconds after starting `ping`. Stock follows the same flag; not tried there.
 - **Treflex:** shares it.
 
-## Workflows: switching Labs → Workflows off and on hangs it until the server restarts
+## Workflows: switching Labs → Workflows off just after a workflow file changes hangs it until the server restarts
 
-- **Where:** `turn` in `gate`, `apps/server/src/workflows/WorkflowRuntime.ts`.
-- **What goes wrong:** switching off replaces the engine that every caller waits for, then waits for the old engine's scope to close, which doesn't finish. The server never logs "Workflows are off", and switching on again waits behind it. The Workflows page stays on its loading rows, `t3 workflow list` never answers, and no run moves. What holds the scope open wasn't found.
-- **Status:** reproduced twice on 2026-12-28, on a Windows dev server with paused and waiting runs, in stock web, treflex and the command line. Not tried on another system or with no runs.
+- **Where:** `build` in `make`, `apps/server/src/workflows/WorkflowRuntime.ts`, reached from `turn` in `gate`.
+- **What goes wrong:** a change to a workflow file, or removing one, rebuilds the engine, which first gives a step still running up to 15 seconds to end. Switching off in that time closes the scope the new engine is about to be built in, then waits for the rebuild, which never finishes. The server never logs "Workflows are off", and switching on again waits behind it. The Workflows page stays on its loading rows, `t3 workflow list` never answers, and no run moves. Without a file change, switching off with a step running takes up to 15 seconds and then works.
+- **Status:** reproduced twice on 2026-12-28, on a Windows dev server with a step running and a broken workflow file removed a few seconds before the switch. Not tried on another system.
 - **Treflex:** shares it, as the fault is the server's.
 
 ## Workflows: a subagent or file link clicked in an agent's thread does nothing you can see
