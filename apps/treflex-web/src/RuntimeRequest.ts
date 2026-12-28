@@ -1,9 +1,12 @@
 import {
+  type ActionGenerator,
   attempt,
+  getData,
   type OpenGenerator,
   type SelectorGenerator,
   type WithId,
   open,
+  select,
   transientKind,
   action,
 } from "treflex";
@@ -18,6 +21,7 @@ import {
   withCommandId,
 } from "./Infrastructure/commandEffects";
 import type { IWireProjection } from "./Infrastructure/wire";
+import { showsCopy } from "./OpenThread";
 
 export type IRuntimeRequest = WithId<IWireProjection["runtimeRequests"][number]>;
 
@@ -28,6 +32,11 @@ const outcome = transientKind("Request/Answer", { Error: null as string | null }
 export function canAnswer(request: IRuntimeRequest): boolean {
   const capability = request.responseCapability.type;
   return request.kind === "user_input" ? capability !== "not_resumable" : capability === "live";
+}
+
+function* unconfirmed(draft: IRuntimeRequest, threadId: string): ActionGenerator<boolean> {
+  const thread = (yield* getData(draft, "Replica"))?.OpenThreads[threadId];
+  return thread !== undefined && (yield* select(showsCopy, thread));
 }
 
 function* respond(
@@ -69,7 +78,7 @@ export const answerRequest = action(
     modelSelection: IWireModelSelection | null = null,
     attachments: IRespondRequest["Attachments"] | null = null,
   ): OpenGenerator {
-    if (!canAnswer(draft)) return;
+    if (!canAnswer(draft) || (yield* unconfirmed(draft, threadId))) return;
     yield* respond(draft, environmentId, threadId, {
       Decision: decision,
       Answers: answers,
@@ -87,6 +96,7 @@ export const dismissRequest = action(
     environmentId: string,
     threadId: string,
   ): OpenGenerator {
+    if (yield* unconfirmed(draft, threadId)) return;
     yield* respond(draft, environmentId, threadId, {
       Decision: null,
       Answers: null,

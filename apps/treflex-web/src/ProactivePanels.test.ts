@@ -5,7 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { openSideThread } from "./Environment";
 import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireShellItem } from "./Infrastructure/wire";
-import { openPullRequests } from "./LinkedPullRequests";
+import { openPullRequest, openPullRequests } from "./LinkedPullRequests";
 import { subagentsOffered } from "./ProactivePanels";
 import { shownSurface } from "./RightPanel";
 import { openView } from "./Settings";
@@ -268,6 +268,60 @@ describe("opening the panel for pull requests", () => {
     await app.closeFront();
     await app.sendRow({ pullRequests: [link(1)], title: "Renamed" });
     expect(app.tabs()).toEqual([]);
+  });
+});
+
+describe("a pull request tab on the thread's linked pull request", () => {
+  const linkedTo = (number: number) => ({
+    pullRequests: [link(number)],
+    linkedPullRequest: {
+      projectId: thread().projectId,
+      repository: "acme/app",
+      number,
+      url: link(number).url,
+    },
+  });
+  const linkedTab = async (opens: number) => {
+    const app = await opened({ runs: DONE }, { enabled: false, row: linkedTo(1) });
+    const { runtime } = app.server;
+    const { Url, Reference } = placed(opens);
+    await runtime.dispatch(openPullRequest, app.server.sessionId(), Reference, Url, false);
+    await settled();
+    return app;
+  };
+  const placed = (number: number) => ({
+    Url: link(number).url,
+    Reference: {
+      ProjectId: thread().projectId,
+      Host: "github.com",
+      Repository: "acme/app",
+      Number: number,
+    },
+  });
+  const front = (app: Awaited<ReturnType<typeof opened>>) => {
+    const shown = shownSurface(app.server.session().Panels.Right);
+    return shown?.Kind === "pullRequest" ? shown.Panel.Reference.Number : null;
+  };
+  const NEXT = [...DONE, run("run-2", 2, "running")];
+
+  it("moves to the one that replaces it in a later turn, with the setting off", async () => {
+    const app = await linkedTab(1);
+    await app.send({ runs: NEXT });
+    await app.sendRow(linkedTo(2));
+    expect(front(app)).toBe(2);
+  });
+
+  it("stays where the person put it since the turn began", async () => {
+    const app = await linkedTab(1);
+    await app.sendRow(linkedTo(2));
+    expect(front(app)).toBe(1);
+  });
+
+  it("stays on a pull request the thread wasn't linked to", async () => {
+    const app = await linkedTab(7);
+    await app.send({ runs: NEXT });
+    await app.sendRow(linkedTo(2));
+    expect(front(app)).toBe(7);
   });
 });
 

@@ -6,6 +6,7 @@ import {
   type TurnRepositoryChanges,
 } from "@t3tools/client-runtime/state/thread-repositories";
 import {
+  isOrchestrationV2WorkActive,
   isQueuedProviderThreadPlaceholder,
   type OrchestrationV2AppThread,
 } from "@t3tools/contracts";
@@ -18,10 +19,14 @@ import {
   isOrchestrationV2TurnItemVisible,
   withPreviousProviderTurnUsage,
 } from "@t3tools/shared/orchestrationV2Timeline";
+import { pendingBackgroundTurnItems } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import {
+  attempt,
   closeResource,
   entity,
+  open,
   type ActionGenerator,
+  type OpenGenerator,
   type Entity,
   type ReceiverId,
   type SelectorGenerator,
@@ -41,6 +46,13 @@ import {
 import { createProvider } from "treflex-solid";
 
 import type { IHistoryWindow } from "./HistoryWindow";
+import { turnItemEffect } from "./Infrastructure/commandEffects";
+import { ServerError } from "./Infrastructure/serverError";
+import {
+  dropThreadCopyEffect,
+  type IThreadCopy,
+  keepThreadEffect,
+} from "./Infrastructure/threadCopy";
 import type {
   IWireHistoryPage,
   IWireProjection,
@@ -132,7 +144,19 @@ export interface IOpenThread extends Entity<IOpenThread> {
 const streamState = transientKind("Thread/StreamState", {
   Synchronized: false,
   LoadError: null as string | null,
+  /** The thread shows the device's copy, and the server hasn't caught it up yet. */
+  FromCopy: false,
+  /** The device's copy was dropped because the stream ended on it, so the stream reopened without. */
+  CopyDropped: false,
+  /** Earlier pages were loaded into the window, which makes the thread too large to keep. */
+  Expanded: false,
+  /** The `LastSequence` the device's copy holds. */
+  KeptSequence: 0,
 });
+
+// Follows threadPersistence in packages/client-runtime/src/state/environmentThreads.ts.
+const FIRST_KEEP_MS = 500;
+const KEEP_EVERY_MS = 2 * 60_000;
 
 export function getDefaultOpenThread(
   environmentId: string,
@@ -183,9 +207,17 @@ export function* openThreadStream(draft: IOpenThread): ActionGenerator {
 export function* retainThread(draft: IOpenThread): ActionGenerator {
   yield* closeResource(draft, "Thread/Stream");
   yield* stopTimer(Reopen, draft);
-  (yield* streamState(draft)).Synchronized = false;
-  // Not `afterMs`: `followLive` calls this again for threads already left, which would restart it.
+  const stream = yield* streamState(draft);
+  stream.Synchronized = false;
+  // Not `afterMs`: `followLive` calls this again for threads already left, which would restart them.
   yield* startTimer(Expire, draft, { everyMs: RETAIN_MS });
+  if (stream.KeptSequence === draft.LastSequence) yield* stopTimer(Keep, draft);
+  else yield* startTimer(Keep, draft, { everyMs: FIRST_KEEP_MS, payload: { Left: true } });
+}
+
+/** Stops the thread from being kept on the device again, for one that's gone from the server. */
+export function* stopKeeping(draft: IOpenThread): ActionGenerator {
+  yield* stopTimer(Keep, draft);
 }
 
 export function* resumeThread(draft: IOpenThread): ActionGenerator {
@@ -560,25 +592,151 @@ function* windowOf(draft: IOpenThread, item: IWireThreadSnapshot): ActionGenerat
   });
 }
 
+function* foldSnapshot(draft: IOpenThread, item: IWireThreadSnapshot): ActionGenerator {
+  const stream = yield* streamState(draft);
+  if (stream.LoadError !== null) stream.LoadError = null;
+  stream.Expanded = false;
+  // In this order, so the mints end their steps before any of the snapshot's writes.
+  const history = yield* windowOf(draft, item);
+  yield* reconcileEntities(draft.RuntimeRequests, item.projection.runtimeRequests);
+  yield* reconcileEntities(draft.ItemRequests, answeredItemIds(item.projection));
+  applySnapshot(draft, item, history);
+}
+
+function* announceSnapshot(draft: IOpenThread): ActionGenerator {
+  yield* announceSettled(draft);
+  yield* announceRewind(draft);
+  yield* announceTurns(draft);
+  yield* handOff(lookUpLineageTitles(draft));
+}
+
+// Announces nothing: it would settle answers and sends against requests and runs that may be old.
+function* showCopy(draft: IOpenThread, copy: IThreadCopy): ActionGenerator {
+  if (draft.Thread !== null) return;
+  yield* foldSnapshot(draft, { kind: "snapshot", ...copy });
+  const stream = yield* streamState(draft);
+  stream.FromCopy = true;
+  stream.KeptSequence = copy.snapshotSequence;
+}
+
+/** The fields of a snapshot the server would send for the thread as it's held now. */
+function copyOf(draft: IOpenThread): IThreadCopy {
+  const visibleTurnItems: IWireProjection["visibleTurnItems"] = [];
+  const shown = new Set<string>();
+  for (const id of draft.Timeline) {
+    const row = draft.Rows[id]!;
+    const item = timelineItem(draft, id);
+    if (item === undefined) continue;
+    if (isLocalRow(draft, row)) shown.add(id);
+    visibleTurnItems.push({
+      position: visibleTurnItems.length,
+      visibility: row.visibility,
+      sourceThreadId: row.sourceThreadId as typeof item.threadId,
+      sourceItemId: item.id,
+      item,
+    });
+  }
+  return {
+    snapshotSequence: draft.LastSequence,
+    historyCursor: draft.History?.Cursor ?? null,
+    hasMoreHistory: draft.History?.HasMore ?? false,
+    latestLocalTurnOrdinal: draft.LatestLocalTurnOrdinal,
+    turnItemsOmitLocalVisible: true,
+    projection: {
+      thread: draft.Thread!,
+      runs: Object.values(draft.Runs),
+      attempts: Object.values(draft.Attempts),
+      nodes: Object.values(draft.Nodes),
+      subagents: Object.values(draft.Subagents),
+      providerSessions: Object.values(draft.ProviderSessions),
+      providerThreads: Object.values(draft.ProviderThreads),
+      providerTurns: Object.values(draft.ProviderTurns),
+      runtimeRequests: Object.values(draft.RuntimeRequests).map(({ $Id: _id, ...held }) => held),
+      messages: Object.values(draft.Messages),
+      plans: Object.values(draft.Plans),
+      turnItems: Object.values(draft.TurnItems).filter((item) => !shown.has(item.id)),
+      checkpointScopes: Object.values(draft.CheckpointScopes),
+      checkpoints: Object.values(draft.Checkpoints),
+      contextHandoffs: Object.values(draft.ContextHandoffs),
+      contextTransfers: Object.values(draft.ContextTransfers),
+      visibleTurnItems,
+      updatedAt: draft.Thread!.updatedAt,
+    },
+  };
+}
+
+const WORKING_RUN = new Set(["preparing", "starting", "running"]);
+
+// Follows shouldPersistThread and the finalizer in
+// packages/client-runtime/src/state/environmentThreads.ts: a thread is kept mid-run only on leaving.
+export const Keep = action(function* runKeep(
+  draft: IOpenThread,
+  { Left }: { Left: boolean },
+): ActionGenerator {
+  if (Left) yield* stopTimer(Keep, draft);
+  else yield* startTimer(Keep, draft, { everyMs: KEEP_EVERY_MS, payload: { Left } });
+  const stream = yield* streamState(draft);
+  if (draft.Thread === null || stream.FromCopy || stream.Expanded) return;
+  if (stream.KeptSequence === draft.LastSequence) return;
+  if (!Left && Object.values(draft.Runs).some((run) => WORKING_RUN.has(run.status))) return;
+  stream.KeptSequence = draft.LastSequence;
+  yield* keepThreadEffect({
+    EnvironmentId: draft.EnvironmentId,
+    ThreadId: draft.ThreadId,
+    Copy: copyOf(draft),
+  });
+});
+
+// Follows reconcilePendingWork in packages/client-runtime/src/state/environmentThreads.ts, which
+// asks only after a Stop: no event names an item again once the server has finished it.
+/** Asks the server about each item the thread holds as running in the background. */
+export const settleEndedWork = action(
+  function* settleEndedWork(draft: IOpenThread): OpenGenerator {
+    const environmentId = draft.EnvironmentId;
+    const threadId = draft.ThreadId;
+    const working = pendingBackgroundTurnItems({
+      turnItems: Object.values(draft.TurnItems),
+      runs: Object.values(draft.Runs),
+    }).map((item) => item.id);
+    for (const id of working) {
+      const [failure, item] = yield* attempt(
+        open(turnItemEffect({ EnvironmentId: environmentId, ThreadId: threadId, ItemId: id })),
+        ServerError,
+      );
+      if (failure || item === null || isOrchestrationV2WorkActive(item.status)) continue;
+      const held = draft.TurnItems[id];
+      if (held === undefined || !isOrchestrationV2WorkActive(held.status)) continue;
+      applyTurnItem(draft, item);
+      (yield* streamState(draft)).KeptSequence = 0;
+    }
+  },
+  { whileRunning: "ignore" },
+);
+
 function* applyItem(draft: IOpenThread, item: IWireThreadItem): ActionGenerator {
+  const stream = yield* streamState(draft);
   if (item.kind === "synchronized") {
-    (yield* streamState(draft)).Synchronized = true;
+    stream.Synchronized = true;
+    yield* startTimer(Keep, draft, { afterMs: FIRST_KEEP_MS, payload: { Left: false } });
+    if (!stream.FromCopy) return;
+    stream.FromCopy = false;
+    yield* announceWorkspaceChange(draft);
+    yield* publishToNearest(draft, "Thread/WorkArrived", { ThreadId: draft.ThreadId });
+    yield* announceSnapshot(draft);
+    yield* handOff(settleEndedWork(draft));
     return;
   }
   if (item.kind === "snapshot") {
-    const stream = yield* streamState(draft);
-    if (stream.LoadError !== null) stream.LoadError = null;
-    // In this order, so the mints end their steps before any of the snapshot's writes.
-    const history = yield* windowOf(draft, item);
-    yield* reconcileEntities(draft.RuntimeRequests, item.projection.runtimeRequests);
-    yield* reconcileEntities(draft.ItemRequests, answeredItemIds(item.projection));
-    const workspaceBefore = snapshotWorkspaceMark(draft);
-    applySnapshot(draft, item, history);
+    // A server restored from a backup is behind the copy, which `keepCopy` would hold on to.
+    if (item.snapshotSequence < stream.KeptSequence) {
+      stream.KeptSequence = 0;
+      yield* dropThreadCopyEffect({ EnvironmentId: draft.EnvironmentId, ThreadId: draft.ThreadId });
+    }
+    const workspaceBefore = stream.FromCopy ? null : snapshotWorkspaceMark(draft);
+    yield* foldSnapshot(draft, item);
+    stream.FromCopy = false;
     if (snapshotWorkspaceMark(draft) !== workspaceBefore) yield* announceWorkspaceChange(draft);
-    yield* announceSettled(draft);
-    yield* announceRewind(draft);
-    yield* announceTurns(draft);
-    yield* handOff(lookUpLineageTitles(draft));
+    yield* announceSnapshot(draft);
     return;
   }
   if (item.sequence <= draft.LastSequence) return;
@@ -593,18 +751,19 @@ function* applyItem(draft: IOpenThread, item: IWireThreadItem): ActionGenerator 
   if (draft.Thread === null) return;
   if (item.event.type === "runtime-request.updated") {
     yield* putEntity(draft.RuntimeRequests, item.event.payload);
-    if (item.event.payload.status !== "pending") yield* announceSettled(draft);
+    if (item.event.payload.status !== "pending" && !stream.FromCopy) yield* announceSettled(draft);
     return;
   }
   const workspaceBefore = workspaceMark(draft, item.event);
   applyEvent(draft, item.event);
-  if (workspaceBefore !== workspaceMark(draft, item.event)) yield* announceWorkspaceChange(draft);
   if (
     item.event.type === "turn-item.updated" &&
     ANSWERED_ITEM_TYPES.has(item.event.payload.type) &&
     draft.ItemRequests[item.event.payload.id] === undefined
   )
     yield* putEntity<{ id: string }>(draft.ItemRequests, { id: item.event.payload.id });
+  if (stream.FromCopy) return;
+  if (workspaceBefore !== workspaceMark(draft, item.event)) yield* announceWorkspaceChange(draft);
   if (REWIND_EVENTS.has(item.event.type)) yield* announceRewind(draft);
   if (
     item.event.type === "run.updated" ||
@@ -701,7 +860,9 @@ function* reopenLater(draft: IOpenThread): ActionGenerator {
 export const ThreadReceiver = receiver("ThreadReceiver", {
   // A page can queue behind a snapshot that replaces its window.
   *"History/Page"(draft: IOpenThread, { WindowId, Items }) {
-    if (draft.History?.$Id === WindowId) mergeOlderRows(draft, Items);
+    if (draft.History?.$Id !== WindowId) return;
+    mergeOlderRows(draft, Items);
+    (yield* streamState(draft)).Expanded = true;
   },
 });
 
@@ -710,8 +871,18 @@ export const Stream = action(function* Stream(
   message: ResourceDeliveryOf<"Thread/Stream">,
 ) {
   if (isEnded(message)) {
+    const stream = yield* streamState(draft);
+    const failed = message.$Ended.reason === "action-failed";
+    // A copy that fails to apply is rolled back with its `FromCopy`, and would fail on every reload.
+    const copyMayFail = stream.FromCopy || (failed && draft.LastSequence === 0);
+    const retry = copyMayFail && !stream.CopyDropped;
+    if (retry) {
+      stream.CopyDropped = true;
+      draft.LastSequence = 0;
+      yield* dropThreadCopyEffect({ EnvironmentId: draft.EnvironmentId, ThreadId: draft.ThreadId });
+    }
     // A batch the receiver failed would fail again on every reopen.
-    if (message.$Ended.reason !== "action-failed") yield* reopenLater(draft);
+    if (retry || !failed) yield* reopenLater(draft);
     return;
   }
   if ("Missing" in message) {
@@ -722,12 +893,13 @@ export const Stream = action(function* Stream(
     (yield* streamState(draft)).LoadError = message.Failed;
     return;
   }
-  if (!("Item" in message)) {
+  if ("Resubscribing" in message) {
     (yield* streamState(draft)).Synchronized = false;
     return;
   }
   const before = checkoutKey(draft);
-  yield* applyItem(draft, message.Item);
+  if ("Copy" in message) yield* showCopy(draft, message.Copy);
+  else yield* applyItem(draft, message.Item);
   if (checkoutKey(draft) !== before) {
     yield* publishToNearest(draft, "Thread/CheckoutChanged", { ThreadId: draft.ThreadId });
   }
@@ -744,10 +916,18 @@ export const Expire = action(function* runExpire(draft: IOpenThread): ActionGene
   yield* publishToNearest(draft, "Thread/Expired", { ThreadId: draft.ThreadId });
 });
 
-named("Thread", { Stream, Reopen, Expire });
+named("Thread", { Stream, Reopen, Expire, Keep });
 
 export function* threadSynchronized(draft: IOpenThread): SelectorGenerator<boolean> {
   return (yield* streamState(draft)).Synchronized;
+}
+
+/**
+ * Whether the server has yet to catch up the device's copy that's on screen. The requests and runs
+ * it names may be over, so nothing may act on them.
+ */
+export function* showsCopy(draft: IOpenThread): SelectorGenerator<boolean> {
+  return (yield* streamState(draft)).FromCopy;
 }
 
 /** Follows useThreadLoadFailure in apps/web/src/components/ThreadRouteView.tsx: kept through retries. */
@@ -1021,6 +1201,7 @@ export function* requestItems(
   return items;
 }
 
+// None while the thread shows the device's copy, whose requests may have been answered elsewhere.
 function* pendingIdsOfType(
   draft: IOpenThread,
   matches: (type: IWireTurnItem["type"] | undefined) => boolean,

@@ -724,6 +724,7 @@ describe("lifetimes", () => {
     await fireTimer(runtime, server.openId(), reopenThread);
     expect(runtime.timers(server.openId())).toEqual([]);
     expect(opened).toEqual(["Thread/Stream"]);
+    await server.sendThread(snapshotOf(emptyProjection(), 1));
     await fireResource(runtime, server.openId(), "Thread/Stream", actionFailed);
     expect(runtime.timers(server.openId())).toEqual([]);
 
@@ -732,6 +733,10 @@ describe("lifetimes", () => {
     await fireTimer(runtime, server.shellId(), reopenShell);
     expect(runtime.timers(server.shellId())).toEqual([]);
     expect(opened).toEqual(["Thread/Stream", "Shell/Stream"]);
+    await server.sendShell({
+      kind: "snapshot",
+      snapshot: { snapshotSequence: 1, projects: [], threads: [] },
+    } as unknown as IWireShellItem);
     await fireResource(runtime, server.shellId(), "Shell/Stream", actionFailed);
     expect(runtime.timers(server.shellId())).toEqual([]);
 
