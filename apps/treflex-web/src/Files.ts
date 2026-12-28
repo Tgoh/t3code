@@ -9,6 +9,7 @@ import {
   type WorkspaceEntryCandidate,
   workspaceLinkLookupQuery,
 } from "@t3tools/client-runtime/workspace-basename-lookup";
+import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { resolveWorkspaceFilePath } from "@t3tools/shared/path";
 import * as DateTime from "effect/DateTime";
 import {
@@ -153,12 +154,12 @@ export const openWithEditor = action(function* openWithEditor(
   if (failure) yield* toastFailure(failureTitle, failure);
 });
 
-/** A URL that downloads a file, or null when the server didn't sign one. */
+/** A URL that downloads a file, or why the server wouldn't sign one. */
 export const signDownload = action(function* signDownload(
   draft: IEnvironment,
   cwd: string,
   path: string,
-): OpenGenerator<string | null> {
+): OpenGenerator<{ Url: string } | { Refused: string }> {
   const [failure, asset] = yield* attempt(
     open(
       assetUrlEffect({
@@ -168,7 +169,7 @@ export const signDownload = action(function* signDownload(
     ),
     ServerError,
   );
-  return failure ? null : asset.Url;
+  return failure ? { Refused: failure.message } : { Url: asset.Url };
 });
 
 const panelMark = (panel: IRightPanel): string =>
@@ -301,6 +302,18 @@ function* findLinkedFile(
     pickCaseInsensitiveLinkMatch(path, own, others)
   );
 }
+
+/** Where a link's file is on the server's disk, looked for as `openLinkedFile` does. */
+export const linkedFilePath = action(function* linkedFilePath(
+  draft: IThreadSession,
+  path: string,
+  lookupPath: string,
+  reply: IAgentReply | null,
+): OpenGenerator<string> {
+  const cwd = yield* select(searchRoot, draft);
+  const match = cwd === null ? null : yield* findLinkedFile(draft, cwd, lookupPath, reply);
+  return cwd === null || match === null ? path : resolvePathLinkTarget(match, cwd);
+});
 
 /**
  * Opens a link, which may name a file by its bare name, a path from some folder below the root, or

@@ -1186,7 +1186,7 @@ export const notifyChanges = action(function* notifyChanges(draft: IShell): Acti
 });
 
 // Follows inProjectScope in ThreadNotificationCoordinator.tsx: the sidebar's live project filter.
-function* notifyScope(draft: IShell): SelectorGenerator<string[]> {
+export function* notifyScope(draft: IShell): SelectorGenerator<string[]> {
   const preferences = (yield* getData(draft, "Selection"))?.Preferences;
   if (preferences === undefined || preferences.ProjectScope.length === 0) return [];
   const hidden = new Set(preferences.HiddenProjects);

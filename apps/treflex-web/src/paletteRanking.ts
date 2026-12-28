@@ -23,6 +23,7 @@ export type IPaletteIcon =
   | "add-project"
   | "project"
   | "thread"
+  | "files"
   | "focus"
   | "rename"
   | "link"

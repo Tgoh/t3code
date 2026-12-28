@@ -14,6 +14,7 @@ import {
 } from "./FileTree";
 import {
   type IAgentReply,
+  linkedFilePath,
   navigateFolder,
   openFiles,
   openLinkedFile,
@@ -361,6 +362,18 @@ describe("a link that names its file loosely", () => {
     expect(fileOf(at.right())).toMatchObject({ Source: { Path: "/two/lib/other.ts" } });
     await openLink(at, "nowhere.ts");
     expect(fileOf(at.right())).toMatchObject({ Source: { Path: "nowhere.ts" } });
+  });
+
+  it("gives a download the same file, by its full path", async () => {
+    const at = await withDisk(
+      {},
+      { commands: search({ "/repo": ["src/deep/own.ts"], "/two": ["lib/other.ts"] }) },
+    );
+    const find = (name: string) =>
+      at.runtime.dispatch(linkedFilePath, at.sessionId(), `/repo/${name}`, name, null);
+    expect(await find("own.ts")).toBe("/repo/src/deep/own.ts");
+    expect(await find("other.ts")).toBe("/two/lib/other.ts");
+    expect(await find("nowhere.ts")).toBe("/repo/nowhere.ts");
   });
 
   it("opens a path that exists without searching", async () => {

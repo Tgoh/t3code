@@ -96,7 +96,13 @@ import {
   storeEditorEffect,
 } from "./Infrastructure/preferences";
 import { SETTLED_PAGE } from "./olderSettled";
-import { fillSettled, followDevice, setPreferences, sidebarStops } from "./Preferences";
+import {
+  closeFilteredNotifications,
+  fillSettled,
+  followDevice,
+  setPreferences,
+  sidebarStops,
+} from "./Preferences";
 import type { IShelves } from "./sidebarLayout";
 import type { IAccessPage } from "./AccessPage";
 import { type IArchivePage, loadArchived } from "./ArchivePage";
@@ -1830,6 +1836,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     if (session !== undefined) yield* handOff(followDiffNotes(session));
   },
   *"Shell/ProjectsChanged"(draft) {
+    yield* closeFilteredNotifications(draft);
     const session = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
     if (session === undefined) return;
     yield* handOff(followCheckout(session));
@@ -1939,9 +1946,6 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"Stream/WaitEnded"(draft) {
     yield* followLive(draft);
   },
-  *"Dictation/TranscriptRefused"(draft, { ThreadId }) {
-    yield* handOff(refuseTranscript(draft.Local.Dictation, ThreadId));
-  },
   *"Draft/RecordAdded"(draft, { ThreadId, Text, Cursor }) {
     const edited = { Text, Start: Cursor, End: Cursor };
     yield* handOff(editDictation(draft.Local.Dictation, ThreadId, edited));
@@ -1949,10 +1953,10 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"SideChat/Requested"(draft, message) {
     yield* handOff(startSideChat(draft, { ...message }));
   },
-  *"Dictation/Commit"(draft, { ThreadId, Before, Text, Mode, Approvals, Follow }) {
+  *"Dictation/Commit"(draft, { ThreadId, Spoken, Mode, Approvals, Follow }) {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session === undefined) yield* handOff(refuseTranscript(draft.Local.Dictation, ThreadId));
-    else yield* handOff(applyTranscript(session, Before, Text, Mode, Approvals, Follow));
+    else yield* handOff(applyTranscript(session, Spoken, Mode, Approvals, Follow));
   },
   *"Dictation/Attached"(draft, { ThreadId, Mode, Approvals, Follow }) {
     const session = draft.Local.ThreadSessions[ThreadId];

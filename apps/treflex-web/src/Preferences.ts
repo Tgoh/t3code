@@ -24,6 +24,7 @@ import type { IProjectSort } from "./projectOrder";
 import {
   heldRows,
   holdOlderPage,
+  notifyScope,
   shellInbox,
   sidebarRowThreadId,
   sidebarThreads,
@@ -48,6 +49,16 @@ export function* followDevice(draft: IEnvironment): ActionGenerator {
   yield* openResource(draft, "Device/Appearance", { type: "appearance", action: Appearance });
 }
 
+// Follows closeHiddenPending in apps/web/src/components/ThreadNotificationCoordinator.tsx.
+/** Closes what already shows for a thread the sidebar's project filter leaves out. */
+export function* closeFilteredNotifications(draft: IEnvironment): ActionGenerator {
+  const { Shell } = draft.Replica;
+  const scope = new Set(yield* select(notifyScope, Shell));
+  if (scope.size === 0) return;
+  const shown = Object.values(Shell.Threads).filter((thread) => scope.has(thread.projectId));
+  yield* resource(draft, "Notify/Device").filtered(shown.map((thread) => thread.id));
+}
+
 export const setPreferences = action(function* setPreferences(
   draft: IEnvironment,
   patch: Partial<IPreferences>,
@@ -57,8 +68,10 @@ export const setPreferences = action(function* setPreferences(
   const limits = usageMetric(held.Metric) === "limits";
   Object.assign(draft.Local.Preferences, patch);
   yield* storePreferencesEffect({ Patch: patch });
-  if (patch.ProjectScope !== undefined || patch.HiddenProjects !== undefined)
+  if (patch.ProjectScope !== undefined || patch.HiddenProjects !== undefined) {
+    yield* closeFilteredNotifications(draft);
     yield* handOff(fillSettled(draft));
+  }
   const page = draft.Local.UsagePage;
   if (patch.Usage === undefined || page === null) return;
   const nextDays = usageDays(patch.Usage.Days);

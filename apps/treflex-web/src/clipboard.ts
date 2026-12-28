@@ -37,6 +37,26 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
+/** False on plain HTTP, where there's no way to copy an image. */
+export const canCopyPng = (): boolean =>
+  typeof ClipboardItem !== "undefined" && typeof navigator.clipboard?.write === "function";
+
+// Follows writePngToClipboard in apps/web/src/hooks/useCopyToClipboard.ts.
+/** Copies the image `draw` makes. Call it straight from a click. */
+export async function copyPng(draw: () => Promise<Blob>): Promise<boolean> {
+  try {
+    const image = draw();
+    // A clipboard that refuses before reading the image leaves its failure unhandled.
+    void image.catch(() => undefined);
+    // Safari refuses a write that starts after an await, so it's handed the promise.
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": image })]);
+    return true;
+  } catch (cause) {
+    console.error("Could not copy the image.", cause);
+    return false;
+  }
+}
+
 // Follows writeTextToClipboard's extra flavours and requireHtml in apps/web/src/hooks/useCopyToClipboard.ts.
 /** Copies `text` with an HTML flavour, so rich paste targets get the markup rendered. */
 export async function copyHtml(text: string, html: string): Promise<boolean> {

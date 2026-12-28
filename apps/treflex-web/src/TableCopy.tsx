@@ -1,9 +1,15 @@
 import { type JSX, Portal } from "@solidjs/web";
 import { createRenderEffect, createSignal, For, Show, untrack } from "solid-js";
+import { useProvider, useSelect } from "treflex-solid";
 
-import { copyHtml, copyText } from "./clipboard";
+import { canCopyPng, copyHtml, copyPng, copyText } from "./clipboard";
+import Environment from "./Environment";
 import { Check, Copy } from "./icons";
+import { colorScheme } from "./Preferences";
+import { showSchemeImages } from "./sanitize";
+import { renderTablePng } from "./stockFiles";
 import {
+  serializeTableElementForChat as tableForChat,
   serializeTableElementToCsv as tableToCsv,
   serializeTableElementToHtml as tableToHtml,
   serializeTableElementToMarkdown as tableToMarkdown,
@@ -15,7 +21,7 @@ import { ScrollArea } from "./ui/ScrollArea";
 
 const COPIED_MS = 1_200;
 
-type ITableCopyFormat = "markdown" | "csv" | "html";
+type ITableCopyFormat = "markdown" | "csv" | "html" | "chat" | "png";
 
 // Follows MarkdownTable in apps/web/src/components/chat/MarkdownTable.tsx.
 export function TableCopyMenu(props: { table: () => HTMLTableElement | undefined }) {
@@ -23,9 +29,14 @@ export function TableCopyMenu(props: { table: () => HTMLTableElement | undefined
   const [open, setOpen] = createSignal(false);
   const [copied, setCopied] = createSignal(false);
   const label = () => (copied() ? "Copied" : "Copy table");
-  const write = (format: ITableCopyFormat, table: HTMLTableElement) => {
+  const write = async (format: ITableCopyFormat, table: HTMLTableElement) => {
     if (format === "markdown") return copyText(tableToMarkdown(table));
     if (format === "csv") return copyText(tableToCsv(table));
+    if (format === "png") return copyPng(() => renderTablePng(table));
+    if (format === "chat") {
+      const { text, html } = tableForChat(table);
+      return (await copyHtml(text, html)) || copyText(text);
+    }
     // Plain-text targets get the markup; rich targets (mail, docs, wikis) paste a real table.
     const html = tableToHtml(table);
     return copyHtml(html, `<meta charset="utf-8">${html}`);
@@ -65,6 +76,14 @@ export function TableCopyMenu(props: { table: () => HTMLTableElement | undefined
             <MenuItem closeOnClick onClick={() => void copy("html")}>
               Copy as HTML
             </MenuItem>
+            <MenuItem closeOnClick onClick={() => void copy("chat")}>
+              Copy for chat apps
+            </MenuItem>
+            <Show when={canCopyPng()}>
+              <MenuItem closeOnClick onClick={() => void copy("png")}>
+                Copy as PNG
+              </MenuItem>
+            </Show>
           </MenuPopup>
         )}
       </Presence>
@@ -160,6 +179,7 @@ export function RawHtml(props: {
   onTask?: ((task: number, checked: boolean) => boolean) | undefined;
 }) {
   const editsTasks = untrack(() => props.onTask) !== undefined;
+  const scheme = useSelect(colorScheme, useProvider(Environment));
   let drawn: string | null = null;
   const [element, setElement] = createSignal<HTMLDivElement>();
   const [tables, setTables] = createSignal<ITableMount[]>([]);
@@ -167,16 +187,20 @@ export function RawHtml(props: {
   createRenderEffect(
     () => {
       const container = element();
-      return container === undefined ? undefined : ([container, props.markup] as const);
+      return container === undefined ? undefined : ([container, props.markup, scheme()] as const);
     },
     (held) => {
       if (held === undefined) return;
-      const [container, markup] = held;
+      const [container, markup, shownScheme] = held;
       const before = drawn;
       drawn = markup;
       // New elements would close the <details> a ticked box is in, and drop the box's focus.
-      if (before !== null && syncCheckboxes(container, before, markup)) return;
+      if (before !== null && syncCheckboxes(container, before, markup)) {
+        showSchemeImages(container, shownScheme);
+        return;
+      }
       container.innerHTML = markup;
+      showSchemeImages(container, shownScheme);
       if (editsTasks)
         for (const input of container.querySelectorAll<HTMLInputElement>("input[data-task]")) {
           input.disabled = false;
