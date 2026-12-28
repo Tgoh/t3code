@@ -87,6 +87,7 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
   - Acting on one: approve, merge, comment, reply, resolve, react, edit, reviewers and labels, update the branch, the stack menu, the Fix buttons, and the notice that new commits were pushed.
   - The Pull requests page, its footer button and command palette entry, and saved views.
   - Links to one in chat: the hover card, and linking or unlinking it from the right-click menu.
+  - In all Markdown, a `<picture>`'s dark image in a dark theme; and `> [!NOTE]` quotes as titled notes in chat and files, which only pull request text has.
   - The Code, Guide and Artifacts tabs, on the diff panel. With Code, links to a file, line or commit open here too.
 - **Right panel surfaces.** What's left in the panel's tabs:
   - Browser tab, still to come: the floating player over the chat; opening a script's preview URL, a thread's servers, links and an HTML or PDF file in the tab. Not tried on a real iPhone: typing into a page (whether the keyboard opens and stays), scrolling and tapping a page, and a page's select menus and dialogs.
