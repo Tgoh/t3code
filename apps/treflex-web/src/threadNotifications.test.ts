@@ -321,7 +321,11 @@ describe("thread notifications", () => {
     await server.sendShell(update(2, shellRow("running", { lastVisitedAt: at })));
     expect(server.device.Visited).toEqual(["t-1"]);
 
+    await server.runtime.dispatch(toggleProjectScope, server.envId(), "p-1");
+    expect(server.device.Filtered).toEqual([["t-1"]]);
+    await server.runtime.dispatch(toggleProjectScope, server.envId(), null);
     await server.runtime.dispatch(toggleProjectScope, server.envId(), "p-2");
+    expect(server.device.Filtered).toEqual([["t-1"], []]);
     await server.sendShell(update(3, shellRow("failed", { lastVisitedAt: at })));
     expect(server.device.Notified).toEqual([]);
     await server.runtime.dispatch(toggleProjectScope, server.envId(), null);
