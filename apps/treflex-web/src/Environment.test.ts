@@ -80,6 +80,7 @@ import {
   event,
   longThread,
   snapshotOf,
+  thread,
   THREAD_ID,
 } from "./testing/threadFixture";
 
@@ -1270,6 +1271,7 @@ describe("writing to the server", () => {
       updatedAt,
       archivedAt: null,
       settledOverride: settled ? "settled" : null,
+      lineage: { rootThreadId: id, parentThreadId: null, relationshipToParent: null },
     });
     await server.sendShell({
       kind: "snapshot",
@@ -1493,8 +1495,8 @@ describe("writing to the server", () => {
         snapshotSequence: 1,
         projects: [{ id: "project-1", title: "One", workspaceRoot: "/1" }],
         threads: [
-          { id: THREAD_ID, projectId: "project-1", title: "T" },
-          { id: "other", projectId: "project-2", title: "O" },
+          { ...thread(), projectId: "project-1", title: "T" },
+          { ...thread("other"), projectId: "project-2", title: "O" },
         ],
         archivedThreads: [],
       },
@@ -1533,7 +1535,7 @@ describe("writing to the server", () => {
       snapshot: {
         snapshotSequence: 1,
         projects: [{ id: "project-1", title: "One", workspaceRoot: "/1" }],
-        threads: [{ id: THREAD_ID, projectId: "project-1", title: "T" }],
+        threads: [{ ...thread(), projectId: "project-1", title: "T" }],
         archivedThreads: [],
       },
     } as unknown as IWireShellItem);

@@ -81,7 +81,6 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
   2. Definitions: the file list and editor (`WorkflowDefinitionEditor.tsx`), and "Open the file" on a file's problem.
   3. The opening block of a workflow's own thread (`WorkflowOpeningBlock`).
   4. A run's linked issues and pull requests beside it, and "Workflow runs" in those views (`WorkflowRunsAbout.tsx`).
-- **A subagent's approval above its parent's message box,** with Decline and Approve (`ChildThreadApprovals.tsx` in `apps/web/src/components/chat`).
 - **Terminal.** See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
 - **Pull requests.** The tab reads a pull request. What remains, each piece able to go live alone:
   - Acting on one: approve, merge, comment, reply, resolve, react, edit, reviewers and labels, update the branch, the stack menu, the Fix buttons, and the notice that new commits were pushed.
