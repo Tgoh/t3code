@@ -1855,6 +1855,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     yield* followToolCalls(draft, ThreadId);
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session === undefined) return;
+    session.FilesRevision = (session.FilesRevision ?? 0) + 1;
     yield* handOff(followChanges(session));
     yield* handOff(followBackgroundWork(session));
     if (session.Panels.Right.Surfaces.some((surface) => surface.Kind !== "thread"))

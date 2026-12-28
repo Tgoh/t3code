@@ -12,10 +12,7 @@ import {
 } from "@pierre/diffs";
 import { getFiletypeFromFileName } from "@pierre/diffs/utils/getFiletypeFromFileName";
 
-import {
-  createIncrementalHighlightedDocument,
-  highlightCodeToHast,
-} from "../../web/src/lib/incrementalHighlighting";
+import { createIncrementalHighlightedDocument, highlightCodeToHast } from "./stockFiles";
 
 // Follows apps/web/src/lib/syntaxHighlighting.ts, readableSyntaxTheme.ts and diffRendering.ts
 // (DIFF_THEME_NAMES), and UncachedShikiCodeBlock in

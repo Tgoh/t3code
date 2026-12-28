@@ -129,6 +129,10 @@ export {
 
 export { browserClientOs, type BrowserIdentity } from "../../web/src/connection/clientMetadata";
 export { type EncodeCanvas, encodeCanvasOnThisThread } from "../../web/src/lib/imageCanvas";
+export {
+  createIncrementalHighlightedDocument,
+  highlightCodeToHast,
+} from "../../web/src/lib/incrementalHighlighting";
 export type {
   ImageWorkerResponse,
   ImageWorkerTask,

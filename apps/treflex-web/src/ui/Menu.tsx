@@ -149,6 +149,7 @@ function delayed() {
 interface ISurface {
   anchor: IAnchor;
   trigger?: HTMLElement | null;
+  origin?: Element | undefined;
   placement: IPlacement;
   label?: string | undefined;
   width: "default" | "content";
@@ -326,7 +327,7 @@ function MenuSurface(props: ISurface & { children: JSX.Element }) {
   return (
     <MenuContext value={navigation.level}>
       {/* An open <dialog> is in the top layer, above anything mounted on the body. */}
-      <Portal mount={props.trigger?.closest("dialog") ?? document.body}>
+      <Portal mount={(props.origin ?? props.trigger)?.closest("dialog") ?? document.body}>
         <Show when={props.sub === undefined && !isContextMenu(props)}>
           <div
             ref={(held) => navigation.backdrop(held)}
@@ -371,6 +372,8 @@ type IPopupProps = Omit<JSX.HTMLAttributes<HTMLDivElement>, "class" | "children"
   anchor: IAnchor;
   /** The element that opened it, when that isn't an element `anchor`. */
   trigger?: HTMLElement;
+  /** What a context menu is for, so one from inside a dialog opens above it. */
+  origin?: Element;
   label?: string;
   onClose: () => void;
   side?: ISide;
@@ -393,6 +396,7 @@ export function MenuPopup(props: IPopupProps) {
     props,
     "anchor",
     "trigger",
+    "origin",
     "label",
     "onClose",
     "side",
@@ -409,6 +413,7 @@ export function MenuPopup(props: IPopupProps) {
     <MenuSurface
       anchor={anchor}
       trigger={trigger}
+      origin={untrack(() => props.origin)}
       placement={{
         side: props.side ?? "bottom",
         align: props.align ?? "center",

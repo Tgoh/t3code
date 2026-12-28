@@ -27,7 +27,7 @@ import {
 import { Dynamic, type JSX } from "@solidjs/web";
 import { useDispatch, useProvider, useEntity, useSelect, createProvider } from "treflex-solid";
 
-import { AttachMedia, type IViewedMedia } from "./AttachMedia";
+import { AudioChip } from "./AudioChip";
 import { ProjectBadge } from "./brand";
 import {
   cachedHighlight,
@@ -71,7 +71,7 @@ import { openInEditorLabel, revealLabel } from "./editors";
 import { RawHtml, TableCopyMenu, TableScroller } from "./TableCopy";
 import Environment from "./Environment";
 import { Code, MessagesSquare, Play, RotateCw, TriangleAlert, Workflow, WrapText } from "./icons";
-import { ImageDialog, MEDIA_DIALOG_FIT, MediaDialog } from "./ImageDialog";
+import { MediaDialog, OpenOriginal, useGallery } from "./ImageDialog";
 import type { IAssetUrl } from "./Infrastructure/commandEffects";
 import { useLinkedThread } from "./linkedThread";
 import { headingTokens, openMessageFragment } from "./markdownAnchors";
@@ -96,6 +96,7 @@ import {
   imageSizeStyle,
   EMPTY_MEDIA_URL,
   loadMediaUrl,
+  refreshMediaUrl,
   retryMediaUrl,
   mediaFailed,
   markdownImageTarget,
@@ -106,6 +107,15 @@ import {
   webMediaLinkTarget,
 } from "./markdownImage";
 import { createMarkdownLexer } from "./markdownLexer";
+import {
+  deniesFile,
+  type IGalleryItem,
+  type IViewedMedia,
+  mediaFileName,
+  mediaReference,
+  PAIR_AGAIN,
+} from "./media";
+import { useMediaMenu } from "./MediaMenu";
 import {
   type IMathReader,
   type IMathToken,
@@ -131,7 +141,6 @@ import { Button } from "./ui/Button";
 import { Caught } from "./ui/Caught";
 import { MenuItem, MenuItemLabel, MenuPopup } from "./ui/Menu";
 import { Presence } from "./ui/Presence";
-import { Spinner } from "./ui/Spinner";
 import { stackedThreadToast, toastManager } from "./ui/toastStore";
 import {
   appOrigins,
@@ -824,31 +833,61 @@ const UNAVAILABLE_LABEL: Record<IMediaKind, string> = {
   audio: "Audio unavailable",
 };
 
-function ImageUnavailable(props: { alt: string; kind?: IMediaKind }) {
+function ImageUnavailable(props: { alt: string; kind?: IMediaKind; detail?: string | undefined }) {
   return (
     <span class="inline-flex items-center gap-1.5 [&_svg]:size-3.5 [&_svg]:shrink-0">
       <TriangleAlert />
-      {[UNAVAILABLE_LABEL[props.kind ?? "image"], props.alt].filter(Boolean).join(" · ")}
+      {[UNAVAILABLE_LABEL[props.kind ?? "image"], props.alt, props.detail]
+        .filter(Boolean)
+        .join(" · ")}
     </span>
   );
 }
 
-export function useMediaUrl(resource: AssetResource) {
+const DENIED_MEDIA = { ...EMPTY_MEDIA_URL, Failed: true };
+
+export function useMediaUrl(
+  resource: AssetResource,
+  /** Signs a thread's file again whenever the agent may have rewritten it. */
+  options: { FollowChanges?: boolean } = {},
+) {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
   const local = useProvider(MediaUrlProvider, () => ({ ...EMPTY_MEDIA_URL }));
   const dispatch = useDispatch();
   const localState = useEntity(local);
-  const load = () => dispatch(loadMediaUrl, local, environmentState().EnvironmentId, resource);
+  const denied = () => deniesFile(resource, environmentState().Session);
+  const load = () =>
+    denied()
+      ? Promise.resolve()
+      : dispatch(loadMediaUrl, local, environmentState().EnvironmentId, resource);
   onSettled(() => {
     void load();
   });
+  if (options.FollowChanges === true && resource._tag === "media-file") {
+    const { threadId } = resource;
+    createEffect(
+      () => environmentState().Local.ThreadSessions[threadId]?.FilesRevision ?? 0,
+      () => {
+        if (!untrack(denied))
+          void dispatch(refreshMediaUrl, local, untrack(environmentState).EnvironmentId, resource);
+      },
+      { defer: true },
+    );
+  }
   return {
     get state() {
-      return localState();
+      return denied() ? DENIED_MEDIA : localState();
+    },
+    /** Why it can't load, where trying again wouldn't help. */
+    get detail() {
+      return denied() ? PAIR_AGAIN : undefined;
     },
     reload: load,
-    retry: () => dispatch(retryMediaUrl, local, environmentState().EnvironmentId, resource),
+    retry: () =>
+      denied()
+        ? Promise.resolve()
+        : dispatch(retryMediaUrl, local, environmentState().EnvironmentId, resource),
     failed: () => void dispatch(mediaFailed, local, environmentState().EnvironmentId, resource),
   };
 }
@@ -862,61 +901,88 @@ function ShownVideo(props: {
   src: string | null;
   sourceFailed: boolean;
   alt: string;
-  onRetry: () => void;
+  detail?: string | undefined;
+  source: IViewedMedia["Source"];
+  root?: string | undefined;
+  open?: (() => void) | undefined;
+  onRetry?: (() => void) | undefined;
   onSourceError?: () => void;
 }) {
   const [erroredSrc, setErroredSrc] = createSignal<string | null>(null);
   const failed = () => props.sourceFailed || (props.src !== null && erroredSrc() === props.src);
+  const item = (): IGalleryItem => ({
+    Kind: "video",
+    Name: props.alt,
+    Src: props.src,
+    Source: props.source,
+    Root: props.root,
+    Open: props.open,
+  });
+  const menu = useMediaMenu(item);
   return (
-    <span class="inline-block w-full max-w-[min(100%,30rem)] align-top">
-      <Show
-        when={!failed()}
-        fallback={
-          <span
-            role="alert"
-            class={`flex aspect-video w-full flex-col items-center justify-center gap-3 p-4 text-center text-[0.75rem] text-muted-foreground ${MEDIA_PLACEHOLDER}`}
-          >
-            <ImageUnavailable alt={props.alt} kind="video" />
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => {
-                setErroredSrc(null);
-                props.onRetry();
-              }}
-            >
-              <RotateCw />
-              Retry video
-            </Button>
-          </span>
-        }
+    <>
+      <span
+        class="inline-block w-full max-w-[min(100%,30rem)] align-top"
+        onContextMenu={menu.show}
+        onKeyDown={openContextMenuFromKeyboard}
       >
         <Show
-          when={props.src}
-          keyed
+          when={!failed()}
           fallback={
             <span
-              role="status"
-              aria-label="Loading video"
-              class={`block aspect-video w-full ${MEDIA_PLACEHOLDER}`}
-            />
+              role="alert"
+              class={`flex aspect-video w-full flex-col items-center justify-center gap-3 p-4 text-center text-[0.75rem] text-muted-foreground ${MEDIA_PLACEHOLDER}`}
+            >
+              <ImageUnavailable alt={props.alt} kind="video" detail={props.detail} />
+              <span class="flex flex-wrap items-center justify-center gap-2">
+                <Show when={props.onRetry}>
+                  {(retry) => (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setErroredSrc(null);
+                        retry()();
+                      }}
+                    >
+                      <RotateCw />
+                      Retry video
+                    </Button>
+                  )}
+                </Show>
+                <OpenOriginal item={item()} />
+              </span>
+            </span>
           }
         >
-          {(src) => (
-            <video
-              class={`block aspect-video max-h-[30rem] w-full bg-black object-contain ${MEDIA_PLACEHOLDER}`}
-              src={src}
-              aria-label={props.alt || "Video preview"}
-              controls
-              playsinline
-              preload="metadata"
-              onLoadedMetadata={(event) => prepareVideoFirstFrame(event.currentTarget)}
-              onError={() => reportError(props.onSourceError, () => setErroredSrc(src))}
-            />
-          )}
+          <Show
+            when={props.src}
+            keyed
+            fallback={
+              <span
+                role="status"
+                aria-label="Loading video"
+                class={`block aspect-video w-full ${MEDIA_PLACEHOLDER}`}
+              />
+            }
+          >
+            {(src) => (
+              <video
+                class={`block aspect-video max-h-[30rem] w-full bg-black object-contain ${MEDIA_PLACEHOLDER}`}
+                src={src}
+                aria-label={props.alt || "Video preview"}
+                controls
+                playsinline
+                preload="metadata"
+                onLoadedMetadata={(event) => prepareVideoFirstFrame(event.currentTarget)}
+                onError={() => reportError(props.onSourceError, () => setErroredSrc(src))}
+              />
+            )}
+          </Show>
         </Show>
-      </Show>
-    </span>
+      </span>
+      {menu.popup()}
+    </>
   );
 }
 
@@ -924,15 +990,33 @@ function ShownVideo(props: {
 const reportError = (onSourceError: (() => void) | undefined, fail: () => void) =>
   (onSourceError ?? fail)();
 
-// Follows InlineAudioPreview in apps/web/src/components/files/InlineAudioPreview.tsx.
-function ShownAudio(props: {
-  src: string | null;
-  sourceFailed: boolean;
-  alt: string;
-  onSourceError?: () => void;
-}) {
+// Follows the audio branch of `img` in apps/web/src/components/ChatMarkdown.tsx.
+function EmbeddedSound(props: { target: IMediaTarget; alt: string }) {
+  const environmentState = useEntity(useProvider(Environment));
+  const openInPanel = useOpenInPanel();
+  const target = untrack(() => props.target);
+  const file =
+    "Resource" in target && target.Resource._tag === "media-file" ? target.Resource : null;
+  return (
+    <AudioChip
+      name={mediaFileName({
+        Kind: "image",
+        Name: props.alt || "Audio",
+        Source: "Direct" in target ? target : { Resource: target.Resource },
+      })}
+      mimeType=""
+      environmentId={environmentState().EnvironmentId}
+      heldUrl={"Direct" in target ? target.Direct : undefined}
+      resource={"Resource" in target ? target.Resource : undefined}
+      onOpen={file === null ? undefined : () => openInPanel(file.path, null)}
+    />
+  );
+}
+
+/** A sound uploaded to a pull request's host. */
+function ShownAudio(props: { src: string | null; alt: string }) {
   const [erroredSrc, setErroredSrc] = createSignal<string | null>(null);
-  const failed = () => props.sourceFailed || (props.src !== null && erroredSrc() === props.src);
+  const failed = () => props.src !== null && erroredSrc() === props.src;
   return (
     <Show
       when={!failed()}
@@ -953,12 +1037,29 @@ function ShownAudio(props: {
             aria-label={props.alt || "Audio preview"}
             controls
             preload="metadata"
-            onError={() => reportError(props.onSourceError, () => setErroredSrc(src))}
+            onError={() => setErroredSrc(src)}
           />
         )}
       </Show>
     </Show>
   );
+}
+
+/** Opens a thread's file in the right panel. Undefined for one outside the thread's folder. */
+function useFileOpener(resource: () => AssetResource, root: () => string | undefined) {
+  const openInPanel = useOpenInPanel();
+  return () => {
+    const held = resource();
+    if (held._tag !== "media-file") return undefined;
+    const reference = mediaReference({
+      Kind: "image",
+      Name: "",
+      Source: { Resource: held },
+      Root: root(),
+    });
+    const path = reference?.kind === "file" ? reference.relativePath : undefined;
+    return path ? () => openInPanel(path, null) : undefined;
+  };
 }
 
 function FileMedia(props: {
@@ -967,32 +1068,30 @@ function FileMedia(props: {
   fragment: string;
   alt: string;
   standalone: boolean;
+  style?: string | undefined;
 }) {
-  const media = useMediaUrl(untrack(() => props.resource));
+  const files = useContext(FileLinkContext);
+  const media = useMediaUrl(
+    untrack(() => props.resource),
+    { FollowChanges: untrack(() => props.kind) === "image" },
+  );
+  const open = useFileOpener(() => props.resource, files.cwd);
   const src = () => (media.state.Url === null ? null : media.state.Url + props.fragment);
   return (
     <Show
       when={props.kind === "image"}
       fallback={
-        <Show
-          when={props.kind === "video"}
-          fallback={
-            <ShownAudio
-              src={src()}
-              sourceFailed={media.state.Failed}
-              alt={props.alt}
-              onSourceError={media.failed}
-            />
-          }
-        >
-          <ShownVideo
-            src={src()}
-            sourceFailed={media.state.Failed}
-            alt={props.alt}
-            onRetry={() => void media.reload()}
-            onSourceError={media.failed}
-          />
-        </Show>
+        <ShownVideo
+          src={src()}
+          sourceFailed={media.state.Failed}
+          alt={props.alt}
+          detail={media.detail}
+          source={{ Resource: props.resource }}
+          root={files.cwd()}
+          open={open()}
+          onRetry={media.detail === undefined ? () => void media.reload() : undefined}
+          onSourceError={media.failed}
+        />
       }
     >
       <ShownImage
@@ -1000,8 +1099,12 @@ function FileMedia(props: {
         sourceFailed={media.state.Failed}
         size={media.state.Size}
         alt={props.alt}
+        detail={media.detail}
         standalone={props.standalone}
+        style={props.style}
         source={{ Resource: props.resource }}
+        root={files.cwd()}
+        open={open()}
         onSourceError={media.failed}
       />
     </Show>
@@ -1054,12 +1157,13 @@ export function HostMedia(props: {
           src={src()}
           sourceFailed={false}
           alt={props.alt}
+          source={{ Resource: resource }}
           onRetry={() => void media.reload()}
           {...(props.kind === "unknown" ? { onSourceError: () => setFound("other") } : {})}
         />
       </Match>
       <Match when={kind() === "audio"}>
-        <ShownAudio src={src()} sourceFailed={false} alt={props.alt} />
+        <ShownAudio src={src()} alt={props.alt} />
       </Match>
       <Match when={kind() === "other"}>{props.fallback}</Match>
     </Switch>
@@ -1116,89 +1220,30 @@ function SignedViewedImage(props: {
   size: IToolImageSize;
   knownSize?: IAssetUrl["Size"];
 }) {
-  const media = useMediaUrl(untrack(() => props.resource));
+  const media = useMediaUrl(
+    untrack(() => props.resource),
+    { FollowChanges: true },
+  );
+  const root = useWorkspaceRoot();
+  const open = useFileOpener(() => props.resource, root);
   return (
     <ShownImage
       src={media.state.Url === null ? null : media.state.Url + props.fragment}
       sourceFailed={media.state.Failed}
       size={media.state.Size ?? props.knownSize ?? null}
       alt={props.alt}
+      detail={media.detail}
       standalone={false}
       tool={props.size}
       source={{ Resource: props.resource }}
+      root={root()}
+      open={open()}
       onSourceError={media.failed}
     />
   );
 }
 
-function Viewer(props: {
-  kind: IMediaKind;
-  src: string | null;
-  failed: boolean;
-  name: string;
-  source: IViewedMedia["Source"];
-  onSourceError?: () => void;
-  onClose: () => void;
-}) {
-  const [erroredSrc, setErroredSrc] = createSignal<string | null>(null);
-  const failed = () => props.failed || (props.src !== null && erroredSrc() === props.src);
-  const keep = (event: MouseEvent) => event.stopPropagation();
-  const kind = () => (props.kind === "video" ? "video" : "image");
-  return (
-    <MediaDialog
-      onClose={props.onClose}
-      action={
-        <AttachMedia
-          media={{ Kind: kind(), Name: props.name, Source: props.source }}
-          disabled={kind() === "image" && failed()}
-        />
-      }
-    >
-      <Show
-        when={!failed()}
-        fallback={
-          <span
-            role="alert"
-            class="flex max-w-[min(28rem,calc(100vw-32px))] cursor-default flex-col gap-1 rounded-lg bg-popover p-4 text-[13px] text-muted-foreground"
-            onClick={keep}
-          >
-            <ImageUnavailable alt={props.name} kind={props.kind} />
-            The file could not be loaded. It may have been moved or deleted.
-          </span>
-        }
-      >
-        <Show
-          when={props.src}
-          keyed
-          fallback={<Spinner aria-label="Loading media" class="size-6 text-white/80" />}
-        >
-          {(src) =>
-            props.kind === "video" ? (
-              <video
-                class={`${MEDIA_DIALOG_FIT} cursor-default bg-black`}
-                src={src}
-                aria-label={props.name}
-                controls
-                playsinline
-                preload="metadata"
-                onClick={keep}
-                onLoadedMetadata={(event) => prepareVideoFirstFrame(event.currentTarget)}
-                onError={() => reportError(props.onSourceError, () => setErroredSrc(src))}
-              />
-            ) : (
-              <img
-                class={MEDIA_DIALOG_FIT}
-                src={src}
-                alt={props.name}
-                onError={() => reportError(props.onSourceError, () => setErroredSrc(src))}
-              />
-            )
-          }
-        </Show>
-      </Show>
-    </MediaDialog>
-  );
-}
+const viewedKind = (kind: IMediaKind) => (kind === "video" ? "video" : "image");
 
 function FileViewer(props: {
   kind: IMediaKind;
@@ -1206,15 +1251,29 @@ function FileViewer(props: {
   name: string;
   onClose: () => void;
 }) {
-  const media = useMediaUrl(untrack(() => props.resource));
+  const files = useContext(FileLinkContext);
+  const media = useMediaUrl(
+    untrack(() => props.resource),
+    { FollowChanges: untrack(() => props.kind) === "image" },
+  );
+  const open = useFileOpener(() => props.resource, files.cwd);
   return (
-    <Viewer
-      kind={props.kind}
-      src={media.state.Url}
-      failed={media.state.Failed}
-      name={props.name}
-      source={{ Resource: props.resource }}
-      onSourceError={media.failed}
+    <MediaDialog
+      items={[
+        {
+          Kind: viewedKind(props.kind),
+          Name: props.name,
+          Src: media.state.Url,
+          Failed: media.state.Failed,
+          Detail: media.detail,
+          Source: { Resource: props.resource },
+          Root: files.cwd(),
+          Open: open(),
+          Attach: true,
+          Retry: media.detail === undefined ? () => void media.reload() : undefined,
+          SourceError: media.failed,
+        },
+      ]}
       onClose={props.onClose}
     />
   );
@@ -1226,12 +1285,16 @@ function MediaViewer(props: { target: IMediaTarget; name: string; onClose: () =>
   return (
     <>
       {"Direct" in props.target ? (
-        <Viewer
-          kind={props.target.Kind}
-          src={props.target.Direct}
-          failed={false}
-          name={props.name}
-          source={{ Direct: props.target.Direct }}
+        <MediaDialog
+          items={[
+            {
+              Kind: viewedKind(props.target.Kind),
+              Name: props.name,
+              Src: props.target.Direct,
+              Source: { Direct: props.target.Direct },
+              Attach: true,
+            },
+          ]}
           onClose={props.onClose}
         />
       ) : (
@@ -1256,72 +1319,101 @@ export function ShownImage(props: {
   /** A tool's image, at stock's 10rem in a viewed-image strip or 16rem in its expanded row. */
   tool?: IToolImageSize;
   source: IViewedMedia["Source"];
+  /** Why it can't load, where the user can do something about it. */
+  detail?: string | undefined;
+  /** The size its author gave it, in place of `size`. */
+  style?: string | undefined;
+  root?: string | undefined;
+  open?: (() => void) | undefined;
   onSourceError?: () => void;
 }) {
+  const { inLink } = useContext(FileLinkContext);
   const [loaded, setLoaded] = createSignal(false);
-  const [errored, setErrored] = createSignal(false);
-  const [expanded, setExpanded] = createSignal(false);
-  const failed = () => props.sourceFailed || errored();
+  const [erroredSrc, setErroredSrc] = createSignal<string | null>(null);
+  const failed = () => props.sourceFailed || (props.src !== null && erroredSrc() === props.src);
   const settled = () => props.src !== null && !failed() && (!props.standalone || loaded());
-  const style = () => imageSizeStyle(props.size);
+  const style = () => props.style || imageSizeStyle(props.size);
   const events = {
     onLoad: () => setLoaded(true),
-    onError: () => reportError(props.onSourceError, () => setErrored(true)),
+    onError: () => {
+      const { src } = props;
+      reportError(props.onSourceError, () => setErroredSrc(src));
+    },
   };
+  const item = (): IGalleryItem => ({
+    Kind: "image",
+    Name: props.alt,
+    Src: props.src,
+    Failed: failed(),
+    Detail: props.detail,
+    Source: props.source,
+    Root: props.root,
+    Open: props.open,
+    Attach: true,
+    SourceError: props.onSourceError ?? (() => setErroredSrc(props.src)),
+  });
+  const gallery = useGallery(item);
+  const menu = useMediaMenu(item);
   const expand = (event: Event) => {
     if ((event.currentTarget as Element).closest("a")) return;
     event.preventDefault();
     event.stopPropagation();
-    setExpanded(true);
+    gallery.expand();
+  };
+  const showMenu = (event: MouseEvent & { readonly currentTarget: Element }) => {
+    if (event.currentTarget.closest("a") === null) menu.show(event);
   };
   return (
-    <Show
-      when={settled() ? props.src : null}
-      fallback={
-        <Show
-          when={props.standalone}
-          fallback={
-            <Show when={failed()} fallback={<span role="status" aria-label="Loading image" />}>
-              <span
-                class={`inline-block rounded-md ${IMAGE_BORDER} bg-[color-mix(in_srgb,var(--muted)_40%,transparent)] px-2 py-1 text-[0.75rem] text-muted-foreground`}
-              >
-                <ImageUnavailable alt={props.alt} />
-              </span>
-            </Show>
-          }
-        >
-          <span
-            class={`relative inline-block aspect-video w-full max-w-[min(100%,30rem)] overflow-hidden rounded-lg ${IMAGE_BORDER} bg-[color-mix(in_srgb,var(--muted)_60%,transparent)] align-top`}
-            style={style()}
-            role={failed() ? "alert" : "status"}
-            aria-label={failed() ? undefined : "Loading image"}
+    <>
+      <Show
+        when={settled() ? props.src : null}
+        fallback={
+          <Show
+            when={props.standalone}
+            fallback={
+              <Show when={failed()} fallback={<span role="status" aria-label="Loading image" />}>
+                <span
+                  class={`inline-block rounded-md ${IMAGE_BORDER} bg-[color-mix(in_srgb,var(--muted)_40%,transparent)] px-2 py-1 text-[0.75rem] text-muted-foreground`}
+                  onContextMenu={showMenu}
+                >
+                  <ImageUnavailable alt={props.alt} detail={props.detail} />
+                </span>
+              </Show>
+            }
           >
-            <Show
-              when={failed()}
-              fallback={
-                <Show when={props.src}>
-                  {(src) => (
-                    <img
-                      class="invisible absolute inset-0 size-full"
-                      src={src()}
-                      alt=""
-                      {...events}
-                    />
-                  )}
-                </Show>
-              }
+            <span
+              class={`relative inline-block aspect-video w-full max-w-[min(100%,30rem)] overflow-hidden rounded-lg ${IMAGE_BORDER} bg-[color-mix(in_srgb,var(--muted)_60%,transparent)] align-top`}
+              style={style()}
+              role={failed() ? "alert" : "status"}
+              aria-label={failed() ? undefined : "Loading image"}
+              onContextMenu={showMenu}
             >
-              <span class="flex h-full items-center justify-center p-2 text-center text-[0.75rem] text-muted-foreground">
-                <ImageUnavailable alt={props.alt} />
-              </span>
-            </Show>
-          </span>
-        </Show>
-      }
-    >
-      {(src) => (
-        <>
+              <Show
+                when={failed()}
+                fallback={
+                  <Show when={props.src}>
+                    {(src) => (
+                      <img
+                        class="invisible absolute inset-0 size-full"
+                        src={src()}
+                        alt=""
+                        {...events}
+                      />
+                    )}
+                  </Show>
+                }
+              >
+                <span class="flex h-full items-center justify-center p-2 text-center text-[0.75rem] text-muted-foreground">
+                  <ImageUnavailable alt={props.alt} detail={props.detail} />
+                </span>
+              </Show>
+            </span>
+          </Show>
+        }
+      >
+        {(src) => (
           <img
+            ref={gallery.hold}
             class={`h-auto w-auto max-w-[min(100%,30rem)] cursor-zoom-in rounded-lg ${IMAGE_BORDER} object-contain ${props.tool === undefined ? "max-h-[30rem]" : TOOL_IMAGE_HEIGHT[props.tool]}`}
             src={src()}
             alt={props.alt}
@@ -1332,74 +1424,105 @@ export function ShownImage(props: {
             role="button"
             tabindex={0}
             aria-label={`Preview ${props.alt.trim() || "image"}`}
+            data-tip={inLink ? undefined : menu.tip()}
+            data-tip-variant="code"
             onClick={expand}
             onKeyDown={(event) => {
               if (event.key === "Enter" || event.key === " ") expand(event);
+              else openContextMenuFromKeyboard(event);
             }}
+            onContextMenu={showMenu}
             {...events}
           />
-          <Presence when={expanded()}>
-            {() => (
-              <ImageDialog
-                src={src()}
-                alt={props.alt}
-                onClose={() => setExpanded(false)}
-                action={
-                  <AttachMedia media={{ Kind: "image", Name: props.alt, Source: props.source }} />
-                }
-              />
-            )}
-          </Presence>
-        </>
-      )}
-    </Show>
+        )}
+      </Show>
+      {gallery.dialog()}
+      {menu.popup()}
+    </>
   );
 }
 
 function MarkdownImage(props: { token: Tokens.Image; standalone: boolean }) {
+  return (
+    <EmbeddedMedia
+      src={props.token.href}
+      alt={props.token.text}
+      standalone={props.standalone}
+      fallback={props.token.text}
+    />
+  );
+}
+
+/** An image among raw HTML that `RawHtml` found naming a file. */
+function HtmlImage(props: { image: HTMLElement; standalone: boolean }) {
+  const scheme = useSelect(colorScheme, useProvider(Environment));
+  const image = untrack(() => props.image);
+  const alt = image.getAttribute("alt") ?? "";
+  const src = () =>
+    image.getAttribute(`data-${scheme()}-src`) ?? image.getAttribute("data-file-src") ?? "";
+  return (
+    <EmbeddedMedia
+      src={src()}
+      alt={alt}
+      standalone={props.standalone}
+      style={image.style.cssText}
+      fallback={<ImageUnavailable alt={alt} />}
+    />
+  );
+}
+
+function EmbeddedMedia(props: {
+  src: string;
+  alt: string;
+  standalone: boolean;
+  style?: string;
+  /** For a `src` nothing can be loaded from. */
+  fallback: JSX.Element;
+}) {
   const files = useContext(FileLinkContext);
   const target = createMemo(
     () =>
-      threadMedia(files, (threadId) =>
-        markdownImageTarget(props.token.href, files.baseDir(), threadId),
-      ),
+      threadMedia(files, (threadId) => markdownImageTarget(props.src, files.baseDir(), threadId)),
     { equals: sameTarget },
   );
   return (
-    <Show when={target()} keyed fallback={props.token.text}>
+    <Show when={target()} keyed fallback={props.fallback}>
       {(held) =>
-        "Resource" in held ? (
+        "Direct" in held && files.page !== undefined && isHostMedia(held.Direct) ? (
+          <HostMedia
+            url={held.Direct}
+            kind={held.Kind}
+            alt={props.alt}
+            page={files.page}
+            standalone={props.standalone}
+          />
+        ) : held.Kind === "audio" ? (
+          <EmbeddedSound target={held} alt={props.alt} />
+        ) : "Resource" in held ? (
           <FileMedia
             kind={held.Kind}
             resource={held.Resource}
             fragment={held.Fragment}
-            alt={props.token.text}
+            alt={props.alt}
             standalone={props.standalone}
-          />
-        ) : files.page !== undefined && isHostMedia(held.Direct) ? (
-          <HostMedia
-            url={held.Direct}
-            kind={held.Kind}
-            alt={props.token.text}
-            page={files.page}
-            standalone={props.standalone}
+            style={props.style}
           />
         ) : held.Kind === "video" ? (
           <ShownVideo
             src={held.Direct}
             sourceFailed={false}
-            alt={props.token.text}
+            alt={props.alt}
+            source={{ Direct: held.Direct }}
             onRetry={() => {}}
           />
-        ) : held.Kind === "audio" ? (
-          <ShownAudio src={held.Direct} sourceFailed={false} alt={props.token.text} />
         ) : (
           <ShownImage
             src={held.Direct}
             sourceFailed={false}
             size={null}
-            alt={props.token.text}
+            alt={props.alt}
             standalone={props.standalone}
+            style={props.style}
             source={{ Direct: held.Direct }}
           />
         )
@@ -1986,6 +2109,7 @@ function TopBlock(props: {
           class="contents"
           markup={markup()}
           fileLink={(source) => <HtmlFileLink source={source} />}
+          image={(source, standalone) => <HtmlImage image={source} standalone={standalone} />}
           onTask={untrack(() => props.onTask)}
         />
       )}
@@ -2191,6 +2315,7 @@ export function Markdown(props: {
                 onClick={onClick}
                 markup={shown().Whole ?? ""}
                 fileLink={(source) => <HtmlFileLink source={source} />}
+                image={(source, standalone) => <HtmlImage image={source} standalone={standalone} />}
                 onTask={editsTasks ? toggleInWhole : undefined}
               />
             </Show>
