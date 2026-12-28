@@ -160,7 +160,7 @@ export function BrowserStart(props: { onOpen: (url: string) => void }) {
         </div>
       }
     >
-      <div class="scrollbar-gutter-both flex h-full min-h-0 overflow-y-auto px-5 py-8">
+      <div class="scrollbar-gutter-both flex h-full min-h-0 overflow-y-auto px-5 pt-14 pb-8">
         <div class="mx-auto flex w-full max-w-xl flex-col gap-6">
           <Show when={recents().length > 0}>
             <List icon={<History class="size-4 shrink-0" />} title="Recently used">

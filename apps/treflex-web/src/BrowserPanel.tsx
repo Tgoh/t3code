@@ -12,7 +12,7 @@ import {
   resolveSearchUrlTemplate,
 } from "@t3tools/shared/preview";
 import type { JSX } from "@solidjs/web";
-import { createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
+import { createSignal, For, Match, onSettled, Show, Switch, untrack } from "solid-js";
 import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 import Browser, {
@@ -389,9 +389,9 @@ function ServerTab(props: { tab: PreviewSessionSnapshot }) {
   let addressField: HTMLInputElement | undefined;
   let body: HTMLDivElement | undefined;
 
-  const { tabId } = props.tab;
+  const tabId = untrack(() => props.tab.tabId);
   const stream = createBrowserStream({
-    ThreadId: browserState().ThreadId,
+    ThreadId: untrack(browserState).ThreadId,
     TabId: tabId,
     AppTakes: (event) => navigation.command(event) !== null,
     OnSettled: () => setSettled(true),

@@ -61,7 +61,7 @@ function ControlBar(props: { stream: IBrowserStream }) {
   const control = () => props.stream.control();
   const mine = () => control()?.controller === "you";
   return (
-    <div class="relative z-20 flex shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-2 py-1">
+    <div class="visible relative z-20 flex shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-2 py-1">
       <span role="status" class="text-xs text-muted-foreground">
         {previewStreamControlLabel(control())}
       </span>

@@ -27,9 +27,9 @@ import {
   Bot,
   ChevronLeft,
   ChevronRight,
+  Earth,
   FileDiff,
   Files,
-  Globe,
   Link2,
   Maximize2,
   MessagesSquare,
@@ -171,7 +171,7 @@ function BrowserTabIcon(props: { favicon: string | null }) {
   return (
     <Show
       when={props.favicon !== failed() && props.favicon}
-      fallback={<Globe class="size-3 shrink-0" />}
+      fallback={<Earth class="size-3 shrink-0" />}
     >
       {(source) => (
         <img

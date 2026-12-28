@@ -4,10 +4,10 @@ import { createSignal, For, onCleanup, Show } from "solid-js";
 import { BrowserProfileButton } from "./BrowserProfiles";
 import {
   Bot,
+  Earth,
   FileDiff,
   Files,
   GitPullRequest,
-  Globe,
   Link2,
   MessagesSquare,
   Smartphone,
@@ -32,7 +32,7 @@ function ItemContent(props: { action: ISurfaceAction }) {
 }
 
 export const SURFACE_ICONS: Record<ISurfaceKind, () => JSX.Element> = {
-  browser: () => <Globe />,
+  browser: () => <Earth />,
   terminal: () => <SquareTerminal />,
   files: () => <Files />,
   diff: () => <FileDiff />,
