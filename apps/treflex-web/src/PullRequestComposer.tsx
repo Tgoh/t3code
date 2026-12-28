@@ -50,7 +50,7 @@ export const offeredVerdicts = (detail: PullRequestDetail): PullRequestReviewVer
   );
 
 function CommentForm() {
-  const { panel, detail } = usePage();
+  const { panel, detail, completions } = usePage();
   const dispatch = useDispatch();
   const confirm = useInlineConfirm();
   const body = () => panel().Written.Comment;
@@ -64,6 +64,7 @@ function CommentForm() {
   return (
     <div class="space-y-2">
       <PullRequestField
+        completions={completions()}
         rows={3}
         value={body()}
         disabled={locked()}
@@ -126,7 +127,7 @@ function VerdictLabel(props: { verdict: PullRequestReviewVerdict }) {
 }
 
 function ReviewForm() {
-  const { panel, detail } = usePage();
+  const { panel, detail, completions } = usePage();
   const dispatch = useDispatch();
   const summary = () => panel().Written.Review;
   const offered = () => offeredVerdicts(detail());
@@ -146,6 +147,7 @@ function ReviewForm() {
   return (
     <>
       <PullRequestField
+        completions={completions()}
         rows={3}
         value={summary()}
         placeholder={placeholder()}

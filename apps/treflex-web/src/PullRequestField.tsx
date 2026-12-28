@@ -15,13 +15,14 @@ import { useDispatch, useEntity, useProvider } from "treflex-solid";
 import { CircleCheck, CircleDot, Pencil } from "./icons";
 import { PullRequestMarkdown } from "./PullRequestBody";
 import { ActorAvatar, lookLabel, lookTone, PullRequestGlyph } from "./pullRequestLook";
+import type { IHostMarkdown } from "./pullRequestMarkdown";
 import {
   foundMentions,
   getDefaultPullRequestMentions,
+  type ICompletions,
   PullRequestMentions,
   searchMentions,
 } from "./pullRequestMentions";
-import { usePage } from "./PullRequestParts";
 import { Button } from "./ui/Button";
 import { createPopup, type ISide } from "./ui/floating";
 import { Presence } from "./ui/Presence";
@@ -164,8 +165,10 @@ function SuggestionPopup(props: {
   );
 }
 
-/** A text field for a pull request's Markdown, which completes `@name`, `#123` and `!123`. */
+/** A text field for a host's Markdown, which completes `@name`, `#123` and `!123`. */
 export function PullRequestField(props: {
+  /** Null for a plain text field. Its project is read once. */
+  completions: ICompletions | null;
   value: string;
   onValueChange: (value: string) => void;
   label: string;
@@ -175,11 +178,13 @@ export function PullRequestField(props: {
   onKeyDown?: (event: KeyboardEvent) => void;
   ref?: (element: HTMLTextAreaElement) => void;
 }) {
-  const { panel, detail } = usePage();
   const dispatch = useDispatch();
   const mentions = useProvider(PullRequestMentions, () =>
     untrack(() =>
-      getDefaultPullRequestMentions(panel().EnvironmentId, panel().Reference.ProjectId),
+      getDefaultPullRequestMentions(
+        props.completions?.EnvironmentId ?? "",
+        props.completions?.ProjectId ?? "",
+      ),
     ),
   );
   const mentionsState = useEntity(mentions);
@@ -189,7 +194,8 @@ export function PullRequestField(props: {
   const [dismissedAt, setDismissedAt] = createSignal<number | null>(null);
   const [highlight, setHighlight] = createSignal({ Query: "", Index: 0 });
   const support = () => {
-    const { mentions: people, referenceSigils } = detail().capabilities;
+    if (props.completions === null) return null;
+    const { mentions: people, referenceSigils } = props.completions.Support;
     return people === true || (referenceSigils?.length ?? 0) > 0
       ? { mentions: people, referenceSigils }
       : null;
@@ -337,6 +343,8 @@ export function PullRequestField(props: {
 
 /** Text being changed, with a preview, over Save and Cancel. */
 export function PullRequestEditor(props: {
+  host: IHostMarkdown;
+  completions: ICompletions | null;
   text: string;
   label: string;
   placeholder?: string;
@@ -349,7 +357,6 @@ export function PullRequestEditor(props: {
   onSave: () => void;
   onCancel: () => void;
 }) {
-  const { host } = usePage();
   const [preview, setPreview] = createSignal(false);
   const empty = () => props.text.trim() === "";
   const blocked = () => props.saving || (empty() && props.allowEmpty !== true);
@@ -395,6 +402,7 @@ export function PullRequestEditor(props: {
             ref={(element) => {
               field = element;
             }}
+            completions={props.completions}
             rows={6}
             value={props.text}
             label={props.label}
@@ -409,7 +417,7 @@ export function PullRequestEditor(props: {
             when={!empty()}
             fallback={<p class="text-xs text-muted-foreground">Nothing to preview.</p>}
           >
-            <PullRequestMarkdown text={props.text} host={host} />
+            <PullRequestMarkdown text={props.text} host={props.host} />
           </Show>
         </div>
       </Show>
