@@ -5,7 +5,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/Empty";
 /** Stands in for a page that couldn't be loaded or shown, leaving the rest of the app up. */
 export function PageFailed(props: { name: string; error: unknown; onClose: () => void }) {
   return (
-    <div role="alert" class="flex min-h-0 flex-1 flex-col">
+    <div role="alert" class="flex h-full min-h-0 flex-col">
       <Empty>
         <EmptyHeader>
           <EmptyTitle>{props.name} couldn't be shown</EmptyTitle>
