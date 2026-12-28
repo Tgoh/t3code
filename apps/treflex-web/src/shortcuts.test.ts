@@ -30,7 +30,7 @@ function setup(command: KeybindingCommand | null) {
       ran.push(held);
       return true;
     },
-    closeSheet: () => {
+    closeSurface: () => {
       if (!state.sheet) return false;
       state.sheet = false;
       ran.push("sheet");

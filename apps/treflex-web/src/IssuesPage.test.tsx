@@ -353,8 +353,16 @@ describe("the issues beside the list", () => {
       await settled();
       return taken;
     };
+    const copied = vi.fn(async (_text: string) => {});
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: copied },
+    });
+    onTestFinished(() => void Reflect.deleteProperty(navigator, "clipboard"));
     expect(await press("rightPanel.toggle")).toBe(false);
     await app.open(1);
+    expect(await press("thread.copyReference")).toBe(true);
+    expect(copied).toHaveBeenCalledWith(ISSUE_DETAIL.url);
     expect(await press("rightPanel.toggle")).toBe(true);
     expect(app.page().Panel.Open).toBe(false);
     expect(await press("rightPanel.close")).toBe(false);

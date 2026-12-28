@@ -1,17 +1,28 @@
 import type { KeybindingCommand } from "@t3tools/contracts";
 import type { Dispatcher } from "treflex-solid";
 
+import { copyText } from "./clipboard";
 import type { IPanelShortcuts } from "./Environment";
 import {
   closeIssueTabs,
   type IIssuesPage,
   maximizeIssuesPanel,
+  shownIssue,
   toggleIssuesPanel,
 } from "./IssuesPage";
 import type { IOverlayStack } from "./overlays";
 import { commandScriptId } from "./projectScripts";
+import { changeRequestTerms } from "./pullRequestLook";
+import {
+  closePulls,
+  type IPullsPage,
+  maximizePulls,
+  pullOf,
+  togglePulls,
+} from "./PullRequestsPage";
 import { DIFF_SURFACE } from "./RightPanel";
 import { addTerminal, cycleShell, toggleTerminal } from "./Terminal";
+import { toastManager } from "./ui/toastStore";
 import {
   closeSurfaces,
   cycleTerminalTab,
@@ -77,8 +88,8 @@ export function createKeyDispatcher(input: {
   paletteOpen: () => boolean;
   resolve: (event: KeyboardEvent) => KeybindingCommand | null;
   run: (command: KeybindingCommand, event: KeyboardEvent) => boolean;
-  /** Closes a sheet once nothing is open over it, and says whether one was open. */
-  closeSheet: () => boolean;
+  /** Closes a sheet, or leaves a page, once nothing is open over it, and says whether it did. */
+  closeSurface: (event: KeyboardEvent) => boolean;
   /** Types the key into the composer, and says whether it did. */
   typeIntoComposer: (event: KeyboardEvent) => boolean;
 }) {
@@ -98,7 +109,7 @@ export function createKeyDispatcher(input: {
       if (event.defaultPrevented) return;
       if (event.key === "Escape") {
         if (event.isComposing) return;
-        if (input.overlays.escape() || input.closeSheet()) handled(event);
+        if (input.overlays.escape() || input.closeSurface(event)) handled(event);
         return;
       }
       const command = input.resolve(event);
@@ -151,6 +162,52 @@ function runTabShortcut(
   }
 }
 
+async function copyLink(url: string, term: string): Promise<void> {
+  if (await copyText(url))
+    toastManager.add({
+      type: "success",
+      title: `${term.charAt(0).toUpperCase()}${term.slice(1)} link copied`,
+      description: url,
+    });
+  else
+    toastManager.add({
+      type: "error",
+      title: `Failed to copy ${term} link`,
+      description: "Clipboard API unavailable.",
+    });
+}
+
+/** Runs a command that acts on the pull request beside the Pull requests page's list. */
+export function runPullsShortcut(
+  command: KeybindingCommand,
+  page: IPullsPage | null,
+  dispatch: Dispatcher,
+): boolean {
+  const front = page?.Panel.FrontId ?? null;
+  if (page === null || front === null) return false;
+  switch (command) {
+    case "rightPanel.close":
+      if (!page.Panel.Open) return false;
+      if (!askScreen(CLOSE_SELECTED_TABS_EVENT)) void dispatch(closePulls, page.$Id, [front]);
+      return true;
+    case "rightPanel.toggle":
+      void dispatch(togglePulls, page.$Id);
+      return true;
+    case "rightPanel.toggleMaximized":
+      void dispatch(maximizePulls, page.$Id);
+      return true;
+    case "thread.copyReference": {
+      const shown = pullOf(page);
+      const url = shown?.Detail?.url ?? shown?.Url ?? null;
+      if (!page.Panel.Open || url === null) return false;
+      void copyLink(url, changeRequestTerms(url).singular);
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
 /** Runs a command that acts on the tabs beside the Issues page's list. */
 export function runIssuesPanelShortcut(
   command: KeybindingCommand,
@@ -170,6 +227,13 @@ export function runIssuesPanelShortcut(
       if (!askScreen(CLOSE_SELECTED_TABS_EVENT))
         void dispatch(closeIssueTabs, page, [page.Panel.FrontId]);
       return true;
+    case "thread.copyReference": {
+      const issue = shownIssue(page);
+      const url = issue?.Detail?.url ?? issue?.Url ?? null;
+      if (!page.Panel.Open || url === null) return false;
+      void copyLink(url, "issue");
+      return true;
+    }
     default:
       return false;
   }

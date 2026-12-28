@@ -79,6 +79,7 @@ import {
   runConversationCommand,
   runIssuesPanelShortcut,
   runPanelShortcut,
+  runPullsShortcut,
   terminalOwner,
 } from "./shortcuts";
 import { Sidebar, SidebarToggle } from "./Sidebar";
@@ -114,6 +115,8 @@ import { UnpairedPage } from "./UnpairedPage";
 import { UsageView } from "./UsageView";
 import { ViewportDebug } from "./ViewportDebug";
 import { loadInbox } from "./inboxLoader";
+import { loadPulls } from "./pullsLoader";
+import { togglePulls } from "./PullRequestsPage";
 import { showSidebar } from "./WorkflowsPage";
 import {
   createMediaQuery,
@@ -153,6 +156,14 @@ const WorkflowsView = lazy(async () => {
 const IssuesView = lazy(async () => ({ default: (await import("./IssuesView")).IssuesView }));
 
 const onScreen = (page: IIssuesPage | null) => (page?.Shown === true ? page : null);
+
+const PullRequestsView = lazy(async () => {
+  const [{ PullRequestsView: view }] = await Promise.all([
+    import("./PullRequestsView"),
+    loadPulls(),
+  ]);
+  return { default: view };
+});
 
 const NewThreadViewBody = () => {
   const session = useProvider(ThreadSession);
@@ -353,6 +364,10 @@ const EnvironmentViewBody = () => {
     );
     return true;
   };
+  const pullsPage = () => {
+    const page = environmentState().Local.PullRequestsPage;
+    return page?.Shown === true ? page : null;
+  };
   const runCommand = (command: KeybindingCommand, event: KeyboardEvent): boolean => {
     switch (command) {
       case "commandPalette.toggle": {
@@ -455,6 +470,7 @@ const EnvironmentViewBody = () => {
             dispatch,
             terminalOwner(event.target),
           ) ||
+          runPullsShortcut(command, pullsPage(), dispatch) ||
           activeComposer()?.run(command, event) === true
         );
     }
@@ -512,7 +528,9 @@ const EnvironmentViewBody = () => {
         draftThreadRoute:
           environmentState().Local.View === null && environmentSelectedDraftSession() !== null,
         rightPanelOpen:
-          environmentPanelShortcuts()?.RightPanelOpen === true || issuesPage()?.Panel.Open === true,
+          environmentPanelShortcuts()?.RightPanelOpen === true ||
+          issuesPage()?.Panel.Open === true ||
+          pullsPage()?.Panel.Open === true,
         ...activeComposer()?.context(),
       },
       platform,
@@ -540,19 +558,28 @@ const EnvironmentViewBody = () => {
       !inBrowserPanel(event.target) &&
       shouldTypeToFocusComposer(event, composerCovered()) &&
       typeIntoComposer({ Text: event.key, Paste: false, Bypass: false }),
-    closeSheet: () => {
+    closeSurface: (event) => {
       const panels = environmentPanelShortcuts();
       if (panelSheet() && panels?.RightPanelOpen === true && !panels.RightPanelMaximized) {
         void dispatch(hideRightPanel, panels.SessionId);
         return true;
       }
-      const page = issuesPage();
-      if (panelSheet() && page?.Panel.Open === true && !page.Panel.Maximized) {
-        void dispatch(toggleIssuesPanel, page);
+      const issues = issuesPage();
+      if (panelSheet() && issues?.Panel.Open === true && !issues.Panel.Maximized) {
+        void dispatch(toggleIssuesPanel, issues);
         return true;
       }
-      if (!sidebar.open()) return false;
-      sidebar.setOpen(false);
+      const pulls = pullsPage();
+      if (panelSheet() && pulls?.Panel.Open === true && !pulls.Panel.Maximized) {
+        void dispatch(togglePulls, pulls.$Id);
+        return true;
+      }
+      if (sidebar.open()) {
+        sidebar.setOpen(false);
+        return true;
+      }
+      if (pulls === null || event.repeat) return false;
+      void dispatch(openView, environment, null);
       return true;
     },
   });
@@ -773,6 +800,29 @@ const EnvironmentMainBody = () => {
             >
               <Loading>
                 <IssuesView state={page} />
+              </Loading>
+            </Errored>
+          )}
+        </Match>
+        <Match
+          when={
+            environmentState().Local.View?.Kind === "pulls" &&
+            environmentState().Local.PullRequestsPage
+          }
+          keyed
+        >
+          {(page) => (
+            <Errored
+              fallback={(error) => (
+                <PageFailed
+                  name="Pull requests"
+                  error={error()}
+                  onClose={() => void dispatch(openView, environment, null)}
+                />
+              )}
+            >
+              <Loading>
+                <PullRequestsView state={page} />
               </Loading>
             </Errored>
           )}

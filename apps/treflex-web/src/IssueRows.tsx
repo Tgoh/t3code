@@ -35,10 +35,15 @@ const ASSIGNEES_SHOWN = 3;
 
 const RowLabels = (props: { labels: ReadonlyArray<IssueLabel> }) => (
   <span class="hidden min-w-0 items-center gap-1 @xl/issue-row-meta:flex">
-    <For each={props.labels.slice(0, LABELS_SHOWN)}>{(label) => <LabelChip label={label} />}</For>
-    <Show when={props.labels.length > LABELS_SHOWN}>
-      <span class="shrink-0">+{props.labels.length - LABELS_SHOWN}</span>
-    </Show>
+    <For each={props.labels.slice(0, LABELS_SHOWN)}>
+      {(label, index) => (
+        <LabelChip label={label} inRow>
+          <Show when={index() === LABELS_SHOWN - 1 && props.labels.length > LABELS_SHOWN}>
+            <span class="shrink-0">+{props.labels.length - LABELS_SHOWN}</span>
+          </Show>
+        </LabelChip>
+      )}
+    </For>
   </span>
 );
 

@@ -10,8 +10,19 @@ import type { IPullRequestPanel } from "./PullRequest";
 import { PullRequestPanel } from "./PullRequestPanel";
 import { Threadless } from "./PullRequestParts";
 import { pullRequestsOf } from "./RightPanel";
+import { loadPulls } from "./pullsLoader";
+import { showPane } from "./Settings";
 import { CAPABILITIES, PERMISSIONS } from "./testing/pullRequest";
-import { minuteAt, workflowQuestion, workflowRun, workflowsApp } from "./testing/workflows";
+import { pullList } from "./testing/pulls";
+import {
+  minuteAt,
+  pullRequestSubject,
+  workflowQuestion,
+  workflowRun,
+  workflowsApp,
+} from "./testing/workflows";
+import { WorkflowItemPane } from "./WorkflowItemPane";
+import WorkflowsPage from "./WorkflowsPage";
 
 Element.prototype.getAnimations ??= () => [];
 globalThis.ResizeObserver ??= class {
@@ -110,15 +121,57 @@ it("lists a pull request's workflow runs, and opens one", async () => {
   expect(app.address.view).toMatchObject({ Kind: "workflows", Run: "a" });
 });
 
+it("opens a run's pull request on the Pull requests page", async () => {
+  const app = await workflowsApp(true, {
+    storedListPreferences: () => ({ involvement: "all", state: "open" }),
+    storedPullRequestViews: () => [],
+    pullRequestList: () => ({ Data: pullList([]), Error: null }),
+  });
+  await loadPulls();
+  const subject = pullRequestSubject(7);
+  app.server.Details.a = {
+    run: workflowRun("a", "Merge #7"),
+    references: [{ ...subject, state: "open", steps: ["fix"], origin: "step" }],
+  };
+  await app.show(false);
+  await app.runtime.dispatch(showPane, app.envId(), { RunId: "a", PullRequest: subject.key });
+  await app.sendRuns({ workflows: [], runs: [workflowRun("a", "Merge #7")], questions: [] });
+  const page = app.page();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const dispose = render(
+    () => (
+      <TreflexProvider value={app.runtime}>
+        <Environment value={app.environment()}>
+          <WorkflowsPage value={page}>
+            <WorkflowItemPane
+              pane={{ PullRequest: subject.key }}
+              backTo="run"
+              scrollRef={() => {}}
+              onBack={() => {}}
+            />
+          </WorkflowsPage>
+        </Environment>
+      </TreflexProvider>
+    ),
+    host,
+  );
+  onTestFinished(() => {
+    dispose();
+    host.remove();
+  });
+  flush();
+  host.querySelector<HTMLElement>('[aria-label="Open on its own page"]')!.click();
+  await settled();
+  expect(app.address.view).toMatchObject({ Kind: "pulls", Selected: { Number: 7 } });
+});
+
 it("shows a pull request outside a thread, without a chat to add to or runs while workflows are off", async () => {
   const { host } = await shownWithoutThread(false);
   expect(host.textContent).toContain("What it does.");
   expect(host.textContent).toContain("First remark");
-  expect(host.textContent).not.toMatch(/Add to chat|Resolve conflicts/u);
-  host.querySelector<HTMLElement>('[aria-label="More pull request actions"]')!.click();
-  flush();
-  const menu = document.querySelector("[role=menu]")!.textContent;
-  expect(menu).toContain("Copy link");
-  expect(menu).not.toContain("Ask a question");
+  expect(host.textContent).not.toContain("Add to chat");
+  expect(host.textContent).toContain("Resolve conflicts");
+  expect(host.textContent).toContain("Check out");
   expect(host.textContent).not.toContain("Workflow runs");
 });
