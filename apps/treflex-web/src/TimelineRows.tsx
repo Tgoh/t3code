@@ -30,7 +30,6 @@ import { Dynamic } from "@solidjs/web";
 import { type Component, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
 
 import { attachmentDetail } from "./attachmentIntake";
-import { AttachMedia } from "./AttachMedia";
 import { CommandOutput, ToolDetailNote, WORK_PRE } from "./CommandOutput";
 import { compactionFailure, compactionLabel, compactionReason } from "./compaction";
 import { CopyButton } from "./CopyButton";
@@ -147,7 +146,10 @@ import {
   sentAttachmentKind,
   steerLabel,
 } from "./userMessage";
-import { ImageDialog } from "./ImageDialog";
+import { useGallery } from "./ImageDialog";
+import type { IGalleryItem } from "./media";
+import { useMediaMenu } from "./MediaMenu";
+import { openContextMenuFromKeyboard } from "./contextMenuKey";
 import {
   answeredQuestions,
   singleToolCallLabel,
@@ -432,7 +434,18 @@ function AttachmentImage(props: {
   failed: boolean;
   onError: () => void;
 }) {
-  const [expanded, setExpanded] = createSignal(false);
+  const item = (): IGalleryItem => ({
+    Kind: "image",
+    Name: props.file.name,
+    Src: props.url,
+    Failed: props.failed,
+    MimeType: props.file.mimeType,
+    Source: { Resource: props.resource },
+    Attach: true,
+    SourceError: props.onError,
+  });
+  const gallery = useGallery(item);
+  const menu = useMediaMenu(item);
   return (
     <Show
       when={!props.failed}
@@ -444,9 +457,12 @@ function AttachmentImage(props: {
             <button
               class="block max-w-full cursor-zoom-in rounded-2xl border-0 bg-transparent p-0"
               aria-label={`Preview ${props.file.name}`}
-              onClick={() => setExpanded(true)}
+              onClick={gallery.expand}
+              onContextMenu={menu.show}
+              onKeyDown={openContextMenuFromKeyboard}
             >
               <img
+                ref={gallery.hold}
                 class={`${IMAGE} w-auto data-grouped:rounded-br-md`}
                 data-grouped={props.grouped ? "" : undefined}
                 src={url()}
@@ -454,24 +470,8 @@ function AttachmentImage(props: {
                 onError={() => props.onError()}
               />
             </button>
-            <Presence when={expanded()}>
-              {() => (
-                <ImageDialog
-                  src={url()}
-                  alt={props.file.name}
-                  onClose={() => setExpanded(false)}
-                  action={
-                    <AttachMedia
-                      media={{
-                        Kind: "image",
-                        Name: props.file.name,
-                        Source: { Resource: props.resource },
-                      }}
-                    />
-                  }
-                />
-              )}
-            </Presence>
+            {gallery.dialog()}
+            {menu.popup()}
           </>
         )}
       </Show>
@@ -920,15 +920,17 @@ function UserRow(props: IRowProps) {
   );
   const content = (folded: boolean) => (
     <>
-      <For each={others()}>
-        {(file) => (
-          <UserAttachment
-            environmentId={thread().EnvironmentId}
-            file={file}
-            grouped={folded || Boolean(text())}
-          />
-        )}
-      </For>
+      <div class="contents" data-image-gallery>
+        <For each={others()}>
+          {(file) => (
+            <UserAttachment
+              environmentId={thread().EnvironmentId}
+              file={file}
+              grouped={folded || Boolean(text())}
+            />
+          )}
+        </For>
+      </div>
       <Show when={hasWords() || sounds().length > 0}>
         <Show
           when={!folded}

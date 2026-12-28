@@ -32,13 +32,17 @@ export async function fetchFile(url: string): Promise<Blob> {
 }
 
 // Follows downloadMedia in apps/web/src/components/media/mediaContent.ts.
-export async function downloadUrl(url: string, path: string): Promise<void> {
-  const held = URL.createObjectURL(await fetchFile(url));
+export function saveBlob(blob: Blob, name: string): void {
+  const held = URL.createObjectURL(blob);
   setTimeout(() => URL.revokeObjectURL(held), 30_000);
   const anchor = document.createElement("a");
   anchor.href = held;
-  anchor.download = path.split(/[\\/]/).at(-1) || path;
+  anchor.download = name;
   anchor.click();
+}
+
+export async function downloadUrl(url: string, path: string): Promise<void> {
+  saveBlob(await fetchFile(url), path.split(/[\\/]/).at(-1) || path);
 }
 
 // Follows apps/web/src/components/files/useFileDownload.ts.

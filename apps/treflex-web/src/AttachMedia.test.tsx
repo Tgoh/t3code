@@ -30,7 +30,7 @@ afterEach(() => {
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
 const find = (selector: string) => document.body.querySelector<HTMLElement>(selector);
 const button = () => find("[aria-label='Add to chat']");
-const viewer = () => find("[aria-label='Back, close preview']");
+const viewer = () => find("[aria-label^='Close '][aria-label$=' preview']");
 
 /** What a thread shows, with a message box that takes the files it's given. */
 function mount(shown: "tool" | "web", offered = true) {

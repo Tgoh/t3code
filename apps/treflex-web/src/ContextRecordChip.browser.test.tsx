@@ -296,12 +296,12 @@ describe("the other kinds of context", () => {
       attachments: [{ ...image, type: "image", id: "i1" }],
     });
     const chip = page.getByRole("button", { name: "Image attachment, shot.png" });
-    const back = page.getByRole("button", { name: "Back, close preview" });
+    const close = page.getByRole("button", { name: "Close image preview" });
     for (let time = 0; time < 2; time++) {
       await chip.click();
-      await expect.element(back).toBeVisible();
-      await back.click();
-      await expect.element(back).not.toBeInTheDocument();
+      await expect.element(close).toBeVisible();
+      await close.click();
+      await expect.element(close).not.toBeInTheDocument();
     }
   });
 });

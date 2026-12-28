@@ -1,4 +1,4 @@
-import { Match, Switch } from "solid-js";
+import { Match, Show, Switch } from "solid-js";
 
 import { clock, createAudioPlayer, type ISound } from "./audioPlayer";
 import { CONTEXT_CHIP_LABEL } from "./ContextChip";
@@ -10,7 +10,6 @@ import { Spinner } from "./ui/Spinner";
 /** A sound file that plays in place, with its name opening it. */
 export function AudioChip(
   props: ISound & {
-    onOpen: () => void;
     /** A message that is nothing but sound files. */
     bubble?: boolean;
   },
@@ -27,7 +26,7 @@ export function AudioChip(
       : clock(duration());
   };
   const action = () => {
-    if (failed()) return `Audio unavailable. Open ${props.name}`;
+    if (failed()) return `Audio unavailable. ${props.onOpen ? "Open" : "Retry"} ${props.name}`;
     if (loading()) return `Loading ${props.name}`;
     return `${playing() ? "Pause" : "Play"} ${props.name}`;
   };
@@ -69,20 +68,31 @@ export function AudioChip(
           </Match>
         </Switch>
       </button>
-      <button
-        type="button"
-        dir="ltr"
-        class={`group/chip min-w-0 cursor-pointer rounded-sm text-left focus-visible:outline-2 focus-visible:outline-current ${props.bubble ? "flex-1" : "max-w-72"}`}
-        aria-label={`Preview ${props.name}`}
-        onClick={() => {
-          player.pause();
-          props.onOpen();
-        }}
+      <Show
+        when={player.open()}
+        fallback={
+          <span dir="ltr" class="max-w-72 min-w-0">
+            <MiddleTruncate value={props.name} />
+          </span>
+        }
       >
-        <span class={CONTEXT_CHIP_LABEL}>
-          <MiddleTruncate value={props.name} />
-        </span>
-      </button>
+        {(open) => (
+          <button
+            type="button"
+            dir="ltr"
+            class={`group/chip min-w-0 cursor-pointer rounded-sm text-left focus-visible:outline-2 focus-visible:outline-current ${props.bubble ? "flex-1" : "max-w-72"}`}
+            aria-label={`${failed() && !props.onOpen ? "Retry" : "Preview"} ${props.name}`}
+            onClick={() => {
+              player.pause();
+              open()();
+            }}
+          >
+            <span class={CONTEXT_CHIP_LABEL}>
+              <MiddleTruncate value={props.name} />
+            </span>
+          </button>
+        )}
+      </Show>
       <span dir="ltr" class="shrink-0 self-baseline text-3xs tabular-nums">
         {time()}
       </span>
