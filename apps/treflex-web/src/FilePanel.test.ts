@@ -7,7 +7,8 @@ import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireShellItem, IWireThreadItem } from "./Infrastructure/wire";
 import { chooseWorktree } from "./newThreadWorkspace";
 import { diffOf, fileOf } from "./RightPanel";
-import { openAttachment, openDiff, openFile, reloadFile, settleFileReveal } from "./ThreadSession";
+import { reloadFile } from "./FilePanel";
+import { openAttachment, openDiff, openFile, settleFileReveal } from "./ThreadSession";
 import { connect, ENV, type IEffectStubs } from "./testing/server";
 import { emptyProjection, event, run, snapshotOf, THREAD_ID } from "./testing/threadFixture";
 
@@ -147,7 +148,7 @@ describe("the files preview", () => {
     await server.runtime.dispatch(openFile, server.sessionId(), "src/a.ts", 3);
     await server.runtime.dispatch(openFile, server.sessionId(), "src/a.ts", 9);
     expect(file()).toMatchObject({ RevealLine: 9, RevealId: 2, Read: null });
-    await server.runtime.dispatch(reloadFile, server.sessionId());
+    await server.runtime.dispatch(reloadFile, file()!.$Id);
     await settled();
     expect(asked).toEqual(["src/a.ts", "src/a.ts"]);
     replies.at(-1)!(text("fresh"));
@@ -232,7 +233,7 @@ describe("the files preview", () => {
     expect(file()?.Read).toEqual({ Kind: "unsupported", Code: "text-binary" });
 
     bytes = () => ({ Text: "héllo", Truncated: false });
-    await server.runtime.dispatch(reloadFile, server.sessionId());
+    await server.runtime.dispatch(reloadFile, file()!.$Id);
     await settled();
     expect(file()?.Read).toEqual({ Kind: "attachment", Text: "héllo", Truncated: false });
   });
@@ -298,7 +299,7 @@ describe("the files preview", () => {
 
     let resolve!: (value: unknown) => void;
     reply = () => new Promise((done) => (resolve = done));
-    await server.runtime.dispatch(reloadFile, server.sessionId());
+    await server.runtime.dispatch(reloadFile, file()!.$Id);
     expect(file()?.Read).toBeNull();
     resolve(text("hello"));
     await settled();

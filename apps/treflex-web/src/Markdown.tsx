@@ -62,13 +62,14 @@ import {
   parentSuffixes,
   prosePathParts,
 } from "./fileLinks";
+import { useFileLinkPlace } from "./filePlace";
 import { draftFileResource } from "./filePreview";
 import { copyPendingText } from "./clipboard";
 import { useFileDownload } from "./fileDownload";
 import { FileTip } from "./FileTip";
 import { linkedFilePath } from "./Files";
 import { openContextMenuFromKeyboard } from "./contextMenuKey";
-import { MentionText, SecretChip, useOpenInPanel } from "./ContextChip";
+import { MentionText, SecretChip, useOpenFile, useOpenInPanel } from "./ContextChip";
 import { ContextRecordChip } from "./ContextRecordChip";
 import { sentRecord } from "./contextRecords";
 import { CopyButton } from "./CopyButton";
@@ -374,7 +375,7 @@ function FileChip(props: {
         : target,
     );
   };
-  const openInPanel = useOpenInPanel();
+  const openFile = useOpenFile(useFileLinkPlace());
   const browser = useBrowserTab();
   const download = useFileDownload();
   const [folder, setFolder] = createSignal(false);
@@ -435,7 +436,7 @@ function FileChip(props: {
     if (action === "menu") showMenu(event);
     else if (action === "editor") void openEditor();
     else if (action === "panel")
-      openInPanel(panelPath()!, props.link.Line ?? null, props.link.LookupPath, reply());
+      openFile(panelPath()!, props.link.Line ?? null, props.link.LookupPath, reply());
     else void preview();
   };
   const tip = hoverCard(FileTip, {

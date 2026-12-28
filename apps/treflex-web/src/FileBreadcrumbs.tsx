@@ -266,10 +266,29 @@ export function FileBreadcrumbs(props: IBreadcrumbProps) {
     () => [list(), crumbs(), current()] as const,
     ([element]) => {
       if (element === undefined) return;
+      const shown = () => element.querySelector("[aria-current='page']");
       element.lastElementChild?.scrollIntoView({ block: "nearest", inline: "end" });
-      element
-        .querySelector("[aria-current='page']")
-        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      shown()?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      const viewport = element.closest("[data-slot=scroll-area-viewport]");
+      if (viewport === null) return;
+      // Actions that appear once the file loads narrow the crumbs. Only a shrink that clips the
+      // current crumb scrolls, so someone who scrolled away from it keeps their place.
+      let width = viewport.getBoundingClientRect().width;
+      const observer = new ResizeObserver(() => {
+        const bounds = viewport.getBoundingClientRect();
+        const crumb = shown()?.getBoundingClientRect();
+        if (
+          crumb !== undefined &&
+          bounds.width < width &&
+          crumb.left >= bounds.left - 1 &&
+          crumb.right <= bounds.left + width + 1 &&
+          crumb.right > bounds.right + 1
+        )
+          shown()?.scrollIntoView({ block: "nearest", inline: "nearest" });
+        width = bounds.width;
+      });
+      observer.observe(viewport);
+      return () => observer.disconnect();
     },
   );
   return (

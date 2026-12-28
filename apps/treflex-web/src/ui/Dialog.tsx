@@ -129,6 +129,9 @@ export type IPopupProps = Omit<JSX.HTMLAttributes<HTMLDivElement>, "class" | "ro
   initialFocus?: (popup: HTMLElement) => HTMLElement | null;
   /** Layout only. */
   class?: string;
+  closeButtonSize?: IButtonProps["size"];
+  /** Shows the focus ring on return only if it showed on open, for an opener with a tip on focus. */
+  returnsFocusQuietly?: boolean;
   children: JSX.Element;
 };
 
@@ -158,6 +161,8 @@ export function DialogSurface(
     "popupClass",
     "closeButton",
     "closeOnBackdropPress",
+    "closeButtonSize",
+    "returnsFocusQuietly",
     "initialFocus",
     "class",
     "children",
@@ -170,6 +175,7 @@ export function DialogSurface(
     return floatingReturnTarget(active) ?? active;
   };
   const [opener, setOpener] = createSignal(returnTarget());
+  let ringShown = false;
   const [dialog, setDialog] = createSignal<HTMLDialogElement>();
   const [popup, setPopup] = createSignal<HTMLDivElement>();
   const [pressedOutside, setPressedOutside] = createSignal(false);
@@ -186,7 +192,11 @@ export function DialogSurface(
     const target = untrack(opener);
     const lost = active === null || active === document.body || element?.contains(active);
     if (lost !== true) return;
-    if (target?.isConnected === true) target.focus({ preventScroll: true });
+    if (target?.isConnected === true)
+      target.focus({
+        preventScroll: true,
+        ...(props.returnsFocusQuietly === true ? { focusVisible: ringShown } : {}),
+      });
     else if (active instanceof HTMLElement && element?.contains(active)) active.blur();
   };
   // The page is interactive again as soon as the close starts: the exiting dialog turns
@@ -254,6 +264,7 @@ export function DialogSurface(
       return;
     const opened = returnTarget();
     if (opened !== undefined) setOpener(opened);
+    ringShown = opened?.matches(":focus-visible") === true;
     element.showModal();
     const target =
       props.initialFocus === undefined ? initialFocusTarget(surface) : props.initialFocus(surface);
@@ -316,7 +327,7 @@ export function DialogSurface(
             <DialogClose
               aria-label="Close"
               class="absolute end-2 top-2"
-              size="icon"
+              size={props.closeButtonSize ?? "icon"}
               variant="ghost"
             >
               <X />

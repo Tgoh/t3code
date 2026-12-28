@@ -1893,7 +1893,8 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     session.FilesRevision = (session.FilesRevision ?? 0) + 1;
     yield* handOff(followChanges(session));
     yield* handOff(followBackgroundWork(session));
-    if (session.Panels.Right.Surfaces.some((surface) => surface.Kind !== "thread"))
+    const { Right, Dialog } = session.Panels;
+    if (Dialog.Open || Right.Surfaces.some((surface) => surface.Kind !== "thread"))
       yield* handOff(followWorkspace(session));
   },
   *"File/KindRead"(draft, { ThreadId }) {

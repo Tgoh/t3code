@@ -25,6 +25,7 @@ const POPUP_WIDTH = {
   xl: "max-w-xl",
   "2xl": "max-w-2xl",
   "3xl": "max-w-3xl",
+  "5xl": "max-w-5xl",
 };
 
 export type IAlertDialogSize = keyof typeof POPUP_WIDTH;

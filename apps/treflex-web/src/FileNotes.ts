@@ -4,14 +4,15 @@ import {
   buildReviewCommentContextRecord,
   FILE_COMMENT_SECTION_TITLE,
 } from "@t3tools/shared/reviewCommentFormat";
-import { action, type ActionGenerator } from "treflex";
+import { action, type ActionGenerator, type Id } from "treflex";
 
 import { isReviewComment, referencedRecords } from "./contextRecords";
 import type { IFileNote, IFilePanel } from "./FilePanel";
 import { randomId } from "./Infrastructure/randomId";
-import { surfaceOf } from "./RightPanel";
+import { fileSurfaceId } from "./RightPanel";
 import {
   addContextRecord,
+  filePanels,
   type IThreadSession,
   keepFile,
   replaceContextRecord,
@@ -119,40 +120,39 @@ export function shownNotes(
   return [...shown, { Id, ...placeIn(file, panel.Note), Text, Draft: true }];
 }
 
-function fileTab(draft: IThreadSession, tab: string) {
-  const held = surfaceOf(draft.Panels.Right, tab);
-  return held?.Kind === "file" ? held.Panel : null;
-}
+// The side panel and the dialog can both hold one path, so a path wouldn't name the file.
+const fileOpen = (draft: IThreadSession, id: Id<IFilePanel>) =>
+  filePanels(draft).find((panel) => panel.$Id === id) ?? null;
 
-/** Starts a note on lines of the file in `tab`, which shows `contents`. */
+/** Starts a note on lines of the open file `id`, which shows `contents`. */
 export const beginNote = action(
   function* beginNote(
     draft: IThreadSession,
-    tab: string,
+    id: Id<IFilePanel>,
     note: Pick<IFileNote, "Id" | "Start" | "End">,
     contents: string,
   ): ActionGenerator {
-    const panel = fileTab(draft, tab);
+    const panel = fileOpen(draft, id);
     if (panel !== null) panel.Note = { ...note, Lines: linesAt(contents, note), Text: "" };
   },
   { redactArgs: true },
 );
 
 export const writeNote = action(
-  function* writeNote(draft: IThreadSession, tab: string, text: string): ActionGenerator {
-    const panel = fileTab(draft, tab);
+  function* writeNote(draft: IThreadSession, id: Id<IFilePanel>, text: string): ActionGenerator {
+    const panel = fileOpen(draft, id);
     if (panel === null || panel.Note === null) return;
     panel.Note.Text = text;
-    if (panel.Preview) yield* keepFile(draft, tab);
+    if (panel.Preview) yield* keepFile(draft, fileSurfaceId(panel.Source));
   },
   { redactArgs: true },
 );
 
 export const dropNote = action(function* dropNote(
   draft: IThreadSession,
-  tab: string,
+  id: Id<IFilePanel>,
 ): ActionGenerator {
-  const panel = fileTab(draft, tab);
+  const panel = fileOpen(draft, id);
   if (panel !== null) panel.Note = null;
 });
 
@@ -160,11 +160,11 @@ export const dropNote = action(function* dropNote(
 export const finishNote = action(
   function* finishNote(
     draft: IThreadSession,
-    tab: string,
+    id: Id<IFilePanel>,
     text: string,
     contents: string,
   ): ActionGenerator {
-    const panel = fileTab(draft, tab);
+    const panel = fileOpen(draft, id);
     if (panel === null || panel.Note === null || panel.Source.Kind !== "workspace") return;
     const lines = placeIn(contents.split(LINE_BREAK), panel.Note);
     const record = recordOf(
@@ -200,12 +200,12 @@ export const quoteLines = action(
 export const moveNotes = action(
   function* moveNotes(
     draft: IThreadSession,
-    tab: string,
+    id: Id<IFilePanel>,
     moves: readonly INoteMove[],
     contents: string,
     base: string,
   ): ActionGenerator {
-    const panel = fileTab(draft, tab);
+    const panel = fileOpen(draft, id);
     if (panel === null || panel.Source.Kind !== "workspace") return;
     const { Note } = panel;
     const { Path } = panel.Source;

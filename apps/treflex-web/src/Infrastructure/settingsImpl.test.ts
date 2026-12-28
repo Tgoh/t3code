@@ -58,6 +58,7 @@ describe("client settings in localStorage", () => {
       [KEY]: saved,
       "reflex:follow-up-queue-default:v1": "1",
       "reflex:project-sort-moved:v1": "1",
+      "treflex:file-link-panel-default:v1": "1",
     });
     const loaded = read();
     expect(loaded).toMatchObject({ chatWidth: "wide", followUpBehavior: "steer" });
@@ -69,6 +70,20 @@ describe("client settings in localStorage", () => {
   it("fills the keys an older value lacks with their defaults", () => {
     stubStorage({ [KEY]: '{"chatWidth":"wide"}', "reflex:follow-up-queue-default:v1": "1" });
     expect(read()).toMatchObject({ chatWidth: "wide", confirmThreadDelete: true });
+  });
+
+  it("switches file links to the side panel once, leaving a follow-up choice alone", () => {
+    const saved = JSON.stringify(
+      encodeSaved({
+        ...DEFAULT_CLIENT_SETTINGS,
+        followUpBehavior: "steer",
+        fileLinkOpenTarget: "dialog",
+      }),
+    );
+    const held = stubStorage({ [KEY]: saved, "reflex:follow-up-queue-default:v1": "1" });
+    expect(read()).toMatchObject({ followUpBehavior: "steer", fileLinkOpenTarget: "panel" });
+    held.set(KEY, saved);
+    expect(read().fileLinkOpenTarget).toBe("dialog");
   });
 
   it("takes over the project sort earlier builds kept under their own key, once", () => {

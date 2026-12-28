@@ -59,6 +59,9 @@ export const getDefaultRightPanel = (): IRightPanel => ({
   Family: null,
 });
 
+/** The thread's side panel, or the dialog over its chat, which holds one file at a time. */
+export type IFilesPlace = "Right" | "Dialog";
+
 export const DIFF_SURFACE = "diff";
 export const FILES_SURFACE = "files";
 export const SUBAGENTS_SURFACE = "subagents";

@@ -22,6 +22,7 @@ const preferences: IPreferences = {
   VoiceDestination: "server",
   RawAudio: null,
   RenderMarkdown: false,
+  RenderMarkdownInDialog: true,
   RenderTable: true,
   RenderHtml: true,
   RenderMermaid: true,

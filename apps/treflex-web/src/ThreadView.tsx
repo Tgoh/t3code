@@ -31,6 +31,8 @@ import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { Composer, COMPOSER_LANE, FileDropSection, SIDE_PANE } from "./Composer";
 import type { IComposerScrollKey } from "./composerScroll";
 import Environment from "./Environment";
+import { FileDialogHost } from "./FileDialog";
+import { FileLinksInChat } from "./filePlace";
 import { openFiles } from "./Files";
 import { FolderCatalog } from "./FolderCatalog";
 import HistoryWindow, { loadEarlier, type IHistoryWindow } from "./HistoryWindow";
@@ -990,7 +992,9 @@ const ThreadConversation = (
   return (
     <ThreadSession value={props.state}>
       <FolderCatalog>
-        <ThreadConversationBody {...props} />
+        <FileLinksInChat value={true}>
+          <ThreadConversationBody {...props} />
+        </FileLinksInChat>
       </FolderCatalog>
     </ThreadSession>
   );
@@ -1223,6 +1227,7 @@ const ThreadBodyBody = () => {
         </Switch>
       </RightPanelFrame>
       <LinkPullRequestDialogHost />
+      <FileDialogHost />
     </PanelRow>
   );
 };

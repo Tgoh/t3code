@@ -187,7 +187,9 @@ export const checkProvidersImpl = implementation(checkProvidersEffect, async (in
 // "steer", so each browser is switched to "queue" once, and a later choice of "steer" holds.
 // The key predates the rename; a new one would switch every browser again.
 const QUEUE_DEFAULT_KEY = "reflex:follow-up-queue-default:v1";
-const TREFLEX_DEFAULTS = { followUpBehavior: "queue" };
+// Likewise for file links, which treflex opens in the side panel by default and stock in a dialog.
+const FILE_LINK_DEFAULT_KEY = "treflex:file-link-panel-default:v1";
+const TREFLEX_DEFAULTS = { followUpBehavior: "queue", fileLinkOpenTarget: "panel" };
 
 // Treflex sorts projects manually by default where stock sorts by update, and saved settings
 // always carry stock's default, so each browser takes its old treflex sort once.
@@ -202,8 +204,13 @@ function readClientSettings(): unknown {
     let settings = typeof parsed === "object" && parsed !== null ? parsed : {};
     let changed = false;
     if (localStorage.getItem(QUEUE_DEFAULT_KEY) === null) {
-      settings = { ...settings, ...TREFLEX_DEFAULTS };
+      settings = { ...settings, followUpBehavior: TREFLEX_DEFAULTS.followUpBehavior };
       localStorage.setItem(QUEUE_DEFAULT_KEY, "1");
+      changed = true;
+    }
+    if (localStorage.getItem(FILE_LINK_DEFAULT_KEY) === null) {
+      settings = { ...settings, fileLinkOpenTarget: TREFLEX_DEFAULTS.fileLinkOpenTarget };
+      localStorage.setItem(FILE_LINK_DEFAULT_KEY, "1");
       changed = true;
     }
     if (localStorage.getItem(PROJECT_SORT_MOVED_KEY) === null) {

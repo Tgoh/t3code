@@ -47,7 +47,7 @@ import {
   FILES_SURFACE,
   fileOf,
   fileSurfaceId,
-  type IRightPanel,
+  type IFilesPlace,
   type ISurface,
   shownTree,
   surfaceId,
@@ -60,6 +60,7 @@ import {
   panelChanged,
   projectId,
   searchRoot,
+  settlePanel,
 } from "./ThreadSession";
 
 /** Opens the workspace's folder browser in its own tab. */
@@ -67,13 +68,27 @@ export const openFiles = action(function* openFiles(draft: IThreadSession): Acti
   yield* openFile(draft, ".", null);
 });
 
+/**
+ * Opens a file link in the panel or the dialog over the chat. A path written as a folder's always
+ * opens in the panel.
+ */
+export const openFileLink = action(function* openFileLink(
+  draft: IThreadSession,
+  path: string,
+  line: number | null,
+  place: IFilesPlace,
+): ActionGenerator {
+  yield* openFileAt(draft, path, line, { Place: /[\\/]$/.test(path) ? "Right" : place });
+});
+
 /** Opens a file picked in the folder browser, in the one preview tab or, with `keep`, in its own. */
 export const openTreeFile = action(function* openTreeFile(
   draft: IThreadSession,
   path: string,
   keep: boolean,
+  place: IFilesPlace = "Right",
 ): ActionGenerator {
-  yield* openFileAt(draft, path, null, { FromTree: true, Preview: !keep });
+  yield* openFileAt(draft, path, null, { FromTree: true, Preview: !keep, Place: place });
 });
 
 // Follows navigateFolder in apps/web/src/rightPanelStore.ts.
@@ -119,16 +134,21 @@ export const navigateFolder = action(function* navigateFolder(
 /** Shows or hides the folder browser beside an open file. */
 export const toggleExplorer = action(function* toggleExplorer(
   draft: IThreadSession,
+  place: IFilesPlace = "Right",
 ): ActionGenerator {
-  draft.Panels.Right.Explorer = !draft.Panels.Right.Explorer;
-  yield* panelChanged(draft);
+  const panel = draft.Panels[place];
+  panel.Explorer = !panel.Explorer;
+  yield* place === "Right" ? panelChanged(draft) : settlePanel(draft);
 });
 
 /** Reads the folder browser again, and the file beside it. */
-export const refreshFiles = action(function* refreshFiles(draft: IThreadSession): ActionGenerator {
-  const { Right } = draft.Panels;
-  if (Right.Tree !== null && shownTree(Right) !== null) yield* handOff(refreshTree(Right.Tree));
-  const file = fileOf(Right);
+export const refreshFiles = action(function* refreshFiles(
+  draft: IThreadSession,
+  place: IFilesPlace,
+): ActionGenerator {
+  const panel = draft.Panels[place];
+  if (panel.Tree !== null && shownTree(panel) !== null) yield* handOff(refreshTree(panel.Tree));
+  const file = fileOf(panel);
   if (file === null || isFolder(file) || file.Source.Kind !== "workspace") return;
   file.Revision += 1;
   if (!previewsFromUrl(file.Source.Path)) yield* handOff(loadFile(file));
@@ -186,8 +206,14 @@ export const signDownload = action(function* signDownload(
   return failure ? { Refused: failure.message } : { Url: asset.Url };
 });
 
-const panelMark = (panel: IRightPanel): string =>
-  JSON.stringify([panel.Open, panel.FrontId, fileOf(panel)?.RevealId ?? null]);
+const panelMark = ({ Panels }: IThreadSession): string =>
+  JSON.stringify(
+    [Panels.Right, Panels.Dialog].map((panel) => [
+      panel.Open,
+      panel.FrontId,
+      fileOf(panel)?.RevealId ?? null,
+    ]),
+  );
 
 function* searchForLink(
   environmentId: string,
@@ -341,15 +367,15 @@ export const openLinkedFile = action(
     lookupPath: string,
     line: number | null,
     reply: IAgentReply | null = null,
+    place: IFilesPlace = "Right",
   ): OpenGenerator {
     const cwd = yield* select(searchRoot, draft);
     if (cwd === null) return;
-    const before = panelMark(draft.Panels.Right);
+    const before = panelMark(draft);
     const match = yield* findLinkedFile(draft, cwd, lookupPath, reply);
     const selection = yield* getData(draft, "Selection");
-    if (selection?.SelectedThreadId !== draft.ThreadId || panelMark(draft.Panels.Right) !== before)
-      return;
-    yield* openFile(draft, match ?? path, line);
+    if (selection?.SelectedThreadId !== draft.ThreadId || panelMark(draft) !== before) return;
+    yield* openFileLink(draft, match ?? path, line, place);
   },
   { whileRunning: "restart" },
 );
