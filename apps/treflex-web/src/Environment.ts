@@ -1512,6 +1512,7 @@ export const openInFileManager = action(function* openInFileManager(
   draft: IEnvironment,
   path: string,
   reveal = false,
+  failureTitle = "Unable to reveal file",
 ): OpenGenerator {
   const [failure] = yield* attempt(
     open(
@@ -1519,7 +1520,7 @@ export const openInFileManager = action(function* openInFileManager(
     ),
     ServerError,
   );
-  if (failure) yield* toastFailure("Unable to reveal file", failure);
+  if (failure) yield* toastFailure(failureTitle, failure);
 });
 
 // Follows "Unable to open file" in apps/web/src/components/chat/MarkdownFileLink.tsx.

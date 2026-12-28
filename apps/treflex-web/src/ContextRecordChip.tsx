@@ -31,6 +31,7 @@ import {
 } from "./ContextChip";
 import type { IContextRecord } from "./contextRecords";
 import Environment from "./Environment";
+import { FileTip } from "./FileTip";
 import { useOffered } from "./FolderCatalog";
 import {
   CircleDashed,
@@ -53,6 +54,7 @@ import { kindOf, ReviewCommentCard } from "./ReviewComment";
 import { MachineIcon } from "./ThreadCard";
 import ThreadSession, { fileSearchRoot } from "./ThreadSession";
 import { Presence } from "./ui/Presence";
+import { hoverCard } from "./ui/Tooltip";
 import { isSound, recordThreadTarget } from "./userMessage";
 
 type IRecordOf<Kind extends KnownComposerContextRecord["kind"]> = Extract<
@@ -82,6 +84,17 @@ export function PathChip(props: { path: string; label?: string; copy?: string | 
       class={`${CONTEXT_CHIP} text-(--file-link)`}
       dir="ltr"
       aria-label={`Preview ${props.path}`}
+      ref={hoverCard(FileTip, {
+        get path() {
+          return props.path;
+        },
+        get cwd() {
+          return root() ?? undefined;
+        },
+        get label() {
+          return props.path;
+        },
+      })}
       data-tip={props.path}
       data-tip-variant="code"
       data-markdown-copy={props.copy}

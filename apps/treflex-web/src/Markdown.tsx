@@ -6,6 +6,7 @@ import {
   SOURCE_CONTROL_MEDIA_ASSET,
 } from "@t3tools/contracts";
 import { parseComposerContextHref } from "@t3tools/shared/composerContextReferences";
+import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import type { Token, Tokens } from "marked";
 import {
@@ -43,7 +44,9 @@ import { ensureFileIconSprite, fileIconFor, hasSpecificIcon, languageFileName } 
 import {
   chipLabel,
   chipPanelPath,
+  editorTarget,
   fileChipAction,
+  fileChipCopy,
   fileChipMenu,
   fileLinkFromCode,
   fileLinkFromHref,
@@ -59,8 +62,9 @@ import {
   prosePathParts,
 } from "./fileLinks";
 import { draftFileResource } from "./filePreview";
-import { copyText } from "./clipboard";
+import { copyPendingText } from "./clipboard";
 import { useFileDownload } from "./fileDownload";
+import { FileTip } from "./FileTip";
 import { linkedFilePath } from "./Files";
 import { openContextMenuFromKeyboard } from "./contextMenuKey";
 import { MentionText, SecretChip, useOpenInPanel } from "./ContextChip";
@@ -70,7 +74,16 @@ import { CopyButton } from "./CopyButton";
 import { openInEditorLabel, revealLabel } from "./editors";
 import { RawHtml, TableCopyMenu, TableScroller } from "./TableCopy";
 import Environment from "./Environment";
-import { Code, MessagesSquare, Play, RotateCw, TriangleAlert, Workflow, WrapText } from "./icons";
+import {
+  Code,
+  Folder,
+  MessagesSquare,
+  Play,
+  RotateCw,
+  TriangleAlert,
+  Workflow,
+  WrapText,
+} from "./icons";
 import { MediaDialog, OpenOriginal, useGallery } from "./ImageDialog";
 import type { IAssetUrl } from "./Infrastructure/commandEffects";
 import { useLinkedThread } from "./linkedThread";
@@ -142,6 +155,7 @@ import { Caught } from "./ui/Caught";
 import { MenuItem, MenuItemLabel, MenuPopup } from "./ui/Menu";
 import { Presence } from "./ui/Presence";
 import { stackedThreadToast, toastManager } from "./ui/toastStore";
+import { hoverCard } from "./ui/Tooltip";
 import {
   appOrigins,
   type ILinkTarget,
@@ -255,6 +269,35 @@ export function FileIcon(props: { path: string; class: string }) {
   );
 }
 
+// Follows AppBundleIcon in apps/web/src/components/chat/MarkdownFileLink.tsx.
+/** A Mac app's own icon, or a folder until it loads. */
+function MacAppIcon(props: { path: string }) {
+  const icon = useMediaUrl({
+    _tag: "native-app-icon",
+    app: { _tag: "app-path", path: untrack(() => props.path) },
+  });
+  const [loadedUrl, setLoadedUrl] = createSignal<string | null>(null);
+  const loaded = () => icon.state.Url !== null && loadedUrl() === icon.state.Url;
+  return (
+    <span
+      aria-hidden="true"
+      class="relative me-[0.2em] inline-block size-[1em] align-[calc((1cap-1em)/2)]"
+    >
+      <Folder class={`size-full text-icon-muted ${loaded() ? "invisible" : ""}`} />
+      <Show when={icon.state.Url} keyed>
+        {(url) => (
+          <img
+            src={url}
+            alt=""
+            class={`absolute inset-0 size-full object-contain ${loaded() ? "" : "invisible"}`}
+            onLoad={() => setLoadedUrl(url)}
+          />
+        )}
+      </Show>
+    </span>
+  );
+}
+
 // Follows MarkdownFileLink in apps/web/src/components/chat/MarkdownFileLink.tsx and its caller,
 // `fileLinkChip` in apps/web/src/components/ChatMarkdown.tsx.
 function FileChip(props: {
@@ -275,74 +318,96 @@ function FileChip(props: {
     { equals: sameTarget },
   );
   const onHost = () => environmentOpenMode() === "local-exec";
+  // A Mac app is a folder, so there's no file to save or show.
+  const isMacApp = () =>
+    props.link.FilePath.endsWith(".app") &&
+    environmentState().Replica.Config?.environment.platform.os === "darwin";
+  const opensApp = () =>
+    isMacApp() &&
+    onHost() &&
+    environmentState().Replica.Config?.availableEditors.includes("file-manager") === true;
   const panelPath = () =>
-    files.thread === null && files.draftThreadId === null
+    (files.thread === null && files.draftThreadId === null) || isMacApp()
       ? null
       : chipPanelPath(props.link, files.cwd(), media() !== null);
+  const reply = () => {
+    const row = files.replyId();
+    return row === null || files.thread === null
+      ? null
+      : { ThreadId: files.thread().ThreadId, RowId: row };
+  };
+  /** Where the file is: a link may name it loosely, from elsewhere than the workspace root. */
+  const hostPath = async (): Promise<string> => {
+    const { FilePath: path, LookupPath: lookupPath } = props.link;
+    const threadId = files.thread?.().ThreadId;
+    const session =
+      threadId === undefined ? undefined : environmentState().Local.ThreadSessions[threadId];
+    if (session === undefined || lookupPath === undefined) return path;
+    return (await dispatch(linkedFilePath, session.$Id, path, lookupPath, reply())) ?? path;
+  };
   const [viewing, setViewing] = createSignal<IMediaTarget | null>(null);
   const [menu, setMenu] = createSignal<{ X: number; Y: number } | null>(null);
   const label = () => chipLabel(props.link, files.suffixes());
-  const openEditor = () =>
-    void dispatch(openInEditor, environment, props.link.TargetPath, files.cwd() ?? null);
+  const openEditor = async () => {
+    const { link } = props;
+    const cwd = files.cwd() ?? null;
+    const app = opensApp();
+    const path = await hostPath();
+    if (app) await dispatch(openInFileManager, environment, path, false, "Unable to open file");
+    else await dispatch(openInEditor, environment, editorTarget(link, path), cwd);
+  };
+  const preview = async () => {
+    const target = media();
+    const path = await hostPath();
+    setViewing(
+      target !== null &&
+        "Resource" in target &&
+        target.Resource._tag === "media-file" &&
+        path !== props.link.FilePath
+        ? { ...target, Resource: { ...target.Resource, path } }
+        : target,
+    );
+  };
   const openInPanel = useOpenInPanel();
   const browser = useBrowserTab();
   const download = useFileDownload();
   const [folder, setFolder] = createSignal(false);
-  // A Mac app is a folder, so there's no file to save.
-  const isMacApp = () =>
-    props.link.FilePath.endsWith(".app") &&
-    environmentState().Replica.Config?.environment.platform.os === "darwin";
+  const editorLabel = () => (opensApp() ? "Open app" : openInEditorLabel(environmentEditors()));
   const menuItems = () =>
     fileChipMenu({
       Link: props.link,
       Cwd: files.cwd(),
       Media: media() !== null,
-      EditorLabel: onHost() ? openInEditorLabel(environmentEditors()) : null,
+      EditorLabel: onHost() ? editorLabel() : null,
       Browser: files.thread !== null && browser.offered() && opensInBrowser(props.link.FilePath),
       RevealLabel: onHost() ? revealLabel(environmentState().Replica.Config) : null,
       Download: files.cwd() !== undefined && !folder() && !isMacApp(),
     });
-  const downloadLinked = () => {
-    const { FilePath: path, LookupPath: lookupPath } = props.link;
-    const threadId = files.thread?.().ThreadId;
-    const session =
-      threadId === undefined ? undefined : environmentState().Local.ThreadSessions[threadId];
-    const row = files.replyId();
-    const reply =
-      row === null || threadId === undefined ? null : { ThreadId: threadId, RowId: row };
-    download(
-      files.cwd()!,
-      session === undefined || lookupPath === undefined
-        ? path
-        : dispatch(linkedFilePath, session.$Id, path, lookupPath, reply),
+  const copyPath = async (id: "copy-relative" | "copy-full") => {
+    const { link } = props;
+    const cwd = files.cwd();
+    if (await copyPendingText(hostPath().then((path) => fileChipCopy(id, link, path, cwd)))) return;
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: id === "copy-relative" ? "Failed to copy relative path" : "Failed to copy full path",
+        description: "Clipboard API unavailable.",
+      }),
     );
   };
-  const runMenuItem = (item: IFileChipMenuItem) => {
+  const runMenuItem = ({ Id: id }: IFileChipMenuItem) => {
     setMenu(null);
-    if ("Value" in item) {
-      void copyText(item.Value).then((copied) => {
-        if (copied) return;
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title:
-              item.Id === "copy-relative"
-                ? "Failed to copy relative path"
-                : "Failed to copy full path",
-            description: "Clipboard API unavailable.",
-          }),
-        );
-      });
-    } else if (item.Id === "preview-media") setViewing(media());
-    else if (item.Id === "open") openEditor();
-    else if (item.Id === "download") downloadLinked();
-    else if (item.Id === "open-in-browser")
+    if (id === "copy-relative" || id === "copy-full") void copyPath(id);
+    else if (id === "preview-media") void preview();
+    else if (id === "open") void openEditor();
+    else if (id === "download") download(files.cwd()!, hostPath());
+    else if (id === "open-in-browser")
       browser.openFile({
         ThreadId: files.thread!().ThreadId,
         Path: props.link.FilePath,
         Cwd: files.cwd(),
       });
-    else void dispatch(openInFileManager, environment, props.link.FilePath, true);
+    else void hostPath().then((path) => dispatch(openInFileManager, environment, path, true));
   };
   const showMenu = (event: MouseEvent) => {
     event.preventDefault();
@@ -362,22 +427,29 @@ function FileChip(props: {
       Media: media() !== null,
     });
     if (action === "menu") showMenu(event);
-    else if (action === "editor") openEditor();
-    else if (action === "panel") {
-      const row = files.replyId();
-      const reply =
-        row === null || files.thread === null
-          ? null
-          : { ThreadId: files.thread().ThreadId, RowId: row };
-      openInPanel(panelPath()!, props.link.Line ?? null, props.link.LookupPath, reply);
-    } else setViewing(media());
+    else if (action === "editor") void openEditor();
+    else if (action === "panel")
+      openInPanel(panelPath()!, props.link.Line ?? null, props.link.LookupPath, reply());
+    else void preview();
   };
+  const tip = hoverCard(FileTip, {
+    get path() {
+      return props.link.FilePath;
+    },
+    get cwd() {
+      return files.cwd();
+    },
+    get label() {
+      return props.link.TargetPath;
+    },
+  });
   return (
     <>
       <Show
         when={props.label}
         fallback={
           <button
+            ref={tip}
             type="button"
             class={FILE_LINK}
             dir="ltr"
@@ -389,12 +461,22 @@ function FileChip(props: {
             onContextMenu={showMenu}
             onKeyDown={openContextMenuFromKeyboard}
           >
-            <PathIcon
-              path={props.link.FilePath}
-              cwd={files.cwd()}
-              onFolder={() => setFolder(true)}
-              class="mr-[0.2em] inline size-[1em] align-[-0.125em]"
-            />
+            <Show
+              when={
+                isMacApp() ? resolvePathLinkTarget(props.link.FilePath, files.cwd() ?? "") : null
+              }
+              keyed
+              fallback={
+                <PathIcon
+                  path={props.link.FilePath}
+                  cwd={files.cwd()}
+                  onFolder={() => setFolder(true)}
+                  class="mr-[0.2em] inline size-[1em] align-[-0.125em]"
+                />
+              }
+            >
+              {(path) => <MacAppIcon path={path} />}
+            </Show>
             <span class="underline decoration-transparent decoration-1 underline-offset-[0.2em] transition-[text-decoration-color] duration-150 ease-[ease] group-hover/file:decoration-current">
               {label()}
             </span>
@@ -402,6 +484,7 @@ function FileChip(props: {
         }
       >
         <a
+          ref={tip}
           href={props.link.TargetPath}
           class="select-text"
           data-tip={props.link.TargetPath}

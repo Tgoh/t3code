@@ -89,8 +89,17 @@ export interface IFileIcon {
   Dark: string;
 }
 
-export function fileIconFor(path: string): IFileIcon {
+function resolveIcon(path: string) {
   const icon = resolver.resolveIcon("file-tree-icon-file", path);
+  // @pierre/trees reads extensions from plain objects, so `a.constructor` finds Object's own.
+  const token: unknown = icon.token;
+  return token === undefined || typeof token === "string"
+    ? icon
+    : resolver.resolveIcon("file-tree-icon-file", "file");
+}
+
+export function fileIconFor(path: string): IFileIcon {
+  const icon = resolveIcon(path);
   const token =
     icon.name === "file-tree-builtin-image" && icon.token === undefined
       ? "image"
@@ -108,7 +117,7 @@ export function languageFileName(languageId: string): string {
 }
 
 export function hasSpecificIcon(fileName: string): boolean {
-  return resolver.resolveIcon("file-tree-icon-file", fileName).token !== "default";
+  return resolveIcon(fileName).token !== "default";
 }
 
 // Every icon references this one shared sprite.

@@ -50,6 +50,7 @@ import {
   readProjectFileImpl,
   browseFoldersImpl,
   fileKindsImpl,
+  fileSizeImpl,
   cloneControlImpl,
   closeTerminalImpl,
   newProjectImpl,
@@ -226,6 +227,7 @@ runtime.registerImplementation(queueCommandImpl);
 runtime.registerImplementation(projectCommandImpl);
 runtime.registerImplementation(browseFoldersImpl);
 runtime.registerImplementation(fileKindsImpl);
+runtime.registerImplementation(fileSizeImpl);
 runtime.registerImplementation(agentFileImpl);
 runtime.registerImplementation(searchEntriesImpl);
 runtime.registerImplementation(searchContentsImpl);
