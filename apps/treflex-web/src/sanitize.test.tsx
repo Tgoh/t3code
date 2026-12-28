@@ -40,6 +40,8 @@ it("keeps a titled note's role in a file, and no other role", () => {
 it("limits an HTML image to the width or height it asks for, and takes both as its shape", () => {
   const styleOf = (size: string) => {
     const page = show(`<details><img src="https://x.dev/a.png" alt="" ${size}></details>`);
+    page.host.querySelector("img")!.dispatchEvent(new Event("load"));
+    flush();
     const { width, maxWidth, maxHeight, aspectRatio } = page.host.querySelector("img")!.style;
     page.dispose();
     return { width, maxWidth, maxHeight, aspectRatio };

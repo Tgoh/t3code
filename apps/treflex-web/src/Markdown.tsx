@@ -1211,6 +1211,8 @@ export function HostMedia(props: {
   alt: string;
   page: IHostMarkdown;
   standalone: boolean;
+  /** The size its author gave an image. */
+  style?: string | undefined;
   /** Stands in for a file that's neither an image nor a video. */
   fallback?: JSX.Element;
 }) {
@@ -1237,6 +1239,7 @@ export function HostMedia(props: {
           size={media.state.Size}
           alt={props.alt}
           standalone={props.standalone}
+          style={props.style}
           source={{ Resource: resource }}
           {...(props.kind === "unknown" ? { onSourceError: () => setFound("video") } : {})}
         />
@@ -1542,13 +1545,13 @@ function MarkdownImage(props: { token: Tokens.Image; standalone: boolean }) {
   );
 }
 
-/** An image among raw HTML that `RawHtml` found naming a file. */
+/** An image `RawHtml` took out of its HTML. */
 function HtmlImage(props: { image: HTMLElement; standalone: boolean }) {
   const scheme = useSelect(colorScheme, useProvider(Environment));
   const image = untrack(() => props.image);
   const alt = image.getAttribute("alt") ?? "";
   const src = () =>
-    image.getAttribute(`data-${scheme()}-src`) ?? image.getAttribute("data-file-src") ?? "";
+    image.getAttribute(`data-${scheme()}-src`) ?? image.getAttribute("data-image-src") ?? "";
   return (
     <EmbeddedMedia
       src={src()}
@@ -1584,6 +1587,7 @@ function EmbeddedMedia(props: {
             alt={props.alt}
             page={files.page}
             standalone={props.standalone}
+            style={props.style}
           />
         ) : held.Kind === "audio" ? (
           <EmbeddedSound target={held} alt={props.alt} />

@@ -268,7 +268,7 @@ it("does nothing with a hostile <img>", async () => {
       "<div>",
       '<img src="javascript:window.hacked=1" onerror="window.hacked=1" alt="a">',
       '<img src="x.png" onload="window.hacked=1" onclick="window.hacked=1" style="position:fixed" alt="b">',
-      '<img data-file-src="/etc/secret.png" alt="c">',
+      '<img data-image-src="/etc/secret.png" alt="c">',
       "</div>",
       "",
       "<script>window.hacked=1</script>",

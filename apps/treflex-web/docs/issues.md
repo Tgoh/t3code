@@ -256,7 +256,7 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 - Attachments: a dropped or pasted folder is refused, as on stock web; stock desktop inserts its path.
 - Timeline: an image, video or audio URL is signed again only when it fails to load within five minutes of its expiry, where stock signs every shown URL again each 30 minutes; a file card's link isn't, so one clicked after an hour opens the server's error.
 - Voice messages: a recording whose upload the server dropped after a day plays and sends, and uploads again only when sent, where stock uploads it on opening the thread. Until then, pressing its time opens a preview that can't find the file.
-- Markdown images: an `<img>` in raw HTML with a web or data source has no menu, enlarged view or broken-image label; one that names a file has all three. An image inside a web link keeps the link's right-click menu, where stock opens the image's.
+- Markdown images: an image inside a web link keeps the link's right-click menu, where stock opens the image's.
 - Markdown: a command's run button is missing where a page covers the thread, such as a workflow's thread pane, because its terminal couldn't be seen; stock's pane opens the thread in full. A block switched to its code stays that way when its row leaves the view and comes back, where stock's returns to the diagram.
 - File link chips can't be dragged out as files, which stock allows only in its desktop app, and their menu has no Open diff (see the todo).
 - Changed files card: no file context menu, no middle truncation of long names, and no virtualization past 250 rows (see the todo). A run with no reply, such as one that ended in a compaction, shows its card as a row of its own, where stock draws none.
