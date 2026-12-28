@@ -266,6 +266,48 @@ describe("Markdown", () => {
     vi.unstubAllGlobals();
   });
 
+  it("gives web links their menu, from Markdown and from raw HTML, and leaves other links alone", () => {
+    const { Features } = featureTree();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const [text, setText] = createSignal("[site](https://x.dev) [mail](mailto:a@x.dev)");
+    const dispose = render(
+      () => (
+        <Features>
+          <Markdown text={text()} fromUser={false} />
+        </Features>
+      ),
+      host,
+    );
+    const items = () =>
+      [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent);
+    const rightClick = (href: string) => {
+      const event = new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: 5,
+        clientY: 5,
+      });
+      host.querySelector(`a[href="${href}"]`)!.dispatchEvent(event);
+      flush();
+      return event.defaultPrevented;
+    };
+    expect(rightClick("mailto:a@x.dev")).toBe(false);
+    expect(items()).toEqual([]);
+    expect(rightClick("https://x.dev")).toBe(true);
+    expect(items()).toEqual(["Open in system browser", "Copy Link"]);
+
+    setText('<p><a href="https://y.dev">other</a></p>');
+    flush();
+    host
+      .querySelector('a[href="https://y.dev"]')!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true }));
+    flush();
+    expect(items()).toEqual(["Open in system browser", "Copy Link"]);
+    dispose();
+    host.remove();
+  });
+
   it("links a workflow run to its page here, from Markdown and from raw HTML", () => {
     const { Features } = featureTree();
     const host = document.createElement("div");

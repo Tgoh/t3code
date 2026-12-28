@@ -1,6 +1,7 @@
 import type { AssetResource } from "@t3tools/contracts";
 import { parseComposerContextHref } from "@t3tools/shared/composerContextReferences";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
+import { isWebUrl } from "@t3tools/shared/url";
 import type { Token, Tokens } from "marked";
 import {
   type Component,
@@ -50,7 +51,7 @@ import {
   prosePathParts,
 } from "./fileLinks";
 import { copyText } from "./clipboard";
-import { openContextMenuFromKeyboard } from "./contextMenuKey";
+import { contextMenuPoint, openContextMenuFromKeyboard } from "./contextMenuKey";
 import { MentionText, SecretChip, useOpenInPanel } from "./ContextChip";
 import { ContextRecordChip } from "./ContextRecordChip";
 import { sentRecord } from "./contextRecords";
@@ -61,6 +62,7 @@ import Environment from "./Environment";
 import { Code, MessagesSquare, RotateCw, TriangleAlert, Workflow, WrapText } from "./icons";
 import { ImageDialog, MEDIA_DIALOG_FIT, MediaDialog } from "./ImageDialog";
 import type { IAssetUrl } from "./Infrastructure/commandEffects";
+import { type ILinkMenu, LinkMenu } from "./LinkMenu";
 import { useLinkedThread } from "./linkedThread";
 import { headingTokens, openMessageFragment } from "./markdownAnchors";
 import {
@@ -264,10 +266,7 @@ function FileChip(props: {
   const showMenu = (event: MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
-    if (event.clientX === 0 && event.clientY === 0) {
-      const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect();
-      setMenu({ X: bounds.left, Y: bounds.bottom });
-    } else setMenu({ X: event.clientX, Y: event.clientY });
+    setMenu(contextMenuPoint(event, event.currentTarget as Element));
   };
   const onClick = (event: MouseEvent) => {
     event.preventDefault();
@@ -1886,6 +1885,21 @@ export function Markdown(props: {
     openHtmlWorkflowLink(event);
     openFragment(event);
   };
+  const [linkMenu, setLinkMenu] = createSignal<ILinkMenu | null>(null);
+  const webLinkOf = (event: Event) => {
+    const link = (event.target as Element).closest("a[href]");
+    return link !== null && isWebUrl(link.getAttribute("href")!) ? link : null;
+  };
+  const onContextMenu = (event: MouseEvent) => {
+    const link = webLinkOf(event);
+    if (link === null) return;
+    event.preventDefault();
+    setLinkMenu({ Url: link.getAttribute("href")!, ...contextMenuPoint(event, link) });
+  };
+  const onKeyDown = (event: KeyboardEvent & { readonly currentTarget: Element }) => {
+    const link = webLinkOf(event);
+    if (link !== null) openContextMenuFromKeyboard(event, link);
+  };
   const toggleInWhole = (place: number, checked: boolean) => {
     const tasks = shown().Blocks.flatMap((block, Block) =>
       blockTasks(block).map((_, Task) => ({ Block, Task })),
@@ -1900,7 +1914,13 @@ export function Markdown(props: {
           <Show
             when={shown().Whole !== null}
             fallback={
-              <div class="chat-markdown" onClick={onClick} data-tip-shared>
+              <div
+                class="chat-markdown"
+                onClick={onClick}
+                onContextMenu={onContextMenu}
+                onKeyDown={onKeyDown}
+                data-tip-shared
+              >
                 <For each={shown().Blocks} keyed={false}>
                   {(token, index) => (
                     <TopBlock
@@ -1923,11 +1943,22 @@ export function Markdown(props: {
             <RawHtml
               class="chat-markdown"
               onClick={onClick}
+              onContextMenu={onContextMenu}
+              onKeyDown={onKeyDown}
               markup={shown().Whole ?? ""}
               fileLink={(source) => <HtmlFileLink source={source} />}
               onTask={editsTasks ? toggleInWhole : undefined}
             />
           </Show>
+          <Presence when={linkMenu()} keyed>
+            {(menu) => (
+              <LinkMenu
+                menu={menu()}
+                inThread={files.thread !== null}
+                onClose={() => setLinkMenu(null)}
+              />
+            )}
+          </Presence>
         </Caught>
       </FileLinkContext>
     </MessageContext>
