@@ -10,7 +10,7 @@ import type {
   PullRequestState,
 } from "@t3tools/contracts";
 import { textDirection } from "@t3tools/shared/textDirection";
-import { Dynamic } from "@solidjs/web";
+import { Dynamic, type JSX } from "@solidjs/web";
 import { createSignal, Show } from "solid-js";
 
 import {
@@ -220,6 +220,8 @@ const REVIEWS = {
   },
 } satisfies Record<PullRequestReviewDecision, object>;
 
+export const reviewLook = (decision: PullRequestReviewDecision) => REVIEWS[decision];
+
 function Signal(props: { of: (typeof CHECKS)[PullRequestChecksState] }) {
   return (
     <span
@@ -387,6 +389,8 @@ export function ReviewerAvatar(props: { reviewer: IReviewer }) {
 
 export function LabelChip(props: {
   label: Pick<PullRequestLabel, "name" | "color" | "description">;
+  /** After the name. */
+  children?: JSX.Element;
 }) {
   const color = () => pullRequestLabelColor(props.label.color);
   return (
@@ -404,6 +408,7 @@ export function LabelChip(props: {
       <Show when={props.label.description}>
         <span class="sr-only">: {props.label.description}</span>
       </Show>
+      {props.children}
     </Badge>
   );
 }

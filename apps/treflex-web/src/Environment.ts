@@ -252,6 +252,7 @@ import {
   Files,
 } from "./ThreadSession";
 import { type IIssuesPage, readIssues } from "./IssuesPage";
+import type { IPullsPage } from "./PullRequestsPage";
 import { getDefaultScriptEdits, type IScriptEdits, threadScripts } from "./ScriptEdits";
 import { workflowParentId } from "./workflowOpening";
 import { shownPane } from "./workflowPane";
@@ -304,8 +305,9 @@ export interface IEnvironment extends Entity<IEnvironment> {
     AccessPage: IAccessPage | null;
     DevicesPage: IDevicesPage | null;
     WorkflowsPage: IWorkflowsPage | null;
-    /** Kept once it has shown, with its rows and tabs, unlike the other pages. */
+    /** Kept once it has shown, with its rows and tabs, as the Pull requests page is, unlike the other pages. */
     IssuesPage: IIssuesPage | null;
+    PullRequestsPage: IPullsPage | null;
     /** Unsent reasons for answers to workflow questions, by question. */
     WorkflowReasons: Record<string, string>;
     /** Workflow files edited here, by name. */
@@ -375,6 +377,7 @@ export function* newEnvironment(
     DevicesPage: null,
     WorkflowsPage: null,
     IssuesPage: null,
+    PullRequestsPage: null,
     WorkflowReasons: {},
     WorkflowDrafts: {},
     Drafts: getDefaultDrafts(),
@@ -1724,10 +1727,12 @@ export function* currentProjectId(draft: IEnvironment): SelectorGenerator<string
   return threadProjectId(draft.Replica, id, draft.Local.ThreadSessions[id]?.NewThreadProjectId);
 }
 
-/** The thread the command palette and the thread shortcuts act on. As in stock, the Workflows and Issues pages have none. */
+/** The thread the command palette and the thread shortcuts act on. As in stock, the Workflows, Issues and Pull requests pages have none. */
 export function* commandThreadId(draft: IEnvironment): SelectorGenerator<string | null> {
   const kind = draft.Local.View?.Kind;
-  return kind === "workflows" || kind === "issues" ? null : draft.Local.SelectedThreadId;
+  return kind === "workflows" || kind === "issues" || kind === "pulls"
+    ? null
+    : draft.Local.SelectedThreadId;
 }
 
 /** The open thread's session when it has subagents for its panel to list. */
@@ -1801,6 +1806,11 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"Issue/Written"(draft) {
     const { IssuesPage } = draft.Local;
     if (IssuesPage?.Shown === true) yield* handOff(readIssues(IssuesPage, false));
+  },
+  *"PullRequests/Shown"(draft, { Reference }) {
+    if (draft.Local.View?.Kind !== "pulls") return;
+    draft.Local.View.Selected = Reference === null ? null : { ...Reference };
+    yield* syncAddress(draft, false);
   },
   // Follows ThreadRouteView in apps/web/src/components/ThreadRouteView.tsx, which leaves a
   // missing thread for home, replacing its address.

@@ -43,6 +43,14 @@ export {
   matchesIssueFilterQuery,
 } from "../../web/src/components/issue/IssueListFilterPickers.logic";
 export {
+  pullRequestListPreferences,
+  PullRequestListPreferencesSchema,
+  type PullRequestListPreferences,
+  type PullRequestListSort,
+  readPullRequestListPreferences,
+  writePullRequestListPreferences,
+} from "../../web/src/components/pullRequest/pullRequestListPreferences";
+export {
   isSelectionRectVisible,
   observeSelectionActions,
   resolveSelectionToolbarMaxWidth,

@@ -175,6 +175,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/preferences")
   | typeof import("../Infrastructure/providerSetup")
   | typeof import("../Infrastructure/pullRequestDrafts")
+  | typeof import("../Infrastructure/pullRequestList")
   | typeof import("../Infrastructure/pullRequests")
   | typeof import("../Infrastructure/rightPanelMemory")
   | typeof import("../Infrastructure/scheduledTasks")

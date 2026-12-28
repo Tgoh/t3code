@@ -3,16 +3,17 @@
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import type { PullRequestDetail, PullRequestStack } from "@t3tools/contracts";
 import { textDirection } from "@t3tools/shared/textDirection";
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, For, Show, useContext } from "solid-js";
 import { useDispatch } from "treflex-solid";
 
 import { Check, Clock, GitMerge, Layers, RefreshCw, TriangleAlert, X } from "./icons";
+import type { IPullRequestReference } from "./Infrastructure/pullRequests";
 import { openPullRequest } from "./LinkedPullRequests";
 import { type IPullRequestPanel, type IStackAction, loadStack } from "./PullRequest";
 import { checksState } from "./pullRequestChecks";
 import type { IStanding } from "./PullRequestControls";
 import { changeRequestTerms, lookLabel, PullRequestIcon, pullRequestLook } from "./pullRequestLook";
-import { usePullRequestThread } from "./PullRequestParts";
+import { PullRequestOpener, usePullRequestThread } from "./PullRequestParts";
 import { actOnStack, type IStackScope, mergeScope, rebaseScope } from "./PullRequestStacks";
 import { Button } from "./ui/Button";
 import {
@@ -76,6 +77,35 @@ function LayerContent(props: { layer: PullRequestStack["layers"][number]; compac
   );
 }
 
+/** A stack's layers as menu items, the top one first. */
+export function StackLayers(props: {
+  stack: PullRequestStack;
+  /** The number of the one the menu is on. */
+  own: number;
+  disabled?: boolean;
+  onSelect: (number: number) => void;
+}) {
+  return (
+    <div class="max-h-80 overflow-y-auto">
+      <For each={props.stack.layers.toReversed()} keyed={(layer) => layer.number}>
+        {(layer) => (
+          <MenuItem
+            disabled={props.disabled === true}
+            aria-current={layer().number === props.own ? "true" : undefined}
+            onClick={() => props.onSelect(layer().number)}
+          >
+            <LayerContent layer={layer()} />
+            <Show when={layer().number === props.own}>
+              <Check aria-hidden="true" class="size-3.5" />
+            </Show>
+          </MenuItem>
+        )}
+      </For>
+      <MenuGroupLabel>{`↳ ${props.stack.base}`}</MenuGroupLabel>
+    </div>
+  );
+}
+
 /** The stack this pull request is in, and what can be done to all of it. */
 export function PullRequestStackMenu(props: {
   panel: IPullRequestPanel;
@@ -85,6 +115,12 @@ export function PullRequestStackMenu(props: {
 }) {
   const dispatch = useDispatch();
   const session = usePullRequestThread();
+  const openLayer =
+    useContext(PullRequestOpener) ??
+    (session === null
+      ? null
+      : (reference: IPullRequestReference) =>
+          void dispatch(openPullRequest, session, reference, null, props.panel.FromList));
   const [anchor, setAnchor] = createSignal<HTMLElement | null>(null);
   const [asking, setAsking] = createSignal<IAsked | null>(null);
   const own = () => props.panel.Reference.Number;
@@ -200,32 +236,12 @@ export function PullRequestStackMenu(props: {
                   Retry stack refresh
                 </MenuItem>
               </Show>
-              <div class="max-h-80 overflow-y-auto">
-                <For each={props.stack.layers.toReversed()} keyed={(layer) => layer.number}>
-                  {(layer) => (
-                    <MenuItem
-                      disabled={session === null || acting() !== null}
-                      aria-current={layer().number === own() ? "true" : undefined}
-                      onClick={() => {
-                        if (session === null) return;
-                        void dispatch(
-                          openPullRequest,
-                          session,
-                          { ...props.panel.Reference, Number: layer().number },
-                          null,
-                          props.panel.FromList,
-                        );
-                      }}
-                    >
-                      <LayerContent layer={layer()} />
-                      <Show when={layer().number === own()}>
-                        <Check aria-hidden="true" class="size-3.5" />
-                      </Show>
-                    </MenuItem>
-                  )}
-                </For>
-                <MenuGroupLabel>{`↳ ${props.stack.base}`}</MenuGroupLabel>
-              </div>
+              <StackLayers
+                stack={props.stack}
+                own={own()}
+                disabled={openLayer === null || acting() !== null}
+                onSelect={(number) => openLayer?.({ ...props.panel.Reference, Number: number })}
+              />
             </MenuGroup>
             <Show
               when={can("merge") || can("update-branch") || can("enable-auto-merge") || canCancel()}

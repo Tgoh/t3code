@@ -47,6 +47,7 @@ import {
   type IAddress,
   type IAddressView,
   type IIssuesView,
+  type IPullsView,
   stepBackEffect,
   writeAddressEffect,
 } from "./Infrastructure/address";
@@ -79,6 +80,7 @@ import {
   type ISourceControlPage,
   openSourceControl,
 } from "./SourceControlPage";
+import { leavePulls, openPulls, placePull, pullOf, restoredPulls } from "./PullRequestsPage";
 import {
   isProviderUpdateActive,
   type IProviderUpdateRun,
@@ -172,9 +174,12 @@ export function* showView(draft: IEnvironment, view: IAddressView | null): Actio
   const pane = paneOf(draft.Local.View);
   const file = fileOf(draft.Local.View);
   if (fileOf(next) !== file) yield* leaveFile(draft, file);
-  draft.Local.View = next?.Kind === "issues" ? yield* placeIssues(draft, next) : next;
-  const { IssuesPage: issues } = draft.Local;
+  if (next?.Kind === "issues") draft.Local.View = yield* placeIssues(draft, next);
+  else if (next?.Kind === "pulls") draft.Local.View = yield* placePulls(draft, next);
+  else draft.Local.View = next;
+  const { IssuesPage: issues, PullRequestsPage: pulls } = draft.Local;
   if (next?.Kind !== "issues" && issues?.Shown === true) yield* handOff(leaveIssues(issues));
+  if (next?.Kind !== "pulls" && pulls?.Shown === true) yield* handOff(leavePulls(pulls));
   const workflows = draft.Local.WorkflowsPage;
   if (yield* placePages(draft, next)) yield* loadPages(draft);
   if (paneOf(next) !== pane) {
@@ -216,6 +221,16 @@ function* placeIssues(
 export function* issuesOn(draft: IEnvironment): SelectorGenerator<boolean | null> {
   const environment = draft.Replica.Config?.environment;
   return environment === undefined ? null : environment.capabilities.issues === true;
+}
+
+/** Makes the Pull requests page once and keeps it, and gives the view the pull request it opens on. */
+function* placePulls(draft: IEnvironment, { Selected }: IPullsView): ActionGenerator<IPullsView> {
+  draft.Local.PullRequestsPage ??= yield* restoredPulls(draft.EnvironmentId);
+  const page = draft.Local.PullRequestsPage;
+  if (Selected !== null) yield* placePull(page, Selected, null);
+  yield* handOff(openPulls(page));
+  const shown = pullOf(page);
+  return { Kind: "pulls", Selected: shown === null ? null : { ...shown.Reference } };
 }
 
 /** Makes the shown page's entity and removes the other's, returning whether it made one. */
@@ -299,8 +314,9 @@ export const loadPages = action(function* loadPages(draft: IEnvironment): Action
   yield* followMaintenance(draft);
   yield* followDiagnostics(draft);
   yield* followWorkflows(draft, { Again: true });
-  const { AccessPage, DevicesPage, IssuesPage, ScheduledTasksPage } = draft.Local;
+  const { AccessPage, DevicesPage, IssuesPage, PullRequestsPage, ScheduledTasksPage } = draft.Local;
   if (IssuesPage?.Shown === true) yield* handOff(openIssues(IssuesPage));
+  if (PullRequestsPage?.Shown === true) yield* handOff(openPulls(PullRequestsPage));
   if (DevicesPage !== null) yield* handOff(openDevices(DevicesPage));
   if (ScheduledTasksPage !== null) yield* handOff(openScheduledTasks(ScheduledTasksPage));
   if (AccessPage !== null)
