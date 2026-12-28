@@ -60,6 +60,11 @@ describe("dictation", () => {
     gpuDevices: [],
   };
   const EMPTY = { Text: "", Start: 0, End: 0 };
+  const commit = (Transcript: string, Captured = EMPTY, ThreadId: string = THREAD_ID) => ({
+    Kind: "commit",
+    ThreadId,
+    Spoken: { Transcript, Captured, Locale: "en" },
+  });
   const voiceModel = (id: string, state: string, active = false) => ({
     id,
     name: id,
@@ -313,7 +318,7 @@ describe("dictation", () => {
     expect(methods()).toEqual(["start"]);
     expect(state()).toMatchObject({ ThreadId: THREAD_ID, Phase: "recording" });
 
-    await deliver({ Kind: "commit", ThreadId: THREAD_ID, Before: "Fix the", Text: "Fix the bug" });
+    await deliver(commit("bug", { Text: "Fix the", Start: 7, End: 7 }));
     await phase("idle");
     await settled();
     expect(server.session().Draft).toBe("Fix the bug");
@@ -322,20 +327,31 @@ describe("dictation", () => {
     expect(state()).toMatchObject({ ThreadId: null, Phase: "idle" });
   });
 
-  it("refuses a transcript whose draft changed, and keeps saying so", async () => {
+  it("refuses a transcript whose thread has gone, and keeps saying so", async () => {
     const { server, state, deliver, phase } = await dictating();
     await server.runtime.dispatch(startDictation, server.envId(), THREAD_ID, EMPTY);
     await phase("recording");
     await phase("transcribing");
-    await server.runtime.dispatch(setDraft, server.sessionId(), "edited");
-    await deliver({ Kind: "commit", ThreadId: THREAD_ID, Before: "", Text: "hello" });
+    await deliver(commit("hello", EMPTY, "gone"));
     await phase("idle");
     await settled();
-    expect(server.session().Draft).toBe("edited");
     expect(state()).toMatchObject({ Phase: "error", Error: STALE_DRAFT, ErrorAction: "retry" });
   });
 
-  it("refuses a transcript when a keystroke queued on the session lands before it", async () => {
+  it("puts a transcript where the caret was in a draft edited since", async () => {
+    const { server, deliver, phase } = await dictating();
+    const Captured = { Text: "Fix now", Start: 3, End: 3 };
+    await server.runtime.dispatch(setDraft, server.sessionId(), Captured.Text);
+    await server.runtime.dispatch(startDictation, server.envId(), THREAD_ID, Captured);
+    await phase("recording");
+    await server.runtime.dispatch(setDraft, server.sessionId(), "Please Fix now");
+    await deliver(commit("the bug", Captured));
+    await phase("idle");
+    await settled();
+    expect(server.session().Draft).toBe("Please Fix the bug now");
+  });
+
+  it("keeps a keystroke queued on the session that lands before the transcript", async () => {
     const wait = defineEffect<{ $Type: "Test/Wait" } & Effect, void>("Test/Wait");
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -350,14 +366,14 @@ describe("dictation", () => {
     await phase("transcribing");
     const holding = server.runtime.dispatch(holdSession, server.sessionId());
     const typing = server.runtime.dispatch(setDraft, server.sessionId(), "typed");
-    await deliver({ Kind: "commit", ThreadId: THREAD_ID, Before: "", Text: "spoken" });
+    await deliver(commit("spoken"));
     await phase("idle");
     release();
     await holding;
     await typing;
     await settled();
-    expect(server.session().Draft).toBe("typed");
-    expect(state()).toMatchObject({ Phase: "error", Error: STALE_DRAFT });
+    expect(server.session().Draft).toBe("typed spoken");
+    expect(state()).toMatchObject({ Phase: "idle", Error: null });
   });
 
   it("a send while recording stops it and sends once the transcript is in", async () => {
@@ -371,7 +387,7 @@ describe("dictation", () => {
     expect(methods()).toEqual(["start", "stop"]);
     expect(sent).toEqual([]);
     await phase("transcribing");
-    await deliver({ Kind: "commit", ThreadId: THREAD_ID, Before: "", Text: "ship it" });
+    await deliver(commit("ship it"));
     await phase("idle");
     await settled();
     expect(sent.map((turn) => turn.Text)).toEqual(["ship it"]);
@@ -477,7 +493,7 @@ describe("dictation", () => {
     await server.runtime.dispatch(startDictation, server.envId(), THREAD_ID, EMPTY);
     await phase("recording");
     await server.runtime.dispatch(sendAfterDictation, voiceId(), THREAD_ID, "steer", ["r-1"]);
-    await deliver({ Kind: "commit", ThreadId: THREAD_ID, Before: "", Text: "ship it" });
+    await deliver(commit("ship it"));
     await phase("idle");
     await settled();
     expect(log).toEqual(["r-1", "ship it"]);
@@ -527,7 +543,7 @@ describe("dictation", () => {
       Error: null,
       ErrorAction: null,
     });
-    await deliver({ Kind: "commit", ThreadId: THREAD_ID, Before: "", Text: "not yet" });
+    await deliver(commit("not yet"));
     await settled();
     expect(sent).toEqual([]);
     expect(runtime.state.Environments[0]!.Local.ThreadSessions[THREAD_ID]!.Draft).toBe("not yet");

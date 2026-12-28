@@ -29,6 +29,7 @@ import type { IDispatchMode } from "./Infrastructure/commandEffects";
 import {
   type IDictationDraft,
   type IDictationMessage,
+  type ITranscript,
   type IVoiceModel,
   voiceModelsEffect,
   voicePrewarmEffect,
@@ -57,8 +58,7 @@ declare module "treflex" {
     /** A transcript for a thread's draft, which only the environment can reach. */
     "Dictation/Commit": {
       ThreadId: string;
-      Before: string;
-      Text: string;
+      Spoken: ITranscript;
       Mode: IDispatchMode | null;
       Approvals: string[];
       Follow: ISendFollow;
@@ -398,8 +398,7 @@ function* apply(draft: IDictation, message: IDictationMessage): ActionGenerator 
     state.SubmitMode = null;
     yield* publishToNearest(draft, "Dictation/Commit", {
       ThreadId: message.ThreadId,
-      Before: message.Before,
-      Text: message.Text,
+      Spoken: message.Spoken,
       Mode: mode,
       Approvals: [...state.SubmitApprovals],
       Follow: state.SubmitFollow,

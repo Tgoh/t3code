@@ -91,4 +91,14 @@ describe("system notifications", () => {
     expect(FakeNotification.shown.map((shown) => shown.closed)).toEqual([true, false]);
     notifier.stop();
   });
+
+  it("close the notifications of threads a project filter hides", () => {
+    const notifier = startNotifier();
+    notifier.call("setMode", "notifications", false);
+    notifier.call("show", note("t-1"));
+    notifier.call("show", note("t-2"));
+    notifier.call("filtered", ["t-2"]);
+    expect(FakeNotification.shown.map((shown) => shown.closed)).toEqual([true, false]);
+    notifier.stop();
+  });
 });

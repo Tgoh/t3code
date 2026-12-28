@@ -277,6 +277,7 @@ export async function connect({
     Notified: [] as INotificationShow[],
     Opened: [] as string[],
     Visited: [] as string[],
+    Filtered: [] as string[][],
     KeybindingReports: [] as unknown[][],
   };
   const sideChatForks = new Map<string, ISideChatFork>();
@@ -455,6 +456,7 @@ export async function connect({
           show: (_ctx: unknown, note: INotificationShow) => void device.Notified.push(note),
           opened: (_ctx: unknown, threadId: string) => void device.Opened.push(threadId),
           visited: (_ctx: unknown, threadIds: string[]) => void device.Visited.push(...threadIds),
+          filtered: (_ctx: unknown, threadIds: string[]) => void device.Filtered.push(threadIds),
         },
         "Keybindings/Warning": {
           report: (_ctx: unknown, ...report: unknown[]) =>

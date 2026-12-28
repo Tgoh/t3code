@@ -24,6 +24,7 @@ import {
   questionAnswerModel,
   type ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
+import { resolveTranscriptCommit } from "@t3tools/client-runtime/voice-input";
 import {
   type BrowserProfile,
   type ModelSelection,
@@ -155,6 +156,7 @@ import { type IHistoryWindow, loadEarlier } from "./HistoryWindow";
 import type { IAddressView } from "./Infrastructure/address";
 import type { IClosedTab } from "./Infrastructure/closedTabsMemory";
 import type { IComposerFilesView, IPickedFile } from "./Infrastructure/composerFiles";
+import type { ITranscript } from "./Infrastructure/dictation";
 import { settlePendingKeysEffect } from "./Infrastructure/pendingKeys";
 import {
   type IReachedRepositories,
@@ -348,7 +350,6 @@ declare module "treflex" {
     "Thread/Started": { ThreadId: string };
     "Thread/Forked": { ThreadId: string };
     "Thread/MergedBack": { ThreadId: string };
-    "Dictation/TranscriptRefused": { ThreadId: string };
     /** A chip joined the draft from outside the message box, which a recording has to follow. */
     "Draft/RecordAdded": { ThreadId: string; Text: string; Cursor: number };
     "Git/StatusFollowed": {};
@@ -1426,22 +1427,27 @@ export function* waitsForFile(draft: IThreadSession): ActionGenerator<boolean> {
 }
 
 /**
- * A dictation's transcript, the whole draft made against `before`. The check and the write are
- * one action, so no write queued on the session can land between them.
+ * Puts a dictation's transcript in the draft as it is now, edits made since the recording began
+ * included. The read and the write are one action, so no write queued on the session can land
+ * between them.
  */
 export const applyTranscript = action(function* applyTranscript(
   draft: IThreadSession,
-  before: string,
-  text: string,
+  { Captured, Transcript, Locale }: ITranscript,
   mode: IDispatchMode | null,
   approvals: string[] = [],
   follow: ISendFollow = "stay",
 ): ActionGenerator {
-  if (draft.Draft !== before) {
-    yield* publishToNearest(draft, "Dictation/TranscriptRefused", { ThreadId: draft.ThreadId });
-    return;
-  }
-  yield* setDraft(draft, text);
+  const ownerKey = draft.ThreadId;
+  const end = draft.Draft.length;
+  const landed = resolveTranscriptCommit(
+    { ownerKey, text: Captured.Text, selection: { start: Captured.Start, end: Captured.End } },
+    { ownerKey, text: draft.Draft, selection: { start: end, end } },
+    Transcript,
+    Locale,
+  );
+  if (landed.kind !== "commit") return;
+  yield* setDraft(draft, landed.text);
   if (mode !== null) yield* handOff(send(draft, mode, approvals, follow));
 });
 
