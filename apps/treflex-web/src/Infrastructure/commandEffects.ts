@@ -4,6 +4,7 @@ import type {
   ModelCapabilities,
   PeerLinkRequestAnswerInput,
   ProjectIconOverride,
+  ProjectTrackedFolder,
   SecretReference,
   SecretRequestAnswerInput,
   ServerProviderSkill,
@@ -365,6 +366,8 @@ export type IProjectCommand =
   | { Kind: "unarchive" }
   | { Kind: "rename"; Title: string }
   | { Kind: "icon"; FaviconPath: string | null; ProjectIcon: ProjectIconOverride | null }
+  | { Kind: "trackFolder"; Folder: ProjectTrackedFolder }
+  | { Kind: "untrackFolder"; Path: string }
   | { Kind: "delete"; Force?: boolean; ExpectedThreadIds?: string[]; SnapshotSequence?: number };
 
 interface IProjectCommandEffect extends Effect {

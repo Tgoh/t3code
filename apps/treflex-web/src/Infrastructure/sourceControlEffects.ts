@@ -1,6 +1,9 @@
 import type {
   GitStackedAction,
   ReviewDiffChangeType,
+  WorkspaceFolder,
+  WorkspaceScannedFolder,
+  WorktreeLayoutCommand,
   WorktreeLayoutCommandKind,
 } from "@t3tools/contracts";
 import { defineEffect, type Effect } from "treflex";
@@ -399,9 +402,48 @@ export const unapprovedLayoutEffect = defineEffect<IUnapprovedLayoutEffect, ILay
   "unapprovedLayout",
 );
 
+interface ILayoutCommandsEffect extends IProjectLayoutEffect {
+  $Type: "layoutCommands";
+}
+
+/** The project's own worktree commands, approved or not. */
+export const layoutCommandsEffect = defineEffect<
+  ILayoutCommandsEffect,
+  readonly WorktreeLayoutCommand[]
+>("layoutCommands");
+
+interface IListFoldersEffect extends Effect {
+  $Type: "listFolders";
+  EnvironmentId: string;
+  ProjectId: string;
+}
+
+/** The repositories inside the project folder now, then the folders someone added. */
+export const listFoldersEffect = defineEffect<IListFoldersEffect, readonly WorkspaceFolder[]>(
+  "listFolders",
+);
+
+interface IScanFoldersEffect extends Effect {
+  $Type: "scanFolders";
+  EnvironmentId: string;
+  WorkspaceRoot: string;
+}
+
+/** The folders under a project folder and in its `.code-workspace` file. */
+export const scanFoldersEffect = defineEffect<
+  IScanFoldersEffect,
+  readonly WorkspaceScannedFolder[]
+>("scanFolders");
+
+export interface ILayoutApprovalChange {
+  Kind: WorktreeLayoutCommandKind;
+  /** The text the person was shown, which is all this approves. Null withdraws the approval. */
+  Command: string | null;
+}
+
 interface IApproveLayoutEffect extends IProjectLayoutEffect {
   $Type: "approveLayout";
-  Commands: ILayoutCommand[];
+  Commands: ILayoutApprovalChange[];
 }
 
 export const approveLayoutEffect = defineEffect<IApproveLayoutEffect, void>("approveLayout");

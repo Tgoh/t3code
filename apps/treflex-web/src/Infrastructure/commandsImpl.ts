@@ -773,6 +773,10 @@ export const projectCommandImpl = implementation(projectCommandEffect, async (in
       return void (await run(updateProject({ ...common, archived: false })));
     case "rename":
       return void (await run(updateProject({ ...common, title: command.Title })));
+    case "trackFolder":
+      return void (await run(updateProject({ ...common, trackFolders: [command.Folder] })));
+    case "untrackFolder":
+      return void (await run(updateProject({ ...common, untrackFolders: [command.Path] })));
     case "icon":
       return void (await run(
         updateProject({
