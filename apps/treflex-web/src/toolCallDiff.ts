@@ -263,7 +263,7 @@ const strippedLines = (lines: readonly string[], start: number, count: number): 
     .map((line) => `${line.replace(GIT_IGNORED_WHITESPACE, "")}\n`)
     .join("");
 
-function hideWhitespaceChanges(file: FileDiffMetadata): FileDiffMetadata {
+export function hideWhitespaceChanges(file: FileDiffMetadata): FileDiffMetadata {
   let splitDelta = 0;
   let unifiedDelta = 0;
   const hunks = file.hunks.map((hunk) => {

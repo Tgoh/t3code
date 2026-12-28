@@ -8,7 +8,7 @@ function jump(listed: string[]) {
   const scrolled: string[] = [];
   const held = createFileJump(
     (key) => listed.includes(key),
-    (key) => scrolled.push(key),
+    ({ Key }) => scrolled.push(Key),
   );
   return { held, scrolled };
 }

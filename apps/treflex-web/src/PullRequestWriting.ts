@@ -1,6 +1,8 @@
 // Follows PullRequestCommentForm.tsx, PullRequestReviewForm.tsx, PullRequestTitleEditor.tsx,
-// PullRequestSummaryTab.tsx, PullRequestReactions.tsx and PullRequestResolveThreadButton.tsx in
-// apps/web/src/components/pullRequest. The host sees everything here that's saved or sent.
+// PullRequestSummaryTab.tsx, PullRequestReactions.tsx, PullRequestResolveThreadButton.tsx and
+// PullRequestReviewAnnotation.tsx in apps/web/src/components/pullRequest. The host sees everything
+// here that's saved or sent.
+import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import type {
   PullRequestComment,
   PullRequestReactionContent,
@@ -9,6 +11,7 @@ import type {
 import { action, type ActionGenerator, attempt, handOff, open, type OpenGenerator } from "treflex";
 
 import {
+  type ILineComment,
   type IPullRequestDraft,
   storePullRequestDraftEffect,
 } from "./Infrastructure/pullRequestDrafts";
@@ -16,6 +19,7 @@ import {
   commentOnPullRequestEffect,
   editPullRequestCommentEffect,
   reactOnPullRequestEffect,
+  replyOnPullRequestEffect,
   resolvePullRequestThreadEffect,
   reviewPullRequestEffect,
   updatePullRequestEffect,
@@ -24,6 +28,7 @@ import { ServerError } from "./Infrastructure/serverError";
 import { toast } from "./Infrastructure/toasts";
 import { type IPullRequestPanel, pullRequestKey, pullRequestTarget } from "./PullRequest";
 import { actOnPullRequest, headPin, readAgain } from "./PullRequestActions";
+import type { ILineDraft } from "./PullRequestCode";
 import { trimBody } from "./pullRequestConversation";
 import { canSubmitReview, readableFailure } from "./pullRequestRules";
 
@@ -79,14 +84,19 @@ export const submitReview = action(function* submitReview(
   draft: IPullRequestPanel,
   verdict: PullRequestReviewVerdict,
 ): OpenGenerator {
-  const summary = draft.Written.Review;
-  if (draft.Reviewing || !canSubmitReview(verdict, summary)) return;
+  const { Review: summary, Lines } = draft.Written;
+  const summaryRequired = sourceControlClients
+    .get(draft.Detail?.provider)
+    .reviewSummaryRequired("request-changes");
+  if (draft.Reviewing || !canSubmitReview(verdict, summary, Lines.length, summaryRequired)) return;
+  const sent = new Set(Lines.map((comment) => comment.id));
+  const comments = Lines.map(({ id: _id, ...comment }) => ({ ...comment }));
   draft.Reviewing = true;
   const [failure] = yield* attempt(
     open(
       reviewPullRequestEffect({
         ...pullRequestTarget(draft),
-        Input: { ...headPin(draft), verdict, body: summary, comments: [] },
+        Input: { ...headPin(draft), verdict, body: summary, comments },
       }),
     ),
     ServerError,
@@ -102,7 +112,11 @@ export const submitReview = action(function* submitReview(
       ),
     });
   else {
-    if (draft.Written.Review === summary) yield* write(draft, { Review: "" });
+    // What was written while it was sent stays for the next one.
+    yield* write(draft, {
+      Lines: draft.Written.Lines.filter((comment) => !sent.has(comment.id)),
+      ...(draft.Written.Review === summary ? { Review: "" } : {}),
+    });
     if (draft.Composer === "review") draft.Composer = null;
     draft.Approved = verdict === "approve";
     yield* toast({
@@ -111,6 +125,95 @@ export const submitReview = action(function* submitReview(
     });
   }
   // A refusal usually means new commits, so show what the host has now.
+  yield* readAgain(draft);
+});
+
+export const beginLineComment = action(function* beginLineComment(
+  draft: IPullRequestPanel,
+  comment: Omit<ILineDraft, "Text">,
+): ActionGenerator {
+  if (draft.Code !== null) draft.Code.Draft = { ...comment, Text: "" };
+});
+
+export const writeLineComment = action(function* writeLineComment(
+  draft: IPullRequestPanel,
+  text: string,
+): ActionGenerator {
+  if (draft.Code?.Draft != null) draft.Code.Draft.Text = text;
+});
+
+export const dropLineComment = action(function* dropLineComment(
+  draft: IPullRequestPanel,
+): ActionGenerator {
+  if (draft.Code !== null) draft.Code.Draft = null;
+});
+
+/** Puts the comment being written in the review, which sends it. */
+export const addLineComment = action(function* addLineComment(
+  draft: IPullRequestPanel,
+  id: string,
+): ActionGenerator {
+  const held = draft.Code?.Draft;
+  if (held == null || held.Text.trim() === "") return;
+  const comment: ILineComment = {
+    id,
+    path: held.Path,
+    ...(held.OldPath === undefined ? {} : { oldPath: held.OldPath }),
+    position: { ...held.Position },
+    ...(held.StartPosition === undefined ? {} : { startPosition: { ...held.StartPosition } }),
+    body: held.Text.trim(),
+  };
+  draft.Code!.Draft = null;
+  yield* write(draft, { Lines: [...draft.Written.Lines, comment] });
+});
+
+export const removeLineComment = action(function* removeLineComment(
+  draft: IPullRequestPanel,
+  id: string,
+): ActionGenerator {
+  yield* write(draft, { Lines: draft.Written.Lines.filter((comment) => comment.id !== id) });
+});
+
+const NO_REPLY = { Text: "", Open: false, Sending: false };
+
+/** Opens or closes the reply to a conversation, or puts what's typed in it. */
+export const editReply = action(function* editReply(
+  draft: IPullRequestPanel,
+  threadId: string,
+  reply: { Text?: string; Open?: boolean },
+): ActionGenerator {
+  if (draft.Code !== null)
+    draft.Code.Replies[threadId] = { ...NO_REPLY, ...draft.Code.Replies[threadId], ...reply };
+});
+
+export const sendReply = action(function* sendReply(
+  draft: IPullRequestPanel,
+  threadId: string,
+): OpenGenerator {
+  const written = draft.Code?.Replies[threadId];
+  if (written === undefined || written.Sending) return;
+  const text = written.Text;
+  const body = trimBody(text);
+  if (body === "") return;
+  written.Sending = true;
+  const [failure] = yield* attempt(
+    open(replyOnPullRequestEffect({ ...pullRequestTarget(draft), Input: { threadId, body } })),
+    ServerError,
+  );
+  const reply = draft.Code?.Replies[threadId];
+  if (reply !== undefined) reply.Sending = false;
+  if (failure) {
+    yield* toast({ Kind: "error", Title: "Reply could not be posted" });
+    return;
+  }
+  // What was typed since wasn't sent.
+  if (reply?.Text === text) delete draft.Code!.Replies[threadId];
+  // The host doesn't return the reply, so the last page has to be readable again to show it.
+  const loaded = draft.Code?.Loaded[threadId];
+  if (loaded !== undefined)
+    loaded.Next ??=
+      draft.Activity?.reviewThreads.find((thread) => thread.id === threadId)?.nextCommentsCursor ??
+      null;
   yield* readAgain(draft);
 });
 
@@ -211,6 +314,10 @@ export const saveComment = action(function* saveComment(
     return;
   }
   delete draft.Edits[edit];
+  // Reading the activity again doesn't reach the comments past its own.
+  for (const { Comments } of Object.values(draft.Code?.Loaded ?? {}))
+    for (const [at, held] of Comments.entries())
+      if (held.id === comment.id) Comments[at] = { ...held, body };
   yield* readAgain(draft);
 });
 

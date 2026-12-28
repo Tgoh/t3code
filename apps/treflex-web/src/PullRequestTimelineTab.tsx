@@ -21,6 +21,7 @@ import {
 } from "./icons";
 import { setSectionOpen } from "./PullRequest";
 import { PullRequestMarkdown } from "./PullRequestBody";
+import { showCommit } from "./PullRequestCode";
 import { Reactions, ResolveButton, useCommentEdit } from "./PullRequestCommentControls";
 import { hasWords } from "./pullRequestContext";
 import {
@@ -337,6 +338,7 @@ function ReviewThread(props: { item: IThreadItem }) {
 
 function CommitRow(props: { commit: PullRequestCommit }) {
   const { panel, detail } = usePage();
+  const dispatch = useDispatch();
   const url = () =>
     sourceControlClients.get(detail().provider).commitUrl?.({
       host: panel().Reference.Host,
@@ -369,20 +371,28 @@ function CommitRow(props: { commit: PullRequestCommit }) {
       </div>
     </>
   );
+  const label = () => `View commit ${props.commit.oid.slice(0, 7)}`;
+  const look = `group block rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${ROW}`;
   return (
-    <Show when={url()} fallback={<div class={ROW}>{row()}</div>}>
-      {(href) => (
-        <a
-          href={href()}
-          target="_blank"
-          rel="noopener"
-          class={`group block rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${ROW}`}
-          aria-label={`View commit ${props.commit.oid.slice(0, 7)}`}
+    <Switch fallback={<div class={ROW}>{row()}</div>}>
+      <Match when={detail().capabilities.diff}>
+        <button
+          type="button"
+          class={`w-full cursor-pointer text-left ${look}`}
+          aria-label={label()}
+          onClick={() => void dispatch(showCommit, panel().$Id, props.commit.oid)}
         >
           {row()}
-        </a>
-      )}
-    </Show>
+        </button>
+      </Match>
+      <Match when={url()}>
+        {(href) => (
+          <a href={href()} target="_blank" rel="noopener" class={look} aria-label={label()}>
+            {row()}
+          </a>
+        )}
+      </Match>
+    </Switch>
   );
 }
 

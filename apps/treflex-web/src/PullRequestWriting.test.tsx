@@ -125,7 +125,7 @@ describe("commenting on a pull request", () => {
     await first.type(COMMENT, "Half a thought");
     await first.press("Close composer");
     const again = await shown({ writes });
-    expect(again.panel().Written).toEqual({ Comment: "Half a thought", Review: "" });
+    expect(again.panel().Written).toEqual({ Comment: "Half a thought", Review: "", Lines: [] });
   });
 });
 

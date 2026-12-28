@@ -44,7 +44,7 @@ export function Reactions(props: { comment: PullRequestComment }) {
   );
 }
 
-export function ResolveButton(props: { item: IThreadItem }) {
+export function ResolveButton(props: { item: IThreadItem; compact?: boolean }) {
   const { panel, detail, allowed } = usePage();
   const dispatch = useDispatch();
   const thread = () => props.item.Thread;
@@ -57,7 +57,7 @@ export function ResolveButton(props: { item: IThreadItem }) {
       }
     >
       <Button
-        size="xs"
+        size={props.compact === true ? "compact" : "xs"}
         variant="ghost"
         class="shrink-0"
         disabled={panel().Resolving[thread().id] === true}

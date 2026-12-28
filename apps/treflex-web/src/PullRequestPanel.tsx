@@ -6,7 +6,16 @@ import { sourceControlClients } from "@t3tools/client-runtime/source-control-cli
 import type { PullRequestDetail } from "@t3tools/contracts";
 import { textDirection } from "@t3tools/shared/textDirection";
 import { Dynamic, type JSX } from "@solidjs/web";
-import { createMemo, createSignal, flush, For, Show, untrack } from "solid-js";
+import {
+  createMemo,
+  createSignal,
+  flush,
+  For,
+  lazy,
+  Loading as Suspended,
+  Show,
+  untrack,
+} from "solid-js";
 import { useDispatch, useEntity, useInFlight, useProvider, useSelect } from "treflex-solid";
 
 import { copyText } from "./clipboard";
@@ -106,9 +115,12 @@ import { Skeleton } from "./ui/Skeleton";
 import { toastManager } from "./ui/toastStore";
 import { Toggle, ToggleGroup } from "./ui/ToggleGroup";
 
+const PullRequestCodeTab = lazy(() => import("./PullRequestCodeTab"));
+
 const TABS: { Value: IPullRequestTab; Label: string }[] = [
   { Value: "summary", Label: "Summary" },
   { Value: "timeline", Label: "Timeline" },
+  { Value: "code", Label: "Code" },
   { Value: "artifacts", Label: "Artifacts" },
 ];
 
@@ -1033,7 +1045,10 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
   const dispatch = useDispatch();
   const standing = usePullRequestStanding(props);
   const tabs = createMemo(() =>
-    TABS.filter((held) => held.Value !== "artifacts" || artifactsUrl(props.detail) !== null),
+    TABS.filter(({ Value }) => {
+      if (Value === "code") return props.detail.capabilities.diff;
+      return Value !== "artifacts" || artifactsUrl(props.detail) !== null;
+    }),
   );
   // The pick is kept for a pull request that can show it.
   const tab = () =>
@@ -1045,6 +1060,7 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
       summary: foldedTabs.has(foldKey("summary")) && scrolled("summary"),
       timeline:
         foldedTabs.has(foldKey("timeline")) && scrolled(`timeline:${props.panel.TimelineOrder}`),
+      code: false,
       artifacts: false,
     })),
   );
@@ -1158,6 +1174,11 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
           </Pane>
           <Pane mounted={mounted("timeline")} front={tab() === "timeline"}>
             <PullRequestTimelineTab onScroll={(scroller) => onScroll("timeline", scroller)} />
+          </Pane>
+          <Pane mounted={mounted("code")} front={tab() === "code"}>
+            <Suspended>
+              <PullRequestCodeTab />
+            </Suspended>
           </Pane>
           <Pane mounted={mounted("artifacts")} front={tab() === "artifacts"}>
             <PullRequestArtifactsTab />

@@ -53,7 +53,9 @@ export interface IPreferences {
   DiffScope: IDiffDefaultScope;
   /** The diff shows its files as a folder tree beside the changes. */
   DiffTreeOpen: boolean;
-  /** The dragged width of that tree, or null for the default. */
+  /** A pull request's Code tab shows its files as a folder tree beside the changes. */
+  PullRequestTreeOpen: boolean;
+  /** The dragged width of either tree, or null for the default. */
   DiffTreeWidth: number | null;
   /** The diff leaves test files out. */
   DiffHidesTests: boolean;
@@ -140,6 +142,7 @@ const KEYS = {
   EditorLinkOpened: "t3code:remote-open-hint-seen",
   DiffScope: "reflex-web:diff-scope",
   DiffTreeOpen: "t3code.diffFileTreeOpen",
+  PullRequestTreeOpen: "t3code.pullRequestFileTreeOpen",
   DiffHidesTests: "t3code.diffHideTestFiles",
   FoldedLimits: "reflex-web:folded-limits",
   LastScripts: "t3code:last-invoked-script-by-project",
@@ -248,6 +251,7 @@ export function readPreferences(): IPreferences {
     EditorLinkOpened: readJson(KEYS.EditorLinkOpened) === true,
     DiffScope: diffScope(readJson(KEYS.DiffScope)),
     DiffTreeOpen: readJson(KEYS.DiffTreeOpen) === true,
+    PullRequestTreeOpen: readJson(KEYS.PullRequestTreeOpen) === true,
     DiffTreeWidth: storedWidth(readJson(WIDTH_KEYS.DiffTreeWidth)),
     DiffHidesTests: readJson(KEYS.DiffHidesTests) === true,
     FoldedLimits: flags(readJson(KEYS.FoldedLimits)),

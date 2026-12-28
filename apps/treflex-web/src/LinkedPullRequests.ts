@@ -44,6 +44,7 @@ import { ServerError } from "./Infrastructure/serverError";
 import type { IWireProject } from "./Infrastructure/wire";
 import { getDefaultPullRequestPanel, type IPullRequestPanel, pullRequestKey } from "./PullRequest";
 import { checksState } from "./pullRequestChecks";
+import { followCodeLink } from "./PullRequestCode";
 import { openSurface, pullRequestsOf } from "./RightPanel";
 import { appendContextRecords, type IThreadSession, panelChanged } from "./ThreadSession";
 
@@ -263,6 +264,7 @@ export function* placePullRequest(
       getDefaultPullRequestPanel(draft.EnvironmentId, reference, url, fromList),
     ));
   openSurface(Right, { Kind: "pullRequest", Panel: panel });
+  if (url !== null) yield* followCodeLink(panel, url);
 }
 
 // Follows addCommentToChat in apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx.
