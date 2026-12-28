@@ -39,6 +39,7 @@ import { DictationIndicator } from "./DictationControls";
 import { createDetailsStage, StageDetails } from "./detailsStage";
 import Environment from "./Environment";
 import { saveFiles } from "./FileDrafts";
+import { FloatingBrowser } from "./FloatingBrowser";
 import { FolderCatalog } from "./FolderCatalog";
 import { ThreadMenu } from "./HeaderActions";
 import { LayoutApprovalDialog } from "./ThreadDetailsWorkspace";
@@ -83,6 +84,8 @@ import { SidebarRail, SidebarRestoreHandle } from "./SidebarRail";
 import { type ISidebarSize, shownSidebarWidth } from "./sidebarWidth";
 import ThreadSession, {
   hideRightPanel,
+  openBrowserTab,
+  openDiff,
   panels,
   projectId,
   projectName as projectNameSelector,
@@ -162,12 +165,16 @@ const NewThreadViewBody = () => {
   const filesRoot = useSelect(searchRoot, session);
   const launcher = () =>
     draftSurfaceActions({
+      BrowserAvailable: sessionPanels().Browser,
       TerminalAvailable: sessionPanels().Terminal,
       FilesAvailable: filesRoot() !== null,
+      DiffAvailable: sessionPanels().Diff,
     });
   const openSurface = (kind: ISurfaceKind) => {
     if (kind === "terminal") layout.openTerminalDrawer();
+    else if (kind === "browser") void dispatch(openBrowserTab, session);
     else if (kind === "files") void dispatch(openFiles, session);
+    else if (kind === "diff") void dispatch(openDiff, session, null, null);
   };
   const menuItems = () => [
     ...details.menuItems(),
@@ -216,6 +223,7 @@ const NewThreadViewBody = () => {
             branch={sessionState().Workspace?.Branch ?? null}
             running={false}
           />
+          <FloatingBrowser stage={details} />
           <div class="min-h-0 flex-1" />
           <div class={COMPOSER_LANE}>
             <Composer />

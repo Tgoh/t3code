@@ -85,23 +85,22 @@ export function surfaceActions(input: {
   ];
 }
 
-const NEEDS_THREAD: ReadonlySet<ISurfaceKind> = new Set(["browser", "diff", "sideChat"]);
-
-/** An unsent new thread's, which has only its project's files and the terminal to open. */
+/** An unsent new thread's, which has nothing linked and no other threads yet. */
 export const draftSurfaceActions = (
-  input: Pick<Parameters<typeof surfaceActions>[0], "TerminalAvailable" | "FilesAvailable">,
+  input: Pick<
+    Parameters<typeof surfaceActions>[0],
+    "BrowserAvailable" | "TerminalAvailable" | "FilesAvailable" | "DiffAvailable"
+  >,
 ): ISurfaceAction[] =>
   surfaceActions({
-    BrowserAvailable: false,
-    DiffAvailable: false,
     PullRequestAvailable: false,
     ItemsLinked: false,
     SubagentsAvailable: false,
     SideChatAvailable: false,
     ...input,
   }).map((action) =>
-    NEEDS_THREAD.has(action.Kind)
-      ? { ...action, Unavailable: "Available after the first message." }
+    action.Kind === "sideChat"
+      ? { ...action, Unavailable: "Side chats start after the first message." }
       : action,
   );
 

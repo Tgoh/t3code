@@ -1,9 +1,10 @@
 import type { JSX } from "@solidjs/web";
-import { createSignal, lazy, Match, onSettled, Show, Switch } from "solid-js";
+import { createSignal, Errored, lazy, Loading, Match, onSettled, Show, Switch } from "solid-js";
 import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 import Environment from "./Environment";
 import { FilesSurface } from "./FilesSurface";
+import { PageFailed } from "./PageFailed";
 import { setPreferences } from "./Preferences";
 import { type ISurface, shownSurface } from "./RightPanel";
 import { RightPanelRail } from "./RightPanelRail";
@@ -24,6 +25,8 @@ import { createMediaQuery, enterPanel, PANEL_SHEET_QUERY } from "./viewport";
 const AttachmentPreview = lazy(async () => ({
   default: (await import("./FilePreviewPanel")).AttachmentPreview,
 }));
+const BrowserPanel = lazy(() => import("./BrowserPanel"));
+const DiffPanel = lazy(() => import("./DiffPanel"));
 
 const RIGHT_PANEL_COLUMN =
   "relative flex h-full min-w-0 shrink-0 flex-col border-l border-border bg-background transition-[translate,opacity] duration-200 ease-in-out data-starting-style:translate-x-8 data-starting-style:opacity-0";
@@ -80,7 +83,10 @@ export function PanelRow(props: { layout: IPanelLayout; children: JSX.Element })
   );
 }
 
-/** The right panel with its tabs, launcher and files. `children` shows every other kind of tab. */
+/**
+ * The right panel with its tabs, launcher, files, diff and browser. `children` shows every other
+ * kind of tab.
+ */
 export function RightPanelFrame(props: {
   layout: IPanelLayout;
   actions: ISurfaceAction[];
@@ -98,6 +104,14 @@ export function RightPanelFrame(props: {
   const file = () => {
     const surface: ISurface | null = shown();
     return surface?.Kind === "file" ? surface.Panel : null;
+  };
+  const diff = () => {
+    const surface: ISurface | null = shown();
+    return surface?.Kind === "diff" ? surface.Panel : null;
+  };
+  const browserTab = () => {
+    const surface: ISurface | null = shown();
+    return surface?.Kind === "browser" ? surface.TabId : null;
   };
   const [dragWidth, setDragWidth] = createSignal<number | null>(null);
   const sharesWidth = () => environmentState().Local.ClientSettings?.sharedPanelWidth ?? false;
@@ -145,6 +159,26 @@ export function RightPanelFrame(props: {
           </Match>
           <Match when={file()} keyed>
             {(panel) => <AttachmentPreview panel={panel} />}
+          </Match>
+          <Match when={diff()} keyed>
+            {(panel) => <DiffPanel panel={panel} />}
+          </Match>
+          <Match when={browserTab()} keyed>
+            {(tabId) => (
+              <Errored
+                fallback={(error) => (
+                  <PageFailed
+                    name="The browser"
+                    error={error()}
+                    onClose={() => void dispatch(hideRightPanel, session)}
+                  />
+                )}
+              >
+                <Loading>
+                  <BrowserPanel tabId={tabId} />
+                </Loading>
+              </Errored>
+            )}
           </Match>
         </Switch>
       </aside>

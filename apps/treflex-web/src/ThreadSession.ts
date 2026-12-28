@@ -26,6 +26,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-requests";
 import { resolveTranscriptCommit } from "@t3tools/client-runtime/voice-input";
 import {
+  type AssetResource,
   type BrowserProfile,
   type ModelSelection,
   type PreviewAppearancePreference,
@@ -149,7 +150,7 @@ import {
   pullRequestToLink,
 } from "./draftWorkspace";
 import { type IFilePanel, type IFileSource, loadFile } from "./FilePanel";
-import { panelFilePath, previewPath, previewsFromUrl } from "./filePreview";
+import { draftFileResource, panelFilePath, previewPath, previewsFromUrl } from "./filePreview";
 import { keepTreePlace, retryFailedFolders, settleTree } from "./FileTree";
 import { type IToolDetail, loadToolDetail } from "./ToolDetail";
 import type { IGitWork } from "./GitWork";
@@ -330,7 +331,7 @@ import {
   openDetails,
   refreshStatus,
 } from "./ThreadDetails";
-import { checkout, shownPlace, threadStarted, threadVisible } from "./checkout";
+import { checkout, shownPlace, threadStarted, threadVisible, unsent } from "./checkout";
 import {
   type IThreadError,
   shownThreadError,
@@ -936,7 +937,9 @@ export function* diffFolderIdentity(
 // Follows `activeRepositoryRoot` in apps/web/src/components/DiffPanel.tsx, without its git status.
 export function* diffRepositoryRoot(draft: IThreadSession): SelectorGenerator<string | null> {
   const replica = yield* getData(draft, "Replica");
-  const worktreePath = replica?.OpenThreads[draft.ThreadId]?.Thread?.worktreePath;
+  const worktreePath =
+    (yield* checkout(draft))?.WorktreePath ??
+    replica?.OpenThreads[draft.ThreadId]?.Thread?.worktreePath;
   if (worktreePath != null) return worktreePath;
   const id = yield* projectId(draft);
   const project = id === null ? undefined : replica?.Shell.Projects[id];
@@ -4289,10 +4292,20 @@ function* moveFiles(draft: IThreadSession): ActionGenerator {
   if (moved) yield* storePanel(draft);
 }
 
+function* moveDiff(draft: IThreadSession): ActionGenerator {
+  const panel = diffOf(draft.Panels.Right);
+  if (panel?.Status === undefined) return;
+  const cwd = yield* select(diffGitCwd, draft);
+  if (cwd === null || cwd === panel.Status.Cwd) return;
+  clearDiff(panel);
+  panel.Stale = true;
+}
+
 export const followCheckout = action(function* followCheckout(
   draft: IThreadSession,
 ): ActionGenerator {
   yield* moveFiles(draft);
+  yield* moveDiff(draft);
   yield* readShown(draft);
   const cwd = (yield* select(threadVisible, draft))
     ? ((yield* select(checkout, draft))?.Cwd ?? null)
@@ -4510,15 +4523,17 @@ export const openFileInBrowserTab = action(function* openFileInBrowserTab(
 ): OpenGenerator {
   const inside = mediaFileReference(file.Path, file.Cwd).relativePath !== undefined;
   const failureTitle = "Unable to open file in browser";
+  const resource: AssetResource = {
+    _tag: inside ? "workspace-file" : "media-file",
+    threadId: ThreadId.make(file.ThreadId),
+    path: file.Path,
+  };
+  const folder = (yield* select(unsent, draft)) ? file.Cwd : undefined;
   const [failure, asset] = yield* attempt(
     open(
       assetUrlEffect({
         EnvironmentId: draft.EnvironmentId,
-        Resource: {
-          _tag: inside ? "workspace-file" : "media-file",
-          threadId: ThreadId.make(file.ThreadId),
-          path: file.Path,
-        },
+        Resource: folder === undefined ? resource : draftFileResource(resource, folder),
       }),
     ),
     ServerError,
