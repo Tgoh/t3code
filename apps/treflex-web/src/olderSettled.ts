@@ -47,7 +47,9 @@ export interface IOlderRows {
   Threads: IWireThreadShell[];
 }
 
-export const olderSettledOf = (snapshot: IWireShellSnapshot): IOlderSettled | null =>
+export const olderSettledOf = (
+  snapshot: Pick<IWireShellSnapshot, "olderSettled">,
+): IOlderSettled | null =>
   snapshot.olderSettled === undefined
     ? null
     : {

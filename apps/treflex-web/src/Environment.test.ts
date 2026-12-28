@@ -127,13 +127,16 @@ describe("selection", () => {
     expect(streams(server)).toEqual(["b"]);
     expect(server.thread()).toBe(node);
     expect(server.runtime.timers(server.openId())).toMatchObject([
+      { action: "Thread/Keep", payload: { Left: true } },
       { action: "Thread/Expire", everyMs: RETAIN_MS },
     ]);
     expect(synchronized()).toBe(false);
 
     await server.runtime.dispatch(selectThread, server.envId(), THREAD_ID);
     expect(server.thread()).toBe(node);
-    expect(server.runtime.timers(server.openId())).toEqual([]);
+    const expiry = () =>
+      server.runtime.timers(server.openId()).filter((timer) => timer.action === "Thread/Expire");
+    expect(expiry()).toEqual([]);
     const row = server.runtime
       .resources()
       .find((resource) => resource.key === "Thread/Stream" && resource.ownerId === node.$Id);

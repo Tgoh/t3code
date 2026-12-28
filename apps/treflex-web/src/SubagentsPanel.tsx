@@ -32,7 +32,7 @@ import { type ISubagentHoverCard, SubagentHoverCard } from "./SubagentHoverCard"
 import { SubagentAvatar } from "./SubagentRows";
 import type { IStatus } from "./subagents";
 import { type ISubagentsRow, memberDetail, subagentsOverview } from "./subagentsOverview";
-import ThreadSession, { retryFamily } from "./ThreadSession";
+import ThreadSession, { retryFamily, threadShowsCopy } from "./ThreadSession";
 import { relativeTimeAgo } from "./timestamps";
 import { Button } from "./ui/Button";
 import { MiddleTruncate } from "./ui/MiddleTruncate";
@@ -670,6 +670,7 @@ export function SubagentsPanel() {
   const dispatch = useDispatch();
   const overview = useSelect(subagentsOverview, session);
   const stopRunning = useInFlight(stopAgent, () => environmentState());
+  const unconfirmed = useSelect(threadShowsCopy, session);
   const [stopped, setStopped] = createSignal<string | null>(null);
   const [now, setNow] = createSignal(Date.now());
   onSettled(() => {
@@ -684,7 +685,7 @@ export function SubagentsPanel() {
       surfaceOf(sessionState().Panels.Right, threadSurfaceId(threadId)) !== null,
     open: (threadId, intent) => void dispatch(openSideThread, environment, threadId, intent),
     mayStop: () => sessionGrantsScope(environmentState().Session, AuthOrchestrationOperateScope),
-    stopBusy: stopRunning,
+    stopBusy: () => stopRunning() || unconfirmed(),
     stopping: (key) => stopRunning() && stopped() === key,
     stop: (key, target) => {
       setStopped(key);

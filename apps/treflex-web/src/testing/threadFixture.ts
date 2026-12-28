@@ -27,6 +27,7 @@ export const REPLICA_WRITERS: ReadonlySet<string | null> = new Set([
   "fillSettled",
   "countOlder",
   "lookUpLineageTitles",
+  "settleEndedWork",
   "init",
   "followLive",
   "closeThread",

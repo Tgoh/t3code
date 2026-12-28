@@ -820,7 +820,10 @@ describe("rewinding and forking", () => {
       .filter((row) => row.key === "Thread/Stream")
       .map((row) => (row.params as unknown as { ThreadId: string }).ThreadId);
   const timersOf = (server: ITestServer) =>
-    server.runtime.timers(server.openId()).map((timer) => timer.action);
+    server.runtime
+      .timers(server.openId())
+      .map((timer) => timer.action)
+      .filter((action) => action !== "Thread/Keep");
 
   it("a rewind keeps a left thread's stream open until it lands, and its prompt and files come back", async () => {
     const rig = await rewindServer();

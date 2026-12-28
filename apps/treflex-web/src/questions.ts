@@ -65,6 +65,8 @@ export interface IAnswering {
   requestId: string;
   progress: () => IQuestionProgress;
   responding: () => boolean;
+  /** The question comes from the device's copy of the thread, so it may be answered already. */
+  unconfirmed: () => boolean;
   canRespond: () => boolean;
   setCustomAnswer: (text: string) => void;
   advance: () => void;
