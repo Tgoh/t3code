@@ -230,7 +230,28 @@ function menuNavigation(props: ISurface) {
     if (element?.contains(document.activeElement)) element.focus({ preventScroll: true });
   };
 
+  /**
+   * Whether a key is the search field's, in a menu that has one: typing on an item goes to the
+   * field, which gets the key as focus moves before the browser types it.
+   */
+  const isForField = (event: KeyboardEvent): boolean => {
+    const field = element?.querySelector<HTMLInputElement>("input[autofocus]");
+    if (field == null) return false;
+    const { key } = event;
+    if (event.target !== field) {
+      if ((key.length !== 1 || key === " ") && key !== "Backspace") return false;
+      field.focus({ preventScroll: true });
+      return true;
+    }
+    if (key === "ArrowLeft") return event.shiftKey || field.value !== "";
+    return !["ArrowUp", "ArrowDown", "Escape", "Tab"].includes(key);
+  };
+
   const onKeyDown: JSX.EventHandler<HTMLDivElement, KeyboardEvent> = (event) => {
+    if (isForField(event)) {
+      event.stopPropagation();
+      return;
+    }
     if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
     switch (event.key) {
       case "ArrowLeft":
@@ -693,9 +714,13 @@ export function MenuSeparator() {
 }
 
 /** Holds a submenu's open state for its `MenuSubTrigger` and `MenuSubPopup`. */
-export function MenuSub(props: { children: JSX.Element }) {
+export function MenuSub(props: { onOpen?: () => void; children: JSX.Element }) {
   const parent = useMenu();
-  const [open, setOpen] = createSignal<IOpenedBy | null>(null);
+  const [open, setOpenedBy] = createSignal<IOpenedBy | null>(null);
+  const setOpen = (by: IOpenedBy | null) => {
+    if (by !== null && untrack(open) === null) props.onOpen?.();
+    setOpenedBy(by);
+  };
   const [trigger, setTrigger] = createSignal<HTMLElement>();
   return (
     <SubContext value={{ open, setOpen, trigger, setTrigger, parent }}>{props.children}</SubContext>
