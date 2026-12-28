@@ -1,11 +1,23 @@
-// Follows the MCP gateway queries in packages/client-runtime/src/state/server.ts, and
-// mcpServerFailures and removeMcpServer in packages/client-runtime/src/toolsSettings.ts.
+// Follows the MCP gateway queries in packages/client-runtime/src/state/server.ts,
+// mcpServerFailures and removeMcpServer in packages/client-runtime/src/toolsSettings.ts, and
+// saveServerDraft in packages/client-runtime/src/mcpServerForm.ts.
+import {
+  draftConfig,
+  type McpServerDraft,
+  type McpServerFormMode,
+} from "@t3tools/client-runtime/mcp-server-form";
 import {
   type McpServerFailure,
   type McpServerSource,
+  offersMcpSignIn,
   projectMcpServerConfigs,
 } from "@t3tools/client-runtime/tools-settings";
-import { ProjectId, type ServerProvider, type ServerSettings } from "@t3tools/contracts";
+import {
+  type McpGatewayServer,
+  ProjectId,
+  type ServerProvider,
+  type ServerSettings,
+} from "@t3tools/contracts";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import {
   action,
@@ -20,13 +32,20 @@ import {
 } from "treflex";
 import { createProvider } from "treflex-solid";
 
-import { ServerError } from "./Infrastructure/serverError";
-import { type IWireSettingsPatch, updateServerSettingsEffect } from "./Infrastructure/settings";
+import type { IEnvironment } from "./Environment";
+import { type IAnswer, ServerError } from "./Infrastructure/serverError";
+import {
+  type IWireSettingsPatch,
+  saveSecretSettingsEffect,
+  updateServerSettingsEffect,
+} from "./Infrastructure/settings";
 import { toast, toastFailure } from "./Infrastructure/toasts";
 import {
+  completeMcpSignInEffect,
   type IWireGatewayServers,
   listMcpServersEffect,
   signOutMcpServerEffect,
+  startMcpSignInEffect,
 } from "./Infrastructure/toolsSettings";
 
 /** The environment's MCP servers, or one project's own, as the server last checked them. */
@@ -138,6 +157,122 @@ export const signOutServer = action(function* signOutServer(
   yield* recheck(draft);
   yield* toast({ Kind: "success", Title: `Signed out of ${server}` });
 });
+
+/** Answers with the sign-in page, whose address belongs to one sign-in, so it must never enter state. */
+export const startSignIn = action(function* startSignIn(
+  draft: IToolsPage,
+  server: string,
+  projectId: string | null,
+): OpenGenerator<IAnswer<string>> {
+  return yield* open(
+    startMcpSignInEffect({
+      EnvironmentId: draft.EnvironmentId,
+      Server: server,
+      ProjectId: projectId,
+    }),
+  );
+});
+
+/** Answers with why the server refused the address, or null once signed in. */
+export const completeSignIn = action(
+  function* completeSignIn(
+    draft: IToolsPage,
+    server: string,
+    projectId: string | null,
+    callbackUrl: string,
+  ): OpenGenerator<string | null> {
+    const refusal = yield* open(
+      completeMcpSignInEffect({
+        EnvironmentId: draft.EnvironmentId,
+        Server: server,
+        ProjectId: projectId,
+        CallbackUrl: callbackUrl,
+      }),
+    );
+    if (refusal !== null) return refusal;
+    yield* recheck(draft);
+    yield* toast({ Kind: "success", Title: `Signed in to ${server}` });
+    return null;
+  },
+  { redactArgs: true },
+);
+
+/** Whether a server just added is waiting for a sign-in. */
+export const needsSignIn = action(function* needsSignIn(
+  draft: IToolsPage,
+  server: string,
+): OpenGenerator<boolean> {
+  const [, data] = yield* attempt(
+    open(listMcpServersEffect({ EnvironmentId: draft.EnvironmentId, ProjectId: null })),
+    ServerError,
+  );
+  const row = data?.servers.find(({ name }) => name === server);
+  return row !== undefined && offersMcpSignIn(row as unknown as McpGatewayServer);
+});
+
+export type ISaveServerAnswer =
+  | { Kind: "saved"; Name: string; Http: boolean }
+  /** The server was removed meanwhile, and nothing was saved. */
+  | { Kind: "removed" }
+  | { Kind: "failed"; Message: string };
+
+/**
+ * Saves a form that `draftProblem` accepts. A sign-in belongs to a server's address, so leaving an
+ * address signs out of it first: the old sign-in would be out of reach afterwards.
+ */
+export const saveServer = action(
+  function* saveServer(
+    draft: IEnvironment,
+    mode: McpServerFormMode,
+    form: McpServerDraft,
+  ): OpenGenerator<ISaveServerAnswer> {
+    const name = form.name.trim();
+    // An import is off only when every agent that names it has it switched off.
+    const config = draftConfig(
+      form,
+      mode.kind === "edit"
+        ? mode.config
+        : mode.kind === "import"
+          ? { enabled: mode.server.sources.some((source) => source.disabled !== true) }
+          : undefined,
+    );
+    const previous = mode.kind === "edit" ? mode.config.transport : undefined;
+    if (
+      previous?.type === "http" &&
+      (config.transport.type !== "http" || config.transport.url !== previous.url)
+    ) {
+      const [failure] = yield* attempt(
+        open(
+          signOutMcpServerEffect({
+            EnvironmentId: draft.EnvironmentId,
+            Server: name,
+            ProjectId: null,
+            Removing: false,
+          }),
+        ),
+        ServerError,
+      );
+      if (failure) return { Kind: "failed", Message: failure.message };
+      if (draft.Local.ToolsPage !== null) yield* recheck(draft.Local.ToolsPage);
+      if (!Object.hasOwn(draft.Replica.Config?.settings.mcpServers ?? {}, name)) {
+        return { Kind: "removed" };
+      }
+    }
+    const refusal = yield* open(
+      saveSecretSettingsEffect({
+        EnvironmentId: draft.EnvironmentId,
+        Patch: { mcpServers: { [name]: config } } as unknown as IWireSettingsPatch,
+      }),
+    );
+    if (refusal !== null) return { Kind: "failed", Message: refusal };
+    yield* toast({
+      Kind: "success",
+      Title: mode.kind === "edit" ? `Saved ${name}` : `Added ${name}`,
+    });
+    return { Kind: "saved", Name: name, Http: config.transport.type === "http" };
+  },
+  { redactArgs: true },
+);
 
 function* removeSteps(
   draft: IToolsPage,
