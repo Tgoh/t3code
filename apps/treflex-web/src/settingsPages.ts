@@ -760,6 +760,20 @@ const CHAT: ISettingsSection[] = [
     ],
   },
   {
+    Title: "Opening threads",
+    Rows: [
+      clientRow("openThreadsAtLastUserMessage", {
+        Id: "openThreadsAtLastUserMessage",
+        Title: "Open threads at your last message",
+        Description:
+          "Show your last message at the top with the reply below it, instead of jumping to the end.",
+        Control: switchControl,
+        Default: false,
+        Applied: true,
+      }),
+    ],
+  },
+  {
     Title: "Activity",
     Rows: [
       clientRow("toolCallVisibility", {

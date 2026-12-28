@@ -91,6 +91,8 @@ export const TERMS: Readonly<Record<string, string>> = {
   notificationsOnlyWhenNeeded:
     "notification sound quiet completion finished approval input failure",
   openSourceLicenses: "legal third-party notices",
+  openThreadsAtLastUserMessage:
+    "scroll position anchor jump bottom end last message reply start reading",
   privacyPolicy: "legal telemetry analytics usage data tracking opt out",
   proactivePanelsEnabled:
     "proactive automatically open subagents agents diff pull request pr right panel agent completion",

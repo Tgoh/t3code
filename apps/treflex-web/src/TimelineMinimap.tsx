@@ -1,7 +1,6 @@
 import { createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
 import { useEntity, useProvider } from "treflex-solid";
 
-import { isCompactPrompt } from "./compaction";
 import { ChevronDown, ChevronUp } from "./icons";
 import {
   hitStrip,
@@ -16,8 +15,8 @@ import {
   topPercent,
   turnPreview,
 } from "./minimap";
-import OpenThread, { isRowVisible, timelineItem } from "./OpenThread";
-import { repeatsAnswer } from "./timelineLayout";
+import OpenThread, { timelineItem } from "./OpenThread";
+import { showsUserMessage } from "./timelineLayout";
 import { Button } from "./ui/Button";
 
 const MARK =
@@ -58,17 +57,7 @@ export function TimelineMinimap(props: {
   const messages = createMemo<readonly string[]>(
     () => {
       const ids = props.ids;
-      return untrack(() =>
-        ids.filter((id) => {
-          const item = itemAt(id);
-          return (
-            item?.type === "user_message" &&
-            isRowVisible(threadState(), id) &&
-            !isCompactPrompt(item) &&
-            !repeatsAnswer(item, itemAt, ids, () => ids)
-          );
-        }),
-      );
+      return untrack(() => ids.filter((id) => showsUserMessage(threadState(), id, ids)));
     },
     { equals: sameIds },
   );

@@ -119,7 +119,12 @@ import ThreadSession, {
   searchRoot,
   toggleRightPanel,
 } from "./ThreadSession";
-import { type IResponseSegments, segmentResponses, startsResponse } from "./timelineLayout";
+import {
+  type IResponseSegments,
+  segmentResponses,
+  showsUserMessage,
+  startsResponse,
+} from "./timelineLayout";
 import { childRequestKey, runlessWorkStartedAt } from "./subagents";
 import { TaskTitles } from "./TaskTitles";
 import { findStart, type IRowMatch, type ITimelinePainter, paintTimeline } from "./timelineFind";
@@ -913,15 +918,20 @@ const ThreadConversationBody = (
   };
   // History pages the server sent before the thread expired aren't fetched again, so a place
   // in them is gone and the return follows the end instead.
-  let restoring = saved !== null;
+  let restoring =
+    saved !== null ||
+    untrack(() => environmentState().Local.ClientSettings?.openThreadsAtLastUserMessage === true);
+  const restoreOffset = saved?.Offset ?? TURN_OFFSET;
   // Rows can still be growing when the place is put back, which moves it or clamps the scroll
   // short, so it's put back again as they grow, until the reader scrolls.
   let holding: HTMLElement | null = null;
   const putBack = () => {
-    if (holding === null || saved === null || !holding.isConnected) return;
-    scroller.scrollBy(0, offsetOf(holding) - saved.Offset);
+    if (holding === null || !holding.isConnected) return;
+    scroller.scrollBy(0, offsetOf(holding) - restoreOffset);
     wrote();
     lastFromEnd = fromEnd();
+    // A message too near the end to reach the top stays at the end until its reply makes room.
+    if (lastFromEnd >= 1) setStuck(false);
     pickAnchor();
   };
   const release = () => {
@@ -930,8 +940,19 @@ const ThreadConversationBody = (
   };
   createEffect(
     () => {
-      if (!restoring || saved === null) return null;
+      if (!restoring) return null;
       const ids = timeline().Ids;
+      if (saved === null) {
+        if (ids.length === 0) return null;
+        const current = threadThreadSynchronized();
+        const last = untrack(() => ids.findLast((id) => showsUserMessage(threadState(), id, ids)));
+        if (last === undefined) return current ? { End: true } : null;
+        const at = ids.indexOf(last);
+        // With nothing above the row, it couldn't come down as far as its offset.
+        if (at > timeline().First || reachedTop()) return { Message: last, Current: current };
+        stuck();
+        return { Grow: grow(at) };
+      }
       if (responses()?.Starts.includes(saved.RowId)) return { Found: saved.RowId };
       if (ids.includes(saved.RowId)) {
         // The Grow step reads it, so a change re-runs the step.
@@ -946,6 +967,14 @@ const ThreadConversationBody = (
         holding = content.querySelector(`[data-response="${CSS.escape(step.Found)}"]`);
         if (holding === null) return;
         restoring = false;
+        putBack();
+      } else if ("Message" in step) {
+        holding = content.querySelector(`[data-user-message="${CSS.escape(step.Message)}"]`);
+        if (holding === null) return;
+        // The device's copy, shown until the server's rows are in, can lack the newest message.
+        restoring = !step.Current;
+        // oxlint-disable-next-line t3code/no-effect-writes-own-source -- only the Grow step reads stuck, and it must rerun on a change
+        setStuck(true);
         putBack();
       } else if ("Grow" in step) {
         growTo(step.Grow, untrack(stuck));
