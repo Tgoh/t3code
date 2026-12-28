@@ -13,7 +13,7 @@ import {
   readPullRequestListPreferences,
   writePullRequestListPreferences,
 } from "../stockFiles";
-import { inEnvironment } from "./commandsImpl";
+import { inEnvironment, onceConnected } from "./commandsImpl";
 import {
   forgetPullRequestsEffect,
   pullRequestFilterOptionsEffect,
@@ -38,7 +38,7 @@ export const pullRequestListImplementations = [
   implementation(pullRequestListEffect, async (input) => {
     try {
       const [data] = await Promise.all([
-        inEnvironment(input.EnvironmentId, request(WS_METHODS.pullRequestsList, input.Input)),
+        onceConnected(input.EnvironmentId, request(WS_METHODS.pullRequestsList, input.Input)),
         loadPulls(),
       ]);
       return { Data: data, Error: null };
