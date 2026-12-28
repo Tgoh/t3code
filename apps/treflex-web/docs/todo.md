@@ -85,7 +85,7 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
   - Language: this client's own text is all English, so the select needs the whole client translated first.
 - **Usage.** In the limits view: pooling a provider's accounts.
 - **Voice input.** Cloud destinations, transcript cleanup, the dictionary, language, microphone and hardware settings, hold to talk, and dictating into the comment boxes on issues and pull requests.
-- **Chat and timeline.** The minimap and find in thread.
+- **Chat and timeline.** Find in thread.
 - **Device panel** (`apps/web/src/components/device`). What remains:
   - Not tried on a real simulator or emulator, nor on a real iPhone: tapping, dragging and typing on the device's picture, in the panel and in the floating player, turning and pinching it in 3D, and whether the page stays still under a drag.
 - **Labs features.** Their switches in Settings → Labs are saved but do nothing yet: thread groups and their tint, Boring sidebar, Broadcast mode, and guest links, which bring a guest's message waiting to be let in.
