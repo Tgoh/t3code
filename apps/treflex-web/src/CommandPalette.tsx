@@ -59,6 +59,7 @@ import {
   MessageSquare,
   PenLine,
   Search,
+  Settings,
   SquarePen,
   TextSearch,
   Workflow,
@@ -125,7 +126,23 @@ const ICONS: Record<IPaletteIcon, () => JSX.Element> = {
   workflows: () => <Workflow class={ITEM_ICON_CLASS} />,
   issues: () => <CircleDot class={ITEM_ICON_CLASS} />,
   "pull-requests": () => <GitPullRequestArrow class={ITEM_ICON_CLASS} />,
+  settings: () => <Settings class={ITEM_ICON_CLASS} />,
+  "project-settings": () => <Folder class={ITEM_ICON_CLASS} />,
 };
+
+const PROJECT_SETTINGS_TERMS = [
+  "project",
+  "settings",
+  "name",
+  "icon",
+  "scripts",
+  "model",
+  "workspace",
+  "grouping",
+  "checkout",
+  "remove",
+  "t3.json",
+];
 
 const PULL_REQUEST_TERMS = [
   ...new Set(
@@ -390,6 +407,27 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
       SearchTerms: ["search", "find", "filter", "threads", "sidebar"],
       Icon: "focus",
     });
+    run("action:settings", () =>
+      dispatch(openView, environment, { Kind: "settings", Page: "general" }),
+    );
+    items.push({
+      Value: "action:settings",
+      Title: "Open settings",
+      SearchTerms: ["settings", "preferences", "configuration", "keybindings"],
+      Icon: "settings",
+    });
+    if (targetTitle !== null) {
+      run("action:project-settings", () =>
+        dispatch(openView, environment, { Kind: "settings", Page: "projects" }),
+      );
+      items.push({
+        Value: "action:project-settings",
+        Title: "Project settings",
+        Description: targetTitle,
+        SearchTerms: PROJECT_SETTINGS_TERMS,
+        Icon: "project-settings",
+      });
+    }
     return items;
   });
 

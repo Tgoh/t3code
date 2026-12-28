@@ -31,7 +31,9 @@ export type IPaletteIcon =
   | "subagents"
   | "workflows"
   | "issues"
-  | "pull-requests";
+  | "pull-requests"
+  | "settings"
+  | "project-settings";
 
 export interface IPaletteItem {
   /** Unique across the palette: `action:…`, `project:<id>`, `thread:<id>`. */
