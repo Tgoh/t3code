@@ -209,7 +209,15 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 - Thread details, publishing: the provider, visibility and protocol start fresh each time, where stock keeps the last ones. Setup Required shows what to do in the dialog, where stock opens the Source control settings page.
 - Thread details, branches: checking out a pull request fetches it again each time its reference is typed, where stock keeps recent ones. Its dialog opens without focus on touch, so the keyboard stays down, where stock's takes focus everywhere.
 - Thread details, scripts: a script's preview URL is saved but never opened, and there's no Settings page listing scripts across projects. `editor.openFavorite` isn't handled.
-- Right panel: the launcher and the "+" menu open Terminal (as the drawer, where stock opens a tab), Files, Diff, Linked items, Subagents and Side chat; Browser, Pull request and Device are listed but disabled. A draft has no panel, where stock's has one with Files.
+- Right panel: the launcher and the "+" menu open Terminal (as the drawer, where stock opens a tab), Files, Diff, Linked items, Subagents, Side chat and Browser; Pull request and Device are listed but disabled. A draft has no panel, where stock's has one with Files.
+- Browser tab: a page an agent opens joins the panel's tabs and nothing more, where stock floats it over the chat, or brings its tab to the front when the agent asks for that. With the panel open and no tabs in it, the page does show. There is no floating player yet. The browser profiles and recording rate chosen in the desktop app aren't reported to the server (stock's `BrowserProfileReporter.ts`). The empty page starts lower, clear of the control bar. Left out because stock has them only in the desktop app:
+  - finding text in the page
+  - annotating the page and picking elements
+  - screenshots and recording
+  - DevTools and a separate window
+  - muting a tab
+  - icons captured from the page
+  - moving a tab between this computer and the server
 - Right panel tabs: the panel's button sits in its own tab bar, and Thread actions → Right panel opens it, where stock has a button in the header.
 - Side chats: closing one deletes it only if it was never used and holds no unsent text, files or send, where stock deletes any unused one, text and all. Its header keeps "Open in main view", which stock has only on a subagent's. The tab of one deleted elsewhere closes when it's next shown, where stock says it was deleted.
 - Subagents beside a thread: the divider above a workflow step names the run but doesn't open it. The header's icon carries its provider instance's badge, which stock leaves off. A running subagent's work folds like any running turn's here, where stock shows it open.
@@ -269,7 +277,7 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 
 Settings opens in place of the thread view, not as stock's modal, and keeps the thread in the address underneath it (`?settings=<page>`, `?usage`).
 
-- Browser: agent access only. Stock's other rows (profiles, links, floating preview, search engine, viewport, zoom, appearance and recordings) set up a browser panel this client doesn't have, and most are for the desktop app only.
+- Browser: agent access and the search engine, as in stock's web client. Stock's other rows (profiles, links, floating preview, viewport, zoom, appearance and recordings) show only in the desktop app.
 - Devices: the one environment, so no breakdown per environment. This client has no Device panel, so "Use devices" says to open one in stock. Platform icons open their reason on a click, with a tip on hover. A Simlock token is checked on leaving the field, not on each keystroke. A save that fails shows in the dialog, since this client's toasts sit under an open dialog. Not tried live: a real SSH host, an Expo account, a Simlock pool, and any simulator or emulator.
 - SnapShots and Environments stay greyed out in the nav on purpose: the desktop app does the capturing, and stock disables the whole SnapShots page in a browser, while Environments adds, pins and updates several machines and this client connects to one. The footer has no Pull requests button or page.
 - The Diffs & pull requests page has no Pull requests section: "Open subagents, pull requests, and changes panels proactively" and "Open pull requests in T3 Code" act on panels this client doesn't have, so they come with the pull request panel.

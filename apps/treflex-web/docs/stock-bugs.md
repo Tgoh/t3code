@@ -272,3 +272,17 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** switching off replaces the engine that every caller waits for, then waits for the old engine's scope to close, which doesn't finish. The server never logs "Workflows are off", and switching on again waits behind it. The Workflows page stays on its loading rows, `t3 workflow list` never answers, and no run moves. What holds the scope open wasn't found.
 - **Status:** reproduced twice on 2026-12-28, on a Windows dev server with paused and waiting runs, in stock web, treflex and the command line. Not tried on another system or with no runs.
 - **Treflex:** shares it, as the fault is the server's.
+
+## Browser tab: a failed open or close says nothing
+
+- **Where:** `addBrowserSurface`'s caller in `apps/web/src/components/chat/useRightPanelActions.ts`, `handleOpenServerUrl`'s `openPreviewSession` call in `apps/web/src/components/preview/PreviewView.tsx`, and `releaseSurfaceResources` in `apps/web/src/hooks/useRightPanelSurfaceClose.ts`.
+- **What goes wrong:** opening shows a message only when the browser settings can't be read, so a refused or failed open leaves the panel as it was. Closing drops the result, so a tab the server couldn't close comes back with no reason.
+- **Status:** found by reading the code on 2026-12-28.
+- **Treflex:** not affected; both show a toast.
+
+## Browser tab: the control bar covers the top of the empty page
+
+- **Where:** `PreviewEmptyState` in `apps/web/src/components/preview/PreviewEmptyState.tsx`, under the control bar in `apps/web/src/browser/ServerBrowserSurface.tsx`.
+- **What goes wrong:** for a tab on the server, the bar lies over the empty page's first 32 px, or 37 px on touch, and the page's padding is 32 px. The "Recently used" or "Local servers" heading touches the bar, and at phone width its top is cut off.
+- **Status:** seen in treflex on 2026-12-28 while it had stock's padding. Stock has the same classes; not looked at there.
+- **Treflex:** not affected; `BrowserStart.tsx` has more padding at the top.
