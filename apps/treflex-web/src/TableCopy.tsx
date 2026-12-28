@@ -1,9 +1,12 @@
 import { type JSX, Portal } from "@solidjs/web";
 import { createRenderEffect, createSignal, For, Show, untrack } from "solid-js";
 
-import { copyHtml, copyText } from "./clipboard";
+import { canCopyPng, copyHtml, copyPng, copyText } from "./clipboard";
 import { Check, Copy } from "./icons";
+import { drawMath } from "./markdownMath";
+import { renderTablePng } from "./stockFiles";
 import {
+  serializeTableElementForChat as tableForChat,
   serializeTableElementToCsv as tableToCsv,
   serializeTableElementToHtml as tableToHtml,
   serializeTableElementToMarkdown as tableToMarkdown,
@@ -15,7 +18,7 @@ import { ScrollArea } from "./ui/ScrollArea";
 
 const COPIED_MS = 1_200;
 
-type ITableCopyFormat = "markdown" | "csv" | "html";
+type ITableCopyFormat = "markdown" | "csv" | "html" | "chat" | "png";
 
 // Follows MarkdownTable in apps/web/src/components/chat/MarkdownTable.tsx.
 export function TableCopyMenu(props: { table: () => HTMLTableElement | undefined }) {
@@ -23,9 +26,14 @@ export function TableCopyMenu(props: { table: () => HTMLTableElement | undefined
   const [open, setOpen] = createSignal(false);
   const [copied, setCopied] = createSignal(false);
   const label = () => (copied() ? "Copied" : "Copy table");
-  const write = (format: ITableCopyFormat, table: HTMLTableElement) => {
+  const write = async (format: ITableCopyFormat, table: HTMLTableElement) => {
     if (format === "markdown") return copyText(tableToMarkdown(table));
     if (format === "csv") return copyText(tableToCsv(table));
+    if (format === "png") return copyPng(() => renderTablePng(table));
+    if (format === "chat") {
+      const { text, html } = tableForChat(table);
+      return (await copyHtml(text, html)) || copyText(text);
+    }
     // Plain-text targets get the markup; rich targets (mail, docs, wikis) paste a real table.
     const html = tableToHtml(table);
     return copyHtml(html, `<meta charset="utf-8">${html}`);
@@ -65,6 +73,14 @@ export function TableCopyMenu(props: { table: () => HTMLTableElement | undefined
             <MenuItem closeOnClick onClick={() => void copy("html")}>
               Copy as HTML
             </MenuItem>
+            <MenuItem closeOnClick onClick={() => void copy("chat")}>
+              Copy for chat apps
+            </MenuItem>
+            <Show when={canCopyPng()}>
+              <MenuItem closeOnClick onClick={() => void copy("png")}>
+                Copy as PNG
+              </MenuItem>
+            </Show>
           </MenuPopup>
         )}
       </Presence>
@@ -134,6 +150,47 @@ function takeFileLinks(container: HTMLElement): IFileLinkMount[] {
   });
 }
 
+interface IImageMount {
+  Source: HTMLElement;
+  Place: HTMLElement;
+  /** Nothing else is in its paragraph. */
+  Standalone: boolean;
+  Key: string;
+}
+
+const isAlone = (image: Element, container: Element) => {
+  const block = image.closest("p, div, li, td, th, figure") ?? container;
+  return block.querySelectorAll("img").length === 1 && !block.textContent?.trim();
+};
+
+/**
+ * Takes the images out of the page for `Place` to hold. One that `held` already
+ * has keeps its place, so a reply being written doesn't load it again with every word.
+ */
+function takeImages(container: HTMLElement, held: readonly IImageMount[]): IImageMount[] {
+  const kept = [...held];
+  const found = Array.from(
+    container.querySelectorAll<HTMLElement>("img[data-image-src]"),
+    (image) => ({ image, standalone: isAlone(image, container) }),
+  );
+  return found.map(({ image, standalone }) => {
+    const key = `${standalone} ${image.outerHTML}`;
+    const at = kept.findIndex((mount) => mount.Key === key);
+    const [mount] = at < 0 ? [] : kept.splice(at, 1);
+    if (mount !== undefined) {
+      image.replaceWith(mount.Place);
+      return mount;
+    }
+    const place = document.createElement("span");
+    for (const name of ["id", "data-fragment"]) {
+      const value = image.getAttribute(name);
+      if (value !== null) place.setAttribute(name, value);
+    }
+    image.replaceWith(place);
+    return { Source: image, Place: place, Standalone: standalone, Key: key };
+  });
+}
+
 const INPUT = /<input\b[^>]*>/g;
 const CHECKED = ' checked=""';
 
@@ -152,6 +209,7 @@ export function RawHtml(props: {
   markup: string;
   class: string;
   fileLink: (source: HTMLElement) => JSX.Element;
+  image: (source: HTMLElement, standalone: boolean) => JSX.Element;
   onClick?: JSX.EventHandler<HTMLDivElement, MouseEvent>;
   /**
    * Makes the checkboxes with a `data-task` work, told that number. Fixed for the mount. False
@@ -164,6 +222,8 @@ export function RawHtml(props: {
   const [element, setElement] = createSignal<HTMLDivElement>();
   const [tables, setTables] = createSignal<ITableMount[]>([]);
   const [links, setLinks] = createSignal<IFileLinkMount[]>([]);
+  const [images, setImages] = createSignal<IImageMount[]>([]);
+  let heldImages: IImageMount[] = [];
   createRenderEffect(
     () => {
       const container = element();
@@ -177,13 +237,16 @@ export function RawHtml(props: {
       // New elements would close the <details> a ticked box is in, and drop the box's focus.
       if (before !== null && syncCheckboxes(container, before, markup)) return;
       container.innerHTML = markup;
+      drawMath(container);
       if (editsTasks)
         for (const input of container.querySelectorAll<HTMLInputElement>("input[data-task]")) {
           input.disabled = false;
           input.name = "markdown-task";
           input.setAttribute("aria-label", "Toggle task");
         }
-      // First, while the tables' own links are still in the container.
+      // While the tables are still in the container, and before a link takes its images out of it.
+      heldImages = takeImages(container, heldImages);
+      setImages(heldImages);
       setLinks(takeFileLinks(container));
       setTables(wrapTables(container));
     },
@@ -215,6 +278,11 @@ export function RawHtml(props: {
       </For>
       <For each={links()}>
         {(mount) => <Portal mount={mount.Place}>{props.fileLink(mount.Source)}</Portal>}
+      </For>
+      <For each={images()}>
+        {(mount) => (
+          <Portal mount={mount.Place}>{props.image(mount.Source, mount.Standalone)}</Portal>
+        )}
       </For>
     </>
   );

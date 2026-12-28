@@ -50,9 +50,11 @@ import {
   readProjectFileImpl,
   browseFoldersImpl,
   fileKindsImpl,
+  fileSizeImpl,
   cloneControlImpl,
   closeTerminalImpl,
   newProjectImpl,
+  openEditorLinkImpl,
   openInEditorImpl,
   openInFileManagerImpl,
   queueCommandImpl,
@@ -70,6 +72,7 @@ import {
   handoffOptionsImpl,
   listEntriesImpl,
   rewindImpl,
+  searchContentsImpl,
   searchEntriesImpl,
   searchThreadsImpl,
   olderSettledImpl,
@@ -119,6 +122,10 @@ import {
   storedNewThreadsImpl,
 } from "./Infrastructure/draftMemory";
 import {
+  storedPullRequestDraftImpl,
+  storePullRequestDraftImpl,
+} from "./Infrastructure/pullRequestDrafts";
+import {
   addToStashImpl,
   stashChanges,
   storedStashImpl,
@@ -128,6 +135,9 @@ import { rememberedModelsImpl, rememberModelImpl } from "./Infrastructure/modelM
 import { forgetPendingKeysImpl, settlePendingKeysImpl } from "./Infrastructure/pendingKeys";
 import { gitProgress } from "./Infrastructure/gitProgress";
 import { hostResources } from "./Infrastructure/hostResources";
+import { issueDraftImplementations } from "./Infrastructure/issueDrafts";
+import { issueListDue, issueListImplementations } from "./Infrastructure/issueListImpl";
+import { issueImplementations, issueLook } from "./Infrastructure/issuesImpl";
 import { localServers } from "./Infrastructure/localServers";
 import { heldUsageImpl, holdUsageImpl } from "./Infrastructure/usageMemory";
 import { registerServiceWorker } from "./Infrastructure/serviceWorker";
@@ -145,9 +155,11 @@ import { projectClones } from "./Infrastructure/projectClones";
 import { projectFavicons } from "./Infrastructure/projectFavicons";
 import { scheduledTaskImplementations, scheduledTasks } from "./Infrastructure/scheduledTasksImpl";
 import { serverConfigStream } from "./Infrastructure/serverConfigStream";
+import { pullRequestListImplementations } from "./Infrastructure/pullRequestListImpl";
 import { pullRequestChanges, pullRequestImplementations } from "./Infrastructure/pullRequestsImpl";
 import { shellStream } from "./Infrastructure/shellStream";
 import { rememberedPanelImpl, rememberPanelImpl } from "./Infrastructure/rightPanelMemory";
+import { panelIsSheetImpl } from "./Infrastructure/panelLayout";
 import { typingElsewhereImpl } from "./Infrastructure/terminalFocus";
 import { rememberedTerminalImpl, rememberTerminalImpl } from "./Infrastructure/terminalMemory";
 import { sourceControlImplementations } from "./Infrastructure/sourceControlImpl";
@@ -217,8 +229,10 @@ runtime.registerImplementation(queueCommandImpl);
 runtime.registerImplementation(projectCommandImpl);
 runtime.registerImplementation(browseFoldersImpl);
 runtime.registerImplementation(fileKindsImpl);
+runtime.registerImplementation(fileSizeImpl);
 runtime.registerImplementation(agentFileImpl);
 runtime.registerImplementation(searchEntriesImpl);
+runtime.registerImplementation(searchContentsImpl);
 runtime.registerImplementation(listEntriesImpl);
 runtime.registerImplementation(scanFolderImpl);
 runtime.registerImplementation(modeLimitsImpl);
@@ -229,6 +243,7 @@ runtime.registerImplementation(startCloneImpl);
 runtime.registerImplementation(cloneControlImpl);
 runtime.registerImplementation(newProjectImpl);
 runtime.registerImplementation(openInFileManagerImpl);
+runtime.registerImplementation(openEditorLinkImpl);
 runtime.registerImplementation(openInEditorImpl);
 runtime.registerImplementation(threadCommandImpl);
 runtime.registerImplementation(moveThreadImpl);
@@ -245,6 +260,7 @@ runtime.registerImplementation(closeTerminalImpl);
 runtime.registerImplementation(rememberedTerminalImpl);
 runtime.registerImplementation(rememberTerminalImpl);
 runtime.registerImplementation(typingElsewhereImpl);
+runtime.registerImplementation(panelIsSheetImpl);
 runtime.registerImplementation(rememberedPanelImpl);
 runtime.registerImplementation(rememberPanelImpl);
 runtime.registerImplementation(storedClosedTabsImpl);
@@ -260,6 +276,8 @@ runtime.registerImplementation(storedDraftFilesImpl);
 runtime.registerImplementation(storeDraftFilesImpl);
 runtime.registerImplementation(forgetPendingKeysImpl);
 runtime.registerImplementation(settlePendingKeysImpl);
+runtime.registerImplementation(storedPullRequestDraftImpl);
+runtime.registerImplementation(storePullRequestDraftImpl);
 runtime.registerImplementation(storedStashImpl);
 runtime.registerImplementation(addToStashImpl);
 runtime.registerImplementation(takeFromStashImpl);
@@ -271,7 +289,19 @@ runtime.registerImplementation(storeChangedFilesImpl);
 for (const pullRequestImpl of pullRequestImplementations) {
   runtime.registerImplementation(pullRequestImpl);
 }
+for (const listImpl of pullRequestListImplementations) {
+  runtime.registerImplementation(listImpl);
+}
 runtime.registerResourceType("pullRequestChanges", pullRequestChanges);
+for (const issueImpl of [
+  ...issueImplementations,
+  ...issueDraftImplementations,
+  ...issueListImplementations,
+]) {
+  runtime.registerImplementation(issueImpl);
+}
+runtime.registerResourceType("issueLook", issueLook);
+runtime.registerResourceType("issueListDue", issueListDue);
 for (const sourceControlImpl of sourceControlImplementations) {
   runtime.registerImplementation(sourceControlImpl);
 }

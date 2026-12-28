@@ -485,7 +485,7 @@ it("a git action on a new thread moves the draft's branch, and names no thread",
   expect(at.shown()!.Branch).toBe("feature/x");
 });
 
-it("a new thread's page answers the details and terminal shortcuts, but not the right panel's", async () => {
+it("a new thread's page answers the panel shortcuts, but not the browser's where there is none", async () => {
   const at = await draftIn();
   const panels = at.runtime.select(panelShortcuts, at.environment());
   const ran: unknown[] = [];
@@ -493,9 +493,11 @@ it("a new thread's page answers the details and terminal shortcuts, but not the 
     ran.push(args);
     return Promise.resolve();
   }) as never;
-  expect(runPanelShortcut("rightPanel.toggle", panels, dispatch)).toBe(false);
+  expect(runPanelShortcut("preview.toggle", panels, dispatch)).toBe(false);
   expect(ran).toHaveLength(0);
+  expect(runPanelShortcut("diff.toggle", panels, dispatch)).toBe(true);
+  expect(runPanelShortcut("rightPanel.toggle", panels, dispatch)).toBe(true);
   expect(runPanelShortcut("terminal.toggle", panels, dispatch)).toBe(true);
   expect(runPanelShortcut("threadPanel.toggle", panels, dispatch)).toBe(true);
-  expect(ran).toHaveLength(2);
+  expect(ran).toHaveLength(4);
 });

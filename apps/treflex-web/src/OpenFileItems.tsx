@@ -1,3 +1,4 @@
+import type { EditorId } from "@t3tools/contracts";
 import { For, Show } from "solid-js";
 import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
@@ -12,11 +13,11 @@ function useOpenChoices() {
   const environmentState = useEntity(environment);
   const environmentEditors = useSelect(editors, environment);
   const environmentOpenMode = useSelect(openMode, environment);
-  const installed = () =>
-    environmentOpenMode() === "local-exec" ? environmentEditors().Available : [];
+  const usable = () =>
+    environmentOpenMode() === "remote-unavailable" ? [] : environmentEditors().Available;
   return {
-    opens: () => installed().includes("file-manager"),
-    editors: () => installed().filter((editor) => editor !== "file-manager"),
+    opens: () => usable().includes("file-manager"),
+    editors: () => usable().filter((editor) => editor !== "file-manager"),
     reveal: () =>
       environmentOpenMode() === "local-exec"
         ? revealLabel(environmentState().Replica.Config)
@@ -31,13 +32,16 @@ export function useCanOpenFiles(): () => boolean {
 }
 
 // Follows buildFileContextMenuItems in apps/web/src/fileContextMenu.ts.
-/** A file menu's Open, Reveal and Open with, for the browser on the server's own computer. */
-export function OpenFileItems(props: { path: string }) {
+/**
+ * A file menu's Open, Reveal and Open with. A browser on another computer has only Open with, for
+ * the editors a link opens there.
+ */
+export function OpenFileItems(props: { path: string; folder?: boolean }) {
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
   const choices = useOpenChoices();
-  const openWith = (editor: string, failure: string) =>
-    void dispatch(openWithEditor, environment, props.path, editor, failure);
+  const openWith = (editor: EditorId, failure: string) =>
+    void dispatch(openWithEditor, environment, props.path, editor, failure, props.folder === true);
   return (
     <>
       <Show when={choices.opens()}>

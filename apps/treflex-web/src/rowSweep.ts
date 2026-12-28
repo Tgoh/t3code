@@ -10,8 +10,8 @@ const TOUCH_MOVES_BEFORE_SWEEP = 4;
 
 export type ISweepAction = "settle" | "unsettle" | "unsnooze";
 
-interface ISweep {
-  Action: ISweepAction;
+interface ISweep<A> {
+  Action: A;
   Ids: ReadonlySet<string>;
 }
 
@@ -19,15 +19,17 @@ interface ISweep {
 // Sidebar.pointer.ts, and resolveSidebarSweepKeys and sidebarThreadKeyAtY in Sidebar.logic.ts.
 /**
  * A press on a row's action button, dragged across other rows to apply it to each. Rows of `list`
- * carry their id in `data-thread-item`.
+ * carry their id in `attribute`, which is `data-thread-item` unless given.
  */
-export function createRowSweep(options: {
+export function createRowSweep<A extends string = ISweepAction>(options: {
   list: () => HTMLElement | undefined;
+  attribute?: string;
   /** Whether a sweep that began on `originId` takes `id`. */
   canApply: (id: string, originId: string) => boolean;
-  onApply: (action: ISweepAction, ids: string[]) => void;
+  onApply: (action: A, ids: string[]) => void;
 }) {
-  const [sweep, setSweep] = createSignal<ISweep | null>(null, { ownedWrite: true });
+  const attribute = options.attribute ?? "data-thread-item";
+  const [sweep, setSweep] = createSignal<ISweep<A> | null>(null, { ownedWrite: true });
   let stop: (() => void) | null = null;
 
   const allowClicks = () => {
@@ -46,10 +48,12 @@ export function createRowSweep(options: {
   const idsBetween = (originId: string, y: number): string[] => {
     const list = options.list();
     if (list === undefined) return [];
-    const viewport = list.closest("[data-slot=scroll-area-viewport]")?.getBoundingClientRect();
+    const viewport = list
+      .closest("[data-slot=scroll-area-viewport], [data-sweep-viewport]")
+      ?.getBoundingClientRect();
     const visibleY = viewport ? Math.min(Math.max(y, viewport.top), viewport.bottom - 1) : y;
-    const rows = [...list.querySelectorAll<HTMLElement>("li[data-thread-item]")];
-    const ids = rows.map((row) => row.dataset.threadItem!);
+    const rows = [...list.querySelectorAll<HTMLElement>(`li[${attribute}]`)];
+    const ids = rows.map((row) => row.getAttribute(attribute)!);
     const below = rows.findIndex((row) => row.getBoundingClientRect().top > visibleY);
     const target = below === -1 ? rows.length - 1 : Math.max(0, below - 1);
     const origin = ids.indexOf(originId);
@@ -63,7 +67,7 @@ export function createRowSweep(options: {
     return bounds === undefined || event.clientX < bounds.left || event.clientX > bounds.right;
   };
 
-  const begin = (press: PointerEvent, originId: string, action: ISweepAction) => {
+  const begin = (press: PointerEvent, originId: string, action: A) => {
     if (!press.isPrimary || press.button !== 0) return;
     stop?.();
     allowClicks();

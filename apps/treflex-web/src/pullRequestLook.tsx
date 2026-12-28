@@ -10,7 +10,7 @@ import type {
   PullRequestState,
 } from "@t3tools/contracts";
 import { textDirection } from "@t3tools/shared/textDirection";
-import { Dynamic } from "@solidjs/web";
+import { Dynamic, type JSX } from "@solidjs/web";
 import { createSignal, Show } from "solid-js";
 
 import {
@@ -220,6 +220,8 @@ const REVIEWS = {
   },
 } satisfies Record<PullRequestReviewDecision, object>;
 
+export const reviewLook = (decision: PullRequestReviewDecision) => REVIEWS[decision];
+
 function Signal(props: { of: (typeof CHECKS)[PullRequestChecksState] }) {
   return (
     <span
@@ -387,15 +389,19 @@ export function ReviewerAvatar(props: { reviewer: IReviewer }) {
 
 export function LabelChip(props: {
   label: Pick<PullRequestLabel, "name" | "color" | "description">;
+  /** Inside a list's row: smaller, and no stop of its own for the keyboard. */
+  inRow?: boolean;
+  /** After the name. */
+  children?: JSX.Element;
 }) {
   const color = () => pullRequestLabelColor(props.label.color);
   return (
     <Badge
-      size="default"
+      size={props.inRow ? "sm" : "default"}
       variant={color() ? "label" : "secondary"}
-      class="max-w-48 min-w-0 shrink justify-start"
+      class={`min-w-0 shrink! justify-start ${props.inRow ? "max-w-40" : "max-w-48"}`}
       style={{ "--label": color() || undefined }}
-      tabindex={props.label.description ? 0 : undefined}
+      tabindex={props.label.description && !props.inRow ? 0 : undefined}
       data-tip={props.label.description || undefined}
     >
       <span class="truncate" dir={textDirection(props.label.name)}>
@@ -404,6 +410,7 @@ export function LabelChip(props: {
       <Show when={props.label.description}>
         <span class="sr-only">: {props.label.description}</span>
       </Show>
+      {props.children}
     </Badge>
   );
 }

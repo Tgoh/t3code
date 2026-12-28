@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { floatTab, placeFloat, recordVisit } from "./Browser";
 import { reopenClosedTab } from "./ClosedTabs";
-import { selectThread } from "./Environment";
+import { newThread, selectThread } from "./Environment";
 import type { IVisitChange } from "./Infrastructure/browserEffects";
 import type { IBrowserItem } from "./Infrastructure/browserSessions";
 import { serverFailure } from "./Infrastructure/serverError";
@@ -225,6 +225,28 @@ describe("browser tabs", () => {
       .filter((held) => held.key === "Browser/Sessions")
       .map((held) => (held.params as { ThreadId: string }).ThreadId);
     expect(following).toEqual(["other"]);
+  });
+
+  it("open in an unsent draft, whose files are signed by folder", async () => {
+    const { server, asked, signed, done } = await opened();
+    await done(server.runtime.dispatch(newThread, server.envId(), "p-1"));
+    const id = server.environment().Local.SelectedThreadId!;
+    const following = server.runtime.resources().filter((held) => held.key === "Browser/Sessions");
+    expect(following.map((held) => held.params)).toEqual([
+      expect.objectContaining({ ThreadId: id }),
+    ]);
+    expect(server.runtime.select(panels, server.session(id)).Browser).toBe(true);
+    await done(
+      server.runtime.dispatch(
+        openFileInBrowserTab,
+        server.sessionId(id),
+        { ThreadId: id, Path: "/root/report.html", Cwd: "/root" },
+        "https://client.test",
+      ),
+    );
+    expect(signed).toEqual([{ _tag: "draft-workspace-file", cwd: "/root", path: "report.html" }]);
+    expect(asked).toEqual([expect.objectContaining({ ThreadId: id })]);
+    expect(server.session(id).Panels.Right.FrontId).toBe("browser:new-1");
   });
 
   it("an agent opens join a closed panel without opening it", async () => {

@@ -4,7 +4,14 @@ import { describe, expect, it } from "vite-plus/test";
 import { commandThreadId, openSideThread } from "./Environment";
 import { closeRunDetail, openRunDetail, showPane } from "./Settings";
 import { THREAD_ID } from "./testing/threadFixture";
-import { minuteAt, workflowQuestion, workflowRun, workflowsApp } from "./testing/workflows";
+import {
+  minuteAt,
+  issueSubject,
+  pullRequestSubject,
+  workflowQuestion,
+  workflowRun,
+  workflowsApp,
+} from "./testing/workflows";
 import {
   answerQuestion,
   cancelRun,
@@ -227,6 +234,71 @@ describe("the Workflows page", () => {
     await app.go(-1);
     expect(app.page()).toBeNull();
     expect(threadStreams(app)).toEqual([THREAD_ID]);
+  });
+
+  it("follows a run's pull request while it's shown, and moves to the next row's own", async () => {
+    const app = await workflowsApp();
+    const [first, second] = [pullRequestSubject(1), pullRequestSubject(2)];
+    app.server.Details.a = {
+      run: workflowRun("a", "#1 Crash"),
+      references: [{ ...first, state: "open", steps: ["fix"], origin: "step" }],
+    };
+    await app.show(false);
+    await app.runtime.dispatch(showPane, app.envId(), { RunId: "a", PullRequest: first.key });
+    await app.sendRuns({
+      workflows: [],
+      runs: [
+        workflowRun("a", "#1 Crash"),
+        workflowRun("b", "#2 Slow", { subject: second }),
+        workflowRun("c", "#3 Odd"),
+      ],
+      questions: [],
+    });
+    const changes = () =>
+      app.runtime.resources().filter((row) => row.key === "PullRequest/Changes").length;
+    expect(app.address.view).toMatchObject({ Run: "a", Pane: null, PullRequest: first.key });
+    expect(app.page().PullRequest).toMatchObject({ Reference: { Number: 1 }, Missing: true });
+    expect(changes()).toBe(1);
+
+    const pick = async (runId: string) => {
+      const row = inbox(app).Queue.find((held) => held.runId === runId)!.key;
+      await app.runtime.dispatch(pickRow, app.page().$Id, row);
+      await settled();
+    };
+    await pick("b");
+    expect(app.address.view).toMatchObject({ Run: "b", PullRequest: second.key });
+    expect(app.server.PullRequestReads).toEqual([1, 2]);
+    expect(changes()).toBe(1);
+    await pick("c");
+    expect(app.address.view).toMatchObject({ PullRequest: null });
+    expect(app.page().PullRequest).toBeNull();
+    expect(changes()).toBe(0);
+  });
+
+  it("reads a run's issue once while it's shown, and leaves it for the next row's pull request", async () => {
+    const app = await workflowsApp();
+    const [issue, pullRequest] = [issueSubject(7), pullRequestSubject(2)];
+    await app.show(false);
+    await app.runtime.dispatch(showPane, app.envId(), { RunId: "a", Issue: issue.key });
+    const runs = {
+      workflows: [],
+      runs: [
+        workflowRun("a", "#1 Crash", { subject: issue }),
+        workflowRun("b", "#2 Slow", { subject: pullRequest }),
+      ],
+      questions: [],
+    };
+    await app.sendRuns(runs);
+    await app.sendRuns(runs);
+    expect(app.address.view).toMatchObject({ Run: "a", PullRequest: null, Issue: issue.key });
+    expect(app.page().Issue).toMatchObject({ Url: issue.url, Detail: { displayKey: "#7" } });
+    expect(app.server.IssueReads).toEqual(["7"]);
+
+    const next = inbox(app).Queue.find((held) => held.runId === "b")!.key;
+    await app.runtime.dispatch(pickRow, app.page().$Id, next);
+    await settled();
+    expect(app.address.view).toMatchObject({ Issue: null, PullRequest: pullRequest.key });
+    expect(app.page().Issue).toBeNull();
   });
 
   it("opens a subagent of an agent's thread in the main view, not beside the thread the page covers", async () => {

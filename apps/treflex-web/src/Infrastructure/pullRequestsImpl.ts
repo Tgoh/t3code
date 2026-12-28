@@ -1,4 +1,12 @@
-import { request, subscribe } from "@t3tools/client-runtime/rpc";
+import { EnvironmentSupervisor } from "@t3tools/client-runtime/connection";
+import {
+  request,
+  requestGuarded,
+  // oxlint-disable-next-line t3code/no-rpc-permission-bypass -- this client has no atom command boundary (issues.md, "the command path assumes atoms"); the server authorizes each command
+  RpcPermissionGuard,
+  subscribe,
+} from "@t3tools/client-runtime/rpc";
+import { executeConnectedEnvironmentHttpRequest } from "@t3tools/client-runtime/state/environmentHttpAuth";
 import {
   appendPullRequestRefreshLog,
   EMPTY_PULL_REQUEST_REFRESH_LOG,
@@ -6,18 +14,47 @@ import {
 } from "@t3tools/client-runtime/state/pull-requests";
 import { ProjectId, PullRequestOperationError, WS_METHODS } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { implementation, type ResourceImplementation } from "treflex";
 
-import { inEnvironment } from "./commandsImpl";
+import { inEnvironment, onceConnected } from "./commandsImpl";
+import { layerHttpClient } from "./connection";
 import { followLive } from "./followItems";
+import { orderedWrites } from "./orderedWrites";
 import {
+  actOnPullRequestEffect,
+  commentOnPullRequestEffect,
+  editPullRequestCommentEffect,
   forgetPullRequestEffect,
   type IPullRequestReference,
+  labelPullRequestEffect,
   pullRequestActivityEffect,
+  pullRequestArtifactsEffect,
+  pullRequestBreakdownEffect,
   pullRequestChecksEffect,
   pullRequestDetailEffect,
+  pullRequestDiffEffect,
+  pullRequestFileContentsEffect,
+  pullRequestFilesViewedEffect,
+  pullRequestLabelsEffect,
+  pullRequestMentionsEffect,
+  pullRequestReviewersEffect,
+  pullRequestStackEffect,
   pullRequestSummaryEffect,
+  pullRequestThreadCommentsEffect,
+  reactOnPullRequestEffect,
+  replyOnPullRequestEffect,
+  requestPullRequestReviewersEffect,
+  resolvePullRequestThreadEffect,
+  reviewGuideEffect,
+  reviewPullRequestEffect,
+  tickPullRequestFilesEffect,
+  tickPullRequestFilesLeavingEffect,
+  updatePullRequestEffect,
+  writeReviewGuideEffect,
 } from "./pullRequests";
 import { isServerError } from "./serverError";
 import { onReturn } from "./sourceControl";
@@ -28,6 +65,37 @@ const refOf = (reference: IPullRequestReference) => ({
   repository: reference.Repository,
   number: reference.Number,
 });
+
+const allowed = Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void });
+
+const write = orderedWrites();
+
+const DIFF_TIMEOUT_MS = 60_000;
+
+/** An HTTP request fails at once without a connection, where a socket's waits for one. */
+const untilPrepared = Effect.flatMap(EnvironmentSupervisor.EnvironmentSupervisor, (supervisor) =>
+  SubscriptionRef.changes(supervisor.prepared).pipe(
+    Stream.filter(Option.isSome),
+    Stream.runHead,
+    Effect.timeoutOption("30 seconds"),
+  ),
+);
+
+const tickFiles = ({
+  EnvironmentId,
+  Reference,
+  Input,
+}: Pick<
+  Parameters<typeof tickPullRequestFilesEffect>[0],
+  "EnvironmentId" | "Reference" | "Input"
+>) =>
+  write(
+    EnvironmentId,
+    requestGuarded(WS_METHODS.pullRequestsSetFilesViewed, {
+      ...Input,
+      ...refOf(Reference),
+    }).pipe(allowed),
+  );
 
 const isOperationError = Schema.is(PullRequestOperationError);
 
@@ -43,7 +111,7 @@ export const pullRequestImplementations = [
   ),
   implementation(pullRequestDetailEffect, async (input) => {
     try {
-      return await inEnvironment(
+      return await onceConnected(
         input.EnvironmentId,
         request(WS_METHODS.pullRequestsDetail, { ...refOf(input.Reference), allowStale: false }),
       );
@@ -59,9 +127,217 @@ export const pullRequestImplementations = [
     ),
   ),
   implementation(pullRequestActivityEffect, (input) =>
-    inEnvironment(
+    onceConnected(
       input.EnvironmentId,
       request(WS_METHODS.pullRequestsActivity, refOf(input.Reference)),
+    ),
+  ),
+  implementation(pullRequestArtifactsEffect, (input) =>
+    onceConnected(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsArtifacts, {
+        ...refOf(input.Reference),
+        page: input.Page,
+        ...(input.Head === undefined ? {} : { headSha: input.Head }),
+        ...(input.Html === undefined ? {} : { html: input.Html }),
+      }),
+    ),
+  ),
+  implementation(reviewGuideEffect, (input) =>
+    onceConnected(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsReviewGuide, refOf(input.Reference)),
+    ),
+  ),
+  implementation(writeReviewGuideEffect, (input) =>
+    inEnvironment(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsGenerateReviewGuide, refOf(input.Reference)).pipe(
+        allowed,
+      ),
+    ),
+  ),
+  implementation(pullRequestDiffEffect, (input) =>
+    onceConnected(
+      input.EnvironmentId,
+      Effect.andThen(
+        untilPrepared,
+        executeConnectedEnvironmentHttpRequest({
+          group: "pullRequests",
+          method: "POST",
+          url: (urls) => urls.diff(),
+          timeoutMs: DIFF_TIMEOUT_MS,
+          request: ({ client, headers }) =>
+            client.diff({
+              headers,
+              payload: {
+                ...refOf(input.Reference),
+                ...(input.Commit === undefined ? {} : { commit: input.Commit }),
+                ...(input.Cursor === undefined ? {} : { cursor: input.Cursor }),
+                ...(input.Path === undefined ? {} : { path: input.Path }),
+              },
+            }),
+        }).pipe(Effect.provide(layerHttpClient)),
+      ),
+    ),
+  ),
+  implementation(pullRequestFileContentsEffect, (input) =>
+    inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsDiffFileContents, {
+        ...input.Input,
+        ...refOf(input.Reference),
+      }),
+    ),
+  ),
+  implementation(pullRequestFilesViewedEffect, (input) =>
+    onceConnected(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsFilesViewed, refOf(input.Reference)),
+    ),
+  ),
+  implementation(pullRequestThreadCommentsEffect, (input) =>
+    inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsThreadComments, {
+        ...input.Input,
+        ...refOf(input.Reference),
+      }),
+    ),
+  ),
+  implementation(tickPullRequestFilesEffect, async (input) => {
+    await tickFiles(input);
+  }),
+  implementation(tickPullRequestFilesLeavingEffect, (input) => {
+    tickFiles(input).catch(() => {});
+  }),
+  implementation(replyOnPullRequestEffect, async (input) => {
+    await write(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsReplyToThread, {
+        ...input.Input,
+        ...refOf(input.Reference),
+      }).pipe(allowed),
+    );
+  }),
+  implementation(pullRequestStackEffect, (input) =>
+    onceConnected(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsStack, refOf(input.Reference)),
+    ),
+  ),
+  implementation(pullRequestBreakdownEffect, (input) =>
+    inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsChangeBreakdown, refOf(input.Reference)),
+    ),
+  ),
+  implementation(actOnPullRequestEffect, async (input) => {
+    const reply = await write(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsRunAction, {
+        ...input.Input,
+        ...refOf(input.Reference),
+        replyWithSummary: true,
+      }).pipe(allowed),
+    );
+    return reply ?? undefined;
+  }),
+  implementation(updatePullRequestEffect, async (input) => {
+    await write(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsUpdate, {
+        ...input.Input,
+        ...refOf(input.Reference),
+      }).pipe(allowed),
+    );
+  }),
+  implementation(reviewPullRequestEffect, async (input) => {
+    await write(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsSubmitReview, {
+        ...input.Input,
+        ...refOf(input.Reference),
+      }).pipe(allowed),
+    );
+  }),
+  implementation(commentOnPullRequestEffect, async (input) => {
+    await write(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsComment, {
+        ...refOf(input.Reference),
+        body: input.Body,
+      }).pipe(allowed),
+    );
+  }),
+  implementation(editPullRequestCommentEffect, async (input) => {
+    await write(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsUpdateComment, {
+        ...input.Input,
+        ...refOf(input.Reference),
+      }).pipe(allowed),
+    );
+  }),
+  implementation(resolvePullRequestThreadEffect, async (input) => {
+    await write(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsSetThreadResolution, {
+        ...input.Input,
+        ...refOf(input.Reference),
+      }).pipe(allowed),
+    );
+  }),
+  implementation(reactOnPullRequestEffect, async (input) => {
+    await write(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsSetReaction, {
+        ...input.Input,
+        ...refOf(input.Reference),
+      }).pipe(allowed),
+    );
+  }),
+  implementation(requestPullRequestReviewersEffect, async (input) => {
+    await write(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsRequestReviewers, {
+        ...input.Input,
+        ...refOf(input.Reference),
+      }).pipe(allowed),
+    );
+  }),
+  implementation(labelPullRequestEffect, async (input) => {
+    await write(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsSetLabels, {
+        ...input.Input,
+        ...refOf(input.Reference),
+      }).pipe(allowed),
+    );
+  }),
+  implementation(pullRequestReviewersEffect, (input) =>
+    inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsReviewerCandidates, {
+        ...refOf(input.Reference),
+        ...(input.Query === null ? {} : { query: input.Query }),
+      }),
+    ),
+  ),
+  implementation(pullRequestLabelsEffect, (input) =>
+    inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsLabelCandidates, refOf(input.Reference)),
+    ),
+  ),
+  implementation(pullRequestMentionsEffect, (input) =>
+    inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsFilterOptions, {
+        projectId: ProjectId.make(input.ProjectId),
+        ...(input.Sigil === "@" ? { kind: "authors" } : { kind: "references", sigil: input.Sigil }),
+        ...(input.Query === null ? {} : { query: input.Query }),
+      }),
     ),
   ),
   implementation(forgetPullRequestEffect, (input) =>
@@ -81,7 +357,7 @@ const RETURN_EVERY_MS = 10_000;
 const INTERACTIONS = ["pointerdown", "pointermove", "keydown", "wheel"] as const;
 
 export const pullRequestChanges: ResourceImplementation<"pullRequestChanges"> = (params, r) => {
-  const reference = refOf(params.Reference);
+  const reference = params.Reference && refOf(params.Reference);
   let interactedAt = Date.now();
   let readAllAt = interactedAt;
   const readAll = () => {
@@ -118,7 +394,8 @@ export const pullRequestChanges: ResourceImplementation<"pullRequestChanges"> = 
         if (next === log) return;
         log = next;
         const event = next.events.at(-1);
-        if (event !== undefined && pullRequestRefreshMatchesRef(event, reference)) readAll();
+        if (event === undefined) return;
+        if (reference === null || pullRequestRefreshMatchesRef(event, reference)) readAll();
       }),
   );
 };

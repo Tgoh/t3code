@@ -1,161 +1,19 @@
-import { render } from "@solidjs/web";
 import { flush } from "solid-js";
-import { fireResource, settled } from "treflex";
-import { TreflexProvider } from "treflex-solid";
-import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { settled } from "treflex";
+import { describe, expect, it } from "vite-plus/test";
 
-import Environment from "./Environment";
 import { serverFailure } from "./Infrastructure/serverError";
-import { openPullRequest, openPullRequests } from "./LinkedPullRequests";
-import OpenThread from "./OpenThread";
-import { type IPullRequestPanel, refreshPullRequest } from "./PullRequest";
-import { PullRequestPanel } from "./PullRequestPanel";
+import { openPullRequests } from "./LinkedPullRequests";
+import { refreshPullRequest } from "./PullRequest";
 import { pullRequestsOf } from "./RightPanel";
-import { configSnapshot, connect, replayProvider } from "./testing/server";
-import { THREAD_ID, thread } from "./testing/threadFixture";
-import ThreadSession from "./ThreadSession";
-
-Element.prototype.getAnimations ??= () => [];
-globalThis.ResizeObserver ??= class {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-};
-globalThis.IntersectionObserver ??= class {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-} as never;
-window.matchMedia ??= (() => ({ matches: false })) as never;
-
-const AT = "2026-01-01T00:00:00.000Z";
-const URL = "https://github.com/acme/app/pull/7";
-const REFERENCE = {
-  ProjectId: thread().projectId,
-  Host: "github.com",
-  Repository: "acme/app",
-  Number: 7,
-};
-
-const DETAIL = {
-  provider: "github",
-  capabilities: {},
-  viewerPermissions: {},
-  projectId: REFERENCE.ProjectId,
-  projectTitle: "App",
-  workspaceRoot: "/app",
-  repository: "acme/app",
-  number: 7,
-  title: "Add a panel",
-  body: "What it does.",
-  url: URL,
-  author: { login: "sam", avatarUrl: null },
-  state: "open",
-  isDraft: false,
-  mergeability: "mergeable",
-  additions: 3,
-  deletions: 1,
-  changedFiles: 2,
-  headBranch: "panel",
-  baseBranch: "main",
-  createdAt: AT,
-  updatedAt: AT,
-  mergedAt: null,
-  closedAt: null,
-  reviewers: [],
-  labels: [],
-  checks: [{ name: "Unit tests", status: "failure", description: null, url: null }],
-  mergeCapabilities: {},
-};
-
-const comment = (id: string, body: string, extra: object = {}) => ({
-  id,
-  kind: "issue-comment",
-  author: { login: "ana", avatarUrl: null },
-  body,
-  createdAt: AT,
-  url: `${URL}#issuecomment-${id}`,
-  path: null,
-  reviewState: null,
-  ...extra,
-});
-
-const ACTIVITY = {
-  comments: [comment("1", "First remark")],
-  commentCount: 1,
-  commentsTruncated: false,
-  reviewThreads: [],
-  commits: [{ oid: "abcdef1234", messageHeadline: "Drew the panel", committedDate: AT }],
-};
-
-async function shown({
-  detail = () => DETAIL,
-  activity = () => ACTIVITY,
-  checks = () => null,
-}: {
-  detail?: () => object | null;
-  activity?: () => object;
-  checks?: () => object | null;
-} = {}) {
-  const reads = {
-    pullRequestDetail: vi.fn(detail),
-    pullRequestActivity: vi.fn(activity),
-    pullRequestChecks: vi.fn(checks),
-    forgetPullRequest: vi.fn(() => {}),
-  };
-  const server = await connect({ address: THREAD_ID, commands: reads as never });
-  const open = async (number = 7) => {
-    await server.runtime.dispatch(
-      openPullRequest,
-      server.sessionId(),
-      { ...REFERENCE, Number: number },
-      URL,
-      true,
-    );
-    await settled();
-    flush();
-  };
-  await open();
-  const panels = () => pullRequestsOf(server.session().Panels.Right);
-  const panel = () => panels()[0] as IPullRequestPanel;
-  const host = document.createElement("div");
-  document.body.append(host);
-  const dispose = render(
-    () => (
-      <TreflexProvider value={server.runtime}>
-        <Environment value={server.environment()}>
-          <ThreadSession value={server.session()}>
-            <OpenThread value={server.thread()}>
-              <PullRequestPanel panel={panel()} />
-            </OpenThread>
-          </ThreadSession>
-        </Environment>
-      </TreflexProvider>
-    ),
-    host,
-  );
-  onTestFinished(() => {
-    dispose();
-    document.body.innerHTML = "";
-  });
-  flush();
-  const press = async (name: string) => {
-    const button = [
-      ...document.querySelectorAll<HTMLElement>("button, [role=tab], [role^=menuitem]"),
-    ].find((held) => held.textContent?.trim() === name || held.getAttribute("aria-label") === name);
-    expect(button, name).toBeDefined();
-    button!.click();
-    flush();
-    await settled();
-    flush();
-  };
-  const changed = async (Read: "all" | "checks") => {
-    await fireResource(server.runtime, panel(), "PullRequest/Changes", { Read });
-    await settled();
-    flush();
-  };
-  return { server, host, reads, open, panels, panel, press, changed };
-}
+import {
+  ACTIVITY,
+  comment,
+  DETAIL,
+  REFERENCE,
+  shownPullRequest as shown,
+} from "./testing/pullRequest";
+import { THREAD_ID } from "./testing/threadFixture";
 
 describe("the pull request tab", () => {
   it("shows the description, checks and comments", async () => {
@@ -167,11 +25,9 @@ describe("the pull request tab", () => {
 
   it("reads the checks on their own while it's open", async () => {
     let passed = { state: "open", checks: [{ ...DETAIL.checks[0], status: "success" }] };
-    const app = await shown({ checks: () => passed });
-    const { config, ...rest } = configSnapshot([replayProvider()]);
-    await app.server.sendConfig({
-      ...rest,
-      config: { ...config, environment: { capabilities: { pullRequestChecks: true } } },
+    const app = await shown({
+      checks: () => passed,
+      capabilities: { pullRequestChecks: true },
     });
     expect(app.host.textContent).toContain("1 of 1 failing");
     await app.changed("checks");

@@ -24,7 +24,7 @@ import {
   repositoryFileTarget,
   retryPatch,
 } from "./Diff";
-import DiffCodeView, { type IDiffNotes, type IShownFile } from "./DiffCodeView";
+import DiffCodeView, { type IDiffNotes } from "./DiffCodeView";
 import { expandedFiles } from "./diffFileContents";
 import { DiffImage } from "./DiffImage";
 import {
@@ -48,11 +48,12 @@ import {
 } from "./diffRendering";
 import { BaseRefPicker, CommitsMenu, shortSha } from "./DiffToolbarPickers";
 import { diffTreeFiles, sameTreeFiles } from "./diffTree";
+import type { IShownFile } from "./DiffViewer";
 import Environment from "./Environment";
 import { ExplorerPane } from "./ExplorerPane";
 import type { IJump } from "./fileJump";
 import { joinHostPath } from "./filePath";
-import { diffPathForWorkspace, workspaceMediaResource } from "./filePreview";
+import { diffPathForWorkspace, draftFileResource, workspaceMediaResource } from "./filePreview";
 import {
   ArrowRight,
   ChevronDown,
@@ -67,7 +68,7 @@ import {
 } from "./icons";
 import { createListedDiffs } from "./listedDiff";
 import { OpenFileItems, useCanOpenFiles } from "./OpenFileItems";
-import OpenThread, { diffTurns } from "./OpenThread";
+import { diffTurns } from "./OpenThread";
 import ThreadSession from "./ThreadSession";
 import { shortTimestamp } from "./timestamps";
 import { recordedPatch, toolCallDiff } from "./toolCallDiff";
@@ -278,19 +279,21 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
   const sessionFileSearchRoot = useSelect(fileSearchRoot, session);
   const sessionDiffRepositoryRoot = useSelect(diffRepositoryRoot, session);
   const sessionState = useEntity(session);
-  const thread = useProvider(OpenThread);
-  const threadState = useEntity(thread);
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
+  const openThread = () => environmentState().Replica.OpenThreads[sessionState().ThreadId];
   const environmentWordWrap = useSelect(wordWrap, environment);
   const environmentColorScheme = useSelect(colorScheme, environment);
   const environmentTimestampFormat = useSelect(timestampFormat, environment);
   const panel = () => props.panel;
   const settings = () => sessionDiffSettings();
-  const turns = createMemo(() => diffTurns(threadState()));
+  const turns = createMemo(() => {
+    const held = openThread();
+    return held === undefined ? [] : diffTurns(held);
+  });
   const gitRepositories = () => sessionDiffGitRepositories();
   const gitRepository = () => pickGitRepository(gitRepositories(), panel().GitRepository);
-  const ofSide = () => panel().ThreadId !== threadState().ThreadId;
+  const ofSide = () => panel().ThreadId !== sessionState().ThreadId;
   const latestTurn = () => turns()[0]?.TurnCount ?? null;
   const [wrapOverride, setWrapOverride] = createSignal<boolean | null>(null);
   const wrap = () => wrapOverride() ?? environmentWordWrap();
@@ -537,6 +540,11 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
     if (file.Collapsed && panel().Files !== undefined)
       void dispatch(loadPatches, panel(), [fileDiffPath(file.Entry.FileDiff)]);
   };
+  const imageResource = (path: string) => {
+    const cwd = sessionFileSearchRoot() ?? "";
+    const resource = workspaceMediaResource("image", panel().ThreadId, path, cwd);
+    return sessionState().NewThreadProjectId === null ? resource : draftFileResource(resource, cwd);
+  };
   const openFile = (path: string) => {
     const projectRoot = sessionFileSearchRoot();
     if (projectRoot === null) return;
@@ -585,7 +593,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
   const lastRead = createMemo((held?: number) => panel().ReadAt || (held ?? 0));
   // Follows `comparisonHeadRef` and `comparisonBaseRef` in stock's DiffPanel.tsx.
   const headRef = () =>
-    panel().HeadRef ?? (gitRepository() === null ? threadState().Thread?.branch : null) ?? "HEAD";
+    panel().HeadRef ?? (gitRepository() === null ? openThread()?.Thread?.branch : null) ?? "HEAD";
   const baseRef = () => panel().BaseRef ?? panel().ComparesWith ?? "Automatic";
   const gitCheckout = createMemo(() => {
     const cwd = sessionDiffGitCwd();
@@ -1038,12 +1046,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
                     <Show when={workingTreeImage(name)} keyed>
                       {(path) => (
                         <DiffImage
-                          resource={workspaceMediaResource(
-                            "image",
-                            panel().ThreadId,
-                            path,
-                            sessionFileSearchRoot() ?? "",
-                          )}
+                          resource={imageResource(path)}
                           name={name}
                           revision={lastRead()}
                         />

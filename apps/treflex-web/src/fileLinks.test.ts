@@ -4,6 +4,7 @@ import {
   chipLabel,
   chipPanelPath,
   fileChipAction,
+  fileChipCopy,
   fileChipMenu,
   fileLinkFromCode,
   fileLinkFromHref,
@@ -199,23 +200,29 @@ describe("opening a file chip", () => {
         EditorLabel: null,
         Browser: false,
         RevealLabel: null,
+        Download: false,
         ...input,
-      }).map((item) => ("Value" in item ? [item.Id, item.Value] : item.Id));
-    expect(ids({})).toEqual([
-      ["copy-relative", "src\\a.ts:42"],
-      ["copy-full", "G:\\Work\\app\\src\\a.ts:42"],
-    ]);
+      }).map((item) => item.Id);
+    expect(ids({})).toEqual(["copy-relative", "copy-full"]);
     expect(
-      ids({ Media: true, EditorLabel: "Open in VS Code", RevealLabel: "Reveal in File Explorer" }),
-    ).toEqual([
-      "preview-media",
-      "open",
-      "reveal",
-      ["copy-relative", "src\\a.ts:42"],
-      ["copy-full", "G:\\Work\\app\\src\\a.ts:42"],
-    ]);
-    expect(ids({ Link: link("/home/me/d.py:10:4") })).toEqual([
-      ["copy-full", "/home/me/d.py:10:4"],
-    ]);
+      ids({
+        Media: true,
+        EditorLabel: "Open in VS Code",
+        RevealLabel: "Reveal in File Explorer",
+        Download: true,
+      }),
+    ).toEqual(["preview-media", "open", "reveal", "download", "copy-relative", "copy-full"]);
+    expect(ids({ Link: link("/home/me/d.py:10:4") })).toEqual(["copy-full"]);
+  });
+
+  it.each([
+    ["src/a.ts:42", null, "src\\a.ts:42", "G:\\Work\\app\\src\\a.ts:42"],
+    ["/home/me/d.py:10:4", null, "/home/me/d.py:10:4", "/home/me/d.py:10:4"],
+    ["a.ts:42", "G:/Work/app/deep/a.ts", "deep\\a.ts:42", "G:\\Work\\app\\deep\\a.ts:42"],
+  ] as const)("copies %s, found at %s", (written, found, relative, full) => {
+    const held = link(written);
+    const path = found ?? held.FilePath;
+    expect(fileChipCopy("copy-relative", held, path, CWD)).toBe(relative);
+    expect(fileChipCopy("copy-full", held, path, CWD)).toBe(full);
   });
 });

@@ -9,6 +9,7 @@ import {
   HTML_RENDER_COLUMN_WIDTH,
   HTML_RENDER_CONTAIN_SCROLL_FRAGMENT,
   HTML_RENDER_DEFAULT_FONTS,
+  HTML_RENDER_FULLSCREEN_PARAM,
   htmlRenderFileName,
   htmlRenderFrameHeight,
   htmlRenderHeightFollower,
@@ -46,7 +47,7 @@ import { createEffect, createMemo, createSignal, onSettled, Show, untrack } from
 import type { IColorScheme } from "./colorScheme";
 import Environment from "./Environment";
 import { Maximize2, Minus, Plus, X } from "./icons";
-import { ImageDialog } from "./ImageDialog";
+import { MediaDialog } from "./ImageDialog";
 import { clockNow } from "./timestamps";
 import { EMPTY_MEDIA_URL, type IMediaUrl, loadMediaUrl, MIN_URL_LIFE_MS } from "./markdownImage";
 import { Button } from "./ui/Button";
@@ -124,6 +125,13 @@ function rememberContentHeight(attachmentId: string, height: number) {
   }
 }
 
+/** The server adds a script to a page asked for this way, which passes on an Escape it doesn't use. */
+function fullscreenSrc(url: string): string {
+  const src = new URL(url, window.location.href);
+  src.searchParams.set(HTML_RENDER_FULLSCREEN_PARAM, "");
+  return src.href;
+}
+
 // Follows HtmlRenderFrame in apps/web/src/components/chat/HtmlRenderFrame.tsx.
 export function HtmlRenderFrame(props: { htmlRender: HtmlRenderReference }) {
   const environment = useProvider(Environment);
@@ -157,7 +165,7 @@ export function HtmlRenderFrame(props: { htmlRender: HtmlRenderReference }) {
     if (expiresAt === null || expiresAt - clockNow() <= MIN_URL_LIFE_MS) await mint();
     const url = assetState().Failed ? null : assetState().Url;
     if (url === null) setUnavailable(true);
-    else setExpandedSrc(url);
+    else setExpandedSrc(fullscreenSrc(url));
   };
   return (
     <div>
@@ -247,7 +255,7 @@ function ExpandedHtmlRender(props: {
   const reload = async () => {
     await dispatch(loadMediaUrl, asset, environmentState().EnvironmentId, props.resource);
     const url = assetState().Failed ? null : assetState().Url;
-    if (url !== null && !lost && src() !== completeSrc()) setSrc(url);
+    if (url !== null && !lost && src() !== completeSrc()) setSrc(fullscreenSrc(url));
   };
   createEffect(connected, (now) => {
     if (!now) lost = true;
@@ -277,6 +285,8 @@ function HtmlRenderDocument(props: {
   onContentHeight: (height: number) => void;
   /** The page has reported its height and finished loading, so it isn't an error or cut page. */
   onComplete?: () => void;
+  /** Given for a page that takes the focus, whose Escape comes here when the page doesn't use it. */
+  onUnhandledEscape?: () => void;
 }) {
   const environment = useProvider(Environment);
   const environmentColorScheme = useSelect(colorScheme, environment);
@@ -288,7 +298,9 @@ function HtmlRenderDocument(props: {
   );
   const [frame, setFrame] = createSignal<HTMLIFrameElement>();
   const [loaded, setLoaded] = createSignal(false);
-  const [image, setImage] = createSignal<{ src: string; name: string } | null>(null);
+  const [image, setImage] = createSignal<ReturnType<typeof readHtmlRenderImageRequest> | null>(
+    null,
+  );
   const post = (message: unknown) => frame()?.contentWindow?.postMessage(message, "*");
   const mac = isMacPlatform(navigator.platform);
   const resolve = (shortcut: KeybindingShortcut): HtmlRenderShortcut => ({
@@ -364,14 +376,20 @@ function HtmlRenderDocument(props: {
       props.onContentHeight(followHeight(height, event.timeStamp));
       return;
     }
-    if (document.activeElement !== element || navigator.userActivation?.isActive === false) return;
+    if (document.activeElement !== element) return;
+    const key = readHtmlRenderKeyDown(event.data);
+    // Escape doesn't count as reader activity.
+    if (key?.key === "Escape") {
+      if (image() === null) props.onUnhandledEscape?.();
+      return;
+    }
+    if (navigator.userActivation?.isActive === false) return;
     const link = readHtmlRenderLinkRequest(event.data);
     if (link !== undefined) {
       window.open(link.url, "_blank", "noopener,noreferrer");
       element.contentWindow?.postMessage(htmlRenderResult(link.id), "*");
       return;
     }
-    const key = readHtmlRenderKeyDown(event.data);
     if (key !== undefined) {
       if (isShortcut(key)) {
         element.dispatchEvent(
@@ -381,7 +399,7 @@ function HtmlRenderDocument(props: {
       return;
     }
     const request = readHtmlRenderImageRequest(event.data);
-    if (request !== undefined) setImage(request.images[request.index] ?? null);
+    if (request !== undefined) setImage(request);
   };
   // Listens from the ref, before the first load, since a fast page posts its height at once.
   const attach = cleanupRef((element: HTMLIFrameElement) => {
@@ -401,10 +419,14 @@ function HtmlRenderDocument(props: {
         // Never allow-same-origin: the opaque origin keeps the page out of the app's session.
         sandbox="allow-scripts allow-forms"
         allow="fullscreen"
-        loading="lazy"
-        onLoad={() => {
+        loading={props.onUnhandledEscape === undefined ? "lazy" : "eager"}
+        onLoad={(event) => {
           report("loaded");
           setLoaded(true);
+          const element = event.currentTarget;
+          // A navigation can leave the frame focused while keys still go to the old document.
+          if (props.onUnhandledEscape !== undefined && document.activeElement === element)
+            element.contentWindow?.focus();
           postTheme();
           postShortcuts();
         }}
@@ -414,7 +436,16 @@ function HtmlRenderDocument(props: {
       />
       <Presence when={image()}>
         {(shown) => (
-          <ImageDialog src={shown().src} alt={shown().name} onClose={() => setImage(null)} />
+          <MediaDialog
+            items={shown().images.map(({ src, name }) => ({
+              Kind: "image",
+              Name: name,
+              Src: src,
+              Source: { Direct: src },
+            }))}
+            index={shown().index}
+            onClose={() => setImage(null)}
+          />
         )}
       </Presence>
     </>
@@ -435,7 +466,6 @@ function HtmlRenderDialog(props: {
   // Zoom divides the page's layout width, so the page reflows to fill the card at every level,
   // and the frame is as tall as the page so only the card scrolls.
   const height = () => htmlRenderFrameHeight(props.htmlRender, width() / zoom(), contentHeight());
-  let close: HTMLButtonElement | undefined;
   return (
     <Dialog onClose={props.onClose}>
       <DialogPopup
@@ -443,13 +473,12 @@ function HtmlRenderDialog(props: {
         showCloseButton={false}
         bottomStickOnMobile={false}
         class="row-start-1"
-        initialFocus={() => close ?? null}
+        initialFocus={(popup) => popup.querySelector("iframe")}
       >
         <DialogTitle class="sr-only">Expanded {props.htmlRender.title} preview</DialogTitle>
         {/* 1144px is the widest the server measures a page; pages are written for the reply column. */}
         <div class="relative w-[min(92vw,1176px)]">
           <Button
-            ref={close}
             aria-label="Close"
             size="icon-xs"
             variant="media-close"
@@ -467,7 +496,8 @@ function HtmlRenderDialog(props: {
                     <HtmlRenderDocument
                       src={src}
                       title={props.htmlRender.title}
-                      class="block size-full"
+                      class="block size-full outline-none"
+                      onUnhandledEscape={props.onClose}
                       onContentHeight={setContentHeight}
                       onComplete={() => props.onComplete(src)}
                     />

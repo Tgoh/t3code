@@ -21,7 +21,6 @@ import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, For, Match, onSettled, Show, Switch, untrack } from "solid-js";
 import { createProvider, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
-import { AttachMedia } from "./AttachMedia";
 import {
   ChipPopover,
   CONTEXT_CHIP,
@@ -32,6 +31,7 @@ import {
 } from "./ContextChip";
 import type { IContextRecord } from "./contextRecords";
 import Environment from "./Environment";
+import { FileTip } from "./FileTip";
 import { useOffered } from "./FolderCatalog";
 import {
   CircleDashed,
@@ -43,7 +43,7 @@ import {
   Quote,
   Terminal,
 } from "./icons";
-import { ImageDialog } from "./ImageDialog";
+import { ImageDialog, MediaDialog } from "./ImageDialog";
 import type { IWireAttachment } from "./Infrastructure/commandEffects";
 import { machineName } from "./MaintenancePage";
 import { Markdown, ThreadChip, useThreadTitle } from "./Markdown";
@@ -54,6 +54,7 @@ import { kindOf, ReviewCommentCard } from "./ReviewComment";
 import { MachineIcon } from "./ThreadCard";
 import ThreadSession, { fileSearchRoot } from "./ThreadSession";
 import { Presence } from "./ui/Presence";
+import { hoverCard } from "./ui/Tooltip";
 import { isSound, recordThreadTarget } from "./userMessage";
 
 type IRecordOf<Kind extends KnownComposerContextRecord["kind"]> = Extract<
@@ -83,6 +84,17 @@ export function PathChip(props: { path: string; label?: string; copy?: string | 
       class={`${CONTEXT_CHIP} text-(--file-link)`}
       dir="ltr"
       aria-label={`Preview ${props.path}`}
+      ref={hoverCard(FileTip, {
+        get path() {
+          return props.path;
+        },
+        get cwd() {
+          return root() ?? undefined;
+        },
+        get label() {
+          return props.path;
+        },
+      })}
       data-tip={props.path}
       data-tip-variant="code"
       data-markdown-copy={props.copy}
@@ -464,24 +476,21 @@ function ResponseChip(props: { record: ResponseContextRecord; copy?: string | un
 function ImageOverlay(props: { file: IWireAttachment; onClose: () => void }) {
   const image = useAttachmentUrl(untrack(() => props.file.id));
   return (
-    <Show when={image.url()}>
-      {(url) => (
-        <ImageDialog
-          src={url()}
-          alt={props.file.name}
-          onClose={props.onClose}
-          action={
-            <AttachMedia
-              media={{
-                Kind: "image",
-                Name: props.file.name,
-                Source: { Resource: { _tag: "attachment", attachmentId: props.file.id } },
-              }}
-            />
-          }
-        />
-      )}
-    </Show>
+    <MediaDialog
+      items={[
+        {
+          Kind: "image",
+          Name: props.file.name,
+          Src: image.url(),
+          Failed: image.failed(),
+          MimeType: props.file.mimeType,
+          Source: { Resource: { _tag: "attachment", attachmentId: props.file.id } },
+          Attach: true,
+          SourceError: () => void image.onError(),
+        },
+      ]}
+      onClose={props.onClose}
+    />
   );
 }
 

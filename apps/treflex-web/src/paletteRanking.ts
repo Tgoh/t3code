@@ -23,11 +23,15 @@ export type IPaletteIcon =
   | "add-project"
   | "project"
   | "thread"
+  | "files"
+  | "contents"
   | "focus"
   | "rename"
   | "link"
   | "subagents"
-  | "workflows";
+  | "workflows"
+  | "issues"
+  | "pull-requests";
 
 export interface IPaletteItem {
   /** Unique across the palette: `action:…`, `project:<id>`, `thread:<id>`. */

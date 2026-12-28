@@ -24,7 +24,9 @@ import {
   questionAnswerModel,
   type ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
+import { resolveTranscriptCommit } from "@t3tools/client-runtime/voice-input";
 import {
+  type AssetResource,
   type BrowserProfile,
   type ModelSelection,
   type PreviewAppearancePreference,
@@ -138,6 +140,7 @@ import {
   keepRecords,
   referencedRecords,
   titleText,
+  withPrompt,
   withRecord,
 } from "./contextRecords";
 import { composerCaretEffect } from "./Infrastructure/composerRequests";
@@ -148,7 +151,7 @@ import {
   pullRequestToLink,
 } from "./draftWorkspace";
 import { type IFilePanel, type IFileSource, loadFile } from "./FilePanel";
-import { panelFilePath, previewPath, previewsFromUrl } from "./filePreview";
+import { draftFileResource, panelFilePath, previewPath, previewsFromUrl } from "./filePreview";
 import { keepTreePlace, retryFailedFolders, settleTree } from "./FileTree";
 import { type IToolDetail, loadToolDetail } from "./ToolDetail";
 import type { IGitWork } from "./GitWork";
@@ -156,6 +159,7 @@ import { type IHistoryWindow, loadEarlier } from "./HistoryWindow";
 import type { IAddressView } from "./Infrastructure/address";
 import type { IClosedTab } from "./Infrastructure/closedTabsMemory";
 import type { IComposerFilesView, IPickedFile } from "./Infrastructure/composerFiles";
+import type { ITranscript } from "./Infrastructure/dictation";
 import { settlePendingKeysEffect } from "./Infrastructure/pendingKeys";
 import {
   type IReachedRepositories,
@@ -255,6 +259,7 @@ import {
   terminalOf,
   terminalTabsOf,
 } from "./RightPanel";
+import type { IPanelOffers } from "./ProactivePanels";
 import { type IPromptHistoryEntry, promptHistoryEntries, recallablePrompt } from "./promptHistory";
 import {
   availableRevertTurnCounts,
@@ -292,6 +297,7 @@ import {
 } from "./RuntimeRequest";
 import { minute } from "./Infrastructure/clock";
 import { draftModel, projectRuntimeMode } from "./newThreadDefaults";
+import { getDefaultIssuePanel, type IIssuePanel, showIssue } from "./Issue";
 import { linkPullRequest, readyWorkspace, settleWorkspace } from "./newThreadWorkspace";
 import { type IModelStart, sendToModels } from "./SeveralModels";
 import { delay } from "./Infrastructure/delay";
@@ -328,7 +334,14 @@ import {
   openDetails,
   refreshStatus,
 } from "./ThreadDetails";
-import { checkout, shownPlace, threadStarted, threadVisible } from "./checkout";
+import {
+  checkout,
+  shownPlace,
+  threadStarted,
+  threadVisible,
+  unsent,
+  visibleThreadId,
+} from "./checkout";
 import {
   type IThreadError,
   shownThreadError,
@@ -349,7 +362,6 @@ declare module "treflex" {
     "Thread/Started": { ThreadId: string };
     "Thread/Forked": { ThreadId: string };
     "Thread/MergedBack": { ThreadId: string };
-    "Dictation/TranscriptRefused": { ThreadId: string };
     /** A chip joined the draft from outside the message box, which a recording has to follow. */
     "Draft/RecordAdded": { ThreadId: string; Text: string; Cursor: number };
     "Git/StatusFollowed": {};
@@ -467,6 +479,8 @@ export interface IDetailsPanel {
   Popover: boolean;
   /** Whether the thread view has room to pin the card, as its layout last measured. */
   Fits: boolean;
+  /** Lists every linked issue, not just the first. */
+  AllIssues: boolean;
 }
 
 export interface IThreadSession extends Entity<IThreadSession> {
@@ -497,6 +511,8 @@ export interface IThreadSession extends Entity<IThreadSession> {
   /** Starts the server hasn't confirmed, by what was asked of it. */
   ModelStarts?: Record<string, IModelStart>;
   RuntimeMode: IWireRuntimeMode | null;
+  /** Counts the times the workspace may have changed, for the images its thread shows from it. */
+  FilesRevision?: number;
   /** The next send skips the compaction the composer offers. */
   KeepFullHistory: boolean;
   /** `/clear` was used, so the next send starts a new provider session. */
@@ -523,6 +539,7 @@ export interface IThreadSession extends Entity<IThreadSession> {
     Details: IDetailsPanel;
     Right: IRightPanel;
   };
+  Offers: IPanelOffers;
   Terminal: ITerminal;
   Browser: IBrowser;
   Git: IGitWork;
@@ -545,8 +562,8 @@ export interface IThreadSession extends Entity<IThreadSession> {
   ToolDetails: Record<string, IToolDetail>;
   /** Whether a code block the person toggled wraps, by block key; others follow Word wrap. */
   CodeWrap: Record<string, boolean>;
-  /** The Mermaid blocks showing their source, by block key; others show the diagram. */
-  DiagramSource: Record<string, true>;
+  /** The blocks switched to their other view, by block key: a diagram's code, or Markdown drawn. */
+  SwitchedBlocks: Record<string, true>;
   /**
    * Where the reader left the timeline: the response row at the top of the view and how far its
    * top sat from the view's top, or null at the end, which a return follows to the newest row.
@@ -582,15 +599,16 @@ export function getDefaultThreadSession(
     QuestionFiles: [],
     QueuedFiles: [],
     Panels: {
-      Details: { Popover: false, Fits: false },
+      Details: { Popover: false, Fits: false, AllIssues: false },
       Right: getDefaultRightPanel(),
     },
+    Offers: { Choice: 0, Watch: null, Waiting: null, Offered: {} },
     ExpandedRows: {},
     ChangedFiles: {},
     CommandOutputs: {},
     ToolDetails: {},
     CodeWrap: {},
-    DiagramSource: {},
+    SwitchedBlocks: {},
     Scroll: null,
     Details: null,
     DismissedErrors: [],
@@ -933,7 +951,9 @@ export function* diffFolderIdentity(
 // Follows `activeRepositoryRoot` in apps/web/src/components/DiffPanel.tsx, without its git status.
 export function* diffRepositoryRoot(draft: IThreadSession): SelectorGenerator<string | null> {
   const replica = yield* getData(draft, "Replica");
-  const worktreePath = replica?.OpenThreads[draft.ThreadId]?.Thread?.worktreePath;
+  const worktreePath =
+    (yield* checkout(draft))?.WorktreePath ??
+    replica?.OpenThreads[draft.ThreadId]?.Thread?.worktreePath;
   if (worktreePath != null) return worktreePath;
   const id = yield* projectId(draft);
   const project = id === null ? undefined : replica?.Shell.Projects[id];
@@ -1359,12 +1379,19 @@ export const addContextRecord = action(function* addContextRecord(
   yield* publishToNearest(draft, "Draft/RecordAdded", { ThreadId: draft.ThreadId, Text, Cursor });
 });
 
-/** Adds records to the end of the draft together. One already there is brought up to date. */
+/**
+ * Adds records to the end of the draft together, after `prompt` unless it's there already. A record
+ * already there is brought up to date.
+ */
 export const appendContextRecords = action(function* appendContextRecords(
   draft: IThreadSession,
   records: IContextRecord[],
+  prompt = "",
 ): ActionGenerator {
-  let Text = (yield* composerCaretEffect({ ThreadId: draft.ThreadId }))?.Text ?? draft.Draft;
+  let Text = withPrompt(
+    (yield* composerCaretEffect({ ThreadId: draft.ThreadId }))?.Text ?? draft.Draft,
+    prompt,
+  );
   let Cursor = Text.length;
   for (const record of records) {
     const at = draft.Contexts.findIndex((held) => held.contextId === record.contextId);
@@ -1427,22 +1454,27 @@ export function* waitsForFile(draft: IThreadSession): ActionGenerator<boolean> {
 }
 
 /**
- * A dictation's transcript, the whole draft made against `before`. The check and the write are
- * one action, so no write queued on the session can land between them.
+ * Puts a dictation's transcript in the draft as it is now, edits made since the recording began
+ * included. The read and the write are one action, so no write queued on the session can land
+ * between them.
  */
 export const applyTranscript = action(function* applyTranscript(
   draft: IThreadSession,
-  before: string,
-  text: string,
+  { Captured, Transcript, Locale }: ITranscript,
   mode: IDispatchMode | null,
   approvals: string[] = [],
   follow: ISendFollow = "stay",
 ): ActionGenerator {
-  if (draft.Draft !== before) {
-    yield* publishToNearest(draft, "Dictation/TranscriptRefused", { ThreadId: draft.ThreadId });
-    return;
-  }
-  yield* setDraft(draft, text);
+  const ownerKey = draft.ThreadId;
+  const end = draft.Draft.length;
+  const landed = resolveTranscriptCommit(
+    { ownerKey, text: Captured.Text, selection: { start: Captured.Start, end: Captured.End } },
+    { ownerKey, text: draft.Draft, selection: { start: end, end } },
+    Transcript,
+    Locale,
+  );
+  if (landed.kind !== "commit") return;
+  yield* setDraft(draft, landed.text);
   if (mode !== null) yield* handOff(send(draft, mode, approvals, follow));
 });
 
@@ -3503,13 +3535,13 @@ export const toggleCodeWrap = action(function* toggleCodeWrap(
   draft.CodeWrap[blockKey] = !wrapped;
 });
 
-/** Switches a Mermaid block between its diagram and its source. */
-export const toggleDiagramSource = action(function* toggleDiagramSource(
+/** Switches a Mermaid or Markdown block between its source and what it draws. */
+export const toggleBlockView = action(function* toggleBlockView(
   draft: IThreadSession,
   blockKey: string,
 ): ActionGenerator {
-  if (draft.DiagramSource[blockKey]) delete draft.DiagramSource[blockKey];
-  else draft.DiagramSource[blockKey] = true;
+  if (draft.SwitchedBlocks[blockKey]) delete draft.SwitchedBlocks[blockKey];
+  else draft.SwitchedBlocks[blockKey] = true;
 });
 
 /**
@@ -3523,13 +3555,19 @@ export const openDiff = action(function* openDiff(
   file: string | null = null,
   threadId: string = draft.ThreadId,
 ): ActionGenerator {
-  const panel =
-    scope === null
-      ? yield* defaultDiff(draft, yield* select(diffDefaultScope, draft))
-      : yield* newDiff(draft, scope, turnCount, file, false, threadId);
-  openSurface(draft.Panels.Right, { Kind: "diff", Panel: panel });
+  if (scope === null) yield* placeDefaultDiff(draft);
+  else {
+    const panel = yield* newDiff(draft, scope, turnCount, file, false, threadId);
+    openSurface(draft.Panels.Right, { Kind: "diff", Panel: panel });
+  }
   yield* panelChanged(draft);
 });
+
+/** The caller settles the panel. */
+export function* placeDefaultDiff(draft: IThreadSession): ActionGenerator {
+  const panel = yield* defaultDiff(draft, yield* select(diffDefaultScope, draft));
+  openSurface(draft.Panels.Right, { Kind: "diff", Panel: panel });
+}
 
 /** The scope menu's pick, which later opens start on, as stock's `setDefaultScope`. */
 export const chooseDiffScope = action(function* chooseDiffScope(
@@ -3714,6 +3752,10 @@ function* readShown(draft: IThreadSession): ActionGenerator {
   if (shown.Kind === "pullRequests") return;
   if (shown.Kind === "pullRequest") {
     yield* followPullRequest(shown.Panel);
+    return;
+  }
+  if (shown.Kind === "issue") {
+    yield* showIssue(shown.Panel);
     return;
   }
   if (shown.Kind === "browser") {
@@ -4257,9 +4299,37 @@ export const fitDetails = action(function* fitDetails(
   yield* refreshWhenShown(draft, wasShown, open);
 });
 
+// Stock's file tabs hold only a path, which its panel reads in the thread's folder of the moment.
+function* moveFiles(draft: IThreadSession): ActionGenerator {
+  const cwd = yield* select(searchRoot, draft);
+  if (cwd === null) return;
+  let moved = false;
+  for (const surface of draft.Panels.Right.Surfaces) {
+    if (surface.Kind !== "file") continue;
+    const { Panel } = surface;
+    if (Panel.Source.Kind !== "workspace" || Panel.Source.Cwd === cwd) continue;
+    Panel.Source = { Kind: "workspace", Path: Panel.Source.Path, Cwd: cwd };
+    Panel.Read = null;
+    Panel.Stale = true;
+    moved = true;
+  }
+  if (moved) yield* storePanel(draft);
+}
+
+function* moveDiff(draft: IThreadSession): ActionGenerator {
+  const panel = diffOf(draft.Panels.Right);
+  if (panel?.Status === undefined) return;
+  const cwd = yield* select(diffGitCwd, draft);
+  if (cwd === null || cwd === panel.Status.Cwd) return;
+  clearDiff(panel);
+  panel.Stale = true;
+}
+
 export const followCheckout = action(function* followCheckout(
   draft: IThreadSession,
 ): ActionGenerator {
+  yield* moveFiles(draft);
+  yield* moveDiff(draft);
   yield* readShown(draft);
   const cwd = (yield* select(threadVisible, draft))
     ? ((yield* select(checkout, draft))?.Cwd ?? null)
@@ -4312,6 +4382,10 @@ function rememberedSurface(surface: ISurface): IRememberedSurface {
     }
     case "pullRequests":
       return { Kind: "pullRequests" };
+    case "issue": {
+      const { Reference, Url, DisplayKey } = surface.Panel;
+      return { Kind: "issue", Reference: { ...Reference }, Url, DisplayKey };
+    }
     case "diff": {
       const { ThreadId, Scope, TurnCount, Latest, File, Repository, GitRepository } = surface.Panel;
       const { Commit, ComparesWith, ToolCallId } = surface.Panel;
@@ -4334,10 +4408,11 @@ function rememberedSurface(surface: ISurface): IRememberedSurface {
 
 function* storePanel(draft: IThreadSession): ActionGenerator {
   const { Open, Maximized, Width, FrontId, Surfaces, Explorer } = draft.Panels.Right;
+  const offered = Object.keys(draft.Offers.Offered).length > 0;
   yield* rememberPanelEffect({
     ThreadId: draft.ThreadId,
     Panel:
-      Open || Width !== null || Surfaces.length > 0
+      Open || Width !== null || Surfaces.length > 0 || offered
         ? {
             Open,
             Maximized,
@@ -4345,6 +4420,7 @@ function* storePanel(draft: IThreadSession): ActionGenerator {
             FrontId,
             Surfaces: Surfaces.map(rememberedSurface),
             ...(Explorer ? { Explorer } : {}),
+            ...(offered ? { Offered: { ...draft.Offers.Offered } } : {}),
           }
         : null,
   });
@@ -4371,6 +4447,11 @@ function* restoredSurface(
     const { Reference, Url, FromList, Tab } = surface;
     const panel = getDefaultPullRequestPanel(draft.EnvironmentId, Reference, Url, FromList, Tab);
     return { Kind: "pullRequest", Panel: yield* entity<IPullRequestPanel>(panel) };
+  }
+  if (surface.Kind === "issue") {
+    const { Reference, Url, DisplayKey } = surface;
+    const panel = getDefaultIssuePanel(draft.EnvironmentId, Reference, Url, DisplayKey);
+    return { Kind: "issue", Panel: yield* entity<IIssuePanel>(panel) };
   }
   if (surface.Kind === "terminal") {
     const { Id, Layout, Launches } = surface;
@@ -4427,6 +4508,7 @@ function* restorePanel(draft: IThreadSession): ActionGenerator {
   Right.Maximized = held.Maximized;
   Right.Width = held.Width;
   Right.Explorer = held.Explorer === true;
+  draft.Offers.Offered = { ...held.Offered };
 }
 
 /** Stores the panel and reads its tab on screen. The caller then runs `followLive`. */
@@ -4435,7 +4517,14 @@ export function* settlePanel(draft: IThreadSession): ActionGenerator {
   yield* readShown(draft);
 }
 
+/** For a change the person made, which the panel then won't open another tab over by itself. */
 export function* panelChanged(draft: IThreadSession): ActionGenerator {
+  draft.Offers.Choice += 1;
+  yield* panelFollowed(draft);
+}
+
+/** For a change nobody chose. */
+export function* panelFollowed(draft: IThreadSession): ActionGenerator {
   const shown = shownSurface(draft.Panels.Right);
   if (shown?.Kind === "browser" && shown.TabId === draft.Browser.Float?.TabId)
     draft.Browser.Float = null;
@@ -4487,15 +4576,17 @@ export const openFileInBrowserTab = action(function* openFileInBrowserTab(
 ): OpenGenerator {
   const inside = mediaFileReference(file.Path, file.Cwd).relativePath !== undefined;
   const failureTitle = "Unable to open file in browser";
+  const resource: AssetResource = {
+    _tag: inside ? "workspace-file" : "media-file",
+    threadId: ThreadId.make(file.ThreadId),
+    path: file.Path,
+  };
+  const folder = (yield* select(unsent, draft)) ? file.Cwd : undefined;
   const [failure, asset] = yield* attempt(
     open(
       assetUrlEffect({
         EnvironmentId: draft.EnvironmentId,
-        Resource: {
-          _tag: inside ? "workspace-file" : "media-file",
-          threadId: ThreadId.make(file.ThreadId),
-          path: file.Path,
-        },
+        Resource: folder === undefined ? resource : draftFileResource(resource, folder),
       }),
     ),
     ServerError,
@@ -4578,7 +4669,7 @@ export const followBrowserTabs = action(function* followBrowserTabs(
 ): ActionGenerator {
   if (!draft.Browser.Listed) return;
   const tabIds = panelTabs(draft.Browser).map((tab) => tab.tabId);
-  if (matchBrowserTabs(draft.Panels.Right, tabIds, openers)) yield* panelChanged(draft);
+  if (matchBrowserTabs(draft.Panels.Right, tabIds, openers)) yield* panelFollowed(draft);
 });
 
 // Follows togglePreviewPanel in apps/web/src/components/chat/useRightPanelActions.ts.
@@ -4625,7 +4716,7 @@ export const followTerminalTab = action(function* followTerminalTab(
     return;
   }
   removeSurfaces(Right, empty.map(surfaceId));
-  yield* panelChanged(draft);
+  yield* closedHere ? panelChanged(draft) : panelFollowed(draft);
   if (closedHere && Right.FrontId !== front && !(yield* typingElsewhereEffect()))
     yield* focusTerminalTab(draft);
 });
@@ -4778,6 +4869,30 @@ export const runScript = action(function* runScript(
   if (refused !== null) draft.ScriptError = refused;
   else if (script.autoOpenPreview && script.previewUrl && (yield* select(hasBrowser, draft)))
     yield* openPage(draft, { Url: script.previewUrl }, "Could not open preview");
+});
+
+/**
+ * The thread whose terminal runs a command from this one's replies: the main one, which a side chat
+ * or subagent shares only when it works in the same checkout.
+ */
+export function* commandHost(draft: IThreadSession): SelectorGenerator<IThreadSession | null> {
+  const hostId = yield* visibleThreadId(draft);
+  if (hostId === null) return null;
+  const host = (yield* getData(draft, "Selection"))?.ThreadSessions[hostId];
+  if (host === undefined) return null;
+  const own = yield* checkout(draft);
+  return own !== null && own.Cwd === (yield* checkout(host))?.Cwd ? host : null;
+}
+
+/** Runs a command from a reply. Answers why it couldn't, or null. */
+export const runReplyCommand = action(function* runReplyCommand(
+  draft: IThreadSession,
+  command: string,
+): OpenGenerator<string | null> {
+  const host = yield* select(commandHost, draft);
+  if (host === null) return "This thread's terminal isn't open here.";
+  yield* restoreSize(host);
+  return yield* runInTerminal(host.Terminal, command, false, true);
 });
 
 export function* diffLoading(draft: IThreadSession): SelectorGenerator<boolean> {

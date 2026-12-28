@@ -82,7 +82,7 @@ export function FileRowMenu(props: {
           Open preview
         </MenuItem>
       </Show>
-      <OpenFileItems path={absolute()} />
+      <OpenFileItems path={absolute()} folder={props.row.Folder} />
       <Show when={!props.row.Folder}>
         <MenuItem onClick={() => download(props.root, props.row.Path)}>Download</MenuItem>
       </Show>

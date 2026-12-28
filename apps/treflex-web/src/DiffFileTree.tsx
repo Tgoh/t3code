@@ -1,5 +1,6 @@
 import { FileTree as TreeModel, type FileTreeSortComparator } from "@pierre/trees";
 import { T3_PIERRE_ICONS } from "@t3tools/shared/fileTreeIcons";
+import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js";
 
 import { type IDiffTreeFile, listedOrder, treeNames } from "./diffTree";
@@ -22,6 +23,7 @@ export default function DiffFileTree(props: {
   /** The file a view opened the diff at, by path. */
   selected: IJump | null;
   onSelect: (path: string) => void;
+  footer?: JSX.Element;
 }) {
   let names = treeNames([]);
   let order: FileTreeSortComparator = () => 0;
@@ -174,6 +176,7 @@ export default function DiffFileTree(props: {
         </Show>
       </div>
       <div ref={mount} class="flex min-h-0 flex-1 flex-col" />
+      {props.footer}
     </div>
   );
 }

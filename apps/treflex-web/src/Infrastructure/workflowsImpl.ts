@@ -23,6 +23,7 @@ import {
   saveWorkflowFileEffect,
   workflowFilesEffect,
   workflowRunEffect,
+  workflowRunsAboutEffect,
 } from "./workflows";
 
 const allowAll = { authorize: () => Effect.void };
@@ -61,6 +62,9 @@ export const workflowImplementations = [
       throw error;
     }
   }),
+  implementation(workflowRunsAboutEffect, (input) =>
+    inEnvironment(input.EnvironmentId, request(WS_METHODS.workflowsAbout, input.Item)),
+  ),
   implementation(answerWorkflowEffect, async (input) => {
     await inEnvironment(
       input.EnvironmentId,

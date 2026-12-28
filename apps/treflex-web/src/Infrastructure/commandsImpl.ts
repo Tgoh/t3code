@@ -13,6 +13,7 @@ import {
   forkSideChat,
   forkThreadFromRun,
   interruptThreadTurn,
+  linkThreadIssue,
   linkThreadPullRequest,
   markThreadUnread,
   mergeThreadBack,
@@ -32,6 +33,7 @@ import {
   startThreadTurn,
   stopThreadSession,
   unarchiveThread,
+  unlinkThreadIssue,
   unlinkThreadPullRequest,
   unpinThread,
   unsettleThread,
@@ -58,6 +60,7 @@ import { resolveWorkspaceFilePath } from "@t3tools/shared/path";
 import {
   CommandId,
   EnvironmentId,
+  IssueTrackerKind,
   MessageId,
   NodeId,
   ORCHESTRATION_V2_WS_METHODS,
@@ -66,6 +69,7 @@ import {
   type ProjectEntry,
   ProjectId,
   ProjectReadFileError,
+  ProjectSearchContentsError,
   ProjectWriteFileError,
   RunId,
   RuntimeRequestId,
@@ -99,15 +103,18 @@ import {
   assetUrlEffect,
   browseFoldersEffect,
   fileKindsEffect,
+  fileSizeEffect,
   type IFileEntry,
   listEntriesEffect,
   olderSettledEffect,
   threadFamilyEffect,
+  searchContentsEffect,
   searchEntriesEffect,
   searchThreadsEffect,
   cloneControlEffect,
   closeTerminalEffect,
   newProjectEffect,
+  openEditorLinkEffect,
   openInEditorEffect,
   openInFileManagerEffect,
   projectCommandEffect,
@@ -625,6 +632,33 @@ export const threadCommandImpl = implementation(threadCommandEffect, async (inpu
           number: command.Number,
         }),
       ));
+    case "linkIssue": {
+      const { Reference, Url, DisplayKey, Title } = command;
+      return void (await run(
+        linkThreadIssue({
+          ...common,
+          projectId: ProjectId.make(Reference.ProjectId),
+          tracker: IssueTrackerKind.make(Reference.Tracker),
+          host: Reference.Host,
+          scope: Reference.Scope,
+          key: Reference.Key,
+          url: Url,
+          displayKey: DisplayKey,
+          title: Title,
+          source: "manual",
+        }),
+      ));
+    }
+    case "unlinkIssue":
+      return void (await run(
+        unlinkThreadIssue({
+          ...common,
+          tracker: IssueTrackerKind.make(command.Reference.Tracker),
+          host: command.Reference.Host,
+          scope: command.Reference.Scope,
+          key: command.Reference.Key,
+        }),
+      ));
     case "watchPullRequest":
       return void (await run(
         watchThreadPullRequest({
@@ -723,6 +757,39 @@ export const searchEntriesImpl = implementation(searchEntriesEffect, async (inpu
     action?.signal,
   );
   return { Entries: result.entries.map(fileEntry), Truncated: result.truncated };
+});
+
+const isContentSearchError = Schema.is(ProjectSearchContentsError);
+
+export const searchContentsImpl = implementation(searchContentsEffect, async (input, action) => {
+  try {
+    const result = await inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.projectsSearchContents, {
+        cwd: input.Cwd,
+        query: input.Query,
+        limit: input.Limit,
+        caseSensitive: input.CaseSensitive,
+        wholeWord: input.WholeWord,
+        useRegex: input.UseRegex,
+      }),
+      action?.signal,
+    );
+    return {
+      Kind: "found",
+      Matches: result.matches.map((match) => ({ ...match, matchRanges: [...match.matchRanges] })),
+      Truncated: result.truncated,
+      InvalidRegex: input.UseRegex && result.regexFallbackError !== undefined,
+    };
+  } catch (error) {
+    if (
+      isServerError(error) &&
+      isContentSearchError(error.cause) &&
+      error.cause.failure === "search_index_scan_timed_out"
+    )
+      return { Kind: "indexing", Message: error.message };
+    throw error;
+  }
 });
 
 const fileEntry = ({ path, kind, ignored }: ProjectEntry): IFileEntry => ({
@@ -854,6 +921,15 @@ export const fileKindsImpl = implementation(fileKindsEffect, async (input, actio
   return result.entries.map((entry) => entry?.kind ?? null);
 });
 
+export const fileSizeImpl = implementation(fileSizeEffect, async (input, action) => {
+  const result = await inEnvironment(
+    input.EnvironmentId,
+    request(WS_METHODS.filesystemGetMetadata, { paths: [input.Path] }),
+    action?.signal,
+  );
+  return result.entries[0]?.byteLength ?? null;
+});
+
 // Follows searchRoot and literalFile in apps/web/src/components/ChatMarkdown.tsx.
 export const agentFileImpl = implementation(agentFileEffect, (input, action) => {
   const exactPath = exactLinkPath(input.Path);
@@ -947,6 +1023,10 @@ export const openInEditorImpl = implementation(openInEditorEffect, async (input)
     }),
   );
   return editor;
+});
+
+export const openEditorLinkImpl = implementation(openEditorLinkEffect, (input) => {
+  window.location.assign(input.Url);
 });
 
 export const closeTerminalImpl = implementation(closeTerminalEffect, async (input) => {

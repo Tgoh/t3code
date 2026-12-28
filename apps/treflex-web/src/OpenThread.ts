@@ -65,6 +65,8 @@ declare module "treflex" {
     "Thread/RewindProgress": { ThreadId: string };
     /** A run or a message the person sent arrived or changed. */
     "Thread/TurnsChanged": { ThreadId: string };
+    /** A subagent or a turn's checkpoint arrived or changed. */
+    "Thread/WorkArrived": { ThreadId: string };
     "Thread/CheckoutChanged": { ThreadId: string };
     "Thread/WorkspaceChanged": { ThreadId: string };
     "Thread/RequestsSettled": {
@@ -609,6 +611,8 @@ function* applyItem(draft: IOpenThread, item: IWireThreadItem): ActionGenerator 
     (item.event.type === "message.updated" && item.event.payload.role === "user")
   )
     yield* announceTurns(draft);
+  if (item.event.type === "subagent.updated" || item.event.type === "checkpoint.captured")
+    yield* publishToNearest(draft, "Thread/WorkArrived", { ThreadId: draft.ThreadId });
   if (LINEAGE_EVENTS.has(item.event.type)) yield* handOff(lookUpLineageTitles(draft));
 }
 
@@ -781,7 +785,7 @@ function mergeOlderRows(draft: IOpenThread, items: IWireHistoryPage["items"]): v
 }
 
 // The thread folder's own checkpoint: a tracked repository's for the same run has no ordinal.
-function checkpointOfRun(draft: IOpenThread, runId: string | null) {
+export function checkpointOfRun(draft: IOpenThread, runId: string | null) {
   if (runId === null) return undefined;
   return Object.values(draft.Checkpoints).find(
     (checkpoint) => checkpoint.runId === runId && checkpoint.appRunOrdinal !== null,
@@ -865,6 +869,14 @@ export function* turnRepositories(
     checkpoints: Object.values(draft.Checkpoints),
     checkpointScopes: Object.values(draft.CheckpointScopes),
   } as never);
+}
+
+/** One run's, for an action, which can't be handed the map. */
+export function* repositoriesOfRun(
+  draft: IOpenThread,
+  runId: string,
+): SelectorGenerator<ReadonlyArray<TurnRepositoryChanges> | null> {
+  return (yield* turnRepositories(draft)).get(runId) ?? null;
 }
 
 /** A file change's path in its run's checkpoint, the path the turn diff names it by. */

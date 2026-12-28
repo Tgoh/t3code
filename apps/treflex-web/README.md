@@ -95,7 +95,7 @@ Rows follow stock's behaviour, and an upstream sync ports behaviour changes to t
 - `timelineLayout.ts`, `TimelineResponse.tsx` folds and grouping (the `entryFacts` row still follows)
 - `TurnStatus.tsx` working timer, `turnActivity.ts` current activity label
 - `markdownImage.ts` `imageSizeStyle`, `Markdown.tsx` `ShownImage`, standalone images
-- `Markdown.tsx` `ShownVideo`, `ShownAudio`, `MediaViewer`, `ImageDialog.tsx` `MediaDialog`
+- `Markdown.tsx` `ShownVideo`, `ShownAudio`
 - `TimelineRows.tsx` `QueuedMessage` and `AttachmentFile`
 - `changedFilesTree.ts`, `Infrastructure/changedFilesMemory.ts`, the changed-files card (stock deleted its own)
 - `addProjectPalette.ts`, `AddProject.tsx` key handling

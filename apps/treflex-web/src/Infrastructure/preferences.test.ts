@@ -33,6 +33,7 @@ describe("this device's preferences", () => {
       "t3code.renderTable": "false",
       "t3code.renderBrowserFile": "false",
       "t3code.renderMermaid": "false",
+      "t3code:remote-open-hint-seen": "true",
       "reflex-web:diff-scope": '"latest-turn"',
       "t3code.diffFileTreeOpen": "true",
       "t3code:diff-file-tree-width": "240",
@@ -64,8 +65,10 @@ describe("this device's preferences", () => {
       RenderTable: false,
       RenderHtml: false,
       RenderMermaid: false,
+      EditorLinkOpened: true,
       DiffScope: "latest-turn",
       DiffTreeOpen: true,
+      PullRequestTreeOpen: false,
       DiffTreeWidth: 240,
       DiffHidesTests: true,
       FoldedLimits: { a: true },
@@ -73,6 +76,7 @@ describe("this device's preferences", () => {
       LinkedPullRequestsSort: "blocked",
       PressureDismissals: [{ environmentId: "env-1", kind: "disk", since: null, until: 7 }],
       PullRequestComments: { Bots: true, Resolved: false },
+      MergeMethod: "merge",
     });
     vi.unstubAllGlobals();
   });
@@ -103,8 +107,10 @@ describe("this device's preferences", () => {
       RenderTable: true,
       RenderHtml: true,
       RenderMermaid: true,
+      EditorLinkOpened: false,
       DiffScope: "branch",
       DiffTreeOpen: false,
+      PullRequestTreeOpen: false,
       DiffTreeWidth: null,
       DiffHidesTests: false,
       FoldedLimits: {},
@@ -112,6 +118,7 @@ describe("this device's preferences", () => {
       LinkedPullRequestsSort: "updated",
       PressureDismissals: [],
       PullRequestComments: { Bots: false, Resolved: false },
+      MergeMethod: "merge",
     });
     vi.unstubAllGlobals();
   });

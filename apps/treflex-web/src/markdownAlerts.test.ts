@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { markdownHtml } from "./markdownFootnotes";
+import { lexMarkdownFile, markdownHtml } from "./markdownFootnotes";
 import { createMarkdownLexer } from "./markdownLexer";
 
 const html = (text: string, Breaks = true) =>
@@ -10,9 +10,26 @@ const html = (text: string, Breaks = true) =>
     })(text).Blocks,
   ).replace(/\n/g, "");
 
-const NOTE = '<blockquote data-alert="note"><p data-alert-label>Note</p>';
+const NOTE =
+  '<blockquote role="note" data-markdown-alert="note"><p data-markdown-alert-label>Note</p>';
 
-describe("a host's notes", () => {
+describe("notes", () => {
+  it("shows in messages from either side and in files, within lists, quotes and footnotes", () => {
+    const text = "> [!NOTE]\n> one\n\n- > [!NOTE]\n  > two\n\n> > [!NOTE]\n> > three";
+    const note = "[^1]: > [!NOTE]\n    > four";
+    const lexed = [
+      ...[true, false].map((fromUser) => createMarkdownLexer(fromUser)(text).Blocks),
+      createMarkdownLexer(false, { Inert: true })(text).Blocks,
+      lexMarkdownFile(text),
+    ];
+    for (const blocks of lexed) expect(markdownHtml(blocks).split(NOTE)).toHaveLength(4);
+    for (const blocks of [
+      createMarkdownLexer(false)(`a[^1]\n\n${note}`).Blocks,
+      lexMarkdownFile(`a[^1]\n\n${note}`),
+    ])
+      expect(markdownHtml(blocks)).toContain(NOTE);
+  });
+
   it("takes the marker off, whether or not a line break breaks the line", () => {
     for (const breaks of [true, false])
       expect(html("> [!NOTE]\n> **Read** this", breaks)).toBe(

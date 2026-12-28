@@ -5,11 +5,14 @@ import {
   type DiffsTheme,
   getResolvedOrResolveTheme,
   getSharedHighlighter,
+  hastToHtml,
   registerCustomTheme,
   setCustomExtension,
   type SupportedLanguages,
 } from "@pierre/diffs";
 import { getFiletypeFromFileName } from "@pierre/diffs/utils/getFiletypeFromFileName";
+
+import { createIncrementalHighlightedDocument, highlightCodeToHast } from "./stockFiles";
 
 // Follows apps/web/src/lib/syntaxHighlighting.ts, readableSyntaxTheme.ts and diffRendering.ts
 // (DIFF_THEME_NAMES), and UncachedShikiCodeBlock in
@@ -120,6 +123,64 @@ export async function createFileTokenizer(
 export async function highlightToTokens(code: string, language: string, scheme: "light" | "dark") {
   const highlighter = await highlighterFor(language);
   return highlighter.codeToTokens(code, { lang: language, theme: THEME_NAMES[scheme] }).tokens;
+}
+
+/** The colored tokens of one line of the file at `path`, or null when it has no syntax. */
+export async function highlightLine(path: string, line: string, scheme: "light" | "dark") {
+  const language = getFiletypeFromFileName(path);
+  if (language === "text") return null;
+  return (await highlightToTokens(line, language, scheme))[0] ?? null;
+}
+
+/** Highlights code still being written into an element, touching only the lines that changed. */
+export interface IStreamedHighlight {
+  Draw: (code: string) => void;
+  Dispose: () => void;
+}
+
+// Follows UncachedShikiCodeBlock, as above, and HighlightedCodeLines.tsx beside it.
+export async function streamHighlight(
+  container: HTMLElement,
+  language: string,
+  scheme: "light" | "dark",
+): Promise<IStreamedHighlight> {
+  const highlighter = await highlighterFor(language);
+  const theme = THEME_NAMES[scheme];
+  const read = createIncrementalHighlightedDocument(highlighter, language, theme);
+  const documentOf = (code: string) => {
+    try {
+      return read(code);
+    } catch {
+      return highlightCodeToHast(highlighter, code, "text", theme);
+    }
+  };
+  type Pre = Extract<ReturnType<typeof read>["children"][number], { tagName: string }>;
+  let element: Element | null = null;
+  let drawn: Pre["children"] = [];
+  return {
+    Draw: (code) => {
+      const pre = documentOf(code).children[0];
+      const body = pre?.type === "element" ? pre.children[0] : undefined;
+      if (pre?.type !== "element" || body?.type !== "element") return;
+      if (element === null) {
+        container.innerHTML = hastToHtml([{ ...pre, children: [{ ...body, children: [] }] }]);
+        element = container.querySelector("code")!;
+      }
+      const places = element.childNodes;
+      for (const [index, node] of body.children.entries()) {
+        if (node === drawn[index]) continue;
+        const place = places[index];
+        if (node.type === "text") {
+          if (place === undefined) element.append(node.value);
+        } else if (node.type !== "element") continue;
+        else if (place instanceof Element) place.innerHTML = hastToHtml(node.children);
+        else element.insertAdjacentHTML("beforeend", hastToHtml([node]));
+      }
+      while (places.length > body.children.length) element.lastChild!.remove();
+      drawn = body.children;
+    },
+    Dispose: () => read.dispose(),
+  };
 }
 
 export async function highlightToHtml(

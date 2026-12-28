@@ -15,6 +15,7 @@ import { defineEffect, generateGuid, type ActionGenerator, type Effect } from "t
 import type { INewWorktree } from "../draftWorkspace";
 import type { IFileReadError, IPreviewText } from "../filePreview";
 import type { IOlderCursor, IOlderRows } from "../olderSettled";
+import type { IIssueReference } from "./issues";
 import type { IWireProjection, IWireTurnItem } from "./wire";
 
 export type IWireAttachment = Extract<
@@ -302,6 +303,14 @@ export type IThreadCommand =
   | ({ Kind: "linkPullRequest"; Url: string } & IPullRequestKey)
   | ({ Kind: "unlinkPullRequest" } & IPullRequestKey)
   | ({ Kind: "watchPullRequest"; Watching: boolean } & IPullRequestKey)
+  | {
+      Kind: "linkIssue";
+      Reference: IIssueReference;
+      Url: string;
+      DisplayKey: string;
+      Title: string;
+    }
+  | { Kind: "unlinkIssue"; Reference: IIssueReference }
   /** Null stops the thread's own turn, for a subagent whose parent this client can't see. */
   | { Kind: "stopSubagent"; SubagentId: string | null }
   | { Kind: "stopWorkflow"; SubagentId: string }
@@ -387,6 +396,33 @@ export const searchEntriesEffect = defineEffect<ISearchEntriesEffect, IProjectEn
   "searchEntries",
 );
 
+export interface IContentMatch {
+  path: string;
+  lineNumber: number;
+  lineContent: string;
+  matchRanges: Array<{ start: number; end: number }>;
+}
+
+type IContentAnswer =
+  | { Kind: "found"; Matches: IContentMatch[]; Truncated: boolean; InvalidRegex: boolean }
+  /** The server hasn't finished its first pass over the folder. */
+  | { Kind: "indexing"; Message: string };
+
+interface ISearchContentsEffect extends Effect {
+  $Type: "searchContents";
+  EnvironmentId: string;
+  Cwd: string;
+  Query: string;
+  Limit: number;
+  CaseSensitive: boolean;
+  WholeWord: boolean;
+  UseRegex: boolean;
+}
+
+export const searchContentsEffect = defineEffect<ISearchContentsEffect, IContentAnswer>(
+  "searchContents",
+);
+
 interface IListEntriesEffect extends Effect {
   $Type: "listEntries";
   EnvironmentId: string;
@@ -414,6 +450,16 @@ export const fileKindsEffect = defineEffect<
   IFileKindsEffect,
   Array<"file" | "directory" | "other" | null>
 >("fileKinds");
+
+interface IFileSizeEffect extends Effect {
+  $Type: "fileSize";
+  EnvironmentId: string;
+  /** An absolute host path, or a `~/` one. */
+  Path: string;
+}
+
+/** Null for a folder, or a file that's missing or unreadable. */
+export const fileSizeEffect = defineEffect<IFileSizeEffect, number | null>("fileSize");
 
 interface IAgentFileEffect extends Effect {
   $Type: "agentFile";
@@ -531,6 +577,14 @@ interface IOpenInEditorEffect extends Effect {
 
 /** Answers the editor it opened. */
 export const openInEditorEffect = defineEffect<IOpenInEditorEffect, string>("openInEditor");
+
+interface IOpenEditorLinkEffect extends Effect {
+  $Type: "openEditorLink";
+  Url: string;
+}
+
+/** Hands an editor's own link to this machine, which doesn't say whether an editor took it. */
+export const openEditorLinkEffect = defineEffect<IOpenEditorLinkEffect, void>("openEditorLink");
 
 export const threadDiffEffect = defineEffect<IThreadDiffEffect, ITurnDiff>("threadDiff");
 

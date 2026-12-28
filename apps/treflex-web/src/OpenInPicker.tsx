@@ -1,4 +1,5 @@
 import { Dynamic } from "@solidjs/web";
+import type { EditorId } from "@t3tools/contracts";
 import { createSignal, For, Show } from "solid-js";
 import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
@@ -7,7 +8,8 @@ import { editorLabel } from "./editors";
 import Environment, { editors, openInFileManager, openMode, preferEditor } from "./Environment";
 import { openWithEditor } from "./Files";
 import { ChevronDown, Folder, SquareArrowOutUpRight } from "./icons";
-import { editorUnavailableReason } from "./remoteOpen";
+import { setPreferences } from "./Preferences";
+import { editorUnavailableReason, remoteOpenHint } from "./remoteOpen";
 import { Button } from "./ui/Button";
 import { MenuItem, MenuItemLabel, MenuPopup, openMenuFromKeys } from "./ui/Menu";
 import { Presence } from "./ui/Presence";
@@ -20,9 +22,27 @@ export function EditorIcon(props: { editor: string }) {
   );
 }
 
+/** An editor menu's last line while no editor link was opened from this browser yet. */
+export function EditorLinkHint() {
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const environmentOpenMode = useSelect(openMode, environment);
+  return (
+    <Show
+      when={
+        environmentOpenMode() === "remote-links" &&
+        !environmentState().Local.Preferences.EditorLinkOpened
+      }
+    >
+      <MenuItem disabled>{remoteOpenHint(environmentState().Label)}</MenuItem>
+    </Show>
+  );
+}
+
 // Follows OpenInPicker in apps/web/src/components/chat/OpenInPicker.tsx, as the Files header has it.
 export function OpenInPicker(props: {
   path: string;
+  folder: boolean;
   /** A file manager opens a folder and shows a file in its own; null for a path not yet known. */
   fileManager: "open" | "reveal" | null;
 }) {
@@ -33,14 +53,23 @@ export function OpenInPicker(props: {
   const dispatch = useDispatch();
   const [menu, setMenu] = createSignal<HTMLElement | null>(null);
   const unavailable = () =>
-    editorUnavailableReason(environmentOpenMode(), environmentState().Label);
-  const cannotOpen = (editor: string | null) =>
+    editorUnavailableReason(
+      environmentOpenMode(),
+      environmentState().Label,
+      environmentEditors().Available,
+    );
+  const cannotOpen = (editor: EditorId | null) =>
     editor === null || (editor === "file-manager" && props.fileManager === null);
   const preferred = () => (unavailable() === null ? environmentEditors().Preferred : null);
-  const open = (editor: string) => {
-    if (editor === "file-manager" && props.fileManager === "reveal")
+  const open = (editor: EditorId) => {
+    if (editor === "file-manager" && props.fileManager === "reveal") {
       void dispatch(openInFileManager, environment, props.path, true);
-    else void dispatch(openWithEditor, environment, props.path, editor, "Unable to open file");
+      return;
+    }
+    const failure = "Unable to open file";
+    void dispatch(openWithEditor, environment, props.path, editor, failure, props.folder);
+    if (environmentOpenMode() === "remote-links")
+      void dispatch(setPreferences, environment, { EditorLinkOpened: true });
   };
   return (
     <div role="group" aria-label="Open in editor" class="flex w-fit shrink-0">
@@ -100,6 +129,7 @@ export function OpenInPicker(props: {
                   </MenuItem>
                 )}
               </For>
+              <EditorLinkHint />
             </Show>
           </MenuPopup>
         )}

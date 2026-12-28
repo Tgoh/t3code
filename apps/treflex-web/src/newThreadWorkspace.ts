@@ -304,6 +304,7 @@ export const moveDraftBranch = action(function* moveDraftBranch(
 /**
  * Checks a pull request out for a new thread, into a worktree of its own or the project's folder,
  * and answers why it failed. Follows usePullRequestDraftThread in apps/web/src/components/chat.
+ * `said` is the toast for a checkout that's on the latest commit.
  */
 export const checkoutPullRequest = action(
   function* checkoutPullRequest(
@@ -311,6 +312,7 @@ export const checkoutPullRequest = action(
     reference: string,
     mode: IEnvMode,
     term: string,
+    said: { Title: string; Description: string } | null = null,
   ): OpenGenerator<string | null> {
     const cwd = (yield* select(checkout, draft))?.Cwd;
     if (cwd === undefined || !(yield* changeable(draft))) return null;
@@ -342,7 +344,7 @@ export const checkoutPullRequest = action(
         Title: "Checked out, but not confirmed on the latest commit",
         Description: `This checkout could not be confirmed at the ${term}'s latest commit, so its code may differ. Local commits or uncommitted work keep a checkout where it is.`,
       });
-    }
+    } else if (said !== null) yield* toast({ Kind: "success", ...said });
     return null;
   },
   { whileRunning: "ignore" },
@@ -441,6 +443,11 @@ export function* readyWorkspace(
   draft: IThreadSession,
   projectId: string,
 ): OpenGenerator<IReadyWorkspace> {
+  if (yield* inFlight(checkoutPullRequest, draft))
+    return {
+      Refused: true,
+      Reason: "The pull request is still being checked out. Send again once it's ready.",
+    };
   if (draft.Workspace?.TracksGit === null) yield* readTracksGit(draft);
   yield* readFileMode(draft);
   yield* followBranch(draft);

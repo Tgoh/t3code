@@ -3,7 +3,6 @@ import {
   workflowReferenceIssue,
   workflowReferenceLabel,
   workflowReferencePullRequest,
-  workflowReferenceThreadId,
   type WorkflowRunNode,
   workflowRunState,
   type WorkflowRunTone,
@@ -30,6 +29,7 @@ import { minute } from "./Infrastructure/clock";
 import type { WorkflowInboxLinks } from "./stockWorkflows";
 import { relativeTimeAgo } from "./timestamps";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "./ui/Empty";
+import { type IRunPane, runPaneOf } from "./workflowPane";
 
 // Follows WorkflowsEmpty.tsx, WorkflowRunProgress.tsx, WorkflowReferences.tsx and the chip and
 // state word of WorkflowRunFeed.tsx, all in apps/web/src/components/workflows.
@@ -176,18 +176,16 @@ const CHIP_ACTS =
 export const isWebUrl = (url: string | null): url is string =>
   url !== null && /^https?:\/\//i.test(url);
 
-/** Opens a thread of the picked run in place of the run. `opener` takes focus back when it closes. */
-export const OpenRunThread = createContext<(threadId: string, opener: HTMLElement) => void>(
-  () => {},
-);
+/** Shows something of the picked run in its place. `opener` takes focus back when it closes. */
+export const OpenRunPane = createContext<(pane: IRunPane, opener: HTMLElement) => void>(() => {});
 
-/** Something the run touched: a thread opens in place of the run, and anything else on the web. */
+/** Something the run touched, which opens in place of the run where this client has a view of it. */
 export function WorkflowReferenceChip(props: {
   reference: IShownReference;
   /** On a step, where the label is enough. */
   small?: boolean;
 }) {
-  const openThread = useContext(OpenRunThread);
+  const openPane = useContext(OpenRunPane);
   const label = () => workflowReferenceLabel(props.reference);
   const title = () => (props.reference.title === label() ? "" : props.reference.title);
   const name = () => (title() === "" ? label() : `${label()} ${title()}`);
@@ -212,13 +210,13 @@ export function WorkflowReferenceChip(props: {
         </span>
       }
     >
-      <Match when={workflowReferenceThreadId(props.reference)}>
-        {(threadId) => (
+      <Match when={runPaneOf(props.reference)}>
+        {(pane) => (
           <button
             type="button"
             aria-label={name()}
             class={`${CHIP} ${CHIP_ACTS} ${size()}`}
-            onClick={(event) => openThread(threadId(), event.currentTarget)}
+            onClick={(event) => openPane(pane(), event.currentTarget)}
           >
             {content()}
           </button>

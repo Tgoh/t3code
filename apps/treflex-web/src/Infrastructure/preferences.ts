@@ -6,12 +6,14 @@ import {
   LINKED_PULL_REQUEST_SORTS,
   type LinkedPullRequestSort,
 } from "@t3tools/client-runtime/thread-pull-requests";
+import type { PullRequestMergeMethod } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { defineEffect, type Effect, implementation } from "treflex";
 
 import { type IAppearanceMode, isAppearanceMode } from "../colorScheme";
 import type { IDiffDefaultScope } from "../Diff";
 import type { ICommentFilter } from "../pullRequestConversation";
+import { isMergeMethod } from "../pullRequestRules";
 import { clockNow } from "../timestamps";
 
 /** This device's choices. Each field keeps the localStorage key and value shape it always had. */
@@ -46,10 +48,14 @@ export interface IPreferences {
   RenderHtml: boolean;
   /** The Files preview shows a Mermaid file as a diagram rather than as source. */
   RenderMermaid: boolean;
+  /** An editor link was opened once, so the menus stop saying what one needs. */
+  EditorLinkOpened: boolean;
   DiffScope: IDiffDefaultScope;
   /** The diff shows its files as a folder tree beside the changes. */
   DiffTreeOpen: boolean;
-  /** The dragged width of that tree, or null for the default. */
+  /** A pull request's Code tab shows its files as a folder tree beside the changes. */
+  PullRequestTreeOpen: boolean;
+  /** The dragged width of either tree, or null for the default. */
   DiffTreeWidth: number | null;
   /** The diff leaves test files out. */
   DiffHidesTests: boolean;
@@ -62,6 +68,8 @@ export interface IPreferences {
   PressureDismissals: HostPressureDismissal[];
   /** The kinds of comment a pull request's Summary shows besides people's open ones. */
   PullRequestComments: ICommentFilter;
+  /** The merge method last picked in any pull request. */
+  MergeMethod: PullRequestMergeMethod;
 }
 
 export type IVoiceDestination = "server" | "off" | null;
@@ -131,12 +139,15 @@ const KEYS = {
   RenderTable: "t3code.renderTable",
   RenderHtml: "t3code.renderBrowserFile",
   RenderMermaid: "t3code.renderMermaid",
+  EditorLinkOpened: "t3code:remote-open-hint-seen",
   DiffScope: "reflex-web:diff-scope",
   DiffTreeOpen: "t3code.diffFileTreeOpen",
+  PullRequestTreeOpen: "t3code.pullRequestFileTreeOpen",
   DiffHidesTests: "t3code.diffHideTestFiles",
   FoldedLimits: "reflex-web:folded-limits",
   LastScripts: "t3code:last-invoked-script-by-project",
   LinkedPullRequestsSort: "t3code.linkedPullRequestsSort",
+  MergeMethod: "reflex-web:pull-request-merge-method",
   PressureDismissals: "t3code:host-pressure-dismissals",
 } as const;
 
@@ -204,6 +215,8 @@ const diffScope = (held: unknown): IDiffDefaultScope =>
 const linkedSort = (held: unknown): LinkedPullRequestSort =>
   LINKED_PULL_REQUEST_SORTS.find((sort) => sort === held) ?? "updated";
 
+const mergeMethod = (held: unknown): PullRequestMergeMethod =>
+  isMergeMethod(held) ? held : "merge";
 const isDismissals = Schema.is(HostPressureDismissals);
 const dismissals = (held: unknown): HostPressureDismissal[] =>
   isDismissals(held) ? [...held] : [];
@@ -235,8 +248,10 @@ export function readPreferences(): IPreferences {
     RenderTable: readJson(KEYS.RenderTable) !== false,
     RenderHtml: readJson(KEYS.RenderHtml) !== false,
     RenderMermaid: readJson(KEYS.RenderMermaid) !== false,
+    EditorLinkOpened: readJson(KEYS.EditorLinkOpened) === true,
     DiffScope: diffScope(readJson(KEYS.DiffScope)),
     DiffTreeOpen: readJson(KEYS.DiffTreeOpen) === true,
+    PullRequestTreeOpen: readJson(KEYS.PullRequestTreeOpen) === true,
     DiffTreeWidth: storedWidth(readJson(WIDTH_KEYS.DiffTreeWidth)),
     DiffHidesTests: readJson(KEYS.DiffHidesTests) === true,
     FoldedLimits: flags(readJson(KEYS.FoldedLimits)),
@@ -244,6 +259,7 @@ export function readPreferences(): IPreferences {
     LinkedPullRequestsSort: linkedSort(readJson(KEYS.LinkedPullRequestsSort)),
     PressureDismissals: dismissals(readJson(KEYS.PressureDismissals)),
     PullRequestComments: { Bots: comments.bots === true, Resolved: comments.resolved === true },
+    MergeMethod: mergeMethod(readJson(KEYS.MergeMethod)),
   };
 }
 

@@ -30,6 +30,7 @@ import {
   type ActionGenerator,
   type Entity,
   type Id,
+  inFlight,
   isEnded,
   type OpenGenerator,
   type SelectorGenerator,
@@ -87,7 +88,7 @@ import { followBrowser, getDefaultBrowser, type IBrowser } from "./Browser";
 import { getDefaultGitWork, type IGitWork } from "./GitWork";
 import { newThreadModelOverride } from "./newThreadDefaults";
 import { moveDraftBranch, readHead } from "./newThreadWorkspace";
-import { type IRemoteOpenMode, remoteOpenMode } from "./remoteOpen";
+import { type IRemoteOpenMode, remoteEditors, remoteOpenMode } from "./remoteOpen";
 import {
   clockNowEffect,
   type IPreferences,
@@ -96,7 +97,13 @@ import {
   storeEditorEffect,
 } from "./Infrastructure/preferences";
 import { SETTLED_PAGE } from "./olderSettled";
-import { fillSettled, followDevice, setPreferences, sidebarStops } from "./Preferences";
+import {
+  closeFilteredNotifications,
+  fillSettled,
+  followDevice,
+  setPreferences,
+  sidebarStops,
+} from "./Preferences";
 import type { IShelves } from "./sidebarLayout";
 import type { IAccessPage } from "./AccessPage";
 import { type IArchivePage, loadArchived } from "./ArchivePage";
@@ -245,8 +252,14 @@ import {
   threadProjectId,
   Files,
 } from "./ThreadSession";
+import { type IIssuesPage, openIssues, readIssues, selectedIssue } from "./IssuesPage";
+import { followPanels } from "./ProactivePanels";
+import { type IPullsPage, openPulls, readList, selectedPull } from "./PullRequestsPage";
+import type { IReviewGuide } from "./ReviewGuide";
+import { followGuide, followGuides, openGuide, showTour, tellOfGuide } from "./ReviewGuides";
 import { getDefaultScriptEdits, type IScriptEdits, threadScripts } from "./ScriptEdits";
 import { workflowParentId } from "./workflowOpening";
+import { shownPane } from "./workflowPane";
 import type { IDefinitionDraft, IWorkflowsPage } from "./WorkflowsPage";
 import type { IEnvironmentSession } from "./Infrastructure/environmentInfo";
 
@@ -296,6 +309,11 @@ export interface IEnvironment extends Entity<IEnvironment> {
     AccessPage: IAccessPage | null;
     DevicesPage: IDevicesPage | null;
     WorkflowsPage: IWorkflowsPage | null;
+    /** Kept once it has shown, with its rows and tabs, as the Pull requests page is, unlike the other pages. */
+    IssuesPage: IIssuesPage | null;
+    PullRequestsPage: IPullsPage | null;
+    /** The review guides of the pull requests shown, by `pullRequestKey`. */
+    Guides: Record<string, IReviewGuide>;
     /** Unsent reasons for answers to workflow questions, by question. */
     WorkflowReasons: Record<string, string>;
     /** Workflow files edited here, by name. */
@@ -364,6 +382,9 @@ export function* newEnvironment(
     AccessPage: null,
     DevicesPage: null,
     WorkflowsPage: null,
+    IssuesPage: null,
+    PullRequestsPage: null,
+    Guides: {},
     WorkflowReasons: {},
     WorkflowDrafts: {},
     Drafts: getDefaultDrafts(),
@@ -601,8 +622,12 @@ export const followLive = action(function* followLive(draft: IEnvironment): Acti
   for (const session of Object.values(draft.Local.ThreadSessions)) {
     if (!placed.has(session.ThreadId) && (yield* placeSession(session, null)))
       yield* followBrowserAt(draft, session, null);
-    // A draft is never placed, but its page shows its checkout.
-    if (session.NewThreadProjectId !== null) yield* handOff(followCheckout(session));
+    // A draft is never placed, but its page shows its checkout and its browser tabs.
+    if (session.NewThreadProjectId !== null) {
+      yield* handOff(followCheckout(session));
+      const selected = session.ThreadId === draft.Local.SelectedThreadId;
+      yield* followBrowserAt(draft, session, selected ? "main" : null);
+    }
   }
   for (const [threadId, place] of placed) {
     const session = yield* sessionOf(draft, threadId);
@@ -612,6 +637,7 @@ export const followLive = action(function* followLive(draft: IEnvironment): Acti
   }
   for (const threadId of besidePlaced(draft))
     if (!placed.has(threadId)) yield* openStream(draft, threadId);
+  yield* handOff(followPanels(draft));
 });
 
 /** Only the main thread's panel has browser tabs. */
@@ -1169,6 +1195,8 @@ const COMMAND_FAILURES: Partial<Record<IThreadCommand["Kind"], string>> = {
   delete: "Failed to delete thread",
   autoSettle: "Failed to update auto-settle",
   unlinkPullRequest: "Failed to unlink pull request",
+  linkIssue: "Could not link the issue",
+  unlinkIssue: "Could not unlink the issue",
   watchPullRequest: "Failed to change what the thread watches",
 };
 
@@ -1495,6 +1523,7 @@ export const openInFileManager = action(function* openInFileManager(
   draft: IEnvironment,
   path: string,
   reveal = false,
+  failureTitle = "Unable to reveal file",
 ): OpenGenerator {
   const [failure] = yield* attempt(
     open(
@@ -1502,7 +1531,7 @@ export const openInFileManager = action(function* openInFileManager(
     ),
     ServerError,
   );
-  if (failure) yield* toastFailure("Unable to reveal file", failure);
+  if (failure) yield* toastFailure(failureTitle, failure);
 });
 
 // Follows "Unable to open file" in apps/web/src/components/chat/MarkdownFileLink.tsx.
@@ -1546,9 +1575,13 @@ export function* openMode(draft: IEnvironment): SelectorGenerator<IRemoteOpenMod
   return remoteOpenMode(draft.Hostname, draft.Replica.Config?.remoteOpenTargets);
 }
 
-/** The editors the server reports installed, which change only with a server restart. */
+/** The editors that open files here: the server's own, or this machine's through a link. */
 export function* editors(draft: IEnvironment): SelectorGenerator<IEditors> {
-  return editorChoices(draft.Replica.Config?.availableEditors ?? [], draft.Local.Editor);
+  const available =
+    (yield* select(openMode, draft)) === "remote-links"
+      ? remoteEditors()
+      : (draft.Replica.Config?.availableEditors ?? []);
+  return editorChoices(available, draft.Local.Editor);
 }
 
 // Follows handleAddProjectForEnvironment in apps/web/src/components/CommandPalette.tsx.
@@ -1678,8 +1711,6 @@ export function* selectedDraftSession(
 
 export interface IPanelShortcuts extends IPanels {
   SessionId: Id<IThreadSession>;
-  /** A new thread's page, which has no right panel. */
-  IsDraft: boolean;
   /** The project's scripts, or none where this session can't run them. */
   Scripts: readonly ProjectScript[];
 }
@@ -1690,13 +1721,13 @@ export function* panelShortcuts(draft: IEnvironment): SelectorGenerator<IPanelSh
   if (id === null) return null;
   const session = draft.Local.ThreadSessions[id];
   if (session === undefined) return null;
-  const isDraft = session.NewThreadProjectId !== null;
-  if (!isDraft && draft.Replica.OpenThreads[id] === undefined) return null;
+  if (session.NewThreadProjectId === null && draft.Replica.OpenThreads[id] === undefined)
+    return null;
   const shown = yield* select(panels, session);
   const scripts = sessionGrantsScope(draft.Session, AuthTerminalOperateScope)
     ? yield* select(threadScripts, session)
     : [];
-  return { SessionId: session.$Id, IsDraft: isDraft, Scripts: scripts, ...shown };
+  return { SessionId: session.$Id, Scripts: scripts, ...shown };
 }
 
 export function* currentProjectId(draft: IEnvironment): SelectorGenerator<string | null> {
@@ -1705,9 +1736,12 @@ export function* currentProjectId(draft: IEnvironment): SelectorGenerator<string
   return threadProjectId(draft.Replica, id, draft.Local.ThreadSessions[id]?.NewThreadProjectId);
 }
 
-/** The thread the command palette and the thread shortcuts act on. As in stock, the Workflows page has none. */
+/** The thread the command palette and the thread shortcuts act on. As in stock, the Workflows, Issues and Pull requests pages have none. */
 export function* commandThreadId(draft: IEnvironment): SelectorGenerator<string | null> {
-  return draft.Local.View?.Kind === "workflows" ? null : draft.Local.SelectedThreadId;
+  const kind = draft.Local.View?.Kind;
+  return kind === "workflows" || kind === "issues" || kind === "pulls"
+    ? null
+    : draft.Local.SelectedThreadId;
 }
 
 /** The open thread's session when it has subagents for its panel to list. */
@@ -1770,8 +1804,29 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   },
   *"Workflows/Picked"(draft, picked) {
     const { View } = draft.Local;
-    if (View?.Kind !== "workflows" || View.Pane === null) return;
-    yield* showPane(draft, picked.ThreadId === null ? null : { ...picked });
+    if (View?.Kind !== "workflows" || shownPane(View) === null) return;
+    yield* showPane(draft, picked.RunId === null ? null : { ...picked });
+  },
+  *"PagePanel/Changed"(draft) {
+    const { View, IssuesPage, PullRequestsPage } = draft.Local;
+    if (View?.Kind === "issues" && IssuesPage !== null) View.Selected = selectedIssue(IssuesPage);
+    else if (View?.Kind === "pulls" && PullRequestsPage !== null)
+      View.Selected = selectedPull(PullRequestsPage);
+    else return;
+    yield* syncAddress(draft, false);
+  },
+  *"Guide/Follow"(draft, held) {
+    yield* followGuide(draft, held);
+  },
+  *"Guide/Arrived"(draft, { Reference }) {
+    yield* showTour(draft, Reference);
+  },
+  *"Guide/Settled"(draft, held) {
+    yield* tellOfGuide(draft, held);
+  },
+  *"Issue/Written"(draft) {
+    const { IssuesPage } = draft.Local;
+    if (IssuesPage?.Shown === true) yield* handOff(readIssues(IssuesPage, false));
   },
   // Follows ThreadRouteView in apps/web/src/components/ThreadRouteView.tsx, which leaves a
   // missing thread for home, replacing its address.
@@ -1805,6 +1860,10 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     if (Object.keys(session.QueuedEdits).length > 0) yield* handOff(settleQueuedEdits(session));
     if (session.UnansweredSend !== undefined) yield* handOff(settleSend(session));
     yield* handOff(followBackgroundWork(session));
+    yield* handOff(followPanels(draft));
+  },
+  *"Thread/WorkArrived"(draft) {
+    yield* handOff(followPanels(draft));
   },
   *"Thread/CheckoutChanged"(draft, { ThreadId }) {
     const session = draft.Local.ThreadSessions[ThreadId];
@@ -1816,6 +1875,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     yield* followToolCalls(draft, ThreadId);
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session === undefined) return;
+    session.FilesRevision = (session.FilesRevision ?? 0) + 1;
     yield* handOff(followChanges(session));
     yield* handOff(followBackgroundWork(session));
     if (session.Panels.Right.Surfaces.some((surface) => surface.Kind !== "thread"))
@@ -1830,6 +1890,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     if (session !== undefined) yield* handOff(followDiffNotes(session));
   },
   *"Shell/ProjectsChanged"(draft) {
+    yield* closeFilteredNotifications(draft);
     const session = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
     if (session === undefined) return;
     yield* handOff(followCheckout(session));
@@ -1843,6 +1904,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session !== undefined && session.Workspace !== null)
       yield* handOff(readHead(session, IsRepo, RefName));
+    yield* handOff(followPanels(draft));
   },
   *"Draft/BranchMoved"(draft, { ThreadId, Branch, WorktreePath }) {
     const session = draft.Local.ThreadSessions[ThreadId];
@@ -1909,6 +1971,9 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
       if (session.NewThreadProjectId !== null) yield* handOff(settleSend(session));
     }
   },
+  *"Shell/ThreadsChanged"(draft) {
+    yield* handOff(followPanels(draft));
+  },
   *"Shell/ChildApprovalsChanged"(draft) {
     yield* followLive(draft);
   },
@@ -1939,9 +2004,6 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"Stream/WaitEnded"(draft) {
     yield* followLive(draft);
   },
-  *"Dictation/TranscriptRefused"(draft, { ThreadId }) {
-    yield* handOff(refuseTranscript(draft.Local.Dictation, ThreadId));
-  },
   *"Draft/RecordAdded"(draft, { ThreadId, Text, Cursor }) {
     const edited = { Text, Start: Cursor, End: Cursor };
     yield* handOff(editDictation(draft.Local.Dictation, ThreadId, edited));
@@ -1949,10 +2011,10 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"SideChat/Requested"(draft, message) {
     yield* handOff(startSideChat(draft, { ...message }));
   },
-  *"Dictation/Commit"(draft, { ThreadId, Before, Text, Mode, Approvals, Follow }) {
+  *"Dictation/Commit"(draft, { ThreadId, Spoken, Mode, Approvals, Follow }) {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session === undefined) yield* handOff(refuseTranscript(draft.Local.Dictation, ThreadId));
-    else yield* handOff(applyTranscript(session, Before, Text, Mode, Approvals, Follow));
+    else yield* handOff(applyTranscript(session, Spoken, Mode, Approvals, Follow));
   },
   *"Dictation/Attached"(draft, { ThreadId, Mode, Approvals, Follow }) {
     const session = draft.Local.ThreadSessions[ThreadId];
@@ -1994,13 +2056,21 @@ export const Config = action(function* Config(
   message: ResourceDeliveryOf<"Server/Config">,
 ): OpenGenerator {
   if (!isEnded(message)) {
+    const guides = () => draft.Replica.Config?.settings.reviewGuidesEnabled === true;
+    const guided = guides();
     applyConfigEvent(draft, message.Item);
+    if (!guided && guides()) yield* followGuides(draft);
     yield* followUsageScan(draft);
     const item = message.Item;
     yield* followWorkflows(draft);
     if (item.type === "snapshot") {
       yield* followMaintenance(draft);
       yield* followDiagnostics(draft);
+      yield* handOff(followPanels(draft));
+      const { IssuesPage, PullRequestsPage } = draft.Local;
+      if (IssuesPage?.Shown === true) yield* handOff(openIssues(IssuesPage, true));
+      if (PullRequestsPage?.Shown === true && !(yield* inFlight(readList, PullRequestsPage)))
+        yield* handOff(openPulls(PullRequestsPage));
     }
     // A file already invalid when the app connects arrives in the snapshot, not as a reload.
     const issues =
@@ -2042,7 +2112,8 @@ export const Device = action(function* Device(
   message: ResourceDeliveryOf<"Notify/Device">,
 ) {
   if (isEnded(message)) return;
-  yield* handOff(selectThread(draft, message.Opened));
+  if ("OpenedGuide" in message) yield* handOff(openGuide(draft, message.OpenedGuide));
+  else yield* handOff(selectThread(draft, message.Opened));
 });
 
 export const Warning = action(function* Warning(

@@ -121,8 +121,11 @@ const MATHML_ATTRIBUTES = new Set([
 
 const FORBIDDEN_ATTRIBUTES = ["href", "xlink:href", "src", "srcset"];
 
+// The shared instance has the hooks in sanitize.ts, which take every element's width and height.
+const purifier = DOMPurify(window);
+
 const sanitizeDiagram = (svg: string): Node =>
-  DOMPurify.sanitize(svg, {
+  purifier.sanitize(svg, {
     FORBID_ATTR: FORBIDDEN_ATTRIBUTES,
     FORBID_TAGS: ["a", "image", "foreignObject", "style"],
     USE_PROFILES: { svg: true, svgFilters: true },
@@ -130,7 +133,7 @@ const sanitizeDiagram = (svg: string): Node =>
   });
 
 const sanitizeMathDiagram = (svg: string): Node =>
-  DOMPurify.sanitize(svg, {
+  purifier.sanitize(svg, {
     // Pele puts a MathML label in a <foreignObject>, with an HTML <div> around it.
     ADD_TAGS: ["foreignObject", ...MATHML_TAGS],
     ADD_ATTR: (attribute, tagName) => MATHML_TAGS.has(tagName) && MATHML_ATTRIBUTES.has(attribute),

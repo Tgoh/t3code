@@ -1,46 +1,88 @@
 // Follows PullRequestDetailPanel.tsx, PullRequestDetailCrumbs.tsx, PullRequestDetailLayout.tsx,
 // PullRequestCopyableCode.tsx, PullRequestBaseBranch.tsx, PullRequestChecksPopover.tsx and
 // PullRequestsUnavailableState.tsx in apps/web/src/components/pullRequest.
+import { canEditPullRequestChangeRequest } from "@t3tools/client-runtime/pull-request-editing";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import type { PullRequestDetail } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  type PullRequestDetail,
+  sessionGrantsScope,
+} from "@t3tools/contracts";
 import { textDirection } from "@t3tools/shared/textDirection";
 import { Dynamic, type JSX } from "@solidjs/web";
-import { createMemo, createSignal, flush, For, Show, untrack } from "solid-js";
-import { useDispatch, useInFlight, useProvider } from "treflex-solid";
+import {
+  createMemo,
+  createSignal,
+  flush,
+  For,
+  lazy,
+  Loading as Suspended,
+  Show,
+  untrack,
+} from "solid-js";
+import { useDispatch, useEntity, useInFlight, useProvider, useSelect } from "treflex-solid";
 
 import { copyText } from "./clipboard";
+import Environment, { threadCommand } from "./Environment";
 import {
   ArrowDownUp,
   ArrowLeft,
+  ArrowUpRight,
+  BookOpen,
+  ChevronDown,
   CircleDot,
+  Copy,
   Ellipsis,
   ExternalLink,
   FileDiff,
+  FolderGit2,
+  GitBranch,
   GitCommitHorizontal,
-  Hash,
+  Hammer,
+  Layers,
   Link,
+  Link2,
   Lock,
+  MessageCircleQuestion,
   MessageSquare,
   RefreshCw,
+  ScrollText,
   TriangleAlert,
+  Unlink2,
 } from "./icons";
-import { openPullRequests } from "./LinkedPullRequests";
+import { isLinkedHere, openPullRequests } from "./LinkedPullRequests";
+import { linkPullRequest } from "./newThreadWorkspace";
 import {
   type IPullRequestPanel,
   type IPullRequestTab,
   loadPullRequest,
+  pullRequestKey,
   refreshPullRequest,
   setPullRequestView,
 } from "./PullRequest";
+import { artifactsUrl } from "./PullRequestArtifacts";
+import { PullRequestArtifactsTab } from "./PullRequestArtifactsTab";
 import { checkLabel, checksState, checksSummary, groupChecks } from "./pullRequestChecks";
+import {
+  ApproveWorkflowsButton,
+  ClosingMenuItems,
+  type IStanding,
+  NewCommitsNotice,
+  PullRequestHeaderActions,
+  StateMenuItems,
+  UpdateBranchButtons,
+  usePullRequestStanding,
+} from "./PullRequestControls";
+import { PullRequestComposer } from "./PullRequestComposer";
 import { reviewersOf } from "./pullRequestConversation";
+import { PullRequestEditButton } from "./PullRequestField";
+import { askTask, explainTask } from "./pullRequestHandoffs";
 import {
   ActorLabel,
   changeRequestTerms,
   CheckStatusIcon,
   checksLook,
   Dot,
-  lookLabel,
   lookTone,
   openOnHost,
   OutcomeIcon,
@@ -50,14 +92,29 @@ import {
   ReviewSignal,
 } from "./pullRequestLook";
 import { hostMarkdown } from "./pullRequestMarkdown";
-import { lastScroll, PullRequestPage, RelativeTime } from "./PullRequestParts";
+import {
+  type IPullRequestWork,
+  lastScroll,
+  PullRequestPage,
+  RelativeTime,
+  scrollName,
+  type usePullRequestThread,
+  usePullRequestWork,
+} from "./PullRequestParts";
+import { withUnsaved } from "./pullRequestRules";
 import { PullRequestSummaryTab } from "./PullRequestSummaryTab";
+import { QUESTION_ADDED } from "./PullRequestTasks";
 import { PullRequestTimelineTab } from "./PullRequestTimelineTab";
-import ThreadSession from "./ThreadSession";
+import { cancelEdit, editText, saveTitle } from "./PullRequestWriting";
+import { isWriting } from "./ReviewGuide";
+import { writeGuide } from "./ReviewGuides";
+import ThreadSession, { type IThreadSession } from "./ThreadSession";
 import { Badge } from "./ui/Badge";
 import { Button, buttonVariants } from "./ui/Button";
+import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "./ui/Empty";
-import { MenuItem, MenuPopup, openMenuFromKeys } from "./ui/Menu";
+import { Input } from "./ui/Input";
+import { MenuItem, MenuPopup, MenuSeparator, openMenuFromKeys } from "./ui/Menu";
 import { MiddleTruncate } from "./ui/MiddleTruncate";
 import { PopoverPopup } from "./ui/Popover";
 import { Presence } from "./ui/Presence";
@@ -66,9 +123,15 @@ import { Skeleton } from "./ui/Skeleton";
 import { toastManager } from "./ui/toastStore";
 import { Toggle, ToggleGroup } from "./ui/ToggleGroup";
 
+const PullRequestCodeTab = lazy(() => import("./PullRequestCodeTab"));
+const ReviewGuideTab = lazy(() => import("./ReviewGuideTab"));
+
 const TABS: { Value: IPullRequestTab; Label: string }[] = [
   { Value: "summary", Label: "Summary" },
+  { Value: "guide", Label: "Guide" },
   { Value: "timeline", Label: "Timeline" },
+  { Value: "code", Label: "Code" },
+  { Value: "artifacts", Label: "Artifacts" },
 ];
 
 const counted = (count: number, noun: string) =>
@@ -203,13 +266,211 @@ function Crumbs(props: { panel: IPullRequestPanel; detail: PullRequestDetail; fo
   );
 }
 
-function MoreMenu(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) {
+function ThreadLinkItem(props: {
+  session: NonNullable<ReturnType<typeof usePullRequestThread>>;
+  detail: PullRequestDetail;
+}) {
+  const environment = useProvider(Environment);
+  const thread = useEntity(props.session);
+  const dispatch = useDispatch();
+  const linked = useSelect(
+    (held: IThreadSession) => isLinkedHere(held, props.detail.url),
+    props.session,
+  );
+  const link = async () => {
+    const refused = await dispatch(linkPullRequest, props.session, props.detail.url);
+    if (refused === null) return;
+    toastManager.add({
+      type: "error",
+      title: `Could not link the ${changeRequestTerms(props.detail.url).singular}`,
+      description: refused,
+    });
+  };
+  const unlink = () => {
+    const { host, repository, number } = sourceControlClients.parseChangeRequestUrl(
+      props.detail.url,
+    )!.link;
+    void dispatch(threadCommand, environment, thread().ThreadId, {
+      Kind: "unlinkPullRequest",
+      Host: host,
+      Repository: repository,
+      Number: number,
+    });
+  };
+  return (
+    <Show when={linked() !== null}>
+      <MenuItem onClick={() => (linked() ? unlink() : void link())}>
+        <Show when={linked()} fallback={<Link2 class="size-3.5" />}>
+          <Unlink2 class="size-3.5" />
+        </Show>
+        {linked() ? "Unlink from this thread" : "Link to this thread"}
+      </MenuItem>
+    </Show>
+  );
+}
+
+function useGuidesEnabled() {
+  const environment = useEntity(useProvider(Environment));
+  return () => environment().Replica.Config?.settings.reviewGuidesEnabled === true;
+}
+
+function GuideMenuItem(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) {
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const dispatch = useDispatch();
+  const enabled = useGuidesEnabled();
+  const guide = () => environmentState().Local.Guides[pullRequestKey(props.panel.Reference)];
+  const writing = () => {
+    const held = guide();
+    return held !== undefined && isWriting(held);
+  };
+  const written = () => guide()?.Data?.guide != null;
+  const write = () => {
+    // A first guide has nothing on screen to say it's being written, so its tab says it.
+    if (!written()) void dispatch(setPullRequestView, props.panel.$Id, { Tab: "guide" });
+    void dispatch(writeGuide, environment, { ...props.panel.Reference }, props.detail.title);
+  };
+  return (
+    <Show
+      when={
+        enabled() && sessionGrantsScope(environmentState().Session, AuthOrchestrationOperateScope)
+      }
+    >
+      <MenuItem disabled={writing()} onClick={write}>
+        <ScrollText class="size-3.5" />
+        {writing() ? "Writing guide..." : written() ? "Rewrite guide" : "Write guide"}
+      </MenuItem>
+    </Show>
+  );
+}
+
+/** What can be asked of an agent about the pull request. */
+function TaskMenuItems(props: { work: IPullRequestWork; detail: PullRequestDetail }) {
+  const terms = () => changeRequestTerms(props.detail.url);
+  const busy = () => props.work.running() !== null;
+  return (
+    <>
+      <MenuItem
+        disabled={busy()}
+        onClick={() =>
+          props.work.ask(
+            askTask(props.detail),
+            `The ${terms().singular} is in the composer. Type your question, then send.`,
+          )
+        }
+      >
+        <MessageCircleQuestion class="mt-1 size-3.5 shrink-0 self-start" />
+        <span class="flex min-w-0 flex-col">
+          <span>Ask a question</span>
+          <span class="text-xs text-muted-foreground">
+            {props.work.session === null
+              ? `Opens a thread that knows which ${terms().singular} you mean.`
+              : `Adds the ${terms().singular} to this thread's composer.`}
+          </span>
+        </span>
+      </MenuItem>
+      <MenuItem
+        disabled={busy()}
+        onClick={() => props.work.ask(explainTask(props.detail), QUESTION_ADDED)}
+      >
+        <BookOpen class="mt-1 size-3.5 shrink-0 self-start" />
+        <span class="flex min-w-0 flex-col">
+          <span>{`Explain this ${terms().shortLabel}`}</span>
+          <span class="text-xs text-muted-foreground">
+            A walk through the diff and what to read closely.
+          </span>
+        </span>
+      </MenuItem>
+      <MenuItem disabled={busy() || !props.work.canFix()} onClick={() => props.work.fixAll()}>
+        <Hammer class="size-3.5" />
+        {props.work.running() === "findings"
+          ? "Preparing..."
+          : `Fix findings in ${props.work.session === null ? "a" : "this"} thread`}
+      </MenuItem>
+    </>
+  );
+}
+
+const CHECKOUTS = [
+  {
+    Mode: "worktree",
+    Icon: GitBranch,
+    Label: "In a separate worktree",
+    About: "Its own folder and thread. Nothing you have open moves.",
+  },
+  {
+    Mode: "local",
+    Icon: FolderGit2,
+    Label: "In this repository",
+    About: "Switches the branch you are working in.",
+  },
+] as const;
+
+function CheckoutMenu(props: { work: IPullRequestWork; detail: PullRequestDetail }) {
+  const [anchor, setAnchor] = createSignal<HTMLElement | null>(null);
+  const text = () => (props.work.running() === "checkout" ? "Checking out..." : "Check out");
+  return (
+    <>
+      <Button
+        size="xs"
+        variant="outline"
+        aria-label={text()}
+        aria-haspopup="menu"
+        aria-expanded={anchor() === null ? "false" : "true"}
+        data-tip={`Check out this ${changeRequestTerms(props.detail.url).singular}`}
+        disabled={props.work.running() !== null || !props.work.canCheckOut("local")}
+        onClick={(event) => setAnchor(event.currentTarget as HTMLElement)}
+        onKeyDown={(event) => {
+          const trigger = event.currentTarget as HTMLElement;
+          openMenuFromKeys(event, () => setAnchor(trigger));
+        }}
+      >
+        <GitBranch aria-hidden="true" class="size-3.5" />
+        <span class="@max-[35rem]/pr-header:hidden">{text()}</span>
+        <ChevronDown aria-hidden="true" class="size-3.5 text-muted-foreground" />
+      </Button>
+      <Presence when={anchor()}>
+        {(held) => (
+          <MenuPopup anchor={held()} align="end" onClose={() => setAnchor(null)}>
+            <For each={CHECKOUTS}>
+              {({ Mode, Icon, Label, About }) => (
+                <MenuItem
+                  disabled={!props.work.canCheckOut(Mode)}
+                  onClick={() => props.work.checkOut(Mode)}
+                >
+                  <Icon class="mt-1 size-3.5 shrink-0 self-start" />
+                  <span class="flex min-w-0 flex-col">
+                    <span>{Label}</span>
+                    <span class="text-xs text-muted-foreground">{About}</span>
+                  </span>
+                </MenuItem>
+              )}
+            </For>
+          </MenuPopup>
+        )}
+      </Presence>
+    </>
+  );
+}
+
+function MoreMenu(props: {
+  panel: IPullRequestPanel;
+  detail: PullRequestDetail;
+  standing: IStanding;
+}) {
   const dispatch = useDispatch();
   const [anchor, setAnchor] = createSignal<HTMLElement | null>(null);
+  const [deleting, setDeleting] = createSignal(false);
+  const work = usePullRequestWork(
+    () => props.panel,
+    () => props.detail,
+  );
+  const { session } = work;
   const loading = useInFlight(loadPullRequest, () => props.panel);
   const terms = () => changeRequestTerms(props.detail.url).singular;
   return (
     <>
+      {session === null && <CheckoutMenu work={work} detail={props.detail} />}
       <Button
         size="icon-xs"
         variant="ghost"
@@ -227,6 +488,7 @@ function MoreMenu(props: { panel: IPullRequestPanel; detail: PullRequestDetail }
       <Presence when={anchor()}>
         {(held) => (
           <MenuPopup anchor={held()} align="end" onClose={() => setAnchor(null)}>
+            {session !== null && <ThreadLinkItem session={session} detail={props.detail} />}
             <MenuItem
               disabled={loading()}
               onClick={() => void dispatch(refreshPullRequest, props.panel.$Id)}
@@ -234,19 +496,39 @@ function MoreMenu(props: { panel: IPullRequestPanel; detail: PullRequestDetail }
               <RefreshCw class="size-3.5" />
               Refresh
             </MenuItem>
+            <TaskMenuItems work={work} detail={props.detail} />
+            <GuideMenuItem panel={props.panel} detail={props.detail} />
+            <MenuSeparator />
+            <StateMenuItems panel={props.panel} detail={props.detail} standing={props.standing} />
+            <MenuItem onClick={() => window.open(props.detail.url, "_blank", "noopener")}>
+              <ArrowUpRight class="size-3.5" />
+              {openOnHost(props.detail.url)}
+            </MenuItem>
             <MenuItem onClick={() => void copy(props.detail.url, "link")}>
               <Link class="size-3.5" />
               Copy link
             </MenuItem>
             <MenuItem onClick={() => void copy(`#${props.detail.number}`, "number")}>
-              <Hash class="size-3.5" />
-              Copy number
+              <Copy class="size-3.5" />
+              {`Copy ${changeRequestTerms(props.detail.url).shortLabel} number`}
             </MenuItem>
-            <MenuItem onClick={() => window.open(props.detail.url, "_blank", "noopener")}>
-              <ExternalLink class="size-3.5" />
-              {openOnHost(props.detail.url)}
-            </MenuItem>
+            <ClosingMenuItems
+              detail={props.detail}
+              standing={props.standing}
+              onDeleteBranch={() => setDeleting(true)}
+            />
           </MenuPopup>
+        )}
+      </Presence>
+      <Presence when={deleting()}>
+        {() => (
+          <ConfirmDialog
+            question={`Delete branch ${props.detail.headBranch}?`}
+            consequence={`This deletes ${props.detail.headBranch} from ${props.detail.headRepositoryNameWithOwner ?? props.detail.repository}. Local branches and worktrees are not changed.`}
+            action="Delete branch"
+            onConfirm={() => props.standing.act({ Action: "delete-branch" })}
+            onClose={() => setDeleting(false)}
+          />
         )}
       </Presence>
     </>
@@ -261,13 +543,18 @@ function behindBase(detail: PullRequestDetail): string | null {
   return `This branch is out-of-date with ${detail.baseBranch}${by}.`;
 }
 
-function BaseBranch(props: { detail: PullRequestDetail; iconClass: string }) {
+function BaseBranch(props: { detail: PullRequestDetail; standing: IStanding; iconClass: string }) {
   const [anchor, setAnchor] = createSignal<HTMLElement | null>(null);
   const behind = () => behindBase(props.detail);
   const name = () => (
-    <code class="flex min-w-0">
-      <MiddleTruncate value={props.detail.baseBranch} />
-    </code>
+    <>
+      <Show when={props.standing.stacked()}>
+        <Layers role="img" aria-label="Stacked pull request" class="size-3 shrink-0" />
+      </Show>
+      <code class="flex min-w-0">
+        <MiddleTruncate value={props.detail.baseBranch} />
+      </code>
+    </>
   );
   return (
     <Show
@@ -275,7 +562,11 @@ function BaseBranch(props: { detail: PullRequestDetail; iconClass: string }) {
       fallback={
         <span
           class="inline-flex max-w-[40%] min-w-0 shrink-0 items-center gap-1"
-          data-tip={props.detail.baseBranch}
+          data-tip={
+            props.standing.stacked()
+              ? `Stacked on ${props.detail.baseBranch}`
+              : props.detail.baseBranch
+          }
         >
           {name()}
         </span>
@@ -303,6 +594,7 @@ function BaseBranch(props: { detail: PullRequestDetail; iconClass: string }) {
               >
                 <p class="text-xs text-foreground">{summary()}</p>
                 <p class="mt-0.5 text-xs text-muted-foreground">Changes can be cleanly merged.</p>
+                <UpdateBranchButtons detail={props.detail} standing={props.standing} />
               </PopoverPopup>
             )}
           </Presence>
@@ -320,7 +612,105 @@ const ReceivesFrom = (props: { class: string }) => (
   />
 );
 
-function TitleBody(props: { detail: PullRequestDetail }) {
+/** The title, which can be changed in place where the host allows it. */
+function Title(props: { panel: IPullRequestPanel; detail: PullRequestDetail; allowed: boolean }) {
+  const dispatch = useDispatch();
+  const edit = () => props.panel.Edits.title ?? null;
+  const name = () => {
+    const { singular } = changeRequestTerms(props.detail.url);
+    return `${singular.charAt(0).toUpperCase()}${singular.slice(1)} title`;
+  };
+  let button: HTMLButtonElement | undefined;
+  let opened = false;
+  const type = (text: string) => void dispatch(editText, props.panel.$Id, "title", text);
+  const backToButton = (done: Promise<unknown>) =>
+    void done.then(() => {
+      flush();
+      button?.focus({ preventScroll: true });
+    });
+  const cancel = () => backToButton(dispatch(cancelEdit, props.panel.$Id, "title"));
+  // The new title shows at once, so the button is back before the host answers.
+  const save = () => {
+    void dispatch(saveTitle, props.panel.$Id);
+    flush();
+    button?.focus({ preventScroll: true });
+  };
+  return (
+    <Show
+      when={edit()}
+      fallback={
+        <div class="group flex min-h-7 min-w-0 items-center gap-1 sm:min-h-6">
+          <h1
+            class="line-clamp-2 min-w-0 flex-1 text-base leading-snug font-semibold wrap-anywhere"
+            dir={textDirection(props.detail.title)}
+            data-tip={props.detail.title}
+          >
+            {props.detail.title}
+          </h1>
+          <Show when={props.allowed && canEditPullRequestChangeRequest(props.detail)}>
+            <PullRequestEditButton
+              ref={(element) => {
+                button = element;
+              }}
+              label="Edit title"
+              onClick={() => {
+                opened = true;
+                type(props.detail.title);
+              }}
+            />
+          </Show>
+        </div>
+      }
+    >
+      {(held) => (
+        <div
+          class="space-y-2"
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
+            event.preventDefault();
+            event.stopPropagation();
+            cancel();
+          }}
+        >
+          <Input
+            ref={(element: HTMLInputElement) => {
+              if (opened) queueMicrotask(() => element.focus({ preventScroll: true }));
+            }}
+            size="sm"
+            value={held().Text}
+            dir={textDirection(held().Text) ?? "auto"}
+            aria-label={name()}
+            onInput={(event) => type(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+              event.preventDefault();
+              save();
+            }}
+          />
+          <div class="flex justify-end gap-2">
+            <Button size="xs" variant="ghost" onClick={cancel}>
+              Cancel
+            </Button>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={props.panel.NewTitle !== null || held().Text.trim() === ""}
+              onClick={save}
+            >
+              Save
+            </Button>
+          </div>
+        </div>
+      )}
+    </Show>
+  );
+}
+
+function TitleBody(props: {
+  panel: IPullRequestPanel;
+  detail: PullRequestDetail;
+  standing: IStanding;
+}) {
   const checkout = () =>
     sourceControlClients.get(props.detail.provider).checkoutCommand({
       number: props.detail.number,
@@ -331,12 +721,7 @@ function TitleBody(props: { detail: PullRequestDetail }) {
     });
   return (
     <div class="mt-1 min-w-0 px-4 pb-4">
-      <h1
-        class="line-clamp-2 min-w-0 text-base leading-snug font-semibold wrap-anywhere"
-        dir={textDirection(props.detail.title)}
-      >
-        {props.detail.title}
-      </h1>
+      <Title panel={props.panel} detail={props.detail} allowed={props.standing.allowed()} />
       <div class="mt-2 flex min-h-5 min-w-0 items-center gap-2 text-xs text-muted-foreground">
         <span class="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
           <ActorLabel actor={props.detail.author} url={props.detail.url} />
@@ -353,7 +738,7 @@ function TitleBody(props: { detail: PullRequestDetail }) {
       </div>
       <div class="mt-4 flex min-h-5 min-w-0 items-center gap-2 text-xs text-muted-foreground">
         <span class="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-xs text-muted-foreground/70">
-          <BaseBranch detail={props.detail} iconClass="size-3.5" />
+          <BaseBranch detail={props.detail} standing={props.standing} iconClass="size-3.5" />
           <ReceivesFrom class="size-3.5" />
           <Show when={props.detail.headBranch} keyed>
             {(branch) => <CopyableCode value={branch} what="branch name" />}
@@ -374,7 +759,7 @@ function TitleBody(props: { detail: PullRequestDetail }) {
   );
 }
 
-const FoldedBody = (props: { detail: PullRequestDetail }) => (
+const FoldedBody = (props: { detail: PullRequestDetail; standing: IStanding }) => (
   <div class="flex min-w-0 items-center gap-2 px-4 pt-1 pb-2 text-xs text-muted-foreground">
     <span class="flex min-w-0 shrink items-center gap-1.5 overflow-hidden">
       <ActorLabel actor={props.detail.author} url={props.detail.url} avatarOnly />
@@ -384,7 +769,7 @@ const FoldedBody = (props: { detail: PullRequestDetail }) => (
     </span>
     <span aria-hidden="true" class="h-3 w-px shrink-0 bg-border/70" />
     <span class="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-2xs text-muted-foreground/65">
-      <BaseBranch detail={props.detail} iconClass="size-3" />
+      <BaseBranch detail={props.detail} standing={props.standing} iconClass="size-3" />
       <ReceivesFrom class="size-3" />
       <code class="flex min-w-0 flex-1" data-tip={props.detail.headBranch}>
         <MiddleTruncate value={props.detail.headBranch} />
@@ -404,7 +789,7 @@ const FoldedBody = (props: { detail: PullRequestDetail }) => (
   </div>
 );
 
-function ChecksList(props: { detail: PullRequestDetail }) {
+export function ChecksList(props: { detail: PullRequestDetail }) {
   const [all, setAll] = createSignal(false);
   const groups = createMemo(() => groupChecks(props.detail.checks));
   const folds = () => groups().Unfinished.length > 0 && groups().Finished.length > 0;
@@ -704,14 +1089,28 @@ const foldedTabs = new Set<string>();
 
 function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) {
   const dispatch = useDispatch();
-  const tab = () => props.panel.Tab;
+  const standing = usePullRequestStanding(props);
+  const guides = useGuidesEnabled();
+  const tabs = createMemo(() =>
+    TABS.filter(({ Value }) => {
+      if (Value === "guide") return guides();
+      if (Value === "code") return props.detail.capabilities.diff;
+      return Value !== "artifacts" || artifactsUrl(props.detail) !== null;
+    }),
+  );
+  // The pick is kept for a pull request that can show it.
+  const tab = () =>
+    tabs().some((held) => held.Value === props.panel.Tab) ? props.panel.Tab : "summary";
   const foldKey = (of: IPullRequestTab) => `${props.panel.$Id}:${of}`;
+  const scrolled = (name: string) => lastScroll(scrollName(props.panel, name)) > 0;
   const [folds, setFolds] = createSignal(
     untrack(() => ({
-      summary: foldedTabs.has(foldKey("summary")) && lastScroll(props.panel, "summary") > 0,
+      summary: foldedTabs.has(foldKey("summary")) && scrolled("summary"),
       timeline:
-        foldedTabs.has(foldKey("timeline")) &&
-        lastScroll(props.panel, `timeline:${props.panel.TimelineOrder}`) > 0,
+        foldedTabs.has(foldKey("timeline")) && scrolled(`timeline:${props.panel.TimelineOrder}`),
+      guide: false,
+      code: false,
+      artifacts: false,
     })),
   );
   const folded = () => folds()[tab()];
@@ -738,7 +1137,7 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
   };
   return (
     <div class="relative flex h-full min-h-0 w-full flex-col bg-background">
-      <div class="grid min-w-0 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 border-b border-border/60">
+      <div class="@container/pr-header grid min-w-0 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 border-b border-border/60">
         <Crumbs panel={props.panel} detail={props.detail} folded={folded()} />
         <div class="mr-4 flex h-7 shrink-0 items-center justify-end gap-1 select-none">
           <Show when={props.detail.visibility === "private"}>
@@ -749,15 +1148,8 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
               </span>
             </Badge>
           </Show>
-          <Show when={props.detail.state !== "open"}>
-            <Badge size="control" variant="outline">
-              <span class={`flex items-center gap-1 ${lookTone(pullRequestLook(props.detail))}`}>
-                <PullRequestGlyph look={pullRequestLook(props.detail)} class="size-3.5" />
-                {lookLabel(pullRequestLook(props.detail))}
-              </span>
-            </Badge>
-          </Show>
-          <MoreMenu panel={props.panel} detail={props.detail} />
+          <PullRequestHeaderActions panel={props.panel} detail={props.detail} standing={standing} />
+          <MoreMenu panel={props.panel} detail={props.detail} standing={standing} />
         </div>
         <div
           class={`col-span-2 grid ${folded() ? "grid-rows-[1fr]" : "grid-rows-[0fr] transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none"}`}
@@ -769,7 +1161,7 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
             inert={!folded()}
             class={`min-h-0 overflow-hidden transition-[opacity,transform] ease-out motion-reduce:transform-none motion-reduce:transition-none ${folded() ? "translate-y-0 opacity-100 delay-50 duration-150" : "translate-y-1 opacity-0 duration-100"}`}
           >
-            <FoldedBody detail={props.detail} />
+            <FoldedBody detail={props.detail} standing={standing} />
           </div>
         </div>
         <div
@@ -782,9 +1174,10 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
             inert={folded()}
             class={`min-h-0 overflow-hidden transition-[opacity,transform] ease-out motion-reduce:transform-none motion-reduce:transition-none ${folded() ? "-translate-y-1 opacity-0 duration-100" : "translate-y-0 opacity-100 delay-50 duration-150"}`}
           >
-            <TitleBody detail={props.detail} />
+            <TitleBody panel={props.panel} detail={props.detail} standing={standing} />
           </div>
         </div>
+        <NewCommitsNotice panel={props.panel} detail={props.detail} />
         <nav
           class="col-span-2 flex min-w-0 flex-wrap items-center gap-2 border-t border-border/60 px-4 py-2"
           aria-label="Pull request tabs"
@@ -799,13 +1192,22 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
               void dispatch(setPullRequestView, props.panel.$Id, { Tab: picked.Value });
             }}
           >
-            <For each={TABS}>{(held) => <Toggle value={held.Value}>{held.Label}</Toggle>}</For>
+            <For each={tabs()}>{(held) => <Toggle value={held.Value}>{held.Label}</Toggle>}</For>
           </ToggleGroup>
           <Show
             when={tab() === "summary"}
-            fallback={<TimelineCounts panel={props.panel} detail={props.detail} />}
+            fallback={
+              <Show when={tab() === "timeline"}>
+                <TimelineCounts panel={props.panel} detail={props.detail} />
+              </Show>
+            }
           >
-            <ChecksStatus panel={props.panel} detail={props.detail} />
+            <Show
+              when={props.panel.ChecksError === undefined && standing.can("approve-workflows")}
+              fallback={<ChecksStatus panel={props.panel} detail={props.detail} />}
+            >
+              <ApproveWorkflowsButton standing={standing} />
+            </Show>
           </Show>
         </nav>
       </div>
@@ -814,13 +1216,28 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
           panel={props.panel}
           detail={props.detail}
           host={hostMarkdown(untrack(() => props.detail))}
+          allowed={standing.allowed()}
         >
           <Pane mounted={mounted("summary")} front={tab() === "summary"}>
             <PullRequestSummaryTab onScroll={(scroller) => onScroll("summary", scroller)} />
           </Pane>
+          <Pane mounted={guides() && mounted("guide")} front={tab() === "guide"}>
+            <Suspended>
+              <ReviewGuideTab front={tab() === "guide"} />
+            </Suspended>
+          </Pane>
           <Pane mounted={mounted("timeline")} front={tab() === "timeline"}>
             <PullRequestTimelineTab onScroll={(scroller) => onScroll("timeline", scroller)} />
           </Pane>
+          <Pane mounted={mounted("code")} front={tab() === "code"}>
+            <Suspended>
+              <PullRequestCodeTab />
+            </Suspended>
+          </Pane>
+          <Pane mounted={mounted("artifacts")} front={tab() === "artifacts"}>
+            <PullRequestArtifactsTab />
+          </Pane>
+          <PullRequestComposer />
         </PullRequestPage>
       </div>
     </div>
@@ -828,10 +1245,14 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
 }
 
 export function PullRequestPanel(props: { panel: IPullRequestPanel }) {
+  const detail = createMemo(() => {
+    const { Detail } = props.panel;
+    return Detail === null ? null : withUnsaved(Detail, props.panel);
+  });
   return (
     <div class="min-h-0 flex-1">
       <Show
-        when={props.panel.Detail}
+        when={detail()}
         fallback={
           <Show
             when={props.panel.Missing || props.panel.Error !== undefined}
@@ -841,7 +1262,7 @@ export function PullRequestPanel(props: { panel: IPullRequestPanel }) {
           </Show>
         }
       >
-        {(detail) => <Loaded panel={props.panel} detail={detail()} />}
+        {(held) => <Loaded panel={props.panel} detail={held()} />}
       </Show>
     </div>
   );

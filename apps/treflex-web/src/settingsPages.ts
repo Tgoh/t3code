@@ -412,6 +412,15 @@ const GENERAL: ISettingsSection[] = [
   {
     Title: "Display",
     Rows: [
+      clientRow("usageLimitsShowUsed", {
+        Id: "usageLimitsShowUsed",
+        Title: "Show usage consumed",
+        Description:
+          "Fill usage limit bars from 0% to 100% used instead of draining the remaining allowance.",
+        Control: switchControl,
+        Applied: true,
+        Default: DEFAULT_CLIENT_SETTINGS.usageLimitsShowUsed,
+      }),
       clientRow("timestampFormat", {
         Id: "timestampFormat",
         Title: "Time format",
@@ -465,6 +474,7 @@ const APPEARANCE: ISettingsSection[] = [
         Description:
           "Typeset LaTeX math, such as $x^2$ or \\[x^2\\], in messages and Markdown previews. The composer keeps TeX source editable.",
         Control: switchControl,
+        Applied: true,
       }),
       clientRow("wordWrap", {
         Id: "wordWrap",
@@ -625,8 +635,7 @@ const CHAT: ISettingsSection[] = [
   },
 ];
 
-// Follows DiffsSettingsPanel in SettingsPanels.tsx, leaving out its Pull requests section, whose
-// two settings act on panels this client doesn't have.
+// Follows DiffsSettingsPanel in SettingsPanels.tsx, leaving out where pull request links open.
 const DIFFS: ISettingsSection[] = [
   {
     Title: "Diffs",
@@ -686,6 +695,20 @@ const DIFFS: ISettingsSection[] = [
           ],
         },
         Default: DEFAULT_CLIENT_SETTINGS.diffColorScheme,
+        Applied: true,
+      }),
+    ],
+  },
+  {
+    Title: "Pull requests",
+    Rows: [
+      clientRow("proactivePanelsEnabled", {
+        Id: "proactivePanelsEnabled",
+        Title: "Open subagents, pull requests, and changes panels proactively",
+        Description:
+          "Open active subagents and linked pull requests first. Otherwise, open Changes for edits to at least 3 files or 50 lines.",
+        Control: switchControl,
+        Default: DEFAULT_CLIENT_SETTINGS.proactivePanelsEnabled,
         Applied: true,
       }),
     ],
@@ -1404,7 +1427,6 @@ const SOURCE_CONTROL: ISettingsSection[] = [
             }),
           },
           Default: "last",
-          Applied: false,
         },
         "last",
       ),
@@ -1451,7 +1473,6 @@ const SOURCE_CONTROL: ISettingsSection[] = [
         Description:
           "Add a Guide tab to pull requests. An agent explains the changes and points out decisions that need review.",
         Control: switchControl,
-        Applied: false,
       }),
       serverRow("reviewGuideInstructions", {
         Id: "reviewGuideInstructions",
@@ -1465,7 +1486,6 @@ const SOURCE_CONTROL: ISettingsSection[] = [
             "Show service interfaces before implementations. Skip test files unless they change behavior. Keep summaries to two sentences.",
         },
         Default: "",
-        Applied: false,
         Visible: (held) => held.Server?.reviewGuidesEnabled === true,
       }),
     ],

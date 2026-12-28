@@ -31,6 +31,8 @@ import {
   UserLock,
 } from "./icons";
 import { minute } from "./Infrastructure/clock";
+import { LinkedIssuesSection } from "./LinkedIssueRows";
+import { threadIssues } from "./LinkedIssues";
 import { openLinkDialog } from "./LinkPullRequestDialog";
 import {
   linkedPullRequests,
@@ -421,6 +423,7 @@ export function LinkedPullRequestsPanel() {
   const now = useSelect(minute, environment);
   const session = useProvider(ThreadSession);
   const links = useSelect(threadPullRequests, session);
+  const issues = useSelect(threadIssues, session);
   const read = useSelect(pullRequestsRead, session);
   const sort = () => environmentState().Local.Preferences.LinkedPullRequestsSort;
   const listed = createMemo(() => linkedPullRequests(links(), sort(), read()));
@@ -431,7 +434,7 @@ export function LinkedPullRequestsPanel() {
   };
   return (
     <Show
-      when={listed().Lines.length > 0}
+      when={listed().Lines.length > 0 || issues().length > 0}
       fallback={
         <div class="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
           <Link2 aria-hidden="true" class="size-6 text-muted-foreground/60" />
@@ -449,40 +452,70 @@ export function LinkedPullRequestsPanel() {
     >
       <div class="flex min-h-0 flex-1 flex-col">
         <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
-          <Show when={listed().Repository !== null || listed().Sortable}>
-            <div
-              class={`flex min-w-0 items-center justify-end gap-2 pr-1 pl-2 ${listed().Sortable ? "pb-0.5" : "pt-0.5 pb-1"}`}
-            >
-              <Show when={listed().Repository}>
-                {(repository) => (
-                  <h2 class="flex min-w-0 flex-1 font-mono text-xs font-normal text-muted-foreground">
-                    <MiddleTruncate value={repository()} />
-                  </h2>
-                )}
+          <Show
+            when={issues().length > 0}
+            fallback={
+              <Show when={listed().Repository !== null || listed().Sortable}>
+                <div
+                  class={`flex min-w-0 items-center justify-end gap-2 pr-1 pl-2 ${listed().Sortable ? "pb-0.5" : "pt-0.5 pb-1"}`}
+                >
+                  <Show when={listed().Repository}>
+                    {(repository) => (
+                      <h2 class="flex min-w-0 flex-1 font-mono text-xs font-normal text-muted-foreground">
+                        <MiddleTruncate value={repository()} />
+                      </h2>
+                    )}
+                  </Show>
+                  <Show when={listed().Sortable}>
+                    <SortMenu />
+                  </Show>
+                </div>
               </Show>
-              <Show when={listed().Sortable}>
-                <SortMenu />
-              </Show>
-            </div>
+            }
+          >
+            <LinkedIssuesSection links={issues()} />
+            <Show when={listed().Lines.length > 0}>
+              <div
+                class={`mt-2 flex min-w-0 items-center gap-2 border-t border-border/60 pr-1 pb-1 pl-2 ${listed().Sortable ? "pt-1" : "pt-2"}`}
+              >
+                <h2 class="flex min-w-0 flex-1 items-baseline justify-between gap-3 text-xs font-medium text-muted-foreground">
+                  <span class="shrink-0">Pull requests</span>
+                  <Show when={listed().Repository}>
+                    {(repository) => (
+                      <span class="flex min-w-0 font-mono font-normal">
+                        <MiddleTruncate value={repository()} />
+                      </span>
+                    )}
+                  </Show>
+                </h2>
+                <Show when={listed().Sortable}>
+                  <SortMenu />
+                </Show>
+              </div>
+            </Show>
           </Show>
-          <ul class="m-0 list-none p-0" aria-label="Linked pull requests">
-            <For each={listed().Lines} keyed={(line) => linkOf(line.link)}>
-              {(line) => (
-                <Row
-                  line={line()}
-                  showRepository={listed().Repository === null}
-                  now={now()}
-                  menuOpen={isOpenMenu(line())}
-                  onMenu={setMenu}
-                />
-              )}
-            </For>
-          </ul>
+          <Show when={listed().Lines.length > 0}>
+            <ul class="m-0 list-none p-0" aria-label="Linked pull requests">
+              <For each={listed().Lines} keyed={(line) => linkOf(line.link)}>
+                {(line) => (
+                  <Row
+                    line={line()}
+                    showRepository={listed().Repository === null}
+                    now={now()}
+                    menuOpen={isOpenMenu(line())}
+                    onMenu={setMenu}
+                  />
+                )}
+              </For>
+            </ul>
+          </Show>
         </div>
         <footer class="flex items-center justify-between border-t border-border/60 px-2 py-1.5 text-2xs text-muted-foreground">
           <span class="flex min-w-0 flex-wrap gap-x-2">
-            <span>{listed().Lines.length} linked</span>
-            <span>{listed().Open} open</span>
+            <Show when={listed().Lines.length > 0}>
+              <span>{listed().Lines.length} linked</span>
+              <span>{listed().Open} open</span>
+            </Show>
             <Show when={listed().SyncedAt}>
               {(at) => <span>synced {relativeTimeAgo(at(), now())}</span>}
             </Show>

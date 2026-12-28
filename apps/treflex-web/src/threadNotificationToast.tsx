@@ -40,4 +40,26 @@ export function showThreadToast(
   return id;
 }
 
+export function showGuideToast(
+  note: { Title: string; Name: string; Failure: string | null },
+  open: () => void,
+): void {
+  const id: string = toastManager.add({
+    type: note.Failure === null ? "success" : "error",
+    title: note.Title,
+    description: note.Failure === null ? note.Name : `${note.Name}: ${note.Failure}`,
+    data: {
+      hideCopyButton: true,
+      leadingIcon: leadingIcon(note.Failure === null ? "completion" : "failed"),
+    },
+    actionProps: {
+      children: "Open guide",
+      onClick: () => {
+        toastManager.close(id);
+        open();
+      },
+    },
+  });
+}
+
 export const closeThreadToast = (id: string) => toastManager.close(id);

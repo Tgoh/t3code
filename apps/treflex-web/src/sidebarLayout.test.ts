@@ -25,8 +25,10 @@ const preferences: IPreferences = {
   RenderTable: true,
   RenderHtml: true,
   RenderMermaid: true,
+  EditorLinkOpened: false,
   DiffScope: "branch",
   DiffTreeOpen: false,
+  PullRequestTreeOpen: false,
   DiffTreeWidth: null,
   DiffHidesTests: false,
   FoldedLimits: {},
@@ -34,6 +36,7 @@ const preferences: IPreferences = {
   LinkedPullRequestsSort: "updated",
   PressureDismissals: [],
   PullRequestComments: { Bots: false, Resolved: false },
+  MergeMethod: "merge",
 };
 
 const row = (id: string, createdAt: string, extra: object = {}) => ({

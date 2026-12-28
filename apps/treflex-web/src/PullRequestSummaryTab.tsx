@@ -1,16 +1,17 @@
 // Follows apps/web/src/components/pullRequest/PullRequestSummaryTab.tsx.
 import { isGitLabApprovalWithdrawal } from "@t3tools/client-runtime/pull-request-activity-filter";
+import { canEditPullRequestChangeRequest } from "@t3tools/client-runtime/pull-request-editing";
 import type { PullRequestComment } from "@t3tools/contracts";
+import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import { markdownProseDirection } from "@t3tools/shared/textDirection";
-import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, For, Match, Show, Switch, untrack } from "solid-js";
+import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import { useDispatch, useEntity, useProvider } from "treflex-solid";
 
 import Environment from "./Environment";
 import {
   ArrowDownUp,
   ChevronDown,
-  ChevronRight,
+  Hammer,
   ListFilter,
   MessageSquarePlus,
   Tag,
@@ -36,8 +37,12 @@ import {
   reviewOutcome,
   visibleBody,
 } from "./pullRequestConversation";
+import { Reactions, ResolveButton, useCommentEdit } from "./PullRequestCommentControls";
+import { PullRequestEditButton, PullRequestEditor } from "./PullRequestField";
+import { findingKey, findingOf, type IFinding, isFailing } from "./pullRequestHandoffs";
 import {
   ActorLabel,
+  changeRequestTerms,
   CheckStatusIcon,
   LabelChip,
   OutcomeBadge,
@@ -47,13 +52,17 @@ import {
 import { commentPreview } from "./pullRequestMarkdown";
 import {
   ActivityUnavailable,
+  MetaRow,
   MoreReplies,
-  Reactions,
   RelativeTime,
+  scrollName,
+  Section,
   TabScroller,
   useFullTime,
   usePage,
 } from "./PullRequestParts";
+import { LabelPicker, ReviewerPicker } from "./PullRequestPickers";
+import { cancelEdit, editText, saveDescription } from "./PullRequestWriting";
 import { Button } from "./ui/Button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./ui/Collapsible";
 import {
@@ -65,6 +74,17 @@ import {
 } from "./ui/Menu";
 import { Presence } from "./ui/Presence";
 import { Skeleton } from "./ui/Skeleton";
+import { WorkflowRunsAbout } from "./WorkflowRunsAbout";
+
+/** Whether a part of the tab is open, as the panel keeps it under `name`. */
+function useOpened(name: () => string, byDefault: boolean) {
+  const { panel } = usePage();
+  const dispatch = useDispatch();
+  return {
+    open: () => panel().Opened[name()] ?? byDefault,
+    setOpen: (open: boolean) => void dispatch(setSectionOpen, panel().$Id, name(), open),
+  };
+}
 
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
@@ -132,8 +152,8 @@ function reviewStateLabel(state: string): string {
 function AddToChatButton(props: { item: IConversationItem }) {
   const { addToChat } = usePage();
   return (
-    <Show when={hasWords(props.item)}>
-      <Button size="xs" variant="ghost" class="shrink-0" onClick={() => addToChat(props.item)}>
+    <Show when={addToChat !== null && hasWords(props.item)}>
+      <Button size="xs" variant="ghost" class="shrink-0" onClick={() => addToChat?.(props.item)}>
         <span class="inline-flex items-baseline gap-1">
           <MessageSquarePlus class="size-3 self-center" />
           <span>Add to chat</span>
@@ -143,14 +163,60 @@ function AddToChatButton(props: { item: IConversationItem }) {
   );
 }
 
+/** A comment's text with its Edit button, or its editor. */
+function EditableBody(props: { comment: PullRequestComment; class: string }) {
+  const { host } = usePage();
+  const full = useOpened(() => `full:${props.comment.id}`, false);
+  const edit = useCommentEdit(() => props.comment);
+  const body = () => visibleBody(props.comment.body);
+  return (
+    <Show when={body() !== null || edit.editable()}>
+      <edit.Body class={props.class}>
+        <div class={`flex items-start gap-1 ${props.class}`}>
+          <div class="min-w-0 flex-1">
+            <Show when={body()}>
+              {(text) => (
+                <CommentBody
+                  text={text()}
+                  host={host}
+                  expanded={full.open()}
+                  onExpandedChange={full.setOpen}
+                />
+              )}
+            </Show>
+          </div>
+          <edit.Button />
+        </div>
+      </edit.Body>
+    </Show>
+  );
+}
+
+function FixButton(props: { finding: IFinding; text: string }) {
+  const { work } = usePage();
+  return (
+    <Button
+      size="xs"
+      variant="ghost"
+      class="shrink-0"
+      disabled={work.running() !== null}
+      onClick={() => work.fix(props.finding)}
+    >
+      <span class="inline-flex items-baseline gap-1">
+        <Hammer class="size-3 self-center" />
+        <span>{work.running() === findingKey(props.finding) ? "Preparing..." : props.text}</span>
+      </span>
+    </Button>
+  );
+}
+
 function CommentCard(props: {
   comment: PullRequestComment;
   /** What the comment heads; null for a reply. */
   item: IConversationItem | null;
 }) {
-  const { panel, host } = usePage();
+  const { work } = usePage();
   const outcome = () => reviewOutcome(props.comment.reviewState);
-  const body = () => visibleBody(props.comment.body);
   return (
     <article class="group rounded-lg border border-border/60 bg-background [contain-intrinsic-block-size:auto_160px] [content-visibility:auto]">
       <div class="flex flex-wrap items-baseline gap-2 rounded-t-lg bg-muted/25 px-3 py-2.5">
@@ -172,8 +238,19 @@ function CommentCard(props: {
             )}
           </Show>
         </div>
+        <Show when={work.canFix() && props.item && findingOf(props.item)}>
+          {(finding) => (
+            <FixButton
+              finding={finding()}
+              text={work.session === null ? "Fix in a thread" : "Fix"}
+            />
+          )}
+        </Show>
+        <Show when={props.item?.Kind === "thread" ? props.item : null}>
+          {(thread) => <ResolveButton item={thread()} />}
+        </Show>
         <Show when={props.item}>{(item) => <AddToChatButton item={item()} />}</Show>
-        <Reactions reactions={props.comment.reactions} />
+        <Reactions comment={props.comment} />
       </div>
       <Show when={props.item}>
         {(item) => (
@@ -182,13 +259,7 @@ function CommentCard(props: {
           </div>
         )}
       </Show>
-      <Show when={body()}>
-        {(text) => (
-          <div class="px-3 py-3">
-            <CommentBody panel={panel()} id={props.comment.id} text={text()} host={host} />
-          </div>
-        )}
-      </Show>
+      <EditableBody class="px-3 py-3" comment={props.comment} />
     </article>
   );
 }
@@ -205,7 +276,7 @@ const Replies = (props: { item: IThreadItem }) => (
 
 /** A settled conversation, folded to a line until it's opened. */
 function SettledConversation(props: { item: IConversationItem }) {
-  const { panel, detail, host } = usePage();
+  const { panel, detail } = usePage();
   const dispatch = useDispatch();
   const name = () => `settled:${props.item.Id}`;
   const open = () => panel().Opened[name()] === true;
@@ -230,6 +301,7 @@ function SettledConversation(props: { item: IConversationItem }) {
                 {plural(replies(), "reply", "replies")}
               </span>
             </Show>
+            <Show when={open() ? thread() : null}>{(held) => <ResolveButton item={held()} />}</Show>
             <CollapsibleTrigger
               ref={(element) => {
                 status = element;
@@ -243,7 +315,7 @@ function SettledConversation(props: { item: IConversationItem }) {
               />
             </CollapsibleTrigger>
             <AddToChatButton item={props.item} />
-            <Reactions reactions={props.item.Root.reactions} />
+            <Reactions comment={props.item.Root} />
           </div>
           <CommentLocation item={props.item} />
           <Show when={open() ? null : body()}>
@@ -265,13 +337,7 @@ function SettledConversation(props: { item: IConversationItem }) {
         </div>
         <CollapsiblePanel>
           <div class="px-3 pb-3">
-            <Show when={body()}>
-              {(text) => (
-                <div class="mt-2">
-                  <CommentBody panel={panel()} id={props.item.Root.id} text={text()} host={host} />
-                </div>
-              )}
-            </Show>
+            <EditableBody class="mt-2" comment={props.item.Root} />
             <Show when={thread()}>
               {(held) => (
                 <div class="mt-3 empty:hidden">
@@ -316,81 +382,8 @@ function Conversation(props: { item: IConversationItem }) {
   );
 }
 
-function MetaRow(props: { icon: JSX.Element; label: string; children: JSX.Element }) {
-  return (
-    <div class="grid min-h-7 min-w-0 grid-cols-[6rem_minmax(0,1fr)] items-center gap-2 text-xs sm:min-h-6">
-      <span class="flex items-center gap-1.5 text-muted-foreground">
-        {props.icon}
-        {props.label}
-      </span>
-      <span class="min-w-0 text-foreground">{props.children}</span>
-    </div>
-  );
-}
-
-const STICKY_TOLERANCE = 1;
-
-function Section(props: {
-  title: string;
-  name: string;
-  defaultOpen?: boolean;
-  actions?: JSX.Element;
-  children: JSX.Element;
-}) {
-  const { panel } = usePage();
-  const dispatch = useDispatch();
-  const open = () => panel().Opened[props.name] ?? props.defaultOpen !== false;
-  let section: HTMLElement | undefined;
-  let heading: HTMLElement | undefined;
-  const setOpen = (next: boolean) => {
-    const scroller = section?.parentElement;
-    if (!next && section && heading && scroller) {
-      const top = scroller.getBoundingClientRect().top;
-      const sectionTop = section.getBoundingClientRect().top;
-      // Folding a section read from its middle leaves its heading where it was stuck.
-      if (sectionTop < top && heading.getBoundingClientRect().top <= top + STICKY_TOLERANCE)
-        scroller.scrollTop = Math.max(0, scroller.scrollTop + sectionTop - top);
-    }
-    void dispatch(
-      setSectionOpen,
-      panel().$Id,
-      untrack(() => props.name),
-      next,
-    );
-  };
-  return (
-    <section
-      ref={(element) => {
-        section = element;
-      }}
-      aria-label={props.title}
-    >
-      <Collapsible open={open()} onOpenChange={setOpen}>
-        <div
-          ref={(element) => {
-            heading = element;
-          }}
-          class="sticky top-0 z-10 flex w-full items-center bg-background pr-4"
-        >
-          <CollapsibleTrigger class="flex min-w-0 flex-1 items-center gap-1.5 px-4 py-3 text-left text-xs font-medium text-muted-foreground hover:text-foreground">
-            <span>{props.title}</span>
-            <ChevronRight
-              aria-hidden="true"
-              class={`size-3.5 text-muted-foreground/60 transition-transform ${open() ? "rotate-90" : ""}`}
-            />
-          </CollapsibleTrigger>
-          {props.actions}
-        </div>
-        <CollapsiblePanel>
-          <div class="px-4 pb-4">{props.children}</div>
-        </CollapsiblePanel>
-      </Collapsible>
-    </section>
-  );
-}
-
 function Checks() {
-  const { panel, detail } = usePage();
+  const { panel, detail, work } = usePage();
   const dispatch = useDispatch();
   return (
     <Switch
@@ -407,15 +400,23 @@ function Checks() {
               </>
             );
             const look =
-              "flex min-w-0 items-start gap-2 rounded-md px-2 py-2 text-left text-xs leading-5 hover:bg-accent/60 [&>svg]:mt-0.5";
+              "flex min-w-0 flex-1 items-start gap-2 rounded-md px-2 py-2 text-left text-xs leading-5 [&>svg]:mt-0.5";
             return (
-              <Show when={check.url} fallback={<div class={look}>{row()}</div>}>
-                {(url) => (
-                  <a href={url()} target="_blank" rel="noopener" class={look}>
-                    {row()}
-                  </a>
-                )}
-              </Show>
+              <div class="flex items-center gap-2 rounded-md pr-1 hover:bg-accent/60">
+                <Show when={check.url} fallback={<div class={look}>{row()}</div>}>
+                  {(url) => (
+                    <a href={url()} target="_blank" rel="noopener" class={look}>
+                      {row()}
+                    </a>
+                  )}
+                </Show>
+                <Show when={work.canFix() && isFailing(check)}>
+                  <FixButton
+                    finding={{ Kind: "check", Check: check }}
+                    text={work.session === null ? "Fix" : "Fix in this thread"}
+                  />
+                </Show>
+              </div>
             );
           }}
         </For>
@@ -547,6 +548,7 @@ function Comments() {
       </Button>
     </Show>
   );
+  const section = useOpened(() => "comments", true);
   const title = () => {
     const { Activity, ActivityError } = panel();
     if (Activity !== null) return `Comments (${Activity.commentCount})`;
@@ -554,8 +556,9 @@ function Comments() {
   };
   return (
     <Section
-      name="comments"
       title={title()}
+      open={section.open()}
+      onOpenChange={section.setOpen}
       actions={
         <div class="flex shrink-0 items-center gap-1">
           <FilterMenu hidden={hidden()} />
@@ -634,14 +637,77 @@ function Comments() {
   );
 }
 
+/** The description, with its boxes to tick and its editor where the host allows changing it. */
+function Description() {
+  const { panel, detail, host, allowed, completions } = usePage();
+  const dispatch = useDispatch();
+  const edit = () => panel().Edits.description ?? null;
+  const editable = () => allowed() && canEditPullRequestChangeRequest(detail());
+  const term = () => changeRequestTerms(detail().url).singular;
+  const type = (text: string) => void dispatch(editText, panel().$Id, "description", text);
+  const save = (text: string) => void dispatch(saveDescription, panel().$Id, text);
+  const tick = (marker: number, checked: boolean) => {
+    const { body } = detail();
+    const next = setMarkdownTaskChecked(body, marker, checked);
+    if (next !== body) save(next);
+  };
+  let opened = false;
+  return (
+    <Show
+      when={edit()}
+      fallback={
+        <div class="group flex items-start gap-1">
+          <div class="min-w-0 flex-1">
+            <PullRequestMarkdown
+              text={detail().body.trim() === "" ? "_No description provided._" : detail().body}
+              host={host}
+              onTask={editable() ? tick : undefined}
+            />
+          </div>
+          <Show when={editable()}>
+            <PullRequestEditButton
+              label="Edit description"
+              onClick={() => {
+                opened = true;
+                type(detail().body);
+              }}
+            />
+          </Show>
+        </div>
+      }
+    >
+      {(held) => (
+        <PullRequestEditor
+          host={host}
+          completions={completions()}
+          allowEmpty
+          text={held().Text}
+          label={`${term().charAt(0).toUpperCase()}${term().slice(1)} description`}
+          placeholder={`Describe this ${term()}`}
+          saving={panel().NewBody !== null}
+          focused={opened}
+          onChange={type}
+          onSave={() => save(held().Text)}
+          onCancel={() => {
+            opened = false;
+            void dispatch(cancelEdit, panel().$Id, "description");
+          }}
+        />
+      )}
+    </Show>
+  );
+}
+
 export function PullRequestSummaryTab(props: { onScroll: (scroller: HTMLElement) => void }) {
-  const { panel, detail, host } = usePage();
+  const { panel, detail, allowed } = usePage();
   const reviewers = createMemo(() => {
     const { Activity } = panel();
     return reviewersOf(Activity?.reviewers ?? detail().reviewers, Activity);
   });
+  const description = useOpened(() => "description", true);
+  const checks = useOpened(() => "checks", false);
   return (
-    <TabScroller name="summary" onScroll={props.onScroll}>
+    <TabScroller name={scrollName(panel(), "summary")} onScroll={props.onScroll}>
       <section class="space-y-2 px-4 pt-2.5 pb-1">
         <MetaRow icon={<Users class="size-3.5" />} label="Reviewers">
           <span class="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -664,6 +730,16 @@ export function PullRequestSummaryTab(props: { onScroll: (scroller: HTMLElement)
             <Show when={detail().reviewDecision}>
               {(decision) => <ReviewSignal decision={decision()} />}
             </Show>
+            {/* Azure DevOps accepts reviewers but can't list who there is to ask. */}
+            <Show
+              when={
+                allowed() &&
+                detail().capabilities.reviewers.request &&
+                detail().capabilities.reviewers.listCandidates
+              }
+            >
+              <ReviewerPicker />
+            </Show>
           </span>
         </MetaRow>
         <Show when={detail().labels.length > 0 || detail().capabilities.labels === true}>
@@ -676,17 +752,18 @@ export function PullRequestSummaryTab(props: { onScroll: (scroller: HTMLElement)
               >
                 {(label) => <LabelChip label={label()} />}
               </For>
+              <Show when={allowed() && detail().capabilities.labels === true}>
+                <LabelPicker />
+              </Show>
             </span>
           </MetaRow>
         </Show>
+        <WorkflowRunsAbout reference={panel().Reference} url={detail().url} />
       </section>
-      <Section name="description" title="Description">
-        <PullRequestMarkdown
-          text={detail().body.trim() === "" ? "_No description provided._" : detail().body}
-          host={host}
-        />
+      <Section title="Description" open={description.open()} onOpenChange={description.setOpen}>
+        <Description />
       </Section>
-      <Section name="checks" title="Checks" defaultOpen={false}>
+      <Section title="Checks" open={checks.open()} onOpenChange={checks.setOpen}>
         <Checks />
       </Section>
       <Comments />

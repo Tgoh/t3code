@@ -1,5 +1,5 @@
 import { changeRequestTerminologyFor } from "@t3tools/client-runtime/state/vcs";
-import type { VcsStatusResult } from "@t3tools/contracts";
+import type { EditorId, VcsStatusResult } from "@t3tools/contracts";
 import { useResource, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 import { Dynamic, type JSX } from "@solidjs/web";
 import {
@@ -17,6 +17,9 @@ import {
 
 import { editorIcon } from "./editorIcons";
 import { editorLabel } from "./editors";
+import { openWithEditor } from "./Files";
+import { EditorLinkHint } from "./OpenInPicker";
+import { setPreferences } from "./Preferences";
 import { editorUnavailableReason } from "./remoteOpen";
 import Environment from "./Environment";
 import {
@@ -60,6 +63,8 @@ import GitWork, {
   toggleCommitFile,
   type IGitWork,
 } from "./GitWork";
+import { DetailsIssueRows } from "./LinkedIssueRows";
+import { threadIssues } from "./LinkedIssues";
 import { BranchPullRequestRow } from "./LinkedPullRequestRows";
 import type { IOpenThread } from "./OpenThread";
 import { useOverlays } from "./overlays";
@@ -89,15 +94,7 @@ import { type IMenuAnchor, SplitRow } from "./ThreadDetailsSplitRow";
 import { MachineRow, WorkspaceRow } from "./ThreadDetailsWorkspace";
 import { createBranchPicker } from "./ThreadDetailsBranches";
 import { draftWorkspace } from "./newThreadWorkspace";
-import {
-  ICON_ACTION,
-  INERT_ROW,
-  LABEL,
-  ROW,
-  SECTION,
-  TINT,
-  UNDIVIDED_SECTION,
-} from "./threadDetailsStyles";
+import { ICON_ACTION, LABEL, ROW, SECTION, TINT, UNDIVIDED_SECTION } from "./threadDetailsStyles";
 import ThreadSession, { diffGitRepositories, openDiff } from "./ThreadSession";
 import { useTick } from "./AgentElapsed";
 import { Button } from "./ui/Button";
@@ -552,6 +549,10 @@ const Body = (props: IDetailsProps) => {
     git()?.isRepo === false &&
     draft()?.IsScratch !== true &&
     trackedRepositories().Repositories.length === 0;
+  const showsInit = () => canInit() && visible().gitActions;
+  const issues = useSelect(threadIssues, session);
+  // Without a branch row, linked issues still need somewhere to show.
+  const showsLooseIssues = () => visible().branch && !branches.isRepo() && issues().length > 0;
   const initializing = () =>
     running.value()?.isRunning === true && running.value()?.operation === "init";
   const canPublish = () => git()?.isRepo === true && !git()!.hasPrimaryRemote;
@@ -575,25 +576,34 @@ const Body = (props: IDetailsProps) => {
       ? "Open in editor"
       : `Open in ${editorLabel(preferred, navigator.platform)}`;
   };
-  // Follows OpenInPicker in apps/web/src/components/chat/OpenInPicker.tsx, whose editors run on the
-  // server's machine only when this client is on it.
+  // Follows OpenInPicker in apps/web/src/components/chat/OpenInPicker.tsx.
   const editorUnavailable = () =>
-    editorUnavailableReason(environmentOpenMode(), environmentState().Label);
+    editorUnavailableReason(
+      environmentOpenMode(),
+      environmentState().Label,
+      environmentEditors().Available,
+    );
+  /** This client is on the server's machine, so what the server opens shows here. */
+  const onHost = () => environmentOpenMode() === "local-exec";
   const closeMenu = () => setMenu(null);
   const toggleMenu = (kind: "editor" | "git", anchor: IMenuAnchor) => {
     if (menu()?.Anchor.Trigger === anchor.Trigger) closeMenu();
     else setMenu({ Kind: kind, Anchor: anchor });
   };
-  const openEditor = (editor: string | null) => {
+  const openEditor = (editor: EditorId | null) => {
     const target = editor ?? environmentEditors().Preferred;
+    const folder = cwd();
     if (target !== null) void dispatch(preferEditor, environment, target);
-    void dispatch(openEditorAction, work, target);
+    if (onHost() || target === null || folder === null) {
+      void dispatch(openEditorAction, work, target);
+      return;
+    }
+    void dispatch(openWithEditor, environment, folder, target, "Unable to open editor", true);
+    void dispatch(setPreferences, environment, { EditorLinkOpened: true });
   };
   // Changed files are named from the repository's root, which needn't be the thread's folder.
   const fileOpener = (root: string | undefined) =>
-    root === undefined ||
-    editorUnavailable() !== null ||
-    environmentEditors().Available.length === 0
+    root === undefined || !onHost() || environmentEditors().Available.length === 0
       ? undefined
       : (path: string) =>
           void dispatch(
@@ -684,10 +694,7 @@ const Body = (props: IDetailsProps) => {
         >
           <section class={SECTION} aria-label="Workspace">
             <Show when={full() && visible().environment}>
-              <MachineRow
-                badged={!visible().workspace && offersWorkspaces()}
-                canOpen={editorUnavailable() === null}
-              />
+              <MachineRow badged={!visible().workspace && offersWorkspaces()} canOpen={onHost()} />
             </Show>
             <Show when={showsWorkspace()}>
               <WorkspaceRow />
@@ -727,6 +734,7 @@ const Body = (props: IDetailsProps) => {
               <Show when={!branches.showsBase() && openPullRequest()}>
                 {(pr) => <BranchPullRequestRow pr={pr()} />}
               </Show>
+              <DetailsIssueRows />
             </Show>
             <Show when={showsGitActions()}>
               <Show
@@ -806,31 +814,27 @@ const Body = (props: IDetailsProps) => {
               </Show>
             </Show>
             <Show when={showsChanges()}>
-              <Show
-                when={isDraft()}
-                fallback={
-                  <button class={ROW} onClick={() => void dispatch(openDiff, session, null, null)}>
-                    <ChangesLabel totals={totals()} failed={statusError() !== null} />
-                  </button>
-                }
-              >
-                <div class={INERT_ROW}>
-                  <ChangesLabel totals={totals()} failed={statusError() !== null} />
-                </div>
-              </Show>
+              <button class={ROW} onClick={() => void dispatch(openDiff, session, null, null)}>
+                <ChangesLabel totals={totals()} failed={statusError() !== null} />
+              </button>
             </Show>
           </section>
         </Show>
-        <Show when={canInit() && visible().gitActions}>
+        <Show when={showsInit() || showsLooseIssues()}>
           <section class={full() ? SECTION : UNDIVIDED_SECTION} aria-label="Version Control">
-            <button
-              class={ROW}
-              disabled={initializing()}
-              onClick={() => void dispatch(initGit, details)}
-            >
-              <GitBranchPlus />
-              <span class={LABEL}>{initializing() ? "Initializing..." : "Initialize Git"}</span>
-            </button>
+            <Show when={showsLooseIssues()}>
+              <DetailsIssueRows />
+            </Show>
+            <Show when={showsInit()}>
+              <button
+                class={ROW}
+                disabled={initializing()}
+                onClick={() => void dispatch(initGit, details)}
+              >
+                <GitBranchPlus />
+                <span class={LABEL}>{initializing() ? "Initializing..." : "Initialize Git"}</span>
+              </button>
+            </Show>
           </section>
         </Show>
 
@@ -902,6 +906,7 @@ const Body = (props: IDetailsProps) => {
                     </MenuItem>
                   )}
                 </For>
+                <EditorLinkHint />
               </Show>
               <Show when={open.Kind === "git"}>
                 <For each={menuItems()}>

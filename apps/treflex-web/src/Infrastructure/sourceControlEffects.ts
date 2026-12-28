@@ -416,6 +416,8 @@ interface IRunScriptEffect extends IInCheckout {
   /** The terminal id is one the server doesn't have. */
   NewShell: boolean;
   StopOnSettle: boolean;
+  /** Leaves the command in the shell's history, as if typed. */
+  KeepInHistory: boolean;
 }
 
 export const runScriptEffect = defineEffect<IRunScriptEffect, void>("runScript");

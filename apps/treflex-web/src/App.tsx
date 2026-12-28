@@ -39,8 +39,10 @@ import { DictationIndicator } from "./DictationControls";
 import { createDetailsStage, StageDetails } from "./detailsStage";
 import Environment from "./Environment";
 import { saveFiles } from "./FileDrafts";
+import { FloatingBrowser } from "./FloatingBrowser";
 import { FolderCatalog } from "./FolderCatalog";
 import { ThreadMenu } from "./HeaderActions";
+import type { IIssuesPage } from "./IssuesPage";
 import { LayoutApprovalDialog } from "./ThreadDetailsWorkspace";
 import {
   adjacentThread,
@@ -63,6 +65,7 @@ import {
   RENAME_THREAD_EVENT,
   scrollToSetting,
   SEARCH_SELECTOR,
+  useNavigation,
 } from "./navigation";
 import { createOverlayStack, OverlayContext } from "./overlays";
 import { CloneToasts } from "./ProjectClone";
@@ -74,7 +77,9 @@ import {
   createKeyDispatcher,
   inBrowserPanel,
   runConversationCommand,
+  runIssuesPanelShortcut,
   runPanelShortcut,
+  runPullsShortcut,
   terminalOwner,
 } from "./shortcuts";
 import { Sidebar, SidebarToggle } from "./Sidebar";
@@ -82,11 +87,18 @@ import { SidebarRail, SidebarRestoreHandle } from "./SidebarRail";
 import { type ISidebarSize, shownSidebarWidth } from "./sidebarWidth";
 import ThreadSession, {
   hideRightPanel,
+  openBrowserTab,
+  openDiff,
+  panels,
   projectId,
   projectName as projectNameSelector,
+  searchRoot,
+  toggleRightPanel,
   type IThreadSession,
 } from "./ThreadSession";
-import { closeTerminal } from "./Terminal";
+import { PanelRow, RightPanelFrame, usePanelLayout } from "./RightPanelFrame";
+import { openFiles } from "./Files";
+import { draftSurfaceActions, type ISurfaceKind } from "./surfaces";
 import { TerminalPanel, useTerminalMenuItem } from "./TerminalPanel";
 import { ThreadBanners } from "./ThreadBanners";
 import { CHAT_STAGE, ThreadView } from "./ThreadView";
@@ -103,11 +115,12 @@ import { UnpairedPage } from "./UnpairedPage";
 import { UsageView } from "./UsageView";
 import { ViewportDebug } from "./ViewportDebug";
 import { loadInbox } from "./inboxLoader";
+import { loadPulls } from "./pullsLoader";
+import { togglePagePanel } from "./PagePanel";
 import { showSidebar } from "./WorkflowsPage";
 import {
   createMediaQuery,
   createSidebarSheet,
-  enterPanel,
   PANEL_SHEET_QUERY,
   SIDEBAR_SHEET_QUERY,
   SidebarSheetContext,
@@ -140,6 +153,18 @@ const WorkflowsView = lazy(async () => {
   return { default: view };
 });
 
+const IssuesView = lazy(async () => ({ default: (await import("./IssuesView")).IssuesView }));
+
+const onScreen = (page: IIssuesPage | null) => (page?.Shown === true ? page : null);
+
+const PullRequestsView = lazy(async () => {
+  const [{ PullRequestsView: view }] = await Promise.all([
+    import("./PullRequestsView"),
+    loadPulls(),
+  ]);
+  return { default: view };
+});
+
 const NewThreadViewBody = () => {
   const session = useProvider(ThreadSession);
   const sessionProjectName = useSelect(projectNameSelector, session);
@@ -151,9 +176,33 @@ const NewThreadViewBody = () => {
   const details = createDetailsStage();
   const dispatch = useDispatch();
   const terminalItem = useTerminalMenuItem();
-  const menuItems = () => [...details.menuItems(), ...terminalItem()];
-  const panelSheet = createMediaQuery(PANEL_SHEET_QUERY);
-  const terminal = () => sessionState().Terminal;
+  const navigation = useNavigation();
+  const layout = usePanelLayout();
+  const sessionPanels = useSelect(panels, session);
+  const filesRoot = useSelect(searchRoot, session);
+  const launcher = () =>
+    draftSurfaceActions({
+      BrowserAvailable: sessionPanels().Browser,
+      TerminalAvailable: sessionPanels().Terminal,
+      FilesAvailable: filesRoot() !== null,
+      DiffAvailable: sessionPanels().Diff,
+    });
+  const openSurface = (kind: ISurfaceKind) => {
+    if (kind === "terminal") layout.openTerminalDrawer();
+    else if (kind === "browser") void dispatch(openBrowserTab, session);
+    else if (kind === "files") void dispatch(openFiles, session);
+    else if (kind === "diff") void dispatch(openDiff, session, null, null);
+  };
+  const menuItems = () => [
+    ...details.menuItems(),
+    ...terminalItem(),
+    {
+      Label: "Right panel",
+      On: layout.open(),
+      Shortcut: navigation.shortcut("rightPanel.toggle"),
+      Run: () => void dispatch(toggleRightPanel, session),
+    },
+  ];
   let stage!: HTMLDivElement;
   onSettled(() => {
     const observer = new ResizeObserver(() =>
@@ -163,19 +212,19 @@ const NewThreadViewBody = () => {
     return () => observer.disconnect();
   });
   return (
-    <FileDropSection>
-      <PageHeader>
-        <SidebarToggle />
-        <div class={BREADCRUMB}>
-          <ProjectBadge
-            project={environmentState().Replica.Shell.Projects[sessionProjectId() ?? ""]}
-            size={14}
-          />
-          <span class={CRUMB_MUTED}>{projectName()}</span>
-          <span class={CRUMB_SEPARATOR}>/</span>
-          <h1 class={CRUMB_TITLE}>New thread</h1>
-        </div>
-        <Show when={menuItems().length > 0}>
+    <PanelRow layout={layout}>
+      <FileDropSection away={layout.maximized()}>
+        <PageHeader>
+          <SidebarToggle />
+          <div class={BREADCRUMB}>
+            <ProjectBadge
+              project={environmentState().Replica.Shell.Projects[sessionProjectId() ?? ""]}
+              size={14}
+            />
+            <span class={CRUMB_MUTED}>{projectName()}</span>
+            <span class={CRUMB_SEPARATOR}>/</span>
+            <h1 class={CRUMB_TITLE}>New thread</h1>
+          </div>
           <div class="flex flex-none gap-1">
             <ThreadMenu
               ref={details.setAnchor}
@@ -183,32 +232,27 @@ const NewThreadViewBody = () => {
               items={menuItems()}
             />
           </div>
-        </Show>
-      </PageHeader>
-      <div class={[CHAT_STAGE, details.stageClass()]} style={details.stageStyle()} ref={stage}>
-        <ThreadBanners />
-        <StageDetails
-          stage={details}
-          branch={sessionState().Workspace?.Branch ?? null}
-          running={false}
-        />
-        <div class="min-h-0 flex-1" />
-        <div class={COMPOSER_LANE}>
-          <Composer />
-        </div>
-      </div>
-      <Show when={terminal().Open}>
-        <Show when={panelSheet()}>
-          <SheetBackdrop
-            contained
-            ref={enterPanel}
-            onClick={() => void dispatch(closeTerminal, terminal().$Id)}
+        </PageHeader>
+        <div class={[CHAT_STAGE, details.stageClass()]} style={details.stageStyle()} ref={stage}>
+          <ThreadBanners />
+          <StageDetails
+            stage={details}
+            branch={sessionState().Workspace?.Branch ?? null}
+            running={false}
           />
+          <FloatingBrowser stage={details} />
+          <div class="min-h-0 flex-1" />
+          <div class={COMPOSER_LANE}>
+            <Composer />
+          </div>
+        </div>
+        <Show when={sessionState().Terminal.Open}>
+          <TerminalPanel state={sessionState().Terminal} />
         </Show>
-        <TerminalPanel state={terminal()} />
-      </Show>
+      </FileDropSection>
+      <RightPanelFrame layout={layout} actions={launcher()} onAdd={openSurface} />
       <LayoutApprovalDialog />
-    </FileDropSection>
+    </PanelRow>
   );
 };
 const NewThreadView = (props: { state: IThreadSession }) => {
@@ -233,6 +277,7 @@ const EnvironmentViewBody = () => {
   const environmentDraftCards = useSelect(draftCards, environment);
   const environmentConfirmThreadUnpin = useSelect(confirmThreadUnpin, environment);
   const environmentPanelShortcuts = useSelect(panelShortcuts, environment);
+  const issuesPage = () => onScreen(environmentState().Local.IssuesPage);
   const environmentVisibleThreadId = useSelect(visibleThreadId, environment);
   const environmentCommandThreadId = useSelect(commandThreadId, environment);
   const environmentSelectedDraftSession = useSelect(selectedDraftSession, environment);
@@ -274,9 +319,13 @@ const EnvironmentViewBody = () => {
   const [palette, setPalette] = createSignal<IPaletteView | null>(null);
   // Each open is a new session with its own Presence, so a reopen mounts a fresh palette while
   // the closing one exits with its old content. The two latest are enough to cover an exit.
-  const paletteSession = createMemo(() => {
+  // The commands and the file searches are one dialog, so moving between them keeps the session.
+  const paletteSession = createMemo<{ View: IPaletteView } | null>((held = null) => {
     const view = palette();
-    return view === null ? null : { View: view };
+    if (view === null) return null;
+    return held !== null && held.View !== "add-project" && view !== "add-project"
+      ? held
+      : { View: view };
   });
   const paletteSessions = createMemo<ReadonlyArray<{ View: IPaletteView }>>((held = []) => {
     const session = paletteSession();
@@ -315,10 +364,23 @@ const EnvironmentViewBody = () => {
     );
     return true;
   };
+  const pullsPage = () => {
+    const page = environmentState().Local.PullRequestsPage;
+    return page?.Shown === true ? page : null;
+  };
+  const pagePanel = () => (issuesPage() ?? pullsPage())?.Panel;
   const runCommand = (command: KeybindingCommand, event: KeyboardEvent): boolean => {
     switch (command) {
-      case "commandPalette.toggle":
-        setPalette(palette() === null ? "root" : null);
+      case "commandPalette.toggle": {
+        const view = palette();
+        setPalette(view === null || view === "files" || view === "contents" ? "root" : null);
+        return true;
+      }
+      case "filePicker.toggle":
+        setPalette(palette() === "files" ? null : "files");
+        return true;
+      case "projectSearch.toggle":
+        setPalette(palette() === "contents" ? null : "contents");
         return true;
       case "sidebar.toggle":
         sidebar.toggle();
@@ -402,12 +464,15 @@ const EnvironmentViewBody = () => {
         return !event.isComposing && event.keyCode !== 229 && runConversationCommand(command);
       default:
         return (
+          runIssuesPanelShortcut(command, issuesPage(), dispatch) ||
           runPanelShortcut(
             command,
             environmentPanelShortcuts(),
             dispatch,
             terminalOwner(event.target),
-          ) || activeComposer()?.run(command, event) === true
+          ) ||
+          runPullsShortcut(command, pullsPage(), dispatch) ||
+          activeComposer()?.run(command, event) === true
         );
     }
   };
@@ -463,7 +528,8 @@ const EnvironmentViewBody = () => {
         composerFocus: event.target instanceof Element && event.target.matches(COMPOSER_SELECTOR),
         draftThreadRoute:
           environmentState().Local.View === null && environmentSelectedDraftSession() !== null,
-        rightPanelOpen: environmentPanelShortcuts()?.RightPanelOpen === true,
+        rightPanelOpen:
+          environmentPanelShortcuts()?.RightPanelOpen === true || pagePanel()?.Open === true,
         ...activeComposer()?.context(),
       },
       platform,
@@ -491,14 +557,23 @@ const EnvironmentViewBody = () => {
       !inBrowserPanel(event.target) &&
       shouldTypeToFocusComposer(event, composerCovered()) &&
       typeIntoComposer({ Text: event.key, Paste: false, Bypass: false }),
-    closeSheet: () => {
+    closeSurface: (event) => {
       const panels = environmentPanelShortcuts();
       if (panelSheet() && panels?.RightPanelOpen === true && !panels.RightPanelMaximized) {
         void dispatch(hideRightPanel, panels.SessionId);
         return true;
       }
-      if (!sidebar.open()) return false;
-      sidebar.setOpen(false);
+      const panel = pagePanel();
+      if (panelSheet() && panel?.Open === true && !panel.Maximized) {
+        void dispatch(togglePagePanel, panel);
+        return true;
+      }
+      if (sidebar.open()) {
+        sidebar.setOpen(false);
+        return true;
+      }
+      if (pullsPage() === null || event.repeat) return false;
+      void dispatch(openView, environment, null);
       return true;
     },
   });
@@ -702,6 +777,46 @@ const EnvironmentMainBody = () => {
             >
               <Loading>
                 <WorkflowsView state={page} />
+              </Loading>
+            </Errored>
+          )}
+        </Match>
+        <Match when={onScreen(environmentState().Local.IssuesPage)} keyed>
+          {(page) => (
+            <Errored
+              fallback={(error) => (
+                <PageFailed
+                  name="Issues"
+                  error={error()}
+                  onClose={() => void dispatch(openView, environment, null)}
+                />
+              )}
+            >
+              <Loading>
+                <IssuesView state={page} />
+              </Loading>
+            </Errored>
+          )}
+        </Match>
+        <Match
+          when={
+            environmentState().Local.View?.Kind === "pulls" &&
+            environmentState().Local.PullRequestsPage
+          }
+          keyed
+        >
+          {(page) => (
+            <Errored
+              fallback={(error) => (
+                <PageFailed
+                  name="Pull requests"
+                  error={error()}
+                  onClose={() => void dispatch(openView, environment, null)}
+                />
+              )}
+            >
+              <Loading>
+                <PullRequestsView state={page} />
               </Loading>
             </Errored>
           )}

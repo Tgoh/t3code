@@ -107,7 +107,12 @@ export default function MermaidDiagram(props: { source: string; loading: JSX.Ele
       </button>
       <Presence when={expanded()}>
         {(src) => (
-          <ImageDialog src={src()} alt="Mermaid diagram" onClose={() => setExpanded(null)} />
+          <ImageDialog
+            src={src()}
+            alt="Mermaid diagram"
+            mimeType="image/svg+xml"
+            onClose={() => setExpanded(null)}
+          />
         )}
       </Presence>
     </>

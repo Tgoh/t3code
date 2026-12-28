@@ -9,6 +9,7 @@ import {
   resolveThreadPullRequestChains,
   sortPullRequestListLines,
   threadPullRequestKeyOf,
+  threadPullRequestKeysEqual,
   visibleThreadPullRequests,
 } from "@t3tools/client-runtime/thread-pull-requests";
 import type {
@@ -16,6 +17,7 @@ import type {
   ProjectId,
   PullRequestSummary,
   ReviewCommentContextRecord,
+  ThreadLinkedPullRequest,
   ThreadPullRequestLink,
   ThreadPullRequestSnapshot,
 } from "@t3tools/contracts";
@@ -42,6 +44,7 @@ import { ServerError } from "./Infrastructure/serverError";
 import type { IWireProject } from "./Infrastructure/wire";
 import { getDefaultPullRequestPanel, type IPullRequestPanel, pullRequestKey } from "./PullRequest";
 import { checksState } from "./pullRequestChecks";
+import { followCodeLink } from "./PullRequestCode";
 import { openSurface, pullRequestsOf } from "./RightPanel";
 import { appendContextRecords, type IThreadSession, panelChanged } from "./ThreadSession";
 
@@ -62,6 +65,19 @@ export function* threadPullRequests(
   const row = replica?.Shell.Threads[draft.ThreadId];
   const thread = row ?? replica?.OpenThreads[draft.ThreadId]?.Thread;
   return thread?.pullRequests === undefined ? NO_LINKS : copyLinks(thread.pullRequests);
+}
+
+/** Whether the thread shows a link to `url`, or null for a thread the server doesn't have yet. */
+export function* isLinkedHere(
+  draft: IThreadSession,
+  url: string,
+): SelectorGenerator<boolean | null> {
+  const replica = yield* getData(draft, "Replica");
+  if (replica?.Shell.Threads[draft.ThreadId] === undefined) return null;
+  const parsed = sourceControlClients.parseChangeRequestUrl(url)?.link;
+  if (parsed === undefined) return null;
+  const links = yield* threadPullRequests(draft);
+  return visibleThreadPullRequests(links).some((link) => threadPullRequestKeysEqual(link, parsed));
 }
 
 export const linkOf = (link: ThreadPullRequestLink) =>
@@ -162,12 +178,17 @@ export function* pullRequestWatching(
   };
 }
 
+interface IPlacedPullRequest {
+  Reference: IPullRequestReference;
+  Url: string;
+}
+
 // Follows threadPullRequestPanelTarget in
 // apps/web/src/components/pullRequest/pullRequestDetail.logic.ts.
 /** The pull request the thread is on: its current link, else the one its branch has. */
 export function* currentPullRequest(
   draft: IThreadSession,
-): SelectorGenerator<{ Reference: IPullRequestReference; Url: string } | null> {
+): SelectorGenerator<IPlacedPullRequest | null> {
   const replica = yield* getData(draft, "Replica");
   const thread =
     replica?.Shell.Threads[draft.ThreadId] ?? replica?.OpenThreads[draft.ThreadId]?.Thread;
@@ -176,7 +197,22 @@ export function* currentPullRequest(
   const current = resolveThreadCurrentPullRequestLink(links);
   if (current !== null)
     return { Reference: linkedReference(thread.projectId, current), Url: current.url };
-  const held = thread.linkedPullRequest ?? thread.branchPullRequest;
+  return heldPullRequest(thread.linkedPullRequest ?? thread.branchPullRequest);
+}
+
+/** The pull request the thread itself is linked to, leaving out one that only shares its branch. */
+export function* linkedPullRequest(
+  draft: IThreadSession,
+): SelectorGenerator<IPlacedPullRequest | null> {
+  const replica = yield* getData(draft, "Replica");
+  const thread =
+    replica?.Shell.Threads[draft.ThreadId] ?? replica?.OpenThreads[draft.ThreadId]?.Thread;
+  return heldPullRequest(thread?.linkedPullRequest);
+}
+
+function heldPullRequest(
+  held: ThreadLinkedPullRequest | null | undefined,
+): IPlacedPullRequest | null {
   const link = held == null ? null : sourceControlClients.parseChangeRequestUrl(held.url)?.link;
   if (held == null || link == null) return null;
   return {
@@ -207,6 +243,17 @@ export const openPullRequest = action(function* openPullRequest(
   url: string | null,
   fromList: boolean,
 ): ActionGenerator {
+  yield* placePullRequest(draft, reference, url, fromList);
+  yield* panelChanged(draft);
+});
+
+/** The caller settles the panel. */
+export function* placePullRequest(
+  draft: IThreadSession,
+  reference: IPullRequestReference,
+  url: string | null,
+  fromList: boolean,
+): ActionGenerator {
   const { Right } = draft.Panels;
   const key = pullRequestKey(reference);
   const held = pullRequestsOf(Right).find((panel) => pullRequestKey(panel.Reference) === key);
@@ -217,8 +264,8 @@ export const openPullRequest = action(function* openPullRequest(
       getDefaultPullRequestPanel(draft.EnvironmentId, reference, url, fromList),
     ));
   openSurface(Right, { Kind: "pullRequest", Panel: panel });
-  yield* panelChanged(draft);
-});
+  if (url !== null) yield* followCodeLink(panel, url);
+}
 
 // Follows addCommentToChat in apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx.
 /** Adds a pull request's comment to the draft, after the pull request itself when it isn't there. */

@@ -6,6 +6,7 @@ import {
   type ILimitTone,
   instanceLimitPools,
   limitPresentations,
+  limitShare,
   weeklyLimit,
   weeklyLimitTip,
 } from "./limits";
@@ -27,7 +28,7 @@ import {
 } from "./ui/Menu";
 import { PopoverPopup } from "./ui/Popover";
 import { Presence } from "./ui/Presence";
-import { LIMIT_DRIVER_LABELS, LimitsSummary } from "./UsageView";
+import { LIMIT_DRIVER_LABELS, LimitsSummary, useShowUsed } from "./UsageView";
 import { autoRefreshLimits, openView } from "./Settings";
 import { minute } from "./Infrastructure/clock";
 import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
@@ -38,12 +39,13 @@ const TONE: Record<ILimitTone, string> = {
   danger: "text-destructive",
 };
 
-/** The weekly limit left on the Claude instance with the most, as a ring, opening every limit's figures. */
+/** The weekly limit of the Claude instance with the most left, as a ring, opening every limit's figures. */
 export function UsageRing() {
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
   const environmentState = useEntity(environment);
   const environmentMinute = useSelect(minute, environment);
+  const showUsed = useShowUsed();
   const sidebar = useSidebarSheet();
   const presentations = () =>
     limitPresentations(
@@ -59,12 +61,16 @@ export function UsageRing() {
     const held = weekly();
     return held === null
       ? "Weekly limit not reported"
-      : `Weekly limit: ${held.RemainingPercent}% left`;
+      : `Weekly limit: ${limitShare(held.RemainingPercent, showUsed())}`;
   };
   // The reset countdown is read when the tip shows, since the minute clock would leave it stale.
   const freshTip = (event: Event) => {
     const now = clockNow();
-    (event.currentTarget as HTMLElement).dataset.tip = weeklyLimitTip(instances(now), now);
+    (event.currentTarget as HTMLElement).dataset.tip = weeklyLimitTip(
+      instances(now),
+      now,
+      showUsed(),
+    );
   };
   const [button, setButton] = createSignal<HTMLButtonElement>();
   const [open, setOpen] = createSignal<number | null>(null);
@@ -108,8 +114,8 @@ export function UsageRing() {
                 stroke="currentColor"
                 stroke-width="2"
                 pathLength="100"
-                stroke-dasharray={`${held().RemainingPercent} 100`}
-                stroke-dashoffset={-held().UsedPercent}
+                stroke-dasharray={`${showUsed() ? held().UsedPercent : held().RemainingPercent} 100`}
+                stroke-dashoffset={showUsed() ? 0 : -held().UsedPercent}
               />
             )}
           </Show>

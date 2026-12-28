@@ -106,6 +106,8 @@ interface IMenuLevel {
   exiting: Accessor<boolean>;
   openSub: (sub: IOpenSub) => void;
   releaseSub: (sub: IOpenSub) => void;
+  /** Closes the open submenu, for another to take its place. */
+  closeSub: () => void;
   /** Moves focus into the open submenu, for ArrowRight on its trigger. */
   enterSub: () => void;
   /** Keeps a submenu open while the pointer travels from its trigger into it. */
@@ -147,6 +149,7 @@ function delayed() {
 interface ISurface {
   anchor: IAnchor;
   trigger?: HTMLElement | null;
+  origin?: Element | undefined;
   placement: IPlacement;
   label?: string | undefined;
   width: "default" | "content";
@@ -201,6 +204,7 @@ function menuNavigation(props: ISurface) {
     releaseSub: (held) => {
       if (openSub === held) openSub = null;
     },
+    closeSub: () => openSub?.close(),
     enterSub: () => openSub?.enter(),
     holdSub: subClosing.cancel,
   };
@@ -230,7 +234,28 @@ function menuNavigation(props: ISurface) {
     if (element?.contains(document.activeElement)) element.focus({ preventScroll: true });
   };
 
+  /**
+   * Whether a key is the search field's, in a menu that has one: typing on an item goes to the
+   * field, which gets the key as focus moves before the browser types it.
+   */
+  const isForField = (event: KeyboardEvent): boolean => {
+    const field = element?.querySelector<HTMLInputElement>("input[autofocus]");
+    if (field == null) return false;
+    const { key } = event;
+    if (event.target !== field) {
+      if ((key.length !== 1 || key === " ") && key !== "Backspace") return false;
+      field.focus({ preventScroll: true });
+      return true;
+    }
+    if (key === "ArrowLeft") return event.shiftKey || field.value !== "";
+    return !["ArrowUp", "ArrowDown", "Escape", "Tab"].includes(key);
+  };
+
   const onKeyDown: JSX.EventHandler<HTMLDivElement, KeyboardEvent> = (event) => {
+    if (isForField(event)) {
+      event.stopPropagation();
+      return;
+    }
     if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
     switch (event.key) {
       case "ArrowLeft":
@@ -302,7 +327,7 @@ function MenuSurface(props: ISurface & { children: JSX.Element }) {
   return (
     <MenuContext value={navigation.level}>
       {/* An open <dialog> is in the top layer, above anything mounted on the body. */}
-      <Portal mount={props.trigger?.closest("dialog") ?? document.body}>
+      <Portal mount={(props.origin ?? props.trigger)?.closest("dialog") ?? document.body}>
         <Show when={props.sub === undefined && !isContextMenu(props)}>
           <div
             ref={(held) => navigation.backdrop(held)}
@@ -347,6 +372,8 @@ type IPopupProps = Omit<JSX.HTMLAttributes<HTMLDivElement>, "class" | "children"
   anchor: IAnchor;
   /** The element that opened it, when that isn't an element `anchor`. */
   trigger?: HTMLElement;
+  /** What a context menu is for, so one from inside a dialog opens above it. */
+  origin?: Element;
   label?: string;
   onClose: () => void;
   side?: ISide;
@@ -369,6 +396,7 @@ export function MenuPopup(props: IPopupProps) {
     props,
     "anchor",
     "trigger",
+    "origin",
     "label",
     "onClose",
     "side",
@@ -385,6 +413,7 @@ export function MenuPopup(props: IPopupProps) {
     <MenuSurface
       anchor={anchor}
       trigger={trigger}
+      origin={untrack(() => props.origin)}
       placement={{
         side: props.side ?? "bottom",
         align: props.align ?? "center",
@@ -693,9 +722,16 @@ export function MenuSeparator() {
 }
 
 /** Holds a submenu's open state for its `MenuSubTrigger` and `MenuSubPopup`. */
-export function MenuSub(props: { children: JSX.Element }) {
+export function MenuSub(props: { onOpen?: () => void; children: JSX.Element }) {
   const parent = useMenu();
-  const [open, setOpen] = createSignal<IOpenedBy | null>(null);
+  const [open, setOpenedBy] = createSignal<IOpenedBy | null>(null);
+  const setOpen = (by: IOpenedBy | null) => {
+    if (by !== null && untrack(open) === null) {
+      parent.closeSub();
+      props.onOpen?.();
+    }
+    setOpenedBy(by);
+  };
   const [trigger, setTrigger] = createSignal<HTMLElement>();
   return (
     <SubContext value={{ open, setOpen, trigger, setTrigger, parent }}>{props.children}</SubContext>
