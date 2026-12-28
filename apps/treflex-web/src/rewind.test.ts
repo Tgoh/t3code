@@ -786,6 +786,14 @@ describe("rewinding and forking", () => {
     expect(server.session().RewindError).toBeUndefined();
   });
 
+  it("edit from here waits for images still being prepared", async () => {
+    const { server, confirm } = await rewindServer();
+    const { runtime } = server;
+    expect(await runtime.dispatch(editFromHere, server.sessionId(), "user-2", 1, true)).toBe(false);
+    expect(confirm()).toBeNull();
+    expect(server.session().RewindError).toMatch(/^Wait for attachments/);
+  });
+
   it("edit from here brings back the message's comments as well", async () => {
     const rig = await rewindServer();
     const comment = commentOn("review-comment_1");

@@ -29,6 +29,7 @@ import {
   takeFromStashEffect,
 } from "./Infrastructure/stashMemory";
 import { toast } from "./Infrastructure/toasts";
+import type { IReplyRecord } from "./reply";
 import {
   cancelHeldSend,
   dropOldRecords,
@@ -73,6 +74,7 @@ export function* keepInStash(
   text: string,
   records: ReadonlyArray<IContextRecord>,
   files: Extract<IStashFiles, { Refused: null }>,
+  reply?: IReplyRecord,
 ): ActionGenerator<"kept" | "full" | "rejected"> {
   const contexts = referencedRecords(text, records);
   const outcome = yield* addToStashEffect({
@@ -81,6 +83,7 @@ export function* keepInStash(
       CreatedAt: new Date(yield* clockNowEffect()).toISOString(),
       Text: text,
       ...(contexts.length === 0 ? {} : { Contexts: contexts }),
+      ...(reply === undefined ? {} : { ReplyTo: reply }),
       EnvironmentId: draft.EnvironmentId,
       Files: files.Files,
       Oversized: files.Oversized,
@@ -110,7 +113,11 @@ export const stashDraft = action(
       return;
     }
     if (!/\S/.test(text) && ids.length === 0) return;
-    const outcome = yield* keepInStash(draft, text, session.Contexts, files);
+    const reply =
+      session.ReplyTo === undefined
+        ? undefined
+        : (JSON.parse(JSON.stringify(session.ReplyTo)) as IReplyRecord);
+    const outcome = yield* keepInStash(draft, text, session.Contexts, files, reply);
     if (outcome === "full") {
       yield* toast({
         Kind: "warning",
@@ -129,6 +136,7 @@ export const stashDraft = action(
       return;
     }
     if (session.Draft === text) session.Draft = "";
+    if (session.ReplyTo?.contextId === reply?.contextId) delete session.ReplyTo;
     dropOldRecords(session, text);
     session.Attachments = session.Attachments.filter((file) => !ids.includes(file.Id));
     delete session.AttachmentError;
@@ -203,6 +211,9 @@ export const restoreStash = action(
     if (entry.Text !== "")
       session.Draft = /\S/.test(current) ? `${current.trimEnd()}\n\n${entry.Text}` : entry.Text;
     keepRecords(session.Contexts, entry.Contexts ?? []);
+    const cited = entry.ReplyTo?.citation;
+    if (cited?.threadId === threadId && cited.environmentId === draft.EnvironmentId)
+      session.ReplyTo ??= entry.ReplyTo!;
     session.Attachments.push(...files.Picked);
     yield* cancelHeldSend(session);
     yield* storeDraft(session);

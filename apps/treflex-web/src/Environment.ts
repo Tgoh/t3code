@@ -899,6 +899,10 @@ export const startSideChat = action(
       picks.RuntimeMode = yield* select(effectiveRuntimeMode, picked);
     }
     const fileIds = message === undefined ? [] : picked.Attachments.map((file) => file.Id);
+    const [reply] = referencedRecords(
+      message?.Prompt ?? "",
+      picked.ReplyTo === undefined ? [] : [picked.ReplyTo],
+    );
     const files =
       fileIds.length === 0
         ? []
@@ -966,10 +970,15 @@ export const startSideChat = action(
     const host = draft.Local.ThreadSessions[hostId];
     if (message !== undefined) {
       side.Draft = message.Prompt;
+      if (reply !== undefined) keepRecords(side.Contexts, [reply]);
       keepRecords(side.Contexts, referencedRecords(message.Prompt, host?.Contexts ?? []));
       yield* storeDraft(side);
       if (host !== undefined) {
-        yield* clearSent(host, { Text: message.Text, FileIds: fileIds });
+        yield* clearSent(host, {
+          Text: message.Text,
+          FileIds: fileIds,
+          ...(reply === undefined ? {} : { ReplyTo: reply.contextId }),
+        });
         yield* storeDraft(host);
       }
     }
