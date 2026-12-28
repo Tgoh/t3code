@@ -7,7 +7,9 @@ import { Match, Show, Switch } from "solid-js";
 
 import { ProviderIcon } from "./brand";
 import { Server } from "./icons";
-import type { IGeneratorBrand } from "./generatorConfig";
+import type { IGeneratorBrand, IGeneratorRow } from "./generatorConfig";
+import type { IInstanceBadge } from "./modelOptions";
+import type { IIconOf } from "./TaskModelPicker";
 
 const PATHS: Partial<Record<IGeneratorBrand, string>> = {
   openrouter:
@@ -40,6 +42,22 @@ function EndpointTile(props: { name: string; size: number }) {
     </span>
   );
 }
+
+/** A model picker's icons for the text generators among its targets. */
+export const generatorIconOf =
+  (rows: readonly IGeneratorRow[], badges: Record<string, IInstanceBadge>): IIconOf =>
+  (instanceId, surface) => {
+    const row = rows.find((held) => held.Id === instanceId);
+    if (row === undefined) return undefined;
+    return (
+      <ProviderIcon
+        driver={row.Brand}
+        mark={() => <GeneratorIcon brand={row.Brand} name={row.Name} size={16} />}
+        badge={row.Brand === "openaiCompatible" ? undefined : badges[instanceId]}
+        {...(surface === undefined ? {} : { surface })}
+      />
+    );
+  };
 
 /** The mark of the service a text generator reaches; a custom one's tile needs its name. */
 export function GeneratorIcon(props: {

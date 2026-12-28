@@ -18,6 +18,7 @@ import {
   type ISelectDescriptor,
   type ITraits,
   keepingModel,
+  keepsUnavailable,
   legacyStartsExpanded,
   modelTraits,
   pickerList,
@@ -79,19 +80,30 @@ function TargetIcon(props: {
 
 export function TaskModelPicker(props: {
   providers: IProviderOption[];
+  /** The selection's provider where it can't be picked, so its model still shows by name. */
+  unusable?: IProviderOption | undefined;
   selection: IWireModelSelection | null;
   disabled: boolean;
   /** Whether the model's options can be chosen too. */
   offersOptions: boolean;
-  iconOf?: IIconOf;
+  /** What the picker is for, in its accessible name. */
+  name?: string;
+  /** Shown in place of the model's icon and name. */
+  label?: string | undefined;
+  /** Whether picking the model already shown is a change, where that model isn't saved. */
+  picksCurrent?: boolean;
+  iconOf?: IIconOf | undefined;
   onChange: (selection: IWireModelSelection) => void;
 }) {
   const [open, setOpen] = createSignal<HTMLElement | null>(null);
   const provider = () => {
     const held = props.selection;
-    return held === null ? undefined : keepingModel(providerOf(props.providers, held), held.model);
+    return held === null
+      ? undefined
+      : keepingModel(providerOf(props.providers, held) ?? props.unusable, held.model);
   };
-  const name = () => {
+  const shown = () => {
+    if (props.label !== undefined) return props.label;
     const slug = props.selection?.model;
     const model = provider()?.Models.find((held) => held.Slug === slug);
     if (model === undefined) return slug ?? "No model";
@@ -100,20 +112,33 @@ export function TaskModelPicker(props: {
     const driver = (provider()?.Driver ?? null) as ProviderDriverKind | null;
     return modelNameWithoutSubProvider(resolveModelShortName(named, driver) ?? Name, SubProvider);
   };
+  const unavailable = () => {
+    const held = provider();
+    return (
+      props.label === undefined && held !== undefined && keepsUnavailable(held, props.selection)
+    );
+  };
   return (
     <div class="flex flex-wrap items-center gap-1.5">
       <ComboboxTrigger
         class={TRIGGER}
-        aria-label={`Model: ${name()}`}
+        aria-label={`${props.name ?? "Model"}: ${shown()}${unavailable() ? " (Unavailable)" : ""}`}
         disabled={props.disabled}
         onOpen={(trigger) => setOpen(open() === null ? trigger : null)}
       >
-        <TargetIcon
-          instanceId={props.selection?.instanceId ?? ""}
-          driver={provider()?.Driver}
-          iconOf={props.iconOf}
-        />
-        <span class="min-w-0 truncate">{name()}</span>{" "}
+        <Show when={props.label === undefined}>
+          <TargetIcon
+            instanceId={props.selection?.instanceId ?? ""}
+            driver={provider()?.Driver}
+            iconOf={props.iconOf}
+          />
+        </Show>
+        <span class="min-w-0 truncate">{shown()}</span>{" "}
+        <Show when={unavailable()}>
+          <Badge variant="outline" size="sm">
+            Unavailable
+          </Badge>
+        </Show>
       </ComboboxTrigger>
       <Presence when={open()} keyed>
         {(trigger) => (
@@ -125,7 +150,8 @@ export function TaskModelPicker(props: {
             onPick={(model) => {
               setOpen(null);
               const held = props.selection;
-              if (held?.instanceId === model.InstanceId && held.model === model.Slug) return;
+              const isCurrent = held?.instanceId === model.InstanceId && held.model === model.Slug;
+              if (isCurrent && props.picksCurrent !== true) return;
               props.onChange({
                 instanceId: model.InstanceId,
                 model: model.Slug,
