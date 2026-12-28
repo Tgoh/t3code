@@ -8,6 +8,7 @@ import {
   resolveThreadCurrentPullRequestLink,
   resolveThreadPullRequestChains,
   sortPullRequestListLines,
+  threadPullRequestKeyOf,
   visibleThreadPullRequests,
 } from "@t3tools/client-runtime/thread-pull-requests";
 import type {
@@ -16,6 +17,7 @@ import type {
   PullRequestSummary,
   ReviewCommentContextRecord,
   ThreadPullRequestLink,
+  ThreadPullRequestSnapshot,
 } from "@t3tools/contracts";
 import {
   action,
@@ -39,6 +41,7 @@ import {
 import { ServerError } from "./Infrastructure/serverError";
 import type { IWireProject } from "./Infrastructure/wire";
 import { getDefaultPullRequestPanel, type IPullRequestPanel, pullRequestKey } from "./PullRequest";
+import { checksState } from "./pullRequestChecks";
 import { openSurface, pullRequestsOf } from "./RightPanel";
 import { appendContextRecords, type IThreadSession, panelChanged } from "./ThreadSession";
 
@@ -64,6 +67,47 @@ export function* threadPullRequests(
 export const linkOf = (link: ThreadPullRequestLink) =>
   `${link.host}/${link.repository}#${link.number}`;
 
+/** What the thread's Pull request tabs have read, by pull request. */
+export function* pullRequestsRead(
+  draft: IThreadSession,
+): SelectorGenerator<Record<string, ThreadPullRequestSnapshot>> {
+  const read: Record<string, ThreadPullRequestSnapshot> = {};
+  for (const { Reference, Detail } of pullRequestsOf(draft.Panels.Right)) {
+    if (Detail === null) continue;
+    const { Host: host, Repository: repository, Number: number } = Reference;
+    read[threadPullRequestKeyOf({ host, repository, number })] = {
+      state: Detail.state,
+      title: Detail.title,
+      headBranch: Detail.headBranch,
+      baseBranch: Detail.baseBranch,
+      isDraft: Detail.isDraft,
+      updatedAt: Detail.updatedAt,
+      syncedAt: new Date(Detail.observedAt ?? Detail.updatedAt).toISOString(),
+      author: Detail.author && { ...Detail.author },
+      additions: Detail.additions,
+      deletions: Detail.deletions,
+      checksState: checksState(Detail.checks),
+      mergeability: Detail.mergeability,
+      ...(Detail.reviewDecision === undefined ? {} : { reviewDecision: Detail.reviewDecision }),
+    };
+  }
+  return read;
+}
+
+// Follows comparePullRequestSummaries in packages/client-runtime/src/state/pullRequests.ts.
+function newestSnapshot(
+  saved: ThreadPullRequestSnapshot | null,
+  read: ThreadPullRequestSnapshot | undefined,
+): ThreadPullRequestSnapshot | null {
+  if (read === undefined) return saved;
+  if (saved === null) return read;
+  const age =
+    Number(read.state === "merged") - Number(saved.state === "merged") ||
+    Date.parse(read.updatedAt!) - Date.parse(saved.updatedAt ?? new Date(0).toISOString()) ||
+    Date.parse(read.syncedAt) - Date.parse(saved.syncedAt);
+  return age < 0 ? saved : { ...saved, ...read };
+}
+
 export interface ILinkedPullRequests {
   Lines: ReadonlyArray<PullRequestListLine>;
   /** Links in more than one stack, or standing alone, which an order can move. */
@@ -79,15 +123,21 @@ export interface ILinkedPullRequests {
 export function linkedPullRequests(
   links: ReadonlyArray<ThreadPullRequestLink>,
   sort: LinkedPullRequestSort,
+  read: Record<string, ThreadPullRequestSnapshot> = {},
 ): ILinkedPullRequests {
   const chains = resolveThreadPullRequestChains(links);
   const shown = visibleThreadPullRequests(links);
   const repositories = new Set(shown.map((link) => `${link.host}/${link.repository}`));
   const synced = shown.flatMap((link) => link.snapshot?.syncedAt ?? []);
+  const newest = (link: ThreadPullRequestLink): ThreadPullRequestLink => ({
+    ...link,
+    snapshot: newestSnapshot(link.snapshot, read[threadPullRequestKeyOf(link)]),
+  });
+  const lines = pullRequestListLines(chains).map((line) => ({ ...line, link: newest(line.link) }));
   return {
-    Lines: sortPullRequestListLines(pullRequestListLines(chains), sort),
+    Lines: sortPullRequestListLines(lines, sort),
     Sortable: chains.length > 1,
-    Open: shown.filter((link) => (link.snapshot?.state ?? "open") === "open").length,
+    Open: shown.filter((link) => (newest(link).snapshot?.state ?? "open") === "open").length,
     Repository: repositories.size > 1 ? null : (shown[0]?.repository ?? null),
     SyncedAt: synced.length === 0 ? null : synced.reduce((a, b) => (a > b ? a : b)),
   };

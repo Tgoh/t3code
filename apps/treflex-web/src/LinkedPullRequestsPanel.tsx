@@ -37,6 +37,7 @@ import {
   linkedReference,
   linkOf,
   openPullRequest,
+  pullRequestsRead,
   pullRequestWatching,
   threadPullRequests,
 } from "./LinkedPullRequests";
@@ -418,9 +419,11 @@ export function LinkedPullRequestsPanel() {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
   const now = useSelect(minute, environment);
-  const links = useSelect(threadPullRequests, useProvider(ThreadSession));
+  const session = useProvider(ThreadSession);
+  const links = useSelect(threadPullRequests, session);
+  const read = useSelect(pullRequestsRead, session);
   const sort = () => environmentState().Local.Preferences.LinkedPullRequestsSort;
-  const listed = createMemo(() => linkedPullRequests(links(), sort()));
+  const listed = createMemo(() => linkedPullRequests(links(), sort(), read()));
   const [menu, setMenu] = createSignal<IOpenMenu | null>(null);
   const isOpenMenu = (line: PullRequestListLine) => {
     const held = menu();
