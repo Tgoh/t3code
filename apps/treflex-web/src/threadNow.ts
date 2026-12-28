@@ -18,9 +18,8 @@ import { backgroundWork, type IBackgroundWork } from "./backgroundWork";
 import { forceStopEffect } from "./Infrastructure/commandEffects";
 import { ServerError } from "./Infrastructure/serverError";
 import { toast, toastFailure } from "./Infrastructure/toasts";
-import type { IWireTurnItem } from "./Infrastructure/wire";
 import { utc } from "./lineage";
-import { type IOpenThread, isInterrupt, newestRun } from "./OpenThread";
+import type { IOpenThread } from "./OpenThread";
 import { asksUser, childInputs, type IChildInput } from "./Shell";
 import { type IThreadSession, threadWorking } from "./ThreadSession";
 
@@ -70,28 +69,8 @@ export function* threadGoal(draft: IThreadSession): SelectorGenerator<IGoal | nu
   };
 }
 
-// presentRunStop searches every turn item. This reads only the newest run's, so an item landing in a
-// long thread doesn't cost a pass over all of it.
-function interruptItems(thread: IOpenThread, since: number): IWireTurnItem[] {
-  const items: IWireTurnItem[] = [];
-  for (let index = thread.Timeline.length - 1; index >= 0; index -= 1) {
-    const item = thread.TurnItems[thread.Timeline[index]!];
-    if (item === undefined || item.runId === null) continue;
-    const run = thread.Runs[item.runId];
-    if (run !== undefined && run.ordinal < since) break;
-    if (isInterrupt(item)) items.push(item);
-  }
-  for (const id of thread.RowlessRequestItemIds) {
-    const item = thread.TurnItems[id];
-    if (item !== undefined && isInterrupt(item) && thread.Rows[id] === undefined) items.push(item);
-  }
-  return items.toReversed();
-}
-
 function runStop(thread: IOpenThread): (IRunStop & { Background: boolean }) | null {
-  const newest = newestRun(thread);
-  if (newest === null) return null;
-  const items = interruptItems(thread, newest.ordinal);
+  const items = thread.StopItemIds.flatMap((id) => thread.TurnItems[id] ?? []);
   if (items.length === 0) return null;
   const stop = presentRunStop({
     runs: Object.values(thread.Runs),

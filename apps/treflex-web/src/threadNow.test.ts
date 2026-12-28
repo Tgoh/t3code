@@ -3,11 +3,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { IForceStop, IForceStopped, IStartTurn } from "./Infrastructure/commandEffects";
 import { serverFailure } from "./Infrastructure/serverError";
-import type { IWireShellItem } from "./Infrastructure/wire";
+import type { IWireShellItem, IWireThreadItem } from "./Infrastructure/wire";
 import { connect } from "./testing/server";
 import {
   commandItem,
   emptyProjection,
+  event,
   localRow,
   run,
   snapshotOf,
@@ -158,6 +159,25 @@ describe("threadNow", () => {
     expect(done.now().Stop).toBeNull();
     const older = await stop(interrupt("old", "run-0", 1, { unresponsiveAt: START }));
     expect(older.now().Stop).toBeNull();
+  });
+
+  it("follows a Stop that arrives while the thread is open", async () => {
+    const at = await opened({ runs: [run("run-1", 1, "running")] });
+    const receive = async (sequence: number, item: ReturnType<typeof commandItem>) => {
+      await at.server.sendThread({
+        kind: "event",
+        sequence,
+        event: event("turn-item.updated", item),
+      } as unknown as IWireThreadItem);
+      await settled();
+    };
+    expect(at.now().Stop).toBeNull();
+    await receive(2, interrupt("stop", "run-1", 1));
+    expect(at.now().Stop?.Unresponsive).toBe(false);
+    await receive(3, interrupt("stop", "run-1", 1, { unresponsiveAt: START }));
+    expect(at.now().Stop?.Unresponsive).toBe(true);
+    await receive(4, interrupt("done", "run-1", 2, { type: "run_interrupt_result" }));
+    expect(at.now().Stop).toBeNull();
   });
 
   it("finds a Stop the snapshot sent outside its window", async () => {
