@@ -20,6 +20,7 @@ import {
   displayLimitWindows,
   type LimitPace,
   type LimitPoolWindow,
+  usageLimitDisplayPercent,
 } from "@t3tools/shared/usageLimits";
 import { collectLimitNotices, formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import {
@@ -41,6 +42,8 @@ import {
   type ILimitSources,
   instanceLimitPools,
   limitPresentations,
+  limitShare,
+  usedOrLeft,
 } from "./limits";
 import UsagePage, {
   type IUsageLoading,
@@ -944,12 +947,20 @@ const poolColor = (instance: ILimitInstance) =>
   instance.Accent ??
   Object.values(PROVIDERS).find((entry) => entry.Driver === instance.Pool.driver)?.Color ??
   "var(--primary)";
-const windowLeft = (window: LimitPoolWindow) => `${Math.max(0, window.remainingPercent)}%`;
+const windowFill = (window: LimitPoolWindow, showUsed: boolean) =>
+  `${usageLimitDisplayPercent(Math.max(0, window.remainingPercent), showUsed)}%`;
 const windowResets = (window: LimitPoolWindow, now: number) =>
   window.members[0] === undefined ? "" : (formatResetsIn(window.members[0].window, now) ?? "");
 
+/** Whether limits show the share used, rather than the share left. */
+export function useShowUsed() {
+  const environmentState = useEntity(useProvider(Environment));
+  return () => environmentState().Local.ClientSettings?.usageLimitsShowUsed ?? false;
+}
+
 /** The Limits tab's figures in one column, for a popover. */
 export function LimitsSummary(props: { instances: readonly ILimitInstance[]; now: number }) {
+  const showUsed = useShowUsed();
   return (
     <Show
       when={props.instances.length > 0}
@@ -973,13 +984,15 @@ export function LimitsSummary(props: { instances: readonly ILimitInstance[]; now
                   <div class="flex flex-col gap-1">
                     <span class="flex items-baseline gap-2 text-[13px]">
                       <span class="min-w-0 flex-1 truncate">{window.label}</span>
-                      <span class="font-medium tabular-nums">{window.remainingPercent}% left</span>
+                      <span class="font-medium tabular-nums">
+                        {limitShare(window.remainingPercent, showUsed())}
+                      </span>
                     </span>
                     <span class="block h-1.5 overflow-hidden rounded-full bg-muted">
                       <span
                         class="block h-full opacity-85"
                         style={{
-                          width: windowLeft(window),
+                          width: windowFill(window, showUsed()),
                           "background-color": poolColor(instance),
                         }}
                       />
@@ -999,6 +1012,7 @@ export function LimitsSummary(props: { instances: readonly ILimitInstance[]; now
 }
 
 function LimitInstanceSection(props: { instance: ILimitInstance; now: number }) {
+  const showUsed = useShowUsed();
   const color = () => poolColor(props.instance);
   return (
     <section class="flex flex-col gap-3">
@@ -1019,9 +1033,9 @@ function LimitInstanceSection(props: { instance: ILimitInstance; now: number }) 
               <span class="text-[14px] font-medium">{window().label}</span>
               <span class="flex items-baseline gap-2">
                 <span class="text-[30px] font-semibold tabular-nums">
-                  {window().remainingPercent}%
+                  {usageLimitDisplayPercent(window().remainingPercent, showUsed())}%
                 </span>
-                <span class="text-[14px] text-muted-foreground">left</span>
+                <span class="text-[14px] text-muted-foreground">{usedOrLeft(showUsed())}</span>
                 <Show when={window().pace}>
                   {(pace) => (
                     <span
@@ -1036,7 +1050,7 @@ function LimitInstanceSection(props: { instance: ILimitInstance; now: number }) 
               <div class="h-5 overflow-hidden rounded-[6px] border border-border bg-muted">
                 <span
                   class="block h-full opacity-85"
-                  style={{ width: windowLeft(window()), "background-color": color() }}
+                  style={{ width: windowFill(window(), showUsed()), "background-color": color() }}
                 />
               </div>
               <span class="text-[11px] text-muted-foreground">

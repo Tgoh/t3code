@@ -70,7 +70,7 @@ Medium. Touches `ItemRequestViews.tsx` (`HandoffCard`) and `ItemRequest.ts` (`ha
 
 ### New in stock, not ports
 
-For Tam to pick from: cancelling a running push; a closed folder's dot in four colours; usage bars showing used or remaining; changed-image previews in diffs; Claude's Auto shown unavailable where its settings turn it off; chat file links opening in a dialog or the diff; download from Files and chat links; table "Copy for chat apps" and "Copy as PNG".
+For Tam to pick from: cancelling a running push; a closed folder's dot in four colours; changed-image previews in diffs; chat file links opening in a dialog or the diff; download from Files and chat links; table "Copy for chat apps" and "Copy as PNG".
 
 ## 3. Missing features
 
