@@ -261,7 +261,7 @@ function ViewedImages(props: { ids: readonly string[] }) {
   };
   return (
     <Show when={paths().length > 0}>
-      <div class="flex flex-wrap items-start gap-2 px-0.5 pb-2">
+      <div class="flex flex-wrap items-start gap-2 px-0.5 pb-2" data-image-gallery>
         <For each={paths()}>
           {(path) => (
             <Show when={imageOf(path)} keyed>

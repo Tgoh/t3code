@@ -10,7 +10,7 @@ import { action, type ActionGenerator, attempt, type Entity } from "treflex";
 import type { IFileLink } from "./fileLinks";
 import { assetUrlEffect, type IAssetUrl } from "./Infrastructure/commandEffects";
 import { clockNowEffect } from "./Infrastructure/preferences";
-import { ServerError } from "./Infrastructure/serverError";
+import { isUnanswered, ServerError } from "./Infrastructure/serverError";
 
 export interface IMediaUrl<S = any> extends Entity<S> {
   Url: string | null;
@@ -53,6 +53,35 @@ export const loadMediaUrl = action(function* loadMediaUrl(
   draft.Size = asset.Size ?? null;
   draft.FileRevision = asset.FileRevision ?? null;
   draft.McpAppDocumentProof = asset.McpAppDocumentProof ?? null;
+});
+
+// Follows keepUnchangedFile and retainShownAssetUrl in packages/client-runtime/src/state/assets.ts.
+/** Signs a file again once the workspace changed. The old URL stays until the file's is known. */
+export const refreshMediaUrl = action(function* refreshMediaUrl(
+  draft: IMediaUrl,
+  environmentId: string,
+  resource: AssetResource,
+): ActionGenerator {
+  const [failure, asset] = yield* attempt(
+    assetUrlEffect({ EnvironmentId: environmentId, Resource: resource, WaitForSession: true }),
+    ServerError,
+  );
+  if (failure) {
+    // A dropped connection says nothing about the file.
+    if (isUnanswered(failure)) return;
+    draft.Url = null;
+    draft.FileRevision = null;
+    draft.Failed = true;
+    return;
+  }
+  const now = yield* clockNowEffect();
+  const unchanged = asset.FileRevision !== undefined && asset.FileRevision === draft.FileRevision;
+  if (unchanged && draft.ExpiresAt !== null && draft.ExpiresAt - now > MIN_URL_LIFE_MS) return;
+  draft.Failed = false;
+  draft.Url = asset.Url;
+  draft.ExpiresAt = asset.ExpiresAt;
+  draft.Size = asset.Size ?? null;
+  draft.FileRevision = asset.FileRevision ?? null;
 });
 
 /** Signs again from scratch, so a view keyed on the URL sees the new one. */

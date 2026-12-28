@@ -19,7 +19,17 @@ function mount(text: string) {
   host.style.cssText = "display:flex;flex-direction:column;width:600px;height:400px";
   document.body.append(host);
   const [shown, setShown] = createSignal(text);
-  cleanups.push(render(() => <MermaidFile text={shown()} />, host));
+  const { Features } = featureTree();
+  cleanups.push(
+    render(
+      () => (
+        <Features>
+          <MermaidFile text={shown()} />
+        </Features>
+      ),
+      host,
+    ),
+  );
   flush();
   return { host, setShown };
 }
@@ -46,7 +56,7 @@ it("draws a diagram in the page's colours, opens it large, and follows a changed
     expect(image?.alt).toBe("Mermaid diagram");
     expect(image?.naturalWidth).toBeGreaterThan(0);
   });
-  document.querySelector<HTMLElement>('[aria-label="Back, close preview"]')!.click();
+  document.querySelector<HTMLElement>('[aria-label="Close image preview"]')!.click();
   await vi.waitFor(() => expect(document.querySelector("dialog")).toBeNull());
 
   setShown("flowchart LR\nA[Changed] --> B");
