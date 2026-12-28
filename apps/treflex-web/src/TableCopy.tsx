@@ -211,6 +211,8 @@ export function RawHtml(props: {
   fileLink: (source: HTMLElement) => JSX.Element;
   image: (source: HTMLElement, standalone: boolean) => JSX.Element;
   onClick?: JSX.EventHandler<HTMLDivElement, MouseEvent>;
+  onContextMenu?: JSX.EventHandler<HTMLDivElement, MouseEvent>;
+  onKeyDown?: JSX.EventHandler<HTMLDivElement, KeyboardEvent>;
   /**
    * Makes the checkboxes with a `data-task` work, told that number. Fixed for the mount. False
    * leaves the box as it was.
@@ -256,19 +258,34 @@ export function RawHtml(props: {
     if (props.onTask?.(Number(input.dataset.task), input.checked) !== true)
       input.checked = !input.checked;
   };
+  // Solid sends an event in a portal on from where the portal is written, past the element below.
+  const EventTarget = (held: { children: JSX.Element }) => (
+    <div
+      class="contents"
+      onClick={(event) => props.onClick?.(event)}
+      onContextMenu={(event) => props.onContextMenu?.(event)}
+      onKeyDown={(event) => props.onKeyDown?.(event)}
+    >
+      {held.children}
+    </div>
+  );
   return (
     <>
       <div
         ref={setElement}
         class={props.class}
         onClick={(event) => props.onClick?.(event)}
+        onContextMenu={(event) => props.onContextMenu?.(event)}
+        onKeyDown={(event) => props.onKeyDown?.(event)}
         onChange={onChange}
       />
       <For each={tables()}>
         {(mount) => (
           <>
             <Portal mount={mount.scroller}>
-              <TableScroller>{mount.table}</TableScroller>
+              <EventTarget>
+                <TableScroller>{mount.table}</TableScroller>
+              </EventTarget>
             </Portal>
             <Portal mount={mount.menu}>
               <TableCopyMenu table={() => mount.table} />
@@ -281,7 +298,9 @@ export function RawHtml(props: {
       </For>
       <For each={images()}>
         {(mount) => (
-          <Portal mount={mount.Place}>{props.image(mount.Source, mount.Standalone)}</Portal>
+          <Portal mount={mount.Place}>
+            <EventTarget>{props.image(mount.Source, mount.Standalone)}</EventTarget>
+          </Portal>
         )}
       </For>
     </>

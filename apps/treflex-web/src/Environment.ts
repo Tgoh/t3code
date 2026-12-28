@@ -1956,9 +1956,9 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session !== undefined) yield* handOff(followTerminalTab(session, ClosedHere));
   },
-  *"Browser/TabsChanged"(draft, { ThreadId, Openers }) {
+  *"Browser/TabsChanged"(draft, { ThreadId, Openers, Revealed }) {
     const session = draft.Local.ThreadSessions[ThreadId];
-    if (session !== undefined) yield* handOff(followBrowserTabs(session, Openers));
+    if (session !== undefined) yield* handOff(followBrowserTabs(session, Openers, Revealed));
   },
   *"Panel/TabsClosed"(draft, { Tabs }) {
     yield* rememberClosed(draft, Tabs);

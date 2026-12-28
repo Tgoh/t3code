@@ -12,6 +12,13 @@ export function menuPoint(
   return { X: bounds.left, Y: bounds.bottom };
 }
 
+/** Where an element's context menu opens: at the pointer, or under the element for one from a key. */
+export function contextMenuPoint(event: MouseEvent, element: Element): { X: number; Y: number } {
+  if (event.clientX !== 0 || event.clientY !== 0) return { X: event.clientX, Y: event.clientY };
+  const bounds = element.getBoundingClientRect();
+  return { X: bounds.left, Y: bounds.bottom };
+}
+
 // Follows openContextMenuFromKeyboard in apps/web/src/contextMenuSource.ts.
 
 /**
@@ -21,11 +28,12 @@ export function menuPoint(
  */
 export function openContextMenuFromKeyboard(
   event: KeyboardEvent & { readonly currentTarget: Element },
+  element: Element = event.currentTarget,
 ): void {
   if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
   event.preventDefault();
-  const bounds = event.currentTarget.getBoundingClientRect();
-  event.currentTarget.dispatchEvent(
+  const bounds = element.getBoundingClientRect();
+  element.dispatchEvent(
     new MouseEvent("contextmenu", {
       bubbles: true,
       cancelable: true,

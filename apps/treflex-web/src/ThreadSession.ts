@@ -28,6 +28,7 @@ import { resolveTranscriptCommit } from "@t3tools/client-runtime/voice-input";
 import {
   type AssetResource,
   type BrowserProfile,
+  DEFAULT_BROWSER_AUTO_SHOW_FLOATING_PREVIEW,
   type ModelSelection,
   type PreviewAppearancePreference,
   type PreviewViewportSetting,
@@ -90,8 +91,10 @@ import {
   holdTab,
   type IBrowser,
   type IBrowserPage,
+  type IRevealedTab,
   pageOf,
   panelTabs,
+  recordVisit,
 } from "./Browser";
 import { openBrowserTabEffect } from "./Infrastructure/browserEffects";
 import {
@@ -457,6 +460,7 @@ export interface ISelection extends Entity<ISelection> {
     showSkillsInSlashMenu: boolean;
     fontFamilyTerminal: string;
     fontSizeTerminal: number;
+    browserAutoShowFloatingPreview: boolean;
     browserDefaultViewport: PreviewViewportSetting;
     browserDefaultZoomFactor: PreviewZoomFactor;
     browserDefaultAppearance: PreviewAppearancePreference;
@@ -4624,6 +4628,28 @@ export const openBrowserTab = action(function* openBrowserTab(
   yield* openPage(draft, page, "Unable to open browser", sourceId);
 });
 
+/** Opens an address the person picked, which joins the project's recent pages. */
+function* openPicked(draft: IThreadSession, url: string, failure: string): OpenGenerator {
+  const tabId = yield* openPage(draft, { Url: url }, failure);
+  if (tabId !== null) yield* handOff(recordVisit(draft.Browser, tabId, url));
+}
+
+// Follows openDiscoveredPort in apps/web/src/components/preview/openDiscoveredPort.ts.
+export const openServerInBrowserTab = action(function* openServerInBrowserTab(
+  draft: IThreadSession,
+  url: string,
+): OpenGenerator {
+  yield* openPicked(draft, url, "Unable to open preview");
+});
+
+// Follows openExternalLinkInPreview in apps/web/src/components/ChatMarkdown.tsx.
+export const openLinkInBrowserTab = action(function* openLinkInBrowserTab(
+  draft: IThreadSession,
+  url: string,
+): OpenGenerator {
+  yield* openPicked(draft, url, "Unable to open link in browser");
+});
+
 // Follows openFileInPreview in apps/web/src/browser/openFileInPreview.ts.
 /** Opens a file at an address signed for it. `origin` is this page's. */
 export const openFileInBrowserTab = action(function* openFileInBrowserTab(
@@ -4719,12 +4745,32 @@ export const floatBrowserTab = action(function* floatBrowserTab(
   yield* handOff(hideRightPanel(draft));
 });
 
-/** Follows the tabs the server has. Those that arrive leave the panel as open or hidden as it was. */
+function* autoFloats(draft: IThreadSession): SelectorGenerator<boolean> {
+  const settings = (yield* getData(draft, "Selection"))?.ClientSettings;
+  return settings?.browserAutoShowFloatingPreview ?? DEFAULT_BROWSER_AUTO_SHOW_FLOATING_PREVIEW;
+}
+
+// Follows revealServerTabs in apps/web/src/components/preview/agentOpenedPreviews.ts.
+/** Floats a tab an agent shows, or brings it forward in the panel if the agent insists. */
+function* revealTab(draft: IThreadSession, { TabId, Force }: IRevealedTab): ActionGenerator {
+  if (!Force && !(yield* select(autoFloats, draft))) return;
+  const { Right } = draft.Panels;
+  const held = surfaceOf(Right, browserSurfaceId(TabId)) !== null;
+  if (held && Force) {
+    openSurface(Right, { Kind: "browser", TabId });
+    yield* panelFollowed(draft);
+  } else if (!held || !Right.Open) yield* handOff(floatTab(draft.Browser, TabId));
+}
+
+/** Follows the tabs the server has, and shows those an agent asked to. */
 export const followBrowserTabs = action(function* followBrowserTabs(
   draft: IThreadSession,
   openers: Record<string, string>,
+  revealed: IRevealedTab[],
 ): ActionGenerator {
   if (!draft.Browser.Listed) return;
+  // First, so a new tab isn't in the panel yet.
+  for (const tab of revealed) yield* revealTab(draft, tab);
   const tabIds = panelTabs(draft.Browser).map((tab) => tab.tabId);
   if (matchBrowserTabs(draft.Panels.Right, tabIds, openers)) yield* panelFollowed(draft);
 });
@@ -4872,16 +4918,26 @@ export const toggleRightPanel = action(function* toggleRightPanel(
   draft: IThreadSession,
 ): ActionGenerator {
   const { Right } = draft.Panels;
-  if (Right.Open) hidePanel(Right);
-  else Right.Open = true;
+  if (Right.Open) {
+    yield* handOff(hideRightPanel(draft));
+    return;
+  }
+  Right.Open = true;
   yield* panelChanged(draft);
   yield* focusTerminalTab(draft);
 });
 
+// Follows closeRightPanel in apps/web/src/lib/closeRightPanel.ts.
+/** Hides the panel. A page on screen in it floats over the chat instead, unless that's switched off. */
 export const hideRightPanel = action(function* hideRightPanel(
   draft: IThreadSession,
 ): ActionGenerator {
-  hidePanel(draft.Panels.Right);
+  const { Right } = draft.Panels;
+  const shown = shownSurface(Right);
+  const tab = shown?.Kind === "browser" ? draft.Browser.Tabs[shown.TabId] : undefined;
+  if (tab !== undefined && tab.navStatus._tag !== "Idle" && (yield* select(autoFloats, draft)))
+    yield* handOff(floatTab(draft.Browser, tab.tabId));
+  hidePanel(Right);
   yield* panelChanged(draft);
 });
 

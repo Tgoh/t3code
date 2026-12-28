@@ -2,7 +2,7 @@ import { render } from "@solidjs/web";
 import { serializeTableElementToMarkdown } from "@t3tools/shared/markdownClipboard";
 import { createSignal, Errored, flush, For } from "solid-js";
 import { implementation, settled } from "treflex";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { assetUrlEffect } from "./Infrastructure/commandEffects";
 import { Markdown, ViewedImage } from "./Markdown";
@@ -23,6 +23,20 @@ vi.mock("./markdownLexer", async (importOriginal) => {
       };
     },
   };
+});
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe("Markdown", () => {
@@ -353,14 +367,6 @@ describe("Markdown", () => {
   });
 
   it("gives raw HTML's own file links the menu and copy text of others, and nothing more", () => {
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-    );
     const host = document.createElement("div");
     document.body.append(host);
     const { Features } = featureTree();
@@ -401,7 +407,101 @@ describe("Markdown", () => {
     expect(items).toEqual(["Copy full path"]);
     dispose();
     host.remove();
-    vi.unstubAllGlobals();
+  });
+
+  it("gives web links their menu, from Markdown and from raw HTML, and leaves other links alone", () => {
+    const { Features } = featureTree();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const [text, setText] = createSignal("[site](https://x.dev) [mail](mailto:a@x.dev)");
+    const dispose = render(
+      () => (
+        <Features>
+          <Markdown text={text()} fromUser={false} />
+        </Features>
+      ),
+      host,
+    );
+    const items = () =>
+      [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent);
+    const rightClick = (href: string) => {
+      const event = new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: 5,
+        clientY: 5,
+      });
+      host.querySelector(`a[href="${href}"]`)!.dispatchEvent(event);
+      flush();
+      return event.defaultPrevented;
+    };
+    expect(rightClick("mailto:a@x.dev")).toBe(false);
+    expect(items()).toEqual([]);
+    expect(rightClick("https://x.dev")).toBe(true);
+    expect(items()).toEqual(["Open in system browser", "Copy Link"]);
+
+    setText('<p><a href="https://y.dev">other</a></p>');
+    flush();
+    host
+      .querySelector('a[href="https://y.dev"]')!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true }));
+    flush();
+    expect(items()).toEqual(["Open in system browser", "Copy Link"]);
+    dispose();
+    host.remove();
+  });
+
+  it.each([
+    ["an image", "Look ![shot](https://i.dev/a.png)", "img", "Copy URL"],
+    [
+      "raw HTML's image",
+      '<p>Look <img alt="shot" src="https://i.dev/a.png"></p>',
+      "img",
+      "Copy URL",
+    ],
+    [
+      "a link in raw HTML's table",
+      '<table><tr><td><a href="https://x.dev">site</a></td></tr></table>',
+      "td a",
+      "Open in system browser",
+    ],
+    ["a file", "See [a.ts](/r/a.ts)", "button", "Copy full path"],
+    ["a video in a link", "Look [![v](https://i.dev/a.mp4)](https://x.dev)", "video", "Copy URL"],
+    [
+      "an image in a link",
+      "Look [![shot](https://i.dev/a.png)](https://x.dev)",
+      "img",
+      "Open in system browser",
+    ],
+    [
+      "raw HTML's image in a link",
+      '<p>Look <a href="https://x.dev"><img alt="shot" src="https://i.dev/a.png"></a></p>',
+      "img",
+      "Open in system browser",
+    ],
+  ])("opens one menu for %s", (_name, text, target, first) => {
+    const { Features } = featureTree();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const dispose = render(
+      () => (
+        <Features>
+          <Markdown text={text} fromUser={false} />
+        </Features>
+      ),
+      host,
+    );
+    flush();
+    host
+      .querySelector(`.chat-markdown ${target}`)!
+      .dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }),
+      );
+    flush();
+    expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
+    expect(document.querySelector('[role="menuitem"]')?.textContent).toBe(first);
+    dispose();
+    host.remove();
   });
 
   it("links a workflow run to its page here, from Markdown and from raw HTML", () => {
@@ -548,15 +648,62 @@ describe("Markdown", () => {
     host.remove();
   });
 
-  it("shows untrusted Markdown as text and layout, with nothing that loads or acts", () => {
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
+  it.each([
+    ["raw HTML's table", (links: string) => `<table><tr><td>${links}</td></tr></table>`],
+    ["raw HTML's text", (links: string) => `<p>${links}</p>`],
+  ])("follows heading, workflow and thread links once in %s", (_name, inside) => {
+    const { Features, runtime } = featureTree();
+    const dispatched = vi.spyOn(runtime, "dispatch").mockResolvedValue(undefined as never);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const image = '<img alt="shot" src="https://i.dev/a.png">';
+    const links = [
+      '<a href="#title">title</a>',
+      `<a href="#title">${image}</a>`,
+      '<a href="/workflows?env=env-1&amp;run=r1">run</a>',
+      '<a href="t3-thread://v2/env-1/thread-2">thread</a>',
+      `<a href="https://x.dev">${image}</a>`,
+    ].join(" ");
+    const dispose = render(
+      () => (
+        <Features>
+          <Markdown text={`${inside(links)}\n\n<h2>Title</h2>`} fromUser={false} />
+        </Features>
+      ),
+      host,
     );
+    flush();
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    const text = (name: string) =>
+      [...host.querySelectorAll("a")].find((link) => link.textContent === name)!;
+    const [pictured, web] = host.querySelectorAll("a img");
+    const follow = (target: Element) => {
+      scroll.mockClear();
+      dispatched.mockClear();
+      const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+      target.dispatchEvent(click);
+      return [click.defaultPrevented, scroll.mock.calls.length, dispatched.mock.calls.length];
+    };
+    expect({
+      Heading: follow(text("title")),
+      Pictured: follow(pictured!),
+      Run: follow(text("run")),
+      Thread: follow(text("thread")),
+      Web: follow(web!),
+    }).toEqual({
+      Heading: [true, 1, 0],
+      Pictured: [true, 1, 0],
+      Run: [true, 0, 1],
+      Thread: [false, 0, 1],
+      Web: [false, 0, 0],
+    });
+    expect(document.querySelector("dialog")).toBeNull();
+    dispose();
+    host.remove();
+  });
+
+  it("shows untrusted Markdown as text and layout, with nothing that loads or acts", () => {
     const every = [
       "[a](https://x.dev) ![b](https://x.dev/i.png) `/repo/c.ts` <img src=y> [**d** e](f)",
       "https://x.dev/auto and /repo/src/parse.ts:4 and `&lt;`",
@@ -598,18 +745,9 @@ describe("Markdown", () => {
     expect(host.querySelector("blockquote")?.textContent).toContain("nested bold");
     expect(host.querySelector("pre")?.textContent).toContain("A --> B");
     dispose();
-    vi.unstubAllGlobals();
   });
 
   it("copies a table's file chips as the Markdown they came from", () => {
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-    );
     const host = document.createElement("div");
     const { Features } = featureTree();
     const dispose = render(
@@ -627,7 +765,6 @@ describe("Markdown", () => {
       "| File | Note |\n| --- | --- |\n| `/repo/a.ts:3` | a \\| b |",
     );
     dispose();
-    vi.unstubAllGlobals();
   });
 });
 
