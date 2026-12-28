@@ -2006,7 +2006,7 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
     Id: "fontFamilySans",
     Title: "Interface font",
     Page: "appearance",
-    Description: "Typography typeface family text",
+    Description: "Typography typeface family size text",
   },
   {
     Id: "fontFamilyCode",

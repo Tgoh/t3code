@@ -4,8 +4,7 @@ import { isPressMove } from "./pressPointer";
 import {
   dragSidebarWidth,
   type ISidebarSize,
-  SIDEBAR_COLLAPSE_BELOW,
-  SIDEBAR_MIN_WIDTH,
+  SIDEBAR_COLLAPSE_RATIO,
   SIDEBAR_RESTORE_FROM,
 } from "./sidebarWidth";
 import { SidebarRail as RailButton, SidebarRestoreButton } from "./ui/Sidebar";
@@ -21,6 +20,7 @@ interface IEdgeDrag {
 }
 
 interface IEdgeProps {
+  minWidth: number;
   /** What the drag has reached, collapsed or not, to show while it runs. */
   onDrag: (size: ISidebarSize) => void;
   /** The drag ended, with what to keep, or null when it never moved or was abandoned. */
@@ -31,7 +31,7 @@ type IEdgeEvent = PointerEvent & { currentTarget: HTMLElement };
 
 function edgeDrag(
   props: IEdgeProps,
-  options: { from: () => number; cursor: string; collapseBelow: number },
+  options: { from: () => number; cursor: string; collapseBelow: () => number },
 ) {
   const held: { Drag: IEdgeDrag | null } = { Drag: null };
   const release = () => {
@@ -66,10 +66,10 @@ function edgeDrag(
         PointerType: event.pointerType,
         Left: event.clientX - width,
         Size: {
-          Width: Math.max(SIDEBAR_MIN_WIDTH, width),
-          Collapsed: width < options.collapseBelow,
+          Width: Math.max(props.minWidth, width),
+          Collapsed: width < options.collapseBelow(),
         },
-        WasCollapsed: width < options.collapseBelow,
+        WasCollapsed: width < options.collapseBelow(),
         Moved: false,
       };
       document.body.style.cursor = options.cursor;
@@ -90,10 +90,11 @@ function edgeDrag(
         Width: dragSidebarWidth({
           Current: drag.Size.Width,
           Next: next,
+          MinWidth: props.minWidth,
           ViewportWidth: window.innerWidth,
           LayoutWidth: event.currentTarget.parentElement?.clientWidth ?? window.innerWidth,
         }),
-        Collapsed: next < options.collapseBelow,
+        Collapsed: next < options.collapseBelow(),
       };
       props.onDrag(drag.Size);
     },
@@ -113,7 +114,7 @@ export function SidebarRail(props: IEdgeProps & { width: number; onReset: () => 
   const drag = edgeDrag(props, {
     from: () => width.AtPress,
     cursor: "col-resize",
-    collapseBelow: SIDEBAR_COLLAPSE_BELOW,
+    collapseBelow: () => props.minWidth * SIDEBAR_COLLAPSE_RATIO,
   });
   return (
     <RailButton
@@ -134,13 +135,16 @@ export function SidebarRestoreHandle(props: IEdgeProps & { onShow: () => void })
   const press = { Mouse: false, Dragged: false };
   const drag = edgeDrag(
     {
+      get minWidth() {
+        return props.minWidth;
+      },
       onDrag: (size) => props.onDrag(size),
       onDone: (size) => {
         press.Dragged = size !== null;
         props.onDone(size === null || size.Collapsed ? null : size);
       },
     },
-    { from: () => 0, cursor: "e-resize", collapseBelow: SIDEBAR_RESTORE_FROM },
+    { from: () => 0, cursor: "e-resize", collapseBelow: () => SIDEBAR_RESTORE_FROM },
   );
   return (
     <SidebarRestoreButton

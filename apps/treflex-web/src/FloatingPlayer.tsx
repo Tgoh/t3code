@@ -16,7 +16,7 @@ import {
 } from "./browserFloatLayout";
 import type { IDetailsStage } from "./detailsStage";
 import { GripVertical, PanelRight, X } from "./icons";
-import { DETAILS_CARD_GAP, DETAILS_CARD_WIDTH } from "./threadDetailsLayout";
+import { DETAILS_CARD_GAP, detailsCardWidth, minChatWidth } from "./threadDetailsLayout";
 import ThreadSession from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { cleanupRef } from "./ui/cleanupRef";
@@ -267,7 +267,11 @@ export function FloatingPlayer(props: {
   const card = (): IFloatStage["card"] => {
     if (!props.stage.inline() || !props.stage.shown() || cardHeight() === 0) return null;
     const right = box().width - DETAILS_CARD_GAP;
-    return { left: right - DETAILS_CARD_WIDTH, right, bottom: DETAILS_CARD_GAP + cardHeight() };
+    return {
+      left: right - detailsCardWidth(props.stage.fontSize()),
+      right,
+      bottom: DETAILS_CARD_GAP + cardHeight(),
+    };
   };
   const layout = createMemo(() => {
     const held = gesture.moving() ?? { Place: kept()?.Place ?? null, Width: kept()?.Width ?? null };
@@ -278,6 +282,7 @@ export function FloatingPlayer(props: {
         stage,
         padding: chatLength("--gutter", stage.width),
         maxChatWidth: chatLength("--chat-content-max-width", stage.width),
+        minChatWidth: minChatWidth(props.stage.fontSize()),
         composerHeight: composerHeight(),
         card: card(),
       },

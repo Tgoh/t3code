@@ -46,6 +46,14 @@ describe("appearance settings", () => {
     });
   });
 
+  it("scales the page with the interface size, but not a separate prompt", () => {
+    expect(changed(false, { fontSizeInterface: 20 })).toEqual({ "font-size": "20px" });
+    expect(changed(true, { fontSizeInterface: 20 })).toEqual({
+      "font-size": "20px",
+      "--font-size-prompt": "14px",
+    });
+  });
+
   it("drops the blur at full opacity, and boosts contrast only above 100%", () => {
     expect(changed(null, { glassOpacity: 100 })).toEqual({
       "--glass-opacity": "100%",

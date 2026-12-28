@@ -66,6 +66,7 @@ describe("the player over the chat", () => {
     stage: { width, height },
     padding: 20,
     maxChatWidth: 768,
+    minChatWidth: 640,
     composerHeight: 132,
     card: null,
   });

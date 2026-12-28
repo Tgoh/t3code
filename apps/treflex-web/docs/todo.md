@@ -81,7 +81,6 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
   - With it, **threads on a linked environment,** what's left of side threads. The server and contracts already have the four `peerLinks` reads, which need only the read permission. The main cost is that open threads are keyed by id within one environment. Without a second connection such a thread is read-only, and stock's "Connect to interact" has nothing to connect to.
   - SnapShots: desktop only, so build it if this client ever runs in the desktop app.
   - Built pages with parts missing: HTML preview width and sidebar row layout in Appearance.
-  - Interface font size: needs this client's fixed pixel text sizes made relative first, in a commit of its own that changes nothing at the default size.
   - Language: this client's own text is all English, so the select needs the whole client translated first.
 - **Usage.** In the limits view: pooling a provider's accounts.
 - **Voice input.** Testing the transcription model in use from the list of models, and trying the cloud services with a real key.

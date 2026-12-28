@@ -1098,9 +1098,14 @@ body {
   padding: 0;
 }
 
-:is(.chat-markdown, .composer-tiptap) pre code,
-.chat-markdown :is(.shiki, .diffs) {
+.composer-tiptap pre code {
   font-size: var(--font-size-code, inherit);
+}
+
+/* Pixels, since code has a size setting of its own and doesn't follow the interface font. */
+.chat-markdown pre:has(> code),
+.chat-markdown :is(.shiki, .diffs) {
+  font-size: var(--font-size-code, 14px);
 }
 
 .chat-markdown table {

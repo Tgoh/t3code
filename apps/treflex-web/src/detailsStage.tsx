@@ -1,3 +1,4 @@
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
 import { createMemo, createSignal, Show } from "solid-js";
 import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
@@ -27,14 +28,22 @@ export function createDetailsStage() {
   const [card, setCard] = createSignal<HTMLElement>();
   const [reflow, setReflow] = createSignal<{ Lane: () => IChatLane } | null>(null);
   const open = () => environmentState().Local.Preferences.DetailsOpen;
+  const settings = () => environmentState().Local.ClientSettings ?? DEFAULT_CLIENT_SETTINGS;
+  const fontSize = () => settings().fontSizeInterface;
   const layoutOf = (at: { Width: number; Height: number }) =>
-    detailsLayout({ ...at, Padding: 48, MaxChatWidth: 736, Open: open() });
+    detailsLayout({
+      ...at,
+      FontSize: fontSize(),
+      ChatWidth: settings().chatWidth,
+      Open: open(),
+    });
   const layout = createMemo(() => layoutOf(size()));
   const inline = () => layout().Inline && open();
   const shown = () => inline() || sessionState().Panels.Details.Popover;
   /** The find bar and the gap under it, which the pinned card moves down by. */
-  const findHeight = () => (sessionState().Find === undefined ? 0 : 48);
+  const findHeight = () => (sessionState().Find === undefined ? 0 : 3 * fontSize());
   return {
+    fontSize,
     anchor,
     setAnchor,
     card,

@@ -92,7 +92,7 @@ import {
 } from "./shortcuts";
 import { Sidebar, SidebarToggle } from "./Sidebar";
 import { SidebarRail, SidebarRestoreHandle } from "./SidebarRail";
-import { type ISidebarSize, shownSidebarWidth } from "./sidebarWidth";
+import { type ISidebarSize, shownSidebarWidth, sidebarMinWidth } from "./sidebarWidth";
 import ThreadSession, {
   hideRightPanel,
   joinedGroup,
@@ -724,9 +724,17 @@ const EnvironmentViewBody = () => {
   window.addEventListener("resize", onResize);
   onCleanup(() => window.removeEventListener("resize", onResize));
   const [edgeDrag, setEdgeDrag] = createSignal<ISidebarSize | null>(null);
+  const minSidebarWidth = () => {
+    const settings = environmentState().Local.ClientSettings ?? DEFAULT_CLIENT_SETTINGS;
+    return sidebarMinWidth(settings.fontSizeInterface);
+  };
   const sidebarWidth = () =>
     edgeDrag()?.Width ??
-    shownSidebarWidth(environmentState().Local.Preferences.SidebarWidth, viewportWidth());
+    shownSidebarWidth(
+      environmentState().Local.Preferences.SidebarWidth,
+      viewportWidth(),
+      minSidebarWidth(),
+    );
   const onEdgeDragged = (size: ISidebarSize | null) => {
     if (size === null) return setEdgeDrag(null);
     if (size.Collapsed !== sidebar.collapsed()) sidebar.toggle();
@@ -775,6 +783,7 @@ const EnvironmentViewBody = () => {
             <Show when={!sidebar.sheet() && !sidebar.collapsed()}>
               <SidebarRail
                 width={sidebarWidth()}
+                minWidth={minSidebarWidth()}
                 onDrag={setEdgeDrag}
                 onDone={onEdgeDragged}
                 onReset={() => void dispatch(setPreferences, environment, { SidebarWidth: null })}
@@ -782,6 +791,7 @@ const EnvironmentViewBody = () => {
             </Show>
             <Show when={sidebar.collapsed()}>
               <SidebarRestoreHandle
+                minWidth={minSidebarWidth()}
                 onDrag={setEdgeDrag}
                 onDone={onEdgeDragged}
                 onShow={() => sidebar.toggle()}

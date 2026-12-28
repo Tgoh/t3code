@@ -612,8 +612,29 @@ describe("changesTotals", () => {
 });
 
 describe("detailsLayout", () => {
-  const at = (width: number, open = true) =>
-    detailsLayout({ Width: width, Height: 800, Padding: 48, MaxChatWidth: 736, Open: open });
+  const at = (
+    width: number,
+    open = true,
+    more: Partial<Parameters<typeof detailsLayout>[0]> = {},
+  ) =>
+    detailsLayout({
+      Width: width,
+      Height: 800,
+      FontSize: 16,
+      ChatWidth: "comfortable",
+      Open: open,
+      ...more,
+    });
+
+  it("asks for more room as the interface font grows", () => {
+    expect(at(1253, true, { FontSize: 20 }).Inline).toBe(false);
+    expect(at(1254, true, { FontSize: 20 }).Inline).toBe(true);
+  });
+
+  it("clears the card with a wide or full chat too", () => {
+    expect(at(1400, true, { ChatWidth: "wide" })).toMatchObject({ LaneWidth: 1028, Shift: -138 });
+    expect(at(1400, true, { ChatWidth: "full" })).toMatchObject({ LaneWidth: 1028, Shift: -138 });
+  });
 
   it("pins the card only where the chat keeps its minimum width beside it", () => {
     expect(at(1011)).toEqual({ Inline: false, Shift: 0, LaneWidth: null });

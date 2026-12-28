@@ -9,7 +9,6 @@ const GAP = 12;
 const DEFAULT_SIDE = 320;
 const MIN_SIZE = { width: 240, height: 150 };
 const CARD_CLEARANCE = 32;
-const MIN_CHAT_WIDTH = 640;
 const TAP_SLOP_PX = 6;
 
 export interface ISize {
@@ -168,6 +167,7 @@ export interface IFloatStage {
   /** The room kept either side of the chat. */
   padding: number;
   maxChatWidth: number;
+  minChatWidth: number;
   composerHeight: number;
   /** The open details card in the corner. */
   card: IObstacles["card"];
@@ -176,7 +176,7 @@ export interface IFloatStage {
 /** Where the player sits over the chat, and how the chat makes room for it. */
 export function floatLayout(
   player: IPlayer,
-  { stage, padding, maxChatWidth, composerHeight, card }: IFloatStage,
+  { stage, padding, maxChatWidth, minChatWidth, composerHeight, card }: IFloatStage,
 ): { Frame: IFrame; Lane: IChatLane } {
   const centeredWidth = Math.max(0, Math.min(maxChatWidth, stage.width - padding * 2));
   const laneRight = card === null ? stage.width - padding : card.left - CARD_CLEARANCE;
@@ -189,16 +189,16 @@ export function floatLayout(
   const sized = player.width !== null;
   const canReflow =
     normalWidth === centeredWidth &&
-    stage.width > padding + MIN_CHAT_WIDTH + MIN_SIZE.width + GAP * 2;
+    stage.width > padding + minChatWidth + MIN_SIZE.width + GAP * 2;
 
   let frame = frameOf(player, stage);
   const leastX =
-    sized || !canReflow || stage.width <= padding + MIN_CHAT_WIDTH + frame.width + GAP * 2
+    sized || !canReflow || stage.width <= padding + minChatWidth + frame.width + GAP * 2
       ? GAP
-      : padding + MIN_CHAT_WIDTH + GAP;
+      : padding + minChatWidth + GAP;
   if (player.place === null) frame = { ...frame, y: stage.height - frame.height - GAP };
   if (sized && composerHeight > 0) {
-    const narrowed = Math.max(GAP, normalWidth - Math.min(normalWidth, MIN_CHAT_WIDTH));
+    const narrowed = Math.max(GAP, normalWidth - Math.min(normalWidth, minChatWidth));
     const lift = Math.min(1, Math.max(0, (padding + normalWidth + GAP - frame.x) / narrowed));
     if (lift > 0)
       frame = frameOf(
@@ -218,11 +218,11 @@ export function floatLayout(
     if (held.x >= normalLeft + normalWidth + GAP) return normal;
     if (!canReflow) return null;
     const width = Math.min(maxChatWidth, held.x - GAP - padding);
-    if (width >= MIN_CHAT_WIDTH) return { left: Math.min(normalLeft, held.x - GAP - width), width };
+    if (width >= minChatWidth) return { left: Math.min(normalLeft, held.x - GAP - width), width };
     const start = held.x + held.width + GAP;
     if (start <= normalLeft) return normal;
     const endWidth = Math.min(maxChatWidth, laneRight - start);
-    return endWidth >= MIN_CHAT_WIDTH ? { left: start, width: endWidth } : null;
+    return endWidth >= minChatWidth ? { left: start, width: endWidth } : null;
   };
   let chat = beside(frame);
   if (chat === null && card !== null) {
@@ -230,7 +230,7 @@ export function floatLayout(
     if (chat !== null) frame = preferred;
   }
   if (chat === null && sized && canReflow) {
-    const width = Math.min(normalWidth, MIN_CHAT_WIDTH);
+    const width = Math.min(normalWidth, minChatWidth);
     const onLeft = frame.x + frame.width / 2 < (padding + laneRight) / 2;
     chat = { left: onLeft ? laneRight - width : padding, width };
   } else if (chat === null) {

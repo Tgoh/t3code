@@ -14,6 +14,7 @@ type IAppearanceSettings = ITerminalFontSettings &
     | "appearanceContrast"
     | "glassOpacity"
     | "fontFamilySans"
+    | "fontSizeInterface"
     | "fontFamilyComposer"
     | "fontSizePrompt"
   >;
@@ -44,8 +45,8 @@ export function terminalFont(
 }
 
 /**
- * The CSS variables for the settings that differ from their defaults; null leaves a variable to
- * styles.css, which draws the default.
+ * The CSS properties for the settings that differ from their defaults; null leaves a property to
+ * styles.css, which draws the default. The font size goes on the root, so it scales every rem.
  */
 export function appearanceVariables(
   chosen: boolean | null,
@@ -69,9 +70,9 @@ export function appearanceVariables(
     "--font-sans": family(settings.fontFamilySans, "var(--font-sans-default)"),
     "--font-mono": family(settings.fontFamilyCode, "var(--font-mono-default)"),
     "--font-composer": separate ? family(settings.fontFamilyComposer, "var(--font-sans)") : null,
-    "--font-size-prompt": separate
-      ? size(settings.fontSizePrompt, DEFAULT_CLIENT_SETTINGS.fontSizePrompt)
-      : null,
+    "font-size": size(settings.fontSizeInterface, DEFAULT_CLIENT_SETTINGS.fontSizeInterface),
+    // Set at its default too: the stylesheet's own size follows the interface font.
+    "--font-size-prompt": separate ? `${settings.fontSizePrompt}px` : null,
     "--font-size-code": size(settings.fontSizeCode, DEFAULT_CLIENT_SETTINGS.fontSizeCode),
     "--diffs-font-size": size(settings.fontSizeCode, DEFAULT_CLIENT_SETTINGS.fontSizeCode),
     "--panel-animation-duration": panelAnimation === null ? null : `${panelAnimation}ms`,
