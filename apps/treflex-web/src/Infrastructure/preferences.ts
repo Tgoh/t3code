@@ -31,6 +31,8 @@ export interface IPreferences {
   ProjectOrder: string[];
   HiddenProjects: string[];
   ProjectScope: string[];
+  /** The sidebar links turned off, by stock's names for them. */
+  HiddenNavigation: string[];
   SidebarCollapsed: boolean;
   /** The dragged width in pixels, or null for the default. */
   SidebarWidth: number | null;
@@ -158,6 +160,7 @@ const KEYS = {
   ProjectOrder: "reflex-web:project-order",
   HiddenProjects: "reflex-web:hidden-projects",
   ProjectScope: "reflex-web:project-scope",
+  HiddenNavigation: "t3code.hiddenNavigationEntries",
   SidebarCollapsed: "reflex-web:sidebar-collapsed",
   DetailsOpen: "reflex-web:details-open",
   VoiceDestination: "reflex-web:voice-destination",
@@ -283,6 +286,7 @@ export function readPreferences(): IPreferences {
     ProjectOrder: ids(readJson(KEYS.ProjectOrder)),
     HiddenProjects: ids(readJson(KEYS.HiddenProjects)),
     ProjectScope: ids(readJson(KEYS.ProjectScope)),
+    HiddenNavigation: ids(readJson(KEYS.HiddenNavigation)),
     SidebarCollapsed: readJson(KEYS.SidebarCollapsed) === true,
     SidebarWidth: storedWidth(readJson(WIDTH_KEYS.SidebarWidth)),
     ExplorerWidth: storedWidth(readJson(WIDTH_KEYS.ExplorerWidth)),

@@ -84,6 +84,7 @@ export const TERMS: Readonly<Record<string, string>> = {
   mcpGatewayEnabled: "beta mcp server gateway sign in oauth token claude codex connector proxy",
   microphoneTest: "test mic audio playback loopback record input level",
   mobileApp: "phone tablet iphone ipad ios android app store google play qr",
+  navigationEntries: "hide show sidebar tabs pull requests issues",
   newWorktreesStartFromOrigin:
     "creation new worktrees start remote origin latest fetched branch local",
   notificationMode: "notification sound alert completion input approval desktop",

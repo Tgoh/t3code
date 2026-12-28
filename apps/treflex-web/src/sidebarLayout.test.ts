@@ -12,6 +12,7 @@ const preferences: IPreferences = {
   ProjectOrder: [],
   HiddenProjects: [],
   ProjectScope: [],
+  HiddenNavigation: [],
   SidebarCollapsed: false,
   SidebarWidth: null,
   ExplorerWidth: null,

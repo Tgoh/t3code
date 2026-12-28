@@ -37,6 +37,7 @@ import type {
   IWireSettingsPatch,
 } from "./Infrastructure/settings";
 import type { IModelSettingKey } from "./modelSettings";
+import { NAVIGATION_ENTRIES, showNavigation, shownNavigation } from "./navigationEntries";
 
 // Follows the nav in apps/web/src/components/settings/settingsSearch.ts and SettingsSidebarNav.tsx.
 export const SETTINGS_NAV = [
@@ -169,7 +170,9 @@ export type ISettingControl =
   /** A switch with an age in days while it's on; the value is the age, or `RETENTION_OFF`. */
   | { Kind: "days"; Min: number }
   /** A picker that reads and saves the setting itself; the row's own value is only for its reset. */
-  | { Kind: "model"; Key: IModelSettingKey };
+  | { Kind: "model"; Key: IModelSettingKey }
+  /** A menu that turns each sidebar link on or off; the row's own value is whether all are on. */
+  | { Kind: "navigation" };
 
 export type IServerCapabilities = IWireServerConfig["environment"]["capabilities"];
 export type ICapability = keyof IServerCapabilities;
@@ -182,7 +185,7 @@ export interface ISettingsHeld {
   Stage: IStage;
   /** Whether the painted theme has colors for the stage's artwork. */
   ThemeShowsArt: boolean;
-  PanelAnimation: IPreferences["PanelAnimation"];
+  Preferences: Pick<IPreferences, "PanelAnimation" | "HiddenNavigation">;
 }
 
 export type ISettingWrite =
@@ -386,6 +389,27 @@ const GENERAL: ISettingsSection[] = [
     Title: "Sidebar",
     Rows: [
       {
+        Id: "navigationEntries",
+        Title: "Navigation entries",
+        Description:
+          "Choose which links appear in the sidebar. Settings always stays visible. Saved on this device.",
+        Control: { Kind: "navigation" },
+        Applied: true,
+        Default: true,
+        Read: ({ Preferences }) =>
+          shownNavigation(Preferences.HiddenNavigation).length === NAVIGATION_ENTRIES.length,
+        Write: (value, { Preferences }) => ({
+          Store: "device",
+          Patch: {
+            HiddenNavigation: showNavigation(
+              Preferences.HiddenNavigation,
+              NAVIGATION_ENTRIES.map(({ Id }) => Id),
+              value === true,
+            ),
+          },
+        }),
+      },
+      {
         Id: "sidebarProjectGroupingMode",
         Title: "Project grouping",
         Description: "Combine matching repositories across environments.",
@@ -576,7 +600,7 @@ const APPEARANCE: ISettingsSection[] = [
         Applied: true,
         Default: DEFAULT_PANEL_ANIMATION_MS,
         // Not stock's panelAnimationDurationMs: its default is 0, which would turn the slide off.
-        Read: ({ PanelAnimation }) => PanelAnimation ?? DEFAULT_PANEL_ANIMATION_MS,
+        Read: ({ Preferences }) => Preferences.PanelAnimation ?? DEFAULT_PANEL_ANIMATION_MS,
         Write: (value) => ({
           Store: "device",
           Patch: { PanelAnimation: value === DEFAULT_PANEL_ANIMATION_MS ? null : Number(value) },

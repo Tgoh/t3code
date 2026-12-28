@@ -128,6 +128,7 @@ export const storedPreferences: IPreferences = {
   ProjectOrder: [],
   HiddenProjects: [],
   ProjectScope: [],
+  HiddenNavigation: [],
   SidebarCollapsed: false,
   SidebarWidth: null,
   ExplorerWidth: null,

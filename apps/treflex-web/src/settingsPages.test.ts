@@ -49,7 +49,7 @@ const held = (
   Capabilities: capabilities as unknown as IServerCapabilities,
   Stage: "dev",
   ThemeShowsArt: true,
-  PanelAnimation: null,
+  Preferences: { PanelAnimation: null, HiddenNavigation: [] },
 });
 
 const decodePatch = Schema.decodeUnknownSync(Schema.toCodecJson(ClientServerSettingsPatch));
@@ -96,12 +96,25 @@ describe("settings rows", () => {
 
   it("show an unset panel animation as 200 ms, keep a chosen 0, and reset to unset", () => {
     const panels = row("panelAnimations");
-    const off = { ...held(), PanelAnimation: 0 };
+    const off = { ...held(), Preferences: { ...held().Preferences, PanelAnimation: 0 } };
     expect(panels.Read(held())).toBe(200);
     expect(rowReset(panels, held())).toBeNull();
     expect(panels.Read(off)).toBe(0);
     expect(panels.Write(0, held())).toEqual({ Store: "device", Patch: { PanelAnimation: 0 } });
     expect(rowReset(panels, off)).toEqual({ Store: "device", Patch: { PanelAnimation: null } });
+  });
+
+  it("bring back every sidebar link, keeping what stock hid that this client doesn't offer", () => {
+    const entries = row("navigationEntries");
+    const hiding = (...HiddenNavigation: string[]) => ({
+      ...held(),
+      Preferences: { ...held().Preferences, HiddenNavigation },
+    });
+    expect(rowReset(entries, hiding("usage"))).toBeNull();
+    expect(rowReset(entries, hiding("issues", "usage"))).toEqual({
+      Store: "device",
+      Patch: { HiddenNavigation: ["usage"] },
+    });
   });
 
   it("map the auto-settle switch to seven days or null, and clamp the day count", () => {

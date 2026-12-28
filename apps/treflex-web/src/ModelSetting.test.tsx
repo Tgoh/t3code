@@ -10,7 +10,13 @@ import { serverFailure } from "./Infrastructure/serverError";
 import type { IModelSettingKey } from "./modelSettings";
 import { ModelSetting } from "./ModelSetting";
 import { rowReset, SETTINGS_SECTIONS } from "./settingsPages";
-import { configSnapshot, connect, WIRE_SETTINGS, wireProvider } from "./testing/server";
+import {
+  configSnapshot,
+  connect,
+  storedPreferences,
+  WIRE_SETTINGS,
+  wireProvider,
+} from "./testing/server";
 
 beforeEach(() => {
   Element.prototype.getAnimations = () => [];
@@ -161,7 +167,7 @@ describe("a model setting", () => {
         Capabilities: null,
         Stage: "dev",
         ThemeShowsArt: true,
-        PanelAnimation: null,
+        Preferences: storedPreferences,
       });
     expect(reset()).not.toBeNull();
     await page.send({
