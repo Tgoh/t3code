@@ -13,6 +13,7 @@ import {
   type IIssueReference,
   issueCommentsEffect,
   issueDetailEffect,
+  issueLinkedThreadsEffect,
 } from "./issues";
 
 const refOf = ({ ProjectId: projectId, Tracker, Host, Scope, Key }: IIssueReference) => ({
@@ -86,6 +87,11 @@ export const issueImplementations = [
       request(WS_METHODS.issuesComments, { ...refOf(Reference), cursor: Cursor }),
     ),
   ),
+  implementation(issueLinkedThreadsEffect, async ({ EnvironmentId, Reference }) => {
+    const { projectId: _, ...key } = refOf(Reference);
+    const found = await inEnvironment(EnvironmentId, request(WS_METHODS.issuesLinkedThreads, key));
+    return found.threads;
+  }),
 ];
 
 const connectionStates = Stream.unwrap(

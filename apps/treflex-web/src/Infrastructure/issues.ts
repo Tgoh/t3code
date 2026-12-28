@@ -1,4 +1,9 @@
-import type { IssueCommentsPage, IssueDetail, IssueSummary } from "@t3tools/contracts";
+import type {
+  IssueCommentsPage,
+  IssueDetail,
+  IssueLinkedThreadsResult,
+  IssueSummary,
+} from "@t3tools/contracts";
 import { defineEffect, type Effect } from "treflex";
 
 /** An issue, and the project whose account the server reads it with. */
@@ -38,6 +43,18 @@ export const issueDetailEffect = defineEffect<IIssueDetailEffect, IssueDetail>("
 export const issueCommentsEffect = defineEffect<IIssueCommentsEffect, IssueCommentsPage>(
   "issueComments",
 );
+
+interface IIssueLinkedThreadsEffect extends Effect {
+  $Type: "issueLinkedThreads";
+  EnvironmentId: string;
+  Reference: IIssueReference;
+}
+
+/** The threads an issue is linked to, most recently active first. */
+export const issueLinkedThreadsEffect = defineEffect<
+  IIssueLinkedThreadsEffect,
+  IssueLinkedThreadsResult["threads"]
+>("issueLinkedThreads");
 
 declare module "treflex" {
   interface ResourceTypeRegistry {

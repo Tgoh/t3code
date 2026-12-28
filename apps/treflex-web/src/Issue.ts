@@ -17,6 +17,7 @@ import {
 } from "./Infrastructure/issues";
 import { clockNowEffect } from "./Infrastructure/preferences";
 import { ServerError } from "./Infrastructure/serverError";
+import { toastFailure } from "./Infrastructure/toasts";
 
 /** Comments older than those the issue came with, from the cursor it named. */
 interface IOlderComments {
@@ -35,7 +36,6 @@ export interface IIssuePanel extends Entity<IIssuePanel> {
   Detail: IssueDetail | null;
   Error?: string;
   Older: IOlderComments | null;
-  OlderFailed: boolean;
   ReadAt: number;
   /** Sections and comments opened or folded by hand, by name. */
   Opened: Record<string, boolean>;
@@ -53,7 +53,6 @@ export const getDefaultIssuePanel = (
   DisplayKey: displayKey,
   Detail: null,
   Older: null,
-  OlderFailed: false,
   ReadAt: 0,
   Opened: {},
 });
@@ -112,7 +111,6 @@ export const loadOlderComments = action(
     const cursor = olderCursor(draft);
     const seed = draft.Detail?.commentsCursor ?? null;
     if (cursor === null || seed === null) return;
-    draft.OlderFailed = false;
     const [failure, page] = yield* attempt(
       open(issueCommentsEffect({ ...target(draft), Cursor: cursor })),
       ServerError,
@@ -120,7 +118,7 @@ export const loadOlderComments = action(
     // A refresh meanwhile starts the older comments again from its own cursor.
     if (olderCursor(draft) !== cursor || draft.Detail?.commentsCursor !== seed) return;
     if (failure) {
-      draft.OlderFailed = true;
+      yield* toastFailure("Older comments could not be read", failure);
       return;
     }
     const held = olderOf(draft)?.Comments ?? [];

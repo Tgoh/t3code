@@ -41,6 +41,7 @@ import HistoryWindow, { loadEarlier, type IHistoryWindow } from "./HistoryWindow
 import { type IThreadMenuItem, ThreadMenu, UsageRing } from "./HeaderActions";
 import { ChevronDown } from "./icons";
 import { isEditable } from "./keybindings";
+import { IssuePanel } from "./IssuePanel";
 import { threadIssues } from "./LinkedIssues";
 import {
   currentPullRequest,
@@ -1242,6 +1243,9 @@ const ThreadBodyBody = () => {
           </Match>
           <Match when={front("pullRequest")?.Panel} keyed>
             {(panel) => <PullRequestPanel panel={panel} />}
+          </Match>
+          <Match when={front("issue")?.Panel} keyed>
+            {(panel) => <IssuePanel panel={panel} />}
           </Match>
           <Match when={front("terminal")?.Panel} keyed>
             {(panel) => (

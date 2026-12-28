@@ -2,25 +2,27 @@ import { omit, Show } from "solid-js";
 import { useEntity, useProvider, useSelect } from "treflex-solid";
 
 import { ExternalLink } from "./icons";
+import { IssuePanel } from "./IssuePanel";
 import { PullRequestPanel } from "./PullRequestPanel";
 import { Threadless } from "./PullRequestParts";
 import { buttonVariants } from "./ui/Button";
 import { type ILinkedLayer, WorkflowLinkedLayer } from "./WorkflowLinkedLayer";
-import { runPaneOf, samePane } from "./workflowPane";
+import { type IRunPane, runPaneOf, samePane } from "./workflowPane";
 import { isWebUrl } from "./WorkflowParts";
 import WorkflowsPage, { workflowInbox, workflowLinks } from "./WorkflowsPage";
 
 // Follows WorkflowReferencePanel in apps/web/src/components/workflows/WorkflowReferences.tsx, and
 // the reasons of WorkflowInbox.tsx.
-/** A pull request the run touched, over the run or its question. */
-export function WorkflowPullRequestPane(props: ILinkedLayer & { pullRequest: string }) {
+/** A pull request or issue the run touched, over the run or its question. */
+export function WorkflowItemPane(
+  props: ILinkedLayer & { pane: Exclude<IRunPane, { ThreadId: string }> },
+) {
   const page = useProvider(WorkflowsPage);
   const pageState = useEntity(page);
   const inbox = useSelect(workflowInbox, page);
   const links = useSelect(workflowLinks, page);
   const reference = () =>
-    links().inApp.find((held) => samePane(runPaneOf(held), { PullRequest: props.pullRequest })) ??
-    null;
+    links().inApp.find((held) => samePane(runPaneOf(held), props.pane)) ?? null;
   const url = () => {
     const held = reference()?.url ?? null;
     return isWebUrl(held) ? held : null;
@@ -34,9 +36,14 @@ export function WorkflowPullRequestPane(props: ILinkedLayer & { pullRequest: str
       ? "This run no longer lists it."
       : null;
   };
+  const waiting = () => (
+    <p class="p-4 text-xs text-muted-foreground" role="status">
+      {absent() ?? "Loading…"}
+    </p>
+  );
   return (
     <WorkflowLinkedLayer
-      {...omit(props, "pullRequest")}
+      {...omit(props, "pane")}
       actions={
         <Show when={url()}>
           {(href) => (
@@ -54,21 +61,20 @@ export function WorkflowPullRequestPane(props: ILinkedLayer & { pullRequest: str
         </Show>
       }
     >
-      <Show
-        when={pageState().PullRequest}
-        keyed
-        fallback={
-          <p class="p-4 text-xs text-muted-foreground" role="status">
-            {absent() ?? "Loading…"}
-          </p>
-        }
-      >
-        {(panel) => (
-          <Threadless value={true}>
-            <PullRequestPanel panel={panel} />
-          </Threadless>
-        )}
-      </Show>
+      <Threadless value={true}>
+        <Show
+          when={"Issue" in props.pane}
+          fallback={
+            <Show when={pageState().PullRequest} keyed fallback={waiting()}>
+              {(panel) => <PullRequestPanel panel={panel} />}
+            </Show>
+          }
+        >
+          <Show when={pageState().Issue} keyed fallback={waiting()}>
+            {(panel) => <IssuePanel panel={panel} />}
+          </Show>
+        </Show>
+      </Threadless>
     </WorkflowLinkedLayer>
   );
 }

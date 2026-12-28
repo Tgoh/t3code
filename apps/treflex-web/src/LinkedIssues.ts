@@ -1,4 +1,4 @@
-import { type ThreadIssueLink, threadIssueKeyOf } from "@t3tools/contracts";
+import { type IssueTrackerKind, type ThreadIssueLink, threadIssueKeyOf } from "@t3tools/contracts";
 import {
   action,
   type ActionGenerator,
@@ -42,6 +42,23 @@ export const issueReference = (link: ThreadIssueLink): IIssueReference => ({
   Scope: link.scope,
   Key: link.key,
 });
+
+/** Whether the thread is linked to an issue, or null for a thread the server doesn't have yet. */
+export function* isLinkedHere(
+  draft: IThreadSession,
+  reference: IIssueReference,
+): SelectorGenerator<boolean | null> {
+  const replica = yield* getData(draft, "Replica");
+  if (replica?.Shell.Threads[draft.ThreadId] === undefined) return null;
+  const { Tracker, Host, Scope, Key } = reference;
+  const key = threadIssueKeyOf({
+    tracker: Tracker as IssueTrackerKind,
+    host: Host,
+    scope: Scope,
+    key: Key,
+  });
+  return (yield* threadIssues(draft)).some((link) => threadIssueKeyOf(link) === key);
+}
 
 /** A linked issue on screen, whose tracker says how it stands. */
 export interface ILinkedIssue extends Entity<ILinkedIssue> {
