@@ -67,10 +67,6 @@ function waitingOn(input: IActivityInput): number {
   return countLiveSubagentTurnItems(agents as never);
 }
 
-/** The turn is writing its reply, which shows for itself. */
-export const REPLYING = "";
-
-// Follows replyIsStreaming in apps/web/src/components/chat/MessagesTimeline.logic.ts.
 /** What the turn is doing now: the latest tool or thought after the reply that's on screen. */
 export function currentActivity(input: IActivityInput): string | null {
   const waiting = waitingOn(input);
@@ -84,9 +80,8 @@ export function currentActivity(input: IActivityInput): string | null {
     switch (item.type) {
       case "user_message":
       case "notification":
-        return null;
       case "assistant_message":
-        return item.streaming ? REPLYING : null;
+        return null;
       case "reasoning":
         return liveThoughtLine(item.text, sliceThought) || "Thinking";
     }

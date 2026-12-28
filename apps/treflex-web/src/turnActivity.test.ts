@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { IWireTurnItem } from "./Infrastructure/wire";
 import type { ISubagent } from "./subagents";
 import { THREAD_ID } from "./testing/threadFixture";
-import { currentActivity, REPLYING } from "./turnActivity";
+import { currentActivity } from "./turnActivity";
 
 function item(
   type: IWireTurnItem["type"],
@@ -54,12 +54,6 @@ describe("the turn's current activity", () => {
   it("waits on running subagents past the run's own finished reply", () => {
     const reply = item("assistant_message", "a", { text: "Started them", streaming: false });
     expect(activity([running("s1"), running("s2"), reply])).toBe(waitingOnSubagentsLabel(2));
-  });
-
-  it("says nothing while the reply streams, and has no label once it's written", () => {
-    const reply = (streaming: boolean) => item("assistant_message", "a", { text: "So", streaming });
-    expect(activity([reply(true)])).toBe(REPLYING);
-    expect(activity([reply(false)])).toBeNull();
   });
 
   it("looks past a delegate_task call whose app-owned child has its own card", () => {
