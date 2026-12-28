@@ -91,7 +91,7 @@ describe("a device", () => {
     expect(title()).toBeNull();
   });
 
-  it("shows no tab when the list was closed while it started", async () => {
+  it("shows no tab when the list was closed while it started, though another is turned off", async () => {
     let release = () => {};
     const hold = new Promise<void>((resolve) => {
       release = resolve;
@@ -99,6 +99,8 @@ describe("a device", () => {
     const { server, tabs, done } = await picking({ hold });
     const opening = server.runtime.dispatch(openDevice, server.sessionId(), "device", PHONE);
     await done(server.runtime.dispatch(closeSurfaces, server.sessionId(), ["device"]));
+    const other = { HostId: "local", DeviceId: "phone-2" };
+    await done(server.runtime.dispatch(powerOffDevice, server.sessionId(), other));
     release();
     await done(opening);
     expect([tabs(), server.session().Device]).toEqual([[], undefined]);
