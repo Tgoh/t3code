@@ -106,6 +106,8 @@ interface IMenuLevel {
   exiting: Accessor<boolean>;
   openSub: (sub: IOpenSub) => void;
   releaseSub: (sub: IOpenSub) => void;
+  /** Closes the open submenu, for another to take its place. */
+  closeSub: () => void;
   /** Moves focus into the open submenu, for ArrowRight on its trigger. */
   enterSub: () => void;
   /** Keeps a submenu open while the pointer travels from its trigger into it. */
@@ -201,6 +203,7 @@ function menuNavigation(props: ISurface) {
     releaseSub: (held) => {
       if (openSub === held) openSub = null;
     },
+    closeSub: () => openSub?.close(),
     enterSub: () => openSub?.enter(),
     holdSub: subClosing.cancel,
   };
@@ -718,7 +721,10 @@ export function MenuSub(props: { onOpen?: () => void; children: JSX.Element }) {
   const parent = useMenu();
   const [open, setOpenedBy] = createSignal<IOpenedBy | null>(null);
   const setOpen = (by: IOpenedBy | null) => {
-    if (by !== null && untrack(open) === null) props.onOpen?.();
+    if (by !== null && untrack(open) === null) {
+      parent.closeSub();
+      props.onOpen?.();
+    }
     setOpenedBy(by);
   };
   const [trigger, setTrigger] = createSignal<HTMLElement>();
