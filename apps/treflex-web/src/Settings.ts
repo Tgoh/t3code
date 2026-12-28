@@ -827,6 +827,10 @@ export function* wordWrap(draft: IEnvironment): SelectorGenerator<boolean> {
   return draft.Local.ClientSettings?.wordWrap ?? true;
 }
 
+export function* rendersMath(draft: IEnvironment): SelectorGenerator<boolean> {
+  return draft.Local.ClientSettings?.mathRenderingEnabled ?? false;
+}
+
 /** The agents the open Usage page's summary still waits on a usage access answer for. */
 export function* usageAccessRequests(
   draft: IEnvironment,

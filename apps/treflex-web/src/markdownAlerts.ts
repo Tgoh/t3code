@@ -1,7 +1,7 @@
 import { GITHUB_ALERT_MARKER } from "@t3tools/shared/markdownGithubAlerts";
 import type { Token, Tokens } from "marked";
 
-/** A quote shown as a titled note, such as `> [!WARNING]`, without its marker. */
+/** A quote shown as a titled note, such as `> [!WARNING]` or `★ Insight ───`, without its marker. */
 export interface IAlertQuote extends Tokens.Blockquote {
   Alert?: string;
 }
@@ -11,7 +11,8 @@ export const alertLabel = (kind: string): string =>
   `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`;
 
 // Follows readGithubAlert in packages/shared/src/markdownGithubAlerts.ts, for marked's tokens.
-function alertQuote(quote: Tokens.Blockquote): IAlertQuote {
+function alertQuote(quote: IAlertQuote): IAlertQuote {
+  if (quote.Alert !== undefined) return quote;
   const [paragraph, ...blocks] = quote.tokens;
   if (paragraph?.type !== "paragraph") return quote;
   const [first, ...inline] = (paragraph as Tokens.Paragraph).tokens;
