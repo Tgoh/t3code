@@ -206,18 +206,21 @@ import {
 import {
   adoptedDefaultsImpl,
   readThemes,
+  resetThemeFromUrl,
   storeAdoptedDefaultsImpl,
   storedLibraryImpl,
   storedThemesImpl,
   storeLibraryImpl,
   storePublishedThemesImpl,
   storeThemeChoiceImpl,
+  takeThemeResetImpl,
 } from "./Infrastructure/themeStorage";
 import { SYSTEM_DARK_QUERY } from "./colorScheme";
 import { appliedTheme } from "./themes";
 import { getDefaultRoot, type IRoot, load } from "./Root";
 import { raiseCaughtError, ViewCrash } from "./ViewCrash";
 
+resetThemeFromUrl();
 await pairFromUrl();
 
 const runtime = createRuntime<IRoot>(getDefaultRoot("Root"), {
@@ -440,6 +443,7 @@ runtime.registerImplementation(storeLibraryImpl);
 runtime.registerImplementation(storePublishedThemesImpl);
 runtime.registerImplementation(adoptedDefaultsImpl);
 runtime.registerImplementation(storeAdoptedDefaultsImpl);
+runtime.registerImplementation(takeThemeResetImpl);
 runtime.registerImplementation(storedEditorImpl);
 runtime.registerImplementation(storeEditorImpl);
 runtime.registerImplementation(clockNowImpl);

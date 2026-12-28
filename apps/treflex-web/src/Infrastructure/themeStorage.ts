@@ -50,6 +50,10 @@ interface IStoreAdoptedDefaultsEffect extends Effect {
   Adopted: Partial<IAdoptedDefaults>;
 }
 
+interface ITakeThemeResetEffect extends Effect {
+  $Type: "takeThemeReset";
+}
+
 export const adoptedDefaultsEffect = defineEffect<IAdoptedDefaultsEffect, IAdoptedDefaults>(
   "adoptedDefaults",
   { settles: "sync" },
@@ -57,6 +61,10 @@ export const adoptedDefaultsEffect = defineEffect<IAdoptedDefaultsEffect, IAdopt
 export const storeAdoptedDefaultsEffect = defineEffect<IStoreAdoptedDefaultsEffect, void>(
   "storeAdoptedDefaults",
 );
+/** Whether the address reset the theme since the server's default was last looked at. */
+export const takeThemeResetEffect = defineEffect<ITakeThemeResetEffect, boolean>("takeThemeReset", {
+  settles: "sync",
+});
 export const storedThemesEffect = defineEffect<IStoredThemesEffect, IThemes>("storedThemes", {
   settles: "sync",
 });
@@ -79,7 +87,7 @@ export const storePublishedThemesEffect = defineEffect<IStorePublishedThemesEffe
 );
 
 // These must match stock's in apps/web/src/themePalette.ts, useTheme.ts and useDefaultTheme.ts,
-// except the last.
+// except the `treflex-web:` ones.
 const ADOPTED_KEYS = {
   Theme: "t3code:default-theme-applied:v2:",
   Appearance: "t3code:default-appearance-applied:v1:",
@@ -90,6 +98,7 @@ const LIBRARY_KEY = "t3code:themes:v1";
 const PUBLISHED_KEY = "t3code:environment-themes:v1";
 /** index.html's boot script reads this one. */
 export const BOOT_THEME_KEY = "treflex-web:boot-theme";
+const RESET_KEY = "treflex-web:theme-reset";
 
 /** Whether a `storage` event's key, null when all were cleared, holds part of the themes. */
 export const isThemeKey = (key: string | null): boolean =>
@@ -161,6 +170,25 @@ export function writeBootTheme(theme: IBootTheme | null) {
   saved(() => put(BOOT_THEME_KEY, theme && JSON.stringify(theme)));
 }
 
+/**
+ * Goes back to this client's own colors when the address has `theme=default`, for a theme whose
+ * CSS hides the app. Runs before a theme is first painted.
+ */
+export function resetThemeFromUrl() {
+  const url = new URL(location.href);
+  if (url.searchParams.get("theme") !== "default") return;
+  url.searchParams.delete("theme");
+  history.replaceState(history.state, "", url);
+  writeThemeChoice({ Chosen: null, Halves: {} });
+  writeBootTheme(null);
+  saved(() => put(RESET_KEY, "1"));
+}
+
+export const takeThemeResetImpl = implementation(takeThemeResetEffect, () => {
+  const reset = read(RESET_KEY) !== null;
+  if (reset) saved(() => put(RESET_KEY, null));
+  return reset;
+});
 export const adoptedDefaultsImpl = implementation(adoptedDefaultsEffect, ({ EnvironmentId }) => ({
   Theme: read(ADOPTED_KEYS.Theme + EnvironmentId),
   Appearance: read(ADOPTED_KEYS.Appearance + EnvironmentId),
