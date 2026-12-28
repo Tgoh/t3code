@@ -1,5 +1,6 @@
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { visibleThreadPullRequests } from "@t3tools/client-runtime/thread-pull-requests";
+import { isMacPlatform } from "@t3tools/shared/keybindings";
 import {
   useDispatch,
   useInFlight,
@@ -127,6 +128,7 @@ import {
 } from "./timelineLayout";
 import { childRequestKey, runlessWorkStartedAt } from "./subagents";
 import { TaskTitles } from "./TaskTitles";
+import { createKeyScroll, type IScrollKey, pageStep, scrollKeyFor } from "./keyScroll";
 import { findStart, type IRowMatch, type ITimelinePainter, paintTimeline } from "./timelineFind";
 import { TimelineResponse } from "./TimelineResponse";
 import { RewindDialog } from "./TimelineRows";
@@ -150,6 +152,10 @@ import { colorScheme, toggleViewportDebug } from "./Preferences";
 
 const SCROLL_UP_KEYS = new Set(["ArrowUp", "PageUp", "Home"]);
 const SCROLL_KEYS = new Set([...SCROLL_UP_KEYS, "ArrowDown", "PageDown", "End"]);
+/** Keys the browser itself can scroll for, besides the scroll keys. */
+const FOCUS_OR_PAGE_KEYS = new Set(["Tab", " "]);
+// Only Chrome ends its own key scroll at a layout change. Its iPhone app is Safari's engine, `CriOS`.
+const CHROMIUM = /Chrom(e|ium)\//.test(navigator.userAgent);
 
 const MOMENTUM_QUIET_MS = 150;
 const PAGE_ALIGNMENT_OFFSET_PX = 36;
@@ -384,6 +390,7 @@ const ThreadConversationBody = (
   // Stuck before the write, so growth in the same frame isn't corrected back up from the end.
   const goToEnd = (cause: string) => {
     release();
+    keyScroll.stop();
     setStuck(true);
     releaseTail(cause);
     scrollToEnd(cause);
@@ -451,6 +458,7 @@ const ThreadConversationBody = (
         const from = at();
         scroller.scrollBy(0, shift);
         wrote();
+        keyScroll.shift(shift);
         if (isTracing()) traceCorrection(cause, held.Row, expected, shift, from);
       }
       // The target rather than a re-measure, so neither scrollBy's rounding to device pixels nor a
@@ -561,13 +569,14 @@ const ThreadConversationBody = (
     quietTimer = setTimeout(() => {
       quietTimer = undefined;
       if (touching) return;
-      if (scroller.scrollTop === top) settle("timeout");
+      if (scroller.scrollTop === top && keyScroll.target() === null) settle("timeout");
       else awaitQuiet();
     }, MOMENTUM_QUIET_MS);
   };
   const onScrollEnd = () => {
     trace(`scrollend ${at()}`);
-    if (!scrolling || touching) return;
+    // Each frame of a key's scroll ends with one of these.
+    if (!scrolling || touching || keyScroll.target() !== null) return;
     const top = scroller.scrollTop;
     requestAnimationFrame(() => {
       if (scrolling && !touching && scroller.scrollTop === top) settle("scrollend");
@@ -594,6 +603,24 @@ const ThreadConversationBody = (
     }
     if (leaving || !stuck()) startOwnScroll();
   };
+  const keyScroll = createKeyScroll(() => scroller);
+  onCleanup(keyScroll.stop);
+  /** Scrolls for a key, and says whether there was anywhere to go. */
+  const scrollByKey = (key: IScrollKey): boolean => {
+    const up = key === "PageUp" || key === "Home";
+    if (up ? !roomAbove() && untrack(reachedTop) : fromEnd() < 1) return false;
+    beforeKeyScroll(key);
+    const top = () => scroller.clientHeight - scroller.scrollHeight;
+    if (key === "Home") keyScroll.to(top);
+    else if (key === "End") keyScroll.to(() => 0);
+    else {
+      const page = pageStep(scroller.clientHeight, isMacPlatform(navigator.platform));
+      const target = (keyScroll.target() ?? scroller.scrollTop) + (up ? -page : page);
+      while (target < top() && !untrack(reachedTop)) addEarlierRows();
+      keyScroll.to(Math.min(0, Math.max(top(), target)));
+    }
+    return true;
+  };
   const startOwnScroll = () => {
     scrolling = true;
     holdTail();
@@ -605,6 +632,7 @@ const ThreadConversationBody = (
   let pageTarget: number | null = null;
   const scrollFromComposer = (key: IComposerScrollKey) => {
     release();
+    keyScroll.stop();
     if (key === "End") {
       goToEnd("composer");
       return;
@@ -657,6 +685,7 @@ const ThreadConversationBody = (
     return true;
   };
   const scrollToRow = (row: HTMLElement, leavesEnd: boolean) => {
+    keyScroll.stop();
     // Rows the sentinel added mid-scroll would drop the animation.
     while (!untrack(reachedTop) && offsetOf(row) - offsetOf(content) < 2 * GROW_MARGIN_PX)
       addEarlierRows();
@@ -777,6 +806,7 @@ const ThreadConversationBody = (
   const showMatch = (target: Range | HTMLElement) => {
     // A reply still streaming must not carry the match away from under the reader.
     release();
+    keyScroll.stop();
     setStuck(false);
     if (target instanceof Range) scrollRangeIntoView(target, scroller);
     const view = scroller.getBoundingClientRect();
@@ -1091,16 +1121,34 @@ const ThreadConversationBody = (
           }}
           onWheel={(event) => {
             release();
+            keyScroll.stop();
             if (event.deltaY < 0 && roomAbove()) setStuck(false);
           }}
           onKeyDown={(event) => {
             release();
+            const key = CHROMIUM ? scrollKeyFor(event, scroller) : null;
+            if (key === null && (SCROLL_KEYS.has(event.key) || FOCUS_OR_PAGE_KEYS.has(event.key)))
+              keyScroll.stop();
             if (!SCROLL_KEYS.has(event.key) || event.defaultPrevented || isEditable(event.target))
               return;
-            beforeKeyScroll(event.key);
+            if (key === null) {
+              beforeKeyScroll(event.key);
+              return;
+            }
+            // Added this late, it runs after the app's own window listener, so a shortcut bound to
+            // the key comes first.
+            window.addEventListener(
+              "keydown",
+              (heard) => {
+                if (heard !== event || event.defaultPrevented) return;
+                if (scrollByKey(key)) event.preventDefault();
+              },
+              { once: true },
+            );
           }}
           onTouchStart={(event) => {
             release();
+            keyScroll.stop();
             trace(`touchstart ${event.touches.length} ${at()}`);
             if (!touching) {
               gesture?.abort();
@@ -1120,7 +1168,9 @@ const ThreadConversationBody = (
           }}
           onPointerDown={(event) => {
             // A press on the scroller itself, not on a row, is its scrollbar.
-            if (event.target === scroller) release();
+            if (event.target !== scroller) return;
+            release();
+            keyScroll.stop();
           }}
         >
           <TimelineMinimap
