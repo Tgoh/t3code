@@ -1,13 +1,13 @@
 import { updatingProvidersLabel } from "@t3tools/client-runtime/state/usage-progress";
 import {
   EnvironmentId,
+  type KeybindingCommand,
+  type ServerProvider,
   USAGE_CONTRACT_VERSION,
   type UsageProviderKind,
   type UsageSummary,
 } from "@t3tools/contracts";
 import {
-  enumerateDays,
-  enumerateHourStarts,
   formatCount,
   formatDayShort,
   formatHourShort,
@@ -17,14 +17,17 @@ import {
   usageSourceMessages,
 } from "@t3tools/shared/usageFormat";
 import {
+  CHATGPT_USAGE_URL,
   displayLimitWindows,
   type LimitPace,
   type LimitPoolWindow,
   usageLimitDisplayPercent,
+  usesChatGptSharing,
 } from "@t3tools/shared/usageLimits";
 import { collectLimitNotices, formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import {
   type DailyTotals,
+  type EnvironmentUsage,
   type HourlyTotals,
   isModelCostUnknown,
   type MergedUsage,
@@ -35,8 +38,9 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { ProviderIcon } from "./brand";
 import Environment from "./Environment";
-import { ChartNoAxesColumn, TriangleAlert, X } from "./icons";
+import { ExternalLink, SlidersHorizontal, TriangleAlert, X } from "./icons";
 import type { IWireUsageInput } from "./Infrastructure/settings";
+import { withShortcut } from "./keybindings";
 import {
   type ILimitInstance,
   type ILimitSources,
@@ -54,28 +58,34 @@ import UsagePage, {
   RefreshingUsage,
   usageDays,
   usageMetric,
-  WINDOW_DAYS,
   refreshUsage,
 } from "./UsagePage";
+import { UsageModelDialog, usageModelKey } from "./UsageModelDialog";
+import { UsagePricesDialog } from "./UsagePrices";
+import { UsageChart } from "./UsageProviderChart";
+import {
+  figureClass,
+  LIMIT_DRIVER_LABELS,
+  metricField,
+  PROVIDER_ORDER,
+  PROVIDERS,
+} from "./usageProviders";
+import { ShareBar, SpeedPremium } from "./UsageShareBar";
+import { METRIC_COMMANDS, PERIOD_COMMANDS } from "./usageShortcuts";
+import { useNavigation } from "./navigation";
 import { SidebarToggle } from "./Sidebar";
 import { UsageAccessQuestion } from "./UsageAccess";
 import { clockNow } from "./timestamps";
 import { Alert, AlertTitle } from "./ui/Alert";
-import { Button } from "./ui/Button";
+import { Button, buttonVariants } from "./ui/Button";
+import { Presence } from "./ui/Presence";
 import { BREADCRUMB, CRUMB_TITLE, PageHeader } from "./ui/PageHeader";
 import { RefreshIcon } from "./ui/RefreshIcon";
 import { ScrollArea } from "./ui/ScrollArea";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/Select";
 import { Skeleton } from "./ui/Skeleton";
 import { Toggle, ToggleGroup } from "./ui/ToggleGroup";
-import {
-  costTypeSegments,
-  type IShareSegment,
-  niceScale,
-  smoothPath,
-  speedCostSegments,
-  tokenTypeSegments,
-} from "./usageChart";
+import { costTypeSegments, speedCostSegments, tokenTypeSegments } from "./usageChart";
 import { minute } from "./Infrastructure/clock";
 import { openView, usageAccessRequests } from "./Settings";
 import { setPreferences } from "./Preferences";
@@ -96,34 +106,21 @@ const EMPTY_CELL = `${CELL} pl-6 text-center whitespace-nowrap text-muted-foregr
 const READ_FAILED = "This environment could not report usage.";
 const NO_ACTIVITY = "No activity in this window.";
 
-const figureClass = (loading: boolean) =>
-  loading ? "transition-opacity opacity-40 delay-150" : "transition-opacity";
-
 const METRIC_LABELS: Record<IUsageMetric, string> = {
   cost: "Cost",
   tokens: "Tokens",
   limits: "Limits",
 };
-const METRICS = USAGE_METRICS.map((metric) => ({ Value: metric, Label: METRIC_LABELS[metric] }));
-const WINDOWS = WINDOW_DAYS.map((days) => ({
-  Days: days,
-  Label: days === 1 ? "Past 24h" : `${days} days`,
+const METRICS = USAGE_METRICS.map((metric) => ({
+  Value: metric,
+  Label: METRIC_LABELS[metric],
+  Command: METRIC_COMMANDS[metric],
 }));
-const PROVIDERS: Record<UsageProviderKind, { Label: string; Color: string; Driver: string }> = {
-  codex: { Label: "Codex", Color: "var(--foreground)", Driver: "codex" },
-  claude: { Label: "Claude Code", Color: "#d97757", Driver: "claudeAgent" },
-  grok: {
-    Label: "Grok Build",
-    Color: "color-mix(in oklab, var(--foreground) 72%, var(--background))",
-    Driver: "grok",
-  },
-  cursor: { Label: "Cursor", Color: "#8b8b8b", Driver: "cursor" },
-  opencode: { Label: "OpenCode", Color: "#5b9bbd", Driver: "opencode" },
-  antigravity: { Label: "Antigravity", Color: "#8c7bd1", Driver: "antigravity" },
-  pi: { Label: "Pi", Color: "#4d9f8a", Driver: "pi" },
-  muse: { Label: "Muse Code", Color: "#0866ff", Driver: "muse" },
-};
-const PROVIDER_ORDER = Object.keys(PROVIDERS) as UsageProviderKind[];
+const WINDOWS = PERIOD_COMMANDS.map(({ Days, Command }) => ({
+  Days,
+  Label: Days === 1 ? "Past 24h" : `${Days} days`,
+  Command,
+}));
 const PACE: Record<LimitPace, string> = {
   ahead: "Ahead of pace: spending faster than the window elapses",
   on: "On pace with the window",
@@ -135,13 +132,15 @@ const PACE_COLOR: Record<LimitPace, string> = {
   under: "bg-success",
 };
 
-type IUsageShown = NonNullable<IUsagePage["Usage"]>;
-
-const metricField = (metric: "cost" | "tokens"): "costUsd" | "totalTokens" =>
-  metric === "cost" ? "costUsd" : "totalTokens";
+interface IUsageShown {
+  Merged: MergedUsage;
+  Environment: EnvironmentUsage;
+  Input: IWireUsageInput;
+}
 
 const UsageViewBody = () => {
   const environment = useProvider(Environment);
+  const navigation = useNavigation();
   const dispatch = useDispatch();
   const environmentState = useEntity(environment);
   const environmentUsageAccessRequests = useSelect(usageAccessRequests, environment);
@@ -161,21 +160,22 @@ const UsageViewBody = () => {
     const picked = METRICS.find((entry) => entry.Value === value);
     if (picked !== undefined) choose(picked.Value, days());
   };
-  const merged = createMemo((): { Merged: MergedUsage; Held: IUsageShown } | null => {
+  const merged = createMemo((): IUsageShown | null => {
     const held = pageState().Usage;
     if (held === null) return null;
-    const merged = mergeUsage(
-      [
-        {
-          environmentId: EnvironmentId.make(environmentState().EnvironmentId),
-          label: environmentState().Label,
-          summary: held.Summary as unknown as UsageSummary,
-        },
-      ],
-      USAGE_CONTRACT_VERSION,
-    );
-    return { Merged: merged, Held: held };
+    const usage: EnvironmentUsage = {
+      environmentId: EnvironmentId.make(environmentState().EnvironmentId),
+      label: environmentState().Label,
+      summary: held.Summary as unknown as UsageSummary,
+    };
+    return {
+      Merged: mergeUsage([usage], USAGE_CONTRACT_VERSION),
+      Environment: usage,
+      Input: held.Input,
+    };
   });
+  const shortcutTitle = (entry: { Label: string; Command: KeybindingCommand }) =>
+    withShortcut(entry.Label, navigation.shortcut(entry.Command, { usagePageOpen: true }));
   const windowLabel = () => {
     const held = pageState().Window?.Input;
     if (held === undefined) return "";
@@ -204,7 +204,11 @@ const UsageViewBody = () => {
                 onValueChange={(next) => choosePeriod(next[0])}
               >
                 <For each={WINDOWS}>
-                  {(entry) => <Toggle value={String(entry.Days)}>{entry.Label}</Toggle>}
+                  {(entry) => (
+                    <Toggle value={String(entry.Days)} title={shortcutTitle(entry)}>
+                      {entry.Label}
+                    </Toggle>
+                  )}
                 </For>
               </ToggleGroup>
             </Show>
@@ -214,7 +218,11 @@ const UsageViewBody = () => {
               onValueChange={(next) => chooseMetric(next[0])}
             >
               <For each={METRICS}>
-                {(entry) => <Toggle value={entry.Value}>{entry.Label}</Toggle>}
+                {(entry) => (
+                  <Toggle value={entry.Value} title={shortcutTitle(entry)}>
+                    {entry.Label}
+                  </Toggle>
+                )}
               </For>
             </ToggleGroup>
           </div>
@@ -295,11 +303,10 @@ const UsageViewBody = () => {
                 {(usage) => (
                   <UsageOverview
                     usage={usage().Merged}
+                    environment={usage().Environment}
                     metric={metric() === "cost" ? "cost" : "tokens"}
-                    input={usage().Held.Input}
-                    messages={usageSourceMessages(
-                      usage().Held.Summary.sources as unknown as UsageSummary["sources"],
-                    )}
+                    input={usage().Input}
+                    messages={usageSourceMessages(usage().Environment.summary.sources)}
                     loading={loading()}
                     failed={pageState().Failed}
                   />
@@ -392,6 +399,7 @@ function UsageSkeleton() {
 
 function UsageOverview(props: {
   usage: MergedUsage;
+  environment: EnvironmentUsage;
   metric: "cost" | "tokens";
   input: IWireUsageInput;
   messages: readonly string[];
@@ -437,6 +445,17 @@ function UsageOverview(props: {
   const periods = createMemo((): ReadonlyArray<DailyTotals | HourlyTotals> =>
     (hourly() ? props.usage.hourly : props.usage.daily).toReversed(),
   );
+  const environmentState = useEntity(useProvider(Environment));
+  const sharesChatGpt = () =>
+    ((environmentState().Replica.Config?.providers ?? []) as readonly ServerProvider[]).some(
+      usesChatGptSharing,
+    );
+  const [openedKey, setOpenedKey] = createSignal<string | null>(null);
+  const opened = () => props.usage.models.find((model) => usageModelKey(model) === openedKey());
+  const [pricing, setPricing] = createSignal<{ Model: string | null } | null>(null);
+  const usedModels = createMemo(() =>
+    props.environment.summary.buckets.map((bucket) => bucket.model),
+  );
   return (
     <div class="flex flex-col gap-8" aria-busy={updating() === null ? "false" : "true"}>
       <For each={props.messages}>
@@ -461,6 +480,20 @@ function UsageOverview(props: {
               {` · excludes ${formatPercent(props.usage.costQuality.unpricedShare)} unpriced records`}
             </Show>
           </p>
+          <Show when={sharesChatGpt()}>
+            <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>ChatGPT shared usage</span>
+              <a
+                class={buttonVariants({ variant: "ghost-muted", size: "xs" })}
+                href={CHATGPT_USAGE_URL}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Manage usage
+                <ExternalLink class="size-3.5" />
+              </a>
+            </div>
+          </Show>
           <For each={ranked()}>
             {(provider) => {
               const totals = () =>
@@ -571,6 +604,7 @@ function UsageOverview(props: {
                 label="Cost by speed"
                 segments={speedCostSegments(props.usage.speedCost)}
                 format={formatUsd}
+                aside={<SpeedPremium premiumUsd={props.usage.speedCost.premium} />}
               />
             </Show>
           </Show>
@@ -578,7 +612,13 @@ function UsageOverview(props: {
       </Show>
       <section class="flex flex-col gap-3">
         <div class="flex items-center justify-between">
-          <h2 class={HEADING}>Breakdown</h2>
+          <div class="flex min-w-0 items-center gap-2">
+            <h2 class={HEADING}>Breakdown</h2>
+            <Button variant="ghost-muted" size="xs" onClick={() => setPricing({ Model: null })}>
+              <SlidersHorizontal />
+              Model prices
+            </Button>
+          </div>
           <ToggleGroup
             aria-label="Usage breakdown"
             value={[breakdown()]}
@@ -678,17 +718,21 @@ function UsageOverview(props: {
                           : model.costShare;
                     const figures = () => figureClass(providerLoading(model.provider));
                     return (
-                      <tr>
+                      <tr class="relative transition-colors hover:bg-muted/50 has-focus-visible:bg-muted/50">
                         <td
                           class={`${CELL} pl-2 text-left text-[12px] whitespace-nowrap text-muted-foreground`}
                         >
                           {index() + 1}
                         </td>
                         <td class={`${CELL} w-full pl-3 text-left text-muted-foreground`}>
-                          <span class="flex items-center gap-2 text-foreground">
+                          <button
+                            type="button"
+                            class="flex cursor-pointer items-center gap-2 text-left text-foreground outline-none after:absolute after:inset-0"
+                            onClick={() => setOpenedKey(usageModelKey(model))}
+                          >
                             <ProviderIcon driver={PROVIDERS[model.provider].Driver} size={14} />
                             {model.model}
-                          </span>
+                          </button>
                           <Show when={value() > 0 && peak() > 0}>
                             <span class={`mt-1.5 block h-0.5 max-w-48 ${figures()}`}>
                               <span
@@ -721,191 +765,33 @@ function UsageOverview(props: {
           </table>
         </Show>
       </section>
+      <Presence when={opened()}>
+        {(model) => (
+          <UsageModelDialog
+            model={model()}
+            usage={props.environment}
+            metric={props.metric}
+            input={props.input}
+            onSetPrice={() => {
+              setPricing({ Model: model().model });
+              setOpenedKey(null);
+            }}
+            onClose={() => setOpenedKey(null)}
+          />
+        )}
+      </Presence>
+      <Presence when={pricing()}>
+        {(open) => (
+          <UsagePricesDialog
+            model={open().Model}
+            usedModels={usedModels()}
+            onClose={() => setPricing(null)}
+          />
+        )}
+      </Presence>
     </div>
   );
 }
-
-// Follows UsageShareBar in apps/web/src/components/usage/UsageShareBar.tsx.
-function ShareBar(props: {
-  label: string;
-  segments: IShareSegment[];
-  format: (value: number) => string;
-}) {
-  const visible = () => props.segments.filter((segment) => segment.Value > 0);
-  const total = () => visible().reduce((sum, segment) => sum + segment.Value, 0);
-  return (
-    <Show when={total() > 0}>
-      <div class="flex min-w-0 flex-col gap-2.5">
-        <h3 class={HEADING}>{props.label}</h3>
-        <div class="flex h-2 gap-0.5" aria-hidden="true">
-          <For each={visible()}>
-            {(segment) => (
-              <span
-                class="h-full min-w-1 rounded-xs first:rounded-l-full last:rounded-r-full"
-                style={{ flex: `${segment.Value} 1 0`, "background-color": segment.Color }}
-                data-tip={`${segment.Label} · ${props.format(segment.Value)} · ${formatPercent(segment.Value / total())}`}
-              />
-            )}
-          </For>
-        </div>
-        <ul
-          class="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-[12px] tabular-nums"
-          aria-label={props.label}
-        >
-          <For each={visible()}>
-            {(segment) => (
-              <li class="flex items-center gap-1.5">
-                <span class="size-2 rounded-xs" style={{ "background-color": segment.Color }} />
-                <span class="text-muted-foreground">{segment.Label}</span>
-                <span>{props.format(segment.Value)}</span>
-              </li>
-            )}
-          </For>
-        </ul>
-      </div>
-    </Show>
-  );
-}
-
-const CHART_WIDTH = 960;
-const CHART_HEIGHT = 260;
-const CHART_TOP = 8;
-const CHART_TICKS = 4;
-const PLACEHOLDER_TICKS = Array.from({ length: CHART_TICKS + 1 }, (_, index) => index);
-
-// Follows apps/web/src/components/usage/UsageProviderChart.tsx, without its hover tooltip.
-function UsageChart(props: {
-  usage: MergedUsage;
-  providers: readonly UsageProviderKind[];
-  isLoading: (provider: UsageProviderKind) => boolean;
-  emptyText: string;
-  metric: "cost" | "tokens";
-  input: IWireUsageInput;
-}) {
-  const field = () => metricField(props.metric);
-  const points = createMemo(() => {
-    const hourly = props.input.resolution === "hour";
-    const slots = hourly
-      ? enumerateHourStarts(props.input.sinceTime ?? "", props.input.untilTime ?? "")
-      : enumerateDays(props.input.sinceDay, props.input.untilDay);
-    const rows = new Map<string, MergedUsage["daily"][number]>(
-      hourly
-        ? props.usage.hourly.map((row) => [row.hourStart, row])
-        : props.usage.daily.map((row) => [row.day, row]),
-    );
-    return slots.map((slot) => ({ Slot: slot, Row: rows.get(slot) }));
-  });
-  const scale = createMemo(() => {
-    const peak = Math.max(
-      0,
-      ...points().flatMap((point) =>
-        props.providers.map((provider) => point.Row?.byProvider.get(provider)?.[field()] ?? 0),
-      ),
-    );
-    return peak === 0 && props.providers.some(props.isLoading)
-      ? { Max: CHART_TICKS, Ticks: PLACEHOLDER_TICKS, Labeled: false }
-      : { ...niceScale(peak, CHART_TICKS), Labeled: true };
-  });
-  const x = (index: number) =>
-    points().length < 2 ? 0 : (index * CHART_WIDTH) / (points().length - 1);
-  const y = (value: number) =>
-    scale().Max === 0
-      ? CHART_HEIGHT
-      : CHART_HEIGHT - (value / scale().Max) * (CHART_HEIGHT - CHART_TOP);
-  const line = (provider: UsageProviderKind) =>
-    smoothPath(
-      points().map((point, index) => ({
-        X: x(index),
-        Y: y(point.Row?.byProvider.get(provider)?.[field()] ?? 0),
-      })),
-    );
-  const format = (value: number) =>
-    props.metric === "tokens" ? formatTokens(value) : formatUsd(value);
-  const label = (slot: string) =>
-    props.input.resolution === "hour"
-      ? formatHourShort(slot, props.input.timeZone)
-      : formatDayShort(slot);
-  const ticks = () => {
-    const count = points().length;
-    if (count === 0) return [];
-    return [...new Set([0, Math.floor(count / 2), count - 1])];
-  };
-  return (
-    <Show
-      when={props.providers.length > 0}
-      fallback={
-        <div class="flex h-[260px] flex-col items-center justify-center gap-2 text-[13px] text-muted-foreground">
-          <ChartNoAxesColumn />
-          {props.emptyText}
-        </div>
-      }
-    >
-      <div class="flex h-56 gap-2">
-        <div class="relative w-14 flex-none" aria-hidden="true">
-          <For each={scale().Ticks}>
-            {(tick) => (
-              <span
-                class="absolute right-0 -translate-y-1/2 text-[10px] text-muted-foreground tabular-nums"
-                style={{ top: `${(y(tick) / CHART_HEIGHT) * 100}%` }}
-              >
-                {!scale().Labeled ? "" : tick === 0 ? "0" : format(tick)}
-              </span>
-            )}
-          </For>
-        </div>
-        <svg
-          class="block h-full min-w-0 flex-1 overflow-visible"
-          viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
-          preserveAspectRatio="none"
-          role="img"
-          aria-label="Usage by provider over time"
-        >
-          <For each={scale().Ticks}>
-            {(tick) => (
-              <line
-                class="stroke-border stroke-1"
-                x1={0}
-                x2={CHART_WIDTH}
-                y1={y(tick)}
-                y2={y(tick)}
-                vector-effect="non-scaling-stroke"
-              />
-            )}
-          </For>
-          <For each={props.providers}>
-            {(provider) => (
-              <path
-                d={`${line(provider)} L${CHART_WIDTH},${CHART_HEIGHT} L0,${CHART_HEIGHT} Z`}
-                class={figureClass(props.isLoading(provider))}
-                fill={PROVIDERS[provider].Color}
-                fill-opacity="0.12"
-              />
-            )}
-          </For>
-          <For each={props.providers}>
-            {(provider) => (
-              <path
-                d={line(provider)}
-                class={figureClass(props.isLoading(provider))}
-                fill="none"
-                stroke={PROVIDERS[provider].Color}
-                stroke-width="2"
-                vector-effect="non-scaling-stroke"
-              />
-            )}
-          </For>
-        </svg>
-      </div>
-      <div class="flex justify-between pl-16 text-[10px] text-muted-foreground uppercase">
-        <For each={ticks()}>{(index) => <span>{label(points()[index]?.Slot ?? "")}</span>}</For>
-      </div>
-    </Show>
-  );
-}
-
-export const LIMIT_DRIVER_LABELS: Record<string, string> = Object.fromEntries(
-  Object.values(PROVIDERS).map((entry) => [entry.Driver, entry.Label]),
-);
 
 function UsageLimits(props: { config: ILimitSources | null }) {
   const environment = useProvider(Environment);
