@@ -569,7 +569,7 @@ const PendingQuestionBody = (
                 class="max-h-[min(50vh,28rem)]"
               >
                 <div ref={content} class="pt-0 pr-4 pb-1 pl-[22px] wrap-anywhere">
-                  <div class="pt-0.5text-[color-mix(in_srgb,var(--foreground)_85%,transparent)]">
+                  <div class="pt-0.5 text-[color-mix(in_srgb,var(--foreground)_85%,transparent)]">
                     <Markdown text={question().question} fromUser />
                   </div>
                   <div ref={options} class="mt-1.5 -ml-1.5" onFocusOut={keepFocus}>
