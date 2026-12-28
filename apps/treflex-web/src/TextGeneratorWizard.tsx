@@ -3,7 +3,6 @@
 import { createMemo, createSignal, createUniqueId, For, Show, untrack } from "solid-js";
 import { useDispatch, useEntity, useProvider } from "treflex-solid";
 
-import { ProviderIcon } from "./brand";
 import Environment from "./Environment";
 import {
   draftedGenerator,
@@ -22,12 +21,12 @@ import {
   storedKey,
   textTargets,
 } from "./generatorConfig";
-import { GeneratorIcon } from "./GeneratorIcon";
+import { GeneratorIcon, generatorIconOf } from "./GeneratorIcon";
 import type { IWireModelSelection } from "./Infrastructure/commandEffects";
 import type { IWireServerConfig, IWireSettingsPatch } from "./Infrastructure/settings";
 import { SecretSourceInput, useSecretSources } from "./SecretSourceInput";
 import { trySettings } from "./Settings";
-import { type IIconOf, TaskModelPicker } from "./TaskModelPicker";
+import { TaskModelPicker } from "./TaskModelPicker";
 import TextGenerators, {
   checkGenerator,
   readGeneratorModels,
@@ -339,18 +338,7 @@ function TaskRow(props: { config: IWireServerConfig; task: (typeof GENERATOR_TAS
   const testable = () => Object.hasOwn(settings().textGenerators, selection().instanceId);
   const key = () => `${selection().instanceId}:${selection().model}`;
   const result = () => (tested()?.Key === key() ? tested() : null);
-  const iconOf: IIconOf = (instanceId, surface) => {
-    const row = rows().find((held) => held.Id === instanceId);
-    if (row === undefined) return undefined;
-    return (
-      <ProviderIcon
-        driver={row.Brand}
-        mark={() => <GeneratorIcon brand={row.Brand} name={row.Name} size={16} />}
-        badge={row.Brand === "openaiCompatible" ? undefined : targets().Badges[instanceId]}
-        {...(surface === undefined ? {} : { surface })}
-      />
-    );
-  };
+  const iconOf = createMemo(() => generatorIconOf(rows(), targets().Badges));
   const pick = async (next: IWireModelSelection) => {
     setSaving(true);
     setRefusal(null);
@@ -405,7 +393,7 @@ function TaskRow(props: { config: IWireServerConfig; task: (typeof GENERATOR_TAS
           selection={selection()}
           disabled={saving()}
           offersOptions={false}
-          iconOf={iconOf}
+          iconOf={iconOf()}
           onChange={(next) => void pick(next)}
         />
       </div>

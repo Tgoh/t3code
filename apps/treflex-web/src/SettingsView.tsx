@@ -39,6 +39,7 @@ import { LabsNotice } from "./LabsNotice";
 import { LicensesSettings } from "./LicensesSettings";
 import { arrowStep, stepHighlight } from "./listNavigation";
 import { MaintenanceSettings } from "./MaintenanceSettings";
+import { ModelSetting, ModelSettingNote } from "./ModelSetting";
 import { RemoveProjectDialog } from "./ProjectFolder";
 import { RetentionControl } from "./RetentionControl";
 import { ScheduledTasksSettings } from "./ScheduledTasksSettings";
@@ -751,6 +752,8 @@ function SettingRow(props: { row: ISettingRow; held: ISettingsHeld }) {
             }}
           />
         );
+      case "model":
+        return <ModelSetting settingKey={control.Key} title={props.row.Title} />;
       case "textarea":
         return undefined;
     }
@@ -816,7 +819,14 @@ function SettingRow(props: { row: ISettingRow; held: ISettingsHeld }) {
           </Show>
         </>
       }
-      description={<DescriptionText text={notice() ?? rowDescription(props.row, props.held)} />}
+      description={
+        <>
+          <DescriptionText text={notice() ?? rowDescription(props.row, props.held)} />
+          <Show when={props.row.Control.Kind === "model" ? props.row.Control.Key : null}>
+            {(key) => <ModelSettingNote settingKey={key()} />}
+          </Show>
+        </>
+      }
       settingId={props.row.Id}
       control={control()}
     >

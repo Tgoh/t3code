@@ -163,10 +163,30 @@ export const GENERATOR_TASKS = [
   { Key: "speechPostProcessingModelSelection", Label: "Voice transcript cleanup" },
 ] as const;
 
+export type IGeneratorModelLists = Readonly<
+  Record<string, { List: readonly IGeneratorModel[] | null } | undefined>
+>;
+
+// Follows getTextGenerationModelOptionsForInstance in apps/web/src/modelSelection.ts.
+function writingModels(
+  provider: IProviderOption,
+  reported: IWireServerConfig["providers"],
+): IProviderOption {
+  const unable = new Set(
+    reported
+      .find((held) => held.instanceId === provider.InstanceId)
+      ?.models.filter((model) => model.supportsTextGeneration === false)
+      .map((model) => model.slug),
+  );
+  return unable.size === 0
+    ? provider
+    : { ...provider, Models: provider.Models.filter((model) => !unable.has(model.Slug)) };
+}
+
 /** The providers and generators that can write text. A generator replaces a provider of its ID. */
 export function textTargets(
   config: IWireServerConfig,
-  models: Readonly<Record<string, { List: readonly IGeneratorModel[] | null } | undefined>>,
+  models: IGeneratorModelLists,
   selection: IWireModelSelection,
 ): { Providers: IProviderOption[]; Badges: Record<string, IInstanceBadge> } {
   const generators = generatorRows(config).filter((row) => row.Config.enabled);
@@ -199,7 +219,12 @@ export function textTargets(
     enabled: true,
   }));
   return {
-    Providers: [...providerOptions({ ...config, providers: writers }), ...offered],
+    Providers: [
+      ...providerOptions({ ...config, providers: writers }).map((provider) =>
+        writingModels(provider, writers),
+      ),
+      ...offered,
+    ],
     Badges: instanceBadges({ ...config, providers: branded } as unknown as IWireServerConfig),
   };
 }
