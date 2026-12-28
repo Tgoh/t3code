@@ -373,6 +373,7 @@ export async function connect({
     reportActivity: () => "sent",
     // Opening the Usage, Archive, Tools or Source control page reads it.
     listMcpServers: () => ({ enabled: true, servers: [] }),
+    listAgentMcpServers: () => ({ Data: [], Error: null }),
     scanSourceControl: () => ({ VersionControl: [], Hosts: [] }),
     listTrackers: () => ({ trackers: [], bindings: {} }),
     usageSummary: () => ({ buckets: [], sources: [], contractVersion: 6 }),

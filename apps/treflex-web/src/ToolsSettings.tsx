@@ -1,13 +1,19 @@
 // Follows apps/web/src/components/settings/ToolsSettingsPanel.tsx.
 import type { JSX } from "@solidjs/web";
 import type { McpServerFormMode } from "@t3tools/client-runtime/mcp-server-form";
+import { writeAgentMcpServerOff } from "@t3tools/client-runtime/state/server";
 import { alwaysAllowedCount, T3_TOOLS_TITLE } from "@t3tools/client-runtime/state/shared-settings";
 import {
+  agentMcpServerList,
+  ALL_AGENTS,
   classifyMcpServerGroup,
   configOf,
+  formatAgentSourcesCompact,
+  formatAgentSourcesDetail,
   GATEWAY_OFF_MESSAGES,
   gatewayOffImpact,
   groupMcpServers,
+  isAgentMcpServerInT3,
   MCP_SERVER_GROUP_LABELS,
   mcpFailureKey,
   mcpFailureSettingPath,
@@ -24,27 +30,42 @@ import {
   removeMcpServerCopy,
 } from "@t3tools/client-runtime/tools-settings";
 import {
+  type AgentMcpServer,
+  type AgentMcpServerSource,
   AuthSettingsWriteScope,
-  clientRpcRequiredScopes,
   type CodexMcpToolApproval,
   codexMcpToolApprovalKey,
+  EnvironmentId,
   isManagedSettingPath,
   type ManagedPolicySummary,
   type McpGatewayServer,
   type McpServerConfig,
+  mcpServerTransportSummary,
   ProjectId,
   type ServerProvider,
   type ServerSettings,
   sessionGrantsScope,
-  WS_METHODS,
+  suggestMcpServerName,
 } from "@t3tools/contracts";
+import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import { mSource } from "gt-i18n";
-import { createMemo, createSignal, For, Match, Show, Switch as SolidSwitch } from "solid-js";
+import {
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  onSettled,
+  Show,
+  Switch as SolidSwitch,
+} from "solid-js";
 import { useDispatch, useEntity, useInFlight, useProvider } from "treflex-solid";
 
+import { ProviderIcon } from "./brand";
 import Environment from "./Environment";
-import { Building, ChevronRight, Globe, Pencil, Plus, Terminal, Trash2 } from "./icons";
+import { Building, Check, ChevronRight, Globe, Pencil, Plus, Terminal, Trash2 } from "./icons";
+import type { IAnswer } from "./Infrastructure/serverError";
 import type { IWireSettingsPatch } from "./Infrastructure/settings";
+import type { IWireAgentServer } from "./Infrastructure/toolsSettings";
 import { McpServerDialog } from "./McpServerDialog";
 import { type IMcpSignIn, McpSignInDialog } from "./McpSignInDialog";
 import { type ISettingPlace, OPEN_SETTING_EVENT, OPEN_THREAD_EVENT } from "./navigation";
@@ -52,13 +73,20 @@ import { saveServerSettings } from "./Settings";
 import { MCP_SERVERS_ID } from "./settingsPages";
 import { SettingsRowFrame, SettingsSection } from "./SettingsView";
 import ToolsPage, {
+  AgentServers,
+  completeSessionSignIn,
+  completeSignIn,
   type IServerList,
+  type ISignInSession,
   type IToolsPage,
   loadServers,
+  managesServers,
   needsSignIn,
+  readAgentServers,
   removeServer,
   serverFailures,
   signOutServer,
+  startSessionSignIn,
   startSignIn,
 } from "./ToolsPage";
 import {
@@ -73,13 +101,17 @@ import {
 import { Button, inlineButtonVariants } from "./ui/Button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./ui/Collapsible";
 import { Presence } from "./ui/Presence";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/Select";
 import { Spinner } from "./ui/Spinner";
 import { Switch } from "./ui/Switch";
+import { hoverCard } from "./ui/Tooltip";
 
 const GRID_ACTIONS =
   "@min-[42rem]/tools-table:grid @min-[42rem]/tools-table:grid-cols-[13rem_minmax(0,1fr)_max-content_max-content]";
 const GRID_READONLY =
   "@min-[42rem]/tools-table:grid @min-[42rem]/tools-table:grid-cols-[13rem_minmax(0,1fr)_max-content]";
+const GRID_AGENTS =
+  "@min-[42rem]/tools-table:grid @min-[42rem]/tools-table:grid-cols-[13rem_minmax(0,1fr)_minmax(9rem,11.5rem)_max-content]";
 const SUBGRID_ROW =
   "@min-[42rem]/tools-table:col-span-full @min-[42rem]/tools-table:grid-cols-subgrid @min-[42rem]/tools-table:gap-x-4";
 const HEADINGS =
@@ -105,15 +137,13 @@ function useTools() {
     (state().Replica.Config?.settings as unknown as ServerSettings | undefined) ?? null;
   const policy = () => state().Replica.Config?.managedPolicy as ManagedPolicySummary | undefined;
   const canWrite = () => sessionGrantsScope(state().Session, AuthSettingsWriteScope);
-  // Changing servers and reading other agents' configs both need the providers permission.
-  const canManage = () =>
-    clientRpcRequiredScopes(WS_METHODS.mcpGatewaySignInStart, undefined).every((scope) =>
-      sessionGrantsScope(state().Session, scope),
-    );
+  const canManage = () => managesServers(state());
   const managed = () => {
     const held = policy();
     return held === undefined ? undefined : `Managed by ${held.organization}.`;
   };
+  const save = (patch: object) =>
+    dispatch(saveServerSettings, environment, patch as IWireSettingsPatch);
   return {
     settings,
     policy,
@@ -129,14 +159,27 @@ function useTools() {
     /** Set when the policy locks the whole list, so a server can't be added either. */
     addLockedReason: () =>
       policy()?.lockedSettings.includes("mcpServers") === true ? managed() : undefined,
-    save: (patch: object) =>
-      void dispatch(saveServerSettings, environment, patch as IWireSettingsPatch),
+    save: (patch: object) => void save(patch),
+    turnOnAgentServer: (name: string) => {
+      const capabilities = state().Replica.Config?.environment?.capabilities;
+      if (capabilities?.agentMcpServerUpdates === true) {
+        void save({ setAgentMcpServerOff: { name, off: false } });
+        return;
+      }
+      void writeAgentMcpServerOff(
+        EnvironmentId.make(state().EnvironmentId),
+        settings()?.disabledAgentMcpServers ?? [],
+        { server: name, off: false },
+        (disabledAgentMcpServers) => save({ disabledAgentMcpServers }),
+      );
+    },
   };
 }
 
 export function ToolsSettings(props: { state: IToolsPage }) {
   const tools = useTools();
-  const environmentState = useEntity(useProvider(Environment));
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
   const shell = useEntity(() => environmentState().Replica.Shell);
   const page = useEntity(() => props.state);
   const dispatch = useDispatch();
@@ -145,10 +188,20 @@ export function ToolsSettings(props: { state: IToolsPage }) {
   const [signingIn, setSigningIn] = createSignal<IMcpSignIn | null>(null);
   const configs = () => tools.settings()?.mcpServers ?? {};
   const names = createMemo(() => new Set(Object.keys(configs())));
-  const signIn = (server: string, projectId: string | null) => {
-    const start = () => dispatch(startSignIn, props.state, server, projectId).catch(() => null);
-    setSigningIn({ Server: server, ProjectId: projectId, Start: start, Started: start() });
-  };
+  const beginSignIn = (given: Omit<IMcpSignIn, "Started">) =>
+    setSigningIn({ ...given, Started: given.Start() });
+  const signIn = (server: string, projectId: string | null) =>
+    beginSignIn({
+      Server: server,
+      Start: () => dispatch(startSignIn, props.state, server, projectId).catch(() => null),
+      Complete: (address) => dispatch(completeSignIn, props.state, server, projectId, address),
+    });
+  const signInThrough = (server: string, session: ISignInSession) =>
+    beginSignIn({
+      Server: server,
+      Start: () => dispatch(startSessionSignIn, environment, session, server).catch(() => null),
+      Complete: (address) => dispatch(completeSessionSignIn, environment, session, server, address),
+    });
   /** A server just added at an address signs in as soon as it offers to. */
   const signInNext = async (server: string) => {
     const wanted = await dispatch(needsSignIn, props.state, server).catch(() => false);
@@ -189,6 +242,7 @@ export function ToolsSettings(props: { state: IToolsPage }) {
                 failure={failure()}
                 project={failure().projectId === null ? null : projectLabel(failure().projectId!)}
                 folder={failure().projectId === null ? null : folderOf(failure().projectId!)}
+                onSignIn={signInThrough}
                 onRemove={setRemoving}
               />
             )}
@@ -246,6 +300,17 @@ export function ToolsSettings(props: { state: IToolsPage }) {
           />
         )}
       </For>
+      <Show when={tools.canManage()}>
+        <AgentServerRows
+          onImport={(server) =>
+            setEditing({
+              kind: "import",
+              name: suggestMcpServerName(server.name, names()),
+              server,
+            })
+          }
+        />
+      </Show>
       <Show when={approvals().length > 0}>
         <ToolApprovals approvals={approvals()} projectLabel={projectLabel} />
       </Show>
@@ -288,6 +353,7 @@ function FailureRow(props: {
   failure: McpServerFailure;
   project: string | null;
   folder: string | null;
+  onSignIn: (server: string, session: ISignInSession) => void;
   onRemove: (removal: IRemoval) => void;
 }) {
   const tools = useTools();
@@ -332,31 +398,50 @@ function FailureRow(props: {
         </Show>
       }
       control={
-        <Show when={source()}>
-          {(held) => (
-            <EditControl
-              lockedReason={tools.lockedReason(mcpFailureSettingPath(props.failure))}
-              disabledReason={own() && tools.canWrite() ? undefined : tools.noEditReason()}
-            >
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={own() ? !tools.canWrite() : !tools.canEdit()}
-                aria-label={`Remove ${props.failure.name} from T3 Code`}
+        <div class="flex items-center gap-3">
+          <Show when={props.failure.signIn}>
+            {(signIn) => (
+              <button
+                type="button"
+                class={inlineButtonVariants()}
+                aria-label={`Sign in to ${props.failure.name}`}
                 onClick={() =>
-                  props.onRemove({
-                    Name: props.failure.name,
-                    Source: held(),
-                    Folder: own() ? props.folder : null,
+                  props.onSignIn(props.failure.name, {
+                    ThreadId: signIn().threadId,
+                    ProviderThreadId: signIn().providerThreadId,
                   })
                 }
               >
-                <Trash2 aria-hidden="true" />
-                Remove
-              </Button>
-            </EditControl>
-          )}
-        </Show>
+                Sign in
+              </button>
+            )}
+          </Show>
+          <Show when={source()}>
+            {(held) => (
+              <EditControl
+                lockedReason={tools.lockedReason(mcpFailureSettingPath(props.failure))}
+                disabledReason={own() && tools.canWrite() ? undefined : tools.noEditReason()}
+              >
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={own() ? !tools.canWrite() : !tools.canEdit()}
+                  aria-label={`Remove ${props.failure.name} from T3 Code`}
+                  onClick={() =>
+                    props.onRemove({
+                      Name: props.failure.name,
+                      Source: held(),
+                      Folder: own() ? props.folder : null,
+                    })
+                  }
+                >
+                  <Trash2 aria-hidden="true" />
+                  Remove
+                </Button>
+              </EditControl>
+            )}
+          </Show>
+        </div>
       }
     />
   );
@@ -447,7 +532,11 @@ function ServerRows(props: {
           <Match when={servers().length === 0}>
             <SettingsRowFrame
               title="No MCP servers"
-              description="No MCP servers configured on this environment."
+              description={
+                tools.canManage()
+                  ? "Add one here, or from the servers your agents use below."
+                  : "No MCP servers configured on this environment."
+              }
             />
           </Match>
           <Match when={true}>
@@ -576,18 +665,11 @@ function ServerRow(props: {
       <div
         class={`col-start-1 row-start-2 min-w-0 @min-[42rem]/tools-table:col-start-2 @min-[42rem]/tools-table:row-start-1 ${note() === null ? "@min-[42rem]/tools-table:col-span-2" : ""}`}
       >
-        <span
-          class="block truncate font-mono text-xs leading-5 text-muted-foreground"
-          data-tip={props.server.summary}
-          data-tip-align="start"
-          data-tip-variant="code"
-        >
-          {props.server.summary}
-        </span>
+        <ServerAddress summary={props.server.summary} />
         <Show when={tools.canManage() && projectId() === null}>
           <StartupSwitch
             name={name()}
-            config={props.config}
+            server={props.config}
             disabled={!tools.canEdit() || locked() !== undefined}
           />
         </Show>
@@ -691,6 +773,290 @@ function ServerRow(props: {
   );
 }
 
+const NO_AGENT_SERVER_SETTINGS = {
+  disabledAgentMcpServers: [],
+  mcpServers: {},
+  projectSettingsOverrides: {},
+} satisfies Partial<ServerSettings>;
+
+function AgentServerRows(props: { onImport: (server: AgentMcpServer) => void }) {
+  const tools = useTools();
+  const dispatch = useDispatch();
+  const environment = useEntity(useProvider(Environment));
+  const reader = useProvider(AgentServers, () => ({ EnvironmentId: environment().EnvironmentId }));
+  const reading = useInFlight(readAgentServers, reader);
+  const [answer, setAnswer] = createSignal<IAnswer<readonly IWireAgentServer[]> | null>(null);
+  const read = async () => {
+    const answered = await dispatch(readAgentServers, reader).catch(() => undefined);
+    if (answered !== undefined) setAnswer(answered);
+  };
+  onSettled(() => void read());
+  const [filter, setFilter] = createSignal<string>(ALL_AGENTS);
+  const settings = () => tools.settings() ?? NO_AGENT_SERVER_SETTINGS;
+  const list = createMemo(() =>
+    agentMcpServerList(
+      (answer()?.Data ?? null) as unknown as readonly AgentMcpServer[] | null,
+      settings(),
+      filter(),
+    ),
+  );
+  return (
+    <SettingsSection
+      title="Found in your agents"
+      description="Servers from your agents' own configs. Adding one copies it to T3 Code without changing their files."
+      action={
+        <Show when={list().agents.length > 1}>
+          <Select value={list().shown} onValueChange={setFilter}>
+            <SelectTrigger size="sm" class="w-40" aria-label="Show servers from">
+              <SelectValue>
+                <Show
+                  when={list().agents.find((source) => source.driver === list().shown)}
+                  fallback="All agents"
+                >
+                  {(source) => <AgentOption source={source()} />}
+                </Show>
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              <SelectItem value={ALL_AGENTS}>All agents</SelectItem>
+              <For each={list().agents} keyed={(source) => source.driver}>
+                {(source) => (
+                  <SelectItem value={source().driver}>
+                    <AgentOption source={source()} />
+                  </SelectItem>
+                )}
+              </For>
+            </SelectPopup>
+          </Select>
+        </Show>
+      }
+    >
+      <SolidSwitch>
+        <Match when={answer() === null}>
+          <div role="status" aria-live="polite" aria-busy="true">
+            <SettingsRowFrame
+              title={
+                <span class="inline-flex items-center gap-2">
+                  <Spinner size="sm" tone="muted" />
+                  Reading your agents' configs…
+                </span>
+              }
+            />
+          </div>
+        </Match>
+        <Match when={answer()?.Data === null}>
+          <SettingsRowFrame
+            title="Couldn't read your agents' configs"
+            description={<span role="alert">{answer()?.Error}</span>}
+            control={
+              <Button size="xs" variant="outline" disabled={reading()} onClick={() => void read()}>
+                Try again
+              </Button>
+            }
+          />
+        </Match>
+        <Match when={list().servers.length === 0 && list().unlisted.length === 0}>
+          <SettingsRowFrame
+            title="No MCP servers found"
+            description="None of Claude, Codex, Grok Build, Kiro, Antigravity or fx names one in its config."
+          />
+        </Match>
+        <Match when={true}>
+          <div class="@container/tools-table">
+            <div class={GRID_AGENTS}>
+              <div aria-hidden="true" class={`${HEADINGS} ${SUBGRID_ROW}`}>
+                <span>Server</span>
+                <span>Address or command</span>
+                <span>From</span>
+              </div>
+              <For each={list().servers} keyed={agentServerKey}>
+                {(server, index) => (
+                  <AgentServerRow
+                    server={server()}
+                    first={index() === 0}
+                    onImport={props.onImport}
+                  />
+                )}
+              </For>
+              <For each={list().unlisted} keyed={(name) => name}>
+                {(name, index) => (
+                  <div
+                    class={`${ROW} grid-cols-[minmax(0,1fr)_auto] gap-x-3 ${SUBGRID_ROW} ${agentRowEdge(list().servers.length + index() === 0)}`}
+                  >
+                    <ServerTitle name={name()} icon={undefined} command={false} dimmed />
+                    <div class="col-start-2 row-start-1 flex items-center justify-end @min-[42rem]/tools-table:col-start-4">
+                      <TurnOnAgentServer name={name()} />
+                    </div>
+                  </div>
+                )}
+              </For>
+            </div>
+          </div>
+        </Match>
+      </SolidSwitch>
+    </SettingsSection>
+  );
+}
+
+const agentServerKey = (server: AgentMcpServer) =>
+  `${server.name}\n${server.sources.map((source) => `${source.file}:${source.project ?? ""}`).join("\n")}`;
+
+const agentRowEdge = (first: boolean) =>
+  first ? "@max-[42rem]/tools-table:rounded-t-xl" : "border-t border-border/50";
+
+function AgentServerRow(props: {
+  server: AgentMcpServer;
+  first: boolean;
+  onImport: (server: AgentMcpServer) => void;
+}) {
+  const tools = useTools();
+  const settings = () => tools.settings() ?? NO_AGENT_SERVER_SETTINGS;
+  const name = () => props.server.name;
+  const transport = () => props.server.transport;
+  const added = () => isAgentMcpServerInT3(props.server, settings().mcpServers);
+  const off = () => isAgentMcpServerOff(settings(), name());
+  const quiet = () => added() || off() || transport() === undefined;
+  const agents = () => [
+    ...new Map(props.server.sources.map((source) => [source.driver, source])).values(),
+  ];
+  return (
+    <div
+      class={`${ROW} grid-cols-[minmax(0,1fr)_auto] gap-x-3 ${SUBGRID_ROW} ${agentRowEdge(props.first)}`}
+    >
+      <div class="min-w-0">
+        <ServerTitle
+          name={name()}
+          icon={props.server.icon}
+          command={transport()?.type === "stdio"}
+          dimmed={quiet()}
+        />
+      </div>
+      <div class="col-start-1 row-start-2 min-w-0 @min-[42rem]/tools-table:col-start-2 @min-[42rem]/tools-table:row-start-1">
+        <Show
+          when={transport()}
+          fallback={
+            <Show when={props.server.unsupported === "sse"}>
+              <span class="block truncate text-xs leading-5 text-muted-foreground">
+                SSE transport
+              </span>
+            </Show>
+          }
+        >
+          {(held) => <ServerAddress summary={mcpServerTransportSummary(held())} />}
+        </Show>
+        <Show when={!added()}>
+          <StartupSwitch
+            name={name()}
+            server={props.server}
+            disabled={!tools.canWrite() || tools.settings() === null}
+          />
+        </Show>
+      </div>
+      <div class="col-start-1 row-start-3 flex min-w-0 @min-[42rem]/tools-table:col-start-3 @min-[42rem]/tools-table:row-start-1">
+        <span
+          ref={hoverCard(AgentSourcesCard, props)}
+          tabindex="0"
+          data-tip={formatAgentSourcesDetail(props.server.sources)}
+          data-tip-variant="default"
+          class={`inline-flex max-w-full cursor-default items-center gap-1.5 rounded-xs text-xs leading-5 text-muted-foreground ${FOCUS}`}
+        >
+          <span
+            aria-hidden="true"
+            class={`inline-flex shrink-0 items-center gap-1 ${quiet() ? "opacity-60" : ""}`}
+          >
+            <For each={agents()} keyed={(source) => source.driver}>
+              {(source) => <ProviderIcon driver={source().driver} size={14} />}
+            </For>
+          </span>
+          <span class="truncate">{formatAgentSourcesCompact(props.server.sources)}</span>
+        </span>
+      </div>
+      <div class="col-start-2 row-span-3 row-start-1 flex items-center justify-end @min-[42rem]/tools-table:col-start-4 @min-[42rem]/tools-table:row-span-1">
+        <SolidSwitch>
+          <Match when={off()}>
+            <TurnOnAgentServer name={name()} />
+          </Match>
+          <Match when={added()}>
+            <span
+              data-tip="Already in T3 Code."
+              class="inline-flex cursor-default items-center gap-1 text-xs leading-5 text-muted-foreground"
+            >
+              <Check aria-hidden="true" class="size-3.5 shrink-0" />
+              Added
+            </span>
+          </Match>
+          <Match when={transport() === undefined}>
+            <span
+              tabindex="0"
+              data-tip="Uses SSE, which T3 Code doesn't support."
+              class={`inline-flex cursor-default items-center gap-1.5 rounded-xs text-xs leading-5 text-muted-foreground ${FOCUS}`}
+            >
+              <span aria-hidden="true" class="size-2 shrink-0 rounded-full bg-warning" />
+              Unsupported
+            </span>
+          </Match>
+          <Match when={true}>
+            <EditControl
+              lockedReason={tools.addLockedReason()}
+              disabledReason={tools.noEditReason()}
+            >
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={!tools.canEdit() || tools.addLockedReason() !== undefined}
+                aria-label={`Add ${name()} to T3 Code`}
+                onClick={() => props.onImport(props.server)}
+              >
+                Add
+              </Button>
+            </EditControl>
+          </Match>
+        </SolidSwitch>
+      </div>
+    </div>
+  );
+}
+
+const AgentSourcesCard = (props: { server: AgentMcpServer }) => (
+  <span class="whitespace-pre-line">{formatAgentSourcesDetail(props.server.sources)}</span>
+);
+
+const AgentOption = (props: { source: AgentMcpServerSource }) => (
+  <span class="inline-flex items-center gap-2">
+    <ProviderIcon driver={props.source.driver} size={14} />
+    {props.source.agent}
+  </span>
+);
+
+function TurnOnAgentServer(props: { name: string }) {
+  const tools = useTools();
+  const locked = () => tools.lockedReason("disabledAgentMcpServers");
+  return (
+    <EditControl lockedReason={locked()} disabledReason={tools.noEditReason()}>
+      <Button
+        size="xs"
+        variant="outline"
+        disabled={!tools.canWrite() || tools.settings() === null || locked() !== undefined}
+        aria-label={`Turn ${props.name} back on for agents in T3 Code`}
+        onClick={() => tools.turnOnAgentServer(props.name)}
+      >
+        Turn on
+      </Button>
+    </EditControl>
+  );
+}
+
+const ServerAddress = (props: { summary: string }) => (
+  <span
+    class="block truncate font-mono text-xs leading-5 text-muted-foreground"
+    data-tip={props.summary}
+    data-tip-align="start"
+    data-tip-variant="code"
+  >
+    {props.summary}
+  </span>
+);
+
 function ServerTitle(props: {
   name: string;
   icon: string | undefined;
@@ -746,12 +1112,12 @@ function NoteBadge(props: { note: McpServerNote; project: boolean }) {
 
 function StartupSwitch(props: {
   name: string;
-  config: McpServerConfig | undefined;
+  server: McpServerConfig | AgentMcpServer | undefined;
   disabled: boolean;
 }) {
   const tools = useTools();
   const startup = () =>
-    mcpServerStartup(tools.settings(), tools.policy(), props.name, props.config);
+    mcpServerStartup(tools.settings(), tools.policy(), props.name, props.server);
   return (
     <Show when={startup()}>
       {(held) => (

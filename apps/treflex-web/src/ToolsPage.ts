@@ -1,6 +1,7 @@
-// Follows the MCP gateway queries in packages/client-runtime/src/state/server.ts,
-// mcpServerFailures and removeMcpServer in packages/client-runtime/src/toolsSettings.ts, and
-// saveServerDraft in packages/client-runtime/src/mcpServerForm.ts.
+// Follows the MCP gateway and agentMcpServers queries in packages/client-runtime/src/state/server.ts,
+// mcpServerFailures and removeMcpServer in packages/client-runtime/src/toolsSettings.ts,
+// saveServerDraft in packages/client-runtime/src/mcpServerForm.ts, and McpSessionSignIn in
+// apps/web/src/components/chat/McpSignInAction.tsx.
 import {
   draftConfig,
   type McpServerDraft,
@@ -13,10 +14,13 @@ import {
   projectMcpServerConfigs,
 } from "@t3tools/client-runtime/tools-settings";
 import {
+  clientRpcRequiredScopes,
   type McpGatewayServer,
   ProjectId,
   type ServerProvider,
   type ServerSettings,
+  sessionGrantsScope,
+  WS_METHODS,
 } from "@t3tools/contracts";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import {
@@ -42,10 +46,14 @@ import {
 import { toast, toastFailure } from "./Infrastructure/toasts";
 import {
   completeMcpSignInEffect,
+  completeSessionMcpSignInEffect,
+  type IWireAgentServer,
   type IWireGatewayServers,
+  listAgentMcpServersEffect,
   listMcpServersEffect,
   signOutMcpServerEffect,
   startMcpSignInEffect,
+  startSessionMcpSignInEffect,
 } from "./Infrastructure/toolsSettings";
 
 /** The environment's MCP servers, or one project's own, as the server last checked them. */
@@ -61,6 +69,14 @@ export interface IServerList extends Entity<IServerList> {
   Read: string | null;
 }
 
+/**
+ * What reads the servers in the agents' own configs. The servers themselves never enter state:
+ * their addresses and arguments come as written, and can hold a key.
+ */
+export interface IAgentServers extends Entity<IAgentServers> {
+  EnvironmentId: string;
+}
+
 /** The Tools page's reads, which `showView` makes as the page opens and removes as it closes. */
 export interface IToolsPage extends Entity<IToolsPage> {
   EnvironmentId: string;
@@ -72,6 +88,20 @@ export interface IToolsPage extends Entity<IToolsPage> {
 export function getDefaultToolsPage(environmentId: string): Omit<IToolsPage, "$Id"> {
   return { EnvironmentId: environmentId, Servers: null, Projects: {} };
 }
+
+/** Changing servers and reading the agents' configs both need the providers permission. */
+export const managesServers = ({ Session }: IEnvironment): boolean =>
+  clientRpcRequiredScopes(WS_METHODS.mcpGatewaySignInStart, undefined).every((scope) =>
+    sessionGrantsScope(Session, scope),
+  );
+
+export const readAgentServers = action(function* readAgentServers(
+  draft: IAgentServers,
+): OpenGenerator<IAnswer<readonly IWireAgentServer[]>> {
+  return yield* open(listAgentMcpServersEffect({ EnvironmentId: draft.EnvironmentId }));
+});
+
+export const AgentServers = createProvider<IAgentServers>("AgentServers", { component: true });
 
 export const loadServers = action(
   function* loadServers(draft: IServerList): OpenGenerator {
@@ -191,6 +221,53 @@ export const completeSignIn = action(
     );
     if (refusal !== null) return refusal;
     yield* recheck(draft);
+    yield* toast({ Kind: "success", Title: `Signed in to ${server}` });
+    return null;
+  },
+  { redactArgs: true },
+);
+
+/** The session whose agent asked for one of its servers to be signed in to. */
+export interface ISignInSession {
+  ThreadId: string;
+  ProviderThreadId: string;
+}
+
+/**
+ * Signs in to an agent's server through the session that asked. Answers with the sign-in page,
+ * which must never enter state, or with null once no sign-in is needed.
+ */
+export const startSessionSignIn = action(function* startSessionSignIn(
+  draft: IEnvironment,
+  session: ISignInSession,
+  server: string,
+): OpenGenerator<IAnswer<string | null>> {
+  const answer = yield* open(
+    startSessionMcpSignInEffect({ EnvironmentId: draft.EnvironmentId, ...session, Server: server }),
+  );
+  if (answer.Error !== null) return answer;
+  if (answer.Data.Url === null) yield* toast({ Kind: "success", Title: `Signed in to ${server}` });
+  return { Data: answer.Data.Url, Error: null };
+});
+
+/** Answers with why the server refused the address, or null once signed in. */
+export const completeSessionSignIn = action(
+  function* completeSessionSignIn(
+    draft: IEnvironment,
+    session: ISignInSession,
+    server: string,
+    callbackUrl: string,
+  ): OpenGenerator<string | null> {
+    const answer = yield* open(
+      completeSessionMcpSignInEffect({
+        EnvironmentId: draft.EnvironmentId,
+        ...session,
+        Server: server,
+        CallbackUrl: callbackUrl,
+      }),
+    );
+    if (answer.Error !== null) return answer.Error;
+    if (draft.Local.ToolsPage !== null) yield* recheck(draft.Local.ToolsPage);
     yield* toast({ Kind: "success", Title: `Signed in to ${server}` });
     return null;
   },
