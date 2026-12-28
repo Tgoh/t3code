@@ -4,7 +4,7 @@ import {
   type TerminalSummary,
 } from "@t3tools/contracts";
 import { fireResource, settled } from "treflex";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { closeThread, newThread, panelShortcuts, selectThread } from "./Environment";
 import { serverFailure } from "./Infrastructure/serverError";
@@ -66,18 +66,25 @@ describe("the terminal", () => {
       .filter((row) => row.key === "Terminal/Session")
       .map((row) => row.params as unknown as { ThreadId: string; TerminalId: string; Cwd: string });
 
-  it("starts in the worktree when the thread has one, and a shell keeps where it started", async () => {
+  it("starts in the worktree the thread gains, and a shell the server runs keeps its folder", async () => {
     const server = await connect();
     await server.open();
     await withProject(server, null);
     await server.runtime.dispatch(openTerminal, server.terminalId());
-    expect(attached(server)[0]).toMatchObject({ Cwd: "/root", TerminalId: "term-1" });
+    await server.runtime.dispatch(addTerminal, server.terminalId(), null);
+    expect(attached(server)).toMatchObject([{ Cwd: "/root" }, { Cwd: "/root" }]);
+    await server.sendTerminals(listed("manager-1", summary("term-1", { cwd: "/root" })));
     await server.runtime.dispatch(closeTerminal, server.terminalId());
     await withProject(server, "/root/wt");
     await server.runtime.dispatch(openTerminal, server.terminalId());
-    expect(attached(server)[0]).toMatchObject({ Cwd: "/root", TerminalId: "term-1" });
-    await server.runtime.dispatch(addTerminal, server.terminalId(), null);
-    expect(attached(server)[1]).toMatchObject({ Cwd: "/root/wt", WorktreePath: "/root/wt" });
+    expect(attached(server)).toMatchObject([
+      { TerminalId: "term-1", Cwd: "/root" },
+      { TerminalId: "term-2", Cwd: "/root/wt", WorktreePath: "/root/wt" },
+    ]);
+    await server.runtime.dispatch(restartShell, server.terminalShellId("term-1"));
+    expect(attached(server)).toContainEqual(
+      expect.objectContaining({ TerminalId: "term-1", Cwd: "/root/wt" }),
+    );
   });
 
   it("hiding detaches and keeps the terminal id, and asks the server to end nothing", async () => {
@@ -134,23 +141,15 @@ describe("the terminal", () => {
 
   it("ending a shell tells the server and closes its tab; the last one hides the drawer", async () => {
     const closes: Array<{ TerminalId: string }> = [];
-    let refuse = true;
     const server = await connect({
       commands: {
-        closeTerminal: (effect: { TerminalId: string }) => {
-          if (refuse) throw serverFailure("server said no");
-          closes.push(effect);
-        },
+        closeTerminal: (effect: { TerminalId: string }) => void closes.push(effect),
       },
     });
     await server.open();
     await withProject(server, null);
     await server.runtime.dispatch(openTerminal, server.terminalId());
     await server.runtime.dispatch(addTerminal, server.terminalId(), "horizontal");
-    await server.runtime.dispatch(endShell, server.terminalShellId("term-2"));
-    expect(panel(server).Shells["term-2"]).toMatchObject({ Error: "server said no" });
-    expect(attached(server)).toHaveLength(2);
-    refuse = false;
     await server.runtime.dispatch(endShell, server.terminalShellId("term-2"));
     await settled();
     expect(panel(server)).toMatchObject({
@@ -166,6 +165,44 @@ describe("the terminal", () => {
     expect(panel(server).Open).toBe(false);
     expect(attached(server)).toEqual([]);
     expect(server.terminals.size).toBe(0);
+  });
+
+  it("a closed shell's tab goes at once, its id waits for the server, and a refusal brings it back", async () => {
+    const asked: { resolve: () => void; reject: (failure: unknown) => void }[] = [];
+    const server = await connect({
+      commands: {
+        closeTerminal: () =>
+          new Promise<void>((resolve, reject) => void asked.push({ resolve, reject })),
+      },
+    });
+    await server.open();
+    await withProject(server, null);
+    await server.runtime.dispatch(openTerminal, server.terminalId());
+    await server.runtime.dispatch(addTerminal, server.terminalId(), null);
+    await server.sendTerminals(listed("manager-1", summary("term-1"), summary("term-2")));
+    const ids = () => panel(server).Layout.TerminalIds;
+
+    await server.runtime.dispatch(endShell, server.terminalShellId("term-2"));
+    expect(ids()).toEqual(["term-1"]);
+    await server.sendTerminals({ type: "remove", threadId: THREAD_ID, terminalId: "term-2" });
+    await server.sendTerminals({ type: "upsert", terminal: summary("term-2") });
+    expect(ids()).toEqual(["term-1"]);
+    await server.sendTerminals({ type: "remove", threadId: THREAD_ID, terminalId: "term-2" });
+    await server.runtime.dispatch(addTerminal, server.terminalId(), null);
+    expect(ids()).toEqual(["term-1", "term-3"]);
+    asked[0]!.resolve();
+    await settled();
+
+    await server.sendTerminals({ type: "upsert", terminal: summary("term-3") });
+    await server.runtime.dispatch(endShell, server.terminalShellId("term-3"));
+    expect(ids()).toEqual(["term-1"]);
+    await vi.waitFor(() => expect(asked).toHaveLength(2));
+    asked[1]!.reject(serverFailure("server said no"));
+    await settled();
+    expect(ids()).toEqual(["term-1", "term-3"]);
+    expect(server.takeToasts()).toMatchObject([
+      { Title: "Unable to close terminal", Description: "server said no" },
+    ]);
   });
 
   it("a new font setting reaches the open shells, and ones opened after it", async () => {
@@ -528,6 +565,7 @@ describe("the terminal", () => {
       const ending = server.runtime.dispatch(endShell, server.terminalShellId("term-2"));
       if (listDropsFirst)
         await server.sendTerminals({ type: "remove", threadId: THREAD_ID, terminalId: "term-2" });
+      await vi.waitFor(() => expect(answer).toBeDefined());
       answer();
       await ending;
       await settled();
@@ -801,19 +839,12 @@ describe("the terminal", () => {
       expect(attached(after).map((row) => row.TerminalId)).toEqual(["term-2", "term-3"]);
     });
 
-    it("closing it ends every shell in it, and it stays with the error while the server refuses", async () => {
+    it("closing it ends every shell in it", async () => {
       const closes: string[] = [];
-      let refuse = true;
       const held = await withTabs(1, {
-        closeTerminal: (effect: { TerminalId: string }) => {
-          if (refuse) throw serverFailure("server said no");
-          closes.push(effect.TerminalId);
-        },
+        closeTerminal: (effect: { TerminalId: string }) => void closes.push(effect.TerminalId),
       });
       await held.split();
-      await held.close("terminal:term-2");
-      expect(held.front().Shells["term-2"]).toMatchObject({ Error: "server said no" });
-      refuse = false;
       await held.close("terminal:term-2");
       expect(closes).toEqual(["term-2", "term-3"]);
       expect(held.tabs()).toEqual([]);

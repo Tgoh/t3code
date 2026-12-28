@@ -146,14 +146,10 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 - Assistant markdown is lexed whole on every delta, though only the changed block re-renders. A delta takes about 1 ms at 2 KB, 2.3 ms at 10 KB, 6 ms at 30 KB and 19 ms at 100 KB before layout, so only a very long message overruns a frame.
 - A tab for a shell another client or an agent opened shows a finished shell as exited, with a Restart button, where stock starts it again on opening the drawer. The tab goes if stock has that shell on screen as it exits, since stock then closes it on the server, or once the server holds more than 128 finished shells. The server reports both the same way as a close by a person, with no reason given.
 - A failed attach retries on the next socket session, or from the shell's Restart button.
-- Closing a shell waits for the server and shows a failure on its pane, with no fallback to typing `exit`. Stock closes the tab at once and types `exit` if the close fails.
-- A second viewer's grid isn't followed: the server sizes the PTY to the smallest viewer, and this client still draws its own size.
-- A shell keeps the directory it started in; only a new tab follows a worktree the thread gains since.
+- A shell the server won't close, nor type `exit` into, gets its tab back in the drawer, even when it was in a right panel tab, with a toast. Stock leaves the tab closed.
 - A thread deleted elsewhere while closed keeps its remembered drawer in `localStorage`, for the reason under `thread.removed`.
-- Terminal links: a path opens in the editor, and a URL in a new browser tab, not stock's in-app preview.
 - The terminal's right-click menu needs the browser to send a `contextmenu` event for a long press, as stock's does. Safari on an iPhone doesn't send one, so the menu can't be opened there. After Add to chat the cursor stays in the terminal, where stock moves it to the message box.
 - On a Windows server, Alt+Left and Alt+Right go to the shell as the emulator sends them, not as stock's word movement, which PowerShell doesn't understand (see `stock-bugs.md`).
-- The terminal doesn't pass `providerInstanceId`, as stock's default launch doesn't.
 - The benchmark uses a generated fixture: `~/.t3` doesn't exist here and the dev home holds only a few short threads.
 - The benchmark calls the receiver directly, so it leaves out treflex's clone of each emitted message.
 

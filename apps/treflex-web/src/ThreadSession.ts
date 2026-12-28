@@ -4630,10 +4630,15 @@ export const openBrowserTab = action(function* openBrowserTab(
   yield* openPage(draft, page, "Unable to open browser", sourceId);
 });
 
-/** Opens an address the person picked, which joins the project's recent pages. */
-function* openPicked(draft: IThreadSession, url: string, failure: string): OpenGenerator {
+/** Opens an address the person picked, which joins the project's recent pages. Says whether it did. */
+function* openPicked(
+  draft: IThreadSession,
+  url: string,
+  failure: string | null,
+): OpenGenerator<boolean> {
   const tabId = yield* openPage(draft, { Url: url }, failure);
   if (tabId !== null) yield* handOff(recordVisit(draft.Browser, tabId, url));
+  return tabId !== null;
 }
 
 // Follows openDiscoveredPort in apps/web/src/components/preview/openDiscoveredPort.ts.
@@ -4650,6 +4655,15 @@ export const openLinkInBrowserTab = action(function* openLinkInBrowserTab(
   url: string,
 ): OpenGenerator {
   yield* openPicked(draft, url, "Unable to open link in browser");
+});
+
+// Follows useOpenLink in apps/web/src/browser/useOpenLink.ts.
+/** Opens a clicked link, and says whether it did, for the caller to open it elsewhere if not. */
+export const followLinkInBrowserTab = action(function* followLinkInBrowserTab(
+  draft: IThreadSession,
+  url: string,
+): OpenGenerator<boolean> {
+  return yield* openPicked(draft, url, null);
 });
 
 // Follows openFileInPreview in apps/web/src/browser/openFileInPreview.ts.
@@ -4687,11 +4701,14 @@ export interface IBrowserFile {
   Cwd: string | undefined;
 }
 
-/** Opens a page in a new tab, beside `sourceId`'s, and gives the tab's id unless the server refused. */
+/**
+ * Opens a page in a new tab, beside `sourceId`'s, and gives the tab's id unless the server refused.
+ * A null `failureTitle` shows no toast.
+ */
 function* openPage(
   draft: IThreadSession,
   page: IBrowserPage,
-  failureTitle: string,
+  failureTitle: string | null,
   sourceId: string | null = null,
 ): OpenGenerator<string | null> {
   const defaults = yield* select(browserDefaults, draft.Browser);
@@ -4712,7 +4729,7 @@ function* openPage(
     ServerError,
   );
   if (failure) {
-    yield* toastFailure(failureTitle, failure);
+    if (failureTitle !== null) yield* toastFailure(failureTitle, failure);
     return null;
   }
   holdTab(draft.Browser, tab);
@@ -4848,7 +4865,7 @@ export const cycleTerminalTab = action(function* cycleTerminalTab(
 
 /**
  * Only for the person's own close: the environment then deletes a side chat that holds nothing, and
- * a terminal's tab goes once the server has ended its shells. Whatever else takes a tab out calls
+ * a terminal's tab goes with the last of its shells. Whatever else takes a tab out calls
  * `removeSurfaces`.
  */
 export const closeSurfaces = action(function* closeSurfaces(

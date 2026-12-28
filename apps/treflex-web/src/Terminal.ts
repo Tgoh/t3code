@@ -13,7 +13,6 @@ import {
   generateGuid,
   getData,
   handOff,
-  inFlight,
   type ActionGenerator,
   type OpenGenerator,
   type ReceiverId,
@@ -27,6 +26,7 @@ import {
   select,
   named,
   type ResourceDeliveryOf,
+  transientKind,
   action,
 } from "treflex";
 import { createProvider } from "treflex-solid";
@@ -46,6 +46,7 @@ import {
   rememberedTerminalEffect,
   rememberTerminalEffect,
 } from "./Infrastructure/terminalMemory";
+import { toastFailure } from "./Infrastructure/toasts";
 import type { ITerminalStatus } from "./Infrastructure/terminalSession";
 import { reusableShell } from "./projectScripts";
 import { type ITerminalSurface, surfaceId, terminalOf, terminalTabsOf } from "./RightPanel";
@@ -68,6 +69,8 @@ declare module "treflex" {
   }
   interface MessageRegistry {
     "Terminal/ShellEnded": { TerminalId: string };
+    /** A shell whose tab the person closed, for the thread's drawer to end on the server. */
+    "Terminal/ShellLeft": { ThreadId: string; TerminalId: string };
     /** A right panel tab's shells changed. `ClosedHere` when one was closed from this client. */
     "Terminal/TabChanged": { ThreadId: string; ClosedHere: boolean };
   }
@@ -178,10 +181,28 @@ function* attachShell(shell: ITerminalShell, look: ITerminalLook): ActionGenerat
   yield* resource(shell, "Terminal/Session").setLook(look.Scheme, look.Font);
 }
 
+/** The thread's shells as the server lists them, or null before it has. */
+function* listedShells(draft: IThreadPart): SelectorGenerator<TerminalSummary[] | null> {
+  const server = (yield* getData(draft, "Replica"))?.Terminals ?? null;
+  return server?.List.filter((held) => held.threadId === draft.ThreadId) ?? null;
+}
+
+/** Where a shell runs, for the paths in its output. */
+export function* shellFolder(draft: ITerminalShell): SelectorGenerator<string> {
+  const listed = yield* listedShells(draft);
+  return listed?.find((held) => held.terminalId === draft.TerminalId)?.cwd ?? draft.Launch.Cwd;
+}
+
+// Follows terminalLaunchLocationsById in apps/web/src/components/PersistentThreadTerminals.tsx.
 function* attachAll(draft: ITerminal, focusId: string | null): ActionGenerator {
   const look = yield* select(terminalLook, draft);
+  const listed = yield* select(listedShells, draft);
+  const launch = yield* select(terminalLaunch, draft);
   for (const shell of Object.values(draft.Shells)) {
     shell.FocusOnMount = shell.TerminalId === focusId;
+    // The server starts one it doesn't have, and ignores the folder for one that's running.
+    if (launch !== null && !listed?.some((held) => held.terminalId === shell.TerminalId))
+      shell.Launch = { ...shell.Launch, ...launch };
     yield* attachShell(shell, look);
   }
 }
@@ -278,25 +299,15 @@ function* recall(draft: ITerminal): ActionGenerator {
   for (const id of kept.TerminalIds) yield* addShell(draft, id, held.Launches[id]!);
 }
 
-/** The shell shown after a tab goes takes the keyboard only if the tab was closed here. */
-function* followClosedTab(draft: ITerminal, closedHere: boolean): ActionGenerator {
+/** Leaves the keyboard where it is when another client's change puts a different shell in front. */
+function holdFocus(draft: ITerminal) {
   for (const shell of Object.values(draft.Shells)) shell.FocusOnMount = false;
-  if (!closedHere || !draft.Open || !(yield* select(isThreadSelected, draft))) return;
-  // The server answers a close late, by when the person may be writing a message.
-  if (yield* typingElsewhereEffect()) return;
-  yield* activateShell(draft, draft.Layout.ActiveTerminalId, true);
 }
 
-/** Drops the shells the layout has lost, and says whether one was being closed from here. */
-function* pruneShells(draft: ITerminal): ActionGenerator<boolean> {
-  let closedHere = false;
-  for (const shell of Object.values(draft.Shells)) {
-    if (draft.Layout.TerminalIds.includes(shell.TerminalId)) continue;
-    // The server can drop a shell from its list before it answers the close.
-    closedHere ||= yield* select(isEnding, shell);
-    delete draft.Shells[shell.TerminalId];
-  }
-  return closedHere;
+/** Drops the shells the layout has lost. */
+function pruneShells(draft: ITerminal) {
+  for (const { TerminalId } of Object.values(draft.Shells))
+    if (!draft.Layout.TerminalIds.includes(TerminalId)) delete draft.Shells[TerminalId];
 }
 
 const dropShells = action(function* dropShells(
@@ -304,10 +315,18 @@ const dropShells = action(function* dropShells(
   gone: readonly string[],
 ): ActionGenerator {
   draft.Layout = reconcileLayout(draft.Layout, [], gone);
-  const closedHere = yield* pruneShells(draft);
-  yield* followClosedTab(draft, closedHere);
-  yield* remember(draft, closedHere);
+  pruneShells(draft);
+  holdFocus(draft);
+  yield* remember(draft);
 });
+
+/** On a thread's drawer: the shells being ended, in its tabs too, which the server may still list. */
+const closing = transientKind("Terminal/Closing", { Ids: [] as string[] });
+
+function* closingIds(draft: IThreadPart): SelectorGenerator<string[]> {
+  const session = (yield* getData(draft, "Selection"))?.ThreadSessions[draft.ThreadId];
+  return session === undefined ? [] : (yield* closing(session.Terminal)).Ids;
+}
 
 /**
  * Matches the drawer to the thread's shells on the server, less those in the right panel's tabs,
@@ -334,17 +353,17 @@ function* reconcile(draft: ITerminal): ActionGenerator<ITerminalShell[]> {
     for (const id of TerminalIds) inTabs.add(id);
     if (TerminalIds.some((id) => gone.includes(id))) yield* handOff(dropShells(Panel, gone));
   }
+  const ending = yield* select(closingIds, draft);
   const previousId = draft.Layout.ActiveTerminalId;
   draft.Layout = reconcileLayout(
     draft.Layout,
-    listed.filter((id) => !inTabs.has(id)),
+    listed.filter((id) => !inTabs.has(id) && !ending.includes(id)),
     observed ?? [],
   );
   draft.Observed = { SnapshotId: server.SnapshotId, TerminalIds: listed };
-  const closedHere = yield* pruneShells(draft);
+  pruneShells(draft);
   if (draft.Layout.TerminalIds.length === 0) draft.Open = false;
-  if (closedHere || draft.Layout.ActiveTerminalId !== previousId)
-    yield* followClosedTab(draft, closedHere);
+  if (draft.Layout.ActiveTerminalId !== previousId) holdFocus(draft);
   const added: ITerminalShell[] = [];
   for (const id of draft.Layout.TerminalIds) {
     if (draft.Shells[id] !== undefined) continue;
@@ -373,12 +392,16 @@ export const followServerTerminals = action(function* followServerTerminals(
   for (const shell of added) yield* attachShell(shell, look);
 });
 
-/** The ids of the shells in the thread's drawer and tabs, and those its tabs are named after. */
+/**
+ * The ids of the shells in the thread's drawer and tabs, those its tabs are named after, and those
+ * being ended, since a close would end a new shell that took the id.
+ */
 function* heldTerminalIds(draft: IThreadPart): SelectorGenerator<string[]> {
   const session = (yield* getData(draft, "Selection"))?.ThreadSessions[draft.ThreadId];
   const tabs = yield* terminalTabs(draft);
   return [
     ...(session?.Terminal.Layout.TerminalIds ?? []),
+    ...(yield* closingIds(draft)),
     ...tabs.flatMap((tab) => [tab.Id, ...tab.Panel.Layout.TerminalIds]),
   ];
 }
@@ -555,29 +578,46 @@ export const setTerminalHeight = action(function* setTerminalHeight(
   yield* remember(draft);
 });
 
-/** Ends a shell on the server and deletes its history; its tab goes once the server agrees. */
-export const endShell = action(
-  function* endShell(draft: ITerminalShell): OpenGenerator {
-    delete draft.Error;
-    const request = {
-      EnvironmentId: draft.EnvironmentId,
-      ThreadId: draft.ThreadId,
-      TerminalId: draft.TerminalId,
-    };
-    const [failure] = yield* attempt(open(closeTerminalEffect(request)), ServerError);
-    if (failure) {
-      draft.Error = failure.message;
-      return;
-    }
-    yield* publishToNearest(draft, "Terminal/ShellEnded", { TerminalId: draft.TerminalId });
-  },
-  { whileRunning: "ignore" },
-);
+// Follows closeTerminalSession in apps/web/src/components/terminal/useThreadTerminalActions.ts.
+/** Closes a shell's tab at once, and has the thread's drawer end it on the server. */
+export const endShell = action(function* endShell(draft: ITerminalShell): ActionGenerator {
+  yield* publishToNearest(draft, "Terminal/ShellEnded", { TerminalId: draft.TerminalId });
+});
 
-/** Starts an exited shell again in the same tab, or retries a failed attach. */
+/** Ends a shell and deletes its history. One the server won't end gets its tab back. */
+export const closeShell = action(function* closeShell(
+  draft: ITerminal,
+  terminalId: string,
+): OpenGenerator {
+  (yield* closing(draft)).Ids.push(terminalId);
+  const [failure] = yield* attempt(
+    open(
+      closeTerminalEffect({
+        EnvironmentId: draft.EnvironmentId,
+        ThreadId: draft.ThreadId,
+        TerminalId: terminalId,
+      }),
+    ),
+    ServerError,
+  );
+  const held = yield* closing(draft);
+  held.Ids = held.Ids.filter((id) => id !== terminalId);
+  if (!failure) return;
+  yield* toastFailure("Unable to close terminal", failure);
+  if (draft.Observed !== undefined)
+    draft.Observed.TerminalIds = draft.Observed.TerminalIds.filter((id) => id !== terminalId);
+  yield* handOff(followServerTerminals(draft));
+});
+
+/**
+ * Starts an exited shell again in the same tab, or retries a failed attach. One this client opened
+ * starts where the thread runs now, as a new one does.
+ */
 export const restartShell = action(function* restartShell(draft: ITerminalShell): ActionGenerator {
   delete draft.Error;
-  delete draft.Launch.Adopted;
+  const launch = yield* select(terminalLaunch, draft);
+  if (draft.Launch.Adopted === true) delete draft.Launch.Adopted;
+  else if (launch !== null) draft.Launch = launch;
   draft.FocusOnMount = true;
   yield* detachShell(draft);
   yield* attachShell(draft, yield* select(terminalLook, draft));
@@ -585,10 +625,13 @@ export const restartShell = action(function* restartShell(draft: ITerminalShell)
 
 export const TerminalReceiver = receiver("TerminalReceiver", {
   *"Terminal/ShellEnded"(draft: ITerminal, { TerminalId }) {
+    yield* publishToNearest(draft, "Terminal/ShellLeft", { ThreadId: draft.ThreadId, TerminalId });
     draft.Layout = removeTerminal(draft.Layout, TerminalId);
     delete draft.Shells[TerminalId];
     if (draft.Layout.TerminalIds.length === 0) draft.Open = false;
-    yield* followClosedTab(draft, true);
+    holdFocus(draft);
+    if (draft.Open && (yield* select(isThreadSelected, draft)) && !(yield* typingElsewhereEffect()))
+      yield* activateShell(draft, draft.Layout.ActiveTerminalId, true);
     yield* remember(draft, true);
   },
 });
@@ -605,20 +648,11 @@ export const Session = action(function* Session(
 
 named("Terminal", { Session });
 
-function* isEnding(draft: ITerminalShell): SelectorGenerator<boolean> {
-  return yield* inFlight(endShell, draft);
-}
-
 /** The shell a script can share, or null while the server hasn't said which are busy. */
 function* idleShell(draft: ITerminal): SelectorGenerator<string | null> {
-  const server = (yield* getData(draft, "Replica"))?.Terminals ?? null;
-  if (server === null) return null;
-  const busy = server.List.filter(
-    (held) => held.threadId === draft.ThreadId && held.hasRunningSubprocess,
-  ).map((held) => held.terminalId);
-  for (const shell of Object.values(draft.Shells)) {
-    if (yield* isEnding(shell)) busy.push(shell.TerminalId);
-  }
+  const listed = yield* listedShells(draft);
+  if (listed === null) return null;
+  const busy = listed.filter((held) => held.hasRunningSubprocess).map((held) => held.terminalId);
   return reusableShell(draft.Layout.TerminalIds, draft.Layout.ActiveTerminalId, busy);
 }
 

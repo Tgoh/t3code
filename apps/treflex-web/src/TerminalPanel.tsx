@@ -4,14 +4,7 @@ import {
   sessionGrantsScope,
 } from "@t3tools/contracts";
 import { resolveTerminalLinkTarget } from "@t3tools/terminal-ghostty/links";
-import {
-  useInFlight,
-  useResource,
-  useDispatch,
-  useEntity,
-  useProvider,
-  useSelect,
-} from "treflex-solid";
+import { useResource, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
 
@@ -31,7 +24,9 @@ import {
   X,
 } from "./icons";
 import { resolveShortcutCommand, shortcutLabel, withShortcut } from "./keybindings";
+import { reachableUrl } from "./LocalServers";
 import { useNavigation } from "./navigation";
+import { useBrowserTab } from "./openInBrowser";
 import { commandScriptId } from "./projectScripts";
 import { threadScripts } from "./ScriptEdits";
 import { confirmTerminalClose } from "./Settings";
@@ -44,6 +39,7 @@ import Terminal, {
   closeTerminal,
   restartShell,
   setTerminalHeight,
+  shellFolder,
   shellLabel,
   toggleTerminal,
   type ITerminal,
@@ -213,13 +209,13 @@ const TerminalShells = (props: { onNew: () => void; onHide?: () => void }) => {
         <Plus class="size-3.25" />
       </ActionButton>
       <Show when={activeShell()}>
-        {(shell) => (
-          <CloseActiveButton
-            state={shell()}
-            class={style}
-            onClose={() => requestClose(layout().ActiveTerminalId)}
-          />
-        )}
+        <ActionButton
+          class={style}
+          label={withShortcut("Close Terminal", shortcut("terminal.close"))}
+          onClick={() => requestClose(layout().ActiveTerminalId)}
+        >
+          <Trash2 class="size-3.25" />
+        </ActionButton>
       </Show>
       <Show when={props.onHide}>
         {(hide) => (
@@ -469,32 +465,6 @@ const CloseDialog = (props: { onClose: () => void } & { state: ITerminalShell })
   );
 };
 
-const CloseActiveButtonBody = (props: { class: string; onClose: () => void }) => {
-  const shell = useProvider(TerminalShell);
-  const shellState = useEntity(shell);
-  const shortcut = useTerminalShortcut();
-  const ending = useInFlight(endShell, () => shellState());
-  return (
-    <ActionButton
-      class={props.class}
-      label={withShortcut("Close Terminal", shortcut("terminal.close"))}
-      disabled={ending()}
-      onClick={props.onClose}
-    >
-      <Trash2 class="size-3.25" />
-    </ActionButton>
-  );
-};
-const CloseActiveButton = (
-  props: { class: string; onClose: () => void } & { state: ITerminalShell },
-) => {
-  return (
-    <TerminalShell value={props.state}>
-      <CloseActiveButtonBody {...props} />
-    </TerminalShell>
-  );
-};
-
 function TabGroup(props: {
   group: ITerminalGroup;
   activeId: string;
@@ -564,9 +534,7 @@ interface ITabRowProps {
 
 const TabRowBody = (props: ITabRowProps) => {
   const shell = useProvider(TerminalShell);
-  const shellState = useEntity(shell);
   const shortcut = useTerminalShortcut();
-  const ending = useInFlight(endShell, () => shellState());
   const label = useSelect(shellLabel, shell);
   const closeLabel = () => {
     return withShortcut(`Close ${label()}`, props.active ? shortcut("terminal.close") : null);
@@ -582,7 +550,7 @@ const TabRowBody = (props: ITabRowProps) => {
         if (event.target === event.currentTarget) props.onActivate();
       }}
     >
-      <PanelTabCloseButton label={closeLabel()} disabled={ending()} onClick={props.onClose}>
+      <PanelTabCloseButton label={closeLabel()} onClick={props.onClose}>
         <SquareTerminal class="size-3 shrink-0" />
       </PanelTabCloseButton>
       <button
@@ -641,19 +609,31 @@ const ShellPaneBody = (props: {
     const scriptId = commandScriptId(command);
     return scriptId !== null && scripts().some((script) => script.id === scriptId);
   };
+  const browser = useBrowserTab();
+  const folder = useSelect(shellFolder, shell);
   const resolvePath = (text: string) => {
     if (!sessionGrantsScope(environmentState().Session, AuthOrchestrationOperateScope)) return null;
     const config = environmentState().Replica.Config;
-    return resolveTerminalLinkTarget(
-      text,
-      shellState().Launch.Cwd,
-      config?.hostname,
-      config?.homeDirectory,
-    );
+    return resolveTerminalLinkTarget(text, folder(), config?.hostname, config?.homeDirectory);
   };
-  const openLink = (kind: "url" | "path", text: string) => {
+  // Follows useOpenInSystemBrowser in apps/web/src/browser/useOpenInSystemBrowser.ts.
+  const openOutside = (url: string) => {
+    const reachable = reachableUrl(url, location.hostname);
+    if (reachable !== null) {
+      window.open(reachable, "_blank", "noopener,noreferrer");
+      return;
+    }
+    const { port, protocol } = new URL(url);
+    live
+      .value()
+      ?.print(
+        `localhost:${port || (protocol === "https:" ? 443 : 80)} runs on another machine, and port forwarding isn't available for it right now.`,
+      );
+  };
+  const openLink = (kind: "url" | "path", text: string, outside: boolean) => {
     if (kind === "url") {
-      window.open(text, "_blank", "noopener,noreferrer");
+      if (!outside && browser.takesLink(text)) browser.followLink(text, () => openOutside(text));
+      else openOutside(text);
       return;
     }
     const target = resolvePath(text);

@@ -15,7 +15,6 @@ import { projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
 import { TERMINAL_PALETTES } from "@t3tools/shared/terminalOutput";
 import {
   collectWrappedTerminalLinkLine,
-  isTerminalLinkActivation,
   isTerminalUrl,
   type TerminalLinkKind,
   type WrappedTerminalLinkLine,
@@ -48,7 +47,8 @@ export interface ITerminalMount {
   windowsHost: () => boolean;
   /** The host path or `file://` URL a path in the output names, or null while this session can't open one. */
   resolvePath: (text: string) => string | null;
-  openLink: (kind: TerminalLinkKind, text: string) => void;
+  /** `outside` when Ctrl or Cmd was held, which keeps a web link out of the app's own browser. */
+  openLink: (kind: TerminalLinkKind, text: string, outside: boolean) => void;
   openFind: () => void;
   findResults: (index: number, count: number) => void;
 }
@@ -250,6 +250,14 @@ export const terminalSession: ResourceImplementation<"terminalSession"> = async 
       ),
     );
 
+  const holdsMod = (event: MouseEvent) => event.ctrlKey || event.metaKey;
+  const takesMouse = (event: MouseEvent) =>
+    terminal.modes.mouseTrackingMode !== "none" && !event.shiftKey && !holdsMod(event);
+  // Follows the pointer handling in packages/terminal-ghostty/src/surface.ts, where a plain click or
+  // tap opens a link, and a drag, a double click or a held Shift selects its text.
+  const picksLink = (event: MouseEvent) =>
+    !event.shiftKey && event.detail <= 1 && !terminal.hasSelection() && !takesMouse(event);
+
   const lineAt = (lineNumber: number) =>
     collectWrappedTerminalLinkLine(lineNumber, (index) => terminal.buffer.active.getLine(index));
   const drawnLinks = (
@@ -268,7 +276,7 @@ export const terminalSession: ResourceImplementation<"terminalSession"> = async 
         text: reading.Text,
         decorations: { pointerCursor: true, underline: true },
         activate: (event: MouseEvent) => {
-          if (isTerminalLinkActivation(event)) mountOptions?.openLink(kind, reading.Text);
+          if (picksLink(event)) mountOptions?.openLink(kind, reading.Text, holdsMod(event));
         },
       }))
       .filter((link) => link.range.start.y <= lineNumber && link.range.end.y >= lineNumber);
@@ -292,9 +300,10 @@ export const terminalSession: ResourceImplementation<"terminalSession"> = async 
   terminal.options.linkHandler = {
     allowNonHttpProtocols: true,
     activate: (event, text) => {
-      if (!isTerminalLinkActivation(event)) return;
+      if (!picksLink(event)) return;
+      const outside = holdsMod(event);
       if (isTerminalUrl(text)) {
-        mountOptions?.openLink("url", text);
+        mountOptions?.openLink("url", text, outside);
         return;
       }
       const path = terminalMetadataPath(mountOptions?.resolvePath(text) ?? "");
@@ -302,7 +311,8 @@ export const terminalSession: ResourceImplementation<"terminalSession"> = async 
       kindsOf([path])
         .catch(() => [])
         .then(([kind]) => {
-          if (kind === "file" || kind === "directory") mountOptions?.openLink("path", text);
+          if (kind === "file" || kind === "directory")
+            mountOptions?.openLink("path", text, outside);
         });
     },
   };
@@ -507,10 +517,7 @@ export const terminalSession: ResourceImplementation<"terminalSession"> = async 
       print(message) {
         terminal.write(`\r\n[terminal] ${message}\r\n`);
       },
-      takesMouse(event) {
-        const tracking = terminal.modes.mouseTrackingMode !== "none";
-        return tracking && !event.shiftKey && !event.ctrlKey && !event.metaKey;
-      },
+      takesMouse,
       focus() {
         terminal.focus();
       },

@@ -138,6 +138,7 @@ import { subagentsTab } from "./subagentsOverview";
 import type { IUsagePage } from "./UsagePage";
 import {
   applyTerminalEvent,
+  closeShell,
   followServerTerminals,
   getDefaultTerminal,
   type ITerminal,
@@ -1955,6 +1956,10 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"Terminal/TabChanged"(draft, { ThreadId, ClosedHere }) {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session !== undefined) yield* handOff(followTerminalTab(session, ClosedHere));
+  },
+  *"Terminal/ShellLeft"(draft, { ThreadId, TerminalId }) {
+    const session = draft.Local.ThreadSessions[ThreadId];
+    if (session !== undefined) yield* handOff(closeShell(session.Terminal, TerminalId));
   },
   *"Browser/TabsChanged"(draft, { ThreadId, Openers, Revealed }) {
     const session = draft.Local.ThreadSessions[ThreadId];
