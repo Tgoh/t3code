@@ -1,6 +1,6 @@
 import type { ClientSettings, VoiceMicrophoneEntry } from "@t3tools/contracts";
 
-import type { BrowserMicrophone } from "./browserMicrophones";
+export type BrowserMicrophone = { readonly deviceId: string; readonly label: string };
 
 export type MicrophoneEntry = VoiceMicrophoneEntry;
 

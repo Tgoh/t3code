@@ -1,4 +1,9 @@
-import type { VoiceInputPhase, VoiceInputState } from "@t3tools/client-runtime/voice-input";
+import {
+  type MicrophoneEntry,
+  microphoneOrder,
+  type VoiceInputPhase,
+  type VoiceInputState,
+} from "@t3tools/client-runtime/voice-input";
 import type {
   EnvironmentSpeechStatus,
   PullRequestReviewVerdict,
@@ -51,7 +56,6 @@ import { ServerError } from "./Infrastructure/serverError";
 import { toast, toastFailure } from "./Infrastructure/toasts";
 import { sharedWords } from "./projectSettings";
 import { openView } from "./Settings";
-import { type MicrophoneEntry, microphoneOrder } from "./stockFiles";
 import {
   effectiveModel,
   type ISendFollow,

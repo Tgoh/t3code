@@ -4,14 +4,13 @@ import {
   updateClientSettings,
 } from "../hooks/useSettings";
 import {
+  type BrowserMicrophone,
   type MicrophoneEntry,
   microphoneOrder,
   preferredMicrophoneId,
   rememberMicrophones,
-} from "./microphoneOrder";
+} from "@t3tools/client-runtime/voice-input";
 import { getMessages, msg } from "gt-react";
-
-export type BrowserMicrophone = Pick<MediaDeviceInfo, "deviceId" | "label">;
 
 /** Audio inputs as the browser reports them. Labels stay empty until microphone permission. */
 export async function listAudioInputs(): Promise<BrowserMicrophone[]> {

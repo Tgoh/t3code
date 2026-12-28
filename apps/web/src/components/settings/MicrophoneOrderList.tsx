@@ -13,14 +13,15 @@ import { T, useGT } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon, XIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
-import { type BrowserMicrophone, updateMicrophoneOrder } from "../../speech/browserMicrophones";
 import {
+  type BrowserMicrophone,
   type MicrophoneEntry,
   forgetMicrophone,
   microphoneEntryKey,
   moveMicrophone,
   preferredMicrophone,
-} from "../../speech/microphoneOrder";
+} from "@t3tools/client-runtime/voice-input";
+import { updateMicrophoneOrder } from "../../speech/browserMicrophones";
 import { Button } from "../ui/button";
 
 /** The saved microphone order. Keyboard users reorder with the step buttons. */

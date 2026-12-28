@@ -3,10 +3,13 @@ import { useMessages, T, Var, msg, useGT, useLocale } from "gt-react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import {
-  listBrowserMicrophones,
-  updateMicrophoneOrder,
+  isSystemDefaultDeviceId,
+  microphoneOrder,
+  preferMicrophone,
+  preferredMicrophone,
   type BrowserMicrophone,
-} from "../../speech/browserMicrophones";
+} from "@t3tools/client-runtime/voice-input";
+import { listBrowserMicrophones, updateMicrophoneOrder } from "../../speech/browserMicrophones";
 import type {
   EnvironmentId,
   EnvironmentSpeechModel,
@@ -17,12 +20,6 @@ import { CircleAlertIcon, MicIcon, RefreshCwIcon } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
-import {
-  isSystemDefaultDeviceId,
-  microphoneOrder,
-  preferMicrophone,
-  preferredMicrophone,
-} from "../../speech/microphoneOrder";
 import { useEnvironmentLabel } from "../../state/environments";
 import { AuthSettingsWriteScope } from "@t3tools/contracts";
 import { speechModelDownloadPercent } from "@t3tools/shared/speech";
