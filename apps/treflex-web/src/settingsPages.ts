@@ -1,4 +1,5 @@
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { hasToolsSettings } from "@t3tools/client-runtime/tools-settings";
 import {
   BROWSER_CUSTOM_SEARCH_URL_MAX_LENGTH,
   type BrowserLinkTarget,
@@ -56,6 +57,7 @@ export const SETTINGS_NAV = [
     Group: "Agents",
     Pages: [
       { Id: "providers", Label: "Providers", Icon: "Bot", Built: true },
+      { Id: "tools", Label: "Tools", Icon: "Plug", Built: true },
       { Id: "threads", Label: "Threads", Icon: "MessagesSquare", Built: true },
       { Id: "browser", Label: "Browser", Icon: "Globe", Built: true },
       { Id: "devices", Label: "Devices", Icon: "Smartphone", Built: true },
@@ -120,9 +122,16 @@ const PAGES: readonly ISettingsPage[] = [
 export const settingsPageOf = (id: string): ISettingsPage | null =>
   PAGES.find((page) => page.Id === id) ?? null;
 
-/** Whether the nav and search offer a page: Secrets only where the server has secret providers. */
-export const offersPage = (id: ISettingsPageId, config: IWireServerConfig | null): boolean =>
-  id !== "secrets" || config?.featureFlags?.secretProviders === true;
+/**
+ * Whether the nav and search offer a page: Secrets only where the server has secret providers, and
+ * Tools only where it has MCP servers to manage or the MCP gateway on.
+ */
+export function offersPage(id: ISettingsPageId, config: IWireServerConfig | null): boolean {
+  if (id === "secrets") return config?.featureFlags?.secretProviders === true;
+  if (id === "tools")
+    return config != null && hasToolsSettings(config.settings as unknown as ServerSettings);
+  return true;
+}
 
 /** The nav entry to highlight for a page. */
 export const settingsNavId = (id: string): string =>
@@ -1880,6 +1889,7 @@ export const MCP_URL_ID = "mcpUrl";
 export const PREVIEW_TUNNEL_ID = "enablePreviewTunnel";
 export const AUTHORIZED_CLIENTS_ID = "authorizedClients";
 export const SECRET_PROVIDERS_ID = "secretProviders";
+export const MCP_SERVERS_ID = "mcpServers";
 export const USE_DEVICES_ID = "enableDeviceSupport";
 export const AGENT_DEVICES_ID = "enableAgentDeviceAccess";
 export const DEVICE_SOURCES_ID = "deviceSources";
@@ -2100,6 +2110,13 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
     Title: "Secret providers",
     Page: "secrets",
     Description: "1password vault credentials api key add new op cli account",
+  },
+  {
+    Id: MCP_SERVERS_ID,
+    Title: "MCP servers",
+    Page: "tools",
+    Description:
+      "tools mcp server remove sign out oauth gateway connector token revoke allowed approvals",
   },
   {
     Id: USE_DEVICES_ID,
