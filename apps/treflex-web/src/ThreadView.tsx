@@ -31,6 +31,7 @@ import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { useTypingGuard } from "./composerTypingGuard";
 import { Composer, COMPOSER_LANE, FileDropSection, SIDE_PANE } from "./Composer";
 import type { IComposerScrollKey } from "./composerScroll";
+import { openDevicePicker } from "./DeviceTabs";
 import Environment from "./Environment";
 import { FileDialogHost } from "./FileDialog";
 import { FileLinksInChat } from "./filePlace";
@@ -72,6 +73,7 @@ import { type ISurface, shownSurface, threadSurfaceId } from "./RightPanel";
 import { PanelRow, RightPanelFrame, usePanelLayout } from "./RightPanelFrame";
 import { runStatus, toggleReadCommand } from "./Shell";
 import { CONVERSATION_COMMAND_EVENT } from "./shortcuts";
+import { type IShowReply, SHOW_REPLY_EVENT } from "./showReply";
 import { SidebarToggle } from "./Sidebar";
 import { SidePaneHeader } from "./SidePaneHeader";
 import { subagentsTab } from "./subagentsOverview";
@@ -598,18 +600,38 @@ const ThreadConversationBody = (
     }
     const message = found.Message;
     if (message === undefined) return false;
-    // Rows the sentinel added mid-scroll would drop the animation.
-    while (!untrack(reachedTop) && offsetOf(message) - offsetOf(content) < 2 * GROW_MARGIN_PX)
-      addEarlierRows();
-    release();
-    if (direction === "previous") setStuck(false);
-    startOwnScroll();
-    const top = -(scroller.scrollHeight - scroller.clientHeight);
-    const target = scroller.scrollTop + offsetOf(message) - TURN_OFFSET;
-    pageTarget = Math.min(0, Math.max(top, target));
-    scroller.scrollTo({ top: pageTarget, behavior: scrollBehavior() });
+    scrollToRow(message, direction === "previous");
     return true;
   };
+  const scrollToRow = (row: HTMLElement, leavesEnd: boolean) => {
+    // Rows the sentinel added mid-scroll would drop the animation.
+    while (!untrack(reachedTop) && offsetOf(row) - offsetOf(content) < 2 * GROW_MARGIN_PX)
+      addEarlierRows();
+    release();
+    if (leavesEnd) setStuck(false);
+    startOwnScroll();
+    const top = -(scroller.scrollHeight - scroller.clientHeight);
+    const target = scroller.scrollTop + offsetOf(row) - TURN_OFFSET;
+    pageTarget = Math.min(0, Math.max(top, target));
+    scroller.scrollTo({ top: pageTarget, behavior: scrollBehavior() });
+  };
+  const onShowReply = (event: Event) => {
+    const request = (event as CustomEvent<IShowReply>).detail;
+    if (request.ThreadId !== threadState().ThreadId) return;
+    if (!untrack(timeline).Ids.includes(request.RowId)) return;
+    const find = () =>
+      content.querySelector<HTMLElement>(`[data-reply="${CSS.escape(request.RowId)}"]`);
+    let row = find();
+    while (row === null && !untrack(reachedTop)) {
+      addEarlierRows();
+      row = find();
+    }
+    if (row === null) return;
+    request.Shown = true;
+    scrollToRow(row, offsetOf(row) < TURN_OFFSET);
+  };
+  window.addEventListener(SHOW_REPLY_EVENT, onShowReply);
+  onCleanup(() => window.removeEventListener(SHOW_REPLY_EVENT, onShowReply));
   const toggleRead = (): boolean => {
     const row = environmentState().Replica.Shell.Threads[threadState().ThreadId];
     const command = row === undefined ? null : toggleReadCommand(row);
@@ -1131,6 +1153,8 @@ const ThreadBodyBody = () => {
         void dispatch(openPullRequest, session, { ...held.Reference }, held.Url, false);
     } else if (kind === "pullRequests") {
       void dispatch(openPullRequests, session);
+    } else if (kind === "device") {
+      void dispatch(openDevicePicker, session);
     } else if (kind === "subagents") {
       void dispatch(openSubagents, session);
     } else if (kind === "sideChat") {

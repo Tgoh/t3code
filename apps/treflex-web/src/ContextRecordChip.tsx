@@ -52,6 +52,7 @@ import { PathIcon } from "./PathIcon";
 import { useOpenPullRequestLink } from "./pullRequestLinks";
 import { PullRequestGlyph, pullRequestLook } from "./pullRequestLook";
 import { kindOf, ReviewCommentCard } from "./ReviewComment";
+import { useShowReply } from "./showReply";
 import { MachineIcon } from "./ThreadCard";
 import ThreadSession, { fileSearchRoot } from "./ThreadSession";
 import { Presence } from "./ui/Presence";
@@ -445,6 +446,7 @@ function ResponseQuote(props: { record: ResponseContextRecord }) {
 // Follows ResponseReplyCard in apps/web/src/components/chat/AssistantCitationChip.tsx.
 /** The response a message replies to: a card in a sent message, and a chip in the draft. */
 function ResponseChip(props: { record: ResponseContextRecord; copy?: string | undefined }) {
+  const showReply = useShowReply();
   return (
     <Show
       when={props.copy}
@@ -465,12 +467,15 @@ function ResponseChip(props: { record: ResponseContextRecord; copy?: string | un
       }
     >
       {(copy) => (
-        <span
-          class="mt-[0.65rem] mb-[0.65rem] block min-w-0 rounded-lg bg-black/10 px-2.5 py-1.5 text-start text-sm wrap-break-word text-muted-foreground first:mt-0 dark:bg-black/35"
+        <button
+          type="button"
+          class="mt-[0.65rem] mb-[0.65rem] block w-full min-w-0 cursor-pointer rounded-lg bg-black/10 px-2.5 py-1.5 text-start text-sm wrap-break-word text-muted-foreground first:mt-0 hover:bg-black/14 focus-visible:outline-2 focus-visible:outline-ring dark:bg-black/35 dark:hover:bg-black/50"
+          aria-label={`Go to the response this replies to: ${props.record.label}`}
           data-markdown-copy={copy()}
+          onClick={() => showReply(props.record)}
         >
           <ResponseQuote record={props.record} />
-        </span>
+        </button>
       )}
     </Show>
   );

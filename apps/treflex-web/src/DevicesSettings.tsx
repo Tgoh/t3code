@@ -119,8 +119,7 @@ function HubSection() {
         title="Use devices"
         description={
           <>
-            Open simulators and emulators in stock T3 Code's Device panel, which this client doesn't
-            have. Hub: <ToolVersion tool="hub" />
+            Open simulators and emulators in the Device panel. Hub: <ToolVersion tool="hub" />
           </>
         }
         control={

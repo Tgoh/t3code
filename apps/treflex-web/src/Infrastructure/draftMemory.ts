@@ -4,12 +4,14 @@ import type { IAttachmentKind } from "../attachmentIntake";
 import type { IContextRecord } from "../contextRecords";
 import type { IDraftWorkspace } from "../draftWorkspace";
 import type { IFilePlace, IQuestionDraft } from "../questions";
+import type { IReplyRecord } from "../reply";
 import type { IWireModelSelection, IWireRuntimeMode } from "./commandEffects";
 
 export interface IStoredDraft {
   Text: string;
   /** What the chips in `Text` stand for. */
   Contexts?: IContextRecord[];
+  ReplyTo?: IReplyRecord;
   NewThreadProjectId: string | null;
   /** When the new thread was started; drafts kept before this was stored have none. */
   CreatedAt?: string;
@@ -38,6 +40,8 @@ export interface IHeldSend extends ITurnIds {
   Key: string;
   Text: string;
   FileIds: string[];
+  /** The context id of the reply that went with it. */
+  ReplyTo?: string;
   /** The send that starts a new thread, whose command id also stands for creating it. */
   Launch: boolean;
   /** The `/compact` sent before the message. */

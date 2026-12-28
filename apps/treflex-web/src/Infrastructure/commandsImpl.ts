@@ -125,6 +125,7 @@ import {
   mergeBackEffect,
   respondRequestEffect,
   rewindEffect,
+  scratchProjectEffect,
   startCloneEffect,
   startTurnEffect,
   stopLocalServerEffect,
@@ -737,6 +738,14 @@ export const projectCommandImpl = implementation(projectCommandEffect, async (in
       return void (await run(updateProject({ ...common, archived: false })));
     case "rename":
       return void (await run(updateProject({ ...common, title: command.Title })));
+    case "icon":
+      return void (await run(
+        updateProject({
+          ...common,
+          faviconPath: command.FaviconPath,
+          projectIcon: command.ProjectIcon,
+        }),
+      ));
     case "delete":
       return void (await run(
         deleteProject({
@@ -765,6 +774,7 @@ export const searchEntriesImpl = implementation(searchEntriesEffect, async (inpu
         .replace(/[\uD800-\uDBFF]$/, ""),
       limit: input.Limit,
       ...(input.Kind === undefined ? {} : { kind: input.Kind }),
+      ...(input.ImagesOnly === true ? { imageOnly: true } : {}),
     }),
     action?.signal,
   );
@@ -1007,6 +1017,14 @@ export const newProjectImpl = implementation(newProjectEffect, async (input) => 
     WorkspaceRoot: created.workspaceRoot,
     CommitError: created.commitError ?? null,
   };
+});
+
+export const scratchProjectImpl = implementation(scratchProjectEffect, async (input) => {
+  const { projectId } = await inEnvironment(
+    input.EnvironmentId,
+    request(WS_METHODS.projectsEnsureScratch, {}),
+  );
+  return projectId;
 });
 
 export const openInFileManagerImpl = implementation(openInFileManagerEffect, async (input) => {

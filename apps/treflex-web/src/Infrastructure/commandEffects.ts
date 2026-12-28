@@ -3,6 +3,7 @@ import type {
   AssetResource,
   ModelCapabilities,
   PeerLinkRequestAnswerInput,
+  ProjectIconOverride,
   SecretReference,
   SecretRequestAnswerInput,
   ServerProviderSkill,
@@ -355,6 +356,7 @@ export type IProjectCommand =
   | { Kind: "archive" }
   | { Kind: "unarchive" }
   | { Kind: "rename"; Title: string }
+  | { Kind: "icon"; FaviconPath: string | null; ProjectIcon: ProjectIconOverride | null }
   | { Kind: "delete"; Force?: boolean; ExpectedThreadIds?: string[]; SnapshotSequence?: number };
 
 interface IProjectCommandEffect extends Effect {
@@ -398,6 +400,7 @@ interface ISearchEntriesEffect extends Effect {
   Query: string;
   Limit: number;
   Kind?: "file";
+  ImagesOnly?: boolean;
 }
 
 export const searchEntriesEffect = defineEffect<ISearchEntriesEffect, IProjectEntries>(
@@ -560,6 +563,14 @@ interface INewProjectEffect extends Effect {
 }
 
 export const newProjectEffect = defineEffect<INewProjectEffect, INewProject>("newProject");
+
+interface IScratchProjectEffect extends Effect {
+  $Type: "scratchProject";
+  EnvironmentId: string;
+}
+
+/** Finds or makes the project of threads that have none, and answers its id. */
+export const scratchProjectEffect = defineEffect<IScratchProjectEffect, string>("scratchProject");
 
 interface IOpenInFileManagerEffect extends Effect {
   $Type: "openInFileManager";

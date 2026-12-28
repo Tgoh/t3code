@@ -33,6 +33,7 @@ export const searchProjectFiles = action(
     environmentId: string,
     root: string,
     query: string,
+    imagesOnly = false,
   ): ActionGenerator {
     const normal = normalizeFileQuery(query);
     if (root === draft.Root && normal === draft.Query) return;
@@ -44,6 +45,7 @@ export const searchProjectFiles = action(
         Query: normal,
         Limit: PROJECT_FILE_PICKER_RESULT_LIMIT,
         Kind: "file",
+        ...(imagesOnly ? { ImagesOnly: true } : {}),
       }),
       ServerError,
     );

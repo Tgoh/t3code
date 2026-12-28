@@ -55,6 +55,7 @@ import {
   cloneControlImpl,
   closeTerminalImpl,
   newProjectImpl,
+  scratchProjectImpl,
   openEditorLinkImpl,
   openInEditorImpl,
   openInFileManagerImpl,
@@ -102,7 +103,7 @@ import {
   voicePrewarmImpl,
   voiceStatusImpl,
 } from "./Infrastructure/dictation";
-import { deviceImplementations, deviceState } from "./Infrastructure/devicesImpl";
+import { deviceHub, deviceImplementations, deviceState } from "./Infrastructure/devicesImpl";
 import {
   diagnosticsImplementations,
   processDiagnostics,
@@ -255,6 +256,7 @@ runtime.registerImplementation(threadFamilyImpl);
 runtime.registerImplementation(startCloneImpl);
 runtime.registerImplementation(cloneControlImpl);
 runtime.registerImplementation(newProjectImpl);
+runtime.registerImplementation(scratchProjectImpl);
 runtime.registerImplementation(openInFileManagerImpl);
 runtime.registerImplementation(openEditorLinkImpl);
 runtime.registerImplementation(openInEditorImpl);
@@ -349,6 +351,7 @@ for (const deviceImpl of deviceImplementations) {
   runtime.registerImplementation(deviceImpl);
 }
 runtime.registerResourceType("deviceState", deviceState);
+runtime.registerResourceType("deviceHub", deviceHub);
 for (const workflowImpl of workflowImplementations) {
   runtime.registerImplementation(workflowImpl);
 }

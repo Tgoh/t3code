@@ -1,0 +1,128 @@
+// Follows the thread's half of apps/web/src/components/device/DevicePanel.tsx, and openDevice,
+// renameDevice and closeStoppedDevice in apps/web/src/rightPanelStore.ts.
+import type { DeviceSummary } from "@t3tools/contracts";
+import { action, type ActionGenerator, attempt, handOff, open, type OpenGenerator } from "treflex";
+
+import { openDeviceEffect, powerOffDeviceEffect } from "./Infrastructure/devices";
+import { ServerError } from "./Infrastructure/serverError";
+import {
+  deviceSurfaceId,
+  type IDeviceTarget,
+  openDeviceSurface,
+  openSurface,
+  removeSurfaces,
+  surfaceOf,
+} from "./RightPanel";
+import { closeSurfaces, type IThreadSession, panelChanged, panelFollowed } from "./ThreadSession";
+
+/** What a thread is waiting on a device for, or why that failed. */
+export interface IDeviceWork {
+  /** The tab it started in. */
+  SurfaceId: string;
+  /** The device being opened. Null while one turns off, and once either has failed. */
+  Pending: DeviceSummary | null;
+  Error: string | null;
+  /** The tab has been closed since, so what opens shows no tab. */
+  TabClosed?: true;
+}
+
+export const openDevicePicker = action(function* openDevicePicker(
+  draft: IThreadSession,
+): ActionGenerator {
+  openSurface(draft.Panels.Right, { Kind: "device", Target: null, Title: null });
+  yield* panelChanged(draft);
+});
+
+/** Opens a device in the thread, starting it if it's stopped, and gives it `surfaceId`'s tab. */
+export const openDevice = action(function* openDevice(
+  draft: IThreadSession,
+  surfaceId: string,
+  device: DeviceSummary,
+): OpenGenerator {
+  if (draft.Device != null && draft.Device.Pending !== null) return;
+  draft.Device = { SurfaceId: surfaceId, Pending: { ...device }, Error: null };
+  const [failure, session] = yield* attempt(
+    open(
+      openDeviceEffect({
+        EnvironmentId: draft.EnvironmentId,
+        ThreadId: draft.ThreadId,
+        Input: { hostId: device.hostId, deviceId: device.id, platform: device.platform },
+      }),
+    ),
+    ServerError,
+  );
+  const closed = draft.Device?.TabClosed === true;
+  if (failure) {
+    draft.Device = { SurfaceId: surfaceId, Pending: null, Error: failure.message };
+    return;
+  }
+  delete draft.Device;
+  if (closed) return;
+  openDeviceSurface(draft.Panels.Right, {
+    HostId: session.hostId,
+    DeviceId: session.deviceId,
+    Platform: device.platform,
+    Name: device.name,
+  });
+  yield* panelChanged(draft);
+});
+
+/** Turns a device off, and closes its tab once it is. */
+export const powerOffDevice = action(function* powerOffDevice(
+  draft: IThreadSession,
+  target: Pick<IDeviceTarget, "HostId" | "DeviceId">,
+): OpenGenerator {
+  const surfaceId = deviceSurfaceId(target);
+  delete draft.Device;
+  const [failure] = yield* attempt(
+    open(
+      powerOffDeviceEffect({
+        EnvironmentId: draft.EnvironmentId,
+        ThreadId: draft.ThreadId,
+        HostId: target.HostId,
+        DeviceId: target.DeviceId,
+      }),
+    ),
+    ServerError,
+  );
+  if (failure) draft.Device = { SurfaceId: surfaceId, Pending: null, Error: failure.message };
+  else yield* handOff(closeSurfaces(draft, [surfaceId]));
+});
+
+export const dismissDeviceError = action(function* dismissDeviceError(
+  draft: IThreadSession,
+): ActionGenerator {
+  delete draft.Device;
+});
+
+/** Leaves setup unfinished: its tab goes, and the panel stays for something else to open. */
+export const leaveDeviceSetup = action(function* leaveDeviceSetup(
+  draft: IThreadSession,
+  surfaceId: string,
+): ActionGenerator {
+  removeSurfaces(draft.Panels.Right, [surfaceId]);
+  draft.Panels.Right.Open = true;
+  yield* panelChanged(draft);
+});
+
+/** An empty name gives the device its own back. */
+export const renameDevice = action(function* renameDevice(
+  draft: IThreadSession,
+  surfaceId: string,
+  title: string,
+): ActionGenerator {
+  const held = surfaceOf(draft.Panels.Right, surfaceId);
+  if (held?.Kind !== "device") return;
+  held.Title = title.trim() || null;
+  yield* panelChanged(draft);
+});
+
+/** Takes out the tab of a device that was turned off. */
+export const dropDevice = action(function* dropDevice(
+  draft: IThreadSession,
+  surfaceId: string,
+): ActionGenerator {
+  if (surfaceOf(draft.Panels.Right, surfaceId) === null) return;
+  removeSurfaces(draft.Panels.Right, [surfaceId]);
+  yield* panelFollowed(draft);
+});

@@ -20,7 +20,7 @@ import { AdvancedSettings } from "./AdvancedSettings";
 import ArchivePage, { loadArchived, type IArchivePage } from "./ArchivePage";
 import { ProjectBadge } from "./brand";
 import type { IAppearanceMode } from "./colorScheme";
-import { DefaultActions } from "./DefaultActions";
+import { DefaultActions, ProjectActions } from "./DefaultActions";
 import {
   DETAILS_ITEMS,
   detailsVisibility,
@@ -41,6 +41,8 @@ import { arrowStep, stepHighlight } from "./listNavigation";
 import { MaintenanceSettings } from "./MaintenanceSettings";
 import { ModelSetting, ModelSettingNote } from "./ModelSetting";
 import { RemoveProjectDialog } from "./ProjectFolder";
+import { ProjectIconRow } from "./ProjectIconSettings";
+import { ChooseProject, ProjectCheckouts, ProjectNewThreads } from "./ProjectSections";
 import { RetentionControl } from "./RetentionControl";
 import { ScheduledTasksSettings } from "./ScheduledTasksSettings";
 import { SecretsSettings } from "./SecretsSettings";
@@ -128,7 +130,7 @@ const loading = "m-0 px-4 text-[13px] text-muted-foreground";
 const note = "m-0 px-4 text-[13px] text-muted-foreground [&_code]:text-[12px]";
 const titleIcon = "inline-flex items-center gap-2 [&>svg]:size-4";
 const mutedValue = "text-[13px] text-muted-foreground";
-const toolbar = "flex items-center gap-2 px-4 text-[14px]";
+const toolbar = "flex flex-wrap items-center gap-2 px-4 text-[14px]";
 const rowSelect = "w-full md:w-auto md:min-w-44";
 const descriptionLink = "cursor-pointer text-inherit underline underline-offset-2";
 
@@ -1122,7 +1124,7 @@ const ProjectsPage = (props: { scope: string | null; onScope: (projectId: string
         keyed
         fallback={
           <>
-            <p class={loading}>Choose a project to manage its name, icon, checkouts and actions.</p>
+            <ChooseProject projects={projects()} onChoose={(id) => props.onScope(id)} />
             <DefaultActions />
           </>
         }
@@ -1156,15 +1158,7 @@ const ProjectsPage = (props: { scope: string | null; onScope: (projectId: string
                   />
                 }
               />
-              <SettingsRowFrame
-                title={
-                  <span class={titleIcon}>
-                    <ProjectBadge project={current} size={14} />
-                    Project icon
-                  </span>
-                }
-                description={current.workspaceRoot}
-              />
+              <ProjectIconRow project={current} />
               <SettingsRowFrame
                 title="Pin"
                 description="Pinned projects come first in project pickers."
@@ -1202,6 +1196,9 @@ const ProjectsPage = (props: { scope: string | null; onScope: (projectId: string
                 }
               />
             </SettingsSection>
+            <ProjectNewThreads project={current} />
+            <ProjectActions project={current} />
+            <ProjectCheckouts project={current} />
             <SettingsSection title="Danger">
               <SettingsRowFrame
                 title="Remove project"

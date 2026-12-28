@@ -108,7 +108,9 @@ import {
 import type { IShelves } from "./sidebarLayout";
 import type { IAccessPage } from "./AccessPage";
 import { type IArchivePage, loadArchived } from "./ArchivePage";
+import { followDevices, getDefaultDevices, type IDevices } from "./Devices";
 import type { IDevicesPage } from "./DevicesPage";
+import { dropDevice } from "./DeviceTabs";
 import type { IDiagnosticsPage } from "./DiagnosticsPage";
 import type { ILicensesPage } from "./LicensesPage";
 import type { IMaintenancePage } from "./MaintenancePage";
@@ -195,6 +197,7 @@ import { storedSideChatForkEffect, storeSideChatForkEffect } from "./Infrastruct
 import { toastFailure } from "./Infrastructure/toasts";
 import type { IConfigIssue } from "./keybindingsWarning";
 import type { IAgentStop } from "./lineage";
+import { type ILinkQuestion, openPromptLink, releaseLinks } from "./linkedPrompt";
 import { checkWorkspace } from "./missingWorkspace";
 import { lookUpLineageTitles } from "./lineageTitles";
 import type { IProjectFaviconTarget } from "./projectIcon";
@@ -213,10 +216,12 @@ import {
   visitShown,
 } from "./Shell";
 import {
+  deviceSurfaceId,
   diffOf,
   DIFF_SURFACE,
   openSurface,
   removeSurfaces,
+  shownSurface,
   sideThreadOf,
   threadSurfaceId,
 } from "./RightPanel";
@@ -309,6 +314,7 @@ export interface IEnvironment extends Entity<IEnvironment> {
     Editor: string | null;
     Dictation: IDictation;
     ScriptEdits: IScriptEdits;
+    Devices: IDevices;
     UsagePage: IUsagePage | null;
     ArchivePage: IArchivePage | null;
     SourceControlPage: ISourceControlPage | null;
@@ -338,6 +344,8 @@ export interface IEnvironment extends Entity<IEnvironment> {
     FileDrafts: Record<string, IFileDraft>;
     /** Provider problems closed in any thread, by `providerStatusKey`, until the page reloads. */
     DismissedProviderStatuses: string[];
+    /** What the prompt link opened last asks before it goes on. */
+    LinkQuestion: ILinkQuestion | null;
   };
 }
 
@@ -382,6 +390,7 @@ export function* newEnvironment(
     Editor: yield* storedEditorEffect(),
     Dictation: dictation,
     ScriptEdits: scriptEdits,
+    Devices: yield* entity<IDevices>(getDefaultDevices(environmentId)),
     UsagePage: null,
     ArchivePage: null,
     SourceControlPage: null,
@@ -403,6 +412,7 @@ export function* newEnvironment(
     ClosedTabs: yield* storedClosedTabsEffect(),
     FileDrafts: {},
     DismissedProviderStatuses: [],
+    LinkQuestion: null,
   });
   return yield* entity<IEnvironment>({
     EnvironmentId: environmentId,
@@ -493,6 +503,7 @@ export const init = action(function* init(draft: IEnvironment): ActionGenerator 
   if (held.View !== null) yield* showView(draft, held.View);
   yield* syncAddress(draft, false);
   yield* openResource(draft, "Device/History", { type: "addressHistory", action: History });
+  if (held.Link !== undefined) yield* handOff(openPromptLink(draft, held.Link));
 });
 
 const followAddress = action(function* followAddress(
@@ -656,8 +667,16 @@ export const followLive = action(function* followLive(draft: IEnvironment): Acti
   }
   for (const threadId of besidePlaced(draft))
     if (!placed.has(threadId)) yield* openStream(draft, threadId);
+  yield* followDeviceTabs(draft);
   yield* handOff(followPanels(draft));
 });
+
+function* followDeviceTabs(draft: IEnvironment): ActionGenerator {
+  const right = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""]?.Panels.Right;
+  const listed = right?.Open === true && right.Surfaces.some(({ Kind }) => Kind === "device");
+  const shown = right !== undefined && shownSurface(right)?.Kind === "device";
+  yield* handOff(followDevices(draft.Local.Devices, listed, shown));
+}
 
 /** Only the main thread's panel has browser tabs. */
 function* followBrowserAt(
@@ -900,6 +919,10 @@ export const startSideChat = action(
       picks.RuntimeMode = yield* select(effectiveRuntimeMode, picked);
     }
     const fileIds = message === undefined ? [] : picked.Attachments.map((file) => file.Id);
+    const [reply] = referencedRecords(
+      message?.Prompt ?? "",
+      picked.ReplyTo === undefined ? [] : [picked.ReplyTo],
+    );
     const files =
       fileIds.length === 0
         ? []
@@ -967,10 +990,15 @@ export const startSideChat = action(
     const host = draft.Local.ThreadSessions[hostId];
     if (message !== undefined) {
       side.Draft = message.Prompt;
+      if (reply !== undefined) keepRecords(side.Contexts, [reply]);
       keepRecords(side.Contexts, referencedRecords(message.Prompt, host?.Contexts ?? []));
       yield* storeDraft(side);
       if (host !== undefined) {
-        yield* clearSent(host, { Text: message.Text, FileIds: fileIds });
+        yield* clearSent(host, {
+          Text: message.Text,
+          FileIds: fileIds,
+          ...(reply === undefined ? {} : { ReplyTo: reply.contextId }),
+        });
         yield* storeDraft(host);
       }
     }
@@ -1485,6 +1513,7 @@ const PROJECT_FAILURES: Partial<Record<IProjectCommand["Kind"], string>> = {
   archive: "Failed to archive project",
   unarchive: "Failed to unarchive project",
   rename: "Failed to rename project",
+  icon: "Failed to update project icon",
   delete: "Failed to remove project",
 };
 
@@ -1990,6 +2019,11 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session !== undefined) yield* handOff(followBrowserTabs(session, Openers, Revealed));
   },
+  *"Devices/Stopped"(draft, { HostId, DeviceId }) {
+    const surfaceId = deviceSurfaceId({ HostId, DeviceId });
+    for (const session of Object.values(draft.Local.ThreadSessions))
+      yield* handOff(dropDevice(session, surfaceId));
+  },
   *"Panel/TabsClosed"(draft, { Tabs }) {
     yield* rememberClosed(draft, Tabs);
   },
@@ -2025,6 +2059,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   },
   *"Shell/Synchronized"(draft) {
     yield* readStoredDrafts(draft);
+    yield* releaseLinks(draft);
     yield* handOff(loadShellRow(draft));
     yield* handOff(fillSettled(draft));
     for (const session of Object.values(draft.Local.ThreadSessions))
@@ -2114,6 +2149,7 @@ export const Config = action(function* Config(
     const item = message.Item;
     yield* followWorkflows(draft);
     if (item.type === "snapshot") {
+      yield* releaseLinks(draft);
       yield* followMaintenance(draft);
       yield* followDiagnostics(draft);
       yield* handOff(followPanels(draft));

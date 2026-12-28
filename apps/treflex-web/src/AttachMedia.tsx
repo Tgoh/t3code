@@ -11,7 +11,7 @@ import { Button } from "./ui/Button";
 
 // Follows AttachPreviewFileButton in apps/web/src/components/chat/ExpandedImageDialog.tsx.
 
-/** Whether media enlarged from here can go in the thread's message: the conversation's can. */
+/** Whether what's shown here can go in the thread's message: the conversation's media and replies can. */
 export const MediaAttaching = createContext<() => boolean>(() => false);
 
 /** An enlarged image or video's "Add to chat", where the conversation offers it. */

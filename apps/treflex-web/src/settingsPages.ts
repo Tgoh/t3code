@@ -1840,6 +1840,12 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
       "model api api key openai openrouter anthropic ollama lm studio custom endpoint base url thread titles commit messages",
   },
   { Id: "projectName", Title: "Name", Page: "projects", Description: "Project name" },
+  {
+    Id: "projectIcon",
+    Title: "Project icon",
+    Page: "projects",
+    Description: "emoji monogram image file",
+  },
   { Id: "projectPin", Title: "Pin", Page: "projects", Description: "Pinned projects" },
   { Id: "projectArchive", Title: "Archive", Page: "projects", Description: "Archive project" },
   { Id: "removeProject", Title: "Remove project", Page: "projects", Description: "Delete" },

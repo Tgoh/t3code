@@ -12,6 +12,7 @@ import {
   pastedSecretReferenceFiles,
 } from "@t3tools/client-runtime/secret-request";
 import type { KeybindingCommand } from "@t3tools/contracts";
+import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
 import { parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import { useDispatch, useInFlight, useEntity, useProvider, useSelect } from "treflex-solid";
 import type { JSX } from "@solidjs/web";
@@ -34,7 +35,9 @@ import {
   type IAttachToComposer,
   type IComposerCaretRequest,
   type IEditQueued,
+  type IReplyRequest,
   type ITypedText,
+  REPLY_EVENT,
   TYPE_INTO_COMPOSER_EVENT,
 } from "./composerFocus";
 import { formatContextTokens } from "./compaction";
@@ -90,6 +93,7 @@ import {
   ListPlus,
   Paperclip,
   Play,
+  Reply,
   X,
 } from "./icons";
 import type { IWireRuntimeMode } from "./Infrastructure/commandEffects";
@@ -112,7 +116,9 @@ import { workspaceFolder } from "./missingWorkspace";
 import { cloneSendBlock, ProjectCloneBanner, useProjectClone } from "./ProjectClone";
 import { type IPromptHistoryPosition, stepPromptHistory } from "./promptHistory";
 import { advanceLabel, answerPlaceholder, type IAnswering, samePlace } from "./questions";
+import type { IReplyRecord } from "./reply";
 import { trace } from "./scrollTrace";
+import { useShowReply } from "./showReply";
 import { StageArt } from "./StageArt";
 import { slashOffers } from "./slashCommands";
 import { deleteStash, restoreStash, stashDraft } from "./Stash";
@@ -147,6 +153,7 @@ import ThreadSession, {
   runtimeModes,
   setDraft,
   setFreshSession,
+  setReplyTo,
   setRuntimeMode,
   stepEffort,
   stopRun,
@@ -472,6 +479,45 @@ function FreshSessionBanner(props: { onKeep: () => void }) {
         >
           <X />
         </Button>
+      </div>
+    </div>
+  );
+}
+
+// Follows replyBannerItems in apps/web/src/components/chat/ChatComposer.tsx.
+function ReplyBanner(props: { reply: IReplyRecord; locked: boolean; onCancel: () => void }) {
+  const showReply = useShowReply();
+  const title = () => {
+    const agents = props.reply.subagents?.map((agent) => agent.title).join(", ");
+    return agents ? `Replying to ${agents}` : "Replying to";
+  };
+  return (
+    <div class={BANNER}>
+      <div class={BANNER_TITLE}>
+        <Reply class="size-4 flex-none" />
+        <strong class="min-w-0 truncate">{title()}</strong>
+        <button
+          type="button"
+          class="w-0 min-w-0 grow cursor-pointer truncate text-left font-normal text-muted-foreground hover:text-foreground"
+          dir="auto"
+          onClick={() => showReply(props.reply)}
+        >
+          {assistantCitationLabel(props.reply.citation)}
+        </button>
+        <Show when={!props.locked}>
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            class="ml-auto"
+            aria-label="Cancel reply"
+            data-tip="Cancel reply"
+            onPointerDown={keepFocus}
+            onMouseDown={keepFocus}
+            onClick={() => props.onCancel()}
+          >
+            <X />
+          </Button>
+        </Show>
       </div>
     </div>
   );
@@ -975,7 +1021,7 @@ export function Composer(props: {
         composerEmpty: composerShortcutEmpty({
           editingQueuedMessage: false,
           pendingQuestion: asked() !== null,
-          hasNonPromptContent: held().Attachments.length > 0,
+          hasNonPromptContent: held().Attachments.length > 0 || held().ReplyTo !== undefined,
           preparingImages: preparing().length > 0,
           pendingDraftWork: keys().length > 0 || sessionReadingFile(),
           dictating: dictating(),
@@ -1322,6 +1368,13 @@ export function Composer(props: {
     if (request.ThreadId !== held().ThreadId || rewinding()) return;
     request.Taken = intake.addFiles([request.File]);
   });
+  useComposerRequests<IReplyRequest>(REPLY_EVENT, (request) => {
+    if (request.ThreadId !== held().ThreadId) return;
+    if (answering() || rewinding() || submittingVoice()) return;
+    request.Taken = true;
+    dispatch(setReplyTo, session, request.Record);
+    expand();
+  });
   useComposerRequests<ITypedText>(TYPE_INTO_COMPOSER_EVENT, (typed, event) => {
     if (!owns() || rewinding() || answerLocked() || submittingVoice()) return;
     event.preventDefault();
@@ -1362,6 +1415,15 @@ export function Composer(props: {
       </Show>
       <Show when={held().FreshSession && sessionPendingApprovals().length === 0}>
         <FreshSessionBanner onKeep={() => dispatch(setFreshSession, session, false)} />
+      </Show>
+      <Show when={!answering() && held().ReplyTo}>
+        {(reply) => (
+          <ReplyBanner
+            reply={reply()}
+            locked={submittingVoice()}
+            onCancel={() => dispatch(setReplyTo, session, null)}
+          />
+        )}
       </Show>
       <Show when={!answering() && ceiling()}>
         {(shown) => (

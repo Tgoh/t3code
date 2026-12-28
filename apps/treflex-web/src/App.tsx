@@ -34,6 +34,7 @@ import {
   shouldRedirectInputToComposer,
   shouldTypeToFocusComposer,
 } from "./composerFocusRedirect";
+import { openDevicePicker } from "./DeviceTabs";
 import Dictation from "./Dictation";
 import { DictationIndicator } from "./DictationControls";
 import { createDetailsStage, StageDetails } from "./detailsStage";
@@ -67,6 +68,7 @@ import {
   SEARCH_SELECTOR,
   useNavigation,
 } from "./navigation";
+import { LinkedPromptDialog } from "./LinkedPromptDialog";
 import { createOverlayStack, OverlayContext } from "./overlays";
 import { CloneToasts } from "./ProjectClone";
 import { RecentThreadSwitcher } from "./RecentThreadSwitcher";
@@ -196,6 +198,7 @@ const NewThreadViewBody = () => {
     else if (kind === "browser") void dispatch(openBrowserTab, session);
     else if (kind === "files") void dispatch(openFiles, session);
     else if (kind === "diff") void dispatch(openDiff, session, null, null);
+    else if (kind === "device") void dispatch(openDevicePicker, session);
   };
   const menuItems = () => [
     ...details.menuItems(),
@@ -720,6 +723,7 @@ const EnvironmentViewBody = () => {
             <EnvironmentMain state={environmentState().Local.Dictation} />
             <RecentThreadSwitcher state={environmentState().Replica.Shell} />
             <CloneToasts />
+            <LinkedPromptDialog />
             <For each={paletteSessions()}>
               {(session) => (
                 <Presence when={paletteSession() === session}>

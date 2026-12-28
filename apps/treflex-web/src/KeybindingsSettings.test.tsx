@@ -181,6 +181,26 @@ describe("the Keybindings page", () => {
     ]);
   });
 
+  it("removes a shortcut that isn't a default, with its condition, and offers no Remove on one that is", async () => {
+    const rule: KeybindingRule = {
+      key: "mod+alt+9",
+      command: "script.build.run",
+      when: "!terminalFocus",
+    };
+    const app = await opened({ rules: [rule] });
+    await app.press(app.labelled(`Actions for ${TOGGLE}`));
+    expect(app.withText("Remove")).toBeUndefined();
+    await app.key({ key: "Escape" });
+    const row = [...app.host.querySelectorAll<HTMLElement>("[data-tip]")].find(
+      (entry) => entry.dataset["tip"] === rule.command,
+    );
+    await app.press(
+      row!.closest(".group\\/row")!.querySelector<HTMLElement>('[aria-label^="Actions for "]'),
+    );
+    await app.press(app.withText("Remove"));
+    expect(app.changes).toEqual([{ Kind: "remove", Rule: rule }]);
+  });
+
   it("adds a shortcut for a picked command, and keeps the row when the server refuses", async () => {
     let refuse = true;
     const sent: unknown[] = [];

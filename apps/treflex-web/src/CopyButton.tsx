@@ -1,3 +1,4 @@
+import type { JSX } from "@solidjs/web";
 import { createSignal, Match, Switch } from "solid-js";
 
 import { copyHtml, copyText } from "./clipboard";
@@ -15,6 +16,7 @@ export function CopyButton(props: {
   html?: string | undefined;
   label: string;
   size?: "xs" | "icon-xs";
+  icon?: JSX.Element;
 }) {
   const [outcome, setOutcome] = createSignal<"idle" | "copied" | "failed">("idle");
   const [button, setButton] = createSignal<HTMLButtonElement>();
@@ -40,7 +42,7 @@ export function CopyButton(props: {
       disabled={!codeBlock() && outcome() !== "idle"}
       onClick={() => void copy()}
     >
-      <Switch fallback={<Copy class="size-3" />}>
+      <Switch fallback={props.icon ?? <Copy class="size-3" />}>
         <Match when={outcome() === "copied"}>
           <Check class={codeBlock() ? "size-3" : "size-3 text-primary"} />
         </Match>
