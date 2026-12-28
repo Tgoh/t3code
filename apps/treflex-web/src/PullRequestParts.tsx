@@ -33,6 +33,7 @@ import type { IConversationItem, IThreadItem } from "./pullRequestConversation";
 import { fixFindingTask, type IFinding } from "./pullRequestHandoffs";
 import { changeRequestTerms } from "./pullRequestLook";
 import type { IHostMarkdown } from "./pullRequestMarkdown";
+import type { ICompletions } from "./pullRequestMentions";
 import { addPullRequestTask } from "./PullRequestTasks";
 import { timestampFormat } from "./Settings";
 import ThreadSession from "./ThreadSession";
@@ -50,6 +51,8 @@ export interface IPullRequestPage {
   host: IHostMarkdown;
   /** Whether this session may write to hosts. */
   allowed: Accessor<boolean>;
+  /** What its text fields complete. */
+  completions: Accessor<ICompletions>;
   /** Null outside a thread, which leaves no composer to add to. */
   addToChat: ((item: IConversationItem) => void) | null;
   /** Asks for a finding to be fixed, in the thread's draft. Null outside a thread too. */
@@ -81,6 +84,11 @@ export function PullRequestPage(props: {
     detail: () => props.detail,
     host: untrack(() => props.host),
     allowed: () => props.allowed,
+    completions: () => ({
+      EnvironmentId: props.panel.EnvironmentId,
+      ProjectId: props.panel.Reference.ProjectId,
+      Support: props.detail.capabilities,
+    }),
     fix:
       session === null
         ? null

@@ -628,7 +628,7 @@ function Comments() {
 
 /** The description, with its boxes to tick and its editor where the host allows changing it. */
 function Description() {
-  const { panel, detail, host, allowed } = usePage();
+  const { panel, detail, host, allowed, completions } = usePage();
   const dispatch = useDispatch();
   const edit = () => panel().Edits.description ?? null;
   const editable = () => allowed() && canEditPullRequestChangeRequest(detail());
@@ -667,6 +667,8 @@ function Description() {
     >
       {(held) => (
         <PullRequestEditor
+          host={host}
+          completions={completions()}
           allowEmpty
           text={held().Text}
           label={`${term().charAt(0).toUpperCase()}${term().slice(1)} description`}

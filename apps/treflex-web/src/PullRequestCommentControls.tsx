@@ -73,7 +73,7 @@ export function ResolveButton(props: { item: IThreadItem }) {
 
 /** What changing a comment takes: whether it's allowed or under way, and the button and editor. */
 export function useCommentEdit(comment: () => PullRequestComment) {
-  const { panel, detail, allowed } = usePage();
+  const { panel, detail, host, allowed, completions } = usePage();
   const dispatch = useDispatch();
   const edit = () => panel().Edits[commentEdit(comment().id)] ?? null;
   const editable = () => allowed() && canEditPullRequestComment(detail(), comment());
@@ -97,6 +97,8 @@ export function useCommentEdit(comment: () => PullRequestComment) {
       <Show when={edit()} fallback={props.children}>
         {(held) => (
           <PullRequestEditor
+            host={host}
+            completions={completions()}
             class={props.class ?? ""}
             text={held().Text}
             label="Edit comment"

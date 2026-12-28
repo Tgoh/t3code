@@ -18,7 +18,6 @@ Nothing hand-rolled that stock already has. Before parity and the missing featur
 
 From a pass over `issues.md` for gaps Tam hits in daily use. Each item names its `issues.md` entry, which has the detail.
 
-- **Browser and Diff in an unsent draft's right panel** ("Right panel" in `issues.md`), which stock's draft panel opens beside Files and Terminal.
 - **Search project contents** ("Command palette" in `issues.md`): stock's search inside a project's files, from the palette and `projectSearch.toggle`.
 - **Settings treflex ignores.** Of Tam's picks (2026-11-23), Render math, Effort display, the two screen reader settings and Project grouping stay unwired for now.
 - **Changed-files card: virtualize past 250 rows,** as stock's `ChangedFilesTree` does (`VIRTUALIZE_AFTER_ROWS`). Left for now: the server sends at most 200 files per folder, so the card passes 250 rows only with Expand all on a deep tree or several repositories, and a virtual list inside the timeline's `column-reverse` scroller has to keep the scroll anchoring right, which needs Tam's phone to check.

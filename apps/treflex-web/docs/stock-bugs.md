@@ -2,6 +2,13 @@
 
 Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) while porting or comparing. Some may be worth reporting or fixing upstream. Each entry says where the bug is, what goes wrong, whether it was reproduced, and whether treflex has the same bug.
 
+## New thread: "Open file in preview browser" fails before the first message
+
+- **Where:** `openFileInPreview` in `apps/web/src/browser/openFileInPreview.ts`, which asks for a `workspace-file` address by thread id, where an unsent draft needs a `draft-workspace-file` one by folder.
+- **What goes wrong:** the server doesn't know the draft's thread yet, so the button shows "Unable to open file in browser: Failed to resolve workspace context."
+- **Status:** reproduced in stock web with an HTML file on 2026-12-28.
+- **Treflex:** not affected; `openFileInBrowserTab` signs a draft's file by its folder.
+
 ## Timeline: a finished turn folds away every reply but its last
 
 - **Where:** `deriveTurnFolds` in `apps/web/src/components/chat/MessagesTimeline.logic.ts`, which hides every entry of a run except its terminal reply (`deriveTerminalAssistantMessageIds`, the run's last assistant message). Only Codex marks a `final_answer` phase that `retainedAssistantReplyEntryIds` keeps; Claude doesn't.
@@ -335,3 +342,10 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** someone connected without the source control write permission still sees Merge, Close and the other actions as usable. Pressing one returns early and says nothing.
 - **Status:** found on 2026-12-28 by reading the code, not reproduced.
 - **Treflex:** not affected; the actions aren't shown.
+
+## Pull request actions: a double-click merges without asking
+
+- **Where:** `props` in `apps/web/src/components/pullRequest/useInlineActionConfirm.ts`.
+- **What goes wrong:** the first press turns the button into its question and any second press answers it, however soon. A double-click, or a held Enter, on Merge, Approve, Close or Revert does it for real, with no time to read the question.
+- **Status:** found on 2026-12-28 by reading the code, not reproduced.
+- **Treflex:** not affected; `ui/inlineConfirm.ts` ignores such a press and keeps asking.

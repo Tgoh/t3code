@@ -608,8 +608,12 @@ export const followLive = action(function* followLive(draft: IEnvironment): Acti
   for (const session of Object.values(draft.Local.ThreadSessions)) {
     if (!placed.has(session.ThreadId) && (yield* placeSession(session, null)))
       yield* followBrowserAt(draft, session, null);
-    // A draft is never placed, but its page shows its checkout.
-    if (session.NewThreadProjectId !== null) yield* handOff(followCheckout(session));
+    // A draft is never placed, but its page shows its checkout and its browser tabs.
+    if (session.NewThreadProjectId !== null) {
+      yield* handOff(followCheckout(session));
+      const selected = session.ThreadId === draft.Local.SelectedThreadId;
+      yield* followBrowserAt(draft, session, selected ? "main" : null);
+    }
   }
   for (const [threadId, place] of placed) {
     const session = yield* sessionOf(draft, threadId);
@@ -1691,7 +1695,6 @@ export function* selectedDraftSession(
 
 export interface IPanelShortcuts extends IPanels {
   SessionId: Id<IThreadSession>;
-  IsDraft: boolean;
   /** The project's scripts, or none where this session can't run them. */
   Scripts: readonly ProjectScript[];
 }
@@ -1702,13 +1705,13 @@ export function* panelShortcuts(draft: IEnvironment): SelectorGenerator<IPanelSh
   if (id === null) return null;
   const session = draft.Local.ThreadSessions[id];
   if (session === undefined) return null;
-  const isDraft = session.NewThreadProjectId !== null;
-  if (!isDraft && draft.Replica.OpenThreads[id] === undefined) return null;
+  if (session.NewThreadProjectId === null && draft.Replica.OpenThreads[id] === undefined)
+    return null;
   const shown = yield* select(panels, session);
   const scripts = sessionGrantsScope(draft.Session, AuthTerminalOperateScope)
     ? yield* select(threadScripts, session)
     : [];
-  return { SessionId: session.$Id, IsDraft: isDraft, Scripts: scripts, ...shown };
+  return { SessionId: session.$Id, Scripts: scripts, ...shown };
 }
 
 export function* currentProjectId(draft: IEnvironment): SelectorGenerator<string | null> {

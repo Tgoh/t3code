@@ -14,11 +14,8 @@ import {
   createMemo,
   createRenderEffect,
   createSignal,
-  Errored,
   flush,
   For,
-  lazy,
-  Loading,
   Match,
   onCleanup,
   onFlush,
@@ -30,7 +27,6 @@ import {
 
 import { MediaAttaching } from "./AttachMedia";
 import { ProjectBadge } from "./brand";
-import { closeFloat } from "./Browser";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { Composer, COMPOSER_LANE, FileDropSection, SIDE_PANE } from "./Composer";
 import type { IComposerScrollKey } from "./composerScroll";
@@ -64,7 +60,7 @@ import OpenThread, {
   type IOpenThread,
 } from "./OpenThread";
 import { OriginDivider } from "./OriginDivider";
-import { PageFailed, PlayerFailed } from "./PageFailed";
+import { FloatingBrowser } from "./FloatingBrowser";
 import { ProviderSubagentBar } from "./ProviderSubagentBar";
 import { PullRequestPanel } from "./PullRequestPanel";
 import { PendingApproval, PendingQuestion, UnansweredRequest } from "./RequestViews";
@@ -84,7 +80,6 @@ import { ThreadNow } from "./ThreadNowLines";
 import ThreadSession, {
   type IThreadSession,
   closeSurfaces,
-  hideRightPanel,
   openBrowserTab,
   openDiff,
   openSubagents,
@@ -116,10 +111,6 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/Empty";
 import { BREADCRUMB, CRUMB_MUTED, CRUMB_SEPARATOR, CRUMB_TITLE, PageHeader } from "./ui/PageHeader";
 import { newThread, startSideChat, threadCommand } from "./Environment";
 import { toggleViewportDebug } from "./Preferences";
-
-const BrowserFloat = lazy(() => import("./BrowserFloat"));
-const BrowserPanel = lazy(() => import("./BrowserPanel"));
-const DiffPanel = lazy(() => import("./DiffPanel"));
 
 const SCROLL_UP_KEYS = new Set(["ArrowUp", "PageUp", "Home"]);
 const SCROLL_KEYS = new Set([...SCROLL_UP_KEYS, "ArrowDown", "PageDown", "End"]);
@@ -1190,22 +1181,7 @@ const ThreadBodyBody = () => {
             branch={threadState().Thread?.branch ?? null}
             running={turnState() !== null}
           />
-          <Show when={sessionPanels().FloatTabId} keyed>
-            {(tabId) => (
-              <Errored
-                fallback={(error) => (
-                  <PlayerFailed
-                    error={error()}
-                    onClose={() => void dispatch(closeFloat, sessionState().Browser)}
-                  />
-                )}
-              >
-                <Loading>
-                  <BrowserFloat tabId={tabId} stage={stage} />
-                </Loading>
-              </Errored>
-            )}
-          </Show>
+          <FloatingBrowser stage={stage} />
         </ThreadConversation>
         <Show when={sessionState().Terminal.Open}>
           <TerminalPanel state={sessionState().Terminal} />
@@ -1218,26 +1194,6 @@ const ThreadBodyBody = () => {
         sidePane={side() !== null}
       >
         <Switch>
-          <Match when={front("diff")?.Panel} keyed>
-            {(panel) => <DiffPanel panel={panel} />}
-          </Match>
-          <Match when={front("browser")?.TabId} keyed>
-            {(tabId) => (
-              <Errored
-                fallback={(error) => (
-                  <PageFailed
-                    name="The browser"
-                    error={error()}
-                    onClose={() => void dispatch(hideRightPanel, session)}
-                  />
-                )}
-              >
-                <Loading>
-                  <BrowserPanel tabId={tabId} />
-                </Loading>
-              </Errored>
-            )}
-          </Match>
           <Match when={front("pullRequests")}>
             <LinkedPullRequestsPanel />
           </Match>
