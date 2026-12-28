@@ -1,15 +1,12 @@
 import {
   resolveViewedImageAsset,
   summarizeToolGroup,
-  type ToolGroupSummaryKind,
-  toolGroupSummaryKind,
   type ViewedImage as IViewedImage,
   workEntriesViewedImages,
   workEntryDisplayIndicatesToolFailure,
 } from "@t3tools/client-runtime/work-log/presentation";
 import {
   type Accessor,
-  type Component,
   createMemo,
   For,
   getOwner,
@@ -18,21 +15,10 @@ import {
   Show,
   Switch,
 } from "solid-js";
-import { Dynamic } from "@solidjs/web";
 import { latestProviderTurnForAttempt } from "@t3tools/contracts";
 
 import Environment from "./Environment";
-import {
-  Bot,
-  Brain,
-  ChevronDown,
-  ChevronRight,
-  FileSearch,
-  Globe,
-  SquarePen,
-  Terminal,
-  Wrench,
-} from "./icons";
+import { ChevronDown, ChevronRight } from "./icons";
 import { ViewedImage } from "./Markdown";
 import OpenThread, {
   isRowVisible,
@@ -66,7 +52,8 @@ import {
 } from "./TimelineRows";
 import { runlessWorkStartedAt } from "./subagents";
 import { useWorkingTimer } from "./TurnStatus";
-import { workLogEntry, workLogEntryIsToolLike } from "./workLog";
+import { ToolIcon } from "./ToolIcon";
+import { workGroupIcon, workLogEntry, workLogEntryIsToolLike } from "./workLog";
 import { useWorkspaceRoot } from "./workspaceRoot";
 import { toggleRowExpanded } from "./ThreadSession";
 import { toolCallVisibility } from "./Settings";
@@ -337,16 +324,6 @@ function FoldRow(props: { row: IRowOf<"fold"> }) {
   );
 }
 
-const SUMMARY_ICONS: Partial<Record<ToolGroupSummaryKind, Component>> = {
-  command: Terminal,
-  edit: SquarePen,
-  read: FileSearch,
-  "code-search": FileSearch,
-  search: Globe,
-  reasoning: Brain,
-  "agent-tool": Bot,
-};
-
 // Follows the work-toggle row of deriveMessagesTimelineRows and WorkGroupToggleTimelineRow.
 function GroupRow(props: { row: IRowOf<"group"> }) {
   const thread = useProvider(OpenThread);
@@ -365,6 +342,7 @@ function GroupRow(props: { row: IRowOf<"group"> }) {
       ? held[0]!.label
       : summarizeToolGroup(held).summary;
   });
+  const icon = createMemo(() => workGroupIcon(entries()));
   const failed = () => {
     const last = entries().findLast(workLogEntryIsToolLike);
     return last !== undefined && workEntryDisplayIndicatesToolFailure(last);
@@ -378,7 +356,7 @@ function GroupRow(props: { row: IRowOf<"group"> }) {
         onClick={() => dispatch(toggleRowExpanded, session, props.row.Key)}
       >
         <span class={WORK_ICON}>
-          <Dynamic component={SUMMARY_ICONS[toolGroupSummaryKind(entries())] ?? Wrench} />
+          <ToolIcon icon={icon().Icon} name={icon().Name} />
         </span>
         <span class="min-w-0 flex-1 truncate">{summary()}</span>
         <MessageTime
@@ -387,7 +365,7 @@ function GroupRow(props: { row: IRowOf<"group"> }) {
         />
       </button>
       <Show when={props.row.Expanded}>
-        <div class="flex max-h-[min(18rem,50dvh)] flex-col overflow-y-auto">
+        <div class="flex max-h-[min(18rem,50dvh)] flex-col overflow-y-auto ps-4">
           <For each={props.row.Ids}>{(id) => <WorkRow id={id} grouped />}</For>
         </div>
       </Show>

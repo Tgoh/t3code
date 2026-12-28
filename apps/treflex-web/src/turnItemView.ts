@@ -13,7 +13,6 @@ export interface ITurnItemView {
   Body?: string | undefined;
   Format: "markdown" | "text" | "code";
   Collapsed?: boolean;
-  LiveOutput?: boolean;
   /** The wire left out the output or cut the input, so an expanded row fetches the whole item. */
   Detail?: boolean;
 }
@@ -85,7 +84,6 @@ export function viewOf(
           item.exitCode === undefined ? "" : `exit ${item.exitCode}`,
         ),
         Format: "text",
-        LiveOutput: true,
       };
     case "file_change":
       return tool(

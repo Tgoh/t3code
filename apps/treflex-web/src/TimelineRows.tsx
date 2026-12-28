@@ -30,12 +30,10 @@ import { Dynamic } from "@solidjs/web";
 import { type Component, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
 
 import { attachmentDetail } from "./attachmentIntake";
-import { CommandOutput, ToolDetailNote, WORK_PRE } from "./CommandOutput";
+import { ToolDetailNote, WORK_PRE } from "./CommandOutput";
 import { compactionFailure, compactionLabel, compactionReason } from "./compaction";
 import { CopyButton } from "./CopyButton";
 import {
-  Bot,
-  Brain,
   CalendarClock,
   ChevronDown,
   ChevronRight,
@@ -47,27 +45,16 @@ import {
   Eraser,
   File,
   FileDiff,
-  FileSearch,
   Folder,
   FolderGit2,
   FolderOpen,
   GitFork,
-  Globe,
-  Link,
-  ListTodo,
-  MessageCircleQuestion,
   MessagesSquare,
   Minimize2,
   Pencil,
   Redo2,
-  ShieldQuestion,
-  SquarePen,
-  Terminal,
-  Wrench,
-  Eye,
-  Zap,
+  X,
 } from "./icons";
-import { T3Mark } from "./brand";
 import { SubagentNotification, SubagentRow } from "./SubagentRows";
 import { INSPECTED_TYPES, ToolInspector } from "./ToolInspector";
 import { notifiedSubagent } from "./subagents";
@@ -112,6 +99,7 @@ import ThreadSession, {
   projectName,
   revertTargets,
   rewindConfirm,
+  streamsCommandOutput,
   threadWorking,
   toggleChangedFilesExpanded,
   toggleChangedFilesOpen,
@@ -152,10 +140,15 @@ import { useMediaMenu } from "./MediaMenu";
 import { openContextMenuFromKeyboard } from "./contextMenuKey";
 import {
   answeredQuestions,
+  type IWorkIcon,
   singleToolCallLabel,
   workEntryDisplayLabel,
+  workEntryIcon,
+  workEntrySeverity,
   workLogEntry,
 } from "./workLog";
+import { detailRevision, rowFetch } from "./ToolDetail";
+import { ToolIcon } from "./ToolIcon";
 import { VoicePlayer } from "./VoicePlayer";
 import { useWorkspaceRoot } from "./workspaceRoot";
 import { openToolDiff, openTurnDiff, selectThread } from "./Environment";
@@ -186,7 +179,7 @@ const FOLD_LABEL = "max-w-[50%] flex-none truncate text-muted-foreground";
 const WORK_LINE = "flex min-h-6 min-w-0 items-center gap-1.5 text-sm leading-relaxed";
 
 export const WORK_ICON =
-  "inline-flex size-6 flex-none items-center justify-center text-muted-foreground group-data-failed/row:text-tool-error-icon/40 group-data-[tone=error]/row:font-medium group-data-[tone=error]/row:text-destructive [&_svg]:stroke-2 [&_svg]:opacity-70 light:[&_svg]:brightness-60";
+  "inline-flex size-6 flex-none items-center justify-center text-icon-muted group-data-failed/row:text-tool-error-icon/40 group-data-[tone=error]/row:text-destructive group-data-[tone=warning]/row:text-warning";
 
 export const ROW_FOCUS =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70";
@@ -197,8 +190,10 @@ export const workLine = (tone?: string) =>
   tone === "quiet"
     ? `${WORK_LINE} text-muted-foreground`
     : tone === "error"
-      ? `${WORK_LINE} font-medium text-destructive`
-      : `${WORK_LINE} text-secondary-label`;
+      ? `${WORK_LINE} font-medium text-destructive-foreground`
+      : tone === "warning"
+        ? `${WORK_LINE} font-medium text-warning-foreground`
+        : `${WORK_LINE} text-secondary-label`;
 
 function Body(props: {
   id: string;
@@ -235,50 +230,24 @@ export function MessageTime(props: { at: string; class?: string }) {
   );
 }
 
-const ROW_ICONS: Record<string, Component> = {
-  reasoning: Brain,
-  todo_list: ListTodo,
-  command_execution: Terminal,
-  file_change: SquarePen,
-  file_search: FileSearch,
-  web_search: Globe,
-  dynamic_tool: Wrench,
-  approval_request: ShieldQuestion,
-  user_input_request: MessageCircleQuestion,
-  secret_request: ShieldQuestion,
-  link_request: Link,
-  error: CircleAlert,
-  fork: GitFork,
-  compaction: Minimize2,
-};
-
-const NOTIFICATION_ICONS: Record<string, Component> = {
-  subagent: Bot,
-  delegated_task: Bot,
-  command: Terminal,
-  monitor: Eye,
-  background_task: Zap,
-  system: T3Mark,
-};
-
-function NotificationIcon(props: { item: Extract<IWireTurnItem, { type: "notification" }> }) {
+function RowIcon(props: { type: string | undefined; icon: IWorkIcon | null; failed: boolean }) {
   return (
-    <span class={WORK_ICON}>
-      <Dynamic
-        component={
-          props.item.outcome === "failed"
-            ? CircleAlert
-            : (NOTIFICATION_ICONS[props.item.source.kind] ?? Zap)
+    <span
+      class={WORK_ICON}
+      role={props.failed ? "img" : undefined}
+      aria-label={props.failed ? "Tool call failed" : undefined}
+    >
+      <Show
+        when={props.icon}
+        fallback={
+          <Dynamic
+            component={props.type === "fork" ? GitFork : CircleHelp}
+            class="stroke-2 opacity-70 light:brightness-60"
+          />
         }
-      />
-    </span>
-  );
-}
-
-export function RowIcon(props: { type: string }) {
-  return (
-    <span class={WORK_ICON}>
-      <Dynamic component={ROW_ICONS[props.type] ?? CircleHelp} />
+      >
+        {(held) => <ToolIcon icon={held().Icon} name={held().Name} />}
+      </Show>
     </span>
   );
 }
@@ -964,7 +933,7 @@ function UserRow(props: IRowProps) {
       <Show when={message()?.freshContext}>
         <p class={`${WORK_LINE} m-0 w-full pb-2 text-secondary-label`}>
           <span class={WORK_ICON}>
-            <Eraser />
+            <Eraser class="stroke-2 opacity-70 light:brightness-60" />
           </span>
           New session
         </p>
@@ -1247,6 +1216,19 @@ const EVENT_TYPES = new Set<IWireTurnItem["type"]>([
   "checkpoint",
 ]);
 
+const ALWAYS_EXPANDS = new Set<IWireTurnItem["type"] | undefined>([
+  "command_execution",
+  "file_change",
+]);
+
+// Follows WorkLogDetails in apps/web/src/components/chat/WorkLog.tsx.
+const detailsClass = (type: IWireTurnItem["type"] | undefined) =>
+  type === "file_change"
+    ? "ms-1 my-0.5"
+    : type !== undefined && INSPECTED_TYPES.has(type)
+      ? "ms-1 mt-0.5 mb-1.5 pb-2"
+      : "ms-7 px-0.5 py-1";
+
 export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean }) {
   const { thread, item, inherited } = useRow(props);
   const session = useProvider(ThreadSession);
@@ -1261,7 +1243,7 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
       held,
       held.type === "file_change" ? fileChangeCounts(thread(), held) : null,
     );
-    if (EVENT_TYPES.has(held.type)) return { ...base, Answers: null, Failed: false };
+    if (EVENT_TYPES.has(held.type)) return { ...base, Answers: null, Failed: false, Icon: null };
     const entry = workLogEntry(held);
     const answered = answeredQuestions(held);
     const label = !props.single
@@ -1269,11 +1251,14 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
       : toolGroupAction(entry) === "edit"
         ? summarizeToolGroup([entry]).summary
         : singleToolCallLabel(entry, workspaceRoot());
+    const severity = workEntrySeverity(entry);
     return {
       ...base,
+      Tone: severity ?? (base.Tone === "error" ? ("tool" as const) : base.Tone),
       Label: answered?.Heading || label,
       Answers: answered?.Preview || null,
-      Failed: workEntryDisplayIndicatesToolFailure(entry),
+      Failed: severity === null && workEntryDisplayIndicatesToolFailure(entry),
+      Icon: workEntryIcon(entry),
     };
   });
   const counts = () => {
@@ -1285,19 +1270,13 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
     return held === undefined ? null : diffTurnOf(thread(), held);
   });
   const expanded = () => sessionState().ExpandedRows[props.id] === true;
-  const notification = () => {
-    const held = item();
-    return held?.type === "notification" ? held : null;
-  };
   const live = () => {
     const status = item()?.status;
     return status === "running" || status === "pending" || status === "waiting" ? status : null;
   };
   const label = () => (
     <>
-      <Show when={notification()} fallback={<RowIcon type={item()?.type ?? ""} />}>
-        {(held) => <NotificationIcon item={held()} />}
-      </Show>
+      <RowIcon type={item()?.type} icon={view()?.Icon ?? null} failed={view()?.Failed === true} />
       <span class="min-w-0 flex-initial truncate">{view()?.Label}</span>
       <Show when={view()?.Answers}>
         {(answers) => (
@@ -1315,8 +1294,12 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
       <Show when={live()}>
         <span class="flex-none text-[12px] text-info-foreground">{live()}</span>
       </Show>
+      <Show when={view()?.Failed && view()?.Icon?.Icon}>
+        <X class="size-3 shrink-0 text-tool-error-icon/40" />
+      </Show>
     </>
   );
+  const streamsOutput = useSelect(streamsCommandOutput, session);
   const detail = () => sessionState().ToolDetails[props.id];
   const sourceThreadId = () => thread().Rows[props.id]?.sourceThreadId ?? thread().ThreadId;
   const inspected = () => {
@@ -1335,7 +1318,7 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
   const tone = () => view()?.Tone;
   return (
     <article
-      class="group/row relative min-w-0 rounded-md px-0.5 py-0.5 data-grouped:py-0 data-inherited:opacity-70"
+      class="group/row relative min-w-0 rounded-md px-0.5 py-0.5 data-grouped:min-h-7 data-grouped:shrink-0 data-grouped:py-0 data-inherited:opacity-70"
       data-grouped={props.grouped ? "" : undefined}
       data-tone={tone()}
       data-inherited={inherited() ? "" : undefined}
@@ -1344,14 +1327,17 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
     >
       <Show
         when={
-          view()?.Collapsed &&
-          (view()?.Body || view()?.LiveOutput || view()?.Detail || item()?.type === "file_change")
+          view()?.Collapsed && (view()?.Body || view()?.Detail || ALWAYS_EXPANDS.has(item()?.type))
         }
         fallback={
           <>
             <div class={`${workLine(tone())} group-data-action/row:pr-18`}>{label()}</div>
             {body(
-              view()?.Format !== "text" ? WORK_PRE : tone() === "error" ? ERROR_TEXT : WORK_TEXT,
+              view()?.Format !== "text"
+                ? WORK_PRE
+                : item()?.type === "error"
+                  ? ERROR_TEXT
+                  : WORK_TEXT,
             )}
           </>
         }
@@ -1361,35 +1347,37 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
           open={expanded()}
           onToggle={(event) => {
             if (event.currentTarget.open === expanded()) return;
-            const fetch = view()?.LiveOutput
-              ? ("output" as const)
-              : view()?.Detail
-                ? ("detail" as const)
-                : null;
-            const source =
-              fetch === null ? undefined : { ThreadId: sourceThreadId(), Fetch: fetch };
-            dispatch(toggleRowExpanded, session, props.id, source);
+            const held = item();
+            const fetch = held === undefined ? null : rowFetch(held, streamsOutput());
+            const ThreadId = sourceThreadId();
+            dispatch(
+              toggleRowExpanded,
+              session,
+              props.id,
+              held === undefined || fetch === null
+                ? undefined
+                : fetch === "output"
+                  ? { ThreadId, Fetch: fetch }
+                  : { ThreadId, Fetch: fetch, Revision: detailRevision(held) },
+            );
           }}
         >
           <summary
-            class={`${workLine(tone())} ${SUMMARY} ${tone() === "quiet" || tone() === "error" ? "" : "hover:text-foreground"}`}
+            class={`${workLine(tone())} ${SUMMARY} ${tone() === "quiet" || tone() === "error" || tone() === "warning" ? "" : "hover:text-foreground"}`}
           >
             {label()}
             <span
-              class="ml-auto flex size-4 flex-none items-center justify-center"
+              class="ml-auto flex size-4 flex-none items-center justify-center not-in-open:opacity-0 not-in-open:transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 pointer-coarse:opacity-100"
               aria-hidden="true"
             >
-              <ChevronRight class="size-3 text-muted-foreground opacity-70 transition-transform duration-200 in-open:rotate-90" />
+              <ChevronRight class="size-3 text-icon-muted opacity-70 transition-transform duration-200 in-open:rotate-90" />
             </span>
           </summary>
-          <div class="ml-7 pt-0.5 pb-1.5">
+          <div class={detailsClass(item()?.type)}>
             <Show
               when={inspected()}
               fallback={
                 <>
-                  <Show when={view()?.LiveOutput && expanded()}>
-                    <CommandOutput itemId={props.id} />
-                  </Show>
                   <Show when={detail()}>{(held) => <ToolDetailNote detail={held()} />}</Show>
                   {body()}
                 </>
@@ -1401,7 +1389,7 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
                     id={props.id}
                     item={held()}
                     detail={detail()}
-                    liveOutput={view()?.LiveOutput === true}
+                    liveOutput={sessionState().CommandOutputs[props.id] !== undefined}
                     label={view()?.Label ?? ""}
                     onOpenDiff={() =>
                       void dispatch(openToolDiff, environment, sourceThreadId(), props.id)

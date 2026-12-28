@@ -22,7 +22,7 @@ import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack }
 import { SIDE_PANE } from "./Composer";
 import Environment from "./Environment";
 
-import { ChevronDown, ShieldQuestion, X } from "./icons";
+import { ChevronDown, ShieldQuestion, Terminal, X } from "./icons";
 import type { IApprovalDecision } from "./Infrastructure/commandEffects";
 import { keysOwner, pendingKeys } from "./Infrastructure/pendingKeys";
 import type { IWireTurnItem } from "./Infrastructure/wire";
@@ -38,7 +38,7 @@ import RuntimeRequest, {
   type IRuntimeRequest,
 } from "./RuntimeRequest";
 import ThreadSession from "./ThreadSession";
-import { RowIcon } from "./TimelineRows";
+import { WORK_ICON } from "./TimelineRows";
 import { viewOf } from "./turnItemView";
 import { InlineButton } from "./ui/Button";
 import { CheckboxMark } from "./ui/Checkbox";
@@ -206,7 +206,9 @@ const PendingApprovalBody = () => {
   return (
     <div class="p-0.5">
       <div class="flex min-w-0 items-start gap-1.5 text-sm leading-relaxed text-secondary-label">
-        <RowIcon type="command_execution" />
+        <span class={WORK_ICON}>
+          <Terminal class="stroke-2 opacity-70 light:brightness-60" />
+        </span>
         <div class="flex min-w-0 flex-1 flex-col gap-1 pt-0.5">
           <ApprovalDetail item={item()} />
         </div>

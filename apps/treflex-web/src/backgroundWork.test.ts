@@ -12,7 +12,7 @@ import {
 import type { IStopThread } from "./Infrastructure/commandEffects";
 import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireShellItem } from "./Infrastructure/wire";
-import { connect } from "./testing/server";
+import { connect, streamingConfig } from "./testing/server";
 import { emptyProjection, run, snapshotOf, thread, THREAD_ID } from "./testing/threadFixture";
 
 const START = "2026-01-01T00:00:00.000Z";
@@ -138,9 +138,18 @@ describe("backgroundWork", () => {
     const at = await opened([pending("a", { itemId: "a", description: "vp run dev" })], {
       items: [command("a", "vp run dev")],
     });
+    await at.server.sendConfig(streamingConfig());
     expect(at.outputs()).toEqual([]);
     await at.toggle();
     expect(at.outputs()).toEqual([outputKey("a")]);
+    await at.toggle();
+    expect(at.outputs()).toEqual([]);
+  });
+
+  it("asks for no output from a server that doesn't stream it", async () => {
+    const at = await opened([pending("a", { itemId: "a", description: "vp run dev" })], {
+      items: [command("a", "vp run dev")],
+    });
     await at.toggle();
     expect(at.outputs()).toEqual([]);
   });

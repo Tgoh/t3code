@@ -223,6 +223,7 @@ import {
   addContextRecord,
   applyTranscript,
   awaitsStream,
+  followToolDetails,
   checkRewind,
   clearSent,
   effectiveModel,
@@ -1889,7 +1890,12 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     if (session.UnansweredSend !== undefined) yield* handOff(settleSend(session));
     yield* handOff(followBackgroundWork(session));
     yield* handOff(checkWorkspace(session));
+    yield* handOff(followToolDetails(session));
     yield* handOff(followPanels(draft));
+  },
+  *"Thread/ItemRevised"(draft, { ThreadId }) {
+    const session = draft.Local.ThreadSessions[ThreadId];
+    if (session !== undefined) yield* handOff(followToolDetails(session));
   },
   *"Thread/ErrorChanged"(draft, { ThreadId }) {
     const session = draft.Local.ThreadSessions[ThreadId];

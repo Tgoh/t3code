@@ -155,7 +155,7 @@ import {
 import { type IFilePanel, type IFileSource, loadFile } from "./FilePanel";
 import { draftFileResource, panelFilePath, previewPath, previewsFromUrl } from "./filePreview";
 import { keepTreePlace, retryFailedFolders, settleTree } from "./FileTree";
-import { type IToolDetail, loadToolDetail } from "./ToolDetail";
+import { detailRevision, type IToolDetail, loadToolDetail, rowFetch } from "./ToolDetail";
 import type { IGitWork } from "./GitWork";
 import { type IHistoryWindow, loadEarlier } from "./HistoryWindow";
 import type { IAddressView } from "./Infrastructure/address";
@@ -3462,6 +3462,57 @@ export const settleQuestions = action(function* settleQuestions(
   yield* handOff(storeFiles(draft));
 });
 
+/** Whether the server streams a command's output; one that doesn't sends it with the whole item. */
+export function* streamsCommandOutput(draft: IThreadSession): SelectorGenerator<boolean> {
+  const config = (yield* getData(draft, "Replica"))?.Config;
+  return config?.environment?.capabilities.commandOutputStreaming === true;
+}
+
+type IDetailWanted = Pick<IToolDetail, "ThreadId" | "ItemId" | "Revision">;
+
+function* wantedDetails(draft: IThreadSession): SelectorGenerator<IDetailWanted[]> {
+  const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
+  if (open === undefined) return [];
+  const streams = yield* streamsCommandOutput(draft);
+  return Object.keys(draft.ExpandedRows).flatMap((id) => {
+    const item = timelineItem(open, id);
+    if (item === undefined || draft.CommandOutputs[id] !== undefined) return [];
+    if (rowFetch(item, streams) !== "detail") return [];
+    return [
+      {
+        ThreadId: open.Rows[id]?.sourceThreadId ?? draft.ThreadId,
+        ItemId: id,
+        Revision: detailRevision(item),
+      },
+    ];
+  });
+}
+
+/** Fetches the item of each expanded row that needs it, and again once it's revised. */
+export const followToolDetails = action(function* followToolDetails(
+  draft: IThreadSession,
+): ActionGenerator {
+  for (const wanted of yield* select(wantedDetails, draft)) {
+    const held = draft.ToolDetails[wanted.ItemId];
+    if (held?.Revision === wanted.Revision) continue;
+    if (held === undefined) yield* openDetail(draft, wanted);
+    else {
+      held.Revision = wanted.Revision;
+      yield* handOff(loadToolDetail(held, draft.EnvironmentId));
+    }
+  }
+});
+
+function* openDetail(draft: IThreadSession, wanted: IDetailWanted): ActionGenerator {
+  draft.ToolDetails[wanted.ItemId] = yield* entity<IToolDetail>({
+    ...wanted,
+    Item: null,
+    Missing: false,
+    Error: null,
+  });
+  yield* handOff(loadToolDetail(draft.ToolDetails[wanted.ItemId]!, draft.EnvironmentId));
+}
+
 /**
  * `source` names the thread that ran the row and what its expanded body needs: a command's live
  * output, or the whole item of a tool whose output the wire leaves out.
@@ -3469,7 +3520,7 @@ export const settleQuestions = action(function* settleQuestions(
 export const toggleRowExpanded = action(function* toggleRowExpanded(
   draft: IThreadSession,
   rowId: string,
-  source?: { ThreadId: string; Fetch: "output" | "detail" },
+  source?: { ThreadId: string } & ({ Fetch: "output" } | { Fetch: "detail"; Revision: string }),
 ): ActionGenerator {
   if (draft.ExpandedRows[rowId]) {
     delete draft.ExpandedRows[rowId];
@@ -3480,14 +3531,8 @@ export const toggleRowExpanded = action(function* toggleRowExpanded(
   draft.ExpandedRows[rowId] = true;
   if (source === undefined) return;
   if (source.Fetch === "detail") {
-    draft.ToolDetails[rowId] = yield* entity<IToolDetail>({
-      ThreadId: source.ThreadId,
-      ItemId: rowId,
-      Item: null,
-      Missing: false,
-      Error: null,
-    });
-    yield* handOff(loadToolDetail(draft.ToolDetails[rowId]!, draft.EnvironmentId));
+    const { ThreadId, Revision } = source;
+    yield* openDetail(draft, { ThreadId, ItemId: rowId, Revision });
     return;
   }
   draft.CommandOutputs[rowId] = yield* entity<ICommandOutputRow>({

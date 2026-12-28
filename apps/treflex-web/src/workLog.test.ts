@@ -10,6 +10,9 @@ import {
   type IWorkLogEntry,
   liveWorkEntryLabel,
   workEntryDisplayLabel,
+  workEntryIcon,
+  workEntrySeverity,
+  workGroupIcon,
   workLogEntry,
 } from "./workLog";
 
@@ -99,6 +102,36 @@ describe("work log labels", () => {
     );
     expect(formatWorkspaceRelativePath("src/a\\b.ts", "/work/app")).toBe("app/src/a\\b.ts");
     expect(formatWorkspaceRelativePath("/WORK/APP/a.ts", "/work/app")).toBe("/WORK/APP/a.ts");
+  });
+
+  it("draws a warning and a provider error with the alert, and a failed tool with its own icon", () => {
+    const notice = wire({
+      type: "system_notice",
+      status: "completed",
+      level: "warning",
+      message: "Slow",
+    });
+    expect(workEntrySeverity(notice)).toBe("warning");
+    expect(workEntryIcon(notice).Name).toBe("circle-alert");
+    const failure = { class: "provider", message: "overloaded" };
+    const error = wire({ type: "error", status: "failed", failure });
+    expect(workEntrySeverity(error)).toBe("error");
+    const command = wire({ type: "command_execution", status: "failed", input: "vp test run" });
+    expect(workEntrySeverity(command)).toBeNull();
+    expect(workEntryIcon(command).Name).toBe("terminal");
+  });
+
+  it("gives a group the icon and surface of its first sourced tool", () => {
+    const at = (extra: object) =>
+      ({
+        ...wire({ type: "dynamic_tool", status: "completed", input: {} }),
+        ...extra,
+      }) as IWorkLogEntry;
+    const site = { _tag: "website", pageUrl: "https://a.test" } as const;
+    const source = { key: "a", name: "A", icon: site };
+    expect(
+      workGroupIcon([at({}), at({ toolSource: source, toolSurface: "browser" })]),
+    ).toMatchObject({ Name: "browser", Icon: site });
   });
 
   it("counts a single provider retry in the singular", () => {

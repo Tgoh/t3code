@@ -19,7 +19,7 @@ import { createSideThreadTrigger } from "./sideThreadTrigger";
 import { COMPACT_CARD, COMPACT_TITLE, OpenRequest, SubagentCard } from "./SubagentRows";
 import { ThreadNowDetail, ThreadNowLine } from "./ThreadNowLine";
 import ThreadSession, { threadShowsCopy } from "./ThreadSession";
-import { ShellCommand } from "./ToolInspector";
+import { ShellCommandBlock } from "./ToolInspector";
 import { InlineButton } from "./ui/Button";
 
 // Follows PendingSubagentRow in apps/web/src/components/chat/BackgroundWorkDetails.tsx.
@@ -76,7 +76,7 @@ function TaskStatus(props: { task: IBackgroundTask }) {
   );
 }
 
-function TaskRow(props: { task: IBackgroundTask }) {
+function TaskRow(props: { task: IBackgroundTask; several: boolean }) {
   const session = useProvider(ThreadSession);
   const sessionState = useEntity(session);
   const output = () => {
@@ -95,30 +95,18 @@ function TaskRow(props: { task: IBackgroundTask }) {
       </Show>
       <Show when={props.task.Command}>
         {(command) => (
-          <div class="overflow-hidden rounded-lg border border-border bg-code select-text">
-            <div class="flex items-baseline gap-2 bg-foreground/5 px-3 py-1.5 font-mono text-[11px] leading-relaxed wrap-anywhere whitespace-pre-wrap">
-              <span aria-hidden="true" class="text-muted-foreground select-none">
-                $
-              </span>
-              <div class="min-w-0 flex-1">
-                <ShellCommand command={command()} />
-              </div>
+          <ShellCommandBlock
+            command={command()}
+            status={
               <Show when={props.task.CommandAsTitle}>
                 <TaskStatus task={props.task} />
               </Show>
-            </div>
+            }
+          >
             <Show when={output()} keyed>
-              {(key) => (
-                <div
-                  role="region"
-                  aria-label="Output"
-                  class="border-t border-border px-3 py-1.5 empty:hidden"
-                >
-                  <CommandOutput itemId={key} />
-                </div>
-              )}
+              {(key) => <CommandOutput itemId={key} compact={props.several} />}
             </Show>
-          </div>
+          </ShellCommandBlock>
         )}
       </Show>
     </div>
@@ -191,7 +179,15 @@ function Details(props: { id: string; line: IBackgroundLine }) {
               <Branch
                 last={index() === props.line.Others.length - 1 && props.line.Watches.length === 0}
               >
-                <TaskRow task={task()} />
+                <TaskRow
+                  task={task()}
+                  several={
+                    props.line.Agents.length +
+                      props.line.Others.length +
+                      props.line.Watches.length >
+                    1
+                  }
+                />
               </Branch>
             )}
           </For>

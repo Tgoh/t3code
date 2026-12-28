@@ -1882,6 +1882,7 @@ describe("work started by events", () => {
       server.runtime.dispatch(toggleRowExpanded, server.sessionId(), id, {
         ThreadId: "source",
         Fetch: "detail",
+        Revision: "live",
       });
 
     await expand("tool-1");
@@ -1899,6 +1900,61 @@ describe("work started by events", () => {
 
     await server.runtime.dispatch(toggleRowExpanded, server.sessionId(), "tool-1");
     expect(Object.keys(details())).toEqual(["tool-2", "tool-3"]);
+  });
+
+  it("an open command row fetches its item again once the item is revised, and a closed one doesn't", async () => {
+    const asked: string[] = [];
+    const server = await connect({
+      commands: {
+        turnItem: (effect: ITurnItemRequest) => {
+          asked.push(effect.ItemId);
+          return { ...commandItem(effect.ItemId, "run-1", 1), output: `read ${asked.length}` };
+        },
+      },
+    });
+    const sent = (status: string, updatedAt: string) => ({
+      ...commandItem("cmd-1", "run-1", 1),
+      status,
+      updatedAt,
+      outputOmitted: true,
+    });
+    let sequence = 1;
+    const revise = async (status: string, updatedAt: string) => {
+      sequence += 1;
+      await server.sendThread({
+        kind: "event",
+        sequence,
+        event: event("turn-item.updated", sent(status, updatedAt)),
+      } as IWireThreadItem);
+      await settled();
+    };
+    await server.open();
+    await server.sendThread(
+      snapshotOf(
+        {
+          ...emptyProjection(),
+          runs: [run("run-1", 1)],
+          turnItems: [sent("running", "2026-01-01T00:00:01.000Z")],
+        } as never,
+        1,
+      ),
+    );
+    const toggle = async (Revision: string) => {
+      const source = { ThreadId: THREAD_ID, Fetch: "detail", Revision } as const;
+      await server.runtime.dispatch(toggleRowExpanded, server.sessionId(), "cmd-1", source);
+      await settled();
+    };
+    await toggle("live");
+    await revise("running", "2026-01-01T00:00:02.000Z");
+    expect(asked).toHaveLength(1);
+
+    await revise("completed", "2026-01-01T00:00:03.000Z");
+    expect(asked).toHaveLength(2);
+    expect(server.session().ToolDetails["cmd-1"]).toMatchObject({ Item: { output: "read 2" } });
+
+    await toggle("live");
+    await revise("completed", "2026-01-01T00:00:04.000Z");
+    expect(asked).toHaveLength(2);
   });
 
   it("leaving the thread or covering it with a page closes the details popover", async () => {
