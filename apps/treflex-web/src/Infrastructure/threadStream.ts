@@ -11,9 +11,10 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import type { ResourceImplementation } from "treflex";
 
+import { readBoundedThread } from "./boundedThread";
 import { followItems } from "./followItems";
-import { threadMissing } from "./missingThread";
 import { encodeThreadItem } from "./threadItemCodec";
+import { type IThreadCopy, threadCopy } from "./threadCopy";
 import type { IWireThreadItem } from "./wire";
 
 declare module "treflex" {
@@ -22,6 +23,7 @@ declare module "treflex" {
       params: { EnvironmentId: string; ThreadId: string };
       message:
         | { Item: IWireThreadItem }
+        | { Copy: IThreadCopy }
         | { Resubscribing: true }
         | { Missing: true }
         | { Failed: string };
@@ -46,10 +48,17 @@ export const threadStream: ResourceImplementation<"threadStream"> = (params, r) 
   let retrying = false;
   let checked = cursor > 0;
   let reported: string | null = null;
+  const showCopy = async () => {
+    const copy = await threadCopy(params.EnvironmentId, params.ThreadId);
+    if (copy === null || r.signal.aborted) return;
+    await r.emit({ Copy: copy });
+    cursor = copy.snapshotSequence;
+  };
+  const seeded = cursor === 0 ? showCopy() : Promise.resolve();
   const items = subscribeDynamicWithSession(
     ORCHESTRATION_V2_WS_METHODS.subscribeThread,
     () =>
-      Effect.promise(() => r.emit({ Resubscribing: true })).pipe(
+      Effect.promise(() => seeded.then(() => r.emit({ Resubscribing: true }))).pipe(
         Effect.map(() => ({
           threadId: ThreadId.make(params.ThreadId),
           requestCompletionMarker: true,
@@ -67,7 +76,12 @@ export const threadStream: ResourceImplementation<"threadStream"> = (params, r) 
           r.status("retrying");
           if (!checked) {
             checked = true;
-            if (await threadMissing(params.ThreadId)) return r.emit({ Missing: true });
+            const read = await readBoundedThread(params.ThreadId);
+            if (read === "missing") return r.emit({ Missing: true });
+            if (read !== null && read.snapshotSequence >= cursor) {
+              await r.emit({ Item: { kind: "snapshot", ...read } });
+              cursor = read.snapshotSequence;
+            }
           }
           const failure = loadFailureText(cause);
           if (cursor > 0 || failure === reported) return;

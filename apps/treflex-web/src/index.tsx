@@ -157,6 +157,7 @@ import { scheduledTaskImplementations, scheduledTasks } from "./Infrastructure/s
 import { serverConfigStream } from "./Infrastructure/serverConfigStream";
 import { pullRequestListImplementations } from "./Infrastructure/pullRequestListImpl";
 import { pullRequestChanges, pullRequestImplementations } from "./Infrastructure/pullRequestsImpl";
+import { dropShellCopyImpl, keepShellImpl } from "./Infrastructure/shellCopy";
 import { shellStream } from "./Infrastructure/shellStream";
 import { rememberedPanelImpl, rememberPanelImpl } from "./Infrastructure/rightPanelMemory";
 import { panelIsSheetImpl } from "./Infrastructure/panelLayout";
@@ -172,6 +173,11 @@ import { terminalSession } from "./Infrastructure/terminalSession";
 import { textGeneratorImplementations } from "./Infrastructure/textGeneratorsImpl";
 import { vcsStatus } from "./Infrastructure/vcsStatus";
 import { workflowImplementations, workflowRuns } from "./Infrastructure/workflowsImpl";
+import {
+  dropThreadCopyImpl,
+  keepOnlyCopiesOfImpl,
+  keepThreadImpl,
+} from "./Infrastructure/threadCopy";
 import { threadHistoryPageImpl } from "./Infrastructure/threadHistory";
 import { threadStream } from "./Infrastructure/threadStream";
 import { moveThreadImpl } from "./Infrastructure/threadWorkspaceImpl";
@@ -208,6 +214,11 @@ provideMinute(runtime);
 if (import.meta.env.DEV) installDevHook(runtime);
 runtime.registerImplementation(environmentInfoImpl);
 runtime.registerImplementation(threadHistoryPageImpl);
+runtime.registerImplementation(keepThreadImpl);
+runtime.registerImplementation(dropThreadCopyImpl);
+runtime.registerImplementation(keepShellImpl);
+runtime.registerImplementation(dropShellCopyImpl);
+runtime.registerImplementation(keepOnlyCopiesOfImpl);
 runtime.registerImplementation(startTurnImpl);
 runtime.registerImplementation(stopThreadImpl);
 runtime.registerImplementation(forceStopImpl);

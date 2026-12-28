@@ -861,6 +861,10 @@ export function* confirmThreadArchive(draft: IEnvironment): SelectorGenerator<bo
   return draft.Local.ClientSettings?.confirmThreadArchive ?? false;
 }
 
+export function* confirmTerminalClose(draft: IEnvironment): SelectorGenerator<boolean> {
+  return draft.Local.ClientSettings?.confirmTerminalClose ?? true;
+}
+
 export function* confirmThreadDelete(draft: IEnvironment): SelectorGenerator<boolean> {
   return draft.Local.ClientSettings?.confirmThreadDelete ?? true;
 }

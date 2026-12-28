@@ -415,6 +415,9 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   const build = Effect.fn("WorkflowRuntime.build")(function* (
     definitions: ReadonlyArray<WorkflowDefinition>,
   ) {
+    // Turning workflows off closes this scope, then waits for a reload under way. An engine built
+    // in a closed scope never comes up, so neither would end.
+    if (outer.state._tag === "Closed") return Exit.interrupt();
     const scope = yield* Scope.fork(outer);
     const layerEngine = yield* engine;
     imported = true;

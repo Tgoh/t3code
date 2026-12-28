@@ -12,12 +12,13 @@ import { RightPanelTabs } from "./RightPanelTabs";
 import { DEFAULT_PANEL_WIDTH, panelBasis } from "./rightPanelWidth";
 import { SurfaceLauncher } from "./SurfaceLauncher";
 import type { ISurfaceAction, ISurfaceKind } from "./surfaces";
-import { closeTerminal, openTerminal } from "./Terminal";
+import { closeTerminal } from "./Terminal";
+import { TerminalTab } from "./TerminalPanel";
 import ThreadSession, {
   hideRightPanel,
+  openTerminalTab,
   panels,
   resizeRightPanel,
-  restoreSize,
 } from "./ThreadSession";
 import { SheetBackdrop, sheetPopupVariants } from "./ui/Sheet";
 import { createMediaQuery, enterPanel, PANEL_SHEET_QUERY } from "./viewport";
@@ -37,23 +38,13 @@ export const RIGHT_PANEL_SHEET = `${sheetPopupVariants({ side: "right", surface:
 
 /** How the thread's page lays its right panel out: beside the chat, over it, or as a sheet. */
 export function usePanelLayout() {
-  const session = useProvider(ThreadSession);
-  const sessionState = useEntity(session);
-  const sessionPanels = useSelect(panels, session);
-  const dispatch = useDispatch();
-  const open = () => sessionPanels().RightPanelOpen;
+  const sessionPanels = useSelect(panels, useProvider(ThreadSession));
   const maximized = () => sessionPanels().RightPanelMaximized;
   const narrow = createMediaQuery(PANEL_SHEET_QUERY);
   return {
-    open,
+    open: () => sessionPanels().RightPanelOpen,
     maximized,
     sheet: () => narrow() && !maximized(),
-    openTerminalDrawer: () => {
-      // The drawer opens in the thread's column, which a sheet or a maximized panel covers.
-      const empty = sessionState().Panels.Right.FrontId === null;
-      void dispatch(narrow() || empty ? hideRightPanel : restoreSize, session);
-      void dispatch(openTerminal, sessionState().Terminal.$Id);
-    },
   };
 }
 
@@ -84,8 +75,8 @@ export function PanelRow(props: { layout: IPanelLayout; children: JSX.Element })
 }
 
 /**
- * The right panel with its tabs, launcher, files, diff and browser. `children` shows every other
- * kind of tab.
+ * The right panel with its tabs, launcher, files, diff, terminals and browser. `children` shows
+ * every other kind of tab.
  */
 export function RightPanelFrame(props: {
   layout: IPanelLayout;
@@ -108,6 +99,10 @@ export function RightPanelFrame(props: {
   const diff = () => {
     const surface: ISurface | null = shown();
     return surface?.Kind === "diff" ? surface.Panel : null;
+  };
+  const terminal = () => {
+    const surface: ISurface | null = shown();
+    return surface?.Kind === "terminal" ? surface.Panel : null;
   };
   const browserTab = () => {
     const surface: ISurface | null = shown();
@@ -162,6 +157,11 @@ export function RightPanelFrame(props: {
           </Match>
           <Match when={diff()} keyed>
             {(panel) => <DiffPanel panel={panel} />}
+          </Match>
+          <Match when={terminal()} keyed>
+            {(panel) => (
+              <TerminalTab state={panel} onNew={() => void dispatch(openTerminalTab, session)} />
+            )}
           </Match>
           <Match when={browserTab()} keyed>
             {(tabId) => (

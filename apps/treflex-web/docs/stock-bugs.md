@@ -285,7 +285,7 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Where:** `build` in `make`, `apps/server/src/workflows/WorkflowRuntime.ts`, reached from `turn` in `gate`.
 - **What goes wrong:** a change to a workflow file, or removing one, rebuilds the engine, which first gives a step still running up to 15 seconds to end. Switching off in that time closes the scope the new engine is about to be built in, then waits for the rebuild, which never finishes. The server never logs "Workflows are off", and switching on again waits behind it. The Workflows page stays on its loading rows, `t3 workflow list` never answers, and no run moves. Without a file change, switching off with a step running takes up to 15 seconds and then works.
 - **Status:** reproduced twice on 2026-12-28, on a Windows dev server with a step running and a broken workflow file removed a few seconds before the switch. Not tried on another system.
-- **Treflex:** shares it, as the fault is the server's.
+- **Treflex:** not affected; this fork's server doesn't start an engine once workflows are being switched off.
 
 ## Workflows: a subagent or file link clicked in an agent's thread does nothing you can see
 

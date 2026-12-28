@@ -32,9 +32,9 @@ Replay and one provider are verified. A real Claude Haiku turn from this client 
 
 The RPC client decodes each stream item into `DateTime`s and the app encodes it back to hold plain data in the tree. This is negligible per delta (about 0.03 ms each way) but about 80 ms on a 1,000-item snapshot. If that matters, the fix is a protocol client without the decode, which `client-runtime` doesn't offer.
 
-## Mismatch: a cold open takes a full socket snapshot
+## Mismatch: a thread not opened here before waits for the server
 
-The stock client loads the first snapshot over HTTP and falls back to the socket, and seeds it from a thread cache it persists. This client always uses the socket and persists nothing, so a reload, or opening a thread not viewed in the last five minutes, waits for a snapshot. Reconnects and returns to a retained thread resume from the cursor.
+Both clients show the sidebar's list and any thread they've kept on the device at once and resume from there, and both ask the socket first for a thread they haven't. Stock also keeps the latest page of threads that finish while nobody views them, and the server's config, without which this client shows a model's slug for its name until the socket connects.
 
 ## Mismatch: `thread.removed` doesn't say why
 
@@ -146,12 +146,12 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 - Assistant markdown is lexed whole on every delta, though only the changed block re-renders. A delta takes about 1 ms at 2 KB, 2.3 ms at 10 KB, 6 ms at 30 KB and 19 ms at 100 KB before layout, so only a very long message overruns a frame.
 - A tab for a shell another client or an agent opened shows a finished shell as exited, with a Restart button, where stock starts it again on opening the drawer. The tab goes if stock has that shell on screen as it exits, since stock then closes it on the server, or once the server holds more than 128 finished shells. The server reports both the same way as a close by a person, with no reason given.
 - A failed attach retries on the next socket session, or from the shell's Restart button.
-- Closing a shell doesn't ask first, where stock does by default. It waits for the server and shows a failure on its pane, with no fallback to typing `exit`. Stock closes the tab at once and types `exit` if the close fails.
+- Closing a shell waits for the server and shows a failure on its pane, with no fallback to typing `exit`. Stock closes the tab at once and types `exit` if the close fails.
 - A second viewer's grid isn't followed: the server sizes the PTY to the smallest viewer, and this client still draws its own size.
 - A shell keeps the directory it started in; only a new tab follows a worktree the thread gains since.
 - A thread deleted elsewhere while closed keeps its remembered drawer in `localStorage`, for the reason under `thread.removed`.
 - Terminal links: a path opens in the editor, and a URL in a new browser tab, not stock's in-app preview.
-- The terminal has no "add selection to the composer" action, and a right-click shows the browser's menu, not stock's (Copy, Paste, Select all, Jump to latest).
+- The terminal's right-click menu needs the browser to send a `contextmenu` event for a long press, as stock's does. Safari on an iPhone doesn't send one, so the menu can't be opened there. After Add to chat the cursor stays in the terminal, where stock moves it to the message box.
 - On a Windows server, Alt+Left and Alt+Right go to the shell as the emulator sends them, not as stock's word movement, which PowerShell doesn't understand (see `stock-bugs.md`).
 - The terminal doesn't pass `providerInstanceId`, as stock's default launch doesn't.
 - The benchmark uses a generated fixture: `~/.t3` doesn't exist here and the dev home holds only a few short threads.
@@ -221,7 +221,7 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 - Thread details, publishing: the provider, visibility and protocol start fresh each time, where stock keeps the last ones. Setup Required shows what to do in the dialog, where stock opens the Source control settings page.
 - Thread details, branches: checking out a pull request fetches it again each time its reference is typed, where stock keeps recent ones. Its dialog opens without focus on touch, so the keyboard stays down, where stock's takes focus everywhere.
 - Thread details, scripts: there's no Settings page listing scripts across projects. `editor.openFavorite` isn't handled.
-- Right panel: the launcher and the "+" menu open Terminal (as the drawer, where stock opens a tab), Files, Diff, Pull request, Linked items, Subagents, Side chat and Browser; Device is listed but disabled.
+- Right panel: the launcher and the "+" menu list Device but disable it.
 - Browser tab: a page an agent opens joins the panel's tabs and nothing more, where stock floats it over the chat, or brings its tab to the front when the agent asks for that. With the panel open and no tabs in it, the page does show. The floating player has a grip beside its buttons to drag it by. Where the chat is too narrow to make room for it, as on a phone, it starts at the top, where stock starts it over the chat's last lines. Dragged over the details card it covers the card, where stock shrinks the card. A page that can't be reached says so in the player, where stock's shows only what the browser drew. The player's separate window stays open when its page becomes a PDF, where stock closes it. The browser profiles and recording rate chosen in the desktop app aren't reported to the server (stock's `BrowserProfileReporter.ts`). The empty page starts lower, clear of the control bar. Left out because stock has them only in the desktop app:
   - finding text in the page
   - annotating the page and picking elements
