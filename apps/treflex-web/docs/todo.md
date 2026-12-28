@@ -77,6 +77,12 @@ For Tam to pick from: the Workflows page and inbox; cancelling a running push; h
 
 Each item groups related gaps from `issues.md`, which lists them in full. They can run in parallel, apart from items that touch the same view.
 
+- **The other thread banners** (`apps/web/src/components/chat/ThreadActivityBanners.tsx`), in this order. The first two and the goal are lines at the end of the timeline, beside the background work line; the others sit with the message box's banners.
+  1. A subagent or side chat waiting on you, with Open approval or Open question.
+  2. An agent that doesn't respond to Stop, with Force stop.
+  3. The checkout moved off the thread's branch, with Restore branch.
+  4. The thread's goal, with Resume and Clear.
+  5. Pi extension status.
 - **Terminal.** See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
 - **Right panel surfaces.** Pull request and Browser, which the launcher lists but disables (Tam left the order open, 2026-11-23). Keep right-panel changes from the diff panel and these from running at once.
   - Files cases not tried on a real iPhone: commenting on and quoting a file's lines (whether the keyboard opens with the card and leaves it in view, whether the iOS Copy menu covers the toolbar, whether tapping Quote or Comment keeps the selection, and tapping or dragging the line numbers and the + button), the find panel and heading links in rendered Markdown, touch scrolling a very long text file or table, scrolling inside an HTML page, a font's specimen, a notebook with long code cells and tables, a spreadsheet (where a touch that starts a scroll also selects the cell under it, as in stock), a long Word file or slide deck and selecting a Word file's text, an OpenDocument or rich text file, an archive's list and a database's table, an EPUB (scrolling a chapter, its links, narration, and playing a sound or video inside one), and a PDF: scrolling, pinching to zoom and selecting its text. Not tried in the whole app: Word, Excel and PowerPoint files attached to a message, and a PDF in the browser's own viewer, which the preview browser doesn't have.
