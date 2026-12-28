@@ -91,17 +91,22 @@ export function CloudModelRow(props: { model: string }) {
             </Show>
           }
         >
-          <ComboboxTrigger
-            aria-label="OpenRouter model"
-            class={selectTriggerClass("sm", "w-full md:w-64")}
-            onOpen={(trigger) => {
-              setQuery("");
-              setOpen(open() === null ? trigger : null);
-            }}
-          >
-            <span class="min-w-0 truncate">{chosen()?.name ?? props.model}</span>
-            <SelectChevron />
-          </ComboboxTrigger>
+          <div class="grid w-full min-w-0 gap-1 md:w-64">
+            <ComboboxTrigger
+              aria-label="OpenRouter model"
+              class={selectTriggerClass("sm")}
+              onOpen={(trigger) => {
+                setQuery("");
+                setOpen(open() === null ? trigger : null);
+              }}
+            >
+              <span class="min-w-0 truncate">{chosen()?.name ?? props.model}</span>
+              <SelectChevron />
+            </ComboboxTrigger>
+            <Show when={chosen()}>
+              {(held) => <p class="m-0 truncate text-xs text-muted-foreground">{held().id}</p>}
+            </Show>
+          </div>
           <Presence when={open()} keyed>
             {(trigger) => (
               <Combobox value={props.model}>

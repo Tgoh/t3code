@@ -101,7 +101,7 @@ export function VoiceSetup() {
         title="Transcribe with"
         description={about()}
         control={
-          <>
+          <div class="flex w-full min-w-0 items-center gap-2 md:w-auto">
             <Select value={chosen()} onValueChange={choose}>
               <SelectTrigger size="sm" class={rowSelect} aria-label="Transcribe with">
                 <SelectValue placeholder="Choose…">
@@ -149,7 +149,7 @@ export function VoiceSetup() {
                 </Button>
               )}
             </Show>
-          </>
+          </div>
         }
       />
       <Show when={asked()} keyed>
