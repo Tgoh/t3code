@@ -10,6 +10,7 @@ import {
 } from "treflex";
 import { createProvider } from "treflex-solid";
 
+import { type IEnvironment, sessionOf } from "./Environment";
 import type { IIssueReference } from "./Infrastructure/issues";
 import { getDefaultIssuePanel, type IIssuePanel, issueKey } from "./Issue";
 import { issuesOf, openSurface } from "./RightPanel";
@@ -18,6 +19,7 @@ import { type IThreadSession, panelChanged } from "./ThreadSession";
 declare module "treflex" {
   interface ResourceRegistry {
     "LinkedIssue/Look": { type: "issueLook" };
+    "IssueSum/State": { type: "issuesState" };
   }
 }
 
@@ -76,6 +78,38 @@ export const followIssue = action(function* followIssue(draft: ILinkedIssue): Ac
       Summaries: draft.Summaries,
     },
   });
+});
+
+/** A thread's issues, as its sidebar row sums them up. */
+export interface IIssueSum extends Entity<IIssueSum> {
+  EnvironmentId: string;
+  References: IIssueReference[];
+}
+
+export const followIssueSum = action(function* followIssueSum(
+  draft: IIssueSum,
+  summaries: boolean,
+): ActionGenerator {
+  yield* openResource(draft, "IssueSum/State", {
+    type: "issuesState",
+    params: {
+      EnvironmentId: draft.EnvironmentId,
+      References: draft.References.map((reference) => ({ ...reference })),
+      Summaries: summaries,
+    },
+  });
+});
+
+export const IssueSum = createProvider<IIssueSum>("IssueSum", { component: true });
+
+/** Shows an issue in a thread's right panel, whether or not the thread is open. */
+export const openThreadIssue = action(function* openThreadIssue(
+  draft: IEnvironment,
+  threadId: string,
+  link: ThreadIssueLink,
+): ActionGenerator {
+  const session = yield* sessionOf(draft, threadId);
+  yield* openIssue(session, issueReference(link), link.url, link.displayKey);
 });
 
 /** Shows an issue in a right panel tab, the one that already holds it if any does. */

@@ -10,6 +10,11 @@ import {
   pullRequestConversationThreads,
   type PullRequestDetail,
 } from "@t3tools/contracts";
+import {
+  parsePullRequestAnchor,
+  pullRequestAnchorMatchesUrl,
+  resolvePullRequestReviewAnchor,
+} from "@t3tools/shared/pullRequestAnchor";
 
 // Follows apps/web/src/components/pullRequest/pullRequestDetail.logic.ts.
 
@@ -132,6 +137,25 @@ export function conversationItems(activity: PullRequestActivity): IConversationI
 
 export const itemComments = (item: IConversationItem): PullRequestComment[] =>
   item.Kind === "comment" ? [item.Root] : [item.Root, ...item.Replies];
+
+/** The comment a link names, or null when the activity doesn't have it. */
+export function linkedComment(
+  url: string,
+  activity: PullRequestActivity,
+): PullRequestComment | null {
+  const place = parsePullRequestAnchor(url);
+  if (place?.kind !== "timeline") return null;
+  const anchor = resolvePullRequestReviewAnchor(
+    place.anchor,
+    activity.comments,
+    activity.reviewThreads,
+  );
+  return (
+    conversationItems(activity)
+      .flatMap(itemComments)
+      .find((comment) => pullRequestAnchorMatchesUrl(anchor, comment.url)) ?? null
+  );
+}
 
 export const commentCount = (items: readonly IConversationItem[]): number =>
   items.reduce((count, item) => count + itemComments(item).length, 0);

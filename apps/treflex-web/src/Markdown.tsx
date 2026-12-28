@@ -145,6 +145,8 @@ import {
 import { blockTasks, blockTokens, containsHtml } from "./markdownTokens";
 import { opensInBrowser, useBrowserTab } from "./openInBrowser";
 import OpenThread, { type IOpenThread } from "./OpenThread";
+import { usePullRequestLinkCard } from "./PullRequestLinkCard";
+import { useOpenPullRequestLink } from "./pullRequestLinks";
 import type { IHostMarkdown } from "./pullRequestMarkdown";
 import { EXTERNAL_LINK, sanitizeHtml, THREAD_LINK, THREAD_LINK_UNAVAILABLE } from "./sanitize";
 import { StreamedCode } from "./StreamedCode";
@@ -802,6 +804,7 @@ function OtherLinkToken(props: ITokenProps) {
   const file = createMemo(() =>
     fileLinkFromHref(link().href, files.cwd(), files.baseDir(), files.host()),
   );
+  const pullRequestCard = usePullRequestLinkCard(() => link().href);
   const [viewing, setViewing] = createSignal<IMediaTarget | null>(null);
   const inner = () => (
     <FileLinkContext value={{ ...files, inLink: true, mentions: false }}>
@@ -835,6 +838,7 @@ function OtherLinkToken(props: ITokenProps) {
                 {...(EXTERNAL_LINK.test(link().href)
                   ? { target: "_blank", rel: "noopener noreferrer" }
                   : {})}
+                {...pullRequestCard()}
                 onClick={(event) => {
                   const media = webMediaLinkTarget(link().href);
                   if (media === null || event.defaultPrevented || !isPlainClick(event)) return;
@@ -2376,6 +2380,7 @@ export function Markdown(props: {
     embedded: untrack(() => props.embeddedIn) !== undefined,
     page,
   };
+  const openPullRequestLink = useOpenPullRequestLink(threadless);
   // The browser mustn't follow the link itself: that would put it in the app's own address.
   const openFragment = (event: MouseEvent, root: Element) => {
     const href = (event.target as Element).closest('a[href^="#"]')?.getAttribute("href");
@@ -2410,6 +2415,8 @@ export function Markdown(props: {
     openHtmlThreadLink(event);
     openHtmlWorkflowLink(event);
     openFragment(event, root);
+    const href = (event.target as Element).closest("a[href]")?.getAttribute("href");
+    if (href != null) openPullRequestLink(event, href);
   };
   const [linkMenu, setLinkMenu] = createSignal<ILinkMenu | null>(null);
   const webLinkOf = (event: Event) => {
@@ -2487,7 +2494,7 @@ export function Markdown(props: {
               {(menu) => (
                 <LinkMenu
                   menu={menu()}
-                  inThread={files.thread !== null}
+                  threadId={files.thread?.().ThreadId ?? null}
                   onClose={() => setLinkMenu(null)}
                 />
               )}

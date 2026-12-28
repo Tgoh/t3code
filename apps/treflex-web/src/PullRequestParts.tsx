@@ -18,6 +18,8 @@ import type { JSX } from "@solidjs/web";
 import {
   type Accessor,
   createContext,
+  createEffect,
+  createMemo,
   createSignal,
   For,
   onSettled,
@@ -30,12 +32,17 @@ import { useDispatch, useEntity, useInFlight, useProvider, useSelect } from "tre
 import type { IEnvMode } from "./draftWorkspace";
 import Environment from "./Environment";
 import { minute } from "./Infrastructure/clock";
-import type { IPullRequestReference } from "./Infrastructure/pullRequests";
 import { ChevronRight, SmilePlus } from "./icons";
+import { isEditable } from "./keybindings";
 import { addCommentToChat } from "./LinkedPullRequests";
 import { type IPullRequestPanel, pullRequestKey, refreshPullRequest } from "./PullRequest";
 import { commentRecord, pullRequestRecord } from "./pullRequestContext";
-import type { IConversationItem, IThreadItem } from "./pullRequestConversation";
+import {
+  type IConversationItem,
+  itemComments,
+  type IThreadItem,
+  linkedComment,
+} from "./pullRequestConversation";
 import {
   findingKey,
   fixFindingTask,
@@ -68,6 +75,14 @@ export interface IPullRequestPage {
   completions: Accessor<ICompletions>;
   /** Null outside a thread, which leaves no composer to add to. */
   addToChat: ((item: IConversationItem) => void) | null;
+  /** The id of the comment the last link followed here names. */
+  linked: Accessor<string | null>;
+  /**
+   * Names the fold that holds these: one a link points into gets a name of its own for each time
+   * it's followed, so it opens again after being folded.
+   */
+  foldName: (name: string, items: readonly IConversationItem[]) => string;
+  isLinked: (items: readonly IConversationItem[]) => boolean;
   work: IPullRequestWork;
 }
 
@@ -77,11 +92,6 @@ export const Threadless = createContext(false);
 /** The thread a pull request is shown in, or null where no thread is. */
 export const usePullRequestThread = () =>
   useContext(Threadless) ? null : useProvider(ThreadSession);
-
-/** Opens another pull request beside the one shown, where that isn't the thread's to do. */
-export const PullRequestOpener = createContext<((reference: IPullRequestReference) => void) | null>(
-  null,
-);
 
 /**
  * What can be asked of an agent about a pull request: in the thread that shows it, or in a new one
@@ -159,7 +169,18 @@ export function PullRequestPage(props: {
   );
   const { session } = work;
   const dispatch = useDispatch();
+  const linked = createMemo(() => {
+    const { Place, Activity } = props.panel;
+    if (Place === null || Activity === null) return null;
+    return linkedComment(Place.Url, Activity)?.id ?? null;
+  });
+  const isLinked = (items: readonly IConversationItem[]) =>
+    linked() !== null &&
+    items.some((item) => itemComments(item).some((comment) => comment.id === linked()));
   const page: IPullRequestPage = {
+    linked,
+    isLinked,
+    foldName: (name, items) => (isLinked(items) ? `${name}:${props.panel.Place?.Id}` : name),
     panel: () => props.panel,
     detail: () => props.detail,
     host: untrack(() => props.host),
@@ -261,6 +282,8 @@ const STICKY_TOLERANCE = 1;
 /** A part of a tab that folds under its heading. It has to be a direct child of the scroller. */
 export function Section(props: {
   title: string;
+  /** What a link to the section finds it by. */
+  name?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   actions?: JSX.Element;
@@ -285,12 +308,16 @@ export function Section(props: {
         section = element;
       }}
       aria-label={props.title}
+      data-section={props.name}
+      tabindex={props.name === undefined ? undefined : -1}
+      class="outline-none"
     >
       <Collapsible open={props.open} onOpenChange={setOpen}>
         <div
           ref={(element) => {
             heading = element;
           }}
+          data-section-heading
           class="sticky top-0 z-10 flex w-full items-center bg-background pr-4"
         >
           <CollapsibleTrigger class="flex min-w-0 flex-1 items-center gap-1.5 px-4 py-3 text-left text-xs font-medium text-muted-foreground hover:text-foreground">
@@ -408,43 +435,93 @@ export const lastScroll = (name: string): number => scrolledTo.get(name) ?? 0;
 
 const SCROLL_INTENT = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
 
-// Follows holdScrollTop in apps/web/src/components/pullRequest/holdLinkedNodeInView.ts.
-/** Keeps the scroller at `top` while the content that reached it loads, until the person scrolls. */
-function holdScroll(scroller: HTMLElement, top: number, onStop: () => void): () => void {
+// Follows holdScrollTop and holdLinkedNodeInView in
+// apps/web/src/components/pullRequest/holdLinkedNodeInView.ts.
+/** Keeps the scroller where `align` puts it while its content loads, until the person scrolls. */
+function holdScroll(scroller: HTMLElement, align: () => void, onStop?: () => void): () => void {
   const controller = new AbortController();
-  const observer = new ResizeObserver(() => {
-    scroller.scrollTop = top;
-  });
+  const observer = new ResizeObserver(align);
   const stop = () => {
     observer.disconnect();
     controller.abort();
-    onStop();
+    onStop?.();
   };
   for (const child of scroller.children) observer.observe(child);
   for (const type of SCROLL_INTENT)
     scroller.addEventListener(type, stop, { passive: true, signal: controller.signal });
-  scroller.scrollTop = top;
+  align();
   return stop;
 }
 
-/** A tab's scroller, which comes back where it was left. */
+export interface IFoundPlace {
+  Node: HTMLElement;
+  /** How far below the scroller's top it goes. */
+  Offset: () => number;
+}
+
+/** The last place each tab went to for a link, for this page's life. */
+const wentTo = new Map<string, number>();
+
+/** A tab's scroller, which comes back where it was left, or goes to the place a link names. */
 export function TabScroller(props: {
   /** Names the position among every scroller's: what's shown, the tab, and its order if it has one. */
   name: string;
   class?: string;
+  /** Finds the place a link names, once it's drawn, in a pull request's tab. Fixed for the mount. */
+  find?: (url: string, scroller: HTMLElement) => IFoundPlace | null;
   onScroll?: (scroller: HTMLElement) => void;
   children: JSX.Element;
 }) {
+  const find = untrack(() => props.find);
+  const page = find === undefined ? null : usePage();
   let element: HTMLDivElement | undefined;
   let holding = false;
-  onSettled(() => {
-    const top = untrack(() => lastScroll(props.name));
-    if (element === undefined || top === 0) return undefined;
-    holding = true;
-    return holdScroll(element, top, () => {
-      holding = false;
-    });
-  });
+  let stop: (() => void) | undefined;
+  let mounting = true;
+  const left = untrack(() => lastScroll(props.name));
+  const awaited = () => {
+    if (page === null) return null;
+    const { Place, $Id } = page.panel();
+    return Place !== null && wentTo.get($Id) !== Place.Id ? { ...Place, Panel: $Id } : null;
+  };
+  createEffect(
+    () => page && [page.panel().Place?.Id, page.panel().Activity, page.detail().body],
+    () => {
+      const scroller = element;
+      if (scroller === undefined) return;
+      const place = untrack(awaited);
+      const back = mounting || holding ? left : 0;
+      if (place === null && (back === 0 || holding)) return;
+      mounting = false;
+      stop?.();
+      holding = back > 0;
+      let found: IFoundPlace | null = null;
+      stop = holdScroll(
+        scroller,
+        () => {
+          if (found === null && place !== null) {
+            // A fold that opens for the link draws what it holds later.
+            found = find?.(place.Url, scroller) ?? null;
+            if (found !== null) {
+              holding = false;
+              wentTo.set(place.Panel, place.Id);
+              if (!isEditable(document.activeElement)) found.Node.focus({ preventScroll: true });
+            }
+          }
+          if (found === null) {
+            if (back > 0) scroller.scrollTop = back;
+          } else if (found.Node.isConnected) {
+            const { top } = found.Node.getBoundingClientRect();
+            scroller.scrollTop += top - scroller.getBoundingClientRect().top - found.Offset();
+          }
+        },
+        () => {
+          holding = false;
+        },
+      );
+    },
+  );
+  onSettled(() => () => stop?.());
   return (
     <div
       ref={(held) => {

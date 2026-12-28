@@ -20,10 +20,10 @@ import {
   Show,
   untrack,
 } from "solid-js";
-import { useDispatch, useEntity, useInFlight, useProvider, useSelect } from "treflex-solid";
+import { useDispatch, useEntity, useInFlight, useProvider } from "treflex-solid";
 
 import { copyText } from "./clipboard";
-import Environment, { threadCommand } from "./Environment";
+import Environment from "./Environment";
 import {
   ArrowDownUp,
   ArrowLeft,
@@ -50,8 +50,7 @@ import {
   TriangleAlert,
   Unlink2,
 } from "./icons";
-import { isLinkedHere, openPullRequests } from "./LinkedPullRequests";
-import { linkPullRequest } from "./newThreadWorkspace";
+import { openPullRequests } from "./LinkedPullRequests";
 import {
   type IPullRequestPanel,
   type IPullRequestTab,
@@ -91,6 +90,7 @@ import {
   pullRequestLook,
   ReviewSignal,
 } from "./pullRequestLook";
+import { useThreadLink } from "./pullRequestLinks";
 import { hostMarkdown } from "./pullRequestMarkdown";
 import {
   type IPullRequestWork,
@@ -108,7 +108,7 @@ import { PullRequestTimelineTab } from "./PullRequestTimelineTab";
 import { cancelEdit, editText, saveTitle } from "./PullRequestWriting";
 import { isWriting } from "./ReviewGuide";
 import { writeGuide } from "./ReviewGuides";
-import ThreadSession, { type IThreadSession } from "./ThreadSession";
+import ThreadSession from "./ThreadSession";
 import { Badge } from "./ui/Badge";
 import { Button, buttonVariants } from "./ui/Button";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
@@ -270,36 +270,14 @@ function ThreadLinkItem(props: {
   session: NonNullable<ReturnType<typeof usePullRequestThread>>;
   detail: PullRequestDetail;
 }) {
-  const environment = useProvider(Environment);
-  const thread = useEntity(props.session);
-  const dispatch = useDispatch();
-  const linked = useSelect(
-    (held: IThreadSession) => isLinkedHere(held, props.detail.url),
-    props.session,
+  const { linked, toggle } = useThreadLink(
+    () => props.session.$Id,
+    () => props.detail.url,
+    () => `Could not link the ${changeRequestTerms(props.detail.url).singular}`,
   );
-  const link = async () => {
-    const refused = await dispatch(linkPullRequest, props.session, props.detail.url);
-    if (refused === null) return;
-    toastManager.add({
-      type: "error",
-      title: `Could not link the ${changeRequestTerms(props.detail.url).singular}`,
-      description: refused,
-    });
-  };
-  const unlink = () => {
-    const { host, repository, number } = sourceControlClients.parseChangeRequestUrl(
-      props.detail.url,
-    )!.link;
-    void dispatch(threadCommand, environment, thread().ThreadId, {
-      Kind: "unlinkPullRequest",
-      Host: host,
-      Repository: repository,
-      Number: number,
-    });
-  };
   return (
     <Show when={linked() !== null}>
-      <MenuItem onClick={() => (linked() ? unlink() : void link())}>
+      <MenuItem onClick={toggle}>
         <Show when={linked()} fallback={<Link2 class="size-3.5" />}>
           <Unlink2 class="size-3.5" />
         </Show>

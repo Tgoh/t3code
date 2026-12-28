@@ -7,6 +7,7 @@ import type {
   PullRequestReviewVerdict,
   PullRequestStack,
 } from "@t3tools/contracts";
+import { parsePullRequestAnchor } from "@t3tools/shared/pullRequestAnchor";
 import {
   action,
   type ActionGenerator,
@@ -49,11 +50,13 @@ import {
 import {
   followActivity,
   followCode,
+  followCodeLink,
   type IPullRequestCode,
   leaveCode,
   openThreadIds,
   refreshCode,
 } from "./PullRequestCode";
+import { linkedComment } from "./pullRequestConversation";
 import { type IActing, type IReacting, unsettledReactions } from "./pullRequestRules";
 
 declare module "treflex" {
@@ -165,6 +168,16 @@ export interface IPullRequestPanel extends Entity<IPullRequestPanel>, IPullReque
   /** Reactions given or taken back here, by comment, until the host's list says the same. */
   Reacting: IReacting;
   LastReaction: number;
+  Place: IPullRequestPlace | null;
+}
+
+/** The place in a pull request that the last link followed to it names. */
+export interface IPullRequestPlace {
+  Url: string;
+  /** Changes when a link asks for the same place again. */
+  Id: number;
+  /** The host was asked again for a comment the server had no record of. */
+  Asked: boolean;
 }
 
 export interface IPullRequestEdit {
@@ -219,6 +232,7 @@ export const getDefaultPullRequestPanel = (
   Resolving: {},
   Reacting: {},
   LastReaction: 0,
+  Place: null,
 });
 
 // Follows pullRequestSurfaceId in apps/web/src/rightPanelStore.ts.
@@ -323,26 +337,63 @@ export const loadStack = action(
 
 export const loadActivity = action(
   function* loadActivity(draft: IPullRequestPanel): OpenGenerator {
-    const [failure, activity] = yield* attempt(
-      open(pullRequestActivityEffect(pullRequestTarget(draft))),
-      ServerError,
-    );
-    if (failure) {
-      draft.ActivityError = failure.message;
-      yield* followActivity(draft, openThreadIds(draft.Activity));
+    for (let asked = false; ; asked = true) {
+      const [failure, activity] = yield* attempt(
+        open(pullRequestActivityEffect(pullRequestTarget(draft))),
+        ServerError,
+      );
+      const wasOpen = openThreadIds(draft.Activity);
+      if (failure) draft.ActivityError = failure.message;
+      else {
+        delete draft.ActivityError;
+        draft.Activity = activity;
+        draft.Approved = false;
+        const loaded = Object.values(draft.Code?.Loaded ?? {}).flatMap(({ Comments }) => Comments);
+        draft.Reacting = unsettledReactions(draft.Reacting, activity, loaded);
+        draft.ActivityReadAt = yield* clockNowEffect();
+      }
+      yield* followActivity(draft, wasOpen);
+      if (!lacksPlace(draft)) return;
+      if (!failure && !asked) {
+        // What the server remembers can be older than the comment a link names.
+        const [refusal] = yield* attempt(
+          open(forgetPullRequestEffect(pullRequestTarget(draft))),
+          ServerError,
+        );
+        if (!refusal) continue;
+      }
+      if (draft.Place !== null) draft.Place.Asked = true;
       return;
     }
-    delete draft.ActivityError;
-    const wasOpen = openThreadIds(draft.Activity);
-    draft.Activity = activity;
-    draft.Approved = false;
-    const loaded = Object.values(draft.Code?.Loaded ?? {}).flatMap(({ Comments }) => Comments);
-    draft.Reacting = unsettledReactions(draft.Reacting, activity, loaded);
-    draft.ActivityReadAt = yield* clockNowEffect();
-    yield* followActivity(draft, wasOpen);
   },
   { whileRunning: "restart" },
 );
+
+const lacksPlace = ({ Place, Activity }: IPullRequestPanel): boolean =>
+  Place !== null &&
+  !Place.Asked &&
+  parsePullRequestAnchor(Place.Url)?.kind === "timeline" &&
+  (Activity === null || linkedComment(Place.Url, Activity) === null);
+
+// Follows linkedTab in apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx.
+/**
+ * Shows the tab that holds the place a link names, which that tab then scrolls to. A link to the
+ * pull request itself leaves the tab as it was.
+ */
+export function* goToPlace(draft: IPullRequestPanel, url: string): ActionGenerator {
+  const kind = parsePullRequestAnchor(url)?.kind;
+  if (kind === undefined) return;
+  if (kind === "diff" || kind === "code") {
+    yield* followCodeLink(draft, url);
+    return;
+  }
+  draft.Tab = kind === "timeline" || kind === "commits" ? "timeline" : "summary";
+  if (kind === "commits") return;
+  draft.Place = { Url: url, Id: (draft.Place?.Id ?? 0) + 1, Asked: false };
+  if (kind === "checks") draft.Opened.checks = true;
+  if (kind === "summary") draft.Opened.description = true;
+  if (draft.Activity !== null && lacksPlace(draft)) yield* handOff(loadActivity(draft));
+}
 
 const loadChecks = action(
   function* loadChecks(draft: IPullRequestPanel): OpenGenerator {

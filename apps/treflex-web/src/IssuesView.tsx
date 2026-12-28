@@ -30,9 +30,11 @@ import IssuesPage, {
 } from "./IssuesPage";
 import { OptionMenu } from "./ListFilters";
 import { ListSearchField } from "./ListSearchField";
+import type { IPullRequestReference } from "./Infrastructure/pullRequests";
 import { ListGhost, ListUnavailable } from "./ListStates";
 import { openPageIssue, openPagePull } from "./PagePanel";
 import { PagePanelFrame, PagePanelToggle } from "./PagePanelFrame";
+import { PullRequestOpener } from "./pullRequestLinks";
 import { PullRequestPanel } from "./PullRequestPanel";
 import { Threadless } from "./PullRequestParts";
 import { shownSurface } from "./RightPanel";
@@ -263,28 +265,32 @@ function PageBody() {
     const shown = shownSurface(panel());
     return shown?.Kind === "pullRequest" ? shown.Panel : null;
   };
+  const openPull = (reference: IPullRequestReference, url: string | null) =>
+    void dispatch(openPagePull, panel(), { ...reference }, url);
   return (
     <Threadless value={true}>
       <IssueOpener
         value={{
           Issue: (reference, url, displayKey) =>
             void dispatch(openPageIssue, panel(), reference, url, displayKey),
-          PullRequest: (reference, url) => void dispatch(openPagePull, panel(), reference, url),
+          PullRequest: openPull,
         }}
       >
-        <PagePanelFrame
-          panel={panel()}
-          label={pullRequest() === null ? "Issue" : "Pull request"}
-          info={TABS}
-          list={<ListColumn />}
-        >
-          <Show when={shownIssue(pageState())} keyed>
-            {(shown) => <IssuePanel panel={shown} />}
-          </Show>
-          <Show when={pullRequest()} keyed>
-            {(shown) => <PullRequestPanel panel={shown} />}
-          </Show>
-        </PagePanelFrame>
+        <PullRequestOpener value={openPull}>
+          <PagePanelFrame
+            panel={panel()}
+            label={pullRequest() === null ? "Issue" : "Pull request"}
+            info={TABS}
+            list={<ListColumn />}
+          >
+            <Show when={shownIssue(pageState())} keyed>
+              {(shown) => <IssuePanel panel={shown} />}
+            </Show>
+            <Show when={pullRequest()} keyed>
+              {(shown) => <PullRequestPanel panel={shown} />}
+            </Show>
+          </PagePanelFrame>
+        </PullRequestOpener>
       </IssueOpener>
     </Threadless>
   );

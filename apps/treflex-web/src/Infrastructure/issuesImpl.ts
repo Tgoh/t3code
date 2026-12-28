@@ -5,7 +5,7 @@ import {
   // oxlint-disable-next-line t3code/no-rpc-permission-bypass -- this client has no atom command boundary (issues.md, "the command path assumes atoms"); the server authorizes each command
   RpcPermissionGuard,
 } from "@t3tools/client-runtime/rpc";
-import { IssueTrackerKind, ProjectId, WS_METHODS } from "@t3tools/contracts";
+import { type IssueState, IssueTrackerKind, ProjectId, WS_METHODS } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -151,6 +151,30 @@ const connectionStates = Stream.unwrap(
   ),
 );
 
+/**
+ * Reads an issue again unless it's fresh. What shows it shares the read, so it isn't tied to the row
+ * that began it. One that fails leaves the row as the link names it.
+ */
+function refreshLook(
+  environmentId: string,
+  reference: IIssueReference,
+  summaries: boolean,
+): Promise<void> {
+  const held = knownIssue(environmentId, reference);
+  if (Date.now() - held.ReadAt < FRESH_MS) return Promise.resolve();
+  held.Reading ??= readLook(environmentId, reference, summaries)
+    .then(
+      (look) => {
+        if (look !== null) learn(held, look);
+      },
+      () => {},
+    )
+    .finally(() => {
+      held.Reading = null;
+    });
+  return held.Reading;
+}
+
 export const issueLook: ResourceImplementation<"issueLook"> = (params, r) => {
   const { EnvironmentId, Reference, Summaries } = params;
   const held = knownIssue(EnvironmentId, Reference);
@@ -158,24 +182,66 @@ export const issueLook: ResourceImplementation<"issueLook"> = (params, r) => {
   held.Show.add(show);
   r.signal.addEventListener("abort", () => held.Show.delete(show));
   if (held.Look !== null) show(held.Look);
-  // Rows of one issue share the read, so it isn't tied to the row that began it. One that fails
-  // leaves the row as the link names it.
-  const refresh = () => {
-    if (Date.now() - held.ReadAt < FRESH_MS) return;
-    held.Reading ??= readLook(EnvironmentId, Reference, Summaries)
-      .then(
-        (look) => {
-          if (look !== null) learn(held, look);
-        },
-        () => {},
-      )
-      .finally(() => {
-        held.Reading = null;
-      });
-  };
   return followLive(r, EnvironmentId, connectionStates, ({ phase }) =>
     Effect.sync(() => {
-      if (phase === "connected") refresh();
+      if (phase === "connected") void refreshLook(EnvironmentId, Reference, Summaries);
+    }),
+  );
+};
+
+const READS_AT_ONCE = 4;
+
+// Follows sidebarStates in packages/client-runtime/src/state/issues.ts.
+/** Reads only as far as the first open issue, which decides the state, and on again once it closes. */
+export const issuesState: ResourceImplementation<"issuesState"> = (params, r) => {
+  const { EnvironmentId, References, Summaries } = params;
+  const issues = References.map((reference) => ({
+    Reference: reference,
+    Known: knownIssue(EnvironmentId, reference),
+    Asked: false,
+    Reading: false,
+  }));
+  let connected = false;
+  const state = (): IssueState | null => {
+    let reading = 0;
+    let missing = false;
+    let first: IssueState | undefined;
+    let incomplete: IssueState | undefined;
+    for (const issue of issues) {
+      if (connected && !issue.Asked) {
+        issue.Asked = true;
+        issue.Reading = true;
+        void refreshLook(EnvironmentId, issue.Reference, Summaries).then(() => {
+          issue.Reading = false;
+          show();
+        });
+      }
+      const held = issue.Known.Look?.state;
+      if (held?.category === "open") return held;
+      if (held === undefined) {
+        missing = true;
+        if (issue.Reading && (reading += 1) === READS_AT_ONCE) return null;
+      } else {
+        first ??= held;
+        if (held.closeReason && held.closeReason !== "completed") incomplete ??= held;
+      }
+    }
+    return missing ? null : (incomplete ?? first ?? null);
+  };
+  const show = () => {
+    if (!r.signal.aborted) r.expose(state());
+  };
+  for (const { Known } of issues) Known.Show.add(show);
+  r.signal.addEventListener("abort", () => {
+    for (const { Known } of issues) Known.Show.delete(show);
+  });
+  show();
+  return followLive(r, EnvironmentId, connectionStates, ({ phase }) =>
+    Effect.sync(() => {
+      connected = phase === "connected";
+      if (!connected) return;
+      for (const issue of issues) issue.Asked = false;
+      show();
     }),
   );
 };

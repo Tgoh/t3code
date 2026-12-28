@@ -31,7 +31,8 @@ import { PullRequestFiltersMenu } from "./PullRequestFilters";
 import { PullRequestListEmpty } from "./PullRequestListStates";
 import { PullRequestGlyph } from "./pullRequestLook";
 import { PullRequestPanel } from "./PullRequestPanel";
-import { PullRequestOpener, Threadless } from "./PullRequestParts";
+import { PullRequestOpener } from "./pullRequestLinks";
+import { Threadless } from "./PullRequestParts";
 import { getDefaultPullRequestPeeks, PullRequestPeeks } from "./pullRequestPeeks";
 import { PullRequestRows } from "./PullRequestRows";
 import { PullRequestViewsMenu } from "./PullRequestSavedViews";
@@ -461,8 +462,8 @@ function PageBody(): JSX.Element {
   return (
     <Threadless value={true}>
       <PullRequestOpener
-        value={(reference) =>
-          void dispatch(openPagePull, pageState().Panel, { ...reference }, null)
+        value={(reference, url) =>
+          void dispatch(openPagePull, pageState().Panel, { ...reference }, url)
         }
       >
         <PullRequestPeeks value={peeks}>

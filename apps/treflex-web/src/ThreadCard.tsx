@@ -79,7 +79,10 @@ import Shell, {
   subagentRequests,
 } from "./Shell";
 import { IssueLines } from "./LinkedIssueRows";
+import { openThreadPullRequests } from "./LinkedPullRequests";
 import { PullRequestLines } from "./PullRequestLines";
+import { ThreadIssueBadge } from "./ThreadIssueBadge";
+import { ThreadPullRequestBadge } from "./ThreadPullRequestBadge";
 import type { IInstanceBadge } from "./modelOptions";
 import type { ISweepAction } from "./rowSweep";
 import { modelDisplay } from "./ThreadSession";
@@ -139,7 +142,7 @@ const MARK = "[&_mark]:bg-transparent [&_mark]:font-bold [&_mark]:text-inherit";
 // On touch a tap leaves :hover and focus on the card it selected, so there the status stays and
 // the actions open by long-press; only keyboard focus swaps them.
 const CARD_SLOT =
-  "inline-flex h-5 flex-none items-center group-data-quiet/card:opacity-70 group-hover/card:invisible group-focus-visible/card:invisible group-has-[:focus-visible]/card:invisible [@media(hover:hover)]:group-focus-within/card:invisible";
+  "inline-flex h-5 flex-none items-center justify-end group-data-quiet/card:opacity-70 [@media(hover:hover)]:data-clear-actions:min-w-14 group-hover/card:invisible group-focus-visible/card:invisible group-has-[:focus-visible]/card:invisible [@media(hover:hover)]:group-focus-within/card:invisible";
 // Laid over the line's end, so showing them can't rewrap the title. The row's tint is see-through in
 // dark theme, so covering the title takes the sidebar's surface and grain under the tint.
 const CARD_LINE_END =
@@ -618,6 +621,38 @@ export function ThreadCard(props: {
       </Match>
     </Switch>
   );
+  const openLinkedItems = () => {
+    select();
+    dispatch(openThreadPullRequests, environment, props.thread.id);
+  };
+  const issueLinks = () => (props.thread.issues ?? []) as ThreadIssueLink[];
+  /** The linked items' badges share their line with the actions, which would cover them. */
+  const badgeInLine = () =>
+    props.compact &&
+    (issueLinks().length > 0 ||
+      visibleThreadPullRequests(props.thread.pullRequests ?? []).length > 0);
+  const linkedItems = () => (
+    <>
+      <Show when={props.thread.pullRequests}>
+        {(links) => (
+          <ThreadPullRequestBadge
+            links={links()}
+            threadId={props.thread.id}
+            onOpenList={openLinkedItems}
+            onSelect={select}
+          />
+        )}
+      </Show>
+      <Show when={issueLinks().length > 0}>
+        <ThreadIssueBadge
+          links={issueLinks()}
+          threadId={props.thread.id}
+          onOpenList={openLinkedItems}
+          onSelect={select}
+        />
+      </Show>
+    </>
+  );
   const provider = () => (
     <Show when={props.showProvider}>
       <span class="flex h-5 flex-none items-center">
@@ -713,6 +748,7 @@ export function ThreadCard(props: {
             }
           >
             {title()}
+            {linkedItems()}
             {provider()}
           </Show>
           {/* Outside the slot, which hover and focus hide from the accessibility tree too. */}
@@ -730,7 +766,10 @@ export function ThreadCard(props: {
               </span>
             )}
           </Show>
-          <span class={swept() ? `${CARD_SLOT} invisible` : CARD_SLOT}>
+          <span
+            class={swept() ? `${CARD_SLOT} invisible` : CARD_SLOT}
+            data-clear-actions={badgeInLine() && selected() ? "" : undefined}
+          >
             <Show
               when={status()}
               fallback={
@@ -807,7 +846,7 @@ export function ThreadCard(props: {
                   }}
                 >
                   <Check />
-                  Settle
+                  <Show when={!badgeInLine()}>Settle</Show>
                 </button>
               </Match>
             </Switch>
@@ -829,6 +868,7 @@ export function ThreadCard(props: {
         <Show when={!props.compact}>
           <span class={`${TITLE_LINE} mt-1 [&_.provider-icon]:opacity-60`}>
             {title()}
+            {linkedItems()}
             {provider()}
           </span>
         </Show>

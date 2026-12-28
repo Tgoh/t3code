@@ -44,6 +44,7 @@ import {
   threadPullRequests,
 } from "./LinkedPullRequests";
 import { setPreferences } from "./Preferences";
+import { usePullRequestLinksOpenHere } from "./pullRequestLinks";
 import {
   ActorAvatar,
   changeRequestTerms,
@@ -104,6 +105,7 @@ function Row(props: {
 }) {
   const session = useProvider(ThreadSession);
   const sessionProjectId = useSelect(projectId, session);
+  const opensHere = usePullRequestLinksOpenHere();
   const dispatch = useDispatch();
   const link = () => props.line.link;
   const snapshot = () => link().snapshot;
@@ -166,6 +168,7 @@ function Row(props: {
           }
           const project = sessionProjectId();
           if (event.metaKey || event.ctrlKey || event.shiftKey || project === null) return;
+          if (!opensHere()) return;
           event.preventDefault();
           void dispatch(
             openPullRequest,

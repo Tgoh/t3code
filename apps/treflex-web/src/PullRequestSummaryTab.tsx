@@ -3,6 +3,7 @@ import { isGitLabApprovalWithdrawal } from "@t3tools/client-runtime/pull-request
 import { canEditPullRequestChangeRequest } from "@t3tools/client-runtime/pull-request-editing";
 import type { PullRequestComment } from "@t3tools/contracts";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
+import { parsePullRequestAnchor } from "@t3tools/shared/pullRequestAnchor";
 import { markdownProseDirection } from "@t3tools/shared/textDirection";
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import { useDispatch, useEntity, useProvider } from "treflex-solid";
@@ -17,6 +18,7 @@ import {
   Tag,
   Users,
 } from "./icons";
+import { messageFragment } from "./markdownAnchors";
 import { setPreferences } from "./Preferences";
 import {
   COMMENT_PAGE,
@@ -52,6 +54,7 @@ import {
 import { commentPreview } from "./pullRequestMarkdown";
 import {
   ActivityUnavailable,
+  type IFoundPlace,
   MetaRow,
   MoreReplies,
   RelativeTime,
@@ -698,6 +701,26 @@ function Description() {
   );
 }
 
+const UNDER_HEADING = 8;
+
+/** The section, or the heading in the description, that a link names. */
+function findPlace(url: string, scroller: HTMLElement): IFoundPlace | null {
+  const place = parsePullRequestAnchor(url);
+  const section = (name: string) => scroller.querySelector<HTMLElement>(`[data-section="${name}"]`);
+  const at = (node: Element | null | undefined, Offset = () => 0) =>
+    node instanceof HTMLElement ? { Node: node, Offset } : null;
+  if (place?.kind === "checks") return at(section("checks"));
+  if (place?.kind !== "summary") return null;
+  if (place.anchor === "top") return at(scroller.firstElementChild);
+  const description = section("description");
+  if (/^issue-\d+$/.test(place.anchor) || description === null) return at(description);
+  const heading = description.querySelector("[data-section-heading]");
+  return at(
+    messageFragment(`#${encodeURIComponent(place.anchor)}`, description),
+    () => (heading?.getBoundingClientRect().height ?? 0) + UNDER_HEADING,
+  );
+}
+
 export function PullRequestSummaryTab(props: { onScroll: (scroller: HTMLElement) => void }) {
   const { panel, detail, allowed } = usePage();
   const reviewers = createMemo(() => {
@@ -707,7 +730,7 @@ export function PullRequestSummaryTab(props: { onScroll: (scroller: HTMLElement)
   const description = useOpened(() => "description", true);
   const checks = useOpened(() => "checks", false);
   return (
-    <TabScroller name={scrollName(panel(), "summary")} onScroll={props.onScroll}>
+    <TabScroller name={scrollName(panel(), "summary")} find={findPlace} onScroll={props.onScroll}>
       <section class="space-y-2 px-4 pt-2.5 pb-1">
         <MetaRow icon={<Users class="size-3.5" />} label="Reviewers">
           <span class="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -760,10 +783,15 @@ export function PullRequestSummaryTab(props: { onScroll: (scroller: HTMLElement)
         </Show>
         <WorkflowRunsAbout reference={panel().Reference} url={detail().url} />
       </section>
-      <Section title="Description" open={description.open()} onOpenChange={description.setOpen}>
+      <Section
+        title="Description"
+        name="description"
+        open={description.open()}
+        onOpenChange={description.setOpen}
+      >
         <Description />
       </Section>
-      <Section title="Checks" open={checks.open()} onOpenChange={checks.setOpen}>
+      <Section title="Checks" name="checks" open={checks.open()} onOpenChange={checks.setOpen}>
         <Checks />
       </Section>
       <Comments />

@@ -63,11 +63,10 @@ export function findAnchor(ids: readonly string[], href: string): number {
 export const headingTokens = new WeakMap<Element, () => readonly Token[]>();
 
 /**
- * Brings the place a message's `#…` link names into view. Messages share a page, so none of their
- * places has an `id`: headings are numbered here, within the message, and the rest have
- * `data-fragment`.
+ * The place a message's `#…` link names. Messages share a page, so none of their places has an
+ * `id`: headings are numbered here, within the message, and the rest have `data-fragment`.
  */
-export function openMessageFragment(href: string, message: Element) {
+export function messageFragment(href: string, message: Element): Element | undefined {
   const places: Element[] = [];
   const anchors: IAnchor[] = [];
   for (const place of message.querySelectorAll<HTMLElement>("[data-fragment],h1,h2,h3,h4,h5,h6")) {
@@ -79,5 +78,8 @@ export function openMessageFragment(href: string, message: Element) {
     places.push(place);
     anchors.push({ Id: id, Slug: slug });
   }
-  places[findAnchor(anchorIds(anchors), href)]?.scrollIntoView({ block: "start" });
+  return places[findAnchor(anchorIds(anchors), href)];
 }
+
+export const openMessageFragment = (href: string, message: Element): void =>
+  messageFragment(href, message)?.scrollIntoView({ block: "start" });

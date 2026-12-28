@@ -11,6 +11,7 @@ import { getDefaultIssuePanel, type IIssuePanel, issueKey, showIssue } from "./I
 import {
   followPullRequest,
   getDefaultPullRequestPanel,
+  goToPlace,
   type IPullRequestPanel,
   pullRequestKey,
   unfollowPullRequest,
@@ -153,6 +154,7 @@ export function* placePagePull(
       getDefaultPullRequestPanel(draft.EnvironmentId, reference, url, false),
     ));
   openSurface(draft, { Kind: "pullRequest", Panel: panel });
+  if (url !== null) yield* goToPlace(panel, url);
   yield* storeTabs(draft);
 }
 

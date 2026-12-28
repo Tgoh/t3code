@@ -204,12 +204,12 @@ export async function shownPullRequest({
       }),
     );
   if (capabilities !== undefined) await sendCapabilities(capabilities);
-  const open = async (number = 7) => {
+  const open = async (number = 7, url = URL) => {
     await server.runtime.dispatch(
       openPullRequest,
       server.sessionId(),
       { ...REFERENCE, Number: number },
-      URL,
+      url,
       !threadless,
     );
     await settled();

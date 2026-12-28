@@ -132,7 +132,10 @@ const LINE_TOKENS = new Set(["paragraph", "heading", "list_item"]);
 const LEAF_TOKENS = new Set(["text", "escape", "codespan", "code", "image"]);
 
 /** A comment's words on one line, for its folded card. */
-export function commentPreview(body: string, provider: PullRequestDetail["provider"]): string {
+export function commentPreview(
+  body: string,
+  provider: PullRequestDetail["provider"] | undefined,
+): string {
   const source = body.replace(/<(style|script|template)\b[\s\S]*?<\/\1\s*>/giu, "");
   const words: string[] = [];
   for (const token of everyToken(parser.lexer(source))) {
