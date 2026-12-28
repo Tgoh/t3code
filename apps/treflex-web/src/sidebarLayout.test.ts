@@ -32,6 +32,7 @@ const preferences: IPreferences = {
   FoldedLimits: {},
   LastScripts: {},
   LinkedPullRequestsSort: "updated",
+  PressureDismissals: [],
   PullRequestComments: { Bots: false, Resolved: false },
 };
 

@@ -35,14 +35,21 @@ const targetAt = (event: PointerEvent) =>
 // Follows SidebarPointerSensor in apps/web/src/components/Sidebar.pointer.ts, the context drag of
 // apps/web/src/components/Sidebar.tsx, and apps/web/src/components/chat/threadContextDrag.ts.
 /**
- * Carries threads from the sidebar to a message box with a mouse or pen. The drag shows only once
- * the pointer leaves the list sideways: inside it, a press still clicks or reorders.
+ * Carries threads from the sidebar to a message box or a project's folder with a mouse or pen. The
+ * drag shows only once the pointer leaves the list sideways or is over a folder that takes the
+ * threads: elsewhere in the list, a press still clicks or reorders.
  */
-export function createThreadDrag(options: { list: () => HTMLElement | undefined }) {
+export function createThreadDrag(options: {
+  list: () => HTMLElement | undefined;
+  /** The folder's header at an element of the list, when a drop there does something. */
+  folderAt: (element: Element, threads: IDraggedThread[]) => HTMLElement | null;
+  onFolderDrop: (header: HTMLElement, threads: IDraggedThread[]) => void;
+}) {
   const [carried, setCarried] = createSignal<ICarried | null>(null, { ownedWrite: true });
   let ghost: HTMLElement | undefined;
   let at = { x: 0, y: 0 };
   let stop: (() => void) | null = null;
+  let pressed: () => IDraggedThread[] = () => [];
 
   const allowClicks = () => {
     document.removeEventListener("click", swallowClick, true);
@@ -60,17 +67,27 @@ export function createThreadDrag(options: { list: () => HTMLElement | undefined 
   const placeGhost = () => {
     if (ghost !== undefined) ghost.style.transform = `translate(${at.x + 12}px, ${at.y + 12}px)`;
   };
-  /** Whether a mouse or pen has left the list sideways, where a drag stops reordering it. */
-  const isOutside = (event: PointerEvent) => {
+  const isBeside = (event: PointerEvent) => {
     if (event.pointerType === "touch") return false;
     const bounds = options.list()?.getBoundingClientRect();
     return bounds !== undefined && (event.clientX < bounds.left || event.clientX > bounds.right);
   };
+  const folderUnder = (event: PointerEvent) => {
+    if (event.pointerType === "touch") return null;
+    const element = document.elementFromPoint(event.clientX, event.clientY);
+    return element === null ? null : options.folderAt(element, pressed());
+  };
+  /**
+   * Whether a mouse or pen is where a drag doesn't reorder the list: beside it, or over a folder
+   * that takes the threads.
+   */
+  const isOutside = (event: PointerEvent) => isBeside(event) || folderUnder(event) !== null;
 
   const begin = (press: PointerEvent, id: string, threads: () => IDraggedThread[]) => {
     if (press.pointerType === "touch" || !press.isPrimary || press.button !== 0) return;
     stop?.();
     allowClicks();
+    pressed = threads;
     let moved = false;
     let left = false;
     let over: HTMLElement | null = null;
@@ -93,7 +110,9 @@ export function createThreadDrag(options: { list: () => HTMLElement | undefined 
         clearSelection();
       }
       if (event.cancelable) event.preventDefault();
-      if (!isOutside(event)) {
+      const beside = isBeside(event);
+      const folder = beside ? null : folderUnder(event);
+      if (!beside && folder === null) {
         setOver(null);
         setCarried(null);
         return;
@@ -101,21 +120,24 @@ export function createThreadDrag(options: { list: () => HTMLElement | undefined 
       at = { x: event.clientX, y: event.clientY };
       if (carried() === null) {
         const held = threads();
-        const pressed = held.find((thread) => thread.Id === id);
-        if (pressed === undefined) return finish();
-        setCarried({ Title: pressed.Title, Count: held.length });
+        const title = held.find((thread) => thread.Id === id)?.Title;
+        if (title === undefined) return finish();
+        setCarried({ Title: title, Count: held.length });
       }
       left = true;
       placeGhost();
-      setOver(targetAt(event));
+      setOver(folder ?? targetAt(event));
     };
     const onUp = (event: PointerEvent) => {
       if (event.pointerId !== press.pointerId) return;
-      const target = moved && isOutside(event) ? targetAt(event) : null;
-      const dropped = target === null ? [] : threads();
+      const beside = moved && isBeside(event);
+      const folder = moved && !beside ? folderUnder(event) : null;
+      const target = beside ? targetAt(event) : null;
+      const dropped = target === null && folder === null ? [] : threads();
       finish();
-      if (dropped.length > 0)
-        target!.dispatchEvent(new CustomEvent(DROP_EVENT, { detail: dropped }));
+      if (dropped.length === 0) return;
+      if (folder !== null) options.onFolderDrop(folder, dropped);
+      else target!.dispatchEvent(new CustomEvent(DROP_EVENT, { detail: dropped }));
     };
     const onPointerCancel = (event: PointerEvent) => {
       if (event.pointerId === press.pointerId) finish();
@@ -159,7 +181,7 @@ export function createThreadDrag(options: { list: () => HTMLElement | undefined 
   };
 
   return {
-    /** The threads a drag holds outside the list, or null. */
+    /** The threads a drag holds beside the list or over a folder, or null. */
     carried,
     begin,
     isOutside,
