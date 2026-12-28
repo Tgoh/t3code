@@ -66,20 +66,12 @@ function CopyAdminRequest() {
   );
 }
 
-// Follows ThreadErrorBanner in apps/web/src/components/chat/ThreadErrorBanner.tsx, and "Check again"
-// in MissingWorkspaceWarning in apps/web/src/components/chat/ThreadWorkspaceDialog.tsx.
-export function ThreadErrorBanner(props: {
-  error: IThreadError;
-  /** Set while the thread's folder is missing: the error stays up until a check finds it. */
-  folderCheck: { checking: boolean; onCheck: () => void } | null;
-  onDismiss: () => void;
-}) {
+// Follows ThreadErrorBanner in apps/web/src/components/chat/ThreadErrorBanner.tsx.
+export function ThreadErrorBanner(props: { error: IThreadError; onDismiss: () => void }) {
   const workspaceLimit = () => props.error.Code === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
   const chatGptLimit = () => workspaceLimit() || props.error.Code === CHATGPT_USAGE_LIMIT_CODE;
   const variant = () =>
-    props.error.Class === "usage_limit" || chatGptLimit() || props.folderCheck !== null
-      ? "warning"
-      : "error";
+    props.error.Class === "usage_limit" || chatGptLimit() ? "warning" : "error";
   return (
     <div class="pointer-events-auto mx-auto w-fit max-w-[min(48rem,calc(100%-2rem))] pt-3">
       <Alert
@@ -129,30 +121,14 @@ export function ThreadErrorBanner(props: {
               <ExternalLink class="size-3.5" aria-hidden="true" />
             </a>
           </Show>
-          <Show
-            when={props.folderCheck}
-            fallback={
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label="Dismiss error"
-                onClick={() => props.onDismiss()}
-              >
-                <X />
-              </Button>
-            }
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="Dismiss error"
+            onClick={() => props.onDismiss()}
           >
-            {(check) => (
-              <Button
-                variant="ghost"
-                size="xs"
-                disabled={check().checking}
-                onClick={() => check().onCheck()}
-              >
-                {check().checking ? "Checking…" : "Check again"}
-              </Button>
-            )}
-          </Show>
+            <X />
+          </Button>
         </AlertAction>
       </Alert>
     </div>

@@ -13,7 +13,7 @@ import { serverFailure } from "./Infrastructure/serverError";
 import type { IKeybindingChange } from "./Infrastructure/settings";
 import type { IWireShellItem } from "./Infrastructure/wire";
 import { EMPTY_SCRIPT, type IScriptInput } from "./projectScripts";
-import { deleteScript, saveScript } from "./ScriptEdits";
+import { defaultScripts, deleteScript, saveScript } from "./ScriptEdits";
 import { runPanelShortcut } from "./shortcuts";
 import { readFileScripts } from "./ThreadDetails";
 import {
@@ -51,6 +51,7 @@ async function withScripts({
   scripts = [script("dev")],
   others = [],
   overrides = {},
+  defaults = [],
   rules = [],
   perProject = true,
   scopes = [...AuthAdministrativeClientScopes],
@@ -61,13 +62,19 @@ async function withScripts({
   scripts?: ProjectScript[];
   others?: ProjectScript[];
   overrides?: IOverrides;
+  defaults?: ProjectScript[];
   rules?: KeybindingRule[];
   perProject?: boolean;
   scopes?: string[];
   lags?: boolean;
 } = {}) {
   const held = {
-    Settings: { ...copy(WIRE_SETTINGS), favorites: [], projectSettingsOverrides: overrides },
+    Settings: {
+      ...copy(WIRE_SETTINGS),
+      favorites: [],
+      projectSettingsOverrides: overrides,
+      defaultProjectScripts: defaults,
+    },
     Rules: rules,
     Patches: [] as Record<string, unknown>[],
     Changes: [] as IKeybindingChange[],
@@ -96,6 +103,9 @@ async function withScripts({
       updateServerSettings: async ({ Patch }: { Patch: Record<string, unknown> }) => {
         if (held.RefuseSettings) throw serverFailure("disk full");
         held.Patches.push(copy(Patch));
+        const defaults = Patch["defaultProjectScripts"] as ProjectScript[] | undefined;
+        if (defaults !== undefined)
+          held.Settings = { ...held.Settings, defaultProjectScripts: copy(defaults) };
         const next = (Patch["projectSettingsOverrides"] ??
           Object.fromEntries(
             Object.entries((Patch["projectScriptOverrides"] ?? {}) as Record<string, unknown>).map(
@@ -152,6 +162,12 @@ async function withScripts({
     save: (scriptId: string | null, value: IScriptInput, created = false) =>
       server.runtime.dispatch(saveScript, edits(), "p-1", scriptId, value, created),
     remove: (scriptId: string) => server.runtime.dispatch(deleteScript, edits(), "p-1", scriptId),
+    saveDefault: (scriptId: string | null, value: IScriptInput) =>
+      server.runtime.dispatch(saveScript, edits(), null, scriptId, value),
+    removeDefault: (scriptId: string) =>
+      server.runtime.dispatch(deleteScript, edits(), null, scriptId),
+    defaults: () =>
+      server.runtime.select(defaultScripts, server.environment()).map(({ id, name }) => [id, name]),
     shortcuts: () => server.runtime.select(panelShortcuts, server.environment()),
     scripts: () =>
       server.runtime
@@ -302,6 +318,40 @@ describe("project scripts", () => {
       Error: "This connection cannot change keyboard shortcuts.",
     });
     expect(at.held.Patches).toEqual([]);
+  });
+
+  it("a default action reaches the projects without their own, under an id no project uses", async () => {
+    const at = await withScripts({ scripts: [], others: [script("lint")] });
+    expect(await at.saveDefault(null, input("Lint"))).toEqual({ ScriptId: "lint-2", Error: null });
+    expect(at.held.Patches).toMatchObject([{ defaultProjectScripts: [{ id: "lint-2" }] }]);
+    expect(at.defaults()).toEqual([["lint-2", "Lint"]]);
+    expect(at.scripts()).toEqual([["lint-2", "Lint"]]);
+    await at.saveDefault("lint-2", input("Check"));
+    expect(at.defaults()).toEqual([["lint-2", "Check"]]);
+    await at.removeDefault("lint-2");
+    expect(at.defaults()).toEqual([]);
+    expect(await at.saveDefault("lint-2", input("Again"))).toEqual({
+      ScriptId: null,
+      Error: "Script not found.",
+    });
+  });
+
+  it("a deleted default action's shortcut goes too, unless a project kept its own copy", async () => {
+    const rules: KeybindingRule[] = [{ key: "mod+1", command: "script.dev.run" }];
+    const alone = await withScripts({ scripts: [], defaults: [script("dev")], rules });
+    await alone.removeDefault("dev");
+    expect(alone.held.Changes.map(({ Kind, Rule }) => [Kind, Rule.key])).toEqual([
+      ["remove", "mod+1"],
+    ]);
+    const copied = await withScripts({
+      scripts: [],
+      defaults: [script("dev")],
+      overrides: { "p-2": { defaultProjectScripts: [script("dev")] } },
+      rules,
+    });
+    await copied.removeDefault("dev");
+    expect(copied.defaults()).toEqual([]);
+    expect(copied.held.Changes).toEqual([]);
   });
 
   it("reads the checkout's t3.json scripts when the thread opens and again on request, keeping them through a failure", async () => {

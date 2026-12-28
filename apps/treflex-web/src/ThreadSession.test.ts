@@ -609,6 +609,25 @@ describe("writing to the server", () => {
     expect(model(draftId)).toEqual({ instanceId: "devReplay", model: "showcase" });
   });
 
+  it("names a thread's model from the sidebar's copy until the thread itself loads", async () => {
+    const server = await connect();
+    const modelSelection = { instanceId: "devReplay", model: "showcase" };
+    await server.sendShell({
+      kind: "snapshot",
+      snapshot: {
+        snapshotSequence: 1,
+        projects: [],
+        threads: [{ ...emptyProjection().thread, modelSelection }],
+        archivedThreads: [],
+      },
+    } as unknown as IWireShellItem);
+    await server.open();
+    const model = () => server.runtime.select(effectiveModel, server.session(THREAD_ID));
+    expect(model()).toEqual(modelSelection);
+    await server.sendThread(snapshotOf(emptyProjection(), 1));
+    expect(model()).toEqual({ instanceId: "codex", model: "gpt-5.4" });
+  });
+
   it("a pick on the thread's own provider saves to the thread at once, and the next turn carries it", async () => {
     const log: Array<IThreadCommand | IStartTurn> = [];
     const server = await connect({

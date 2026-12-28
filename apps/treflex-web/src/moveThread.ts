@@ -86,7 +86,11 @@ export const moveThread = action(
       ServerError,
     );
     if (failure) return failure.message || "Could not change the workspace.";
-    yield* toast({ Kind: "success", Title: "Thread workspace updated" });
+    const repaired = "Folder" in destination && destination.Of === "project";
+    yield* toast({
+      Kind: "success",
+      Title: repaired ? "Project folder updated" : "Thread workspace updated",
+    });
     return null;
   },
   { whileRunning: "ignore" },

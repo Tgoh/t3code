@@ -5,8 +5,15 @@ import { describe, expect, it } from "vite-plus/test";
 import type { IQueueCommand, IStartTurn } from "./Infrastructure/commandEffects";
 import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireProjection } from "./Infrastructure/wire";
-import { checkWorkspace } from "./missingWorkspace";
-import { dismissThreadError, resumable, resumeStopped, threadError } from "./ThreadSession";
+import { checkWorkspace, missingWorkspace } from "./missingWorkspace";
+import {
+  queueAction,
+  resumable,
+  resumeStopped,
+  send,
+  setDraft,
+  threadError,
+} from "./ThreadSession";
 import { connect, type IEffectStubs } from "./testing/server";
 import { commandItem, emptyProjection, run, snapshotOf } from "./testing/threadFixture";
 
@@ -81,7 +88,7 @@ describe("resuming from an empty composer", () => {
     const missing = missingWorkspaceMessage("C:/gone");
     const failedOn = async (worktreePath: string, kinds: () => unknown) => {
       const asked: string[][] = [];
-      const { server, plan } = await opened(
+      const { server, plan, log } = await opened(
         {
           thread: { ...emptyProjection().thread, worktreePath },
           runs: [{ ...run("run-1", 1, "failed"), rootNodeId: "root" }, queued],
@@ -111,28 +118,48 @@ describe("resuming from an empty composer", () => {
       return {
         plan,
         asked,
-        banner: () => server.runtime.select(threadError, server.session())?.Error ?? null,
+        log,
+        banner: () => server.runtime.select(threadError, server.session()),
+        notice: () => server.runtime.select(missingWorkspace, server.session()),
         check: () => server.runtime.dispatch(checkWorkspace, server.sessionId()),
-        dismiss: () =>
-          server.runtime.dispatch(
-            dismissThreadError,
-            server.sessionId(),
-            server.runtime.select(threadError, server.session())!,
-          ),
+        type: (text: string) => server.runtime.dispatch(setDraft, server.sessionId(), text),
+        send: () => server.runtime.dispatch(send, server.sessionId()),
+        sendQueued: () =>
+          server.runtime.dispatch(queueAction, server.sessionId(), {
+            Kind: "sendNow",
+            RunId: "run-2",
+          }),
       };
     };
 
     it("offers it again once a check finds the folder, and says it's missing until then", async () => {
       let kind: string | null = null;
-      const { plan, asked, banner, check, dismiss } = await failedOn("C:/gone", () => [kind]);
+      const { plan, asked, banner, notice, check } = await failedOn("C:/gone", () => [kind]);
       expect(asked[0]).toEqual(["C:/gone"]);
       expect(plan()).toBeNull();
-      await dismiss();
-      expect(banner()).toBe(missing);
+      expect(banner()).toBeNull();
+      expect(notice()).toMatchObject({ Path: "C:/gone", Owner: "thread" });
       kind = "directory";
       await check();
       expect(plan()).not.toBeNull();
-      expect(banner()).toBeNull();
+      expect(notice()).toBeNull();
+    });
+
+    it("starts nothing in it until it's back, and keeps the message", async () => {
+      let kind: string | null = null;
+      const thread = await failedOn("C:/gone", () => [kind]);
+      await thread.type("hello");
+      await thread.send();
+      await thread.sendQueued();
+      expect(thread.log).toEqual([]);
+      kind = "directory";
+      await thread.check();
+      await thread.sendQueued();
+      await thread.send();
+      expect(thread.log).toEqual([
+        ["queue", "start"],
+        ["start", undefined, "auto", "hello"],
+      ]);
     });
 
     it("offers it when the server can't say whether the folder is there", async () => {
@@ -143,9 +170,10 @@ describe("resuming from an empty composer", () => {
     });
 
     it("offers it without a check once the thread works in another folder", async () => {
-      const { plan, asked, banner } = await failedOn("C:/moved", () => [null]);
+      const { plan, asked, banner, notice } = await failedOn("C:/moved", () => [null]);
       expect(plan()).not.toBeNull();
       expect(banner()).toBeNull();
+      expect(notice()).toBeNull();
       expect(asked).toEqual([]);
     });
   });
