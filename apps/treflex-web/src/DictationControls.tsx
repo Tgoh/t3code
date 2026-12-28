@@ -14,6 +14,7 @@ import Dictation, {
   skipCleanup,
   stopDictation,
   takesRecording,
+  transcribes,
 } from "./Dictation";
 import { retryDictation, showDictatedQuestion } from "./DictationFields";
 import { draftShown } from "./dictationPresence";
@@ -82,13 +83,8 @@ export function useAttachesRecording() {
  * or dictation that isn't turned off, on a server that transcribes.
  */
 export function useVoiceOffered(attaches: () => boolean) {
-  const environment = useProvider(Environment);
-  const environmentState = useEntity(environment);
-  return () =>
-    canCaptureVoice() &&
-    (attaches() ||
-      (environmentState().Local.Preferences.VoiceDestination !== "off" &&
-        environmentState().Replica.Config?.environment.capabilities.voiceTranscription === true));
+  const can = useSelect(transcribes, useProvider(Environment));
+  return () => canCaptureVoice() && (attaches() || can());
 }
 
 export function MicButton(props: {

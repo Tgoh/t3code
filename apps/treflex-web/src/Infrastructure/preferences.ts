@@ -6,7 +6,12 @@ import {
   LINKED_PULL_REQUEST_SORTS,
   type LinkedPullRequestSort,
 } from "@t3tools/client-runtime/thread-pull-requests";
-import type { PullRequestMergeMethod, VoiceShortcutMode } from "@t3tools/contracts";
+import {
+  CloudSpeechModelId,
+  CloudSpeechProvider,
+  type PullRequestMergeMethod,
+  type VoiceShortcutMode,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { defineEffect, type Effect, implementation } from "treflex";
 
@@ -40,7 +45,7 @@ export interface IPreferences {
   /** The prompt, code and terminal have a font each rather than one between them; null until asked. */
   SeparateFonts: boolean | null;
   Usage: { Metric: string; Days: number };
-  /** Where dictated audio goes: this client's server, nowhere, or not yet chosen. */
+  /** Where dictated audio goes: this client's server, a cloud service, nowhere, or not yet chosen. */
   VoiceDestination: IVoiceDestination;
   /** A recording is attached rather than transcribed where the model takes audio; null until asked. */
   RawAudio: boolean | null;
@@ -82,7 +87,16 @@ export interface IPreferences {
   MergeMethod: PullRequestMergeMethod;
 }
 
-export type IVoiceDestination = "server" | "off" | null;
+/** A service the server sends recordings to with a key it holds. */
+export interface ICloudDestination {
+  Provider: CloudSpeechProvider;
+  /** The OpenRouter model; null for a service with just one. */
+  Model: string | null;
+  /** Made as this was picked: a recording goes only under the pick it was started with. */
+  Grant: string;
+}
+
+export type IVoiceDestination = "server" | "off" | ICloudDestination | null;
 
 interface IStoredPreferencesEffect extends Effect {
   $Type: "storedPreferences";
@@ -219,8 +233,19 @@ export function storedAppearanceMode(): IAppearanceMode {
 const storedWidth = (held: unknown): number | null =>
   typeof held === "number" && Number.isFinite(held) ? held : null;
 
+const isCloudDestination = Schema.is(
+  Schema.Struct({
+    Provider: CloudSpeechProvider,
+    Model: Schema.NullOr(CloudSpeechModelId),
+    Grant: Schema.String,
+  }),
+);
+
 const voiceDestination = (held: unknown): IVoiceDestination =>
-  held === "server" || held === "off" ? held : null;
+  held === "server" || held === "off" || isCloudDestination(held) ? held : null;
+
+/** What storage holds now, which another tab may have changed since this one read it. */
+export const storedVoiceDestination = () => voiceDestination(readJson(KEYS.VoiceDestination));
 
 const grant = (held: unknown): string | null => (typeof held === "string" ? held : null);
 
@@ -263,7 +288,7 @@ export function readPreferences(): IPreferences {
       Metric: typeof usage?.metric === "string" ? usage.metric : "limits",
       Days: typeof usage?.windowDays === "number" ? usage.windowDays : 30,
     },
-    VoiceDestination: voiceDestination(readJson(KEYS.VoiceDestination)),
+    VoiceDestination: storedVoiceDestination(),
     RawAudio: answered(readJson(KEYS.RawAudio)),
     CleanupGrant: grant(readJson(KEYS.CleanupGrant)),
     DictationShortcut: shortcutMode(readJson(KEYS.DictationShortcut)),

@@ -15,6 +15,7 @@ import {
   editDictation,
   type IRecording,
   MISSING_MODEL,
+  pickCloudVoice,
   prewarmDictation,
   recording,
   releaseDictation,
@@ -567,6 +568,34 @@ describe("dictation", () => {
     storedClientSettings: () => ({ ...copy(DEFAULT_CLIENT_SETTINGS), ...patch }) as never,
   });
   const CUE = { speechCorrectionWord: "scratch that" };
+
+  it("records for a cloud service only once it's picked, and drops that recording at a change", async () => {
+    let reads = 0;
+    const { server, calls, methods, phase, state } = await dictating(READY, {
+      voiceStatus: () => {
+        reads += 1;
+        return READY as never;
+      },
+    });
+    const start = () => server.runtime.dispatch(startDictation, server.envId(), THREAD_ID, EMPTY);
+    await start();
+    expect(started(calls)).not.toHaveProperty("Cloud");
+    await phase("recording");
+    const before = reads;
+
+    await server.runtime.dispatch(pickCloudVoice, server.envId(), "openai", null);
+    expect(methods()).toEqual(["start", "cancel"]);
+    await start();
+    expect(started(calls).Cloud).toMatchObject({ Provider: "openai", Model: null });
+    expect(started(calls).Cloud).toEqual(server.device.Preferences.VoiceDestination);
+    expect(reads).toBe(before);
+
+    await phase("recording");
+    await phase("error", "OpenAI reached a usage limit.");
+    await server.runtime.dispatch(setVoiceDestination, server.envId(), "server");
+    expect(methods()).toEqual(["start", "cancel", "start", "cancel"]);
+    expect(state().Phase).toBe("idle");
+  });
 
   it("asks for cleanup, with the correction cue, only while it's turned on", async () => {
     const { server, calls, methods, phase } = await dictating(READY, clientSettings(CUE));

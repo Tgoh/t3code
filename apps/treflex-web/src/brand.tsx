@@ -442,7 +442,7 @@ const packageIcon = (driver: string | undefined) =>
 
 // Follows ProviderPackageIcon in apps/web/src/components/chat/ProviderPackageIcon.tsx. The fill
 // swaps on the `dark:` variant, which follows the appearance setting, not the OS scheme.
-function PackageIcon(props: { icon: IPackageIcon; size: number }) {
+export function PackageIcon(props: { icon: IPackageIcon; size: number }) {
   const gradientId = createUniqueId();
   return (
     <svg

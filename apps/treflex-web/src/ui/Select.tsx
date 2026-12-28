@@ -707,6 +707,23 @@ function itemHandlers(
   };
 }
 
+/** Items under a heading. */
+export function SelectGroup(props: { label: string; children: JSX.Element }) {
+  const id = createUniqueId();
+  return (
+    <div role="group" aria-labelledby={id} data-slot="select-group">
+      <div
+        id={id}
+        class="px-2 py-1.5 font-medium text-muted-foreground text-xs"
+        data-slot="select-group-label"
+      >
+        {props.label}
+      </div>
+      {props.children}
+    </div>
+  );
+}
+
 export function SelectItem(props: { value: string; disabled?: boolean; children: JSX.Element }) {
   const root = useRoot();
   const handlers = itemHandlers(root, useContext(ItemHostContext), props);
