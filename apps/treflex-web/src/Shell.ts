@@ -112,6 +112,8 @@ declare module "treflex" {
     "Shell/ThreadsDropped": {};
     /** Thread rows arrived, or a held one started, which a side chat or a new thread's draft may be waiting for. */
     "Shell/ThreadsArrived": {};
+    /** Any thread row came, went or changed. */
+    "Shell/ThreadsChanged": {};
     /** A subagent or side chat began or stopped asking for approval. */
     "Shell/ChildApprovalsChanged": {};
     "Shell/ProjectsChanged": {};
@@ -575,6 +577,7 @@ export const Stream = action(function* Stream(
       yield* followInbox(draft);
       yield* notifyChanges(draft);
       yield* settleTitles(draft);
+      yield* publishToNearest(draft, "Shell/ThreadsChanged");
     }
     yield* visitIfDue(draft);
   }

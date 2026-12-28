@@ -177,10 +177,7 @@ const startsSubagents = (row: IWireThreadShell | undefined): boolean =>
   (row?.runningSubagentCount ?? 0) > 0 ||
   (row?.pendingBackgroundTasks ?? []).some((task) => task.kind === "subagent");
 
-// Follows subagentsSurfaceAvailable and subagentsTabStatus in apps/web/src/components/ChatView.tsx.
-export function* subagentsTab(draft: IThreadSession): SelectorGenerator<ISubagentsTab> {
-  const sources = yield* sourcesOf(draft);
-  if (sources === null) return { Available: false, Status: null };
+function standing(sources: ISubagentSources) {
   // These helpers read ids, statuses and lineage only, which the wire form shares.
   const projection = { runs: sources.Runs, subagents: sources.Subagents } as never;
   const { eligible, rolledBackOnlyChildThreadIds } = partitionProjectionSubagents(projection);
@@ -189,11 +186,77 @@ export function* subagentsTab(draft: IThreadSession): SelectorGenerator<ISubagen
     rolledBackOnlyChildThreadIds,
   );
   const starting = startsSubagents(sources.Row);
-  const requests = shells.map((shell) => childRequest(shell as never));
   const running =
     starting ||
     eligible.some((agent) => isOrchestrationV2WorkActive(agent.status)) ||
     shells.some(isSubagentShellActive);
+  return { projection, eligible, shells, starting, running };
+}
+
+export interface ISubagentOffers {
+  /** The thread's subagents, comma-joined, each as its records joined by `|`. */
+  Key: string | null;
+  /** The same for those working. */
+  ActiveKey: string | null;
+  Active: boolean;
+}
+
+function childKey(agent: Pick<OrchestrationV2Subagent, "childThreadId" | "remoteChild">) {
+  if (agent.childThreadId !== null) return `thread:${agent.childThreadId}`;
+  const remote = agent.remoteChild;
+  return remote === undefined ? null : `remote:${remote.environmentId}:${remote.threadId}`;
+}
+
+// Follows deriveProactiveSubagentsKey and hasActiveFamilySubagents in
+// apps/web/src/components/chat/threadSubagentsPanel.logic.ts.
+/** Which subagents the panel can open for by itself. A workflow stands for its own agents. */
+export function* subagentOffers(draft: IThreadSession): SelectorGenerator<ISubagentOffers> {
+  const sources = yield* sourcesOf(draft);
+  if (sources === null) return { Key: null, ActiveKey: null, Active: false };
+  const { eligible, shells, running } = standing(sources);
+  const working = new Set<string>(shells.filter(isSubagentShellActive).map((shell) => shell.id));
+  const listed = new Set<string>();
+  const children = new Map<string, { Ids: string[]; Active: boolean }>();
+  for (const agent of eligible) {
+    const members = (agent.workflow?.agents ?? []).flatMap((member) => member.childThreadId ?? []);
+    const threads = [...(agent.childThreadId === null ? [] : [agent.childThreadId]), ...members];
+    for (const id of threads) listed.add(id);
+    const active =
+      isOrchestrationV2WorkActive(agent.status) || threads.some((id) => working.has(id));
+    const child = childKey(agent);
+    const held = children.get(child ?? agent.id);
+    if (held === undefined)
+      children.set(child ?? agent.id, {
+        Ids: child === null ? [agent.id] : [child, agent.id],
+        Active: active,
+      });
+    else {
+      held.Ids.push(agent.id);
+      held.Active ||= active;
+    }
+  }
+  const all: string[] = [];
+  const active: string[] = [];
+  for (const child of children.values()) {
+    const entry = child.Ids.sort().join("|");
+    all.push(entry);
+    if (child.Active) active.push(entry);
+  }
+  for (const id of working) {
+    if (listed.has(id)) continue;
+    all.push(`thread:${id}`);
+    active.push(`thread:${id}`);
+  }
+  const joined = (entries: string[]) => (entries.length === 0 ? null : entries.sort().join(","));
+  return { Key: joined(all), ActiveKey: joined(active), Active: running };
+}
+
+// Follows subagentsSurfaceAvailable and subagentsTabStatus in apps/web/src/components/ChatView.tsx.
+export function* subagentsTab(draft: IThreadSession): SelectorGenerator<ISubagentsTab> {
+  const sources = yield* sourcesOf(draft);
+  if (sources === null) return { Available: false, Status: null };
+  const { projection, shells, starting, running } = standing(sources);
+  const requests = shells.map((shell) => childRequest(shell as never));
   return {
     Available:
       starting ||

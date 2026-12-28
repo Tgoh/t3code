@@ -78,6 +78,7 @@ import {
   type ISourceControlPage,
   openSourceControl,
 } from "./SourceControlPage";
+import { followPanels } from "./ProactivePanels";
 import { leavePulls, openPulls, placePull, pullOf, restoredPulls } from "./PullRequestsPage";
 import {
   isProviderUpdateActive,
@@ -173,6 +174,7 @@ export function* showView(draft: IEnvironment, view: IAddressView | null): Actio
   const file = fileOf(draft.Local.View);
   if (fileOf(next) !== file) yield* leaveFile(draft, file);
   draft.Local.View = next?.Kind === "pulls" ? yield* placePulls(draft, next) : next;
+  yield* handOff(followPanels(draft));
   const { PullRequestsPage: pulls } = draft.Local;
   if (next?.Kind !== "pulls" && pulls?.Shown === true) yield* handOff(leavePulls(pulls));
   const workflows = draft.Local.WorkflowsPage;
