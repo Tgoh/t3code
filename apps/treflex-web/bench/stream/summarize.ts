@@ -19,6 +19,12 @@ const METRICS: ReadonlyArray<[keyof RunResult, string, number]> = [
   ["heapBeforeMb", "JS heap before (MB)", 1],
   ["heapAfterMb", "JS heap after (MB)", 1],
   ["domNodes", "DOM nodes after", 0],
+  ["rowsBefore", "Timeline rows drawn before the turn", 0],
+  ["nodesBefore", "DOM nodes before the turn", 0],
+  ["walkDropped", "Scrolling: dropped frames", 0],
+  ["walkWorstFrameMs", "Scrolling: longest frame (ms)", 1],
+  ["walkLongTaskMs", "Scrolling: long tasks (total ms)", 0],
+  ["walkTaskMs", "Scrolling: main-thread tasks (ms)", 0],
   ["loadMs", "Load to quiet (ms)", 0],
   ["historyPages", "History pages loaded", 0],
   ["historyMs", "Paging in all history (ms)", 0],
@@ -36,17 +42,6 @@ const cell = (values: ReadonlyArray<number>, digits: number) =>
     ? "-"
     : `${median(values).toFixed(digits)} (${Math.min(...values).toFixed(digits)}–${Math.max(...values).toFixed(digits)})`;
 
-/** Ranges overlapping means the two clients' runs interleave, so the gap is inside the noise. */
-function reading(stock: ReadonlyArray<number>, treflex: ReadonlyArray<number>): string {
-  const [s, r] = [median(stock), median(treflex)];
-  if (s === 0 && r === 0) return "both 0";
-  const overlap =
-    Math.max(...stock) >= Math.min(...treflex) && Math.max(...treflex) >= Math.min(...stock);
-  const ratio = s === 0 || r === 0 ? "" : ` ${(Math.max(s, r) / Math.min(s, r)).toFixed(2)}×`;
-  const lower = r < s ? "treflex" : r > s ? "stock" : "equal";
-  return `${lower} lower${ratio}${overlap ? ", ranges overlap" : ""}`;
-}
-
 export function summarize(results: ReadonlyArray<RunResult>): string {
   const groups = new Map<string, Array<RunResult>>();
   for (const result of results) {
@@ -57,15 +52,16 @@ export function summarize(results: ReadonlyArray<RunResult>): string {
   for (const [title, group] of groups) {
     const of = (client: string, metric: keyof RunResult) =>
       group.filter((result) => result.client === client).map((result) => Number(result[metric]));
-    const runs = of("stock", "run").length;
+    const clients = [...new Set(group.map((result) => result.client))].toSorted();
+    const runs = of(clients[0]!, "run").length;
     const lines = [
       `### ${title} (${runs} runs each; median, min–max)`,
       "",
-      "| Metric | Stock | Treflex | Lower |",
-      "| --- | --- | --- | --- |",
+      `| Metric | ${clients.join(" | ")} |`,
+      `| --- |${clients.map(() => " --- |").join("")}`,
       ...METRICS.map(
         ([metric, label, digits]) =>
-          `| ${label} | ${cell(of("stock", metric), digits)} | ${cell(of("treflex", metric), digits)} | ${reading(of("stock", metric), of("treflex", metric))} |`,
+          `| ${label} | ${clients.map((client) => cell(of(client, metric), digits)).join(" | ")} |`,
       ),
     ];
     sections.push(lines.join("\n"));

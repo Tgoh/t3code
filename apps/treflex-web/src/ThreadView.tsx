@@ -129,6 +129,7 @@ import { childRequestKey, runlessWorkStartedAt } from "./subagents";
 import { TaskTitles } from "./TaskTitles";
 import { findStart, type IRowMatch, type ITimelinePainter, paintTimeline } from "./timelineFind";
 import { TimelineResponse } from "./TimelineResponse";
+import { createTimelineSlots, TimelineSlot } from "./TimelineSlot";
 import { RewindDialog } from "./TimelineRows";
 import {
   firstAfterChange,
@@ -676,6 +677,7 @@ const ThreadConversationBody = (
       growTo(index, false);
       flush();
     }
+    showResponse(id);
     const row = content.querySelector<HTMLElement>(`[${attribute}="${CSS.escape(id)}"]`);
     if (row === null) return false;
     scrollToRow(row, offsetOf(row) < TURN_OFFSET);
@@ -872,6 +874,33 @@ const ThreadConversationBody = (
     segmentResponses(previous, windowIds(), startsAt),
   );
   const lastStart = () => responses()?.Starts.at(-1);
+  let touched: EventTarget | null = null;
+  const slots =
+    localStorage.getItem("treflex:timeline-slots") === "on"
+      ? createTimelineSlots({
+          scroller: () => scroller,
+          keeps: (slot, id) => {
+            const selection = getSelection();
+            return (
+              id === untrack(lastStart) ||
+              slot === holding ||
+              slot.contains(document.activeElement) ||
+              (touching && touched instanceof Node && slot.contains(touched)) ||
+              slot.querySelector("iframe") !== null ||
+              (selection !== null &&
+                !selection.isCollapsed &&
+                selection.getRangeAt(0).intersectsNode(slot))
+            );
+          },
+          busy: () => touching || scrolling,
+        })
+      : null;
+  /** Draws the rows of the response that holds `id`, where they were taken out of the page. */
+  const showResponse = (id: string) => {
+    const held = untrack(responses);
+    const start = held?.Starts.find((from) => held.Segments[from]?.includes(id));
+    if (start !== undefined) slots?.Show([start]);
+  };
   const reachedTop = () => timeline().First === 0;
   const growTo = (target: number, isStuck: boolean) => {
     setTimeline((held) => ({
@@ -1111,6 +1140,7 @@ const ThreadConversationBody = (
             if (!stuck()) holdTail();
             // A touch ends on the element it started on, which a re-render can take out of the scroller.
             const started = event.target instanceof Element ? event.target : scroller;
+            touched = started;
             const signal = gesture!.signal;
             // The last finger can lift outside the scroller, where only the window hears it.
             for (const target of [started, window]) {
@@ -1157,13 +1187,13 @@ const ThreadConversationBody = (
               <MarkdownFinding value={() => findQuery() !== ""}>
                 <For each={responses()?.Starts}>
                   {(start) => (
-                    <div class="flow-root" data-response={start}>
+                    <TimelineSlot id={start} slots={slots}>
                       <TimelineResponse
                         ids={responses()?.Segments[start] ?? []}
                         latest={start === lastStart()}
                         agentRequests={agentRequests()}
                       />
-                    </div>
+                    </TimelineSlot>
                   )}
                 </For>
               </MarkdownFinding>

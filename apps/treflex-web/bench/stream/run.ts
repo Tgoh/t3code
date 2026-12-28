@@ -19,6 +19,7 @@ const { values } = NodeUtil.parseArgs({
     throttles: { type: "string", default: "1,4" },
     headed: { type: "boolean", default: false },
     typing: { type: "boolean", default: true },
+    clients: { type: "string", default: "stock,treflex" },
   },
   allowNegative: true,
 });
@@ -35,7 +36,7 @@ const environmentId = NodeFS.readFileSync(
   "utf8",
 ).trim();
 
-export type ClientName = "stock" | "treflex";
+export type ClientName = "stock" | "treflex" | "slots";
 export type Scenario = "short" | "long";
 
 export interface RunResult {
@@ -67,6 +68,12 @@ export interface RunResult {
   heapBeforeMb: number;
   heapAfterMb: number;
   domNodes: number;
+  rowsBefore: number;
+  nodesBefore: number;
+  walkDropped: number;
+  walkLongTaskMs: number;
+  walkWorstFrameMs: number;
+  walkTaskMs: number;
 }
 
 // The display's refresh interval, which headless Chrome follows (about 7 ms on a 144 Hz screen).
@@ -99,6 +106,8 @@ const percentile = (values: ReadonlyArray<number>, p: number) => {
   return sorted[Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length))]!;
 };
 const sum = (values: ReadonlyArray<number>) => values.reduce((total, value) => total + value, 0);
+const dropped = (frames: ReadonlyArray<number>) =>
+  sum(frames.map((ms) => Math.max(0, Math.round(ms / frameMs(frames)) - 1)));
 
 async function typeWhile(page: Page, done: () => boolean): Promise<number> {
   let typed = 0;
@@ -137,6 +146,31 @@ async function loadAllHistory(page: Page): Promise<number> {
   return pages;
 }
 
+const WALK_STEPS = 50;
+
+/** Wheels up through the thread and back down, as a reader does. */
+async function walk(page: Page, cdp: CDPSession) {
+  await page.mouse.move(700, 400);
+  await page.evaluate(installProbe);
+  const before = await metrics(cdp);
+  for (const distance of [-1200, 1200]) {
+    for (let step = 0; step < WALK_STEPS; step++) {
+      await page.mouse.wheel(0, distance);
+      await page.waitForTimeout(50);
+    }
+  }
+  const after = await metrics(cdp);
+  const probe = await page.evaluate(readProbe);
+  await page.evaluate(scrollTimeline, false);
+  await page.evaluate(waitForQuiet, { quietMs: 1000, capMs: 30_000 });
+  return {
+    walkDropped: dropped(probe.frames),
+    walkLongTaskMs: sum(probe.longTasks),
+    walkWorstFrameMs: Math.max(0, ...probe.frames),
+    walkTaskMs: ((after["TaskDuration"] ?? 0) - (before["TaskDuration"] ?? 0)) * 1000,
+  };
+}
+
 async function measure(
   context: BrowserContext,
   client: ClientName,
@@ -163,8 +197,13 @@ async function measure(
   const historyPages = scenario === "long" ? await loadAllHistory(page) : 0;
   const historyMs = Date.now() - historyStart;
 
-  await page.locator(composerSelector(client)).click();
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: throttle });
+  const walked = await walk(page, cdp);
+  await page.locator(composerSelector(client)).click();
+  const counts = await page.evaluate(() => ({
+    rowsBefore: document.querySelectorAll("[data-timeline-row-kind]").length,
+    nodesBefore: document.getElementsByTagName("*").length,
+  }));
   const heapBefore = await heapMb(cdp);
   await page.evaluate(installProbe);
   const before = await metrics(cdp);
@@ -204,9 +243,7 @@ async function measure(
     loafCount: probe.loafBlocking.length,
     loafBlockingMs: sum(probe.loafBlocking),
     frames: probe.frames.length,
-    droppedFrames: sum(
-      probe.frames.map((ms) => Math.max(0, Math.round(ms / frameMs(probe.frames)) - 1)),
-    ),
+    droppedFrames: dropped(probe.frames),
     frameP95Ms: percentile(probe.frames, 95),
     keys,
     keyP50Ms: percentile(probe.keyLatencies, 50),
@@ -216,6 +253,8 @@ async function measure(
     heapBeforeMb: heapBefore,
     heapAfterMb: heapAfter,
     domNodes: probe.domNodes,
+    ...counts,
+    ...walked,
   };
 }
 
@@ -232,14 +271,18 @@ async function main() {
     for (let run = 1; run <= runs; run++) {
       for (const scenario of scenarios) {
         for (const throttle of throttles) {
-          const order: Array<ClientName> =
-            run % 2 === 1 ? ["stock", "treflex"] : ["treflex", "stock"];
+          const clients = values.clients.split(",") as Array<ClientName>;
+          const order = run % 2 === 1 ? clients : clients.toReversed();
           for (const client of order) {
             // A fresh context per run: no cache, storage or drafts carry over.
             const context = await browser.newContext({
               viewport: { width: 1400, height: 900 },
               serviceWorkers: "block",
             });
+            await context.addInitScript(
+              (slots) => localStorage.setItem("treflex:timeline-slots", slots),
+              client === "slots" ? "on" : "off",
+            );
             const paired = await context.request.post(`${values.stock}/api/auth/browser-session`, {
               data: { credential: pairingCredential(baseDir) },
             });

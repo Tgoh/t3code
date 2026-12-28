@@ -79,7 +79,10 @@ export function scrollTimeline(toTop: boolean): number {
     if (tallest === undefined || element.scrollHeight > tallest.scrollHeight) tallest = element;
   }
   if (tallest === undefined) return 0;
-  tallest.scrollTop = toTop ? 0 : tallest.scrollHeight;
+  // A column-reverse scroller counts from its end, down to minus its range at the top.
+  const reversed = getComputedStyle(tallest).flexDirection === "column-reverse";
+  const end = reversed ? 0 : tallest.scrollHeight;
+  tallest.scrollTop = toTop ? end - tallest.scrollHeight : end;
   return tallest.scrollHeight;
 }
 
