@@ -147,6 +147,7 @@ function ConditionEditor(props: INodeProps) {
         aria-label={`Negate ${condition().Name}`}
         variant="outline"
         size="compact"
+        class="w-10"
         onClick={() => props.onChange(conditionNode(condition().Name, !condition().Negated))}
       >
         Not
@@ -194,6 +195,7 @@ function NotEditor(props: INodeProps) {
           aria-label="Negate group"
           variant="outline"
           size="compact"
+          class="w-10"
           onClick={() => props.onChange(inner())}
         >
           Not
