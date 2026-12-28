@@ -8,6 +8,7 @@ import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 import { useTick } from "./AgentElapsed";
 import { ProviderIcon } from "./brand";
+import { visibleThreadId } from "./checkout";
 import { COMPOSER_SURFACE } from "./Composer";
 import Environment, { selectThread } from "./Environment";
 import { ArrowUpLeft } from "./icons";
@@ -30,10 +31,11 @@ export function ProviderSubagentBar() {
   const modelName = useSelect(effectiveModelName, session);
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
+  const mainThreadId = useSelect(visibleThreadId, environment);
   const dispatch = useDispatch();
   const parentId = () => {
     const parent = threadState().Thread?.lineage.parentThreadId ?? null;
-    return parent === environmentState().Local.SelectedThreadId ? null : parent;
+    return parent === mainThreadId() ? null : parent;
   };
   const effort = createMemo(() => {
     const selection = threadState().Thread?.modelSelection;

@@ -273,6 +273,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** reproduced twice on 2026-12-28, on a Windows dev server with paused and waiting runs, in stock web, treflex and the command line. Not tried on another system or with no runs.
 - **Treflex:** shares it, as the fault is the server's.
 
+## Workflows: a subagent or file link clicked in an agent's thread does nothing you can see
+
+- **Where:** `ConnectedWorkflowThreadPane` in `apps/web/src/components/workflows/WorkflowThreadPane.tsx`, which sends only diffs and shell commands to the full thread view.
+- **What goes wrong:** the thread shown on the Workflows page has no right panel, but a subagent row and a file link still open a tab in that thread's panel. Nothing changes on screen, and the tab is there the next time the thread is opened.
+- **Status:** the subagent row was reproduced on 2026-12-28, with the setting that opens subagents in the panel. The file link was found by reading the code.
+- **Treflex:** not affected; both lead to the main view.
+
 ## Browser tab: a failed open or close says nothing
 
 - **Where:** `addBrowserSurface`'s caller in `apps/web/src/components/chat/useRightPanelActions.ts`, `handleOpenServerUrl`'s `openPreviewSession` call in `apps/web/src/components/preview/PreviewView.tsx`, and `releaseSurfaceResources` in `apps/web/src/hooks/useRightPanelSurfaceClose.ts`.

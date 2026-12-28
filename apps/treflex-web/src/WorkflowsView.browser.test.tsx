@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "./index.css";
+import Dictation from "./Dictation";
 import Environment, { type IEnvironment } from "./Environment";
 import { minuteAt, workflowQuestion, workflowRun, workflowsApp } from "./testing/workflows";
 import { SidebarSheetContext } from "./viewport";
@@ -36,18 +37,20 @@ async function mount(phone = false) {
       () => (
         <TreflexProvider value={app.runtime}>
           <Environment value={app.environment()}>
-            <SidebarSheetContext
-              value={{
-                sheet: () => phone,
-                open: () => false,
-                setOpen: () => {},
-                collapsed: () => false,
-                toggle: () => {},
-                choseThread: () => {},
-              }}
-            >
-              <Shown environment={app.environment()} />
-            </SidebarSheetContext>
+            <Dictation value={app.environment().Local.Dictation}>
+              <SidebarSheetContext
+                value={{
+                  sheet: () => phone,
+                  open: () => false,
+                  setOpen: () => {},
+                  collapsed: () => false,
+                  toggle: () => {},
+                  choseThread: () => {},
+                }}
+              >
+                <Shown environment={app.environment()} />
+              </SidebarSheetContext>
+            </Dictation>
           </Environment>
         </TreflexProvider>
       ),
@@ -180,6 +183,59 @@ describe("the Workflows page's keys", () => {
     await expect.element(run).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     await expect.element(page.getByRole("button", { name: /Open run/ })).toHaveFocus();
+  });
+
+  it("opens a run's thread over what's picked with L, and backs out a step at a time", async () => {
+    const app = await mount();
+    app.server.Details.a = {
+      run: two.runs[0]!,
+      questions: [two.questions[0]!],
+      steps: [step("fix it", { kind: "agent", threadId: "agent-1", environmentId: "env-1" })],
+      references: [
+        {
+          kind: "thread",
+          key: "agent-1",
+          title: "Fix the crash",
+          address: { threadId: "agent-1" },
+          url: null,
+          state: null,
+          steps: ["fix it"],
+          origin: "step",
+        },
+      ],
+    };
+    await app.show(true);
+    await app.sendRuns(two);
+    const chip = page.getByRole("button", { name: /Fix the crash/ });
+    await expect.element(chip).toBeVisible();
+    const linked = page.getByRole("region", { name: "Linked item" });
+
+    await userEvent.keyboard("l");
+    await expect.element(linked).toHaveFocus();
+    await expect.element(page.getByRole("button", { name: /Back to question/ })).toBeVisible();
+    await expect.element(chip).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: /Intended/ })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(linked).not.toBeInTheDocument();
+    await expect.poll(() => document.activeElement).toBe(list());
+
+    await chip.click();
+    await expect.element(linked).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(chip).toHaveFocus();
+
+    await userEvent.keyboard("{Escape}o");
+    const run = page.getByRole("region", { name: "The run" });
+    await expect.element(run).toHaveFocus();
+    await userEvent.keyboard("l");
+    await expect.element(linked).toHaveFocus();
+    await expect.element(page.getByRole("button", { name: /Back to run/ })).toBeVisible();
+    expect(document.querySelector("[data-run-layer]")!.matches("[inert]")).toBe(true);
+    await userEvent.keyboard("{Escape}");
+    await expect.element(run).toHaveFocus();
+    await userEvent.keyboard("lj");
+    await expect.element(linked).not.toBeInTheDocument();
+    expect(selectedRow()).toContain("#2 Slow");
   });
 
   it("keeps each row's age up with the clock", async () => {

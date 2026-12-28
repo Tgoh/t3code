@@ -293,8 +293,10 @@ export async function connect({
     writeAddress: (effect) => {
       const next = copy(effect.Address);
       if (JSON.stringify(next) === JSON.stringify(history.entries[history.index])) return;
-      if (!effect.Push) history.entries[history.index] = next;
-      else {
+      if (!effect.Push) {
+        if (steps.has(history.entries[history.index]!)) steps.add(next);
+        history.entries[history.index] = next;
+      } else {
         history.entries.splice(history.index + 1, Infinity, next);
         history.index += 1;
         if (effect.Step === true) steps.add(next);

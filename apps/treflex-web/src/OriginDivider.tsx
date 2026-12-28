@@ -2,13 +2,16 @@ import { resolveThreadOrigin } from "@t3tools/client-runtime/thread-origin";
 import { EnvironmentId } from "@t3tools/contracts";
 import type { JSX } from "@solidjs/web";
 import { createMemo, Show } from "solid-js";
-import { useDispatch, useEntity, useProvider } from "treflex-solid";
+import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
+import { visibleThreadId } from "./checkout";
 import Environment, { selectThread } from "./Environment";
 import { Bot, MessagesSquare } from "./icons";
+import { workflowsView } from "./Infrastructure/address";
 import type { IWireProjection } from "./Infrastructure/wire";
 import { useLinkedThread } from "./linkedThread";
 import OpenThread from "./OpenThread";
+import { openView } from "./Settings";
 import { ROW_FOCUS } from "./TimelineRows";
 
 export interface IOriginDivider {
@@ -19,6 +22,8 @@ export interface IOriginDivider {
   Title: string;
   /** The linked environment its parent is on. */
   Elsewhere: string | null;
+  /** The workflow run it's a step of, and the environment that ran it. */
+  Run: { Id: string; EnvironmentId: string } | null;
 }
 
 // Follows originLink and timelineOriginLink in apps/web/src/components/ChatView.tsx.
@@ -35,6 +40,7 @@ export function originDivider(
       ThreadId: null,
       Title: `${origin.run.workflow} · ${origin.run.step}`,
       Elsewhere: null,
+      Run: { Id: origin.run.runId, EnvironmentId: origin.run.environmentId },
     };
   const here = origin.ref.environmentId === environmentId;
   return {
@@ -42,6 +48,7 @@ export function originDivider(
     ThreadId: here ? origin.ref.threadId : null,
     Title: origin.title?.trim() || "Parent thread",
     Elsewhere: here ? null : (thread.linkOrigin?.label ?? ""),
+    Run: null,
   };
 }
 
@@ -56,6 +63,7 @@ function Row(props: { divider: IOriginDivider; title: string; onOpen: (() => voi
     props.divider.Elsewhere === null
       ? props.title
       : `${props.title} on ${props.divider.Elsewhere || "another machine"}`;
+  const action = () => (props.divider.Run === null ? "Open parent thread" : "Open run");
   const line = (): JSX.Element => (
     <span class={LINE}>
       <span
@@ -85,8 +93,8 @@ function Row(props: { divider: IOriginDivider; title: string; onOpen: (() => voi
             type="button"
             class={`${ROW} cursor-pointer transition-colors ${ROW_FOCUS}`}
             data-open
-            aria-label={`Open parent thread: ${detail()}`}
-            data-tip="Open parent thread"
+            aria-label={`${action()}: ${detail()}`}
+            data-tip={action()}
             onClick={() => open()()}
           >
             {line()}
@@ -99,14 +107,12 @@ function Row(props: { divider: IOriginDivider; title: string; onOpen: (() => voi
 
 function LinkedRow(props: { divider: IOriginDivider; threadId: string; onOpen: () => void }) {
   const threadState = useEntity(useProvider(OpenThread));
-  const environmentState = useEntity(useProvider(Environment));
+  const mainThreadId = useSelect(visibleThreadId, useProvider(Environment));
   const linked = useLinkedThread([props.threadId]);
-  const beside = () => threadState().ThreadId !== environmentState().Local.SelectedThreadId;
+  const beside = () => threadState().ThreadId !== mainThreadId();
   // Beside another thread, a side chat's parent is the one around it.
   const shown = () =>
-    beside() &&
-    (props.divider.Label === "Context from" ||
-      props.threadId === environmentState().Local.SelectedThreadId);
+    beside() && (props.divider.Label === "Context from" || props.threadId === mainThreadId());
   return (
     <Row
       divider={props.divider}
@@ -116,11 +122,13 @@ function LinkedRow(props: { divider: IOriginDivider; threadId: string; onOpen: (
   );
 }
 
-/** The thread a side chat or subagent came from, above its first row. */
+/** The thread a side chat or subagent came from, or its workflow's run, above its first row. */
 export function OriginDivider() {
   const threadState = useEntity(useProvider(OpenThread));
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
+  const openRun = (run: NonNullable<IOriginDivider["Run"]>) =>
+    void dispatch(openView, environment, workflowsView({ Run: run.Id, Env: run.EnvironmentId }));
   const divider = createMemo(
     () => {
       const { Thread, EnvironmentId: environmentId } = threadState();
@@ -134,7 +142,13 @@ export function OriginDivider() {
         <Show
           when={held.ThreadId}
           keyed
-          fallback={<Row divider={held} title={held.Title} onOpen={null} />}
+          fallback={
+            <Row
+              divider={held}
+              title={held.Title}
+              onOpen={held.Run === null ? null : () => openRun(held.Run!)}
+            />
+          }
         >
           {(threadId: string) => (
             <LinkedRow

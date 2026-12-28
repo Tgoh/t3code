@@ -11,7 +11,7 @@ import {
 import type { WorkflowRunReference, WorkflowRunSubject } from "@t3tools/contracts";
 import { textDirection } from "@t3tools/shared/textDirection";
 import type { JSX } from "@solidjs/web";
-import { For, Match, Show, Switch } from "solid-js";
+import { createContext, For, Match, Show, Switch, useContext } from "solid-js";
 import { useProvider, useSelect } from "treflex-solid";
 
 import Environment from "./Environment";
@@ -27,7 +27,6 @@ import {
   Workflow,
 } from "./icons";
 import { minute } from "./Infrastructure/clock";
-import { useNavigation } from "./navigation";
 import type { WorkflowInboxLinks } from "./stockWorkflows";
 import { relativeTimeAgo } from "./timestamps";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "./ui/Empty";
@@ -177,13 +176,18 @@ const CHIP_ACTS =
 export const isWebUrl = (url: string | null): url is string =>
   url !== null && /^https?:\/\//i.test(url);
 
-/** Something the run touched: a thread opens here, and anything else on the web. */
+/** Opens a thread of the picked run in place of the run. `opener` takes focus back when it closes. */
+export const OpenRunThread = createContext<(threadId: string, opener: HTMLElement) => void>(
+  () => {},
+);
+
+/** Something the run touched: a thread opens in place of the run, and anything else on the web. */
 export function WorkflowReferenceChip(props: {
   reference: IShownReference;
   /** On a step, where the label is enough. */
   small?: boolean;
 }) {
-  const navigation = useNavigation();
+  const openThread = useContext(OpenRunThread);
   const label = () => workflowReferenceLabel(props.reference);
   const title = () => (props.reference.title === label() ? "" : props.reference.title);
   const name = () => (title() === "" ? label() : `${label()} ${title()}`);
@@ -214,7 +218,7 @@ export function WorkflowReferenceChip(props: {
             type="button"
             aria-label={name()}
             class={`${CHIP} ${CHIP_ACTS} ${size()}`}
-            onClick={() => navigation.goToThread(threadId())}
+            onClick={(event) => openThread(threadId(), event.currentTarget)}
           >
             {content()}
           </button>

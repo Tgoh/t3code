@@ -991,6 +991,24 @@ const SidePane = (props: { state: IOpenThread; onClose: () => void }) => {
   );
 };
 
+/** A thread's conversation and message box alone, for a page that shows it under a header of its own. */
+export const EmbeddedThread = (props: { state: IOpenThread }) => {
+  const environmentState = useEntity(useProvider(Environment));
+  return (
+    <OpenThread value={props.state}>
+      <Show when={environmentState().Local.ThreadSessions[props.state.ThreadId]} keyed>
+        {(session) => (
+          <ThreadSession value={session}>
+            <FileDropSection>
+              <ThreadConversation state={session} />
+            </FileDropSection>
+          </ThreadSession>
+        )}
+      </Show>
+    </OpenThread>
+  );
+};
+
 const ThreadBodyBody = () => {
   const thread = useProvider(OpenThread);
   const threadState = useEntity(thread);

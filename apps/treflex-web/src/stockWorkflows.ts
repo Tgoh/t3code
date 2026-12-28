@@ -8,6 +8,7 @@ export {
   type WorkflowInboxLinks,
   workflowInboxLinks,
   workflowInboxNext,
+  workflowInboxPrimaryLink,
   workflowInboxQueue,
   type WorkflowInboxRow,
   workflowInboxRows,

@@ -120,7 +120,9 @@ import {
 import { useWorkspaceRoot } from "./workspaceRoot";
 import { colorScheme } from "./Preferences";
 import { editors, openInEditor, openInFileManager, openMode, openThreadLink } from "./Environment";
-import { wordWrap } from "./Settings";
+import { openView, wordWrap } from "./Settings";
+import { type IWorkflowsView, viewHref } from "./Infrastructure/address";
+import { workflowLinkView } from "./workflowLinks";
 
 interface ITokenProps {
   token: Token;
@@ -577,7 +579,41 @@ function LinkToken(props: ITokenProps) {
   );
 }
 
+/** A click that follows the link here, rather than in another tab or window. */
+const isPlainClick = (event: MouseEvent) =>
+  event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+
 function PlainLinkToken(props: ITokenProps) {
+  const link = () => of<Tokens.Link>(props);
+  const run = createMemo(() => workflowLinkView(link().href));
+  return (
+    <Show when={run()} fallback={<OtherLinkToken token={props.token} />}>
+      {(view) => <WorkflowLink link={link()} view={view()} />}
+    </Show>
+  );
+}
+
+function WorkflowLink(props: { link: Tokens.Link; view: IWorkflowsView }) {
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const files = useContext(FileLinkContext);
+  return (
+    <a
+      href={viewHref(props.view)}
+      onClick={(event) => {
+        if (!isPlainClick(event)) return;
+        event.preventDefault();
+        void dispatch(openView, environment, props.view);
+      }}
+    >
+      <FileLinkContext value={{ ...files, inLink: true, mentions: false }}>
+        <Inline tokens={props.link.tokens} />
+      </FileLinkContext>
+    </a>
+  );
+}
+
+function OtherLinkToken(props: ITokenProps) {
   const link = () => of<Tokens.Link>(props);
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
@@ -627,15 +663,7 @@ function PlainLinkToken(props: ITokenProps) {
                   : {})}
                 onClick={(event) => {
                   const media = webMediaLinkTarget(link().href);
-                  if (
-                    media === null ||
-                    event.defaultPrevented ||
-                    event.metaKey ||
-                    event.ctrlKey ||
-                    event.shiftKey ||
-                    event.altKey
-                  )
-                    return;
+                  if (media === null || event.defaultPrevented || !isPlainClick(event)) return;
                   event.preventDefault();
                   event.stopPropagation();
                   setViewing(media);
@@ -1904,12 +1932,20 @@ export function Markdown(props: {
   // The browser mustn't follow the link itself: that would put it in the app's own address.
   const openFragment = (event: MouseEvent) => {
     const href = (event.target as Element).closest('a[href^="#"]')?.getAttribute("href");
-    if (href == null || event.button !== 0) return;
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (href == null || !isPlainClick(event)) return;
     event.preventDefault();
     const root = event.currentTarget as Element;
     if (props.files === undefined) openMessageFragment(href, root);
     else props.files.OpenFragment(href, root);
+  };
+  const openHtmlWorkflowLink = (event: MouseEvent) => {
+    const href = (event.target as Element)
+      .closest("[data-workflow-href]")
+      ?.getAttribute("data-workflow-href");
+    const view = href == null || !isPlainClick(event) ? null : workflowLinkView(href);
+    if (view === null) return;
+    event.preventDefault();
+    void dispatch(openView, environment, view);
   };
   const openHtmlThreadLink = (event: MouseEvent) => {
     const href = (event.target as Element)
@@ -1922,6 +1958,7 @@ export function Markdown(props: {
   };
   const onClick = (event: MouseEvent) => {
     openHtmlThreadLink(event);
+    openHtmlWorkflowLink(event);
     openFragment(event);
   };
   const toggleInWhole = (place: number, checked: boolean) => {

@@ -6,6 +6,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  Errored,
   For,
   getOwner,
   lazy,
@@ -66,6 +67,7 @@ import {
 import { createOverlayStack, OverlayContext } from "./overlays";
 import { CloneToasts } from "./ProjectClone";
 import Root from "./Root";
+import { PageFailed } from "./PageFailed";
 import { SettingsView } from "./SettingsView";
 import { createKeyDispatcher, inBrowserPanel, runPanelShortcut, terminalOwner } from "./shortcuts";
 import { Sidebar, SidebarToggle } from "./Sidebar";
@@ -113,6 +115,7 @@ import { setPreferences, sidebarLayout } from "./Preferences";
 import {
   type IEnvironment,
   activeProjects,
+  commandThreadId,
   currentProjectId,
   keybindings as keybindingsSelector,
   newThread,
@@ -224,6 +227,7 @@ const EnvironmentViewBody = () => {
   const environmentConfirmThreadUnpin = useSelect(confirmThreadUnpin, environment);
   const environmentPanelShortcuts = useSelect(panelShortcuts, environment);
   const environmentVisibleThreadId = useSelect(visibleThreadId, environment);
+  const environmentCommandThreadId = useSelect(commandThreadId, environment);
   const environmentSelectedDraftSession = useSelect(selectedDraftSession, environment);
   const sidebar = createSidebarSheet(
     createMediaQuery(SIDEBAR_SHEET_QUERY),
@@ -294,7 +298,7 @@ const EnvironmentViewBody = () => {
     focusComposer();
   };
   const renameThread = () => {
-    const threadId = environmentState().Local.SelectedThreadId;
+    const threadId = environmentCommandThreadId();
     if (threadId === null || environmentState().Replica.Shell.Threads[threadId] === undefined)
       return false;
     if (sidebar.sheet()) sidebar.setOpen(true);
@@ -366,7 +370,7 @@ const EnvironmentViewBody = () => {
         void dispatch(toggleSettleOpenThread, environment);
         return true;
       case "thread.pin": {
-        const threadId = environmentState().Local.SelectedThreadId;
+        const threadId = environmentCommandThreadId();
         const action = pinShortcutAction(
           threadId === null ? undefined : environmentState().Replica.Shell.Threads[threadId],
           environmentConfirmThreadUnpin(),
@@ -378,7 +382,7 @@ const EnvironmentViewBody = () => {
         return true;
       }
       case "thread.regenerateTitle": {
-        const threadId = environmentState().Local.SelectedThreadId;
+        const threadId = environmentCommandThreadId();
         if (threadId === null || environmentState().Replica.Shell.Threads[threadId] === undefined)
           return false;
         void dispatch(regenerateTitles, environment, [threadId]);
@@ -620,6 +624,7 @@ const EnvironmentView = (props: { state: IEnvironment }) => {
 };
 
 const EnvironmentMainBody = () => {
+  const dispatch = useDispatch();
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
   const environmentSelectedOpenThread = useSelect(selectedOpenThread, environment);
@@ -661,9 +666,19 @@ const EnvironmentMainBody = () => {
         </Match>
         <Match when={environmentState().Local.WorkflowsPage} keyed>
           {(page) => (
-            <Loading>
-              <WorkflowsView state={page} />
-            </Loading>
+            <Errored
+              fallback={(error) => (
+                <PageFailed
+                  name="Workflows"
+                  error={error()}
+                  onClose={() => void dispatch(openView, environment, null)}
+                />
+              )}
+            >
+              <Loading>
+                <WorkflowsView state={page} />
+              </Loading>
+            </Errored>
           )}
         </Match>
         <Match when={environmentSelectedOpenThread()} keyed>

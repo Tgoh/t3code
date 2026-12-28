@@ -1,5 +1,6 @@
 import {
   type WorkflowQuestionChoice,
+  workflowReferenceThreadId,
   workflowResultLines,
   type WorkflowRunTone,
 } from "@t3tools/client-runtime/workflows";
@@ -37,7 +38,7 @@ import { isEditable } from "./keybindings";
 import { Markdown } from "./Markdown";
 import { useNavigation } from "./navigation";
 import { useOverlays } from "./overlays";
-import { closeRunDetail, openRunDetail } from "./Settings";
+import { closeRunDetail, openRunDetail, showPane } from "./Settings";
 import {
   latinLetterKey,
   type WorkflowInboxAsk,
@@ -56,6 +57,7 @@ import { Textarea } from "./ui/Textarea";
 import { useSidebarSheet } from "./viewport";
 import { answeredKeys, isOpenAsk, runPhase } from "./workflowInbox";
 import {
+  OpenRunThread,
   RelativeLabel,
   WorkflowChip,
   WorkflowExternalLinks,
@@ -77,8 +79,10 @@ import WorkflowsPage, {
   workflowInbox,
   writeReason,
 } from "./WorkflowsPage";
+import { WorkflowThreadPane } from "./WorkflowThreadPane";
 
-// Follows apps/web/src/components/workflows/WorkflowInbox.tsx, without the views of linked items.
+// Follows apps/web/src/components/workflows/WorkflowInbox.tsx, without the views of linked issues
+// and pull requests.
 
 const EVERY_KIND = "*";
 const EVERY_WORKFLOW = "";
@@ -146,7 +150,8 @@ function scrollReading(region: HTMLElement, event: KeyboardEvent): boolean {
     " ": event.shiftKey ? -page : page,
   };
   const delta = by[event.key];
-  if (event.key === "Home") scroller.scrollTop = 0;
+  // A thread's timeline is column-reverse, so its top is at a negative offset.
+  if (event.key === "Home") scroller.scrollTop = -scroller.scrollHeight;
   else if (event.key === "End") scroller.scrollTop = scroller.scrollHeight;
   else if (delta !== undefined) scroller.scrollBy({ top: delta });
   else return false;
@@ -191,10 +196,15 @@ export function WorkflowInboxView() {
   let listbox: HTMLDivElement | undefined;
   let reasonInput: HTMLTextAreaElement | undefined;
   let runScroll: HTMLDivElement | undefined;
+  let paneScroll: HTMLDivElement | undefined;
   /** The button that opened the run over its question, which focus returns to. */
   let runOpenedFrom: HTMLElement | null = null;
+  /** What opened the thread over the run or question, which focus returns to. */
+  let paneOpenedFrom: HTMLElement | null = null;
   let readingRun = false;
+  let paneShown = false;
   const [focusArea, setFocusArea] = createSignal<IFocusArea>("list");
+  const [focusInPane, setFocusInPane] = createSignal(false);
 
   const wide = () => !sidebar.sheet();
   const queued = () => pageState().Queue;
@@ -205,6 +215,12 @@ export function WorkflowInboxView() {
   const operates = () =>
     sessionGrantsScope(environmentState().Session, AuthOrchestrationOperateScope);
   const runLayer = () => pageState().RunOpen && ask() !== null;
+  const runShown = () => runLayer() || ask() === null;
+  /** The thread over the picked run or question. */
+  const pane = () => {
+    const view = environmentState().Local.View;
+    return view?.Kind === "workflows" && selected() !== null ? view.Pane : null;
+  };
   const runNode = () => inbox().Nodes[selected()?.runId ?? ""];
   const listHidden = () =>
     !wide() && pageState().Reading && (selected() !== null || inbox().NamedMissing);
@@ -229,6 +245,11 @@ export function WorkflowInboxView() {
       inbox().DetailRunIds.flatMap((runId) => pageState().Details[runId]?.Data?.references ?? []),
     );
   });
+  /** The linked item L opens: threads are the only kind this client shows here. */
+  const linkedThread = () =>
+    links()
+      .inApp.map(workflowReferenceThreadId)
+      .find((threadId) => threadId !== null) ?? null;
   const steps = () => pageState().Details[inbox().DetailRunIds[0] ?? ""]?.Data?.steps ?? [];
   const hiddenWaiting = () => inbox().Waiting - inbox().ShownWaiting;
 
@@ -246,14 +267,16 @@ export function WorkflowInboxView() {
     const widget = target.closest(LETTER_WIDGETS);
     return widget !== null && widget !== listbox;
   };
-  const inRun = (target: Element) => target.closest("[data-run-layer]") !== null;
+  const inPane = (target: Element | null) => target?.closest("[data-linked-layer]") != null;
+  const inLayer = (target: Element) =>
+    target.closest("[data-run-layer],[data-linked-layer]") !== null;
   /** Where focus is, which decides what the keys do and what the footer says they do. */
   const focusAreaOf = (target: EventTarget | null): IFocusArea => {
     if (target === null || target === document.body) return "list";
     if (!(target instanceof Element)) return "outside";
-    if (target === runScroll) return "viewer";
+    if (target === runScroll || target === paneScroll) return "viewer";
     if (root.contains(target)) {
-      if (inRun(target)) return takesLetters(target) ? "viewer-widget" : "viewer-control";
+      if (inLayer(target)) return takesLetters(target) ? "viewer-widget" : "viewer-control";
       if (target === listbox) return "list";
       return takesLetters(target) ? "field" : "control";
     }
@@ -263,6 +286,7 @@ export function WorkflowInboxView() {
   };
   const focusList = () => listbox?.focus({ preventScroll: true });
   const focusRun = () => runScroll?.focus({ preventScroll: true });
+  const focusPane = () => paneScroll?.focus({ preventScroll: true });
   /** On a phone the list is hidden while the detail shows, so it's shown first. */
   const backToList = () => {
     if (!listHidden()) return focusList();
@@ -285,14 +309,45 @@ export function WorkflowInboxView() {
   };
   const closeRun = () => void dispatch(closeRunDetail, environment);
 
+  const closePane = () => void dispatch(showPane, environment, null);
+  /** Opens a thread of the picked run, or closes it when it's the one shown. */
+  const openThread = (threadId: string, opener: HTMLElement | null) => {
+    const row = selected();
+    if (row === null) return;
+    if (pane() === threadId) return closePane();
+    if (pane() === null) paneOpenedFrom = opener;
+    void dispatch(showPane, environment, { RunId: row.runId, ThreadId: threadId }).then(focusPane);
+  };
+  const toggleLinked = () => {
+    const threadId = linkedThread();
+    if (threadId === null) return;
+    // Opened while reading the run, it goes back to the run; else to the list.
+    const active = document.activeElement;
+    openThread(
+      threadId,
+      active instanceof HTMLElement && active.closest("[data-run-layer]") !== null ? active : null,
+    );
+  };
+
   // The detail is rebuilt for each row, and focus left in it would be lost to the page.
   createEffect(
-    () => `${selected()?.key ?? ""} ${runLayer()}`,
+    () => `${selected()?.key ?? ""} ${runLayer()} ${pane() ?? ""}`,
     () => {
+      const shown = untrack(pane) !== null;
+      const closed = paneShown && !shown;
+      paneShown = shown;
       const active = document.activeElement;
       const lost =
         active === null || active === document.body || active.closest("[hidden]") !== null;
       if (!lost) return;
+      if (shown) return focusPane();
+      if (closed) {
+        const opener = paneOpenedFrom;
+        paneOpenedFrom = null;
+        if (opener?.isConnected === true) opener.focus({ preventScroll: true });
+        else focusList();
+        return;
+      }
       if (untrack(() => runLayer() || ask() === null)) {
         if (readingRun) focusRun();
         else focusList();
@@ -368,10 +423,15 @@ export function WorkflowInboxView() {
     const navigate = () => {
       if (key === "j") step(1);
       else if (key === "k") step(-1);
+      else if (key === "l" && linkedThread() !== null) {
+        event.preventDefault();
+        toggleLinked();
+      }
     };
-    const leaveRun = () => {
+    const leaveLayer = () => {
       event.preventDefault();
-      if (runLayer()) closeRun();
+      if (event.target instanceof Element && inPane(event.target)) closePane();
+      else if (runLayer()) closeRun();
       else backToList();
     };
     switch (area) {
@@ -382,7 +442,7 @@ export function WorkflowInboxView() {
         if (!arm(true)) navigate();
         return;
       case "viewer-control":
-        if (escape) leaveRun();
+        if (escape) leaveLayer();
         else navigate();
         return;
       case "field":
@@ -398,8 +458,8 @@ export function WorkflowInboxView() {
         } else if (!arm(true)) navigate();
         return;
       case "viewer":
-        if (runScroll !== undefined && scrollReading(runScroll, event)) event.preventDefault();
-        else if (escape) leaveRun();
+        if (scrollReading(event.target as HTMLElement, event)) event.preventDefault();
+        else if (escape) leaveLayer();
         else if (event.key === "Enter") confirm();
         else if (!arm(false)) navigate();
         return;
@@ -425,11 +485,16 @@ export function WorkflowInboxView() {
         if (pageState().Armed !== null) {
           event.preventDefault();
           void dispatch(armChoice, page, null);
+        } else if (pane() !== null) {
+          event.preventDefault();
+          closePane();
         } else if (runLayer()) {
           event.preventDefault();
           closeRun();
         }
         return;
+      case "l":
+        return navigate();
       case "r":
         if (!askOpen(held)) return;
         event.preventDefault();
@@ -451,6 +516,7 @@ export function WorkflowInboxView() {
     // Focus lost with the run's own element still counts as reading it.
     if (document.activeElement !== document.body) readingRun = area.startsWith("viewer");
     setFocusArea(area);
+    setFocusInPane(inPane(document.activeElement));
   };
   onSettled(() => {
     const later = (event: FocusEvent) => {
@@ -506,7 +572,11 @@ export function WorkflowInboxView() {
   };
 
   const runBox = (context: () => JSX.Element) => (
-    <div data-run-layer class="absolute inset-0 isolate z-10 flex flex-col bg-background">
+    <div
+      data-run-layer
+      inert={pane() !== null}
+      class="absolute inset-0 isolate z-10 flex flex-col bg-background"
+    >
       <div
         ref={(element) => (runScroll = element)}
         role="region"
@@ -527,13 +597,32 @@ export function WorkflowInboxView() {
             <WorkflowRunFeed
               node={node()}
               context={context()}
-              hasLinks={links().external.length > 0}
-              links={<WorkflowExternalLinks links={links().external} />}
+              hasLinks={links().external.length > 0 || linkedThread() !== null}
+              links={
+                <>
+                  <Show when={wide() && linkedThread() !== null}>
+                    <Kbd>L</Kbd>
+                  </Show>
+                  <WorkflowExternalLinks links={links().external} />
+                </>
+              }
             />
           )}
         </For>
       </div>
     </div>
+  );
+  const threadPane = () => (
+    <Show when={pane()} keyed>
+      {(threadId: string) => (
+        <WorkflowThreadPane
+          threadId={threadId}
+          backTo={runShown() ? "run" : "question"}
+          scrollRef={(element) => (paneScroll = element)}
+          onBack={closePane}
+        />
+      )}
+    </Show>
   );
 
   return (
@@ -709,88 +798,98 @@ export function WorkflowInboxView() {
           hidden={!wide() && !listHidden()}
           class="flex min-h-0 min-w-0 flex-1 flex-col"
         >
-          <Switch
-            fallback={
-              <For
-                each={[selected()].filter((row) => row !== null)}
-                keyed={(row) => row.ask?.key ?? row.key}
-              >
-                {(row) => (
-                  <InboxPreview
-                    row={row()}
-                    ask={row().ask!}
-                    kindLabel={kindLabel(row().ask?.kind ?? "")}
-                    closedElsewhere={
-                      !askOpen(row().ask) &&
-                      !answeredKeys(pageState().Answered).has(row().ask?.key ?? "")
-                    }
-                    armed={armedChoice()}
-                    operates={operates()}
-                    steps={steps()}
-                    links={links()}
-                    keysHere={KEY_AREAS.has(focusArea())}
-                    narrow={!wide()}
-                    runOpen={runLayer()}
-                    reasonRef={(element) => (reasonInput = element)}
-                    onBack={backToList}
-                    onSubmit={(choice) => submit(row().ask!, choice)}
-                    onOpenRun={openRun}
-                  >
-                    <Show when={runLayer()}>
-                      {runBox(() => (
-                        <RunContext
-                          ask={row().ask!}
-                          kindLabel={kindLabel(row().ask?.kind ?? "")}
-                          runTitle={row().run?.title ?? ""}
-                          onBack={closeRun}
-                        />
-                      ))}
-                    </Show>
-                  </InboxPreview>
-                )}
-              </For>
-            }
-          >
-            <Match when={inbox().Snapshot === null}>
-              <div class="flex-1" />
-            </Match>
-            <Match when={inbox().NamedMissing}>
-              <RunNotHere />
-            </Match>
-            <Match when={selected() === null}>
-              <Show when={queued()} fallback={<div class="flex-1" />}>
-                <QueueClear
-                  answered={pageState().Answered.length}
-                  hiddenWaiting={hiddenWaiting()}
-                  onShowAll={() => void dispatch(changeFilter, page, { text: "", kind: null })}
-                />
-              </Show>
-            </Match>
-            <Match when={ask() === null}>
-              <div class="relative flex min-h-0 flex-1 flex-col">
-                {runBox(() => (
-                  <Show when={!wide()}>
-                    <Button
-                      size="compact"
-                      variant="ghost"
-                      class="-ms-2.5 mb-2 self-start"
-                      onClick={backToList}
+          <OpenRunThread value={openThread}>
+            <Switch
+              fallback={
+                <For
+                  each={[selected()].filter((row) => row !== null)}
+                  keyed={(row) => row.ask?.key ?? row.key}
+                >
+                  {(row) => (
+                    <InboxPreview
+                      row={row()}
+                      ask={row().ask!}
+                      kindLabel={kindLabel(row().ask?.kind ?? "")}
+                      closedElsewhere={
+                        !askOpen(row().ask) &&
+                        !answeredKeys(pageState().Answered).has(row().ask?.key ?? "")
+                      }
+                      armed={armedChoice()}
+                      operates={operates()}
+                      steps={steps()}
+                      links={links()}
+                      keysHere={KEY_AREAS.has(focusArea())}
+                      narrow={!wide()}
+                      runOpen={runLayer()}
+                      pane={pane()}
+                      linkedThread={linkedThread()}
+                      reasonRef={(element) => (reasonInput = element)}
+                      onBack={backToList}
+                      onSubmit={(choice) => submit(row().ask!, choice)}
+                      onOpenRun={openRun}
                     >
-                      <ArrowLeft aria-hidden="true" />
-                      Back to the list
-                    </Button>
-                  </Show>
-                ))}
-              </div>
-            </Match>
-          </Switch>
+                      <Show when={runLayer()}>
+                        {runBox(() => (
+                          <RunContext
+                            ask={row().ask!}
+                            kindLabel={kindLabel(row().ask?.kind ?? "")}
+                            runTitle={row().run?.title ?? ""}
+                            onBack={closeRun}
+                          />
+                        ))}
+                      </Show>
+                      {threadPane()}
+                    </InboxPreview>
+                  )}
+                </For>
+              }
+            >
+              <Match when={inbox().Snapshot === null}>
+                <div class="flex-1" />
+              </Match>
+              <Match when={inbox().NamedMissing}>
+                <RunNotHere />
+              </Match>
+              <Match when={selected() === null}>
+                <Show when={queued()} fallback={<div class="flex-1" />}>
+                  <QueueClear
+                    answered={pageState().Answered.length}
+                    hiddenWaiting={hiddenWaiting()}
+                    onShowAll={() => void dispatch(changeFilter, page, { text: "", kind: null })}
+                  />
+                </Show>
+              </Match>
+              <Match when={ask() === null}>
+                <div class="relative flex min-h-0 flex-1 flex-col">
+                  {runBox(() => (
+                    <Show when={!wide()}>
+                      <Button
+                        size="compact"
+                        variant="ghost"
+                        class="-ms-2.5 mb-2 self-start"
+                        onClick={backToList}
+                      >
+                        <ArrowLeft aria-hidden="true" />
+                        Back to the list
+                      </Button>
+                    </Show>
+                  ))}
+                  {threadPane()}
+                </div>
+              </Match>
+            </Switch>
+          </OpenRunThread>
         </section>
       </div>
       <Show when={wide()}>
         <ShortcutLegend
           area={focusArea()}
-          back={runLayer() ? "decision" : "list"}
+          back={(() => {
+            if (focusInPane()) return runShown() ? "run" : "question";
+            return runLayer() ? "decision" : "list";
+          })()}
           deciding={askOpen(ask())}
+          hasLinks={linkedThread() !== null}
         />
       </Show>
     </div>
@@ -1031,11 +1130,15 @@ function InboxPreview(props: {
   keysHere: boolean;
   narrow: boolean;
   runOpen: boolean;
+  /** The thread shown over the question, or over its run. */
+  pane: string | null;
+  /** The linked thread L opens. */
+  linkedThread: string | null;
   reasonRef: (element: HTMLTextAreaElement) => void;
   onBack: () => void;
   onSubmit: (choice: WorkflowQuestionChoice) => void;
   onOpenRun: (opener: HTMLElement) => void;
-  /** The run, shown over the question. */
+  /** The run and a linked thread, shown over the question. */
   children: JSX.Element;
 }) {
   const environment = useProvider(Environment);
@@ -1086,7 +1189,23 @@ function InboxPreview(props: {
               class="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5"
             >
               <For each={props.links.inApp}>
-                {(reference) => <WorkflowReferenceChip reference={reference} />}
+                {(reference) => {
+                  const threadId = workflowReferenceThreadId(reference);
+                  return (
+                    // Hidden rather than gone while its thread shows, so it can take focus back.
+                    <span
+                      hidden={threadId !== null && threadId === props.pane}
+                      class="flex min-w-0 items-center gap-1"
+                    >
+                      <WorkflowReferenceChip reference={reference} />
+                      <Show
+                        when={!props.narrow && threadId !== null && threadId === props.linkedThread}
+                      >
+                        <Kbd>L</Kbd>
+                      </Show>
+                    </span>
+                  );
+                }}
               </For>
               <WorkflowExternalLinks links={props.links.external} />
             </div>
@@ -1105,7 +1224,7 @@ function InboxPreview(props: {
         </Button>
       </header>
       <div class="relative flex min-h-0 flex-1 flex-col">
-        <div class="flex min-h-0 flex-1 flex-col" inert={props.runOpen}>
+        <div class="flex min-h-0 flex-1 flex-col" inert={props.runOpen || props.pane !== null}>
           <ScrollArea class="min-h-0 flex-1">
             <div class="max-w-[72ch] px-4 py-3">
               <h3 class="text-sm font-medium">{view().title}</h3>
@@ -1353,10 +1472,11 @@ const TO_LIST = { Keys: ["Esc"], Text: "back to the list" };
 /** The keys that work where focus is now, and only those. */
 function ShortcutLegend(props: {
   area: IFocusArea;
-  /** What Esc in the run goes back to. */
-  back: "decision" | "list";
+  /** What Esc goes back to from where focus is. */
+  back: "decision" | "run" | "question" | "list";
   /** The picked row has a question open. */
   deciding: boolean;
+  hasLinks: boolean;
 }) {
   const hints = createMemo(() => {
     const back = { Keys: ["Esc"], Text: `back to the ${props.back}` };
@@ -1389,9 +1509,10 @@ function ShortcutLegend(props: {
                 { Keys: ["1–9"], Text: "pick a choice" },
                 { Keys: ["Enter"], Text: "confirm" },
                 { Keys: ["Esc"], Text: "cancel" },
-                { Keys: ["R"], Text: "reason" },
               ]
             : []),
+          ...(props.hasLinks ? [{ Keys: ["L"], Text: "open linked item" }] : []),
+          ...(props.deciding ? [{ Keys: ["R"], Text: "reason" }] : []),
           { Keys: ["O"], Text: props.deciding ? "open run" : "read the run" },
           { Keys: ["/"], Text: "filter" },
         ];
