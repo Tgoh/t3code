@@ -11,6 +11,7 @@ import { clockNowEffect } from "./Infrastructure/preferences";
 import { serverFailure } from "./Infrastructure/serverError";
 import { Markdown } from "./Markdown";
 import { featureTree, setField } from "./testing/featureTree";
+import { NO_THEMES } from "./themes";
 
 vi.mock("./workspaceRoot", () => ({ useWorkspaceRoot: () => () => "/repo" }));
 
@@ -199,6 +200,7 @@ it("shows an image again once the agent rewrites or first writes its file", asyn
         $Id: "Tree/Local",
         Preferences: { AppearanceMode: "dark" },
         SystemDark: true,
+        Themes: NO_THEMES,
         ClientSettings: { wordWrap: false },
         ThreadSessions: { "thread-1": { $Id: "Tree/Open" } },
       },

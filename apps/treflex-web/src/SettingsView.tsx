@@ -19,7 +19,6 @@ import { AccessSettings } from "./AccessSettings";
 import { AdvancedSettings } from "./AdvancedSettings";
 import ArchivePage, { loadArchived, type IArchivePage } from "./ArchivePage";
 import { ProjectBadge } from "./brand";
-import type { IAppearanceMode } from "./colorScheme";
 import { DefaultActions } from "./DefaultActions";
 import {
   DETAILS_ITEMS,
@@ -29,8 +28,12 @@ import {
 } from "./detailsItems";
 import { DevicesSettings } from "./DevicesSettings";
 import { DiagnosticsSettings } from "./DiagnosticsSettings";
+import { ThemeSettings } from "./ThemeSettings";
 import { ThreadDetailsItemsMenu } from "./ThreadDetailsItemsMenu";
 import Environment from "./Environment";
+import { serverStage, themeShowsArt } from "./environmentIdentity";
+import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
+import { paintedTheme } from "./Preferences";
 import * as Icons from "./icons";
 import type { IWireArchivedShell } from "./Infrastructure/settings";
 import type { IWireProject } from "./Infrastructure/wire";
@@ -60,6 +63,7 @@ import {
   type ISettingsSearchItem,
   RETENTION_OFF,
   rowDescription,
+  selectOptions,
   rowReset,
   searchSettings,
   SETTINGS_SECTIONS,
@@ -121,7 +125,6 @@ import {
   writeSetting,
 } from "./Settings";
 import { minute } from "./Infrastructure/clock";
-import { setAppearanceMode } from "./Preferences";
 
 const PRIVACY_POLICY_URL = "https://t3.codes/privacy-policy";
 
@@ -171,13 +174,13 @@ export function SettingsView(props: { page: string }) {
       </PageHeader>
       <div class="flex min-h-0 flex-1">
         <SettingsNav page={settingsNavId(page())} onOpen={scopeTo} />
-        <div class="min-w-0 flex-1 overflow-y-auto">
+        <div class="min-w-0 flex-1 overflow-y-auto" data-settings-page-scroll>
           <div
             class={`mx-auto flex flex-col px-6 pt-6 pb-12 ${page() === "diagnostics" ? "max-w-6xl gap-10" : "max-w-4xl gap-8"}`}
           >
             <SolidSwitch>
               <Match when={page() === "appearance"}>
-                <ColorSchemeSection />
+                <ThemeSettings />
                 <Sections
                   sections={SETTINGS_SECTIONS.appearance.slice(0, 1)}
                   lastRow={<ThreadDetailsItemsRow />}
@@ -520,6 +523,7 @@ export function SettingsRowFrame(props: {
 function useHeld(): () => ISettingsHeld | null {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
+  const painted = useSelect(paintedTheme, environment);
   return () => {
     const client = environmentState().Local.ClientSettings;
     if (client === null) return null;
@@ -528,6 +532,9 @@ function useHeld(): () => ISettingsHeld | null {
       Server: config?.settings ?? null,
       Client: client,
       Capabilities: config?.environment?.capabilities ?? null,
+      Stage: serverStage(config?.environment?.serverVersion ?? null),
+      ThemeShowsArt: themeShowsArt(painted().Id),
+      PanelAnimation: environmentState().Local.Preferences.PanelAnimation,
     };
   };
 }
@@ -682,7 +689,8 @@ function SettingRow(props: { row: ISettingRow; held: ISettingsHeld }) {
           />
         );
       case "select": {
-        const chosen = () => control.Options.find((option) => option.Value === current());
+        const offered = () => selectOptions(control, props.held);
+        const chosen = () => offered().find((option) => option.Value === current());
         return (
           <Select value={current()} disabled={requesting()} onValueChange={write}>
             <SelectTrigger size="sm" class={rowSelect} aria-label={props.row.Title}>
@@ -698,7 +706,7 @@ function SettingRow(props: { row: ISettingRow; held: ISettingsHeld }) {
               <SelectValue>{chosen()?.Chosen ?? chosen()?.Label ?? current()}</SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
-              <For each={control.Options}>
+              <For each={offered()}>
                 {(option) => (
                   <SelectItem
                     value={option.Value}
@@ -732,16 +740,18 @@ function SettingRow(props: { row: ISettingRow; held: ISettingsHeld }) {
         );
       case "slider": {
         const share = () => (Number(value()) - control.Min) / (control.Max - control.Min);
-        return (
-          <div class="flex w-full items-center gap-3 sm:w-52">
-            <output class="min-w-12 rounded-md bg-muted px-2 py-1 text-center font-mono text-xs font-medium tabular-nums text-foreground">
+        const slider = (
+          <div class={`flex w-full items-center gap-3 ${control.PanelPreview ? "" : "sm:w-52"}`}>
+            <output
+              class={`${control.PanelPreview ? "min-w-16" : "min-w-12"} rounded-md bg-muted px-2 py-1 text-center font-mono text-xs font-medium tabular-nums text-foreground`}
+            >
               {current()}
               {control.Unit}
             </output>
             <input
               class="settings-slider min-w-0 flex-1"
               type="range"
-              aria-label={props.row.Title}
+              aria-label={control.Label ?? props.row.Title}
               min={control.Min}
               max={control.Max}
               step={control.Step}
@@ -752,6 +762,13 @@ function SettingRow(props: { row: ISettingRow; held: ISettingsHeld }) {
               value={current()}
               onInput={(event) => write(event.currentTarget.valueAsNumber)}
             />
+          </div>
+        );
+        if (control.PanelPreview !== true) return slider;
+        return (
+          <div class="grid w-full grid-cols-[5rem_minmax(0,1fr)] items-center gap-3 sm:w-auto sm:grid-cols-[7rem_13rem] sm:gap-4">
+            <PanelAnimationsPreview duration={Number(value())} />
+            {slider}
           </div>
         );
       }
@@ -877,61 +894,6 @@ export function ResetButton(props: { label: string; onClick: () => void }) {
     >
       <Icons.Undo2 class="size-3" />
     </Button>
-  );
-}
-
-const APPEARANCE_MODES: Array<{ Mode: IAppearanceMode; Label: string }> = [
-  { Mode: "system", Label: "System" },
-  { Mode: "light", Label: "Light" },
-  { Mode: "dark", Label: "Dark" },
-];
-
-const SCHEME_PREVIEW: Record<IAppearanceMode, string> = {
-  system: "bg-[linear-gradient(135deg,#fafafa_50%,#111_50%)]",
-  light: "bg-[#fafafa]",
-  dark: "bg-[#111]",
-};
-const schemeLine = "h-1.5 rounded-sm bg-[#8a8a8a] opacity-35";
-
-function ColorSchemeSection() {
-  const environment = useProvider(Environment);
-  const dispatch = useDispatch();
-  const environmentState = useEntity(environment);
-  return (
-    <section class={section}>
-      <div class={sectionHead}>
-        <h2 class={sectionTitle}>Color scheme</h2>
-      </div>
-      <div
-        class="grid grid-cols-[repeat(3,minmax(0,10rem))] gap-3 px-4"
-        role="radiogroup"
-        aria-label="Color scheme"
-      >
-        <For each={APPEARANCE_MODES}>
-          {(entry) => (
-            <button
-              class="group flex cursor-pointer flex-col items-stretch gap-1.5 border-0 bg-transparent p-0"
-              role="radio"
-              aria-checked={
-                environmentState().Local.Preferences.AppearanceMode === entry.Mode
-                  ? "true"
-                  : "false"
-              }
-              onClick={() => void dispatch(setAppearanceMode, environment, entry.Mode)}
-            >
-              <span
-                class={`flex h-[72px] flex-col gap-1.5 overflow-hidden rounded-[10px] border-2 p-2.5 group-aria-checked:border-primary ${SCHEME_PREVIEW[entry.Mode]}`}
-              >
-                <span class="h-2 w-1/2 rounded-sm bg-[#8a8a8a] opacity-50" />
-                <span class={schemeLine} />
-                <span class={`${schemeLine} w-[70%]`} />
-              </span>
-              <span class="text-left text-[13px]">{entry.Label}</span>
-            </button>
-          )}
-        </For>
-      </div>
-    </section>
   );
 }
 

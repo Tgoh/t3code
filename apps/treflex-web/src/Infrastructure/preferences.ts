@@ -6,7 +6,13 @@ import {
   LINKED_PULL_REQUEST_SORTS,
   type LinkedPullRequestSort,
 } from "@t3tools/client-runtime/thread-pull-requests";
-import type { PullRequestMergeMethod, VoiceShortcutMode } from "@t3tools/contracts";
+import {
+  CloudSpeechModelId,
+  CloudSpeechProvider,
+  type PullRequestMergeMethod,
+  type VoiceShortcutMode,
+} from "@t3tools/contracts";
+import { PanelAnimationDurationMs } from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
 import { defineEffect, type Effect, implementation } from "treflex";
 
@@ -39,8 +45,10 @@ export interface IPreferences {
   AppearanceMode: IAppearanceMode;
   /** The prompt, code and terminal have a font each rather than one between them; null until asked. */
   SeparateFonts: boolean | null;
+  /** How long a panel slides for in milliseconds, or null for the default; 0 is no slide. */
+  PanelAnimation: number | null;
   Usage: { Metric: string; Days: number };
-  /** Where dictated audio goes: this client's server, nowhere, or not yet chosen. */
+  /** Where dictated audio goes: this client's server, a cloud service, nowhere, or not yet chosen. */
   VoiceDestination: IVoiceDestination;
   /** A recording is attached rather than transcribed where the model takes audio; null until asked. */
   RawAudio: boolean | null;
@@ -82,7 +90,16 @@ export interface IPreferences {
   MergeMethod: PullRequestMergeMethod;
 }
 
-export type IVoiceDestination = "server" | "off" | null;
+/** A service the server sends recordings to with a key it holds. */
+export interface ICloudDestination {
+  Provider: CloudSpeechProvider;
+  /** The OpenRouter model; null for a service with just one. */
+  Model: string | null;
+  /** Made as this was picked: a recording goes only under the pick it was started with. */
+  Grant: string;
+}
+
+export type IVoiceDestination = "server" | "off" | ICloudDestination | null;
 
 interface IStoredPreferencesEffect extends Effect {
   $Type: "storedPreferences";
@@ -148,6 +165,7 @@ const KEYS = {
   CleanupGrant: "t3code:voice-cleanup-grant:v1",
   DictationShortcut: "reflex-web:dictation-shortcut",
   SeparateFonts: "t3code:typography-advanced",
+  PanelAnimation: "reflex-web:panel-animation-duration",
   CompactionDismissed: "reflex-web:compaction-dismissed",
   RenderMarkdown: "t3code.renderMarkdown",
   RenderMarkdownInDialog: "t3code.renderMarkdownInDialog",
@@ -219,8 +237,19 @@ export function storedAppearanceMode(): IAppearanceMode {
 const storedWidth = (held: unknown): number | null =>
   typeof held === "number" && Number.isFinite(held) ? held : null;
 
+const isCloudDestination = Schema.is(
+  Schema.Struct({
+    Provider: CloudSpeechProvider,
+    Model: Schema.NullOr(CloudSpeechModelId),
+    Grant: Schema.String,
+  }),
+);
+
 const voiceDestination = (held: unknown): IVoiceDestination =>
-  held === "server" || held === "off" ? held : null;
+  held === "server" || held === "off" || isCloudDestination(held) ? held : null;
+
+/** What storage holds now, which another tab may have changed since this one read it. */
+export const storedVoiceDestination = () => voiceDestination(readJson(KEYS.VoiceDestination));
 
 const grant = (held: unknown): string | null => (typeof held === "string" ? held : null);
 
@@ -228,6 +257,8 @@ const shortcutMode = (held: unknown): VoiceShortcutMode | null =>
   held === "auto" || held === "hold" || held === "toggle" ? held : null;
 
 const answered = (held: unknown): boolean | null => (typeof held === "boolean" ? held : null);
+
+const isPanelAnimation = Schema.is(PanelAnimationDurationMs);
 
 const diffScope = (held: unknown): IDiffDefaultScope =>
   held === "unstaged" || held === "latest-turn" ? held : "branch";
@@ -244,6 +275,7 @@ const dismissals = (held: unknown): HostPressureDismissal[] =>
 export function readPreferences(): IPreferences {
   const usage = readJson(USAGE_KEY) as { metric?: unknown; windowDays?: unknown } | undefined;
   const comments = flags(readJson(PULL_REQUEST_COMMENTS_KEY));
+  const panelAnimation = readJson(KEYS.PanelAnimation);
   return {
     GroupByProject: readJson(KEYS.GroupByProject) !== false,
     ClosedFolders: ids(readJson(KEYS.ClosedFolders)),
@@ -263,11 +295,12 @@ export function readPreferences(): IPreferences {
       Metric: typeof usage?.metric === "string" ? usage.metric : "limits",
       Days: typeof usage?.windowDays === "number" ? usage.windowDays : 30,
     },
-    VoiceDestination: voiceDestination(readJson(KEYS.VoiceDestination)),
+    VoiceDestination: storedVoiceDestination(),
     RawAudio: answered(readJson(KEYS.RawAudio)),
     CleanupGrant: grant(readJson(KEYS.CleanupGrant)),
     DictationShortcut: shortcutMode(readJson(KEYS.DictationShortcut)),
     SeparateFonts: answered(readJson(KEYS.SeparateFonts)),
+    PanelAnimation: isPanelAnimation(panelAnimation) ? panelAnimation : null,
     RenderMarkdown: readJson(KEYS.RenderMarkdown) === true,
     RenderMarkdownInDialog: readJson(KEYS.RenderMarkdownInDialog) !== false,
     RenderTable: readJson(KEYS.RenderTable) !== false,

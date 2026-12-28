@@ -6,6 +6,7 @@ import { TreflexProvider } from "treflex-solid";
 import Dictation, { getDefaultDictation, type IDictation } from "../Dictation";
 import Environment, { type IEnvironment } from "../Environment";
 import OpenThread, { type IOpenThread } from "../OpenThread";
+import { NO_THEMES } from "../themes";
 import ThreadSession, { type IThreadSession } from "../ThreadSession";
 
 interface IFeatureTree extends Entity<IFeatureTree> {
@@ -46,6 +47,7 @@ export function featureTree(
           $Id: "Tree/Local",
           Preferences: { AppearanceMode: "dark" },
           SystemDark: true,
+          Themes: NO_THEMES,
           ClientSettings: { wordWrap: false },
           Editor: null,
           SelectedThreadId: null,

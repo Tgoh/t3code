@@ -1,10 +1,12 @@
 import {
   type MicrophoneEntry,
   microphoneOrder,
+  type VoiceInputErrorCode,
   type VoiceInputPhase,
   type VoiceInputState,
 } from "@t3tools/client-runtime/voice-input";
 import type {
+  CloudSpeechProvider,
   EnvironmentSpeechStatus,
   PullRequestReviewVerdict,
   ReviewCommentContextRecord,
@@ -113,6 +115,8 @@ export type IFieldSubmit =
   /** `Id` is the comment's in the review it's added to. */
   | { Kind: "lineComment"; Id: string };
 
+export type IDictationErrorCode = VoiceInputErrorCode | "missing-model";
+
 export interface IRecording {
   /**
    * The thread whose draft the recording goes into, whichever thread is on screen, or `NO_THREAD`.
@@ -124,6 +128,8 @@ export interface IRecording {
   StartId: string | null;
   Phase: VoiceInputPhase;
   Error: string | null;
+  /** Null for a failure with no short label, which `Error` alone describes. */
+  ErrorCode: IDictationErrorCode | null;
   ErrorAction: VoiceInputState["errorAction"];
   StartedAt: number | null;
   /** A send made while recording, run once the transcript is in the draft. */
@@ -147,6 +153,7 @@ const IDLE: IRecording = {
   StartId: null,
   Phase: "idle",
   Error: null,
+  ErrorCode: null,
   ErrorAction: null,
   StartedAt: null,
   SubmitMode: null,
@@ -168,11 +175,8 @@ export const FIELD_GONE = "This draft is no longer available.";
 export const MISSING_MODEL =
   "No transcription model is installed. Download one in Settings → Voice.";
 
-/** Errors that kept the recording, which the next press transcribes again. */
-export const RETRYABLE_TRANSCRIPTIONS = new Set([
-  "Could not transcribe this recording.",
-  "Voice transcription on this environment failed.",
-]);
+/** Whether the failure kept the recording, which the next press transcribes again. */
+export const keptRecording = (held: IRecording) => held.ErrorCode === "transcription-failed";
 
 /** Whether the recording, or its error, belongs to this draft. */
 export const recordsInto = (
@@ -200,6 +204,7 @@ function* fail(
   threadId: string,
   field: IDictationField | null,
   error: string,
+  code: IDictationErrorCode,
   action: VoiceInputState["errorAction"],
 ): ActionGenerator {
   Object.assign(yield* recordingMark(draft), {
@@ -208,6 +213,7 @@ function* fail(
     Field: field,
     Phase: "error",
     Error: error,
+    ErrorCode: code,
     ErrorAction: action,
   });
 }
@@ -282,8 +288,7 @@ export const startDictation = action(function* startDictation(
   if (state.Phase !== "idle" && state.Phase !== "error") return;
   const session = draft.Local.ThreadSessions[threadId];
   const takes = field === null && session !== undefined && (yield* select(takesRecording, session));
-  const retries =
-    recordsInto(state, threadId, field) && RETRYABLE_TRANSCRIPTIONS.has(state.Error ?? "");
+  const retries = recordsInto(state, threadId, field) && keptRecording(state);
   if (takes && draft.Local.Preferences.RawAudio === true && !retries) {
     Object.assign(state, { ...IDLE, ThreadId: threadId, Phase: "preparing", Attaches: true });
     yield* resource(draft.Local.Dictation, "Voice/Dictation").record({
@@ -293,11 +298,12 @@ export const startDictation = action(function* startDictation(
     });
     return;
   }
-  if (draft.Local.Preferences.VoiceDestination === null) {
+  const destination = draft.Local.Preferences.VoiceDestination;
+  if (destination === null) {
     yield* openView(draft, { Kind: "settings", Page: "voice" });
     return;
   }
-  if (draft.Local.Preferences.VoiceDestination !== "server") return;
+  if (destination === "off") return;
   if (takes && draft.Local.Preferences.RawAudio === null) {
     yield* setPreferences(draft, { RawAudio: false });
     yield* toast({
@@ -315,6 +321,18 @@ export const startDictation = action(function* startDictation(
     StartId: startId,
     Phase: "preparing",
   });
+  if (destination !== "server") {
+    const options = yield* recordingOptions(draft, threadId, field);
+    yield* resource(draft.Local.Dictation, "Voice/Dictation").start({
+      ThreadId: threadId,
+      Field: field ?? undefined,
+      Draft: text,
+      Microphones: yield* microphones(draft),
+      Cloud: plain(destination),
+      ...options,
+    });
+    return;
+  }
   const asked = yield* askList(draft.Local.Dictation);
   const [read, list] = yield* open(
     parallel(attempt(voiceStatusEffect(), ServerError), attempt(voiceModelsEffect(), ServerError)),
@@ -346,7 +364,7 @@ export const startDictation = action(function* startDictation(
   const missing =
     models === null ? status.state === "missing-model" : !models.some((model) => model.active);
   if (missing) {
-    yield* fail(dictation, threadId, field, MISSING_MODEL, "settings");
+    yield* fail(dictation, threadId, field, MISSING_MODEL, "missing-model", "settings");
     return;
   }
   const options = yield* recordingOptions(draft, threadId, field);
@@ -444,16 +462,40 @@ export const submitAfterDictation = action(function* submitAfterDictation(
   if (state.Phase === "recording") yield* resource(draft, "Voice/Dictation").stop();
 });
 
-/** Turning voice off stops audio leaving the device at once, as stock's revoked grant does. */
+/**
+ * A recording made for one destination never goes to another: changing it drops the recording at
+ * once, a failed one kept for a retry included, as stock's revoked grant does.
+ */
 export const setVoiceDestination = action(function* setVoiceDestination(
   draft: IEnvironment,
   destination: IVoiceDestination,
 ): ActionGenerator {
+  const changed = draft.Local.Preferences.VoiceDestination !== destination;
   yield* setPreferences(draft, { VoiceDestination: destination });
-  if (destination === "server") yield* handOff(loadModels(draft.Local.Dictation));
-  else if (!(yield* recordingMark(draft.Local.Dictation)).Attaches)
+  if (changed && !(yield* recordingMark(draft.Local.Dictation)).Attaches)
     yield* cancelDictation(draft.Local.Dictation);
+  if (destination === "server") yield* handOff(loadModels(draft.Local.Dictation));
 });
+
+/** Lets recordings go to a cloud service from now on. Only the person's own pick calls this. */
+export const pickCloudVoice = action(function* pickCloudVoice(
+  draft: IEnvironment,
+  provider: CloudSpeechProvider,
+  model: string | null,
+): ActionGenerator {
+  const Grant = yield* generateGuid();
+  yield* setVoiceDestination(draft, { Provider: provider, Model: model, Grant });
+});
+
+/** Whether the server can transcribe as the destination asks; with none picked, by itself. */
+export function* transcribes(draft: IEnvironment): SelectorGenerator<boolean> {
+  const { VoiceDestination } = draft.Local.Preferences;
+  const can = draft.Replica.Config?.environment.capabilities;
+  if (VoiceDestination === "off") return false;
+  return VoiceDestination === null || VoiceDestination === "server"
+    ? can?.voiceTranscription === true
+    : can?.cloudVoiceTranscription === true;
+}
 
 /** A recording already under way is still attached, as in stock; one still starting is dropped. */
 export const setRawAudio = action(function* setRawAudio(
@@ -494,8 +536,8 @@ export const refuseTranscript = action(function* refuseTranscript(
   const state = yield* recordingMark(draft);
   const { Phase } = state;
   if (Phase === "preparing" || Phase === "recording") return;
-  if (field === null) yield* fail(draft, threadId, null, STALE_DRAFT, "retry");
-  else yield* fail(draft, threadId, field, FIELD_GONE, null);
+  if (field === null) yield* fail(draft, threadId, null, STALE_DRAFT, "draft-changed", "retry");
+  else yield* fail(draft, threadId, field, FIELD_GONE, "draft-unavailable", null);
   state.HoldError = Phase !== "idle" && Phase !== "error";
 });
 
@@ -571,6 +613,7 @@ function* apply(draft: IDictation, message: IDictationMessage): ActionGenerator 
     ThreadId: message.Phase === "idle" ? null : (message.ThreadId ?? state.ThreadId),
     Phase: message.Phase,
     Error: message.Error,
+    ErrorCode: message.ErrorCode ?? null,
     ErrorAction: message.ErrorAction,
     StartedAt: startedAt,
     Attaches: message.Phase !== "idle" && state.Attaches,

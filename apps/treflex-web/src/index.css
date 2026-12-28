@@ -3,6 +3,7 @@
 @import "tailwindcss/preflight.css" layer(base);
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "./styles.css" layer(components);
+@import "./themes.css";
 
 /* scrollOverflow.ts writes these on every scroll step; inherited, in WebKit each step restyled all
    content. Only the viewport itself reads them. */

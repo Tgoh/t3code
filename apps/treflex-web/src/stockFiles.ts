@@ -12,6 +12,7 @@ export {
   queryInstalledFontFamilies,
   resolveDefaultFamilyLabel,
 } from "../../web/src/appearanceFonts";
+export { resolveServerBackedAppStageLabel } from "../../web/src/branding.logic";
 export { archiveImageUrl } from "../../web/src/components/files/archiveImageUrl";
 export type {
   BinaryWorkerRequest,
@@ -67,6 +68,8 @@ export {
   resolveSelectionToolbarMaxWidth,
   resolveSelectionToolbarPosition,
 } from "../../web/src/lib/selectionActions";
+export { CONTEXT_CHIP_ACCENTS } from "../../web/src/lib/contextChipAccents";
+export { applyThemeCss, readAppliedThemeCss } from "../../web/src/themeCss";
 export { formatThreadFindCount } from "../../web/src/components/chat/threadFind";
 export {
   EMPTY_FIND_SEARCH,

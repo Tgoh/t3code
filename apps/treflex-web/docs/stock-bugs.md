@@ -266,6 +266,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** Alt+Left reproduced in stock web on 2026-12-28, on a Windows server. Alt+Right not tried.
 - **Treflex:** doesn't share it. `terminalKeys.ts` leaves these keys to the emulator on a Windows server.
 
+## Voice settings: a failed key save touches the dialog's footer
+
+- **Where:** the error under the key form in `apps/web/src/components/settings/CloudVoiceConfiguration.tsx`.
+- **What goes wrong:** there is no space between "Couldn’t save this change. Check your connection and try again." and the footer's top edge.
+- **Status:** reproduced in stock web on 2026-12-28, with the server's answer stubbed.
+- **Treflex:** shares it, in `CloudVoiceDialog.tsx`.
+
 ## Project scripts: a refused save in the script dialog can show nothing
 
 - **Where:** `ProjectScriptEditor` in `apps/web/src/components/projectScriptEditor.tsx`.
@@ -364,6 +371,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** reproduced on 2026-12-28, with the server's answers replaced by a stand-in; the cause wasn't looked into.
 - **Treflex:** not affected.
 
+## Usage: the environment and provider pickers run under the period picker on a phone
+
+- **Where:** the header in `apps/web/src/components/usage/UsagePage.tsx`, whose picker breadcrumbs have a minimum width.
+- **What goes wrong:** at 390 px, with the Past 24h and Tokens pickers showing, the provider picker's text overlaps "Past 24h".
+- **Status:** reproduced on 2026-12-28 in Chromium at 390 px.
+- **Treflex:** not affected; it has neither picker.
+
 ## Review guides: the desktop notification's tag can be too long for Windows
 
 - **Where:** the `tag` in `onGuide` in `apps/web/src/components/pullRequest/guide/PullRequestGuideRunCoordinator.tsx`.
@@ -412,6 +426,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** an email, address or key is covered only once enough of it has arrived to match, so its first part shows while a reply streams. Desktop notifications show thread titles and messages uncovered. This server's own web address, such as a private network name, matches no pattern and isn't marked.
 - **Status:** read in the code; not reproduced in stock.
 - **Treflex:** fixed in ours: unfinished details at the end of a text are covered, notifications have them replaced with dots, and those addresses are hidden.
+
+## Theme library: the theme in use isn't announced
+
+- **Where:** the four places in `apps/web/src/components/settings/ThemeSettings.tsx` that pass `isActive={false}` to the theme cards.
+- **What goes wrong:** the card's button always has `aria-pressed="false"`, and its "currently active" label is never used, so a screen reader can't tell which theme is on.
+- **Status:** read in the code, and `aria-pressed` seen false on the theme in use on 2026-12-28.
+- **Treflex:** not affected; the button says whether its theme is in use.
 
 ## Find in thread: only the current match is coloured
 

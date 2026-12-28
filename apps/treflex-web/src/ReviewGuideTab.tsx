@@ -58,7 +58,8 @@ import {
 import { randomId } from "./Infrastructure/randomId";
 import { isEditable } from "./keybindings";
 import { useNavigation } from "./navigation";
-import { colorScheme } from "./Preferences";
+import type { ICodeTheme } from "./codeThemes";
+import { codeTheme } from "./Preferences";
 import { pullRequestKey } from "./PullRequest";
 import { PullRequestMarkdown } from "./PullRequestBody";
 import { openFileInCode } from "./PullRequestCode";
@@ -125,7 +126,7 @@ interface ITour {
   guide: Accessor<IReviewGuide>;
   files: Accessor<IGuideFiles>;
   loading: Accessor<boolean>;
-  scheme: Accessor<"light" | "dark">;
+  scheme: Accessor<ICodeTheme>;
 }
 
 /** Gathers what's drawn below each line, keeping one mark a line. */
@@ -783,7 +784,7 @@ function Tour(props: { guide: IReviewGuide; tour: PullRequestReviewGuide; front:
     guide,
     files: useGuideFiles(guide),
     loading,
-    scheme: useSelect(colorScheme, environment),
+    scheme: useSelect(codeTheme, environment),
   };
   const [railOpen, setRailOpen] = createSignal(false);
   const stops = () => props.tour.stops;

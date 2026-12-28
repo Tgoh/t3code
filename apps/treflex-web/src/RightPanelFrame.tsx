@@ -31,7 +31,7 @@ const DevicePanel = lazy(() => import("./DevicePanel"));
 const DiffPanel = lazy(() => import("./DiffPanel"));
 
 export const RIGHT_PANEL_COLUMN =
-  "relative flex h-full min-w-0 shrink-0 flex-col border-l border-border bg-background transition-[translate,opacity] duration-200 ease-in-out data-starting-style:translate-x-8 data-starting-style:opacity-0";
+  "relative flex h-full min-w-0 shrink-0 flex-col border-l border-border bg-background transition-[translate,opacity] duration-(--panel-animation-duration) ease-in-out data-starting-style:translate-x-8 data-starting-style:opacity-0";
 
 export const RIGHT_PANEL_MAXIMIZED = "relative flex h-full min-w-0 flex-1 flex-col bg-background";
 
