@@ -1,4 +1,8 @@
-import type { PreviewEvent, PreviewSessionSnapshot } from "@t3tools/contracts";
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  type PreviewEvent,
+  type PreviewSessionSnapshot,
+} from "@t3tools/contracts";
 import { fireResource, settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -61,12 +65,22 @@ async function opened({
   tabs = [],
   serverBrowser = true,
   refuseClose = false,
-}: { tabs?: PreviewSessionSnapshot[]; serverBrowser?: boolean; refuseClose?: boolean } = {}) {
+  auto = true,
+}: {
+  tabs?: PreviewSessionSnapshot[];
+  serverBrowser?: boolean;
+  refuseClose?: boolean;
+  auto?: boolean;
+} = {}) {
   const asked: { Tab: Record<string, unknown> }[] = [];
   const closed: string[] = [];
   const visits: IVisitChange[] = [];
   const server = await connect({
     commands: {
+      storedClientSettings: () => ({
+        ...DEFAULT_CLIENT_SETTINGS,
+        browserAutoShowFloatingPreview: auto,
+      }),
       openBrowserTab: (effect: { Tab: Record<string, unknown> }) => {
         asked.push(effect);
         return page(`new-${asked.length}`);
@@ -129,6 +143,7 @@ async function opened({
     done,
     right,
     tabIds: () => right().Surfaces.map(surfaceId),
+    floats: () => server.runtime.select(panels, server.session()).FloatTabId,
     follows: () => server.runtime.resources().some((held) => held.key === "Browser/Sessions"),
   };
 }
@@ -146,20 +161,46 @@ describe("browser tabs", () => {
   });
 
   it("an agent opens join a closed panel without opening it", async () => {
-    const { event, right, tabIds } = await opened();
+    const { event, right, tabIds, floats } = await opened();
     await event({ type: "opened", tabId: "a", snapshot: page("a", { reveal: true }) });
     expect(tabIds()).toEqual(["browser:a"]);
     expect(right().Open).toBe(false);
+    expect(floats()).toBe("a");
   });
 
-  it("an agent opens leave the tab in front where it is", async () => {
-    const { server, event, right, tabIds, done } = await opened({ tabs: [page("mine")] });
+  it("an agent opens float beside the tab in front, which only its asking for one replaces", async () => {
+    const { server, event, right, tabIds, floats, done } = await opened({ tabs: [page("mine")] });
     await done(server.runtime.dispatch(showSurface, server.sessionId(), "browser:mine"));
     await event({ type: "opened", tabId: "a", snapshot: page("a", { reveal: true }) });
-    const forced = { reveal: true, revealRequest: { id: "r-1", force: true } };
-    await event({ type: "opened", tabId: "b", snapshot: page("b", forced) });
-    expect(tabIds()).toHaveLength(3);
+    expect(tabIds()).toEqual(["browser:mine", "browser:a"]);
     expect(right()).toMatchObject({ Open: true, FrontId: "browser:mine" });
+    expect(floats()).toBe("a");
+    const asks = (id: string, force: boolean) =>
+      event({
+        type: "navigated",
+        tabId: "a",
+        snapshot: page("a", { reveal: true, revealRequest: { id, force } }),
+      });
+    await asks("r-1", false);
+    expect(right().FrontId).toBe("browser:mine");
+    await asks("r-2", true);
+    expect(right().FrontId).toBe("browser:a");
+    expect(floats()).toBeNull();
+    await done(server.runtime.dispatch(showSurface, server.sessionId(), "browser:mine"));
+    await asks("r-2", true);
+    expect(right().FrontId).toBe("browser:mine");
+  });
+
+  it("float when the panel hides, but not with the setting off", async () => {
+    for (const auto of [true, false]) {
+      const held = await opened({ tabs: [page("a", loaded("http://localhost/", "A"))], auto });
+      const { server, event, floats, done } = held;
+      await done(server.runtime.dispatch(showSurface, server.sessionId(), "browser:a"));
+      await done(server.runtime.dispatch(hideRightPanel, server.sessionId()));
+      expect(floats()).toBe(auto ? "a" : null);
+      await event({ type: "opened", tabId: "b", snapshot: page("b", { reveal: true }) });
+      expect(floats()).toBe(auto ? "b" : null);
+    }
   });
 
   it("an agent keeps in the background aren't in the panel until it shows them", async () => {
