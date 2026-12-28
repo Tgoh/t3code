@@ -212,7 +212,7 @@ function* placeIssues(
   draft.Local.IssuesPage ??= yield* restoredIssues(draft.EnvironmentId);
   const page = draft.Local.IssuesPage;
   if (Selected !== null) yield* placeIssue(page, Selected, null, Selected.Key);
-  yield* handOff(openIssues(page));
+  yield* handOff(openIssues(page, draft.Replica.Config !== null));
   const shown = shownIssue(page);
   return { Kind: "issues", Selected: shown === null ? null : { ...shown.Reference } };
 }
@@ -315,7 +315,8 @@ export const loadPages = action(function* loadPages(draft: IEnvironment): Action
   yield* followDiagnostics(draft);
   yield* followWorkflows(draft, { Again: true });
   const { AccessPage, DevicesPage, IssuesPage, PullRequestsPage, ScheduledTasksPage } = draft.Local;
-  if (IssuesPage?.Shown === true) yield* handOff(openIssues(IssuesPage));
+  if (IssuesPage?.Shown === true)
+    yield* handOff(openIssues(IssuesPage, draft.Replica.Config !== null));
   if (PullRequestsPage?.Shown === true) yield* handOff(openPulls(PullRequestsPage));
   if (DevicesPage !== null) yield* handOff(openDevices(DevicesPage));
   if (ScheduledTasksPage !== null) yield* handOff(openScheduledTasks(ScheduledTasksPage));

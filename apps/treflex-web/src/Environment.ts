@@ -251,7 +251,7 @@ import {
   threadProjectId,
   Files,
 } from "./ThreadSession";
-import { type IIssuesPage, readIssues } from "./IssuesPage";
+import { type IIssuesPage, openIssues, readIssues } from "./IssuesPage";
 import type { IPullsPage } from "./PullRequestsPage";
 import { getDefaultScriptEdits, type IScriptEdits, threadScripts } from "./ScriptEdits";
 import { workflowParentId } from "./workflowOpening";
@@ -2038,6 +2038,8 @@ export const Config = action(function* Config(
     if (item.type === "snapshot") {
       yield* followMaintenance(draft);
       yield* followDiagnostics(draft);
+      const { IssuesPage } = draft.Local;
+      if (IssuesPage?.Shown === true) yield* handOff(openIssues(IssuesPage, true));
     }
     // A file already invalid when the app connects arrives in the snapshot, not as a reload.
     const issues =

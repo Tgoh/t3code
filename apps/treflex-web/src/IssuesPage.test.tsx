@@ -32,7 +32,7 @@ import { openView } from "./Settings";
 import { runIssuesPanelShortcut } from "./shortcuts";
 import type { IssueListPreferences } from "./stockFiles";
 import { ISSUE_DETAIL, ISSUE_REFERENCE } from "./testing/issue";
-import { connect, type IConnectOptions } from "./testing/server";
+import { configSnapshot, connect, type IConnectOptions } from "./testing/server";
 
 vi.stubGlobal("matchMedia", () => ({
   matches: false,
@@ -188,6 +188,28 @@ describe("the Issues page's list", () => {
     await settled();
     expect(due(app)).toBe(false);
     expect(app.numbers()).toEqual([3]);
+  });
+
+  it("waits for the connection when the address opens it, and rereads after a reconnect", async () => {
+    const detail = vi.fn(() => ISSUE_DETAIL);
+    const app = await issuesApp({
+      commands: {
+        address: () => ({
+          Thread: null,
+          NewThreadIn: null,
+          View: { Kind: "issues", Selected: reference(7) },
+        }),
+        issueDetail: detail,
+      } as never,
+    });
+    await settled();
+    // One read each: any before the server's config would have made it two.
+    expect(app.server.Asked).toHaveLength(1);
+    expect(detail).toHaveBeenCalledOnce();
+    expect(app.numbers()).toEqual([1, 2]);
+    await app.sendConfig(configSnapshot([]));
+    await settled();
+    expect(app.server.Asked).toHaveLength(2);
   });
 
   it("asks once the typing stops, or at once when it's sent", async () => {

@@ -304,12 +304,19 @@ export function* restoredIssues(environmentId: string): ActionGenerator<IIssuesP
   return page;
 }
 
-/** Reads the list as the page comes on screen, and again after a restore cut its reads short. */
-export const openIssues = action(function* openIssues(draft: IIssuesPage): ActionGenerator {
+/**
+ * Reads the list as the page comes on screen, and again after a restore cut its reads short. A
+ * page the address opened waits for the connection, which every read before it fails without.
+ */
+export const openIssues = action(function* openIssues(
+  draft: IIssuesPage,
+  connected: boolean,
+): ActionGenerator {
   if (!draft.Shown) {
     draft.Shown = true;
     yield* openResource(draft, "Issues/Due", { type: "issueListDue", action: Due, params: {} });
   }
+  if (!connected) return;
   draft.LoadingMore = null;
   yield* followShown(draft);
   yield* handOff(readIssues(draft, false));

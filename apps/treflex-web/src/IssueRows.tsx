@@ -96,7 +96,7 @@ function Row(props: {
                 </span>
               </Show>
               <Show when={props.entry.commentCount > 0}>
-                <span class="inline-flex items-center gap-0.5 text-muted-foreground tabular-nums">
+                <span class="inline-flex items-center gap-0.5 tabular-nums">
                   <MessageSquare aria-hidden="true" class="size-3" />
                   {formatCount(props.entry.commentCount)}
                 </span>
