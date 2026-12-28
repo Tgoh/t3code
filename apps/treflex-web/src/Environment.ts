@@ -98,7 +98,7 @@ import {
   storeEditorEffect,
 } from "./Infrastructure/preferences";
 import { storedThemesEffect } from "./Infrastructure/themeStorage";
-import { followPublishedThemes } from "./ThemeLibrary";
+import { followDefaultTheme, followPublishedThemes } from "./ThemeLibrary";
 import { SETTLED_PAGE } from "./olderSettled";
 import {
   closeFilteredNotifications,
@@ -2191,6 +2191,12 @@ export const Config = action(function* Config(
     const item = message.Item;
     if (item.type === "snapshot" || item.type === "environmentThemesUpdated")
       yield* followPublishedThemes(draft);
+    if (
+      item.type === "snapshot" ||
+      item.type === "settingsUpdated" ||
+      item.type === "environmentThemesUpdated"
+    )
+      yield* handOff(followDefaultTheme(draft));
     yield* followWorkflows(draft);
     if (item.type === "snapshot") {
       yield* releaseLinks(draft);

@@ -202,7 +202,9 @@ import {
   storePreferencesImpl,
 } from "./Infrastructure/preferences";
 import {
+  adoptedDefaultsImpl,
   readThemes,
+  storeAdoptedDefaultsImpl,
   storedLibraryImpl,
   storedThemesImpl,
   storeLibraryImpl,
@@ -432,6 +434,8 @@ runtime.registerImplementation(storedLibraryImpl);
 runtime.registerImplementation(storeThemeChoiceImpl);
 runtime.registerImplementation(storeLibraryImpl);
 runtime.registerImplementation(storePublishedThemesImpl);
+runtime.registerImplementation(adoptedDefaultsImpl);
+runtime.registerImplementation(storeAdoptedDefaultsImpl);
 runtime.registerImplementation(storedEditorImpl);
 runtime.registerImplementation(storeEditorImpl);
 runtime.registerImplementation(clockNowImpl);

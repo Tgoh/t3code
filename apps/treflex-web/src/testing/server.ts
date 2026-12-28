@@ -50,6 +50,7 @@ import type { IOpenThread } from "../OpenThread";
 import type { IProjectFaviconTarget } from "../projectIcon";
 import { getDefaultRoot, type IRoot, load, repairRestore } from "../Root";
 import type { ITerminalFont } from "../terminalFont";
+import type { IAdoptedDefaults } from "../Infrastructure/themeStorage";
 import { type IAppliedTheme, type IThemes, NO_THEMES, savedThemes } from "../themes";
 import { closeSurfaces, type IThreadSession } from "../ThreadSession";
 import type { INotificationMode } from "../threadNotifications";
@@ -293,6 +294,7 @@ export async function connect({
     /** The theme painted last. */
     Painted: null as IAppliedTheme | null,
     Themes: copy(NO_THEMES) as Pick<IThemes, "Chosen" | "Halves" | "Published">,
+    AdoptedDefaults: { Theme: null, Appearance: null } as IAdoptedDefaults,
     /** The saved theme library, or null when the browser's can't be read. */
     Library: [] as readonly unknown[] | null,
     /** Whether the browser still takes what's stored. */
@@ -447,6 +449,10 @@ export async function connect({
     storeLibrary: (effect) => {
       if (device.Stores) device.Library = copy(effect.Stored);
       return device.Stores;
+    },
+    adoptedDefaults: () => copy(device.AdoptedDefaults),
+    storeAdoptedDefaults: (effect) => {
+      Object.assign(device.AdoptedDefaults, effect.Adopted);
     },
     storePublishedThemes: (effect) => {
       device.Themes.Published = copy(effect.Themes);

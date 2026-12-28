@@ -1,5 +1,6 @@
 import { parseThemeFile } from "@t3tools/shared/themeFile";
 import { GROVE_THEME, type ThemeDefinition } from "@t3tools/shared/themePalettes";
+import { settled } from "treflex";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { readThemes, writeThemeChoice } from "./Infrastructure/themeStorage";
@@ -162,6 +163,54 @@ it("offers the server's themes, keeps them for the next load, and repaints one t
   expect(images()).toEqual(["two"]);
   await server.runtime.dispatch(chooseTheme, server.envId(), null);
   expect(images()).toEqual([]);
+});
+
+it("takes a theme set for the server once per set, over one chosen here", async () => {
+  const server = await connect();
+  const { runtime, device } = server;
+  const set = async (settings: Record<string, string>) => {
+    await server.sendConfig({
+      version: 1,
+      type: "settingsUpdated",
+      payload: { settings },
+    } as never);
+    await settled();
+  };
+  await server.sendConfig(configSnapshot([replayProvider()]));
+  await runtime.dispatch(installTheme, server.envId(), dusk);
+  await runtime.dispatch(chooseTheme, server.envId(), "dusk");
+  await set({ defaultTheme: "", defaultThemeSetAt: "" });
+  expect(device.Painted?.Id).toBe("dusk");
+
+  await set({ defaultTheme: "", defaultThemeSetAt: "2026-01-01T00:00:00.000Z" });
+  expect(device.Painted?.Id).toBeNull();
+  await runtime.dispatch(chooseTheme, server.envId(), "dusk");
+  await set({ defaultTheme: "", defaultThemeSetAt: "2026-01-01T00:00:00.000Z" });
+  expect(device.Painted?.Id).toBe("dusk");
+  await set({ defaultTheme: "grove", defaultThemeSetAt: "2026-01-02T00:00:00.000Z" });
+  expect(device.Painted?.Id).toBe("grove");
+
+  await set({ defaultTheme: "later", defaultThemeSetAt: "2026-01-03T00:00:00.000Z" });
+  expect(device.Painted?.Id).toBe("grove");
+  await server.sendConfig({
+    version: 1,
+    type: "environmentThemesUpdated",
+    payload: {
+      themes: [
+        { id: "later", name: "Later", appearance: "dark", canvas: "#101820", accent: "#ff8800" },
+      ],
+    },
+  } as never);
+  await settled();
+  expect(device.Painted?.Id).toBe("later");
+  expect(device.Preferences.AppearanceMode).toBe("dark");
+  await set({
+    defaultTheme: "later",
+    defaultThemeSetAt: "2026-01-03T00:00:00.000Z",
+    defaultAppearance: "light",
+    defaultAppearanceSetAt: "2026-01-04T00:00:00.000Z",
+  });
+  expect(device.Preferences.AppearanceMode).toBe("light");
 });
 
 describe("what's stored and painted", () => {

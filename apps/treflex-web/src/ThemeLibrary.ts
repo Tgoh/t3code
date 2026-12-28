@@ -4,12 +4,14 @@ import { action, type ActionGenerator, handOff } from "treflex";
 import type { IColorScheme } from "./colorScheme";
 import type { IEnvironment } from "./Environment";
 import {
+  adoptedDefaultsEffect,
+  storeAdoptedDefaultsEffect,
   storedLibraryEffect,
   storeLibraryEffect,
   storePublishedThemesEffect,
   storeThemeChoiceEffect,
 } from "./Infrastructure/themeStorage";
-import { applyColorScheme, followThemeBackground } from "./Preferences";
+import { applyColorScheme, followThemeBackground, setAppearanceMode } from "./Preferences";
 import {
   addTheme,
   choiceWithout,
@@ -23,6 +25,7 @@ import {
   replaceCollection,
   replaceTheme,
   savedThemes,
+  themesById,
 } from "./themes";
 
 const NOT_SAVED = "This browser couldn’t save the theme. Try again.";
@@ -154,3 +157,41 @@ export function* followPublishedThemes(draft: IEnvironment): ActionGenerator {
   yield* storePublishedThemesEffect({ Themes: themes });
   yield* handOff(applyColorScheme(draft));
 }
+
+// Follows adoptDefaults in apps/web/src/hooks/useDefaultTheme.ts.
+/** Takes what `t3 theme set` or an agent set, once per set: a choice made here afterwards stands. */
+export const followDefaultTheme = action(function* followDefaultTheme(
+  draft: IEnvironment,
+): ActionGenerator {
+  const config = draft.Replica.Config;
+  if (config === null) return;
+  const { defaultTheme, defaultThemeSetAt, defaultAppearance, defaultAppearanceSetAt } =
+    config.settings;
+  const theme = setGeneration(defaultTheme, defaultThemeSetAt);
+  const mode = defaultAppearance ? setGeneration(defaultAppearance, defaultAppearanceSetAt) : null;
+  if (theme === null && mode === null) return;
+  const { EnvironmentId } = draft;
+  const adopted = yield* adoptedDefaultsEffect({ EnvironmentId });
+  if (defaultAppearance && mode !== null && mode !== adopted.Appearance) {
+    yield* setAppearanceMode(draft, defaultAppearance);
+    yield* storeAdoptedDefaultsEffect({ EnvironmentId, Adopted: { Appearance: mode } });
+  }
+  if (theme === null || theme === adopted.Theme) return;
+  // An empty default with a set time is this client's own colors.
+  const definition = defaultTheme ? themesById(draft.Local.Themes).get(defaultTheme) : null;
+  // The theme it names may arrive later, in its own event.
+  if (definition === undefined) return;
+  if (!(yield* chooseTheme(draft, definition?.id ?? null))) return;
+  const half = definition === null ? null : onlyScheme(definition);
+  // Both are ISO times from one server, so they compare as text.
+  if (half !== null && (!defaultAppearance || defaultAppearanceSetAt < defaultThemeSetAt))
+    yield* setAppearanceMode(draft, half);
+  yield* storeAdoptedDefaultsEffect({ EnvironmentId, Adopted: { Theme: theme } });
+});
+
+/**
+ * Names one setting of a default, so setting the same value again counts; null if never set. An
+ * older server leaves both out.
+ */
+const setGeneration = (value: string | undefined, setAt: string | undefined): string | null =>
+  setAt ? `${value ?? ""}@${setAt}` : value || null;

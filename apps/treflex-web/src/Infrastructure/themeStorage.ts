@@ -33,6 +33,30 @@ interface IStorePublishedThemesEffect extends Effect {
   Themes: readonly ThemeDefinition[];
 }
 
+/** The server's default theme and appearance mode last taken here, each with when it was set. */
+export interface IAdoptedDefaults {
+  Theme: string | null;
+  Appearance: string | null;
+}
+
+interface IAdoptedDefaultsEffect extends Effect {
+  $Type: "adoptedDefaults";
+  EnvironmentId: string;
+}
+
+interface IStoreAdoptedDefaultsEffect extends Effect {
+  $Type: "storeAdoptedDefaults";
+  EnvironmentId: string;
+  Adopted: Partial<IAdoptedDefaults>;
+}
+
+export const adoptedDefaultsEffect = defineEffect<IAdoptedDefaultsEffect, IAdoptedDefaults>(
+  "adoptedDefaults",
+  { settles: "sync" },
+);
+export const storeAdoptedDefaultsEffect = defineEffect<IStoreAdoptedDefaultsEffect, void>(
+  "storeAdoptedDefaults",
+);
 export const storedThemesEffect = defineEffect<IStoredThemesEffect, IThemes>("storedThemes", {
   settles: "sync",
 });
@@ -54,7 +78,12 @@ export const storePublishedThemesEffect = defineEffect<IStorePublishedThemesEffe
   "storePublishedThemes",
 );
 
-// These must match stock's in apps/web/src/themePalette.ts and useTheme.ts, except the last.
+// These must match stock's in apps/web/src/themePalette.ts, useTheme.ts and useDefaultTheme.ts,
+// except the last.
+const ADOPTED_KEYS = {
+  Theme: "t3code:default-theme-applied:v2:",
+  Appearance: "t3code:default-appearance-applied:v1:",
+} as const;
 const CHOICE_KEY = "t3code:theme";
 const HALVES_KEY = "t3code:theme-halves:v1";
 const LIBRARY_KEY = "t3code:themes:v1";
@@ -132,6 +161,15 @@ export function writeBootTheme(theme: IBootTheme | null) {
   saved(() => put(BOOT_THEME_KEY, theme && JSON.stringify(theme)));
 }
 
+export const adoptedDefaultsImpl = implementation(adoptedDefaultsEffect, ({ EnvironmentId }) => ({
+  Theme: read(ADOPTED_KEYS.Theme + EnvironmentId),
+  Appearance: read(ADOPTED_KEYS.Appearance + EnvironmentId),
+}));
+export const storeAdoptedDefaultsImpl = implementation(storeAdoptedDefaultsEffect, (effect) => {
+  const { Theme, Appearance } = effect.Adopted;
+  if (Theme) saved(() => put(ADOPTED_KEYS.Theme + effect.EnvironmentId, Theme));
+  if (Appearance) saved(() => put(ADOPTED_KEYS.Appearance + effect.EnvironmentId, Appearance));
+});
 export const storedThemesImpl = implementation(storedThemesEffect, readThemes);
 export const storedLibraryImpl = implementation(storedLibraryEffect, readLibrary);
 export const storeThemeChoiceImpl = implementation(storeThemeChoiceEffect, (effect) =>
