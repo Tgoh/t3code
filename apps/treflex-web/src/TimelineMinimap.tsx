@@ -273,8 +273,9 @@ export function TimelineMinimap(props: {
             <Show when={held().Arrows}>{arrow("next")}</Show>
             <Show when={preview()}>
               {(shownPreview) => (
+                // Solid, not `dropdown-glass`: the scroller's fade mask stops a blur inside it.
                 <div
-                  class="dropdown-glass pointer-events-none absolute left-8 w-80 max-w-[calc(100vw-4rem)] -translate-y-1/2 rounded-xl p-3 text-left text-popover-foreground shadow-xl shadow-black/25"
+                  class="pointer-events-none absolute left-8 border border-border bg-popover w-80 max-w-[calc(100vw-4rem)] -translate-y-1/2 rounded-xl p-3 text-left text-popover-foreground shadow-xl shadow-black/25"
                   style={{ top: `${topPercent(active() ?? 0, messages().length)}%` }}
                 >
                   <div dir="auto" class="truncate text-sm leading-5 font-medium">

@@ -20,6 +20,7 @@ import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
 
 import { SIDE_PANE } from "./Composer";
+import Dictation, { dictationBusy, recording } from "./Dictation";
 import Environment from "./Environment";
 
 import { ChevronDown, ShieldQuestion, Terminal, X } from "./icons";
@@ -345,6 +346,7 @@ const PendingQuestionBody = (
   const files = useResource(() => sessionState(), "Composer/Files");
   const preparing = () => files.value()?.Preparing ?? [];
   const requestId = untrack(() => requestState().id);
+  const voice = useSelect(recording, useProvider(Dictation));
   const attached = (questionId: string) => {
     const place = { RequestId: requestId, QuestionId: questionId };
     return sessionState().QuestionFiles.filter((file) => samePlace(file.Place, place));
@@ -391,8 +393,19 @@ const PendingQuestionBody = (
     return id !== null && id === progress().Question?.id;
   };
 
+  /** An answer being dictated holds back the request, not the move to its next question. */
+  const dictatedIds = () => {
+    const { ThreadId, Field, Phase } = voice();
+    const own =
+      ThreadId === sessionState().ThreadId &&
+      Field?.Kind === "answer" &&
+      Field.RequestId === requestId;
+    return own && dictationBusy(Phase) && progress().IsLastQuestion ? [Field.QuestionId] : [];
+  };
   const advance = () => {
-    if (!held()) void dispatch(advanceQuestion, session, requestId, questions(), blockedIds());
+    if (held()) return;
+    const blocked = [...blockedIds(), ...dictatedIds()];
+    void dispatch(advanceQuestion, session, requestId, questions(), blocked);
   };
   const answering: IAnswering = {
     requestId,
@@ -404,6 +417,7 @@ const PendingQuestionBody = (
       const question = progress().Question;
       if (question !== null) dispatch(setQuestionCustomAnswer, session, requestId, question, text);
     },
+    blockedIds: () => blockedIds(),
     advance,
     previous: () =>
       dispatch(setQuestionIndex, session, requestId, Math.max(progress().QuestionIndex - 1, 0)),
@@ -419,7 +433,7 @@ const PendingQuestionBody = (
         question.id,
         optionValue,
         preparing(),
-        blockedIds(question.id),
+        [...blockedIds(question.id), ...dictatedIds()],
       );
   };
   const selected = (optionValue: string) =>
