@@ -8,6 +8,7 @@ import { type ISidebarInput, layoutSidebar, restorableProjects } from "./sidebar
 const preferences: IPreferences = {
   GroupByProject: false,
   ClosedFolders: [],
+  ToggledGroups: [],
   ProjectOrder: [],
   HiddenProjects: [],
   ProjectScope: [],
@@ -23,6 +24,8 @@ const preferences: IPreferences = {
   Usage: { Metric: "limits", Days: 30 },
   VoiceDestination: "server",
   RawAudio: null,
+  CleanupGrant: null,
+  DictationShortcut: null,
   RenderMarkdown: false,
   RenderMarkdownInDialog: true,
   RenderTable: true,
@@ -75,6 +78,7 @@ const layout = (threads: object[], input: Partial<ISidebarInput>) =>
       SettledFailed: false,
     },
     Older: null,
+    Grouped: false,
     ...input,
   });
 

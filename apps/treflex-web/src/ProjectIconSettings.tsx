@@ -213,69 +213,12 @@ function IconDialog(props: {
                 </div>
               </div>
             </div>
-            <ToggleGroup
-              aria-label="Icon type"
-              variant="segmented"
-              class="w-full *:flex-1"
-              value={[draft().Mode]}
-              onValueChange={([mode]) => {
-                if (mode === "lucide" || mode === "emoji" || mode === "monogram")
-                  change({ Mode: mode });
-              }}
-            >
-              <Toggle value="lucide">Icons</Toggle>
-              <Toggle value="emoji">Emoji</Toggle>
-              <Toggle value="monogram">Monogram</Toggle>
-            </ToggleGroup>
-            <Show when={draft().Mode !== "emoji"}>
-              <div>
-                <div class={LABEL}>Color</div>
-                <div class="flex flex-wrap" role="group" aria-label="Icon color">
-                  <For each={Object.keys(SWATCHES) as ProjectIconColor[]}>
-                    {(color) => (
-                      <button
-                        type="button"
-                        aria-label={capital(color)}
-                        aria-pressed={draft().Color === color ? "true" : "false"}
-                        class="flex size-6 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                        onClick={() => change({ Color: color })}
-                      >
-                        <span
-                          class={`size-3.5 rounded-full ${SWATCHES[color]} ${
-                            draft().Color === color
-                              ? "ring-2 ring-foreground/80 ring-offset-2 ring-offset-popover"
-                              : ""
-                          }`}
-                        />
-                      </button>
-                    )}
-                  </For>
-                </div>
-              </div>
-            </Show>
-            <Switch>
-              <Match when={draft().Mode === "lucide"}>
-                <IconPane
-                  draft={draft()}
-                  saved={current?.kind === "lucide" ? current.name : null}
-                  onPick={(name) => change({ IconName: name })}
-                />
-              </Match>
-              <Match when={draft().Mode === "emoji"}>
-                <EmojiPane
-                  emoji={draft().Emoji}
-                  onEmoji={(emoji) => change({ Emoji: emoji })}
-                  onKeyDown={onEnter}
-                />
-              </Match>
-              <Match when={draft().Mode === "monogram"}>
-                <Letters
-                  letters={draft().Letters}
-                  onLetters={(letters) => change({ Letters: letters })}
-                  onKeyDown={onEnter}
-                />
-              </Match>
-            </Switch>
+            <IconPicker
+              draft={draft()}
+              saved={current?.kind === "lucide" ? current.name : null}
+              onChange={change}
+              onKeyDown={onEnter}
+            />
           </div>
         </DialogPanel>
         <DialogFooter>
@@ -288,6 +231,83 @@ function IconDialog(props: {
         </DialogFooter>
       </DialogPopup>
     </Dialog>
+  );
+}
+
+/** The icon's kind, its colour, and the choices of that kind. */
+export function IconPicker(props: {
+  draft: IIconDraft;
+  /** The Lucide icon it had, which stays on offer. */
+  saved: string | null;
+  onChange: (change: Partial<IIconDraft>) => void;
+  onKeyDown?: (event: KeyboardEvent) => void;
+}) {
+  return (
+    <>
+      <ToggleGroup
+        aria-label="Icon type"
+        variant="segmented"
+        class="w-full *:flex-1"
+        value={[props.draft.Mode]}
+        onValueChange={([mode]) => {
+          if (mode === "lucide" || mode === "emoji" || mode === "monogram")
+            props.onChange({ Mode: mode });
+        }}
+      >
+        <Toggle value="lucide">Icons</Toggle>
+        <Toggle value="emoji">Emoji</Toggle>
+        <Toggle value="monogram">Monogram</Toggle>
+      </ToggleGroup>
+      <Show when={props.draft.Mode !== "emoji"}>
+        <div>
+          <div class={LABEL}>Color</div>
+          <div class="flex flex-wrap" role="group" aria-label="Icon color">
+            <For each={Object.keys(SWATCHES) as ProjectIconColor[]}>
+              {(color) => (
+                <button
+                  type="button"
+                  aria-label={capital(color)}
+                  aria-pressed={props.draft.Color === color ? "true" : "false"}
+                  class="flex size-6 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  onClick={() => props.onChange({ Color: color })}
+                >
+                  <span
+                    class={`size-3.5 rounded-full ${SWATCHES[color]} ${
+                      props.draft.Color === color
+                        ? "ring-2 ring-foreground/80 ring-offset-2 ring-offset-popover"
+                        : ""
+                    }`}
+                  />
+                </button>
+              )}
+            </For>
+          </div>
+        </div>
+      </Show>
+      <Switch>
+        <Match when={props.draft.Mode === "lucide"}>
+          <IconPane
+            draft={props.draft}
+            saved={props.saved}
+            onPick={(name) => props.onChange({ IconName: name })}
+          />
+        </Match>
+        <Match when={props.draft.Mode === "emoji"}>
+          <EmojiPane
+            emoji={props.draft.Emoji}
+            onEmoji={(emoji) => props.onChange({ Emoji: emoji })}
+            onKeyDown={(event) => props.onKeyDown?.(event)}
+          />
+        </Match>
+        <Match when={props.draft.Mode === "monogram"}>
+          <Letters
+            letters={props.draft.Letters}
+            onLetters={(letters) => props.onChange({ Letters: letters })}
+            onKeyDown={(event) => props.onKeyDown?.(event)}
+          />
+        </Match>
+      </Switch>
+    </>
   );
 }
 

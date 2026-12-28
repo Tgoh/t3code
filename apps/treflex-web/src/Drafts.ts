@@ -45,6 +45,7 @@ export function newThreadDraft(session: IThreadSession | undefined): INewThreadD
     CreatedAt: session.CreatedAt ?? null,
     Text: session.Draft,
     Files: session.Attachments.length,
+    ...(session.Group === undefined ? {} : { GroupId: session.Group.id }),
   };
 }
 

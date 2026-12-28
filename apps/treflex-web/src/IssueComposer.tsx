@@ -1,10 +1,11 @@
-// Follows apps/web/src/components/issue/IssueCommentComposer.tsx, without its dictation.
+// Follows apps/web/src/components/issue/IssueCommentComposer.tsx.
 import type { IssueCommentAudience, IssueDetail } from "@t3tools/contracts";
 import { markdownProseDirection } from "@t3tools/shared/textDirection";
 import { createSignal, flush, For, Show } from "solid-js";
 import { useDispatch } from "treflex-solid";
 
 import { COMPOSER_SURFACE } from "./Composer";
+import { FieldDictation, hasWords, sendDictated, usePanelVoice } from "./FieldDictation";
 import { ArrowUp, ChevronDown } from "./icons";
 import type { IIssuePanel } from "./Issue";
 import { postIssueComment, writeOnIssue } from "./IssueWriting";
@@ -84,9 +85,18 @@ export function IssueComposer(props: {
   const text = () => props.panel.Written.Comment;
   const audiences = () => props.detail.commentAudiences === true;
   const locked = () => props.refusal !== null || props.panel.Posting;
-  const blocked = () => locked() || text().trim() === "";
+  const voice = usePanelVoice(() => ({
+    Kind: "issueComment",
+    PanelId: props.panel.$Id,
+    Part: "",
+    ProjectId: props.panel.Reference.ProjectId,
+    Title: props.detail.title,
+  }));
+  const blocked = () => locked() || !hasWords(voice, text().trim() !== "");
+  const submit = () => {
+    if (!blocked()) sendDictated(voice, { Kind: "issueComment" }, post);
+  };
   const post = () => {
-    if (blocked()) return;
     // The field is off while it posts, which would drop the focus out of the panel.
     if (form?.contains(document.activeElement)) form.focus({ preventScroll: true });
     void dispatch(postIssueComment, props.panel.$Id).then(() => {
@@ -108,7 +118,7 @@ export function IssueComposer(props: {
           class={`flex flex-col rounded-[inherit] outline-none ${audiences() && props.panel.Written.Audience === "internal" ? "bg-warning-surface" : ""}`}
           onSubmit={(event) => {
             event.preventDefault();
-            post();
+            submit();
           }}
         >
           <textarea
@@ -122,6 +132,8 @@ export function IssueComposer(props: {
             placeholder={props.refusal ?? "Leave a comment"}
             value={text()}
             disabled={locked()}
+            readonly={voice.busy()}
+            data-dictates={voice.offered() ? "" : undefined}
             onInput={(event) =>
               void dispatch(writeOnIssue, props.panel.$Id, { Comment: event.currentTarget.value })
             }
@@ -129,13 +141,14 @@ export function IssueComposer(props: {
               if (!isSendShortcut(event)) return;
               event.preventDefault();
               event.stopPropagation();
-              if (!event.repeat) post();
+              if (!event.repeat) submit();
             }}
           />
           <div class="flex flex-wrap items-center justify-end gap-2 px-2.5 pb-2.5">
             <Show when={audiences()}>
               <AudienceMenu panel={props.panel} disabled={locked()} />
             </Show>
+            <FieldDictation voice={voice} box={() => field!} disabled={locked()} />
             <button
               type="submit"
               class="flex size-8 items-center justify-center rounded-full bg-message-action text-message-action-foreground shadow-xs transition-all duration-150 enabled:cursor-pointer hover:scale-105 hover:bg-message-action-hover disabled:pointer-events-none disabled:bg-foreground/12 disabled:text-muted-foreground disabled:shadow-none"

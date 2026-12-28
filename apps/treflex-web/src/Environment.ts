@@ -193,6 +193,8 @@ import {
   refuseTranscript,
 } from "./Dictation";
 import { applyFieldTranscript, fieldText } from "./DictationFields";
+import { isPanelField } from "./Infrastructure/dictation";
+import { applyPanelTranscript, panelText } from "./PanelDictation";
 import type { IWireProject } from "./Infrastructure/wire";
 import { isUnanswered, ServerError } from "./Infrastructure/serverError";
 import { storedSideChatForkEffect, storeSideChatForkEffect } from "./Infrastructure/sideChatForks";
@@ -204,6 +206,7 @@ import { checkWorkspace } from "./missingWorkspace";
 import { lookUpLineageTitles } from "./lineageTitles";
 import type { IProjectFaviconTarget } from "./projectIcon";
 import { toSortableThread } from "./projectOrder";
+import type { IThreadGroup } from "./threadGroups";
 import { type ITitleRequest, titleRequest } from "./titleRegeneration";
 import {
   childInputs,
@@ -1160,14 +1163,24 @@ function* unsentDrafts(draft: IEnvironment, projectId: string): ActionGenerator<
 }
 
 // Follows createNewThreadHandler in apps/web/src/hooks/useHandleNewThread.ts.
-/** The draft New thread opens: the project's empty one, or a fresh one when all hold something. */
-export function* freshDraft(draft: IEnvironment, projectId: string): ActionGenerator<string> {
+/**
+ * The draft New thread opens: the project's empty one, or a fresh one when all hold something. One
+ * for a thread group is never an ordinary one, and joins the group once sent.
+ */
+export function* freshDraft(
+  draft: IEnvironment,
+  projectId: string,
+  group?: IThreadGroup,
+): ActionGenerator<string> {
   const empty = (yield* unsentDrafts(draft, projectId)).find(
     (held) =>
-      !hasContent(held) && draft.Local.ThreadSessions[held.ThreadId]?.UnansweredSend === undefined,
+      held.GroupId === group?.id &&
+      !hasContent(held) &&
+      draft.Local.ThreadSessions[held.ThreadId]?.UnansweredSend === undefined,
   );
   const threadId = empty?.ThreadId ?? (yield* generateGuid());
   const session = yield* sessionOf(draft, threadId, projectId);
+  if (group !== undefined) session.Group = group;
   session.CreatedAt ??= new Date(yield* clockNowEffect()).toISOString();
   if (draft.Local.SelectedThreadId !== threadId) yield* forgetPicks(session);
   if (session.ModelSelection === null) yield* seedModel(draft, session, projectId);
@@ -1186,7 +1199,9 @@ function* addressedDraft(
   }
   const unsent = yield* unsentDrafts(draft, projectId);
   const held =
-    threadId === undefined ? unsent[0] : unsent.find((kept) => kept.ThreadId === threadId);
+    threadId === undefined
+      ? unsent.find((kept) => kept.GroupId === undefined)
+      : unsent.find((kept) => kept.ThreadId === threadId);
   if (held === undefined) return yield* freshDraft(draft, projectId);
   const session = yield* sessionOf(draft, held.ThreadId, projectId);
   if (session.ModelSelection === null && session.SeededModel === null)
@@ -1272,6 +1287,7 @@ const COMMAND_FAILURES: Partial<Record<IThreadCommand["Kind"], string>> = {
   unpin: "Failed to unpin thread",
   reorderPin: "Failed to reorder pinned threads",
   rename: "Failed to rename thread",
+  group: "Failed to update the thread group",
   regenerateTitle: "Failed to regenerate thread title",
   markUnread: "Failed to mark thread unread",
   archive: "Failed to archive thread",
@@ -2134,6 +2150,12 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     yield* handOff(startSideChat(draft, { ...message }));
   },
   *"Dictation/Commit"(draft, { ThreadId, Field, Submit, Spoken, Mode, Approvals, Follow }) {
+    if (Field !== null && isPanelField(Field)) {
+      if (panelText(draft, Field) === null)
+        yield* handOff(refuseTranscript(draft.Local.Dictation, ThreadId, Field));
+      else yield* handOff(applyPanelTranscript(draft, Field, Spoken, Submit));
+      return;
+    }
     const session = draft.Local.ThreadSessions[ThreadId];
     const gone =
       session === undefined ||

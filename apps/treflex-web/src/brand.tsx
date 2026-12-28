@@ -4,14 +4,14 @@ import {
   providerInstanceTabMetrics,
 } from "@t3tools/client-runtime/state/provider-instance-display";
 import type { JSX } from "@solidjs/web";
-import type { ProjectIconColor } from "@t3tools/contracts";
+import type { ProjectIconColor, ProjectIconOverride } from "@t3tools/contracts";
 import { useResource, useDispatch, useEntity, useProvider } from "treflex-solid";
 import { createMemo, createSignal, createUniqueId, For, Match, Show, Switch } from "solid-js";
 
 import { AntigravityIcon } from "./editorIcons";
 import Environment from "./Environment";
 import { Icon } from "./Icon";
-import { FolderCode } from "./icons";
+import { FolderCode, ListTree } from "./icons";
 import type { IWireProject } from "./Infrastructure/wire";
 import { lucideIcon } from "./lucideIcons";
 import type { IInstanceBadge } from "./modelOptions";
@@ -23,6 +23,7 @@ import {
   projectMonogram,
 } from "./projectIcon";
 import { refreshFavicon } from "./Environment";
+import type { IThreadGroup } from "./threadGroups";
 
 export function T3Mark(props: { class?: string; "aria-hidden"?: "true" }) {
   return (
@@ -98,6 +99,32 @@ function LucideIcon(props: { name: string; color: ProjectIconColor }) {
       <Show when={lucideIcon(props.name)} fallback={<FolderCode style={style()} />}>
         {(node) => <Icon name={props.name} node={node()} style={style()} />}
       </Show>
+    </span>
+  );
+}
+
+// Follows ThreadGroupIcon in apps/web/src/components/ProjectFavicon.tsx.
+export function GroupIcon(props: { icon: IThreadGroup["icon"] }) {
+  const of = <K extends ProjectIconOverride["kind"]>(kind: K) => {
+    const { icon } = props;
+    return icon?.kind === kind ? (icon as Extract<ProjectIconOverride, { kind: K }>) : null;
+  };
+  return (
+    <span
+      class="inline-flex size-4 flex-none items-center justify-center select-none"
+      aria-hidden="true"
+    >
+      <Switch fallback={<ListTree class="size-4" />}>
+        <Match when={of("emoji")}>
+          {(icon) => <span class="text-[13px] leading-none">{icon().emoji}</span>}
+        </Match>
+        <Match when={of("lucide")}>
+          {(icon) => <LucideIcon name={icon().name} color={icon().color} />}
+        </Match>
+        <Match when={of("monogram")}>
+          {(icon) => <Monogram text={icon().text} color={icon().color} />}
+        </Match>
+      </Switch>
     </span>
   );
 }

@@ -8,7 +8,7 @@ import {
   useProvider,
   useSelect,
 } from "treflex-solid";
-import { Portal } from "@solidjs/web";
+import { type JSX, Portal } from "@solidjs/web";
 import {
   createEffect,
   createMemo,
@@ -74,12 +74,17 @@ import { SidebarFooter } from "./SidebarFooter";
 import { StageArt } from "./StageArt";
 import {
   BulkThreadMenu,
+  type ICardGroup,
   type ICardSection,
   ThreadCard,
   ThreadConfirmDialog,
   ThreadMenu,
 } from "./ThreadCard";
 import { CustomSnoozeDialog } from "./CustomSnoozeDialog";
+import { setThreadGroup } from "./groupActions";
+import { type IGroupRequest, ThreadGroupDialog } from "./ThreadGroupDialog";
+import { ThreadGroupHeading, ThreadGroupMenu } from "./ThreadGroupHeading";
+import { groupColor, groupDrop, groupedRows, type IThreadGroup } from "./threadGroups";
 import { createThreadDrag, type IDraggedThread } from "./threadDrag";
 import {
   EMPTY_SELECTION,
@@ -133,10 +138,11 @@ import {
   shownStage,
   sidebarLayout,
   toggleFolder,
+  toggleGroup,
   toggleProjectScope,
   toggleShelf,
 } from "./Preferences";
-import { openView, writeSetting } from "./Settings";
+import { confirmThreadUnpin, openView, writeSetting } from "./Settings";
 import { SNOOZE_OPTIONS_ID } from "./settingsPages";
 
 const CONNECTION_LABEL: Record<string, string> = {
@@ -256,6 +262,7 @@ const SidebarBody = () => {
   const environmentActiveProjects = useSelect(activeProjects, environment);
   const environmentProjectSort = useSelect(projectSortSelector, environment);
   const environmentCurrentProjectId = useSelect(currentProjectId, environment);
+  const environmentConfirmThreadUnpin = useSelect(confirmThreadUnpin, environment);
   const shell = useProvider(Shell);
   const shellState = useEntity(shell);
   const shellSidebarRowThreadId = useSelect(sidebarRowThreadId, shell);
@@ -353,16 +360,54 @@ const SidebarBody = () => {
   const [moving, setMoving] = createSignal<{ Id: string; ProjectId: string | null } | null>(null);
   const folderProject = (header: HTMLElement) =>
     shellState().Projects[header.closest<HTMLElement>("[data-folder-id]")?.dataset.folderId ?? ""];
+  const threadsOf = (held: IDraggedThread[]) =>
+    held.flatMap(({ Id }) => shellState().Threads[Id] ?? []);
+  const isParked = (thread: IWireThreadShell) => {
+    const section = sectionOf(thread);
+    return section === "snoozed" || section === "settled";
+  };
+  /** What a drop on a group's heading or a thread's row does to the threads' groups. */
+  const groupDropAt = (target: HTMLElement, held: IDraggedThread[]) => {
+    const groups = layout().Groups;
+    if (groups === null) return null;
+    const heading = groups.Headings[target.dataset.groupHeading ?? ""];
+    const row = shellState().Threads[target.dataset.threadItem ?? ""];
+    const over = heading ?? row;
+    if (over === undefined) return null;
+    const threads = threadsOf(held);
+    const drop = groupDrop(threads, over, isParked);
+    // Leaving a group over another folder's row would read as moving to that project.
+    const leavesFolder =
+      drop?.Group === null &&
+      grouped() &&
+      threads.some((thread) => thread.projectId !== row?.projectId);
+    return leavesFolder ? null : drop;
+  };
   const threadDrag = createThreadDrag({
     list,
     folderAt: (element, held) => {
       const header = element.closest<HTMLElement>("[data-folder-header]");
-      if (header === null) return null;
-      const threads = held.flatMap(({ Id }) => shellState().Threads[Id] ?? []);
+      if (header === null) {
+        const row = element.closest<HTMLElement>("[data-group-heading], [data-thread-item]");
+        return row !== null && groupDropAt(row, held) !== null ? row : null;
+      }
       const { Config: config } = environmentState().Replica;
-      return canDropOnFolder(config, threads, folderProject(header)) ? header : null;
+      return canDropOnFolder(config, threadsOf(held), folderProject(header)) ? header : null;
     },
-    onFolderDrop: (header, [thread]) => {
+    hintAt: (target, held) => {
+      const drop = groupDropAt(target, held);
+      if (drop === null) return null;
+      return drop.Group === null ? "Remove from group" : `Add to ${drop.Group.name}`;
+    },
+    onFolderDrop: (header, held) => {
+      const drop = groupDropAt(header, held);
+      if (drop !== null) {
+        const ids = held.map((thread) => thread.Id);
+        void dispatch(setThreadGroup, environment, ids, drop.Group);
+        clearPicked();
+        return;
+      }
+      const [thread] = held;
       const project = folderProject(header);
       if (thread !== undefined && project !== undefined)
         setMoving({ Id: thread.Id, ProjectId: project.id });
@@ -383,7 +428,7 @@ const SidebarBody = () => {
     if (thread === undefined) return null;
     const section = sectionOf(thread);
     if (section !== "active") return section;
-    if (sections().Working.includes(thread)) return "working";
+    if (sections().Working.some((held) => held.id === threadId)) return "working";
     // Grouped by project, pinned threads sit in their folder instead of the Pinned section.
     return thread.pinnedAt != null ? "pinned" : "active";
   };
@@ -483,9 +528,21 @@ const SidebarBody = () => {
     setProjectMenu({ Id: projectId, X: x, Y: y });
     rowHold.hold();
   };
+  const [groupMenu, setGroupMenu] = createSignal<{ Id: string; X: number; Y: number } | null>(null);
+  const menuHeading = () => layout().Groups?.Headings[groupMenu()?.Id ?? ""];
+  const openGroupMenu = (headingId: string, x: number, y: number) => {
+    setGroupMenu({ Id: headingId, X: x, Y: y });
+    rowHold.hold();
+  };
+  const [groupRequest, setGroupRequest] = createSignal<IGroupRequest | null>(null);
+  const [unpinning, setUnpinning] = createSignal<{ Name: string; Ids: string[] } | null>(null);
+  const unpinAll = (threadIds: string[]) => {
+    for (const id of threadIds) void dispatch(threadCommand, environment, id, { Kind: "unpin" });
+  };
   const rowHold = createRowHold({
     engaged: () =>
       menuThread() !== undefined ||
+      menuHeading() !== undefined ||
       menuProject() !== undefined ||
       menuDraft() !== undefined ||
       (bulkMenu() !== null && bulkThreads().length > 0) ||
@@ -561,9 +618,11 @@ const SidebarBody = () => {
     );
   const sectionOf = (thread: IWireThreadShell): ICardSection => {
     const held = untrack(sections);
-    if (held.Snoozed.includes(thread)) return "snoozed";
-    if (held.Settled.includes(thread)) return "settled";
-    if (held.Pinned.includes(thread)) return "pinned";
+    // By id, as a section can hold a copy of the shell's thread.
+    const isIn = (threads: IWireThreadShell[]) => threads.some(({ id }) => id === thread.id);
+    if (isIn(held.Snoozed)) return "snoozed";
+    if (isIn(held.Settled)) return "settled";
+    if (isIn(held.Pinned)) return "pinned";
     return "active";
   };
   const clearSearch = () => {
@@ -604,54 +663,113 @@ const SidebarBody = () => {
         visibleThreads().map((thread) => modelDisplay(providers(), thread.modelSelection).Driver),
       ).size > 1,
   );
+  const tintOf = (group: IThreadGroup) =>
+    environmentState().Local.ClientSettings?.sidebarThreadGroupTint === true
+      ? groupColor(group as never)
+      : undefined;
+  const cardGroup = (threadId: string): ICardGroup | null => {
+    const groups = layout().Groups;
+    const row = groups?.Rows[threadId];
+    const heading = groups?.Headings[row?.Heading ?? ""];
+    if (row === undefined || heading === undefined) return null;
+    return {
+      Last: row.Last,
+      Active: heading.Active,
+      Mixed: heading.Mixed,
+      Tint: tintOf(heading.Group),
+    };
+  };
   const card = (
     thread: IWireThreadShell,
     section: ICardSection,
     compact = false,
     search?: ISearchResult,
     inFolder = false,
-  ) => (
-    <ThreadCard
-      onDragStart={
-        inFolder && thread.pinnedAt != null
-          ? (event) =>
-              pinDrag.begin(event, thread.id, (x, y) => setMenu({ Id: thread.id, X: x, Y: y }))
-          : undefined
-      }
-      onCarryStart={(event) => threadDrag.begin(event, thread.id, () => carriedFrom(thread.id))}
-      dragging={pinDrag.dragging() === thread.id}
-      onSweepStart={
-        search === undefined
-          ? (event, action) => rowSweep.begin(event, thread.id, action)
-          : undefined
-      }
-      sweep={search === undefined ? sweepOn(thread.id) : null}
-      search={
-        search && {
-          ranges: search.Ranges,
-          snippet: search.Match?.snippet ?? null,
-          query: messageSearch.query(),
-          highlighted: results()[highlightIndex()]?.Thread.id === thread.id,
-          id: searchResultId(thread.id),
-          onSelect: () => chooseResult(thread.id),
-          onHover: () => setHighlightId(thread.id),
+  ) => {
+    // Every update to any thread lays the list out anew, and only a changed place redraws a row.
+    const group = createMemo(() => (search === undefined ? cardGroup(thread.id) : null), {
+      equals: (left, right) => JSON.stringify(left) === JSON.stringify(right),
+    });
+    return (
+      <ThreadCard
+        group={group()}
+        onDragStart={
+          inFolder && thread.pinnedAt != null
+            ? (event) =>
+                pinDrag.begin(event, thread.id, (x, y) => setMenu({ Id: thread.id, X: x, Y: y }))
+            : undefined
         }
-      }
-      multiSelected={search === undefined && selection().Ids.has(thread.id)}
-      onSelectionClick={
-        search === undefined ? (event) => selectionClick(thread.id, event) : undefined
-      }
-      thread={thread}
-      section={section}
-      compact={compact}
-      showProvider={mixedProviders()}
-      renaming={renaming() === thread.id}
-      second={second()}
-      onMenu={(x, y) =>
-        search === undefined ? openMenu(thread.id, x, y) : setMenu({ Id: thread.id, X: x, Y: y })
-      }
-      onRenameEnd={() => setRenaming(null)}
-    />
+        onCarryStart={(event) => threadDrag.begin(event, thread.id, () => carriedFrom(thread.id))}
+        dragging={pinDrag.dragging() === thread.id}
+        onSweepStart={
+          search === undefined
+            ? (event, action) => rowSweep.begin(event, thread.id, action)
+            : undefined
+        }
+        sweep={search === undefined ? sweepOn(thread.id) : null}
+        search={
+          search && {
+            ranges: search.Ranges,
+            snippet: search.Match?.snippet ?? null,
+            query: messageSearch.query(),
+            highlighted: results()[highlightIndex()]?.Thread.id === thread.id,
+            id: searchResultId(thread.id),
+            onSelect: () => chooseResult(thread.id),
+            onHover: () => setHighlightId(thread.id),
+          }
+        }
+        multiSelected={search === undefined && selection().Ids.has(thread.id)}
+        onSelectionClick={
+          search === undefined ? (event) => selectionClick(thread.id, event) : undefined
+        }
+        thread={thread}
+        section={section}
+        compact={compact || group() !== null}
+        showProvider={mixedProviders()}
+        renaming={renaming() === thread.id}
+        second={second()}
+        onMenu={(x, y) =>
+          search === undefined ? openMenu(thread.id, x, y) : setMenu({ Id: thread.id, X: x, Y: y })
+        }
+        onRenameEnd={() => setRenaming(null)}
+      />
+    );
+  };
+  const headingRow = (headingId: string) => (
+    <Show when={layout().Groups?.Headings[headingId]}>
+      {(heading) => (
+        <ThreadGroupHeading
+          heading={heading()}
+          tint={tintOf(heading().Group)}
+          menuOpen={groupMenu()?.Id === headingId}
+          onToggle={() =>
+            void dispatch(toggleGroup, environment, heading().Section, heading().Group.id)
+          }
+          onMenu={(x, y) => openGroupMenu(headingId, x, y)}
+          onCarryStart={(event) =>
+            threadDrag.begin(
+              event,
+              headingId,
+              () =>
+                heading().Members.map((thread) => ({
+                  Id: thread.id,
+                  Title: thread.title.trim() || "Thread",
+                })),
+              heading().Group.name,
+            )
+          }
+        />
+      )}
+    </Show>
+  );
+  /** A list's rows, with each thread group's heading above its own. */
+  const rows = (
+    threads: () => IWireThreadShell[],
+    row: (thread: IWireThreadShell) => JSX.Element,
+  ) => (
+    <For each={groupedRows(threads(), layout().Groups)}>
+      {(held) => (typeof held === "string" ? headingRow(held) : row(held))}
+    </For>
   );
   return (
     <nav
@@ -1043,7 +1161,10 @@ const SidebarBody = () => {
                     aria-hidden="true"
                   />
                 </Show>
-                <For each={sections().Pinned}>{(thread) => card(thread, "pinned")}</For>
+                {rows(
+                  () => sections().Pinned,
+                  (thread) => card(thread, "pinned"),
+                )}
                 <Show
                   when={
                     sections().Pinned.length > 0 &&
@@ -1054,9 +1175,10 @@ const SidebarBody = () => {
                 </Show>
                 <Show
                   when={grouped()}
-                  fallback={
-                    <For each={sections().Active}>{(thread) => card(thread, "active")}</For>
-                  }
+                  fallback={rows(
+                    () => sections().Active,
+                    (thread) => card(thread, "active"),
+                  )}
                 >
                   <For each={[...folders().keys()]}>
                     {(projectId) => {
@@ -1092,15 +1214,13 @@ const SidebarBody = () => {
                                 }
                               }}
                             />
-                            <For
-                              each={
+                            {rows(
+                              () =>
                                 closedFolders().has(projectId)
                                   ? folder().Threads.filter((thread) => thread.id === selected())
-                                  : folder().Threads
-                              }
-                            >
-                              {(thread) => card(thread, "active", true, undefined, true)}
-                            </For>
+                                  : folder().Threads,
+                              (thread) => card(thread, "active", true, undefined, true),
+                            )}
                           </ul>
                         </li>
                       );
@@ -1139,9 +1259,10 @@ const SidebarBody = () => {
                     open={shelves().SnoozedOpen}
                     onToggle={() => void dispatch(toggleShelf, environment, "Snoozed")}
                   />
-                  <For each={shelf(sections().Snoozed, shelves().SnoozedOpen)}>
-                    {(thread) => card(thread, "snoozed")}
-                  </For>
+                  {rows(
+                    () => shelf(sections().Snoozed, shelves().SnoozedOpen),
+                    (thread) => card(thread, "snoozed"),
+                  )}
                 </Show>
                 <Show when={layout().Settled.Count > 0}>
                   <SectionHeader
@@ -1150,7 +1271,10 @@ const SidebarBody = () => {
                     open={shelves().SettledOpen}
                     onToggle={() => void dispatch(toggleShelf, environment, "Settled")}
                   />
-                  <For each={layout().Settled.Rows}>{(thread) => card(thread, "settled")}</For>
+                  {rows(
+                    () => layout().Settled.Rows,
+                    (thread) => card(thread, "settled"),
+                  )}
                   <Show when={shelves().SettledOpen && layout().Settled.Hidden > 0}>
                     <li class="list-none">
                       <button
@@ -1188,6 +1312,7 @@ const SidebarBody = () => {
                 onConfirm={(kind) => setConfirming({ Ids: [thread.id], Kind: kind, Bulk: false })}
                 onCustomSnooze={() => setCustomSnooze({ Ids: [thread.id], Bulk: false })}
                 onMove={() => setMoving({ Id: thread.id, ProjectId: null })}
+                onGroup={() => setGroupRequest({ Kind: "add", Ids: [thread.id] })}
                 onClose={() => setMenu(null)}
               />
             );
@@ -1221,10 +1346,60 @@ const SidebarBody = () => {
                 setConfirming({ Ids: threads.map((thread) => thread.id), Kind: kind, Bulk: true })
               }
               onCustomSnooze={() => setCustomSnooze({ Ids: [...selection().Ids], Bulk: true })}
+              onGroup={() => setGroupRequest({ Kind: "add", Ids: [...selection().Ids] })}
               onDone={clearPicked}
               onClose={() => setBulkMenu(null)}
             />
           )}
+        </Presence>
+        <Presence when={menuHeading() === undefined ? undefined : groupMenu()} keyed>
+          {(held) => {
+            const at = held();
+            // The menu keeps the heading it opened on while it closes, after the group may be gone.
+            const opened = untrack(() => menuHeading()!);
+            const heading = () => layout().Groups?.Headings[at.Id] ?? opened;
+            return (
+              <ThreadGroupMenu
+                heading={heading()}
+                x={at.X}
+                y={at.Y}
+                onEdit={(kind) => setGroupRequest({ Kind: kind, Group: heading().Group })}
+                onUnpin={(threadIds) => {
+                  if (environmentConfirmThreadUnpin())
+                    setUnpinning({ Name: heading().Group.name, Ids: threadIds });
+                  else unpinAll(threadIds);
+                }}
+                onCustomSnooze={(threadIds) => setCustomSnooze({ Ids: threadIds, Bulk: false })}
+                onClose={() => setGroupMenu(null)}
+              />
+            );
+          }}
+        </Presence>
+        <Presence when={groupRequest()} keyed>
+          {(held) => (
+            <Portal>
+              <ThreadGroupDialog
+                request={held()}
+                onDone={clearPicked}
+                onClose={() => setGroupRequest(null)}
+              />
+            </Portal>
+          )}
+        </Presence>
+        <Presence when={unpinning()} keyed>
+          {(held) => {
+            const { Name: name, Ids: threadIds } = held();
+            return (
+              <Portal>
+                <ThreadConfirmDialog
+                  kind="unpinGroup"
+                  title={name}
+                  onConfirm={() => unpinAll(threadIds)}
+                  onClose={() => setUnpinning(null)}
+                />
+              </Portal>
+            );
+          }}
         </Presence>
         <Presence when={customSnooze()} keyed>
           {(held) => (
@@ -1335,6 +1510,13 @@ const SidebarBody = () => {
                   <span class="flex-none rounded-full bg-muted px-1.5 text-xs text-secondary-label">
                     +{carried().Count - 1}
                   </span>
+                </Show>
+                <Show when={carried().Hint}>
+                  {(hint) => (
+                    <span class="max-w-40 flex-none truncate text-xs text-secondary-label">
+                      {hint()}
+                    </span>
+                  )}
                 </Show>
               </div>
             </Portal>

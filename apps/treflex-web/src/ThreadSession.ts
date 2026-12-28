@@ -314,7 +314,8 @@ import { linkPullRequest, readyWorkspace, settleWorkspace } from "./newThreadWor
 import { type IModelStart, sendToModels } from "./SeveralModels";
 import { delay } from "./Infrastructure/delay";
 import type { IWireServerConfig } from "./Infrastructure/settings";
-import { type IShell, shellSynchronized } from "./Shell";
+import { type IShell, shellSynchronized, threadGroupsOn } from "./Shell";
+import type { IThreadGroup } from "./threadGroups";
 import type { INotificationMode } from "./threadNotifications";
 import {
   isUnanswered,
@@ -509,6 +510,8 @@ export interface IThreadSession extends Entity<IThreadSession> {
   Workspace: IDraftWorkspace | null;
   /** When this client started the new thread, which orders its unsent drafts. */
   CreatedAt?: string;
+  /** The thread group a new thread joins once sent. */
+  Group?: IThreadGroup;
   Draft: string;
   /**
    * What the draft's chips stand for. A record outlasts its chip, for undo to bring back, until
@@ -1160,6 +1163,19 @@ const workspacePicked = ({ Workspace }: IThreadSession): boolean =>
   Workspace !== null &&
   (Workspace.Mode !== null || Workspace.FromOrigin !== null || Workspace.WorktreePath !== null);
 
+// Follows draftSendGroup in apps/web/src/lib/draftThreadGroup.ts.
+/** The group a new thread starts in, as its members hold it now, or none while groups are off. */
+export function* joinedGroup(draft: IThreadSession): SelectorGenerator<{ Group?: IThreadGroup }> {
+  const shell = (yield* getData(draft, "Replica"))?.Shell;
+  const { Group: held } = draft;
+  if (held === undefined || shell === undefined || !(yield* threadGroupsOn(shell))) return {};
+  const copies = Object.values(shell.Threads).flatMap(({ group }) =>
+    group?.id === held.id ? [group] : [],
+  );
+  const group = copies.find((copy) => copy.icon) ?? copies[0] ?? held;
+  return { Group: JSON.parse(JSON.stringify(group)) };
+}
+
 /** Drops the model, mode and workspace picked on a new thread, so it reseeds from the project. */
 export function* forgetPicks(draft: IThreadSession): ActionGenerator {
   const picked =
@@ -1185,6 +1201,7 @@ export function* storeDraft(draft: IThreadSession): ActionGenerator {
     seeded !== null ||
     draft.RuntimeMode !== null ||
     workspacePicked(draft) ||
+    draft.Group !== undefined ||
     editing ||
     answering ||
     draft.UnansweredSend !== undefined;
@@ -1199,6 +1216,7 @@ export function* storeDraft(draft: IThreadSession): ActionGenerator {
           ...(draft.ReplyTo === undefined ? {} : { ReplyTo: draft.ReplyTo }),
           NewThreadProjectId: draft.NewThreadProjectId,
           ...(draft.CreatedAt === undefined ? {} : { CreatedAt: draft.CreatedAt }),
+          ...(draft.Group === undefined ? {} : { Group: draft.Group }),
           ModelSelection: draft.ModelSelection,
           ...(seeded === null ? {} : { SeededModel: seeded }),
           RuntimeMode: draft.RuntimeMode,
@@ -1263,6 +1281,7 @@ export function* restoreDraft(draft: IThreadSession): ActionGenerator {
     draft.Contexts = stored.Contexts ?? [];
     if (stored.ReplyTo !== undefined) draft.ReplyTo = stored.ReplyTo;
     if (stored.CreatedAt !== undefined) draft.CreatedAt = stored.CreatedAt;
+    if (stored.Group !== undefined) draft.Group = stored.Group;
     draft.ModelSelection = stored.ModelSelection;
     if (draft.NewThreadProjectId !== null) draft.SeededModel = stored.SeededModel ?? null;
     draft.RuntimeMode = stored.RuntimeMode;
@@ -1798,6 +1817,7 @@ function* becomeThread(draft: IThreadSession): ActionGenerator {
   // The thread has started by now, so a link that fails goes unreported, as in stock.
   if (pullRequest !== null) yield* handOff(linkPullRequest(draft, pullRequest));
   draft.NewThreadProjectId = null;
+  delete draft.Group;
   draft.Workspace = null;
   const shell = (yield* getData(draft, "Replica"))?.Shell;
   if (!threadStarted(shell?.Threads[draft.ThreadId])) draft.Launched = true;
@@ -2158,6 +2178,7 @@ export const send = action(
             Branch: draft.Workspace?.Branch ?? null,
             WorktreePath: null,
             NewWorktree: newWorktree,
+            ...(yield* select(joinedGroup, draft)),
           },
         });
         return;
@@ -2189,10 +2210,11 @@ export const send = action(
               Branch: draft.Workspace?.Branch ?? null,
               WorktreePath: draft.Workspace?.WorktreePath ?? null,
               NewWorktree: newWorktree,
+              ...(yield* select(joinedGroup, draft)),
             },
     };
-    // The checkout's branch can move between two tries of the same send.
-    const { Branch: _branch, ...launch } = turn.NewThread ?? { Branch: null };
+    // The checkout's branch and the group's name can change between two tries of the same send.
+    const { Branch: _branch, Group: _group, ...launch } = turn.NewThread ?? { Branch: null };
     const key = JSON.stringify([
       sentText,
       fileIds,

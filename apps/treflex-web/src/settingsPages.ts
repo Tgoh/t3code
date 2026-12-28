@@ -1280,13 +1280,13 @@ const LABS: ISettingsSection[] = [
         Description:
           "In the sidebar, choose Add to group… or Move to group… (under Organize if shown). Forks and agent-started threads join automatically. Subagents stay separate.",
         Control: switchControl,
-        Applied: false,
       }),
       clientRow("sidebarThreadGroupTint", {
         Id: "sidebarThreadGroupTint",
         Title: "Group color background",
         Description: "Tint a thread group and its threads with the group's icon color.",
         Control: switchControl,
+        Applied: true,
       }),
       clientRow("broadcastMode", {
         Id: "broadcastMode",
@@ -1984,6 +1984,42 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
     Description: "Microphone dictation speech audio destination",
   },
   { Id: "voiceModel", Title: "Model", Page: "voice", Description: "Speech transcription download" },
+  {
+    Id: "speechDictionary",
+    Title: "Your dictionary",
+    Page: "voice",
+    Description: "Dictation words names terms spelling vocabulary aliases",
+  },
+  {
+    Id: "speechSharedDictionary",
+    Title: "Shared dictionary",
+    Page: "voice",
+    Description: "Dictation words names terms spelling vocabulary everyone project",
+  },
+  {
+    Id: "speechCleanup",
+    Title: "Clean up transcripts",
+    Page: "voice",
+    Description: "Dictation post-processing punctuation instructions model correction cue",
+  },
+  {
+    Id: "voiceMicrophone",
+    Title: "Microphone",
+    Page: "voice",
+    Description: "Dictation audio input device order preferred",
+  },
+  {
+    Id: "microphoneTest",
+    Title: "Test microphone",
+    Page: "voice",
+    Description: "Record play back level meter",
+  },
+  {
+    Id: "dictationShortcut",
+    Title: "Dictation shortcut",
+    Page: "voice",
+    Description: "Hold to talk push to talk toggle auto",
+  },
   {
     Id: "voiceRawAudio",
     Title: "Raw audio",

@@ -16,6 +16,7 @@ import { defineEffect, generateGuid, type ActionGenerator, type Effect } from "t
 import type { INewWorktree } from "../draftWorkspace";
 import type { IFileReadError, IPreviewText } from "../filePreview";
 import type { IOlderCursor, IOlderRows } from "../olderSettled";
+import type { IThreadGroup } from "../threadGroups";
 import type { IIssueReference } from "./issues";
 import type { IWireProjection, IWireTurnItem } from "./wire";
 
@@ -58,6 +59,8 @@ export interface IStartTurn {
     Branch: string | null;
     WorktreePath: string | null;
     NewWorktree: INewWorktree | null;
+    /** The thread group it joins. */
+    Group?: IThreadGroup;
   } | null;
   /** Marks a `/compact` this client sent on its own before the user's message. */
   IdleCompaction?: "onReturn";
@@ -290,6 +293,8 @@ export type IThreadCommand =
   | { Kind: "unpin" }
   | { Kind: "reorderPin"; OrderKey: string }
   | { Kind: "rename"; Title: string }
+  /** The server refuses it when the thread's group is no longer `Expected`. */
+  | { Kind: "group"; Group: IThreadGroup | null; Expected: IThreadGroup | null }
   /** The server reports the outcome on the shell row under `RequestId`, which goes as the command id. */
   | { Kind: "regenerateTitle"; RequestId: string }
   | { Kind: "visit"; VisitedAt: string; Opened?: true; SearchQuery?: string }

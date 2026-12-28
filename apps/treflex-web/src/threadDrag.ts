@@ -16,6 +16,8 @@ interface ICarried {
   /** The title of the row under the pointer when it was pressed. */
   Title: string;
   Count: number;
+  /** What dropping them here does, when the place itself doesn't say. */
+  Hint?: string;
 }
 
 /** Marks an element as taking dropped threads; its `data-thread-over` is set while one is over it. */
@@ -35,21 +37,23 @@ const targetAt = (event: PointerEvent) =>
 // Follows SidebarPointerSensor in apps/web/src/components/Sidebar.pointer.ts, the context drag of
 // apps/web/src/components/Sidebar.tsx, and apps/web/src/components/chat/threadContextDrag.ts.
 /**
- * Carries threads from the sidebar to a message box or a project's folder with a mouse or pen. The
- * drag shows only once the pointer leaves the list sideways or is over a folder that takes the
- * threads: elsewhere in the list, a press still clicks or reorders.
+ * Carries threads from the sidebar to a message box, a project's folder or a thread group with a
+ * mouse or pen. The drag shows only once the pointer leaves the list sideways or is over a row that
+ * takes the threads: elsewhere in the list, a press still clicks or reorders.
  */
 export function createThreadDrag(options: {
   list: () => HTMLElement | undefined;
-  /** The folder's header at an element of the list, when a drop there does something. */
+  /** The folder's header or the row at an element of the list, when a drop there does something. */
   folderAt: (element: Element, threads: IDraggedThread[]) => HTMLElement | null;
-  onFolderDrop: (header: HTMLElement, threads: IDraggedThread[]) => void;
+  hintAt?: (target: HTMLElement, threads: IDraggedThread[]) => string | null;
+  onFolderDrop: (target: HTMLElement, threads: IDraggedThread[]) => void;
 }) {
   const [carried, setCarried] = createSignal<ICarried | null>(null, { ownedWrite: true });
   let ghost: HTMLElement | undefined;
   let at = { x: 0, y: 0 };
   let stop: (() => void) | null = null;
   let pressed: () => IDraggedThread[] = () => [];
+  let onlyBeside = false;
 
   const allowClicks = () => {
     document.removeEventListener("click", swallowClick, true);
@@ -73,7 +77,7 @@ export function createThreadDrag(options: {
     return bounds !== undefined && (event.clientX < bounds.left || event.clientX > bounds.right);
   };
   const folderUnder = (event: PointerEvent) => {
-    if (event.pointerType === "touch") return null;
+    if (event.pointerType === "touch" || onlyBeside) return null;
     const element = document.elementFromPoint(event.clientX, event.clientY);
     return element === null ? null : options.folderAt(element, pressed());
   };
@@ -83,11 +87,18 @@ export function createThreadDrag(options: {
    */
   const isOutside = (event: PointerEvent) => isBeside(event) || folderUnder(event) !== null;
 
-  const begin = (press: PointerEvent, id: string, threads: () => IDraggedThread[]) => {
+  /** `groupTitle` names a thread group dragged whole, which only a message box takes. */
+  const begin = (
+    press: PointerEvent,
+    id: string,
+    threads: () => IDraggedThread[],
+    groupTitle?: string,
+  ) => {
     if (press.pointerType === "touch" || !press.isPrimary || press.button !== 0) return;
     stop?.();
     allowClicks();
     pressed = threads;
+    onlyBeside = groupTitle !== undefined;
     let moved = false;
     let left = false;
     let over: HTMLElement | null = null;
@@ -118,11 +129,22 @@ export function createThreadDrag(options: {
         return;
       }
       at = { x: event.clientX, y: event.clientY };
-      if (carried() === null) {
+      const shown = carried();
+      const hint =
+        folder === over
+          ? shown?.Hint
+          : folder === null
+            ? undefined
+            : (options.hintAt?.(folder, threads()) ?? undefined);
+      if (shown === null || shown.Hint !== hint) {
         const held = threads();
-        const title = held.find((thread) => thread.Id === id)?.Title;
+        const title = groupTitle ?? held.find((thread) => thread.Id === id)?.Title;
         if (title === undefined) return finish();
-        setCarried({ Title: title, Count: held.length });
+        setCarried({
+          Title: title,
+          Count: held.length,
+          ...(hint === undefined ? {} : { Hint: hint }),
+        });
       }
       left = true;
       placeGhost();

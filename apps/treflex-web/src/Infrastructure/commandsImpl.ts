@@ -28,6 +28,7 @@ import {
   revertThreadCheckpoint,
   settleThread,
   setThreadAutoSettle,
+  setThreadGroup,
   setThreadRuntimeMode,
   snoozeThread,
   startThreadTurn,
@@ -309,6 +310,7 @@ export const startTurnImpl = implementation(startTurnEffect, async (input) => {
               interactionMode: input.InteractionMode,
               branch: input.NewThread.Branch,
               worktreePath: input.NewThread.WorktreePath,
+              ...(input.NewThread.Group === undefined ? {} : { group: input.NewThread.Group }),
             },
             ...(worktree === null
               ? {}
@@ -567,6 +569,10 @@ export const threadCommandImpl = implementation(threadCommandEffect, async (inpu
       return void (await run(reorderPinnedThread({ ...common, orderKey: command.OrderKey })));
     case "rename":
       return void (await run(updateThreadMetadata({ ...common, title: command.Title })));
+    case "group":
+      return void (await run(
+        setThreadGroup({ ...common, group: command.Group, expectedGroup: command.Expected }),
+      ));
     case "visit":
       return void (await run(
         visitThread({

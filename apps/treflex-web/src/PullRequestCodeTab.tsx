@@ -64,6 +64,8 @@ import {
   tickFiles,
 } from "./PullRequestCode";
 import { conversationItems, type IThreadItem } from "./pullRequestConversation";
+import { usePanelVoice } from "./FieldDictation";
+import { linePart } from "./PanelDictation";
 import {
   countViewed,
   isFolded,
@@ -767,6 +769,18 @@ function CodeTab(props: { code: IPullRequestCode }) {
       ...anchor,
     });
   };
+  const voice = usePanelVoice(() => {
+    const written = code().Draft;
+    return (
+      written && {
+        Kind: "lineComment",
+        PanelId: panel().$Id,
+        Part: linePart(written),
+        ProjectId: detail().projectId,
+        Title: detail().title,
+      }
+    );
+  });
   const cancelComment = () => {
     viewer?.Deselect();
     void dispatch(dropLineComment, panel().$Id);
@@ -923,6 +937,11 @@ function CodeTab(props: { code: IPullRequestCode }) {
                   onChange={(text) => void dispatch(writeLineComment, panel().$Id, text)}
                   onCancel={cancelComment}
                   onAgent={askAgent}
+                  voice={voice}
+                  onReviewSpoken={() => {
+                    viewer?.Deselect();
+                    voice.submit({ Kind: "lineComment", Id: randomId() });
+                  }}
                   onReview={
                     inlineComments()
                       ? () => {

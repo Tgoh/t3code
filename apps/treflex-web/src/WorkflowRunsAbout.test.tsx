@@ -4,6 +4,7 @@ import { settled } from "treflex";
 import { TreflexProvider } from "treflex-solid";
 import { expect, it, onTestFinished } from "vite-plus/test";
 
+import Dictation from "./Dictation";
 import Environment from "./Environment";
 import { openPullRequest } from "./LinkedPullRequests";
 import type { IPullRequestPanel } from "./PullRequest";
@@ -94,7 +95,9 @@ async function shownWithoutThread(workflowsOn: boolean) {
       <TreflexProvider value={app.runtime}>
         <Environment value={app.environment()}>
           <Threadless value={true}>
-            <PullRequestPanel panel={panel} />
+            <Dictation value={app.environment().Local.Dictation}>
+              <PullRequestPanel panel={panel} />
+            </Dictation>
           </Threadless>
         </Environment>
       </TreflexProvider>

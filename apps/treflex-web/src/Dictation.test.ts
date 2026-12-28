@@ -17,7 +17,9 @@ import {
   MISSING_MODEL,
   prewarmDictation,
   recording,
+  releaseDictation,
   sendAfterDictation,
+  setCleanup,
   setRawAudio,
   setVoiceDestination,
   STALE_DRAFT,
@@ -25,6 +27,7 @@ import {
 } from "./Dictation";
 import { selectThread, threadCommand } from "./Environment";
 import type { IRespondRequest, IStartTurn } from "./Infrastructure/commandEffects";
+import type { IDictationRequest } from "./Infrastructure/dictation";
 import type { IPreferences } from "./Infrastructure/preferences";
 import { openView } from "./Settings";
 import { addContextRecord, type IThreadSession, setDraft } from "./ThreadSession";
@@ -35,6 +38,7 @@ import {
   copy,
   type IEffectStubs,
   storedPreferences,
+  WIRE_SETTINGS,
   wireProvider,
 } from "./testing/server";
 import {
@@ -102,6 +106,7 @@ describe("dictation", () => {
             edit: record("edit"),
             stop: record("stop"),
             cancel: record("cancel"),
+            forbidCleanup: record("forbidCleanup"),
           },
         },
       },
@@ -555,5 +560,66 @@ describe("dictation", () => {
     await phase("recording");
     await server.runtime.dispatch(threadCommand, server.envId(), THREAD_ID, { Kind: "delete" });
     expect(methods()).toEqual(["start", "cancel"]);
+  });
+
+  const started = (calls: { Args: unknown[] }[]) => calls.at(-1)!.Args[0] as IDictationRequest;
+  const clientSettings = (patch: object): IEffectStubs => ({
+    storedClientSettings: () => ({ ...copy(DEFAULT_CLIENT_SETTINGS), ...patch }) as never,
+  });
+  const CUE = { speechCorrectionWord: "scratch that" };
+
+  it("asks for cleanup, with the correction cue, only while it's turned on", async () => {
+    const { server, calls, methods, phase } = await dictating(READY, clientSettings(CUE));
+    const start = () => server.runtime.dispatch(startDictation, server.envId(), THREAD_ID, EMPTY);
+    await start();
+    expect(started(calls).Cleanup).toBeUndefined();
+    expect(started(calls).Options).not.toHaveProperty("speechCorrectionWord");
+    await phase("recording");
+    await phase("transcribing");
+    await phase("idle");
+
+    await server.runtime.dispatch(setCleanup, server.envId(), true);
+    await start();
+    expect(started(calls).Cleanup).toMatchObject(CUE);
+    expect(started(calls).Options).toMatchObject({ ...CUE, speechHints: ["scratch that"] });
+    await server.runtime.dispatch(setCleanup, server.envId(), false);
+    expect(methods().at(-1)).toBe("forbidCleanup");
+    expect(server.environment().Local.Preferences.CleanupGrant).toBeNull();
+  });
+
+  it("records from the saved microphones, and with the shared words", async () => {
+    const mine = { term: "Solid", aliases: [] };
+    const shared = { term: "Treflex", aliases: ["tree flex"] };
+    const headset = { kind: "device", deviceId: "headset", label: "Headset" };
+    const { server, calls } = await dictating(
+      READY,
+      clientSettings({ voiceMicrophones: [headset], speechCustomWords: [mine] }),
+    );
+    await server.sendConfig(
+      configSnapshot([], { ...WIRE_SETTINGS, speechProjectCustomWords: [shared] }) as never,
+    );
+    await server.runtime.dispatch(startDictation, server.envId(), THREAD_ID, EMPTY);
+    expect(started(calls).Microphones).toEqual([headset, { kind: "default" }]);
+    expect(started(calls).Options.speechCustomWords).toEqual(
+      expect.arrayContaining([mine, shared]),
+    );
+  });
+
+  it("stops a recording whose shortcut was let go, once the microphone has opened", async () => {
+    const { server, methods, phase, voiceId, state } = await dictating();
+    const release = () => server.runtime.dispatch(releaseDictation, voiceId());
+    await release();
+    await server.runtime.dispatch(startDictation, server.envId(), THREAD_ID, EMPTY);
+    await release();
+    await phase("preparing");
+    expect(methods()).toEqual(["start"]);
+    await phase("recording");
+    expect(methods()).toEqual(["start", "stop"]);
+    await phase("transcribing");
+    await phase("idle");
+    await server.runtime.dispatch(startDictation, server.envId(), THREAD_ID, EMPTY);
+    await phase("recording");
+    expect(methods()).toEqual(["start", "stop", "start"]);
+    expect(state().Released).toBe(false);
   });
 });

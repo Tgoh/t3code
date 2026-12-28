@@ -12,9 +12,25 @@ import { getDefaultDictation, type IDictation } from "./Dictation";
 import type { IVoiceModel, IVoiceModelCommandResult } from "./Infrastructure/dictation";
 import { serverFailure } from "./Infrastructure/serverError";
 import type { IToastRequest } from "./Infrastructure/toasts";
-import { downloadModel, loadModels, Poll, POLL_MS, selectModel } from "./VoiceModels";
+import {
+  changeEngine,
+  downloadModel,
+  followMemory,
+  type ISpeechMemory,
+  loadModels,
+  Poll,
+  POLL_MS,
+  PollMemory,
+  readStatus,
+  selectModel,
+} from "./VoiceModels";
 import { toastEffect } from "./Infrastructure/toasts";
-import { voiceModelCommandEffect, voiceModelsEffect } from "./Infrastructure/dictation";
+import {
+  voiceEngineEffect,
+  voiceModelCommandEffect,
+  voiceModelsEffect,
+  voiceStatusEffect,
+} from "./Infrastructure/dictation";
 
 const model = (id: string, state: IVoiceModel["state"], active = false) =>
   ({ id, name: id, description: "", size: 100, state, active, recommended: false }) as IVoiceModel;
@@ -51,6 +67,10 @@ function rig(
           const answer = await command(effect);
           return Array.isArray(answer) ? { Models: answer, Cancelled: false } : answer;
         }),
+        implementation(voiceStatusEffect, () => {
+          throw serverFailure("No status.");
+        }),
+        ...(options?.implementations ?? []),
       ],
     },
   );
@@ -187,5 +207,74 @@ describe("voice models", () => {
       TypeError,
     );
     expect(voice.failures).toMatchObject([{ label: "selectModel" }]);
+  });
+});
+
+describe("the model's place in memory", () => {
+  it("is asked at once and each second, and unknown while the server can't say", async () => {
+    let answer: () => unknown = () => ({ supported: true, modelLoadState: "loaded" });
+    const runtime = createTestRuntime<ISpeechMemory>(
+      { $Id: "Memory", LoadState: undefined },
+      { implementations: [implementation(voiceStatusEffect, () => answer() as never)] },
+    );
+    await runtime.dispatch(followMemory, runtime.state);
+    await settled();
+    expect(runtime.state.LoadState).toBe("loaded");
+
+    answer = () => ({ supported: true, modelLoadState: "unloaded" });
+    await fireTimer(runtime, runtime.state, PollMemory);
+    expect(runtime.state.LoadState).toBe("unloaded");
+
+    answer = () => {
+      throw serverFailure("No status.");
+    };
+    await fireTimer(runtime, runtime.state, PollMemory);
+    expect(runtime.state.LoadState).toBeNull();
+  });
+});
+
+describe("the transcription engine", () => {
+  const status = (acceleration: string) => ({ supported: true, acceleration }) as never;
+
+  it("shows what a change answers, not a status asked for before it that lands after", async () => {
+    let land!: (value: never) => void;
+    const voice = rig(
+      () => [],
+      () => [],
+      {
+        implementations: [
+          implementation(
+            voiceStatusEffect,
+            () => new Promise<never>((resolve) => (land = resolve)),
+          ),
+          implementation(voiceEngineEffect, () => status("cpu")),
+        ],
+      },
+    );
+    const { runtime } = voice;
+    const reading = runtime.dispatch(readStatus, runtime.state);
+    await settled();
+    await runtime.dispatch(changeEngine, runtime.state, { Command: "acceleration", Value: "cpu" });
+    land(status("auto"));
+    await reading;
+    expect(runtime.state.Status).toEqual(status("cpu"));
+  });
+
+  it("says which change failed, and keeps what was there", async () => {
+    const voice = rig(
+      () => [],
+      () => [],
+      {
+        implementations: [
+          implementation(voiceEngineEffect, () => {
+            throw serverFailure("The engine is busy.");
+          }),
+        ],
+      },
+    );
+    const { runtime, toasts } = voice;
+    await runtime.dispatch(changeEngine, runtime.state, { Command: "unload" });
+    expect(toasts).toMatchObject([{ Title: "Could not unload the model" }]);
+    expect(runtime.state.Status).toBeNull();
   });
 });

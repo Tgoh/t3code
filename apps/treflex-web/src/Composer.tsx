@@ -1378,7 +1378,7 @@ export function Composer(props: {
   });
   useComposerRequests<IAttachRecording>(ATTACH_RECORDING_EVENT, (request) => {
     if (request.ThreadId !== held().ThreadId || rewinding()) return;
-    request.Taken = intake.addFiles([request.File]);
+    request.Taken = intake.addFiles([request.File], false, null);
   });
   useComposerRequests<IReplyRequest>(REPLY_EVENT, (request) => {
     if (request.ThreadId !== held().ThreadId) return;

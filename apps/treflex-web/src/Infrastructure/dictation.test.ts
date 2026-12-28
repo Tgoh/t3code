@@ -14,6 +14,7 @@ import {
   voiceFailureMessage,
   voicePrewarmer,
 } from "./dictation";
+import { serverFailure } from "./serverError";
 
 describe("prewarm", () => {
   const READY = {
@@ -102,6 +103,9 @@ describe("voice request failures", () => {
 function rig(
   transcribe: (uri: string) => Promise<string>,
   attachRecording: IDictationPlatform["attachRecording"] = async () => undefined,
+  cleanUp: IDictationPlatform["cleanUp"] = async () => {
+    throw new Error("cleaned up unasked");
+  },
 ) {
   const messages: IDictationMessage[] = [];
   let hooks!: IDictationHooks;
@@ -128,6 +132,7 @@ function rig(
         cancelRecording: () => undefined,
         deleteRecording: () => undefined,
         attachRecording,
+        cleanUp,
       };
     },
     (message) => messages.push(message),
@@ -149,6 +154,72 @@ const request = (text: string, start = text.length, end = start): IDictationRequ
     speechSilenceFiltering: true,
   },
   Streaming: true,
+});
+
+describe("transcript cleanup", () => {
+  const CLEANUP = {
+    speechCustomWords: [],
+    speechPostProcessingPrompt: { mode: "default", customInstructions: "" },
+  } as const;
+  const asking = (text: string) => ({ ...request(text), Cleanup: CLEANUP });
+  const cleaning = (cleanUp: IDictationPlatform["cleanUp"], heard = async () => "um the bug") =>
+    rig(heard, undefined, cleanUp);
+
+  it("cleans up only when asked, sending the transcript and the text near the caret", async () => {
+    const cleanUp = vi.fn<IDictationPlatform["cleanUp"]>(async () => "The bug.");
+    const plain = cleaning(cleanUp);
+    await plain.session.start(request("Fix"));
+    await plain.session.stop();
+    expect(cleanUp).not.toHaveBeenCalled();
+    expect(plain.commits()[0]!.Spoken.Transcript).toBe("um the bug");
+
+    const held = cleaning(cleanUp);
+    const text = "a".repeat(3_000);
+    await held.session.start({ ...asking(text), Draft: { Text: text, Start: 1_500, End: 1_510 } });
+    await held.session.stop();
+    expect(cleanUp.mock.calls.map((call) => call.slice(0, 3))).toEqual([
+      ["um the bug", { Text: "a".repeat(2_058), Start: 1_024, End: 1_034 }, CLEANUP],
+    ]);
+    expect(held.phases()).toContain("post-processing");
+    expect(held.commits()[0]!.Spoken.Transcript).toBe("The bug.");
+  });
+
+  it("puts in what was heard when cleanup is skipped or fails", async () => {
+    let reached = () => {};
+    const waiting = new Promise<void>((resolve) => (reached = resolve));
+    const skipped = cleaning(() => {
+      reached();
+      return new Promise(() => {});
+    });
+    await skipped.session.start(asking(""));
+    const stopping = skipped.session.stop();
+    await waiting;
+    skipped.session.skipCleanup();
+    await stopping;
+    expect(skipped.commits()[0]!.Spoken.Transcript).toBe("um the bug");
+    expect(skipped.messages.some((message) => message.Kind === "uncleaned")).toBe(false);
+
+    const failed = cleaning(async () => {
+      throw serverFailure("The model is offline.");
+    });
+    await failed.session.start(asking(""));
+    await failed.session.stop();
+    expect(failed.commits()[0]!.Spoken.Transcript).toBe("um the bug");
+    expect(failed.messages).toContainEqual({
+      Kind: "uncleaned",
+      Reason: "The model is offline.",
+    });
+  });
+
+  it("sends nothing once cleanup is turned off while recording", async () => {
+    const cleanUp = vi.fn<IDictationPlatform["cleanUp"]>(async () => "The bug.");
+    const held = cleaning(cleanUp);
+    await held.session.start(asking(""));
+    held.session.forbidCleanup();
+    await held.session.stop();
+    expect(cleanUp).not.toHaveBeenCalled();
+    expect(held.commits()[0]!.Spoken.Transcript).toBe("um the bug");
+  });
 });
 
 describe("dictation", () => {
@@ -390,6 +461,7 @@ function browser(track: FakeTrack) {
   const errors: VoiceInputFailure[] = [];
   const platform = browserDictationPlatform({
     request: () => request(""),
+    microphones: () => undefined,
     onLevel: () => undefined,
     onText: () => undefined,
     onError: (failure) => errors.push(failure),

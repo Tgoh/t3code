@@ -113,6 +113,8 @@ import { scrollToSetting } from "./navigation";
 import { SnoozePresetsRow } from "./SnoozePresetsRow";
 import { SourceControlSettings } from "./SourceControlSettings";
 import { TypographySettings } from "./TypographySettings";
+import { MicrophoneSettings } from "./MicrophoneSettings";
+import { EngineRows } from "./SpeechSettings";
 import { VoiceSetup } from "./VoiceSettings";
 import { archivedThreadCommand, currentProjectId, projectCommand } from "./Environment";
 import {
@@ -213,7 +215,8 @@ export function SettingsView(props: { page: string }) {
               </Match>
               <Match when={page() === "voice"}>
                 <VoiceSetup />
-                <Sections sections={SETTINGS_SECTIONS.voice} />
+                <Sections sections={SETTINGS_SECTIONS.voice} lastRow={<EngineRows />} />
+                <MicrophoneSettings />
               </Match>
               <Match when={page() === "providers"}>
                 <Caught

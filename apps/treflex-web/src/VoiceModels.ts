@@ -1,6 +1,9 @@
+import type { EnvironmentSpeechStatus } from "@t3tools/contracts";
 import {
   type ActionGenerator,
   attempt,
+  type Entity,
+  handOff,
   inFlight,
   type OpenGenerator,
   open,
@@ -10,12 +13,16 @@ import {
   named,
   action,
 } from "treflex";
+import { createProvider } from "treflex-solid";
 
 import type { IDictation } from "./Dictation";
 import {
+  type IVoiceEngineCommand,
   type IVoiceModel,
+  voiceEngineEffect,
   voiceModelCommandEffect,
   voiceModelsEffect,
+  voiceStatusEffect,
 } from "./Infrastructure/dictation";
 import { ServerError } from "./Infrastructure/serverError";
 import { toastFailure } from "./Infrastructure/toasts";
@@ -47,6 +54,7 @@ export function* followList(
 }
 
 function* followCommand(draft: IDictation, models: IVoiceModel[]): ActionGenerator {
+  yield* handOff(readStatus(draft));
   yield* followList(draft, yield* askList(draft), models);
 }
 
@@ -59,12 +67,62 @@ function* follow(draft: IDictation, models: IVoiceModel[]): ActionGenerator {
 export const loadModels = action(
   function* loadModels(draft: IDictation): OpenGenerator {
     const asked = yield* askList(draft);
+    yield* handOff(readStatus(draft));
     const [failure, models] = yield* attempt(open(voiceModelsEffect()), ServerError);
     if (failure) yield* toastFailure("Could not load transcription models", failure);
     else yield* followList(draft, asked, models);
   },
   { whileRunning: "restart" },
 );
+
+const statusMark = transientKind("Voice/Status", { Changes: 0 });
+
+/** Reads how the server transcribes, for Voice settings. A failure is quiet and keeps the last. */
+export const readStatus = action(
+  function* readStatus(draft: IDictation): OpenGenerator {
+    const { Changes } = yield* statusMark(draft);
+    const [failure, status] = yield* attempt(open(voiceStatusEffect()), ServerError);
+    if (!failure && (yield* statusMark(draft)).Changes === Changes) draft.Status = status;
+  },
+  { whileRunning: "restart" },
+);
+
+const ENGINE_FAILURES: Record<IVoiceEngineCommand["Command"], string> = {
+  acceleration: "Could not change transcription hardware",
+  unloadTimeout: "Could not change when the model unloads",
+  unload: "Could not unload the model",
+};
+
+export const changeEngine = action(
+  function* changeEngine(draft: IDictation, command: IVoiceEngineCommand): OpenGenerator {
+    const { Command } = command;
+    const [failure, status] = yield* attempt(open(voiceEngineEffect({ Do: command })), ServerError);
+    (yield* statusMark(draft)).Changes += 1;
+    if (failure) yield* toastFailure(ENGINE_FAILURES[Command], failure);
+    else draft.Status = status;
+  },
+  { whileRunning: "ignore" },
+);
+
+type ISupportedStatus = Extract<EnvironmentSpeechStatus, { supported: true }>;
+
+/** Whether the server's model is in memory, asked each second while Voice settings shows it. */
+export interface ISpeechMemory extends Entity<ISpeechMemory> {
+  /** Undefined until the first answer, and null when the server didn't say. */
+  LoadState: ISupportedStatus["modelLoadState"] | null;
+}
+
+export const SpeechMemory = createProvider<ISpeechMemory>("SpeechMemory", { component: true });
+
+export const PollMemory = action(function* PollMemory(draft: ISpeechMemory): OpenGenerator {
+  const [failure, status] = yield* attempt(open(voiceStatusEffect()), ServerError);
+  draft.LoadState = failure || !status.supported ? null : (status.modelLoadState ?? null);
+});
+
+export const followMemory = action(function* followMemory(draft: ISpeechMemory): ActionGenerator {
+  yield* startTimer(PollMemory, draft, { everyMs: POLL_MS });
+  yield* handOff(PollMemory(draft));
+});
 
 function* download(modelId: string): OpenGenerator<IVoiceModel[]> {
   const result = yield* open(voiceModelCommandEffect({ Command: "download", ModelId: modelId }));
@@ -121,4 +179,4 @@ export const Poll = action(function* runPoll(draft: IDictation): OpenGenerator {
   yield* stopTimer(Poll, draft);
 });
 
-named("Voice", { Poll });
+named("Voice", { Poll, PollMemory });

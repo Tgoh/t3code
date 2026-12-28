@@ -4,6 +4,7 @@ import { settled } from "treflex";
 import { TreflexProvider } from "treflex-solid";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
+import Dictation from "./Dictation";
 import Environment from "./Environment";
 import { serverFailure } from "./Infrastructure/serverError";
 import { IssuePanel } from "./IssuePanel";
@@ -40,7 +41,9 @@ async function shown(issueDetail: () => object) {
         <Environment value={server.environment()}>
           <ThreadSession value={server.session()}>
             <OpenThread value={server.thread()}>
-              <IssuePanel panel={issuesOf(right())[0]!} />
+              <Dictation value={server.environment().Local.Dictation}>
+                <IssuePanel panel={issuesOf(right())[0]!} />
+              </Dictation>
             </OpenThread>
           </ThreadSession>
         </Environment>

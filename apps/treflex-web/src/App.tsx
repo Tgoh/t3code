@@ -36,8 +36,10 @@ import {
   shouldTypeToFocusComposer,
 } from "./composerFocusRedirect";
 import { openDevicePicker } from "./DeviceTabs";
-import Dictation from "./Dictation";
+import Dictation, { releaseDictation } from "./Dictation";
 import { DictationIndicator } from "./DictationControls";
+import { DICTATES } from "./dictationPresence";
+import { holdDictation } from "./dictationShortcut";
 import { createDetailsStage, StageDetails } from "./detailsStage";
 import Environment from "./Environment";
 import { saveFiles } from "./FileDrafts";
@@ -90,6 +92,7 @@ import { SidebarRail, SidebarRestoreHandle } from "./SidebarRail";
 import { type ISidebarSize, shownSidebarWidth } from "./sidebarWidth";
 import ThreadSession, {
   hideRightPanel,
+  joinedGroup,
   openBrowserTab,
   openDiff,
   openTerminalTab,
@@ -186,6 +189,7 @@ const NewThreadViewBody = () => {
   const environmentState = useEntity(environment);
   const projectName = () => sessionProjectName() ?? "Unknown project";
   const sessionState = useEntity(session);
+  const sessionGroup = useSelect(joinedGroup, session);
   const details = createDetailsStage();
   const dispatch = useDispatch();
   const terminalItem = useTerminalMenuItem();
@@ -240,6 +244,13 @@ const NewThreadViewBody = () => {
             </span>
             <span class={CRUMB_SEPARATOR}>/</span>
             <h1 class={CRUMB_TITLE}>New thread</h1>
+            <Show when={sessionGroup().Group}>
+              {(group) => (
+                <span class={CRUMB_MUTED}>
+                  <MiddleTruncate value={`in ${group().name}`} />
+                </span>
+              )}
+            </Show>
           </div>
           <div class="flex flex-none gap-1">
             <ThreadMenu
@@ -490,8 +501,17 @@ const EnvironmentViewBody = () => {
         return true;
       }
       case "composer.dictation":
-        if (document.querySelector(COMPOSER_SELECTOR) === null) return false;
+        if (
+          document.querySelector(COMPOSER_SELECTOR) === null &&
+          !document.activeElement?.closest(DICTATES)
+        )
+          return false;
         window.dispatchEvent(new Event(TOGGLE_DICTATION_EVENT));
+        holdDictation(
+          event,
+          environmentState().Local.Preferences.DictationShortcut ?? "toggle",
+          () => void dispatch(releaseDictation, environmentState().Local.Dictation),
+        );
         return true;
       case "thread.rename":
         renameThread();
