@@ -1277,13 +1277,16 @@ const ALWAYS_EXPANDS = new Set<IWireTurnItem["type"] | undefined>([
   "file_change",
 ]);
 
-// Follows WorkLogDetails in apps/web/src/components/chat/WorkLog.tsx.
-const detailsClass = (type: IWireTurnItem["type"] | undefined) =>
-  type === "file_change"
-    ? "ms-1 my-0.5"
-    : type !== undefined && INSPECTED_TYPES.has(type)
-      ? "ms-1 mt-0.5 mb-1.5 pb-2"
-      : "ms-7 px-0.5 py-1";
+// Follows WorkLogDetails in apps/web/src/components/chat/WorkLog.tsx, and QuestionAnswerHistory in
+// TimelineWorkEntryRow.tsx for an answered question.
+const detailsClass = (type: IWireTurnItem["type"] | undefined, answered: boolean) =>
+  answered
+    ? "ms-7.5 mt-2"
+    : type === "file_change"
+      ? "ms-1 my-0.5"
+      : type !== undefined && INSPECTED_TYPES.has(type)
+        ? "ms-1 mt-0.5 mb-1.5 pb-2"
+        : "ms-7 px-0.5 py-1";
 
 export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean }) {
   const { thread, item, inherited } = useRow(props);
@@ -1362,6 +1365,10 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
     const held = item();
     return held !== undefined && INSPECTED_TYPES.has(held.type) ? held : undefined;
   };
+  const answered = () => {
+    const held = item();
+    return held?.type === "user_input_request" && held.questionAnswer !== undefined;
+  };
   const bodyText = () => {
     const fetched = detail()?.Item;
     return fetched != null && fetched.type === item()?.type ? viewOf(fetched).Body : view()?.Body;
@@ -1429,7 +1436,7 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
               <ChevronRight class="size-3 text-icon-muted opacity-70 transition-transform duration-200 in-open:rotate-90" />
             </span>
           </summary>
-          <div class={detailsClass(item()?.type)}>
+          <div class={detailsClass(item()?.type, answered())}>
             <Show
               when={inspected()}
               fallback={

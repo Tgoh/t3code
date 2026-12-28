@@ -782,20 +782,18 @@ export function ToolInspector(props: {
                   {(entry) => (
                     <div class="space-y-1">
                       <Show when={entry.Question}>
-                        <p class="m-0 text-sm whitespace-pre-wrap text-muted-foreground">
+                        <p class="text-sm whitespace-pre-wrap text-muted-foreground">
                           {entry.Question}
                         </p>
                       </Show>
                       <Show when={entry.Text}>
-                        <p class="m-0 ms-3 text-sm whitespace-pre-wrap text-muted-foreground">
+                        <p class="ms-3 text-sm whitespace-pre-wrap text-muted-foreground">
                           {entry.Text}
                         </p>
                       </Show>
-                      <Show when={entry.Files.length > 0}>
-                        <div class="ms-3 flex flex-wrap gap-2">
-                          <For each={entry.Files}>{(file) => <AnsweredFile file={file} />}</For>
-                        </div>
-                      </Show>
+                      <div class="flex flex-wrap gap-2">
+                        <For each={entry.Files}>{(file) => <AnsweredFile file={file} />}</For>
+                      </div>
                     </div>
                   )}
                 </For>
