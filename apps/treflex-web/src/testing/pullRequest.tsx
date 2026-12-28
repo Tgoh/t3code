@@ -35,6 +35,8 @@ globalThis.IntersectionObserver ??= class {
 } as never;
 window.matchMedia ??= (() => ({ matches: false })) as never;
 
+const realNow = performance.now.bind(performance);
+
 export const AT = "2026-01-01T00:00:00.000Z";
 export const URL = "https://github.com/acme/app/pull/7";
 export const REFERENCE = {
@@ -237,10 +239,15 @@ export async function shownPullRequest({
     [...document.querySelectorAll<HTMLElement>("button, [role=tab], [role^=menuitem]")].find(
       (held) => (held.getAttribute("aria-label") ?? spoken(held)) === name,
     );
+  let waited = 0;
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => realNow() + waited);
+  onTestFinished(() => clock.mockRestore());
+  /** Presses it, and lets a second go by: a button that asks first ignores a press sooner. */
   const press = async (name: string) => {
     const button = control(name);
     expect(button, name).toBeDefined();
     button!.click();
+    waited += 1000;
     flush();
     await settled();
     flush();

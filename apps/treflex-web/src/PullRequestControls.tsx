@@ -494,14 +494,21 @@ function ConfirmItem(props: {
   const text = () => (confirm.armed() ? props.question : props.text);
   const destructive = () =>
     props.destructive === "always" || (props.destructive === "asking" && confirm.armed());
+  let confirmed = false;
+  const closes = () => confirmed;
   return (
     <MenuItem
-      closeOnClick={confirm.armed()}
+      closeOnClick={closes()}
       aria-label={text()}
       variant={destructive() ? "destructive" : "default"}
       disabled={props.disabled}
       onBlur={confirm.disarm}
-      onClick={(event) => confirm.press(event, () => props.onConfirm())}
+      onClick={(event) =>
+        confirm.press(event, () => {
+          confirmed = true;
+          props.onConfirm();
+        })
+      }
     >
       <Dynamic component={props.icon} class="size-3.5" />
       {text()}

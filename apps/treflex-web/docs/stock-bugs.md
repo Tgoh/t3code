@@ -335,3 +335,10 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** someone connected without the source control write permission still sees Merge, Close and the other actions as usable. Pressing one returns early and says nothing.
 - **Status:** found on 2026-12-28 by reading the code, not reproduced.
 - **Treflex:** not affected; the actions aren't shown.
+
+## Pull request actions: a double-click merges without asking
+
+- **Where:** `props` in `apps/web/src/components/pullRequest/useInlineActionConfirm.ts`.
+- **What goes wrong:** the first press turns the button into its question and any second press answers it, however soon. A double-click, or a held Enter, on Merge, Approve, Close or Revert does it for real, with no time to read the question.
+- **Status:** found on 2026-12-28 by reading the code, not reproduced.
+- **Treflex:** not affected; `ui/inlineConfirm.ts` ignores such a press and keeps asking.

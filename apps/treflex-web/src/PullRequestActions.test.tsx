@@ -89,6 +89,44 @@ describe("acting on a pull request", () => {
     expect(app.sent()).toEqual([]);
   });
 
+  it.each([
+    ["the button", null, "Merge", "Confirm merge?", "merge"],
+    ["the menu", MENU, "Close pull request", "Confirm close?", "close"],
+  ])(
+    "isn't confirmed on %s by a double-click or a held key",
+    async (_name, menu, idle, asking, action) => {
+      const app = await acting({}, () => summary({}));
+      if (menu !== null) await app.press(menu);
+      app.control(idle)!.click();
+      flush();
+      app.control(asking)!.click();
+      flush();
+      expect(app.control(asking), "a press straight after").toBeDefined();
+      await app.press(asking);
+      expect(app.sent(), "still too soon").toEqual([]);
+
+      app.control(asking)!.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 }));
+      flush();
+      expect(app.control(asking), "a slow double-click").toBeDefined();
+      for (const key of ["Enter", " "]) {
+        const held = new KeyboardEvent("keydown", {
+          key,
+          repeat: true,
+          bubbles: true,
+          cancelable: true,
+        });
+        app.control(asking)!.dispatchEvent(held);
+        flush();
+        expect(held.defaultPrevented, `held ${key}`).toBe(true);
+      }
+      expect(app.sent()).toEqual([]);
+
+      await app.press(asking);
+      expect(app.sent()).toMatchObject([{ action }]);
+      expect(app.control(asking)).toBeUndefined();
+    },
+  );
+
   it("asks in the menu without closing it, and Escape there only stops the asking", async () => {
     const app = await acting({}, () => summary({ state: "closed" }));
     await app.press(MENU);
