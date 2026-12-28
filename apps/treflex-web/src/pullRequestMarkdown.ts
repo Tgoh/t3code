@@ -11,8 +11,7 @@ import { sourceControlClients } from "@t3tools/client-runtime/source-control-cli
 import type { PullRequestDetail } from "@t3tools/contracts";
 import { Marked, type Token, type Tokens } from "marked";
 
-import { everyToken } from "./markdownFootnotes";
-import { decodeEntities } from "./markdownText";
+import { markdownLine } from "./markdownLine";
 
 // Follows pullRequestMarkdownExtensions, splitPullRequestBody and pullRequestCommentPreview in
 // apps/web/src/components/pullRequest/pullRequestMarkdown.logic.ts.
@@ -128,24 +127,12 @@ export const bodySegments = (body: string): ReadonlyArray<PullRequestBodySegment
     ? [{ id: "markdown:0", kind: "markdown", text: body, sourceOffset: 0 }]
     : splitPullRequestBody(body, definitions);
 
-const LINE_TOKENS = new Set(["paragraph", "heading", "list_item"]);
-const LEAF_TOKENS = new Set(["text", "escape", "codespan", "code", "image"]);
-
 /** A comment's words on one line, for its folded card. */
 export function commentPreview(
   body: string,
   provider: PullRequestDetail["provider"] | undefined,
 ): string {
-  const source = body.replace(/<(style|script|template)\b[\s\S]*?<\/\1\s*>/giu, "");
-  const words: string[] = [];
-  for (const token of everyToken(parser.lexer(source))) {
-    const held = token as { tokens?: Token[]; text?: string; raw: string };
-    if (token.type === "html") words.push(held.raw.replace(/<!--[\s\S]*?(?:-->|$)|<[^>]*>/gu, " "));
-    else if (token.type === "br" || token.type === "space") words.push(" ");
-    else if (held.tokens !== undefined) words.push(LINE_TOKENS.has(token.type) ? " " : "");
-    else if (LEAF_TOKENS.has(token.type)) words.push(held.text ?? "");
-  }
-  const line = decodeEntities(words.join("")).replace(/\s+/gu, " ").trim();
+  const line = markdownLine(body.replace(/<(style|script|template)\b[\s\S]*?<\/\1\s*>/giu, ""));
   return sourceControlClients.get(provider).githubEmoji === true
     ? expandGithubEmojiAliases(line)
     : line;

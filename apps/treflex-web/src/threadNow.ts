@@ -144,7 +144,7 @@ export function* childrenWaiting(draft: IThreadSession): SelectorGenerator<strin
   return Children.every((child) => child.SideChat) ? "Side chat waiting" : "Subagent waiting";
 }
 
-// Follows forceStopThread inapps/web/src/components/chat/useForceStopThread.ts.
+// Follows forceStopThread in apps/web/src/components/chat/useForceStopThread.ts.
 export function* stopAgent(target: IForceStop): OpenGenerator {
   const [failure, result] = yield* attempt(open(forceStopEffect(target)), ServerError);
   if (failure) {
