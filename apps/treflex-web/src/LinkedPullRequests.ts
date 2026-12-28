@@ -1,23 +1,29 @@
 import { resolvePullRequestPreviewTarget } from "@t3tools/client-runtime/change-request-links";
+import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { canStartThreadPullRequestWatch } from "@t3tools/client-runtime/thread-pull-request-compatibility";
 import {
   type LinkedPullRequestSort,
   type PullRequestListLine,
   pullRequestListLines,
+  resolveThreadCurrentPullRequestLink,
   resolveThreadPullRequestChains,
   sortPullRequestListLines,
+  threadPullRequestKeyOf,
   visibleThreadPullRequests,
 } from "@t3tools/client-runtime/thread-pull-requests";
 import type {
   EnvironmentId,
   ProjectId,
   PullRequestSummary,
+  ReviewCommentContextRecord,
   ThreadPullRequestLink,
+  ThreadPullRequestSnapshot,
 } from "@t3tools/contracts";
 import {
   action,
   type ActionGenerator,
   attempt,
+  entity,
   type Entity,
   getData,
   open,
@@ -26,6 +32,7 @@ import {
 } from "treflex";
 import { createProvider } from "treflex-solid";
 
+import { isReviewComment, referencedRecords } from "./contextRecords";
 import { delay } from "./Infrastructure/delay";
 import {
   type IPullRequestReference,
@@ -33,8 +40,10 @@ import {
 } from "./Infrastructure/pullRequests";
 import { ServerError } from "./Infrastructure/serverError";
 import type { IWireProject } from "./Infrastructure/wire";
-import { openSurface } from "./RightPanel";
-import { type IThreadSession, panelChanged } from "./ThreadSession";
+import { getDefaultPullRequestPanel, type IPullRequestPanel, pullRequestKey } from "./PullRequest";
+import { checksState } from "./pullRequestChecks";
+import { openSurface, pullRequestsOf } from "./RightPanel";
+import { appendContextRecords, type IThreadSession, panelChanged } from "./ThreadSession";
 
 const NO_LINKS: ThreadPullRequestLink[] = [];
 
@@ -58,6 +67,47 @@ export function* threadPullRequests(
 export const linkOf = (link: ThreadPullRequestLink) =>
   `${link.host}/${link.repository}#${link.number}`;
 
+/** What the thread's Pull request tabs have read, by pull request. */
+export function* pullRequestsRead(
+  draft: IThreadSession,
+): SelectorGenerator<Record<string, ThreadPullRequestSnapshot>> {
+  const read: Record<string, ThreadPullRequestSnapshot> = {};
+  for (const { Reference, Detail } of pullRequestsOf(draft.Panels.Right)) {
+    if (Detail === null) continue;
+    const { Host: host, Repository: repository, Number: number } = Reference;
+    read[threadPullRequestKeyOf({ host, repository, number })] = {
+      state: Detail.state,
+      title: Detail.title,
+      headBranch: Detail.headBranch,
+      baseBranch: Detail.baseBranch,
+      isDraft: Detail.isDraft,
+      updatedAt: Detail.updatedAt,
+      syncedAt: new Date(Detail.observedAt ?? Detail.updatedAt).toISOString(),
+      author: Detail.author && { ...Detail.author },
+      additions: Detail.additions,
+      deletions: Detail.deletions,
+      checksState: checksState(Detail.checks),
+      mergeability: Detail.mergeability,
+      ...(Detail.reviewDecision === undefined ? {} : { reviewDecision: Detail.reviewDecision }),
+    };
+  }
+  return read;
+}
+
+// Follows comparePullRequestSummaries in packages/client-runtime/src/state/pullRequests.ts.
+function newestSnapshot(
+  saved: ThreadPullRequestSnapshot | null,
+  read: ThreadPullRequestSnapshot | undefined,
+): ThreadPullRequestSnapshot | null {
+  if (read === undefined) return saved;
+  if (saved === null) return read;
+  const age =
+    Number(read.state === "merged") - Number(saved.state === "merged") ||
+    Date.parse(read.updatedAt!) - Date.parse(saved.updatedAt ?? new Date(0).toISOString()) ||
+    Date.parse(read.syncedAt) - Date.parse(saved.syncedAt);
+  return age < 0 ? saved : { ...saved, ...read };
+}
+
 export interface ILinkedPullRequests {
   Lines: ReadonlyArray<PullRequestListLine>;
   /** Links in more than one stack, or standing alone, which an order can move. */
@@ -73,15 +123,21 @@ export interface ILinkedPullRequests {
 export function linkedPullRequests(
   links: ReadonlyArray<ThreadPullRequestLink>,
   sort: LinkedPullRequestSort,
+  read: Record<string, ThreadPullRequestSnapshot> = {},
 ): ILinkedPullRequests {
   const chains = resolveThreadPullRequestChains(links);
   const shown = visibleThreadPullRequests(links);
   const repositories = new Set(shown.map((link) => `${link.host}/${link.repository}`));
   const synced = shown.flatMap((link) => link.snapshot?.syncedAt ?? []);
+  const newest = (link: ThreadPullRequestLink): ThreadPullRequestLink => ({
+    ...link,
+    snapshot: newestSnapshot(link.snapshot, read[threadPullRequestKeyOf(link)]),
+  });
+  const lines = pullRequestListLines(chains).map((line) => ({ ...line, link: newest(line.link) }));
   return {
-    Lines: sortPullRequestListLines(pullRequestListLines(chains), sort),
+    Lines: sortPullRequestListLines(lines, sort),
     Sortable: chains.length > 1,
-    Open: shown.filter((link) => (link.snapshot?.state ?? "open") === "open").length,
+    Open: shown.filter((link) => (newest(link).snapshot?.state ?? "open") === "open").length,
     Repository: repositories.size > 1 ? null : (shown[0]?.repository ?? null),
     SyncedAt: synced.length === 0 ? null : synced.reduce((a, b) => (a > b ? a : b)),
   };
@@ -105,6 +161,77 @@ export function* pullRequestWatching(
       } as never),
   };
 }
+
+// Follows threadPullRequestPanelTarget in
+// apps/web/src/components/pullRequest/pullRequestDetail.logic.ts.
+/** The pull request the thread is on: its current link, else the one its branch has. */
+export function* currentPullRequest(
+  draft: IThreadSession,
+): SelectorGenerator<{ Reference: IPullRequestReference; Url: string } | null> {
+  const replica = yield* getData(draft, "Replica");
+  const thread =
+    replica?.Shell.Threads[draft.ThreadId] ?? replica?.OpenThreads[draft.ThreadId]?.Thread;
+  if (thread === undefined || thread === null) return null;
+  const links = yield* threadPullRequests(draft);
+  const current = resolveThreadCurrentPullRequestLink(links);
+  if (current !== null)
+    return { Reference: linkedReference(thread.projectId, current), Url: current.url };
+  const held = thread.linkedPullRequest ?? thread.branchPullRequest;
+  const link = held == null ? null : sourceControlClients.parseChangeRequestUrl(held.url)?.link;
+  if (held == null || link == null) return null;
+  return {
+    Reference: {
+      ProjectId: held.projectId,
+      Host: link.authority ?? link.host,
+      Repository: held.repository,
+      Number: held.number,
+    },
+    Url: held.url,
+  };
+}
+
+export const linkedReference = (
+  projectId: string,
+  link: Pick<ThreadPullRequestLink, "host" | "repository" | "number">,
+): IPullRequestReference => ({
+  ProjectId: projectId,
+  Host: link.host,
+  Repository: link.repository,
+  Number: link.number,
+});
+
+/** Shows a pull request in the tab that already holds it, or in a new last one. */
+export const openPullRequest = action(function* openPullRequest(
+  draft: IThreadSession,
+  reference: IPullRequestReference,
+  url: string | null,
+  fromList: boolean,
+): ActionGenerator {
+  const { Right } = draft.Panels;
+  const key = pullRequestKey(reference);
+  const held = pullRequestsOf(Right).find((panel) => pullRequestKey(panel.Reference) === key);
+  if (held !== undefined) held.FromList = fromList;
+  const panel =
+    held ??
+    (yield* entity<IPullRequestPanel>(
+      getDefaultPullRequestPanel(draft.EnvironmentId, reference, url, fromList),
+    ));
+  openSurface(Right, { Kind: "pullRequest", Panel: panel });
+  yield* panelChanged(draft);
+});
+
+// Follows addCommentToChat in apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx.
+/** Adds a pull request's comment to the draft, after the pull request itself when it isn't there. */
+export const addCommentToChat = action(function* addCommentToChat(
+  draft: IThreadSession,
+  about: ReviewCommentContextRecord,
+  comment: ReviewCommentContextRecord,
+): ActionGenerator {
+  const known = referencedRecords(draft.Draft, draft.Contexts).some(
+    (held) => isReviewComment(held) && held.pullRequest?.url === about.pullRequest?.url,
+  );
+  yield* appendContextRecords(draft, known ? [comment] : [about, comment]);
+});
 
 export const openPullRequests = action(function* openPullRequests(
   draft: IThreadSession,

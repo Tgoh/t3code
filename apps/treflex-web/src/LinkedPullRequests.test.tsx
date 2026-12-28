@@ -8,7 +8,7 @@ import { onTestFinished, describe, expect, it, vi } from "vite-plus/test";
 import Environment from "./Environment";
 import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireShellItem } from "./Infrastructure/wire";
-import { openPullRequests } from "./LinkedPullRequests";
+import { openPullRequest, openPullRequests } from "./LinkedPullRequests";
 import { LinkedPullRequestsPanel } from "./LinkedPullRequestsPanel";
 import { LinkPullRequestDialogHost, openLinkDialog } from "./LinkPullRequestDialog";
 import { PullRequestLines } from "./PullRequestLines";
@@ -62,7 +62,12 @@ async function shown(
     pullRequestSummary = () => {
       throw serverFailure("Not found.");
     },
-  }: { refusal?: string | null; pullRequestSummary?: (effect: object) => object } = {},
+    pullRequestDetail = () => null,
+  }: {
+    refusal?: string | null;
+    pullRequestSummary?: (effect: object) => object;
+    pullRequestDetail?: () => object | null;
+  } = {},
 ) {
   const threadCommand = vi.fn((effect: { Command: { Kind: string } }): void => {
     if (refusal !== null && effect.Command.Kind.endsWith("PullRequest"))
@@ -70,7 +75,15 @@ async function shown(
   });
   const server = await connect({
     address: THREAD_ID,
-    commands: { threadCommand, delay: () => {}, pullRequestSummary } as never,
+    commands: {
+      threadCommand,
+      delay: () => {},
+      pullRequestSummary,
+      pullRequestDetail,
+      pullRequestActivity: () => {
+        throw serverFailure("Not read here.");
+      },
+    } as never,
   });
   const { config, ...rest } = configSnapshot([replayProvider()]);
   await server.sendConfig({
@@ -179,6 +192,35 @@ describe("linked pull requests", () => {
     expect(app.server.device.Preferences.LinkedPullRequestsSort).toBe("number");
     await app.send([]);
     expect(app.host.textContent).toContain("No linked pull requests");
+  });
+
+  it("shows what an open tab read, until the server's own is newer", async () => {
+    const pullRequestDetail = () => ({
+      ...link(1).snapshot,
+      state: "closed",
+      title: "Renamed since",
+      updatedAt: "2026-01-05T00:00:00.000Z",
+      author: null,
+      checks: [],
+    });
+    const app = await shown([link(1), link(2)], { pullRequestDetail });
+    expect(app.host.textContent).toContain("2 open");
+    await app.server.runtime.dispatch(
+      openPullRequest,
+      app.server.sessionId(),
+      { ProjectId: thread().projectId, Host: "GitHub.com", Repository: "acme/app", Number: 1 },
+      link(1).url,
+      true,
+    );
+    await settled();
+    flush();
+    const panel = app.host.querySelector("[data-panel]")!;
+    expect(panel.textContent).toContain("Renamed since");
+    expect(panel.textContent).toContain("1 open");
+    const updatedAt = "2026-01-06T00:00:00.000Z";
+    await app.send([link(1, {}, { title: "Renamed again", updatedAt }), link(2)]);
+    expect(panel.textContent).toContain("Renamed again");
+    expect(panel.textContent).toContain("2 open");
   });
 
   it("unlinks one and reports a refusal", async () => {

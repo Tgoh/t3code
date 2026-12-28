@@ -139,6 +139,7 @@ export const storedPreferences: IPreferences = {
   FoldedLimits: {},
   LastScripts: {},
   LinkedPullRequestsSort: "updated",
+  PullRequestComments: { Bots: false, Resolved: false },
 };
 
 type IEffectModule =

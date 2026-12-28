@@ -4,6 +4,7 @@ import { Marked, type Token } from "marked";
 import type { IFootnotes } from "./markdownFileTokens";
 import { footnotePlaces, lexWithFootnotes } from "./markdownFootnotes";
 import { blockTokens, inertTokens, separateListsFromLabels } from "./markdownTokens";
+import { hostTokens, type IHostMarkdown } from "./pullRequestMarkdown";
 
 const assistantParser = new Marked();
 const userParser = new Marked({ breaks: true });
@@ -24,17 +25,19 @@ export function createMarkdownLexer(
   /**
    * `Questions`: the text is an agent's reply, whose Codex question fences are hidden.
    * `Inert`: the text is untrusted, so nothing in it loads or acts.
+   * `Host`: the text is from a pull request, written as its host reads it.
    */
-  options: { Questions?: boolean; Inert?: boolean } = {},
+  options: { Questions?: boolean; Inert?: boolean; Host?: IHostMarkdown | undefined } = {},
 ): (text: string, streaming?: boolean) => ILexedMarkdown {
   const questions = !fromUser && options.Questions === true;
+  const breaks = options.Host?.Breaks ?? fromUser;
   let held = new Map<string, Token>();
   const lex = (source: string, streaming: boolean) => {
     const text = streaming ? source.replace(PARTIAL_FOOTNOTE, "") : source;
     if (options.Inert !== true && text.includes("[^"))
-      return lexWithFootnotes(text, { Breaks: fromUser, Pending: streaming });
+      return lexWithFootnotes(text, { Breaks: breaks, Pending: streaming });
     return blockTokens(
-      (fromUser ? userParser : assistantParser).lexer(separateListsFromLabels(text)),
+      (breaks ? userParser : assistantParser).lexer(separateListsFromLabels(text)),
     );
   };
   return (text, streaming = false) => {
@@ -47,7 +50,8 @@ export function createMarkdownLexer(
       next.set(key, reused);
       return reused;
     };
-    const lexed = lex(questions ? blankCodexQuestionFences(text) : text, streaming);
+    const source = lex(questions ? blankCodexQuestionFences(text) : text, streaming);
+    const lexed = options.Host === undefined ? source : hostTokens(source, options.Host);
     const blocks = (options.Inert === true ? inertTokens(lexed) : lexed).map((token) => {
       if (token.type !== "footnotes") return reuse(token);
       const notes = token as unknown as IFootnotes;

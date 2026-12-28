@@ -40,7 +40,12 @@ import HistoryWindow, { loadEarlier, type IHistoryWindow } from "./HistoryWindow
 import { type IThreadMenuItem, ThreadMenu, UsageRing } from "./HeaderActions";
 import { ChevronDown } from "./icons";
 import { isEditable } from "./keybindings";
-import { openPullRequests, threadPullRequests } from "./LinkedPullRequests";
+import {
+  currentPullRequest,
+  openPullRequest,
+  openPullRequests,
+  threadPullRequests,
+} from "./LinkedPullRequests";
 import { LinkedPullRequestsPanel } from "./LinkedPullRequestsPanel";
 import { LinkPullRequestDialogHost } from "./LinkPullRequestDialog";
 import { useNavigation } from "./navigation";
@@ -57,6 +62,7 @@ import OpenThread, {
 } from "./OpenThread";
 import { OriginDivider } from "./OriginDivider";
 import { ProviderSubagentBar } from "./ProviderSubagentBar";
+import { PullRequestPanel } from "./PullRequestPanel";
 import { PendingApproval, PendingQuestion, UnansweredRequest } from "./RequestViews";
 import { type ISurface, shownSurface, threadSurfaceId } from "./RightPanel";
 import { RightPanelRail } from "./RightPanelRail";
@@ -1120,12 +1126,14 @@ const ThreadBodyBody = () => {
   const terminalItem = useTerminalMenuItem();
   const navigation = useNavigation();
   const linked = useSelect(threadPullRequests, session);
+  const current = useSelect(currentPullRequest, session);
   const launcher = () =>
     surfaceActions({
       BrowserAvailable: sessionPanels().Browser,
       TerminalAvailable: sessionPanels().Terminal,
       FilesAvailable: filesRoot() !== null,
       DiffAvailable: sessionPanels().Diff,
+      PullRequestAvailable: current() !== null,
       PullRequestsLinked: visibleThreadPullRequests(linked()).length > 0,
       SubagentsAvailable: sessionSubagentsTab().Available,
       SideChatAvailable: sessionPanels().SideChats,
@@ -1142,6 +1150,10 @@ const ThreadBodyBody = () => {
       void dispatch(openFiles, session);
     } else if (kind === "diff") {
       void dispatch(openDiff, session, null, null);
+    } else if (kind === "pullRequest") {
+      const held = current();
+      if (held !== null)
+        void dispatch(openPullRequest, session, { ...held.Reference }, held.Url, false);
     } else if (kind === "pullRequests") {
       void dispatch(openPullRequests, session);
     } else if (kind === "subagents") {
@@ -1279,6 +1291,9 @@ const ThreadBodyBody = () => {
             </Match>
             <Match when={front("pullRequests")}>
               <LinkedPullRequestsPanel />
+            </Match>
+            <Match when={front("pullRequest")?.Panel} keyed>
+              {(panel) => <PullRequestPanel panel={panel} />}
             </Match>
             <Match when={front("terminal")?.Panel} keyed>
               {(panel) => (

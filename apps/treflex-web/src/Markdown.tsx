@@ -1,4 +1,5 @@
-import type { AssetResource } from "@t3tools/contracts";
+import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { type AssetResource, SOURCE_CONTROL_MEDIA_ASSET } from "@t3tools/contracts";
 import { parseComposerContextHref } from "@t3tools/shared/composerContextReferences";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import type { Token, Tokens } from "marked";
@@ -11,8 +12,10 @@ import {
   For,
   lazy,
   Loading,
+  Match,
   onSettled,
   Show,
+  Switch,
   untrack,
   useContext,
 } from "solid-js";
@@ -73,6 +76,7 @@ import {
   noteId,
   noteRefId,
 } from "./markdownFileTokens";
+import { alertLabel, type IAlertQuote } from "./markdownAlerts";
 import { markdownHtml } from "./markdownFootnotes";
 import type { IMarkdownTaskRef } from "./markdownTasks";
 import { decodeEntities, plainText } from "./markdownText";
@@ -95,6 +99,7 @@ import {
 import { createMarkdownLexer } from "./markdownLexer";
 import { blockTasks, blockTokens, containsHtml } from "./markdownTokens";
 import OpenThread, { type IOpenThread } from "./OpenThread";
+import type { IHostMarkdown } from "./pullRequestMarkdown";
 import { EXTERNAL_LINK, sanitizeHtml, THREAD_LINK, THREAD_LINK_UNAVAILABLE } from "./sanitize";
 import ThreadSession, { codeWrapped, toggleCodeWrap, toggleDiagramSource } from "./ThreadSession";
 import { Button } from "./ui/Button";
@@ -165,6 +170,8 @@ interface IFileLinks {
   fragments: "file" | "message" | null;
   /** The timeline row of the agent's reply the links are in. */
   replyId: () => string | null;
+  /** The pull request the text is from, whose host's media the server reads. */
+  page?: IHostMarkdown | undefined;
 }
 
 /** Whether a find is under way over this text, so what a match can be in stays in the page. */
@@ -924,6 +931,64 @@ function FileMedia(props: {
   );
 }
 
+const isHostMedia = (url: string) => sourceControlClients.mediaUrl(url) !== null;
+
+// Follows PullRequestHostMedia in apps/web/src/components/pullRequest/PullRequestMarkdown.tsx.
+/** Media uploaded to a pull request's host, which the server reads as its account can. */
+export function HostMedia(props: {
+  url: string;
+  /** Unknown where the host's address doesn't say, which loading it finds out. */
+  kind: IMediaKind | "unknown";
+  alt: string;
+  page: IHostMarkdown;
+  standalone: boolean;
+  /** Stands in for a file that's neither an image nor a video. */
+  fallback?: JSX.Element;
+}) {
+  const url = untrack(() => props.url);
+  const fetchUrl = sourceControlClients.mediaUrl(url)?.fetchUrl ?? url;
+  const page = untrack(() => props.page);
+  const resource: AssetResource = {
+    _tag: SOURCE_CONTROL_MEDIA_ASSET,
+    cwd: page.Cwd,
+    url: fetchUrl,
+    repository: page.Repository,
+  };
+  const media = useMediaUrl(resource);
+  // Without an account that can read it, a public file still loads from the host itself.
+  const src = () => media.state.Url ?? (media.state.Failed ? fetchUrl : null);
+  const [found, setFound] = createSignal<"image" | "video" | "other">("image");
+  const kind = () => (props.kind === "unknown" ? found() : props.kind);
+  return (
+    <Switch>
+      <Match when={kind() === "image"}>
+        <ShownImage
+          src={src()}
+          sourceFailed={false}
+          size={media.state.Size}
+          alt={props.alt}
+          standalone={props.standalone}
+          source={{ Resource: resource }}
+          {...(props.kind === "unknown" ? { onSourceError: () => setFound("video") } : {})}
+        />
+      </Match>
+      <Match when={kind() === "video"}>
+        <ShownVideo
+          src={src()}
+          sourceFailed={false}
+          alt={props.alt}
+          onRetry={() => void media.reload()}
+          {...(props.kind === "unknown" ? { onSourceError: () => setFound("other") } : {})}
+        />
+      </Match>
+      <Match when={kind() === "audio"}>
+        <ShownAudio src={src()} sourceFailed={false} alt={props.alt} />
+      </Match>
+      <Match when={kind() === "other"}>{props.fallback}</Match>
+    </Switch>
+  );
+}
+
 type IToolImageSize = "strip" | "detail";
 
 const TOOL_IMAGE_HEIGHT: Record<IToolImageSize, string> = { strip: "max-h-40", detail: "max-h-64" };
@@ -1231,6 +1296,14 @@ function MarkdownImage(props: { token: Tokens.Image; standalone: boolean }) {
             alt={props.token.text}
             standalone={props.standalone}
           />
+        ) : files.page !== undefined && isHostMedia(held.Direct) ? (
+          <HostMedia
+            url={held.Direct}
+            kind={held.Kind}
+            alt={props.token.text}
+            page={files.page}
+            standalone={props.standalone}
+          />
         ) : held.Kind === "video" ? (
           <ShownVideo
             src={held.Direct}
@@ -1382,8 +1455,11 @@ function HeadingToken(props: ITokenProps) {
 
 function BlockquoteToken(props: ITokenProps) {
   return (
-    <blockquote>
-      <Blocks tokens={of<Tokens.Blockquote>(props).tokens} />
+    <blockquote data-alert={of<IAlertQuote>(props).Alert}>
+      <Show when={of<IAlertQuote>(props).Alert}>
+        {(kind) => <p data-alert-label>{alertLabel(kind())}</p>}
+      </Show>
+      <Blocks tokens={of<IAlertQuote>(props).tokens} />
     </blockquote>
   );
 }
@@ -1807,13 +1883,20 @@ export function Markdown(props: {
   onTask?: ((task: IMarkdownTaskRef, checked: boolean) => boolean) | undefined;
   /** The text is untrusted: nothing in it loads or acts, and links are text. Fixed for the mount. */
   inert?: boolean;
+  /** Set for text from a pull request. Fixed for the mount. */
+  host?: IHostMarkdown;
   /** The text shows outside any thread, so no workspace resolves its paths. Fixed for the mount. */
   threadless?: boolean;
 }) {
+  const page = untrack(() => props.host);
   const editsTasks = untrack(() => props.onTask) !== undefined;
   const inert = untrack(() => props.inert) === true;
   const isFile = untrack(() => props.files) !== undefined;
-  const lex = createMarkdownLexer(props.fromUser, { Questions: !isFile && !inert, Inert: inert });
+  const lex = createMarkdownLexer(props.fromUser, {
+    Questions: !isFile && !inert && page === undefined,
+    Inert: inert,
+    Host: page,
+  });
   const shown = createMemo((): Pick<IMarkdownFile, "Blocks" | "Whole"> & Partial<IMarkdownFile> => {
     if (props.files !== undefined) return props.files.Read();
     const { Blocks: blocks, WholeHtml } = lex(props.text, props.streaming === true);
@@ -1844,6 +1927,7 @@ export function Markdown(props: {
     mentions: !isFile && !inert,
     fragments: isFile ? "file" : inert ? null : "message",
     replyId: () => (props.reply === true ? (props.id ?? null) : null),
+    page,
   };
   // The browser mustn't follow the link itself: that would put it in the app's own address.
   const openFragment = (event: MouseEvent) => {
