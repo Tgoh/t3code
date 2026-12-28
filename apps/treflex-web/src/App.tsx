@@ -89,6 +89,7 @@ import ThreadSession, {
   hideRightPanel,
   openBrowserTab,
   openDiff,
+  openTerminalTab,
   panels,
   projectId,
   projectName as projectNameSelector,
@@ -183,12 +184,12 @@ const NewThreadViewBody = () => {
   const launcher = () =>
     draftSurfaceActions({
       BrowserAvailable: sessionPanels().Browser,
-      TerminalAvailable: sessionPanels().Terminal,
+      TerminalAvailable: sessionPanels().Details,
       FilesAvailable: filesRoot() !== null,
       DiffAvailable: sessionPanels().Diff,
     });
   const openSurface = (kind: ISurfaceKind) => {
-    if (kind === "terminal") layout.openTerminalDrawer();
+    if (kind === "terminal") void dispatch(openTerminalTab, session);
     else if (kind === "browser") void dispatch(openBrowserTab, session);
     else if (kind === "files") void dispatch(openFiles, session);
     else if (kind === "diff") void dispatch(openDiff, session, null, null);

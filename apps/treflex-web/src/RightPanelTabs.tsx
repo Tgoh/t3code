@@ -44,6 +44,7 @@ import { useNavigation } from "./navigation";
 import { IssueStateIcon } from "./issueLook";
 import { PullRequestIcon, pullRequestLook } from "./pullRequestLook";
 import { type IRightPanel, isPreviewTab, type ISurface, surfaceId, surfaceOf } from "./RightPanel";
+import { confirmTerminalClose } from "./Settings";
 import { statusInput, subagentRequests } from "./Shell";
 import { CLOSE_SELECTED_TABS_EVENT, OPEN_SURFACE_MENU_EVENT } from "./shortcuts";
 import { SidebarToggle } from "./Sidebar";
@@ -52,6 +53,7 @@ import { subagentsTab } from "./subagentsOverview";
 import { type ISurfaceAction, type ISurfaceKind, shortcutAction } from "./surfaces";
 import { createTabDrag } from "./tabDrag";
 import { terminalTabLabels } from "./Terminal";
+import { ConfirmTerminalClose } from "./TerminalPanel";
 import ThreadSession, {
   closeSurfaces,
   hideRightPanel,
@@ -648,6 +650,12 @@ function PanelControl(props: {
   );
 }
 
+/** A close waiting for the person to agree to end its shells. */
+interface ITabsClose {
+  Ids: string[];
+  Shells: string[];
+}
+
 /** The right panel's top bar: its tabs, the "+" menu and the panel's own controls. */
 export function RightPanelTabs(props: {
   actions: readonly ISurfaceAction[];
@@ -659,23 +667,42 @@ export function RightPanelTabs(props: {
   const sessionState = useEntity(session);
   const dispatch = useDispatch();
   const info = useTabInfo();
+  const terminals = useSelect(terminalTabLabels, session);
+  const confirmsClose = useSelect(confirmTerminalClose, useProvider(Environment));
+  const [asking, setAsking] = createSignal<ITabsClose | null>(null);
+  const closeTabs = (ids: string[]) => {
+    const shells = ids.flatMap((id) => terminals()[id] ?? []);
+    if (shells.length > 0 && confirmsClose()) setAsking({ Ids: ids, Shells: shells });
+    else void dispatch(closeSurfaces, session, ids);
+  };
   return (
-    <PanelTabs
-      owner={session.$Id}
-      panel={sessionState().Panels.Right}
-      info={info}
-      sheet={props.sheet}
-      onShow={(id) => void dispatch(showSurface, session, id)}
-      onClose={(ids) => void dispatch(closeSurfaces, session, ids)}
-      onKeep={(id) => void dispatch(keepFile, session, id)}
-      onMove={(ids, targetId) => dispatch(moveSurfaces, session, ids, targetId)}
-      onMaximize={() => void dispatch(toggleMaximized, session)}
-      onHide={() => void dispatch(hideRightPanel, session)}
-    >
-      <Show when={props.actions.some((action) => action.Unavailable === null)}>
-        <AddSurfaceButton actions={props.actions} onAdd={props.onAdd} />
-      </Show>
-    </PanelTabs>
+    <>
+      <PanelTabs
+        owner={session.$Id}
+        panel={sessionState().Panels.Right}
+        info={info}
+        sheet={props.sheet}
+        onShow={(id) => void dispatch(showSurface, session, id)}
+        onClose={closeTabs}
+        onKeep={(id) => void dispatch(keepFile, session, id)}
+        onMove={(ids, targetId) => dispatch(moveSurfaces, session, ids, targetId)}
+        onMaximize={() => void dispatch(toggleMaximized, session)}
+        onHide={() => void dispatch(hideRightPanel, session)}
+      >
+        <Show when={props.actions.some((action) => action.Unavailable === null)}>
+          <AddSurfaceButton actions={props.actions} onAdd={props.onAdd} />
+        </Show>
+      </PanelTabs>
+      <Presence when={asking()}>
+        {(close) => (
+          <ConfirmTerminalClose
+            shells={close().Shells}
+            onConfirm={() => void dispatch(closeSurfaces, session, close().Ids)}
+            onClose={() => setAsking(null)}
+          />
+        )}
+      </Presence>
+    </>
   );
 }
 
