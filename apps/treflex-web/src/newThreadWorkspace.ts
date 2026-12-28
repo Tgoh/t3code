@@ -348,23 +348,23 @@ export const checkoutPullRequest = action(
   { whileRunning: "ignore" },
 );
 
-/** Links the pull request a new thread was checked out from, once the server has the thread. */
+/** Links a pull request to the thread, and hands back why it couldn't, or null once it's linked. */
 export const linkPullRequest = action(function* linkPullRequest(
   draft: IThreadSession,
   url: string,
-): OpenGenerator {
+): OpenGenerator<string | null> {
   const link = sourceControlClients.parseChangeRequestUrl(url)?.link;
-  if (link === undefined) return;
+  if (link === undefined) return "The pull request is not available in this environment.";
   const plan = planThreadPullRequestMutation({
     capabilities: (yield* getData(draft, "Replica"))?.Config?.environment.capabilities,
     threadId: draft.ThreadId as ThreadId,
     reference: { ...link, url },
     linked: true,
   });
-  if (plan?.type !== "thread.pull-request.link") return;
+  if (plan?.type !== "thread.pull-request.link")
+    return "This environment does not support linking this pull request.";
   const { host, repository, number } = plan.input;
-  // The thread has started by now, so a link that fails goes unreported, as in stock.
-  void (yield* attempt(
+  const [failure] = yield* attempt(
     open(
       sendThreadCommand(draft.EnvironmentId, draft.ThreadId, {
         Kind: "linkPullRequest",
@@ -375,7 +375,8 @@ export const linkPullRequest = action(function* linkPullRequest(
       }),
     ),
     ServerError,
-  ));
+  );
+  return failure ? failure.message : null;
 });
 
 export interface ILayoutApproval {

@@ -1081,6 +1081,8 @@ const COMMAND_FAILURES: Partial<Record<IThreadCommand["Kind"], string>> = {
   unarchive: "Failed to unarchive thread",
   delete: "Failed to delete thread",
   autoSettle: "Failed to update auto-settle",
+  unlinkPullRequest: "Failed to unlink pull request",
+  watchPullRequest: "Failed to change what the thread watches",
 };
 
 /**

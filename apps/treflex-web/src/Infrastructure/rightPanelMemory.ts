@@ -24,6 +24,7 @@ export type IRememberedSurface =
       "Source" | "RevealLine"
     >)
   | { Kind: "files"; Cwd: string; Trail: string | null }
+  | { Kind: "pullRequests" }
   | {
       Kind: "terminal";
       Id: string;

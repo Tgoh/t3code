@@ -32,12 +32,14 @@ import {
   startThreadTurn,
   stopThreadSession,
   unarchiveThread,
+  unlinkThreadPullRequest,
   unpinThread,
   unsettleThread,
   unsnoozeThread,
   updateProject,
   updateThreadMetadata,
   visitThread,
+  watchThreadPullRequest,
 } from "@t3tools/client-runtime/operations";
 import { feedbackRequestFailureMessage } from "@t3tools/client-runtime/feedback-request";
 import { linkRequestFailureMessage } from "@t3tools/client-runtime/link-request";
@@ -600,6 +602,25 @@ export const threadCommandImpl = implementation(threadCommandEffect, async (inpu
           number: command.Number,
           url: command.Url,
           source: "manual",
+        }),
+      ));
+    case "unlinkPullRequest":
+      return void (await run(
+        unlinkThreadPullRequest({
+          ...common,
+          host: command.Host,
+          repository: command.Repository,
+          number: command.Number,
+        }),
+      ));
+    case "watchPullRequest":
+      return void (await run(
+        watchThreadPullRequest({
+          ...common,
+          host: command.Host,
+          repository: command.Repository,
+          number: command.Number,
+          watching: command.Watching,
         }),
       ));
     case "stopSubagent":

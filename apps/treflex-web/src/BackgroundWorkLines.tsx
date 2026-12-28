@@ -15,7 +15,7 @@ import {
 import { CommandOutput } from "./CommandOutput";
 import Environment, { openSideThread } from "./Environment";
 import { CircleDashed, Terminal, UserExclamation } from "./icons";
-import { PullRequestLine } from "./PullRequestLines";
+import { PullRequestIcon, pullRequestLook } from "./pullRequestLook";
 import { createSideThreadTrigger } from "./sideThreadTrigger";
 import { COMPACT_CARD, COMPACT_TITLE, OpenRequest, SubagentCard } from "./SubagentRows";
 import ThreadSession from "./ThreadSession";
@@ -209,14 +209,20 @@ function Details(props: { id: string; line: IBackgroundLine }) {
               {(watch) => (
                 <Show when={watch().Link} fallback={<li class="px-1.5 py-1">{watch().Label}</li>}>
                   {(link) => (
-                    <a
-                      class="block rounded-md px-1.5 py-1 text-muted-foreground no-underline hover:bg-accent/20 hover:text-foreground pointer-coarse:py-2"
-                      href={link().url}
-                      target="_blank"
-                      rel="noopener"
-                    >
-                      <PullRequestLine link={link()} />
-                    </a>
+                    <li>
+                      <a
+                        class="flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-muted-foreground no-underline hover:bg-accent/20 pointer-coarse:py-2"
+                        href={link().url}
+                        target="_blank"
+                        rel="noopener"
+                      >
+                        <PullRequestIcon look={pullRequestLook(link().snapshot)} class="size-3" />
+                        <span class="shrink-0 font-mono tabular-nums">#{link().number}</span>
+                        <span class="min-w-0 truncate text-foreground/75">
+                          {link().snapshot?.title ?? link().repository}
+                        </span>
+                      </a>
+                    </li>
                   )}
                 </Show>
               )}
