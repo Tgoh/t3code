@@ -167,6 +167,11 @@ export function TimelineResponse(props: {
   // The parent's segments change on every added row, but an earlier response keeps its array.
   const ids = createMemo(() => props.ids);
   const latest = createMemo(() => props.latest);
+  // Zen folds replies away with the work, and a match can be in any of them.
+  const visibility = createMemo(() => {
+    const held = environmentToolCallVisibility();
+    return held === "zen" && sessionState().Find !== undefined ? "hideAll" : held;
+  });
   const layout = createMemo(() =>
     layoutResponse({
       Entries: ids().flatMap((id) => factsOf(id) ?? []),
@@ -175,7 +180,7 @@ export function TimelineResponse(props: {
       Working: working() || runless(),
       Runless: runless(),
       Expanded: (key) => sessionState().ExpandedRows[key] === true,
-      Visibility: environmentToolCallVisibility(),
+      Visibility: visibility(),
       AgentRequests: props.agentRequests,
     }),
   );

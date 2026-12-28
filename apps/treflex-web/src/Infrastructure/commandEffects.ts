@@ -499,6 +499,38 @@ export const searchThreadsEffect = defineEffect<
   { Matches: EnvironmentThreadSearchMatch[]; Older: IOlderRows | null }
 >("searchThreads");
 
+export interface IFindStart {
+  /** A message's own id, or the id of any other item. */
+  EntryId: string;
+  /** Which of the entry's matches, counted from the first. */
+  Occurrence: number;
+}
+
+export type IFindMatch = IFindStart;
+
+export interface IThreadMatches {
+  Total: number;
+  /** The place of `Match` among them all. */
+  Index: number;
+  Match: IFindMatch | null;
+  /** The entries around `Match` that have any, with the place of each one's first. */
+  Entries: { EntryId: string; First: number; Count: number }[];
+}
+
+interface ISearchThreadEffect extends Effect {
+  $Type: "searchThread";
+  EnvironmentId: string;
+  ThreadId: string;
+  Query: string;
+  Theme: "light" | "dark";
+  /** Null starts at the thread's first match. */
+  Start: IFindStart | null;
+  Offset: number;
+}
+
+/** Finds text in the whole of one thread, the history this client hasn't loaded included. */
+export const searchThreadEffect = defineEffect<ISearchThreadEffect, IThreadMatches>("searchThread");
+
 interface IOlderSettledEffect extends Effect {
   $Type: "olderSettled";
   EnvironmentId: string;

@@ -1065,7 +1065,13 @@ function* showThread(draft: IEnvironment, threadId: string): ActionGenerator {
   yield* placeThread(draft, threadId);
 }
 
+/** Find closes with the thread it's in; its timer stops itself. */
+function dropFind(draft: IEnvironment) {
+  delete draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""]?.Find;
+}
+
 function* placeThread(draft: IEnvironment, threadId: string): ActionGenerator {
+  if (draft.Local.SelectedThreadId !== threadId) dropFind(draft);
   draft.Local.SelectedThreadId = threadId;
   draft.Local.Drafts.Opened = newThreadDraft(draft.Local.ThreadSessions[threadId]);
   yield* handOff(followInbox(draft.Replica.Shell));
@@ -1076,6 +1082,7 @@ function* placeThread(draft: IEnvironment, threadId: string): ActionGenerator {
 /** Closes a thread if it's the open one, with none in its place. */
 export function* leaveThread(draft: IEnvironment, threadId: string): ActionGenerator {
   if (draft.Local.SelectedThreadId !== threadId) return;
+  dropFind(draft);
   draft.Local.SelectedThreadId = null;
   yield* handOff(followInbox(draft.Replica.Shell));
   yield* syncAddress(draft, false);

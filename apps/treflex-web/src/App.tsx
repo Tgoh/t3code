@@ -494,6 +494,7 @@ const EnvironmentViewBody = () => {
         return true;
       }
       case "thread.toggleRead":
+      case "chat.find":
         return !overlays.open() && runConversationCommand(command);
       case "thread.previousTurn":
       case "thread.nextTurn":

@@ -30,12 +30,14 @@ import { ProjectBadge } from "./brand";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { useTypingGuard } from "./composerTypingGuard";
 import { Composer, COMPOSER_LANE, FileDropSection, SIDE_PANE } from "./Composer";
+import { FOCUS_OPEN_COMPOSER_EVENT } from "./composerFocus";
 import type { IComposerScrollKey } from "./composerScroll";
 import { openDevicePicker } from "./DeviceTabs";
 import Environment from "./Environment";
 import { FileDialogHost } from "./FileDialog";
 import { FileLinksInChat } from "./filePlace";
 import { openFiles } from "./Files";
+import { scrollRangeIntoView } from "./findRuns";
 import { FolderCatalog } from "./FolderCatalog";
 import HistoryWindow, { loadEarlier, type IHistoryWindow } from "./HistoryWindow";
 import { type IThreadMenuItem, ThreadMenu, UsageRing } from "./HeaderActions";
@@ -52,7 +54,9 @@ import {
 } from "./LinkedPullRequests";
 import { LinkedPullRequestsPanel } from "./LinkedPullRequestsPanel";
 import { LinkPullRequestDialogHost } from "./LinkPullRequestDialog";
-import { useNavigation } from "./navigation";
+import { MarkdownFinding } from "./Markdown";
+import { COMPOSER_SELECTOR, useNavigation } from "./navigation";
+import { useOverlays } from "./overlays";
 import OpenThread, {
   timelineItem,
   latestRun,
@@ -72,7 +76,12 @@ import { PendingApproval, PendingQuestion, UnansweredRequest } from "./RequestVi
 import { type ISurface, shownSurface, threadSurfaceId } from "./RightPanel";
 import { PanelRow, RightPanelFrame, usePanelLayout } from "./RightPanelFrame";
 import { runStatus, toggleReadCommand } from "./Shell";
-import { CONVERSATION_COMMAND_EVENT } from "./shortcuts";
+import {
+  CONVERSATION_COMMAND_EVENT,
+  inBrowserPanel,
+  runConversationCommand,
+  terminalOwner,
+} from "./shortcuts";
 import { type IShowReply, SHOW_REPLY_EVENT } from "./showReply";
 import { SidebarToggle } from "./Sidebar";
 import { SidePaneHeader } from "./SidePaneHeader";
@@ -83,6 +92,16 @@ import { TerminalPanel, useTerminalMenuItem } from "./TerminalPanel";
 import { TimelineMinimap } from "./TimelineMinimap";
 import { createDetailsStage, StageDetails } from "./detailsStage";
 import { CONTENT_COLUMN, ThreadBanners } from "./ThreadBanners";
+import {
+  canFind,
+  closeFind,
+  findEntryId,
+  findRowId,
+  openFind,
+  setFindQuery,
+  stepFind,
+} from "./threadFind";
+import { ThreadFindBar } from "./ThreadFindBar";
 import { childrenWaiting } from "./threadNow";
 import { ThreadNow } from "./ThreadNowLines";
 import ThreadSession, {
@@ -102,6 +121,7 @@ import ThreadSession, {
 import { type IResponseSegments, segmentResponses, startsResponse } from "./timelineLayout";
 import { childRequestKey, runlessWorkStartedAt } from "./subagents";
 import { TaskTitles } from "./TaskTitles";
+import { findStart, type IRowMatch, type ITimelinePainter, paintTimeline } from "./timelineFind";
 import { TimelineResponse } from "./TimelineResponse";
 import { RewindDialog } from "./TimelineRows";
 import {
@@ -120,7 +140,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/Empty";
 import { MiddleTruncate } from "./ui/MiddleTruncate";
 import { BREADCRUMB, CRUMB_MUTED, CRUMB_SEPARATOR, CRUMB_TITLE, PageHeader } from "./ui/PageHeader";
 import { newThread, startSideChat, threadCommand } from "./Environment";
-import { toggleViewportDebug } from "./Preferences";
+import { colorScheme, toggleViewportDebug } from "./Preferences";
 
 const SCROLL_UP_KEYS = new Set(["ArrowUp", "PageUp", "Home"]);
 const SCROLL_KEYS = new Set([...SCROLL_UP_KEYS, "ArrowDown", "PageDown", "End"]);
@@ -129,6 +149,7 @@ const MOMENTUM_QUIET_MS = 150;
 const PAGE_ALIGNMENT_OFFSET_PX = 36;
 /** How near the top of the rendered rows comes to the view before earlier ones are added. */
 const GROW_MARGIN_PX = 800;
+const FIND_MARGIN_PX = 96;
 
 /** `chat-stage` and `with-details` have no rule: the timeline and the composer lane key on them. */
 export const CHAT_STAGE =
@@ -674,11 +695,131 @@ const ThreadConversationBody = (
     if ((stage.closest(SIDE_PANE) !== null) !== (focusedPane !== null)) return;
     const command = (event as CustomEvent<string>).detail;
     const ran =
-      command === "thread.toggleRead"
-        ? toggleRead()
-        : stepTurn(command === "thread.nextTurn" ? "next" : "previous");
+      command === "chat.find"
+        ? showFind()
+        : command === "thread.toggleRead"
+          ? toggleRead()
+          : stepTurn(command === "thread.nextTurn" ? "next" : "previous");
     if (ran) event.preventDefault();
   };
+  const find = () => sessionState().Find;
+  const findable = useSelect(canFind, session);
+  const scheme = useSelect(colorScheme, environment);
+  const overlays = useOverlays();
+  let findField: HTMLInputElement | undefined;
+  const showFind = (): boolean => {
+    if (!findable()) return false;
+    if (find() === undefined) {
+      // A reply still streaming must not carry a match away from under the reader.
+      release();
+      setStuck(false);
+      void dispatch(openFind, session, scheme());
+      flush();
+    }
+    findField?.focus({ preventScroll: true });
+    findField?.select();
+    return true;
+  };
+  const hideFind = () => {
+    void dispatch(closeFind, session);
+    if (followAfterScroll(fromEnd(), fromEnd()) === "stick") goToEnd("find closed");
+    if (stage.closest(SIDE_PANE) === null)
+      window.dispatchEvent(new Event(FOCUS_OPEN_COMPOSER_EVENT));
+    else lane.querySelector<HTMLElement>(COMPOSER_SELECTOR)?.focus();
+  };
+  const searchFrom = (query: string) => {
+    const wanted = query.trim();
+    const at = wanted === "" ? null : findStart(scroller, wanted);
+    void dispatch(
+      setFindQuery,
+      session,
+      query,
+      at === null
+        ? null
+        : { EntryId: findEntryId(threadState(), at.RowId), Occurrence: at.Occurrence },
+    );
+  };
+  /** Whether a key pressed now is for this conversation's find. */
+  const ownsFindKey = (event: KeyboardEvent): boolean =>
+    find() !== undefined &&
+    !event.defaultPrevented &&
+    !event.isComposing &&
+    event.keyCode !== 229 &&
+    !overlays.open() &&
+    terminalOwner(event.target) === null &&
+    !inBrowserPanel(event.target) &&
+    (event.target instanceof Element && event.target.closest(SIDE_PANE) !== null) ===
+      (stage.closest(SIDE_PANE) !== null);
+  // Before the app's own shortcuts, which have a use for Ctrl+G.
+  const onFindStepKey = (event: KeyboardEvent) => {
+    if (event.key.toLowerCase() !== "g" || !(event.ctrlKey || event.metaKey) || event.altKey)
+      return;
+    if (!ownsFindKey(event)) return;
+    const editing = isEditable(event.target) && event.target !== findField;
+    if (editing && !lane.contains(event.target as Node)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void dispatch(stepFind, session, event.shiftKey ? -1 : 1);
+  };
+  const onFindEscape = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || !ownsFindKey(event)) return;
+    event.preventDefault();
+    hideFind();
+  };
+  window.addEventListener("keydown", onFindStepKey, { capture: true });
+  window.addEventListener("keydown", onFindEscape);
+  onCleanup(() => {
+    window.removeEventListener("keydown", onFindStepKey, { capture: true });
+    window.removeEventListener("keydown", onFindEscape);
+  });
+  const showMatch = (target: Range | HTMLElement) => {
+    if (target instanceof Range) scrollRangeIntoView(target, scroller);
+    const view = scroller.getBoundingClientRect();
+    const height = view.height - parseFloat(getComputedStyle(content).paddingBottom);
+    const { top, bottom } = target.getBoundingClientRect();
+    if (top >= view.top + FIND_MARGIN_PX && bottom <= view.top + height - FIND_MARGIN_PX) return;
+    release();
+    setStuck(false);
+    startOwnScroll();
+    scroller.scrollBy(0, top - view.top - height / 3);
+  };
+  const findQuery = createMemo(() => find()?.Query.trim() ?? "");
+  const found = createMemo<IRowMatch | null>(
+    () => {
+      const match = find()?.Found?.Match;
+      const row = match == null ? null : findRowId(threadState(), match.EntryId);
+      return match == null || row === null ? null : { RowId: row, Occurrence: match.Occurrence };
+    },
+    {
+      equals: (left, right) =>
+        left?.RowId === right?.RowId && left?.Occurrence === right?.Occurrence,
+    },
+  );
+  let painter: ITimelinePainter | null = null;
+  createEffect(findQuery, (query) => {
+    if (query === "") return;
+    const held = paintTimeline(scroller, query, showMatch);
+    painter = held;
+    return () => {
+      held.stop();
+      painter = null;
+    };
+  });
+  let revealed = 0;
+  createEffect(
+    () => ({ Query: findQuery(), Match: found(), Landed: find()?.Landed ?? 0 }),
+    ({ Match, Landed }) => {
+      const reveal = Match !== null && Landed !== revealed;
+      if (Match !== null || Landed === 0) revealed = Landed;
+      if (reveal) {
+        const { Ids, First } = untrack(timeline);
+        const index = Ids.indexOf(Match.RowId);
+        // With nothing above the row, it could scroll no further down than the find bar.
+        if (index >= 0 && index < First) growTo(grow(index), false);
+      }
+      painter?.select(Match, reveal);
+    },
+  );
   window.addEventListener(CONVERSATION_COMMAND_EVENT, onConversationCommand);
   onCleanup(() => window.removeEventListener(CONVERSATION_COMMAND_EVENT, onConversationCommand));
   const reachTop = () => {
@@ -876,6 +1017,16 @@ const ThreadConversationBody = (
         style={{ "--checklist-rows": statusRows(), ...props.stageStyle }}
       >
         <ThreadBanners />
+        <Show when={find()}>
+          {(held) => (
+            <ThreadFindBar
+              find={held()}
+              field={(element) => (findField = element)}
+              onQuery={searchFrom}
+              onClose={hideFind}
+            />
+          )}
+        </Show>
         {props.children}
         <div
           class="flex min-h-0 flex-1 flex-col-reverse [overflow-anchor:none] [scrollbar-gutter:stable_both-edges] overflow-x-hidden overflow-y-auto px-[calc(var(--gutter)-var(--app-scrollbar-width))] [mask-image:linear-gradient(to_bottom,transparent_0,black_1.5rem)] focus-visible:outline-none"
@@ -901,7 +1052,12 @@ const ThreadConversationBody = (
             keepAnchor("scroll", !own);
             const next = fromEnd();
             const follow = followAfterScroll(lastFromEnd, next);
-            const nowStuck = follow === "stick" ? true : follow === "detach" ? false : stuck();
+            const nowStuck =
+              follow === "stick" && find() === undefined
+                ? true
+                : follow === "detach"
+                  ? false
+                  : stuck();
             setStuck(nowStuck);
             lastFromEnd = next;
             if (!scrolling) {
@@ -950,7 +1106,12 @@ const ThreadConversationBody = (
             onSelect={(id) => goToRow(id, "data-user-message")}
             onStep={stepTurn}
           />
-          <div class={TIMELINE_COLUMN} ref={content}>
+          <div
+            class={TIMELINE_COLUMN}
+            ref={content}
+            // Turns on the highlight rules in styles.css.
+            data-thread-find-highlights={findQuery() === "" ? undefined : ""}
+          >
             <div ref={head}>
               <Show
                 when={reachedTop()}
@@ -969,17 +1130,19 @@ const ThreadConversationBody = (
               </Show>
             </div>
             <MediaAttaching value={() => !readOnly()}>
-              <For each={responses()?.Starts}>
-                {(start) => (
-                  <div class="flow-root" data-response={start}>
-                    <TimelineResponse
-                      ids={responses()?.Segments[start] ?? []}
-                      latest={start === lastStart()}
-                      agentRequests={agentRequests()}
-                    />
-                  </div>
-                )}
-              </For>
+              <MarkdownFinding value={() => findQuery() !== ""}>
+                <For each={responses()?.Starts}>
+                  {(start) => (
+                    <div class="flow-root" data-response={start}>
+                      <TimelineResponse
+                        ids={responses()?.Segments[start] ?? []}
+                        latest={start === lastStart()}
+                        agentRequests={agentRequests()}
+                      />
+                    </div>
+                  )}
+                </For>
+              </MarkdownFinding>
             </MediaAttaching>
             <div class="flow-root" ref={pending}>
               <For each={shownApprovalIds()}>
@@ -1006,7 +1169,7 @@ const ThreadConversationBody = (
           </div>
         </div>
         <div class={COMPOSER_LANE} ref={lane}>
-          <Show when={!stuck()}>
+          <Show when={!stuck() && find() === undefined}>
             <ScrollToEnd onClick={() => goToEnd("button")} />
           </Show>
           <TurnStatus state={turnState()} checklist={checklist()} />
@@ -1155,6 +1318,7 @@ const ThreadBodyBody = () => {
   const navigation = useNavigation();
   const linked = useSelect(threadPullRequests, session);
   const issues = useSelect(threadIssues, session);
+  const findable = useSelect(canFind, session);
   const current = useSelect(currentPullRequest, session);
   const launcher = () =>
     surfaceActions({
@@ -1193,6 +1357,16 @@ const ThreadBodyBody = () => {
   const menuItems = (): IThreadMenuItem[] => [
     ...stage.menuItems(),
     ...terminalItem(),
+    ...(findable()
+      ? [
+          {
+            Label: "Find in thread",
+            On: sessionState().Find !== undefined,
+            Shortcut: navigation.shortcut("chat.find"),
+            Run: () => void runConversationCommand("chat.find"),
+          },
+        ]
+      : []),
     {
       Label: "Right panel",
       On: layout.open(),
