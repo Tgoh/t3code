@@ -51,6 +51,12 @@ export const inBrowserPanel = (target: EventTarget | null): boolean =>
   target instanceof Element &&
   target.closest("aside")?.querySelector("[data-preview-view]") != null;
 
+/** The commands that change the palette's own view, so they also run while it's open. */
+const PALETTE_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
+  "commandPalette.toggle",
+  "filePicker.toggle",
+]);
+
 /** A handler for plain keys while something on screen takes them, as the surface launcher does. */
 export type ILetterKeys = (event: KeyboardEvent) => boolean;
 
@@ -95,7 +101,7 @@ export function createKeyDispatcher(input: {
         return;
       }
       if (command !== null) {
-        if (input.paletteOpen() ? command !== "commandPalette.toggle" : input.overlays.modal()) {
+        if (input.paletteOpen() ? !PALETTE_COMMANDS.has(command) : input.overlays.modal()) {
           // Ctrl+S would open the browser's save dialog.
           if (command === "composer.stash") event.preventDefault();
           return;

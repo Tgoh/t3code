@@ -23,6 +23,11 @@ export {
 export { isPreviewError, type PreviewFailure } from "../../web/src/components/files/previewFailure";
 export type { PreviewFailureCode } from "../../web/src/components/files/previewFailureMessages";
 export { previewHtml } from "../../web/src/components/files/previewHtml";
+export {
+  getProjectFilePickerMatches,
+  groupMatchRanges,
+  PROJECT_FILE_PICKER_RESULT_LIMIT,
+} from "../../web/src/components/files/ProjectFilePicker.logic";
 export { readBoundedDocument } from "../../web/src/components/files/readBoundedDocument";
 export { isCommentSubmitShortcut } from "../../web/src/components/diffs/commentSubmitShortcut";
 export {
