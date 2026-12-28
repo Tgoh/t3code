@@ -391,3 +391,10 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** a touch browser can take the drag as its own pan and cancel the pointer, so the device would get only the start of a swipe.
 - **Status:** read in the code, not reproduced; it needs a phone and a running device.
 - **Treflex:** not affected; the picture has `touch-none`.
+
+## Theme library: the theme in use isn't announced
+
+- **Where:** the four places in `apps/web/src/components/settings/ThemeSettings.tsx` that pass `isActive={false}` to the theme cards.
+- **What goes wrong:** the card's button always has `aria-pressed="false"`, and its "currently active" label is never used, so a screen reader can't tell which theme is on.
+- **Status:** read in the code, and `aria-pressed` seen false on the theme in use on 2026-12-28.
+- **Treflex:** not affected; the button says whether its theme is in use.
