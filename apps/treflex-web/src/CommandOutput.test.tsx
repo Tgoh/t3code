@@ -13,6 +13,14 @@ const output = (id: string, Text: string) => ({
   Error: null,
 });
 
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+);
 vi.mock("treflex-solid", async (importOriginal) => ({
   ...(await importOriginal<typeof import("treflex-solid")>()),
   useResource: (read: () => unknown) => ({ value: read }),
@@ -57,7 +65,8 @@ describe("CommandOutput", () => {
     const pres = () => [...host.querySelectorAll("pre")];
     expect(host.querySelector("p")?.textContent).toBe("header");
     expect(pres()[0]?.querySelector("span")?.textContent).toBe("red");
-    expect(pres()[1]?.innerHTML).toBe("bad \u001b[31mraw");
+    expect(pres()[1]?.textContent).toBe("bad \u001b[31mraw");
+    expect(pres()[1]?.childElementCount).toBe(0);
     expect(onError).toHaveBeenCalledTimes(1);
     expect(logged).not.toHaveBeenCalled();
 

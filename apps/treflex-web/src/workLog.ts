@@ -3,6 +3,11 @@ import {
   commandProgramName,
 } from "@t3tools/client-runtime/work-log/command-label";
 import {
+  toolGroupSummaryIconName,
+  type WorkEntryIconName,
+  workEntryIconName,
+} from "@t3tools/client-runtime/work-log/entry-icon";
+import {
   commandlessCommandLabel,
   contextCompactionLabel,
   genericCommandStatusLabel,
@@ -11,8 +16,10 @@ import {
   providerErrorPresentation,
   resolveWorkEntryToolPresentation,
   toolGroupAction,
+  toolGroupSummaryKind,
   type WorkLogPresentationEntry,
   workEntryCommandDescription,
+  workEntryDisplayIndicatesToolFailure,
   workEntryFileLabel,
   workEntryIndicatesToolFailure,
   type WorkLogToolLifecycleStatus,
@@ -25,6 +32,7 @@ import {
 import type {
   OrchestrationV2TurnItem,
   OrchestrationV2UserInputQuestion,
+  ToolActivityIcon,
   UserInputAttachmentAnswerPayload,
 } from "@t3tools/contracts";
 import { formatFilePathPosition, splitFilePathPosition } from "@t3tools/shared/fileLinks";
@@ -292,6 +300,44 @@ export function workLogEntryIsToolLike(entry: IWorkLogEntry): boolean {
     entry.command !== undefined ||
     entry.requestKind !== undefined
   );
+}
+
+/** A row drawn as a warning or an error of its own, rather than as a tool that may have failed. */
+export function workEntrySeverity(entry: IWorkLogEntry): "warning" | "error" | null {
+  if (entry.sourceActivityKind === "runtime.warning") return "warning";
+  return workEntryDisplayIndicatesToolFailure(entry) &&
+    (entry.itemType === "error" || !workLogEntryIsToolLike(entry))
+    ? "error"
+    : null;
+}
+
+export interface IWorkIcon {
+  Name: WorkEntryIconName;
+  Icon: ToolActivityIcon | undefined;
+}
+
+export function workEntryIcon(entry: IWorkLogEntry): IWorkIcon {
+  return workEntrySeverity(entry) === null
+    ? { Name: workEntryIconName(entry), Icon: entry.toolIcon ?? entry.toolSource?.icon }
+    : { Name: "circle-alert", Icon: undefined };
+}
+
+// Follows the work-toggle row of deriveMessagesTimelineRows.
+export function workGroupIcon(entries: readonly IWorkLogEntry[]): IWorkIcon {
+  const sourced = entries.find((entry) => entry.toolSource !== undefined);
+  const source = sourced?.toolSource;
+  const surface =
+    sourced?.toolSurface ??
+    entries.findLast((entry) => entry.toolSurface !== undefined)?.toolSurface;
+  const sourceIcon =
+    source &&
+    (entries.find((entry) => entry.toolSource?.key === source.key && entry.toolIcon !== undefined)
+      ?.toolIcon ??
+      source.icon);
+  return {
+    Name: surface ?? toolGroupSummaryIconName(toolGroupSummaryKind(entries)),
+    Icon: sourceIcon ?? entries.findLast((entry) => entry.toolIcon !== undefined)?.toolIcon,
+  };
 }
 
 function workEntryIndicatesToolSuccess(entry: IWorkLogEntry): boolean {

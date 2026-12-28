@@ -103,6 +103,13 @@ export const configSnapshot = (
   },
 });
 
+/** The config of a server that streams a command's output. */
+export const streamingConfig = () => {
+  const snapshot = configSnapshot([replayProvider()]);
+  const environment = { capabilities: { commandOutputStreaming: true } };
+  return { ...snapshot, config: { ...snapshot.config, environment } };
+};
+
 export const inFlightOf = <S extends Entity>(
   runtime: Runtime<IRoot>,
   reading: Action<S, any[], any> | readonly Action<S, any[], any>[],

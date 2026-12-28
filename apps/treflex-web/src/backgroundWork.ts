@@ -43,6 +43,7 @@ import {
   type ICommandOutputRow,
   type IThreadSession,
   openOutput,
+  streamsCommandOutput,
   settleStopped,
   threadShowsCopy,
 } from "./ThreadSession";
@@ -164,6 +165,7 @@ function detailOf(
   item: IWireTurnItem | undefined,
   threadId: string,
   threads: Readonly<Record<string, IWireThreadShell>>,
+  streams: boolean,
 ): IBackgroundTask {
   const command = task.command ?? (item?.type === "command_execution" ? item.input : undefined);
   const description = task.description?.trim();
@@ -180,7 +182,7 @@ function detailOf(
     Command: command ? commandDisplayText(command) : null,
     CommandAsTitle: !!command && !describedApart,
     Output:
-      item?.type === "command_execution" && item.status === "running"
+      streams && item?.type === "command_execution" && item.status === "running"
         ? { ItemId: item.id, ThreadId: task.sourceThreadId ?? item.threadId ?? threadId }
         : null,
     Agent: agent,
@@ -204,13 +206,16 @@ function lineOf(
   items: ReadonlyArray<IWireTurnItem>,
   draft: IThreadSession,
   shell: { Threads: Readonly<Record<string, IWireThreadShell>> },
+  streams: boolean,
 ): IBackgroundLine | null {
   const shown = presentPendingBackgroundWork(tasks);
   if (shown === null) return null;
   const itemByTask = new Map(tasks.map((task) => [task.taskId, itemOf(task, items)]));
   const details = tasks
     .filter((task) => !isPullRequestWatchTask(task))
-    .map((task) => detailOf(task, itemByTask.get(task.taskId), draft.ThreadId, shell.Threads));
+    .map((task) =>
+      detailOf(task, itemByTask.get(task.taskId), draft.ThreadId, shell.Threads, streams),
+    );
   const only = shown.items.length === 1 ? shown.items[0]! : null;
   const onlyItem = only === null ? undefined : itemByTask.get(only.taskId);
   const onlyDetail = only === null ? undefined : details[0];
@@ -290,6 +295,7 @@ export function* backgroundWork(draft: IThreadSession): SelectorGenerator<IBackg
   const tasks = pendingTasks(thread, row);
   if (tasks.length === 0) return NONE;
   const items = Object.values(thread?.TurnItems ?? {});
+  const streams = yield* streamsCommandOutput(draft);
   const line = (kind: IBackgroundLineKind) =>
     lineOf(
       kind,
@@ -297,6 +303,7 @@ export function* backgroundWork(draft: IThreadSession): SelectorGenerator<IBackg
       items,
       draft,
       replica.Shell,
+      streams,
     );
   return {
     User: line("user"),

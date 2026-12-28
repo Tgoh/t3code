@@ -63,7 +63,7 @@ export const INSPECTED_TYPES = new Set<IWireTurnItem["type"]>([
   "user_input_request",
 ]);
 
-const MONO = "font-mono text-[11px] leading-relaxed wrap-anywhere whitespace-pre-wrap select-text";
+const MONO = "font-mono text-[13px] leading-relaxed wrap-anywhere whitespace-pre-wrap select-text";
 
 function JsonText(props: { text: string }) {
   return (
@@ -149,8 +149,39 @@ function StructuredValue(props: {
 }
 
 // Follows ShellCommandBlock in apps/web/src/components/chat/ShellCommandBlock.tsx.
-export function ShellCommand(props: { command: string }) {
+export function ShellCommandBlock(props: {
+  command: string;
+  status?: JSX.Element;
+  children: JSX.Element;
+}) {
   const code = () => withVisibleControlCharacters(props.command.trim());
+  return (
+    <div class="overflow-hidden rounded-lg border border-border bg-code text-[13px] select-text">
+      <div class="flex items-baseline gap-2 bg-foreground/5 px-3 py-1.5 empty:hidden">
+        <Show when={code()}>
+          {(held) => (
+            <>
+              <span aria-hidden="true" class="font-mono text-muted-foreground select-none">
+                $
+              </span>
+              <CollapsibleCommand code={held()} />
+            </>
+          )}
+        </Show>
+        {props.status}
+      </div>
+      <div
+        role="region"
+        aria-label="Output"
+        class="border-t border-border px-3 py-1.5 font-mono whitespace-pre-wrap wrap-anywhere empty:hidden"
+      >
+        {props.children}
+      </div>
+    </div>
+  );
+}
+
+function CollapsibleCommand(props: { code: string }) {
   const id = createUniqueId();
   const [expanded, setExpanded] = createSignal(false);
   const [clipped, setClipped] = createSignal(false);
@@ -160,26 +191,28 @@ export function ShellCommand(props: { command: string }) {
     return () => observer.disconnect();
   });
   return (
-    <Show when={code()}>
-      <div>
-        <div id={id} ref={measure} class={`text-foreground/85 ${expanded() ? "" : "line-clamp-4"}`}>
-          <Caught fallback={code()}>
-            <HighlightedText text={code()} language={commandHighlightLanguage(code())} />
-          </Caught>
-        </div>
-        <Show when={clipped() || expanded()}>
-          <InlineButton
-            class="mt-1"
-            tone="muted"
-            aria-expanded={expanded() ? "true" : "false"}
-            aria-controls={id}
-            onClick={() => setExpanded((value) => !value)}
-          >
-            {expanded() ? "Show less" : "Show more"}
-          </InlineButton>
-        </Show>
+    <div class="min-w-0 flex-1">
+      <div
+        id={id}
+        ref={measure}
+        class={`font-mono wrap-anywhere whitespace-pre-wrap text-foreground/85 ${expanded() ? "" : "line-clamp-4"}`}
+      >
+        <Caught fallback={props.code}>
+          <HighlightedText text={props.code} language={commandHighlightLanguage(props.code)} />
+        </Caught>
       </div>
-    </Show>
+      <Show when={clipped() || expanded()}>
+        <InlineButton
+          class="mt-1"
+          tone="muted"
+          aria-expanded={expanded() ? "true" : "false"}
+          aria-controls={id}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded() ? "Show less" : "Show more"}
+        </InlineButton>
+      </Show>
+    </div>
   );
 }
 
@@ -482,21 +515,16 @@ function Output(props: { output: IOutput; detail: IToolDetail | undefined }) {
 }
 
 function ToolCall(props: {
-  command?: string;
   args?: unknown;
-  toolName?: string | null;
-  nativeItemRef?: Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>["nativeItemRef"];
-  exitCode?: number | undefined;
+  toolName: string | null;
+  nativeItemRef: Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>["nativeItemRef"];
   output: IOutput;
   detail: IToolDetail | undefined;
-  /** Replaces the fetched output. */
-  outputSlot?: JSX.Element;
 }) {
-  const call = createMemo(() => toolCallLines({ command: props.command, args: props.args }));
+  const call = createMemo(() => toolCallLines({ args: props.args }));
   return (
     <div class={`space-y-1.5 ${MONO}`}>
       <OutputImages output={props.output} />
-      <Show when={call().command}>{(command) => <ShellCommand command={command()} />}</Show>
       <Show when={call().args}>
         {(args) => (
           <div class="text-foreground/85">
@@ -504,7 +532,7 @@ function ToolCall(props: {
               {(argument) => {
                 const language = toolArgumentLanguage(argument, {
                   toolName: props.toolName ?? "",
-                  nativeItemRef: props.nativeItemRef ?? null,
+                  nativeItemRef: props.nativeItemRef,
                 });
                 return (
                   <div>
@@ -528,10 +556,7 @@ function ToolCall(props: {
       <Show when={call().argsText}>
         {(text) => <StructuredValue value={text()} highlightJson />}
       </Show>
-      {props.outputSlot ?? <Output output={props.output} detail={props.detail} />}
-      <Show when={props.exitCode !== undefined && props.exitCode !== 0}>
-        <div class="text-destructive">exit {props.exitCode}</div>
-      </Show>
+      <Output output={props.output} detail={props.detail} />
     </div>
   );
 }
@@ -581,13 +606,23 @@ export function ToolInspector(props: {
     <div class="space-y-2 text-xs">
       <Show when={of("command_execution")}>
         {(held) => (
-          <ToolCall
-            command={held().input}
-            exitCode={held().exitCode}
-            output={output()}
-            detail={props.detail}
-            outputSlot={props.liveOutput ? <CommandOutput itemId={props.id} /> : undefined}
-          />
+          <div class="pt-1">
+            <ShellCommandBlock
+              command={held().input}
+              status={
+                <Show when={held().exitCode}>
+                  {(code) => <span class="shrink-0 font-mono text-destructive">exit {code()}</span>}
+                </Show>
+              }
+            >
+              <Show
+                when={props.liveOutput}
+                fallback={<Output output={output()} detail={props.detail} />}
+              >
+                <CommandOutput itemId={props.id} />
+              </Show>
+            </ShellCommandBlock>
+          </div>
         )}
       </Show>
       <Show when={of("file_change")}>

@@ -65,6 +65,7 @@ import { byId, put, putEntity, reconcile, reconcileEntities } from "./rows";
 import { type ILineageTitles, lookUpLineageTitles } from "./lineageTitles";
 import { ANSWERED_ITEM_TYPES, type IItemRequest } from "./ItemRequest";
 import type { IRuntimeRequest } from "./RuntimeRequest";
+import { detailRevision, rowFetch } from "./ToolDetail";
 
 declare module "treflex" {
   interface ResourceRegistry {
@@ -81,6 +82,8 @@ declare module "treflex" {
     "Thread/WorkArrived": { ThreadId: string };
     "Thread/CheckoutChanged": { ThreadId: string };
     "Thread/WorkspaceChanged": { ThreadId: string };
+    /** What the server would answer for a tool's whole item changed. */
+    "Thread/ItemRevised": { ThreadId: string };
     "Thread/RequestsSettled": {
       ThreadId: string;
       PendingIds: string[];
@@ -755,6 +758,7 @@ function* applyItem(draft: IOpenThread, item: IWireThreadItem): ActionGenerator 
     return;
   }
   const workspaceBefore = workspaceMark(draft, item.event);
+  const detailBefore = detailMark(draft, item.event);
   applyEvent(draft, item.event);
   if (
     item.event.type === "turn-item.updated" &&
@@ -764,6 +768,8 @@ function* applyItem(draft: IOpenThread, item: IWireThreadItem): ActionGenerator 
     yield* putEntity<{ id: string }>(draft.ItemRequests, { id: item.event.payload.id });
   if (stream.FromCopy) return;
   if (workspaceBefore !== workspaceMark(draft, item.event)) yield* announceWorkspaceChange(draft);
+  if (detailBefore !== null && detailBefore !== detailMark(draft, item.event))
+    yield* publishToNearest(draft, "Thread/ItemRevised", { ThreadId: draft.ThreadId });
   if (REWIND_EVENTS.has(item.event.type)) yield* announceRewind(draft);
   if (
     item.event.type === "run.updated" ||
@@ -827,6 +833,11 @@ function workspaceMark(draft: IOpenThread, event: IWireThreadEvent): number | bo
     default:
       return null;
   }
+}
+
+function detailMark(draft: IOpenThread, event: IWireThreadEvent): string | null {
+  const held = event.type === "turn-item.updated" ? draft.TurnItems[event.payload.id] : undefined;
+  return held === undefined ? null : `${rowFetch(held, false)}\n${detailRevision(held)}`;
 }
 
 function* announceWorkspaceChange(draft: IOpenThread): ActionGenerator {

@@ -10,7 +10,7 @@ import { featureTree } from "./testing/featureTree";
 import { setQuestionIndex } from "./ThreadSession";
 
 vi.mock("./Markdown", () => ({ Markdown: () => null }));
-vi.mock("./TimelineRows", () => ({ RowIcon: () => null }));
+vi.mock("./TimelineRows", () => ({ WORK_ICON: "" }));
 let permissions: string[] = [];
 
 /** A thread with one pending request, asked for by `item`. */
