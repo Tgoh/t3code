@@ -43,6 +43,13 @@ export interface IDictationDraft {
   End: number;
 }
 
+/** What was said, for a draft that may have changed since `Captured` was read. */
+export interface ITranscript {
+  Transcript: string;
+  Captured: IDictationDraft;
+  Locale: string;
+}
+
 export interface IDictationRequest {
   ThreadId: string;
   Draft: IDictationDraft;
@@ -61,8 +68,7 @@ export type IDictationMessage =
       Error: string | null;
       ErrorAction: VoiceInputState["errorAction"];
     }
-  /** The whole draft with the transcript inserted, made against `Before`. */
-  | { Kind: "commit"; ThreadId: string; Before: string; Text: string }
+  | { Kind: "commit"; ThreadId: string; Spoken: ITranscript }
   /** The recording is in the draft's attachments. */
   | { Kind: "attached"; ThreadId: string };
 
@@ -260,6 +266,8 @@ export function createDictation(
     for (const listener of listeners) listener();
   };
   let controller!: VoiceInputController;
+  let captured: IDictationDraft | null = null;
+  let prepared: PreparedVoiceTranscription | null = null;
   const platform = makePlatform({
     request: transcribed,
     onLevel: (next) => publish({ level: next }),
@@ -273,7 +281,9 @@ export function createDictation(
   controller = new VoiceInputController({
     retryFailedRecording: true,
     recorder: platform.recorder,
-    getTranscriber: () => platform.transcriber,
+    getTranscriber: () => ({
+      prepare: async (options) => (prepared = await platform.transcriber.prepare(options)),
+    }),
     getRecordingHandler: () => {
       if (request === null || transcribed() !== null) return null;
       const { ThreadId } = request;
@@ -287,22 +297,29 @@ export function createDictation(
     releaseRecording: async () => platform.cancelRecording(),
     deleteRecording: platform.deleteRecording,
     // The composer stays editable while recording and reports each edit, so this is the live draft.
-    readDraft: () =>
-      request === null
-        ? null
-        : {
-            ownerKey: request.ThreadId,
-            text: request.Draft.Text,
-            selection: { start: request.Draft.Start, end: request.Draft.End },
-          },
-    commitDraft: (text) => {
-      if (request !== null)
-        emit({
-          Kind: "commit",
-          ThreadId: request.ThreadId,
-          Before: request.Draft.Text,
-          Text: text,
-        });
+    readDraft: () => {
+      if (request === null) return null;
+      const { ThreadId, Draft } = request;
+      // The controller's own captured draft is private: it's the last one read before it records.
+      if (!["recording", "transcribing", "post-processing"].includes(controller.currentState.phase))
+        captured = Draft;
+      return {
+        ownerKey: ThreadId,
+        text: Draft.Text,
+        selection: { start: Draft.Start, end: Draft.End },
+      };
+    },
+    commitDraft: (_text, _selection, rebase) => {
+      if (request === null || captured === null || prepared === null) return;
+      const empty = { ownerKey: request.ThreadId, text: "", selection: { start: 0, end: 0 } };
+      // Put in an empty draft, the text is the transcript alone.
+      const alone = rebase?.(empty);
+      if (alone?.kind !== "commit") return;
+      emit({
+        Kind: "commit",
+        ThreadId: request.ThreadId,
+        Spoken: { Transcript: alone.text, Captured: captured, Locale: prepared.locale },
+      });
     },
     onStateChange: (state) => {
       if (disposed) return;

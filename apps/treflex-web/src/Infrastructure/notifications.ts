@@ -42,6 +42,8 @@ declare module "treflex" {
         opened(threadId: string): void;
         /** The threads were visited, here or on another client, so their system notifications close. */
         visited(threadIds: string[]): void;
+        /** The project filter shows only these threads, so the others' notifications and toasts close. */
+        filtered(threadIds: string[]): void;
       };
     };
   }
@@ -153,6 +155,14 @@ export const threadNotifier: ResourceImplementation<"threadNotifier"> = (_params
     pending.clear();
     setBadge(0);
   };
+  const closePending = (closes: (threadId: string) => boolean) => {
+    for (const [tag, entry] of pending) {
+      if (!closes(entry.ThreadId)) continue;
+      entry.Notification.close();
+      pending.delete(tag);
+    }
+    setBadge(pending.size);
+  };
   let sequence = 0;
   let onlyWhenNeeded = false;
   let mode: INotificationMode = "off";
@@ -206,12 +216,12 @@ export const threadNotifier: ResourceImplementation<"threadNotifier"> = (_params
     opened: (_ctx, threadId) => closeToasts(threadId),
     visited: (_ctx, threadIds) => {
       const visited = new Set(threadIds);
-      for (const [tag, entry] of pending) {
-        if (!visited.has(entry.ThreadId)) continue;
-        entry.Notification.close();
-        pending.delete(tag);
-      }
-      setBadge(pending.size);
+      closePending((threadId) => visited.has(threadId));
+    },
+    filtered: (_ctx, threadIds) => {
+      const shown = new Set(threadIds);
+      closePending((threadId) => !shown.has(threadId));
+      for (const threadId of toasts.keys()) if (!shown.has(threadId)) closeToasts(threadId);
     },
     show: (_ctx, note) => {
       const alerts = alertMode(mode, note.Kind, onlyWhenNeeded);

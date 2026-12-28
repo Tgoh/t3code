@@ -158,34 +158,43 @@ describe("dictation", () => {
     await held.session.stop();
     expect(held.phases()).toEqual(["preparing", "recording", "transcribing", "idle"]);
     expect(held.commits()).toEqual([
-      { Kind: "commit", ThreadId: "thread-1", Before: "Fix", Text: "Fix the bug" },
+      {
+        Kind: "commit",
+        ThreadId: "thread-1",
+        Spoken: {
+          Transcript: "the bug",
+          Captured: { Text: "Fix", Start: 3, End: 3 },
+          Locale: "en",
+        },
+      },
     ]);
     const states = held.messages.filter((message) => message.Kind === "state");
     expect(states.at(-1)).toMatchObject({ ThreadId: null, Phase: "idle" });
     expect(states[1]).toMatchObject({ ThreadId: "thread-1", Phase: "recording" });
   });
 
-  it("replaces a selection, and spaces before following text", async () => {
-    const held = rig(async () => "quickly");
-    await held.session.start(request("Fix it slowly now", 7, 13));
-    await held.session.stop();
-    expect(held.commits()[0]!.Text).toBe("Fix it quickly now");
-
-    const before = rig(async () => "Please");
-    await before.session.start(request("fix it", 0));
-    await before.session.stop();
-    expect(before.commits()[0]!.Text).toBe("Please fix it");
-  });
-
-  it("lands the transcript relative to the draft as it was edited while recording", async () => {
+  it("gives the draft as it was when the recording began, and for a retry when that began", async () => {
     const held = rig(async () => "the bug");
     await held.session.start(request("Fix"));
     held.session.edit("thread-2", { Text: "Elsewhere", Start: 9, End: 9 });
     held.session.edit("thread-1", { Text: "Fix it", Start: 6, End: 6 });
     await held.session.stop();
-    expect(held.commits()).toEqual([
-      { Kind: "commit", ThreadId: "thread-1", Before: "Fix it", Text: "Fix it the bug" },
-    ]);
+    expect(held.commits()[0]!.Spoken.Captured.Text).toBe("Fix");
+
+    const failing = vi
+      .fn<(uri: string) => Promise<string>>()
+      .mockRejectedValueOnce(
+        new VoiceTranscriptionError({ code: "transcription-failed", message: "Server busy." }),
+      )
+      .mockResolvedValue("again");
+    const retried = rig(failing);
+    await retried.session.start(request("Fix"));
+    await retried.session.stop();
+    await retried.session.start(request("Fix it"));
+    expect(retried.commits()[0]!.Spoken).toMatchObject({
+      Transcript: "again",
+      Captured: { Text: "Fix it" },
+    });
   });
 
   it("says when nothing was heard, and commits nothing", async () => {
@@ -218,7 +227,7 @@ describe("dictation", () => {
       "blob:recording-1",
       "blob:recording-1",
     ]);
-    expect(held.commits()[0]!.Text).toBe("hello");
+    expect(held.commits()[0]!.Spoken.Transcript).toBe("hello");
   });
 
   it("attaches a recording made to be attached, without transcribing it", async () => {
