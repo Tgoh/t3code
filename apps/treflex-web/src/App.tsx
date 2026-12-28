@@ -67,7 +67,7 @@ import { createOverlayStack, OverlayContext } from "./overlays";
 import { CloneToasts } from "./ProjectClone";
 import Root from "./Root";
 import { SettingsView } from "./SettingsView";
-import { createKeyDispatcher, runPanelShortcut, terminalOwner } from "./shortcuts";
+import { createKeyDispatcher, inBrowserPanel, runPanelShortcut, terminalOwner } from "./shortcuts";
 import { Sidebar, SidebarToggle } from "./Sidebar";
 import { SidebarRail } from "./SidebarRail";
 import { shownSidebarWidth } from "./sidebarWidth";
@@ -442,6 +442,7 @@ const EnvironmentViewBody = () => {
       keybindings(),
       {
         terminalFocus,
+        previewFocus: inBrowserPanel(event.target),
         editableFocus,
         composerFocus: event.target instanceof Element && event.target.matches(COMPOSER_SELECTOR),
         draftThreadRoute:
@@ -471,6 +472,7 @@ const EnvironmentViewBody = () => {
     resolve: (event) => resolveCommand(event),
     run: runCommand,
     typeIntoComposer: (event) =>
+      !inBrowserPanel(event.target) &&
       shouldTypeToFocusComposer(event, composerCovered()) &&
       typeIntoComposer({ Text: event.key, Paste: false, Bypass: false }),
     closeSheet: () => {

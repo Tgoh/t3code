@@ -17,6 +17,7 @@ import {
   flush,
   For,
   lazy,
+  Loading,
   Match,
   onFlush,
   onSettled,
@@ -75,6 +76,7 @@ import ThreadSession, {
   type IThreadSession,
   closeSurfaces,
   hideRightPanel,
+  openBrowserTab,
   openDiff,
   openSubagents,
   openTerminalTab,
@@ -109,6 +111,7 @@ import { createMediaQuery, enterPanel, PANEL_SHEET_QUERY } from "./viewport";
 import { newThread, startSideChat } from "./Environment";
 import { setPreferences, toggleViewportDebug } from "./Preferences";
 
+const BrowserPanel = lazy(() => import("./BrowserPanel"));
 const DiffPanel = lazy(() => import("./DiffPanel"));
 const AttachmentPreview = lazy(async () => ({
   default: (await import("./FilePreviewPanel")).AttachmentPreview,
@@ -1037,6 +1040,7 @@ const ThreadBodyBody = () => {
   const linked = useSelect(threadPullRequests, session);
   const launcher = () =>
     surfaceActions({
+      BrowserAvailable: sessionPanels().Browser,
       TerminalAvailable: sessionPanels().Terminal,
       FilesAvailable: filesRoot() !== null,
       DiffAvailable: sessionPanels().Diff,
@@ -1050,6 +1054,8 @@ const ThreadBodyBody = () => {
       const empty = sessionState().Panels.Right.FrontId === null;
       void dispatch(narrow() || empty ? hideRightPanel : restoreSize, session);
       onTerminal(openTerminal);
+    } else if (kind === "browser") {
+      void dispatch(openBrowserTab, session);
     } else if (kind === "files") {
       void dispatch(openFiles, session);
     } else if (kind === "diff") {
@@ -1174,6 +1180,13 @@ const ThreadBodyBody = () => {
             </Match>
             <Match when={front("file")?.Panel} keyed>
               {(panel) => <AttachmentPreview panel={panel} />}
+            </Match>
+            <Match when={front("browser")?.TabId} keyed>
+              {(tabId) => (
+                <Loading>
+                  <BrowserPanel tabId={tabId} />
+                </Loading>
+              )}
             </Match>
             <Match when={front("pullRequests")}>
               <LinkedPullRequestsPanel />

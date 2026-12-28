@@ -1,12 +1,13 @@
 import type { JSX } from "@solidjs/web";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 
+import { BrowserProfileButton } from "./BrowserProfiles";
 import {
   Bot,
+  Earth,
   FileDiff,
   Files,
   GitPullRequest,
-  Globe,
   Link2,
   MessagesSquare,
   Smartphone,
@@ -31,7 +32,7 @@ function ItemContent(props: { action: ISurfaceAction }) {
 }
 
 export const SURFACE_ICONS: Record<ISurfaceKind, () => JSX.Element> = {
-  browser: () => <Globe />,
+  browser: () => <Earth />,
   terminal: () => <SquareTerminal />,
   files: () => <Files />,
   diff: () => <FileDiff />,
@@ -100,14 +101,19 @@ export function SurfaceLauncher(props: {
                   </div>
                 }
               >
-                <button
-                  class={ITEM}
-                  data-highlighted={available()[highlight()] === action ? "" : undefined}
-                  onMouseEnter={() => setHighlight(available().indexOf(action))}
-                  onClick={() => props.onRun(action.Kind)}
-                >
-                  <ItemContent action={action} />
-                </button>
+                <div class="relative">
+                  <button
+                    class={ITEM}
+                    data-highlighted={available()[highlight()] === action ? "" : undefined}
+                    onMouseEnter={() => setHighlight(available().indexOf(action))}
+                    onClick={() => props.onRun(action.Kind)}
+                  >
+                    <ItemContent action={action} />
+                  </button>
+                  <Show when={action.Kind === "browser"}>
+                    <BrowserProfileButton />
+                  </Show>
+                </div>
               </Show>
             )}
           </For>

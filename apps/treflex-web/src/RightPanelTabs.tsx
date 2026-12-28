@@ -3,6 +3,7 @@ import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-action
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+import { faviconUrlForOrigin } from "@t3tools/shared/favicon";
 import { fileBasename } from "@t3tools/shared/path";
 import {
   createEffect,
@@ -17,6 +18,8 @@ import {
 } from "solid-js";
 import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
+import { browserTabTitle, pageOf, tabUrl } from "./Browser";
+import { BrowserProfileItems } from "./BrowserProfiles";
 import { copyText } from "./clipboard";
 import Environment, { openSideThread } from "./Environment";
 import { fileDraftKey } from "./FileDrafts";
@@ -24,6 +27,7 @@ import {
   Bot,
   ChevronLeft,
   ChevronRight,
+  Earth,
   FileDiff,
   Files,
   Link2,
@@ -51,11 +55,21 @@ import ThreadSession, {
   hideRightPanel,
   keepFile,
   moveSurfaces,
+  openBrowserTab,
+  panels,
   showSurface,
   toggleMaximized,
 } from "./ThreadSession";
 import { Button } from "./ui/Button";
-import { MenuItem, MenuPopup, MenuShortcut, openMenuFromKeys } from "./ui/Menu";
+import {
+  MenuItem,
+  MenuPopup,
+  MenuShortcut,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
+  openMenuFromKeys,
+} from "./ui/Menu";
 import { PanelTabCloseButton } from "./ui/PanelTabCloseButton";
 import { Presence } from "./ui/Presence";
 import { ScrollArea } from "./ui/ScrollArea";
@@ -88,8 +102,11 @@ const preventMiddleButton = (event: MouseEvent) => {
 
 function useTabInfo() {
   const environmentState = useEntity(useProvider(Environment));
-  const terminals = useSelect(terminalTabLabels, useProvider(ThreadSession));
-  const subagents = useSelect(subagentsTab, useProvider(ThreadSession));
+  const session = useProvider(ThreadSession);
+  const sessionState = useEntity(session);
+  const terminals = useSelect(terminalTabLabels, session);
+  const subagents = useSelect(subagentsTab, session);
+  const browserTab = (tabId: string) => sessionState().Browser.Tabs[tabId] ?? null;
   const shellState = () => environmentState().Replica.Shell;
   const requests = useSelect(subagentRequests, shellState);
   const threadOf = (threadId: string) =>
@@ -101,6 +118,7 @@ function useTabInfo() {
       if (surface.Kind === "terminal") return terminals()[surfaceId(surface)]?.[0] ?? "Terminal";
       if (surface.Kind === "diff") return "Diff";
       if (surface.Kind === "files") return "Files";
+      if (surface.Kind === "browser") return browserTabTitle(browserTab(surface.TabId));
       if (surface.Kind === "pullRequests") return "Linked items";
       if (surface.Kind === "subagents") return "Subagents";
       if (surface.Kind === "file") {
@@ -119,6 +137,10 @@ function useTabInfo() {
       surface.Kind === "file" &&
       surface.Panel.Source.Kind === "workspace" &&
       environmentState().Local.FileDrafts[fileDraftKey(surface.Panel.Source)] !== undefined,
+    favicon: (tabId: string): string | null => {
+      const tab = browserTab(tabId);
+      return tab === null ? null : faviconUrlForOrigin(tabUrl(tab), 32);
+    },
     sideChat: (threadId: string) => threadOf(threadId)?.lineage.sideChat === true,
     state: (surface: ISurface): ITabState | null => {
       if (surface.Kind === "subagents") {
@@ -143,6 +165,27 @@ function useTabInfo() {
 }
 
 type ITabInfo = ReturnType<typeof useTabInfo>;
+
+function BrowserTabIcon(props: { favicon: string | null }) {
+  const [failed, setFailed] = createSignal<string | null>(null);
+  return (
+    <Show
+      when={props.favicon !== failed() && props.favicon}
+      fallback={<Earth class="size-3 shrink-0" />}
+    >
+      {(source) => (
+        <img
+          src={source()}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          class="size-3 shrink-0 rounded-sm object-contain"
+          onError={() => setFailed(source())}
+        />
+      )}
+    </Show>
+  );
+}
 
 function Tab(props: {
   id: string;
@@ -220,6 +263,9 @@ function Tab(props: {
           <Match when={props.surface.Kind === "files"}>
             <Files class="size-3" />
           </Match>
+          <Match when={props.surface.Kind === "browser" ? props.surface.TabId : null}>
+            {(tabId) => <BrowserTabIcon favicon={props.info.favicon(tabId())} />}
+          </Match>
           <Match when={props.surface.Kind === "pullRequests"}>
             <Link2 class="size-3" />
           </Match>
@@ -292,17 +338,36 @@ function AddSurfaceItems(props: {
   return (
     <For each={props.actions}>
       {(action) => (
-        <div data-tip={action.Unavailable ?? undefined} data-tip-side="left">
-          <MenuItem
-            disabled={action.Unavailable !== null}
-            aria-keyshortcuts={action.Shortcut}
-            onClick={() => props.onRun(action.Kind)}
-          >
-            {SURFACE_ICONS[action.Kind]()}
-            {action.Label}
-            <MenuShortcut>{action.Shortcut}</MenuShortcut>
-          </MenuItem>
-        </div>
+        <Show
+          when={action.Kind === "browser" && action.Unavailable === null}
+          fallback={
+            <div data-tip={action.Unavailable ?? undefined} data-tip-side="left">
+              <MenuItem
+                disabled={action.Unavailable !== null}
+                aria-keyshortcuts={action.Shortcut}
+                onClick={() => props.onRun(action.Kind)}
+              >
+                {SURFACE_ICONS[action.Kind]()}
+                {action.Label}
+                <MenuShortcut>{action.Shortcut}</MenuShortcut>
+              </MenuItem>
+            </div>
+          }
+        >
+          <MenuSub>
+            <MenuSubTrigger
+              aria-keyshortcuts={action.Shortcut}
+              onPress={() => props.onRun(action.Kind)}
+            >
+              {SURFACE_ICONS[action.Kind]()}
+              {action.Label}
+              <MenuShortcut>{action.Shortcut}</MenuShortcut>
+            </MenuSubTrigger>
+            <MenuSubPopup>
+              <BrowserProfileItems />
+            </MenuSubPopup>
+          </MenuSub>
+        </Show>
       )}
     </For>
   );
@@ -375,6 +440,22 @@ interface ITabMenu {
   Y: number;
 }
 
+function DuplicateBrowserTab(props: { tabId: string }) {
+  const session = useProvider(ThreadSession);
+  const sessionState = useEntity(session);
+  const available = useSelect(panels, session);
+  const dispatch = useDispatch();
+  const tab = () => sessionState().Browser.Tabs[props.tabId];
+  return (
+    <MenuItem
+      disabled={!available().Browser || tab() === undefined}
+      onClick={() => void dispatch(openBrowserTab, session, pageOf(tab()!), props.tabId)}
+    >
+      Duplicate
+    </MenuItem>
+  );
+}
+
 function TabMenu(props: {
   menu: ITabMenu;
   order: readonly string[];
@@ -424,6 +505,9 @@ function TabMenu(props: {
       </Show>
       <Show when={path()}>
         {(held) => <MenuItem onClick={() => copyPath(held())}>Copy path</MenuItem>}
+      </Show>
+      <Show when={props.surface.Kind === "browser" ? props.surface.TabId : null}>
+        {(tabId) => <DuplicateBrowserTab tabId={tabId()} />}
       </Show>
       <Show
         when={props.selected.includes(id())}
