@@ -589,7 +589,7 @@ function LinkToken(props: ITokenProps) {
 }
 
 /** A click that follows the link here, rather than in another tab or window. */
-const isPlainClick = (event: MouseEvent) =>
+export const isPlainClick = (event: MouseEvent) =>
   event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 
 function PlainLinkToken(props: ITokenProps) {

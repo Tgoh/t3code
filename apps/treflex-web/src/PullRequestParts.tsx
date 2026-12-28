@@ -28,8 +28,12 @@ export interface IPullRequestPage {
   panel: Accessor<IPullRequestPanel>;
   detail: Accessor<PullRequestDetail>;
   host: IHostMarkdown;
-  addToChat: (item: IConversationItem) => void;
+  /** Null outside a thread, which leaves no composer to add to. */
+  addToChat: ((item: IConversationItem) => void) | null;
 }
+
+/** Set to show a pull request where no thread is, such as over a workflow's run. */
+export const Threadless = createContext(false);
 
 const PageContext = createContext<IPullRequestPage>();
 
@@ -41,19 +45,22 @@ export function PullRequestPage(props: {
   host: IHostMarkdown;
   children: JSX.Element;
 }) {
-  const session = useProvider(ThreadSession);
+  const session = useContext(Threadless) ? null : useProvider(ThreadSession);
   const dispatch = useDispatch();
   const page: IPullRequestPage = {
     panel: () => props.panel,
     detail: () => props.detail,
     host: untrack(() => props.host),
-    addToChat: (item) => {
-      const activity = props.panel.Activity;
-      const comment = activity && commentRecord(props.detail, activity, item);
-      if (!comment) return;
-      void dispatch(addCommentToChat, session, pullRequestRecord(props.detail), comment);
-      toastManager.add({ type: "success", title: "Added to the composer" });
-    },
+    addToChat:
+      session === null
+        ? null
+        : (item) => {
+            const activity = props.panel.Activity;
+            const comment = activity && commentRecord(props.detail, activity, item);
+            if (!comment) return;
+            void dispatch(addCommentToChat, session, pullRequestRecord(props.detail), comment);
+            toastManager.add({ type: "success", title: "Added to the composer" });
+          },
   };
   return <PageContext value={page}>{props.children}</PageContext>;
 }
