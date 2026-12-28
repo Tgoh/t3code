@@ -179,6 +179,9 @@ import { editors, openInEditor, openInFileManager, openMode, openThreadLink } fr
 import { openView, rendersMath, wordWrap } from "./Settings";
 import { type IWorkflowsView, viewHref } from "./Infrastructure/address";
 import { workflowLinkView } from "./workflowLinks";
+import { openPromptLink } from "./linkedPrompt";
+import { promptLinkPath } from "./promptLink";
+import { ThreadLinkCard } from "./ThreadLinkCard";
 
 interface ITokenProps {
   token: Token;
@@ -682,6 +685,17 @@ function OpenableThread(props: { threadId: string; target: IThreadTarget }) {
     return projectId == null ? undefined : environmentState().Replica.Shell.Projects[projectId];
   };
   const unknown = () => (linked.missing() ? props.target.Lookup?.Unknown : undefined);
+  const card = {
+    get threadId() {
+      return linked.known()?.ThreadId ?? props.threadId;
+    },
+    get title() {
+      return title();
+    },
+    get projectId() {
+      return linked.known()?.ProjectId ?? null;
+    },
+  };
   return (
     <Show
       when={unknown() == null}
@@ -691,10 +705,9 @@ function OpenableThread(props: { threadId: string; target: IThreadTarget }) {
         type="button"
         class={`${THREAD_LINK} group/link`}
         aria-label={`Thread, ${title()}`}
-        data-tip="Open thread"
-        onClick={() =>
-          dispatch(openThreadLink, environment, linked.known()?.ThreadId ?? props.threadId)
-        }
+        data-tip=""
+        ref={hoverCard(ThreadLinkCard, card)}
+        onClick={() => dispatch(openThreadLink, environment, card.threadId)}
       >
         <Show when={project()} fallback={<MessagesSquare />}>
           {(held) => <ProjectBadge project={held()} />}
@@ -765,10 +778,39 @@ export const isPlainClick = (event: MouseEvent) =>
 function PlainLinkToken(props: ITokenProps) {
   const link = () => of<Tokens.Link>(props);
   const run = createMemo(() => workflowLinkView(link().href));
+  const prompt = createMemo(() => promptLinkPath(link().href));
   return (
-    <Show when={run()} fallback={<OtherLinkToken token={props.token} />}>
+    <Show
+      when={run()}
+      fallback={
+        <Show when={prompt()} fallback={<OtherLinkToken token={props.token} />}>
+          {(path) => <PromptLink link={link()} path={path()} />}
+        </Show>
+      }
+    >
       {(view) => <WorkflowLink link={link()} view={view()} />}
     </Show>
+  );
+}
+
+function PromptLink(props: { link: Tokens.Link; path: string }) {
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const files = useContext(FileLinkContext);
+  return (
+    <a
+      href={props.link.href}
+      data-tip="Add this prompt to a message box"
+      onClick={(event) => {
+        if (!isPlainClick(event)) return;
+        event.preventDefault();
+        void dispatch(openPromptLink, environment, props.path);
+      }}
+    >
+      <FileLinkContext value={{ ...files, inLink: true, mentions: false }}>
+        <Inline tokens={props.link.tokens} />
+      </FileLinkContext>
+    </a>
   );
 }
 

@@ -85,11 +85,10 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
   - Language: this client's own text is all English, so the select needs the whole client translated first.
 - **Usage.** In the limits view: pooling a provider's accounts.
 - **Voice input.** Cloud destinations, transcript cleanup, the dictionary, language, microphone and hardware settings, hold to talk, and dictating into a question's own answer and the comment cards.
-- **Chat and timeline.** The minimap, find in thread, the scroll-to-end summary, reply, prompt links, forking any finished reply, and the thread link's hover card.
+- **Chat and timeline.** The minimap, find in thread, and the scroll-to-end summary.
 - **Device panel** (`apps/web/src/components/device`). What remains:
-  - Device tools, the 3D view, the fold and two-screen layouts, and Magic Keyboard.
   - A device in the floating player, and a device an agent opens coming up by itself.
-  - Not tried on a real simulator or emulator, nor on a real iPhone: tapping, dragging and typing on the device's picture, and whether the page stays still under a drag.
+  - Not tried on a real simulator or emulator, nor on a real iPhone: tapping, dragging and typing on the device's picture, turning and pinching it in 3D, and whether the page stays still under a drag.
 - **Browser tab tools,** if this client ever runs in the desktop app, the only place stock has them: finding text in a page, annotating and picking elements, screenshots and recording, and muting a tab.
 
 ## 4. Performance

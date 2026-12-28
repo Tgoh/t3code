@@ -54,6 +54,7 @@ import {
   cloneControlImpl,
   closeTerminalImpl,
   newProjectImpl,
+  scratchProjectImpl,
   openEditorLinkImpl,
   openInEditorImpl,
   openInFileManagerImpl,
@@ -263,6 +264,7 @@ runtime.registerImplementation(threadFamilyImpl);
 runtime.registerImplementation(startCloneImpl);
 runtime.registerImplementation(cloneControlImpl);
 runtime.registerImplementation(newProjectImpl);
+runtime.registerImplementation(scratchProjectImpl);
 runtime.registerImplementation(openInFileManagerImpl);
 runtime.registerImplementation(openEditorLinkImpl);
 runtime.registerImplementation(openInEditorImpl);

@@ -59,6 +59,7 @@ export {
   readPullRequestListPreferences,
   writePullRequestListPreferences,
 } from "../../web/src/components/pullRequest/pullRequestListPreferences";
+export { captureAssistantMessageOpening } from "../../web/src/lib/assistantTextSelection";
 export {
   isSelectionRectVisible,
   observeSelectionActions,

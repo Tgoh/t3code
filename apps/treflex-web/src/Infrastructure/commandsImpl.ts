@@ -125,6 +125,7 @@ import {
   mergeBackEffect,
   respondRequestEffect,
   rewindEffect,
+  scratchProjectEffect,
   startCloneEffect,
   startTurnEffect,
   stopLocalServerEffect,
@@ -1016,6 +1017,14 @@ export const newProjectImpl = implementation(newProjectEffect, async (input) => 
     WorkspaceRoot: created.workspaceRoot,
     CommitError: created.commitError ?? null,
   };
+});
+
+export const scratchProjectImpl = implementation(scratchProjectEffect, async (input) => {
+  const { projectId } = await inEnvironment(
+    input.EnvironmentId,
+    request(WS_METHODS.projectsEnsureScratch, {}),
+  );
+  return projectId;
 });
 
 export const openInFileManagerImpl = implementation(openInFileManagerEffect, async (input) => {

@@ -134,7 +134,13 @@ import { minute } from "./Infrastructure/clock";
 
 const HOVER_LINE =
   "flex min-w-0 items-center gap-2 [&_.provider-icon]:opacity-60 [&_.provider-icon]:grayscale [&_span]:min-w-0 [&_span]:truncate [&_svg.lucide]:size-3";
-const hoverLine = `${HOVER_LINE} [&_span]:text-[color-mix(in_srgb,var(--foreground)_75%,transparent)]`;
+/** A line of a thread's hover card. */
+export const cardLine = `${HOVER_LINE} [&_span]:text-[color-mix(in_srgb,var(--foreground)_75%,transparent)]`;
+
+// Follows resolveThreadProviderStack in packages/client-runtime/src/state/models.ts.
+/** The provider instance a thread runs on, which is the picked one until it has run. */
+export const runningInstanceId = (thread: IWireThreadShell) =>
+  runtimeStatus(thread) === null ? thread.modelSelection.instanceId : thread.providerInstanceId;
 
 const CARD_LINE = "relative flex h-5 min-w-0 items-center gap-1.5";
 const TITLE_LINE = "relative flex min-h-5 min-w-0 items-start gap-1.5";
@@ -342,25 +348,25 @@ function ThreadHoverCard(props: {
           )}
         </Show>
         <Show when={props.background}>
-          <div class={hoverLine}>
+          <div class={cardLine}>
             <CircleDashed />
             <span>{BACKGROUND_LABEL}</span>
           </div>
         </Show>
-        <div class={hoverLine}>
+        <div class={cardLine}>
           <ProjectBadge
             project={environmentState().Replica.Shell.Projects[props.thread.projectId]}
             size={12}
           />
           <span>{props.projectName}</span>
         </div>
-        <div class={hoverLine}>
+        <div class={cardLine}>
           <MachineIcon kind={resolveEnvironmentMachineKind(environmentState().Replica.Config)} />
           <span>{environmentState().Label}</span>
         </div>
         <Show when={props.thread.branch}>
           {(branch) => (
-            <div class={hoverLine}>
+            <div class={cardLine}>
               <GitBranch />
               <MiddleTruncate value={branch()} />
             </div>
@@ -368,7 +374,7 @@ function ThreadHoverCard(props: {
         </Show>
         <Show when={worktree()}>
           {(name) => (
-            <div class={hoverLine}>
+            <div class={cardLine}>
               <FolderGit2 />
               <MiddleTruncate value={name()} />
             </div>
@@ -382,14 +388,14 @@ function ThreadHoverCard(props: {
             </div>
           )}
         </Show>
-        <div class={hoverLine}>
+        <div class={cardLine}>
           <ProviderIcon driver={props.model.Driver} size={12} badge={props.badge} dot />
           <span>
             {props.badge ? `${props.model.Name} · ${props.badge.Name}` : props.model.Name}
           </span>
         </div>
         <Show when={props.previousProviders.length > 0}>
-          <div class={hoverLine}>
+          <div class={cardLine}>
             <ArrowRightLeft />
             <span>Handed off from {props.previousProviders.join(", ")}</span>
           </div>
@@ -508,11 +514,7 @@ export function ThreadCard(props: {
   const selected = () => shellSidebarRowThreadId() === props.thread.id;
   const now = () => environmentMinute();
   const providers = () => environmentState().Replica.Providers;
-  // Follows resolveThreadProviderStack in packages/client-runtime/src/state/models.ts.
-  const instanceId = () =>
-    runtimeStatus(props.thread) === null
-      ? props.thread.modelSelection.instanceId
-      : props.thread.providerInstanceId;
+  const instanceId = () => runningInstanceId(props.thread);
   const model = () =>
     modelDisplay(providers(), { ...props.thread.modelSelection, instanceId: instanceId() });
   const badge = () => environmentState().Replica.InstanceBadges[instanceId()];
