@@ -25,6 +25,7 @@ import { useDispatch, useProvider, useSelect } from "treflex-solid";
 
 import Environment from "./Environment";
 import { minute } from "./Infrastructure/clock";
+import type { IPullRequestReference } from "./Infrastructure/pullRequests";
 import { ChevronRight, SmilePlus } from "./icons";
 import { addCommentToChat } from "./LinkedPullRequests";
 import { type IPullRequestPanel, pullRequestKey, refreshPullRequest } from "./PullRequest";
@@ -65,6 +66,11 @@ export const Threadless = createContext(false);
 /** The thread a pull request is shown in, or null where no thread is. */
 export const usePullRequestThread = () =>
   useContext(Threadless) ? null : useProvider(ThreadSession);
+
+/** Opens another pull request beside the one shown, where that isn't the thread's to do. */
+export const PullRequestOpener = createContext<((reference: IPullRequestReference) => void) | null>(
+  null,
+);
 
 const PageContext = createContext<IPullRequestPage>();
 

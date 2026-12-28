@@ -251,6 +251,7 @@ import {
   threadProjectId,
   Files,
 } from "./ThreadSession";
+import type { IPullsPage } from "./PullRequestsPage";
 import { getDefaultScriptEdits, type IScriptEdits, threadScripts } from "./ScriptEdits";
 import { workflowParentId } from "./workflowOpening";
 import { shownPane } from "./workflowPane";
@@ -303,6 +304,8 @@ export interface IEnvironment extends Entity<IEnvironment> {
     AccessPage: IAccessPage | null;
     DevicesPage: IDevicesPage | null;
     WorkflowsPage: IWorkflowsPage | null;
+    /** Kept once it has shown, with its rows and tabs, unlike the other pages. */
+    PullRequestsPage: IPullsPage | null;
     /** Unsent reasons for answers to workflow questions, by question. */
     WorkflowReasons: Record<string, string>;
     /** Workflow files edited here, by name. */
@@ -371,6 +374,7 @@ export function* newEnvironment(
     AccessPage: null,
     DevicesPage: null,
     WorkflowsPage: null,
+    PullRequestsPage: null,
     WorkflowReasons: {},
     WorkflowDrafts: {},
     Drafts: getDefaultDrafts(),
@@ -1720,9 +1724,10 @@ export function* currentProjectId(draft: IEnvironment): SelectorGenerator<string
   return threadProjectId(draft.Replica, id, draft.Local.ThreadSessions[id]?.NewThreadProjectId);
 }
 
-/** The thread the command palette and the thread shortcuts act on. As in stock, the Workflows page has none. */
+/** The thread the command palette and the thread shortcuts act on. As in stock, the Workflows and Pull requests pages have none. */
 export function* commandThreadId(draft: IEnvironment): SelectorGenerator<string | null> {
-  return draft.Local.View?.Kind === "workflows" ? null : draft.Local.SelectedThreadId;
+  const kind = draft.Local.View?.Kind;
+  return kind === "workflows" || kind === "pulls" ? null : draft.Local.SelectedThreadId;
 }
 
 /** The open thread's session when it has subagents for its panel to list. */
@@ -1787,6 +1792,11 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     const { View } = draft.Local;
     if (View?.Kind !== "workflows" || shownPane(View) === null) return;
     yield* showPane(draft, picked.RunId === null ? null : { ...picked });
+  },
+  *"PullRequests/Shown"(draft, { Reference }) {
+    if (draft.Local.View?.Kind !== "pulls") return;
+    draft.Local.View.Selected = Reference === null ? null : { ...Reference };
+    yield* syncAddress(draft, false);
   },
   // Follows ThreadRouteView in apps/web/src/components/ThreadRouteView.tsx, which leaves a
   // missing thread for home, replacing its address.

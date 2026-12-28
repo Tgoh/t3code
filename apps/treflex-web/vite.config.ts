@@ -168,6 +168,24 @@ function refuseStockAlias(): Plugin {
   };
 }
 
+/**
+ * Gives stock's files this client's gt-i18n for gt-react, whose `msg` it has without React. An
+ * alias would look for it from apps/web, which doesn't list it.
+ */
+function translateWithoutReact(): Plugin {
+  const here = NodePath.resolve(import.meta.dirname, "src/i18n.ts");
+  return {
+    name: "treflex-translate-without-react",
+    enforce: "pre",
+    resolveId: {
+      filter: { id: /^gt-react$/ },
+      handler() {
+        return this.resolve("gt-i18n", here);
+      },
+    },
+  };
+}
+
 /** Writes dist/sw.js from src/sw.ts, with the build's file list and the shell to precache. */
 function serviceWorker(): Plugin {
   return {
@@ -214,6 +232,7 @@ function serviceWorker(): Plugin {
 export default defineConfig(({ mode }) => ({
   plugins: [
     refuseStockAlias(),
+    translateWithoutReact(),
     solidPlugin(),
     tailwindcss(),
     thirdPartyLicensesPlugin({

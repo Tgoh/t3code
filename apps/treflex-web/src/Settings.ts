@@ -46,6 +46,7 @@ import { uninstallAcpAgentEffect } from "./Infrastructure/acpRegistry";
 import {
   type IAddress,
   type IAddressView,
+  type IPullsView,
   stepBackEffect,
   writeAddressEffect,
 } from "./Infrastructure/address";
@@ -77,6 +78,7 @@ import {
   type ISourceControlPage,
   openSourceControl,
 } from "./SourceControlPage";
+import { leavePulls, openPulls, placePull, pullOf, restoredPulls } from "./PullRequestsPage";
 import {
   isProviderUpdateActive,
   type IProviderUpdateRun,
@@ -170,7 +172,9 @@ export function* showView(draft: IEnvironment, view: IAddressView | null): Actio
   const pane = paneOf(draft.Local.View);
   const file = fileOf(draft.Local.View);
   if (fileOf(next) !== file) yield* leaveFile(draft, file);
-  draft.Local.View = next;
+  draft.Local.View = next?.Kind === "pulls" ? yield* placePulls(draft, next) : next;
+  const { PullRequestsPage: pulls } = draft.Local;
+  if (next?.Kind !== "pulls" && pulls?.Shown === true) yield* handOff(leavePulls(pulls));
   const workflows = draft.Local.WorkflowsPage;
   if (yield* placePages(draft, next)) yield* loadPages(draft);
   if (paneOf(next) !== pane) {
@@ -193,6 +197,16 @@ export function* showView(draft: IEnvironment, view: IAddressView | null): Actio
     draft.Local.Preferences.VoiceDestination === "server"
   )
     yield* handOff(loadModels(draft.Local.Dictation));
+}
+
+/** Makes the Pull requests page once and keeps it, and gives the view the pull request it opens on. */
+function* placePulls(draft: IEnvironment, { Selected }: IPullsView): ActionGenerator<IPullsView> {
+  draft.Local.PullRequestsPage ??= yield* restoredPulls(draft.EnvironmentId);
+  const page = draft.Local.PullRequestsPage;
+  if (Selected !== null) yield* placePull(page, Selected, null);
+  yield* handOff(openPulls(page));
+  const shown = pullOf(page);
+  return { Kind: "pulls", Selected: shown === null ? null : { ...shown.Reference } };
 }
 
 /** Makes the shown page's entity and removes the other's, returning whether it made one. */
@@ -276,7 +290,8 @@ export const loadPages = action(function* loadPages(draft: IEnvironment): Action
   yield* followMaintenance(draft);
   yield* followDiagnostics(draft);
   yield* followWorkflows(draft, { Again: true });
-  const { AccessPage, DevicesPage, ScheduledTasksPage } = draft.Local;
+  const { AccessPage, DevicesPage, PullRequestsPage, ScheduledTasksPage } = draft.Local;
+  if (PullRequestsPage?.Shown === true) yield* handOff(openPulls(PullRequestsPage));
   if (DevicesPage !== null) yield* handOff(openDevices(DevicesPage));
   if (ScheduledTasksPage !== null) yield* handOff(openScheduledTasks(ScheduledTasksPage));
   if (AccessPage !== null)

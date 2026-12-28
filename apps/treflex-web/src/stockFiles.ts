@@ -31,6 +31,14 @@ export {
 export { readBoundedDocument } from "../../web/src/components/files/readBoundedDocument";
 export { isCommentSubmitShortcut } from "../../web/src/components/diffs/commentSubmitShortcut";
 export {
+  pullRequestListPreferences,
+  PullRequestListPreferencesSchema,
+  type PullRequestListPreferences,
+  type PullRequestListSort,
+  readPullRequestListPreferences,
+  writePullRequestListPreferences,
+} from "../../web/src/components/pullRequest/pullRequestListPreferences";
+export {
   isSelectionRectVisible,
   observeSelectionActions,
   resolveSelectionToolbarMaxWidth,
