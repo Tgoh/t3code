@@ -76,8 +76,8 @@ export function useAttachmentIntake(queuedRunId?: string) {
     );
   };
   /** The names of what counts against the limit where files go now: a question's whole request. */
-  const attachedNames = (): string[] => {
-    const place = target()?.Place;
+  const attachedNames = (held = target()): string[] => {
+    const place = held?.Place;
     const { Attachments, QuestionFiles } = sessionState();
     if (place == null) return [...Attachments, ...preparing(null)].map((file) => file.Name);
     if (isQueuedPlace(place)) {
@@ -102,10 +102,13 @@ export function useAttachmentIntake(queuedRunId?: string) {
     dispatch(addQueuedFiles, session, queuedRunId, picked);
     if (error !== null) toastManager.add({ type: "error", title: error });
   };
-  /** Answers whether any were attached. */
-  const addFiles = async (picked: File[], pastedText = false): Promise<boolean> => {
+  /** Answers whether any were attached. A null `held` puts them in the message, question or not. */
+  const addFiles = async (
+    picked: File[],
+    pastedText = false,
+    held = target(),
+  ): Promise<boolean> => {
     if (picked.length === 0) return false;
-    const held = target();
     if (held?.Place === null) {
       toastManager.add({ type: "error", title: "This question cannot accept attachments." });
       return false;
@@ -113,7 +116,7 @@ export function useAttachmentIntake(queuedRunId?: string) {
     let attached = false;
     const place = held === null ? {} : { Place: { ...held.Place } };
     const admitted = admitFiles(picked, {
-      Reserved: attachedNames().length,
+      Reserved: attachedNames(held).length,
       FileLimit: environmentState().FileAttachmentLimit,
       UploadRoute: environmentState().UploadRoute,
       PastedText: pastedText,
