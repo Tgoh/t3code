@@ -252,6 +252,7 @@ import {
   Files,
 } from "./ThreadSession";
 import { type IIssuesPage, openIssues, readIssues, selectedIssue } from "./IssuesPage";
+import { followPanels } from "./ProactivePanels";
 import { type IPullsPage, selectedPull } from "./PullRequestsPage";
 import { getDefaultScriptEdits, type IScriptEdits, threadScripts } from "./ScriptEdits";
 import { workflowParentId } from "./workflowOpening";
@@ -630,6 +631,7 @@ export const followLive = action(function* followLive(draft: IEnvironment): Acti
   }
   for (const threadId of besidePlaced(draft))
     if (!placed.has(threadId)) yield* openStream(draft, threadId);
+  yield* handOff(followPanels(draft));
 });
 
 /** Only the main thread's panel has browser tabs. */
@@ -1842,6 +1844,10 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     if (Object.keys(session.QueuedEdits).length > 0) yield* handOff(settleQueuedEdits(session));
     if (session.UnansweredSend !== undefined) yield* handOff(settleSend(session));
     yield* handOff(followBackgroundWork(session));
+    yield* handOff(followPanels(draft));
+  },
+  *"Thread/WorkArrived"(draft) {
+    yield* handOff(followPanels(draft));
   },
   *"Thread/CheckoutChanged"(draft, { ThreadId }) {
     const session = draft.Local.ThreadSessions[ThreadId];
@@ -1882,6 +1888,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session !== undefined && session.Workspace !== null)
       yield* handOff(readHead(session, IsRepo, RefName));
+    yield* handOff(followPanels(draft));
   },
   *"Draft/BranchMoved"(draft, { ThreadId, Branch, WorktreePath }) {
     const session = draft.Local.ThreadSessions[ThreadId];
@@ -1947,6 +1954,9 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
       delete session.Launched;
       if (session.NewThreadProjectId !== null) yield* handOff(settleSend(session));
     }
+  },
+  *"Shell/ThreadsChanged"(draft) {
+    yield* handOff(followPanels(draft));
   },
   *"Shell/ChildApprovalsChanged"(draft) {
     yield* followLive(draft);
@@ -2037,6 +2047,7 @@ export const Config = action(function* Config(
     if (item.type === "snapshot") {
       yield* followMaintenance(draft);
       yield* followDiagnostics(draft);
+      yield* handOff(followPanels(draft));
       const { IssuesPage } = draft.Local;
       if (IssuesPage?.Shown === true) yield* handOff(openIssues(IssuesPage, true));
     }

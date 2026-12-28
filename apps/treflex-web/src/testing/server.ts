@@ -171,6 +171,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/modelMemory")
   | typeof import("../Infrastructure/modeLimits")
   | typeof import("../Infrastructure/notifications")
+  | typeof import("../Infrastructure/panelLayout")
   | typeof import("../Infrastructure/pendingKeys")
   | typeof import("../Infrastructure/preferences")
   | typeof import("../Infrastructure/providerSetup")
@@ -359,6 +360,7 @@ export async function connect({
     dismissToast: () => {},
     composerCaret: () => null,
     typingElsewhere: () => false,
+    panelIsSheet: () => false,
     browserVisits: () => [],
     changeBrowserVisits: () => [],
     ...commands,

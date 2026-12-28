@@ -56,6 +56,16 @@ export interface IRememberedPanel {
   FrontId: string | null;
   Surfaces: IRememberedSurface[];
   Explorer?: boolean;
+  Offered?: IOfferedPanels;
+}
+
+/** What the panel last offered to open for by itself, by kind of tab. */
+export interface IOfferedPanels {
+  /** The run whose changes were offered. */
+  Diff?: string;
+  /** Every subagent offered, comma-joined. */
+  Subagents?: string;
+  PullRequests?: string;
 }
 
 interface IRememberedPanelEffect extends Effect {

@@ -81,6 +81,7 @@ import {
   type ISourceControlPage,
   openSourceControl,
 } from "./SourceControlPage";
+import { followPanels } from "./ProactivePanels";
 import { leavePulls, openPulls, restoredPulls, selectedPull } from "./PullRequestsPage";
 import {
   isProviderUpdateActive,
@@ -178,6 +179,7 @@ export function* showView(draft: IEnvironment, view: IAddressView | null): Actio
   if (next?.Kind === "issues") draft.Local.View = yield* placeIssues(draft, next);
   else if (next?.Kind === "pulls") draft.Local.View = yield* placePulls(draft, next);
   else draft.Local.View = next;
+  yield* handOff(followPanels(draft));
   const { IssuesPage: issues, PullRequestsPage: pulls } = draft.Local;
   if (next?.Kind !== "issues" && issues?.Shown === true) yield* handOff(leaveIssues(issues));
   if (next?.Kind !== "pulls" && pulls?.Shown === true) yield* handOff(leavePulls(pulls));

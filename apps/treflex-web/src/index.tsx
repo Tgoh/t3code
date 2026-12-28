@@ -158,6 +158,7 @@ import { pullRequestListImplementations } from "./Infrastructure/pullRequestList
 import { pullRequestChanges, pullRequestImplementations } from "./Infrastructure/pullRequestsImpl";
 import { shellStream } from "./Infrastructure/shellStream";
 import { rememberedPanelImpl, rememberPanelImpl } from "./Infrastructure/rightPanelMemory";
+import { panelIsSheetImpl } from "./Infrastructure/panelLayout";
 import { typingElsewhereImpl } from "./Infrastructure/terminalFocus";
 import { rememberedTerminalImpl, rememberTerminalImpl } from "./Infrastructure/terminalMemory";
 import { sourceControlImplementations } from "./Infrastructure/sourceControlImpl";
@@ -257,6 +258,7 @@ runtime.registerImplementation(closeTerminalImpl);
 runtime.registerImplementation(rememberedTerminalImpl);
 runtime.registerImplementation(rememberTerminalImpl);
 runtime.registerImplementation(typingElsewhereImpl);
+runtime.registerImplementation(panelIsSheetImpl);
 runtime.registerImplementation(rememberedPanelImpl);
 runtime.registerImplementation(rememberPanelImpl);
 runtime.registerImplementation(storedClosedTabsImpl);

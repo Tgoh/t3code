@@ -635,8 +635,7 @@ const CHAT: ISettingsSection[] = [
   },
 ];
 
-// Follows DiffsSettingsPanel in SettingsPanels.tsx, leaving out its Pull requests section, whose
-// two settings act on panels this client doesn't have.
+// Follows DiffsSettingsPanel in SettingsPanels.tsx, leaving out where pull request links open.
 const DIFFS: ISettingsSection[] = [
   {
     Title: "Diffs",
@@ -696,6 +695,20 @@ const DIFFS: ISettingsSection[] = [
           ],
         },
         Default: DEFAULT_CLIENT_SETTINGS.diffColorScheme,
+        Applied: true,
+      }),
+    ],
+  },
+  {
+    Title: "Pull requests",
+    Rows: [
+      clientRow("proactivePanelsEnabled", {
+        Id: "proactivePanelsEnabled",
+        Title: "Open subagents, pull requests, and changes panels proactively",
+        Description:
+          "Open active subagents and linked pull requests first. Otherwise, open Changes for edits to at least 3 files or 50 lines.",
+        Control: switchControl,
+        Default: DEFAULT_CLIENT_SETTINGS.proactivePanelsEnabled,
         Applied: true,
       }),
     ],
