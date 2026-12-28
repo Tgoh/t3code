@@ -188,6 +188,14 @@ export const setAppearanceMode = action(function* setAppearanceMode(
   yield* applyColorScheme(draft);
 });
 
+export const setSeparateFonts = action(function* setSeparateFonts(
+  draft: IEnvironment,
+  separate: boolean,
+): ActionGenerator {
+  yield* setPreferences(draft, { SeparateFonts: separate });
+  yield* applyTerminalLook(draft);
+});
+
 const applyColorScheme = action(function* applyColorScheme(draft: IEnvironment): ActionGenerator {
   const scheme = yield* select(colorScheme, draft);
   yield* resource(draft, "Device/Appearance").apply(scheme);

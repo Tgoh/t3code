@@ -1,5 +1,5 @@
 import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
-import type { KeybindingCommand } from "@t3tools/contracts";
+import { DEFAULT_CLIENT_SETTINGS, type KeybindingCommand } from "@t3tools/contracts";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 import {
@@ -20,6 +20,7 @@ import {
 } from "solid-js";
 
 import { AddProjectPalette } from "./AddProject";
+import { appearanceVariables, applyVariables } from "./appearanceVariables";
 import { ProjectBadge } from "./brand";
 import { reopenClosedTab } from "./ClosedTabs";
 import { CommandPalette } from "./CommandPalette";
@@ -311,6 +312,16 @@ const EnvironmentViewBody = () => {
     (chatWidth) => {
       document.documentElement.dataset.chatWidth = chatWidth;
     },
+  );
+  createEffect(
+    () => {
+      const { ClientSettings, Preferences } = environmentState().Local;
+      return appearanceVariables(
+        Preferences.SeparateFonts,
+        ClientSettings ?? DEFAULT_CLIENT_SETTINGS,
+      );
+    },
+    (variables) => applyVariables(document.documentElement, variables),
   );
   // styles.css sets the diff colors from this attribute.
   createEffect(

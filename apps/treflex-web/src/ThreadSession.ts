@@ -446,6 +446,7 @@ export interface ISelection extends Entity<ISelection> {
     DiffScope: IDiffDefaultScope;
     HiddenProjects: string[];
     ProjectScope: string[];
+    SeparateFonts: boolean | null;
   };
   SystemDark: boolean;
   /** The diff panel's whitespace button, once used, for every thread; null follows the setting. */
@@ -459,6 +460,8 @@ export interface ISelection extends Entity<ISelection> {
     diffFilesCollapsed: boolean;
     diffLayout: "stacked" | "split";
     showSkillsInSlashMenu: boolean;
+    fontFamilyCode: string;
+    fontSizeCode: number;
     fontFamilyTerminal: string;
     fontSizeTerminal: number;
     browserAutoShowFloatingPreview: boolean;
