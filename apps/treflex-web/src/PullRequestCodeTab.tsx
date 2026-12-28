@@ -840,90 +840,6 @@ function CodeTab(props: { code: IPullRequestCode }) {
     return `${here}${more ? "+" : ""}`;
   });
 
-  const facts = (): (() => JSX.Element)[] => [
-    () => (
-      <span class="flex shrink-0 items-center gap-1.5">
-        <span class="tabular-nums">
-          {`${fileCount()}${fileSuffix()} ${fileCount() === 1 && fileSuffix() === "" ? "file" : "files"}`}
-        </span>
-        <Show when={hiddenTests() > 0 && (files().length > 0 || !complete())}>
-          <span class="hidden items-center gap-1.5 @2xl:flex">
-            <Dot />
-            <Button size="xs" variant="link" onClick={showTests}>
-              {hiddenLabel()}
-            </Button>
-          </span>
-        </Show>
-      </span>
-    ),
-    ...(store() !== undefined && files().length > 0
-      ? [
-          () => (
-            <span class="flex min-w-0 items-center gap-1 tabular-nums">
-              <span class="shrink-0">{`${viewedCount()} / ${fileCount()}${fileSuffix()}`}</span>
-              <span class="truncate">
-                {store() === "environment" ? "viewed in T3 Code" : "viewed"}
-              </span>
-              <Show when={store() === "environment"}>
-                <span
-                  class="flex shrink-0 items-center"
-                  data-tip="This host keeps no shared record of which files you have read, so these ticks are kept by this environment. They follow you between the apps connected to it, but the host's own web UI will not show them."
-                >
-                  <Info
-                    role="img"
-                    aria-hidden="false"
-                    aria-label="These ticks are kept here, not on the host"
-                    class="size-3.5 text-muted-foreground"
-                  />
-                </span>
-              </Show>
-              <Show when={code().Viewed.Error}>
-                {(error) => (
-                  <Warning
-                    label="Your ticks could not be read"
-                    tip={`The boxes below are whatever was last read, and empty if nothing has been read yet. ${error()}`}
-                  />
-                )}
-              </Show>
-              <Show when={code().Viewed.Truncated}>
-                <Warning
-                  label="This count covers only part of the change"
-                  tip="This change has more files than the host will report ticks for in one read, so the count is short and some boxes below start empty."
-                />
-              </Show>
-            </span>
-          ),
-        ]
-      : []),
-    ...(read().Partial
-      ? [
-          () => (
-            <Warning
-              label="Some of this diff was not shown"
-              tip="The host withheld part of this diff: a binary file, or a change too large to inline."
-            />
-          ),
-        ]
-      : []),
-    ...(code().Commit !== null && inlineComments()
-      ? [
-          () => (
-            <span
-              class="flex shrink-0 items-center"
-              data-tip="A comment is anchored to the whole change, so switch to All commits to write one."
-            >
-              <MessageSquareOff
-                role="img"
-                aria-hidden="false"
-                aria-label="Line comments are written from the whole change"
-                class="size-3.5"
-              />
-            </span>
-          ),
-        ]
-      : []),
-  ];
-
   const retry = () => void dispatch(retryDiff, panel().$Id);
   const more = () => void dispatch(loadMoreFiles, panel().$Id);
 
@@ -1048,16 +964,76 @@ function CodeTab(props: { code: IPullRequestCode }) {
             <CommitPicker commits={commits()} picked={picked()} />
           </Show>
           <span class="flex min-w-0 items-center gap-1.5">
-            <For each={facts()} keyed={false}>
-              {(fact, index) => (
-                <>
-                  <Show when={index > 0}>
-                    <Dot />
-                  </Show>
-                  {fact()()}
-                </>
-              )}
-            </For>
+            <span class="flex shrink-0 items-center gap-1.5">
+              <span class="tabular-nums">
+                {`${fileCount()}${fileSuffix()} ${fileCount() === 1 && fileSuffix() === "" ? "file" : "files"}`}
+              </span>
+              <Show when={hiddenTests() > 0 && (files().length > 0 || !complete())}>
+                <span class="hidden items-center gap-1.5 @2xl:flex">
+                  <Dot />
+                  <Button size="xs" variant="link" onClick={showTests}>
+                    {hiddenLabel()}
+                  </Button>
+                </span>
+              </Show>
+            </span>
+            <Show when={store() !== undefined && files().length > 0}>
+              <Dot />
+              <span class="flex min-w-0 items-center gap-1 tabular-nums">
+                <span class="shrink-0">{`${viewedCount()} / ${fileCount()}${fileSuffix()}`}</span>
+                <span class="truncate">
+                  {store() === "environment" ? "viewed in T3 Code" : "viewed"}
+                </span>
+                <Show when={store() === "environment"}>
+                  <span
+                    class="flex shrink-0 items-center"
+                    data-tip="This host keeps no shared record of which files you have read, so these ticks are kept by this environment. They follow you between the apps connected to it, but the host's own web UI will not show them."
+                  >
+                    <Info
+                      role="img"
+                      aria-hidden="false"
+                      aria-label="These ticks are kept here, not on the host"
+                      class="size-3.5 text-muted-foreground"
+                    />
+                  </span>
+                </Show>
+                <Show when={code().Viewed.Error}>
+                  {(error) => (
+                    <Warning
+                      label="Your ticks could not be read"
+                      tip={`The boxes below are whatever was last read, and empty if nothing has been read yet. ${error()}`}
+                    />
+                  )}
+                </Show>
+                <Show when={code().Viewed.Truncated}>
+                  <Warning
+                    label="This count covers only part of the change"
+                    tip="This change has more files than the host will report ticks for in one read, so the count is short and some boxes below start empty."
+                  />
+                </Show>
+              </span>
+            </Show>
+            <Show when={read().Partial}>
+              <Dot />
+              <Warning
+                label="Some of this diff was not shown"
+                tip="The host withheld part of this diff: a binary file, or a change too large to inline."
+              />
+            </Show>
+            <Show when={code().Commit !== null && inlineComments()}>
+              <Dot />
+              <span
+                class="flex shrink-0 items-center"
+                data-tip="A comment is anchored to the whole change, so switch to All commits to write one."
+              >
+                <MessageSquareOff
+                  role="img"
+                  aria-hidden="false"
+                  aria-label="Line comments are written from the whole change"
+                  class="size-3.5"
+                />
+              </span>
+            </Show>
           </span>
         </div>
         <div class="flex shrink-0 items-center gap-1">
