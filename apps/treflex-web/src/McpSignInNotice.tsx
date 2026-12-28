@@ -1,4 +1,5 @@
 // Follows McpSignInAction.tsx and McpSignInCard.tsx in apps/web/src/components/chat.
+import type { JSX } from "@solidjs/web";
 import { writeAgentMcpServerOff } from "@t3tools/client-runtime/state/server";
 import {
   AuthSettingsWriteScope,
@@ -7,9 +8,10 @@ import {
   sessionGrantsScope,
 } from "@t3tools/contracts";
 import { isAgentMcpServerOff, isT3McpServer } from "@t3tools/shared/agentTools";
-import { createSignal, Match, onSettled, Show, Switch } from "solid-js";
+import { createContext, createSignal, Match, onSettled, Show, Switch, useContext } from "solid-js";
 import { createProvider, useDispatch, useEntity, useProvider } from "treflex-solid";
 
+import { PRESS_GUARD_MS } from "./ChildThreadApprovals";
 import Environment from "./Environment";
 import { Check, Globe } from "./icons";
 import type { IWireSettingsPatch } from "./Infrastructure/settings";
@@ -71,10 +73,68 @@ export function useSessionSignIn() {
   };
 }
 
-function useNotice(props: { notice: ISignInNotice }) {
-  const environment = useEntity(useProvider(Environment));
+const BeginSignIn = createContext<(notice: ISignInNotice) => void>();
+
+/** Holds the sign-in a notice starts, so its dialog stays open when the notice's row unmounts. */
+export function NoticeSignIns(props: { children: JSX.Element }) {
   const signIn = useSessionSignIn();
   const [signingIn, setSigningIn] = createSignal<IMcpSignIn | null>(null);
+  return (
+    <BeginSignIn value={({ Server, Session }) => setSigningIn(signIn(Server, Session))}>
+      {props.children}
+      <Presence when={signingIn()} keyed>
+        {(held) => <McpSignInDialog signIn={held()} onClose={() => setSigningIn(null)} />}
+      </Presence>
+    </BeginSignIn>
+  );
+}
+
+/**
+ * A button that changes a setting for every thread, from a row that new messages push about. It
+ * ignores a press until it has stayed where it is for a moment.
+ */
+function SettledButton(props: { label: string; onPress: () => void; children: JSX.Element }) {
+  let button!: HTMLButtonElement;
+  let top = 0;
+  let movedAt = Infinity;
+  onSettled(() => {
+    const measure = () => {
+      const now = button.getBoundingClientRect();
+      // Under half its height, the pointer is still on the button it aimed at.
+      if (movedAt !== Infinity && Math.abs(now.top - top) * 2 <= now.height) return;
+      top = now.top;
+      movedAt = performance.now();
+    };
+    measure();
+    const scroller = button.closest(".messages-timeline-scroll");
+    if (scroller === null) return;
+    const observer = new ResizeObserver(measure);
+    for (const part of [scroller, ...scroller.children])
+      observer.observe(part, { box: "border-box" });
+    scroller.addEventListener("scroll", measure, { passive: true });
+    return () => {
+      observer.disconnect();
+      scroller.removeEventListener("scroll", measure);
+    };
+  });
+  return (
+    <button
+      ref={button}
+      type="button"
+      class={inlineButtonVariants()}
+      aria-label={props.label}
+      onClick={() => {
+        if (performance.now() - movedAt >= PRESS_GUARD_MS) props.onPress();
+      }}
+    >
+      {props.children}
+    </button>
+  );
+}
+
+function useNotice(props: { notice: ISignInNotice }) {
+  const environment = useEntity(useProvider(Environment));
+  const begin = useContext(BeginSignIn);
   return {
     environment,
     allowed: () => managesServers(environment()),
@@ -84,12 +144,7 @@ function useNotice(props: { notice: ISignInNotice }) {
       const at = environment().Local.McpSignIns[sessionSignInKey(Session.ThreadId, Server)];
       return at !== undefined && At <= at;
     },
-    begin: () => setSigningIn(signIn(props.notice.Server, props.notice.Session)),
-    dialog: () => (
-      <Presence when={signingIn()} keyed>
-        {(held) => <McpSignInDialog signIn={held()} onClose={() => setSigningIn(null)} />}
-      </Presence>
-    ),
+    begin: () => begin(props.notice),
   };
 }
 
@@ -133,11 +188,9 @@ export function McpSignInAction(props: { notice: ISignInNotice }) {
             </button>
             <Switch>
               <Match when={canWrite() && agentsOwn()}>
-                <button
-                  type="button"
-                  class={inlineButtonVariants()}
-                  aria-label={`Turn off ${server()} for agents in T3 Code`}
-                  onClick={() =>
+                <SettledButton
+                  label={`Turn off ${server()} for agents in T3 Code`}
+                  onPress={() =>
                     void writeAgentMcpServerOff(
                       EnvironmentId.make(state().EnvironmentId),
                       settings()?.disabledAgentMcpServers ?? [],
@@ -147,21 +200,19 @@ export function McpSignInAction(props: { notice: ISignInNotice }) {
                   }
                 >
                   Turn off
-                </button>
+                </SettledButton>
               </Match>
               <Match when={canWrite() && dismissable()}>
-                <button
-                  type="button"
-                  class={inlineButtonVariants()}
-                  aria-label={`Don't ask to sign in to ${server()} again`}
-                  onClick={() =>
+                <SettledButton
+                  label={`Don't ask to sign in to ${server()} again`}
+                  onPress={() =>
                     void save({
                       dismissedMcpSignIns: [...(settings()?.dismissedMcpSignIns ?? []), server()],
                     })
                   }
                 >
                   Don't ask again
-                </button>
+                </SettledButton>
               </Match>
             </Switch>
           </>
@@ -174,7 +225,6 @@ export function McpSignInAction(props: { notice: ISignInNotice }) {
           <span class="shrink-0 text-sm text-muted-foreground">Turned off</span>
         </Match>
       </Switch>
-      {notice.dialog()}
     </Show>
   );
 }
@@ -210,52 +260,49 @@ export function McpSignInCard(props: { notice: ISignInNotice }) {
   const signedIn = () =>
     notice.signedIn() || (list().Data?.enabled === true && listed()?.signIn === "signed-in");
   return (
-    <>
-      <Show
-        when={notice.allowed() && !signedIn()}
-        fallback={
-          <div class="flex min-h-6 min-w-0 items-center gap-1.5 px-0.5 py-0.5 text-sm leading-relaxed text-muted-foreground">
-            <span class="inline-flex size-6 flex-none items-center justify-center">
-              <ServerGlyph icon={listed()?.icon} />
-            </span>
-            <span class="truncate">
-              {signedIn()
-                ? `Signed in to ${props.notice.Server}`
-                : `${props.notice.Server} needs a sign-in in T3 Code`}
-            </span>
-            <Show when={signedIn()}>
-              <Check aria-hidden="true" class="size-3.5 shrink-0 text-success-foreground" />
+    <Show
+      when={notice.allowed() && !signedIn()}
+      fallback={
+        <div class="flex min-h-6 min-w-0 items-center gap-1.5 px-0.5 py-0.5 text-sm leading-relaxed text-muted-foreground">
+          <span class="inline-flex size-6 flex-none items-center justify-center">
+            <ServerGlyph icon={listed()?.icon} />
+          </span>
+          <span class="truncate">
+            {signedIn()
+              ? `Signed in to ${props.notice.Server}`
+              : `${props.notice.Server} needs a sign-in in T3 Code`}
+          </span>
+          <Show when={signedIn()}>
+            <Check aria-hidden="true" class="size-3.5 shrink-0 text-success-foreground" />
+          </Show>
+        </div>
+      }
+    >
+      <div class="flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4">
+        <div class="flex min-w-0 items-center gap-3">
+          <span class="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-background">
+            <ServerGlyph icon={listed()?.icon} large />
+          </span>
+          <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+            <p class="m-0 truncate text-sm font-medium text-foreground">
+              Sign in to {props.notice.Server}
+            </p>
+            <Show when={listed()?.summary}>
+              {(summary) => (
+                <p dir="auto" class="m-0 truncate text-xs text-muted-foreground">
+                  {summary()}
+                </p>
+              )}
             </Show>
           </div>
-        }
-      >
-        <div class="flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4">
-          <div class="flex min-w-0 items-center gap-3">
-            <span class="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-background">
-              <ServerGlyph icon={listed()?.icon} large />
-            </span>
-            <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-              <p class="m-0 truncate text-sm font-medium text-foreground">
-                Sign in to {props.notice.Server}
-              </p>
-              <Show when={listed()?.summary}>
-                {(summary) => (
-                  <p dir="auto" class="m-0 truncate text-xs text-muted-foreground">
-                    {summary()}
-                  </p>
-                )}
-              </Show>
-            </div>
-            <Button size="xs" class="shrink-0" onClick={notice.begin}>
-              Sign in
-            </Button>
-          </div>
-          <p class="m-0 text-sm text-muted-foreground">
-            The agent needs this sign-in to use the server. You'll finish it in your browser.
-          </p>
+          <Button size="xs" class="shrink-0" onClick={notice.begin}>
+            Sign in
+          </Button>
         </div>
-      </Show>
-      {notice.dialog()}
-    </>
+        <p class="m-0 text-sm text-muted-foreground">
+          The agent needs this sign-in to use the server. You'll finish it in your browser.
+        </p>
+      </div>
+    </Show>
   );
 }

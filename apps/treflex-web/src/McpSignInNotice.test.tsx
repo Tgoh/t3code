@@ -4,12 +4,14 @@ import {
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
 } from "@t3tools/contracts";
-import { flush } from "solid-js";
+import { createSignal, flush, Show } from "solid-js";
 import { settled } from "treflex";
 import { TreflexProvider } from "treflex-solid";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import { PRESS_GUARD_MS } from "./ChildThreadApprovals";
 import Environment from "./Environment";
+import { NoticeSignIns } from "./McpSignInNotice";
 import OpenThread from "./OpenThread";
 import {
   configSnapshot,
@@ -30,7 +32,11 @@ const TICKETS = {
   transport: { type: "http", url: "https://tickets.example/mcp", headers: [] },
 };
 
+let now = 0;
+
 beforeEach(() => {
+  now = 10_000;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
   Element.prototype.getAnimations = () => [];
   HTMLDialogElement.prototype.showModal = function showModal() {
     this.open = true;
@@ -54,7 +60,10 @@ beforeEach(() => {
     addEventListener() {},
     removeEventListener() {},
   }));
-  return () => vi.unstubAllGlobals();
+  return () => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  };
 });
 
 async function shown(given: {
@@ -133,13 +142,20 @@ async function shown(given: {
   await raise(RAISED);
   await server.sendThread({ kind: "synchronized" });
   const host = document.body.appendChild(document.createElement("div"));
+  const [mounted, setMounted] = createSignal(true);
   const dispose = render(
     () => (
       <TreflexProvider value={server.runtime}>
         <Environment value={server.environment()}>
           <ThreadSession value={server.session()}>
             <OpenThread value={server.thread()}>
-              <TimelineRow id="notice" meta={false} />
+              <NoticeSignIns>
+                <div class="messages-timeline-scroll">
+                  <Show when={mounted()}>
+                    <TimelineRow id="notice" meta={false} />
+                  </Show>
+                </div>
+              </NoticeSignIns>
             </OpenThread>
           </ThreadSession>
         </Environment>
@@ -161,7 +177,8 @@ async function shown(given: {
     [...host.querySelectorAll("button")]
       .filter((entry) => entry.closest("dialog") === null && !entry.hasAttribute("aria-expanded"))
       .map((entry) => entry.textContent.trim());
-  const press = async (text: string) => {
+  const press = async (text: string, after = PRESS_GUARD_MS) => {
+    now += after;
     [...document.querySelectorAll("button")]
       .find((entry) => entry.textContent.trim() === text)!
       .click();
@@ -174,7 +191,11 @@ async function shown(given: {
     flush();
     await press("Finish sign-in");
   };
-  return { server, host, patches, configure, raise, buttons, press, finish, settle };
+  const unmountRow = async () => {
+    setMounted(false);
+    await settle();
+  };
+  return { server, host, patches, configure, raise, buttons, press, finish, unmountRow };
 }
 
 describe("a notice that an MCP server needs a sign-in", () => {
@@ -229,6 +250,49 @@ describe("a notice that an MCP server needs a sign-in", () => {
     expect(own.host.textContent).toContain("Turned off");
     expect(own.buttons()).toEqual([]);
     expect((await shown({ server: "notes.v2" })).buttons()).toEqual(["Sign in", "Don't ask again"]);
+  });
+
+  it("ignores a press on a settings button that has just appeared or moved", async () => {
+    let top = 100;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+      () => ({ top, height: 24 }) as DOMRect,
+    );
+    const app = await shown({ server: "notes", settings: { disabledAgentMcpServers: [] } });
+    const scrolled = () =>
+      app.host.querySelector(".messages-timeline-scroll")!.dispatchEvent(new Event("scroll"));
+    await app.press("Turn off", PRESS_GUARD_MS - 1);
+    expect(app.patches, "just appeared").toEqual([]);
+    top = 160;
+    scrolled();
+    await app.press("Turn off", 1);
+    expect(app.patches, "just moved").toEqual([]);
+    top = 165;
+    now += PRESS_GUARD_MS - 1;
+    scrolled();
+    await app.press("Turn off", 0);
+    expect(app.patches, "still under the pointer").toEqual([
+      { disabledAgentMcpServers: ["notes"] },
+    ]);
+  });
+
+  it("keeps the sign-in open, and finishes it, when the notice's row unmounts", async () => {
+    const completed: string[] = [];
+    const app = await shown({
+      server: "tickets",
+      commands: {
+        completeSessionMcpSignIn: (effect) => {
+          completed.push(effect.CallbackUrl);
+          return { Data: "2026-01-01T10:05:00.000Z", Error: null };
+        },
+      },
+    });
+    await app.press("Sign in");
+    await app.raise("2026-01-01T10:01:00.000Z");
+    await app.unmountRow();
+    expect(app.buttons()).toEqual([]);
+    await app.finish();
+    expect(completed).toEqual([LANDED]);
+    expect(document.querySelector("dialog")).toBeNull();
   });
 
   it("offers only what the session may do", async () => {
