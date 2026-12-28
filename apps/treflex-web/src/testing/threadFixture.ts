@@ -53,6 +53,9 @@ export const REPLICA_WRITERS: ReadonlySet<string | null> = new Set([
   "addFolder",
   "cloneProject",
   "newProject",
+  "openPromptLink",
+  "acceptLinkQuestion",
+  "startLinkWithoutProject",
   "foldParsed",
 ]);
 

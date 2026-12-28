@@ -92,6 +92,7 @@ function* canCompact(draft: IThreadSession): SelectorGenerator<boolean> {
   if (open?.Thread == null || !(yield* threadSynchronized(open))) return false;
   return (
     draft.Attachments.length === 0 &&
+    draft.ReplyTo === undefined &&
     !orchestrationV2WorktreePending(
       open.Thread.worktreePath ?? null,
       Object.values(open.Runs) as never,

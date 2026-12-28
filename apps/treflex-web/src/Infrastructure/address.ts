@@ -1,4 +1,5 @@
 import { graphemePrefix } from "@t3tools/shared/graphemes";
+import { promptLinkAppPath } from "@t3tools/shared/promptLinks";
 import { defineEffect, type Effect, implementation, type ResourceImplementation } from "treflex";
 
 import type { IIssueReference } from "./issues";
@@ -66,6 +67,8 @@ export interface IAddress {
   NewThreadIn: string | null;
   /** The unsent new thread; an address saved before drafts had their own has only the project. */
   Draft?: string;
+  /** A prompt or thread link the page was opened at, as `promptLinkAppPath` reads it. */
+  Link?: string;
   View: IAddressView | null;
 }
 
@@ -163,6 +166,9 @@ const viewOf = (params: URLSearchParams): IAddressView | null => {
 };
 
 const readAddress = (): IAddress => {
+  const link = promptLinkAppPath(location.href, location.origin);
+  // Its parameters are its own: `pr` there isn't a page's.
+  if (link !== null) return { Thread: null, NewThreadIn: null, Link: link, View: null };
   const params = new URL(location.href).searchParams;
   const newDraft = params.get("draft");
   return {
@@ -233,6 +239,10 @@ export const addressImpl = implementation(address, readAddress);
 
 export const writeAddressImpl = implementation(writeAddressEffect, ({ Address, Push, Step }) => {
   const url = new URL(location.href);
+  if (promptLinkAppPath(url.href, url.origin) !== null) {
+    url.pathname = "/";
+    url.search = "";
+  }
   for (const key of ["thread", "new", "draft", ...VIEW_KEYS]) url.searchParams.delete(key);
   if (Address.Thread !== null) url.searchParams.set("thread", Address.Thread);
   if (Address.NewThreadIn !== null) url.searchParams.set("new", Address.NewThreadIn);
