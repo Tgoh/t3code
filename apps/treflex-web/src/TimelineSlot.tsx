@@ -11,6 +11,8 @@ const REST_MS = 200;
 const FLOOR_MS = 3000;
 const MEASURE_BUDGET_MS = 8;
 const MEASURE_GAP_MS = 16;
+/** A response's guessed height before any has been measured. */
+const UNKNOWN_HEIGHT = 400;
 
 const CONTROL =
   "button, a, summary, input, select, textarea, video, audio, [role=button], [role=menuitem], [role=tab]";
@@ -30,6 +32,12 @@ interface ISlot {
 }
 
 export interface ITimelineSlots {
+  /** Has the responses these rows start come into the page undrawn, at a guessed height. */
+  Reserve: (rows: readonly string[]) => void;
+  /** The height a response comes in undrawn at, or null for one to draw. */
+  Reserved: (id: string) => number | null;
+  /** Whether any height is a guess, so that places move as rows are drawn. */
+  Guessing: () => boolean;
   Add: (id: string, slot: ISlot) => () => void;
   /** Draws a slot's rows. */
   Show: (id: string) => void;
@@ -56,6 +64,7 @@ export function createTimelineSlots(options: {
   const refilled = new Map<ISlot, number>();
   const stale = new Set<ISlot>();
   const used = new WeakSet<Element>();
+  const reserved = new Map<string, number>();
   const listening = new AbortController();
   let resting: ReturnType<typeof setTimeout> | undefined;
   let measuring: ReturnType<typeof setTimeout> | undefined;
@@ -68,13 +77,23 @@ export function createTimelineSlots(options: {
       used.has(element) || keeps(element, id) || element.querySelector(KEPT) !== null;
   };
 
+  // The browser moves a reader near the top down at the first layout of a shorter page, and leaves them
+  // there once it's as tall as before.
+  const steadily = (run: () => void) => {
+    const content = slots.values().next().value?.Element.parentElement;
+    if (content == null) return;
+    content.style.minHeight = `${content.getBoundingClientRect().height}px`;
+    run();
+    content.style.minHeight = "";
+  };
+
   // The observer reports only changes, so a slot it had to pass over is looked at again at rest.
-  const sweep = () => {
+  const sweep = (held: Iterable<[string, ISlot]> = slots) => {
     const keeps = keeper();
     const view = options.scroller().getBoundingClientRect();
     const margin = view.height * EMPTY_SCREENS;
     const leaving: [ISlot, number][] = [];
-    for (const [id, slot] of slots) {
+    for (const [id, slot] of held) {
       if (!slot.Filled()) continue;
       const { top, bottom, height } = slot.Element.getBoundingClientRect();
       if (bottom > view.top - margin && top < view.bottom + margin) continue;
@@ -110,17 +129,20 @@ export function createTimelineSlots(options: {
       .filter(({ Box }) => Box.bottom > top)
       .sort((left, right) => left.Box.top - right.Box.top);
     const started = performance.now();
-    let measured = 0;
-    for (const { Slot } of due) {
-      Slot.Fill(false);
+    const heights = new Map<ISlot, number>();
+    steadily(() => {
+      for (const { Slot, Box } of due) {
+        Slot.Fill(false);
+        flush();
+        Slot.Empty(Slot.Element.getBoundingClientRect().height);
+        stale.delete(Slot);
+        heights.set(Slot, Box.height);
+        if (performance.now() - started > MEASURE_BUDGET_MS) break;
+      }
       flush();
-      Slot.Empty(Slot.Element.getBoundingClientRect().height);
-      stale.delete(Slot);
-      measured += 1;
-      if (performance.now() - started > MEASURE_BUDGET_MS) break;
-    }
-    flush();
-    if (measured < due.length) measuring = setTimeout(measureStale, MEASURE_GAP_MS);
+      even(heights);
+    });
+    if (heights.size < due.length) measuring = setTimeout(measureStale, MEASURE_GAP_MS);
   };
   const rest = () => {
     clearTimeout(resting);
@@ -129,9 +151,10 @@ export function createTimelineSlots(options: {
         rest();
         return;
       }
-      dropFloors();
+      steadily(dropFloors);
       sweep();
       flush();
+      drawNear();
       measureStale();
       if (refilled.size > 0) rest();
     }, REST_MS);
@@ -142,6 +165,51 @@ export function createTimelineSlots(options: {
     slot.Fill(known);
     if (known) refilled.set(slot, performance.now());
     rest();
+  };
+  // iOS drops a scroll write made mid-scroll, so what a guessed height was out by is taken from the
+  // guesses furthest below: the rows on screen stay the same distance from the end.
+  const even = (heights: ReadonlyMap<ISlot, number>) => {
+    const view = options.scroller().getBoundingClientRect();
+    let over = 0;
+    for (const [slot, was] of heights) {
+      const { bottom, height } = slot.Element.getBoundingClientRect();
+      if (bottom > view.top) over += height - was;
+    }
+    if (over === 0) return;
+    const spare = [...stale]
+      .map((slot) => ({ Slot: slot, Box: slot.Element.getBoundingClientRect() }))
+      .filter(({ Box }) => Box.top > view.bottom)
+      .sort((left, right) => right.Box.top - left.Box.top);
+    for (const { Slot, Box } of spare) {
+      const height = Math.max(0, Box.height - over);
+      over -= Box.height - height;
+      Slot.Empty(height);
+      if (over === 0) break;
+    }
+    flush();
+  };
+  const draw = (coming: readonly ISlot[]) => {
+    const guessed = new Map<ISlot, number>();
+    for (const slot of coming) {
+      if (stale.has(slot)) guessed.set(slot, slot.Element.getBoundingClientRect().height);
+      fill(slot);
+    }
+    if (guessed.size === 0) return;
+    steadily(() => {
+      flush();
+      even(guessed);
+    });
+  };
+  const drawNear = () => {
+    const view = options.scroller().getBoundingClientRect();
+    const margin = view.height * FILL_SCREENS;
+    draw(
+      [...slots.values()].filter((slot) => {
+        if (slot.Filled()) return false;
+        const { top, bottom } = slot.Element.getBoundingClientRect();
+        return bottom > view.top - margin && top < view.bottom + margin;
+      }),
+    );
   };
 
   const use = (target: EventTarget | null) => {
@@ -187,20 +255,20 @@ export function createTimelineSlots(options: {
     const slotOf = (element: Element) => slots.get(ids.get(element) ?? "");
     const margin = (screens: number) => ({ root, rootMargin: `${screens * 100}% 0px` });
     near = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        const slot = slotOf(entry.target);
-        if (entry.isIntersecting && slot !== undefined) fill(slot);
-      }
+      draw(
+        entries.flatMap(({ isIntersecting, target }) =>
+          isIntersecting ? (slotOf(target) ?? []) : [],
+        ),
+      );
     }, margin(FILL_SCREENS));
+    // Only says which to look at: reports from two frames can come together, so one can be out of date.
     far = new IntersectionObserver((entries) => {
-      const keeps = keeper();
-      for (const entry of entries) {
-        const slot = slotOf(entry.target);
-        if (entry.isIntersecting || slot === undefined || !slot.Filled()) continue;
-        if (keeps(slot, ids.get(entry.target)!)) continue;
-        refilled.delete(slot);
-        slot.Empty(entry.boundingClientRect.height);
+      const left = new Map<string, ISlot>();
+      for (const { isIntersecting, target } of entries) {
+        const slot = slotOf(target);
+        if (!isIntersecting && slot !== undefined) left.set(ids.get(target)!, slot);
       }
+      if (left.size > 0) sweep(left);
     }, margin(EMPTY_SCREENS));
   };
   onCleanup(() => {
@@ -212,10 +280,29 @@ export function createTimelineSlots(options: {
   });
 
   return {
+    Reserve: (rows) => {
+      const known = [...slots.values()].filter((slot) => !stale.has(slot));
+      const total = known.reduce(
+        (sum, slot) => sum + slot.Element.getBoundingClientRect().height,
+        0,
+      );
+      const height = known.length === 0 ? UNKNOWN_HEIGHT : total / known.length;
+      for (const id of rows) reserved.set(id, height);
+    },
+    Reserved: (id) => {
+      const height = reserved.get(id) ?? null;
+      reserved.delete(id);
+      return height;
+    },
+    Guessing: () => stale.size > 0,
     Add: (id, slot) => {
       if (near === undefined) observe();
       slots.set(id, slot);
       ids.set(slot.Element, id);
+      if (!slot.Filled()) {
+        stale.add(slot);
+        rest();
+      }
       near!.observe(slot.Element);
       far!.observe(slot.Element);
       return () => {
@@ -255,9 +342,9 @@ export function TimelineSlot(props: {
   onFocus: (box: HTMLElement, from: EventTarget | null) => void;
   children: JSX.Element;
 }) {
-  const [emptied, setEmptied] = createSignal<number | null>(null);
+  let box = untrack(() => props.slots?.Reserved(props.id) ?? null);
+  const [emptied, setEmptied] = createSignal<number | null>(box);
   const [floor, setFloor] = createSignal<number | null>(null);
-  let box: number | null = null;
   const attach = cleanupRef((element: HTMLDivElement) =>
     untrack(() =>
       props.slots?.Add(props.id, {

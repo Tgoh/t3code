@@ -132,6 +132,7 @@ import {
   followAfterScroll,
   grow,
   INITIAL_ROWS,
+  initialFirst,
   trimToTail,
 } from "./timelineWindow";
 import { TURN_OFFSET, turnStep } from "./turnSteps";
@@ -555,6 +556,7 @@ const ThreadConversationBody = (
   const settle = (cause: string) => {
     scrolling = false;
     pageTarget = null;
+    heading = null;
     clearTimeout(quietTimer);
     quietTimer = undefined;
     trace(`quiet ${cause} ${at()}`);
@@ -630,6 +632,8 @@ const ThreadConversationBody = (
     window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
   // Repeated keys step from where the running animation is headed, not from where it is.
   let pageTarget: number | null = null;
+  /** The row a scroll is following, whose place changes as the rows on the way are drawn. */
+  let heading: HTMLElement | null = null;
   const scrollFromComposer = (key: IComposerScrollKey) => {
     release();
     keyScroll.stop();
@@ -644,7 +648,9 @@ const ThreadConversationBody = (
     const top = -(scroller.scrollHeight - scroller.clientHeight);
     if (key === "Home") {
       pageTarget = null;
-      scroller.scrollTo({ top, behavior });
+      if (slots?.Guessing() === true)
+        keyScroll.to(() => scroller.clientHeight - scroller.scrollHeight);
+      else scroller.scrollTo({ top, behavior });
       return;
     }
     const page = Math.max(
@@ -707,10 +713,15 @@ const ThreadConversationBody = (
     release();
     if (leavesEnd) setStuck(false);
     startOwnScroll();
-    const top = -(scroller.scrollHeight - scroller.clientHeight);
-    const target = scroller.scrollTop + offsetOf(row) - TURN_OFFSET;
-    pageTarget = Math.min(0, Math.max(top, target));
-    scroller.scrollTo({ top: pageTarget, behavior: scrollBehavior() });
+    const target = () => {
+      const top = -(scroller.scrollHeight - scroller.clientHeight);
+      return Math.min(0, Math.max(top, scroller.scrollTop + offsetOf(row) - TURN_OFFSET));
+    };
+    pageTarget = target();
+    if (slots?.Guessing() === true) {
+      heading = row;
+      keyScroll.to(target);
+    } else scroller.scrollTo({ top: pageTarget, behavior: scrollBehavior() });
   };
   /** Goes to a row that `attribute` marks with its id, adding the earlier rows down to it first. */
   const goToRow = (id: string, attribute: "data-reply" | "data-user-message"): boolean => {
@@ -894,14 +905,54 @@ const ThreadConversationBody = (
     while (at > 0 && !startsAt(ids[at]!)) at -= 1;
     return at;
   };
+  let touched: EventTarget | null = null;
+  const slots = light
+    ? createTimelineSlots({
+        scroller: () => scroller,
+        keeper: () => {
+          // Once for all the slots: reading the selection lays the page out.
+          const selection = getSelection();
+          const selected =
+            selection === null || selection.isCollapsed ? null : selection.getRangeAt(0);
+          // The first and last hold the headings a screen reader's own navigation wraps between.
+          const first = untrack(responses)?.Starts[0];
+          const last = untrack(lastStart);
+          // A menu or dialog a row opened goes with the row.
+          const covered = untrack(overlays.open);
+          return (slot, id) =>
+            covered ||
+            id === first ||
+            id === last ||
+            slot.contains(holding) ||
+            slot.contains(heading) ||
+            slot.contains(document.activeElement) ||
+            (touching && touched instanceof Node && slot.contains(touched)) ||
+            selected?.intersectsNode(slot) === true;
+        },
+        busy: () => touching || scrolling,
+      })
+    : null;
   interface ITimelineWindow {
     Ids: readonly string[];
     First: number;
     Floor: number;
   }
+  /** Leaves undrawn the rows between those about to come in at `first` and those from `until`. */
+  const reserve = (ids: readonly string[], first: number, until: number) => {
+    if (first + INITIAL_ROWS < until) slots?.Reserve(ids.slice(first + INITIAL_ROWS, until));
+  };
+  /** Leaves undrawn all but the first of the rows loaded above a reader near `below`. */
+  const reserveAbove = (ids: readonly string[], below: number) => {
+    if (below <= INITIAL_ROWS) return;
+    // The page can have ended partway into the response the reader is at.
+    slots?.Reserve(ids.slice(1, Math.min(below - INITIAL_ROWS, snap(ids, below))));
+  };
   const placed = (held: ITimelineWindow, ids: readonly string[], isStuck: boolean) => {
     const moved = firstAfterChange(held.Ids, ids, held.First, saved?.RowId ?? null);
-    return snap(ids, isStuck ? trimToTail(ids.length, moved, held.Floor) : moved);
+    const first = snap(ids, isStuck ? trimToTail(ids.length, moved, held.Floor) : moved);
+    if (held.Ids.length === 0) reserve(ids, first, initialFirst(ids.length));
+    else if (first === 0 && held.First === 0) reserveAbove(ids, ids.indexOf(held.Ids[0]!));
+    return first;
   };
   const [timeline, setTimeline] = createSignal<ITimelineWindow>(
     untrack(() => {
@@ -926,32 +977,6 @@ const ThreadConversationBody = (
     segmentResponses(previous, windowIds(), startsAt),
   );
   const lastStart = () => responses()?.Starts.at(-1);
-  let touched: EventTarget | null = null;
-  const slots = light
-    ? createTimelineSlots({
-        scroller: () => scroller,
-        keeper: () => {
-          // Once for all the slots: reading the selection lays the page out.
-          const selection = getSelection();
-          const selected =
-            selection === null || selection.isCollapsed ? null : selection.getRangeAt(0);
-          // The first and last hold the headings a screen reader's own navigation wraps between.
-          const first = untrack(responses)?.Starts[0];
-          const last = untrack(lastStart);
-          // A menu or dialog a row opened goes with the row.
-          const covered = untrack(overlays.open);
-          return (slot, id) =>
-            covered ||
-            id === first ||
-            id === last ||
-            slot.contains(holding) ||
-            slot.contains(document.activeElement) ||
-            (touching && touched instanceof Node && slot.contains(touched)) ||
-            selected?.intersectsNode(slot) === true;
-        },
-        busy: () => touching || scrolling,
-      })
-    : null;
   /** Draws the rows of the response that holds `id`, where they were taken out of the page. */
   const showResponse = (id: string) => {
     const held = untrack(responses);
@@ -970,6 +995,8 @@ const ThreadConversationBody = (
   };
   const reachedTop = () => timeline().First === 0;
   const growTo = (target: number, isStuck: boolean) => {
+    const { Ids, First } = untrack(timeline);
+    reserve(Ids, snap(Ids, target), First);
     setTimeline((held) => ({
       ...held,
       First: snap(held.Ids, target),

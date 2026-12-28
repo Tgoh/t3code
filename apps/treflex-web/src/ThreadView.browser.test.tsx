@@ -2,7 +2,7 @@ import { render } from "@solidjs/web";
 import { flush } from "solid-js";
 import { fireTimer, settled } from "treflex";
 import { TreflexProvider } from "treflex-solid";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "./index.css";
@@ -643,6 +643,121 @@ describe("drawing only the messages near the view", () => {
     );
     // Message 21 shows below the reply, so it's the turn being read.
     await vi.waitFor(() => expect(view.top(22)).toBe(TURN_OFFSET));
+  });
+
+  describe("on the way to a far message", () => {
+    const COUNT = 60;
+    /** Turns of 1 to 9 replies, so that no guess at a height is right. */
+    const uneven = async () => {
+      const server = await open();
+      await send(server, turns(Array.from({ length: COUNT }, (_, turn) => 1 + ((turn * 7) % 9))));
+      const view = show(server);
+      await painted();
+      return view;
+    };
+    const boxes = (view: { scroller: HTMLElement }) =>
+      view.scroller.querySelectorAll("[data-response]");
+    const wrongBelow = (
+      view: { scroller: HTMLElement },
+      turn: number,
+      known: Map<string, number>,
+    ) =>
+      [...view.scroller.querySelectorAll<HTMLElement>("[data-response]")].filter(
+        (box) =>
+          Number(box.dataset.response!.split("-")[1]) > turn &&
+          Math.abs(box.getBoundingClientRect().height - known.get(box.dataset.response!)!) > 1,
+      ).length;
+    /** Every response's own height, from a view of the same thread that has drawn them all. */
+    const known = async () => {
+      light = false;
+      const view = await uneven();
+      view.scroller.focus();
+      await userEvent.keyboard("{Home}");
+      await vi.waitFor(() => expect(boxes(view).length).toBe(COUNT));
+      const held = new Map(
+        [...view.scroller.querySelectorAll<HTMLElement>("[data-response]")].map((box) => [
+          box.dataset.response!,
+          box.getBoundingClientRect().height,
+        ]),
+      );
+      view.close();
+      light = true;
+      return held;
+    };
+
+    it("draws only the rows by it, and measures the rest without moving the reader", async () => {
+      const heights = await known();
+      const view = await uneven();
+      follow(8, 2);
+      expect(boxes(view).length).toBeGreaterThan(COUNT - 10);
+      expect(drawn(view).length).toBeLessThan(35);
+      await reached(view, 8, 2);
+      expect(wrongBelow(view, 8, heights)).toBeGreaterThan(0);
+      await vi.waitFor(() => {
+        const row = view.scroller.querySelector('[data-reply="reply-8-2"]')!;
+        const top = row.getBoundingClientRect().top - view.scroller.getBoundingClientRect().top;
+        expect(Math.abs(top - TURN_OFFSET)).toBeLessThan(2);
+        expect(wrongBelow(view, 8, heights)).toBe(0);
+      }, 5000);
+    });
+
+    it("stays at the very start on Home as shorter rows than guessed are drawn there", async () => {
+      const heights = await known();
+      const view = await uneven();
+      const { scroller } = view;
+      const fromStart = () =>
+        Math.round(scroller.scrollHeight - scroller.clientHeight + scroller.scrollTop);
+      scroller.focus();
+      await userEvent.keyboard("{Home}");
+      await vi.waitFor(() => {
+        expect(view.message(0)).not.toBeNull();
+        expect(wrongBelow(view, -1, heights)).toBe(0);
+      }, 5000);
+      expect(fromStart()).toBeLessThan(2);
+    });
+
+    it("draws rows of another height than guessed without a scroll write while the reader scrolls", async () => {
+      const view = await uneven();
+      const { scroller } = view;
+      follow(8, 2);
+      await reached(view, 8, 2);
+      const writes = vi.spyOn(scroller, "scrollBy");
+      for (let step = 0; step < 45; step += 1) {
+        const row = [...scroller.querySelectorAll<HTMLElement>("[data-reply]")].find(
+          (element) =>
+            element.getBoundingClientRect().top > scroller.getBoundingClientRect().top + 200,
+        )!;
+        const before = row.getBoundingClientRect().top;
+        scroller.scrollTop += 400;
+        await frame();
+        await frame();
+        expect(row.getBoundingClientRect().top).toBeCloseTo(before - 400, 0);
+      }
+      expect(writes).not.toHaveBeenCalled();
+    });
+  });
+
+  it("keeps the rows on screen when a report of them being far away comes late", async () => {
+    const callbacks: IntersectionObserverCallback[] = [];
+    const Real = window.IntersectionObserver;
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class extends Real {
+        constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+          super(callback, options);
+          callbacks.push(callback);
+        }
+      },
+    );
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const view = await long();
+    follow(20, 2);
+    await reached(view, 20, 2);
+    const target = view.scroller.querySelector('[data-response="said-20"]')!;
+    const late = { target, isIntersecting: false } as unknown as IntersectionObserverEntry;
+    for (const callback of callbacks) callback([late], null!);
+    flush();
+    expect(view.message(20)).not.toBeNull();
   });
 
   it("keeps the rows the reader used, and what they hold", async () => {
