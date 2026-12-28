@@ -6,6 +6,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  Errored,
   For,
   getOwner,
   lazy,
@@ -66,6 +67,7 @@ import {
 import { createOverlayStack, OverlayContext } from "./overlays";
 import { CloneToasts } from "./ProjectClone";
 import Root from "./Root";
+import { PageFailed } from "./PageFailed";
 import { SettingsView } from "./SettingsView";
 import { createKeyDispatcher, runPanelShortcut, terminalOwner } from "./shortcuts";
 import { Sidebar, SidebarToggle } from "./Sidebar";
@@ -618,6 +620,7 @@ const EnvironmentView = (props: { state: IEnvironment }) => {
 };
 
 const EnvironmentMainBody = () => {
+  const dispatch = useDispatch();
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
   const environmentSelectedOpenThread = useSelect(selectedOpenThread, environment);
@@ -659,9 +662,19 @@ const EnvironmentMainBody = () => {
         </Match>
         <Match when={environmentState().Local.WorkflowsPage} keyed>
           {(page) => (
-            <Loading>
-              <WorkflowsView state={page} />
-            </Loading>
+            <Errored
+              fallback={(error) => (
+                <PageFailed
+                  name="Workflows"
+                  error={error()}
+                  onClose={() => void dispatch(openView, environment, null)}
+                />
+              )}
+            >
+              <Loading>
+                <WorkflowsView state={page} />
+              </Loading>
+            </Errored>
           )}
         </Match>
         <Match when={environmentSelectedOpenThread()} keyed>
