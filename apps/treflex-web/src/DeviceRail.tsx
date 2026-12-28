@@ -5,15 +5,22 @@ import { createSignal, For, Show } from "solid-js";
 import { useDispatch, useEntity, useProvider } from "treflex-solid";
 
 import DeviceControls, { changeDevice } from "./DeviceControls";
+import { DeviceFoldControls } from "./DeviceFoldControls";
 import type { IDeviceStream } from "./deviceStream";
+import type { IDeviceView } from "./deviceView";
 import {
+  Box,
   Camera,
   ChevronLeft,
   Ellipsis,
   House,
+  Keyboard,
+  Maximize,
   Moon,
   Power,
   RotateCcw,
+  SlidersHorizontal,
+  Smartphone,
   Square,
   Sun,
   Type,
@@ -45,6 +52,9 @@ export function DeviceRail(props: {
   /** The host runs commands on the device, as Expo's and Simlock's don't. */
   commands: boolean;
   stream: IDeviceStream;
+  view: IDeviceView;
+  toolsOpen: boolean;
+  onTools: () => void;
   capturing: boolean;
   onScreenshot: () => void;
   onClose: () => void;
@@ -56,6 +66,7 @@ export function DeviceRail(props: {
   const settings = () => controlsState().Detail?.settings;
   const locked = () => controlsState().Pending || controlsState().Detail === null;
   const inputLost = () => !props.stream.state().InputConnected;
+  const streaming = () => props.stream.state().Status === "streaming";
   const simlock = () => props.hostKind === "simlock";
   const nextAppearance = () => (settings()?.appearance === "dark" ? "light" : "dark");
   return (
@@ -114,7 +125,7 @@ export function DeviceRail(props: {
         <Show when={props.platform === "ios" && !simlock()}>
           <RailButton
             label="Rotate device"
-            disabled={inputLost()}
+            disabled={inputLost() || (props.view.phone() && props.view.keyboardAttached())}
             onClick={() => props.stream.remote.rotate()}
           >
             <RotateCcw />
@@ -165,11 +176,19 @@ export function DeviceRail(props: {
               </For>
             </MenuRadioGroup>
           </RailMenu>
+          <RailButton
+            label="Device tools"
+            pressed={props.toolsOpen}
+            disabled={false}
+            onClick={props.onTools}
+          >
+            <SlidersHorizontal />
+          </RailButton>
         </Show>
         <Show when={!simlock()}>
           <RailButton
             label={props.capturing ? "Capturing screenshot" : "Save screenshot"}
-            disabled={props.stream.state().Status !== "streaming" || props.capturing}
+            disabled={!streaming() || props.capturing}
             onClick={props.onScreenshot}
           >
             <Camera />
@@ -186,7 +205,43 @@ export function DeviceRail(props: {
             {simlock() ? "Return device to the pool" : "Power off device"}
           </MenuItem>
         </RailMenu>
+        <RailDivider />
+        <RailButton
+          label="3D view"
+          pressed={props.view.phone()}
+          disabled={!streaming() || props.view.phoneBlocked() !== null}
+          blocked={props.view.phoneBlocked()}
+          onClick={props.view.showPhone}
+        >
+          <Box />
+        </RailButton>
+        <RailButton
+          label="Flat view"
+          pressed={!props.view.phone()}
+          disabled={!streaming()}
+          onClick={props.view.showFlat}
+        >
+          <Smartphone />
+        </RailButton>
+        <Show when={props.view.phone()}>
+          <Show when={props.view.keyboard}>
+            <RailButton
+              label={
+                props.view.keyboardAttached() ? "Detach Magic Keyboard" : "Attach Magic Keyboard"
+              }
+              pressed={props.view.keyboardAttached()}
+              disabled={false}
+              onClick={props.view.toggleKeyboard}
+            >
+              <Keyboard />
+            </RailButton>
+          </Show>
+          <RailButton label="Restore 3D view" disabled={false} onClick={props.view.resetView}>
+            <Maximize />
+          </RailButton>
+        </Show>
       </div>
+      <DeviceFoldControls stream={props.stream} view={props.view} />
     </aside>
   );
 }
@@ -197,22 +252,36 @@ function RailDivider() {
 
 function RailButton(props: {
   label: string;
+  /** Left out for a button that isn't a switch. */
+  pressed?: boolean;
   disabled: boolean;
+  /** Why the button can't be used, told in place of its name. */
+  blocked?: string | null;
   onClick: () => void;
   children: JSX.Element;
 }) {
+  const blocked = () => (props.disabled ? (props.blocked ?? null) : null);
+  // A disabled button takes no focus, so the span around it does, to show the reason.
   return (
-    <Button
-      size="icon-sm"
-      variant="ghost"
-      aria-label={props.label}
-      data-tip={props.label}
+    <span
+      class="inline-flex"
+      tabindex={blocked() === null ? undefined : 0}
+      role={blocked() === null ? undefined : "group"}
+      aria-label={blocked() === null ? undefined : props.label}
+      data-tip={blocked() ?? props.label}
       data-tip-side="left"
-      disabled={props.disabled}
-      onClick={() => props.onClick()}
     >
-      {props.children}
-    </Button>
+      <Button
+        size="icon-sm"
+        variant={props.pressed === true ? "secondary" : "ghost"}
+        aria-label={props.label}
+        aria-pressed={props.pressed === undefined ? undefined : props.pressed ? "true" : "false"}
+        disabled={props.disabled}
+        onClick={() => props.onClick()}
+      >
+        {props.children}
+      </Button>
+    </span>
   );
 }
 

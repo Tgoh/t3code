@@ -24,7 +24,7 @@ const cssOf = (style: TerminalSpanStyle) => ({
 });
 
 export const WORK_PRE =
-  "m-0 max-h-64 overflow-auto font-mono text-[11px] leading-[1.625] wrap-anywhere whitespace-pre-wrap text-secondary-label";
+  "m-0 max-h-64 overflow-auto font-mono text-(length:--font-size-code,11px) leading-[1.625] wrap-anywhere whitespace-pre-wrap text-secondary-label";
 
 const NOTE = "m-0 text-xs text-muted-foreground italic";
 

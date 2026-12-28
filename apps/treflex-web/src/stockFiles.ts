@@ -3,6 +3,15 @@
 // imports, which vite.config.ts and tsconfig.json each give a file without React. Listed in
 // docs/stock-logic.md.
 
+export {
+  DEFAULT_CODE_FONT_STACK,
+  DEFAULT_SANS_FONT_STACK,
+  displayFontFamily,
+  isFontFamilyAvailable,
+  isMonospaceFamily,
+  queryInstalledFontFamilies,
+  resolveDefaultFamilyLabel,
+} from "../../web/src/appearanceFonts";
 export { archiveImageUrl } from "../../web/src/components/files/archiveImageUrl";
 export type {
   BinaryWorkerRequest,

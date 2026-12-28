@@ -1,16 +1,24 @@
 // Follows apps/web/src/components/device/DeviceStreamView.tsx.
 import type { JSX } from "@solidjs/web";
 import type { DevicePlatform } from "@t3tools/contracts";
-import { createEffect, createSignal, Show } from "solid-js";
+import { createEffect, createSignal, For, Match, Show, Switch } from "solid-js";
 
 import { DeviceLoadingView } from "./DeviceParts";
-import { type IDeviceStream, screenAspect, screenRotation } from "./deviceStream";
+import { type IDeviceStream, keepsFrame, screenAspect, screenRotation } from "./deviceStream";
+import type { IDeviceView } from "./deviceView";
+import { DeviceDuoViewport, DevicePhoneViewport } from "./DeviceViewports";
 import { isPressMove } from "./pressPointer";
-import { fitDeviceFrame } from "./stockDevices";
+import {
+  type DeviceAxElement,
+  type DeviceHubTarget,
+  fetchDeviceAxTree,
+  fitDeviceFrame,
+} from "./stockDevices";
 import { Button } from "./ui/Button";
 import { cleanupRef } from "./ui/cleanupRef";
 
 const CONTROLS_RAIL_WIDTH = 56;
+const AX_POLL_MS = 2_000;
 const NOTE = "pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-2";
 const NOTE_TEXT = "rounded-md bg-background/85 px-2 py-1 text-xs text-muted-foreground";
 
@@ -23,19 +31,47 @@ interface IPress {
 
 const clamp = (value: number): number => Math.min(1, Math.max(0, value));
 
+const percent = (share: number): string => `${share * 100}%`;
+
+function AxFrame(props: { element: DeviceAxElement }) {
+  return (
+    <div
+      class="absolute border border-info/80 bg-info/10"
+      style={{
+        left: percent(props.element.x),
+        top: percent(props.element.y),
+        width: percent(props.element.width),
+        height: percent(props.element.height),
+      }}
+    >
+      <Show when={props.element.label}>
+        {(label) => (
+          <span class="absolute -top-3.5 left-0 max-w-full truncate rounded-sm bg-info px-1 text-3xs leading-3.5 text-white">
+            {label()}
+          </span>
+        )}
+      </Show>
+    </div>
+  );
+}
+
 /** A device's live screen, which takes touches, keys and pasted text. */
 export function DeviceStreamView(props: {
   stream: IDeviceStream;
+  view: IDeviceView;
   platform: DevicePlatform;
   name: string;
   description: string;
-  /** The controls down the right side, which the screen leaves room for. */
+  /** The device whose accessibility frames to draw over the picture, while they're wanted. */
+  axTarget: DeviceHubTarget | null;
+  /** The controls down the right side, which the flat screen leaves room for. */
   children?: JSX.Element;
 }) {
   const state = () => props.stream.state();
   const remote = () => props.stream.remote;
   // Reading `props.children` builds the controls again, so it's read once, where they're shown.
-  const railWidth = "children" in props ? CONTROLS_RAIL_WIDTH : 0;
+  const hasRail = "children" in props;
+  const railWidth = () => (hasRail && !props.view.phone() ? CONTROLS_RAIL_WIDTH : 0);
   const [host, setHost] = createSignal({ Width: 0, Height: 0 });
   let screenHost: HTMLDivElement | undefined;
   let press: IPress | null = null;
@@ -45,13 +81,37 @@ export function DeviceStreamView(props: {
       if (!connected) press = null;
     },
   );
+  const [axElements, setAxElements] = createSignal<readonly DeviceAxElement[]>([]);
+  createEffect(
+    () => props.axTarget,
+    (target) => {
+      if (target === null) return;
+      const controller = new AbortController();
+      let next: ReturnType<typeof setTimeout> | undefined;
+      const read = async () => {
+        try {
+          const { elements } = await fetchDeviceAxTree(target, controller.signal);
+          if (!controller.signal.aborted) setAxElements(elements);
+        } catch {
+          // The last frames stay up until a read works.
+        }
+        if (!controller.signal.aborted) next = setTimeout(() => void read(), AX_POLL_MS);
+      };
+      void read();
+      return () => {
+        controller.abort();
+        clearTimeout(next);
+        setAxElements([]);
+      };
+    },
+  );
 
   const frame = () =>
     fitDeviceFrame(
       screenAspect(props.platform, state().Screen),
       host().Width,
       host().Height,
-      railWidth,
+      railWidth(),
     );
   const mediaStyle = (): JSX.CSSProperties => {
     const { width, height } = frame();
@@ -73,13 +133,6 @@ export function DeviceStreamView(props: {
       transform: `rotate(${rotation}deg)`,
     };
   };
-  // The image goes blank while it reconnects, so only the canvas keeps its last frame.
-  const keepsFrame = () =>
-    state().Status === "connecting" &&
-    state().HasFrame &&
-    state().InputConnected &&
-    state().Screen !== null &&
-    state().MjpegUrl === null;
   const failed = () => state().Status === "error";
 
   const pointOf = (event: PointerEvent & { currentTarget: HTMLElement }) => {
@@ -117,7 +170,7 @@ export function DeviceStreamView(props: {
             return () => observer.disconnect();
           }),
         ]}
-        class={`relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden rounded-[inherit] outline-none after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring ${railWidth === 0 ? "" : "pr-14"}`}
+        class={`relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden rounded-[inherit] outline-none after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring ${railWidth() === 0 ? "" : "pr-14"}`}
         tabindex={0}
         role="application"
         aria-label={props.platform === "ios" ? "iOS Simulator screen" : "Android Emulator screen"}
@@ -140,7 +193,7 @@ export function DeviceStreamView(props: {
         }}
       >
         <div
-          class="relative touch-none select-none"
+          class={`relative touch-none select-none ${props.view.phone() ? "invisible pointer-events-none" : ""}`}
           style={{ width: `${frame().width}px`, height: `${frame().height}px` }}
           onPointerDown={(event) => {
             if (event.button !== 0 || !state().InputConnected || press !== null) return;
@@ -182,7 +235,35 @@ export function DeviceStreamView(props: {
               style={mediaStyle()}
             />
           </Show>
+          <div class="pointer-events-none absolute inset-0" aria-hidden="true">
+            <For each={axElements()} keyed={false}>
+              {(element) => <AxFrame element={element()} />}
+            </For>
+          </div>
         </div>
+        <Switch>
+          <Match when={props.view.phone() && props.view.duo && props.view.model}>
+            {(model) => (
+              <DeviceDuoViewport
+                stream={props.stream}
+                model={model()}
+                onInputCancel={props.view.onInputCancel}
+                onResetReady={props.view.onResetReady}
+              />
+            )}
+          </Match>
+          <Match when={props.view.phone()}>
+            <DevicePhoneViewport
+              stream={props.stream}
+              profile={props.view.profile()}
+              model={props.view.model}
+              accessory={props.view.keyboardAttached() ? props.view.keyboard : null}
+              foldAngle={props.view.fold?.angle() ?? null}
+              onInputCancel={props.view.onInputCancel}
+              onResetReady={props.view.onResetReady}
+            />
+          </Match>
+        </Switch>
         <Show when={state().Status === "streaming" && !state().InputConnected}>
           <div class={NOTE}>
             <span class={NOTE_TEXT}>
@@ -192,12 +273,12 @@ export function DeviceStreamView(props: {
             </span>
           </div>
         </Show>
-        <Show when={keepsFrame()}>
+        <Show when={keepsFrame(state())}>
           <div class={`${NOTE} transition-opacity delay-2000 duration-0 starting:opacity-0`}>
             <span class={NOTE_TEXT}>Waiting for device video…</span>
           </div>
         </Show>
-        <Show when={state().Status !== "streaming" && !keepsFrame()}>
+        <Show when={state().Status !== "streaming" && !keepsFrame(state())}>
           <div class="absolute inset-0">
             <DeviceLoadingView
               name={props.name}

@@ -1,14 +1,16 @@
 // Follows ProjectSettingsPanel.tsx, ProjectsSettings.tsx and the project rows of
 // ProjectDefaultsSettings.tsx in apps/web/src/components/settings.
-import { createMemo, For, Show, untrack } from "solid-js";
+import { createMemo, For, onSettled, Show, untrack } from "solid-js";
 import { useDispatch, useEntity, useProvider } from "treflex-solid";
 
 import { ProjectBadge } from "./brand";
+import { ProjectActions } from "./DefaultActions";
 import Environment from "./Environment";
 import { ChevronRight, FolderOpen, FolderPlus } from "./icons";
 import type { IWireServerConfig } from "./Infrastructure/settings";
 import type { IWireProject } from "./Infrastructure/wire";
 import { useNavigation } from "./navigation";
+import ProjectFile, { emptyProjectFile, type IProjectFile, readProjectFile } from "./projectFile";
 import {
   GROUPING_LABELS,
   groupingKey,
@@ -30,19 +32,34 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./u
 const WORKSPACE_LABELS = { local: "Current checkout", worktree: "New worktree" } as const;
 const SELECT = "w-full md:w-auto md:min-w-44";
 
-/** Where the project's new threads start, which it inherits until it has its own. */
-export function ProjectNewThreads(props: { project: IWireProject }) {
+/** How the project's new threads start and its actions, which its `t3.json` can also give. */
+export function ProjectDefaults(props: { project: IWireProject }) {
+  const root = untrack(() => props.project.workspaceRoot);
   const environmentState = useEntity(useProvider(Environment));
+  const dispatch = useDispatch();
+  const file = useProvider(ProjectFile, emptyProjectFile);
+  const fileState = useEntity(file);
+  onSettled(() => void dispatch(readProjectFile, file, environmentState().EnvironmentId, root));
   return (
-    <Show when={environmentState().Replica.Config}>
-      {(config) => <NewThreadRows project={props.project} config={config()} />}
-    </Show>
+    <>
+      <Show when={environmentState().Replica.Config}>
+        {(config) => (
+          <NewThreadRows project={props.project} config={config()} fileMode={fileState().EnvMode} />
+        )}
+      </Show>
+      <ProjectActions project={props.project} file={fileState()} />
+    </>
   );
 }
 
-function NewThreadRows(props: { project: IWireProject; config: IWireServerConfig }) {
+function NewThreadRows(props: {
+  project: IWireProject;
+  config: IWireServerConfig;
+  fileMode: IProjectFile["EnvMode"];
+}) {
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
+  const workspace = () => projectWorkspace(props.config, props.project, props.fileMode);
   const choice = createMemo(() => projectModelChoice(props.config, props.project));
   const own = createMemo(() => projectOverrides(props.config, props.project));
   const save = <K extends keyof IProjectOverrides>(
@@ -109,15 +126,13 @@ function NewThreadRows(props: { project: IWireProject; config: IWireServerConfig
         description="Where new threads in this project start."
         control={
           <Select
-            value={projectWorkspace(props.config, props.project)}
+            value={workspace()}
             onValueChange={(mode) => {
               if (mode === "local" || mode === "worktree") save("defaultThreadEnvMode", mode);
             }}
           >
             <SelectTrigger size="sm" class={SELECT} aria-label="Workspace">
-              <SelectValue>
-                {WORKSPACE_LABELS[projectWorkspace(props.config, props.project)]}
-              </SelectValue>
+              <SelectValue>{WORKSPACE_LABELS[workspace()]}</SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
               <SelectItem value="local">{WORKSPACE_LABELS.local}</SelectItem>

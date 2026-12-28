@@ -10,9 +10,11 @@ import {
   globalIdleCompaction,
   IDLE_COMPACTION_MODES,
   idleCompactionPatch,
-  MAX_TERMINAL_FONT_SIZE,
+  MAX_APPEARANCE_CONTRAST,
+  MAX_GLASS_OPACITY,
   MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
-  MIN_TERMINAL_FONT_SIZE,
+  MIN_APPEARANCE_CONTRAST,
+  MIN_GLASS_OPACITY,
   readsIdleCompactionModes,
   type ServerSettings,
   type WorktreeCleanupRules,
@@ -144,6 +146,7 @@ export type ISettingControl =
   | { Kind: "text"; Placeholder: string; Folder?: true }
   | { Kind: "textarea"; Placeholder: string }
   | { Kind: "number"; Min: number; Max: number }
+  | { Kind: "slider"; Min: number; Max: number; Step: number; Unit: string }
   /** A switch with an age in days while it's on; the value is the age, or `RETENTION_OFF`. */
   | { Kind: "days"; Min: number }
   /** A picker that reads and saves the setting itself; the row's own value is only for its reset. */
@@ -453,11 +456,41 @@ const GENERAL: ISettingsSection[] = [
   },
 ];
 
-// Follows AppearanceSettingsPanel.tsx; the color scheme sits above these in its own control.
+export const SEPARATE_FONTS_ID = "separateFonts";
+
+// Follows AppearanceSettingsPanel.tsx; the color scheme and the fonts have controls of their own.
 const APPEARANCE: ISettingsSection[] = [
   {
     Title: "Interface",
     Rows: [
+      clientRow("appearanceContrast", {
+        Id: "appearanceContrast",
+        Title: "Contrast",
+        Description: "Adjust the contrast of colors and borders across the interface.",
+        Control: {
+          Kind: "slider",
+          Min: MIN_APPEARANCE_CONTRAST,
+          Max: MAX_APPEARANCE_CONTRAST,
+          Step: 5,
+          Unit: "%",
+        },
+        Default: DEFAULT_CLIENT_SETTINGS.appearanceContrast,
+        Applied: true,
+      }),
+      clientRow("glassOpacity", {
+        Id: "glassOpacity",
+        Title: "Glass opacity",
+        Description: "Higher values make menus, dialogs, and the composer more solid.",
+        Control: {
+          Kind: "slider",
+          Min: MIN_GLASS_OPACITY,
+          Max: MAX_GLASS_OPACITY,
+          Step: 5,
+          Unit: "%",
+        },
+        Default: DEFAULT_CLIENT_SETTINGS.glassOpacity,
+        Applied: true,
+      }),
       clientRow("sharedPanelWidth", {
         Id: "sharedPanelWidth",
         Title: "Shared panel width",
@@ -490,10 +523,12 @@ const APPEARANCE: ISettingsSection[] = [
         Control: switchControl,
         Applied: true,
       }),
-      clientRow("wordWrap", {
-        Id: "wordWrap",
-        Title: "Word wrap",
-        Description: "Wrap long lines in code blocks, diffs, and file previews by default.",
+    ],
+    Advanced: [
+      clientRow("persistComposerContextStrip", {
+        Id: "persistComposerContextStrip",
+        Title: "Composer context",
+        Description: "Keep branch and worktree controls below the composer after a thread starts.",
         Control: switchControl,
         Applied: true,
       }),
@@ -502,32 +537,10 @@ const APPEARANCE: ISettingsSection[] = [
   {
     Title: "Typography",
     Rows: [
-      clientRow("fontFamilyTerminal", {
-        Id: "fontFamilyTerminal",
-        Title: "Terminal font",
-        Description:
-          "Terminal output, independent from code blocks and diffs. Name a monospace font installed on this device.",
-        Control: { Kind: "text", Placeholder: "Default" },
-        Default: DEFAULT_CLIENT_SETTINGS.fontFamilyTerminal,
-        Applied: true,
-      }),
-      clientRow("fontSizeTerminal", {
-        Id: "fontSizeTerminal",
-        Title: "Terminal font size",
-        Description: `From ${MIN_TERMINAL_FONT_SIZE} to ${MAX_TERMINAL_FONT_SIZE} pixels.`,
-        Control: { Kind: "number", Min: MIN_TERMINAL_FONT_SIZE, Max: MAX_TERMINAL_FONT_SIZE },
-        Default: DEFAULT_CLIENT_SETTINGS.fontSizeTerminal,
-        Applied: true,
-      }),
-    ],
-  },
-  {
-    Title: "Advanced",
-    Rows: [
-      clientRow("persistComposerContextStrip", {
-        Id: "persistComposerContextStrip",
-        Title: "Composer context",
-        Description: "Keep branch and worktree controls below the composer after a thread starts.",
+      clientRow("wordWrap", {
+        Id: "wordWrap",
+        Title: "Word wrap",
+        Description: "Wrap long lines in code blocks, diffs, and file previews by default.",
         Control: switchControl,
         Applied: true,
       }),
@@ -1822,6 +1835,24 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
     Title: "Thread details",
     Page: "appearance",
     Description: "Choose what the thread details card shows",
+  },
+  {
+    Id: "fontFamilySans",
+    Title: "Interface font",
+    Page: "appearance",
+    Description: "Typography typeface family text",
+  },
+  {
+    Id: "fontFamilyCode",
+    Title: "Monospace font",
+    Page: "appearance",
+    Description: "Typography typeface family size code font terminal font diffs",
+  },
+  {
+    Id: SEPARATE_FONTS_ID,
+    Title: "Separate fonts",
+    Page: "appearance",
+    Description: "Typography prompt font code font terminal font size",
   },
   { Id: "providers", Title: "Providers", Page: "providers", Description: "Enable provider status" },
   { Id: "models", Title: "Models", Page: "providers", Description: "Hide reorder favorite filter" },
