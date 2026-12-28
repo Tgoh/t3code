@@ -10,7 +10,6 @@ import {
 import {
   formatCount,
   formatDayShort,
-  formatHourShort,
   formatPercent,
   formatTokens,
   formatUsd,
@@ -75,7 +74,7 @@ import { METRIC_COMMANDS, PERIOD_COMMANDS } from "./usageShortcuts";
 import { useNavigation } from "./navigation";
 import { SidebarToggle } from "./Sidebar";
 import { UsageAccessQuestion } from "./UsageAccess";
-import { clockNow } from "./timestamps";
+import { clockNow, usesHour12 } from "./timestamps";
 import { Alert, AlertTitle } from "./ui/Alert";
 import { Button, buttonVariants } from "./ui/Button";
 import { Presence } from "./ui/Presence";
@@ -85,9 +84,9 @@ import { ScrollArea } from "./ui/ScrollArea";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/Select";
 import { Skeleton } from "./ui/Skeleton";
 import { Toggle, ToggleGroup } from "./ui/ToggleGroup";
-import { costTypeSegments, speedCostSegments, tokenTypeSegments } from "./usageChart";
+import { costTypeSegments, hourRowLabel, speedCostSegments, tokenTypeSegments } from "./usageChart";
 import { minute } from "./Infrastructure/clock";
-import { openView, usageAccessRequests } from "./Settings";
+import { openView, timestampFormat, usageAccessRequests } from "./Settings";
 import { setPreferences } from "./Preferences";
 
 const loading = "m-0 px-4 text-[13px] text-muted-foreground";
@@ -445,7 +444,9 @@ function UsageOverview(props: {
   const periods = createMemo((): ReadonlyArray<DailyTotals | HourlyTotals> =>
     (hourly() ? props.usage.hourly : props.usage.daily).toReversed(),
   );
-  const environmentState = useEntity(useProvider(Environment));
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const timeFormat = useSelect(timestampFormat, environment);
   const sharesChatGpt = () =>
     ((environmentState().Replica.Config?.providers ?? []) as readonly ServerProvider[]).some(
       usesChatGptSharing,
@@ -665,7 +666,12 @@ function UsageOverview(props: {
                       <tr>
                         <td class={`${CELL} pl-2 text-left whitespace-nowrap text-foreground`}>
                           {"hourStart" in period
-                            ? formatHourShort(period.hourStart, props.input.timeZone)
+                            ? hourRowLabel(
+                                period.hourStart,
+                                props.usage.hourly.map((row) => row.hourStart),
+                                props.input.timeZone,
+                                usesHour12(timeFormat()),
+                              )
                             : formatDayShort(period.day)}
                         </td>
                         <For each={providers()}>

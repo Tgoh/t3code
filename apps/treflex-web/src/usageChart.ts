@@ -1,4 +1,5 @@
 import type { UsageTokenTotals } from "@t3tools/contracts";
+import { formatDateTimeShort, formatHourShort } from "@t3tools/shared/usageFormat";
 import {
   type CategoryCost,
   isModelCostUnknown,
@@ -106,24 +107,36 @@ export const costTypeSegments = (cost: CategoryCost): IShareSegment[] => [
   { Label: "Other", Value: cost.unsplit >= 0.005 ? cost.unsplit : 0, Color: TYPE_COLORS.Other },
 ];
 
-export const tokenTypeSegments = (
-  tokens: Omit<UsageTokenTotals, "reasoningTokens">,
-): IShareSegment[] => [
-  { Label: "Input", Value: tokens.uncachedInputTokens, Color: TYPE_COLORS.Input },
-  { Label: "Cache read", Value: tokens.cachedInputTokens, Color: TYPE_COLORS.CacheRead },
-  { Label: "Cache write", Value: tokens.cacheCreationTokens, Color: TYPE_COLORS.CacheWrite },
-  { Label: "Output", Value: tokens.outputTokens, Color: TYPE_COLORS.Output },
-];
-
-/** `tokenTypeSegments` with thinking apart from the rest of the output. */
-export function thinkingTokenSegments(tokens: UsageTokenTotals): IShareSegment[] {
+export function tokenTypeSegments(tokens: UsageTokenTotals): IShareSegment[] {
   const { thinking, otherOutput } = splitOutputTokens(tokens);
-  if (thinking === 0) return tokenTypeSegments(tokens);
   return [
-    ...tokenTypeSegments(tokens).slice(0, -1),
+    { Label: "Input", Value: tokens.uncachedInputTokens, Color: TYPE_COLORS.Input },
+    { Label: "Cache read", Value: tokens.cachedInputTokens, Color: TYPE_COLORS.CacheRead },
+    { Label: "Cache write", Value: tokens.cacheCreationTokens, Color: TYPE_COLORS.CacheWrite },
     { Label: "Thinking", Value: thinking, Color: TYPE_COLORS.Other },
-    { Label: "Other output", Value: otherOutput, Color: TYPE_COLORS.Output },
+    {
+      Label: thinking > 0 ? "Other output" : "Output",
+      Value: otherOutput,
+      Color: TYPE_COLORS.Output,
+    },
   ];
+}
+
+/** An hour's name in a table of `hours`. The two ends show their dates when they'd read alike. */
+export function hourRowLabel(
+  hourStart: string,
+  hours: readonly string[],
+  timeZone: string,
+  hour12: boolean,
+): string {
+  const label = (hour: string) => formatHourShort(hour, timeZone, hour12);
+  const first = hours[0];
+  const last = hours.at(-1);
+  const alike =
+    first !== undefined && last !== undefined && first !== last && label(first) === label(last);
+  return alike && (hourStart === first || hourStart === last)
+    ? formatDateTimeShort(hourStart, timeZone, hour12)
+    : label(hourStart);
 }
 
 /** Null without input. A cache write counts as a miss, as its input was fully processed. */

@@ -11,10 +11,14 @@ import {
 } from "@t3tools/shared/usageFormat";
 import type { MergedUsage } from "@t3tools/shared/usageMerge";
 import { createMemo, createSignal, For, Show } from "solid-js";
+import { useProvider, useSelect } from "treflex-solid";
 
 import { ProviderIcon } from "./brand";
+import Environment from "./Environment";
 import { ChartNoAxesColumn } from "./icons";
 import type { IWireUsageInput } from "./Infrastructure/settings";
+import { timestampFormat } from "./Settings";
+import { usesHour12 } from "./timestamps";
 import { cleanupRef } from "./ui/cleanupRef";
 import { type IPoint, niceScale, smoothPath, tooltipCorner } from "./usageChart";
 import { figureClass, metricField, PROVIDERS } from "./usageProviders";
@@ -40,6 +44,7 @@ export function UsageChart(props: {
   metric: "cost" | "tokens";
   input: IWireUsageInput;
 }) {
+  const timeFormat = useSelect(timestampFormat, useProvider(Environment));
   const field = () => metricField(props.metric);
   const hourly = () => props.input.resolution === "hour";
   const points = createMemo((): ISlot[] => {
@@ -79,10 +84,17 @@ export function UsageChart(props: {
   const format = (value: number) =>
     props.metric === "tokens" ? formatTokens(value) : formatUsd(value);
   const label = (slot: string) =>
-    hourly() ? formatHourShort(slot, props.input.timeZone) : formatDayShort(slot);
+    hourly()
+      ? formatHourShort(slot, props.input.timeZone, usesHour12(timeFormat()))
+      : formatDayShort(slot);
   const fullLabel = (slot: string) =>
     hourly() && props.input.untilTime !== undefined
-      ? formatRelativeHourShort(slot, props.input.untilTime, props.input.timeZone)
+      ? formatRelativeHourShort(
+          slot,
+          props.input.untilTime,
+          props.input.timeZone,
+          usesHour12(timeFormat()),
+        )
       : label(slot);
   const ticks = () => {
     const count = points().length;

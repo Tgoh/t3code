@@ -26,7 +26,7 @@ import {
   costPerMillionTokens,
   costTypeSegments,
   speedCostSegments,
-  thinkingTokenSegments,
+  tokenTypeSegments,
 } from "./usageChart";
 import { UsageChart } from "./UsageProviderChart";
 import { PROVIDERS } from "./usageProviders";
@@ -112,7 +112,7 @@ export function UsageModelDialog(props: {
               </Show>
               <ShareBar
                 label="Tokens by type"
-                segments={thinkingTokenSegments(props.model.tokens)}
+                segments={tokenTypeSegments(props.model.tokens)}
                 format={formatTokens}
               />
               <Show when={usage().speedCost.fast + usage().speedCost.ultrafast > 0}>

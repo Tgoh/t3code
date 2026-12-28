@@ -5,7 +5,6 @@ import {
 } from "@t3tools/client-runtime/state/provider-instance-display";
 import type { JSX } from "@solidjs/web";
 import type { ProjectIconColor } from "@t3tools/contracts";
-import type { IconNode } from "lucide";
 import { useResource, useDispatch, useEntity, useProvider } from "treflex-solid";
 import { createMemo, createSignal, createUniqueId, For, Match, Show, Switch } from "solid-js";
 
@@ -14,6 +13,7 @@ import Environment from "./Environment";
 import { Icon } from "./Icon";
 import { FolderCode } from "./icons";
 import type { IWireProject } from "./Infrastructure/wire";
+import { lucideIcon } from "./lucideIcons";
 import type { IInstanceBadge } from "./modelOptions";
 import {
   faviconKey,
@@ -41,7 +41,7 @@ export function T3Mark(props: { class?: string; "aria-hidden"?: "true" }) {
 }
 
 // Each pair is Tailwind's -600 and -400, as in apps/web/src/projectIconColors.ts.
-const ICON_COLORS: Record<ProjectIconColor, string> = {
+export const ICON_COLORS: Record<ProjectIconColor, string> = {
   gray: "var(--muted-foreground)",
   red: "light-dark(oklch(57.7% 0.245 27.325), oklch(70.4% 0.191 22.216))",
   orange: "light-dark(oklch(64.6% 0.222 41.116), oklch(75% 0.183 55.934))",
@@ -88,24 +88,13 @@ function Monogram(props: { text: string; color: ProjectIconColor }) {
   );
 }
 
-type ILucideIcons = Record<string, IconNode | undefined>;
-const [lucideIcons, setLucideIcons] = createSignal<ILucideIcons>();
-let lucideLoading: Promise<void> | undefined;
-
-// The whole set loads as one chunk, and only once a project uses a lucide override.
 function LucideIcon(props: { name: string; color: ProjectIconColor }) {
-  lucideLoading ??= import("lucide/dist/esm/lucide/src/iconsAndAliases.js").then((module) => {
-    setLucideIcons(() => module as unknown as ILucideIcons);
-  });
-  const pascal = () =>
-    props.name
-      .split("-")
-      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-      .join("");
+  // On the svg itself, as a button colours the icons inside it.
+  const style = () => ({ color: ICON_COLORS[props.color] });
   return (
-    <span class="size-full [&_svg]:size-full" style={{ color: ICON_COLORS[props.color] }}>
-      <Show when={lucideIcons()?.[pascal()]} fallback={<FolderCode />}>
-        {(node) => <Icon name={props.name} node={node()} />}
+    <span class="size-full [&_svg]:size-full">
+      <Show when={lucideIcon(props.name)} fallback={<FolderCode style={style()} />}>
+        {(node) => <Icon name={props.name} node={node()} style={style()} />}
       </Show>
     </span>
   );
