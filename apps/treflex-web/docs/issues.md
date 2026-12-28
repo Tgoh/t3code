@@ -32,9 +32,9 @@ Replay and one provider are verified. A real Claude Haiku turn from this client 
 
 The RPC client decodes each stream item into `DateTime`s and the app encodes it back to hold plain data in the tree. This is negligible per delta (about 0.03 ms each way) but about 80 ms on a 1,000-item snapshot. If that matters, the fix is a protocol client without the decode, which `client-runtime` doesn't offer.
 
-## Mismatch: a cold open takes a full socket snapshot
+## Mismatch: a thread not opened here before waits for the server
 
-The stock client loads the first snapshot over HTTP and falls back to the socket, and seeds it from a thread cache it persists. This client always uses the socket and persists nothing, so a reload, or opening a thread not viewed in the last five minutes, waits for a snapshot. Reconnects and returns to a retained thread resume from the cursor.
+Both clients show the sidebar's list and any thread they've kept on the device at once and resume from there, and both ask the socket first for a thread they haven't. Stock also keeps the latest page of threads that finish while nobody views them, and the server's config, without which this client shows a model's slug for its name until the socket connects. When the socket's first try fails, stock loads the snapshot over HTTP, where this client asks HTTP only whether the thread exists and tries the socket again.
 
 ## Mismatch: `thread.removed` doesn't say why
 

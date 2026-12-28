@@ -179,7 +179,9 @@ export interface ISessionSwap {
 let active: EnvironmentSupervisor.EnvironmentSupervisor["Service"] | null = null;
 
 /** Installs a supervisor that `connectionMock` serves, holding a first session. */
-export function sessionSwap(config: unknown = {}): ISessionSwap {
+export function sessionSwap(
+  config: unknown = { environment: { serverVersion: "1.0.0" } },
+): ISessionSwap {
   let current = fakeSession(config);
   const session = Effect.runSync(SubscriptionRef.make(Option.some(current.session)));
   const state = Effect.runSync(

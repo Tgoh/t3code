@@ -13,6 +13,7 @@ import { createProvider } from "treflex-solid";
 
 import { type IEnvironment, followLive, init, newEnvironment } from "./Environment";
 import { environmentInfo } from "./Infrastructure/environmentInfo";
+import { keepOnlyCopiesOfEffect } from "./Infrastructure/threadCopy";
 import { toast } from "./Infrastructure/toasts";
 import { loadPages } from "./Settings";
 import { restoreFiles } from "./ThreadSession";
@@ -43,6 +44,7 @@ export const load = action(function* load(draft: IRoot): ActionGenerator {
   const info = yield* environmentInfo();
   draft.Label = info.Label;
   draft.BootstrapMethods = info.BootstrapMethods;
+  yield* keepOnlyCopiesOfEffect({ EnvironmentId: info.Authenticated ? info.EnvironmentId : null });
   if (!info.Authenticated) {
     draft.Phase = "unpaired";
     return;

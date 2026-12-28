@@ -58,6 +58,15 @@ import {
 import type { IShownNotification } from "./Infrastructure/notifications";
 import { clockNowEffect } from "./Infrastructure/preferences";
 import {
+  dropShellCopyEffect,
+  type IShellCopy,
+  type IShellItem,
+  type IShellOrigin,
+  type IShellRows,
+  isRows,
+  keepShellEffect,
+} from "./Infrastructure/shellCopy";
+import {
   emptyNotifyGate,
   type INotifyGate,
   type IThreadNotification,
@@ -88,12 +97,7 @@ import {
   observeInbox,
 } from "./inbox";
 import { faviconKey, faviconTarget, type IProjectFaviconTarget } from "./projectIcon";
-import type {
-  IWireProject,
-  IWireShellItem,
-  IWireShellSnapshot,
-  IWireThreadShell,
-} from "./Infrastructure/wire";
+import type { IWireProject, IWireShellItem, IWireThreadShell } from "./Infrastructure/wire";
 import { threadStarted, visibleThreadId } from "./checkout";
 import { byId, put, reconcile } from "./rows";
 import { liveScope } from "./threadSearch";
@@ -137,6 +141,8 @@ export interface IShell extends Entity<IShell> {
   Threads: Record<string, IWireThreadShell>;
   /** What the last snapshot left out of `Threads`, or null when it left out no settled thread. */
   OlderSettled: IOlderSettled | null;
+  /** The server snapshot the rows descend from, or null when its server's config wasn't known. */
+  Origin: IShellOrigin | null;
 }
 
 export function getDefaultShell(environmentId: string): Omit<IShell, "$Id"> {
@@ -146,10 +152,24 @@ export function getDefaultShell(environmentId: string): Omit<IShell, "$Id"> {
     Projects: {},
     Threads: {},
     OlderSettled: null,
+    Origin: null,
   };
 }
 
-const streamState = transientKind("Shell/StreamState", { Synchronized: false });
+const streamState = transientKind("Shell/StreamState", {
+  Synchronized: false,
+  /** The rows are the device's copy, and the server hasn't caught them up yet. */
+  FromCopy: false,
+  /** The device's copy was dropped because the stream ended on it, so the stream reopened without. */
+  CopyDropped: false,
+  /** A `Keep` is waiting to run. */
+  KeepDue: false,
+  Kept: false,
+});
+
+// Follows runCachePersistence in packages/client-runtime/src/state/cachePersistence.ts.
+const FIRST_KEEP_MS = 500;
+const KEEP_EVERY_MS = 10_000;
 
 export function* openShellStream(draft: IShell): ActionGenerator {
   yield* openResource(draft, "Shell/Stream", {
@@ -185,7 +205,7 @@ function applyEnrichment(draft: IShell, projects: IWireProject[], roots: string[
 
 // A row the snapshot leaves out only leaves the list: the shell trims idle subagents and older
 // settled threads, so nothing about the thread itself follows from its absence here.
-function applySnapshot(draft: IShell, snapshot: IWireShellSnapshot): void {
+function applySnapshot(draft: IShell, snapshot: IShellRows): void {
   draft.LastSequence = snapshot.snapshotSequence;
   draft.OlderSettled = olderSettledOf(snapshot);
   reconcile(
@@ -205,11 +225,75 @@ function applySnapshot(draft: IShell, snapshot: IWireShellSnapshot): void {
   );
 }
 
-function applyItem(draft: IShell, item: Exclude<IWireShellItem, { kind: "synchronized" }>): void {
+// Announces nothing, so nothing acts on rows that may be old: `synchronized` does it instead.
+function* showCopy(draft: IShell, copy: IShellCopy): ActionGenerator {
+  if (draft.LastSequence > 0) return;
+  applySnapshot(draft, copy.Snapshot);
+  draft.Origin = copy.Origin;
+  (yield* streamState(draft)).FromCopy = true;
+  const favicons = newFavicons(draft, {});
+  if (favicons.length > 0) yield* handOff(requestFavicons(draft, favicons));
+}
+
+/** The snapshot the server would send for the rows held now, or null when it couldn't be resumed. */
+function copyOf(draft: IShell): IShellCopy | null {
+  if (draft.Origin === null) return null;
+  const older = draft.OlderSettled;
+  const before = older === null ? null : Date.parse(older.Before);
+  return {
+    Origin: draft.Origin,
+    Snapshot: {
+      snapshotSequence: draft.LastSequence,
+      projects: Object.values(draft.Projects),
+      threads: Object.values(draft.Threads).filter(
+        (thread) =>
+          before === null ||
+          thread.settledOverride !== "settled" ||
+          thread.settledAt == null ||
+          Date.parse(thread.settledAt) >= before,
+      ),
+      ...(older === null
+        ? {}
+        : {
+            olderSettled: {
+              before: older.Before,
+              asOfSequence: older.AsOfSequence,
+              counts: Object.entries(older.Counts).map(([projectId, count]) => ({
+                projectId: projectId as IWireProject["id"],
+                count,
+              })),
+            },
+          }),
+    },
+  };
+}
+
+export const Keep = action(function* runKeep(draft: IShell): ActionGenerator {
+  yield* stopTimer(Keep, draft);
+  const stream = yield* streamState(draft);
+  stream.KeepDue = false;
+  const copy = stream.Synchronized ? copyOf(draft) : null;
+  if (copy === null) return;
+  stream.Kept = true;
+  yield* keepShellEffect({ EnvironmentId: draft.EnvironmentId, Copy: copy });
+});
+
+/** Keeps the rows soon after the first change, and then at most every `KEEP_EVERY_MS`. */
+function* keepLater(draft: IShell): ActionGenerator {
+  const stream = yield* streamState(draft);
+  if (stream.KeepDue || !stream.Synchronized || draft.Origin === null) return;
+  stream.KeepDue = true;
+  yield* startTimer(Keep, draft, { afterMs: stream.Kept ? KEEP_EVERY_MS : FIRST_KEEP_MS });
+}
+
+function applyItem(draft: IShell, item: Exclude<IShellItem, { kind: "synchronized" }>): void {
   if (item.kind === "snapshot") {
     if (item.resolvedRepositoryIdentityRoots !== undefined)
       applyEnrichment(draft, item.snapshot.projects, item.resolvedRepositoryIdentityRoots);
-    else applySnapshot(draft, item.snapshot);
+    else {
+      applySnapshot(draft, item.snapshot);
+      draft.Origin = item.Origin ?? null;
+    }
     return;
   }
   // Sent only to subscribers that pass httpSnapshotFallback, which shellStream.ts doesn't.
@@ -332,7 +416,7 @@ const countOlder = action(
 /** Applies a stream item, noting what it changes about the settled threads the shell left out. */
 function* followItem(
   draft: IShell,
-  item: Exclude<IWireShellItem, { kind: "synchronized" }>,
+  item: Exclude<IShellItem, { kind: "synchronized" }>,
 ): ActionGenerator {
   const id =
     item.kind === "thread.updated"
@@ -525,18 +609,42 @@ export const Stream = action(function* Stream(
   draft: IShell,
   message: ResourceDeliveryOf<"Shell/Stream">,
 ) {
+  const stream = yield* streamState(draft);
   if (isEnded(message)) {
-    (yield* streamState(draft)).Synchronized = false;
+    stream.Synchronized = false;
     yield* pauseNotify(draft);
+    const failed = message.$Ended.reason === "action-failed";
+    // A copy that fails to apply is rolled back with its `FromCopy`, and would fail on every reload.
+    const copyMayFail = stream.FromCopy || (failed && draft.LastSequence === 0);
+    const retry = copyMayFail && !stream.CopyDropped;
+    if (retry) {
+      stream.CopyDropped = true;
+      draft.LastSequence = 0;
+      yield* dropShellCopyEffect({ EnvironmentId: draft.EnvironmentId });
+    }
     // A batch the receiver failed would fail again on every reopen.
-    if (message.$Ended.reason !== "action-failed") yield* reopenLater(draft);
+    if (retry || !failed) yield* reopenLater(draft);
     return;
   }
-  if (!("Item" in message)) {
-    (yield* streamState(draft)).Synchronized = false;
+  if ("Copy" in message) {
+    yield* showCopy(draft, message.Copy);
+  } else if (!("Item" in message)) {
+    stream.Synchronized = false;
     yield* pauseNotify(draft);
   } else if (message.Item.kind === "synchronized") {
-    (yield* streamState(draft)).Synchronized = true;
+    stream.Synchronized = true;
+    const { throughSequence } = message.Item;
+    if (throughSequence !== undefined && throughSequence > draft.LastSequence)
+      draft.LastSequence = throughSequence;
+    if (stream.FromCopy) {
+      stream.FromCopy = false;
+      yield* publishToNearest(draft, "Shell/ThreadsArrived");
+      yield* publishToNearest(draft, "Shell/ChildApprovalsChanged");
+      yield* publishToNearest(draft, "Shell/ProjectsChanged");
+      yield* publishToNearest(draft, "Shell/ThreadsChanged");
+      yield* visitIfDue(draft);
+    }
+    yield* keepLater(draft);
     yield* followInbox(draft);
     yield* notifyChanges(draft);
     if ((yield* lastVisit(draft)).Unconfirmed !== null)
@@ -560,7 +668,14 @@ export const Stream = action(function* Stream(
           ? item.threadId
           : null;
     const askedBefore = updatedId !== null && asksApproval(draft.Threads[updatedId]);
+    if (isRows(item)) {
+      stream.FromCopy = false;
+      // A server restored from a backup is behind the copy, which `keepCopy` would hold on to.
+      if (item.snapshot.snapshotSequence < draft.LastSequence)
+        yield* dropShellCopyEffect({ EnvironmentId: draft.EnvironmentId });
+    }
     yield* followItem(draft, message.Item);
+    yield* keepLater(draft);
     if (arrives) yield* publishToNearest(draft, "Shell/ThreadsArrived");
     if (
       item.kind === "snapshot" ||
@@ -602,7 +717,7 @@ export const InboxGrace = action(function* InboxGrace(draft: IShell) {
   yield* scheduleInbox(draft, inbox, now);
 });
 
-named("Shell", { Stream, Reopen, NotifyRelease, InboxGrace, Recount });
+named("Shell", { Stream, Reopen, Keep, NotifyRelease, InboxGrace, Recount });
 
 export function* shellSynchronized(draft: IShell): SelectorGenerator<boolean> {
   return (yield* streamState(draft)).Synchronized;
