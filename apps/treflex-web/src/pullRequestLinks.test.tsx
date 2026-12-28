@@ -73,6 +73,7 @@ describe("a pull request link", () => {
 async function shown(text: string) {
   const onPage = vi.fn();
   const previewed = vi.fn(() => PREVIEW);
+  const threadCommand = vi.fn((_effect: { Command: { Kind: string } }): void => {});
   const server = await connect({
     address: THREAD_ID,
     commands: {
@@ -84,6 +85,7 @@ async function shown(text: string) {
         commits: [{ oid: OID, messageHeadline: "Drew the panel", committedDate: AT }],
       }),
       forgetPullRequest: () => {},
+      threadCommand,
       storeClientSettings: () => {},
     } as never,
   });
@@ -147,7 +149,7 @@ async function shown(text: string) {
   };
   const tabs = () =>
     pullRequestsOf(server.session().Panels.Right).map((panel) => panel.Reference.Number);
-  return { server, click, tabs, host, onPage, previewed };
+  return { server, click, tabs, host, onPage, previewed, threadCommand };
 }
 
 describe("resting on a pull request link", () => {
@@ -165,6 +167,52 @@ describe("resting on a pull request link", () => {
       const card = document.querySelector('[role="tooltip"]')?.textContent;
       for (const word of words) expect(card).toContain(word);
     });
+  });
+});
+
+describe("right-clicking a pull request link", () => {
+  it("links it to the thread or unlinks it, where the server can and the link is one", async () => {
+    const app = await shown(`[seven](${at(7)}#issuecomment-2) and [docs](https://x.dev)`);
+    const menu = (href: string) => {
+      app.host
+        .querySelector(`a[href="${href}"]`)!
+        .dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5 }),
+        );
+      flush();
+      const opened = [...document.querySelectorAll('[role="menu"]')].at(-1)!;
+      return [...opened.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    };
+    const names = (href: string) => menu(href).map((item) => item.textContent);
+    const press = async (words: string) => {
+      const item = menu(`${at(7)}#issuecomment-2`)[0]!;
+      expect(item.textContent).toBe(words);
+      item.click();
+      await settled();
+      flush();
+    };
+    const linked = async (sequence: number, pullRequests: object[]) => {
+      await app.server.sendShell({
+        kind: "thread.updated",
+        sequence,
+        location: "active",
+        thread: { ...thread(), archivedAt: null, settledAt: null, pullRequests },
+      } as unknown as IWireShellItem);
+      flush();
+    };
+    const key = { host: "github.com", repository: "acme/app", number: 7 };
+    const Key = { Host: key.host, Repository: key.repository, Number: key.number };
+    const sent = () => app.threadCommand.mock.lastCall?.[0].Command;
+
+    await linked(11, []);
+    expect(names("https://x.dev")).toEqual(["Open in system browser", "Copy Link"]);
+    await press("Link to thread");
+    expect(sent()).toMatchObject({ Kind: "linkPullRequest", ...Key });
+    const held = { source: "manual", linkedAt: AT, snapshot: null, stack: null };
+    await linked(12, [{ ...key, ...held, url: at(7) }]);
+    await press("Unlink from thread");
+    expect(sent()).toEqual({ Kind: "unlinkPullRequest", ...Key });
+    expect(names(`${at(6)}/files`)).toEqual(["Open in system browser", "Copy Link"]);
   });
 });
 

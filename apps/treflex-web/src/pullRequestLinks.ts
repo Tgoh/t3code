@@ -1,13 +1,22 @@
 import { resolveChangeRequestLinkTarget } from "@t3tools/client-runtime/change-request-links";
+import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import type { ProjectId } from "@t3tools/contracts";
 import { type Accessor, createContext, useContext } from "solid-js";
-import { useDispatch, useEntity, useProvider } from "treflex-solid";
+import type { Id } from "treflex";
+import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
-import Environment, { leaveWorkflows, workflowThreadId } from "./Environment";
+import Environment, { leaveWorkflows, threadCommand, workflowThreadId } from "./Environment";
 import type { IPullRequestReference } from "./Infrastructure/pullRequests";
 import type { IWireProject } from "./Infrastructure/wire";
-import { linkProjects, openPullRequest, openThreadPullRequest } from "./LinkedPullRequests";
-import { threadProjectId } from "./ThreadSession";
+import {
+  isLinkedHere,
+  linkProjects,
+  openPullRequest,
+  openThreadPullRequest,
+} from "./LinkedPullRequests";
+import { linkPullRequest } from "./newThreadWorkspace";
+import { type IThreadSession, threadProjectId } from "./ThreadSession";
+import { toastManager } from "./ui/toastStore";
 
 /** Opens a pull request where that isn't a thread's to do, as beside a page's list. */
 export const PullRequestOpener = createContext<
@@ -83,6 +92,44 @@ export function useOpenPullRequestLink(threadless = false) {
     else void dispatch(leaveWorkflows, environment).then(open);
     return true;
   };
+}
+
+// Follows apps/web/src/hooks/usePullRequestLinking.ts.
+/**
+ * Whether the pull request at `url` is linked to the session's thread, or null where it can't be
+ * or there's no session, and what changes that.
+ */
+export function useThreadLink(
+  session: Accessor<Id<IThreadSession> | null>,
+  url: Accessor<string>,
+  linkFailure: Accessor<string>,
+) {
+  const environment = useProvider(Environment);
+  const thread = useEntity(session);
+  const dispatch = useDispatch();
+  const selected = useSelect((held: IThreadSession) => isLinkedHere(held, url()), session);
+  const linked = () => selected() ?? null;
+  const link = async (held: IThreadSession) => {
+    const title = linkFailure();
+    const refused = await dispatch(linkPullRequest, held.$Id, url());
+    if (refused !== null) toastManager.add({ type: "error", title, description: refused });
+  };
+  const unlink = (held: IThreadSession) => {
+    const { host, repository, number } = sourceControlClients.parseChangeRequestUrl(url())!.link;
+    void dispatch(threadCommand, environment, held.ThreadId, {
+      Kind: "unlinkPullRequest",
+      Host: host,
+      Repository: repository,
+      Number: number,
+    });
+  };
+  const toggle = () => {
+    const held = thread();
+    if (held === undefined) return;
+    if (linked()) unlink(held);
+    else void link(held);
+  };
+  return { linked, toggle };
 }
 
 // Follows handlePrClick in apps/web/src/components/sidebar/SidebarThreadRow.tsx.

@@ -2493,7 +2493,7 @@ export function Markdown(props: {
               {(menu) => (
                 <LinkMenu
                   menu={menu()}
-                  inThread={files.thread !== null}
+                  threadId={files.thread?.().ThreadId ?? null}
                   onClose={() => setLinkMenu(null)}
                 />
               )}
