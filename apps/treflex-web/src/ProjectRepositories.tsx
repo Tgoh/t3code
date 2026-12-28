@@ -39,6 +39,7 @@ import {
 import { useDispatch, useEntity, useInFlight, useProvider } from "treflex-solid";
 
 import { browsePlatform } from "./addProjectPaths";
+import { PRESS_GUARD_MS } from "./ChildThreadApprovals";
 import Environment, { projectCommand } from "./Environment";
 import FolderPicker, { browse, emptyFolderPicker } from "./folderPicker";
 import { Folder, Plus } from "./icons";
@@ -478,6 +479,57 @@ export function ProjectWorktreeLayout(props: { project: IWireProject }) {
   );
 }
 
+/**
+ * Ignores a press until its command has stayed the same, and in the same place on the page, for a
+ * moment: the press was aimed at what was there before.
+ */
+function ApprovalButton(props: {
+  command: WorktreeLayoutCommand;
+  disabled: boolean;
+  onPress: (command: WorktreeLayoutCommand) => void;
+}) {
+  let button!: HTMLButtonElement;
+  let changedAt = Infinity;
+  createEffect(
+    () => `${props.command.approved}\n${props.command.command}`,
+    () => {
+      changedAt = performance.now();
+    },
+  );
+  onSettled(() => {
+    const page = button.closest("section")?.parentElement;
+    if (page == null) return;
+    const place = () => button.getBoundingClientRect().top - page.getBoundingClientRect().top;
+    let top = place();
+    const observer = new ResizeObserver(() => {
+      const now = place();
+      if (now === top) return;
+      top = now;
+      changedAt = performance.now();
+    });
+    observer.observe(page);
+    return () => observer.disconnect();
+  });
+  return (
+    <Button
+      ref={button}
+      size="xs"
+      variant={props.command.approved ? "ghost" : "outline"}
+      disabled={props.disabled}
+      aria-label={
+        props.command.approved
+          ? `Revoke approval of the ${props.command.kind} command`
+          : `Approve the ${props.command.kind} command`
+      }
+      onClick={() => {
+        if (performance.now() - changedAt >= PRESS_GUARD_MS) props.onPress(props.command);
+      }}
+    >
+      {props.command.approved ? "Revoke" : "Approve"}
+    </Button>
+  );
+}
+
 function LayoutCommands(props: { project: IWireProject }) {
   const projectId = untrack(() => props.project.id);
   const environment = useProvider(Environment);
@@ -577,9 +629,8 @@ function LayoutCommands(props: { project: IWireProject }) {
                 }
                 description={LAYOUT_COMMAND_LABELS[command().kind]}
                 control={
-                  <Button
-                    size="xs"
-                    variant={command().approved ? "ghost" : "outline"}
+                  <ApprovalButton
+                    command={command()}
                     disabled={
                       !canApprove() ||
                       !access.connected() ||
@@ -587,15 +638,8 @@ function LayoutCommands(props: { project: IWireProject }) {
                       reading() ||
                       (!command().approved && denial() !== undefined)
                     }
-                    aria-label={
-                      command().approved
-                        ? `Revoke approval of the ${command().kind} command`
-                        : `Approve the ${command().kind} command`
-                    }
-                    onClick={() => void change(command())}
-                  >
-                    {command().approved ? "Revoke" : "Approve"}
-                  </Button>
+                    onPress={(shown) => void change(shown)}
+                  />
                 }
               >
                 <pre class="mt-2 mb-3 max-h-48 overflow-auto rounded-md border bg-muted/40 px-3 py-2 font-mono text-xs wrap-anywhere whitespace-pre-wrap">
