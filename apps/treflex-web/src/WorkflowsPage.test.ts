@@ -1,6 +1,7 @@
 import { fireResource, settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
+import { openSideThread } from "./Environment";
 import { closeRunDetail, openRunDetail, showPane } from "./Settings";
 import { THREAD_ID } from "./testing/threadFixture";
 import { minuteAt, workflowQuestion, workflowRun, workflowsApp } from "./testing/workflows";
@@ -226,6 +227,20 @@ describe("the Workflows page", () => {
     await app.go(-1);
     expect(app.page()).toBeNull();
     expect(threadStreams(app)).toEqual([THREAD_ID]);
+  });
+
+  it("opens a subagent of an agent's thread in the main view, not beside the thread the page covers", async () => {
+    const app = await workflowsApp();
+    await app.open();
+    await app.show(false);
+    await app.sendRuns(two);
+    await app.runtime.dispatch(showPane, app.envId(), { RunId: "a", ThreadId: "agent-1" });
+    await app.runtime.dispatch(openSideThread, app.envId(), "sub", "primary");
+    await settled();
+    expect(app.page()).toBeNull();
+    expect(app.environment().Local.SelectedThreadId).toBe("sub");
+    expect(app.environment().Local.ThreadSessions[THREAD_ID]!.Panels.Right.Surfaces).toEqual([]);
+    expect(threadStreams(app)).toEqual(["sub"]);
   });
 
   it("says a run's thread is gone once, without asking the server for it again", async () => {

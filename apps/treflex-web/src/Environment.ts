@@ -611,7 +611,7 @@ export const openSideThread = action(function* openSideThread(
   threadId: string,
   intent: SideThreadOpenIntent,
 ): ActionGenerator {
-  const hostId = draft.Local.SelectedThreadId;
+  const hostId = yield* select(visibleThreadId, draft);
   const host = hostId === null ? undefined : draft.Local.ThreadSessions[hostId];
   const parentId =
     hostId === null
