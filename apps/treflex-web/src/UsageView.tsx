@@ -89,13 +89,13 @@ import { minute } from "./Infrastructure/clock";
 import { openView, timestampFormat, usageAccessRequests } from "./Settings";
 import { setPreferences } from "./Preferences";
 
-const loading = "m-0 px-4 text-[13px] text-muted-foreground";
-const HEADING = "m-0 flex items-center gap-2 text-[14px] font-medium";
-const TOTAL_TERM = "text-[12px] text-muted-foreground";
-const TOTAL_VALUE = "mx-0 mt-0.5 mb-0 text-[18px] font-semibold tabular-nums";
-const TABLE = "w-full border-collapse text-[14px]";
+const loading = "m-0 px-4 text-[0.8125rem] text-muted-foreground";
+const HEADING = "m-0 flex items-center gap-2 text-[0.875rem] font-medium";
+const TOTAL_TERM = "text-[0.75rem] text-muted-foreground";
+const TOTAL_VALUE = "mx-0 mt-0.5 mb-0 text-[1.125rem] font-semibold tabular-nums";
+const TABLE = "w-full border-collapse text-[0.875rem]";
 const HEAD_CELL =
-  "border-b border-border py-2 pr-0 text-[12px] font-normal text-muted-foreground last:pr-2";
+  "border-b border-border py-2 pr-0 text-[0.75rem] font-normal text-muted-foreground last:pr-2";
 const HEAD_FIGURE = `${HEAD_CELL} pl-6 text-right`;
 const HEAD_LEFT = `${HEAD_CELL} pl-2 text-left`;
 const CELL = "border-b border-border/50 py-2.5 pr-0 tabular-nums last:pr-2";
@@ -465,16 +465,16 @@ function UsageOverview(props: {
       <section class="grid grid-cols-[minmax(0,18rem)_minmax(0,1fr)] gap-8 max-md:grid-cols-[minmax(0,1fr)]">
         <div class="flex flex-col gap-4">
           <div class="flex items-baseline gap-3">
-            <p class={`m-0 text-[36px] leading-[1.1] font-semibold tabular-nums ${total()}`}>
+            <p class={`m-0 text-[2.25rem] leading-[1.1] font-semibold tabular-nums ${total()}`}>
               {props.metric === "cost"
                 ? formatUsd(props.usage.costUsd)
                 : formatTokens(props.usage.totalTokens)}
             </p>
-            <span class="text-[12px] text-muted-foreground" role="status">
+            <span class="text-[0.75rem] text-muted-foreground" role="status">
               {updating()}
             </span>
           </div>
-          <p class="mx-0 mt-1 mb-0 text-[12px] text-muted-foreground">
+          <p class="mx-0 mt-1 mb-0 text-[0.75rem] text-muted-foreground">
             <span class={total()}>{formatCount(props.usage.sessions)} sessions</span>
             {props.metric === "cost" ? " · API estimate" : ""}
             <Show when={props.metric === "cost" && props.usage.costQuality.unpricedShare > 0}>
@@ -506,7 +506,7 @@ function UsageOverview(props: {
                 `${figureClass(providerLoading(provider))}${awaiting() ? " invisible" : ""}`;
               return (
                 <div class="flex flex-col gap-0.5">
-                  <div class="flex items-center gap-2 text-[14px]">
+                  <div class="flex items-center gap-2 text-[0.875rem]">
                     <span
                       class="size-2 shrink-0 rounded-full"
                       style={{ "background-color": PROVIDERS[provider].Color }}
@@ -514,7 +514,7 @@ function UsageOverview(props: {
                     <ProviderIcon driver={PROVIDERS[provider].Driver} size={16} />
                     <span class="min-w-0 truncate">{PROVIDERS[provider].Label}</span>
                     <span
-                      class={`flex-1 text-[11px] whitespace-nowrap text-muted-foreground ${figures()}`}
+                      class={`flex-1 text-[0.6875rem] whitespace-nowrap text-muted-foreground ${figures()}`}
                     >
                       {formatCount(totals()?.sessions ?? 0)}{" "}
                       {totals()?.sessions === 1 ? "session" : "sessions"}
@@ -525,7 +525,7 @@ function UsageOverview(props: {
                       {awaiting() ? "-" : format(totals()?.[field()] ?? 0)}
                     </span>
                   </div>
-                  <p class={`m-0 text-[12px] text-muted-foreground ${figures()}`}>
+                  <p class={`m-0 text-[0.75rem] text-muted-foreground ${figures()}`}>
                     {props.metric === "cost"
                       ? `${formatPercent(share())} of cost · ${formatTokens(totals()?.totalTokens ?? 0)} tokens`
                       : `${formatPercent(share())} of tokens · ${formatUsd(totals()?.costUsd ?? 0)}`}
@@ -726,7 +726,7 @@ function UsageOverview(props: {
                     return (
                       <tr class="relative transition-colors hover:bg-muted/50 has-focus-visible:bg-muted/50">
                         <td
-                          class={`${CELL} pl-2 text-left text-[12px] whitespace-nowrap text-muted-foreground`}
+                          class={`${CELL} pl-2 text-left text-[0.75rem] whitespace-nowrap text-muted-foreground`}
                         >
                           {index() + 1}
                         </td>
@@ -856,13 +856,13 @@ export function LimitsSummary(props: { instances: readonly ILimitInstance[]; now
   return (
     <Show
       when={props.instances.length > 0}
-      fallback={<p class="m-0 text-[13px] text-muted-foreground">No limits reported.</p>}
+      fallback={<p class="m-0 text-[0.8125rem] text-muted-foreground">No limits reported.</p>}
     >
       <div class="flex flex-col gap-3">
         <For each={props.instances}>
           {(instance) => (
             <section class="flex flex-col gap-2">
-              <h2 class="m-0 flex items-center gap-1.5 text-[12px] font-medium text-muted-foreground">
+              <h2 class="m-0 flex items-center gap-1.5 text-[0.75rem] font-medium text-muted-foreground">
                 <ProviderIcon
                   driver={instance.Pool.driver}
                   size={12}
@@ -874,7 +874,7 @@ export function LimitsSummary(props: { instances: readonly ILimitInstance[]; now
               <For each={displayLimitWindows(instance.Pool)}>
                 {(window) => (
                   <div class="flex flex-col gap-1">
-                    <span class="flex items-baseline gap-2 text-[13px]">
+                    <span class="flex items-baseline gap-2 text-[0.8125rem]">
                       <span class="min-w-0 flex-1 truncate">{window.label}</span>
                       <span class="font-medium tabular-nums">
                         {limitShare(window.remainingPercent, showUsed())}
@@ -889,7 +889,7 @@ export function LimitsSummary(props: { instances: readonly ILimitInstance[]; now
                         }}
                       />
                     </span>
-                    <span class="text-[11px] text-muted-foreground">
+                    <span class="text-[0.6875rem] text-muted-foreground">
                       {windowResets(window, props.now)}
                     </span>
                   </div>
@@ -922,12 +922,12 @@ function LimitInstanceSection(props: { instance: ILimitInstance; now: number }) 
         {(window) => (
           <div class="grid grid-cols-[11rem_minmax(0,1fr)] items-center gap-x-6 gap-y-3 rounded-[10px] border border-border/60 p-4 max-md:grid-cols-[minmax(0,1fr)]">
             <div class="flex flex-col gap-1">
-              <span class="text-[14px] font-medium">{window().label}</span>
+              <span class="text-[0.875rem] font-medium">{window().label}</span>
               <span class="flex items-baseline gap-2">
-                <span class="text-[30px] font-semibold tabular-nums">
+                <span class="text-[1.875rem] font-semibold tabular-nums">
                   {usageLimitDisplayPercent(window().remainingPercent, showUsed())}%
                 </span>
-                <span class="text-[14px] text-muted-foreground">{usedOrLeft(showUsed())}</span>
+                <span class="text-[0.875rem] text-muted-foreground">{usedOrLeft(showUsed())}</span>
                 <Show when={window().pace}>
                   {(pace) => (
                     <span
@@ -945,7 +945,7 @@ function LimitInstanceSection(props: { instance: ILimitInstance; now: number }) 
                   style={{ width: windowFill(window(), showUsed()), "background-color": color() }}
                 />
               </div>
-              <span class="text-[11px] text-muted-foreground">
+              <span class="text-[0.6875rem] text-muted-foreground">
                 {windowResets(window(), props.now)}
               </span>
             </div>
