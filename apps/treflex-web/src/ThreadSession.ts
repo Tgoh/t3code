@@ -90,6 +90,7 @@ import {
   type IBrowserPage,
   pageOf,
   panelTabs,
+  recordVisit,
 } from "./Browser";
 import { openBrowserTabEffect } from "./Infrastructure/browserEffects";
 import {
@@ -4465,6 +4466,16 @@ export const openBrowserTab = action(function* openBrowserTab(
   sourceId: string | null = null,
 ): OpenGenerator {
   yield* openPage(draft, page, "Unable to open browser", sourceId);
+});
+
+// Follows openDiscoveredPort in apps/web/src/components/preview/openDiscoveredPort.ts.
+/** Opens a local server at its own address, which joins the project's recent pages. */
+export const openServerInBrowserTab = action(function* openServerInBrowserTab(
+  draft: IThreadSession,
+  url: string,
+): OpenGenerator {
+  const tabId = yield* openPage(draft, { Url: url }, "Unable to open preview");
+  if (tabId !== null) yield* handOff(recordVisit(draft.Browser, tabId, url));
 });
 
 // Follows openFileInPreview in apps/web/src/browser/openFileInPreview.ts.

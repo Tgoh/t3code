@@ -18,6 +18,7 @@ import {
   hideRightPanel,
   openBrowserTab,
   openFileInBrowserTab,
+  openServerInBrowserTab,
   panels,
   runScript,
   showBrowserTab,
@@ -64,11 +65,13 @@ async function opened({
   serverBrowser = true,
   refuseClose = false,
   refuseScript = false,
+  refuseOpen = false,
 }: {
   tabs?: PreviewSessionSnapshot[];
   serverBrowser?: boolean;
   refuseClose?: boolean;
   refuseScript?: boolean;
+  refuseOpen?: boolean;
 } = {}) {
   const signed: unknown[] = [];
   const asked: { Tab: Record<string, unknown> }[] = [];
@@ -78,6 +81,7 @@ async function opened({
     commands: {
       openBrowserTab: (effect: { Tab: Record<string, unknown> }) => {
         asked.push(effect);
+        if (refuseOpen) throw serverFailure("server said no");
         return page(`new-${asked.length}`);
       },
       runScript: () => {
@@ -176,6 +180,17 @@ describe("opened in a browser tab", () => {
       without.server.runtime.dispatch(runScript, without.server.sessionId(), asks),
     );
     expect([...refused.asked, ...without.asked]).toEqual([]);
+  });
+
+  it("a server joins the project's recent pages, unless its tab couldn't open", async () => {
+    const url = "http://localhost:3000/";
+    for (const refuseOpen of [false, true]) {
+      const { server, asked, visits, right, done } = await opened({ refuseOpen });
+      await done(server.runtime.dispatch(openServerInBrowserTab, server.sessionId(), url));
+      expect(asked.map(({ Tab }) => Tab["url"])).toEqual([url]);
+      expect(visits).toMatchObject(refuseOpen ? [] : [{ Kind: "visit", Url: url }]);
+      expect(right().Open).toBe(!refuseOpen);
+    }
   });
 
   it("a file is signed for the thread that named it, in or out of its workspace", async () => {
