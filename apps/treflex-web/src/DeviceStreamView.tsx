@@ -34,6 +34,8 @@ export function DeviceStreamView(props: {
 }) {
   const state = () => props.stream.state();
   const remote = () => props.stream.remote;
+  // Reading `props.children` builds the controls again, so it's read once, where they're shown.
+  const railWidth = "children" in props ? CONTROLS_RAIL_WIDTH : 0;
   const [host, setHost] = createSignal({ Width: 0, Height: 0 });
   let screenHost: HTMLDivElement | undefined;
   let press: IPress | null = null;
@@ -49,7 +51,7 @@ export function DeviceStreamView(props: {
       screenAspect(props.platform, state().Screen),
       host().Width,
       host().Height,
-      props.children === undefined ? 0 : CONTROLS_RAIL_WIDTH,
+      railWidth,
     );
   const mediaStyle = (): JSX.CSSProperties => {
     const { width, height } = frame();
@@ -115,7 +117,7 @@ export function DeviceStreamView(props: {
             return () => observer.disconnect();
           }),
         ]}
-        class={`relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden rounded-[inherit] outline-none after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring ${props.children === undefined ? "" : "pr-14"}`}
+        class={`relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden rounded-[inherit] outline-none after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring ${railWidth === 0 ? "" : "pr-14"}`}
         tabindex={0}
         role="application"
         aria-label={props.platform === "ios" ? "iOS Simulator screen" : "Android Emulator screen"}
