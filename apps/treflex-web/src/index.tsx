@@ -135,6 +135,7 @@ import { forgetPendingKeysImpl, settlePendingKeysImpl } from "./Infrastructure/p
 import { gitProgress } from "./Infrastructure/gitProgress";
 import { hostResources } from "./Infrastructure/hostResources";
 import { issueDraftImplementations } from "./Infrastructure/issueDrafts";
+import { issueListDue, issueListImplementations } from "./Infrastructure/issueListImpl";
 import { issueImplementations, issueLook } from "./Infrastructure/issuesImpl";
 import { localServers } from "./Infrastructure/localServers";
 import { heldUsageImpl, holdUsageImpl } from "./Infrastructure/usageMemory";
@@ -284,10 +285,15 @@ for (const pullRequestImpl of pullRequestImplementations) {
   runtime.registerImplementation(pullRequestImpl);
 }
 runtime.registerResourceType("pullRequestChanges", pullRequestChanges);
-for (const issueImpl of [...issueImplementations, ...issueDraftImplementations]) {
+for (const issueImpl of [
+  ...issueImplementations,
+  ...issueDraftImplementations,
+  ...issueListImplementations,
+]) {
   runtime.registerImplementation(issueImpl);
 }
 runtime.registerResourceType("issueLook", issueLook);
+runtime.registerResourceType("issueListDue", issueListDue);
 for (const sourceControlImpl of sourceControlImplementations) {
   runtime.registerImplementation(sourceControlImpl);
 }

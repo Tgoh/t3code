@@ -164,6 +164,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/fileTreeMemory")
   | typeof import("../Infrastructure/folderCatalog")
   | typeof import("../Infrastructure/issueDrafts")
+  | typeof import("../Infrastructure/issueList")
   | typeof import("../Infrastructure/issues")
   | typeof import("../Infrastructure/licenses")
   | typeof import("../Infrastructure/maintenance")

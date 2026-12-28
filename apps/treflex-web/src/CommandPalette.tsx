@@ -49,6 +49,7 @@ import { shownStatus, STATUS_LABEL, STATUS_TONE } from "./ThreadCard";
 import { modelDisplay, openSubagents } from "./ThreadSession";
 import {
   Bot,
+  CircleDot,
   FileSearch,
   FolderOpen,
   FolderPlus,
@@ -60,7 +61,7 @@ import {
   TextSearch,
   Workflow,
 } from "./icons";
-import { openView, workflowsOn } from "./Settings";
+import { issuesOn, openView, workflowsOn } from "./Settings";
 import { workflowsView } from "./Infrastructure/address";
 import type { IWireThreadShell } from "./Infrastructure/wire";
 import { openPullRequests } from "./LinkedPullRequests";
@@ -119,6 +120,7 @@ const ICONS: Record<IPaletteIcon, () => JSX.Element> = {
   link: () => <Link2 class={ITEM_ICON_CLASS} />,
   subagents: () => <Bot class={ITEM_ICON_CLASS} />,
   workflows: () => <Workflow class={ITEM_ICON_CLASS} />,
+  issues: () => <CircleDot class={ITEM_ICON_CLASS} />,
 };
 
 const NEW_THREAD_IN = "action:new-thread-in";
@@ -131,6 +133,7 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
   const environmentProjectSort = useSelect(projectSort, environment);
   const environmentCurrentProjectId = useSelect(currentProjectId, environment);
   const environmentWorkflowsOn = useSelect(workflowsOn, environment);
+  const environmentIssuesOn = useSelect(issuesOn, environment);
   const environmentSubagentsHost = useSelect(subagentsHost, environment);
   const shell = useProvider(Shell);
   const shellState = useEntity(shell);
@@ -341,6 +344,17 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
         Title: "Open workflows",
         SearchTerms: ["workflows", "workflow", "runs", "automation", "definitions", "schedule"],
         Icon: "workflows",
+      });
+    }
+    if (environmentIssuesOn() === true) {
+      run("action:issues", () =>
+        dispatch(openView, environment, { Kind: "issues", Selected: null }),
+      );
+      items.push({
+        Value: "action:issues",
+        Title: "Open issues",
+        SearchTerms: ["issues", "issue", "bugs", "tracker", "github", "triage"],
+        Icon: "issues",
       });
     }
     run("action:search-threads", () => navigation.focusSearch());

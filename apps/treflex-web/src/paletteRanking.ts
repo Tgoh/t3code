@@ -29,7 +29,8 @@ export type IPaletteIcon =
   | "rename"
   | "link"
   | "subagents"
-  | "workflows";
+  | "workflows"
+  | "issues";
 
 export interface IPaletteItem {
   /** Unique across the palette: `action:…`, `project:<id>`, `thread:<id>`. */

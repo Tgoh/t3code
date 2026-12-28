@@ -1,11 +1,13 @@
 import { omit, Show } from "solid-js";
-import { useEntity, useProvider, useSelect } from "treflex-solid";
+import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
-import { ExternalLink } from "./icons";
+import Environment from "./Environment";
+import { ExternalLink, Maximize2 } from "./icons";
 import { IssuePanel } from "./IssuePanel";
 import { PullRequestPanel } from "./PullRequestPanel";
 import { Threadless } from "./PullRequestParts";
-import { buttonVariants } from "./ui/Button";
+import { openView } from "./Settings";
+import { Button, buttonVariants } from "./ui/Button";
 import { type ILinkedLayer, WorkflowLinkedLayer } from "./WorkflowLinkedLayer";
 import { type IRunPane, runPaneOf, samePane } from "./workflowPane";
 import { isWebUrl } from "./WorkflowParts";
@@ -17,6 +19,8 @@ import WorkflowsPage, { workflowInbox, workflowLinks } from "./WorkflowsPage";
 export function WorkflowItemPane(
   props: ILinkedLayer & { pane: Exclude<IRunPane, { ThreadId: string }> },
 ) {
+  const dispatch = useDispatch();
+  const environment = useProvider(Environment);
   const page = useProvider(WorkflowsPage);
   const pageState = useEntity(page);
   const inbox = useSelect(workflowInbox, page);
@@ -45,20 +49,40 @@ export function WorkflowItemPane(
     <WorkflowLinkedLayer
       {...omit(props, "pane")}
       actions={
-        <Show when={url()}>
-          {(href) => (
-            <a
-              href={href()}
-              target="_blank"
-              rel="noreferrer"
-              aria-label="Open on the web"
-              data-tip="Open on the web"
-              class={buttonVariants({ size: "icon-xs", variant: "ghost" })}
-            >
-              <ExternalLink />
-            </a>
-          )}
-        </Show>
+        <>
+          <Show when={"Issue" in props.pane && pageState().Issue}>
+            {(panel) => (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label="Open on its own page"
+                data-tip="Open on its own page"
+                onClick={() =>
+                  void dispatch(openView, environment, {
+                    Kind: "issues",
+                    Selected: { ...panel().Reference },
+                  })
+                }
+              >
+                <Maximize2 />
+              </Button>
+            )}
+          </Show>
+          <Show when={url()}>
+            {(href) => (
+              <a
+                href={href()}
+                target="_blank"
+                rel="noreferrer"
+                aria-label="Open on the web"
+                data-tip="Open on the web"
+                class={buttonVariants({ size: "icon-xs", variant: "ghost" })}
+              >
+                <ExternalLink />
+              </a>
+            )}
+          </Show>
+        </>
       }
     >
       <Threadless value={true}>

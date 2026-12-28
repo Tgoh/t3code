@@ -42,6 +42,7 @@ import { saveFiles } from "./FileDrafts";
 import { FloatingBrowser } from "./FloatingBrowser";
 import { FolderCatalog } from "./FolderCatalog";
 import { ThreadMenu } from "./HeaderActions";
+import { type IIssuesPage, toggleIssuesPanel } from "./IssuesPage";
 import { LayoutApprovalDialog } from "./ThreadDetailsWorkspace";
 import {
   adjacentThread,
@@ -76,6 +77,7 @@ import {
   createKeyDispatcher,
   inBrowserPanel,
   runConversationCommand,
+  runIssuesPanelShortcut,
   runPanelShortcut,
   terminalOwner,
 } from "./shortcuts";
@@ -147,6 +149,10 @@ const WorkflowsView = lazy(async () => {
   const [{ WorkflowsView: view }] = await Promise.all([import("./WorkflowsView"), loadInbox()]);
   return { default: view };
 });
+
+const IssuesView = lazy(async () => ({ default: (await import("./IssuesView")).IssuesView }));
+
+const onScreen = (page: IIssuesPage | null) => (page?.Shown === true ? page : null);
 
 const NewThreadViewBody = () => {
   const session = useProvider(ThreadSession);
@@ -260,6 +266,7 @@ const EnvironmentViewBody = () => {
   const environmentDraftCards = useSelect(draftCards, environment);
   const environmentConfirmThreadUnpin = useSelect(confirmThreadUnpin, environment);
   const environmentPanelShortcuts = useSelect(panelShortcuts, environment);
+  const issuesPage = () => onScreen(environmentState().Local.IssuesPage);
   const environmentVisibleThreadId = useSelect(visibleThreadId, environment);
   const environmentCommandThreadId = useSelect(commandThreadId, environment);
   const environmentSelectedDraftSession = useSelect(selectedDraftSession, environment);
@@ -441,12 +448,14 @@ const EnvironmentViewBody = () => {
         return !event.isComposing && event.keyCode !== 229 && runConversationCommand(command);
       default:
         return (
+          runIssuesPanelShortcut(command, issuesPage(), dispatch) ||
           runPanelShortcut(
             command,
             environmentPanelShortcuts(),
             dispatch,
             terminalOwner(event.target),
-          ) || activeComposer()?.run(command, event) === true
+          ) ||
+          activeComposer()?.run(command, event) === true
         );
     }
   };
@@ -502,7 +511,8 @@ const EnvironmentViewBody = () => {
         composerFocus: event.target instanceof Element && event.target.matches(COMPOSER_SELECTOR),
         draftThreadRoute:
           environmentState().Local.View === null && environmentSelectedDraftSession() !== null,
-        rightPanelOpen: environmentPanelShortcuts()?.RightPanelOpen === true,
+        rightPanelOpen:
+          environmentPanelShortcuts()?.RightPanelOpen === true || issuesPage()?.Panel.Open === true,
         ...activeComposer()?.context(),
       },
       platform,
@@ -534,6 +544,11 @@ const EnvironmentViewBody = () => {
       const panels = environmentPanelShortcuts();
       if (panelSheet() && panels?.RightPanelOpen === true && !panels.RightPanelMaximized) {
         void dispatch(hideRightPanel, panels.SessionId);
+        return true;
+      }
+      const page = issuesPage();
+      if (panelSheet() && page?.Panel.Open === true && !page.Panel.Maximized) {
+        void dispatch(toggleIssuesPanel, page);
         return true;
       }
       if (!sidebar.open()) return false;
@@ -741,6 +756,23 @@ const EnvironmentMainBody = () => {
             >
               <Loading>
                 <WorkflowsView state={page} />
+              </Loading>
+            </Errored>
+          )}
+        </Match>
+        <Match when={onScreen(environmentState().Local.IssuesPage)} keyed>
+          {(page) => (
+            <Errored
+              fallback={(error) => (
+                <PageFailed
+                  name="Issues"
+                  error={error()}
+                  onClose={() => void dispatch(openView, environment, null)}
+                />
+              )}
+            >
+              <Loading>
+                <IssuesView state={page} />
               </Loading>
             </Errored>
           )}

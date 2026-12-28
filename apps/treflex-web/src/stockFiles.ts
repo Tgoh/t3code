@@ -31,6 +31,18 @@ export {
 export { readBoundedDocument } from "../../web/src/components/files/readBoundedDocument";
 export { isCommentSubmitShortcut } from "../../web/src/components/diffs/commentSubmitShortcut";
 export {
+  issueListPreferences,
+  type IssueListPreferences,
+  IssueListPreferencesSchema,
+  readIssueListPreferences,
+  writeIssueListPreferences,
+} from "../../web/src/components/issue/issueListPreferences";
+export {
+  issueFilterAssigneeChoices,
+  issueFilterLabelChoices,
+  matchesIssueFilterQuery,
+} from "../../web/src/components/issue/IssueListFilterPickers.logic";
+export {
   isSelectionRectVisible,
   observeSelectionActions,
   resolveSelectionToolbarMaxWidth,

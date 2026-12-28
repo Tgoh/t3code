@@ -2,6 +2,12 @@ import type { KeybindingCommand } from "@t3tools/contracts";
 import type { Dispatcher } from "treflex-solid";
 
 import type { IPanelShortcuts } from "./Environment";
+import {
+  closeIssueTabs,
+  type IIssuesPage,
+  maximizeIssuesPanel,
+  toggleIssuesPanel,
+} from "./IssuesPage";
 import type { IOverlayStack } from "./overlays";
 import { commandScriptId } from "./projectScripts";
 import { DIFF_SURFACE } from "./RightPanel";
@@ -139,6 +145,30 @@ function runTabShortcut(
     case "terminal.previous":
     case "terminal.next":
       void dispatch(cycleTerminalTab, session, command === "terminal.next" ? "next" : "previous");
+      return true;
+    default:
+      return false;
+  }
+}
+
+/** Runs a command that acts on the tabs beside the Issues page's list. */
+export function runIssuesPanelShortcut(
+  command: KeybindingCommand,
+  page: IIssuesPage | null,
+  dispatch: Dispatcher,
+): boolean {
+  if (page === null || page.Panel.FrontId === null) return false;
+  switch (command) {
+    case "rightPanel.toggle":
+      void dispatch(toggleIssuesPanel, page);
+      return true;
+    case "rightPanel.toggleMaximized":
+      void dispatch(maximizeIssuesPanel, page);
+      return true;
+    case "rightPanel.close":
+      if (!page.Panel.Open) return false;
+      if (!askScreen(CLOSE_SELECTED_TABS_EVENT))
+        void dispatch(closeIssueTabs, page, [page.Panel.FrontId]);
       return true;
     default:
       return false;

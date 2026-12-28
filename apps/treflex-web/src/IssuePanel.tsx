@@ -17,12 +17,23 @@ import {
 import { textDirection } from "@t3tools/shared/textDirection";
 import { formatCount } from "@t3tools/shared/usageFormat";
 import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, flush, For, Match, Show, Switch, useContext } from "solid-js";
+import {
+  createContext,
+  createMemo,
+  createSignal,
+  flush,
+  For,
+  Match,
+  Show,
+  Switch,
+  useContext,
+} from "solid-js";
 import { useDispatch, useEntity, useInFlight, useProvider } from "treflex-solid";
 
 import Environment from "./Environment";
 import { ChevronDown, CircleDot, ExternalLink, Tag, Users } from "./icons";
 import type { IIssueReference } from "./Infrastructure/issues";
+import type { IPullRequestReference } from "./Infrastructure/pullRequests";
 import {
   type IIssuePanel,
   issueComments,
@@ -69,18 +80,35 @@ import { WorkflowRunsAboutItem } from "./WorkflowRunsAbout";
 const META = "flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground";
 const LINK = "underline-offset-2 hover:text-foreground hover:underline";
 
-/** Opens what an issue names beside it, or null outside a thread, which leaves its web page. */
-function useOpenBeside(panel: () => IIssuePanel) {
-  const session = useContext(Threadless) ? null : useProvider(ThreadSession);
+interface IIssueOpener {
+  Issue: (reference: IIssueReference, url: string | null, displayKey: string) => void;
+  PullRequest: (reference: IPullRequestReference, url: string | null) => void;
+}
+
+/** Where a `Threadless` issue opens what it names. Null leaves that to its web page. */
+export const IssueOpener = createContext<IIssueOpener | null>(null);
+
+function useThreadOpener(): IIssueOpener {
+  const session = useProvider(ThreadSession);
   const dispatch = useDispatch();
+  return {
+    Issue: (reference, url, displayKey) =>
+      void dispatch(openIssue, session, reference, url, displayKey),
+    PullRequest: (reference, url) => void dispatch(openPullRequest, session, reference, url, false),
+  };
+}
+
+/** Opens what an issue names beside it, where there's a place for it. */
+function useOpenBeside(panel: () => IIssuePanel) {
+  const opener = useContext(Threadless) ? useContext(IssueOpener) : useThreadOpener();
   return (source: IssueEventReference) => (event: MouseEvent) => {
-    if (session === null || !isPlainClick(event)) return;
+    if (opener === null || !isPlainClick(event)) return;
     event.preventDefault();
     const { ProjectId: Project, Host, Tracker } = panel().Reference;
     const { repository, number, url } = source;
     if (source.kind === "pull-request") {
       const reference = { ProjectId: Project, Host, Repository: repository, Number: number };
-      void dispatch(openPullRequest, session, reference, url, false);
+      opener.PullRequest(reference, url);
       return;
     }
     const reference = {
@@ -90,7 +118,7 @@ function useOpenBeside(panel: () => IIssuePanel) {
       Scope: repository,
       Key: String(number),
     };
-    void dispatch(openIssue, session, reference, url, `#${number}`);
+    opener.Issue(reference, url, `#${number}`);
   };
 }
 

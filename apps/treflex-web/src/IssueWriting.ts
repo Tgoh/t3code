@@ -1,7 +1,15 @@
 // Follows IssueDetailPanel.tsx and IssueCommentComposer.tsx in apps/web/src/components/issue. The
 // tracker sees everything here that's saved or sent.
 import type { IssueReactionContent } from "@t3tools/contracts";
-import { action, type ActionGenerator, attempt, handOff, open, type OpenGenerator } from "treflex";
+import {
+  action,
+  type ActionGenerator,
+  attempt,
+  handOff,
+  open,
+  type OpenGenerator,
+  publishToNearest,
+} from "treflex";
 
 import { type IIssueDraft, storeIssueDraftEffect } from "./Infrastructure/issueDrafts";
 import {
@@ -21,6 +29,13 @@ import {
 } from "./Issue";
 import { readableFailure } from "./pullRequestRules";
 
+declare module "treflex" {
+  interface MessageRegistry {
+    /** The tracker took a change that a list of issues shows. */
+    "Issue/Written": {};
+  }
+}
+
 export type IIssueField = "title" | "body";
 
 const refused = (title: string, failure: { message: string }) =>
@@ -33,6 +48,11 @@ const refused = (title: string, failure: { message: string }) =>
 function* write(draft: IIssuePanel, written: Partial<IIssueDraft>): ActionGenerator {
   draft.Written = { ...draft.Written, ...written };
   yield* storeIssueDraftEffect({ Key: issueDraftKey(draft), Draft: { ...draft.Written } });
+}
+
+function* taken(draft: IIssuePanel): ActionGenerator {
+  yield* handOff(loadIssue(draft, false));
+  yield* publishToNearest(draft, "Issue/Written");
 }
 
 export const writeOnIssue = action(function* writeOnIssue(
@@ -66,7 +86,7 @@ export const postIssueComment = action(function* postIssueComment(
     return;
   }
   yield* write(draft, EMPTY_ISSUE_DRAFT);
-  yield* handOff(loadIssue(draft, false));
+  yield* taken(draft);
 });
 
 /** Moves the issue to another of its tracker's states, which is how it's closed and reopened. */
@@ -82,7 +102,7 @@ export const moveIssue = action(function* moveIssue(
   );
   draft.Moving = false;
   if (failure) yield* refused("The state could not be changed", failure);
-  else yield* handOff(loadIssue(draft, false));
+  else yield* taken(draft);
 });
 
 /** Opens an editor on `text`, or puts what's typed in it. */
@@ -124,7 +144,7 @@ export const saveIssueEdit = action(function* saveIssueEdit(
   }
   delete draft.Edits[field];
   if (draft.Detail !== null) draft.Detail = { ...draft.Detail, [field]: text };
-  yield* handOff(loadIssue(draft, false));
+  yield* taken(draft);
 });
 
 /** Replaces the issue's whole set of labels or assignees, and says whether the tracker took it. */
@@ -138,7 +158,7 @@ export const replaceIssueSet = action(function* replaceIssueSet(
     ServerError,
   );
   if (failure) yield* refused(`Could not change ${field}`, failure);
-  else yield* handOff(loadIssue(draft, false));
+  else yield* taken(draft);
   return failure === null;
 });
 
