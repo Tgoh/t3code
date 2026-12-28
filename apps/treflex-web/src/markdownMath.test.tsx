@@ -84,7 +84,11 @@ describe("drawing", () => {
     expect(element.dataset.markdownCopy).toBe("\\[\nx\n\\]\n\n");
   });
 
-  async function show(text: string, fromUser = false) {
+  async function show(
+    text: string,
+    fromUser = false,
+    place: Partial<Parameters<typeof Markdown>[0]> = {},
+  ) {
     const { Features, runtime } = featureTree();
     await runtime.dispatch(setField, runtime.state.Environment.Local, "ClientSettings", {
       mathRenderingEnabled: true,
@@ -93,7 +97,7 @@ describe("drawing", () => {
     const dispose = render(
       () => (
         <Features>
-          <Markdown text={text} fromUser={fromUser} threadless />
+          <Markdown text={text} fromUser={fromUser} threadless {...place} />
         </Features>
       ),
       host,
@@ -124,6 +128,25 @@ describe("drawing", () => {
     const sent = await show("Let $x^2$ be", true);
     expect(sent.host.textContent).toBe("Let $x^2$ be");
     sent.dispose();
+  });
+
+  const HOST = { Repository: "acme/app", Cwd: "/w", References: null, Emoji: false, Breaks: false };
+
+  it.each([
+    ["a message", {}],
+    ["a pull request's body", { host: HOST }],
+  ])("keeps prices as text beside a formula in %s", async (_, place) => {
+    const prices = "$1.15 and $2, up to US$3, £4 or €5, $6-$7, **$8** and $9";
+    const page = await show(`${prices.replaceAll("**", "")} for $x^2$`, false, place);
+    expect(page.host.textContent).toContain(prices.replaceAll("**", ""));
+    expect(drawn(page.host)).toEqual([["inline", "\\(x^2\\)"]]);
+    page.dispose();
+
+    const bold = await show(prices, false, place);
+    expect(drawn(bold.host)).toEqual([]);
+    expect(bold.host.textContent).toBe(prices.replaceAll("**", ""));
+    expect(bold.host.querySelector("strong")?.textContent).toBe("$8");
+    bold.dispose();
   });
 
   it("does nothing a formula or its lookalike asks for", async () => {
