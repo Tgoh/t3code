@@ -1,13 +1,17 @@
 import { render } from "@solidjs/web";
 import { flush } from "solid-js";
 import { implementation } from "treflex";
-import { afterEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import "./index.css";
 import type { IFilePanel } from "./FilePanel";
 import { AttachmentPreview } from "./FilePreviewPanel";
 import { assetUrlEffect } from "./Infrastructure/commandEffects";
+// The preview imports these two lazily, which would count against the first test's wait.
+import "./NotebookView";
+import "./OfficeFile";
+import { startOfficeWorker } from "./stockFiles";
 import { featureTree } from "./testing/featureTree";
 import {
   bookFile,
@@ -45,6 +49,18 @@ const code = (source: string, outputs: object[] = []) => ({ cell_type: "code", s
 const markdown = (source: string) => ({ cell_type: "markdown", source });
 const notebook = (cells: object[]) =>
   JSON.stringify({ nbformat: 4, metadata: { language_info: { name: "python" } }, cells });
+
+// The worker's modules load on its first use, which would count against the first test's wait.
+beforeAll(async () => {
+  const worker = startOfficeWorker();
+  await new Promise((resolve, reject) => {
+    worker.addEventListener("message", resolve);
+    worker.addEventListener("error", reject);
+    const { buffer } = new TextEncoder().encode(notebook([]));
+    worker.postMessage({ type: "open", kind: "notebook", bytes: buffer }, [buffer]);
+  });
+  worker.terminate();
+});
 
 /** Opens an attachment that downloads as `body`, and returns the preview and its close. */
 function open(name: string, body: string | Uint8Array<ArrayBuffer>, sizeBytes = body.length) {

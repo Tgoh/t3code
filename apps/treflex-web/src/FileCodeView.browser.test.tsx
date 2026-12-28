@@ -7,6 +7,9 @@ import "./index.css";
 import FileCodeView, { type IFileNotes } from "./FileCodeView";
 import type { INoteMove, IShownNote } from "./FileNotes";
 import type { ILineRange } from "./fileSelection";
+import { startDiffWorkers } from "./testing/diffWorkers";
+
+startDiffWorkers("light");
 
 const disposers: (() => void)[] = [];
 afterEach(() => {
