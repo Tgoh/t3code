@@ -6,6 +6,8 @@ import {
   SOURCE_CONTROL_MEDIA_ASSET,
 } from "@t3tools/contracts";
 import { parseComposerContextHref } from "@t3tools/shared/composerContextReferences";
+import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import type { Token, Tokens } from "marked";
 import {
@@ -43,7 +45,9 @@ import { ensureFileIconSprite, fileIconFor, hasSpecificIcon, languageFileName } 
 import {
   chipLabel,
   chipPanelPath,
+  editorTarget,
   fileChipAction,
+  fileChipCopy,
   fileChipMenu,
   fileLinkFromCode,
   fileLinkFromHref,
@@ -59,8 +63,9 @@ import {
   prosePathParts,
 } from "./fileLinks";
 import { draftFileResource } from "./filePreview";
-import { copyText } from "./clipboard";
+import { copyPendingText } from "./clipboard";
 import { useFileDownload } from "./fileDownload";
+import { FileTip } from "./FileTip";
 import { linkedFilePath } from "./Files";
 import { openContextMenuFromKeyboard } from "./contextMenuKey";
 import { MentionText, SecretChip, useOpenInPanel } from "./ContextChip";
@@ -70,7 +75,18 @@ import { CopyButton } from "./CopyButton";
 import { openInEditorLabel, revealLabel } from "./editors";
 import { RawHtml, TableCopyMenu, TableScroller } from "./TableCopy";
 import Environment from "./Environment";
-import { Code, MessagesSquare, Play, RotateCw, TriangleAlert, Workflow, WrapText } from "./icons";
+import {
+  Code,
+  Code2,
+  Eye,
+  Folder,
+  MessagesSquare,
+  Play,
+  RotateCw,
+  TriangleAlert,
+  Workflow,
+  WrapText,
+} from "./icons";
 import { MediaDialog, OpenOriginal, useGallery } from "./ImageDialog";
 import type { IAssetUrl } from "./Infrastructure/commandEffects";
 import { useLinkedThread } from "./linkedThread";
@@ -135,13 +151,14 @@ import ThreadSession, {
   commandHost,
   runReplyCommand,
   toggleCodeWrap,
-  toggleDiagramSource,
+  toggleBlockView,
 } from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { Caught } from "./ui/Caught";
 import { MenuItem, MenuItemLabel, MenuPopup } from "./ui/Menu";
 import { Presence } from "./ui/Presence";
 import { stackedThreadToast, toastManager } from "./ui/toastStore";
+import { hoverCard } from "./ui/Tooltip";
 import {
   appOrigins,
   type ILinkTarget,
@@ -207,6 +224,8 @@ interface IFileLinks {
   fragments: "file" | "message" | null;
   /** The timeline row of the agent's reply the links are in. */
   replyId: () => string | null;
+  /** The text is a reply's Markdown block drawn, whose own blocks can't be run or drawn. */
+  embedded: boolean;
   /** The pull request the text is from, whose host's media the server reads. */
   page?: IHostMarkdown | undefined;
 }
@@ -226,6 +245,7 @@ const FileLinkContext = createContext<IFileLinks>({
   skills: false,
   fragments: null,
   replyId: () => null,
+  embedded: false,
 });
 
 /** The media `find` makes out for the text's thread, signed so an unsent one can load it too. */
@@ -255,6 +275,35 @@ export function FileIcon(props: { path: string; class: string }) {
   );
 }
 
+// Follows AppBundleIcon in apps/web/src/components/chat/MarkdownFileLink.tsx.
+/** A Mac app's own icon, or a folder until it loads. */
+function MacAppIcon(props: { path: string }) {
+  const icon = useMediaUrl({
+    _tag: "native-app-icon",
+    app: { _tag: "app-path", path: untrack(() => props.path) },
+  });
+  const [loadedUrl, setLoadedUrl] = createSignal<string | null>(null);
+  const loaded = () => icon.state.Url !== null && loadedUrl() === icon.state.Url;
+  return (
+    <span
+      aria-hidden="true"
+      class="relative me-[0.2em] inline-block size-[1em] align-[calc((1cap-1em)/2)]"
+    >
+      <Folder class={`size-full text-icon-muted ${loaded() ? "invisible" : ""}`} />
+      <Show when={icon.state.Url} keyed>
+        {(url) => (
+          <img
+            src={url}
+            alt=""
+            class={`absolute inset-0 size-full object-contain ${loaded() ? "" : "invisible"}`}
+            onLoad={() => setLoadedUrl(url)}
+          />
+        )}
+      </Show>
+    </span>
+  );
+}
+
 // Follows MarkdownFileLink in apps/web/src/components/chat/MarkdownFileLink.tsx and its caller,
 // `fileLinkChip` in apps/web/src/components/ChatMarkdown.tsx.
 function FileChip(props: {
@@ -275,74 +324,96 @@ function FileChip(props: {
     { equals: sameTarget },
   );
   const onHost = () => environmentOpenMode() === "local-exec";
+  // A Mac app is a folder, so there's no file to save or show.
+  const isMacApp = () =>
+    props.link.FilePath.endsWith(".app") &&
+    environmentState().Replica.Config?.environment.platform.os === "darwin";
+  const opensApp = () =>
+    isMacApp() &&
+    onHost() &&
+    environmentState().Replica.Config?.availableEditors.includes("file-manager") === true;
   const panelPath = () =>
-    files.thread === null && files.draftThreadId === null
+    (files.thread === null && files.draftThreadId === null) || isMacApp()
       ? null
       : chipPanelPath(props.link, files.cwd(), media() !== null);
+  const reply = () => {
+    const row = files.replyId();
+    return row === null || files.thread === null
+      ? null
+      : { ThreadId: files.thread().ThreadId, RowId: row };
+  };
+  /** Where the file is: a link may name it loosely, from elsewhere than the workspace root. */
+  const hostPath = async (): Promise<string> => {
+    const { FilePath: path, LookupPath: lookupPath } = props.link;
+    const threadId = files.thread?.().ThreadId;
+    const session =
+      threadId === undefined ? undefined : environmentState().Local.ThreadSessions[threadId];
+    if (session === undefined || lookupPath === undefined) return path;
+    return (await dispatch(linkedFilePath, session.$Id, path, lookupPath, reply())) ?? path;
+  };
   const [viewing, setViewing] = createSignal<IMediaTarget | null>(null);
   const [menu, setMenu] = createSignal<{ X: number; Y: number } | null>(null);
   const label = () => chipLabel(props.link, files.suffixes());
-  const openEditor = () =>
-    void dispatch(openInEditor, environment, props.link.TargetPath, files.cwd() ?? null);
+  const openEditor = async () => {
+    const { link } = props;
+    const cwd = files.cwd() ?? null;
+    const app = opensApp();
+    const path = await hostPath();
+    if (app) await dispatch(openInFileManager, environment, path, false, "Unable to open file");
+    else await dispatch(openInEditor, environment, editorTarget(link, path), cwd);
+  };
+  const preview = async () => {
+    const target = media();
+    const path = await hostPath();
+    setViewing(
+      target !== null &&
+        "Resource" in target &&
+        target.Resource._tag === "media-file" &&
+        path !== props.link.FilePath
+        ? { ...target, Resource: { ...target.Resource, path } }
+        : target,
+    );
+  };
   const openInPanel = useOpenInPanel();
   const browser = useBrowserTab();
   const download = useFileDownload();
   const [folder, setFolder] = createSignal(false);
-  // A Mac app is a folder, so there's no file to save.
-  const isMacApp = () =>
-    props.link.FilePath.endsWith(".app") &&
-    environmentState().Replica.Config?.environment.platform.os === "darwin";
+  const editorLabel = () => (opensApp() ? "Open app" : openInEditorLabel(environmentEditors()));
   const menuItems = () =>
     fileChipMenu({
       Link: props.link,
       Cwd: files.cwd(),
       Media: media() !== null,
-      EditorLabel: onHost() ? openInEditorLabel(environmentEditors()) : null,
+      EditorLabel: onHost() ? editorLabel() : null,
       Browser: files.thread !== null && browser.offered() && opensInBrowser(props.link.FilePath),
       RevealLabel: onHost() ? revealLabel(environmentState().Replica.Config) : null,
       Download: files.cwd() !== undefined && !folder() && !isMacApp(),
     });
-  const downloadLinked = () => {
-    const { FilePath: path, LookupPath: lookupPath } = props.link;
-    const threadId = files.thread?.().ThreadId;
-    const session =
-      threadId === undefined ? undefined : environmentState().Local.ThreadSessions[threadId];
-    const row = files.replyId();
-    const reply =
-      row === null || threadId === undefined ? null : { ThreadId: threadId, RowId: row };
-    download(
-      files.cwd()!,
-      session === undefined || lookupPath === undefined
-        ? path
-        : dispatch(linkedFilePath, session.$Id, path, lookupPath, reply),
+  const copyPath = async (id: "copy-relative" | "copy-full") => {
+    const { link } = props;
+    const cwd = files.cwd();
+    if (await copyPendingText(hostPath().then((path) => fileChipCopy(id, link, path, cwd)))) return;
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: id === "copy-relative" ? "Failed to copy relative path" : "Failed to copy full path",
+        description: "Clipboard API unavailable.",
+      }),
     );
   };
-  const runMenuItem = (item: IFileChipMenuItem) => {
+  const runMenuItem = ({ Id: id }: IFileChipMenuItem) => {
     setMenu(null);
-    if ("Value" in item) {
-      void copyText(item.Value).then((copied) => {
-        if (copied) return;
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title:
-              item.Id === "copy-relative"
-                ? "Failed to copy relative path"
-                : "Failed to copy full path",
-            description: "Clipboard API unavailable.",
-          }),
-        );
-      });
-    } else if (item.Id === "preview-media") setViewing(media());
-    else if (item.Id === "open") openEditor();
-    else if (item.Id === "download") downloadLinked();
-    else if (item.Id === "open-in-browser")
+    if (id === "copy-relative" || id === "copy-full") void copyPath(id);
+    else if (id === "preview-media") void preview();
+    else if (id === "open") void openEditor();
+    else if (id === "download") download(files.cwd()!, hostPath());
+    else if (id === "open-in-browser")
       browser.openFile({
         ThreadId: files.thread!().ThreadId,
         Path: props.link.FilePath,
         Cwd: files.cwd(),
       });
-    else void dispatch(openInFileManager, environment, props.link.FilePath, true);
+    else void hostPath().then((path) => dispatch(openInFileManager, environment, path, true));
   };
   const showMenu = (event: MouseEvent) => {
     event.preventDefault();
@@ -362,22 +433,29 @@ function FileChip(props: {
       Media: media() !== null,
     });
     if (action === "menu") showMenu(event);
-    else if (action === "editor") openEditor();
-    else if (action === "panel") {
-      const row = files.replyId();
-      const reply =
-        row === null || files.thread === null
-          ? null
-          : { ThreadId: files.thread().ThreadId, RowId: row };
-      openInPanel(panelPath()!, props.link.Line ?? null, props.link.LookupPath, reply);
-    } else setViewing(media());
+    else if (action === "editor") void openEditor();
+    else if (action === "panel")
+      openInPanel(panelPath()!, props.link.Line ?? null, props.link.LookupPath, reply());
+    else void preview();
   };
+  const tip = hoverCard(FileTip, {
+    get path() {
+      return props.link.FilePath;
+    },
+    get cwd() {
+      return files.cwd();
+    },
+    get label() {
+      return props.link.TargetPath;
+    },
+  });
   return (
     <>
       <Show
         when={props.label}
         fallback={
           <button
+            ref={tip}
             type="button"
             class={FILE_LINK}
             dir="ltr"
@@ -389,12 +467,22 @@ function FileChip(props: {
             onContextMenu={showMenu}
             onKeyDown={openContextMenuFromKeyboard}
           >
-            <PathIcon
-              path={props.link.FilePath}
-              cwd={files.cwd()}
-              onFolder={() => setFolder(true)}
-              class="mr-[0.2em] inline size-[1em] align-[-0.125em]"
-            />
+            <Show
+              when={
+                isMacApp() ? resolvePathLinkTarget(props.link.FilePath, files.cwd() ?? "") : null
+              }
+              keyed
+              fallback={
+                <PathIcon
+                  path={props.link.FilePath}
+                  cwd={files.cwd()}
+                  onFolder={() => setFolder(true)}
+                  class="mr-[0.2em] inline size-[1em] align-[-0.125em]"
+                />
+              }
+            >
+              {(path) => <MacAppIcon path={path} />}
+            </Show>
             <span class="underline decoration-transparent decoration-1 underline-offset-[0.2em] transition-[text-decoration-color] duration-150 ease-[ease] group-hover/file:decoration-current">
               {label()}
             </span>
@@ -402,6 +490,7 @@ function FileChip(props: {
         }
       >
         <a
+          ref={tip}
           href={props.link.TargetPath}
           class="select-text"
           data-tip={props.link.TargetPath}
@@ -1122,6 +1211,8 @@ export function HostMedia(props: {
   alt: string;
   page: IHostMarkdown;
   standalone: boolean;
+  /** The size its author gave an image. */
+  style?: string | undefined;
   /** Stands in for a file that's neither an image nor a video. */
   fallback?: JSX.Element;
 }) {
@@ -1148,6 +1239,7 @@ export function HostMedia(props: {
           size={media.state.Size}
           alt={props.alt}
           standalone={props.standalone}
+          style={props.style}
           source={{ Resource: resource }}
           {...(props.kind === "unknown" ? { onSourceError: () => setFound("video") } : {})}
         />
@@ -1453,13 +1545,13 @@ function MarkdownImage(props: { token: Tokens.Image; standalone: boolean }) {
   );
 }
 
-/** An image among raw HTML that `RawHtml` found naming a file. */
+/** An image `RawHtml` took out of its HTML. */
 function HtmlImage(props: { image: HTMLElement; standalone: boolean }) {
   const scheme = useSelect(colorScheme, useProvider(Environment));
   const image = untrack(() => props.image);
   const alt = image.getAttribute("alt") ?? "";
   const src = () =>
-    image.getAttribute(`data-${scheme()}-src`) ?? image.getAttribute("data-file-src") ?? "";
+    image.getAttribute(`data-${scheme()}-src`) ?? image.getAttribute("data-image-src") ?? "";
   return (
     <EmbeddedMedia
       src={src()}
@@ -1495,6 +1587,7 @@ function EmbeddedMedia(props: {
             alt={props.alt}
             page={files.page}
             standalone={props.standalone}
+            style={props.style}
           />
         ) : held.Kind === "audio" ? (
           <EmbeddedSound target={held} alt={props.alt} />
@@ -1919,25 +2012,34 @@ function CodeToken(props: ITokenProps) {
   const hasDiagram = createMemo(
     () => fence().Language === "mermaid" && !open() && code().text.trim() !== "",
   );
-  const [unkeyedSource, setUnkeyedSource] = createSignal(false);
-  const sourceShown = () =>
+  const [unkeyedSwitched, setUnkeyedSwitched] = createSignal(false);
+  const switched = () =>
     key === null || sessionState === null
-      ? unkeyedSource()
-      : sessionState().DiagramSource[key] === true;
-  const toggleSource = () => {
-    if (key === null || session === null) setUnkeyedSource(!sourceShown());
-    else void dispatch(toggleDiagramSource, session, key);
+      ? unkeyedSwitched()
+      : sessionState().SwitchedBlocks[key] === true;
+  const toggleView = () => {
+    if (key === null || session === null) setUnkeyedSwitched(!switched());
+    else void dispatch(toggleBlockView, session, key);
   };
   const finding = useContext(MarkdownFinding);
   const showSourceForMatch = (source: HTMLElement) =>
     source.addEventListener("beforematch", () => {
-      if (!sourceShown()) toggleSource();
+      if (!switched()) toggleView();
     });
-  const sourceLabel = () => (sourceShown() ? "Show diagram" : "Show code");
-  const diagram = createMemo(() => hasDiagram() && !sourceShown());
+  const sourceLabel = () => (switched() ? "Show diagram" : "Show code");
+  const diagram = createMemo(() => hasDiagram() && !switched());
+  const drawable = createMemo(
+    () =>
+      files.replyId() !== null &&
+      !files.embedded &&
+      !streaming() &&
+      /^(?:markdown|md)$/i.test(fence().Language),
+  );
+  const drawn = createMemo(() => drawable() && switched());
+  const drawnLabel = () => (drawn() ? "Show markdown source" : "Show rendered markdown");
   const wanted = createMemo(
     () =>
-      !open() && !diagram() && !isPlainLanguage(fence().Language)
+      !open() && !diagram() && !drawn() && !isPlainLanguage(fence().Language)
         ? { Text: code().text, Language: fence().Language, Scheme: environmentColorScheme() }
         : null,
     {
@@ -1973,7 +2075,7 @@ function CodeToken(props: ITokenProps) {
     <div
       class={diagram() ? DIAGRAM_BLOCK : CODE_BLOCK}
       dir="ltr"
-      data-wrap={wrapped() ? "true" : "false"}
+      data-wrap={wrapped() && !drawn() ? "true" : "false"}
       data-language={fence().Language}
       data-highlighted={html() !== null ? "true" : "false"}
       data-tip-hoverable
@@ -1989,14 +2091,14 @@ function CodeToken(props: ITokenProps) {
               size="icon-xs"
               aria-label={sourceLabel()}
               data-tip={sourceLabel()}
-              onClick={toggleSource}
+              onClick={toggleView}
             >
-              <Show when={sourceShown()} fallback={<Code class="size-3" />}>
+              <Show when={switched()} fallback={<Code class="size-3" />}>
                 <Workflow class="size-3" />
               </Show>
             </Button>
           </Show>
-          <Show when={!diagram()}>
+          <Show when={!diagram() && !drawn()}>
             <Button
               variant={wrapped() ? "secondary" : "ghost-muted"}
               size="icon-xs"
@@ -2008,52 +2110,84 @@ function CodeToken(props: ITokenProps) {
               <WrapText class="size-3" />
             </Button>
           </Show>
-          <Show when={files.replyId() !== null && !streaming() && runnableCommand(code())}>
+          <Show
+            when={
+              files.replyId() !== null && !files.embedded && !streaming() && runnableCommand(code())
+            }
+          >
             {(command) => <RunCommandButton command={command()} />}
+          </Show>
+          <Show when={drawable()}>
+            <Button
+              variant="ghost-muted"
+              size="icon-xs"
+              aria-pressed={drawn() ? "true" : "false"}
+              aria-label={drawnLabel()}
+              data-tip={drawnLabel()}
+              onClick={toggleView}
+            >
+              <Show when={drawn()} fallback={<Eye class="size-3" />}>
+                <Code2 class="size-3" />
+              </Show>
+            </Button>
           </Show>
           <CopyButton size="icon-xs" text={code().text} label="Copy code" />
         </span>
       </div>
       <Show
-        when={diagram()}
+        when={!drawn()}
         fallback={
-          <Show
-            when={
-              wasOpen() && !isPlainLanguage(fence().Language)
-                ? `${environmentColorScheme()} ${fence().Language}`
-                : undefined
-            }
-            keyed
-            fallback={
-              <Show when={html()} fallback={<PlainCode text={code().text} />}>
-                {(markup) => (
-                  <div class="[&_:is(pre,.shiki,.diffs)]:bg-transparent!" innerHTML={markup()} />
-                )}
-              </Show>
-            }
-          >
-            {(_look) => (
-              <StreamedCode
-                text={code().text}
-                language={fence().Language}
-                scheme={environmentColorScheme()}
-              />
-            )}
-          </Show>
+          <div class="mt-1 border-t border-border/70 bg-background px-3 py-3">
+            <Markdown
+              text={maskMarkdownFrontmatter(code().text)}
+              fromUser={false}
+              id={key === null ? undefined : `${key}:drawn`}
+              embeddedIn={files.replyId() ?? undefined}
+            />
+          </div>
         }
       >
-        <Caught fallback={<PlainCode text={code().text} />}>
-          <Loading fallback={<PlainCode text={code().text} />}>
-            <div class="overflow-x-auto">
-              <MermaidDiagram source={code().text} loading={<PlainCode text={code().text} />} />
-            </div>
-            <Show when={finding()}>
-              <pre hidden ref={showSourceForMatch}>
-                {code().text}
-              </pre>
+        <Show
+          when={diagram()}
+          fallback={
+            <Show
+              when={
+                wasOpen() && !isPlainLanguage(fence().Language)
+                  ? `${environmentColorScheme()} ${fence().Language}`
+                  : undefined
+              }
+              keyed
+              fallback={
+                <Show when={html()} fallback={<PlainCode text={code().text} />}>
+                  {(markup) => (
+                    <div class="[&_:is(pre,.shiki,.diffs)]:bg-transparent!" innerHTML={markup()} />
+                  )}
+                </Show>
+              }
+            >
+              {(_look) => (
+                <StreamedCode
+                  text={code().text}
+                  language={fence().Language}
+                  scheme={environmentColorScheme()}
+                />
+              )}
             </Show>
-          </Loading>
-        </Caught>
+          }
+        >
+          <Caught fallback={<PlainCode text={code().text} />}>
+            <Loading fallback={<PlainCode text={code().text} />}>
+              <div class="overflow-x-auto">
+                <MermaidDiagram source={code().text} loading={<PlainCode text={code().text} />} />
+              </div>
+              <Show when={finding()}>
+                <pre hidden ref={showSourceForMatch}>
+                  {code().text}
+                </pre>
+              </Show>
+            </Loading>
+          </Caught>
+        </Show>
       </Show>
     </div>
   );
@@ -2165,10 +2299,12 @@ export function Markdown(props: {
   message?: ISentMessage | undefined;
   /** More of the text is coming. */
   streaming?: boolean | undefined;
-  // The row the text belongs to, which keys state its blocks keep across remounts.
-  id?: string;
+  /** The row the text belongs to, which keys state its blocks keep across remounts. */
+  id?: string | undefined;
   /** The text is the agent's reply in row `id`, whose links can be from a folder it worked in. */
   reply?: boolean | undefined;
+  /** The row of the agent's reply whose Markdown block this text is. Set or unset for the mount. */
+  embeddedIn?: string | undefined;
   /** Set for a previewed file. */
   files?: {
     /** Where its links resolve, in place of the thread's workspace. */
@@ -2237,7 +2373,8 @@ export function Markdown(props: {
     mentions: page !== undefined || (!isFile && !inert && !threadless),
     skills: page === undefined,
     fragments: isFile ? "file" : inert ? null : "message",
-    replyId: () => (props.reply === true ? (props.id ?? null) : null),
+    replyId: () => props.embeddedIn ?? (props.reply === true ? (props.id ?? null) : null),
+    embedded: untrack(() => props.embeddedIn) !== undefined,
     page,
   };
   // The browser mustn't follow the link itself: that would put it in the app's own address.
@@ -2268,6 +2405,8 @@ export function Markdown(props: {
       dispatch(openThreadLink, environment, target.Ref.threadId);
   };
   const onClick = (event: MouseEvent) => {
+    // A click in an embedded text bubbles here too, already handled there.
+    if ((event.target as Element).closest(".chat-markdown") !== event.currentTarget) return;
     openHtmlThreadLink(event);
     openHtmlWorkflowLink(event);
     openFragment(event);

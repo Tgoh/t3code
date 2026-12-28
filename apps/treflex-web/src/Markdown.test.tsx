@@ -26,6 +26,112 @@ vi.mock("./markdownLexer", async (importOriginal) => {
 });
 
 describe("Markdown", () => {
+  it("draws a reply's Markdown block on request, and keeps it drawn when its row mounts again", () => {
+    const tree = featureTree({ Session: { CodeWrap: {}, SwitchedBlocks: {} } });
+    const text = [
+      "````md",
+      "---\ntitle: hidden\n---\n# Notes\n",
+      "[bad](javascript:alert(1))\n",
+      "```md\n# Inner\n```\n",
+      "```bash\necho hi\n```",
+      "````",
+    ].join("\n");
+    const mount = (streaming: boolean, reply = true) => {
+      const host = document.createElement("div");
+      const dispose = render(
+        () => (
+          <tree.Features>
+            <Markdown
+              text={text}
+              fromUser={false}
+              id="item-1"
+              reply={reply}
+              streaming={streaming}
+            />
+          </tree.Features>
+        ),
+        host,
+      );
+      flush();
+      const button = (label: string) =>
+        host.querySelectorAll<HTMLElement>(`button[aria-label="${label}"]`);
+      return { host, dispose, button };
+    };
+    for (const other of [mount(true), mount(false, false)]) {
+      expect(other.button("Show rendered markdown")).toHaveLength(0);
+      other.dispose();
+    }
+
+    const first = mount(false);
+    expect(first.host.querySelector("h1")).toBeNull();
+    first.button("Show rendered markdown")[0]!.click();
+    flush();
+    expect(first.host.querySelector("h1")?.textContent).toBe("Notes");
+    expect(first.host.textContent).not.toContain("title: hidden");
+    expect(first.host.querySelector('[href^="javascript"]')).toBeNull();
+    // The blocks inside can be copied, but not run or drawn.
+    expect(first.button("Copy code")).toHaveLength(3);
+    expect(first.button("Run in terminal")).toHaveLength(0);
+    expect(first.button("Show rendered markdown")).toHaveLength(0);
+    first.dispose();
+
+    const second = mount(false);
+    expect(second.host.querySelector("h1")?.textContent).toBe("Notes");
+    second.button("Show markdown source")[0]!.click();
+    flush();
+    expect(second.host.querySelector("h1")).toBeNull();
+    expect(second.host.querySelector("pre")?.textContent).toContain("title: hidden");
+    second.dispose();
+  });
+
+  it("signs a pull request's uploads among raw HTML, at the size their author gave", async () => {
+    const upload =
+      "https://github.com/user-attachments/assets/11111111-2222-3333-4444-555555555555";
+    const signed: unknown[] = [];
+    const { Features } = featureTree(
+      {},
+      {
+        implementations: [
+          implementation(assetUrlEffect, (({ Resource }: { Resource: unknown }) => {
+            signed.push(Resource);
+            return { Url: "https://signed.test/a.png", ExpiresAt: Number.MAX_SAFE_INTEGER };
+          }) as never),
+        ],
+      },
+    );
+    const host = document.createElement("div");
+    const page = {
+      References: null,
+      Emoji: false,
+      Breaks: false,
+      Cwd: "/app",
+      Repository: "acme/app",
+    };
+    const dispose = render(
+      () => (
+        <Features>
+          <Markdown
+            text={`Look: <img width="48" alt="shot" src="${upload}">`}
+            fromUser={false}
+            host={page}
+            threadless
+          />
+        </Features>
+      ),
+      host,
+    );
+    flush();
+    await settled();
+    flush();
+    expect(signed).toEqual([
+      { _tag: "github-media", cwd: "/app", url: upload, repository: "acme/app" },
+    ]);
+    const image = host.querySelector<HTMLImageElement>('img[aria-label="Preview shot"]');
+    expect(image?.src).toBe("https://signed.test/a.png");
+    expect(image?.style.maxWidth).toBe("min(100%, 30rem, 48px)");
+    dispose();
+  });
+
   it("shows a message that fails to render as its source, leaving the rest up", () => {
     const [texts, setTexts] = createSignal(["**good** one", "bad **two**\nnext"]);
     const onError = vi.fn();

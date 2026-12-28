@@ -1,13 +1,9 @@
 import { type JSX, Portal } from "@solidjs/web";
 import { createRenderEffect, createSignal, For, Show, untrack } from "solid-js";
-import { useProvider, useSelect } from "treflex-solid";
 
 import { canCopyPng, copyHtml, copyPng, copyText } from "./clipboard";
-import Environment from "./Environment";
 import { Check, Copy } from "./icons";
 import { drawMath } from "./markdownMath";
-import { colorScheme } from "./Preferences";
-import { showSchemeImages } from "./sanitize";
 import { renderTablePng } from "./stockFiles";
 import {
   serializeTableElementForChat as tableForChat,
@@ -168,13 +164,13 @@ const isAlone = (image: Element, container: Element) => {
 };
 
 /**
- * Takes the images that name files out of the page for `Place` to hold. One that `held` already
+ * Takes the images out of the page for `Place` to hold. One that `held` already
  * has keeps its place, so a reply being written doesn't load it again with every word.
  */
 function takeImages(container: HTMLElement, held: readonly IImageMount[]): IImageMount[] {
   const kept = [...held];
   const found = Array.from(
-    container.querySelectorAll<HTMLElement>("img[data-file-src]"),
+    container.querySelectorAll<HTMLElement>("img[data-image-src]"),
     (image) => ({ image, standalone: isAlone(image, container) }),
   );
   return found.map(({ image, standalone }) => {
@@ -222,7 +218,6 @@ export function RawHtml(props: {
   onTask?: ((task: number, checked: boolean) => boolean) | undefined;
 }) {
   const editsTasks = untrack(() => props.onTask) !== undefined;
-  const scheme = useSelect(colorScheme, useProvider(Environment));
   let drawn: string | null = null;
   const [element, setElement] = createSignal<HTMLDivElement>();
   const [tables, setTables] = createSignal<ITableMount[]>([]);
@@ -232,21 +227,17 @@ export function RawHtml(props: {
   createRenderEffect(
     () => {
       const container = element();
-      return container === undefined ? undefined : ([container, props.markup, scheme()] as const);
+      return container === undefined ? undefined : ([container, props.markup] as const);
     },
     (held) => {
       if (held === undefined) return;
-      const [container, markup, shownScheme] = held;
+      const [container, markup] = held;
       const before = drawn;
       drawn = markup;
       // New elements would close the <details> a ticked box is in, and drop the box's focus.
-      if (before !== null && syncCheckboxes(container, before, markup)) {
-        showSchemeImages(container, shownScheme);
-        return;
-      }
+      if (before !== null && syncCheckboxes(container, before, markup)) return;
       container.innerHTML = markup;
       drawMath(container);
-      showSchemeImages(container, shownScheme);
       if (editsTasks)
         for (const input of container.querySelectorAll<HTMLInputElement>("input[data-task]")) {
           input.disabled = false;

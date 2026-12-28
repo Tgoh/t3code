@@ -232,12 +232,41 @@ export function fileChipAction(input: {
   return "editor";
 }
 
-export type IFileChipMenuItem =
-  | { Id: "preview-media" | "open" | "open-in-browser" | "reveal" | "download"; Label: string }
-  | { Id: "copy-relative" | "copy-full"; Label: string; Value: string };
+export interface IFileChipMenuItem {
+  Id:
+    | "preview-media"
+    | "open"
+    | "open-in-browser"
+    | "reveal"
+    | "download"
+    | "copy-relative"
+    | "copy-full";
+  Label: string;
+}
+
+const atPosition = (link: IFileLink, path: string) =>
+  `${path}${link.TargetPath.slice(link.FilePath.length)}`;
+
+// Follows markdownFileEditorTarget and markdownFileCopyPaths in apps/web/src/markdownFileHostPath.ts.
+/** Where the editor opens a link whose file was found at `path`. */
+export const editorTarget = (link: IFileLink, path: string): string =>
+  path === link.FilePath ? link.TargetPath : atPosition(link, path);
+
+export function fileChipCopy(
+  id: "copy-relative" | "copy-full",
+  link: IFileLink,
+  path: string,
+  cwd: string | undefined,
+): string {
+  const copied =
+    id === "copy-full"
+      ? editorTarget(link, path)
+      : atPosition(link, workspaceRelativeFilePath(path, cwd) ?? link.FilePath);
+  return formatFilePathForClipboard(copied, link.TargetPath);
+}
 
 // Follows showFileContextMenu and markdownFileCopyMenuItems in MarkdownFileLink.tsx and
-// MarkdownFileLink.logic.ts, and markdownFileCopyPaths in apps/web/src/markdownFileHostPath.ts.
+// MarkdownFileLink.logic.ts.
 export function fileChipMenu(input: {
   Link: IFileLink;
   Cwd: string | undefined;
@@ -250,10 +279,6 @@ export function fileChipMenu(input: {
   RevealLabel: string | null;
   Download: boolean;
 }): IFileChipMenuItem[] {
-  const { Link: link } = input;
-  const relative = workspaceRelativeFilePath(link.FilePath, input.Cwd);
-  const clipboard = (path: string) => formatFilePathForClipboard(path, link.TargetPath);
-  const position = link.TargetPath.slice(link.FilePath.length);
   return [
     ...(input.Media ? [{ Id: "preview-media" as const, Label: "Preview media" }] : []),
     ...(input.EditorLabel === null ? [] : [{ Id: "open" as const, Label: input.EditorLabel }]),
@@ -262,15 +287,9 @@ export function fileChipMenu(input: {
       : []),
     ...(input.RevealLabel === null ? [] : [{ Id: "reveal" as const, Label: input.RevealLabel }]),
     ...(input.Download ? [{ Id: "download" as const, Label: "Download" }] : []),
-    ...(relative === null
+    ...(workspaceRelativeFilePath(input.Link.FilePath, input.Cwd) === null
       ? []
-      : [
-          {
-            Id: "copy-relative" as const,
-            Label: "Copy relative path",
-            Value: clipboard(`${relative}${position}`),
-          },
-        ]),
-    { Id: "copy-full" as const, Label: "Copy full path", Value: clipboard(link.TargetPath) },
+      : [{ Id: "copy-relative" as const, Label: "Copy relative path" }]),
+    { Id: "copy-full" as const, Label: "Copy full path" },
   ];
 }

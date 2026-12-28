@@ -451,6 +451,16 @@ export const fileKindsEffect = defineEffect<
   Array<"file" | "directory" | "other" | null>
 >("fileKinds");
 
+interface IFileSizeEffect extends Effect {
+  $Type: "fileSize";
+  EnvironmentId: string;
+  /** An absolute host path, or a `~/` one. */
+  Path: string;
+}
+
+/** Null for a folder, or a file that's missing or unreadable. */
+export const fileSizeEffect = defineEffect<IFileSizeEffect, number | null>("fileSize");
+
 interface IAgentFileEffect extends Effect {
   $Type: "agentFile";
   EnvironmentId: string;

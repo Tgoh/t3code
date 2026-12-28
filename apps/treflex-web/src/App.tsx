@@ -42,7 +42,7 @@ import { saveFiles } from "./FileDrafts";
 import { FloatingBrowser } from "./FloatingBrowser";
 import { FolderCatalog } from "./FolderCatalog";
 import { ThreadMenu } from "./HeaderActions";
-import { type IIssuesPage, toggleIssuesPanel } from "./IssuesPage";
+import type { IIssuesPage } from "./IssuesPage";
 import { LayoutApprovalDialog } from "./ThreadDetailsWorkspace";
 import {
   adjacentThread,
@@ -116,7 +116,7 @@ import { UsageView } from "./UsageView";
 import { ViewportDebug } from "./ViewportDebug";
 import { loadInbox } from "./inboxLoader";
 import { loadPulls } from "./pullsLoader";
-import { togglePulls } from "./PullRequestsPage";
+import { togglePagePanel } from "./PagePanel";
 import { showSidebar } from "./WorkflowsPage";
 import {
   createMediaQuery,
@@ -368,6 +368,7 @@ const EnvironmentViewBody = () => {
     const page = environmentState().Local.PullRequestsPage;
     return page?.Shown === true ? page : null;
   };
+  const pagePanel = () => (issuesPage() ?? pullsPage())?.Panel;
   const runCommand = (command: KeybindingCommand, event: KeyboardEvent): boolean => {
     switch (command) {
       case "commandPalette.toggle": {
@@ -528,9 +529,7 @@ const EnvironmentViewBody = () => {
         draftThreadRoute:
           environmentState().Local.View === null && environmentSelectedDraftSession() !== null,
         rightPanelOpen:
-          environmentPanelShortcuts()?.RightPanelOpen === true ||
-          issuesPage()?.Panel.Open === true ||
-          pullsPage()?.Panel.Open === true,
+          environmentPanelShortcuts()?.RightPanelOpen === true || pagePanel()?.Open === true,
         ...activeComposer()?.context(),
       },
       platform,
@@ -564,21 +563,16 @@ const EnvironmentViewBody = () => {
         void dispatch(hideRightPanel, panels.SessionId);
         return true;
       }
-      const issues = issuesPage();
-      if (panelSheet() && issues?.Panel.Open === true && !issues.Panel.Maximized) {
-        void dispatch(toggleIssuesPanel, issues);
-        return true;
-      }
-      const pulls = pullsPage();
-      if (panelSheet() && pulls?.Panel.Open === true && !pulls.Panel.Maximized) {
-        void dispatch(togglePulls, pulls.$Id);
+      const panel = pagePanel();
+      if (panelSheet() && panel?.Open === true && !panel.Maximized) {
+        void dispatch(togglePagePanel, panel);
         return true;
       }
       if (sidebar.open()) {
         sidebar.setOpen(false);
         return true;
       }
-      if (pulls === null || event.repeat) return false;
+      if (pullsPage() === null || event.repeat) return false;
       void dispatch(openView, environment, null);
       return true;
     },

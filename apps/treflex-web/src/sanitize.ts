@@ -2,7 +2,6 @@ import { LOCAL_FILE_LINK_SCHEMES } from "@t3tools/contracts";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import DOMPurify from "dompurify";
 
-import type { IColorScheme } from "./colorScheme";
 import { isEditorLinkHref } from "./fileLinks";
 import { viewHref } from "./Infrastructure/address";
 import { imageSizeStyle } from "./markdownImage";
@@ -40,7 +39,7 @@ const COLOR_SCHEME_MEDIA = /^\s*\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\
 const FIRST_SRCSET_URL = /^[\t\n\f\r ]*([^\t\n\f\r ]+)/;
 
 // Follows moveColorSchemeSourcesToImage in packages/shared/src/markdownHast.ts. The sources go with
-// their <picture>, which isn't an allowed tag, and `showSchemeImages` picks among what's kept here.
+// their <picture>, which isn't an allowed tag, and `HtmlImage` picks among what's kept here.
 DOMPurify.addHook("beforeSanitizeElements", (node) => {
   if (node.nodeName !== "PICTURE") return;
   const parts = [...(node as Element).children];
@@ -69,8 +68,6 @@ function authoredSizeStyle(width: number | null, height: number | null) {
   return undefined;
 }
 
-/** What an image can load from as it is. Anything else is a path, for `HtmlImage` to look up. */
-const WEB_SOURCE = /^(?:https?:|data:|\/\/)/i;
 const DRIVE_PATH = /^[a-z]:[\\/]/i;
 
 const isThreadHref = (href: string) => parseThreadLinkHref(href, appOrigins()) !== null;
@@ -84,12 +81,12 @@ DOMPurify.addHook("beforeSanitizeAttributes", (node) => {
   node.removeAttribute("data-thread-href");
   node.removeAttribute("data-file-href");
   node.removeAttribute("data-workflow-href");
-  node.removeAttribute("data-file-src");
+  node.removeAttribute("data-image-src");
   if (node.nodeName === "IMG") {
     const sources = ["src", ...SCHEME_SOURCES].map((name) => node.getAttribute(name)?.trim() ?? "");
-    if (!sources.some((source) => source !== "" && !WEB_SOURCE.test(source))) return;
+    if (sources.every((source) => source === "")) return;
     node.removeAttribute("src");
-    node.setAttribute("data-file-src", sources[0]!);
+    node.setAttribute("data-image-src", sources[0]!);
   }
   if (node.nodeName !== "A") return;
   const href = node.getAttribute("href")?.trim() ?? "";
@@ -115,7 +112,7 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
       (node as HTMLElement).style.setProperty(name, String(value));
     for (const name of SCHEME_SOURCES) {
       const url = node.getAttribute(name);
-      if (url === null || (node.hasAttribute("data-file-src") && DRIVE_PATH.test(url))) continue;
+      if (url === null || DRIVE_PATH.test(url)) continue;
       if (!ALLOWED_URI_REGEXP.test(url) && !/^data:image\//i.test(url)) node.removeAttribute(name);
     }
   }
@@ -171,16 +168,3 @@ function sanitize(html: string, shared: boolean): string {
 export const sanitizeHtml = (html: string): string => sanitize(html, true);
 
 export const sanitizeFileHtml = (html: string): string => sanitize(html, false);
-
-const authoredSources = new WeakMap<Element, string | null>();
-
-/** Points each image a `<picture>` gave one per colour scheme at the one for `scheme`. */
-export function showSchemeImages(container: Element, scheme: IColorScheme): void {
-  const selector = SCHEME_SOURCES.map((name) => `img[${name}]`).join();
-  for (const image of container.querySelectorAll(selector)) {
-    if (!authoredSources.has(image)) authoredSources.set(image, image.getAttribute("src"));
-    const src = image.getAttribute(`data-${scheme}-src`) ?? authoredSources.get(image) ?? null;
-    if (src === null) image.removeAttribute("src");
-    else if (src !== image.getAttribute("src")) image.setAttribute("src", src);
-  }
-}

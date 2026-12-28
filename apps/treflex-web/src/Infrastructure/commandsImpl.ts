@@ -103,6 +103,7 @@ import {
   assetUrlEffect,
   browseFoldersEffect,
   fileKindsEffect,
+  fileSizeEffect,
   type IFileEntry,
   listEntriesEffect,
   olderSettledEffect,
@@ -918,6 +919,15 @@ export const fileKindsImpl = implementation(fileKindsEffect, async (input, actio
     action?.signal,
   );
   return result.entries.map((entry) => entry?.kind ?? null);
+});
+
+export const fileSizeImpl = implementation(fileSizeEffect, async (input, action) => {
+  const result = await inEnvironment(
+    input.EnvironmentId,
+    request(WS_METHODS.filesystemGetMetadata, { paths: [input.Path] }),
+    action?.signal,
+  );
+  return result.entries[0]?.byteLength ?? null;
 });
 
 // Follows searchRoot and literalFile in apps/web/src/components/ChatMarkdown.tsx.

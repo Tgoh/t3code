@@ -37,6 +37,23 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
+// Follows handleCopy in apps/web/src/components/chat/MarkdownFileLink.tsx.
+/** Copies text still being looked up. Call it straight from a click. */
+export async function copyPendingText(text: Promise<string>): Promise<boolean> {
+  if (canCopyPng()) {
+    // Safari refuses a write that starts after an await, so it's handed the promise.
+    const blob = text.then((value) => new Blob([value], { type: "text/plain" }));
+    void blob.catch(() => undefined);
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+      return true;
+    } catch {
+      // Falls through to the copy that needs no promise.
+    }
+  }
+  return copyText(await text);
+}
+
 /** False on plain HTTP, where there's no way to copy an image. */
 export const canCopyPng = (): boolean =>
   typeof ClipboardItem !== "undefined" && typeof navigator.clipboard?.write === "function";
