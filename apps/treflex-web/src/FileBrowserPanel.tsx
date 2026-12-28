@@ -61,7 +61,7 @@ export interface ISelectedRow {
 
 interface IRowMenu {
   Row: IFileRow;
-  At: { X: number; Y: number };
+  At: { X: number; Y: number; Origin: Element };
 }
 
 export default function FileBrowserPanel(props: {
@@ -293,7 +293,9 @@ export default function FileBrowserPanel(props: {
     const path = plainPath(row.getAttribute("data-item-path") ?? "");
     const kind = kinds.get(path);
     if (kind === undefined) return;
-    setMenu({ Row: { Path: path, Folder: kind === "directory" }, At: { X: x, Y: y } });
+    // The rows are in a shadow root, where closest("dialog") can't see out.
+    const Origin = (row.getRootNode() as ShadowRoot).host;
+    setMenu({ Row: { Path: path, Folder: kind === "directory" }, At: { X: x, Y: y, Origin } });
   };
   let pressedRow: HTMLElement | null = null;
   const press = longPress((x, y) => {

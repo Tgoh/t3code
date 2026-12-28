@@ -42,7 +42,7 @@ export function useAddToChat() {
 // buildFileContextMenuItems in apps/web/src/fileContextMenu.ts.
 export function FileRowMenu(props: {
   row: IFileRow;
-  at: { X: number; Y: number };
+  at: { X: number; Y: number; Origin: Element };
   root: string;
   host: boolean;
   onOpen: () => void;
@@ -66,6 +66,7 @@ export function FileRowMenu(props: {
   return (
     <MenuPopup
       anchor={props.at}
+      origin={props.at.Origin}
       align="start"
       sideOffset={0}
       label={props.row.Path}
