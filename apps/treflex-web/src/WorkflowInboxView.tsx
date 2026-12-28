@@ -1,6 +1,5 @@
 import {
   type WorkflowQuestionChoice,
-  workflowReferenceThreadId,
   workflowResultLines,
   type WorkflowRunTone,
 } from "@t3tools/client-runtime/workflows";
@@ -33,17 +32,17 @@ import {
   PanelsTopLeft,
   Workflow as WorkflowIcon,
 } from "./icons";
+import { definitionsView } from "./Infrastructure/address";
 import { minute } from "./Infrastructure/clock";
 import { isEditable } from "./keybindings";
 import { Markdown } from "./Markdown";
 import { useNavigation } from "./navigation";
 import { useOverlays } from "./overlays";
-import { closeRunDetail, openRunDetail, showPane } from "./Settings";
+import { closeRunDetail, openRunDetail, openView, showPane } from "./Settings";
 import {
   latinLetterKey,
   type WorkflowInboxAsk,
   type WorkflowInboxLinks,
-  workflowInboxLinks,
   type WorkflowInboxRow,
 } from "./stockWorkflows";
 import { Button } from "./ui/Button";
@@ -56,8 +55,9 @@ import { Spinner } from "./ui/Spinner";
 import { Textarea } from "./ui/Textarea";
 import { useSidebarSheet } from "./viewport";
 import { answeredKeys, isOpenAsk, runPhase } from "./workflowInbox";
+import { type IRunPane, runPaneOf, samePane, shownPane } from "./workflowPane";
 import {
-  OpenRunThread,
+  OpenRunPane,
   RelativeLabel,
   WorkflowChip,
   WorkflowExternalLinks,
@@ -65,6 +65,7 @@ import {
   WorkflowRunTrack,
   WorkflowsEmpty,
 } from "./WorkflowParts";
+import { WorkflowPullRequestPane } from "./WorkflowPullRequestPane";
 import { WorkflowRunFeed } from "./WorkflowRunFeed";
 import WorkflowsPage, {
   answerQuestion,
@@ -77,12 +78,12 @@ import WorkflowsPage, {
   stepPick,
   toggleSkipped,
   workflowInbox,
+  workflowLinks,
   writeReason,
 } from "./WorkflowsPage";
 import { WorkflowThreadPane } from "./WorkflowThreadPane";
 
-// Follows apps/web/src/components/workflows/WorkflowInbox.tsx, without the views of linked issues
-// and pull requests.
+// Follows apps/web/src/components/workflows/WorkflowInbox.tsx, without the view of a linked issue.
 
 const EVERY_KIND = "*";
 const EVERY_WORKFLOW = "";
@@ -161,17 +162,36 @@ function scrollReading(region: HTMLElement, event: KeyboardEvent): boolean {
 /** A broken file is said even where nothing has run, or its workflows would just seem missing. */
 export function DefinitionProblem() {
   const inbox = useSelect(workflowInbox, useProvider(WorkflowsPage));
+  const openDefinitions = useOpenDefinitions();
   return (
     <Show when={inbox().Snapshot?.definition?.problem != null}>
       <div
         role="alert"
-        class="shrink-0 border-b border-border bg-destructive/4 px-4 py-2 text-xs text-muted-foreground"
+        class="flex shrink-0 items-center gap-3 border-b border-border bg-destructive/4 px-4 py-2 text-xs"
       >
-        <span class="font-medium text-destructive-foreground">A workflow file has a problem.</span>{" "}
-        The last version that did keeps running.
+        <span class="min-w-0 flex-1 text-muted-foreground">
+          <span class="font-medium text-destructive-foreground">
+            A workflow file has a problem.
+          </span>{" "}
+          The last version that did keeps running.
+        </span>
+        <Button size="xs" variant="outline" onClick={openDefinitions}>
+          Open the file
+        </Button>
       </div>
     </Show>
   );
+}
+
+/** Opens the workflow files over the run the address names. */
+export function useOpenDefinitions() {
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const dispatch = useDispatch();
+  return () => {
+    const view = environmentState().Local.View;
+    if (view?.Kind === "workflows") void dispatch(openView, environment, definitionsView(view));
+  };
 }
 
 /**
@@ -199,7 +219,7 @@ export function WorkflowInboxView() {
   let paneScroll: HTMLDivElement | undefined;
   /** The button that opened the run over its question, which focus returns to. */
   let runOpenedFrom: HTMLElement | null = null;
-  /** What opened the thread over the run or question, which focus returns to. */
+  /** What opened the linked item over the run or question, which focus returns to. */
   let paneOpenedFrom: HTMLElement | null = null;
   let readingRun = false;
   let paneShown = false;
@@ -216,11 +236,14 @@ export function WorkflowInboxView() {
     sessionGrantsScope(environmentState().Session, AuthOrchestrationOperateScope);
   const runLayer = () => pageState().RunOpen && ask() !== null;
   const runShown = () => runLayer() || ask() === null;
-  /** The thread over the picked run or question. */
-  const pane = () => {
-    const view = environmentState().Local.View;
-    return view?.Kind === "workflows" && selected() !== null ? view.Pane : null;
-  };
+  /** The thread or pull request over the picked run or question. */
+  const pane = createMemo(
+    () => {
+      const view = environmentState().Local.View;
+      return view?.Kind === "workflows" && selected() !== null ? shownPane(view) : null;
+    },
+    { equals: samePane },
+  );
   const runNode = () => inbox().Nodes[selected()?.runId ?? ""];
   const listHidden = () =>
     !wide() && pageState().Reading && (selected() !== null || inbox().NamedMissing);
@@ -237,19 +260,12 @@ export function WorkflowInboxView() {
     const name = pageState().Workflow;
     return name !== null && inbox().WorkflowNames.includes(name) ? name : EVERY_WORKFLOW;
   };
-  const links = createMemo((): WorkflowInboxLinks => {
-    const row = selected();
-    if (row === null) return { inApp: [], external: [] };
-    return workflowInboxLinks(
-      row,
-      inbox().DetailRunIds.flatMap((runId) => pageState().Details[runId]?.Data?.references ?? []),
-    );
-  });
-  /** The linked item L opens: threads are the only kind this client shows here. */
-  const linkedThread = () =>
+  const links = useSelect(workflowLinks, page);
+  /** The linked item L opens: the first this client has a view of. */
+  const linked = () =>
     links()
-      .inApp.map(workflowReferenceThreadId)
-      .find((threadId) => threadId !== null) ?? null;
+      .inApp.map(runPaneOf)
+      .find((held) => held !== null) ?? null;
   const steps = () => pageState().Details[inbox().DetailRunIds[0] ?? ""]?.Data?.steps ?? [];
   const hiddenWaiting = () => inbox().Waiting - inbox().ShownWaiting;
 
@@ -310,28 +326,28 @@ export function WorkflowInboxView() {
   const closeRun = () => void dispatch(closeRunDetail, environment);
 
   const closePane = () => void dispatch(showPane, environment, null);
-  /** Opens a thread of the picked run, or closes it when it's the one shown. */
-  const openThread = (threadId: string, opener: HTMLElement | null) => {
+  /** Opens a linked item of the picked run, or closes it when it's the one shown. */
+  const openPane = (target: IRunPane, opener: HTMLElement | null) => {
     const row = selected();
     if (row === null) return;
-    if (pane() === threadId) return closePane();
+    if (samePane(pane(), target)) return closePane();
     if (pane() === null) paneOpenedFrom = opener;
-    void dispatch(showPane, environment, { RunId: row.runId, ThreadId: threadId }).then(focusPane);
+    void dispatch(showPane, environment, { RunId: row.runId, ...target }).then(focusPane);
   };
   const toggleLinked = () => {
-    const threadId = linkedThread();
-    if (threadId === null) return;
+    const target = linked();
+    if (target === null) return;
     // Opened while reading the run, it goes back to the run; else to the list.
     const active = document.activeElement;
-    openThread(
-      threadId,
+    openPane(
+      target,
       active instanceof HTMLElement && active.closest("[data-run-layer]") !== null ? active : null,
     );
   };
 
   // The detail is rebuilt for each row, and focus left in it would be lost to the page.
   createEffect(
-    () => `${selected()?.key ?? ""} ${runLayer()} ${pane() ?? ""}`,
+    () => `${selected()?.key ?? ""} ${runLayer()} ${JSON.stringify(pane())}`,
     () => {
       const shown = untrack(pane) !== null;
       const closed = paneShown && !shown;
@@ -423,7 +439,7 @@ export function WorkflowInboxView() {
     const navigate = () => {
       if (key === "j") step(1);
       else if (key === "k") step(-1);
-      else if (key === "l" && linkedThread() !== null) {
+      else if (key === "l" && linked() !== null) {
         event.preventDefault();
         toggleLinked();
       }
@@ -597,10 +613,10 @@ export function WorkflowInboxView() {
             <WorkflowRunFeed
               node={node()}
               context={context()}
-              hasLinks={links().external.length > 0 || linkedThread() !== null}
+              hasLinks={links().external.length > 0 || linked() !== null}
               links={
                 <>
-                  <Show when={wide() && linkedThread() !== null}>
+                  <Show when={wide() && linked() !== null}>
                     <Kbd>L</Kbd>
                   </Show>
                   <WorkflowExternalLinks links={links().external} />
@@ -612,16 +628,22 @@ export function WorkflowInboxView() {
       </div>
     </div>
   );
-  const threadPane = () => (
+  const linkedPane = () => (
     <Show when={pane()} keyed>
-      {(threadId: string) => (
-        <WorkflowThreadPane
-          threadId={threadId}
-          backTo={runShown() ? "run" : "question"}
-          scrollRef={(element) => (paneScroll = element)}
-          onBack={closePane}
-        />
-      )}
+      {(held: IRunPane) => {
+        const layer = {
+          get backTo() {
+            return runShown() ? ("run" as const) : ("question" as const);
+          },
+          scrollRef: (element: HTMLDivElement) => (paneScroll = element),
+          onBack: closePane,
+        };
+        return "ThreadId" in held ? (
+          <WorkflowThreadPane {...layer} threadId={held.ThreadId} />
+        ) : (
+          <WorkflowPullRequestPane {...layer} pullRequest={held.PullRequest} />
+        );
+      }}
     </Show>
   );
 
@@ -798,7 +820,7 @@ export function WorkflowInboxView() {
           hidden={!wide() && !listHidden()}
           class="flex min-h-0 min-w-0 flex-1 flex-col"
         >
-          <OpenRunThread value={openThread}>
+          <OpenRunPane value={openPane}>
             <Switch
               fallback={
                 <For
@@ -822,7 +844,7 @@ export function WorkflowInboxView() {
                       narrow={!wide()}
                       runOpen={runLayer()}
                       pane={pane()}
-                      linkedThread={linkedThread()}
+                      linked={linked()}
                       reasonRef={(element) => (reasonInput = element)}
                       onBack={backToList}
                       onSubmit={(choice) => submit(row().ask!, choice)}
@@ -838,7 +860,7 @@ export function WorkflowInboxView() {
                           />
                         ))}
                       </Show>
-                      {threadPane()}
+                      {linkedPane()}
                     </InboxPreview>
                   )}
                 </For>
@@ -874,11 +896,11 @@ export function WorkflowInboxView() {
                       </Button>
                     </Show>
                   ))}
-                  {threadPane()}
+                  {linkedPane()}
                 </div>
               </Match>
             </Switch>
-          </OpenRunThread>
+          </OpenRunPane>
         </section>
       </div>
       <Show when={wide()}>
@@ -889,7 +911,7 @@ export function WorkflowInboxView() {
             return runLayer() ? "decision" : "list";
           })()}
           deciding={askOpen(ask())}
-          hasLinks={linkedThread() !== null}
+          hasLinks={linked() !== null}
         />
       </Show>
     </div>
@@ -1130,15 +1152,15 @@ function InboxPreview(props: {
   keysHere: boolean;
   narrow: boolean;
   runOpen: boolean;
-  /** The thread shown over the question, or over its run. */
-  pane: string | null;
-  /** The linked thread L opens. */
-  linkedThread: string | null;
+  /** What shows over the question, or over its run. */
+  pane: IRunPane | null;
+  /** The linked item L opens. */
+  linked: IRunPane | null;
   reasonRef: (element: HTMLTextAreaElement) => void;
   onBack: () => void;
   onSubmit: (choice: WorkflowQuestionChoice) => void;
   onOpenRun: (opener: HTMLElement) => void;
-  /** The run and a linked thread, shown over the question. */
+  /** The run and a linked item, shown over the question. */
   children: JSX.Element;
 }) {
   const environment = useProvider(Environment);
@@ -1190,17 +1212,15 @@ function InboxPreview(props: {
             >
               <For each={props.links.inApp}>
                 {(reference) => {
-                  const threadId = workflowReferenceThreadId(reference);
+                  const held = runPaneOf(reference);
                   return (
-                    // Hidden rather than gone while its thread shows, so it can take focus back.
+                    // Hidden rather than gone while its item shows, so it can take focus back.
                     <span
-                      hidden={threadId !== null && threadId === props.pane}
+                      hidden={held !== null && samePane(held, props.pane)}
                       class="flex min-w-0 items-center gap-1"
                     >
                       <WorkflowReferenceChip reference={reference} />
-                      <Show
-                        when={!props.narrow && threadId !== null && threadId === props.linkedThread}
-                      >
+                      <Show when={!props.narrow && held !== null && samePane(held, props.linked)}>
                         <Kbd>L</Kbd>
                       </Show>
                     </span>

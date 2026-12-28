@@ -15,7 +15,7 @@ import {
 } from "treflex";
 
 import { backgroundWork, type IBackgroundWork } from "./backgroundWork";
-import { forceStopEffect } from "./Infrastructure/commandEffects";
+import { forceStopEffect, type IForceStop } from "./Infrastructure/commandEffects";
 import { ServerError } from "./Infrastructure/serverError";
 import { toast, toastFailure } from "./Infrastructure/toasts";
 import { utc } from "./lineage";
@@ -137,36 +137,35 @@ export function* threadNow(draft: IThreadSession): SelectorGenerator<IThreadNow>
 }
 
 // Follows forceStopThread in apps/web/src/components/chat/useForceStopThread.ts.
+export function* stopAgent(target: IForceStop): OpenGenerator {
+  const [failure, result] = yield* attempt(open(forceStopEffect(target)), ServerError);
+  if (failure) {
+    yield* toastFailure("Could not force stop the agent", failure);
+    return;
+  }
+  if (result.Outcome === "releasing")
+    yield* toast({ Kind: "info", Title: "Turn stopped; the agent is still shutting down" });
+  if (result.Outcome === "shared")
+    yield* toast({
+      Kind: "info",
+      Title: "Turn stopped; the agent process kept running",
+      Description:
+        result.SharedWith === 0
+          ? "It is shared with other working threads. Stop those to free it."
+          : result.SharedWith === 1
+            ? "It is shared with 1 working thread. Stop that thread to free it."
+            : `It is shared with ${result.SharedWith} working threads. Stop those to free it.`,
+    });
+}
+
 /** Kills the agent of a run that ignored Stop; the server refuses once a newer run has started. */
 export const forceStop = action(
   function* forceStop(draft: IThreadSession, runId: string): OpenGenerator {
-    const [failure, result] = yield* attempt(
-      open(
-        forceStopEffect({
-          EnvironmentId: draft.EnvironmentId,
-          ThreadId: draft.ThreadId,
-          RunId: runId,
-        }),
-      ),
-      ServerError,
-    );
-    if (failure) {
-      yield* toastFailure("Could not force stop the agent", failure);
-      return;
-    }
-    if (result.Outcome === "releasing")
-      yield* toast({ Kind: "info", Title: "Turn stopped; the agent is still shutting down" });
-    if (result.Outcome === "shared")
-      yield* toast({
-        Kind: "info",
-        Title: "Turn stopped; the agent process kept running",
-        Description:
-          result.SharedWith === 0
-            ? "It is shared with other working threads. Stop those to free it."
-            : result.SharedWith === 1
-              ? "It is shared with 1 working thread. Stop that thread to free it."
-              : `It is shared with ${result.SharedWith} working threads. Stop those to free it.`,
-      });
+    yield* stopAgent({
+      EnvironmentId: draft.EnvironmentId,
+      ThreadId: draft.ThreadId,
+      RunId: runId,
+    });
   },
   { whileRunning: "ignore" },
 );

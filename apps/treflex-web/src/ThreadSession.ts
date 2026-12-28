@@ -17,6 +17,7 @@ import { COMPACT_COMMAND_PATTERN } from "@t3tools/client-runtime/state/context-w
 import { getAntigravitySendBlockReason } from "@t3tools/client-runtime/provider-setup";
 import { removeInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { attachmentContextIdsForRecord } from "@t3tools/client-runtime/queued-run-edit";
+import { mediaFileReference } from "@t3tools/client-runtime/media-reference";
 import { sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { rewindFileRestore } from "@t3tools/client-runtime/state/thread-repositories";
 import {
@@ -31,6 +32,7 @@ import {
   type PreviewZoomFactor,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type ProjectScript,
+  ThreadId,
 } from "@t3tools/contracts";
 import {
   restoreAttachmentOnlyBootstrapPrompt,
@@ -91,6 +93,7 @@ import {
 } from "./Browser";
 import { openBrowserTabEffect } from "./Infrastructure/browserEffects";
 import {
+  assetUrlEffect,
   forkThreadEffect,
   mergeBackEffect,
   type IDispatchMode,
@@ -1020,6 +1023,11 @@ export interface IPanels {
   FloatTabId: string | null;
 }
 
+function* hasBrowser(draft: IThreadSession): SelectorGenerator<boolean> {
+  const config = (yield* getData(draft, "Replica"))?.Config;
+  return draft.Browser.Allowed && config?.environment?.capabilities.serverBrowser === true;
+}
+
 export function* panels(draft: IThreadSession): SelectorGenerator<IPanels> {
   const replica = yield* getData(draft, "Replica");
   const thread = replica?.OpenThreads[draft.ThreadId];
@@ -1030,8 +1038,7 @@ export function* panels(draft: IThreadSession): SelectorGenerator<IPanels> {
   const floating =
     draft.Browser.Allowed && !(Right.Open && Right.Maximized) ? floatingTab(draft.Browser) : null;
   return {
-    Browser:
-      draft.Browser.Allowed && replica?.Config?.environment?.capabilities.serverBrowser === true,
+    Browser: yield* hasBrowser(draft),
     BrowserTabId: shownTabId,
     FloatTabId: floating === shownTabId ? null : floating,
     Details: hasCheckout,
@@ -4465,6 +4472,49 @@ export const openBrowserTab = action(function* openBrowserTab(
   page: IBrowserPage = {},
   sourceId: string | null = null,
 ): OpenGenerator {
+  yield* openPage(draft, page, "Unable to open browser", sourceId);
+});
+
+// Follows openFileInPreview in apps/web/src/browser/openFileInPreview.ts.
+/** Opens a file at an address signed for it. `origin` is this page's. */
+export const openFileInBrowserTab = action(function* openFileInBrowserTab(
+  draft: IThreadSession,
+  file: IBrowserFile,
+  origin: string,
+): OpenGenerator {
+  const inside = mediaFileReference(file.Path, file.Cwd).relativePath !== undefined;
+  const failureTitle = "Unable to open file in browser";
+  const [failure, asset] = yield* attempt(
+    open(
+      assetUrlEffect({
+        EnvironmentId: draft.EnvironmentId,
+        Resource: {
+          _tag: inside ? "workspace-file" : "media-file",
+          threadId: ThreadId.make(file.ThreadId),
+          path: file.Path,
+        },
+      }),
+    ),
+    ServerError,
+  );
+  if (failure) yield* toastFailure(failureTitle, failure);
+  else yield* openPage(draft, { Url: new URL(asset.Url, origin).toString() }, failureTitle);
+});
+
+export interface IBrowserFile {
+  /** The thread that named the file, whose workspace it's read from. */
+  ThreadId: string;
+  Path: string;
+  Cwd: string | undefined;
+}
+
+/** Opens a page in a new tab, beside `sourceId`'s, and gives the tab's id unless the server refused. */
+function* openPage(
+  draft: IThreadSession,
+  page: IBrowserPage,
+  failureTitle: string,
+  sourceId: string | null = null,
+): OpenGenerator<string | null> {
   const defaults = yield* select(browserDefaults, draft.Browser);
   const [failure, tab] = yield* attempt(
     open(
@@ -4483,8 +4533,8 @@ export const openBrowserTab = action(function* openBrowserTab(
     ServerError,
   );
   if (failure) {
-    yield* toastFailure("Unable to open browser", failure);
-    return;
+    yield* toastFailure(failureTitle, failure);
+    return null;
   }
   holdTab(draft.Browser, tab);
   const { Right } = draft.Panels;
@@ -4497,7 +4547,8 @@ export const openBrowserTab = action(function* openBrowserTab(
       Right.Surfaces = others.toSpliced(source + 1, 0, { Kind: "browser", TabId: tab.tabId });
   }
   yield* panelChanged(draft);
-});
+  return tab.tabId;
+}
 
 /** Brings a tab the page on screen opened to the front, which the server may not have listed yet. */
 export const showBrowserTab = action(function* showBrowserTab(
@@ -4722,6 +4773,8 @@ export const runScript = action(function* runScript(
     script.stopOnSettle === true,
   );
   if (refused !== null) draft.ScriptError = refused;
+  else if (script.autoOpenPreview && script.previewUrl && (yield* select(hasBrowser, draft)))
+    yield* openPage(draft, { Url: script.previewUrl }, "Could not open preview");
 });
 
 export function* diffLoading(draft: IThreadSession): SelectorGenerator<boolean> {

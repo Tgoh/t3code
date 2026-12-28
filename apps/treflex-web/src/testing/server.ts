@@ -139,6 +139,7 @@ export const storedPreferences: IPreferences = {
   FoldedLimits: {},
   LastScripts: {},
   LinkedPullRequestsSort: "updated",
+  PressureDismissals: [],
   PullRequestComments: { Bots: false, Resolved: false },
   MergeMethod: "merge",
 };
@@ -181,6 +182,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/terminalFocus")
   | typeof import("../Infrastructure/terminalMemory")
   | typeof import("../Infrastructure/textGenerators")
+  | typeof import("../Infrastructure/threadWorkspace")
   | typeof import("../Infrastructure/toasts")
   | typeof import("../Infrastructure/usageMemory")
   | typeof import("../Infrastructure/workflows");

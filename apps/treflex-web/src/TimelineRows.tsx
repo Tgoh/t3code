@@ -132,6 +132,8 @@ import {
 import { Presence } from "./ui/Presence";
 import { ADDED_TEXT, DIFF_COUNTS, REMOVED_TEXT } from "./ui/notes";
 import { viewOf } from "./turnItemView";
+import { workflowOpening, workflowParentId } from "./workflowOpening";
+import { WorkflowOpeningBlock } from "./WorkflowOpeningBlock";
 import {
   attribution,
   displayMarkdown,
@@ -954,6 +956,7 @@ function UserRow(props: IRowProps) {
     <article
       class="group/row flex min-w-0 flex-col items-end gap-1 pb-4 data-inherited:opacity-70"
       data-inherited={inherited() ? "" : undefined}
+      data-user-message
       onCopy={(event) => copyWithRecords(event, records(), source())}
     >
       <Show when={message()?.freshContext}>
@@ -1499,8 +1502,26 @@ function NotificationRow(props: IRowProps) {
   );
 }
 
+/** A sent message, or a workflow's opening where the message is its script. */
+function SentRow(props: IRowProps) {
+  const { thread, item } = useRow(props);
+  const environmentState = useEntity(useProvider(Environment));
+  const opening = createMemo(() => {
+    const parentId = workflowParentId(thread());
+    if (parentId === null) return null;
+    const held = workflowOpening(thread(), environmentState().Replica.OpenThreads[parentId]);
+    const sent = item();
+    return sent?.type === "user_message" && sent.messageId === held?.messageId ? held : null;
+  });
+  return (
+    <Show when={opening()} fallback={<UserRow id={props.id} />}>
+      {(held) => <WorkflowOpeningBlock id={props.id} opening={held()} />}
+    </Show>
+  );
+}
+
 const ROWS: Record<string, Component<IRowProps & { meta: boolean; files?: string | undefined }>> = {
-  user: UserRow,
+  user: SentRow,
   message: MessageRow,
   "changed-files": ChangedFilesRow,
   work: WorkRow,

@@ -72,7 +72,8 @@ export interface IStopThread {
 export interface IForceStop {
   EnvironmentId: string;
   ThreadId: string;
-  RunId: string;
+  /** The run it's for, which the server refuses once a newer one starts, or null for whatever runs. */
+  RunId: string | null;
 }
 
 export interface IForceStopped {

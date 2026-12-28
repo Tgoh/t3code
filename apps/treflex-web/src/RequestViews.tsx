@@ -44,6 +44,7 @@ import { InlineButton } from "./ui/Button";
 import { CheckboxMark } from "./ui/Checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./ui/Collapsible";
 import { Kbd } from "./ui/Kbd";
+import { RadioMark } from "./ui/RadioGroup";
 import { cleanupRef } from "./ui/cleanupRef";
 import { BANNER, BANNER_BODY, BANNER_FRAME, BANNER_TITLE, ERROR_TEXT } from "./ui/notice";
 import {
@@ -60,19 +61,6 @@ const APPROVAL_NOTE = "block font-sans text-xs text-warning-foreground";
 
 const QUESTION_MARK = "flex h-5 flex-none items-center justify-center";
 const QUESTION_NOTE = "mx-0 mt-1.5 mb-0 text-[12px]";
-
-function OptionRadio(props: { checked: boolean }) {
-  return (
-    <span
-      aria-hidden="true"
-      class={`relative inline-flex size-4.5 shrink-0 items-center justify-center rounded-full border border-foreground/55 bg-background not-dark:bg-clip-padding sm:size-4 dark:bg-input/32 ${props.checked ? "shadow-none" : "shadow-xs/5"}`}
-    >
-      <Show when={props.checked}>
-        <span class="-inset-px absolute flex items-center justify-center rounded-full bg-primary before:size-2 before:rounded-full before:bg-primary-foreground sm:before:size-1.5" />
-      </Show>
-    </span>
-  );
-}
 
 // Follows ApprovalText in apps/web/src/components/chat/ApprovalText.tsx.
 /**
@@ -590,7 +578,7 @@ const PendingQuestionBody = (
                             <span class={`${QUESTION_MARK} min-w-0`}>
                               <Show
                                 when={question().multiSelect}
-                                fallback={<OptionRadio checked={selected(value())} />}
+                                fallback={<RadioMark checked={selected(value())} />}
                               >
                                 <CheckboxMark checked={selected(value())} variant="contrast" />
                               </Show>

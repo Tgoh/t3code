@@ -51,7 +51,7 @@ import {
 import { PullRequestComposer } from "./PullRequestComposer";
 import { reviewersOf } from "./pullRequestConversation";
 import { PullRequestEditButton } from "./PullRequestField";
-import { askTask, explainTask } from "./pullRequestHandoffs";
+import { askTask, explainTask, type IPullRequestTask } from "./pullRequestHandoffs";
 import {
   ActorLabel,
   changeRequestTerms,
@@ -67,7 +67,12 @@ import {
   ReviewSignal,
 } from "./pullRequestLook";
 import { hostMarkdown } from "./pullRequestMarkdown";
-import { lastScroll, PullRequestPage, RelativeTime } from "./PullRequestParts";
+import {
+  lastScroll,
+  PullRequestPage,
+  RelativeTime,
+  usePullRequestThread,
+} from "./PullRequestParts";
 import { withUnsaved } from "./pullRequestRules";
 import { PullRequestSummaryTab } from "./PullRequestSummaryTab";
 import { addPullRequestTask, fixFindings, QUESTION_ADDED } from "./PullRequestTasks";
@@ -225,6 +230,55 @@ function Crumbs(props: { panel: IPullRequestPanel; detail: PullRequestDetail; fo
   );
 }
 
+/** What can be asked of the thread's agent about the pull request. */
+function TaskMenuItems(props: {
+  session: NonNullable<ReturnType<typeof usePullRequestThread>>;
+  panel: IPullRequestPanel;
+  detail: PullRequestDetail;
+}) {
+  const dispatch = useDispatch();
+  const fixing = useInFlight(fixFindings, () => props.session);
+  const terms = () => changeRequestTerms(props.detail.url);
+  const add = (...task: [IPullRequestTask, string]) =>
+    void dispatch(addPullRequestTask, props.session, ...task);
+  return (
+    <>
+      <MenuItem
+        onClick={() =>
+          add(
+            askTask(props.detail),
+            `The ${terms().singular} is in the composer. Type your question, then send.`,
+          )
+        }
+      >
+        <MessageCircleQuestion class="mt-1 size-3.5 shrink-0 self-start" />
+        <span class="flex min-w-0 flex-col">
+          <span>Ask a question</span>
+          <span class="text-xs text-muted-foreground">
+            {`Adds the ${terms().singular} to this thread's composer.`}
+          </span>
+        </span>
+      </MenuItem>
+      <MenuItem onClick={() => add(explainTask(props.detail), QUESTION_ADDED)}>
+        <BookOpen class="mt-1 size-3.5 shrink-0 self-start" />
+        <span class="flex min-w-0 flex-col">
+          <span>{`Explain this ${terms().shortLabel}`}</span>
+          <span class="text-xs text-muted-foreground">
+            A walk through the diff and what to read closely.
+          </span>
+        </span>
+      </MenuItem>
+      <MenuItem
+        disabled={fixing()}
+        onClick={() => void dispatch(fixFindings, props.session, props.panel.$Id)}
+      >
+        <Hammer class="size-3.5" />
+        {fixing() ? "Preparing..." : "Fix findings in this thread"}
+      </MenuItem>
+    </>
+  );
+}
+
 function MoreMenu(props: {
   panel: IPullRequestPanel;
   detail: PullRequestDetail;
@@ -233,9 +287,8 @@ function MoreMenu(props: {
   const dispatch = useDispatch();
   const [anchor, setAnchor] = createSignal<HTMLElement | null>(null);
   const [deleting, setDeleting] = createSignal(false);
-  const session = useProvider(ThreadSession);
+  const session = usePullRequestThread();
   const loading = useInFlight(loadPullRequest, () => props.panel);
-  const fixing = useInFlight(fixFindings, session);
   const terms = () => changeRequestTerms(props.detail.url).singular;
   return (
     <>
@@ -263,49 +316,9 @@ function MoreMenu(props: {
               <RefreshCw class="size-3.5" />
               Refresh
             </MenuItem>
-            <MenuItem
-              onClick={() =>
-                void dispatch(
-                  addPullRequestTask,
-                  session,
-                  askTask(props.detail),
-                  `The ${terms()} is in the composer. Type your question, then send.`,
-                )
-              }
-            >
-              <MessageCircleQuestion class="mt-1 size-3.5 shrink-0 self-start" />
-              <span class="flex min-w-0 flex-col">
-                <span>Ask a question</span>
-                <span class="text-xs text-muted-foreground">
-                  {`Adds the ${terms()} to this thread's composer.`}
-                </span>
-              </span>
-            </MenuItem>
-            <MenuItem
-              onClick={() =>
-                void dispatch(
-                  addPullRequestTask,
-                  session,
-                  explainTask(props.detail),
-                  QUESTION_ADDED,
-                )
-              }
-            >
-              <BookOpen class="mt-1 size-3.5 shrink-0 self-start" />
-              <span class="flex min-w-0 flex-col">
-                <span>{`Explain this ${changeRequestTerms(props.detail.url).shortLabel}`}</span>
-                <span class="text-xs text-muted-foreground">
-                  A walk through the diff and what to read closely.
-                </span>
-              </span>
-            </MenuItem>
-            <MenuItem
-              disabled={fixing()}
-              onClick={() => void dispatch(fixFindings, session, props.panel.$Id)}
-            >
-              <Hammer class="size-3.5" />
-              {fixing() ? "Preparing..." : "Fix findings in this thread"}
-            </MenuItem>
+            {session !== null && (
+              <TaskMenuItems session={session} panel={props.panel} detail={props.detail} />
+            )}
             <MenuSeparator />
             <StateMenuItems panel={props.panel} detail={props.detail} standing={props.standing} />
             <MenuItem onClick={() => window.open(props.detail.url, "_blank", "noopener")}>

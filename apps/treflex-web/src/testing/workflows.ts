@@ -1,13 +1,19 @@
 import type {
+  PullRequestDetail,
+  WorkflowDefinitionChangeResult,
+  WorkflowDefinitionProblem,
   WorkflowQuestion,
   WorkflowRun,
   WorkflowRunDetail,
+  WorkflowRunsAbout,
+  WorkflowRunSubject,
   WorkflowRunsUpdate,
 } from "@t3tools/contracts";
 import { fireResource, settled } from "treflex";
 
 import { loadInbox } from "../inboxLoader";
-import { workflowsView } from "../Infrastructure/address";
+import { definitionsView, workflowsView } from "../Infrastructure/address";
+import type { IPullRequestReference } from "../Infrastructure/pullRequests";
 import { serverFailure } from "../Infrastructure/serverError";
 import type { IWorkflowAnswer } from "../Infrastructure/workflows";
 import { openView } from "../Settings";
@@ -53,6 +59,14 @@ export const workflowQuestion = (
   ...more,
 });
 
+export const pullRequestSubject = (number: number): WorkflowRunSubject => ({
+  kind: "pullRequest",
+  key: JSON.stringify(["github.com", "o/r", number]),
+  address: { projectId: "project-1", host: "github.com", repository: "o/r", number },
+  title: `Fix ${number}`,
+  url: `https://github.com/o/r/pull/${number}`,
+});
+
 /** The app with workflows on in Labs, whose server answers from `server`. */
 export async function workflowsApp(on = true) {
   await loadInbox();
@@ -66,6 +80,20 @@ export async function workflowsApp(on = true) {
     Cancelled: [] as string[],
     Resumed: [] as string[],
     Reads: [] as string[],
+    /** What the host answers for a pull request, or null for having none. */
+    PullRequest: null as object | null,
+    PullRequestReads: [] as number[],
+    /** The runs about any pull request. */
+    About: { runs: [], questions: [] } as WorkflowRunsAbout,
+    /** The workflow files' text, by name. */
+    Files: {} as Record<string, string>,
+    Broken: {} as Record<string, WorkflowDefinitionProblem[]>,
+    Revision: 1,
+    FileReads: 0,
+    /** Holds each read of the files, made before it settles. */
+    Reading: null as Promise<void> | null,
+    /** What the next saves and deletes come to. */
+    Change: { changed: true, problems: [] } as WorkflowDefinitionChangeResult,
   };
   const app = await connect({
     commands: {
@@ -83,11 +111,66 @@ export async function workflowsApp(on = true) {
         await server.Reply;
         if (server.Refusal !== null) throw serverFailure(server.Refusal);
       },
+      pullRequestDetail: ({ Reference }: { Reference: IPullRequestReference }) => {
+        server.PullRequestReads.push(Reference.Number);
+        return server.PullRequest as PullRequestDetail | null;
+      },
+      listBranches: () => ({ Refs: [], NextCursor: null, Total: 0 }),
+      pullRequestActivity: () => ({
+        comments: [
+          {
+            id: "1",
+            kind: "issue-comment",
+            author: { login: "ana", avatarUrl: null },
+            body: "First remark",
+            createdAt: minuteAt(0),
+            url: null,
+            path: null,
+            reviewState: null,
+          },
+        ],
+        commentCount: 1,
+        commentsTruncated: false,
+        reviewThreads: [],
+        commits: [],
+      }),
+      workflowRunsAbout: () => server.About,
       cancelWorkflow: ({ RunId }: { RunId: string }) => {
         if (server.Refusal !== null) throw serverFailure(server.Refusal);
         server.Cancelled.push(RunId);
       },
       resumeWorkflow: ({ RunId }: { RunId: string }) => void server.Resumed.push(RunId),
+      workflowFiles: async () => {
+        server.FileReads += 1;
+        const files = Object.entries(server.Files);
+        await server.Reading;
+        if (server.Refusal !== null) throw serverFailure(server.Refusal);
+        return {
+          directory: "/state/workflows",
+          single: false,
+          files: files.map(([name, source]) => ({
+            name,
+            source,
+            workflows: [`${name.replace(/\.\w+$/, "")}@1`],
+            problems: server.Broken[name] ?? [],
+          })),
+          problems: [],
+          revision: server.Revision,
+          problem: null,
+        };
+      },
+      saveWorkflowFile: async ({ Name, Source }: { Name: string; Source: string }) => {
+        await server.Reply;
+        if (server.Refusal !== null) throw serverFailure(server.Refusal);
+        if (server.Change.changed) server.Files[Name] = Source;
+        return server.Change;
+      },
+      deleteWorkflowFile: async ({ Name }: { Name: string }) => {
+        await server.Reply;
+        if (server.Refusal !== null) throw serverFailure(server.Refusal);
+        if (server.Change.changed) delete server.Files[Name];
+        return server.Change;
+      },
     },
   });
   const page = (): IWorkflowsPage | null => app.environment().Local.WorkflowsPage;
@@ -115,6 +198,19 @@ export async function workflowsApp(on = true) {
         app.envId(),
         workflowsView({ Queue: queue, Run: run, Detail: detail }),
       );
+      await settled();
+    },
+    /** Opens the workflow files, or `file`, and takes in the server's list of runs. */
+    showFiles: async (file: string | null = null) => {
+      await app.runtime.dispatch(
+        openView,
+        app.envId(),
+        definitionsView({ Run: null, Env: null }, file),
+      );
+      if (page()!.Runs === null)
+        await fireResource(app.runtime, page()!, "Workflows/Runs", {
+          Update: { workflows: [], runs: [], questions: [] },
+        });
       await settled();
     },
     sendRuns: async (Update: WorkflowRunsUpdate) => {

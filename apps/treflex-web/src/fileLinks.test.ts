@@ -197,6 +197,7 @@ describe("opening a file chip", () => {
         Cwd: CWD,
         Media: false,
         EditorLabel: null,
+        Browser: false,
         RevealLabel: null,
         ...input,
       }).map((item) => ("Value" in item ? [item.Id, item.Value] : item.Id));

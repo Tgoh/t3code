@@ -3,7 +3,6 @@ import {
   groupWorkflowRuns,
   listedWorkflowRuns,
   withWorkflowRun,
-  workflowReferenceThreadId,
   workflowRunInvolves,
   workflowRunLists,
   type WorkflowRunNode,
@@ -15,6 +14,7 @@ import type { WorkflowRunDetail, WorkflowRunsSnapshot } from "@t3tools/contracts
 import {
   type WorkflowInboxAsk,
   type WorkflowInboxFilter,
+  workflowInboxLinks,
   workflowInboxNext,
   workflowInboxPrimaryLink,
   workflowInboxQueue,
@@ -24,6 +24,7 @@ import {
   workflowInboxRunRows,
   workflowInboxStep,
 } from "./stockWorkflows";
+import { type IRunPane, runPaneOf } from "./workflowPane";
 
 // Follows the selection in apps/web/src/components/workflows/WorkflowInbox.tsx.
 
@@ -118,11 +119,23 @@ export function rowAfter(
   );
 }
 
-/** The thread a row is about, which takes the place of one open beside the row left for it. */
-export function rowThread(row: WorkflowInboxRow): string | null {
+/** What a row is about, which takes the place of what's open over the row left for it. */
+export function rowPane(row: WorkflowInboxRow): IRunPane | null {
   const subject = workflowInboxPrimaryLink(row);
-  return subject === null ? null : workflowReferenceThreadId(subject);
+  return subject === null ? null : runPaneOf(subject);
 }
+
+/** What the picked row links to, from its run and what the server has said its runs touched. */
+export const pickedLinks = (
+  inbox: IInbox,
+  detail: IInboxInput["detail"],
+): ReturnType<typeof workflowInboxLinks> =>
+  inbox.Selected === null
+    ? { inApp: [], external: [] }
+    : workflowInboxLinks(
+        inbox.Selected,
+        inbox.DetailRunIds.flatMap((runId) => detail(runId)?.Data?.references ?? []),
+      );
 
 export function readInbox(input: IInboxInput): IInbox {
   const { Named, Picked } = input;

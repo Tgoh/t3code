@@ -116,14 +116,14 @@ describe("weekly limit ring", () => {
     expect(hubbed.map((instance) => instance.Badge)).toEqual([undefined]);
   });
 
-  it("tips the share left and the reset", () => {
-    expect(weeklyLimitTip(pools([claude([weekly(40)])]), NOW)).toBe(
-      "Weekly limit: 60% left · resets in 4d 13h",
-    );
-    expect(weeklyLimitTip(twoClaudes(), NOW)).toBe(
+  it("tips the share left, or used, and the reset", () => {
+    const one = pools([claude([weekly(40)])]);
+    expect(weeklyLimitTip(one, NOW, false)).toBe("Weekly limit: 60% left · resets in 4d 13h");
+    expect(weeklyLimitTip(one, NOW, true)).toBe("Weekly limit: 40% used · resets in 4d 13h");
+    expect(weeklyLimitTip(twoClaudes(), NOW, false)).toBe(
       "Claude Code: 40% left · resets in 4d 13h; Claude Alt: 96% left · resets in 4d 18h",
     );
-    expect(weeklyLimitTip(pools([]), NOW)).toBe("Weekly limit not reported");
+    expect(weeklyLimitTip(pools([]), NOW, false)).toBe("Weekly limit not reported");
   });
 });
 

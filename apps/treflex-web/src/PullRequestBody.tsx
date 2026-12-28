@@ -2,7 +2,16 @@
 // apps/web/src/components/pullRequest.
 import type { PullRequestBodySegment } from "@t3tools/client-runtime/pull-request-markdown";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { createMemo, createSignal, createUniqueId, For, Match, Show, Switch } from "solid-js";
+import {
+  createMemo,
+  createSignal,
+  createUniqueId,
+  For,
+  Match,
+  Show,
+  Switch,
+  useContext,
+} from "solid-js";
 import { useDispatch } from "treflex-solid";
 
 import { ExternalLink, Paperclip } from "./icons";
@@ -10,6 +19,7 @@ import { HostMedia, Markdown } from "./Markdown";
 import { type IMarkdownTaskRef, withMarkdownTaskChecked } from "./markdownTasks";
 import { type IPullRequestPanel, setSectionOpen } from "./PullRequest";
 import { bodySegments, type IHostMarkdown } from "./pullRequestMarkdown";
+import { Threadless } from "./PullRequestParts";
 import { Button } from "./ui/Button";
 import { cleanupRef } from "./ui/cleanupRef";
 
@@ -35,6 +45,20 @@ const AttachmentLink = (props: { attachment: IAttachment }) => (
   </a>
 );
 
+const HostText = (props: {
+  text: string;
+  host: IHostMarkdown;
+  onTask?: Parameters<typeof Markdown>[0]["onTask"];
+}) => (
+  <Markdown
+    text={props.text}
+    fromUser={false}
+    host={props.host}
+    onTask={props.onTask}
+    threadless={useContext(Threadless)}
+  />
+);
+
 function Attachment(props: { attachment: IAttachment; host: IHostMarkdown }) {
   const label = () => (props.attachment.label ?? "").replace(/[[\]\\]/gu, "");
   return (
@@ -45,11 +69,7 @@ function Attachment(props: { attachment: IAttachment; host: IHostMarkdown }) {
           when={props.attachment.media !== "unknown"}
           fallback={<AttachmentLink attachment={props.attachment} />}
         >
-          <Markdown
-            text={`![${label()}](<${props.attachment.url}>)`}
-            fromUser={false}
-            host={props.host}
-          />
+          <HostText text={`![${label()}](<${props.attachment.url}>)`} host={props.host} />
         </Show>
       }
     >
@@ -95,9 +115,8 @@ function Segments(props: {
         <Switch>
           <Match when={held(segment(), "markdown")}>
             {(markdown) => (
-              <Markdown
+              <HostText
                 text={markdown().text}
-                fromUser={false}
                 host={props.host}
                 onTask={
                   props.onTask === undefined

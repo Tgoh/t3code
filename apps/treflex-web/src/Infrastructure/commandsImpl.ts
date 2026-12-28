@@ -344,7 +344,7 @@ export const forceStopImpl = implementation(forceStopEffect, async (input) => {
     input.EnvironmentId,
     requestGuarded(ORCHESTRATION_V2_WS_METHODS.forceStopThread, {
       threadId: ThreadId.make(input.ThreadId),
-      runId: RunId.make(input.RunId),
+      ...(input.RunId === null ? {} : { runId: RunId.make(input.RunId) }),
     }).pipe(Effect.provideService(RpcPermissionGuard, allowAll)),
   );
   return { Outcome: outcome, SharedWith: sharedWithThreadIds.length };

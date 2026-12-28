@@ -98,6 +98,7 @@ import {
 } from "./markdownImage";
 import { createMarkdownLexer } from "./markdownLexer";
 import { blockTasks, blockTokens, containsHtml } from "./markdownTokens";
+import { opensInBrowser, useBrowserTab } from "./openInBrowser";
 import OpenThread, { type IOpenThread } from "./OpenThread";
 import type { IHostMarkdown } from "./pullRequestMarkdown";
 import { EXTERNAL_LINK, sanitizeHtml, THREAD_LINK, THREAD_LINK_UNAVAILABLE } from "./sanitize";
@@ -231,12 +232,14 @@ function FileChip(props: {
   const openEditor = () =>
     void dispatch(openInEditor, environment, props.link.TargetPath, files.cwd() ?? null);
   const openInPanel = useOpenInPanel();
+  const browser = useBrowserTab();
   const menuItems = () =>
     fileChipMenu({
       Link: props.link,
       Cwd: files.cwd(),
       Media: media() !== null,
       EditorLabel: onHost() ? openInEditorLabel(environmentEditors()) : null,
+      Browser: files.thread !== null && browser.offered() && opensInBrowser(props.link.FilePath),
       RevealLabel: onHost() ? revealLabel(environmentState().Replica.Config) : null,
     });
   const runMenuItem = (item: IFileChipMenuItem) => {
@@ -257,6 +260,12 @@ function FileChip(props: {
       });
     } else if (item.Id === "preview-media") setViewing(media());
     else if (item.Id === "open") openEditor();
+    else if (item.Id === "open-in-browser")
+      browser.openFile({
+        ThreadId: files.thread!().ThreadId,
+        Path: props.link.FilePath,
+        Cwd: files.cwd(),
+      });
     else void dispatch(openInFileManager, environment, props.link.FilePath, true);
   };
   const showMenu = (event: MouseEvent) => {
@@ -580,7 +589,7 @@ function LinkToken(props: ITokenProps) {
 }
 
 /** A click that follows the link here, rather than in another tab or window. */
-const isPlainClick = (event: MouseEvent) =>
+export const isPlainClick = (event: MouseEvent) =>
   event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 
 function PlainLinkToken(props: ITokenProps) {

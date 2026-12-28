@@ -49,6 +49,7 @@ import {
   PullRequestGlyph,
   pullRequestLook,
 } from "./pullRequestLook";
+import { usePullRequestThread } from "./PullRequestParts";
 import {
   actionsOf,
   armedLabel,
@@ -64,7 +65,6 @@ import { PullRequestStackMenu } from "./PullRequestStackMenu";
 import { addPullRequestTask } from "./PullRequestTasks";
 import { openComposer } from "./PullRequestWriting";
 import { rowConnection } from "./Shell";
-import ThreadSession from "./ThreadSession";
 import { Alert, AlertAction, AlertDescription } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button, type ButtonVariant } from "./ui/Button";
@@ -308,7 +308,7 @@ export function PullRequestHeaderActions(props: {
   standing: IStanding;
 }) {
   const dispatch = useDispatch();
-  const session = useProvider(ThreadSession);
+  const session = usePullRequestThread();
   const primary = () => props.standing.primary();
   const acting = () => props.standing.acting();
   const look = () => pullRequestLook(props.detail);
@@ -334,15 +334,16 @@ export function PullRequestHeaderActions(props: {
         <ArmedBadge detail={props.detail} />
       </Show>
       <Switch>
-        <Match when={primary() === "resolve"}>
+        <Match when={session !== null && primary() === "resolve"}>
           <span class="inline-flex shrink-0" data-tip="Resolve conflicts">
             <Button
               size="xs"
               variant="destructive-outline"
               aria-label="Resolve conflicts"
-              onClick={() =>
-                void dispatch(addPullRequestTask, session, resolveConflictsTask(props.detail))
-              }
+              onClick={() => {
+                if (session !== null)
+                  void dispatch(addPullRequestTask, session, resolveConflictsTask(props.detail));
+              }}
             >
               <TriangleAlert aria-hidden="true" class="size-3.5" />
               <span class={NARROW_HIDES}>Resolve conflicts</span>

@@ -412,6 +412,15 @@ const GENERAL: ISettingsSection[] = [
   {
     Title: "Display",
     Rows: [
+      clientRow("usageLimitsShowUsed", {
+        Id: "usageLimitsShowUsed",
+        Title: "Show usage consumed",
+        Description:
+          "Fill usage limit bars from 0% to 100% used instead of draining the remaining allowance.",
+        Control: switchControl,
+        Applied: true,
+        Default: DEFAULT_CLIENT_SETTINGS.usageLimitsShowUsed,
+      }),
       clientRow("timestampFormat", {
         Id: "timestampFormat",
         Title: "Time format",

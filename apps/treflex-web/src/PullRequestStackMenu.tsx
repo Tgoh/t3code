@@ -4,7 +4,7 @@ import { sourceControlClients } from "@t3tools/client-runtime/source-control-cli
 import type { PullRequestDetail, PullRequestStack } from "@t3tools/contracts";
 import { textDirection } from "@t3tools/shared/textDirection";
 import { createSignal, For, Show } from "solid-js";
-import { useDispatch, useProvider } from "treflex-solid";
+import { useDispatch } from "treflex-solid";
 
 import { Check, Clock, GitMerge, Layers, RefreshCw, TriangleAlert, X } from "./icons";
 import { openPullRequest } from "./LinkedPullRequests";
@@ -12,8 +12,8 @@ import { type IPullRequestPanel, type IStackAction, loadStack } from "./PullRequ
 import { checksState } from "./pullRequestChecks";
 import type { IStanding } from "./PullRequestControls";
 import { changeRequestTerms, lookLabel, PullRequestIcon, pullRequestLook } from "./pullRequestLook";
+import { usePullRequestThread } from "./PullRequestParts";
 import { actOnStack, type IStackScope, mergeScope, rebaseScope } from "./PullRequestStacks";
-import ThreadSession from "./ThreadSession";
 import { Button } from "./ui/Button";
 import {
   Dialog,
@@ -84,7 +84,7 @@ export function PullRequestStackMenu(props: {
   standing: IStanding;
 }) {
   const dispatch = useDispatch();
-  const session = useProvider(ThreadSession);
+  const session = usePullRequestThread();
   const [anchor, setAnchor] = createSignal<HTMLElement | null>(null);
   const [asking, setAsking] = createSignal<IAsked | null>(null);
   const own = () => props.panel.Reference.Number;
@@ -204,17 +204,18 @@ export function PullRequestStackMenu(props: {
                 <For each={props.stack.layers.toReversed()} keyed={(layer) => layer.number}>
                   {(layer) => (
                     <MenuItem
-                      disabled={acting() !== null}
+                      disabled={session === null || acting() !== null}
                       aria-current={layer().number === own() ? "true" : undefined}
-                      onClick={() =>
+                      onClick={() => {
+                        if (session === null) return;
                         void dispatch(
                           openPullRequest,
                           session,
                           { ...props.panel.Reference, Number: layer().number },
                           null,
                           props.panel.FromList,
-                        )
-                      }
+                        );
+                      }}
                     >
                       <LayerContent layer={layer()} />
                       <Show when={layer().number === own()}>

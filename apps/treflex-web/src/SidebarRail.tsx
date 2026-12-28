@@ -1,64 +1,81 @@
 import { onCleanup } from "solid-js";
 
 import { isPressMove } from "./pressPointer";
-import { dragSidebarWidth } from "./sidebarWidth";
-import { SidebarRail as RailButton } from "./ui/Sidebar";
+import {
+  dragSidebarWidth,
+  type ISidebarSize,
+  SIDEBAR_COLLAPSE_BELOW,
+  SIDEBAR_MIN_WIDTH,
+  SIDEBAR_RESTORE_FROM,
+} from "./sidebarWidth";
+import { SidebarRail as RailButton, SidebarRestoreButton } from "./ui/Sidebar";
 
-interface IRailDrag {
+interface IEdgeDrag {
   Pointer: number;
   PointerType: string;
-  StartX: number;
-  StartWidth: number;
-  Width: number;
+  /** The pointer position that stands for a width of 0. */
+  Left: number;
+  Size: ISidebarSize;
+  WasCollapsed: boolean;
   Moved: boolean;
 }
 
-interface IRailProps {
-  width: number;
-  onResize: (width: number) => void;
-  /** The drag ended, with the width to keep, or null when it never moved or was abandoned. */
-  onDone: (width: number | null) => void;
-  onReset: () => void;
+interface IEdgeProps {
+  /** What the drag has reached, collapsed or not, to show while it runs. */
+  onDrag: (size: ISidebarSize) => void;
+  /** The drag ended, with what to keep, or null when it never moved or was abandoned. */
+  onDone: (size: ISidebarSize | null) => void;
 }
 
-function railDrag(props: IRailProps) {
-  const held: { Drag: IRailDrag | null } = { Drag: null };
+type IEdgeEvent = PointerEvent & { currentTarget: HTMLElement };
+
+function edgeDrag(
+  props: IEdgeProps,
+  options: { from: () => number; cursor: string; collapseBelow: number },
+) {
+  const held: { Drag: IEdgeDrag | null } = { Drag: null };
   const release = () => {
     held.Drag = null;
     document.body.style.removeProperty("cursor");
     document.body.style.removeProperty("user-select");
   };
-  // Collapsing the sidebar unmounts the rail mid-drag, which abandons the drag.
+  // Toggling the sidebar unmounts its edge mid-drag, which abandons the drag.
   onCleanup(() => {
     if (held.Drag === null) return;
     release();
     props.onDone(null);
   });
-  const finish = (event: PointerEvent & { currentTarget: HTMLElement }) => {
+  // An interrupted drag keeps its width, but never collapses or restores the sidebar.
+  const end = (event: IEdgeEvent, released: boolean) => {
     const drag = held.Drag;
     if (drag === null || drag.Pointer !== event.pointerId) return;
     release();
-    const rail = event.currentTarget;
-    if (rail.hasPointerCapture(drag.Pointer)) rail.releasePointerCapture(drag.Pointer);
-    props.onDone(drag.Moved ? drag.Width : null);
+    const edge = event.currentTarget;
+    if (edge.hasPointerCapture(drag.Pointer)) edge.releasePointerCapture(drag.Pointer);
+    const kept = drag.Moved && (released || drag.Size.Collapsed === drag.WasCollapsed);
+    props.onDone(kept ? drag.Size : null);
   };
   return {
-    onPointerDown: (event: PointerEvent & { currentTarget: HTMLElement }) => {
+    onPointerDown: (event: IEdgeEvent) => {
       if (event.button !== 0 || held.Drag !== null) return;
       event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
+      const width = options.from();
       held.Drag = {
         Pointer: event.pointerId,
         PointerType: event.pointerType,
-        StartX: event.clientX,
-        StartWidth: props.width,
-        Width: props.width,
+        Left: event.clientX - width,
+        Size: {
+          Width: Math.max(SIDEBAR_MIN_WIDTH, width),
+          Collapsed: width < options.collapseBelow,
+        },
+        WasCollapsed: width < options.collapseBelow,
         Moved: false,
       };
-      document.body.style.cursor = "col-resize";
+      document.body.style.cursor = options.cursor;
       document.body.style.userSelect = "none";
     },
-    onPointerMove: (event: PointerEvent & { currentTarget: HTMLElement }) => {
+    onPointerMove: (event: IEdgeEvent) => {
       const drag = held.Drag;
       if (
         drag === null ||
@@ -67,36 +84,75 @@ function railDrag(props: IRailProps) {
         return;
       }
       event.preventDefault();
-      const delta = event.clientX - drag.StartX;
-      if (Math.abs(delta) > 2) drag.Moved = true;
-      drag.Width = dragSidebarWidth({
-        Current: drag.Width,
-        Next: drag.StartWidth + delta,
-        ViewportWidth: window.innerWidth,
-        LayoutWidth: event.currentTarget.parentElement?.clientWidth ?? window.innerWidth,
-      });
-      props.onResize(drag.Width);
+      const next = event.clientX - drag.Left;
+      if (Math.abs(next - options.from()) > 2) drag.Moved = true;
+      drag.Size = {
+        Width: dragSidebarWidth({
+          Current: drag.Size.Width,
+          Next: next,
+          ViewportWidth: window.innerWidth,
+          LayoutWidth: event.currentTarget.parentElement?.clientWidth ?? window.innerWidth,
+        }),
+        Collapsed: next < options.collapseBelow,
+      };
+      props.onDrag(drag.Size);
     },
-    finish,
+    onPointerUp: (event: IEdgeEvent) => end(event, true),
+    onPointerCancel: (event: IEdgeEvent) => end(event, false),
+    onLostPointerCapture: (event: IEdgeEvent) => end(event, false),
   };
 }
 
 /**
- * The open sidebar's edge: dragging resizes it and a double-click resets it. Sits in the layout
- * grid, so the caller renders it only while the sidebar is a column.
+ * The open sidebar's edge: dragging resizes it, or collapses it near the window's edge, and a
+ * double-click resets it. Sits in the layout grid, so the caller renders it only while the sidebar
+ * is a column.
  */
-export function SidebarRail(props: IRailProps) {
-  const drag = railDrag(props);
+export function SidebarRail(props: IEdgeProps & { width: number; onReset: () => void }) {
+  const width: { AtPress: number } = { AtPress: 0 };
+  const drag = edgeDrag(props, {
+    from: () => width.AtPress,
+    cursor: "col-resize",
+    collapseBelow: SIDEBAR_COLLAPSE_BELOW,
+  });
   return (
     <RailButton
       class="-ml-px"
       style={{ left: "calc(var(--sidebar-width) + env(safe-area-inset-left))" }}
-      onPointerDown={drag.onPointerDown}
-      onPointerMove={drag.onPointerMove}
-      onPointerUp={drag.finish}
-      onPointerCancel={drag.finish}
-      onLostPointerCapture={drag.finish}
+      {...drag}
+      onPointerDown={(event) => {
+        width.AtPress = props.width;
+        drag.onPointerDown(event);
+      }}
       onDblClick={() => props.onReset()}
+    />
+  );
+}
+
+/** The collapsed sidebar's edge, for a mouse: dragging it out or clicking it brings the sidebar back. */
+export function SidebarRestoreHandle(props: IEdgeProps & { onShow: () => void }) {
+  const press = { Mouse: false, Dragged: false };
+  const drag = edgeDrag(
+    {
+      onDrag: (size) => props.onDrag(size),
+      onDone: (size) => {
+        press.Dragged = size !== null;
+        props.onDone(size === null || size.Collapsed ? null : size);
+      },
+    },
+    { from: () => 0, cursor: "e-resize", collapseBelow: SIDEBAR_RESTORE_FROM },
+  );
+  return (
+    <SidebarRestoreButton
+      {...drag}
+      onPointerDown={(event) => {
+        press.Mouse = event.pointerType === "mouse";
+        press.Dragged = false;
+        if (press.Mouse) drag.onPointerDown(event);
+      }}
+      onClick={() => {
+        if (press.Mouse && !press.Dragged) props.onShow();
+      }}
     />
   );
 }

@@ -14,11 +14,13 @@ import {
   createMemo,
   createRenderEffect,
   createSignal,
+  Errored,
   flush,
   For,
   lazy,
   Loading,
   Match,
+  onCleanup,
   onFlush,
   onSettled,
   Show,
@@ -28,8 +30,9 @@ import {
 
 import { MediaAttaching } from "./AttachMedia";
 import { ProjectBadge } from "./brand";
+import { closeFloat } from "./Browser";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
-import { Composer, COMPOSER_LANE, FileDropSection } from "./Composer";
+import { Composer, COMPOSER_LANE, FileDropSection, SIDE_PANE } from "./Composer";
 import type { IComposerScrollKey } from "./composerScroll";
 import Environment from "./Environment";
 import { openFiles } from "./Files";
@@ -60,6 +63,7 @@ import OpenThread, {
   type IOpenThread,
 } from "./OpenThread";
 import { OriginDivider } from "./OriginDivider";
+import { PageFailed, PlayerFailed } from "./PageFailed";
 import { ProviderSubagentBar } from "./ProviderSubagentBar";
 import { PullRequestPanel } from "./PullRequestPanel";
 import { PendingApproval, PendingQuestion, UnansweredRequest } from "./RequestViews";
@@ -67,7 +71,8 @@ import { type ISurface, shownSurface, threadSurfaceId } from "./RightPanel";
 import { RightPanelRail } from "./RightPanelRail";
 import { RightPanelTabs } from "./RightPanelTabs";
 import { DEFAULT_PANEL_WIDTH, panelBasis } from "./rightPanelWidth";
-import { runStatus } from "./Shell";
+import { runStatus, toggleReadCommand } from "./Shell";
+import { CONVERSATION_COMMAND_EVENT } from "./shortcuts";
 import { SidebarToggle } from "./Sidebar";
 import { SidePaneHeader } from "./SidePaneHeader";
 import { subagentsTab } from "./subagentsOverview";
@@ -107,6 +112,7 @@ import {
   INITIAL_ROWS,
   trimToTail,
 } from "./timelineWindow";
+import { TURN_OFFSET, turnStep } from "./turnSteps";
 
 import { endText, isTracing, trace, traceScroll } from "./scrollTrace";
 import { checklistRows, TurnStatus, useChecklist } from "./TurnStatus";
@@ -115,7 +121,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/Empty";
 import { BREADCRUMB, CRUMB_MUTED, CRUMB_SEPARATOR, CRUMB_TITLE, PageHeader } from "./ui/PageHeader";
 import { SheetBackdrop, sheetPopupVariants } from "./ui/Sheet";
 import { createMediaQuery, enterPanel, PANEL_SHEET_QUERY } from "./viewport";
-import { newThread, startSideChat } from "./Environment";
+import { newThread, startSideChat, threadCommand } from "./Environment";
 import { setPreferences, toggleViewportDebug } from "./Preferences";
 
 const BrowserFloat = lazy(() => import("./BrowserFloat"));
@@ -130,6 +136,8 @@ const SCROLL_KEYS = new Set([...SCROLL_UP_KEYS, "ArrowDown", "PageDown", "End"])
 
 const MOMENTUM_QUIET_MS = 150;
 const PAGE_ALIGNMENT_OFFSET_PX = 36;
+/** How near the top of the rendered rows comes to the view before earlier ones are added. */
+const GROW_MARGIN_PX = 800;
 
 /** `chat-stage` and `with-details` have no rule: the timeline and the composer lane key on them. */
 export const CHAT_STAGE =
@@ -224,7 +232,7 @@ function TimelineSentinel(props: {
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) props.onReach();
       },
-      { root: props.root, rootMargin: "800px 0px 0px 0px" },
+      { root: props.root, rootMargin: `${GROW_MARGIN_PX}px 0px 0px 0px` },
     );
     observer.observe(element);
     return () => observer.disconnect();
@@ -539,13 +547,16 @@ const ThreadConversationBody = (
       growTo(0, false);
       flush();
     }
-    if (leaving || !stuck()) {
-      scrolling = true;
-      holdTail();
-      awaitQuiet();
-    }
+    if (leaving || !stuck()) startOwnScroll();
   };
-  // Repeated Page keys step from where the running animation is headed, not from where it is.
+  const startOwnScroll = () => {
+    scrolling = true;
+    holdTail();
+    awaitQuiet();
+  };
+  const scrollBehavior = () =>
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+  // Repeated keys step from where the running animation is headed, not from where it is.
   let pageTarget: number | null = null;
   const scrollFromComposer = (key: IComposerScrollKey) => {
     release();
@@ -556,9 +567,7 @@ const ThreadConversationBody = (
     const growsUp = key === "Home" && !untrack(reachedTop);
     if (key === "PageDown" ? fromEnd() < 1 : !roomAbove() && !growsUp) return;
     beforeKeyScroll(key);
-    const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      ? "instant"
-      : "smooth";
+    const behavior = scrollBehavior();
     const top = -(scroller.scrollHeight - scroller.clientHeight);
     if (key === "Home") {
       pageTarget = null;
@@ -575,6 +584,61 @@ const ThreadConversationBody = (
     pageTarget = Math.min(0, Math.max(top, from + (key === "PageUp" ? -page : page)));
     scroller.scrollTo({ top: pageTarget, behavior });
   };
+  const addEarlierRows = () => {
+    growTo(grow(untrack(timeline).First), false);
+    flush();
+  };
+  const stepTurn = (direction: "previous" | "next"): boolean => {
+    const from = pageTarget ?? scroller.scrollTop;
+    if (direction === "next" && from > -1) return false;
+    const ahead = from - scroller.scrollTop;
+    const find = () => {
+      const messages = [...content.querySelectorAll<HTMLElement>("[data-user-message]")];
+      const spans = messages.map((message) => {
+        const top = offsetOf(message) - ahead;
+        return { Top: top, Bottom: top + message.offsetHeight };
+      });
+      const index = turnStep(spans, scroller.clientHeight, direction);
+      return { Index: index, Message: messages[index] };
+    };
+    let found = find();
+    while (found.Index < 0 && !untrack(reachedTop)) {
+      addEarlierRows();
+      found = find();
+    }
+    const message = found.Message;
+    if (message === undefined) return false;
+    // Rows the sentinel added mid-scroll would drop the animation.
+    while (!untrack(reachedTop) && offsetOf(message) - offsetOf(content) < 2 * GROW_MARGIN_PX)
+      addEarlierRows();
+    release();
+    if (direction === "previous") setStuck(false);
+    startOwnScroll();
+    const top = -(scroller.scrollHeight - scroller.clientHeight);
+    const target = scroller.scrollTop + offsetOf(message) - TURN_OFFSET;
+    pageTarget = Math.min(0, Math.max(top, target));
+    scroller.scrollTo({ top: pageTarget, behavior: scrollBehavior() });
+    return true;
+  };
+  const toggleRead = (): boolean => {
+    const row = environmentState().Replica.Shell.Threads[threadState().ThreadId];
+    const command = row === undefined ? null : toggleReadCommand(row);
+    if (command === null) return false;
+    void dispatch(threadCommand, environment, threadState().ThreadId, command);
+    return true;
+  };
+  const onConversationCommand = (event: Event) => {
+    const focusedPane = document.activeElement?.closest(SIDE_PANE) ?? null;
+    if ((stage.closest(SIDE_PANE) !== null) !== (focusedPane !== null)) return;
+    const command = (event as CustomEvent<string>).detail;
+    const ran =
+      command === "thread.toggleRead"
+        ? toggleRead()
+        : stepTurn(command === "thread.nextTurn" ? "next" : "previous");
+    if (ran) event.preventDefault();
+  };
+  window.addEventListener(CONVERSATION_COMMAND_EVENT, onConversationCommand);
+  onCleanup(() => window.removeEventListener(CONVERSATION_COMMAND_EVENT, onConversationCommand));
   const reachTop = () => {
     trace(`grow first ${untrack(timeline).First} ${at()}`);
     growTo(grow(untrack(timeline).First), untrack(stuck));
@@ -1177,9 +1241,18 @@ const ThreadBodyBody = () => {
           />
           <Show when={sessionPanels().FloatTabId} keyed>
             {(tabId) => (
-              <Loading>
-                <BrowserFloat tabId={tabId} stage={stage} />
-              </Loading>
+              <Errored
+                fallback={(error) => (
+                  <PlayerFailed
+                    error={error()}
+                    onClose={() => void dispatch(closeFloat, sessionState().Browser)}
+                  />
+                )}
+              >
+                <Loading>
+                  <BrowserFloat tabId={tabId} stage={stage} />
+                </Loading>
+              </Errored>
             )}
           </Show>
         </ThreadConversation>
@@ -1223,9 +1296,19 @@ const ThreadBodyBody = () => {
             </Match>
             <Match when={front("browser")?.TabId} keyed>
               {(tabId) => (
-                <Loading>
-                  <BrowserPanel tabId={tabId} />
-                </Loading>
+                <Errored
+                  fallback={(error) => (
+                    <PageFailed
+                      name="The browser"
+                      error={error()}
+                      onClose={() => void dispatch(hideRightPanel, session)}
+                    />
+                  )}
+                >
+                  <Loading>
+                    <BrowserPanel tabId={tabId} />
+                  </Loading>
+                </Errored>
               )}
             </Match>
             <Match when={front("pullRequests")}>

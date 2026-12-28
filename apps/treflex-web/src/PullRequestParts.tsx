@@ -27,10 +27,18 @@ export interface IPullRequestPage {
   host: IHostMarkdown;
   /** Whether this session may write to hosts. */
   allowed: Accessor<boolean>;
-  addToChat: (item: IConversationItem) => void;
-  /** Asks for a finding to be fixed, in this thread's draft. */
-  fix: (finding: IFinding) => void;
+  /** Null outside a thread, which leaves no composer to add to. */
+  addToChat: ((item: IConversationItem) => void) | null;
+  /** Asks for a finding to be fixed, in the thread's draft. Null outside a thread too. */
+  fix: ((finding: IFinding) => void) | null;
 }
+
+/** Set to show a pull request where no thread is, such as over a workflow's run. */
+export const Threadless = createContext(false);
+
+/** The thread a pull request is shown in, or null where no thread is. */
+export const usePullRequestThread = () =>
+  useContext(Threadless) ? null : useProvider(ThreadSession);
 
 const PageContext = createContext<IPullRequestPage>();
 
@@ -43,22 +51,28 @@ export function PullRequestPage(props: {
   allowed: boolean;
   children: JSX.Element;
 }) {
-  const session = useProvider(ThreadSession);
+  const session = usePullRequestThread();
   const dispatch = useDispatch();
   const page: IPullRequestPage = {
     panel: () => props.panel,
     detail: () => props.detail,
     host: untrack(() => props.host),
     allowed: () => props.allowed,
-    addToChat: (item) => {
-      const activity = props.panel.Activity;
-      const comment = activity && commentRecord(props.detail, activity, item);
-      if (!comment) return;
-      void dispatch(addCommentToChat, session, pullRequestRecord(props.detail), comment);
-      toastManager.add({ type: "success", title: "Added to the composer" });
-    },
-    fix: (finding) =>
-      void dispatch(addPullRequestTask, session, fixFindingTask(props.detail, finding)),
+    fix:
+      session === null
+        ? null
+        : (finding) =>
+            void dispatch(addPullRequestTask, session, fixFindingTask(props.detail, finding)),
+    addToChat:
+      session === null
+        ? null
+        : (item) => {
+            const activity = props.panel.Activity;
+            const comment = activity && commentRecord(props.detail, activity, item);
+            if (!comment) return;
+            void dispatch(addCommentToChat, session, pullRequestRecord(props.detail), comment);
+            toastManager.add({ type: "success", title: "Added to the composer" });
+          },
   };
   return <PageContext value={page}>{props.children}</PageContext>;
 }

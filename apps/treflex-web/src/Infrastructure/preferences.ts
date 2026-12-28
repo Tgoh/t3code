@@ -1,8 +1,13 @@
 import {
+  type HostPressureDismissal,
+  HostPressureDismissals,
+} from "@t3tools/client-runtime/host-pressure-dismissals";
+import {
   LINKED_PULL_REQUEST_SORTS,
   type LinkedPullRequestSort,
 } from "@t3tools/client-runtime/thread-pull-requests";
 import type { PullRequestMergeMethod } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { defineEffect, type Effect, implementation } from "treflex";
 
 import { type IAppearanceMode, isAppearanceMode } from "../colorScheme";
@@ -55,6 +60,8 @@ export interface IPreferences {
   /** The script last run in each project, which its details row offers. */
   LastScripts: Record<string, string>;
   LinkedPullRequestsSort: LinkedPullRequestSort;
+  /** The warnings about the server's machine that were dismissed, and until when. */
+  PressureDismissals: HostPressureDismissal[];
   /** The kinds of comment a pull request's Summary shows besides people's open ones. */
   PullRequestComments: ICommentFilter;
   /** The merge method last picked in any pull request. */
@@ -135,6 +142,7 @@ const KEYS = {
   LastScripts: "t3code:last-invoked-script-by-project",
   LinkedPullRequestsSort: "t3code.linkedPullRequestsSort",
   MergeMethod: "reflex-web:pull-request-merge-method",
+  PressureDismissals: "t3code:host-pressure-dismissals",
 } as const;
 
 function readJson(key: string): unknown {
@@ -203,6 +211,9 @@ const linkedSort = (held: unknown): LinkedPullRequestSort =>
 
 const mergeMethod = (held: unknown): PullRequestMergeMethod =>
   isMergeMethod(held) ? held : "merge";
+const isDismissals = Schema.is(HostPressureDismissals);
+const dismissals = (held: unknown): HostPressureDismissal[] =>
+  isDismissals(held) ? [...held] : [];
 
 export function readPreferences(): IPreferences {
   const usage = readJson(USAGE_KEY) as { metric?: unknown; windowDays?: unknown } | undefined;
@@ -238,6 +249,7 @@ export function readPreferences(): IPreferences {
     FoldedLimits: flags(readJson(KEYS.FoldedLimits)),
     LastScripts: texts(readJson(KEYS.LastScripts)),
     LinkedPullRequestsSort: linkedSort(readJson(KEYS.LinkedPullRequestsSort)),
+    PressureDismissals: dismissals(readJson(KEYS.PressureDismissals)),
     PullRequestComments: { Bots: comments.bots === true, Resolved: comments.resolved === true },
     MergeMethod: mergeMethod(readJson(KEYS.MergeMethod)),
   };

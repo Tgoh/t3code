@@ -29,6 +29,7 @@ import {
   Clock,
   Cloud,
   Ellipsis,
+  Folder,
   FolderGit2,
   GitBranch,
   Laptop,
@@ -42,6 +43,7 @@ import {
   Server,
   ShieldQuestion,
   Trash2,
+  TriangleAlert,
   Undo2,
   Unplug,
   User,
@@ -49,6 +51,8 @@ import {
 } from "./icons";
 import type { IThreadCommand } from "./Infrastructure/commandEffects";
 import type { IWireThreadShell } from "./Infrastructure/wire";
+import { pressureNote } from "./hostPressure";
+import { canChangeProject } from "./moveThread";
 import { useNavigation } from "./navigation";
 import Shell, {
   activityAt,
@@ -192,7 +196,7 @@ export const STATUS_LABEL: Record<IShownStatus, string> = {
 
 const BACKGROUND_LABEL = "Background work running";
 
-function StatusIcon(props: { status: IShownStatus }) {
+export function StatusIcon(props: { status: IShownStatus }) {
   return (
     <Switch>
       <Match when={isConnection(props.status)}>
@@ -304,6 +308,7 @@ function ThreadHoverCard(props: {
   status: IShownStatus | null;
   statusText: string;
   background: boolean;
+  pressure: string | null;
 }) {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
@@ -352,6 +357,14 @@ function ThreadHoverCard(props: {
             <div class={hoverLine}>
               <FolderGit2 />
               <MiddleTruncate value={name()} />
+            </div>
+          )}
+        </Show>
+        <Show when={props.pressure}>
+          {(note) => (
+            <div class="flex min-w-0 items-start gap-2 text-warning-foreground">
+              <TriangleAlert aria-hidden="true" class="mt-0.5 size-3 shrink-0" />
+              <span class="min-w-0 wrap-anywhere">{note()}</span>
             </div>
           )}
         </Show>
@@ -515,6 +528,10 @@ export function ThreadCard(props: {
   const quiet = () => !parked() && isAgentsTurn(rowStatus());
   const background = () =>
     !parked() && (status() === null || status() === "done") && onlyBackgroundRuns(props.thread);
+  const pressure = () =>
+    connection() === "connected"
+      ? pressureNote(environmentState().Replica.Config?.hostPressure, props.thread.id)
+      : null;
   const workingFor = () => {
     const started = workingStartedAt(props.thread);
     return started === null ? null : formatWorkingDurationLabel(props.second - Date.parse(started));
@@ -551,6 +568,9 @@ export function ThreadCard(props: {
     },
     get background() {
       return background();
+    },
+    get pressure() {
+      return pressure();
     },
   };
   const act = (event: MouseEvent, command: IThreadCommand) => {
@@ -680,6 +700,17 @@ export function ThreadCard(props: {
           <span class="sr-only">
             {[statusText(), background() ? BACKGROUND_LABEL : ""].filter(Boolean).join(", ")}
           </span>
+          <Show when={pressure()}>
+            {(note) => (
+              <span class="flex h-5 flex-none items-center">
+                <TriangleAlert
+                  role="img"
+                  aria-label={note()}
+                  class="size-3 text-warning-foreground"
+                />
+              </span>
+            )}
+          </Show>
           <span class={swept() ? `${CARD_SLOT} invisible` : CARD_SLOT}>
             <Show
               when={status()}
@@ -852,9 +883,11 @@ export function ThreadMenu(props: {
   onRename: () => void;
   onConfirm: (kind: IThreadConfirmation) => void;
   onCustomSnooze: () => void;
+  onMove: () => void;
   onClose: () => void;
 }) {
   const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
   const dispatch = useDispatch();
   const environmentMinute = useSelect(minute, environment);
   const environmentConfirmThreadUnpin = useSelect(confirmThreadUnpin, environment);
@@ -956,6 +989,12 @@ export function ThreadMenu(props: {
         <MenuItem onClick={() => run({ Kind: "markUnread" })}>
           <Mail />
           Mark unread
+        </MenuItem>
+      </Show>
+      <Show when={canChangeProject(environmentState().Replica.Config, props.thread)}>
+        <MenuItem disabled={!canArchive(props.thread)} onClick={props.onMove}>
+          <Folder />
+          Move to project…
         </MenuItem>
       </Show>
       <MenuSeparator />

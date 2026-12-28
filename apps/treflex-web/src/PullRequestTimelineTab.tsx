@@ -100,14 +100,14 @@ function Marker(props: {
 function AddToChatButton(props: { item: IConversationItem }) {
   const { addToChat } = usePage();
   return (
-    <Show when={hasWords(props.item)}>
+    <Show when={addToChat !== null && hasWords(props.item)}>
       <Button
         size="icon-xs"
         variant="ghost-muted"
         class="-mt-1 shrink-0"
         aria-label="Add to chat"
         data-tip="Add to chat"
-        onClick={() => addToChat(props.item)}
+        onClick={() => addToChat?.(props.item)}
       >
         <MessageSquarePlus class="size-3" />
       </Button>
