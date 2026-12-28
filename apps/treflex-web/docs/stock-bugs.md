@@ -467,7 +467,7 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Where:** the name and status row of `McpGatewayServerRow` in `apps/web/src/components/settings/ToolsSettingsPanel.tsx`, which doesn't wrap.
 - **What goes wrong:** at phone width Check again, Edit and Remove leave the name no room, so it isn't shown at all, and the word "Unreachable" runs under Check again.
 - **Status:** reproduced on 2026-12-28 at 390 px in Chromium.
-- **Treflex:** not affected; the status drops below the name.
+- **Treflex:** not affected; the buttons sit on the line below the name and status.
 
 ## About: the Android button runs past its card on a phone
 

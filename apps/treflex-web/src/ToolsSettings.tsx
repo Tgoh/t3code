@@ -1,5 +1,6 @@
 // Follows apps/web/src/components/settings/ToolsSettingsPanel.tsx.
 import type { JSX } from "@solidjs/web";
+import type { McpServerFormMode } from "@t3tools/client-runtime/mcp-server-form";
 import { alwaysAllowedCount, T3_TOOLS_TITLE } from "@t3tools/client-runtime/state/shared-settings";
 import {
   classifyMcpServerGroup,
@@ -18,6 +19,7 @@ import {
   type McpServerNote,
   type McpServerNoteTone,
   type McpServerSource,
+  offersMcpSignIn,
   projectMcpServerConfigs,
   removeMcpServerCopy,
 } from "@t3tools/client-runtime/tools-settings";
@@ -41,8 +43,10 @@ import { createMemo, createSignal, For, Match, Show, Switch as SolidSwitch } fro
 import { useDispatch, useEntity, useInFlight, useProvider } from "treflex-solid";
 
 import Environment from "./Environment";
-import { Building, ChevronRight, Globe, Terminal, Trash2 } from "./icons";
+import { Building, ChevronRight, Globe, Pencil, Plus, Terminal, Trash2 } from "./icons";
 import type { IWireSettingsPatch } from "./Infrastructure/settings";
+import { McpServerDialog } from "./McpServerDialog";
+import { type IMcpSignIn, McpSignInDialog } from "./McpSignInDialog";
 import { type ISettingPlace, OPEN_SETTING_EVENT, OPEN_THREAD_EVENT } from "./navigation";
 import { saveServerSettings } from "./Settings";
 import { MCP_SERVERS_ID } from "./settingsPages";
@@ -51,9 +55,11 @@ import ToolsPage, {
   type IServerList,
   type IToolsPage,
   loadServers,
+  needsSignIn,
   removeServer,
   serverFailures,
   signOutServer,
+  startSignIn,
 } from "./ToolsPage";
 import {
   AlertDialog,
@@ -89,6 +95,8 @@ interface IRemoval {
   Folder: string | null;
 }
 
+type ISignIn = (server: string, projectId: string | null) => void;
+
 function useTools() {
   const environment = useProvider(Environment);
   const state = useEntity(environment);
@@ -118,6 +126,9 @@ function useTools() {
         : undefined,
     /** Why an administrator's policy keeps a setting as it is, if it does. */
     lockedReason: (path: string) => (isManagedSettingPath(policy(), path) ? managed() : undefined),
+    /** Set when the policy locks the whole list, so a server can't be added either. */
+    addLockedReason: () =>
+      policy()?.lockedSettings.includes("mcpServers") === true ? managed() : undefined,
     save: (patch: object) =>
       void dispatch(saveServerSettings, environment, patch as IWireSettingsPatch),
   };
@@ -128,7 +139,23 @@ export function ToolsSettings(props: { state: IToolsPage }) {
   const environmentState = useEntity(useProvider(Environment));
   const shell = useEntity(() => environmentState().Replica.Shell);
   const page = useEntity(() => props.state);
+  const dispatch = useDispatch();
   const [removing, setRemoving] = createSignal<IRemoval | null>(null);
+  const [editing, setEditing] = createSignal<McpServerFormMode | null>(null);
+  const [signingIn, setSigningIn] = createSignal<IMcpSignIn | null>(null);
+  const configs = () => tools.settings()?.mcpServers ?? {};
+  const names = createMemo(() => new Set(Object.keys(configs())));
+  const signIn = (server: string, projectId: string | null) => {
+    const start = () => dispatch(startSignIn, props.state, server, projectId).catch(() => null);
+    setSigningIn({ Server: server, ProjectId: projectId, Start: start, Started: start() });
+  };
+  /** A server just added at an address signs in as soon as it offers to. */
+  const signInNext = async (server: string) => {
+    const wanted = await dispatch(needsSignIn, props.state, server).catch(() => false);
+    if (wanted && signingIn() === null && editing() === null && removing() === null) {
+      signIn(server, null);
+    }
+  };
   const failures = createMemo(() => {
     const settings = tools.settings();
     if (settings === null || !tools.canManage()) return [];
@@ -181,7 +208,27 @@ export function ToolsSettings(props: { state: IToolsPage }) {
             <ServerRows
               list={list()}
               title="MCP servers"
-              configs={tools.settings()?.mcpServers ?? {}}
+              configs={configs()}
+              action={
+                <Show when={tools.canManage()}>
+                  <EditControl
+                    lockedReason={tools.addLockedReason()}
+                    disabledReason={tools.noEditReason()}
+                  >
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={!tools.canEdit() || tools.addLockedReason() !== undefined}
+                      onClick={() => setEditing({ kind: "add" })}
+                    >
+                      <Plus aria-hidden="true" />
+                      Add server
+                    </Button>
+                  </EditControl>
+                </Show>
+              }
+              onSignIn={signIn}
+              onEdit={(name, config) => setEditing({ kind: "edit", name, config })}
               onRemove={setRemoving}
             />
           )}
@@ -194,6 +241,7 @@ export function ToolsSettings(props: { state: IToolsPage }) {
             title={`Servers in ${projectName(entry()[0])}`}
             folder={folderOf(entry()[0])}
             configs={projectMcpServerConfigs(tools.settings(), ProjectId.make(entry()[0]))}
+            onSignIn={signIn}
             onRemove={setRemoving}
           />
         )}
@@ -203,6 +251,21 @@ export function ToolsSettings(props: { state: IToolsPage }) {
       </Show>
       <Presence when={removing()}>
         {(held) => <RemoveDialog removal={held()} onClose={() => setRemoving(null)} />}
+      </Presence>
+      <Presence when={editing()} keyed>
+        {(mode) => (
+          <McpServerDialog
+            mode={mode()}
+            names={names()}
+            onAdded={(name, http) => {
+              if (http) void signInNext(name);
+            }}
+            onClose={() => setEditing(null)}
+          />
+        )}
+      </Presence>
+      <Presence when={signingIn()} keyed>
+        {(held) => <McpSignInDialog signIn={held()} onClose={() => setSigningIn(null)} />}
       </Presence>
     </ToolsPage>
   );
@@ -305,6 +368,10 @@ function ServerRows(props: {
   /** Set for one project's own servers. */
   folder?: string;
   configs: Readonly<Record<string, McpServerConfig>>;
+  action?: JSX.Element;
+  onSignIn: ISignIn;
+  /** Only for the environment's servers. */
+  onEdit?: (name: string, config: McpServerConfig) => void;
   onRemove: (removal: IRemoval) => void;
 }) {
   const tools = useTools();
@@ -325,6 +392,7 @@ function ServerRows(props: {
     <Show when={!misread()}>
       <SettingsSection
         title={props.title}
+        action={props.action}
         description={
           props.folder === undefined
             ? ""
@@ -416,6 +484,8 @@ function ServerRows(props: {
                               groupIndex() === 0 &&
                               rowIndex() === 0
                             }
+                            onSignIn={props.onSignIn}
+                            onEdit={props.onEdit}
                             onRemove={props.onRemove}
                           />
                         )}
@@ -440,6 +510,8 @@ function ServerRow(props: {
   checking: boolean;
   divided: boolean;
   rounded: boolean;
+  onSignIn: ISignIn;
+  onEdit: ((name: string, config: McpServerConfig) => void) | undefined;
   onRemove: (removal: IRemoval) => void;
 }) {
   const tools = useTools();
@@ -475,7 +547,9 @@ function ServerRow(props: {
         props.rounded ? "@max-[42rem]/tools-table:rounded-t-xl" : "",
       ].join(" ")}
     >
-      <div class="flex min-w-0 items-center gap-x-2 @max-[42rem]/tools-table:flex-wrap">
+      <div
+        class={`flex min-w-0 items-center gap-x-2 @max-[42rem]/tools-table:flex-wrap ${tools.canManage() ? "@max-[42rem]/tools-table:col-span-2" : ""}`}
+      >
         <ServerTitle
           name={name()}
           icon={props.server.icon}
@@ -522,7 +596,7 @@ function ServerRow(props: {
         <div class="hidden min-w-0 @min-[42rem]/tools-table:block">{badge()}</div>
       </Show>
       <Show when={tools.canManage()}>
-        <div class="col-start-2 row-span-2 row-start-1 flex items-center justify-end gap-1.5 @min-[42rem]/tools-table:col-start-4 @min-[42rem]/tools-table:row-span-1">
+        <div class="col-start-2 row-start-2 flex items-center justify-end gap-1.5 @min-[42rem]/tools-table:col-start-4 @min-[42rem]/tools-table:row-start-1">
           <SolidSwitch>
             <Match when={props.server.signIn === "signed-in"}>
               <Button
@@ -536,12 +610,18 @@ function ServerRow(props: {
                 {signingOut() ? "Signing out…" : "Sign out"}
               </Button>
             </Match>
-            <Match
-              when={
-                classifyMcpServerGroup(props.server) !== "needs-sign-in" &&
-                note()?.kind === "unreachable"
-              }
-            >
+            <Match when={classifyMcpServerGroup(props.server) === "needs-sign-in"}>
+              <Button
+                size="xs"
+                variant={offersMcpSignIn(props.server) ? "default" : "outline"}
+                disabled={!offersMcpSignIn(props.server)}
+                aria-label={`Sign in to ${name()}`}
+                onClick={() => props.onSignIn(name(), projectId())}
+              >
+                Sign in
+              </Button>
+            </Match>
+            <Match when={note()?.kind === "unreachable"}>
               <Button
                 size="xs"
                 variant="outline"
@@ -569,6 +649,19 @@ function ServerRow(props: {
                   >
                     Turn on
                   </Button>
+                </Show>
+                <Show when={props.onEdit}>
+                  {(edit) => (
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      disabled={!tools.canEdit() || locked() !== undefined}
+                      aria-label={`Edit ${name()}`}
+                      onClick={() => edit()(name(), config())}
+                    >
+                      <Pencil aria-hidden="true" />
+                    </Button>
+                  )}
                 </Show>
                 <Button
                   size="icon-sm"
