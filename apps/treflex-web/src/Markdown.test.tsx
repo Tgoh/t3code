@@ -448,7 +448,18 @@ describe("Markdown", () => {
 
   it.each([
     ["an image", "Look ![shot](https://i.dev/a.png)", "img", "Copy URL"],
-    ["raw HTML's image", 'Look <img alt="shot" src="https://i.dev/a.png">', "img", "Copy URL"],
+    [
+      "raw HTML's image",
+      '<p>Look <img alt="shot" src="https://i.dev/a.png"></p>',
+      "img",
+      "Copy URL",
+    ],
+    [
+      "a link in raw HTML's table",
+      '<table><tr><td><a href="https://x.dev">site</a></td></tr></table>',
+      "td a",
+      "Open in system browser",
+    ],
     ["a file", "See [a.ts](/r/a.ts)", "button", "Copy full path"],
     ["a video in a link", "Look [![v](https://i.dev/a.mp4)](https://x.dev)", "video", "Copy URL"],
     [
@@ -459,7 +470,7 @@ describe("Markdown", () => {
     ],
     [
       "raw HTML's image in a link",
-      'Look <a href="https://x.dev"><img alt="shot" src="https://i.dev/a.png"></a>',
+      '<p>Look <a href="https://x.dev"><img alt="shot" src="https://i.dev/a.png"></a></p>',
       "img",
       "Open in system browser",
     ],
