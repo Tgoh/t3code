@@ -10,6 +10,7 @@ import {
   type OpenGenerator,
 } from "treflex";
 
+import { type IIssueDraft, storedIssueDraftEffect } from "./Infrastructure/issueDrafts";
 import {
   issueCommentsEffect,
   issueDetailEffect,
@@ -18,6 +19,7 @@ import {
 import { clockNowEffect } from "./Infrastructure/preferences";
 import { ServerError } from "./Infrastructure/serverError";
 import { toastFailure } from "./Infrastructure/toasts";
+import { type IReacting, unsettledReactions } from "./pullRequestRules";
 
 /** Comments older than those the issue came with, from the cursor it named. */
 interface IOlderComments {
@@ -37,9 +39,21 @@ export interface IIssuePanel extends Entity<IIssuePanel> {
   Error?: string;
   Older: IOlderComments | null;
   ReadAt: number;
+  /** How many times the issue has been read. */
+  Reads: number;
   /** Sections and comments opened or folded by hand, by name. */
   Opened: Record<string, boolean>;
+  Written: IIssueDraft;
+  Posting: boolean;
+  /** Whether a change of state is on its way. */
+  Moving: boolean;
+  Edits: Partial<Record<"title" | "body", { Text: string; Saving: boolean }>>;
+  /** Reactions given or taken back here, by comment, until a read says the same. */
+  Reacting: IReacting;
+  LastReaction: number;
 }
+
+export const EMPTY_ISSUE_DRAFT: IIssueDraft = { Comment: "", Audience: "internal" };
 
 export const getDefaultIssuePanel = (
   environmentId: string,
@@ -54,16 +68,26 @@ export const getDefaultIssuePanel = (
   Detail: null,
   Older: null,
   ReadAt: 0,
+  Reads: 0,
   Opened: {},
+  Written: { ...EMPTY_ISSUE_DRAFT },
+  Posting: false,
+  Moving: false,
+  Edits: {},
+  Reacting: {},
+  LastReaction: 0,
 });
 
 export const issueKey = ({ ProjectId, Tracker, Host, Scope, Key }: IIssueReference): string =>
   [ProjectId, Tracker, Host.toLowerCase(), Scope.toLowerCase(), Key.toLowerCase()].join(":");
 
-const target = ({ EnvironmentId, Reference }: IIssuePanel) => ({
+export const issueTarget = ({ EnvironmentId, Reference }: IIssuePanel) => ({
   EnvironmentId,
   Reference: { ...Reference },
 });
+
+export const issueDraftKey = ({ EnvironmentId, Reference }: IIssuePanel): string =>
+  `${EnvironmentId}:${issueKey(Reference)}`;
 
 const STALE_MS = 30_000;
 
@@ -91,7 +115,7 @@ export function issueComments(panel: IIssuePanel): IssueComment[] {
 export const loadIssue = action(
   function* loadIssue(draft: IIssuePanel, refresh: boolean): OpenGenerator {
     const [failure, detail] = yield* attempt(
-      open(issueDetailEffect({ ...target(draft), Refresh: refresh })),
+      open(issueDetailEffect({ ...issueTarget(draft), Refresh: refresh })),
       ServerError,
     );
     if (failure) {
@@ -101,7 +125,12 @@ export const loadIssue = action(
     delete draft.Error;
     draft.Detail = detail;
     draft.ReadAt = yield* clockNowEffect();
+    draft.Reads += 1;
     if (refresh) draft.Older = null;
+    draft.Reacting = unsettledReactions(draft.Reacting, {
+      comments: [{ id: "", reactions: detail.reactions }, ...issueComments(draft)] as never,
+      reviewThreads: [],
+    });
   },
   { whileRunning: "restart" },
 );
@@ -112,7 +141,7 @@ export const loadOlderComments = action(
     const seed = draft.Detail?.commentsCursor ?? null;
     if (cursor === null || seed === null) return;
     const [failure, page] = yield* attempt(
-      open(issueCommentsEffect({ ...target(draft), Cursor: cursor })),
+      open(issueCommentsEffect({ ...issueTarget(draft), Cursor: cursor })),
       ServerError,
     );
     // A refresh meanwhile starts the older comments again from its own cursor.
@@ -142,6 +171,11 @@ export const setIssueSectionOpen = action(function* setIssueSectionOpen(
 
 /** Reads an issue that came on screen, unless it was read a moment ago. */
 export function* showIssue(draft: IIssuePanel): ActionGenerator {
+  // Another thread's tab, or another window, may have written on it since.
+  if (!draft.Posting)
+    draft.Written = (yield* storedIssueDraftEffect({ Key: issueDraftKey(draft) })) ?? {
+      ...EMPTY_ISSUE_DRAFT,
+    };
   if (yield* inFlight(loadIssue, draft)) return;
   const age = (yield* clockNowEffect()) - draft.ReadAt;
   if (draft.Detail === null || draft.Error !== undefined || age >= STALE_MS)

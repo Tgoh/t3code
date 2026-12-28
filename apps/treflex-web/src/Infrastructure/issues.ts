@@ -1,8 +1,13 @@
 import type {
+  IssueCandidates,
+  IssueCommentInput,
   IssueCommentsPage,
   IssueDetail,
   IssueLinkedThreadsResult,
+  IssueReactionInput,
+  IssueRef,
   IssueSummary,
+  IssueUpdateInput,
 } from "@t3tools/contracts";
 import { defineEffect, type Effect } from "treflex";
 
@@ -55,6 +60,45 @@ export const issueLinkedThreadsEffect = defineEffect<
   IIssueLinkedThreadsEffect,
   IssueLinkedThreadsResult["threads"]
 >("issueLinkedThreads");
+
+interface IIssueCandidatesEffect extends Effect, IIssueRead {
+  $Type: "issueCandidates";
+  /** Part of a person's name, or null for the first page of everybody. */
+  Query: string | null;
+}
+
+/** The labels and people the issue's tracker offers. */
+export const issueCandidatesEffect = defineEffect<IIssueCandidatesEffect, IssueCandidates>(
+  "issueCandidates",
+);
+
+type IAbout<T extends IssueRef> = Omit<T, keyof IssueRef>;
+
+interface ICommentOnIssueEffect extends Effect, IIssueRead {
+  $Type: "commentOnIssue";
+  Input: IAbout<IssueCommentInput>;
+}
+
+interface IUpdateIssueEffect extends Effect, IIssueRead {
+  $Type: "updateIssue";
+  Input: IAbout<IssueUpdateInput>;
+}
+
+interface IMoveIssueEffect extends Effect, IIssueRead {
+  $Type: "moveIssue";
+  /** The name of one of the issue's states. */
+  State: string;
+}
+
+interface IReactOnIssueEffect extends Effect, IIssueRead {
+  $Type: "reactOnIssue";
+  Input: IAbout<IssueReactionInput>;
+}
+
+export const commentOnIssueEffect = defineEffect<ICommentOnIssueEffect, void>("commentOnIssue");
+export const updateIssueEffect = defineEffect<IUpdateIssueEffect, void>("updateIssue");
+export const moveIssueEffect = defineEffect<IMoveIssueEffect, void>("moveIssue");
+export const reactOnIssueEffect = defineEffect<IReactOnIssueEffect, void>("reactOnIssue");
 
 declare module "treflex" {
   interface ResourceTypeRegistry {
