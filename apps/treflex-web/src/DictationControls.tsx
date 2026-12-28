@@ -185,7 +185,7 @@ function Elapsed(props: { startedAt: number | null }) {
   onCleanup(() => clearInterval(timer));
   const seconds = () => Math.max(0, Math.floor((now() - (props.startedAt ?? now())) / 1_000));
   return (
-    <span class="shrink-0 text-[12px] text-muted-foreground tabular-nums">
+    <span class="shrink-0 text-[0.75rem] text-muted-foreground tabular-nums">
       {elapsedLabel(seconds())}
     </span>
   );
@@ -231,7 +231,7 @@ export function DictationPill(props: {
             role="status"
             aria-label={props.dictation.Error ?? "Voice input failed"}
             data-tip={props.dictation.Error ?? undefined}
-            class="flex min-w-0 items-center gap-1.5 text-[13px] font-medium [&_svg]:size-3.5 [&_svg]:shrink-0"
+            class="flex min-w-0 items-center gap-1.5 text-[0.8125rem] font-medium [&_svg]:size-3.5 [&_svg]:shrink-0"
           >
             <CircleAlert />
             <span class="truncate">{errorLabel(props.dictation)}</span>
@@ -284,7 +284,9 @@ export function DictationPill(props: {
             fallback={
               <>
                 <Spinner aria-hidden="true" size="sm" tone="muted" class="shrink-0" />
-                <span class="min-w-0 truncate text-[14px] text-muted-foreground">{waiting()}</span>
+                <span class="min-w-0 truncate text-[0.875rem] text-muted-foreground">
+                  {waiting()}
+                </span>
               </>
             }
           >
@@ -347,7 +349,7 @@ export function DictationPreview() {
       {(text) => (
         <div
           aria-label="Live transcription"
-          class="mx-3 mb-2 flex max-h-32 flex-col-reverse overflow-y-auto rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-[14px] leading-relaxed break-words whitespace-pre-wrap"
+          class="mx-3 mb-2 flex max-h-32 flex-col-reverse overflow-y-auto rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-[0.875rem] leading-relaxed break-words whitespace-pre-wrap"
         >
           <div>
             <span>{text().committed}</span>

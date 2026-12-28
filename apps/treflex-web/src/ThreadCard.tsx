@@ -160,7 +160,7 @@ const CARD_LINE_END =
   "absolute top-0 inline-flex h-5 items-center gap-0.5 bg-(--row-surface) bg-[linear-gradient(var(--row-tint),var(--row-tint)),var(--surface-grain)] bg-size-[256px_256px] pl-1 before:absolute before:inset-y-0 before:right-full before:w-4 before:bg-(--row-surface) before:bg-[linear-gradient(var(--row-tint),var(--row-tint)),var(--surface-grain)] before:bg-size-[256px_256px] before:[mask-image:linear-gradient(to_right,transparent,black)]";
 const CARD_ACTIONS = `${CARD_LINE_END} invisible -right-1 group-hover/card:visible group-focus-visible/card:visible group-has-[:focus-visible]/card:visible [@media(hover:hover)]:group-focus-within/card:visible`;
 const CARD_ACTION =
-  "inline-flex h-5 cursor-pointer items-center gap-1 rounded-sm border-0 bg-transparent px-1 py-0 text-[12px] leading-4 text-muted-foreground hover:bg-accent hover:text-foreground [&_svg]:size-3.5";
+  "inline-flex h-5 cursor-pointer items-center gap-1 rounded-sm border-0 bg-transparent px-1 py-0 text-[0.75rem] leading-4 text-muted-foreground hover:bg-accent hover:text-foreground [&_svg]:size-3.5";
 
 /** A status the row shows: a ready row shows its time instead. */
 export type IShownStatus = Exclude<ISidebarStatus, "ready">;
@@ -302,7 +302,7 @@ export function MachineIcon(props: { kind: EnvironmentMachineKind }) {
 function RegeneratingTitle(props: { title: string }) {
   return (
     <span
-      class="relative min-w-0 flex-1 truncate text-[14px] leading-5 font-medium text-muted-foreground"
+      class="relative min-w-0 flex-1 truncate text-[0.875rem] leading-5 font-medium text-muted-foreground"
       aria-busy="true"
       ref={observeVisibleAnimation()}
     >
@@ -460,7 +460,7 @@ function GroupBranch(props: { group: ICardGroup }) {
       <Show when={!props.group.Last}>
         <span class="absolute -top-[5px] bottom-0 left-3 border-l border-current" />
       </Show>
-      <span class="absolute -top-[5px] left-3 h-[22px] w-2 rounded-bl border-b border-l border-current" />
+      <span class="absolute -top-[5px] left-3 h-[calc(--spacing(4.25)+5px)] w-2 rounded-bl border-b border-l border-current" />
     </span>
   );
 }
@@ -480,7 +480,7 @@ export function RenameInput(props: { title: string; onDone: (title: string | nul
   };
   return (
     <input
-      class="min-w-0 flex-1 rounded-sm border border-input bg-card px-1 py-0 text-[14px] leading-[18px] font-medium outline-none focus:border-foreground"
+      class="min-w-0 flex-1 rounded-sm border border-input bg-card px-1 py-0 text-[0.875rem] leading-4.5 font-medium outline-none focus:border-foreground"
       aria-label="Thread title"
       value={props.title}
       ref={setInput}
@@ -641,7 +641,7 @@ export function ThreadCard(props: {
     <Switch
       fallback={
         <span
-          class={`line-clamp-2 min-w-0 flex-1 text-[14px] wrap-anywhere leading-5 font-medium text-sidebar-foreground group-data-receded/card:font-normal group-data-receded/card:text-[color-mix(in_srgb,var(--sidebar-foreground)_75%,transparent)] group-data-receded/card:group-hover/card:text-sidebar-foreground group-data-read/card:font-normal group-data-quiet/card:font-normal group-data-quiet/card:text-sidebar-muted-foreground ${MARK}`}
+          class={`line-clamp-2 min-w-0 flex-1 text-[0.875rem] wrap-anywhere leading-5 font-medium text-sidebar-foreground group-data-receded/card:font-normal group-data-receded/card:text-[color-mix(in_srgb,var(--sidebar-foreground)_75%,transparent)] group-data-receded/card:group-hover/card:text-sidebar-foreground group-data-read/card:font-normal group-data-quiet/card:font-normal group-data-quiet/card:text-sidebar-muted-foreground ${MARK}`}
         >
           <Show when={props.search} fallback={props.thread.title}>
             {(search) => <Highlighted text={props.thread.title} ranges={search().ranges} />}
@@ -788,7 +788,7 @@ export function ThreadCard(props: {
                 <ProjectBadge
                   project={environmentState().Replica.Shell.Projects[props.thread.projectId]}
                 />
-                <span class="min-w-0 flex-1 truncate text-[12px] leading-4 text-secondary-label">
+                <span class="min-w-0 flex-1 truncate text-[0.75rem] leading-4 text-secondary-label">
                   {projectName()}
                 </span>
               </>
@@ -830,7 +830,7 @@ export function ThreadCard(props: {
             <Show
               when={status()}
               fallback={
-                <span class="flex-none text-[12px] leading-4 text-secondary-label tabular-nums group-data-read/card:font-medium group-data-read/card:text-success-foreground">
+                <span class="flex-none text-[0.75rem] leading-4 text-secondary-label tabular-nums group-data-read/card:font-medium group-data-read/card:text-success-foreground">
                   {props.section === "snoozed"
                     ? timeUntil(props.thread.snoozedUntil ?? "", now())
                     : relativeTime(activityAt(props.thread) ?? props.thread.updatedAt, now())}
@@ -839,7 +839,7 @@ export function ThreadCard(props: {
             >
               {(held) => (
                 <span
-                  class={`inline-flex flex-none items-center gap-1 text-[12px] leading-4 font-medium ${STATUS_TONE[held()]}`}
+                  class={`inline-flex flex-none items-center gap-1 text-[0.75rem] leading-4 font-medium ${STATUS_TONE[held()]}`}
                 >
                   <StatusIcon status={held()} />
                   <Show when={pursuesGoal(held(), props.thread)}>
@@ -937,7 +937,7 @@ export function ThreadCard(props: {
         </Show>
         <Show when={props.search?.snippet}>
           {(snippet) => (
-            <span class={`mt-1 line-clamp-2 text-[12px] leading-4 text-secondary-label ${MARK}`}>
+            <span class={`mt-1 line-clamp-2 text-[0.75rem] leading-4 text-secondary-label ${MARK}`}>
               <Highlighted
                 text={snippet()}
                 ranges={findSearchTokenRanges(snippet(), props.search?.query ?? "")}

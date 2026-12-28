@@ -182,14 +182,14 @@ import { toastManager } from "./ui/toastStore";
 const WORK_TEXT = `${WORK_PRE} ml-7`;
 
 const ERROR_TEXT =
-  "m-0 ml-7 max-h-64 overflow-auto py-1 font-sans text-[14px] leading-[1.625] wrap-anywhere whitespace-pre-wrap text-[color-mix(in_srgb,var(--foreground)_80%,transparent)]";
+  "m-0 ml-7 max-h-64 overflow-auto py-1 font-sans text-[0.875rem] leading-[1.625] wrap-anywhere whitespace-pre-wrap text-[color-mix(in_srgb,var(--foreground)_80%,transparent)]";
 
 const BUBBLE_SHAPE = "min-w-0 max-w-[80%] rounded-2xl";
 const BUBBLE = `${BUBBLE_SHAPE} bg-message`;
 
-const NOTE = "m-0 mr-1 flex items-center gap-1 text-[12px] text-muted-foreground [&_svg]:size-3";
+const NOTE = "m-0 mr-1 flex items-center gap-1 text-[0.75rem] text-muted-foreground [&_svg]:size-3";
 
-const ACTIONS = "flex h-6 items-center gap-2 text-[12px] text-muted-foreground tabular-nums";
+const ACTIONS = "flex h-6 items-center gap-2 text-[0.75rem] text-muted-foreground tabular-nums";
 
 const ACTIONS_ON_HOVER =
   "opacity-0 transition-opacity duration-200 ease-[ease] group-hover/row:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100";
@@ -315,7 +315,7 @@ function UnavailableAttachment(props: { file: IWireAttachment }) {
       <span class="flex size-9 flex-none items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--background)_60%,transparent)] [&_svg]:size-4">
         <File />
       </span>
-      <span class="truncate text-[14px] font-medium">{props.file.name}</span>
+      <span class="truncate text-[0.875rem] font-medium">{props.file.name}</span>
     </div>
   );
 }
@@ -391,8 +391,10 @@ function AttachmentFile(props: { file: IWireAttachment; url: string | null }) {
         <File />
       </span>
       <span class="flex min-w-0 flex-1 flex-col">
-        <span class="truncate text-[14px] font-medium group-hover/file:underline">{label()}</span>
-        <span class="text-[12px] text-muted-foreground tabular-nums">
+        <span class="truncate text-[0.875rem] font-medium group-hover/file:underline">
+          {label()}
+        </span>
+        <span class="text-[0.75rem] text-muted-foreground tabular-nums">
           {attachmentDetail(props.file.name, props.file.sizeBytes, pastedText())}
         </span>
       </span>
@@ -451,7 +453,9 @@ function AttachmentImage(props: {
   return (
     <Show
       when={!props.failed}
-      fallback={<span class="rounded-2xl bg-message px-3 py-2 text-[14px]">{props.file.name}</span>}
+      fallback={
+        <span class="rounded-2xl bg-message px-3 py-2 text-[0.875rem]">{props.file.name}</span>
+      }
     >
       <Show when={props.url} fallback={<span class={`${IMAGE} w-48 bg-message`} />}>
         {(url) => (
@@ -535,7 +539,7 @@ function ChangedFiles(props: {
   };
   return (
     <article class={`${props.class} min-w-0 rounded-lg bg-muted`} data-changed-files>
-      <header class="flex items-center gap-1 pr-3 text-[12px] leading-4 font-medium">
+      <header class="flex items-center gap-1 pr-3 text-[0.75rem] leading-4 font-medium">
         <button
           type="button"
           class="group flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent py-2 pl-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
@@ -640,7 +644,7 @@ function ChangedFilesGroupSection(props: {
           class={`text-muted-foreground/70 group-hover:text-foreground/80 ${collapsed() ? "" : "rotate-90"}`}
         />
         <FolderGit2 class="text-muted-foreground/75" />
-        <span class="min-w-0 truncate font-mono text-[11px] leading-4 text-foreground/90">
+        <span class="min-w-0 truncate font-mono text-[0.6875rem] leading-4 text-foreground/90">
           {props.group.Name}
         </span>
         <span class="flex-1" />
@@ -665,7 +669,7 @@ function ChangedFilesGroupSection(props: {
           }
         >
           {(note) => (
-            <p class="py-1.5 pr-2 pl-[38px] text-[11px] text-muted-foreground">{note()}</p>
+            <p class="py-1.5 pr-2 pl-9.5 text-[0.6875rem] text-muted-foreground">{note()}</p>
           )}
         </Show>
       </Show>
@@ -711,7 +715,7 @@ function ChangedFilesTree(props: {
             <Show when={isOpen(node.path)} fallback={<Folder />}>
               <FolderOpen />
             </Show>
-            <span class="min-w-0 truncate font-mono text-[11px] leading-4 group-hover:text-foreground">
+            <span class="min-w-0 truncate font-mono text-[0.6875rem] leading-4 group-hover:text-foreground">
               {node.name}
             </span>
             <span class="flex-1" />
@@ -730,7 +734,7 @@ function ChangedFilesTree(props: {
               <span aria-hidden="true" class="size-3.5 shrink-0" />
             </Show>
             <FileIcon path={node.path} class="size-3.5 shrink-0" />
-            <span class="min-w-0 flex-1 truncate font-mono text-[12px] leading-4 text-[color-mix(in_srgb,var(--foreground)_85%,transparent)] group-hover:text-foreground">
+            <span class="min-w-0 flex-1 truncate font-mono text-[0.75rem] leading-4 text-[color-mix(in_srgb,var(--foreground)_85%,transparent)] group-hover:text-foreground">
               {node.name}
             </span>
             <DiffCounts additions={stat().additions} deletions={stat().deletions} />
@@ -1355,7 +1359,7 @@ export function MessageMeta(props: IRowProps & { standalone?: boolean }) {
 
 const MESSAGE_TONES: Record<string, string> = {
   assistant:
-    "group/row min-w-0 px-1 pt-0.5 pb-[18px] [&_.chat-markdown]:text-[color-mix(in_srgb,var(--foreground)_90%,transparent)]",
+    "group/row min-w-0 px-1 pt-0.5 pb-4.5 [&_.chat-markdown]:text-[color-mix(in_srgb,var(--foreground)_90%,transparent)]",
   plan: "mb-4 min-w-0 rounded-xl border border-border bg-card px-4 py-3",
 };
 
@@ -1383,7 +1387,9 @@ function MessageRow(props: IRowProps & { meta: boolean; files?: string | undefin
       }
     >
       <Show when={view()?.Tone === "plan"}>
-        <header class="mb-2 text-[12px] font-medium text-muted-foreground">{view()?.Label}</header>
+        <header class="mb-2 text-[0.75rem] font-medium text-muted-foreground">
+          {view()?.Label}
+        </header>
       </Show>
       <Show when={view()?.Body}>
         {(text) => (
@@ -1542,7 +1548,7 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
         {(held) => <DiffCounts additions={held().additions} deletions={held().deletions} />}
       </Show>
       <Show when={live()}>
-        <span class="flex-none text-[12px] text-info-foreground">{live()}</span>
+        <span class="flex-none text-[0.75rem] text-info-foreground">{live()}</span>
       </Show>
       <Show when={view()?.Failed && view()?.Icon?.Icon}>
         <X class="size-3 shrink-0 text-tool-error-icon/40" />

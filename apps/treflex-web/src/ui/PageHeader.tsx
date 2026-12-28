@@ -24,7 +24,7 @@ export function PageHeader(
 }
 
 export const BREADCRUMB =
-  "flex min-w-0 flex-1 items-center gap-1.5 text-[14px] leading-5 font-medium";
+  "flex min-w-0 flex-1 items-center gap-1.5 text-[0.875rem] leading-5 font-medium";
 export const CRUMB_TITLE = "m-0 min-w-0 truncate [font:inherit]";
 export const CRUMB_MUTED =
   "max-w-40 flex-none truncate text-muted-foreground in-[.sidebar-sheet]:max-w-24";

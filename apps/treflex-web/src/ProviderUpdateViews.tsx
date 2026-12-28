@@ -284,7 +284,7 @@ export function ProviderAdvisoryMark(props: { provider: IWireProvider }) {
   );
 }
 
-const detailText = "m-0 text-[12px] leading-[1.45] [overflow-wrap:anywhere]";
+const detailText = "m-0 text-[0.75rem] leading-[1.45] [overflow-wrap:anywhere]";
 
 // Follows the version advisory popover in apps/web/src/components/settings/ProviderInstanceCard.tsx.
 /** The selected provider's version, with its update and the command to run it by hand. */
@@ -317,7 +317,7 @@ export function ProviderVersionDetail(props: { provider: IWireProvider; name: st
       <Show when={update().Advisory}>
         {(advisory) => (
           <div class="flex flex-col gap-0.5">
-            <p class="m-0 text-[13px] font-semibold text-foreground">{advisory().Title}</p>
+            <p class="m-0 text-[0.8125rem] font-semibold text-foreground">{advisory().Title}</p>
             <p
               class={`${detailText} ${advisory().Strong ? "text-warning" : "text-muted-foreground"}`}
             >

@@ -159,14 +159,14 @@ const FIND_MARGIN_PX = 96;
 
 /** `chat-stage` and `with-details` have no rule: the timeline and the composer lane key on them. */
 export const CHAT_STAGE =
-  "chat-stage relative flex min-h-0 flex-1 flex-col [--turn-status-height:24px] data-checklist:[--checklist-row-height:22px] data-checklist:[--turn-status-height:calc(var(--checklist-rows)*var(--checklist-row-height)+8px)]";
+  "chat-stage relative flex min-h-0 flex-1 flex-col [--turn-status-height:1.5rem] data-checklist:[--checklist-row-height:1.375rem] data-checklist:[--turn-status-height:calc(var(--checklist-rows)*var(--checklist-row-height)+0.5rem)]";
 
 // The scroller's only flex child with any height: `mb-auto` puts a short thread at the top of the
 // column-reverse scroller, and the bottom padding keeps the end clear of the composer lane.
 const TIMELINE_COLUMN = `${CONTENT_COLUMN} mb-auto shrink-0 pt-[calc(--spacing(2)+var(--keyboard-pan,0px))] pb-[calc(var(--composer-height,0px)+var(--turn-status-height))]`;
 
 const NOTICE =
-  "mx-auto my-0 w-full max-w-(--chat-content-max-width) py-1 text-[14px] text-warning-foreground";
+  "mx-auto my-0 w-full max-w-(--chat-content-max-width) py-1 text-[0.875rem] text-warning-foreground";
 
 const CRUMB_LINK =
   "group/crumb inline-flex flex-none cursor-pointer items-center gap-1.5 rounded-xs border-0 bg-transparent p-0 text-muted-foreground hover:text-foreground";
@@ -1439,7 +1439,9 @@ const ThreadBodyBody = () => {
               {threadState().Thread?.title ?? "Loading thread…"}
             </h1>
             <Show when={!threadThreadSynchronized()}>
-              <span class="flex-none text-[12px] font-normal text-muted-foreground">syncing</span>
+              <span class="flex-none text-[0.75rem] font-normal text-muted-foreground">
+                syncing
+              </span>
             </Show>
           </div>
           <GuestShareIndicator />

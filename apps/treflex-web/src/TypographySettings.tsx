@@ -395,7 +395,7 @@ function FamilyPicker(props: {
 function PromptPreview() {
   return (
     <p
-      class={`${PREVIEW} bg-background font-(family-name:--font-composer,var(--font-sans)) text-(length:--font-size-prompt,14px) leading-relaxed`}
+      class={`${PREVIEW} bg-background font-(family-name:--font-composer,var(--font-sans)) text-(length:--font-size-prompt,0.875rem) leading-relaxed`}
       data-font-preview="prompt"
     >
       Fix the flaky test in surface.test.ts and align the header with SettingsPanels.tsx before

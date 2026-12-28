@@ -49,7 +49,7 @@ const SignInTerminal = lazy(() => import("./SignInTerminal"));
 type IProvider = IWireServerConfig["providers"][number];
 type ICredentialFields = Extract<ProviderAuthInteraction, { type: "credentials" }>["fields"];
 
-const ERROR = "mx-0 my-0 px-4 py-3 text-[12px] text-destructive wrap-anywhere";
+const ERROR = "mx-0 my-0 px-4 py-3 text-[0.75rem] text-destructive wrap-anywhere";
 const NO_METHOD = "";
 
 export interface ISetupRowsProps {
@@ -129,7 +129,7 @@ function OwnSetup(props: ISetupRowsProps) {
           description="Device that runs this provider."
           control={
             <div class="flex min-w-0 flex-col gap-2 md:items-end">
-              <span dir="auto" class="text-[13px] text-muted-foreground wrap-anywhere">
+              <span dir="auto" class="text-[0.8125rem] text-muted-foreground wrap-anywhere">
                 {props.environmentLabel}
               </span>
               <Show when={!props.enabled && props.canManage}>
@@ -240,7 +240,7 @@ function RuntimeRow(props: ISetupRowsProps & { provider: IProvider }) {
         </>
       }
       control={
-        <div class="flex w-full min-w-0 flex-col gap-2 text-[12px] md:w-56 md:text-right">
+        <div class="flex w-full min-w-0 flex-col gap-2 text-[0.75rem] md:w-56 md:text-right">
           <p role="status" class="m-0 min-h-4 text-muted-foreground tabular-nums">
             {view().Message}
           </p>
@@ -506,7 +506,7 @@ function AccountRow(props: { provider: IProvider; environmentLabel: string }) {
       <Show when={hasMore(auth()) || problem()}>
         <Show when={problem()}>
           {(text) => (
-            <p role="alert" class="mx-0 mt-0 mb-3.5 text-[12px] text-destructive">
+            <p role="alert" class="mx-0 mt-0 mb-3.5 text-[0.75rem] text-destructive">
               {text()}
             </p>
           )}
@@ -540,7 +540,7 @@ function Interaction(props: { flowId: string; provider: IProvider }) {
     <>
       <Show when={of("deviceCode")}>
         {(held) => (
-          <p class="mx-0 mt-0 mb-3.5 text-[13px] text-muted-foreground">
+          <p class="mx-0 mt-0 mb-3.5 text-[0.8125rem] text-muted-foreground">
             Enter code <code class="font-mono text-foreground select-all">{held().userCode}</code>{" "}
             in your browser.
           </p>
@@ -551,14 +551,14 @@ function Interaction(props: { flowId: string; provider: IProvider }) {
           <div class="pb-3.5">
             <Caught
               fallback={
-                <p role="alert" class="m-0 text-[12px] text-destructive">
+                <p role="alert" class="m-0 text-[0.75rem] text-destructive">
                   Could not load the sign-in terminal. Cancel and retry sign-in.
                 </p>
               }
             >
               <Loading
                 fallback={
-                  <p class="m-0 text-[12px] text-muted-foreground">Loading sign-in terminal…</p>
+                  <p class="m-0 text-[0.75rem] text-muted-foreground">Loading sign-in terminal…</p>
                 }
               >
                 <SignInTerminal

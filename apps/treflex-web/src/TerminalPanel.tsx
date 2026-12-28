@@ -276,7 +276,7 @@ const TerminalShells = (props: { onNew: () => void; onHide?: () => void }) => {
         </div>
         <Show when={hasSidebar()}>
           <aside class="flex w-36 min-w-36 flex-col border border-border/70 bg-muted/10">
-            <div class="flex h-[22px] items-stretch justify-end border-b border-border/70">
+            <div class="flex h-5.5 items-stretch justify-end border-b border-border/70">
               <div class="inline-flex h-full items-stretch any-pointer-coarse:relative any-pointer-coarse:z-30">
                 {actions(SIDEBAR_ACTION)}
               </div>
@@ -484,7 +484,7 @@ function TabGroup(props: {
       <Show when={props.header}>
         <button
           type="button"
-          class={`flex h-[22px] w-full cursor-pointer items-center gap-1 rounded px-1.5 text-2xs ${
+          class={`flex h-5.5 w-full cursor-pointer items-center gap-1 rounded px-1.5 text-2xs ${
             active()
               ? "bg-accent/50 text-foreground"
               : "text-muted-foreground hover:bg-accent/40 hover:text-foreground"
@@ -691,7 +691,7 @@ const ShellPaneBody = (props: {
       }}
     >
       <Show when={status() !== "running"}>
-        <div class="absolute bottom-2 left-3 z-10 flex items-center gap-1.5 rounded-md bg-(--terminal-background) text-[12px] text-muted-foreground">
+        <div class="absolute bottom-2 left-3 z-10 flex items-center gap-1.5 rounded-md bg-(--terminal-background) text-[0.75rem] text-muted-foreground">
           <span>{status()}</span>
           <Show when={RESTARTABLE.has(status())}>
             <Button variant="outline" size="xs" onClick={() => void dispatch(restartShell, shell)}>
@@ -774,7 +774,7 @@ function FindBar(props: {
           }
         }}
       />
-      <span class="min-w-14 text-center text-[11px] text-muted-foreground tabular-nums">
+      <span class="min-w-14 text-center text-[0.6875rem] text-muted-foreground tabular-nums">
         {count()}
       </span>
       <Button

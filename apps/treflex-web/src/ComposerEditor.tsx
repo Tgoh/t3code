@@ -563,7 +563,7 @@ function EditorSurface(
 
   let shown = { placeholder: "", disabled: false, readOnly: false };
   const attributes = (): Record<string, string> => ({
-    class: `composer-tiptap block max-h-52 min-h-[69px] w-full overflow-y-auto px-4 pt-4 pb-2 whitespace-pre-wrap wrap-break-word outline-none data-idle-caret:[caret-animation:manual]`,
+    class: `composer-tiptap block max-h-52 min-h-[round(up,4.3125rem,1px)] w-full overflow-y-auto px-4 pt-4 pb-2 whitespace-pre-wrap wrap-break-word outline-none data-idle-caret:[caret-animation:manual]`,
     "data-composer-editor": "",
     role: "textbox",
     "aria-multiline": "true",
@@ -828,7 +828,7 @@ function EditorSurface(
 
   return (
     <div
-      class={`composer-prompt grid grid-cols-[minmax(0,1fr)] font-(family-name:--font-composer,var(--font-sans)) text-(length:--font-size-prompt,14px) leading-relaxed transition-opacity duration-150 data-held:opacity-65 ${props.class}`}
+      class={`composer-prompt grid grid-cols-[minmax(0,1fr)] font-(family-name:--font-composer,var(--font-sans)) text-(length:--font-size-prompt,0.875rem) leading-relaxed transition-opacity duration-150 data-held:opacity-65 ${props.class}`}
       data-held={props.held ? "" : undefined}
     >
       <div ref={mount} class="col-start-1 row-start-1 min-w-0" />

@@ -173,7 +173,7 @@ export const checklistRows = (checklist: IChecklist | null): number =>
 function ChecklistStep(props: { step: IChecklistStep; active: boolean }) {
   return (
     <li
-      class="group/step flex h-[var(--checklist-row-height,22px)] items-center gap-2 data-active:font-medium data-active:text-foreground [&_svg]:size-3.5 [&_svg]:flex-none"
+      class="group/step flex h-[var(--checklist-row-height,1.375rem)] items-center gap-2 data-active:font-medium data-active:text-foreground [&_svg]:size-3.5 [&_svg]:flex-none"
       data-active={props.active ? "" : undefined}
       data-done={props.step.status === "completed" ? "" : undefined}
     >
@@ -222,7 +222,7 @@ function StatusPopover(props: {
       {...(props.initialFocus ? { initialFocus: props.initialFocus } : {})}
       onClose={props.onClose}
     >
-      <div class="max-h-[min(24rem,50dvh)] overflow-y-auto text-[14px] text-foreground">
+      <div class="max-h-[min(24rem,50dvh)] overflow-y-auto text-[0.875rem] text-foreground">
         {props.children}
       </div>
     </PopoverPopup>
@@ -684,7 +684,7 @@ export function TurnStatus(props: {
   };
   return (
     <div
-      class="group/status absolute right-(--gutter) bottom-full left-(--gutter) flex h-(--turn-status-height) items-center gap-1 rounded-lg bg-[color-mix(in_srgb,var(--background)_var(--glass-opacity),transparent)] px-3.5 text-[13px] text-muted-foreground tabular-nums backdrop-blur-(--glass-blur) backdrop-saturate-(--glass-saturation) data-checklist:items-start data-checklist:py-1 data-idle:invisible"
+      class="group/status absolute right-(--gutter) bottom-full left-(--gutter) flex h-(--turn-status-height) items-center gap-1 rounded-lg bg-[color-mix(in_srgb,var(--background)_var(--glass-opacity),transparent)] px-3.5 text-[0.8125rem] text-muted-foreground tabular-nums backdrop-blur-(--glass-blur) backdrop-saturate-(--glass-saturation) data-checklist:items-start data-checklist:py-1 data-idle:invisible"
       data-turn-status
       data-idle={props.checklist === null && label() === null && queued() === 0 ? "" : undefined}
       data-checklist={props.checklist !== null ? "" : undefined}

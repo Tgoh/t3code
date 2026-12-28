@@ -23,7 +23,7 @@ const VARIANTS = {
   default: ["bg-transparent dark:bg-input/32 [&_svg]:text-muted-foreground"],
   sidebar: [
     "border-sidebar-border bg-sidebar-control-surface leading-4 [&_[data-slot=alert-description]]:block [&_[data-slot=alert-description]]:text-sidebar-muted-foreground",
-    { radius: "rounded-lg", padding: "px-2 py-1.5", fontSize: "text-[11px]" },
+    { radius: "rounded-lg", padding: "px-2 py-1.5", fontSize: "text-[0.6875rem]" },
   ],
   error: [
     "border-error/32 bg-error-surface [&_[data-slot=alert-description]]:text-error-foreground/80 [&_svg]:text-error",

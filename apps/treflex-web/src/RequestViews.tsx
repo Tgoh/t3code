@@ -62,7 +62,7 @@ const APPROVAL_STATE = "inline-flex items-center gap-1 text-warning-foreground [
 const APPROVAL_NOTE = "block font-sans text-xs text-warning-foreground";
 
 const QUESTION_MARK = "flex h-5 flex-none items-center justify-center";
-const QUESTION_NOTE = "mx-0 mt-1.5 mb-0 text-[12px]";
+const QUESTION_NOTE = "mx-0 mt-1.5 mb-0 text-[0.75rem]";
 
 // Follows ApprovalText in apps/web/src/components/chat/ApprovalText.tsx.
 /**
@@ -121,7 +121,7 @@ function ApprovalTextBox(props: {
     <code
       ref={watch}
       tabindex={0}
-      class="block max-h-40 min-w-0 overflow-auto font-mono text-[12px] leading-5 font-medium whitespace-pre-wrap wrap-anywhere text-foreground select-text [scrollbar-width:thin] focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:outline-none focus-visible:ring-inset"
+      class="block max-h-40 min-w-0 overflow-auto font-mono text-[0.75rem] leading-5 font-medium whitespace-pre-wrap wrap-anywhere text-foreground select-text [scrollbar-width:thin] focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:outline-none focus-visible:ring-inset"
     >
       <For each={props.parts}>
         {(part) =>
@@ -156,7 +156,7 @@ export function ApprovalDetail(props: { item: IApprovalItem | null }) {
     >
       {(hooks) => (
         <>
-          <span class="block min-w-0 text-[12px] font-medium wrap-anywhere text-foreground select-text">
+          <span class="block min-w-0 text-[0.75rem] font-medium wrap-anywhere text-foreground select-text">
             {mSource(PUSH_HOOKS_APPROVAL_QUESTION)}
           </span>
           <dl
@@ -215,7 +215,7 @@ const PendingApprovalBody = () => {
           <ApprovalDetail item={item()} />
         </div>
       </div>
-      <div class="ml-[30px] flex flex-wrap items-center gap-1.5 text-[12px] leading-4 text-muted-foreground">
+      <div class="ml-7.5 flex flex-wrap items-center gap-1.5 text-[0.75rem] leading-4 text-muted-foreground">
         <Show
           when={canAnswer(requestState())}
           fallback={
@@ -534,7 +534,7 @@ const PendingQuestionBody = (
               </Show>
               <span class="ml-auto flex flex-none items-center gap-1 text-muted-foreground [&_svg]:size-4 [&_svg]:[transition:transform_150ms]">
                 <Show when={questions().length > 1}>
-                  <span class="px-1 text-[12px] tabular-nums">
+                  <span class="px-1 text-[0.75rem] tabular-nums">
                     {progress().QuestionIndex + 1}/{questions().length}
                   </span>
                 </Show>
@@ -608,7 +608,7 @@ const PendingQuestionBody = (
                                 </Show>
                               </span>
                               <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-                                <span class="text-[14px] leading-5 font-medium">
+                                <span class="text-[0.875rem] leading-5 font-medium">
                                   {option.label}
                                 </span>
                                 <Show when={option.description !== option.label}>

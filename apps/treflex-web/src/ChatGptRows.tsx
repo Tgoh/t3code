@@ -38,7 +38,7 @@ import {
 import { Presence } from "./ui/Presence";
 import { Radio, RadioGroup } from "./ui/RadioGroup";
 
-const ERROR = "m-0 px-4 py-3 text-[12px] text-destructive wrap-anywhere";
+const ERROR = "m-0 px-4 py-3 text-[0.75rem] text-destructive wrap-anywhere";
 
 const openPage = (url: string) => {
   if (isWebUrl(url)) window.open(url, "_blank", "noopener,noreferrer");
@@ -253,7 +253,7 @@ export function ChatGptRows(props: {
               fallback={<div class="text-muted-foreground">{callbackForm()}</div>}
             >
               <Collapsible open={helping()} onOpenChange={setHelping}>
-                <CollapsibleTrigger class="group mb-3.5 inline-flex items-center gap-1.5 rounded-sm text-[12px] text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                <CollapsibleTrigger class="group mb-3.5 inline-flex items-center gap-1.5 rounded-sm text-[0.75rem] text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
                   Having trouble signing in?
                   <ChevronRight
                     aria-hidden="true"
@@ -294,7 +294,7 @@ export function ChatGptRows(props: {
       </Show>
       <Show when={signedOutLocally()}>
         {(warning) => (
-          <p role="alert" class="m-0 px-4 py-3 text-[12px] text-muted-foreground">
+          <p role="alert" class="m-0 px-4 py-3 text-[0.75rem] text-muted-foreground">
             {warning()}
           </p>
         )}

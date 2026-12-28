@@ -52,7 +52,7 @@ import { UsageProviderSettings } from "./UsageProviderSettings";
 
 const AddProviderDialog = lazy(() => import("./AddProviderDialog"));
 
-const VERSION = "shrink-0 font-mono text-[11px] font-normal text-muted-foreground";
+const VERSION = "shrink-0 font-mono text-[0.6875rem] font-normal text-muted-foreground";
 
 export default function ProvidersSettings() {
   const environmentState = useEntity(useProvider(Environment));
@@ -62,7 +62,7 @@ export default function ProvidersSettings() {
   return (
     <Show
       when={environmentState().Replica.Config}
-      fallback={<p class="m-0 px-4 text-[13px] text-muted-foreground">Loading providers…</p>}
+      fallback={<p class="m-0 px-4 text-[0.8125rem] text-muted-foreground">Loading providers…</p>}
     >
       {(config) => (
         <>
@@ -192,7 +192,7 @@ function Providers(props: { config: IWireServerConfig }) {
             <li>
               <button
                 type="button"
-                class="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent p-2 text-left text-[14px] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                class="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent p-2 text-left text-[0.875rem] text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 onClick={() => setAdding(true)}
               >
                 <Plus class="size-4 shrink-0" aria-hidden="true" />
@@ -220,7 +220,7 @@ function Providers(props: { config: IWireServerConfig }) {
         {() => (
           <Caught
             fallback={
-              <p role="alert" class="mx-0 mt-3 mb-0 px-4 text-[13px] text-destructive">
+              <p role="alert" class="mx-0 mt-3 mb-0 px-4 text-[0.8125rem] text-destructive">
                 Couldn't load the Add provider dialog. Reload to try again.
               </p>
             }
@@ -264,7 +264,7 @@ function InstanceItem(props: {
         type="button"
         aria-label={`Select ${row().Name}`}
         aria-pressed={props.selected ? "true" : "false"}
-        class={`flex min-w-0 flex-1 cursor-pointer items-start gap-2 border-0 bg-transparent p-2 text-left text-[14px] transition-opacity [&>:first-child]:mt-0.5 ${row().Enabled || props.selected ? "" : "opacity-60 group-hover/provider:opacity-100 focus-visible:opacity-100"}`}
+        class={`flex min-w-0 flex-1 cursor-pointer items-start gap-2 border-0 bg-transparent p-2 text-left text-[0.875rem] transition-opacity [&>:first-child]:mt-0.5 ${row().Enabled || props.selected ? "" : "opacity-60 group-hover/provider:opacity-100 focus-visible:opacity-100"}`}
         onClick={() => props.onSelect()}
       >
         <InstanceIcon row={row()} config={props.config} />
@@ -279,7 +279,7 @@ function InstanceItem(props: {
             </Show>
           </span>
           <span
-            class="flex items-start gap-1.5 text-[12px] leading-[1.35] text-muted-foreground"
+            class="flex items-start gap-1.5 text-[0.75rem] leading-[1.35] text-muted-foreground"
             data-tip={row().Diagnostic ?? undefined}
           >
             <StatusDot row={row()} />

@@ -51,7 +51,7 @@ const MODES: readonly { Mode: IAppearanceMode; Label: string; Hint: string }[] =
   { Mode: "dark", Label: "Dark", Hint: "Use dark mode" },
 ];
 
-const HEADING = "text-[16px] font-semibold";
+const HEADING = "text-[1rem] font-semibold";
 
 interface IRemoval {
   Theme: ThemeDefinition;

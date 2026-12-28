@@ -128,7 +128,7 @@ const THREAD_FOLDER = "__thread_folder__";
 const EMPTY_STATE =
   "flex flex-1 items-center justify-center px-5 text-center text-xs text-muted-foreground/70";
 const NOTICE =
-  "shrink-0 border-b border-border/70 bg-muted/40 px-3 py-1.5 text-[11px] text-muted-foreground";
+  "shrink-0 border-b border-border/70 bg-muted/40 px-3 py-1.5 text-[0.6875rem] text-muted-foreground";
 const PICKER_CHEVRON = "size-3.5 shrink-0 opacity-70";
 
 const LOADING: Record<IDiffScope, string> = {
@@ -854,7 +854,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
             </Show>
           </div>
           <Show when={entries().length > 0}>
-            <span class="shrink-0 text-[10px]">
+            <span class="shrink-0 text-[0.625rem]">
               <Counts additions={stat().additions} deletions={stat().deletions} />
             </span>
           </Show>
@@ -999,7 +999,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
         <Show when={gitScope() && sessionDiffRepositoriesError()}>
           {(error) => (
             <div class="px-3 pt-2">
-              <p class="mb-2 text-[11px] text-error/80">
+              <p class="mb-2 text-[0.6875rem] text-error/80">
                 Couldn't list the project's other repositories: {error()}
               </p>
             </div>
@@ -1007,7 +1007,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
         </Show>
         <Show when={panel().Error}>
           <div class="px-3 pt-2">
-            <p class="mb-2 text-[11px] text-error/80">{panel().Error}</p>
+            <p class="mb-2 text-[0.6875rem] text-error/80">{panel().Error}</p>
           </div>
         </Show>
         <Switch>
@@ -1102,9 +1102,9 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
               raw.Kind === "raw" ? (
                 <div class="min-h-0 flex-1 overflow-auto p-2">
                   <div class="space-y-2">
-                    <p class="text-[11px] text-muted-foreground/75">{raw.Reason}</p>
+                    <p class="text-[0.6875rem] text-muted-foreground/75">{raw.Reason}</p>
                     <pre
-                      class="max-h-[72vh] overflow-auto rounded-md border border-border/70 bg-background/70 p-3 font-mono text-[11px] leading-relaxed text-muted-foreground/90 data-wrap:whitespace-pre-wrap data-wrap:wrap-break-word"
+                      class="max-h-[72vh] overflow-auto rounded-md border border-border/70 bg-background/70 p-3 font-mono text-[0.6875rem] leading-relaxed text-muted-foreground/90 data-wrap:whitespace-pre-wrap data-wrap:wrap-break-word"
                       data-wrap={wrap() ? "" : undefined}
                     >
                       {raw.Text}
@@ -1124,7 +1124,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
                   <div class="space-y-1">
                     <p class="text-muted-foreground">{content.Label}</p>
                     <pre
-                      class="overflow-auto font-mono text-[11px] data-wrap:whitespace-pre-wrap data-wrap:wrap-break-word"
+                      class="overflow-auto font-mono text-[0.6875rem] data-wrap:whitespace-pre-wrap data-wrap:wrap-break-word"
                       data-wrap={wrap() ? "" : undefined}
                     >
                       {content.Text === "" ? "Empty content." : content.Text}

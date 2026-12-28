@@ -137,10 +137,10 @@ const SCOPE_SEARCH_THRESHOLD = 6;
 const ALL_PROJECTS = "";
 const ALL_PROJECTS_LABEL = "All projects";
 
-const loading = "m-0 px-4 text-[13px] text-muted-foreground";
-const note = "m-0 px-4 text-[13px] text-muted-foreground [&_code]:text-[12px]";
-const mutedValue = "text-[13px] text-muted-foreground";
-const toolbar = "flex flex-wrap items-center gap-2 px-4 text-[14px]";
+const loading = "m-0 px-4 text-[0.8125rem] text-muted-foreground";
+const note = "m-0 px-4 text-[0.8125rem] text-muted-foreground [&_code]:text-[0.75rem]";
+const mutedValue = "text-[0.8125rem] text-muted-foreground";
+const toolbar = "flex flex-wrap items-center gap-2 px-4 text-[0.875rem]";
 const rowSelect = "w-full md:w-auto md:min-w-44";
 const descriptionLink = "cursor-pointer text-inherit underline underline-offset-2";
 
@@ -468,7 +468,7 @@ function SettingsNav(props: { page: string; onOpen: (item: ISettingsSearchItem) 
         <Show
           when={results().length > 0}
           fallback={
-            <p class="m-0 px-2 py-6 text-center text-[12px] text-muted-foreground" role="status">
+            <p class="m-0 px-2 py-6 text-center text-[0.75rem] text-muted-foreground" role="status">
               No settings found
             </p>
           }
@@ -510,7 +510,7 @@ function SettingsNav(props: { page: string; onOpen: (item: ISettingsSearchItem) 
               <Show when={group.Group}>
                 {(title) => (
                   <span
-                    class={`px-2 py-1 text-[12px] font-medium text-muted-foreground ${compactOpen() ? "" : "max-md:hidden"}`}
+                    class={`px-2 py-1 text-[0.75rem] font-medium text-muted-foreground ${compactOpen() ? "" : "max-md:hidden"}`}
                   >
                     {title()}
                   </span>
@@ -551,7 +551,7 @@ function SettingsNav(props: { page: string; onOpen: (item: ISettingsSearchItem) 
 
 const section = "flex flex-col gap-2.5";
 const sectionHead = "flex min-h-7 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4";
-const sectionTitle = "m-0 text-[16px] font-semibold";
+const sectionTitle = "m-0 text-[1rem] font-semibold";
 
 export function SettingsSection(props: {
   title: string;
@@ -605,9 +605,11 @@ export function SettingsRowFrame(props: {
     <div class={below() ? "px-4 pt-3.5" : "px-4 py-3.5"} data-setting-id={props.settingId}>
       <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 max-md:grid-cols-[minmax(0,1fr)]">
         <div>
-          <div class="flex flex-wrap items-center gap-2 text-[14px] font-medium">{props.title}</div>
+          <div class="flex flex-wrap items-center gap-2 text-[0.875rem] font-medium">
+            {props.title}
+          </div>
           <Show when={description()}>
-            <p class="mx-0 mt-0.5 mb-0 max-w-2xl text-[12px] leading-[1.45] text-muted-foreground">
+            <p class="mx-0 mt-0.5 mb-0 max-w-2xl text-[0.75rem] leading-[1.45] text-muted-foreground">
               {description()}
             </p>
           </Show>
