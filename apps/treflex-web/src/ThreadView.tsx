@@ -14,6 +14,7 @@ import {
   createMemo,
   createRenderEffect,
   createSignal,
+  Errored,
   flush,
   For,
   lazy,
@@ -29,6 +30,7 @@ import {
 
 import { MediaAttaching } from "./AttachMedia";
 import { ProjectBadge } from "./brand";
+import { closeFloat } from "./Browser";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { Composer, COMPOSER_LANE, FileDropSection, SIDE_PANE } from "./Composer";
 import type { IComposerScrollKey } from "./composerScroll";
@@ -56,6 +58,7 @@ import OpenThread, {
   type IOpenThread,
 } from "./OpenThread";
 import { OriginDivider } from "./OriginDivider";
+import { PageFailed, PlayerFailed } from "./PageFailed";
 import { ProviderSubagentBar } from "./ProviderSubagentBar";
 import { PendingApproval, PendingQuestion, UnansweredRequest } from "./RequestViews";
 import { type ISurface, shownSurface, threadSurfaceId } from "./RightPanel";
@@ -1226,9 +1229,18 @@ const ThreadBodyBody = () => {
           />
           <Show when={sessionPanels().FloatTabId} keyed>
             {(tabId) => (
-              <Loading>
-                <BrowserFloat tabId={tabId} stage={stage} />
-              </Loading>
+              <Errored
+                fallback={(error) => (
+                  <PlayerFailed
+                    error={error()}
+                    onClose={() => void dispatch(closeFloat, sessionState().Browser)}
+                  />
+                )}
+              >
+                <Loading>
+                  <BrowserFloat tabId={tabId} stage={stage} />
+                </Loading>
+              </Errored>
             )}
           </Show>
         </ThreadConversation>
@@ -1272,9 +1284,19 @@ const ThreadBodyBody = () => {
             </Match>
             <Match when={front("browser")?.TabId} keyed>
               {(tabId) => (
-                <Loading>
-                  <BrowserPanel tabId={tabId} />
-                </Loading>
+                <Errored
+                  fallback={(error) => (
+                    <PageFailed
+                      name="The browser"
+                      error={error()}
+                      onClose={() => void dispatch(hideRightPanel, session)}
+                    />
+                  )}
+                >
+                  <Loading>
+                    <BrowserPanel tabId={tabId} />
+                  </Loading>
+                </Errored>
               )}
             </Match>
             <Match when={front("pullRequests")}>
