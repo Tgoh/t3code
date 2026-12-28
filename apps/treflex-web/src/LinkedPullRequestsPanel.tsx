@@ -34,7 +34,9 @@ import { minute } from "./Infrastructure/clock";
 import { openLinkDialog } from "./LinkPullRequestDialog";
 import {
   linkedPullRequests,
+  linkedReference,
   linkOf,
+  openPullRequest,
   pullRequestWatching,
   threadPullRequests,
 } from "./LinkedPullRequests";
@@ -49,7 +51,7 @@ import {
   pullRequestLook,
   ReviewSignal,
 } from "./pullRequestLook";
-import ThreadSession from "./ThreadSession";
+import ThreadSession, { projectId } from "./ThreadSession";
 import { relativeTimeAgo } from "./timestamps";
 import { Button } from "./ui/Button";
 import type { IAnchor } from "./ui/floating";
@@ -97,6 +99,9 @@ function Row(props: {
   menuOpen: boolean;
   onMenu: (menu: IOpenMenu) => void;
 }) {
+  const session = useProvider(ThreadSession);
+  const sessionProjectId = useSelect(projectId, session);
+  const dispatch = useDispatch();
   const link = () => props.line.link;
   const snapshot = () => link().snapshot;
   const look = () => pullRequestLook(snapshot());
@@ -152,7 +157,20 @@ function Row(props: {
         rel="noopener"
         class="block min-w-0 flex-1"
         onClick={(event) => {
-          if (press.swallowsClick()) event.preventDefault();
+          if (press.swallowsClick()) {
+            event.preventDefault();
+            return;
+          }
+          const project = sessionProjectId();
+          if (event.metaKey || event.ctrlKey || event.shiftKey || project === null) return;
+          event.preventDefault();
+          void dispatch(
+            openPullRequest,
+            session,
+            linkedReference(project, link()),
+            link().url,
+            true,
+          );
         }}
       >
         <span class="flex min-w-0 items-center gap-1.5">

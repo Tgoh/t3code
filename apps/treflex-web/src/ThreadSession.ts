@@ -201,6 +201,12 @@ import {
   rememberPanelEffect,
 } from "./Infrastructure/rightPanelMemory";
 import {
+  followPullRequest,
+  getDefaultPullRequestPanel,
+  type IPullRequestPanel,
+  unfollowPullRequest,
+} from "./PullRequest";
+import {
   bringForward,
   DIFF_SURFACE,
   diffOf,
@@ -215,6 +221,7 @@ import {
   type ITerminalSurface,
   movedOrder,
   openSurface,
+  pullRequestsOf,
   removeSurfaces,
   shownSurface,
   shownTree,
@@ -1295,6 +1302,23 @@ export const addContextRecord = action(function* addContextRecord(
   };
   const { Text, Cursor } = withRecord(caret.Text, atEnd ? caret.Text.length : caret.At, record);
   yield* setDraft(draft, Text, [record]);
+  yield* publishToNearest(draft, "Draft/RecordAdded", { ThreadId: draft.ThreadId, Text, Cursor });
+});
+
+/** Adds records to the end of the draft together. One already there is brought up to date. */
+export const appendContextRecords = action(function* appendContextRecords(
+  draft: IThreadSession,
+  records: IContextRecord[],
+): ActionGenerator {
+  let Text = (yield* composerCaretEffect({ ThreadId: draft.ThreadId }))?.Text ?? draft.Draft;
+  let Cursor = Text.length;
+  for (const record of records) {
+    const at = draft.Contexts.findIndex((held) => held.contextId === record.contextId);
+    if (at !== -1) draft.Contexts[at] = record;
+    if (referencedRecords(Text, [record]).length === 0)
+      ({ Text, Cursor } = withRecord(Text, Text.length, record));
+  }
+  yield* setDraft(draft, Text, records);
   yield* publishToNearest(draft, "Draft/RecordAdded", { ThreadId: draft.ThreadId, Text, Cursor });
 });
 
@@ -3584,9 +3608,16 @@ function* readShown(draft: IThreadSession): ActionGenerator {
     delete draft.KeptDiffs;
     if (diff !== null) diff.Patches = boundPatches(diff.Patches);
   }
+  for (const panel of pullRequestsOf(Right)) {
+    if (shown?.Kind !== "pullRequest" || shown.Panel !== panel) yield* unfollowPullRequest(panel);
+  }
   for (const { Panel } of terminalTabsOf(Right)) yield* handOff(settleTerminalTab(Panel, false));
   if (shown === null || shown.Kind === "thread" || shown.Kind === "terminal") return;
   if (shown.Kind === "pullRequests") return;
+  if (shown.Kind === "pullRequest") {
+    yield* followPullRequest(shown.Panel);
+    return;
+  }
   if (shown.Kind === "diff") {
     yield* reachRepositories(draft);
     yield* matchWhitespace(draft, shown.Panel);
@@ -3669,6 +3700,9 @@ export const followReconnect = action(function* followReconnect(
   if (diff?.Error !== undefined && !isGitScope(diff.Scope)) {
     delete diff.Error;
     diff.Stale = true;
+  }
+  for (const panel of pullRequestsOf(draft.Panels.Right)) {
+    if (panel.Error !== undefined || panel.ActivityError !== undefined) panel.Stale = true;
   }
   yield* readShown(draft);
   const tree = draft.Panels.Right.Tree;
@@ -4166,6 +4200,10 @@ function rememberedSurface(surface: ISurface): IRememberedSurface {
     }
     case "files":
       return { Kind: "files", Cwd: surface.Cwd, Trail: surface.Trail };
+    case "pullRequest": {
+      const { Reference, Url, FromList, Tab } = surface.Panel;
+      return { Kind: "pullRequest", Reference: { ...Reference }, Url, FromList, Tab };
+    }
     case "pullRequests":
       return { Kind: "pullRequests" };
     case "diff": {
@@ -4221,6 +4259,11 @@ function* restoredSurface(
     const { Source, RevealLine, Trail, Preview } = surface;
     const panel = yield* newFile(draft, Source, RevealLine, Trail ?? null, Preview === true);
     return { Kind: "file", Panel: panel };
+  }
+  if (surface.Kind === "pullRequest") {
+    const { Reference, Url, FromList, Tab } = surface;
+    const panel = getDefaultPullRequestPanel(draft.EnvironmentId, Reference, Url, FromList, Tab);
+    return { Kind: "pullRequest", Panel: yield* entity<IPullRequestPanel>(panel) };
   }
   if (surface.Kind === "terminal") {
     const { Id, Layout, Launches } = surface;

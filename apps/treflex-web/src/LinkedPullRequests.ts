@@ -1,9 +1,11 @@
 import { resolvePullRequestPreviewTarget } from "@t3tools/client-runtime/change-request-links";
+import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { canStartThreadPullRequestWatch } from "@t3tools/client-runtime/thread-pull-request-compatibility";
 import {
   type LinkedPullRequestSort,
   type PullRequestListLine,
   pullRequestListLines,
+  resolveThreadCurrentPullRequestLink,
   resolveThreadPullRequestChains,
   sortPullRequestListLines,
   visibleThreadPullRequests,
@@ -12,12 +14,14 @@ import type {
   EnvironmentId,
   ProjectId,
   PullRequestSummary,
+  ReviewCommentContextRecord,
   ThreadPullRequestLink,
 } from "@t3tools/contracts";
 import {
   action,
   type ActionGenerator,
   attempt,
+  entity,
   type Entity,
   getData,
   open,
@@ -26,6 +30,7 @@ import {
 } from "treflex";
 import { createProvider } from "treflex-solid";
 
+import { isReviewComment, referencedRecords } from "./contextRecords";
 import { delay } from "./Infrastructure/delay";
 import {
   type IPullRequestReference,
@@ -33,8 +38,9 @@ import {
 } from "./Infrastructure/pullRequests";
 import { ServerError } from "./Infrastructure/serverError";
 import type { IWireProject } from "./Infrastructure/wire";
-import { openSurface } from "./RightPanel";
-import { type IThreadSession, panelChanged } from "./ThreadSession";
+import { getDefaultPullRequestPanel, type IPullRequestPanel, pullRequestKey } from "./PullRequest";
+import { openSurface, pullRequestsOf } from "./RightPanel";
+import { appendContextRecords, type IThreadSession, panelChanged } from "./ThreadSession";
 
 const NO_LINKS: ThreadPullRequestLink[] = [];
 
@@ -105,6 +111,77 @@ export function* pullRequestWatching(
       } as never),
   };
 }
+
+// Follows threadPullRequestPanelTarget in
+// apps/web/src/components/pullRequest/pullRequestDetail.logic.ts.
+/** The pull request the thread is on: its current link, else the one its branch has. */
+export function* currentPullRequest(
+  draft: IThreadSession,
+): SelectorGenerator<{ Reference: IPullRequestReference; Url: string } | null> {
+  const replica = yield* getData(draft, "Replica");
+  const thread =
+    replica?.Shell.Threads[draft.ThreadId] ?? replica?.OpenThreads[draft.ThreadId]?.Thread;
+  if (thread === undefined || thread === null) return null;
+  const links = yield* threadPullRequests(draft);
+  const current = resolveThreadCurrentPullRequestLink(links);
+  if (current !== null)
+    return { Reference: linkedReference(thread.projectId, current), Url: current.url };
+  const held = thread.linkedPullRequest ?? thread.branchPullRequest;
+  const link = held == null ? null : sourceControlClients.parseChangeRequestUrl(held.url)?.link;
+  if (held == null || link == null) return null;
+  return {
+    Reference: {
+      ProjectId: held.projectId,
+      Host: link.authority ?? link.host,
+      Repository: held.repository,
+      Number: held.number,
+    },
+    Url: held.url,
+  };
+}
+
+export const linkedReference = (
+  projectId: string,
+  link: Pick<ThreadPullRequestLink, "host" | "repository" | "number">,
+): IPullRequestReference => ({
+  ProjectId: projectId,
+  Host: link.host,
+  Repository: link.repository,
+  Number: link.number,
+});
+
+/** Shows a pull request in the tab that already holds it, or in a new last one. */
+export const openPullRequest = action(function* openPullRequest(
+  draft: IThreadSession,
+  reference: IPullRequestReference,
+  url: string | null,
+  fromList: boolean,
+): ActionGenerator {
+  const { Right } = draft.Panels;
+  const key = pullRequestKey(reference);
+  const held = pullRequestsOf(Right).find((panel) => pullRequestKey(panel.Reference) === key);
+  if (held !== undefined) held.FromList = fromList;
+  const panel =
+    held ??
+    (yield* entity<IPullRequestPanel>(
+      getDefaultPullRequestPanel(draft.EnvironmentId, reference, url, fromList),
+    ));
+  openSurface(Right, { Kind: "pullRequest", Panel: panel });
+  yield* panelChanged(draft);
+});
+
+// Follows addCommentToChat in apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx.
+/** Adds a pull request's comment to the draft, after the pull request itself when it isn't there. */
+export const addCommentToChat = action(function* addCommentToChat(
+  draft: IThreadSession,
+  about: ReviewCommentContextRecord,
+  comment: ReviewCommentContextRecord,
+): ActionGenerator {
+  const known = referencedRecords(draft.Draft, draft.Contexts).some(
+    (held) => isReviewComment(held) && held.pullRequest?.url === about.pullRequest?.url,
+  );
+  yield* appendContextRecords(draft, known ? [comment] : [about, comment]);
+});
 
 export const openPullRequests = action(function* openPullRequests(
   draft: IThreadSession,

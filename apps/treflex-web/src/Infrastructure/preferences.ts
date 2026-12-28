@@ -6,6 +6,7 @@ import { defineEffect, type Effect, implementation } from "treflex";
 
 import { type IAppearanceMode, isAppearanceMode } from "../colorScheme";
 import type { IDiffDefaultScope } from "../Diff";
+import type { ICommentFilter } from "../pullRequestConversation";
 import { clockNow } from "../timestamps";
 
 /** This device's choices. Each field keeps the localStorage key and value shape it always had. */
@@ -52,6 +53,8 @@ export interface IPreferences {
   /** The script last run in each project, which its details row offers. */
   LastScripts: Record<string, string>;
   LinkedPullRequestsSort: LinkedPullRequestSort;
+  /** The kinds of comment a pull request's Summary shows besides people's open ones. */
+  PullRequestComments: ICommentFilter;
 }
 
 export type IVoiceDestination = "server" | "off" | null;
@@ -93,11 +96,11 @@ export const clockNowEffect = defineEffect<IClockNowEffect, number>("clockNow", 
   settles: "sync",
 });
 
-// The theme, usage, editor, width, RawAudio, Render, DiffTreeOpen, DiffHidesTests, LastScripts and
-// LinkedPullRequestsSort keys must match stock's in apps/web, so a browser on stock's origin reads
-// the same values.
+// The keys that don't start with "reflex-web" must match stock's in apps/web, so a browser on stock's
+// origin reads the same values.
 export const APPEARANCE_MODE_KEY = "t3code:theme-appearance-mode";
 const USAGE_KEY = "t3code:usage-page-preferences:v1";
+const PULL_REQUEST_COMMENTS_KEY = "t3code:pull-request-comment-filter:v1";
 const EDITOR_KEY = "t3code:last-editor";
 const WIDTH_KEYS = {
   SidebarWidth: "chat_thread_sidebar_width",
@@ -195,6 +198,7 @@ const linkedSort = (held: unknown): LinkedPullRequestSort =>
 
 export function readPreferences(): IPreferences {
   const usage = readJson(USAGE_KEY) as { metric?: unknown; windowDays?: unknown } | undefined;
+  const comments = flags(readJson(PULL_REQUEST_COMMENTS_KEY));
   return {
     GroupByProject: readJson(KEYS.GroupByProject) !== false,
     ClosedFolders: ids(readJson(KEYS.ClosedFolders)),
@@ -226,6 +230,7 @@ export function readPreferences(): IPreferences {
     FoldedLimits: flags(readJson(KEYS.FoldedLimits)),
     LastScripts: texts(readJson(KEYS.LastScripts)),
     LinkedPullRequestsSort: linkedSort(readJson(KEYS.LinkedPullRequestsSort)),
+    PullRequestComments: { Bots: comments.bots === true, Resolved: comments.resolved === true },
   };
 }
 
@@ -238,6 +243,9 @@ export function writePreferences(patch: Partial<IPreferences>) {
     else if (field === "Usage") {
       const usage = value as IPreferences["Usage"];
       write(USAGE_KEY, JSON.stringify({ metric: usage.Metric, windowDays: usage.Days }));
+    } else if (field === "PullRequestComments") {
+      const { Bots, Resolved } = value as ICommentFilter;
+      write(PULL_REQUEST_COMMENTS_KEY, JSON.stringify({ bots: Bots, resolved: Resolved }));
     } else if (isWidth(field)) {
       if (value === null) remove(WIDTH_KEYS[field]);
       else write(WIDTH_KEYS[field], JSON.stringify(value));

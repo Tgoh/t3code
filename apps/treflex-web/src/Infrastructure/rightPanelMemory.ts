@@ -2,6 +2,7 @@ import { defineEffect, type Effect, implementation } from "treflex";
 
 import type { IDiffPanel } from "../Diff";
 import type { IFilePanel } from "../FilePanel";
+import type { IPullRequestPanel } from "../PullRequest";
 import type { ITerminalLayout } from "../terminalLayout";
 import type { ITerminalLaunch } from "./terminalMemory";
 
@@ -24,6 +25,7 @@ export type IRememberedSurface =
       "Source" | "RevealLine"
     >)
   | { Kind: "files"; Cwd: string; Trail: string | null }
+  | ({ Kind: "pullRequest" } & Pick<IPullRequestPanel, "Reference" | "Url" | "FromList" | "Tab">)
   | { Kind: "pullRequests" }
   | {
       Kind: "terminal";

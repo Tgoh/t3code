@@ -4,6 +4,7 @@ import { isHostPath } from "@t3tools/shared/path";
 import type { IDiffPanel } from "./Diff";
 import { type IFilePanel, type IFileSource, isFolder } from "./FilePanel";
 import type { IFileTree } from "./FileTree";
+import { type IPullRequestPanel, pullRequestKey } from "./PullRequest";
 import type { ISubagentFamily } from "./subagentsOverview";
 import type { ITerminal } from "./Terminal";
 
@@ -18,6 +19,7 @@ export type ISurface =
       /** The deeper path its breadcrumbs keep after going up, or null. */
       Trail: string | null;
     }
+  | { Kind: "pullRequest"; Panel: IPullRequestPanel }
   | { Kind: "pullRequests" }
   /** `Id` is its first shell's id, kept once that shell is closed. */
   | { Kind: "terminal"; Id: string; Panel: ITerminal }
@@ -69,6 +71,8 @@ export function surfaceId(surface: ISurface): string {
       return fileSurfaceId(surface.Panel.Source);
     case "files":
       return FILES_SURFACE;
+    case "pullRequest":
+      return `pull-request:${pullRequestKey(surface.Panel.Reference)}`;
     case "pullRequests":
       return "pull-requests";
     case "terminal":
@@ -91,6 +95,9 @@ export function diffOf(panel: IRightPanel): IDiffPanel | null {
   const held = surfaceOf(panel, DIFF_SURFACE);
   return held?.Kind === "diff" ? held.Panel : null;
 }
+
+export const pullRequestsOf = (panel: IRightPanel): IPullRequestPanel[] =>
+  panel.Surfaces.flatMap((surface) => (surface.Kind === "pullRequest" ? [surface.Panel] : []));
 
 export type ITerminalSurface = Extract<ISurface, { Kind: "terminal" }>;
 
