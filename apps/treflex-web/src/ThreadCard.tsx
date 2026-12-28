@@ -183,7 +183,7 @@ export const STATUS_TONE: Record<IShownStatus, string> = {
   done: "text-success-foreground",
 };
 
-export const STATUS_LABEL: Record<IShownStatus, string> = {
+const STATUS_LABEL: Record<IShownStatus, string> = {
   connecting: "Connecting",
   reconnecting: "Reconnecting",
   offline: "Offline",
@@ -198,6 +198,12 @@ export const STATUS_LABEL: Record<IShownStatus, string> = {
   failed: "Failed",
   done: "Done",
 };
+
+const pursuesGoal = (status: IShownStatus, thread: IWireThreadShell) =>
+  status === "working" && thread.goal?.status === "active";
+
+export const statusLabel = (status: IShownStatus, thread: IWireThreadShell) =>
+  pursuesGoal(status, thread) ? "Goal" : STATUS_LABEL[status];
 
 const BACKGROUND_LABEL = "Background work running";
 
@@ -552,7 +558,8 @@ export function ThreadCard(props: {
     const held = status();
     if (held === null) return "";
     const elapsed = isBusy(held) || held === "waiting" ? workingFor() : null;
-    return elapsed === null ? STATUS_LABEL[held] : `${STATUS_LABEL[held]} ${elapsed}`;
+    const label = statusLabel(held, props.thread);
+    return elapsed === null ? label : `${label} ${elapsed}`;
   };
   const hover = {
     get thread() {
@@ -739,6 +746,9 @@ export function ThreadCard(props: {
                   class={`inline-flex flex-none items-center gap-1 text-[12px] leading-4 font-medium ${STATUS_TONE[held()]}`}
                 >
                   <StatusIcon status={held()} />
+                  <Show when={pursuesGoal(held(), props.thread)}>
+                    <span aria-hidden="true">Goal</span>
+                  </Show>
                   <Show when={isBusy(held()) && workingFor()}>
                     {(elapsed) => (
                       <span class="tabular-nums" aria-hidden="true">

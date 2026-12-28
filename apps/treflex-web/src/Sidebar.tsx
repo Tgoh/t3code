@@ -27,12 +27,14 @@ import {
   ChevronDown,
   Ellipsis,
   Eye,
+  FileSearch,
   FolderPlus,
   ListFilter,
   MessagesSquare,
   PanelLeft,
   Search,
   SquarePen,
+  TextSearch,
   X,
 } from "./icons";
 import type { IWireThreadShell } from "./Infrastructure/wire";
@@ -100,6 +102,7 @@ import {
   MenuRadioGroup,
   MenuRadioItem,
   MenuSeparator,
+  MenuShortcut,
   openMenuFromKeys,
 } from "./ui/Menu";
 import { Presence } from "./ui/Presence";
@@ -286,6 +289,10 @@ const SidebarBody = () => {
       shellState().OlderSettled,
     );
   const [moreMenu, setMoreMenu] = createSignal<HTMLElement | null>(null);
+  const searchFiles = (view: "files" | "contents") => {
+    sheet.setOpen(false);
+    navigation.setPalette(view);
+  };
   const projects = () =>
     environmentActiveProjects().filter((project) => !hiddenProjects().has(project.id));
   const scope = createMemo(() => new Set(layout().Scope));
@@ -705,6 +712,21 @@ const SidebarBody = () => {
         <Presence when={moreMenu()}>
           {(anchor) => (
             <MenuPopup anchor={anchor()} align="start" onClose={() => setMoreMenu(null)}>
+              <MenuItem onClick={() => searchFiles("files")}>
+                <FileSearch />
+                Go to file
+                <Show when={navigation.shortcut("filePicker.toggle")}>
+                  {(shortcut) => <MenuShortcut>{shortcut()}</MenuShortcut>}
+                </Show>
+              </MenuItem>
+              <MenuItem onClick={() => searchFiles("contents")}>
+                <TextSearch />
+                Search project contents
+                <Show when={navigation.shortcut("projectSearch.toggle")}>
+                  {(shortcut) => <MenuShortcut>{shortcut()}</MenuShortcut>}
+                </Show>
+              </MenuItem>
+              <MenuSeparator />
               <MenuCheckboxItem
                 checked={grouped()}
                 onCheckedChange={(checked) =>

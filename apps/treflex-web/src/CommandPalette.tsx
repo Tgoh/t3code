@@ -46,7 +46,7 @@ import { paletteKey } from "./paletteKeys";
 import { Highlighted } from "./Highlighted";
 import { shortcutContextForCommand, shortcutLabel } from "./keybindings";
 import { Folder, FolderGit2 } from "./icons";
-import { shownStatus, STATUS_LABEL, STATUS_TONE } from "./ThreadCard";
+import { shownStatus, STATUS_TONE, statusLabel } from "./ThreadCard";
 import { modelDisplay, openSubagents } from "./ThreadSession";
 import {
   Bot,
@@ -653,27 +653,29 @@ function ThreadStatusLabel(props: { threadId: string }) {
   const shellState = useEntity(shell);
   const shellSubagentRequests = useSelect(subagentRequests, shell);
   const shellBackgroundRows = useSelect(backgroundRows, shell);
-  const status = () => {
+  const shown = () => {
     const thread = shellState().Threads[props.threadId];
-    return thread === undefined
+    if (thread === undefined) return null;
+    const status = shownStatus(
+      sidebarStatus(
+        thread,
+        shellSubagentRequests()[props.threadId],
+        undefined,
+        shellBackgroundRows()[props.threadId],
+      ),
+    );
+    return status === null
       ? null
-      : shownStatus(
-          sidebarStatus(
-            thread,
-            shellSubagentRequests()[props.threadId],
-            undefined,
-            shellBackgroundRows()[props.threadId],
-          ),
-        );
+      : { Tone: STATUS_TONE[status], Label: statusLabel(status, thread) };
   };
   return (
-    <Show when={status()}>
+    <Show when={shown()}>
       {(held) => (
         <span
-          class={`inline-flex flex-none items-center gap-1 text-[10px] leading-4 font-medium ${STATUS_TONE[held()]}`}
+          class={`inline-flex flex-none items-center gap-1 text-[10px] leading-4 font-medium ${held().Tone}`}
         >
           <span class="size-1.5 rounded-full bg-current" />
-          {STATUS_LABEL[held()]}
+          {held().Label}
         </span>
       )}
     </Show>
