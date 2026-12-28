@@ -13,6 +13,7 @@ import {
   openDiff,
   openTerminalTab,
   runScript,
+  toggleBrowser,
   toggleDetails,
   toggleMaximized,
   toggleRightPanel,
@@ -21,8 +22,10 @@ import {
 export const OPEN_SURFACE_MENU_EVENT = "treflex:open-surface-menu";
 export const CLOSE_SELECTED_TABS_EVENT = "treflex:close-selected-tabs";
 export const CLOSE_TERMINAL_EVENT = "treflex:close-terminal";
+/** Its detail is a `preview.` command for the browser tab on screen. */
+export const BROWSER_COMMAND_EVENT = "treflex:browser-command";
 
-/** Asks the tab strip or terminal on screen, which alone knows its menu, selection or dialog, and says whether it did. */
+/** Asks the tab strip, terminal or browser tab on screen, which alone knows its menu, selection, dialog or page, and says whether it did. */
 const askScreen = (event: string, detail?: string): boolean =>
   !window.dispatchEvent(new CustomEvent(event, { cancelable: true, detail }));
 
@@ -35,6 +38,12 @@ export function terminalOwner(target: EventTarget | null): ITerminalOwner | null
   const held = target.closest<HTMLElement>("[data-terminal-owner]")?.dataset["terminalOwner"];
   return held === "drawer" || held === "right-panel" ? held : null;
 }
+
+// Follows isBrowserSurfaceFocused in apps/web/src/lib/previewFocus.ts.
+/** Whether an event came from the right panel while it shows a browser tab, the tab strip included. */
+export const inBrowserPanel = (target: EventTarget | null): boolean =>
+  target instanceof Element &&
+  target.closest("aside")?.querySelector("[data-preview-view]") != null;
 
 /** A handler for plain keys while something on screen takes them, as the surface launcher does. */
 export type ILetterKeys = (event: KeyboardEvent) => boolean;
@@ -193,6 +202,17 @@ export function runPanelShortcut(
       else if (panels.Diff) void dispatch(openDiff, session, null, null);
       else return false;
       return true;
+    case "preview.toggle":
+      if (panels.BrowserTabId === null && !panels.Browser) return false;
+      void dispatch(toggleBrowser, session);
+      return true;
+    case "preview.refresh":
+    case "preview.focusUrl":
+    case "preview.zoomIn":
+    case "preview.zoomOut":
+    case "preview.resetZoom":
+    case "preview.find":
+      return panels.BrowserTabId !== null && askScreen(BROWSER_COMMAND_EVENT, command);
     default: {
       const scriptId = commandScriptId(command);
       const script = panels.Scripts.find((held) => held.id === scriptId);

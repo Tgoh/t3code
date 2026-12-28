@@ -1,4 +1,5 @@
 import {
+  AuthPreviewOperateScope,
   AuthSettingsWriteScope,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
@@ -82,6 +83,7 @@ import { rememberedModelsEffect } from "./Infrastructure/modelMemory";
 import { forgetPendingKeysEffect } from "./Infrastructure/pendingKeys";
 import { addProjectSettingsOf, type IAddProjectSettings } from "./addProjectPaths";
 import { editorChoices, type IEditors } from "./editors";
+import { followBrowser, getDefaultBrowser, type IBrowser } from "./Browser";
 import { getDefaultGitWork, type IGitWork } from "./GitWork";
 import { newThreadModelOverride } from "./newThreadDefaults";
 import { moveDraftBranch, readHead } from "./newThreadWorkspace";
@@ -207,6 +209,7 @@ import {
   clearSent,
   effectiveModel,
   effectiveRuntimeMode,
+  followBrowserTabs,
   followChanges,
   followWhitespace,
   followCheckout,
@@ -469,10 +472,12 @@ export function* sessionOf(
   const held = draft.Local.ThreadSessions[threadId];
   if (held !== undefined) return held;
   const environmentId = draft.EnvironmentId;
+  const browser = yield* entity<IBrowser>(getDefaultBrowser(environmentId, threadId));
   const git = yield* entity<IGitWork>(getDefaultGitWork(environmentId, threadId));
   const terminal = yield* entity<ITerminal>(getDefaultTerminal(environmentId, threadId));
   draft.Local.ThreadSessions[threadId] = yield* entity<IThreadSession>({
     ...getDefaultThreadSession(environmentId, threadId, newThreadProjectId),
+    Browser: browser,
     Git: git,
     Terminal: terminal,
   });
@@ -527,15 +532,28 @@ export const followLive = action(function* followLive(draft: IEnvironment): Acti
   }
   const placed = placedThreads(draft);
   for (const session of Object.values(draft.Local.ThreadSessions)) {
-    if (!placed.has(session.ThreadId)) yield* placeSession(session, null);
+    if (!placed.has(session.ThreadId) && (yield* placeSession(session, null)))
+      yield* followBrowserAt(draft, session, null);
     // A draft is never placed, but its page shows its checkout.
     if (session.NewThreadProjectId !== null) yield* handOff(followCheckout(session));
   }
   for (const [threadId, place] of placed) {
     const session = yield* sessionOf(draft, threadId);
-    if (yield* placeSession(session, place)) yield* openStream(draft, threadId);
+    if (!(yield* placeSession(session, place))) continue;
+    yield* openStream(draft, threadId);
+    yield* followBrowserAt(draft, session, place);
   }
 });
+
+/** Only the main thread's panel has browser tabs. */
+function* followBrowserAt(
+  draft: IEnvironment,
+  session: IThreadSession,
+  place: IThreadPlace,
+): ActionGenerator {
+  const allowed = sessionGrantsScope(draft.Session, AuthPreviewOperateScope);
+  yield* handOff(followBrowser(session.Browser, place === "main", allowed));
+}
 
 function* openStream(draft: IEnvironment, threadId: string): ActionGenerator {
   const discarded = yield* discards(draft);
@@ -1750,6 +1768,10 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"Terminal/TabChanged"(draft, { ThreadId, ClosedHere }) {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session !== undefined) yield* handOff(followTerminalTab(session, ClosedHere));
+  },
+  *"Browser/TabsChanged"(draft, { ThreadId, Openers }) {
+    const session = draft.Local.ThreadSessions[ThreadId];
+    if (session !== undefined) yield* handOff(followBrowserTabs(session, Openers));
   },
   *"Panel/TabsClosed"(draft, { Tabs }) {
     yield* rememberClosed(draft, Tabs);

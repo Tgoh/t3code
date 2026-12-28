@@ -144,6 +144,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/access")
   | typeof import("../Infrastructure/acpRegistry")
   | typeof import("../Infrastructure/address")
+  | typeof import("../Infrastructure/browserEffects")
   | typeof import("../Infrastructure/changedFilesMemory")
   | typeof import("../Infrastructure/clientActivity")
   | typeof import("../Infrastructure/closedTabsMemory")
@@ -327,6 +328,8 @@ export async function connect({
     dismissToast: () => {},
     composerCaret: () => null,
     typingElsewhere: () => false,
+    browserVisits: () => [],
+    changeBrowserVisits: () => [],
     ...commands,
     storedDraft: (effect) => stored.Drafts.get(effect.ThreadId) ?? null,
     storedNewThreads: () =>

@@ -1,0 +1,296 @@
+import type { PreviewEvent, PreviewSessionSnapshot } from "@t3tools/contracts";
+import { fireResource, settled } from "treflex";
+import { describe, expect, it } from "vite-plus/test";
+
+import { recordVisit } from "./Browser";
+import { reopenClosedTab } from "./ClosedTabs";
+import { selectThread } from "./Environment";
+import type { IVisitChange } from "./Infrastructure/browserEffects";
+import type { IBrowserItem } from "./Infrastructure/browserSessions";
+import { serverFailure } from "./Infrastructure/serverError";
+import type { IWireShellItem } from "./Infrastructure/wire";
+import { surfaceId } from "./RightPanel";
+import { configSnapshot, connect } from "./testing/server";
+import { emptyProjection, snapshotOf, THREAD_ID } from "./testing/threadFixture";
+import {
+  closeSurfaces,
+  hideRightPanel,
+  openBrowserTab,
+  panels,
+  showSurface,
+  toggleBrowser,
+} from "./ThreadSession";
+
+const AT = "2026-01-01T00:00:00.000Z";
+
+const page = (
+  tabId: string,
+  more: Partial<PreviewSessionSnapshot> = {},
+): PreviewSessionSnapshot => ({
+  threadId: THREAD_ID,
+  tabId,
+  navStatus: { _tag: "Idle" },
+  canGoBack: false,
+  canGoForward: false,
+  runtime: "server",
+  updatedAt: AT,
+  ...more,
+});
+
+const loaded = (url: string, title: string) => ({
+  navStatus: { _tag: "Success" as const, url, title },
+});
+
+const row = (id: string) => ({
+  id,
+  projectId: "p-1",
+  updatedAt: AT,
+  title: id,
+  status: "idle",
+  archivedAt: null,
+  latestRunId: null,
+  activeProviderThreadId: null,
+  pendingRuntimeRequest: null,
+  lineage: { rootThreadId: id, parentThreadId: null, relationshipToParent: null },
+});
+
+/** A thread on screen, whose project is known, with the server's browser tabs listed. */
+async function opened({
+  tabs = [],
+  serverBrowser = true,
+  refuseClose = false,
+}: { tabs?: PreviewSessionSnapshot[]; serverBrowser?: boolean; refuseClose?: boolean } = {}) {
+  const asked: { Tab: Record<string, unknown> }[] = [];
+  const closed: string[] = [];
+  const visits: IVisitChange[] = [];
+  const server = await connect({
+    commands: {
+      openBrowserTab: (effect: { Tab: Record<string, unknown> }) => {
+        asked.push(effect);
+        return page(`new-${asked.length}`);
+      },
+      closeBrowserTab: ({ TabId }: { TabId: string }) => {
+        closed.push(TabId);
+        if (refuseClose) throw serverFailure("server said no");
+      },
+      changeBrowserVisits: ({ Change }: { Change: IVisitChange }) => {
+        visits.push(Change);
+        return [];
+      },
+    },
+  });
+  const config = configSnapshot([]);
+  await server.sendConfig({
+    ...config,
+    config: { ...config.config, environment: { capabilities: { serverBrowser } } },
+  });
+  await server.sendShell({
+    kind: "snapshot",
+    snapshot: {
+      snapshotSequence: 1,
+      projects: [{ id: "p-1", title: "One", workspaceRoot: "/root", scripts: [] }],
+      threads: [row(THREAD_ID), row("other")],
+      archivedThreads: [],
+    },
+  } as unknown as IWireShellItem);
+  await server.sendShell({ kind: "synchronized" } as unknown as IWireShellItem);
+  await server.open();
+  const projection = emptyProjection();
+  await server.sendThread(
+    snapshotOf({ ...projection, thread: { ...projection.thread, projectId: "p-1" } } as never, 1),
+  );
+  let revision = 0;
+  const send = async (Item: IBrowserItem) => {
+    await fireResource(server.runtime, server.session().Browser, "Browser/Sessions", { Item });
+    await settled();
+  };
+  const list = (sessions: PreviewSessionSnapshot[], serverEpoch = "one") =>
+    send({ List: { sessions, serverEpoch, revision } });
+  const event = (body: Record<string, unknown>) => {
+    revision += 1;
+    const Event = { threadId: THREAD_ID, createdAt: AT, serverEpoch: "one", revision, ...body };
+    return send({ Event: Event as unknown as PreviewEvent });
+  };
+  await list(tabs);
+  const done = async (work: Promise<unknown>) => {
+    await work;
+    await settled();
+  };
+  const right = () => server.session().Panels.Right;
+  return {
+    server,
+    asked,
+    closed,
+    visits,
+    list,
+    event,
+    done,
+    right,
+    tabIds: () => right().Surfaces.map(surfaceId),
+    follows: () => server.runtime.resources().some((held) => held.key === "Browser/Sessions"),
+  };
+}
+
+describe("browser tabs", () => {
+  it("follow the server's list for the thread on screen alone, and only while it's there", async () => {
+    const { server, follows, done } = await opened();
+    expect(follows()).toBe(true);
+    await done(server.runtime.dispatch(selectThread, server.envId(), "other"));
+    const following = server.runtime
+      .resources()
+      .filter((held) => held.key === "Browser/Sessions")
+      .map((held) => (held.params as { ThreadId: string }).ThreadId);
+    expect(following).toEqual(["other"]);
+  });
+
+  it("an agent opens join a closed panel without opening it", async () => {
+    const { event, right, tabIds } = await opened();
+    await event({ type: "opened", tabId: "a", snapshot: page("a", { reveal: true }) });
+    expect(tabIds()).toEqual(["browser:a"]);
+    expect(right().Open).toBe(false);
+  });
+
+  it("an agent opens leave the tab in front where it is", async () => {
+    const { server, event, right, tabIds, done } = await opened({ tabs: [page("mine")] });
+    await done(server.runtime.dispatch(showSurface, server.sessionId(), "browser:mine"));
+    await event({ type: "opened", tabId: "a", snapshot: page("a", { reveal: true }) });
+    const forced = { reveal: true, revealRequest: { id: "r-1", force: true } };
+    await event({ type: "opened", tabId: "b", snapshot: page("b", forced) });
+    expect(tabIds()).toHaveLength(3);
+    expect(right()).toMatchObject({ Open: true, FrontId: "browser:mine" });
+  });
+
+  it("an agent keeps in the background aren't in the panel until it shows them", async () => {
+    const { event, tabIds } = await opened({ tabs: [page("a", { reveal: false })] });
+    expect(tabIds()).toEqual([]);
+    await event({ type: "navigated", tabId: "a", snapshot: page("a", { reveal: true }) });
+    expect(tabIds()).toEqual(["browser:a"]);
+  });
+
+  it("give their place to the page that opened them when they close", async () => {
+    const { server, event, right, done } = await opened({
+      tabs: [page("a"), page("b"), page("popup", { openerTabId: "b" })],
+    });
+    await done(server.runtime.dispatch(showSurface, server.sessionId(), "browser:popup"));
+    await event({ type: "closed", tabId: "popup" });
+    expect(right().FrontId).toBe("browser:b");
+    await done(server.runtime.dispatch(hideRightPanel, server.sessionId()));
+    await event({ type: "closed", tabId: "b" });
+    expect(right()).toMatchObject({ Open: false, FrontId: "browser:a" });
+  });
+
+  it("take no news older than what they show, and start over with a new server process", async () => {
+    const { server, event, list } = await opened({ tabs: [page("a")] });
+    await event({
+      type: "navigated",
+      tabId: "a",
+      snapshot: page("a", loaded("https://example.com/", "Example")),
+    });
+    const tab = () => server.session().Browser.Tabs.a;
+    await fireResource(server.runtime, server.session().Browser, "Browser/Sessions", {
+      Item: { List: { sessions: [page("a")], serverEpoch: "one", revision: 0 } },
+    });
+    expect(tab()?.navStatus._tag).toBe("Success");
+    await list([page("b")], "two");
+    expect(tab()).toBeUndefined();
+    expect(Object.keys(server.session().Browser.Tabs)).toEqual(["b"]);
+  });
+
+  it("say why a page failed and keep the way back", async () => {
+    const { server, event } = await opened({ tabs: [page("a", { canGoBack: true })] });
+    await event({
+      type: "failed",
+      tabId: "a",
+      url: "http://localhost:1/",
+      title: "",
+      code: -102,
+      description: "ERR_CONNECTION_REFUSED",
+    });
+    expect(server.session().Browser.Tabs.a).toMatchObject({
+      canGoBack: true,
+      navStatus: { _tag: "LoadFailed", description: "ERR_CONNECTION_REFUSED" },
+    });
+  });
+});
+
+describe("opening and closing a browser tab", () => {
+  it("opens in front, in the default profile, and a copy goes beside its source", async () => {
+    const { server, asked, right, tabIds, done } = await opened({ tabs: [page("a"), page("b")] });
+    await done(server.runtime.dispatch(openBrowserTab, server.sessionId()));
+    expect(asked[0]?.Tab).toMatchObject({ profileId: "default", viewport: { _tag: "fill" } });
+    expect(right()).toMatchObject({ Open: true, FrontId: "browser:new-1" });
+    const copy = { Url: "https://example.com/", ProfileId: "incognito" };
+    await done(server.runtime.dispatch(openBrowserTab, server.sessionId(), copy, "a"));
+    expect(asked[1]?.Tab).toMatchObject({ url: copy.Url, profileId: "incognito" });
+    expect(tabIds()).toEqual(["browser:a", "browser:new-2", "browser:b", "browser:new-1"]);
+  });
+
+  it("ends the page on the server, and Reopen closed tab opens its address again", async () => {
+    const { server, asked, closed, tabIds, done } = await opened({
+      tabs: [page("a", loaded("https://example.com/", "Example"))],
+    });
+    await done(server.runtime.dispatch(closeSurfaces, server.sessionId(), ["browser:a"]));
+    expect(closed).toEqual(["a"]);
+    expect(tabIds()).toEqual([]);
+    await done(server.runtime.dispatch(reopenClosedTab, server.envId()));
+    expect(asked[0]?.Tab).toMatchObject({ url: "https://example.com/" });
+  });
+
+  it("puts the tab back when the server won't close it", async () => {
+    const { server, tabIds, done } = await opened({ tabs: [page("a")], refuseClose: true });
+    await done(server.runtime.dispatch(closeSurfaces, server.sessionId(), ["browser:a"]));
+    expect(tabIds()).toEqual(["browser:a"]);
+    expect(server.takeToasts()).toMatchObject([{ Title: "Unable to close the browser tab" }]);
+  });
+
+  it("the shortcut shows the last browser tab, hides it, and opens one where there's none", async () => {
+    const { server, asked, right, done } = await opened({ tabs: [page("a"), page("b")] });
+    const toggle = () => done(server.runtime.dispatch(toggleBrowser, server.sessionId()));
+    await toggle();
+    expect(right()).toMatchObject({ Open: true, FrontId: "browser:b" });
+    await toggle();
+    expect(right().Open).toBe(false);
+    await done(
+      server.runtime.dispatch(closeSurfaces, server.sessionId(), ["browser:a", "browser:b"]),
+    );
+    await toggle();
+    expect(asked).toHaveLength(1);
+  });
+
+  it("is offered only where the server runs a browser", async () => {
+    const { server } = await opened({ serverBrowser: false });
+    expect(server.runtime.select(panels, server.session()).Browser).toBe(false);
+    const other = await opened();
+    expect(other.server.runtime.select(panels, other.server.session()).Browser).toBe(true);
+  });
+});
+
+it("remembers the addresses opened, but never an incognito tab's", async () => {
+  const { server, visits, event, done } = await opened({
+    tabs: [page("a"), page("secret", { profileId: "incognito" })],
+  });
+  const visit = (tabId: string) =>
+    done(
+      server.runtime.dispatch(
+        recordVisit,
+        server.session().Browser.$Id,
+        tabId,
+        "https://example.com/",
+      ),
+    );
+  await visit("a");
+  await visit("secret");
+  expect(visits).toEqual([{ Kind: "visit", Url: "https://example.com/", Pages: [] }]);
+  for (const [tabId, more] of [
+    ["a", {}],
+    ["secret", { profileId: "incognito" }],
+  ] as const)
+    await event({
+      type: "navigated",
+      tabId,
+      snapshot: page(tabId, { ...more, ...loaded("https://example.com/", "Example") }),
+    });
+  expect(visits.slice(1)).toEqual([
+    { Kind: "title", Page: { Url: "https://example.com/", Title: "Example" } },
+  ]);
+});

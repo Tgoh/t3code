@@ -7,6 +7,7 @@ import {
   sessionSwap,
   startResource,
 } from "../testing/sessionSwap";
+import { browserSessions } from "./browserSessions";
 import { reportActivityImpl } from "./clientActivityImpl";
 import { commandOutput } from "./commandOutput";
 import { localServers } from "./localServers";
@@ -158,9 +159,16 @@ const CASES: ICase[] = [
   {
     name: "localServers",
     tag: WS_METHODS.subscribeDiscoveredLocalServers,
-    start: (r) => localServers({ EnvironmentId: ENVIRONMENT_ID }, r),
+    start: (r) => localServers({ EnvironmentId: ENVIRONMENT_ID, ConfiguredUrls: [] }, r),
     event: (marker) => ({ servers: [{ processName: marker }] }),
     delivered: values,
+  },
+  {
+    name: "browserSessions",
+    tag: WS_METHODS.subscribePreviewEvents,
+    start: (r) => browserSessions({ EnvironmentId: ENVIRONMENT_ID, ThreadId: "thread-1" }, r),
+    event: (marker) => ({ type: "closed", threadId: "thread-1", tabId: marker }),
+    delivered: items,
   },
   {
     name: "terminalList",
