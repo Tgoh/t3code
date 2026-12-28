@@ -34,6 +34,8 @@ async function dialog(given: {
   keys: ICloudKeys;
   refuse?: boolean;
   signIn?: string;
+  /** Why the server refuses the code pasted from OpenRouter, or null to take it. */
+  code?: { refusal: string | null; sent: string[] };
 }) {
   const saved: unknown[] = [];
   const records: string[] = [];
@@ -55,7 +57,14 @@ async function dialog(given: {
         saved.push([Provider, Key]);
         return given.refuse ? "Voice request failed with HTTP 500." : null;
       },
-      startOpenRouterSignIn: () => ({ Data: { State: "state-1", PasteCode: false }, Error: null }),
+      startOpenRouterSignIn: () => ({
+        Data: { State: "state-1", PasteCode: given.code !== undefined },
+        Error: null,
+      }),
+      finishOpenRouterSignIn: ({ Code }: { Code: string }) => {
+        given.code!.sent.push(Code);
+        return given.code!.refusal;
+      },
       openRouterSignInStatus: () => given.signIn ?? "pending",
     } as never,
   });
@@ -161,6 +170,27 @@ it("uses OpenRouter once its sign-in finished in the other tab", async () => {
     Model: "openai/whisper-large-v3-turbo",
   });
   expect(at.onClose).toHaveBeenCalledTimes(1);
+});
+
+it("takes a code pasted from OpenRouter where it can't return here, and keeps it out of the log", async () => {
+  const code = { refusal: "That code didn't work." as string | null, sent: [] as string[] };
+  const at = await dialog({ provider: "openrouter", keys: { openrouter: false }, code });
+  await at.press("Sign in with OpenRouter");
+  const input = document.activeElement as HTMLInputElement;
+  expect(input.labels![0]!.textContent).toBe("Code from OpenRouter");
+  input.value = " pasted-code ";
+  input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  await at.rest();
+  await at.press("Finish");
+  expect(document.querySelector("[role=alert]")!.textContent).toContain("That code didn't work.");
+  expect(at.destination()).toBe("server");
+
+  code.refusal = null;
+  await at.press("Finish");
+  await at.rest();
+  expect(code.sent).toEqual(["pasted-code", "pasted-code"]);
+  expect(at.destination()).toMatchObject({ Provider: "openrouter" });
+  expect(at.records.some((record) => record.includes("pasted-code"))).toBe(false);
 });
 
 it("says when a sign-in expired, and offers another", async () => {

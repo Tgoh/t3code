@@ -11,7 +11,7 @@ import { CloudCatalog, loadCloudModels } from "./CloudVoice";
 import { pickCloudVoice } from "./Dictation";
 import Environment from "./Environment";
 import { SettingsRowFrame } from "./SettingsView";
-import { Button, buttonVariants } from "./ui/Button";
+import { Button } from "./ui/Button";
 import {
   Combobox,
   ComboboxEmpty,
@@ -22,7 +22,7 @@ import {
   ComboboxTrigger,
 } from "./ui/Combobox";
 import { Presence } from "./ui/Presence";
-import { SelectChevron } from "./ui/Select";
+import { SelectChevron, selectTriggerClass } from "./ui/Select";
 
 const ICONS = { xai: xaiIcon, openrouter: openRouterIcon, elevenlabs: elevenLabsIcon };
 
@@ -34,12 +34,6 @@ export function CloudVoiceIcon(props: { provider: CloudSpeechProvider }) {
     </Show>
   );
 }
-
-const TRIGGER = buttonVariants({
-  variant: "outline",
-  size: "sm",
-  class: "w-full justify-between md:w-64",
-});
 
 /** Which of OpenRouter's models dictation uses. */
 export function CloudModelRow(props: { model: string }) {
@@ -99,7 +93,7 @@ export function CloudModelRow(props: { model: string }) {
         >
           <ComboboxTrigger
             aria-label="OpenRouter model"
-            class={TRIGGER}
+            class={selectTriggerClass("sm", "w-full md:w-64")}
             onOpen={(trigger) => {
               setQuery("");
               setOpen(open() === null ? trigger : null);
