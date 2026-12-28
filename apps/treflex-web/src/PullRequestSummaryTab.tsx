@@ -65,6 +65,7 @@ import {
 } from "./ui/Menu";
 import { Presence } from "./ui/Presence";
 import { Skeleton } from "./ui/Skeleton";
+import { WorkflowRunsAbout } from "./WorkflowRunsAbout";
 
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
@@ -132,8 +133,8 @@ function reviewStateLabel(state: string): string {
 function AddToChatButton(props: { item: IConversationItem }) {
   const { addToChat } = usePage();
   return (
-    <Show when={hasWords(props.item)}>
-      <Button size="xs" variant="ghost" class="shrink-0" onClick={() => addToChat(props.item)}>
+    <Show when={addToChat !== null && hasWords(props.item)}>
+      <Button size="xs" variant="ghost" class="shrink-0" onClick={() => addToChat?.(props.item)}>
         <span class="inline-flex items-baseline gap-1">
           <MessageSquarePlus class="size-3 self-center" />
           <span>Add to chat</span>
@@ -679,6 +680,7 @@ export function PullRequestSummaryTab(props: { onScroll: (scroller: HTMLElement)
             </span>
           </MetaRow>
         </Show>
+        <WorkflowRunsAbout reference={panel().Reference} url={detail().url} />
       </section>
       <Section name="description" title="Description">
         <PullRequestMarkdown

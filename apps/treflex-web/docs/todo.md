@@ -70,13 +70,13 @@ Medium. Touches `ItemRequestViews.tsx` (`HandoffCard`) and `ItemRequest.ts` (`ha
 
 ### New in stock, not ports
 
-For Tam to pick from: cancelling a running push; a closed folder's dot in four colours; usage bars showing used or remaining; changed-image previews in diffs; Claude's Auto shown unavailable where its settings turn it off; chat file links opening in a dialog or the diff; download from Files and chat links; table "Copy for chat apps" and "Copy as PNG".
+For Tam to pick from: cancelling a running push; a closed folder's dot in four colours; changed-image previews in diffs; chat file links opening in a dialog or the diff; download from Files and chat links; table "Copy for chat apps" and "Copy as PNG".
 
 ## 3. Missing features
 
 Each item groups related gaps from `issues.md`, which lists them in full. They can run in parallel, apart from items that touch the same view.
 
-- **The rest of Workflows** (`apps/web/src/components/workflows`): a run's linked issues and pull requests beside it, with the L key, and "Workflow runs" in those views (`WorkflowRunsAbout.tsx`).
+- **The rest of Workflows** (`apps/web/src/components/workflows`): a run's linked issues beside it, with the L key, and "Workflow runs" in that view. It needs a view of an issue, which this client doesn't have.
 - **Terminal.** See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
 - **Pull requests.** The tab reads a pull request. What remains, each piece able to go live alone:
   - Acting on one: approve, merge, comment, reply, resolve, react, edit, reviewers and labels, update the branch, the stack menu, the Fix buttons, and the notice that new commits were pushed.

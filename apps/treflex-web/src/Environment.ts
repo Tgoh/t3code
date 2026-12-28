@@ -1770,8 +1770,8 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   },
   *"Workflows/Picked"(draft, picked) {
     const { View } = draft.Local;
-    if (View?.Kind !== "workflows" || View.Pane === null) return;
-    yield* showPane(draft, picked.ThreadId === null ? null : { ...picked });
+    if (View?.Kind !== "workflows" || (View.Pane ?? View.PullRequest) === null) return;
+    yield* showPane(draft, picked.RunId === null ? null : { ...picked });
   },
   // Follows ThreadRouteView in apps/web/src/components/ThreadRouteView.tsx, which leaves a
   // missing thread for home, replacing its address.

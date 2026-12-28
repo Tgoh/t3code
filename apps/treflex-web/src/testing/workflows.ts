@@ -1,15 +1,19 @@
 import type {
+  PullRequestDetail,
   WorkflowDefinitionChangeResult,
   WorkflowDefinitionProblem,
   WorkflowQuestion,
   WorkflowRun,
   WorkflowRunDetail,
+  WorkflowRunsAbout,
+  WorkflowRunSubject,
   WorkflowRunsUpdate,
 } from "@t3tools/contracts";
 import { fireResource, settled } from "treflex";
 
 import { loadInbox } from "../inboxLoader";
 import { definitionsView, workflowsView } from "../Infrastructure/address";
+import type { IPullRequestReference } from "../Infrastructure/pullRequests";
 import { serverFailure } from "../Infrastructure/serverError";
 import type { IWorkflowAnswer } from "../Infrastructure/workflows";
 import { openView } from "../Settings";
@@ -55,6 +59,14 @@ export const workflowQuestion = (
   ...more,
 });
 
+export const pullRequestSubject = (number: number): WorkflowRunSubject => ({
+  kind: "pullRequest",
+  key: JSON.stringify(["github.com", "o/r", number]),
+  address: { projectId: "project-1", host: "github.com", repository: "o/r", number },
+  title: `Fix ${number}`,
+  url: `https://github.com/o/r/pull/${number}`,
+});
+
 /** The app with workflows on in Labs, whose server answers from `server`. */
 export async function workflowsApp(on = true) {
   await loadInbox();
@@ -68,6 +80,11 @@ export async function workflowsApp(on = true) {
     Cancelled: [] as string[],
     Resumed: [] as string[],
     Reads: [] as string[],
+    /** What the host answers for a pull request, or null for having none. */
+    PullRequest: null as object | null,
+    PullRequestReads: [] as number[],
+    /** The runs about any pull request. */
+    About: { runs: [], questions: [] } as WorkflowRunsAbout,
     /** The workflow files' text, by name. */
     Files: {} as Record<string, string>,
     Broken: {} as Record<string, WorkflowDefinitionProblem[]>,
@@ -94,6 +111,29 @@ export async function workflowsApp(on = true) {
         await server.Reply;
         if (server.Refusal !== null) throw serverFailure(server.Refusal);
       },
+      pullRequestDetail: ({ Reference }: { Reference: IPullRequestReference }) => {
+        server.PullRequestReads.push(Reference.Number);
+        return server.PullRequest as PullRequestDetail | null;
+      },
+      pullRequestActivity: () => ({
+        comments: [
+          {
+            id: "1",
+            kind: "issue-comment",
+            author: { login: "ana", avatarUrl: null },
+            body: "First remark",
+            createdAt: minuteAt(0),
+            url: null,
+            path: null,
+            reviewState: null,
+          },
+        ],
+        commentCount: 1,
+        commentsTruncated: false,
+        reviewThreads: [],
+        commits: [],
+      }),
+      workflowRunsAbout: () => server.About,
       cancelWorkflow: ({ RunId }: { RunId: string }) => {
         if (server.Refusal !== null) throw serverFailure(server.Refusal);
         server.Cancelled.push(RunId);

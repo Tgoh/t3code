@@ -2,6 +2,8 @@ import type {
   WorkflowDefinitionChangeResult,
   WorkflowDefinitionFiles,
   WorkflowRunDetail,
+  WorkflowRunsAbout,
+  WorkflowRunsAboutInput,
   WorkflowRunsUpdate,
 } from "@t3tools/contracts";
 import { defineEffect, type Effect } from "treflex";
@@ -25,6 +27,17 @@ interface IWorkflowRunEffect extends Effect {
 /** One run with its steps, or null when the server answers that it has no such run. */
 export const workflowRunEffect = defineEffect<IWorkflowRunEffect, WorkflowRunDetail | null>(
   "workflowRun",
+);
+
+interface IWorkflowRunsAboutEffect extends Effect {
+  $Type: "workflowRunsAbout";
+  EnvironmentId: string;
+  Item: WorkflowRunsAboutInput;
+}
+
+/** The runs about a pull request or issue, older ones the list leaves out included. */
+export const workflowRunsAboutEffect = defineEffect<IWorkflowRunsAboutEffect, WorkflowRunsAbout>(
+  "workflowRunsAbout",
 );
 
 export interface IWorkflowAnswer {
