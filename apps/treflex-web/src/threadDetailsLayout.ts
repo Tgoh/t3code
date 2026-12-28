@@ -1,17 +1,20 @@
 // Follows resolveThreadDetailsCardLayout in apps/web/src/components/chat/threadDetailsCardLayout.ts
 // and the lane in resolveChatCanvasLayout in chatCanvasLayout.ts.
-const DETAILS_CARD_WIDTH = 280;
-const DETAILS_CARD_GAP = 12;
+export const DETAILS_CARD_WIDTH = 280;
+export const DETAILS_CARD_GAP = 12;
 const DETAILS_CARD_CLEARANCE = 32;
 const MIN_CARD_HEIGHT = 160;
 const MIN_CHAT_WIDTH = 640;
 
-export interface IDetailsLayout {
-  Inline: boolean;
-  /** How far the chat lane moves left, as a negative pixel offset, to clear an inline card. */
+export interface IChatLane {
+  /** How far the chat lane moves from the middle to clear what's beside it, in pixels. */
   Shift: number;
-  /** The chat lane's width beside an inline card, or null when the card leaves it alone. */
+  /** The chat lane's width beside it, or null when that leaves the lane alone. */
   LaneWidth: number | null;
+}
+
+export interface IDetailsLayout extends IChatLane {
+  Inline: boolean;
 }
 
 export function detailsLayout(input: {

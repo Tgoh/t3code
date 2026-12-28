@@ -81,6 +81,8 @@ import {
   browserDefaults,
   browserTabShown,
   closeBrowserTab,
+  floatingTab,
+  floatTab,
   holdTab,
   type IBrowser,
   type IBrowserPage,
@@ -217,6 +219,12 @@ import {
   rememberPanelEffect,
 } from "./Infrastructure/rightPanelMemory";
 import {
+  followPullRequest,
+  getDefaultPullRequestPanel,
+  type IPullRequestPanel,
+  unfollowPullRequest,
+} from "./PullRequest";
+import {
   bringForward,
   browserSurfaceId,
   browserTabsOf,
@@ -234,6 +242,7 @@ import {
   matchBrowserTabs,
   movedOrder,
   openSurface,
+  pullRequestsOf,
   removeSurfaces,
   shownSurface,
   shownTree,
@@ -1006,17 +1015,24 @@ export interface IPanels {
   Browser: boolean;
   /** The browser tab on screen. */
   BrowserTabId: string | null;
+  /** The browser tab over the chat, which gives way while the panel shows that tab. */
+  FloatTabId: string | null;
 }
 
 export function* panels(draft: IThreadSession): SelectorGenerator<IPanels> {
   const replica = yield* getData(draft, "Replica");
   const thread = replica?.OpenThreads[draft.ThreadId];
   const hasCheckout = (yield* checkout(draft)) !== null;
-  const shown = shownSurface(draft.Panels.Right);
+  const { Right } = draft.Panels;
+  const shown = shownSurface(Right);
+  const shownTabId = shown?.Kind === "browser" ? shown.TabId : null;
+  const floating =
+    draft.Browser.Allowed && !(Right.Open && Right.Maximized) ? floatingTab(draft.Browser) : null;
   return {
     Browser:
       draft.Browser.Allowed && replica?.Config?.environment?.capabilities.serverBrowser === true,
-    BrowserTabId: shown?.Kind === "browser" ? shown.TabId : null,
+    BrowserTabId: shownTabId,
+    FloatTabId: floating === shownTabId ? null : floating,
     Details: hasCheckout,
     Diff:
       hasCheckout ||
@@ -1332,6 +1348,23 @@ export const addContextRecord = action(function* addContextRecord(
   };
   const { Text, Cursor } = withRecord(caret.Text, atEnd ? caret.Text.length : caret.At, record);
   yield* setDraft(draft, Text, [record]);
+  yield* publishToNearest(draft, "Draft/RecordAdded", { ThreadId: draft.ThreadId, Text, Cursor });
+});
+
+/** Adds records to the end of the draft together. One already there is brought up to date. */
+export const appendContextRecords = action(function* appendContextRecords(
+  draft: IThreadSession,
+  records: IContextRecord[],
+): ActionGenerator {
+  let Text = (yield* composerCaretEffect({ ThreadId: draft.ThreadId }))?.Text ?? draft.Draft;
+  let Cursor = Text.length;
+  for (const record of records) {
+    const at = draft.Contexts.findIndex((held) => held.contextId === record.contextId);
+    if (at !== -1) draft.Contexts[at] = record;
+    if (referencedRecords(Text, [record]).length === 0)
+      ({ Text, Cursor } = withRecord(Text, Text.length, record));
+  }
+  yield* setDraft(draft, Text, records);
   yield* publishToNearest(draft, "Draft/RecordAdded", { ThreadId: draft.ThreadId, Text, Cursor });
 });
 
@@ -3665,9 +3698,16 @@ function* readShown(draft: IThreadSession): ActionGenerator {
     delete draft.KeptDiffs;
     if (diff !== null) diff.Patches = boundPatches(diff.Patches);
   }
+  for (const panel of pullRequestsOf(Right)) {
+    if (shown?.Kind !== "pullRequest" || shown.Panel !== panel) yield* unfollowPullRequest(panel);
+  }
   for (const { Panel } of terminalTabsOf(Right)) yield* handOff(settleTerminalTab(Panel, false));
   if (shown === null || shown.Kind === "thread" || shown.Kind === "terminal") return;
   if (shown.Kind === "pullRequests") return;
+  if (shown.Kind === "pullRequest") {
+    yield* followPullRequest(shown.Panel);
+    return;
+  }
   if (shown.Kind === "browser") {
     yield* handOff(browserTabShown(draft.Browser, shown.TabId));
     return;
@@ -3754,6 +3794,9 @@ export const followReconnect = action(function* followReconnect(
   if (diff?.Error !== undefined && !isGitScope(diff.Scope)) {
     delete diff.Error;
     diff.Stale = true;
+  }
+  for (const panel of pullRequestsOf(draft.Panels.Right)) {
+    if (panel.Error !== undefined || panel.ActivityError !== undefined) panel.Stale = true;
   }
   yield* readShown(draft);
   const tree = draft.Panels.Right.Tree;
@@ -4255,6 +4298,10 @@ function rememberedSurface(surface: ISurface): IRememberedSurface {
     }
     case "files":
       return { Kind: "files", Cwd: surface.Cwd, Trail: surface.Trail };
+    case "pullRequest": {
+      const { Reference, Url, FromList, Tab } = surface.Panel;
+      return { Kind: "pullRequest", Reference: { ...Reference }, Url, FromList, Tab };
+    }
     case "pullRequests":
       return { Kind: "pullRequests" };
     case "diff": {
@@ -4311,6 +4358,11 @@ function* restoredSurface(
     const { Source, RevealLine, Trail, Preview } = surface;
     const panel = yield* newFile(draft, Source, RevealLine, Trail ?? null, Preview === true);
     return { Kind: "file", Panel: panel };
+  }
+  if (surface.Kind === "pullRequest") {
+    const { Reference, Url, FromList, Tab } = surface;
+    const panel = getDefaultPullRequestPanel(draft.EnvironmentId, Reference, Url, FromList, Tab);
+    return { Kind: "pullRequest", Panel: yield* entity<IPullRequestPanel>(panel) };
   }
   if (surface.Kind === "terminal") {
     const { Id, Layout, Launches } = surface;
@@ -4376,6 +4428,9 @@ export function* settlePanel(draft: IThreadSession): ActionGenerator {
 }
 
 export function* panelChanged(draft: IThreadSession): ActionGenerator {
+  const shown = shownSurface(draft.Panels.Right);
+  if (shown?.Kind === "browser" && shown.TabId === draft.Browser.Float?.TabId)
+    draft.Browser.Float = null;
   yield* settlePanel(draft);
   yield* publishToNearest(draft, "Side/Placed");
 }
@@ -4443,6 +4498,15 @@ export const showBrowserTab = action(function* showBrowserTab(
 ): ActionGenerator {
   openSurface(draft.Panels.Right, { Kind: "browser", TabId: tabId });
   yield* panelChanged(draft);
+});
+
+/** Moves a tab from the panel, which hides, to a small player over the chat. */
+export const floatBrowserTab = action(function* floatBrowserTab(
+  draft: IThreadSession,
+  tabId: string,
+): ActionGenerator {
+  yield* handOff(floatTab(draft.Browser, tabId));
+  yield* handOff(hideRightPanel(draft));
 });
 
 /** Follows the tabs the server has. Those that arrive leave the panel as open or hidden as it was. */

@@ -25,6 +25,7 @@ export function surfaceActions(input: {
   TerminalAvailable: boolean;
   FilesAvailable: boolean;
   DiffAvailable: boolean;
+  PullRequestAvailable: boolean;
   PullRequestsLinked: boolean;
   SubagentsAvailable: boolean;
   SideChatAvailable: boolean;
@@ -54,7 +55,14 @@ export function surfaceActions(input: {
       Shortcut: "D",
       Unavailable: input.DiffAvailable ? null : "Available for Git repositories.",
     },
-    { Kind: "pullRequest", Label: "Pull request", Shortcut: "P", Unavailable: NOT_HERE_YET },
+    {
+      Kind: "pullRequest",
+      Label: "Pull request",
+      Shortcut: "P",
+      Unavailable: input.PullRequestAvailable
+        ? null
+        : "This thread's branch has no pull request yet.",
+    },
     {
       Kind: "pullRequests",
       Label: "Linked items",

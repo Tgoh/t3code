@@ -1,9 +1,26 @@
-import { request } from "@t3tools/client-runtime/rpc";
-import { ProjectId, WS_METHODS } from "@t3tools/contracts";
-import { implementation } from "treflex";
+import { request, subscribe } from "@t3tools/client-runtime/rpc";
+import {
+  appendPullRequestRefreshLog,
+  EMPTY_PULL_REQUEST_REFRESH_LOG,
+  pullRequestRefreshMatchesRef,
+} from "@t3tools/client-runtime/state/pull-requests";
+import { ProjectId, PullRequestOperationError, WS_METHODS } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { implementation, type ResourceImplementation } from "treflex";
 
 import { inEnvironment } from "./commandsImpl";
-import { type IPullRequestReference, pullRequestSummaryEffect } from "./pullRequests";
+import { followLive } from "./followItems";
+import {
+  forgetPullRequestEffect,
+  type IPullRequestReference,
+  pullRequestActivityEffect,
+  pullRequestChecksEffect,
+  pullRequestDetailEffect,
+  pullRequestSummaryEffect,
+} from "./pullRequests";
+import { isServerError } from "./serverError";
+import { onReturn } from "./sourceControl";
 
 const refOf = (reference: IPullRequestReference) => ({
   projectId: ProjectId.make(reference.ProjectId),
@@ -12,11 +29,96 @@ const refOf = (reference: IPullRequestReference) => ({
   number: reference.Number,
 });
 
-export const pullRequestSummaryImpl = implementation(pullRequestSummaryEffect, (input) =>
-  inEnvironment(
-    input.EnvironmentId,
-    request(WS_METHODS.pullRequestsSummary, refOf(input.Reference)),
-  ),
-);
+const isOperationError = Schema.is(PullRequestOperationError);
 
-export const pullRequestImplementations = [pullRequestSummaryImpl];
+const isNotFound = (error: unknown) =>
+  isServerError(error) && isOperationError(error.cause) && error.cause.reason === "not-found";
+
+export const pullRequestImplementations = [
+  implementation(pullRequestSummaryEffect, (input) =>
+    inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsSummary, refOf(input.Reference)),
+    ),
+  ),
+  implementation(pullRequestDetailEffect, async (input) => {
+    try {
+      return await inEnvironment(
+        input.EnvironmentId,
+        request(WS_METHODS.pullRequestsDetail, { ...refOf(input.Reference), allowStale: false }),
+      );
+    } catch (error) {
+      if (isNotFound(error)) return null;
+      throw error;
+    }
+  }),
+  implementation(pullRequestChecksEffect, (input) =>
+    inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsChecks, refOf(input.Reference)),
+    ),
+  ),
+  implementation(pullRequestActivityEffect, (input) =>
+    inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsActivity, refOf(input.Reference)),
+    ),
+  ),
+  implementation(forgetPullRequestEffect, (input) =>
+    inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsInvalidate, { reference: refOf(input.Reference) }),
+    ),
+  ),
+];
+
+// Follows apps/web/src/hooks/useLiveRefresh.ts and pullRequestChecksRefreshIntervalMs in
+// packages/client-runtime/src/pullRequestChecks.ts.
+const CHECKS_EVERY_MS = 45_000;
+const ALL_EVERY_MS = 5 * 60_000;
+const IDLE_AFTER_MS = 6 * 60_000;
+const RETURN_EVERY_MS = 10_000;
+const INTERACTIONS = ["pointerdown", "pointermove", "keydown", "wheel"] as const;
+
+export const pullRequestChanges: ResourceImplementation<"pullRequestChanges"> = (params, r) => {
+  const reference = refOf(params.Reference);
+  let interactedAt = Date.now();
+  let readAllAt = interactedAt;
+  const readAll = () => {
+    readAllAt = Date.now();
+    void r.emit({ Read: "all" });
+  };
+  const interacted = () => {
+    interactedAt = Date.now();
+  };
+  const timer = setInterval(() => {
+    const now = Date.now();
+    if (document.visibilityState !== "visible" || now - interactedAt >= IDLE_AFTER_MS) return;
+    if (now - readAllAt >= ALL_EVERY_MS) readAll();
+    else void r.emit({ Read: "checks" });
+  }, CHECKS_EVERY_MS);
+  const stopReturns = onReturn(() => {
+    interacted();
+    if (Date.now() - readAllAt >= RETURN_EVERY_MS) readAll();
+  });
+  for (const event of INTERACTIONS)
+    document.addEventListener(event, interacted, { passive: true, signal: r.signal });
+  r.signal.addEventListener("abort", () => {
+    clearInterval(timer);
+    stopReturns();
+  });
+  let log = EMPTY_PULL_REQUEST_REFRESH_LOG;
+  return followLive(
+    r,
+    params.EnvironmentId,
+    subscribe(WS_METHODS.pullRequestsSubscribeRefreshes, { scoped: true }),
+    (signal) =>
+      Effect.sync(() => {
+        const next = appendPullRequestRefreshLog(log, signal);
+        if (next === log) return;
+        log = next;
+        const event = next.events.at(-1);
+        if (event !== undefined && pullRequestRefreshMatchesRef(event, reference)) readAll();
+      }),
+  );
+};

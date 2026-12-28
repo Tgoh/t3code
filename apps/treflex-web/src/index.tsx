@@ -145,7 +145,7 @@ import { projectClones } from "./Infrastructure/projectClones";
 import { projectFavicons } from "./Infrastructure/projectFavicons";
 import { scheduledTaskImplementations, scheduledTasks } from "./Infrastructure/scheduledTasksImpl";
 import { serverConfigStream } from "./Infrastructure/serverConfigStream";
-import { pullRequestImplementations } from "./Infrastructure/pullRequestsImpl";
+import { pullRequestChanges, pullRequestImplementations } from "./Infrastructure/pullRequestsImpl";
 import { shellStream } from "./Infrastructure/shellStream";
 import { rememberedPanelImpl, rememberPanelImpl } from "./Infrastructure/rightPanelMemory";
 import { typingElsewhereImpl } from "./Infrastructure/terminalFocus";
@@ -269,6 +269,7 @@ runtime.registerImplementation(storeChangedFilesImpl);
 for (const pullRequestImpl of pullRequestImplementations) {
   runtime.registerImplementation(pullRequestImpl);
 }
+runtime.registerResourceType("pullRequestChanges", pullRequestChanges);
 for (const sourceControlImpl of sourceControlImplementations) {
   runtime.registerImplementation(sourceControlImpl);
 }

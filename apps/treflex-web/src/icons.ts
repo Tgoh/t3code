@@ -68,7 +68,6 @@ import squareArrowOutUpRightNode from "lucide/dist/esm/lucide/src/icons/square-a
 import eyeNode from "lucide/dist/esm/lucide/src/icons/eye.js";
 import eyeOffNode from "lucide/dist/esm/lucide/src/icons/eye-off.js";
 import fileNode from "lucide/dist/esm/lucide/src/icons/file.js";
-import fileCodeCornerNode from "lucide/dist/esm/lucide/src/icons/file-code-corner.js";
 import fileDiffNode from "lucide/dist/esm/lucide/src/icons/file-diff.js";
 import filesNode from "lucide/dist/esm/lucide/src/icons/files.js";
 import fileSearchNode from "lucide/dist/esm/lucide/src/icons/file-search.js";
@@ -144,6 +143,8 @@ import paperclipNode from "lucide/dist/esm/lucide/src/icons/paperclip.js";
 import pauseNode from "lucide/dist/esm/lucide/src/icons/pause.js";
 import penLineNode from "lucide/dist/esm/lucide/src/icons/pen-line.js";
 import pencilNode from "lucide/dist/esm/lucide/src/icons/pencil.js";
+import gripVerticalNode from "lucide/dist/esm/lucide/src/icons/grip-vertical.js";
+import pictureInPicture2Node from "lucide/dist/esm/lucide/src/icons/picture-in-picture-2.js";
 import pinNode from "lucide/dist/esm/lucide/src/icons/pin.js";
 import pinOffNode from "lucide/dist/esm/lucide/src/icons/pin-off.js";
 import pilcrowNode from "lucide/dist/esm/lucide/src/icons/pilcrow.js";
@@ -190,8 +191,17 @@ import workflowNode from "lucide/dist/esm/lucide/src/icons/workflow.js";
 import wrenchNode from "lucide/dist/esm/lucide/src/icons/wrench.js";
 import xNode from "lucide/dist/esm/lucide/src/icons/x.js";
 import zapNode from "lucide/dist/esm/lucide/src/icons/zap.js";
+import circleSlashNode from "lucide/dist/esm/lucide/src/icons/circle-slash.js";
+import fileCodeCornerNode from "lucide/dist/esm/lucide/src/icons/file-code-corner.js";
+import octagonXNode from "lucide/dist/esm/lucide/src/icons/octagon-x.js";
+import tagNode from "lucide/dist/esm/lucide/src/icons/tag.js";
 
 import { icon } from "./Icon";
+
+export const CircleSlash = icon("circle-slash", circleSlashNode);
+export const FileCodeCorner = icon("file-code-corner", fileCodeCornerNode);
+export const OctagonX = icon("octagon-x", octagonXNode);
+export const Tag = icon("tag", tagNode);
 
 export const Activity = icon("activity", activityNode);
 export const Battery = icon("battery", batteryNode);
@@ -268,7 +278,6 @@ export const SquareArrowOutUpRight = icon("square-arrow-out-up-right", squareArr
 export const Eye = icon("eye", eyeNode);
 export const EyeOff = icon("eye-off", eyeOffNode);
 export const File = icon("file", fileNode);
-export const FileCodeCorner = icon("file-code-corner", fileCodeCornerNode);
 export const FileDiff = icon("file-diff", fileDiffNode);
 export const Files = icon("files", filesNode);
 export const FileSearch = icon("file-search", fileSearchNode);
@@ -349,6 +358,8 @@ export const Paperclip = icon("paperclip", paperclipNode);
 export const Pause = icon("pause", pauseNode);
 export const PenLine = icon("pen-line", penLineNode);
 export const Pencil = icon("pencil", pencilNode);
+export const GripVertical = icon("grip-vertical", gripVerticalNode);
+export const PictureInPicture2 = icon("picture-in-picture-2", pictureInPicture2Node);
 export const Pin = icon("pin", pinNode);
 export const PinOff = icon("pin-off", pinOffNode);
 export const Pilcrow = icon("pilcrow", pilcrowNode);

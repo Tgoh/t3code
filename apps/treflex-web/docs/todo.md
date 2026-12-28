@@ -70,7 +70,7 @@ Medium. Touches `ItemRequestViews.tsx` (`HandoffCard`) and `ItemRequest.ts` (`ha
 
 ### New in stock, not ports
 
-For Tam to pick from: cancelling a running push; host pressure warnings; drag-to-collapse sidebar; Ctrl+Tab recent threads; folder previews of six threads with a folder dot; dropping a thread on a folder to move it; usage bars showing used or remaining; changed-image previews in diffs; Claude's Auto shown unavailable where its settings turn it off; chat file links opening in a dialog or the diff; download from Files and chat links; table "Copy for chat apps" and "Copy as PNG"; the new commands (`thread.toggleRead`, `thread.previousTurn`, `thread.nextTurn`).
+For Tam to pick from: cancelling a running push; host pressure warnings; drag-to-collapse sidebar; folder previews of six threads with a folder dot; dropping a thread on a folder to move it; usage bars showing used or remaining; changed-image previews in diffs; Claude's Auto shown unavailable where its settings turn it off; chat file links opening in a dialog or the diff; download from Files and chat links; table "Copy for chat apps" and "Copy as PNG".
 
 ## 3. Missing features
 
@@ -78,14 +78,20 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
 
 - **The rest of Workflows** (`apps/web/src/components/workflows`), in this order. The inbox, runs, links in, agents' threads and definitions are done.
   1. The opening block of a workflow's own thread (`WorkflowOpeningBlock`).
-  2. A run's linked issues and pull requests beside it, with the L key, and "Workflow runs" in those views (`WorkflowRunsAbout.tsx`). Needs the Pull request tab.
+  2. A run's linked issues and pull requests beside it, with the L key, and "Workflow runs" in those views (`WorkflowRunsAbout.tsx`).
 - **Terminal.** See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
-- **Right panel surfaces.** Pull request, which the launcher lists but disables (Tam left the order open, 2026-11-23). Keep right-panel changes from the diff panel and this from running at once.
-  - Browser tab, still to come: the floating player over the chat; opening a script's preview URL, a thread's servers, links and an HTML or PDF file in the tab. Not tried on a real iPhone: typing into a page (whether the keyboard opens and stays), scrolling and tapping a page, and a page's select menus and dialogs.
+- **Pull requests.** The tab reads a pull request. What remains, each piece able to go live alone:
+  - Acting on one: approve, merge, comment, reply, resolve, react, edit, reviewers and labels, update the branch, the stack menu, the Fix buttons, and the notice that new commits were pushed.
+  - The Pull requests page, its footer button and command palette entry, and saved views.
+  - Links to one in chat: opening them in the tab, with the "Open pull requests in T3 Code" switch (built, waiting for Tam); the hover card; and linking or unlinking it from the right-click menu.
+  - In all Markdown, a `<picture>`'s dark image in a dark theme; and `> [!NOTE]` quotes as titled notes in chat and files, which only pull request text has.
+  - The Code, Guide and Artifacts tabs, on the diff panel. With Code, links to a file, line or commit open here too.
+- **Right panel surfaces.** What's left in the panel's tabs:
+  - Browser tab, still to come: the floating player appearing by itself; opening a script's preview URL, a thread's servers, links and an HTML or PDF file in the tab. Not tried on a real iPhone: typing into a page (whether the keyboard opens and stays), scrolling and tapping a page, a page's select menus and dialogs, and the floating player (dragging it by its dot, resizing it, and tapping the dot for its buttons).
   - Files cases not tried on a real iPhone: commenting on and quoting a file's lines (whether the keyboard opens with the card and leaves it in view, whether the iOS Copy menu covers the toolbar, whether tapping Quote or Comment keeps the selection, and tapping or dragging the line numbers and the + button), the find panel and heading links in rendered Markdown, touch scrolling a very long text file or table, scrolling inside an HTML page, a font's specimen, a notebook with long code cells and tables, a spreadsheet (where a touch that starts a scroll also selects the cell under it, as in stock), a long Word file or slide deck and selecting a Word file's text, an OpenDocument or rich text file, an archive's list and a database's table, an EPUB (scrolling a chapter, its links, narration, and playing a sound or video inside one), and a PDF: scrolling, pinching to zoom and selecting its text. Not tried in the whole app: Word, Excel and PowerPoint files attached to a message, and a PDF in the browser's own viewer, which the preview browser doesn't have.
-  - With Pull request, add the Diffs & pull requests page's Pull requests section and its "Open pull requests in T3 Code" switch. Its "Open subagents, pull requests, and changes panels proactively" switch comes after that, because it also opens a pull request's own tab.
+  - The Diffs & pull requests settings page's "Open subagents, pull requests, and changes panels proactively" switch.
   - Linked issues in the Linked items tab, the thread details card and the sidebar's hover card (`ThreadDetailsIssueRows.tsx`, `ThreadLinkedIssueBadgeControl` in `ThreadStatusIndicators.tsx`). Needs the thread's `issues` read from the shell, `thread.issue.link` and `thread.issue.unlink` as thread commands, an issue picker (`issues.candidates`), and `issues.detail` for each one's live title and state. Rows can open the tracker's page until this client has stock's issue panel.
-  - Choosing which machine acts on a pull request (`ActOnEnvironmentPicker` in `PullRequestDetailActions.tsx`, `resolvePickableEnvironments`). Needs the Pull request tab, and this client connected to more than one machine, each with a project on the same repository, so build it with the multi-machine work.
+  - Choosing which machine acts on a pull request (`ActOnEnvironmentPicker` in `PullRequestDetailActions.tsx`, `resolvePickableEnvironments`). Needs acting on one, above, and this client connected to more than one machine, each with a project on the same repository, so build it with the multi-machine work.
   - With a Device panel, take "which this client doesn't have" out of the Devices settings page's "Use devices" text.
 - **Settings pages.** Two are still greyed out in the nav.
   - Environments: build with the multi-machine work.
