@@ -18,7 +18,7 @@ Nothing hand-rolled that stock already has. Before parity and the missing featur
 
 From a pass over `issues.md` for gaps Tam hits in daily use. Each item names its `issues.md` entry, which has the detail.
 
-- **Settings treflex ignores.** Of Tam's picks (2026-11-23), Render math, Effort display, the two screen reader settings and Project grouping stay unwired for now.
+- **Settings treflex ignores.** Of Tam's picks (2026-11-23), Effort display, the two screen reader settings and Project grouping stay unwired for now.
 - **Changed-files card: virtualize past 250 rows,** as stock's `ChangedFilesTree` does (`VIRTUALIZE_AFTER_ROWS`). Left for now: the server sends at most 200 files per folder, so the card passes 250 rows only with Expand all on a deep tree or several repositories, and a virtual list inside the timeline's `column-reverse` scroller has to keep the scroll anchoring right, which needs Tam's phone to check.
 - **Phone: the send button misbehaves near the caret.** On the iPhone (2026-11-23), a tap on the send button sometimes does nothing when the text cursor is close to it, likely iOS's caret and selection handles taking the tap. It's rare; Tam will send a screenshot next time (2026-11-24). Start from that, or reproduce it on the phone, compare stock's phone composer layout, and if the button is the problem, move it or give it room on phone only.
 - **Work-row icons and the shell command frame differ from stock.** Treflex shows a wrench where stock shows eye and search icons, and stock frames a shell command with `$` and an exit badge. Found in the Timeline port (2026-12-26).
