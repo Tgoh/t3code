@@ -1816,7 +1816,7 @@ function HtmlRenderRow(props: IRowProps) {
   return (
     <Show when={embed()} keyed>
       {(htmlRender) => (
-        <div class="min-w-0 px-1">
+        <div class="ms-(--html-preview-lane-offset,0px) w-(--html-preview-lane-width,auto) min-w-0 px-1">
           <HtmlRenderFrame htmlRender={htmlRender} />
         </div>
       )}

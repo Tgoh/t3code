@@ -577,6 +577,17 @@ const APPEARANCE: ISettingsSection[] = [
         },
         Applied: true,
       }),
+      clientRow("htmlPreviewWidth", {
+        Id: "htmlPreviewWidth",
+        Title: "HTML preview width",
+        Description:
+          "Let HTML previews in a chat grow wider than its messages, which stay centered.",
+        Control: {
+          Kind: "select",
+          Options: options({ chat: "Match chat", wide: "Wide", full: "Full" }),
+        },
+        Applied: true,
+      }),
       clientRow("effortDisplay", {
         Id: "effortDisplay",
         Title: "Effort display",

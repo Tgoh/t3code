@@ -75,6 +75,7 @@ export const TERMS: Readonly<Record<string, string>> = {
   ghqCloneLayout: "new projects ghq clone destination host owner repository root layout",
   glassOpacity: "transparent transparency solid menus dialogs composer",
   guestSharingEnabled: "beta share guest invite link teammate watch t3 connect tunnel",
+  htmlPreviewWidth: "wide full width inline page render chart dashboard artifact centered",
   idleCompaction: "claude context compaction idle cache tokens usage summary resume",
   inAppNotificationsEnabled: "notification toast popup completion input approval failure",
   keepAwakeWhileAgentsWork: "caffeinate sleep prevent stay awake power laptop lid inhibit",

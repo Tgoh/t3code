@@ -283,6 +283,7 @@ export function FloatingPlayer(props: {
         padding: chatLength("--gutter", stage.width),
         maxChatWidth: chatLength("--chat-content-max-width", stage.width),
         minChatWidth: minChatWidth(props.stage.fontSize()),
+        maxPreviewWidth: props.stage.maxPreviewWidth(),
         composerHeight: composerHeight(),
         card: card(),
       },

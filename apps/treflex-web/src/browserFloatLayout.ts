@@ -1,6 +1,6 @@
 import type { IFloatPlace } from "./Browser";
 import { isPressMove } from "./pressPointer";
-import type { IChatLane } from "./threadDetailsLayout";
+import { type IChatLane, previewLane } from "./threadDetailsLayout";
 
 // Follows previewMiniPlayerLayout.ts and previewMiniPlayerGesture.ts in
 // apps/web/src/components/preview, and resolveChatCanvasLayout in components/chat/chatCanvasLayout.ts.
@@ -168,6 +168,7 @@ export interface IFloatStage {
   padding: number;
   maxChatWidth: number;
   minChatWidth: number;
+  maxPreviewWidth: number;
   composerHeight: number;
   /** The open details card in the corner. */
   card: IObstacles["card"];
@@ -176,7 +177,15 @@ export interface IFloatStage {
 /** Where the player sits over the chat, and how the chat makes room for it. */
 export function floatLayout(
   player: IPlayer,
-  { stage, padding, maxChatWidth, minChatWidth, composerHeight, card }: IFloatStage,
+  {
+    stage,
+    padding,
+    maxChatWidth,
+    minChatWidth,
+    maxPreviewWidth,
+    composerHeight,
+    card,
+  }: IFloatStage,
 ): { Frame: IFrame; Lane: IChatLane } {
   const centeredWidth = Math.max(0, Math.min(maxChatWidth, stage.width - padding * 2));
   const laneRight = card === null ? stage.width - padding : card.left - CARD_CLEARANCE;
@@ -229,6 +238,7 @@ export function floatLayout(
     chat = beside(preferred);
     if (chat !== null) frame = preferred;
   }
+  const covered = chat === null;
   if (chat === null && sized && canReflow) {
     const width = Math.min(normalWidth, minChatWidth);
     const onLeft = frame.x + frame.width / 2 < (padding + laneRight) / 2;
@@ -247,9 +257,18 @@ export function floatLayout(
     )
       frame = { ...frame, ...clampPlace(frame, stage, frame, { composer, card: null }, leastX) };
   }
+  const frameEnd = frame.x + frame.width + GAP;
+  const room =
+    frameEnd <= chat.left
+      ? { left: frameEnd, right: laneRight }
+      : { left: padding, right: Math.min(laneRight, frame.x - GAP) };
   return {
     Frame: frame,
-    Lane: { Shift: chat.left + chat.width / 2 - stage.width / 2, LaneWidth: chat.width },
+    Lane: {
+      Shift: chat.left + chat.width / 2 - stage.width / 2,
+      LaneWidth: chat.width,
+      Preview: covered ? null : previewLane(chat, room, maxPreviewWidth),
+    },
   };
 }
 

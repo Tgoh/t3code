@@ -5,7 +5,7 @@ import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 import Environment from "./Environment";
 import type { IThreadMenuItem } from "./HeaderActions";
 import { useNavigation } from "./navigation";
-import { detailsLayout, type IChatLane } from "./threadDetailsLayout";
+import { detailsLayout, type IChatLane, maxPreviewWidth } from "./threadDetailsLayout";
 import { DetailsSurface, ThreadDetailsCard } from "./ThreadDetailsPanel";
 import ThreadSession, {
   closeDetailsPopover,
@@ -35,6 +35,7 @@ export function createDetailsStage() {
       ...at,
       FontSize: fontSize(),
       ChatWidth: settings().chatWidth,
+      PreviewWidth: settings().htmlPreviewWidth,
       Open: open(),
     });
   const layout = createMemo(() => layoutOf(size()));
@@ -44,6 +45,8 @@ export function createDetailsStage() {
   const findHeight = () => (sessionState().Find === undefined ? 0 : 3 * fontSize());
   return {
     fontSize,
+    maxPreviewWidth: () =>
+      maxPreviewWidth(settings().htmlPreviewWidth, settings().chatWidth, fontSize()),
     anchor,
     setAnchor,
     card,
@@ -55,8 +58,10 @@ export function createDetailsStage() {
     height: () => Math.max(0, size().Height - (layout().Inline ? 24 + findHeight() : 52)),
     stageClass: () => ({ "with-details": inline() || reflow() !== null }),
     stageStyle: () => {
-      const { Shift, LaneWidth } = reflow()?.Lane() ?? layout();
+      const { Shift, LaneWidth, Preview } = reflow()?.Lane() ?? layout();
       return {
+        "--html-preview-lane-offset": Preview === null ? undefined : `${Preview.Offset}px`,
+        "--html-preview-lane-width": Preview === null ? undefined : `${Preview.Width}px`,
         "--details-shift": `${Shift}px`,
         "--details-lane": LaneWidth === null ? undefined : `${LaneWidth}px`,
         "--find-height": `${findHeight()}px`,
