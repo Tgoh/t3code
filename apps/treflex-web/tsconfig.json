@@ -10,6 +10,7 @@
     "lib": ["ES2023", "ESNext.Disposable", "DOM", "DOM.Iterable"],
     "types": ["node"],
     "paths": {
+      "~/i18n/messages": ["../web/src/i18n/messages.ts"],
       "~/lib/imageCanvas": ["../web/src/lib/imageCanvas.ts"],
       "~/lib/imageCompression": ["./src/encodeCanvas.ts"],
       "~/textDirection": ["../../packages/shared/src/textDirection.ts"]
