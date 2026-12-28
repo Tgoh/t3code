@@ -14,7 +14,9 @@ const MEASURE_GAP_MS = 16;
 
 const CONTROL =
   "button, a, summary, input, select, textarea, video, audio, [role=button], [role=menuitem], [role=tab]";
-const ANSWER = "input:not([type=checkbox], [type=radio], [type=range]), textarea";
+/** What keeps its slot drawn unused: a field to answer in, and an app showing full screen. */
+const KEPT =
+  "input:not([type=checkbox], [type=radio], [type=range]), textarea, [data-mcp-app-fullscreen]";
 
 interface ISlot {
   Element: HTMLElement;
@@ -44,8 +46,8 @@ export interface ITimelineSlots {
  */
 export function createTimelineSlots(options: {
   scroller: () => HTMLElement;
-  /** Whether a slot has to keep its rows, wherever it is. */
-  keeps: (slot: HTMLElement, id: string) => boolean;
+  /** Answers, as things stand now, whether a slot has to keep its rows wherever it is. */
+  keeper: () => (slot: HTMLElement, id: string) => boolean;
   /** Whether a scroll write now could be lost or stop a fling. */
   busy: () => boolean;
 }): ITimelineSlots {
@@ -60,13 +62,15 @@ export function createTimelineSlots(options: {
   let near: IntersectionObserver | undefined;
   let far: IntersectionObserver | undefined;
 
-  const keeps = (slot: ISlot, id: string) =>
-    used.has(slot.Element) ||
-    slot.Element.querySelector(ANSWER) !== null ||
-    options.keeps(slot.Element, id);
+  const keeper = () => {
+    const keeps = options.keeper();
+    return ({ Element: element }: ISlot, id: string) =>
+      used.has(element) || keeps(element, id) || element.querySelector(KEPT) !== null;
+  };
 
   // The observer reports only changes, so a slot it had to pass over is looked at again at rest.
   const sweep = () => {
+    const keeps = keeper();
     const view = options.scroller().getBoundingClientRect();
     const margin = view.height * EMPTY_SCREENS;
     const leaving: [ISlot, number][] = [];
@@ -189,6 +193,7 @@ export function createTimelineSlots(options: {
       }
     }, margin(FILL_SCREENS));
     far = new IntersectionObserver((entries) => {
+      const keeps = keeper();
       for (const entry of entries) {
         const slot = slotOf(entry.target);
         if (entry.isIntersecting || slot === undefined || !slot.Filled()) continue;

@@ -220,6 +220,7 @@ describe.each(TIMELINES)("a thread as it opens, %s", (_name, drawsNear) => {
     await send(server, turns([20, 20, 80]));
     await server.runtime.dispatch(rememberScroll, server.sessionId(), {
       RowId: "said-1",
+      EntryId: "message-said-1",
       Offset: -40,
     });
     const view = show(server);
@@ -274,6 +275,7 @@ describe.each(TIMELINES)("a thread as it opens, %s", (_name, drawsNear) => {
     await send(server, turns([20, 20, 20]));
     await server.runtime.dispatch(rememberScroll, server.sessionId(), {
       RowId: "said-1",
+      EntryId: "message-said-1",
       Offset: -40,
     });
     await server.runtime.dispatch(selectThread, server.environment(), "thread-2");
@@ -329,6 +331,7 @@ describe.each(TIMELINES)("a thread as it opens, %s", (_name, drawsNear) => {
       await send(server, all());
       await server.runtime.dispatch(rememberScroll, server.sessionId(), {
         RowId: "said-1",
+        EntryId: "message-said-1",
         Offset: -40,
       });
       await server.runtime.dispatch(selectThread, server.environment(), "thread-2");
@@ -356,6 +359,7 @@ describe.each(TIMELINES)("a thread as it opens, %s", (_name, drawsNear) => {
         await send(server, all());
         await server.runtime.dispatch(rememberScroll, server.sessionId(), {
           RowId: "said-1",
+          EntryId: "message-said-1",
           Offset: -40,
         });
         await server.runtime.dispatch(selectThread, server.environment(), "thread-2");
@@ -571,6 +575,7 @@ describe.each(TIMELINES)("Open threads at your last message, %s", (_name, drawsN
     await send(server, turns([20, 20, 80]));
     await server.runtime.dispatch(rememberScroll, server.sessionId(), {
       RowId: "said-1",
+      EntryId: "message-said-1",
       Offset: -40,
     });
     const remembered = show(server);
@@ -643,7 +648,7 @@ describe("drawing only the messages near the view", () => {
   it("keeps the rows the reader used, and what they hold", async () => {
     const view = await long();
     const control = document.createElement("button");
-    view.message(0)!.append(control);
+    view.message(2)!.append(control);
     control.click();
     await userEvent.keyboard("{End}");
     await vi.waitFor(() => expect(view.fromEnd()).toBe(0));
@@ -655,7 +660,7 @@ describe("drawing only the messages near the view", () => {
     const view = await long();
     follow(20, 2);
     await reached(view, 20, 2);
-    await vi.waitFor(() => expect(view.message(0)).toBeNull());
+    await vi.waitFor(() => expect(view.message(1)).toBeNull());
     const [short] = heights(view);
     view.scroller.closest<HTMLElement>("body > div")!.style.width = "420px";
     await painted();

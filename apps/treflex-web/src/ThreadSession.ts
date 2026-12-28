@@ -314,7 +314,7 @@ import { linkPullRequest, readyWorkspace, settleWorkspace } from "./newThreadWor
 import { type IModelStart, sendToModels } from "./SeveralModels";
 import { delay } from "./Infrastructure/delay";
 import type { IThreadFind } from "./threadFind";
-import { arrive, findEntryId, stopJump } from "./threadJump";
+import { arrive, stopJump } from "./threadJump";
 import type { IWireServerConfig } from "./Infrastructure/settings";
 import { type IShell, shellSynchronized, threadGroupsOn } from "./Shell";
 import type { IThreadGroup } from "./threadGroups";
@@ -516,6 +516,8 @@ export interface IDetailsPanel {
 /** The response row at the top of the timeline's view, and how far its top sits from the view's. */
 export interface IReadingPlace {
   RowId: string;
+  /** The row by the name the server pages history to. */
+  EntryId: string;
   Offset: number;
 }
 
@@ -612,11 +614,8 @@ export interface IThreadSession extends Entity<IThreadSession> {
   CodeWrap: Record<string, boolean>;
   /** The blocks switched to their other view, by block key: a diagram's code, or Markdown drawn. */
   SwitchedBlocks: Record<string, true>;
-  /**
-   * Where the reader left the timeline, or null at the end, which a return follows to the newest
-   * row. The entry is the row by the name the server pages history to.
-   */
-  Scroll: (IReadingPlace & { EntryId: string }) | null;
+  /** Where the reader left the timeline, or null at the end, which a return follows as it grows. */
+  Scroll: IReadingPlace | null;
   /** Runtime error banners closed here, by `threadErrorKey`; a new error has a new key. */
   DismissedErrors: string[];
   /** Branch change notices closed here, by `movedBranchKey`. */
@@ -3697,13 +3696,9 @@ const reattachThread = action(function* reattachThread(draft: IThreadSession): A
 
 export const rememberScroll = action(function* rememberScroll(
   draft: IThreadSession,
-  scroll: IReadingPlace | null,
+  scroll: IThreadSession["Scroll"],
 ): ActionGenerator {
-  const thread = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
-  draft.Scroll =
-    scroll === null || thread === undefined
-      ? null
-      : { ...scroll, EntryId: findEntryId(thread, scroll.RowId) };
+  draft.Scroll = scroll;
 });
 
 // Follows MarkdownCodeBlock in apps/web/src/components/chat/MarkdownCodeBlock.tsx (`wrapOverride`).

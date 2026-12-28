@@ -930,19 +930,24 @@ const ThreadConversationBody = (
   const slots = light
     ? createTimelineSlots({
         scroller: () => scroller,
-        keeps: (slot, id) => {
+        keeper: () => {
+          // Once for all the slots: reading the selection lays the page out.
           const selection = getSelection();
-          return (
-            id === untrack(lastStart) ||
+          const selected =
+            selection === null || selection.isCollapsed ? null : selection.getRangeAt(0);
+          // The first and last hold the headings a screen reader's own navigation wraps between.
+          const first = untrack(responses)?.Starts[0];
+          const last = untrack(lastStart);
+          // A menu or dialog a row opened goes with the row.
+          const covered = untrack(overlays.open);
+          return (slot, id) =>
+            covered ||
+            id === first ||
+            id === last ||
             slot.contains(holding) ||
             slot.contains(document.activeElement) ||
             (touching && touched instanceof Node && slot.contains(touched)) ||
-            // A menu or dialog a row opened goes with the row.
-            untrack(overlays.open) ||
-            (selection !== null &&
-              !selection.isCollapsed &&
-              selection.getRangeAt(0).intersectsNode(slot))
-          );
+            selected?.intersectsNode(slot) === true;
         },
         busy: () => touching || scrolling,
       })
@@ -993,10 +998,12 @@ const ThreadConversationBody = (
       else low = middle + 1;
     }
     const marker = markers[Math.max(0, low - 1)];
-    return marker?.dataset.response === undefined
+    const id = marker?.dataset.response;
+    return marker === undefined || id === undefined
       ? null
       : {
-          RowId: marker.dataset.response,
+          RowId: id,
+          EntryId: untrack(() => findEntryId(threadState(), id)),
           Offset: Math.round(marker.getBoundingClientRect().top - top),
         };
   };
