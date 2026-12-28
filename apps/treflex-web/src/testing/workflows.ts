@@ -19,7 +19,13 @@ import { serverFailure } from "../Infrastructure/serverError";
 import type { IWorkflowAnswer } from "../Infrastructure/workflows";
 import { openView } from "../Settings";
 import type { IWorkflowsPage } from "../WorkflowsPage";
-import { configSnapshot, connect, replayProvider, WIRE_SETTINGS } from "./server";
+import {
+  configSnapshot,
+  connect,
+  type IEffectStubs,
+  replayProvider,
+  WIRE_SETTINGS,
+} from "./server";
 
 export const minuteAt = (minute: number) =>
   new Date(Date.UTC(2026, 10, 1, 0, minute)).toISOString();
@@ -83,7 +89,7 @@ export const issueSubject = (number: number): WorkflowRunSubject => ({
 });
 
 /** The app with workflows on in Labs, whose server answers from `server`. */
-export async function workflowsApp(on = true) {
+export async function workflowsApp(on = true, commands: IEffectStubs = {}) {
   await loadInbox();
   const server = {
     Details: {} as Record<string, Partial<WorkflowRunDetail>>,
@@ -191,6 +197,7 @@ export async function workflowsApp(on = true) {
         if (server.Change.changed) delete server.Files[Name];
         return server.Change;
       },
+      ...commands,
     },
   });
   const page = (): IWorkflowsPage | null => app.environment().Local.WorkflowsPage;

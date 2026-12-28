@@ -548,7 +548,7 @@ const EnvironmentViewBody = () => {
       !inBrowserPanel(event.target) &&
       shouldTypeToFocusComposer(event, composerCovered()) &&
       typeIntoComposer({ Text: event.key, Paste: false, Bypass: false }),
-    closeSheet: () => {
+    closeSurface: (event) => {
       const panels = environmentPanelShortcuts();
       if (panelSheet() && panels?.RightPanelOpen === true && !panels.RightPanelMaximized) {
         void dispatch(hideRightPanel, panels.SessionId);
@@ -559,8 +559,12 @@ const EnvironmentViewBody = () => {
         void dispatch(togglePulls, pulls.$Id);
         return true;
       }
-      if (!sidebar.open()) return false;
-      sidebar.setOpen(false);
+      if (sidebar.open()) {
+        sidebar.setOpen(false);
+        return true;
+      }
+      if (pulls === null || event.repeat) return false;
+      void dispatch(openView, environment, null);
       return true;
     },
   });

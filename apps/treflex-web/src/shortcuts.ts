@@ -81,8 +81,8 @@ export function createKeyDispatcher(input: {
   paletteOpen: () => boolean;
   resolve: (event: KeyboardEvent) => KeybindingCommand | null;
   run: (command: KeybindingCommand, event: KeyboardEvent) => boolean;
-  /** Closes a sheet once nothing is open over it, and says whether one was open. */
-  closeSheet: () => boolean;
+  /** Closes a sheet, or leaves a page, once nothing is open over it, and says whether it did. */
+  closeSurface: (event: KeyboardEvent) => boolean;
   /** Types the key into the composer, and says whether it did. */
   typeIntoComposer: (event: KeyboardEvent) => boolean;
 }) {
@@ -102,7 +102,7 @@ export function createKeyDispatcher(input: {
       if (event.defaultPrevented) return;
       if (event.key === "Escape") {
         if (event.isComposing) return;
-        if (input.overlays.escape() || input.closeSheet()) handled(event);
+        if (input.overlays.escape() || input.closeSurface(event)) handled(event);
         return;
       }
       const command = input.resolve(event);
