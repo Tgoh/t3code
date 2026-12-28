@@ -10,53 +10,12 @@ import { IssuePanel } from "./IssuePanel";
 import { openIssue } from "./LinkedIssues";
 import OpenThread from "./OpenThread";
 import { issuesOf, pullRequestsOf } from "./RightPanel";
+import { ISSUE_DETAIL as DETAIL, ISSUE_REFERENCE as REFERENCE } from "./testing/issue";
 import { connect } from "./testing/server";
-import { THREAD_ID, thread } from "./testing/threadFixture";
+import { THREAD_ID } from "./testing/threadFixture";
 import ThreadSession from "./ThreadSession";
 
-Element.prototype.getAnimations ??= () => [];
-Element.prototype.scrollIntoView ??= () => {};
-globalThis.ResizeObserver ??= class {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-};
-window.matchMedia ??= (() => ({ matches: false })) as never;
-
-const AT = "2026-01-01T00:00:00.000Z";
-const URL = "https://github.com/acme/app/issues/7";
-const REFERENCE = {
-  ProjectId: thread().projectId,
-  Tracker: "github",
-  Host: "github.com",
-  Scope: "acme/app",
-  Key: "7",
-};
-
-const DETAIL = {
-  projectId: REFERENCE.ProjectId,
-  tracker: "github",
-  host: "github.com",
-  scope: "acme/app",
-  key: "7",
-  displayKey: "#7",
-  title: "Broken",
-  body: "It breaks.",
-  url: URL,
-  state: { name: "Open", category: "open" },
-  author: { login: "sam", avatarUrl: null },
-  createdAt: AT,
-  updatedAt: AT,
-  closedAt: null,
-  labels: [],
-  assignees: [],
-  linkedPullRequests: [],
-  events: [],
-  comments: [],
-  commentCount: 0,
-  commentsCursor: null,
-  writable: true,
-};
+const { url: URL, createdAt: AT } = DETAIL;
 
 async function shown(issueDetail: () => object) {
   const server = await connect({
