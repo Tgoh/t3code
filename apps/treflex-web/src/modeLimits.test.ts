@@ -3,6 +3,7 @@ import { createTestRuntime, implementation, settled } from "treflex";
 import { expect, it } from "vite-plus/test";
 
 import { modeLimitsEffect } from "./Infrastructure/modeLimits";
+import { clockNowEffect } from "./Infrastructure/preferences";
 import { serverFailure } from "./Infrastructure/serverError";
 import { getDefaultModeLimits, type IModeLimits, loadModeLimits } from "./modeLimits";
 
@@ -12,6 +13,7 @@ function asker(
   answer: (cwd: string) => ProviderRuntimeModeLimit[] | Promise<ProviderRuntimeModeLimit[]>,
 ) {
   const asked: string[] = [];
+  const clock = { Now: 0 };
   const runtime = createTestRuntime<IModeLimits>(
     { $Id: "Limits", ...getDefaultModeLimits() },
     {
@@ -20,19 +22,21 @@ function asker(
           asked.push(effect.Cwd);
           return answer(effect.Cwd);
         }),
+        implementation(clockNowEffect, () => clock.Now),
       ],
     },
   );
   return {
     asked,
     limits: () => runtime.state.Limits,
-    load: (Cwd: string, now: number) =>
-      runtime.dispatch(
-        loadModeLimits,
-        runtime.state,
-        { EnvironmentId: "env-1", InstanceId: "claude", Cwd },
-        now,
-      ),
+    load: (Cwd: string, now: number) => {
+      clock.Now = now;
+      return runtime.dispatch(loadModeLimits, runtime.state, {
+        EnvironmentId: "env-1",
+        InstanceId: "claude",
+        Cwd,
+      });
+    },
   };
 }
 

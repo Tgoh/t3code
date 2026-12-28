@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import { chromium, type BrowserContext, type CDPSession, type Page } from "playwright-core";
 
-import { installProbe, readProbe, scrollTimeline, waitForQuiet } from "./probe.ts";
+import { installProbe, readProbe, refreshInterval, scrollTimeline, waitForQuiet } from "./probe.ts";
 import { summarize } from "./summarize.ts";
 import { defaultBaseDir, pairingCredential, sendTurn, startReplayThread } from "./t3.ts";
 
@@ -36,6 +36,7 @@ const environmentId = NodeFS.readFileSync(
   "utf8",
 ).trim();
 
+/** `slots` is treflex with its timeline taking far rows out of the page. */
 export type ClientName = "stock" | "treflex" | "slots";
 export type Scenario = "short" | "long";
 
@@ -70,14 +71,16 @@ export interface RunResult {
   domNodes: number;
   rowsBefore: number;
   nodesBefore: number;
+  refreshMs: number;
+  walkMs: number;
+  walkDistance: number;
   walkDropped: number;
+  walkDroppedPercent: number;
   walkLongTaskMs: number;
   walkWorstFrameMs: number;
   walkTaskMs: number;
 }
 
-// The display's refresh interval, which headless Chrome follows (about 7 ms on a 144 Hz screen).
-const frameMs = (frames: ReadonlyArray<number>) => Math.max(percentile(frames, 50), 1);
 const TYPED = "the quick brown fox jumps over the lazy dog ";
 
 function threadUrl(client: ClientName, threadId: string): string {
@@ -106,8 +109,8 @@ const percentile = (values: ReadonlyArray<number>, p: number) => {
   return sorted[Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length))]!;
 };
 const sum = (values: ReadonlyArray<number>) => values.reduce((total, value) => total + value, 0);
-const dropped = (frames: ReadonlyArray<number>) =>
-  sum(frames.map((ms) => Math.max(0, Math.round(ms / frameMs(frames)) - 1)));
+const dropped = (frames: ReadonlyArray<number>, refreshMs: number) =>
+  sum(frames.map((ms) => Math.max(0, Math.round(ms / refreshMs) - 1)));
 
 async function typeWhile(page: Page, done: () => boolean): Promise<number> {
   let typed = 0;
@@ -127,10 +130,14 @@ async function loadAllHistory(page: Page): Promise<number> {
   // Treflex keeps paging after one click until it reaches a user-authored turn.
   const loading = page.getByRole("button", { name: /^Loading/ });
   let pages = 0;
+  let range = 0;
   for (let misses = 0; misses < 3;) {
-    await page.evaluate(scrollTimeline, true);
+    const reached = await page.evaluate(scrollTimeline, true);
     await page.waitForTimeout(300);
     if ((await loading.count()) > 0) continue;
+    // Treflex draws the rows it already holds a few at a time, and its button only above them all.
+    if (reached !== range) misses = 0;
+    range = reached;
     if ((await button.count()) === 0) {
       misses++;
       continue;
@@ -140,6 +147,7 @@ async function loadAllHistory(page: Page): Promise<number> {
     pages++;
     await page.evaluate(waitForQuiet, { quietMs: 500, capMs: 30_000 });
   }
+  if (pages === 0) throw new Error("The long thread's history was never paged in.");
   await page.evaluate(scrollTimeline, false);
   await page.evaluate(waitForQuiet, { quietMs: 1500, capMs: 60_000 });
   await page.evaluate(scrollTimeline, false);
@@ -149,22 +157,29 @@ async function loadAllHistory(page: Page): Promise<number> {
 const WALK_STEPS = 50;
 
 /** Wheels up through the thread and back down, as a reader does. */
-async function walk(page: Page, cdp: CDPSession) {
+async function walk(page: Page, cdp: CDPSession, refreshMs: number) {
   await page.mouse.move(700, 400);
   await page.evaluate(installProbe);
   const before = await metrics(cdp);
+  let walkDistance = 0;
   for (const distance of [-1200, 1200]) {
     for (let step = 0; step < WALK_STEPS; step++) {
       await page.mouse.wheel(0, distance);
       await page.waitForTimeout(50);
     }
+    walkDistance = Math.max(walkDistance, await page.evaluate(scrollTimeline, null));
   }
   const after = await metrics(cdp);
   const probe = await page.evaluate(readProbe);
   await page.evaluate(scrollTimeline, false);
   await page.evaluate(waitForQuiet, { quietMs: 1000, capMs: 30_000 });
+  const walkMs = sum(probe.frames);
+  const walkDropped = dropped(probe.frames, refreshMs);
   return {
-    walkDropped: dropped(probe.frames),
+    walkMs,
+    walkDistance,
+    walkDropped,
+    walkDroppedPercent: (100 * walkDropped * refreshMs) / walkMs,
     walkLongTaskMs: sum(probe.longTasks),
     walkWorstFrameMs: Math.max(0, ...probe.frames),
     walkTaskMs: ((after["TaskDuration"] ?? 0) - (before["TaskDuration"] ?? 0)) * 1000,
@@ -197,8 +212,9 @@ async function measure(
   const historyPages = scenario === "long" ? await loadAllHistory(page) : 0;
   const historyMs = Date.now() - historyStart;
 
+  const refreshMs = await page.evaluate(refreshInterval);
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: throttle });
-  const walked = await walk(page, cdp);
+  const walked = await walk(page, cdp, refreshMs);
   await page.locator(composerSelector(client)).click();
   const counts = await page.evaluate(() => ({
     rowsBefore: document.querySelectorAll("[data-timeline-row-kind]").length,
@@ -243,7 +259,8 @@ async function measure(
     loafCount: probe.loafBlocking.length,
     loafBlockingMs: sum(probe.loafBlocking),
     frames: probe.frames.length,
-    droppedFrames: dropped(probe.frames),
+    refreshMs,
+    droppedFrames: dropped(probe.frames, refreshMs),
     frameP95Ms: percentile(probe.frames, 95),
     keys,
     keyP50Ms: percentile(probe.keyLatencies, 50),

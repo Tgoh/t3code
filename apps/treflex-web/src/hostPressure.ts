@@ -16,10 +16,10 @@ import { action, handOff, type OpenGenerator, type SelectorGenerator } from "tre
 
 import type { IEnvironment } from "./Environment";
 import { minute } from "./Infrastructure/clock";
+import { clockNowEffect } from "./Infrastructure/preferences";
 import { formatBytes } from "./MachineLoad";
 import { setPreferences } from "./Preferences";
 import { stopAgent } from "./threadNow";
-import { clockNow } from "./timestamps";
 
 // Follows apps/web/src/components/sidebar/SidebarHostPressureWarning.tsx.
 /** What the server's machine is short of, less what was dismissed on this device, or null. */
@@ -43,10 +43,11 @@ export const dismissPressure = action(function* dismissPressure(
   shown: ShownHostPressure,
   hide: HostPressureHide,
 ): OpenGenerator {
+  const now = yield* clockNowEffect();
   const held = draft.Local.Preferences.PressureDismissals;
   yield* handOff(
     setPreferences(draft, {
-      PressureDismissals: [...hideHostPressure(held, [shown], hide, clockNow())],
+      PressureDismissals: [...hideHostPressure(held, [shown], hide, now)],
     }),
   );
 });
