@@ -45,7 +45,7 @@ import { Dialog, DialogPanel, DialogPopup } from "./ui/Dialog";
 import { Presence } from "./ui/Presence";
 import { hoverCard } from "./ui/Tooltip";
 import { type IUsageAccessAgent, UsageAccessQuestion } from "./UsageAccess";
-import { LIMIT_DRIVER_LABELS } from "./UsageView";
+import { LIMIT_DRIVER_LABELS } from "./usageProviders";
 
 // Rows sit 8px inside the card, so their tips clear its edge rather than overlap it.
 const TIP_OFFSET = "16";

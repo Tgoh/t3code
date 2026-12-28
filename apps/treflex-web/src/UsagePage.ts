@@ -34,7 +34,7 @@ import { heldUsageEffect, holdUsageEffect } from "./Infrastructure/usageMemory";
 // Follows apps/web/src/components/usage/usageShortcuts.ts and usageProviders.ts.
 export type IUsageMetric = "cost" | "tokens" | "limits";
 export const METRICS: readonly IUsageMetric[] = ["cost", "tokens", "limits"];
-export const WINDOW_DAYS: readonly number[] = [1, 7, 30, 90];
+const WINDOW_DAYS: readonly number[] = [1, 7, 30, 90];
 
 export const usageMetric = (held: string): IUsageMetric =>
   METRICS.find((metric) => metric === held) ?? "limits";
