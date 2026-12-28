@@ -1,3 +1,4 @@
+import { AuthSettingsWriteScope, AuthTerminalReadScope } from "@t3tools/contracts";
 import {
   action,
   type ActionGenerator,
@@ -83,6 +84,33 @@ import {
   thread,
   THREAD_ID,
 } from "./testing/threadFixture";
+
+describe("a changed session", () => {
+  it("follows the server's shells and may bind script keys only while it's permitted to", async () => {
+    const server = await connect();
+    const grant = async (...permissions: string[]) => {
+      await fireResource(server.runtime, server.environment(), "Session/Grant", {
+        Session: { authenticated: true, permissions } as never,
+      });
+      await settled();
+      return {
+        Follows: server.runtime.resources().some((row) => row.key === "Terminal/List"),
+        Listed: server.environment().Replica.Terminals !== null,
+        MayBind: server.environment().Local.ScriptEdits.MayBind,
+      };
+    };
+    expect(await grant("orchestration:read")).toEqual({
+      Follows: false,
+      Listed: false,
+      MayBind: false,
+    });
+    expect(await grant(AuthTerminalReadScope, AuthSettingsWriteScope)).toEqual({
+      Follows: true,
+      Listed: false,
+      MayBind: true,
+    });
+  });
+});
 
 const publishThread = action(function* publishThread(
   draft: IOpenThread,

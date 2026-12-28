@@ -5,6 +5,7 @@ import {
   linkRequestDisplay,
   linkRequestTarget,
   linkRequestTargetName,
+  offersLinkedEnvironments,
 } from "@t3tools/client-runtime/link-request";
 import {
   secretRequestAnswerInput,
@@ -26,7 +27,12 @@ import {
 import { handoffRequestDisplay } from "@t3tools/client-runtime/handoff-request";
 import {
   type AgentFeedbackPreview,
+  AuthAccessWriteScope,
+  type AuthEnvironmentScope,
   AuthMcpClientAccess,
+  AuthOrchestrationOperateScope,
+  type ServerConfig,
+  sessionGrantsScope,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
@@ -55,6 +61,7 @@ import {
 } from "solid-js";
 
 import { RUNTIME_MODE_CONFIG } from "./ComposerMenus";
+import Environment from "./Environment";
 import {
   ArrowUpRight,
   Check,
@@ -180,6 +187,11 @@ const ASK_ACTIONS = "flex flex-wrap items-center justify-end gap-1";
 
 const SECRET_TITLE = "flex-1 truncate text-sm font-medium text-foreground";
 
+function useGrants(scope: AuthEnvironmentScope): () => boolean {
+  const environmentState = useEntity(useProvider(Environment));
+  return () => sessionGrantsScope(environmentState().Session, scope);
+}
+
 const outcomeLabel = (shown: { kind: "pending" } | { label: string }) =>
   "label" in shown ? shown.label : "";
 
@@ -236,7 +248,8 @@ const PendingFeedbackBody = (props: { item: FeedbackRequestItem } & { state: IIt
   const requestItemAnswerError = useSelect(itemAnswerError, request);
   const answering = useInFlight([answerFeedback], () => requestState());
   const unconfirmed = useSelect(showsCopy, thread);
-  const busy = () => answering() || unconfirmed();
+  const mayAnswer = useGrants(AuthOrchestrationOperateScope);
+  const busy = () => answering() || unconfirmed() || !mayAnswer();
   const [includeConversation, setIncludeConversation] = createSignal(false);
   const send = (reply: "send" | "decline") =>
     void dispatch(
@@ -278,7 +291,16 @@ const PendingFeedbackBody = (props: { item: FeedbackRequestItem } & { state: IIt
         <div class="px-1">
           <FeedbackPreview preview={feedbackCardPreview(props.item, includeConversation())} />
         </div>
-        <Show when={requestItemAnswerError()}>
+        <Show
+          when={requestItemAnswerError()}
+          fallback={
+            <Show when={!mayAnswer()}>
+              <p class={ASK_NOTE}>
+                Only someone who can run agents on this machine can send or decline it.
+              </p>
+            </Show>
+          }
+        >
           {(error) => (
             <p role="alert" class={ASK_ERROR}>
               {error()}
@@ -395,7 +417,11 @@ const PendingHandoffBody = (props: { item: HandoffRequestItem } & { state: IItem
   const requestItemAnswerError = useSelect(itemAnswerError, request);
   const answering = useInFlight([answerHandoff], () => requestState());
   const unconfirmed = useSelect(showsCopy, thread);
-  const busy = () => answering() || unconfirmed();
+  const environmentState = useEntity(useProvider(Environment));
+  const granted = useGrants(AuthOrchestrationOperateScope);
+  const mayMove = () =>
+    granted() && offersLinkedEnvironments(environmentState().Replica.Config as ServerConfig | null);
+  const busy = () => answering() || unconfirmed() || !mayMove();
   const targets = useProvider(HandoffTargetsProvider, () => ({ ...NO_HANDOFF_TARGETS }));
   const targetsState = useEntity(targets);
   onSettled(() => {
@@ -487,7 +513,16 @@ const PendingHandoffBody = (props: { item: HandoffRequestItem } & { state: IItem
             {choice().Target?.reason ?? "No project is available on this machine."}
           </p>
         </Show>
-        <Show when={error()}>
+        <Show
+          when={error()}
+          fallback={
+            <Show when={!mayMove()}>
+              <p class={ASK_NOTE}>
+                Only someone who can run agents on this machine can move it or decline.
+              </p>
+            </Show>
+          }
+        >
           {(message) => (
             <p role="alert" class={ASK_ERROR}>
               {message()}
@@ -942,6 +977,7 @@ const PendingLinkBody = (props: { item: LinkRequestItem } & { state: IItemReques
   const answering = useInFlight([answerLink], () => requestState());
   const unconfirmed = useSelect(showsCopy, thread);
   const busy = () => answering() || unconfirmed();
+  const mayAnswer = useGrants(AuthAccessWriteScope);
   // Each open is its own; an answer that lands after a close and reopen leaves the new one open.
   const [opened, setOpened] = createSignal<number | null>(null);
   let opens = 0;
@@ -964,29 +1000,34 @@ const PendingLinkBody = (props: { item: LinkRequestItem } & { state: IItemReques
           </p>
         )}
       </Show>
-      <div class="flex min-w-0 items-center justify-end gap-2">
-        <Button
-          size="xs"
-          variant="ghost-muted"
-          disabled={busy()}
-          onClick={() =>
-            void dispatch(
-              answerLink,
-              request,
-              threadState().EnvironmentId,
-              threadState().ThreadId,
-              {
-                type: "decline",
-              },
-            )
-          }
-        >
-          Decline
-        </Button>
-        <Button size="xs" disabled={busy()} onClick={() => setOpened((opens += 1))}>
-          {picksMachine(props.item) ? "Choose machine…" : "Review link…"}
-        </Button>
-      </div>
+      <Show
+        when={mayAnswer()}
+        fallback={<p class={NOTE}>Only a session that manages access here can answer this.</p>}
+      >
+        <div class="flex min-w-0 items-center justify-end gap-2">
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            disabled={busy()}
+            onClick={() =>
+              void dispatch(
+                answerLink,
+                request,
+                threadState().EnvironmentId,
+                threadState().ThreadId,
+                {
+                  type: "decline",
+                },
+              )
+            }
+          >
+            Decline
+          </Button>
+          <Button size="xs" disabled={busy()} onClick={() => setOpened((opens += 1))}>
+            {picksMachine(props.item) ? "Choose machine…" : "Review link…"}
+          </Button>
+        </div>
+      </Show>
       <Presence when={opened()} keyed>
         {(open) => (
           <LinkDialog

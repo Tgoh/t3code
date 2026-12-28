@@ -2384,6 +2384,7 @@ export function Markdown(props: {
     page,
   };
   const openPullRequestLink = useOpenPullRequestLink(threadless);
+  const browser = useBrowserTab();
   // The browser mustn't follow the link itself: that would put it in the app's own address.
   const openFragment = (event: MouseEvent, root: Element) => {
     const href = (event.target as Element).closest('a[href^="#"]')?.getAttribute("href");
@@ -2419,7 +2420,12 @@ export function Markdown(props: {
     openHtmlWorkflowLink(event);
     openFragment(event, root);
     const href = (event.target as Element).closest("a[href]")?.getAttribute("href");
-    if (href != null) openPullRequestLink(event, href);
+    if (href == null) return;
+    openPullRequestLink(event, href);
+    if (event.defaultPrevented || files.thread === null || !isPlainClick(event)) return;
+    if (!browser.takesLink(href)) return;
+    event.preventDefault();
+    browser.followLink(href, () => window.open(href, "_blank", "noopener,noreferrer"));
   };
   const [linkMenu, setLinkMenu] = createSignal<ILinkMenu | null>(null);
   const webLinkOf = (event: Event) => {

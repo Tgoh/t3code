@@ -78,6 +78,7 @@ declare module "treflex" {
     "Thread/RewindProgress": { ThreadId: string };
     /** A run or a message the person sent arrived or changed. */
     "Thread/TurnsChanged": { ThreadId: string };
+    "Thread/ErrorChanged": { ThreadId: string };
     /** A subagent or a turn's checkpoint arrived or changed. */
     "Thread/WorkArrived": { ThreadId: string };
     "Thread/CheckoutChanged": { ThreadId: string };
@@ -776,6 +777,11 @@ function* applyItem(draft: IOpenThread, item: IWireThreadItem): ActionGenerator 
     (item.event.type === "message.updated" && item.event.payload.role === "user")
   )
     yield* announceTurns(draft);
+  if (
+    item.event.type === "provider-session.updated" ||
+    (item.event.type === "turn-item.updated" && item.event.payload.type === "error")
+  )
+    yield* publishToNearest(draft, "Thread/ErrorChanged", { ThreadId: draft.ThreadId });
   if (item.event.type === "subagent.updated" || item.event.type === "checkpoint.captured")
     yield* publishToNearest(draft, "Thread/WorkArrived", { ThreadId: draft.ThreadId });
   if (LINEAGE_EVENTS.has(item.event.type)) yield* handOff(lookUpLineageTitles(draft));

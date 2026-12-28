@@ -25,6 +25,7 @@ import {
   askKind,
   attempt,
   bind,
+  closeResource,
   entity,
   generateGuid,
   type ActionGenerator,
@@ -138,6 +139,7 @@ import { subagentsTab } from "./subagentsOverview";
 import type { IUsagePage } from "./UsagePage";
 import {
   applyTerminalEvent,
+  closeShell,
   followServerTerminals,
   getDefaultTerminal,
   type ITerminal,
@@ -167,6 +169,7 @@ import {
   followMaintenance,
   followUsageScan,
   followWorkflows,
+  loadPages,
   openView,
   showPane,
   showView,
@@ -191,6 +194,7 @@ import { storedSideChatForkEffect, storeSideChatForkEffect } from "./Infrastruct
 import { toastFailure } from "./Infrastructure/toasts";
 import type { IConfigIssue } from "./keybindingsWarning";
 import type { IAgentStop } from "./lineage";
+import { checkWorkspace } from "./missingWorkspace";
 import { lookUpLineageTitles } from "./lineageTitles";
 import type { IProjectFaviconTarget } from "./projectIcon";
 import { toSortableThread } from "./projectOrder";
@@ -271,6 +275,7 @@ declare module "treflex" {
   interface ResourceRegistry {
     "Project/Clones": { type: "projectClones" };
     "Server/Config": { type: "serverConfigStream" };
+    "Session/Grant": { type: "sessionGrant" };
     "Terminal/List": { type: "terminalList" };
     "Notify/Device": { type: "threadNotifier" };
     "Keybindings/Warning": { type: "keybindingsWarning" };
@@ -289,7 +294,7 @@ export interface IEnvironment extends Entity<IEnvironment> {
   UploadRoute: IndirectUploadRoute | null;
   /** The server's hostname as this client reaches it, which says whether they share a machine. */
   Hostname: string;
-  /** What this client's session may do here, as the server answered at load. */
+  /** What this client's session may do here, as the server last answered. */
   Session: IEnvironmentSession;
   Replica: IReplica;
   Local: ISelection & {
@@ -435,6 +440,15 @@ function* openConfigStream(draft: IEnvironment): ActionGenerator {
   });
 }
 
+function* openTerminalList(draft: IEnvironment): ActionGenerator {
+  if (!sessionGrantsScope(draft.Session, AuthTerminalReadScope)) return;
+  yield* openResource(draft, "Terminal/List", {
+    type: "terminalList",
+    action: TerminalList,
+    params: { EnvironmentId: draft.EnvironmentId },
+  });
+}
+
 export const init = action(function* init(draft: IEnvironment): ActionGenerator {
   yield* registerDataSource(draft, "Replica", draft.Replica);
   yield* registerDataSource(draft, "Selection", draft.Local);
@@ -462,13 +476,12 @@ export const init = action(function* init(draft: IEnvironment): ActionGenerator 
     },
   });
   yield* openConfigStream(draft);
-  if (sessionGrantsScope(draft.Session, AuthTerminalReadScope)) {
-    yield* openResource(draft, "Terminal/List", {
-      type: "terminalList",
-      action: TerminalList,
-      params: { EnvironmentId: draft.EnvironmentId },
-    });
-  }
+  yield* openTerminalList(draft);
+  yield* openResource(draft, "Session/Grant", {
+    type: "sessionGrant",
+    action: Grant,
+    params: { EnvironmentId: draft.EnvironmentId },
+  });
   yield* openDictation(draft.Local.Dictation);
   // A restored address isn't an open, and its thread's row hasn't arrived yet: the shell
   // receiver visits a due completion once the row lands and no page covers it.
@@ -1876,6 +1889,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     if (Object.keys(session.QueuedEdits).length > 0) yield* handOff(settleQueuedEdits(session));
     if (session.UnansweredSend !== undefined) yield* handOff(settleSend(session));
     yield* handOff(followBackgroundWork(session));
+    yield* handOff(checkWorkspace(session));
     yield* handOff(followToolDetails(session));
     yield* handOff(followPanels(draft));
   },
@@ -1883,12 +1897,17 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session !== undefined) yield* handOff(followToolDetails(session));
   },
+  *"Thread/ErrorChanged"(draft, { ThreadId }) {
+    const session = draft.Local.ThreadSessions[ThreadId];
+    if (session !== undefined) yield* handOff(checkWorkspace(session));
+  },
   *"Thread/WorkArrived"(draft) {
     yield* handOff(followPanels(draft));
   },
   *"Thread/CheckoutChanged"(draft, { ThreadId }) {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session === undefined) return;
+    yield* handOff(checkWorkspace(session));
     yield* handOff(followCheckout(session));
     yield* handOff(followServerTerminals(session.Terminal));
   },
@@ -1961,6 +1980,10 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"Terminal/TabChanged"(draft, { ThreadId, ClosedHere }) {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session !== undefined) yield* handOff(followTerminalTab(session, ClosedHere));
+  },
+  *"Terminal/ShellLeft"(draft, { ThreadId, TerminalId }) {
+    const session = draft.Local.ThreadSessions[ThreadId];
+    if (session !== undefined) yield* handOff(closeShell(session.Terminal, TerminalId));
   },
   *"Browser/TabsChanged"(draft, { ThreadId, Openers, Revealed }) {
     const session = draft.Local.ThreadSessions[ThreadId];
@@ -2129,6 +2152,24 @@ export const TerminalList = action(function* TerminalList(
   if (session !== undefined) yield* handOff(followServerTerminals(session.Terminal));
 });
 
+/** Takes a changed session: what follows a permission starts or stops, and the open page reads again. */
+export const Grant = action(function* Grant(
+  draft: IEnvironment,
+  message: ResourceDeliveryOf<"Session/Grant">,
+): ActionGenerator {
+  if (isEnded(message)) return;
+  if (JSON.stringify(message.Session) === JSON.stringify(draft.Session)) return;
+  const listed = sessionGrantsScope(draft.Session, AuthTerminalReadScope);
+  draft.Session = message.Session;
+  draft.Local.ScriptEdits.MayBind = sessionGrantsScope(message.Session, AuthSettingsWriteScope);
+  if (!listed) yield* openTerminalList(draft);
+  else if (!sessionGrantsScope(message.Session, AuthTerminalReadScope)) {
+    yield* closeResource(draft, "Terminal/List");
+    draft.Replica.Terminals = null;
+  }
+  yield* handOff(loadPages(draft));
+});
+
 export const Device = action(function* Device(
   draft: IEnvironment,
   message: ResourceDeliveryOf<"Notify/Device">,
@@ -2161,6 +2202,8 @@ export const History = action(function* History(
 named("Server", { Config, ConfigReopen });
 
 named("Terminal", { List: TerminalList });
+
+named("Session", { Grant });
 
 named("Notify", { Device });
 

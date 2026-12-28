@@ -110,7 +110,7 @@ export function answeredQuestions(item: IWireTurnItem) {
       Id: entry.id,
       Question: answer.questionTextById?.[entry.id] ?? "",
       Text: entry.text,
-      Files: entry.attachments.map((file) => file.name),
+      Files: entry.attachments,
     })),
   };
 }

@@ -28,6 +28,7 @@ import {
 import { MediaAttaching } from "./AttachMedia";
 import { ProjectBadge } from "./brand";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
+import { useTypingGuard } from "./composerTypingGuard";
 import { Composer, COMPOSER_LANE, FileDropSection, SIDE_PANE } from "./Composer";
 import type { IComposerScrollKey } from "./composerScroll";
 import Environment from "./Environment";
@@ -262,6 +263,16 @@ const ThreadConversationBody = (
   const threadThreadLoadError = useSelect(threadLoadError, thread);
   const threadPendingOtherIds = useSelect(pendingOtherIds, thread);
   const threadPendingQuestionIds = useSelect(pendingQuestionIds, thread);
+  const typingGuard = useTypingGuard(() => [
+    ...threadPendingApprovalIds(),
+    ...threadPendingQuestionIds(),
+  ]);
+  const shownApprovalIds = () =>
+    threadPendingApprovalIds().filter((id) => !typingGuard.held().has(id));
+  const shownQuestionId = () => {
+    const [first] = threadPendingQuestionIds();
+    return first === undefined || typingGuard.held().has(first) ? undefined : first;
+  };
   const session = useProvider(ThreadSession);
   const dispatch = useDispatch();
   const sessionState = useEntity(session);
@@ -910,7 +921,7 @@ const ThreadConversationBody = (
               </For>
             </MediaAttaching>
             <div class="flow-root" ref={pending}>
-              <For each={threadPendingApprovalIds()}>
+              <For each={shownApprovalIds()}>
                 {(id) => <PendingApproval state={threadState().RuntimeRequests[id]!} />}
               </For>
               <ThreadNow />
@@ -951,10 +962,11 @@ const ThreadConversationBody = (
           <ChildThreadApprovals />
           <Show when={!readOnly()} fallback={<ProviderSubagentBar />}>
             <Show
-              when={threadPendingQuestionIds()[0]}
+              when={shownQuestionId()}
               keyed
               fallback={
                 <Composer
+                  typingGuard={typingGuard}
                   active={turnState() !== null}
                   onSend={() => goToEnd("send")}
                   onScrollKey={scrollFromComposer}
@@ -966,6 +978,7 @@ const ThreadConversationBody = (
                   state={threadState().RuntimeRequests[id]!}
                   composer={(answering) => (
                     <Composer
+                      typingGuard={typingGuard}
                       active={turnState() !== null}
                       onSend={() => goToEnd("send")}
                       onScrollKey={scrollFromComposer}

@@ -1,5 +1,9 @@
 import type { DiscoveredLocalServer } from "@t3tools/contracts";
-import { isLocalLoopbackHost, isPrivateNetworkHost } from "@t3tools/shared/hostClassification";
+import {
+  isLocalLoopbackHost,
+  isPrivateNetworkHost,
+  isWildcardHost,
+} from "@t3tools/shared/hostClassification";
 import {
   action,
   type ActionGenerator,
@@ -43,16 +47,24 @@ export const threadServers = (
   );
 
 /**
- * Follows resolveExternalServerUrl in apps/web/src/browser/browserTargetResolver.ts: a server on
- * the machine's loopback is reached at the address this page reached the machine by.
+ * Follows resolveReachableExternalServerUrl in apps/web/src/browser/browserTargetResolver.ts: a
+ * server on the machine's loopback is reached at the address this page reached the machine by, and
+ * can't be (null) from a public one.
  */
-export function serverUrl(url: string, pageHost: string): string {
+export function reachableUrl(url: string, pageHost: string): string | null {
+  if (!URL.canParse(url)) return url;
   const parsed = new URL(url);
-  const local = isLocalLoopbackHost(parsed.hostname) || parsed.hostname === "0.0.0.0";
-  if (!local || isLocalLoopbackHost(pageHost) || !isPrivateNetworkHost(pageHost)) return url;
-  parsed.hostname = pageHost;
+  const loopback = isLocalLoopbackHost(parsed.hostname);
+  if (!loopback && !isWildcardHost(parsed.hostname)) return url;
+  if (!isPrivateNetworkHost(pageHost)) return null;
+  if (!isLocalLoopbackHost(pageHost)) parsed.hostname = pageHost;
+  else if (loopback) return url;
+  else parsed.hostname = "localhost";
   return parsed.toString();
 }
+
+// Follows resolveExternalServerUrl in the same file.
+export const serverUrl = (url: string, pageHost: string) => reachableUrl(url, pageHost) ?? url;
 
 export const followServers = action(function* followServers(draft: ILocalServers): ActionGenerator {
   yield* openResource(draft, "Details/Servers", {

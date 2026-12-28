@@ -6,7 +6,13 @@ import type { IWireTurnItem } from "./Infrastructure/wire";
 import { featureTree } from "./testing/featureTree";
 import { ToolInspector } from "./ToolInspector";
 
-vi.mock("./Markdown", () => ({ ViewedImage: () => null }));
+vi.mock("./Markdown", () => ({
+  ViewedImage: () => null,
+  useMediaUrl: (resource: { attachmentId: string }) => ({
+    state: { Url: `/signed/${resource.attachmentId}`, Failed: false },
+    failed: () => {},
+  }),
+}));
 vi.mock("./workspaceRoot", () => ({ useWorkspaceRoot: () => () => undefined }));
 vi.mock("./codeHighlight", () => ({
   cachedHighlight: (code: string) => {
@@ -118,6 +124,36 @@ describe("ToolInspector", () => {
     flush();
     return { host, dispose };
   };
+
+  it("links each file attached to an answer, an image by its thumbnail", () => {
+    const { host, dispose } = inspect({
+      type: "user_input_request",
+      status: "completed",
+      questions: [{ id: "why", header: "Why", question: "Why?", options: [] }],
+      questionAnswer: {
+        requestId: "req-1",
+        questionTextById: { why: "Why?" },
+        answers: { why: "Because" },
+        attachmentsByQuestionId: {
+          why: [
+            { type: "file", id: "att-1", name: "notes.md" },
+            { type: "image", id: "att-2", name: "shot.png" },
+          ],
+        },
+      },
+    });
+    expect(
+      [...host.querySelectorAll("a")].map((link) => [
+        link.getAttribute("href"),
+        link.textContent,
+        link.querySelector("img")?.alt,
+      ]),
+    ).toEqual([
+      ["/signed/att-1", "notes.md", undefined],
+      ["/signed/att-2", "", "shot.png"],
+    ]);
+    dispose();
+  });
 
   it("clamps a long command until Show more", () => {
     using _height = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(200);

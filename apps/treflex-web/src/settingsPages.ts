@@ -1,6 +1,7 @@
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
   BROWSER_CUSTOM_SEARCH_URL_MAX_LENGTH,
+  type BrowserLinkTarget,
   type BrowserSearchEngine,
   DEFAULT_BROWSER_SEARCH_ENGINE,
   DEFAULT_CLIENT_SETTINGS,
@@ -1017,6 +1018,21 @@ const BROWSER: ISettingsSection[] = [
   {
     Title: "Browsing",
     Rows: [
+      clientRow("browserLinkTarget", {
+        Id: "browserLinkTarget",
+        Title: "Open links in",
+        Description:
+          "Where links in the chat and terminal open. Hold ⌘ or Ctrl while clicking a link to open it in your default browser either way.",
+        Control: {
+          Kind: "select",
+          Options: options({
+            system: "Your default browser",
+            app: "T3 Code",
+          } satisfies Record<BrowserLinkTarget, string>),
+        },
+        Default: DEFAULT_CLIENT_SETTINGS.browserLinkTarget,
+        Applied: true,
+      }),
       clientRow("browserAutoShowFloatingPreview", {
         Id: "browserAutoShowFloatingPreview",
         Title: "Auto-show floating preview",

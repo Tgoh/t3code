@@ -16,6 +16,7 @@ import type { IRoot } from "../Root";
 export const REPLICA_WRITERS: ReadonlySet<string | null> = new Set([
   "Server/Config",
   "Terminal/List",
+  "Session/Grant",
   "Shell/Stream",
   "Thread/Stream",
   "EnvironmentReceiver",

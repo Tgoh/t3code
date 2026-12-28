@@ -1,4 +1,9 @@
 import { render } from "@solidjs/web";
+import {
+  AuthAccessWriteScope,
+  AuthAdministrativeClientScopes,
+  AuthOrchestrationOperateScope,
+} from "@t3tools/contracts";
 import { flush } from "solid-js";
 import { implementation, settled } from "treflex";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -20,6 +25,8 @@ const handoffOptions = vi.fn((_effect: object) => targets);
 const NO_TARGETS: IHandoffOptions = { Options: [], Scratch: false };
 let targets = NO_TARGETS;
 let rows: Record<string, { visibility: string }> = {};
+let permissions: string[] = [...AuthAdministrativeClientScopes];
+let peerLinks = true;
 
 vi.mock("./ComposerMenus", () => ({ RUNTIME_MODE_CONFIG: {} }));
 
@@ -30,6 +37,8 @@ afterEach(() => {
   for (const dispose of disposers.splice(0)) dispose();
   document.body.innerHTML = "";
   rows = {};
+  permissions = [...AuthAdministrativeClientScopes];
+  peerLinks = true;
   targets = NO_TARGETS;
   vi.clearAllMocks();
 });
@@ -41,7 +50,16 @@ function show(item: Record<string, unknown>) {
   const host = document.createElement("div");
   document.body.append(host);
   const { Features } = featureTree(
-    { Thread: { Rows: rows, ItemRequests: { "item-1": { $Id: "entity-1", id: "item-1" } } } },
+    {
+      Environment: {
+        Session: { authenticated: true, permissions },
+        Replica: {
+          $Id: "Tree/Replica",
+          Config: { environment: { capabilities: { peerLinks } } },
+        },
+      },
+      Thread: { Rows: rows, ItemRequests: { "item-1": { $Id: "entity-1", id: "item-1" } } },
+    },
     {
       implementations: [
         implementation(answerFeedbackEffect, answerFeedback),
@@ -243,6 +261,40 @@ const option = (environmentId: string, label: string, fields: Record<string, unk
     reason: null,
     ...fields,
   }) as unknown as IHandoffOptions["Options"][number];
+
+describe("a request this session can't answer", () => {
+  const link = { type: "link_request", threadId: "thread-1", status: "waiting", reason: "" };
+  const FEEDBACK = "Only someone who can run agents on this machine can send or decline it.";
+  const MOVE = "Only someone who can run agents on this machine can move it or decline.";
+  const LINK = "Only a session that manages access here can answer this.";
+  const without = (scope: string) => {
+    permissions = AuthAdministrativeClientScopes.filter((held) => held !== scope);
+  };
+
+  it("says so, with its buttons off or away", () => {
+    without(AuthOrchestrationOperateScope);
+    const asked = show(feedback());
+    expect(asked.textContent).toContain(FEEDBACK);
+    expect(buttonNamed(asked, "Send")!.disabled).toBe(true);
+    expect(buttonNamed(asked, "Don't send")!.disabled).toBe(true);
+    const move = show(handoff());
+    expect(move.textContent).toContain(MOVE);
+    expect(buttonNamed(move, "Not now")!.disabled).toBe(true);
+    expect(show({ ...link, linkStatus: "pending" }).textContent).not.toContain(LINK);
+
+    without(AuthAccessWriteScope);
+    const refused = show({ ...link, linkStatus: "pending" });
+    expect(refused.textContent).toContain(LINK);
+    expect(refused.querySelector("button")).toBeNull();
+    expect(show(feedback()).textContent).not.toContain(FEEDBACK);
+    expect(show(handoff()).textContent).not.toContain(MOVE);
+  });
+
+  it("can't be a move where the server offers no links", () => {
+    peerLinks = false;
+    expect(show(handoff()).textContent).toContain(MOVE);
+  });
+});
 
 describe("a move request", () => {
   it("reads the machines it can move to and moves to the agent's pick with its project", async () => {

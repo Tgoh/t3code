@@ -1029,14 +1029,20 @@ export const openEditorLinkImpl = implementation(openEditorLinkEffect, (input) =
   window.location.assign(input.Url);
 });
 
+/** Falls back to typing `exit` when the server won't close the shell. */
 export const closeTerminalImpl = implementation(closeTerminalEffect, async (input) => {
+  const ids = { threadId: input.ThreadId, terminalId: input.TerminalId };
   await inEnvironment(
     input.EnvironmentId,
-    request(WS_METHODS.terminalClose, {
-      threadId: input.ThreadId,
-      terminalId: input.TerminalId,
-      deleteHistory: true,
-    }),
+    request(WS_METHODS.terminalClose, { ...ids, deleteHistory: true }).pipe(
+      Effect.asVoid,
+      Effect.catch((refusal) =>
+        request(WS_METHODS.terminalWrite, { ...ids, data: "exit\n" }).pipe(
+          Effect.asVoid,
+          Effect.mapError(() => refusal),
+        ),
+      ),
+    ),
   );
 });
 

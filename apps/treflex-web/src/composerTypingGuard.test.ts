@@ -7,46 +7,40 @@ describe("createTypingGuard", () => {
   afterEach(() => void vi.useRealTimers());
 
   const guarded = () => {
-    let held: string[] = [];
-    const guard = createTypingGuard((ids) => {
-      held = [...ids];
-    });
-    return { guard, held: () => held };
+    const onRelease = vi.fn();
+    const guard = createTypingGuard(onRelease);
+    return { guard, onRelease, held: (...ids: string[]) => [...guard.requests(ids)] };
   };
 
-  it("holds an approval that lands mid-typing until the typing pauses", () => {
-    const { guard, held } = guarded();
+  it("holds a request that lands mid-typing until the typing pauses", () => {
+    const { guard, held, onRelease } = guarded();
     guard.focus();
-    guard.requests(["before"]);
+    expect(held("before")).toEqual([]);
     guard.typed();
-    guard.requests(["before", "during"]);
-    expect(held()).toEqual(["during"]);
+    expect(held("before", "during")).toEqual(["during"]);
     vi.advanceTimersByTime(COMPOSER_TYPING_IDLE_MS - 1);
     guard.typed();
     vi.advanceTimersByTime(COMPOSER_TYPING_IDLE_MS - 1);
-    expect(held()).toEqual(["during"]);
+    expect(onRelease).not.toHaveBeenCalled();
+    expect(held("before", "during")).toEqual(["during"]);
     vi.advanceTimersByTime(1);
-    expect(held()).toEqual([]);
+    expect(onRelease).toHaveBeenCalledOnce();
     guard.typed();
-    guard.requests(["before", "during"]);
-    expect(held()).toEqual([]);
+    expect(held("before", "during")).toEqual([]);
   });
 
-  it("shows held approvals on a send or on leaving, and forgets one that was answered", () => {
+  it("lets held requests go on a send or on leaving, and forgets one that was answered", () => {
     const { guard, held } = guarded();
     guard.focus();
     guard.typed();
-    guard.requests(["a", "b"]);
-    guard.requests(["b"]);
-    expect(held()).toEqual(["b"]);
+    expect(held("a", "b")).toEqual(["a", "b"]);
+    expect(held("b")).toEqual(["b"]);
     guard.release();
-    expect(held()).toEqual([]);
+    expect(held("b")).toEqual([]);
     guard.typed();
-    guard.requests(["b", "c"]);
-    expect(held()).toEqual(["c"]);
+    expect(held("b", "c")).toEqual(["c"]);
     guard.leave();
-    expect(held()).toEqual([]);
-    guard.requests(["b", "c", "d"]);
-    expect(held()).toEqual([]);
+    expect(held("b", "c")).toEqual([]);
+    expect(held("b", "c", "d")).toEqual([]);
   });
 });

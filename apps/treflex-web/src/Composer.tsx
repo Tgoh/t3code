@@ -15,15 +15,7 @@ import type { KeybindingCommand } from "@t3tools/contracts";
 import { parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import { useDispatch, useInFlight, useEntity, useProvider, useSelect } from "treflex-solid";
 import type { JSX } from "@solidjs/web";
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  flush,
-  onCleanup,
-  onSettled,
-  Show,
-} from "solid-js";
+import { createEffect, createMemo, createSignal, flush, onSettled, Show, untrack } from "solid-js";
 
 import { splitTransferredFiles } from "./attachmentIntake";
 import { AddSecretDialog, storeSecret } from "./AddSecretDialog";
@@ -66,7 +58,7 @@ import { droppedThreadsText } from "./composerMentions";
 import { applyMenuItem, type IMenuItem, insertReference, MENU_PLACEHOLDER } from "./composerMenu";
 import { composerScrollKey, type IComposerScrollKey } from "./composerScroll";
 import { StashButton, StashDrawer, useStashDrawer } from "./ComposerStash";
-import { createTypingGuard } from "./composerTypingGuard";
+import { type ITypingGuard, useTypingGuard } from "./composerTypingGuard";
 import Dictation, {
   dictationBusy,
   cancelDictation,
@@ -572,6 +564,8 @@ export function Composer(props: {
   onSend?: () => void;
   onScrollKey?: (key: IComposerScrollKey) => void;
   question?: IAnswering;
+  /** The guard of a view that also holds back the requests it shows. */
+  typingGuard?: ITypingGuard;
 }) {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
@@ -630,13 +624,21 @@ export function Composer(props: {
   const preparing = () => intake.preparing(shownPlace());
   const [pasteAsTextUntil, setPasteAsTextUntil] = createSignal(0);
   const noProvider = () => environmentState().Replica.Providers.length === 0;
-  const approvalAsked = () => !answering() && sessionApprovalPlaceholder() !== null;
+  const typingGuard =
+    untrack(() => props.typingGuard) ?? useTypingGuard(() => sessionPendingApprovals());
+  const approvalText = () => {
+    const [first] = sessionPendingApprovals();
+    return first === undefined || typingGuard.held().has(first)
+      ? null
+      : sessionApprovalPlaceholder();
+  };
+  const approvalAsked = () => !answering() && approvalText() !== null;
   const placeholder = () => {
     const question = asked();
     if (question !== null) return answerPlaceholder(question);
     if (noProvider() && environmentState().Replica.Config !== null)
       return "Enable a provider in Settings to send a message";
-    return sessionApprovalPlaceholder() ?? MENU_PLACEHOLDER;
+    return approvalText() ?? MENU_PLACEHOLDER;
   };
   const text = () => answering()?.progress().CustomAnswer ?? held().Draft;
   const answerLocked = () => {
@@ -688,14 +690,8 @@ export function Composer(props: {
     keys().length === 0 &&
     sessionResumable() !== null;
   const canResume = () => resumes() && !resuming() && blocked() === null;
-  const [unseen, setUnseen] = createSignal<ReadonlySet<string>>(new Set());
-  const typingGuard = createTypingGuard(setUnseen);
-  onCleanup(() => typingGuard.dispose());
-  createEffect(
-    () => sessionPendingApprovals(),
-    (ids) => typingGuard.requests(ids),
-  );
-  const shownApprovals = () => sessionPendingApprovals().filter((id) => !unseen().has(id));
+  const shownApprovals = () =>
+    sessionPendingApprovals().filter((id) => !typingGuard.held().has(id));
   // Follows followUpBehavior in apps/web/src/components/chat/ChatComposer.tsx: a send declines the
   // approvals shown, so it steers the run that waits on them.
   const followUp = () => (shownApprovals().length > 0 ? "steer" : sessionFollowUpBehavior());
