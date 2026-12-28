@@ -91,6 +91,8 @@ import { createUndoKeys } from "./undoKeys";
 import { UnpairedPage } from "./UnpairedPage";
 import { UsageView } from "./UsageView";
 import { ViewportDebug } from "./ViewportDebug";
+import { showSidebar } from "./WorkflowsPage";
+import { WorkflowsView } from "./WorkflowsView";
 import {
   createMediaQuery,
   createSidebarSheet,
@@ -220,9 +222,18 @@ const EnvironmentViewBody = () => {
     createMediaQuery(SIDEBAR_SHEET_QUERY),
     () => environmentState().Local.SelectedThreadId,
     {
-      collapsed: () => environmentState().Local.Preferences.SidebarCollapsed,
-      onChange: (collapsed) =>
-        void dispatch(setPreferences, environment, { SidebarCollapsed: collapsed }),
+      collapsed: () => {
+        const { Preferences, WorkflowsPage } = environmentState().Local;
+        return (
+          Preferences.SidebarCollapsed || (WorkflowsPage !== null && !WorkflowsPage.SidebarShown)
+        );
+      },
+      onChange: (collapsed) => {
+        const { Preferences, WorkflowsPage } = environmentState().Local;
+        if (WorkflowsPage !== null) void dispatch(showSidebar, WorkflowsPage.$Id, !collapsed);
+        if (WorkflowsPage === null || Preferences.SidebarCollapsed)
+          void dispatch(setPreferences, environment, { SidebarCollapsed: collapsed });
+      },
     },
   );
   // Follows appInit.tsx: styles.css sizes --chat-content-max-width from this attribute.
@@ -638,6 +649,9 @@ const EnvironmentMainBody = () => {
         </Match>
         <Match when={environmentState().Local.UsagePage} keyed>
           {(page) => <UsageView state={page} />}
+        </Match>
+        <Match when={environmentState().Local.WorkflowsPage} keyed>
+          {(page) => <WorkflowsView state={page} />}
         </Match>
         <Match when={environmentSelectedOpenThread()} keyed>
           {(thread) => <ThreadView state={thread} />}

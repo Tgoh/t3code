@@ -18,6 +18,7 @@ import { terminalList } from "./terminalList";
 import { terminalSession } from "./terminalSession";
 import { threadStream } from "./threadStream";
 import { vcsStatus } from "./vcsStatus";
+import { workflowRuns } from "./workflowsImpl";
 
 vi.mock("./connection", async () => (await import("../testing/sessionSwap")).connectionMock);
 
@@ -102,6 +103,8 @@ interface ICase {
 
 const items = (resource: IFakeResource) =>
   resource.messages.filter((message) => typeof message === "object" && "Item" in message!);
+const updates = (resource: IFakeResource) =>
+  resource.messages.filter((message) => typeof message === "object" && "Update" in message!);
 const values = (resource: IFakeResource) => resource.values;
 
 const keybindingsUpdated = (marker: string) => ({
@@ -183,6 +186,14 @@ const CASES: ICase[] = [
       ),
     event: (marker) => ({ kind: "replace", text: marker, truncated: false, running: true }),
     delivered: values,
+  },
+  {
+    name: "workflowRuns",
+    tag: WS_METHODS.workflowsSubscribe,
+    start: (r) => workflowRuns({ EnvironmentId: ENVIRONMENT_ID }, r),
+    event: (marker) => ({ workflows: [{ name: marker }], runs: [], questions: [] }),
+    input: { changes: true },
+    delivered: updates,
   },
 ];
 

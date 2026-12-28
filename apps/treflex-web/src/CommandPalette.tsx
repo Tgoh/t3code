@@ -44,7 +44,16 @@ import { shortcutContextForCommand, shortcutLabel } from "./keybindings";
 import { Folder, FolderGit2 } from "./icons";
 import { shownStatus, STATUS_LABEL, STATUS_TONE } from "./ThreadCard";
 import { modelDisplay } from "./ThreadSession";
-import { FolderOpen, FolderPlus, MessageSquare, PenLine, Search, SquarePen } from "./icons";
+import {
+  FolderOpen,
+  FolderPlus,
+  MessageSquare,
+  PenLine,
+  Search,
+  SquarePen,
+  Workflow,
+} from "./icons";
+import { openView, workflowsOn } from "./Settings";
 import type { IWireThreadShell } from "./Infrastructure/wire";
 import { useMessageSearch } from "./messageSearch";
 import { orderProjects, toSortableThread } from "./projectOrder";
@@ -86,6 +95,7 @@ const ICONS: Record<IPaletteIcon, () => JSX.Element> = {
   thread: () => <MessageSquare class={ITEM_ICON_CLASS} />,
   focus: () => <Search class={ITEM_ICON_CLASS} />,
   rename: () => <PenLine class={ITEM_ICON_CLASS} />,
+  workflows: () => <Workflow class={ITEM_ICON_CLASS} />,
 };
 
 const NEW_THREAD_IN = "action:new-thread-in";
@@ -97,6 +107,7 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
   const environmentActiveProjects = useSelect(activeProjects, environment);
   const environmentProjectSort = useSelect(projectSort, environment);
   const environmentCurrentProjectId = useSelect(currentProjectId, environment);
+  const environmentWorkflowsOn = useSelect(workflowsOn, environment);
   const shell = useProvider(Shell);
   const shellState = useEntity(shell);
   const shellSidebarThreads = useSelect(sidebarThreads, shell);
@@ -243,6 +254,23 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
         SearchTerms: ["rename", "title", "thread"],
         Icon: "rename",
         Shortcut: "thread.rename",
+      });
+    }
+    if (environmentWorkflowsOn() === true) {
+      run("action:workflows", () =>
+        dispatch(openView, environment, {
+          Kind: "workflows",
+          Queue: false,
+          Run: null,
+          Detail: false,
+          Env: null,
+        }),
+      );
+      items.push({
+        Value: "action:workflows",
+        Title: "Open workflows",
+        SearchTerms: ["workflows", "workflow", "runs", "automation", "definitions", "schedule"],
+        Icon: "workflows",
       });
     }
     run("action:search-threads", () => navigation.focusSearch());

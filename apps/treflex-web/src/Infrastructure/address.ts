@@ -1,7 +1,20 @@
+import { graphemePrefix } from "@t3tools/shared/graphemes";
 import { defineEffect, type Effect, implementation, type ResourceImplementation } from "treflex";
 
 /** A page over the thread view; the thread stays in the address underneath it. */
-export type IAddressView = { Kind: "settings"; Page: string } | { Kind: "usage" };
+export type IAddressView =
+  | { Kind: "settings"; Page: string }
+  | { Kind: "usage" }
+  | {
+      Kind: "workflows";
+      /** Needs you, rather than All runs. */
+      Queue: boolean;
+      Run: string | null;
+      /** The picked question's run shows in place of the question. */
+      Detail: boolean;
+      /** The environment a link named, which can be this one; null for this one. */
+      Env: string | null;
+    };
 
 /** What the address holds: the thread, or the unsent new thread and its project, and the page over it. */
 export interface IAddress {
@@ -26,42 +39,88 @@ interface IWriteAddressEffect extends Effect {
   $Type: "writeAddress";
   Address: IAddress;
   Push: boolean;
+  /** Marks a pushed entry as one that `stepBackEffect` closes by going back. */
+  Step?: boolean;
+}
+
+interface IStepBackEffect extends Effect {
+  $Type: "stepBack";
 }
 
 export const address = defineEffect<IAddressEffect, IAddress>("address", { settles: "sync" });
 
 export const writeAddressEffect = defineEffect<IWriteAddressEffect, void>("writeAddress");
 
+/** Goes back when this entry was pushed as a step, and says whether it did. */
+export const stepBackEffect = defineEffect<IStepBackEffect, boolean>("stepBack");
+
+const PARAM_MAX = 200;
+
+// Follows sliceParam in apps/web/src/routes/_chat.workflows.tsx.
+const shortParam = (value: string | null) => {
+  const held = value === null ? "" : graphemePrefix(value, PARAM_MAX).trim();
+  return held === "" ? null : held;
+};
+
+const viewOf = (params: URLSearchParams): IAddressView | null => {
+  const page = params.get("settings");
+  if (page !== null) return { Kind: "settings", Page: page };
+  if (params.has("usage")) return { Kind: "usage" };
+  if (!params.has("workflows")) return null;
+  const queue = params.get("workflows") === "queue";
+  return {
+    Kind: "workflows",
+    Queue: queue,
+    Run: shortParam(params.get("run")),
+    Detail: queue && params.get("detail") === "run",
+    Env: shortParam(params.get("env")),
+  };
+};
+
 const readAddress = (): IAddress => {
   const params = new URL(location.href).searchParams;
-  const page = params.get("settings");
   const newDraft = params.get("draft");
   return {
     Thread: params.get("thread"),
     NewThreadIn: params.get("new"),
     ...(newDraft === null ? {} : { Draft: newDraft }),
-    View:
-      page !== null
-        ? { Kind: "settings", Page: page }
-        : params.has("usage")
-          ? { Kind: "usage" }
-          : null,
+    View: viewOf(params),
   };
 };
 
+const VIEW_KEYS = ["settings", "usage", "workflows", "run", "detail", "env"];
+
+function writeView(params: URLSearchParams, view: IAddressView) {
+  if (view.Kind === "settings") params.set("settings", view.Page);
+  else if (view.Kind === "usage") params.set("usage", "");
+  else {
+    params.set("workflows", view.Queue ? "queue" : "");
+    if (view.Run !== null) params.set("run", view.Run);
+    if (view.Detail) params.set("detail", "run");
+    if (view.Env !== null) params.set("env", view.Env);
+  }
+}
+
 export const addressImpl = implementation(address, readAddress);
 
-export const writeAddressImpl = implementation(writeAddressEffect, ({ Address, Push }) => {
+export const writeAddressImpl = implementation(writeAddressEffect, ({ Address, Push, Step }) => {
   const url = new URL(location.href);
-  for (const key of ["thread", "new", "draft", "settings", "usage"]) url.searchParams.delete(key);
+  for (const key of ["thread", "new", "draft", ...VIEW_KEYS]) url.searchParams.delete(key);
   if (Address.Thread !== null) url.searchParams.set("thread", Address.Thread);
   if (Address.NewThreadIn !== null) url.searchParams.set("new", Address.NewThreadIn);
   if (Address.Draft !== undefined) url.searchParams.set("draft", Address.Draft);
-  if (Address.View?.Kind === "settings") url.searchParams.set("settings", Address.View.Page);
-  if (Address.View?.Kind === "usage") url.searchParams.set("usage", "");
+  if (Address.View !== null) writeView(url.searchParams, Address.View);
   if (url.href === location.href) return;
-  if (Push) history.pushState(null, "", url);
+  if (Push) history.pushState(Step === true ? STEP : null, "", url);
   else history.replaceState(null, "", url);
+});
+
+const STEP = "treflex-step";
+
+export const stepBackImpl = implementation(stepBackEffect, () => {
+  if (history.state !== STEP) return false;
+  history.back();
+  return true;
 });
 
 /** Reports the address the back and forward buttons move to. */

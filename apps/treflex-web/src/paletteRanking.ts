@@ -18,7 +18,14 @@ import {
 
 export const RECENT_THREAD_LIMIT = 12;
 
-export type IPaletteIcon = "new-thread" | "add-project" | "project" | "thread" | "focus" | "rename";
+export type IPaletteIcon =
+  | "new-thread"
+  | "add-project"
+  | "project"
+  | "thread"
+  | "focus"
+  | "rename"
+  | "workflows";
 
 export interface IPaletteItem {
   /** Unique across the palette: `action:…`, `project:<id>`, `thread:<id>`. */
