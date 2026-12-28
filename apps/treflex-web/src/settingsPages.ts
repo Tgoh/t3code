@@ -1304,7 +1304,7 @@ const LABS: ISettingsSection[] = [
         Description:
           "Share a thread with a guest who watches it live in a browser and sends messages you approve. Needs T3 Connect: sign in and link this machine in [Sharing & access](access). Turning it off stops every guest link.",
         Control: switchControl,
-        Applied: false,
+        Applied: true,
       }),
       serverRow("workflowsEnabled", {
         Id: WORKFLOWS_ID,

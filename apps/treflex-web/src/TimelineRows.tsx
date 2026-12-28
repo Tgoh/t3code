@@ -290,7 +290,11 @@ const attachmentResource = (file: IWireAttachment): AssetResource => ({
     : { fileName: file.name, mimeType: file.mimeType, disposition: "inline" as const }),
 });
 
-function UserAttachment(props: { environmentId: string; file: IWireAttachment; grouped: boolean }) {
+export function UserAttachment(props: {
+  environmentId: string;
+  file: IWireAttachment;
+  grouped: boolean;
+}) {
   return (
     <Show
       when={sentAttachmentKind(props.file) !== "unavailable"}
@@ -844,7 +848,7 @@ export function FoldHeader(props: IFoldHeaderProps) {
   );
 }
 
-function GuestName(props: { name: string }) {
+export function GuestName(props: { name: string }) {
   return (
     <p class="m-0 me-1 text-2xs text-guest-foreground">
       {props.name}

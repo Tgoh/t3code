@@ -67,6 +67,7 @@ import {
   respondRequestImpl,
   answerSecretImpl,
   checkSecretImpl,
+  createGuestLinkImpl,
   storeSecretImpl,
   answerLinkImpl,
   answerFeedbackImpl,
@@ -246,6 +247,7 @@ runtime.registerImplementation(stopLocalServerImpl);
 runtime.registerImplementation(respondRequestImpl);
 runtime.registerImplementation(answerSecretImpl);
 runtime.registerImplementation(checkSecretImpl);
+runtime.registerImplementation(createGuestLinkImpl);
 runtime.registerImplementation(storeSecretImpl);
 runtime.registerImplementation(answerLinkImpl);
 runtime.registerImplementation(answerFeedbackImpl);
