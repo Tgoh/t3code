@@ -558,6 +558,7 @@ const EnvironmentViewBody = () => {
   const onEdgeDragged = (size: ISidebarSize | null) => {
     if (size === null) return setEdgeDrag(null);
     if (size.Collapsed !== sidebar.collapsed()) sidebar.toggle();
+    if (size.Collapsed) return setEdgeDrag(null);
     void dispatch(setPreferences, environment, { SidebarWidth: size.Width }).finally(() =>
       setEdgeDrag(null),
     );

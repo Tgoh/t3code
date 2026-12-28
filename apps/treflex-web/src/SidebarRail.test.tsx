@@ -105,12 +105,16 @@ describe("SidebarRail", () => {
     expect(rail.onDone).toHaveBeenCalledExactlyOnceWith({ Width: 208, Collapsed: true });
   });
 
-  it("keeps nothing from an interrupted drag", () => {
+  it("keeps the width of an interrupted drag, but doesn't collapse for one", () => {
     using rail = mountRail();
+    rail.send("pointerdown", 300);
+    rail.send("pointermove", 340);
+    rail.send("pointercancel", 340);
+    expect(rail.onDone).toHaveBeenLastCalledWith({ Width: 340, Collapsed: false });
     rail.send("pointerdown", 300);
     rail.send("pointermove", 10);
     rail.send("pointercancel", 10);
-    expect(rail.onDone).toHaveBeenCalledExactlyOnceWith(null);
+    expect(rail.onDone).toHaveBeenLastCalledWith(null);
   });
 });
 

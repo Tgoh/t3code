@@ -16,6 +16,7 @@ interface IEdgeDrag {
   /** The pointer position that stands for a width of 0. */
   Left: number;
   Size: ISidebarSize;
+  WasCollapsed: boolean;
   Moved: boolean;
 }
 
@@ -44,13 +45,15 @@ function edgeDrag(
     release();
     props.onDone(null);
   });
-  const end = (event: IEdgeEvent, keep: boolean) => {
+  // An interrupted drag keeps its width, but never collapses or restores the sidebar.
+  const end = (event: IEdgeEvent, released: boolean) => {
     const drag = held.Drag;
     if (drag === null || drag.Pointer !== event.pointerId) return;
     release();
     const edge = event.currentTarget;
     if (edge.hasPointerCapture(drag.Pointer)) edge.releasePointerCapture(drag.Pointer);
-    props.onDone(keep && drag.Moved ? drag.Size : null);
+    const kept = drag.Moved && (released || drag.Size.Collapsed === drag.WasCollapsed);
+    props.onDone(kept ? drag.Size : null);
   };
   return {
     onPointerDown: (event: IEdgeEvent) => {
@@ -66,6 +69,7 @@ function edgeDrag(
           Width: Math.max(SIDEBAR_MIN_WIDTH, width),
           Collapsed: width < options.collapseBelow,
         },
+        WasCollapsed: width < options.collapseBelow,
         Moved: false,
       };
       document.body.style.cursor = options.cursor;

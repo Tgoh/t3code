@@ -85,7 +85,8 @@ export function MoveThreadDialog(props: {
         <DialogHeader>
           <DialogTitle>Move thread to project</DialogTitle>
           <DialogDescription>
-            The conversation stays with the thread. Files stay in their current folder.
+            The conversation stays with the thread. Files stay in their current folder. The next
+            message and any scheduled tasks run in the new project.
           </DialogDescription>
           <InputGroup>
             <InputGroupAddon>
