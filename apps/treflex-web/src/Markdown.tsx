@@ -174,7 +174,7 @@ import {
   threadLinkTarget,
 } from "./userMessage";
 import { useWorkspaceRoot } from "./workspaceRoot";
-import { colorScheme } from "./Preferences";
+import { codeTheme, colorScheme } from "./Preferences";
 import { editors, openInEditor, openInFileManager, openMode, openThreadLink } from "./Environment";
 import { openView, rendersMath, wordWrap } from "./Settings";
 import { type IWorkflowsView, viewHref } from "./Infrastructure/address";
@@ -2034,7 +2034,7 @@ function RunCommandButton(props: { command: string }) {
 function CodeToken(props: ITokenProps) {
   const environment = useProvider(Environment);
   const environmentWordWrap = useSelect(wordWrap, environment);
-  const environmentColorScheme = useSelect(colorScheme, environment);
+  const environmentCodeTheme = useSelect(codeTheme, environment);
   const code = () => of<Tokens.Code>(props);
   const fence = createMemo(() => fenceOf(code().lang), {
     equals: (a, b) => a.Language === b.Language && a.Title === b.Title,
@@ -2088,7 +2088,7 @@ function CodeToken(props: ITokenProps) {
   const wanted = createMemo(
     () =>
       !open() && !diagram() && !drawn() && !isPlainLanguage(fence().Language)
-        ? { Text: code().text, Language: fence().Language, Scheme: environmentColorScheme() }
+        ? { Text: code().text, Language: fence().Language, Scheme: environmentCodeTheme() }
         : null,
     {
       equals: (a, b) =>
@@ -2201,7 +2201,7 @@ function CodeToken(props: ITokenProps) {
             <Show
               when={
                 wasOpen() && !isPlainLanguage(fence().Language)
-                  ? `${environmentColorScheme()} ${fence().Language}`
+                  ? `${environmentCodeTheme()} ${fence().Language}`
                   : undefined
               }
               keyed
@@ -2217,7 +2217,7 @@ function CodeToken(props: ITokenProps) {
                 <StreamedCode
                   text={code().text}
                   language={fence().Language}
-                  scheme={environmentColorScheme()}
+                  scheme={environmentCodeTheme()}
                 />
               )}
             </Show>

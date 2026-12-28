@@ -35,6 +35,7 @@ it.each([
         }}
         class=""
         markdown={false}
+        codeTheme="light"
         isShortcut={() => false}
         draftKey={null}
         value="line one"

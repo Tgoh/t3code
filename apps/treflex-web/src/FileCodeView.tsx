@@ -18,7 +18,8 @@ import {
   useContext,
 } from "solid-js";
 
-import { THEME_NAMES } from "./codeHighlighter";
+import { codeThemeName } from "./codeHighlighter";
+import { codeScheme, type ICodeTheme } from "./codeThemes";
 import { DIFF_SURFACE_THEME_UNSAFE_CSS, fnv1a32 } from "./diffRendering";
 import { acquireDiffWorkers, followScheme } from "./diffWorkers";
 import { installFileEditorDismissal } from "./fileEditorDismissal";
@@ -36,8 +37,6 @@ import { toastManager } from "./ui/toastStore";
 // Follows apps/web/src/components/files/ReadOnlySourcePreview.tsx, updateFileLinkReveal in
 // FilePreviewPanel.tsx, and FILE_LINK_REVEAL_UNSAFE_CSS in fileSurfaceChrome.tsx. The kept
 // position is treflex's own (see README), not useFileLineReveal's scrollTop.
-
-type IScheme = keyof typeof THEME_NAMES;
 
 const REVEAL_ATTRIBUTE = "data-file-link-reveal";
 
@@ -132,7 +131,7 @@ export default function FileCodeView(props: {
   name: string;
   text: string;
   wrap: boolean;
-  scheme: IScheme;
+  scheme: ICodeTheme;
   /** Names the workspace file, so its reading position outlives the view; null forgets it. */
   positionKey: string | null;
   revealLine: number | null;
@@ -224,8 +223,8 @@ export default function FileCodeView(props: {
   const options = (): CodeViewOptions<INoteMark, undefined> => ({
     disableFileHeader: true,
     overflow: props.wrap ? "wrap" : "scroll",
-    theme: THEME_NAMES[props.scheme],
-    themeType: props.scheme,
+    theme: codeThemeName(props.scheme),
+    themeType: codeScheme(props.scheme),
     preferredHighlighter: "highlights",
     ...(props.large !== undefined && {
       tokenizeMaxLength: props.large.Highlight ? Number.POSITIVE_INFINITY : 0,

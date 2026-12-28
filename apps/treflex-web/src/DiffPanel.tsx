@@ -112,7 +112,8 @@ import {
   setDiffFilesCollapsed,
   toggleDiffWhitespace,
 } from "./ThreadSession";
-import { colorScheme, setPreferences } from "./Preferences";
+import { codeScheme } from "./codeThemes";
+import { codeTheme, setPreferences } from "./Preferences";
 import { openInEditor } from "./Environment";
 import { timestampFormat, wordWrap, writeSetting } from "./Settings";
 
@@ -283,7 +284,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
   const environmentState = useEntity(environment);
   const openThread = () => environmentState().Replica.OpenThreads[sessionState().ThreadId];
   const environmentWordWrap = useSelect(wordWrap, environment);
-  const environmentColorScheme = useSelect(colorScheme, environment);
+  const environmentCodeTheme = useSelect(codeTheme, environment);
   const environmentTimestampFormat = useSelect(timestampFormat, environment);
   const panel = () => props.panel;
   const settings = () => sessionDiffSettings();
@@ -319,7 +320,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
       ? toolCallDiff(held, sessionFileSearchRoot() ?? undefined)
       : null;
   });
-  const cacheScope = () => `diff-panel:${environmentColorScheme()}`;
+  const cacheScope = () => `diff-panel:${environmentCodeTheme()}`;
   const listDiffs = createListedDiffs();
   // Plain copies: each patch that lands runs through every file, which is slow on tracked state.
   const files = createMemo(() => panel().Files?.map((file) => ({ ...file })));
@@ -1029,7 +1030,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
                   files={shownFiles()}
                   split={settings().Split}
                   wrap={wrap()}
-                  scheme={environmentColorScheme()}
+                  scheme={environmentCodeTheme()}
                   listed={listed() !== null}
                   reveal={jump()}
                   onToggle={toggleFile}
@@ -1082,7 +1083,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
                     <DiffFileTree
                       label={`${scopeLabel()} files`}
                       files={treeFiles()}
-                      scheme={environmentColorScheme()}
+                      scheme={codeScheme(environmentCodeTheme())}
                       selected={openedAt()}
                       onSelect={pickFile}
                     />

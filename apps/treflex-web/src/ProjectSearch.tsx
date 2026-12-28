@@ -40,7 +40,8 @@ import { backKeys, NoProject } from "./FilePicker";
 import type { IContentMatch } from "./Infrastructure/commandEffects";
 import { arrowStep, stepHighlight } from "./listNavigation";
 import { FileIcon } from "./Markdown";
-import { colorScheme } from "./Preferences";
+import type { ICodeTheme } from "./codeThemes";
+import { codeTheme } from "./Preferences";
 import { openFile, projectName, searchRoot } from "./ThreadSession";
 import type { IThreadSession } from "./ThreadSession";
 import { cleanupRef } from "./ui/cleanupRef";
@@ -91,7 +92,7 @@ function ProjectContents(props: {
 }) {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
-  const scheme = useSelect(colorScheme, environment);
+  const scheme = useSelect(codeTheme, environment);
   const title = useSelect(projectName, () => props.session);
   const found = useProvider(ProjectContentSearch, emptyContentSearch);
   const foundState = useEntity(found);
@@ -375,7 +376,7 @@ function tokenStyle({ color, fontStyle = 0 }: ILineToken): JSX.CSSProperties {
 }
 
 // Follows apps/web/src/components/search/HighlightedSearchLine.tsx.
-function HighlightedLine(props: { match: IContentMatch; scheme: "light" | "dark" }) {
+function HighlightedLine(props: { match: IContentMatch; scheme: ICodeTheme }) {
   const [colored, setColored] = createSignal<{
     Line: string;
     Tokens: readonly ILineToken[];

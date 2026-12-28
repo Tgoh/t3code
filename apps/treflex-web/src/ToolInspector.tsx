@@ -50,7 +50,7 @@ import { cleanupRef } from "./ui/cleanupRef";
 import { ADDED_TEXT, REMOVED_TEXT } from "./ui/notes";
 import { answeredQuestions, formatWorkspaceRelativePath, workLogEntry } from "./workLog";
 import { useWorkspaceRoot } from "./workspaceRoot";
-import { colorScheme } from "./Preferences";
+import { codeTheme } from "./Preferences";
 import { useProvider, useSelect } from "treflex-solid";
 
 /** The item types whose expanded row shows stock's per-tool detail. */
@@ -85,16 +85,16 @@ const withJsonWrapPoints = (html: string) =>
 
 function HighlightedText(props: { text: string; language: string }) {
   const environment = useProvider(Environment);
-  const environmentColorScheme = useSelect(colorScheme, environment);
+  const environmentCodeTheme = useSelect(codeTheme, environment);
   const [loads, setLoads] = createSignal(0);
   const html = createMemo(() => {
     loads();
-    const markup = cachedHighlight(props.text, props.language, environmentColorScheme());
+    const markup = cachedHighlight(props.text, props.language, environmentCodeTheme());
     return markup !== null && props.language === "json" ? withJsonWrapPoints(markup) : markup;
   });
   createEffect(
     () =>
-      html() === null ? ([props.text, props.language, environmentColorScheme()] as const) : null,
+      html() === null ? ([props.text, props.language, environmentCodeTheme()] as const) : null,
     (missing) => {
       if (missing === null) return;
       void highlight(...missing).then(
@@ -367,11 +367,11 @@ function FileSearchResults(props: {
 // Follows FileReadResult in apps/web/src/components/chat/FileReadResult.tsx.
 function FileReadResult(props: { excerpt: FileReadExcerpt; workspaceRoot: string | undefined }) {
   const environment = useProvider(Environment);
-  const environmentColorScheme = useSelect(colorScheme, environment);
+  const environmentCodeTheme = useSelect(codeTheme, environment);
   const [viewport, setViewport] = createSignal<HTMLDivElement>();
   const [highlighted, setHighlighted] = createSignal<ReadonlyArray<HighlightedChunk>>();
   createEffect(
-    () => [viewport(), props.excerpt, environmentColorScheme()] as const,
+    () => [viewport(), props.excerpt, environmentCodeTheme()] as const,
     ([root, excerpt, scheme]) => {
       setHighlighted(undefined);
       if (root === undefined) return;

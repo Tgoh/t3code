@@ -108,7 +108,7 @@ import { choosePreviousWorktree } from "./newThreadWorkspace";
 import { ExtensionStatusBanner, MovedBranchBanner } from "./NoticeBanners";
 import { useOverlays } from "./overlays";
 import { duplicateKeys, PastedKeyChips } from "./PastedKeys";
-import { shownStage } from "./Preferences";
+import { codeTheme, shownStage } from "./Preferences";
 import { workspaceFolder } from "./missingWorkspace";
 import { cloneSendBlock, ProjectCloneBanner, useProjectClone } from "./ProjectClone";
 import { type IPromptHistoryPosition, stepPromptHistory } from "./promptHistory";
@@ -630,6 +630,7 @@ export function Composer(props: {
   const environmentState = useEntity(environment);
   const environmentSendShortcut = useSelect(sendShortcut, environment);
   const environmentFormatsMarkdown = useSelect(formatsMarkdown, environment);
+  const environmentCodeTheme = useSelect(codeTheme, environment);
   const session = useProvider(ThreadSession);
   const sessionState = useEntity(session);
   const sessionStoppingRun = useSelect(stoppingRun, session);
@@ -1528,6 +1529,7 @@ export function Composer(props: {
           }}
           class={HIDDEN_COLLAPSED}
           markdown={environmentFormatsMarkdown()}
+          codeTheme={environmentCodeTheme()}
           isShortcut={(event) => navigation.command(event) !== null}
           draftKey={answering() ? null : held().ThreadId}
           held={sendHeld()}

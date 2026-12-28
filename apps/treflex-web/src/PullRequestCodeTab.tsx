@@ -47,7 +47,8 @@ import {
   TriangleAlert,
 } from "./icons";
 import { HostMedia } from "./Markdown";
-import { colorScheme, setPreferences } from "./Preferences";
+import { codeScheme } from "./codeThemes";
+import { codeTheme, setPreferences } from "./Preferences";
 import {
   foldDiffFile,
   foldDiffFiles,
@@ -539,7 +540,7 @@ function CodeTab(props: { code: IPullRequestCode }) {
   const dispatch = useDispatch();
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
-  const scheme = useSelect(colorScheme, environment);
+  const scheme = useSelect(codeTheme, environment);
   const wrapSetting = useSelect(wordWrap, environment);
   const loading = useInFlight(loadDiffPage, panel);
   const [wrapChoice, setWrapChoice] = createSignal<boolean | null>(null);
@@ -1126,7 +1127,7 @@ function CodeTab(props: { code: IPullRequestCode }) {
                   <DiffFileTree
                     label={`Pull request #${detail().number} files`}
                     files={treeFiles()}
-                    scheme={scheme()}
+                    scheme={codeScheme(scheme())}
                     selected={null}
                     onSelect={(path) => void dispatch(revealDiffFile, panel().$Id, path)}
                     footer={

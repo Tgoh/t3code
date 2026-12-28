@@ -12,14 +12,15 @@ import {
 } from "@pierre/diffs";
 import { getFiletypeFromFileName } from "@pierre/diffs/utils/getFiletypeFromFileName";
 
+import { codeScheme, type ICodeTheme, themeSyntax } from "./codeThemes";
 import { createIncrementalHighlightedDocument, highlightCodeToHast } from "./stockFiles";
 
 // Follows apps/web/src/lib/syntaxHighlighting.ts, readableSyntaxTheme.ts and diffRendering.ts
-// (DIFF_THEME_NAMES), and UncachedShikiCodeBlock in
+// (DIFF_THEME_NAMES, resolveDiffThemeName), and UncachedShikiCodeBlock in
 // apps/web/src/components/chat/MarkdownCodeBlock.tsx.
 
 const READABLE_LIGHT_THEME_NAME = "t3-light";
-export const THEME_NAMES = { light: READABLE_LIGHT_THEME_NAME, dark: "pierre-dark" } as const;
+const THEME_NAMES = { light: READABLE_LIGHT_THEME_NAME, dark: "pierre-dark" } as const;
 
 setCustomExtension("luau", "lua");
 setCustomExtension("xsl", "xml");
@@ -83,53 +84,86 @@ registerCustomTheme(
   "zed",
 );
 
+const registered = new Set<string>();
+
+/** The name Pierre knows a code theme by. */
+export function codeThemeName(theme: ICodeTheme): string {
+  if (theme === "light" || theme === "dark") return THEME_NAMES[theme];
+  const syntax = themeSyntax(theme);
+  const standard = THEME_NAMES[codeScheme(theme)];
+  if (syntax === null) return standard;
+  if (registered.has(theme)) return theme;
+  registered.add(theme);
+  registerCustomTheme(
+    theme,
+    async () => {
+      const base = await getResolvedOrResolveTheme(standard, "highlights");
+      if (!base.zed) throw new Error(`${standard} has no Highlights palette`);
+      const foreground = syntax.foreground?.color;
+      return {
+        ...base.zed,
+        name: theme,
+        style: {
+          ...base.zed.style,
+          ...(foreground ? { "editor.foreground": foreground } : {}),
+          syntax,
+        },
+      };
+    },
+    "zed",
+  );
+  return theme;
+}
+
 const highlighters = new Map<string, Promise<DiffsHighlighter>>();
 
-function highlighterFor(language: string): Promise<DiffsHighlighter> {
-  const held = highlighters.get(language);
+function highlighterFor(language: string, theme: ICodeTheme): Promise<DiffsHighlighter> {
+  const name = codeThemeName(theme);
+  const key = `${name} ${language}`;
+  const held = highlighters.get(key);
   if (held) return held;
   const loading = getSharedHighlighter({
-    themes: Object.values(THEME_NAMES),
+    themes: [...new Set([...Object.values(THEME_NAMES), name])],
     langs: [language as SupportedLanguages],
     // Highlights' WASM lexers are much faster than Shiki's regex engine and never backtrack.
     preferredHighlighter: "highlights",
   }).catch((error: unknown) => {
     if (language === "text") {
-      highlighters.delete(language);
+      highlighters.delete(key);
       throw error;
     }
-    return highlighterFor("text");
+    return highlighterFor("text", theme);
   });
-  highlighters.set(language, loading);
+  highlighters.set(key, loading);
   return loading;
 }
 
 /** A stream tokenizer for the file at `path`, or null when it has no syntax to highlight. */
 export async function createFileTokenizer(
   path: string,
-  scheme: "light" | "dark",
+  theme: ICodeTheme,
 ): Promise<DiffsStreamTokenizer | null> {
   const language = getFiletypeFromFileName(path);
   if (language === "text") return null;
-  const highlighter = await highlighterFor(language);
+  const highlighter = await highlighterFor(language, theme);
   return highlighter.createStreamTokenizer({
     lang: language,
-    theme: THEME_NAMES[scheme],
+    theme: codeThemeName(theme),
     tokenizeMaxLineLength: 1_000,
   });
 }
 
 /** The colored tokens of each line. */
-export async function highlightToTokens(code: string, language: string, scheme: "light" | "dark") {
-  const highlighter = await highlighterFor(language);
-  return highlighter.codeToTokens(code, { lang: language, theme: THEME_NAMES[scheme] }).tokens;
+export async function highlightToTokens(code: string, language: string, theme: ICodeTheme) {
+  const highlighter = await highlighterFor(language, theme);
+  return highlighter.codeToTokens(code, { lang: language, theme: codeThemeName(theme) }).tokens;
 }
 
 /** The colored tokens of one line of the file at `path`, or null when it has no syntax. */
-export async function highlightLine(path: string, line: string, scheme: "light" | "dark") {
+export async function highlightLine(path: string, line: string, theme: ICodeTheme) {
   const language = getFiletypeFromFileName(path);
   if (language === "text") return null;
-  return (await highlightToTokens(line, language, scheme))[0] ?? null;
+  return (await highlightToTokens(line, language, theme))[0] ?? null;
 }
 
 /** Highlights code still being written into an element, touching only the lines that changed. */
@@ -142,10 +176,10 @@ export interface IStreamedHighlight {
 export async function streamHighlight(
   container: HTMLElement,
   language: string,
-  scheme: "light" | "dark",
+  codeTheme: ICodeTheme,
 ): Promise<IStreamedHighlight> {
-  const highlighter = await highlighterFor(language);
-  const theme = THEME_NAMES[scheme];
+  const highlighter = await highlighterFor(language, codeTheme);
+  const theme = codeThemeName(codeTheme);
   const read = createIncrementalHighlightedDocument(highlighter, language, theme);
   const documentOf = (code: string) => {
     try {
@@ -186,10 +220,10 @@ export async function streamHighlight(
 export async function highlightToHtml(
   code: string,
   language: string,
-  scheme: "light" | "dark",
+  codeTheme: ICodeTheme,
 ): Promise<string> {
-  const highlighter = await highlighterFor(language);
-  const theme = THEME_NAMES[scheme];
+  const highlighter = await highlighterFor(language, codeTheme);
+  const theme = codeThemeName(codeTheme);
   try {
     return highlighter.codeToHtml(code, { lang: language, theme });
   } catch {

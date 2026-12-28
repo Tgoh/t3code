@@ -15,6 +15,7 @@ import {
   action,
 } from "treflex";
 
+import { codeThemeFor, type ICodeTheme } from "./codeThemes";
 import type { IAppearanceMode, IColorScheme } from "./colorScheme";
 import { type IStageMark, serverStage, stageMark, themeShowsArt } from "./environmentIdentity";
 import { appliedTheme, bootTheme, type IAppliedTheme } from "./themes";
@@ -217,6 +218,12 @@ export function* paintedTheme(draft: IEnvironment): SelectorGenerator<IAppliedTh
 
 export function* colorScheme(draft: IEnvironment): SelectorGenerator<IColorScheme> {
   return (yield* paintedTheme(draft)).Scheme;
+}
+
+/** What code is colored in, wherever it shows. */
+export function* codeTheme(draft: IEnvironment): SelectorGenerator<ICodeTheme> {
+  const { Scheme, Syntax } = yield* paintedTheme(draft);
+  return codeThemeFor(Scheme, Syntax);
 }
 
 export function* shownStage(draft: IEnvironment): SelectorGenerator<IStageMark> {
