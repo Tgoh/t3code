@@ -253,8 +253,9 @@ function useTurnState() {
 }
 
 // Follows ScrollToEndButton in apps/web/src/components/chat/TimelineOverlays.tsx.
-function ScrollToEnd(props: { onClick: () => void }) {
-  const waiting = useSelect(childrenWaiting, useProvider(ThreadSession));
+function ScrollToEnd(props: { approval: boolean; onClick: () => void }) {
+  const childWaiting = useSelect(childrenWaiting, useProvider(ThreadSession));
+  const waiting = () => (props.approval ? "Approval waiting" : childWaiting());
   return (
     <Button
       variant="glass"
@@ -995,7 +996,10 @@ const ThreadConversationBody = (
         </div>
         <div class={COMPOSER_LANE} ref={lane}>
           <Show when={!stuck()}>
-            <ScrollToEnd onClick={() => goToEnd("button")} />
+            <ScrollToEnd
+              approval={shownApprovalIds().length > 0}
+              onClick={() => goToEnd("button")}
+            />
           </Show>
           <TurnStatus state={turnState()} checklist={checklist()} />
           <For each={threadPendingOtherIds()}>
