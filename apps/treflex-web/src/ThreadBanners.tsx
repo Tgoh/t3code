@@ -11,7 +11,6 @@ import { FOCUS_OPEN_COMPOSER_EVENT } from "./composerFocus";
 import { ComposerSetupDialogs } from "./ComposerSetupDialogs";
 import Environment from "./Environment";
 import { Info, X } from "./icons";
-import { checkWorkspace, workspaceFolder } from "./missingWorkspace";
 import { dismissProviderStatus, type IProviderNotice, providerNotice } from "./providerStatus";
 import { checkProviders } from "./Settings";
 import { ThreadErrorBanner } from "./ThreadErrorBanner";
@@ -32,10 +31,7 @@ function focusComposer(): null {
 /** What needs saying above a thread. It floats, so showing or closing one moves no message. */
 export function ThreadBanners() {
   const session = useProvider(ThreadSession);
-  const sessionState = useEntity(session);
   const error = useSelect(threadError, session);
-  const folder = useSelect(workspaceFolder, session);
-  const checking = useInFlight(checkWorkspace, () => sessionState());
   const model = useSelect(effectiveModel, session);
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
@@ -72,14 +68,6 @@ export function ThreadBanners() {
         {(shown) => (
           <ThreadErrorBanner
             error={shown()}
-            folderCheck={
-              folder() === "missing"
-                ? {
-                    checking: checking(),
-                    onCheck: () => void dispatch(checkWorkspace, session),
-                  }
-                : null
-            }
             onDismiss={() => void dispatch(dismissThreadError, session, shown())}
           />
         )}

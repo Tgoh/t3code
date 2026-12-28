@@ -40,6 +40,7 @@ import HistoryWindow, { loadEarlier, type IHistoryWindow } from "./HistoryWindow
 import { type IThreadMenuItem, ThreadMenu, UsageRing } from "./HeaderActions";
 import { ChevronDown } from "./icons";
 import { isEditable } from "./keybindings";
+import { MissingWorkspaceNotice } from "./MissingWorkspaceNotice";
 import { IssuePanel } from "./IssuePanel";
 import { threadIssues } from "./LinkedIssues";
 import {
@@ -924,6 +925,7 @@ const ThreadConversationBody = (
                 {(id) => <PendingApproval state={threadState().RuntimeRequests[id]!} />}
               </For>
               <ThreadNow />
+              <MissingWorkspaceNotice />
             </div>
             <Show when={threadThreadLoadError()}>
               {(error) => (

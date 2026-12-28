@@ -750,9 +750,10 @@ export function* queueWorkflow(draft: IThreadSession): SelectorGenerator<IQueueW
     providerSessions: Object.values(open.ProviderSessions),
     turnItems: Object.values(open.TurnItems),
   } as never);
+  const missing = (yield* workspaceFolder(draft)) === "missing";
   return {
-    CanSendNow: state.canSendNow,
-    CanSteer: state.canPromoteToSteer,
+    CanSendNow: !missing && state.canSendNow,
+    CanSteer: !missing && state.canPromoteToSteer,
     PromoteSkipsCompaction: state.promoteSkipsCompaction,
     ActiveRunId: state.activeRun?.id ?? null,
     // Follows canSendRun in apps/web/src/components/chat/QueuedRunsControl.tsx.
@@ -1983,7 +1984,7 @@ function* startTurn(
  */
 export function* compactionOffer(draft: IThreadSession): SelectorGenerator<number | null> {
   // A fresh session doesn't inherit the history this would compact.
-  if (draft.FreshSession) return null;
+  if (draft.FreshSession || (yield* workspaceFolder(draft)) === "missing") return null;
   const tokens = yield* select(compactionCandidate, draft);
   return tokens === null || COMPACT_COMMAND_PATTERN.test(draft.Draft.trim()) ? null : tokens;
 }
@@ -2081,6 +2082,7 @@ export const send = action(
     const fileIds = draft.Attachments.map((file) => file.Id);
     if ((text === "" && fileIds.length === 0) || (yield* inFlight(editFromHere, draft))) return;
     if (yield* inFlight([resumeStopped, controlGoal], draft)) return;
+    if ((yield* select(workspaceFolder, draft)) === "missing") return;
     if (yield* waitsForFile(draft)) return;
     if (yield* runSlashCommand(draft, text)) return;
     const contexts = referencedRecords(text, draft.Contexts);
@@ -2357,7 +2359,7 @@ export function* threadError(draft: IThreadSession): SelectorGenerator<IThreadEr
   const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
   if (open === undefined) return null;
   const error = threadRuntimeError(open);
-  if (blamesWorkspace(error)) return (yield* workspaceFolder(draft)) === "missing" ? error : null;
+  if (blamesWorkspace(error)) return null;
   return shownThreadError(error, draft.DismissedErrors);
 }
 
