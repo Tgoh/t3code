@@ -45,6 +45,7 @@ import { CheckboxMark } from "./ui/Checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./ui/Collapsible";
 import { Kbd } from "./ui/Kbd";
 import { RadioMark } from "./ui/RadioGroup";
+import { ScrollArea } from "./ui/ScrollArea";
 import { cleanupRef } from "./ui/cleanupRef";
 import { BANNER, BANNER_BODY, BANNER_FRAME, BANNER_TITLE, ERROR_TEXT } from "./ui/notice";
 import {
@@ -425,7 +426,7 @@ const PendingQuestionBody = (
     progress().CustomAnswer.trim() === "" && progress().SelectedOptionValues.includes(optionValue);
 
   let options: HTMLDivElement | undefined;
-  let scroller: HTMLDivElement | undefined;
+  let content: HTMLDivElement | undefined;
 
   // Closing the question removes its focused box, whose `focusout` then fires inside the disposal.
   const [answerBoxFocused, setAnswerBoxFocused] = createSignal(false, { ownedWrite: true });
@@ -472,6 +473,7 @@ const PendingQuestionBody = (
   createEffect(
     () => progress().Question?.id,
     () => {
+      const scroller = content?.closest("[data-slot=scroll-area-viewport]");
       if (scroller) scroller.scrollTop = 0;
     },
     { defer: true },
@@ -560,68 +562,74 @@ const PendingQuestionBody = (
               </span>
             </CollapsibleTrigger>
             <CollapsiblePanel>
-              <div
-                ref={scroller}
-                class="max-h-[min(50vh,28rem)] overflow-auto pt-0 pr-4 pb-1 pl-[22px] wrap-anywhere"
+              <ScrollArea
+                radius="none"
+                scrollFade
+                overlayScrollbars
+                class="max-h-[min(50vh,28rem)]"
               >
-                <div class="pt-0.5 text-[color-mix(in_srgb,var(--foreground)_85%,transparent)]">
-                  <Markdown text={question().question} fromUser />
-                </div>
-                <div ref={options} class="mt-1.5 -ml-1.5" onFocusOut={keepFocus}>
-                  <For each={question().options}>
-                    {(option, index) => {
-                      const value = () => option.value ?? option.label;
-                      return (
-                        <div>
-                          <button
-                            type="button"
-                            class="flex w-full cursor-pointer items-start gap-2.5 rounded-[6px] border-0 bg-transparent py-1.5 pr-0 pl-1.5 text-start [font:inherit] text-[color-mix(in_srgb,var(--foreground)_70%,transparent)] hover:enabled:not-aria-pressed:bg-[color-mix(in_srgb,var(--muted)_30%,transparent)] focus-visible:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--primary)_25%,transparent)] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 aria-pressed:text-foreground"
-                            aria-pressed={selected(value()) ? "true" : "false"}
-                            disabled={locked()}
-                            onClick={() => choose(question(), value())}
-                          >
-                            <span class={`${QUESTION_MARK} min-w-0`}>
-                              <Show
-                                when={question().multiSelect}
-                                fallback={<RadioMark checked={selected(value())} />}
-                              >
-                                <CheckboxMark checked={selected(value())} variant="contrast" />
-                              </Show>
-                            </span>
-                            <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-                              <span class="text-[14px] leading-5 font-medium">{option.label}</span>
-                              <Show when={option.description !== option.label}>
-                                <span class="text-[12px] text-secondary-label">
-                                  {option.description}
+                <div ref={content} class="pt-0 pr-4 pb-1 pl-[22px] wrap-anywhere">
+                  <div class="pt-0.5text-[color-mix(in_srgb,var(--foreground)_85%,transparent)]">
+                    <Markdown text={question().question} fromUser />
+                  </div>
+                  <div ref={options} class="mt-1.5 -ml-1.5" onFocusOut={keepFocus}>
+                    <For each={question().options}>
+                      {(option, index) => {
+                        const value = () => option.value ?? option.label;
+                        return (
+                          <div>
+                            <button
+                              type="button"
+                              class="flex w-full cursor-pointer items-start gap-2.5 rounded-[6px] border-0 bg-transparent py-1.5 pr-0 pl-1.5 text-start [font:inherit] text-[color-mix(in_srgb,var(--foreground)_70%,transparent)] hover:enabled:not-aria-pressed:bg-[color-mix(in_srgb,var(--muted)_30%,transparent)] focus-visible:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--primary)_25%,transparent)] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 aria-pressed:text-foreground"
+                              aria-pressed={selected(value()) ? "true" : "false"}
+                              disabled={locked()}
+                              onClick={() => choose(question(), value())}
+                            >
+                              <span class={`${QUESTION_MARK} min-w-0`}>
+                                <Show
+                                  when={question().multiSelect}
+                                  fallback={<RadioMark checked={selected(value())} />}
+                                >
+                                  <CheckboxMark checked={selected(value())} variant="contrast" />
+                                </Show>
+                              </span>
+                              <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+                                <span class="text-[14px] leading-5 font-medium">
+                                  {option.label}
+                                </span>
+                                <Show when={option.description !== option.label}>
+                                  <span class="text-[12px] text-secondary-label">
+                                    {option.description}
+                                  </span>
+                                </Show>
+                              </span>
+                              <Show when={index() < 9}>
+                                <span class={`${QUESTION_MARK} min-w-6`}>
+                                  <Kbd>{`${badgePrefix()}${index() + 1}`}</Kbd>
                                 </span>
                               </Show>
-                            </span>
-                            <Show when={index() < 9}>
-                              <span class={`${QUESTION_MARK} min-w-6`}>
-                                <Kbd>{`${badgePrefix()}${index() + 1}`}</Kbd>
-                              </span>
+                            </button>
+                            <Show when={option.preview}>
+                              {(preview) => (
+                                <div class="pt-0 pr-2 pb-1.5 pl-8 text-[12px] text-[color-mix(in_srgb,var(--foreground)_70%,transparent)]">
+                                  <Markdown text={preview()} fromUser />
+                                </div>
+                              )}
                             </Show>
-                          </button>
-                          <Show when={option.preview}>
-                            {(preview) => (
-                              <div class="pt-0 pr-2 pb-1.5 pl-8 text-[12px] text-[color-mix(in_srgb,var(--foreground)_70%,transparent)]">
-                                <Markdown text={preview()} fromUser />
-                              </div>
-                            )}
-                          </Show>
-                        </div>
-                      );
-                    }}
-                  </For>
+                          </div>
+                        );
+                      }}
+                    </For>
+                  </div>
+                  <Show when={requestAnswerError()}>
+                    {(error) => (
+                      <p class={`${QUESTION_NOTE} text-error-foreground`}>
+                        Couldn't answer: {error()}
+                      </p>
+                    )}
+                  </Show>
                 </div>
-                <Show when={requestAnswerError()}>
-                  {(error) => (
-                    <p class={`${QUESTION_NOTE} text-error-foreground`}>
-                      Couldn't answer: {error()}
-                    </p>
-                  )}
-                </Show>
-              </div>
+              </ScrollArea>
             </CollapsiblePanel>
           </Collapsible>
         )}

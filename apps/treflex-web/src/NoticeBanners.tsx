@@ -35,6 +35,7 @@ import { cleanupRef } from "./ui/cleanupRef";
 import { BANNER, BANNER_TITLE } from "./ui/notice";
 import { PopoverPopup } from "./ui/Popover";
 import { Presence } from "./ui/Presence";
+import { ScrollArea } from "./ui/ScrollArea";
 
 const keepCaret = (event: MouseEvent) => event.preventDefault();
 
@@ -103,9 +104,11 @@ function DetailsButton(props: { label: string; children: JSX.Element }) {
             class="max-w-[min(30rem,calc(100vw-2rem))]"
             onClose={() => setOpen(false)}
           >
-            <p class="max-h-40 overflow-auto wrap-anywhere whitespace-pre-wrap select-text">
-              {props.children}
-            </p>
+            <ScrollArea radius="none" scrollFade overlayScrollbars class="max-h-[min(24rem,40dvh)]">
+              <p class="wrap-anywhere whitespace-pre-wrap select-text [[data-has-overflow-y]>&]:pe-2">
+                {props.children}
+              </p>
+            </ScrollArea>
           </PopoverPopup>
         )}
       </Presence>
