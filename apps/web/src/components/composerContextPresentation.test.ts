@@ -2,10 +2,8 @@ import { ChatAttachmentId, ComposerContextId, EnvironmentId } from "@t3tools/con
 import { describe, expect, it } from "vite-plus/test";
 
 import { composerFileNeedsReattach } from "~/composerDraftStore";
-import {
-  attachmentContextRecord,
-  isSameComposerContextPayload,
-} from "~/lib/composerContextRecords";
+import { isSameComposerContextPayload } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import { attachmentContextRecord } from "~/lib/composerContextRecords";
 import {
   composerContextRecordsFromDraft,
   uploadedContextRecordFromDraft,

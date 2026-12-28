@@ -3,6 +3,7 @@ import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-action
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+import { faviconUrlForOrigin } from "@t3tools/shared/favicon";
 import { fileBasename } from "@t3tools/shared/path";
 import {
   createEffect,
@@ -17,6 +18,8 @@ import {
 } from "solid-js";
 import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
+import { browserTabTitle, pageOf, tabUrl } from "./Browser";
+import { BrowserProfileItems } from "./BrowserProfiles";
 import { copyText } from "./clipboard";
 import Environment, { openSideThread } from "./Environment";
 import { fileDraftKey } from "./FileDrafts";
@@ -24,8 +27,10 @@ import {
   Bot,
   ChevronLeft,
   ChevronRight,
+  Earth,
   FileDiff,
   Files,
+  Link2,
   Maximize2,
   MessagesSquare,
   Minimize2,
@@ -36,12 +41,15 @@ import {
 import { shortcutLabel, withShortcut } from "./keybindings";
 import { FileIcon } from "./Markdown";
 import { useNavigation } from "./navigation";
-import { isPreviewTab, type ISurface, surfaceId, surfaceOf } from "./RightPanel";
+import { IssueStateIcon } from "./issueLook";
+import { PullRequestIcon, pullRequestLook } from "./pullRequestLook";
+import { type IRightPanel, isPreviewTab, type ISurface, surfaceId, surfaceOf } from "./RightPanel";
 import { confirmTerminalClose } from "./Settings";
 import { statusInput, subagentRequests } from "./Shell";
 import { CLOSE_SELECTED_TABS_EVENT, OPEN_SURFACE_MENU_EVENT } from "./shortcuts";
 import { SidebarToggle } from "./Sidebar";
 import { SURFACE_ICONS } from "./SurfaceLauncher";
+import { subagentsTab } from "./subagentsOverview";
 import { type ISurfaceAction, type ISurfaceKind, shortcutAction } from "./surfaces";
 import { createTabDrag } from "./tabDrag";
 import { terminalTabLabels } from "./Terminal";
@@ -51,11 +59,21 @@ import ThreadSession, {
   hideRightPanel,
   keepFile,
   moveSurfaces,
+  openBrowserTab,
+  panels,
   showSurface,
   toggleMaximized,
 } from "./ThreadSession";
 import { Button } from "./ui/Button";
-import { MenuItem, MenuPopup, MenuShortcut, openMenuFromKeys } from "./ui/Menu";
+import {
+  MenuItem,
+  MenuPopup,
+  MenuShortcut,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
+  openMenuFromKeys,
+} from "./ui/Menu";
 import { PanelTabCloseButton } from "./ui/PanelTabCloseButton";
 import { Presence } from "./ui/Presence";
 import { ScrollArea } from "./ui/ScrollArea";
@@ -88,7 +106,11 @@ const preventMiddleButton = (event: MouseEvent) => {
 
 function useTabInfo() {
   const environmentState = useEntity(useProvider(Environment));
-  const terminals = useSelect(terminalTabLabels, useProvider(ThreadSession));
+  const session = useProvider(ThreadSession);
+  const sessionState = useEntity(session);
+  const terminals = useSelect(terminalTabLabels, session);
+  const subagents = useSelect(subagentsTab, session);
+  const browserTab = (tabId: string) => sessionState().Browser.Tabs[tabId] ?? null;
   const shellState = () => environmentState().Replica.Shell;
   const requests = useSelect(subagentRequests, shellState);
   const threadOf = (threadId: string) =>
@@ -96,12 +118,16 @@ function useTabInfo() {
     environmentState().Replica.OpenThreads[threadId]?.Thread ??
     null;
   return {
-    /** The names of the shells that closing these tabs would end. */
-    shellsIn: (ids: readonly string[]): string[] => ids.flatMap((id) => terminals()[id] ?? []),
     title: (surface: ISurface): string => {
       if (surface.Kind === "terminal") return terminals()[surfaceId(surface)]?.[0] ?? "Terminal";
       if (surface.Kind === "diff") return "Diff";
       if (surface.Kind === "files") return "Files";
+      if (surface.Kind === "browser") return browserTabTitle(browserTab(surface.TabId));
+      if (surface.Kind === "pullRequests") return "Linked items";
+      if (surface.Kind === "issue")
+        return surface.Panel.Detail?.displayKey ?? surface.Panel.DisplayKey;
+      if (surface.Kind === "subagents") return "Subagents";
+      if (surface.Kind === "pullRequest") return `#${surface.Panel.Reference.Number}`;
       if (surface.Kind === "file") {
         const { Source } = surface.Panel;
         return Source.Kind === "attachment"
@@ -118,8 +144,20 @@ function useTabInfo() {
       surface.Kind === "file" &&
       surface.Panel.Source.Kind === "workspace" &&
       environmentState().Local.FileDrafts[fileDraftKey(surface.Panel.Source)] !== undefined,
+    favicon: (tabId: string): string | null => {
+      const tab = browserTab(tabId);
+      return tab === null ? null : faviconUrlForOrigin(tabUrl(tab), 32);
+    },
     sideChat: (threadId: string) => threadOf(threadId)?.lineage.sideChat === true,
     state: (surface: ISurface): ITabState | null => {
+      if (surface.Kind === "subagents") {
+        const status = subagents().Status;
+        return status === "approval"
+          ? "needs approval"
+          : status === "user_input"
+            ? "needs input"
+            : status;
+      }
       if (surface.Kind !== "thread") return null;
       const thread = shellState().Threads[surface.ThreadId];
       if (thread === undefined) return null;
@@ -134,6 +172,37 @@ function useTabInfo() {
 }
 
 type ITabInfo = ReturnType<typeof useTabInfo>;
+
+/** What the tabs say in a panel that holds only pull requests. */
+export const PULL_REQUEST_TABS: ITabInfo = {
+  title: (surface) =>
+    surface.Kind === "pullRequest" ? `#${surface.Panel.Reference.Number}` : "Pull request",
+  unsaved: () => false,
+  favicon: () => null,
+  sideChat: () => false,
+  state: () => null,
+};
+
+function BrowserTabIcon(props: { favicon: string | null }) {
+  const [failed, setFailed] = createSignal<string | null>(null);
+  return (
+    <Show
+      when={props.favicon !== failed() && props.favicon}
+      fallback={<Earth class="size-3 shrink-0" />}
+    >
+      {(source) => (
+        <img
+          src={source()}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          class="size-3 shrink-0 rounded-sm object-contain"
+          onError={() => setFailed(source())}
+        />
+      )}
+    </Show>
+  );
+}
 
 function Tab(props: {
   id: string;
@@ -211,6 +280,18 @@ function Tab(props: {
           <Match when={props.surface.Kind === "files"}>
             <Files class="size-3" />
           </Match>
+          <Match when={props.surface.Kind === "browser" ? props.surface.TabId : null}>
+            {(tabId) => <BrowserTabIcon favicon={props.info.favicon(tabId())} />}
+          </Match>
+          <Match when={props.surface.Kind === "pullRequests"}>
+            <Link2 class="size-3" />
+          </Match>
+          <Match when={props.surface.Kind === "pullRequest" ? props.surface.Panel : null}>
+            {(panel) => <PullRequestIcon look={pullRequestLook(panel().Detail)} class="size-3" />}
+          </Match>
+          <Match when={props.surface.Kind === "issue" ? props.surface.Panel : null}>
+            {(panel) => <IssueStateIcon state={panel().Detail?.state ?? null} class="size-3" />}
+          </Match>
           <Match when={props.surface.Kind === "file"}>
             <FileIcon path={title()} class="size-3" />
             <Show when={props.info.unsaved(props.surface)}>
@@ -221,24 +302,25 @@ function Tab(props: {
               />
             </Show>
           </Match>
+          <Match when={props.surface.Kind === "subagents"}>
+            <Bot class="size-3" />
+          </Match>
           <Match when={props.surface.Kind === "thread" ? props.surface.ThreadId : null}>
             {(threadId) => (
-              <>
-                <Show when={props.info.sideChat(threadId())} fallback={<Bot class="size-3" />}>
-                  <MessagesSquare class="size-3" />
-                </Show>
-                <Show when={state()}>
-                  {(held) => (
-                    <span
-                      class={`absolute -top-0.5 -right-0.5 size-1.5 rounded-full ${held() === "running" ? "bg-muted-foreground" : "bg-info"}`}
-                      aria-hidden="true"
-                    />
-                  )}
-                </Show>
-              </>
+              <Show when={props.info.sideChat(threadId())} fallback={<Bot class="size-3" />}>
+                <MessagesSquare class="size-3" />
+              </Show>
             )}
           </Match>
         </Switch>
+        <Show when={state()}>
+          {(held) => (
+            <span
+              class={`absolute -top-0.5 -right-0.5 size-1.5 rounded-full ${held() === "running" ? "bg-muted-foreground" : "bg-info"}`}
+              aria-hidden="true"
+            />
+          )}
+        </Show>
       </PanelTabCloseButton>
       <button
         type="button"
@@ -279,17 +361,36 @@ function AddSurfaceItems(props: {
   return (
     <For each={props.actions}>
       {(action) => (
-        <div data-tip={action.Unavailable ?? undefined} data-tip-side="left">
-          <MenuItem
-            disabled={action.Unavailable !== null}
-            aria-keyshortcuts={action.Shortcut}
-            onClick={() => props.onRun(action.Kind)}
-          >
-            {SURFACE_ICONS[action.Kind]()}
-            {action.Label}
-            <MenuShortcut>{action.Shortcut}</MenuShortcut>
-          </MenuItem>
-        </div>
+        <Show
+          when={action.Kind === "browser" && action.Unavailable === null}
+          fallback={
+            <div data-tip={action.Unavailable ?? undefined} data-tip-side="left">
+              <MenuItem
+                disabled={action.Unavailable !== null}
+                aria-keyshortcuts={action.Shortcut}
+                onClick={() => props.onRun(action.Kind)}
+              >
+                {SURFACE_ICONS[action.Kind]()}
+                {action.Label}
+                <MenuShortcut>{action.Shortcut}</MenuShortcut>
+              </MenuItem>
+            </div>
+          }
+        >
+          <MenuSub>
+            <MenuSubTrigger
+              aria-keyshortcuts={action.Shortcut}
+              onPress={() => props.onRun(action.Kind)}
+            >
+              {SURFACE_ICONS[action.Kind]()}
+              {action.Label}
+              <MenuShortcut>{action.Shortcut}</MenuShortcut>
+            </MenuSubTrigger>
+            <MenuSubPopup>
+              <BrowserProfileItems />
+            </MenuSubPopup>
+          </MenuSub>
+        </Show>
       )}
     </For>
   );
@@ -362,6 +463,22 @@ interface ITabMenu {
   Y: number;
 }
 
+function DuplicateBrowserTab(props: { tabId: string }) {
+  const session = useProvider(ThreadSession);
+  const sessionState = useEntity(session);
+  const available = useSelect(panels, session);
+  const dispatch = useDispatch();
+  const tab = () => sessionState().Browser.Tabs[props.tabId];
+  return (
+    <MenuItem
+      disabled={!available().Browser || tab() === undefined}
+      onClick={() => void dispatch(openBrowserTab, session, pageOf(tab()!), props.tabId)}
+    >
+      Duplicate
+    </MenuItem>
+  );
+}
+
 function TabMenu(props: {
   menu: ITabMenu;
   order: readonly string[];
@@ -411,6 +528,9 @@ function TabMenu(props: {
       </Show>
       <Show when={path()}>
         {(held) => <MenuItem onClick={() => copyPath(held())}>Copy path</MenuItem>}
+      </Show>
+      <Show when={props.surface.Kind === "browser" ? props.surface.TabId : null}>
+        {(tabId) => <DuplicateBrowserTab tabId={tabId()} />}
       </Show>
       <Show
         when={props.selected.includes(id())}
@@ -546,9 +666,64 @@ export function RightPanelTabs(props: {
   const session = useProvider(ThreadSession);
   const sessionState = useEntity(session);
   const dispatch = useDispatch();
-  const navigation = useNavigation();
   const info = useTabInfo();
-  const panel = () => sessionState().Panels.Right;
+  const terminals = useSelect(terminalTabLabels, session);
+  const confirmsClose = useSelect(confirmTerminalClose, useProvider(Environment));
+  const [asking, setAsking] = createSignal<ITabsClose | null>(null);
+  const closeTabs = (ids: string[]) => {
+    const shells = ids.flatMap((id) => terminals()[id] ?? []);
+    if (shells.length > 0 && confirmsClose()) setAsking({ Ids: ids, Shells: shells });
+    else void dispatch(closeSurfaces, session, ids);
+  };
+  return (
+    <>
+      <PanelTabs
+        owner={session.$Id}
+        panel={sessionState().Panels.Right}
+        info={info}
+        sheet={props.sheet}
+        onShow={(id) => void dispatch(showSurface, session, id)}
+        onClose={closeTabs}
+        onKeep={(id) => void dispatch(keepFile, session, id)}
+        onMove={(ids, targetId) => dispatch(moveSurfaces, session, ids, targetId)}
+        onMaximize={() => void dispatch(toggleMaximized, session)}
+        onHide={() => void dispatch(hideRightPanel, session)}
+      >
+        <Show when={props.actions.some((action) => action.Unavailable === null)}>
+          <AddSurfaceButton actions={props.actions} onAdd={props.onAdd} />
+        </Show>
+      </PanelTabs>
+      <Presence when={asking()}>
+        {(close) => (
+          <ConfirmTerminalClose
+            shells={close().Shells}
+            onConfirm={() => void dispatch(closeSurfaces, session, close().Ids)}
+            onClose={() => setAsking(null)}
+          />
+        )}
+      </Presence>
+    </>
+  );
+}
+
+/** A right panel's top bar, for the panel of a thread or of a page. */
+export function PanelTabs(props: {
+  /** Whose panel it is: selected tabs don't carry over to another's. */
+  owner: string;
+  panel: IRightPanel;
+  info: ITabInfo;
+  sheet: boolean;
+  onShow: (id: string) => void;
+  onClose: (ids: string[]) => void;
+  onKeep: (id: string) => void;
+  onMove: Parameters<typeof createTabDrag>[0]["drop"];
+  onMaximize: () => void;
+  onHide: () => void;
+  /** After the last tab. */
+  children?: JSX.Element;
+}) {
+  const navigation = useNavigation();
+  const panel = () => props.panel;
   const order = createMemo(() => panel().Surfaces.map(surfaceId), {
     equals: (left: string[], right: string[]) =>
       left.length === right.length && left.every((id, index) => id === right[index]),
@@ -561,20 +736,12 @@ export function RightPanelTabs(props: {
     return ends.includes(-1) ? [] : order().slice(Math.min(...ends), Math.max(...ends) + 1);
   });
   createRenderEffect(
-    () => `${session} ${panel().FrontId}`,
+    () => `${props.owner} ${panel().FrontId}`,
     () => {
       setRange(null);
     },
     { defer: true },
   );
-  const confirmsClose = useSelect(confirmTerminalClose, useProvider(Environment));
-  const [asking, setAsking] = createSignal<ITabsClose | null>(null);
-  const closeTabs = (ids: string[]) => {
-    const shells = info.shellsIn(ids);
-    if (shells.length > 0 && confirmsClose()) setAsking({ Ids: ids, Shells: shells });
-    else void dispatch(closeSurfaces, session, ids);
-  };
-  const keep = (id: string) => void dispatch(keepFile, session, id);
   const activate = (id: string, extend: boolean) => {
     const front = panel().FrontId;
     if (extend && front !== null) {
@@ -582,7 +749,7 @@ export function RightPanelTabs(props: {
       return;
     }
     setRange(null);
-    if (id !== front) void dispatch(showSurface, session, id);
+    if (id !== front) props.onShow(id);
   };
   onSettled(() => {
     const onCloseSelected = (event: Event) => {
@@ -590,7 +757,7 @@ export function RightPanelTabs(props: {
       const ids = selected().length > 0 || front === null ? selected() : [front];
       if (ids.length === 0) return;
       event.preventDefault();
-      closeTabs(ids);
+      props.onClose(ids);
     };
     window.addEventListener(CLOSE_SELECTED_TABS_EVENT, onCloseSelected);
     return () => window.removeEventListener(CLOSE_SELECTED_TABS_EVENT, onCloseSelected);
@@ -615,7 +782,7 @@ export function RightPanelTabs(props: {
       setRange(null);
       return [id];
     },
-    drop: (ids, targetId) => dispatch(moveSurfaces, session, ids, targetId),
+    drop: (ids, targetId) => props.onMove(ids, targetId),
   });
   const [menu, setMenu] = createSignal<ITabMenu | null>(null);
   const menuShown = () => {
@@ -649,22 +816,20 @@ export function RightPanelTabs(props: {
                     <Tab
                       id={id}
                       surface={surface()}
-                      info={info}
+                      info={props.info}
                       active={panel().FrontId === id}
                       selected={selected().includes(id)}
                       drag={drag}
                       onActivate={(extend) => activate(id, extend)}
-                      onKeep={() => keep(id)}
-                      onClose={() => closeTabs([id])}
+                      onKeep={() => props.onKeep(id)}
+                      onClose={() => props.onClose([id])}
                       onMenu={(X, Y) => setMenu({ Id: id, X, Y })}
                     />
                   )}
                 </Show>
               )}
             </For>
-            <Show when={props.actions.some((action) => action.Unavailable === null)}>
-              <AddSurfaceButton actions={props.actions} onAdd={props.onAdd} />
-            </Show>
+            {props.children}
           </div>
         </ScrollArea>
         <Show when={strip.scroll().Overflow}>
@@ -701,7 +866,7 @@ export function RightPanelTabs(props: {
           label={panel().Maximized ? "Restore panel size" : "Maximize panel"}
           shortcut={navigation.shortcut("rightPanel.toggleMaximized")}
           pressed={panel().Maximized}
-          onToggle={() => void dispatch(toggleMaximized, session)}
+          onToggle={() => props.onMaximize()}
         >
           <Show when={panel().Maximized} fallback={<Maximize2 class="size-4" />}>
             <Minimize2 class="size-4" />
@@ -712,7 +877,7 @@ export function RightPanelTabs(props: {
         label="Toggle right panel"
         shortcut={navigation.shortcut("rightPanel.toggle")}
         pressed
-        onToggle={() => void dispatch(hideRightPanel, session)}
+        onToggle={() => props.onHide()}
       >
         <PanelRight class="size-4" />
       </PanelControl>
@@ -723,18 +888,9 @@ export function RightPanelTabs(props: {
             surface={shown().Surface}
             order={order()}
             selected={selected()}
-            onKeep={keep}
-            onCloseTabs={closeTabs}
+            onKeep={(id) => props.onKeep(id)}
+            onCloseTabs={(ids) => props.onClose(ids)}
             onClose={() => setMenu(null)}
-          />
-        )}
-      </Presence>
-      <Presence when={asking()}>
-        {(close) => (
-          <ConfirmTerminalClose
-            shells={close().Shells}
-            onConfirm={() => void dispatch(closeSurfaces, session, close().Ids)}
-            onClose={() => setAsking(null)}
           />
         )}
       </Presence>

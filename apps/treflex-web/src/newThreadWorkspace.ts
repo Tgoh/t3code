@@ -304,6 +304,7 @@ export const moveDraftBranch = action(function* moveDraftBranch(
 /**
  * Checks a pull request out for a new thread, into a worktree of its own or the project's folder,
  * and answers why it failed. Follows usePullRequestDraftThread in apps/web/src/components/chat.
+ * `said` is the toast for a checkout that's on the latest commit.
  */
 export const checkoutPullRequest = action(
   function* checkoutPullRequest(
@@ -311,6 +312,7 @@ export const checkoutPullRequest = action(
     reference: string,
     mode: IEnvMode,
     term: string,
+    said: { Title: string; Description: string } | null = null,
   ): OpenGenerator<string | null> {
     const cwd = (yield* select(checkout, draft))?.Cwd;
     if (cwd === undefined || !(yield* changeable(draft))) return null;
@@ -342,29 +344,29 @@ export const checkoutPullRequest = action(
         Title: "Checked out, but not confirmed on the latest commit",
         Description: `This checkout could not be confirmed at the ${term}'s latest commit, so its code may differ. Local commits or uncommitted work keep a checkout where it is.`,
       });
-    }
+    } else if (said !== null) yield* toast({ Kind: "success", ...said });
     return null;
   },
   { whileRunning: "ignore" },
 );
 
-/** Links the pull request a new thread was checked out from, once the server has the thread. */
+/** Links a pull request to the thread, and hands back why it couldn't, or null once it's linked. */
 export const linkPullRequest = action(function* linkPullRequest(
   draft: IThreadSession,
   url: string,
-): OpenGenerator {
+): OpenGenerator<string | null> {
   const link = sourceControlClients.parseChangeRequestUrl(url)?.link;
-  if (link === undefined) return;
+  if (link === undefined) return "The pull request is not available in this environment.";
   const plan = planThreadPullRequestMutation({
     capabilities: (yield* getData(draft, "Replica"))?.Config?.environment.capabilities,
     threadId: draft.ThreadId as ThreadId,
     reference: { ...link, url },
     linked: true,
   });
-  if (plan?.type !== "thread.pull-request.link") return;
+  if (plan?.type !== "thread.pull-request.link")
+    return "This environment does not support linking this pull request.";
   const { host, repository, number } = plan.input;
-  // The thread has started by now, so a link that fails goes unreported, as in stock.
-  void (yield* attempt(
+  const [failure] = yield* attempt(
     open(
       sendThreadCommand(draft.EnvironmentId, draft.ThreadId, {
         Kind: "linkPullRequest",
@@ -375,7 +377,8 @@ export const linkPullRequest = action(function* linkPullRequest(
       }),
     ),
     ServerError,
-  ));
+  );
+  return failure ? failure.message : null;
 });
 
 export interface ILayoutApproval {
@@ -440,6 +443,11 @@ export function* readyWorkspace(
   draft: IThreadSession,
   projectId: string,
 ): OpenGenerator<IReadyWorkspace> {
+  if (yield* inFlight(checkoutPullRequest, draft))
+    return {
+      Refused: true,
+      Reason: "The pull request is still being checked out. Send again once it's ready.",
+    };
   if (draft.Workspace?.TracksGit === null) yield* readTracksGit(draft);
   yield* readFileMode(draft);
   yield* followBranch(draft);

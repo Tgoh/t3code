@@ -15,8 +15,6 @@ import {
 export interface IChipLookup {
   Skill: (name: string) => SkillMeta | null;
   IsKnownModel: IsKnownModel;
-  /** Whether a context record is at hand; a reference to any other stays text. */
-  HasRecord: (contextId: string) => boolean;
 }
 
 export type IComposerChip =
@@ -25,7 +23,7 @@ export type IComposerChip =
   | { Kind: "model"; InstanceId: string; Model: string; Source: string }
   | { Kind: "secret"; Name: string }
   | { Kind: "thread"; Href: string; Label: string }
-  | { Kind: "context"; Id: string; Label: string };
+  | { Kind: "context"; Of: string; Id: string; Label: string };
 
 export const modelKey = (instanceId: string, model: string) => `${instanceId}\u0000${model}`;
 
@@ -77,24 +75,21 @@ export function chipBlocks(
         );
   const restored = (held: string) =>
     held.replace(THREAD_PLACEHOLDER, (source, index: string) => links[+index]?.Source ?? source);
-  const chipOrText = (node: IDocNode): IDocNode => {
-    const marks = node.marks === undefined ? {} : { marks: node.marks };
+  const asThreadLink = (node: IDocNode): IDocNode => {
     const source = String(node.attrs?.source ?? "");
     const index = new RegExp(THREAD_PLACEHOLDER.source).exec(source)?.[1];
     const link = index === undefined ? undefined : links[+index];
-    if (link === undefined && lookup.HasRecord(String(node.attrs?.contextId))) return node;
     return link === undefined
-      ? { type: "text", text: source, ...marks }
+      ? node
       : {
-          type: node.type,
+          ...node,
           attrs: { kind: "thread", contextId: link.Href, label: link.Label, source: link.Source },
-          ...marks,
         };
   };
   const convert = (node: IDocNode): IDocNode => {
     if (node.type === "text") return { ...node, text: restored(node.text ?? "") };
     if (CHIPS.has(node.type)) return node;
-    if (node.type === "composer-context-reference") return chipOrText(node);
+    if (node.type === "composer-context-reference") return asThreadLink(node);
     const { attrs, content: held, ...block } = node;
     const content: IDocNode[] = [];
     for (const child of (held ?? []).map(convert)) {
@@ -134,7 +129,6 @@ export function namedText(text: string): string {
   return chipBlocks(text, {
     Skill: () => null,
     IsKnownModel: () => false,
-    HasRecord: () => true,
   })
     .map((paragraph) =>
       (paragraph.content ?? [])

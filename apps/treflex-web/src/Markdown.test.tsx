@@ -17,15 +17,121 @@ vi.mock("./markdownLexer", async (importOriginal) => {
     ...actual,
     createMarkdownLexer: (...args: Parameters<typeof actual.createMarkdownLexer>) => {
       const lex = actual.createMarkdownLexer(...args);
-      return (text: string, streaming?: boolean) => {
+      return (...[text, ...more]: Parameters<typeof lex>) => {
         if (text.startsWith("bad")) throw new Error(`can't lex ${text}`);
-        return lex(text, streaming);
+        return lex(text, ...more);
       };
     },
   };
 });
 
 describe("Markdown", () => {
+  it("draws a reply's Markdown block on request, and keeps it drawn when its row mounts again", () => {
+    const tree = featureTree({ Session: { CodeWrap: {}, SwitchedBlocks: {} } });
+    const text = [
+      "````md",
+      "---\ntitle: hidden\n---\n# Notes\n",
+      "[bad](javascript:alert(1))\n",
+      "```md\n# Inner\n```\n",
+      "```bash\necho hi\n```",
+      "````",
+    ].join("\n");
+    const mount = (streaming: boolean, reply = true) => {
+      const host = document.createElement("div");
+      const dispose = render(
+        () => (
+          <tree.Features>
+            <Markdown
+              text={text}
+              fromUser={false}
+              id="item-1"
+              reply={reply}
+              streaming={streaming}
+            />
+          </tree.Features>
+        ),
+        host,
+      );
+      flush();
+      const button = (label: string) =>
+        host.querySelectorAll<HTMLElement>(`button[aria-label="${label}"]`);
+      return { host, dispose, button };
+    };
+    for (const other of [mount(true), mount(false, false)]) {
+      expect(other.button("Show rendered markdown")).toHaveLength(0);
+      other.dispose();
+    }
+
+    const first = mount(false);
+    expect(first.host.querySelector("h1")).toBeNull();
+    first.button("Show rendered markdown")[0]!.click();
+    flush();
+    expect(first.host.querySelector("h1")?.textContent).toBe("Notes");
+    expect(first.host.textContent).not.toContain("title: hidden");
+    expect(first.host.querySelector('[href^="javascript"]')).toBeNull();
+    // The blocks inside can be copied, but not run or drawn.
+    expect(first.button("Copy code")).toHaveLength(3);
+    expect(first.button("Run in terminal")).toHaveLength(0);
+    expect(first.button("Show rendered markdown")).toHaveLength(0);
+    first.dispose();
+
+    const second = mount(false);
+    expect(second.host.querySelector("h1")?.textContent).toBe("Notes");
+    second.button("Show markdown source")[0]!.click();
+    flush();
+    expect(second.host.querySelector("h1")).toBeNull();
+    expect(second.host.querySelector("pre")?.textContent).toContain("title: hidden");
+    second.dispose();
+  });
+
+  it("signs a pull request's uploads among raw HTML, at the size their author gave", async () => {
+    const upload =
+      "https://github.com/user-attachments/assets/11111111-2222-3333-4444-555555555555";
+    const signed: unknown[] = [];
+    const { Features } = featureTree(
+      {},
+      {
+        implementations: [
+          implementation(assetUrlEffect, (({ Resource }: { Resource: unknown }) => {
+            signed.push(Resource);
+            return { Url: "https://signed.test/a.png", ExpiresAt: Number.MAX_SAFE_INTEGER };
+          }) as never),
+        ],
+      },
+    );
+    const host = document.createElement("div");
+    const page = {
+      References: null,
+      Emoji: false,
+      Breaks: false,
+      Cwd: "/app",
+      Repository: "acme/app",
+    };
+    const dispose = render(
+      () => (
+        <Features>
+          <Markdown
+            text={`Look: <img width="48" alt="shot" src="${upload}">`}
+            fromUser={false}
+            host={page}
+            threadless
+          />
+        </Features>
+      ),
+      host,
+    );
+    flush();
+    await settled();
+    flush();
+    expect(signed).toEqual([
+      { _tag: "github-media", cwd: "/app", url: upload, repository: "acme/app" },
+    ]);
+    const image = host.querySelector<HTMLImageElement>('img[aria-label="Preview shot"]');
+    expect(image?.src).toBe("https://signed.test/a.png");
+    expect(image?.style.maxWidth).toBe("min(100%, 30rem, 48px)");
+    dispose();
+  });
+
   it("shows a message that fails to render as its source, leaving the rest up", () => {
     const [texts, setTexts] = createSignal(["**good** one", "bad **two**\nnext"]);
     const onError = vi.fn();
@@ -167,6 +273,38 @@ describe("Markdown", () => {
     dispose();
   });
 
+  it("highlights code as it streams, keeping its finished lines, and once an unclosed fence ends", async () => {
+    const [text, setText] = createSignal("```ts\nconst a = 1;\nlet");
+    const [streaming, setStreaming] = createSignal(true);
+    const { Features } = featureTree();
+    const host = document.createElement("div");
+    const dispose = render(
+      () => (
+        <Features>
+          <Markdown text={text()} fromUser={false} streaming={streaming()} />
+        </Features>
+      ),
+      host,
+    );
+    flush();
+    const code = () => host.querySelector("code")!;
+    const line = () => code().querySelector("span span")?.closest("code > *");
+    await vi.waitFor(() => {
+      flush();
+      expect(line()).toBeTruthy();
+    }, 10_000);
+    const first = line();
+    setText("```ts\nconst a = 1;\nlet b = 2;\nb");
+    flush();
+    expect(host.querySelectorAll("pre")).toHaveLength(1);
+    expect(code().textContent).toBe("const a = 1;\nlet b = 2;\nb");
+    expect(line()).toBe(first);
+    setStreaming(false);
+    flush();
+    expect(line()).toBe(first);
+    dispose();
+  });
+
   it("links files among raw HTML as it does elsewhere", () => {
     const written = [
       "[C:/r/a.ts](C:/r/a.ts) [`b.ts:4`](/r/b.ts:4) [the notes](/r/my%20notes.md)",
@@ -264,6 +402,35 @@ describe("Markdown", () => {
     dispose();
     host.remove();
     vi.unstubAllGlobals();
+  });
+
+  it("links a workflow run to its page here, from Markdown and from raw HTML", () => {
+    const { Features } = featureTree();
+    const host = document.createElement("div");
+    const dispose = render(
+      () => (
+        <Features>
+          <Markdown
+            text={
+              "[run](/workflows?env=env-1&run=r1)\n\n" +
+              '<p><a href="/workflows?env=env-1&amp;run=r2">raw</a></p>\n\n' +
+              '<p><a href="https://x.dev" data-workflow-href="/workflows?env=e&amp;run=r3">web</a></p>'
+            }
+            fromUser={false}
+          />
+        </Features>
+      ),
+      host,
+    );
+    flush();
+    const links = [...host.querySelectorAll("a")];
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "/?workflows=&run=r1&env=env-1",
+      "/?workflows=&run=r2&env=env-1",
+      "https://x.dev",
+    ]);
+    expect(links[2]!.hasAttribute("data-workflow-href")).toBe(false);
+    dispose();
   });
 
   it("ticks a previewed file's tasks among raw HTML, keeping what's on the page", () => {

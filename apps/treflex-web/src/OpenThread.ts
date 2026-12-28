@@ -65,6 +65,8 @@ declare module "treflex" {
     "Thread/RewindProgress": { ThreadId: string };
     /** A run or a message the person sent arrived or changed. */
     "Thread/TurnsChanged": { ThreadId: string };
+    /** A subagent or a turn's checkpoint arrived or changed. */
+    "Thread/WorkArrived": { ThreadId: string };
     "Thread/CheckoutChanged": { ThreadId: string };
     "Thread/WorkspaceChanged": { ThreadId: string };
     "Thread/RequestsSettled": {
@@ -117,6 +119,8 @@ export interface IOpenThread extends Entity<IOpenThread> {
   TurnItems: Record<string, IWireTurnItem>;
   /** Items asking a request that the last snapshot sent outside its window, so without a row. */
   RowlessRequestItemIds: string[];
+  /** Every held Stop and what came of it, oldest first. */
+  StopItemIds: string[];
   InheritedItems: Record<string, IWireTurnItem>;
   Timeline: string[];
   Rows: Record<string, ITimelineRow>;
@@ -157,6 +161,7 @@ export function getDefaultOpenThread(
     ContextTransfers: {},
     TurnItems: {},
     RowlessRequestItemIds: [],
+    StopItemIds: [],
     InheritedItems: {},
     Timeline: [],
     Rows: {},
@@ -237,6 +242,10 @@ function removeRow(draft: IOpenThread, id: string): void {
   delete draft.InheritedItems[id];
 }
 
+/** A Stop, or what came of one. */
+const isInterrupt = (item: IWireTurnItem): boolean =>
+  item.type === "run_interrupt_request" || item.type === "run_interrupt_result";
+
 const UNFINISHED_RUN = new Set(["preparing", "queued", "starting", "running", "waiting"]);
 
 function oldestLocalOrdinal(draft: IOpenThread): number | null {
@@ -312,6 +321,7 @@ function applyTurnItem(draft: IOpenThread, wire: IWireTurnItem): void {
   if (held === undefined && hasPartialWindow(draft) && isUnloadedHistory(draft, payload)) return;
   const heldOrdinal = held?.ordinal;
   put(draft.TurnItems, payload);
+  if (held === undefined && isInterrupt(payload)) draft.StopItemIds.push(payload.id);
   placeRow(draft, payload, heldOrdinal);
   const watermark = draft.LatestLocalTurnOrdinal;
   if (hasPartialWindow(draft) && (watermark === null || payload.ordinal > watermark)) {
@@ -512,6 +522,9 @@ function applySnapshot(
   draft.RowlessRequestItemIds = Object.values(turnItems)
     .filter((held) => "requestId" in held && rows[held.id] === undefined)
     .map((held) => held.id);
+  draft.StopItemIds = Object.values(turnItems)
+    .filter(isInterrupt)
+    .map((held) => held.id);
   reconcile(draft.InheritedItems, inherited);
   reconcile(draft.Rows, rows);
   reconcile(draft.Timeline, timeline);
@@ -598,6 +611,8 @@ function* applyItem(draft: IOpenThread, item: IWireThreadItem): ActionGenerator 
     (item.event.type === "message.updated" && item.event.payload.role === "user")
   )
     yield* announceTurns(draft);
+  if (item.event.type === "subagent.updated" || item.event.type === "checkpoint.captured")
+    yield* publishToNearest(draft, "Thread/WorkArrived", { ThreadId: draft.ThreadId });
   if (LINEAGE_EVENTS.has(item.event.type)) yield* handOff(lookUpLineageTitles(draft));
 }
 
@@ -742,6 +757,7 @@ export function* threadLoadError(draft: IOpenThread): SelectorGenerator<string |
 
 function mergeOlderRows(draft: IOpenThread, items: IWireHistoryPage["items"]): void {
   const head: string[] = [];
+  const stops: string[] = [];
   const inPage = new Set<string>();
   for (const { sourceItemId: id, visibility, sourceThreadId, item } of items) {
     if (inPage.has(id)) continue;
@@ -758,14 +774,18 @@ function mergeOlderRows(draft: IOpenThread, items: IWireHistoryPage["items"]): v
     if (hasRow) continue;
     draft.Rows[id] = shape;
     if (!local) draft.InheritedItems[id] = item;
-    else draft.TurnItems[id] ??= item;
+    else if (draft.TurnItems[id] === undefined) {
+      draft.TurnItems[id] = item;
+      if (isInterrupt(item)) stops.push(id);
+    }
   }
+  if (stops.length > 0) draft.StopItemIds = [...stops, ...draft.StopItemIds];
   if (head.length === 0) return;
   draft.Timeline = [...head, ...draft.Timeline.filter((id) => !inPage.has(id))];
 }
 
 // The thread folder's own checkpoint: a tracked repository's for the same run has no ordinal.
-function checkpointOfRun(draft: IOpenThread, runId: string | null) {
+export function checkpointOfRun(draft: IOpenThread, runId: string | null) {
   if (runId === null) return undefined;
   return Object.values(draft.Checkpoints).find(
     (checkpoint) => checkpoint.runId === runId && checkpoint.appRunOrdinal !== null,
@@ -849,6 +869,14 @@ export function* turnRepositories(
     checkpoints: Object.values(draft.Checkpoints),
     checkpointScopes: Object.values(draft.CheckpointScopes),
   } as never);
+}
+
+/** One run's, for an action, which can't be handed the map. */
+export function* repositoriesOfRun(
+  draft: IOpenThread,
+  runId: string,
+): SelectorGenerator<ReadonlyArray<TurnRepositoryChanges> | null> {
+  return (yield* turnRepositories(draft)).get(runId) ?? null;
 }
 
 /** A file change's path in its run's checkpoint, the path the turn diff names it by. */

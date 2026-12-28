@@ -10,7 +10,8 @@ import {
   type INotificationMode,
   type INotificationStatus,
 } from "../threadNotifications";
-import { closeThreadToast, showThreadToast } from "../threadNotificationToast";
+import { closeThreadToast, showGuideToast, showThreadToast } from "../threadNotificationToast";
+import type { IPullRequestReference } from "./pullRequests";
 
 export interface IShownNotification {
   ThreadId: string;
@@ -28,12 +29,23 @@ export interface INotificationShow extends IShownNotification {
   Viewing: boolean;
 }
 
+/** A review guide an agent finished writing, or gave up on. */
+export interface IGuideNote {
+  Reference: IPullRequestReference;
+  /** What the pull request is called. */
+  Name: string;
+  Failure: string | null;
+  Tag: string;
+  /** Its tab is the one on screen, which needs no telling while the person is looking. */
+  Shown: boolean;
+}
+
 declare module "treflex" {
   interface ResourceTypeRegistry {
     threadNotifier: {
       params: {};
-      /** The person clicked a system notification or a toast's Open thread for this thread. */
-      message: { Opened: string };
+      /** The person clicked a notification or a toast's button to open this thread, or this guide. */
+      message: { Opened: string } | { OpenedGuide: IPullRequestReference };
       methods: {
         /** `onlyWhenNeeded` keeps finished turns to in-app toasts. */
         setMode(mode: INotificationMode, inApp: boolean, onlyWhenNeeded: boolean): void;
@@ -42,6 +54,9 @@ declare module "treflex" {
         opened(threadId: string): void;
         /** The threads were visited, here or on another client, so their system notifications close. */
         visited(threadIds: string[]): void;
+        /** The project filter shows only these threads, so the others' notifications and toasts close. */
+        filtered(threadIds: string[]): void;
+        guide(note: IGuideNote): void;
       };
     };
   }
@@ -153,6 +168,14 @@ export const threadNotifier: ResourceImplementation<"threadNotifier"> = (_params
     pending.clear();
     setBadge(0);
   };
+  const closePending = (closes: (threadId: string) => boolean) => {
+    for (const [tag, entry] of pending) {
+      if (!closes(entry.ThreadId)) continue;
+      entry.Notification.close();
+      pending.delete(tag);
+    }
+    setBadge(pending.size);
+  };
   let sequence = 0;
   let onlyWhenNeeded = false;
   let mode: INotificationMode = "off";
@@ -206,12 +229,47 @@ export const threadNotifier: ResourceImplementation<"threadNotifier"> = (_params
     opened: (_ctx, threadId) => closeToasts(threadId),
     visited: (_ctx, threadIds) => {
       const visited = new Set(threadIds);
-      for (const [tag, entry] of pending) {
-        if (!visited.has(entry.ThreadId)) continue;
-        entry.Notification.close();
-        pending.delete(tag);
+      closePending((threadId) => visited.has(threadId));
+    },
+    filtered: (_ctx, threadIds) => {
+      const shown = new Set(threadIds);
+      closePending((threadId) => !shown.has(threadId));
+      for (const threadId of toasts.keys()) if (!shown.has(threadId)) closeToasts(threadId);
+    },
+    // Follows onGuide in apps/web/src/components/pullRequest/guide/PullRequestGuideRunCoordinator.tsx.
+    guide: (_ctx, note) => {
+      const looking = document.visibilityState === "visible" && document.hasFocus();
+      if (looking && note.Shown) return;
+      if (hasNotificationSound(mode))
+        void playSound(note.Failure === null ? "completion" : "input", () =>
+          hasNotificationSound(mode),
+        );
+      const open = () => void r.emit({ OpenedGuide: { ...note.Reference } });
+      const title = note.Failure === null ? "Review guide ready" : "Review guide failed";
+      if (looking) {
+        showGuideToast({ Title: title, Name: note.Name, Failure: note.Failure }, open);
+        return;
       }
-      setBadge(pending.size);
+      if (
+        !hasDesktopNotifications(mode) ||
+        typeof Notification === "undefined" ||
+        Notification.permission !== "granted"
+      )
+        return;
+      try {
+        const notification = new Notification(title, {
+          body: note.Name,
+          tag: note.Tag,
+          silent: true,
+        });
+        notification.addEventListener("click", () => {
+          notification.close();
+          window.focus();
+          open();
+        });
+      } catch {
+        // Some browsers expose Notification but reject desktop presentation.
+      }
     },
     show: (_ctx, note) => {
       const alerts = alertMode(mode, note.Kind, onlyWhenNeeded);

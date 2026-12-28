@@ -27,6 +27,7 @@ import {
   openDiff,
   openFile,
   resizeRightPanel,
+  restoreSize,
   showSurface,
   toggleMaximized,
   toggleRightPanel,
@@ -274,8 +275,8 @@ describe("the right panel", () => {
     expect(movedOrder(order, ["gone"], "b")).toBeNull();
   });
 
-  it("maximizes, a hidden panel included, and is back at its size once hidden", async () => {
-    const { panel, diff, toggle, maximize } = await beside();
+  it("maximizes, a hidden panel included, and is back at its size once hidden or restored", async () => {
+    const { server, panel, diff, toggle, maximize } = await beside();
     await diff();
     await maximize();
     expect(panel().Maximized).toBe(true);
@@ -286,6 +287,9 @@ describe("the right panel", () => {
     expect(panel()).toMatchObject({ Open: true, Maximized: true });
     await toggle();
     expect(panel()).toMatchObject({ Open: false, Maximized: false });
+    await maximize();
+    await server.runtime.dispatch(restoreSize, server.sessionId(HOST));
+    expect(panel()).toMatchObject({ Open: true, Maximized: false });
   });
 
   it("brings the diff forward with the diff shortcut, and hides the panel when it's already there", async () => {
@@ -477,5 +481,14 @@ describe("the right panel", () => {
     expect(after.reads).toEqual([]);
     await after.sendShell();
     expect(diffOf(after.panel())?.Text).toBe("patch");
+  });
+
+  it("opens the diff with its shortcut before the projects arrive, and reads it when they do", async () => {
+    const at = await beside(undefined, true);
+    expect(await at.shortcut("diff.toggle")).toBe(true);
+    expect(at.shows()).toBe("diff");
+    expect(at.reads).toEqual([]);
+    await at.sendShell();
+    expect(diffOf(at.panel())).toMatchObject({ Scope: "branch", Text: "patch" });
   });
 });

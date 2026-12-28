@@ -290,6 +290,10 @@ export function entryFacts(
   return {
     ...base,
     Kind: "work",
+    End:
+      item.status === "interrupted" || item.status === "cancelled"
+        ? later(at, item.completedAt)!
+        : at,
     InProgress: entry.toolLifecycleStatus === "inProgress",
     ToolLike: workLogEntryIsToolLike(entry),
     Failed: workEntryDisplayIndicatesToolFailure(entry),
@@ -352,6 +356,8 @@ export interface IResponseInput {
   Latest: boolean;
   LatestRun: ILatestRun | null;
   Working: boolean;
+  /** The work belongs to no run, as a provider's own subagent's doesn't. */
+  Runless: boolean;
   Expanded: (key: string) => boolean;
   Visibility: ToolCallVisibility;
   /** Child threads waiting on the user, whose subagents always show. */
@@ -424,6 +430,12 @@ interface IFold {
 }
 
 const foldKey = (runId: string) => `fold:${runId}`;
+
+const isBoundary = (entry: IEntryFacts) => entry.Kind === "user" || entry.Type === "notification";
+
+/** Stands in for the run id of the work after a prompt that belongs to no run. */
+const runlessKeyOf = (prompt: IEntryFacts | undefined) =>
+  prompt?.RunId === null ? `runless:${prompt.Id}` : null;
 
 interface ITurnGroup {
   Entries: IEntryFacts[];
@@ -548,9 +560,9 @@ function turnFolds(
   let runlessKey: string | null = null;
   let boundary: string | null = null;
   for (const [index, entry] of entries.entries()) {
-    if (entry.Kind === "user" || entry.Type === "notification") {
+    if (isBoundary(entry)) {
       boundary = index + 1 < entries.length ? entry.At : null;
-      runlessKey = entry.RunId === null ? `runless:${entry.Id}` : null;
+      runlessKey = runlessKeyOf(entry);
       continue;
     }
     const runId = foldRunId(entry, runlessKey);
@@ -859,6 +871,9 @@ export function layoutResponse(input: IResponseInput): ILayoutRow[] {
       ? [unsettled]
       : [],
   );
+  const liveRunless =
+    working && input.Runless ? runlessKeyOf(entries.findLast((entry) => isBoundary(entry))) : null;
+  if (liveRunless !== null) running.add(liveRunless);
   const unfolded = new Set([...active, ...failed].filter((runId) => !running.has(runId)));
   const retained = retainedReplies(entries);
   const folds = zen ? new Map<string, IFold>() : turnFolds(input, entries, unfolded, running);
@@ -874,7 +889,7 @@ export function layoutResponse(input: IResponseInput): ILayoutRow[] {
     if (!input.Expanded(fold.Key)) for (const id of fold.Hidden) collapsedAttempts.add(id);
   }
   const inActiveRun = (entry: IEntryFacts) =>
-    entry.InProgress && entry.RunId !== null && running.has(entry.RunId);
+    entry.InProgress && (entry.RunId === null ? liveRunless !== null : running.has(entry.RunId));
   const first = entries[0];
   const headerIndex =
     first !== undefined && (first.Kind === "user" || first.Type === "notification") ? 1 : 0;

@@ -1,3 +1,7 @@
+import {
+  type RuntimeSubagent,
+  workflowMemberCachedLabel,
+} from "@t3tools/client-runtime/state/subagentRuntime";
 import { isOrchestrationV2WorkActive } from "@t3tools/contracts";
 import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
 import { type Accessor, createEffect, createSignal, Show } from "solid-js";
@@ -14,6 +18,25 @@ export function useTick(live: Accessor<boolean>): Accessor<number> {
     return () => clearInterval(tick);
   });
   return now;
+}
+
+/** A workflow agent's run time, or what stands for it when the workflow reused an earlier answer. */
+export function MemberElapsed(props: { member: RuntimeSubagent; full?: boolean }) {
+  return (
+    <Show
+      when={!props.member.cached}
+      fallback={<span class="flex-none">{workflowMemberCachedLabel()}</span>}
+    >
+      <AgentElapsed
+        agent={{
+          Status: props.member.status,
+          StartedAt: props.member.startedAt,
+          CompletedAt: props.member.completedAt,
+        }}
+        full={props.full === true}
+      />
+    </Show>
+  );
 }
 
 /** A subagent task's run time, ticking each second while it runs. */

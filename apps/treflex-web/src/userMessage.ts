@@ -1,4 +1,4 @@
-import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ScopedThreadRef, ThreadContextRecord } from "@t3tools/contracts";
 import {
   linkPastedSecretReferences,
   pastedSecretReferenceFiles,
@@ -12,9 +12,12 @@ import {
   replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
+import { filePreviewKind } from "@t3tools/shared/filePreview";
+import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { parseThreadLinkHref, threadLinkCandidates } from "@t3tools/shared/threadLinks";
 import { unknownThreadLinkLabel } from "@t3tools/shared/threadLinksCopy";
 
+import type { IWireAttachment } from "./Infrastructure/commandEffects";
 import type { IWireProjection, IWireTurnItem } from "./Infrastructure/wire";
 
 type IWireUserItem = Extract<IWireTurnItem, { type: "user_message" }>;
@@ -27,6 +30,11 @@ type IWireMessage = IWireProjection["messages"][number];
 export const sentAttachmentKind = (file: { type: string }): "image" | "file" | "unavailable" =>
   file.type === "image" || file.type === "file" ? file.type : "unavailable";
 
+/** Whether a sent attachment is a recording or another sound file, which shows as a player. */
+export const isSound = (file: IWireAttachment) =>
+  file.type === "file" &&
+  (voiceMessageDuration(file) !== null || filePreviewKind(file) === "audio");
+
 /** A sent turn item or a queued run's message. */
 export type ISentMessage = Pick<
   IWireUserItem,
@@ -37,7 +45,7 @@ export type ISentMessage = Pick<
   | "senderThreadId"
   | "linkedSender"
   | "context"
-> & { id?: string };
+> & { id?: string; attachments?: IWireUserItem["attachments"] };
 
 export type IThreadTitle = (threadId: string) => string | undefined;
 
@@ -83,6 +91,24 @@ export const displayText = (message: ISentMessage): string => presentation(messa
 /** `displayText` as Markdown, where each saved key is a link that `sentSecret` resolves. */
 export const displayMarkdown = (message: ISentMessage): string =>
   linkPastedSecretReferences(displayText(message)).text;
+
+// Follows fileCardsOnly in apps/web/src/components/chat/TimelineUserMessageRow.tsx.
+/** Whether a message's words are only references to its own files, which show without them. */
+export function namesOnlyAttachments(message: ISentMessage): boolean {
+  const text = displayText(message);
+  if (text.trim() === "") return false;
+  const files = new Set(message.attachments?.map((file) => file.id));
+  const attached = new Set(
+    message.context?.records.flatMap((record) =>
+      "attachmentId" in record && files.has(record.attachmentId) ? [record.contextId] : [],
+    ),
+  );
+  return (
+    replaceComposerContextReferences(text, ({ contextId, source }) =>
+      attached.has(contextId) ? "" : source,
+    ).trim() === ""
+  );
+}
 
 export function sentSecret(
   href: string,
@@ -231,25 +257,15 @@ export function threadLinkTarget(
   };
 }
 
-/** A `t3-context://…/thread/…` chip resolves through the message's own context records. */
-export function contextThreadTarget(
-  href: string,
-  message: Pick<ISentMessage, "context"> | null,
+/** The thread a message's context record names. */
+export function recordThreadTarget(
+  record: Pick<ThreadContextRecord, "environmentId" | "threadId" | "title">,
   environmentId: string,
   title: IThreadTitle,
-): IThreadTarget | null {
-  const reference = parseComposerContextHref(href);
-  if (reference?.kind !== "thread") return null;
-  const record = message?.context?.records.find(
-    (held) => held.contextId === reference.contextId && held.kind === "thread",
-  );
-  if (record === undefined || !("threadId" in record)) return null;
+): IThreadTarget {
   const here = record.environmentId === environmentId;
   return {
-    Ref: {
-      environmentId: record.environmentId,
-      threadId: record.threadId as ThreadId,
-    } as ScopedThreadRef,
+    Ref: { environmentId: record.environmentId, threadId: record.threadId },
     Title: (here ? title(record.threadId)?.trim() : undefined) || record.title,
     Openable: here,
     ...(here ? lookupOf(record.threadId, title) : {}),

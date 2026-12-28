@@ -1,7 +1,7 @@
 import { marked, type Tokens } from "marked";
 import { describe, expect, it } from "vite-plus/test";
 
-import { fenceOf, isSettled } from "./codeHighlight";
+import { fenceOf, isSettled, runnableCommand } from "./codeHighlight";
 
 const codeToken = (markdown: string): Tokens.Code => {
   const token = marked.lexer(markdown).find((held) => held.type === "code");
@@ -20,6 +20,24 @@ describe("fenceOf", () => {
     ["sh {1,3}", { Language: "sh", Title: null }],
   ])("reads %s", (info, expected) => {
     expect(fenceOf(info)).toEqual(expected);
+  });
+});
+
+describe("runnableCommand", () => {
+  it.each([
+    ["```sh\n  ls -la \n```", "ls -la"],
+    ["```pwsh\nGet-Item .\n```", "Get-Item ."],
+    ["```sh\nls -la\n", null],
+    ["```sh\nls\nrm x\n```", null],
+    ["```sh\nls \\\n```", null],
+    ["```sh\nls \u202Egnp\n```", null],
+    ["```sh\nls\u200B\n```", null],
+    ["```sh\n\n```", null],
+    ["```console\nls\n```", null],
+    ["```\nls\n```", null],
+    ["    ls\n", null],
+  ])("%j → %s", (markdown, command) => {
+    expect(runnableCommand(codeToken(markdown))).toBe(command);
   });
 });
 

@@ -21,15 +21,24 @@ const findPathKind = action(function* findPathKind(
   draft: IPathKind,
   environmentId: string,
   path: string,
-): ActionGenerator {
+): ActionGenerator<boolean> {
   const [failure, kinds] = yield* attempt(
     fileKindsEffect({ EnvironmentId: environmentId, Paths: [path] }),
     ServerError,
   );
   if (!failure) draft.Folder = kinds[0] === "directory";
+  return draft.Folder;
 });
 
-function AskedIcon(props: { path: string; cwd: string | undefined; class: string }) {
+interface IPathIconProps {
+  path: string;
+  cwd: string | undefined;
+  class: string;
+  /** Told once the server says the path is a folder. */
+  onFolder?: () => void;
+}
+
+function AskedIcon(props: IPathIconProps) {
   const environmentState = useEntity(useProvider(Environment));
   const kind = useProvider(PathKind, () => ({ Folder: false }));
   const kindState = useEntity(kind);
@@ -38,7 +47,11 @@ function AskedIcon(props: { path: string; cwd: string | undefined; class: string
     () => terminalMetadataPath(resolvePathLinkTarget(props.path, props.cwd ?? "")),
     (path) => {
       if (path !== null)
-        void dispatch(findPathKind, kind, untrack(environmentState).EnvironmentId, path);
+        void dispatch(findPathKind, kind, untrack(environmentState).EnvironmentId, path).then(
+          (folder) => {
+            if (folder) props.onFolder?.();
+          },
+        );
     },
   );
   return (
@@ -50,12 +63,17 @@ function AskedIcon(props: { path: string; cwd: string | undefined; class: string
 
 // Follows WorkspaceEntryIcon in apps/web/src/components/chat/WorkspaceEntryIcon.tsx.
 /** A path's icon: a folder's once the server says it is one. A name with its own icon isn't asked about. */
-export function PathIcon(props: { path: string; cwd: string | undefined; class: string }) {
+export function PathIcon(props: IPathIconProps) {
   return (
     <Show when={props.path} keyed>
       {(path) => (
         <Show when={!hasSpecificIcon(path)} fallback={<FileIcon path={path} class={props.class} />}>
-          <AskedIcon path={path} cwd={props.cwd} class={props.class} />
+          <AskedIcon
+            path={path}
+            cwd={props.cwd}
+            class={props.class}
+            onFolder={() => props.onFolder?.()}
+          />
         </Show>
       )}
     </Show>

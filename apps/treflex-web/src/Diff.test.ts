@@ -19,7 +19,7 @@ import {
   repositoryFileTarget,
   retryPatch,
 } from "./Diff";
-import { openToolDiff, panelShortcuts, selectThread } from "./Environment";
+import { newThread, openToolDiff, panelShortcuts, selectThread } from "./Environment";
 import type { IThreadDiff, ITurnItemRequest } from "./Infrastructure/commandEffects";
 import { clockNowEffect } from "./Infrastructure/preferences";
 import { serverFailure } from "./Infrastructure/serverError";
@@ -32,6 +32,7 @@ import {
   type IReadPatch,
 } from "./Infrastructure/sourceControlEffects";
 import type { IWireShellItem, IWireThreadItem, IWireTurnItem } from "./Infrastructure/wire";
+import { chooseWorktree } from "./newThreadWorkspace";
 import {
   diffTurnOf,
   diffTurns,
@@ -414,6 +415,28 @@ describe("a Git scope's file list", () => {
     await settled();
     asks.length = 0;
     expect(await choose("branch")).toEqual(["branch-range"]);
+  });
+
+  it("reads an unsent draft's folder, and its worktree once the draft moves to one", async () => {
+    const asked: string[] = [];
+    const server = await openThread({
+      branchDiff: (ask: IBranchAsk) => {
+        asked.push(ask.Cwd);
+        return listing([changed(ask.Cwd)]);
+      },
+      filePatches: (ask: IPatchesAsk) => ask.Files.map(patchOf),
+    });
+    await server.runtime.dispatch(newThread, server.envId(), "project-1");
+    const id = server.environment().Local.SelectedThreadId!;
+    const paths = () => diffOf(server.session(id).Panels.Right)!.Files?.map((file) => file.Path);
+    await server.runtime.dispatch(openDiff, server.sessionId(id), "unstaged", null);
+    await settled();
+    expect(paths()).toEqual(["/repo"]);
+    asked.length = 0;
+    await server.runtime.dispatch(chooseWorktree, server.sessionId(id), "/trees/a", "a");
+    await settled();
+    expect(asked).toEqual(["/trees/a"]);
+    expect(paths()).toEqual(["/trees/a"]);
   });
 
   it("lets go of what isn't on screen: kept comparisons with the thread, and large patches", async () => {

@@ -149,7 +149,7 @@ function StructuredValue(props: {
 }
 
 // Follows ShellCommandBlock in apps/web/src/components/chat/ShellCommandBlock.tsx.
-function ShellCommand(props: { command: string }) {
+export function ShellCommand(props: { command: string }) {
   const code = () => withVisibleControlCharacters(props.command.trim());
   const id = createUniqueId();
   const [expanded, setExpanded] = createSignal(false);

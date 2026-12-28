@@ -30,7 +30,7 @@ function setup(command: KeybindingCommand | null) {
       ran.push(held);
       return true;
     },
-    closeSheet: () => {
+    closeSurface: () => {
       if (!state.sheet) return false;
       state.sheet = false;
       ran.push("sheet");
@@ -71,14 +71,20 @@ describe("the key dispatcher", () => {
     });
   });
 
-  it("lets only the palette's own toggle through while the palette is open", () => {
+  it("lets only the palette's own toggles through while the palette is open", () => {
     createRoot((dispose) => {
       const blocked = setup("terminal.toggle");
       blocked.state.palette = true;
       expect(blocked.press("j")).toBe(false);
-      const toggle = setup("commandPalette.toggle");
-      toggle.state.palette = true;
-      expect(toggle.press("k")).toBe(true);
+      for (const command of [
+        "commandPalette.toggle",
+        "filePicker.toggle",
+        "projectSearch.toggle",
+      ] as const) {
+        const toggle = setup(command);
+        toggle.state.palette = true;
+        expect(toggle.press("k")).toBe(true);
+      }
       dispose();
     });
   });

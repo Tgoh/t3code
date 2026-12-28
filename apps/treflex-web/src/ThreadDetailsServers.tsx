@@ -88,13 +88,14 @@ export function ServersSection(props: { threadId: string }) {
   const environmentState = useEntity(environment);
   const held = useProvider(LocalServers, () => ({
     EnvironmentId: environmentState().EnvironmentId,
+    ConfiguredUrls: [],
     Stopping: null,
   }));
   const heldState = useEntity(held);
   const dispatch = useDispatch();
   onSettled(() => void dispatch(followServers, held));
   const found = useResource(() => heldState(), "Details/Servers");
-  const servers = createMemo(() => threadServers(found.value() ?? [], props.threadId));
+  const servers = createMemo(() => threadServers(found.value()?.servers ?? [], props.threadId));
   const canStop = () =>
     environmentState().Replica.Config?.environment.capabilities.localServerStop === true &&
     sessionGrantsScope(environmentState().Session, AuthTerminalOperateScope);

@@ -1,4 +1,13 @@
-import type { AssetResource } from "@t3tools/contracts";
+import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import {
+  type AssetResource,
+  AuthTerminalOperateScope,
+  sessionGrantsScope,
+  SOURCE_CONTROL_MEDIA_ASSET,
+} from "@t3tools/contracts";
+import { parseComposerContextHref } from "@t3tools/shared/composerContextReferences";
+import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import type { Token, Tokens } from "marked";
 import {
@@ -10,15 +19,17 @@ import {
   For,
   lazy,
   Loading,
+  Match,
   onSettled,
   Show,
+  Switch,
   untrack,
   useContext,
 } from "solid-js";
 import { Dynamic, type JSX } from "@solidjs/web";
 import { useDispatch, useProvider, useEntity, useSelect, createProvider } from "treflex-solid";
 
-import { AttachMedia, type IViewedMedia } from "./AttachMedia";
+import { AudioChip } from "./AudioChip";
 import { ProjectBadge } from "./brand";
 import {
   cachedHighlight,
@@ -27,13 +38,16 @@ import {
   type IFence,
   isPlainLanguage,
   isSettled,
+  runnableCommand,
 } from "./codeHighlight";
 import { PathIcon } from "./PathIcon";
 import { ensureFileIconSprite, fileIconFor, hasSpecificIcon, languageFileName } from "./fileIcons";
 import {
   chipLabel,
   chipPanelPath,
+  editorTarget,
   fileChipAction,
+  fileChipCopy,
   fileChipMenu,
   fileLinkFromCode,
   fileLinkFromHref,
@@ -48,17 +62,32 @@ import {
   parentSuffixes,
   prosePathParts,
 } from "./fileLinks";
-import { copyText } from "./clipboard";
+import { draftFileResource } from "./filePreview";
+import { copyPendingText } from "./clipboard";
+import { useFileDownload } from "./fileDownload";
+import { FileTip } from "./FileTip";
+import { linkedFilePath } from "./Files";
 import { openContextMenuFromKeyboard } from "./contextMenuKey";
 import { MentionText, SecretChip, useOpenInPanel } from "./ContextChip";
-import { isReviewComment, sentRecord } from "./contextRecords";
-import { ContextRecordChip } from "./ReviewComment";
+import { ContextRecordChip } from "./ContextRecordChip";
+import { sentRecord } from "./contextRecords";
 import { CopyButton } from "./CopyButton";
 import { openInEditorLabel, revealLabel } from "./editors";
 import { RawHtml, TableCopyMenu, TableScroller } from "./TableCopy";
 import Environment from "./Environment";
-import { Code, MessagesSquare, RotateCw, TriangleAlert, Workflow, WrapText } from "./icons";
-import { ImageDialog, MEDIA_DIALOG_FIT, MediaDialog } from "./ImageDialog";
+import {
+  Code,
+  Code2,
+  Eye,
+  Folder,
+  MessagesSquare,
+  Play,
+  RotateCw,
+  TriangleAlert,
+  Workflow,
+  WrapText,
+} from "./icons";
+import { MediaDialog, OpenOriginal, useGallery } from "./ImageDialog";
 import type { IAssetUrl } from "./Infrastructure/commandEffects";
 import { useLinkedThread } from "./linkedThread";
 import { headingTokens, openMessageFragment } from "./markdownAnchors";
@@ -72,6 +101,7 @@ import {
   noteId,
   noteRefId,
 } from "./markdownFileTokens";
+import { alertLabel, type IAlertQuote } from "./markdownAlerts";
 import { markdownHtml } from "./markdownFootnotes";
 import type { IMarkdownTaskRef } from "./markdownTasks";
 import { decodeEntities, plainText } from "./markdownText";
@@ -82,6 +112,7 @@ import {
   imageSizeStyle,
   EMPTY_MEDIA_URL,
   loadMediaUrl,
+  refreshMediaUrl,
   retryMediaUrl,
   mediaFailed,
   markdownImageTarget,
@@ -92,19 +123,44 @@ import {
   webMediaLinkTarget,
 } from "./markdownImage";
 import { createMarkdownLexer } from "./markdownLexer";
+import {
+  deniesFile,
+  type IGalleryItem,
+  type IViewedMedia,
+  mediaFileName,
+  mediaReference,
+  PAIR_AGAIN,
+} from "./media";
+import { useMediaMenu } from "./MediaMenu";
+import {
+  type IMathReader,
+  type IMathToken,
+  loadMath,
+  mathElement,
+  mayHaveMath,
+  readyMath,
+} from "./markdownMath";
 import { blockTasks, blockTokens, containsHtml } from "./markdownTokens";
-import OpenThread from "./OpenThread";
+import { opensInBrowser, useBrowserTab } from "./openInBrowser";
+import OpenThread, { type IOpenThread } from "./OpenThread";
+import type { IHostMarkdown } from "./pullRequestMarkdown";
 import { EXTERNAL_LINK, sanitizeHtml, THREAD_LINK, THREAD_LINK_UNAVAILABLE } from "./sanitize";
-import ThreadSession, { codeWrapped, toggleCodeWrap, toggleDiagramSource } from "./ThreadSession";
+import { StreamedCode } from "./StreamedCode";
+import ThreadSession, {
+  codeWrapped,
+  commandHost,
+  runReplyCommand,
+  toggleCodeWrap,
+  toggleBlockView,
+} from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { Caught } from "./ui/Caught";
 import { MenuItem, MenuItemLabel, MenuPopup } from "./ui/Menu";
 import { Presence } from "./ui/Presence";
-import { Spinner } from "./ui/Spinner";
 import { stackedThreadToast, toastManager } from "./ui/toastStore";
+import { hoverCard } from "./ui/Tooltip";
 import {
   appOrigins,
-  contextThreadTarget,
   type ILinkTarget,
   type ISentMessage,
   type IThreadTarget,
@@ -115,7 +171,9 @@ import {
 import { useWorkspaceRoot } from "./workspaceRoot";
 import { colorScheme } from "./Preferences";
 import { editors, openInEditor, openInFileManager, openMode, openThreadLink } from "./Environment";
-import { wordWrap } from "./Settings";
+import { openView, rendersMath, wordWrap } from "./Settings";
+import { type IWorkflowsView, viewHref } from "./Infrastructure/address";
+import { workflowLinkView } from "./workflowLinks";
 
 interface ITokenProps {
   token: Token;
@@ -153,14 +211,23 @@ interface IFileLinks {
   baseDir: () => string | undefined;
   suffixes: () => ReadonlyMap<string, string>;
   host: () => IFileLinkHost;
+  /** The thread the text is in; null for text shown outside one. */
+  thread: (() => IOpenThread) | null;
+  /** The unsent thread a previewed file is open beside, which has no `thread`. */
+  draftThreadId: string | null;
   // Text inside a link already belongs to it, so its paths don't become chips.
   inLink: boolean;
-  /** Skills and models named in the text become chips. */
+  /** Models named in the text become chips, and with `skills` so do skills. */
   mentions: boolean;
+  skills: boolean;
   /** Whose places `#…` links go to; null where they're text. */
   fragments: "file" | "message" | null;
   /** The timeline row of the agent's reply the links are in. */
   replyId: () => string | null;
+  /** The text is a reply's Markdown block drawn, whose own blocks can't be run or drawn. */
+  embedded: boolean;
+  /** The pull request the text is from, whose host's media the server reads. */
+  page?: IHostMarkdown | undefined;
 }
 
 /** Whether a find is under way over this text, so what a match can be in stays in the page. */
@@ -171,11 +238,28 @@ const FileLinkContext = createContext<IFileLinks>({
   baseDir: () => undefined,
   suffixes: () => new Map(),
   host: () => ({}),
+  thread: null,
+  draftThreadId: null,
   inLink: false,
   mentions: false,
+  skills: false,
   fragments: null,
   replyId: () => null,
+  embedded: false,
 });
+
+/** The media `find` makes out for the text's thread, signed so an unsent one can load it too. */
+function threadMedia(
+  files: IFileLinks,
+  find: (threadId: string | undefined) => IMediaTarget | null,
+): IMediaTarget | null {
+  if (files.draftThreadId === null) return find(files.thread?.().Thread?.id);
+  const target = find(files.draftThreadId);
+  const cwd = files.cwd();
+  return target === null || !("Resource" in target) || cwd === undefined
+    ? target
+    : { ...target, Resource: draftFileResource(target.Resource, cwd) };
+}
 
 export function FileIcon(props: { path: string; class: string }) {
   const icon = () => fileIconFor(props.path);
@@ -188,6 +272,35 @@ export function FileIcon(props: { path: string; class: string }) {
     >
       <use href={`#${icon().Name}`} />
     </svg>
+  );
+}
+
+// Follows AppBundleIcon in apps/web/src/components/chat/MarkdownFileLink.tsx.
+/** A Mac app's own icon, or a folder until it loads. */
+function MacAppIcon(props: { path: string }) {
+  const icon = useMediaUrl({
+    _tag: "native-app-icon",
+    app: { _tag: "app-path", path: untrack(() => props.path) },
+  });
+  const [loadedUrl, setLoadedUrl] = createSignal<string | null>(null);
+  const loaded = () => icon.state.Url !== null && loadedUrl() === icon.state.Url;
+  return (
+    <span
+      aria-hidden="true"
+      class="relative me-[0.2em] inline-block size-[1em] align-[calc((1cap-1em)/2)]"
+    >
+      <Folder class={`size-full text-icon-muted ${loaded() ? "invisible" : ""}`} />
+      <Show when={icon.state.Url} keyed>
+        {(url) => (
+          <img
+            src={url}
+            alt=""
+            class={`absolute inset-0 size-full object-contain ${loaded() ? "" : "invisible"}`}
+            onLoad={() => setLoadedUrl(url)}
+          />
+        )}
+      </Show>
+    </span>
   );
 }
 
@@ -204,49 +317,103 @@ function FileChip(props: {
   const environmentState = useEntity(environment);
   const environmentOpenMode = useSelect(openMode, environment);
   const environmentEditors = useSelect(editors, environment);
-  const thread = useProvider(OpenThread);
-  const threadState = useEntity(thread);
   const files = useContext(FileLinkContext);
   const dispatch = useDispatch();
   const media = createMemo(
-    () => mediaLinkTarget(props.link, files.cwd(), threadState().Thread?.id),
+    () => threadMedia(files, (threadId) => mediaLinkTarget(props.link, files.cwd(), threadId)),
     { equals: sameTarget },
   );
   const onHost = () => environmentOpenMode() === "local-exec";
-  const panelPath = () => chipPanelPath(props.link, files.cwd(), media() !== null);
+  // A Mac app is a folder, so there's no file to save or show.
+  const isMacApp = () =>
+    props.link.FilePath.endsWith(".app") &&
+    environmentState().Replica.Config?.environment.platform.os === "darwin";
+  const opensApp = () =>
+    isMacApp() &&
+    onHost() &&
+    environmentState().Replica.Config?.availableEditors.includes("file-manager") === true;
+  const panelPath = () =>
+    (files.thread === null && files.draftThreadId === null) || isMacApp()
+      ? null
+      : chipPanelPath(props.link, files.cwd(), media() !== null);
+  const reply = () => {
+    const row = files.replyId();
+    return row === null || files.thread === null
+      ? null
+      : { ThreadId: files.thread().ThreadId, RowId: row };
+  };
+  /** Where the file is: a link may name it loosely, from elsewhere than the workspace root. */
+  const hostPath = async (): Promise<string> => {
+    const { FilePath: path, LookupPath: lookupPath } = props.link;
+    const threadId = files.thread?.().ThreadId;
+    const session =
+      threadId === undefined ? undefined : environmentState().Local.ThreadSessions[threadId];
+    if (session === undefined || lookupPath === undefined) return path;
+    return (await dispatch(linkedFilePath, session.$Id, path, lookupPath, reply())) ?? path;
+  };
   const [viewing, setViewing] = createSignal<IMediaTarget | null>(null);
   const [menu, setMenu] = createSignal<{ X: number; Y: number } | null>(null);
   const label = () => chipLabel(props.link, files.suffixes());
-  const openEditor = () =>
-    void dispatch(openInEditor, environment, props.link.TargetPath, files.cwd() ?? null);
+  const openEditor = async () => {
+    const { link } = props;
+    const cwd = files.cwd() ?? null;
+    const app = opensApp();
+    const path = await hostPath();
+    if (app) await dispatch(openInFileManager, environment, path, false, "Unable to open file");
+    else await dispatch(openInEditor, environment, editorTarget(link, path), cwd);
+  };
+  const preview = async () => {
+    const target = media();
+    const path = await hostPath();
+    setViewing(
+      target !== null &&
+        "Resource" in target &&
+        target.Resource._tag === "media-file" &&
+        path !== props.link.FilePath
+        ? { ...target, Resource: { ...target.Resource, path } }
+        : target,
+    );
+  };
   const openInPanel = useOpenInPanel();
+  const browser = useBrowserTab();
+  const download = useFileDownload();
+  const [folder, setFolder] = createSignal(false);
+  const editorLabel = () => (opensApp() ? "Open app" : openInEditorLabel(environmentEditors()));
   const menuItems = () =>
     fileChipMenu({
       Link: props.link,
       Cwd: files.cwd(),
       Media: media() !== null,
-      EditorLabel: onHost() ? openInEditorLabel(environmentEditors()) : null,
+      EditorLabel: onHost() ? editorLabel() : null,
+      Browser: files.thread !== null && browser.offered() && opensInBrowser(props.link.FilePath),
       RevealLabel: onHost() ? revealLabel(environmentState().Replica.Config) : null,
+      Download: files.cwd() !== undefined && !folder() && !isMacApp(),
     });
-  const runMenuItem = (item: IFileChipMenuItem) => {
+  const copyPath = async (id: "copy-relative" | "copy-full") => {
+    const { link } = props;
+    const cwd = files.cwd();
+    if (await copyPendingText(hostPath().then((path) => fileChipCopy(id, link, path, cwd)))) return;
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: id === "copy-relative" ? "Failed to copy relative path" : "Failed to copy full path",
+        description: "Clipboard API unavailable.",
+      }),
+    );
+  };
+  const runMenuItem = ({ Id: id }: IFileChipMenuItem) => {
     setMenu(null);
-    if ("Value" in item) {
-      void copyText(item.Value).then((copied) => {
-        if (copied) return;
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title:
-              item.Id === "copy-relative"
-                ? "Failed to copy relative path"
-                : "Failed to copy full path",
-            description: "Clipboard API unavailable.",
-          }),
-        );
+    if (id === "copy-relative" || id === "copy-full") void copyPath(id);
+    else if (id === "preview-media") void preview();
+    else if (id === "open") void openEditor();
+    else if (id === "download") download(files.cwd()!, hostPath());
+    else if (id === "open-in-browser")
+      browser.openFile({
+        ThreadId: files.thread!().ThreadId,
+        Path: props.link.FilePath,
+        Cwd: files.cwd(),
       });
-    } else if (item.Id === "preview-media") setViewing(media());
-    else if (item.Id === "open") openEditor();
-    else void dispatch(openInFileManager, environment, props.link.FilePath, true);
+    else void hostPath().then((path) => dispatch(openInFileManager, environment, path, true));
   };
   const showMenu = (event: MouseEvent) => {
     event.preventDefault();
@@ -266,19 +433,29 @@ function FileChip(props: {
       Media: media() !== null,
     });
     if (action === "menu") showMenu(event);
-    else if (action === "editor") openEditor();
-    else if (action === "panel") {
-      const row = files.replyId();
-      const reply = row === null ? null : { ThreadId: threadState().ThreadId, RowId: row };
-      openInPanel(panelPath()!, props.link.Line ?? null, props.link.LookupPath, reply);
-    } else setViewing(media());
+    else if (action === "editor") void openEditor();
+    else if (action === "panel")
+      openInPanel(panelPath()!, props.link.Line ?? null, props.link.LookupPath, reply());
+    else void preview();
   };
+  const tip = hoverCard(FileTip, {
+    get path() {
+      return props.link.FilePath;
+    },
+    get cwd() {
+      return files.cwd();
+    },
+    get label() {
+      return props.link.TargetPath;
+    },
+  });
   return (
     <>
       <Show
         when={props.label}
         fallback={
           <button
+            ref={tip}
             type="button"
             class={FILE_LINK}
             dir="ltr"
@@ -290,11 +467,22 @@ function FileChip(props: {
             onContextMenu={showMenu}
             onKeyDown={openContextMenuFromKeyboard}
           >
-            <PathIcon
-              path={props.link.FilePath}
-              cwd={files.cwd()}
-              class="mr-[0.2em] inline size-[1em] align-[-0.125em]"
-            />
+            <Show
+              when={
+                isMacApp() ? resolvePathLinkTarget(props.link.FilePath, files.cwd() ?? "") : null
+              }
+              keyed
+              fallback={
+                <PathIcon
+                  path={props.link.FilePath}
+                  cwd={files.cwd()}
+                  onFolder={() => setFolder(true)}
+                  class="mr-[0.2em] inline size-[1em] align-[-0.125em]"
+                />
+              }
+            >
+              {(path) => <MacAppIcon path={path} />}
+            </Show>
             <span class="underline decoration-transparent decoration-1 underline-offset-[0.2em] transition-[text-decoration-color] duration-150 ease-[ease] group-hover/file:decoration-current">
               {label()}
             </span>
@@ -302,6 +490,7 @@ function FileChip(props: {
         }
       >
         <a
+          ref={tip}
           href={props.link.TargetPath}
           class="select-text"
           data-tip={props.link.TargetPath}
@@ -353,7 +542,7 @@ function ProseText(props: { text: string }) {
   );
   const plain = (text: () => string) => (
     <Show when={files.mentions} fallback={text()}>
-      <MentionText text={text()} />
+      <MentionText text={text()} skills={files.skills} />
     </Show>
   );
   return (
@@ -514,40 +703,101 @@ function OpenableThread(props: { threadId: string; target: IThreadTarget }) {
   );
 }
 
-function LinkToken(props: ITokenProps) {
+/** `children`, unless `href` is a sent message's reference to one of its records. */
+function ContextReference(props: {
+  href: string;
+  label: string;
+  source: string;
+  children: JSX.Element;
+}) {
   const message = useContext(MessageContext);
-  const secret = createMemo(() => sentSecret(of<Tokens.Link>(props).href, message));
-  const comment = createMemo(() => {
-    const record = sentRecord(of<Tokens.Link>(props).href, message?.context?.records);
-    return isReviewComment(record) ? record : undefined;
-  });
-  const plain = () => (
-    <Show when={comment()} fallback={<PlainLinkToken token={props.token} />}>
-      {(held) => <ContextRecordChip label={held().label} record={held()} copy={props.token.raw} />}
+  const kind = createMemo(() =>
+    message === null ? undefined : parseComposerContextHref(props.href)?.kind,
+  );
+  const records = () => message?.context?.records ?? [];
+  const record = createMemo(() => sentRecord(props.href, records()));
+  return (
+    <Show when={kind()} fallback={props.children}>
+      {(held) => (
+        <ContextRecordChip
+          label={record()?.label ?? props.label}
+          kind={held()}
+          record={record()}
+          attachments={message?.attachments ?? []}
+          records={records()}
+          copy={props.source}
+        />
+      )}
     </Show>
   );
+}
+
+function LinkToken(props: ITokenProps) {
+  const message = useContext(MessageContext);
+  const link = () => of<Tokens.Link>(props);
+  const secret = createMemo(() => sentSecret(link().href, message));
   return (
-    <Show when={secret()} fallback={plain()}>
+    <Show
+      when={secret()}
+      fallback={
+        <ContextReference
+          href={link().href}
+          label={plainText(link().tokens)}
+          source={props.token.raw}
+        >
+          <PlainLinkToken token={props.token} />
+        </ContextReference>
+      }
+    >
       {(held) => <SecretChip name={held().Name} copy={held().Source} />}
     </Show>
   );
 }
 
+/** A click that follows the link here, rather than in another tab or window. */
+export const isPlainClick = (event: MouseEvent) =>
+  event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+
 function PlainLinkToken(props: ITokenProps) {
+  const link = () => of<Tokens.Link>(props);
+  const run = createMemo(() => workflowLinkView(link().href));
+  return (
+    <Show when={run()} fallback={<OtherLinkToken token={props.token} />}>
+      {(view) => <WorkflowLink link={link()} view={view()} />}
+    </Show>
+  );
+}
+
+function WorkflowLink(props: { link: Tokens.Link; view: IWorkflowsView }) {
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const files = useContext(FileLinkContext);
+  return (
+    <a
+      href={viewHref(props.view)}
+      onClick={(event) => {
+        if (!isPlainClick(event)) return;
+        event.preventDefault();
+        void dispatch(openView, environment, props.view);
+      }}
+    >
+      <FileLinkContext value={{ ...files, inLink: true, mentions: false }}>
+        <Inline tokens={props.link.tokens} />
+      </FileLinkContext>
+    </a>
+  );
+}
+
+function OtherLinkToken(props: ITokenProps) {
   const link = () => of<Tokens.Link>(props);
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
-  const message = useContext(MessageContext);
   const title = useThreadTitle();
   const thread = createMemo((): ILinkTarget | null => {
     const { href, text } = link();
     // An autolink's text is its own URL, which is no label.
     const label = text.trim() && parseThreadLinkHref(text, appOrigins()) === null ? text : null;
-    const environmentId = environmentState().EnvironmentId;
-    return (
-      contextThreadTarget(href, message, environmentId, title) ??
-      threadLinkTarget(href, label, environmentId, title)
-    );
+    return threadLinkTarget(href, label, environmentState().EnvironmentId, title);
   });
   const files = useContext(FileLinkContext);
   const file = createMemo(() =>
@@ -588,15 +838,7 @@ function PlainLinkToken(props: ITokenProps) {
                   : {})}
                 onClick={(event) => {
                   const media = webMediaLinkTarget(link().href);
-                  if (
-                    media === null ||
-                    event.defaultPrevented ||
-                    event.metaKey ||
-                    event.ctrlKey ||
-                    event.shiftKey ||
-                    event.altKey
-                  )
-                    return;
+                  if (media === null || event.defaultPrevented || !isPlainClick(event)) return;
                   event.preventDefault();
                   event.stopPropagation();
                   setViewing(media);
@@ -680,31 +922,61 @@ const UNAVAILABLE_LABEL: Record<IMediaKind, string> = {
   audio: "Audio unavailable",
 };
 
-function ImageUnavailable(props: { alt: string; kind?: IMediaKind }) {
+function ImageUnavailable(props: { alt: string; kind?: IMediaKind; detail?: string | undefined }) {
   return (
     <span class="inline-flex items-center gap-1.5 [&_svg]:size-3.5 [&_svg]:shrink-0">
       <TriangleAlert />
-      {[UNAVAILABLE_LABEL[props.kind ?? "image"], props.alt].filter(Boolean).join(" · ")}
+      {[UNAVAILABLE_LABEL[props.kind ?? "image"], props.alt, props.detail]
+        .filter(Boolean)
+        .join(" · ")}
     </span>
   );
 }
 
-export function useMediaUrl(resource: AssetResource) {
+const DENIED_MEDIA = { ...EMPTY_MEDIA_URL, Failed: true };
+
+export function useMediaUrl(
+  resource: AssetResource,
+  /** Signs a thread's file again whenever the agent may have rewritten it. */
+  options: { FollowChanges?: boolean } = {},
+) {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
   const local = useProvider(MediaUrlProvider, () => ({ ...EMPTY_MEDIA_URL }));
   const dispatch = useDispatch();
   const localState = useEntity(local);
-  const load = () => dispatch(loadMediaUrl, local, environmentState().EnvironmentId, resource);
+  const denied = () => deniesFile(resource, environmentState().Session);
+  const load = () =>
+    denied()
+      ? Promise.resolve()
+      : dispatch(loadMediaUrl, local, environmentState().EnvironmentId, resource);
   onSettled(() => {
     void load();
   });
+  if (options.FollowChanges === true && resource._tag === "media-file") {
+    const { threadId } = resource;
+    createEffect(
+      () => environmentState().Local.ThreadSessions[threadId]?.FilesRevision ?? 0,
+      () => {
+        if (!untrack(denied))
+          void dispatch(refreshMediaUrl, local, untrack(environmentState).EnvironmentId, resource);
+      },
+      { defer: true },
+    );
+  }
   return {
     get state() {
-      return localState();
+      return denied() ? DENIED_MEDIA : localState();
+    },
+    /** Why it can't load, where trying again wouldn't help. */
+    get detail() {
+      return denied() ? PAIR_AGAIN : undefined;
     },
     reload: load,
-    retry: () => dispatch(retryMediaUrl, local, environmentState().EnvironmentId, resource),
+    retry: () =>
+      denied()
+        ? Promise.resolve()
+        : dispatch(retryMediaUrl, local, environmentState().EnvironmentId, resource),
     failed: () => void dispatch(mediaFailed, local, environmentState().EnvironmentId, resource),
   };
 }
@@ -718,61 +990,88 @@ function ShownVideo(props: {
   src: string | null;
   sourceFailed: boolean;
   alt: string;
-  onRetry: () => void;
+  detail?: string | undefined;
+  source: IViewedMedia["Source"];
+  root?: string | undefined;
+  open?: (() => void) | undefined;
+  onRetry?: (() => void) | undefined;
   onSourceError?: () => void;
 }) {
   const [erroredSrc, setErroredSrc] = createSignal<string | null>(null);
   const failed = () => props.sourceFailed || (props.src !== null && erroredSrc() === props.src);
+  const item = (): IGalleryItem => ({
+    Kind: "video",
+    Name: props.alt,
+    Src: props.src,
+    Source: props.source,
+    Root: props.root,
+    Open: props.open,
+  });
+  const menu = useMediaMenu(item);
   return (
-    <span class="inline-block w-full max-w-[min(100%,30rem)] align-top">
-      <Show
-        when={!failed()}
-        fallback={
-          <span
-            role="alert"
-            class={`flex aspect-video w-full flex-col items-center justify-center gap-3 p-4 text-center text-[0.75rem] text-muted-foreground ${MEDIA_PLACEHOLDER}`}
-          >
-            <ImageUnavailable alt={props.alt} kind="video" />
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => {
-                setErroredSrc(null);
-                props.onRetry();
-              }}
-            >
-              <RotateCw />
-              Retry video
-            </Button>
-          </span>
-        }
+    <>
+      <span
+        class="inline-block w-full max-w-[min(100%,30rem)] align-top"
+        onContextMenu={menu.show}
+        onKeyDown={openContextMenuFromKeyboard}
       >
         <Show
-          when={props.src}
-          keyed
+          when={!failed()}
           fallback={
             <span
-              role="status"
-              aria-label="Loading video"
-              class={`block aspect-video w-full ${MEDIA_PLACEHOLDER}`}
-            />
+              role="alert"
+              class={`flex aspect-video w-full flex-col items-center justify-center gap-3 p-4 text-center text-[0.75rem] text-muted-foreground ${MEDIA_PLACEHOLDER}`}
+            >
+              <ImageUnavailable alt={props.alt} kind="video" detail={props.detail} />
+              <span class="flex flex-wrap items-center justify-center gap-2">
+                <Show when={props.onRetry}>
+                  {(retry) => (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setErroredSrc(null);
+                        retry()();
+                      }}
+                    >
+                      <RotateCw />
+                      Retry video
+                    </Button>
+                  )}
+                </Show>
+                <OpenOriginal item={item()} />
+              </span>
+            </span>
           }
         >
-          {(src) => (
-            <video
-              class={`block aspect-video max-h-[30rem] w-full bg-black object-contain ${MEDIA_PLACEHOLDER}`}
-              src={src}
-              aria-label={props.alt || "Video preview"}
-              controls
-              playsinline
-              preload="metadata"
-              onLoadedMetadata={(event) => prepareVideoFirstFrame(event.currentTarget)}
-              onError={() => reportError(props.onSourceError, () => setErroredSrc(src))}
-            />
-          )}
+          <Show
+            when={props.src}
+            keyed
+            fallback={
+              <span
+                role="status"
+                aria-label="Loading video"
+                class={`block aspect-video w-full ${MEDIA_PLACEHOLDER}`}
+              />
+            }
+          >
+            {(src) => (
+              <video
+                class={`block aspect-video max-h-[30rem] w-full bg-black object-contain ${MEDIA_PLACEHOLDER}`}
+                src={src}
+                aria-label={props.alt || "Video preview"}
+                controls
+                playsinline
+                preload="metadata"
+                onLoadedMetadata={(event) => prepareVideoFirstFrame(event.currentTarget)}
+                onError={() => reportError(props.onSourceError, () => setErroredSrc(src))}
+              />
+            )}
+          </Show>
         </Show>
-      </Show>
-    </span>
+      </span>
+      {menu.popup()}
+    </>
   );
 }
 
@@ -780,15 +1079,33 @@ function ShownVideo(props: {
 const reportError = (onSourceError: (() => void) | undefined, fail: () => void) =>
   (onSourceError ?? fail)();
 
-// Follows InlineAudioPreview in apps/web/src/components/files/InlineAudioPreview.tsx.
-function ShownAudio(props: {
-  src: string | null;
-  sourceFailed: boolean;
-  alt: string;
-  onSourceError?: () => void;
-}) {
+// Follows the audio branch of `img` in apps/web/src/components/ChatMarkdown.tsx.
+function EmbeddedSound(props: { target: IMediaTarget; alt: string }) {
+  const environmentState = useEntity(useProvider(Environment));
+  const openInPanel = useOpenInPanel();
+  const target = untrack(() => props.target);
+  const file =
+    "Resource" in target && target.Resource._tag === "media-file" ? target.Resource : null;
+  return (
+    <AudioChip
+      name={mediaFileName({
+        Kind: "image",
+        Name: props.alt || "Audio",
+        Source: "Direct" in target ? target : { Resource: target.Resource },
+      })}
+      mimeType=""
+      environmentId={environmentState().EnvironmentId}
+      heldUrl={"Direct" in target ? target.Direct : undefined}
+      resource={"Resource" in target ? target.Resource : undefined}
+      onOpen={file === null ? undefined : () => openInPanel(file.path, null)}
+    />
+  );
+}
+
+/** A sound uploaded to a pull request's host. */
+function ShownAudio(props: { src: string | null; alt: string }) {
   const [erroredSrc, setErroredSrc] = createSignal<string | null>(null);
-  const failed = () => props.sourceFailed || (props.src !== null && erroredSrc() === props.src);
+  const failed = () => props.src !== null && erroredSrc() === props.src;
   return (
     <Show
       when={!failed()}
@@ -809,12 +1126,29 @@ function ShownAudio(props: {
             aria-label={props.alt || "Audio preview"}
             controls
             preload="metadata"
-            onError={() => reportError(props.onSourceError, () => setErroredSrc(src))}
+            onError={() => setErroredSrc(src)}
           />
         )}
       </Show>
     </Show>
   );
+}
+
+/** Opens a thread's file in the right panel. Undefined for one outside the thread's folder. */
+function useFileOpener(resource: () => AssetResource, root: () => string | undefined) {
+  const openInPanel = useOpenInPanel();
+  return () => {
+    const held = resource();
+    if (held._tag !== "media-file") return undefined;
+    const reference = mediaReference({
+      Kind: "image",
+      Name: "",
+      Source: { Resource: held },
+      Root: root(),
+    });
+    const path = reference?.kind === "file" ? reference.relativePath : undefined;
+    return path ? () => openInPanel(path, null) : undefined;
+  };
 }
 
 function FileMedia(props: {
@@ -823,32 +1157,30 @@ function FileMedia(props: {
   fragment: string;
   alt: string;
   standalone: boolean;
+  style?: string | undefined;
 }) {
-  const media = useMediaUrl(untrack(() => props.resource));
+  const files = useContext(FileLinkContext);
+  const media = useMediaUrl(
+    untrack(() => props.resource),
+    { FollowChanges: untrack(() => props.kind) === "image" },
+  );
+  const open = useFileOpener(() => props.resource, files.cwd);
   const src = () => (media.state.Url === null ? null : media.state.Url + props.fragment);
   return (
     <Show
       when={props.kind === "image"}
       fallback={
-        <Show
-          when={props.kind === "video"}
-          fallback={
-            <ShownAudio
-              src={src()}
-              sourceFailed={media.state.Failed}
-              alt={props.alt}
-              onSourceError={media.failed}
-            />
-          }
-        >
-          <ShownVideo
-            src={src()}
-            sourceFailed={media.state.Failed}
-            alt={props.alt}
-            onRetry={() => void media.reload()}
-            onSourceError={media.failed}
-          />
-        </Show>
+        <ShownVideo
+          src={src()}
+          sourceFailed={media.state.Failed}
+          alt={props.alt}
+          detail={media.detail}
+          source={{ Resource: props.resource }}
+          root={files.cwd()}
+          open={open()}
+          onRetry={media.detail === undefined ? () => void media.reload() : undefined}
+          onSourceError={media.failed}
+        />
       }
     >
       <ShownImage
@@ -856,11 +1188,77 @@ function FileMedia(props: {
         sourceFailed={media.state.Failed}
         size={media.state.Size}
         alt={props.alt}
+        detail={media.detail}
         standalone={props.standalone}
+        style={props.style}
         source={{ Resource: props.resource }}
+        root={files.cwd()}
+        open={open()}
         onSourceError={media.failed}
       />
     </Show>
+  );
+}
+
+const isHostMedia = (url: string) => sourceControlClients.mediaUrl(url) !== null;
+
+// Follows PullRequestHostMedia in apps/web/src/components/pullRequest/PullRequestMarkdown.tsx.
+/** Media uploaded to a pull request's host, which the server reads as its account can. */
+export function HostMedia(props: {
+  url: string;
+  /** Unknown where the host's address doesn't say, which loading it finds out. */
+  kind: IMediaKind | "unknown";
+  alt: string;
+  page: IHostMarkdown;
+  standalone: boolean;
+  /** The size its author gave an image. */
+  style?: string | undefined;
+  /** Stands in for a file that's neither an image nor a video. */
+  fallback?: JSX.Element;
+}) {
+  const url = untrack(() => props.url);
+  const fetchUrl = sourceControlClients.mediaUrl(url)?.fetchUrl ?? url;
+  const page = untrack(() => props.page);
+  const resource: AssetResource = {
+    _tag: SOURCE_CONTROL_MEDIA_ASSET,
+    cwd: page.Cwd,
+    url: fetchUrl,
+    repository: page.Repository,
+  };
+  const media = useMediaUrl(resource);
+  // Without an account that can read it, a public file still loads from the host itself.
+  const src = () => media.state.Url ?? (media.state.Failed ? fetchUrl : null);
+  const [found, setFound] = createSignal<"image" | "video" | "other">("image");
+  const kind = () => (props.kind === "unknown" ? found() : props.kind);
+  return (
+    <Switch>
+      <Match when={kind() === "image"}>
+        <ShownImage
+          src={src()}
+          sourceFailed={false}
+          size={media.state.Size}
+          alt={props.alt}
+          standalone={props.standalone}
+          style={props.style}
+          source={{ Resource: resource }}
+          {...(props.kind === "unknown" ? { onSourceError: () => setFound("video") } : {})}
+        />
+      </Match>
+      <Match when={kind() === "video"}>
+        <ShownVideo
+          src={src()}
+          sourceFailed={false}
+          alt={props.alt}
+          source={{ Resource: resource }}
+          onRetry={() => void media.reload()}
+          {...(props.kind === "unknown" ? { onSourceError: () => setFound("other") } : {})}
+        />
+      </Match>
+      <Match when={kind() === "audio"}>
+        <ShownAudio src={src()} alt={props.alt} />
+      </Match>
+      <Match when={kind() === "other"}>{props.fallback}</Match>
+    </Switch>
   );
 }
 
@@ -914,89 +1312,30 @@ function SignedViewedImage(props: {
   size: IToolImageSize;
   knownSize?: IAssetUrl["Size"];
 }) {
-  const media = useMediaUrl(untrack(() => props.resource));
+  const media = useMediaUrl(
+    untrack(() => props.resource),
+    { FollowChanges: true },
+  );
+  const root = useWorkspaceRoot();
+  const open = useFileOpener(() => props.resource, root);
   return (
     <ShownImage
       src={media.state.Url === null ? null : media.state.Url + props.fragment}
       sourceFailed={media.state.Failed}
       size={media.state.Size ?? props.knownSize ?? null}
       alt={props.alt}
+      detail={media.detail}
       standalone={false}
       tool={props.size}
       source={{ Resource: props.resource }}
+      root={root()}
+      open={open()}
       onSourceError={media.failed}
     />
   );
 }
 
-function Viewer(props: {
-  kind: IMediaKind;
-  src: string | null;
-  failed: boolean;
-  name: string;
-  source: IViewedMedia["Source"];
-  onSourceError?: () => void;
-  onClose: () => void;
-}) {
-  const [erroredSrc, setErroredSrc] = createSignal<string | null>(null);
-  const failed = () => props.failed || (props.src !== null && erroredSrc() === props.src);
-  const keep = (event: MouseEvent) => event.stopPropagation();
-  const kind = () => (props.kind === "video" ? "video" : "image");
-  return (
-    <MediaDialog
-      onClose={props.onClose}
-      action={
-        <AttachMedia
-          media={{ Kind: kind(), Name: props.name, Source: props.source }}
-          disabled={kind() === "image" && failed()}
-        />
-      }
-    >
-      <Show
-        when={!failed()}
-        fallback={
-          <span
-            role="alert"
-            class="flex max-w-[min(28rem,calc(100vw-32px))] cursor-default flex-col gap-1 rounded-lg bg-popover p-4 text-[13px] text-muted-foreground"
-            onClick={keep}
-          >
-            <ImageUnavailable alt={props.name} kind={props.kind} />
-            The file could not be loaded. It may have been moved or deleted.
-          </span>
-        }
-      >
-        <Show
-          when={props.src}
-          keyed
-          fallback={<Spinner aria-label="Loading media" class="size-6 text-white/80" />}
-        >
-          {(src) =>
-            props.kind === "video" ? (
-              <video
-                class={`${MEDIA_DIALOG_FIT} cursor-default bg-black`}
-                src={src}
-                aria-label={props.name}
-                controls
-                playsinline
-                preload="metadata"
-                onClick={keep}
-                onLoadedMetadata={(event) => prepareVideoFirstFrame(event.currentTarget)}
-                onError={() => reportError(props.onSourceError, () => setErroredSrc(src))}
-              />
-            ) : (
-              <img
-                class={MEDIA_DIALOG_FIT}
-                src={src}
-                alt={props.name}
-                onError={() => reportError(props.onSourceError, () => setErroredSrc(src))}
-              />
-            )
-          }
-        </Show>
-      </Show>
-    </MediaDialog>
-  );
-}
+const viewedKind = (kind: IMediaKind) => (kind === "video" ? "video" : "image");
 
 function FileViewer(props: {
   kind: IMediaKind;
@@ -1004,15 +1343,29 @@ function FileViewer(props: {
   name: string;
   onClose: () => void;
 }) {
-  const media = useMediaUrl(untrack(() => props.resource));
+  const files = useContext(FileLinkContext);
+  const media = useMediaUrl(
+    untrack(() => props.resource),
+    { FollowChanges: untrack(() => props.kind) === "image" },
+  );
+  const open = useFileOpener(() => props.resource, files.cwd);
   return (
-    <Viewer
-      kind={props.kind}
-      src={media.state.Url}
-      failed={media.state.Failed}
-      name={props.name}
-      source={{ Resource: props.resource }}
-      onSourceError={media.failed}
+    <MediaDialog
+      items={[
+        {
+          Kind: viewedKind(props.kind),
+          Name: props.name,
+          Src: media.state.Url,
+          Failed: media.state.Failed,
+          Detail: media.detail,
+          Source: { Resource: props.resource },
+          Root: files.cwd(),
+          Open: open(),
+          Attach: true,
+          Retry: media.detail === undefined ? () => void media.reload() : undefined,
+          SourceError: media.failed,
+        },
+      ]}
       onClose={props.onClose}
     />
   );
@@ -1024,12 +1377,16 @@ function MediaViewer(props: { target: IMediaTarget; name: string; onClose: () =>
   return (
     <>
       {"Direct" in props.target ? (
-        <Viewer
-          kind={props.target.Kind}
-          src={props.target.Direct}
-          failed={false}
-          name={props.name}
-          source={{ Direct: props.target.Direct }}
+        <MediaDialog
+          items={[
+            {
+              Kind: viewedKind(props.target.Kind),
+              Name: props.name,
+              Src: props.target.Direct,
+              Source: { Direct: props.target.Direct },
+              Attach: true,
+            },
+          ]}
           onClose={props.onClose}
         />
       ) : (
@@ -1054,72 +1411,101 @@ export function ShownImage(props: {
   /** A tool's image, at stock's 10rem in a viewed-image strip or 16rem in its expanded row. */
   tool?: IToolImageSize;
   source: IViewedMedia["Source"];
+  /** Why it can't load, where the user can do something about it. */
+  detail?: string | undefined;
+  /** The size its author gave it, in place of `size`. */
+  style?: string | undefined;
+  root?: string | undefined;
+  open?: (() => void) | undefined;
   onSourceError?: () => void;
 }) {
+  const { inLink } = useContext(FileLinkContext);
   const [loaded, setLoaded] = createSignal(false);
-  const [errored, setErrored] = createSignal(false);
-  const [expanded, setExpanded] = createSignal(false);
-  const failed = () => props.sourceFailed || errored();
+  const [erroredSrc, setErroredSrc] = createSignal<string | null>(null);
+  const failed = () => props.sourceFailed || (props.src !== null && erroredSrc() === props.src);
   const settled = () => props.src !== null && !failed() && (!props.standalone || loaded());
-  const style = () => imageSizeStyle(props.size);
+  const style = () => props.style || imageSizeStyle(props.size);
   const events = {
     onLoad: () => setLoaded(true),
-    onError: () => reportError(props.onSourceError, () => setErrored(true)),
+    onError: () => {
+      const { src } = props;
+      reportError(props.onSourceError, () => setErroredSrc(src));
+    },
   };
+  const item = (): IGalleryItem => ({
+    Kind: "image",
+    Name: props.alt,
+    Src: props.src,
+    Failed: failed(),
+    Detail: props.detail,
+    Source: props.source,
+    Root: props.root,
+    Open: props.open,
+    Attach: true,
+    SourceError: props.onSourceError ?? (() => setErroredSrc(props.src)),
+  });
+  const gallery = useGallery(item);
+  const menu = useMediaMenu(item);
   const expand = (event: Event) => {
     if ((event.currentTarget as Element).closest("a")) return;
     event.preventDefault();
     event.stopPropagation();
-    setExpanded(true);
+    gallery.expand();
+  };
+  const showMenu = (event: MouseEvent & { readonly currentTarget: Element }) => {
+    if (event.currentTarget.closest("a") === null) menu.show(event);
   };
   return (
-    <Show
-      when={settled() ? props.src : null}
-      fallback={
-        <Show
-          when={props.standalone}
-          fallback={
-            <Show when={failed()} fallback={<span role="status" aria-label="Loading image" />}>
-              <span
-                class={`inline-block rounded-md ${IMAGE_BORDER} bg-[color-mix(in_srgb,var(--muted)_40%,transparent)] px-2 py-1 text-[0.75rem] text-muted-foreground`}
-              >
-                <ImageUnavailable alt={props.alt} />
-              </span>
-            </Show>
-          }
-        >
-          <span
-            class={`relative inline-block aspect-video w-full max-w-[min(100%,30rem)] overflow-hidden rounded-lg ${IMAGE_BORDER} bg-[color-mix(in_srgb,var(--muted)_60%,transparent)] align-top`}
-            style={style()}
-            role={failed() ? "alert" : "status"}
-            aria-label={failed() ? undefined : "Loading image"}
+    <>
+      <Show
+        when={settled() ? props.src : null}
+        fallback={
+          <Show
+            when={props.standalone}
+            fallback={
+              <Show when={failed()} fallback={<span role="status" aria-label="Loading image" />}>
+                <span
+                  class={`inline-block rounded-md ${IMAGE_BORDER} bg-[color-mix(in_srgb,var(--muted)_40%,transparent)] px-2 py-1 text-[0.75rem] text-muted-foreground`}
+                  onContextMenu={showMenu}
+                >
+                  <ImageUnavailable alt={props.alt} detail={props.detail} />
+                </span>
+              </Show>
+            }
           >
-            <Show
-              when={failed()}
-              fallback={
-                <Show when={props.src}>
-                  {(src) => (
-                    <img
-                      class="invisible absolute inset-0 size-full"
-                      src={src()}
-                      alt=""
-                      {...events}
-                    />
-                  )}
-                </Show>
-              }
+            <span
+              class={`relative inline-block aspect-video w-full max-w-[min(100%,30rem)] overflow-hidden rounded-lg ${IMAGE_BORDER} bg-[color-mix(in_srgb,var(--muted)_60%,transparent)] align-top`}
+              style={style()}
+              role={failed() ? "alert" : "status"}
+              aria-label={failed() ? undefined : "Loading image"}
+              onContextMenu={showMenu}
             >
-              <span class="flex h-full items-center justify-center p-2 text-center text-[0.75rem] text-muted-foreground">
-                <ImageUnavailable alt={props.alt} />
-              </span>
-            </Show>
-          </span>
-        </Show>
-      }
-    >
-      {(src) => (
-        <>
+              <Show
+                when={failed()}
+                fallback={
+                  <Show when={props.src}>
+                    {(src) => (
+                      <img
+                        class="invisible absolute inset-0 size-full"
+                        src={src()}
+                        alt=""
+                        {...events}
+                      />
+                    )}
+                  </Show>
+                }
+              >
+                <span class="flex h-full items-center justify-center p-2 text-center text-[0.75rem] text-muted-foreground">
+                  <ImageUnavailable alt={props.alt} detail={props.detail} />
+                </span>
+              </Show>
+            </span>
+          </Show>
+        }
+      >
+        {(src) => (
           <img
+            ref={gallery.hold}
             class={`h-auto w-auto max-w-[min(100%,30rem)] cursor-zoom-in rounded-lg ${IMAGE_BORDER} object-contain ${props.tool === undefined ? "max-h-[30rem]" : TOOL_IMAGE_HEIGHT[props.tool]}`}
             src={src()}
             alt={props.alt}
@@ -1130,65 +1516,106 @@ export function ShownImage(props: {
             role="button"
             tabindex={0}
             aria-label={`Preview ${props.alt.trim() || "image"}`}
+            data-tip={inLink ? undefined : menu.tip()}
+            data-tip-variant="code"
             onClick={expand}
             onKeyDown={(event) => {
               if (event.key === "Enter" || event.key === " ") expand(event);
+              else openContextMenuFromKeyboard(event);
             }}
+            onContextMenu={showMenu}
             {...events}
           />
-          <Presence when={expanded()}>
-            {() => (
-              <ImageDialog
-                src={src()}
-                alt={props.alt}
-                onClose={() => setExpanded(false)}
-                action={
-                  <AttachMedia media={{ Kind: "image", Name: props.alt, Source: props.source }} />
-                }
-              />
-            )}
-          </Presence>
-        </>
-      )}
-    </Show>
+        )}
+      </Show>
+      {gallery.dialog()}
+      {menu.popup()}
+    </>
   );
 }
 
 function MarkdownImage(props: { token: Tokens.Image; standalone: boolean }) {
-  const thread = useProvider(OpenThread);
-  const threadState = useEntity(thread);
+  return (
+    <EmbeddedMedia
+      src={props.token.href}
+      alt={props.token.text}
+      standalone={props.standalone}
+      fallback={props.token.text}
+    />
+  );
+}
+
+/** An image `RawHtml` took out of its HTML. */
+function HtmlImage(props: { image: HTMLElement; standalone: boolean }) {
+  const scheme = useSelect(colorScheme, useProvider(Environment));
+  const image = untrack(() => props.image);
+  const alt = image.getAttribute("alt") ?? "";
+  const src = () =>
+    image.getAttribute(`data-${scheme()}-src`) ?? image.getAttribute("data-image-src") ?? "";
+  return (
+    <EmbeddedMedia
+      src={src()}
+      alt={alt}
+      standalone={props.standalone}
+      style={image.style.cssText}
+      fallback={<ImageUnavailable alt={alt} />}
+    />
+  );
+}
+
+function EmbeddedMedia(props: {
+  src: string;
+  alt: string;
+  standalone: boolean;
+  style?: string;
+  /** For a `src` nothing can be loaded from. */
+  fallback: JSX.Element;
+}) {
   const files = useContext(FileLinkContext);
   const target = createMemo(
-    () => markdownImageTarget(props.token.href, files.baseDir(), threadState().Thread?.id),
+    () =>
+      threadMedia(files, (threadId) => markdownImageTarget(props.src, files.baseDir(), threadId)),
     { equals: sameTarget },
   );
   return (
-    <Show when={target()} keyed fallback={props.token.text}>
+    <Show when={target()} keyed fallback={props.fallback}>
       {(held) =>
-        "Resource" in held ? (
+        "Direct" in held && files.page !== undefined && isHostMedia(held.Direct) ? (
+          <HostMedia
+            url={held.Direct}
+            kind={held.Kind}
+            alt={props.alt}
+            page={files.page}
+            standalone={props.standalone}
+            style={props.style}
+          />
+        ) : held.Kind === "audio" ? (
+          <EmbeddedSound target={held} alt={props.alt} />
+        ) : "Resource" in held ? (
           <FileMedia
             kind={held.Kind}
             resource={held.Resource}
             fragment={held.Fragment}
-            alt={props.token.text}
+            alt={props.alt}
             standalone={props.standalone}
+            style={props.style}
           />
         ) : held.Kind === "video" ? (
           <ShownVideo
             src={held.Direct}
             sourceFailed={false}
-            alt={props.token.text}
+            alt={props.alt}
+            source={{ Direct: held.Direct }}
             onRetry={() => {}}
           />
-        ) : held.Kind === "audio" ? (
-          <ShownAudio src={held.Direct} sourceFailed={false} alt={props.token.text} />
         ) : (
           <ShownImage
             src={held.Direct}
             sourceFailed={false}
             size={null}
-            alt={props.token.text}
+            alt={props.alt}
             standalone={props.standalone}
+            style={props.style}
             source={{ Direct: held.Direct }}
           />
         )
@@ -1198,12 +1625,22 @@ function MarkdownImage(props: { token: Tokens.Image; standalone: boolean }) {
 }
 
 function ImageToken(props: ITokenProps) {
-  return <MarkdownImage token={of<Tokens.Image>(props)} standalone={false} />;
+  const image = () => of<Tokens.Image>(props);
+  return (
+    <ContextReference href={image().href} label={image().text} source={props.token.raw}>
+      <MarkdownImage token={image()} standalone={false} />
+    </ContextReference>
+  );
 }
 
 /** How a place a link can name is marked: a file has its page to itself, a message doesn't. */
 const fragment = (places: IFileLinks["fragments"], id: string) =>
   places === "file" ? { id } : { "data-fragment": id };
+
+function MathToken(props: ITokenProps) {
+  const drawn = createMemo(() => mathElement(of<IMathToken>(props).Formula.Svg));
+  return <>{drawn()}</>;
+}
 
 function FootnoteRefToken(props: ITokenProps) {
   const ref = () => of<IFootnoteRef>(props);
@@ -1243,6 +1680,7 @@ function FootnoteBackToken(props: ITokenProps) {
 const INLINE: Record<string, Component<ITokenProps>> = {
   footnoteRef: FootnoteRefToken,
   footnoteBack: FootnoteBackToken,
+  math: MathToken,
   codespan: CodeSpanToken,
   strong: StrongToken,
   em: EmToken,
@@ -1287,7 +1725,10 @@ function ParagraphToken(props: ITokenProps) {
   const tokens = () => of<Tokens.Paragraph>(props).tokens;
   const alone = () => {
     const shown = tokens().filter((token) => token.type !== "text" || token.raw.trim() !== "");
-    return shown.length === 1 && shown[0]!.type === "image" ? (shown[0] as Tokens.Image) : null;
+    const image = shown.length === 1 && shown[0]!.type === "image" ? shown[0] : null;
+    return image !== null && parseComposerContextHref((image as Tokens.Image).href) === null
+      ? (image as Tokens.Image)
+      : null;
   };
   return (
     <p>
@@ -1316,8 +1757,14 @@ function HeadingToken(props: ITokenProps) {
 
 function BlockquoteToken(props: ITokenProps) {
   return (
-    <blockquote>
-      <Blocks tokens={of<Tokens.Blockquote>(props).tokens} />
+    <blockquote
+      role={of<IAlertQuote>(props).Alert === undefined ? undefined : "note"}
+      data-markdown-alert={of<IAlertQuote>(props).Alert}
+    >
+      <Show when={of<IAlertQuote>(props).Alert}>
+        {(kind) => <p data-markdown-alert-label>{alertLabel(kind())}</p>}
+      </Show>
+      <Blocks tokens={of<IAlertQuote>(props).tokens} />
     </blockquote>
   );
 }
@@ -1497,9 +1944,45 @@ const PlainCode = (props: { text: string }) => (
   </pre>
 );
 
+/** Whether more of the text is coming. */
+const StreamingContext = createContext<() => boolean>(() => false);
+
+/** Follows `runShellCommand` in apps/web/src/components/chat/useChatTerminalActions.ts. */
+function RunCommandButton(props: { command: string }) {
+  const environmentState = useEntity(useProvider(Environment));
+  const session = useProvider(ThreadSession);
+  const host = useSelect(commandHost, session);
+  const dispatch = useDispatch();
+  const mayRun = () =>
+    host() !== null && sessionGrantsScope(environmentState().Session, AuthTerminalOperateScope);
+  const run = async () => {
+    const refused = await dispatch(runReplyCommand, session, props.command);
+    if (refused != null)
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: "Couldn't run the command",
+          description: refused,
+        }),
+      );
+  };
+  return (
+    <Show when={mayRun()}>
+      <Button
+        variant="ghost-muted"
+        size="icon-xs"
+        aria-label="Run in terminal"
+        data-tip="Run in terminal"
+        onClick={() => void run()}
+      >
+        <Play class="size-3" />
+      </Button>
+    </Show>
+  );
+}
+
 // Follows MarkdownCodeBlock and SuspenseShikiCodeBlock in
-// apps/web/src/components/chat/MarkdownCodeBlock.tsx, and MarkdownMermaidCodeBlock.tsx beside it,
-// highlighting and drawing only settled blocks.
+// apps/web/src/components/chat/MarkdownCodeBlock.tsx, and MarkdownMermaidCodeBlock.tsx beside it.
 function CodeToken(props: ITokenProps) {
   const environment = useProvider(Environment);
   const environmentWordWrap = useSelect(wordWrap, environment);
@@ -1508,6 +1991,7 @@ function CodeToken(props: ITokenProps) {
   const fence = createMemo(() => fenceOf(code().lang), {
     equals: (a, b) => a.Language === b.Language && a.Title === b.Title,
   });
+  const files = useContext(FileLinkContext);
   const key = useContext(BlockPath);
   const session = key === null ? null : useProvider(ThreadSession);
   const sessionState = session === null ? null : useEntity(session);
@@ -1522,28 +2006,40 @@ function CodeToken(props: ITokenProps) {
     else void dispatch(toggleCodeWrap, session, key, wrapped());
   };
   const wrapLabel = () => (wrapped() ? "Disable line wrap" : "Wrap lines");
+  const streaming = useContext(StreamingContext);
+  const open = createMemo(() => streaming() && !isSettled(code()));
+  const wasOpen = createMemo((held: boolean | undefined) => held === true || open());
   const hasDiagram = createMemo(
-    () => fence().Language === "mermaid" && isSettled(code()) && code().text.trim() !== "",
+    () => fence().Language === "mermaid" && !open() && code().text.trim() !== "",
   );
-  const [unkeyedSource, setUnkeyedSource] = createSignal(false);
-  const sourceShown = () =>
+  const [unkeyedSwitched, setUnkeyedSwitched] = createSignal(false);
+  const switched = () =>
     key === null || sessionState === null
-      ? unkeyedSource()
-      : sessionState().DiagramSource[key] === true;
-  const toggleSource = () => {
-    if (key === null || session === null) setUnkeyedSource(!sourceShown());
-    else void dispatch(toggleDiagramSource, session, key);
+      ? unkeyedSwitched()
+      : sessionState().SwitchedBlocks[key] === true;
+  const toggleView = () => {
+    if (key === null || session === null) setUnkeyedSwitched(!switched());
+    else void dispatch(toggleBlockView, session, key);
   };
   const finding = useContext(MarkdownFinding);
   const showSourceForMatch = (source: HTMLElement) =>
     source.addEventListener("beforematch", () => {
-      if (!sourceShown()) toggleSource();
+      if (!switched()) toggleView();
     });
-  const sourceLabel = () => (sourceShown() ? "Show diagram" : "Show code");
-  const diagram = createMemo(() => hasDiagram() && !sourceShown());
+  const sourceLabel = () => (switched() ? "Show diagram" : "Show code");
+  const diagram = createMemo(() => hasDiagram() && !switched());
+  const drawable = createMemo(
+    () =>
+      files.replyId() !== null &&
+      !files.embedded &&
+      !streaming() &&
+      /^(?:markdown|md)$/i.test(fence().Language),
+  );
+  const drawn = createMemo(() => drawable() && switched());
+  const drawnLabel = () => (drawn() ? "Show markdown source" : "Show rendered markdown");
   const wanted = createMemo(
     () =>
-      isSettled(code()) && !diagram() && !isPlainLanguage(fence().Language)
+      !open() && !diagram() && !drawn() && !isPlainLanguage(fence().Language)
         ? { Text: code().text, Language: fence().Language, Scheme: environmentColorScheme() }
         : null,
     {
@@ -1579,7 +2075,7 @@ function CodeToken(props: ITokenProps) {
     <div
       class={diagram() ? DIAGRAM_BLOCK : CODE_BLOCK}
       dir="ltr"
-      data-wrap={wrapped() ? "true" : "false"}
+      data-wrap={wrapped() && !drawn() ? "true" : "false"}
       data-language={fence().Language}
       data-highlighted={html() !== null ? "true" : "false"}
       data-tip-hoverable
@@ -1595,14 +2091,14 @@ function CodeToken(props: ITokenProps) {
               size="icon-xs"
               aria-label={sourceLabel()}
               data-tip={sourceLabel()}
-              onClick={toggleSource}
+              onClick={toggleView}
             >
-              <Show when={sourceShown()} fallback={<Code class="size-3" />}>
+              <Show when={switched()} fallback={<Code class="size-3" />}>
                 <Workflow class="size-3" />
               </Show>
             </Button>
           </Show>
-          <Show when={!diagram()}>
+          <Show when={!diagram() && !drawn()}>
             <Button
               variant={wrapped() ? "secondary" : "ghost-muted"}
               size="icon-xs"
@@ -1614,31 +2110,84 @@ function CodeToken(props: ITokenProps) {
               <WrapText class="size-3" />
             </Button>
           </Show>
+          <Show
+            when={
+              files.replyId() !== null && !files.embedded && !streaming() && runnableCommand(code())
+            }
+          >
+            {(command) => <RunCommandButton command={command()} />}
+          </Show>
+          <Show when={drawable()}>
+            <Button
+              variant="ghost-muted"
+              size="icon-xs"
+              aria-pressed={drawn() ? "true" : "false"}
+              aria-label={drawnLabel()}
+              data-tip={drawnLabel()}
+              onClick={toggleView}
+            >
+              <Show when={drawn()} fallback={<Eye class="size-3" />}>
+                <Code2 class="size-3" />
+              </Show>
+            </Button>
+          </Show>
           <CopyButton size="icon-xs" text={code().text} label="Copy code" />
         </span>
       </div>
       <Show
-        when={diagram()}
+        when={!drawn()}
         fallback={
-          <Show when={html()} fallback={<PlainCode text={code().text} />}>
-            {(markup) => (
-              <div class="[&_:is(pre,.shiki,.diffs)]:bg-transparent!" innerHTML={markup()} />
-            )}
-          </Show>
+          <div class="mt-1 border-t border-border/70 bg-background px-3 py-3">
+            <Markdown
+              text={maskMarkdownFrontmatter(code().text)}
+              fromUser={false}
+              id={key === null ? undefined : `${key}:drawn`}
+              embeddedIn={files.replyId() ?? undefined}
+            />
+          </div>
         }
       >
-        <Caught fallback={<PlainCode text={code().text} />}>
-          <Loading fallback={<PlainCode text={code().text} />}>
-            <div class="overflow-x-auto">
-              <MermaidDiagram source={code().text} loading={<PlainCode text={code().text} />} />
-            </div>
-            <Show when={finding()}>
-              <pre hidden ref={showSourceForMatch}>
-                {code().text}
-              </pre>
+        <Show
+          when={diagram()}
+          fallback={
+            <Show
+              when={
+                wasOpen() && !isPlainLanguage(fence().Language)
+                  ? `${environmentColorScheme()} ${fence().Language}`
+                  : undefined
+              }
+              keyed
+              fallback={
+                <Show when={html()} fallback={<PlainCode text={code().text} />}>
+                  {(markup) => (
+                    <div class="[&_:is(pre,.shiki,.diffs)]:bg-transparent!" innerHTML={markup()} />
+                  )}
+                </Show>
+              }
+            >
+              {(_look) => (
+                <StreamedCode
+                  text={code().text}
+                  language={fence().Language}
+                  scheme={environmentColorScheme()}
+                />
+              )}
             </Show>
-          </Loading>
-        </Caught>
+          }
+        >
+          <Caught fallback={<PlainCode text={code().text} />}>
+            <Loading fallback={<PlainCode text={code().text} />}>
+              <div class="overflow-x-auto">
+                <MermaidDiagram source={code().text} loading={<PlainCode text={code().text} />} />
+              </div>
+              <Show when={finding()}>
+                <pre hidden ref={showSourceForMatch}>
+                  {code().text}
+                </pre>
+              </Show>
+            </Loading>
+          </Caught>
+        </Show>
       </Show>
     </div>
   );
@@ -1654,6 +2203,8 @@ const BLOCK: Record<string, Component<ITokenProps>> = {
   table: TableToken,
   code: CodeToken,
   footnotes: FootnotesToken,
+  math: MathToken,
+  mathBlock: MathToken,
 };
 
 function TopBlock(props: {
@@ -1692,6 +2243,7 @@ function TopBlock(props: {
           class="contents"
           markup={markup()}
           fileLink={(source) => <HtmlFileLink source={source} />}
+          image={(source, standalone) => <HtmlImage image={source} standalone={standalone} />}
           onTask={untrack(() => props.onTask)}
         />
       )}
@@ -1717,23 +2269,49 @@ export function useFileLinkHost() {
   );
 }
 
+/** What reads the formulas in a text, or null while there are none to draw. */
+export function useMathReader(
+  text: () => string,
+  texDelimiters: boolean,
+): () => IMathReader | null {
+  const enabled = useSelect(rendersMath, useProvider(Environment));
+  const wanted = createMemo(() => enabled() && mayHaveMath(text()));
+  const [loads, setLoads] = createSignal(0);
+  createEffect(
+    () => wanted() && readyMath(texDelimiters) === null,
+    (load) => {
+      if (!load) return;
+      void loadMath().then(
+        () => setLoads((count) => count + 1),
+        (error: unknown) => console.warn("Math rendering failed to load", error),
+      );
+    },
+  );
+  return createMemo(() => {
+    loads();
+    return wanted() ? readyMath(texDelimiters) : null;
+  });
+}
+
 export function Markdown(props: {
   text: string;
   fromUser: boolean;
   message?: ISentMessage | undefined;
   /** More of the text is coming. */
   streaming?: boolean | undefined;
-  // The row the text belongs to, which keys state its blocks keep across remounts.
-  id?: string;
+  /** The row the text belongs to, which keys state its blocks keep across remounts. */
+  id?: string | undefined;
   /** The text is the agent's reply in row `id`, whose links can be from a folder it worked in. */
   reply?: boolean | undefined;
+  /** The row of the agent's reply whose Markdown block this text is. Set or unset for the mount. */
+  embeddedIn?: string | undefined;
   /** Set for a previewed file. */
   files?: {
     /** Where its links resolve, in place of the thread's workspace. */
     Cwd: string | undefined;
     BaseDir: string | undefined;
     /** Reads `text`. */
-    Read: () => IMarkdownFile;
+    Read: (math: IMathReader | null) => IMarkdownFile;
     /** Follows a `#…` link clicked under `root`. */
     OpenFragment: (href: string, root: Element) => void;
   };
@@ -1741,14 +2319,26 @@ export function Markdown(props: {
   onTask?: ((task: IMarkdownTaskRef, checked: boolean) => boolean) | undefined;
   /** The text is untrusted: nothing in it loads or acts, and links are text. Fixed for the mount. */
   inert?: boolean;
+  /** Set for text from a pull request. Fixed for the mount. */
+  host?: IHostMarkdown;
+  /** The text shows outside any thread, so no workspace resolves its paths. Fixed for the mount. */
+  threadless?: boolean;
 }) {
+  const page = untrack(() => props.host);
   const editsTasks = untrack(() => props.onTask) !== undefined;
   const inert = untrack(() => props.inert) === true;
   const isFile = untrack(() => props.files) !== undefined;
-  const lex = createMarkdownLexer(props.fromUser, { Questions: !isFile && !inert, Inert: inert });
+  const streaming = () => props.streaming === true;
+  const lex = createMarkdownLexer(props.fromUser, {
+    Questions: !isFile && !inert && page === undefined,
+    Insights: untrack(() => props.reply) === true,
+    Inert: inert,
+    Host: page,
+  });
+  const math = props.fromUser ? () => null : useMathReader(() => props.text, page === undefined);
   const shown = createMemo((): Pick<IMarkdownFile, "Blocks" | "Whole"> & Partial<IMarkdownFile> => {
-    if (props.files !== undefined) return props.files.Read();
-    const { Blocks: blocks, WholeHtml } = lex(props.text, props.streaming === true);
+    if (props.files !== undefined) return props.files.Read(math());
+    const { Blocks: blocks, WholeHtml } = lex(props.text, streaming(), math());
     return {
       Blocks: blocks,
       Whole: WholeHtml === null ? null : sanitizeHtml(markdownHtml(WholeHtml)),
@@ -1758,7 +2348,14 @@ export function Markdown(props: {
   const dispatch = useDispatch();
   const environmentState = useEntity(environment);
   const title = useThreadTitle();
-  const workspaceRoot = useWorkspaceRoot();
+  const fileSession = isFile ? useEntity(useProvider(ThreadSession)) : null;
+  const draftThreadId = untrack(() =>
+    fileSession === null || fileSession().NewThreadProjectId === null
+      ? null
+      : fileSession().ThreadId,
+  );
+  const threadless = draftThreadId !== null || untrack(() => props.threadless) === true;
+  const workspaceRoot = threadless ? () => undefined : useWorkspaceRoot();
   const cwd = () => (props.files === undefined ? workspaceRoot() : props.files.Cwd);
   const baseDir = () => (props.files === undefined ? workspaceRoot() : props.files.BaseDir);
   const host = useFileLinkHost();
@@ -1769,21 +2366,34 @@ export function Markdown(props: {
     baseDir,
     suffixes,
     host,
+    thread: threadless ? null : useEntity(useProvider(OpenThread)),
+    draftThreadId,
     // Paths in prose become links only outside one.
     inLink: inert,
-    mentions: !isFile && !inert,
+    mentions: page !== undefined || (!isFile && !inert && !threadless),
+    skills: page === undefined,
     fragments: isFile ? "file" : inert ? null : "message",
-    replyId: () => (props.reply === true ? (props.id ?? null) : null),
+    replyId: () => props.embeddedIn ?? (props.reply === true ? (props.id ?? null) : null),
+    embedded: untrack(() => props.embeddedIn) !== undefined,
+    page,
   };
   // The browser mustn't follow the link itself: that would put it in the app's own address.
   const openFragment = (event: MouseEvent) => {
     const href = (event.target as Element).closest('a[href^="#"]')?.getAttribute("href");
-    if (href == null || event.button !== 0) return;
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (href == null || !isPlainClick(event)) return;
     event.preventDefault();
     const root = event.currentTarget as Element;
     if (props.files === undefined) openMessageFragment(href, root);
     else props.files.OpenFragment(href, root);
+  };
+  const openHtmlWorkflowLink = (event: MouseEvent) => {
+    const href = (event.target as Element)
+      .closest("[data-workflow-href]")
+      ?.getAttribute("data-workflow-href");
+    const view = href == null || !isPlainClick(event) ? null : workflowLinkView(href);
+    if (view === null) return;
+    event.preventDefault();
+    void dispatch(openView, environment, view);
   };
   const openHtmlThreadLink = (event: MouseEvent) => {
     const href = (event.target as Element)
@@ -1795,12 +2405,15 @@ export function Markdown(props: {
       dispatch(openThreadLink, environment, target.Ref.threadId);
   };
   const onClick = (event: MouseEvent) => {
+    // A click in an embedded text bubbles here too, already handled there.
+    if ((event.target as Element).closest(".chat-markdown") !== event.currentTarget) return;
     openHtmlThreadLink(event);
+    openHtmlWorkflowLink(event);
     openFragment(event);
   };
   const toggleInWhole = (place: number, checked: boolean) => {
     const tasks = shown().Blocks.flatMap((block, Block) =>
-      blockTasks(block).map((_, Task) => ({ Block, Task })),
+      blockTasks(block).map((_, Task) => ({ Block, Task, Math: math() })),
     );
     const task = tasks[place];
     return task !== undefined && props.onTask?.(task, checked) === true;
@@ -1808,39 +2421,45 @@ export function Markdown(props: {
   return (
     <MessageContext value={untrack(() => props.message) ?? null}>
       <FileLinkContext value={files}>
-        <Caught fallback={<div class="chat-markdown whitespace-pre-wrap">{props.text}</div>}>
-          <Show
-            when={shown().Whole !== null}
-            fallback={
-              <div class="chat-markdown" onClick={onClick} data-tip-shared>
-                <For each={shown().Blocks} keyed={false}>
-                  {(token, index) => (
-                    <TopBlock
-                      token={token()}
-                      fromUser={props.fromUser}
-                      markup={isFile ? (shown().Markup?.get(token()) ?? null) : undefined}
-                      key={props.id === undefined ? null : `${props.id}:${index}`}
-                      onTask={
-                        editsTasks
-                          ? (task, checked) =>
-                              props.onTask?.({ Block: index, Task: task }, checked) === true
-                          : undefined
-                      }
-                    />
-                  )}
-                </For>
-              </div>
-            }
-          >
-            <RawHtml
-              class="chat-markdown"
-              onClick={onClick}
-              markup={shown().Whole ?? ""}
-              fileLink={(source) => <HtmlFileLink source={source} />}
-              onTask={editsTasks ? toggleInWhole : undefined}
-            />
-          </Show>
-        </Caught>
+        <StreamingContext value={streaming}>
+          <Caught fallback={<div class="chat-markdown whitespace-pre-wrap">{props.text}</div>}>
+            <Show
+              when={shown().Whole !== null}
+              fallback={
+                <div class="chat-markdown" onClick={onClick} data-tip-shared>
+                  <For each={shown().Blocks} keyed={false}>
+                    {(token, index) => (
+                      <TopBlock
+                        token={token()}
+                        fromUser={props.fromUser}
+                        markup={isFile ? (shown().Markup?.get(token()) ?? null) : undefined}
+                        key={props.id === undefined ? null : `${props.id}:${index}`}
+                        onTask={
+                          editsTasks
+                            ? (task, checked) =>
+                                props.onTask?.(
+                                  { Block: index, Task: task, Math: math() },
+                                  checked,
+                                ) === true
+                            : undefined
+                        }
+                      />
+                    )}
+                  </For>
+                </div>
+              }
+            >
+              <RawHtml
+                class="chat-markdown"
+                onClick={onClick}
+                markup={shown().Whole ?? ""}
+                fileLink={(source) => <HtmlFileLink source={source} />}
+                image={(source, standalone) => <HtmlImage image={source} standalone={standalone} />}
+                onTask={editsTasks ? toggleInWhole : undefined}
+              />
+            </Show>
+          </Caught>
+        </StreamingContext>
       </FileLinkContext>
     </MessageContext>
   );

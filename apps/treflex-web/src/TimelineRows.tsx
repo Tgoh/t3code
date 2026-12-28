@@ -14,7 +14,7 @@ import {
   type TurnRepositoryChanges,
 } from "@t3tools/client-runtime/state/thread-repositories";
 import type { AssetResource } from "@t3tools/contracts";
-import { filePreviewKind } from "@t3tools/shared/filePreview";
+import { encodeComposerContextClipboardHtml } from "@t3tools/shared/composerContextClipboard";
 import { htmlRenderReferencesEqual } from "@t3tools/shared/htmlRender";
 import { mcpAppReferencesEqual } from "@t3tools/shared/mcpApp";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
@@ -30,7 +30,6 @@ import { Dynamic } from "@solidjs/web";
 import { type Component, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
 
 import { attachmentDetail } from "./attachmentIntake";
-import { AttachMedia } from "./AttachMedia";
 import { CommandOutput, ToolDetailNote, WORK_PRE } from "./CommandOutput";
 import { compactionFailure, compactionLabel, compactionReason } from "./compaction";
 import { CopyButton } from "./CopyButton";
@@ -101,7 +100,8 @@ import OpenThread, {
   turnRepositories,
 } from "./OpenThread";
 import { focusComposerAtEnd } from "./composerFocus";
-import { withLabels } from "./contextRecords";
+import { copiedContext, withLabels } from "./contextRecords";
+import { copyWithRecords } from "./sentMessageCopy";
 import { FileQuoteCard } from "./ReviewComment";
 import { canForkItem } from "./rewind";
 import ThreadSession, {
@@ -131,6 +131,8 @@ import {
 import { Presence } from "./ui/Presence";
 import { ADDED_TEXT, DIFF_COUNTS, REMOVED_TEXT } from "./ui/notes";
 import { viewOf } from "./turnItemView";
+import { workflowOpening, workflowParentId } from "./workflowOpening";
+import { WorkflowOpeningBlock } from "./WorkflowOpeningBlock";
 import {
   attribution,
   displayMarkdown,
@@ -139,10 +141,15 @@ import {
   fromMessage,
   type IMessageFold,
   messageFold,
+  isSound,
+  namesOnlyAttachments,
   sentAttachmentKind,
   steerLabel,
 } from "./userMessage";
-import { ImageDialog } from "./ImageDialog";
+import { useGallery } from "./ImageDialog";
+import type { IGalleryItem } from "./media";
+import { useMediaMenu } from "./MediaMenu";
+import { openContextMenuFromKeyboard } from "./contextMenuKey";
 import {
   answeredQuestions,
   singleToolCallLabel,
@@ -342,10 +349,6 @@ function LoadedAttachment(props: {
 
 const MediaUrlProvider = createProvider<IMediaUrl>("MediaUrl", { component: true });
 
-const isSound = (file: IWireAttachment) =>
-  file.type === "file" &&
-  (voiceMessageDuration(file) !== null || filePreviewKind(file) === "audio");
-
 function SentSound(props: { file: IWireAttachment; environmentId: string; bubble: boolean }) {
   const openPreview = useAttachmentPreview();
   const sound = {
@@ -431,7 +434,18 @@ function AttachmentImage(props: {
   failed: boolean;
   onError: () => void;
 }) {
-  const [expanded, setExpanded] = createSignal(false);
+  const item = (): IGalleryItem => ({
+    Kind: "image",
+    Name: props.file.name,
+    Src: props.url,
+    Failed: props.failed,
+    MimeType: props.file.mimeType,
+    Source: { Resource: props.resource },
+    Attach: true,
+    SourceError: props.onError,
+  });
+  const gallery = useGallery(item);
+  const menu = useMediaMenu(item);
   return (
     <Show
       when={!props.failed}
@@ -443,9 +457,12 @@ function AttachmentImage(props: {
             <button
               class="block max-w-full cursor-zoom-in rounded-2xl border-0 bg-transparent p-0"
               aria-label={`Preview ${props.file.name}`}
-              onClick={() => setExpanded(true)}
+              onClick={gallery.expand}
+              onContextMenu={menu.show}
+              onKeyDown={openContextMenuFromKeyboard}
             >
               <img
+                ref={gallery.hold}
                 class={`${IMAGE} w-auto data-grouped:rounded-br-md`}
                 data-grouped={props.grouped ? "" : undefined}
                 src={url()}
@@ -453,24 +470,8 @@ function AttachmentImage(props: {
                 onError={() => props.onError()}
               />
             </button>
-            <Presence when={expanded()}>
-              {() => (
-                <ImageDialog
-                  src={url()}
-                  alt={props.file.name}
-                  onClose={() => setExpanded(false)}
-                  action={
-                    <AttachMedia
-                      media={{
-                        Kind: "image",
-                        Name: props.file.name,
-                        Source: { Resource: props.resource },
-                      }}
-                    />
-                  }
-                />
-              )}
-            </Presence>
+            {gallery.dialog()}
+            {menu.popup()}
           </>
         )}
       </Show>
@@ -858,7 +859,7 @@ function UserRow(props: IRowProps) {
   };
   const body = createMemo(() => {
     const held = sent();
-    return held === null
+    return held === null || namesOnlyAttachments(held)
       ? { text: "", quotes: [] }
       : splitUserMessageFileQuotes(
           withoutVoiceReferences(displayMarkdown(held), held.context, attachments()),
@@ -881,6 +882,14 @@ function UserRow(props: IRowProps) {
     const held = message();
     return held === null ? undefined : (held.startedAt ?? held.updatedAt);
   };
+  const records = () => sent()?.context?.records ?? [];
+  const source = () => ({ EnvironmentId: thread().EnvironmentId, ThreadId: thread().ThreadId });
+  const copied = createMemo(() => {
+    const context = copiedContext(text(), records(), source());
+    return context === null
+      ? { Text: withLabels(text()), Html: undefined }
+      : { Text: text(), Html: encodeComposerContextClipboardHtml(text(), context) };
+  });
   const words = () => (
     <>
       <Show when={body().text.trim()}>
@@ -911,15 +920,17 @@ function UserRow(props: IRowProps) {
   );
   const content = (folded: boolean) => (
     <>
-      <For each={others()}>
-        {(file) => (
-          <UserAttachment
-            environmentId={thread().EnvironmentId}
-            file={file}
-            grouped={folded || Boolean(text())}
-          />
-        )}
-      </For>
+      <div class="contents" data-image-gallery>
+        <For each={others()}>
+          {(file) => (
+            <UserAttachment
+              environmentId={thread().EnvironmentId}
+              file={file}
+              grouped={folded || Boolean(text())}
+            />
+          )}
+        </For>
+      </div>
       <Show when={hasWords() || sounds().length > 0}>
         <Show
           when={!folded}
@@ -947,6 +958,8 @@ function UserRow(props: IRowProps) {
     <article
       class="group/row flex min-w-0 flex-col items-end gap-1 pb-4 data-inherited:opacity-70"
       data-inherited={inherited() ? "" : undefined}
+      data-user-message
+      onCopy={(event) => copyWithRecords(event, records(), source())}
     >
       <Show when={message()?.freshContext}>
         <p class={`${WORK_LINE} m-0 w-full pb-2 text-secondary-label`}>
@@ -998,7 +1011,9 @@ function UserRow(props: IRowProps) {
         <div class={`${ACTIONS} ${ACTIONS_ON_HOVER} pr-1`}>
           <Show when={createdAt()}>{(at) => <MessageTime at={at()} />}</Show>
           <EditFromHere id={props.id} />
-          <Show when={text()}>{(body) => <CopyButton text={body()} label="Copy message" />}</Show>
+          <Show when={text()}>
+            <CopyButton text={copied().Text} html={copied().Html} label="Copy message" />
+          </Show>
         </div>
       </Show>
     </article>
@@ -1489,8 +1504,26 @@ function NotificationRow(props: IRowProps) {
   );
 }
 
+/** A sent message, or a workflow's opening where the message is its script. */
+function SentRow(props: IRowProps) {
+  const { thread, item } = useRow(props);
+  const environmentState = useEntity(useProvider(Environment));
+  const opening = createMemo(() => {
+    const parentId = workflowParentId(thread());
+    if (parentId === null) return null;
+    const held = workflowOpening(thread(), environmentState().Replica.OpenThreads[parentId]);
+    const sent = item();
+    return sent?.type === "user_message" && sent.messageId === held?.messageId ? held : null;
+  });
+  return (
+    <Show when={opening()} fallback={<UserRow id={props.id} />}>
+      {(held) => <WorkflowOpeningBlock id={props.id} opening={held()} />}
+    </Show>
+  );
+}
+
 const ROWS: Record<string, Component<IRowProps & { meta: boolean; files?: string | undefined }>> = {
-  user: UserRow,
+  user: SentRow,
   message: MessageRow,
   "changed-files": ChangedFilesRow,
   work: WorkRow,

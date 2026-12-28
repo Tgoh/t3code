@@ -15,6 +15,7 @@ import {
   type LimitPool,
   type LimitPoolWindow,
   type LimitPresentations,
+  usageLimitDisplayPercent,
 } from "@t3tools/shared/usageLimits";
 import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 
@@ -141,6 +142,10 @@ const claudeWeeklies = (instances: readonly ILimitInstance[]) =>
 
 const percent = (value: number) => Math.max(0, Math.min(100, value));
 
+export const usedOrLeft = (showUsed: boolean) => (showUsed ? "used" : "left");
+export const limitShare = (remaining: number, showUsed: boolean) =>
+  `${usageLimitDisplayPercent(remaining, showUsed)}% ${usedOrLeft(showUsed)}`;
+
 /** The Claude instance with the most weekly limit left. */
 export function weeklyLimit(instances: readonly ILimitInstance[]): IWeeklyLimit | null {
   const most = claudeWeeklies(instances).reduce<LimitPoolWindow | null>(
@@ -153,15 +158,19 @@ export function weeklyLimit(instances: readonly ILimitInstance[]): IWeeklyLimit 
   return { UsedPercent: used, RemainingPercent: 100 - used, Tone: limitTone(used) };
 }
 
-export function weeklyLimitTip(instances: readonly ILimitInstance[], now: number): string {
+export function weeklyLimitTip(
+  instances: readonly ILimitInstance[],
+  now: number,
+  showUsed: boolean,
+): string {
   const weeklies = claudeWeeklies(instances);
   if (weeklies.length === 0) return "Weekly limit not reported";
   return weeklies
     .map(({ Label, Window }) => {
       const member = Window.members[0];
       const resets = member === undefined ? null : formatResetsIn(member.window, now);
-      const left = `${weeklies.length === 1 ? "Weekly limit" : Label}: ${percent(Window.remainingPercent)}% left`;
-      return resets === null ? left : `${left} · ${resets}`;
+      const share = `${weeklies.length === 1 ? "Weekly limit" : Label}: ${limitShare(percent(Window.remainingPercent), showUsed)}`;
+      return resets === null ? share : `${share} · ${resets}`;
     })
     .join("; ");
 }

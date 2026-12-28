@@ -41,9 +41,16 @@ import {
   type IDiagnosticsPage,
   openDiagnostics,
 } from "./DiagnosticsPage";
-import type { IEnvironment } from "./Environment";
+import { followLive, type IEnvironment } from "./Environment";
 import { uninstallAcpAgentEffect } from "./Infrastructure/acpRegistry";
-import { type IAddress, type IAddressView, writeAddressEffect } from "./Infrastructure/address";
+import {
+  type IAddress,
+  type IAddressView,
+  type IIssuesView,
+  type IPullsView,
+  stepBackEffect,
+  writeAddressEffect,
+} from "./Infrastructure/address";
 import { acceptAgentSignInEffect } from "./Infrastructure/providerSetup";
 import {
   checkProvidersEffect,
@@ -60,6 +67,8 @@ import {
 } from "./Infrastructure/settings";
 import { ServerError, serverFailure } from "./Infrastructure/serverError";
 import { toast, toastFailure } from "./Infrastructure/toasts";
+import { leaveIssues, openIssues, restoredIssues, selectedIssue } from "./IssuesPage";
+import { placePageIssue, placePagePull } from "./PagePanel";
 import { getDefaultLicensesPage, type ILicensesPage, loadLicenses } from "./LicensesPage";
 import { followStorage, getDefaultMaintenancePage, type IMaintenancePage } from "./MaintenancePage";
 import {
@@ -72,6 +81,8 @@ import {
   type ISourceControlPage,
   openSourceControl,
 } from "./SourceControlPage";
+import { followPanels } from "./ProactivePanels";
+import { leavePulls, openPulls, restoredPulls, selectedPull } from "./PullRequestsPage";
 import {
   isProviderUpdateActive,
   type IProviderUpdateRun,
@@ -108,16 +119,27 @@ import {
   usageScan,
 } from "./UsagePage";
 import { loadModels } from "./VoiceModels";
+import { type IRunPane, paneView } from "./workflowPane";
+import {
+  closeRuns,
+  getDefaultWorkflowsPage,
+  type IWorkflowsPage,
+  leaveFile,
+  openRuns,
+  showPlace,
+} from "./WorkflowsPage";
 
 /**
  * Writes the selection and page to the address. A push adds a back-button entry, unless the
- * address already holds them, as it does after a back or forward.
+ * address already holds them, as it does after a back or forward. A step is a push that
+ * `stepBackEffect` can undo.
  */
-export function* syncAddress(draft: IEnvironment, push = true): ActionGenerator {
+export function* syncAddress(draft: IEnvironment, push: boolean | "step" = true): ActionGenerator {
   const view = draft.Local.View;
   yield* writeAddressEffect({
     Address: addressOf(draft, draft.Local.SelectedThreadId, view === null ? null : { ...view }),
-    Push: push,
+    Push: push !== false,
+    ...(push === "step" ? { Step: true } : {}),
   });
 }
 
@@ -144,13 +166,36 @@ export const openView = action(function* openView(
   if (covered && view === null) yield* handOff(visitShown(draft.Replica.Shell, { Again: true }));
 });
 
+const paneOf = (view: IAddressView | null) => (view?.Kind === "workflows" ? view.Pane : null);
+const fileOf = (view: IAddressView | null) => (view?.Kind === "workflows" ? view.File : null);
+
 /** Opens or closes a page without the visit closing one makes, for a caller that shows a thread. */
 export function* showView(draft: IEnvironment, view: IAddressView | null): ActionGenerator {
   const next: IAddressView | null =
     view?.Kind === "settings" ? { Kind: "settings", Page: builtSettingsPage(view.Page) } : view;
-  draft.Local.View = next;
+  const pane = paneOf(draft.Local.View);
+  const file = fileOf(draft.Local.View);
+  if (fileOf(next) !== file) yield* leaveFile(draft, file);
+  if (next?.Kind === "issues") draft.Local.View = yield* placeIssues(draft, next);
+  else if (next?.Kind === "pulls") draft.Local.View = yield* placePulls(draft, next);
+  else draft.Local.View = next;
+  yield* handOff(followPanels(draft));
+  const { IssuesPage: issues, PullRequestsPage: pulls } = draft.Local;
+  if (next?.Kind !== "issues" && issues?.Shown === true) yield* handOff(leaveIssues(issues));
+  if (next?.Kind !== "pulls" && pulls?.Shown === true) yield* handOff(leavePulls(pulls));
+  const workflows = draft.Local.WorkflowsPage;
   if (yield* placePages(draft, next)) yield* loadPages(draft);
+  if (paneOf(next) !== pane) {
+    const page = draft.Local.WorkflowsPage;
+    if (page !== null) page.LostPane = null;
+    yield* followLive(draft);
+  }
   if (next === null) return;
+  if (next.Kind === "workflows" && workflows !== null) {
+    yield* followWorkflows(draft);
+    yield* handOff(showPlace(workflows, { ...next }));
+    return;
+  }
   const covered = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
   if (covered !== undefined) yield* handOff(closeDetailsPopover(covered));
   yield* handOff(loadSettings(draft));
@@ -160,6 +205,33 @@ export function* showView(draft: IEnvironment, view: IAddressView | null): Actio
     draft.Local.Preferences.VoiceDestination === "server"
   )
     yield* handOff(loadModels(draft.Local.Dictation));
+}
+
+/** Makes the Issues page once and keeps it, and gives the view the issue it opens on. */
+function* placeIssues(
+  draft: IEnvironment,
+  { Selected }: IIssuesView,
+): ActionGenerator<IIssuesView> {
+  draft.Local.IssuesPage ??= yield* restoredIssues(draft.EnvironmentId);
+  const page = draft.Local.IssuesPage;
+  if (Selected !== null) yield* placePageIssue(page.Panel, Selected, null, Selected.Key);
+  yield* handOff(openIssues(page, draft.Replica.Config !== null));
+  return { Kind: "issues", Selected: selectedIssue(page) };
+}
+
+/** Whether the server can list issues, or null until its config is read. */
+export function* issuesOn(draft: IEnvironment): SelectorGenerator<boolean | null> {
+  const environment = draft.Replica.Config?.environment;
+  return environment === undefined ? null : environment.capabilities.issues === true;
+}
+
+/** Makes the Pull requests page once and keeps it, and gives the view the pull request it opens on. */
+function* placePulls(draft: IEnvironment, { Selected }: IPullsView): ActionGenerator<IPullsView> {
+  draft.Local.PullRequestsPage ??= yield* restoredPulls(draft.EnvironmentId);
+  const page = draft.Local.PullRequestsPage;
+  if (Selected !== null) yield* placePagePull(page.Panel, Selected, null);
+  yield* handOff(openPulls(page));
+  return { Kind: "pulls", Selected: selectedPull(page) };
 }
 
 /** Makes the shown page's entity and removes the other's, returning whether it made one. */
@@ -183,6 +255,13 @@ function* placePages(draft: IEnvironment, view: IAddressView | null): ActionGene
   if (!access && local.AccessPage !== null) local.AccessPage = null;
   const devices = view?.Kind === "settings" && view.Page === "devices";
   if (!devices && local.DevicesPage !== null) local.DevicesPage = null;
+  if (view?.Kind !== "workflows" && local.WorkflowsPage !== null) local.WorkflowsPage = null;
+  if (view?.Kind === "workflows" && local.WorkflowsPage === null) {
+    local.WorkflowsPage = yield* entity<IWorkflowsPage>(
+      getDefaultWorkflowsPage(draft.EnvironmentId, { ...view }),
+    );
+    return true;
+  }
   if (usage && local.UsagePage === null) {
     local.UsagePage = yield* entity<IUsagePage>(getDefaultUsagePage(draft.EnvironmentId));
     return true;
@@ -235,7 +314,11 @@ export const loadPages = action(function* loadPages(draft: IEnvironment): Action
   const { UsagePage, ArchivePage, SourceControlPage, LicensesPage, Preferences } = draft.Local;
   yield* followMaintenance(draft);
   yield* followDiagnostics(draft);
-  const { AccessPage, DevicesPage, ScheduledTasksPage } = draft.Local;
+  yield* followWorkflows(draft, { Again: true });
+  const { AccessPage, DevicesPage, IssuesPage, PullRequestsPage, ScheduledTasksPage } = draft.Local;
+  if (IssuesPage?.Shown === true)
+    yield* handOff(openIssues(IssuesPage, draft.Replica.Config !== null));
+  if (PullRequestsPage?.Shown === true) yield* handOff(openPulls(PullRequestsPage));
   if (DevicesPage !== null) yield* handOff(openDevices(DevicesPage));
   if (ScheduledTasksPage !== null) yield* handOff(openScheduledTasks(ScheduledTasksPage));
   if (AccessPage !== null)
@@ -267,6 +350,73 @@ export function* followMaintenance(draft: IEnvironment): ActionGenerator {
     }),
   );
 }
+
+/** Whether the server has workflows on in Labs; null until its config arrives. */
+export function* workflowsOn(draft: IEnvironment): SelectorGenerator<boolean | null> {
+  const settings = draft.Replica.Config?.settings;
+  return settings === undefined ? null : settings.workflowsEnabled === true;
+}
+
+/** Follows the Workflows page's runs while workflows are on in Labs. */
+export function* followWorkflows(
+  draft: IEnvironment,
+  options: { Again?: boolean } = {},
+): ActionGenerator {
+  const { View, WorkflowsPage } = draft.Local;
+  if (WorkflowsPage === null || View?.Kind !== "workflows") return;
+  const here = View.Env === null || View.Env === draft.EnvironmentId;
+  const on = yield* select(workflowsOn, draft);
+  if (here && on === true) yield* handOff(openRuns(WorkflowsPage, options));
+  else if (on === false || !here) yield* handOff(closeRuns(WorkflowsPage));
+}
+
+/** Shows a question's run in its place, as a step the back button undoes. */
+export const openRunDetail = action(function* openRunDetail(
+  draft: IEnvironment,
+  runId: string,
+): ActionGenerator {
+  const view = draft.Local.View;
+  if (view?.Kind !== "workflows") return;
+  // The entry underneath names the run first: a pick isn't in the address, so going back would
+  // land on whichever run it named before.
+  const under: IAddressView = {
+    ...view,
+    Run: runId,
+    Detail: false,
+    ...paneView(null),
+  };
+  yield* writeAddressEffect({
+    Address: addressOf(draft, draft.Local.SelectedThreadId, under),
+    Push: false,
+  });
+  yield* showView(draft, { ...under, Detail: true });
+  yield* syncAddress(draft, "step");
+});
+
+export const closeRunDetail = action(function* closeRunDetail(
+  draft: IEnvironment,
+): ActionGenerator {
+  const view = draft.Local.View;
+  if (view?.Kind !== "workflows" || !view.Detail || (yield* stepBackEffect())) return;
+  yield* showView(draft, { ...view, Detail: false, ...paneView(null) });
+  yield* syncAddress(draft, false);
+});
+
+// Follows togglePane and onCloseLinked in apps/web/src/components/workflows/WorkflowsPage.tsx.
+/** Shows something a run links to in its place, or with none, goes back to what it covered. */
+export const showPane = action(function* showPane(
+  draft: IEnvironment,
+  pane: ({ RunId: string } & IRunPane) | null,
+): ActionGenerator {
+  const view = draft.Local.View;
+  if (view?.Kind !== "workflows") return;
+  yield* showView(draft, {
+    ...view,
+    Run: pane === null ? view.Run : pane.RunId,
+    ...paneView(pane),
+  });
+  yield* syncAddress(draft, false);
+});
 
 /** Opens the Diagnostics page's reads, and checks its export endpoints once the config has them. */
 export function* followDiagnostics(draft: IEnvironment): ActionGenerator {
@@ -721,6 +871,10 @@ export function* confirmThreadDelete(draft: IEnvironment): SelectorGenerator<boo
 
 export function* wordWrap(draft: IEnvironment): SelectorGenerator<boolean> {
   return draft.Local.ClientSettings?.wordWrap ?? true;
+}
+
+export function* rendersMath(draft: IEnvironment): SelectorGenerator<boolean> {
+  return draft.Local.ClientSettings?.mathRenderingEnabled ?? false;
 }
 
 /** The agents the open Usage page's summary still waits on a usage access answer for. */

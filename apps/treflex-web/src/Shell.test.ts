@@ -69,6 +69,7 @@ import {
   subagentRequests,
   threadWorking,
   threadWorking as rowWorking,
+  toggleReadCommand,
   unhiddenThreads,
   workingStartedAt,
 } from "./Shell";
@@ -462,6 +463,20 @@ describe("marking a thread unread", () => {
 
   it("isn't offered while the thread runs", () => {
     expect(canMarkUnread(thread({ latestRunCompletedAt: AT }))).toBe(false);
+  });
+
+  it("toggles an unread reply to read as of its latest change, and a read one back", () => {
+    const visit = (more: object) => toggleReadCommand(thread({ ...finished, ...more }));
+    expect(visit({ lastVisitedAt: EARLIER, updatedAt: LATER })).toEqual({
+      Kind: "visit",
+      VisitedAt: LATER,
+    });
+    expect(visit({ lastVisitedAt: EARLIER, updatedAt: EARLIER })).toEqual({
+      Kind: "visit",
+      VisitedAt: AT,
+    });
+    expect(visit({ lastVisitedAt: LATER })).toEqual({ Kind: "markUnread" });
+    expect(toggleReadCommand(thread({ latestRunCompletedAt: AT }))).toBeNull();
   });
 });
 

@@ -87,6 +87,7 @@ function layout(
   options: {
     run?: ILatestRun | null;
     working?: boolean;
+    runless?: boolean;
     expanded?: string[];
     latest?: boolean;
     visibility?: ToolCallVisibility;
@@ -99,6 +100,7 @@ function layout(
     Latest: options.latest ?? true,
     LatestRun: options.run === undefined ? settled : options.run,
     Working: options.working ?? false,
+    Runless: options.runless ?? false,
     Expanded: (key) => options.expanded?.includes(key) === true,
     Visibility: options.visibility ?? "showAll",
     AgentRequests: new Set(options.requests),
@@ -692,6 +694,19 @@ describe("a running turn", () => {
       { ...live, expanded: ["fold:run-1"] },
     );
     expect(shape(rows)).toEqual(["u", "fold running", "group t,c1"]);
+  });
+
+  it("folds a subagent's work as running though it belongs to no run", () => {
+    const work = (status: string, completedAt: string | null) =>
+      command("c1", 2, { runId: null, status, completedAt, exitCode: undefined });
+    const runless = { run: null, working: true, runless: true };
+    expect(shape(layout([user("u", 0)], runless))).toEqual(["u", "fold running"]);
+    expect(shape(layout([user("u", 0), work("running", null)], runless))).toEqual([
+      "u",
+      "fold running",
+    ]);
+    const stopped = layout([user("u", 0), work("interrupted", at(40))], { run: null });
+    expect(shape(stopped)).toEqual(["u", "fold Worked for 40s"]);
   });
 });
 

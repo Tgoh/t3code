@@ -1,6 +1,6 @@
 import { createSignal, Match, Switch } from "solid-js";
 
-import { copyText } from "./clipboard";
+import { copyHtml, copyText } from "./clipboard";
 import { Check, Copy, X } from "./icons";
 import { Button } from "./ui/Button";
 import { ANCHORED_COPY_TOAST_TIMEOUT_MS, showAnchoredCopyErrorToast } from "./ui/Toast";
@@ -9,12 +9,20 @@ import { ANCHORED_COPY_TOAST_TIMEOUT_MS, showAnchoredCopyErrorToast } from "./ui
  * `icon-xs` is the code block's, which doesn't colour the check or disable while it shows, and
  * marks a failed copy with an X where a message's copy shows stock's anchored error toast.
  */
-export function CopyButton(props: { text: string; label: string; size?: "xs" | "icon-xs" }) {
+export function CopyButton(props: {
+  text: string;
+  /** An HTML flavour to copy with the text. */
+  html?: string | undefined;
+  label: string;
+  size?: "xs" | "icon-xs";
+}) {
   const [outcome, setOutcome] = createSignal<"idle" | "copied" | "failed">("idle");
   const [button, setButton] = createSignal<HTMLButtonElement>();
   const codeBlock = () => props.size === "icon-xs";
   const copy = async () => {
-    const copied = await copyText(props.text);
+    const copied = await (props.html === undefined
+      ? copyText(props.text)
+      : copyHtml(props.text, props.html));
     if (!copied && !codeBlock()) {
       showAnchoredCopyErrorToast(button(), "Failed to copy text to the clipboard.");
       return;

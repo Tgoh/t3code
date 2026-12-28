@@ -13,6 +13,7 @@ const WIDTH = 200;
 const INSIDE = { clientX: 100, clientY: 10 };
 const OVER_BOX = { clientX: 400, clientY: 10 };
 const BETWEEN = { clientX: 260, clientY: 10 };
+const OVER_FOLDER = { clientX: 100, clientY: 75 };
 
 const stops: (() => void)[] = [];
 afterEach(() => {
@@ -21,7 +22,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** A list with a pinned row beside a message box, pressed as the sidebar's rows are. */
+/**
+ * A list with pinned rows and a folder beside a message box, pressed as the sidebar's rows are. The
+ * folder takes one thread.
+ */
 function start(held: IDraggedThread[] = [{ Id: "a", Title: "Alpha" }]) {
   const list = document.createElement("ul");
   list.getBoundingClientRect = () => new DOMRect(0, 0, WIDTH, 60);
@@ -32,12 +36,15 @@ function start(held: IDraggedThread[] = [{ Id: "a", Title: "Alpha" }]) {
     list.append(row);
     return row;
   });
+  const folder = list.appendChild(document.createElement("div"));
   const box = document.createElement("form");
   for (const [name, value] of Object.entries(THREAD_DROP_TARGET)) box.setAttribute(name, value);
   document.body.append(list, box);
   // jsdom lays nothing out, so it finds no element at a point.
-  document.elementFromPoint = (x) => (x >= 300 ? box : x <= WIDTH ? list : document.body);
+  document.elementFromPoint = (x, y) =>
+    x >= 300 ? box : x > WIDTH ? document.body : y > 60 ? folder : list;
   const dropped: IDraggedThread[][] = [];
+  const moved: IDraggedThread[][] = [];
   const reordered: string[][] = [];
   const clicks = vi.fn();
   document.body.addEventListener("click", clicks);
@@ -45,7 +52,11 @@ function start(held: IDraggedThread[] = [{ Id: "a", Title: "Alpha" }]) {
   stops.push(onThreadDrop(box, (threads) => dropped.push(threads)));
   const drags = createRoot((dispose) => {
     stops.push(dispose);
-    const thread = createThreadDrag({ list: () => list });
+    const thread = createThreadDrag({
+      list: () => list,
+      folderAt: (element, threads) => (element === folder && threads.length === 1 ? folder : null),
+      onFolderDrop: (_, threads) => moved.push(threads),
+    });
     const pin = createListDrag({
       list: () => list,
       blocks: () => rows,
@@ -75,7 +86,9 @@ function start(held: IDraggedThread[] = [{ Id: "a", Title: "Alpha" }]) {
   return {
     ...drags,
     box,
+    folder,
     dropped,
+    moved,
     reordered,
     clicks,
     click: () => rows[0]!.click(),
@@ -160,11 +173,46 @@ describe("dragging threads to a message box", () => {
   });
 
   it("leaves a finger to the list", () => {
-    const { thread, dropped, press, move, release } = start();
-    press({ pointerType: "touch" });
-    move({ ...OVER_BOX, pointerType: "touch" });
-    expect(thread.carried()).toBeNull();
-    release({ ...OVER_BOX, pointerType: "touch" });
+    const { thread, dropped, moved, press, move, release } = start();
+    for (const over of [OVER_BOX, OVER_FOLDER]) {
+      press({ pointerType: "touch" });
+      move({ ...over, pointerType: "touch" });
+      expect(thread.carried()).toBeNull();
+      release({ ...over, pointerType: "touch" });
+    }
     expect(dropped).toEqual([]);
+    expect(moved).toEqual([]);
+  });
+});
+
+describe("dragging a thread to a project's folder", () => {
+  it("moves it there without reordering its pin or opening the folder", () => {
+    const { thread, folder, moved, dropped, reordered, clicks, click, press, move, release } =
+      start();
+    press();
+    move(OVER_FOLDER);
+    expect(thread.carried()).toEqual({ Title: "Alpha", Count: 1 });
+    expect(folder.hasAttribute("data-thread-over")).toBe(true);
+    release(OVER_FOLDER);
+    click();
+    expect(moved).toEqual([[{ Id: "a", Title: "Alpha" }]]);
+    expect(folder.hasAttribute("data-thread-over")).toBe(false);
+    expect(dropped).toEqual([]);
+    expect(reordered).toEqual([]);
+    expect(clicks).not.toHaveBeenCalled();
+  });
+
+  it("goes on reordering over a folder that refuses what it carries", () => {
+    const { thread, folder, moved, reordered, press, move, release } = start([
+      { Id: "a", Title: "Alpha" },
+      { Id: "b", Title: "Beta" },
+    ]);
+    press();
+    move(OVER_FOLDER);
+    expect(thread.carried()).toBeNull();
+    expect(folder.hasAttribute("data-thread-over")).toBe(false);
+    release(OVER_FOLDER);
+    expect(moved).toEqual([]);
+    expect(reordered).toEqual([["b", "a"]]);
   });
 });

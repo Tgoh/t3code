@@ -47,7 +47,12 @@ import {
   TYPE_INTO_COMPOSER_EVENT,
 } from "./composerFocus";
 import { formatContextTokens } from "./compaction";
-import { draftableRecords, type IContextRecord } from "./contextRecords";
+import {
+  copiedContext,
+  draftableRecords,
+  type IContextRecord,
+  pastedContext,
+} from "./contextRecords";
 import { dictationTakesEscape } from "./composerFocusRedirect";
 import { ComposerContext, pressStripControl } from "./ComposerContext";
 import {
@@ -103,6 +108,7 @@ import { arrowStep } from "./listNavigation";
 import { runtimeModeCeiling } from "./modelOptions";
 import { useNavigation } from "./navigation";
 import { choosePreviousWorktree } from "./newThreadWorkspace";
+import { ExtensionStatusBanner, MovedBranchBanner } from "./NoticeBanners";
 import { useOverlays } from "./overlays";
 import { duplicateKeys, PastedKeyChips } from "./PastedKeys";
 import { cloneSendBlock, ProjectCloneBanner, useProjectClone } from "./ProjectClone";
@@ -992,10 +998,12 @@ export function Composer(props: {
     setCursor(caret);
     if (!answering() && caret !== null) menu.search(text, caret);
   };
+  let pastedRecords: IContextRecord[] = [];
   const writeDraft = (text: string, start: number, end: number, records: IContextRecord[] = []) => {
     typingGuard.typed();
     stash.close();
-    dispatch(setDraft, session, text, records);
+    dispatch(setDraft, session, text, [...records, ...pastedRecords]);
+    pastedRecords = [];
     if (dictating())
       void dispatch(editDictation, dictation, held().ThreadId, {
         Text: text,
@@ -1004,11 +1012,7 @@ export function Composer(props: {
       });
   };
   const replaceDraft = (text: string, caret: number, records: IContextRecord[] = []) => {
-    editor.replace(
-      text,
-      caret,
-      records.map((record) => record.contextId),
-    );
+    editor.replace(text, caret);
     moveCaret(text, caret);
     const question = answering();
     if (question === undefined) writeDraft(text, caret, caret, records);
@@ -1221,19 +1225,32 @@ export function Composer(props: {
     return true;
   };
 
-  const onPaste = (event: ClipboardEvent): boolean => {
+  /** The text of a paste whose chips bring their records, for `writeDraft` to add, or null. */
+  const takeContext = (data: DataTransfer): string | null => {
+    const context = answering() ? null : pastedContext(data, held().Contexts);
+    pastedRecords = context?.Records ?? [];
+    return context?.Text ?? null;
+  };
+  const onPaste = (event: ClipboardEvent): boolean | string => {
     const data = event.clipboardData;
     if (submittingVoice()) return true;
     if (data === null) return false;
     const bypass = event.timeStamp <= pasteAsTextUntil();
     setPasteAsTextUntil(0);
-    const plainText = data.getData("text/plain");
+    if (intake.pasteFiles(data, bypass)) return true;
+    const rewritten = bypass ? null : takeContext(data);
+    const plainText = rewritten ?? data.getData("text/plain");
     return (
-      intake.pasteFiles(data, bypass) ||
       (!bypass && holdKeys(plainText, editor.selection())) ||
-      foldPaste(plainText, bypass, editor.selection())
+      foldPaste(plainText, bypass, editor.selection()) ||
+      (rewritten ?? false)
     );
   };
+  const copied = (text: string) =>
+    copiedContext(text, held().Contexts, {
+      EnvironmentId: environmentState().EnvironmentId,
+      ThreadId: held().ThreadId,
+    });
   const foldPaste = (
     plainText: string,
     bypass: boolean,
@@ -1285,11 +1302,13 @@ export function Composer(props: {
     const end = editor.text().length;
     if (typed.Data !== undefined && intake.pasteFiles(typed.Data, typed.Bypass)) return;
     if (typed.Text === "") return;
+    const text =
+      (typed.Data === undefined || typed.Bypass ? null : takeContext(typed.Data)) ?? typed.Text;
     if (typed.Paste) {
-      if (!typed.Bypass && holdKeys(typed.Text, { start: end, end })) return;
-      if (foldPaste(typed.Text, typed.Bypass, { start: end, end })) return;
+      if (!typed.Bypass && holdKeys(text, { start: end, end })) return;
+      if (foldPaste(text, typed.Bypass, { start: end, end })) return;
     }
-    editor.insertAtEnd(typed.Text, typed.Paste);
+    editor.insertAtEnd(text, typed.Paste);
   });
   // Follows useThreadContextDrop's caller in apps/web/src/components/chat/ChatComposer.tsx.
   const takesThreads = cleanupRef((element: HTMLFormElement) =>
@@ -1309,6 +1328,7 @@ export function Composer(props: {
 
   return (
     <>
+      <ExtensionStatusBanner />
       <Show when={cloneSendBlock(clone()) !== null && clone()}>
         {(shown) => <ProjectCloneBanner clone={shown()} />}
       </Show>
@@ -1333,6 +1353,7 @@ export function Composer(props: {
           }}
         />
       </Show>
+      <MovedBranchBanner />
       <form
         ref={(element) => {
           form = element;
@@ -1436,6 +1457,7 @@ export function Composer(props: {
             else question.setCustomAnswer(value);
           }}
           onPaste={onPaste}
+          copiedContext={copied}
           onKeyDown={(event) => {
             if (isPasteAsTextShortcut(event, IS_MAC)) setPasteAsTextUntil(event.timeStamp + 1_000);
             if (event.key === "Escape" && sendHeld() && !event.isComposing) {

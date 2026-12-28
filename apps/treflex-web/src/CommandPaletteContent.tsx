@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import { textDirection } from "@t3tools/shared/textDirection";
-import { Show } from "solid-js";
+import { onSettled, Show } from "solid-js";
 
 import { ArrowDown, ArrowLeft, ArrowUp, ChevronRight } from "./icons";
 import { Button } from "./ui/Button";
@@ -17,6 +17,13 @@ import { PickerRowContent } from "./ui/PickerRowContent";
 
 export const ITEM_ICON_CLASS = "size-4 text-icon-muted";
 
+type IPanelSize = "list" | "tall-list" | "fill";
+const PANEL_SIZE: Record<IPanelSize, string> = {
+  list: "flex max-h-[min(28rem,70vh)] min-h-0 flex-col",
+  "tall-list": "flex max-h-[min(34rem,76vh)] min-h-0 flex-col",
+  fill: "flex min-h-0 flex-1 flex-col",
+};
+
 /** The input, panel and key-hint footer every palette view shares. */
 export function CommandPaletteContent(props: {
   inputProps: Omit<Parameters<typeof CommandInput>[0], "startAddon" | "endInset">;
@@ -27,11 +34,21 @@ export function CommandPaletteContent(props: {
   footerTrailing?: JSX.Element;
   showBackHint: boolean;
   escapeLabel?: string;
+  /** "tall-list" suits rows that are all of one kind; "fill" takes a palette of fixed height. */
+  panelSize?: IPanelSize;
   children: JSX.Element;
 }) {
+  let top!: HTMLDivElement;
+  // The dialog focuses the input it opens with. A view that replaces another in it has to take
+  // the focus the old view's input lost.
+  onSettled(() => {
+    const active = document.activeElement;
+    if (active === document.body || active === top.closest("dialog"))
+      top.querySelector("input")?.focus();
+  });
   return (
     <>
-      <div class="relative">
+      <div class="relative" ref={top}>
         <CommandInput
           {...props.inputProps}
           startAddon={props.startAddon}
@@ -39,9 +56,7 @@ export function CommandPaletteContent(props: {
         />
         {props.inputAccessory}
       </div>
-      <CommandPanel class="flex max-h-[min(28rem,70vh)] min-h-0 flex-col">
-        {props.children}
-      </CommandPanel>
+      <CommandPanel class={PANEL_SIZE[props.panelSize ?? "list"]}>{props.children}</CommandPanel>
       <CommandFooter class="max-sm:flex-col max-sm:items-start">
         <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
           <KbdGroup>

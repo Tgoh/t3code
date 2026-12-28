@@ -6,6 +6,7 @@ export type ISurfaceKind =
   | "pullRequest"
   | "pullRequests"
   | "device"
+  | "subagents"
   | "sideChat";
 
 export interface ISurfaceAction {
@@ -20,9 +21,13 @@ const NOT_HERE_YET = "Not in this client yet.";
 
 /** Follows RightPanelEmptyState in apps/web/src/components/RightPanelTabs.tsx. */
 export function surfaceActions(input: {
+  BrowserAvailable: boolean;
   TerminalAvailable: boolean;
   FilesAvailable: boolean;
   DiffAvailable: boolean;
+  PullRequestAvailable: boolean;
+  ItemsLinked: boolean;
+  SubagentsAvailable: boolean;
   SideChatAvailable: boolean;
 }): ISurfaceAction[] {
   return [
@@ -30,7 +35,7 @@ export function surfaceActions(input: {
       Kind: "browser",
       Label: "Browser",
       Shortcut: "B",
-      Unavailable: "Only available in the desktop app.",
+      Unavailable: input.BrowserAvailable ? null : "Only available in the desktop app.",
     },
     {
       Kind: "terminal",
@@ -50,14 +55,27 @@ export function surfaceActions(input: {
       Shortcut: "D",
       Unavailable: input.DiffAvailable ? null : "Available for Git repositories.",
     },
-    { Kind: "pullRequest", Label: "Pull request", Shortcut: "P", Unavailable: NOT_HERE_YET },
+    {
+      Kind: "pullRequest",
+      Label: "Pull request",
+      Shortcut: "P",
+      Unavailable: input.PullRequestAvailable
+        ? null
+        : "This thread's branch has no pull request yet.",
+    },
     {
       Kind: "pullRequests",
-      Label: "Linked pull requests",
+      Label: "Linked items",
       Shortcut: "L",
-      Unavailable: NOT_HERE_YET,
+      Unavailable: input.ItemsLinked ? null : "This thread has no linked items.",
     },
     { Kind: "device", Label: "Device", Shortcut: "M", Unavailable: NOT_HERE_YET },
+    {
+      Kind: "subagents",
+      Label: "Subagents",
+      Shortcut: "A",
+      Unavailable: input.SubagentsAvailable ? null : "This thread has no subagents yet.",
+    },
     {
       Kind: "sideChat",
       Label: "Side chat",
@@ -66,6 +84,25 @@ export function surfaceActions(input: {
     },
   ];
 }
+
+/** An unsent new thread's, which has nothing linked and no other threads yet. */
+export const draftSurfaceActions = (
+  input: Pick<
+    Parameters<typeof surfaceActions>[0],
+    "BrowserAvailable" | "TerminalAvailable" | "FilesAvailable" | "DiffAvailable"
+  >,
+): ISurfaceAction[] =>
+  surfaceActions({
+    PullRequestAvailable: false,
+    ItemsLinked: false,
+    SubagentsAvailable: false,
+    SideChatAvailable: false,
+    ...input,
+  }).map((action) =>
+    action.Kind === "sideChat"
+      ? { ...action, Unavailable: "Side chats start after the first message." }
+      : action,
+  );
 
 /** Follows surfaceShortcutActionForKey and surfaceShortcutTargetsTypingContext in RightPanelTabs.tsx. */
 export function shortcutAction(

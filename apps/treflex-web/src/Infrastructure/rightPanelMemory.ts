@@ -1,7 +1,10 @@
 import { defineEffect, type Effect, implementation } from "treflex";
 
+import type { IBrowserPage } from "../Browser";
 import type { IDiffPanel } from "../Diff";
 import type { IFilePanel } from "../FilePanel";
+import type { IIssuePanel } from "../Issue";
+import type { IPullRequestPanel } from "../PullRequest";
 import type { ITerminalLayout } from "../terminalLayout";
 import type { ITerminalLaunch } from "./terminalMemory";
 
@@ -24,16 +27,26 @@ export type IRememberedSurface =
       "Source" | "RevealLine"
     >)
   | { Kind: "files"; Cwd: string; Trail: string | null }
+  | ({ Kind: "pullRequest" } & Pick<IPullRequestPanel, "Reference" | "Url" | "FromList" | "Tab">)
+  | { Kind: "pullRequests" }
+  | ({ Kind: "issue" } & Pick<IIssuePanel, "Reference" | "Url" | "DisplayKey">)
   | {
       Kind: "terminal";
       Id: string;
       Layout: ITerminalLayout;
       Launches: Record<string, ITerminalLaunch>;
     }
-  | { Kind: "thread"; ThreadId: string };
+  | { Kind: "subagents" }
+  | { Kind: "thread"; ThreadId: string }
+  | { Kind: "browser"; TabId: string };
 
-/** A tab that can come back once closed. A terminal's can't, since closing it ends its shells. */
-export type IReopenableSurface = Exclude<IRememberedSurface, { Kind: "terminal" }>;
+/**
+ * A tab that can come back once closed. A terminal's can't, since closing it ends its shells, and a
+ * browser's opens its page in a new one.
+ */
+export type IReopenableSurface =
+  | Exclude<IRememberedSurface, { Kind: "terminal" | "browser" }>
+  | { Kind: "browser"; TabId: string; Page: IBrowserPage };
 
 /** A thread's right panel as this device left it, without what its tabs had loaded. */
 export interface IRememberedPanel {
@@ -43,6 +56,16 @@ export interface IRememberedPanel {
   FrontId: string | null;
   Surfaces: IRememberedSurface[];
   Explorer?: boolean;
+  Offered?: IOfferedPanels;
+}
+
+/** What the panel last offered to open for by itself, by kind of tab. */
+export interface IOfferedPanels {
+  /** The run whose changes were offered. */
+  Diff?: string;
+  /** Every subagent offered, comma-joined. */
+  Subagents?: string;
+  PullRequests?: string;
 }
 
 interface IRememberedPanelEffect extends Effect {

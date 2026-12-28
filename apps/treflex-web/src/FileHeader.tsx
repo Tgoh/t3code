@@ -119,6 +119,7 @@ export function FileHeader(props: {
       />
       <OpenInPicker
         path={props.path === "" ? props.cwd : resolvePathLinkTarget(props.path, props.cwd)}
+        folder={props.folder}
         fileManager={fileManager()}
       />
       {props.children}

@@ -11,17 +11,18 @@ import { formatProviderSkillDisplayName, matchInlineSkills } from "@t3tools/shar
 import { parseThemeColor } from "@t3tools/shared/themeColors";
 import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
+import type { Id } from "treflex";
 import { useDispatch, useEntity, useProvider } from "treflex-solid";
 
 import { ProviderIcon, providerLogoColor } from "./brand";
-import Environment from "./Environment";
+import Environment, { leaveWorkflows, workflowThreadId } from "./Environment";
 import { attachmentSource } from "./FilePanel";
 import { type IAgentReply, openLinkedFile } from "./Files";
 import { useOffered } from "./FolderCatalog";
 import { Lock, Package } from "./icons";
 import type { IWireAttachment } from "./Infrastructure/commandEffects";
 import { instanceEntries } from "./modelOptions";
-import { openAttachment, openFile } from "./ThreadSession";
+import { type IThreadSession, openAttachment, openFile } from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { PopoverPopup } from "./ui/Popover";
 import { Presence } from "./ui/Presence";
@@ -47,9 +48,25 @@ export function SecretChip(props: { name: string; copy?: string }) {
   );
 }
 
-/** Opens a file in the right panel, which is always the selected thread's. */
+/** Runs `open` on the thread whose right panel takes files and pages, which is always the selected one. */
+export function usePanelHost() {
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const dispatch = useDispatch();
+  return (open: (sessionId: Id<IThreadSession>) => void) => {
+    const run = () => {
+      const { SelectedThreadId, ThreadSessions } = environmentState().Local;
+      const session = SelectedThreadId === null ? undefined : ThreadSessions[SelectedThreadId];
+      if (session !== undefined) open(session.$Id);
+    };
+    if (workflowThreadId(environmentState()) === null) run();
+    else void dispatch(leaveWorkflows, environment).then(run);
+  };
+}
+
+/** Opens a file in the right panel. */
 export function useOpenInPanel() {
-  const environmentState = useEntity(useProvider(Environment));
+  const withHost = usePanelHost();
   const dispatch = useDispatch();
   /**
    * `lookupPath` is a link's own text for a path that may need finding in the workspace, or where
@@ -60,24 +77,19 @@ export function useOpenInPanel() {
     line: number | null,
     lookupPath?: string,
     reply: IAgentReply | null = null,
-  ) => {
-    const { SelectedThreadId, ThreadSessions } = environmentState().Local;
-    const session = SelectedThreadId === null ? undefined : ThreadSessions[SelectedThreadId];
-    if (session === undefined) return;
-    if (lookupPath === undefined) void dispatch(openFile, session.$Id, path, line);
-    else void dispatch(openLinkedFile, session.$Id, path, lookupPath, line, reply);
-  };
+  ) =>
+    withHost((sessionId) => {
+      if (lookupPath === undefined) void dispatch(openFile, sessionId, path, line);
+      else void dispatch(openLinkedFile, sessionId, path, lookupPath, line, reply);
+    });
 }
 
-/** Opens an attachment in the right panel, which is always the selected thread's. */
+/** Opens an attachment in the right panel. */
 export function useAttachmentPreview() {
-  const environmentState = useEntity(useProvider(Environment));
+  const withHost = usePanelHost();
   const dispatch = useDispatch();
-  return (file: IWireAttachment) => {
-    const { SelectedThreadId, ThreadSessions } = environmentState().Local;
-    const session = SelectedThreadId === null ? undefined : ThreadSessions[SelectedThreadId];
-    if (session !== undefined) void dispatch(openAttachment, session.$Id, attachmentSource(file));
-  };
+  return (file: IWireAttachment) =>
+    withHost((sessionId) => void dispatch(openAttachment, sessionId, attachmentSource(file)));
 }
 
 // Follows ContextChipPopover in apps/web/src/components/contextChipParts.tsx.
@@ -214,9 +226,8 @@ function prosePieces(text: string, skills: readonly ProviderMentionSkill[]): IPr
   return pieces;
 }
 
-function MentionPieces(props: { text: string }) {
-  const offered = useOffered();
-  const pieces = createMemo(() => prosePieces(props.text, offered().Skills));
+function MentionPieces(props: { text: string; skills: readonly ProviderMentionSkill[] }) {
+  const pieces = createMemo(() => prosePieces(props.text, props.skills));
   return (
     <For each={pieces()} keyed={false}>
       {(piece) => {
@@ -249,13 +260,27 @@ function MentionPieces(props: { text: string }) {
   );
 }
 
+function OfferedPieces(props: { text: string }) {
+  const offered = useOffered();
+  return <MentionPieces text={props.text} skills={offered().Skills} />;
+}
+
 // Follows SkillInlineText in apps/web/src/components/chat/SkillInlineText.tsx.
-/** A message's plain text, with the skills and models it names as chips. */
-export function MentionText(props: { text: string }) {
+/** Plain text with the models it names as chips and, with `skills`, the skills too. */
+export function MentionText(props: {
+  text: string;
+  /** Only inside a `FolderCatalog`, which knows the skills. */
+  skills: boolean;
+}) {
   return (
-    <Show when={/\p{Sc}|model:/u.test(props.text)} fallback={props.text}>
-      <MentionPieces text={props.text} />
-    </Show>
+    <Switch fallback={props.text}>
+      <Match when={props.skills && /\p{Sc}|model:/u.test(props.text)}>
+        <OfferedPieces text={props.text} />
+      </Match>
+      <Match when={props.text.includes("model:")}>
+        <MentionPieces text={props.text} skills={[]} />
+      </Match>
+    </Switch>
   );
 }
 

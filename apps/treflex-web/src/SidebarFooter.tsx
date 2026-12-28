@@ -1,5 +1,6 @@
 import Environment from "./Environment";
-import { Settings } from "./icons";
+import { HostPressureWarning } from "./HostPressureWarning";
+import { CircleDot, GitPullRequestArrow, Settings } from "./icons";
 import { ProviderUpdatePill, UpdateProvidersButton } from "./ProviderUpdateViews";
 import { ThreadUndoNotice } from "./ThreadUndoNotice";
 import {
@@ -9,13 +10,15 @@ import {
   SidebarMenuItem,
 } from "./ui/Sidebar";
 import { useSidebarSheet } from "./viewport";
-import { openView } from "./Settings";
-import { useDispatch, useEntity, useProvider } from "treflex-solid";
+import { issuesOn, openView } from "./Settings";
+import { Show } from "solid-js";
+import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 export function SidebarFooter() {
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
   const environmentState = useEntity(environment);
+  const environmentIssuesOn = useSelect(issuesOn, environment);
   const sidebar = useSidebarSheet();
   return (
     <Footer>
@@ -41,8 +44,41 @@ export function SidebarFooter() {
             <Settings />
           </SidebarMenuButton>
         </SidebarMenuItem>
+        <SidebarMenuItem class="shrink-0">
+          <SidebarMenuButton
+            size="icon"
+            isActive={environmentState().Local.View?.Kind === "pulls"}
+            aria-current={environmentState().Local.View?.Kind === "pulls" ? "page" : undefined}
+            aria-label="Pull requests"
+            data-tip="Pull requests"
+            onClick={() => {
+              sidebar.setOpen(false);
+              void dispatch(openView, environment, { Kind: "pulls", Selected: null });
+            }}
+          >
+            <GitPullRequestArrow />
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+        <Show when={environmentIssuesOn()}>
+          <SidebarMenuItem class="shrink-0">
+            <SidebarMenuButton
+              size="icon"
+              isActive={environmentState().Local.View?.Kind === "issues"}
+              aria-current={environmentState().Local.View?.Kind === "issues" ? "page" : undefined}
+              aria-label="Issues"
+              data-tip="Issues"
+              onClick={() => {
+                sidebar.setOpen(false);
+                void dispatch(openView, environment, { Kind: "issues", Selected: null });
+              }}
+            >
+              <CircleDot />
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </Show>
         <ThreadUndoNotice />
         <UpdateProvidersButton />
+        <HostPressureWarning class="ml-auto shrink-0 [.ml-auto+&]:ml-0" />
       </SidebarMenu>
     </Footer>
   );

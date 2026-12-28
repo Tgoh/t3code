@@ -57,6 +57,7 @@ import {
   noPreviewHint,
   officeKind,
   previewsFromUrl,
+  draftFileResource,
   readErrorMessage,
   renderedToggleLabel,
   shownImage,
@@ -83,6 +84,7 @@ import {
   Code2,
   Copy,
   Download,
+  Earth,
   Eye,
   MessageSquarePlus,
   RotateCw,
@@ -97,7 +99,7 @@ import { prepareVideoFirstFrame } from "./markdownImage";
 import { openFragment, readMarkdownFile } from "./markdownFile";
 import { type IMarkdownTaskRef, withMarkdownTaskChecked } from "./markdownTasks";
 import { RenderedMarkdownFind } from "./RenderedMarkdownFind";
-import OpenThread from "./OpenThread";
+import { opensInBrowser, useBrowserTab } from "./openInBrowser";
 import ThreadSession from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { cancelDetachedMedia } from "./previewDom";
@@ -263,7 +265,8 @@ function RenderedMarkdown(props: {
             files={{
               Cwd: props.cwd,
               BaseDir: props.baseDir,
-              Read: () => readMarkdownFile(maskMarkdownFrontmatter(props.text)),
+              Read: (math) =>
+                readMarkdownFile(maskMarkdownFrontmatter(props.text), undefined, math),
               OpenFragment: openFragment,
             }}
             onTask={untrack(() => props.onEdit) === undefined ? undefined : toggleTask}
@@ -820,9 +823,8 @@ function WorkspaceFile(props: {
   const environmentWordWrap = useSelect(wordWrap, environment);
   const session = useProvider(ThreadSession);
   const sessionState = useEntity(session);
-  const thread = useProvider(OpenThread);
-  const threadState = useEntity(thread);
   const downloadFile = useFileDownload();
+  const browser = useBrowserTab();
   const path = () => props.source.Path;
   const absolute = () => resolvePathLinkTarget(path(), props.source.Cwd);
   const mediaKind = () => workspaceMediaKind(path());
@@ -910,17 +912,23 @@ function WorkspaceFile(props: {
     setHandledReveal(next ? props.panel.RevealId : null);
     if (next) void dispatch(settleFileReveal, session, props.panel.RevealId);
   };
-  const threadId = () => ThreadId.make(threadState().ThreadId);
+  const threadId = () => ThreadId.make(sessionState().ThreadId);
+  const isDraft = untrack(() => sessionState().NewThreadProjectId) !== null;
+  const signable = (resource: AssetResource): AssetResource =>
+    isDraft ? draftFileResource(resource, props.source.Cwd) : resource;
   const mediaResource = (kind: IMediaKind): AssetResource =>
-    workspaceMediaResource(kind, threadState().ThreadId, absolute(), props.source.Cwd);
-  const download = (): AssetResource => ({
-    _tag: "media-file",
-    threadId: threadId(),
-    path: absolute(),
-    disposition: "attachment",
-  });
+    signable(workspaceMediaResource(kind, threadId(), absolute(), props.source.Cwd));
+  const wholeFile = (): AssetResource =>
+    signable({ _tag: "media-file", threadId: threadId(), path: absolute() });
+  const download = (): AssetResource =>
+    signable({
+      _tag: "media-file",
+      threadId: threadId(),
+      path: absolute(),
+      disposition: "attachment",
+    });
   const positionKey = () =>
-    JSON.stringify([props.panel.EnvironmentId, threadState().ThreadId, props.source.Cwd, path()]);
+    JSON.stringify([props.panel.EnvironmentId, threadId(), props.source.Cwd, path()]);
   const files = () => ({
     Cwd: props.source.Cwd,
     BaseDir: markdownBaseDir(path(), props.source.Cwd),
@@ -985,6 +993,20 @@ function WorkspaceFile(props: {
         <Show when={(large() && !mermaidRendered()) || copyable() !== null}>
           <CopyAction read={() => copyable() ?? readCopySource(copy)} />
         </Show>
+        <Show when={browser.offered() && opensInBrowser(path())}>
+          <SurfaceAction
+            label="Open file in preview browser"
+            onPress={() =>
+              browser.openFile({
+                ThreadId: threadId(),
+                Path: absolute(),
+                Cwd: props.source.Cwd,
+              })
+            }
+          >
+            <Earth class="size-3.5" />
+          </SurfaceAction>
+        </Show>
         <Show when={!attachmentShown()}>
           <SurfaceAction
             label="Save file"
@@ -1043,7 +1065,7 @@ function WorkspaceFile(props: {
           <Match when={isPdfPreviewFile(path())}>
             <Loading fallback={<SurfaceLoading />}>
               <PdfFile
-                resource={{ _tag: "media-file", threadId: threadId(), path: absolute() }}
+                resource={wholeFile()}
                 title={path()}
                 revision={props.panel.Revision}
                 positionKey={positionKey()}
@@ -1054,7 +1076,7 @@ function WorkspaceFile(props: {
             {(office) => (
               <Loading fallback={<SurfaceLoading />}>
                 <OfficeFile
-                  resource={{ _tag: "media-file", threadId: threadId(), path: absolute() }}
+                  resource={wholeFile()}
                   name={path()}
                   kind={office}
                   sizeBytes={0}
@@ -1068,7 +1090,7 @@ function WorkspaceFile(props: {
             {(binary) => (
               <Loading fallback={<SurfaceLoading />}>
                 <BinaryFile
-                  resource={{ _tag: "media-file", threadId: threadId(), path: absolute() }}
+                  resource={wholeFile()}
                   name={path()}
                   kind={binary}
                   sizeBytes={0}
@@ -1080,14 +1102,14 @@ function WorkspaceFile(props: {
           <Match when={htmlRendered()}>
             <Loading fallback={<SurfaceLoading />}>
               <HtmlFile
-                resource={{
+                resource={signable({
                   _tag:
                     workspaceRelativeFilePath(absolute(), props.source.Cwd) === null
                       ? "media-file"
                       : "workspace-file",
                   threadId: threadId(),
                   path: absolute(),
-                }}
+                })}
                 title={path()}
                 revision={props.panel.Revision}
                 positionKey={positionKey()}

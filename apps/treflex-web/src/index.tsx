@@ -13,7 +13,12 @@ import { installDevHook } from "./devHook";
 import { openExternalLinksInSafari } from "./externalLinks";
 import { accessImplementations, accessList, connectLink } from "./Infrastructure/accessImpl";
 import { acpRegistryImplementations } from "./Infrastructure/acpRegistryImpl";
-import { addressHistory, addressImpl, writeAddressImpl } from "./Infrastructure/address";
+import {
+  addressHistory,
+  addressImpl,
+  stepBackImpl,
+  writeAddressImpl,
+} from "./Infrastructure/address";
 import { chooseNotificationModeImpl, threadNotifier } from "./Infrastructure/notifications";
 import {
   providerInstall,
@@ -34,6 +39,8 @@ import {
   updateServerSettingsImpl,
   usageSummaryImpl,
 } from "./Infrastructure/settingsImpl";
+import { browserImplementations } from "./Infrastructure/browserImpl";
+import { browserSessions } from "./Infrastructure/browserSessions";
 import { provideMinute } from "./Infrastructure/clock";
 import { commandOutput } from "./Infrastructure/commandOutput";
 import {
@@ -43,9 +50,11 @@ import {
   readProjectFileImpl,
   browseFoldersImpl,
   fileKindsImpl,
+  fileSizeImpl,
   cloneControlImpl,
   closeTerminalImpl,
   newProjectImpl,
+  openEditorLinkImpl,
   openInEditorImpl,
   openInFileManagerImpl,
   queueCommandImpl,
@@ -63,6 +72,7 @@ import {
   handoffOptionsImpl,
   listEntriesImpl,
   rewindImpl,
+  searchContentsImpl,
   searchEntriesImpl,
   searchThreadsImpl,
   olderSettledImpl,
@@ -70,6 +80,7 @@ import {
   startCloneImpl,
   startTurnImpl,
   stopThreadImpl,
+  forceStopImpl,
   stopLocalServerImpl,
   projectCommandImpl,
   threadCommandImpl,
@@ -111,6 +122,10 @@ import {
   storedNewThreadsImpl,
 } from "./Infrastructure/draftMemory";
 import {
+  storedPullRequestDraftImpl,
+  storePullRequestDraftImpl,
+} from "./Infrastructure/pullRequestDrafts";
+import {
   addToStashImpl,
   stashChanges,
   storedStashImpl,
@@ -120,6 +135,9 @@ import { rememberedModelsImpl, rememberModelImpl } from "./Infrastructure/modelM
 import { forgetPendingKeysImpl, settlePendingKeysImpl } from "./Infrastructure/pendingKeys";
 import { gitProgress } from "./Infrastructure/gitProgress";
 import { hostResources } from "./Infrastructure/hostResources";
+import { issueDraftImplementations } from "./Infrastructure/issueDrafts";
+import { issueListDue, issueListImplementations } from "./Infrastructure/issueListImpl";
+import { issueImplementations, issueLook } from "./Infrastructure/issuesImpl";
 import { localServers } from "./Infrastructure/localServers";
 import { heldUsageImpl, holdUsageImpl } from "./Infrastructure/usageMemory";
 import { registerServiceWorker } from "./Infrastructure/serviceWorker";
@@ -137,8 +155,11 @@ import { projectClones } from "./Infrastructure/projectClones";
 import { projectFavicons } from "./Infrastructure/projectFavicons";
 import { scheduledTaskImplementations, scheduledTasks } from "./Infrastructure/scheduledTasksImpl";
 import { serverConfigStream } from "./Infrastructure/serverConfigStream";
+import { pullRequestListImplementations } from "./Infrastructure/pullRequestListImpl";
+import { pullRequestChanges, pullRequestImplementations } from "./Infrastructure/pullRequestsImpl";
 import { shellStream } from "./Infrastructure/shellStream";
 import { rememberedPanelImpl, rememberPanelImpl } from "./Infrastructure/rightPanelMemory";
+import { panelIsSheetImpl } from "./Infrastructure/panelLayout";
 import { typingElsewhereImpl } from "./Infrastructure/terminalFocus";
 import { rememberedTerminalImpl, rememberTerminalImpl } from "./Infrastructure/terminalMemory";
 import { sourceControlImplementations } from "./Infrastructure/sourceControlImpl";
@@ -150,8 +171,10 @@ import { terminalList } from "./Infrastructure/terminalList";
 import { terminalSession } from "./Infrastructure/terminalSession";
 import { textGeneratorImplementations } from "./Infrastructure/textGeneratorsImpl";
 import { vcsStatus } from "./Infrastructure/vcsStatus";
+import { workflowImplementations, workflowRuns } from "./Infrastructure/workflowsImpl";
 import { threadHistoryPageImpl } from "./Infrastructure/threadHistory";
 import { threadStream } from "./Infrastructure/threadStream";
+import { moveThreadImpl } from "./Infrastructure/threadWorkspaceImpl";
 import { composerCaretImpl, focusComposerImpl } from "./Infrastructure/composerRequests";
 import { dismissToastImpl, toastImpl } from "./Infrastructure/toasts";
 import { appearance } from "./Infrastructure/appearance";
@@ -187,6 +210,7 @@ runtime.registerImplementation(environmentInfoImpl);
 runtime.registerImplementation(threadHistoryPageImpl);
 runtime.registerImplementation(startTurnImpl);
 runtime.registerImplementation(stopThreadImpl);
+runtime.registerImplementation(forceStopImpl);
 runtime.registerImplementation(stopLocalServerImpl);
 runtime.registerImplementation(respondRequestImpl);
 runtime.registerImplementation(answerSecretImpl);
@@ -205,8 +229,10 @@ runtime.registerImplementation(queueCommandImpl);
 runtime.registerImplementation(projectCommandImpl);
 runtime.registerImplementation(browseFoldersImpl);
 runtime.registerImplementation(fileKindsImpl);
+runtime.registerImplementation(fileSizeImpl);
 runtime.registerImplementation(agentFileImpl);
 runtime.registerImplementation(searchEntriesImpl);
+runtime.registerImplementation(searchContentsImpl);
 runtime.registerImplementation(listEntriesImpl);
 runtime.registerImplementation(scanFolderImpl);
 runtime.registerImplementation(modeLimitsImpl);
@@ -217,8 +243,10 @@ runtime.registerImplementation(startCloneImpl);
 runtime.registerImplementation(cloneControlImpl);
 runtime.registerImplementation(newProjectImpl);
 runtime.registerImplementation(openInFileManagerImpl);
+runtime.registerImplementation(openEditorLinkImpl);
 runtime.registerImplementation(openInEditorImpl);
 runtime.registerImplementation(threadCommandImpl);
+runtime.registerImplementation(moveThreadImpl);
 runtime.registerImplementation(threadDiffImpl);
 runtime.registerImplementation(taskFolderImpl);
 runtime.registerImplementation(turnItemImpl);
@@ -232,6 +260,7 @@ runtime.registerImplementation(closeTerminalImpl);
 runtime.registerImplementation(rememberedTerminalImpl);
 runtime.registerImplementation(rememberTerminalImpl);
 runtime.registerImplementation(typingElsewhereImpl);
+runtime.registerImplementation(panelIsSheetImpl);
 runtime.registerImplementation(rememberedPanelImpl);
 runtime.registerImplementation(rememberPanelImpl);
 runtime.registerImplementation(storedClosedTabsImpl);
@@ -247,6 +276,8 @@ runtime.registerImplementation(storedDraftFilesImpl);
 runtime.registerImplementation(storeDraftFilesImpl);
 runtime.registerImplementation(forgetPendingKeysImpl);
 runtime.registerImplementation(settlePendingKeysImpl);
+runtime.registerImplementation(storedPullRequestDraftImpl);
+runtime.registerImplementation(storePullRequestDraftImpl);
 runtime.registerImplementation(storedStashImpl);
 runtime.registerImplementation(addToStashImpl);
 runtime.registerImplementation(takeFromStashImpl);
@@ -255,6 +286,22 @@ runtime.registerImplementation(storedSideChatForkImpl);
 runtime.registerImplementation(storeSideChatForkImpl);
 runtime.registerImplementation(storedChangedFilesImpl);
 runtime.registerImplementation(storeChangedFilesImpl);
+for (const pullRequestImpl of pullRequestImplementations) {
+  runtime.registerImplementation(pullRequestImpl);
+}
+for (const listImpl of pullRequestListImplementations) {
+  runtime.registerImplementation(listImpl);
+}
+runtime.registerResourceType("pullRequestChanges", pullRequestChanges);
+for (const issueImpl of [
+  ...issueImplementations,
+  ...issueDraftImplementations,
+  ...issueListImplementations,
+]) {
+  runtime.registerImplementation(issueImpl);
+}
+runtime.registerResourceType("issueLook", issueLook);
+runtime.registerResourceType("issueListDue", issueListDue);
 for (const sourceControlImpl of sourceControlImplementations) {
   runtime.registerImplementation(sourceControlImpl);
 }
@@ -288,6 +335,10 @@ for (const deviceImpl of deviceImplementations) {
   runtime.registerImplementation(deviceImpl);
 }
 runtime.registerResourceType("deviceState", deviceState);
+for (const workflowImpl of workflowImplementations) {
+  runtime.registerImplementation(workflowImpl);
+}
+runtime.registerResourceType("workflowRuns", workflowRuns);
 runtime.registerImplementation(saveSecretSettingsImpl);
 runtime.registerImplementation(saveProviderInstanceImpl);
 runtime.registerImplementation(checkProvidersImpl);
@@ -307,6 +358,10 @@ runtime.registerResourceType("vcsStatus", vcsStatus);
 runtime.registerResourceType("gitProgress", gitProgress);
 runtime.registerResourceType("hostResources", hostResources);
 runtime.registerResourceType("localServers", localServers);
+for (const browserImpl of browserImplementations) {
+  runtime.registerImplementation(browserImpl);
+}
+runtime.registerResourceType("browserSessions", browserSessions);
 runtime.registerResourceType("commandOutput", commandOutput);
 runtime.registerResourceType("projectClones", projectClones);
 runtime.registerResourceType("projectFavicons", projectFavicons);
@@ -323,6 +378,7 @@ runtime.registerImplementation(voiceModelCommandImpl);
 runtime.registerImplementation(delayImpl);
 runtime.registerImplementation(addressImpl);
 runtime.registerImplementation(writeAddressImpl);
+runtime.registerImplementation(stepBackImpl);
 runtime.registerResourceType("addressHistory", addressHistory);
 runtime.registerImplementation(refreshProvidersImpl);
 runtime.registerImplementation(updateServerSettingsImpl);

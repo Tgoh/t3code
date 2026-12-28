@@ -2,6 +2,13 @@
 
 Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) while porting or comparing. Some may be worth reporting or fixing upstream. Each entry says where the bug is, what goes wrong, whether it was reproduced, and whether treflex has the same bug.
 
+## New thread: "Open file in preview browser" fails before the first message
+
+- **Where:** `openFileInPreview` in `apps/web/src/browser/openFileInPreview.ts`, which asks for a `workspace-file` address by thread id, where an unsent draft needs a `draft-workspace-file` one by folder.
+- **What goes wrong:** the server doesn't know the draft's thread yet, so the button shows "Unable to open file in browser: Failed to resolve workspace context."
+- **Status:** reproduced in stock web with an HTML file on 2026-12-28.
+- **Treflex:** not affected; `openFileInBrowserTab` signs a draft's file by its folder.
+
 ## Timeline: a finished turn folds away every reply but its last
 
 - **Where:** `deriveTurnFolds` in `apps/web/src/components/chat/MessagesTimeline.logic.ts`, which hides every entry of a run except its terminal reply (`deriveTerminalAssistantMessageIds`, the run's last assistant message). Only Codex marks a `final_answer` phase that `retainedAssistantReplyEntryIds` keeps; Claude doesn't.
@@ -147,6 +154,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** reproduced on 5733 with "new thread in".
 - **Treflex:** shares it, since its palette ranking follows stock.
 
+## Composer: deleting a whole draft without a key press can send it
+
+- **Where:** `readDOMChange` in `prosemirror-view`, under `ComposerPromptEditorTiptap.tsx` in `apps/web/src/components`.
+- **What goes wrong:** ProseMirror guesses that a page change it didn't see typed is an Enter key when the change leaves an empty line in place of several paragraphs. The composer takes that Enter as Send, so the draft goes to the agent instead of being deleted.
+- **Status:** happened on 2026-12-28, once in each client, at 390 px wide: a script ran `execCommand("selectAll")` then `execCommand("delete")` on a draft of three paragraphs and a quote. The cause is from reading the code. Not tried with a browser menu's Delete or a phone keyboard. A physical Backspace is handled before this code.
+- **Treflex:** shares it, through `ComposerEditor.tsx`.
+
 ## Composer: the collapsed phone composer takes two taps to type in
 
 - **Where:** `expandMobileComposer` in `apps/web/src/components/chat/ChatComposer.tsx`, which the collapsed prompt row's `onClick` calls. It sets the composer focused and calls `focusAtEnd()` from `requestAnimationFrame`, a frame after the tap.
@@ -265,3 +279,94 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** the server looks for running commands on a timer. A script started in the few seconds after a command starts goes to that command's shell, as input to it, instead of to a new shell.
 - **Status:** reproduced in treflex on 2026-12-28, on Windows, about four seconds after starting `ping`. Stock follows the same flag; not tried there.
 - **Treflex:** shares it.
+
+## Workflows: switching Labs → Workflows off just after a workflow file changes hangs it until the server restarts
+
+- **Where:** `build` in `make`, `apps/server/src/workflows/WorkflowRuntime.ts`, reached from `turn` in `gate`.
+- **What goes wrong:** a change to a workflow file, or removing one, rebuilds the engine, which first gives a step still running up to 15 seconds to end. Switching off in that time closes the scope the new engine is about to be built in, then waits for the rebuild, which never finishes. The server never logs "Workflows are off", and switching on again waits behind it. The Workflows page stays on its loading rows, `t3 workflow list` never answers, and no run moves. Without a file change, switching off with a step running takes up to 15 seconds and then works.
+- **Status:** reproduced twice on 2026-12-28, on a Windows dev server with a step running and a broken workflow file removed a few seconds before the switch. Not tried on another system.
+- **Treflex:** shares it, as the fault is the server's.
+
+## Workflows: a subagent or file link clicked in an agent's thread does nothing you can see
+
+- **Where:** `ConnectedWorkflowThreadPane` in `apps/web/src/components/workflows/WorkflowThreadPane.tsx`, which sends only diffs and shell commands to the full thread view.
+- **What goes wrong:** the thread shown on the Workflows page has no right panel, but a subagent row and a file link still open a tab in that thread's panel. Nothing changes on screen, and the tab is there the next time the thread is opened.
+- **Status:** the subagent row was reproduced on 2026-12-28, with the setting that opens subagents in the panel. The file link was found by reading the code.
+- **Treflex:** not affected; both lead to the main view.
+
+## Workflows: an open file's header overlaps itself on a phone
+
+- **Where:** the breadcrumb and the editor's actions in the header, `WorkflowsPage.tsx` and `WorkflowDefinitionEditor.tsx` in `apps/web/src/components/workflows`.
+- **What goes wrong:** with unsaved changes, the status text and Delete button lie over the breadcrumb and the file's name.
+- **Status:** reproduced in stock web at 390 px on 2026-12-28.
+- **Treflex:** not affected; an open file has a back arrow there, with the status under its name.
+
+## Browser tab: a failed open or close says nothing
+
+- **Where:** `addBrowserSurface`'s caller in `apps/web/src/components/chat/useRightPanelActions.ts`, `handleOpenServerUrl`'s `openPreviewSession` call in `apps/web/src/components/preview/PreviewView.tsx`, and `releaseSurfaceResources` in `apps/web/src/hooks/useRightPanelSurfaceClose.ts`.
+- **What goes wrong:** opening shows a message only when the browser settings can't be read, so a refused or failed open leaves the panel as it was. Closing drops the result, so a tab the server couldn't close comes back with no reason.
+- **Status:** found by reading the code on 2026-12-28.
+- **Treflex:** not affected; both show a toast.
+
+## Browser tab: the control bar covers the top of the empty page
+
+- **Where:** `PreviewEmptyState` in `apps/web/src/components/preview/PreviewEmptyState.tsx`, under the control bar in `apps/web/src/browser/ServerBrowserSurface.tsx`.
+- **What goes wrong:** for a tab on the server, the bar lies over the empty page's first 32 px, or 37 px on touch, and the page's padding is 32 px. The "Recently used" or "Local servers" heading touches the bar, and at phone width its top is cut off.
+- **Status:** seen in treflex on 2026-12-28 while it had stock's padding. Stock has the same classes; not looked at there.
+- **Treflex:** not affected; `BrowserStart.tsx` has more padding at the top.
+
+## Local servers: one an agent started is never listed on Windows
+
+- **Where:** `agentsPossible` in `scanUnlocked`, `apps/server/src/preview/PortScanner.ts`.
+- **What goes wrong:** it is always false on Windows, so the scan looks only for servers started in a terminal. A server an agent started is missing from the browser's empty page and from a thread's servers. The same file does find those servers on Windows for `hasAgentServerForThreads`, so leaving them out may be meant to save work on each scan.
+- **Status:** a missing server seen in stock web and treflex on 2026-12-28, on Windows; the cause found by reading the code.
+- **Treflex:** shares it, as the list is the server's.
+
+## Floating preview: a mouse can barely drag it
+
+- **Where:** the handle's pill in `apps/web/src/components/preview/ThreadPreviewMiniPlayer.tsx`.
+- **What goes wrong:** pointing at the dot to drag it shows the pill, whose close button then sits under the pointer and keeps the press. Only the pill's thin edge drags the player.
+- **Status:** reproduced in stock web on 2026-12-28, at 1440 by 900.
+- **Treflex:** not affected; the pill in `BrowserFloat.tsx` has a grip.
+
+## Subagent approvals: a long subagent name runs off the card on a phone
+
+- **Where:** `ChildApproval` in `apps/web/src/components/chat/ChildThreadApprovals.tsx`, whose `InlineButton` never wraps.
+- **What goes wrong:** a subagent's name wider than the card is cut off at the edge of the screen, with no ellipsis.
+- **Status:** reproduced in stock web at 390 px on 2026-12-28.
+- **Treflex:** not affected; the name wraps.
+
+## Pull request actions: without write permission the buttons do nothing
+
+- **Where:** `perform` in `apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx`.
+- **What goes wrong:** someone connected without the source control write permission still sees Merge, Close and the other actions as usable. Pressing one returns early and says nothing.
+- **Status:** found on 2026-12-28 by reading the code, not reproduced.
+- **Treflex:** not affected; the actions aren't shown.
+
+## Pull request actions: a double-click merges without asking
+
+- **Where:** `props` in `apps/web/src/components/pullRequest/useInlineActionConfirm.ts`.
+- **What goes wrong:** the first press turns the button into its question and any second press answers it, however soon. A double-click, or a held Enter, on Merge, Approve, Close or Revert does it for real, with no time to read the question.
+- **Status:** found on 2026-12-28 by reading the code, not reproduced.
+- **Treflex:** not affected; `ui/inlineConfirm.ts` ignores such a press and keeps asking.
+
+## Issue panel: the pencil that edits the description never shows for a mouse
+
+- **Where:** the Description section's `actions` in `apps/web/src/components/issue/IssueDetailPanel.tsx`, and `PullRequestSection` in `apps/web/src/components/pullRequest/PullRequestSummaryTab.tsx`.
+- **What goes wrong:** `PullRequestEditButton` is transparent until the pointer is over an ancestor with the `group` class, and the section's heading has none. It shows only on touch screens or with keyboard focus, though a click on the empty space still opens the editor.
+- **Status:** reproduced on 2026-12-28: its opacity stays 0 with the pointer on the heading and on the button itself.
+- **Treflex:** not affected; the button is beside the text, inside a `group`.
+
+## Issue panel: saving a title with Enter puts the focus on the issue's link
+
+- **Where:** `save` and `cancelEditing` in `apps/web/src/components/issue/IssueDetailPanel.tsx`.
+- **What goes wrong:** the focus is meant to return to the Edit title button. It ends up on the link that opens the issue on its host.
+- **Status:** reproduced on 2026-12-28, with the server's answers replaced by a stand-in; the cause wasn't looked into.
+- **Treflex:** not affected.
+
+## Review guides: the desktop notification's tag can be too long for Windows
+
+- **Where:** the `tag` in `onGuide` in `apps/web/src/components/pullRequest/guide/PullRequestGuideRunCoordinator.tsx`.
+- **What goes wrong:** the tag holds the pull request's whole key, which can pass the 64 characters Windows allows, so the notification wouldn't show.
+- **Status:** read in the code, not reproduced.
+- **Treflex:** not affected; the tag is shortened as a thread's is.

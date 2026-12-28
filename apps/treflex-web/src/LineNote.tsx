@@ -23,7 +23,7 @@ function scrollerOf(element: Element): Element | null {
 }
 
 /** Keeps the card in view as an on-screen keyboard takes the bottom of what it scrolls in. */
-const staysInView = () =>
+export const staysInView = () =>
   cleanupRef((card: HTMLElement) => {
     let observer: ResizeObserver | undefined;
     // The card has no scroller until the next frame, by when it's in the page.

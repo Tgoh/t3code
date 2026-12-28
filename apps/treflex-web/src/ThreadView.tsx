@@ -1,4 +1,5 @@
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
+import { visibleThreadPullRequests } from "@t3tools/client-runtime/thread-pull-requests";
 import {
   useDispatch,
   useInFlight,
@@ -15,8 +16,8 @@ import {
   createSignal,
   flush,
   For,
-  lazy,
   Match,
+  onCleanup,
   onFlush,
   onSettled,
   Show,
@@ -26,16 +27,26 @@ import {
 
 import { MediaAttaching } from "./AttachMedia";
 import { ProjectBadge } from "./brand";
-import { Composer, COMPOSER_LANE, FileDropSection } from "./Composer";
+import { ChildThreadApprovals } from "./ChildThreadApprovals";
+import { Composer, COMPOSER_LANE, FileDropSection, SIDE_PANE } from "./Composer";
 import type { IComposerScrollKey } from "./composerScroll";
 import Environment from "./Environment";
 import { openFiles } from "./Files";
-import { FilesSurface } from "./FilesSurface";
 import { FolderCatalog } from "./FolderCatalog";
 import HistoryWindow, { loadEarlier, type IHistoryWindow } from "./HistoryWindow";
 import { type IThreadMenuItem, ThreadMenu, UsageRing } from "./HeaderActions";
 import { ChevronDown } from "./icons";
 import { isEditable } from "./keybindings";
+import { IssuePanel } from "./IssuePanel";
+import { threadIssues } from "./LinkedIssues";
+import {
+  currentPullRequest,
+  openPullRequest,
+  openPullRequests,
+  threadPullRequests,
+} from "./LinkedPullRequests";
+import { LinkedPullRequestsPanel } from "./LinkedPullRequestsPanel";
+import { LinkPullRequestDialogHost } from "./LinkPullRequestDialog";
 import { useNavigation } from "./navigation";
 import OpenThread, {
   timelineItem,
@@ -49,37 +60,39 @@ import OpenThread, {
   type IOpenThread,
 } from "./OpenThread";
 import { OriginDivider } from "./OriginDivider";
+import { FloatingBrowser } from "./FloatingBrowser";
 import { ProviderSubagentBar } from "./ProviderSubagentBar";
+import { PullRequestPanel } from "./PullRequestPanel";
 import { PendingApproval, PendingQuestion, UnansweredRequest } from "./RequestViews";
 import { type ISurface, shownSurface, threadSurfaceId } from "./RightPanel";
-import { RightPanelRail } from "./RightPanelRail";
-import { RightPanelTabs } from "./RightPanelTabs";
-import { DEFAULT_PANEL_WIDTH, panelBasis } from "./rightPanelWidth";
-import { runStatus } from "./Shell";
+import { PanelRow, RightPanelFrame, usePanelLayout } from "./RightPanelFrame";
+import { runStatus, toggleReadCommand } from "./Shell";
+import { CONVERSATION_COMMAND_EVENT } from "./shortcuts";
 import { SidebarToggle } from "./Sidebar";
 import { SidePaneHeader } from "./SidePaneHeader";
-import { SurfaceLauncher } from "./SurfaceLauncher";
+import { subagentsTab } from "./subagentsOverview";
+import { SubagentsPanel } from "./SubagentsPanel";
 import { type ISurfaceKind, surfaceActions } from "./surfaces";
-import { closeTerminal } from "./Terminal";
-import { TerminalPanel, TerminalTab, useTerminalMenuItem } from "./TerminalPanel";
+import { TerminalPanel, useTerminalMenuItem } from "./TerminalPanel";
 import { createDetailsStage, StageDetails } from "./detailsStage";
 import { CONTENT_COLUMN, ThreadBanners } from "./ThreadBanners";
+import { ThreadNow } from "./ThreadNowLines";
 import ThreadSession, {
   type IThreadSession,
   closeSurfaces,
-  hideRightPanel,
+  openBrowserTab,
   openDiff,
+  openSubagents,
   openTerminalTab,
   panels,
   projectId,
   projectName,
   rememberScroll,
-  resizeRightPanel,
   searchRoot,
   toggleRightPanel,
 } from "./ThreadSession";
 import { type IResponseSegments, segmentResponses, startsResponse } from "./timelineLayout";
-import { childRequestKey } from "./subagents";
+import { childRequestKey, runlessWorkStartedAt } from "./subagents";
 import { TimelineResponse } from "./TimelineResponse";
 import { RewindDialog } from "./TimelineRows";
 import {
@@ -89,27 +102,23 @@ import {
   INITIAL_ROWS,
   trimToTail,
 } from "./timelineWindow";
+import { TURN_OFFSET, turnStep } from "./turnSteps";
 
 import { endText, isTracing, trace, traceScroll } from "./scrollTrace";
 import { checklistRows, TurnStatus, useChecklist } from "./TurnStatus";
 import { Button } from "./ui/Button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/Empty";
 import { BREADCRUMB, CRUMB_MUTED, CRUMB_SEPARATOR, CRUMB_TITLE, PageHeader } from "./ui/PageHeader";
-import { SheetBackdrop, sheetPopupVariants } from "./ui/Sheet";
-import { createMediaQuery, enterPanel, PANEL_SHEET_QUERY } from "./viewport";
-import { newThread, startSideChat } from "./Environment";
-import { setPreferences, toggleViewportDebug } from "./Preferences";
-
-const DiffPanel = lazy(() => import("./DiffPanel"));
-const AttachmentPreview = lazy(async () => ({
-  default: (await import("./FilePreviewPanel")).AttachmentPreview,
-}));
+import { newThread, startSideChat, threadCommand } from "./Environment";
+import { toggleViewportDebug } from "./Preferences";
 
 const SCROLL_UP_KEYS = new Set(["ArrowUp", "PageUp", "Home"]);
 const SCROLL_KEYS = new Set([...SCROLL_UP_KEYS, "ArrowDown", "PageDown", "End"]);
 
 const MOMENTUM_QUIET_MS = 150;
 const PAGE_ALIGNMENT_OFFSET_PX = 36;
+/** How near the top of the rendered rows comes to the view before earlier ones are added. */
+const GROW_MARGIN_PX = 800;
 
 /** `chat-stage` and `with-details` have no rule: the timeline and the composer lane key on them. */
 export const CHAT_STAGE =
@@ -121,13 +130,6 @@ const TIMELINE_COLUMN = `${CONTENT_COLUMN} mb-auto shrink-0 pt-[calc(--spacing(2
 
 const NOTICE =
   "mx-auto my-0 w-full max-w-(--chat-content-max-width) py-1 text-[14px] text-warning-foreground";
-
-const RIGHT_PANEL_COLUMN =
-  "relative flex h-full min-w-0 shrink-0 flex-col border-l border-border bg-background transition-[translate,opacity] duration-200 ease-in-out data-starting-style:translate-x-8 data-starting-style:opacity-0";
-
-const RIGHT_PANEL_MAXIMIZED = "relative flex h-full min-w-0 flex-1 flex-col bg-background";
-
-const RIGHT_PANEL_SHEET = `${sheetPopupVariants({ side: "right", surface: "right-panel" })} pr-[env(safe-area-inset-right)]`;
 
 const CRUMB_LINK =
   "group/crumb inline-flex flex-none cursor-pointer items-center gap-1.5 rounded-xs border-0 bg-transparent p-0 text-muted-foreground hover:text-foreground";
@@ -204,7 +206,7 @@ function TimelineSentinel(props: {
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) props.onReach();
       },
-      { root: props.root, rootMargin: "800px 0px 0px 0px" },
+      { root: props.root, rootMargin: `${GROW_MARGIN_PX}px 0px 0px 0px` },
     );
     observer.observe(element);
     return () => observer.disconnect();
@@ -230,11 +232,14 @@ function TimelineSentinel(props: {
 
 function useTurnState() {
   const thread = useProvider(OpenThread);
+  const threadState = useEntity(thread);
   const threadLatestRun = useSelect(latestRun, thread);
+  const runless = createMemo(() => runlessWorkStartedAt(threadState()) !== null);
   return () => {
     const run = threadLatestRun();
     const status = run === null ? null : runStatus(run.status);
-    return status === "running" || status === "waiting" ? status : null;
+    if (status === "running" || status === "waiting") return status;
+    return runless() ? "running" : null;
   };
 }
 
@@ -516,13 +521,16 @@ const ThreadConversationBody = (
       growTo(0, false);
       flush();
     }
-    if (leaving || !stuck()) {
-      scrolling = true;
-      holdTail();
-      awaitQuiet();
-    }
+    if (leaving || !stuck()) startOwnScroll();
   };
-  // Repeated Page keys step from where the running animation is headed, not from where it is.
+  const startOwnScroll = () => {
+    scrolling = true;
+    holdTail();
+    awaitQuiet();
+  };
+  const scrollBehavior = () =>
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+  // Repeated keys step from where the running animation is headed, not from where it is.
   let pageTarget: number | null = null;
   const scrollFromComposer = (key: IComposerScrollKey) => {
     release();
@@ -533,9 +541,7 @@ const ThreadConversationBody = (
     const growsUp = key === "Home" && !untrack(reachedTop);
     if (key === "PageDown" ? fromEnd() < 1 : !roomAbove() && !growsUp) return;
     beforeKeyScroll(key);
-    const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      ? "instant"
-      : "smooth";
+    const behavior = scrollBehavior();
     const top = -(scroller.scrollHeight - scroller.clientHeight);
     if (key === "Home") {
       pageTarget = null;
@@ -552,6 +558,61 @@ const ThreadConversationBody = (
     pageTarget = Math.min(0, Math.max(top, from + (key === "PageUp" ? -page : page)));
     scroller.scrollTo({ top: pageTarget, behavior });
   };
+  const addEarlierRows = () => {
+    growTo(grow(untrack(timeline).First), false);
+    flush();
+  };
+  const stepTurn = (direction: "previous" | "next"): boolean => {
+    const from = pageTarget ?? scroller.scrollTop;
+    if (direction === "next" && from > -1) return false;
+    const ahead = from - scroller.scrollTop;
+    const find = () => {
+      const messages = [...content.querySelectorAll<HTMLElement>("[data-user-message]")];
+      const spans = messages.map((message) => {
+        const top = offsetOf(message) - ahead;
+        return { Top: top, Bottom: top + message.offsetHeight };
+      });
+      const index = turnStep(spans, scroller.clientHeight, direction);
+      return { Index: index, Message: messages[index] };
+    };
+    let found = find();
+    while (found.Index < 0 && !untrack(reachedTop)) {
+      addEarlierRows();
+      found = find();
+    }
+    const message = found.Message;
+    if (message === undefined) return false;
+    // Rows the sentinel added mid-scroll would drop the animation.
+    while (!untrack(reachedTop) && offsetOf(message) - offsetOf(content) < 2 * GROW_MARGIN_PX)
+      addEarlierRows();
+    release();
+    if (direction === "previous") setStuck(false);
+    startOwnScroll();
+    const top = -(scroller.scrollHeight - scroller.clientHeight);
+    const target = scroller.scrollTop + offsetOf(message) - TURN_OFFSET;
+    pageTarget = Math.min(0, Math.max(top, target));
+    scroller.scrollTo({ top: pageTarget, behavior: scrollBehavior() });
+    return true;
+  };
+  const toggleRead = (): boolean => {
+    const row = environmentState().Replica.Shell.Threads[threadState().ThreadId];
+    const command = row === undefined ? null : toggleReadCommand(row);
+    if (command === null) return false;
+    void dispatch(threadCommand, environment, threadState().ThreadId, command);
+    return true;
+  };
+  const onConversationCommand = (event: Event) => {
+    const focusedPane = document.activeElement?.closest(SIDE_PANE) ?? null;
+    if ((stage.closest(SIDE_PANE) !== null) !== (focusedPane !== null)) return;
+    const command = (event as CustomEvent<string>).detail;
+    const ran =
+      command === "thread.toggleRead"
+        ? toggleRead()
+        : stepTurn(command === "thread.nextTurn" ? "next" : "previous");
+    if (ran) event.preventDefault();
+  };
+  window.addEventListener(CONVERSATION_COMMAND_EVENT, onConversationCommand);
+  onCleanup(() => window.removeEventListener(CONVERSATION_COMMAND_EVENT, onConversationCommand));
   const reachTop = () => {
     trace(`grow first ${untrack(timeline).First} ${at()}`);
     growTo(grow(untrack(timeline).First), untrack(stuck));
@@ -845,6 +906,7 @@ const ThreadConversationBody = (
               <For each={threadPendingApprovalIds()}>
                 {(id) => <PendingApproval state={threadState().RuntimeRequests[id]!} />}
               </For>
+              <ThreadNow />
             </div>
             <Show when={threadThreadLoadError()}>
               {(error) => (
@@ -879,6 +941,7 @@ const ThreadConversationBody = (
           <For each={threadPendingOtherIds()}>
             {(id) => <UnansweredRequest state={threadState().RuntimeRequests[id]!} />}
           </For>
+          <ChildThreadApprovals />
           <Show when={!readOnly()} fallback={<ProviderSubagentBar />}>
             <Show
               when={threadPendingQuestionIds()[0]}
@@ -967,6 +1030,24 @@ const SidePane = (props: { state: IOpenThread; onClose: () => void }) => {
   );
 };
 
+/** A thread's conversation and message box alone, for a page that shows it under a header of its own. */
+export const EmbeddedThread = (props: { state: IOpenThread }) => {
+  const environmentState = useEntity(useProvider(Environment));
+  return (
+    <OpenThread value={props.state}>
+      <Show when={environmentState().Local.ThreadSessions[props.state.ThreadId]} keyed>
+        {(session) => (
+          <ThreadSession value={session}>
+            <FileDropSection>
+              <ThreadConversation state={session} />
+            </FileDropSection>
+          </ThreadSession>
+        )}
+      </Show>
+    </OpenThread>
+  );
+};
+
 const ThreadBodyBody = () => {
   const thread = useProvider(OpenThread);
   const threadState = useEntity(thread);
@@ -974,6 +1055,7 @@ const ThreadBodyBody = () => {
   const session = useProvider(ThreadSession);
   const sessionState = useEntity(session);
   const sessionPanels = useSelect(panels, session);
+  const sessionSubagentsTab = useSelect(subagentsTab, session);
   const sessionProjectName = useSelect(projectName, session);
   const sessionProjectId = useSelect(projectId, session);
   const filesRoot = useSelect(searchRoot, session);
@@ -981,7 +1063,6 @@ const ThreadBodyBody = () => {
   const environmentState = useEntity(environment);
   const turnState = useTurnState();
   const dispatch = useDispatch();
-  const terminalOpen = () => sessionState().Terminal.Open;
   const front = <K extends ISurface["Kind"]>(kind: K) => {
     const surface = shownSurface(sessionState().Panels.Right);
     return surface?.Kind === kind ? (surface as Extract<ISurface, { Kind: K }>) : null;
@@ -990,50 +1071,41 @@ const ThreadBodyBody = () => {
     const held = front("thread");
     return held === null ? null : (environmentState().Replica.OpenThreads[held.ThreadId] ?? null);
   };
-  const rightPanelOpen = () => sessionPanels().RightPanelOpen;
-  const maximized = () => sessionPanels().RightPanelMaximized;
-  const narrow = createMediaQuery(PANEL_SHEET_QUERY);
-  const panelSheet = () => narrow() && !maximized();
-  const [dragWidth, setDragWidth] = createSignal<number | null>(null);
-  const sharesWidth = () => environmentState().Local.ClientSettings?.sharedPanelWidth ?? false;
-  const keptWidth = () =>
-    sharesWidth()
-      ? environmentState().Local.Preferences.PanelWidth
-      : sessionState().Panels.Right.Width;
-  const panelWidth = () => dragWidth() ?? keptWidth() ?? DEFAULT_PANEL_WIDTH;
-  const resized = (width: number | null) => {
-    if (width === null) return setDragWidth(null);
-    const kept = sharesWidth()
-      ? dispatch(setPreferences, environment, { PanelWidth: width })
-      : dispatch(resizeRightPanel, session, width);
-    void kept.finally(() => setDragWidth(null));
-  };
-  const [panelMotion, setPanelMotion] = createSignal(false);
-  // Late, so panels already open on a thread switch don't slide in again.
-  onSettled(() => {
-    requestAnimationFrame(() => requestAnimationFrame(() => setPanelMotion(true)));
-  });
-  const closeTopSheet = () =>
-    void (rightPanelOpen()
-      ? dispatch(hideRightPanel, session)
-      : dispatch(closeTerminal, sessionState().Terminal.$Id));
+  const layout = usePanelLayout();
   const stage = createDetailsStage();
   const terminalItem = useTerminalMenuItem();
   const navigation = useNavigation();
+  const linked = useSelect(threadPullRequests, session);
+  const issues = useSelect(threadIssues, session);
+  const current = useSelect(currentPullRequest, session);
   const launcher = () =>
     surfaceActions({
+      BrowserAvailable: sessionPanels().Browser,
       TerminalAvailable: sessionPanels().Details,
       FilesAvailable: filesRoot() !== null,
-      DiffAvailable: sessionPanels().Details,
+      DiffAvailable: sessionPanels().Diff,
+      PullRequestAvailable: current() !== null,
+      ItemsLinked: visibleThreadPullRequests(linked()).length > 0 || issues().length > 0,
+      SubagentsAvailable: sessionSubagentsTab().Available,
       SideChatAvailable: sessionPanels().SideChats,
     });
   const openSurface = (kind: ISurfaceKind) => {
     if (kind === "terminal") {
       void dispatch(openTerminalTab, session);
+    } else if (kind === "browser") {
+      void dispatch(openBrowserTab, session);
     } else if (kind === "files") {
       void dispatch(openFiles, session);
     } else if (kind === "diff") {
       void dispatch(openDiff, session, null, null);
+    } else if (kind === "pullRequest") {
+      const held = current();
+      if (held !== null)
+        void dispatch(openPullRequest, session, { ...held.Reference }, held.Url, false);
+    } else if (kind === "pullRequests") {
+      void dispatch(openPullRequests, session);
+    } else if (kind === "subagents") {
+      void dispatch(openSubagents, session);
     } else if (kind === "sideChat") {
       void dispatch(startSideChat, environment);
     }
@@ -1043,7 +1115,7 @@ const ThreadBodyBody = () => {
     ...terminalItem(),
     {
       Label: "Right panel",
-      On: rightPanelOpen(),
+      On: layout.open(),
       Shortcut: navigation.shortcut("rightPanel.toggle"),
       Run: () => void dispatch(toggleRightPanel, session),
     },
@@ -1055,11 +1127,8 @@ const ThreadBodyBody = () => {
     },
   ];
   return (
-    <div class={["relative flex h-full", { "panel-motion": panelMotion() }]}>
-      <Show when={panelSheet() && (rightPanelOpen() || terminalOpen())}>
-        <SheetBackdrop contained ref={enterPanel} onClick={closeTopSheet} />
-      </Show>
-      <FileDropSection away={maximized()}>
+    <PanelRow layout={layout}>
+      <FileDropSection away={layout.maximized()}>
         <PageHeader>
           <SidebarToggle />
           <div class={BREADCRUMB}>
@@ -1112,64 +1181,45 @@ const ThreadBodyBody = () => {
             branch={threadState().Thread?.branch ?? null}
             running={turnState() !== null}
           />
+          <FloatingBrowser stage={stage} />
         </ThreadConversation>
-        <Show when={terminalOpen()}>
+        <Show when={sessionState().Terminal.Open}>
           <TerminalPanel state={sessionState().Terminal} />
         </Show>
       </FileDropSection>
-      <Show when={rightPanelOpen()}>
-        <aside
-          ref={enterPanel}
-          class={
-            maximized()
-              ? RIGHT_PANEL_MAXIMIZED
-              : panelSheet()
-                ? RIGHT_PANEL_SHEET
-                : RIGHT_PANEL_COLUMN
-          }
-          style={{
-            "flex-basis": maximized() || panelSheet() ? undefined : panelBasis(panelWidth()),
-          }}
-          data-side-pane={side() === null ? undefined : ""}
-        >
-          <Show when={!maximized() && !panelSheet()}>
-            <RightPanelRail onResize={setDragWidth} onDone={resized} />
-          </Show>
-          <RightPanelTabs actions={launcher()} sheet={panelSheet()} onAdd={openSurface} />
-          <Switch>
-            <Match when={shownSurface(sessionState().Panels.Right) === null}>
-              <SurfaceLauncher actions={launcher()} onRun={openSurface} />
-            </Match>
-            <Match when={front("diff")?.Panel} keyed>
-              {(panel) => <DiffPanel panel={panel} />}
-            </Match>
-            <Match
-              when={front("files") !== null || front("file")?.Panel.Source.Kind === "workspace"}
-            >
-              <FilesSurface surface={shownSurface(sessionState().Panels.Right)} />
-            </Match>
-            <Match when={front("file")?.Panel} keyed>
-              {(panel) => <AttachmentPreview panel={panel} />}
-            </Match>
-            <Match when={front("terminal")?.Panel} keyed>
-              {(panel) => (
-                <TerminalTab state={panel} onNew={() => void dispatch(openTerminalTab, session)} />
-              )}
-            </Match>
-            <Match when={side()} keyed>
-              {(held) => (
-                <SidePane
-                  state={held}
-                  onClose={() =>
-                    void dispatch(closeSurfaces, session, [threadSurfaceId(held.ThreadId)])
-                  }
-                />
-              )}
-            </Match>
-          </Switch>
-        </aside>
-      </Show>
-    </div>
+      <RightPanelFrame
+        layout={layout}
+        actions={launcher()}
+        onAdd={openSurface}
+        sidePane={side() !== null}
+      >
+        <Switch>
+          <Match when={front("pullRequests")}>
+            <LinkedPullRequestsPanel />
+          </Match>
+          <Match when={front("pullRequest")?.Panel} keyed>
+            {(panel) => <PullRequestPanel panel={panel} />}
+          </Match>
+          <Match when={front("issue")?.Panel} keyed>
+            {(panel) => <IssuePanel panel={panel} />}
+          </Match>
+          <Match when={front("subagents")}>
+            <SubagentsPanel />
+          </Match>
+          <Match when={side()} keyed>
+            {(held) => (
+              <SidePane
+                state={held}
+                onClose={() =>
+                  void dispatch(closeSurfaces, session, [threadSurfaceId(held.ThreadId)])
+                }
+              />
+            )}
+          </Match>
+        </Switch>
+      </RightPanelFrame>
+      <LinkPullRequestDialogHost />
+    </PanelRow>
   );
 };
 const ThreadBody = (props: { state: IThreadSession }) => {

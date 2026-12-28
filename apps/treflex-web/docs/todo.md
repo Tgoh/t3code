@@ -7,7 +7,7 @@ Everything in the pipeline for the treflex client, in the order to do it. Within
 Nothing hand-rolled that stock already has. Before parity and the missing features, so new work uses the shared components.
 
 - **Shared components, the gaps left.** Stock's tokens and `components/ui` are ported (see the README's "Components copied from stock"). What remains:
-  - Stock's overlay scrollbars (`ScrollArea`'s `overlayScrollbars`) where the code belongs to other work: the composer's banners, the thread details card, the subagents panel, the Git actions dialog's file list, the pull request checks popover, project content search, and rendered Markdown in the file preview (`FilePreviewPanel.tsx`). Stock's virtualized lists keep native scrollbars, and its right panel tabs and file breadcrumbs hide theirs.
+  - Stock's overlay scrollbars (`ScrollArea`'s `overlayScrollbars`) where the code belongs to other work: the composer's banners, the thread details card, the Git actions dialog's file list, the pull request checks popover, and rendered Markdown in the file preview (`FilePreviewPanel.tsx`). Stock's virtualized lists keep native scrollbars, and its right panel tabs and file breadcrumbs hide theirs.
   - Press-and-drag to pick a menu item, and Select's popup growing as it scrolls in aligned mode.
   - `MiddleTruncate`, for branch and path names.
   - The timeline sender label, which stock replaces with an "Open thread" button in the message actions, and the sidebar's "Show more", which stock draws as a full row with a chevron.
@@ -18,13 +18,10 @@ Nothing hand-rolled that stock already has. Before parity and the missing featur
 
 From a pass over `issues.md` for gaps Tam hits in daily use. Each item names its `issues.md` entry, which has the detail.
 
-- **Settings treflex ignores.** Of Tam's picks (2026-11-23), Render math, Effort display, the two screen reader settings and Project grouping stay unwired for now.
+- **Settings treflex ignores.** Of Tam's picks (2026-11-23), Effort display, the two screen reader settings and Project grouping stay unwired for now.
 - **Changed-files card: virtualize past 250 rows,** as stock's `ChangedFilesTree` does (`VIRTUALIZE_AFTER_ROWS`). Left for now: the server sends at most 200 files per folder, so the card passes 250 rows only with Expand all on a deep tree or several repositories, and a virtual list inside the timeline's `column-reverse` scroller has to keep the scroll anchoring right, which needs Tam's phone to check.
 - **Phone: the send button misbehaves near the caret.** On the iPhone (2026-11-23), a tap on the send button sometimes does nothing when the text cursor is close to it, likely iOS's caret and selection handles taking the tap. It's rare; Tam will send a screenshot next time (2026-11-24). Start from that, or reproduce it on the phone, compare stock's phone composer layout, and if the button is the problem, move it or give it room on phone only.
-- **Escape doesn't close the full-screen HTML render while the page has focus** (`fullscreenSrc` in `apps/web/src/components/chat/HtmlRenderFrame.tsx`; row `HtmlRender.tsx`). Stock adds `HTML_RENDER_FULLSCREEN_PARAM` (`t3-fullscreen`, in `packages/shared/src/htmlRender.ts`) to the full-screen URL, so the server injects `HTML_RENDER_ESCAPE_SCRIPT` and the page passes Escape up to the dialog. Treflex loads the plain URL. Found in the HTML reconnect port (2026-12-26).
-- **Notifications hidden by a filter change** (`apps/web/src/components/ThreadNotificationCoordinator.tsx` `closeHiddenPending`): a notification already showing closes when the project filter later hides its thread. Left out of the Notifications port.
 - **Work-row icons and the shell command frame differ from stock.** Treflex shows a wrench where stock shows eye and search icons, and stock frames a shell command with `$` and an exit badge. Found in the Timeline port (2026-12-26).
-- **Dictation: a keystroke as the transcript lands is refused** (low priority, rare). A key typed between the voice controller committing a transcript and `applyTranscript` in `ThreadSession.ts` changes the draft, so the transcript gets `refuseTranscript`'s stale-draft error instead of being rebased onto the new text. Stock rebases it in `resolveTranscriptCommit` (`packages/client-runtime/src/voice-input/controller.ts`), which `controller.ts` exports but the package's `./voice-input` entry doesn't: add it to `voice-input/index.ts` upstream, or copy it. Found in the Attachments port (2026-12-26).
 - **Paradigm review leftovers.** The fixes merged (2026-11-24); what stays open is in `issues.md` under "Review: treflex paradigms after Solid 2": `viewport.ts` `enterPanel` still waits a microtask, since its elements have no component to wait in with `onSettled`, and `repairRestore` in `Root.ts` has no caller until something snapshots.
 - **A reusable bottom-anchored scroller.** After the phone scroll work merges and has had a week or so on Tam's iPhone (Tam agreed, 2026-11-24). Extract the timeline's scrolling from `ThreadView.tsx` into a self-contained module inside this app, with a clean API. It covers:
   - the `column-reverse` anchoring;
@@ -62,7 +59,6 @@ Medium. Touches `ItemRequestViews.tsx` (`HandoffCard`) and `ItemRequest.ts` (`ha
 - Subagent wake no longer folds the answer, and stock's fold-retained replies: fold grouping is ours now.
 - Attachment-path stripping in question answers: comes with "Answered questions show answers".
 - Usage report timing: ported; the rest is "Usage summary caching".
-- The workflows inbox: a page of its own, below.
 
 ### Decided against, not to port or add
 
@@ -71,26 +67,26 @@ Medium. Touches `ItemRequestViews.tsx` (`HandoffCard`) and `ItemRequest.ts` (`ha
 
 ### New in stock, not ports
 
-For Tam to pick from: the Workflows page and inbox; cancelling a running push; host pressure warnings; drag-to-collapse sidebar; Ctrl+Tab recent threads; folder previews of six threads with a folder dot; dropping a thread on a folder to move it; usage bars showing used or remaining; changed-image previews in diffs; Claude's Auto shown unavailable where its settings turn it off; chat file links opening in a dialog or the diff; download from Files and chat links; table "Copy for chat apps" and "Copy as PNG"; the new commands (`thread.toggleRead`, `thread.previousTurn`, `thread.nextTurn`).
+For Tam to pick from: a closed folder's dot in four colours; chat file links opening in a dialog or the diff.
 
 ## 3. Missing features
 
 Each item groups related gaps from `issues.md`, which lists them in full. They can run in parallel, apart from items that touch the same view.
 
-- **Stock features from the 2026-11-22 sync,** Tam's picks:
-  - **What's left of side threads.** Subagents and side chats open beside the thread or in its place. Still missing:
-    - linked-environment threads, which need peer-link reads;
-    - the "Thread details, lineage" and "Timeline, subagent cards" entries in `issues.md`;
-    - a thread chip for a side chat added to the message box (see "Side chats").
-- **Diff panel.** Line comments. See the "Diff panel" entries.
 - **Terminal.** See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
-- **Right panel surfaces.** Pull request and Browser, which the launcher lists but disables (Tam left the order open, 2026-11-23). Keep right-panel changes from the diff panel and these from running at once.
+- **Pull requests.** What remains, each piece able to go live alone:
+  - Links to one in chat: opening them in the tab, with the "Open pull requests in T3 Code" switch (built, waiting for Tam); the hover card; and linking or unlinking it from the right-click menu.
+  - Not tried on a real iPhone: the Code and Guide tabs' scrolling, picking lines, and whether the keyboard leaves a line's comment and a reply in view.
+- **Issues** (`apps/web/src/components/issue`). What remains:
+  - Not tried on a real iPhone: writing a comment in the panel (whether the keyboard leaves the box in view, and whether it stays up after a refused comment), and editing a title and a description.
+- **Right panel surfaces.** What's left in the panel's tabs:
+  - Browser tab, still to come: the floating player appearing by itself (built, waiting for Tam); a web link's right-click menu, which opens it in the tab (built, waiting for Tam); opening a thread's servers in the tab. Not tried on a real iPhone: a PDF in the tab (Safari may show only its first page), typing into a page (whether the keyboard opens and stays), scrolling and tapping a page, a page's select menus and dialogs, and the floating player (dragging it by its dot, resizing it, and tapping the dot for its buttons).
   - Files cases not tried on a real iPhone: commenting on and quoting a file's lines (whether the keyboard opens with the card and leaves it in view, whether the iOS Copy menu covers the toolbar, whether tapping Quote or Comment keeps the selection, and tapping or dragging the line numbers and the + button), the find panel and heading links in rendered Markdown, touch scrolling a very long text file or table, scrolling inside an HTML page, a font's specimen, a notebook with long code cells and tables, a spreadsheet (where a touch that starts a scroll also selects the cell under it, as in stock), a long Word file or slide deck and selecting a Word file's text, an OpenDocument or rich text file, an archive's list and a database's table, an EPUB (scrolling a chapter, its links, narration, and playing a sound or video inside one), and a PDF: scrolling, pinching to zoom and selecting its text. Not tried in the whole app: Word, Excel and PowerPoint files attached to a message, and a PDF in the browser's own viewer, which the preview browser doesn't have.
-  - With Pull request, add the Diffs & pull requests page's Pull requests section and its two switches, "Open subagents, pull requests, and changes panels proactively" and "Open pull requests in T3 Code".
-  - With Browser, add the Browser settings page's Search engine and Custom search URL rows, which stock's web client uses in its address bar. The page's other rows work only in the desktop app: profiles, "Open links in", "Auto-show floating preview", default viewport, zoom and appearance, and the recording settings.
+  - Choosing which machine acts on a pull request (`ActOnEnvironmentPicker` in `PullRequestDetailActions.tsx`, `resolvePickableEnvironments`). Needs this client connected to more than one machine, each with a project on the same repository, so build it with the multi-machine work.
   - With a Device panel, take "which this client doesn't have" out of the Devices settings page's "Use devices" text.
 - **Settings pages.** Two are still greyed out in the nav.
   - Environments: build with the multi-machine work.
+  - With it, **threads on a linked environment,** what's left of side threads. The server and contracts already have the four `peerLinks` reads, which need only the read permission. The main cost is that open threads are keyed by id within one environment. Without a second connection such a thread is read-only, and stock's "Connect to interact" has nothing to connect to.
   - SnapShots: desktop only, so build it if this client ever runs in the desktop app.
 
 ## 4. Performance

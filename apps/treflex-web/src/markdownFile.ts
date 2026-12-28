@@ -29,6 +29,7 @@ import {
   lexMarkdownFile,
   markdownHtml,
 } from "./markdownFootnotes";
+import type { IMathReader } from "./markdownMath";
 import { decodeEntities, plainText } from "./markdownText";
 import { blockTokens, containsHtml } from "./markdownTokens";
 import { sanitizeFileHtml } from "./sanitize";
@@ -41,8 +42,12 @@ export function openFragment(href: string, root: Element) {
 }
 
 /** A previewed file's Markdown, with its footnotes and the ids its links name. */
-export function readMarkdownFile(text: string, scope?: IFootnoteScope): IMarkdownFile {
-  const blocks = lexMarkdownFile(text, scope);
+export function readMarkdownFile(
+  text: string,
+  scope?: IFootnoteScope,
+  math: IMathReader | null = null,
+): IMarkdownFile {
+  const blocks = lexMarkdownFile(text, scope, math);
   const anchors: IAnchor[] = [];
   const name: ((id: string) => void)[] = [];
   const held = new Map<Token | null, HTMLTemplateElement>();
@@ -130,6 +135,7 @@ export function shownMarkdownText(
           flush();
           break;
         case "image":
+        case "math":
           break;
         case "footnoteRef":
           add(String((token as unknown as IFootnoteRef).Number));
@@ -205,6 +211,7 @@ export function shownMarkdownText(
         for (const held of blockTokens(token.tokens ?? [])) block(held);
         break;
       case "hr":
+      case "mathBlock":
         break;
       default:
         inline([token], false);

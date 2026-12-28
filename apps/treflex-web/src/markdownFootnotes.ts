@@ -11,6 +11,9 @@ import {
   noteRefId,
 } from "./markdownFileTokens";
 import { prosePathParts } from "./fileLinks";
+import { alertLabel, alertTokens, type IAlertQuote } from "./markdownAlerts";
+import { insightExtension } from "./markdownInsights";
+import { type IMathReader, mathExtensions, readingFormulas } from "./markdownMath";
 import { decodeEntities } from "./markdownText";
 import {
   blockTasks,
@@ -110,6 +113,11 @@ const parser = new Marked({
         )
         .join("");
     },
+    blockquote(token) {
+      const { Alert, tokens } = token as IAlertQuote;
+      if (Alert === undefined) return false;
+      return `<blockquote role="note" data-markdown-alert="${Alert}"><p data-markdown-alert-label>${alertLabel(Alert)}</p>${this.parser.parse(tokens)}</blockquote>\n`;
+    },
     // Marked's own writes `\` as `%5C`, which hides a drive path.
     link({ href, tokens }) {
       if (!href.includes("\\")) return false;
@@ -127,6 +135,8 @@ const parser = new Marked({
     },
   },
   extensions: [
+    ...mathExtensions,
+    insightExtension,
     {
       name: "footnoteDef",
       level: "block",
@@ -298,6 +308,10 @@ export function lexWithFootnotes(
   return blocks;
 }
 
-/** A previewed file's blocks. */
-export const lexMarkdownFile = (text: string, scope?: IFootnoteScope): Token[] =>
-  lexWithFootnotes(text, { Scope: scope });
+/** A previewed file's blocks. `math` reads its formulas. */
+export const lexMarkdownFile = (
+  text: string,
+  scope?: IFootnoteScope,
+  math: IMathReader | null = null,
+): Token[] =>
+  readingFormulas(math?.(text) ?? [], () => alertTokens(lexWithFootnotes(text, { Scope: scope })));

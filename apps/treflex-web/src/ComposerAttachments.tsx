@@ -27,7 +27,7 @@ import { ATTACH_TO_COMPOSER_EVENT, type IAttachToComposer } from "./composerFocu
 import { useAttachmentPreview } from "./ContextChip";
 import Environment from "./Environment";
 import { File as FileIcon, RefreshCw, X } from "./icons";
-import { ImageDialog } from "./ImageDialog";
+import { useGallery } from "./ImageDialog";
 import type { IWireAttachment } from "./Infrastructure/commandEffects";
 import type { IComposerFilesView, IFileStatus, IPickedFile } from "./Infrastructure/composerFiles";
 import { EMPTY_MEDIA_URL, type IMediaUrl, loadMediaUrl, mediaFailed } from "./markdownImage";
@@ -43,7 +43,6 @@ import ThreadSession, {
   retryAttachment,
 } from "./ThreadSession";
 import { Button } from "./ui/Button";
-import { Presence } from "./ui/Presence";
 import { toastManager } from "./ui/toastStore";
 import { VoicePlayer } from "./VoicePlayer";
 
@@ -299,7 +298,12 @@ function UploadStatus(props: {
 
 const TILE = "relative size-14 overflow-hidden rounded-xl";
 
-function ImageTile(props: { url: string | null; name: string; onError?: () => void }) {
+function ImageTile(props: {
+  url: string | null;
+  name: string;
+  image?: (element: HTMLImageElement) => void;
+  onError?: () => void;
+}) {
   return (
     <Show
       when={props.url}
@@ -315,6 +319,7 @@ function ImageTile(props: { url: string | null; name: string; onError?: () => vo
     >
       {(url) => (
         <img
+          ref={(element) => props.image?.(element)}
           src={url()}
           alt={props.name}
           class="block size-full object-cover outline -outline-offset-1 outline-(--media-ring)"
@@ -351,9 +356,14 @@ function SentImageTile(props: { file: IWireAttachment }) {
 
 /** An image waiting in the message box, which opens once it's ready. */
 function HeldImageTile(props: { url: string | null; name: string; ready: boolean }) {
-  const [expanded, setExpanded] = createSignal(false);
   const [failedUrl, setFailedUrl] = createSignal<string | null>(null);
   const url = () => (props.url === failedUrl() ? null : props.url);
+  const gallery = useGallery(() => ({
+    Kind: "image",
+    Name: props.name,
+    Src: url(),
+    Source: { Direct: props.url ?? "" },
+  }));
   return (
     <>
       <button
@@ -361,13 +371,16 @@ function HeldImageTile(props: { url: string | null; name: string; ready: boolean
         class="block size-full border-0 bg-transparent p-0 not-disabled:cursor-zoom-in"
         aria-label={`Preview ${props.name}`}
         disabled={!props.ready || url() === null}
-        onClick={() => setExpanded(true)}
+        onClick={gallery.expand}
       >
-        <ImageTile url={url()} name={props.name} onError={() => setFailedUrl(props.url)} />
+        <ImageTile
+          image={gallery.hold}
+          url={url()}
+          name={props.name}
+          onError={() => setFailedUrl(props.url)}
+        />
       </button>
-      <Presence when={expanded() && url()}>
-        {(src) => <ImageDialog src={src()} alt={props.name} onClose={() => setExpanded(false)} />}
-      </Presence>
+      {gallery.dialog()}
     </>
   );
 }
@@ -489,7 +502,7 @@ export function AttachmentStrip(props: {
   return (
     <>
       <Show when={sentImages().length + images().length + props.preparing.length > 0}>
-        <ul class={`m-0 flex list-none flex-wrap gap-2 ${props.imagesClass}`}>
+        <ul class={`m-0 flex list-none flex-wrap gap-2 ${props.imagesClass}`} data-image-gallery>
           <For each={sentImages()} keyed={(file) => file.id}>
             {(file) => (
               <li class={TILE}>

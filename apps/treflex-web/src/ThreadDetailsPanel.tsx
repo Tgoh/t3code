@@ -1,16 +1,8 @@
 import { changeRequestTerminologyFor } from "@t3tools/client-runtime/state/vcs";
-import type { VcsStatusResult } from "@t3tools/contracts";
-import {
-  useInFlight,
-  useResource,
-  useDispatch,
-  useEntity,
-  useProvider,
-  useSelect,
-} from "treflex-solid";
+import type { EditorId, VcsStatusResult } from "@t3tools/contracts";
+import { useResource, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 import { Dynamic, type JSX } from "@solidjs/web";
 import {
-  type Component,
   createEffect,
   createMemo,
   createSignal,
@@ -25,6 +17,9 @@ import {
 
 import { editorIcon } from "./editorIcons";
 import { editorLabel } from "./editors";
+import { openWithEditor } from "./Files";
+import { EditorLinkHint } from "./OpenInPicker";
+import { setPreferences } from "./Preferences";
 import { editorUnavailableReason } from "./remoteOpen";
 import Environment from "./Environment";
 import {
@@ -40,29 +35,19 @@ import {
   resolveQuickAction,
 } from "./gitActions";
 import {
-  ArrowRight,
-  Bot,
   Check,
   ChevronDown,
   CloudDownload,
   CloudUpload,
-  CornerLeftUp,
   ExternalLink,
   FileDiff,
   Folder,
   GitBranchPlus,
   GitCommitHorizontal,
-  GitFork,
-  GitMerge,
-  GitPullRequestArrow,
-  GitPullRequestDraft,
   Info,
-  MessagesSquare,
-  Plus,
   SlidersHorizontal,
   SquarePen,
 } from "./icons";
-import { createSideThreadTrigger } from "./sideThreadTrigger";
 import GitWork, {
   commitExcluded,
   type IActionContext,
@@ -78,14 +63,9 @@ import GitWork, {
   toggleCommitFile,
   type IGitWork,
 } from "./GitWork";
-import {
-  type ILineage,
-  type ILineageRelation,
-  type ILineageRow,
-  lineageStatusLabel,
-  threadLineage,
-} from "./lineage";
-import { lineageTitles } from "./lineageTitles";
+import { DetailsIssueRows } from "./LinkedIssueRows";
+import { threadIssues } from "./LinkedIssues";
+import { BranchPullRequestRow } from "./LinkedPullRequestRows";
 import type { IOpenThread } from "./OpenThread";
 import { useOverlays } from "./overlays";
 import ThreadDetails, {
@@ -100,6 +80,7 @@ import { latestTaskSteps } from "./checklist";
 import { contextWindow } from "./compaction";
 import { DETAILS_ITEMS, detailsDensity, detailsVisibility } from "./detailsItems";
 import { ThreadDetailsItemsMenu } from "./ThreadDetailsItemsMenu";
+import { LineageSection } from "./ThreadDetailsLineage";
 import { SourceControlIcon } from "./sourceControlIcon";
 import {
   ContextSection,
@@ -113,26 +94,11 @@ import { type IMenuAnchor, SplitRow } from "./ThreadDetailsSplitRow";
 import { MachineRow, WorkspaceRow } from "./ThreadDetailsWorkspace";
 import { createBranchPicker } from "./ThreadDetailsBranches";
 import { draftWorkspace } from "./newThreadWorkspace";
-import {
-  ICON_ACTION,
-  INERT_ROW,
-  LABEL,
-  ROW,
-  SECTION,
-  SUB_HEADING,
-  TINT,
-  UNDIVIDED_SECTION,
-} from "./threadDetailsStyles";
-import ThreadSession, {
-  diffGitRepositories,
-  mergeBack,
-  mergeBackRunId,
-  openDiff,
-} from "./ThreadSession";
-import { AgentElapsed, useTick } from "./AgentElapsed";
+import { ICON_ACTION, LABEL, ROW, SECTION, TINT, UNDIVIDED_SECTION } from "./threadDetailsStyles";
+import ThreadSession, { diffGitRepositories, openDiff } from "./ThreadSession";
+import { useTick } from "./AgentElapsed";
 import { Button } from "./ui/Button";
 import { Checkbox } from "./ui/Checkbox";
-import { SectionHeaderStatus } from "./ui/CollapsibleSectionHeader";
 import { MenuItem, MenuItemLabel, MenuPopup } from "./ui/Menu";
 import {
   Dialog,
@@ -149,14 +115,7 @@ import { Skeleton } from "./ui/Skeleton";
 import { Spinner } from "./ui/Spinner";
 import { Textarea } from "./ui/Textarea";
 import { ADDED_TEXT, DIFF_COUNTS, REMOVED_TEXT } from "./ui/notes";
-import {
-  editors,
-  openInEditor,
-  openMode,
-  openSideThread,
-  preferEditor,
-  selectThread,
-} from "./Environment";
+import { editors, openInEditor, openMode, preferEditor } from "./Environment";
 
 const COMMIT_DIALOG_TITLE = "Commit changes";
 const COMMIT_DIALOG_DESCRIPTION =
@@ -225,36 +184,6 @@ function MenuIcon(props: { item: IGitMenuItem; status: VcsStatusResult | null })
         <SourceControlIcon kind={props.status?.sourceControlProvider?.kind} />
       </Match>
     </Switch>
-  );
-}
-
-// Follows the row ThreadDetailsPrRow shows without the host's own details, in
-// apps/web/src/components/chat/ThreadDetailsPrRow.tsx.
-function PullRequestRow(props: { pr: NonNullable<VcsStatusResult["pr"]>; term: string }) {
-  const draft = () => props.pr.isDraft === true;
-  return (
-    <a
-      class={ROW}
-      href={props.pr.url}
-      target="_blank"
-      rel="noopener"
-      aria-label={`${props.term} #${props.pr.number}, ${draft() ? "draft" : "open"}: ${props.pr.title}`}
-      data-tip={`${props.term} #${props.pr.number} - ${draft() ? "Draft" : "Open"}: ${props.pr.title}`}
-    >
-      <Show
-        when={draft()}
-        fallback={
-          <span class="flex flex-none text-emerald-600 dark:text-emerald-300/90">
-            <GitPullRequestArrow class="size-4" />
-          </span>
-        }
-      >
-        <GitPullRequestDraft />
-      </Show>
-      <span class={LABEL}>
-        #{props.pr.number}: {props.pr.title}
-      </span>
-    </a>
   );
 }
 
@@ -417,255 +346,6 @@ function CommitDialog(props: {
         </DialogFooter>
       </DialogPopup>
     </Dialog>
-  );
-}
-
-const RELATIONS: Record<ILineageRelation, { Icon: Component; Name: string; Untitled: string }> = {
-  parent: { Icon: CornerLeftUp, Name: "parent thread", Untitled: "Parent thread" },
-  parentAgent: { Icon: CornerLeftUp, Name: "parent agent", Untitled: "Parent agent" },
-  fork: { Icon: GitFork, Name: "fork", Untitled: "Fork" },
-  transfer: { Icon: GitFork, Name: "context transfer", Untitled: "Context transfer" },
-  subagent: { Icon: Bot, Name: "subagent", Untitled: "Subagent" },
-  remote: { Icon: Bot, Name: "subagent", Untitled: "Subagent" },
-  sideChat: { Icon: MessagesSquare, Name: "side chat", Untitled: "Side chat" },
-};
-
-const LINEAGE_INITIAL_COUNT = 6;
-const LINEAGE_PAGE_COUNT = 12;
-const STATUS_TEXT =
-  "flex-none text-[11px] font-normal text-muted-foreground tabular-nums group-data-failed/lineage:text-destructive";
-
-const isFailed = (status: string | null) => status === "failed" || status === "error";
-
-function LineageRow(props: {
-  row: ILineageRow;
-  onMerge?: (() => void) | undefined;
-  merging?: boolean;
-}) {
-  const environment = useProvider(Environment);
-  const dispatch = useDispatch();
-  const session = useProvider(ThreadSession);
-  const sessionMergeBackRunId = useSelect(mergeBackRunId, session);
-  const relation = () => RELATIONS[props.row.Relation];
-  const title = () => props.row.Title ?? relation().Untitled;
-  const remote = () => props.row.Remote;
-  const agent = () => {
-    const held = props.row.Agent;
-    return held !== null && !isFailed(props.row.Status) && held.StartedAt !== null ? held : null;
-  };
-  const canMerge = () => sessionMergeBackRunId() !== null;
-  const side = untrack(
-    () => props.row.Relation === "subagent" || props.row.Relation === "sideChat",
-  );
-  const trigger = createSideThreadTrigger(
-    (intent) => void dispatch(openSideThread, environment, props.row.ThreadId, intent),
-  );
-  const open = () => {
-    if (remote() === null) void dispatch(selectThread, environment, props.row.ThreadId);
-  };
-  return (
-    <li
-      class="group/lineage flex items-center"
-      data-failed={isFailed(props.row.Status) ? "" : undefined}
-    >
-      <button
-        class={ROW}
-        aria-disabled={remote() !== null ? "true" : undefined}
-        data-tip={
-          remote() !== null
-            ? `${title()}: runs on ${remote()}`
-            : `Open ${relation().Name}: ${title()}`
-        }
-        {...(side ? trigger.handlers : { onClick: open })}
-      >
-        <Dynamic component={relation().Icon} />
-        <span class={LABEL}>{title()}</span>
-        <Show when={remote() === null && props.row.Agent === null}>
-          <ArrowRight class="size-3! flex-none opacity-0 group-hover/lineage:opacity-100" />
-        </Show>
-        <Show when={remote()}>
-          {(label) => (
-            <span class="max-w-1/2 flex-none truncate text-[11px] font-normal text-muted-foreground">
-              on {label()}
-            </span>
-          )}
-        </Show>
-        <Show when={!props.onMerge}>
-          <span class={STATUS_TEXT}>
-            <Show when={agent()} fallback={lineageStatusLabel(props.row.Status)}>
-              {(held) => <AgentElapsed agent={held()} />}
-            </Show>
-          </span>
-        </Show>
-      </button>
-      <Show when={props.onMerge}>
-        {(onMerge) => (
-          <>
-            <button
-              class={ICON_ACTION}
-              aria-label={`Merge back to ${title()}`}
-              aria-disabled={!canMerge() || props.merging ? "true" : undefined}
-              data-tip={
-                canMerge()
-                  ? `Merge this conversation back into ${title()}`
-                  : "Complete a run in this fork before merging it back"
-              }
-              onClick={() => {
-                if (canMerge() && !props.merging) onMerge()();
-              }}
-            >
-              <Show when={props.merging} fallback={<GitMerge />}>
-                <Spinner size="xs" />
-              </Show>
-            </button>
-            <span class={`${STATUS_TEXT} pr-2.5 pl-2`}>{lineageStatusLabel(props.row.Status)}</span>
-          </>
-        )}
-      </Show>
-      {side ? trigger.menu() : null}
-    </li>
-  );
-}
-
-function LineageList(props: { rows: ILineageRow[]; label: string }) {
-  const session = useProvider(ThreadSession);
-  const dispatch = useDispatch();
-  const sessionState = useEntity(session);
-  const merging = useInFlight(mergeBack, () => sessionState());
-  const [shown, setShown] = createSignal(LINEAGE_INITIAL_COUNT);
-  const hidden = () => props.rows.length - Math.min(shown(), props.rows.length);
-  return (
-    <Show when={props.rows.length > 0}>
-      <ul class="m-0 max-h-[13.5rem] list-none overflow-y-auto p-0" aria-label={props.label}>
-        <For each={props.rows.slice(0, shown())}>
-          {(row) => (
-            <LineageRow
-              row={row}
-              merging={merging()}
-              onMerge={
-                row.MergeTarget ? () => void dispatch(mergeBack, session, row.ThreadId) : undefined
-              }
-            />
-          )}
-        </For>
-      </ul>
-      <Show when={hidden() > 0}>
-        <button class={ROW} onClick={() => setShown((count) => count + LINEAGE_PAGE_COUNT)}>
-          <Plus />
-          <span class="text-muted-foreground">
-            Show {Math.min(hidden(), LINEAGE_PAGE_COUNT)} more
-          </span>
-        </button>
-      </Show>
-    </Show>
-  );
-}
-
-function LineageGroups(props: { lineage: ILineage }) {
-  const [previousOpen, setPreviousOpen] = createSignal(false);
-  const previousFailed = () => props.lineage.Previous.filter((row) => isFailed(row.Status)).length;
-  return (
-    <>
-      <LineageList
-        rows={[...props.lineage.Related, ...props.lineage.Active]}
-        label="Related threads"
-      />
-      <Show when={props.lineage.Previous.length > 0}>
-        <button
-          class={ROW}
-          aria-expanded={previousOpen() ? "true" : "false"}
-          onClick={() => setPreviousOpen(!previousOpen())}
-        >
-          <Bot />
-          <span class={LABEL}>Previous agents</span>
-          <Show when={previousFailed() > 0}>
-            <SectionHeaderStatus>{previousFailed()} failed</SectionHeaderStatus>
-          </Show>
-          <Show when={!previousOpen()}>
-            <span class="flex-none text-[11px] font-normal text-muted-foreground tabular-nums">
-              {props.lineage.Previous.length}
-            </span>
-          </Show>
-          <ChevronDown
-            class={`size-3.5! transition-transform ${previousOpen() ? "" : "-rotate-90"}`}
-          />
-        </button>
-        <Show when={previousOpen()}>
-          <LineageList rows={props.lineage.Previous} label="Previous agents" />
-        </Show>
-      </Show>
-    </>
-  );
-}
-
-const sideChatsRunning = (lineage: ILineage) =>
-  lineage.SideChats.filter((row) => row.Status === "running").length;
-
-function LineageSection(props: { threadId: string; lineage: boolean; sideChats: boolean }) {
-  const environment = useProvider(Environment);
-  const environmentState = useEntity(environment);
-  const input = createMemo(() => {
-    const open = environmentState().Replica.OpenThreads[props.threadId];
-    if (open?.Thread == null) return null;
-    return {
-      thread: open.Thread,
-      subagents: Object.values(open.Subagents),
-      contextTransfers: Object.values(open.ContextTransfers),
-      shells: Object.values(environmentState().Replica.Shell.Threads),
-    };
-  });
-  const untitled = createMemo(
-    () => {
-      const held = input();
-      return held === null ? [] : threadLineage({ ...held, titles: null }).Lookup;
-    },
-    { equals: (left, right) => left.join(",") === right.join(",") },
-  );
-  const lineage = createMemo(() => {
-    const held = input();
-    const open = environmentState().Replica.OpenThreads[props.threadId];
-    if (held === null || open === undefined) return null;
-    return threadLineage({ ...held, titles: lineageTitles(open, untitled()) });
-  });
-  const hasLineage = (held: ILineage) =>
-    props.lineage &&
-    (held.Related.length > 0 ||
-      held.Active.length > 0 ||
-      held.Previous.length > 0 ||
-      held.Running > 0);
-  const hasSideChats = (held: ILineage) => props.sideChats && held.SideChats.length > 0;
-  const visible = () => {
-    const held = lineage();
-    return held !== null && (hasLineage(held) || hasSideChats(held));
-  };
-  return (
-    <Show when={visible() && lineage()}>
-      {(held) => (
-        <section class={SECTION} aria-label="Lineage" data-details-grows>
-          <Show when={hasLineage(held())}>
-            {/* A lone "Previous agents" row names itself, as stock's does. */}
-            <Show
-              when={held().Running > 0 || held().Related.length > 0 || held().Active.length > 0}
-            >
-              <h3 class={SUB_HEADING}>
-                {held().Running > 0 ? `Lineage · ${held().Running} running` : "Lineage"}
-              </h3>
-            </Show>
-            <Show when={props.threadId} keyed>
-              {(_threadId: string) => <LineageGroups lineage={held()} />}
-            </Show>
-          </Show>
-          <Show when={hasSideChats(held())}>
-            <h3 class={SUB_HEADING}>
-              {sideChatsRunning(held()) > 0
-                ? `Side chats · ${sideChatsRunning(held())} running`
-                : "Side chats"}
-            </h3>
-            <LineageList rows={held().SideChats} label="Side chats" />
-          </Show>
-        </section>
-      )}
-    </Show>
   );
 }
 
@@ -869,6 +549,10 @@ const Body = (props: IDetailsProps) => {
     git()?.isRepo === false &&
     draft()?.IsScratch !== true &&
     trackedRepositories().Repositories.length === 0;
+  const showsInit = () => canInit() && visible().gitActions;
+  const issues = useSelect(threadIssues, session);
+  // Without a branch row, linked issues still need somewhere to show.
+  const showsLooseIssues = () => visible().branch && !branches.isRepo() && issues().length > 0;
   const initializing = () =>
     running.value()?.isRunning === true && running.value()?.operation === "init";
   const canPublish = () => git()?.isRepo === true && !git()!.hasPrimaryRemote;
@@ -892,25 +576,34 @@ const Body = (props: IDetailsProps) => {
       ? "Open in editor"
       : `Open in ${editorLabel(preferred, navigator.platform)}`;
   };
-  // Follows OpenInPicker in apps/web/src/components/chat/OpenInPicker.tsx, whose editors run on the
-  // server's machine only when this client is on it.
+  // Follows OpenInPicker in apps/web/src/components/chat/OpenInPicker.tsx.
   const editorUnavailable = () =>
-    editorUnavailableReason(environmentOpenMode(), environmentState().Label);
+    editorUnavailableReason(
+      environmentOpenMode(),
+      environmentState().Label,
+      environmentEditors().Available,
+    );
+  /** This client is on the server's machine, so what the server opens shows here. */
+  const onHost = () => environmentOpenMode() === "local-exec";
   const closeMenu = () => setMenu(null);
   const toggleMenu = (kind: "editor" | "git", anchor: IMenuAnchor) => {
     if (menu()?.Anchor.Trigger === anchor.Trigger) closeMenu();
     else setMenu({ Kind: kind, Anchor: anchor });
   };
-  const openEditor = (editor: string | null) => {
+  const openEditor = (editor: EditorId | null) => {
     const target = editor ?? environmentEditors().Preferred;
+    const folder = cwd();
     if (target !== null) void dispatch(preferEditor, environment, target);
-    void dispatch(openEditorAction, work, target);
+    if (onHost() || target === null || folder === null) {
+      void dispatch(openEditorAction, work, target);
+      return;
+    }
+    void dispatch(openWithEditor, environment, folder, target, "Unable to open editor", true);
+    void dispatch(setPreferences, environment, { EditorLinkOpened: true });
   };
   // Changed files are named from the repository's root, which needn't be the thread's folder.
   const fileOpener = (root: string | undefined) =>
-    root === undefined ||
-    editorUnavailable() !== null ||
-    environmentEditors().Available.length === 0
+    root === undefined || !onHost() || environmentEditors().Available.length === 0
       ? undefined
       : (path: string) =>
           void dispatch(
@@ -1001,10 +694,7 @@ const Body = (props: IDetailsProps) => {
         >
           <section class={SECTION} aria-label="Workspace">
             <Show when={full() && visible().environment}>
-              <MachineRow
-                badged={!visible().workspace && offersWorkspaces()}
-                canOpen={editorUnavailable() === null}
-              />
+              <MachineRow badged={!visible().workspace && offersWorkspaces()} canOpen={onHost()} />
             </Show>
             <Show when={showsWorkspace()}>
               <WorkspaceRow />
@@ -1042,8 +732,9 @@ const Body = (props: IDetailsProps) => {
                 <ChevronDown class="ml-auto" />
               </branches.Trigger>
               <Show when={!branches.showsBase() && openPullRequest()}>
-                {(pr) => <PullRequestRow pr={pr()} term={terminology().shortLabel} />}
+                {(pr) => <BranchPullRequestRow pr={pr()} />}
               </Show>
+              <DetailsIssueRows />
             </Show>
             <Show when={showsGitActions()}>
               <Show
@@ -1123,31 +814,27 @@ const Body = (props: IDetailsProps) => {
               </Show>
             </Show>
             <Show when={showsChanges()}>
-              <Show
-                when={isDraft()}
-                fallback={
-                  <button class={ROW} onClick={() => void dispatch(openDiff, session, null, null)}>
-                    <ChangesLabel totals={totals()} failed={statusError() !== null} />
-                  </button>
-                }
-              >
-                <div class={INERT_ROW}>
-                  <ChangesLabel totals={totals()} failed={statusError() !== null} />
-                </div>
-              </Show>
+              <button class={ROW} onClick={() => void dispatch(openDiff, session, null, null)}>
+                <ChangesLabel totals={totals()} failed={statusError() !== null} />
+              </button>
             </Show>
           </section>
         </Show>
-        <Show when={canInit() && visible().gitActions}>
+        <Show when={showsInit() || showsLooseIssues()}>
           <section class={full() ? SECTION : UNDIVIDED_SECTION} aria-label="Version Control">
-            <button
-              class={ROW}
-              disabled={initializing()}
-              onClick={() => void dispatch(initGit, details)}
-            >
-              <GitBranchPlus />
-              <span class={LABEL}>{initializing() ? "Initializing..." : "Initialize Git"}</span>
-            </button>
+            <Show when={showsLooseIssues()}>
+              <DetailsIssueRows />
+            </Show>
+            <Show when={showsInit()}>
+              <button
+                class={ROW}
+                disabled={initializing()}
+                onClick={() => void dispatch(initGit, details)}
+              >
+                <GitBranchPlus />
+                <span class={LABEL}>{initializing() ? "Initializing..." : "Initialize Git"}</span>
+              </button>
+            </Show>
           </section>
         </Show>
 
@@ -1219,6 +906,7 @@ const Body = (props: IDetailsProps) => {
                     </MenuItem>
                   )}
                 </For>
+                <EditorLinkHint />
               </Show>
               <Show when={open.Kind === "git"}>
                 <For each={menuItems()}>
@@ -1384,6 +1072,7 @@ export function DetailsSurface(props: {
    */
   covered: boolean;
   anchor: HTMLElement | undefined;
+  cardRef: (card: HTMLElement) => void;
   onDismiss: () => void;
   children: JSX.Element;
 }) {
@@ -1414,7 +1103,10 @@ export function DetailsSurface(props: {
   });
   return (
     <aside
-      ref={setCard}
+      ref={(element) => {
+        setCard(element);
+        props.cardRef(element);
+      }}
       class={`w-[280px] overflow-y-auto rounded-[16px] data-[shown=false]:invisible data-[shown=false]:-translate-y-2 data-[shown=false]:opacity-0 in-[.panel-motion]:motion-safe:transition-[translate,opacity,visibility] in-[.panel-motion]:motion-safe:duration-200 in-[.panel-motion]:motion-safe:ease-in-out border border-[color-mix(in_srgb,var(--foreground)_10%,transparent)] bg-[color-mix(in_srgb,var(--popover)_var(--glass-opacity),transparent)] shadow-[0_10px_25px_-5px_rgb(0_0_0/12%)] backdrop-blur-(--glass-blur) backdrop-saturate-(--glass-saturation) ${props.covered ? "opacity-0 transition-none!" : ""} ${props.inline ? "absolute top-3 right-3 z-30 max-h-[calc(100%-24px)]" : "fixed z-70 max-h-[calc(100dvh-6.5rem)] max-w-[calc(100vw-16px)]"}`}
       role="region"
       aria-label="Thread details"

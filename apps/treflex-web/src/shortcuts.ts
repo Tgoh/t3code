@@ -1,11 +1,17 @@
 import type { KeybindingCommand } from "@t3tools/contracts";
 import type { Dispatcher } from "treflex-solid";
 
+import { copyText } from "./clipboard";
 import type { IPanelShortcuts } from "./Environment";
+import { type IIssuesPage, shownIssue } from "./IssuesPage";
 import type { IOverlayStack } from "./overlays";
+import { closePageTabs, type IPagePanel, maximizePagePanel, togglePagePanel } from "./PagePanel";
 import { commandScriptId } from "./projectScripts";
+import { changeRequestTerms } from "./pullRequestLook";
+import { type IPullsPage, pullOf } from "./PullRequestsPage";
 import { DIFF_SURFACE } from "./RightPanel";
 import { addTerminal, cycleShell, toggleTerminal } from "./Terminal";
+import { toastManager } from "./ui/toastStore";
 import {
   closeSurfaces,
   cycleTerminalTab,
@@ -13,6 +19,7 @@ import {
   openDiff,
   openTerminalTab,
   runScript,
+  toggleBrowser,
   toggleDetails,
   toggleMaximized,
   toggleRightPanel,
@@ -21,10 +28,18 @@ import {
 export const OPEN_SURFACE_MENU_EVENT = "treflex:open-surface-menu";
 export const CLOSE_SELECTED_TABS_EVENT = "treflex:close-selected-tabs";
 export const CLOSE_TERMINAL_EVENT = "treflex:close-terminal";
+/** Its detail is a `preview.` command for the browser tab on screen. */
+export const BROWSER_COMMAND_EVENT = "treflex:browser-command";
+export const LINK_PULL_REQUEST_EVENT = "treflex:link-pull-request";
+/** Its detail is a `thread.` command for the conversation with focus, a side pane's included. */
+export const CONVERSATION_COMMAND_EVENT = "treflex:conversation-command";
 
-/** Asks the tab strip or terminal on screen, which alone knows its menu, selection or dialog, and says whether it did. */
+/** Asks what's on screen, which alone knows its menu, selection, dialog, page or place, and says whether it did. */
 const askScreen = (event: string, detail?: string): boolean =>
   !window.dispatchEvent(new CustomEvent(event, { cancelable: true, detail }));
+
+export const runConversationCommand = (command: KeybindingCommand): boolean =>
+  askScreen(CONVERSATION_COMMAND_EVENT, command);
 
 export type ITerminalOwner = "drawer" | "right-panel";
 
@@ -35,6 +50,19 @@ export function terminalOwner(target: EventTarget | null): ITerminalOwner | null
   const held = target.closest<HTMLElement>("[data-terminal-owner]")?.dataset["terminalOwner"];
   return held === "drawer" || held === "right-panel" ? held : null;
 }
+
+// Follows isBrowserSurfaceFocused in apps/web/src/lib/previewFocus.ts.
+/** Whether an event came from the right panel while it shows a browser tab, the tab strip included. */
+export const inBrowserPanel = (target: EventTarget | null): boolean =>
+  target instanceof Element &&
+  target.closest("aside")?.querySelector("[data-preview-view]") != null;
+
+/** The commands that change the palette's own view, so they also run while it's open. */
+const PALETTE_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
+  "commandPalette.toggle",
+  "filePicker.toggle",
+  "projectSearch.toggle",
+]);
 
 /** A handler for plain keys while something on screen takes them, as the surface launcher does. */
 export type ILetterKeys = (event: KeyboardEvent) => boolean;
@@ -49,8 +77,8 @@ export function createKeyDispatcher(input: {
   paletteOpen: () => boolean;
   resolve: (event: KeyboardEvent) => KeybindingCommand | null;
   run: (command: KeybindingCommand, event: KeyboardEvent) => boolean;
-  /** Closes a sheet once nothing is open over it, and says whether one was open. */
-  closeSheet: () => boolean;
+  /** Closes a sheet, or leaves a page, once nothing is open over it, and says whether it did. */
+  closeSurface: (event: KeyboardEvent) => boolean;
   /** Types the key into the composer, and says whether it did. */
   typeIntoComposer: (event: KeyboardEvent) => boolean;
 }) {
@@ -70,7 +98,7 @@ export function createKeyDispatcher(input: {
       if (event.defaultPrevented) return;
       if (event.key === "Escape") {
         if (event.isComposing) return;
-        if (input.overlays.escape() || input.closeSheet()) handled(event);
+        if (input.overlays.escape() || input.closeSurface(event)) handled(event);
         return;
       }
       const command = input.resolve(event);
@@ -80,7 +108,7 @@ export function createKeyDispatcher(input: {
         return;
       }
       if (command !== null) {
-        if (input.paletteOpen() ? command !== "commandPalette.toggle" : input.overlays.modal()) {
+        if (input.paletteOpen() ? !PALETTE_COMMANDS.has(command) : input.overlays.modal()) {
           // Ctrl+S would open the browser's save dialog.
           if (command === "composer.stash") event.preventDefault();
           return;
@@ -93,12 +121,6 @@ export function createKeyDispatcher(input: {
     },
   };
 }
-
-/** A new thread's page has the details card, the terminal drawer and scripts, and no right panel. */
-const runsInDraft = (command: KeybindingCommand): boolean =>
-  command === "threadPanel.toggle" ||
-  command.startsWith("terminal.") ||
-  commandScriptId(command) !== null;
 
 /** Runs a command that acts on the right panel's terminal while that terminal has focus. */
 function runTabShortcut(
@@ -129,13 +151,83 @@ function runTabShortcut(
   }
 }
 
+async function copyLink(url: string, term: string): Promise<void> {
+  if (await copyText(url))
+    toastManager.add({
+      type: "success",
+      title: `${term.charAt(0).toUpperCase()}${term.slice(1)} link copied`,
+      description: url,
+    });
+  else
+    toastManager.add({
+      type: "error",
+      title: `Failed to copy ${term} link`,
+      description: "Clipboard API unavailable.",
+    });
+}
+
+function runPagePanelShortcut(
+  command: KeybindingCommand,
+  panel: IPagePanel,
+  dispatch: Dispatcher,
+): boolean {
+  if (panel.FrontId === null) return false;
+  switch (command) {
+    case "rightPanel.close":
+      if (!panel.Open) return false;
+      if (!askScreen(CLOSE_SELECTED_TABS_EVENT))
+        void dispatch(closePageTabs, panel, [panel.FrontId]);
+      return true;
+    case "rightPanel.toggle":
+      void dispatch(togglePagePanel, panel);
+      return true;
+    case "rightPanel.toggleMaximized":
+      void dispatch(maximizePagePanel, panel);
+      return true;
+    default:
+      return false;
+  }
+}
+
+/** Runs a command that acts on the pull request beside the Pull requests page's list. */
+export function runPullsShortcut(
+  command: KeybindingCommand,
+  page: IPullsPage | null,
+  dispatch: Dispatcher,
+): boolean {
+  if (page === null) return false;
+  if (command !== "thread.copyReference")
+    return runPagePanelShortcut(command, page.Panel, dispatch);
+  const shown = pullOf(page);
+  const url = shown?.Detail?.url ?? shown?.Url ?? null;
+  if (url === null) return false;
+  void copyLink(url, changeRequestTerms(url).singular);
+  return true;
+}
+
+/** Runs a command that acts on the tabs beside the Issues page's list. */
+export function runIssuesPanelShortcut(
+  command: KeybindingCommand,
+  page: IIssuesPage | null,
+  dispatch: Dispatcher,
+): boolean {
+  if (page === null) return false;
+  if (command !== "thread.copyReference")
+    return runPagePanelShortcut(command, page.Panel, dispatch);
+  const issue = shownIssue(page);
+  const url = issue?.Detail?.url ?? issue?.Url ?? null;
+  if (url === null) return false;
+  void copyLink(url, "issue");
+  return true;
+}
+
 export function runPanelShortcut(
   command: KeybindingCommand,
   panels: IPanelShortcuts | null,
   dispatch: Dispatcher,
   owner: ITerminalOwner | null = null,
 ): boolean {
-  if (panels === null || (panels.IsDraft && !runsInDraft(command))) return false;
+  if (panels === null) return false;
   const session = panels.SessionId;
   const tab = owner === "right-panel" ? panels.TerminalTabId : null;
   if (tab !== null && runTabShortcut(command, session, tab, dispatch)) return true;
@@ -190,9 +282,20 @@ export function runPanelShortcut(
       return true;
     case "diff.toggle":
       if (panels.ShownSurfaceId === DIFF_SURFACE) void dispatch(hideRightPanel, session);
-      else if (panels.Details) void dispatch(openDiff, session, null, null);
+      else if (panels.Diff) void dispatch(openDiff, session, null, null);
       else return false;
       return true;
+    case "preview.toggle":
+      if (panels.BrowserTabId === null && !panels.Browser) return false;
+      void dispatch(toggleBrowser, session);
+      return true;
+    case "preview.refresh":
+    case "preview.focusUrl":
+    case "preview.zoomIn":
+    case "preview.zoomOut":
+    case "preview.resetZoom":
+    case "preview.find":
+      return panels.BrowserTabId !== null && askScreen(BROWSER_COMMAND_EVENT, command);
     default: {
       const scriptId = commandScriptId(command);
       const script = panels.Scripts.find((held) => held.id === scriptId);

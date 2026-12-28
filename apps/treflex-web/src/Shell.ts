@@ -112,6 +112,10 @@ declare module "treflex" {
     "Shell/ThreadsDropped": {};
     /** Thread rows arrived, or a held one started, which a side chat or a new thread's draft may be waiting for. */
     "Shell/ThreadsArrived": {};
+    /** Any thread row came, went or changed. */
+    "Shell/ThreadsChanged": {};
+    /** A subagent or side chat began or stopped asking for approval. */
+    "Shell/ChildApprovalsChanged": {};
     "Shell/ProjectsChanged": {};
     /** The shell caught up with the server, so rows it left out can be read. */
     "Shell/Synchronized": {};
@@ -256,6 +260,23 @@ export const holdOlderRows = action(function* holdOlderRows(
   }
   return true;
 });
+
+/** The shell's threads, then those of `read` it left out, idle subagents included. */
+export function* threadsWithRead(
+  draft: IShell,
+  read: IOlderRows | null,
+): SelectorGenerator<IWireThreadShell[]> {
+  const held = Object.values(draft.Threads);
+  if (read === null) return held;
+  const { At } = yield* removalsOf(draft);
+  return [
+    ...held,
+    ...read.Threads.filter(
+      (thread) =>
+        draft.Threads[thread.id] === undefined && (At[thread.id] ?? -1) <= read.SnapshotSequence,
+    ),
+  ];
+}
 
 // The read can beat the stream item that changed the thread, which then looks like no change to
 // `followItem`, so the counts are read again here.
@@ -532,8 +553,20 @@ export const Stream = action(function* Stream(
           item.location === "active" &&
           (draft.Threads[item.thread.id] === undefined ||
             (threadStarted(item.thread) && !threadStarted(draft.Threads[item.thread.id])));
+    const updatedId =
+      item.kind === "thread.updated"
+        ? item.thread.id
+        : item.kind === "thread.removed"
+          ? item.threadId
+          : null;
+    const askedBefore = updatedId !== null && asksApproval(draft.Threads[updatedId]);
     yield* followItem(draft, message.Item);
     if (arrives) yield* publishToNearest(draft, "Shell/ThreadsArrived");
+    if (
+      item.kind === "snapshot" ||
+      (updatedId !== null && asksApproval(draft.Threads[updatedId]) !== askedBefore)
+    )
+      yield* publishToNearest(draft, "Shell/ChildApprovalsChanged");
     const favicons = projects === null ? [] : newFavicons(draft, projects);
     if (favicons.length > 0) yield* handOff(requestFavicons(draft, favicons));
     if (threads?.some((id) => draft.Threads[id] === undefined))
@@ -544,6 +577,7 @@ export const Stream = action(function* Stream(
       yield* followInbox(draft);
       yield* notifyChanges(draft);
       yield* settleTitles(draft);
+      yield* publishToNearest(draft, "Shell/ThreadsChanged");
     }
     yield* visitIfDue(draft);
   }
@@ -664,7 +698,7 @@ function requestOf(thread: IWireThreadShell): ISubagentRequest | null {
 const NO_SUBAGENT_REQUESTS: Record<string, ISubagentRequest> = Object.freeze({});
 
 // Follows subagentRequest in packages/client-runtime/src/state/threadShell.ts.
-function childRequest(thread: IWireThreadShell): ISubagentRequest | null {
+export function childRequest(thread: IWireThreadShell): ISubagentRequest | null {
   if (
     (thread.lineage.relationshipToParent !== "subagent" && thread.delegatedFrom == null) ||
     isProviderNativeSubagentThread(thread)
@@ -676,6 +710,57 @@ function childRequest(thread: IWireThreadShell): ISubagentRequest | null {
       ? requestOf(thread)
       : null) ?? (waitsOnUser(thread) ? "user_input" : null)
   );
+}
+
+function sideChatRequest(thread: IWireThreadShell): ISubagentRequest | null {
+  if (thread.lineage.sideChat !== true) return null;
+  return requestOf(thread) ?? (waitsOnUser(thread) ? "user_input" : null);
+}
+
+export interface IChildInput {
+  ThreadId: string;
+  Title: string;
+  SideChat: boolean;
+  Request: ISubagentRequest;
+}
+
+export const asksUser = (thread: IWireThreadShell): boolean =>
+  requestOf(thread) !== null || waitsOnUser(thread);
+
+const askedOfParent = (thread: IWireThreadShell): ISubagentRequest | null =>
+  (childRequest(thread) ?? sideChatRequest(thread)) === null
+    ? null
+    : (requestOf(thread) ?? "user_input");
+
+const asksApproval = (thread: IWireThreadShell | undefined): boolean =>
+  thread !== undefined && askedOfParent(thread) === "approval";
+
+// Follows childThreadInputsAtomFamily in packages/client-runtime/src/state/threadShell.ts, without
+// tasks delegated to linked environments.
+/** The subagents and side chats below a thread that wait on the user, the nearest first. */
+export function childInputs(threads: IShell["Threads"], threadId: string): IChildInput[] {
+  const asking = new Map<string, IChildInput>();
+  const children = new Map<string, string[]>();
+  for (const thread of Object.values(threads)) {
+    const { parentThreadId, relationshipToParent, sideChat } = thread.lineage;
+    if (parentThreadId === null || (relationshipToParent !== "subagent" && sideChat !== true))
+      continue;
+    const siblings = children.get(parentThreadId);
+    if (siblings === undefined) children.set(parentThreadId, [thread.id]);
+    else siblings.push(thread.id);
+    const request = askedOfParent(thread);
+    if (request === null) continue;
+    asking.set(thread.id, {
+      ThreadId: thread.id,
+      Title: thread.title,
+      SideChat: sideChat === true,
+      Request: request,
+    });
+  }
+  if (asking.size === 0) return [];
+  const seen = new Set([threadId]);
+  for (const parent of seen) for (const child of children.get(parent) ?? []) seen.add(child);
+  return [...seen].flatMap((id) => (id === threadId ? [] : (asking.get(id) ?? [])));
 }
 
 /** A user-only card or wait keeps its mark through roll-ups; rows see it as user_input. */
@@ -724,7 +809,7 @@ export function* subagentRequests(
   for (const child of Object.values(threads)) {
     const parentId = child.lineage.parentThreadId;
     if (child.lineage.sideChat === true) {
-      const request = requestOf(child) ?? (waitsOnUser(child) ? "user_input" : null);
+      const request = sideChatRequest(child);
       if (parentId !== null && request !== null)
         requests[parentId] = stronger(requests[parentId], request);
       continue;
@@ -798,6 +883,19 @@ export function canMarkUnread(thread: IWireThreadShell): boolean {
     thread.latestRunQuiet !== true &&
     canArchive(thread)
   );
+}
+
+// Follows the thread.toggleRead handler in apps/web/src/components/chat/useThreadLifecycle.tsx.
+/** What marks the thread read when its latest reply is unread, and unread when it isn't. */
+export function toggleReadCommand(thread: IWireThreadShell): IThreadCommand | null {
+  if (!canMarkUnread(thread)) return null;
+  if (!needsVisit(thread)) return { Kind: "markUnread" };
+  const completedAt = thread.latestRunCompletedAt ?? thread.updatedAt;
+  return {
+    Kind: "visit",
+    VisitedAt:
+      Date.parse(thread.updatedAt) > Date.parse(completedAt) ? thread.updatedAt : completedAt,
+  };
 }
 
 /** A ready row whose latest run finished since the last visit shows Done. */
@@ -1091,7 +1189,7 @@ export const notifyChanges = action(function* notifyChanges(draft: IShell): Acti
 });
 
 // Follows inProjectScope in ThreadNotificationCoordinator.tsx: the sidebar's live project filter.
-function* notifyScope(draft: IShell): SelectorGenerator<string[]> {
+export function* notifyScope(draft: IShell): SelectorGenerator<string[]> {
   const preferences = (yield* getData(draft, "Selection"))?.Preferences;
   if (preferences === undefined || preferences.ProjectScope.length === 0) return [];
   const hidden = new Set(preferences.HiddenProjects);

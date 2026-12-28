@@ -32,13 +32,17 @@ export async function fetchFile(url: string): Promise<Blob> {
 }
 
 // Follows downloadMedia in apps/web/src/components/media/mediaContent.ts.
-export async function downloadUrl(url: string, path: string): Promise<void> {
-  const held = URL.createObjectURL(await fetchFile(url));
+export function saveBlob(blob: Blob, name: string): void {
+  const held = URL.createObjectURL(blob);
   setTimeout(() => URL.revokeObjectURL(held), 30_000);
   const anchor = document.createElement("a");
   anchor.href = held;
-  anchor.download = path.split(/[\\/]/).at(-1) || path;
+  anchor.download = name;
   anchor.click();
+}
+
+export async function downloadUrl(url: string, path: string): Promise<void> {
+  saveBlob(await fetchFile(url), path.split(/[\\/]/).at(-1) || path);
 }
 
 // Follows apps/web/src/components/files/useFileDownload.ts.
@@ -46,15 +50,19 @@ export async function downloadUrl(url: string, path: string): Promise<void> {
 export function useFileDownload() {
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
-  return (cwd: string, path: string) => {
+  return (cwd: string, file: string | Promise<string | undefined>) => {
     let notice: string | undefined;
     const timer = setTimeout(() => {
       notice = toastManager.add({ type: "loading", title: "Preparing file download…" });
     }, 300);
     const save = async () => {
-      const url = await dispatch(signDownload, environment, cwd, path);
-      if (!url) throw new Error("Reconnect to the environment and try again.");
-      await downloadUrl(url, path);
+      const path = await file;
+      const signed =
+        path === undefined ? undefined : await dispatch(signDownload, environment, cwd, path);
+      if (path === undefined || signed === undefined)
+        throw new Error("Reconnect to the environment and try again.");
+      if ("Refused" in signed) throw new Error(signed.Refused);
+      await downloadUrl(signed.Url, path);
     };
     void save()
       .finally(() => {

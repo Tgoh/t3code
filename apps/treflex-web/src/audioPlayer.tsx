@@ -1,12 +1,14 @@
 import type { AssetResource } from "@t3tools/contracts";
-import { createSignal, Show, untrack } from "solid-js";
+import { createEffect, createSignal, Show, untrack } from "solid-js";
 import { createProvider, useDispatch, useEntity, useProvider } from "treflex-solid";
 
+import Environment from "./Environment";
 import {
   EMPTY_MEDIA_URL,
   type IMediaUrl,
   loadMediaUrl,
   mediaFailed,
+  refreshMediaUrl,
   retryMediaUrl,
 } from "./markdownImage";
 import { cancelDetachedMedia } from "./previewDom";
@@ -21,6 +23,8 @@ export interface ISound {
   /** The sound where this page holds its bytes; otherwise the server signs `attachmentId`. */
   heldUrl?: string | undefined;
   attachmentId?: string | undefined;
+  /** What the server signs in place of an attachment. Fixed for the mount. */
+  resource?: AssetResource | undefined;
   onOpen?: (() => void) | undefined;
 }
 
@@ -52,7 +56,7 @@ export function createAudioPlayer(
 
   const resource = (): AssetResource | null =>
     sound.attachmentId === undefined
-      ? null
+      ? (sound.resource ?? null)
       : {
           _tag: "attachment",
           attachmentId: sound.attachmentId,
@@ -71,6 +75,23 @@ export function createAudioPlayer(
       );
     }
   };
+  const { resource: file } = sound;
+  if (file?._tag === "media-file") {
+    const environmentState = useEntity(useProvider(Environment));
+    createEffect(
+      () => environmentState().Local.ThreadSessions[file.threadId]?.FilesRevision ?? 0,
+      () => {
+        if (untrack(visible))
+          void dispatch(
+            refreshMediaUrl,
+            signed,
+            untrack(() => sound.environmentId),
+            file,
+          );
+      },
+      { defer: true },
+    );
+  }
   const address = () => sound.heldUrl ?? signedState().Url;
   const src = () => (source === undefined ? address() : source(address()));
   const failed = () => signedState().Failed || (src() !== null && failedUrl() === src());

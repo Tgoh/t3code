@@ -26,6 +26,8 @@ describe("HtmlRenderFrame", () => {
     HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
       this.open = true;
     };
+    HTMLDialogElement.prototype.show ??= HTMLDialogElement.prototype.showModal;
+    Element.prototype.getAnimations ??= () => [];
     HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
       this.open = false;
     };
@@ -65,7 +67,7 @@ describe("HtmlRenderFrame", () => {
     await settled();
     const expanded = () =>
       document.querySelector("dialog iframe")?.getAttribute("src")?.split("#", 1)[0];
-    expect(expanded()).toBe("https://host/page-1");
+    expect(expanded()).toBe("https://host/page-1?t3-fullscreen=");
 
     const reconnect = async () => {
       connection.set("offline");
@@ -75,7 +77,7 @@ describe("HtmlRenderFrame", () => {
     };
     await reconnect();
     expect(signed).toHaveLength(2);
-    expect(expanded()).toBe("https://host/page-2");
+    expect(expanded()).toBe("https://host/page-2?t3-fullscreen=");
 
     const frame = document.querySelector<HTMLIFrameElement>("dialog iframe")!;
     frame.dispatchEvent(new Event("load"));
@@ -88,7 +90,21 @@ describe("HtmlRenderFrame", () => {
     );
     await reconnect();
     expect(signed).toHaveLength(2);
-    expect(expanded()).toBe("https://host/page-2");
+    expect(expanded()).toBe("https://host/page-2?t3-fullscreen=");
+
+    frame.focus();
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: {
+          jsonrpc: "2.0",
+          method: "t3/notifications/keydown",
+          params: { key: "Escape", code: "Escape" },
+        },
+        source: frame.contentWindow,
+      }),
+    );
+    await settled();
+    expect(expanded()).toBeUndefined();
     dispose();
     host.remove();
   });

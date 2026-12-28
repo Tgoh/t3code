@@ -33,12 +33,17 @@ describe("this device's preferences", () => {
       "t3code.renderTable": "false",
       "t3code.renderBrowserFile": "false",
       "t3code.renderMermaid": "false",
+      "t3code:remote-open-hint-seen": "true",
       "reflex-web:diff-scope": '"latest-turn"',
       "t3code.diffFileTreeOpen": "true",
       "t3code:diff-file-tree-width": "240",
       "t3code.diffHideTestFiles": "true",
       "reflex-web:folded-limits": '{"a":true,"b":"yes"}',
       "t3code:last-invoked-script-by-project": '{"p-1":"dev","p-2":3}',
+      "t3code.linkedPullRequestsSort": '"blocked"',
+      "t3code:host-pressure-dismissals":
+        '[{"environmentId":"env-1","kind":"disk","since":null,"until":7}]',
+      "t3code:pull-request-comment-filter:v1": '{"bots":true,"resolved":false}',
     });
     expect(readPreferences()).toEqual({
       GroupByProject: false,
@@ -60,12 +65,18 @@ describe("this device's preferences", () => {
       RenderTable: false,
       RenderHtml: false,
       RenderMermaid: false,
+      EditorLinkOpened: true,
       DiffScope: "latest-turn",
       DiffTreeOpen: true,
+      PullRequestTreeOpen: false,
       DiffTreeWidth: 240,
       DiffHidesTests: true,
       FoldedLimits: { a: true },
       LastScripts: { "p-1": "dev" },
+      LinkedPullRequestsSort: "blocked",
+      PressureDismissals: [{ environmentId: "env-1", kind: "disk", since: null, until: 7 }],
+      PullRequestComments: { Bots: true, Resolved: false },
+      MergeMethod: "merge",
     });
     vi.unstubAllGlobals();
   });
@@ -96,12 +107,18 @@ describe("this device's preferences", () => {
       RenderTable: true,
       RenderHtml: true,
       RenderMermaid: true,
+      EditorLinkOpened: false,
       DiffScope: "branch",
       DiffTreeOpen: false,
+      PullRequestTreeOpen: false,
       DiffTreeWidth: null,
       DiffHidesTests: false,
       FoldedLimits: {},
       LastScripts: {},
+      LinkedPullRequestsSort: "updated",
+      PressureDismissals: [],
+      PullRequestComments: { Bots: false, Resolved: false },
+      MergeMethod: "merge",
     });
     vi.unstubAllGlobals();
   });
@@ -112,8 +129,10 @@ describe("this device's preferences", () => {
       HiddenProjects: ["p-1"],
       AppearanceMode: "light",
       Usage: { Metric: "tokens", Days: 90 },
+      PullRequestComments: { Bots: false, Resolved: true },
     });
     expect(Object.fromEntries(held)).toEqual({
+      "t3code:pull-request-comment-filter:v1": '{"bots":false,"resolved":true}',
       "reflex-web:hidden-projects": '["p-1"]',
       "t3code:theme-appearance-mode": "light",
       "t3code:usage-page-preferences:v1": '{"metric":"tokens","windowDays":90}',
