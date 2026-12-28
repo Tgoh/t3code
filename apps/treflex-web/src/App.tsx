@@ -77,6 +77,7 @@ import {
   inBrowserPanel,
   runConversationCommand,
   runPanelShortcut,
+  runPullsShortcut,
   terminalOwner,
 } from "./shortcuts";
 import { Sidebar, SidebarToggle } from "./Sidebar";
@@ -112,6 +113,8 @@ import { UnpairedPage } from "./UnpairedPage";
 import { UsageView } from "./UsageView";
 import { ViewportDebug } from "./ViewportDebug";
 import { loadInbox } from "./inboxLoader";
+import { loadPulls } from "./pullsLoader";
+import { togglePulls } from "./PullRequestsPage";
 import { showSidebar } from "./WorkflowsPage";
 import {
   createMediaQuery,
@@ -145,6 +148,14 @@ import {
 
 const WorkflowsView = lazy(async () => {
   const [{ WorkflowsView: view }] = await Promise.all([import("./WorkflowsView"), loadInbox()]);
+  return { default: view };
+});
+
+const PullRequestsView = lazy(async () => {
+  const [{ PullRequestsView: view }] = await Promise.all([
+    import("./PullRequestsView"),
+    loadPulls(),
+  ]);
   return { default: view };
 });
 
@@ -346,6 +357,10 @@ const EnvironmentViewBody = () => {
     );
     return true;
   };
+  const pullsPage = () => {
+    const page = environmentState().Local.PullRequestsPage;
+    return page?.Shown === true ? page : null;
+  };
   const runCommand = (command: KeybindingCommand, event: KeyboardEvent): boolean => {
     switch (command) {
       case "commandPalette.toggle": {
@@ -446,7 +461,9 @@ const EnvironmentViewBody = () => {
             environmentPanelShortcuts(),
             dispatch,
             terminalOwner(event.target),
-          ) || activeComposer()?.run(command, event) === true
+          ) ||
+          runPullsShortcut(command, pullsPage(), dispatch) ||
+          activeComposer()?.run(command, event) === true
         );
     }
   };
@@ -502,7 +519,8 @@ const EnvironmentViewBody = () => {
         composerFocus: event.target instanceof Element && event.target.matches(COMPOSER_SELECTOR),
         draftThreadRoute:
           environmentState().Local.View === null && environmentSelectedDraftSession() !== null,
-        rightPanelOpen: environmentPanelShortcuts()?.RightPanelOpen === true,
+        rightPanelOpen:
+          environmentPanelShortcuts()?.RightPanelOpen === true || pullsPage()?.Panel.Open === true,
         ...activeComposer()?.context(),
       },
       platform,
@@ -534,6 +552,11 @@ const EnvironmentViewBody = () => {
       const panels = environmentPanelShortcuts();
       if (panelSheet() && panels?.RightPanelOpen === true && !panels.RightPanelMaximized) {
         void dispatch(hideRightPanel, panels.SessionId);
+        return true;
+      }
+      const pulls = pullsPage();
+      if (panelSheet() && pulls?.Panel.Open === true && !pulls.Panel.Maximized) {
+        void dispatch(togglePulls, pulls.$Id);
         return true;
       }
       if (!sidebar.open()) return false;
@@ -741,6 +764,29 @@ const EnvironmentMainBody = () => {
             >
               <Loading>
                 <WorkflowsView state={page} />
+              </Loading>
+            </Errored>
+          )}
+        </Match>
+        <Match
+          when={
+            environmentState().Local.View?.Kind === "pulls" &&
+            environmentState().Local.PullRequestsPage
+          }
+          keyed
+        >
+          {(page) => (
+            <Errored
+              fallback={(error) => (
+                <PageFailed
+                  name="Pull requests"
+                  error={error()}
+                  onClose={() => void dispatch(openView, environment, null)}
+                />
+              )}
+            >
+              <Loading>
+                <PullRequestsView state={page} />
               </Loading>
             </Errored>
           )}

@@ -1,3 +1,4 @@
+import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { getLatestThreadForProject } from "@t3tools/client-runtime/state/thread-sort";
 import { leadFor } from "@t3tools/client-runtime/state/thread-search";
 import { visibleThreadPullRequests } from "@t3tools/client-runtime/thread-pull-requests";
@@ -52,6 +53,7 @@ import {
   FileSearch,
   FolderOpen,
   FolderPlus,
+  GitPullRequestArrow,
   Link2,
   MessageSquare,
   PenLine,
@@ -119,7 +121,21 @@ const ICONS: Record<IPaletteIcon, () => JSX.Element> = {
   link: () => <Link2 class={ITEM_ICON_CLASS} />,
   subagents: () => <Bot class={ITEM_ICON_CLASS} />,
   workflows: () => <Workflow class={ITEM_ICON_CLASS} />,
+  "pull-requests": () => <GitPullRequestArrow class={ITEM_ICON_CLASS} />,
 };
+
+const PULL_REQUEST_TERMS = [
+  ...new Set(
+    sourceControlClients.definitions.flatMap(({ changeRequest, label }) => {
+      const short = changeRequest.shortLabel.toLowerCase();
+      const words = label.toLowerCase().split(/[^a-z0-9]+/u);
+      return [changeRequest.plural, `${short}s`, short, ...words].filter(Boolean);
+    }),
+  ),
+  "review",
+  "merge",
+  "branch",
+];
 
 const NEW_THREAD_IN = "action:new-thread-in";
 
@@ -343,6 +359,15 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
         Icon: "workflows",
       });
     }
+    run("action:pull-requests", () =>
+      dispatch(openView, environment, { Kind: "pulls", Selected: null }),
+    );
+    items.push({
+      Value: "action:pull-requests",
+      Title: "Open pull requests",
+      SearchTerms: PULL_REQUEST_TERMS,
+      Icon: "pull-requests",
+    });
     run("action:search-threads", () => navigation.focusSearch());
     items.push({
       Value: "action:search-threads",

@@ -1,11 +1,21 @@
 import type { KeybindingCommand } from "@t3tools/contracts";
 import type { Dispatcher } from "treflex-solid";
 
+import { copyText } from "./clipboard";
 import type { IPanelShortcuts } from "./Environment";
 import type { IOverlayStack } from "./overlays";
 import { commandScriptId } from "./projectScripts";
+import { changeRequestTerms } from "./pullRequestLook";
+import {
+  closePulls,
+  type IPullsPage,
+  maximizePulls,
+  pullOf,
+  togglePulls,
+} from "./PullRequestsPage";
 import { DIFF_SURFACE } from "./RightPanel";
 import { addTerminal, cycleShell, toggleTerminal } from "./Terminal";
+import { toastManager } from "./ui/toastStore";
 import {
   closeSurfaces,
   cycleTerminalTab,
@@ -140,6 +150,53 @@ function runTabShortcut(
     case "terminal.next":
       void dispatch(cycleTerminalTab, session, command === "terminal.next" ? "next" : "previous");
       return true;
+    default:
+      return false;
+  }
+}
+
+async function copyLink(url: string): Promise<void> {
+  const term = changeRequestTerms(url).singular;
+  if (await copyText(url))
+    toastManager.add({
+      type: "success",
+      title: `${term.charAt(0).toUpperCase()}${term.slice(1)} link copied`,
+      description: url,
+    });
+  else
+    toastManager.add({
+      type: "error",
+      title: `Failed to copy ${term} link`,
+      description: "Clipboard API unavailable.",
+    });
+}
+
+/** Runs a command that acts on the pull request beside the Pull requests page's list. */
+export function runPullsShortcut(
+  command: KeybindingCommand,
+  page: IPullsPage | null,
+  dispatch: Dispatcher,
+): boolean {
+  const front = page?.Panel.FrontId ?? null;
+  if (page === null || front === null) return false;
+  switch (command) {
+    case "rightPanel.close":
+      if (!page.Panel.Open) return false;
+      if (!askScreen(CLOSE_SELECTED_TABS_EVENT)) void dispatch(closePulls, page.$Id, [front]);
+      return true;
+    case "rightPanel.toggle":
+      void dispatch(togglePulls, page.$Id);
+      return true;
+    case "rightPanel.toggleMaximized":
+      void dispatch(maximizePulls, page.$Id);
+      return true;
+    case "thread.copyReference": {
+      const shown = pullOf(page);
+      const url = shown?.Detail?.url ?? shown?.Url ?? null;
+      if (!page.Panel.Open || url === null) return false;
+      void copyLink(url);
+      return true;
+    }
     default:
       return false;
   }
