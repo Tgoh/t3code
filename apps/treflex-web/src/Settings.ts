@@ -816,6 +816,13 @@ export const toggleModelFavorite = action(function* toggleModelFavorite(
   yield* updateServerSettings(draft, modelFavoritePatch(provider, model, favorite));
 });
 
+const TERMINAL_FONT_KEYS = [
+  "fontFamilyTerminal",
+  "fontSizeTerminal",
+  "fontFamilyCode",
+  "fontSizeCode",
+] as const;
+
 export function* setClientSettings(
   draft: IEnvironment,
   patch: Partial<IWireClientSettings>,
@@ -824,8 +831,7 @@ export function* setClientSettings(
   const next = { ...held, ...patch };
   draft.Local.ClientSettings = next;
   yield* storeClientSettingsEffect({ Settings: next });
-  if (patch.fontFamilyTerminal !== undefined || patch.fontSizeTerminal !== undefined)
-    yield* applyTerminalLook(draft);
+  if (TERMINAL_FONT_KEYS.some((key) => patch[key] !== undefined)) yield* applyTerminalLook(draft);
   if (patch.notificationMode !== undefined || patch.inAppNotificationsEnabled !== undefined) {
     yield* applyNotificationMode(draft);
     yield* handOff(notifyChanges(draft.Replica.Shell));
