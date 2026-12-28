@@ -186,6 +186,7 @@ import type { IProjectFaviconTarget } from "./projectIcon";
 import { toSortableThread } from "./projectOrder";
 import { type ITitleRequest, titleRequest } from "./titleRegeneration";
 import {
+  childInputs,
   followInbox,
   getDefaultShell,
   holdOlderRows,
@@ -531,6 +532,18 @@ function placedThreads(draft: IEnvironment): Map<string, IThreadPlace> {
   return placed;
 }
 
+/** The threads whose approvals show above a placed thread's message box. */
+function approvingThreads(draft: IEnvironment): Set<string> {
+  const { Threads } = draft.Replica.Shell;
+  return new Set(
+    [...placedThreads(draft).keys()].flatMap((parentId) =>
+      childInputs(Threads, parentId)
+        .filter((child) => child.Request === "approval")
+        .map((child) => child.ThreadId),
+    ),
+  );
+}
+
 /**
  * Opens the Workflows page's thread in the main view, for what goes in the right panel: that's the
  * selected thread's, which the page covers.
@@ -544,18 +557,19 @@ export const leaveWorkflows = action(function* leaveWorkflows(
 
 /**
  * Whether a thread's stream stays open: while it's selected or beside the selected one, covered by
- * a page or not, or while its session waits on the stream. For which thread the person can see use
- * `visibleThreadId`, and for where they are, `shownPlace`.
+ * a page or not, while it asks one of those for approval, or while its session waits on the stream.
+ * For which thread the person can see use `visibleThreadId`, and for where they are, `shownPlace`.
  */
 function* isLive(draft: IEnvironment, threadId: string): ActionGenerator<boolean> {
-  if (placedThreads(draft).has(threadId)) return true;
+  if (placedThreads(draft).has(threadId) || approvingThreads(draft).has(threadId)) return true;
   const session = draft.Local.ThreadSessions[threadId];
   return session !== undefined && (yield* select(awaitsStream, session));
 }
 
 /**
- * Closes the stream of every thread that isn't live and opens those of the selected thread and the
- * one beside it. Whatever changes the selection, a side thread or a wait on a stream calls it after.
+ * Closes the stream of every thread that isn't live and opens those of the selected thread, the one
+ * beside it and any below them asking for approval. Whatever changes one of those, or a wait on a
+ * stream, calls it after.
  */
 export const followLive = action(function* followLive(draft: IEnvironment): ActionGenerator {
   // A fresh session restores its panel's tabs, which place a side thread too.
@@ -576,6 +590,8 @@ export const followLive = action(function* followLive(draft: IEnvironment): Acti
     yield* openStream(draft, threadId);
     yield* followBrowserAt(draft, session, place);
   }
+  for (const threadId of approvingThreads(draft))
+    if (!placed.has(threadId)) yield* openStream(draft, threadId);
 });
 
 /** Only the main thread's panel has browser tabs. */
@@ -1740,6 +1756,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   // Follows ThreadRouteView in apps/web/src/components/ThreadRouteView.tsx, which leaves a
   // missing thread for home, replacing its address.
   *"Thread/Missing"(draft, { ThreadId }) {
+    const placed = placedThreads(draft).has(ThreadId);
     losePane(draft, ThreadId);
     yield* closeThread(draft, ThreadId);
     yield* dropFromPanels(draft, ThreadId);
@@ -1747,7 +1764,8 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
       draft.Local.SelectedThreadId = null;
       yield* syncAddress(draft, false);
     }
-    yield* followLive(draft);
+    // A row the shell still holds as asking for approval would reopen the missing thread for ever.
+    if (placed) yield* followLive(draft);
   },
   *"Thread/RequestsSettled"(draft, { ThreadId, PendingIds, UnansweredIds }) {
     const session = draft.Local.ThreadSessions[ThreadId];
@@ -1864,6 +1882,9 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
       delete session.Launched;
       if (session.NewThreadProjectId !== null) yield* handOff(settleSend(session));
     }
+  },
+  *"Shell/ChildApprovalsChanged"(draft) {
+    yield* followLive(draft);
   },
   *"Shell/Synchronized"(draft) {
     yield* readStoredDrafts(draft);

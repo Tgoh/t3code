@@ -112,6 +112,8 @@ declare module "treflex" {
     "Shell/ThreadsDropped": {};
     /** Thread rows arrived, or a held one started, which a side chat or a new thread's draft may be waiting for. */
     "Shell/ThreadsArrived": {};
+    /** A subagent or side chat began or stopped asking for approval. */
+    "Shell/ChildApprovalsChanged": {};
     "Shell/ProjectsChanged": {};
     /** The shell caught up with the server, so rows it left out can be read. */
     "Shell/Synchronized": {};
@@ -549,8 +551,20 @@ export const Stream = action(function* Stream(
           item.location === "active" &&
           (draft.Threads[item.thread.id] === undefined ||
             (threadStarted(item.thread) && !threadStarted(draft.Threads[item.thread.id])));
+    const updatedId =
+      item.kind === "thread.updated"
+        ? item.thread.id
+        : item.kind === "thread.removed"
+          ? item.threadId
+          : null;
+    const askedBefore = updatedId !== null && asksApproval(draft.Threads[updatedId]);
     yield* followItem(draft, message.Item);
     if (arrives) yield* publishToNearest(draft, "Shell/ThreadsArrived");
+    if (
+      item.kind === "snapshot" ||
+      (updatedId !== null && asksApproval(draft.Threads[updatedId]) !== askedBefore)
+    )
+      yield* publishToNearest(draft, "Shell/ChildApprovalsChanged");
     const favicons = projects === null ? [] : newFavicons(draft, projects);
     if (favicons.length > 0) yield* handOff(requestFavicons(draft, favicons));
     if (threads?.some((id) => draft.Threads[id] === undefined))
@@ -710,6 +724,14 @@ export interface IChildInput {
 export const asksUser = (thread: IWireThreadShell): boolean =>
   requestOf(thread) !== null || waitsOnUser(thread);
 
+const askedOfParent = (thread: IWireThreadShell): ISubagentRequest | null =>
+  (childRequest(thread) ?? sideChatRequest(thread)) === null
+    ? null
+    : (requestOf(thread) ?? "user_input");
+
+const asksApproval = (thread: IWireThreadShell | undefined): boolean =>
+  thread !== undefined && askedOfParent(thread) === "approval";
+
 // Follows childThreadInputsAtomFamily in packages/client-runtime/src/state/threadShell.ts, without
 // tasks delegated to linked environments.
 /** The subagents and side chats below a thread that wait on the user, the nearest first. */
@@ -723,12 +745,13 @@ export function childInputs(threads: IShell["Threads"], threadId: string): IChil
     const siblings = children.get(parentThreadId);
     if (siblings === undefined) children.set(parentThreadId, [thread.id]);
     else siblings.push(thread.id);
-    if ((childRequest(thread) ?? sideChatRequest(thread)) === null) continue;
+    const request = askedOfParent(thread);
+    if (request === null) continue;
     asking.set(thread.id, {
       ThreadId: thread.id,
       Title: thread.title,
       SideChat: sideChat === true,
-      Request: requestOf(thread) ?? "user_input",
+      Request: request,
     });
   }
   if (asking.size === 0) return [];

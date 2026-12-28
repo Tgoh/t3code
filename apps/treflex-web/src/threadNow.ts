@@ -19,7 +19,7 @@ import { forceStopEffect } from "./Infrastructure/commandEffects";
 import { ServerError } from "./Infrastructure/serverError";
 import { toast, toastFailure } from "./Infrastructure/toasts";
 import { utc } from "./lineage";
-import type { IOpenThread } from "./OpenThread";
+import { type IOpenThread, pendingApprovalIds, threadSynchronized } from "./OpenThread";
 import { asksUser, childInputs, type IChildInput } from "./Shell";
 import { type IThreadSession, threadWorking } from "./ThreadSession";
 
@@ -90,6 +90,33 @@ function runStop(thread: IOpenThread): (IRunStop & { Background: boolean }) | nu
       };
 }
 
+function* inputsBelow(draft: IThreadSession): SelectorGenerator<IChildInput[]> {
+  const replica = yield* getData(draft, "Replica");
+  return replica === undefined ? [] : childInputs(replica.Shell.Threads, draft.ThreadId);
+}
+
+export interface IChildApproval {
+  ThreadId: string;
+  Title: string;
+  RequestId: string;
+}
+
+// Follows createChildThreadApprovalsAtom in packages/client-runtime/src/state/threadRequests.ts.
+/** The approvals that subagents and side chats below the thread wait for. */
+export function* childApprovals(draft: IThreadSession): SelectorGenerator<IChildApproval[]> {
+  const replica = yield* getData(draft, "Replica");
+  const approvals: IChildApproval[] = [];
+  for (const { ThreadId, Title, Request } of yield* select(inputsBelow, draft)) {
+    const thread = replica?.OpenThreads[ThreadId];
+    if (Request !== "approval" || thread === undefined) continue;
+    // A stream that closed after the last answer can still hold that request as pending.
+    if (!(yield* select(threadSynchronized, thread))) continue;
+    for (const RequestId of yield* select(pendingApprovalIds, thread))
+      approvals.push({ ThreadId, Title, RequestId });
+  }
+  return approvals;
+}
+
 // Follows attentionNow and workNow in apps/web/src/components/chat/useThreadLifecycle.tsx.
 /** What the lines at the end of the timeline show. */
 export function* threadNow(draft: IThreadSession): SelectorGenerator<IThreadNow> {
@@ -104,10 +131,7 @@ export function* threadNow(draft: IThreadSession): SelectorGenerator<IThreadNow>
       stop === null || (stop.Background && ended)
         ? null
         : { RunId: stop.RunId, RequestedAt: stop.RequestedAt, Unresponsive: stop.Unresponsive },
-    Children:
-      replica === undefined || (row !== undefined && asksUser(row))
-        ? []
-        : childInputs(replica.Shell.Threads, draft.ThreadId),
+    Children: row !== undefined && asksUser(row) ? [] : yield* select(inputsBelow, draft),
     Background: background,
   };
 }
