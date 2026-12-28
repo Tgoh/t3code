@@ -48,6 +48,7 @@ import {
   scrollToSetting,
   useNavigation,
 } from "./navigation";
+import { SETTLED_PAGE } from "./olderSettled";
 import { groupResults, type ISearchResult, rankMessages, searchThreads } from "./threadSearch";
 import { FolderHeader, ProjectMenu, RemoveProjectDialog } from "./ProjectFolder";
 import { DraftCard, DraftMenu } from "./DraftCard";
@@ -1119,20 +1120,21 @@ const SidebarBody = () => {
                   />
                   <For each={layout().Settled.Rows}>{(thread) => card(thread, "settled")}</For>
                   <Show when={shelves().SettledOpen && layout().Settled.Hidden > 0}>
-                    <li>
+                    <li class="list-none">
                       <button
                         type="button"
-                        class="cursor-pointer border-0 bg-transparent px-2.5 py-1 text-[12px] text-sidebar-muted-foreground hover:text-sidebar-foreground"
+                        class="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-disabled:cursor-default"
                         aria-disabled={loadingSettled() ? "true" : undefined}
                         onClick={() => {
                           if (!loadingSettled()) void dispatch(showMoreSettled, environment);
                         }}
                       >
+                        <ChevronDown class="size-4 shrink-0" />
                         {loadingSettled()
                           ? "Loading"
                           : shelves().SettledFailed
                             ? "Could not load older threads. Retry"
-                            : "Show more"}
+                            : `Show ${Math.min(layout().Settled.Hidden, SETTLED_PAGE)} more`}
                       </button>
                     </li>
                   </Show>

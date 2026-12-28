@@ -119,6 +119,7 @@ import { MiddleTruncate } from "./ui/MiddleTruncate";
 import { PopoverPopup } from "./ui/Popover";
 import { Presence } from "./ui/Presence";
 import { RefreshIcon } from "./ui/RefreshIcon";
+import { ScrollArea } from "./ui/ScrollArea";
 import { Skeleton } from "./ui/Skeleton";
 import { toastManager } from "./ui/toastStore";
 import { Toggle, ToggleGroup } from "./ui/ToggleGroup";
@@ -530,7 +531,7 @@ function BaseBranch(props: { detail: PullRequestDetail; standing: IStanding; ico
         <Layers role="img" aria-label="Stacked pull request" class="size-3 shrink-0" />
       </Show>
       <code class="flex min-w-0">
-        <MiddleTruncate value={props.detail.baseBranch} />
+        <MiddleTruncate value={props.detail.baseBranch} showTitle={false} />
       </code>
     </>
   );
@@ -750,7 +751,7 @@ const FoldedBody = (props: { detail: PullRequestDetail; standing: IStanding }) =
       <BaseBranch detail={props.detail} standing={props.standing} iconClass="size-3" />
       <ReceivesFrom class="size-3" />
       <code class="flex min-w-0 flex-1" data-tip={props.detail.headBranch}>
-        <MiddleTruncate value={props.detail.headBranch} />
+        <MiddleTruncate value={props.detail.headBranch} showTitle={false} />
       </code>
     </span>
     <span class="ml-auto inline-flex shrink-0 items-baseline justify-end gap-2 text-2xs">
@@ -775,35 +776,41 @@ export function ChecksList(props: { detail: PullRequestDetail }) {
   const linked = () => shown().some((check) => check.url !== null);
   return (
     <>
-      <ul
-        class={`grid max-h-64 gap-x-2 gap-y-1 overflow-y-auto overscroll-contain ${linked() ? "grid-cols-[auto_minmax(0,1fr)_auto_auto]" : "grid-cols-[auto_minmax(0,1fr)_auto]"}`}
-      >
-        <For each={shown()}>
-          {(check) => (
-            <li class="col-span-full grid grid-cols-subgrid items-center text-xs">
-              <CheckStatusIcon status={check.status} />
-              <span dir="auto" class="min-w-0 truncate" data-tip={check.description ?? check.name}>
-                {check.name}
-              </span>
-              <span class="justify-self-end whitespace-nowrap text-muted-foreground">
-                {checkLabel(check)}
-              </span>
-              <Show when={check.url}>
-                {(url) => (
-                  <a
-                    href={url()}
-                    target="_blank"
-                    rel="noopener"
-                    class="text-primary hover:underline"
-                  >
-                    Details
-                  </a>
-                )}
-              </Show>
-            </li>
-          )}
-        </For>
-      </ul>
+      <ScrollArea overlayScrollbars class="-me-3 max-h-64 w-auto">
+        <ul
+          class={`grid gap-x-2 gap-y-1 pe-3 ${linked() ? "grid-cols-[auto_minmax(0,1fr)_auto_auto]" : "grid-cols-[auto_minmax(0,1fr)_auto]"}`}
+        >
+          <For each={shown()}>
+            {(check) => (
+              <li class="col-span-full grid grid-cols-subgrid items-center text-xs">
+                <CheckStatusIcon status={check.status} />
+                <span
+                  dir="auto"
+                  class="min-w-0 truncate"
+                  data-tip={check.description ?? check.name}
+                >
+                  {check.name}
+                </span>
+                <span class="justify-self-end whitespace-nowrap text-muted-foreground">
+                  {checkLabel(check)}
+                </span>
+                <Show when={check.url}>
+                  {(url) => (
+                    <a
+                      href={url()}
+                      target="_blank"
+                      rel="noopener"
+                      class="text-primary hover:underline"
+                    >
+                      Details
+                    </a>
+                  )}
+                </Show>
+              </li>
+            )}
+          </For>
+        </ul>
+      </ScrollArea>
       <Show when={folds()}>
         <Button
           variant="ghost"

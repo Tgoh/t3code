@@ -7,11 +7,6 @@ Everything in the pipeline for the treflex client, in the order to do it. Within
 Nothing hand-rolled that stock already has. Before parity and the missing features, so new work uses the shared components.
 
 - **Shared components, the gaps left.** Stock's tokens and `components/ui` are ported (see the README's "Components copied from stock"). What remains:
-  - Stock's overlay scrollbars (`ScrollArea`'s `overlayScrollbars`) where the code belongs to other work: the composer's banners, the thread details card, the Git actions dialog's file list, the pull request checks popover, and rendered Markdown in the file preview (`FilePreviewPanel.tsx`). Stock's virtualized lists keep native scrollbars, and its right panel tabs and file breadcrumbs hide theirs.
-  - Press-and-drag to pick a menu item, and Select's popup growing as it scrolls in aligned mode.
-  - `MiddleTruncate`, for branch and path names.
-  - The timeline sender label, which stock replaces with an "Open thread" button in the message actions, and the sidebar's "Show more", which stock draws as a full row with a chevron.
-  - The secret card's frame (`SecretRequestCard.tsx`): stock heads it with a key icon, the label and "Hidden from agent", puts the reason and field in an inner box, and sets Decline beside Save; treflex's card has the note under the field and Decline on its own line.
   - Ports for components no treflex view uses yet: `NumberField`, `RadioGroup`, `Calendar`, `ColorPicker`, `Group`, `PreviewCard`, `QrCode`, `DiscoveryList`, `PanelTabCloseButton`, `Table`.
 
 ## 2. Parity and polish
@@ -86,6 +81,11 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
   - Environments: build with the multi-machine work.
   - With it, **threads on a linked environment,** what's left of side threads. The server and contracts already have the four `peerLinks` reads, which need only the read permission. The main cost is that open threads are keyed by id within one environment. Without a second connection such a thread is read-only, and stock's "Connect to interact" has nothing to connect to.
   - SnapShots: desktop only, so build it if this client ever runs in the desktop app.
+  - Built pages with parts missing: editing in Keybindings; the model pickers in Threads; the icon, new-thread defaults, actions and checkout grouping in Projects; themes, fonts and the other display settings in Appearance; the archive's right-click menu; model roles in Source control.
+- **Usage.** On the Usage page: price overrides, the model detail dialog, the chart's tooltip, the speed note, ChatGPT shared usage and the page's own shortcuts. In the limits view: pooling a provider's accounts. In a thread: the usage limit recovery banner.
+- **Voice input.** Cloud destinations, transcript cleanup, the dictionary, language, microphone and hardware settings, hold to talk, and dictating into a question's own answer and the comment cards.
+- **Chat and timeline.** The minimap, the scroll-to-end summary, automation titles and their link, guest names, the timestamp setting and "Open settings" in the palette.
+- **Browser tab tools.** Finding text in a page, annotating and picking elements, screenshots and recording, and muting a tab.
 
 ## 4. Performance
 

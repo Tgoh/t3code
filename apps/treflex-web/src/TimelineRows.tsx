@@ -18,6 +18,7 @@ import { encodeComposerContextClipboardHtml } from "@t3tools/shared/composerCont
 import { htmlRenderReferencesEqual } from "@t3tools/shared/htmlRender";
 import { mcpAppReferencesEqual } from "@t3tools/shared/mcpApp";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
+import { textDirection } from "@t3tools/shared/textDirection";
 import {
   useDispatch,
   useInFlight,
@@ -174,7 +175,10 @@ const IMAGE =
 const FILE_OPEN =
   "group/file focus-visible:ring-ring/70 flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-xl text-left focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none";
 
-const FOLD_LABEL = "max-w-[50%] flex-none truncate text-muted-foreground";
+const FOLD_LABEL = "shrink-0 text-muted-foreground";
+const FOLD_TITLE = "max-w-1/2 truncate";
+const FOLD_TOGGLE =
+  "group/toggle flex min-w-0 cursor-pointer items-center gap-1.5 rounded-2xl py-2 pr-3 text-left text-sm focus-visible:outline-2 focus-visible:outline-ring";
 
 const WORK_LINE = "flex min-h-6 min-w-0 items-center gap-1.5 text-sm leading-relaxed";
 
@@ -721,44 +725,96 @@ function useRow(props: IRowProps) {
   };
 }
 
-/** Mounted once for each sender. */
-function FoldSender(props: { threadId: string; label: string }) {
-  const environment = useProvider(Environment);
-  const dispatch = useDispatch();
-  const linked = useLinkedThread([untrack(() => props.threadId)]);
+interface IFoldHeaderProps {
+  fold: IMessageFold;
+  expanded: boolean;
+  onToggle: () => void;
+}
+
+function FoldIcon(props: { kind: IMessageFold["Kind"] }) {
   return (
-    <button
-      type="button"
-      class={`${FOLD_LABEL} cursor-pointer border-0 bg-transparent p-0 hover:text-foreground hover:underline`}
-      data-tip="Open thread"
-      onClick={() => dispatch(selectThread, environment, props.threadId)}
-    >
-      {linked.known()?.Title.trim() || props.label}
-    </button>
+    <Dynamic
+      component={props.kind === "agent" ? MessagesSquare : CalendarClock}
+      class="size-4 shrink-0 stroke-2 text-muted-foreground"
+    />
   );
 }
 
-export function FoldHeader(props: { fold: IMessageFold; expanded: boolean; onToggle: () => void }) {
+function FoldSummary(props: { fold: IMessageFold }) {
   return (
-    <div class="flex min-w-0 items-center gap-1.5 px-3 py-2 text-[14px] [&>svg]:size-4 [&>svg]:flex-none [&>svg]:text-muted-foreground">
-      <Dynamic component={props.fold.Kind === "agent" ? MessagesSquare : CalendarClock} />
-      <Show
-        when={props.fold.Sender?.Openable ? props.fold.Sender.Ref.threadId : null}
-        keyed
-        fallback={<span class={FOLD_LABEL}>{props.fold.Label}</span>}
-      >
-        {(threadId: string) => <FoldSender threadId={threadId} label={props.fold.Label} />}
-      </Show>
+    <>
+      <span class="min-w-0 flex-1 truncate" dir={textDirection(props.fold.Summary)}>
+        {props.fold.Summary.normalize("NFC")}
+      </span>
+      <ChevronDown class="size-3.5 shrink-0 text-muted-foreground transition-transform group-aria-expanded/toggle:rotate-180" />
+    </>
+  );
+}
+
+/** Mounted once for each sender. */
+function LinkedFoldHeader(props: IFoldHeaderProps & { threadId: string }) {
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const linked = useLinkedThread([untrack(() => props.threadId)]);
+  const title = () => linked.known()?.Title.trim() || props.fold.Sender?.Title;
+  const label = () => title() || props.fold.Label;
+  return (
+    <div class="relative flex w-full min-w-0 items-center gap-1.5 pl-3 text-sm">
+      <FoldIcon kind={props.fold.Kind} />
       <button
         type="button"
-        class="group/toggle flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left"
+        class={`${FOLD_LABEL} ${title() ? FOLD_TITLE : ""} relative z-1 cursor-pointer rounded-sm underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring`}
+        dir={title() ? textDirection(label()) : undefined}
+        data-tip={`Open thread ${label()}`}
+        onClick={() => dispatch(selectThread, environment, props.threadId)}
+      >
+        {label()}
+      </button>
+      <button
+        type="button"
+        class={`${FOLD_TOGGLE} flex-1 before:absolute before:inset-0`}
         aria-expanded={props.expanded ? "true" : "false"}
+        aria-label={props.fold.Summary ? undefined : label()}
         onClick={() => props.onToggle()}
       >
-        <span class="min-w-0 flex-1 truncate">{props.fold.Summary.normalize("NFC")}</span>
-        <ChevronDown class="size-3.5 flex-none text-muted-foreground transition-transform duration-150 ease-[ease] group-aria-expanded/toggle:rotate-180" />
+        <FoldSummary fold={props.fold} />
       </button>
     </div>
+  );
+}
+
+export function FoldHeader(props: IFoldHeaderProps) {
+  return (
+    <Show
+      when={props.fold.Sender?.Openable ? props.fold.Sender.Ref.threadId : null}
+      keyed
+      fallback={
+        <button
+          type="button"
+          class={`${FOLD_TOGGLE} w-full pl-3`}
+          aria-expanded={props.expanded ? "true" : "false"}
+          onClick={() => props.onToggle()}
+        >
+          <FoldIcon kind={props.fold.Kind} />
+          <span
+            class={`${FOLD_LABEL} ${props.fold.Sender?.Title ? FOLD_TITLE : ""}`}
+            dir={props.fold.Sender?.Title ? textDirection(props.fold.Label) : undefined}
+          >
+            {props.fold.Label}
+          </span>
+          <FoldSummary fold={props.fold} />
+        </button>
+      }
+    >
+      {(threadId: string) => (
+        <LinkedFoldHeader
+          threadId={threadId}
+          fold={props.fold}
+          expanded={props.expanded}
+          onToggle={() => props.onToggle()}
+        />
+      )}
+    </Show>
   );
 }
 
@@ -1221,13 +1277,16 @@ const ALWAYS_EXPANDS = new Set<IWireTurnItem["type"] | undefined>([
   "file_change",
 ]);
 
-// Follows WorkLogDetails in apps/web/src/components/chat/WorkLog.tsx.
-const detailsClass = (type: IWireTurnItem["type"] | undefined) =>
-  type === "file_change"
-    ? "ms-1 my-0.5"
-    : type !== undefined && INSPECTED_TYPES.has(type)
-      ? "ms-1 mt-0.5 mb-1.5 pb-2"
-      : "ms-7 px-0.5 py-1";
+// Follows WorkLogDetails in apps/web/src/components/chat/WorkLog.tsx, and QuestionAnswerHistory in
+// TimelineWorkEntryRow.tsx for an answered question.
+const detailsClass = (type: IWireTurnItem["type"] | undefined, answered: boolean) =>
+  answered
+    ? "ms-7.5 mt-2"
+    : type === "file_change"
+      ? "ms-1 my-0.5"
+      : type !== undefined && INSPECTED_TYPES.has(type)
+        ? "ms-1 mt-0.5 mb-1.5 pb-2"
+        : "ms-7 px-0.5 py-1";
 
 export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean }) {
   const { thread, item, inherited } = useRow(props);
@@ -1306,6 +1365,10 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
     const held = item();
     return held !== undefined && INSPECTED_TYPES.has(held.type) ? held : undefined;
   };
+  const answered = () => {
+    const held = item();
+    return held?.type === "user_input_request" && held.questionAnswer !== undefined;
+  };
   const bodyText = () => {
     const fetched = detail()?.Item;
     return fetched != null && fetched.type === item()?.type ? viewOf(fetched).Body : view()?.Body;
@@ -1373,7 +1436,7 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
               <ChevronRight class="size-3 text-icon-muted opacity-70 transition-transform duration-200 in-open:rotate-90" />
             </span>
           </summary>
-          <div class={detailsClass(item()?.type)}>
+          <div class={detailsClass(item()?.type, answered())}>
             <Show
               when={inspected()}
               fallback={

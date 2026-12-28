@@ -3,7 +3,7 @@ import { render } from "@solidjs/web";
 import { flush } from "solid-js";
 import { settled } from "treflex";
 import { TreflexProvider } from "treflex-solid";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import Environment from "./Environment";
 import type { IWireShellItem } from "./Infrastructure/wire";
@@ -13,6 +13,15 @@ import { issuesOf } from "./RightPanel";
 import { configSnapshot, connect, replayProvider } from "./testing/server";
 import { THREAD_ID, thread } from "./testing/threadFixture";
 import ThreadSession from "./ThreadSession";
+
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+);
 
 const AT = "2026-01-01T00:00:00.000Z";
 

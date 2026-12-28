@@ -260,14 +260,18 @@ function Row(props: {
               <>
                 <Show when={props.showRepository}>
                   <span class="flex min-w-0 max-w-32 font-mono" data-tip={link().repository}>
-                    <MiddleTruncate value={link().repository} />
+                    <MiddleTruncate
+                      value={link().repository}
+                      showTitle={false}
+                      variant="cap-aligned"
+                    />
                   </span>
                 </Show>
                 <span class="flex min-w-0 items-center gap-1 font-mono">
-                  <MiddleTruncate value={held().headBranch} />
-                  <span class="shrink-0">→</span>
+                  <MiddleTruncate value={held().headBranch} variant="cap-aligned" />
+                  <span class="shrink-0 [text-box:trim-both_cap_alphabetic]">→</span>
                   <span class="flex max-w-[45%] min-w-0 shrink-0">
-                    <MiddleTruncate value={held().baseBranch} />
+                    <MiddleTruncate value={held().baseBranch} variant="cap-aligned" />
                   </span>
                 </span>
               </>

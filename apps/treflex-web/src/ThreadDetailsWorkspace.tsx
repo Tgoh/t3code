@@ -267,9 +267,7 @@ export function WorkspaceControl(props: {
                           component={workspace.worktreePath() === null ? Folder : FolderGit}
                           class="size-3"
                         />
-                        <span class="min-w-0 truncate">
-                          {currentWorkspaceLabel(workspace.worktreePath())}
-                        </span>
+                        <MiddleTruncate value={currentWorkspaceLabel(workspace.worktreePath())} />
                       </span>
                     </MenuRadioItem>
                     <MenuRadioItem value="worktree" closeOnClick>

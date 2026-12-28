@@ -7,6 +7,14 @@ import { createOverlayStack, OverlayContext } from "./overlays";
 import { featureTree } from "./testing/featureTree";
 
 Element.prototype.scrollIntoView = () => {};
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+);
 
 function show(ids: string[]) {
   const entries = ids.map((Id) => ({

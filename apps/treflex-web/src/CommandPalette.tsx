@@ -83,6 +83,7 @@ import Shell, {
 import { rankMessages, threadSubject } from "./threadSearch";
 import { relativeTimeAgo } from "./timestamps";
 import { CommandDialog, CommandDialogPopup, CommandGroup, CommandList } from "./ui/Command";
+import { MiddleTruncate } from "./ui/MiddleTruncate";
 import {
   activeProjects,
   commandThreadId,
@@ -714,7 +715,9 @@ function ThreadMeta(props: { threadId: string }) {
                   <Show when={held().worktreePath} fallback={<Folder />}>
                     <FolderGit2 />
                   </Show>
-                  <span class={META_TEXT}>{shown()}</span>
+                  <span class="flex max-w-max min-w-0 flex-1">
+                    <MiddleTruncate value={shown()} />
+                  </span>
                 </>
               )}
             </Show>

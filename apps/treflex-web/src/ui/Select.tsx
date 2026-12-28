@@ -13,7 +13,7 @@ import {
 } from "solid-js";
 
 import { ChevronDown, ChevronUp } from "../icons";
-import { backdropStyle, createPopup, type IAlign, type ISide } from "./floating";
+import { backdropStyle, createPopup, type IAlign, type ISide, withinBounds } from "./floating";
 import { createItemNavigation, createTypeahead, SELECT_TYPEAHEAD_RESET_MS } from "./itemNavigation";
 import { overrides } from "./merge";
 import { Presence } from "./Presence";
@@ -196,13 +196,7 @@ function triggerHandlers(root: IRoot) {
           if (target instanceof Element && target.closest('[data-slot="select-positioner"]')) {
             return;
           }
-          const box = trigger.getBoundingClientRect();
-          const within =
-            up.clientX >= box.left &&
-            up.clientX <= box.right &&
-            up.clientY >= box.top &&
-            up.clientY <= box.bottom;
-          if (!within && root.open()) root.setOpen(null);
+          if (!withinBounds(up, trigger) && root.open()) root.setOpen(null);
         },
         { once: true },
       ),
@@ -361,6 +355,7 @@ function selectSurface(root: IRoot, props: IPopupProps & { trigger: HTMLButtonEl
   }, MOUSE_UP_SELECT_MS);
   const close = () => root.setOpen(null);
   let aligned = false;
+  let growth: { Edge: "top" | "bottom"; Positioner: HTMLElement } | null = null;
   onCleanup(() => {
     clearTimeout(mouseUpTimer);
     window.removeEventListener("resize", close);
@@ -427,6 +422,10 @@ function selectSurface(root: IRoot, props: IPopupProps & { trigger: HTMLButtonEl
     if (popupElement === undefined || list === undefined) return false;
     const view = document.documentElement;
     const triggerBox = props.trigger.getBoundingClientRect();
+    growth = null;
+    // Reopened mid-exit, it still has the size the last opening gave it.
+    Object.assign(element.style, { top: "0px", bottom: "", height: "" });
+    popupElement.style.height = "";
     element.style.setProperty("--anchor-width", `${triggerBox.width}px`);
     // Measured as it will show: aligned items are wider than the trigger.
     element.dataset.side = "none";
@@ -458,7 +457,14 @@ function selectSurface(root: IRoot, props: IPopupProps & { trigger: HTMLButtonEl
       return false;
     }
     element.style.left = `${Math.min(Math.max(left, VIEWPORT_INSET_X), view.clientWidth - VIEWPORT_INSET_X - box.width)}px`;
-    element.style.top = `${top}px`;
+    const cutBelow = box.height - scroll - height > EDGE_TOLERANCE_PX;
+    if (scroll === 0 && cutBelow) {
+      growth = { Edge: "top", Positioner: element };
+      Object.assign(element.style, { top: "auto", bottom: `${VIEWPORT_MARGIN}px` });
+    } else {
+      if (scroll > 0 && !cutBelow) growth = { Edge: "bottom", Positioner: element };
+      element.style.top = `${top}px`;
+    }
     element.style.height = `${height}px`;
     popupElement.style.height = "100%";
     Object.assign(list.style, { position: "relative", maxHeight: "100%", overflowY: "auto" });
@@ -466,6 +472,33 @@ function selectSurface(root: IRoot, props: IPopupProps & { trigger: HTMLButtonEl
     const origin = Math.min(Math.max(((target - top) / height) * 100, 0), 100);
     popupElement.style.setProperty("--transform-origin", `50% ${origin}%`);
     return true;
+  };
+
+  /**
+   * Base UI's growth of an aligned popup: scrolling towards the hidden items moves its free edge
+   * instead of the list, until it fills the height there is, and only then does the list scroll.
+   */
+  const grow = () => {
+    if (growth === null || list === undefined) return;
+    const { Edge, Positioner } = growth;
+    const limit = document.documentElement.clientHeight - 2 * VIEWPORT_MARGIN;
+    const height = parseFloat(Positioner.style.height);
+    const maxScroll = () => list!.scrollHeight - list!.clientHeight;
+    const hidden = Edge === "bottom" ? maxScroll() - list.scrollTop : list.scrollTop;
+    const next = Math.min(Math.ceil(height + hidden), limit);
+    const full = limit - next <= EDGE_TOLERANCE_PX;
+    if (next > height) Positioner.style.height = `${next}px`;
+    // What the height took up comes off the scroll; once full, the bottom edge's list just scrolls.
+    const target =
+      Edge === "top"
+        ? full
+          ? Math.max(0, height + hidden - limit)
+          : 0
+        : full
+          ? list.scrollTop
+          : maxScroll();
+    if (Math.abs(list.scrollTop - target) > EDGE_TOLERANCE_PX) list.scrollTop = target;
+    if (full) growth = null;
   };
 
   const scrollArrow = (direction: 1 | -1) => {
@@ -535,7 +568,10 @@ function selectSurface(root: IRoot, props: IPopupProps & { trigger: HTMLButtonEl
     list: (held: HTMLDivElement) => {
       list = held;
     },
-    updateArrows,
+    onScroll: () => {
+      grow();
+      updateArrows();
+    },
     onKeyDown,
     onPointerMove: (event: PointerEvent) => {
       if (event.pointerType === "mouse" && event.buttons === 1) {
@@ -608,7 +644,7 @@ function SelectSurface(props: IPopupProps & { trigger: HTMLButtonElement }) {
               class={surface.touch ? LIST : `${LIST} ${NO_SCROLLBAR}`}
               role="listbox"
               data-slot="select-list"
-              onScroll={surface.updateArrows}
+              onScroll={surface.onScroll}
             >
               <ItemHostContext value={surface.host}>{props.children}</ItemHostContext>
             </div>

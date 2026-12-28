@@ -257,7 +257,7 @@ function RenderedMarkdown(props: {
   );
   return (
     <RenderedMarkdownFind content={props.text} rowCount={1}>
-      <ScrollArea class="min-h-0 flex-1" viewportTabIndex={0}>
+      <ScrollArea class="min-h-0 flex-1" overlayScrollbars viewportTabIndex={0}>
         <div ref={attach} class="mx-auto max-w-4xl px-6 py-5" data-markdown-find-row="0">
           <Markdown
             text={maskMarkdownFrontmatter(props.text)}

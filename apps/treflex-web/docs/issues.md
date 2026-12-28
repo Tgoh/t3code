@@ -173,7 +173,7 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 - Sidebar, edge: dragging it far left collapses the sidebar and keeps the width it had, where stock goes back to its narrowest.
 - Sidebar, machine pressure: the warning has no Move button, stock's way to take a thread to another machine, since this client connects to one server.
 - Custom snooze: the date is the browser's date input, not stock's calendar popover, and the amount is a plain number field, as it is in Settings, Threads, Snooze options.
-- Sidebar, older settled threads: the shelf opens on 25 rows, where stock opens on 10, and its button says "Show more" without the number. After a page fails, an older thread read some other way, such as by a search, stays out of the shelf until a retry reaches it, where stock lists it.
+- Sidebar, older settled threads: the shelf opens on 25 rows, where stock opens on 10. After a page fails, an older thread read some other way, such as by a search, stays out of the shelf until a retry reaches it, where stock lists it.
 - Sidebar: grouped by project, pinned threads lead their own folder, in pin order, where stock lists them in one Pinned section above the folders, so a closed folder hides its pins. Dragging reorders pins only within their folder.
 - Sidebar, whose turn it is (Tam's choice; keep it through upstream syncs): gray means only that there's nothing for you to do.
   - Look: a thread the agent is busy on, or that waits on background work or another thread, is the only kind that goes quiet, selected or not. A read thread that still waits for you keeps full-strength text at normal weight and shows its time in the Done icon's green, as a working one's is blue, where stock's is gray; an unread or asking one is medium. Stock's `shouldRecedeThreadListRow` recedes read and busy rows alike, and only Settled and Snoozed rows still follow it.
@@ -327,10 +327,6 @@ Dictation transcribes on this client's own server with a local model, as stock's
 - The shortcut toggles; stock's "hold to talk" mode isn't built. Escape cancels a recording.
 - No dictating into a question's custom answer, the timeline's comment editors or the preview annotator.
 - Tested in desktop Chromium with `getUserMedia` stubbed to play a recorded WAV through Web Audio, on the dev server and on the production build with its service worker in control, both streaming and buffered, and a send after dictation on Haiku. A real iPhone isn't tested. iOS needs the HTTPS (Tailscale) address, may ask for the microphone again in each home-screen app session, and ends the capture when the app goes to the background, which shows as "Mic disconnected" with Record again.
-
-## Unmatched: menus
-
-Base UI's press-and-drag selection isn't built: pressing a menu trigger, dragging onto an item and releasing doesn't choose it. Click the trigger, then the item.
 
 ## Open: reading `packages/` restarts the dev server on Windows
 

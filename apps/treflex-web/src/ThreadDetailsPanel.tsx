@@ -112,6 +112,7 @@ import {
   focusTextarea,
 } from "./ui/Dialog";
 import { Presence } from "./ui/Presence";
+import { ScrollArea } from "./ui/ScrollArea";
 import { Skeleton } from "./ui/Skeleton";
 import { Spinner } from "./ui/Spinner";
 import { Textarea } from "./ui/Textarea";
@@ -275,39 +276,43 @@ function CommitDialog(props: {
               </Show>
             </span>
             <span class="text-muted-foreground">Files</span>
-            <ul class="col-span-full m-0 flex max-h-48 list-none flex-col gap-0.5 overflow-y-auto p-0">
-              <For each={files()}>
-                {(file) => (
-                  <li class="flex items-center gap-1.5">
-                    <label class="flex min-w-0 flex-1 items-center gap-2 font-mono text-[12px]">
-                      <Checkbox
-                        aria-label={`Include ${file.path}`}
-                        checked={!excluded().has(file.path)}
-                        onCheckedChange={() => toggle(file.path)}
-                      />
-                      <span class={LABEL}>{file.path}</span>
-                      <span class={DIFF_COUNTS}>
-                        <span class={ADDED_TEXT}>+{formatCount(file.insertions)}</span> /{" "}
-                        <span class={REMOVED_TEXT}>-{formatCount(file.deletions)}</span>
-                      </span>
-                    </label>
-                    <Show when={props.onOpenFile}>
-                      {(openFile) => (
-                        <Button
-                          variant="ghost"
-                          size="icon-micro"
-                          aria-label={`Open ${file.path} in editor`}
-                          data-tip="Open in editor"
-                          onClick={() => openFile()(file.path)}
-                        >
-                          <SquarePen />
-                        </Button>
-                      )}
-                    </Show>
-                  </li>
-                )}
-              </For>
-            </ul>
+            <div class="col-span-full h-44 rounded-lg bg-card ring-1 ring-black/5 dark:bg-white/[0.025] dark:ring-white/5">
+              <ScrollArea overlayScrollbars>
+                <ul class="list-none space-y-1 p-1">
+                  <For each={files()}>
+                    {(file) => (
+                      <li class="flex items-center gap-1.5 rounded-md px-2 py-1 hover:bg-accent/50">
+                        <label class="flex min-w-0 flex-1 items-center gap-2 font-mono text-[12px]">
+                          <Checkbox
+                            aria-label={`Include ${file.path}`}
+                            checked={!excluded().has(file.path)}
+                            onCheckedChange={() => toggle(file.path)}
+                          />
+                          <span class={LABEL}>{file.path}</span>
+                          <span class={DIFF_COUNTS}>
+                            <span class={ADDED_TEXT}>+{formatCount(file.insertions)}</span> /{" "}
+                            <span class={REMOVED_TEXT}>-{formatCount(file.deletions)}</span>
+                          </span>
+                        </label>
+                        <Show when={props.onOpenFile}>
+                          {(openFile) => (
+                            <Button
+                              variant="ghost"
+                              size="icon-micro"
+                              aria-label={`Open ${file.path} in editor`}
+                              data-tip="Open in editor"
+                              onClick={() => openFile()(file.path)}
+                            >
+                              <SquarePen />
+                            </Button>
+                          )}
+                        </Show>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </ScrollArea>
+            </div>
             <span class={`${DIFF_COUNTS} col-span-full justify-self-end`}>
               <span class={ADDED_TEXT}>
                 +{formatCount(selected().reduce((sum, file) => sum + file.insertions, 0))}
@@ -1115,14 +1120,16 @@ export function DetailsSurface(props: {
         setCard(element);
         props.cardRef(element);
       }}
-      class={`w-[280px] overflow-y-auto rounded-[16px] data-[shown=false]:invisible data-[shown=false]:-translate-y-2 data-[shown=false]:opacity-0 in-[.panel-motion]:motion-safe:transition-[translate,opacity,visibility] in-[.panel-motion]:motion-safe:duration-200 in-[.panel-motion]:motion-safe:ease-in-out border border-[color-mix(in_srgb,var(--foreground)_10%,transparent)] bg-[color-mix(in_srgb,var(--popover)_var(--glass-opacity),transparent)] shadow-[0_10px_25px_-5px_rgb(0_0_0/12%)] backdrop-blur-(--glass-blur) backdrop-saturate-(--glass-saturation) ${props.covered ? "opacity-0 transition-none!" : ""} ${props.inline ? "absolute top-3 right-3 z-30 max-h-[calc(100%-24px)]" : "fixed z-70 max-h-[calc(100dvh-6.5rem)] max-w-[calc(100vw-16px)]"}`}
+      class={`grid w-[280px] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-[16px] data-[shown=false]:invisible data-[shown=false]:-translate-y-2 data-[shown=false]:opacity-0 in-[.panel-motion]:motion-safe:transition-[translate,opacity,visibility] in-[.panel-motion]:motion-safe:duration-200 in-[.panel-motion]:motion-safe:ease-in-out border border-[color-mix(in_srgb,var(--foreground)_10%,transparent)] bg-[color-mix(in_srgb,var(--popover)_var(--glass-opacity),transparent)] shadow-[0_10px_25px_-5px_rgb(0_0_0/12%)] backdrop-blur-(--glass-blur) backdrop-saturate-(--glass-saturation) ${props.covered ? "opacity-0 transition-none!" : ""} ${props.inline ? "absolute top-3 right-3 z-30 max-h-[calc(100%-24px)]" : "fixed z-70 max-h-[calc(100dvh-6.5rem)] max-w-[calc(100vw-16px)]"}`}
       role="region"
       aria-label="Thread details"
       data-shown={props.shown ? "true" : "false"}
       inert={!props.shown}
       style={props.inline ? undefined : { top: `${place().Top}px`, right: `${place().Right}px` }}
     >
-      {props.children}
+      <ScrollArea scrollFade overlayScrollbars>
+        <div>{props.children}</div>
+      </ScrollArea>
     </aside>
   );
 }
