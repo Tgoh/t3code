@@ -26,6 +26,7 @@ import {
   ChevronRight,
   FileDiff,
   Files,
+  Link2,
   Maximize2,
   MessagesSquare,
   Minimize2,
@@ -41,6 +42,7 @@ import { statusInput, subagentRequests } from "./Shell";
 import { CLOSE_SELECTED_TABS_EVENT, OPEN_SURFACE_MENU_EVENT } from "./shortcuts";
 import { SidebarToggle } from "./Sidebar";
 import { SURFACE_ICONS } from "./SurfaceLauncher";
+import { subagentsTab } from "./subagentsOverview";
 import { type ISurfaceAction, type ISurfaceKind, shortcutAction } from "./surfaces";
 import { createTabDrag } from "./tabDrag";
 import { terminalTabLabels } from "./Terminal";
@@ -87,6 +89,7 @@ const preventMiddleButton = (event: MouseEvent) => {
 function useTabInfo() {
   const environmentState = useEntity(useProvider(Environment));
   const terminals = useSelect(terminalTabLabels, useProvider(ThreadSession));
+  const subagents = useSelect(subagentsTab, useProvider(ThreadSession));
   const shellState = () => environmentState().Replica.Shell;
   const requests = useSelect(subagentRequests, shellState);
   const threadOf = (threadId: string) =>
@@ -98,6 +101,8 @@ function useTabInfo() {
       if (surface.Kind === "terminal") return terminals()[surfaceId(surface)]?.[0] ?? "Terminal";
       if (surface.Kind === "diff") return "Diff";
       if (surface.Kind === "files") return "Files";
+      if (surface.Kind === "pullRequests") return "Linked items";
+      if (surface.Kind === "subagents") return "Subagents";
       if (surface.Kind === "file") {
         const { Source } = surface.Panel;
         return Source.Kind === "attachment"
@@ -116,6 +121,14 @@ function useTabInfo() {
       environmentState().Local.FileDrafts[fileDraftKey(surface.Panel.Source)] !== undefined,
     sideChat: (threadId: string) => threadOf(threadId)?.lineage.sideChat === true,
     state: (surface: ISurface): ITabState | null => {
+      if (surface.Kind === "subagents") {
+        const status = subagents().Status;
+        return status === "approval"
+          ? "needs approval"
+          : status === "user_input"
+            ? "needs input"
+            : status;
+      }
       if (surface.Kind !== "thread") return null;
       const thread = shellState().Threads[surface.ThreadId];
       if (thread === undefined) return null;
@@ -207,6 +220,9 @@ function Tab(props: {
           <Match when={props.surface.Kind === "files"}>
             <Files class="size-3" />
           </Match>
+          <Match when={props.surface.Kind === "pullRequests"}>
+            <Link2 class="size-3" />
+          </Match>
           <Match when={props.surface.Kind === "file"}>
             <FileIcon path={title()} class="size-3" />
             <Show when={props.info.unsaved(props.surface)}>
@@ -217,24 +233,25 @@ function Tab(props: {
               />
             </Show>
           </Match>
+          <Match when={props.surface.Kind === "subagents"}>
+            <Bot class="size-3" />
+          </Match>
           <Match when={props.surface.Kind === "thread" ? props.surface.ThreadId : null}>
             {(threadId) => (
-              <>
-                <Show when={props.info.sideChat(threadId())} fallback={<Bot class="size-3" />}>
-                  <MessagesSquare class="size-3" />
-                </Show>
-                <Show when={state()}>
-                  {(held) => (
-                    <span
-                      class={`absolute -top-0.5 -right-0.5 size-1.5 rounded-full ${held() === "running" ? "bg-muted-foreground" : "bg-info"}`}
-                      aria-hidden="true"
-                    />
-                  )}
-                </Show>
-              </>
+              <Show when={props.info.sideChat(threadId())} fallback={<Bot class="size-3" />}>
+                <MessagesSquare class="size-3" />
+              </Show>
             )}
           </Match>
         </Switch>
+        <Show when={state()}>
+          {(held) => (
+            <span
+              class={`absolute -top-0.5 -right-0.5 size-1.5 rounded-full ${held() === "running" ? "bg-muted-foreground" : "bg-info"}`}
+              aria-hidden="true"
+            />
+          )}
+        </Show>
       </PanelTabCloseButton>
       <button
         type="button"

@@ -41,8 +41,6 @@ import {
   Folder,
   GitBranchPlus,
   GitCommitHorizontal,
-  GitPullRequestArrow,
-  GitPullRequestDraft,
   Info,
   SlidersHorizontal,
   SquarePen,
@@ -62,6 +60,7 @@ import GitWork, {
   toggleCommitFile,
   type IGitWork,
 } from "./GitWork";
+import { BranchPullRequestRow } from "./LinkedPullRequestRows";
 import type { IOpenThread } from "./OpenThread";
 import { useOverlays } from "./overlays";
 import ThreadDetails, {
@@ -188,36 +187,6 @@ function MenuIcon(props: { item: IGitMenuItem; status: VcsStatusResult | null })
         <SourceControlIcon kind={props.status?.sourceControlProvider?.kind} />
       </Match>
     </Switch>
-  );
-}
-
-// Follows the row ThreadDetailsPrRow shows without the host's own details, in
-// apps/web/src/components/chat/ThreadDetailsPrRow.tsx.
-function PullRequestRow(props: { pr: NonNullable<VcsStatusResult["pr"]>; term: string }) {
-  const draft = () => props.pr.isDraft === true;
-  return (
-    <a
-      class={ROW}
-      href={props.pr.url}
-      target="_blank"
-      rel="noopener"
-      aria-label={`${props.term} #${props.pr.number}, ${draft() ? "draft" : "open"}: ${props.pr.title}`}
-      data-tip={`${props.term} #${props.pr.number} - ${draft() ? "Draft" : "Open"}: ${props.pr.title}`}
-    >
-      <Show
-        when={draft()}
-        fallback={
-          <span class="flex flex-none text-emerald-600 dark:text-emerald-300/90">
-            <GitPullRequestArrow class="size-4" />
-          </span>
-        }
-      >
-        <GitPullRequestDraft />
-      </Show>
-      <span class={LABEL}>
-        #{props.pr.number}: {props.pr.title}
-      </span>
-    </a>
   );
 }
 
@@ -756,7 +725,7 @@ const Body = (props: IDetailsProps) => {
                 <ChevronDown class="ml-auto" />
               </branches.Trigger>
               <Show when={!branches.showsBase() && openPullRequest()}>
-                {(pr) => <PullRequestRow pr={pr()} term={terminology().shortLabel} />}
+                {(pr) => <BranchPullRequestRow pr={pr()} />}
               </Show>
             </Show>
             <Show when={showsGitActions()}>

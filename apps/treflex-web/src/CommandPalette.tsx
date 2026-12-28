@@ -1,5 +1,6 @@
 import { getLatestThreadForProject } from "@t3tools/client-runtime/state/thread-sort";
 import { leadFor } from "@t3tools/client-runtime/state/thread-search";
+import { visibleThreadPullRequests } from "@t3tools/client-runtime/thread-pull-requests";
 import type { KeybindingCommand } from "@t3tools/contracts";
 import {
   findSearchTokenRanges,
@@ -43,10 +44,12 @@ import { Highlighted } from "./Highlighted";
 import { shortcutContextForCommand, shortcutLabel } from "./keybindings";
 import { Folder, FolderGit2 } from "./icons";
 import { shownStatus, STATUS_LABEL, STATUS_TONE } from "./ThreadCard";
-import { modelDisplay } from "./ThreadSession";
+import { modelDisplay, openSubagents } from "./ThreadSession";
 import {
+  Bot,
   FolderOpen,
   FolderPlus,
+  Link2,
   MessageSquare,
   PenLine,
   Search,
@@ -55,6 +58,8 @@ import {
 } from "./icons";
 import { openView, workflowsOn } from "./Settings";
 import type { IWireThreadShell } from "./Infrastructure/wire";
+import { openPullRequests } from "./LinkedPullRequests";
+import { openLinkDialog } from "./LinkPullRequestDialog";
 import { useMessageSearch } from "./messageSearch";
 import { orderProjects, toSortableThread } from "./projectOrder";
 import { type IPaletteView, useNavigation } from "./navigation";
@@ -70,7 +75,7 @@ import Shell, {
 import { rankMessages, threadSubject } from "./threadSearch";
 import { relativeTimeAgo } from "./timestamps";
 import { CommandDialog, CommandDialogPopup, CommandGroup, CommandList } from "./ui/Command";
-import { activeProjects, currentProjectId, newThread } from "./Environment";
+import { activeProjects, currentProjectId, newThread, subagentsHost } from "./Environment";
 import { projectSort } from "./Preferences";
 import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
@@ -95,6 +100,8 @@ const ICONS: Record<IPaletteIcon, () => JSX.Element> = {
   thread: () => <MessageSquare class={ITEM_ICON_CLASS} />,
   focus: () => <Search class={ITEM_ICON_CLASS} />,
   rename: () => <PenLine class={ITEM_ICON_CLASS} />,
+  link: () => <Link2 class={ITEM_ICON_CLASS} />,
+  subagents: () => <Bot class={ITEM_ICON_CLASS} />,
   workflows: () => <Workflow class={ITEM_ICON_CLASS} />,
 };
 
@@ -108,6 +115,7 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
   const environmentProjectSort = useSelect(projectSort, environment);
   const environmentCurrentProjectId = useSelect(currentProjectId, environment);
   const environmentWorkflowsOn = useSelect(workflowsOn, environment);
+  const environmentSubagentsHost = useSelect(subagentsHost, environment);
   const shell = useProvider(Shell);
   const shellState = useEntity(shell);
   const shellSidebarThreads = useSelect(sidebarThreads, shell);
@@ -254,6 +262,40 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
         SearchTerms: ["rename", "title", "thread"],
         Icon: "rename",
         Shortcut: "thread.rename",
+      });
+    }
+    const thread = shellState().Threads[selected() ?? ""];
+    const session = environmentState().Local.ThreadSessions[selected() ?? ""];
+    if (
+      thread !== undefined &&
+      session !== undefined &&
+      environmentState().Replica.Config !== null
+    ) {
+      run("action:link-pull-request", openLinkDialog);
+      items.push({
+        Value: "action:link-pull-request",
+        Title: "Link pull request to thread",
+        SearchTerms: ["link", "pull request", "pr", "attach", "stack"],
+        Icon: "link",
+      });
+      if (visibleThreadPullRequests(thread.pullRequests ?? []).length > 0) {
+        run("action:open-thread-pull-requests", () => dispatch(openPullRequests, session.$Id));
+        items.push({
+          Value: "action:open-thread-pull-requests",
+          Title: "Show linked pull requests",
+          SearchTerms: ["pull requests", "issues", "linked", "stack", "prs"],
+          Icon: "link",
+        });
+      }
+    }
+    const host = environmentSubagentsHost();
+    if (host !== null) {
+      run("action:open-thread-subagents", () => void dispatch(openSubagents, host));
+      items.push({
+        Value: "action:open-thread-subagents",
+        Title: "Show subagents",
+        SearchTerms: ["subagents", "agents", "lineage", "delegated", "children", "panel"],
+        Icon: "subagents",
       });
     }
     if (environmentWorkflowsOn() === true) {

@@ -100,6 +100,13 @@ import keyRoundNode from "lucide/dist/esm/lucide/src/icons/key-round.js";
 import laptopNode from "lucide/dist/esm/lucide/src/icons/laptop.js";
 import layersNode from "lucide/dist/esm/lucide/src/icons/layers.js";
 import linkNode from "lucide/dist/esm/lucide/src/icons/link.js";
+import link2Node from "lucide/dist/esm/lucide/src/icons/link-2.js";
+import unlink2Node from "lucide/dist/esm/lucide/src/icons/unlink-2.js";
+import arrowDownUpNode from "lucide/dist/esm/lucide/src/icons/arrow-down-up.js";
+import hashNode from "lucide/dist/esm/lucide/src/icons/hash.js";
+import userCheckNode from "lucide/dist/esm/lucide/src/icons/user-check.js";
+import userLockNode from "lucide/dist/esm/lucide/src/icons/user-lock.js";
+import userRoundXNode from "lucide/dist/esm/lucide/src/icons/user-round-x.js";
 import listChecksNode from "lucide/dist/esm/lucide/src/icons/list-checks.js";
 import listFilterNode from "lucide/dist/esm/lucide/src/icons/list-filter.js";
 import listPlusNode from "lucide/dist/esm/lucide/src/icons/list-plus.js";
@@ -205,6 +212,13 @@ export const Blocks = icon("blocks", blocksNode);
 export const Eraser = icon("eraser", eraserNode);
 export const Package = icon("package", packageNode);
 export const UserRound = icon("user-round", userRoundNode);
+// Tabler's user-exclamation: Lucide has no person with an exclamation mark.
+export const UserExclamation = icon("user-exclamation", [
+  ["path", { d: "M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0" }],
+  ["path", { d: "M6 21v-2a4 4 0 0 1 4 -4h4c.348 0 .686 .045 1.008 .128" }],
+  ["path", { d: "M19 16v3" }],
+  ["path", { d: "M19 22v.01" }],
+]);
 export const BookMarked = icon("book-marked", bookMarkedNode);
 export const Bookmark = icon("bookmark", bookmarkNode);
 export const Bot = icon("bot", botNode);
@@ -280,6 +294,13 @@ export const KeyRound = icon("key-round", keyRoundNode);
 export const Laptop = icon("laptop", laptopNode);
 export const Layers = icon("layers", layersNode);
 export const Link = icon("link", linkNode);
+export const Link2 = icon("link-2", link2Node);
+export const Unlink2 = icon("unlink-2", unlink2Node);
+export const ArrowDownUp = icon("arrow-down-up", arrowDownUpNode);
+export const Hash = icon("hash", hashNode);
+export const UserCheck = icon("user-check", userCheckNode);
+export const UserLock = icon("user-lock", userLockNode);
+export const UserRoundX = icon("user-round-x", userRoundXNode);
 export const ListChecks = icon("list-checks", listChecksNode);
 export const ListFilter = icon("list-filter", listFilterNode);
 export const ListPlus = icon("list-plus", listPlusNode);

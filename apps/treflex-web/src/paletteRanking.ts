@@ -25,6 +25,8 @@ export type IPaletteIcon =
   | "thread"
   | "focus"
   | "rename"
+  | "link"
+  | "subagents"
   | "workflows";
 
 export interface IPaletteItem {

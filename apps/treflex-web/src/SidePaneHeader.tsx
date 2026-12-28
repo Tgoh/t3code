@@ -14,13 +14,15 @@ import Environment, {
   deleteSideChat,
   openSideThread,
   stopAgent,
+  subagentsHost,
 } from "./Environment";
-import { ArrowUpRight, Bot, Square, Trash2, X } from "./icons";
+import { ArrowLeft, ArrowUpRight, Bot, Square, Trash2, X } from "./icons";
 import { type ISideAgent, lineageStatusLabel, sideAgent } from "./lineage";
 import { LineageIcon } from "./LineageIcon";
 import OpenThread from "./OpenThread";
 import { confirmThreadDelete } from "./Settings";
 import { ThreadConfirmDialog } from "./ThreadCard";
+import { openSubagents } from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { Presence } from "./ui/Presence";
 import { Spinner } from "./ui/Spinner";
@@ -154,6 +156,7 @@ export function SidePaneHeader(props: { onClose: () => void }) {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
   const dispatch = useDispatch();
+  const host = useSelect(subagentsHost, environment);
   const agent = createMemo(() => {
     const { Thread: thread, ThreadId: threadId, Runs: runs } = threadState();
     if (thread === null || thread.lineage.sideChat === true) return null;
@@ -177,6 +180,20 @@ export function SidePaneHeader(props: { onClose: () => void }) {
   };
   return (
     <div class="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/60 pr-1.5 pl-2">
+      <Show when={agent() === null ? null : host()}>
+        {(held) => (
+          <Button
+            variant="ghost-muted"
+            size="icon-xs"
+            aria-label="Back to subagents"
+            data-tip="Back to subagents"
+            data-tip-side="bottom"
+            onClick={() => void dispatch(openSubagents, held())}
+          >
+            <ArrowLeft />
+          </Button>
+        )}
+      </Show>
       <Show when={agent()}>
         {(held) => (
           <LineageIcon

@@ -6,6 +6,7 @@ export type ISurfaceKind =
   | "pullRequest"
   | "pullRequests"
   | "device"
+  | "subagents"
   | "sideChat";
 
 export interface ISurfaceAction {
@@ -23,6 +24,8 @@ export function surfaceActions(input: {
   TerminalAvailable: boolean;
   FilesAvailable: boolean;
   DiffAvailable: boolean;
+  PullRequestsLinked: boolean;
+  SubagentsAvailable: boolean;
   SideChatAvailable: boolean;
 }): ISurfaceAction[] {
   return [
@@ -53,11 +56,17 @@ export function surfaceActions(input: {
     { Kind: "pullRequest", Label: "Pull request", Shortcut: "P", Unavailable: NOT_HERE_YET },
     {
       Kind: "pullRequests",
-      Label: "Linked pull requests",
+      Label: "Linked items",
       Shortcut: "L",
-      Unavailable: NOT_HERE_YET,
+      Unavailable: input.PullRequestsLinked ? null : "This thread has no linked pull requests.",
     },
     { Kind: "device", Label: "Device", Shortcut: "M", Unavailable: NOT_HERE_YET },
+    {
+      Kind: "subagents",
+      Label: "Subagents",
+      Shortcut: "A",
+      Unavailable: input.SubagentsAvailable ? null : "This thread has no subagents yet.",
+    },
     {
       Kind: "sideChat",
       Label: "Side chat",

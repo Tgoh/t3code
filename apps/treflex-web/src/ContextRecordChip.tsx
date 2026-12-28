@@ -49,7 +49,7 @@ import { machineName } from "./MaintenancePage";
 import { Markdown, ThreadChip, useThreadTitle } from "./Markdown";
 import { EMPTY_MEDIA_URL, type IMediaUrl, loadMediaUrl, mediaFailed } from "./markdownImage";
 import { PathIcon } from "./PathIcon";
-import { PullRequestIcon, pullRequestLook } from "./PullRequestLines";
+import { PullRequestGlyph, pullRequestLook } from "./pullRequestLook";
 import { kindOf, ReviewCommentCard } from "./ReviewComment";
 import { MachineIcon } from "./ThreadCard";
 import ThreadSession, { fileSearchRoot } from "./ThreadSession";
@@ -360,7 +360,7 @@ function PullRequestChip(props: {
         if (address !== undefined) window.open(address, "_blank", "noopener,noreferrer");
       }}
     >
-      <PullRequestIcon look={look()} />
+      <PullRequestGlyph look={look()} />
       <span class={CONTEXT_CHIP_LABEL}>#{props.metadata.number}</span>
     </button>
   );

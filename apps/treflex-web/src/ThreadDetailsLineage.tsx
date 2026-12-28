@@ -1,7 +1,6 @@
 import {
   type RuntimeSubagent,
   type SubagentWorkflowGroup,
-  workflowMemberCachedLabel,
   workflowMemberModelSelection,
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
@@ -9,7 +8,7 @@ import { AuthOrchestrationOperateScope, sessionGrantsScope } from "@t3tools/cont
 import { type Component, createMemo, createSignal, For, Show, untrack } from "solid-js";
 import { useDispatch, useEntity, useInFlight, useProvider, useSelect } from "treflex-solid";
 
-import { AgentElapsed } from "./AgentElapsed";
+import { AgentElapsed, MemberElapsed } from "./AgentElapsed";
 import Environment, { openSideThread, selectThread, stopAgent } from "./Environment";
 import {
   ArrowRight,
@@ -20,6 +19,7 @@ import {
   GitFork,
   GitMerge,
   MessagesSquare,
+  PanelRight,
   Plus,
   Square,
   Unplug,
@@ -36,8 +36,10 @@ import {
 } from "./lineage";
 import { LineageIcon } from "./LineageIcon";
 import { lineageTitles } from "./lineageTitles";
+import { SUBAGENTS_SURFACE } from "./RightPanel";
 import { createSideThreadTrigger } from "./sideThreadTrigger";
 import { type ISubagentHoverCard, SubagentHoverCard } from "./SubagentHoverCard";
+import { subagentsTab } from "./subagentsOverview";
 import {
   ACTION,
   ICON_ACTION,
@@ -50,8 +52,11 @@ import {
 import ThreadSession, {
   canDisconnect,
   disconnectSession,
+  hideRightPanel,
   mergeBack,
   mergeBackRunId,
+  openSubagents,
+  panels,
 } from "./ThreadSession";
 import { CollapsibleSectionHeader, SectionHeaderStatus } from "./ui/CollapsibleSectionHeader";
 import { MenuItem, MenuItemLabel, MenuPopup, openMenuFromKeys } from "./ui/Menu";
@@ -115,24 +120,6 @@ function StopButton(props: {
         <Spinner aria-hidden="true" size="xs" />
       </Show>
     </button>
-  );
-}
-
-function MemberElapsed(props: { member: RuntimeSubagent; full?: boolean }) {
-  return (
-    <Show
-      when={!props.member.cached}
-      fallback={<span class="flex-none">{workflowMemberCachedLabel()}</span>}
-    >
-      <AgentElapsed
-        agent={{
-          Status: props.member.status,
-          StartedAt: props.member.startedAt,
-          CompletedAt: props.member.completedAt,
-        }}
-        full={props.full === true}
-      />
-    </Show>
   );
 }
 
@@ -655,6 +642,8 @@ export function LineageSection(props: { threadId: string; lineage: boolean; side
   const session = useProvider(ThreadSession);
   const dispatch = useDispatch();
   const disconnectable = useSelect(canDisconnect, session);
+  const sessionPanels = useSelect(panels, session);
+  const sessionSubagentsTab = useSelect(subagentsTab, session);
   const stopRunning = useInFlight(stopAgent, () => environmentState());
   const [stopped, setStopped] = createSignal<string | null>(null);
   const stops: IStops = {
@@ -701,7 +690,15 @@ export function LineageSection(props: { threadId: string; lineage: boolean; side
       held.Previous.length > 0 ||
       held.Running > 0 ||
       (disconnectable() && held.SideChats.length > 0));
+  const subagentsOpen = () => sessionPanels().ShownSurfaceId === SUBAGENTS_SURFACE;
+  const panelLabel = () => (subagentsOpen() ? "Close right panel" : "Open subagents in panel");
+  // Previous rows hold archived subagents, which the panel leaves out.
+  const hasSubagents = (held: ILineage) =>
+    subagentsOpen() ||
+    sessionSubagentsTab().Available ||
+    held.Active.some((row) => row.Relation === "subagent" || row.Relation === "remote");
   const hasHeading = (held: ILineage) =>
+    hasSubagents(held) ||
     disconnectable() ||
     held.DelegatedFrom !== null ||
     held.Running > 0 ||
@@ -722,9 +719,27 @@ export function LineageSection(props: { threadId: string; lineage: boolean; side
             <Show when={hasHeading(held())}>
               <h3 class={`${SUB_HEADING} justify-between gap-2`}>
                 {held().Running > 0 ? `Lineage · ${held().Running} running` : "Lineage"}
-                <Show when={disconnectable()}>
-                  <SessionMenu />
-                </Show>
+                <span class="flex items-center gap-2">
+                  <Show when={hasSubagents(held())}>
+                    <button
+                      type="button"
+                      class={`${ICON_ACTION} [&_svg]:size-3.5!`}
+                      data-lineage-subagents
+                      aria-label={panelLabel()}
+                      aria-expanded={subagentsOpen() ? "true" : "false"}
+                      data-tip={panelLabel()}
+                      data-tip-side="left"
+                      onClick={() =>
+                        void dispatch(subagentsOpen() ? hideRightPanel : openSubagents, session)
+                      }
+                    >
+                      <PanelRight />
+                    </button>
+                  </Show>
+                  <Show when={disconnectable()}>
+                    <SessionMenu />
+                  </Show>
+                </span>
               </h3>
             </Show>
             <Show when={props.threadId} keyed>

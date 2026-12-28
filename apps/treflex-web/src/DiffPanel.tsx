@@ -24,9 +24,18 @@ import {
   repositoryFileTarget,
   retryPatch,
 } from "./Diff";
-import DiffCodeView, { type IShownFile } from "./DiffCodeView";
+import DiffCodeView, { type IDiffNotes, type IShownFile } from "./DiffCodeView";
 import { expandedFiles } from "./diffFileContents";
 import { DiffImage } from "./DiffImage";
+import {
+  beginDiffNote,
+  diffComments,
+  diffNote,
+  diffSectionId,
+  dropDiffNote,
+  finishDiffNote,
+  writeDiffNote,
+} from "./DiffNotes";
 import {
   compactCount,
   diffLineStat,
@@ -96,6 +105,7 @@ import {
   projectName,
   refreshDiff,
   pickGitRepository,
+  removeContextRecord,
   selectDiffGitRepository,
   selectDiffRepository,
   setDiffFilesCollapsed,
@@ -267,6 +277,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
   const sessionProjectName = useSelect(projectName, session);
   const sessionFileSearchRoot = useSelect(fileSearchRoot, session);
   const sessionDiffRepositoryRoot = useSelect(diffRepositoryRoot, session);
+  const sessionState = useEntity(session);
   const thread = useProvider(OpenThread);
   const threadState = useEntity(thread);
   const environment = useProvider(Environment);
@@ -583,6 +594,42 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
   // The project's remote is its own folder's; another repository's commits aren't on it.
   const commitUrl = (sha: string) =>
     gitRepository() === null ? projectCommitUrl(sessionDiffFolderIdentity(), sha) : null;
+  const sectionTitle = () => {
+    const held = panel();
+    if (held.Scope === "turn") return `Turn ${held.TurnCount ?? "?"}`;
+    if (held.Scope === "commit")
+      return held.Commit?.Subject ?? `Commit ${shortSha(held.Commit?.Sha ?? "")}`;
+    return scopeLabel();
+  };
+  const sectionId = createMemo(() => diffSectionId(panel(), turns()));
+  const comments = createMemo(() => diffComments(sessionState(), sectionId()), {
+    equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
+  });
+  const written = () => diffNote(panel(), sectionId());
+  // Without its text, so typing draws only the card again.
+  const writing = createMemo(() => {
+    const note = written();
+    return note && { FileKey: note.FileKey, Record: { ...note.Record } };
+  });
+  const notes: IDiffNotes = {
+    get Section() {
+      return { Id: sectionId(), Title: sectionTitle() };
+    },
+    get Comments() {
+      return comments();
+    },
+    get Writing() {
+      return writing();
+    },
+    get Text() {
+      return written()?.Text ?? "";
+    },
+    Begin: (FileKey, Record) => void dispatch(beginDiffNote, panel(), { FileKey, Record }),
+    Write: (text) => void dispatch(writeDiffNote, panel(), text),
+    Cancel: () => void dispatch(dropDiffNote, panel()),
+    Finish: (record, text) => void dispatch(finishDiffNote, session, record, text),
+    Delete: (id) => void dispatch(removeContextRecord, session, id),
+  };
   const loading = useInFlight(loadDiff, () => props.panel);
   const refreshing = createMemo(
     () => loading() || Object.values(panel().Patches).some((held) => held.State === "reading"),
@@ -986,6 +1033,7 @@ export function DiffPanel(props: { panel: IDiffPanel }) {
                     formatFilePathForClipboard(path, sessionFileSearchRoot() ?? undefined)
                   }
                   loadFile={gitScope() ? loadFile : null}
+                  notes={notes}
                   image={(name) => (
                     <Show when={workingTreeImage(name)} keyed>
                       {(path) => (

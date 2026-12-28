@@ -93,6 +93,7 @@ import {
   sendThreadCommand,
   stopThreadEffect,
   taskFolderEffect,
+  threadFamilyEffect,
   withCommandId,
 } from "./Infrastructure/commandEffects";
 import {
@@ -247,6 +248,7 @@ import {
   samePlace,
   seededDrafts,
 } from "./questions";
+import type { IBackgroundState } from "./backgroundWork";
 import { type IResumePlan, resumePlan } from "./resumeThread";
 import { canClear, type ILatestFork, latestFork, sideChatOffer } from "./slashCommands";
 import {
@@ -262,7 +264,7 @@ import { linkPullRequest, readyWorkspace, settleWorkspace } from "./newThreadWor
 import { type IModelStart, sendToModels } from "./SeveralModels";
 import { delay } from "./Infrastructure/delay";
 import type { IWireServerConfig } from "./Infrastructure/settings";
-import type { IShell } from "./Shell";
+import { type IShell, shellSynchronized } from "./Shell";
 import type { INotificationMode } from "./threadNotifications";
 import {
   isUnanswered,
@@ -469,6 +471,7 @@ export interface IThreadSession extends Entity<IThreadSession> {
   Launched?: true;
   StopError?: string;
   StopRunId?: string;
+  Background?: IBackgroundState;
   RewindError?: string;
   ForkError?: string;
   SideChatError?: string;
@@ -956,8 +959,10 @@ export function* searchRoot(draft: IThreadSession): SelectorGenerator<string | n
 }
 
 export interface IPanels {
-  /** The details card has a checkout to show, which the diff needs too. */
+  /** The details card has a checkout to show. */
   Details: boolean;
+  /** The diff has a checkout to read, or will once the projects arrive, which can be after the thread. */
+  Diff: boolean;
   Terminal: boolean;
   RightPanelOpen: boolean;
   /** The right panel is open and covers the thread. */
@@ -975,8 +980,12 @@ export interface IPanels {
 export function* panels(draft: IThreadSession): SelectorGenerator<IPanels> {
   const replica = yield* getData(draft, "Replica");
   const thread = replica?.OpenThreads[draft.ThreadId];
+  const hasCheckout = (yield* checkout(draft)) !== null;
   return {
-    Details: (yield* checkout(draft)) !== null,
+    Details: hasCheckout,
+    Diff:
+      hasCheckout ||
+      (thread?.Thread != null && Object.keys(replica?.Shell.Projects ?? {}).length === 0),
     Terminal: thread?.Thread != null || draft.NewThreadProjectId !== null,
     RightPanelOpen: draft.Panels.Right.Open,
     RightPanelMaximized: draft.Panels.Right.Open && draft.Panels.Right.Maximized,
@@ -1631,6 +1640,7 @@ export function* clearSent(
 /** Turns a new thread's draft into the thread its send started. */
 function* becomeThread(draft: IThreadSession): ActionGenerator {
   const pullRequest = pullRequestToLink(draft.Workspace);
+  // The thread has started by now, so a link that fails goes unreported, as in stock.
   if (pullRequest !== null) yield* handOff(linkPullRequest(draft, pullRequest));
   draft.NewThreadProjectId = null;
   draft.Workspace = null;
@@ -3299,7 +3309,7 @@ export const toggleRowExpanded = action(function* toggleRowExpanded(
   yield* openOutput(draft, draft.CommandOutputs[rowId]!);
 });
 
-function* openOutput(draft: IThreadSession, row: ICommandOutputRow): ActionGenerator {
+export function* openOutput(draft: IThreadSession, row: ICommandOutputRow): ActionGenerator {
   yield* openResource(row, "Command/Output", {
     type: "commandOutput",
     params: {
@@ -3535,6 +3545,7 @@ function* newDiff(
     GitRepository: repository?.RepositoryPath ?? held?.GitRepository ?? null,
     ...target,
     ...(held?.ComparesWith === undefined ? {} : { ComparesWith: held.ComparesWith }),
+    ...(held?.Note === undefined ? {} : { Note: { ...held.Note } }),
     IgnoreWhitespace: settings.IgnoreWhitespace,
     Collapsed: {},
     Text: chosen === "turn" && toTurnCount === null ? "" : null,
@@ -3577,10 +3588,15 @@ function* readShown(draft: IThreadSession): ActionGenerator {
   }
   for (const { Panel } of terminalTabsOf(Right)) yield* handOff(settleTerminalTab(Panel, false));
   if (shown === null || shown.Kind === "thread" || shown.Kind === "terminal") return;
+  if (shown.Kind === "pullRequests") return;
   if (shown.Kind === "diff") {
     yield* reachRepositories(draft);
     yield* matchWhitespace(draft, shown.Panel);
     if (shown.Panel.Stale) yield* readDiff(draft, shown.Panel);
+    return;
+  }
+  if (shown.Kind === "subagents") {
+    if (Right.Family?.Stale !== false) yield* handOff(loadFamily(draft));
     return;
   }
   if (shown.Kind === "files") shown.Cwd = (yield* select(searchRoot, draft)) ?? shown.Cwd;
@@ -3590,6 +3606,54 @@ function* readShown(draft: IThreadSession): ActionGenerator {
   }
   yield* settleTree(Right, draft.EnvironmentId);
 }
+
+// Follows familyQueryAtom in packages/client-runtime/src/state/threadFamilies.ts.
+/** Reads the thread's idle subagents, which the shell leaves out. The shell's catching up reads again. */
+const loadFamily = action(
+  function* loadFamily(draft: IThreadSession): OpenGenerator {
+    const { Right } = draft.Panels;
+    const replica = yield* getData(draft, "Replica");
+    Right.Family ??= { Read: "pending", Stale: true, Rows: null };
+    if (replica === undefined || !(yield* select(shellSynchronized, replica.Shell))) return;
+    Right.Family.Stale = false;
+    // A server without families sends every subagent in the shell.
+    if (replica.Config !== null && replica.Config.shellThreadFamilies !== true) {
+      Right.Family.Read = "settled";
+      return;
+    }
+    if (Right.Family.Read === "failed") Right.Family.Read = "pending";
+    const [failure, rows] = yield* attempt(
+      open(threadFamilyEffect({ EnvironmentId: draft.EnvironmentId, ThreadId: draft.ThreadId })),
+      ServerError,
+    );
+    Right.Family = {
+      Read: failure ? "failed" : "settled",
+      Stale: false,
+      Rows: failure ? (Right.Family?.Rows ?? null) : rows,
+    };
+  },
+  { whileRunning: "restart" },
+);
+
+export const retryFamily = action(function* retryFamily(draft: IThreadSession): ActionGenerator {
+  yield* handOff(loadFamily(draft));
+});
+
+/** The shell caught up, perhaps from a snapshot without the idle subagents it held. */
+export const followFamily = action(function* followFamily(draft: IThreadSession): ActionGenerator {
+  if (draft.Panels.Right.Family === null) return;
+  draft.Panels.Right.Family.Stale = true;
+  yield* readShown(draft);
+});
+
+export const openSubagents = action(function* openSubagents(
+  draft: IThreadSession,
+): ActionGenerator {
+  const { Right } = draft.Panels;
+  if (Right.Family?.Read === "failed") Right.Family.Stale = true;
+  openSurface(Right, { Kind: "subagents" });
+  yield* panelChanged(draft);
+});
 
 /** Follows what a tab's read found out: whether its path is a folder, which shows as one. */
 export const followFileKind = action(function* followFileKind(
@@ -4088,6 +4152,8 @@ function rememberedSurface(surface: ISurface): IRememberedSurface {
       const { Id, Panel } = surface;
       return { Kind: "terminal", Id, Layout: Panel.Layout, Launches: launchesOf(Panel) };
     }
+    case "subagents":
+      return { Kind: "subagents" };
     case "thread":
       return { Kind: "thread", ThreadId: surface.ThreadId };
     case "file": {
@@ -4102,6 +4168,8 @@ function rememberedSurface(surface: ISurface): IRememberedSurface {
     }
     case "files":
       return { Kind: "files", Cwd: surface.Cwd, Trail: surface.Trail };
+    case "pullRequests":
+      return { Kind: "pullRequests" };
     case "diff": {
       const { ThreadId, Scope, TurnCount, Latest, File, Repository, GitRepository } = surface.Panel;
       const { Commit, ComparesWith, ToolCallId } = surface.Panel;
@@ -4144,7 +4212,13 @@ function* restoredSurface(
   draft: IThreadSession,
   surface: IRememberedSurface,
 ): ActionGenerator<ISurface> {
-  if (surface.Kind === "thread" || surface.Kind === "files") return surface;
+  if (
+    surface.Kind === "thread" ||
+    surface.Kind === "files" ||
+    surface.Kind === "pullRequests" ||
+    surface.Kind === "subagents"
+  )
+    return surface;
   if (surface.Kind === "file") {
     const { Source, RevealLine, Trail, Preview } = surface;
     const panel = yield* newFile(draft, Source, RevealLine, Trail ?? null, Preview === true);

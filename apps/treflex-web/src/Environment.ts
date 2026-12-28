@@ -71,6 +71,7 @@ import {
   startCloneEffect,
   withCommandId,
 } from "./Infrastructure/commandEffects";
+import { followBackgroundWork } from "./backgroundWork";
 import {
   type INewThreadDraft,
   storeDraftEffect,
@@ -124,6 +125,7 @@ import { startModels } from "./SeveralModels";
 import { followStash } from "./Stash";
 import type { IStashEntry } from "./Infrastructure/stashMemory";
 import { arriveSent, leaveSent } from "./SendFollow";
+import { subagentsTab } from "./subagentsOverview";
 import type { IUsagePage } from "./UsagePage";
 import {
   applyTerminalEvent,
@@ -133,6 +135,7 @@ import {
 } from "./Terminal";
 import { type IWireClientSettings, storedClientSettingsEffect } from "./Infrastructure/settings";
 import { forgetClosed, rememberClosed } from "./ClosedTabs";
+import { followDiffNotes } from "./DiffNotes";
 import { fileSaved, fileSaveFailed, type IFileDraft, saveShownFile } from "./FileDrafts";
 import { type IClosedTab, storedClosedTabsEffect } from "./Infrastructure/closedTabsMemory";
 import { rememberPanelEffect } from "./Infrastructure/rightPanelMemory";
@@ -211,6 +214,7 @@ import {
   followCheckout,
   followFileKind,
   followTerminalTab,
+  followFamily,
   followToolCall,
   followWorkspace,
   forgetPicks,
@@ -1084,6 +1088,8 @@ const COMMAND_FAILURES: Partial<Record<IThreadCommand["Kind"], string>> = {
   unarchive: "Failed to unarchive thread",
   delete: "Failed to delete thread",
   autoSettle: "Failed to update auto-settle",
+  unlinkPullRequest: "Failed to unlink pull request",
+  watchPullRequest: "Failed to change what the thread watches",
 };
 
 /**
@@ -1619,6 +1625,13 @@ export function* currentProjectId(draft: IEnvironment): SelectorGenerator<string
   return threadProjectId(draft.Replica, id, draft.Local.ThreadSessions[id]?.NewThreadProjectId);
 }
 
+/** The open thread's session when it has subagents for its panel to list. */
+export function* subagentsHost(draft: IEnvironment): SelectorGenerator<Id<IThreadSession> | null> {
+  const host = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
+  if (host === undefined) return null;
+  return (yield* select(subagentsTab, host)).Available ? host.$Id : null;
+}
+
 /** The user's keybindings, merged with the defaults by the server. */
 export function* keybindings(draft: IEnvironment): SelectorGenerator<ResolvedKeybindingsConfig> {
   const held = draft.Replica.Config?.keybindings as unknown as
@@ -1685,6 +1698,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     if (session === undefined) return;
     if (Object.keys(session.QueuedEdits).length > 0) yield* handOff(settleQueuedEdits(session));
     if (session.UnansweredSend !== undefined) yield* handOff(settleSend(session));
+    yield* handOff(followBackgroundWork(session));
   },
   *"Thread/CheckoutChanged"(draft, { ThreadId }) {
     const session = draft.Local.ThreadSessions[ThreadId];
@@ -1697,12 +1711,17 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session === undefined) return;
     yield* handOff(followChanges(session));
+    yield* handOff(followBackgroundWork(session));
     if (session.Panels.Right.Surfaces.some((surface) => surface.Kind !== "thread"))
       yield* handOff(followWorkspace(session));
   },
   *"File/KindRead"(draft, { ThreadId }) {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session !== undefined) yield* handOff(followFileKind(session));
+  },
+  *"Diff/PatchesRead"(draft, { ThreadId }) {
+    const session = draft.Local.ThreadSessions[ThreadId];
+    if (session !== undefined) yield* handOff(followDiffNotes(session));
   },
   *"Shell/ProjectsChanged"(draft) {
     const session = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
@@ -1784,6 +1803,8 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     yield* readStoredDrafts(draft);
     yield* handOff(loadShellRow(draft));
     yield* handOff(fillSettled(draft));
+    for (const session of Object.values(draft.Local.ThreadSessions))
+      yield* handOff(followFamily(session));
   },
   *"Shell/SettledChanged"(draft) {
     yield* handOff(fillSettled(draft));

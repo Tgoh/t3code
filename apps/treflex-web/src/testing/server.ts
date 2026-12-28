@@ -138,6 +138,7 @@ export const storedPreferences: IPreferences = {
   DiffHidesTests: false,
   FoldedLimits: {},
   LastScripts: {},
+  LinkedPullRequestsSort: "updated",
 };
 
 type IEffectModule =
@@ -165,6 +166,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/pendingKeys")
   | typeof import("../Infrastructure/preferences")
   | typeof import("../Infrastructure/providerSetup")
+  | typeof import("../Infrastructure/pullRequests")
   | typeof import("../Infrastructure/rightPanelMemory")
   | typeof import("../Infrastructure/scheduledTasks")
   | typeof import("../Infrastructure/settings")
