@@ -40,6 +40,8 @@ describe("this device's preferences", () => {
       "reflex-web:folded-limits": '{"a":true,"b":"yes"}',
       "t3code:last-invoked-script-by-project": '{"p-1":"dev","p-2":3}',
       "t3code.linkedPullRequestsSort": '"blocked"',
+      "t3code:host-pressure-dismissals":
+        '[{"environmentId":"env-1","kind":"disk","since":null,"until":7}]',
       "t3code:pull-request-comment-filter:v1": '{"bots":true,"resolved":false}',
     });
     expect(readPreferences()).toEqual({
@@ -69,6 +71,7 @@ describe("this device's preferences", () => {
       FoldedLimits: { a: true },
       LastScripts: { "p-1": "dev" },
       LinkedPullRequestsSort: "blocked",
+      PressureDismissals: [{ environmentId: "env-1", kind: "disk", since: null, until: 7 }],
       PullRequestComments: { Bots: true, Resolved: false },
     });
     vi.unstubAllGlobals();
@@ -107,6 +110,7 @@ describe("this device's preferences", () => {
       FoldedLimits: {},
       LastScripts: {},
       LinkedPullRequestsSort: "updated",
+      PressureDismissals: [],
       PullRequestComments: { Bots: false, Resolved: false },
     });
     vi.unstubAllGlobals();

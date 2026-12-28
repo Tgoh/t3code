@@ -38,6 +38,22 @@ export function SidebarRail(
   );
 }
 
+/** Stock's handle beside a collapsed sidebar, seen only while a mouse is over it. */
+export function SidebarRestoreButton(
+  props: Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "class">,
+) {
+  return (
+    <button
+      aria-label="Show sidebar"
+      data-slot="sidebar-restore-handle"
+      tabindex={-1}
+      type="button"
+      {...props}
+      class="fixed top-1/2 left-2 z-41 h-16 w-4 -translate-y-1/2 cursor-e-resize opacity-0 before:absolute before:inset-y-0 before:left-0 before:w-1/2 before:rounded-md before:bg-sidebar-border hover:opacity-100 not-pointer-fine:hidden"
+    />
+  );
+}
+
 export function SidebarFooter(props: JSX.HTMLAttributes<HTMLDivElement> & { class?: string }) {
   const rest = omit(props, "class");
   return (
