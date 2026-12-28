@@ -185,7 +185,7 @@ export interface ISettingsHeld {
   Stage: IStage;
   /** Whether the painted theme has colors for the stage's artwork. */
   ThemeShowsArt: boolean;
-  Preferences: Pick<IPreferences, "PanelAnimation" | "HiddenNavigation">;
+  Preferences: IPreferences;
 }
 
 export type ISettingWrite =
@@ -684,6 +684,17 @@ const CHAT: ISettingsSection[] = [
         },
         Applied: true,
       }),
+      {
+        Id: "resizeImageAttachments",
+        Title: "Resize image attachments",
+        Description:
+          "Scale attached images to at most 2000px on the longest edge. Turn off to keep their original dimensions; an image over 10 MB is still compressed and may shrink, and some providers reject oversized images in long threads. Saved on this device.",
+        Control: switchControl,
+        Applied: true,
+        Default: true,
+        Read: ({ Preferences }) => Preferences.ResizeImages,
+        Write: (value) => ({ Store: "device", Patch: { ResizeImages: value === true } }),
+      },
       clientRow("showSkillsInSlashMenu", {
         Id: "showSkillsInSlashMenu",
         Title: "Show skills in slash menu",

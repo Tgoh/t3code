@@ -27,6 +27,7 @@ const preferences: IPreferences = {
   RawAudio: null,
   CleanupGrant: null,
   DictationShortcut: null,
+  ResizeImages: true,
   RenderMarkdown: false,
   RenderMarkdownInDialog: true,
   RenderTable: true,

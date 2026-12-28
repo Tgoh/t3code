@@ -143,6 +143,7 @@ export const storedPreferences: IPreferences = {
   RawAudio: null,
   CleanupGrant: null,
   DictationShortcut: null,
+  ResizeImages: true,
   RenderMarkdown: false,
   RenderMarkdownInDialog: true,
   RenderTable: true,

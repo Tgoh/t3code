@@ -26,6 +26,7 @@ import {
   shownRows,
   unsupportedNote,
 } from "./settingsPages";
+import { storedPreferences } from "./testing/server";
 import { niceScale, smoothPath } from "./usageChart";
 
 const encodeServerSettings = Schema.encodeSync(Schema.toCodecJson(ServerSettings));
@@ -49,7 +50,7 @@ const held = (
   Capabilities: capabilities as unknown as IServerCapabilities,
   Stage: "dev",
   ThemeShowsArt: true,
-  Preferences: { PanelAnimation: null, HiddenNavigation: [] },
+  Preferences: storedPreferences,
 });
 
 const decodePatch = Schema.decodeUnknownSync(Schema.toCodecJson(ClientServerSettingsPatch));

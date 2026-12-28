@@ -106,6 +106,8 @@ export const TERMS: Readonly<Record<string, string>> = {
   pullRequestMergeMethod: "pull request merge squash rebase last selected",
   removeAgentCreditsOnMerge: `pull request ${HOST_LABELS} squash co-authored-by attribution claude codex generated`,
   removeProject: "project overview checkout remove delete",
+  resizeImageAttachments:
+    "downscale scale 2000px original full resolution photo screenshot upload composer",
   responseStreamingMode: "output token paragraph buffered wait turn legacy",
   reviewGuideInstructions: "pull request pr guided review guide preferences taste prompt custom",
   reviewGuideModelSelection: "pull request pr guided review guide brief maintainer",

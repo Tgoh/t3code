@@ -58,6 +58,8 @@ export interface IPreferences {
   CleanupGrant: string | null;
   /** How the dictation shortcut ends a recording; null until chosen, which toggles. */
   DictationShortcut: VoiceShortcutMode | null;
+  /** An attached image is scaled to the longest edge every provider takes. */
+  ResizeImages: boolean;
   /** The Files preview shows a Markdown file rendered rather than as source. */
   RenderMarkdown: boolean;
   /** As `RenderMarkdown`, for the dialog a chat's file link opens. */
@@ -170,6 +172,7 @@ const KEYS = {
   SeparateFonts: "t3code:typography-advanced",
   PanelAnimation: "reflex-web:panel-animation-duration",
   CompactionDismissed: "reflex-web:compaction-dismissed",
+  ResizeImages: "t3code.resizeImageAttachments",
   RenderMarkdown: "t3code.renderMarkdown",
   RenderMarkdownInDialog: "t3code.renderMarkdownInDialog",
   RenderTable: "t3code.renderTable",
@@ -254,6 +257,9 @@ const voiceDestination = (held: unknown): IVoiceDestination =>
 /** What storage holds now, which another tab may have changed since this one read it. */
 export const storedVoiceDestination = () => voiceDestination(readJson(KEYS.VoiceDestination));
 
+/** What storage holds now, as for `storedVoiceDestination`. */
+export const storedResizeImages = () => readJson(KEYS.ResizeImages) !== false;
+
 const grant = (held: unknown): string | null => (typeof held === "string" ? held : null);
 
 const shortcutMode = (held: unknown): VoiceShortcutMode | null =>
@@ -305,6 +311,7 @@ export function readPreferences(): IPreferences {
     DictationShortcut: shortcutMode(readJson(KEYS.DictationShortcut)),
     SeparateFonts: answered(readJson(KEYS.SeparateFonts)),
     PanelAnimation: isPanelAnimation(panelAnimation) ? panelAnimation : null,
+    ResizeImages: storedResizeImages(),
     RenderMarkdown: readJson(KEYS.RenderMarkdown) === true,
     RenderMarkdownInDialog: readJson(KEYS.RenderMarkdownInDialog) !== false,
     RenderTable: readJson(KEYS.RenderTable) !== false,
