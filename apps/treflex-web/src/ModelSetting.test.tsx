@@ -161,6 +161,7 @@ describe("a model setting", () => {
         Capabilities: null,
         Stage: "dev",
         ThemeShowsArt: true,
+        PanelAnimation: null,
       });
     expect(reset()).not.toBeNull();
     await page.send({

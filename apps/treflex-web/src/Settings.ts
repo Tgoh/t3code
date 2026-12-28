@@ -81,6 +81,7 @@ import {
   type ISourceControlPage,
   openSourceControl,
 } from "./SourceControlPage";
+import { setPreferences } from "./Preferences";
 import { followPanels } from "./ProactivePanels";
 import { leavePulls, openPulls, restoredPulls, selectedPull } from "./PullRequestsPage";
 import {
@@ -938,6 +939,7 @@ export const writeSetting = action(function* writeSetting(
   write: ISettingWrite,
 ): OpenGenerator {
   if (write.Store === "client") yield* setClientSettings(draft, write.Patch);
+  else if (write.Store === "device") yield* setPreferences(draft, write.Patch);
   else yield* updateServerSettings(draft, write.Patch);
 });
 

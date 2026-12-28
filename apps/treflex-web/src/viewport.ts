@@ -30,6 +30,7 @@ export function enterPanel(element: HTMLElement) {
   queueMicrotask(() => {
     if (!element.closest(".panel-motion")) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (getComputedStyle(element).transitionDuration === "0s") return;
     element.dataset.startingStyle = "";
     requestAnimationFrame(() => requestAnimationFrame(() => delete element.dataset.startingStyle));
   });

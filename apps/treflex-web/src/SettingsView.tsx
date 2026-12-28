@@ -32,6 +32,7 @@ import { ThemeSettings } from "./ThemeSettings";
 import { ThreadDetailsItemsMenu } from "./ThreadDetailsItemsMenu";
 import Environment from "./Environment";
 import { serverStage, themeShowsArt } from "./environmentIdentity";
+import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
 import { paintedTheme } from "./Preferences";
 import * as Icons from "./icons";
 import type { IWireArchivedShell } from "./Infrastructure/settings";
@@ -530,6 +531,7 @@ function useHeld(): () => ISettingsHeld | null {
       Capabilities: config?.environment?.capabilities ?? null,
       Stage: serverStage(config?.environment?.serverVersion ?? null),
       ThemeShowsArt: themeShowsArt(painted().Id),
+      PanelAnimation: environmentState().Local.Preferences.PanelAnimation,
     };
   };
 }
@@ -735,16 +737,18 @@ function SettingRow(props: { row: ISettingRow; held: ISettingsHeld }) {
         );
       case "slider": {
         const share = () => (Number(value()) - control.Min) / (control.Max - control.Min);
-        return (
-          <div class="flex w-full items-center gap-3 sm:w-52">
-            <output class="min-w-12 rounded-md bg-muted px-2 py-1 text-center font-mono text-xs font-medium tabular-nums text-foreground">
+        const slider = (
+          <div class={`flex w-full items-center gap-3 ${control.PanelPreview ? "" : "sm:w-52"}`}>
+            <output
+              class={`${control.PanelPreview ? "min-w-16" : "min-w-12"} rounded-md bg-muted px-2 py-1 text-center font-mono text-xs font-medium tabular-nums text-foreground`}
+            >
               {current()}
               {control.Unit}
             </output>
             <input
               class="settings-slider min-w-0 flex-1"
               type="range"
-              aria-label={props.row.Title}
+              aria-label={control.Label ?? props.row.Title}
               min={control.Min}
               max={control.Max}
               step={control.Step}
@@ -755,6 +759,13 @@ function SettingRow(props: { row: ISettingRow; held: ISettingsHeld }) {
               value={current()}
               onInput={(event) => write(event.currentTarget.valueAsNumber)}
             />
+          </div>
+        );
+        if (control.PanelPreview !== true) return slider;
+        return (
+          <div class="grid w-full grid-cols-[5rem_minmax(0,1fr)] items-center gap-3 sm:w-auto sm:grid-cols-[7rem_13rem] sm:gap-4">
+            <PanelAnimationsPreview duration={Number(value())} />
+            {slider}
           </div>
         );
       }

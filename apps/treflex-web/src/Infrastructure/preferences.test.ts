@@ -30,6 +30,7 @@ describe("this device's preferences", () => {
       "reflex-web:voice-destination": '"server"',
       "t3code:voice-raw-audio:v1": "false",
       "t3code:typography-advanced": "true",
+      "reflex-web:panel-animation-duration": "0",
       "t3code.renderMarkdown": "true",
       "t3code.renderMarkdownInDialog": "false",
       "t3code.renderTable": "false",
@@ -64,6 +65,7 @@ describe("this device's preferences", () => {
       VoiceDestination: "server",
       RawAudio: false,
       SeparateFonts: true,
+      PanelAnimation: 0,
       RenderMarkdown: true,
       RenderMarkdownInDialog: false,
       RenderTable: false,
@@ -90,6 +92,7 @@ describe("this device's preferences", () => {
       "reflex-web:closed-folders": "not json",
       "t3code:theme-appearance-mode": "sepia",
       chat_thread_sidebar_width: '"wide"',
+      "reflex-web:panel-animation-duration": "5000",
     });
     expect(readPreferences()).toEqual({
       GroupByProject: true,
@@ -108,6 +111,7 @@ describe("this device's preferences", () => {
       VoiceDestination: null,
       RawAudio: null,
       SeparateFonts: null,
+      PanelAnimation: null,
       RenderMarkdown: false,
       RenderMarkdownInDialog: true,
       RenderTable: true,

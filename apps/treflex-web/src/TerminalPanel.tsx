@@ -81,7 +81,7 @@ const MIN_DRAWER_HEIGHT = 180;
 const MAX_DRAWER_HEIGHT_RATIO = 0.75;
 
 const DRAWER_COLUMN =
-  "relative z-45 flex min-h-0 min-w-0 flex-none flex-col overflow-hidden border-t border-border/80 bg-(--terminal-background) transition-[translate,opacity] duration-200 ease-in-out data-starting-style:translate-y-2 data-starting-style:opacity-0";
+  "relative z-45 flex min-h-0 min-w-0 flex-none flex-col overflow-hidden border-t border-border/80 bg-(--terminal-background) transition-[translate,opacity] duration-(--panel-animation-duration) ease-in-out data-starting-style:translate-y-2 data-starting-style:opacity-0";
 
 const DRAWER_SHEET = `${sheetPopupVariants({ side: "bottom", surface: "terminal" })} pb-(--safe-bottom)`;
 

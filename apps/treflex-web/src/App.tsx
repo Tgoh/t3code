@@ -328,6 +328,7 @@ const EnvironmentViewBody = () => {
       return appearanceVariables(
         Preferences.SeparateFonts,
         ClientSettings ?? DEFAULT_CLIENT_SETTINGS,
+        Preferences.PanelAnimation,
       );
     },
     (variables) => applyVariables(document.documentElement, variables),

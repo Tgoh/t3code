@@ -19,12 +19,17 @@ import {
   type ServerSettings,
   type WorktreeCleanupRules,
 } from "@t3tools/contracts";
+import {
+  MAX_PANEL_ANIMATION_DURATION_MS,
+  MIN_PANEL_ANIMATION_DURATION_MS,
+} from "@t3tools/contracts/settings";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { isValidSearchUrlTemplate } from "@t3tools/shared/preview";
 import { resolveProjectSettings, resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
 import * as Equal from "effect/Equal";
 
 import { type IStage, STAGE_LABELS } from "./environmentIdentity";
+import type { IPreferences } from "./Infrastructure/preferences";
 import type {
   IWireClientSettings,
   IWireServerConfig,
@@ -151,7 +156,16 @@ export type ISettingControl =
   | { Kind: "text"; Placeholder: string; Folder?: true }
   | { Kind: "textarea"; Placeholder: string }
   | { Kind: "number"; Min: number; Max: number }
-  | { Kind: "slider"; Min: number; Max: number; Step: number; Unit: string }
+  | {
+      Kind: "slider";
+      Min: number;
+      Max: number;
+      Step: number;
+      Unit: string;
+      /** The slider's accessible name, where it isn't the row's title. */
+      Label?: string;
+      PanelPreview?: true;
+    }
   /** A switch with an age in days while it's on; the value is the age, or `RETENTION_OFF`. */
   | { Kind: "days"; Min: number }
   /** A picker that reads and saves the setting itself; the row's own value is only for its reset. */
@@ -168,10 +182,12 @@ export interface ISettingsHeld {
   Stage: IStage;
   /** Whether the painted theme has colors for the stage's artwork. */
   ThemeShowsArt: boolean;
+  PanelAnimation: IPreferences["PanelAnimation"];
 }
 
 export type ISettingWrite =
   | { Store: "server"; Patch: IWireSettingsPatch }
+  | { Store: "device"; Patch: Partial<IPreferences> }
   | { Store: "client"; Patch: Partial<IWireClientSettings> };
 
 export interface ISettingRow {
@@ -472,6 +488,9 @@ const GENERAL: ISettingsSection[] = [
 
 export const SEPARATE_FONTS_ID = "separateFonts";
 
+/** `--panel-animation-duration` in styles.css must match. */
+export const DEFAULT_PANEL_ANIMATION_MS = 200;
+
 // Follows AppearanceSettingsPanel.tsx; the color scheme and the fonts have controls of their own.
 const APPEARANCE: ISettingsSection[] = [
   {
@@ -539,6 +558,28 @@ const APPEARANCE: ISettingsSection[] = [
       }),
     ],
     Advanced: [
+      {
+        Id: "panelAnimations",
+        Title: "Panel animations",
+        Description: "Set how fast panels open and close.",
+        Control: {
+          Kind: "slider",
+          Min: MIN_PANEL_ANIMATION_DURATION_MS,
+          Max: MAX_PANEL_ANIMATION_DURATION_MS,
+          Step: 25,
+          Unit: " ms",
+          Label: "Panel animation duration",
+          PanelPreview: true,
+        },
+        Applied: true,
+        Default: DEFAULT_PANEL_ANIMATION_MS,
+        // Not stock's panelAnimationDurationMs: its default is 0, which would turn the slide off.
+        Read: ({ PanelAnimation }) => PanelAnimation ?? DEFAULT_PANEL_ANIMATION_MS,
+        Write: (value) => ({
+          Store: "device",
+          Patch: { PanelAnimation: value === DEFAULT_PANEL_ANIMATION_MS ? null : Number(value) },
+        }),
+      },
       {
         ...clientRow("environmentIdentificationMode", {
           Id: "environmentIdentificationMode",

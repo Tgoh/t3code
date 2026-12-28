@@ -19,6 +19,7 @@ const preferences: IPreferences = {
   CompactionDismissed: [],
   AppearanceMode: "system",
   SeparateFonts: null,
+  PanelAnimation: null,
   Usage: { Metric: "limits", Days: 30 },
   VoiceDestination: "server",
   RawAudio: null,

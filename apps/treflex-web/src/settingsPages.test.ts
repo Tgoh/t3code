@@ -51,6 +51,7 @@ const held = (
   Capabilities: capabilities as unknown as IServerCapabilities,
   Stage: "dev",
   ThemeShowsArt: true,
+  PanelAnimation: null,
 });
 
 const decodePatch = Schema.decodeUnknownSync(Schema.toCodecJson(ClientServerSettingsPatch));
@@ -67,6 +68,7 @@ describe("settings rows", () => {
       const value = entry.Read(held());
       expect(value, entry.Id).not.toBeNull();
       const write = entry.Write(value!, held());
+      if (write.Store === "device") continue;
       if (write.Store === "server") {
         expect(() => decodePatch(write.Patch), entry.Id).not.toThrow();
         for (const key of Object.keys(write.Patch)) expect(serverKeys.has(key), key).toBe(true);
@@ -92,6 +94,16 @@ describe("settings rows", () => {
           ).not.toThrow();
       }
     }
+  });
+
+  it("show an unset panel animation as 200 ms, keep a chosen 0, and reset to unset", () => {
+    const panels = row("panelAnimations");
+    const off = { ...held(), PanelAnimation: 0 };
+    expect(panels.Read(held())).toBe(200);
+    expect(rowReset(panels, held())).toBeNull();
+    expect(panels.Read(off)).toBe(0);
+    expect(panels.Write(0, held())).toEqual({ Store: "device", Patch: { PanelAnimation: 0 } });
+    expect(rowReset(panels, off)).toEqual({ Store: "device", Patch: { PanelAnimation: null } });
   });
 
   it("map the auto-settle switch to seven days or null, and clamp the day count", () => {
