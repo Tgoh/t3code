@@ -34,7 +34,9 @@ The RPC client decodes each stream item into `DateTime`s and the app encodes it 
 
 ## Mismatch: a thread not opened here before waits for the server
 
-Both clients show the sidebar's list and any thread they've kept on the device at once and resume from there, and both ask the socket first for a thread they haven't. Stock also keeps the latest page of threads that finish while nobody views them, and the server's config, without which this client shows a model's slug for its name until the socket connects.
+Both clients show the sidebar's list and any thread they've kept on the device at once and resume from there, and both ask the socket first for a thread they haven't. Stock also keeps the latest page of threads that finish while nobody views them, and the server's config, without which this client shows a model's slug for its name, and no icon, until the socket connects.
+
+The config stays off the device on purpose. It can hold secrets in plain text (environment values not marked sensitive, launch arguments, script commands, the settings of a provider kind the server's redaction doesn't know), so a copy could only be a picked list of fields, and nothing could act on it before the server answers. That would save the name and icon for about 50 ms on a local server and 250 ms at 200 ms of latency.
 
 ## Mismatch: `thread.removed` doesn't say why
 
