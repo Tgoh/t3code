@@ -365,7 +365,7 @@ function GroupRow(props: { row: IRowOf<"group"> }) {
         />
       </button>
       <Show when={props.row.Expanded}>
-        <div class="flex max-h-[min(18rem,50dvh)] flex-col overflow-y-auto">
+        <div class="flex max-h-[min(18rem,50dvh)] flex-col overflow-y-auto ps-4">
           <For each={props.row.Ids}>{(id) => <WorkRow id={id} grouped />}</For>
         </div>
       </Show>

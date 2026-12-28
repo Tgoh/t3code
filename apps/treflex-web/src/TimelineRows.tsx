@@ -1221,6 +1221,14 @@ const ALWAYS_EXPANDS = new Set<IWireTurnItem["type"] | undefined>([
   "file_change",
 ]);
 
+// Follows WorkLogDetails in apps/web/src/components/chat/WorkLog.tsx.
+const detailsClass = (type: IWireTurnItem["type"] | undefined) =>
+  type === "file_change"
+    ? "ms-1 my-0.5"
+    : type !== undefined && INSPECTED_TYPES.has(type)
+      ? "ms-1 mt-0.5 mb-1.5 pb-2"
+      : "ms-7 px-0.5 py-1";
+
 export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean }) {
   const { thread, item, inherited } = useRow(props);
   const session = useProvider(ThreadSession);
@@ -1310,7 +1318,7 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
   const tone = () => view()?.Tone;
   return (
     <article
-      class="group/row relative min-w-0 rounded-md px-0.5 py-0.5 data-grouped:py-0 data-inherited:opacity-70"
+      class="group/row relative min-w-0 rounded-md px-0.5 py-0.5 data-grouped:min-h-7 data-grouped:shrink-0 data-grouped:py-0 data-inherited:opacity-70"
       data-grouped={props.grouped ? "" : undefined}
       data-tone={tone()}
       data-inherited={inherited() ? "" : undefined}
@@ -1359,13 +1367,13 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
           >
             {label()}
             <span
-              class="ml-auto flex size-4 flex-none items-center justify-center"
+              class="ml-auto flex size-4 flex-none items-center justify-center not-in-open:opacity-0 not-in-open:transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 pointer-coarse:opacity-100"
               aria-hidden="true"
             >
-              <ChevronRight class="size-3 text-muted-foreground opacity-70 transition-transform duration-200 in-open:rotate-90" />
+              <ChevronRight class="size-3 text-icon-muted opacity-70 transition-transform duration-200 in-open:rotate-90" />
             </span>
           </summary>
-          <div class="ml-7 pt-0.5 pb-1.5">
+          <div class={detailsClass(item()?.type)}>
             <Show
               when={inspected()}
               fallback={
