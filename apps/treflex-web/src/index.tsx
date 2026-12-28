@@ -93,6 +93,7 @@ import {
   writeProjectFileImpl,
 } from "./Infrastructure/commandsImpl";
 import { storeClosedTabsImpl, storedClosedTabsImpl } from "./Infrastructure/closedTabsMemory";
+import { cloudVoiceImpls } from "./Infrastructure/cloudVoice";
 import { composerFiles } from "./Infrastructure/composerFiles";
 import { storeChangedFilesImpl, storedChangedFilesImpl } from "./Infrastructure/changedFilesMemory";
 import { delayImpl } from "./Infrastructure/delay";
@@ -395,6 +396,9 @@ runtime.registerImplementation(voiceEngineImpl);
 runtime.registerImplementation(voicePrewarmImpl);
 runtime.registerImplementation(voiceModelsImpl);
 runtime.registerImplementation(voiceModelCommandImpl);
+for (const cloudVoiceImpl of cloudVoiceImpls) {
+  runtime.registerImplementation(cloudVoiceImpl);
+}
 runtime.registerImplementation(delayImpl);
 runtime.registerImplementation(addressImpl);
 runtime.registerImplementation(writeAddressImpl);

@@ -5,6 +5,7 @@ import {
   type VoiceInputState,
 } from "@t3tools/client-runtime/voice-input";
 import type {
+  CloudSpeechProvider,
   EnvironmentSpeechStatus,
   PullRequestReviewVerdict,
   ReviewCommentContextRecord,
@@ -293,11 +294,12 @@ export const startDictation = action(function* startDictation(
     });
     return;
   }
-  if (draft.Local.Preferences.VoiceDestination === null) {
+  const destination = draft.Local.Preferences.VoiceDestination;
+  if (destination === null) {
     yield* openView(draft, { Kind: "settings", Page: "voice" });
     return;
   }
-  if (draft.Local.Preferences.VoiceDestination !== "server") return;
+  if (destination === "off") return;
   if (takes && draft.Local.Preferences.RawAudio === null) {
     yield* setPreferences(draft, { RawAudio: false });
     yield* toast({
@@ -315,6 +317,18 @@ export const startDictation = action(function* startDictation(
     StartId: startId,
     Phase: "preparing",
   });
+  if (destination !== "server") {
+    const options = yield* recordingOptions(draft, threadId, field);
+    yield* resource(draft.Local.Dictation, "Voice/Dictation").start({
+      ThreadId: threadId,
+      Field: field ?? undefined,
+      Draft: text,
+      Microphones: yield* microphones(draft),
+      Cloud: plain(destination),
+      ...options,
+    });
+    return;
+  }
   const asked = yield* askList(draft.Local.Dictation);
   const [read, list] = yield* open(
     parallel(attempt(voiceStatusEffect(), ServerError), attempt(voiceModelsEffect(), ServerError)),
@@ -444,16 +458,40 @@ export const submitAfterDictation = action(function* submitAfterDictation(
   if (state.Phase === "recording") yield* resource(draft, "Voice/Dictation").stop();
 });
 
-/** Turning voice off stops audio leaving the device at once, as stock's revoked grant does. */
+/**
+ * A recording made for one destination never goes to another: changing it drops the recording at
+ * once, a failed one kept for a retry included, as stock's revoked grant does.
+ */
 export const setVoiceDestination = action(function* setVoiceDestination(
   draft: IEnvironment,
   destination: IVoiceDestination,
 ): ActionGenerator {
+  const changed = draft.Local.Preferences.VoiceDestination !== destination;
   yield* setPreferences(draft, { VoiceDestination: destination });
-  if (destination === "server") yield* handOff(loadModels(draft.Local.Dictation));
-  else if (!(yield* recordingMark(draft.Local.Dictation)).Attaches)
+  if (changed && !(yield* recordingMark(draft.Local.Dictation)).Attaches)
     yield* cancelDictation(draft.Local.Dictation);
+  if (destination === "server") yield* handOff(loadModels(draft.Local.Dictation));
 });
+
+/** Lets recordings go to a cloud service from now on. Only the person's own pick calls this. */
+export const pickCloudVoice = action(function* pickCloudVoice(
+  draft: IEnvironment,
+  provider: CloudSpeechProvider,
+  model: string | null,
+): ActionGenerator {
+  const Grant = yield* generateGuid();
+  yield* setVoiceDestination(draft, { Provider: provider, Model: model, Grant });
+});
+
+/** Whether the server can transcribe as the destination asks; with none picked, by itself. */
+export function* transcribes(draft: IEnvironment): SelectorGenerator<boolean> {
+  const { VoiceDestination } = draft.Local.Preferences;
+  const can = draft.Replica.Config?.environment.capabilities;
+  if (VoiceDestination === "off") return false;
+  return VoiceDestination === null || VoiceDestination === "server"
+    ? can?.voiceTranscription === true
+    : can?.cloudVoiceTranscription === true;
+}
 
 /** A recording already under way is still attached, as in stock; one still starting is dropped. */
 export const setRawAudio = action(function* setRawAudio(

@@ -12,6 +12,7 @@ import Dictation, {
   startDictation,
   stopDictation,
   submitAfterDictation,
+  transcribes,
 } from "./Dictation";
 import { DictationPill, MicButton } from "./DictationControls";
 import { useDictationKeys, useShowsDraft } from "./dictationPresence";
@@ -63,6 +64,7 @@ export const usePanelVoice = (field: () => IPanelField | null): IFieldVoice =>
 function useVoice(threadId: () => string, field: () => IDictationField | null): IFieldVoice {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
+  const can = useSelect(transcribes, environment);
   const dictation = useProvider(Dictation);
   const current = useSelect(recording, dictation);
   const dispatch = useDispatch();
@@ -79,9 +81,7 @@ function useVoice(threadId: () => string, field: () => IDictationField | null): 
     held,
     busy,
     offered: () =>
-      canCaptureVoice() &&
-      environmentState().Local.Preferences.VoiceDestination === "server" &&
-      environmentState().Replica.Config?.environment.capabilities.voiceTranscription === true,
+      canCaptureVoice() && environmentState().Local.Preferences.VoiceDestination !== null && can(),
     elsewhere: () => held() === null && dictationBusy(current().Phase),
     start: (text) => void dispatch(startDictation, environment, threadId(), text, field()),
     stop: () => void dispatch(stopDictation, dictation),

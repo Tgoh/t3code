@@ -11,10 +11,10 @@ import {
   type IDictationMessage,
   type IDictationPlatform,
   type IDictationRequest,
-  voiceFailureMessage,
   voicePrewarmer,
 } from "./dictation";
 import { serverFailure } from "./serverError";
+import { voiceFailureMessage } from "./voiceHttp";
 
 describe("prewarm", () => {
   const READY = {
