@@ -4,11 +4,16 @@ import { IssueTrackerKind, ProjectId, WS_METHODS } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import type { ResourceImplementation } from "treflex";
+import { implementation, type ResourceImplementation } from "treflex";
 
 import { inEnvironment } from "./commandsImpl";
 import { followLive } from "./followItems";
-import type { IIssueLook, IIssueReference } from "./issues";
+import {
+  type IIssueLook,
+  type IIssueReference,
+  issueCommentsEffect,
+  issueDetailEffect,
+} from "./issues";
 
 const refOf = ({ ProjectId: projectId, Tracker, Host, Scope, Key }: IIssueReference) => ({
   projectId: ProjectId.make(projectId),
@@ -62,6 +67,26 @@ const readLook = (
       ).then((found) => found.find((issue) => issue.key === key) ?? null)
     : inEnvironment(environmentId, request(WS_METHODS.issuesDetail, { ...scope, key }));
 };
+
+export const issueImplementations = [
+  implementation(issueDetailEffect, async ({ EnvironmentId, Reference, Refresh }) => {
+    const detail = await inEnvironment(
+      EnvironmentId,
+      request(WS_METHODS.issuesDetail, {
+        ...refOf(Reference),
+        ...(Refresh ? { refresh: true } : {}),
+      }),
+    );
+    learn(knownIssue(EnvironmentId, Reference), detail);
+    return detail;
+  }),
+  implementation(issueCommentsEffect, ({ EnvironmentId, Reference, Cursor }) =>
+    inEnvironment(
+      EnvironmentId,
+      request(WS_METHODS.issuesComments, { ...refOf(Reference), cursor: Cursor }),
+    ),
+  ),
+];
 
 const connectionStates = Stream.unwrap(
   EnvironmentSupervisor.EnvironmentSupervisor.pipe(

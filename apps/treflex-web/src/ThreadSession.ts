@@ -293,6 +293,7 @@ import {
 } from "./RuntimeRequest";
 import { minute } from "./Infrastructure/clock";
 import { draftModel, projectRuntimeMode } from "./newThreadDefaults";
+import { getDefaultIssuePanel, type IIssuePanel, showIssue } from "./Issue";
 import { linkPullRequest, readyWorkspace, settleWorkspace } from "./newThreadWorkspace";
 import { type IModelStart, sendToModels } from "./SeveralModels";
 import { delay } from "./Infrastructure/delay";
@@ -3723,6 +3724,10 @@ function* readShown(draft: IThreadSession): ActionGenerator {
     yield* followPullRequest(shown.Panel);
     return;
   }
+  if (shown.Kind === "issue") {
+    yield* showIssue(shown.Panel);
+    return;
+  }
   if (shown.Kind === "browser") {
     yield* handOff(browserTabShown(draft.Browser, shown.TabId));
     return;
@@ -4319,6 +4324,10 @@ function rememberedSurface(surface: ISurface): IRememberedSurface {
     }
     case "pullRequests":
       return { Kind: "pullRequests" };
+    case "issue": {
+      const { Reference, Url, DisplayKey } = surface.Panel;
+      return { Kind: "issue", Reference: { ...Reference }, Url, DisplayKey };
+    }
     case "diff": {
       const { ThreadId, Scope, TurnCount, Latest, File, Repository, GitRepository } = surface.Panel;
       const { Commit, ComparesWith, ToolCallId } = surface.Panel;
@@ -4378,6 +4387,11 @@ function* restoredSurface(
     const { Reference, Url, FromList, Tab } = surface;
     const panel = getDefaultPullRequestPanel(draft.EnvironmentId, Reference, Url, FromList, Tab);
     return { Kind: "pullRequest", Panel: yield* entity<IPullRequestPanel>(panel) };
+  }
+  if (surface.Kind === "issue") {
+    const { Reference, Url, DisplayKey } = surface;
+    const panel = getDefaultIssuePanel(draft.EnvironmentId, Reference, Url, DisplayKey);
+    return { Kind: "issue", Panel: yield* entity<IIssuePanel>(panel) };
   }
   if (surface.Kind === "terminal") {
     const { Id, Layout, Launches } = surface;
