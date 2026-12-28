@@ -35,7 +35,6 @@ import {
   type IComposerCaretRequest,
   type IEditQueued,
   type ITypedText,
-  TOGGLE_DICTATION_EVENT,
   TYPE_INTO_COMPOSER_EVENT,
 } from "./composerFocus";
 import { formatContextTokens } from "./compaction";
@@ -63,11 +62,16 @@ import Dictation, {
   dictationBusy,
   cancelDictation,
   editDictation,
+  type IRecording,
   recording,
+  recordsInto,
   sendAfterDictation,
   startDictation as startDictationAction,
   stopDictation,
+  submitAfterDictation,
 } from "./Dictation";
+import { DICTATES, useDictationKeys, useShowsDraft } from "./dictationPresence";
+import { draftOwner, type IDictationField } from "./Infrastructure/dictation";
 import {
   DictationPill,
   DictationPreview,
@@ -207,32 +211,6 @@ function useComposerRequests<T>(name: string, take: (detail: T, event: Event) =>
     const onRequest = (event: Event) => take((event as CustomEvent<T>).detail, event);
     window.addEventListener(name, onRequest);
     return () => window.removeEventListener(name, onRequest);
-  });
-}
-
-function useDictationKeys(
-  toggle: () => void,
-  escape: (event: KeyboardEvent, composingIn: EventTarget | null) => void,
-) {
-  onSettled(() => {
-    let composingIn: EventTarget | null = null;
-    const onCompositionStart = (event: CompositionEvent) => {
-      composingIn = event.target;
-    };
-    const onCompositionEnd = () => {
-      composingIn = null;
-    };
-    const onKeyDown = (event: KeyboardEvent) => escape(event, composingIn);
-    window.addEventListener(TOGGLE_DICTATION_EVENT, toggle);
-    window.addEventListener("keydown", onKeyDown, true);
-    window.addEventListener("compositionstart", onCompositionStart, true);
-    window.addEventListener("compositionend", onCompositionEnd, true);
-    return () => {
-      window.removeEventListener(TOGGLE_DICTATION_EVENT, toggle);
-      window.removeEventListener("keydown", onKeyDown, true);
-      window.removeEventListener("compositionstart", onCompositionStart, true);
-      window.removeEventListener("compositionend", onCompositionEnd, true);
-    };
   });
 }
 
@@ -523,8 +501,18 @@ function StopButton(props: {
   );
 }
 
-function AnswerActions(props: { question: IAnswering }) {
+function AnswerActions(props: {
+  question: IAnswering;
+  /** Null while nothing is being dictated into this answer. */
+  voice: IRecording | null;
+  /** Another answer the request still needs is being dictated. */
+  waits: boolean;
+}) {
   const progress = () => props.question.progress();
+  const incomplete = () => {
+    if (props.voice !== null) return props.voice.Phase === "preparing";
+    return progress().IsLastQuestion ? progress().Answers === null : !progress().CanAdvance;
+  };
   const responding = () => props.question.responding();
   return (
     <>
@@ -552,7 +540,8 @@ function AnswerActions(props: { question: IAnswering }) {
           !props.question.canRespond() ||
           props.question.unconfirmed() ||
           responding() ||
-          (progress().IsLastQuestion ? progress().Answers === null : !progress().CanAdvance)
+          incomplete() ||
+          (progress().IsLastQuestion && props.waits)
         }
       >
         {advanceLabel(progress(), responding())}
@@ -708,10 +697,29 @@ export function Composer(props: {
   const dictation = useProvider(Dictation);
   const dictationRecording = useSelect(recording, dictation);
   const voice = () => dictationRecording();
-  const ownsVoice = () => voice().ThreadId === held().ThreadId && voice().Phase !== "idle";
+  /** The answer on screen; null is the message. */
+  const answerField = (): IDictationField | null => {
+    const question = answering();
+    const id = question?.progress().Question?.id;
+    if (question === undefined || id === undefined) return null;
+    return { Kind: "answer", RequestId: question.requestId, QuestionId: id };
+  };
+  const ownsVoice = () => recordsInto(voice(), held().ThreadId, answerField());
   const dictating = () => ownsVoice() && dictationBusy(voice().Phase);
-  const submittingVoice = () => dictating() && voice().SubmitMode !== null;
+  const submittingVoice = () =>
+    dictating() && (voice().SubmitMode !== null || voice().FieldSubmit !== null);
   const voiceElsewhere = () => !ownsVoice() && dictationBusy(voice().Phase);
+  const otherAnswerDictated = () => {
+    const { ThreadId, Field } = voice();
+    return (
+      voiceElsewhere() &&
+      ThreadId === held().ThreadId &&
+      Field?.Kind === "answer" &&
+      Field.RequestId === answering()?.requestId
+    );
+  };
+  const takesVoice = () => asked()?.allowCustomAnswer !== false && (voiceOffered() || ownsVoice());
+  useShowsDraft(() => (takesVoice() ? draftOwner(held().ThreadId, answerField()) : null));
   const collapsed = () =>
     !answering() &&
     !ownsVoice() &&
@@ -765,6 +773,13 @@ export function Composer(props: {
     if (keys().length > 0) toastManager.add({ type: "info", title: KEYS_BLOCK_SEND });
     const question = answering();
     if (question !== undefined) {
+      const field = answerField();
+      if (dictating() && field !== null) {
+        const submit = { Kind: "answer" as const, BlockedIds: question.blockedIds() };
+        void dispatch(submitAfterDictation, dictation, held().ThreadId, field, submit);
+        return;
+      }
+      if (ownsVoice()) void dispatch(cancelDictation, dictation);
       question.advance();
       return;
     }
@@ -805,25 +820,24 @@ export function Composer(props: {
     dispatch(stopRun, session);
   };
   const startDictation = () => {
-    const text = held().Draft;
+    const draft = text();
     const { start, end } = editor.focused()
       ? editor.selection()
-      : { start: text.length, end: text.length };
-    void dispatch(startDictationAction, environment, held().ThreadId, {
-      Text: text,
-      Start: start,
-      End: end,
-    });
+      : { start: draft.length, end: draft.length };
+    const at = { Text: draft, Start: start, End: end };
+    void dispatch(startDictationAction, environment, held().ThreadId, at, answerField());
   };
+  const canDictate = () =>
+    !voiceElsewhere() && !answerLocked() && answering()?.responding() !== true;
   const [cursor, setCursor] = createSignal<number | null>(0);
   const menu = useComposerMenu(() => held().Draft, cursor);
   const chips = useComposerChips(menu.skills);
   useDictationKeys(
     () => {
-      if (!owns() || answering() || !(voiceOffered() || ownsVoice())) return;
+      if (!owns() || !takesVoice()) return;
       if (dictating()) {
         if (voice().Phase === "recording") void dispatch(stopDictation, dictation);
-      } else if (!voiceElsewhere()) startDictation();
+      } else if (canDictate() && !document.activeElement?.closest(DICTATES)) startDictation();
     },
     (event, composingIn) => {
       if (!dictating()) return;
@@ -1013,19 +1027,23 @@ export function Composer(props: {
     stash.close();
     dispatch(setDraft, session, text, [...records, ...pastedRecords]);
     pastedRecords = [];
-    if (dictating())
-      void dispatch(editDictation, dictation, held().ThreadId, {
-        Text: text,
-        Start: start,
-        End: end,
-      });
+    tellRecording(text, start, end);
+  };
+  const tellRecording = (text: string, start: number, end: number) => {
+    if (!dictating()) return;
+    const edited = { Text: text, Start: start, End: end };
+    void dispatch(editDictation, dictation, held().ThreadId, edited, answerField());
+  };
+  const writeAnswer = (question: IAnswering, text: string, start: number, end: number) => {
+    question.setCustomAnswer(text);
+    tellRecording(text, start, end);
   };
   const replaceDraft = (text: string, caret: number, records: IContextRecord[] = []) => {
     editor.replace(text, caret);
     moveCaret(text, caret);
     const question = answering();
     if (question === undefined) writeDraft(text, caret, caret, records);
-    else question.setCustomAnswer(text);
+    else writeAnswer(question, text, caret, caret);
   };
   const pick = (item: IMenuItem) => {
     const trigger = menu.open();
@@ -1469,7 +1487,7 @@ export function Composer(props: {
             if (!edited) return;
             const question = answering();
             if (question === undefined) writeDraft(value, start, end);
-            else question.setCustomAnswer(value);
+            else writeAnswer(question, value, start, end);
           }}
           onPaste={onPaste}
           copiedContext={copied}
@@ -1599,14 +1617,14 @@ export function Composer(props: {
               <PermissionsChip open={permissionsOpen()} onOpenChange={setPermissionsOpen} />
             </Show>
           </Show>
-          <Show when={!answering() && (voiceOffered() || ownsVoice())}>
+          <Show when={takesVoice()}>
             <Show
               when={ownsVoice()}
               fallback={
                 <MicButton
                   attaches={attachesRecording()}
                   shortcut={navigation.shortcut("composer.dictation")}
-                  disabled={voiceElsewhere()}
+                  disabled={!canDictate()}
                   onStart={startDictation}
                 />
               }
@@ -1614,7 +1632,15 @@ export function Composer(props: {
               <DictationPill dictation={voice()} onRetry={startDictation} />
             </Show>
           </Show>
-          <Show when={answering()}>{(question) => <AnswerActions question={question()} />}</Show>
+          <Show when={answering()}>
+            {(question) => (
+              <AnswerActions
+                question={question()}
+                voice={dictating() ? voice() : null}
+                waits={otherAnswerDictated()}
+              />
+            )}
+          </Show>
           <Show when={props.active}>
             <StopButton
               stopping={stopping()}

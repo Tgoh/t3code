@@ -1,5 +1,5 @@
 import type { VoiceInputPhase, VoiceInputState } from "@t3tools/client-runtime/voice-input";
-import type { SpeechTranscriptionOptions } from "@t3tools/contracts";
+import type { ReviewCommentContextRecord, SpeechTranscriptionOptions } from "@t3tools/contracts";
 import { resolveSpeechVocabulary } from "@t3tools/shared/speech";
 import {
   type ActionGenerator,
@@ -27,7 +27,9 @@ import { createProvider } from "treflex-solid";
 import type { IEnvironment } from "./Environment";
 import type { IDispatchMode } from "./Infrastructure/commandEffects";
 import {
+  draftOwner,
   type IDictationDraft,
+  type IDictationField,
   type IDictationMessage,
   type ITranscript,
   type IVoiceModel,
@@ -58,6 +60,8 @@ declare module "treflex" {
     /** A transcript for a thread's draft, which only the environment can reach. */
     "Dictation/Commit": {
       ThreadId: string;
+      Field: IDictationField | null;
+      Submit: IFieldSubmit | null;
       Spoken: ITranscript;
       Mode: IDispatchMode | null;
       Approvals: string[];
@@ -81,9 +85,18 @@ export function getDefaultDictation(): Omit<IDictation, "$Id"> {
   return { Models: null };
 }
 
+/** What a question's answer or a comment needs to be sent, as it was when that was asked for. */
+export type IFieldSubmit =
+  /** `BlockedIds` are the questions that can't be answered yet. */
+  | { Kind: "answer"; BlockedIds: string[] }
+  | { Kind: "diffNote"; Record: ReviewCommentContextRecord }
+  | { Kind: "fileNote"; Contents: string };
+
 export interface IRecording {
   /** The thread whose draft the recording goes into, whichever thread is on screen. */
   ThreadId: string | null;
+  /** What it goes into in that thread; null is the message box. */
+  Field: IDictationField | null;
   StartId: string | null;
   Phase: VoiceInputPhase;
   Error: string | null;
@@ -94,6 +107,8 @@ export interface IRecording {
   /** The approvals on screen as that send was made, which it declines. */
   SubmitApprovals: string[];
   SubmitFollow: ISendFollow;
+  /** The same for a field: it's submitted once the transcript is in it. */
+  FieldSubmit: IFieldSubmit | null;
   /** The transcript was refused, so the idle that follows it keeps the error showing. */
   HoldError: boolean;
   /** The recording itself goes into the draft, rather than its transcript. */
@@ -102,6 +117,7 @@ export interface IRecording {
 
 const IDLE: IRecording = {
   ThreadId: null,
+  Field: null,
   StartId: null,
   Phase: "idle",
   Error: null,
@@ -110,6 +126,7 @@ const IDLE: IRecording = {
   SubmitMode: null,
   SubmitApprovals: [],
   SubmitFollow: "stay",
+  FieldSubmit: null,
   HoldError: false,
   Attaches: false,
 };
@@ -119,6 +136,8 @@ const recordingMark = transientKind("Voice/Recording", IDLE);
 
 export const STALE_DRAFT =
   "The draft changed while voice input was running. The transcript was not added.";
+/** A question was answered or a comment closed while its words were on their way. */
+export const FIELD_GONE = "This draft is no longer available.";
 export const MISSING_MODEL =
   "No transcription model is installed. Download one in Settings → Voice.";
 
@@ -127,6 +146,16 @@ export const RETRYABLE_TRANSCRIPTIONS = new Set([
   "Could not transcribe this recording.",
   "Voice transcription on this environment failed.",
 ]);
+
+/** Whether the recording, or its error, belongs to this draft. */
+export const recordsInto = (
+  held: IRecording,
+  threadId: string,
+  field: IDictationField | null = null,
+) =>
+  held.Phase !== "idle" &&
+  held.ThreadId !== null &&
+  draftOwner(held.ThreadId, held.Field) === draftOwner(threadId, field);
 
 /** Follows voiceInputBlocksSubmission in packages/client-runtime/src/voice-input/controller.ts. */
 export const dictationBusy = (phase: VoiceInputPhase) =>
@@ -142,12 +171,14 @@ export function* openDictation(draft: IDictation): ActionGenerator {
 function* fail(
   draft: IDictation,
   threadId: string,
+  field: IDictationField | null,
   error: string,
   action: VoiceInputState["errorAction"],
 ): ActionGenerator {
   Object.assign(yield* recordingMark(draft), {
     ...IDLE,
     ThreadId: threadId,
+    Field: field,
     Phase: "error",
     Error: error,
     ErrorAction: action,
@@ -202,12 +233,14 @@ export const startDictation = action(function* startDictation(
   draft: IEnvironment,
   threadId: string,
   text: IDictationDraft,
+  field: IDictationField | null = null,
 ) {
   const state = yield* recordingMark(draft.Local.Dictation);
   if (state.Phase !== "idle" && state.Phase !== "error") return;
   const session = draft.Local.ThreadSessions[threadId];
-  const takes = session !== undefined && (yield* select(takesRecording, session));
-  const retries = state.ThreadId === threadId && RETRYABLE_TRANSCRIPTIONS.has(state.Error ?? "");
+  const takes = field === null && session !== undefined && (yield* select(takesRecording, session));
+  const retries =
+    recordsInto(state, threadId, field) && RETRYABLE_TRANSCRIPTIONS.has(state.Error ?? "");
   if (takes && draft.Local.Preferences.RawAudio === true && !retries) {
     Object.assign(state, { ...IDLE, ThreadId: threadId, Phase: "preparing", Attaches: true });
     yield* resource(draft.Local.Dictation, "Voice/Dictation").record({
@@ -231,7 +264,13 @@ export const startDictation = action(function* startDictation(
     });
   }
   const startId = yield* generateGuid();
-  Object.assign(state, { ...IDLE, ThreadId: threadId, StartId: startId, Phase: "preparing" });
+  Object.assign(state, {
+    ...IDLE,
+    ThreadId: threadId,
+    Field: field,
+    StartId: startId,
+    Phase: "preparing",
+  });
   const asked = yield* askList(draft.Local.Dictation);
   const [read, list] = yield* open(
     parallel(attempt(voiceStatusEffect(), ServerError), attempt(voiceModelsEffect(), ServerError)),
@@ -263,12 +302,13 @@ export const startDictation = action(function* startDictation(
   const missing =
     models === null ? status.state === "missing-model" : !models.some((model) => model.active);
   if (missing) {
-    yield* fail(dictation, threadId, MISSING_MODEL, "settings");
+    yield* fail(dictation, threadId, field, MISSING_MODEL, "settings");
     return;
   }
   const options = yield* recordingOptions(draft, threadId);
   yield* resource(dictation, "Voice/Dictation").start({
     ThreadId: threadId,
+    Field: field ?? undefined,
     Draft: text,
     ...options,
   });
@@ -297,10 +337,11 @@ export const editDictation = action(function* editDictation(
   draft: IDictation,
   threadId: string,
   text: IDictationDraft,
+  field: IDictationField | null = null,
 ): ActionGenerator {
   const state = yield* recordingMark(draft);
-  if (state.ThreadId === threadId && dictationBusy(state.Phase))
-    yield* resource(draft, "Voice/Dictation").edit(threadId, text);
+  if (!recordsInto(state, threadId, field) || !dictationBusy(state.Phase)) return;
+  yield* resource(draft, "Voice/Dictation").edit(threadId, text, field ?? undefined);
 });
 
 export const stopDictation = action(function* stopDictation(draft: IDictation): ActionGenerator {
@@ -326,12 +367,26 @@ export const sendAfterDictation = action(function* sendAfterDictation(
   follow: ISendFollow = "stay",
 ): ActionGenerator {
   const state = yield* recordingMark(draft);
-  if (state.ThreadId !== threadId || !dictationBusy(state.Phase) || state.Phase === "preparing")
-    return;
-  if (state.SubmitMode !== null) return;
+  if (!submittable(state, threadId, null) || state.SubmitMode !== null) return;
   state.SubmitMode = mode;
   state.SubmitApprovals = approvals;
   state.SubmitFollow = follow;
+  if (state.Phase === "recording") yield* resource(draft, "Voice/Dictation").stop();
+});
+
+const submittable = (state: IRecording, threadId: string, field: IDictationField | null) =>
+  recordsInto(state, threadId, field) && dictationBusy(state.Phase) && state.Phase !== "preparing";
+
+/** Submits a question's answer or a comment once what's being said is in it. */
+export const submitAfterDictation = action(function* submitAfterDictation(
+  draft: IDictation,
+  threadId: string,
+  field: IDictationField,
+  submit: IFieldSubmit,
+): ActionGenerator {
+  const state = yield* recordingMark(draft);
+  if (!submittable(state, threadId, field) || state.FieldSubmit !== null) return;
+  state.FieldSubmit = submit;
   if (state.Phase === "recording") yield* resource(draft, "Voice/Dictation").stop();
 });
 
@@ -366,11 +421,13 @@ export function* dropDictation(draft: IDictation, threadId: string): ActionGener
 export const refuseTranscript = action(function* refuseTranscript(
   draft: IDictation,
   threadId: string,
+  field: IDictationField | null = null,
 ): ActionGenerator {
   const state = yield* recordingMark(draft);
   const { Phase } = state;
   if (Phase === "preparing" || Phase === "recording") return;
-  yield* fail(draft, threadId, STALE_DRAFT, "retry");
+  if (field === null) yield* fail(draft, threadId, null, STALE_DRAFT, "retry");
+  else yield* fail(draft, threadId, field, FIELD_GONE, null);
   state.HoldError = Phase !== "idle" && Phase !== "error";
 });
 
@@ -391,13 +448,19 @@ export const Dictation = action(function* Dictation(
 
 named("Voice", { Dictation });
 
+const plain = <T>(held: T): T => JSON.parse(JSON.stringify(held)) as T;
+
 function* apply(draft: IDictation, message: IDictationMessage): ActionGenerator {
   const state = yield* recordingMark(draft);
   if (message.Kind === "commit") {
     const mode = state.SubmitMode;
+    const submit = plain(state.FieldSubmit);
     state.SubmitMode = null;
+    state.FieldSubmit = null;
     yield* publishToNearest(draft, "Dictation/Commit", {
       ThreadId: message.ThreadId,
+      Field: message.Field ?? null,
+      Submit: submit,
       Spoken: message.Spoken,
       Mode: mode,
       Approvals: [...state.SubmitApprovals],
@@ -425,6 +488,8 @@ function* apply(draft: IDictation, message: IDictationMessage): ActionGenerator 
   if (message.Phase === "idle" && state.Phase === "preparing") return;
   const startedAt =
     message.Phase !== "recording" ? null : (state.StartedAt ?? (yield* clockNowEffect()));
+  if (message.Phase === "idle") state.Field = null;
+  if (message.Phase === "idle" || message.Phase === "error") state.FieldSubmit = null;
   Object.assign(state, {
     ThreadId: message.Phase === "idle" ? null : (message.ThreadId ?? state.ThreadId),
     Phase: message.Phase,

@@ -70,6 +70,15 @@ const SIZES = {
   "icon-xs": [
     "size-7 sm:size-6 not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-4 sm:not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-3.5",
   ],
+  "icon-xs-pill": [
+    "size-6 sm:size-5",
+    {
+      radius: "rounded-full",
+      beforeRadius: "before:rounded-full",
+      svg: "[&_svg:not([class*='size-'])]:size-4",
+      smSvg: "sm:[&_svg:not([class*='size-'])]:size-3.5",
+    },
+  ],
   lg: ["h-10 px-[calc(--spacing(3.5)-1px)] sm:h-9"],
   micro: [
     "h-5 px-[calc(--spacing(1.5)-1px)]",
@@ -106,6 +115,18 @@ const SIZES = {
     "h-7 px-[calc(--spacing(2)-1px)] sm:h-6",
     {
       gap: "gap-1.5",
+      text: "text-sm",
+      smText: "sm:text-xs",
+      svg: "[&_svg:not([class*='size-'])]:size-4",
+      smSvg: "sm:[&_svg:not([class*='size-'])]:size-3.5",
+    },
+  ],
+  "xs-pill": [
+    "h-6 px-[calc(--spacing(2)-1px)] sm:h-5",
+    {
+      gap: "gap-1",
+      radius: "rounded-full",
+      beforeRadius: "before:rounded-full",
       text: "text-sm",
       smText: "sm:text-xs",
       svg: "[&_svg:not([class*='size-'])]:size-4",
