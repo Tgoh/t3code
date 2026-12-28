@@ -8,6 +8,7 @@ import { onTestFinished, describe, expect, it, vi } from "vite-plus/test";
 import Environment from "./Environment";
 import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireShellItem } from "./Infrastructure/wire";
+import { LinkedPullRequestRows } from "./LinkedPullRequestRows";
 import { openPullRequest, openPullRequests } from "./LinkedPullRequests";
 import { LinkedPullRequestsPanel } from "./LinkedPullRequestsPanel";
 import { LinkPullRequestDialogHost, openLinkDialog } from "./LinkPullRequestDialog";
@@ -149,6 +150,9 @@ async function shown(
             <div data-panel>
               <LinkedPullRequestsPanel />
             </div>
+            <div data-details>
+              <LinkedPullRequestRows branch={null} />
+            </div>
             <div data-hover>
               <PullRequestLines
                 links={
@@ -268,19 +272,30 @@ describe("linked pull requests", () => {
     ]);
   });
 
-  it("stops watching from the menu", async () => {
+  it("stops watching from the menu and from the details card, only while it's open", async () => {
     const app = await shown([link(1, { watch: WATCH })]);
+    const stop = {
+      Kind: "watchPullRequest",
+      Host: "github.com",
+      Repository: "acme/app",
+      Number: 1,
+      Watching: false,
+    };
+    await app.press("Stop watching #1");
     await app.press("Actions for #1");
     await app.press("Stop watching");
-    expect(app.sent()).toEqual([
-      {
-        Kind: "watchPullRequest",
-        Host: "github.com",
-        Repository: "acme/app",
-        Number: 1,
-        Watching: false,
-      },
-    ]);
+    expect(app.sent()).toEqual([stop, stop]);
+    await app.send([link(1, { watch: WATCH }, { state: "merged" })]);
+    expect(app.host.querySelector('[aria-label="Stop watching #1"]')).toBeNull();
+  });
+
+  it("folds the others below the current one in the details card", async () => {
+    const app = await shown([link(1), link(2), link(3)]);
+    expect(app.numbers("[data-details]")).toHaveLength(1);
+    await app.press("Show 2 more");
+    expect(new Set(app.numbers("[data-details]"))).toEqual(new Set(["1", "2", "3"]));
+    await app.press("Show less");
+    expect(app.numbers("[data-details]")).toHaveLength(1);
   });
 
   it("are summed up on the sidebar's row, which opens the one or lists several", async () => {

@@ -65,7 +65,8 @@ import GitWork, {
 } from "./GitWork";
 import { DetailsIssueRows } from "./LinkedIssueRows";
 import { threadIssues } from "./LinkedIssues";
-import { BranchPullRequestRow } from "./LinkedPullRequestRows";
+import { LinkedPullRequestRows } from "./LinkedPullRequestRows";
+import { detailsPullRequests, threadPullRequests } from "./LinkedPullRequests";
 import type { IOpenThread } from "./OpenThread";
 import { useOverlays } from "./overlays";
 import ThreadDetails, {
@@ -512,6 +513,8 @@ const Body = (props: IDetailsProps) => {
   // With the machine row hidden, this one still says where the thread runs.
   const showsWorkspace = () =>
     full() && visible().workspace && (offersWorkspaces() || !visible().environment);
+  const links = useSelect(threadPullRequests, session);
+  const showsLinked = () => detailsPullRequests(links()).Current !== null;
   const showsScripts = () => visible().scripts;
   const showsChanges = () => visible().changes && !quiet();
   // Follows quietEmptyDraft in apps/web/src/components/GitActionsControl.tsx.
@@ -725,14 +728,19 @@ const Body = (props: IDetailsProps) => {
           </section>
         </Show>
 
+        <Show when={!branches.isRepo() && visible().branch && showsLinked()}>
+          <section class={full() ? SECTION : UNDIVIDED_SECTION} aria-label="Pull requests">
+            <LinkedPullRequestRows branch={null} />
+          </section>
+        </Show>
         <Show when={branches.isRepo() && (visible().branch || showsGitActions() || showsChanges())}>
           <section class={full() ? SECTION : UNDIVIDED_SECTION} aria-label="Version Control">
             <Show when={visible().branch}>
               <branches.Trigger class={ROW} labelClass={LABEL}>
                 <ChevronDown class="ml-auto" />
               </branches.Trigger>
-              <Show when={!branches.showsBase() && openPullRequest()}>
-                {(pr) => <BranchPullRequestRow pr={pr()} />}
+              <Show when={!branches.showsBase()}>
+                <LinkedPullRequestRows branch={openPullRequest()} />
               </Show>
               <DetailsIssueRows />
             </Show>
