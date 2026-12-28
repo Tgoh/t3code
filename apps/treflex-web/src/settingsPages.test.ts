@@ -109,16 +109,37 @@ describe("settings rows", () => {
     expect(row("sidebarAutoSettleAfterDays").Visible?.(off)).toBe(false);
   });
 
-  it("read a null workspace mode as Default and write Default back as null", () => {
+  it("read an unset workspace mode as what it resolves to, and reset a set one to unset", () => {
     const workspace = row("defaultThreadEnvMode");
-    expect(workspace.Read(held(serverSettings({ defaultThreadEnvMode: null })))).toBe("");
-    expect(workspace.Read(held(serverSettings({ defaultThreadEnvMode: "worktree" })))).toBe(
-      "worktree",
-    );
-    expect(workspace.Write("", held())).toEqual({
+    const unset = held();
+    const chosen = held(serverSettings({ defaultThreadEnvMode: "worktree" }));
+    expect(workspace.Read(unset)).toBe("local");
+    expect(rowReset(workspace, unset)).toBeNull();
+    expect(workspace.Read(chosen)).toBe("worktree");
+    expect(rowReset(workspace, chosen)).toEqual({
       Store: "server",
       Patch: { defaultThreadEnvMode: null },
     });
+  });
+
+  it("reset a model setting only once it differs, and leave the separate ones to their switch", () => {
+    const model = { instanceId: "claudeAgent", model: "claude-haiku-5-5" };
+    const reset = (id: string, patch = {}) => rowReset(row(id), held(serverSettings(patch)));
+    expect(reset("defaultModelSelection")).toBeNull();
+    expect(reset("defaultModelSelection", { defaultModelSelection: model })).toEqual({
+      Store: "server",
+      Patch: { defaultModelSelection: null },
+    });
+    expect(reset("textGenerationModelSelection")).toBeNull();
+    expect(reset("textGenerationModelSelection", { textGenerationModelSelection: model })).toEqual({
+      Store: "server",
+      Patch: {
+        textGenerationModelSelection: DEFAULT_SERVER_SETTINGS.textGenerationModelSelection,
+      },
+    });
+    expect(
+      reset("sourceControlWriterModelSelection", { sourceControlWriterModelSelection: model }),
+    ).toBeNull();
   });
 
   it("read and write idle compaction in the form each server stores, offering Never only where it can be stored", () => {

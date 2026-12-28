@@ -49,10 +49,10 @@ const selectable = (entries: IEntry[]) =>
 
 // Follows resolveProjectDefaultProviderModelSelection, providerInstanceEntriesFor and
 // getDefaultProviderInstanceModel in apps/web/src/providerInstances.ts.
-function projectProviderDefault(
+export function projectProviderDefault(
   providers: readonly ServerProvider[],
   settings: ServerSettings,
-  projectId: ProjectId,
+  projectId: ProjectId | null,
 ): ModelSelection | null {
   const byDriver = new Map<string, IEntry[]>();
   for (const provider of providers) {
