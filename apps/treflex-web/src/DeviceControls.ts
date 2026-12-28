@@ -31,7 +31,7 @@ export const getDefaultDeviceControls = (
   Pending: false,
 });
 
-type IActionBody = DeviceActionInput extends infer A
+export type IDeviceChange = DeviceActionInput extends infer A
   ? A extends { readonly type: string }
     ? Omit<A, "hostId" | "deviceId">
     : never
@@ -52,7 +52,7 @@ export const readDeviceDetail = action(function* readDeviceDetail(
 
 /** Changes one thing at a time: a change asked for during another is dropped. */
 export const changeDevice = action(
-  function* changeDevice(draft: IDeviceControls, body: IActionBody): OpenGenerator<boolean> {
+  function* changeDevice(draft: IDeviceControls, body: IDeviceChange): OpenGenerator<boolean> {
     if (draft.Pending || draft.Detail === null) return false;
     draft.Pending = true;
     draft.Error = null;

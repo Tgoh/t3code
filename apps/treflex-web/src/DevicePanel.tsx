@@ -63,6 +63,11 @@ export default function DevicePanel(props: { surface: Extract<ISurface, { Kind: 
     return device === null ? null : deviceKey(device);
   };
   const hostOf = (hostId: string) => state()?.hosts.find((host) => host.id === hostId);
+  const diagnosticsOf = (hostId: string) => {
+    const held = state();
+    if (held === null) return undefined;
+    return hostDiagnostics(held).find((one) => one.HostId === hostId)?.Detail;
+  };
   const starting = () =>
     (state()?.bootingDevices ?? []).filter((one) => one.threadId === sessionState().ThreadId);
   const loading = () => {
@@ -145,6 +150,7 @@ export default function DevicePanel(props: { surface: Extract<ISurface, { Kind: 
                       <DeviceWorkspace
                         device={device()}
                         host={hostOf(device().hostId)}
+                        hostDiagnostics={diagnosticsOf(device().hostId)}
                         onClose={() => void dispatch(closeSurfaces, session, [id()])}
                         onPowerOff={() =>
                           void dispatch(powerOffDevice, session, {
