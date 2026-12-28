@@ -76,9 +76,7 @@ For Tam to pick from: cancelling a running push; host pressure warnings; drag-to
 
 Each item groups related gaps from `issues.md`, which lists them in full. They can run in parallel, apart from items that touch the same view.
 
-- **The rest of Workflows** (`apps/web/src/components/workflows`), in this order. The inbox, runs, links in, agents' threads and definitions are done.
-  1. The opening block of a workflow's own thread (`WorkflowOpeningBlock`).
-  2. A run's linked issues and pull requests beside it, with the L key, and "Workflow runs" in those views (`WorkflowRunsAbout.tsx`).
+- **The rest of Workflows** (`apps/web/src/components/workflows`): a run's linked issues and pull requests beside it, with the L key, and "Workflow runs" in those views (`WorkflowRunsAbout.tsx`).
 - **Terminal.** See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
 - **Pull requests.** The tab reads a pull request. What remains, each piece able to go live alone:
   - Acting on one: approve, merge, comment, reply, resolve, react, edit, reviewers and labels, update the branch, the stack menu, the Fix buttons, and the notice that new commits were pushed.

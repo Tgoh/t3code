@@ -246,6 +246,7 @@ import {
   Files,
 } from "./ThreadSession";
 import { getDefaultScriptEdits, type IScriptEdits, threadScripts } from "./ScriptEdits";
+import { workflowParentId } from "./workflowOpening";
 import type { IDefinitionDraft, IWorkflowsPage } from "./WorkflowsPage";
 import type { IEnvironmentSession } from "./Infrastructure/environmentInfo";
 
@@ -547,6 +548,21 @@ function approvingThreads(draft: IEnvironment): Set<string> {
   );
 }
 
+/** The threads that started a placed thread's workflow, which hold how its agents stand. */
+function workflowParents(draft: IEnvironment): Set<string> {
+  return new Set(
+    [...placedThreads(draft).keys()].flatMap((threadId) => {
+      const thread = draft.Replica.OpenThreads[threadId];
+      const parentId = thread === undefined ? null : workflowParentId(thread);
+      return parentId === null ? [] : [parentId];
+    }),
+  );
+}
+
+/** The threads read for what a placed thread shows of them. */
+const besidePlaced = (draft: IEnvironment): Set<string> =>
+  new Set([...approvingThreads(draft), ...workflowParents(draft)]);
+
 /**
  * Opens the Workflows page's thread in the main view, for what goes in the right panel: that's the
  * selected thread's, which the page covers.
@@ -560,19 +576,20 @@ export const leaveWorkflows = action(function* leaveWorkflows(
 
 /**
  * Whether a thread's stream stays open: while it's selected or beside the selected one, covered by
- * a page or not, while it asks one of those for approval, or while its session waits on the stream.
+ * a page or not, while it asks one of those for approval or started its workflow, or while its
+ * session waits on the stream.
  * For which thread the person can see use `visibleThreadId`, and for where they are, `shownPlace`.
  */
 function* isLive(draft: IEnvironment, threadId: string): ActionGenerator<boolean> {
-  if (placedThreads(draft).has(threadId) || approvingThreads(draft).has(threadId)) return true;
+  if (placedThreads(draft).has(threadId) || besidePlaced(draft).has(threadId)) return true;
   const session = draft.Local.ThreadSessions[threadId];
   return session !== undefined && (yield* select(awaitsStream, session));
 }
 
 /**
  * Closes the stream of every thread that isn't live and opens those of the selected thread, the one
- * beside it and any below them asking for approval. Whatever changes one of those, or a wait on a
- * stream, calls it after.
+ * beside it, any below them asking for approval and any that started their workflow. Whatever
+ * changes one of those, or a wait on a stream, calls it after.
  */
 export const followLive = action(function* followLive(draft: IEnvironment): ActionGenerator {
   // A fresh session restores its panel's tabs, which place a side thread too.
@@ -593,7 +610,7 @@ export const followLive = action(function* followLive(draft: IEnvironment): Acti
     yield* openStream(draft, threadId);
     yield* followBrowserAt(draft, session, place);
   }
-  for (const threadId of approvingThreads(draft))
+  for (const threadId of besidePlaced(draft))
     if (!placed.has(threadId)) yield* openStream(draft, threadId);
 });
 
@@ -1777,6 +1794,12 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   },
   *"Thread/TurnsChanged"(draft, { ThreadId }) {
     yield* followToolCalls(draft, ThreadId);
+    // A thread's script, which names its workflow's parent, is only here once it's read.
+    const thread = draft.Replica.OpenThreads[ThreadId];
+    const placed = placedThreads(draft);
+    const parentId =
+      thread === undefined || !placed.has(ThreadId) ? null : workflowParentId(thread);
+    if (parentId !== null && !placed.has(parentId)) yield* openStream(draft, parentId);
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session === undefined) return;
     if (Object.keys(session.QueuedEdits).length > 0) yield* handOff(settleQueuedEdits(session));
