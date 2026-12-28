@@ -1,4 +1,5 @@
 import type { JSX } from "@solidjs/web";
+import { AuthAdministrativeClientScopes } from "@t3tools/contracts";
 import { action, type ActionGenerator, createTestRuntime, type Entity } from "treflex";
 import { TreflexProvider } from "treflex-solid";
 
@@ -33,7 +34,7 @@ export function featureTree(
         $Id: "Tree/Environment",
         EnvironmentId: "env-1",
         Hostname: "host.example",
-        Session: { authenticated: true, permissions: [] },
+        Session: { authenticated: true, permissions: [...AuthAdministrativeClientScopes] },
         Replica: {
           $Id: "Tree/Replica",
           Shell: { $Id: "Tree/Shell", Threads: {}, Projects: {} },

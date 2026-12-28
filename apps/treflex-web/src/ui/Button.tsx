@@ -146,6 +146,14 @@ const VARIANTS = {
     "border-transparent bg-black/65 text-white shadow-sm ring-1 ring-white/20 [:hover,[data-pressed]]:bg-black/80",
     { iconColor: CURRENT_ICON, ring: "focus-visible:ring-white" },
   ],
+  "media-action": [
+    MEDIA_NAVIGATION,
+    {
+      iconColor: CURRENT_ICON,
+      ring: "focus-visible:ring-white",
+      ringOffset: "focus-visible:ring-offset-transparent",
+    },
+  ],
   "media-navigation": [
     MEDIA_NAVIGATION,
     {

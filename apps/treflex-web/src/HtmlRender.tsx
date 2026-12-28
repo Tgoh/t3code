@@ -47,7 +47,7 @@ import { createEffect, createMemo, createSignal, onSettled, Show, untrack } from
 import type { IColorScheme } from "./colorScheme";
 import Environment from "./Environment";
 import { Maximize2, Minus, Plus, X } from "./icons";
-import { ImageDialog } from "./ImageDialog";
+import { MediaDialog } from "./ImageDialog";
 import { clockNow } from "./timestamps";
 import { EMPTY_MEDIA_URL, type IMediaUrl, loadMediaUrl, MIN_URL_LIFE_MS } from "./markdownImage";
 import { Button } from "./ui/Button";
@@ -298,7 +298,9 @@ function HtmlRenderDocument(props: {
   );
   const [frame, setFrame] = createSignal<HTMLIFrameElement>();
   const [loaded, setLoaded] = createSignal(false);
-  const [image, setImage] = createSignal<{ src: string; name: string } | null>(null);
+  const [image, setImage] = createSignal<ReturnType<typeof readHtmlRenderImageRequest> | null>(
+    null,
+  );
   const post = (message: unknown) => frame()?.contentWindow?.postMessage(message, "*");
   const mac = isMacPlatform(navigator.platform);
   const resolve = (shortcut: KeybindingShortcut): HtmlRenderShortcut => ({
@@ -397,7 +399,7 @@ function HtmlRenderDocument(props: {
       return;
     }
     const request = readHtmlRenderImageRequest(event.data);
-    if (request !== undefined) setImage(request.images[request.index] ?? null);
+    if (request !== undefined) setImage(request);
   };
   // Listens from the ref, before the first load, since a fast page posts its height at once.
   const attach = cleanupRef((element: HTMLIFrameElement) => {
@@ -434,7 +436,16 @@ function HtmlRenderDocument(props: {
       />
       <Presence when={image()}>
         {(shown) => (
-          <ImageDialog src={shown().src} alt={shown().name} onClose={() => setImage(null)} />
+          <MediaDialog
+            items={shown().images.map(({ src, name }) => ({
+              Kind: "image",
+              Name: name,
+              Src: src,
+              Source: { Direct: src },
+            }))}
+            index={shown().index}
+            onClose={() => setImage(null)}
+          />
         )}
       </Presence>
     </>

@@ -510,6 +510,8 @@ export interface IThreadSession extends Entity<IThreadSession> {
   /** Starts the server hasn't confirmed, by what was asked of it. */
   ModelStarts?: Record<string, IModelStart>;
   RuntimeMode: IWireRuntimeMode | null;
+  /** Counts the times the workspace may have changed, for the images its thread shows from it. */
+  FilesRevision?: number;
   /** The next send skips the compaction the composer offers. */
   KeepFullHistory: boolean;
   /** `/clear` was used, so the next send starts a new provider session. */

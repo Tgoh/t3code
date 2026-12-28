@@ -69,6 +69,10 @@ function authoredSizeStyle(width: number | null, height: number | null) {
   return undefined;
 }
 
+/** What an image can load from as it is. Anything else is a path, for `HtmlImage` to look up. */
+const WEB_SOURCE = /^(?:https?:|data:|\/\/)/i;
+const DRIVE_PATH = /^[a-z]:[\\/]/i;
+
 const isThreadHref = (href: string) => parseThreadLinkHref(href, appOrigins()) !== null;
 
 // Any other href may be a file path an agent named, and following it would leave the app and lose
@@ -80,6 +84,13 @@ DOMPurify.addHook("beforeSanitizeAttributes", (node) => {
   node.removeAttribute("data-thread-href");
   node.removeAttribute("data-file-href");
   node.removeAttribute("data-workflow-href");
+  node.removeAttribute("data-file-src");
+  if (node.nodeName === "IMG") {
+    const sources = ["src", ...SCHEME_SOURCES].map((name) => node.getAttribute(name)?.trim() ?? "");
+    if (!sources.some((source) => source !== "" && !WEB_SOURCE.test(source))) return;
+    node.removeAttribute("src");
+    node.setAttribute("data-file-src", sources[0]!);
+  }
   if (node.nodeName !== "A") return;
   const href = node.getAttribute("href")?.trim() ?? "";
   if (href === "" || href.startsWith("#")) return;
@@ -104,8 +115,8 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
       (node as HTMLElement).style.setProperty(name, String(value));
     for (const name of SCHEME_SOURCES) {
       const url = node.getAttribute(name);
-      if (url !== null && !ALLOWED_URI_REGEXP.test(url) && !/^data:image\//i.test(url))
-        node.removeAttribute(name);
+      if (url === null || (node.hasAttribute("data-file-src") && DRIVE_PATH.test(url))) continue;
+      if (!ALLOWED_URI_REGEXP.test(url) && !/^data:image\//i.test(url)) node.removeAttribute(name);
     }
   }
   if (node.nodeName === "INPUT") {

@@ -154,6 +154,47 @@ function takeFileLinks(container: HTMLElement): IFileLinkMount[] {
   });
 }
 
+interface IImageMount {
+  Source: HTMLElement;
+  Place: HTMLElement;
+  /** Nothing else is in its paragraph. */
+  Standalone: boolean;
+  Key: string;
+}
+
+const isAlone = (image: Element, container: Element) => {
+  const block = image.closest("p, div, li, td, th, figure") ?? container;
+  return block.querySelectorAll("img").length === 1 && !block.textContent?.trim();
+};
+
+/**
+ * Takes the images that name files out of the page for `Place` to hold. One that `held` already
+ * has keeps its place, so a reply being written doesn't load it again with every word.
+ */
+function takeImages(container: HTMLElement, held: readonly IImageMount[]): IImageMount[] {
+  const kept = [...held];
+  const found = Array.from(
+    container.querySelectorAll<HTMLElement>("img[data-file-src]"),
+    (image) => ({ image, standalone: isAlone(image, container) }),
+  );
+  return found.map(({ image, standalone }) => {
+    const key = `${standalone} ${image.outerHTML}`;
+    const at = kept.findIndex((mount) => mount.Key === key);
+    const [mount] = at < 0 ? [] : kept.splice(at, 1);
+    if (mount !== undefined) {
+      image.replaceWith(mount.Place);
+      return mount;
+    }
+    const place = document.createElement("span");
+    for (const name of ["id", "data-fragment"]) {
+      const value = image.getAttribute(name);
+      if (value !== null) place.setAttribute(name, value);
+    }
+    image.replaceWith(place);
+    return { Source: image, Place: place, Standalone: standalone, Key: key };
+  });
+}
+
 const INPUT = /<input\b[^>]*>/g;
 const CHECKED = ' checked=""';
 
@@ -172,6 +213,7 @@ export function RawHtml(props: {
   markup: string;
   class: string;
   fileLink: (source: HTMLElement) => JSX.Element;
+  image: (source: HTMLElement, standalone: boolean) => JSX.Element;
   onClick?: JSX.EventHandler<HTMLDivElement, MouseEvent>;
   /**
    * Makes the checkboxes with a `data-task` work, told that number. Fixed for the mount. False
@@ -185,6 +227,8 @@ export function RawHtml(props: {
   const [element, setElement] = createSignal<HTMLDivElement>();
   const [tables, setTables] = createSignal<ITableMount[]>([]);
   const [links, setLinks] = createSignal<IFileLinkMount[]>([]);
+  const [images, setImages] = createSignal<IImageMount[]>([]);
+  let heldImages: IImageMount[] = [];
   createRenderEffect(
     () => {
       const container = element();
@@ -209,7 +253,9 @@ export function RawHtml(props: {
           input.name = "markdown-task";
           input.setAttribute("aria-label", "Toggle task");
         }
-      // First, while the tables' own links are still in the container.
+      // While the tables are still in the container, and before a link takes its images out of it.
+      heldImages = takeImages(container, heldImages);
+      setImages(heldImages);
       setLinks(takeFileLinks(container));
       setTables(wrapTables(container));
     },
@@ -241,6 +287,11 @@ export function RawHtml(props: {
       </For>
       <For each={links()}>
         {(mount) => <Portal mount={mount.Place}>{props.fileLink(mount.Source)}</Portal>}
+      </For>
+      <For each={images()}>
+        {(mount) => (
+          <Portal mount={mount.Place}>{props.image(mount.Source, mount.Standalone)}</Portal>
+        )}
       </For>
     </>
   );
