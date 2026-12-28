@@ -294,6 +294,20 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** seen in treflex on 2026-12-28 while it had stock's padding. Stock has the same classes; not looked at there.
 - **Treflex:** not affected; `BrowserStart.tsx` has more padding at the top.
 
+## Local servers: one an agent started is never listed on Windows
+
+- **Where:** `agentsPossible` in `scanUnlocked`, `apps/server/src/preview/PortScanner.ts`.
+- **What goes wrong:** it is always false on Windows, so the scan looks only for servers started in a terminal. A server an agent started is missing from the browser's empty page and from a thread's servers. The same file does find those servers on Windows for `hasAgentServerForThreads`, so leaving them out may be meant to save work on each scan.
+- **Status:** a missing server seen in stock web and treflex on 2026-12-28, on Windows; the cause found by reading the code.
+- **Treflex:** shares it, as the list is the server's.
+
+## Floating preview: a mouse can barely drag it
+
+- **Where:** the handle's pill in `apps/web/src/components/preview/ThreadPreviewMiniPlayer.tsx`.
+- **What goes wrong:** pointing at the dot to drag it shows the pill, whose close button then sits under the pointer and keeps the press. Only the pill's thin edge drags the player.
+- **Status:** reproduced in stock web on 2026-12-28, at 1440 by 900.
+- **Treflex:** not affected; the pill in `BrowserFloat.tsx` has a grip.
+
 ## Subagent approvals: a long subagent name runs off the card on a phone
 
 - **Where:** `ChildApproval` in `apps/web/src/components/chat/ChildThreadApprovals.tsx`, whose `InlineButton` never wraps.

@@ -118,6 +118,7 @@ import { createMediaQuery, enterPanel, PANEL_SHEET_QUERY } from "./viewport";
 import { newThread, startSideChat } from "./Environment";
 import { setPreferences, toggleViewportDebug } from "./Preferences";
 
+const BrowserFloat = lazy(() => import("./BrowserFloat"));
 const BrowserPanel = lazy(() => import("./BrowserPanel"));
 const DiffPanel = lazy(() => import("./DiffPanel"));
 const AttachmentPreview = lazy(async () => ({
@@ -1174,6 +1175,13 @@ const ThreadBodyBody = () => {
             branch={threadState().Thread?.branch ?? null}
             running={turnState() !== null}
           />
+          <Show when={sessionPanels().FloatTabId} keyed>
+            {(tabId) => (
+              <Loading>
+                <BrowserFloat tabId={tabId} stage={stage} />
+              </Loading>
+            )}
+          </Show>
         </ThreadConversation>
         <Show when={terminalOpen()}>
           <TerminalPanel state={sessionState().Terminal} />

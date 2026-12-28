@@ -4,7 +4,7 @@ import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 import Environment from "./Environment";
 import type { IThreadMenuItem } from "./HeaderActions";
 import { useNavigation } from "./navigation";
-import { detailsLayout } from "./threadDetailsLayout";
+import { detailsLayout, type IChatLane } from "./threadDetailsLayout";
 import { DetailsSurface, ThreadDetailsCard } from "./ThreadDetailsPanel";
 import ThreadSession, {
   closeDetailsPopover,
@@ -24,6 +24,8 @@ export function createDetailsStage() {
   const sessionPanels = useSelect(panels, session);
   const [size, setSize] = createSignal({ Width: 0, Height: 0 });
   const [anchor, setAnchor] = createSignal<HTMLElement>();
+  const [card, setCard] = createSignal<HTMLElement>();
+  const [reflow, setReflow] = createSignal<{ Lane: () => IChatLane } | null>(null);
   const open = () => environmentState().Local.Preferences.DetailsOpen;
   const layoutOf = (at: { Width: number; Height: number }) =>
     detailsLayout({ ...at, Padding: 48, MaxChatWidth: 736, Open: open() });
@@ -33,14 +35,21 @@ export function createDetailsStage() {
   return {
     anchor,
     setAnchor,
+    card,
+    setCard,
+    /** Has the chat make room for a floating player as well as the card. */
+    setReflow,
     inline: () => layout().Inline,
     shown,
     height: () => Math.max(0, size().Height - (layout().Inline ? 24 : 52)),
-    stageClass: () => ({ "with-details": inline() }),
-    stageStyle: () => ({
-      "--details-shift": `${layout().Shift}px`,
-      "--details-lane": layout().LaneWidth === null ? undefined : `${layout().LaneWidth}px`,
-    }),
+    stageClass: () => ({ "with-details": inline() || reflow() !== null }),
+    stageStyle: () => {
+      const { Shift, LaneWidth } = reflow()?.Lane() ?? layout();
+      return {
+        "--details-shift": `${Shift}px`,
+        "--details-lane": LaneWidth === null ? undefined : `${LaneWidth}px`,
+      };
+    },
     // The session toggles the card by whether it fits, which only the stage can measure.
     measure: (at: { Width: number; Height: number }) => {
       setSize(at);
@@ -76,6 +85,7 @@ export function StageDetails(props: {
     <Show when={sessionState().Details} keyed>
       {(details) => (
         <DetailsSurface
+          cardRef={props.stage.setCard}
           inline={props.stage.inline()}
           shown={props.stage.shown()}
           covered={sessionPanels().RightPanelMaximized}
