@@ -71,7 +71,7 @@ export function AudioChip(
       <Show
         when={player.open()}
         fallback={
-          <span dir="ltr" class="max-w-72 min-w-0">
+          <span dir="ltr" class="max-w-72 min-w-0 self-baseline">
             <MiddleTruncate value={props.name} />
           </span>
         }
@@ -80,7 +80,7 @@ export function AudioChip(
           <button
             type="button"
             dir="ltr"
-            class={`group/chip min-w-0 cursor-pointer rounded-sm text-left focus-visible:outline-2 focus-visible:outline-current ${props.bubble ? "flex-1" : "max-w-72"}`}
+            class={`group/chip min-w-0 cursor-pointer self-baseline rounded-sm text-left focus-visible:outline-2 focus-visible:outline-current ${props.bubble ? "flex-1" : "max-w-72"}`}
             aria-label={`${failed() && !props.onOpen ? "Retry" : "Preview"} ${props.name}`}
             onClick={() => {
               player.pause();
