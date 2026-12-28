@@ -104,6 +104,7 @@ import { TerminalPanel, useTerminalMenuItem } from "./TerminalPanel";
 import { ThreadBanners } from "./ThreadBanners";
 import { CHAT_STAGE, ThreadView } from "./ThreadView";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/Empty";
+import { installMenuPress } from "./ui/menuPress";
 import { MiddleTruncate } from "./ui/MiddleTruncate";
 import { BREADCRUMB, CRUMB_MUTED, CRUMB_SEPARATOR, CRUMB_TITLE, PageHeader } from "./ui/PageHeader";
 import { Presence, usePresence } from "./ui/Presence";
@@ -600,6 +601,7 @@ const EnvironmentViewBody = () => {
   window.addEventListener("keydown", onPasteAsTextKey, true);
   window.addEventListener("paste", onPaste, true);
   document.addEventListener("pointerdown", onPointerDown, true);
+  onCleanup(installMenuPress());
   const onBeforeUnload = (event: BeforeUnloadEvent) => {
     const { FileDrafts, WorkflowDrafts } = environmentState().Local;
     if (Object.values(WorkflowDrafts).some((edit) => edit.Text !== null)) event.preventDefault();

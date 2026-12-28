@@ -191,6 +191,19 @@ export function backdropStyle(trigger: HTMLElement | null | undefined) {
   } as const;
 }
 
+const DRIFT_PX = 5;
+
+/** Whether the mouse is on an element, give or take the drift of a quick click. */
+export function withinBounds(event: MouseEvent, element: Element): boolean {
+  const box = element.getBoundingClientRect();
+  return (
+    event.clientX >= box.left - DRIFT_PX &&
+    event.clientX <= box.right + DRIFT_PX &&
+    event.clientY >= box.top - DRIFT_PX &&
+    event.clientY <= box.bottom + DRIFT_PX
+  );
+}
+
 const POSITIONER_SELECTOR = "[data-floating-positioner]";
 
 /** Whether the node is inside any menu or popover positioner. */

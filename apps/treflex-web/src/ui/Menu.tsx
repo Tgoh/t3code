@@ -22,6 +22,7 @@ import {
   type ISide,
 } from "./floating";
 import { createItemNavigation, MENU_TYPEAHEAD_RESET_MS } from "./itemNavigation";
+import { isMenuPressed, onMenuPressClose } from "./menuPress";
 import { Presence } from "./Presence";
 
 const POPUP =
@@ -184,6 +185,9 @@ function menuNavigation(props: ISurface) {
       else if (sub === undefined) element?.focus({ preventScroll: true });
     },
   });
+  if (sub === undefined && props.trigger != null) {
+    onMenuPressClose(props.trigger, () => props.onClose("outside"));
+  }
   // Keys land on disabled items too, as Base UI's do; only the first highlight on open skips them.
   const navigation = createItemNavigation({
     container: () => element,
@@ -426,7 +430,10 @@ export function MenuPopup(props: IPopupProps) {
       class={props.class}
       slot="menu-popup"
       onClose={() => props.onClose()}
-      highlight={pendingHighlight ?? (trigger?.matches(":focus-visible") === true ? "first" : null)}
+      highlight={
+        pendingHighlight ??
+        (trigger?.matches(":focus-visible") === true && !isMenuPressed(trigger) ? "first" : null)
+      }
       rest={rest}
     >
       {props.children}
