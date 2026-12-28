@@ -1431,6 +1431,17 @@ const LABS: ISettingsSection[] = [
         Control: switchControl,
         Capability: "deleteOldToolCalls",
       }),
+      {
+        Id: "lightTimeline",
+        Title: "Lighter long threads",
+        Description:
+          "Draw only the messages near what you're reading, so long threads scroll faster and use less memory. A thread you left partway up reopens there, even after its older messages were unloaded. The browser's own find sees only the messages drawn; use Find in thread. Applies to threads you open after changing it. Saved on this device.",
+        Control: switchControl,
+        Applied: true,
+        Default: false,
+        Read: ({ Preferences }) => Preferences.LightTimeline,
+        Write: (value) => ({ Store: "device", Patch: { LightTimeline: value === true } }),
+      },
     ],
   },
 ];

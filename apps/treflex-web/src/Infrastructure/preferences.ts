@@ -60,6 +60,8 @@ export interface IPreferences {
   DictationShortcut: VoiceShortcutMode | null;
   /** An attached image is scaled to the longest edge every provider takes. */
   ResizeImages: boolean;
+  /** Only the messages near the view are drawn, and a thread reopens where it was left. */
+  LightTimeline: boolean;
   /** The Files preview shows a Markdown file rendered rather than as source. */
   RenderMarkdown: boolean;
   /** As `RenderMarkdown`, for the dialog a chat's file link opens. */
@@ -173,6 +175,7 @@ const KEYS = {
   PanelAnimation: "reflex-web:panel-animation-duration",
   CompactionDismissed: "reflex-web:compaction-dismissed",
   ResizeImages: "t3code.resizeImageAttachments",
+  LightTimeline: "reflex-web:light-timeline",
   RenderMarkdown: "t3code.renderMarkdown",
   RenderMarkdownInDialog: "t3code.renderMarkdownInDialog",
   RenderTable: "t3code.renderTable",
@@ -312,6 +315,7 @@ export function readPreferences(): IPreferences {
     SeparateFonts: answered(readJson(KEYS.SeparateFonts)),
     PanelAnimation: isPanelAnimation(panelAnimation) ? panelAnimation : null,
     ResizeImages: storedResizeImages(),
+    LightTimeline: readJson(KEYS.LightTimeline) === true,
     RenderMarkdown: readJson(KEYS.RenderMarkdown) === true,
     RenderMarkdownInDialog: readJson(KEYS.RenderMarkdownInDialog) !== false,
     RenderTable: readJson(KEYS.RenderTable) !== false,

@@ -108,6 +108,24 @@ export function minimapPlace(
   return { First: Math.max(0, first), Last: last, Current: current < 0 ? null : current };
 }
 
+/**
+ * The drawn messages that follow one another around the view. Messages in between can be undrawn, as
+ * one the reader used far away stays drawn.
+ */
+export function drawnNear<T extends IMessageSpan & { Index: number }>(
+  drawn: readonly T[],
+  height: number,
+): T[] {
+  let at = Math.max(
+    0,
+    drawn.findLastIndex((span) => span.Top < height),
+  );
+  let end = at + 1;
+  while (at > 0 && drawn[at - 1]!.Index === drawn[at]!.Index - 1) at -= 1;
+  while (end < drawn.length && drawn[end]!.Index === drawn[end - 1]!.Index + 1) end += 1;
+  return drawn.slice(at, end);
+}
+
 export const samePlace = (left: IMinimapPlace | null, right: IMinimapPlace | null): boolean =>
   left?.First === right?.First && left?.Last === right?.Last && left?.Current === right?.Current;
 

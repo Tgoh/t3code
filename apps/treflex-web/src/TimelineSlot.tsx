@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import { createSignal, flush, Show, untrack } from "solid-js";
+import { createRenderEffect, createSignal, flush, onCleanup, Show, untrack } from "solid-js";
 
 import { cleanupRef } from "./ui/cleanupRef";
 
@@ -7,26 +7,40 @@ import { cleanupRef } from "./ui/cleanupRef";
 const FILL_SCREENS = 1.5;
 const EMPTY_SCREENS = 3;
 const REST_MS = 200;
+/** How long a refilled slot holds its old height for images and diagrams that are still loading. */
+const FLOOR_MS = 3000;
+const MEASURE_BUDGET_MS = 8;
+const MEASURE_GAP_MS = 16;
+
+const CONTROL =
+  "button, a, summary, input, select, textarea, video, audio, [role=button], [role=menuitem], [role=tab]";
+const ANSWER = "input:not([type=checkbox], [type=radio], [type=range]), textarea";
 
 interface ISlot {
   Element: HTMLElement;
   Filled: () => boolean;
   /** Its rows go, and their height stays. */
   Empty: (height: number) => void;
-  Fill: () => void;
+  /** Draws its rows, no shorter than the height they left when `floored`. */
+  Fill: (floored: boolean) => void;
   /** Lets a refilled slot take its rows' own height. */
   Settle: () => void;
 }
 
 export interface ITimelineSlots {
   Add: (id: string, slot: ISlot) => () => void;
-  /** Draws these slots' rows now. */
-  Show: (ids: readonly string[]) => void;
+  /** Draws a slot's rows. */
+  Show: (id: string) => void;
+  /** Notes that an empty slot's rows changed, or every slot's with no id, so their height is wrong. */
+  Stale: (id?: string) => void;
+  /** Looks again, once the timeline is still, at what can go and what needs measuring. */
+  Rest: () => void;
 }
 
 /**
  * Takes the rows of responses far from the view out of the page, each leaving a box of the height it
- * was measured at, so nothing on screen moves.
+ * was measured at, so nothing on screen moves. One the reader has used keeps its rows, and with them
+ * whatever its components hold.
  */
 export function createTimelineSlots(options: {
   scroller: () => HTMLElement;
@@ -37,10 +51,19 @@ export function createTimelineSlots(options: {
 }): ITimelineSlots {
   const slots = new Map<string, ISlot>();
   const ids = new WeakMap<Element, string>();
-  const refilled = new Set<ISlot>();
+  const refilled = new Map<ISlot, number>();
+  const stale = new Set<ISlot>();
+  const used = new WeakSet<Element>();
+  const listening = new AbortController();
   let resting: ReturnType<typeof setTimeout> | undefined;
+  let measuring: ReturnType<typeof setTimeout> | undefined;
   let near: IntersectionObserver | undefined;
   let far: IntersectionObserver | undefined;
+
+  const keeps = (slot: ISlot, id: string) =>
+    used.has(slot.Element) ||
+    slot.Element.querySelector(ANSWER) !== null ||
+    options.keeps(slot.Element, id);
 
   // The observer reports only changes, so a slot it had to pass over is looked at again at rest.
   const sweep = () => {
@@ -51,31 +74,113 @@ export function createTimelineSlots(options: {
       if (!slot.Filled()) continue;
       const { top, bottom, height } = slot.Element.getBoundingClientRect();
       if (bottom > view.top - margin && top < view.bottom + margin) continue;
-      if (!options.keeps(slot.Element, id)) leaving.push([slot, height]);
+      if (!keeps(slot, id)) leaving.push([slot, height]);
     }
-    for (const [slot, height] of leaving) slot.Empty(height);
+    for (const [slot, height] of leaving) {
+      refilled.delete(slot);
+      slot.Empty(height);
+    }
   };
-  const settle = () => {
+  const dropFloors = () => {
+    const now = performance.now();
+    for (const [slot, since] of refilled) {
+      const { style } = slot.Element;
+      const floor = style.minHeight;
+      const held = slot.Element.getBoundingClientRect().height;
+      style.minHeight = "";
+      const own = slot.Element.getBoundingClientRect().height;
+      style.minHeight = floor;
+      if (own < held - 1 && now - since < FLOOR_MS) continue;
+      refilled.delete(slot);
+      slot.Settle();
+    }
+  };
+  // Only those reaching below the view's top: a wrong height above it moves nothing on screen, and
+  // those rows take their own height when they're drawn.
+  const measureStale = () => {
+    clearTimeout(measuring);
+    if (stale.size === 0 || options.busy()) return;
+    const { top } = options.scroller().getBoundingClientRect();
+    const due = [...stale]
+      .map((slot) => ({ Slot: slot, Box: slot.Element.getBoundingClientRect() }))
+      .filter(({ Box }) => Box.bottom > top)
+      .sort((left, right) => left.Box.top - right.Box.top);
+    const started = performance.now();
+    let measured = 0;
+    for (const { Slot } of due) {
+      Slot.Fill(false);
+      flush();
+      Slot.Empty(Slot.Element.getBoundingClientRect().height);
+      stale.delete(Slot);
+      measured += 1;
+      if (performance.now() - started > MEASURE_BUDGET_MS) break;
+    }
+    flush();
+    if (measured < due.length) measuring = setTimeout(measureStale, MEASURE_GAP_MS);
+  };
+  const rest = () => {
     clearTimeout(resting);
     resting = setTimeout(() => {
       if (options.busy()) {
-        settle();
+        rest();
         return;
       }
-      for (const slot of refilled) slot.Settle();
-      refilled.clear();
+      dropFloors();
       sweep();
+      flush();
+      measureStale();
+      if (refilled.size > 0) rest();
     }, REST_MS);
   };
   const fill = (slot: ISlot) => {
     if (slot.Filled()) return;
-    slot.Fill();
-    refilled.add(slot);
-    settle();
+    const known = !stale.delete(slot);
+    slot.Fill(known);
+    if (known) refilled.set(slot, performance.now());
+    rest();
   };
-  const slotOf = (element: Element) => slots.get(ids.get(element) ?? "");
+
+  const use = (target: EventTarget | null) => {
+    const slot = target instanceof Element ? target.closest("[data-response]") : null;
+    if (slot !== null) used.add(slot);
+  };
+  const listen = (scroller: HTMLElement) => {
+    const heard = { capture: true, passive: true, signal: listening.signal };
+    let pointed: EventTarget | null = null;
+    for (const type of ["pointerdown", "touchstart", "wheel", "keydown"])
+      scroller.addEventListener(type, (event) => (pointed = event.target), heard);
+    scroller.addEventListener(
+      "click",
+      ({ target }) => {
+        if (target instanceof Element && target.closest(CONTROL) !== null) use(target);
+      },
+      heard,
+    );
+    // Media events don't bubble, but a capturing listener hears them.
+    for (const type of ["input", "change", "play"])
+      scroller.addEventListener(type, (event) => use(event.target), heard);
+    // A running command's output scrolls itself, so only a box the reader was over counts.
+    scroller.addEventListener(
+      "scroll",
+      ({ target }) => {
+        if (target === scroller || !(target instanceof Element)) return;
+        if (pointed instanceof Node && target.contains(pointed)) use(target);
+      },
+      heard,
+    );
+    // A press inside a frame reaches this page only as the window losing focus to it.
+    window.addEventListener(
+      "blur",
+      () => {
+        if (document.activeElement instanceof HTMLIFrameElement) use(document.activeElement);
+      },
+      { signal: listening.signal },
+    );
+  };
   const observe = () => {
     const root = options.scroller();
+    listen(root);
+    const slotOf = (element: Element) => slots.get(ids.get(element) ?? "");
     const margin = (screens: number) => ({ root, rootMargin: `${screens * 100}% 0px` });
     near = new IntersectionObserver((entries) => {
       for (const entry of entries) {
@@ -87,12 +192,19 @@ export function createTimelineSlots(options: {
       for (const entry of entries) {
         const slot = slotOf(entry.target);
         if (entry.isIntersecting || slot === undefined || !slot.Filled()) continue;
-        if (options.keeps(slot.Element, ids.get(entry.target)!)) continue;
+        if (keeps(slot, ids.get(entry.target)!)) continue;
         refilled.delete(slot);
         slot.Empty(entry.boundingClientRect.height);
       }
     }, margin(EMPTY_SCREENS));
   };
+  onCleanup(() => {
+    clearTimeout(resting);
+    clearTimeout(measuring);
+    listening.abort();
+    near?.disconnect();
+    far?.disconnect();
+  });
 
   return {
     Add: (id, slot) => {
@@ -104,23 +216,38 @@ export function createTimelineSlots(options: {
       return () => {
         if (slots.get(id) === slot) slots.delete(id);
         refilled.delete(slot);
+        stale.delete(slot);
         near!.unobserve(slot.Element);
         far!.unobserve(slot.Element);
       };
     },
-    Show: (wanted) => {
-      for (const id of wanted) {
-        const slot = slots.get(id);
-        if (slot !== undefined) fill(slot);
-      }
-      flush();
+    Show: (id) => {
+      const slot = slots.get(id);
+      if (slot !== undefined) fill(slot);
     },
+    Stale: (id) => {
+      for (const slot of id === undefined ? slots.values() : [slots.get(id)]) {
+        if (slot === undefined) continue;
+        if (!slot.Filled()) stale.add(slot);
+        else if (refilled.delete(slot)) slot.Settle();
+      }
+      if (stale.size > 0) rest();
+    },
+    Rest: rest,
   };
 }
 
+const sameItems = (left: readonly unknown[], right: readonly unknown[]) =>
+  left.length === right.length && left.every((item, index) => item === right[index]);
+
+/** One response's place in the timeline. With no `slots` it always holds its rows. */
 export function TimelineSlot(props: {
   id: string;
   slots: ITimelineSlots | null;
+  /** What its rows show, watched while they're out of the page. */
+  items: () => readonly unknown[];
+  /** Tab reached the box its rows left. */
+  onFocus: (box: HTMLElement, from: EventTarget | null) => void;
   children: JSX.Element;
 }) {
   const [emptied, setEmptied] = createSignal<number | null>(null);
@@ -137,8 +264,8 @@ export function TimelineSlot(props: {
           setFloor(null);
           setEmptied(height);
         },
-        Fill: () => {
-          setFloor(box);
+        Fill: (floored) => {
+          setFloor(floored ? box : null);
           setEmptied(null);
           box = null;
         },
@@ -146,14 +273,28 @@ export function TimelineSlot(props: {
       }),
     ),
   );
+  createRenderEffect(
+    () => (emptied() === null ? null : props.items()),
+    (now, before) => {
+      if (now && before && !sameItems(now, before)) untrack(() => props.slots?.Stale(props.id));
+    },
+  );
+  const whenEmptied = <T,>(value: T) => (emptied() === null ? undefined : value);
   const px = (value: number | null) => (value === null ? undefined : `${value}px`);
   return (
     <div
       class="flow-root"
       data-response={props.id}
-      data-empty={emptied() === null ? undefined : ""}
+      data-empty={whenEmptied("")}
+      tabindex={whenEmptied(0)}
+      role={whenEmptied("group" as const)}
+      aria-label={whenEmptied("More messages")}
       ref={attach}
       style={{ height: px(emptied()), "min-height": px(floor()) }}
+      onFocus={(event) => {
+        if (event.target === event.currentTarget)
+          props.onFocus(event.currentTarget, event.relatedTarget);
+      }}
     >
       <Show when={emptied() === null}>{props.children}</Show>
     </div>

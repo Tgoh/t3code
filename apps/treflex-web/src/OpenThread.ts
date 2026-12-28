@@ -75,6 +75,7 @@ declare module "treflex" {
     "Thread/Deleted": { ThreadId: string };
     "Thread/Missing": { ThreadId: string };
     "Thread/Expired": { ThreadId: string };
+    "Thread/Synchronized": { ThreadId: string };
     "Thread/RewindProgress": { ThreadId: string };
     /** A run or a message the person sent arrived or changed. */
     "Thread/TurnsChanged": { ThreadId: string };
@@ -722,6 +723,7 @@ function* applyItem(draft: IOpenThread, item: IWireThreadItem): ActionGenerator 
   if (item.kind === "synchronized") {
     stream.Synchronized = true;
     yield* startTimer(Keep, draft, { afterMs: FIRST_KEEP_MS, payload: { Left: false } });
+    yield* publishToNearest(draft, "Thread/Synchronized", { ThreadId: draft.ThreadId });
     if (!stream.FromCopy) return;
     stream.FromCopy = false;
     yield* announceWorkspaceChange(draft);

@@ -1,17 +1,20 @@
 import { render } from "@solidjs/web";
 import { flush } from "solid-js";
-import { settled } from "treflex";
+import { fireTimer, settled } from "treflex";
 import { TreflexProvider } from "treflex-solid";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "./index.css";
 import Dictation from "./Dictation";
-import Environment from "./Environment";
+import Environment, { selectThread } from "./Environment";
+import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireHistoryPage, IWireTurnItem } from "./Infrastructure/wire";
+import { Expire, threadSynchronized } from "./OpenThread";
 import Shell from "./Shell";
+import { CONVERSATION_COMMAND_EVENT } from "./shortcuts";
 import { type IShowReply, SHOW_REPLY_EVENT } from "./showReply";
-import { connect, streamingConfig } from "./testing/server";
+import { connect, storedPreferences, streamingConfig } from "./testing/server";
 import {
   assistantItem,
   commandItem,
@@ -80,6 +83,13 @@ const snapshot = (items: IWireTurnItem[], status = "completed") => {
 
 type IServer = Awaited<ReturnType<typeof connect>>;
 
+/** The timeline's two ways of drawing, which the reader mustn't be able to tell apart. */
+const TIMELINES = [
+  ["drawing every message", false],
+  ["drawing only the messages near the view", true],
+] as const;
+let light = false;
+
 const open = async (
   settings: object = {},
   historyPage?: (cursor: string) => Promise<IWireHistoryPage>,
@@ -89,6 +99,7 @@ const open = async (
     ...(historyPage === undefined ? {} : { historyPage }),
     address: THREAD_ID,
     commands: { storedClientSettings: () => settings },
+    preferences: { ...storedPreferences, LightTimeline: light },
   });
   const config = streamingConfig();
   const environment = { ...config.config.environment, platform: { os: "linux", arch: "x64" } };
@@ -181,7 +192,9 @@ const stream = async (server: IServer, turn: number, from: number, count: number
   }
 };
 
-describe("a thread as it opens", () => {
+describe.each(TIMELINES)("a thread as it opens, %s", (_name, drawsNear) => {
+  beforeEach(() => void (light = drawsNear));
+
   it("opens at the end, and follows a reply that's still being written", async () => {
     const server = await open();
     await send(server, turns([3, 3, 12]), "running");
@@ -226,6 +239,58 @@ describe("a thread as it opens", () => {
     await reached(view, 1, 4);
   });
 
+  it.runIf(drawsNear).each([
+    ["its stream closed", false],
+    ["kept live by a side chat's approval", true],
+  ])("opens at the end when a rewind took the place away, %s", async (_state, live) => {
+    const server = await open();
+    let sequence = 1;
+    const row = (id: string, extra: object) =>
+      server.sendShell({
+        kind: "thread.updated",
+        sequence: (sequence += 1),
+        location: "active",
+        thread: {
+          id,
+          projectId: "project-1",
+          title: id,
+          updatedAt: "2026-01-01T00:00:00.000Z",
+          lineage: { rootThreadId: id, parentThreadId: null, relationshipToParent: null },
+          ...extra,
+        },
+      } as never);
+    if (live) {
+      await row("thread-2", {});
+      await row(THREAD_ID, {
+        pendingRuntimeRequest: { id: "approval-1", kind: "command" },
+        lineage: {
+          rootThreadId: "thread-2",
+          parentThreadId: "thread-2",
+          relationshipToParent: null,
+          sideChat: true,
+        },
+      });
+    }
+    await send(server, turns([20, 20, 20]));
+    await server.runtime.dispatch(rememberScroll, server.sessionId(), {
+      RowId: "said-1",
+      Offset: -40,
+    });
+    await server.runtime.dispatch(selectThread, server.environment(), "thread-2");
+    await settled();
+    expect(server.runtime.select(threadSynchronized, server.thread())).toBe(live);
+    if (live) await send(server, turns([20]));
+    await server.runtime.dispatch(selectThread, server.environment(), THREAD_ID);
+    await settled();
+    const view = show(server);
+    if (!live) await send(server, turns([20]));
+    await painted();
+    expect(view.fromEnd()).toBe(0);
+    await send(server, turns([20, 20]));
+    await painted();
+    expect(view.fromEnd()).toBe(0);
+  });
+
   describe("with earlier messages not loaded", () => {
     const all = () => turns([3, 20, 12, 30]);
     const latest = (items: IWireTurnItem[]) => ({
@@ -258,10 +323,72 @@ describe("a thread as it opens", () => {
       follow(1, 4);
       await reached(view, 1, 4);
     });
+
+    it.runIf(drawsNear)("goes back to a place whose messages were dropped while away", async () => {
+      const server = await open({}, async () => page(all().slice(0, -31), null));
+      await send(server, all());
+      await server.runtime.dispatch(rememberScroll, server.sessionId(), {
+        RowId: "said-1",
+        Offset: -40,
+      });
+      await server.runtime.dispatch(selectThread, server.environment(), "thread-2");
+      await fireTimer(server.runtime, server.openId(), Expire);
+      await settled();
+      await server.runtime.dispatch(selectThread, server.environment(), THREAD_ID);
+      await settled();
+      const view = show(server);
+      await arrives(server);
+      await vi.waitFor(() => expect(view.top(1)).toBe(-40));
+      growLate(view.message(1)!);
+      await painted();
+      expect(view.top(1)).toBe(-40);
+    });
+
+    it.runIf(drawsNear)("stays at the end when they can't load or the reader scrolls", async () => {
+      let answer!: (page: IWireHistoryPage) => void;
+      let fails = true;
+      const server = await open({}, () =>
+        fails
+          ? Promise.reject(serverFailure("down"))
+          : new Promise((resolve) => (answer = resolve)),
+      );
+      const leaveAndReturn = async () => {
+        await send(server, all());
+        await server.runtime.dispatch(rememberScroll, server.sessionId(), {
+          RowId: "said-1",
+          Offset: -40,
+        });
+        await server.runtime.dispatch(selectThread, server.environment(), "thread-2");
+        await fireTimer(server.runtime, server.openId(), Expire);
+        await settled();
+        await server.runtime.dispatch(selectThread, server.environment(), THREAD_ID);
+        await settled();
+        const view = show(server);
+        await arrives(server);
+        await painted();
+        return view;
+      };
+      const failed = await leaveAndReturn();
+      expect(failed.fromEnd()).toBe(0);
+      expect(document.body.textContent).not.toContain("Scroll to end");
+      failed.close();
+
+      fails = false;
+      const scrolled = await leaveAndReturn();
+      expect(document.body.textContent).toContain("Loading earlier messages");
+      scrolled.scroller.scrollTop = -300;
+      await painted();
+      answer(page(all().slice(0, -31), null));
+      await settled();
+      await painted();
+      expect(scrolled.fromEnd()).toBe(300);
+      expect(document.body.textContent).not.toContain("Loading earlier messages");
+    });
   });
 });
 
-describe("Open threads at your last message", () => {
+describe.each(TIMELINES)("Open threads at your last message, %s", (_name, drawsNear) => {
+  beforeEach(() => void (light = drawsNear));
   const ON = { openThreadsAtLastUserMessage: true };
 
   it("puts the message at the top at once, though the thread's first rows don't reach it", async () => {
@@ -468,7 +595,87 @@ describe("Open threads at your last message", () => {
   });
 });
 
-describe("the timeline's scroll keys", () => {
+describe("drawing only the messages near the view", () => {
+  beforeEach(() => void (light = true));
+  const long = async () => {
+    const server = await open();
+    await send(server, turns(Array.from({ length: 40 }, () => 4)));
+    const view = show(server);
+    await painted();
+    view.scroller.focus();
+    await userEvent.keyboard("{Home}");
+    const { scroller } = view;
+    await vi.waitFor(() =>
+      expect(scroller.scrollTop).toBeCloseTo(scroller.clientHeight - scroller.scrollHeight, 0),
+    );
+    await vi.waitFor(() => expect(view.message(20)).toBeNull());
+    return view;
+  };
+  const drawn = (view: { scroller: HTMLElement }) =>
+    [...view.scroller.querySelectorAll<HTMLElement>("[data-user-message]")].map((element) =>
+      Number(element.dataset.userMessage!.split("-")[1]),
+    );
+  /** Every response's box, drawn or not, by its place in the thread. */
+  const heights = (view: { scroller: HTMLElement }) =>
+    [...view.scroller.querySelectorAll<HTMLElement>("[data-response]")].map((element) =>
+      Math.round(element.getBoundingClientRect().height),
+    );
+
+  it("leaves out the rest without changing how tall the thread is", async () => {
+    const view = await long();
+    expect(drawn(view)).toContain(0);
+    expect(drawn(view)).toContain(39);
+    expect(drawn(view).length).toBeLessThan(15);
+    expect(new Set(heights(view).slice(0, -1)).size).toBe(1);
+  });
+
+  it("goes to a message, a reply and the next turn where none is drawn", async () => {
+    const view = await long();
+    follow(20, 2);
+    await reached(view, 20, 2);
+    window.dispatchEvent(
+      new CustomEvent(CONVERSATION_COMMAND_EVENT, { detail: "thread.nextTurn" }),
+    );
+    // Message 21 shows below the reply, so it's the turn being read.
+    await vi.waitFor(() => expect(view.top(22)).toBe(TURN_OFFSET));
+  });
+
+  it("keeps the rows the reader used, and what they hold", async () => {
+    const view = await long();
+    const control = document.createElement("button");
+    view.message(0)!.append(control);
+    control.click();
+    await userEvent.keyboard("{End}");
+    await vi.waitFor(() => expect(view.fromEnd()).toBe(0));
+    await vi.waitFor(() => expect(view.message(1)).toBeNull());
+    expect(control.isConnected).toBe(true);
+  });
+
+  it("measures the rows below again when the width changes, without moving the reader", async () => {
+    const view = await long();
+    follow(20, 2);
+    await reached(view, 20, 2);
+    await vi.waitFor(() => expect(view.message(0)).toBeNull());
+    const [short] = heights(view);
+    view.scroller.closest<HTMLElement>("body > div")!.style.width = "420px";
+    await painted();
+    const row = view.scroller.querySelector('[data-reply="reply-20-2"]')!;
+    const top = () => row.getBoundingClientRect().top - view.scroller.getBoundingClientRect().top;
+    const before = top();
+    expect(heights(view)[30]).toBe(short);
+    await vi.waitFor(() => {
+      const below = heights(view).slice(20, -1);
+      expect(new Set(below).size).toBe(1);
+      expect(below[0]).toBeGreaterThan(short!);
+    });
+    await painted();
+    expect(view.message(35)).toBeNull();
+    expect(top()).toBeCloseTo(before, 0);
+  });
+});
+
+describe.each(TIMELINES)("the timeline's scroll keys, %s", (_name, drawsNear) => {
+  beforeEach(() => void (light = drawsNear));
   const long = async () => {
     const server = await open();
     await send(server, turns(Array.from({ length: 40 }, () => 4)));
@@ -485,7 +692,7 @@ describe("the timeline's scroll keys", () => {
     expect(view.message(0)).toBeNull();
     await userEvent.keyboard("{Home}");
     await frame();
-    growLate(view.scroller.querySelector<HTMLElement>('[data-reply="reply-20-1"]')!);
+    growLate(view.scroller.querySelector<HTMLElement>('[data-reply="reply-38-1"]')!);
     const { scroller } = view;
     await vi.waitFor(() =>
       expect(scroller.scrollTop).toBeCloseTo(scroller.clientHeight - scroller.scrollHeight, 0),
@@ -493,7 +700,7 @@ describe("the timeline's scroll keys", () => {
     expect(view.message(0)).not.toBeNull();
     await userEvent.keyboard("{End}");
     await frame();
-    growLate(view.scroller.querySelector<HTMLElement>('[data-reply="reply-10-1"]')!);
+    growLate(view.scroller.querySelector<HTMLElement>('[data-reply="reply-1-1"]')!);
     await still(view, 0);
   });
 

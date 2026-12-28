@@ -11,12 +11,13 @@ import {
   type OpenGenerator,
   select,
   type SelectorGenerator,
+  transientKind,
 } from "treflex";
 
 import { loadTowards } from "./HistoryWindow";
 import { ServerError } from "./Infrastructure/serverError";
 import { toast } from "./Infrastructure/toasts";
-import { type IOpenThread, timelineItem } from "./OpenThread";
+import { type IOpenThread, threadSynchronized, timelineItem } from "./OpenThread";
 import type { IThreadSession } from "./ThreadSession";
 import { attemptKey, attemptOf, attemptsByRoot } from "./timelineLayout";
 
@@ -108,9 +109,36 @@ export const loadReply = action(
   { whileRunning: "restart" },
 );
 
-/** Whether messages are on their way for a link. */
+const Arrival = transientKind("Thread/Arrival", { Returning: false });
+
+/** Whether an opened thread may still load the messages back to where the reader left it. */
+export function* returning(draft: IThreadSession): SelectorGenerator<boolean> {
+  return (yield* Arrival(draft)).Returning;
+}
+
+export function* arrive(draft: IThreadSession): ActionGenerator {
+  const thread = yield* select(openThreadOf, draft);
+  // `loadPlace` runs as a thread synchronizes, which one kept live beside another already has.
+  const synchronized = thread !== undefined && (yield* select(threadSynchronized, thread));
+  (yield* Arrival(draft)).Returning =
+    draft.Scroll !== null &&
+    !synchronized &&
+    (yield* getData(draft, "Selection"))?.Preferences.LightTimeline === true;
+}
+
+export const loadPlace = action(
+  function* loadPlace(draft: IThreadSession): OpenGenerator {
+    const entryId = draft.Scroll?.EntryId;
+    if (entryId !== undefined && (yield* select(returning, draft)))
+      yield* loadBackTo(draft, entryId, () => draft.Scroll?.EntryId === entryId);
+    (yield* Arrival(draft)).Returning = false;
+  },
+  { whileRunning: "restart" },
+);
+
+/** Whether messages are on their way for a link or a remembered place. */
 export function* jumping(draft: IThreadSession): SelectorGenerator<boolean> {
-  return yield* inFlight(loadReply, draft);
+  return yield* inFlight([loadReply, loadPlace], draft);
 }
 
 export const stopJump = action(function* stopJump(draft: IThreadSession): ActionGenerator {

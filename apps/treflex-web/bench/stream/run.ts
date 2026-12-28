@@ -297,8 +297,8 @@ async function main() {
               serviceWorkers: "block",
             });
             await context.addInitScript(
-              (slots) => localStorage.setItem("treflex:timeline-slots", slots),
-              client === "slots" ? "on" : "off",
+              (light) => localStorage.setItem("reflex-web:light-timeline", light),
+              String(client === "slots"),
             );
             const paired = await context.request.post(`${values.stock}/api/auth/browser-session`, {
               data: { credential: pairingCredential(baseDir) },
