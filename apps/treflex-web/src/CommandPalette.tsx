@@ -423,7 +423,7 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
       items.push({
         Value: "action:project-settings",
         Title: "Project settings",
-        Description: targetTitle,
+        Aside: targetTitle,
         SearchTerms: PROJECT_SETTINGS_TERMS,
         Icon: "project-settings",
       });
@@ -851,7 +851,21 @@ function PaletteRow(props: {
       index={props.index}
       active={props.highlighted}
       icon={ICONS[props.item.Icon]()}
-      title={title()}
+      title={
+        <>
+          {title()}
+          <Show when={props.item.Hint === undefined ? props.item.Aside : undefined}>
+            {(aside) => (
+              <span
+                class="max-w-[45%] min-w-0 shrink-0 truncate text-xs text-muted-foreground/70"
+                dir={textDirection(aside())}
+              >
+                {aside()}
+              </span>
+            )}
+          </Show>
+        </>
+      }
       titleLeading={
         <Show when={props.item.ThreadId}>
           {(threadId) => <ThreadStatusLabel threadId={threadId()} />}
