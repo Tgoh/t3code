@@ -78,8 +78,8 @@ import {
   terminalOwner,
 } from "./shortcuts";
 import { Sidebar, SidebarToggle } from "./Sidebar";
-import { SidebarRail } from "./SidebarRail";
-import { shownSidebarWidth } from "./sidebarWidth";
+import { SidebarRail, SidebarRestoreHandle } from "./SidebarRail";
+import { type ISidebarSize, shownSidebarWidth } from "./sidebarWidth";
 import ThreadSession, {
   hideRightPanel,
   projectId,
@@ -549,10 +549,17 @@ const EnvironmentViewBody = () => {
   const onResize = () => setViewportWidth(window.innerWidth);
   window.addEventListener("resize", onResize);
   onCleanup(() => window.removeEventListener("resize", onResize));
-  const [dragWidth, setDragWidth] = createSignal<number | null>(null);
+  const [edgeDrag, setEdgeDrag] = createSignal<ISidebarSize | null>(null);
   const sidebarWidth = () =>
-    dragWidth() ??
+    edgeDrag()?.Width ??
     shownSidebarWidth(environmentState().Local.Preferences.SidebarWidth, viewportWidth());
+  const onEdgeDragged = (size: ISidebarSize | null) => {
+    if (size === null) return setEdgeDrag(null);
+    if (size.Collapsed !== sidebar.collapsed()) sidebar.toggle();
+    void dispatch(setPreferences, environment, { SidebarWidth: size.Width }).finally(() =>
+      setEdgeDrag(null),
+    );
+  };
   const navigation: INavigation = {
     keybindings,
     shortcut: (command, context) => shortcutLabel(keybindings(), command, platform, context),
@@ -576,7 +583,7 @@ const EnvironmentViewBody = () => {
         {
           "sidebar-sheet": sidebar.sheet(),
           "sidebar-open": sidebar.open(),
-          "sidebar-collapsed": sidebar.collapsed(),
+          "sidebar-collapsed": edgeDrag()?.Collapsed ?? sidebar.collapsed(),
         },
       ]}
       style={{ "--sidebar-width": `${sidebarWidth()}px` }}
@@ -593,14 +600,16 @@ const EnvironmentViewBody = () => {
             <Show when={!sidebar.sheet() && !sidebar.collapsed()}>
               <SidebarRail
                 width={sidebarWidth()}
-                onResize={setDragWidth}
-                onDone={(width) => {
-                  if (width === null) return setDragWidth(null);
-                  void dispatch(setPreferences, environment, { SidebarWidth: width }).finally(() =>
-                    setDragWidth(null),
-                  );
-                }}
+                onDrag={setEdgeDrag}
+                onDone={onEdgeDragged}
                 onReset={() => void dispatch(setPreferences, environment, { SidebarWidth: null })}
+              />
+            </Show>
+            <Show when={sidebar.collapsed()}>
+              <SidebarRestoreHandle
+                onDrag={setEdgeDrag}
+                onDone={onEdgeDragged}
+                onShow={() => sidebar.toggle()}
               />
             </Show>
             <EnvironmentMain state={environmentState().Local.Dictation} />

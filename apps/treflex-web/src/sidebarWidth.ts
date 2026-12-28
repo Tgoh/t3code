@@ -4,6 +4,18 @@ export const SIDEBAR_DEFAULT_WIDTH = 16 * 16;
 export const SIDEBAR_MIN_WIDTH = 13 * 16;
 export const MAIN_CONTENT_MIN_WIDTH = 40 * 16;
 
+// Follows SIDEBAR_COLLAPSE_DRAG_RATIO and SidebarRestoreHandle in
+// apps/web/src/components/ui/sidebar.tsx.
+/** Dragging the open sidebar's edge to under this collapses it. */
+export const SIDEBAR_COLLAPSE_BELOW = SIDEBAR_MIN_WIDTH * 0.25;
+/** Dragging the collapsed sidebar out this far brings it back. */
+export const SIDEBAR_RESTORE_FROM = 48;
+
+export interface ISidebarSize {
+  Width: number;
+  Collapsed: boolean;
+}
+
 export function sidebarMaxWidth(viewportWidth: number): number {
   return Math.max(SIDEBAR_MIN_WIDTH, Math.floor(viewportWidth) - MAIN_CONTENT_MIN_WIDTH);
 }
