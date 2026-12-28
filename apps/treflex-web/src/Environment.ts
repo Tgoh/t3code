@@ -118,6 +118,7 @@ import type { ILicensesPage } from "./LicensesPage";
 import type { IMaintenancePage } from "./MaintenancePage";
 import type { IScheduledTasksPage } from "./ScheduledTasksPage";
 import type { ISourceControlPage } from "./SourceControlPage";
+import type { IToolsPage } from "./ToolsPage";
 import {
   getDefaultDrafts,
   hasContent,
@@ -171,6 +172,7 @@ import {
   applyNotificationMode,
   followDiagnostics,
   followMaintenance,
+  followTools,
   followUsageScan,
   followWorkflows,
   loadPages,
@@ -330,6 +332,7 @@ export interface IEnvironment extends Entity<IEnvironment> {
     ScheduledTasksPage: IScheduledTasksPage | null;
     AccessPage: IAccessPage | null;
     DevicesPage: IDevicesPage | null;
+    ToolsPage: IToolsPage | null;
     WorkflowsPage: IWorkflowsPage | null;
     /** Kept once it has shown, with its rows and tabs, as the Pull requests page is, unlike the other pages. */
     IssuesPage: IIssuesPage | null;
@@ -407,6 +410,7 @@ export function* newEnvironment(
     ScheduledTasksPage: null,
     AccessPage: null,
     DevicesPage: null,
+    ToolsPage: null,
     WorkflowsPage: null,
     IssuesPage: null,
     PullRequestsPage: null,
@@ -2233,6 +2237,7 @@ export const Config = action(function* Config(
     )
       yield* handOff(followDefaultTheme(draft));
     yield* followWorkflows(draft);
+    if (item.type === "snapshot" || item.type === "settingsUpdated") yield* followTools(draft);
     if (item.type === "snapshot") {
       yield* releaseLinks(draft);
       yield* followMaintenance(draft);

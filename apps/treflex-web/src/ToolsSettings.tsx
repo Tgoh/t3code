@@ -1,0 +1,819 @@
+// Follows apps/web/src/components/settings/ToolsSettingsPanel.tsx.
+import type { JSX } from "@solidjs/web";
+import { alwaysAllowedCount, T3_TOOLS_TITLE } from "@t3tools/client-runtime/state/shared-settings";
+import {
+  classifyMcpServerGroup,
+  configOf,
+  GATEWAY_OFF_MESSAGES,
+  gatewayOffImpact,
+  groupMcpServers,
+  MCP_SERVER_GROUP_LABELS,
+  mcpFailureKey,
+  mcpFailureSettingPath,
+  mcpFailureSource,
+  mcpServerNote,
+  mcpServerNoteCopy,
+  mcpServerStartup,
+  type McpServerFailure,
+  type McpServerNote,
+  type McpServerNoteTone,
+  type McpServerSource,
+  projectMcpServerConfigs,
+  removeMcpServerCopy,
+} from "@t3tools/client-runtime/tools-settings";
+import {
+  AuthSettingsWriteScope,
+  clientRpcRequiredScopes,
+  type CodexMcpToolApproval,
+  codexMcpToolApprovalKey,
+  isManagedSettingPath,
+  type ManagedPolicySummary,
+  type McpGatewayServer,
+  type McpServerConfig,
+  ProjectId,
+  type ServerProvider,
+  type ServerSettings,
+  sessionGrantsScope,
+  WS_METHODS,
+} from "@t3tools/contracts";
+import { mSource } from "gt-i18n";
+import { createMemo, createSignal, For, Match, Show, Switch as SolidSwitch } from "solid-js";
+import { useDispatch, useEntity, useInFlight, useProvider } from "treflex-solid";
+
+import Environment from "./Environment";
+import { Building, ChevronRight, Globe, Terminal, Trash2 } from "./icons";
+import type { IWireSettingsPatch } from "./Infrastructure/settings";
+import { type ISettingPlace, OPEN_SETTING_EVENT, OPEN_THREAD_EVENT } from "./navigation";
+import { saveServerSettings } from "./Settings";
+import { MCP_SERVERS_ID } from "./settingsPages";
+import { SettingsRowFrame, SettingsSection } from "./SettingsView";
+import ToolsPage, {
+  type IServerList,
+  type IToolsPage,
+  loadServers,
+  removeServer,
+  serverFailures,
+  signOutServer,
+} from "./ToolsPage";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "./ui/AlertDialog";
+import { Button, inlineButtonVariants } from "./ui/Button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./ui/Collapsible";
+import { Presence } from "./ui/Presence";
+import { Spinner } from "./ui/Spinner";
+import { Switch } from "./ui/Switch";
+
+const GRID_ACTIONS =
+  "@min-[42rem]/tools-table:grid @min-[42rem]/tools-table:grid-cols-[13rem_minmax(0,1fr)_max-content_max-content]";
+const GRID_READONLY =
+  "@min-[42rem]/tools-table:grid @min-[42rem]/tools-table:grid-cols-[13rem_minmax(0,1fr)_max-content]";
+const SUBGRID_ROW =
+  "@min-[42rem]/tools-table:col-span-full @min-[42rem]/tools-table:grid-cols-subgrid @min-[42rem]/tools-table:gap-x-4";
+const HEADINGS =
+  "hidden border-b border-border/50 px-4 py-2 text-xs font-normal text-muted-foreground/75 @min-[42rem]/tools-table:grid @min-[42rem]/tools-table:items-center";
+const ROW =
+  "grid min-h-10.5 items-center gap-y-0.5 px-4 py-2 transition-colors last:rounded-b-xl hover:bg-muted/25 @min-[42rem]/tools-table:py-1.5";
+const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+
+interface IRemoval {
+  Name: string;
+  Source: McpServerSource;
+  /** The project's folder, for one of a project's own servers. */
+  Folder: string | null;
+}
+
+function useTools() {
+  const environment = useProvider(Environment);
+  const state = useEntity(environment);
+  const dispatch = useDispatch();
+  const settings = () =>
+    (state().Replica.Config?.settings as unknown as ServerSettings | undefined) ?? null;
+  const policy = () => state().Replica.Config?.managedPolicy as ManagedPolicySummary | undefined;
+  const canWrite = () => sessionGrantsScope(state().Session, AuthSettingsWriteScope);
+  // Changing servers and reading other agents' configs both need the providers permission.
+  const canManage = () =>
+    clientRpcRequiredScopes(WS_METHODS.mcpGatewaySignInStart, undefined).every((scope) =>
+      sessionGrantsScope(state().Session, scope),
+    );
+  const managed = () => {
+    const held = policy();
+    return held === undefined ? undefined : `Managed by ${held.organization}.`;
+  };
+  return {
+    settings,
+    policy,
+    canWrite,
+    canManage,
+    canEdit: () => canManage() && canWrite() && settings() !== null,
+    noEditReason: () =>
+      canManage() && !canWrite()
+        ? "This connection lacks permission to change settings on the selected environment."
+        : undefined,
+    /** Why an administrator's policy keeps a setting as it is, if it does. */
+    lockedReason: (path: string) => (isManagedSettingPath(policy(), path) ? managed() : undefined),
+    save: (patch: object) =>
+      void dispatch(saveServerSettings, environment, patch as IWireSettingsPatch),
+  };
+}
+
+export function ToolsSettings(props: { state: IToolsPage }) {
+  const tools = useTools();
+  const environmentState = useEntity(useProvider(Environment));
+  const shell = useEntity(() => environmentState().Replica.Shell);
+  const page = useEntity(() => props.state);
+  const [removing, setRemoving] = createSignal<IRemoval | null>(null);
+  const failures = createMemo(() => {
+    const settings = tools.settings();
+    if (settings === null || !tools.canManage()) return [];
+    const providers = environmentState().Replica.Config?.providers ?? [];
+    return serverFailures(settings, providers as unknown as ServerProvider[]);
+  });
+  const approvals = () => tools.settings()?.codexMcpToolApprovals ?? [];
+  const projectName = (id: string) => shell().Projects[id]?.title ?? id;
+  // Two projects can share a name, and then only their folders tell them apart.
+  const projectLabel = (id: string) => {
+    const project = shell().Projects[id];
+    if (project === undefined) return id;
+    const shared = Object.values(shell().Projects).some(
+      (other) => other.id !== id && other.title === project.title,
+    );
+    return shared ? (project.workspaceRoot ?? project.title) : project.title;
+  };
+  const folderOf = (id: string) => shell().Projects[id]?.workspaceRoot ?? id;
+  const projectLists = createMemo(() =>
+    Object.entries(page().Projects)
+      .filter(([id]) => shell().Projects[id] !== undefined)
+      .toSorted(([left], [right]) => projectLabel(left).localeCompare(projectLabel(right))),
+  );
+  return (
+    <ToolsPage value={props.state}>
+      <Show when={failures().length > 0}>
+        <SettingsSection title="Needs attention">
+          <For each={failures()} keyed={mcpFailureKey}>
+            {(failure) => (
+              <FailureRow
+                failure={failure()}
+                project={failure().projectId === null ? null : projectLabel(failure().projectId!)}
+                folder={failure().projectId === null ? null : folderOf(failure().projectId!)}
+                onRemove={setRemoving}
+              />
+            )}
+          </For>
+        </SettingsSection>
+      </Show>
+      <div data-setting-id={MCP_SERVERS_ID}>
+        <Show
+          when={page().Servers}
+          fallback={
+            <SettingsSection title="MCP servers">
+              <CheckingRow />
+            </SettingsSection>
+          }
+        >
+          {(list) => (
+            <ServerRows
+              list={list()}
+              title="MCP servers"
+              configs={tools.settings()?.mcpServers ?? {}}
+              onRemove={setRemoving}
+            />
+          )}
+        </Show>
+      </div>
+      <For each={projectLists()} keyed={([id]) => id}>
+        {(entry) => (
+          <ServerRows
+            list={entry()[1]}
+            title={`Servers in ${projectName(entry()[0])}`}
+            folder={folderOf(entry()[0])}
+            configs={projectMcpServerConfigs(tools.settings(), ProjectId.make(entry()[0]))}
+            onRemove={setRemoving}
+          />
+        )}
+      </For>
+      <Show when={approvals().length > 0}>
+        <ToolApprovals approvals={approvals()} projectLabel={projectLabel} />
+      </Show>
+      <Presence when={removing()}>
+        {(held) => <RemoveDialog removal={held()} onClose={() => setRemoving(null)} />}
+      </Presence>
+    </ToolsPage>
+  );
+}
+
+const CheckingRow = () => (
+  <div role="status" aria-live="polite" aria-busy="true">
+    <SettingsRowFrame
+      title={
+        <span class="inline-flex items-center gap-2">
+          <Spinner size="sm" tone="muted" />
+          Checking your MCP servers…
+        </span>
+      }
+    />
+  </div>
+);
+
+function FailureRow(props: {
+  failure: McpServerFailure;
+  project: string | null;
+  folder: string | null;
+  onRemove: (removal: IRemoval) => void;
+}) {
+  const tools = useTools();
+  const own = () => props.failure.definedBy === "project";
+  const source = () => {
+    const settings = tools.settings();
+    return settings === null ? null : mcpFailureSource(settings, props.failure);
+  };
+  return (
+    <SettingsRowFrame
+      title={
+        <span class="flex min-w-0 flex-wrap items-center gap-x-2">
+          <span class="flex min-w-0 items-center gap-2">
+            <span aria-hidden="true" class="size-2 shrink-0 rounded-full bg-warning" />
+            <span class="min-w-0 break-all">{props.failure.name}</span>
+          </span>
+          <Show when={props.project}>
+            <span class="min-w-0 break-all text-xs font-normal text-muted-foreground">
+              {props.project}
+            </span>
+          </Show>
+        </span>
+      }
+      description={
+        <Show when={props.failure.signIn} fallback={`Failed to start in ${props.failure.provider}`}>
+          {(signIn) => (
+            <span class="flex flex-wrap gap-x-2">
+              {props.failure.provider} needs a sign-in
+              <button
+                type="button"
+                class={inlineButtonVariants()}
+                onClick={() =>
+                  window.dispatchEvent(
+                    new CustomEvent(OPEN_THREAD_EVENT, { detail: signIn().threadId }),
+                  )
+                }
+              >
+                Open thread
+              </button>
+            </span>
+          )}
+        </Show>
+      }
+      control={
+        <Show when={source()}>
+          {(held) => (
+            <EditControl
+              lockedReason={tools.lockedReason(mcpFailureSettingPath(props.failure))}
+              disabledReason={own() && tools.canWrite() ? undefined : tools.noEditReason()}
+            >
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={own() ? !tools.canWrite() : !tools.canEdit()}
+                aria-label={`Remove ${props.failure.name} from T3 Code`}
+                onClick={() =>
+                  props.onRemove({
+                    Name: props.failure.name,
+                    Source: held(),
+                    Folder: own() ? props.folder : null,
+                  })
+                }
+              >
+                <Trash2 aria-hidden="true" />
+                Remove
+              </Button>
+            </EditControl>
+          )}
+        </Show>
+      }
+    />
+  );
+}
+
+function ServerRows(props: {
+  list: IServerList;
+  title: string;
+  /** Set for one project's own servers. */
+  folder?: string;
+  configs: Readonly<Record<string, McpServerConfig>>;
+  onRemove: (removal: IRemoval) => void;
+}) {
+  const tools = useTools();
+  const dispatch = useDispatch();
+  const list = useEntity(() => props.list);
+  const checking = useInFlight(loadServers, () => list());
+  const data = () => list().Data;
+  const servers = createMemo(() => (data()?.servers ?? []) as unknown as McpGatewayServer[]);
+  const grouped = createMemo(() => groupMcpServers(servers()));
+  const offImpact = () => gatewayOffImpact(data()?.enabled ?? true, servers());
+  // An older server ignores the project and answers with the environment's servers.
+  const misread = () =>
+    list().ProjectId !== null &&
+    data() !== null &&
+    (data()!.projectId !== list().ProjectId || servers().length === 0);
+  const banner = () => offImpact() !== null || tools.noEditReason() !== undefined;
+  return (
+    <Show when={!misread()}>
+      <SettingsSection
+        title={props.title}
+        description={
+          props.folder === undefined
+            ? ""
+            : `Only agents working in this project get these. ${props.folder}`
+        }
+      >
+        <Show when={offImpact()}>
+          {(impact) => (
+            <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5">
+              <p class="m-0 min-w-0 text-xs text-muted-foreground">
+                {mSource(GATEWAY_OFF_MESSAGES[impact()])}
+              </p>
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() =>
+                  window.dispatchEvent(
+                    new CustomEvent<ISettingPlace>(OPEN_SETTING_EVENT, {
+                      detail: { Page: "labs", SettingId: "mcpGatewayEnabled" },
+                    }),
+                  )
+                }
+              >
+                Open Labs
+              </Button>
+            </div>
+          )}
+        </Show>
+        <Show when={tools.noEditReason()}>
+          {(reason) => <p class="m-0 px-4 py-2 text-xs text-muted-foreground">{reason()}</p>}
+        </Show>
+        <SolidSwitch>
+          <Match when={data() === null && list().Error === null}>
+            <CheckingRow />
+          </Match>
+          <Match when={data() === null}>
+            <SettingsRowFrame
+              title="Couldn't check your MCP servers"
+              description={<span role="alert">{list().Error}</span>}
+              control={
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={checking()}
+                  onClick={() => void dispatch(loadServers, props.list)}
+                >
+                  Try again
+                </Button>
+              }
+            />
+          </Match>
+          <Match when={servers().length === 0}>
+            <SettingsRowFrame
+              title="No MCP servers"
+              description="No MCP servers configured on this environment."
+            />
+          </Match>
+          <Match when={true}>
+            <div class="@container/tools-table">
+              <div class={tools.canManage() ? GRID_ACTIONS : GRID_READONLY}>
+                <div aria-hidden="true" class={`${HEADINGS} ${SUBGRID_ROW}`}>
+                  <span>Server</span>
+                  <span>Address or command</span>
+                </div>
+                <For each={grouped().groups} keyed={(group) => group.group}>
+                  {(group, groupIndex) => (
+                    <>
+                      <Show when={grouped().showGroupHeaders}>
+                        <h3
+                          class={`m-0 px-4 pt-2.5 pb-1 text-xs font-medium text-muted-foreground @min-[42rem]/tools-table:col-span-full ${groupIndex() > 0 ? "border-t border-border/50" : ""}`}
+                        >
+                          {mSource(MCP_SERVER_GROUP_LABELS[group().group])}
+                        </h3>
+                      </Show>
+                      <For each={group().servers} keyed={(server) => server.name}>
+                        {(server, rowIndex) => (
+                          <ServerRow
+                            server={server()}
+                            config={configOf(props.configs, server().name)}
+                            list={props.list}
+                            folder={props.folder ?? null}
+                            checking={checking()}
+                            divided={
+                              rowIndex() > 0 || (!grouped().showGroupHeaders && groupIndex() > 0)
+                            }
+                            rounded={
+                              !banner() &&
+                              !grouped().showGroupHeaders &&
+                              groupIndex() === 0 &&
+                              rowIndex() === 0
+                            }
+                            onRemove={props.onRemove}
+                          />
+                        )}
+                      </For>
+                    </>
+                  )}
+                </For>
+              </div>
+            </div>
+          </Match>
+        </SolidSwitch>
+      </SettingsSection>
+    </Show>
+  );
+}
+
+function ServerRow(props: {
+  server: McpGatewayServer;
+  config: McpServerConfig | undefined;
+  list: IServerList;
+  folder: string | null;
+  checking: boolean;
+  divided: boolean;
+  rounded: boolean;
+  onRemove: (removal: IRemoval) => void;
+}) {
+  const tools = useTools();
+  const dispatch = useDispatch();
+  const page = useProvider(ToolsPage);
+  const list = useEntity(() => props.list);
+  const [signingOut, setSigningOut] = createSignal(false);
+  const projectId = () => list().ProjectId;
+  const name = () => props.server.name;
+  const note = () => mcpServerNote(props.server, props.config);
+  // A locked server keeps its sign-in too: removing it would sign out, then fail to save.
+  const locked = () => tools.lockedReason(`mcpServers.${name()}`);
+  const signOut = async () => {
+    setSigningOut(true);
+    try {
+      await dispatch(signOutServer, page, name(), projectId());
+    } finally {
+      setSigningOut(false);
+    }
+  };
+  const badge = () => (
+    <Show when={note()}>
+      {(held) => <NoteBadge note={held()} project={projectId() !== null} />}
+    </Show>
+  );
+  return (
+    <div
+      class={[
+        ROW,
+        tools.canManage() ? "grid-cols-[minmax(0,1fr)_auto] gap-x-3" : "grid-cols-1",
+        SUBGRID_ROW,
+        props.divided ? "border-t border-border/50" : "",
+        props.rounded ? "@max-[42rem]/tools-table:rounded-t-xl" : "",
+      ].join(" ")}
+    >
+      <div class="flex min-w-0 items-center gap-x-2 @max-[42rem]/tools-table:flex-wrap">
+        <ServerTitle
+          name={name()}
+          icon={props.server.icon}
+          command={props.config?.transport.type === "stdio"}
+          dimmed={props.server.unavailable === "turned-off"}
+        />
+        <Show when={locked()}>
+          {(reason) => (
+            <span
+              tabindex="0"
+              role="img"
+              aria-label={reason()}
+              data-tip={reason()}
+              class={`inline-flex shrink-0 cursor-default items-center rounded-xs text-muted-foreground ${FOCUS}`}
+            >
+              <Building aria-hidden="true" class="size-3.5" />
+            </span>
+          )}
+        </Show>
+        <Show when={note()}>
+          <span class="inline-flex shrink-0 @min-[42rem]/tools-table:hidden">{badge()}</span>
+        </Show>
+      </div>
+      <div
+        class={`col-start-1 row-start-2 min-w-0 @min-[42rem]/tools-table:col-start-2 @min-[42rem]/tools-table:row-start-1 ${note() === null ? "@min-[42rem]/tools-table:col-span-2" : ""}`}
+      >
+        <span
+          class="block truncate font-mono text-xs leading-5 text-muted-foreground"
+          data-tip={props.server.summary}
+          data-tip-align="start"
+          data-tip-variant="code"
+        >
+          {props.server.summary}
+        </span>
+        <Show when={tools.canManage() && projectId() === null}>
+          <StartupSwitch
+            name={name()}
+            config={props.config}
+            disabled={!tools.canEdit() || locked() !== undefined}
+          />
+        </Show>
+      </div>
+      <Show when={note()}>
+        <div class="hidden min-w-0 @min-[42rem]/tools-table:block">{badge()}</div>
+      </Show>
+      <Show when={tools.canManage()}>
+        <div class="col-start-2 row-span-2 row-start-1 flex items-center justify-end gap-1.5 @min-[42rem]/tools-table:col-start-4 @min-[42rem]/tools-table:row-span-1">
+          <SolidSwitch>
+            <Match when={props.server.signIn === "signed-in"}>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={signingOut()}
+                aria-busy={signingOut() ? "true" : undefined}
+                aria-label={`Sign out of ${name()}`}
+                onClick={() => void signOut()}
+              >
+                {signingOut() ? "Signing out…" : "Sign out"}
+              </Button>
+            </Match>
+            <Match
+              when={
+                classifyMcpServerGroup(props.server) !== "needs-sign-in" &&
+                note()?.kind === "unreachable"
+              }
+            >
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={props.checking}
+                aria-busy={props.checking ? "true" : undefined}
+                aria-label={`Check ${name()} again`}
+                onClick={() => void dispatch(loadServers, props.list)}
+              >
+                {props.checking ? "Checking…" : "Check again"}
+              </Button>
+            </Match>
+          </SolidSwitch>
+          <Show when={props.config}>
+            {(config) => (
+              <EditControl lockedReason={locked()} disabledReason={tools.noEditReason()}>
+                <Show when={projectId() === null && !config().enabled}>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={!tools.canEdit()}
+                    aria-label={`Turn ${name()} back on for agents in T3 Code`}
+                    onClick={() =>
+                      tools.save({ mcpServers: { [name()]: { ...config(), enabled: true } } })
+                    }
+                  >
+                    Turn on
+                  </Button>
+                </Show>
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  disabled={!tools.canEdit() || locked() !== undefined}
+                  aria-label={`Remove ${name()} from T3 Code`}
+                  onClick={() => {
+                    const id = projectId();
+                    props.onRemove({
+                      Name: name(),
+                      Source: {
+                        transport: config().transport,
+                        ...(id === null ? {} : { projectId: ProjectId.make(id) }),
+                      },
+                      Folder: props.folder,
+                    });
+                  }}
+                >
+                  <Trash2 aria-hidden="true" />
+                </Button>
+              </EditControl>
+            )}
+          </Show>
+        </div>
+      </Show>
+    </div>
+  );
+}
+
+function ServerTitle(props: {
+  name: string;
+  icon: string | undefined;
+  command: boolean;
+  dimmed: boolean;
+}) {
+  const faded = () => (props.dimmed ? "opacity-55" : "");
+  const glyph = () => `size-4 shrink-0 text-muted-foreground ${faded()}`;
+  return (
+    <span class="flex min-w-0 items-center gap-2">
+      <SolidSwitch fallback={<Globe aria-hidden="true" class={glyph()} />}>
+        <Match when={props.icon}>
+          {(icon) => <img src={icon()} alt="" class={`size-4 shrink-0 rounded-sm ${faded()}`} />}
+        </Match>
+        <Match when={props.command}>
+          <Terminal aria-hidden="true" class={glyph()} />
+        </Match>
+      </SolidSwitch>
+      <span
+        class={`min-w-0 truncate text-sm leading-5 font-medium ${props.dimmed ? "text-muted-foreground" : "text-foreground"}`}
+        data-tip={props.name}
+        data-tip-align="start"
+      >
+        {props.name}
+      </span>
+    </span>
+  );
+}
+
+const NOTE_DOT: Readonly<Record<McpServerNoteTone, string>> = {
+  ready: "bg-muted-foreground/45",
+  muted: "bg-muted-foreground/30",
+  warning: "bg-warning",
+  error: "bg-destructive",
+};
+
+function NoteBadge(props: { note: McpServerNote; project: boolean }) {
+  const copy = () => mcpServerNoteCopy(props.note, props.project);
+  return (
+    <span
+      tabindex="0"
+      data-tip={mSource(copy().detail)}
+      class={`inline-flex max-w-full cursor-default items-center gap-1.5 rounded-xs text-xs leading-5 text-muted-foreground ${FOCUS}`}
+    >
+      <span
+        aria-hidden="true"
+        class={`size-2 shrink-0 rounded-full ${NOTE_DOT[props.note.tone]}`}
+      />
+      <span class="truncate">{mSource(copy().label)}</span>
+    </span>
+  );
+}
+
+function StartupSwitch(props: {
+  name: string;
+  config: McpServerConfig | undefined;
+  disabled: boolean;
+}) {
+  const tools = useTools();
+  const startup = () =>
+    mcpServerStartup(tools.settings(), tools.policy(), props.name, props.config);
+  return (
+    <Show when={startup()}>
+      {(held) => (
+        <label class="mt-1 flex w-fit items-center gap-2 text-xs text-muted-foreground">
+          <Switch
+            size="sm"
+            disabled={props.disabled || held().disabled}
+            checked={held().value}
+            onCheckedChange={(eager) =>
+              tools.save({ setMcpServerEager: { name: props.name, eager } })
+            }
+          />
+          Start with every Claude session
+        </label>
+      )}
+    </Show>
+  );
+}
+
+/** Wraps an unavailable control so hover and keyboard focus still explain why it's off. */
+function EditControl(props: {
+  lockedReason: string | undefined;
+  disabledReason: string | undefined;
+  children: JSX.Element;
+}) {
+  return (
+    <Show when={props.lockedReason ?? props.disabledReason} fallback={props.children}>
+      {(reason) => (
+        <span
+          tabindex="0"
+          role="group"
+          aria-disabled="true"
+          aria-label={reason()}
+          data-tip={reason()}
+          class={`inline-flex rounded-md ${FOCUS}`}
+        >
+          <span
+            inert
+            class={`inline-flex items-center gap-1.5 ${props.lockedReason === undefined ? "" : "opacity-50"}`}
+          >
+            {props.children}
+          </span>
+        </span>
+      )}
+    </Show>
+  );
+}
+
+function ToolApprovals(props: {
+  approvals: readonly CodexMcpToolApproval[];
+  projectLabel: (id: string) => string;
+}) {
+  const tools = useTools();
+  const [open, setOpen] = createSignal(false);
+  const revoke = (approvals: readonly CodexMcpToolApproval[]) =>
+    tools.save({ revokeCodexMcpToolApprovals: approvals });
+  const detail = ({ projectId, instanceId }: CodexMcpToolApproval) => {
+    const provider =
+      tools.settings()?.providerInstances[instanceId]?.displayName ??
+      (instanceId === "codex" ? "Codex" : instanceId);
+    return `${props.projectLabel(projectId)} · ${provider}`;
+  };
+  return (
+    <section class="rounded-xl border border-border/60 bg-card/40">
+      <Collapsible open={open()} onOpenChange={setOpen}>
+        <CollapsibleTrigger
+          class={`group flex min-h-11 w-full items-center gap-2 rounded-md px-4 py-2 text-left ${FOCUS}`}
+        >
+          <ChevronRight
+            aria-hidden="true"
+            class="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none"
+          />
+          <span class="shrink-0 text-sm font-medium">{mSource(T3_TOOLS_TITLE)}</span>
+          <span class="min-w-0 truncate text-xs text-muted-foreground">
+            {mSource(alwaysAllowedCount(props.approvals.length))}
+          </span>
+        </CollapsibleTrigger>
+        <CollapsiblePanel>
+          <div class="border-t border-border/60 [&>*+*]:border-t">
+            <For each={props.approvals} keyed={codexMcpToolApprovalKey}>
+              {(approval) => (
+                <SettingsRowFrame
+                  title={approval().tool}
+                  description={detail(approval())}
+                  control={
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={!tools.canWrite()}
+                      aria-label={`Revoke approval for ${approval().tool} · ${detail(approval())}`}
+                      onClick={() => revoke([approval()])}
+                    >
+                      Revoke
+                    </Button>
+                  }
+                />
+              )}
+            </For>
+            <div class="flex justify-end px-4 py-2">
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={!tools.canWrite()}
+                onClick={() => revoke(props.approvals)}
+              >
+                Reset all
+              </Button>
+            </div>
+          </div>
+        </CollapsiblePanel>
+      </Collapsible>
+    </section>
+  );
+}
+
+function RemoveDialog(props: { removal: IRemoval; onClose: () => void }) {
+  const page = useProvider(ToolsPage);
+  const dispatch = useDispatch();
+  const [busy, setBusy] = createSignal(false);
+  const remove = async () => {
+    setBusy(true);
+    try {
+      await dispatch(removeServer, page, props.removal.Name, props.removal.Source);
+    } finally {
+      props.onClose();
+    }
+  };
+  return (
+    <AlertDialog
+      onClose={() => {
+        if (!busy()) props.onClose();
+      }}
+    >
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Remove {props.removal.Name}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            <Show when={props.removal.Folder}>
+              {(folder) => <span class="block break-all">{folder()}</span>}
+            </Show>
+            {mSource(removeMcpServerCopy(props.removal.Source))}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogClose variant="outline" disabled={busy()}>
+            Cancel
+          </AlertDialogClose>
+          <Button variant="destructive" disabled={busy()} onClick={() => void remove()}>
+            <Show when={busy()}>
+              <Spinner size="sm" />
+            </Show>
+            Remove
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
+  );
+}
