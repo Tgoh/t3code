@@ -2382,11 +2382,10 @@ export function Markdown(props: {
   };
   const openPullRequestLink = useOpenPullRequestLink(threadless);
   // The browser mustn't follow the link itself: that would put it in the app's own address.
-  const openFragment = (event: MouseEvent) => {
+  const openFragment = (event: MouseEvent, root: Element) => {
     const href = (event.target as Element).closest('a[href^="#"]')?.getAttribute("href");
     if (href == null || !isPlainClick(event)) return;
     event.preventDefault();
-    const root = event.currentTarget as Element;
     if (props.files === undefined) openMessageFragment(href, root);
     else props.files.OpenFragment(href, root);
   };
@@ -2409,11 +2408,13 @@ export function Markdown(props: {
       dispatch(openThreadLink, environment, target.Ref.threadId);
   };
   const onClick = (event: MouseEvent) => {
+    // Raw HTML's tables and images call this from an element inside the message.
+    const root = (event.currentTarget as Element).closest(".chat-markdown");
     // A click in an embedded text bubbles here too, already handled there.
-    if ((event.target as Element).closest(".chat-markdown") !== event.currentTarget) return;
+    if (root === null || (event.target as Element).closest(".chat-markdown") !== root) return;
     openHtmlThreadLink(event);
     openHtmlWorkflowLink(event);
-    openFragment(event);
+    openFragment(event, root);
     const href = (event.target as Element).closest("a[href]")?.getAttribute("href");
     if (href != null) openPullRequestLink(event, href);
   };
