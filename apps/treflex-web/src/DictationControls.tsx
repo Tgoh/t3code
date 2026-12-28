@@ -1,14 +1,12 @@
-import { MICROPHONE_PERMISSION_ERROR } from "@t3tools/client-runtime/voice-input";
 import type { SpeechStreamText } from "@t3tools/contracts";
 import { useResource, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 
 import Dictation, {
+  type IDictationErrorCode,
   type IRecording,
-  MISSING_MODEL,
-  RETRYABLE_TRANSCRIPTIONS,
-  STALE_DRAFT,
   cancelDictation,
+  keptRecording,
   prewarmDictation,
   recording,
   skipCleanup,
@@ -48,26 +46,26 @@ const PILL_ERROR = "bg-destructive/6 text-destructive ring-destructive/24";
 const pillClass = (compact: boolean | undefined, tone: string) =>
   `${PILL} ${compact ? PILL_COMPACT : PILL_SIZE} ${tone}`;
 
-const ERROR_LABELS: Record<string, string> = {
-  [MICROPHONE_PERMISSION_ERROR]: "Mic blocked",
-  "Microphone access is required for voice input.": "Mic blocked",
-  "This draft is no longer available.": "Draft unavailable",
-  "Another voice recording is already active.": "Already recording",
-  "Voice transcription is not available.": "Voice input unavailable",
-  "Voice transcription is still finishing. Try again shortly.": "Still transcribing",
-  "Voice transcription is not available for this language.": "Language unsupported",
-  "Could not prepare voice transcription.": "Couldn’t start",
-  "Could not start voice recording.": "Couldn’t start",
-  "Voice recording was interrupted.": "Recording interrupted",
-  "Could not finish voice recording.": "Couldn’t finish",
-  "Could not transcribe this recording.": "Transcription failed",
-  "Voice transcription on this environment failed.": "Transcription failed",
-  [STALE_DRAFT]: "Draft changed",
-  "No speech was detected.": "No speech heard",
-  "Microphone processing failed.": "Mic failed",
-  "The microphone disconnected.": "Mic disconnected",
-  [MISSING_MODEL]: "No model installed",
+const ERROR_LABELS: Record<IDictationErrorCode, string> = {
+  "microphone-blocked": "Mic blocked",
+  "microphone-missing": "No mic found",
+  "draft-unavailable": "Draft unavailable",
+  "already-recording": "Already recording",
+  unavailable: "Voice input unavailable",
+  "still-transcribing": "Still transcribing",
+  "language-unsupported": "Language unsupported",
+  "start-failed": "Couldn’t start",
+  interrupted: "Recording interrupted",
+  "finish-failed": "Couldn’t finish",
+  "transcription-failed": "Transcription failed",
+  "draft-changed": "Draft changed",
+  "no-speech": "No speech heard",
+  "microphone-failed": "Mic failed",
+  "microphone-disconnected": "Mic disconnected",
+  "missing-model": "No model installed",
 };
+const errorLabel = ({ ErrorCode }: IRecording) =>
+  ErrorCode === null ? "Voice input failed" : ERROR_LABELS[ErrorCode];
 
 /** Whether the mic attaches a recording to this thread's draft instead of dictating. */
 export function useAttachesRecording() {
@@ -236,9 +234,7 @@ export function DictationPill(props: {
             class="flex min-w-0 items-center gap-1.5 text-[13px] font-medium [&_svg]:size-3.5 [&_svg]:shrink-0"
           >
             <CircleAlert />
-            <span class="truncate">
-              {ERROR_LABELS[props.dictation.Error ?? ""] ?? "Voice input failed"}
-            </span>
+            <span class="truncate">{errorLabel(props.dictation)}</span>
           </span>
           <Show when={props.dictation.ErrorAction} fallback={<span class="w-1.5 shrink-0" />}>
             <Button
@@ -256,7 +252,7 @@ export function DictationPill(props: {
             >
               {props.dictation.ErrorAction === "settings"
                 ? "Settings"
-                : RETRYABLE_TRANSCRIPTIONS.has(props.dictation.Error ?? "")
+                : keptRecording(props.dictation)
                   ? "Retry"
                   : "Record again"}
             </Button>

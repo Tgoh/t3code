@@ -115,6 +115,7 @@ export type IDictationMessage =
       ThreadId: string | null;
       Phase: VoiceInputPhase;
       Error: string | null;
+      ErrorCode?: VoiceInputState["errorCode"];
       ErrorAction: VoiceInputState["errorAction"];
     }
   | {
@@ -451,6 +452,7 @@ export function createDictation(
         ThreadId: state.phase === "idle" ? null : (request?.ThreadId ?? null),
         Phase: state.phase,
         Error: state.error,
+        ErrorCode: state.errorCode,
         ErrorAction: state.errorAction,
       });
     },
