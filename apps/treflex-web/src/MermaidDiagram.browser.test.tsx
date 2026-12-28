@@ -83,6 +83,35 @@ it("keeps a block on its code when its row mounts again, and redraws a diagram w
   await vi.waitFor(() => expect(third.svg()).not.toBeNull());
 });
 
+it.each(["Start", "$$x^2$$"])("draws the boxes round a diagram's nodes, %s", async (label) => {
+  const { host, svg } = mount(
+    `\`\`\`mermaid\nflowchart LR\nA["${label}"] -->|yes| B[Finish]\n\`\`\``,
+  );
+  await vi.waitFor(() => expect(svg()?.textContent).toContain("Finish"), LOADING);
+  const boxes = [...host.querySelectorAll<SVGGraphicsElement>("svg.pele rect, .pele svg rect")];
+  expect(boxes.length).toBeGreaterThanOrEqual(2);
+  for (const box of boxes) expect(box.getBBox().width).toBeGreaterThan(5);
+});
+
+it.each(["https://attacker.invalid/", "docs/guide.md", "javascript:document.body.dataset.ran='1'"])(
+  "makes no link of a diagram's click to %s",
+  async (target) => {
+    const { host, svg } = mount(
+      `\`\`\`mermaid\nflowchart LR\nA[Start] --> B[Finish]\nclick A "${target}"\n\`\`\``,
+    );
+    await vi.waitFor(() => expect(svg()?.textContent).toContain("Start"), LOADING);
+    const label = [...host.querySelectorAll("svg text, svg tspan")].find(
+      (element) => element.textContent === "Start",
+    )!;
+    const address = location.href;
+    label.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(document.querySelector("dialog img")).not.toBeNull());
+    expect(svg()!.querySelector("a, [href], [*|href], [onclick]")).toBeNull();
+    expect(location.href).toBe(address);
+    expect(document.body.dataset.ran).toBeUndefined();
+  },
+);
+
 it("requests nothing a message's diagram names", async () => {
   const requested = vi.spyOn(HTMLImageElement.prototype, "src", "set").mockImplementation(() => {});
   cleanups.push(() => requested.mockRestore());
