@@ -1,3 +1,4 @@
+import { AuthAdministrativeClientScopes, AuthTerminalOperateScope } from "@t3tools/contracts";
 import { fireResource, settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -454,6 +455,37 @@ describe("a project's own worktree commands", () => {
     await at.reply(true);
     expect(at.sent).toEqual([]);
     expect(at.draft().SendError).toContain("changed since");
+  });
+
+  it("stop the send unasked on a connection that can't approve them", async () => {
+    const at = await draftIn({
+      settings: WORKTREES,
+      commands: {
+        unapprovedLayout: () => COMMANDS,
+        environmentInfo: () => ({
+          Authenticated: true,
+          BootstrapMethods: ["one-time-token"],
+          EnvironmentId: "env",
+          Label: "Test",
+          FileAttachmentLimit: null,
+          UploadRoute: null,
+          Hostname: "localhost",
+          Session: {
+            authenticated: true,
+            permissions: AuthAdministrativeClientScopes.filter(
+              (scope) => scope !== AuthTerminalOperateScope,
+            ),
+          },
+        }),
+      },
+    });
+    await at.head("work");
+    await at.write("go");
+    await at.post();
+    expect(at.runtime.select(layoutApproval, at.draft())).toBeNull();
+    expect(at.sent).toEqual([]);
+    expect(at.draft().Draft).toBe("go");
+    expect(at.draft().SendError).toContain("This connection cannot approve it");
   });
 });
 

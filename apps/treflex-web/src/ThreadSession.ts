@@ -324,6 +324,7 @@ import {
   serverFailure,
   unansweredFailure,
 } from "./Infrastructure/serverError";
+import type { IEnvironmentSession } from "./Infrastructure/environmentInfo";
 import { typingElsewhereEffect } from "./Infrastructure/terminalFocus";
 import { toast, toastFailure } from "./Infrastructure/toasts";
 import {
@@ -373,6 +374,7 @@ declare module "treflex" {
   interface DataSourceRegistry {
     Replica: IReplica;
     Selection: ISelection;
+    Connection: IConnection;
   }
   interface MessageRegistry {
     "Thread/Started": { ThreadId: string };
@@ -441,6 +443,10 @@ export interface IReplica extends Entity<IReplica> {
   Config: IWireServerConfig | null;
   /** Null until the server lists its shells, and after that stream ends. */
   Terminals: IServerTerminals | null;
+}
+
+export interface IConnection {
+  Session: IEnvironmentSession;
 }
 
 export interface ISelection extends Entity<ISelection> {
