@@ -47,7 +47,7 @@ import type { PullRequestQuickAction } from "./stockPullRequests";
 
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
-const referenceOf = (entry: EnvironmentPullRequestEntry) => ({
+export const referenceOf = (entry: EnvironmentPullRequestEntry) => ({
   ProjectId: entry.projectId,
   Host: entry.host,
   Repository: entry.repository,

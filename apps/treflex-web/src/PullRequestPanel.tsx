@@ -660,7 +660,7 @@ const FoldedBody = (props: { detail: PullRequestDetail; standing: IStanding }) =
   </div>
 );
 
-function ChecksList(props: { detail: PullRequestDetail }) {
+export function ChecksList(props: { detail: PullRequestDetail }) {
   const [all, setAll] = createSignal(false);
   const groups = createMemo(() => groupChecks(props.detail.checks));
   const folds = () => groups().Unfinished.length > 0 && groups().Finished.length > 0;

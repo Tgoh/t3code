@@ -26,6 +26,7 @@ import {
   type IPullRequestReference,
   labelPullRequestEffect,
   pullRequestActivityEffect,
+  pullRequestBreakdownEffect,
   pullRequestChecksEffect,
   pullRequestDetailEffect,
   pullRequestLabelsEffect,
@@ -108,6 +109,12 @@ export const pullRequestImplementations = [
     inEnvironment(
       input.EnvironmentId,
       request(WS_METHODS.pullRequestsStack, refOf(input.Reference)),
+    ),
+  ),
+  implementation(pullRequestBreakdownEffect, (input) =>
+    inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsChangeBreakdown, refOf(input.Reference)),
     ),
   ),
   implementation(actOnPullRequestEffect, async (input) => {

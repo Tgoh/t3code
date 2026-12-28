@@ -1,6 +1,7 @@
 import type {
   PullRequestActionInput,
   PullRequestActivity,
+  PullRequestChangeBreakdown,
   PullRequestChecks,
   PullRequestCommentUpdateInput,
   PullRequestDetail,
@@ -55,6 +56,10 @@ interface IForgetPullRequestEffect extends Effect, IPullRequestRead {
 
 interface IPullRequestStackEffect extends Effect, IPullRequestRead {
   $Type: "pullRequestStack";
+}
+
+interface IPullRequestBreakdownEffect extends Effect, IPullRequestRead {
+  $Type: "pullRequestBreakdown";
 }
 
 type IAbout<T extends PullRequestRef> = Omit<T, keyof PullRequestRef>;
@@ -163,6 +168,12 @@ export const pullRequestStackEffect = defineEffect<
   IPullRequestStackEffect,
   PullRequestStack | null
 >("pullRequestStack");
+
+/** How its changes split into code, tests and the rest, or null when the host can't say. */
+export const pullRequestBreakdownEffect = defineEffect<
+  IPullRequestBreakdownEffect,
+  PullRequestChangeBreakdown | null
+>("pullRequestBreakdown");
 
 /** Drops what the server remembers of a pull request, so the next reads ask its host. */
 export const forgetPullRequestEffect = defineEffect<IForgetPullRequestEffect, void>(
