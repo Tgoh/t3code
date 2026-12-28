@@ -478,6 +478,23 @@ describe("dictation", () => {
       expect(held.state()).toMatchObject({ Phase: "idle", Attaches: false, SubmitMode: null });
     });
 
+    it("transcribes a kept recording again rather than recording a new one", async () => {
+      const held = await recordingRaw({ Raw: false });
+      await held.start();
+      await held.phase("recording");
+      await held.deliver({
+        Kind: "state",
+        ThreadId: THREAD_ID,
+        Phase: "error",
+        Error: "OpenAI rejected this API key.",
+        ErrorCode: "transcription-failed",
+        ErrorAction: "retry",
+      });
+      await held.server.runtime.dispatch(setRawAudio, held.server.envId(), true);
+      await held.start();
+      expect(held.methods()).toEqual(["start", "start"]);
+    });
+
     it("turning voice off leaves it recording; turning raw audio off drops one still starting", async () => {
       const held = await recordingRaw({ Raw: true });
       await held.start();

@@ -1,6 +1,7 @@
 import {
   type MicrophoneEntry,
   microphoneOrder,
+  type VoiceInputErrorCode,
   type VoiceInputPhase,
   type VoiceInputState,
 } from "@t3tools/client-runtime/voice-input";
@@ -114,6 +115,8 @@ export type IFieldSubmit =
   /** `Id` is the comment's in the review it's added to. */
   | { Kind: "lineComment"; Id: string };
 
+export type IDictationErrorCode = VoiceInputErrorCode | "missing-model";
+
 export interface IRecording {
   /**
    * The thread whose draft the recording goes into, whichever thread is on screen, or `NO_THREAD`.
@@ -125,6 +128,8 @@ export interface IRecording {
   StartId: string | null;
   Phase: VoiceInputPhase;
   Error: string | null;
+  /** Null for a failure with no short label, which `Error` alone describes. */
+  ErrorCode: IDictationErrorCode | null;
   ErrorAction: VoiceInputState["errorAction"];
   StartedAt: number | null;
   /** A send made while recording, run once the transcript is in the draft. */
@@ -148,6 +153,7 @@ const IDLE: IRecording = {
   StartId: null,
   Phase: "idle",
   Error: null,
+  ErrorCode: null,
   ErrorAction: null,
   StartedAt: null,
   SubmitMode: null,
@@ -169,11 +175,8 @@ export const FIELD_GONE = "This draft is no longer available.";
 export const MISSING_MODEL =
   "No transcription model is installed. Download one in Settings → Voice.";
 
-/** Errors that kept the recording, which the next press transcribes again. */
-export const RETRYABLE_TRANSCRIPTIONS = new Set([
-  "Could not transcribe this recording.",
-  "Voice transcription on this environment failed.",
-]);
+/** Whether the failure kept the recording, which the next press transcribes again. */
+export const keptRecording = (held: IRecording) => held.ErrorCode === "transcription-failed";
 
 /** Whether the recording, or its error, belongs to this draft. */
 export const recordsInto = (
@@ -201,6 +204,7 @@ function* fail(
   threadId: string,
   field: IDictationField | null,
   error: string,
+  code: IDictationErrorCode,
   action: VoiceInputState["errorAction"],
 ): ActionGenerator {
   Object.assign(yield* recordingMark(draft), {
@@ -209,6 +213,7 @@ function* fail(
     Field: field,
     Phase: "error",
     Error: error,
+    ErrorCode: code,
     ErrorAction: action,
   });
 }
@@ -283,8 +288,7 @@ export const startDictation = action(function* startDictation(
   if (state.Phase !== "idle" && state.Phase !== "error") return;
   const session = draft.Local.ThreadSessions[threadId];
   const takes = field === null && session !== undefined && (yield* select(takesRecording, session));
-  const retries =
-    recordsInto(state, threadId, field) && RETRYABLE_TRANSCRIPTIONS.has(state.Error ?? "");
+  const retries = recordsInto(state, threadId, field) && keptRecording(state);
   if (takes && draft.Local.Preferences.RawAudio === true && !retries) {
     Object.assign(state, { ...IDLE, ThreadId: threadId, Phase: "preparing", Attaches: true });
     yield* resource(draft.Local.Dictation, "Voice/Dictation").record({
@@ -360,7 +364,7 @@ export const startDictation = action(function* startDictation(
   const missing =
     models === null ? status.state === "missing-model" : !models.some((model) => model.active);
   if (missing) {
-    yield* fail(dictation, threadId, field, MISSING_MODEL, "settings");
+    yield* fail(dictation, threadId, field, MISSING_MODEL, "missing-model", "settings");
     return;
   }
   const options = yield* recordingOptions(draft, threadId, field);
@@ -532,8 +536,8 @@ export const refuseTranscript = action(function* refuseTranscript(
   const state = yield* recordingMark(draft);
   const { Phase } = state;
   if (Phase === "preparing" || Phase === "recording") return;
-  if (field === null) yield* fail(draft, threadId, null, STALE_DRAFT, "retry");
-  else yield* fail(draft, threadId, field, FIELD_GONE, null);
+  if (field === null) yield* fail(draft, threadId, null, STALE_DRAFT, "draft-changed", "retry");
+  else yield* fail(draft, threadId, field, FIELD_GONE, "draft-unavailable", null);
   state.HoldError = Phase !== "idle" && Phase !== "error";
 });
 
@@ -609,6 +613,7 @@ function* apply(draft: IDictation, message: IDictationMessage): ActionGenerator 
     ThreadId: message.Phase === "idle" ? null : (message.ThreadId ?? state.ThreadId),
     Phase: message.Phase,
     Error: message.Error,
+    ErrorCode: message.ErrorCode ?? null,
     ErrorAction: message.ErrorAction,
     StartedAt: startedAt,
     Attaches: message.Phase !== "idle" && state.Attaches,
