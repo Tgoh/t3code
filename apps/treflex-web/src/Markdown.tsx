@@ -170,8 +170,9 @@ interface IFileLinks {
   draftThreadId: string | null;
   // Text inside a link already belongs to it, so its paths don't become chips.
   inLink: boolean;
-  /** Skills and models named in the text become chips. */
+  /** Models named in the text become chips, and with `skills` so do skills. */
   mentions: boolean;
+  skills: boolean;
   /** Whose places `#…` links go to; null where they're text. */
   fragments: "file" | "message" | null;
   /** The timeline row of the agent's reply the links are in. */
@@ -192,6 +193,7 @@ const FileLinkContext = createContext<IFileLinks>({
   draftThreadId: null,
   inLink: false,
   mentions: false,
+  skills: false,
   fragments: null,
   replyId: () => null,
 });
@@ -421,7 +423,7 @@ function ProseText(props: { text: string }) {
   );
   const plain = (text: () => string) => (
     <Show when={files.mentions} fallback={text()}>
-      <MentionText text={text()} />
+      <MentionText text={text()} skills={files.skills} />
     </Show>
   );
   return (
@@ -1991,7 +1993,8 @@ export function Markdown(props: {
     draftThreadId,
     // Paths in prose become links only outside one.
     inLink: inert,
-    mentions: !isFile && !inert,
+    mentions: page !== undefined || (!isFile && !inert && !threadless),
+    skills: page === undefined,
     fragments: isFile ? "file" : inert ? null : "message",
     replyId: () => (props.reply === true ? (props.id ?? null) : null),
     page,
