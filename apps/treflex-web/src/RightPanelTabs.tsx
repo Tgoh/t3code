@@ -41,6 +41,7 @@ import {
 import { shortcutLabel, withShortcut } from "./keybindings";
 import { FileIcon } from "./Markdown";
 import { useNavigation } from "./navigation";
+import { PullRequestIcon, pullRequestLook } from "./pullRequestLook";
 import { isPreviewTab, type ISurface, surfaceId, surfaceOf } from "./RightPanel";
 import { statusInput, subagentRequests } from "./Shell";
 import { CLOSE_SELECTED_TABS_EVENT, OPEN_SURFACE_MENU_EVENT } from "./shortcuts";
@@ -121,6 +122,7 @@ function useTabInfo() {
       if (surface.Kind === "browser") return browserTabTitle(browserTab(surface.TabId));
       if (surface.Kind === "pullRequests") return "Linked items";
       if (surface.Kind === "subagents") return "Subagents";
+      if (surface.Kind === "pullRequest") return `#${surface.Panel.Reference.Number}`;
       if (surface.Kind === "file") {
         const { Source } = surface.Panel;
         return Source.Kind === "attachment"
@@ -268,6 +270,9 @@ function Tab(props: {
           </Match>
           <Match when={props.surface.Kind === "pullRequests"}>
             <Link2 class="size-3" />
+          </Match>
+          <Match when={props.surface.Kind === "pullRequest" ? props.surface.Panel : null}>
+            {(panel) => <PullRequestIcon look={pullRequestLook(panel().Detail)} class="size-3" />}
           </Match>
           <Match when={props.surface.Kind === "file"}>
             <FileIcon path={title()} class="size-3" />

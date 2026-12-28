@@ -280,6 +280,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** the subagent row was reproduced on 2026-12-28, with the setting that opens subagents in the panel. The file link was found by reading the code.
 - **Treflex:** not affected; both lead to the main view.
 
+## Workflows: an open file's header overlaps itself on a phone
+
+- **Where:** the breadcrumb and the editor's actions in the header, `WorkflowsPage.tsx` and `WorkflowDefinitionEditor.tsx` in `apps/web/src/components/workflows`.
+- **What goes wrong:** with unsaved changes, the status text and Delete button lie over the breadcrumb and the file's name.
+- **Status:** reproduced in stock web at 390 px on 2026-12-28.
+- **Treflex:** not affected; an open file has a back arrow there, with the status under its name.
+
 ## Browser tab: a failed open or close says nothing
 
 - **Where:** `addBrowserSurface`'s caller in `apps/web/src/components/chat/useRightPanelActions.ts`, `handleOpenServerUrl`'s `openPreviewSession` call in `apps/web/src/components/preview/PreviewView.tsx`, and `releaseSurfaceResources` in `apps/web/src/hooks/useRightPanelSurfaceClose.ts`.

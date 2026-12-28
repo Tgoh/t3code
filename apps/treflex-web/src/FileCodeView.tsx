@@ -5,7 +5,7 @@ import {
   type LineAnnotation,
   uniformLineEndings,
 } from "@pierre/diffs";
-import { Editor, type EditorChangeEvent, type EditorType } from "@pierre/diffs/edit";
+import { Editor, type EditorChangeEvent, type EditorType, type Marker } from "@pierre/diffs/edit";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import {
   createEffect,
@@ -156,6 +156,8 @@ export default function FileCodeView(props: {
   large?: { Complete: boolean; Highlight: boolean } | undefined;
   /** Told the drawn text's element each time it's drawn. */
   onRendered?: ((node: HTMLElement) => void) | undefined;
+  /** Underlines in an editable file. */
+  markers?: Marker[] | undefined;
 }) {
   const workers = acquireDiffWorkers(untrack(() => props.scheme));
   const editable = untrack(() => props.onEdit !== undefined);
@@ -236,7 +238,10 @@ export default function FileCodeView(props: {
       noteLongLines(node);
       if (!editable && node.shadowRoot) selection.render(node.shadowRoot, current);
       untrack(() => props.onRendered)?.(node);
-      queueMicrotask(offerEditor);
+      queueMicrotask(() => {
+        offerEditor();
+        mark();
+      });
     },
     ...(editable && {
       createEditor: (type, editorOptions, key) => new Editor(type, editorOptions, key),
@@ -272,6 +277,18 @@ export default function FileCodeView(props: {
       else editor?.focus({ preventScroll: true, lineNumber: untrack(line) ?? "first-visible" });
     });
   };
+  let marked: { Editor: unknown; Markers: Marker[] } | undefined;
+  const mark = () => {
+    const markers = untrack(() => props.markers);
+    if (markers === undefined || disposed) return;
+    const editor = view.getEditor(ITEM_ID);
+    if (marked?.Editor === editor && marked?.Markers === markers) return;
+    // `setMarkers` throws until the editor has its document.
+    if (editor?.getEditState()?.document === undefined) return;
+    marked = { Editor: editor, Markers: markers };
+    editor.setMarkers(markers);
+  };
+  createEffect(() => props.markers, mark, { defer: true });
   /** Changes when the toolbar has to go: a selection dismissed, or new text under it. */
   const [selectionReset, setSelectionReset] = createSignal(0);
   const draw = () => {
@@ -282,6 +299,7 @@ export default function FileCodeView(props: {
   const give = (text: string) => {
     given = text;
     current = text;
+    marked = undefined;
     version += 1;
     draw();
     setSelectionReset((held) => held + 1);

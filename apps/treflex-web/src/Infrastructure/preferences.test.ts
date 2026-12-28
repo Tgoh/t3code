@@ -42,6 +42,7 @@ describe("this device's preferences", () => {
       "t3code.linkedPullRequestsSort": '"blocked"',
       "t3code:host-pressure-dismissals":
         '[{"environmentId":"env-1","kind":"disk","since":null,"until":7}]',
+      "t3code:pull-request-comment-filter:v1": '{"bots":true,"resolved":false}',
     });
     expect(readPreferences()).toEqual({
       GroupByProject: false,
@@ -71,6 +72,7 @@ describe("this device's preferences", () => {
       LastScripts: { "p-1": "dev" },
       LinkedPullRequestsSort: "blocked",
       PressureDismissals: [{ environmentId: "env-1", kind: "disk", since: null, until: 7 }],
+      PullRequestComments: { Bots: true, Resolved: false },
     });
     vi.unstubAllGlobals();
   });
@@ -109,6 +111,7 @@ describe("this device's preferences", () => {
       LastScripts: {},
       LinkedPullRequestsSort: "updated",
       PressureDismissals: [],
+      PullRequestComments: { Bots: false, Resolved: false },
     });
     vi.unstubAllGlobals();
   });
@@ -119,8 +122,10 @@ describe("this device's preferences", () => {
       HiddenProjects: ["p-1"],
       AppearanceMode: "light",
       Usage: { Metric: "tokens", Days: 90 },
+      PullRequestComments: { Bots: false, Resolved: true },
     });
     expect(Object.fromEntries(held)).toEqual({
+      "t3code:pull-request-comment-filter:v1": '{"bots":false,"resolved":true}',
       "reflex-web:hidden-projects": '["p-1"]',
       "t3code:theme-appearance-mode": "light",
       "t3code:usage-page-preferences:v1": '{"metric":"tokens","windowDays":90}',

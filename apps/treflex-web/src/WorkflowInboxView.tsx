@@ -33,12 +33,13 @@ import {
   PanelsTopLeft,
   Workflow as WorkflowIcon,
 } from "./icons";
+import { definitionsView } from "./Infrastructure/address";
 import { minute } from "./Infrastructure/clock";
 import { isEditable } from "./keybindings";
 import { Markdown } from "./Markdown";
 import { useNavigation } from "./navigation";
 import { useOverlays } from "./overlays";
-import { closeRunDetail, openRunDetail, showPane } from "./Settings";
+import { closeRunDetail, openRunDetail, openView, showPane } from "./Settings";
 import {
   latinLetterKey,
   type WorkflowInboxAsk,
@@ -161,17 +162,36 @@ function scrollReading(region: HTMLElement, event: KeyboardEvent): boolean {
 /** A broken file is said even where nothing has run, or its workflows would just seem missing. */
 export function DefinitionProblem() {
   const inbox = useSelect(workflowInbox, useProvider(WorkflowsPage));
+  const openDefinitions = useOpenDefinitions();
   return (
     <Show when={inbox().Snapshot?.definition?.problem != null}>
       <div
         role="alert"
-        class="shrink-0 border-b border-border bg-destructive/4 px-4 py-2 text-xs text-muted-foreground"
+        class="flex shrink-0 items-center gap-3 border-b border-border bg-destructive/4 px-4 py-2 text-xs"
       >
-        <span class="font-medium text-destructive-foreground">A workflow file has a problem.</span>{" "}
-        The last version that did keeps running.
+        <span class="min-w-0 flex-1 text-muted-foreground">
+          <span class="font-medium text-destructive-foreground">
+            A workflow file has a problem.
+          </span>{" "}
+          The last version that did keeps running.
+        </span>
+        <Button size="xs" variant="outline" onClick={openDefinitions}>
+          Open the file
+        </Button>
       </div>
     </Show>
   );
+}
+
+/** Opens the workflow files over the run the address names. */
+export function useOpenDefinitions() {
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const dispatch = useDispatch();
+  return () => {
+    const view = environmentState().Local.View;
+    if (view?.Kind === "workflows") void dispatch(openView, environment, definitionsView(view));
+  };
 }
 
 /**

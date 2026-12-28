@@ -2,6 +2,8 @@
 // that reach no React and no `~/` module. Only the Workflows page's chunk may import values from
 // here, or they join the first download. Listed in docs/stock-logic.md.
 
+export { default as newWorkflow } from "../../web/src/components/workflows/newWorkflow.js.template?raw";
+export { isSaveChord } from "../../web/src/components/workflows/WorkflowDefinitionEditor.logic";
 export {
   type WorkflowInboxAsk,
   type WorkflowInboxFilter,

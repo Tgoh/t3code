@@ -192,8 +192,17 @@ import workflowNode from "lucide/dist/esm/lucide/src/icons/workflow.js";
 import wrenchNode from "lucide/dist/esm/lucide/src/icons/wrench.js";
 import xNode from "lucide/dist/esm/lucide/src/icons/x.js";
 import zapNode from "lucide/dist/esm/lucide/src/icons/zap.js";
+import circleSlashNode from "lucide/dist/esm/lucide/src/icons/circle-slash.js";
+import fileCodeCornerNode from "lucide/dist/esm/lucide/src/icons/file-code-corner.js";
+import octagonXNode from "lucide/dist/esm/lucide/src/icons/octagon-x.js";
+import tagNode from "lucide/dist/esm/lucide/src/icons/tag.js";
 
 import { icon } from "./Icon";
+
+export const CircleSlash = icon("circle-slash", circleSlashNode);
+export const FileCodeCorner = icon("file-code-corner", fileCodeCornerNode);
+export const OctagonX = icon("octagon-x", octagonXNode);
+export const Tag = icon("tag", tagNode);
 
 export const Activity = icon("activity", activityNode);
 export const Battery = icon("battery", batteryNode);

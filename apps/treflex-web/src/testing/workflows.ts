@@ -1,4 +1,6 @@
 import type {
+  WorkflowDefinitionChangeResult,
+  WorkflowDefinitionProblem,
   WorkflowQuestion,
   WorkflowRun,
   WorkflowRunDetail,
@@ -7,7 +9,7 @@ import type {
 import { fireResource, settled } from "treflex";
 
 import { loadInbox } from "../inboxLoader";
-import { workflowsView } from "../Infrastructure/address";
+import { definitionsView, workflowsView } from "../Infrastructure/address";
 import { serverFailure } from "../Infrastructure/serverError";
 import type { IWorkflowAnswer } from "../Infrastructure/workflows";
 import { openView } from "../Settings";
@@ -66,6 +68,15 @@ export async function workflowsApp(on = true) {
     Cancelled: [] as string[],
     Resumed: [] as string[],
     Reads: [] as string[],
+    /** The workflow files' text, by name. */
+    Files: {} as Record<string, string>,
+    Broken: {} as Record<string, WorkflowDefinitionProblem[]>,
+    Revision: 1,
+    FileReads: 0,
+    /** Holds each read of the files, made before it settles. */
+    Reading: null as Promise<void> | null,
+    /** What the next saves and deletes come to. */
+    Change: { changed: true, problems: [] } as WorkflowDefinitionChangeResult,
   };
   const app = await connect({
     commands: {
@@ -88,6 +99,37 @@ export async function workflowsApp(on = true) {
         server.Cancelled.push(RunId);
       },
       resumeWorkflow: ({ RunId }: { RunId: string }) => void server.Resumed.push(RunId),
+      workflowFiles: async () => {
+        server.FileReads += 1;
+        const files = Object.entries(server.Files);
+        await server.Reading;
+        if (server.Refusal !== null) throw serverFailure(server.Refusal);
+        return {
+          directory: "/state/workflows",
+          single: false,
+          files: files.map(([name, source]) => ({
+            name,
+            source,
+            workflows: [`${name.replace(/\.\w+$/, "")}@1`],
+            problems: server.Broken[name] ?? [],
+          })),
+          problems: [],
+          revision: server.Revision,
+          problem: null,
+        };
+      },
+      saveWorkflowFile: async ({ Name, Source }: { Name: string; Source: string }) => {
+        await server.Reply;
+        if (server.Refusal !== null) throw serverFailure(server.Refusal);
+        if (server.Change.changed) server.Files[Name] = Source;
+        return server.Change;
+      },
+      deleteWorkflowFile: async ({ Name }: { Name: string }) => {
+        await server.Reply;
+        if (server.Refusal !== null) throw serverFailure(server.Refusal);
+        if (server.Change.changed) delete server.Files[Name];
+        return server.Change;
+      },
     },
   });
   const page = (): IWorkflowsPage | null => app.environment().Local.WorkflowsPage;
@@ -115,6 +157,19 @@ export async function workflowsApp(on = true) {
         app.envId(),
         workflowsView({ Queue: queue, Run: run, Detail: detail }),
       );
+      await settled();
+    },
+    /** Opens the workflow files, or `file`, and takes in the server's list of runs. */
+    showFiles: async (file: string | null = null) => {
+      await app.runtime.dispatch(
+        openView,
+        app.envId(),
+        definitionsView({ Run: null, Env: null }, file),
+      );
+      if (page()!.Runs === null)
+        await fireResource(app.runtime, page()!, "Workflows/Runs", {
+          Update: { workflows: [], runs: [], questions: [] },
+        });
       await settled();
     },
     sendRuns: async (Update: WorkflowRunsUpdate) => {

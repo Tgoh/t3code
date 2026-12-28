@@ -18,7 +18,10 @@ import { isServerError } from "./serverError";
 import {
   answerWorkflowEffect,
   cancelWorkflowEffect,
+  deleteWorkflowFileEffect,
   resumeWorkflowEffect,
+  saveWorkflowFileEffect,
+  workflowFilesEffect,
   workflowRunEffect,
 } from "./workflows";
 
@@ -85,4 +88,24 @@ export const workflowImplementations = [
       ),
     );
   }),
+  implementation(workflowFilesEffect, (input) =>
+    inEnvironment(input.EnvironmentId, request(WS_METHODS.workflowsGetDefinition, {})),
+  ),
+  implementation(saveWorkflowFileEffect, (input) =>
+    inEnvironment(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.workflowsSaveDefinition, {
+        name: input.Name,
+        source: input.Source,
+      }).pipe(Effect.provideService(RpcPermissionGuard, allowAll)),
+    ),
+  ),
+  implementation(deleteWorkflowFileEffect, (input) =>
+    inEnvironment(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.workflowsDeleteDefinition, { name: input.Name }).pipe(
+        Effect.provideService(RpcPermissionGuard, allowAll),
+      ),
+    ),
+  ),
 ];

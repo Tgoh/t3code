@@ -117,6 +117,7 @@ import {
   closeRuns,
   getDefaultWorkflowsPage,
   type IWorkflowsPage,
+  leaveFile,
   openRuns,
   showPlace,
 } from "./WorkflowsPage";
@@ -159,12 +160,15 @@ export const openView = action(function* openView(
 });
 
 const paneOf = (view: IAddressView | null) => (view?.Kind === "workflows" ? view.Pane : null);
+const fileOf = (view: IAddressView | null) => (view?.Kind === "workflows" ? view.File : null);
 
 /** Opens or closes a page without the visit closing one makes, for a caller that shows a thread. */
 export function* showView(draft: IEnvironment, view: IAddressView | null): ActionGenerator {
   const next: IAddressView | null =
     view?.Kind === "settings" ? { Kind: "settings", Page: builtSettingsPage(view.Page) } : view;
   const pane = paneOf(draft.Local.View);
+  const file = fileOf(draft.Local.View);
+  if (fileOf(next) !== file) yield* leaveFile(draft, file);
   draft.Local.View = next;
   const workflows = draft.Local.WorkflowsPage;
   if (yield* placePages(draft, next)) yield* loadPages(draft);

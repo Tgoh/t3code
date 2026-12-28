@@ -1,5 +1,10 @@
 import { applyWorkflowRunsUpdate } from "@t3tools/contracts";
-import type { WorkflowRunDetail, WorkflowRunsSnapshot } from "@t3tools/contracts";
+import type {
+  WorkflowDefinitionFiles,
+  WorkflowDefinitionProblem,
+  WorkflowRunDetail,
+  WorkflowRunsSnapshot,
+} from "@t3tools/contracts";
 import {
   action,
   type ActionGenerator,
@@ -29,6 +34,7 @@ import {
   answerWorkflowEffect,
   cancelWorkflowEffect,
   resumeWorkflowEffect,
+  workflowFilesEffect,
   workflowRunEffect,
 } from "./Infrastructure/workflows";
 import type { WorkflowInboxFilter, WorkflowInboxRow } from "./stockWorkflows";
@@ -52,6 +58,25 @@ export interface IRunDetail {
   Error: string | null;
   /** The server answered that it has no such run. */
   Missing: boolean;
+}
+
+/** An edited workflow file, or what its last save here came to. Kept while the page is away. */
+export interface IDefinitionDraft {
+  /** The text the edits started from. */
+  Base: string;
+  /** The server had no such file then. */
+  New: boolean;
+  /** The person's text, or null with nothing unsaved. */
+  Text: string | null;
+  /** The text being saved. */
+  Saving: string | null;
+  Problems: readonly WorkflowDefinitionProblem[];
+  /** The last save wrote the file, so `Problems` are why it doesn't run, not why it was refused. */
+  Written: boolean;
+  /** The files' revision when `Problems` were found. */
+  Revision: number | null;
+  /** Why the last save got no answer. */
+  Failure: string | null;
 }
 
 /** The Workflows page, which `showView` makes as the page opens and removes as it closes. */
@@ -90,6 +115,20 @@ export interface IWorkflowsPage extends Entity<IWorkflowsPage> {
   LostPane: string | null;
   /** The threads sidebar, which makes room for the page until it's asked for. */
   SidebarShown: boolean;
+  /** The workflow files show in place of the runs. */
+  FilesOpen: boolean;
+  Files: {
+    /** The server may hold something newer than `Data`. */
+    Due: boolean;
+    Reading: boolean;
+    /** Stays through a read that fails. */
+    Data: WorkflowDefinitionFiles | null;
+    Error: string | null;
+  };
+  /** The file being deleted. */
+  Deleting: string | null;
+  /** What the last delete said, until another file or the list opens. */
+  Refusal: { Problems: readonly WorkflowDefinitionProblem[]; Deleted: boolean } | null;
 }
 
 export function getDefaultWorkflowsPage(
@@ -118,6 +157,10 @@ export function getDefaultWorkflowsPage(
     Details: {},
     LostPane: null,
     SidebarShown: false,
+    FilesOpen: view.Definitions,
+    Files: { Due: true, Reading: false, Data: null, Error: null },
+    Deleting: null,
+    Refusal: null,
   };
 }
 
@@ -198,6 +241,28 @@ function* followPick(draft: IWorkflowsPage): ActionGenerator {
   for (const runId of wanted) yield* handOff(readRun(draft, runId));
 }
 
+/** Reads the workflow files while they show, and again for as long as they change meanwhile. */
+export const readFiles = action(function* readFiles(draft: IWorkflowsPage): OpenGenerator {
+  const files = draft.Files;
+  if (files.Reading || (draft.Runs === null && draft.Error === null)) return;
+  while (files.Due && draft.FilesOpen) {
+    files.Due = false;
+    files.Reading = true;
+    const [failure, data] = yield* attempt(
+      open(workflowFilesEffect({ EnvironmentId: draft.EnvironmentId })),
+      ServerError,
+    );
+    files.Reading = false;
+    files.Error = failure?.message ?? null;
+    if (failure) {
+      files.Due = true;
+      return;
+    }
+    // Read before a save landed, so it would put the old text back.
+    if (!files.Due) files.Data = data;
+  }
+});
+
 export const Runs = action(function* Runs(
   draft: IWorkflowsPage,
   message: ResourceDeliveryOf<"Workflows/Runs">,
@@ -205,11 +270,17 @@ export const Runs = action(function* Runs(
   if (isEnded(message)) return;
   if ("Error" in message) {
     draft.Error = message.Error;
+    yield* handOff(readFiles(draft));
     return;
   }
   draft.Error = null;
   draft.Runs = applyWorkflowRunsUpdate(draft.Runs ?? undefined, message.Update);
   draft.Revision += 1;
+  // The server sends a whole list on connecting and whenever it loads the files, never otherwise.
+  if (!("_tag" in message.Update)) {
+    draft.Files.Due = true;
+    yield* handOff(readFiles(draft));
+  }
   yield* followPick(draft);
 });
 
@@ -227,6 +298,9 @@ export const openRuns = action(function* openRuns(
     held.Reading = false;
     held.ReadAt = null;
   }
+  draft.Files.Reading = false;
+  draft.Files.Due = true;
+  draft.Deleting = null;
   yield* openResource(draft, "Workflows/Runs", {
     type: "workflowRuns",
     action: Runs,
@@ -238,6 +312,9 @@ export const closeRuns = action(function* closeRuns(draft: IWorkflowsPage): Acti
   yield* closeResource(draft, "Workflows/Runs");
   draft.Runs = null;
   draft.Error = null;
+  draft.Files.Data = null;
+  draft.Files.Error = null;
+  draft.Files.Due = true;
 });
 
 /** Moves an open page to what the address now says. */
@@ -253,6 +330,8 @@ export const showPlace = action(function* showPlace(
     if (view.Run !== null) draft.Reading = true;
   }
   if (view.Pane !== null) draft.Reading = true;
+  draft.FilesOpen = view.Definitions;
+  yield* handOff(readFiles(draft));
   yield* followPick(draft);
 });
 
@@ -343,6 +422,19 @@ export const armChoice = action(function* armChoice(
 
 export const showSidebar = action(function* showSidebar(draft: IWorkflowsPage, shown: boolean) {
   draft.SidebarShown = shown;
+});
+
+/** Lets go of what the last save and delete said once `file` isn't shown any more. */
+export function* leaveFile(draft: IEnvironment, file: string | null): ActionGenerator {
+  if (draft.Local.WorkflowsPage !== null) draft.Local.WorkflowsPage.Refusal = null;
+  const edit = draft.Local.WorkflowDrafts[file ?? ""];
+  if (file !== null && edit?.Text === null && edit.Saving === null)
+    delete draft.Local.WorkflowDrafts[file];
+}
+
+/** A restore drops the saves that were out, so nothing else would end them. */
+export const dropSaves = action(function* dropSaves(draft: IEnvironment) {
+  for (const edit of Object.values(draft.Local.WorkflowDrafts)) edit.Saving = null;
 });
 
 /** Unsent reasons outlive the page, so they're the environment's. */

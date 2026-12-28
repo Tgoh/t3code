@@ -246,7 +246,7 @@ import {
   Files,
 } from "./ThreadSession";
 import { getDefaultScriptEdits, type IScriptEdits, threadScripts } from "./ScriptEdits";
-import type { IWorkflowsPage } from "./WorkflowsPage";
+import type { IDefinitionDraft, IWorkflowsPage } from "./WorkflowsPage";
 import type { IEnvironmentSession } from "./Infrastructure/environmentInfo";
 
 declare module "treflex" {
@@ -297,6 +297,8 @@ export interface IEnvironment extends Entity<IEnvironment> {
     WorkflowsPage: IWorkflowsPage | null;
     /** Unsent reasons for answers to workflow questions, by question. */
     WorkflowReasons: Record<string, string>;
+    /** Workflow files edited here, by name. */
+    WorkflowDrafts: Record<string, IDefinitionDraft>;
     Drafts: IDrafts;
     /** Messages set aside on this device, newest first. */
     Stash: IStashEntry[];
@@ -362,6 +364,7 @@ export function* newEnvironment(
     DevicesPage: null,
     WorkflowsPage: null,
     WorkflowReasons: {},
+    WorkflowDrafts: {},
     Drafts: getDefaultDrafts(),
     Stash: [],
     ThreadUndo: getDefaultThreadUndo(),
