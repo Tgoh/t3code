@@ -46,6 +46,7 @@ import { shortcutLabel, withShortcut } from "./keybindings";
 import { FileIcon } from "./Markdown";
 import { useNavigation } from "./navigation";
 import { IssueStateIcon } from "./issueLook";
+import { AndroidIcon, AppleIcon } from "./platformIcons";
 import { PullRequestIcon, pullRequestLook } from "./pullRequestLook";
 import {
   type IDeviceTarget,
@@ -358,6 +359,14 @@ function Tab(props: {
           </Match>
           <Match when={props.surface.Kind === "browser" ? props.surface.TabId : null}>
             {(tabId) => <BrowserTabIcon favicon={props.info.favicon(tabId())} />}
+          </Match>
+          <Match when={props.surface.Kind === "device" && props.surface.Target?.Platform === "ios"}>
+            <AppleIcon class="size-3 shrink-0" />
+          </Match>
+          <Match
+            when={props.surface.Kind === "device" && props.surface.Target?.Platform === "android"}
+          >
+            <AndroidIcon class="size-3 shrink-0" />
           </Match>
           <Match when={props.surface.Kind === "device"}>
             <Smartphone class="size-3" />

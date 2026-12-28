@@ -327,10 +327,10 @@ function DeviceRow(props: {
           {props.device.name}
         </span>
         <span class="flex min-w-0 gap-1 text-xs text-muted-foreground">
-          <span dir="auto" class="truncate">
+          <span dir="auto" class="shrink-[99999] truncate">
             {props.hostLabel}
           </span>
-          <span class="shrink-0">{details()}</span>
+          <span class="truncate">{details()}</span>
         </span>
       </div>
       <Show when={props.device.booted && !props.device.physical}>
