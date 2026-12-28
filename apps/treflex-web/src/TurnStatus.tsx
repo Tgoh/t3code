@@ -69,7 +69,7 @@ import { PopoverPopup } from "./ui/Popover";
 import { Presence } from "./ui/Presence";
 import { BANNER_TITLE } from "./ui/notice";
 import { Textarea } from "./ui/Textarea";
-import { currentActivity } from "./turnActivity";
+import { currentActivity, REPLYING } from "./turnActivity";
 import { useWorkspaceRoot } from "./workspaceRoot";
 
 const STATUS_SELECTOR = "[data-turn-status]";
@@ -100,7 +100,7 @@ export function useWorkingTimer(): Accessor<string | null> {
   };
 }
 
-function useActivity(): Accessor<string | null> {
+function useActivity(running: Accessor<boolean>): Accessor<string | null> {
   const thread = useProvider(OpenThread);
   const threadState = useEntity(thread);
   const threadTimelineIds = useSelect(timelineIds, thread);
@@ -109,6 +109,7 @@ function useActivity(): Accessor<string | null> {
   const environmentState = useEntity(environment);
   const workspaceRoot = useWorkspaceRoot();
   return createMemo(() => {
+    if (!running()) return null;
     const ids = threadTimelineIds();
     return currentActivity({
       Count: ids.length,
@@ -122,15 +123,6 @@ function useActivity(): Accessor<string | null> {
       WindowsHost: environmentState().Replica.Config?.environment.platform.os === "windows",
     });
   });
-}
-
-function WorkingText(props: { waiting: boolean }) {
-  const activity = useActivity();
-  return (
-    <span class="min-w-0 flex-1 truncate">
-      {props.waiting ? "Waiting" : (activity() ?? "Thinking")}
-    </span>
-  );
 }
 
 export interface IChecklist {
@@ -683,18 +675,25 @@ export function TurnStatus(props: {
   const thread = useProvider(OpenThread);
   const threadQueuedRunIds = useSelect(queuedRunIds, thread);
   const queued = () => threadQueuedRunIds().length;
+  const activity = useActivity(() => props.state === "running" && props.checklist === null);
+  const label = () => {
+    if (props.state === null) return null;
+    if (props.state === "waiting") return "Waiting";
+    const doing = activity();
+    return doing === REPLYING ? null : (doing ?? "Thinking");
+  };
   return (
     <div
       class="group/status absolute right-(--gutter) bottom-full left-(--gutter) flex h-(--turn-status-height) items-center gap-1 rounded-lg bg-[color-mix(in_srgb,var(--background)_var(--glass-opacity),transparent)] px-3.5 text-[13px] text-muted-foreground tabular-nums backdrop-blur-(--glass-blur) backdrop-saturate-(--glass-saturation) data-checklist:items-start data-checklist:py-1 data-idle:invisible"
       data-turn-status
-      data-idle={props.state === null && queued() === 0 ? "" : undefined}
+      data-idle={props.checklist === null && label() === null && queued() === 0 ? "" : undefined}
       data-checklist={props.checklist !== null ? "" : undefined}
     >
       <Show
         when={props.checklist}
         fallback={
-          <Show when={props.state}>
-            {(state) => <WorkingText waiting={state() === "waiting"} />}
+          <Show when={label()}>
+            {(text) => <span class="min-w-0 flex-1 truncate">{text()}</span>}
           </Show>
         }
       >
