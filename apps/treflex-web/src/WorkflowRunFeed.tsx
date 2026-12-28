@@ -65,7 +65,7 @@ import { Button } from "./ui/Button";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { Presence } from "./ui/Presence";
 import {
-  OpenRunThread,
+  OpenRunPane,
   RelativeLabel,
   WorkflowChip,
   WorkflowReferenceChip,
@@ -1363,7 +1363,7 @@ function AnswerCard(props: { beat: WorkflowBeat; length: string }) {
 }
 
 function AgentCard(props: { beat: WorkflowBeat }) {
-  const openThread = useContext(OpenRunThread);
+  const openPane = useContext(OpenRunPane);
   const agent = useStepAgent(() => props.beat);
   const [all, setAll] = createSignal(false);
   const under = () => props.beat.status === "running";
@@ -1415,7 +1415,9 @@ function AgentCard(props: { beat: WorkflowBeat }) {
                 <Button
                   size="compact"
                   variant="ghost-muted"
-                  onClick={(event) => openThread(thread().threadId, event.currentTarget)}
+                  onClick={(event) =>
+                    openPane({ ThreadId: thread().threadId }, event.currentTarget)
+                  }
                 >
                   {under() ? "Watch live" : "Transcript"}
                   <ArrowUpRight />
