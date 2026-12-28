@@ -66,6 +66,7 @@ import {
   isRows,
   keepShellEffect,
 } from "./Infrastructure/shellCopy";
+import { dropThreadCopyEffect } from "./Infrastructure/threadCopy";
 import {
   emptyNotifyGate,
   type INotifyGate,
@@ -674,6 +675,9 @@ export const Stream = action(function* Stream(
       if (item.snapshot.snapshotSequence < draft.LastSequence)
         yield* dropShellCopyEffect({ EnvironmentId: draft.EnvironmentId });
     }
+    // An archived thread arrives the same way as a deleted one, whose copy has to go.
+    if (item.kind === "thread.removed")
+      yield* dropThreadCopyEffect({ EnvironmentId: draft.EnvironmentId, ThreadId: item.threadId });
     yield* followItem(draft, message.Item);
     yield* keepLater(draft);
     if (arrives) yield* publishToNearest(draft, "Shell/ThreadsArrived");

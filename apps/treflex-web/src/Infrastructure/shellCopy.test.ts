@@ -149,6 +149,23 @@ describe("the shell shown from its copy", () => {
     expect(shell().LastSequence).toBe(9);
   });
 
+  it("drops a thread's copy as the thread leaves the list, also during the catch-up", async () => {
+    const dropped: string[] = [];
+    const server = await connect({
+      commands: { dropThreadCopy: (effect) => void dropped.push(effect.ThreadId) },
+    });
+    const send = (message: object) =>
+      fireResource(server.runtime, server.shellId(), "Shell/Stream", message as never);
+    const removed = (threadId: string, sequence: number) => ({
+      Item: { kind: "thread.removed", sequence, location: "active", threadId },
+    });
+    await send({ Copy: copyOf([row("t-1"), row("t-2"), row("t-3")], 5) });
+    await send(removed("t-1", 6));
+    await send({ Item: { kind: "synchronized" } });
+    await send(removed("t-2", 7));
+    expect(dropped).toEqual(["t-1", "t-2"]);
+  });
+
   it("gives way to a snapshot, and never replaces what the server sent", async () => {
     const server = await keeping();
     await server.send({ Copy: copyOf([row("t-1"), row("t-2")], 5) });
