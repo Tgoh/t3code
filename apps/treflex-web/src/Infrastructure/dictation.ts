@@ -265,22 +265,38 @@ export type IVoiceModel = Wire<EnvironmentSpeechModels["models"][number]>;
 
 interface IVoiceModelsEffect extends Effect {
   $Type: "voiceModels";
+  /** Asks for each model's reference scores too, which only this request answers with. */
+  Benchmarks: boolean;
 }
 
 /** The server's model catalog, for Voice settings. */
 export const voiceModelsEffect = defineEffect<IVoiceModelsEffect, IVoiceModel[]>("voiceModels");
 
-export const voiceModelsImpl = implementation(voiceModelsEffect, async (_effect, action) =>
+export const voiceModelsImpl = implementation(voiceModelsEffect, async ({ Benchmarks }, action) =>
   modelList(
-    await voiceJson("/api/voice/models", {
+    await voiceJson(`/api/voice/models${Benchmarks ? "?benchmarks=1" : ""}`, {
       signal: action?.signal ?? null,
     }),
   ),
 );
 
+interface IVoiceModelLinkEffect extends Effect {
+  $Type: "voiceModelLink";
+  Path: string;
+}
+
+/** Uses the model files at a path on the server's disk where they are. Answers with the catalog. */
+export const voiceModelLinkEffect = defineEffect<IVoiceModelLinkEffect, IVoiceModel[]>(
+  "voiceModelLink",
+);
+
+export const voiceModelLinkImpl = implementation(voiceModelLinkEffect, async ({ Path }) =>
+  modelList(await voiceJson("/api/voice/models/link", voicePost({ path: Path }))),
+);
+
 interface IVoiceModelCommandEffect extends Effect {
   $Type: "voiceModelCommand";
-  Command: "download" | "select" | "cancel";
+  Command: "download" | "select" | "cancel" | "remove";
   ModelId: string;
 }
 

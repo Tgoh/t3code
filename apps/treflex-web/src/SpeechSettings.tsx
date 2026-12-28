@@ -20,6 +20,7 @@ import type { IWireClientSettings } from "./Infrastructure/settings";
 import { ModelSetting } from "./ModelSetting";
 import { saveServerSettings, writeSetting } from "./Settings";
 import { SettingsRowFrame } from "./SettingsView";
+import { SpeechModelBrowser } from "./SpeechModelBrowser";
 import { Button } from "./ui/Button";
 import { DraftInput } from "./ui/DraftInput";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/Select";
@@ -308,12 +309,13 @@ export function EngineRows() {
   return (
     <Show when={status()}>
       {(held) => (
-        <AdvancedSettings settingIds={["speechHardware", "speechUnload"]}>
+        <AdvancedSettings settingIds={["speechHardware", "speechUnload", "speechModels"]}>
           <HardwareRow status={held()} />
           <UnloadRow status={held()} />
           <Show when={held().modelLoadState !== undefined}>
             <MemoryRow />
           </Show>
+          <SpeechModelBrowser status={held()} />
         </AdvancedSettings>
       )}
     </Show>
