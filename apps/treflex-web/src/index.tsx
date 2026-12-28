@@ -97,6 +97,7 @@ import { storeChangedFilesImpl, storedChangedFilesImpl } from "./Infrastructure/
 import { delayImpl } from "./Infrastructure/delay";
 import {
   dictation,
+  voiceEngineImpl,
   voiceModelCommandImpl,
   voiceModelsImpl,
   voicePrewarmImpl,
@@ -389,6 +390,7 @@ runtime.registerResourceType("terminalList", terminalList);
 runtime.registerResourceType("terminalSession", terminalSession);
 runtime.registerResourceType("dictation", dictation);
 runtime.registerImplementation(voiceStatusImpl);
+runtime.registerImplementation(voiceEngineImpl);
 runtime.registerImplementation(voicePrewarmImpl);
 runtime.registerImplementation(voiceModelsImpl);
 runtime.registerImplementation(voiceModelCommandImpl);

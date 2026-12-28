@@ -136,6 +136,8 @@ export const storedPreferences: IPreferences = {
   Usage: { Metric: "limits", Days: 30 },
   VoiceDestination: "server",
   RawAudio: null,
+  CleanupGrant: null,
+  DictationShortcut: null,
   RenderMarkdown: false,
   RenderMarkdownInDialog: true,
   RenderTable: true,

@@ -9,6 +9,7 @@ import { generatorIconOf } from "./GeneratorIcon";
 import type { IWireModelSelection } from "./Infrastructure/commandEffects";
 import type { IWireServerConfig, IWireSettingsPatch } from "./Infrastructure/settings";
 import {
+  cleanupModelChoice,
   defaultModelChoice,
   fallbackModelChoice,
   guideModelChoice,
@@ -28,6 +29,7 @@ import { Switch } from "./ui/Switch";
 const SEPARATE: Partial<Record<IModelSettingKey, string>> = {
   reviewGuideModelSelection: "Use a separate review guide model",
   sourceControlWriterModelSelection: "Use a separate source control writer model",
+  speechPostProcessingModelSelection: "Use a separate cleanup model",
 };
 
 const THREAD_MODELS: readonly IModelSettingKey[] = [
@@ -38,6 +40,7 @@ const THREAD_MODELS: readonly IModelSettingKey[] = [
 const TAKES_GENERATORS: readonly IModelSettingKey[] = [
   "textGenerationModelSelection",
   "sourceControlWriterModelSelection",
+  "speechPostProcessingModelSelection",
 ];
 
 const muted = "text-sm text-muted-foreground";
@@ -99,6 +102,8 @@ function ModelSettingPicker(props: {
         return guideModelChoice(props.config);
       case "sourceControlWriterModelSelection":
         return writerModelChoice(props.config, lists());
+      case "speechPostProcessingModelSelection":
+        return cleanupModelChoice(props.config, lists());
     }
   });
   const iconOf = createMemo(() => {

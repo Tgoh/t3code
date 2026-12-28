@@ -1,10 +1,12 @@
 // Follows ProjectSettingsPanel.tsx, ProjectsSettings.tsx and the project rows of
 // ProjectDefaultsSettings.tsx in apps/web/src/components/settings.
+import type { SpeechCustomWords } from "@t3tools/contracts";
 import { createMemo, For, onSettled, Show, untrack } from "solid-js";
 import { useDispatch, useEntity, useProvider } from "treflex-solid";
 
 import { ProjectBadge } from "./brand";
 import { ProjectActions } from "./DefaultActions";
+import { DictionaryEditor } from "./DictionaryEditor";
 import Environment from "./Environment";
 import { ChevronRight, FolderOpen, FolderPlus } from "./icons";
 import type { IWireServerConfig } from "./Infrastructure/settings";
@@ -20,6 +22,7 @@ import {
   projectOverridePatch,
   projectOverrides,
   projectWorkspace,
+  sharedWords,
   withGroupingOverride,
 } from "./projectSettings";
 import { saveServerSettings, writeSetting } from "./Settings";
@@ -48,6 +51,9 @@ export function ProjectDefaults(props: { project: IWireProject }) {
         )}
       </Show>
       <ProjectActions project={props.project} file={fileState()} />
+      <Show when={environmentState().Replica.Config}>
+        {(config) => <ProjectDictionary project={props.project} config={config()} />}
+      </Show>
     </>
   );
 }
@@ -141,6 +147,40 @@ function NewThreadRows(props: {
           </Select>
         }
       />
+    </SettingsSection>
+  );
+}
+
+// Follows ProjectDictionaryRow in apps/web/src/components/settings/VoiceSettingsPanel.tsx.
+function ProjectDictionary(props: { project: IWireProject; config: IWireServerConfig }) {
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const own = createMemo(() => projectOverrides(props.config, props.project));
+  const save = (words: SpeechCustomWords | undefined) =>
+    void dispatch(
+      saveServerSettings,
+      environment,
+      projectOverridePatch(props.config, props.project.id, "speechProjectCustomWords", words),
+    );
+  return (
+    <SettingsSection title="Dictation">
+      <SettingsRowFrame
+        title={
+          <>
+            Project dictionary
+            <Show when={own().speechProjectCustomWords !== undefined}>
+              <ResetButton label="project dictionary" onClick={() => save(undefined)} />
+            </Show>
+          </>
+        }
+        description={`Used by everyone who dictates in ${props.project.title}.`}
+      >
+        <DictionaryEditor
+          label="project dictionary"
+          words={sharedWords(props.config, props.project)}
+          onChange={save}
+        />
+      </SettingsRowFrame>
     </SettingsSection>
   );
 }

@@ -36,8 +36,9 @@ import {
   shouldTypeToFocusComposer,
 } from "./composerFocusRedirect";
 import { openDevicePicker } from "./DeviceTabs";
-import Dictation from "./Dictation";
+import Dictation, { releaseDictation } from "./Dictation";
 import { DictationIndicator } from "./DictationControls";
+import { holdDictation } from "./dictationShortcut";
 import { createDetailsStage, StageDetails } from "./detailsStage";
 import Environment from "./Environment";
 import { saveFiles } from "./FileDrafts";
@@ -466,6 +467,11 @@ const EnvironmentViewBody = () => {
       case "composer.dictation":
         if (document.querySelector(COMPOSER_SELECTOR) === null) return false;
         window.dispatchEvent(new Event(TOGGLE_DICTATION_EVENT));
+        holdDictation(
+          event,
+          environmentState().Local.Preferences.DictationShortcut ?? "toggle",
+          () => void dispatch(releaseDictation, environmentState().Local.Dictation),
+        );
         return true;
       case "thread.rename":
         renameThread();
