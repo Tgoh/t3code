@@ -9,6 +9,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "./index.css";
 import { Composer } from "./Composer";
 import { attachFileToDraft } from "./ComposerAttachments";
+import { COMPOSER_CARET_EVENT, type IComposerCaretRequest } from "./composerFocus";
 import { copiedContext } from "./contextRecords";
 import Dictation from "./Dictation";
 import Environment from "./Environment";
@@ -109,6 +110,11 @@ async function mount(message?: { text: string; records: unknown[]; attachments?:
     files,
     editor: host.querySelector<HTMLElement>("[data-composer-editor]")!,
     draft: () => server.session().Draft,
+    caret: () => {
+      const request: IComposerCaretRequest = { ThreadId: THREAD_ID, Caret: null };
+      window.dispatchEvent(new CustomEvent(COMPOSER_CARET_EVENT, { detail: request }));
+      return request.Caret?.At;
+    },
     add: async (record = ONE) => {
       await server.runtime.dispatch(addContextRecord, server.sessionId(), record);
       flush();
@@ -124,7 +130,16 @@ describe("a comment in the message box", () => {
   it("goes in at the caret, and typing carries on after it", async () => {
     const at = await mount();
     at.editor.focus();
-    await userEvent.keyboard("fix now{ArrowLeft}{ArrowLeft}{ArrowLeft}");
+    await userEvent.keyboard("fix now");
+    // ProseMirror puts its own caret back 20 ms after a focus, which can undo an arrow key's move
+    // before it hears of it.
+    await expect
+      .poll(async () => {
+        if (at.caret() !== "fix ".length)
+          await userEvent.keyboard("{Home}{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}");
+        return at.caret();
+      })
+      .toBe("fix ".length);
     await at.add();
     expect(at.draft()).toBe(`fix ${chipOf(ONE)} now`);
     expect(at.chip()).toBeDefined();
