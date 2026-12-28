@@ -135,6 +135,7 @@ import {
   loadDiff,
   unfollowDiff,
 } from "./Diff";
+import type { IDeviceWork } from "./DeviceTabs";
 import {
   contextOf,
   draftableRecords,
@@ -549,6 +550,8 @@ export interface IThreadSession extends Entity<IThreadSession> {
     Dialog: IRightPanel;
   };
   Offers: IPanelOffers;
+  /** The last device this thread started, opened or turned off, until that worked. */
+  Device?: IDeviceWork;
   Terminal: ITerminal;
   Browser: IBrowser;
   Git: IGitWork;
@@ -3836,7 +3839,7 @@ function* readShown(draft: IThreadSession): ActionGenerator {
   for (const { Panel } of terminalTabsOf(Right)) yield* handOff(settleTerminalTab(Panel, false));
   if (selected && draft.Panels.Dialog.Open) yield* readFiles(draft, draft.Panels.Dialog);
   if (shown === null || shown.Kind === "thread" || shown.Kind === "terminal") return;
-  if (shown.Kind === "pullRequests") return;
+  if (shown.Kind === "pullRequests" || shown.Kind === "device") return;
   if (shown.Kind === "pullRequest") {
     yield* followPullRequest(shown.Panel);
     return;
@@ -4481,6 +4484,10 @@ function rememberedSurface(surface: ISurface): IRememberedSurface {
   switch (surface.Kind) {
     case "browser":
       return { Kind: "browser", TabId: surface.TabId };
+    case "device": {
+      const { Target, Title } = surface;
+      return { Kind: "device", Target: Target === null ? null : { ...Target }, Title };
+    }
     case "terminal": {
       const { Id, Panel } = surface;
       return { Kind: "terminal", Id, Layout: Panel.Layout, Launches: launchesOf(Panel) };
@@ -4559,6 +4566,7 @@ function* restoredSurface(
     surface.Kind === "thread" ||
     surface.Kind === "files" ||
     surface.Kind === "browser" ||
+    surface.Kind === "device" ||
     surface.Kind === "pullRequests" ||
     surface.Kind === "subagents"
   )
@@ -4655,6 +4663,9 @@ export function* panelFollowed(draft: IThreadSession): ActionGenerator {
   const shown = shownSurface(draft.Panels.Right);
   if (shown?.Kind === "browser" && shown.TabId === draft.Browser.Float?.TabId)
     draft.Browser.Float = null;
+  const { Device } = draft;
+  if (Device !== undefined && surfaceOf(draft.Panels.Right, Device.SurfaceId) === null)
+    Device.TabClosed = true;
   yield* settlePanel(draft);
   yield* publishToNearest(draft, "Side/Placed");
 }

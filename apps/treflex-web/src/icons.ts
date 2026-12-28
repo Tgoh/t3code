@@ -212,6 +212,10 @@ import octagonXNode from "lucide/dist/esm/lucide/src/icons/octagon-x.js";
 import tagNode from "lucide/dist/esm/lucide/src/icons/tag.js";
 import userPlusNode from "lucide/dist/esm/lucide/src/icons/user-plus.js";
 import ticketNode from "lucide/dist/esm/lucide/src/icons/ticket.js";
+import boxNode from "lucide/dist/esm/lucide/src/icons/box.js";
+import houseNode from "lucide/dist/esm/lucide/src/icons/house.js";
+import powerNode from "lucide/dist/esm/lucide/src/icons/power.js";
+import sunNode from "lucide/dist/esm/lucide/src/icons/sun.js";
 
 import { icon } from "./Icon";
 
@@ -446,5 +450,9 @@ export const Users = icon("users", usersNode);
 export const Workflow = icon("workflow", workflowNode);
 export const WrapText = TextWrap;
 export const Wrench = icon("wrench", wrenchNode);
+export const Box = icon("box", boxNode);
+export const House = icon("house", houseNode);
+export const Power = icon("power", powerNode);
+export const Sun = icon("sun", sunNode);
 export const X = icon("x", xNode);
 export const Zap = icon("zap", zapNode);

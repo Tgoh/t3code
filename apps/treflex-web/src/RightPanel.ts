@@ -1,4 +1,5 @@
 import { projectEntryPath } from "@t3tools/client-runtime/project-entry-path";
+import type { DevicePlatform } from "@t3tools/contracts";
 import { isHostPath } from "@t3tools/shared/path";
 
 import type { IDiffPanel } from "./Diff";
@@ -28,7 +29,16 @@ export type ISurface =
   | { Kind: "subagents" }
   | { Kind: "thread"; ThreadId: string }
   /** `TabId` names one of the thread's `Browser.Tabs`, once the server has listed them. */
-  | { Kind: "browser"; TabId: string };
+  | { Kind: "browser"; TabId: string }
+  /** Without a target, the list a device is picked from. `Title` is the person's own name for it. */
+  | { Kind: "device"; Target: IDeviceTarget | null; Title: string | null };
+
+export interface IDeviceTarget {
+  HostId: string;
+  DeviceId: string;
+  Platform: DevicePlatform;
+  Name: string;
+}
 
 export interface IRightPanel {
   Open: boolean;
@@ -67,6 +77,9 @@ export const FILES_SURFACE = "files";
 export const SUBAGENTS_SURFACE = "subagents";
 export const threadSurfaceId = (threadId: string): string => `thread:${threadId}`;
 export const browserSurfaceId = (tabId: string): string => `browser:${tabId}`;
+export const DEVICE_PICKER = "device";
+export const deviceSurfaceId = (target: Pick<IDeviceTarget, "HostId" | "DeviceId">): string =>
+  `device:${encodeURIComponent(target.HostId)}:${encodeURIComponent(target.DeviceId)}`;
 
 export const fileSurfaceId = (source: IFileSource): string =>
   source.Kind === "workspace" ? `file:${source.Path}` : `attachment:${source.Id}`;
@@ -93,6 +106,8 @@ export function surfaceId(surface: ISurface): string {
       return threadSurfaceId(surface.ThreadId);
     case "browser":
       return browserSurfaceId(surface.TabId);
+    case "device":
+      return surface.Target === null ? DEVICE_PICKER : deviceSurfaceId(surface.Target);
   }
 }
 
@@ -205,6 +220,19 @@ export function removeSurfaces(panel: IRightPanel, ids: readonly string[]): void
     if (next === undefined) panel.Open = false;
   }
   panel.Surfaces = kept;
+}
+
+// Follows openDevice in apps/web/src/rightPanelStore.ts.
+/** Shows a device in front, in the tab that already holds it or in place of the list it came from. */
+export function openDeviceSurface(panel: IRightPanel, target: IDeviceTarget): void {
+  const id = deviceSurfaceId(target);
+  const held = surfaceOf(panel, id) !== null;
+  const picker = panel.Surfaces.findIndex((surface) => surfaceId(surface) === DEVICE_PICKER);
+  if (held)
+    panel.Surfaces = panel.Surfaces.filter((surface) => surfaceId(surface) !== DEVICE_PICKER);
+  else if (picker === -1) panel.Surfaces.push({ Kind: "device", Target: target, Title: null });
+  else panel.Surfaces[picker] = { Kind: "device", Target: target, Title: null };
+  bringForward(panel, id);
 }
 
 export const browserTabsOf = (panel: IRightPanel): string[] =>
