@@ -36,6 +36,7 @@ import Shell, {
   type IProjectFolder,
   isAgentsTurn,
   type ISidebarStatus,
+  sidebarRowThreadId,
   sidebarStatus,
   subagentRequests,
 } from "./Shell";
@@ -290,9 +291,12 @@ export function FolderHeader(props: {
   const shellSubagentRequests = useSelect(subagentRequests, shell);
   const title = () => props.folder.Project?.title ?? "Unknown project";
   const shellBackgroundRows = useSelect(backgroundRows, shell);
+  const openThreadId = useSelect(sidebarRowThreadId, shell);
+  // The open thread's row still shows under its closed folder.
+  const hiddenThreads = () => props.folder.Threads.filter((thread) => thread.id !== openThreadId());
   const dot = () =>
     folderDot(
-      props.folder.Threads.map((thread) =>
+      hiddenThreads().map((thread) =>
         sidebarStatus(
           thread,
           shellSubagentRequests()[thread.id],
