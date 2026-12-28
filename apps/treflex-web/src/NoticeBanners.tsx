@@ -37,14 +37,14 @@ import { PopoverPopup } from "./ui/Popover";
 import { Presence } from "./ui/Presence";
 import { ScrollArea } from "./ui/ScrollArea";
 
-const keepCaret = (event: MouseEvent) => event.preventDefault();
+export const keepCaret = (event: MouseEvent) => event.preventDefault();
 
 /** The details button's width and the gap before it. */
 const DETAILS_WIDTH = 32;
 
 // Follows NoticeText in apps/web/src/components/chat/ComposerBannerStack.tsx.
 /** Whether a notice's text is cut off, for a button that shows all of it. */
-function useCutOff() {
+export function useCutOff() {
   const [shownAt, setShownAt] = createSignal<number | null>(null);
   const watch = cleanupRef((text: HTMLElement) => {
     const notice = text.closest<HTMLElement>("[data-notice]") ?? text;
@@ -75,7 +75,7 @@ function useCutOff() {
   return { watch, cutOff: () => shownAt() !== null };
 }
 
-function DetailsButton(props: { label: string; children: JSX.Element }) {
+export function DetailsButton(props: { label: string; children: JSX.Element }) {
   const [open, setOpen] = createSignal(false);
   const [trigger, setTrigger] = createSignal<HTMLElement>();
   return (

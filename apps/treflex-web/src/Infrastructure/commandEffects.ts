@@ -3,6 +3,7 @@ import type {
   AssetResource,
   ModelCapabilities,
   PeerLinkRequestAnswerInput,
+  ProjectIconOverride,
   SecretReference,
   SecretRequestAnswerInput,
   ServerProviderSkill,
@@ -298,6 +299,14 @@ export type IThreadCommand =
   | { Kind: "delete"; OnlyIfUnused?: true }
   | { Kind: "modelSelection"; Selection: IWireModelSelection }
   | { Kind: "runtimeMode"; Mode: IWireRuntimeMode }
+  /** What to do once a usage limit resets; what's left out stays as it is. */
+  | {
+      Kind: "limitRecovery";
+      RunId: string;
+      ResetAt: string;
+      AutoResume?: boolean;
+      Snooze?: boolean;
+    }
   /** With `WorktreePath`, the thread also moves to that folder, null being the project's own. */
   | { Kind: "branch"; Branch: string | null; WorktreePath?: string | null }
   | ({ Kind: "linkPullRequest"; Url: string } & IPullRequestKey)
@@ -347,6 +356,7 @@ export type IProjectCommand =
   | { Kind: "archive" }
   | { Kind: "unarchive" }
   | { Kind: "rename"; Title: string }
+  | { Kind: "icon"; FaviconPath: string | null; ProjectIcon: ProjectIconOverride | null }
   | { Kind: "delete"; Force?: boolean; ExpectedThreadIds?: string[]; SnapshotSequence?: number };
 
 interface IProjectCommandEffect extends Effect {
@@ -390,6 +400,7 @@ interface ISearchEntriesEffect extends Effect {
   Query: string;
   Limit: number;
   Kind?: "file";
+  ImagesOnly?: boolean;
 }
 
 export const searchEntriesEffect = defineEffect<ISearchEntriesEffect, IProjectEntries>(

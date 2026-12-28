@@ -46,7 +46,7 @@ function ExpandableText(props: { text: string; collapsedText: string }) {
 }
 
 // Follows copyAdminRequest in apps/web/src/components/chat/ThreadErrorBanner.tsx.
-async function copyAdminRequest() {
+export async function copyAdminRequest() {
   toastManager.add(
     (await copyText(CHATGPT_WORKSPACE_ADMIN_REQUEST))
       ? {
