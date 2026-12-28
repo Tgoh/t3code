@@ -597,6 +597,18 @@ export const threadCommandImpl = implementation(threadCommandEffect, async (inpu
       return void (await run(
         updateThreadMetadata({ ...common, modelSelection: command.Selection as never }),
       ));
+    case "limitRecovery":
+      return void (await run(
+        updateThreadMetadata({
+          ...common,
+          limitRecovery: {
+            runId: RunId.make(command.RunId),
+            resetAt: command.ResetAt,
+            ...(command.AutoResume === undefined ? {} : { autoResume: command.AutoResume }),
+            ...(command.Snooze === undefined ? {} : { snooze: command.Snooze }),
+          },
+        }),
+      ));
     case "runtimeMode":
       return void (await run(setThreadRuntimeMode({ ...common, runtimeMode: command.Mode })));
     case "branch":

@@ -298,6 +298,14 @@ export type IThreadCommand =
   | { Kind: "delete"; OnlyIfUnused?: true }
   | { Kind: "modelSelection"; Selection: IWireModelSelection }
   | { Kind: "runtimeMode"; Mode: IWireRuntimeMode }
+  /** What to do once a usage limit resets; what's left out stays as it is. */
+  | {
+      Kind: "limitRecovery";
+      RunId: string;
+      ResetAt: string;
+      AutoResume?: boolean;
+      Snooze?: boolean;
+    }
   /** With `WorktreePath`, the thread also moves to that folder, null being the project's own. */
   | { Kind: "branch"; Branch: string | null; WorktreePath?: string | null }
   | ({ Kind: "linkPullRequest"; Url: string } & IPullRequestKey)

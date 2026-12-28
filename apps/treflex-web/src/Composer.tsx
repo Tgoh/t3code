@@ -96,6 +96,7 @@ import {
   keysOwner,
   pendingKeys,
 } from "./Infrastructure/pendingKeys";
+import { LimitRecoveryBanner } from "./LimitRecoveryBanner";
 import { arrowStep } from "./listNavigation";
 import { runtimeModeCeiling } from "./modelOptions";
 import { useNavigation } from "./navigation";
@@ -1336,6 +1337,7 @@ export function Composer(props: {
 
   return (
     <>
+      <LimitRecoveryBanner />
       <ExtensionStatusBanner />
       <Show when={cloneSendBlock(clone()) !== null && clone()}>
         {(shown) => <ProjectCloneBanner clone={shown()} />}
