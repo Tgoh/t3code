@@ -944,11 +944,12 @@ const ThreadConversationBody = (
       const ids = timeline().Ids;
       if (saved === null) {
         if (ids.length === 0) return null;
+        const current = threadThreadSynchronized();
         const last = untrack(() => ids.findLast((id) => showsUserMessage(threadState(), id, ids)));
-        if (last === undefined) return threadThreadSynchronized() ? { End: true } : null;
+        if (last === undefined) return current ? { End: true } : null;
         const at = ids.indexOf(last);
         // With nothing above the row, it couldn't come down as far as its offset.
-        if (at > timeline().First || reachedTop()) return { Message: last };
+        if (at > timeline().First || reachedTop()) return { Message: last, Current: current };
         stuck();
         return { Grow: grow(at) };
       }
@@ -970,7 +971,10 @@ const ThreadConversationBody = (
       } else if ("Message" in step) {
         holding = content.querySelector(`[data-user-message="${CSS.escape(step.Message)}"]`);
         if (holding === null) return;
-        restoring = false;
+        // The device's copy, shown until the server's rows are in, can lack the newest message.
+        restoring = !step.Current;
+        // oxlint-disable-next-line t3code/no-effect-writes-own-source -- only the Grow step reads stuck, and it must rerun on a change
+        setStuck(true);
         putBack();
       } else if ("Grow" in step) {
         growTo(step.Grow, untrack(stuck));

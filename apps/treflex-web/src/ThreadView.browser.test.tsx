@@ -349,6 +349,21 @@ describe("Open threads at your last message", () => {
     expect(view.top(1)).toBe(TURN_OFFSET);
   });
 
+  it("moves on to a newer message that the copy first shown didn't have", async () => {
+    const server = await open(ON);
+    await server.sendThread(snapshot(turns([12, 12])));
+    await settled();
+    const view = show(server);
+    await painted();
+    expect(view.top(1)).toBe(TURN_OFFSET);
+    await send(server, [...turns([12, 12]), said(2)], "running");
+    await painted();
+    expect(view.fromEnd()).toBe(0);
+    expect(document.body.textContent).not.toContain("Scroll to end");
+    await stream(server, 2, 1, 8);
+    expect(view.top(2)).toBe(TURN_OFFSET);
+  });
+
   it("opens at the end when the loaded rows hold no message", async () => {
     const server = await open(ON);
     await send(
