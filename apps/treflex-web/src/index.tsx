@@ -33,6 +33,7 @@ import {
   refreshUsageRatesImpl,
   saveProviderInstanceImpl,
   saveSecretSettingsImpl,
+  setTelemetryTierImpl,
   storeClientSettingsImpl,
   storedClientSettings,
   storedClientSettingsImpl,
@@ -436,6 +437,7 @@ runtime.registerResourceType("addressHistory", addressHistory);
 runtime.registerImplementation(refreshProvidersImpl);
 runtime.registerImplementation(updateServerSettingsImpl);
 runtime.registerImplementation(changeKeybindingImpl);
+runtime.registerImplementation(setTelemetryTierImpl);
 runtime.registerImplementation(updateProviderImpl);
 runtime.registerImplementation(storedClientSettingsImpl);
 runtime.registerImplementation(storeClientSettingsImpl);

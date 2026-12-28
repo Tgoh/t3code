@@ -527,6 +527,8 @@ export function applyConfigEvent(draft: IEnvironment, event: IWireServerConfigEv
       return;
     case "settingsUpdated":
       reconcile(config.settings, event.payload.settings);
+      if (event.payload.telemetry !== undefined)
+        config.observability.telemetry = event.payload.telemetry;
       syncProviders(draft);
       return;
     case "environmentThemesUpdated":

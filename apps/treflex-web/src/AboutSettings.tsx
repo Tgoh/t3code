@@ -14,7 +14,7 @@ import { Presence } from "./ui/Presence";
 import { QrCode } from "./ui/QrCode";
 import { toastManager } from "./ui/toastStore";
 
-const PRIVACY_POLICY_URL = "https://t3.codes/privacy-policy";
+export const PRIVACY_POLICY_URL = "https://t3.codes/privacy-policy";
 
 const STORES = [
   {

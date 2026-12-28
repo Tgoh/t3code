@@ -31,6 +31,8 @@ export interface IPreferences {
   ProjectOrder: string[];
   HiddenProjects: string[];
   ProjectScope: string[];
+  /** The sidebar links turned off, by stock's names for them. */
+  HiddenNavigation: string[];
   SidebarCollapsed: boolean;
   /** The dragged width in pixels, or null for the default. */
   SidebarWidth: number | null;
@@ -56,6 +58,8 @@ export interface IPreferences {
   CleanupGrant: string | null;
   /** How the dictation shortcut ends a recording; null until chosen, which toggles. */
   DictationShortcut: VoiceShortcutMode | null;
+  /** An attached image is scaled to the longest edge every provider takes. */
+  ResizeImages: boolean;
   /** The Files preview shows a Markdown file rendered rather than as source. */
   RenderMarkdown: boolean;
   /** As `RenderMarkdown`, for the dialog a chat's file link opens. */
@@ -158,6 +162,7 @@ const KEYS = {
   ProjectOrder: "reflex-web:project-order",
   HiddenProjects: "reflex-web:hidden-projects",
   ProjectScope: "reflex-web:project-scope",
+  HiddenNavigation: "t3code.hiddenNavigationEntries",
   SidebarCollapsed: "reflex-web:sidebar-collapsed",
   DetailsOpen: "reflex-web:details-open",
   VoiceDestination: "reflex-web:voice-destination",
@@ -167,6 +172,7 @@ const KEYS = {
   SeparateFonts: "t3code:typography-advanced",
   PanelAnimation: "reflex-web:panel-animation-duration",
   CompactionDismissed: "reflex-web:compaction-dismissed",
+  ResizeImages: "t3code.resizeImageAttachments",
   RenderMarkdown: "t3code.renderMarkdown",
   RenderMarkdownInDialog: "t3code.renderMarkdownInDialog",
   RenderTable: "t3code.renderTable",
@@ -251,6 +257,9 @@ const voiceDestination = (held: unknown): IVoiceDestination =>
 /** What storage holds now, which another tab may have changed since this one read it. */
 export const storedVoiceDestination = () => voiceDestination(readJson(KEYS.VoiceDestination));
 
+/** What storage holds now, as for `storedVoiceDestination`. */
+export const storedResizeImages = () => readJson(KEYS.ResizeImages) !== false;
+
 const grant = (held: unknown): string | null => (typeof held === "string" ? held : null);
 
 const shortcutMode = (held: unknown): VoiceShortcutMode | null =>
@@ -283,6 +292,7 @@ export function readPreferences(): IPreferences {
     ProjectOrder: ids(readJson(KEYS.ProjectOrder)),
     HiddenProjects: ids(readJson(KEYS.HiddenProjects)),
     ProjectScope: ids(readJson(KEYS.ProjectScope)),
+    HiddenNavigation: ids(readJson(KEYS.HiddenNavigation)),
     SidebarCollapsed: readJson(KEYS.SidebarCollapsed) === true,
     SidebarWidth: storedWidth(readJson(WIDTH_KEYS.SidebarWidth)),
     ExplorerWidth: storedWidth(readJson(WIDTH_KEYS.ExplorerWidth)),
@@ -301,6 +311,7 @@ export function readPreferences(): IPreferences {
     DictationShortcut: shortcutMode(readJson(KEYS.DictationShortcut)),
     SeparateFonts: answered(readJson(KEYS.SeparateFonts)),
     PanelAnimation: isPanelAnimation(panelAnimation) ? panelAnimation : null,
+    ResizeImages: storedResizeImages(),
     RenderMarkdown: readJson(KEYS.RenderMarkdown) === true,
     RenderMarkdownInDialog: readJson(KEYS.RenderMarkdownInDialog) !== false,
     RenderTable: readJson(KEYS.RenderTable) !== false,

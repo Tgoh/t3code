@@ -44,6 +44,12 @@ import { LicensesSettings } from "./LicensesSettings";
 import { arrowStep, stepHighlight } from "./listNavigation";
 import { MaintenanceSettings } from "./MaintenanceSettings";
 import { ModelSetting, ModelSettingNote } from "./ModelSetting";
+import {
+  type INavigationEntry,
+  NAVIGATION_ENTRIES,
+  showNavigation,
+  shownNavigation,
+} from "./navigationEntries";
 import { RemoveProjectDialog } from "./ProjectFolder";
 import { ProjectIconRow } from "./ProjectIconSettings";
 import { ChooseProject, ProjectCheckouts, ProjectDefaults } from "./ProjectSections";
@@ -94,6 +100,7 @@ import { DraftInput } from "./ui/DraftInput";
 import { Input } from "./ui/Input";
 import { Kbd } from "./ui/Kbd";
 import {
+  MenuCheckboxItem,
   MenuPopup,
   MenuRadioGroup,
   MenuRadioItem,
@@ -111,6 +118,7 @@ import { Textarea } from "./ui/Textarea";
 import { scrollToSetting } from "./navigation";
 import { SnoozePresetsRow } from "./SnoozePresetsRow";
 import { SourceControlSettings } from "./SourceControlSettings";
+import { TelemetrySettings } from "./TelemetrySettings";
 import { ToolsSettings } from "./ToolsSettings";
 import { TypographySettings } from "./TypographySettings";
 import { MicrophoneSettings } from "./MicrophoneSettings";
@@ -188,6 +196,7 @@ export function SettingsView(props: { page: string }) {
               </Match>
               <Match when={page() === "general"}>
                 <Sections sections={SETTINGS_SECTIONS.general} />
+                <TelemetrySettings />
               </Match>
               <Match when={page() === "chat"}>
                 <Sections sections={SETTINGS_SECTIONS.chat} />
@@ -627,7 +636,7 @@ function useHeld(): () => ISettingsHeld | null {
       Capabilities: config?.environment?.capabilities ?? null,
       Stage: serverStage(config?.environment?.serverVersion ?? null),
       ThemeShowsArt: themeShowsArt(painted().Id),
-      PanelAnimation: environmentState().Local.Preferences.PanelAnimation,
+      Preferences: environmentState().Local.Preferences,
     };
   };
 }
@@ -895,6 +904,8 @@ function SettingRow(props: { row: ISettingRow; held: ISettingsHeld }) {
         );
       case "model":
         return <ModelSetting settingKey={control.Key} title={props.row.Title} />;
+      case "navigation":
+        return <NavigationEntriesMenu hidden={props.held.Preferences.HiddenNavigation} />;
       case "textarea":
         return undefined;
     }
@@ -996,57 +1007,108 @@ function ThreadDetailsItemsRow() {
   const dispatch = useDispatch();
   const environmentState = useEntity(environment);
   const visible = () => detailsVisibility(environmentState().Local.ClientSettings);
-  const count = () => DETAILS_ITEMS.filter((item) => visible()[item.Id]).length;
+  return (
+    <SettingsRowFrame
+      settingId="threadDetailsItems"
+      title={
+        <>
+          Thread details
+          <Show when={!isDefaultVisibility(visible())}>
+            <ResetButton
+              label="thread details"
+              onClick={() =>
+                void dispatch(writeSetting, environment, {
+                  Store: "client",
+                  Patch: RESET_DETAILS_ITEMS,
+                })
+              }
+            />
+          </Show>
+        </>
+      }
+      description="Choose what the thread details card shows. On the card, right-click for this list."
+      control={
+        <ChecklistMenu
+          label="Thread details"
+          on={DETAILS_ITEMS.filter((item) => visible()[item.Id]).length}
+          total={DETAILS_ITEMS.length}
+        >
+          <ThreadDetailsItemsMenu />
+        </ChecklistMenu>
+      }
+    />
+  );
+}
+
+/** A button that says how many of a list are on, and opens the list. */
+function ChecklistMenu(props: { label: string; on: number; total: number; children: JSX.Element }) {
   const [menu, setMenu] = createSignal<HTMLElement | null>(null);
   const toggle = (trigger: HTMLElement) => setMenu(menu() === null ? trigger : null);
   return (
     <>
-      <SettingsRowFrame
-        settingId="threadDetailsItems"
-        title={
-          <>
-            Thread details
-            <Show when={!isDefaultVisibility(visible())}>
-              <ResetButton
-                label="thread details"
-                onClick={() =>
-                  void dispatch(writeSetting, environment, {
-                    Store: "client",
-                    Patch: RESET_DETAILS_ITEMS,
-                  })
-                }
-              />
-            </Show>
-          </>
-        }
-        description="Choose what the thread details card shows. On the card, right-click for this list."
-        control={
-          <Button
-            variant="outline"
-            size="sm"
-            class="w-full sm:w-40"
-            aria-label={`Thread details: ${count()} of ${DETAILS_ITEMS.length} on`}
-            aria-haspopup="menu"
-            aria-expanded={menu() === null ? "false" : "true"}
-            onClick={(event) => toggle(event.currentTarget)}
-            onKeyDown={(event) => {
-              const trigger = event.currentTarget;
-              openMenuFromKeys(event, () => toggle(trigger));
-            }}
-          >
-            {count()} of {DETAILS_ITEMS.length} on
-            <Icons.ChevronDown aria-hidden="true" class="ms-auto" />
-          </Button>
-        }
-      />
+      <Button
+        variant="outline"
+        size="sm"
+        class="w-full sm:w-40"
+        aria-label={`${props.label}: ${props.on} of ${props.total} on`}
+        aria-haspopup="menu"
+        aria-expanded={menu() === null ? "false" : "true"}
+        onClick={(event) => toggle(event.currentTarget)}
+        onKeyDown={(event) => {
+          const trigger = event.currentTarget;
+          openMenuFromKeys(event, () => toggle(trigger));
+        }}
+      >
+        {props.on} of {props.total} on
+        <span class="ms-auto">
+          <Icons.ChevronDown aria-hidden="true" />
+        </span>
+      </Button>
       <Presence when={menu()} keyed>
         {(trigger) => (
           <MenuPopup anchor={trigger()} align="end" onClose={() => setMenu(null)}>
-            <ThreadDetailsItemsMenu />
+            {props.children}
           </MenuPopup>
         )}
       </Presence>
     </>
+  );
+}
+
+const NAVIGATION_ICONS: Partial<Record<INavigationEntry["Id"], typeof Icons.CircleDot>> = {
+  pullRequests: Icons.GitPullRequestArrow,
+  issues: Icons.CircleDot,
+};
+
+function NavigationEntriesMenu(props: { hidden: readonly string[] }) {
+  const environment = useProvider(Environment);
+  const dispatch = useDispatch();
+  const shown = () => shownNavigation(props.hidden);
+  return (
+    <ChecklistMenu label="Navigation entries" on={shown().length} total={NAVIGATION_ENTRIES.length}>
+      <For each={NAVIGATION_ENTRIES}>
+        {(entry) => (
+          <MenuCheckboxItem
+            checked={shown().includes(entry)}
+            onCheckedChange={(checked) =>
+              void dispatch(writeSetting, environment, {
+                Store: "device",
+                Patch: { HiddenNavigation: showNavigation(props.hidden, [entry.Id], checked) },
+              })
+            }
+          >
+            <span class="flex items-center gap-2">
+              <Dynamic
+                component={NAVIGATION_ICONS[entry.Id]}
+                aria-hidden="true"
+                class="size-3.5 shrink-0 text-muted-foreground"
+              />
+              {entry.Label}
+            </span>
+          </MenuCheckboxItem>
+        )}
+      </For>
+    </ChecklistMenu>
   );
 }
 

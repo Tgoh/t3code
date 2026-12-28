@@ -357,9 +357,13 @@ type IReencoded =
   | { ok: true; blob: Blob; mimeType: string }
   | { ok: false; reason: IImagePreparationFailure };
 
+const edgesToTry = (longestEdge: number): number[] =>
+  [1, ...FALLBACK_SCALE_STEPS].map((scale) => Math.max(1, Math.round(longestEdge * scale)));
+
 async function reencodeWithinBudget(
   file: File,
   budgetChars: number,
+  resize: boolean,
   preferredMimeType?: "image/jpeg",
 ): Promise<IReencoded> {
   if (!canRecompress()) return { ok: false, reason: "too-large" };
@@ -374,13 +378,15 @@ async function reencodeWithinBudget(
   }
 
   try {
-    const baseDimension = Math.min(
-      IMAGE_ATTACHMENT_MAX_EDGE,
-      Math.max(bitmap.width, bitmap.height),
-    );
+    const longestEdge = Math.max(bitmap.width, bitmap.height);
+    const fittedEdges = edgesToTry(Math.min(IMAGE_ATTACHMENT_MAX_EDGE, longestEdge));
+    const fullEdges = resize ? [] : edgesToTry(longestEdge);
+    const smallest = fullEdges.at(-1) ?? Number.POSITIVE_INFINITY;
     let encodeFailed = false;
-    for (const dimensionScale of [1, ...FALLBACK_SCALE_STEPS]) {
-      const targetDimension = Math.max(1, Math.round(baseDimension * dimensionScale));
+    for (const targetDimension of [
+      ...fullEdges,
+      ...fittedEdges.filter((edge) => edge < smallest),
+    ]) {
       let encoded: Awaited<ReturnType<typeof encodeWithinBudget>>;
       try {
         encoded = await encodeWithinBudget(
@@ -443,24 +449,25 @@ async function isDecodableImage(file: File): Promise<boolean> {
 async function compressImageToByteLimit(
   file: File,
   maxBytes: number,
-  options?: { preferredMimeType?: "image/jpeg"; sourceSizeBytes?: number },
+  options: { resize: boolean; preferredMimeType?: "image/jpeg"; sourceSizeBytes?: number },
 ): Promise<IPreparedImage> {
   if (file.size === 0) return { ok: false, reason: "unreadable" };
-  const fitted = await fitImageToMaxEdge(file);
+  const fitted = options.resize ? await fitImageToMaxEdge(file) : null;
   if (fitted && fitted.size <= maxBytes) return { ok: true, file: fitted };
   if (!fitted && file.size <= maxBytes) {
     return (await isDecodableImage(file))
       ? { ok: true, file }
       : { ok: false, reason: "unreadable" };
   }
-  if ((options?.sourceSizeBytes ?? file.size) > MAX_COMPRESSIBLE_SOURCE_BYTES) {
+  if ((options.sourceSizeBytes ?? file.size) > MAX_COMPRESSIBLE_SOURCE_BYTES) {
     return { ok: false, reason: "too-large" };
   }
   const budgetChars = Math.floor(maxBytes / 3) * 4;
   const reencoded = await reencodeWithinBudget(
     fitted ?? file,
     budgetChars,
-    options?.preferredMimeType,
+    options.resize,
+    options.preferredMimeType,
   );
   if (!reencoded.ok) return reencoded;
   return {
@@ -476,8 +483,8 @@ async function compressImageToByteLimit(
 // HEIC decodes are full size, so only one HEIC bitmap is alive at a time.
 let heicQueue = Promise.resolve();
 
-function convertHeicQueued(file: File): Promise<IPreparedImage> {
-  const converted = heicQueue.then(() => convertHeicImage(file));
+function convertHeicQueued(file: File, resize: boolean): Promise<IPreparedImage> {
+  const converted = heicQueue.then(() => convertHeicImage(file, resize));
   heicQueue = converted.then(
     () => undefined,
     () => undefined,
@@ -496,7 +503,7 @@ async function readPixelsAsDisplayP3(
   return createImageBitmap(new ImageData(pixels.data, width, height, { colorSpace: "display-p3" }));
 }
 
-async function convertHeicImage(file: File): Promise<IPreparedImage> {
+async function convertHeicImage(file: File, resize: boolean): Promise<IPreparedImage> {
   if (file.size > MAX_COMPRESSIBLE_SOURCE_BYTES) return { ok: false, reason: "too-large" };
 
   let bitmap: ImageBitmap | undefined;
@@ -512,7 +519,7 @@ async function convertHeicImage(file: File): Promise<IPreparedImage> {
       const { heicTo } = await import("heic-to/csp");
       bitmap = await heicTo({ blob: file, type: "bitmap" });
     }
-    const imageSize = fitImageAttachmentSize(bitmap) ?? {
+    const imageSize = (resize ? fitImageAttachmentSize(bitmap) : null) ?? {
       width: bitmap.width,
       height: bitmap.height,
     };
@@ -546,16 +553,24 @@ async function convertHeicImage(file: File): Promise<IPreparedImage> {
   }
 }
 
-/** Fits an image to the provider's edge and byte limits, and converts HEIC to JPEG. */
+/**
+ * Fits an image to the byte limit, and to the provider's edge limit if `resize`, and converts HEIC
+ * to JPEG. Without `resize`, an image still loses size where nothing else fits the byte limit.
+ */
 export async function prepareImageForAttachment(
   file: File,
   maxBytes: number,
+  resize: boolean,
 ): Promise<IPreparedImage> {
-  if (!isHeicFile(file)) return compressImageToByteLimit(file, maxBytes);
-  const prepared = await convertHeicQueued(file);
+  if (!isHeicFile(file)) return compressImageToByteLimit(file, maxBytes, { resize });
+  let prepared = await convertHeicQueued(file, resize);
+  // A photo's full size can be over the browser's canvas limit, and HEIC can't be sent as it is.
+  if (!prepared.ok && prepared.reason === "unreadable" && !resize)
+    prepared = await convertHeicQueued(file, true);
   if (!prepared.ok || prepared.file.size <= maxBytes) return prepared;
   return compressImageToByteLimit(prepared.file, maxBytes, {
     preferredMimeType: "image/jpeg",
     sourceSizeBytes: file.size,
+    resize,
   });
 }
