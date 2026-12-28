@@ -159,7 +159,7 @@ async function shown(given: {
   await settle();
   const buttons = () =>
     [...host.querySelectorAll("button")]
-      .filter((entry) => entry.closest("dialog") === null)
+      .filter((entry) => entry.closest("dialog") === null && !entry.hasAttribute("aria-expanded"))
       .map((entry) => entry.textContent.trim());
   const press = async (text: string) => {
     [...document.querySelectorAll("button")]
@@ -221,6 +221,8 @@ describe("a notice that an MCP server needs a sign-in", () => {
   it("turns an agent's own server off, unless its name has a dot", async () => {
     const own = await shown({ server: "notes", settings: { disabledAgentMcpServers: ["old"] } });
     expect(own.buttons()).toEqual(["Sign in", "Turn off"]);
+    await own.press("Sign in to notes in T3 Code for the agent to use it.");
+    expect(own.host.querySelector("[aria-expanded]")!.getAttribute("aria-expanded")).toBe("true");
     await own.press("Turn off");
     expect(own.patches).toEqual([{ disabledAgentMcpServers: ["old", "notes"] }]);
     await own.configure({ disabledAgentMcpServers: ["old", "notes"] });

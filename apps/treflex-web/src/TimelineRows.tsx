@@ -1510,8 +1510,24 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
   const label = () => (
     <>
       <RowIcon type={item()?.type} icon={view()?.Icon ?? null} failed={view()?.Failed === true} />
-      <span class="min-w-0 flex-initial truncate">{view()?.Label}</span>
-      <Show when={signInNotice(item())}>{(notice) => <McpSignInAction notice={notice()} />}</Show>
+      <Show
+        when={signInNotice(item())}
+        fallback={<span class="min-w-0 flex-initial truncate">{view()?.Label}</span>}
+      >
+        {(notice) => (
+          <>
+            <button
+              type="button"
+              class={`min-w-0 flex-initial cursor-pointer rounded-md text-left ${ROW_FOCUS} ${expanded() ? "wrap-anywhere" : "truncate"}`}
+              aria-expanded={expanded() ? "true" : "false"}
+              onClick={() => void dispatch(toggleRowExpanded, session, props.id, undefined)}
+            >
+              {view()?.Label}
+            </button>
+            <McpSignInAction notice={notice()} />
+          </>
+        )}
+      </Show>
       <Show when={view()?.Answers}>
         {(answers) => (
           <span
