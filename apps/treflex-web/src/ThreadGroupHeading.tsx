@@ -237,13 +237,15 @@ export function ThreadGroupMenu(props: {
   const shellSubagentRequests = useSelect(subagentRequests, shell);
   const sidebar = useSidebarSheet();
   const loaded = () => Object.values(shellState().Threads);
-  const ids = () => props.heading.Members.map((thread) => thread.id);
+  const ids = () => props.heading.Whole.map((thread) => thread.id);
+  const reach = () =>
+    props.heading.Whole.length > props.heading.Members.length ? " in all projects" : "";
   const pins = () => pinTargets(props.heading, loaded()).map((thread) => thread.id);
   const destinations = createMemo(() =>
     groupDestinations(groupMembers(loaded(), props.heading.Group.id), shellState().Projects),
   );
   const snoozable = () =>
-    props.heading.Members.every((thread) =>
+    props.heading.Whole.every((thread) =>
       canSnooze(thread, shellSubagentRequests()[thread.id], environmentMinute()),
     );
   const start = (projectId: string) => {
@@ -296,13 +298,13 @@ export function ThreadGroupMenu(props: {
           fallback={
             <MenuItem onClick={() => void dispatch(pinThreads, environment, pins())}>
               <Pin />
-              Pin group
+              Pin group{reach()}
             </MenuItem>
           }
         >
           <MenuItem onClick={() => props.onUnpin(pins())}>
             <PinOff />
-            Unpin group
+            Unpin group{reach()}
           </MenuItem>
         </Show>
       </Show>
@@ -311,7 +313,7 @@ export function ThreadGroupMenu(props: {
         fallback={
           <MenuItem onClick={() => void dispatch(settleThreads, environment, ids())}>
             <CircleCheck />
-            Settle group
+            Settle group{reach()}
           </MenuItem>
         }
       >
@@ -324,7 +326,7 @@ export function ThreadGroupMenu(props: {
         when={props.heading.Section === "snoozed"}
         fallback={
           <SnoozeSubmenu
-            label="Snooze group"
+            label={`Snooze group${reach()}`}
             disabled={!snoozable()}
             onSnooze={(until) => void dispatch(snoozeThreads, environment, ids(), until)}
             onCustom={() => props.onCustomSnooze(ids())}
@@ -343,7 +345,7 @@ export function ThreadGroupMenu(props: {
       </MenuItem>
       <MenuItem onClick={() => props.onEdit("dissolve")}>
         <Ungroup />
-        Ungroup threads
+        Ungroup threads{reach()}
       </MenuItem>
     </MenuPopup>
   );

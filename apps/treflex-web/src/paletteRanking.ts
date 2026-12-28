@@ -35,7 +35,7 @@ export type IPaletteIcon =
   | "issues"
   | "pull-requests"
   | "settings"
-  | "project-settings"
+  | "folder"
   | "theme"
   | "appearance"
   | "light"

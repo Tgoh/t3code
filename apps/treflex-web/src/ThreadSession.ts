@@ -464,6 +464,7 @@ export interface ISelection extends Entity<ISelection> {
   ClientSettings: {
     followUpBehavior: ActiveTurnComposerAction;
     sidebarWorkingShelfEnabled: boolean;
+    boringSidebarEnabled: boolean;
     notificationMode: INotificationMode;
     inAppNotificationsEnabled: boolean;
     diffIgnoreWhitespace: boolean;

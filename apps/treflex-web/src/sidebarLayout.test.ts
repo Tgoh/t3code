@@ -79,6 +79,7 @@ const layout = (threads: object[], input: Partial<ISidebarInput>) =>
     },
     Older: null,
     Grouped: false,
+    Boring: false,
     ...input,
   });
 
@@ -128,6 +129,59 @@ describe("Active with the Working shelf on", () => {
   it("puts a thread that returned since the drag back at the top by its return", () => {
     const later = row("new", "2026-12-23T00:00:00.000Z");
     expect(active([later, dragged], { Entries: {}, Returns: {} })).toEqual(["new", "old"]);
+  });
+});
+
+describe("the boring sidebar", () => {
+  const AT = "2026-12-20T00:00:00.000Z";
+  const project = (id: string, extra: object = {}) => ({
+    id,
+    title: id,
+    workspaceRoot: `/${id}`,
+    archivedAt: null,
+    ...extra,
+  });
+  const Projects = {
+    p: project("p"),
+    empty: project("empty"),
+    starred: project("starred", { pinnedAt: AT }),
+    retired: project("retired", { pinnedAt: AT, archivedAt: AT }),
+  } as never;
+  const run = { status: "running", latestRunId: "r", activeRunId: "r" };
+  const threads = [
+    row("pin", AT, { pinnedAt: AT, pinOrderKey: "a" }),
+    row("waiting", "2026-12-21T00:00:00.000Z"),
+    row("working", AT, { ...run, latestUserAuthoredMessageAt: "2026-12-23T00:00:00.000Z" }),
+    row("asked", AT, { latestUserAuthoredMessageAt: "2026-12-22T00:00:00.000Z" }),
+  ];
+  const boring = (own: Partial<IPreferences> = {}) => {
+    const held = layout(threads, {
+      Projects,
+      Boring: true,
+      Inbox: null,
+      Preferences: { ...preferences, ...own },
+    });
+    return {
+      Order: held.Order,
+      Pinned: held.Sections.Pinned.map((thread) => thread.id),
+      Working: held.Sections.Working,
+      Folders: held.Folders.map((folder) => folder.ProjectId),
+    };
+  };
+
+  it("lists pins on top, then each folder by the last send, whatever Group by project says", () => {
+    const expected = {
+      Order: ["pin", "working", "asked", "waiting"],
+      Pinned: ["pin"],
+      Working: [],
+      Folders: ["starred", "p"],
+    };
+    expect(boring()).toEqual(expected);
+    expect(boring({ GroupByProject: true })).toEqual(expected);
+  });
+
+  it("keeps an empty folder only for a project the filter names, or a pinned one", () => {
+    expect(boring({ ProjectScope: ["empty"] }).Folders).toEqual(["empty"]);
   });
 });
 

@@ -6,6 +6,7 @@ import { expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import Environment, { newThread } from "./Environment";
 import { newThreadInGroup, pinThreads, setThreadGroup } from "./groupActions";
+import { ThreadMenu } from "./HeaderActions";
 import type { IStartTurn, IThreadCommand } from "./Infrastructure/commandEffects";
 import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireShellItem } from "./Infrastructure/wire";
@@ -69,14 +70,17 @@ async function setup(threads: object[]) {
       startTurn: (effect: IStartTurn) => void turns.push(effect),
     },
   });
-  const turnGroups = (on: boolean) =>
-    server.sendConfig(
-      configSnapshot([replayProvider()], {
-        ...WIRE_SETTINGS,
-        favorites: [],
-        threadGroupsEnabled: on,
-      }),
-    );
+  const turnGroups = (on: boolean) => {
+    const snapshot = configSnapshot([replayProvider()], {
+      ...WIRE_SETTINGS,
+      favorites: [],
+      threadGroupsEnabled: on,
+    });
+    return server.sendConfig({
+      ...snapshot,
+      config: { ...snapshot.config, environment: { capabilities: {} } },
+    });
+  };
   await turnGroups(true);
   let sequence = 0;
   const list = async (next: object[]) => {
@@ -221,6 +225,30 @@ it("the dialog joins a group by its name, and stays open to retry a thread that 
   submit().click();
   await settled();
   expect(closed).toBe(1);
+});
+
+it("the thread header's menu moves its thread between groups, only while groups are on", async () => {
+  const { sent, turnGroups, show } = await setup([row("t-1", BUGS)]);
+  const host = show(() => <ThreadMenu threadId="t-1" items={[]} ref={() => {}} />);
+  const button = host.querySelector<HTMLButtonElement>('[aria-label="Thread actions"]')!;
+  const items = () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")];
+  const press = (label: string) => {
+    button.click();
+    flush();
+    items()
+      .find((item) => item.textContent === label)!
+      .click();
+    flush();
+  };
+  press("Move to group…");
+  expect(document.querySelector('dialog [aria-label="Group name"]')).not.toBeNull();
+  press("Remove from group");
+  await settled();
+  expect(sent).toEqual([["t-1", { Kind: "group", Group: null, Expected: BUGS }]]);
+  await turnGroups(false);
+  button.click();
+  flush();
+  expect(items().map((item) => item.textContent)).not.toContain("Remove from group");
 });
 
 it("editing a group changes every thread in it, and can take its icon off", async () => {
