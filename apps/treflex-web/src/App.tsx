@@ -22,6 +22,7 @@ import {
 import { AddProjectPalette } from "./AddProject";
 import { appearanceVariables, applyVariables } from "./appearanceVariables";
 import { ProjectBadge } from "./brand";
+import { setBroadcastMask } from "./broadcastMask";
 import { reopenClosedTab } from "./ClosedTabs";
 import { CommandPalette } from "./CommandPalette";
 import { Composer, COMPOSER_LANE, FileDropSection } from "./Composer";
@@ -141,7 +142,10 @@ import type { IDictation } from "./Dictation";
 import type { IRoot } from "./Root";
 import { visibleThreadId } from "./checkout";
 import { confirmThreadUnpin, openView } from "./Settings";
-import { setPreferences, sidebarLayout } from "./Preferences";
+import { setAppearanceMode, setPreferences, sidebarLayout } from "./Preferences";
+import { toggleThemeEditor } from "./ThemeEditor";
+import { APPEARANCE_MODES } from "./themePaletteItems";
+import { toastManager } from "./ui/toastStore";
 import {
   type IEnvironment,
   activeProjects,
@@ -158,6 +162,9 @@ import {
   toggleSettleOpenThread,
 } from "./Environment";
 
+const ThemeEditorPanel = lazy(async () => ({
+  default: (await import("./ThemeEditorPanel")).ThemeEditorPanel,
+}));
 const WorkflowsView = lazy(async () => {
   const [{ WorkflowsView: view }] = await Promise.all([import("./WorkflowsView"), loadInbox()]);
   return { default: view };
@@ -333,6 +340,7 @@ const EnvironmentViewBody = () => {
       return appearanceVariables(
         Preferences.SeparateFonts,
         ClientSettings ?? DEFAULT_CLIENT_SETTINGS,
+        Preferences.PanelAnimation,
       );
     },
     (variables) => applyVariables(document.documentElement, variables),
@@ -342,6 +350,12 @@ const EnvironmentViewBody = () => {
     () => environmentState().Local.ClientSettings?.diffColorScheme ?? "red-green",
     (scheme) => {
       document.documentElement.dataset.diffColorScheme = scheme;
+    },
+  );
+  createEffect(
+    () => environmentState().Local.ClientSettings?.broadcastMode,
+    (on) => {
+      if (on !== undefined) setBroadcastMask(on);
     },
   );
   const keybindings = () => environmentKeybindings();
@@ -412,6 +426,25 @@ const EnvironmentViewBody = () => {
         return true;
       case "projectSearch.toggle":
         setPalette(palette() === "contents" ? null : "contents");
+        return true;
+      case "theme.select":
+        setPalette("change-theme");
+        return true;
+      case "appearance.cycle": {
+        const at = APPEARANCE_MODES.findIndex(
+          ({ Mode }) => Mode === environmentState().Local.Preferences.AppearanceMode,
+        );
+        const next = APPEARANCE_MODES[(at + 1) % APPEARANCE_MODES.length]!;
+        void dispatch(setAppearanceMode, environment, next.Mode);
+        toastManager.add({
+          id: "appearance-cycle",
+          title: `Appearance: ${next.Label}`,
+          timeout: 1500,
+        });
+        return true;
+      }
+      case "themeEditor.toggle":
+        void dispatch(toggleThemeEditor, environment);
         return true;
       case "sidebar.toggle":
         sidebar.toggle();
@@ -756,6 +789,13 @@ const EnvironmentViewBody = () => {
             <RecentThreadSwitcher state={environmentState().Replica.Shell} />
             <CloneToasts />
             <LinkedPromptDialog />
+            <Show when={environmentState().Local.Themes.Draft?.Session} keyed>
+              {(_session) => (
+                <Loading>
+                  <ThemeEditorPanel />
+                </Loading>
+              )}
+            </Show>
             <For each={paletteSessions()}>
               {(session) => (
                 <Presence when={paletteSession() === session}>

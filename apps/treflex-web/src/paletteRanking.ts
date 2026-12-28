@@ -16,6 +16,8 @@ import {
   type ThreadSearchSubject,
 } from "@t3tools/shared/paletteSearch";
 
+import type { IThemePreview } from "./ThemePreview";
+
 export const RECENT_THREAD_LIMIT = 12;
 
 export type IPaletteIcon =
@@ -33,7 +35,11 @@ export type IPaletteIcon =
   | "issues"
   | "pull-requests"
   | "settings"
-  | "project-settings";
+  | "folder"
+  | "theme"
+  | "appearance"
+  | "light"
+  | "dark";
 
 export interface IPaletteItem {
   /** Unique across the palette: `action:…`, `project:<id>`, `thread:<id>`. */
@@ -46,6 +52,10 @@ export interface IPaletteItem {
   Description?: string;
   /** Shown beside the title, where `Description` goes below it. */
   Aside?: string;
+  /** Marks the theme or mode in use now. */
+  Current?: boolean;
+  /** A theme's colors, shown as circles. */
+  Swatches?: readonly IThemePreview[];
   SearchTerms: readonly string[];
   Icon: IPaletteIcon;
   /** Thread rows rank by this, with use history, instead of by `SearchTerms`. */

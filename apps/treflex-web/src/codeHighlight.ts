@@ -1,11 +1,11 @@
 import type { DiffsStreamTokenizer } from "@pierre/diffs";
 import type { Tokens } from "marked";
 
+import type { ICodeTheme } from "./codeThemes";
+
 // Follows extractFenceLanguage, highlighterLanguageOf, extractFenceTitle, createHighlightCacheKey
 // and highlightedCodeCache in apps/web/src/components/chat/MarkdownCodeBlock.logic.ts and
 // MarkdownCodeBlock.tsx.
-
-export type Scheme = "light" | "dark";
 
 export interface IFence {
   Language: string;
@@ -55,13 +55,13 @@ const MAX_ENTRIES = 500;
 const MAX_CHARACTERS = 25 * 1024 * 1024;
 
 // The key holds the code itself, so two blocks never share highlighted HTML.
-const cacheKey = (code: string, language: string, scheme: Scheme): string =>
+const cacheKey = (code: string, language: string, scheme: ICodeTheme): string =>
   `${language.length}:${language}:${scheme}:${code}`;
 
 const cache = new Map<string, string>();
 let cachedCharacters = 0;
 
-export function cachedHighlight(code: string, language: string, scheme: Scheme): string | null {
+export function cachedHighlight(code: string, language: string, scheme: ICodeTheme): string | null {
   const key = cacheKey(code, language, scheme);
   const held = cache.get(key);
   if (held === undefined) return null;
@@ -82,24 +82,28 @@ function remember(key: string, html: string): void {
 
 export async function fileTokenizer(
   path: string,
-  scheme: Scheme,
+  scheme: ICodeTheme,
 ): Promise<DiffsStreamTokenizer | null> {
   const { createFileTokenizer } = await import("./codeHighlighter");
   return createFileTokenizer(path, scheme);
 }
 
-export async function codeTokens(code: string, language: string, scheme: Scheme) {
+export async function codeTokens(code: string, language: string, scheme: ICodeTheme) {
   if (isPlainLanguage(language)) return [];
   const { highlightToTokens } = await import("./codeHighlighter");
   return highlightToTokens(code, fenceOf(language).Language, scheme);
 }
 
-export async function lineTokens(path: string, line: string, scheme: Scheme) {
+export async function lineTokens(path: string, line: string, scheme: ICodeTheme) {
   const { highlightLine } = await import("./codeHighlighter");
   return highlightLine(path, line, scheme);
 }
 
-export async function streamedHighlight(container: HTMLElement, language: string, scheme: Scheme) {
+export async function streamedHighlight(
+  container: HTMLElement,
+  language: string,
+  scheme: ICodeTheme,
+) {
   const { streamHighlight } = await import("./codeHighlighter");
   return streamHighlight(container, language, scheme);
 }
@@ -118,7 +122,11 @@ export function runnableCommand(token: Tokens.Code): string | null {
     : null;
 }
 
-export async function highlight(code: string, language: string, scheme: Scheme): Promise<string> {
+export async function highlight(
+  code: string,
+  language: string,
+  scheme: ICodeTheme,
+): Promise<string> {
   const held = cachedHighlight(code, language, scheme);
   if (held !== null) return held;
   const { highlightToHtml } = await import("./codeHighlighter");

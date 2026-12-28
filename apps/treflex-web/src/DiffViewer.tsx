@@ -13,7 +13,8 @@ import { type JSX, Portal } from "@solidjs/web";
 import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js";
 
 import { copyText } from "./clipboard";
-import { THEME_NAMES } from "./codeHighlighter";
+import { codeThemeName } from "./codeHighlighter";
+import { codeScheme, type ICodeTheme } from "./codeThemes";
 import {
   compactCount,
   DIFF_VIEW_UNSAFE_CSS,
@@ -32,8 +33,6 @@ import { ANCHORED_COPY_TOAST_TIMEOUT_MS, showAnchoredCopyErrorToast } from "./ui
 
 // Follows StyledDiffCodeView and AnnotatableCodeView in apps/web/src/components/diffs, and the
 // diff options and header handling of apps/web/src/components/DiffPanel.tsx.
-
-type IScheme = keyof typeof THEME_NAMES;
 
 export interface IShownFile {
   Entry: IFileDiffEntry;
@@ -255,7 +254,7 @@ export interface IDiffViewProps {
   files: IShownFile[];
   split: boolean;
   wrap: boolean;
-  scheme: IScheme;
+  scheme: ICodeTheme;
   /** Each file's counts come from its `Stat`, since not every file's lines are here. */
   listed: boolean;
   /** Where to scroll once its file is in the list. */
@@ -385,8 +384,8 @@ export function DiffViewer<M extends IDiffMark>(
     diffStyle: props.split ? "split" : "unified",
     lineDiffType: "none",
     overflow: props.wrap ? "wrap" : "scroll",
-    theme: THEME_NAMES[props.scheme],
-    themeType: props.scheme,
+    theme: codeThemeName(props.scheme),
+    themeType: codeScheme(props.scheme),
     preferredHighlighter: "highlights",
     stickyHeaders: true,
     unsafeCSS: `${DIFF_VIEW_UNSAFE_CSS}\n${props.listed ? HIDE_LINE_COUNTS : ""}\n${css}`,

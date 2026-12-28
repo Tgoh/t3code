@@ -1,7 +1,9 @@
 import { toggleThreadGroupCollapse } from "@t3tools/client-runtime/state/thread-groups";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
 import {
   type ActionGenerator,
   attempt,
+  closeResource,
   type OpenGenerator,
   type SelectorGenerator,
   isEnded,
@@ -15,7 +17,10 @@ import {
   action,
 } from "treflex";
 
-import { type IAppearanceMode, type IColorScheme, resolveScheme } from "./colorScheme";
+import { codeThemeFor, type ICodeTheme } from "./codeThemes";
+import type { IAppearanceMode, IColorScheme } from "./colorScheme";
+import { type IStageMark, serverStage, stageMark, themeShowsArt } from "./environmentIdentity";
+import { appliedTheme, bootTheme, type IAppliedTheme } from "./themes";
 import { activeProjects, type IEnvironment } from "./Environment";
 import { minute } from "./Infrastructure/clock";
 import { olderSettledEffect } from "./Infrastructure/commandEffects";
@@ -44,6 +49,7 @@ import { liveScope } from "./threadSearch";
 declare module "treflex" {
   interface ResourceRegistry {
     "Device/Appearance": { type: "appearance" };
+    "Device/ThemeBackground": { type: "themeBackground" };
   }
 }
 
@@ -211,14 +217,58 @@ export const setSeparateFonts = action(function* setSeparateFonts(
   yield* applyTerminalLook(draft);
 });
 
-const applyColorScheme = action(function* applyColorScheme(draft: IEnvironment): ActionGenerator {
-  const scheme = yield* select(colorScheme, draft);
-  yield* resource(draft, "Device/Appearance").apply(scheme);
+export const applyColorScheme = action(function* applyColorScheme(
+  draft: IEnvironment,
+): ActionGenerator {
+  yield* resource(draft, "Device/Appearance").apply(
+    yield* select(paintedTheme, draft),
+    bootTheme(draft.Local.Themes),
+  );
+  yield* followThemeBackground(draft);
   yield* applyTerminalLook(draft);
 });
 
+/** Opens the image the server publishes beside the theme in use, or closes the last one's. */
+export function* followThemeBackground(draft: IEnvironment): ActionGenerator {
+  const { Themes, Preferences, SystemDark } = draft.Local;
+  // The editor's draft keeps the image of the theme it covers.
+  const { Id } = appliedTheme({ ...Themes, Draft: null }, Preferences.AppearanceMode, SystemDark);
+  const revision = Themes.Saved.some((theme) => theme.id === Id)
+    ? undefined
+    : draft.Replica.Config?.environmentThemes?.find((theme) => theme.id === Id)?.background;
+  if (Id === null || revision === undefined) {
+    yield* closeResource(draft, "Device/ThemeBackground");
+    return;
+  }
+  yield* openResource(draft, "Device/ThemeBackground", {
+    type: "themeBackground",
+    params: { EnvironmentId: draft.EnvironmentId, ThemeId: Id, Revision: revision },
+  });
+}
+
+/** The theme the page is painted in, and the scheme it's painted for. */
+export function* paintedTheme(draft: IEnvironment): SelectorGenerator<IAppliedTheme> {
+  const { Themes, Preferences, SystemDark } = draft.Local;
+  return appliedTheme(Themes, Preferences.AppearanceMode, SystemDark);
+}
+
 export function* colorScheme(draft: IEnvironment): SelectorGenerator<IColorScheme> {
-  return resolveScheme(draft.Local.Preferences.AppearanceMode, draft.Local.SystemDark);
+  return (yield* paintedTheme(draft)).Scheme;
+}
+
+/** What code is colored in, wherever it shows. */
+export function* codeTheme(draft: IEnvironment): SelectorGenerator<ICodeTheme> {
+  const { Scheme, Syntax } = yield* paintedTheme(draft);
+  return codeThemeFor(Scheme, Syntax);
+}
+
+export function* shownStage(draft: IEnvironment): SelectorGenerator<IStageMark> {
+  return stageMark(
+    draft.Local.ClientSettings?.environmentIdentificationMode ??
+      DEFAULT_CLIENT_SETTINGS.environmentIdentificationMode,
+    serverStage(draft.Replica.Config?.environment?.serverVersion ?? null),
+    themeShowsArt((yield* paintedTheme(draft)).Id),
+  );
 }
 
 export function* sidebarLayout(draft: IEnvironment): SelectorGenerator<ISidebarLayout> {
@@ -236,6 +286,7 @@ export function* sidebarLayout(draft: IEnvironment): SelectorGenerator<ISidebarL
     Shelves: draft.Local.Shelves,
     Older: shell.OlderSettled,
     Grouped: yield* threadGroupsOn(shell),
+    Boring: draft.Local.ClientSettings?.boringSidebarEnabled === true,
   });
 }
 
@@ -261,6 +312,7 @@ export const Appearance = action(function* Appearance(
   if (isEnded(message)) return;
   draft.Local.SystemDark = message.SystemDark;
   if (message.Mode !== null) draft.Local.Preferences.AppearanceMode = message.Mode;
+  if (message.Themes !== null) Object.assign(draft.Local.Themes, message.Themes);
   yield* handOff(applyColorScheme(draft));
 });
 

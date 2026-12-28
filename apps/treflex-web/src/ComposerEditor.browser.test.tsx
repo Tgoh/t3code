@@ -77,6 +77,7 @@ function mount(options: IMountOptions = {}) {
         }}
         class=""
         markdown={markdown()}
+        codeTheme="light"
         isShortcut={options.isShortcut ?? (() => false)}
         draftKey={draft().key}
         value={draft().text}

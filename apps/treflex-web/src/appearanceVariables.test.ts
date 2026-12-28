@@ -7,9 +7,13 @@ const settings = (patch: Partial<typeof DEFAULT_CLIENT_SETTINGS> = {}) => ({
   ...DEFAULT_CLIENT_SETTINGS,
   ...patch,
 });
-const changed = (chosen: boolean | null, patch: Partial<typeof DEFAULT_CLIENT_SETTINGS>) =>
+const changed = (
+  chosen: boolean | null,
+  patch: Partial<typeof DEFAULT_CLIENT_SETTINGS>,
+  panelAnimation: number | null = null,
+) =>
   Object.fromEntries(
-    Object.entries(appearanceVariables(chosen, settings(patch))).filter(
+    Object.entries(appearanceVariables(chosen, settings(patch), panelAnimation)).filter(
       ([, value]) => value !== null,
     ),
   );
@@ -18,6 +22,11 @@ describe("appearance settings", () => {
   it("leaves every variable to the stylesheet until a setting changes", () => {
     expect(changed(null, {})).toEqual({});
     expect(terminalFont(null, settings())).toEqual({ Family: "", Size: 12 });
+  });
+
+  it("turns the panels' slide off only for a chosen 0, not stock's stored one", () => {
+    expect(changed(null, { panelAnimationDurationMs: 0 })).toEqual({});
+    expect(changed(null, {}, 0)).toEqual({ "--panel-animation-duration": "0ms" });
   });
 
   it("keeps a terminal font set before fonts could be shared", () => {

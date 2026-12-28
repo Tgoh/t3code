@@ -80,7 +80,7 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
   - Environments: build with the multi-machine work.
   - With it, **threads on a linked environment,** what's left of side threads. The server and contracts already have the four `peerLinks` reads, which need only the read permission. The main cost is that open threads are keyed by id within one environment. Without a second connection such a thread is read-only, and stock's "Connect to interact" has nothing to connect to.
   - SnapShots: desktop only, so build it if this client ever runs in the desktop app.
-  - Built pages with parts missing: stock's Repositories (tracked folders) and Worktree layout (`t3.json` worktree commands, with its approval rules copied exactly) in Projects; themes, environment identification, panel animations, HTML preview width and sidebar row layout in Appearance; the archive's right-click menu.
+  - Built pages with parts missing: stock's Repositories (tracked folders) and Worktree layout (`t3.json` worktree commands, with its approval rules copied exactly) in Projects; HTML preview width and sidebar row layout in Appearance; the archive's right-click menu.
   - Interface font size: needs this client's fixed pixel text sizes made relative first, in a commit of its own that changes nothing at the default size.
   - Language: this client's own text is all English, so the select needs the whole client translated first.
 - **Usage.** In the limits view: pooling a provider's accounts.
@@ -88,7 +88,7 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
 - **Chat and timeline.** In Find in thread: opening a message result with find on it, once Tam has decided; and drawing the rows back to a far match in batches, only if it freezes Tam's iPhone.
 - **Device panel** (`apps/web/src/components/device`). What remains:
   - Not tried on a real simulator or emulator, nor on a real iPhone: tapping, dragging and typing on the device's picture, in the panel and in the floating player, turning and pinching it in 3D, and whether the page stays still under a drag.
-- **Labs features.** Their switches in Settings → Labs are saved but do nothing yet: Boring sidebar, Broadcast mode, and guest links, which bring a guest's message waiting to be let in.
+- **Guest links.** The switch in Settings → Labs is saved but does nothing yet. They bring a guest's message waiting to be let in.
 - **Settings → Tools** (`ToolsSettingsPanel.tsx`), a page this client doesn't have. The MCP gateway row in Labs points to it.
 - **Browser tab tools,** if this client ever runs in the desktop app, the only place stock has them: finding text in a page, annotating and picking elements, screenshots and recording, and muting a tab.
 

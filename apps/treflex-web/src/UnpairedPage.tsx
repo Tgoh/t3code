@@ -55,6 +55,7 @@ export function UnpairedPage() {
           </label>
           <Input
             id="pairing-token"
+            data-broadcast-field
             autocapitalize="none"
             autocomplete="off"
             autocorrect="off"

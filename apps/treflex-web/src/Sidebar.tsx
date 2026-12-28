@@ -95,6 +95,7 @@ import {
   toggleSelected,
 } from "./threadSelection";
 import { modelDisplay } from "./ThreadSession";
+import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { CollapsibleSectionHeader } from "./ui/CollapsibleSectionHeader";
 import {
@@ -134,6 +135,7 @@ import {
   setProjectHidden,
   fillSettled,
   showMoreSettled,
+  shownStage,
   sidebarLayout,
   toggleFolder,
   toggleGroup,
@@ -162,7 +164,7 @@ const SIDEBAR_COLUMN =
 // sheet's surface; the column's surface resolves inside them. `--row-surface` hands whichever it is
 // to ThreadCard.tsx.
 const SIDEBAR_COLUMN_SURFACE =
-  "[--row-surface:var(--sidebar)] flex min-h-0 flex-1 flex-col border-r border-sidebar-border bg-sidebar bg-(image:--surface-grain) bg-size-[256px_256px] pl-[env(safe-area-inset-left)] pb-safe";
+  "[--row-surface:var(--sidebar)] flex min-h-0 flex-1 flex-col border-r border-sidebar-border bg-sidebar bg-(image:--surface-grain) bg-size-(--surface-grain-size) pl-[env(safe-area-inset-left)] pb-safe";
 // The sheet stays mounted while closed, held at its exit style and hidden once the exit ends, so
 // its shortcuts keep working.
 const SIDEBAR_SHEET = `${sheetPopupVariants({ side: "left", surface: "sidebar" })} [--row-surface:var(--sidebar)] pl-[env(safe-area-inset-left)] pb-safe data-ending-style:pointer-events-none data-closed:invisible`;
@@ -222,11 +224,14 @@ function SidebarHeaderButton(props: Parameters<typeof SidebarMenuButton>[0]) {
 export function SidebarToggle(props: { inSidebar?: boolean }) {
   const sidebar = useSidebarSheet();
   const navigation = useNavigation();
+  const stage = useSelect(shownStage, useProvider(Environment));
   const shown = () => (props.inSidebar === true ? true : sidebar.sheet() || sidebar.collapsed());
   return (
     <Show when={shown()}>
       <Button
-        variant={props.inSidebar === true ? "media-navigation-inline" : "ghost"}
+        variant={
+          props.inSidebar === true && stage().Art !== null ? "media-navigation-inline" : "ghost"
+        }
         size="icon-titlebar"
         class={
           props.inSidebar === true
@@ -249,6 +254,7 @@ const SidebarBody = () => {
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
   const environmentState = useEntity(environment);
+  const stage = useSelect(shownStage, environment);
   const environmentSidebarLayout = useSelect(sidebarLayout, environment);
   const environmentDraftCards = useSelect(draftCards, environment);
   const loadingSettled = useInFlight(fillSettled, () => environmentState());
@@ -337,7 +343,10 @@ const SidebarBody = () => {
     const held = menu();
     return held === null ? undefined : shellState().Threads[held.Id];
   };
-  const grouped = () => preferences().GroupByProject;
+  const boring = () => environmentState().Local.ClientSettings?.boringSidebarEnabled === true;
+  const twoLineRows = () =>
+    boring() && environmentState().Local.ClientSettings?.boringSidebarMultilineRows === true;
+  const grouped = () => boring() || preferences().GroupByProject;
   const closedFolders = createMemo(() => new Set(preferences().ClosedFolders));
   const projectSort = () => environmentProjectSort();
   const folders = createMemo(
@@ -363,7 +372,7 @@ const SidebarBody = () => {
   /** What a drop on a group's heading or a thread's row does to the threads' groups. */
   const groupDropAt = (target: HTMLElement, held: IDraggedThread[]) => {
     const groups = layout().Groups;
-    if (groups === null) return null;
+    if (groups === null || boring()) return null;
     const heading = groups.Headings[target.dataset.groupHeading ?? ""];
     const row = shellState().Threads[target.dataset.threadItem ?? ""];
     const over = heading ?? row;
@@ -719,6 +728,7 @@ const SidebarBody = () => {
         thread={thread}
         section={section}
         compact={compact || group() !== null}
+        twoLine={inFolder && twoLineRows()}
         showProvider={mixedProviders()}
         renaming={renaming() === thread.id}
         second={second()}
@@ -745,7 +755,7 @@ const SidebarBody = () => {
               event,
               headingId,
               () =>
-                heading().Members.map((thread) => ({
+                heading().Whole.map((thread) => ({
                   Id: thread.id,
                   Title: thread.title.trim() || "Thread",
                 })),
@@ -769,6 +779,7 @@ const SidebarBody = () => {
     <nav
       class={sheet.sheet() ? SIDEBAR_SHEET : SIDEBAR_COLUMN}
       data-sidebar
+      data-slot="sidebar"
       data-ending-style={closedSheet() ? "" : undefined}
       data-closed={closedSheet() && settled() ? "" : undefined}
       inert={closedSheet()}
@@ -776,20 +787,45 @@ const SidebarBody = () => {
       onTransitionEnd={onSheetTransition}
       onTransitionCancel={onSheetTransition}
     >
-      <div class={sheet.sheet() ? "contents" : SIDEBAR_COLUMN_SURFACE} data-app-sidebar>
+      <div
+        class={sheet.sheet() ? "contents" : SIDEBAR_COLUMN_SURFACE}
+        data-app-sidebar
+        data-slot="sidebar-inner"
+      >
         <header class="relative flex h-(--workspace-topbar-height) flex-none items-center px-3">
-          <div
-            class={`pointer-events-none absolute top-0 right-0 left-[calc(-1*env(safe-area-inset-left))] h-20 overflow-hidden [mask-image:linear-gradient(to_bottom,black_0%,black_55%,transparent_92%)] after:absolute after:inset-0 after:content-[''] ${STAGE_FADE}`}
-          >
-            <StageArt />
-          </div>
+          <Show when={stage().Art}>
+            {(art) => (
+              <div
+                class={`pointer-events-none absolute top-0 right-0 left-[calc(-1*env(safe-area-inset-left))] h-20 overflow-hidden [mask-image:linear-gradient(to_bottom,black_0%,black_55%,transparent_92%)] after:absolute after:inset-0 after:content-[''] ${STAGE_FADE}`}
+              >
+                <StageArt stage={art()} />
+              </div>
+            )}
+          </Show>
           <SidebarToggle inSidebar />
-          <span class="relative inline-flex items-baseline gap-1 text-[14px] font-medium tracking-tight text-white">
+          <span
+            class={`relative inline-flex items-baseline gap-1 text-[14px] font-medium tracking-tight ${stage().Art === null ? "text-foreground" : "text-white"}`}
+          >
             <T3Mark />
-            <span class="text-[rgb(255_255_255/70%)]">Code</span>
+            <span
+              class={stage().Art === null ? "text-muted-foreground" : "text-[rgb(255_255_255/70%)]"}
+            >
+              Code
+            </span>
           </span>
+          <Show when={stage().Pill}>
+            {(pill) => (
+              <Badge class="ml-3" size="sm" variant="secondary">
+                {pill()}
+              </Badge>
+            )}
+          </Show>
           <Show when={connection() !== "connected"}>
-            <span class="relative ml-auto text-[12px] font-medium text-white">{connection()}</span>
+            <span
+              class={`relative ml-auto text-[12px] font-medium ${stage().Art === null ? "text-foreground" : "text-white"}`}
+            >
+              {connection()}
+            </span>
           </Show>
         </header>
         <Presence when={scopeMenu()}>
@@ -845,15 +881,17 @@ const SidebarBody = () => {
                   {(shortcut) => <MenuShortcut>{shortcut()}</MenuShortcut>}
                 </Show>
               </MenuItem>
-              <MenuSeparator />
-              <MenuCheckboxItem
-                checked={grouped()}
-                onCheckedChange={(checked) =>
-                  void dispatch(setPreferences, environment, { GroupByProject: checked })
-                }
-              >
-                Group by project
-              </MenuCheckboxItem>
+              <Show when={!boring()}>
+                <MenuSeparator />
+                <MenuCheckboxItem
+                  checked={grouped()}
+                  onCheckedChange={(checked) =>
+                    void dispatch(setPreferences, environment, { GroupByProject: checked })
+                  }
+                >
+                  Group by project
+                </MenuCheckboxItem>
+              </Show>
               <Show when={grouped()}>
                 <MenuSeparator />
                 <MenuGroup>

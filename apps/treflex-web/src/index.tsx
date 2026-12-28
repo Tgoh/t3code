@@ -35,6 +35,7 @@ import {
   saveProviderInstanceImpl,
   saveSecretSettingsImpl,
   storeClientSettingsImpl,
+  storedClientSettings,
   storedClientSettingsImpl,
   updateProviderImpl,
   updateServerSettingsImpl,
@@ -151,6 +152,7 @@ import { storedSideChatForkImpl, storeSideChatForkImpl } from "./Infrastructure/
 import { sessionGrant } from "./Infrastructure/sessionGrant";
 import { keepSessionRenewed } from "./Infrastructure/sessionRenewal";
 import { keybindingsWarning } from "./Infrastructure/keybindingsWarning";
+import { downloadThemesImpl, searchThemesImpl } from "./Infrastructure/openVsx";
 import { pairFromUrl } from "./Infrastructure/pairing";
 import { licenseNoticesImpl } from "./Infrastructure/licenses";
 import {
@@ -190,7 +192,8 @@ import { threadStream } from "./Infrastructure/threadStream";
 import { moveThreadImpl } from "./Infrastructure/threadWorkspaceImpl";
 import { composerCaretImpl, focusComposerImpl } from "./Infrastructure/composerRequests";
 import { dismissToastImpl, toastImpl } from "./Infrastructure/toasts";
-import { appearance } from "./Infrastructure/appearance";
+import { appearance, paintTheme } from "./Infrastructure/appearance";
+import { themeBackground } from "./Infrastructure/themeBackground";
 import {
   deviceActivity,
   environmentConnected,
@@ -204,7 +207,19 @@ import {
   storeEditorImpl,
   storePreferencesImpl,
 } from "./Infrastructure/preferences";
-import { resolveScheme, SYSTEM_DARK_QUERY } from "./colorScheme";
+import {
+  adoptedDefaultsImpl,
+  readThemes,
+  storeAdoptedDefaultsImpl,
+  storedLibraryImpl,
+  storedThemesImpl,
+  storeLibraryImpl,
+  storePublishedThemesImpl,
+  storeThemeChoiceImpl,
+} from "./Infrastructure/themeStorage";
+import { setBroadcastMask } from "./broadcastMask";
+import { SYSTEM_DARK_QUERY } from "./colorScheme";
+import { appliedTheme } from "./themes";
 import { getDefaultRoot, type IRoot, load } from "./Root";
 import { raiseCaughtError, ViewCrash } from "./ViewCrash";
 
@@ -404,6 +419,8 @@ for (const cloudVoiceImpl of cloudVoiceImpls) {
   runtime.registerImplementation(cloudVoiceImpl);
 }
 runtime.registerImplementation(delayImpl);
+runtime.registerImplementation(searchThemesImpl);
+runtime.registerImplementation(downloadThemesImpl);
 runtime.registerImplementation(addressImpl);
 runtime.registerImplementation(writeAddressImpl);
 runtime.registerImplementation(stepBackImpl);
@@ -426,6 +443,13 @@ runtime.registerImplementation(holdUsageImpl);
 runtime.registerImplementation(refreshUsageRatesImpl);
 runtime.registerImplementation(storedPreferencesImpl);
 runtime.registerImplementation(storePreferencesImpl);
+runtime.registerImplementation(storedThemesImpl);
+runtime.registerImplementation(storedLibraryImpl);
+runtime.registerImplementation(storeThemeChoiceImpl);
+runtime.registerImplementation(storeLibraryImpl);
+runtime.registerImplementation(storePublishedThemesImpl);
+runtime.registerImplementation(adoptedDefaultsImpl);
+runtime.registerImplementation(storeAdoptedDefaultsImpl);
 runtime.registerImplementation(storedEditorImpl);
 runtime.registerImplementation(storeEditorImpl);
 runtime.registerImplementation(clockNowImpl);
@@ -433,16 +457,18 @@ runtime.registerImplementation(focusComposerImpl);
 runtime.registerImplementation(composerCaretImpl);
 runtime.registerImplementation(toastImpl);
 runtime.registerResourceType("appearance", appearance);
+runtime.registerResourceType("themeBackground", themeBackground);
 runtime.registerResourceType("deviceActivity", deviceActivity);
 runtime.registerResourceType("environmentConnected", environmentConnected);
 runtime.registerImplementation(reportActivityImpl);
 runtime.registerResourceType("shellStream", shellStream, { endOnActionFailure: true });
 runtime.registerResourceType("threadStream", threadStream, { endOnActionFailure: true });
 // The Environment applies the scheme once it connects; this paints the loading screen in it.
-document.documentElement.dataset.theme = resolveScheme(
-  storedAppearanceMode(),
-  matchMedia(SYSTEM_DARK_QUERY).matches,
+paintTheme(
+  appliedTheme(readThemes(), storedAppearanceMode(), matchMedia(SYSTEM_DARK_QUERY).matches),
 );
+// Likewise, this covers the pairing page and a crash, which have no Environment.
+setBroadcastMask(storedClientSettings().broadcastMode);
 void runtime.dispatch(load, runtime.state);
 openExternalLinksInSafari();
 registerServiceWorker();

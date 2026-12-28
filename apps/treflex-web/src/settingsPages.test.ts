@@ -20,6 +20,7 @@ import {
   rowDescription,
   rowReset,
   searchSettings,
+  selectOptions,
   SETTINGS_SECTIONS,
   settingRows,
   settingsPageOf,
@@ -48,6 +49,9 @@ const held = (
   Server: server,
   Client: client,
   Capabilities: capabilities as unknown as IServerCapabilities,
+  Stage: "dev",
+  ThemeShowsArt: true,
+  PanelAnimation: null,
 });
 
 const decodePatch = Schema.decodeUnknownSync(Schema.toCodecJson(ClientServerSettingsPatch));
@@ -64,6 +68,7 @@ describe("settings rows", () => {
       const value = entry.Read(held());
       expect(value, entry.Id).not.toBeNull();
       const write = entry.Write(value!, held());
+      if (write.Store === "device") continue;
       if (write.Store === "server") {
         expect(() => decodePatch(write.Patch), entry.Id).not.toThrow();
         for (const key of Object.keys(write.Patch)) expect(serverKeys.has(key), key).toBe(true);
@@ -78,7 +83,7 @@ describe("settings rows", () => {
   it("offer only values the schema accepts in each select", () => {
     for (const entry of settingRows()) {
       if (entry.Control.Kind !== "select") continue;
-      for (const option of entry.Control.Options) {
+      for (const option of selectOptions(entry.Control, held())) {
         const write = entry.Write(option.Value, held());
         if (write.Store === "server")
           expect(() => decodePatch(write.Patch), entry.Id).not.toThrow();
@@ -89,6 +94,16 @@ describe("settings rows", () => {
           ).not.toThrow();
       }
     }
+  });
+
+  it("show an unset panel animation as 200 ms, keep a chosen 0, and reset to unset", () => {
+    const panels = row("panelAnimations");
+    const off = { ...held(), PanelAnimation: 0 };
+    expect(panels.Read(held())).toBe(200);
+    expect(rowReset(panels, held())).toBeNull();
+    expect(panels.Read(off)).toBe(0);
+    expect(panels.Write(0, held())).toEqual({ Store: "device", Patch: { PanelAnimation: 0 } });
+    expect(rowReset(panels, off)).toEqual({ Store: "device", Patch: { PanelAnimation: null } });
   });
 
   it("map the auto-settle switch to seven days or null, and clamp the day count", () => {
@@ -159,7 +174,7 @@ describe("settings rows", () => {
     expect(idle.Write("onReturn", booleanOnly).Patch).toEqual({ compactIdleThreads: false });
     const never =
       idle.Control.Kind === "select"
-        ? idle.Control.Options.find((option) => option.Value === "off")
+        ? selectOptions(idle.Control, modern).find((option) => option.Value === "off")
         : undefined;
     expect(
       [modern, modeInLegacyField, booleanOnly].map((entry) => never?.Disabled?.(entry)),
@@ -221,7 +236,7 @@ describe("settings rows", () => {
   });
 
   it("show the server rows as unavailable before the config arrives", () => {
-    const waiting = { Server: null, Client: clientSettings(), Capabilities: null };
+    const waiting = { ...held(), Server: null, Capabilities: null };
     expect(row("ghqCloneLayout").Read(waiting)).toBeNull();
     expect(row("worktreeAfterDays").Read(waiting)).toBeNull();
     expect(unsupportedNote(cleanup(), waiting)).toBeNull();

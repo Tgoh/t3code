@@ -1,3 +1,4 @@
+import { Portal } from "@solidjs/web";
 import { createMemo, createSignal, For, Show, untrack } from "solid-js";
 
 import Environment, { threadCommand } from "./Environment";
@@ -10,6 +11,9 @@ import {
   weeklyLimit,
   weeklyLimitTip,
 } from "./limits";
+import Shell, { threadGroupsOn } from "./Shell";
+import { type IGroupRequest, ThreadGroupDialog } from "./ThreadGroupDialog";
+import { ThreadGroupItems } from "./ThreadGroupItems";
 import { useSidebarSheet } from "./viewport";
 import { clockNow } from "./timestamps";
 import { Button } from "./ui/Button";
@@ -215,16 +219,36 @@ function AutoSettleSubmenu(props: { threadId: string; onPick: () => void }) {
   );
 }
 
-/** The thread's panel toggles and auto-settle choice, behind one "⋯" button. */
+function GroupItems(props: { threadId: string; onChoose: () => void }) {
+  const shell = useProvider(Shell);
+  const shellState = useEntity(shell);
+  const shellThreadGroupsOn = useSelect(threadGroupsOn, shell);
+  const thread = () => (shellThreadGroupsOn() ? shellState().Threads[props.threadId] : undefined);
+  return (
+    <Show when={thread()}>
+      {(held) => (
+        <>
+          <MenuSeparator />
+          <ThreadGroupItems inset threads={[held()]} onChoose={props.onChoose} />
+        </>
+      )}
+    </Show>
+  );
+}
+
+/** The thread's panel toggles, group and auto-settle choice, behind one "⋯" button. */
 export function ThreadMenu(props: {
   threadId: string;
   items: readonly IThreadMenuItem[];
   ref: (button: HTMLButtonElement) => void;
 }) {
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
   const [button, setButton] = createSignal<HTMLButtonElement>();
   const [open, setOpen] = createSignal(false);
+  const [grouping, setGrouping] = createSignal<IGroupRequest | null>(null);
   return (
-    <>
+    <Shell value={environmentState().Replica.Shell}>
       <Button
         variant="ghost"
         size="icon-titlebar"
@@ -256,10 +280,21 @@ export function ThreadMenu(props: {
                 </MenuCheckboxItem>
               )}
             </For>
+            <GroupItems
+              threadId={props.threadId}
+              onChoose={() => setGrouping({ Kind: "add", Ids: [props.threadId] })}
+            />
             <AutoSettleSubmenu threadId={props.threadId} onPick={() => setOpen(false)} />
           </MenuPopup>
         )}
       </Presence>
-    </>
+      <Presence when={grouping()} keyed>
+        {(held) => (
+          <Portal>
+            <ThreadGroupDialog request={held()} onClose={() => setGrouping(null)} />
+          </Portal>
+        )}
+      </Presence>
+    </Shell>
   );
 }

@@ -172,6 +172,13 @@ describe("settings and usage", () => {
       Settings: { toolCallVisibility: "showAll", timestampFormat: "24-hour" },
     });
     expect(server.environment().Local.ClientSettings?.timestampFormat).toBe("24-hour");
+    const sent = fake.calls.length;
+    await server.runtime.dispatch(writeSetting, server.envId(), {
+      Store: "device",
+      Patch: { PanelAnimation: 0 },
+    });
+    expect(server.device.Preferences.PanelAnimation).toBe(0);
+    expect(fake.calls).toHaveLength(sent);
   });
 
   it("follow the config stream in the composer's provider list and favorites", async () => {

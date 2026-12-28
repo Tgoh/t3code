@@ -305,11 +305,16 @@ describe("whose turn it is", () => {
   });
 
   it("splits folders whatever the Working section's setting, which is the flat list's", () => {
-    const selection = (GroupByProject: boolean, sidebarWorkingShelfEnabled: boolean) =>
+    const selection = (
+      GroupByProject: boolean,
+      sidebarWorkingShelfEnabled: boolean,
+      boringSidebarEnabled = false,
+    ) =>
       splitsWorking({
         Preferences: { GroupByProject },
-        ClientSettings: { sidebarWorkingShelfEnabled },
+        ClientSettings: { sidebarWorkingShelfEnabled, boringSidebarEnabled },
       } as never);
+    expect(selection(true, true, true)).toBe(false);
     expect(selection(true, false)).toBe(true);
     expect(selection(false, true)).toBe(true);
     expect(selection(false, false)).toBe(false);
@@ -857,6 +862,7 @@ describe("the sidebar", () => {
         },
         Older: null,
         Grouped: false,
+        Boring: false,
       });
     const order = (...args: Parameters<typeof layout>) => layout(...args).Order;
 
@@ -1459,7 +1465,11 @@ describe("the sidebar", () => {
   it("applies the color scheme from the mode and the system, and passes it to an open terminal", async () => {
     const server = await connect();
     const appearance = (SystemDark: boolean, Mode: IAppearanceMode | null = null) =>
-      fireResource(server.runtime, server.envId(), "Device/Appearance", { SystemDark, Mode });
+      fireResource(server.runtime, server.envId(), "Device/Appearance", {
+        SystemDark,
+        Mode,
+        Themes: null,
+      });
     const scheme = () => server.runtime.select(colorScheme, server.environment());
     await appearance(true);
     await settled();

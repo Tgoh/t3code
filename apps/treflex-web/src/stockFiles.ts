@@ -12,6 +12,7 @@ export {
   queryInstalledFontFamilies,
   resolveDefaultFamilyLabel,
 } from "../../web/src/appearanceFonts";
+export { resolveServerBackedAppStageLabel } from "../../web/src/branding.logic";
 export { archiveImageUrl } from "../../web/src/components/files/archiveImageUrl";
 export type {
   BinaryWorkerRequest,
@@ -19,6 +20,7 @@ export type {
 } from "../../web/src/components/files/binaryPreviewProtocol";
 export { default as documentPageCss } from "../../web/src/components/files/documentPages.css?inline";
 export { default as documentPageHtml } from "../../web/src/components/files/documentPages.html?raw";
+export { default as broadcastCss } from "../../web/src/hooks/broadcast.css?inline";
 export { epubSource, prepareEpubDocument } from "../../web/src/components/files/epubSource";
 export {
   type EpubLocation,
@@ -66,6 +68,8 @@ export {
   resolveSelectionToolbarMaxWidth,
   resolveSelectionToolbarPosition,
 } from "../../web/src/lib/selectionActions";
+export { CONTEXT_CHIP_ACCENTS } from "../../web/src/lib/contextChipAccents";
+export { applyThemeCss, readAppliedThemeCss } from "../../web/src/themeCss";
 export { formatThreadFindCount } from "../../web/src/components/chat/threadFind";
 export {
   EMPTY_FIND_SEARCH,

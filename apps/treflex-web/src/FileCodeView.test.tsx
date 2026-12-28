@@ -43,7 +43,7 @@ vi.stubGlobal(
     disconnect() {}
   },
 );
-vi.mock("./codeHighlighter", () => ({ THEME_NAMES: { light: "light", dark: "dark" } }));
+vi.mock("./codeHighlighter", () => ({ codeThemeName: (theme: string) => theme }));
 vi.mock("./diffWorkers", () => ({
   acquireDiffWorkers: () => ({ pool: {}, release: () => undefined }),
   followScheme: () => Promise.resolve(),

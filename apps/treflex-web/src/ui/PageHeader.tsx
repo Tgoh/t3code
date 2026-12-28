@@ -16,6 +16,7 @@ export function PageHeader(
   const rest = omit(props, "variant", "class");
   return (
     <header
+      data-chat-header={props.variant === "page" ? undefined : ""}
       {...rest}
       class={`${BASE} ${VARIANTS[props.variant ?? "thread"]}${props.class ? ` ${props.class}` : ""}`}
     />

@@ -136,7 +136,7 @@ export function PairingLinkRow(props: {
                 label={`Link created at ${dateTimeTimestamp(props.link.CreatedAt, props.format)}`}
                 class="bg-warning"
               />
-              <h3 class="text-sm font-medium text-foreground">
+              <h3 data-broadcast-private class="text-sm font-medium text-foreground">
                 {props.link.Label ?? "Pairing link"}
               </h3>
             </div>
@@ -195,7 +195,10 @@ export function PairingLinkRow(props: {
             >
               <div class="min-w-0 flex-1 space-y-3">
                 <div class="flex items-center gap-2 rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5">
-                  <code class="min-w-0 flex-1 truncate font-mono text-2xs text-muted-foreground select-text">
+                  <code
+                    data-broadcast-private
+                    class="min-w-0 flex-1 truncate font-mono text-2xs text-muted-foreground select-text"
+                  >
                     {shared()}
                   </code>
                   <CopySecretButton value={shared()} label="Copy link" variant="ghost" />
@@ -275,6 +278,7 @@ export function CreateLinkDialog(props: {
               Client label (optional)
             </span>
             <Input
+              data-broadcast-field
               value={label()}
               placeholder="e.g. Living room iPad"
               disabled={creating()}

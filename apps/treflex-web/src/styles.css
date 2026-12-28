@@ -12,6 +12,8 @@
   --glass-blur: 12px;
   --glass-opacity: 80%;
   --glass-saturation: 1.14;
+  /* DEFAULT_PANEL_ANIMATION_MS in settingsPages.ts must match. */
+  --panel-animation-duration: 200ms;
   --chat-content-max-width: 46rem;
   --thread-details-panel-width: 17.5rem;
   --workspace-topbar-height: 52px;
@@ -504,7 +506,7 @@ html {
 body {
   background-color: var(--background);
   background-image: var(--surface-grain);
-  background-size: 256px 256px;
+  background-size: var(--surface-grain-size);
   color: var(--foreground);
   font-size: 16px;
   overflow: hidden;

@@ -4,7 +4,13 @@ import type { IPreferences } from "./Infrastructure/preferences";
 import type { IWireThreadShell } from "./Infrastructure/wire";
 import { type ISidebarInput, layoutSidebar } from "./sidebarLayout";
 import { storedPreferences } from "./testing/server";
-import { groupDrop, groupedRows, type IThreadGroup, joinableGroups } from "./threadGroups";
+import {
+  groupDrop,
+  groupedRows,
+  type IThreadGroup,
+  joinableGroups,
+  pinTargets,
+} from "./threadGroups";
 
 const group = (id: string, extra: object = {}) => ({ id, name: id.toUpperCase(), ...extra });
 
@@ -54,6 +60,7 @@ const layout = (
     },
     Older: null,
     Grouped: true,
+    Boring: false,
     ...input,
   });
 
@@ -115,6 +122,25 @@ describe("the sidebar's thread groups", () => {
     const rows = held.Folders.map((folder) => drawn(folder.Threads, held));
     expect(rows).toContainEqual(["folder:p:b", "b2", "b1", "lone", "folder:p:a", "a1", "a2"]);
     expect(rows).toContainEqual(["folder:q:a", "a3"]);
+  });
+
+  it("act on the whole group from any project's folder, a closed one's threads included", () => {
+    const elsewhere = row("b3", 4, { group: group("b"), projectId: "q" });
+    const held = layout([...threads, elsewhere], { GroupByProject: true, ClosedFolders: ["p"] });
+    const heading = held.Groups!.Headings["folder:q:b"]!;
+    expect(heading.Members.map(({ id }) => id)).toEqual(["b3"]);
+    expect(heading.Whole.map(({ id }) => id).toSorted()).toEqual(["b1", "b2", "b3"]);
+    expect(heading.Section).toBe("pinned");
+    expect(pinTargets(heading, [...threads, elsewhere]).map(({ id }) => id)).toEqual(["b2"]);
+  });
+
+  it("have no heading in the boring sidebar's folders, and keep Pinned's", () => {
+    const held = layout(threads, {}, { Boring: true });
+    expect(drawn(held.Sections.Pinned, held)).toEqual(["pinned:b", "b2", "b1"]);
+    expect(held.Folders.map((folder) => drawn(folder.Threads, held))).toEqual([
+      ["lone", "a1", "a2"],
+    ]);
+    expect(held.Order).toEqual(["b2", "b1", "lone", "a1", "a2"]);
   });
 
   it("leave the list as it is while off", () => {
