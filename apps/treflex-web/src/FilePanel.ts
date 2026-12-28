@@ -3,7 +3,9 @@ import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 import {
   attempt,
+  type ActionGenerator,
   type Entity,
+  handOff,
   type OpenGenerator,
   open,
   action,
@@ -211,3 +213,8 @@ export const loadFile = action(
   },
   { whileRunning: "restart" },
 );
+
+export const reloadFile = action(function* reloadFile(draft: IFilePanel): ActionGenerator {
+  draft.Read = null;
+  yield* handOff(loadFile(draft));
+});

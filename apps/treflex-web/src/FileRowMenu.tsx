@@ -1,6 +1,6 @@
 import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
-import { Show } from "solid-js";
+import { Show, useContext } from "solid-js";
 import { useDispatch, useEntity, useProvider } from "treflex-solid";
 
 import { copyText } from "./clipboard";
@@ -8,6 +8,7 @@ import { typeIntoComposer } from "./composerFocus";
 import Environment from "./Environment";
 import { useFileDownload } from "./fileDownload";
 import { joinHostPath } from "./filePath";
+import { FilePlace, MARKDOWN_PREFERENCE } from "./filePlace";
 import { isMarkdownPreviewFile } from "./filePreview";
 import { OpenFileItems } from "./OpenFileItems";
 import { setPreferences } from "./Preferences";
@@ -41,7 +42,7 @@ export function useAddToChat() {
 // buildFileContextMenuItems in apps/web/src/fileContextMenu.ts.
 export function FileRowMenu(props: {
   row: IFileRow;
-  at: { X: number; Y: number };
+  at: { X: number; Y: number; Origin: Element };
   root: string;
   host: boolean;
   onOpen: () => void;
@@ -51,6 +52,7 @@ export function FileRowMenu(props: {
   const dispatch = useDispatch();
   const download = useFileDownload();
   const addToChat = useAddToChat();
+  const place = useContext(FilePlace);
   const absolute = () => joinHostPath(props.root, props.row.Path);
   const mention = () => serializeComposerFileLink(props.host ? absolute() : props.row.Path);
   const copy = async (text: string, failure: string) => {
@@ -64,6 +66,7 @@ export function FileRowMenu(props: {
   return (
     <MenuPopup
       anchor={props.at}
+      origin={props.at.Origin}
       align="start"
       sideOffset={0}
       label={props.row.Path}
@@ -75,7 +78,7 @@ export function FileRowMenu(props: {
       <Show when={!props.row.Folder && isMarkdownPreviewFile(props.row.Path)}>
         <MenuItem
           onClick={() => {
-            void dispatch(setPreferences, environment, { RenderMarkdown: true });
+            void dispatch(setPreferences, environment, { [MARKDOWN_PREFERENCE[place]]: true });
             props.onOpen();
           }}
         >

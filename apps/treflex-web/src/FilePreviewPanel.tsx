@@ -40,7 +40,8 @@ import {
   shownNotes,
   writeNote,
 } from "./FileNotes";
-import type { IFilePanel, IFileRead, IFileSource } from "./FilePanel";
+import { type IFilePanel, type IFileRead, type IFileSource, reloadFile } from "./FilePanel";
+import { FilePlace, MARKDOWN_PREFERENCE } from "./filePlace";
 import {
   attachmentNeedsText,
   binaryKind,
@@ -108,7 +109,7 @@ import { cleanupRef } from "./ui/cleanupRef";
 import { ScrollArea } from "./ui/ScrollArea";
 import { toastManager } from "./ui/toastStore";
 import { fileSurfaceId } from "./RightPanel";
-import { keepFile, reloadFile, removeContextRecord, settleFileReveal } from "./ThreadSession";
+import { keepFile, removeContextRecord, settleFileReveal } from "./ThreadSession";
 import { setPreferences } from "./Preferences";
 import { wordWrap } from "./Settings";
 
@@ -131,11 +132,10 @@ const CRUMB_SEPARATOR = "mx-1 size-3.5 shrink-0 text-muted-foreground/60";
 const COPIED_MS = 2_000;
 
 const RENDER_PREFERENCE = {
-  markdown: "RenderMarkdown",
   table: "RenderTable",
   html: "RenderHtml",
   mermaid: "RenderMermaid",
-} as const satisfies Record<IRenderedMode, string>;
+} as const satisfies Record<Exclude<IRenderedMode, "markdown">, string>;
 
 /** Reads a large file's text from its viewer, which alone holds all of it. */
 const readCopySource = (source: ICopySource) =>
@@ -876,6 +876,9 @@ function WorkspaceFile(props: {
     if (isMermaidPreviewFile(path())) return "mermaid";
     return delimiter() === null ? null : "table";
   };
+  const place = useContext(FilePlace);
+  const preferenceFor = (shown: IRenderedMode) =>
+    shown === "markdown" ? MARKDOWN_PREFERENCE[place] : RENDER_PREFERENCE[shown];
   const [handledReveal, setHandledReveal] = createSignal<number | null>(null);
   const [revealedId, setRevealedId] = createSignal<number | null>(null);
   const revealHandled = () =>
@@ -884,7 +887,7 @@ function WorkspaceFile(props: {
     const shown = mode();
     return (
       shown !== null &&
-      environmentState().Local.Preferences[RENDER_PREFERENCE[shown]] &&
+      environmentState().Local.Preferences[preferenceFor(shown)] &&
       revealHandled()
     );
   };
@@ -908,9 +911,9 @@ function WorkspaceFile(props: {
     const shown = mode();
     if (shown === null) return;
     const next = !rendered();
-    void dispatch(setPreferences, environment, { [RENDER_PREFERENCE[shown]]: next });
+    void dispatch(setPreferences, environment, { [preferenceFor(shown)]: next });
     setHandledReveal(next ? props.panel.RevealId : null);
-    if (next) void dispatch(settleFileReveal, session, props.panel.RevealId);
+    if (next && place === "Right") void dispatch(settleFileReveal, session, props.panel.RevealId);
   };
   const threadId = () => ThreadId.make(sessionState().ThreadId);
   const isDraft = untrack(() => sessionState().NewThreadProjectId) !== null;
@@ -933,16 +936,16 @@ function WorkspaceFile(props: {
     Cwd: props.source.Cwd,
     BaseDir: markdownBaseDir(path(), props.source.Cwd),
   });
-  const tab = untrack(() => fileSurfaceId(props.source));
+  const panel = untrack(() => props.panel.$Id);
   const shown = createMemo(() => shownNotes(sessionState(), props.panel, text()?.Contents ?? ""));
   const notes = (): IFileNotes => ({
     Shown: shown(),
-    Begin: (note, contents) => void dispatch(beginNote, session, tab, note, contents),
-    Write: (text) => void dispatch(writeNote, session, tab, text),
-    Cancel: () => void dispatch(dropNote, session, tab),
-    Finish: (text, contents) => void dispatch(finishNote, session, tab, text, contents),
+    Begin: (note, contents) => void dispatch(beginNote, session, panel, note, contents),
+    Write: (text) => void dispatch(writeNote, session, panel, text),
+    Cancel: () => void dispatch(dropNote, session, panel),
+    Finish: (text, contents) => void dispatch(finishNote, session, panel, text, contents),
     Delete: (id) => void dispatch(removeContextRecord, session, id),
-    Move: (moves, contents, base) => dispatch(moveNotes, session, tab, moves, contents, base),
+    Move: (moves, contents, base) => dispatch(moveNotes, session, panel, moves, contents, base),
   });
   const quote: IQuoteLines = (lines, contents) =>
     void dispatch(quoteLines, session, path(), lines, contents);
@@ -1126,7 +1129,7 @@ function WorkspaceFile(props: {
               resource={download()}
               revision={props.panel.Revision}
               read={decoded()}
-              onRetry={() => void dispatch(reloadFile, session)}
+              onRetry={() => void dispatch(reloadFile, props.panel.$Id)}
             />
           </Match>
           <Match when={readError()}>
@@ -1161,7 +1164,7 @@ function WorkspaceFile(props: {
             {(message) => (
               <SurfaceFailure
                 message={message()}
-                onRetry={() => void dispatch(reloadFile, session)}
+                onRetry={() => void dispatch(reloadFile, props.panel.$Id)}
               />
             )}
           </Match>
@@ -1240,7 +1243,6 @@ function WorkspaceFile(props: {
 }
 
 export function AttachmentPreview(props: { panel: IFilePanel }) {
-  const session = useProvider(ThreadSession);
   const dispatch = useDispatch();
   return (
     <Show when={props.panel.Source.Kind === "attachment" ? props.panel.Source : null} keyed>
@@ -1258,7 +1260,7 @@ export function AttachmentPreview(props: { panel: IFilePanel }) {
           }}
           revision={0}
           read={props.panel.Read}
-          onRetry={() => void dispatch(reloadFile, session)}
+          onRetry={() => void dispatch(reloadFile, props.panel.$Id)}
         />
       )}
     </Show>

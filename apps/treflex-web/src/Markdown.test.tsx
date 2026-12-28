@@ -479,9 +479,9 @@ describe("Markdown", () => {
       "img",
       "Open in system browser",
     ],
-  ])("opens one menu for %s", (_name, text, target, first) => {
+  ])("opens one menu for %s, in the dialog it's in", (_name, text, target, first) => {
     const { Features } = featureTree();
-    const host = document.createElement("div");
+    const host = document.createElement("dialog");
     document.body.append(host);
     const dispose = render(
       () => (
@@ -499,7 +499,7 @@ describe("Markdown", () => {
       );
     flush();
     expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
-    expect(document.querySelector('[role="menuitem"]')?.textContent).toBe(first);
+    expect(host.querySelector('[role="menuitem"]')?.textContent).toBe(first);
     dispose();
     host.remove();
   });

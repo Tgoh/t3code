@@ -593,6 +593,23 @@ const CHAT: ISettingsSection[] = [
     ],
   },
   {
+    Title: "File links",
+    Rows: [
+      clientRow("fileLinkOpenTarget", {
+        Id: "fileLinkOpenTarget",
+        Title: "Open file links in",
+        Description:
+          "Where a click on a file in the chat opens it. The dialog leaves the side panel as it is.",
+        Control: {
+          Kind: "select",
+          Options: options({ dialog: "Dialog", panel: "Side panel" }),
+        },
+        Default: "panel",
+        Applied: true,
+      }),
+    ],
+  },
+  {
     Title: "Activity",
     Rows: [
       clientRow("toolCallVisibility", {

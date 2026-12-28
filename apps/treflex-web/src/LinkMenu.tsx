@@ -14,6 +14,7 @@ export interface ILinkMenu {
   Url: string;
   X: number;
   Y: number;
+  Origin: Element;
 }
 
 // Follows showExternalLinkContextMenu in apps/web/src/components/chat/externalLinkContextMenu.ts.
@@ -51,6 +52,7 @@ export function LinkMenu(props: {
   return (
     <MenuPopup
       anchor={{ X: props.menu.X, Y: props.menu.Y }}
+      origin={props.menu.Origin}
       side="bottom"
       align="start"
       sideOffset={0}

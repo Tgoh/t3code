@@ -42,6 +42,8 @@ export interface IPreferences {
   RawAudio: boolean | null;
   /** The Files preview shows a Markdown file rendered rather than as source. */
   RenderMarkdown: boolean;
+  /** As `RenderMarkdown`, for the dialog a chat's file link opens. */
+  RenderMarkdownInDialog: boolean;
   /** The Files preview shows a CSV or TSV file as a table rather than as source. */
   RenderTable: boolean;
   /** The Files preview shows an HTML file as a page rather than as source. */
@@ -136,6 +138,7 @@ const KEYS = {
   RawAudio: "t3code:voice-raw-audio:v1",
   CompactionDismissed: "reflex-web:compaction-dismissed",
   RenderMarkdown: "t3code.renderMarkdown",
+  RenderMarkdownInDialog: "t3code.renderMarkdownInDialog",
   RenderTable: "t3code.renderTable",
   RenderHtml: "t3code.renderBrowserFile",
   RenderMermaid: "t3code.renderMermaid",
@@ -245,6 +248,7 @@ export function readPreferences(): IPreferences {
     VoiceDestination: voiceDestination(readJson(KEYS.VoiceDestination)),
     RawAudio: rawAudio(readJson(KEYS.RawAudio)),
     RenderMarkdown: readJson(KEYS.RenderMarkdown) === true,
+    RenderMarkdownInDialog: readJson(KEYS.RenderMarkdownInDialog) !== false,
     RenderTable: readJson(KEYS.RenderTable) !== false,
     RenderHtml: readJson(KEYS.RenderHtml) !== false,
     RenderMermaid: readJson(KEYS.RenderMermaid) !== false,

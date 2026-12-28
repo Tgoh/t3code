@@ -1,18 +1,20 @@
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { isHostPath } from "@t3tools/shared/path";
 import type { JSX } from "@solidjs/web";
-import { Show } from "solid-js";
+import { Show, useContext } from "solid-js";
 import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
+import { useOpenInPanel } from "./ContextChip";
 import { revealLabel } from "./editors";
 import Environment from "./Environment";
 import { FileBreadcrumbs } from "./FileBreadcrumbs";
 import { breadcrumbPathOf, retainedBreadcrumbTrail } from "./filePath";
-import { navigateFolder, openTreeFile, toggleExplorer } from "./Files";
+import { FilePlace } from "./filePlace";
+import { navigateFolder, openFileLink, openTreeFile, toggleExplorer } from "./Files";
 import { FolderTree } from "./icons";
 import { OpenInPicker } from "./OpenInPicker";
 import { fileSurfaceId, FILES_SURFACE } from "./RightPanel";
-import ThreadSession, { openFile, projectName as projectNameSelector } from "./ThreadSession";
+import ThreadSession, { projectName as projectNameSelector } from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { Toggle } from "./ui/Toggle";
 
@@ -85,8 +87,14 @@ export function FileHeader(props: {
   const environmentState = useEntity(environment);
   const dispatch = useDispatch();
   const trail = () => props.trail ?? props.path;
-  const explorer = () => sessionState().Panels.Right.Explorer;
+  const place = useContext(FilePlace);
+  const openInPanel = useOpenInPanel();
+  const explorer = () => sessionState().Panels[place].Explorer;
   const goToFolder = (crumb: string) => {
+    if (place === "Dialog") {
+      openInPanel(crumb || ".", null);
+      return;
+    }
     // The trail's own spelling finds a tab already open on it.
     const path = breadcrumbPathOf(trail()) === crumb ? trail() : crumb;
     const from =
@@ -113,8 +121,8 @@ export function FileHeader(props: {
         onFolder={goToFolder}
         onFile={(path) =>
           void (props.folder
-            ? dispatch(openTreeFile, session, path, true)
-            : dispatch(openFile, session, path, null))
+            ? dispatch(openTreeFile, session, path, true, place)
+            : dispatch(openFileLink, session, path, null, place))
         }
       />
       <OpenInPicker
@@ -127,7 +135,7 @@ export function FileHeader(props: {
         <SurfaceAction
           label={explorer() ? "Hide file explorer" : "Show file explorer"}
           pressed={explorer()}
-          onPress={() => void dispatch(toggleExplorer, session)}
+          onPress={() => void dispatch(toggleExplorer, session, place)}
         >
           <FolderTree class="size-3.5" />
         </SurfaceAction>

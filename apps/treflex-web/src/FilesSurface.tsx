@@ -1,4 +1,4 @@
-import { createSignal, lazy, Loading, Match, Show, Switch } from "solid-js";
+import { createMemo, createSignal, lazy, Loading, Match, Show, Switch, useContext } from "solid-js";
 import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 import Environment from "./Environment";
@@ -7,9 +7,10 @@ import { createFileFocus } from "./fileFocus";
 import { FileHeader } from "./FileHeader";
 import { type IFilePanel, isFolder } from "./FilePanel";
 import { trailChildOf } from "./filePath";
+import { FilePlace } from "./filePlace";
 import FileTree from "./FileTree";
 import { setPreferences } from "./Preferences";
-import { type ISurface, shownTree } from "./RightPanel";
+import { type IShownTree, type ISurface, shownTree } from "./RightPanel";
 import ThreadSession, { projectName as projectNameSelector } from "./ThreadSession";
 import { cleanupRef } from "./ui/cleanupRef";
 import { Spinner } from "./ui/Spinner";
@@ -38,7 +39,8 @@ export function FilesSurface(props: { surface: ISurface | null }) {
   const sessionProjectName = useSelect(projectNameSelector, session);
   const focus = createFileFocus();
   const [rowWidth, setRowWidth] = createSignal(0);
-  const right = () => sessionState().Panels.Right;
+  const place = useContext(FilePlace);
+  const host = () => sessionState().Panels[place];
   const root = () => (props.surface?.Kind === "files" ? props.surface : null);
   const panel = (): IFilePanel | null =>
     props.surface?.Kind === "file" && props.surface.Panel.Source.Kind === "workspace"
@@ -49,7 +51,10 @@ export function FilesSurface(props: { surface: ISurface | null }) {
     return held !== null && isFolder(held) ? held : null;
   };
   const file = () => (folder() === null ? panel() : null);
-  const shown = () => shownTree(right());
+  // The dialog fades out with its folder browser as it was.
+  const shown = createMemo<IShownTree | null>((last = null) =>
+    place === "Dialog" && !host().Open ? last : shownTree(host()),
+  );
   const selected = () => {
     const tree = shown();
     if (tree === null) return null;
@@ -101,7 +106,7 @@ export function FilesSurface(props: { surface: ISurface | null }) {
           )}
         </Match>
       </Switch>
-      <Show when={shown() === null ? null : right().Tree} keyed>
+      <Show when={shown() === null ? null : host().Tree} keyed>
         {(tree) => (
           <FileTree value={tree}>
             <ExplorerPane

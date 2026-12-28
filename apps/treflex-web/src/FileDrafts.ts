@@ -16,6 +16,7 @@ import { writeProjectFileEffect } from "./Infrastructure/commandEffects";
 import { delay } from "./Infrastructure/delay";
 import { dismissToast, toast } from "./Infrastructure/toasts";
 import { fileOf } from "./RightPanel";
+import { filePanels } from "./ThreadSession";
 
 // Follows fileSaveCoordinator.ts, fileSaveSessions.ts and projectFilesQueryState.ts in
 // apps/web/src/components/files. Main state holds the text from the first edit until the server
@@ -59,14 +60,13 @@ const shows = (source: IFileSource, file: IFileRef): boolean =>
 
 const panelsOf = (draft: IEnvironment, file: IFileRef): IFilePanel[] =>
   Object.values(draft.Local.ThreadSessions).flatMap((session) =>
-    session.Panels.Right.Surfaces.flatMap((surface) =>
-      surface.Kind === "file" && shows(surface.Panel.Source, file) ? [surface.Panel] : [],
-    ),
+    filePanels(session).filter((panel) => shows(panel.Source, file)),
   );
 
 function onScreen(draft: IEnvironment): IFilePanel | null {
   const session = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
-  return session === undefined || draft.Local.View !== null ? null : fileOf(session.Panels.Right);
+  if (session === undefined || draft.Local.View !== null) return null;
+  return fileOf(session.Panels.Dialog) ?? fileOf(session.Panels.Right);
 }
 
 const saveNow = action(

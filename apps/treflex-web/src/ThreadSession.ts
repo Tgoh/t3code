@@ -247,6 +247,7 @@ import {
   fileSurfaceId,
   getDefaultRightPanel,
   hidePanel,
+  type IFilesPlace,
   isPreviewTab,
   type IRightPanel,
   type ISurface,
@@ -543,6 +544,8 @@ export interface IThreadSession extends Entity<IThreadSession> {
   Panels: {
     Details: IDetailsPanel;
     Right: IRightPanel;
+    /** The file a chat link opened over the thread. Closed, it holds its last one for the exit. */
+    Dialog: IRightPanel;
   };
   Offers: IPanelOffers;
   Terminal: ITerminal;
@@ -608,6 +611,7 @@ export function getDefaultThreadSession(
     Panels: {
       Details: { Popover: false, Fits: false, AllIssues: false },
       Right: getDefaultRightPanel(),
+      Dialog: getDefaultRightPanel(),
     },
     Offers: { Choice: 0, Watch: null, Waiting: null, Linked: null, Offered: {} },
     ExpandedRows: {},
@@ -3523,6 +3527,7 @@ export function* placeSession(
 /** Closes what only a shown thread needs; `reattachThread` opens it again. */
 const detachThread = action(function* detachThread(draft: IThreadSession): ActionGenerator {
   draft.Panels.Details.Popover = false;
+  draft.Panels.Dialog.Open = false;
   for (const row of Object.values(draft.CommandOutputs)) {
     yield* closeResource(row, "Command/Output");
   }
@@ -3776,6 +3781,7 @@ function* readShown(draft: IThreadSession): ActionGenerator {
     if (shown?.Kind !== "pullRequest" || shown.Panel !== panel) yield* unfollowPullRequest(panel);
   }
   for (const { Panel } of terminalTabsOf(Right)) yield* handOff(settleTerminalTab(Panel, false));
+  if (selected && draft.Panels.Dialog.Open) yield* readFiles(draft, draft.Panels.Dialog);
   if (shown === null || shown.Kind === "thread" || shown.Kind === "terminal") return;
   if (shown.Kind === "pullRequests") return;
   if (shown.Kind === "pullRequest") {
@@ -3801,11 +3807,17 @@ function* readShown(draft: IThreadSession): ActionGenerator {
     return;
   }
   if (shown.Kind === "files") shown.Cwd = (yield* select(searchRoot, draft)) ?? shown.Cwd;
-  else if (shown.Panel.Stale) {
-    shown.Panel.Stale = false;
-    yield* handOff(loadFile(shown.Panel));
+  yield* readFiles(draft, Right);
+}
+
+/** Reads the file on screen if it's stale, and settles the folder browser. */
+function* readFiles(draft: IThreadSession, panel: IRightPanel): ActionGenerator {
+  const file = fileOf(panel);
+  if (file?.Stale === true) {
+    file.Stale = false;
+    yield* handOff(loadFile(file));
   }
-  yield* settleTree(Right, draft.EnvironmentId);
+  yield* settleTree(panel, draft.EnvironmentId);
 }
 
 // Follows familyQueryAtom in packages/client-runtime/src/state/threadFamilies.ts.
@@ -3877,9 +3889,9 @@ export const followReconnect = action(function* followReconnect(
     if (panel.Error !== undefined || panel.ActivityError !== undefined) panel.Stale = true;
   }
   yield* readShown(draft);
-  const tree = draft.Panels.Right.Tree;
-  if (tree !== null && shownTree(draft.Panels.Right) !== null)
-    yield* handOff(retryFailedFolders(tree));
+  for (const panel of [draft.Panels.Right, draft.Panels.Dialog])
+    if (panel.Tree !== null && shownTree(panel) !== null)
+      yield* handOff(retryFailedFolders(panel.Tree));
 });
 
 /** Reads which repositories the thread reaches, for a project that tracks folders. */
@@ -4034,13 +4046,14 @@ function clearDiff(panel: IDiffPanel): void {
 export const followWorkspace = action(function* followWorkspace(
   draft: IThreadSession,
 ): ActionGenerator {
-  for (const surface of draft.Panels.Right.Surfaces) {
-    if (surface.Kind !== "file" || surface.Panel.Source.Kind !== "workspace") continue;
-    surface.Panel.Revision += 1;
+  for (const panel of filePanels(draft)) {
+    if (panel.Source.Kind !== "workspace") continue;
+    panel.Revision += 1;
     // Stock rereads media through its revisioned URL, never as text.
-    if (!previewsFromUrl(surface.Panel.Source.Path)) surface.Panel.Stale = true;
+    if (!previewsFromUrl(panel.Source.Path)) panel.Stale = true;
   }
-  if (draft.Panels.Right.Tree !== null) draft.Panels.Right.Tree.Stale = true;
+  for (const { Tree } of [draft.Panels.Right, draft.Panels.Dialog])
+    if (Tree !== null) Tree.Stale = true;
   for (const kept of Object.values(draft.KeptDiffs ?? {})) kept.ReadAt = 0;
   if (draft.Details !== null) draft.Details.ChangesRead = null;
   yield* readShown(draft);
@@ -4153,7 +4166,15 @@ interface IShowFileOptions {
   /** Opens a tab that the next file opened this way replaces. */
   Preview?: boolean;
   Trail?: string | null;
+  /** The panel, unless given. The workspace's own folder always opens there. */
+  Place?: IFilesPlace;
 }
+
+/** Every file the thread holds open. */
+export const filePanels = ({ Panels }: IThreadSession): IFilePanel[] =>
+  [...Panels.Right.Surfaces, ...Panels.Dialog.Surfaces].flatMap((surface) =>
+    surface.Kind === "file" ? [surface.Panel] : [],
+  );
 
 export function* openFileAt(
   draft: IThreadSession,
@@ -4170,8 +4191,40 @@ export function* openFileAt(
     return;
   }
   const revealLine = line !== null && Number.isInteger(line) && line > 0 ? line : null;
-  yield* showFile(draft, { Kind: "workspace", Path: path, Cwd: cwd }, revealLine, options);
+  const source = { Kind: "workspace", Path: path, Cwd: cwd } as const;
+  if (options.Place === "Dialog")
+    yield* showInDialog(draft, source, revealLine, options.FromTree === true);
+  else yield* showFile(draft, source, revealLine, options);
 }
+
+// Follows openFileLinkFromChat in apps/web/src/components/files/FilePreviewDialog.tsx.
+function* showInDialog(
+  draft: IThreadSession,
+  source: IFileSource,
+  revealLine: number | null,
+  fromTree: boolean,
+): ActionGenerator {
+  if (!draft.Panels.Dialog.Open) draft.Panels.Dialog = getDefaultRightPanel();
+  const { Dialog } = draft.Panels;
+  const id = fileSurfaceId(source);
+  const held = surfaceOf(Dialog, id);
+  if (held?.Kind === "file") {
+    held.Panel.RevealLine = revealLine;
+    held.Panel.RevealId += 1;
+  } else
+    Dialog.Surfaces = [{ Kind: "file", Panel: yield* newFile(draft, source, revealLine, null) }];
+  bringForward(Dialog, id);
+  if (fromTree) keepTreePlace(Dialog);
+  draft.Offers.Choice += 1;
+  yield* readShown(draft);
+}
+
+export const closeFileDialog = action(function* closeFileDialog(
+  draft: IThreadSession,
+): ActionGenerator {
+  draft.Panels.Dialog.Open = false;
+  draft.Offers.Choice += 1;
+});
 
 export const openAttachment = action(function* openAttachment(
   draft: IThreadSession,
@@ -4250,14 +4303,6 @@ export const keepFile = action(function* keepFile(
   yield* storePanel(draft);
 });
 
-/** Tries the file on screen again. */
-export const reloadFile = action(function* reloadFile(draft: IThreadSession): ActionGenerator {
-  const panel = fileOf(draft.Panels.Right);
-  if (panel === null) return;
-  panel.Read = null;
-  yield* handOff(loadFile(panel));
-});
-
 // Follows settleFileReveal in apps/web/src/rightPanelStore.ts.
 /** Rendering chosen over a link's line drops the line, so a remount keeps the file rendered. */
 export const settleFileReveal = action(function* settleFileReveal(
@@ -4332,9 +4377,7 @@ function* moveFiles(draft: IThreadSession): ActionGenerator {
   const cwd = yield* select(searchRoot, draft);
   if (cwd === null) return;
   let moved = false;
-  for (const surface of draft.Panels.Right.Surfaces) {
-    if (surface.Kind !== "file") continue;
-    const { Panel } = surface;
+  for (const Panel of filePanels(draft)) {
     if (Panel.Source.Kind !== "workspace" || Panel.Source.Cwd === cwd) continue;
     Panel.Source = { Kind: "workspace", Path: Panel.Source.Path, Cwd: cwd };
     Panel.Read = null;
@@ -4548,6 +4591,8 @@ export function* settlePanel(draft: IThreadSession): ActionGenerator {
 /** For a change the person made, which the panel then won't open another tab over by itself. */
 export function* panelChanged(draft: IThreadSession): ActionGenerator {
   draft.Offers.Choice += 1;
+  // What opens in the panel would land behind the dialog.
+  if (draft.Panels.Right.Open) draft.Panels.Dialog.Open = false;
   yield* panelFollowed(draft);
 }
 

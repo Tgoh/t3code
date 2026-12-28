@@ -4,11 +4,12 @@ import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import { T3_PIERRE_ICONS } from "@t3tools/shared/fileTreeIcons";
 import { resolveEventKeys } from "@t3tools/shared/keybindingMatching";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
-import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createSignal, onCleanup, Show, untrack, useContext } from "solid-js";
 import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 import Environment from "./Environment";
 import { joinHostPath } from "./filePath";
+import { FilePlace } from "./filePlace";
 import { FileRowMenu, type IFileRow, useAddToChat } from "./FileRowMenu";
 import { openTreeFile, refreshFiles } from "./Files";
 import FileTree, {
@@ -60,7 +61,7 @@ export interface ISelectedRow {
 
 interface IRowMenu {
   Row: IFileRow;
-  At: { X: number; Y: number };
+  At: { X: number; Y: number; Origin: Element };
 }
 
 export default function FileBrowserPanel(props: {
@@ -79,6 +80,7 @@ export default function FileBrowserPanel(props: {
   const loading = useSelect(loadingFolders, tree);
   const dispatch = useDispatch();
   const addToChat = useAddToChat();
+  const place = useContext(FilePlace);
   const [menu, setMenu] = createSignal<IRowMenu | null>(null);
   const [matches, setMatches] = createSignal(0);
   let searchInput: HTMLInputElement | undefined;
@@ -106,7 +108,7 @@ export default function FileBrowserPanel(props: {
   const panelPath = (path: string) => (host ? joinHostPath(root, path) : projectPanelPath(path));
   const openFile = (path: string, keep = false) => {
     clicked = path;
-    void dispatch(openTreeFile, session, panelPath(path), keep);
+    void dispatch(openTreeFile, session, panelPath(path), keep, place);
   };
   /** Pierre asks for a row's decoration as it draws it, the only sign of which rows are on screen. */
   const drawn = (folder: string) => {
@@ -291,7 +293,9 @@ export default function FileBrowserPanel(props: {
     const path = plainPath(row.getAttribute("data-item-path") ?? "");
     const kind = kinds.get(path);
     if (kind === undefined) return;
-    setMenu({ Row: { Path: path, Folder: kind === "directory" }, At: { X: x, Y: y } });
+    // The rows are in a shadow root, where closest("dialog") can't see out.
+    const Origin = (row.getRootNode() as ShadowRoot).host;
+    setMenu({ Row: { Path: path, Folder: kind === "directory" }, At: { X: x, Y: y, Origin } });
   };
   let pressedRow: HTMLElement | null = null;
   const press = longPress((x, y) => {
@@ -420,7 +424,7 @@ export default function FileBrowserPanel(props: {
   });
 
   const search = (query: string) => void dispatch(searchTree, tree, query);
-  const refresh = () => void dispatch(refreshFiles, session);
+  const refresh = () => void dispatch(refreshFiles, session, place);
   const stopFollowing = () => {
     followed = null;
   };

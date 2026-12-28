@@ -16,7 +16,6 @@ import { connect } from "./testing/server";
 import { emptyProjection, snapshotOf } from "./testing/threadFixture";
 import { removeContextRecord } from "./ThreadSession";
 
-const TAB = "file:src/a.ts";
 const TEXT = "one\r\ntwo\rthree\nfour\nfive";
 
 async function mount() {
@@ -51,18 +50,19 @@ async function mount() {
     if (held?.Source.Kind !== "workspace" || held.Source.Path !== path) throw new Error("no tab");
     return held;
   };
+  const file = panel().$Id;
   return {
     panel,
     open,
     begin: (Id: string, Start: number, End: number) =>
-      runtime.dispatch(beginNote, session, TAB, { Id, Start, End }, TEXT),
-    write: (text: string) => runtime.dispatch(writeNote, session, TAB, text),
+      runtime.dispatch(beginNote, session, file, { Id, Start, End }, TEXT),
+    write: (text: string) => runtime.dispatch(writeNote, session, file, text),
     finish: (text: string, contents = TEXT) =>
-      runtime.dispatch(finishNote, session, TAB, text, contents),
+      runtime.dispatch(finishNote, session, file, text, contents),
     quote: (Start: number, End: number) =>
       runtime.dispatch(quoteLines, session, "src/a.ts", { Start, End }, TEXT),
     move: (moves: INoteMove[], contents: string, base = TEXT) =>
-      runtime.dispatch(moveNotes, session, TAB, moves, contents, base),
+      runtime.dispatch(moveNotes, session, file, moves, contents, base),
     remove: (id: string) => runtime.dispatch(removeContextRecord, session, id),
     draft: () => server.session().Draft,
     records: () => server.session().Contexts.filter(isReviewComment),

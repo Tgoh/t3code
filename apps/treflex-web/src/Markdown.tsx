@@ -63,13 +63,14 @@ import {
   parentSuffixes,
   prosePathParts,
 } from "./fileLinks";
+import { useFileLinkPlace } from "./filePlace";
 import { draftFileResource } from "./filePreview";
 import { copyPendingText } from "./clipboard";
 import { useFileDownload } from "./fileDownload";
 import { FileTip } from "./FileTip";
 import { linkedFilePath } from "./Files";
 import { contextMenuPoint, openContextMenuFromKeyboard } from "./contextMenuKey";
-import { MentionText, SecretChip, useOpenInPanel } from "./ContextChip";
+import { MentionText, SecretChip, useOpenFile, useOpenInPanel } from "./ContextChip";
 import { ContextRecordChip } from "./ContextRecordChip";
 import { sentRecord } from "./contextRecords";
 import { CopyButton } from "./CopyButton";
@@ -356,7 +357,7 @@ function FileChip(props: {
     return (await dispatch(linkedFilePath, session.$Id, path, lookupPath, reply())) ?? path;
   };
   const [viewing, setViewing] = createSignal<IMediaTarget | null>(null);
-  const [menu, setMenu] = createSignal<{ X: number; Y: number } | null>(null);
+  const [menu, setMenu] = createSignal<{ X: number; Y: number; Origin: Element } | null>(null);
   const label = () => chipLabel(props.link, files.suffixes());
   const openEditor = async () => {
     const { link } = props;
@@ -378,7 +379,7 @@ function FileChip(props: {
         : target,
     );
   };
-  const openInPanel = useOpenInPanel();
+  const openFile = useOpenFile(useFileLinkPlace());
   const browser = useBrowserTab();
   const download = useFileDownload();
   const [folder, setFolder] = createSignal(false);
@@ -422,7 +423,8 @@ function FileChip(props: {
   const showMenu = (event: MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
-    setMenu(contextMenuPoint(event, event.currentTarget as Element));
+    const Origin = event.currentTarget as Element;
+    setMenu({ ...contextMenuPoint(event, Origin), Origin });
   };
   const onClick = (event: MouseEvent) => {
     event.preventDefault();
@@ -436,7 +438,7 @@ function FileChip(props: {
     if (action === "menu") showMenu(event);
     else if (action === "editor") void openEditor();
     else if (action === "panel")
-      openInPanel(panelPath()!, props.link.Line ?? null, props.link.LookupPath, reply());
+      openFile(panelPath()!, props.link.Line ?? null, props.link.LookupPath, reply());
     else void preview();
   };
   const tip = hoverCard(FileTip, {
@@ -513,6 +515,7 @@ function FileChip(props: {
         {(at) => (
           <MenuPopup
             anchor={at()}
+            origin={at().Origin}
             side="bottom"
             align="start"
             sideOffset={0}
@@ -2429,7 +2432,11 @@ export function Markdown(props: {
     const link = webLinkOf(event);
     if (link === null) return;
     event.preventDefault();
-    setLinkMenu({ Url: link.getAttribute("href")!, ...contextMenuPoint(event, link) });
+    setLinkMenu({
+      Url: link.getAttribute("href")!,
+      ...contextMenuPoint(event, link),
+      Origin: link,
+    });
   };
   const onKeyDown = (event: KeyboardEvent & { readonly currentTarget: Element }) => {
     const link = webLinkOf(event);

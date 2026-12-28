@@ -17,12 +17,13 @@ import { useDispatch, useEntity, useProvider } from "treflex-solid";
 import { ProviderIcon, providerLogoColor } from "./brand";
 import Environment, { leaveWorkflows, workflowThreadId } from "./Environment";
 import { attachmentSource } from "./FilePanel";
-import { type IAgentReply, openLinkedFile } from "./Files";
+import { type IAgentReply, openFileLink, openLinkedFile } from "./Files";
 import { useOffered } from "./FolderCatalog";
 import { Lock, Package } from "./icons";
 import type { IWireAttachment } from "./Infrastructure/commandEffects";
 import { instanceEntries } from "./modelOptions";
-import { type IThreadSession, openAttachment, openFile } from "./ThreadSession";
+import type { IFilesPlace } from "./RightPanel";
+import { type IThreadSession, openAttachment } from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { PopoverPopup } from "./ui/Popover";
 import { Presence } from "./ui/Presence";
@@ -64,8 +65,10 @@ export function usePanelHost() {
   };
 }
 
-/** Opens a file in the right panel. */
-export function useOpenInPanel() {
+export const useOpenInPanel = () => useOpenFile(() => "Right");
+
+/** Opens a file in the right panel or the dialog over the chat, as `place` says at the click. */
+export function useOpenFile(place: () => IFilesPlace) {
   const withHost = usePanelHost();
   const dispatch = useDispatch();
   /**
@@ -79,8 +82,8 @@ export function useOpenInPanel() {
     reply: IAgentReply | null = null,
   ) =>
     withHost((sessionId) => {
-      if (lookupPath === undefined) void dispatch(openFile, sessionId, path, line);
-      else void dispatch(openLinkedFile, sessionId, path, lookupPath, line, reply);
+      if (lookupPath === undefined) void dispatch(openFileLink, sessionId, path, line, place());
+      else void dispatch(openLinkedFile, sessionId, path, lookupPath, line, reply, place());
     });
 }
 
