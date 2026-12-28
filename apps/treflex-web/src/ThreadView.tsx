@@ -795,7 +795,11 @@ const ThreadConversationBody = (
         {(reason) => <p class={NOTICE}>This thread's stream ended: {reason()}</p>}
       </Show>
       <Show when={retrying()}>
-        <p class={NOTICE}>Can't load this thread right now. Retrying.</p>
+        <p class={NOTICE}>
+          {threadState().Thread === null
+            ? "Can't load this thread right now. Retrying."
+            : "Could not sync messages"}
+        </p>
       </Show>
       <div
         class={[CHAT_STAGE, props.stageClass]}
