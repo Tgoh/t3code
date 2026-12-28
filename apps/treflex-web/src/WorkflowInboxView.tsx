@@ -39,7 +39,6 @@ import { Markdown } from "./Markdown";
 import { useNavigation } from "./navigation";
 import { useOverlays } from "./overlays";
 import { closeRunDetail, openRunDetail } from "./Settings";
-import { relativeTimeAgo } from "./timestamps";
 import { Button } from "./ui/Button";
 import { cleanupRef } from "./ui/cleanupRef";
 import { Input } from "./ui/Input";
@@ -119,7 +118,7 @@ const KEY_AREAS: ReadonlySet<IFocusArea> = new Set<IFocusArea>([
 const TONE_TEXT: Record<WorkflowRunTone, string> = {
   input: "text-warning-foreground",
   failed: "text-destructive-foreground",
-  working: "text-info-foreground",
+  working: "text-foreground",
   quiet: "text-muted-foreground",
   done: "text-muted-foreground",
 };
@@ -585,7 +584,7 @@ export function WorkflowInboxView() {
                       void dispatch(chooseWorkflow, page, value === EVERY_WORKFLOW ? null : value);
                     }}
                   >
-                    <SelectTrigger size="sm" class="w-auto min-w-0" aria-label="Workflow">
+                    <SelectTrigger size="sm" class="w-auto" aria-label="Workflow">
                       <SelectValue>
                         {workflow() === EVERY_WORKFLOW ? "All workflows" : workflow()}
                       </SelectValue>
@@ -614,7 +613,7 @@ export function WorkflowInboxView() {
                   void dispatch(changeFilter, page, { Kind: value === EVERY_KIND ? null : value });
                 }}
               >
-                <SelectTrigger size="sm" class="w-auto min-w-0" aria-label="Kind of question">
+                <SelectTrigger size="sm" class="w-auto" aria-label="Kind of question">
                   <SelectValue>
                     {(() => {
                       const { Kind } = pageState().Filter;
@@ -645,7 +644,7 @@ export function WorkflowInboxView() {
                   });
                 }}
               >
-                <SelectTrigger size="sm" class="w-auto min-w-0" aria-label="Order">
+                <SelectTrigger size="sm" class="w-auto" aria-label="Order">
                   <SelectValue>
                     {pageState().Filter.Sort === "oldest" ? "Oldest first" : "Newest first"}
                   </SelectValue>
@@ -1001,7 +1000,7 @@ function InboxRowItem(props: {
         {standing().Text}
       </span>
       <span class="w-16 shrink-0 text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-        <Show when={standing().Since}>{(since) => relativeTimeAgo(since(), now())}</Show>
+        <Show when={standing().Since}>{(since) => <RelativeLabel value={since()} />}</Show>
       </span>
     </div>
   );

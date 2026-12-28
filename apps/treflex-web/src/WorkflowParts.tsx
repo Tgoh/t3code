@@ -113,14 +113,6 @@ const DOT_TONE: Record<WorkflowRunTone, string> = {
   done: "bg-success border-success",
 };
 
-const RINGED_TONE: Record<WorkflowRunTone, string> = {
-  input: "border-warning",
-  failed: "border-destructive",
-  working: "border-info",
-  quiet: "border-muted-foreground",
-  done: "border-success",
-};
-
 /** A run's steps as a fixed-width track: done ones filled, the one it is on ringed. */
 export function WorkflowRunTrack(props: { node: WorkflowRunNode; class?: string }) {
   const tone = () => workflowRunState(props.node).tone;
@@ -129,7 +121,7 @@ export function WorkflowRunTrack(props: { node: WorkflowRunNode; class?: string 
     Math.min(props.node.run.progress?.done ?? 0, ended() ? SLOTS.length : SLOTS.length - 1);
   const dot = (index: number) => {
     if (!ended() && index === filled())
-      return `size-2 bg-background bg-clip-content p-px ring-2 ${RINGED_TONE[tone()]}`;
+      return `size-2 bg-clip-content p-px ring-2 ${DOT_TONE[tone()]}`;
     if (index >= filled()) return "size-1.5 border-border bg-background";
     return `size-1.5 ${ended() ? DOT_TONE[tone()] : "border-foreground/70 bg-foreground/70"}`;
   };
@@ -246,15 +238,15 @@ export function WorkflowReferenceChip(props: {
 
 export function WorkflowExternalLinks(props: { links: readonly { Label: string; Url: string }[] }) {
   return (
-    <For each={props.links.filter((link) => isWebUrl(link.Url))}>
+    <For each={props.links.filter((link) => isWebUrl(link.Url))} keyed={(link) => link.Url}>
       {(link) => (
         <a
-          href={link.Url}
+          href={link().Url}
           target="_blank"
           rel="noreferrer"
           class="inline-flex items-center gap-1 rounded-sm px-1 text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
         >
-          {link.Label}
+          {link().Label}
           <ExternalLink aria-hidden="true" class="size-3" />
         </a>
       )}

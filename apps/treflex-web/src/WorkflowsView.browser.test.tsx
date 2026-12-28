@@ -182,6 +182,18 @@ describe("the Workflows page's keys", () => {
     await expect.element(page.getByRole("button", { name: /Open run/ })).toHaveFocus();
   });
 
+  it("keeps each row's age up with the clock", async () => {
+    const app = await mount();
+    app.device.Now = Date.parse(minuteAt(3));
+    app.clock.changed();
+    await app.show(true);
+    await app.sendRuns({ ...two, questions: [workflowQuestion("a", 1)] });
+    await expect.element(page.getByRole("option", { name: /2m ago/ })).toBeVisible();
+    app.device.Now = Date.parse(minuteAt(6));
+    app.clock.changed();
+    await expect.element(page.getByRole("option", { name: /5m ago/ })).toBeVisible();
+  });
+
   it("keeps the picked row in the page and in view through a long list", async () => {
     const app = await mount();
     const runs = Array.from({ length: 300 }, (_, index) =>
