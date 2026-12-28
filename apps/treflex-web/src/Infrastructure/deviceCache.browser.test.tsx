@@ -1,10 +1,11 @@
-import { afterEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   allowCopies,
   dropCopy,
   keepCopy,
   keepOnlyCopiesOf,
+  MAX_COPIES,
   MAX_TEXT_LENGTH,
   readCopy,
   refuseCopies,
@@ -85,6 +86,78 @@ it("keeps nothing once copies are refused, a save under way included, until they
   allowCopies();
   await keep("4");
   expect(await read()).toBe(4);
+});
+
+describe("the limit on copies", () => {
+  const NAME = "treflex:server-copies";
+  const done = (target: IDBRequest | IDBTransaction, event: string) =>
+    new Promise((resolve, reject) => {
+      target.addEventListener(event, resolve);
+      target.addEventListener("error", () => reject(target.error));
+    });
+
+  /** Replaces the database with one from before save times, holding `keys`. */
+  async function undated(keys: string[]) {
+    await done(indexedDB.deleteDatabase(NAME), "success");
+    const opening = indexedDB.open(NAME, 1);
+    opening.addEventListener("upgradeneeded", () => {
+      for (const name of ["thread", "shell"]) opening.result.createObjectStore(name);
+    });
+    await done(opening, "success");
+    const writing = opening.result.transaction("thread", "readwrite");
+    for (const key of keys)
+      writing.objectStore("thread").put({ Version: "0", Sequence: 1, Gzip: new Uint8Array() }, key);
+    await done(writing, "complete");
+    opening.result.close();
+  }
+  async function keys(): Promise<unknown[]> {
+    const opening = indexedDB.open(NAME);
+    await done(opening, "success");
+    const reading = opening.result.transaction("thread").objectStore("thread").getAllKeys();
+    await done(reading, "success");
+    opening.result.close();
+    return reading.result;
+  }
+  const save = (key: string, at: number) => {
+    vi.setSystemTime(at);
+    return keepCopy("thread", key, { Version: "1", Sequence: 1, Text: "1" });
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+  });
+  afterEach(async () => {
+    vi.useRealTimers();
+    await keepOnlyCopiesOf(null);
+  });
+
+  it("drops copies without a save time first, then the ones saved longest ago", async () => {
+    await undated(Array.from({ length: MAX_COPIES }, (_, index) => `old:${index}`));
+    await save("env:b", 1_000);
+    await save("env:a", 2_000);
+    const held = await keys();
+    expect(held).toHaveLength(MAX_COPIES);
+    expect(held).toEqual(expect.arrayContaining(["env:a", "env:b"]));
+
+    for (let index = 0; index < MAX_COPIES - 2; index++) await save(`env:n${index}`, 3_000 + index);
+    expect(await keys()).toEqual(expect.arrayContaining(["env:a", "env:b"]));
+    await save("env:b", 4_000);
+    await save("env:c", 5_000);
+    const last = await keys();
+    expect(last).toHaveLength(MAX_COPIES);
+    expect(last).toEqual(expect.arrayContaining(["env:b", "env:c"]));
+    expect(last).not.toContain("env:a");
+  });
+
+  it("keeps the copy just saved after the clock has moved back", async () => {
+    await undated([]);
+    for (let index = 0; index < MAX_COPIES; index++) await save(`env:n${index}`, 3_000 + index);
+    await save("env:late", 1_000);
+    const held = await keys();
+    expect(held).toHaveLength(MAX_COPIES);
+    expect(held).toContain("env:late");
+    expect(held).not.toContain("env:n0");
+  });
 });
 
 it("answers null when the device refuses to store or read", async () => {

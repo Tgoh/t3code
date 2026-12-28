@@ -1,6 +1,7 @@
 const DATABASE_NAME = "treflex:server-copies";
-const DATABASE_VERSION = 1;
+const DATABASE_VERSION = 2;
 const STORES = ["thread", "shell"] as const;
+const BY_AGE = "SavedAt";
 
 export type IDeviceStore = (typeof STORES)[number];
 
@@ -8,8 +9,13 @@ export type IDeviceStore = (typeof STORES)[number];
 export interface IDeviceRecord {
   Version: string;
   Sequence: number;
+  /** In milliseconds. Missing from copies saved before it was recorded. */
+  SavedAt?: number;
   Gzip: Uint8Array<ArrayBuffer>;
 }
+
+/** Copies each store keeps, the most recently saved. */
+export const MAX_COPIES = 200;
 
 // Follows THREAD_CACHE_MAX_JSON_LENGTH in packages/client-runtime/src/platform/threadCacheEncoding.ts.
 export const MAX_TEXT_LENGTH = 4 * 1024 * 1024;
@@ -21,8 +27,12 @@ function openDatabase(): Promise<IDBDatabase> {
   const opened = new Promise<IDBDatabase>((resolve, reject) => {
     const opening = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
     opening.addEventListener("upgradeneeded", () => {
-      for (const name of STORES)
-        if (!opening.result.objectStoreNames.contains(name)) opening.result.createObjectStore(name);
+      for (const name of STORES) {
+        const store = opening.result.objectStoreNames.contains(name)
+          ? opening.transaction!.objectStore(name)
+          : opening.result.createObjectStore(name);
+        if (!store.indexNames.contains(BY_AGE)) store.createIndex(BY_AGE, BY_AGE);
+      }
     });
     opening.addEventListener("success", () => resolve(opening.result));
     opening.addEventListener("error", () => reject(opening.error));
@@ -118,6 +128,25 @@ export function allowCopies(): void {
 }
 
 /**
+ * Drops the oldest copies past the limit, in the transaction that saved `saved`, so tabs saving at
+ * once can't exceed it.
+ */
+function dropOldest(store: IDBObjectStore, saved: string): void {
+  const all = store.getAllKeys();
+  // Answers after `all`, oldest first, and leaves out copies without a save time.
+  const dated = store.index(BY_AGE).getAllKeys();
+  dated.addEventListener("success", () => {
+    const excess = all.result.length - MAX_COPIES;
+    if (excess <= 0) return;
+    const known = new Set(dated.result);
+    const undated = all.result.filter((key) => !known.has(key));
+    // The clock can move back, which would make the copy just saved the oldest.
+    const oldest = [...undated, ...dated.result].filter((key) => key !== saved);
+    for (const key of oldest.slice(0, excess)) store.delete(key);
+  });
+}
+
+/**
  * Keeps `Text`, or drops the copy held when it's too long to keep. A copy of the same version from
  * a later sequence, which another tab may have written, stays. Never rejects.
  */
@@ -132,12 +161,15 @@ export function keepCopy(
       await transact(store, "readwrite", (held) => void held.delete(key));
       return;
     }
-    const record: IDeviceRecord = { Version, Sequence, Gzip: await gzip(Text) };
+    const Gzip = await gzip(Text);
+    const record: IDeviceRecord = { Version, Sequence, SavedAt: Date.now(), Gzip };
     await transact(store, "readwrite", (held) => {
       const stored: IDBRequest<IDeviceRecord | undefined> = held.get(key);
       stored.addEventListener("success", () => {
         const newer = stored.result?.Version === Version && stored.result.Sequence > Sequence;
-        if (!newer) held.put(record, key);
+        if (newer) return;
+        held.put(record, key);
+        dropOldest(held, key);
       });
     });
   });
