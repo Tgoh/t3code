@@ -113,6 +113,7 @@ import {
   projectCommandEffect,
   queueCommandEffect,
   readProjectFileEffect,
+  forceStopEffect,
   forkThreadEffect,
   mergeBackEffect,
   respondRequestEffect,
@@ -336,6 +337,17 @@ export const stopThreadImpl = implementation(stopThreadEffect, async (input) => 
       threadId: ThreadId.make(input.ThreadId),
     }),
   );
+});
+
+export const forceStopImpl = implementation(forceStopEffect, async (input) => {
+  const { outcome, sharedWithThreadIds } = await inEnvironment(
+    input.EnvironmentId,
+    requestGuarded(ORCHESTRATION_V2_WS_METHODS.forceStopThread, {
+      threadId: ThreadId.make(input.ThreadId),
+      runId: RunId.make(input.RunId),
+    }).pipe(Effect.provideService(RpcPermissionGuard, allowAll)),
+  );
+  return { Outcome: outcome, SharedWith: sharedWithThreadIds.length };
 });
 
 export const rewindImpl = implementation(rewindEffect, async (input) => {

@@ -70,6 +70,7 @@ import {
   startCloneImpl,
   startTurnImpl,
   stopThreadImpl,
+  forceStopImpl,
   stopLocalServerImpl,
   projectCommandImpl,
   threadCommandImpl,
@@ -188,6 +189,7 @@ runtime.registerImplementation(environmentInfoImpl);
 runtime.registerImplementation(threadHistoryPageImpl);
 runtime.registerImplementation(startTurnImpl);
 runtime.registerImplementation(stopThreadImpl);
+runtime.registerImplementation(forceStopImpl);
 runtime.registerImplementation(stopLocalServerImpl);
 runtime.registerImplementation(respondRequestImpl);
 runtime.registerImplementation(answerSecretImpl);
