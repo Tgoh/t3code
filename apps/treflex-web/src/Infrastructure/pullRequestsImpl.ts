@@ -23,13 +23,17 @@ import {
   editPullRequestCommentEffect,
   forgetPullRequestEffect,
   type IPullRequestReference,
+  labelPullRequestEffect,
   pullRequestActivityEffect,
   pullRequestChecksEffect,
   pullRequestDetailEffect,
+  pullRequestLabelsEffect,
   pullRequestMentionsEffect,
+  pullRequestReviewersEffect,
   pullRequestStackEffect,
   pullRequestSummaryEffect,
   reactOnPullRequestEffect,
+  requestPullRequestReviewersEffect,
   resolvePullRequestThreadEffect,
   reviewPullRequestEffect,
   updatePullRequestEffect,
@@ -45,6 +49,17 @@ const refOf = (reference: IPullRequestReference) => ({
 });
 
 const allowed = Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void });
+
+const lastWrite = new Map<string, Promise<unknown>>();
+
+/** Sends a change once the ones before it are answered, so a host applies them in order. */
+function write<A, E>(...args: Parameters<typeof inEnvironment<A, E>>): Promise<A> {
+  const [environmentId] = args;
+  const send = () => inEnvironment(...args);
+  const sent = (lastWrite.get(environmentId) ?? Promise.resolve()).then(send, send);
+  lastWrite.set(environmentId, sent);
+  return sent;
+}
 
 const isOperationError = Schema.is(PullRequestOperationError);
 
@@ -88,7 +103,7 @@ export const pullRequestImplementations = [
     ),
   ),
   implementation(actOnPullRequestEffect, async (input) => {
-    const reply = await inEnvironment(
+    const reply = await write(
       input.EnvironmentId,
       requestGuarded(WS_METHODS.pullRequestsRunAction, {
         ...input.Input,
@@ -99,7 +114,7 @@ export const pullRequestImplementations = [
     return reply ?? undefined;
   }),
   implementation(updatePullRequestEffect, async (input) => {
-    await inEnvironment(
+    await write(
       input.EnvironmentId,
       requestGuarded(WS_METHODS.pullRequestsUpdate, {
         ...input.Input,
@@ -108,7 +123,7 @@ export const pullRequestImplementations = [
     );
   }),
   implementation(reviewPullRequestEffect, async (input) => {
-    await inEnvironment(
+    await write(
       input.EnvironmentId,
       requestGuarded(WS_METHODS.pullRequestsSubmitReview, {
         ...input.Input,
@@ -117,7 +132,7 @@ export const pullRequestImplementations = [
     );
   }),
   implementation(commentOnPullRequestEffect, async (input) => {
-    await inEnvironment(
+    await write(
       input.EnvironmentId,
       requestGuarded(WS_METHODS.pullRequestsComment, {
         ...refOf(input.Reference),
@@ -126,7 +141,7 @@ export const pullRequestImplementations = [
     );
   }),
   implementation(editPullRequestCommentEffect, async (input) => {
-    await inEnvironment(
+    await write(
       input.EnvironmentId,
       requestGuarded(WS_METHODS.pullRequestsUpdateComment, {
         ...input.Input,
@@ -135,7 +150,7 @@ export const pullRequestImplementations = [
     );
   }),
   implementation(resolvePullRequestThreadEffect, async (input) => {
-    await inEnvironment(
+    await write(
       input.EnvironmentId,
       requestGuarded(WS_METHODS.pullRequestsSetThreadResolution, {
         ...input.Input,
@@ -144,7 +159,7 @@ export const pullRequestImplementations = [
     );
   }),
   implementation(reactOnPullRequestEffect, async (input) => {
-    await inEnvironment(
+    await write(
       input.EnvironmentId,
       requestGuarded(WS_METHODS.pullRequestsSetReaction, {
         ...input.Input,
@@ -152,6 +167,39 @@ export const pullRequestImplementations = [
       }).pipe(allowed),
     );
   }),
+  implementation(requestPullRequestReviewersEffect, async (input) => {
+    await write(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsRequestReviewers, {
+        ...input.Input,
+        ...refOf(input.Reference),
+      }).pipe(allowed),
+    );
+  }),
+  implementation(labelPullRequestEffect, async (input) => {
+    await write(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsSetLabels, {
+        ...input.Input,
+        ...refOf(input.Reference),
+      }).pipe(allowed),
+    );
+  }),
+  implementation(pullRequestReviewersEffect, (input) =>
+    inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsReviewerCandidates, {
+        ...refOf(input.Reference),
+        ...(input.Query === null ? {} : { query: input.Query }),
+      }),
+    ),
+  ),
+  implementation(pullRequestLabelsEffect, (input) =>
+    inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsLabelCandidates, refOf(input.Reference)),
+    ),
+  ),
   implementation(pullRequestMentionsEffect, (input) =>
     inEnvironment(
       input.EnvironmentId,

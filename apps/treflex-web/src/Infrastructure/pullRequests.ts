@@ -5,9 +5,13 @@ import type {
   PullRequestCommentUpdateInput,
   PullRequestDetail,
   PullRequestFilterOptions,
+  PullRequestLabelCandidateList,
+  PullRequestLabelChangeInput,
   PullRequestReactionInput,
   PullRequestRef,
   PullRequestReferenceSigil,
+  PullRequestReviewerCandidateList,
+  PullRequestReviewerRequestInput,
   PullRequestStack,
   PullRequestSubmitReviewInput,
   PullRequestSummary,
@@ -90,6 +94,26 @@ interface IReactOnPullRequestEffect extends Effect, IPullRequestRead {
   Input: IAbout<PullRequestReactionInput>;
 }
 
+interface IRequestPullRequestReviewersEffect extends Effect, IPullRequestRead {
+  $Type: "requestPullRequestReviewers";
+  Input: IAbout<PullRequestReviewerRequestInput>;
+}
+
+interface ILabelPullRequestEffect extends Effect, IPullRequestRead {
+  $Type: "labelPullRequest";
+  Input: IAbout<PullRequestLabelChangeInput>;
+}
+
+interface IPullRequestReviewersEffect extends Effect, IPullRequestRead {
+  $Type: "pullRequestReviewers";
+  /** Null for the host's own first page. */
+  Query: string | null;
+}
+
+interface IPullRequestLabelsEffect extends Effect, IPullRequestRead {
+  $Type: "pullRequestLabels";
+}
+
 interface IPullRequestMentionsEffect extends Effect {
   $Type: "pullRequestMentions";
   EnvironmentId: string;
@@ -150,6 +174,18 @@ export const pullRequestMentionsEffect = defineEffect<
   PullRequestFilterOptions
 >("pullRequestMentions");
 
+/** Who can be asked to review it. */
+export const pullRequestReviewersEffect = defineEffect<
+  IPullRequestReviewersEffect,
+  PullRequestReviewerCandidateList
+>("pullRequestReviewers");
+
+/** The labels it can carry. */
+export const pullRequestLabelsEffect = defineEffect<
+  IPullRequestLabelsEffect,
+  PullRequestLabelCandidateList
+>("pullRequestLabels");
+
 // Every effect below changes the pull request on its host, as the account the server is signed in
 // with.
 
@@ -177,6 +213,15 @@ export const editPullRequestCommentEffect = defineEffect<IEditPullRequestComment
 
 export const resolvePullRequestThreadEffect = defineEffect<IResolvePullRequestThreadEffect, void>(
   "resolvePullRequestThread",
+);
+
+export const requestPullRequestReviewersEffect = defineEffect<
+  IRequestPullRequestReviewersEffect,
+  void
+>("requestPullRequestReviewers");
+
+export const labelPullRequestEffect = defineEffect<ILabelPullRequestEffect, void>(
+  "labelPullRequest",
 );
 
 export const reactOnPullRequestEffect = defineEffect<IReactOnPullRequestEffect, void>(

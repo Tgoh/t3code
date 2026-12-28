@@ -110,6 +110,8 @@ export interface IPullRequestPanel extends Entity<IPullRequestPanel>, IPullReque
   NewTitle: string | null;
   /** The description the host is being given, and how many saves of it are still running. */
   NewBody: { Text: string; Saves: number } | null;
+  /** The labels being put on or taken off, by name, shown until the host answers. */
+  NewLabels: Record<string, { Color: string | null; Applied: boolean }>;
   /** The conversations being resolved or reopened. */
   Resolving: Record<string, true>;
   /** Reactions given or taken back here, by comment, until the host's list says the same. */
@@ -160,6 +162,7 @@ export const getDefaultPullRequestPanel = (
   Edits: {},
   NewTitle: null,
   NewBody: null,
+  NewLabels: {},
   Resolving: {},
   Reacting: {},
   LastReaction: 0,

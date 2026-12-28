@@ -6,6 +6,7 @@ import type {
   ProjectId,
   PullRequestAction,
   PullRequestActivity,
+  PullRequestActor,
   PullRequestChecksState,
   PullRequestDetail,
   PullRequestMergeMethod,
@@ -290,14 +291,60 @@ export function readableFailure(message: string, hint: string): string {
 export const canSubmitReview = (verdict: PullRequestReviewVerdict, summary: string): boolean =>
   verdict === "approve" || summary.trim() !== "";
 
+/** A pull request's labels with some put on or taken off. */
+export function withLabels(
+  labels: PullRequestDetail["labels"],
+  changed: IPullRequestPanel["NewLabels"],
+): PullRequestDetail["labels"] {
+  const held = new Set(labels.map((label) => label.name));
+  return [
+    ...labels.filter((label) => changed[label.name]?.Applied !== false),
+    ...Object.entries(changed).flatMap(([name, { Color, Applied }]) =>
+      Applied && !held.has(name) ? [{ name, color: Color }] : [],
+    ),
+  ];
+}
+
+/** The people asked to review, with some asked or no longer asked. `keeps` holds on to one. */
+export function withReviewers(
+  reviewers: ReadonlyArray<PullRequestActor>,
+  people: ReadonlyArray<PullRequestActor>,
+  requested: boolean,
+  keeps: (login: string) => boolean = () => false,
+): ReadonlyArray<PullRequestActor> {
+  const loginOf = (actor: PullRequestActor) => actor.login.toLowerCase();
+  if (!requested) {
+    const dropped = new Set(people.map(loginOf));
+    return reviewers.filter((actor) => !dropped.has(loginOf(actor)) || keeps(loginOf(actor)));
+  }
+  const held = new Set(reviewers.map(loginOf));
+  return [
+    ...reviewers,
+    ...people
+      .filter((person) => !held.has(loginOf(person)))
+      .map(({ login, name, avatarUrl }) => ({ login, name, avatarUrl })),
+  ];
+}
+
 /** The pull request as the changes still being saved leave it. */
 export function withUnsaved(
   detail: PullRequestDetail,
-  { Acting, NewTitle, NewBody }: Pick<IPullRequestPanel, "Acting" | "NewTitle" | "NewBody">,
+  {
+    Acting,
+    NewTitle,
+    NewBody,
+    NewLabels,
+  }: Pick<IPullRequestPanel, "Acting" | "NewTitle" | "NewBody" | "NewLabels">,
 ): PullRequestDetail {
   const acted = Acting === null ? detail : afterAction(detail, Acting.Action);
-  if (NewTitle === null && NewBody === null) return acted;
-  return { ...acted, title: NewTitle ?? acted.title, body: NewBody?.Text ?? acted.body };
+  const labelled = Object.keys(NewLabels).length > 0;
+  if (NewTitle === null && NewBody === null && !labelled) return acted;
+  return {
+    ...acted,
+    title: NewTitle ?? acted.title,
+    body: NewBody?.Text ?? acted.body,
+    labels: labelled ? withLabels(acted.labels, NewLabels) : acted.labels,
+  };
 }
 
 interface IPendingReaction {

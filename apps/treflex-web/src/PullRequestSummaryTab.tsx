@@ -58,6 +58,7 @@ import {
   useFullTime,
   usePage,
 } from "./PullRequestParts";
+import { LabelPicker, ReviewerPicker } from "./PullRequestPickers";
 import { cancelEdit, editText, saveDescription } from "./PullRequestWriting";
 import { Button } from "./ui/Button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./ui/Collapsible";
@@ -712,7 +713,7 @@ function Description() {
 }
 
 export function PullRequestSummaryTab(props: { onScroll: (scroller: HTMLElement) => void }) {
-  const { panel, detail } = usePage();
+  const { panel, detail, allowed } = usePage();
   const reviewers = createMemo(() => {
     const { Activity } = panel();
     return reviewersOf(Activity?.reviewers ?? detail().reviewers, Activity);
@@ -741,6 +742,16 @@ export function PullRequestSummaryTab(props: { onScroll: (scroller: HTMLElement)
             <Show when={detail().reviewDecision}>
               {(decision) => <ReviewSignal decision={decision()} />}
             </Show>
+            {/* Azure DevOps accepts reviewers but can't list who there is to ask. */}
+            <Show
+              when={
+                allowed() &&
+                detail().capabilities.reviewers.request &&
+                detail().capabilities.reviewers.listCandidates
+              }
+            >
+              <ReviewerPicker />
+            </Show>
           </span>
         </MetaRow>
         <Show when={detail().labels.length > 0 || detail().capabilities.labels === true}>
@@ -753,6 +764,9 @@ export function PullRequestSummaryTab(props: { onScroll: (scroller: HTMLElement)
               >
                 {(label) => <LabelChip label={label()} />}
               </For>
+              <Show when={allowed() && detail().capabilities.labels === true}>
+                <LabelPicker />
+              </Show>
             </span>
           </MetaRow>
         </Show>
