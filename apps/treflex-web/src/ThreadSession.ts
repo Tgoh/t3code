@@ -603,7 +603,7 @@ export function getDefaultThreadSession(
       Details: { Popover: false, Fits: false, AllIssues: false },
       Right: getDefaultRightPanel(),
     },
-    Offers: { Choice: 0, Watch: null, Waiting: null, Offered: {} },
+    Offers: { Choice: 0, Watch: null, Waiting: null, Linked: null, Offered: {} },
     ExpandedRows: {},
     ChangedFiles: {},
     CommandOutputs: {},
