@@ -59,6 +59,7 @@ Medium. Touches `ItemRequestViews.tsx` (`HandoffCard`) and `ItemRequest.ts` (`ha
 - Escape doesn't stop a run (Tam, 2026-12-28). The Stop button does.
 - A phone without a keyboard can't stash a message (Tam, 2026-12-28), which is as stock has it: only the shortcut stashes.
 - A device doesn't keep threads that finish while nobody views them (Tam, 2026-12-28). It's written, on `feat/cold-open-unseen`; to go in, it would have to keep within `MAX_COPIES` without pushing out threads that were opened.
+- Connecting to more than one machine, for now (Tam, 2026-12-29): there's no second one to use. That holds back every item here that needs the multi-machine work. The plan is in `G:\Sorted\Code\t3code-dev-home\notes\treflex-several-machines-plan.md`.
 
 ### New in stock, not ports
 
