@@ -84,10 +84,11 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
   - Interface font size: needs this client's fixed pixel text sizes made relative first, in a commit of its own that changes nothing at the default size.
   - Language: this client's own text is all English, so the select needs the whole client translated first.
 - **Voice input.** Cloud destinations, and comparing, searching, linking and removing models.
-- **Chat and timeline.** The minimap and find in thread.
+- **Chat and timeline.** Find in thread.
 - **Device panel** (`apps/web/src/components/device`). What remains:
-  - A device in the floating player, and a device an agent opens coming up by itself.
-  - Not tried on a real simulator or emulator, nor on a real iPhone: tapping, dragging and typing on the device's picture, turning and pinching it in 3D, and whether the page stays still under a drag.
+  - Not tried on a real simulator or emulator, nor on a real iPhone: tapping, dragging and typing on the device's picture, in the panel and in the floating player, turning and pinching it in 3D, and whether the page stays still under a drag.
+- **Labs features.** Their switches in Settings → Labs are saved but do nothing yet: thread groups and their tint, Boring sidebar, Broadcast mode, and guest links, which bring a guest's message waiting to be let in.
+- **Settings → Tools** (`ToolsSettingsPanel.tsx`), a page this client doesn't have. The MCP gateway row in Labs points to it.
 - **Browser tab tools,** if this client ever runs in the desktop app, the only place stock has them: finding text in a page, annotating and picking elements, screenshots and recording, and muting a tab.
 
 ## 4. Performance

@@ -17,6 +17,7 @@ import {
   Keyboard,
   Maximize,
   Moon,
+  PictureInPicture2,
   Power,
   RotateCcw,
   SlidersHorizontal,
@@ -57,6 +58,7 @@ export function DeviceRail(props: {
   onTools: () => void;
   capturing: boolean;
   onScreenshot: () => void;
+  onFloat: () => void;
   onClose: () => void;
   onPowerOff: () => void;
 }) {
@@ -195,6 +197,10 @@ export function DeviceRail(props: {
           </RailButton>
         </Show>
         <RailMenu label="More device actions" disabled={false} align="end" icon={<Ellipsis />}>
+          <MenuItem onClick={props.onFloat}>
+            <PictureInPicture2 />
+            Float device over chat
+          </MenuItem>
           <MenuItem onClick={props.onClose}>
             <X />
             Close device panel

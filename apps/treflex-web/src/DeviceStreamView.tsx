@@ -1,7 +1,7 @@
 // Follows apps/web/src/components/device/DeviceStreamView.tsx.
 import type { JSX } from "@solidjs/web";
 import type { DevicePlatform } from "@t3tools/contracts";
-import { createEffect, createSignal, For, Match, Show, Switch } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 
 import { DeviceLoadingView } from "./DeviceParts";
 import { type IDeviceStream, keepsFrame, screenAspect, screenRotation } from "./deviceStream";
@@ -58,7 +58,8 @@ function AxFrame(props: { element: DeviceAxElement }) {
 /** A device's live screen, which takes touches, keys and pasted text. */
 export function DeviceStreamView(props: {
   stream: IDeviceStream;
-  view: IDeviceView;
+  /** Null for a screen that's only ever flat. */
+  view: IDeviceView | null;
   platform: DevicePlatform;
   name: string;
   description: string;
@@ -71,7 +72,9 @@ export function DeviceStreamView(props: {
   const remote = () => props.stream.remote;
   // Reading `props.children` builds the controls again, so it's read once, where they're shown.
   const hasRail = "children" in props;
-  const railWidth = () => (hasRail && !props.view.phone() ? CONTROLS_RAIL_WIDTH : 0);
+  /** The view, while it's in 3D. */
+  const phone = () => (props.view?.phone() === true ? props.view : null);
+  const railWidth = () => (hasRail && phone() === null ? CONTROLS_RAIL_WIDTH : 0);
   const [host, setHost] = createSignal({ Width: 0, Height: 0 });
   let screenHost: HTMLDivElement | undefined;
   let press: IPress | null = null;
@@ -150,7 +153,9 @@ export function DeviceStreamView(props: {
   };
 
   return (
-    <div class="relative flex size-full min-h-0 min-w-0 rounded-[inherit] bg-background">
+    <div
+      class={`relative flex size-full min-h-0 min-w-0 rounded-[inherit] ${props.view === null ? "bg-black/90" : "bg-background"}`}
+    >
       {props.children}
       <div
         ref={[
@@ -193,7 +198,7 @@ export function DeviceStreamView(props: {
         }}
       >
         <div
-          class={`relative touch-none select-none ${props.view.phone() ? "invisible pointer-events-none" : ""}`}
+          class={`relative touch-none select-none ${phone() === null ? "" : "invisible pointer-events-none"}`}
           style={{ width: `${frame().width}px`, height: `${frame().height}px` }}
           onPointerDown={(event) => {
             if (event.button !== 0 || !state().InputConnected || press !== null) return;
@@ -241,29 +246,33 @@ export function DeviceStreamView(props: {
             </For>
           </div>
         </div>
-        <Switch>
-          <Match when={props.view.phone() && props.view.duo && props.view.model}>
-            {(model) => (
-              <DeviceDuoViewport
-                stream={props.stream}
-                model={model()}
-                onInputCancel={props.view.onInputCancel}
-                onResetReady={props.view.onResetReady}
-              />
-            )}
-          </Match>
-          <Match when={props.view.phone()}>
-            <DevicePhoneViewport
-              stream={props.stream}
-              profile={props.view.profile()}
-              model={props.view.model}
-              accessory={props.view.keyboardAttached() ? props.view.keyboard : null}
-              foldAngle={props.view.fold?.angle() ?? null}
-              onInputCancel={props.view.onInputCancel}
-              onResetReady={props.view.onResetReady}
-            />
-          </Match>
-        </Switch>
+        <Show when={phone()}>
+          {(view) => (
+            <Show
+              when={view().duo && view().model}
+              fallback={
+                <DevicePhoneViewport
+                  stream={props.stream}
+                  profile={view().profile()}
+                  model={view().model}
+                  accessory={view().keyboardAttached() ? view().keyboard : null}
+                  foldAngle={view().fold?.angle() ?? null}
+                  onInputCancel={view().onInputCancel}
+                  onResetReady={view().onResetReady}
+                />
+              }
+            >
+              {(model) => (
+                <DeviceDuoViewport
+                  stream={props.stream}
+                  model={model()}
+                  onInputCancel={view().onInputCancel}
+                  onResetReady={view().onResetReady}
+                />
+              )}
+            </Show>
+          )}
+        </Show>
         <Show when={state().Status === "streaming" && !state().InputConnected}>
           <div class={NOTE}>
             <span class={NOTE_TEXT}>

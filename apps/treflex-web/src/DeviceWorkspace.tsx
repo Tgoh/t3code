@@ -37,6 +37,7 @@ interface IWorkspaceProps {
   host: DeviceHostSummary | undefined;
   /** What the host warns about while it works. */
   hostDiagnostics: string | undefined;
+  onFloat: () => void;
   onClose: () => void;
   onPowerOff: () => void;
 }
@@ -141,6 +142,7 @@ function Workspace(props: IWorkspaceProps) {
               onTools={() => setToolsOpen((open) => !open)}
               capturing={capturing()}
               onScreenshot={() => void saveScreenshot()}
+              onFloat={props.onFloat}
               onClose={props.onClose}
               onPowerOff={props.onPowerOff}
             />

@@ -56,6 +56,8 @@ export interface IRightPanel {
   Tree: IFileTree | null;
   /** What the Subagents tab read, once it has shown. */
   Family: ISubagentFamily | null;
+  /** The devices whose tab the person closed, which an agent's opening one doesn't bring back. */
+  ClosedDevices: string[];
 }
 
 export const getDefaultRightPanel = (): IRightPanel => ({
@@ -67,6 +69,7 @@ export const getDefaultRightPanel = (): IRightPanel => ({
   Explorer: false,
   Tree: null,
   Family: null,
+  ClosedDevices: [],
 });
 
 /** The thread's side panel, or the dialog over its chat, which holds one file at a time. */
@@ -232,6 +235,7 @@ export function openDeviceSurface(panel: IRightPanel, target: IDeviceTarget): vo
     panel.Surfaces = panel.Surfaces.filter((surface) => surfaceId(surface) !== DEVICE_PICKER);
   else if (picker === -1) panel.Surfaces.push({ Kind: "device", Target: target, Title: null });
   else panel.Surfaces[picker] = { Kind: "device", Target: target, Title: null };
+  panel.ClosedDevices = panel.ClosedDevices.filter((closed) => closed !== id);
   bringForward(panel, id);
 }
 

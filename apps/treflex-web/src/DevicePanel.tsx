@@ -21,7 +21,7 @@ import { DeviceWorkspace } from "./DeviceWorkspace";
 import Environment from "./Environment";
 import { ArrowUpRight, CircleAlert, Play, Smartphone, Square, X } from "./icons";
 import { type ISurface, surfaceId } from "./RightPanel";
-import ThreadSession, { closeSurfaces } from "./ThreadSession";
+import ThreadSession, { closeSurfaces, floatDeviceTab } from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { PopoverPopup } from "./ui/Popover";
 import { Presence } from "./ui/Presence";
@@ -151,6 +151,11 @@ export default function DevicePanel(props: { surface: Extract<ISurface, { Kind: 
                         device={device()}
                         host={hostOf(device().hostId)}
                         hostDiagnostics={diagnosticsOf(device().hostId)}
+                        onFloat={() => {
+                          const { Target: target } = props.surface;
+                          if (target !== null)
+                            void dispatch(floatDeviceTab, session, { ...target });
+                        }}
                         onClose={() => void dispatch(closeSurfaces, session, [id()])}
                         onPowerOff={() =>
                           void dispatch(powerOffDevice, session, {
