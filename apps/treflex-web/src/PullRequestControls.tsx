@@ -74,7 +74,6 @@ import {
   MenuItem,
   MenuRadioGroup,
   MenuRadioItem,
-  MenuRadioItemIndicator,
   MenuSeparator,
 } from "./ui/Menu";
 
@@ -622,8 +621,7 @@ export function StateMenuItems(props: {
                 <MenuRadioItem value={held} disabled={acting() !== null} closeOnClick>
                   <span class="flex min-w-0 items-center gap-2">
                     <GitMerge class="size-3.5" />
-                    <span class="flex-1">{MERGE_METHODS[held]}</span>
-                    <MenuRadioItemIndicator />
+                    <span>{MERGE_METHODS[held]}</span>
                   </span>
                 </MenuRadioItem>
               )}

@@ -95,6 +95,25 @@ describe("a pull request in a stack", () => {
     expect(app.server.takeToasts()[0]).toMatchObject({ Title: "Stack merge request completed" });
   });
 
+  it("only reports the merge when a change on the host overtakes the read after it", async () => {
+    const reads: (() => void)[] = [];
+    let held = false;
+    const app = await stacked({
+      detail: () =>
+        held ? new Promise((resolve) => reads.push(() => resolve(STACKED))) : (STACKED as never),
+    });
+    await app.press("Merge stack");
+    held = true;
+    await app.inDialog("Merge stack");
+    await app.changed("all");
+    expect(reads).toHaveLength(2);
+    for (const answer of reads) answer();
+    await settled();
+    expect(app.server.takeToasts().map((toast) => toast.Title)).toEqual([
+      "Stack merge request completed",
+    ]);
+  });
+
   it("rebases every unmerged layer through the top one", async () => {
     const app = await stacked({}, () => {
       throw serverFailure("Pull request operation runAction failed: GitHub CLI failed.");

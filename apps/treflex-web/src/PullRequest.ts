@@ -303,7 +303,7 @@ export const refreshPullRequest = action(function* refreshPullRequest(
   // The reads after it say what's wrong with the server, if anything is.
   yield* attempt(open(forgetPullRequestEffect(pullRequestTarget(draft))), ServerError);
   yield* handOff(loadActivity(draft));
-  yield* open(loadPullRequest(draft));
+  yield* handOff(loadPullRequest(draft));
 });
 
 export const setPullRequestView = action(function* setPullRequestView(

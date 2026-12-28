@@ -1,9 +1,12 @@
 import { flush } from "solid-js";
 import { settled } from "treflex";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { serverFailure } from "./Infrastructure/serverError";
+import type { IWireShellItem } from "./Infrastructure/wire";
 import { ACTIVITY, AT, DETAIL, PERMISSIONS, shownPullRequest } from "./testing/pullRequest";
+import { thread } from "./testing/threadFixture";
+import { toastManager } from "./ui/toastStore";
 
 const PASSED = [{ name: "Unit tests", status: "success", description: null, url: null }];
 const READY = { ...DETAIL, checks: PASSED };
@@ -266,6 +269,52 @@ describe("approving a pull request", () => {
       const app = await shownPullRequest({ detail: () => ({ ...READY, ...extra }) });
       expect(app.control("Approve"), JSON.stringify(extra)).toBeUndefined();
     }
+  });
+});
+
+describe("linking from the menu", () => {
+  it("links the pull request to the thread, or unlinks one it has", async () => {
+    const said = vi.spyOn(toastManager, "add");
+    onTestFinished(() => said.mockRestore());
+    let refuse = true;
+    const threadCommand = vi.fn((effect: { Command: { Kind: string } }): void => {
+      if (refuse && effect.Command.Kind === "linkPullRequest") throw serverFailure("No.");
+    });
+    const app = await shownPullRequest({
+      capabilities: {},
+      writes: { threadCommand: threadCommand as never },
+    });
+    const key = { host: "github.com", repository: "acme/app", number: 7 };
+    let sequence = 10;
+    const linked = async (pullRequests: object[]) => {
+      await app.server.sendShell({
+        kind: "thread.updated",
+        sequence: (sequence += 1),
+        location: "active",
+        thread: { ...thread(), archivedAt: null, settledAt: null, pullRequests },
+      } as unknown as IWireShellItem);
+      await settled();
+      flush();
+      threadCommand.mockClear();
+    };
+    const sent = () => threadCommand.mock.calls.map(([effect]) => effect.Command);
+    const Key = { Host: key.host, Repository: key.repository, Number: key.number };
+
+    await linked([]);
+    await app.press(MENU);
+    await app.press("Link to this thread");
+    expect(sent()).toMatchObject([{ Kind: "linkPullRequest", ...Key, Url: DETAIL.url }]);
+    expect(said).toHaveBeenCalledWith({
+      type: "error",
+      title: "Could not link the pull request",
+      description: "No.",
+    });
+
+    refuse = false;
+    await linked([{ ...key, url: DETAIL.url, source: "manual", linkedAt: AT, snapshot: null }]);
+    await app.press(MENU);
+    await app.press("Unlink from this thread");
+    expect(sent()).toEqual([{ Kind: "unlinkPullRequest", ...Key }]);
   });
 });
 

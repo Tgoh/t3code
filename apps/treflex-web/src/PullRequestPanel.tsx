@@ -7,29 +7,34 @@ import type { PullRequestDetail } from "@t3tools/contracts";
 import { textDirection } from "@t3tools/shared/textDirection";
 import { Dynamic, type JSX } from "@solidjs/web";
 import { createMemo, createSignal, flush, For, Show, untrack } from "solid-js";
-import { useDispatch, useInFlight, useProvider } from "treflex-solid";
+import { useDispatch, useEntity, useInFlight, useProvider, useSelect } from "treflex-solid";
 
 import { copyText } from "./clipboard";
+import Environment, { threadCommand } from "./Environment";
 import {
   ArrowDownUp,
   ArrowLeft,
+  ArrowUpRight,
   BookOpen,
   CircleDot,
+  Copy,
   Ellipsis,
   ExternalLink,
   FileDiff,
   GitCommitHorizontal,
   Hammer,
-  Hash,
   Layers,
   Link,
+  Link2,
   Lock,
   MessageCircleQuestion,
   MessageSquare,
   RefreshCw,
   TriangleAlert,
+  Unlink2,
 } from "./icons";
-import { openPullRequests } from "./LinkedPullRequests";
+import { isLinkedHere, openPullRequests } from "./LinkedPullRequests";
+import { linkPullRequest } from "./newThreadWorkspace";
 import {
   type IPullRequestPanel,
   type IPullRequestTab,
@@ -78,7 +83,7 @@ import { PullRequestSummaryTab } from "./PullRequestSummaryTab";
 import { addPullRequestTask, fixFindings, QUESTION_ADDED } from "./PullRequestTasks";
 import { PullRequestTimelineTab } from "./PullRequestTimelineTab";
 import { cancelEdit, editText, saveTitle } from "./PullRequestWriting";
-import ThreadSession from "./ThreadSession";
+import ThreadSession, { type IThreadSession } from "./ThreadSession";
 import { Badge } from "./ui/Badge";
 import { Button, buttonVariants } from "./ui/Button";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
@@ -230,6 +235,49 @@ function Crumbs(props: { panel: IPullRequestPanel; detail: PullRequestDetail; fo
   );
 }
 
+function ThreadLinkItem(props: {
+  session: NonNullable<ReturnType<typeof usePullRequestThread>>;
+  detail: PullRequestDetail;
+}) {
+  const environment = useProvider(Environment);
+  const thread = useEntity(props.session);
+  const dispatch = useDispatch();
+  const linked = useSelect(
+    (held: IThreadSession) => isLinkedHere(held, props.detail.url),
+    props.session,
+  );
+  const link = async () => {
+    const refused = await dispatch(linkPullRequest, props.session, props.detail.url);
+    if (refused === null) return;
+    toastManager.add({
+      type: "error",
+      title: `Could not link the ${changeRequestTerms(props.detail.url).singular}`,
+      description: refused,
+    });
+  };
+  const unlink = () => {
+    const { host, repository, number } = sourceControlClients.parseChangeRequestUrl(
+      props.detail.url,
+    )!.link;
+    void dispatch(threadCommand, environment, thread().ThreadId, {
+      Kind: "unlinkPullRequest",
+      Host: host,
+      Repository: repository,
+      Number: number,
+    });
+  };
+  return (
+    <Show when={linked() !== null}>
+      <MenuItem onClick={() => (linked() ? unlink() : void link())}>
+        <Show when={linked()} fallback={<Link2 class="size-3.5" />}>
+          <Unlink2 class="size-3.5" />
+        </Show>
+        {linked() ? "Unlink from this thread" : "Link to this thread"}
+      </MenuItem>
+    </Show>
+  );
+}
+
 /** What can be asked of the thread's agent about the pull request. */
 function TaskMenuItems(props: {
   session: NonNullable<ReturnType<typeof usePullRequestThread>>;
@@ -309,6 +357,7 @@ function MoreMenu(props: {
       <Presence when={anchor()}>
         {(held) => (
           <MenuPopup anchor={held()} align="end" onClose={() => setAnchor(null)}>
+            {session !== null && <ThreadLinkItem session={session} detail={props.detail} />}
             <MenuItem
               disabled={loading()}
               onClick={() => void dispatch(refreshPullRequest, props.panel.$Id)}
@@ -322,7 +371,7 @@ function MoreMenu(props: {
             <MenuSeparator />
             <StateMenuItems panel={props.panel} detail={props.detail} standing={props.standing} />
             <MenuItem onClick={() => window.open(props.detail.url, "_blank", "noopener")}>
-              <ExternalLink class="size-3.5" />
+              <ArrowUpRight class="size-3.5" />
               {openOnHost(props.detail.url)}
             </MenuItem>
             <MenuItem onClick={() => void copy(props.detail.url, "link")}>
@@ -330,8 +379,8 @@ function MoreMenu(props: {
               Copy link
             </MenuItem>
             <MenuItem onClick={() => void copy(`#${props.detail.number}`, "number")}>
-              <Hash class="size-3.5" />
-              Copy number
+              <Copy class="size-3.5" />
+              {`Copy ${changeRequestTerms(props.detail.url).shortLabel} number`}
             </MenuItem>
             <ClosingMenuItems
               detail={props.detail}
