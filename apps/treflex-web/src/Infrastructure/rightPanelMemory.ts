@@ -59,6 +59,7 @@ export interface IRememberedPanel {
   Surfaces: IRememberedSurface[];
   Explorer?: boolean;
   Offered?: IOfferedPanels;
+  ClosedDevices?: string[];
 }
 
 /** What the panel last offered to open for by itself, by kind of tab. */

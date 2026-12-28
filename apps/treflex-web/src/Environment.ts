@@ -110,7 +110,7 @@ import type { IAccessPage } from "./AccessPage";
 import { type IArchivePage, loadArchived } from "./ArchivePage";
 import { followDevices, getDefaultDevices, type IDevices } from "./Devices";
 import type { IDevicesPage } from "./DevicesPage";
-import { dropDevice } from "./DeviceTabs";
+import { dropDevice, showOpenedDevice } from "./DeviceTabs";
 import type { IDiagnosticsPage } from "./DiagnosticsPage";
 import type { ILicensesPage } from "./LicensesPage";
 import type { IMaintenancePage } from "./MaintenancePage";
@@ -671,11 +671,35 @@ export const followLive = action(function* followLive(draft: IEnvironment): Acti
   yield* handOff(followPanels(draft));
 });
 
+/** Follows the devices for the panel, for one that floats, and for those an agent may open. */
 function* followDeviceTabs(draft: IEnvironment): ActionGenerator {
-  const right = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""]?.Panels.Right;
-  const listed = right?.Open === true && right.Surfaces.some(({ Kind }) => Kind === "device");
-  const shown = right !== undefined && shownSurface(right)?.Kind === "device";
-  yield* handOff(followDevices(draft.Local.Devices, listed, shown));
+  const { Devices, ThreadSessions } = draft.Local;
+  const sessions = Object.values(ThreadSessions);
+  if (Devices.Current && Devices.State !== null) {
+    const { sessions: open } = Devices.State;
+    for (const { ThreadId, Browser } of sessions) {
+      const device = Browser.Float?.Device;
+      if (device === undefined) continue;
+      const held = open.some(
+        (one) =>
+          one.threadId === ThreadId &&
+          one.hostId === device.HostId &&
+          one.deviceId === device.DeviceId,
+      );
+      if (!held) Browser.Float = null;
+    }
+  }
+  const right = ThreadSessions[draft.Local.SelectedThreadId ?? ""]?.Panels.Right;
+  const settings = draft.Replica.Config?.settings;
+  yield* handOff(
+    followDevices(Devices, {
+      listed: right?.Open === true && right.Surfaces.some(({ Kind }) => Kind === "device"),
+      shown: right !== undefined && shownSurface(right)?.Kind === "device",
+      watched:
+        (settings?.enableDeviceSupport === true && settings.enableAgentDeviceAccess === true) ||
+        sessions.some(({ Browser }) => Browser.Float?.Device !== undefined),
+    }),
+  );
 }
 
 /** Only the main thread's panel has browser tabs. */
@@ -2031,6 +2055,20 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     for (const session of Object.values(draft.Local.ThreadSessions))
       yield* handOff(dropDevice(session, surfaceId));
   },
+  *"Devices/Watched"(draft, { Opened }) {
+    for (const opened of Opened) {
+      const device = draft.Local.Devices.State?.devices.find(
+        (one) => one.hostId === opened.hostId && one.id === opened.deviceId,
+      );
+      if (device === undefined) continue;
+      const session = yield* sessionOf(draft, opened.threadId);
+      yield* handOff(showOpenedDevice(session, { ...device }, opened.openedAs ?? device.id));
+    }
+    yield* followDeviceTabs(draft);
+  },
+  *"Browser/DeviceLanded"(draft) {
+    yield* followDeviceTabs(draft);
+  },
   *"Panel/TabsClosed"(draft, { Tabs }) {
     yield* rememberClosed(draft, Tabs);
   },
@@ -2153,6 +2191,7 @@ export const Config = action(function* Config(
     applyConfigEvent(draft, message.Item);
     if (!guided && guides()) yield* followGuides(draft);
     yield* followUsageScan(draft);
+    yield* followDeviceTabs(draft);
     const item = message.Item;
     yield* followWorkflows(draft);
     if (item.type === "snapshot") {

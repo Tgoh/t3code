@@ -87,8 +87,9 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
 - **Voice input.** Cloud destinations, transcript cleanup, the dictionary, language, microphone and hardware settings, hold to talk, and dictating into the comment boxes on issues and pull requests.
 - **Chat and timeline.** In Find in thread: loading the earlier messages a match is in, and opening a message result with find on it.
 - **Device panel** (`apps/web/src/components/device`). What remains:
-  - A device in the floating player, and a device an agent opens coming up by itself.
-  - Not tried on a real simulator or emulator, nor on a real iPhone: tapping, dragging and typing on the device's picture, turning and pinching it in 3D, and whether the page stays still under a drag.
+  - Not tried on a real simulator or emulator, nor on a real iPhone: tapping, dragging and typing on the device's picture, in the panel and in the floating player, turning and pinching it in 3D, and whether the page stays still under a drag.
+- **Labs features.** Their switches in Settings → Labs are saved but do nothing yet: thread groups and their tint, Boring sidebar, Broadcast mode, and guest links, which bring a guest's message waiting to be let in.
+- **Settings → Tools** (`ToolsSettingsPanel.tsx`), a page this client doesn't have. The MCP gateway row in Labs points to it.
 - **Browser tab tools,** if this client ever runs in the desktop app, the only place stock has them: finding text in a page, annotating and picking elements, screenshots and recording, and muting a tab.
 
 ## 4. Performance

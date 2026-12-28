@@ -44,6 +44,7 @@ import {
 } from "./Infrastructure/browserEffects";
 import { ServerError } from "./Infrastructure/serverError";
 import { toastFailure } from "./Infrastructure/toasts";
+import type { IDeviceTarget } from "./RightPanel";
 
 declare module "treflex" {
   interface ResourceRegistry {
@@ -56,6 +57,8 @@ declare module "treflex" {
       Openers: Record<string, string>;
       Revealed: IRevealedTab[];
     };
+    /** A device has stopped floating over the chat. */
+    "Browser/DeviceLanded": {};
   }
 }
 
@@ -80,9 +83,11 @@ export interface IFloatPlace {
   y: number;
 }
 
-/** A tab shown in a small player over the chat. */
+/** A tab or a device shown in a small player over the chat. */
 export interface IBrowserFloat {
-  TabId: string;
+  /** The tab's id, or the device's `deviceSurfaceId`. */
+  Id: string;
+  Device?: IDeviceTarget;
   /** Where it was dragged to in the chat, or null for the default corner. */
   Place: IFloatPlace | null;
   /** The dragged width in pixels, or null for the default. */
@@ -212,7 +217,7 @@ export const Sessions = action(function* Sessions(
   if ("List" in message.Item) applyList(draft, message.Item.List);
   else applyEvent(draft, message.Item.Event);
   // Only a tab that was listed: a page's popup floats before the server's news of it arrives.
-  const floating = draft.Float?.TabId;
+  const floating = draft.Float?.Id;
   if (floating !== undefined && floating in pages && draft.Tabs[floating] === undefined) {
     const opener = openers.find(([tabId]) => tabId === floating)?.[1];
     if (opener !== undefined && draft.Tabs[opener] !== undefined) changeFloat(draft, opener);
@@ -353,37 +358,45 @@ export const browserTabShown = action(function* browserTabShown(
 });
 
 // Follows apps/web/src/previewMiniPlayerStore.ts.
-function changeFloat(draft: IBrowser, tabId: string): void {
+/** Floats a tab, or a device, where and as wide as what it takes over from. */
+export function changeFloat(draft: IBrowser, id: string, device?: IDeviceTarget): void {
   const { Place, Width } = draft.Float ?? { Place: null, Width: null };
-  draft.Float = { TabId: tabId, Place: Place === null ? null : { ...Place }, Width };
+  draft.Float = {
+    Id: id,
+    ...(device === undefined ? {} : { Device: { ...device } }),
+    Place: Place === null ? null : { ...Place },
+    Width,
+  };
 }
 
-/** Floats a tab over the chat, where and as wide as the one it takes over from. */
 export const floatTab = action(function* floatTab(draft: IBrowser, tabId: string): ActionGenerator {
+  const device = draft.Float?.Device !== undefined;
   changeFloat(draft, tabId);
+  if (device) yield* publishToNearest(draft, "Browser/DeviceLanded");
 });
 
 export const closeFloat = action(function* closeFloat(draft: IBrowser): ActionGenerator {
+  const device = draft.Float?.Device !== undefined;
   draft.Float = null;
+  if (device) yield* publishToNearest(draft, "Browser/DeviceLanded");
 });
 
-/** Keeps where a drag or a resize left the player, unless another tab has taken it over. */
+/** Keeps where a drag or a resize left the player, unless something else has taken it over. */
 export const placeFloat = action(function* placeFloat(
   draft: IBrowser,
-  tabId: string,
+  id: string,
   place: IFloatPlace | null,
   width: number | null,
 ): ActionGenerator {
-  if (draft.Float?.TabId !== tabId) return;
+  if (draft.Float?.Id !== id) return;
   draft.Float.Place = place === null ? null : { x: place.x, y: place.y };
   draft.Float.Width = width;
 });
 
 /** The tab floating over the chat, once the server has listed it and while it isn't closing. */
 export function floatingTab({ Float, Tabs, Closing }: IBrowser): string | null {
-  if (Float === null || Tabs[Float.TabId] === undefined || Closing.includes(Float.TabId))
-    return null;
-  return Float.TabId;
+  if (Float === null || Tabs[Float.Id] === undefined || Closing.includes(Float.Id)) return null;
+  return Float.Id;
 }
 
 /** Takes in a tab the server answered with, which its event may have brought already. */
