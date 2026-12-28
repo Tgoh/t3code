@@ -5,6 +5,7 @@ import type {
   DeviceListInput,
   DevicePlatform,
   DeviceServiceState,
+  DeviceSession,
   DeviceSummary,
 } from "@t3tools/contracts";
 import {
@@ -39,6 +40,8 @@ declare module "treflex" {
   interface MessageRegistry {
     /** The person turned a device off, so no thread's panel shows it any more. */
     "Devices/Stopped": { HostId: string; DeviceId: string };
+    /** The server said how its devices are, while threads' devices are watched. `Opened` are new. */
+    "Devices/Watched": { Opened: DeviceSession[] };
   }
 }
 
@@ -47,8 +50,14 @@ export interface IDevices extends Entity<IDevices> {
   EnvironmentId: string;
   /** What the server last said, kept while nothing follows it. Null until it has answered. */
   State: DeviceServiceState | null;
+  /** `State` came since the server was last followed. */
+  Current: boolean;
   /** Why the state can't be read. */
   Error: string | null;
+  /** What a thread opens is looked for, as an agent may open a device, or one floats. */
+  Watched: boolean;
+  /** The sessions seen while watching, by `sessionKey`. Null until the first are, which aren't new. */
+  Seen: string[] | null;
   /** A device tab is on screen. */
   Shown: boolean;
   /** The hosts have been looked at again since a device tab came on screen. */
@@ -61,7 +70,10 @@ export interface IDevices extends Entity<IDevices> {
 export const getDefaultDevices = (environmentId: string): Omit<IDevices, "$Id"> => ({
   EnvironmentId: environmentId,
   State: null,
+  Current: false,
   Error: null,
+  Watched: false,
+  Seen: null,
   Shown: false,
   Probed: false,
   Stopping: [],
@@ -71,15 +83,29 @@ export const getDefaultDevices = (environmentId: string): Omit<IDevices, "$Id"> 
 export const deviceKey = (device: Pick<DeviceSummary, "hostId" | "id">): string =>
   `${device.hostId}\u0000${device.id}`;
 
-/** Follows the server's devices, or stops. `shown` says whether a device tab is on screen. */
+// Follows applyDeviceSnapshot in apps/web/src/components/preview/agentOpenedPreviews.ts.
+const sessionKey = (session: DeviceSession): string =>
+  `${session.threadId}:${session.hostId}:${session.deviceId}:${session.openedAt}`;
+
+/** The sessions whose device the server has listed. One it hasn't is new once it has. */
+const listedSessions = ({ sessions, devices }: DeviceServiceState): DeviceSession[] =>
+  sessions.filter((session) =>
+    devices.some((one) => one.hostId === session.hostId && one.id === session.deviceId),
+  );
+
+/** Follows the server's devices while a device tab is `listed`, or `watched`, or stops. */
 export const followDevices = action(function* followDevices(
   draft: IDevices,
-  follow: boolean,
-  shown: boolean,
+  { listed, shown, watched }: { listed: boolean; shown: boolean; watched: boolean },
 ): ActionGenerator {
   if (!shown) draft.Probed = false;
   draft.Shown = shown;
-  if (!follow) {
+  draft.Watched = watched;
+  if (!watched) draft.Seen = null;
+  else if (draft.Current && draft.State !== null)
+    draft.Seen ??= listedSessions(draft.State).map(sessionKey);
+  if (!listed && !watched) {
+    draft.Current = false;
     yield* closeResource(draft, "Devices/Hub");
     return;
   }
@@ -101,7 +127,18 @@ export const Hub = action(function* Hub(
 ): ActionGenerator {
   if (isEnded(message)) return;
   draft.Error = message.Error;
-  if (message.State !== null) draft.State = message.State;
+  if (message.State !== null) {
+    draft.State = message.State;
+    draft.Current = true;
+    if (draft.Watched) {
+      const sessions = listedSessions(message.State);
+      const seen = draft.Seen;
+      draft.Seen = sessions.map(sessionKey);
+      yield* publishToNearest(draft, "Devices/Watched", {
+        Opened: seen === null ? [] : sessions.filter((one) => !seen.includes(sessionKey(one))),
+      });
+    }
+  }
   yield* probe(draft);
 });
 

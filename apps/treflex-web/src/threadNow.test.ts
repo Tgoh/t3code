@@ -15,7 +15,7 @@ import {
   thread,
   THREAD_ID,
 } from "./testing/threadFixture";
-import { forceStop, threadGoal, threadNow } from "./threadNow";
+import { childrenWaiting, forceStop, threadGoal, threadNow } from "./threadNow";
 import { controlGoal, setDraft } from "./ThreadSession";
 
 const START = "2026-01-01T00:00:00.000Z";
@@ -139,6 +139,18 @@ describe("threadNow", () => {
       parent: { pendingRuntimeRequest: asking("user_input") },
     });
     expect(at.now().Children).toEqual([]);
+  });
+
+  it("names a waiting subagent over a waiting side chat", async () => {
+    const waiting = async (...children: object[]) => {
+      const { server } = await opened({ children });
+      return server.runtime.select(childrenWaiting, server.session());
+    };
+    const side = child("side", sideChat, { pendingRuntimeRequest: asking("user_input") });
+    const agent = child("agent", subagent, { pendingRuntimeRequest: asking("command") });
+    expect(await waiting(child("quiet", subagent))).toBeNull();
+    expect(await waiting(side)).toBe("Side chat waiting");
+    expect(await waiting(side, agent)).toBe("Subagent waiting");
   });
 
   it("follows a Stop from asked, to unanswered, to done", async () => {

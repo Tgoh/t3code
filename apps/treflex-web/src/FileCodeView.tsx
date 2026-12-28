@@ -22,6 +22,7 @@ import { codeThemeName } from "./codeHighlighter";
 import { codeScheme, type ICodeTheme } from "./codeThemes";
 import { DIFF_SURFACE_THEME_UNSAFE_CSS, fnv1a32 } from "./diffRendering";
 import { acquireDiffWorkers, followScheme } from "./diffWorkers";
+import type { IFieldVoice } from "./FieldDictation";
 import { installFileEditorDismissal } from "./fileEditorDismissal";
 import { OfferFocus } from "./fileFocus";
 import { type INoteMove, type IShownNote, newNoteId } from "./FileNotes";
@@ -113,6 +114,8 @@ export interface IFileNotes {
   Delete: (id: string) => void;
   /** Told where an edit of `base` left each note; resolves once `Shown` could follow. */
   Move: (moves: INoteMove[], contents: string, base: string) => Promise<unknown>;
+  /** Dictates the note being written. */
+  Voice?: IFieldVoice | undefined;
 }
 
 const rangeLabel = ({ Start, End }: ILineRange) =>
@@ -583,6 +586,8 @@ export default function FileCodeView(props: {
                     onComment={(text) => props.notes?.Finish(text, current)}
                     onQuote={(text) => props.notes?.Finish(text, current)}
                     onCancel={() => props.notes?.Cancel()}
+                    voice={props.notes?.Voice}
+                    submitting={() => ({ Kind: "fileNote", Contents: current })}
                     focusOnMount={untrack(() => takesFocus(mark().Id))}
                   />
                 </Show>

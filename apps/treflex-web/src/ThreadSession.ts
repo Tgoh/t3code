@@ -85,6 +85,7 @@ import { createProvider } from "treflex-solid";
 import {
   browserDefaults,
   browserTabShown,
+  changeFloat,
   closeBrowserTab,
   floatingTab,
   floatTab,
@@ -244,6 +245,7 @@ import {
   bringForward,
   browserSurfaceId,
   browserTabsOf,
+  deviceSurfaceId,
   DIFF_SURFACE,
   diffOf,
   FILES_SURFACE,
@@ -251,6 +253,7 @@ import {
   fileSurfaceId,
   getDefaultRightPanel,
   hidePanel,
+  type IDeviceTarget,
   type IFilesPlace,
   isPreviewTab,
   type IRightPanel,
@@ -1068,6 +1071,8 @@ export interface IPanels {
   BrowserTabId: string | null;
   /** The browser tab over the chat, which gives way while the panel shows that tab. */
   FloatTabId: string | null;
+  /** The `Float.Id` of the device over the chat, which gives way the same. */
+  FloatDeviceId: string | null;
 }
 
 function* hasBrowser(draft: IThreadSession): SelectorGenerator<boolean> {
@@ -1081,13 +1086,13 @@ export function* panels(draft: IThreadSession): SelectorGenerator<IPanels> {
   const hasCheckout = (yield* checkout(draft)) !== null;
   const { Right } = draft.Panels;
   const shown = shownSurface(Right);
-  const shownTabId = shown?.Kind === "browser" ? shown.TabId : null;
-  const floating =
-    draft.Browser.Allowed && !(Right.Open && Right.Maximized) ? floatingTab(draft.Browser) : null;
+  const { Float } = draft.Browser;
+  const covered = (Right.Open && Right.Maximized) || floatIdOf(shown) === Float?.Id;
   return {
     Browser: yield* hasBrowser(draft),
-    BrowserTabId: shownTabId,
-    FloatTabId: floating === shownTabId ? null : floating,
+    BrowserTabId: shown?.Kind === "browser" ? shown.TabId : null,
+    FloatTabId: covered || !draft.Browser.Allowed ? null : floatingTab(draft.Browser),
+    FloatDeviceId: covered || Float?.Device === undefined ? null : Float.Id,
     Details: hasCheckout,
     Diff:
       hasCheckout ||
@@ -4585,11 +4590,12 @@ function rememberedSurface(surface: ISurface): IRememberedSurface {
 
 function* storePanel(draft: IThreadSession): ActionGenerator {
   const { Open, Maximized, Width, FrontId, Surfaces, Explorer } = draft.Panels.Right;
+  const { ClosedDevices } = draft.Panels.Right;
   const offered = Object.keys(draft.Offers.Offered).length > 0;
   yield* rememberPanelEffect({
     ThreadId: draft.ThreadId,
     Panel:
-      Open || Width !== null || Surfaces.length > 0 || offered
+      Open || Width !== null || Surfaces.length > 0 || offered || ClosedDevices.length > 0
         ? {
             Open,
             Maximized,
@@ -4598,6 +4604,7 @@ function* storePanel(draft: IThreadSession): ActionGenerator {
             Surfaces: Surfaces.map(rememberedSurface),
             ...(Explorer ? { Explorer } : {}),
             ...(offered ? { Offered: { ...draft.Offers.Offered } } : {}),
+            ...(ClosedDevices.length > 0 ? { ClosedDevices: [...ClosedDevices] } : {}),
           }
         : null,
   });
@@ -4686,6 +4693,7 @@ function* restorePanel(draft: IThreadSession): ActionGenerator {
   Right.Maximized = held.Maximized;
   Right.Width = held.Width;
   Right.Explorer = held.Explorer === true;
+  Right.ClosedDevices = [...(held.ClosedDevices ?? [])];
   draft.Offers.Offered = { ...held.Offered };
 }
 
@@ -4706,8 +4714,7 @@ export function* panelChanged(draft: IThreadSession): ActionGenerator {
 /** For a change nobody chose. */
 export function* panelFollowed(draft: IThreadSession): ActionGenerator {
   const shown = shownSurface(draft.Panels.Right);
-  if (shown?.Kind === "browser" && shown.TabId === draft.Browser.Float?.TabId)
-    draft.Browser.Float = null;
+  if (floatIdOf(shown) === draft.Browser.Float?.Id) draft.Browser.Float = null;
   const { Device } = draft;
   if (Device !== undefined && surfaceOf(draft.Panels.Right, Device.SurfaceId) === null)
     Device.TabClosed = true;
@@ -4874,7 +4881,25 @@ export const floatBrowserTab = action(function* floatBrowserTab(
   yield* handOff(hideRightPanel(draft));
 });
 
-function* autoFloats(draft: IThreadSession): SelectorGenerator<boolean> {
+/** Moves a device from the panel, which hides, to a small player over the chat. */
+export const floatDeviceTab = action(function* floatDeviceTab(
+  draft: IThreadSession,
+  target: IDeviceTarget,
+): ActionGenerator {
+  floatDevice(draft, target);
+  yield* handOff(hideRightPanel(draft));
+});
+
+export const floatDevice = (draft: IThreadSession, target: IDeviceTarget): void =>
+  changeFloat(draft.Browser, deviceSurfaceId(target), target);
+
+/** The `Float.Id` a tab of the panel would float under, or null for one that can't. */
+function floatIdOf(surface: ISurface | null): string | null {
+  if (surface?.Kind === "browser") return surface.TabId;
+  return surface?.Kind === "device" && surface.Target !== null ? surfaceId(surface) : null;
+}
+
+export function* autoFloats(draft: IThreadSession): SelectorGenerator<boolean> {
   const settings = (yield* getData(draft, "Selection"))?.ClientSettings;
   return settings?.browserAutoShowFloatingPreview ?? DEFAULT_BROWSER_AUTO_SHOW_FLOATING_PREVIEW;
 }
@@ -4992,6 +5017,11 @@ export const closeSurfaces = action(function* closeSurfaces(
   const kept = terminals.map(surfaceId);
   const browserTabs = browserTabsOf(Right).filter((tabId) => ids.includes(browserSurfaceId(tabId)));
   const front = Right.FrontId;
+  for (const held of Right.Surfaces) {
+    const id = surfaceId(held);
+    if (held.Kind !== "device" || held.Target === null || !ids.includes(id)) continue;
+    if (!Right.ClosedDevices.includes(id)) Right.ClosedDevices.push(id);
+  }
   removeSurfaces(
     Right,
     ids.filter((id) => !kept.includes(id)),
@@ -5058,15 +5088,22 @@ export const toggleRightPanel = action(function* toggleRightPanel(
 });
 
 // Follows closeRightPanel in apps/web/src/lib/closeRightPanel.ts.
-/** Hides the panel. A page on screen in it floats over the chat instead, unless that's switched off. */
+/**
+ * Hides the panel. A page or a device on screen in it floats over the chat instead, unless that's
+ * switched off.
+ */
 export const hideRightPanel = action(function* hideRightPanel(
   draft: IThreadSession,
 ): ActionGenerator {
   const { Right } = draft.Panels;
   const shown = shownSurface(Right);
   const tab = shown?.Kind === "browser" ? draft.Browser.Tabs[shown.TabId] : undefined;
-  if (tab !== undefined && tab.navStatus._tag !== "Idle" && (yield* select(autoFloats, draft)))
-    yield* handOff(floatTab(draft.Browser, tab.tabId));
+  const device = shown?.Kind === "device" ? shown.Target : null;
+  if (yield* select(autoFloats, draft)) {
+    if (tab !== undefined && tab.navStatus._tag !== "Idle")
+      yield* handOff(floatTab(draft.Browser, tab.tabId));
+    if (device !== null) floatDevice(draft, device);
+  }
   hidePanel(Right);
   yield* panelChanged(draft);
 });

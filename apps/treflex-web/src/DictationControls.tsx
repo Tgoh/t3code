@@ -11,12 +11,13 @@ import Dictation, {
   cancelDictation,
   prewarmDictation,
   recording,
-  startDictation,
   stopDictation,
   takesRecording,
 } from "./Dictation";
+import { retryDictation, showDictatedQuestion } from "./DictationFields";
+import { draftShown } from "./dictationPresence";
 import Environment from "./Environment";
-import { canCaptureVoice } from "./Infrastructure/dictation";
+import { canCaptureVoice, draftOwner } from "./Infrastructure/dictation";
 import { Check, CircleAlert, Mic, X } from "./icons";
 import { clockNow } from "./timestamps";
 import { Button } from "./ui/Button";
@@ -30,10 +31,15 @@ import ThreadSession from "./ThreadSession";
 // iOS can fire mousedown after a prevented pointerdown, and its default blurs the prompt.
 const keepFocus = (event: MouseEvent) => event.preventDefault();
 
-const PILL =
-  "flex min-w-0 items-center gap-1.5 ring-1 ring-inset h-9 max-w-fit grow-[1.5] basis-0 rounded-full p-0.5 sm:h-8";
-const PILL_IDLE = `${PILL} bg-muted/48 ring-border`;
-const PILL_ERROR = `${PILL} bg-destructive/6 text-destructive ring-destructive/24`;
+const PILL = "flex min-w-0 items-center gap-1.5 rounded-full p-0.5 ring-1 ring-inset";
+const PILL_SIZE = "h-9 max-w-fit grow-[1.5] basis-0 sm:h-8";
+// Phones give it a row of its own, so the field's buttons stay together below it.
+const PILL_COMPACT = "h-7 max-sm:order-first max-sm:basis-full sm:h-6";
+const PILL_IDLE = "bg-muted/48 ring-border";
+const PILL_ERROR = "bg-destructive/6 text-destructive ring-destructive/24";
+
+const pillClass = (compact: boolean | undefined, tone: string) =>
+  `${PILL} ${compact ? PILL_COMPACT : PILL_SIZE} ${tone}`;
 
 const ERROR_LABELS: Record<string, string> = {
   [MICROPHONE_PERMISSION_ERROR]: "Mic blocked",
@@ -80,6 +86,8 @@ export function useVoiceOffered(attaches: () => boolean) {
 }
 
 export function MicButton(props: {
+  /** As small as the `xs` buttons beside a text field. */
+  compact?: boolean;
   attaches: boolean;
   shortcut: string | null;
   disabled: boolean;
@@ -95,7 +103,7 @@ export function MicButton(props: {
   return (
     <Button
       variant="ghost"
-      size="icon-sm"
+      size={props.compact ? "icon-xs" : "icon-sm"}
       aria-label={name()}
       data-tip={label()}
       disabled={props.disabled}
@@ -178,6 +186,8 @@ function Elapsed(props: { startedAt: number | null }) {
 
 // Follows ComposerSpeechRecordingPill and VoiceInputErrorPill in apps/web/src/components/chat.
 export function DictationPill(props: {
+  /** As small as the `xs` buttons beside a text field. */
+  compact?: boolean;
   dictation: IRecording;
   onRetry: () => void;
   /** Runs before the recording stops. */
@@ -189,14 +199,15 @@ export function DictationPill(props: {
   const phase = () => props.dictation.Phase;
   const cancel = () => void dispatch(cancelDictation, voice);
   const finishing = () => (props.dictation.Attaches ? "Saving…" : "Transcribing…");
+  const iconSize = () => (props.compact ? "icon-xs-pill" : "icon-sm-pill");
   return (
     <Show
       when={phase() !== "error"}
       fallback={
-        <div class={PILL_ERROR}>
+        <div class={pillClass(props.compact, PILL_ERROR)}>
           <Button
             variant="ghost"
-            size="icon-sm-pill"
+            size={iconSize()}
             aria-label="Dismiss voice input error"
             data-tip="Dismiss"
             onPointerDown={keepFocus}
@@ -219,7 +230,7 @@ export function DictationPill(props: {
           <Show when={props.dictation.ErrorAction} fallback={<span class="w-1.5 shrink-0" />}>
             <Button
               variant="outline"
-              size="sm-pill"
+              size={props.compact ? "xs-pill" : "sm-pill"}
               class="ms-auto"
               onPointerDown={keepFocus}
               onMouseDown={keepFocus}
@@ -240,10 +251,10 @@ export function DictationPill(props: {
         </div>
       }
     >
-      <div class={PILL_IDLE}>
+      <div class={pillClass(props.compact, PILL_IDLE)}>
         <Button
           variant="ghost"
-          size="icon-sm-pill"
+          size={iconSize()}
           aria-label="Cancel voice input"
           data-tip="Cancel voice input (Esc)"
           onPointerDown={keepFocus}
@@ -285,7 +296,7 @@ export function DictationPill(props: {
         </div>
         <Show when={phase() === "recording"}>
           <Button
-            size="icon-sm-pill"
+            size={iconSize()}
             aria-label="Finish voice input"
             data-tip="Finish voice input"
             onPointerDown={keepFocus}
@@ -336,7 +347,7 @@ export function DictationPreview() {
   );
 }
 
-/** Shows a recording whose thread isn't on screen, so it can be finished or returned to. */
+/** Shows a recording whose draft isn't on screen, so it can be finished or returned to. */
 export function DictationIndicator() {
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
@@ -346,23 +357,20 @@ export function DictationIndicator() {
   const held = () => voiceRecording();
   const threadId = () => held().ThreadId;
   const visible = useSelect(visibleThreadId, environment);
-  const offScreen = () =>
-    threadId() !== null && held().Phase !== "idle" && visible() !== threadId();
+  const offScreen = () => {
+    const id = threadId();
+    if (id === null || held().Phase === "idle") return false;
+    return visible() !== id || !draftShown(draftOwner(id, held().Field));
+  };
   const title = () => {
     const id = threadId();
     return id === null ? "" : (environmentState().Replica.Shell.Threads[id]?.title ?? "New thread");
   };
-  const open = () => void dispatch(selectThread, environment, threadId()!);
-  const retry = () => {
-    const id = threadId();
-    const text = id === null ? undefined : environmentState().Local.ThreadSessions[id]?.Draft;
-    if (id !== null && text !== undefined)
-      void dispatch(startDictation, environment, id, {
-        Text: text,
-        Start: text.length,
-        End: text.length,
-      });
+  const open = () => {
+    void dispatch(selectThread, environment, threadId()!);
+    void dispatch(showDictatedQuestion, environment);
   };
+  const retry = () => void dispatch(retryDictation, environment);
   return (
     <Show when={offScreen()}>
       <div class="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+12px)] z-100 flex justify-center px-4">

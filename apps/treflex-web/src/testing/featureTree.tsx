@@ -3,6 +3,7 @@ import { AuthAdministrativeClientScopes } from "@t3tools/contracts";
 import { action, type ActionGenerator, createTestRuntime, type Entity } from "treflex";
 import { TreflexProvider } from "treflex-solid";
 
+import Dictation, { getDefaultDictation, type IDictation } from "../Dictation";
 import Environment, { type IEnvironment } from "../Environment";
 import OpenThread, { type IOpenThread } from "../OpenThread";
 import { NO_THEMES } from "../themes";
@@ -10,6 +11,7 @@ import ThreadSession, { type IThreadSession } from "../ThreadSession";
 
 interface IFeatureTree extends Entity<IFeatureTree> {
   Environment: IEnvironment;
+  Dictation: IDictation;
   Thread: IOpenThread;
   Session: IThreadSession;
 }
@@ -53,6 +55,7 @@ export function featureTree(
         },
         ...fields.Environment,
       },
+      Dictation: { $Id: "Tree/Dictation", ...getDefaultDictation() },
       Thread: {
         $Id: "Tree/Thread",
         EnvironmentId: "env-1",
@@ -92,7 +95,9 @@ export function featureTree(
       <TreflexProvider value={runtime}>
         <Environment value={runtime.state.Environment}>
           <OpenThread value={runtime.state.Thread}>
-            <ThreadSession value={runtime.state.Session}>{props.children}</ThreadSession>
+            <Dictation value={runtime.state.Dictation}>
+              <ThreadSession value={runtime.state.Session}>{props.children}</ThreadSession>
+            </Dictation>
           </OpenThread>
         </Environment>
       </TreflexProvider>

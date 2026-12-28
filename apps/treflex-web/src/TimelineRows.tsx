@@ -1051,7 +1051,7 @@ function UserRow(props: IRowProps & { continuesSteer?: boolean | undefined }) {
     <article
       class="group/row flex min-w-0 flex-col items-end gap-1 pb-4 data-inherited:opacity-70"
       data-inherited={inherited() ? "" : undefined}
-      data-user-message
+      data-user-message={props.id}
       data-timeline-row-kind="message"
       data-message-role="user"
       onCopy={(event) => copyWithRecords(event, records(), source())}

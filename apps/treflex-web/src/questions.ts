@@ -69,6 +69,8 @@ export interface IAnswering {
   unconfirmed: () => boolean;
   canRespond: () => boolean;
   setCustomAnswer: (text: string) => void;
+  /** The questions that can't be answered until their files or keys are dealt with. */
+  blockedIds: () => string[];
   advance: () => void;
   previous: () => void;
 }

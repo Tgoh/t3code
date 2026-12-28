@@ -80,8 +80,10 @@ import { subagentsTab } from "./subagentsOverview";
 import { SubagentsPanel } from "./SubagentsPanel";
 import { type ISurfaceKind, surfaceActions } from "./surfaces";
 import { TerminalPanel, useTerminalMenuItem } from "./TerminalPanel";
+import { TimelineMinimap } from "./TimelineMinimap";
 import { createDetailsStage, StageDetails } from "./detailsStage";
 import { CONTENT_COLUMN, ThreadBanners } from "./ThreadBanners";
+import { childrenWaiting } from "./threadNow";
 import { ThreadNow } from "./ThreadNowLines";
 import ThreadSession, {
   type IThreadSession,
@@ -132,8 +134,8 @@ const GROW_MARGIN_PX = 800;
 export const CHAT_STAGE =
   "chat-stage relative flex min-h-0 flex-1 flex-col [--turn-status-height:24px] data-checklist:[--checklist-row-height:22px] data-checklist:[--turn-status-height:calc(var(--checklist-rows)*var(--checklist-row-height)+8px)]";
 
-// The scroller's only flex child: `mb-auto` puts a short thread at the top of the column-reverse
-// scroller, and the bottom padding keeps the end clear of the composer lane.
+// The scroller's only flex child with any height: `mb-auto` puts a short thread at the top of the
+// column-reverse scroller, and the bottom padding keeps the end clear of the composer lane.
 const TIMELINE_COLUMN = `${CONTENT_COLUMN} mb-auto shrink-0 pt-[calc(--spacing(2)+var(--keyboard-pan,0px))] pb-[calc(var(--composer-height,0px)+var(--turn-status-height))]`;
 
 const NOTICE =
@@ -249,6 +251,30 @@ function useTurnState() {
     if (status === "running" || status === "waiting") return status;
     return runless() ? "running" : null;
   };
+}
+
+// Follows ScrollToEndButton in apps/web/src/components/chat/TimelineOverlays.tsx.
+function ScrollToEnd(props: { onClick: () => void }) {
+  const waiting = useSelect(childrenWaiting, useProvider(ThreadSession));
+  return (
+    <Button
+      variant="glass"
+      size="xs"
+      class="absolute bottom-[calc(100%+var(--turn-status-height)+4px)] left-1/2 z-30 -translate-x-1/2"
+      onClick={() => props.onClick()}
+    >
+      <ChevronDown class="size-3.5" />
+      Scroll to end
+      <Show when={waiting()}>
+        {(label) => (
+          <span class="text-muted-foreground">
+            <span aria-hidden="true">· </span>
+            {label()}
+          </span>
+        )}
+      </Show>
+    </Button>
+  );
 }
 
 const ThreadConversationBody = (
@@ -615,20 +641,24 @@ const ThreadConversationBody = (
     pageTarget = Math.min(0, Math.max(top, target));
     scroller.scrollTo({ top: pageTarget, behavior: scrollBehavior() });
   };
+  /** Goes to a row that `attribute` marks with its id, adding the earlier rows down to it first. */
+  const goToRow = (id: string, attribute: "data-reply" | "data-user-message"): boolean => {
+    const { Ids, First } = untrack(timeline);
+    const index = Ids.indexOf(id);
+    if (index >= 0 && index < First) {
+      growTo(index, false);
+      flush();
+    }
+    const row = content.querySelector<HTMLElement>(`[${attribute}="${CSS.escape(id)}"]`);
+    if (row === null) return false;
+    scrollToRow(row, offsetOf(row) < TURN_OFFSET);
+    return true;
+  };
   const onShowReply = (event: Event) => {
     const request = (event as CustomEvent<IShowReply>).detail;
     if (request.ThreadId !== threadState().ThreadId) return;
     if (!untrack(timeline).Ids.includes(request.RowId)) return;
-    const find = () =>
-      content.querySelector<HTMLElement>(`[data-reply="${CSS.escape(request.RowId)}"]`);
-    let row = find();
-    while (row === null && !untrack(reachedTop)) {
-      addEarlierRows();
-      row = find();
-    }
-    if (row === null) return;
-    request.Shown = true;
-    scrollToRow(row, offsetOf(row) < TURN_OFFSET);
+    request.Shown = goToRow(request.RowId, "data-reply");
   };
   window.addEventListener(SHOW_REPLY_EVENT, onShowReply);
   onCleanup(() => window.removeEventListener(SHOW_REPLY_EVENT, onShowReply));
@@ -914,6 +944,13 @@ const ThreadConversationBody = (
             if (event.target === scroller) release();
           }}
         >
+          <TimelineMinimap
+            ids={timeline().Ids}
+            scroller={() => scroller}
+            content={() => content}
+            onSelect={(id) => goToRow(id, "data-user-message")}
+            onStep={stepTurn}
+          />
           <div class={TIMELINE_COLUMN} ref={content}>
             <div ref={head}>
               <Show
@@ -971,15 +1008,7 @@ const ThreadConversationBody = (
         </div>
         <div class={COMPOSER_LANE} ref={lane}>
           <Show when={!stuck()}>
-            <Button
-              variant="glass"
-              size="xs"
-              class="absolute bottom-[calc(100%+var(--turn-status-height)+4px)] left-1/2 z-30 -translate-x-1/2"
-              onClick={() => goToEnd("button")}
-            >
-              <ChevronDown class="size-3.5" />
-              Scroll to end
-            </Button>
+            <ScrollToEnd onClick={() => goToEnd("button")} />
           </Show>
           <TurnStatus state={turnState()} checklist={checklist()} />
           <For each={threadPendingOtherIds()}>

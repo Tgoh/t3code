@@ -378,6 +378,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** reproduced on 2026-12-28 at 390 px, with made-up devices.
 - **Treflex:** not affected; the end of the line is cut with "…" instead.
 
+## Device picker: a second open can start after switching tabs
+
+- **Where:** `operation` in `apps/web/src/components/device/DevicePanel.tsx`, component state that `RightPanelSurfaceContent.tsx` drops by keying the panel on its tab.
+- **What goes wrong:** going to another panel tab and back while a device starts enables the list again, so a second device can be opened meanwhile. If the first open fails, nothing says so.
+- **Status:** read in the code, not reproduced.
+- **Treflex:** not affected; the thread keeps the open, whichever tab shows.
+
 ## Device view: a finger's drag may scroll the page instead of the device
 
 - **Where:** the device picture in `apps/web/src/components/device/DeviceStreamView.tsx`, which sets no `touch-action`.
