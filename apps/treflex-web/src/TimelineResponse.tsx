@@ -192,7 +192,14 @@ function LayoutRow(props: { row: () => ILayoutRow | undefined }) {
   return (
     <Switch>
       <Match when={of("item")}>
-        {(row) => <TimelineRow id={row().Id} meta={row().Meta} files={row().Files} />}
+        {(row) => (
+          <TimelineRow
+            id={row().Id}
+            meta={row().Meta}
+            files={row().Files}
+            continuesSteer={row().ContinuesSteer}
+          />
+        )}
       </Match>
       <Match when={of("single")}>
         {(row) => (
