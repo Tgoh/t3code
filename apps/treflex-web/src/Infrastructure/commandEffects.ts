@@ -532,6 +532,14 @@ interface IOpenInEditorEffect extends Effect {
 /** Answers the editor it opened. */
 export const openInEditorEffect = defineEffect<IOpenInEditorEffect, string>("openInEditor");
 
+interface IOpenEditorLinkEffect extends Effect {
+  $Type: "openEditorLink";
+  Url: string;
+}
+
+/** Hands an editor's own link to this machine, which doesn't say whether an editor took it. */
+export const openEditorLinkEffect = defineEffect<IOpenEditorLinkEffect, void>("openEditorLink");
+
 export const threadDiffEffect = defineEffect<IThreadDiffEffect, ITurnDiff>("threadDiff");
 
 interface ITaskFolderEffect extends Effect {

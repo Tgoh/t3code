@@ -52,6 +52,7 @@ import {
   parentSuffixes,
   prosePathParts,
 } from "./fileLinks";
+import { draftFileResource } from "./filePreview";
 import { copyText } from "./clipboard";
 import { useFileDownload } from "./fileDownload";
 import { linkedFilePath } from "./Files";
@@ -165,6 +166,8 @@ interface IFileLinks {
   host: () => IFileLinkHost;
   /** The thread the text is in; null for text shown outside one. */
   thread: (() => IOpenThread) | null;
+  /** The unsent thread a previewed file is open beside, which has no `thread`. */
+  draftThreadId: string | null;
   // Text inside a link already belongs to it, so its paths don't become chips.
   inLink: boolean;
   /** Skills and models named in the text become chips. */
@@ -186,11 +189,25 @@ const FileLinkContext = createContext<IFileLinks>({
   suffixes: () => new Map(),
   host: () => ({}),
   thread: null,
+  draftThreadId: null,
   inLink: false,
   mentions: false,
   fragments: null,
   replyId: () => null,
 });
+
+/** The media `find` makes out for the text's thread, signed so an unsent one can load it too. */
+function threadMedia(
+  files: IFileLinks,
+  find: (threadId: string | undefined) => IMediaTarget | null,
+): IMediaTarget | null {
+  if (files.draftThreadId === null) return find(files.thread?.().Thread?.id);
+  const target = find(files.draftThreadId);
+  const cwd = files.cwd();
+  return target === null || !("Resource" in target) || cwd === undefined
+    ? target
+    : { ...target, Resource: draftFileResource(target.Resource, cwd) };
+}
 
 export function FileIcon(props: { path: string; class: string }) {
   const icon = () => fileIconFor(props.path);
@@ -222,12 +239,14 @@ function FileChip(props: {
   const files = useContext(FileLinkContext);
   const dispatch = useDispatch();
   const media = createMemo(
-    () => mediaLinkTarget(props.link, files.cwd(), files.thread?.().Thread?.id),
+    () => threadMedia(files, (threadId) => mediaLinkTarget(props.link, files.cwd(), threadId)),
     { equals: sameTarget },
   );
   const onHost = () => environmentOpenMode() === "local-exec";
   const panelPath = () =>
-    files.thread === null ? null : chipPanelPath(props.link, files.cwd(), media() !== null);
+    files.thread === null && files.draftThreadId === null
+      ? null
+      : chipPanelPath(props.link, files.cwd(), media() !== null);
   const [viewing, setViewing] = createSignal<IMediaTarget | null>(null);
   const [menu, setMenu] = createSignal<{ X: number; Y: number } | null>(null);
   const label = () => chipLabel(props.link, files.suffixes());
@@ -1317,7 +1336,10 @@ export function ShownImage(props: {
 function MarkdownImage(props: { token: Tokens.Image; standalone: boolean }) {
   const files = useContext(FileLinkContext);
   const target = createMemo(
-    () => markdownImageTarget(props.token.href, files.baseDir(), files.thread?.().Thread?.id),
+    () =>
+      threadMedia(files, (threadId) =>
+        markdownImageTarget(props.token.href, files.baseDir(), threadId),
+      ),
     { equals: sameTarget },
   );
   return (
@@ -1947,7 +1969,13 @@ export function Markdown(props: {
   const dispatch = useDispatch();
   const environmentState = useEntity(environment);
   const title = useThreadTitle();
-  const threadless = untrack(() => props.threadless) === true;
+  const fileSession = isFile ? useEntity(useProvider(ThreadSession)) : null;
+  const draftThreadId = untrack(() =>
+    fileSession === null || fileSession().NewThreadProjectId === null
+      ? null
+      : fileSession().ThreadId,
+  );
+  const threadless = draftThreadId !== null || untrack(() => props.threadless) === true;
   const workspaceRoot = threadless ? () => undefined : useWorkspaceRoot();
   const cwd = () => (props.files === undefined ? workspaceRoot() : props.files.Cwd);
   const baseDir = () => (props.files === undefined ? workspaceRoot() : props.files.BaseDir);
@@ -1960,6 +1988,7 @@ export function Markdown(props: {
     suffixes,
     host,
     thread: threadless ? null : useEntity(useProvider(OpenThread)),
+    draftThreadId,
     // Paths in prose become links only outside one.
     inLink: inert,
     mentions: !isFile && !inert,

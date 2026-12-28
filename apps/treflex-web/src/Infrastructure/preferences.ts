@@ -48,6 +48,8 @@ export interface IPreferences {
   RenderHtml: boolean;
   /** The Files preview shows a Mermaid file as a diagram rather than as source. */
   RenderMermaid: boolean;
+  /** An editor link was opened once, so the menus stop saying what one needs. */
+  EditorLinkOpened: boolean;
   DiffScope: IDiffDefaultScope;
   /** The diff shows its files as a folder tree beside the changes. */
   DiffTreeOpen: boolean;
@@ -135,6 +137,7 @@ const KEYS = {
   RenderTable: "t3code.renderTable",
   RenderHtml: "t3code.renderBrowserFile",
   RenderMermaid: "t3code.renderMermaid",
+  EditorLinkOpened: "t3code:remote-open-hint-seen",
   DiffScope: "reflex-web:diff-scope",
   DiffTreeOpen: "t3code.diffFileTreeOpen",
   DiffHidesTests: "t3code.diffHideTestFiles",
@@ -242,6 +245,7 @@ export function readPreferences(): IPreferences {
     RenderTable: readJson(KEYS.RenderTable) !== false,
     RenderHtml: readJson(KEYS.RenderHtml) !== false,
     RenderMermaid: readJson(KEYS.RenderMermaid) !== false,
+    EditorLinkOpened: readJson(KEYS.EditorLinkOpened) === true,
     DiffScope: diffScope(readJson(KEYS.DiffScope)),
     DiffTreeOpen: readJson(KEYS.DiffTreeOpen) === true,
     DiffTreeWidth: storedWidth(readJson(WIDTH_KEYS.DiffTreeWidth)),

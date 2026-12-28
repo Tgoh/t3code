@@ -2,9 +2,10 @@ import { AuthAdministrativeClientScopes, T3_PROJECT_FILE_NAME } from "@t3tools/c
 import { fireResource, settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
-import { openMode } from "./Environment";
+import { newThread, openMode } from "./Environment";
 import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireShellItem, IWireThreadItem } from "./Infrastructure/wire";
+import { chooseWorktree } from "./newThreadWorkspace";
 import { diffOf, fileOf } from "./RightPanel";
 import { openAttachment, openDiff, openFile, reloadFile, settleFileReveal } from "./ThreadSession";
 import { connect, ENV, type IEffectStubs } from "./testing/server";
@@ -234,6 +235,35 @@ describe("the files preview", () => {
     await server.runtime.dispatch(reloadFile, server.sessionId());
     await settled();
     expect(file()?.Read).toEqual({ Kind: "attachment", Text: "héllo", Truncated: false });
+  });
+
+  it("reads an unsent draft's files by folder, and again once the draft moves to a worktree", async () => {
+    const asked: unknown[] = [];
+    const server = await withRepo({
+      readProjectFile: () => ({ Kind: "error", Message: "binary", Failure: "binary_file" }),
+      assetText: (effect: { Resource: unknown }) => {
+        asked.push(effect.Resource);
+        return { Text: "héllo", Truncated: false };
+      },
+    });
+    await server.runtime.dispatch(newThread, server.envId(), "project-1");
+    const id = server.environment().Local.SelectedThreadId!;
+    const file = () => fileOf(server.session(id).Panels.Right);
+    await server.runtime.dispatch(openFile, server.sessionId(id), "logo.bin", null);
+    await settled();
+    const inFolder = (cwd: string) => ({
+      _tag: "draft-workspace-file",
+      cwd,
+      path: `${cwd}/logo.bin`,
+      disposition: "attachment",
+    });
+    expect(asked).toEqual([inFolder("/repo")]);
+    expect(file()?.Read).toEqual({ Kind: "attachment", Text: "héllo", Truncated: false });
+
+    await server.runtime.dispatch(chooseWorktree, server.sessionId(id), "/trees/a", "a");
+    await settled();
+    expect(asked).toEqual([inFolder("/repo"), inFolder("/trees/a")]);
+    expect(file()?.Source).toEqual({ Kind: "workspace", Path: "logo.bin", Cwd: "/trees/a" });
   });
 
   it("keeps the server's refusal as the file's answer, and a dropped read as a failure to retry", async () => {
