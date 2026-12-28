@@ -633,7 +633,8 @@ export function* effectiveModel(
   if (draft.ModelSelection != null) return draft.ModelSelection;
   const replica = yield* getData(draft, "Replica");
   if (replica === undefined) return null;
-  const thread = replica.OpenThreads[draft.ThreadId]?.Thread;
+  const thread =
+    replica.OpenThreads[draft.ThreadId]?.Thread ?? replica.Shell.Threads[draft.ThreadId];
   if (thread != null) return thread.modelSelection;
   if (draft.SeededModel !== null) return draft.SeededModel;
   const projectId = draft.NewThreadProjectId;

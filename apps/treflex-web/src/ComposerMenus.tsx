@@ -410,10 +410,11 @@ export function ModelPicker(props: {
       (provider) => provider.Setup !== null,
     );
   const [settingUp, setSettingUp] = createSignal<IComposerSetup | null>(null);
+  const unnamed = () => (environmentState().Replica.Config === null ? "" : "No model");
   const name = () => {
     const several = chosen();
     return several === null
-      ? (sessionEffectiveModelName() ?? "No model")
+      ? (sessionEffectiveModelName() ?? unnamed())
       : chosenModelsLabel(several);
   };
   const allNames = () =>
