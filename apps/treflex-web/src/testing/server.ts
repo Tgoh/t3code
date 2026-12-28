@@ -164,12 +164,14 @@ type IEffectModule =
   | typeof import("../Infrastructure/fileTreeMemory")
   | typeof import("../Infrastructure/folderCatalog")
   | typeof import("../Infrastructure/issueDrafts")
+  | typeof import("../Infrastructure/issueList")
   | typeof import("../Infrastructure/issues")
   | typeof import("../Infrastructure/licenses")
   | typeof import("../Infrastructure/maintenance")
   | typeof import("../Infrastructure/modelMemory")
   | typeof import("../Infrastructure/modeLimits")
   | typeof import("../Infrastructure/notifications")
+  | typeof import("../Infrastructure/panelLayout")
   | typeof import("../Infrastructure/pendingKeys")
   | typeof import("../Infrastructure/preferences")
   | typeof import("../Infrastructure/providerSetup")
@@ -358,6 +360,7 @@ export async function connect({
     dismissToast: () => {},
     composerCaret: () => null,
     typingElsewhere: () => false,
+    panelIsSheet: () => false,
     browserVisits: () => [],
     changeBrowserVisits: () => [],
     ...commands,

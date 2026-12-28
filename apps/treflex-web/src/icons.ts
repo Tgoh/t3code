@@ -21,6 +21,7 @@ import arrowRightLeftNode from "lucide/dist/esm/lucide/src/icons/arrow-right-lef
 import arrowUpNode from "lucide/dist/esm/lucide/src/icons/arrow-up.js";
 import arrowUpDownNode from "lucide/dist/esm/lucide/src/icons/arrow-up-down.js";
 import arrowUpRightNode from "lucide/dist/esm/lucide/src/icons/arrow-up-right.js";
+import atSignNode from "lucide/dist/esm/lucide/src/icons/at-sign.js";
 import blocksNode from "lucide/dist/esm/lucide/src/icons/blocks.js";
 import eraserNode from "lucide/dist/esm/lucide/src/icons/eraser.js";
 import packageNode from "lucide/dist/esm/lucide/src/icons/package.js";
@@ -332,6 +333,7 @@ export const Link2Off = icon("link-2-off", link2OffNode);
 export const MousePointer2 = icon("mouse-pointer-2", mousePointer2Node);
 export const RadioTower = icon("radio-tower", radioTowerNode);
 export const Unlink2 = icon("unlink-2", unlink2Node);
+export const AtSign = icon("at-sign", atSignNode);
 export const ArrowDownUp = icon("arrow-down-up", arrowDownUpNode);
 export const Hash = icon("hash", hashNode);
 export const UserCheck = icon("user-check", userCheckNode);

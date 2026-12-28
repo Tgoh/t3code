@@ -258,6 +258,7 @@ import {
   terminalOf,
   terminalTabsOf,
 } from "./RightPanel";
+import type { IPanelOffers } from "./ProactivePanels";
 import { type IPromptHistoryEntry, promptHistoryEntries, recallablePrompt } from "./promptHistory";
 import {
   availableRevertTurnCounts,
@@ -537,6 +538,7 @@ export interface IThreadSession extends Entity<IThreadSession> {
     Details: IDetailsPanel;
     Right: IRightPanel;
   };
+  Offers: IPanelOffers;
   Terminal: ITerminal;
   Browser: IBrowser;
   Git: IGitWork;
@@ -599,6 +601,7 @@ export function getDefaultThreadSession(
       Details: { Popover: false, Fits: false, AllIssues: false },
       Right: getDefaultRightPanel(),
     },
+    Offers: { Choice: 0, Watch: null, Waiting: null, Offered: {} },
     ExpandedRows: {},
     ChangedFiles: {},
     CommandOutputs: {},
@@ -3551,13 +3554,19 @@ export const openDiff = action(function* openDiff(
   file: string | null = null,
   threadId: string = draft.ThreadId,
 ): ActionGenerator {
-  const panel =
-    scope === null
-      ? yield* defaultDiff(draft, yield* select(diffDefaultScope, draft))
-      : yield* newDiff(draft, scope, turnCount, file, false, threadId);
-  openSurface(draft.Panels.Right, { Kind: "diff", Panel: panel });
+  if (scope === null) yield* placeDefaultDiff(draft);
+  else {
+    const panel = yield* newDiff(draft, scope, turnCount, file, false, threadId);
+    openSurface(draft.Panels.Right, { Kind: "diff", Panel: panel });
+  }
   yield* panelChanged(draft);
 });
+
+/** The caller settles the panel. */
+export function* placeDefaultDiff(draft: IThreadSession): ActionGenerator {
+  const panel = yield* defaultDiff(draft, yield* select(diffDefaultScope, draft));
+  openSurface(draft.Panels.Right, { Kind: "diff", Panel: panel });
+}
 
 /** The scope menu's pick, which later opens start on, as stock's `setDefaultScope`. */
 export const chooseDiffScope = action(function* chooseDiffScope(
@@ -4398,10 +4407,11 @@ function rememberedSurface(surface: ISurface): IRememberedSurface {
 
 function* storePanel(draft: IThreadSession): ActionGenerator {
   const { Open, Maximized, Width, FrontId, Surfaces, Explorer } = draft.Panels.Right;
+  const offered = Object.keys(draft.Offers.Offered).length > 0;
   yield* rememberPanelEffect({
     ThreadId: draft.ThreadId,
     Panel:
-      Open || Width !== null || Surfaces.length > 0
+      Open || Width !== null || Surfaces.length > 0 || offered
         ? {
             Open,
             Maximized,
@@ -4409,6 +4419,7 @@ function* storePanel(draft: IThreadSession): ActionGenerator {
             FrontId,
             Surfaces: Surfaces.map(rememberedSurface),
             ...(Explorer ? { Explorer } : {}),
+            ...(offered ? { Offered: { ...draft.Offers.Offered } } : {}),
           }
         : null,
   });
@@ -4496,6 +4507,7 @@ function* restorePanel(draft: IThreadSession): ActionGenerator {
   Right.Maximized = held.Maximized;
   Right.Width = held.Width;
   Right.Explorer = held.Explorer === true;
+  draft.Offers.Offered = { ...held.Offered };
 }
 
 /** Stores the panel and reads its tab on screen. The caller then runs `followLive`. */
@@ -4504,7 +4516,14 @@ export function* settlePanel(draft: IThreadSession): ActionGenerator {
   yield* readShown(draft);
 }
 
+/** For a change the person made, which the panel then won't open another tab over by itself. */
 export function* panelChanged(draft: IThreadSession): ActionGenerator {
+  draft.Offers.Choice += 1;
+  yield* panelFollowed(draft);
+}
+
+/** For a change nobody chose. */
+export function* panelFollowed(draft: IThreadSession): ActionGenerator {
   const shown = shownSurface(draft.Panels.Right);
   if (shown?.Kind === "browser" && shown.TabId === draft.Browser.Float?.TabId)
     draft.Browser.Float = null;
@@ -4639,7 +4658,7 @@ export const followBrowserTabs = action(function* followBrowserTabs(
 ): ActionGenerator {
   if (!draft.Browser.Listed) return;
   const tabIds = panelTabs(draft.Browser).map((tab) => tab.tabId);
-  if (matchBrowserTabs(draft.Panels.Right, tabIds, openers)) yield* panelChanged(draft);
+  if (matchBrowserTabs(draft.Panels.Right, tabIds, openers)) yield* panelFollowed(draft);
 });
 
 // Follows togglePreviewPanel in apps/web/src/components/chat/useRightPanelActions.ts.
@@ -4686,7 +4705,7 @@ export const followTerminalTab = action(function* followTerminalTab(
     return;
   }
   removeSurfaces(Right, empty.map(surfaceId));
-  yield* panelChanged(draft);
+  yield* closedHere ? panelChanged(draft) : panelFollowed(draft);
   if (closedHere && Right.FrontId !== front && !(yield* typingElsewhereEffect()))
     yield* focusTerminalTab(draft);
 });

@@ -251,6 +251,8 @@ import {
   threadProjectId,
   Files,
 } from "./ThreadSession";
+import { type IIssuesPage, openIssues, readIssues } from "./IssuesPage";
+import { followPanels } from "./ProactivePanels";
 import type { IPullsPage } from "./PullRequestsPage";
 import { getDefaultScriptEdits, type IScriptEdits, threadScripts } from "./ScriptEdits";
 import { workflowParentId } from "./workflowOpening";
@@ -304,7 +306,8 @@ export interface IEnvironment extends Entity<IEnvironment> {
     AccessPage: IAccessPage | null;
     DevicesPage: IDevicesPage | null;
     WorkflowsPage: IWorkflowsPage | null;
-    /** Kept once it has shown, with its rows and tabs, unlike the other pages. */
+    /** Kept once it has shown, with its rows and tabs, as the Pull requests page is, unlike the other pages. */
+    IssuesPage: IIssuesPage | null;
     PullRequestsPage: IPullsPage | null;
     /** Unsent reasons for answers to workflow questions, by question. */
     WorkflowReasons: Record<string, string>;
@@ -374,6 +377,7 @@ export function* newEnvironment(
     AccessPage: null,
     DevicesPage: null,
     WorkflowsPage: null,
+    IssuesPage: null,
     PullRequestsPage: null,
     WorkflowReasons: {},
     WorkflowDrafts: {},
@@ -627,6 +631,7 @@ export const followLive = action(function* followLive(draft: IEnvironment): Acti
   }
   for (const threadId of besidePlaced(draft))
     if (!placed.has(threadId)) yield* openStream(draft, threadId);
+  yield* handOff(followPanels(draft));
 });
 
 /** Only the main thread's panel has browser tabs. */
@@ -1725,10 +1730,12 @@ export function* currentProjectId(draft: IEnvironment): SelectorGenerator<string
   return threadProjectId(draft.Replica, id, draft.Local.ThreadSessions[id]?.NewThreadProjectId);
 }
 
-/** The thread the command palette and the thread shortcuts act on. As in stock, the Workflows and Pull requests pages have none. */
+/** The thread the command palette and the thread shortcuts act on. As in stock, the Workflows, Issues and Pull requests pages have none. */
 export function* commandThreadId(draft: IEnvironment): SelectorGenerator<string | null> {
   const kind = draft.Local.View?.Kind;
-  return kind === "workflows" || kind === "pulls" ? null : draft.Local.SelectedThreadId;
+  return kind === "workflows" || kind === "issues" || kind === "pulls"
+    ? null
+    : draft.Local.SelectedThreadId;
 }
 
 /** The open thread's session when it has subagents for its panel to list. */
@@ -1794,6 +1801,15 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     if (View?.Kind !== "workflows" || shownPane(View) === null) return;
     yield* showPane(draft, picked.RunId === null ? null : { ...picked });
   },
+  *"Issues/Shown"(draft, { Reference }) {
+    if (draft.Local.View?.Kind !== "issues") return;
+    draft.Local.View.Selected = Reference === null ? null : { ...Reference };
+    yield* syncAddress(draft, false);
+  },
+  *"Issue/Written"(draft) {
+    const { IssuesPage } = draft.Local;
+    if (IssuesPage?.Shown === true) yield* handOff(readIssues(IssuesPage, false));
+  },
   *"PullRequests/Shown"(draft, { Reference }) {
     if (draft.Local.View?.Kind !== "pulls") return;
     draft.Local.View.Selected = Reference === null ? null : { ...Reference };
@@ -1831,6 +1847,10 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     if (Object.keys(session.QueuedEdits).length > 0) yield* handOff(settleQueuedEdits(session));
     if (session.UnansweredSend !== undefined) yield* handOff(settleSend(session));
     yield* handOff(followBackgroundWork(session));
+    yield* handOff(followPanels(draft));
+  },
+  *"Thread/WorkArrived"(draft) {
+    yield* handOff(followPanels(draft));
   },
   *"Thread/CheckoutChanged"(draft, { ThreadId }) {
     const session = draft.Local.ThreadSessions[ThreadId];
@@ -1871,6 +1891,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session !== undefined && session.Workspace !== null)
       yield* handOff(readHead(session, IsRepo, RefName));
+    yield* handOff(followPanels(draft));
   },
   *"Draft/BranchMoved"(draft, { ThreadId, Branch, WorktreePath }) {
     const session = draft.Local.ThreadSessions[ThreadId];
@@ -1936,6 +1957,9 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
       delete session.Launched;
       if (session.NewThreadProjectId !== null) yield* handOff(settleSend(session));
     }
+  },
+  *"Shell/ThreadsChanged"(draft) {
+    yield* handOff(followPanels(draft));
   },
   *"Shell/ChildApprovalsChanged"(draft) {
     yield* followLive(draft);
@@ -2026,6 +2050,9 @@ export const Config = action(function* Config(
     if (item.type === "snapshot") {
       yield* followMaintenance(draft);
       yield* followDiagnostics(draft);
+      yield* handOff(followPanels(draft));
+      const { IssuesPage } = draft.Local;
+      if (IssuesPage?.Shown === true) yield* handOff(openIssues(IssuesPage, true));
     }
     // A file already invalid when the app connects arrives in the snapshot, not as a reload.
     const issues =

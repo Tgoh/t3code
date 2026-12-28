@@ -30,6 +30,7 @@ export type IPaletteIcon =
   | "link"
   | "subagents"
   | "workflows"
+  | "issues"
   | "pull-requests";
 
 export interface IPaletteItem {

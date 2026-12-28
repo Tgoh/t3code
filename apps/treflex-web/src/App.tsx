@@ -42,6 +42,7 @@ import { saveFiles } from "./FileDrafts";
 import { FloatingBrowser } from "./FloatingBrowser";
 import { FolderCatalog } from "./FolderCatalog";
 import { ThreadMenu } from "./HeaderActions";
+import { type IIssuesPage, toggleIssuesPanel } from "./IssuesPage";
 import { LayoutApprovalDialog } from "./ThreadDetailsWorkspace";
 import {
   adjacentThread,
@@ -76,6 +77,7 @@ import {
   createKeyDispatcher,
   inBrowserPanel,
   runConversationCommand,
+  runIssuesPanelShortcut,
   runPanelShortcut,
   runPullsShortcut,
   terminalOwner,
@@ -150,6 +152,10 @@ const WorkflowsView = lazy(async () => {
   const [{ WorkflowsView: view }] = await Promise.all([import("./WorkflowsView"), loadInbox()]);
   return { default: view };
 });
+
+const IssuesView = lazy(async () => ({ default: (await import("./IssuesView")).IssuesView }));
+
+const onScreen = (page: IIssuesPage | null) => (page?.Shown === true ? page : null);
 
 const PullRequestsView = lazy(async () => {
   const [{ PullRequestsView: view }] = await Promise.all([
@@ -271,6 +277,7 @@ const EnvironmentViewBody = () => {
   const environmentDraftCards = useSelect(draftCards, environment);
   const environmentConfirmThreadUnpin = useSelect(confirmThreadUnpin, environment);
   const environmentPanelShortcuts = useSelect(panelShortcuts, environment);
+  const issuesPage = () => onScreen(environmentState().Local.IssuesPage);
   const environmentVisibleThreadId = useSelect(visibleThreadId, environment);
   const environmentCommandThreadId = useSelect(commandThreadId, environment);
   const environmentSelectedDraftSession = useSelect(selectedDraftSession, environment);
@@ -456,6 +463,7 @@ const EnvironmentViewBody = () => {
         return !event.isComposing && event.keyCode !== 229 && runConversationCommand(command);
       default:
         return (
+          runIssuesPanelShortcut(command, issuesPage(), dispatch) ||
           runPanelShortcut(
             command,
             environmentPanelShortcuts(),
@@ -520,7 +528,9 @@ const EnvironmentViewBody = () => {
         draftThreadRoute:
           environmentState().Local.View === null && environmentSelectedDraftSession() !== null,
         rightPanelOpen:
-          environmentPanelShortcuts()?.RightPanelOpen === true || pullsPage()?.Panel.Open === true,
+          environmentPanelShortcuts()?.RightPanelOpen === true ||
+          issuesPage()?.Panel.Open === true ||
+          pullsPage()?.Panel.Open === true,
         ...activeComposer()?.context(),
       },
       platform,
@@ -552,6 +562,11 @@ const EnvironmentViewBody = () => {
       const panels = environmentPanelShortcuts();
       if (panelSheet() && panels?.RightPanelOpen === true && !panels.RightPanelMaximized) {
         void dispatch(hideRightPanel, panels.SessionId);
+        return true;
+      }
+      const issues = issuesPage();
+      if (panelSheet() && issues?.Panel.Open === true && !issues.Panel.Maximized) {
+        void dispatch(toggleIssuesPanel, issues);
         return true;
       }
       const pulls = pullsPage();
@@ -768,6 +783,23 @@ const EnvironmentMainBody = () => {
             >
               <Loading>
                 <WorkflowsView state={page} />
+              </Loading>
+            </Errored>
+          )}
+        </Match>
+        <Match when={onScreen(environmentState().Local.IssuesPage)} keyed>
+          {(page) => (
+            <Errored
+              fallback={(error) => (
+                <PageFailed
+                  name="Issues"
+                  error={error()}
+                  onClose={() => void dispatch(openView, environment, null)}
+                />
+              )}
+            >
+              <Loading>
+                <IssuesView state={page} />
               </Loading>
             </Errored>
           )}

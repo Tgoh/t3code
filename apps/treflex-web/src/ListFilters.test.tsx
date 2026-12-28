@@ -79,6 +79,27 @@ describe("a list page's filters", () => {
     expect(picked).toHaveBeenCalledExactlyOnceWith("open");
   });
 
+  it("closes the submenu the pointer came from as the next one opens", async () => {
+    show(() => (
+      <FiltersMenu count={0}>
+        <OptionSub label="State" value="all" options={OPTIONS} onChange={() => {}} />
+        <OptionSub label="Involvement" value="all" options={OPTIONS} onChange={() => {}} />
+      </FiltersMenu>
+    ));
+    press(named("button", "Filters"));
+    const hover = async (label: string) => {
+      const row = named("[role=menuitem]", label);
+      for (const kind of ["pointerenter", "pointermove"])
+        row.dispatchEvent(
+          new PointerEvent(kind, { bubbles: kind === "pointermove", pointerType: "mouse" }),
+        );
+      await vi.waitUntil(() => row.getAttribute("aria-expanded") === "true");
+    };
+    await hover("State");
+    await hover("Involvement");
+    expect(named("[role=menuitem]", "State").getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("types in a submenu's search from its items, and leaves the menu above it alone", async () => {
     const opened = vi.fn();
     const [query, setQuery] = createSignal("");
