@@ -155,7 +155,10 @@ import {
   openThreadStream,
   resumeThread,
   retainThread,
+  showsCopy,
+  stopKeeping,
 } from "./OpenThread";
+import { dropThreadCopyEffect } from "./Infrastructure/threadCopy";
 import {
   addressOf,
   applyConfigEvent,
@@ -615,10 +618,11 @@ function* isLive(draft: IEnvironment, threadId: string): ActionGenerator<boolean
 export const followLive = action(function* followLive(draft: IEnvironment): ActionGenerator {
   // A fresh session restores its panel's tabs, which place a side thread too.
   if (draft.Local.SelectedThreadId !== null) yield* sessionOf(draft, draft.Local.SelectedThreadId);
+  // Before the closes: a thread placed again during one would count as there already, and stay closed.
+  const placed = placedThreads(draft);
   for (const thread of Object.values(draft.Replica.OpenThreads)) {
     if (!(yield* isLive(draft, thread.ThreadId))) yield* retainThread(thread);
   }
-  const placed = placedThreads(draft);
   for (const session of Object.values(draft.Local.ThreadSessions)) {
     if (!placed.has(session.ThreadId) && (yield* placeSession(session, null)))
       yield* followBrowserAt(draft, session, null);
@@ -806,6 +810,8 @@ export const deleteSideChat = action(function* deleteSideChat(
 // apps/web/src/components/chat.
 export const stopAgent = action(
   function* stopAgent(draft: IEnvironment, target: IAgentStop): OpenGenerator {
+    const thread = draft.Replica.OpenThreads[target.ThreadId];
+    if (thread !== undefined && (yield* select(showsCopy, thread))) return;
     const failure = yield* tryThreadCommand(
       draft,
       target.ThreadId,
@@ -1175,6 +1181,14 @@ export function* forgetSession(draft: IEnvironment, threadId: string): ActionGen
     yield* syncAddress(draft, false);
   }
   yield* followLive(draft);
+  yield* dropCopy(draft, threadId);
+}
+
+/** Deletes the device's copy of a thread, after anything that leaves the thread, which keeps it. */
+function* dropCopy(draft: IEnvironment, threadId: string): ActionGenerator {
+  const held = draft.Replica.OpenThreads[threadId];
+  if (held !== undefined) yield* stopKeeping(held);
+  yield* dropThreadCopyEffect({ EnvironmentId: draft.EnvironmentId, ThreadId: threadId });
 }
 
 // Follows the failure toasts of the thread actions in apps/web/src/components/Sidebar.tsx and
@@ -1841,6 +1855,7 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     }
     // A row the shell still holds as asking for approval would reopen the missing thread for ever.
     if (placed) yield* followLive(draft);
+    yield* dropCopy(draft, ThreadId);
   },
   *"Thread/RequestsSettled"(draft, { ThreadId, PendingIds, UnansweredIds }) {
     const session = draft.Local.ThreadSessions[ThreadId];

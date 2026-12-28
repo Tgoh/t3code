@@ -21,7 +21,7 @@ import { toast, toastFailure } from "./Infrastructure/toasts";
 import { utc } from "./lineage";
 import { type IOpenThread, pendingApprovalIds, threadSynchronized } from "./OpenThread";
 import { asksUser, childInputs, type IChildInput } from "./Shell";
-import { type IThreadSession, threadWorking } from "./ThreadSession";
+import { type IThreadSession, threadShowsCopy, threadWorking } from "./ThreadSession";
 
 export interface IRunStop {
   RunId: string;
@@ -161,6 +161,7 @@ export function* stopAgent(target: IForceStop): OpenGenerator {
 /** Kills the agent of a run that ignored Stop; the server refuses once a newer run has started. */
 export const forceStop = action(
   function* forceStop(draft: IThreadSession, runId: string): OpenGenerator {
+    if (yield* select(threadShowsCopy, draft)) return;
     yield* stopAgent({
       EnvironmentId: draft.EnvironmentId,
       ThreadId: draft.ThreadId,

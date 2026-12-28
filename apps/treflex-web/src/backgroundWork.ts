@@ -39,7 +39,13 @@ import { type ILineageAgent, utc } from "./lineage";
 import type { IOpenThread } from "./OpenThread";
 import { childRequest, type ISubagentRequest, runtimeStatus } from "./Shell";
 import type { ISubagentItem } from "./subagents";
-import { type ICommandOutputRow, type IThreadSession, openOutput } from "./ThreadSession";
+import {
+  type ICommandOutputRow,
+  type IThreadSession,
+  openOutput,
+  settleStopped,
+  threadShowsCopy,
+} from "./ThreadSession";
 
 type ITask = OrchestrationV2PendingBackgroundTask;
 
@@ -337,6 +343,7 @@ named("BackgroundStop", { Timeout });
 /** Stops everything the thread runs in the background. */
 export const stopBackgroundWork = action(
   function* stopBackgroundWork(draft: IThreadSession): OpenGenerator {
+    if (yield* select(threadShowsCopy, draft)) return;
     const environmentId = draft.EnvironmentId;
     const threadId = draft.ThreadId;
     const ids = yield* select(pendingIds, draft);
@@ -352,6 +359,7 @@ export const stopBackgroundWork = action(
       ),
       ServerError,
     );
+    yield* settleStopped(draft);
     if (failure) {
       yield* toastFailure("Could not stop background work", failure);
       return;

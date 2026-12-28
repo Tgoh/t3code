@@ -57,6 +57,7 @@ import ThreadSession, {
   mergeBackRunId,
   openSubagents,
   panels,
+  threadShowsCopy,
 } from "./ThreadSession";
 import { CollapsibleSectionHeader, SectionHeaderStatus } from "./ui/CollapsibleSectionHeader";
 import { MenuItem, MenuItemLabel, MenuPopup, openMenuFromKeys } from "./ui/Menu";
@@ -645,10 +646,11 @@ export function LineageSection(props: { threadId: string; lineage: boolean; side
   const sessionPanels = useSelect(panels, session);
   const sessionSubagentsTab = useSelect(subagentsTab, session);
   const stopRunning = useInFlight(stopAgent, () => environmentState());
+  const unconfirmed = useSelect(threadShowsCopy, session);
   const [stopped, setStopped] = createSignal<string | null>(null);
   const stops: IStops = {
     workflows: () => sessionGrantsScope(environmentState().Session, AuthOrchestrationOperateScope),
-    busy: stopRunning,
+    busy: () => stopRunning() || unconfirmed(),
     stopping: (subagentId) => stopRunning() && stopped() === subagentId,
     stop: (kind, subagentId) => {
       setStopped(subagentId);
