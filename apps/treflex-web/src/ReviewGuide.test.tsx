@@ -9,6 +9,8 @@ import { serverFailure } from "./Infrastructure/serverError";
 import { pullRequestKey, setPullRequestView } from "./PullRequest";
 import { shownSurface } from "./RightPanel";
 import { openGuide } from "./ReviewGuides";
+// The panel imports this lazily, which would count against the first test's wait.
+import "./ReviewGuideTab";
 import { AT, CAPABILITIES, DETAIL, REFERENCE, shownPullRequest } from "./testing/pullRequest";
 import { pullReference, pullsApp } from "./testing/pulls";
 import { configSnapshot, replayProvider, WIRE_SETTINGS } from "./testing/server";

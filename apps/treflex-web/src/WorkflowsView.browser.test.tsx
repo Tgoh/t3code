@@ -8,8 +8,11 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "./index.css";
 import Dictation from "./Dictation";
 import Environment, { type IEnvironment } from "./Environment";
+import { startDiffWorkers } from "./testing/diffWorkers";
 import { minuteAt, workflowQuestion, workflowRun, workflowsApp } from "./testing/workflows";
 import { SidebarSheetContext } from "./viewport";
+// The page imports this lazily, which would count against its test's wait.
+import "./WorkflowDefinitionsView";
 import { WorkflowsView } from "./WorkflowsView";
 
 const cleanups: (() => void)[] = [];
@@ -268,6 +271,8 @@ describe("the Workflows page's keys", () => {
 });
 
 describe("a workflow file", () => {
+  startDiffWorkers("light");
+
   it("is saved with Ctrl+S from the editor, and marked where the server refuses it", async () => {
     const app = await mount();
     app.server.Files = { "a.ts": "const one = 1;\n" };
