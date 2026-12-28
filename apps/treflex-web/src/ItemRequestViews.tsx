@@ -11,6 +11,7 @@ import {
   secretRequestDisplay,
   secretRequestInputs,
   type SecretRequestInput,
+  secretRequestPrivacyLabel,
   secretRequestPrivacyNote,
   secretRequestReasonParts,
 } from "@t3tools/client-runtime/secret-request";
@@ -46,6 +47,7 @@ import {
   flush,
   For,
   Match,
+  onCleanup,
   onSettled,
   Show,
   Switch,
@@ -59,6 +61,7 @@ import {
   ChevronDown,
   Eye,
   EyeOff,
+  KeyRound,
   Link,
   Lock,
   MessageSquare,
@@ -92,6 +95,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./u
 import { Input } from "./ui/Input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "./ui/InputGroup";
 import { Dialog } from "./ui/Dialog";
+import { PopoverPopup } from "./ui/Popover";
 import { Presence } from "./ui/Presence";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "./ui/Wizard";
 
@@ -173,6 +177,8 @@ const ASK_BODY =
 const ASK_NOTE = "m-0 min-w-0 px-1 text-xs text-muted-foreground";
 const ASK_ERROR = "m-0 px-1 text-xs text-destructive";
 const ASK_ACTIONS = "flex flex-wrap items-center justify-end gap-1";
+
+const SECRET_TITLE = "flex-1 truncate text-sm font-medium text-foreground";
 
 const outcomeLabel = (shown: { kind: "pending" } | { label: string }) =>
   "label" in shown ? shown.label : "";
@@ -645,7 +651,7 @@ const SecretFormBody = (props: { item: SecretRequestItem } & { state: IItemReque
       element?.setSelectionRange(start, end);
     };
     const control = (
-      <InputGroup class="min-w-0 flex-1">
+      <InputGroup>
         <Show when={prefix()}>{(name) => <VariablePrefix prefix={name()} />}</Show>
         <InputGroupInput
           ref={(element: HTMLInputElement) => elements.set(input.key, element)}
@@ -690,22 +696,20 @@ const SecretFormBody = (props: { item: SecretRequestItem } & { state: IItemReque
     if (!multiple()) return control;
     return (
       <div class="flex min-w-0 flex-col gap-1">
-        <label for={inputId(index)} class={FIELD_LABEL}>
+        <label
+          for={inputId(index)}
+          class="px-1 text-xs font-medium wrap-anywhere text-muted-foreground"
+        >
           {input.label}
         </label>
         {control}
       </div>
     );
   };
-  const saveButton = () => (
-    <Button type="submit" disabled={busy() || !complete()}>
-      Save securely
-    </Button>
-  );
 
   return (
     <form
-      class={CARD}
+      class={ASK_CARD}
       data-item-type={props.item.type}
       autocomplete="off"
       onSubmit={(event) => {
@@ -713,28 +717,39 @@ const SecretFormBody = (props: { item: SecretRequestItem } & { state: IItemReque
         if (!busy()) void send({ type: "save", values: typedValues() });
       }}
       // On click, not pointerdown, so the click that follows doesn't take focus back; a click
-      // that ends a text selection leaves it, so the reason can still be copied.
+      // that ends a text selection leaves it, so the reason can still be copied. The privacy
+      // popover is outside the form, but its clicks bubble here.
       onClick={(event) => {
         if (!(event.target instanceof Element)) return;
+        if (!event.currentTarget.contains(event.target)) return;
         if (event.target.closest("input, button, a")) return;
         if (window.getSelection()?.isCollapsed === false) return;
         const empty = inputs().findIndex((input) => !elements.get(input.key)?.value.trim());
         document.getElementById(inputId(Math.max(empty, 0)))?.focus();
       }}
     >
-      <div class="flex min-w-0 flex-col gap-1">
+      <div class="flex min-h-9 min-w-0 items-center gap-2 px-2.5 py-1.5">
+        <KeyRound aria-hidden="true" class="size-4 shrink-0 text-warning" />
         <Show
           when={multiple()}
           fallback={
-            <label for={inputId(0)} class="text-[14px] font-medium text-foreground">
+            <label for={inputId(0)} dir="auto" class={SECRET_TITLE}>
               {props.item.label}
             </label>
           }
         >
-          <p class="m-0 text-[14px] font-medium text-foreground">{props.item.label}</p>
+          <p dir="auto" class={SECRET_TITLE}>
+            {props.item.label}
+          </p>
         </Show>
+        <span id={privacyId} class="sr-only">
+          {secretRequestPrivacyNote(props.item)}
+        </span>
+        <SecretPrivacy item={props.item} describedBy={privacyId} />
+      </div>
+      <div class={ASK_BODY}>
         <Show when={reason().before !== "" || reason().link !== null}>
-          <p class="m-0 text-[14px] wrap-anywhere whitespace-pre-line text-muted-foreground">
+          <p class="min-w-0 px-1 text-sm wrap-anywhere whitespace-pre-line text-muted-foreground">
             {reason().before}
             <Show when={reason().link}>
               {(link) => (
@@ -753,43 +768,38 @@ const SecretFormBody = (props: { item: SecretRequestItem } & { state: IItemReque
             {reason().after}
           </p>
         </Show>
-      </div>
-      <Show
-        when={multiple()}
-        fallback={
-          <div class="flex min-w-0 items-center gap-2">
-            {field(inputs()[0]!, 0)}
-            {saveButton()}
+        <Show when={multiple()}>
+          <div class="flex min-w-0 flex-col gap-2">
+            <For each={inputs()}>{(input, index) => field(input, index())}</For>
           </div>
-        }
-      >
-        <div class="flex min-w-0 flex-col gap-2.5">
-          <For each={inputs()}>{(input, index) => field(input, index())}</For>
+        </Show>
+        <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+          <Show when={!multiple()}>
+            <div class={prefix() === null ? "min-w-40 flex-1" : "min-w-0 grow basis-72"}>
+              {field(inputs()[0]!, 0)}
+            </div>
+          </Show>
+          <div class="ms-auto flex max-w-full flex-wrap items-center justify-end gap-1">
+            <Button type="submit" disabled={busy() || !complete()}>
+              Save securely
+            </Button>
+            <Button
+              type="button"
+              variant="ghost-muted"
+              disabled={busy()}
+              onClick={() => void send({ type: "decline" })}
+            >
+              Decline
+            </Button>
+          </div>
         </div>
-      </Show>
-      <Show when={requestItemAnswerError()}>
-        {(error) => (
-          <p id={errorId} role="alert" class={ERROR}>
-            {error()}
-          </p>
-        )}
-      </Show>
-      <div class="flex min-w-0 items-center justify-between gap-2">
-        <p id={privacyId} class={`${NOTE} flex min-w-0 items-center gap-1.5`}>
-          <ShieldCheck class="size-3.5 flex-none" aria-hidden="true" />
-          {secretRequestPrivacyNote(props.item)}
-        </p>
-        <div class="ms-auto flex flex-none items-center gap-2">
-          <Button
-            size="xs"
-            variant="ghost-muted"
-            disabled={busy()}
-            onClick={() => void send({ type: "decline" })}
-          >
-            Decline
-          </Button>
-          <Show when={multiple()}>{saveButton()}</Show>
-        </div>
+        <Show when={requestItemAnswerError()}>
+          {(error) => (
+            <p id={errorId} role="alert" class={ASK_ERROR}>
+              {error()}
+            </p>
+          )}
+        </Show>
       </div>
     </form>
   );
@@ -802,11 +812,85 @@ const SecretForm = (props: { item: SecretRequestItem } & { state: IItemRequest }
   );
 };
 
+const HOVER_OPEN_MS = 300;
+// Long enough to cross the gap between the trigger and the popup.
+const HOVER_CLOSE_MS = 150;
+
+/** Who can read the value, in short; a hover or a press opens the whole note. */
+function SecretPrivacy(props: { item: SecretRequestItem; describedBy: string }) {
+  const [trigger, setTrigger] = createSignal<HTMLButtonElement>();
+  const [opened, setOpened] = createSignal<"hover" | "press" | null>(null);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const settle = (next: () => void, delay: number) => {
+    clearTimeout(timer);
+    timer = setTimeout(next, delay);
+  };
+  const enter = (event: PointerEvent) => {
+    if (event.pointerType === "mouse")
+      settle(() => setOpened((current) => current ?? "hover"), HOVER_OPEN_MS);
+  };
+  const leave = (event: PointerEvent) => {
+    if (event.pointerType === "mouse")
+      settle(() => setOpened((current) => (current === "hover" ? null : current)), HOVER_CLOSE_MS);
+  };
+  const close = () => {
+    clearTimeout(timer);
+    setOpened(null);
+  };
+  onCleanup(() => clearTimeout(timer));
+  return (
+    <>
+      <button
+        ref={setTrigger}
+        type="button"
+        class="-mx-1 max-w-3/5"
+        aria-haspopup="dialog"
+        aria-expanded="false"
+        aria-describedby={props.describedBy}
+        onPointerEnter={enter}
+        onPointerLeave={leave}
+        onClick={() => {
+          clearTimeout(timer);
+          setOpened((current) => (current === "press" ? null : "press"));
+        }}
+      >
+        <span class="flex min-h-6 cursor-pointer items-center gap-1.5 px-1 text-xs text-muted-foreground hover:text-foreground">
+          <ShieldCheck class="size-3.5 shrink-0" aria-hidden="true" />
+          <span class="truncate">{secretRequestPrivacyLabel(props.item)}</span>
+        </span>
+      </button>
+      <Presence when={opened() !== null && trigger()}>
+        {(anchor) => (
+          <PopoverPopup
+            anchor={anchor()}
+            side="top"
+            align="end"
+            width="sm"
+            padding="compact"
+            touchBackdrop
+            label={props.item.label}
+            // Opened by hover, it leaves focus where it is, such as in the field being typed in.
+            initialFocus={() =>
+              untrack(opened) === "hover" ? (document.activeElement as HTMLElement | null) : null
+            }
+            onClose={close}
+            onPointerEnter={enter}
+            onPointerLeave={leave}
+          >
+            <p class="text-sm font-medium wrap-anywhere">{props.item.label}</p>
+            <p class="text-xs text-muted-foreground">{secretRequestPrivacyNote(props.item)}</p>
+          </PopoverPopup>
+        )}
+      </Presence>
+    </>
+  );
+}
+
 /** The variable's name before the value; the title above shows it whole when this is cut. */
 function VariablePrefix(props: { prefix: string }) {
   return (
     <InputGroupAddon class="max-w-1/2 min-w-0 shrink-0">
-      <p class="m-0 min-w-0 truncate border-e border-border pe-3 font-mono text-[14px] text-muted-foreground">
+      <p class="min-w-0 truncate border-e border-border pe-3 font-mono text-sm text-muted-foreground">
         {props.prefix}
       </p>
     </InputGroupAddon>
