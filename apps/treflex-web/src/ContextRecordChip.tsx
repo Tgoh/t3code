@@ -49,7 +49,6 @@ import { machineName } from "./MaintenancePage";
 import { Markdown, ThreadChip, useThreadTitle } from "./Markdown";
 import { EMPTY_MEDIA_URL, type IMediaUrl, loadMediaUrl, mediaFailed } from "./markdownImage";
 import { PathIcon } from "./PathIcon";
-import { useOpenPullRequestLink } from "./pullRequestLinks";
 import { PullRequestGlyph, pullRequestLook } from "./pullRequestLook";
 import { kindOf, ReviewCommentCard } from "./ReviewComment";
 import { MachineIcon } from "./ThreadCard";
@@ -348,7 +347,6 @@ function PullRequestChip(props: {
       sourceControlClients.get(undefined)
     ).changeRequest.singular;
   const url = () => (/^https?:\/\//i.test(props.metadata.url) ? props.metadata.url : undefined);
-  const openLink = useOpenPullRequestLink();
   return (
     <button
       type="button"
@@ -357,10 +355,9 @@ function PullRequestChip(props: {
       aria-label={`Open ${look()} ${term()} #${props.metadata.number}: ${props.metadata.title}`}
       data-tip={`${props.metadata.title}\n${props.metadata.headBranch} → ${props.metadata.baseBranch}`}
       data-markdown-copy={props.copy}
-      onClick={(event) => {
+      onClick={() => {
         const address = url();
-        if (address === undefined || openLink(event, address)) return;
-        window.open(address, "_blank", "noopener,noreferrer");
+        if (address !== undefined) window.open(address, "_blank", "noopener,noreferrer");
       }}
     >
       <PullRequestGlyph look={look()} />

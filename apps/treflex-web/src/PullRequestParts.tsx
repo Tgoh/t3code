@@ -6,31 +6,15 @@ import {
 } from "@t3tools/client-runtime/pull-request-reactions";
 import type { PullRequestDetail, PullRequestReaction } from "@t3tools/contracts";
 import type { JSX } from "@solidjs/web";
-import {
-  type Accessor,
-  createContext,
-  createEffect,
-  createMemo,
-  For,
-  onSettled,
-  Show,
-  untrack,
-  useContext,
-} from "solid-js";
+import { type Accessor, createContext, For, onSettled, Show, untrack, useContext } from "solid-js";
 import { useDispatch, useProvider, useSelect } from "treflex-solid";
 
 import Environment from "./Environment";
 import { minute } from "./Infrastructure/clock";
-import { isEditable } from "./keybindings";
 import { addCommentToChat } from "./LinkedPullRequests";
 import { type IPullRequestPanel, pullRequestKey, refreshPullRequest } from "./PullRequest";
 import { commentRecord, pullRequestRecord } from "./pullRequestContext";
-import {
-  type IConversationItem,
-  itemComments,
-  type IThreadItem,
-  linkedComment,
-} from "./pullRequestConversation";
+import type { IConversationItem, IThreadItem } from "./pullRequestConversation";
 import { changeRequestTerms } from "./pullRequestLook";
 import type { IHostMarkdown } from "./pullRequestMarkdown";
 import { timestampFormat } from "./Settings";
@@ -45,14 +29,6 @@ export interface IPullRequestPage {
   detail: Accessor<PullRequestDetail>;
   host: IHostMarkdown;
   addToChat: (item: IConversationItem) => void;
-  /** The id of the comment the last link followed here names. */
-  linked: Accessor<string | null>;
-  /**
-   * Names the fold that holds these: one a link points into gets a name of its own for each time
-   * it's followed, so it opens again after being folded.
-   */
-  foldName: (name: string, items: readonly IConversationItem[]) => string;
-  isLinked: (items: readonly IConversationItem[]) => boolean;
 }
 
 const PageContext = createContext<IPullRequestPage>();
@@ -67,17 +43,7 @@ export function PullRequestPage(props: {
 }) {
   const session = useProvider(ThreadSession);
   const dispatch = useDispatch();
-  const linked = createMemo(() => {
-    const { Place, Activity } = props.panel;
-    return Place === null || Activity === null ? null : linkedComment(Place.Url, Activity);
-  });
-  const isLinked = (items: readonly IConversationItem[]) =>
-    linked() !== null &&
-    items.some((item) => itemComments(item).some((comment) => comment.id === linked()));
   const page: IPullRequestPage = {
-    linked,
-    isLinked,
-    foldName: (name, items) => (isLinked(items) ? `${name}:${props.panel.Place?.Id}` : name),
     panel: () => props.panel,
     detail: () => props.detail,
     host: untrack(() => props.host),
@@ -186,92 +152,44 @@ export const lastScroll = (panel: IPullRequestPanel, tab: string): number =>
 
 const SCROLL_INTENT = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
 
-// Follows holdScrollTop and holdLinkedNodeInView in
-// apps/web/src/components/pullRequest/holdLinkedNodeInView.ts.
-/** Keeps the scroller where `align` puts it while its content loads, until the person scrolls. */
-function holdScroll(scroller: HTMLElement, align: () => void, onStop?: () => void): () => void {
+// Follows holdScrollTop in apps/web/src/components/pullRequest/holdLinkedNodeInView.ts.
+/** Keeps the scroller at `top` while the content that reached it loads, until the person scrolls. */
+function holdScroll(scroller: HTMLElement, top: number, onStop: () => void): () => void {
   const controller = new AbortController();
-  const observer = new ResizeObserver(align);
+  const observer = new ResizeObserver(() => {
+    scroller.scrollTop = top;
+  });
   const stop = () => {
     observer.disconnect();
     controller.abort();
-    onStop?.();
+    onStop();
   };
   for (const child of scroller.children) observer.observe(child);
   for (const type of SCROLL_INTENT)
     scroller.addEventListener(type, stop, { passive: true, signal: controller.signal });
-  align();
+  scroller.scrollTop = top;
   return stop;
 }
 
-export interface IFoundPlace {
-  Node: HTMLElement;
-  /** How far below the scroller's top it goes. */
-  Offset: () => number;
-}
-
-/** The last place each tab went to for a link, for this page's life. */
-const wentTo = new Map<string, number>();
-
-/** A tab's scroller, which comes back where it was left, or goes to the place a link names. */
+/** A tab's scroller, which comes back where it was left. */
 export function TabScroller(props: {
   /** Names the position: the tab, and its order where that decides what's at a height. */
   name: string;
   class?: string;
-  /** Finds the place a link names, once it's drawn. Fixed for the mount. */
-  find: (url: string, scroller: HTMLElement) => IFoundPlace | null;
   onScroll: (scroller: HTMLElement) => void;
   children: JSX.Element;
 }) {
-  const { panel, detail } = usePage();
+  const { panel } = usePage();
   let element: HTMLDivElement | undefined;
   let holding = false;
-  let stop: (() => void) | undefined;
-  let mounting = true;
-  const find = untrack(() => props.find);
-  const left = untrack(() => lastScroll(panel(), props.name));
-  const awaited = () => {
-    const { Place, $Id } = panel();
-    return Place !== null && wentTo.get($Id) !== Place.Id ? { ...Place, Panel: $Id } : null;
-  };
-  createEffect(
-    () => [panel().Place?.Id, panel().Activity, detail().body],
-    () => {
-      const scroller = element;
-      if (scroller === undefined) return;
-      const place = untrack(awaited);
-      const back = mounting || holding ? left : 0;
-      if (place === null && (back === 0 || holding)) return;
-      mounting = false;
-      stop?.();
-      holding = back > 0;
-      let found: IFoundPlace | null = null;
-      stop = holdScroll(
-        scroller,
-        () => {
-          if (found === null && place !== null) {
-            // A fold that opens for the link draws what it holds later.
-            found = find(place.Url, scroller);
-            if (found !== null) {
-              holding = false;
-              wentTo.set(place.Panel, place.Id);
-              if (!isEditable(document.activeElement)) found.Node.focus({ preventScroll: true });
-            }
-          }
-          if (found === null) {
-            if (back > 0) scroller.scrollTop = back;
-          } else if (found.Node.isConnected) {
-            const { top } = found.Node.getBoundingClientRect();
-            scroller.scrollTop += top - scroller.getBoundingClientRect().top - found.Offset();
-          }
-        },
-        () => {
-          holding = false;
-        },
-      );
-    },
-  );
-  onSettled(() => () => stop?.());
+  onSettled(() => {
+    const top = untrack(() => lastScroll(panel(), props.name));
+    if (element === undefined || top === 0) return undefined;
+    holding = true;
+    return holdScroll(element, top, () => {
+      holding = false;
+    });
+  });
   return (
     <div
       ref={(held) => {

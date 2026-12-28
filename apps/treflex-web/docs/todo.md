@@ -86,7 +86,7 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
 - **Pull requests.** The tab reads a pull request. What remains, each piece able to go live alone:
   - Acting on one: approve, merge, comment, reply, resolve, react, edit, reviewers and labels, update the branch, the stack menu, the Fix buttons, and the notice that new commits were pushed.
   - The Pull requests page, its footer button and command palette entry, and saved views.
-  - Links to one in chat: the hover card, and linking or unlinking it from the right-click menu.
+  - Links to one in chat: opening them in the tab, with the "Open pull requests in T3 Code" switch (built, waiting for Tam); the hover card; and linking or unlinking it from the right-click menu.
   - In all Markdown, a `<picture>`'s dark image in a dark theme; and `> [!NOTE]` quotes as titled notes in chat and files, which only pull request text has.
   - The Code, Guide and Artifacts tabs, on the diff panel. With Code, links to a file, line or commit open here too.
 - **Right panel surfaces.** What's left in the panel's tabs:

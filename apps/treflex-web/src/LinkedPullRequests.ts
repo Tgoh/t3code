@@ -40,12 +40,7 @@ import {
 } from "./Infrastructure/pullRequests";
 import { ServerError } from "./Infrastructure/serverError";
 import type { IWireProject } from "./Infrastructure/wire";
-import {
-  getDefaultPullRequestPanel,
-  goToPlace,
-  type IPullRequestPanel,
-  pullRequestKey,
-} from "./PullRequest";
+import { getDefaultPullRequestPanel, type IPullRequestPanel, pullRequestKey } from "./PullRequest";
 import { checksState } from "./pullRequestChecks";
 import { openSurface, pullRequestsOf } from "./RightPanel";
 import { appendContextRecords, type IThreadSession, panelChanged } from "./ThreadSession";
@@ -211,8 +206,6 @@ export const openPullRequest = action(function* openPullRequest(
   reference: IPullRequestReference,
   url: string | null,
   fromList: boolean,
-  /** The address of a place in it to go to. */
-  place: string | null = null,
 ): ActionGenerator {
   const { Right } = draft.Panels;
   const key = pullRequestKey(reference);
@@ -223,7 +216,6 @@ export const openPullRequest = action(function* openPullRequest(
     (yield* entity<IPullRequestPanel>(
       getDefaultPullRequestPanel(draft.EnvironmentId, reference, url, fromList),
     ));
-  if (place !== null) yield* goToPlace(panel, place);
   openSurface(Right, { Kind: "pullRequest", Panel: panel });
   yield* panelChanged(draft);
 });
@@ -261,14 +253,6 @@ export const getDefaultLinkPreview = (environmentId: string): Omit<ILinkPreview,
   PullRequest: null,
 });
 
-/** The projects as client-runtime matches a pull request's address against them. */
-export const linkProjects = (environmentId: string, projects: Record<string, IWireProject>) =>
-  Object.values(projects).map((project) => ({
-    id: project.id,
-    environmentId: environmentId as EnvironmentId,
-    repositoryIdentity: project.repositoryIdentity,
-  })) as Parameters<typeof resolvePullRequestPreviewTarget>[0]["projects"];
-
 /** The project the server reads a pull request through, or null when none here holds its repository. */
 export function previewReference(
   environmentId: string,
@@ -278,7 +262,11 @@ export function previewReference(
 ): IPullRequestReference | null {
   const target = resolvePullRequestPreviewTarget({
     environmentId: environmentId as EnvironmentId,
-    projects: linkProjects(environmentId, projects),
+    projects: Object.values(projects).map((project) => ({
+      id: project.id,
+      environmentId: environmentId as EnvironmentId,
+      repositoryIdentity: project.repositoryIdentity,
+    })) as Parameters<typeof resolvePullRequestPreviewTarget>[0]["projects"],
     pullRequestsEnabled: true,
     url,
     projectId: (projectId ?? undefined) as ProjectId | undefined,

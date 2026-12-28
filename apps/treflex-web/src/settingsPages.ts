@@ -625,8 +625,8 @@ const CHAT: ISettingsSection[] = [
   },
 ];
 
-// Follows DiffsSettingsPanel in SettingsPanels.tsx, leaving out the setting that opens panels
-// proactively.
+// Follows DiffsSettingsPanel in SettingsPanels.tsx, leaving out its Pull requests section, whose
+// two settings act on panels this client doesn't have.
 const DIFFS: ISettingsSection[] = [
   {
     Title: "Diffs",
@@ -686,20 +686,6 @@ const DIFFS: ISettingsSection[] = [
           ],
         },
         Default: DEFAULT_CLIENT_SETTINGS.diffColorScheme,
-        Applied: true,
-      }),
-    ],
-  },
-  {
-    Title: "Pull requests",
-    Rows: [
-      clientRow("pullRequestLinksOpenInApp", {
-        Id: "pullRequestLinksOpenInApp",
-        Title: "Open pull requests in T3 Code",
-        Description:
-          "Clicking a pull request link opens it in T3 Code. Turn off to open pull request links like any other link, on your git host.",
-        Control: switchControl,
-        Default: DEFAULT_CLIENT_SETTINGS.pullRequestLinksOpenInApp,
         Applied: true,
       }),
     ],
