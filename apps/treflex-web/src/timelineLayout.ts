@@ -16,6 +16,7 @@ import { isCompactPrompt } from "./compaction";
 import { embedOf } from "./embeds";
 import type { IWireTurnItem } from "./Infrastructure/wire";
 import type { IOpenThread } from "./OpenThread";
+import { attribution, fromItem } from "./userMessage";
 import { workEntryIsVisibleInGroup, workLogEntryIsToolLike, workLogEntry } from "./workLog";
 
 /**
@@ -59,6 +60,8 @@ export interface IEntryFacts {
   Child: string | null;
   /** A steer the provider hasn't placed in the transcript yet. */
   PendingSteer: boolean;
+  /** A steer from the person using this client, not a guest, an agent or an automation. */
+  OwnSteer: boolean;
   /** A subagent's provider turn, which with its run decides the subagents it groups with. */
   Turn: string | null;
   /** A tool call the Tool calls in chat setting can hide, and whether it succeeded. */
@@ -251,6 +254,7 @@ export function entryFacts(
       item.type === "subagent" && (item.status === "failed" || item.status === "waiting"),
     Child: item.type === "subagent" ? item.childThreadId : null,
     PendingSteer: item.type === "user_message" && isSteer(item) && item.status === "pending",
+    OwnSteer: item.type === "user_message" && isSteer(item) && attribution(fromItem(item)) === null,
     Turn: item.type === "subagent" ? item.providerTurnId : null,
     AttemptId: attempt?.Id ?? null,
     Superseded: attempt?.Status === "superseded",
@@ -375,7 +379,15 @@ const INLINE_AGENT_LIMIT = 3;
 
 export type ILayoutRow =
   /** `Files` is the id of the run's checkpoint, whose changed files a reply shows below its text. */
-  | { Kind: "item"; Key: string; Id: string; Meta: boolean; Files?: string }
+  | {
+      Kind: "item";
+      Key: string;
+      Id: string;
+      Meta: boolean;
+      Files?: string;
+      /** The row above is one of the person's steers too, so this one leaves its label out. */
+      ContinuesSteer?: true;
+    }
   | { Kind: "single"; Key: string; Id: string }
   | { Kind: "group"; Key: string; Ids: string[]; Expanded: boolean; At: string }
   | { Kind: "subagents"; Key: string; Ids: string[]; More: IAgentMore | null }
@@ -1128,7 +1140,19 @@ export function layoutResponse(input: IResponseInput): ILayoutRow[] {
   if (headerIndex >= entries.length) pushPendingFold();
   for (const steer of pendingSteers)
     push({ Kind: "item", Key: steer.Id, Id: steer.Id, Meta: false }, steer.RunId, "message");
-  return placeMeta(rows, rowRuns);
+  return labelFirstSteers(placeMeta(rows, rowRuns), shown);
+}
+
+// Follows continuesSteer in deriveMessagesTimelineRows.
+function labelFirstSteers(rows: ILayoutRow[], entries: ReadonlyArray<IEntryFacts>): ILayoutRow[] {
+  const steers = new Set(entries.flatMap((entry) => (entry.OwnSteer ? [entry.Id] : [])));
+  if (steers.size < 2) return rows;
+  const isOwnSteer = (row: ILayoutRow | undefined) => row?.Kind === "item" && steers.has(row.Id);
+  return rows.map((row, index) =>
+    row.Kind === "item" && isOwnSteer(row) && isOwnSteer(rows[index - 1])
+      ? { ...row, ContinuesSteer: true }
+      : row,
+  );
 }
 
 function isTerminal(entries: ReadonlyArray<IEntryFacts>, index: number): boolean {

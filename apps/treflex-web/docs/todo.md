@@ -84,7 +84,7 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
   - Built pages with parts missing: the icon, new-thread defaults, actions and checkout grouping in Projects; themes, fonts and the other display settings in Appearance; the archive's right-click menu.
 - **Usage.** The usage limit recovery banner in a thread.
 - **Voice input.** Cloud destinations, transcript cleanup, the dictionary, language, microphone and hardware settings, hold to talk, and dictating into a question's own answer and the comment cards.
-- **Chat and timeline.** The minimap, find in thread, the scroll-to-end summary, reply, prompt links, forking any finished reply, the thread link's hover card, automation titles and their link, guest names, the timestamp setting, and "Open settings" and "Project settings" in the palette.
+- **Chat and timeline.** The minimap, find in thread, the scroll-to-end summary, reply, prompt links, forking any finished reply, and the thread link's hover card.
 - **Device panel** (`apps/web/src/components/device`). A simulator or emulator in the right panel, which the launcher and the "+" menu list but disable, and a device in the floating player.
 - **Browser tab tools,** if this client ever runs in the desktop app, the only place stock has them: finding text in a page, annotating and picking elements, screenshots and recording, and muting a tab.
 

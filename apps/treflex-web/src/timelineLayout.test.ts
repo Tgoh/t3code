@@ -428,6 +428,26 @@ describe("the timeline's turn folds", () => {
       ...settledShape.slice(2),
     ]);
   });
+
+  it("labels the first of the person's steers in a row, and one after anything else", () => {
+    const steer = (id: string, second: number, fields: Record<string, unknown> = {}) =>
+      user(id, second, { runId: "run-1", inputIntent: "steer", ...fields });
+    const rows = layout([
+      user("u", 0),
+      steer("s1", 1),
+      steer("s2", 2),
+      steer("s3", 3),
+      steer("agent", 4, { createdBy: "agent", creationSource: "mcp" }),
+      steer("s4", 5),
+      reply("a", 6),
+      steer("s5", 7),
+      reply("b", 8),
+    ]);
+    const continuing = rows.flatMap((row) =>
+      row.Kind === "item" && row.ContinuesSteer === true ? [row.Id] : [],
+    );
+    expect(continuing).toEqual(["s2", "s3"]);
+  });
 });
 
 describe("a compaction", () => {
