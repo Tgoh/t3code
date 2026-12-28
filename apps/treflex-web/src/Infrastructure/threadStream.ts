@@ -11,8 +11,8 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import type { ResourceImplementation } from "treflex";
 
+import { readBoundedThread } from "./boundedThread";
 import { followItems } from "./followItems";
-import { threadMissing } from "./missingThread";
 import { encodeThreadItem } from "./threadItemCodec";
 import { type IThreadCopy, threadCopy } from "./threadCopy";
 import type { IWireThreadItem } from "./wire";
@@ -76,7 +76,12 @@ export const threadStream: ResourceImplementation<"threadStream"> = (params, r) 
           r.status("retrying");
           if (!checked) {
             checked = true;
-            if (await threadMissing(params.ThreadId)) return r.emit({ Missing: true });
+            const read = await readBoundedThread(params.ThreadId);
+            if (read === "missing") return r.emit({ Missing: true });
+            if (read !== null && read.snapshotSequence >= cursor) {
+              await r.emit({ Item: { kind: "snapshot", ...read } });
+              cursor = read.snapshotSequence;
+            }
           }
           const failure = loadFailureText(cause);
           if (cursor > 0 || failure === reported) return;

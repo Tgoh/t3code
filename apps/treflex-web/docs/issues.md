@@ -34,7 +34,7 @@ The RPC client decodes each stream item into `DateTime`s and the app encodes it 
 
 ## Mismatch: a thread not opened here before waits for the server
 
-Both clients show the sidebar's list and any thread they've kept on the device at once and resume from there, and both ask the socket first for a thread they haven't. Stock also keeps the latest page of threads that finish while nobody views them, and the server's config, without which this client shows a model's slug for its name until the socket connects. When the socket's first try fails, stock loads the snapshot over HTTP, where this client asks HTTP only whether the thread exists and tries the socket again.
+Both clients show the sidebar's list and any thread they've kept on the device at once and resume from there, and both ask the socket first for a thread they haven't. Stock also keeps the latest page of threads that finish while nobody views them, and the server's config, without which this client shows a model's slug for its name until the socket connects.
 
 ## Mismatch: `thread.removed` doesn't say why
 

@@ -1,4 +1,8 @@
-import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  OrchestrationV2GetThreadProjectionError,
+  ThreadId,
+} from "@t3tools/contracts";
 import { fireResource, fireTimer, settled } from "treflex";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -32,8 +36,11 @@ const device = vi.hoisted(() => ({ copy: null as unknown }));
 vi.mock("./deviceCache", () => ({
   readCopy: async () => device.copy,
 }));
+const page = vi.hoisted(() => ({ answer: null as unknown }));
+vi.mock("./boundedThread", () => ({ readBoundedThread: async () => page.answer }));
 beforeEach(() => {
   device.copy = null;
+  page.answer = null;
 });
 
 async function keeping(commands: IEffectStubs = {}) {
@@ -275,6 +282,37 @@ describe("the thread stream", () => {
       const { resource, opened } = start();
       expect(await opened).not.toHaveProperty("afterSequence");
       expect(resource.messages).toHaveLength(held === null ? 1 : 2);
+      resource.close();
+    }
+  });
+
+  it.each([
+    ["shows the page read over HTTP", copyOf(emptyProjection(), 9), ["Resubscribing", "Item"]],
+    ["says the thread is missing", "missing", ["Resubscribing", "Missing"]],
+    ["says it failed when HTTP can't be read either", null, ["Resubscribing", "Failed"]],
+  ] as const)("%s when the socket refuses the thread", async (_name, answer, expected) => {
+    page.answer = answer;
+    const sessions = sessionSwap();
+    sessions.current.refuse(
+      ORCHESTRATION_V2_WS_METHODS.subscribeThread,
+      new OrchestrationV2GetThreadProjectionError({
+        threadId: ThreadId.make(THREAD_ID),
+        message: "It could not be read.",
+      }),
+    );
+    const resource = startResource((r) =>
+      threadStream({ EnvironmentId: ENVIRONMENT_ID, ThreadId: THREAD_ID }, r),
+    );
+    try {
+      await resource.until(() => resource.messages.length >= expected.length);
+      expect(resource.messages.map((message) => Object.keys(message as object)[0])).toEqual(
+        expected,
+      );
+      if (answer !== null && answer !== "missing")
+        expect(resource.messages.at(-1)).toMatchObject({
+          Item: { kind: "snapshot", snapshotSequence: 9 },
+        });
+    } finally {
       resource.close();
     }
   });

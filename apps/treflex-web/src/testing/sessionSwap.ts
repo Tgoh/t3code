@@ -43,6 +43,8 @@ export interface IFakeSession {
   opened(tag: string): Promise<unknown>;
   /** Sends `value` down this session's `tag` stream. */
   push(tag: string, value: unknown): void;
+  /** Fails every `tag` stream opened from now on with `error`. */
+  refuse(tag: string, error: unknown): void;
   /** Resolves once this session's `tag` stream has ended. */
   ended(tag: string): Promise<void>;
   /** Inputs of this session's unary `tag` requests. */
@@ -55,6 +57,7 @@ function fakeSession(config: unknown): IFakeSession {
   const queues = new Map<string, Queue.Queue<unknown>>();
   const inputs = new Map<string, unknown[]>();
   const closed = new Set<string>();
+  const refused = new Map<string, unknown>();
   const changed = signals();
   const queue = (tag: string) => {
     let held = queues.get(tag);
@@ -70,6 +73,7 @@ function fakeSession(config: unknown): IFakeSession {
   };
   const open = (tag: string, input: unknown) => {
     record(tag, input);
+    if (refused.has(tag)) return Stream.fail(refused.get(tag));
     return Stream.fromQueue(queue(tag)).pipe(
       Stream.ensuring(
         Effect.sync(() => {
@@ -104,6 +108,7 @@ function fakeSession(config: unknown): IFakeSession {
       return inputs.get(tag)![0];
     },
     push: (tag, value) => Effect.runSync(Queue.offer(queue(tag), value)),
+    refuse: (tag, error) => void refused.set(tag, error),
     ended: (tag) => changed.until(() => closed.has(tag)),
     requests: (tag) => inputs.get(tag) ?? [],
   };
