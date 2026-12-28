@@ -56,14 +56,34 @@ export interface ITranscript {
   Locale: string;
 }
 
-/** What in a thread a transcript goes into, when it isn't the message box. */
-export type IDictationField =
+/** A text field in a thread. */
+export type IThreadField =
   | { Kind: "answer"; RequestId: string; QuestionId: string }
   | { Kind: "diffNote" | "fileNote"; NoteId: string };
+
+/** A comment box on an issue or a pull request, which needn't be in a thread. */
+export interface IPanelField {
+  Kind: "issueComment" | "pullComment" | "pullReview" | "reply" | "lineComment";
+  PanelId: string;
+  /** Which conversation a reply is in, or the lines a comment is on; empty for the others. */
+  Part: string;
+  ProjectId: string;
+  /** Names the issue or pull request while its box is off screen. */
+  Title: string;
+}
+
+/** What a transcript goes into, when it isn't the message box. */
+export type IDictationField = IThreadField | IPanelField;
+
+export const isPanelField = (field: IDictationField): field is IPanelField => "PanelId" in field;
+
+/** Stands in for the thread of an `IPanelField`; null would say nothing is recording. */
+export const NO_THREAD = "";
 
 /** Names a draft that can be dictated into; without a `field` it's the thread's message. */
 export function draftOwner(threadId: string, field?: IDictationField | null): string {
   if (field == null) return threadId;
+  if (isPanelField(field)) return JSON.stringify([field.Kind, field.PanelId, field.Part]);
   const name = field.Kind === "answer" ? [field.RequestId, field.QuestionId] : [field.NoteId];
   return JSON.stringify([threadId, field.Kind, ...name]);
 }

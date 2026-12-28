@@ -83,7 +83,7 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
   - Built pages with parts missing: stock's Repositories (tracked folders) and Worktree layout (`t3.json` worktree commands, with its approval rules copied exactly) in Projects; themes, environment identification, panel animations, HTML preview width and sidebar row layout in Appearance; the archive's right-click menu.
   - Interface font size: needs this client's fixed pixel text sizes made relative first, in a commit of its own that changes nothing at the default size.
   - Language: this client's own text is all English, so the select needs the whole client translated first.
-- **Voice input.** Cloud destinations, comparing, searching, linking and removing models, and dictating into the comment boxes on issues and pull requests.
+- **Voice input.** Cloud destinations, and comparing, searching, linking and removing models.
 - **Chat and timeline.** The minimap and find in thread.
 - **Device panel** (`apps/web/src/components/device`). What remains:
   - A device in the floating player, and a device an agent opens coming up by itself.
