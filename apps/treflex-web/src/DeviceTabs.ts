@@ -1,9 +1,18 @@
 // Follows the thread's half of apps/web/src/components/device/DevicePanel.tsx, and openDevice,
 // renameDevice and closeStoppedDevice in apps/web/src/rightPanelStore.ts.
 import type { DeviceSummary } from "@t3tools/contracts";
-import { action, type ActionGenerator, attempt, handOff, open, type OpenGenerator } from "treflex";
+import {
+  action,
+  type ActionGenerator,
+  attempt,
+  handOff,
+  open,
+  type OpenGenerator,
+  select,
+} from "treflex";
 
 import { openDeviceEffect, powerOffDeviceEffect } from "./Infrastructure/devices";
+import { panelIsSheetEffect } from "./Infrastructure/panelLayout";
 import { ServerError } from "./Infrastructure/serverError";
 import {
   deviceSurfaceId,
@@ -13,7 +22,14 @@ import {
   removeSurfaces,
   surfaceOf,
 } from "./RightPanel";
-import { closeSurfaces, type IThreadSession, panelChanged, panelFollowed } from "./ThreadSession";
+import {
+  autoFloats,
+  closeSurfaces,
+  floatDevice,
+  type IThreadSession,
+  panelChanged,
+  panelFollowed,
+} from "./ThreadSession";
 
 /** What a thread is waiting on a device for, or why that failed. */
 export interface IDeviceWork {
@@ -31,6 +47,45 @@ export const openDevicePicker = action(function* openDevicePicker(
 ): ActionGenerator {
   openSurface(draft.Panels.Right, { Kind: "device", Target: null, Title: null });
   yield* panelChanged(draft);
+});
+
+/** Shows a device the thread has open in the panel. */
+export const showDevice = action(function* showDevice(
+  draft: IThreadSession,
+  target: IDeviceTarget,
+): ActionGenerator {
+  openDeviceSurface(draft.Panels.Right, { ...target });
+  yield* panelChanged(draft);
+});
+
+// Follows applyDeviceSnapshot in apps/web/src/components/preview/agentOpenedPreviews.ts.
+/**
+ * Shows a device the thread has just opened, unless the person is opening it here. `askedFor` is the
+ * id it was opened by, which starting it may change.
+ */
+export const showOpenedDevice = action(function* showOpenedDevice(
+  draft: IThreadSession,
+  device: DeviceSummary,
+  askedFor: string,
+): ActionGenerator {
+  if (yield* panelIsSheetEffect()) return;
+  const pending = draft.Device?.Pending;
+  if (pending?.hostId === device.hostId && pending.id === askedFor) return;
+  const target: IDeviceTarget = {
+    HostId: device.hostId,
+    DeviceId: device.id,
+    Platform: device.platform,
+    Name: device.name,
+  };
+  if (yield* select(autoFloats, draft)) {
+    floatDevice(draft, target);
+    return;
+  }
+  const { Right } = draft.Panels;
+  const id = deviceSurfaceId(target);
+  if (surfaceOf(Right, id) !== null || Right.ClosedDevices.includes(id)) return;
+  openDeviceSurface(Right, target);
+  yield* panelFollowed(draft);
 });
 
 /** Opens a device in the thread, starting it if it's stopped, and gives it `surfaceId`'s tab. */

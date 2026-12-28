@@ -449,7 +449,7 @@ describe("floating a browser tab over the chat", () => {
     expect(shown()).toBe("popup");
     // The end of a drag that began on the first page.
     await done(server.runtime.dispatch(placeFloat, browser().$Id, "a", { x: 1, y: 1 }, 1));
-    expect(browser().Float).toEqual({ TabId: "popup", Place: place, Width: 400 });
+    expect(browser().Float).toEqual({ Id: "popup", Place: place, Width: 400 });
   });
 
   it("goes with its tab", async () => {
