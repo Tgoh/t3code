@@ -52,6 +52,7 @@ import {
 } from "./navigationEntries";
 import { RemoveProjectDialog } from "./ProjectFolder";
 import { ProjectIconRow } from "./ProjectIconSettings";
+import { ProjectRepositories, ProjectWorktreeLayout } from "./ProjectRepositories";
 import { ChooseProject, ProjectCheckouts, ProjectDefaults } from "./ProjectSections";
 import { RetentionControl } from "./RetentionControl";
 import { ScheduledTasksSettings } from "./ScheduledTasksSettings";
@@ -1343,6 +1344,8 @@ const ProjectsPage = (props: { scope: string | null; onScope: (projectId: string
               />
             </SettingsSection>
             <ProjectDefaults project={current} />
+            <ProjectRepositories project={current} />
+            <ProjectWorktreeLayout project={current} />
             <ProjectCheckouts project={current} />
             <SettingsSection title="Danger">
               <SettingsRowFrame

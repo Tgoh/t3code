@@ -9,15 +9,7 @@ import {
   hasTrailingPathSeparator,
   isExplicitRelativeProjectPath,
 } from "@t3tools/client-runtime/state/projects";
-import { type ActionGenerator, attempt, type Entity, action } from "treflex";
-import {
-  useInFlight,
-  useProvider,
-  useDispatch,
-  useEntity,
-  useSelect,
-  createProvider,
-} from "treflex-solid";
+import { useInFlight, useProvider, useDispatch, useEntity, useSelect } from "treflex-solid";
 import {
   createEffect,
   createMemo,
@@ -68,13 +60,12 @@ import Environment, {
   currentProjectRoot,
   newProject,
 } from "./Environment";
-import { ServerError } from "./Infrastructure/serverError";
+import FolderPicker, { browse, emptyFolderPicker } from "./folderPicker";
 import type { IFolderOwner } from "./Infrastructure/threadWorkspace";
 import { arrowStep, stepHighlight } from "./listNavigation";
 import { moveThread } from "./moveThread";
 import { CornerLeftUp, Folder, FolderGit2, FolderPlus, Link } from "./icons";
 import { toastManager } from "./ui/toastStore";
-import { browseFoldersEffect, type IFolderListing } from "./Infrastructure/commandEffects";
 import {
   CommandDialog,
   CommandDialogPopup,
@@ -97,32 +88,6 @@ const UNKNOWN_SETTINGS: IAddProjectSettings = {
   NewProjectsRoot: null,
   Os: "",
 };
-
-interface IFolderPicker extends Entity<IFolderPicker> {
-  Path: string | null;
-  Listing: IFolderListing | null;
-  Error: string | null;
-}
-
-const browse = action(
-  function* browse(
-    draft: IFolderPicker,
-    environmentId: string,
-    path: string,
-    cwd: string | null,
-  ): ActionGenerator {
-    draft.Path = path;
-    draft.Listing = null;
-    draft.Error = null;
-    const [failure, listing] = yield* attempt(
-      browseFoldersEffect({ EnvironmentId: environmentId, PartialPath: path, Cwd: cwd }),
-      ServerError,
-    );
-    if (failure) draft.Error = failure.message;
-    else draft.Listing = listing;
-  },
-  { whileRunning: "restart" },
-);
 
 type IView =
   | { Kind: "sources" }
@@ -218,11 +183,7 @@ export function AddProjectPalette(props: {
       ? ""
       : getCloneDirectoryLeafName(remote, (settings() ?? UNKNOWN_SETTINGS).GhqCloneLayout);
   };
-  const picker = useProvider(FolderPickerProvider, () => ({
-    Path: null,
-    Listing: null,
-    Error: null,
-  }));
+  const picker = useProvider(FolderPicker, emptyFolderPicker);
   const pickerState = useEntity(picker);
   const directoryOf = (held: IView, text: string) =>
     held.Kind === "folder" || held.Kind === "clone-dest"
@@ -657,5 +618,3 @@ export function AddProjectPalette(props: {
     </CommandDialog>
   );
 }
-
-const FolderPickerProvider = createProvider<IFolderPicker>("FolderPicker", { component: true });

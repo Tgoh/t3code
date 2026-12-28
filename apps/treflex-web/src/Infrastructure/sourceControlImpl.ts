@@ -54,7 +54,9 @@ import {
   type IDiffSource,
   initGitEffect,
   type IReadPatch,
+  layoutCommandsEffect,
   listBranchesEffect,
+  listFoldersEffect,
   openWithEditorEffect,
   publishHostEffect,
   publishProvidersEffect,
@@ -64,6 +66,7 @@ import {
   refreshVcsStatusEffect,
   resolvePullRequestEffect,
   runScriptEffect,
+  scanFoldersEffect,
   switchBranchEffect,
   tracksGitEffect,
   unapprovedLayoutEffect,
@@ -565,6 +568,32 @@ export const unapprovedLayoutImpl = implementation(unapprovedLayoutEffect, async
     .map(({ kind, command }) => ({ Kind: kind, Command: command }));
 });
 
+export const layoutCommandsImpl = implementation(layoutCommandsEffect, async (input) => {
+  const { commands } = await runCommand(filesystem.readLayoutCommands, {
+    environmentId: EnvironmentId.make(input.EnvironmentId),
+    input: { projectId: ProjectId.make(input.ProjectId) },
+  });
+  return commands;
+});
+
+export const listFoldersImpl = implementation(listFoldersEffect, async (input, action) => {
+  const { folders } = await inEnvironment(
+    input.EnvironmentId,
+    request(WS_METHODS.workspaceListFolders, { projectId: ProjectId.make(input.ProjectId) }),
+    action?.signal,
+  );
+  return folders;
+});
+
+export const scanFoldersImpl = implementation(scanFoldersEffect, async (input, action) => {
+  const { folders } = await inEnvironment(
+    input.EnvironmentId,
+    request(WS_METHODS.workspaceScanFolders, { workspaceRoot: input.WorkspaceRoot }),
+    action?.signal,
+  );
+  return folders;
+});
+
 export const approveLayoutImpl = implementation(approveLayoutEffect, async (input) => {
   await runCommand(filesystem.approveLayoutCommands, {
     environmentId: EnvironmentId.make(input.EnvironmentId),
@@ -577,6 +606,9 @@ export const approveLayoutImpl = implementation(approveLayoutEffect, async (inpu
 
 export const sourceControlImplementations = [
   unapprovedLayoutImpl,
+  layoutCommandsImpl,
+  listFoldersImpl,
+  scanFoldersImpl,
   approveLayoutImpl,
   openWithEditorImpl,
   refreshVcsStatusImpl,

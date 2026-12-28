@@ -370,6 +370,10 @@ export async function connect({
     branchChanges: () => null,
     // An open thread and a new one read their project's t3.json, which this project doesn't have.
     readProjectFile: () => ({ Kind: "error", Message: "not found" }),
+    // A picked project's settings read these.
+    listFolders: () => [],
+    scanFolders: () => [],
+    layoutCommands: () => [],
     reportActivity: () => "sent",
     // Opening the Usage, Archive, Tools or Source control page reads it.
     listMcpServers: () => ({ enabled: true, servers: [] }),
