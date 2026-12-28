@@ -8,7 +8,7 @@ import { page } from "vite-plus/test/browser";
 import "./index.css";
 import Dictation from "./Dictation";
 import Environment from "./Environment";
-import type { IWireTurnItem } from "./Infrastructure/wire";
+import type { IWireHistoryPage, IWireTurnItem } from "./Infrastructure/wire";
 import Shell from "./Shell";
 import { type IShowReply, SHOW_REPLY_EVENT } from "./showReply";
 import { connect, streamingConfig } from "./testing/server";
@@ -80,9 +80,13 @@ const snapshot = (items: IWireTurnItem[], status = "completed") => {
 
 type IServer = Awaited<ReturnType<typeof connect>>;
 
-const open = async (settings: object = {}) => {
+const open = async (
+  settings: object = {},
+  historyPage?: (cursor: string) => Promise<IWireHistoryPage>,
+) => {
   await page.viewport(1000, 700);
   const server = await connect({
+    ...(historyPage === undefined ? {} : { historyPage }),
     address: THREAD_ID,
     commands: { storedClientSettings: () => settings },
   });
@@ -138,6 +142,25 @@ function show(server: IServer) {
     fromEnd: () => Math.round(Math.abs(scroller.scrollTop)),
   };
 }
+
+/** Follows a link to a reply. */
+const follow = (turn: number, part: number) => {
+  const id = `reply-${turn}-${part}`;
+  const request: IShowReply = {
+    ThreadId: THREAD_ID,
+    RowId: id,
+    MessageId: `message-${id}`,
+    Shown: false,
+  };
+  window.dispatchEvent(new CustomEvent(SHOW_REPLY_EVENT, { detail: request }));
+  expect(request.Shown).toBe(true);
+};
+const reached = (view: ReturnType<typeof show>, turn: number, part: number) =>
+  vi.waitFor(() => {
+    const row = view.scroller.querySelector(`[data-reply="reply-${turn}-${part}"]`)!;
+    const top = row.getBoundingClientRect().top - view.scroller.getBoundingClientRect().top;
+    expect(Math.abs(top - TURN_OFFSET)).toBeLessThan(2);
+  });
 
 /** Stands in for an image or a code block that takes its height after the row is on screen. */
 const growLate = (row: HTMLElement, height = 300) => {
@@ -199,13 +222,41 @@ describe("a thread as it opens", () => {
     await send(server, turns([3, 20, 12]));
     const view = show(server);
     await painted();
-    const request: IShowReply = { ThreadId: THREAD_ID, RowId: "reply-1-4", Shown: false };
-    window.dispatchEvent(new CustomEvent(SHOW_REPLY_EVENT, { detail: request }));
-    expect(request.Shown).toBe(true);
-    await vi.waitFor(() => {
-      const row = view.scroller.querySelector('[data-reply="reply-1-4"]')!;
-      const top = row.getBoundingClientRect().top - view.scroller.getBoundingClientRect().top;
-      expect(Math.abs(top - TURN_OFFSET)).toBeLessThan(2);
+    follow(1, 4);
+    await reached(view, 1, 4);
+  });
+
+  describe("with earlier messages not loaded", () => {
+    const all = () => turns([3, 20, 12, 30]);
+    const latest = (items: IWireTurnItem[]) => ({
+      ...snapshot(items.slice(-31)),
+      historyCursor: "older",
+      hasMoreHistory: true,
+      latestLocalTurnOrdinal: 9_999,
+    });
+    const page = (items: IWireTurnItem[], nextCursor: string | null) =>
+      ({
+        snapshotSequence: 1,
+        items: items.map(localRow),
+        nextCursor,
+        hasMoreHistory: nextCursor !== null,
+      }) as unknown as IWireHistoryPage;
+    const arrives = async (server: IServer) => {
+      await server.sendThread(latest(all()) as never);
+      await server.sendThread({ kind: "synchronized" });
+      await settled();
+    };
+
+    it("loads back to a reply asked for by a link", async () => {
+      const server = await open({}, async (cursor) =>
+        cursor === "older" ? page(all().slice(25, -31), "oldest") : page(all().slice(0, 25), null),
+      );
+      await arrives(server);
+      const view = show(server);
+      await painted();
+      expect(view.fromEnd()).toBe(0);
+      follow(1, 4);
+      await reached(view, 1, 4);
     });
   });
 });
@@ -402,14 +453,8 @@ describe("Open threads at your last message", () => {
 
     await server.runtime.dispatch(rememberScroll, server.sessionId(), null);
     const linked = show(server);
-    const request: IShowReply = { ThreadId: THREAD_ID, RowId: "reply-1-4", Shown: false };
-    window.dispatchEvent(new CustomEvent(SHOW_REPLY_EVENT, { detail: request }));
-    expect(request.Shown).toBe(true);
-    await vi.waitFor(() => {
-      const row = linked.scroller.querySelector('[data-reply="reply-1-4"]')!;
-      const top = row.getBoundingClientRect().top - linked.scroller.getBoundingClientRect().top;
-      expect(Math.abs(top - TURN_OFFSET)).toBeLessThan(2);
-    });
+    follow(1, 4);
+    await reached(linked, 1, 4);
   });
 
   it("opens the same way each time, when threads are switched before it has settled", async () => {

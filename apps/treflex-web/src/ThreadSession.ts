@@ -314,6 +314,7 @@ import { linkPullRequest, readyWorkspace, settleWorkspace } from "./newThreadWor
 import { type IModelStart, sendToModels } from "./SeveralModels";
 import { delay } from "./Infrastructure/delay";
 import type { IThreadFind } from "./threadFind";
+import { stopJump } from "./threadJump";
 import type { IWireServerConfig } from "./Infrastructure/settings";
 import { type IShell, shellSynchronized, threadGroupsOn } from "./Shell";
 import type { IThreadGroup } from "./threadGroups";
@@ -3657,6 +3658,7 @@ export function* placeSession(
   const before = held.Place;
   if (before === place) return false;
   held.Place = place;
+  if (place === null) yield* stopJump(draft);
   // A thread beside the main one has no terminal drawer, so one moving there detaches first.
   if (place === null || before === "main") yield* handOff(detachThread(draft));
   if (place !== null) yield* handOff(reattachThread(draft));
