@@ -67,7 +67,7 @@ Medium. Touches `ItemRequestViews.tsx` (`HandoffCard`) and `ItemRequest.ts` (`ha
 
 ### New in stock, not ports
 
-For Tam to pick from: a closed folder's dot in four colours; chat file links opening in a dialog or the diff.
+For Tam to pick from: chat file links opening in a dialog or the diff.
 
 ## 3. Missing features
 

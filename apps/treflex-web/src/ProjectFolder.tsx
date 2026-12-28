@@ -1,4 +1,5 @@
 import { planProjectRemoval } from "@t3tools/client-runtime/state/projects";
+import type { ProjectFolderDot } from "@t3tools/client-runtime/state/thread-list";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { useInFlight, useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 import { Show, untrack } from "solid-js";
@@ -33,7 +34,8 @@ import { unloadedCount } from "./olderSettled";
 import Shell, {
   backgroundRows,
   type IProjectFolder,
-  isBusy,
+  isAgentsTurn,
+  type ISidebarStatus,
   sidebarStatus,
   subagentRequests,
 } from "./Shell";
@@ -254,6 +256,24 @@ export function RemoveProjectDialog(props: { project: IWireProject; onClose: () 
   );
 }
 
+const FOLDER_DOTS = {
+  attention: { class: "bg-warning", label: "Needs you" },
+  failed: { class: "bg-error", label: "Failed" },
+  unread: { class: "bg-success", label: "Done" },
+  working: { class: "bg-info", label: "Working" },
+} as const;
+
+const ASKS_YOU = new Set<ISidebarStatus>(["input", "action", "approval", "request", "limited"]);
+
+// Follows resolveProjectFolderDot in packages/client-runtime/src/state/threadListLayout.ts, over the
+// status each row shows here, which differs from stock's while background work runs.
+export function folderDot(statuses: readonly ISidebarStatus[]): ProjectFolderDot | null {
+  if (statuses.some((status) => ASKS_YOU.has(status))) return "attention";
+  if (statuses.includes("failed")) return "failed";
+  if (statuses.some(isAgentsTurn)) return "working";
+  return statuses.includes("done") ? "unread" : null;
+}
+
 export function FolderHeader(props: {
   folder: IProjectFolder;
   open: boolean;
@@ -270,16 +290,17 @@ export function FolderHeader(props: {
   const shellSubagentRequests = useSelect(subagentRequests, shell);
   const title = () => props.folder.Project?.title ?? "Unknown project";
   const shellBackgroundRows = useSelect(backgroundRows, shell);
-  const needsYou = () =>
-    props.folder.Threads.some((thread) => {
-      const status = sidebarStatus(
-        thread,
-        shellSubagentRequests()[thread.id],
-        undefined,
-        shellBackgroundRows()[thread.id],
-      );
-      return status !== "ready" && status !== "waiting" && !isBusy(status);
-    });
+  const dot = () =>
+    folderDot(
+      props.folder.Threads.map((thread) =>
+        sidebarStatus(
+          thread,
+          shellSubagentRequests()[thread.id],
+          undefined,
+          shellBackgroundRows()[thread.id],
+        ),
+      ),
+    );
   return (
     <li>
       <div
@@ -331,8 +352,15 @@ export function FolderHeader(props: {
             <Archive class="size-3" />
           </span>
         </Show>
-        <Show when={!props.open && needsYou()}>
-          <span class="size-1.5 flex-none rounded-full bg-info-foreground" aria-label="Needs you" />
+        <Show when={!props.open && dot()}>
+          {(shown) => (
+            <span
+              class={["size-1.5 flex-none rounded-full", FOLDER_DOTS[shown()].class]}
+              role="img"
+              aria-label={FOLDER_DOTS[shown()].label}
+              data-folder-dot={shown()}
+            />
+          )}
         </Show>
         <span class="ml-auto flex flex-none items-center">
           <span class="tabular-nums group-hover/folder:hidden group-has-[button:focus]/folder:hidden pointer-coarse:hidden">
