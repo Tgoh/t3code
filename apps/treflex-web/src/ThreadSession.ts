@@ -4557,14 +4557,26 @@ export const openBrowserTab = action(function* openBrowserTab(
   yield* openPage(draft, page, "Unable to open browser", sourceId);
 });
 
+/** Opens an address the person picked, which joins the project's recent pages. */
+function* openPicked(draft: IThreadSession, url: string, failure: string): OpenGenerator {
+  const tabId = yield* openPage(draft, { Url: url }, failure);
+  if (tabId !== null) yield* handOff(recordVisit(draft.Browser, tabId, url));
+}
+
 // Follows openDiscoveredPort in apps/web/src/components/preview/openDiscoveredPort.ts.
-/** Opens a local server at its own address, which joins the project's recent pages. */
 export const openServerInBrowserTab = action(function* openServerInBrowserTab(
   draft: IThreadSession,
   url: string,
 ): OpenGenerator {
-  const tabId = yield* openPage(draft, { Url: url }, "Unable to open preview");
-  if (tabId !== null) yield* handOff(recordVisit(draft.Browser, tabId, url));
+  yield* openPicked(draft, url, "Unable to open preview");
+});
+
+// Follows openExternalLinkInPreview in apps/web/src/components/ChatMarkdown.tsx.
+export const openLinkInBrowserTab = action(function* openLinkInBrowserTab(
+  draft: IThreadSession,
+  url: string,
+): OpenGenerator {
+  yield* openPicked(draft, url, "Unable to open link in browser");
 });
 
 // Follows openFileInPreview in apps/web/src/browser/openFileInPreview.ts.

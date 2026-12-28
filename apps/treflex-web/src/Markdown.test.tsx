@@ -404,6 +404,90 @@ describe("Markdown", () => {
     vi.unstubAllGlobals();
   });
 
+  it("gives web links their menu, from Markdown and from raw HTML, and leaves other links alone", () => {
+    const { Features } = featureTree();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const [text, setText] = createSignal("[site](https://x.dev) [mail](mailto:a@x.dev)");
+    const dispose = render(
+      () => (
+        <Features>
+          <Markdown text={text()} fromUser={false} />
+        </Features>
+      ),
+      host,
+    );
+    const items = () =>
+      [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent);
+    const rightClick = (href: string) => {
+      const event = new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: 5,
+        clientY: 5,
+      });
+      host.querySelector(`a[href="${href}"]`)!.dispatchEvent(event);
+      flush();
+      return event.defaultPrevented;
+    };
+    expect(rightClick("mailto:a@x.dev")).toBe(false);
+    expect(items()).toEqual([]);
+    expect(rightClick("https://x.dev")).toBe(true);
+    expect(items()).toEqual(["Open in system browser", "Copy Link"]);
+
+    setText('<p><a href="https://y.dev">other</a></p>');
+    flush();
+    host
+      .querySelector('a[href="https://y.dev"]')!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true }));
+    flush();
+    expect(items()).toEqual(["Open in system browser", "Copy Link"]);
+    dispose();
+    host.remove();
+  });
+
+  it.each([
+    ["an image", "Look ![shot](https://i.dev/a.png)", "img", "Copy URL"],
+    ["raw HTML's image", 'Look <img alt="shot" src="https://i.dev/a.png">', "img", "Copy URL"],
+    ["a file", "See [a.ts](/r/a.ts)", "button", "Copy full path"],
+    ["a video in a link", "Look [![v](https://i.dev/a.mp4)](https://x.dev)", "video", "Copy URL"],
+    [
+      "an image in a link",
+      "Look [![shot](https://i.dev/a.png)](https://x.dev)",
+      "img",
+      "Open in system browser",
+    ],
+    [
+      "raw HTML's image in a link",
+      'Look <a href="https://x.dev"><img alt="shot" src="https://i.dev/a.png"></a>',
+      "img",
+      "Open in system browser",
+    ],
+  ])("opens one menu for %s", (_name, text, target, first) => {
+    const { Features } = featureTree();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const dispose = render(
+      () => (
+        <Features>
+          <Markdown text={text} fromUser={false} />
+        </Features>
+      ),
+      host,
+    );
+    flush();
+    host
+      .querySelector(`.chat-markdown ${target}`)!
+      .dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }),
+      );
+    flush();
+    expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
+    expect(document.querySelector('[role="menuitem"]')?.textContent).toBe(first);
+    dispose();
+    host.remove();
+  });
+
   it("links a workflow run to its page here, from Markdown and from raw HTML", () => {
     const { Features } = featureTree();
     const host = document.createElement("div");

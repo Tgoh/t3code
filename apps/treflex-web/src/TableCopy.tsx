@@ -211,6 +211,8 @@ export function RawHtml(props: {
   fileLink: (source: HTMLElement) => JSX.Element;
   image: (source: HTMLElement, standalone: boolean) => JSX.Element;
   onClick?: JSX.EventHandler<HTMLDivElement, MouseEvent>;
+  onContextMenu?: JSX.EventHandler<HTMLDivElement, MouseEvent>;
+  onKeyDown?: JSX.EventHandler<HTMLDivElement, KeyboardEvent>;
   /**
    * Makes the checkboxes with a `data-task` work, told that number. Fixed for the mount. False
    * leaves the box as it was.
@@ -262,6 +264,8 @@ export function RawHtml(props: {
         ref={setElement}
         class={props.class}
         onClick={(event) => props.onClick?.(event)}
+        onContextMenu={(event) => props.onContextMenu?.(event)}
+        onKeyDown={(event) => props.onKeyDown?.(event)}
         onChange={onChange}
       />
       <For each={tables()}>

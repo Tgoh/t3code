@@ -228,6 +228,7 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
   - muting a tab
   - icons captured from the page
   - moving a tab between this computer and the server
+- Links in messages: the right-click menu has no "Link to thread" or "Unlink from thread" for a pull request.
 - Right panel tabs: the panel's button sits in its own tab bar, and Thread actions → Right panel opens it, where stock has a button in the header.
 - Side chats: closing one deletes it only if it was never used and holds no unsent text, files or send, where stock deletes any unused one, text and all. Its header keeps "Open in main view", which stock has only on a subagent's. The tab of one deleted elsewhere closes when it's next shown, where stock says it was deleted.
 - Subagents beside a thread: the header's icon carries its provider instance's badge, which stock leaves off. A running subagent's work folds like any running turn's here, where stock shows it open.

@@ -18,6 +18,7 @@ import {
   hideRightPanel,
   openBrowserTab,
   openFileInBrowserTab,
+  openLinkInBrowserTab,
   openServerInBrowserTab,
   panels,
   runScript,
@@ -182,15 +183,16 @@ describe("opened in a browser tab", () => {
     expect([...refused.asked, ...without.asked]).toEqual([]);
   });
 
-  it("a server joins the project's recent pages, unless its tab couldn't open", async () => {
+  it("a server and a link join the project's recent pages, unless the tab couldn't open", async () => {
     const url = "http://localhost:3000/";
-    for (const refuseOpen of [false, true]) {
-      const { server, asked, visits, right, done } = await opened({ refuseOpen });
-      await done(server.runtime.dispatch(openServerInBrowserTab, server.sessionId(), url));
-      expect(asked.map(({ Tab }) => Tab["url"])).toEqual([url]);
-      expect(visits).toMatchObject(refuseOpen ? [] : [{ Kind: "visit", Url: url }]);
-      expect(right().Open).toBe(!refuseOpen);
-    }
+    for (const openIt of [openServerInBrowserTab, openLinkInBrowserTab])
+      for (const refuseOpen of [false, true]) {
+        const { server, asked, visits, right, done } = await opened({ refuseOpen });
+        await done(server.runtime.dispatch(openIt, server.sessionId(), url));
+        expect(asked.map(({ Tab }) => Tab["url"])).toEqual([url]);
+        expect(visits).toMatchObject(refuseOpen ? [] : [{ Kind: "visit", Url: url }]);
+        expect(right().Open).toBe(!refuseOpen);
+      }
   });
 
   it("a file is signed for the thread that named it, in or out of its workspace", async () => {
