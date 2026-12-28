@@ -259,9 +259,10 @@ export function RawHtml(props: {
       input.checked = !input.checked;
   };
   // Solid sends an event in a portal on from where the portal is written, past the element below.
-  const MenuTarget = (held: { children: JSX.Element }) => (
+  const EventTarget = (held: { children: JSX.Element }) => (
     <div
       class="contents"
+      onClick={(event) => props.onClick?.(event)}
       onContextMenu={(event) => props.onContextMenu?.(event)}
       onKeyDown={(event) => props.onKeyDown?.(event)}
     >
@@ -282,9 +283,9 @@ export function RawHtml(props: {
         {(mount) => (
           <>
             <Portal mount={mount.scroller}>
-              <MenuTarget>
+              <EventTarget>
                 <TableScroller>{mount.table}</TableScroller>
-              </MenuTarget>
+              </EventTarget>
             </Portal>
             <Portal mount={mount.menu}>
               <TableCopyMenu table={() => mount.table} />
@@ -298,7 +299,7 @@ export function RawHtml(props: {
       <For each={images()}>
         {(mount) => (
           <Portal mount={mount.Place}>
-            <MenuTarget>{props.image(mount.Source, mount.Standalone)}</MenuTarget>
+            <EventTarget>{props.image(mount.Source, mount.Standalone)}</EventTarget>
           </Portal>
         )}
       </For>
