@@ -1,4 +1,4 @@
-// oxlint-disable-next-line t3code/no-rpc-permission-bypass -- this client has no atom command boundary (issues.md, "the command path assumes atoms"); the server authorizes the refresh
+// oxlint-disable-next-line t3code/no-rpc-permission-bypass -- this client has no atom command boundary (issues.md, "the command path assumes atoms"); the server authorizes each call
 import { request, requestGuarded, RpcPermissionGuard } from "@t3tools/client-runtime/rpc";
 import { refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
 import {
@@ -36,6 +36,7 @@ import {
   refreshUsageRatesEffect,
   saveProviderInstanceEffect,
   saveSecretSettingsEffect,
+  setTelemetryTierEffect,
   storeClientSettingsEffect,
   storedClientSettingsEffect,
   updateProviderEffect,
@@ -129,6 +130,16 @@ export const changeKeybindingImpl = implementation(changeKeybindingEffect, async
         }).pipe(Effect.asVoid),
   );
 });
+
+export const setTelemetryTierImpl = implementation(setTelemetryTierEffect, (input) =>
+  inEnvironment(
+    input.EnvironmentId,
+    requestGuarded(WS_METHODS.serverSetTelemetryTier, {
+      tier: input.Tier,
+      ...(input.Raise ? { raise: true } : {}),
+    }).pipe(Effect.provideService(RpcPermissionGuard, allowAll)),
+  ),
+);
 
 export const saveSecretSettingsImpl = implementation(saveSecretSettingsEffect, (input) =>
   refusalOf(

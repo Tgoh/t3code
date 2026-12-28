@@ -28,6 +28,7 @@ import type { IWireAttachment } from "./commandEffects";
 import { type IStoredAttachment, storedDraftFiles } from "./draftMemory";
 import { connectionRuntime } from "./connection";
 import { prepareImageForAttachment } from "./imagePreparation";
+import { storedResizeImages } from "./preferences";
 import { randomId } from "./randomId";
 import { serverFailure, serverFetch, settle } from "./serverError";
 import { voiceRecordings } from "./voiceRecordings";
@@ -529,7 +530,11 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
     if (!preparing.has(id)) return null;
     const sourceKey = await keyOf("image", source);
     if (isHeld([sourceKey], preparing.get(id)?.Place)) return null;
-    const prepared = await prepareImageForAttachment(source, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES);
+    const prepared = await prepareImageForAttachment(
+      source,
+      PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
+      storedResizeImages(),
+    );
     if (!preparing.has(id)) return null;
     if (!prepared.ok) {
       return prepared.reason === "unreadable"
@@ -693,7 +698,11 @@ export const composerFiles: ResourceImplementation<"composerFiles"> = (params, r
           files.push(stored);
           continue;
         }
-        const fitted = await prepareImageForAttachment(entry.File, MAX_STASH_IMAGE_BYTES);
+        const fitted = await prepareImageForAttachment(
+          entry.File,
+          MAX_STASH_IMAGE_BYTES,
+          storedResizeImages(),
+        );
         const dataUrl = fitted.ok ? await readDataUrl(fitted.file).catch(() => null) : null;
         if (!fitted.ok && fitted.reason === "too-large") oversized.push(entry.Name);
         else if (!fitted.ok || dataUrl === null) unreadable.push(entry.Name);
