@@ -1,0 +1,424 @@
+import { render } from "@solidjs/web";
+import { flush } from "solid-js";
+import { settled } from "treflex";
+import { TreflexProvider } from "treflex-solid";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+
+import "./index.css";
+import Dictation from "./Dictation";
+import Environment from "./Environment";
+import type { IWireTurnItem } from "./Infrastructure/wire";
+import Shell from "./Shell";
+import { type IShowReply, SHOW_REPLY_EVENT } from "./showReply";
+import { connect, streamingConfig } from "./testing/server";
+import {
+  assistantItem,
+  commandItem,
+  emptyProjection,
+  event,
+  localRow,
+  run,
+  snapshotOf,
+  THREAD_ID,
+  waitingOnApprovals,
+} from "./testing/threadFixture";
+import { rememberScroll } from "./ThreadSession";
+import { EmbeddedThread } from "./ThreadView";
+import { TURN_OFFSET } from "./turnSteps";
+
+const disposers: (() => void)[] = [];
+afterEach(() => {
+  for (const dispose of disposers.splice(0)) dispose();
+  document.body.replaceChildren();
+});
+
+const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+/** Waits for the timeline's resize observer to have answered the last change. */
+const painted = async () => {
+  flush();
+  await frame();
+  await frame();
+};
+
+const BODY = "The quick brown fox jumps over the lazy dog. ".repeat(12);
+
+const said = (turn: number, extra: object = {}) =>
+  ({
+    ...commandItem(`said-${turn}`, `run-${turn}`, turn * 1000),
+    type: "user_message",
+    messageId: `message-said-${turn}`,
+    text: `Question ${turn}`,
+    inputIntent: "turn_start",
+    attachments: [],
+    ...extra,
+  }) as unknown as IWireTurnItem;
+const reply = (turn: number, part: number, text = BODY) =>
+  assistantItem(`reply-${turn}-${part}`, `run-${turn}`, turn * 1000 + part, text);
+
+/** One turn for each number, which is how many replies follow that turn's message. */
+const turns = (replies: readonly number[]) =>
+  replies.flatMap((count, turn) => [
+    said(turn),
+    ...Array.from({ length: count }, (_, part) => reply(turn, part + 1)),
+  ]);
+
+const snapshot = (items: IWireTurnItem[], status = "completed") => {
+  const runs = [...new Set(items.map((item) => item.runId!))];
+  return snapshotOf(
+    {
+      ...emptyProjection(),
+      runs: runs.map((id, index) =>
+        run(id, index + 1, index === runs.length - 1 ? status : "completed"),
+      ),
+      turnItems: items,
+      visibleTurnItems: items.map(localRow),
+    },
+    1,
+  );
+};
+
+type IServer = Awaited<ReturnType<typeof connect>>;
+
+const open = async (settings: object = {}) => {
+  await page.viewport(1000, 700);
+  const server = await connect({
+    address: THREAD_ID,
+    commands: { storedClientSettings: () => settings },
+  });
+  const config = streamingConfig();
+  const environment = { ...config.config.environment, platform: { os: "linux", arch: "x64" } };
+  await server.sendConfig({ ...config, config: { ...config.config, environment } });
+  return server;
+};
+const send = async (server: IServer, items: IWireTurnItem[], status?: string) => {
+  await server.sendThread(snapshot(items, status));
+  await server.sendThread({ kind: "synchronized" });
+  await settled();
+};
+
+function show(server: IServer) {
+  const host = document.body.appendChild(document.createElement("div"));
+  host.style.cssText = "display:flex;flex-direction:column;width:1000px;height:700px";
+  const dispose = render(
+    () => (
+      <TreflexProvider value={server.runtime}>
+        <Environment value={server.environment()}>
+          <Shell value={server.environment().Replica.Shell}>
+            <Dictation value={server.environment().Local.Dictation}>
+              <EmbeddedThread state={server.thread()} />
+            </Dictation>
+          </Shell>
+        </Environment>
+      </TreflexProvider>
+    ),
+    host,
+  );
+  let live = true;
+  const close = () => {
+    if (!live) return;
+    live = false;
+    dispose();
+    host.remove();
+  };
+  disposers.push(close);
+  flush();
+  const scroller = host.querySelector<HTMLElement>("[data-timeline]")!;
+  const message = (turn: number) =>
+    scroller.querySelector<HTMLElement>(`[data-user-message="said-${turn}"]`);
+  const place = (element: Element | null) =>
+    element === null
+      ? null
+      : Math.round(element.getBoundingClientRect().top - scroller.getBoundingClientRect().top);
+  return {
+    scroller,
+    close,
+    message,
+    top: (turn: number) => place(message(turn)),
+    fromEnd: () => Math.round(Math.abs(scroller.scrollTop)),
+  };
+}
+
+/** Stands in for an image or a code block that takes its height after the row is on screen. */
+const growLate = (row: HTMLElement, height = 300) => {
+  const late = document.createElement("div");
+  late.style.height = `${height}px`;
+  row.append(late);
+};
+
+const stream = async (server: IServer, turn: number, from: number, count: number) => {
+  for (let part = from; part < from + count; part += 1) {
+    await server.sendThread({
+      kind: "event",
+      sequence: part + 10,
+      event: event("turn-item.updated", reply(turn, part)),
+    } as never);
+    await settled();
+    await painted();
+  }
+};
+
+describe("a thread as it opens", () => {
+  it("opens at the end, and follows a reply that's still being written", async () => {
+    const server = await open();
+    await send(server, turns([3, 3, 12]), "running");
+    const view = show(server);
+    await painted();
+    expect(view.fromEnd()).toBe(0);
+    const height = view.scroller.scrollHeight;
+    await stream(server, 2, 13, 3);
+    expect(view.scroller.scrollHeight).toBeGreaterThan(height);
+    expect(view.fromEnd()).toBe(0);
+  });
+
+  it("opens at the end when its rows come after it's on screen", async () => {
+    const server = await open();
+    const view = show(server);
+    await send(server, turns([3, 3, 12]));
+    await painted();
+    expect(view.fromEnd()).toBe(0);
+  });
+
+  it("goes back to a remembered place above the rows it first draws, and holds it", async () => {
+    const server = await open();
+    await send(server, turns([20, 20, 80]));
+    await server.runtime.dispatch(rememberScroll, server.sessionId(), {
+      RowId: "said-1",
+      Offset: -40,
+    });
+    const view = show(server);
+    await painted();
+    expect(view.top(1)).toBe(-40);
+    growLate(view.message(1)!);
+    await painted();
+    expect(view.top(1)).toBe(-40);
+  });
+
+  it("goes to a reply asked for by a link", async () => {
+    const server = await open();
+    await send(server, turns([3, 20, 12]));
+    const view = show(server);
+    await painted();
+    const request: IShowReply = { ThreadId: THREAD_ID, RowId: "reply-1-4", Shown: false };
+    window.dispatchEvent(new CustomEvent(SHOW_REPLY_EVENT, { detail: request }));
+    expect(request.Shown).toBe(true);
+    await vi.waitFor(() => {
+      const row = view.scroller.querySelector('[data-reply="reply-1-4"]')!;
+      const top = row.getBoundingClientRect().top - view.scroller.getBoundingClientRect().top;
+      expect(Math.abs(top - TURN_OFFSET)).toBeLessThan(2);
+    });
+  });
+});
+
+describe("Open threads at your last message", () => {
+  const ON = { openThreadsAtLastUserMessage: true };
+
+  it("puts the message at the top at once, though the thread's first rows don't reach it", async () => {
+    const server = await open(ON);
+    await send(server, turns([20, 80]));
+    const view = show(server);
+    expect(view.top(1)).toBe(TURN_OFFSET);
+    await painted();
+    expect(view.top(1)).toBe(TURN_OFFSET);
+  });
+
+  it("draws earlier rows to reach a message that many notifications came after", async () => {
+    const server = await open(ON);
+    const notice = (part: number) =>
+      ({
+        ...reply(1, part),
+        id: `notice-${part}`,
+        type: "notification",
+        source: { kind: "subagent", childThreadId: "child-1", taskIds: [] },
+        outcome: "completed",
+        summary: `Notice ${part}`,
+      }) as unknown as IWireTurnItem;
+    await send(server, [
+      ...turns([40, 2]),
+      ...Array.from({ length: 90 }, (_, at) => notice(at + 3)),
+    ]);
+    const view = show(server);
+    expect(view.top(1)).toBe(TURN_OFFSET);
+  });
+
+  it("keeps a message in full view when the message box takes its height from the thread", async () => {
+    const server = await open(ON);
+    const tops: number[] = [];
+    // Steps smaller than the box, so one puts the message where only the box pushes it off the top.
+    for (let lines = 1; lines <= 24; lines += 1) {
+      await send(server, [...turns([20]), said(1), reply(1, 1, "A line.\n\n".repeat(lines))]);
+      const view = show(server);
+      await painted();
+      tops.push(view.top(1)!);
+      view.close();
+    }
+    expect(tops[0]).toBeGreaterThan(TURN_OFFSET);
+    expect(tops.at(-1)).toBe(TURN_OFFSET);
+    expect(Math.min(...tops)).toBe(TURN_OFFSET);
+  });
+
+  it("does so when the rows come after the thread is on screen", async () => {
+    const server = await open(ON);
+    const view = show(server);
+    await send(server, turns([3, 80]));
+    await painted();
+    expect(view.top(1)).toBe(TURN_OFFSET);
+  });
+
+  it("holds the message there while the reply is written and rows take their height late", async () => {
+    const server = await open(ON);
+    await send(server, turns([5, 12]), "running");
+    const view = show(server);
+    await painted();
+    await stream(server, 1, 13, 3);
+    expect(view.top(1)).toBe(TURN_OFFSET);
+    growLate(view.scroller.querySelector<HTMLElement>('[data-reply="reply-1-2"]')!);
+    growLate(view.scroller.querySelector<HTMLElement>('[data-reply="reply-0-5"]')!);
+    await painted();
+    expect(view.top(1)).toBe(TURN_OFFSET);
+  });
+
+  it("still starts at the message when an approval waits at the end", async () => {
+    const server = await open(ON);
+    const waiting = snapshot(turns([5, 12]), "waiting");
+    const { runtimeRequests, turnItems } = waitingOnApprovals(["approval-1"]);
+    await server.sendThread({
+      ...waiting,
+      projection: {
+        ...waiting.projection,
+        runtimeRequests,
+        turnItems: [...waiting.projection.turnItems, ...turnItems],
+      },
+    });
+    await server.sendThread({ kind: "synchronized" });
+    await settled();
+    const view = show(server);
+    await painted();
+    expect(view.scroller.textContent).toContain("rm -rf build");
+    expect(view.top(1)).toBe(TURN_OFFSET);
+  });
+
+  it("lets go once the reader scrolls", async () => {
+    const server = await open(ON);
+    await send(server, turns([5, 12]));
+    const view = show(server);
+    await painted();
+    view.scroller.scrollBy(0, 200);
+    await painted();
+    expect(view.top(1)).toBe(TURN_OFFSET - 200);
+    growLate(view.scroller.querySelector<HTMLElement>('[data-reply="reply-1-12"]')!);
+    await painted();
+    expect(view.top(1)).toBe(TURN_OFFSET - 200);
+  });
+
+  it("holds a message too near the end until its reply carries it to the top, and no further", async () => {
+    const server = await open(ON);
+    await send(server, [...turns([12]), said(1)], "running");
+    const view = show(server);
+    await painted();
+    expect(view.fromEnd()).toBe(0);
+    expect(view.top(1)).toBeGreaterThan(TURN_OFFSET);
+    expect(document.body.textContent).not.toContain("Scroll to end");
+    await stream(server, 1, 1, 8);
+    expect(view.top(1)).toBe(TURN_OFFSET);
+    expect(view.fromEnd()).toBeGreaterThan(0);
+    expect(document.body.textContent).toContain("Scroll to end");
+  });
+
+  it("follows the end again once the reader goes there", async () => {
+    const server = await open(ON);
+    await send(server, turns([5, 12]), "running");
+    const view = show(server);
+    await painted();
+    [...document.querySelectorAll("button")]
+      .find((button) => button.textContent?.includes("Scroll to end"))!
+      .click();
+    await stream(server, 1, 13, 3);
+    expect(view.fromEnd()).toBe(0);
+  });
+
+  it("starts at the message when the copy first shown is older than its reply", async () => {
+    const server = await open(ON);
+    await server.sendThread(snapshot([...turns([12]), said(1)], "running"));
+    await settled();
+    const view = show(server);
+    await painted();
+    expect(view.top(1)).toBeGreaterThan(TURN_OFFSET);
+    await send(server, turns([12, 8]));
+    await painted();
+    expect(view.top(1)).toBe(TURN_OFFSET);
+  });
+
+  it("moves on to a newer message that the copy first shown didn't have", async () => {
+    const server = await open(ON);
+    await server.sendThread(snapshot(turns([12, 12])));
+    await settled();
+    const view = show(server);
+    await painted();
+    expect(view.top(1)).toBe(TURN_OFFSET);
+    await send(server, [...turns([12, 12]), said(2)], "running");
+    await painted();
+    expect(view.fromEnd()).toBe(0);
+    expect(document.body.textContent).not.toContain("Scroll to end");
+    await stream(server, 2, 1, 8);
+    expect(view.top(2)).toBe(TURN_OFFSET);
+  });
+
+  it("opens at the end when the loaded rows hold no message", async () => {
+    const server = await open(ON);
+    await send(
+      server,
+      turns([80]).filter((item) => item.type !== "user_message"),
+    );
+    const view = show(server);
+    await painted();
+    expect(view.fromEnd()).toBe(0);
+  });
+
+  it("counts a message that steered a turn already running", async () => {
+    const server = await open(ON);
+    const steer = said(1, { id: "said-9", runId: "run-0", inputIntent: "steer" });
+    await send(server, [
+      ...turns([10]),
+      steer,
+      ...Array.from({ length: 70 }, (_, part) => ({ ...reply(1, part + 1), runId: "run-0" })),
+    ] as IWireTurnItem[]);
+    const view = show(server);
+    await painted();
+    expect(view.top(9)).toBe(TURN_OFFSET);
+  });
+
+  it("gives way to a remembered place, and to a link to a reply", async () => {
+    const server = await open(ON);
+    await send(server, turns([20, 20, 80]));
+    await server.runtime.dispatch(rememberScroll, server.sessionId(), {
+      RowId: "said-1",
+      Offset: -40,
+    });
+    const remembered = show(server);
+    await painted();
+    expect(remembered.top(1)).toBe(-40);
+    remembered.close();
+
+    await server.runtime.dispatch(rememberScroll, server.sessionId(), null);
+    const linked = show(server);
+    const request: IShowReply = { ThreadId: THREAD_ID, RowId: "reply-1-4", Shown: false };
+    window.dispatchEvent(new CustomEvent(SHOW_REPLY_EVENT, { detail: request }));
+    expect(request.Shown).toBe(true);
+    await vi.waitFor(() => {
+      const row = linked.scroller.querySelector('[data-reply="reply-1-4"]')!;
+      const top = row.getBoundingClientRect().top - linked.scroller.getBoundingClientRect().top;
+      expect(Math.abs(top - TURN_OFFSET)).toBeLessThan(2);
+    });
+  });
+
+  it("opens the same way each time, when threads are switched before it has settled", async () => {
+    const server = await open(ON);
+    await send(server, turns([20, 80]));
+    for (let visit = 0; visit < 4; visit += 1) show(server).close();
+    const view = show(server);
+    await painted();
+    expect(view.top(1)).toBe(TURN_OFFSET);
+    expect(server.session().Scroll).toBeNull();
+  });
+});
