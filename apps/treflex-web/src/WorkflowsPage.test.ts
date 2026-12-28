@@ -1,7 +1,7 @@
 import { fireResource, settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
-import { openSideThread } from "./Environment";
+import { commandThreadId, openSideThread } from "./Environment";
 import { closeRunDetail, openRunDetail, showPane } from "./Settings";
 import { THREAD_ID } from "./testing/threadFixture";
 import { minuteAt, workflowQuestion, workflowRun, workflowsApp } from "./testing/workflows";
@@ -241,6 +241,18 @@ describe("the Workflows page", () => {
     expect(app.environment().Local.SelectedThreadId).toBe("sub");
     expect(app.environment().Local.ThreadSessions[THREAD_ID]!.Panels.Right.Surfaces).toEqual([]);
     expect(threadStreams(app)).toEqual(["sub"]);
+  });
+
+  it("gives the palette and the thread shortcuts no thread to act on while it covers one", async () => {
+    const app = await workflowsApp();
+    await app.open();
+    const target = () => app.runtime.select(commandThreadId, app.environment());
+    expect(target()).toBe(THREAD_ID);
+    await app.show(false);
+    await app.runtime.dispatch(showPane, app.envId(), { RunId: "a", ThreadId: "agent-1" });
+    expect(target()).toBeNull();
+    await app.go(-1);
+    expect(target()).toBe(THREAD_ID);
   });
 
   it("says a run's thread is gone once, without asking the server for it again", async () => {

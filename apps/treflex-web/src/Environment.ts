@@ -1669,9 +1669,14 @@ export function* currentProjectId(draft: IEnvironment): SelectorGenerator<string
   return threadProjectId(draft.Replica, id, draft.Local.ThreadSessions[id]?.NewThreadProjectId);
 }
 
+/** The thread the command palette and the thread shortcuts act on. As in stock, the Workflows page has none. */
+export function* commandThreadId(draft: IEnvironment): SelectorGenerator<string | null> {
+  return draft.Local.View?.Kind === "workflows" ? null : draft.Local.SelectedThreadId;
+}
+
 /** The open thread's session when it has subagents for its panel to list. */
 export function* subagentsHost(draft: IEnvironment): SelectorGenerator<Id<IThreadSession> | null> {
-  const host = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
+  const host = draft.Local.ThreadSessions[(yield* commandThreadId(draft)) ?? ""];
   if (host === undefined) return null;
   return (yield* select(subagentsTab, host)).Available ? host.$Id : null;
 }

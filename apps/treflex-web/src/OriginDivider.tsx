@@ -2,8 +2,9 @@ import { resolveThreadOrigin } from "@t3tools/client-runtime/thread-origin";
 import { EnvironmentId } from "@t3tools/contracts";
 import type { JSX } from "@solidjs/web";
 import { createMemo, Show } from "solid-js";
-import { useDispatch, useEntity, useProvider } from "treflex-solid";
+import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
+import { visibleThreadId } from "./checkout";
 import Environment, { selectThread } from "./Environment";
 import { Bot, MessagesSquare } from "./icons";
 import { workflowsView } from "./Infrastructure/address";
@@ -106,14 +107,12 @@ function Row(props: { divider: IOriginDivider; title: string; onOpen: (() => voi
 
 function LinkedRow(props: { divider: IOriginDivider; threadId: string; onOpen: () => void }) {
   const threadState = useEntity(useProvider(OpenThread));
-  const environmentState = useEntity(useProvider(Environment));
+  const mainThreadId = useSelect(visibleThreadId, useProvider(Environment));
   const linked = useLinkedThread([props.threadId]);
-  const beside = () => threadState().ThreadId !== environmentState().Local.SelectedThreadId;
+  const beside = () => threadState().ThreadId !== mainThreadId();
   // Beside another thread, a side chat's parent is the one around it.
   const shown = () =>
-    beside() &&
-    (props.divider.Label === "Context from" ||
-      props.threadId === environmentState().Local.SelectedThreadId);
+    beside() && (props.divider.Label === "Context from" || props.threadId === mainThreadId());
   return (
     <Row
       divider={props.divider}
