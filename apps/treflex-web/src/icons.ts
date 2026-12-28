@@ -196,6 +196,7 @@ import circleSlashNode from "lucide/dist/esm/lucide/src/icons/circle-slash.js";
 import fileCodeCornerNode from "lucide/dist/esm/lucide/src/icons/file-code-corner.js";
 import octagonXNode from "lucide/dist/esm/lucide/src/icons/octagon-x.js";
 import tagNode from "lucide/dist/esm/lucide/src/icons/tag.js";
+import ticketNode from "lucide/dist/esm/lucide/src/icons/ticket.js";
 
 import { icon } from "./Icon";
 
@@ -398,6 +399,7 @@ export const TextWrap = icon("text-wrap", textWrapNode);
 export const Trash2 = icon("trash-2", trash2Node);
 export const TrendingUp = icon("trending-up", trendingUpNode);
 export const Table2 = icon("table-2", table2Node);
+export const Ticket = icon("ticket", ticketNode);
 export const TriangleAlert = icon("triangle-alert", triangleAlertNode);
 export const Type = icon("type", typeNode);
 export const Undo2 = icon("undo-2", undo2Node);

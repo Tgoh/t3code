@@ -466,6 +466,8 @@ export interface IDetailsPanel {
   Popover: boolean;
   /** Whether the thread view has room to pin the card, as its layout last measured. */
   Fits: boolean;
+  /** Lists every linked issue, not just the first. */
+  AllIssues: boolean;
 }
 
 export interface IThreadSession extends Entity<IThreadSession> {
@@ -581,7 +583,7 @@ export function getDefaultThreadSession(
     QuestionFiles: [],
     QueuedFiles: [],
     Panels: {
-      Details: { Popover: false, Fits: false },
+      Details: { Popover: false, Fits: false, AllIssues: false },
       Right: getDefaultRightPanel(),
     },
     ExpandedRows: {},

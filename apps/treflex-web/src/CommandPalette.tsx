@@ -285,11 +285,14 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
         SearchTerms: ["link", "pull request", "pr", "attach", "stack"],
         Icon: "link",
       });
-      if (visibleThreadPullRequests(thread.pullRequests ?? []).length > 0) {
+      if (
+        visibleThreadPullRequests(thread.pullRequests ?? []).length > 0 ||
+        (thread.issues?.length ?? 0) > 0
+      ) {
         run("action:open-thread-pull-requests", () => dispatch(openPullRequests, session.$Id));
         items.push({
           Value: "action:open-thread-pull-requests",
-          Title: "Show linked pull requests",
+          Title: "Show linked items",
           SearchTerms: ["pull requests", "issues", "linked", "stack", "prs"],
           Icon: "link",
         });

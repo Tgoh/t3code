@@ -1,0 +1,99 @@
+import { EnvironmentSupervisor } from "@t3tools/client-runtime/connection";
+import { request } from "@t3tools/client-runtime/rpc";
+import { IssueTrackerKind, ProjectId, WS_METHODS } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import type { ResourceImplementation } from "treflex";
+
+import { inEnvironment } from "./commandsImpl";
+import { followLive } from "./followItems";
+import type { IIssueLook, IIssueReference } from "./issues";
+
+const refOf = ({ ProjectId: projectId, Tracker, Host, Scope, Key }: IIssueReference) => ({
+  projectId: ProjectId.make(projectId),
+  tracker: IssueTrackerKind.make(Tracker),
+  host: Host,
+  scope: Scope,
+  key: Key,
+});
+
+const FRESH_MS = 30_000;
+
+interface IKnownIssue {
+  Look: IIssueLook | null;
+  ReadAt: number;
+  Reading: Promise<void> | null;
+  Show: Set<(look: IIssueLook) => void>;
+}
+
+const known = new Map<string, IKnownIssue>();
+
+function knownIssue(environmentId: string, reference: IIssueReference): IKnownIssue {
+  const { ProjectId: projectId, Tracker, Host, Scope, Key } = reference;
+  const key = JSON.stringify([environmentId, projectId, Tracker, Host, Scope, Key]);
+  const held = known.get(key) ?? {
+    Look: null,
+    ReadAt: Number.NEGATIVE_INFINITY,
+    Reading: null,
+    Show: new Set(),
+  };
+  known.set(key, held);
+  return held;
+}
+
+function learn(held: IKnownIssue, look: IIssueLook): void {
+  held.Look = look;
+  held.ReadAt = Date.now();
+  for (const show of held.Show) show(look);
+}
+
+// Follows linked and queryForLink in packages/client-runtime/src/state/issues.ts.
+const readLook = (
+  environmentId: string,
+  reference: IIssueReference,
+  summaries: boolean,
+): Promise<IIssueLook | null> => {
+  const { key, ...scope } = refOf(reference);
+  return summaries && reference.Tracker === "gitlab"
+    ? inEnvironment(
+        environmentId,
+        request(WS_METHODS.issuesSummaries, { ...scope, keys: [key] }),
+      ).then((found) => found.find((issue) => issue.key === key) ?? null)
+    : inEnvironment(environmentId, request(WS_METHODS.issuesDetail, { ...scope, key }));
+};
+
+const connectionStates = Stream.unwrap(
+  EnvironmentSupervisor.EnvironmentSupervisor.pipe(
+    Effect.map((supervisor) => SubscriptionRef.changes(supervisor.state)),
+  ),
+);
+
+export const issueLook: ResourceImplementation<"issueLook"> = (params, r) => {
+  const { EnvironmentId, Reference, Summaries } = params;
+  const held = knownIssue(EnvironmentId, Reference);
+  const show = (look: IIssueLook) => r.expose(look);
+  held.Show.add(show);
+  r.signal.addEventListener("abort", () => held.Show.delete(show));
+  if (held.Look !== null) show(held.Look);
+  // Rows of one issue share the read, so it isn't tied to the row that began it. One that fails
+  // leaves the row as the link names it.
+  const refresh = () => {
+    if (Date.now() - held.ReadAt < FRESH_MS) return;
+    held.Reading ??= readLook(EnvironmentId, Reference, Summaries)
+      .then(
+        (look) => {
+          if (look !== null) learn(held, look);
+        },
+        () => {},
+      )
+      .finally(() => {
+        held.Reading = null;
+      });
+  };
+  return followLive(r, EnvironmentId, connectionStates, ({ phase }) =>
+    Effect.sync(() => {
+      if (phase === "connected") refresh();
+    }),
+  );
+};
