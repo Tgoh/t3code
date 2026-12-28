@@ -19,7 +19,8 @@ import {
 } from "@t3tools/contracts";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { isValidSearchUrlTemplate } from "@t3tools/shared/preview";
-import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
+import { resolveProjectSettings, resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
+import * as Equal from "effect/Equal";
 
 import type {
   IWireClientSettings,
@@ -27,6 +28,7 @@ import type {
   IWireServerSettings,
   IWireSettingsPatch,
 } from "./Infrastructure/settings";
+import type { IModelSettingKey } from "./modelSettings";
 
 // Follows the nav in apps/web/src/components/settings/settingsSearch.ts and SettingsSidebarNav.tsx.
 export const SETTINGS_NAV = [
@@ -143,7 +145,9 @@ export type ISettingControl =
   | { Kind: "textarea"; Placeholder: string }
   | { Kind: "number"; Min: number; Max: number }
   /** A switch with an age in days while it's on; the value is the age, or `RETENTION_OFF`. */
-  | { Kind: "days"; Min: number };
+  | { Kind: "days"; Min: number }
+  /** A picker that reads and saves the setting itself; the row's own value is only for its reset. */
+  | { Kind: "model"; Key: IModelSettingKey };
 
 export type IServerCapabilities = IWireServerConfig["environment"]["capabilities"];
 export type ICapability = keyof IServerCapabilities;
@@ -181,6 +185,8 @@ export interface ISettingRow {
   Nested?: true;
   /** The row a search goes to instead, for one that isn't always on the page. */
   SearchId?: string;
+  /** What a search result calls the row, where its title needs the page around it. */
+  SearchTitle?: string;
   /** A text box under the row's control, which belongs to one of its choices. */
   Below?: {
     Label: string;
@@ -755,7 +761,22 @@ const autoSettleOn = (held: ISettingsHeld) =>
 
 export const SNOOZE_OPTIONS_ID = "snoozeOptions";
 
-// Follows ThreadsSettingsPanel in SettingsPanels.tsx, leaving out its model pickers.
+/** A model setting. One that can be unset resets to that unless `reset` is false. */
+function modelRow(
+  Key: IModelSettingKey,
+  row: Omit<ISettingRow, "Id" | "Control" | "Read" | "Write" | "Applied">,
+  reset = true,
+): ISettingRow {
+  return serverRow(
+    Key,
+    { ...(reset ? { Default: "" } : {}), ...row, Id: Key, Control: { Kind: "model", Key } },
+    "",
+  );
+}
+
+const DEFAULT_TEXT_MODEL = DEFAULT_SERVER_SETTINGS.textGenerationModelSelection;
+
+// Follows ThreadsSettingsPanel in SettingsPanels.tsx.
 const THREADS: ISettingsSection[] = [
   {
     Title: "New projects",
@@ -777,6 +798,18 @@ const THREADS: ISettingsSection[] = [
   {
     Title: "New threads",
     Rows: [
+      modelRow("defaultModelSelection", {
+        Title: "Model",
+        SearchTitle: "Default model",
+        Description: (held) =>
+          held.Server?.defaultModelSelection === null
+            ? "Default model for new threads, selected automatically. Projects can override it."
+            : "Default model for new threads. Projects can override it.",
+      }),
+      modelRow("fallbackModelSelection", {
+        Title: "Fallback model",
+        Description: "Used for new threads when the default model's provider is out of usage.",
+      }),
       serverRow("defaultRuntimeMode", {
         Id: "defaultRuntimeMode",
         Title: "Permissions",
@@ -791,23 +824,30 @@ const THREADS: ISettingsSection[] = [
           }),
         },
       }),
-      serverRow(
-        "defaultThreadEnvMode",
-        {
+      {
+        ...serverRow("defaultThreadEnvMode", {
           Id: "defaultThreadEnvMode",
           Title: "Workspace",
           Description: "Where new threads start. Projects and their t3.json can override it.",
           Control: {
             Kind: "select",
-            Options: options({
-              "": "Default",
-              local: "Current checkout",
-              worktree: "New worktree",
-            }),
+            Options: options({ local: "Current checkout", worktree: "New worktree" }),
           },
+        }),
+        Read: (held) => {
+          if (held.Server === null) return null;
+          // The server leaves an unset mode out, where the resolver expects null.
+          const settings = {
+            ...held.Server,
+            defaultThreadEnvMode: held.Server.defaultThreadEnvMode ?? null,
+          } as unknown as ServerSettings;
+          return resolveProjectSettings(settings, null, null, null).settings.defaultThreadEnvMode;
         },
-        "",
-      ),
+        Reset: (held) =>
+          (held.Server?.defaultThreadEnvMode ?? null) === null
+            ? null
+            : { Store: "server", Patch: { defaultThreadEnvMode: null } },
+      },
     ],
   },
   {
@@ -881,6 +921,22 @@ const THREADS: ISettingsSection[] = [
   {
     Title: "Text generation",
     Rows: [
+      modelRow("textGenerationModelSelection", {
+        Title: "Text generation model",
+        Description:
+          "For thread titles and other generated text. Source control has its own setting. Text generators from Providers also appear here.",
+        Reset: (held) => {
+          const saved = held.Server?.textGenerationModelSelection;
+          // Equal remembers its answer per object, and the store changes this one in place.
+          return saved === undefined ||
+            Equal.equals(JSON.parse(JSON.stringify(saved)), DEFAULT_TEXT_MODEL)
+            ? null
+            : {
+                Store: "server",
+                Patch: { textGenerationModelSelection: DEFAULT_TEXT_MODEL } as IWireSettingsPatch,
+              };
+        },
+      }),
       serverRow("threadTitleInstructions", {
         Id: "threadTitleInstructions",
         Title: "Thread title instructions",
@@ -1532,6 +1588,17 @@ const SOURCE_CONTROL: ISettingsSection[] = [
           "Add a Guide tab to pull requests. An agent explains the changes and points out decisions that need review.",
         Control: switchControl,
       }),
+      modelRow(
+        "reviewGuideModelSelection",
+        {
+          SearchId: REVIEW_GUIDES_ID,
+          Title: "Review guide model",
+          Description:
+            "Must be a coding agent: it reads the pull request over many steps. Off uses the writer model, or Codex or Claude if that model is a text generator.",
+          Visible: (held) => held.Server?.reviewGuidesEnabled === true,
+        },
+        false,
+      ),
       serverRow("reviewGuideInstructions", {
         Id: "reviewGuideInstructions",
         SearchId: REVIEW_GUIDES_ID,
@@ -1558,6 +1625,15 @@ const SOURCE_CONTROL: ISettingsSection[] = [
         Read: (held) => held.Server?.sourceControlWritingStyle.followChangeRequestTemplates ?? null,
         Write: (value) => writingStyle({ followChangeRequestTemplates: value }),
       },
+      modelRow(
+        "sourceControlWriterModelSelection",
+        {
+          Title: "Source control writer model",
+          Description:
+            "Model for commit messages, pull request text, and branch or bookmark names. When disabled, use the text generation model configured for this environment.",
+        },
+        false,
+      ),
     ],
   },
 ];
@@ -1922,7 +1998,7 @@ export function settingsSearchItems(): ISettingsSearchItem[] {
     sections.flatMap((section) =>
       sectionRows(section).map((row) => ({
         Id: row.SearchId ?? row.Id,
-        Title: row.Title,
+        Title: row.SearchTitle ?? row.Title,
         Page: page as ISettingsPageId,
         Capability: row.Capability,
         Description: `${section.Title} ${typeof row.Description === "string" ? row.Description : ""}`,

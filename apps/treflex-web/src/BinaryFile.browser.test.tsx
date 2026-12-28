@@ -10,8 +10,11 @@ import "./index.css";
 import type { IFilePanel } from "./FilePanel";
 import { AttachmentPreview } from "./FilePreviewPanel";
 import { assetUrlEffect } from "./Infrastructure/commandEffects";
+import { startDiffWorkers } from "./testing/diffWorkers";
 import { featureTree } from "./testing/featureTree";
 import { zip } from "./testing/officeFiles";
+
+startDiffWorkers("light");
 
 const machine = vi.hoisted(() => ({ local: true }));
 vi.mock("@t3tools/shared/hostClassification", async (importOriginal) => ({

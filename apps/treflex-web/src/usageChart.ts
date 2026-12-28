@@ -1,5 +1,11 @@
 import type { UsageTokenTotals } from "@t3tools/contracts";
-import type { CategoryCost, SpeedCost } from "@t3tools/shared/usageMerge";
+import {
+  type CategoryCost,
+  isModelCostUnknown,
+  type ModelTotals,
+  type SpeedCost,
+  splitOutputTokens,
+} from "@t3tools/shared/usageMerge";
 
 // Follows apps/web/src/components/usage/UsageProviderChart.tsx and usageBreakdown.ts.
 
@@ -108,6 +114,42 @@ export const tokenTypeSegments = (
   { Label: "Cache write", Value: tokens.cacheCreationTokens, Color: TYPE_COLORS.CacheWrite },
   { Label: "Output", Value: tokens.outputTokens, Color: TYPE_COLORS.Output },
 ];
+
+/** `tokenTypeSegments` with thinking apart from the rest of the output. */
+export function thinkingTokenSegments(tokens: UsageTokenTotals): IShareSegment[] {
+  const { thinking, otherOutput } = splitOutputTokens(tokens);
+  if (thinking === 0) return tokenTypeSegments(tokens);
+  return [
+    ...tokenTypeSegments(tokens).slice(0, -1),
+    { Label: "Thinking", Value: thinking, Color: TYPE_COLORS.Other },
+    { Label: "Other output", Value: otherOutput, Color: TYPE_COLORS.Output },
+  ];
+}
+
+/** Null without input. A cache write counts as a miss, as its input was fully processed. */
+export function cacheHitRate({ tokens }: ModelTotals): number | null {
+  const input = tokens.uncachedInputTokens + tokens.cachedInputTokens + tokens.cacheCreationTokens;
+  return input === 0 ? null : tokens.cachedInputTokens / input;
+}
+
+/** What a million priced tokens cost, or null when none were priced. */
+export function costPerMillionTokens(model: ModelTotals): number | null {
+  const priced = model.totalTokens - model.unpricedTokens;
+  return priced <= 0 || isModelCostUnknown(model) ? null : (model.costUsd / priced) * 1_000_000;
+}
+
+const TOOLTIP_GAP = 12;
+
+/** Where a tooltip's top left goes: past the pointer, else before it, and always in the plot. */
+export function tooltipCorner(pointer: IPoint, tooltip: IPoint, plot: IPoint): IPoint {
+  const along = (axis: "X" | "Y") => {
+    const after = pointer[axis] + TOOLTIP_GAP;
+    const start =
+      after + tooltip[axis] <= plot[axis] ? after : pointer[axis] - TOOLTIP_GAP - tooltip[axis];
+    return Math.min(Math.max(0, start), Math.max(0, plot[axis] - tooltip[axis]));
+  };
+  return { X: along("X"), Y: along("Y") };
+}
 
 export const speedCostSegments = (cost: SpeedCost): IShareSegment[] => [
   { Label: "Standard", Value: cost.standard, Color: ink(34) },

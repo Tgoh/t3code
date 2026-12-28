@@ -12,6 +12,7 @@ import { assetUrlEffect } from "./Infrastructure/commandEffects";
 import "./NotebookView";
 import "./OfficeFile";
 import { startOfficeWorker } from "./stockFiles";
+import { startDiffWorkers } from "./testing/diffWorkers";
 import { featureTree } from "./testing/featureTree";
 import {
   bookFile,
@@ -22,6 +23,8 @@ import {
   wordFile,
   workbookFile,
 } from "./testing/officeFiles";
+
+startDiffWorkers("light");
 
 const machine = vi.hoisted(() => ({ local: true }));
 vi.mock("@t3tools/shared/hostClassification", async (importOriginal) => ({

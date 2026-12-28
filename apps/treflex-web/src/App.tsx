@@ -116,6 +116,7 @@ import { draftCards } from "./Drafts";
 import { undoLatest } from "./ThreadUndo";
 import { createUndoKeys } from "./undoKeys";
 import { UnpairedPage } from "./UnpairedPage";
+import { usageShortcutView } from "./usageShortcuts";
 import { UsageView } from "./UsageView";
 import { ViewportDebug } from "./ViewportDebug";
 import { loadInbox } from "./inboxLoader";
@@ -432,8 +433,24 @@ const EnvironmentViewBody = () => {
         void dispatch(reopenClosedTab, environment);
         return true;
       case "usage.open":
-        void dispatch(openView, environment, { Kind: "usage" });
+        void dispatch(
+          openView,
+          environment,
+          environmentState().Local.View?.Kind === "usage" ? null : { Kind: "usage" },
+        );
         return true;
+      case "usage.cost":
+      case "usage.tokens":
+      case "usage.limits":
+      case "usage.period.day":
+      case "usage.period.week":
+      case "usage.period.month":
+      case "usage.period.quarter": {
+        const view = usageShortcutView(command, environmentState().Local.Preferences.Usage);
+        if (view === null) return false;
+        void dispatch(setPreferences, environment, { Usage: view });
+        return true;
+      }
       case "composer.dictation":
         if (document.querySelector(COMPOSER_SELECTOR) === null) return false;
         window.dispatchEvent(new Event(TOGGLE_DICTATION_EVENT));
@@ -539,6 +556,8 @@ const EnvironmentViewBody = () => {
           environmentState().Local.View === null && environmentSelectedDraftSession() !== null,
         rightPanelOpen:
           environmentPanelShortcuts()?.RightPanelOpen === true || pagePanel()?.Open === true,
+        usagePageOpen:
+          environmentState().Local.View?.Kind === "usage" && !editableFocus && !overlays.open(),
         ...activeComposer()?.context(),
       },
       platform,

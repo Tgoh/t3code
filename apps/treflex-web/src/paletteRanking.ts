@@ -31,7 +31,9 @@ export type IPaletteIcon =
   | "subagents"
   | "workflows"
   | "issues"
-  | "pull-requests";
+  | "pull-requests"
+  | "settings"
+  | "project-settings";
 
 export interface IPaletteItem {
   /** Unique across the palette: `action:…`, `project:<id>`, `thread:<id>`. */
@@ -42,6 +44,8 @@ export interface IPaletteItem {
   /** A nested row's parent stem, which starts `Title`: "New thread in " before a project. */
   TitlePrefix?: string;
   Description?: string;
+  /** Shown beside the title, where `Description` goes below it. */
+  Aside?: string;
   SearchTerms: readonly string[];
   Icon: IPaletteIcon;
   /** Thread rows rank by this, with use history, instead of by `SearchTerms`. */

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   displayMarkdown,
   displayText,
+  guestName,
   type ISentMessage,
   messageFold,
   recordThreadTarget,
@@ -76,22 +77,28 @@ describe("messageFold", () => {
         ENV,
         title,
       ),
-    ).toMatchObject({ Kind: "automation", Label: "Automation", Summary: "Run the sync" });
+    ).toEqual({
+      Kind: "automation",
+      Label: "Automation",
+      Summary: "Run the sync",
+      Sender: null,
+      TaskId: "task",
+    });
   });
 
-  it("shows a guest's own words", () => {
-    expect(
-      displayText(
-        message({
-          text: "Sam says: hi",
-          context: {
-            version: 1,
-            records: [],
-            guest: { guestMessageId: "g", name: "Sam", text: "hi" },
-          },
-        } as never),
-      ),
-    ).toBe("hi");
+  it("shows a guest's own words and name, unfolded", () => {
+    const sent = message({
+      text: "Sam says: hi",
+      context: {
+        version: 1,
+        records: [],
+        guest: { guestMessageId: "g", name: "Sam", text: "hi" },
+      },
+    } as never);
+    expect(displayText(sent)).toBe("hi");
+    expect(guestName(sent)).toBe("Sam");
+    expect(messageFold(sent, ENV, title)).toBeNull();
+    expect(guestName(message({}))).toBeUndefined();
   });
 });
 
@@ -102,6 +109,11 @@ describe("steerLabel", () => {
     expect(steerLabel("steer", "completed")?.Text).toBe("Steer");
     expect(steerLabel("steer", "pending")?.Text).toBe("Steer · waiting to be read");
     expect(steerLabel("promoted_queued_to_steer", "completed")?.Tip).toMatch(/Originally queued/);
+  });
+
+  it("leaves a read steer after another unlabelled, but not one that wasn't sent", () => {
+    expect(steerLabel("steer", "completed", true)).toBeNull();
+    expect(steerLabel("steer", "failed", true)?.Problem).toBe("Not sent");
   });
 
   it("says a failed message wasn't sent and a stopped steer was cancelled", () => {

@@ -67,6 +67,8 @@ export interface IMessageFold {
   Label: string;
   Summary: string;
   Sender: IThreadTarget | null;
+  /** The scheduled task that sent it, whose title stands in for the summary. */
+  TaskId?: string;
 }
 
 export type IAttribution = "automation" | "agent" | "t3code" | "guest" | null;
@@ -84,6 +86,9 @@ const presentation = (message: ISentMessage) =>
 
 export const attribution = (message: ISentMessage): IAttribution =>
   presentation(message).attribution;
+
+export const guestName = (message: ISentMessage): string | undefined =>
+  presentation(message).guestName;
 
 /** The words people see: a guest's own text, without an automation's legacy prefix or a bootstrap prompt. */
 export const displayText = (message: ISentMessage): string => presentation(message).text;
@@ -142,6 +147,7 @@ export function messageFold(
       Label: "Automation",
       Summary: shown.text.trim().split(/\r?\n/, 1)[0] ?? "",
       Sender: null,
+      ...(shown.scheduledTaskId === undefined ? {} : { TaskId: shown.scheduledTaskId }),
     };
   }
   if (shown.attribution !== "agent") return null;
@@ -194,12 +200,9 @@ export interface ISteerLabel {
 export function steerLabel(
   inputIntent: IWireUserItem["inputIntent"] | undefined,
   status: IWireUserItem["status"] | undefined,
+  continuesSteer = false,
 ): ISteerLabel | null {
-  const delivery = resolveUserMessageDelivery({
-    intent: inputIntent,
-    status,
-    continuesSteer: false,
-  });
+  const delivery = resolveUserMessageDelivery({ intent: inputIntent, status, continuesSteer });
   if (delivery === null) return null;
   const problem =
     delivery.state === "failed" ? "Not sent" : delivery.state === "cancelled" ? "Cancelled" : null;
