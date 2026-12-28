@@ -9,6 +9,7 @@ import { parseComposerContextHref } from "@t3tools/shared/composerContextReferen
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
+import { isWebUrl } from "@t3tools/shared/url";
 import type { Token, Tokens } from "marked";
 import {
   type Component,
@@ -67,7 +68,7 @@ import { copyPendingText } from "./clipboard";
 import { useFileDownload } from "./fileDownload";
 import { FileTip } from "./FileTip";
 import { linkedFilePath } from "./Files";
-import { openContextMenuFromKeyboard } from "./contextMenuKey";
+import { contextMenuPoint, openContextMenuFromKeyboard } from "./contextMenuKey";
 import { MentionText, SecretChip, useOpenInPanel } from "./ContextChip";
 import { ContextRecordChip } from "./ContextRecordChip";
 import { sentRecord } from "./contextRecords";
@@ -89,6 +90,7 @@ import {
 } from "./icons";
 import { MediaDialog, OpenOriginal, useGallery } from "./ImageDialog";
 import type { IAssetUrl } from "./Infrastructure/commandEffects";
+import { type ILinkMenu, LinkMenu } from "./LinkMenu";
 import { useLinkedThread } from "./linkedThread";
 import { headingTokens, openMessageFragment } from "./markdownAnchors";
 import {
@@ -420,10 +422,7 @@ function FileChip(props: {
   const showMenu = (event: MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
-    if (event.clientX === 0 && event.clientY === 0) {
-      const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect();
-      setMenu({ X: bounds.left, Y: bounds.bottom });
-    } else setMenu({ X: event.clientX, Y: event.clientY });
+    setMenu(contextMenuPoint(event, event.currentTarget as Element));
   };
   const onClick = (event: MouseEvent) => {
     event.preventDefault();
@@ -2418,6 +2417,23 @@ export function Markdown(props: {
     const href = (event.target as Element).closest("a[href]")?.getAttribute("href");
     if (href != null) openPullRequestLink(event, href);
   };
+  const [linkMenu, setLinkMenu] = createSignal<ILinkMenu | null>(null);
+  const webLinkOf = (event: Event) => {
+    // An image, video, chip or embedded text inside this one has already shown its own menu.
+    if (event.defaultPrevented) return null;
+    const link = (event.target as Element).closest("a[href]");
+    return link !== null && isWebUrl(link.getAttribute("href")!) ? link : null;
+  };
+  const onContextMenu = (event: MouseEvent) => {
+    const link = webLinkOf(event);
+    if (link === null) return;
+    event.preventDefault();
+    setLinkMenu({ Url: link.getAttribute("href")!, ...contextMenuPoint(event, link) });
+  };
+  const onKeyDown = (event: KeyboardEvent & { readonly currentTarget: Element }) => {
+    const link = webLinkOf(event);
+    if (link !== null) openContextMenuFromKeyboard(event, link);
+  };
   const toggleInWhole = (place: number, checked: boolean) => {
     const tasks = shown().Blocks.flatMap((block, Block) =>
       blockTasks(block).map((_, Task) => ({ Block, Task, Math: math() })),
@@ -2433,7 +2449,13 @@ export function Markdown(props: {
             <Show
               when={shown().Whole !== null}
               fallback={
-                <div class="chat-markdown" onClick={onClick} data-tip-shared>
+                <div
+                  class="chat-markdown"
+                  onClick={onClick}
+                  onContextMenu={onContextMenu}
+                  onKeyDown={onKeyDown}
+                  data-tip-shared
+                >
                   <For each={shown().Blocks} keyed={false}>
                     {(token, index) => (
                       <TopBlock
@@ -2459,12 +2481,23 @@ export function Markdown(props: {
               <RawHtml
                 class="chat-markdown"
                 onClick={onClick}
+                onContextMenu={onContextMenu}
+                onKeyDown={onKeyDown}
                 markup={shown().Whole ?? ""}
                 fileLink={(source) => <HtmlFileLink source={source} />}
                 image={(source, standalone) => <HtmlImage image={source} standalone={standalone} />}
                 onTask={editsTasks ? toggleInWhole : undefined}
               />
             </Show>
+            <Presence when={linkMenu()} keyed>
+              {(menu) => (
+                <LinkMenu
+                  menu={menu()}
+                  inThread={files.thread !== null}
+                  onClose={() => setLinkMenu(null)}
+                />
+              )}
+            </Presence>
           </Caught>
         </StreamingContext>
       </FileLinkContext>

@@ -3,6 +3,7 @@ import {
   type DiscoveredLocalServer,
   sessionGrantsScope,
 } from "@t3tools/contracts";
+import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { useDispatch, useEntity, useProvider, useResource } from "treflex-solid";
 
@@ -15,13 +16,16 @@ import LocalServers, {
   stopServer,
   threadServers,
 } from "./LocalServers";
+import { useBrowserTab } from "./openInBrowser";
 import { ICON_ACTION, ROW, SECTION, SUB_HEADING } from "./threadDetailsStyles";
 import { Spinner } from "./ui/Spinner";
 
 const PAGE_COUNT = 4;
 
-function ServerRow(props: {
+export function ServerRow(props: {
   server: DiscoveredLocalServer;
+  /** Opens it in the browser panel. Undefined where there's none, which leaves a plain link. */
+  onOpen: (() => void) | undefined;
   /** Undefined where this server can't be stopped from here. */
   onStop: (() => void) | undefined;
   stopping: boolean;
@@ -43,7 +47,24 @@ function ServerRow(props: {
         href={serverUrl(props.server.url, location.hostname)}
         target="_blank"
         rel="noopener"
-        data-tip="Open in a new tab"
+        onClick={(event) => {
+          const open = props.onOpen;
+          if (
+            open === undefined ||
+            event.ctrlKey ||
+            event.shiftKey ||
+            event.metaKey ||
+            event.altKey
+          )
+            return;
+          event.preventDefault();
+          open();
+        }}
+        data-tip={
+          props.onOpen === undefined
+            ? "Open in a new tab"
+            : `Open in the browser panel. ${isMacPlatform(navigator.platform) ? "⌘-click" : "Ctrl-click"} for your browser.`
+        }
         data-tip-side="left"
       >
         <Globe />
@@ -81,7 +102,7 @@ function ServerRow(props: {
 }
 
 // Follows ThreadServersPanel in apps/web/src/components/chat/ThreadServersPanel.tsx, without its
-// browser panel or port forwarding.
+// port forwarding.
 /** Local servers the thread's terminals and agent started. Hidden while none run. */
 export function ServersSection(props: { threadId: string }) {
   const environment = useProvider(Environment);
@@ -93,6 +114,7 @@ export function ServersSection(props: { threadId: string }) {
   }));
   const heldState = useEntity(held);
   const dispatch = useDispatch();
+  const browser = useBrowserTab();
   onSettled(() => void dispatch(followServers, held));
   const found = useResource(() => heldState(), "Details/Servers");
   const servers = createMemo(() => threadServers(found.value()?.servers ?? [], props.threadId));
@@ -114,6 +136,7 @@ export function ServersSection(props: { threadId: string }) {
                   server={server()}
                   grows={index() >= PAGE_COUNT}
                   busy={heldState().Stopping !== null}
+                  onOpen={browser.offered() ? () => browser.openServer(server().url) : undefined}
                   stopping={heldState().Stopping === serverKey(server())}
                   onStop={
                     canStop() && pid() !== null
