@@ -17,6 +17,13 @@ import { PickerRowContent } from "./ui/PickerRowContent";
 
 export const ITEM_ICON_CLASS = "size-4 text-icon-muted";
 
+type IPanelSize = "list" | "tall-list" | "fill";
+const PANEL_SIZE: Record<IPanelSize, string> = {
+  list: "flex max-h-[min(28rem,70vh)] min-h-0 flex-col",
+  "tall-list": "flex max-h-[min(34rem,76vh)] min-h-0 flex-col",
+  fill: "flex min-h-0 flex-1 flex-col",
+};
+
 /** The input, panel and key-hint footer every palette view shares. */
 export function CommandPaletteContent(props: {
   inputProps: Omit<Parameters<typeof CommandInput>[0], "startAddon" | "endInset">;
@@ -27,8 +34,8 @@ export function CommandPaletteContent(props: {
   footerTrailing?: JSX.Element;
   showBackHint: boolean;
   escapeLabel?: string;
-  /** A taller list, for rows that are all of one kind. */
-  tall?: boolean;
+  /** "tall-list" suits rows that are all of one kind; "fill" takes a palette of fixed height. */
+  panelSize?: IPanelSize;
   children: JSX.Element;
 }) {
   let top!: HTMLDivElement;
@@ -49,15 +56,7 @@ export function CommandPaletteContent(props: {
         />
         {props.inputAccessory}
       </div>
-      <CommandPanel
-        class={
-          props.tall === true
-            ? "flex max-h-[min(34rem,76vh)] min-h-0 flex-col"
-            : "flex max-h-[min(28rem,70vh)] min-h-0 flex-col"
-        }
-      >
-        {props.children}
-      </CommandPanel>
+      <CommandPanel class={PANEL_SIZE[props.panelSize ?? "list"]}>{props.children}</CommandPanel>
       <CommandFooter class="max-sm:flex-col max-sm:items-start">
         <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
           <KbdGroup>

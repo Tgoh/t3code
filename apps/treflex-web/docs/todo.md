@@ -7,7 +7,7 @@ Everything in the pipeline for the treflex client, in the order to do it. Within
 Nothing hand-rolled that stock already has. Before parity and the missing features, so new work uses the shared components.
 
 - **Shared components, the gaps left.** Stock's tokens and `components/ui` are ported (see the README's "Components copied from stock"). What remains:
-  - Stock's overlay scrollbars (`ScrollArea`'s `overlayScrollbars`) where the code belongs to other work: the composer's banners, the thread details card, the Git actions dialog's file list, the pull request checks popover, project content search, and rendered Markdown in the file preview (`FilePreviewPanel.tsx`). Stock's virtualized lists keep native scrollbars, and its right panel tabs and file breadcrumbs hide theirs.
+  - Stock's overlay scrollbars (`ScrollArea`'s `overlayScrollbars`) where the code belongs to other work: the composer's banners, the thread details card, the Git actions dialog's file list, the pull request checks popover, and rendered Markdown in the file preview (`FilePreviewPanel.tsx`). Stock's virtualized lists keep native scrollbars, and its right panel tabs and file breadcrumbs hide theirs.
   - Press-and-drag to pick a menu item, and Select's popup growing as it scrolls in aligned mode.
   - `MiddleTruncate`, for branch and path names.
   - The timeline sender label, which stock replaces with an "Open thread" button in the message actions, and the sidebar's "Show more", which stock draws as a full row with a chevron.
@@ -18,7 +18,6 @@ Nothing hand-rolled that stock already has. Before parity and the missing featur
 
 From a pass over `issues.md` for gaps Tam hits in daily use. Each item names its `issues.md` entry, which has the detail.
 
-- **Search project contents** ("Command palette" in `issues.md`): stock's search inside a project's files, from the palette and `projectSearch.toggle`.
 - **Settings treflex ignores.** Of Tam's picks (2026-11-23), Render math, Effort display, the two screen reader settings and Project grouping stay unwired for now.
 - **Changed-files card: virtualize past 250 rows,** as stock's `ChangedFilesTree` does (`VIRTUALIZE_AFTER_ROWS`). Left for now: the server sends at most 200 files per folder, so the card passes 250 rows only with Expand all on a deep tree or several repositories, and a virtual list inside the timeline's `column-reverse` scroller has to keep the scroll anchoring right, which needs Tam's phone to check.
 - **Phone: the send button misbehaves near the caret.** On the iPhone (2026-11-23), a tap on the send button sometimes does nothing when the text cursor is close to it, likely iOS's caret and selection handles taking the tap. It's rare; Tam will send a screenshot next time (2026-11-24). Start from that, or reproduce it on the phone, compare stock's phone composer layout, and if the button is the problem, move it or give it room on phone only.

@@ -92,6 +92,11 @@ export async function codeTokens(code: string, language: string, scheme: Scheme)
   return highlightToTokens(code, fenceOf(language).Language, scheme);
 }
 
+export async function lineTokens(path: string, line: string, scheme: Scheme) {
+  const { highlightLine } = await import("./codeHighlighter");
+  return highlightLine(path, line, scheme);
+}
+
 export async function highlight(code: string, language: string, scheme: Scheme): Promise<string> {
   const held = cachedHighlight(code, language, scheme);
   if (held !== null) return held;

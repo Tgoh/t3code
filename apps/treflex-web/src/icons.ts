@@ -181,6 +181,7 @@ import squareTerminalNode from "lucide/dist/esm/lucide/src/icons/square-terminal
 import starNode from "lucide/dist/esm/lucide/src/icons/star.js";
 import targetNode from "lucide/dist/esm/lucide/src/icons/target.js";
 import terminalNode from "lucide/dist/esm/lucide/src/icons/terminal.js";
+import textSearchNode from "lucide/dist/esm/lucide/src/icons/text-search.js";
 import textWrapNode from "lucide/dist/esm/lucide/src/icons/text-wrap.js";
 import trash2Node from "lucide/dist/esm/lucide/src/icons/trash-2.js";
 import trendingUpNode from "lucide/dist/esm/lucide/src/icons/trending-up.js";
@@ -403,6 +404,7 @@ export const Target = icon("target", targetNode);
 export const Terminal = icon("terminal", terminalNode);
 export const Send = icon("send", sendNode);
 export const SmilePlus = icon("smile-plus", smilePlusNode);
+export const TextSearch = icon("text-search", textSearchNode);
 export const TextWrap = icon("text-wrap", textWrapNode);
 export const Trash2 = icon("trash-2", trash2Node);
 export const TrendingUp = icon("trending-up", trendingUpNode);

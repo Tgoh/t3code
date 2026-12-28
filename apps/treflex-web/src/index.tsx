@@ -71,6 +71,7 @@ import {
   handoffOptionsImpl,
   listEntriesImpl,
   rewindImpl,
+  searchContentsImpl,
   searchEntriesImpl,
   searchThreadsImpl,
   olderSettledImpl,
@@ -225,6 +226,7 @@ runtime.registerImplementation(browseFoldersImpl);
 runtime.registerImplementation(fileKindsImpl);
 runtime.registerImplementation(agentFileImpl);
 runtime.registerImplementation(searchEntriesImpl);
+runtime.registerImplementation(searchContentsImpl);
 runtime.registerImplementation(listEntriesImpl);
 runtime.registerImplementation(scanFolderImpl);
 runtime.registerImplementation(modeLimitsImpl);

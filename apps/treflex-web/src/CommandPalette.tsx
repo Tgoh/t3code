@@ -14,7 +14,9 @@ import {
   createSignal,
   createUniqueId,
   For,
+  Match,
   Show,
+  Switch,
   untrack,
 } from "solid-js";
 import type { JSX } from "@solidjs/web";
@@ -55,6 +57,7 @@ import {
   PenLine,
   Search,
   SquarePen,
+  TextSearch,
   Workflow,
 } from "./icons";
 import { openView, workflowsOn } from "./Settings";
@@ -87,6 +90,7 @@ import {
 import { visibleThreadId } from "./checkout";
 import { FilePicker } from "./FilePicker";
 import { projectSort } from "./Preferences";
+import { ProjectSearch } from "./ProjectSearch";
 import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 const META_TEXT = "min-w-0 truncate";
@@ -109,6 +113,7 @@ const ICONS: Record<IPaletteIcon, () => JSX.Element> = {
   project: () => <FolderOpen class={ITEM_ICON_CLASS} />,
   thread: () => <MessageSquare class={ITEM_ICON_CLASS} />,
   files: () => <FileSearch class={ITEM_ICON_CLASS} />,
+  contents: () => <TextSearch class={ITEM_ICON_CLASS} />,
   focus: () => <Search class={ITEM_ICON_CLASS} />,
   rename: () => <PenLine class={ITEM_ICON_CLASS} />,
   link: () => <Link2 class={ITEM_ICON_CLASS} />,
@@ -255,6 +260,14 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
       SearchTerms: ["go to file", "open file", "file picker", "find file", "quick open"],
       Icon: "files",
       Shortcut: "filePicker.toggle",
+    });
+    run("action:search-project-contents", () => navigation.setPalette("contents"), true);
+    items.push({
+      Value: "action:search-project-contents",
+      Title: "Search project contents",
+      SearchTerms: ["search project", "find in files", "grep", "content search", "text search"],
+      Icon: "contents",
+      Shortcut: "projectSearch.toggle",
     });
     run("action:add-project", () => navigation.setPalette("add-project"), true);
     items.push({
@@ -495,11 +508,12 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
     return "No matching commands, projects, or threads.";
   };
 
-  const findsFiles = createMemo<boolean>((held = props.view === "files") => {
-    const view = navigation.palette();
-    // The palette plays its exit in the view it closed from.
-    return view === null ? held : view === "files";
-  });
+  // The palette plays its exit in the view it closed from.
+  const view = createMemo<IPaletteView>((held = props.view) => navigation.palette() ?? held);
+  const popupLabel = () => {
+    if (view() === "files") return "File picker";
+    return view() === "contents" ? "Search project contents" : "Command palette";
+  };
   const fileSession = () => {
     const threadId = visibleThread();
     return threadId === null ? null : (environmentState().Local.ThreadSessions[threadId] ?? null);
@@ -508,74 +522,81 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
   return (
     <CommandDialog onClose={close}>
       <CommandDialogPopup
-        aria-label={findsFiles() ? "File picker" : "Command palette"}
-        class="overflow-hidden"
+        aria-label={popupLabel()}
+        class={view() === "contents" ? "h-105 overflow-hidden" : "overflow-hidden"}
       >
-        <Show
-          when={!findsFiles()}
-          fallback={
+        <Switch>
+          <Match when={view() === "files"}>
             <FilePicker
               session={fileSession()}
               onBack={() => navigation.setPalette("root")}
               onClose={close}
             />
-          }
-        >
-          <CommandPaletteContent
-            inputProps={{
-              "aria-label": "Search commands, projects, and threads",
-              placeholder:
-                submenu() === null ? "Search commands, projects, and threads..." : "Search...",
-              "aria-controls": rows().length > 0 ? listId : undefined,
-              "aria-activedescendant": rows().length > 0 ? rowId(highlight()) : undefined,
-              value: query(),
-              onInput: (event) => changeQuery(event.currentTarget.value),
-              onKeyDown,
-            }}
-            startAddon={
-              <Show when={submenu() !== null}>
-                <PaletteBackButton onClick={back} />
-              </Show>
-            }
-            footerActionLabel="Select"
-            footerTrailing={
-              <Show when={messageSearch.pending()}>
-                <span class="text-muted-foreground text-xs">Searching messages…</span>
-              </Show>
-            }
-            showBackHint={submenu() !== null}
-            escapeLabel={submenu() === null ? "Close" : "Back"}
-          >
-            <Show
-              when={rows().length > 0}
-              fallback={<PaletteEmptyState message={emptyMessage()} />}
+          </Match>
+          <Match when={view() === "contents"}>
+            <ProjectSearch
+              session={fileSession()}
+              onBack={() => navigation.setPalette("root")}
+              onClose={close}
+            />
+          </Match>
+          <Match when={true}>
+            <CommandPaletteContent
+              inputProps={{
+                "aria-label": "Search commands, projects, and threads",
+                placeholder:
+                  submenu() === null ? "Search commands, projects, and threads..." : "Search...",
+                "aria-controls": rows().length > 0 ? listId : undefined,
+                "aria-activedescendant": rows().length > 0 ? rowId(highlight()) : undefined,
+                value: query(),
+                onInput: (event) => changeQuery(event.currentTarget.value),
+                onKeyDown,
+              }}
+              startAddon={
+                <Show when={submenu() !== null}>
+                  <PaletteBackButton onClick={back} />
+                </Show>
+              }
+              footerActionLabel="Select"
+              footerTrailing={
+                <Show when={messageSearch.pending()}>
+                  <span class="text-muted-foreground text-xs">Searching messages…</span>
+                </Show>
+              }
+              showBackHint={submenu() !== null}
+              escapeLabel={submenu() === null ? "Close" : "Back"}
             >
-              <CommandList id={listId} ref={setList} nativeScrollbars>
-                <For each={groups()}>
-                  {(group) => (
-                    <CommandGroup label={group.Label}>
-                      <For each={group.Items}>
-                        {(item) => (
-                          <PaletteRow
-                            item={item}
-                            id={rowId(rowIndex(item))}
-                            index={rowIndex(item)}
-                            highlighted={highlight() === rowIndex(item)}
-                            query={messageSearch.query()}
-                            shortcut={item.Shortcut ? rowShortcut(item.Shortcut) : null}
-                            submenu={item.Submenu !== undefined || item.Value === NEW_THREAD_IN}
-                            onHover={() => setHighlight(rowIndex(item))}
-                            onChoose={() => choose(item)}
-                          />
-                        )}
-                      </For>
-                    </CommandGroup>
-                  )}
-                </For>
-              </CommandList>
-            </Show>
-          </CommandPaletteContent>
-        </Show>
+              <Show
+                when={rows().length > 0}
+                fallback={<PaletteEmptyState message={emptyMessage()} />}
+              >
+                <CommandList id={listId} ref={setList} nativeScrollbars>
+                  <For each={groups()}>
+                    {(group) => (
+                      <CommandGroup label={group.Label}>
+                        <For each={group.Items}>
+                          {(item) => (
+                            <PaletteRow
+                              item={item}
+                              id={rowId(rowIndex(item))}
+                              index={rowIndex(item)}
+                              highlighted={highlight() === rowIndex(item)}
+                              query={messageSearch.query()}
+                              shortcut={item.Shortcut ? rowShortcut(item.Shortcut) : null}
+                              submenu={item.Submenu !== undefined || item.Value === NEW_THREAD_IN}
+                              onHover={() => setHighlight(rowIndex(item))}
+                              onChoose={() => choose(item)}
+                            />
+                          )}
+                        </For>
+                      </CommandGroup>
+                    )}
+                  </For>
+                </CommandList>
+              </Show>
+            </CommandPaletteContent>
+          </Match>
+        </Switch>
       </CommandDialogPopup>
     </CommandDialog>
   );
