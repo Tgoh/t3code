@@ -1,6 +1,14 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
-import { dropCopy, keepCopy, keepOnlyCopiesOf, MAX_TEXT_LENGTH, readCopy } from "./deviceCache";
+import {
+  allowCopies,
+  dropCopy,
+  keepCopy,
+  keepOnlyCopiesOf,
+  MAX_TEXT_LENGTH,
+  readCopy,
+  refuseCopies,
+} from "./deviceCache";
 
 const KEY = "env:thread";
 const keep = (Text: string, Version = "1") =>
@@ -64,6 +72,19 @@ it("clears other environments' copies, or all of them", async () => {
   await keepOnlyCopiesOf(null);
   await saving;
   expect(await read()).toBe(null);
+});
+
+it("keeps nothing once copies are refused, a save under way included, until they're allowed", async () => {
+  await keep("1");
+  const saving = keep("2");
+  await refuseCopies();
+  await saving;
+  expect(await read()).toBe(null);
+  await keep("3");
+  expect(await read()).toBe(null);
+  allowCopies();
+  await keep("4");
+  expect(await read()).toBe(4);
 });
 
 it("answers null when the device refuses to store or read", async () => {

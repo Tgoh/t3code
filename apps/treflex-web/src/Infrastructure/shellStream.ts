@@ -6,6 +6,7 @@ import * as Stream from "effect/Stream";
 import type { ResourceImplementation } from "treflex";
 
 import { followItems } from "./followItems";
+import { clearCopiesOnRefusal } from "./sessionRefusal";
 import {
   canResumeFrom,
   type IShellCopy,
@@ -63,6 +64,7 @@ export const shellStream: ResourceImplementation<"shellStream"> = (params, r) =>
       }),
     ),
   ).pipe(Stream.map(([, item]) => item));
+  void clearCopiesOnRefusal(params.EnvironmentId, r.signal);
   return followItems(
     r,
     params.EnvironmentId,

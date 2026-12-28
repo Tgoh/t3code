@@ -105,6 +105,18 @@ function change(what: string, run: () => Promise<unknown>): Promise<void> {
   return changes;
 }
 
+let refused = false;
+
+/** Drops every copy, and keeps none until `allowCopies`. */
+export function refuseCopies(): Promise<void> {
+  refused = true;
+  return keepOnlyCopiesOf(null);
+}
+
+export function allowCopies(): void {
+  refused = false;
+}
+
 /**
  * Keeps `Text`, or drops the copy held when it's too long to keep. A copy of the same version from
  * a later sequence, which another tab may have written, stays. Never rejects.
@@ -115,6 +127,7 @@ export function keepCopy(
   { Version, Sequence, Text }: { Version: string; Sequence: number; Text: string },
 ): Promise<void> {
   return change("saved", async () => {
+    if (refused) return;
     if (Text.length > MAX_TEXT_LENGTH) {
       await transact(store, "readwrite", (held) => void held.delete(key));
       return;

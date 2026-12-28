@@ -231,7 +231,7 @@ function supervisor() {
 }
 
 const registry = {
-  stateChanges: () => Stream.never,
+  stateChanges: () => Stream.suspend(() => SubscriptionRef.changes(supervisor().state)),
   followStream: <A, E, R>(_id: EnvironmentId, stream: Stream.Stream<A, E, R>) =>
     Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor()),
   run: <A, E, R>(_id: EnvironmentId, effect: Effect.Effect<A, E, R>) =>
