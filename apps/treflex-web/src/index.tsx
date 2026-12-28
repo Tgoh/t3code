@@ -137,7 +137,7 @@ import { gitProgress } from "./Infrastructure/gitProgress";
 import { hostResources } from "./Infrastructure/hostResources";
 import { issueDraftImplementations } from "./Infrastructure/issueDrafts";
 import { issueListDue, issueListImplementations } from "./Infrastructure/issueListImpl";
-import { issueImplementations, issueLook } from "./Infrastructure/issuesImpl";
+import { issueImplementations, issueLook, issuesState } from "./Infrastructure/issuesImpl";
 import { localServers } from "./Infrastructure/localServers";
 import { heldUsageImpl, holdUsageImpl } from "./Infrastructure/usageMemory";
 import { registerServiceWorker } from "./Infrastructure/serviceWorker";
@@ -301,6 +301,7 @@ for (const issueImpl of [
   runtime.registerImplementation(issueImpl);
 }
 runtime.registerResourceType("issueLook", issueLook);
+runtime.registerResourceType("issuesState", issuesState);
 runtime.registerResourceType("issueListDue", issueListDue);
 for (const sourceControlImpl of sourceControlImplementations) {
   runtime.registerImplementation(sourceControlImpl);

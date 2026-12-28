@@ -6,6 +6,7 @@ import type {
   IssueLinkedThreadsResult,
   IssueReactionInput,
   IssueRef,
+  IssueState,
   IssueSummary,
   IssueUpdateInput,
 } from "@t3tools/contracts";
@@ -111,6 +112,15 @@ declare module "treflex" {
         Summaries: boolean;
       };
       value: IIssueLook;
+    };
+    /** The one state a list of issues is summed up by: an open one's, else that of the closed. */
+    issuesState: {
+      params: {
+        EnvironmentId: string;
+        References: IIssueReference[];
+        Summaries: boolean;
+      };
+      value: IssueState | null;
     };
   }
 }

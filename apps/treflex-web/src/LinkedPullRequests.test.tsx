@@ -1,6 +1,6 @@
 import type { ThreadPullRequestLink } from "@t3tools/contracts";
 import { render } from "@solidjs/web";
-import { flush } from "solid-js";
+import { flush, Show } from "solid-js";
 import { settled } from "treflex";
 import { TreflexProvider } from "treflex-solid";
 import { onTestFinished, describe, expect, it, vi } from "vite-plus/test";
@@ -14,6 +14,8 @@ import { LinkPullRequestDialogHost, openLinkDialog } from "./LinkPullRequestDial
 import { PullRequestLines } from "./PullRequestLines";
 import { configSnapshot, connect, replayProvider } from "./testing/server";
 import { THREAD_ID, thread } from "./testing/threadFixture";
+import Shell from "./Shell";
+import { ThreadCard } from "./ThreadCard";
 import ThreadSession from "./ThreadSession";
 
 Element.prototype.getAnimations ??= () => [];
@@ -85,19 +87,32 @@ async function shown(
         throw serverFailure("Not read here.");
       },
     } as never,
+    resources: {
+      exposes: { "IssueSum/State": { name: "Closed", category: "closed" } },
+    },
   });
   const { config, ...rest } = configSnapshot([replayProvider()]);
   await server.sendConfig({
     ...rest,
-    config: { ...config, environment: { capabilities: { threadPullRequestWatch: true } } },
+    config: {
+      ...config,
+      environment: { capabilities: { threadPullRequestWatch: true, issues: true } },
+    },
   });
   let sequence = 10;
-  const send = async (pullRequests: object[]) => {
+  const send = async (pullRequests: object[], issues: object[] = []) => {
     await server.sendShell({
       kind: "thread.updated",
       sequence: (sequence += 1),
       location: "active",
-      thread: { ...thread(), archivedAt: null, settledAt: null, pullRequests },
+      thread: {
+        ...thread(),
+        archivedAt: null,
+        settledAt: null,
+        pendingRuntimeRequest: null,
+        pullRequests,
+        issues,
+      },
     } as unknown as IWireShellItem);
     await settled();
     flush();
@@ -141,6 +156,24 @@ async function shown(
                     .pullRequests as ThreadPullRequestLink[]
                 }
               />
+            </div>
+            <div data-row>
+              <Shell value={server.environment().Replica.Shell}>
+                <Show when={server.environment().Replica.Shell.Threads[THREAD_ID]}>
+                  {(held) => (
+                    <ThreadCard
+                      thread={held()}
+                      section="active"
+                      compact
+                      showProvider
+                      renaming={false}
+                      second={0}
+                      onMenu={() => {}}
+                      onRenameEnd={() => {}}
+                    />
+                  )}
+                </Show>
+              </Shell>
             </div>
             <LinkPullRequestDialogHost />
           </ThreadSession>
@@ -248,6 +281,57 @@ describe("linked pull requests", () => {
         Watching: false,
       },
     ]);
+  });
+
+  it("are summed up on the sidebar's row, which opens the one or lists several", async () => {
+    const app = await shown([link(1)]);
+    const badge = () => app.host.querySelector<HTMLElement>("[data-row] [data-tip-hoverable]")!;
+    const face = () => [badge().textContent, badge().getAttribute("aria-label")];
+    expect(face()).toEqual(["1", "PR #1 - Open: Change 1"]);
+    expect(badge().getAttribute("href")).toBe("https://github.com/acme/app/pull/1");
+    await app.send([link(1, {}, null)]);
+    expect(face()).toEqual(["1", "PR #1, status pending"]);
+    await app.send([link(1, {}, { state: "merged" }), link(2)]);
+    expect(face()).toEqual(["+2", "PR #2 - Open: Change 2, and 1 more linked; overall open"]);
+    await app.send([link(1), link(2, {}, { baseBranch: "head-1" })]);
+    expect(face()).toEqual(["2", "Stack of 2 pull requests, open"]);
+    badge().click();
+    await settled();
+    const session = app.server.environment().Local.ThreadSessions[THREAD_ID]!;
+    expect(session.Panels.Right).toMatchObject({ Open: true, FrontId: "pull-requests" });
+    await app.send([]);
+    expect(app.host.querySelector("[data-row] [data-tip-hoverable]")).toBeNull();
+  });
+
+  it("stand before the thread's issues on that row, whose badge opens the same list", async () => {
+    const issue = (key: number) => ({
+      projectId: thread().projectId,
+      tracker: "github",
+      host: "github.com",
+      scope: "acme/app",
+      key: String(key),
+      displayKey: `#${key}`,
+      title: `Issue ${key}`,
+      url: `https://github.com/acme/app/issues/${key}`,
+      source: "manual",
+      linkedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const app = await shown([link(1)]);
+    const badges = () => [
+      ...app.host.querySelectorAll<HTMLElement>("[data-row] [data-tip-hoverable]"),
+    ];
+    const faces = () => badges().map((held) => [held.textContent, held.getAttribute("aria-label")]);
+    await app.send([link(1)], [issue(4)]);
+    expect(faces()).toEqual([
+      ["1", "PR #1 - Open: Change 1"],
+      ["4", "Issue #4: Issue 4, Closed"],
+    ]);
+    await app.send([], [issue(4), issue(5)]);
+    expect(faces()).toEqual([["+2", "2 linked issues"]]);
+    badges()[0]!.click();
+    await settled();
+    const session = app.server.environment().Local.ThreadSessions[THREAD_ID]!;
+    expect(session.Panels.Right).toMatchObject({ Open: true, FrontId: "pull-requests" });
   });
 
   it("keeps its tab in front across a reload", async () => {

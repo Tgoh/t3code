@@ -151,11 +151,15 @@ function useOpenIssue(link: () => ThreadIssueLink) {
 }
 
 function PanelRow(props: { link: ThreadIssueLink }) {
-  const look = useIssueLook(() => props.link);
   const openHere = useOpenIssue(() => props.link);
+  return <IssueRow link={props.link} onClick={openHere} />;
+}
+
+export function IssueRow(props: { link: ThreadIssueLink; onClick: (event: MouseEvent) => void }) {
+  const look = useIssueLook(() => props.link);
   return (
     <a
-      onClick={openHere}
+      onClick={(event) => props.onClick(event)}
       href={props.link.url}
       target="_blank"
       rel="noopener"

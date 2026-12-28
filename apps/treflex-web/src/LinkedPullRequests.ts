@@ -35,6 +35,7 @@ import {
 import { createProvider } from "treflex-solid";
 
 import { isReviewComment, referencedRecords } from "./contextRecords";
+import { type IEnvironment, sessionOf } from "./Environment";
 import { delay } from "./Infrastructure/delay";
 import {
   type IPullRequestReference,
@@ -278,6 +279,13 @@ export const addCommentToChat = action(function* addCommentToChat(
     (held) => isReviewComment(held) && held.pullRequest?.url === about.pullRequest?.url,
   );
   yield* appendContextRecords(draft, known ? [comment] : [about, comment]);
+});
+
+export const openThreadPullRequests = action(function* openThreadPullRequests(
+  draft: IEnvironment,
+  threadId: string,
+): ActionGenerator {
+  yield* openPullRequests(yield* sessionOf(draft, threadId));
 });
 
 export const openPullRequests = action(function* openPullRequests(
