@@ -28,6 +28,7 @@ const preferences: IPreferences = {
   CleanupGrant: null,
   DictationShortcut: null,
   ResizeImages: true,
+  LightTimeline: false,
   RenderMarkdown: false,
   RenderMarkdownInDialog: true,
   RenderTable: true,

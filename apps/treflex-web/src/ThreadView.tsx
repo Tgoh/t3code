@@ -96,10 +96,11 @@ import { createDetailsStage, StageDetails } from "./detailsStage";
 import { CONTENT_COLUMN, ThreadBanners } from "./ThreadBanners";
 import { canFind, closeFind, openFind, setFindQuery, stepFind } from "./threadFind";
 import { focusAfterFind, ThreadFindBar } from "./ThreadFindBar";
-import { findEntryId, findRowId, jumping, loadReply, stopJump } from "./threadJump";
+import { findEntryId, findRowId, jumping, loadReply, returning, stopJump } from "./threadJump";
 import { childrenWaiting } from "./threadNow";
 import { ThreadNow } from "./ThreadNowLines";
 import ThreadSession, {
+  type IReadingPlace,
   type IThreadSession,
   closeSurfaces,
   openBrowserTab,
@@ -124,6 +125,7 @@ import { TaskTitles } from "./TaskTitles";
 import { createKeyScroll, type IScrollKey, pageStep, scrollKeyFor } from "./keyScroll";
 import { findStart, type IRowMatch, type ITimelinePainter, paintTimeline } from "./timelineFind";
 import { TimelineResponse } from "./TimelineResponse";
+import { createTimelineSlots, TimelineSlot } from "./TimelineSlot";
 import { RewindDialog } from "./TimelineRows";
 import {
   firstAfterChange,
@@ -362,7 +364,9 @@ const ThreadConversationBody = (
   let pending!: HTMLDivElement;
   let stage!: HTMLDivElement;
   let lane!: HTMLDivElement;
+  let textSample: HTMLDivElement | undefined;
   const saved = untrack(() => sessionState().Scroll);
+  const light = untrack(() => environmentState().Local.Preferences.LightTimeline);
   const [stuck, setStuck] = createSignal(saved === null);
   // The scroller is column-reverse, so scrollTop is 0 at the end and negative above it.
   const fromEnd = () => -scroller.scrollTop;
@@ -555,6 +559,7 @@ const ThreadConversationBody = (
     quietTimer = undefined;
     trace(`quiet ${cause} ${at()}`);
     releaseTail(cause);
+    slots?.Rest();
   };
   // Momentum can pause its scroll events while still moving, so quiet also needs an unmoved scrollTop.
   // A finger resting without moving isn't quiet; its touchend arms the timer again.
@@ -661,18 +666,33 @@ const ThreadConversationBody = (
     if (direction === "next" && from > -1) return false;
     const ahead = from - scroller.scrollTop;
     const find = () => {
-      const messages = [...content.querySelectorAll<HTMLElement>("[data-user-message]")];
+      const messages = [
+        ...content.querySelectorAll<HTMLElement>("[data-user-message], [data-empty]"),
+      ];
       const spans = messages.map((message) => {
         const top = offsetOf(message) - ahead;
         return { Top: top, Bottom: top + message.offsetHeight };
       });
       const index = turnStep(spans, scroller.clientHeight, direction);
-      return { Index: index, Message: messages[index] };
+      // The message may be in rows that aren't drawn, at the place stepped to or the one stepped from.
+      const undrawn = [messages[index], messages[index + (direction === "next" ? -1 : 1)]].filter(
+        (message) => message?.dataset.empty !== undefined,
+      );
+      return { Index: index, Message: messages[index], Undrawn: undrawn };
     };
-    let found = find();
+    const draw = () => {
+      let held = find();
+      while (held.Undrawn.length > 0) {
+        for (const box of held.Undrawn) slots?.Show(box!.dataset.response!);
+        flush();
+        held = find();
+      }
+      return held;
+    };
+    let found = draw();
     while (found.Index < 0 && !untrack(reachedTop)) {
       addEarlierRows();
-      found = find();
+      found = draw();
     }
     const message = found.Message;
     if (message === undefined) return false;
@@ -700,6 +720,8 @@ const ThreadConversationBody = (
       growTo(index, false);
       flush();
     }
+    showResponse(id);
+    flush();
     const row = content.querySelector<HTMLElement>(`[${attribute}="${CSS.escape(id)}"]`);
     if (row === null) return false;
     scrollToRow(row, offsetOf(row) < TURN_OFFSET);
@@ -850,6 +872,7 @@ const ThreadConversationBody = (
         const index = Ids.indexOf(Match.RowId);
         // With nothing above the row, it could scroll no further down than the find bar.
         if (index >= 0 && index < First) growTo(grow(index), false);
+        showResponse(Match.RowId);
       }
       painter?.select(Match, reveal);
     },
@@ -903,6 +926,48 @@ const ThreadConversationBody = (
     segmentResponses(previous, windowIds(), startsAt),
   );
   const lastStart = () => responses()?.Starts.at(-1);
+  let touched: EventTarget | null = null;
+  const slots = light
+    ? createTimelineSlots({
+        scroller: () => scroller,
+        keeper: () => {
+          // Once for all the slots: reading the selection lays the page out.
+          const selection = getSelection();
+          const selected =
+            selection === null || selection.isCollapsed ? null : selection.getRangeAt(0);
+          // The first and last hold the headings a screen reader's own navigation wraps between.
+          const first = untrack(responses)?.Starts[0];
+          const last = untrack(lastStart);
+          // A menu or dialog a row opened goes with the row.
+          const covered = untrack(overlays.open);
+          return (slot, id) =>
+            covered ||
+            id === first ||
+            id === last ||
+            slot.contains(holding) ||
+            slot.contains(document.activeElement) ||
+            (touching && touched instanceof Node && slot.contains(touched)) ||
+            selected?.intersectsNode(slot) === true;
+        },
+        busy: () => touching || scrolling,
+      })
+    : null;
+  /** Draws the rows of the response that holds `id`, where they were taken out of the page. */
+  const showResponse = (id: string) => {
+    const held = untrack(responses);
+    const start = held?.Starts.find((from) => held.Segments[from]?.includes(id));
+    if (start !== undefined) slots?.Show(start);
+  };
+  const enterResponse = (box: HTMLElement, from: EventTarget | null) => {
+    const forward =
+      from instanceof Node &&
+      (box.compareDocumentPosition(from) & Node.DOCUMENT_POSITION_PRECEDING) !== 0;
+    const next = box.nextElementSibling;
+    slots?.Show(box.dataset.response!);
+    flush();
+    const target = forward ? tabbableFrom(content, box, true) : tabbableFrom(content, next, false);
+    (target ?? scroller).focus();
+  };
   const reachedTop = () => timeline().First === 0;
   const growTo = (target: number, isStuck: boolean) => {
     setTimeline((held) => ({
@@ -922,7 +987,7 @@ const ThreadConversationBody = (
       (target ?? scroller).focus();
     });
   };
-  const readingAt = (): IThreadSession["Scroll"] => {
+  const readingAt = (): IReadingPlace | null => {
     const top = scroller.getBoundingClientRect().top;
     const markers = content.querySelectorAll<HTMLElement>("[data-response]");
     let low = 0;
@@ -933,26 +998,27 @@ const ThreadConversationBody = (
       else low = middle + 1;
     }
     const marker = markers[Math.max(0, low - 1)];
-    return marker?.dataset.response === undefined
+    const id = marker?.dataset.response;
+    return marker === undefined || id === undefined
       ? null
       : {
-          RowId: marker.dataset.response,
+          RowId: id,
+          EntryId: untrack(() => findEntryId(threadState(), id)),
           Offset: Math.round(marker.getBoundingClientRect().top - top),
         };
   };
-  let remembered = saved;
+  let remembered: IReadingPlace | null = saved;
   const remember = (isStuck: boolean) => {
     const scroll = isStuck ? null : readingAt();
     if (scroll?.RowId === remembered?.RowId && scroll?.Offset === remembered?.Offset) return;
     remembered = scroll;
     void dispatch(rememberScroll, session, scroll);
   };
-  // History pages the server sent before the thread expired aren't fetched again, so a place
-  // in them is gone and the return follows the end instead.
+  const threadReturning = useSelect(returning, session);
   let restoring =
     saved !== null ||
     untrack(() => environmentState().Local.ClientSettings?.openThreadsAtLastUserMessage === true);
-  const restoreOffset = saved?.Offset ?? TURN_OFFSET;
+  let restoreOffset = saved?.Offset ?? TURN_OFFSET;
   // Rows can still be growing when the place is put back, which moves it or clamps the scroll
   // short, so it's put back again as they grow, until the reader scrolls.
   let holding: HTMLElement | null = null;
@@ -969,6 +1035,13 @@ const ThreadConversationBody = (
     restoring = false;
     holding = null;
   };
+  /** Goes to the end when the place put back was in rows this device held and the server's lack it. */
+  const leaveGonePlace = (): boolean => {
+    if (!light || saved === null || holding === null || holding.isConnected) return false;
+    if (untrack(timeline).Ids.includes(saved.RowId)) return false;
+    goToEnd("gone");
+    return true;
+  };
   createEffect(
     () => {
       if (!restoring) return null;
@@ -984,19 +1057,34 @@ const ThreadConversationBody = (
         stuck();
         return { Grow: grow(at) };
       }
-      if (responses()?.Starts.includes(saved.RowId)) return { Found: saved.RowId };
-      if (ids.includes(saved.RowId)) {
+      const at = ids.indexOf(saved.RowId);
+      if (at >= 0) {
+        // The first row the server sends can be partway into a response, whose start loads later.
+        const held = responses();
+        const start = light
+          ? held?.Starts.find((from) => held.Segments[from]!.includes(saved.RowId))
+          : held?.Starts.find((from) => from === saved.RowId);
+        if (start !== undefined) return { Found: start };
         // The Grow step reads it, so a change re-runs the step.
         stuck();
-        return { Grow: ids.indexOf(saved.RowId) };
+        return { Grow: at };
       }
-      return threadThreadSynchronized() && ids.length > 0 ? { End: true } : null;
+      return threadThreadSynchronized() && ids.length > 0 && !threadReturning()
+        ? { End: true }
+        : null;
     },
     (step) => {
       if (step === null) return;
       if ("Found" in step) {
         holding = content.querySelector(`[data-response="${CSS.escape(step.Found)}"]`);
         if (holding === null) return;
+        if (saved !== null && step.Found !== saved.RowId) {
+          const reply = holding.querySelector<HTMLElement>(
+            `[data-reply="${CSS.escape(saved.RowId)}"]`,
+          );
+          if (reply === null) restoreOffset = Math.max(0, restoreOffset);
+          else holding = reply;
+        }
         restoring = false;
         putBack();
       } else if ("Message" in step) {
@@ -1021,6 +1109,7 @@ const ThreadConversationBody = (
     // Column-reverse keeps the distance from the end, so a reader stuck short of it would stay short.
     // Not while scrolling, where iOS drops the write.
     const keepPlace = (cause: string) => {
+      if (leaveGonePlace()) return;
       if (holding !== null) putBack();
       else if (!stuck()) keepAnchor(cause);
       else {
@@ -1035,6 +1124,16 @@ const ThreadConversationBody = (
     });
     // Border box: the composer and status band heights are the content's bottom padding.
     observer.observe(content, { box: "border-box" });
+    let sample: string | null = null;
+    const sampleObserver = new ResizeObserver(() => {
+      const now = `${content.clientWidth} ${textSample?.offsetWidth} ${textSample?.offsetHeight}`;
+      if (sample !== null && now !== sample) slots?.Stale();
+      sample = now;
+    });
+    if (textSample !== undefined) {
+      sampleObserver.observe(content);
+      sampleObserver.observe(textSample);
+    }
     const laneObserver = new ResizeObserver(() => {
       stage.style.setProperty("--composer-height", `${lane.offsetHeight}px`);
     });
@@ -1052,6 +1151,7 @@ const ThreadConversationBody = (
       gesture?.abort();
       scroller.removeEventListener("scrollend", onScrollEnd);
       observer.disconnect();
+      sampleObserver.disconnect();
       laneObserver.disconnect();
       stageObserver.disconnect();
     };
@@ -1097,6 +1197,8 @@ const ThreadConversationBody = (
             traceScroll(fromEnd(), scroller.scrollHeight);
             const own = ownTop !== null && scroller.scrollTop === ownTop;
             ownTop = null;
+            // Fewer rows can clamp the scroll, which isn't the reader's.
+            if (leaveGonePlace()) return;
             if (!own) {
               // Any scroll of the reader's ends a restore, including ones with no input event: a
               // status bar tap, find in page, a focus scroll.
@@ -1160,6 +1262,7 @@ const ThreadConversationBody = (
             if (!stuck()) holdTail();
             // A touch ends on the element it started on, which a re-render can take out of the scroller.
             const started = event.target instanceof Element ? event.target : scroller;
+            touched = started;
             const signal = gesture!.signal;
             // The last finger can lift outside the scroller, where only the window hears it.
             for (const target of [started, window]) {
@@ -1188,6 +1291,16 @@ const ThreadConversationBody = (
             data-thread-find-highlights={findQuery() === "" ? undefined : ""}
           >
             <div ref={head}>
+              <Show when={light}>
+                {/* Changes size with the fonts and text size, which change undrawn rows' heights. */}
+                <div
+                  ref={textSample}
+                  aria-hidden="true"
+                  class="chat-markdown pointer-events-none invisible absolute whitespace-nowrap"
+                >
+                  Sample <code>sample</code>
+                </div>
+              </Show>
               <Show
                 when={reachedTop()}
                 fallback={
@@ -1208,13 +1321,22 @@ const ThreadConversationBody = (
               <MarkdownFinding value={() => findQuery() !== ""}>
                 <For each={responses()?.Starts}>
                   {(start) => (
-                    <div class="flow-root" data-response={start}>
+                    <TimelineSlot
+                      id={start}
+                      slots={slots}
+                      items={() =>
+                        (responses()?.Segments[start] ?? []).map((id) =>
+                          timelineItem(threadState(), id),
+                        )
+                      }
+                      onFocus={enterResponse}
+                    >
                       <TimelineResponse
                         ids={responses()?.Segments[start] ?? []}
                         latest={start === lastStart()}
                         agentRequests={agentRequests()}
                       />
-                    </div>
+                    </TimelineSlot>
                   )}
                 </For>
               </MarkdownFinding>

@@ -3,6 +3,7 @@ import { useEntity, useProvider } from "treflex-solid";
 
 import { ChevronDown, ChevronUp } from "./icons";
 import {
+  drawnNear,
   hitStrip,
   markCount,
   markOf,
@@ -81,19 +82,19 @@ export function TimelineMinimap(props: {
     const rendered = [
       ...props.content().querySelectorAll<HTMLElement>("[data-user-message]"),
     ].filter((element) => indices().has(element.dataset.userMessage!));
-    const first = rendered[0];
-    if (first === undefined) setPlace(null);
-    else
-      setPlace(
-        minimapPlace(
-          rendered.map((element) => {
-            const box = element.getBoundingClientRect();
-            return { Top: box.top - top, Bottom: box.bottom - top };
-          }),
-          indices().get(first.dataset.userMessage!)!,
-          scroller.clientHeight,
-        ),
-      );
+    const drawn = drawnNear(
+      rendered.map((element) => {
+        const box = element.getBoundingClientRect();
+        return {
+          Index: indices().get(element.dataset.userMessage!)!,
+          Top: box.top - top,
+          Bottom: box.bottom - top,
+        };
+      }),
+      scroller.clientHeight,
+    );
+    const first = drawn[0];
+    setPlace(first === undefined ? null : minimapPlace(drawn, first.Index, scroller.clientHeight));
     setAtEnd(-scroller.scrollTop <= 1);
   };
   const measure = () => {

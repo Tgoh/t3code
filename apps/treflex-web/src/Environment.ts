@@ -209,6 +209,7 @@ import { lookUpLineageTitles } from "./lineageTitles";
 import type { IProjectFaviconTarget } from "./projectIcon";
 import { toSortableThread } from "./projectOrder";
 import { dropFind } from "./threadFind";
+import { loadPlace } from "./threadJump";
 import type { IThreadGroup } from "./threadGroups";
 import { type ITitleRequest, titleRequest } from "./titleRegeneration";
 import {
@@ -1996,6 +1997,10 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"Thread/ErrorChanged"(draft, { ThreadId }) {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session !== undefined) yield* handOff(checkWorkspace(session));
+  },
+  *"Thread/Synchronized"(draft, { ThreadId }) {
+    const session = draft.Local.ThreadSessions[ThreadId];
+    if (session !== undefined) yield* handOff(loadPlace(session));
   },
   *"Thread/WorkArrived"(draft) {
     yield* handOff(followPanels(draft));

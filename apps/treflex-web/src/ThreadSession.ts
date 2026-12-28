@@ -314,7 +314,7 @@ import { linkPullRequest, readyWorkspace, settleWorkspace } from "./newThreadWor
 import { type IModelStart, sendToModels } from "./SeveralModels";
 import { delay } from "./Infrastructure/delay";
 import type { IThreadFind } from "./threadFind";
-import { stopJump } from "./threadJump";
+import { arrive, stopJump } from "./threadJump";
 import type { IWireServerConfig } from "./Infrastructure/settings";
 import { type IShell, shellSynchronized, threadGroupsOn } from "./Shell";
 import type { IThreadGroup } from "./threadGroups";
@@ -464,6 +464,7 @@ export interface ISelection extends Entity<ISelection> {
     HiddenProjects: string[];
     ProjectScope: string[];
     SeparateFonts: boolean | null;
+    LightTimeline: boolean;
   };
   SystemDark: boolean;
   Themes: IThemes;
@@ -510,6 +511,14 @@ export interface IDetailsPanel {
   Fits: boolean;
   /** Lists every linked issue, not just the first. */
   AllIssues: boolean;
+}
+
+/** The response row at the top of the timeline's view, and how far its top sits from the view's. */
+export interface IReadingPlace {
+  RowId: string;
+  /** The row by the name the server pages history to. */
+  EntryId: string;
+  Offset: number;
 }
 
 export interface IThreadSession extends Entity<IThreadSession> {
@@ -605,11 +614,8 @@ export interface IThreadSession extends Entity<IThreadSession> {
   CodeWrap: Record<string, boolean>;
   /** The blocks switched to their other view, by block key: a diagram's code, or Markdown drawn. */
   SwitchedBlocks: Record<string, true>;
-  /**
-   * Where the reader left the timeline: the response row at the top of the view and how far its
-   * top sat from the view's top, or null at the end, which a return follows to the newest row.
-   */
-  Scroll: { RowId: string; Offset: number } | null;
+  /** Where the reader left the timeline, or null at the end, which a return follows as it grows. */
+  Scroll: IReadingPlace | null;
   /** Runtime error banners closed here, by `threadErrorKey`; a new error has a new key. */
   DismissedErrors: string[];
   /** Branch change notices closed here, by `movedBranchKey`. */
@@ -3659,6 +3665,7 @@ export function* placeSession(
   if (before === place) return false;
   held.Place = place;
   if (place === null) yield* stopJump(draft);
+  else if (before === null) yield* arrive(draft);
   // A thread beside the main one has no terminal drawer, so one moving there detaches first.
   if (place === null || before === "main") yield* handOff(detachThread(draft));
   if (place !== null) yield* handOff(reattachThread(draft));

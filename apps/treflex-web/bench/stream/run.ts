@@ -36,7 +36,8 @@ const environmentId = NodeFS.readFileSync(
   "utf8",
 ).trim();
 
-export type ClientName = "stock" | "treflex";
+/** `slots` is treflex with its timeline taking far rows out of the page. */
+export type ClientName = "stock" | "treflex" | "slots";
 export type Scenario = "short" | "long";
 
 export interface RunResult {
@@ -295,6 +296,10 @@ async function main() {
               viewport: { width: 1400, height: 900 },
               serviceWorkers: "block",
             });
+            await context.addInitScript(
+              (light) => localStorage.setItem("reflex-web:light-timeline", light),
+              String(client === "slots"),
+            );
             const paired = await context.request.post(`${values.stock}/api/auth/browser-session`, {
               data: { credential: pairingCredential(baseDir) },
             });

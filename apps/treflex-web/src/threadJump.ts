@@ -11,12 +11,13 @@ import {
   type OpenGenerator,
   select,
   type SelectorGenerator,
+  transientKind,
 } from "treflex";
 
 import { loadTowards } from "./HistoryWindow";
 import { ServerError } from "./Infrastructure/serverError";
 import { toast } from "./Infrastructure/toasts";
-import { type IOpenThread, timelineItem } from "./OpenThread";
+import { type IOpenThread, threadSynchronized, timelineItem } from "./OpenThread";
 import type { IThreadSession } from "./ThreadSession";
 import { attemptKey, attemptOf, attemptsByRoot } from "./timelineLayout";
 
@@ -58,6 +59,18 @@ function* openThreadOf(draft: IThreadSession): SelectorGenerator<IOpenThread | u
   return (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
 }
 
+// An action's read is copied, so the actions here select what they need of a thread, not the thread.
+function* historyOf(draft: IThreadSession): SelectorGenerator<IOpenThread["History"]> {
+  return (yield* openThreadOf(draft))?.History ?? null;
+}
+
+/** Whether the thread holds an entry, or null once the thread is gone. */
+const holdsEntry = (entryId: string) =>
+  function* holds(draft: IThreadSession): SelectorGenerator<boolean | null> {
+    const thread = yield* openThreadOf(draft);
+    return thread === undefined ? null : findRowId(thread, entryId) !== null;
+  };
+
 /** Loads earlier messages until the thread holds `entryId`, or until `wanted` says to stop. */
 export function* loadBackTo(
   draft: IThreadSession,
@@ -65,10 +78,10 @@ export function* loadBackTo(
   wanted: () => boolean,
 ): OpenGenerator<"loaded" | "missing" | "failed" | "stopped"> {
   for (let pages = 0; ; pages += 1) {
-    const thread = yield* select(openThreadOf, draft);
-    if (thread === undefined) return "stopped";
-    if (findRowId(thread, entryId) !== null) return "loaded";
-    const history = thread.History;
+    const held = yield* select(holdsEntry(entryId), draft);
+    if (held === null) return "stopped";
+    if (held) return "loaded";
+    const history = yield* select(historyOf, draft);
     if (!history?.HasMore) return "missing";
     if (pages === MAX_PAGES) return "failed";
     const stopped = CallCancelled.about(loadTowards, history);
@@ -108,13 +121,43 @@ export const loadReply = action(
   { whileRunning: "restart" },
 );
 
-/** Whether messages are on their way for a link. */
+const Arrival = transientKind("Thread/Arrival", { Returning: false });
+
+/** Whether an opened thread may still load the messages back to where the reader left it. */
+export function* returning(draft: IThreadSession): SelectorGenerator<boolean> {
+  return (yield* Arrival(draft)).Returning;
+}
+
+function* willReturn(draft: IThreadSession): SelectorGenerator<boolean> {
+  if (draft.Scroll === null) return false;
+  if ((yield* getData(draft, "Selection"))?.Preferences.LightTimeline !== true) return false;
+  const thread = yield* openThreadOf(draft);
+  // `loadPlace` runs as a thread synchronizes, which one kept live beside another already has.
+  return thread === undefined || !(yield* threadSynchronized(thread));
+}
+
+export function* arrive(draft: IThreadSession): ActionGenerator {
+  const returns = yield* select(willReturn, draft);
+  (yield* Arrival(draft)).Returning = returns;
+}
+
+export const loadPlace = action(
+  function* loadPlace(draft: IThreadSession): OpenGenerator {
+    const entryId = draft.Scroll?.EntryId;
+    if (entryId !== undefined && (yield* select(returning, draft)))
+      yield* loadBackTo(draft, entryId, () => draft.Scroll?.EntryId === entryId);
+    (yield* Arrival(draft)).Returning = false;
+  },
+  { whileRunning: "restart" },
+);
+
+/** Whether messages are on their way for a link or a remembered place. */
 export function* jumping(draft: IThreadSession): SelectorGenerator<boolean> {
-  return yield* inFlight(loadReply, draft);
+  return yield* inFlight([loadReply, loadPlace], draft);
 }
 
 export const stopJump = action(function* stopJump(draft: IThreadSession): ActionGenerator {
-  const history = (yield* select(openThreadOf, draft))?.History;
-  if (history != null && (yield* select(jumping, draft)))
-    yield* handOff(loadTowards(history, null));
+  if (!(yield* select(jumping, draft))) return;
+  const history = yield* select(historyOf, draft);
+  if (history !== null) yield* handOff(loadTowards(history, null));
 });

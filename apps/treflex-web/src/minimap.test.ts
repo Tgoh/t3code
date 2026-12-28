@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { IWireTurnItem } from "./Infrastructure/wire";
 import {
+  drawnNear,
   hitStrip,
   markCount,
   markOf,
@@ -58,6 +59,13 @@ describe("minimapPlace", () => {
   it("counts the messages that aren't rendered", () => {
     expect(minimapPlace(spans(-300, 200), 40, 800)).toEqual({ First: 40, Last: 41, Current: 41 });
     expect(minimapPlace(spans(1200), 40, 800)).toEqual({ First: 39, Last: 39, Current: 39 });
+  });
+
+  it("leaves out messages drawn far from the view, past ones that aren't", () => {
+    const at = (Index: number, Top: number) => ({ Index, Top, Bottom: Top + 40 });
+    const near = [at(40, -300), at(41, 200), at(42, 1200)];
+    expect(drawnNear([at(3, -9000), ...near, at(90, 9000)], 800)).toEqual(near);
+    expect(drawnNear([], 800)).toEqual([]);
   });
 
   it("reads nothing above the first message", () => {
