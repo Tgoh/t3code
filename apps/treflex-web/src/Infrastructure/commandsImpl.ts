@@ -69,6 +69,7 @@ import {
   type ProjectEntry,
   ProjectId,
   ProjectReadFileError,
+  ProjectSearchContentsError,
   ProjectWriteFileError,
   RunId,
   RuntimeRequestId,
@@ -106,6 +107,7 @@ import {
   listEntriesEffect,
   olderSettledEffect,
   threadFamilyEffect,
+  searchContentsEffect,
   searchEntriesEffect,
   searchThreadsEffect,
   cloneControlEffect,
@@ -754,6 +756,39 @@ export const searchEntriesImpl = implementation(searchEntriesEffect, async (inpu
     action?.signal,
   );
   return { Entries: result.entries.map(fileEntry), Truncated: result.truncated };
+});
+
+const isContentSearchError = Schema.is(ProjectSearchContentsError);
+
+export const searchContentsImpl = implementation(searchContentsEffect, async (input, action) => {
+  try {
+    const result = await inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.projectsSearchContents, {
+        cwd: input.Cwd,
+        query: input.Query,
+        limit: input.Limit,
+        caseSensitive: input.CaseSensitive,
+        wholeWord: input.WholeWord,
+        useRegex: input.UseRegex,
+      }),
+      action?.signal,
+    );
+    return {
+      Kind: "found",
+      Matches: result.matches.map((match) => ({ ...match, matchRanges: [...match.matchRanges] })),
+      Truncated: result.truncated,
+      InvalidRegex: input.UseRegex && result.regexFallbackError !== undefined,
+    };
+  } catch (error) {
+    if (
+      isServerError(error) &&
+      isContentSearchError(error.cause) &&
+      error.cause.failure === "search_index_scan_timed_out"
+    )
+      return { Kind: "indexing", Message: error.message };
+    throw error;
+  }
 });
 
 const fileEntry = ({ path, kind, ignored }: ProjectEntry): IFileEntry => ({

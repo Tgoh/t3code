@@ -396,6 +396,33 @@ export const searchEntriesEffect = defineEffect<ISearchEntriesEffect, IProjectEn
   "searchEntries",
 );
 
+export interface IContentMatch {
+  path: string;
+  lineNumber: number;
+  lineContent: string;
+  matchRanges: Array<{ start: number; end: number }>;
+}
+
+type IContentAnswer =
+  | { Kind: "found"; Matches: IContentMatch[]; Truncated: boolean; InvalidRegex: boolean }
+  /** The server hasn't finished its first pass over the folder. */
+  | { Kind: "indexing"; Message: string };
+
+interface ISearchContentsEffect extends Effect {
+  $Type: "searchContents";
+  EnvironmentId: string;
+  Cwd: string;
+  Query: string;
+  Limit: number;
+  CaseSensitive: boolean;
+  WholeWord: boolean;
+  UseRegex: boolean;
+}
+
+export const searchContentsEffect = defineEffect<ISearchContentsEffect, IContentAnswer>(
+  "searchContents",
+);
+
 interface IListEntriesEffect extends Effect {
   $Type: "listEntries";
   EnvironmentId: string;

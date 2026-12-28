@@ -122,6 +122,13 @@ export async function highlightToTokens(code: string, language: string, scheme: 
   return highlighter.codeToTokens(code, { lang: language, theme: THEME_NAMES[scheme] }).tokens;
 }
 
+/** The colored tokens of one line of the file at `path`, or null when it has no syntax. */
+export async function highlightLine(path: string, line: string, scheme: "light" | "dark") {
+  const language = getFiletypeFromFileName(path);
+  if (language === "text") return null;
+  return (await highlightToTokens(line, language, scheme))[0] ?? null;
+}
+
 export async function highlightToHtml(
   code: string,
   language: string,

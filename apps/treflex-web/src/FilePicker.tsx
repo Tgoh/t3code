@@ -64,13 +64,17 @@ export function FilePicker(props: {
 }) {
   const root = useSelect(searchRoot, () => props.session);
   return (
-    <Show when={root()} keyed fallback={<NoProject onBack={props.onBack} />}>
+    <Show
+      when={root()}
+      keyed
+      fallback={<NoProject placeholder="Search files…" onBack={props.onBack} />}
+    >
       {(cwd) => <ProjectFiles {...props} cwd={cwd} />}
     </Show>
   );
 }
 
-function backKeys(onBack: () => void) {
+export function backKeys(onBack: () => void) {
   return (event: KeyboardEvent): boolean => {
     const action = paletteKey(event, { InSubmenu: true, Query: "never empty" });
     if (action === null) return false;
@@ -81,20 +85,22 @@ function backKeys(onBack: () => void) {
   };
 }
 
-function NoProject(props: { onBack: () => void }) {
+/** A search with no project to search. `fill` centres the message in a palette of fixed height. */
+export function NoProject(props: { placeholder: string; fill?: boolean; onBack: () => void }) {
   let message!: HTMLDivElement;
   onSettled(() => message.focus());
   const takeBack = backKeys(() => props.onBack());
   return (
     <CommandPaletteContent
-      inputProps={{ disabled: true, placeholder: "Search files…", value: "" }}
+      inputProps={{ disabled: true, placeholder: props.placeholder, value: "" }}
       footerActionLabel="Open file"
       showBackHint={false}
       escapeLabel="Back"
+      panelSize={props.fill === true ? "fill" : "list"}
     >
       <div
         ref={message}
-        class="outline-none"
+        class={props.fill === true ? "m-auto outline-none" : "outline-none"}
         tabindex={-1}
         onKeyDown={(event) => void takeBack(event)}
       >
@@ -215,7 +221,7 @@ function ProjectFiles(props: {
       }
       showBackHint={false}
       escapeLabel="Back"
-      tall
+      panelSize="tall-list"
     >
       <Show when={matches().length > 0} fallback={<PaletteEmptyState message={emptyMessage()} />}>
         <CommandList id={listId} ref={setList}>
