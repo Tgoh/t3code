@@ -158,6 +158,7 @@ import { draftFileResource, panelFilePath, previewPath, previewsFromUrl } from "
 import { keepTreePlace, retryFailedFolders, settleTree } from "./FileTree";
 import { detailRevision, type IToolDetail, loadToolDetail, rowFetch } from "./ToolDetail";
 import type { IGitWork } from "./GitWork";
+import { type IReplyRecord, withReply } from "./reply";
 import { type IHistoryWindow, loadEarlier } from "./HistoryWindow";
 import type { IAddressView } from "./Infrastructure/address";
 import type { IClosedTab } from "./Infrastructure/closedTabsMemory";
@@ -508,6 +509,8 @@ export interface IThreadSession extends Entity<IThreadSession> {
   Contexts: IContextRecord[];
   /** The `Contexts` that were there when the last message left, which go when the next one does. */
   OldContextIds?: string[];
+  /** The response the next message replies to, shown above the message box rather than in it. */
+  ReplyTo?: IReplyRecord;
   /** Unsaved edits to queued messages, by run id. */
   QueuedEdits: Record<string, IQueuedEdit>;
   Attachments: IAttachmentDraft[];
@@ -1166,6 +1169,7 @@ export function* storeDraft(draft: IThreadSession): ActionGenerator {
   const seeded = draft.NewThreadProjectId === null ? null : draft.SeededModel;
   const kept =
     draft.Draft !== "" ||
+    draft.ReplyTo !== undefined ||
     (draft.NewThreadProjectId !== null && draft.Attachments.length > 0) ||
     draft.ModelSelection !== null ||
     seeded !== null ||
@@ -1182,6 +1186,7 @@ export function* storeDraft(draft: IThreadSession): ActionGenerator {
       ? {
           Text: draft.Draft,
           ...(contexts.length === 0 ? {} : { Contexts: contexts }),
+          ...(draft.ReplyTo === undefined ? {} : { ReplyTo: draft.ReplyTo }),
           NewThreadProjectId: draft.NewThreadProjectId,
           ...(draft.CreatedAt === undefined ? {} : { CreatedAt: draft.CreatedAt }),
           ModelSelection: draft.ModelSelection,
@@ -1246,6 +1251,7 @@ export function* restoreDraft(draft: IThreadSession): ActionGenerator {
   if (stored !== null) {
     draft.Draft = stored.Text;
     draft.Contexts = stored.Contexts ?? [];
+    if (stored.ReplyTo !== undefined) draft.ReplyTo = stored.ReplyTo;
     if (stored.CreatedAt !== undefined) draft.CreatedAt = stored.CreatedAt;
     draft.ModelSelection = stored.ModelSelection;
     if (draft.NewThreadProjectId !== null) draft.SeededModel = stored.SeededModel ?? null;
@@ -1374,6 +1380,17 @@ export const setDraft = action(function* setDraft(
 ): ActionGenerator {
   draft.Draft = text;
   keepRecords(draft.Contexts, records);
+  yield* cancelHeldSend(draft);
+  yield* storeDraft(draft);
+});
+
+/** Sets the response the next message replies to, or with null drops it. */
+export const setReplyTo = action(function* setReplyTo(
+  draft: IThreadSession,
+  reply: IReplyRecord | null,
+): ActionGenerator {
+  if (reply === null) delete draft.ReplyTo;
+  else draft.ReplyTo = reply;
   yield* cancelHeldSend(draft);
   yield* storeDraft(draft);
 });
@@ -1749,10 +1766,11 @@ export function dropOldRecords(draft: IThreadSession, gone: string): void {
 /** Takes what was sent out of the composer, leaving anything typed or attached since. */
 export function* clearSent(
   draft: IThreadSession,
-  sent: Pick<IHeldSend, "Text" | "FileIds">,
+  sent: Pick<IHeldSend, "Text" | "FileIds" | "ReplyTo">,
 ): ActionGenerator {
-  const { Text, FileIds } = JSON.parse(JSON.stringify(sent)) as typeof sent;
+  const { Text, FileIds, ReplyTo } = JSON.parse(JSON.stringify(sent)) as typeof sent;
   if (trimMessageText(draft.Draft) === Text) draft.Draft = "";
+  if (draft.ReplyTo?.contextId === ReplyTo) delete draft.ReplyTo;
   dropOldRecords(draft, Text);
   draft.Attachments = draft.Attachments.filter((file) => !FileIds.includes(file.Id));
   delete draft.AttachmentError;
@@ -1838,9 +1856,10 @@ export function* approvalPlaceholder(draft: IThreadSession): SelectorGenerator<s
 
 export const draftChanged = (
   draft: IThreadSession,
-  sent: Pick<IHeldSend, "Text" | "FileIds">,
+  sent: Pick<IHeldSend, "Text" | "FileIds" | "ReplyTo">,
 ): boolean =>
   trimMessageText(draft.Draft) !== sent.Text ||
+  draft.ReplyTo?.contextId !== sent.ReplyTo ||
   draft.Attachments.map((file) => file.Id).join() !== sent.FileIds.join();
 
 function* sendWithheld(title: string): ActionGenerator<"withheld"> {
@@ -1876,7 +1895,9 @@ function* redirectApprovals(
   const feedback = takesFeedback(held[shown[0]!]);
   if (
     feedback &&
-    (sent.FileIds.length > 0 || referencedRecords(sent.Text, draft.Contexts).length > 0)
+    (sent.FileIds.length > 0 ||
+      sent.ReplyTo !== undefined ||
+      referencedRecords(sent.Text, draft.Contexts).length > 0)
   ) {
     draft.SendError = "Send approval feedback without attachments or added context.";
     return "withheld";
@@ -2044,12 +2065,12 @@ function* runSlashCommand(draft: IThreadSession, text: string): OpenGenerator<bo
       yield* publishToNearest(draft, "SideChat/Requested", {
         ThreadId: draft.ThreadId,
         Text: text,
-        Prompt: side.prompt,
+        Prompt: withReply(side.prompt, draft.ReplyTo),
       });
     else yield* toast({ Kind: "warning", Title: "Side chat not started", Description: Blocked });
     return true;
   }
-  if (draft.Attachments.length > 0) return false;
+  if (draft.Attachments.length > 0 || draft.ReplyTo !== undefined) return false;
   if (isForkComposerCommand(text)) {
     if ((yield* select(pendingApprovals, draft)).length > 0) return false;
     yield* forkLastResponse(draft, draft.Draft, "");
@@ -2091,7 +2112,13 @@ export const send = action(
     if ((yield* select(workspaceFolder, draft)) === "missing") return;
     if (yield* waitsForFile(draft)) return;
     if (yield* runSlashCommand(draft, text)) return;
-    const contexts = referencedRecords(text, draft.Contexts);
+    const reply = draft.ReplyTo;
+    const sentText = withReply(text, reply);
+    const contexts = referencedRecords(
+      sentText,
+      reply === undefined ? draft.Contexts : [reply, ...draft.Contexts],
+    );
+    const replied = reply === undefined ? {} : { ReplyTo: reply.contextId as string };
     const title = titleText(text, contexts).slice(0, TITLE_LENGTH) || fileTitle(draft.Attachments);
     const projectId = draft.NewThreadProjectId;
     let newWorktree: INewWorktree | null = null;
@@ -2102,7 +2129,7 @@ export const send = action(
         if (ready.Reason !== null) draft.SendError = ready.Reason;
         return;
       }
-      if (draftChanged(draft, { Text: text, FileIds: fileIds })) {
+      if (draftChanged(draft, { Text: text, FileIds: fileIds, ...replied })) {
         draft.SendError = "Draft changed while preparing this message. Review it and send again.";
         return;
       }
@@ -2136,7 +2163,7 @@ export const send = action(
     const turn = {
       EnvironmentId: draft.EnvironmentId,
       ThreadId: draft.ThreadId,
-      Text: text,
+      Text: sentText,
       ...contextOf(contexts),
       ModelSelection: model === null ? null : dispatchSelection(provider, model),
       RuntimeMode: runtimeMode,
@@ -2157,7 +2184,7 @@ export const send = action(
     // The checkout's branch can move between two tries of the same send.
     const { Branch: _branch, ...launch } = turn.NewThread ?? { Branch: null };
     const key = JSON.stringify([
-      text,
+      sentText,
       fileIds,
       turn.ModelSelection,
       runtimeMode,
@@ -2184,6 +2211,7 @@ export const send = action(
             Key: key,
             Text: text,
             FileIds: fileIds,
+            ...replied,
             Launch: projectId !== null,
             ...(yield* turnIds()),
             Compact: compactFirst ? yield* turnIds() : null,
@@ -2887,6 +2915,8 @@ export const editFromHere = action(
     draft: IThreadSession,
     itemId: string,
     turnCount: number,
+    /** Images for the message are still being prepared. */
+    preparing = false,
   ): OpenGenerator<boolean> {
     if (!(yield* select(rollbackSupported, draft))) {
       draft.RewindError =
@@ -2899,6 +2929,10 @@ export const editFromHere = action(
     }
     if ((yield* select(threadWorking, draft)) || (yield* inFlight(send, draft))) {
       draft.RewindError = "Interrupt the current turn before reverting checkpoints.";
+      return false;
+    }
+    if (preparing) {
+      draft.RewindError = "Wait for attachments to finish preparing before rewinding.";
       return false;
     }
     const taskFolderPath = yield* select(
@@ -3089,7 +3123,12 @@ function* forkLastResponse(draft: IThreadSession, sent: string, rest: string): O
   const shownBefore = yield* select(shownPlace, draft);
   const found = yield* findLatestFork(draft);
   if ((yield* select(shownPlace, draft)) !== shownBefore) return;
-  if (found?.Kind !== "run" || draft.Draft !== sent || draft.Attachments.length > 0) {
+  if (
+    found?.Kind !== "run" ||
+    draft.Draft !== sent ||
+    draft.Attachments.length > 0 ||
+    draft.ReplyTo !== undefined
+  ) {
     yield* toast({ Kind: "info", Title: "Cannot fork from the last response." });
     return;
   }
@@ -4991,6 +5030,7 @@ export const moveSurfaces = action(function* moveSurfaces(
 export function* holdsUnsent(draft: IThreadSession): SelectorGenerator<boolean> {
   return (
     /\S/.test(draft.Draft) ||
+    draft.ReplyTo !== undefined ||
     draft.Attachments.length > 0 ||
     draft.QuestionFiles.length > 0 ||
     draft.QueuedFiles.length > 0 ||

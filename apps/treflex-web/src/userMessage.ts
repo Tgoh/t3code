@@ -13,6 +13,7 @@ import {
 } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
+import { promptLinkAppPath } from "@t3tools/shared/promptLinks";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { parseThreadLinkHref, threadLinkCandidates } from "@t3tools/shared/threadLinks";
 import { unknownThreadLinkLabel } from "@t3tools/shared/threadLinksCopy";
@@ -229,6 +230,12 @@ export type ILinkTarget = IThreadTarget | { Unknown: string };
 export const appOrigins = (): string[] =>
   typeof location === "undefined" ? [] : [location.origin];
 
+/** The thread a `t3code://threads/…` link names, which stock hands to the desktop app. */
+function parseAppSchemeLink(href: string) {
+  const path = href.startsWith("t3code") ? promptLinkAppPath(href) : null;
+  return path === null ? null : parseThreadLinkHref(`t3-thread://v2${path}`);
+}
+
 // Follows MarkdownThreadLink and threadLinkOrigins in
 // apps/web/src/components/chat/MarkdownThreadLink.tsx.
 export function threadLinkTarget(
@@ -238,7 +245,7 @@ export function threadLinkTarget(
   title: IThreadTitle,
   origins: readonly string[] = appOrigins(),
 ): ILinkTarget | null {
-  const link = parseThreadLinkHref(href, origins);
+  const link = parseThreadLinkHref(href, origins) ?? parseAppSchemeLink(href);
   if (link === null) return null;
   const candidates = threadLinkCandidates(link, environmentId as EnvironmentId);
   if (candidates[0]!.environmentId !== environmentId) {

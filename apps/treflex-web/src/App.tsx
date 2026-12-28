@@ -68,6 +68,7 @@ import {
   SEARCH_SELECTOR,
   useNavigation,
 } from "./navigation";
+import { LinkedPromptDialog } from "./LinkedPromptDialog";
 import { createOverlayStack, OverlayContext } from "./overlays";
 import { CloneToasts } from "./ProjectClone";
 import { RecentThreadSwitcher } from "./RecentThreadSwitcher";
@@ -722,6 +723,7 @@ const EnvironmentViewBody = () => {
             <EnvironmentMain state={environmentState().Local.Dictation} />
             <RecentThreadSwitcher state={environmentState().Replica.Shell} />
             <CloneToasts />
+            <LinkedPromptDialog />
             <For each={paletteSessions()}>
               {(session) => (
                 <Presence when={paletteSession() === session}>

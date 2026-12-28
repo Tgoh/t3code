@@ -1,6 +1,7 @@
 import { defineEffect, type Effect, implementation, type ResourceImplementation } from "treflex";
 
 import type { IContextRecord } from "../contextRecords";
+import type { IReplyRecord } from "../reply";
 import type { IStoredAttachment } from "./draftMemory";
 
 /** A message set aside, newest first in the stash every thread on this device shares. */
@@ -10,6 +11,7 @@ export interface IStashEntry {
   Text: string;
   /** What the chips in `Text` stand for. */
   Contexts?: IContextRecord[];
+  ReplyTo?: IReplyRecord;
   /** The server its uploaded files are on. */
   EnvironmentId: string;
   Files: IStoredAttachment[];

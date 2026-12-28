@@ -1,3 +1,5 @@
+import type { IReplyRecord } from "./reply";
+
 export const FOCUS_COMPOSER_EVENT = "treflex:focus-composer";
 
 /** Asks the app to focus whichever message box is open, except on a phone, as New thread does. */
@@ -55,6 +57,16 @@ export interface IAttachRecording {
   File: File;
   /** Whether it was attached; null while no composer has taken it. */
   Taken: Promise<boolean> | null;
+}
+
+/** Asks the thread's composer to reply to a response and take the focus. */
+export const REPLY_EVENT = "treflex:reply";
+
+export interface IReplyRequest {
+  ThreadId: string;
+  Record: IReplyRecord;
+  /** Set by the composer that took it. */
+  Taken: boolean;
 }
 
 /** Asks the thread's queue to open with this message's editor focused. */

@@ -13,7 +13,11 @@ import {
   turnHasChanges,
   type TurnRepositoryChanges,
 } from "@t3tools/client-runtime/state/thread-repositories";
-import type { AssetResource } from "@t3tools/contracts";
+import {
+  type AssetResource,
+  AuthOrchestrationOperateScope,
+  sessionGrantsScope,
+} from "@t3tools/contracts";
 import { encodeComposerContextClipboardHtml } from "@t3tools/shared/composerContextClipboard";
 import { htmlRenderReferencesEqual } from "@t3tools/shared/htmlRender";
 import { mcpAppReferencesEqual } from "@t3tools/shared/mcpApp";
@@ -23,14 +27,25 @@ import {
   useDispatch,
   useInFlight,
   useProvider,
+  useResource,
   useSelect,
   createProvider,
   useEntity,
 } from "treflex-solid";
 import { Dynamic } from "@solidjs/web";
-import { type Component, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
+import {
+  type Component,
+  createMemo,
+  createSignal,
+  For,
+  onSettled,
+  Show,
+  untrack,
+  useContext,
+} from "solid-js";
 
 import { attachmentDetail } from "./attachmentIntake";
+import { MediaAttaching } from "./AttachMedia";
 import { ToolDetailNote, WORK_PRE } from "./CommandOutput";
 import { compactionFailure, compactionLabel, compactionReason } from "./compaction";
 import { CopyButton } from "./CopyButton";
@@ -50,10 +65,12 @@ import {
   FolderGit2,
   FolderOpen,
   GitFork,
+  Link,
   MessagesSquare,
   Minimize2,
   Pencil,
   Redo2,
+  Reply,
   X,
 } from "./icons";
 import { SubagentNotification, SubagentRow } from "./SubagentRows";
@@ -87,9 +104,11 @@ import OpenThread, {
   timelineItem,
   turnRepositories,
 } from "./OpenThread";
-import { focusComposerAtEnd } from "./composerFocus";
+import { focusComposerAtEnd, type IReplyRequest, REPLY_EVENT } from "./composerFocus";
 import { copiedContext, withLabels } from "./contextRecords";
 import { copyWithRecords } from "./sentMessageCopy";
+import { promptLinkFor } from "./promptLink";
+import { replyRecord, responseSubagents } from "./reply";
 import { FileQuoteCard } from "./ReviewComment";
 import { canForkItem } from "./rewind";
 import ThreadSession, {
@@ -155,7 +174,9 @@ import { VoicePlayer } from "./VoicePlayer";
 import { useWorkspaceRoot } from "./workspaceRoot";
 import { openToolDiff, openTurnDiff, selectThread } from "./Environment";
 import { openView, timestampFormat } from "./Settings";
+import { captureAssistantMessageOpening } from "./stockFiles";
 import { useTaskTitle } from "./TaskTitles";
+import { toastManager } from "./ui/toastStore";
 
 const WORK_TEXT = `${WORK_PRE} ml-7`;
 
@@ -1097,6 +1118,7 @@ function UserRow(props: IRowProps & { continuesSteer?: boolean | undefined }) {
           <EditFromHere id={props.id} />
           <Show when={text()}>
             <CopyButton text={copied().Text} html={copied().Html} label="Copy message" />
+            <CopyPromptLink text={withLabels(text())} />
           </Show>
         </div>
       </Show>
@@ -1112,6 +1134,14 @@ function EditFromHere(props: IRowProps) {
   const sessionThreadWorking = useSelect(threadWorking, session);
   const turn = () => sessionRevertTargets()[props.id];
   const rewinding = useInFlight(editFromHere, () => sessionState());
+  const environmentState = useEntity(useProvider(Environment));
+  const files = useResource(() => sessionState(), "Composer/Files");
+  /** An image is listed as preparing for a moment after the draft has it. */
+  const preparing = () =>
+    (files.value()?.Preparing ?? []).some(
+      ({ Id, Place }) =>
+        Place === undefined && !sessionState().Attachments.some((file) => file.Id === Id),
+    );
   return (
     <Show when={turn() !== undefined}>
       <Button
@@ -1119,11 +1149,15 @@ function EditFromHere(props: IRowProps) {
         size="xs"
         aria-label="Edit from here"
         data-tip="Edit from here"
-        disabled={rewinding() || sessionThreadWorking()}
+        disabled={
+          rewinding() ||
+          sessionThreadWorking() ||
+          !sessionGrantsScope(environmentState().Session, AuthOrchestrationOperateScope)
+        }
         onClick={() => {
           const at = turn();
           if (at === undefined) return;
-          void dispatch(editFromHere, session, props.id, at).then((filled) => {
+          void dispatch(editFromHere, session, props.id, at, preparing()).then((filled) => {
             if (filled) focusComposerAtEnd(sessionState().ThreadId);
           });
         }}
@@ -1164,9 +1198,65 @@ function ForkFromHere(props: IRowProps) {
             )
           }
         >
-          <GitFork class="size-3" />
+          <GitFork class={forking() ? "size-3 motion-safe:animate-pulse" : "size-3"} />
         </Button>
       )}
+    </Show>
+  );
+}
+
+// Follows AssistantReplyButton in apps/web/src/components/chat/TimelineAssistantRows.tsx.
+function ReplyToThis(props: IRowProps & { text: string }) {
+  const { thread, item } = useRow(props);
+  const environmentState = useEntity(useProvider(Environment));
+  const reply = () => {
+    const held = item();
+    if (held?.type !== "assistant_message") return;
+    const drawn = document.querySelector<HTMLElement>(
+      `[data-reply="${CSS.escape(props.id)}"] .chat-markdown`,
+    );
+    const opening = captureAssistantMessageOpening(drawn, props.text);
+    if (opening === null) return;
+    const { EnvironmentId, ThreadId } = thread();
+    const { Threads } = environmentState().Replica.Shell;
+    const request: IReplyRequest = {
+      ThreadId,
+      Record: replyRecord({
+        EnvironmentId,
+        ThreadId,
+        MessageId: held.messageId,
+        ItemId: props.id,
+        Opening: opening,
+        Subagents: responseSubagents(thread(), props.id, (id) => Threads[id]?.title),
+      }),
+      Taken: false,
+    };
+    window.dispatchEvent(new CustomEvent(REPLY_EVENT, { detail: request }));
+    if (!request.Taken)
+      toastManager.add({
+        type: "warning",
+        title: "The composer is not ready",
+        description: "Try replying after the connection or pending input is resolved.",
+      });
+  };
+  return (
+    <Button
+      size="xs"
+      variant="ghost-muted"
+      aria-label="Reply to this response"
+      data-tip="Reply to this response"
+      onClick={reply}
+    >
+      <Reply class="size-3" />
+    </Button>
+  );
+}
+
+function CopyPromptLink(props: { text: string }) {
+  const link = createMemo(() => promptLinkFor(props.text));
+  return (
+    <Show when={link()}>
+      {(url) => <CopyButton text={url()} label="Copy prompt link" icon={<Link class="size-3" />} />}
     </Show>
   );
 }
@@ -1225,6 +1315,7 @@ export function MessageMeta(props: IRowProps & { standalone?: boolean }) {
     return held === undefined ? undefined : viewOf(held).Body;
   };
   const updatedAt = () => (item()?.status === "completed" ? item()?.updatedAt : undefined);
+  const repliable = useContext(MediaAttaching);
   return (
     <div
       class={
@@ -1238,6 +1329,9 @@ export function MessageMeta(props: IRowProps & { standalone?: boolean }) {
           <>
             <Show when={text()}>{(body) => <CopyButton text={body()} label="Copy message" />}</Show>
             <ForkFromHere id={props.id} />
+            <Show when={repliable() && text()?.trim() && text()}>
+              {(body) => <ReplyToThis id={props.id} text={body()} />}
+            </Show>
             <MessageTime at={at()} />
           </>
         )}
@@ -1266,6 +1360,7 @@ function MessageRow(props: IRowProps & { meta: boolean; files?: string | undefin
     <article
       class={`${MESSAGE_TONES[view()?.Tone ?? ""] ?? "min-w-0"} data-inherited:opacity-70`}
       data-inherited={inherited() ? "" : undefined}
+      data-reply={view()?.Tone === "assistant" ? props.id : undefined}
     >
       <Show when={view()?.Tone === "plan"}>
         <header class="mb-2 text-[12px] font-medium text-muted-foreground">{view()?.Label}</header>
