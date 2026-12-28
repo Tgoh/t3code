@@ -274,9 +274,13 @@ const EnvironmentViewBody = () => {
   const [palette, setPalette] = createSignal<IPaletteView | null>(null);
   // Each open is a new session with its own Presence, so a reopen mounts a fresh palette while
   // the closing one exits with its old content. The two latest are enough to cover an exit.
-  const paletteSession = createMemo(() => {
+  // The commands and the file search are one dialog, so moving between them keeps the session.
+  const paletteSession = createMemo<{ View: IPaletteView } | null>((held = null) => {
     const view = palette();
-    return view === null ? null : { View: view };
+    if (view === null) return null;
+    return held !== null && held.View !== "add-project" && view !== "add-project"
+      ? held
+      : { View: view };
   });
   const paletteSessions = createMemo<ReadonlyArray<{ View: IPaletteView }>>((held = []) => {
     const session = paletteSession();
@@ -318,7 +322,10 @@ const EnvironmentViewBody = () => {
   const runCommand = (command: KeybindingCommand, event: KeyboardEvent): boolean => {
     switch (command) {
       case "commandPalette.toggle":
-        setPalette(palette() === null ? "root" : null);
+        setPalette(palette() === null || palette() === "files" ? "root" : null);
+        return true;
+      case "filePicker.toggle":
+        setPalette(palette() === "files" ? null : "files");
         return true;
       case "sidebar.toggle":
         sidebar.toggle();

@@ -169,7 +169,8 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 - Messages from other threads and automations: the automation fold shows the prompt's first line, not its scheduled task's title, and has no Open automation link. Consecutive steers each show their Steer label, where stock shows it once, because a row doesn't know its neighbours. Guest messages show the guest's words without the guest name or styling.
 - Project icons: a cloned project's icon isn't asked for again when its clone lands, as stock does, so it shows the monogram until the next request after the 30-minute refresh. An icon file changed in place shows on the next refresh, not straight away.
 - Sidebar: no pull requests button in the footer, because this client has no pull requests page.
-- Command palette: no "Open settings" or "Project settings" actions, and no file picker, which stock opens with `filePicker.toggle`.
+- Command palette: no "Open settings" or "Project settings" actions, and no "Search project contents" (`projectSearch.toggle`).
+- File picker: a draft can't search its project's files, because it has no panel to open one in. Going back to the commands with the palette's shortcut keeps the query typed there, where stock starts empty.
 - Sidebar: the active list uses stock's order key, but stock's inbox places a few threads differently (`ask me` here), and there's no working shelf.
 - Sidebar: only the open thread's row has a Settle button, where stock shows one on every row under the pointer, since it's easy to hit when picking a thread (Tam's choice). So a sweep that settles starts from the open thread. No row has stock's Snooze button either. Both are in every row's menu, where stock lists Pin first and ours lists it after Settle. Search results take no sweep.
 - Sidebar, undo notice: several undos run one after another, where stock sends them together.
