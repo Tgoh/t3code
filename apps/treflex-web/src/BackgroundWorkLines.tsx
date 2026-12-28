@@ -1,10 +1,9 @@
 import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, createUniqueId, For, Match, Show, Switch } from "solid-js";
+import { createSignal, createUniqueId, For, Match, Show, Switch } from "solid-js";
 import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 import { AgentElapsed } from "./AgentElapsed";
 import {
-  backgroundWork,
   type IBackgroundLine,
   type IBackgroundTask,
   outputKey,
@@ -18,10 +17,10 @@ import { CircleDashed, Terminal, UserExclamation } from "./icons";
 import { PullRequestIcon, pullRequestLook } from "./pullRequestLook";
 import { createSideThreadTrigger } from "./sideThreadTrigger";
 import { COMPACT_CARD, COMPACT_TITLE, OpenRequest, SubagentCard } from "./SubagentRows";
+import { ThreadNowDetail, ThreadNowLine } from "./ThreadNowLine";
 import ThreadSession from "./ThreadSession";
 import { ShellCommand } from "./ToolInspector";
 import { InlineButton } from "./ui/Button";
-import { cleanupRef } from "./ui/cleanupRef";
 
 // Follows PendingSubagentRow in apps/web/src/components/chat/BackgroundWorkDetails.tsx.
 /** A subagent whose own row in the timeline isn't loaded. */
@@ -234,26 +233,22 @@ function Details(props: { id: string; line: IBackgroundLine }) {
   );
 }
 
-// Follows ThreadNowLine in apps/web/src/components/chat/ThreadNow.tsx.
-function Line(props: { line: IBackgroundLine; stop: boolean; live: boolean }) {
+/** What the thread still runs once its turn has ended. */
+export function BackgroundLine(props: { line: IBackgroundLine; stop: boolean; live: boolean }) {
   const session = useProvider(ThreadSession);
   const dispatch = useDispatch();
   const stopping = useSelect(stoppingBackgroundWork, session);
   const id = createUniqueId();
   const [cutOff, setCutOff] = createSignal(false);
-  const measure = cleanupRef((text: HTMLSpanElement) => {
-    const observer = new ResizeObserver(() => setCutOff(text.scrollWidth > text.clientWidth));
-    observer.observe(text);
-    return () => observer.disconnect();
-  });
   return (
     <div>
-      <div
-        class="flex w-full min-w-0 items-baseline gap-1.5 px-1 pb-2 text-xs text-muted-foreground data-open:pb-0.5 [&_svg]:size-3.5 [&_svg]:shrink-0 pointer-coarse:[&_[data-slot=inline-button]]:relative pointer-coarse:[&_[data-slot=inline-button]]:after:absolute pointer-coarse:[&_[data-slot=inline-button]]:after:-inset-x-1.5 pointer-coarse:[&_[data-slot=inline-button]]:after:-inset-y-3.5"
-        data-background-line={props.line.Kind}
-        data-open={props.line.Open ? "" : undefined}
-      >
-        <span aria-hidden="true" class="flex size-3.5 shrink-0 items-center self-center">
+      <ThreadNowLine
+        kind={props.line.Kind}
+        alert={props.line.Kind === "user"}
+        open={props.line.Open}
+        since={props.line.StartedAt}
+        onCutOff={setCutOff}
+        icon={
           <Switch fallback={<CircleDashed />}>
             <Match when={props.line.Icon === "user"}>
               <UserExclamation class="text-info-foreground" />
@@ -262,74 +257,40 @@ function Line(props: { line: IBackgroundLine; stop: boolean; live: boolean }) {
               <Terminal />
             </Match>
           </Switch>
-        </span>
-        {/* The timer stays outside the alert, or every tick would be announced. */}
-        <span
-          role={props.line.Kind === "user" ? "alert" : undefined}
-          dir="auto"
-          class="min-w-0 truncate"
-          ref={measure}
-        >
-          {props.line.Title}
-          <Show when={props.line.Command}>
-            {(command) => <span class="font-mono">{command()}</span>}
-          </Show>
-          <Show when={props.line.Description}>
-            {(description) => (
-              <span class="ms-1.5 text-muted-foreground/60 light:text-muted-foreground/80">
-                {description()}
-              </span>
-            )}
-          </Show>
-        </span>
-        <span class="ms-1.5 flex shrink-0 items-baseline gap-2.5">
-          <Show when={props.line.StartedAt}>
-            {(startedAt) => (
-              <span class="tabular-nums">
-                <AgentElapsed
-                  agent={{ Status: "running", StartedAt: startedAt(), CompletedAt: null }}
-                  full
-                />
-              </span>
-            )}
-          </Show>
-          <Show when={props.line.Open || cutOff() || !props.line.Repeats}>
-            <InlineButton
-              aria-expanded={props.line.Open ? "true" : "false"}
-              aria-controls={id}
-              onClick={() => void dispatch(toggleBackgroundDetails, session, props.line.Kind)}
-            >
-              {props.line.Open ? "Hide" : "Details"}
-            </InlineButton>
-          </Show>
-          <Show when={props.stop}>
-            <InlineButton
-              disabled={props.live || stopping()}
-              onClick={() => void dispatch(stopBackgroundWork, session)}
-            >
-              {stopping() ? "Stopping..." : "Stop"}
-            </InlineButton>
-          </Show>
-        </span>
-      </div>
+        }
+        actions={
+          <>
+            <Show when={props.line.Open || cutOff() || !props.line.Repeats}>
+              <InlineButton
+                aria-expanded={props.line.Open ? "true" : "false"}
+                aria-controls={id}
+                onClick={() => void dispatch(toggleBackgroundDetails, session, props.line.Kind)}
+              >
+                {props.line.Open ? "Hide" : "Details"}
+              </InlineButton>
+            </Show>
+            <Show when={props.stop}>
+              <InlineButton
+                disabled={props.live || stopping()}
+                onClick={() => void dispatch(stopBackgroundWork, session)}
+              >
+                {stopping() ? "Stopping..." : "Stop"}
+              </InlineButton>
+            </Show>
+          </>
+        }
+      >
+        {props.line.Title}
+        <Show when={props.line.Command}>
+          {(command) => <span class="font-mono">{command()}</span>}
+        </Show>
+        <Show when={props.line.Description}>
+          {(description) => <ThreadNowDetail>{description()}</ThreadNowDetail>}
+        </Show>
+      </ThreadNowLine>
       <Show when={props.line.Open}>
         <Details id={id} line={props.line} />
       </Show>
     </div>
-  );
-}
-
-/** What the thread still runs once its turn has ended, at the end of the timeline. */
-export function BackgroundWork() {
-  const session = useProvider(ThreadSession);
-  const work = useSelect(backgroundWork, session);
-  const lines = createMemo(() => [work().User, work().Work].filter((line) => line !== null));
-  return (
-    <For each={lines()} keyed={(line) => line.Kind}>
-      {(line, index) => (
-        // One Stop ends all of it, so only the last line has it.
-        <Line line={line()} stop={index() === lines().length - 1} live={work().TurnLive} />
-      )}
-    </For>
   );
 }

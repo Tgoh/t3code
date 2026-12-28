@@ -69,6 +69,18 @@ export interface IStopThread {
   CommandId: string;
 }
 
+export interface IForceStop {
+  EnvironmentId: string;
+  ThreadId: string;
+  RunId: string;
+}
+
+export interface IForceStopped {
+  Outcome: "killed" | "released" | "releasing" | "shared";
+  /** How many other working threads the agent process serves. */
+  SharedWith: number;
+}
+
 export interface IRespondRequest {
   EnvironmentId: string;
   ThreadId: string;
@@ -212,6 +224,9 @@ interface IStartTurnEffect extends Effect, IStartTurn {
 }
 interface IStopThreadEffect extends Effect, IStopThread {
   $Type: "stopThread";
+}
+interface IForceStopEffect extends Effect, IForceStop {
+  $Type: "forceStop";
 }
 interface IRespondRequestEffect extends Effect, IRespondRequest {
   $Type: "respondRequest";
@@ -656,6 +671,7 @@ export const stopLocalServerEffect = defineEffect<IStopLocalServerEffect, void>(
 export const queueCommandEffect = defineEffect<IQueueCommandEffect, void>("queueCommand");
 export const startTurnEffect = defineEffect<IStartTurnEffect, void>("startTurn");
 export const stopThreadEffect = defineEffect<IStopThreadEffect, void>("stopThread");
+export const forceStopEffect = defineEffect<IForceStopEffect, IForceStopped>("forceStop");
 export const respondRequestEffect = defineEffect<IRespondRequestEffect, void>("respondRequest");
 
 export interface ISecretAnswer {
