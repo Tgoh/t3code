@@ -1,5 +1,5 @@
 // Follows useCompletions in apps/web/src/components/pullRequest/PullRequestMarkdownTextarea.tsx.
-import type { PullRequestFilterOptions } from "@t3tools/contracts";
+import type { PullRequestCapabilities, PullRequestFilterOptions } from "@t3tools/contracts";
 import {
   debouncedPullRequestCompletionSearch,
   type PullRequestComposerTrigger,
@@ -13,6 +13,13 @@ import { pullRequestMentionsEffect } from "./Infrastructure/pullRequests";
 import { ServerError } from "./Infrastructure/serverError";
 
 type ISigil = PullRequestComposerTrigger["sigil"];
+
+/** What a text field completes, and the project whose host is asked. */
+export interface ICompletions {
+  EnvironmentId: string;
+  ProjectId: string;
+  Support: Pick<PullRequestCapabilities, "mentions" | "referenceSigils">;
+}
 
 interface IFound {
   Options: Pick<PullRequestFilterOptions, "authors" | "references">;
