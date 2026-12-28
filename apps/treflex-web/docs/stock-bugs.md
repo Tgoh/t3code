@@ -2,6 +2,13 @@
 
 Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) while porting or comparing. Some may be worth reporting or fixing upstream. Each entry says where the bug is, what goes wrong, whether it was reproduced, and whether treflex has the same bug.
 
+## Broadcast mode: a theme's CSS can show hidden text
+
+- **Where:** `apps/web/src/hooks/broadcast.css`, whose rules aren't `!important` and leave the text's own `text-shadow` alone, and the code field in `apps/web/src/components/settings/OpenRouterSignIn.tsx`, which has no `data-broadcast-field`.
+- **What goes wrong:** a theme with an offset text shadow draws a hidden detail's letters again beside the gray bar, and one that styles `::highlight(broadcast)` removes the bar. A code typed to finish an OpenRouter sign-in shows in any theme.
+- **Status:** both theme cases reproduced on 2026-12-28 in Chromium with stock's CSS on this client's page. The code field was read from the code.
+- **Treflex:** not affected; `broadcastMask.css` outranks a theme's CSS, and the field is marked.
+
 ## Guest links: a new link refused for the wrong reason
 
 - **Where:** `create` in `apps/server/src/guest/GuestShareService.ts`, which turns every refusal from `decideGuestShareCommand` into `thread_unavailable`.

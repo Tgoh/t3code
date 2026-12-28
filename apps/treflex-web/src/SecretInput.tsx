@@ -21,6 +21,7 @@ export function SecretInput(
   const rest = omit(props, "configured", "value", "onCommit", "class", "placeholder", "onInput");
   const shared = () => ({
     type: "text",
+    "data-broadcast-field": "",
     autocomplete: "off",
     spellcheck: "false" as const,
     autocapitalize: "off" as const,

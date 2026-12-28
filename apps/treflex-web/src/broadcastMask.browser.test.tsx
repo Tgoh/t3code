@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vite-plus
 
 import { setBroadcastMask } from "./broadcastMask";
 import { threadNotifier } from "./Infrastructure/notifications";
+import { applyThemeCss } from "./stockFiles";
 
 beforeEach(() => setBroadcastMask(true));
 afterEach(() => {
@@ -145,6 +146,28 @@ it("masks a field while its value is sensitive", async () => {
   await vi.waitFor(() => expect(field.hasAttribute("data-broadcast-mask")).toBe(false));
 });
 
+it("stays hidden under a theme whose CSS restyles what's hidden", async () => {
+  onTestFinished(() => applyThemeCss(""));
+  applyThemeCss(`
+    #page p { text-shadow: 20px 0 red !important; }
+    #page p::highlight(broadcast) { color: red !important; background: none !important; }
+    #page b { visibility: visible !important; }
+    #page input { -webkit-text-security: none !important; }
+  `);
+  document.body.innerHTML =
+    '<div id="page"><p>demo@example.org</p><p>public</p>' +
+    "<b data-broadcast-private>Tablet</b><input data-broadcast-field></div>";
+  await expectMasked("demo@example.org");
+  const styleOf = (selector: string, pseudo?: string) =>
+    getComputedStyle(document.querySelector(selector)!, pseudo);
+  expect(styleOf("p").textShadow).toBe("none");
+  expect(styleOf("p:nth-of-type(2)").textShadow).toContain("20px");
+  expect(styleOf("p", "::highlight(broadcast)").color).toBe("rgba(0, 0, 0, 0)");
+  expect(styleOf("p", "::highlight(broadcast)").backgroundColor).toBe("rgb(128, 128, 128)");
+  expect(styleOf("b").visibility).toBe("hidden");
+  expect(styleOf("input").getPropertyValue("-webkit-text-security")).toBe("disc");
+});
+
 it("masks a rich text editor's text without making the editor redraw it", async () => {
   const host = document.createElement("div");
   document.body.append(host);
@@ -177,9 +200,10 @@ it("leaves nothing on the page once it's off", async () => {
   const name = document.querySelector("b")!;
   expect(getComputedStyle(name).visibility).toBe("hidden");
 
+  const sheets = document.adoptedStyleSheets.length;
   setBroadcastMask(false);
   expect(CSS.highlights.has("broadcast")).toBe(false);
-  expect(document.adoptedStyleSheets).toEqual([]);
+  expect(document.adoptedStyleSheets).toHaveLength(sheets - 1);
   expect(getComputedStyle(name).visibility).toBe("visible");
   expect(document.querySelector("[data-broadcast-mask], [data-broadcast-highlight]")).toBeNull();
 });
