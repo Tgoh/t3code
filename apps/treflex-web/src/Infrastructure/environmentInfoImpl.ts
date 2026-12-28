@@ -4,37 +4,24 @@ import { implementation } from "treflex";
 import { fileAttachmentLimit, uploadRoute } from "../attachmentIntake";
 import { loadDescriptor } from "./connection";
 import { environmentInfo } from "./environmentInfo";
+import { readSession } from "./sessionGrant";
 
 const RETRY_MS = 1_000;
 
-async function readSession() {
-  const response = await fetch("/api/auth/session");
-  if (!response.ok) throw new Error(`Session check failed with HTTP ${response.status}.`);
-  return response.json();
-}
-
 async function readInfo() {
-  const [session, descriptor] = await Promise.all([
+  const [{ Session, BootstrapMethods }, descriptor] = await Promise.all([
     readSession(),
     Effect.runPromise(loadDescriptor),
   ]);
   return {
-    Authenticated: session.authenticated === true,
-    BootstrapMethods: Array.isArray(session.auth?.bootstrapMethods)
-      ? session.auth.bootstrapMethods
-      : [],
+    Authenticated: Session.authenticated,
+    BootstrapMethods,
     EnvironmentId: descriptor.environmentId,
     Label: descriptor.label,
     FileAttachmentLimit: fileAttachmentLimit(descriptor.capabilities, `${location.origin}/`),
     UploadRoute: uploadRoute(descriptor.capabilities, `${location.origin}/`),
     Hostname: location.hostname,
-    Session: {
-      authenticated: session.authenticated === true,
-      sessionId: session.sessionId,
-      scopes: session.scopes,
-      permissions: session.permissions,
-      auth: { serverUpdateScope: session.auth?.serverUpdateScope },
-    },
+    Session,
   };
 }
 

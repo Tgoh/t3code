@@ -20,6 +20,7 @@ import { splitSearchText } from "@t3tools/shared/paletteSearch";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 
+import { AnsweredFile } from "./AnsweredFile";
 import { cachedHighlight, fileTokenizer, highlight } from "./codeHighlight";
 import { CommandOutput, ToolDetailNote } from "./CommandOutput";
 import Environment from "./Environment";
@@ -756,9 +757,9 @@ export function ToolInspector(props: {
                         </p>
                       </Show>
                       <Show when={entry.Files.length > 0}>
-                        <p class="m-0 ms-3 text-sm text-muted-foreground">
-                          {entry.Files.join(", ")}
-                        </p>
+                        <div class="ms-3 flex flex-wrap gap-2">
+                          <For each={entry.Files}>{(file) => <AnsweredFile file={file} />}</For>
+                        </div>
                       </Show>
                     </div>
                   )}

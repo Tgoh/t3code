@@ -199,6 +199,7 @@ import {
   providerOf,
   withSteppedEffort,
 } from "./modelOptions";
+import { blamesWorkspace, checkWorkspace, workspaceFolder } from "./missingWorkspace";
 import { compactBeforeSendTokens } from "./compaction";
 import { movedBranch } from "./composerNotices";
 import type { IWireProject, IWireTurnItem } from "./Infrastructure/wire";
@@ -2234,6 +2235,7 @@ export const send = action(
 export function* resumable(draft: IThreadSession): SelectorGenerator<IResumePlan | null> {
   const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
   if (open?.Thread == null || !(yield* threadSynchronized(open))) return null;
+  if ((yield* workspaceFolder(draft)) === "missing") return null;
   return resumePlan(open);
 }
 
@@ -2354,7 +2356,9 @@ export function* threadError(draft: IThreadSession): SelectorGenerator<IThreadEr
   if (draft.NewThreadProjectId !== null) return null;
   const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
   if (open === undefined) return null;
-  return shownThreadError(threadRuntimeError(open), draft.DismissedErrors);
+  const error = threadRuntimeError(open);
+  if (blamesWorkspace(error)) return (yield* workspaceFolder(draft)) === "missing" ? error : null;
+  return shownThreadError(error, draft.DismissedErrors);
 }
 
 export const dismissThreadError = action(function* dismissThreadError(
@@ -3889,6 +3893,7 @@ export const followReconnect = action(function* followReconnect(
     if (panel.Error !== undefined || panel.ActivityError !== undefined) panel.Stale = true;
   }
   yield* readShown(draft);
+  yield* handOff(checkWorkspace(draft));
   for (const panel of [draft.Panels.Right, draft.Panels.Dialog])
     if (panel.Tree !== null && shownTree(panel) !== null)
       yield* handOff(retryFailedFolders(panel.Tree));

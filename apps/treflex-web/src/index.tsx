@@ -142,6 +142,7 @@ import { localServers } from "./Infrastructure/localServers";
 import { heldUsageImpl, holdUsageImpl } from "./Infrastructure/usageMemory";
 import { registerServiceWorker } from "./Infrastructure/serviceWorker";
 import { storedSideChatForkImpl, storeSideChatForkImpl } from "./Infrastructure/sideChatForks";
+import { sessionGrant } from "./Infrastructure/sessionGrant";
 import { keepSessionRenewed } from "./Infrastructure/sessionRenewal";
 import { keybindingsWarning } from "./Infrastructure/keybindingsWarning";
 import { pairFromUrl } from "./Infrastructure/pairing";
@@ -380,6 +381,7 @@ runtime.registerResourceType("projectFavicons", projectFavicons);
 runtime.registerResourceType("serverConfigStream", serverConfigStream, {
   endOnActionFailure: true,
 });
+runtime.registerResourceType("sessionGrant", sessionGrant);
 runtime.registerResourceType("terminalList", terminalList);
 runtime.registerResourceType("terminalSession", terminalSession);
 runtime.registerResourceType("dictation", dictation);

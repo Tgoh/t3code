@@ -2,7 +2,6 @@ import {
   canResumeThread,
   deriveResumableRunId,
 } from "@t3tools/client-runtime/state/thread-execution";
-import { missingWorkspacePath, WORKSPACE_MISSING_ERROR_CODE } from "@t3tools/contracts";
 import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 
@@ -27,11 +26,6 @@ export function resumePlan(open: IOpenThread): IResumePlan | null {
   })) as never;
   const failed = latestExecutedRun(runs)?.status === "failed";
   const error = failed ? threadRuntimeError(open) : null;
-  if (
-    error?.Code === WORKSPACE_MISSING_ERROR_CODE ||
-    missingWorkspacePath(error?.Error) !== undefined
-  )
-    return null;
   const RunId = deriveResumableRunId(
     {
       runs,

@@ -1,17 +1,18 @@
 import { missingWorkspaceMessage, WORKSPACE_MISSING_ERROR_CODE } from "@t3tools/contracts";
-import { fireResource } from "treflex";
+import { fireResource, settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { IQueueCommand, IStartTurn } from "./Infrastructure/commandEffects";
 import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireProjection } from "./Infrastructure/wire";
-import { resumable, resumeStopped } from "./ThreadSession";
-import { connect } from "./testing/server";
+import { checkWorkspace } from "./missingWorkspace";
+import { dismissThreadError, resumable, resumeStopped, threadError } from "./ThreadSession";
+import { connect, type IEffectStubs } from "./testing/server";
 import { commandItem, emptyProjection, run, snapshotOf } from "./testing/threadFixture";
 
 describe("resuming from an empty composer", () => {
   const queued = { ...run("run-2", 2, "queued"), queueHeld: true };
-  const opened = async (projection: object, refuse = false) => {
+  const opened = async (projection: object, refuse = false, more: IEffectStubs = {}) => {
     const log: unknown[][] = [];
     const server = await connect({
       commands: {
@@ -20,6 +21,7 @@ describe("resuming from an empty composer", () => {
           if (refuse) throw serverFailure("still stopping");
         },
         queueCommand: (effect: IQueueCommand) => void log.push(["queue", effect.Operation.Kind]),
+        ...more,
       },
     });
     await server.open();
@@ -75,26 +77,77 @@ describe("resuming from an empty composer", () => {
     expect(plan()).toBeNull();
   });
 
-  it("offers nothing after a run failed on a missing workspace folder", async () => {
-    const planAfter = async (code: string | null, message: string) => {
-      const { plan } = await opened({
-        runs: [{ ...run("run-1", 1, "failed"), rootNodeId: "root" }, queued],
-        turnItems: [
-          {
-            ...commandItem("error-1", "run-1", 1),
-            type: "error",
-            status: "failed",
-            nodeId: "root",
-            failure: { class: "provider_error", code, message },
+  describe("after a run failed on a missing workspace folder", () => {
+    const missing = missingWorkspaceMessage("C:/gone");
+    const failedOn = async (worktreePath: string, kinds: () => unknown) => {
+      const asked: string[][] = [];
+      const { server, plan } = await opened(
+        {
+          thread: { ...emptyProjection().thread, worktreePath },
+          runs: [{ ...run("run-1", 1, "failed"), rootNodeId: "root" }, queued],
+          turnItems: [
+            {
+              ...commandItem("error-1", "run-1", 1),
+              type: "error",
+              status: "failed",
+              nodeId: "root",
+              failure: {
+                class: "provider_error",
+                code: WORKSPACE_MISSING_ERROR_CODE,
+                message: missing,
+              },
+            },
+          ],
+        },
+        false,
+        {
+          fileKinds: ({ Paths }: { Paths: string[] }) => {
+            asked.push(Paths);
+            return kinds();
           },
-        ],
-      });
-      return plan();
+        },
+      );
+      await settled();
+      return {
+        plan,
+        asked,
+        banner: () => server.runtime.select(threadError, server.session())?.Error ?? null,
+        check: () => server.runtime.dispatch(checkWorkspace, server.sessionId()),
+        dismiss: () =>
+          server.runtime.dispatch(
+            dismissThreadError,
+            server.sessionId(),
+            server.runtime.select(threadError, server.session())!,
+          ),
+      };
     };
-    expect(await planAfter(null, "The provider stopped")).not.toBeNull();
-    expect(
-      await planAfter(WORKSPACE_MISSING_ERROR_CODE, missingWorkspaceMessage("C:/gone")),
-    ).toBeNull();
+
+    it("offers it again once a check finds the folder, and says it's missing until then", async () => {
+      let kind: string | null = null;
+      const { plan, asked, banner, check, dismiss } = await failedOn("C:/gone", () => [kind]);
+      expect(asked[0]).toEqual(["C:/gone"]);
+      expect(plan()).toBeNull();
+      await dismiss();
+      expect(banner()).toBe(missing);
+      kind = "directory";
+      await check();
+      expect(plan()).not.toBeNull();
+      expect(banner()).toBeNull();
+    });
+
+    it("offers it when the server can't say whether the folder is there", async () => {
+      const { plan } = await failedOn("C:/gone", () => {
+        throw serverFailure("no filesystem access");
+      });
+      expect(plan()).not.toBeNull();
+    });
+
+    it("offers it without a check once the thread works in another folder", async () => {
+      const { plan, asked, banner } = await failedOn("C:/moved", () => [null]);
+      expect(plan()).not.toBeNull();
+      expect(banner()).toBeNull();
+      expect(asked).toEqual([]);
+    });
   });
 
   it("keeps the queue held and says why when the run can't be continued", async () => {

@@ -162,7 +162,7 @@ describe("answered questions", () => {
       Entries: [
         { Id: "pick", Question: "Which one?", Text: "The blue one", Files: [] },
         { Id: "extras", Question: "Any extras?", Text: "None selected", Files: [] },
-        { Id: "why", Question: "Why?", Text: "Because", Files: ["notes.md"] },
+        { Id: "why", Question: "Why?", Text: "Because", Files: [attachment] },
       ],
     });
     expect(answeredQuestions({ ...asked, questionAnswer: undefined } as IWireTurnItem)).toBeNull();
