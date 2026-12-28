@@ -11,7 +11,6 @@ import { sourceControlClients } from "@t3tools/client-runtime/source-control-cli
 import type { PullRequestDetail } from "@t3tools/contracts";
 import { Marked, type Token, type Tokens } from "marked";
 
-import { alertQuote } from "./markdownAlerts";
 import { everyToken } from "./markdownFootnotes";
 import { decodeEntities } from "./markdownText";
 
@@ -74,10 +73,7 @@ function hostText(token: Tokens.Text, host: IHostMarkdown, inLink: boolean): Tok
   return out;
 }
 
-/**
- * The host's own references, such as `#123` and `@name`, as links, its emoji names as emoji, and
- * its `[!NOTE]` quotes as notes.
- */
+/** The host's own references, such as `#123` and `@name`, as links, and its emoji names as emoji. */
 export function hostTokens(tokens: readonly Token[], host: IHostMarkdown, inLink = false): Token[] {
   let htmlLinks = 0;
   return tokens.flatMap((token): Token[] => {
@@ -101,10 +97,6 @@ export function hostTokens(tokens: readonly Token[], host: IHostMarkdown, inLink
         tokens: hostTokens((item as Tokens.ListItem).tokens, host, linked),
       }));
       return [{ ...token, items } as Token];
-    }
-    if (token.type === "blockquote") {
-      const quote = alertQuote(token as Tokens.Blockquote);
-      return [{ ...quote, tokens: hostTokens(quote.tokens, host, linked) }];
     }
     const held = token as { tokens?: Token[] };
     if (held.tokens !== undefined)

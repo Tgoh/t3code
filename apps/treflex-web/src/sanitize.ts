@@ -2,6 +2,7 @@ import { LOCAL_FILE_LINK_SCHEMES } from "@t3tools/contracts";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import DOMPurify from "dompurify";
 
+import type { IColorScheme } from "./colorScheme";
 import { isEditorLinkHref } from "./fileLinks";
 import { viewHref } from "./Infrastructure/address";
 import { appOrigins } from "./userMessage";
@@ -32,6 +33,26 @@ export const THREAD_LINK_UNAVAILABLE = `${THREAD_LINK_BASE} cursor-default text-
 
 let sharesPage = false;
 
+const SCHEME_SOURCES = ["data-dark-src", "data-light-src"];
+const COLOR_SCHEME_MEDIA = /^\s*\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)\s*$/i;
+const FIRST_SRCSET_URL = /^[\t\n\f\r ]*([^\t\n\f\r ]+)/;
+
+// Follows moveColorSchemeSourcesToImage in packages/shared/src/markdownHast.ts. The sources go with
+// their <picture>, which isn't an allowed tag, and `showSchemeImages` picks among what's kept here.
+DOMPurify.addHook("beforeSanitizeElements", (node) => {
+  if (node.nodeName !== "PICTURE") return;
+  const parts = [...(node as Element).children];
+  const image = parts.find((part) => part.nodeName === "IMG");
+  if (image === undefined) return;
+  for (const source of parts) {
+    if (source.nodeName !== "SOURCE") continue;
+    const scheme = COLOR_SCHEME_MEDIA.exec(source.getAttribute("media") ?? "")?.[1]?.toLowerCase();
+    const url = FIRST_SRCSET_URL.exec(source.getAttribute("srcset") ?? "")?.[1]?.replace(/,+$/, "");
+    if (scheme === undefined || !url || image.hasAttribute(`data-${scheme}-src`)) continue;
+    image.setAttribute(`data-${scheme}-src`, url);
+  }
+});
+
 const isThreadHref = (href: string) => parseThreadLinkHref(href, appOrigins()) !== null;
 
 // Any other href may be a file path an agent named, and following it would leave the app and lose
@@ -57,6 +78,12 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
     node.setAttribute("data-fragment", node.id);
     node.removeAttribute("id");
   }
+  if (node.nodeName === "IMG")
+    for (const name of SCHEME_SOURCES) {
+      const url = node.getAttribute(name);
+      if (url !== null && !ALLOWED_URI_REGEXP.test(url) && !/^data:image\//i.test(url))
+        node.removeAttribute(name);
+    }
   if (node.nodeName === "INPUT") {
     // As in rehype-sanitize's default schema, every input is a checkbox that can't be ticked.
     node.setAttribute("type", "checkbox");
@@ -109,3 +136,16 @@ function sanitize(html: string, shared: boolean): string {
 export const sanitizeHtml = (html: string): string => sanitize(html, true);
 
 export const sanitizeFileHtml = (html: string): string => sanitize(html, false);
+
+const authoredSources = new WeakMap<Element, string | null>();
+
+/** Points each image a `<picture>` gave one per colour scheme at the one for `scheme`. */
+export function showSchemeImages(container: Element, scheme: IColorScheme): void {
+  const selector = SCHEME_SOURCES.map((name) => `img[${name}]`).join();
+  for (const image of container.querySelectorAll(selector)) {
+    if (!authoredSources.has(image)) authoredSources.set(image, image.getAttribute("src"));
+    const src = image.getAttribute(`data-${scheme}-src`) ?? authoredSources.get(image) ?? null;
+    if (src === null) image.removeAttribute("src");
+    else if (src !== image.getAttribute("src")) image.setAttribute("src", src);
+  }
+}
