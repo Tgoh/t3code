@@ -28,12 +28,12 @@ const AttachmentPreview = lazy(async () => ({
 const BrowserPanel = lazy(() => import("./BrowserPanel"));
 const DiffPanel = lazy(() => import("./DiffPanel"));
 
-const RIGHT_PANEL_COLUMN =
+export const RIGHT_PANEL_COLUMN =
   "relative flex h-full min-w-0 shrink-0 flex-col border-l border-border bg-background transition-[translate,opacity] duration-200 ease-in-out data-starting-style:translate-x-8 data-starting-style:opacity-0";
 
-const RIGHT_PANEL_MAXIMIZED = "relative flex h-full min-w-0 flex-1 flex-col bg-background";
+export const RIGHT_PANEL_MAXIMIZED = "relative flex h-full min-w-0 flex-1 flex-col bg-background";
 
-const RIGHT_PANEL_SHEET = `${sheetPopupVariants({ side: "right", surface: "right-panel" })} pr-[env(safe-area-inset-right)]`;
+export const RIGHT_PANEL_SHEET = `${sheetPopupVariants({ side: "right", surface: "right-panel" })} pr-[env(safe-area-inset-right)]`;
 
 /** How the thread's page lays its right panel out: beside the chat, over it, or as a sheet. */
 export function usePanelLayout() {
