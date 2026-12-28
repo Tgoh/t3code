@@ -7,6 +7,7 @@ import { Dynamic } from "@solidjs/web";
 import { createSignal, For, Show } from "solid-js";
 import { useDispatch } from "treflex-solid";
 
+import { FieldDictation, hasWords, sendDictated, usePanelVoice } from "./FieldDictation";
 import {
   Check,
   CircleX,
@@ -55,15 +56,32 @@ function CommentForm() {
   const confirm = useInlineConfirm();
   const body = () => panel().Written.Comment;
   const locked = () => panel().Posting !== null || panel().Acting !== null;
-  const blocked = () => locked() || body().trim() === "";
+  const voice = usePanelVoice(() => ({
+    Kind: "pullComment",
+    PanelId: panel().$Id,
+    Part: "",
+    ProjectId: detail().projectId,
+    Title: detail().title,
+  }));
+  let field: HTMLTextAreaElement | undefined;
+  const blocked = () => locked() || !hasWords(voice, body().trim() !== "");
   const after = (): "close" | "reopen" | null => {
     if (canPerformPullRequestAction(detail(), "close")) return "close";
     return canPerformPullRequestAction(detail(), "reopen") ? "reopen" : null;
   };
-  const post = (then: "close" | "reopen" | null) => void dispatch(postComment, panel().$Id, then);
+  const post = (then: "close" | "reopen" | null) =>
+    sendDictated(
+      voice,
+      { Kind: "pullComment", After: then },
+      () => void dispatch(postComment, panel().$Id, then),
+    );
   return (
     <div class="space-y-2">
       <PullRequestField
+        ref={(element) => {
+          field = element;
+        }}
+        voice={voice}
         completions={completions()}
         rows={3}
         value={body()}
@@ -79,6 +97,7 @@ function CommentForm() {
         }}
       />
       <div class="flex flex-wrap items-center justify-end gap-2">
+        <FieldDictation voice={voice} box={() => field!} disabled={locked()} />
         <Show when={after() === "close"}>
           <Button
             size="xs"
@@ -137,9 +156,23 @@ function ReviewForm() {
     sourceControlClients.get(detail().provider).reviewSummaryRequired("request-changes");
   const says = (text: string) =>
     canSubmitReview(verdict(), text, panel().Written.Lines.length, summaryRequired());
-  const blocked = () => panel().Reviewing || !says(summary());
+  const voice = usePanelVoice(() => ({
+    Kind: "pullReview",
+    PanelId: panel().$Id,
+    Part: "",
+    ProjectId: detail().projectId,
+    Title: detail().title,
+  }));
+  let field: HTMLTextAreaElement | undefined;
+  const blocked = () => panel().Reviewing || !hasWords(voice, says(summary()));
   const submit = () => {
-    if (!blocked()) void dispatch(submitReview, panel().$Id, verdict());
+    if (blocked()) return;
+    const Verdict = verdict();
+    sendDictated(
+      voice,
+      { Kind: "pullReview", Verdict },
+      () => void dispatch(submitReview, panel().$Id, Verdict),
+    );
   };
   const placeholder = () => {
     if (says("")) return "Summarize your review (optional)";
@@ -152,6 +185,10 @@ function ReviewForm() {
   return (
     <>
       <PullRequestField
+        ref={(element) => {
+          field = element;
+        }}
+        voice={voice}
         completions={completions()}
         rows={3}
         value={summary()}
@@ -169,6 +206,7 @@ function ReviewForm() {
         <p class="mt-2 text-xs text-muted-foreground">{APPROVAL_NOTE}</p>
       </Show>
       <div class="mt-2 flex flex-wrap items-center justify-end gap-2">
+        <FieldDictation voice={voice} box={() => field!} disabled={panel().Reviewing} />
         <Show when={offered().length > 1}>
           <Select
             value={verdict()}

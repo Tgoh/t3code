@@ -6,6 +6,13 @@ import { markdownProseDirection } from "@t3tools/shared/textDirection";
 import { For, onSettled, Show, untrack } from "solid-js";
 import { useDispatch } from "treflex-solid";
 
+import {
+  FieldDictation,
+  hasWords,
+  type IFieldVoice,
+  sendDictated,
+  usePanelVoice,
+} from "./FieldDictation";
 import { Circle, CircleCheck, Hammer, MessageSquare, MessageSquarePlus, Trash2 } from "./icons";
 import type { ILineComment } from "./Infrastructure/pullRequestDrafts";
 import { staysInView } from "./LineNote";
@@ -70,12 +77,37 @@ function ThreadComment(props: { comment: PullRequestComment }) {
 }
 
 function Reply(props: { threadId: string }) {
-  const { panel, completions } = usePage();
+  const { panel, detail, completions } = usePage();
   const dispatch = useDispatch();
   const reply = () => panel().Code?.Replies[props.threadId];
+  const voice = usePanelVoice(() =>
+    reply()?.Open === true
+      ? {
+          Kind: "reply",
+          PanelId: panel().$Id,
+          Part: props.threadId,
+          ProjectId: detail().projectId,
+          Title: detail().title,
+        }
+      : null,
+  );
   const change = (next: { Text?: string; Open?: boolean }) =>
     void dispatch(editReply, panel().$Id, props.threadId, next);
-  const send = () => void dispatch(sendReply, panel().$Id, props.threadId);
+  const sending = () => reply()?.Sending === true;
+  const blocked = () => sending() || !hasWords(voice, (reply()?.Text ?? "").trim() !== "");
+  const send = () => {
+    if (!blocked())
+      sendDictated(
+        voice,
+        { Kind: "reply" },
+        () => void dispatch(sendReply, panel().$Id, props.threadId),
+      );
+  };
+  const cancel = () => {
+    voice.forget();
+    change({ Open: false });
+  };
+  let field: HTMLTextAreaElement | undefined;
   let opened = false;
   return (
     <Show
@@ -101,26 +133,23 @@ function Reply(props: { threadId: string }) {
           value={reply()?.Text ?? ""}
           label="Reply to this conversation"
           placeholder="Reply"
-          disabled={reply()?.Sending === true}
+          disabled={sending()}
+          voice={voice}
           onValueChange={(Text) => change({ Text })}
-          onKeyDown={(event) =>
-            onDraftKey(event, { Send: send, Cancel: () => change({ Open: false }) })
-          }
+          onKeyDown={(event) => onDraftKey(event, { Send: send, Cancel: cancel })}
           ref={(element) => {
+            field = element;
             if (!opened) return;
             opened = false;
             requestAnimationFrame(() => element.focus({ preventScroll: true }));
           }}
         />
         <div class="mt-2 flex flex-wrap items-center justify-end gap-2">
-          <Button size="xs" variant="ghost" onClick={() => change({ Open: false })}>
+          <FieldDictation voice={voice} box={() => field!} disabled={sending()} />
+          <Button size="xs" variant="ghost" onClick={cancel}>
             Cancel
           </Button>
-          <Button
-            size="xs"
-            disabled={reply()?.Sending === true || (reply()?.Text ?? "").trim() === ""}
-            onClick={send}
-          >
+          <Button size="xs" disabled={blocked()} onClick={send}>
             Reply
           </Button>
         </div>
@@ -354,8 +383,14 @@ export function LineCommentDraft(props: {
   onCancel: () => void;
   /** Read once: whether it was just begun, and takes the focus. */
   focused: boolean;
+  /** Lets it be dictated. Read once. */
+  voice?: IFieldVoice;
+  /** Puts it in the review once what's being said is in it. */
+  onReviewSpoken?: () => void;
 }) {
   const { completions } = usePage();
+  const voice = untrack(() => props.voice);
+  const dictating = () => voice?.busy() === true;
   let field: HTMLTextAreaElement | undefined;
   onSettled(() => {
     if (!untrack(() => props.focused)) return undefined;
@@ -366,10 +401,27 @@ export function LineCommentDraft(props: {
     return () => cancelAnimationFrame(frame);
   });
   const empty = () => props.text.trim() === "";
+  const unasked = () => empty() || dictating();
+  const blocked = () => {
+    if (props.onReview === null) return unasked();
+    return voice === undefined ? empty() : !hasWords(voice, !empty());
+  };
+  const ask = () => {
+    voice?.forget();
+    props.onAgent();
+  };
   const send = () => {
-    if (empty()) return;
-    if (props.onReview === null) props.onAgent();
-    else props.onReview();
+    if (blocked()) return;
+    if (props.onReview === null) ask();
+    else if (dictating()) props.onReviewSpoken?.();
+    else {
+      voice?.forget();
+      props.onReview();
+    }
+  };
+  const cancel = () => {
+    voice?.forget();
+    props.onCancel();
   };
   return (
     <div
@@ -390,22 +442,24 @@ export function LineCommentDraft(props: {
             : "Add a comment…"
         }
         onValueChange={(text) => props.onChange(text)}
-        onKeyDown={(event) => onDraftKey(event, { Send: send, Cancel: () => props.onCancel() })}
+        voice={voice}
+        onKeyDown={(event) => onDraftKey(event, { Send: send, Cancel: cancel })}
         ref={(element) => {
           field = element;
         }}
       />
       <div class="mt-1.5 flex flex-wrap items-center gap-1">
         <span class="mr-auto text-3xs text-muted-foreground/70">{SEND_HINT}</span>
-        <Button variant="ghost-muted" size="xs" onClick={() => props.onCancel()}>
+        <Show when={voice}>{(held) => <FieldDictation voice={held()} box={() => field!} />}</Show>
+        <Button variant="ghost-muted" size="xs" onClick={cancel}>
           Cancel
         </Button>
         <Show when={props.onReview !== null}>
-          <Button size="xs" variant="outline" disabled={empty()} onClick={() => props.onAgent()}>
+          <Button size="xs" variant="outline" disabled={unasked()} onClick={ask}>
             {props.agentLabel ?? "Add to agent"}
           </Button>
         </Show>
-        <Button size="xs" disabled={empty()} onClick={send}>
+        <Button size="xs" disabled={blocked()} onClick={send}>
           {props.onReview === null ? (props.agentLabel ?? "Add to agent") : "Add to review"}
         </Button>
       </div>

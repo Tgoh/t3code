@@ -38,6 +38,7 @@ import {
 import { openDevicePicker } from "./DeviceTabs";
 import Dictation, { releaseDictation } from "./Dictation";
 import { DictationIndicator } from "./DictationControls";
+import { DICTATES } from "./dictationPresence";
 import { holdDictation } from "./dictationShortcut";
 import { createDetailsStage, StageDetails } from "./detailsStage";
 import Environment from "./Environment";
@@ -465,7 +466,11 @@ const EnvironmentViewBody = () => {
         return true;
       }
       case "composer.dictation":
-        if (document.querySelector(COMPOSER_SELECTOR) === null) return false;
+        if (
+          document.querySelector(COMPOSER_SELECTOR) === null &&
+          !document.activeElement?.closest(DICTATES)
+        )
+          return false;
         window.dispatchEvent(new Event(TOGGLE_DICTATION_EVENT));
         holdDictation(
           event,

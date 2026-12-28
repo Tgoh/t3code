@@ -1,6 +1,7 @@
 import type { VoiceInputPhase, VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import type {
   EnvironmentSpeechStatus,
+  PullRequestReviewVerdict,
   ReviewCommentContextRecord,
   SpeechPostProcessingOptions,
   SpeechTranscriptionOptions,
@@ -36,6 +37,7 @@ import {
   type IDictationDraft,
   type IDictationField,
   type IDictationMessage,
+  isPanelField,
   type ITranscript,
   type IVoiceModel,
   voiceModelsEffect,
@@ -99,12 +101,21 @@ export type IFieldSubmit =
   /** `BlockedIds` are the questions that can't be answered yet. */
   | { Kind: "answer"; BlockedIds: string[] }
   | { Kind: "diffNote"; Record: ReviewCommentContextRecord }
-  | { Kind: "fileNote"; Contents: string };
+  | { Kind: "fileNote"; Contents: string }
+  | { Kind: "issueComment" }
+  | { Kind: "pullComment"; After: "close" | "reopen" | null }
+  | { Kind: "pullReview"; Verdict: PullRequestReviewVerdict }
+  | { Kind: "reply" }
+  /** `Id` is the comment's in the review it's added to. */
+  | { Kind: "lineComment"; Id: string };
 
 export interface IRecording {
-  /** The thread whose draft the recording goes into, whichever thread is on screen. */
+  /**
+   * The thread whose draft the recording goes into, whichever thread is on screen, or `NO_THREAD`.
+   * Null while there's no recording.
+   */
   ThreadId: string | null;
-  /** What it goes into in that thread; null is the message box. */
+  /** What it goes into; null is the thread's message box. */
   Field: IDictationField | null;
   StartId: string | null;
   Phase: VoiceInputPhase;
@@ -205,13 +216,16 @@ function* microphones(draft: IEnvironment): ActionGenerator<MicrophoneEntry[] | 
 }
 
 // Follows getTranscriptionOptions in apps/web/src/speech/voiceInputSession.ts.
-function* recordingOptions(draft: IEnvironment, threadId: string) {
+function* recordingOptions(draft: IEnvironment, threadId: string, field: IDictationField | null) {
   const settings = draft.Local.ClientSettings ?? (yield* storedClientSettingsEffect());
-  const projectId = threadProjectId(
-    draft.Replica,
-    threadId,
-    draft.Local.ThreadSessions[threadId]?.NewThreadProjectId,
-  );
+  const projectId =
+    field !== null && isPanelField(field)
+      ? field.ProjectId
+      : threadProjectId(
+          draft.Replica,
+          threadId,
+          draft.Local.ThreadSessions[threadId]?.NewThreadProjectId,
+        );
   const project = projectId === null ? undefined : draft.Replica.Shell.Projects[projectId];
   const cleansUp = draft.Local.Preferences.CleanupGrant !== null;
   const cue = cleansUp ? settings.speechCorrectionWord.trim() : "";
@@ -331,7 +345,7 @@ export const startDictation = action(function* startDictation(
     yield* fail(dictation, threadId, field, MISSING_MODEL, "settings");
     return;
   }
-  const options = yield* recordingOptions(draft, threadId);
+  const options = yield* recordingOptions(draft, threadId, field);
   yield* resource(dictation, "Voice/Dictation").start({
     ThreadId: threadId,
     Field: field ?? undefined,

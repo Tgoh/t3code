@@ -4,6 +4,7 @@ import { fireResource, settled } from "treflex";
 import { TreflexProvider } from "treflex-solid";
 import { expect, onTestFinished, vi } from "vite-plus/test";
 
+import Dictation from "../Dictation";
 import Environment from "../Environment";
 import { openPullRequest } from "../LinkedPullRequests";
 import OpenThread from "../OpenThread";
@@ -157,6 +158,7 @@ export async function shownPullRequest({
   capabilities,
   threadless = false,
   guides = false,
+  methods = {},
 }: {
   detail?: () => object | null;
   activity?: () => object;
@@ -170,6 +172,8 @@ export async function shownPullRequest({
   threadless?: boolean;
   /** Whether the server's review guides setting is on. */
   guides?: boolean;
+  /** Stand-in methods of open resources, by resource. */
+  methods?: Record<string, Record<string, (...args: never[]) => unknown>>;
 } = {}) {
   const reads = {
     pullRequestDetail: vi.fn(detail),
@@ -186,7 +190,7 @@ export async function shownPullRequest({
   const server = await connect({
     address: THREAD_ID,
     commands: { ...reads, ...writes } as never,
-    resources: { statuses: { "Shell/Stream": { state: "live" } } },
+    resources: { statuses: { "Shell/Stream": { state: "live" } }, methods: methods as never },
   });
   const sendCapabilities = (held: object) => {
     const { config, ...rest } = configSnapshot([replayProvider()]);
@@ -224,17 +228,19 @@ export async function shownPullRequest({
     () => (
       <TreflexProvider value={server.runtime}>
         <Environment value={server.environment()}>
-          {threadless ? (
-            <Threadless value={true}>
-              <PullRequestPanel panel={panel()} />
-            </Threadless>
-          ) : (
-            <ThreadSession value={server.session()}>
-              <OpenThread value={server.thread()}>
+          <Dictation value={server.environment().Local.Dictation}>
+            {threadless ? (
+              <Threadless value={true}>
                 <PullRequestPanel panel={panel()} />
-              </OpenThread>
-            </ThreadSession>
-          )}
+              </Threadless>
+            ) : (
+              <ThreadSession value={server.session()}>
+                <OpenThread value={server.thread()}>
+                  <PullRequestPanel panel={panel()} />
+                </OpenThread>
+              </ThreadSession>
+            )}
+          </Dictation>
         </Environment>
       </TreflexProvider>
     ),

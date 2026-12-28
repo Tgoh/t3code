@@ -18,7 +18,12 @@ import Dictation, {
 import { retryDictation, showDictatedQuestion } from "./DictationFields";
 import { draftShown } from "./dictationPresence";
 import Environment from "./Environment";
-import { canCaptureVoice, draftOwner, type IDictationLive } from "./Infrastructure/dictation";
+import {
+  canCaptureVoice,
+  draftOwner,
+  type IDictationLive,
+  isPanelField,
+} from "./Infrastructure/dictation";
 import { Check, CircleAlert, Mic, X } from "./icons";
 import { clockNow } from "./timestamps";
 import { Button } from "./ui/Button";
@@ -372,10 +377,15 @@ export function DictationIndicator() {
   const held = () => voiceRecording();
   const threadId = () => held().ThreadId;
   const visible = useSelect(visibleThreadId, environment);
+  const panelTitle = () => {
+    const field = held().Field;
+    return field !== null && isPanelField(field) ? field.Title : null;
+  };
   const offScreen = () => {
     const id = threadId();
     if (id === null || held().Phase === "idle") return false;
-    return visible() !== id || !draftShown(draftOwner(id, held().Field));
+    if (panelTitle() === null && visible() !== id) return true;
+    return !draftShown(draftOwner(id, held().Field));
   };
   const title = () => {
     const id = threadId();
@@ -390,9 +400,20 @@ export function DictationIndicator() {
     <Show when={offScreen()}>
       <div class="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+12px)] z-100 flex justify-center px-4">
         <div class="pointer-events-auto flex max-w-full items-center gap-1 rounded-full bg-popover p-0.5 shadow-lg/5 ring-1 ring-border">
-          <Button size="sm-pill" variant="ghost" class="min-w-0 shrink" onClick={open}>
-            <span class="truncate">{title()}</span>
-          </Button>
+          <Show
+            when={panelTitle()}
+            fallback={
+              <Button size="sm-pill" variant="ghost" class="min-w-0 shrink" onClick={open}>
+                <span class="truncate">{title()}</span>
+              </Button>
+            }
+          >
+            {(named) => (
+              <span class="max-w-80 min-w-0 shrink truncate px-2.5 text-sm font-medium">
+                {named()}
+              </span>
+            )}
+          </Show>
           <DictationPill
             dictation={held()}
             onRetry={retry}

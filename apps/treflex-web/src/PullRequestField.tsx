@@ -12,6 +12,7 @@ import { type JSX, Portal } from "@solidjs/web";
 import { createMemo, createSignal, createUniqueId, For, onSettled, Show, untrack } from "solid-js";
 import { useDispatch, useEntity, useProvider } from "treflex-solid";
 
+import { forgetOnEscape, type IFieldVoice } from "./FieldDictation";
 import { CircleCheck, CircleDot, Pencil } from "./icons";
 import { PullRequestMarkdown } from "./PullRequestBody";
 import { ActorAvatar, lookLabel, lookTone, PullRequestGlyph } from "./pullRequestLook";
@@ -175,6 +176,8 @@ export function PullRequestField(props: {
   placeholder?: string | undefined;
   rows: number;
   disabled?: boolean;
+  /** Lets it be dictated into, which takes no typing meanwhile. Read once. */
+  voice?: IFieldVoice | undefined;
   onKeyDown?: (event: KeyboardEvent) => void;
   ref?: (element: HTMLTextAreaElement) => void;
 }) {
@@ -204,7 +207,10 @@ export function PullRequestField(props: {
     const held = support();
     return held === null || at === null ? null : detectPullRequestComposerTrigger(text, at, held);
   };
+  const voice = untrack(() => props.voice);
+  const dictating = () => voice?.busy() === true;
   const trigger = createMemo(() => {
+    if (dictating()) return null;
     const held = triggerAt(props.value, caret());
     return held === null || held.rangeStart === dismissedAt() ? null : held;
   });
@@ -269,6 +275,8 @@ export function PullRequestField(props: {
         rows={props.rows}
         value={props.value}
         disabled={props.disabled}
+        readonly={dictating()}
+        data-dictates={voice?.offered() ? "" : undefined}
         placeholder={props.placeholder}
         aria-label={props.label}
         role={support() === null ? undefined : "combobox"}
@@ -287,7 +295,7 @@ export function PullRequestField(props: {
         onBlur={() => setCaret(null)}
         onKeyDown={(event: KeyboardEvent) => {
           if (!steer(event)) {
-            props.onKeyDown?.(event);
+            if (voice === undefined || !forgetOnEscape(voice, event)) props.onKeyDown?.(event);
             return;
           }
           event.preventDefault();
