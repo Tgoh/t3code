@@ -15,6 +15,7 @@ import { hubState, phone, sendDevices, sessionOf } from "./testing/devices";
 import { connect } from "./testing/server";
 import ThreadSession from "./ThreadSession";
 
+const REFUSED_URL = "nobody://home";
 const PHONE = phone("phone-1", { name: "Phone One" });
 const DETAIL = {
   Data: {
@@ -60,10 +61,15 @@ async function mount(state: DeviceServiceState) {
       configureDevices: keep("configure", undefined),
       listDevices: () => {},
       deviceDetail: () => DETAIL,
-      deviceAction: keep("action", {
-        ...DETAIL,
-        Data: { ...DETAIL.Data, settings: { appearance: "dark", textSize: "default" } },
-      }),
+      deviceAction: (effect: { Input: unknown }) => {
+        sent.push({ Name: "action", Input: effect.Input });
+        if ((effect.Input as { url?: string }).url === REFUSED_URL)
+          return { Data: null, Error: "No app opens that." };
+        return {
+          ...DETAIL,
+          Data: { ...DETAIL.Data, settings: { appearance: "dark", textSize: "default" } },
+        };
+      },
       environmentInfo: () => ({
         Authenticated: true,
         BootstrapMethods: [],
@@ -251,6 +257,20 @@ describe("a device on screen", () => {
       .element(page.getByRole("button", { name: "Switch device to light mode" }))
       .toBeEnabled();
     expect(sent.at(-1)?.Input).toMatchObject({ type: "setAppearance", value: "dark" });
+  });
+
+  it("keeps a link typed in its tools until it has opened it", async () => {
+    await live();
+    await page.getByRole("button", { name: "Device tools" }).click();
+    const link = page.getByPlaceholder("https://… or myapp://");
+    await link.fill(REFUSED_URL);
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByText("No app opens that.")).toBeVisible();
+    await expect.element(link).toHaveValue(REFUSED_URL);
+    await link.fill("notes://home");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(link).toHaveValue("");
+    expect(page.getByText("No app opens that.").query()).toBeNull();
   });
 
   it("asks its own host for the screen, and lets go of it with the tab", async () => {

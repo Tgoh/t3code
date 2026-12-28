@@ -66,7 +66,8 @@ export function createDeviceStream(device: IStreamedDevice) {
     DuoControl: { Pending: false, Requested: null, Error: null },
     PhoneUnavailable: false,
   };
-  const [state, setState] = createSignal(held);
+  // Written during teardown too: letting go of the Duo's panels restarts the flat video.
+  const [state, setState] = createSignal(held, { ownedWrite: true });
   let frameListener: (() => void) | null = null;
   let controlRejectedListener: (() => void) | null = null;
   let stopped = false;
