@@ -8,6 +8,8 @@ import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { type IPickerTarget, ModelPicker, PermissionsChip } from "./ComposerMenus";
 import Environment from "./Environment";
 import { FolderCatalog } from "./FolderCatalog";
+// The menu imports this lazily, which would count against its test's time limit.
+import "./ProviderSetupDialog";
 import { configSnapshot, connect, replayProvider, wireProvider } from "./testing/server";
 import { emptyProjection, snapshotOf } from "./testing/threadFixture";
 import ThreadSession from "./ThreadSession";
@@ -121,7 +123,6 @@ it("lists a provider that can't be used, with why, and sets it up in a dialog ov
   expect(document.body.textContent).toContain("Open provider setup to sign in.");
   expect(document.body.textContent).not.toContain("No models found");
   button(/^Open provider setup$/)!.click();
-  await import("./ProviderSetupDialog");
   const dialog = await vi.waitFor(() => {
     flush();
     const found = document.querySelector("dialog[open]");
