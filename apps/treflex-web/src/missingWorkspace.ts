@@ -1,3 +1,4 @@
+import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { missingWorkspacePath, WORKSPACE_MISSING_ERROR_CODE } from "@t3tools/contracts";
 import {
   action,
@@ -12,6 +13,8 @@ import {
 
 import { fileKindsEffect } from "./Infrastructure/commandEffects";
 import { ServerError } from "./Infrastructure/serverError";
+import type { IFolderOwner } from "./Infrastructure/threadWorkspace";
+import { isScratch } from "./moveThread";
 import { type IThreadError, threadRuntimeError } from "./threadError";
 import type { IThreadSession } from "./ThreadSession";
 
@@ -52,6 +55,39 @@ export function* workspaceFolder(
   if (blamed === null) return null;
   const check = yield* workspaceCheck(draft);
   return check.Failure === blamed.Failure && !check.Missing ? "back" : "missing";
+}
+
+export interface IMissingWorkspace {
+  Path: string;
+  /** Whose folder is gone, which is whose folder a new one replaces. */
+  Owner: IFolderOwner;
+  CanLeaveProject: boolean;
+  /** Whether the thread is one the server moves, for a session that may. */
+  CanMove: boolean;
+}
+
+/** The thread's folder while it's missing. No run can start until it's back or the thread moves. */
+export function* missingWorkspace(
+  draft: IThreadSession,
+): SelectorGenerator<IMissingWorkspace | null> {
+  if ((yield* workspaceFolder(draft)) !== "missing") return null;
+  const { Path } = (yield* blamedFolder(draft))!;
+  const { Config, OpenThreads, Shell } = (yield* getData(draft, "Replica"))!;
+  const thread = OpenThreads[draft.ThreadId]!.Thread!;
+  const row = Shell.Threads[draft.ThreadId];
+  const ownsFolder =
+    thread.worktreePath != null || isScratch(Config, Shell.Projects[thread.projectId]);
+  return {
+    Path,
+    Owner: ownsFolder ? "thread" : "project",
+    CanLeaveProject: row?.lineage.sideChat !== true,
+    CanMove:
+      Config?.environment?.capabilities.threadWorkspaceMoves === true &&
+      row !== undefined &&
+      row.archivedAt === null &&
+      row.lineage.relationshipToParent !== "subagent" &&
+      threadCanStartHandoff(row.handoff as Parameters<typeof threadCanStartHandoff>[0]),
+  };
 }
 
 /** Looks for the folder the last run couldn't find, if there is one. */

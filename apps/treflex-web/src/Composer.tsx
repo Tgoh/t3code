@@ -103,6 +103,7 @@ import { choosePreviousWorktree } from "./newThreadWorkspace";
 import { ExtensionStatusBanner, MovedBranchBanner } from "./NoticeBanners";
 import { useOverlays } from "./overlays";
 import { duplicateKeys, PastedKeyChips } from "./PastedKeys";
+import { workspaceFolder } from "./missingWorkspace";
 import { cloneSendBlock, ProjectCloneBanner, useProjectClone } from "./ProjectClone";
 import { type IPromptHistoryPosition, stepPromptHistory } from "./promptHistory";
 import { advanceLabel, answerPlaceholder, type IAnswering, samePlace } from "./questions";
@@ -588,6 +589,7 @@ export function Composer(props: {
   const sessionPendingApprovals = useSelect(pendingApprovals, session);
   const sessionApprovalPlaceholder = useSelect(approvalPlaceholder, session);
   const sessionResumable = useSelect(resumable, session);
+  const sessionWorkspaceFolder = useSelect(workspaceFolder, session);
   const sessionQueueShortcuts = useSelect(queueShortcuts, session);
   const sessionReadingFile = useSelect(readingFile, session);
   const resuming = useInFlight(resumeStopped, () => sessionState());
@@ -673,6 +675,7 @@ export function Composer(props: {
   );
   // A dictated send goes from the transcript's arrival, so it can't wait for images.
   const blocked = () =>
+    (!answering() && sessionWorkspaceFolder() === "missing" ? "Workspace folder missing" : null) ??
     cloneSendBlock(clone()) ??
     (keys().length > 0 ? KEYS_BLOCK_SEND : null) ??
     (dictating() && preparing().length > 0 ? "Waiting for images to finish preparing" : null) ??

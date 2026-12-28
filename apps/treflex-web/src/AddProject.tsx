@@ -69,7 +69,9 @@ import Environment, {
   newProject,
 } from "./Environment";
 import { ServerError } from "./Infrastructure/serverError";
+import type { IFolderOwner } from "./Infrastructure/threadWorkspace";
 import { arrowStep, stepHighlight } from "./listNavigation";
+import { moveThread } from "./moveThread";
 import { CornerLeftUp, Folder, FolderGit2, FolderPlus, Link } from "./icons";
 import { toastManager } from "./ui/toastStore";
 import { browseFoldersEffect, type IFolderListing } from "./Infrastructure/commandEffects";
@@ -140,7 +142,12 @@ const SOURCE_ICONS: Record<IAddProjectSourceId, () => JSX.Element> = {
 const isMac = () => typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
 const modifierLabel = () => (isMac() ? "⌘" : "Ctrl");
 
-export function AddProjectPalette(props: { onClose: () => void }) {
+/** Adds a project, or with `moving`, picks the folder that replaces a thread's or its project's. */
+export function AddProjectPalette(props: {
+  moving?: { ThreadId: string; Owner: IFolderOwner };
+  onClose: () => void;
+}) {
+  const moving = untrack(() => props.moving);
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
   const environmentState = useEntity(environment);
@@ -149,14 +156,27 @@ export function AddProjectPalette(props: { onClose: () => void }) {
   const listId = createUniqueId();
   const submitId = createUniqueId();
   const settings = () => environmentAddProjectSettings();
-  const cwd = () => environmentCurrentProjectRoot();
+  const cwd = () => (moving === undefined ? environmentCurrentProjectRoot() : null);
   const platform = () => browsePlatform(settings()?.Os ?? "");
-  const busy = useInFlight(AddingProject, () => environmentState());
+  const busy = useInFlight(moving === undefined ? AddingProject : moveThread, () =>
+    environmentState(),
+  );
+  const [refusal, setRefusal] = createSignal<string | null>(null);
 
-  const [stack, setStack] = createSignal<IView[]>([{ Kind: "sources" }]);
+  const initialQuery = (next: IView): string => {
+    const held = settings() ?? UNKNOWN_SETTINGS;
+    if (next.Kind === "folder") {
+      const path = initialFolderQuery(held);
+      return moving !== undefined && isExplicitRelativeProjectPath(path) ? "~/" : path;
+    }
+    if (next.Kind === "clone-dest") return defaultCloneDestination(held, next.Remote);
+    return "";
+  };
+  const first: IView = { Kind: moving === undefined ? "sources" : "folder" };
+  const [stack, setStack] = createSignal<IView[]>([first]);
   const view = () => stack().at(-1)!;
-  const [query, setQuery] = createSignal("");
-  const [highlight, setHighlight] = createSignal<number | null>(0);
+  const [query, setQuery] = createSignal(untrack(() => initialQuery(first)));
+  const [highlight, setHighlight] = createSignal<number | null>(moving === undefined ? 0 : null);
   const [input, setInput] = createSignal<HTMLInputElement>();
   const [list, setList] = createSignal<HTMLElement>();
 
@@ -167,12 +187,6 @@ export function AddProjectPalette(props: { onClose: () => void }) {
       element?.setSelectionRange(element.value.length, element.value.length);
     });
 
-  const initialQuery = (next: IView): string => {
-    const held = settings() ?? UNKNOWN_SETTINGS;
-    if (next.Kind === "folder") return initialFolderQuery(held);
-    if (next.Kind === "clone-dest") return defaultCloneDestination(held, next.Remote);
-    return "";
-  };
   const show = (next: IView[]) => {
     setStack(next);
     changeQuery(initialQuery(next.at(-1)!), next.at(-1)!);
@@ -226,7 +240,7 @@ export function AddProjectPalette(props: { onClose: () => void }) {
     browseDirectory(directoryOf(held, next));
   };
   // The folder view's target depends on the platform the config reports, which can arrive late.
-  createEffect(platform, () => untrack(browseDirectory), { defer: true });
+  createEffect(platform, () => untrack(browseDirectory), { defer: moving === undefined });
   const listed = () => pickerState().Path === directory();
   const listing = () => (listed() ? pickerState().Listing : null);
   const listingError = () => (listed() ? pickerState().Error : null);
@@ -253,6 +267,7 @@ export function AddProjectPalette(props: { onClose: () => void }) {
     ];
   });
   const willCreate = () =>
+    moving === undefined &&
     browsing() &&
     !relativeNeedsProject() &&
     willCreateFolder({
@@ -305,6 +320,17 @@ export function AddProjectPalette(props: { onClose: () => void }) {
       platform: platform(),
       currentProjectCwd: cwd(),
     });
+    if (moving !== undefined) {
+      if (!resolved.ok) return setRefusal(resolved.error);
+      setRefusal(null);
+      const refused = await dispatch(moveThread, environment, moving.ThreadId, {
+        Folder: resolved.path,
+        Of: moving.Owner,
+      });
+      if (typeof refused === "string") setRefusal(refused);
+      else if (refused === null) props.onClose();
+      return;
+    }
     const current = view();
     // Follows reportProjectFailure and the clone failures in apps/web/src/components/CommandPalette.tsx.
     const title = current.Kind === "clone-dest" ? "Clone failed" : "Failed to add project";
@@ -394,7 +420,7 @@ export function AddProjectPalette(props: { onClose: () => void }) {
     if (kind === "sources") return "Search…";
     if (kind === "clone-url") return "Git URL or repository page";
     if (kind === "new") return "Project name";
-    return "";
+    return moving === undefined ? "" : "Choose a workspace folder";
   };
   const shortcut = () =>
     browsing() && highlight() !== null ? `${modifierLabel()} Enter` : "Enter";
@@ -409,6 +435,12 @@ export function AddProjectPalette(props: { onClose: () => void }) {
         Run: () => void submitNew(),
       };
     if (!browsing()) return null;
+    if (moving !== undefined)
+      return {
+        Label: busy() ? "Saving…" : "Use folder",
+        Disabled: query().trim() === "" || relativeNeedsProject() || busy(),
+        Run: () => void submitPath(),
+      };
     const clone = kind === "clone-dest";
     return {
       Label: clone && busy() ? "Cloning" : browseSubmitLabel(clone, willCreate()),
@@ -441,7 +473,7 @@ export function AddProjectPalette(props: { onClose: () => void }) {
     const kind = view().Kind;
     if (kind === "clone-url" || kind === "new") return "lg";
     if (!browsing()) return "none";
-    if (willCreate()) return "xl";
+    if (willCreate() || moving !== undefined) return "xl";
     return highlight() === null ? "sm" : "md";
   };
   const rowId = (index: number) => `${listId}-${index}`;
@@ -452,7 +484,10 @@ export function AddProjectPalette(props: { onClose: () => void }) {
 
   return (
     <CommandDialog onClose={props.onClose}>
-      <CommandDialogPopup aria-label="Add project" class="overflow-hidden">
+      <CommandDialogPopup
+        aria-label={moving === undefined ? "Add project" : "Choose a workspace folder"}
+        class="overflow-hidden"
+      >
         <CommandPaletteContent
           inputProps={{
             "aria-label": view().Kind === "sources" ? "Search sources" : placeholder() || "Path",
@@ -469,7 +504,10 @@ export function AddProjectPalette(props: { onClose: () => void }) {
             onKeyDown,
           }}
           startAddon={
-            <Show when={stack().length > 1} fallback={<FolderPlus />}>
+            <Show
+              when={stack().length > 1}
+              fallback={moving === undefined ? <FolderPlus /> : <Folder />}
+            >
               <PaletteBackButton onClick={back} />
             </Show>
           }
@@ -539,6 +577,13 @@ export function AddProjectPalette(props: { onClose: () => void }) {
                 )}
               </Match>
             </Switch>
+            <Show when={refusal()}>
+              {(message) => (
+                <div role="alert" class="px-4 py-3 text-sm text-destructive">
+                  {message()}
+                </div>
+              )}
+            </Show>
             <Show when={listingError()}>
               {(failure) => (
                 <div role="alert" class={STATUS}>

@@ -1,7 +1,10 @@
 import { defineEffect, type Effect } from "treflex";
 
-/** Where a moved thread goes: a project, or null for "No project". */
-export type IMoveDestination = { ProjectId: string | null };
+/** Whose folder a new one replaces: the project's, for every thread in it, or only the thread's. */
+export type IFolderOwner = "project" | "thread";
+
+/** Where a moved thread goes: a project, null for "No project", or another folder. */
+export type IMoveDestination = { ProjectId: string | null } | { Folder: string; Of: IFolderOwner };
 
 interface IMoveThreadEffect extends Effect {
   $Type: "moveThread";
