@@ -215,6 +215,8 @@ import {
   queuedRunIds,
   requestItems,
   runMessage,
+  settleEndedWork,
+  showsCopy,
   threadSynchronized,
   timelineItem,
   UNSETTLED_ITEM,
@@ -601,7 +603,7 @@ export function getDefaultThreadSession(
       Details: { Popover: false, Fits: false, AllIssues: false },
       Right: getDefaultRightPanel(),
     },
-    Offers: { Choice: 0, Watch: null, Waiting: null, Offered: {} },
+    Offers: { Choice: 0, Watch: null, Waiting: null, Linked: null, Offered: {} },
     ExpandedRows: {},
     ChangedFiles: {},
     CommandOutputs: {},
@@ -1797,6 +1799,12 @@ export function* pendingApprovals(draft: IThreadSession): SelectorGenerator<stri
   return open === undefined ? [] : yield* pendingApprovalIds(open);
 }
 
+/** `showsCopy` for the session's thread. */
+export function* threadShowsCopy(draft: IThreadSession): SelectorGenerator<boolean> {
+  const open = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
+  return open !== undefined && (yield* showsCopy(open));
+}
+
 const takesFeedback = (request: IRuntimeRequest | undefined): boolean =>
   request?.responseCapability.type === "live" &&
   request.responseCapability.supportsFeedback === true;
@@ -1837,6 +1845,8 @@ function* redirectApprovals(
   const held = yield* select(threadRequests, draft);
   const shown = before.filter((id) => shownIds.includes(id));
   if (shown.length === 0) return "send";
+  if (yield* select(threadShowsCopy, draft))
+    return yield* sendWithheld("The thread is still syncing, so your message wasn't sent.");
   if (draftChanged(draft, sent))
     return yield* sendWithheld("Your message changed, so it wasn't sent.");
   for (const id of shown) {
@@ -2361,6 +2371,7 @@ named("Stop", { Timeout });
 
 export const stopRun = action(
   function* stopRun(draft: IThreadSession): OpenGenerator {
+    if (yield* select(threadShowsCopy, draft)) return;
     delete draft.StopError;
     const environmentId = draft.EnvironmentId;
     const threadId = draft.ThreadId;
@@ -2387,9 +2398,16 @@ export const stopRun = action(
       delete draft.StopRunId;
       yield* stopTimer(Timeout, draft);
     }
+    yield* settleStopped(draft);
   },
   { whileRunning: "ignore" },
 );
+
+/** After a Stop, taken or refused: it can have been pressed for work that had already ended. */
+export function* settleStopped(draft: IThreadSession): ActionGenerator {
+  const thread = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
+  if (thread !== undefined) yield* handOff(settleEndedWork(thread));
+}
 
 export type IQueuePress =
   | Exclude<IQueueOperation, { Kind: "start" | "steer" | "edit" }>
@@ -2853,6 +2871,10 @@ export const editFromHere = action(
         "This provider does not support reverting conversation history. Start a new thread instead.";
       return false;
     }
+    if (yield* select(threadShowsCopy, draft)) {
+      draft.RewindError = "The thread is still syncing. Try again when it's done.";
+      return false;
+    }
     if ((yield* select(threadWorking, draft)) || (yield* inFlight(send, draft))) {
       draft.RewindError = "Interrupt the current turn before reverting checkpoints.";
       return false;
@@ -3301,6 +3323,7 @@ export const advanceQuestion = action(function* advanceQuestion(
 ): ActionGenerator {
   const request = (yield* select(threadRequests, draft))[requestId];
   if (request === undefined || !canAnswer(request)) return;
+  if (yield* select(threadShowsCopy, draft)) return;
   if (yield* inFlight(answerWithFiles, draft)) return;
   const files = requestFiles(draft, requestId);
   const current = questionProgress(

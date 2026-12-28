@@ -54,7 +54,7 @@ import {
   setQuestionCustomAnswer,
   setQuestionIndex,
 } from "./ThreadSession";
-import { requestItems } from "./OpenThread";
+import { requestItems, showsCopy } from "./OpenThread";
 
 const APPROVAL_STATE = "inline-flex items-center gap-1 text-warning-foreground [&>svg]:size-3.5";
 const APPROVAL_NOTE = "block font-sans text-xs text-warning-foreground";
@@ -189,6 +189,7 @@ const PendingApprovalBody = () => {
   const requestState = useEntity(request);
   const requestAnswerError = useSelect(answerError, request);
   const responding = useInFlight(Responding, () => requestState());
+  const unconfirmed = useSelect(showsCopy, thread);
   const item = useApprovalItem();
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
@@ -229,7 +230,7 @@ const PendingApprovalBody = () => {
                 <span>·</span>
                 <InlineButton
                   tone={option.decision === "accept" ? "default" : "muted"}
-                  disabled={responding()}
+                  disabled={responding() || unconfirmed()}
                   onClick={() =>
                     dispatch(
                       answerRequest,
@@ -376,7 +377,9 @@ const PendingQuestionBody = (
       .map(({ id }) => id)
       .filter((id) => keysBlocked(id) || (id !== optionId && filesBlocked(id)));
   const canRespond = () => canAnswer(requestState());
-  const locked = () => !canRespond() || responding();
+  const unconfirmed = useSelect(showsCopy, thread);
+  const held = () => responding() || unconfirmed();
+  const locked = () => !canRespond() || held();
   const dismissible = () =>
     item()?.responseMode === "message" || requestState().responseCapability.type === "message";
   const [collapsedId, setCollapsedId] = createSignal<string | null>(null);
@@ -386,13 +389,13 @@ const PendingQuestionBody = (
   };
 
   const advance = () => {
-    if (!responding())
-      void dispatch(advanceQuestion, session, requestId, questions(), blockedIds());
+    if (!held()) void dispatch(advanceQuestion, session, requestId, questions(), blockedIds());
   };
   const answering: IAnswering = {
     requestId,
     progress,
     responding,
+    unconfirmed,
     canRespond,
     setCustomAnswer: (text) => {
       const question = progress().Question;
@@ -525,10 +528,10 @@ const PendingQuestionBody = (
                     class="inline-flex size-6 items-center justify-center rounded-[6px] hover:bg-accent hover:text-foreground"
                     aria-label="Dismiss question without answering"
                     data-tip="Dismiss question without answering"
-                    aria-disabled={responding() ? "true" : "false"}
+                    aria-disabled={held() ? "true" : "false"}
                     onClick={(event) => {
                       event.stopPropagation();
-                      if (!responding())
+                      if (!held())
                         dispatch(
                           dismissRequest,
                           request,
@@ -540,7 +543,7 @@ const PendingQuestionBody = (
                       if (event.key !== "Enter" && event.key !== " ") return;
                       event.preventDefault();
                       event.stopPropagation();
-                      if (!responding())
+                      if (!held())
                         dispatch(
                           dismissRequest,
                           request,

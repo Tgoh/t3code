@@ -105,6 +105,7 @@ const setup = Effect.fn("setup")(function* (
     readonly wrap?: (fileSystem: FileSystem.FileSystem) => FileSystem.FileSystem;
     readonly agents?: WorkflowAgents["Service"];
     readonly store?: typeof WorkflowStore.layer;
+    readonly onEngine?: () => void;
   } = {},
 ) {
   const { fileSystem, path, home, directory, at } = yield* makeFolder();
@@ -123,13 +124,14 @@ const setup = Effect.fn("setup")(function* (
     database,
   );
   const made = WorkflowRuntime.make(
-    Effect.succeed((definitions) =>
-      WorkflowEngine.layer(definitions, options.store).pipe(
+    Effect.succeed((definitions) => {
+      options.onEngine?.();
+      return WorkflowEngine.layer(definitions, options.store).pipe(
         Layer.provide(Layer.succeed(WorkflowAgents, options.agents ?? makeInMemoryAgents())),
         Layer.provide(database),
         Layer.provide(NodeCrypto.layer),
-      ),
-    ),
+      );
+    }),
     directory,
     Effect.succeed(true),
   ).pipe(
@@ -768,4 +770,50 @@ it.effect(
         assert.equal(freed.result, "go on");
       }).pipe(Effect.scoped, Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))));
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("turning workflows off during a reload starts no engine the switch would wait on", () =>
+  Effect.gen(function* () {
+    let engines = 0;
+    const { fileSystem, at, directory, made } = yield* setup({
+      onEngine: () => {
+        engines += 1;
+      },
+    });
+    const working = yield* Deferred.make<void>();
+    const stopping = yield* Deferred.make<void>();
+    const stopped = yield* Deferred.make<void>();
+    Object.assign(globalThis, {
+      t3SlowStep: Deferred.succeed(working, undefined).pipe(
+        Effect.andThen(Effect.never),
+        Effect.onInterrupt(() =>
+          Effect.andThen(Deferred.succeed(stopping, undefined), Deferred.await(stopped)),
+        ),
+      ),
+    });
+    yield* fileSystem.writeFileString(
+      at("slow.ts"),
+      `T3.workflow("slow", { version: 1, payload: Schema.Struct({}) }, () =>
+  T3.step("work", { returns: Schema.String }, globalThis.t3SlowStep),
+);
+`,
+    );
+    yield* Effect.gen(function* () {
+      const { turn, context } = yield* WorkflowRuntime.gate(made, directory);
+      const workflows = Context.get(context, Workflows.Workflows);
+      const definitions = Context.get(context, WorkflowRuntime.WorkflowDefinitions);
+      yield* turn(true);
+      yield* workflows.start("slow", {}, { idempotencyKey: "s" });
+      yield* Deferred.await(working);
+      assert.equal(engines, 1);
+
+      const saving = yield* Effect.forkChild(definitions.save("greet.ts", greet("hello")));
+      yield* Deferred.await(stopping);
+      const turning = yield* Effect.forkChild(turn(false), { startImmediately: true });
+      yield* Deferred.succeed(stopped, undefined);
+      yield* Fiber.await(saving);
+      yield* Fiber.join(turning);
+      assert.equal(engines, 1);
+    }).pipe(Effect.scoped, Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))));
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );

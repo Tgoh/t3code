@@ -83,7 +83,7 @@ import ItemRequest, {
   NO_HANDOFF_TARGETS,
   itemAnswerError,
 } from "./ItemRequest";
-import OpenThread from "./OpenThread";
+import OpenThread, { showsCopy } from "./OpenThread";
 import { Alert, AlertDescription, AlertTitle } from "./ui/Alert";
 import { Button } from "./ui/Button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./ui/Collapsible";
@@ -228,7 +228,9 @@ const PendingFeedbackBody = (props: { item: FeedbackRequestItem } & { state: IIt
   const dispatch = useDispatch();
   const requestState = useEntity(request);
   const requestItemAnswerError = useSelect(itemAnswerError, request);
-  const busy = useInFlight([answerFeedback], () => requestState());
+  const answering = useInFlight([answerFeedback], () => requestState());
+  const unconfirmed = useSelect(showsCopy, thread);
+  const busy = () => answering() || unconfirmed();
   const [includeConversation, setIncludeConversation] = createSignal(false);
   const send = (reply: "send" | "decline") =>
     void dispatch(
@@ -385,7 +387,9 @@ const PendingHandoffBody = (props: { item: HandoffRequestItem } & { state: IItem
   const dispatch = useDispatch();
   const requestState = useEntity(request);
   const requestItemAnswerError = useSelect(itemAnswerError, request);
-  const busy = useInFlight([answerHandoff], () => requestState());
+  const answering = useInFlight([answerHandoff], () => requestState());
+  const unconfirmed = useSelect(showsCopy, thread);
+  const busy = () => answering() || unconfirmed();
   const targets = useProvider(HandoffTargetsProvider, () => ({ ...NO_HANDOFF_TARGETS }));
   const targetsState = useEntity(targets);
   onSettled(() => {
@@ -569,7 +573,9 @@ const SecretFormBody = (props: { item: SecretRequestItem } & { state: IItemReque
   const dispatch = useDispatch();
   const requestState = useEntity(request);
   const requestItemAnswerError = useSelect(itemAnswerError, request);
-  const busy = useInFlight([answerSecret], () => requestState());
+  const answering = useInFlight([answerSecret], () => requestState());
+  const unconfirmed = useSelect(showsCopy, thread);
+  const busy = () => answering() || unconfirmed();
   const formId = createUniqueId();
   const errorId = createUniqueId();
   const privacyId = createUniqueId();
@@ -849,7 +855,9 @@ const PendingLinkBody = (props: { item: LinkRequestItem } & { state: IItemReques
   const dispatch = useDispatch();
   const requestState = useEntity(request);
   const requestItemAnswerError = useSelect(itemAnswerError, request);
-  const busy = useInFlight([answerLink], () => requestState());
+  const answering = useInFlight([answerLink], () => requestState());
+  const unconfirmed = useSelect(showsCopy, thread);
+  const busy = () => answering() || unconfirmed();
   // Each open is its own; an answer that lands after a close and reopen leaves the new one open.
   const [opened, setOpened] = createSignal<number | null>(null);
   let opens = 0;

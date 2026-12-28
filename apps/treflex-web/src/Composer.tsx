@@ -153,6 +153,7 @@ import ThreadSession, {
   stepEffort,
   stopRun,
   stoppingRun,
+  threadShowsCopy,
 } from "./ThreadSession";
 import { Button, buttonVariants } from "./ui/Button";
 import { cleanupRef } from "./ui/cleanupRef";
@@ -504,14 +505,19 @@ function FreshSessionBanner(props: { onKeep: () => void }) {
   );
 }
 
-function StopButton(props: { stopping: boolean; class: string; onStop: () => void }) {
+function StopButton(props: {
+  stopping: boolean;
+  unconfirmed: boolean;
+  class: string;
+  onStop: () => void;
+}) {
   return (
     <button
       type="button"
       class={`${ROUND_BUTTON} bg-destructive/90 hover:enabled:bg-destructive ${props.class}`}
       aria-label={props.stopping ? "Stopping" : "Stop generation"}
       data-tip={props.stopping ? "Stopping" : "Stop generation"}
-      disabled={props.stopping}
+      disabled={props.stopping || props.unconfirmed}
       onPointerDown={keepFocus}
       onMouseDown={keepFocus}
       onClick={() => props.onStop()}
@@ -550,6 +556,7 @@ function AnswerActions(props: { question: IAnswering }) {
         onMouseDown={keepFocus}
         disabled={
           !props.question.canRespond() ||
+          props.question.unconfirmed() ||
           responding() ||
           (progress().IsLastQuestion ? progress().Answers === null : !progress().CanAdvance)
         }
@@ -573,6 +580,7 @@ export function Composer(props: {
   const session = useProvider(ThreadSession);
   const sessionState = useEntity(session);
   const sessionStoppingRun = useSelect(stoppingRun, session);
+  const sessionThreadShowsCopy = useSelect(threadShowsCopy, session);
   const sessionProjectId = useSelect(projectId, session);
   const sessionHeldSend = useSelect(heldSend, session);
   const sessionCompactionOffer = useSelect(compactionOffer, session);
@@ -626,7 +634,8 @@ export function Composer(props: {
   const placeholder = () => {
     const question = asked();
     if (question !== null) return answerPlaceholder(question);
-    if (noProvider()) return "Enable a provider in Settings to send a message";
+    if (noProvider() && environmentState().Replica.Config !== null)
+      return "Enable a provider in Settings to send a message";
     return sessionApprovalPlaceholder() ?? MENU_PLACEHOLDER;
   };
   const text = () => answering()?.progress().CustomAnswer ?? held().Draft;
@@ -1415,7 +1424,12 @@ export function Composer(props: {
                 />
               }
             >
-              <StopButton stopping={stopping()} class="ml-0" onStop={stop} />
+              <StopButton
+                stopping={stopping()}
+                unconfirmed={sessionThreadShowsCopy()}
+                class="ml-0"
+                onStop={stop}
+              />
             </Show>
           </div>
         </Show>
@@ -1601,7 +1615,12 @@ export function Composer(props: {
           </Show>
           <Show when={answering()}>{(question) => <AnswerActions question={question()} />}</Show>
           <Show when={props.active}>
-            <StopButton stopping={stopping()} class="ml-[5px]" onStop={stop} />
+            <StopButton
+              stopping={stopping()}
+              unconfirmed={sessionThreadShowsCopy()}
+              class="ml-[5px]"
+              onStop={stop}
+            />
           </Show>
           <Show when={!answering() && (!props.active || canSend() || dictating() || sendHeld())}>
             <SendButton

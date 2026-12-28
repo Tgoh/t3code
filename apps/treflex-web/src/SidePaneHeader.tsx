@@ -19,7 +19,7 @@ import Environment, {
 import { ArrowLeft, ArrowUpRight, Bot, Square, Trash2, X } from "./icons";
 import { type ISideAgent, lineageStatusLabel, sideAgent } from "./lineage";
 import { LineageIcon } from "./LineageIcon";
-import OpenThread from "./OpenThread";
+import OpenThread, { showsCopy } from "./OpenThread";
 import { confirmThreadDelete } from "./Settings";
 import { ThreadConfirmDialog } from "./ThreadCard";
 import { openSubagents } from "./ThreadSession";
@@ -86,6 +86,7 @@ function SubagentStatus(props: { agent: ISideAgent }) {
   const environmentState = useEntity(environment);
   const dispatch = useDispatch();
   const stopping = useInFlight(stopAgent, () => environmentState());
+  const unconfirmed = useSelect(showsCopy, useProvider(OpenThread));
   const status = () => props.agent.Agent.Status;
   const timed = () =>
     deriveSubagentElapsedMs(
@@ -133,7 +134,7 @@ function SubagentStatus(props: { agent: ISideAgent }) {
               aria-label={label()}
               data-tip={label()}
               data-tip-side="bottom"
-              disabled={stopping()}
+              disabled={stopping() || unconfirmed()}
               onClick={() => void dispatch(stopAgent, environment, target())}
             >
               <Show

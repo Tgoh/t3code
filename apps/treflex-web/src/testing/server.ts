@@ -182,6 +182,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/rightPanelMemory")
   | typeof import("../Infrastructure/scheduledTasks")
   | typeof import("../Infrastructure/settings")
+  | typeof import("../Infrastructure/shellCopy")
   | typeof import("../Infrastructure/sideChatForks")
   | typeof import("../Infrastructure/sourceControlEffects")
   | typeof import("../Infrastructure/sourceControlSettings")
@@ -189,6 +190,7 @@ type IEffectModule =
   | typeof import("../Infrastructure/terminalFocus")
   | typeof import("../Infrastructure/terminalMemory")
   | typeof import("../Infrastructure/textGenerators")
+  | typeof import("../Infrastructure/threadCopy")
   | typeof import("../Infrastructure/threadWorkspace")
   | typeof import("../Infrastructure/toasts")
   | typeof import("../Infrastructure/usageMemory")
@@ -331,6 +333,11 @@ export async function connect({
     },
     // Selecting a thread sends a visit.
     threadCommand: () => {},
+    keepThread: () => {},
+    dropThreadCopy: () => {},
+    keepShell: () => {},
+    dropShellCopy: () => {},
+    keepOnlyCopiesOf: () => {},
     refreshVcsStatus: () => {},
     branchChanges: () => null,
     // An open thread and a new one read their project's t3.json, which this project doesn't have.

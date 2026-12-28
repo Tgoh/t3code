@@ -18,7 +18,7 @@ import { PullRequestIcon, pullRequestLook } from "./pullRequestLook";
 import { createSideThreadTrigger } from "./sideThreadTrigger";
 import { COMPACT_CARD, COMPACT_TITLE, OpenRequest, SubagentCard } from "./SubagentRows";
 import { ThreadNowDetail, ThreadNowLine } from "./ThreadNowLine";
-import ThreadSession from "./ThreadSession";
+import ThreadSession, { threadShowsCopy } from "./ThreadSession";
 import { ShellCommand } from "./ToolInspector";
 import { InlineButton } from "./ui/Button";
 
@@ -238,6 +238,7 @@ export function BackgroundLine(props: { line: IBackgroundLine; stop: boolean; li
   const session = useProvider(ThreadSession);
   const dispatch = useDispatch();
   const stopping = useSelect(stoppingBackgroundWork, session);
+  const unconfirmed = useSelect(threadShowsCopy, session);
   const id = createUniqueId();
   const [cutOff, setCutOff] = createSignal(false);
   return (
@@ -271,7 +272,7 @@ export function BackgroundLine(props: { line: IBackgroundLine; stop: boolean; li
             </Show>
             <Show when={props.stop}>
               <InlineButton
-                disabled={props.live || stopping()}
+                disabled={props.live || stopping() || unconfirmed()}
                 onClick={() => void dispatch(stopBackgroundWork, session)}
               >
                 {stopping() ? "Stopping..." : "Stop"}

@@ -14,7 +14,7 @@ import { CircleStop, MessageCircle, ShieldQuestion, Target, TriangleAlert } from
 import type { IChildInput } from "./Shell";
 import { forceStop, type IGoal, type IRunStop, threadGoal, threadNow } from "./threadNow";
 import { ThreadNowDetail, ThreadNowLine } from "./ThreadNowLine";
-import ThreadSession, { controlGoal } from "./ThreadSession";
+import ThreadSession, { controlGoal, threadShowsCopy } from "./ThreadSession";
 import { InlineButton } from "./ui/Button";
 import { PopoverPopup } from "./ui/Popover";
 import { Presence } from "./ui/Presence";
@@ -83,6 +83,7 @@ function RunStopLine(props: { stop: IRunStop }) {
   const environmentState = useEntity(useProvider(Environment));
   const dispatch = useDispatch();
   const stopping = useInFlight(forceStop, session);
+  const unconfirmed = useSelect(threadShowsCopy, session);
   const canForceStop = () =>
     sessionGrantsScope(environmentState().Session, AuthOrchestrationOperateScope) &&
     environmentState().Replica.Config?.environment?.capabilities.threadForceStop === true;
@@ -99,7 +100,7 @@ function RunStopLine(props: { stop: IRunStop }) {
       actions={
         <Show when={props.stop.Unresponsive && canForceStop()}>
           <InlineButton
-            disabled={stopping()}
+            disabled={stopping() || unconfirmed()}
             onClick={() => void dispatch(forceStop, session, props.stop.RunId)}
           >
             {stopping() ? "Force stopping..." : "Force stop"}
