@@ -283,7 +283,7 @@ export function FolderHeader(props: {
   return (
     <li>
       <div
-        class="group/folder mt-2 flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-[13px] font-semibold text-sidebar-foreground select-none hover:bg-sidebar-row-hover"
+        class="group/folder mt-2 flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-[13px] font-semibold text-sidebar-foreground select-none hover:bg-sidebar-row-hover data-thread-over:bg-sidebar-row-hover data-thread-over:ring-1 data-thread-over:ring-inset data-thread-over:ring-primary/70"
         data-folder-header
         role="button"
         tabindex="0"

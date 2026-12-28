@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import { createContext, omit, useContext } from "solid-js";
+import { createContext, omit, Show, useContext } from "solid-js";
 
 import { createRoving } from "./roving";
 
@@ -29,6 +29,20 @@ export function RadioGroup(
     >
       <Group value={roving}>{props.children}</Group>
     </div>
+  );
+}
+
+/** The circle a `Radio` with other content shows. */
+export function RadioMark(props: { checked: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      class={`relative inline-flex size-4.5 shrink-0 items-center justify-center rounded-full border border-foreground/55 bg-background not-dark:bg-clip-padding sm:size-4 dark:bg-input/32 ${props.checked ? "shadow-none" : "shadow-xs/5"}`}
+    >
+      <Show when={props.checked}>
+        <span class="-inset-px absolute flex items-center justify-center rounded-full bg-primary before:size-2 before:rounded-full before:bg-primary-foreground sm:before:size-1.5" />
+      </Show>
+    </span>
   );
 }
 

@@ -38,6 +38,8 @@ import {
 import type { IWireThreadShell } from "./Infrastructure/wire";
 import { withShortcut } from "./keybindings";
 import { useMessageSearch } from "./messageSearch";
+import { canDropOnFolder } from "./moveThread";
+import { MoveThreadDialog } from "./MoveThreadDialog";
 import {
   CONFIRM_UNPIN_EVENT,
   RENAME_THREAD_EVENT,
@@ -334,7 +336,24 @@ const SidebarBody = () => {
     anchorOf: (block) => block.querySelector("[data-folder-header]"),
     onDrop: (_, order) => void dispatch(setPreferences, environment, { ProjectOrder: order }),
   });
-  const threadDrag = createThreadDrag({ list });
+  const [moving, setMoving] = createSignal<{ Id: string; ProjectId: string | null } | null>(null);
+  const folderProject = (header: HTMLElement) =>
+    shellState().Projects[header.closest<HTMLElement>("[data-folder-id]")?.dataset.folderId ?? ""];
+  const threadDrag = createThreadDrag({
+    list,
+    folderAt: (element, held) => {
+      const header = element.closest<HTMLElement>("[data-folder-header]");
+      if (header === null) return null;
+      const threads = held.flatMap(({ Id }) => shellState().Threads[Id] ?? []);
+      const { Config: config } = environmentState().Replica;
+      return canDropOnFolder(config, threads, folderProject(header)) ? header : null;
+    },
+    onFolderDrop: (header, [thread]) => {
+      const project = folderProject(header);
+      if (thread !== undefined && project !== undefined)
+        setMoving({ Id: thread.Id, ProjectId: project.id });
+    },
+  });
   const pinDrag = createListDrag({
     list,
     isOutside: threadDrag.isOutside,
@@ -1112,10 +1131,22 @@ const SidebarBody = () => {
                 onRename={() => setRenaming(thread.id)}
                 onConfirm={(kind) => setConfirming({ Ids: [thread.id], Kind: kind, Bulk: false })}
                 onCustomSnooze={() => setCustomSnooze({ Ids: [thread.id], Bulk: false })}
+                onMove={() => setMoving({ Id: thread.id, ProjectId: null })}
                 onClose={() => setMenu(null)}
               />
             );
           }}
+        </Presence>
+        <Presence when={shellState().Threads[moving()?.Id ?? ""] && moving()} keyed>
+          {(held) => (
+            <Portal>
+              <MoveThreadDialog
+                thread={shellState().Threads[held().Id]!}
+                projectId={held().ProjectId}
+                onClose={() => setMoving(null)}
+              />
+            </Portal>
+          )}
         </Presence>
         <Presence when={menuDraft() === undefined ? undefined : draftMenu()} keyed>
           {(held) => {

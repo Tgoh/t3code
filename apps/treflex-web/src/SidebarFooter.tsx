@@ -1,4 +1,5 @@
 import Environment from "./Environment";
+import { HostPressureWarning } from "./HostPressureWarning";
 import { Settings } from "./icons";
 import { ProviderUpdatePill, UpdateProvidersButton } from "./ProviderUpdateViews";
 import { ThreadUndoNotice } from "./ThreadUndoNotice";
@@ -43,6 +44,7 @@ export function SidebarFooter() {
         </SidebarMenuItem>
         <ThreadUndoNotice />
         <UpdateProvidersButton />
+        <HostPressureWarning class="ml-auto shrink-0 [.ml-auto+&]:ml-0" />
       </SidebarMenu>
     </Footer>
   );

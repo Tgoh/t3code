@@ -1,7 +1,12 @@
 import {
+  type HostPressureDismissal,
+  HostPressureDismissals,
+} from "@t3tools/client-runtime/host-pressure-dismissals";
+import {
   LINKED_PULL_REQUEST_SORTS,
   type LinkedPullRequestSort,
 } from "@t3tools/client-runtime/thread-pull-requests";
+import * as Schema from "effect/Schema";
 import { defineEffect, type Effect, implementation } from "treflex";
 
 import { type IAppearanceMode, isAppearanceMode } from "../colorScheme";
@@ -52,6 +57,8 @@ export interface IPreferences {
   /** The script last run in each project, which its details row offers. */
   LastScripts: Record<string, string>;
   LinkedPullRequestsSort: LinkedPullRequestSort;
+  /** The warnings about the server's machine that were dismissed, and until when. */
+  PressureDismissals: HostPressureDismissal[];
 }
 
 export type IVoiceDestination = "server" | "off" | null;
@@ -93,9 +100,9 @@ export const clockNowEffect = defineEffect<IClockNowEffect, number>("clockNow", 
   settles: "sync",
 });
 
-// The theme, usage, editor, width, RawAudio, Render, DiffTreeOpen, DiffHidesTests, LastScripts and
-// LinkedPullRequestsSort keys must match stock's in apps/web, so a browser on stock's origin reads
-// the same values.
+// The theme, usage, editor, width, RawAudio, Render, DiffTreeOpen, DiffHidesTests, LastScripts,
+// LinkedPullRequestsSort and PressureDismissals keys must match stock's in apps/web, so a browser on
+// stock's origin reads the same values.
 export const APPEARANCE_MODE_KEY = "t3code:theme-appearance-mode";
 const USAGE_KEY = "t3code:usage-page-preferences:v1";
 const EDITOR_KEY = "t3code:last-editor";
@@ -127,6 +134,7 @@ const KEYS = {
   FoldedLimits: "reflex-web:folded-limits",
   LastScripts: "t3code:last-invoked-script-by-project",
   LinkedPullRequestsSort: "t3code.linkedPullRequestsSort",
+  PressureDismissals: "t3code:host-pressure-dismissals",
 } as const;
 
 function readJson(key: string): unknown {
@@ -193,6 +201,10 @@ const diffScope = (held: unknown): IDiffDefaultScope =>
 const linkedSort = (held: unknown): LinkedPullRequestSort =>
   LINKED_PULL_REQUEST_SORTS.find((sort) => sort === held) ?? "updated";
 
+const isDismissals = Schema.is(HostPressureDismissals);
+const dismissals = (held: unknown): HostPressureDismissal[] =>
+  isDismissals(held) ? [...held] : [];
+
 export function readPreferences(): IPreferences {
   const usage = readJson(USAGE_KEY) as { metric?: unknown; windowDays?: unknown } | undefined;
   return {
@@ -226,6 +238,7 @@ export function readPreferences(): IPreferences {
     FoldedLimits: flags(readJson(KEYS.FoldedLimits)),
     LastScripts: texts(readJson(KEYS.LastScripts)),
     LinkedPullRequestsSort: linkedSort(readJson(KEYS.LinkedPullRequestsSort)),
+    PressureDismissals: dismissals(readJson(KEYS.PressureDismissals)),
   };
 }
 
