@@ -266,6 +266,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** Alt+Left reproduced in stock web on 2026-12-28, on a Windows server. Alt+Right not tried.
 - **Treflex:** doesn't share it. `terminalKeys.ts` leaves these keys to the emulator on a Windows server.
 
+## Voice settings: a failed key save touches the dialog's footer
+
+- **Where:** the error under the key form in `apps/web/src/components/settings/CloudVoiceConfiguration.tsx`.
+- **What goes wrong:** there is no space between "Couldn’t save this change. Check your connection and try again." and the footer's top edge.
+- **Status:** reproduced in stock web on 2026-12-28, with the server's answer stubbed.
+- **Treflex:** shares it, in `CloudVoiceDialog.tsx`.
+
 ## Project scripts: a refused save in the script dialog can show nothing
 
 - **Where:** `ProjectScriptEditor` in `apps/web/src/components/projectScriptEditor.tsx`.
