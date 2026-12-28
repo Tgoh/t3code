@@ -34,6 +34,7 @@ import {
   shouldRedirectInputToComposer,
   shouldTypeToFocusComposer,
 } from "./composerFocusRedirect";
+import { openDevicePicker } from "./DeviceTabs";
 import Dictation from "./Dictation";
 import { DictationIndicator } from "./DictationControls";
 import { createDetailsStage, StageDetails } from "./detailsStage";
@@ -197,6 +198,7 @@ const NewThreadViewBody = () => {
     else if (kind === "browser") void dispatch(openBrowserTab, session);
     else if (kind === "files") void dispatch(openFiles, session);
     else if (kind === "diff") void dispatch(openDiff, session, null, null);
+    else if (kind === "device") void dispatch(openDevicePicker, session);
   };
   const menuItems = () => [
     ...details.menuItems(),

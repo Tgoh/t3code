@@ -108,7 +108,9 @@ import {
 import type { IShelves } from "./sidebarLayout";
 import type { IAccessPage } from "./AccessPage";
 import { type IArchivePage, loadArchived } from "./ArchivePage";
+import { followDevices, getDefaultDevices, type IDevices } from "./Devices";
 import type { IDevicesPage } from "./DevicesPage";
+import { dropDevice } from "./DeviceTabs";
 import type { IDiagnosticsPage } from "./DiagnosticsPage";
 import type { ILicensesPage } from "./LicensesPage";
 import type { IMaintenancePage } from "./MaintenancePage";
@@ -213,10 +215,12 @@ import {
   visitShown,
 } from "./Shell";
 import {
+  deviceSurfaceId,
   diffOf,
   DIFF_SURFACE,
   openSurface,
   removeSurfaces,
+  shownSurface,
   sideThreadOf,
   threadSurfaceId,
 } from "./RightPanel";
@@ -309,6 +313,7 @@ export interface IEnvironment extends Entity<IEnvironment> {
     Editor: string | null;
     Dictation: IDictation;
     ScriptEdits: IScriptEdits;
+    Devices: IDevices;
     UsagePage: IUsagePage | null;
     ArchivePage: IArchivePage | null;
     SourceControlPage: ISourceControlPage | null;
@@ -384,6 +389,7 @@ export function* newEnvironment(
     Editor: yield* storedEditorEffect(),
     Dictation: dictation,
     ScriptEdits: scriptEdits,
+    Devices: yield* entity<IDevices>(getDefaultDevices(environmentId)),
     UsagePage: null,
     ArchivePage: null,
     SourceControlPage: null,
@@ -660,8 +666,16 @@ export const followLive = action(function* followLive(draft: IEnvironment): Acti
   }
   for (const threadId of besidePlaced(draft))
     if (!placed.has(threadId)) yield* openStream(draft, threadId);
+  yield* followDeviceTabs(draft);
   yield* handOff(followPanels(draft));
 });
+
+function* followDeviceTabs(draft: IEnvironment): ActionGenerator {
+  const right = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""]?.Panels.Right;
+  const listed = right?.Open === true && right.Surfaces.some(({ Kind }) => Kind === "device");
+  const shown = right !== undefined && shownSurface(right)?.Kind === "device";
+  yield* handOff(followDevices(draft.Local.Devices, listed, shown));
+}
 
 /** Only the main thread's panel has browser tabs. */
 function* followBrowserAt(
@@ -2003,6 +2017,11 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"Browser/TabsChanged"(draft, { ThreadId, Openers, Revealed }) {
     const session = draft.Local.ThreadSessions[ThreadId];
     if (session !== undefined) yield* handOff(followBrowserTabs(session, Openers, Revealed));
+  },
+  *"Devices/Stopped"(draft, { HostId, DeviceId }) {
+    const surfaceId = deviceSurfaceId({ HostId, DeviceId });
+    for (const session of Object.values(draft.Local.ThreadSessions))
+      yield* handOff(dropDevice(session, surfaceId));
   },
   *"Panel/TabsClosed"(draft, { Tabs }) {
     yield* rememberClosed(draft, Tabs);

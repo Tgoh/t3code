@@ -5,6 +5,7 @@ import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subage
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { faviconUrlForOrigin } from "@t3tools/shared/favicon";
 import { fileBasename } from "@t3tools/shared/path";
+import { textDirection } from "@t3tools/shared/textDirection";
 import {
   createEffect,
   createMemo,
@@ -15,12 +16,14 @@ import {
   onSettled,
   Show,
   Switch,
+  untrack,
 } from "solid-js";
 import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 import { browserTabTitle, pageOf, tabUrl } from "./Browser";
 import { BrowserProfileItems } from "./BrowserProfiles";
 import { copyText } from "./clipboard";
+import { renameDevice } from "./DeviceTabs";
 import Environment, { openSideThread } from "./Environment";
 import { fileDraftKey } from "./FileDrafts";
 import {
@@ -36,14 +39,23 @@ import {
   Minimize2,
   PanelRight,
   Plus,
+  Smartphone,
   SquareTerminal,
 } from "./icons";
 import { shortcutLabel, withShortcut } from "./keybindings";
 import { FileIcon } from "./Markdown";
 import { useNavigation } from "./navigation";
 import { IssueStateIcon } from "./issueLook";
+import { AndroidIcon, AppleIcon } from "./platformIcons";
 import { PullRequestIcon, pullRequestLook } from "./pullRequestLook";
-import { type IRightPanel, isPreviewTab, type ISurface, surfaceId, surfaceOf } from "./RightPanel";
+import {
+  type IDeviceTarget,
+  type IRightPanel,
+  isPreviewTab,
+  type ISurface,
+  surfaceId,
+  surfaceOf,
+} from "./RightPanel";
 import { confirmTerminalClose } from "./Settings";
 import { statusInput, subagentRequests } from "./Shell";
 import { CLOSE_SELECTED_TABS_EVENT, OPEN_SURFACE_MENU_EVENT } from "./shortcuts";
@@ -79,6 +91,7 @@ import { Presence } from "./ui/Presence";
 import { ScrollArea } from "./ui/ScrollArea";
 import { toastManager } from "./ui/toastStore";
 import { Toggle } from "./ui/Toggle";
+import { hoverCard } from "./ui/Tooltip";
 import { longPress } from "./viewport";
 
 // Follows apps/web/src/components/RightPanelTabs.tsx and RightPanelMaximizeControl in
@@ -123,6 +136,7 @@ function useTabInfo() {
       if (surface.Kind === "diff") return "Diff";
       if (surface.Kind === "files") return "Files";
       if (surface.Kind === "browser") return browserTabTitle(browserTab(surface.TabId));
+      if (surface.Kind === "device") return surface.Title ?? surface.Target?.Name ?? "Device";
       if (surface.Kind === "pullRequests") return "Linked items";
       if (surface.Kind === "issue")
         return surface.Panel.Detail?.displayKey ?? surface.Panel.DisplayKey;
@@ -204,6 +218,55 @@ function BrowserTabIcon(props: { favicon: string | null }) {
   );
 }
 
+function DeviceTabTip(props: { title: string; target: IDeviceTarget }) {
+  const environmentState = useEntity(useProvider(Environment));
+  const state = () => environmentState().Local.Devices.State;
+  const host = () => state()?.hosts.find((held) => held.id === props.target.HostId);
+  const device = () =>
+    state()?.devices.find(
+      (held) => held.hostId === props.target.HostId && held.id === props.target.DeviceId,
+    );
+  return (
+    <div class="flex flex-col gap-0.5">
+      <span dir={textDirection(props.title)}>{props.title}</span>
+      <span class="text-muted-foreground">
+        {host()?.label ?? "Device host"} ·{" "}
+        {device()?.version ?? (props.target.Platform === "ios" ? "iOS" : "Android")}
+      </span>
+    </div>
+  );
+}
+
+function TabNameField(props: { title: string; onDone: (title: string) => void }) {
+  const held = untrack(() => props.title);
+  return (
+    <input
+      aria-label="Device tab name"
+      dir={textDirection(held) ?? "auto"}
+      class="w-24 min-w-0 rounded-sm bg-background px-1 outline-none ring-1 ring-inset ring-ring"
+      value={held}
+      ref={(element) => {
+        // The menu that asked for this gives focus back as it closes, which would end the rename.
+        requestAnimationFrame(() => {
+          element.focus();
+          element.select();
+        });
+      }}
+      onInput={(event) => {
+        event.currentTarget.dir = textDirection(event.currentTarget.value) ?? "auto";
+      }}
+      onPointerDown={(event) => event.stopPropagation()}
+      onBlur={(event) => props.onDone(event.currentTarget.value)}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.isComposing || event.keyCode === 229) return;
+        if (event.key === "Escape") event.currentTarget.value = held;
+        if (event.key === "Enter" || event.key === "Escape") event.currentTarget.blur();
+      }}
+    />
+  );
+}
+
 function Tab(props: {
   id: string;
   surface: ISurface;
@@ -211,14 +274,27 @@ function Tab(props: {
   active: boolean;
   selected: boolean;
   drag: ReturnType<typeof createTabDrag>;
+  renaming: boolean;
   onActivate: (extend: boolean) => void;
+  /** Its name was double-clicked. */
   onKeep: () => void;
+  onRenamed: (title: string) => void;
   onClose: () => void;
   onMenu: (x: number, y: number) => void;
 }) {
   const title = createMemo(() => props.info.title(props.surface));
   const state = createMemo(() => props.info.state(props.surface));
   const press = longPress((x, y) => props.onMenu(x, y));
+  const target = untrack(() => (props.surface.Kind === "device" ? props.surface.Target : null));
+  const deviceTip =
+    target === null
+      ? undefined
+      : hoverCard(DeviceTabTip, {
+          get title() {
+            return title();
+          },
+          target,
+        });
   const activate = (event: MouseEvent) => {
     if (!press.swallowsClick()) props.onActivate(event.shiftKey);
   };
@@ -240,6 +316,7 @@ function Tab(props: {
             : undefined,
       }}
       onPointerDown={(event) => {
+        if (props.renaming) return;
         press.onPointerDown(event);
         props.drag.onPointerDown(event, props.id);
       }}
@@ -283,6 +360,17 @@ function Tab(props: {
           <Match when={props.surface.Kind === "browser" ? props.surface.TabId : null}>
             {(tabId) => <BrowserTabIcon favicon={props.info.favicon(tabId())} />}
           </Match>
+          <Match when={props.surface.Kind === "device" && props.surface.Target?.Platform === "ios"}>
+            <AppleIcon class="size-3 shrink-0" />
+          </Match>
+          <Match
+            when={props.surface.Kind === "device" && props.surface.Target?.Platform === "android"}
+          >
+            <AndroidIcon class="size-3 shrink-0" />
+          </Match>
+          <Match when={props.surface.Kind === "device"}>
+            <Smartphone class="size-3" />
+          </Match>
           <Match when={props.surface.Kind === "pullRequests"}>
             <Link2 class="size-3" />
           </Match>
@@ -322,21 +410,28 @@ function Tab(props: {
           )}
         </Show>
       </PanelTabCloseButton>
-      <button
-        type="button"
-        class="flex min-w-0 cursor-pointer items-center before:absolute before:inset-0 before:-z-10 before:rounded-md"
-        aria-pressed={props.active || props.selected ? "true" : "false"}
-        aria-label={state() === null ? undefined : `${title()}, ${state()}`}
-        data-tip={title()}
-        onClick={activate}
-        onDblClick={(event) => {
-          if (!event.shiftKey) props.onKeep();
-        }}
+      <Show
+        when={!props.renaming}
+        fallback={<TabNameField title={title()} onDone={(name) => props.onRenamed(name)} />}
       >
-        <span class={`truncate ${isPreviewTab(props.surface) ? "italic" : ""}`} dir="auto">
-          {title()}
-        </span>
-      </button>
+        <button
+          type="button"
+          ref={deviceTip}
+          class="flex min-w-0 cursor-pointer items-center before:absolute before:inset-0 before:-z-10 before:rounded-md"
+          aria-pressed={props.active || props.selected ? "true" : "false"}
+          aria-label={state() === null ? undefined : `${title()}, ${state()}`}
+          data-tip={title()}
+          data-tip-variant={deviceTip === undefined ? undefined : "default"}
+          onClick={activate}
+          onDblClick={(event) => {
+            if (!event.shiftKey) props.onKeep();
+          }}
+        >
+          <span class={`truncate ${isPreviewTab(props.surface) ? "italic" : ""}`} dir="auto">
+            {title()}
+          </span>
+        </button>
+      </Show>
     </div>
   );
 }
@@ -485,6 +580,7 @@ function TabMenu(props: {
   selected: readonly string[];
   surface: ISurface;
   onKeep: (id: string) => void;
+  onRename: (id: string) => void;
   onCloseTabs: (ids: string[]) => void;
   onClose: () => void;
 }) {
@@ -525,6 +621,9 @@ function TabMenu(props: {
       </Show>
       <Show when={isPreviewTab(props.surface)}>
         <MenuItem onClick={() => props.onKeep(id())}>Keep open</MenuItem>
+      </Show>
+      <Show when={props.surface.Kind === "device"}>
+        <MenuItem onClick={() => props.onRename(id())}>Rename</MenuItem>
       </Show>
       <Show when={path()}>
         {(held) => <MenuItem onClick={() => copyPath(held())}>Copy path</MenuItem>}
@@ -685,6 +784,7 @@ export function RightPanelTabs(props: {
         onShow={(id) => void dispatch(showSurface, session, id)}
         onClose={closeTabs}
         onKeep={(id) => void dispatch(keepFile, session, id)}
+        onRenameDevice={(id, title) => void dispatch(renameDevice, session, id, title)}
         onMove={(ids, targetId) => dispatch(moveSurfaces, session, ids, targetId)}
         onMaximize={() => void dispatch(toggleMaximized, session)}
         onHide={() => void dispatch(hideRightPanel, session)}
@@ -716,6 +816,7 @@ export function PanelTabs(props: {
   onShow: (id: string) => void;
   onClose: (ids: string[]) => void;
   onKeep: (id: string) => void;
+  onRenameDevice?: (id: string, title: string) => void;
   onMove: Parameters<typeof createTabDrag>[0]["drop"];
   onMaximize: () => void;
   onHide: () => void;
@@ -784,6 +885,8 @@ export function PanelTabs(props: {
     },
     drop: (ids, targetId) => props.onMove(ids, targetId),
   });
+  /** The device tab whose name is being typed. */
+  const [renaming, setRenaming] = createSignal<string | null>(null);
   const [menu, setMenu] = createSignal<ITabMenu | null>(null);
   const menuShown = () => {
     const held = menu();
@@ -821,7 +924,15 @@ export function PanelTabs(props: {
                       selected={selected().includes(id)}
                       drag={drag}
                       onActivate={(extend) => activate(id, extend)}
-                      onKeep={() => props.onKeep(id)}
+                      renaming={renaming() === id}
+                      onKeep={() => {
+                        if (surface().Kind === "device") setRenaming(id);
+                        else props.onKeep(id);
+                      }}
+                      onRenamed={(title) => {
+                        setRenaming(null);
+                        props.onRenameDevice?.(id, title);
+                      }}
                       onClose={() => props.onClose([id])}
                       onMenu={(X, Y) => setMenu({ Id: id, X, Y })}
                     />
@@ -889,6 +1000,7 @@ export function PanelTabs(props: {
             order={order()}
             selected={selected()}
             onKeep={(id) => props.onKeep(id)}
+            onRename={setRenaming}
             onCloseTabs={(ids) => props.onClose(ids)}
             onClose={() => setMenu(null)}
           />

@@ -17,8 +17,6 @@ export interface ISurfaceAction {
   Unavailable: string | null;
 }
 
-const NOT_HERE_YET = "Not in this client yet.";
-
 /** Follows RightPanelEmptyState in apps/web/src/components/RightPanelTabs.tsx. */
 export function surfaceActions(input: {
   BrowserAvailable: boolean;
@@ -69,7 +67,7 @@ export function surfaceActions(input: {
       Shortcut: "L",
       Unavailable: input.ItemsLinked ? null : "This thread has no linked items.",
     },
-    { Kind: "device", Label: "Device", Shortcut: "M", Unavailable: NOT_HERE_YET },
+    { Kind: "device", Label: "Device", Shortcut: "M", Unavailable: null },
     {
       Kind: "subagents",
       Label: "Subagents",
