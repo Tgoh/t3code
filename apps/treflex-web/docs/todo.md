@@ -95,7 +95,11 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
 ## 4. Performance
 
 - **Lighter long threads: on by default.** Settings → Labs → "Lighter long threads" draws only the responses near the view (`TimelineSlot.tsx`), off by default and per device. It's on trial on Tam's iPhone. Once that passes, turn it on for everyone, drop the switch and the old path, and run `ThreadView.browser.test.tsx` once rather than for both. virtua and LegendList were ruled out because they place rows by estimated height from the top, so rows measured mid-scroll need scroll writes, which iOS drops or which stop a fling. With the switch off, a far jump (a link, Find, the minimap, Home) and "Load earlier" still draw every row on the way, about 1 s for 400 turns on a desktop PC; dropping the old path fixes that.
-- **Short threads cost more than in November.** Scripting per streamed turn went from 82 to about 180 ms and memory from 22 to 40 MB in `docs/benchmarks.md`. The cause is unknown, and Chrome and the benchmark script changed too. Run the fixed script on an old build and a new one first.
+- **Short threads cost more than in November.** The rise is real and has no single cause: see "Treflex since November" in `docs/benchmarks.md`. What could be trimmed, none of it measurable on a short thread by itself:
+  - `followOffers` in `ProactivePanels.ts` reads the whole replica with `getData`, so treflex copies every sidebar thread and open thread, about 11 times a turn, even with the setting off. The copy grows with both, so check a long thread first.
+  - `Shell/Stream` copies the sidebar's list out of selectors about 16 times a turn.
+  - `rowShiftGuard.ts` measures every sidebar row when their order may have changed.
+  - The settings pages and the pull request and issue panels load at start. Loading them when opened saves about 0.4 MB of heap and a twelfth of the start-up code.
 - **`RUN_WITH_ANCESTOR_OWNER` warnings when a thread opens** (low priority, dev only). `factsOf` in `TimelineResponse.tsx` makes a memo per timeline row with `runWithOwner(owner, …)` from inside another memo, and Solid warns once for each, about 124 times on one thread. The memos go when the response unmounts, so nothing leaks. The likely fix is an owner made up front with `createRoot(() => getOwner())`. The cost in a production build was judged small from reading the code, not measured.
 
 ## Waiting on treflex
