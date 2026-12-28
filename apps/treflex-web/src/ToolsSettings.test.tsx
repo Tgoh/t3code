@@ -9,6 +9,7 @@ import { settled } from "treflex";
 import { TreflexProvider } from "treflex-solid";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import { installDevHook } from "./devHook";
 import Environment from "./Environment";
 import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireShellItem } from "./Infrastructure/wire";
@@ -172,7 +173,32 @@ async function opened(
         entry.textContent.includes("always allowed"),
       ),
     );
-  return { host, patches, asked, toasts, configure, labelled, button, press, unfold, text };
+  const field = (label: string) =>
+    [...document.querySelectorAll("dialog label")]
+      .find((entry) => entry.textContent.startsWith(label))!
+      .querySelector<HTMLInputElement>("input, textarea")!;
+  const type = (input: HTMLInputElement, value: string) => {
+    input.value = value;
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    flush();
+  };
+  const dialog = () => document.querySelector("dialog");
+  return {
+    server,
+    host,
+    patches,
+    asked,
+    toasts,
+    configure,
+    labelled,
+    button,
+    press,
+    unfold,
+    text,
+    field,
+    type,
+    dialog,
+  };
 }
 
 const SERVERS = { mcpServers: { docs: http(), files: local } };
@@ -298,6 +324,179 @@ describe("the MCP servers list", () => {
     fails = false;
     await app.press(app.button("Try again"));
     expect(app.text()).toContain("No MCP servers");
+  });
+});
+
+const PAGE = "https://sign-in.example/approve?state=MADE-UP-STATE";
+const LANDED = "http://localhost:1/callback?code=MADE-UP-CODE";
+const HEADER = "Bearer MADE-UP-KEY";
+
+describe("adding an MCP server", () => {
+  it("saves it, then signs in, with its secrets in no state or log", async () => {
+    let added = false;
+    const saved: unknown[] = [];
+    const completed: string[] = [];
+    const app = await opened({
+      commands: {
+        listMcpServers: () =>
+          ({
+            enabled: true,
+            servers: added ? [row("tickets", { signIn: "signed-out" })] : [],
+          }) as never,
+        saveSecretSettings: (effect) => {
+          saved.push(effect.Patch);
+          added = true;
+          return null;
+        },
+        startMcpSignIn: () => ({ Data: PAGE, Error: null }),
+        completeMcpSignIn: (effect) => {
+          completed.push(effect.CallbackUrl);
+          return completed.length === 1 ? "That code has expired." : null;
+        },
+      },
+    });
+    installDevHook(app.server.runtime);
+    await app.press(app.button("Add server"));
+    const add = () => app.button("Add server", app.dialog()!);
+    await app.press(app.button("URL", app.dialog()!));
+    app.type(app.field("Name"), "Tickets");
+    await app.press(add());
+    expect(app.dialog()!.textContent).toContain("Use lowercase letters");
+    app.type(app.field("Name"), "tickets");
+    app.type(app.field("URL"), "https://tickets.example/mcp");
+    await app.press(app.button("Add header"));
+    app.type(app.labelled("Header name") as unknown as HTMLInputElement, "Authorization");
+    await app.press(add());
+    expect(app.dialog()!.textContent).toContain("Enter a value, or remove it.");
+    const value = app.labelled("Value of header Authorization") as unknown as HTMLInputElement;
+    expect(value.hasAttribute("data-broadcast-field")).toBe(true);
+    app.type(value, HEADER);
+    expect(saved).toEqual([]);
+    await app.press(add());
+    expect(saved).toEqual([
+      {
+        mcpServers: {
+          tickets: {
+            enabled: true,
+            transport: {
+              type: "http",
+              url: "https://tickets.example/mcp",
+              headers: [{ name: "Authorization", value: HEADER, sensitive: true }],
+            },
+          },
+        },
+      },
+    ]);
+    expect(app.dialog()!.textContent).toContain("Sign in to tickets");
+    expect(app.dialog()!.querySelector("a")!.href).toBe(PAGE);
+    const landed = app.field("Address of the page");
+    expect(landed.hasAttribute("data-broadcast-field")).toBe(true);
+    app.type(landed, ` ${LANDED} `);
+    await app.press(app.button("Finish sign-in"));
+    expect(app.dialog()!.textContent).toContain("That code has expired.");
+    await app.press(app.button("Finish sign-in"));
+    expect(completed).toEqual([LANDED, LANDED]);
+    expect(app.dialog()).toBeNull();
+
+    const hook = (window as unknown as { __treflex: { state(): unknown; log(): object[] } })
+      .__treflex;
+    const log = JSON.stringify(hook.log());
+    expect(log).toContain("saveServer");
+    expect(log).toContain("completeSignIn");
+    const toasts = app.toasts();
+    expect(toasts).toEqual(["Added tickets", "Signed in to tickets"]);
+    for (const secret of ["MADE-UP-KEY", "MADE-UP-STATE", "MADE-UP-CODE"]) {
+      expect(log).not.toContain(secret);
+      expect(JSON.stringify(hook.state())).not.toContain(secret);
+    }
+  });
+
+  it("asks for the sign-in page again after a failure", async () => {
+    let fails = true;
+    const app = await opened({
+      settings: { mcpServers: { docs: http() } },
+      servers: [row("docs", { signIn: "signed-out" })],
+      commands: {
+        startMcpSignIn: () =>
+          fails ? { Data: null, Error: "No answer." } : { Data: PAGE, Error: null },
+      },
+    });
+    await app.press(app.labelled("Sign in to docs"));
+    expect(app.dialog()!.textContent).toContain("No answer.");
+    fails = false;
+    await app.press(app.button("Try again"));
+    expect(app.dialog()!.querySelector("a")!.href).toBe(PAGE);
+    expect(app.dialog()!.textContent).not.toContain("No answer.");
+  });
+});
+
+describe("editing an MCP server", () => {
+  const keyed = {
+    enabled: true,
+    transport: {
+      type: "http",
+      url: "https://docs.example/mcp",
+      headers: [{ name: "Authorization", value: "", sensitive: true, valueRedacted: true }],
+    },
+  };
+  const address = "https://moved.example/mcp";
+
+  it("signs out before leaving an address, and saves nothing if that fails", async () => {
+    let refusal: string | null = "Not now.";
+    const saved: unknown[] = [];
+    const app = await opened({
+      settings: { mcpServers: { docs: keyed } },
+      servers: [row("docs", { signIn: "signed-in" })],
+      commands: {
+        signOutMcpServer: () => {
+          if (refusal !== null) throw serverFailure(refusal);
+        },
+        saveSecretSettings: (effect) => {
+          saved.push(effect.Patch);
+          return null;
+        },
+      },
+    });
+    await app.press(app.labelled("Edit docs"));
+    app.type(app.field("URL"), address);
+    await app.press(app.button("Save"));
+    expect(app.dialog()!.textContent).toContain("Not now.");
+    expect(saved).toEqual([]);
+    refusal = null;
+    await app.press(app.button("Save"));
+    // The header's saved value was never shown, so the server is asked to keep it.
+    expect(saved).toEqual([
+      { mcpServers: { docs: { enabled: true, transport: { ...keyed.transport, url: address } } } },
+    ]);
+    expect(app.toasts()).toEqual(["Saved docs"]);
+    expect(app.dialog()).toBeNull();
+  });
+
+  it("never adds back a server that was removed meanwhile", async () => {
+    const saved: unknown[] = [];
+    let signedOut = () => {};
+    const signOut = new Promise<void>((resolve) => (signedOut = resolve));
+    const app = await opened({
+      settings: { mcpServers: { docs: keyed } },
+      servers: [row("docs", { signIn: "signed-in" })],
+      commands: {
+        signOutMcpServer: () => signOut,
+        saveSecretSettings: (effect) => {
+          saved.push(effect.Patch);
+          return null;
+        },
+      },
+    });
+    await app.press(app.labelled("Edit docs"));
+    app.type(app.field("URL"), address);
+    await app.press(app.button("Save"));
+    await app.configure({ mcpServers: {} });
+    signedOut();
+    await settled();
+    await app.configure({ mcpServers: { docs: keyed } });
+    expect(app.dialog()!.textContent).toContain("This MCP server no longer exists.");
+    expect(app.button("Save")!.disabled).toBe(true);
+    expect(saved).toEqual([]);
   });
 });
 

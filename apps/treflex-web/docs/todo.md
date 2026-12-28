@@ -89,7 +89,7 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
 - **Device panel** (`apps/web/src/components/device`). What remains:
   - Not tried on a real simulator or emulator, nor on a real iPhone: tapping, dragging and typing on the device's picture, in the panel and in the floating player, turning and pinching it in 3D, and whether the page stays still under a drag.
 - **Guest links.** Not tried with a real link, which needs a T3 Connect tunnel: making and copying one, a guest joining, and sending or dismissing a guest's message and its files. Only the server's refusal was tried live.
-- **Settings → Tools** (`ToolsSettingsPanel.tsx`). What remains: adding and editing an MCP server, signing in to one, and "Found in your agents".
+- **Settings → Tools** (`ToolsSettingsPanel.tsx`). What remains: "Found in your agents", the servers in the agents' own configs, with a way to add them.
 - **Browser tab tools,** if this client ever runs in the desktop app, the only place stock has them: finding text in a page, annotating and picking elements, screenshots and recording, and muting a tab.
 
 ## 4. Performance

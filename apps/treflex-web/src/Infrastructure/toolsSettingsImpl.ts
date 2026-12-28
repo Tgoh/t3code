@@ -6,10 +6,13 @@ import * as Schema from "effect/Schema";
 import { implementation } from "treflex";
 
 import { inEnvironment, onceConnected } from "./commandsImpl";
+import { answerOf, refusalOf } from "./serverError";
 import {
+  completeMcpSignInEffect,
   type IWireGatewayServers,
   listMcpServersEffect,
   signOutMcpServerEffect,
+  startMcpSignInEffect,
 } from "./toolsSettings";
 import { wireCodec } from "./wire";
 
@@ -29,6 +32,32 @@ export const toolsSettingsImplementations = [
         input.EnvironmentId,
         request(WS_METHODS.mcpGatewayServers, inProject(input.ProjectId)),
         action?.signal,
+      ),
+    ),
+  ),
+  implementation(startMcpSignInEffect, (input) =>
+    answerOf(
+      inEnvironment(
+        input.EnvironmentId,
+        requestGuarded(WS_METHODS.mcpGatewaySignInStart, {
+          server: McpServerName.make(input.Server),
+          ...inProject(input.ProjectId),
+        }).pipe(
+          Effect.map(({ authorizationUrl }) => authorizationUrl),
+          Effect.provideService(RpcPermissionGuard, allowAll),
+        ),
+      ),
+    ),
+  ),
+  implementation(completeMcpSignInEffect, (input) =>
+    refusalOf(
+      inEnvironment(
+        input.EnvironmentId,
+        requestGuarded(WS_METHODS.mcpGatewaySignInComplete, {
+          server: McpServerName.make(input.Server),
+          ...inProject(input.ProjectId),
+          callbackUrl: input.CallbackUrl,
+        }).pipe(Effect.asVoid, Effect.provideService(RpcPermissionGuard, allowAll)),
       ),
     ),
   ),
