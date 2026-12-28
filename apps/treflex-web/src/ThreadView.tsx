@@ -93,16 +93,9 @@ import { TerminalPanel, useTerminalMenuItem } from "./TerminalPanel";
 import { TimelineMinimap } from "./TimelineMinimap";
 import { createDetailsStage, StageDetails } from "./detailsStage";
 import { CONTENT_COLUMN, ThreadBanners } from "./ThreadBanners";
-import {
-  canFind,
-  closeFind,
-  findEntryId,
-  findRowId,
-  openFind,
-  setFindQuery,
-  stepFind,
-} from "./threadFind";
+import { canFind, closeFind, openFind, setFindQuery, stepFind } from "./threadFind";
 import { focusAfterFind, ThreadFindBar } from "./ThreadFindBar";
+import { findEntryId, findRowId, jumping, loadReply, stopJump } from "./threadJump";
 import { childrenWaiting } from "./threadNow";
 import { ThreadNow } from "./ThreadNowLines";
 import ThreadSession, {
@@ -381,9 +374,11 @@ const ThreadConversationBody = (
   };
   const roomAbove = () => scroller.scrollHeight - scroller.clientHeight - fromEnd() > 1;
   const statusRows = createMemo(() => checklistRows(checklist()));
+  const loadingBack = useSelect(jumping, session);
   // Stuck before the write, so growth in the same frame isn't corrected back up from the end.
   const goToEnd = (cause: string) => {
     release();
+    if (untrack(loadingBack)) void dispatch(stopJump, session);
     setStuck(true);
     releaseTail(cause);
     scrollToEnd(cause);
@@ -683,9 +678,15 @@ const ThreadConversationBody = (
   };
   const onShowReply = (event: Event) => {
     const request = (event as CustomEvent<IShowReply>).detail;
-    if (request.ThreadId !== threadState().ThreadId) return;
-    if (!untrack(timeline).Ids.includes(request.RowId)) return;
-    request.Shown = goToRow(request.RowId, "data-reply");
+    if (request.Shown || request.ThreadId !== threadState().ThreadId) return;
+    request.Shown = true;
+    if (goToRow(request.RowId, "data-reply")) return;
+    release();
+    void dispatch(loadReply, session, request.MessageId).then((loaded) => {
+      if (loaded !== true || !scroller.isConnected) return;
+      flush();
+      goToRow(request.RowId, "data-reply");
+    });
   };
   window.addEventListener(SHOW_REPLY_EVENT, onShowReply);
   onCleanup(() => window.removeEventListener(SHOW_REPLY_EVENT, onShowReply));
@@ -1194,6 +1195,14 @@ const ThreadConversationBody = (
           </div>
         </div>
         <div class={COMPOSER_LANE} ref={lane}>
+          <Show when={loadingBack()}>
+            <p
+              role="status"
+              class="pointer-events-none absolute bottom-[calc(100%+var(--turn-status-height)+2.25rem)] left-1/2 z-30 -translate-x-1/2 rounded-full border bg-popover px-3 py-1 text-xs whitespace-nowrap text-muted-foreground shadow-sm"
+            >
+              Loading earlier messages…
+            </p>
+          </Show>
           <Show when={!stuck() && find() === undefined}>
             <ScrollToEnd onClick={() => goToEnd("button")} />
           </Show>
