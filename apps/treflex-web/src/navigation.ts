@@ -100,17 +100,22 @@ export function scrollToSetting(id: string): void {
   const follow = () => {
     const row = findSetting(id);
     if (row === null) return;
-    if (row !== shown) {
-      if (shown === null) setTimeout(stop, SETTLE_MS);
-      shown = row;
-      return showSetting(row);
-    }
-    const { top, bottom } = row.getBoundingClientRect();
-    if (top > window.innerHeight || bottom < 0) row.scrollIntoView({ block: "center" });
+    if (row === shown) return;
+    if (shown === null) setTimeout(stop, SETTLE_MS);
+    shown = row;
+    scrollToRow(row);
+    markSetting(row);
   };
-  const observer = new MutationObserver(follow);
-  observer.observe(page, { childList: true, subtree: true });
-  following.signal.addEventListener("abort", () => observer.disconnect());
+  const added = new MutationObserver(follow);
+  added.observe(page, { childList: true, subtree: true });
+  const resized = new ResizeObserver(() => {
+    if (shown?.isConnected) scrollToRow(shown);
+  });
+  if (page.firstElementChild !== null) resized.observe(page.firstElementChild);
+  following.signal.addEventListener("abort", () => {
+    added.disconnect();
+    resized.disconnect();
+  });
   for (const event of ["pointerdown", "keydown", "wheel"])
     document.addEventListener(event, stop, {
       capture: true,
@@ -121,28 +126,21 @@ export function scrollToSetting(id: string): void {
   follow();
 }
 
-// Follows scrollAndFocusSettingsTarget in settingsLayout.tsx.
-function showSetting(row: HTMLElement): void {
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const scroll = () =>
-    row.scrollIntoView({
-      behavior: reducedMotion ? "auto" : "smooth",
-      block: row.offsetHeight > window.innerHeight / 2 ? "start" : "center",
-    });
-  scroll();
+const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// These two follow scrollAndFocusSettingsTarget in settingsLayout.tsx.
+function scrollToRow(row: HTMLElement): void {
+  row.scrollIntoView({
+    behavior: prefersReducedMotion() ? "auto" : "smooth",
+    block: row.offsetHeight > window.innerHeight / 2 ? "start" : "center",
+  });
+}
+
+function markSetting(row: HTMLElement): void {
   row.tabIndex = -1;
   row.focus({ preventScroll: true });
-  const panel = row.closest('[data-slot="collapsible-panel"]');
-  if (panel !== null) {
-    // The panel starts opening on the next frame, and the row moves until it has.
-    requestAnimationFrame(() => {
-      void Promise.allSettled(panel.getAnimations().map(({ finished }) => finished)).then(() => {
-        if (document.activeElement === row) scroll();
-      });
-    });
-  }
   row.classList.remove(SETTING_PULSE);
-  if (reducedMotion) return;
+  if (prefersReducedMotion()) return;
   // Restarts the animation when the row already had the class.
   void row.offsetWidth;
   row.classList.add(SETTING_PULSE);
