@@ -11,13 +11,14 @@ import Dictation, {
   cancelDictation,
   prewarmDictation,
   recording,
+  skipCleanup,
   stopDictation,
   takesRecording,
 } from "./Dictation";
 import { retryDictation, showDictatedQuestion } from "./DictationFields";
 import { draftShown } from "./dictationPresence";
 import Environment from "./Environment";
-import { canCaptureVoice, draftOwner } from "./Infrastructure/dictation";
+import { canCaptureVoice, draftOwner, type IDictationLive } from "./Infrastructure/dictation";
 import { Check, CircleAlert, Mic, X } from "./icons";
 import { clockNow } from "./timestamps";
 import { Button } from "./ui/Button";
@@ -126,15 +127,22 @@ function useLive() {
 
 const BARS = Array.from({ length: 24 }, (_, index) => index);
 
-// The bars are written directly, so a level many times a second never reaches Solid.
-function Waveform() {
+/** A microphone's level, read each time `subscribe` says there's a new one. */
+export type ILevels = Pick<IDictationLive, "level" | "subscribe">;
+
+function DictationWaveform() {
   const live = useLive();
+  return <Waveform levels={live.value()} />;
+}
+
+// The bars are written directly, so a level many times a second never reaches Solid.
+export function Waveform(props: { levels: ILevels | undefined }) {
   const still = createMediaQuery("(prefers-reduced-motion: reduce)");
   const bars: HTMLSpanElement[] = [];
   const levels = BARS.map(() => 0);
   createEffect(
     () => {
-      const value = live.value();
+      const value = props.levels;
       return value === undefined ? undefined : { value, reduced: still() };
     },
     (held) => {
@@ -198,7 +206,11 @@ export function DictationPill(props: {
   const voice = useProvider(Dictation);
   const phase = () => props.dictation.Phase;
   const cancel = () => void dispatch(cancelDictation, voice);
-  const finishing = () => (props.dictation.Attaches ? "Saving…" : "Transcribing…");
+  const waiting = () => {
+    if (phase() === "post-processing") return "Cleaning up…";
+    if (phase() !== "transcribing") return "Starting…";
+    return props.dictation.Attaches ? "Saving…" : "Transcribing…";
+  };
   const iconSize = () => (props.compact ? "icon-xs-pill" : "icon-sm-pill");
   return (
     <Show
@@ -268,32 +280,35 @@ export function DictationPill(props: {
           data-trailing={phase() === "recording" ? "true" : "false"}
           role="status"
           aria-live={phase() === "recording" ? "off" : "polite"}
-          aria-label={
-            phase() === "recording"
-              ? "Recording"
-              : phase() === "transcribing"
-                ? finishing()
-                : "Starting…"
-          }
+          aria-label={phase() === "recording" ? "Recording" : waiting()}
         >
           <Show
             when={phase() === "recording"}
             fallback={
               <>
                 <Spinner aria-hidden="true" size="sm" tone="muted" class="shrink-0" />
-                <span class="min-w-0 truncate text-[14px] text-muted-foreground">
-                  {phase() === "transcribing" ? finishing() : "Starting…"}
-                </span>
+                <span class="min-w-0 truncate text-[14px] text-muted-foreground">{waiting()}</span>
               </>
             }
           >
             <span aria-hidden="true" class="size-2 shrink-0 rounded-full bg-destructive" />
             <Elapsed startedAt={props.dictation.StartedAt} />
             <div class="me-1.5 flex w-16 min-w-0 shrink grow">
-              <Waveform />
+              <DictationWaveform />
             </div>
           </Show>
         </div>
+        <Show when={phase() === "post-processing"}>
+          <Button
+            variant="ghost"
+            size={props.compact ? "xs-pill" : "sm-pill"}
+            onPointerDown={keepFocus}
+            onMouseDown={keepFocus}
+            onClick={() => void dispatch(skipCleanup, voice)}
+          >
+            Skip
+          </Button>
+        </Show>
         <Show when={phase() === "recording"}>
           <Button
             size={iconSize()}

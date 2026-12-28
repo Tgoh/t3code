@@ -6,6 +6,7 @@ import Environment from "./Environment";
 import { canCaptureVoice, type IVoiceModel } from "./Infrastructure/dictation";
 import type { IVoiceDestination } from "./Infrastructure/preferences";
 import { SettingsRowFrame, SettingsSection } from "./SettingsView";
+import { CleanupRows, DictionaryRows, LanguageRow } from "./SpeechSettings";
 import { Button } from "./ui/Button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/Select";
 import { Switch } from "./ui/Switch";
@@ -83,7 +84,10 @@ export function VoiceSetup() {
       </Show>
       <Show when={destination() === "server" && supported()}>
         <ModelRow />
+        <LanguageRow />
       </Show>
+      <DictionaryRows />
+      <CleanupRows />
       <SettingsRowFrame
         settingId="voiceRawAudio"
         title="Raw audio"

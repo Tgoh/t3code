@@ -14,6 +14,7 @@ import { resolveSelectableModel } from "@t3tools/shared/model";
 import {
   resolveReviewGuideModelSelection,
   resolveSourceControlWriterModelSelection,
+  resolveSpeechPostProcessingModelSelection,
 } from "@t3tools/shared/serverSettings";
 
 import { type IGeneratorModelLists, textTargets } from "./generatorConfig";
@@ -27,7 +28,8 @@ export type IModelSettingKey =
   | "fallbackModelSelection"
   | "textGenerationModelSelection"
   | "reviewGuideModelSelection"
-  | "sourceControlWriterModelSelection";
+  | "sourceControlWriterModelSelection"
+  | "speechPostProcessingModelSelection";
 
 export interface IModelChoice {
   Providers: IProviderOption[];
@@ -207,6 +209,18 @@ export function writerModelChoice(
     settingsOf(config),
     providersOf(config),
     null,
+  ) as IWireModelSelection;
+  const Providers = writers(config, lists, saved);
+  return { Providers, Selection: writingModel(Providers, saved), Note: null };
+}
+
+export function cleanupModelChoice(
+  config: IWireServerConfig,
+  lists: IGeneratorModelLists,
+): IModelChoice {
+  const saved = resolveSpeechPostProcessingModelSelection(
+    settingsOf(config),
+    providersOf(config),
   ) as IWireModelSelection;
   const Providers = writers(config, lists, saved);
   return { Providers, Selection: writingModel(Providers, saved), Note: null };

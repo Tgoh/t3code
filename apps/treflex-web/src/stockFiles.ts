@@ -68,6 +68,16 @@ export {
 } from "../../web/src/lib/selectionActions";
 export { formatThreadFindCount } from "../../web/src/components/chat/threadFind";
 export {
+  forgetMicrophone,
+  type MicrophoneEntry,
+  microphoneEntryKey,
+  microphoneOrder,
+  moveMicrophone,
+  preferredMicrophone,
+  preferredMicrophoneId,
+  rememberMicrophones,
+} from "../../web/src/speech/microphoneOrder";
+export {
   EMPTY_FIND_SEARCH,
   findCountAt,
   type FindMatch,
