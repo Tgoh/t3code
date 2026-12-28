@@ -82,22 +82,19 @@ function pickerInitials(account: LimitAccount, presentations: LimitPresentations
   return entry && resolveProviderInstanceInitials(entry, entries);
 }
 
-// Follows AccountAvatar and PoolBar's segment colour in apps/web/src/components/usage/UsageLimitsPooled.tsx.
-function instanceBranding(
+// Follows AccountAvatar in apps/web/src/components/usage/UsageLimitsPooled.tsx.
+export function accountBadge(
   account: LimitAccount,
   presentations: LimitPresentations,
-): Pick<ILimitInstance, "Accent" | "Badge"> {
+): IInstanceBadge | undefined {
+  if (account.redeem === null || account.displayName === null) return undefined;
   const accent = normalizeProviderAccentColor(account.accentColor);
-  const badge =
-    account.redeem === null || account.displayName === null
-      ? undefined
-      : {
-          Name: account.displayName,
-          Initials:
-            pickerInitials(account, presentations) ?? providerInstanceInitials(account.displayName),
-          ...(accent === undefined ? {} : { Accent: accent }),
-        };
-  return { Accent: accent, Badge: badge };
+  return {
+    Name: account.displayName,
+    Initials:
+      pickerInitials(account, presentations) ?? providerInstanceInitials(account.displayName),
+    ...(accent === undefined ? {} : { Accent: accent }),
+  };
 }
 
 function instanceLabel(account: LimitAccount, driverLabels: Readonly<Record<string, string>>) {
@@ -119,7 +116,8 @@ export function instanceLimitPools(
         Key: account.key,
         Label: instanceLabel(account, driverLabels),
         Pool: own,
-        ...instanceBranding(account, presentations),
+        Accent: normalizeProviderAccentColor(account.accentColor),
+        Badge: accountBadge(account, presentations),
       })),
     ),
   );

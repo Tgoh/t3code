@@ -364,6 +364,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** reproduced on 2026-12-28, with the server's answers replaced by a stand-in; the cause wasn't looked into.
 - **Treflex:** not affected.
 
+## Usage limits: spending a hub account's last reset credit can hide the outcome
+
+- **Where:** `PoolSegment` in `apps/web/src/components/usage/UsageLimitsPooled.tsx`, which renders `RedeemableSegment` only while `account.redeem` is set.
+- **What goes wrong:** a hub account's `redeem` is null once its last credit is gone, so when the refreshed limits arrive the component holding "Reset applied" unmounts and the message goes with it.
+- **Status:** read in the code, not reproduced.
+- **Treflex:** not affected; `PoolSegment` in `UsageLimits.tsx` keeps the outcome whether or not the account can redeem.
+
 ## Review guides: the desktop notification's tag can be too long for Windows
 
 - **Where:** the `tag` in `onGuide` in `apps/web/src/components/pullRequest/guide/PullRequestGuideRunCoordinator.tsx`.

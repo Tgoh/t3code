@@ -16,15 +16,7 @@ import {
   formatUsd,
   usageSourceMessages,
 } from "@t3tools/shared/usageFormat";
-import {
-  CHATGPT_USAGE_URL,
-  displayLimitWindows,
-  type LimitPace,
-  type LimitPoolWindow,
-  usageLimitDisplayPercent,
-  usesChatGptSharing,
-} from "@t3tools/shared/usageLimits";
-import { collectLimitNotices, formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
+import { CHATGPT_USAGE_URL, usesChatGptSharing } from "@t3tools/shared/usageLimits";
 import {
   type DailyTotals,
   type EnvironmentUsage,
@@ -38,17 +30,10 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { ProviderIcon } from "./brand";
 import Environment from "./Environment";
-import { ExternalLink, SlidersHorizontal, TriangleAlert, X } from "./icons";
+import { ExternalLink, SlidersHorizontal, X } from "./icons";
 import type { IWireUsageInput } from "./Infrastructure/settings";
 import { withShortcut } from "./keybindings";
-import {
-  type ILimitInstance,
-  type ILimitSources,
-  instanceLimitPools,
-  limitPresentations,
-  limitShare,
-  usedOrLeft,
-} from "./limits";
+import { UsageLimits } from "./UsageLimits";
 import UsagePage, {
   type IUsageLoading,
   usageLoading,
@@ -63,20 +48,12 @@ import UsagePage, {
 import { UsageModelDialog, usageModelKey } from "./UsageModelDialog";
 import { UsagePricesDialog } from "./UsagePrices";
 import { UsageChart } from "./UsageProviderChart";
-import {
-  figureClass,
-  LIMIT_DRIVER_LABELS,
-  metricField,
-  PROVIDER_ORDER,
-  PROVIDERS,
-} from "./usageProviders";
+import { figureClass, metricField, PROVIDER_ORDER, PROVIDERS } from "./usageProviders";
 import { ShareBar, SpeedPremium } from "./UsageShareBar";
 import { METRIC_COMMANDS, PERIOD_COMMANDS } from "./usageShortcuts";
 import { useNavigation } from "./navigation";
 import { SidebarToggle } from "./Sidebar";
 import { UsageAccessQuestion } from "./UsageAccess";
-import { clockNow } from "./timestamps";
-import { Alert, AlertTitle } from "./ui/Alert";
 import { Button, buttonVariants } from "./ui/Button";
 import { Presence } from "./ui/Presence";
 import { BREADCRUMB, CRUMB_TITLE, PageHeader } from "./ui/PageHeader";
@@ -86,11 +63,9 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./u
 import { Skeleton } from "./ui/Skeleton";
 import { Toggle, ToggleGroup } from "./ui/ToggleGroup";
 import { costTypeSegments, speedCostSegments, tokenTypeSegments } from "./usageChart";
-import { minute } from "./Infrastructure/clock";
 import { openView, usageAccessRequests } from "./Settings";
 import { setPreferences } from "./Preferences";
 
-const loading = "m-0 px-4 text-[13px] text-muted-foreground";
 const HEADING = "m-0 flex items-center gap-2 text-[14px] font-medium";
 const TOTAL_TERM = "text-[12px] text-muted-foreground";
 const TOTAL_VALUE = "mx-0 mt-0.5 mb-0 text-[18px] font-semibold tabular-nums";
@@ -121,16 +96,6 @@ const WINDOWS = PERIOD_COMMANDS.map(({ Days, Command }) => ({
   Label: Days === 1 ? "Past 24h" : `${Days} days`,
   Command,
 }));
-const PACE: Record<LimitPace, string> = {
-  ahead: "Ahead of pace: spending faster than the window elapses",
-  on: "On pace with the window",
-  under: "Under pace: headroom left for the rest of the window",
-};
-const PACE_COLOR: Record<LimitPace, string> = {
-  ahead: "bg-warning",
-  on: "bg-muted-foreground",
-  under: "bg-success",
-};
 
 interface IUsageShown {
   Merged: MergedUsage;
@@ -292,7 +257,16 @@ const UsageViewBody = () => {
           >
             <Show
               when={metric() !== "limits"}
-              fallback={<UsageLimits config={environmentState().Replica.Config} />}
+              fallback={
+                <Show
+                  when={environmentState().Replica.Config}
+                  fallback={
+                    <p class="m-0 px-4 text-[13px] text-muted-foreground">Reading limits…</p>
+                  }
+                >
+                  {(config) => <UsageLimits config={config()} />}
+                </Show>
+              }
             >
               <Show when={pageState().Failed}>
                 <p class="m-0 text-sm text-muted-foreground" role="alert">
@@ -790,162 +764,5 @@ function UsageOverview(props: {
         )}
       </Presence>
     </div>
-  );
-}
-
-function UsageLimits(props: { config: ILimitSources | null }) {
-  const environment = useProvider(Environment);
-  const environmentState = useEntity(environment);
-  const environmentMinute = useSelect(minute, environment);
-  // The minute clock only paces this: "resets in" reads the wall clock, as the header's popover does.
-  const now = createMemo(() => Math.max(environmentMinute(), clockNow()));
-  const presentations = () =>
-    limitPresentations(environmentState().EnvironmentId, environmentState().Label, props.config);
-  const instances = createMemo(() =>
-    instanceLimitPools(presentations(), now(), LIMIT_DRIVER_LABELS),
-  );
-  const notices = createMemo(() => collectLimitNotices(presentations()));
-  return (
-    <Show when={props.config} fallback={<p class={loading}>Reading limits…</p>}>
-      <div class="flex flex-col gap-8">
-        <Show when={instances().length === 0 && notices().length === 0}>
-          <p class={loading}>
-            No provider on the selected environments reports subscription limits.
-          </p>
-        </Show>
-        <For each={instances()} keyed={(instance) => instance.Key}>
-          {(instance) => <LimitInstanceSection instance={instance()} now={now()} />}
-        </For>
-        <Show when={notices().length > 0}>
-          <Alert variant="warning" controlAlignment="first-line">
-            <TriangleAlert />
-            <For each={notices()}>
-              {(notice) => <AlertTitle class="break-words">{notice}</AlertTitle>}
-            </For>
-          </Alert>
-        </Show>
-      </div>
-    </Show>
-  );
-}
-
-const poolColor = (instance: ILimitInstance) =>
-  instance.Accent ??
-  Object.values(PROVIDERS).find((entry) => entry.Driver === instance.Pool.driver)?.Color ??
-  "var(--primary)";
-const windowFill = (window: LimitPoolWindow, showUsed: boolean) =>
-  `${usageLimitDisplayPercent(Math.max(0, window.remainingPercent), showUsed)}%`;
-const windowResets = (window: LimitPoolWindow, now: number) =>
-  window.members[0] === undefined ? "" : (formatResetsIn(window.members[0].window, now) ?? "");
-
-/** Whether limits show the share used, rather than the share left. */
-export function useShowUsed() {
-  const environmentState = useEntity(useProvider(Environment));
-  return () => environmentState().Local.ClientSettings?.usageLimitsShowUsed ?? false;
-}
-
-/** The Limits tab's figures in one column, for a popover. */
-export function LimitsSummary(props: { instances: readonly ILimitInstance[]; now: number }) {
-  const showUsed = useShowUsed();
-  return (
-    <Show
-      when={props.instances.length > 0}
-      fallback={<p class="m-0 text-[13px] text-muted-foreground">No limits reported.</p>}
-    >
-      <div class="flex flex-col gap-3">
-        <For each={props.instances}>
-          {(instance) => (
-            <section class="flex flex-col gap-2">
-              <h2 class="m-0 flex items-center gap-1.5 text-[12px] font-medium text-muted-foreground">
-                <ProviderIcon
-                  driver={instance.Pool.driver}
-                  size={12}
-                  badge={instance.Badge}
-                  surface="var(--popover)"
-                />
-                {instance.Label}
-              </h2>
-              <For each={displayLimitWindows(instance.Pool)}>
-                {(window) => (
-                  <div class="flex flex-col gap-1">
-                    <span class="flex items-baseline gap-2 text-[13px]">
-                      <span class="min-w-0 flex-1 truncate">{window.label}</span>
-                      <span class="font-medium tabular-nums">
-                        {limitShare(window.remainingPercent, showUsed())}
-                      </span>
-                    </span>
-                    <span class="block h-1.5 overflow-hidden rounded-full bg-muted">
-                      <span
-                        class="block h-full opacity-85"
-                        style={{
-                          width: windowFill(window, showUsed()),
-                          "background-color": poolColor(instance),
-                        }}
-                      />
-                    </span>
-                    <span class="text-[11px] text-muted-foreground">
-                      {windowResets(window, props.now)}
-                    </span>
-                  </div>
-                )}
-              </For>
-            </section>
-          )}
-        </For>
-      </div>
-    </Show>
-  );
-}
-
-function LimitInstanceSection(props: { instance: ILimitInstance; now: number }) {
-  const showUsed = useShowUsed();
-  const color = () => poolColor(props.instance);
-  return (
-    <section class="flex flex-col gap-3">
-      <h2 class={HEADING}>
-        <ProviderIcon
-          driver={props.instance.Pool.driver}
-          size={16}
-          badge={props.instance.Badge}
-          surface="var(--background)"
-          placement="overlap"
-        />
-        {props.instance.Label}
-      </h2>
-      <For each={displayLimitWindows(props.instance.Pool)} keyed={(window) => window.id}>
-        {(window) => (
-          <div class="grid grid-cols-[11rem_minmax(0,1fr)] items-center gap-x-6 gap-y-3 rounded-[10px] border border-border/60 p-4 max-md:grid-cols-[minmax(0,1fr)]">
-            <div class="flex flex-col gap-1">
-              <span class="text-[14px] font-medium">{window().label}</span>
-              <span class="flex items-baseline gap-2">
-                <span class="text-[30px] font-semibold tabular-nums">
-                  {usageLimitDisplayPercent(window().remainingPercent, showUsed())}%
-                </span>
-                <span class="text-[14px] text-muted-foreground">{usedOrLeft(showUsed())}</span>
-                <Show when={window().pace}>
-                  {(pace) => (
-                    <span
-                      class={`size-2 rounded-full ${PACE_COLOR[pace()]}`}
-                      data-tip={PACE[pace()]}
-                    />
-                  )}
-                </Show>
-              </span>
-            </div>
-            <div class="flex flex-col gap-1">
-              <div class="h-5 overflow-hidden rounded-[6px] border border-border bg-muted">
-                <span
-                  class="block h-full opacity-85"
-                  style={{ width: windowFill(window(), showUsed()), "background-color": color() }}
-                />
-              </div>
-              <span class="text-[11px] text-muted-foreground">
-                {windowResets(window(), props.now)}
-              </span>
-            </div>
-          </div>
-        )}
-      </For>
-    </section>
   );
 }

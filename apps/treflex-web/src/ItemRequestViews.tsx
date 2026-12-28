@@ -53,7 +53,6 @@ import {
   flush,
   For,
   Match,
-  onCleanup,
   onSettled,
   Show,
   Switch,
@@ -102,6 +101,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./u
 import { Input } from "./ui/Input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "./ui/InputGroup";
 import { Dialog } from "./ui/Dialog";
+import { createHoverPopover } from "./ui/hoverPopover";
 import { PopoverPopup } from "./ui/Popover";
 import { Presence } from "./ui/Presence";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "./ui/Wizard";
@@ -847,32 +847,10 @@ const SecretForm = (props: { item: SecretRequestItem } & { state: IItemRequest }
   );
 };
 
-const HOVER_OPEN_MS = 300;
-// Long enough to cross the gap between the trigger and the popup.
-const HOVER_CLOSE_MS = 150;
-
 /** Who can read the value, in short; a hover or a press opens the whole note. */
 function SecretPrivacy(props: { item: SecretRequestItem; describedBy: string }) {
   const [trigger, setTrigger] = createSignal<HTMLButtonElement>();
-  const [opened, setOpened] = createSignal<"hover" | "press" | null>(null);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const settle = (next: () => void, delay: number) => {
-    clearTimeout(timer);
-    timer = setTimeout(next, delay);
-  };
-  const enter = (event: PointerEvent) => {
-    if (event.pointerType === "mouse")
-      settle(() => setOpened((current) => current ?? "hover"), HOVER_OPEN_MS);
-  };
-  const leave = (event: PointerEvent) => {
-    if (event.pointerType === "mouse")
-      settle(() => setOpened((current) => (current === "hover" ? null : current)), HOVER_CLOSE_MS);
-  };
-  const close = () => {
-    clearTimeout(timer);
-    setOpened(null);
-  };
-  onCleanup(() => clearTimeout(timer));
+  const popover = createHoverPopover();
   return (
     <>
       <button
@@ -882,21 +860,17 @@ function SecretPrivacy(props: { item: SecretRequestItem; describedBy: string }) 
         aria-haspopup="dialog"
         aria-expanded="false"
         aria-describedby={props.describedBy}
-        onPointerEnter={enter}
-        onPointerLeave={leave}
-        onClick={() => {
-          clearTimeout(timer);
-          setOpened((current) => (current === "press" ? null : "press"));
-        }}
+        {...popover.trigger}
       >
         <span class="flex min-h-6 cursor-pointer items-center gap-1.5 px-1 text-xs text-muted-foreground hover:text-foreground">
           <ShieldCheck class="size-3.5 shrink-0" aria-hidden="true" />
           <span class="truncate">{secretRequestPrivacyLabel(props.item)}</span>
         </span>
       </button>
-      <Presence when={opened() !== null && trigger()}>
+      <Presence when={popover.isOpen() && trigger()}>
         {(anchor) => (
           <PopoverPopup
+            {...popover.popup}
             anchor={anchor()}
             side="top"
             align="end"
@@ -904,13 +878,6 @@ function SecretPrivacy(props: { item: SecretRequestItem; describedBy: string }) 
             padding="compact"
             touchBackdrop
             label={props.item.label}
-            // Opened by hover, it leaves focus where it is, such as in the field being typed in.
-            initialFocus={() =>
-              untrack(opened) === "hover" ? (document.activeElement as HTMLElement | null) : null
-            }
-            onClose={close}
-            onPointerEnter={enter}
-            onPointerLeave={leave}
           >
             <p class="text-sm font-medium wrap-anywhere">{props.item.label}</p>
             <p class="text-xs text-muted-foreground">{secretRequestPrivacyNote(props.item)}</p>

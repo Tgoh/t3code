@@ -29,7 +29,7 @@ import {
 import { PopoverPopup } from "./ui/Popover";
 import { Presence } from "./ui/Presence";
 import { LIMIT_DRIVER_LABELS } from "./usageProviders";
-import { LimitsSummary, useShowUsed } from "./UsageView";
+import { LimitsSummary, useShowUsed } from "./UsageLimits";
 import { autoRefreshLimits, openView } from "./Settings";
 import { minute } from "./Infrastructure/clock";
 import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
