@@ -398,3 +398,10 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** the card's button always has `aria-pressed="false"`, and its "currently active" label is never used, so a screen reader can't tell which theme is on.
 - **Status:** read in the code, and `aria-pressed` seen false on the theme in use on 2026-12-28.
 - **Treflex:** not affected; the button says whether its theme is in use.
+
+## Find in thread: only the current match is coloured
+
+- **Where:** `makeThreadFindHighlightPainter` in `apps/web/src/components/chat/threadFindHighlights.ts`, and the `t3-thread-find` rules in `apps/web/src/index.css`.
+- **What goes wrong:** the other matches on screen are registered to be coloured, and stock has a colour for them, but they look like plain text.
+- **Status:** seen on 2026-12-28 in headless Chromium, light and dark, at 1280 and 390 px. The cause wasn't found, and it wasn't tried in another browser.
+- **Treflex:** not affected; every match is coloured.

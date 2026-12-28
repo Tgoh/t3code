@@ -1054,6 +1054,7 @@ function UserRow(props: IRowProps & { continuesSteer?: boolean | undefined }) {
       data-user-message={props.id}
       data-timeline-row-kind="message"
       data-message-role="user"
+      data-find-row={props.id}
       onCopy={(event) => copyWithRecords(event, records(), source())}
     >
       <Show when={message()?.freshContext}>
@@ -1370,6 +1371,11 @@ function MessageRow(props: IRowProps & { meta: boolean; files?: string | undefin
       data-reply={view()?.Tone === "assistant" ? props.id : undefined}
       data-timeline-row-kind={view()?.Tone === "plan" ? "proposed-plan" : "message"}
       data-message-role={view()?.Tone === "assistant" ? "assistant" : undefined}
+      data-find-row={
+        item()?.type === "assistant_message" || item()?.type === "proposed_plan"
+          ? props.id
+          : undefined
+      }
     >
       <Show when={view()?.Tone === "plan"}>
         <header class="mb-2 text-[12px] font-medium text-muted-foreground">{view()?.Label}</header>
@@ -1551,6 +1557,7 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
       data-inherited={inherited() ? "" : undefined}
       data-action={diffTurn() !== null ? "" : undefined}
       data-failed={view()?.Failed === true ? "" : undefined}
+      data-find-row={answered() ? props.id : undefined}
     >
       <Show
         when={
@@ -1600,7 +1607,10 @@ export function WorkRow(props: IRowProps & { single?: boolean; grouped?: boolean
               <ChevronRight class="size-3 text-icon-muted opacity-70 transition-transform duration-200 in-open:rotate-90" />
             </span>
           </summary>
-          <div class={detailsClass(item()?.type, answered())}>
+          <div
+            class={detailsClass(item()?.type, answered())}
+            data-find-text={answered() ? "" : undefined}
+          >
             <Show
               when={inspected()}
               fallback={

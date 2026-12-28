@@ -313,6 +313,7 @@ import { getDefaultIssuePanel, type IIssuePanel, showIssue } from "./Issue";
 import { linkPullRequest, readyWorkspace, settleWorkspace } from "./newThreadWorkspace";
 import { type IModelStart, sendToModels } from "./SeveralModels";
 import { delay } from "./Infrastructure/delay";
+import type { IThreadFind } from "./threadFind";
 import type { IWireServerConfig } from "./Infrastructure/settings";
 import { type IShell, shellSynchronized, threadGroupsOn } from "./Shell";
 import type { IThreadGroup } from "./threadGroups";
@@ -580,6 +581,8 @@ export interface IThreadSession extends Entity<IThreadSession> {
    */
   Reached?: { Cwd: string; Found?: IReachedRepositories | null; Error?: string };
   ExpandedRows: Record<string, true>;
+  /** Present while Find in thread is open. */
+  Find?: IThreadFind;
   /**
    * Changed files cards by run id, kept across a reload. A card missing here is closed to its
    * header, which stock's never is; Expand all is kept as stock keeps it.

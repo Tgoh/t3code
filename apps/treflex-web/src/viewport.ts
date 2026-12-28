@@ -106,7 +106,7 @@ export function placeLayout(
 }
 
 /** A phone or tablet, where focusing a field raises an on-screen keyboard. */
-const ON_SCREEN_KEYBOARD_QUERY = "(hover: none) and (pointer: coarse)";
+export const ON_SCREEN_KEYBOARD_QUERY = "(hover: none) and (pointer: coarse)";
 
 /**
  * Pinch zoom shrinks the visual viewport too, so a zoomed page is left alone.

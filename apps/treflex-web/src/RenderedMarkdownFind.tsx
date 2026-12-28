@@ -1,13 +1,19 @@
 import type { JSX } from "@solidjs/web";
-import {
-  countThreadSearchOccurrences,
-  findThreadSearchOccurrences,
-} from "@t3tools/shared/threadSearch";
+import { countThreadSearchOccurrences } from "@t3tools/shared/threadSearch";
 import { createEffect, createMemo, createSignal, flush, Show, untrack } from "solid-js";
 import { useProvider, useSelect } from "treflex-solid";
 
 import Environment, { keybindings } from "./Environment";
-import { collectFindRuns, findRunRange, type IFindRun, revealFolded } from "./findRuns";
+import {
+  collectFindRuns,
+  findHighlights,
+  firstMatchBelow,
+  type IRowMatches,
+  matchRange,
+  matchRuns,
+  revealFolded,
+  scrollRangeIntoView,
+} from "./findRuns";
 import { ChevronDown, ChevronUp, X } from "./icons";
 import { resolveShortcutCommand } from "./keybindings";
 import { MarkdownFinding } from "./Markdown";
@@ -29,119 +35,6 @@ const ROW_SELECTOR = "[data-markdown-find-row]";
 const PANEL_SELECTOR = 'aside, [role="dialog"]';
 const LABEL = "Find in file";
 const SLICE_MS = 8;
-const REVEAL_MARGIN_PX = 24;
-// Blink rebuilds every registered range on a DOM or style change, so a row with more matches than
-// this paints only the active one.
-const MAX_PAINTED_PER_ROW = 2000;
-const MAX_SCANNED_FOR_VIEW = 64;
-
-/** One mounted row's matches, without an object for each: a dense row has too many. */
-interface IRowMatches {
-  Runs: readonly IFindRun[];
-  /** Each match's offset in the text of its run. */
-  Offsets: readonly number[];
-  Lengths: readonly number[];
-  /** The index of each run's first match. */
-  RunStarts: readonly number[];
-  Painted: readonly Range[];
-}
-
-function matchRange(matches: Omit<IRowMatches, "Painted">, index: number): Range | null {
-  let low = 0;
-  let high = matches.Runs.length - 1;
-  while (low < high) {
-    const mid = (low + high + 1) >>> 1;
-    if (matches.RunStarts[mid]! <= index) low = mid;
-    else high = mid - 1;
-  }
-  const run = matches.Runs[low];
-  return run === undefined
-    ? null
-    : findRunRange(run, matches.Offsets[index]!, matches.Lengths[index]!);
-}
-
-function indexRow(row: Element, query: string): IRowMatches {
-  const runs = collectFindRuns(row);
-  const offsets: number[] = [];
-  const lengths: number[] = [];
-  const runStarts: number[] = [];
-  for (const run of runs) {
-    runStarts.push(offsets.length);
-    for (const offset of findThreadSearchOccurrences(run.Text, query, lengths))
-      offsets.push(offset);
-  }
-  const matches = { Runs: runs, Offsets: offsets, Lengths: lengths, RunStarts: runStarts };
-  const painted =
-    offsets.length > MAX_PAINTED_PER_ROW
-      ? []
-      : offsets.flatMap((_, index) => matchRange(matches, index) ?? []);
-  return { ...matches, Painted: painted };
-}
-
-/** The first match whose bottom is below `top`, or the match count when there is none. */
-function firstMatchBelow(matches: IRowMatches, top: number): number {
-  const count = matches.Offsets.length;
-  const rectOf = (index: number) => matchRange(matches, index)?.getBoundingClientRect();
-  if (count <= MAX_SCANNED_FOR_VIEW) {
-    for (let index = 0; index < count; index++)
-      if ((rectOf(index)?.bottom ?? 0) > top) return index;
-    return count;
-  }
-  // A hidden match, such as one in a diagram's source, has an empty box out of order.
-  const firstShown = (index: number, end: number): [number, DOMRect | null] => {
-    for (; index < end; index++) {
-      const rect = rectOf(index);
-      if (rect?.height) return [index, rect];
-    }
-    return [end, null];
-  };
-  let low = 0;
-  let high = count;
-  while (low < high) {
-    const mid = (low + high) >>> 1;
-    const [probe, rect] = firstShown(mid, high);
-    if (rect === null || rect.bottom > top) high = mid;
-    else low = probe + 1;
-  }
-  return firstShown(low, count)[0];
-}
-
-/** Two previews share these, so each removes only its own ranges. */
-function fileHighlights() {
-  if (typeof Highlight === "undefined" || !("highlights" in CSS)) return null;
-  const register = (name: string, priority: number) => {
-    const held = CSS.highlights.get(name);
-    if (held !== undefined) return held;
-    const highlight = new Highlight();
-    highlight.priority = priority;
-    CSS.highlights.set(name, highlight);
-    return highlight;
-  };
-  return { All: register("t3-file-find", 0), Active: register("t3-file-find-active", 1) };
-}
-
-/** Scrolls every scroller around a match, such as the file and a wide code block, to show it. */
-function scrollRangeIntoView(range: Range, surface: HTMLElement) {
-  for (
-    let element = range.startContainer.parentElement;
-    element !== null && element !== surface;
-    element = element.parentElement
-  ) {
-    const { overflowX, overflowY } = getComputedStyle(element);
-    const scrollsY = /auto|scroll/.test(overflowY) && element.scrollHeight > element.clientHeight;
-    const scrollsX = /auto|scroll/.test(overflowX) && element.scrollWidth > element.clientWidth;
-    if (!scrollsY && !scrollsX) continue;
-    const match = range.getBoundingClientRect();
-    const box = element.getBoundingClientRect();
-    if (
-      scrollsY &&
-      (match.top < box.top + REVEAL_MARGIN_PX || match.bottom > box.bottom - REVEAL_MARGIN_PX)
-    )
-      element.scrollTop += match.top - box.top - box.height / 3;
-    if (scrollsX && (match.left < box.left || match.right > box.right))
-      element.scrollLeft += match.left - box.left - box.width / 3;
-  }
-}
 
 /**
  * Find for rendered Markdown. A searchable row is an element whose `data-markdown-find-row` is its
@@ -177,7 +70,7 @@ export function RenderedMarkdownFind(props: {
   let painter: { sync: () => void; firstInView: () => FindMatch } | null = null;
 
   const paint = (wanted: string, rows: number) => {
-    const highlights = fileHighlights();
+    const highlights = findHighlights("t3-file-find");
     const held = new Map<HTMLElement, IRowMatches>();
     const reported = new Map<number, number>();
     let active: { Row: HTMLElement; Index: number; Range: Range } | null = null;
@@ -244,7 +137,7 @@ export function RenderedMarkdownFind(props: {
       for (const row of mounted) {
         let matches = held.get(row);
         if (matches === undefined) {
-          held.set(row, (matches = indexRow(row, wanted)));
+          held.set(row, (matches = matchRuns(collectFindRuns(row), wanted)));
           for (const range of matches.Painted) highlights?.All.add(range);
         }
         const count = matches.Offsets.length;
