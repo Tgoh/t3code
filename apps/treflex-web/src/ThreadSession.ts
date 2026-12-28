@@ -346,6 +346,7 @@ import {
   type IThreadDetails,
   loadChanges,
   openDetails,
+  readFileScripts,
   refreshStatus,
 } from "./ThreadDetails";
 import {
@@ -4006,7 +4007,7 @@ export const followFileKind = action(function* followFileKind(
   yield* readShown(draft);
 });
 
-/** Tries again the file, folders and diff that couldn't be read while the server was out of reach. */
+/** Tries again what couldn't be read while the server was out of reach. */
 export const followReconnect = action(function* followReconnect(
   draft: IThreadSession,
 ): ActionGenerator {
@@ -4021,6 +4022,7 @@ export const followReconnect = action(function* followReconnect(
   }
   yield* readShown(draft);
   yield* handOff(checkWorkspace(draft));
+  if (draft.Details?.FileScripts === null) yield* handOff(readFileScripts(draft.Details));
   for (const panel of [draft.Panels.Right, draft.Panels.Dialog])
     if (panel.Tree !== null && shownTree(panel) !== null)
       yield* handOff(retryFailedFolders(panel.Tree));
