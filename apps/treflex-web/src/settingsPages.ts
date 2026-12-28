@@ -1831,6 +1831,12 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
     Description: "System light dark theme",
   },
   {
+    Id: "theme",
+    Title: "Themes",
+    Page: "appearance",
+    Description: "Colors & themes appearance colors palette custom import",
+  },
+  {
     Id: "threadDetailsItems",
     Title: "Thread details",
     Page: "appearance",

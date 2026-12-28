@@ -17,6 +17,8 @@ import {
   dropThemes,
   type ILibraryEdit,
   type IThemeChoice,
+  type IThemeHalves,
+  onlyScheme,
   publishedThemes,
   replaceCollection,
   replaceTheme,
@@ -41,6 +43,17 @@ export const chooseTheme = action(function* chooseTheme(
   return kept;
 });
 
+/** Uses a theme for each scheme named, and leaves the other as it is. False if not saved. */
+export const chooseThemePair = action(function* chooseThemePair(
+  draft: IEnvironment,
+  pair: IThemeHalves,
+): ActionGenerator<boolean> {
+  const { Chosen, Halves } = draft.Local.Themes;
+  const kept = yield* keepChoice(draft, { Chosen, Halves: { ...Halves, ...pair } });
+  if (kept) yield* applyColorScheme(draft);
+  return kept;
+});
+
 /** Uses a theme for one scheme only. False if not saved. */
 export const chooseThemeHalf = action(function* chooseThemeHalf(
   draft: IEnvironment,
@@ -53,8 +66,22 @@ export const chooseThemeHalf = action(function* chooseThemeHalf(
   return kept;
 });
 
+/** Uses a theme wherever it can be: a theme with one appearance takes only that scheme. */
+export const applyTheme = action(function* applyTheme(
+  draft: IEnvironment,
+  theme: ThemeDefinition,
+): ActionGenerator<boolean> {
+  const scheme = onlyScheme(theme);
+  return yield* scheme === null
+    ? chooseTheme(draft, theme.id)
+    : chooseThemeHalf(draft, scheme, theme.id);
+});
+
 /** Saves an edited library, and answers with why it couldn't. */
-function* keepLibrary(draft: IEnvironment, edit: ILibraryEdit): ActionGenerator<string | null> {
+export function* keepLibrary(
+  draft: IEnvironment,
+  edit: ILibraryEdit,
+): ActionGenerator<string | null> {
   if (edit.Stored === null) return edit.Error;
   if (!(yield* storeLibraryEffect({ Stored: edit.Stored }))) return NOT_SAVED;
   draft.Local.Themes.Saved = savedThemes(edit.Stored);
@@ -79,13 +106,18 @@ export const updateTheme = action(function* updateTheme(
   return failure;
 });
 
-/** Puts a collection's themes in place of those it had, or answers with why it couldn't. */
+/**
+ * Puts a collection's themes in place of those it had, or answers with why it couldn't. It must
+ * still hold `expected`, so a slow download can't undo an edit made meanwhile.
+ */
 export const installCollection = action(function* installCollection(
   draft: IEnvironment,
   collectionId: string,
   themes: readonly ThemeDefinition[],
+  expected: readonly ThemeDefinition[],
 ): ActionGenerator<string | null> {
-  const edit = replaceCollection(yield* storedLibraryEffect(), collectionId, themes);
+  const stored = yield* storedLibraryEffect();
+  const edit = replaceCollection(stored, collectionId, themes, expected);
   const failure = yield* keepLibrary(draft, edit);
   if (failure === null) yield* applyColorScheme(draft);
   return failure;

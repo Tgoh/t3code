@@ -146,6 +146,7 @@ import { storedSideChatForkImpl, storeSideChatForkImpl } from "./Infrastructure/
 import { sessionGrant } from "./Infrastructure/sessionGrant";
 import { keepSessionRenewed } from "./Infrastructure/sessionRenewal";
 import { keybindingsWarning } from "./Infrastructure/keybindingsWarning";
+import { downloadThemesImpl, searchThemesImpl } from "./Infrastructure/openVsx";
 import { pairFromUrl } from "./Infrastructure/pairing";
 import { licenseNoticesImpl } from "./Infrastructure/licenses";
 import {
@@ -402,6 +403,8 @@ runtime.registerImplementation(voicePrewarmImpl);
 runtime.registerImplementation(voiceModelsImpl);
 runtime.registerImplementation(voiceModelCommandImpl);
 runtime.registerImplementation(delayImpl);
+runtime.registerImplementation(searchThemesImpl);
+runtime.registerImplementation(downloadThemesImpl);
 runtime.registerImplementation(addressImpl);
 runtime.registerImplementation(writeAddressImpl);
 runtime.registerImplementation(stepBackImpl);

@@ -115,6 +115,7 @@ export function readThemes(): IThemes {
     Halves: storedHalves(parsed(read(HALVES_KEY))),
     Saved: savedThemes(readLibrary()),
     Published: savedThemes(Array.isArray(published) ? published : []),
+    Draft: null,
   };
 }
 

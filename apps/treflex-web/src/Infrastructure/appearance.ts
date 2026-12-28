@@ -20,7 +20,7 @@ declare module "treflex" {
         SystemDark: boolean;
         Mode: IAppearanceMode | null;
         /** The themes another tab stored, without the server's. */
-        Themes: Omit<IThemes, "Published"> | null;
+        Themes: Omit<IThemes, "Published" | "Draft"> | null;
       };
       methods: { apply(theme: IAppliedTheme, boot: IBootTheme | null): void };
     };

@@ -19,7 +19,6 @@ import { AccessSettings } from "./AccessSettings";
 import { AdvancedSettings } from "./AdvancedSettings";
 import ArchivePage, { loadArchived, type IArchivePage } from "./ArchivePage";
 import { ProjectBadge } from "./brand";
-import type { IAppearanceMode } from "./colorScheme";
 import { DefaultActions } from "./DefaultActions";
 import {
   DETAILS_ITEMS,
@@ -29,6 +28,7 @@ import {
 } from "./detailsItems";
 import { DevicesSettings } from "./DevicesSettings";
 import { DiagnosticsSettings } from "./DiagnosticsSettings";
+import { ThemeSettings } from "./ThemeSettings";
 import { ThreadDetailsItemsMenu } from "./ThreadDetailsItemsMenu";
 import Environment from "./Environment";
 import * as Icons from "./icons";
@@ -119,7 +119,6 @@ import {
   writeSetting,
 } from "./Settings";
 import { minute } from "./Infrastructure/clock";
-import { setAppearanceMode } from "./Preferences";
 
 const PRIVACY_POLICY_URL = "https://t3.codes/privacy-policy";
 
@@ -175,7 +174,7 @@ export function SettingsView(props: { page: string }) {
           >
             <SolidSwitch>
               <Match when={page() === "appearance"}>
-                <ColorSchemeSection />
+                <ThemeSettings />
                 <Sections
                   sections={SETTINGS_SECTIONS.appearance.slice(0, 1)}
                   lastRow={<ThreadDetailsItemsRow />}
@@ -874,61 +873,6 @@ export function ResetButton(props: { label: string; onClick: () => void }) {
     >
       <Icons.Undo2 class="size-3" />
     </Button>
-  );
-}
-
-const APPEARANCE_MODES: Array<{ Mode: IAppearanceMode; Label: string }> = [
-  { Mode: "system", Label: "System" },
-  { Mode: "light", Label: "Light" },
-  { Mode: "dark", Label: "Dark" },
-];
-
-const SCHEME_PREVIEW: Record<IAppearanceMode, string> = {
-  system: "bg-[linear-gradient(135deg,#fafafa_50%,#111_50%)]",
-  light: "bg-[#fafafa]",
-  dark: "bg-[#111]",
-};
-const schemeLine = "h-1.5 rounded-sm bg-[#8a8a8a] opacity-35";
-
-function ColorSchemeSection() {
-  const environment = useProvider(Environment);
-  const dispatch = useDispatch();
-  const environmentState = useEntity(environment);
-  return (
-    <section class={section}>
-      <div class={sectionHead}>
-        <h2 class={sectionTitle}>Color scheme</h2>
-      </div>
-      <div
-        class="grid grid-cols-[repeat(3,minmax(0,10rem))] gap-3 px-4"
-        role="radiogroup"
-        aria-label="Color scheme"
-      >
-        <For each={APPEARANCE_MODES}>
-          {(entry) => (
-            <button
-              class="group flex cursor-pointer flex-col items-stretch gap-1.5 border-0 bg-transparent p-0"
-              role="radio"
-              aria-checked={
-                environmentState().Local.Preferences.AppearanceMode === entry.Mode
-                  ? "true"
-                  : "false"
-              }
-              onClick={() => void dispatch(setAppearanceMode, environment, entry.Mode)}
-            >
-              <span
-                class={`flex h-[72px] flex-col gap-1.5 overflow-hidden rounded-[10px] border-2 p-2.5 group-aria-checked:border-primary ${SCHEME_PREVIEW[entry.Mode]}`}
-              >
-                <span class="h-2 w-1/2 rounded-sm bg-[#8a8a8a] opacity-50" />
-                <span class={schemeLine} />
-                <span class={`${schemeLine} w-[70%]`} />
-              </span>
-              <span class="text-left text-[13px]">{entry.Label}</span>
-            </button>
-          )}
-        </For>
-      </div>
-    </section>
   );
 }
 

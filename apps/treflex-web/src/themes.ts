@@ -47,6 +47,7 @@ import {
   SCHEME_BACKGROUND,
 } from "./colorScheme";
 import { CONTEXT_CHIP_ACCENTS } from "./stockFiles";
+import { draftTheme, type IThemeDraft } from "./themeDraft";
 
 /** A theme for light and one for dark, where they differ from the chosen theme. */
 export interface IThemeHalves {
@@ -62,6 +63,8 @@ export interface IThemes {
   Saved: readonly ThemeDefinition[];
   /** The themes the server publishes, or the last it did until it answers. */
   Published: readonly ThemeDefinition[];
+  /** What the open theme editor holds, which the page shows in place of the chosen theme. */
+  Draft: IThemeDraft | null;
 }
 
 /** What the page's boot script paints for each scheme it could want. */
@@ -75,7 +78,13 @@ export interface IAppliedTheme {
   Syntax: ThemeSyntax | null;
 }
 
-export const NO_THEMES: IThemes = { Chosen: null, Halves: {}, Saved: [], Published: [] };
+export const NO_THEMES: IThemes = {
+  Chosen: null,
+  Halves: {},
+  Saved: [],
+  Published: [],
+  Draft: null,
+};
 
 const OLD_IDS: Readonly<Record<string, string>> = {
   "t3-chat-dark": "t3-chat",
@@ -229,11 +238,16 @@ export function themeForScheme(
 }
 
 /** What to paint. A theme with one appearance keeps it, whatever the mode asks for. */
-export function appliedTheme(
+export const appliedTheme = (
   themes: IThemes,
   mode: IAppearanceMode,
   systemIsDark: boolean,
-): IAppliedTheme {
+): IAppliedTheme =>
+  themes.Draft === null
+    ? chosenTheme(themes, mode, systemIsDark)
+    : draftTheme(themes.Draft, themes.Saved);
+
+function chosenTheme(themes: IThemes, mode: IAppearanceMode, systemIsDark: boolean): IAppliedTheme {
   const wanted = resolveScheme(mode, systemIsDark);
   const theme = themeForScheme(themes, themesById(themes), wanted);
   if (theme === null) return { Id: null, Scheme: wanted, Colors: null, Css: null, Syntax: null };
@@ -254,8 +268,8 @@ export const chromeColor = (theme: IAppliedTheme): string =>
 
 /** What the next load paints before the app runs, or null when no theme is in use. */
 export function bootTheme(themes: IThemes): IBootTheme | null {
-  const light = appliedTheme(themes, "light", false);
-  const dark = appliedTheme(themes, "dark", true);
+  const light = chosenTheme(themes, "light", false);
+  const dark = chosenTheme(themes, "dark", true);
   if (light.Id === null && dark.Id === null) return null;
   return {
     light: { Scheme: light.Scheme, Color: chromeColor(light) },
@@ -328,6 +342,35 @@ export function onlyScheme(theme: ThemeDefinition): IColorScheme | null {
   return modes.length === 1 ? modes[0]! : null;
 }
 
+export interface IThemeGroup {
+  Id: string;
+  Themes: ThemeDefinition[];
+}
+
+/** The library a card at a time: a theme on its own, or the themes one extension brought. */
+export function groupThemes(themes: readonly ThemeDefinition[]): IThemeGroup[] {
+  const groups = new Map<string, IThemeGroup>();
+  for (const theme of themes) {
+    const id = theme.collection ? `collection:${theme.collection.id}` : `theme:${theme.id}`;
+    const group = groups.get(id);
+    if (group) group.Themes.push(theme);
+    else groups.set(id, { Id: id, Themes: [theme] });
+  }
+  return [...groups.values()];
+}
+
+// Follows collectionVariantLabels in apps/web/src/components/settings/ThemeSettings.tsx.
+/** Each theme's name without the words the whole group starts with. */
+export function variantLabels(themes: readonly ThemeDefinition[]): string[] {
+  const words = themes.map((theme) => theme.label.trim().split(/\s+/));
+  const first = words[0] ?? [];
+  const shared = first.findIndex((word, index) =>
+    words.some((label) => label[index]?.toLocaleLowerCase() !== word.toLocaleLowerCase()),
+  );
+  const prefix = Math.max(0, shared === -1 ? first.length - 1 : shared);
+  return themes.map((theme, index) => words[index]!.slice(prefix).join(" ").trim() || theme.label);
+}
+
 export type ILibraryEdit =
   | { Stored: readonly unknown[]; Error: null }
   | { Stored: null; Error: string };
@@ -367,9 +410,13 @@ export function replaceCollection(
   stored: readonly unknown[] | null,
   collectionId: string,
   themes: readonly ThemeDefinition[],
+  expected: readonly ThemeDefinition[],
 ): ILibraryEdit {
   if (stored === null) return refused(UNREADABLE_LIBRARY);
   if (themes.length === 0) return refused("A theme collection cannot be empty.");
+  const current = savedThemes(stored).filter((theme) => theme.collection?.id === collectionId);
+  if (JSON.stringify(current) !== JSON.stringify(expected))
+    return refused("Your installed themes changed while this package was downloading. Try again.");
   const parsed = themes.map(parseStoredTheme);
   const valid = parsed.filter((theme) => theme?.collection?.id === collectionId);
   if (

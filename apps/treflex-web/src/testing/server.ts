@@ -437,7 +437,7 @@ export async function connect({
     storePreferences: (effect) => {
       device.Preferences = { ...device.Preferences, ...copy(effect.Patch) };
     },
-    storedThemes: () => copy({ ...device.Themes, Saved: savedThemes(device.Library) }),
+    storedThemes: () => copy({ ...device.Themes, Saved: savedThemes(device.Library), Draft: null }),
     storedLibrary: () => copy(device.Library),
     storeThemeChoice: (effect) => {
       if (device.Stores) device.Themes = { ...device.Themes, ...copy(effect.Choice) };

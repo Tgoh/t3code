@@ -26,6 +26,9 @@ import blocksNode from "lucide/dist/esm/lucide/src/icons/blocks.js";
 import eraserNode from "lucide/dist/esm/lucide/src/icons/eraser.js";
 import packageNode from "lucide/dist/esm/lucide/src/icons/package.js";
 import packageOpenNode from "lucide/dist/esm/lucide/src/icons/package-open.js";
+import packagePlusNode from "lucide/dist/esm/lucide/src/icons/package-plus.js";
+import paintbrushNode from "lucide/dist/esm/lucide/src/icons/paintbrush.js";
+import uploadNode from "lucide/dist/esm/lucide/src/icons/upload.js";
 import userRoundNode from "lucide/dist/esm/lucide/src/icons/user-round.js";
 import bookMarkedNode from "lucide/dist/esm/lucide/src/icons/book-marked.js";
 import bookOpenNode from "lucide/dist/esm/lucide/src/icons/book-open.js";
@@ -251,6 +254,9 @@ export const Blocks = icon("blocks", blocksNode);
 export const Eraser = icon("eraser", eraserNode);
 export const Package = icon("package", packageNode);
 export const PackageOpen = icon("package-open", packageOpenNode);
+export const PackagePlus = icon("package-plus", packagePlusNode);
+export const Paintbrush = icon("paintbrush", paintbrushNode);
+export const Upload = icon("upload", uploadNode);
 export const UserRound = icon("user-round", userRoundNode);
 // Tabler's user-exclamation: Lucide has no person with an exclamation mark.
 export const UserExclamation = icon("user-exclamation", [

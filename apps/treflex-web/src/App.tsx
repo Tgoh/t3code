@@ -155,6 +155,9 @@ import {
   toggleSettleOpenThread,
 } from "./Environment";
 
+const ThemeEditorPanel = lazy(async () => ({
+  default: (await import("./ThemeEditorPanel")).ThemeEditorPanel,
+}));
 const WorkflowsView = lazy(async () => {
   const [{ WorkflowsView: view }] = await Promise.all([import("./WorkflowsView"), loadInbox()]);
   return { default: view };
@@ -735,6 +738,13 @@ const EnvironmentViewBody = () => {
             <RecentThreadSwitcher state={environmentState().Replica.Shell} />
             <CloneToasts />
             <LinkedPromptDialog />
+            <Show when={environmentState().Local.Themes.Draft?.Session} keyed>
+              {(_session) => (
+                <Loading>
+                  <ThemeEditorPanel />
+                </Loading>
+              )}
+            </Show>
             <For each={paletteSessions()}>
               {(session) => (
                 <Presence when={paletteSession() === session}>

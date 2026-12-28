@@ -13,7 +13,7 @@ import {
   removeThemes,
   updateTheme,
 } from "./ThemeLibrary";
-import { bootTheme, NO_THEMES, themeFileText, themeVariables } from "./themes";
+import { bootTheme, NO_THEMES, savedThemes, themeFileText, themeVariables } from "./themes";
 
 const dusk: ThemeDefinition = {
   id: "dusk",
@@ -94,10 +94,12 @@ describe("the theme library", () => {
     const { runtime, device } = server;
     const foreign = { id: "newer", shape: "unknown" };
     device.Library = [foreign, inSet("one"), inSet("two"), dusk];
-    const failure = await runtime.dispatch(installCollection, server.envId(), "set", [
-      inSet("three"),
-    ]);
-    expect(failure).toBeNull();
+    const replace = (expected: ThemeDefinition[]) =>
+      runtime.dispatch(installCollection, server.envId(), "set", [inSet("three")], expected);
+    expect(await replace([inSet("one")])).toContain("changed");
+    expect(device.Library).toHaveLength(4);
+    const held = savedThemes(device.Library).filter((theme) => theme.collection?.id === "set");
+    expect(await replace(held)).toBeNull();
     expect(device.Library.map((theme) => (theme as { id: string }).id)).toEqual([
       "newer",
       "three",
@@ -171,6 +173,7 @@ describe("what's stored and painted", () => {
     held.set("t3code:theme-halves:v1", '{"dark":"t3-iris","light":7}');
     held.set("t3code:themes:v1", "not json");
     expect(readThemes()).toEqual({
+      Draft: null,
       Chosen: "grove",
       Halves: { dark: "iris" },
       Saved: [],
