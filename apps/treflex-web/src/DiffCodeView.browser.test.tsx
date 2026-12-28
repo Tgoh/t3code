@@ -8,6 +8,9 @@ import "./index.css";
 import DiffCodeView, { type IDiffNotes } from "./DiffCodeView";
 import { fileDiffEntries, renderablePatch } from "./diffRendering";
 import type { IShownFile } from "./DiffViewer";
+import { startDiffWorkers } from "./testing/diffWorkers";
+
+startDiffWorkers("light");
 
 const disposers: (() => void)[] = [];
 afterEach(() => {
