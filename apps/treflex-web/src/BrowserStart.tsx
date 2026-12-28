@@ -250,7 +250,7 @@ const Strong = (props: { children: JSX.Element }) => (
 );
 
 /** Stands in for a file the browser downloaded because it can't show it. */
-export function FileNotShown(props: { page: IFailedPage; tabId: string }) {
+function FileNotShown(props: { page: IFailedPage; tabId: string }) {
   const browserState = useEntity(useProvider(Browser));
   return (
     <Show when={props.page.download}>
@@ -295,7 +295,7 @@ export function FileNotShown(props: { page: IFailedPage; tabId: string }) {
 }
 
 // Follows PreviewUnreachable in apps/web/src/components/preview/PreviewUnreachable.tsx.
-export function Unreachable(props: { page: IFailedPage; onReload: () => void }) {
+function Unreachable(props: { page: IFailedPage; onReload: () => void }) {
   const [details, setDetails] = createSignal(false);
   const description = () => props.page.description;
   return (
@@ -330,5 +330,17 @@ export function Unreachable(props: { page: IFailedPage; onReload: () => void }) 
         </Button>
       </div>
     </FailedPage>
+  );
+}
+
+/** Stands in for a page that failed, or that turned out to be a download. */
+export function NotLoaded(props: { page: IFailedPage; tabId: string; onReload: () => void }) {
+  return (
+    <Show
+      when={props.page.download}
+      fallback={<Unreachable page={props.page} onReload={props.onReload} />}
+    >
+      <FileNotShown page={props.page} tabId={props.tabId} />
+    </Show>
   );
 }

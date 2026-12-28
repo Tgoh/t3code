@@ -64,6 +64,20 @@ export interface IBrowserPage {
   ColorScheme?: PreviewAppearancePreference;
 }
 
+export interface IFloatPlace {
+  x: number;
+  y: number;
+}
+
+/** A tab shown in a small player over the chat. */
+export interface IBrowserFloat {
+  TabId: string;
+  /** Where it was dragged to in the chat, or null for the default corner. */
+  Place: IFloatPlace | null;
+  /** The dragged width in pixels, or null for the default. */
+  Width: number | null;
+}
+
 /** A thread's browser tabs, which run on the server and are shared by every client. */
 export interface IBrowser extends IThreadPart<IBrowser> {
   /** This session may use the server's browser. */
@@ -78,6 +92,7 @@ export interface IBrowser extends IThreadPart<IBrowser> {
   Revision: number;
   /** The tab shown last. */
   ActiveTabId: string | null;
+  Float: IBrowserFloat | null;
   Visits: IBrowserVisit[];
 }
 
@@ -94,6 +109,7 @@ export const getDefaultBrowser = (
   Epoch: null,
   Revision: 0,
   ActiveTabId: null,
+  Float: null,
   Visits: [],
 });
 
@@ -183,6 +199,13 @@ export const Sessions = action(function* Sessions(
   const listed = draft.Listed;
   if ("List" in message.Item) applyList(draft, message.Item.List);
   else applyEvent(draft, message.Item.Event);
+  // Only a tab that was listed: a page's popup floats before the server's news of it arrives.
+  const floating = draft.Float?.TabId;
+  if (floating !== undefined && floating in pages && draft.Tabs[floating] === undefined) {
+    const opener = openers.find(([tabId]) => tabId === floating)?.[1];
+    if (opener !== undefined && draft.Tabs[opener] !== undefined) changeFloat(draft, opener);
+    else draft.Float = null;
+  }
   yield* namePages(draft, pages);
   const now = shownTabs();
   const same = now.length === shown.length && now.every((tabId) => shown.includes(tabId));
@@ -299,6 +322,40 @@ export const browserTabShown = action(function* browserTabShown(
   const held = yield* select(checkout, draft);
   if (held !== null) draft.Visits = yield* browserVisitsEffect({ ProjectId: held.ProjectId });
 });
+
+// Follows apps/web/src/previewMiniPlayerStore.ts.
+function changeFloat(draft: IBrowser, tabId: string): void {
+  const { Place, Width } = draft.Float ?? { Place: null, Width: null };
+  draft.Float = { TabId: tabId, Place: Place === null ? null : { ...Place }, Width };
+}
+
+/** Floats a tab over the chat, where and as wide as the one it takes over from. */
+export const floatTab = action(function* floatTab(draft: IBrowser, tabId: string): ActionGenerator {
+  changeFloat(draft, tabId);
+});
+
+export const closeFloat = action(function* closeFloat(draft: IBrowser): ActionGenerator {
+  draft.Float = null;
+});
+
+/** Keeps where a drag or a resize left the player, unless another tab has taken it over. */
+export const placeFloat = action(function* placeFloat(
+  draft: IBrowser,
+  tabId: string,
+  place: IFloatPlace | null,
+  width: number | null,
+): ActionGenerator {
+  if (draft.Float?.TabId !== tabId) return;
+  draft.Float.Place = place === null ? null : { x: place.x, y: place.y };
+  draft.Float.Width = width;
+});
+
+/** The tab floating over the chat, once the server has listed it and while it isn't closing. */
+export function floatingTab({ Float, Tabs, Closing }: IBrowser): string | null {
+  if (Float === null || Tabs[Float.TabId] === undefined || Closing.includes(Float.TabId))
+    return null;
+  return Float.TabId;
+}
 
 /** Takes in a tab the server answered with, which its event may have brought already. */
 export function holdTab(draft: IBrowser, tab: PreviewSessionSnapshot): void {

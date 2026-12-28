@@ -57,11 +57,13 @@ export function offerDownload(download: PreviewStreamDownload): void {
   });
 }
 
-function ControlBar(props: { stream: IBrowserStream }) {
+function ControlBar(props: { stream: IBrowserStream; below: boolean }) {
   const control = () => props.stream.control();
   const mine = () => control()?.controller === "you";
   return (
-    <div class="visible relative z-20 flex shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-2 py-1">
+    <div
+      class={`visible relative z-20 flex shrink-0 items-center justify-between gap-2 border-border bg-background px-2 py-1 ${props.below ? "order-last border-t" : "border-b"}`}
+    >
       <span role="status" class="text-xs text-muted-foreground">
         {previewStreamControlLabel(control())}
       </span>
@@ -320,7 +322,14 @@ function StreamProblem(props: { stream: IBrowserStream }) {
 
 // Follows apps/web/src/browser/ServerBrowserSurface.tsx.
 /** The page a server browser tab shows, with the controls and questions that come with it. */
-export function BrowserPage(props: { stream: IBrowserStream; pdfUrl: string | null }) {
+export function BrowserPage(props: {
+  stream: IBrowserStream;
+  pdfUrl: string | null;
+  /** Who has control shows under the page, not above it. */
+  controlBelow?: boolean;
+  /** What covers the page, clear of the control bar. */
+  children?: JSX.Element;
+}) {
   const stream = () => props.stream;
   const input = () => props.stream.input;
   const mine = () => stream().control()?.controller === "you";
@@ -331,7 +340,7 @@ export function BrowserPage(props: { stream: IBrowserStream; pdfUrl: string | nu
       class="absolute inset-0 flex h-full w-full flex-col overflow-hidden"
       onMouseUp={(event) => input().onMouseUp(event)}
     >
-      <ControlBar stream={stream()} />
+      <ControlBar stream={stream()} below={props.controlBelow === true} />
       <div ref={props.stream.boxRef} class="relative min-h-0 flex-1">
         <Show when={props.pdfUrl}>
           {(url) => (
@@ -343,6 +352,7 @@ export function BrowserPage(props: { stream: IBrowserStream; pdfUrl: string | nu
             />
           )}
         </Show>
+        {props.children}
         <canvas
           ref={props.stream.canvasRef}
           class="block size-full touch-none object-contain"

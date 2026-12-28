@@ -24,7 +24,7 @@ import Browser, {
 } from "./Browser";
 import { BrowserDeviceToolbar } from "./BrowserDeviceToolbar";
 import { BrowserPage, copyPageText, offerDownload } from "./BrowserPage";
-import { BrowserStart, FileNotShown, Unreachable } from "./BrowserStart";
+import { BrowserStart, NotLoaded } from "./BrowserStart";
 import { createBrowserStream } from "./browserStream";
 import { DEVICE_TOOLBAR_HEIGHT, lockedRatio, stepZoom, viewportInside } from "./browserViewport";
 import Environment from "./Environment";
@@ -34,12 +34,13 @@ import {
   EllipsisVertical,
   ExternalLink,
   Minus,
+  PictureInPicture2,
   Plus,
   RotateCcw,
 } from "./icons";
 import { useNavigation } from "./navigation";
 import { BROWSER_COMMAND_EVENT } from "./shortcuts";
-import ThreadSession, { openBrowserTab, showBrowserTab } from "./ThreadSession";
+import ThreadSession, { floatBrowserTab, openBrowserTab, showBrowserTab } from "./ThreadSession";
 import { Badge } from "./ui/Badge";
 import { Button, buttonVariants } from "./ui/Button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "./ui/InputGroup";
@@ -168,6 +169,8 @@ function AddressBar(props: {
 function ChromeButton(props: {
   label: string;
   disabled: boolean;
+  /** The pointer or the keyboard is on it, so a press may follow. */
+  onReach?: () => void;
   onClick: () => void;
   children: JSX.Element;
 }) {
@@ -178,6 +181,8 @@ function ChromeButton(props: {
       disabled={props.disabled}
       aria-label={props.label}
       data-tip={props.label}
+      onPointerEnter={() => props.onReach?.()}
+      onFocus={() => props.onReach?.()}
       onClick={() => props.onClick()}
     >
       {props.children}
@@ -472,6 +477,14 @@ function ServerTab(props: { tab: PreviewSessionSnapshot }) {
         onStop={() => stream.send({ type: "stopLoading" })}
         onSubmit={address.submit}
       >
+        <ChromeButton
+          label="Float preview over chat"
+          disabled={covered()}
+          onReach={() => void import("./BrowserFloat").catch(() => {})}
+          onClick={() => void dispatch(floatBrowserTab, session, tabId)}
+        >
+          <PictureInPicture2 />
+        </ChromeButton>
         <MoreMenu tab={props.tab} onZoom={zoom} onToggleToolbar={toggleToolbar} />
       </ChromeRow>
       <div
@@ -505,14 +518,7 @@ function ServerTab(props: { tab: PreviewSessionSnapshot }) {
             <BrowserStart onOpen={address.open} />
           </Match>
           <Match when={failed()}>
-            {(page) => (
-              <Show
-                when={page().download}
-                fallback={<Unreachable page={page()} onReload={reload} />}
-              >
-                <FileNotShown page={page()} tabId={tabId} />
-              </Show>
-            )}
+            {(page) => <NotLoaded page={page()} tabId={tabId} onReload={reload} />}
           </Match>
         </Switch>
       </div>

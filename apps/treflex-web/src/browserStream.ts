@@ -53,6 +53,9 @@ export interface IBrowserStreamHost {
   TabId: string;
   /** Whether the app has a shortcut for this chord, which then isn't the page's. */
   AppTakes: (event: KeyboardEvent) => boolean;
+  /** The page keeps its own size, whatever its box's. */
+  KeepsSize?: boolean;
+  OnViewport?: (viewport: PreviewStreamViewport) => void;
   /** The page has been drawn, or nothing came to draw. */
   OnSettled: () => void;
   OnPopup: (tabId: string) => void;
@@ -136,6 +139,9 @@ export function createBrowserStream(host: IBrowserStreamHost) {
   let frameTimer: ReturnType<typeof setTimeout> | undefined;
 
   const send = (input: PreviewStreamInput) => void client?.send(input);
+  const sendSize = () => {
+    if (size !== null && host.KeepsSize !== true) send({ type: "resize", ...size });
+  };
   const input = createPageInput(
     {
       send,
@@ -191,7 +197,7 @@ export function createBrowserStream(host: IBrowserStreamHost) {
     if (next.controller !== "you") {
       setSelectMenu(null);
       input.clear();
-    } else if (!hadControl && size !== null) send({ type: "resize", ...size });
+    } else if (!hadControl) sendSize();
   };
 
   const events: PreviewStreamEvents = {
@@ -201,6 +207,7 @@ export function createBrowserStream(host: IBrowserStreamHost) {
     },
     onViewport: (next) => {
       viewport = next;
+      host.OnViewport?.(next);
     },
     onProbe: input.onProbe,
     onPointer: (pointer) => {
@@ -325,7 +332,6 @@ export function createBrowserStream(host: IBrowserStreamHost) {
       setProblem(null);
       connect();
     },
-    focusPage: () => field?.focus({ preventScroll: true }),
     pageFocused: () => field !== undefined && document.activeElement === field,
     /** Where a page's own select sits on the screen, for its menu to open under. */
     selectAnchor: (menu: PreviewStreamSelectMenu): { X: number; Y: number } => {
@@ -339,7 +345,7 @@ export function createBrowserStream(host: IBrowserStreamHost) {
     boxRef: cleanupRef<HTMLElement>(
       watchSize((next, first) => {
         size = next;
-        send({ type: "resize", ...next });
+        sendSize();
         clearTimeout(capTimer);
         capTimer = setTimeout(recap, first ? 0 : RESIZE_THROTTLE_MS * 2);
       }),
