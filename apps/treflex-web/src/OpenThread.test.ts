@@ -668,10 +668,9 @@ describe("lifetimes", () => {
     const server = await connect();
     await server.open();
     await server.runtime.dispatch(setDraft, server.sessionId(), "half a thought");
-    const shellThread = { id: THREAD_ID, title: "T" };
     await server.sendShell({
       kind: "snapshot",
-      snapshot: { snapshotSequence: 1, projects: [], threads: [shellThread], archivedThreads: [] },
+      snapshot: { snapshotSequence: 1, projects: [], threads: [thread()], archivedThreads: [] },
     } as unknown as IWireShellItem);
     expect(server.environment().Replica.Shell.Threads[THREAD_ID]).toBeDefined();
     await server.sendShell({

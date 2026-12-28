@@ -25,6 +25,7 @@ import Environment from "./Environment";
 import { ChevronDown, ShieldQuestion, X } from "./icons";
 import type { IApprovalDecision } from "./Infrastructure/commandEffects";
 import { keysOwner, pendingKeys } from "./Infrastructure/pendingKeys";
+import type { IWireTurnItem } from "./Infrastructure/wire";
 import { Markdown } from "./Markdown";
 import OpenThread from "./OpenThread";
 import { type IAnswering, type IQuestion, questionProgress, samePlace } from "./questions";
@@ -145,19 +146,62 @@ function ApprovalTextBox(props: {
   );
 }
 
+export type IApprovalItem = Extract<IWireTurnItem, { type: "approval_request" }>;
+
+/** The turn item behind the approval in the providers above. */
+export function useApprovalItem() {
+  const items = useSelect(requestItems, useProvider(OpenThread));
+  const request = useEntity(useProvider(RuntimeRequest));
+  return createMemo((): IApprovalItem | null => {
+    const held = items()[request().id];
+    return held?.type === "approval_request" ? held : null;
+  });
+}
+
+export function ApprovalDetail(props: { item: IApprovalItem | null }) {
+  return (
+    <Show
+      when={props.item?.pushHooks}
+      fallback={<ApprovalText text={props.item?.prompt ?? props.item?.requestKind ?? ""} />}
+    >
+      {(hooks) => (
+        <>
+          <span class="block min-w-0 text-[12px] font-medium wrap-anywhere text-foreground select-text">
+            {mSource(PUSH_HOOKS_APPROVAL_QUESTION)}
+          </span>
+          <dl
+            class="m-0 grid min-w-0 grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs text-muted-foreground"
+            data-approval-detail="push-hooks"
+          >
+            <For each={pushHooksApprovalRows(hooks())}>
+              {(row) => (
+                <div class="contents">
+                  <dt class="text-foreground/80">{row.label}</dt>
+                  <dd class="m-0 min-w-0 wrap-anywhere select-text">
+                    <Show when={row.name}>
+                      <span class="me-2 text-foreground">{row.name}</span>
+                    </Show>
+                    <code class="font-mono text-foreground">{row.code}</code>
+                  </dd>
+                </div>
+              )}
+            </For>
+          </dl>
+        </>
+      )}
+    </Show>
+  );
+}
+
 const PendingApprovalBody = () => {
   const thread = useProvider(OpenThread);
   const threadState = useEntity(thread);
-  const threadRequestItems = useSelect(requestItems, thread);
   const request = useProvider(RuntimeRequest);
   const dispatch = useDispatch();
   const requestState = useEntity(request);
   const requestAnswerError = useSelect(answerError, request);
   const responding = useInFlight(Responding, () => requestState());
-  const item = createMemo(() => {
-    const held = threadRequestItems()[requestState().id];
-    return held?.type === "approval_request" ? held : null;
-  });
+  const item = useApprovalItem();
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
   const options = () => {
@@ -175,36 +219,7 @@ const PendingApprovalBody = () => {
       <div class="flex min-w-0 items-start gap-1.5 text-sm leading-relaxed text-secondary-label">
         <RowIcon type="command_execution" />
         <div class="flex min-w-0 flex-1 flex-col gap-1 pt-0.5">
-          <Show
-            when={item()?.pushHooks}
-            fallback={<ApprovalText text={item()?.prompt ?? item()?.requestKind ?? ""} />}
-          >
-            {(hooks) => (
-              <>
-                <span class="block min-w-0 text-[12px] font-medium wrap-anywhere text-foreground select-text">
-                  {mSource(PUSH_HOOKS_APPROVAL_QUESTION)}
-                </span>
-                <dl
-                  class="m-0 grid min-w-0 grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs text-muted-foreground"
-                  data-approval-detail="push-hooks"
-                >
-                  <For each={pushHooksApprovalRows(hooks())}>
-                    {(row) => (
-                      <div class="contents">
-                        <dt class="text-foreground/80">{row.label}</dt>
-                        <dd class="m-0 min-w-0 wrap-anywhere select-text">
-                          <Show when={row.name}>
-                            <span class="me-2 text-foreground">{row.name}</span>
-                          </Show>
-                          <code class="font-mono text-foreground">{row.code}</code>
-                        </dd>
-                      </div>
-                    )}
-                  </For>
-                </dl>
-              </>
-            )}
-          </Show>
+          <ApprovalDetail item={item()} />
         </div>
       </div>
       <div class="ml-[30px] flex flex-wrap items-center gap-1.5 text-[12px] leading-4 text-muted-foreground">

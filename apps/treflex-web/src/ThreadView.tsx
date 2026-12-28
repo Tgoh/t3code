@@ -28,6 +28,7 @@ import {
 
 import { MediaAttaching } from "./AttachMedia";
 import { ProjectBadge } from "./brand";
+import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { Composer, COMPOSER_LANE, FileDropSection } from "./Composer";
 import type { IComposerScrollKey } from "./composerScroll";
 import Environment from "./Environment";
@@ -895,6 +896,7 @@ const ThreadConversationBody = (
           <For each={threadPendingOtherIds()}>
             {(id) => <UnansweredRequest state={threadState().RuntimeRequests[id]!} />}
           </For>
+          <ChildThreadApprovals />
           <Show when={!readOnly()} fallback={<ProviderSubagentBar />}>
             <Show
               when={threadPendingQuestionIds()[0]}

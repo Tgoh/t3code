@@ -286,3 +286,10 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** for a tab on the server, the bar lies over the empty page's first 32 px, or 37 px on touch, and the page's padding is 32 px. The "Recently used" or "Local servers" heading touches the bar, and at phone width its top is cut off.
 - **Status:** seen in treflex on 2026-12-28 while it had stock's padding. Stock has the same classes; not looked at there.
 - **Treflex:** not affected; `BrowserStart.tsx` has more padding at the top.
+
+## Subagent approvals: a long subagent name runs off the card on a phone
+
+- **Where:** `ChildApproval` in `apps/web/src/components/chat/ChildThreadApprovals.tsx`, whose `InlineButton` never wraps.
+- **What goes wrong:** a subagent's name wider than the card is cut off at the edge of the screen, with no ellipsis.
+- **Status:** reproduced in stock web at 390 px on 2026-12-28.
+- **Treflex:** not affected; the name wraps.
