@@ -25,6 +25,8 @@ import { clockNow } from "../timestamps";
 export interface IPreferences {
   GroupByProject: boolean;
   ClosedFolders: string[];
+  /** The thread groups folded or unfolded by hand, as `toggleThreadGroupCollapse` keys them. */
+  ToggledGroups: string[];
   ProjectOrder: string[];
   HiddenProjects: string[];
   ProjectScope: string[];
@@ -149,6 +151,7 @@ const WIDTH_KEYS = {
 const KEYS = {
   GroupByProject: "reflex-web:group-by-project",
   ClosedFolders: "reflex-web:closed-folders",
+  ToggledGroups: "t3code:sidebar:collapsed-groups",
   ProjectOrder: "reflex-web:project-order",
   HiddenProjects: "reflex-web:hidden-projects",
   ProjectScope: "reflex-web:project-scope",
@@ -269,6 +272,7 @@ export function readPreferences(): IPreferences {
   return {
     GroupByProject: readJson(KEYS.GroupByProject) !== false,
     ClosedFolders: ids(readJson(KEYS.ClosedFolders)),
+    ToggledGroups: ids(readJson(KEYS.ToggledGroups)),
     ProjectOrder: ids(readJson(KEYS.ProjectOrder)),
     HiddenProjects: ids(readJson(KEYS.HiddenProjects)),
     ProjectScope: ids(readJson(KEYS.ProjectScope)),

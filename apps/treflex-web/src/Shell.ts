@@ -751,18 +751,41 @@ export function runStatus(status: IWireThreadShell["status"]): IThreadStatus {
   }
 }
 
-// Follows usePromotingDraftThreadKeys in apps/web/src/composerDraftStore.ts and asLaunchingThread in
-// packages/client-runtime/src/state/threadInbox.ts.
-/** The shell's rows, where a thread this client is launching reads as preparing until its first run lands. */
+/** Whether the server has thread groups on in Labs. */
+export function* threadGroupsOn(draft: IShell): SelectorGenerator<boolean> {
+  return (yield* getData(draft, "Replica"))?.Config?.settings.threadGroupsEnabled === true;
+}
+
+// Kept by shell, as a new object for an unchanged thread would draw its row again.
+const ungroupedThreads = new WeakMap<IWireThreadShell, IWireThreadShell>();
+
+function withoutGroup(thread: IWireThreadShell): IWireThreadShell {
+  if (thread.group == null) return thread;
+  let held = ungroupedThreads.get(thread);
+  if (held === undefined) {
+    held = { ...thread, group: null };
+    ungroupedThreads.set(thread, held);
+  }
+  return held;
+}
+
+// Follows usePromotingDraftThreadKeys in apps/web/src/composerDraftStore.ts, asLaunchingThread in
+// packages/client-runtime/src/state/threadInbox.ts, and threadShell.ts beside it for the groups.
+/**
+ * The shell's rows, where a thread this client is launching reads as preparing until its first run
+ * lands. The server keeps sending a thread's group while Thread groups is off, so it's dropped here.
+ */
 function* listedThreads(draft: IShell): SelectorGenerator<IWireThreadShell[]> {
   const sessions = (yield* getData(draft, "Selection"))?.ThreadSessions;
+  const grouped = yield* threadGroupsOn(draft);
   const launching = (id: string) =>
     sessions?.[id]?.Launched === true || sessions?.[id]?.UnansweredSend?.Launch === true;
-  return Object.values(draft.Threads).map((thread) =>
-    runtimeStatus(thread) === null && launching(thread.id)
+  return Object.values(draft.Threads).map((held) => {
+    const thread = grouped ? held : withoutGroup(held);
+    return runtimeStatus(thread) === null && launching(thread.id)
       ? { ...thread, activityRunStatus: "preparing" }
-      : thread,
-  );
+      : thread;
+  });
 }
 
 export function* sidebarThreads(draft: IShell): SelectorGenerator<IWireThreadShell[]> {

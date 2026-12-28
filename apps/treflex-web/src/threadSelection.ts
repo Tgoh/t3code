@@ -80,9 +80,15 @@ const BULK_DESCRIPTION: Record<IThreadConfirmation, string> = {
 
 /** `target` is the thread's title, or how many threads a bulk action takes. */
 export function confirmationCopy(
-  kind: IThreadConfirmation | "deleteSideChat",
+  kind: IThreadConfirmation | "deleteSideChat" | "unpinGroup",
   target: string | number,
 ) {
+  // Follows requestThreadGroupUnpinConfirmation in apps/web/src/hooks/useThreadActions.ts.
+  if (kind === "unpinGroup")
+    return {
+      Title: `Unpin group "${target}"?`,
+      Description: "This will move the group's threads out of your pinned section.",
+    };
   if (kind === "deleteSideChat")
     return {
       Title: `Delete side chat "${target}"?`,

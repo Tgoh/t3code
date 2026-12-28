@@ -23,6 +23,7 @@ describe("this device's preferences", () => {
       "reflex-web:sidebar-collapsed": "true",
       chat_thread_sidebar_width: "312",
       "t3code:preview-panel-width": "700",
+      "t3code:sidebar:collapsed-groups": '["g-1",4]',
       "reflex-web:details-open": "false",
       "reflex-web:compaction-dismissed": '["env-1:claudeAgent",7]',
       "t3code:theme-appearance-mode": "dark",
@@ -52,6 +53,7 @@ describe("this device's preferences", () => {
     expect(readPreferences()).toEqual({
       GroupByProject: false,
       ClosedFolders: ["p-1"],
+      ToggledGroups: ["g-1"],
       ProjectOrder: ["p-2", "p-1"],
       HiddenProjects: ["p-3"],
       ProjectScope: ["p-2"],
@@ -98,6 +100,7 @@ describe("this device's preferences", () => {
     expect(readPreferences()).toEqual({
       GroupByProject: true,
       ClosedFolders: [],
+      ToggledGroups: [],
       ProjectOrder: [],
       HiddenProjects: [],
       ProjectScope: [],

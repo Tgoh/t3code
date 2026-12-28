@@ -92,6 +92,7 @@ import { SidebarRail, SidebarRestoreHandle } from "./SidebarRail";
 import { type ISidebarSize, shownSidebarWidth } from "./sidebarWidth";
 import ThreadSession, {
   hideRightPanel,
+  joinedGroup,
   openBrowserTab,
   openDiff,
   openTerminalTab,
@@ -182,6 +183,7 @@ const NewThreadViewBody = () => {
   const environmentState = useEntity(environment);
   const projectName = () => sessionProjectName() ?? "Unknown project";
   const sessionState = useEntity(session);
+  const sessionGroup = useSelect(joinedGroup, session);
   const details = createDetailsStage();
   const dispatch = useDispatch();
   const terminalItem = useTerminalMenuItem();
@@ -236,6 +238,13 @@ const NewThreadViewBody = () => {
             </span>
             <span class={CRUMB_SEPARATOR}>/</span>
             <h1 class={CRUMB_TITLE}>New thread</h1>
+            <Show when={sessionGroup().Group}>
+              {(group) => (
+                <span class={CRUMB_MUTED}>
+                  <MiddleTruncate value={`in ${group().name}`} />
+                </span>
+              )}
+            </Show>
           </div>
           <div class="flex flex-none gap-1">
             <ThreadMenu
