@@ -37,6 +37,7 @@ const PROJECT = {
     name: "app",
   },
 };
+const OID = "abcdef1234".repeat(4);
 const PREVIEW = {
   repository: "acme/app",
   number: 7,
@@ -80,7 +81,7 @@ async function shown(text: string) {
       pullRequestActivity: () => ({
         comments: [comment("2", "Please **rename** it.")],
         reviewThreads: [],
-        commits: [],
+        commits: [{ oid: OID, messageHeadline: "Drew the panel", committedDate: AT }],
       }),
       forgetPullRequest: () => {},
       storeClientSettings: () => {},
@@ -153,6 +154,7 @@ describe("resting on a pull request link", () => {
   it.each([
     ["", ["acme/app#7", "Open", "Add a panel", "sam"]],
     ["#issuecomment-2", ["acme/app#7", "ana", "commented", "Please rename it."]],
+    [`/commits/${OID}`, ["acme/app#7", "Drew the panel", OID.slice(0, 7)]],
   ])("shows what %s of it leads to, read only then", async (place, words) => {
     const app = await shown(`[seven](${at(7)}${place}) and [docs](https://example.com/docs)`);
     const [seven, docs] = [...app.host.querySelectorAll("a")];
