@@ -136,8 +136,17 @@ const getDefaultCode = (): IPullRequestCode => ({
 
 export const foldScope = (commit: string | null) => commit ?? "all";
 
-const foldsOf = (code: IPullRequestCode): IDiffFolds =>
-  (code.Folds[foldScope(code.Commit)] ??= getDefaultFolds());
+// Both read back what they set: `??=` gives the plain object, which can't be written to.
+function foldsOf(code: IPullRequestCode): IDiffFolds {
+  const scope = foldScope(code.Commit);
+  code.Folds[scope] ??= getDefaultFolds();
+  return code.Folds[scope];
+}
+
+function codeOf(draft: IPullRequestPanel): IPullRequestCode {
+  draft.Code ??= getDefaultCode();
+  return draft.Code;
+}
 
 const commitOf = ({ Commit }: IPullRequestCode) => (Commit === null ? {} : { Commit });
 
@@ -256,7 +265,7 @@ function* readCode(draft: IPullRequestPanel, code: IPullRequestCode): ActionGene
 export function* followCode(draft: IPullRequestPanel): ActionGenerator {
   const { Detail } = draft;
   if (draft.Tab !== "code" || Detail?.capabilities.diff !== true) return;
-  const code = (draft.Code ??= getDefaultCode());
+  const code = codeOf(draft);
   const version = draft.SeenHead ?? Detail.headSha ?? Detail.updatedAt;
   if (code.Version === version) return;
   code.Version = version;
@@ -363,8 +372,7 @@ export function* followCodeLink(draft: IPullRequestPanel, url: string): ActionGe
   const anchor = parsePullRequestAnchor(url);
   if (anchor?.kind !== "diff" && anchor?.kind !== "code") return;
   draft.Tab = "code";
-  const code = (draft.Code ??= getDefaultCode());
-  code.Link = {
+  codeOf(draft).Link = {
     Commit: pullRequestLinkCommit(url),
     Digest: anchor.kind === "diff" ? anchor.digest : null,
     Range: anchor.kind === "diff" ? anchor.range : null,
@@ -373,18 +381,20 @@ export function* followCodeLink(draft: IPullRequestPanel, url: string): ActionGe
   yield* followCode(draft);
 }
 
-/** Settles what the tab shows against an activity just read. `before` is the one it replaced. */
+export const openThreadIds = (activity: PullRequestActivity | null): ReadonlySet<string> =>
+  new Set(
+    activity?.reviewThreads.filter((thread) => !thread.isResolved).map((thread) => thread.id),
+  );
+
+/** Settles what the tab shows against an activity just read. `wasOpen` are the ids open before it. */
 export function* followActivity(
   draft: IPullRequestPanel,
-  before: PullRequestActivity | null,
+  wasOpen: ReadonlySet<string>,
 ): ActionGenerator {
   const { Code, Activity } = draft;
   if (Code === null) return;
   yield* followLinkedCommit(draft);
   if (Activity === null) return;
-  const wasOpen = new Set(
-    before?.reviewThreads.filter((thread) => !thread.isResolved).map((thread) => thread.id),
-  );
   // One that's resolved while it's being read stays on screen.
   for (const thread of Activity.reviewThreads)
     if (thread.isResolved && wasOpen.has(thread.id)) Code.Shown[thread.id] = true;

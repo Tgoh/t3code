@@ -50,6 +50,7 @@ import {
   followCode,
   type IPullRequestCode,
   leaveCode,
+  openThreadIds,
   refreshCode,
 } from "./PullRequestCode";
 import { type IActing, type IReacting, unsettledReactions } from "./pullRequestRules";
@@ -292,17 +293,17 @@ export const loadActivity = action(
     );
     if (failure) {
       draft.ActivityError = failure.message;
-      yield* followActivity(draft, draft.Activity);
+      yield* followActivity(draft, openThreadIds(draft.Activity));
       return;
     }
     delete draft.ActivityError;
-    const before = draft.Activity;
+    const wasOpen = openThreadIds(draft.Activity);
     draft.Activity = activity;
     draft.Approved = false;
     const loaded = Object.values(draft.Code?.Loaded ?? {}).flatMap(({ Comments }) => Comments);
     draft.Reacting = unsettledReactions(draft.Reacting, activity, loaded);
     draft.ActivityReadAt = yield* clockNowEffect();
-    yield* followActivity(draft, before);
+    yield* followActivity(draft, wasOpen);
   },
   { whileRunning: "restart" },
 );

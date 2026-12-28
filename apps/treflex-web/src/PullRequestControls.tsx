@@ -223,6 +223,8 @@ function ApproveButton(props: {
   const review = createMemo(() =>
     props.standing.allowed() ? viewerReview(props.detail, props.panel.Activity) : null,
   );
+  const started = () =>
+    props.panel.Written.Lines.length > 0 || props.panel.Written.Review.trim() !== "";
   const advisory = () => props.detail.viewerPermissions.approvalAdvisory === true;
   const emphasized = () =>
     !advisory() &&
@@ -232,7 +234,7 @@ function ApproveButton(props: {
   const variant = () => (emphasized() ? "default" : "outline");
   return (
     <Show
-      when={props.panel.Written.Review.trim() === "" ? review() : null}
+      when={started() ? null : review()}
       fallback={
         <Show when={review()}>
           <span class="inline-flex shrink-0" data-tip="Finish review">
