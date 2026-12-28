@@ -12,6 +12,7 @@ import {
   open,
   type OpenGenerator,
   openResource,
+  publishToNearest,
   type ResourceDeliveryOf,
   resourceStatus,
   select,
@@ -21,7 +22,7 @@ import { createProvider } from "treflex-solid";
 
 import type { IEnvironment } from "./Environment";
 import { inboxLogic } from "./inboxLoader";
-import type { IAddressView } from "./Infrastructure/address";
+import type { IWorkflowsView } from "./Infrastructure/address";
 import { ServerError } from "./Infrastructure/serverError";
 import { toastFailure } from "./Infrastructure/toasts";
 import {
@@ -37,6 +38,10 @@ declare module "treflex" {
   interface ResourceRegistry {
     "Workflows/Runs": { type: "workflowRuns" };
   }
+  interface MessageRegistry {
+    /** Another row was picked, or none. `ThreadId` is the thread the row is about. */
+    "Workflows/Picked": { RunId: string; ThreadId: string } | { RunId: null; ThreadId: null };
+  }
 }
 
 export interface IRunDetail {
@@ -48,8 +53,6 @@ export interface IRunDetail {
   /** The server answered that it has no such run. */
   Missing: boolean;
 }
-
-type IWorkflowsView = Extract<IAddressView, { Kind: "workflows" }>;
 
 /** The Workflows page, which `showView` makes as the page opens and removes as it closes. */
 export interface IWorkflowsPage extends Entity<IWorkflowsPage> {
@@ -83,6 +86,8 @@ export interface IWorkflowsPage extends Entity<IWorkflowsPage> {
   /** A choice that Enter sends. */
   Armed: { Key: string; Choice: string } | null;
   Details: Record<string, IRunDetail>;
+  /** The thread the address shows beside the run, once the server has said it's gone. */
+  LostPane: string | null;
   /** The threads sidebar, which makes room for the page until it's asked for. */
   SidebarShown: boolean;
 }
@@ -111,6 +116,7 @@ export function getDefaultWorkflowsPage(
     Failures: {},
     Armed: null,
     Details: {},
+    LostPane: null,
     SidebarShown: false,
   };
 }
@@ -246,13 +252,27 @@ export const showPlace = action(function* showPlace(
     draft.Named = view.Run;
     if (view.Run !== null) draft.Reading = true;
   }
+  if (view.Pane !== null) draft.Reading = true;
   yield* followPick(draft);
 });
 
 function* pick(draft: IWorkflowsPage, row: WorkflowInboxRow | null): ActionGenerator {
+  const { Current: before } = yield* select(workflowInbox, draft);
   draft.Picked = row === null ? null : copyOf(row);
   draft.Named = null;
   yield* followPick(draft);
+  if (row === null || row.key !== before?.key) yield* leaveThread(draft, row);
+}
+
+function* leaveThread(draft: IWorkflowsPage, row: WorkflowInboxRow | null): ActionGenerator {
+  const threadId = row === null ? null : inboxLogic().rowThread(row);
+  yield* publishToNearest(
+    draft,
+    "Workflows/Picked",
+    row === null || threadId === null
+      ? { RunId: null, ThreadId: null }
+      : { RunId: row.runId, ThreadId: threadId },
+  );
 }
 
 export const pickRow = action(function* pickRow(
@@ -311,6 +331,7 @@ export const leaveNamed = action(function* leaveNamed(draft: IWorkflowsPage): Ac
   draft.Named = null;
   draft.Reading = false;
   yield* followPick(draft);
+  yield* leaveThread(draft, null);
 });
 
 export const armChoice = action(function* armChoice(

@@ -76,11 +76,10 @@ For Tam to pick from: cancelling a running push; host pressure warnings; drag-to
 
 Each item groups related gaps from `issues.md`, which lists them in full. They can run in parallel, apart from items that touch the same view.
 
-- **The rest of Workflows** (`apps/web/src/components/workflows`), in this order. The inbox and runs are done.
-  1. Links in: a workflow step in a thread and `/workflows?…` links in Markdown open the run, an agent's thread opens beside its run, and the L key.
-  2. Definitions: the file list and editor (`WorkflowDefinitionEditor.tsx`), and "Open the file" on a file's problem.
-  3. The opening block of a workflow's own thread (`WorkflowOpeningBlock`).
-  4. A run's linked issues and pull requests beside it, and "Workflow runs" in those views (`WorkflowRunsAbout.tsx`). Needs the Pull request tab.
+- **The rest of Workflows** (`apps/web/src/components/workflows`), in this order. The inbox, runs, links in and agents' threads are done.
+  1. Definitions: the file list and editor (`WorkflowDefinitionEditor.tsx`), and "Open the file" on a file's problem.
+  2. The opening block of a workflow's own thread (`WorkflowOpeningBlock`).
+  3. A run's linked issues and pull requests beside it, with the L key, and "Workflow runs" in those views (`WorkflowRunsAbout.tsx`). Needs the Pull request tab.
 - **The other thread banners** (`apps/web/src/components/chat/ThreadActivityBanners.tsx`), in this order. The goal is a line at the end of the timeline, beside the background work line; the others sit with the message box.
   1. The checkout moved off the thread's branch, with Restore branch.
   2. The thread's goal, with Resume and Clear.

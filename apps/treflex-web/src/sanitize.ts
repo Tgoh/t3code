@@ -3,7 +3,9 @@ import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import DOMPurify from "dompurify";
 
 import { isEditorLinkHref } from "./fileLinks";
+import { viewHref } from "./Infrastructure/address";
 import { appOrigins } from "./userMessage";
+import { workflowLinkView } from "./workflowLinks";
 
 // Follows the tag list rehype-sanitize's default schema gives stock's assistant messages.
 const ALLOWED_TAGS = [
@@ -40,10 +42,12 @@ DOMPurify.addHook("beforeSanitizeAttributes", (node) => {
   // The source's own markers would make a link of what doesn't look like one.
   node.removeAttribute("data-thread-href");
   node.removeAttribute("data-file-href");
+  node.removeAttribute("data-workflow-href");
   if (node.nodeName !== "A") return;
   const href = node.getAttribute("href")?.trim() ?? "";
   if (href === "" || href.startsWith("#")) return;
   if (isThreadHref(href) || EXTERNAL_LINK.test(href) || isEditorLinkHref(href)) return;
+  if (workflowLinkView(href) !== null) return;
   node.removeAttribute("href");
   node.setAttribute("data-file-href", href);
 });
@@ -69,6 +73,11 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
   } else if (EXTERNAL_LINK.test(href)) {
     node.setAttribute("target", "_blank");
     node.setAttribute("rel", "noopener noreferrer");
+  } else {
+    const run = workflowLinkView(href);
+    if (run === null) return;
+    node.setAttribute("href", viewHref(run));
+    node.setAttribute("data-workflow-href", href);
   }
 });
 

@@ -156,6 +156,7 @@ import {
   followUsageScan,
   followWorkflows,
   openView,
+  showPane,
   showView,
   syncAddress,
 } from "./Settings";
@@ -499,20 +500,42 @@ export function* sessionOf(
   return session;
 }
 
+/** The thread the Workflows page shows in place of its run, unless the server has none by that id. */
+export function workflowThreadId(draft: IEnvironment): string | null {
+  const { View, WorkflowsPage } = draft.Local;
+  if (View?.Kind !== "workflows" || View.Pane === null) return null;
+  const here = View.Env === null || View.Env === draft.EnvironmentId;
+  return here && WorkflowsPage?.LostPane !== View.Pane ? View.Pane : null;
+}
+
 /**
- * The selected thread, unless it's a draft no send has started, and the side thread on screen
- * beside it. The other side threads its panel has tabs for aren't placed.
+ * The selected thread, unless it's a draft no send has started, the side thread on screen beside
+ * it, and the one on the Workflows page. The other side threads its panel has tabs for aren't placed.
  */
 function placedThreads(draft: IEnvironment): Map<string, IThreadPlace> {
   const placed = new Map<string, IThreadPlace>();
   const selected = draft.Local.SelectedThreadId;
   const host = draft.Local.ThreadSessions[selected ?? ""];
-  if (selected === null || host?.NewThreadProjectId != null) return placed;
-  placed.set(selected, "main");
-  const side = host === undefined ? null : sideThreadOf(host.Panels.Right);
-  if (side !== null && side !== selected) placed.set(side, "side");
+  if (selected !== null && host?.NewThreadProjectId == null) {
+    placed.set(selected, "main");
+    const side = host === undefined ? null : sideThreadOf(host.Panels.Right);
+    if (side !== null && side !== selected) placed.set(side, "side");
+  }
+  const pane = workflowThreadId(draft);
+  if (pane !== null && !placed.has(pane)) placed.set(pane, "side");
   return placed;
 }
+
+/**
+ * Opens the Workflows page's thread in the main view, for what goes in the right panel: that's the
+ * selected thread's, which the page covers.
+ */
+export const leaveWorkflows = action(function* leaveWorkflows(
+  draft: IEnvironment,
+): ActionGenerator {
+  const pane = workflowThreadId(draft);
+  if (pane !== null) yield* selectThread(draft, pane);
+});
 
 /**
  * Whether a thread's stream stays open: while it's selected or beside the selected one, covered by
@@ -614,6 +637,7 @@ export const openTurnDiff = action(function* openTurnDiff(
   turnCount: number,
   file: string | null,
 ): ActionGenerator {
+  yield* leaveWorkflows(draft);
   const host = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
   if (host !== undefined) yield* handOff(openDiff(host, "turn", turnCount, file, threadId));
 });
@@ -624,6 +648,7 @@ export const openToolDiff = action(function* openToolDiff(
   threadId: string,
   itemId: string,
 ): ActionGenerator {
+  yield* leaveWorkflows(draft);
   const host = draft.Local.ThreadSessions[draft.Local.SelectedThreadId ?? ""];
   if (host !== undefined) yield* handOff(openToolCallDiff(host, threadId, itemId));
 });
@@ -848,6 +873,7 @@ export const startSideChat = action(
         yield* storeDraft(host);
       }
     }
+    if (workflowThreadId(draft) === hostId) yield* selectThread(draft, hostId);
     if (host !== undefined) yield* showSideThread(draft, host, targetThreadId);
     if (message !== undefined) yield* handOff(sendMessage(side));
   },
@@ -1660,6 +1686,12 @@ export function* currentProjectRoot(draft: IEnvironment): SelectorGenerator<stri
     : (draft.Replica.Shell.Projects[projectId]?.workspaceRoot ?? null);
 }
 
+function losePane(draft: IEnvironment, threadId: string) {
+  const { WorkflowsPage } = draft.Local;
+  if (WorkflowsPage !== null && workflowThreadId(draft) === threadId)
+    WorkflowsPage.LostPane = threadId;
+}
+
 export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
   *"Shell/Notify"(draft: IEnvironment, { Notes }) {
     const inApp = draft.Local.ClientSettings?.inAppNotificationsEnabled === true;
@@ -1673,12 +1705,19 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     yield* resource(draft, "Notify/Device").visited(ThreadIds);
   },
   *"Thread/Deleted"(draft, { ThreadId }) {
+    losePane(draft, ThreadId);
     delete draft.Replica.OpenThreads[ThreadId];
     yield* forgetSession(draft, ThreadId);
+  },
+  *"Workflows/Picked"(draft, picked) {
+    const { View } = draft.Local;
+    if (View?.Kind !== "workflows" || View.Pane === null) return;
+    yield* showPane(draft, picked.ThreadId === null ? null : { ...picked });
   },
   // Follows ThreadRouteView in apps/web/src/components/ThreadRouteView.tsx, which leaves a
   // missing thread for home, replacing its address.
   *"Thread/Missing"(draft, { ThreadId }) {
+    losePane(draft, ThreadId);
     yield* closeThread(draft, ThreadId);
     yield* dropFromPanels(draft, ThreadId);
     if (draft.Local.SelectedThreadId === ThreadId) {

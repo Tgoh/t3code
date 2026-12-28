@@ -57,6 +57,7 @@ import {
   Workflow,
 } from "./icons";
 import { openView, workflowsOn } from "./Settings";
+import { workflowsView } from "./Infrastructure/address";
 import type { IWireThreadShell } from "./Infrastructure/wire";
 import { openPullRequests } from "./LinkedPullRequests";
 import { openLinkDialog } from "./LinkPullRequestDialog";
@@ -299,15 +300,7 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
       });
     }
     if (environmentWorkflowsOn() === true) {
-      run("action:workflows", () =>
-        dispatch(openView, environment, {
-          Kind: "workflows",
-          Queue: false,
-          Run: null,
-          Detail: false,
-          Env: null,
-        }),
-      );
+      run("action:workflows", () => dispatch(openView, environment, workflowsView()));
       items.push({
         Value: "action:workflows",
         Title: "Open workflows",

@@ -3,6 +3,7 @@ import {
   groupWorkflowRuns,
   listedWorkflowRuns,
   withWorkflowRun,
+  workflowReferenceThreadId,
   workflowRunInvolves,
   workflowRunLists,
   type WorkflowRunNode,
@@ -15,6 +16,7 @@ import {
   type WorkflowInboxAsk,
   type WorkflowInboxFilter,
   workflowInboxNext,
+  workflowInboxPrimaryLink,
   workflowInboxQueue,
   type WorkflowInboxRow,
   workflowInboxRows,
@@ -114,6 +116,12 @@ export function rowAfter(
     inbox,
     workflowInboxNext(inbox.Queue, key, (held) => held !== key && stops(held)),
   );
+}
+
+/** The thread a row is about, which takes the place of one open beside the row left for it. */
+export function rowThread(row: WorkflowInboxRow): string | null {
+  const subject = workflowInboxPrimaryLink(row);
+  return subject === null ? null : workflowReferenceThreadId(subject);
 }
 
 export function readInbox(input: IInboxInput): IInbox {

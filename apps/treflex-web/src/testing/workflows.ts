@@ -7,6 +7,7 @@ import type {
 import { fireResource, settled } from "treflex";
 
 import { loadInbox } from "../inboxLoader";
+import { workflowsView } from "../Infrastructure/address";
 import { serverFailure } from "../Infrastructure/serverError";
 import type { IWorkflowAnswer } from "../Infrastructure/workflows";
 import { openView } from "../Settings";
@@ -91,13 +92,15 @@ export async function workflowsApp(on = true) {
   });
   const page = (): IWorkflowsPage | null => app.environment().Local.WorkflowsPage;
   const turn = async (enabled: boolean) => {
-    await app.sendConfig(
-      configSnapshot([replayProvider()], {
-        ...WIRE_SETTINGS,
-        favorites: [],
-        workflowsEnabled: enabled,
-      }),
-    );
+    const snapshot = configSnapshot([replayProvider()], {
+      ...WIRE_SETTINGS,
+      favorites: [],
+      workflowsEnabled: enabled,
+    });
+    await app.sendConfig({
+      ...snapshot,
+      config: { ...snapshot.config, environment: { capabilities: {} } },
+    });
     await settled();
   };
   await turn(on);
@@ -107,13 +110,11 @@ export async function workflowsApp(on = true) {
     page: () => page()!,
     turn,
     show: async (queue: boolean, run: string | null = null, detail = false) => {
-      await app.runtime.dispatch(openView, app.envId(), {
-        Kind: "workflows",
-        Queue: queue,
-        Run: run,
-        Detail: detail,
-        Env: null,
-      });
+      await app.runtime.dispatch(
+        openView,
+        app.envId(),
+        workflowsView({ Queue: queue, Run: run, Detail: detail }),
+      );
       await settled();
     },
     sendRuns: async (Update: WorkflowRunsUpdate) => {
