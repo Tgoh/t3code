@@ -2,6 +2,7 @@ import { defineEffect, type Effect, implementation, type ResourceImplementation 
 
 import completionUrl from "../../../web/src/assets/notification-completion.mp3";
 import inputUrl from "../../../web/src/assets/notification-input.mp3";
+import { broadcastText } from "../broadcastMask";
 import {
   alertMode,
   hasDesktopNotifications,
@@ -258,7 +259,7 @@ export const threadNotifier: ResourceImplementation<"threadNotifier"> = (_params
         return;
       try {
         const notification = new Notification(title, {
-          body: note.Name,
+          body: broadcastText(note.Name),
           tag: note.Tag,
           silent: true,
         });
@@ -299,8 +300,8 @@ export const threadNotifier: ResourceImplementation<"threadNotifier"> = (_params
         return;
       const windows = isWindows();
       try {
-        const notification = new Notification(note.Title, {
-          body: note.Body,
+        const notification = new Notification(broadcastText(note.Title), {
+          body: broadcastText(note.Body),
           // Closing the previous banner must not withdraw its replacement with the same native ID.
           tag: windows ? `${note.Tag}-${(sequence += 1)}` : note.Tag,
           silent: true,
