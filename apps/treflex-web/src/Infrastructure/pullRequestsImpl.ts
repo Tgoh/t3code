@@ -41,6 +41,7 @@ import {
   pullRequestFilesViewedEffect,
   pullRequestLabelsEffect,
   pullRequestMentionsEffect,
+  pullRequestPreviewEffect,
   pullRequestReviewersEffect,
   pullRequestStackEffect,
   pullRequestSummaryEffect,
@@ -107,6 +108,12 @@ export const pullRequestImplementations = [
     inEnvironment(
       input.EnvironmentId,
       request(WS_METHODS.pullRequestsSummary, refOf(input.Reference)),
+    ),
+  ),
+  implementation(pullRequestPreviewEffect, (input) =>
+    inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsPreview, refOf(input.Reference)),
     ),
   ),
   implementation(pullRequestDetailEffect, async (input) => {

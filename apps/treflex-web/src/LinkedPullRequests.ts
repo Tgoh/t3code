@@ -43,9 +43,13 @@ import {
 } from "./Infrastructure/pullRequests";
 import { ServerError } from "./Infrastructure/serverError";
 import type { IWireProject } from "./Infrastructure/wire";
-import { getDefaultPullRequestPanel, type IPullRequestPanel, pullRequestKey } from "./PullRequest";
+import {
+  getDefaultPullRequestPanel,
+  goToPlace,
+  type IPullRequestPanel,
+  pullRequestKey,
+} from "./PullRequest";
 import { checksState } from "./pullRequestChecks";
-import { followCodeLink } from "./PullRequestCode";
 import { openSurface, pullRequestsOf } from "./RightPanel";
 import { appendContextRecords, type IThreadSession, panelChanged } from "./ThreadSession";
 
@@ -279,7 +283,7 @@ export function* placePullRequest(
       getDefaultPullRequestPanel(draft.EnvironmentId, reference, url, fromList),
     ));
   openSurface(Right, { Kind: "pullRequest", Panel: panel });
-  if (url !== null) yield* followCodeLink(panel, url);
+  if (url !== null) yield* goToPlace(panel, url);
 }
 
 // Follows addCommentToChat in apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx.
@@ -293,6 +297,15 @@ export const addCommentToChat = action(function* addCommentToChat(
     (held) => isReviewComment(held) && held.pullRequest?.url === about.pullRequest?.url,
   );
   yield* appendContextRecords(draft, known ? [comment] : [about, comment]);
+});
+
+export const openThreadPullRequest = action(function* openThreadPullRequest(
+  draft: IEnvironment,
+  threadId: string,
+  reference: IPullRequestReference,
+  url: string,
+): ActionGenerator {
+  yield* openPullRequest(yield* sessionOf(draft, threadId), reference, url, false);
 });
 
 export const openThreadPullRequests = action(function* openThreadPullRequests(
@@ -329,6 +342,14 @@ export const getDefaultLinkPreview = (environmentId: string): Omit<ILinkPreview,
   PullRequest: null,
 });
 
+/** The projects as client-runtime matches a pull request's address against them. */
+export const linkProjects = (environmentId: string, projects: Record<string, IWireProject>) =>
+  Object.values(projects).map((project) => ({
+    id: project.id,
+    environmentId: environmentId as EnvironmentId,
+    repositoryIdentity: project.repositoryIdentity,
+  })) as Parameters<typeof resolvePullRequestPreviewTarget>[0]["projects"];
+
 /** The project the server reads a pull request through, or null when none here holds its repository. */
 export function previewReference(
   environmentId: string,
@@ -338,11 +359,7 @@ export function previewReference(
 ): IPullRequestReference | null {
   const target = resolvePullRequestPreviewTarget({
     environmentId: environmentId as EnvironmentId,
-    projects: Object.values(projects).map((project) => ({
-      id: project.id,
-      environmentId: environmentId as EnvironmentId,
-      repositoryIdentity: project.repositoryIdentity,
-    })) as Parameters<typeof resolvePullRequestPreviewTarget>[0]["projects"],
+    projects: linkProjects(environmentId, projects),
     pullRequestsEnabled: true,
     url,
     projectId: (projectId ?? undefined) as ProjectId | undefined,

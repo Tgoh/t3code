@@ -13,6 +13,7 @@ import type {
   PullRequestFilterOptions,
   PullRequestLabelCandidateList,
   PullRequestLabelChangeInput,
+  PullRequestPreview,
   PullRequestReactionInput,
   PullRequestRef,
   PullRequestReferenceSigil,
@@ -46,6 +47,10 @@ interface IPullRequestRead {
 
 interface IPullRequestSummaryEffect extends Effect, IPullRequestRead {
   $Type: "pullRequestSummary";
+}
+
+interface IPullRequestPreviewEffect extends Effect, IPullRequestRead {
+  $Type: "pullRequestPreview";
 }
 
 interface IPullRequestDetailEffect extends Effect, IPullRequestRead {
@@ -210,6 +215,10 @@ declare module "treflex" {
 
 export const pullRequestSummaryEffect = defineEffect<IPullRequestSummaryEffect, PullRequestSummary>(
   "pullRequestSummary",
+);
+
+export const pullRequestPreviewEffect = defineEffect<IPullRequestPreviewEffect, PullRequestPreview>(
+  "pullRequestPreview",
 );
 
 /** Null when the host has no such pull request, or hides it from this account. */

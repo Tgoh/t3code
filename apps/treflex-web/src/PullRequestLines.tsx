@@ -30,7 +30,12 @@ export function pullRequestStacks(links: ReadonlyArray<ThreadPullRequestLink>) {
 const stackLabel = (lines: ILine[]) =>
   `${lines.length} ${changeRequestTerms(lines[0]!.link.url).plural}`;
 
-function PullRequestLine(props: { link: ThreadPullRequestLink; linked: boolean }) {
+interface IOpens {
+  Link: (event: MouseEvent, url: string) => void;
+  List: () => void;
+}
+
+function PullRequestLine(props: { link: ThreadPullRequestLink; opens: IOpens | undefined }) {
   const line = () => (
     <>
       <PullRequestIcon look={pullRequestLook(props.link.snapshot)} class="size-3" />
@@ -43,17 +48,20 @@ function PullRequestLine(props: { link: ThreadPullRequestLink; linked: boolean }
   return (
     <li class="min-w-0">
       <Show
-        when={props.linked}
+        when={props.opens}
         fallback={<div class="flex min-w-0 items-center gap-2">{line()}</div>}
       >
-        <a
-          href={props.link.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          class="flex min-w-0 items-center gap-2 rounded-sm px-1 py-1 hover:bg-accent focus-visible:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-        >
-          {line()}
-        </a>
+        {(opens) => (
+          <a
+            href={props.link.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="flex min-w-0 items-center gap-2 rounded-sm px-1 py-1 hover:bg-accent focus-visible:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+            onClick={(event) => opens().Link(event, props.link.url)}
+          >
+            {line()}
+          </a>
+        )}
       </Show>
     </li>
   );
@@ -61,14 +69,14 @@ function PullRequestLine(props: { link: ThreadPullRequestLink; linked: boolean }
 
 /**
  * The pull requests linked to a thread, open ones first, with each stack boxed together. With
- * `onOpenList`, each is a link, and the count of those left out opens the full list.
+ * `opens`, each is a link, and the count of those left out opens the full list.
  */
 export function PullRequestLines(props: {
   links: ReadonlyArray<ThreadPullRequestLink>;
-  onOpenList?: (() => void) | undefined;
+  opens?: IOpens;
 }) {
   const listed = createMemo(() => pullRequestStacks(copyLinks(props.links)));
-  const linked = () => props.onOpenList !== undefined;
+  const linked = () => props.opens !== undefined;
   const list = () => `m-0 flex list-none flex-col p-0 ${linked() ? "gap-1" : "gap-1.5"}`;
   return (
     <div class={linked() ? LINK_CARD : "contents"}>
@@ -77,7 +85,7 @@ export function PullRequestLines(props: {
           {(lines) => (
             <Show
               when={lines.length > 1}
-              fallback={<PullRequestLine link={lines[0]!.link} linked={linked()} />}
+              fallback={<PullRequestLine link={lines[0]!.link} opens={props.opens} />}
             >
               <li
                 class={`rounded-md outline outline-border/60 ${linked() ? "py-0.5" : "-mx-1.5 px-1.5 py-1"}`}
@@ -91,7 +99,7 @@ export function PullRequestLines(props: {
                 </div>
                 <ul class={`${list()} ${linked() ? "mt-1" : "mt-1.5"}`}>
                   <For each={lines}>
-                    {(line) => <PullRequestLine link={line.link} linked={linked()} />}
+                    {(line) => <PullRequestLine link={line.link} opens={props.opens} />}
                   </For>
                 </ul>
               </li>
@@ -101,7 +109,7 @@ export function PullRequestLines(props: {
       </ul>
       <Show when={listed().Hidden > 0}>
         <Show when={linked()} fallback={<div class="pt-1">+{listed().Hidden} more</div>}>
-          <Button variant="ghost-muted" size="xs" onClick={() => props.onOpenList?.()}>
+          <Button variant="ghost-muted" size="xs" onClick={() => props.opens?.List()}>
             +{listed().Hidden} more in Linked items
           </Button>
         </Show>

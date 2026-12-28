@@ -627,7 +627,14 @@ export function ThreadCard(props: {
   const linkedItems = () => (
     <>
       <Show when={props.thread.pullRequests}>
-        {(links) => <ThreadPullRequestBadge links={links()} onOpenList={openLinkedItems} />}
+        {(links) => (
+          <ThreadPullRequestBadge
+            links={links()}
+            threadId={props.thread.id}
+            onOpenList={openLinkedItems}
+            onSelect={select}
+          />
+        )}
       </Show>
       <Show when={issueLinks().length > 0}>
         <ThreadIssueBadge

@@ -75,7 +75,7 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
 
 - **Terminal.** See the terminal entries under "Skipped for the prototype" and "Thread details, scripts".
 - **Pull requests.** What remains, each piece able to go live alone:
-  - Links to one in chat: opening them in the tab, with the "Open pull requests in T3 Code" switch (built, waiting for Tam); the hover card; and linking or unlinking it from the right-click menu.
+  - Linking or unlinking one from the right-click menu of a link to it, once web links have that menu.
   - Not tried on a real iPhone: the Code and Guide tabs' scrolling, picking lines, and whether the keyboard leaves a line's comment and a reply in view.
 - **Issues** (`apps/web/src/components/issue`). What remains:
   - Not tried on a real iPhone: writing a comment in the panel (whether the keyboard leaves the box in view, and whether it stays up after a refused comment), and editing a title and a description.

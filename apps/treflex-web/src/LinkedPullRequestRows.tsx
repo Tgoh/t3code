@@ -13,6 +13,7 @@ import {
   togglePullRequests,
 } from "./LinkedPullRequests";
 import { isOpenLink, WATCHING_TIP } from "./LinkedPullRequestsPanel";
+import { useOpenPullRequestLink } from "./pullRequestLinks";
 import {
   changeRequestTerms,
   type IPullRequestLook,
@@ -32,12 +33,14 @@ function PullRequestRow(props: {
 }) {
   const state = () => lookLabel(props.look);
   const suffix = () => (props.title === null ? "" : `: ${props.title}`);
+  const openLink = useOpenPullRequestLink();
   return (
     <a
       class={ROW}
       href={props.url}
       target="_blank"
       rel="noopener"
+      onClick={(event) => openLink(event, props.url)}
       aria-label={`${props.term} #${props.number}, ${state().toLowerCase()}${suffix()}`}
       data-tip={`${props.term} #${props.number} - ${state()}${suffix()}`}
     >

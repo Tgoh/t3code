@@ -635,7 +635,7 @@ const CHAT: ISettingsSection[] = [
   },
 ];
 
-// Follows DiffsSettingsPanel in SettingsPanels.tsx, leaving out where pull request links open.
+// Follows DiffsSettingsPanel in SettingsPanels.tsx.
 const DIFFS: ISettingsSection[] = [
   {
     Title: "Diffs",
@@ -709,6 +709,15 @@ const DIFFS: ISettingsSection[] = [
           "Open active subagents and linked pull requests first. Otherwise, open Changes for edits to at least 3 files or 50 lines.",
         Control: switchControl,
         Default: DEFAULT_CLIENT_SETTINGS.proactivePanelsEnabled,
+        Applied: true,
+      }),
+      clientRow("pullRequestLinksOpenInApp", {
+        Id: "pullRequestLinksOpenInApp",
+        Title: "Open pull requests in T3 Code",
+        Description:
+          "Clicking a pull request link opens it in T3 Code. Turn off to open pull request links like any other link, on your git host.",
+        Control: switchControl,
+        Default: DEFAULT_CLIENT_SETTINGS.pullRequestLinksOpenInApp,
         Applied: true,
       }),
     ],

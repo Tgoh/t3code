@@ -13,7 +13,8 @@ import { type IPullRequestPanel, type IStackAction, loadStack } from "./PullRequ
 import { checksState } from "./pullRequestChecks";
 import type { IStanding } from "./PullRequestControls";
 import { changeRequestTerms, lookLabel, PullRequestIcon, pullRequestLook } from "./pullRequestLook";
-import { PullRequestOpener, usePullRequestThread } from "./PullRequestParts";
+import { PullRequestOpener } from "./pullRequestLinks";
+import { usePullRequestThread } from "./PullRequestParts";
 import { actOnStack, type IStackScope, mergeScope, rebaseScope } from "./PullRequestStacks";
 import { Button } from "./ui/Button";
 import {
@@ -240,7 +241,9 @@ export function PullRequestStackMenu(props: {
                 stack={props.stack}
                 own={own()}
                 disabled={openLayer === null || acting() !== null}
-                onSelect={(number) => openLayer?.({ ...props.panel.Reference, Number: number })}
+                onSelect={(number) =>
+                  openLayer?.({ ...props.panel.Reference, Number: number }, null)
+                }
               />
             </MenuGroup>
             <Show

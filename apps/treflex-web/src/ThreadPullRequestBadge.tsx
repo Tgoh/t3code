@@ -8,6 +8,7 @@ import { createMemo, Show } from "solid-js";
 import { Layers } from "./icons";
 import { copyLinks } from "./LinkedPullRequests";
 import { PullRequestLines } from "./PullRequestLines";
+import { useOpenRowPullRequest } from "./pullRequestLinks";
 import {
   changeRequestTerms,
   type IPullRequestLook,
@@ -76,16 +77,20 @@ export const LINK_BADGE =
 /** A sidebar row's linked pull requests: a link to the only one, or a button that lists them. */
 export function ThreadPullRequestBadge(props: {
   links: ReadonlyArray<ThreadPullRequestLink>;
+  threadId: string;
   onOpenList: () => void;
+  onSelect: () => void;
 }) {
   const badge = createMemo(() => pullRequestBadge(copyLinks(props.links)));
+  const openLink = useOpenRowPullRequest(
+    () => props.threadId,
+    () => props.onSelect(),
+  );
   const card = {
     get links() {
       return props.links;
     },
-    get onOpenList() {
-      return props.onOpenList;
-    },
+    opens: { Link: openLink, List: () => props.onOpenList() },
   };
   const stay = (event: Event) => event.stopPropagation();
   const face = (held: IPullRequestBadge) => (
@@ -139,7 +144,7 @@ export function ThreadPullRequestBadge(props: {
               data-tip-hoverable
               ref={hoverCard(PullRequestLines, card)}
               onPointerDown={stay}
-              onClick={stay}
+              onClick={(event) => openLink(event, url())}
             >
               {face(held())}
             </a>

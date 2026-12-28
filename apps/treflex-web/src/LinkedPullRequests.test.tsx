@@ -304,6 +304,9 @@ describe("linked pull requests", () => {
     const face = () => [badge().textContent, badge().getAttribute("aria-label")];
     expect(face()).toEqual(["1", "PR #1 - Open: Change 1"]);
     expect(badge().getAttribute("href")).toBe("https://github.com/acme/app/pull/1");
+    badge().click();
+    await settled();
+    expect(app.server.session().Panels.Right.FrontId).toContain("acme/app#1");
     await app.send([link(1, {}, null)]);
     expect(face()).toEqual(["1", "PR #1, status pending"]);
     await app.send([link(1, {}, { state: "merged" }), link(2)]);
