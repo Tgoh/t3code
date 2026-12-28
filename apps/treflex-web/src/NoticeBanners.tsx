@@ -1,5 +1,6 @@
 import { AuthSourceControlWriteScope, sessionGrantsScope } from "@t3tools/contracts";
-import { createMemo, createSignal, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createMemo, createSignal, flush, Show } from "solid-js";
 import {
   useDispatch,
   useEntity,
@@ -17,7 +18,7 @@ import {
   restoreBranch,
 } from "./composerNotices";
 import Environment from "./Environment";
-import { GitBranch, X } from "./icons";
+import { GitBranch, Info, X } from "./icons";
 import type { IThreadDetails } from "./ThreadDetails";
 import ThreadSession from "./ThreadSession";
 import {
@@ -30,22 +31,103 @@ import {
   AlertDialogTitle,
 } from "./ui/AlertDialog";
 import { Button } from "./ui/Button";
+import { cleanupRef } from "./ui/cleanupRef";
 import { BANNER, BANNER_TITLE } from "./ui/notice";
+import { PopoverPopup } from "./ui/Popover";
 import { Presence } from "./ui/Presence";
 
 const keepCaret = (event: MouseEvent) => event.preventDefault();
 
+/** The details button's width and the gap before it. */
+const DETAILS_WIDTH = 32;
+
+// Follows NoticeText in apps/web/src/components/chat/ComposerBannerStack.tsx.
+/** Whether a notice's text is cut off, for a button that shows all of it. */
+function useCutOff() {
+  const [shownAt, setShownAt] = createSignal<number | null>(null);
+  const watch = cleanupRef((text: HTMLElement) => {
+    const notice = text.closest<HTMLElement>("[data-notice]") ?? text;
+    const measure = () => {
+      const width = notice.clientWidth;
+      // The button can wrap the notice's actions onto a second row, which makes room for the text.
+      // Hiding it then would undo the wrap, so it stays until the notice itself gets wider.
+      setShownAt((held) => {
+        const spare = held === null ? 0 : DETAILS_WIDTH;
+        if (text.scrollWidth > text.clientWidth + spare) return held ?? width;
+        return held !== null && width <= held ? held : null;
+      });
+    };
+    const resizes = new ResizeObserver(measure);
+    resizes.observe(text);
+    resizes.observe(notice);
+    const edits = new MutationObserver(() => {
+      setShownAt(null);
+      flush();
+      measure();
+    });
+    edits.observe(text, { childList: true, characterData: true, subtree: true });
+    return () => {
+      resizes.disconnect();
+      edits.disconnect();
+    };
+  });
+  return { watch, cutOff: () => shownAt() !== null };
+}
+
+function DetailsButton(props: { label: string; children: JSX.Element }) {
+  const [open, setOpen] = createSignal(false);
+  const [trigger, setTrigger] = createSignal<HTMLElement>();
+  return (
+    <>
+      <Button
+        ref={(element: HTMLButtonElement) => {
+          setTrigger(element);
+        }}
+        size="icon-xs"
+        variant="ghost-muted"
+        class="flex-none"
+        aria-label={props.label}
+        aria-haspopup="dialog"
+        aria-expanded={open() ? "true" : "false"}
+        onClick={() => setOpen((held) => !held)}
+      >
+        <Info />
+      </Button>
+      <Presence when={open() && trigger()}>
+        {(anchor) => (
+          <PopoverPopup
+            anchor={anchor()}
+            side="top"
+            tooltipStyle
+            label="Notice details"
+            class="max-w-[min(30rem,calc(100vw-2rem))]"
+            onClose={() => setOpen(false)}
+          >
+            <p class="max-h-40 overflow-auto wrap-anywhere whitespace-pre-wrap select-text">
+              {props.children}
+            </p>
+          </PopoverPopup>
+        )}
+      </Presence>
+    </>
+  );
+}
+
 export function ExtensionStatusBanner() {
   const status = useSelect(extensionStatus, useProvider(ThreadSession));
+  const text = useCutOff();
   return (
     <Show when={status()}>
-      {(text) => (
+      {(shown) => (
         <div class={BANNER} data-notice="extension-status">
           <div class={BANNER_TITLE}>
             <span aria-hidden="true">▸</span>
-            <output class="min-w-0 truncate" data-tip={text()}>
-              {text()}
+            <output ref={text.watch} class="min-w-0 truncate" data-tip={shown()}>
+              {shown()}
             </output>
+            <Show when={text.cutOff()}>
+              <DetailsButton label="Show the full status">{shown()}</DetailsButton>
+            </Show>
           </div>
         </div>
       )}
@@ -83,6 +165,9 @@ function MovedBranchNotice(props: { details: IThreadDetails; moved: IMovedBranch
   const status = useResource(() => props.details, "Details/Status");
   const restoring = useInFlight(restoreBranch, session);
   const [asking, setAsking] = createSignal(false);
+  const branch = useCutOff();
+  const explanation = () =>
+    `This thread last ran on ${props.moved.ThreadBranch}. Sending will continue on ${props.moved.CurrentBranch}.`;
   const canSwitch = () =>
     sessionGrantsScope(environmentState().Session, AuthSourceControlWriteScope);
   const restore = () => void dispatch(restoreBranch, session);
@@ -94,12 +179,16 @@ function MovedBranchNotice(props: { details: IThreadDetails; moved: IMovedBranch
           <span class="flex min-w-0 items-baseline gap-1.5">
             <span class="shrink-0 font-normal text-muted-foreground">Branch changed from</span>
             <code
+              ref={branch.watch}
               class="min-w-0 truncate font-medium text-foreground"
-              data-tip={`This thread last ran on ${props.moved.ThreadBranch}. Sending will continue on ${props.moved.CurrentBranch}.`}
+              data-tip={explanation()}
             >
               {props.moved.ThreadBranch}
             </code>
           </span>
+          <Show when={branch.cutOff()}>
+            <DetailsButton label="Show the full branch name">{explanation()}</DetailsButton>
+          </Show>
         </span>
         <span class="ml-auto flex shrink-0 items-center">
           <Button
