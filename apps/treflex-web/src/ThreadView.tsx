@@ -942,11 +942,12 @@ const ThreadConversationBody = (
       const ids = timeline().Ids;
       if (saved === null) {
         if (ids.length === 0) return null;
+        const current = threadThreadSynchronized();
         const last = untrack(() => ids.findLast((id) => showsUserMessage(threadState(), id, ids)));
-        if (last === undefined) return { End: true };
+        if (last === undefined) return current ? { End: true } : null;
         const at = ids.indexOf(last);
         // With nothing above the row, it couldn't come down as far as its offset.
-        if (at > timeline().First || reachedTop()) return { Message: last };
+        if (at > timeline().First || reachedTop()) return { Message: last, Current: current };
         stuck();
         return { Grow: grow(at) };
       }
@@ -966,12 +967,16 @@ const ThreadConversationBody = (
         restoring = false;
         putBack();
       } else if ("Message" in step) {
-        restoring = false;
         const row = content.querySelector(`[data-user-message="${CSS.escape(step.Message)}"]`);
         // Its observer hasn't run yet, and the height decides whether the row can reach the top.
         stage.style.setProperty("--composer-height", `${lane.offsetHeight}px`);
-        // Too near the end to reach the top, so the thread follows its end as usual.
-        if (row === null || offsetOf(row) - TURN_OFFSET > fromEnd()) return;
+        // Too near the end to reach the top, so the thread follows its end as usual. The device's
+        // copy can lack the reply that makes room, so only the server's rows settle it.
+        if (row === null || offsetOf(row) - TURN_OFFSET > fromEnd()) {
+          restoring = !step.Current;
+          return;
+        }
+        restoring = false;
         holding = row as HTMLElement;
         // oxlint-disable-next-line t3code/no-effect-writes-own-source -- only the Grow step reads stuck, and it must rerun on a change
         setStuck(false);

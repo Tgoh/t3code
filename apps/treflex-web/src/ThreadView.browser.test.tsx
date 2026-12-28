@@ -321,6 +321,18 @@ describe("Open threads at your last message", () => {
     expect(view.fromEnd()).toBe(0);
   });
 
+  it("starts at the message when the copy first shown is older than its reply", async () => {
+    const server = await open(ON);
+    await server.sendThread(snapshot([...turns([12]), said(1)], "running"));
+    await settled();
+    const view = show(server);
+    await painted();
+    expect(view.top(1)).toBeGreaterThan(TURN_OFFSET);
+    await send(server, turns([12, 8]));
+    await painted();
+    expect(view.top(1)).toBe(TURN_OFFSET);
+  });
+
   it("opens at the end when the loaded rows hold no message", async () => {
     const server = await open(ON);
     await send(
