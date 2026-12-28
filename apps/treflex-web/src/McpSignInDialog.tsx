@@ -1,11 +1,9 @@
 // Follows apps/web/src/components/chat/McpSignInDialog.tsx.
 import { createSignal, createUniqueId, onCleanup, Show } from "solid-js";
-import { useDispatch, useProvider } from "treflex-solid";
 
 import { copyText } from "./clipboard";
 import { Check, Copy, ExternalLink } from "./icons";
 import type { IAnswer } from "./Infrastructure/serverError";
-import ToolsPage, { completeSignIn } from "./ToolsPage";
 import { Button, buttonVariants } from "./ui/Button";
 import {
   Dialog,
@@ -20,10 +18,11 @@ import { Input } from "./ui/Input";
 
 export interface IMcpSignIn {
   Server: string;
-  ProjectId: string | null;
-  /** Asks the server for its sign-in page. */
-  Start: () => Promise<IAnswer<string> | null | undefined>;
-  Started: Promise<IAnswer<string> | null | undefined>;
+  /** Asks the server for its sign-in page, or null when it needs none any more. */
+  Start: () => Promise<IAnswer<string | null> | null | undefined>;
+  Started: ReturnType<IMcpSignIn["Start"]>;
+  /** Hands over the address the browser landed on. Answers why it was refused, or null. */
+  Complete: (callbackUrl: string) => Promise<string | null | undefined>;
 }
 
 /**
@@ -31,8 +30,6 @@ export interface IMcpSignIn {
  * which is often a localhost page on another machine.
  */
 export function McpSignInDialog(props: { signIn: IMcpSignIn; onClose: () => void }) {
-  const page = useProvider(ToolsPage);
-  const dispatch = useDispatch();
   const formId = createUniqueId();
   const signIn = props.signIn;
   const [url, setUrl] = createSignal<string | null>(null);
@@ -45,8 +42,10 @@ export function McpSignInDialog(props: { signIn: IMcpSignIn; onClose: () => void
   const follow = async (started: IMcpSignIn["Started"]) => {
     const answer = await started;
     if (closed) return;
-    if (answer?.Error === null) setUrl(answer.Data);
-    else setFailure(answer?.Error ?? "Could not start the sign-in.");
+    if (answer?.Error === null) {
+      if (answer.Data === null) props.onClose();
+      else setUrl(answer.Data);
+    } else setFailure(answer?.Error ?? "Could not start the sign-in.");
   };
   void follow(signIn.Started);
   const finish = async (event: SubmitEvent) => {
@@ -55,13 +54,7 @@ export function McpSignInDialog(props: { signIn: IMcpSignIn; onClose: () => void
     if (address === "" || finishing()) return;
     setFinishing(true);
     setFailure(null);
-    const refusal = await dispatch(
-      completeSignIn,
-      page,
-      signIn.Server,
-      signIn.ProjectId,
-      address,
-    ).catch(() => undefined);
+    const refusal = await signIn.Complete(address).catch(() => undefined);
     if (closed) return;
     setFinishing(false);
     if (refusal === null) props.onClose();
