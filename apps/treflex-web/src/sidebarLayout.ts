@@ -345,6 +345,7 @@ export function layoutSidebar(input: ISidebarInput): ISidebarLayout {
             Threads: shelves.SettledOpen ? settled.Rows : [],
           },
         ],
+        InFolders: folders.flatMap((folder) => folder.Threads),
         Loaded: input.Threads,
         Settled: sections.Settled,
         Toggled: preferences.ToggledGroups,

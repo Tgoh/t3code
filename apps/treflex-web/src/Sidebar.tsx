@@ -745,7 +745,7 @@ const SidebarBody = () => {
               event,
               headingId,
               () =>
-                heading().Members.map((thread) => ({
+                heading().Whole.map((thread) => ({
                   Id: thread.id,
                   Title: thread.title.trim() || "Thread",
                 })),
