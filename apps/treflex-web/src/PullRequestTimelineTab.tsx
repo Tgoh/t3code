@@ -60,6 +60,9 @@ import { Skeleton } from "./ui/Skeleton";
 const ROW =
   "relative mb-5 pl-12 [contain-intrinsic-block-size:auto_48px] [content-visibility:auto]";
 
+/** The comment a link led to. Inset, because the fold around it clips an outer ring's sides. */
+const LINKED = "rounded-lg ring-1 ring-primary/40 outline-none ring-inset";
+
 const count = (total: number, one: string, many = `${one}s`) =>
   `${total} ${total === 1 ? one : many}`;
 
@@ -72,11 +75,12 @@ function Marker(props: {
   actor?: PullRequestActor | null | undefined;
   icon: JSX.Element;
   top?: string;
+  left?: string;
   muted?: boolean;
 }) {
   return (
     <span
-      class={`absolute left-0 z-10 flex size-8 -translate-y-1/2 items-center justify-center bg-background ${props.top ?? "top-1/2"}`}
+      class={`absolute ${props.left ?? "left-0"} z-10 flex size-8 -translate-y-1/2 items-center justify-center bg-background ${props.top ?? "top-1/2"}`}
     >
       <Show
         when={props.actor}
@@ -169,10 +173,15 @@ function CommentCard(props: {
   item: IConversationItem | null;
   showPath: boolean;
 }) {
-  const { host } = usePage();
+  const { host, linked } = usePage();
   const body = () => visibleBody(props.comment.body);
+  const isLinked = () => linked() === props.comment.id;
   return (
-    <article class="py-2">
+    <article
+      data-linked={isLinked() ? "" : undefined}
+      tabindex={isLinked() ? -1 : undefined}
+      class={`py-2 ${isLinked() ? LINKED : ""}`}
+    >
       <div class="flex min-w-0 flex-wrap items-center gap-2 px-2">
         <div class="min-w-0 flex-1">
           <h2 class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
@@ -208,9 +217,10 @@ function CommentCard(props: {
 }
 
 function CommentGroup(props: { id: string; comments: ICommentItem[] }) {
-  const { panel } = usePage();
+  const { panel, foldName, isLinked } = usePage();
   const dispatch = useDispatch();
-  const open = () => panel().Opened[props.id] === true;
+  const name = () => foldName(props.id, props.comments);
+  const open = () => panel().Opened[name()] ?? isLinked(props.comments);
   const authors = () => new Set(props.comments.map((item) => actorLogin(item.Root.author))).size;
   const first = () => props.comments[0]!;
   return (
@@ -223,7 +233,7 @@ function CommentGroup(props: { id: string; comments: ICommentItem[] }) {
       />
       <Collapsible
         open={open()}
-        onOpenChange={(next) => void dispatch(setSectionOpen, panel().$Id, props.id, next)}
+        onOpenChange={(next) => void dispatch(setSectionOpen, panel().$Id, name(), next)}
       >
         <CollapsibleTrigger
           class={`flex w-full min-w-0 items-center gap-3 py-2 text-left transition-opacity hover:opacity-100 ${open() ? "text-foreground opacity-100" : "text-muted-foreground opacity-55"}`}
@@ -254,14 +264,14 @@ function CommentGroup(props: { id: string; comments: ICommentItem[] }) {
 }
 
 function ReviewThread(props: { item: IThreadItem }) {
-  const { panel } = usePage();
+  const { panel, foldName, isLinked } = usePage();
   const dispatch = useDispatch();
   const thread = () => props.item.Thread;
   const dismissed = () => reviewOutcome(props.item.Root.reviewState) === "dismissed";
   const settled = () => thread().isResolved || dismissed();
   // Named by its state too, so a thread that's resolved while open folds.
-  const name = () => `thread:${props.item.Id}:${settled()}`;
-  const open = () => panel().Opened[name()] ?? !settled();
+  const name = () => foldName(`thread:${props.item.Id}:${settled()}`, [props.item]);
+  const open = () => panel().Opened[name()] ?? (!settled() || isLinked([props.item]));
   const replies = () => props.item.Replies.length + props.item.Unread;
   return (
     <div class={ROW}>
@@ -379,14 +389,20 @@ function CommitRow(props: { commit: PullRequestCommit }) {
 }
 
 function Verdict(props: { item: ICommentItem; outcome: IReviewOutcome; newestCommit: number }) {
-  const { host } = usePage();
+  const { host, linked } = usePage();
   const comment = () => props.item.Root;
   const freshness = () => pullRequestReviewFreshness(comment(), props.newestCommit);
   const outdated = () => freshness() === "outdated";
   const body = () => visibleBody(comment().body);
+  const isLinked = () => linked() === comment().id;
   return (
-    <div class={ROW}>
+    <div
+      data-linked={isLinked() ? "" : undefined}
+      tabindex={isLinked() ? -1 : undefined}
+      class={isLinked() ? `relative mb-5 ml-12 px-2 ${body() ? "pb-2" : ""} ${LINKED}` : ROW}
+    >
       <Marker
+        left={isLinked() ? "-left-12" : "left-0"}
         actor={comment().author}
         icon={
           freshness() === "historical" ? (
@@ -503,6 +519,7 @@ const TimelineLoading = () => (
 const ROWS = 60;
 /** How far below the screen the next rows are added. */
 const AHEAD = "1200px";
+const LINKED_OFFSET = 16;
 
 /** Reports once when it's nearly in view; the next rows mount another. */
 function RowsEnd(props: { onNear: () => void }) {
@@ -529,7 +546,7 @@ function RowsEnd(props: { onNear: () => void }) {
 }
 
 function Rows(props: { onScroll: (scroller: HTMLElement) => void }) {
-  const { panel, detail } = usePage();
+  const { panel, detail, linked, isLinked } = usePage();
   const activity = () => panel().Activity!;
   const order = () => panel().TimelineOrder;
   const rows = createMemo(() =>
@@ -539,11 +556,32 @@ function Rows(props: { onScroll: (scroller: HTMLElement) => void }) {
   const name = () => `timeline:${order()}`;
   // A pull request can have thousands of events, so they're added as they come near. Coming back
   // to a place far down starts with all of them: how many reach it isn't known.
-  const [limit, setLimit] = createSignal(
+  const [near, setNear] = createSignal(
     untrack(() => (lastScroll(panel(), name()) > 0 ? Number.MAX_SAFE_INTEGER : ROWS)),
   );
+  const linkedRow = createMemo(() =>
+    rows().findIndex((row) => {
+      if (row.Kind === "comments") return isLinked(row.Comments);
+      const { Event: event } = row;
+      return (event.Kind === "comment" || event.Kind === "thread") && isLinked([event]);
+    }),
+  );
+  const limit = () => Math.max(near(), linkedRow() + 1);
   return (
-    <TabScroller name={name()} class="scrollbar-gutter-both px-4" onScroll={props.onScroll}>
+    <TabScroller
+      name={name()}
+      class="scrollbar-gutter-both px-4"
+      find={(_url, scroller) => {
+        const node = scroller.querySelector<HTMLElement>("[data-linked]");
+        return node && { Node: node, Offset: () => LINKED_OFFSET };
+      }}
+      onScroll={props.onScroll}
+    >
+      <Show when={panel().Place?.Asked === true && linked() === null}>
+        <p role="status" class="pt-4 text-xs text-muted-foreground">
+          The linked item is not in the loaded activity.
+        </p>
+      </Show>
       <div class="relative mx-auto w-full max-w-3xl py-5 before:absolute before:top-11 before:bottom-15 before:left-[15px] before:w-px before:bg-border/45">
         <For each={rows().slice(0, limit())} keyed={(row) => row.Id}>
           {(row) => (
@@ -564,7 +602,7 @@ function Rows(props: { onScroll: (scroller: HTMLElement) => void }) {
           )}
         </For>
         <Show when={rows().length > limit() ? limit() : null} keyed>
-          {(held) => <RowsEnd onNear={() => setLimit(held + ROWS)} />}
+          {(held) => <RowsEnd onNear={() => setNear(held + ROWS)} />}
         </Show>
       </div>
     </TabScroller>

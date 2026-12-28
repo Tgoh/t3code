@@ -104,13 +104,14 @@ async function shown({
     forgetPullRequest: vi.fn(() => {}),
   };
   const server = await connect({ address: THREAD_ID, commands: reads as never });
-  const open = async (number = 7) => {
+  const open = async (number = 7, place: string | null = null) => {
     await server.runtime.dispatch(
       openPullRequest,
       server.sessionId(),
       { ...REFERENCE, Number: number },
       URL,
       true,
+      place,
     );
     await settled();
     flush();
@@ -256,6 +257,49 @@ describe("the pull request tab", () => {
     await app.press("Add to chat");
     expect(texts()).toHaveLength(2);
     expect(draft).not.toBe("");
+  });
+
+  it("goes to the comment a link names, opening its fold each time it's followed", async () => {
+    const app = await shown({
+      activity: () => ({ ...ACTIVITY, comments: [comment("1", "First"), comment("2", "Second")] }),
+    });
+    const marked = () => app.host.querySelector("[data-linked]")?.textContent;
+    await app.open(7, `${URL}#issuecomment-2`);
+    expect(app.panel().Tab).toBe("timeline");
+    expect(marked()).toContain("Second");
+    const fold = app.host.querySelector<HTMLElement>(
+      "[data-tab-scroller] button[aria-expanded=true]",
+    )!;
+    fold.click();
+    await settled();
+    flush();
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    await app.open(7, `${URL}#issuecomment-2`);
+    expect(app.host.querySelector("button[aria-expanded=true]")).not.toBeNull();
+    expect(app.reads.forgetPullRequest).not.toHaveBeenCalled();
+  });
+
+  it("asks the host again, once, for a linked comment the server doesn't have", async () => {
+    let comments = [comment("1", "First")];
+    const app = await shown({ activity: () => ({ ...ACTIVITY, comments }) });
+    app.reads.forgetPullRequest.mockImplementation(() => {
+      comments = [comment("1", "First"), comment("2", "Just posted")];
+    });
+    await app.open(7, `${URL}#issuecomment-2`);
+    expect(app.host.querySelector("[data-linked]")?.textContent).toContain("Just posted");
+    expect(app.reads.forgetPullRequest).toHaveBeenCalledOnce();
+    expect(app.host.textContent).not.toContain("The linked item is not");
+    await app.open(7, `${URL}#issuecomment-3`);
+    expect(app.host.textContent).toContain("The linked item is not in the loaded activity.");
+    expect(app.reads.forgetPullRequest).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens the checks for a link to them", async () => {
+    const app = await shown();
+    await app.press("Timeline");
+    await app.open(7, `${URL}/checks`);
+    expect(app.panel().Tab).toBe("summary");
+    expect(app.host.textContent).toContain("Unit tests");
   });
 
   it("lists commits on the timeline, and comes back to that view after a reload", async () => {

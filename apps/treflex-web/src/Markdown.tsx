@@ -98,6 +98,7 @@ import {
 import { createMarkdownLexer } from "./markdownLexer";
 import { blockTasks, blockTokens, containsHtml } from "./markdownTokens";
 import OpenThread from "./OpenThread";
+import { useOpenPullRequestLink } from "./pullRequestLinks";
 import type { IHostMarkdown } from "./pullRequestMarkdown";
 import { EXTERNAL_LINK, sanitizeHtml, THREAD_LINK, THREAD_LINK_UNAVAILABLE } from "./sanitize";
 import ThreadSession, { codeWrapped, toggleCodeWrap, toggleDiagramSource } from "./ThreadSession";
@@ -1890,6 +1891,7 @@ export function Markdown(props: {
     replyId: () => (props.reply === true ? (props.id ?? null) : null),
     page,
   };
+  const openPullRequestLink = useOpenPullRequestLink();
   // The browser mustn't follow the link itself: that would put it in the app's own address.
   const openFragment = (event: MouseEvent) => {
     const href = (event.target as Element).closest('a[href^="#"]')?.getAttribute("href");
@@ -1912,6 +1914,8 @@ export function Markdown(props: {
   const onClick = (event: MouseEvent) => {
     openHtmlThreadLink(event);
     openFragment(event);
+    const href = (event.target as Element).closest("a[href]")?.getAttribute("href");
+    if (href != null) openPullRequestLink(event, href);
   };
   const toggleInWhole = (place: number, checked: boolean) => {
     const tasks = shown().Blocks.flatMap((block, Block) =>

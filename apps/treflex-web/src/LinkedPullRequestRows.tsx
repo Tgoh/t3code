@@ -2,6 +2,7 @@
 // apps/web/src/components/chat/ThreadDetailsPrRow.tsx.
 import type { VcsStatusResult } from "@t3tools/contracts";
 
+import { useOpenPullRequestLink } from "./pullRequestLinks";
 import { changeRequestTerms, lookLabel, PullRequestIcon, pullRequestLook } from "./pullRequestLook";
 import { LABEL, ROW } from "./threadDetailsStyles";
 
@@ -9,12 +10,14 @@ import { LABEL, ROW } from "./threadDetailsStyles";
 export function BranchPullRequestRow(props: { pr: NonNullable<VcsStatusResult["pr"]> }) {
   const term = () => changeRequestTerms(props.pr.url).shortLabel;
   const state = () => lookLabel(pullRequestLook(props.pr));
+  const openLink = useOpenPullRequestLink();
   return (
     <a
       class={ROW}
       href={props.pr.url}
       target="_blank"
       rel="noopener"
+      onClick={(event) => openLink(event, props.pr.url)}
       aria-label={`${term()} #${props.pr.number}, ${state().toLowerCase()}: ${props.pr.title}`}
       data-tip={`${term()} #${props.pr.number} - ${state()}: ${props.pr.title}`}
     >

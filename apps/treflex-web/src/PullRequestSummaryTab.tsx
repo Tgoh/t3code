@@ -1,6 +1,7 @@
 // Follows apps/web/src/components/pullRequest/PullRequestSummaryTab.tsx.
 import { isGitLabApprovalWithdrawal } from "@t3tools/client-runtime/pull-request-activity-filter";
 import type { PullRequestComment } from "@t3tools/contracts";
+import { parsePullRequestAnchor } from "@t3tools/shared/pullRequestAnchor";
 import { markdownProseDirection } from "@t3tools/shared/textDirection";
 import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, For, Match, Show, Switch, untrack } from "solid-js";
@@ -16,6 +17,7 @@ import {
   Tag,
   Users,
 } from "./icons";
+import { messageFragment } from "./markdownAnchors";
 import { setPreferences } from "./Preferences";
 import {
   COMMENT_PAGE,
@@ -47,6 +49,7 @@ import {
 import { commentPreview } from "./pullRequestMarkdown";
 import {
   ActivityUnavailable,
+  type IFoundPlace,
   MoreReplies,
   Reactions,
   RelativeTime,
@@ -364,12 +367,16 @@ function Section(props: {
         section = element;
       }}
       aria-label={props.title}
+      data-section={props.name}
+      tabindex={-1}
+      class="outline-none"
     >
       <Collapsible open={open()} onOpenChange={setOpen}>
         <div
           ref={(element) => {
             heading = element;
           }}
+          data-section-heading
           class="sticky top-0 z-10 flex w-full items-center bg-background pr-4"
         >
           <CollapsibleTrigger class="flex min-w-0 flex-1 items-center gap-1.5 px-4 py-3 text-left text-xs font-medium text-muted-foreground hover:text-foreground">
@@ -634,6 +641,26 @@ function Comments() {
   );
 }
 
+const UNDER_HEADING = 8;
+
+/** The section, or the heading in the description, that a link names. */
+function findPlace(url: string, scroller: HTMLElement): IFoundPlace | null {
+  const place = parsePullRequestAnchor(url);
+  const section = (name: string) => scroller.querySelector<HTMLElement>(`[data-section="${name}"]`);
+  const at = (node: Element | null | undefined, Offset = () => 0) =>
+    node instanceof HTMLElement ? { Node: node, Offset } : null;
+  if (place?.kind === "checks") return at(section("checks"));
+  if (place?.kind !== "summary") return null;
+  if (place.anchor === "top") return at(scroller.firstElementChild);
+  const description = section("description");
+  if (/^issue-\d+$/.test(place.anchor) || description === null) return at(description);
+  const heading = description.querySelector("[data-section-heading]");
+  return at(
+    messageFragment(`#${encodeURIComponent(place.anchor)}`, description),
+    () => (heading?.getBoundingClientRect().height ?? 0) + UNDER_HEADING,
+  );
+}
+
 export function PullRequestSummaryTab(props: { onScroll: (scroller: HTMLElement) => void }) {
   const { panel, detail, host } = usePage();
   const reviewers = createMemo(() => {
@@ -641,7 +668,7 @@ export function PullRequestSummaryTab(props: { onScroll: (scroller: HTMLElement)
     return reviewersOf(Activity?.reviewers ?? detail().reviewers, Activity);
   });
   return (
-    <TabScroller name="summary" onScroll={props.onScroll}>
+    <TabScroller name="summary" find={findPlace} onScroll={props.onScroll}>
       <section class="space-y-2 px-4 pt-2.5 pb-1">
         <MetaRow icon={<Users class="size-3.5" />} label="Reviewers">
           <span class="flex min-w-0 flex-wrap items-center gap-1.5">
