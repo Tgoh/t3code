@@ -19,12 +19,10 @@ import {
   RETENTION_OFF,
   rowDescription,
   rowReset,
-  searchSettings,
   selectOptions,
   SETTINGS_SECTIONS,
   settingRows,
   settingsPageOf,
-  settingsSearchItems,
   shownRows,
   unsupportedNote,
 } from "./settingsPages";
@@ -335,16 +333,6 @@ describe("settings rows", () => {
         expect(settingsPageOf(Link), `${entry.Id}: ${Link}`).not.toBeNull();
       }
     }
-  });
-
-  it("search finds rows on every built page, title matches first", () => {
-    const items = settingsSearchItems();
-    expect(searchSettings(items, "")).toEqual([]);
-    const tool = searchSettings(items, "tool calls");
-    expect(tool[0]).toMatchObject({ Id: "toolCallVisibility", Page: "chat" });
-    expect(searchSettings(items, "theme").map((item) => item.Id)).toContain("colorScheme");
-    expect(searchSettings(items, "xyzzy")).toEqual([]);
-    for (const item of items) expect(settingsPageOf(item.Page)?.Built, item.Id).toBe(true);
   });
 
   it("fall back to General for pages this client hasn't built", () => {

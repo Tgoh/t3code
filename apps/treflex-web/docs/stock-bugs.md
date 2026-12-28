@@ -461,3 +461,10 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** the other matches on screen are registered to be coloured, and stock has a colour for them, but they look like plain text.
 - **Status:** seen on 2026-12-28 in headless Chromium, light and dark, at 1280 and 390 px. The cause wasn't found, and it wasn't tried in another browser.
 - **Treflex:** not affected; every match is coloured.
+
+## About: the Android button runs past its card on a phone
+
+- **Where:** the two store buttons in `apps/web/src/components/settings/MobileAppSettingsRow.tsx`, in a row that doesn't wrap.
+- **What goes wrong:** at phone width the buttons are wider than the card, so "Android" crosses its right edge.
+- **Status:** seen on 2026-12-28 at 390 px in Chromium.
+- **Treflex:** not affected; the buttons wrap.

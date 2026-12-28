@@ -27,6 +27,7 @@ import {
 import { formatShortcutKeyParts, formatShortcutLabel } from "./keybindings";
 import { recordedShortcut } from "./recordedShortcut";
 import { sendShortcut } from "./Settings";
+import { keybindingSettingId } from "./settingsSearch";
 import { SettingsRowFrame, SettingsSection } from "./SettingsView";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
@@ -173,7 +174,7 @@ function Row(props: { row: IKeybindingRow; editing: IEditing }) {
   const shortcut = () => (row().Unassigned ? null : (row().Binding?.shortcut ?? null));
   const toggleMenu = (trigger: HTMLElement) => setMenu((held) => (held === null ? trigger : null));
   return (
-    <div class="group/row">
+    <div class="group/row" data-setting-id={keybindingSettingId(row().Command)}>
       <SettingsRowFrame
         title={
           <span class="flex items-center gap-2" data-tip={row().Command}>
@@ -474,12 +475,16 @@ function NewRow(props: { editing: IEditing; onClose: () => void }) {
   );
 }
 
-export function KeybindingsSettings() {
+export function KeybindingsSettings(props: { jumps: number }) {
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
   const environmentState = useEntity(environment);
   const environmentSendShortcut = useSelect(sendShortcut, environment);
-  const [query, setQuery] = createSignal("");
+  // A jump from settings search clears this page's own, which could be hiding the row.
+  const [query, setQuery] = createSignal(() => {
+    void props.jumps;
+    return "";
+  });
   const [adding, setAdding] = createSignal(false);
   const [saving, setSaving] = createSignal<KeybindingCommand | null>(null);
   const config = () => environmentState().Replica.Config;

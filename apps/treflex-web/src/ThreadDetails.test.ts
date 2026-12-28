@@ -726,6 +726,33 @@ describe("the change counts", () => {
   });
 });
 
+describe("the scripts in t3.json", () => {
+  it("are read after connecting, and once more after a reconnect only if that failed", async () => {
+    let connected = false;
+    const reads: { Waits: boolean }[] = [];
+    const server = await shownThread({
+      readProjectFile: (effect: { WaitForSession?: boolean }) => {
+        reads.push({ Waits: effect.WaitForSession === true });
+        if (!connected) throw serverFailure("not connected");
+        const Contents = JSON.stringify({ scripts: [{ name: "Test", command: "vp test" }] });
+        return { Kind: "text", Contents, ByteLength: Contents.length, Truncated: false };
+      },
+    });
+    const reconnect = async () => {
+      await fireResource(server.runtime, server.envId(), "Activity/Connected", {} as never);
+      await settled();
+    };
+    expect(reads).toEqual([{ Waits: true }]);
+    expect(server.session().Details!.FileScripts).toBeNull();
+
+    connected = true;
+    await reconnect();
+    expect(server.session().Details!.FileScripts).toMatchObject([{ name: "Test" }]);
+    await reconnect();
+    expect(reads).toHaveLength(2);
+  });
+});
+
 describe("initGit", () => {
   it("refreshes status once the folder is a repository, and says when it couldn't be", async () => {
     let fail = true;

@@ -487,6 +487,8 @@ const GENERAL: ISettingsSection[] = [
 ];
 
 export const SEPARATE_FONTS_ID = "separateFonts";
+export const PROMPT_FONT_ID = "fontFamilyComposer";
+export const TERMINAL_FONT_ID = "fontFamilyTerminal";
 
 /** `--panel-animation-duration` in styles.css must match. */
 export const DEFAULT_PANEL_ANIMATION_MS = 200;
@@ -1861,12 +1863,16 @@ export interface ISettingsSearchItem {
   Id: string;
   Title: string;
   Page: ISettingsPageId;
-  Text: string;
+  /** The texts a search looks in. */
+  Words: readonly string[];
+  /** Listed after every other result. */
+  Secondary?: boolean;
   Capability?: ICapability;
 }
 
-type IOtherSearchItem = Omit<ISettingsSearchItem, "Text"> & { Description: string };
+type IOtherSearchItem = Omit<ISettingsSearchItem, "Words"> & { Description: string };
 
+export const ARCHIVED_THREADS_ID = "archivedThreads";
 export const SCHEDULED_TASKS_ID = "scheduledTasks";
 export const NETWORK_ACCESS_ID = "networkAccess";
 export const T3_CONNECT_ID = "t3Connect";
@@ -1946,6 +1952,18 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
     Title: "Separate fonts",
     Page: "appearance",
     Description: "Typography prompt font code font terminal font size",
+  },
+  {
+    Id: PROMPT_FONT_ID,
+    Title: "Prompt font",
+    Page: "appearance",
+    Description: "Typography typeface size",
+  },
+  {
+    Id: TERMINAL_FONT_ID,
+    Title: "Terminal font",
+    Page: "appearance",
+    Description: "Typography typeface size",
   },
   { Id: "providers", Title: "Providers", Page: "providers", Description: "Enable provider status" },
   { Id: "models", Title: "Models", Page: "providers", Description: "Hide reorder favorite filter" },
@@ -2124,7 +2142,7 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
   ...HOST_SEARCH_ITEMS,
   {
     Id: PROVIDER_HEALTH_ID,
-    Title: "Provider health check interval",
+    Title: "Health check interval",
     Page: "providers",
     Description: "refresh provider status versions models background seconds",
   },
@@ -2155,8 +2173,14 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
     Page: "diagnostics",
     Description: "otel otlp telemetry export endpoints logs traces metrics grafana",
   },
-  { Id: "archivedThreads", Title: "Archived threads", Page: "archived", Description: "Unarchive" },
+  {
+    Id: ARCHIVED_THREADS_ID,
+    Title: "Archived threads",
+    Page: "archived",
+    Description: "Unarchive",
+  },
   { Id: "version", Title: "Version", Page: "about", Description: "Current version" },
+  { Id: "mobileApp", Title: "Mobile app", Page: "about", Description: "Phone or tablet" },
   { Id: "privacyPolicy", Title: "Privacy policy", Page: "about", Description: "Legal" },
   {
     Id: "openSourceLicenses",
@@ -2166,37 +2190,26 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
   },
 ];
 
-export function settingsSearchItems(): ISettingsSearchItem[] {
+/** Each row settings search finds, with the row's own id beside the one a result goes to. */
+export function settingsSearchRows(): (ISettingsSearchItem & { RowId: string })[] {
   const rows = Object.entries(SETTINGS_SECTIONS).flatMap(([page, sections]) =>
     sections.flatMap((section) =>
       sectionRows(section).map((row) => ({
+        RowId: row.Id,
         Id: row.SearchId ?? row.Id,
         Title: row.SearchTitle ?? row.Title,
         Page: page as ISettingsPageId,
-        Capability: row.Capability,
-        Description: `${section.Title} ${typeof row.Description === "string" ? row.Description : ""}`,
+        ...(row.Capability === undefined ? {} : { Capability: row.Capability }),
+        Words: [section.Title, typeof row.Description === "string" ? row.Description : ""],
       })),
     ),
   );
-  return [...rows, ...OTHER_SEARCH_ITEMS].map((item) => ({
-    Id: item.Id,
-    Title: item.Title,
-    Page: item.Page,
-    ...("Capability" in item && item.Capability !== undefined
-      ? { Capability: item.Capability }
-      : {}),
-    Text: `${item.Title} ${item.Description} ${settingsPageOf(item.Page)?.Label ?? ""}`.toLowerCase(),
+  const others = OTHER_SEARCH_ITEMS.map(({ Description, ...item }) => ({
+    ...item,
+    RowId: item.Id,
+    Words: [Description],
   }));
-}
-
-/** Title matches first, then any word of the row, its section or its page. */
-export function searchSettings(items: ISettingsSearchItem[], query: string): ISettingsSearchItem[] {
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [];
-  const matches = items.filter((item) => words.every((word) => item.Text.includes(word)));
-  const titled = (item: ISettingsSearchItem) =>
-    words.every((word) => item.Title.toLowerCase().includes(word)) ? 0 : 1;
-  return matches.toSorted((left, right) => titled(left) - titled(right));
+  return [...rows, ...others];
 }
 
 export const settingRows = (): ISettingRow[] =>
