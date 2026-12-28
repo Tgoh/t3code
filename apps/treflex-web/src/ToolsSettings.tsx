@@ -475,7 +475,7 @@ function ServerRow(props: {
         props.rounded ? "@max-[42rem]/tools-table:rounded-t-xl" : "",
       ].join(" ")}
     >
-      <div class="flex min-w-0 items-center gap-2">
+      <div class="flex min-w-0 items-center gap-x-2 @max-[42rem]/tools-table:flex-wrap">
         <ServerTitle
           name={name()}
           icon={props.server.icon}

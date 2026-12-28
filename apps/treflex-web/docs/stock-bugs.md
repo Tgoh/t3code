@@ -462,6 +462,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** seen on 2026-12-28 in headless Chromium, light and dark, at 1280 and 390 px. The cause wasn't found, and it wasn't tried in another browser.
 - **Treflex:** not affected; every match is coloured.
 
+## Tools: an unreachable server's name disappears on a phone
+
+- **Where:** the name and status row of `McpGatewayServerRow` in `apps/web/src/components/settings/ToolsSettingsPanel.tsx`, which doesn't wrap.
+- **What goes wrong:** at phone width Check again, Edit and Remove leave the name no room, so it isn't shown at all, and the word "Unreachable" runs under Check again.
+- **Status:** reproduced on 2026-12-28 at 390 px in Chromium.
+- **Treflex:** not affected; the status drops below the name.
+
 ## About: the Android button runs past its card on a phone
 
 - **Where:** the two store buttons in `apps/web/src/components/settings/MobileAppSettingsRow.tsx`, in a row that doesn't wrap.
