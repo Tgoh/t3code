@@ -59,7 +59,7 @@ export function ThreadFindBar(props: {
     if (!cannotStep()) void dispatch(stepFind, session, delta);
   };
   return (
-    <div class="absolute top-3 right-3 z-40 w-[min(280px,calc(100%-1.5rem))]">
+    <div class="absolute top-3 right-3 z-40 w-[min(var(--thread-details-panel-width),calc(100%-1.5rem))]">
       <InputGroup
         variant="popover"
         size="lg"

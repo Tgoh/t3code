@@ -114,8 +114,8 @@ type HandoffRequestItem = Extract<IWireTurnItem, { type: "handoff_request" }>;
 
 const CARD = "flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4";
 const ERROR = "text-xs text-destructive";
-const NOTE = "m-0 text-[12px] text-muted-foreground";
-const FIELD_LABEL = "block text-[12px] font-medium text-foreground";
+const NOTE = "m-0 text-[0.75rem] text-muted-foreground";
+const FIELD_LABEL = "block text-[0.75rem] font-medium text-foreground";
 
 const ACCESS: Record<AuthMcpClientAccess, { Label: string; Description: string }> = {
   "read-only": {
@@ -130,7 +130,7 @@ const accessLabel = (access: AuthMcpClientAccess) => ACCESS[access].Label;
 function OutcomeRow(props: { icon: Component; label: string; type: string; wrap?: boolean }) {
   return (
     <div
-      class={`flex min-h-6 min-w-0 gap-1.5 p-0.5 text-[14px] leading-6 text-secondary-label ${props.wrap ? "items-start" : "items-center"}`}
+      class={`flex min-h-6 min-w-0 gap-1.5 p-0.5 text-[0.875rem] leading-6 text-secondary-label ${props.wrap ? "items-start" : "items-center"}`}
       data-item-type={props.type}
     >
       <span class="inline-flex size-6 flex-none items-center justify-center text-muted-foreground [&_svg]:size-3.5">
@@ -211,7 +211,7 @@ function FeedbackCard(props: {
       when={pending()}
       fallback={
         <Collapsible open={open()} onOpenChange={setOpen} data-item-type={props.item.type}>
-          <CollapsibleTrigger class="flex min-h-6 w-full min-w-0 items-center gap-1.5 border-0 bg-transparent p-0.5 text-start text-[14px] leading-6 text-secondary-label">
+          <CollapsibleTrigger class="flex min-h-6 w-full min-w-0 items-center gap-1.5 border-0 bg-transparent p-0.5 text-start text-[0.875rem] leading-6 text-secondary-label">
             <span class="inline-flex size-6 flex-none items-center justify-center text-muted-foreground [&_svg]:size-3.5">
               <Dynamic
                 component={(() => {
@@ -984,13 +984,13 @@ const PendingLinkBody = (props: { item: LinkRequestItem } & { state: IItemReques
   return (
     <div class={CARD} data-item-type={props.item.type}>
       <div class="flex min-w-0 flex-col gap-1">
-        <p class="m-0 text-[14px] font-medium text-foreground">
+        <p class="m-0 text-[0.875rem] font-medium text-foreground">
           {picksMachine(props.item)
             ? "Link a machine to this environment"
             : `Link ${linkRequestTargetName(props.item)} to this environment`}
         </p>
         <Show when={props.item.reason.trim()}>
-          <p class="m-0 text-[14px] text-muted-foreground">{props.item.reason}</p>
+          <p class="m-0 text-[0.875rem] text-muted-foreground">{props.item.reason}</p>
         </Show>
       </div>
       <Show when={opened() === null && requestItemAnswerError()}>

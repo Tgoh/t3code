@@ -577,6 +577,17 @@ const APPEARANCE: ISettingsSection[] = [
         },
         Applied: true,
       }),
+      clientRow("htmlPreviewWidth", {
+        Id: "htmlPreviewWidth",
+        Title: "HTML preview width",
+        Description:
+          "Let HTML previews in a chat grow wider than its messages, which stay centered.",
+        Control: {
+          Kind: "select",
+          Options: options({ chat: "Match chat", wide: "Wide", full: "Full" }),
+        },
+        Applied: true,
+      }),
       clientRow("effortDisplay", {
         Id: "effortDisplay",
         Title: "Effort display",
@@ -2006,7 +2017,7 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
     Id: "fontFamilySans",
     Title: "Interface font",
     Page: "appearance",
-    Description: "Typography typeface family text",
+    Description: "Typography typeface family size text",
   },
   {
     Id: "fontFamilyCode",

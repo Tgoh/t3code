@@ -477,6 +477,7 @@ function* openTerminalList(draft: IEnvironment): ActionGenerator {
 export const init = action(function* init(draft: IEnvironment): ActionGenerator {
   yield* registerDataSource(draft, "Replica", draft.Replica);
   yield* registerDataSource(draft, "Selection", draft.Local);
+  yield* registerDataSource(draft, "Connection", draft);
   bind(draft, EnvironmentReceiver);
   yield* followDevice(draft);
   yield* followStash(draft);

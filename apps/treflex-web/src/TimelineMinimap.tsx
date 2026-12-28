@@ -18,6 +18,7 @@ import {
 import OpenThread, { timelineItem } from "./OpenThread";
 import { showsUserMessage } from "./timelineLayout";
 import { Button } from "./ui/Button";
+import { rootFontSize } from "./ui/rootFontSize";
 
 const MARK =
   "pointer-events-none absolute left-0 h-0.5 w-6 origin-left -translate-y-1/2 rounded-full transition-transform duration-150 after:absolute after:inset-0 after:rounded-full after:bg-foreground/55 after:opacity-0 after:transition-opacity after:duration-150 data-in-view:after:opacity-100";
@@ -133,7 +134,9 @@ export function TimelineMinimap(props: {
     };
   });
 
-  const height = () => railHeight(messages().length, geometry()?.Height ?? 0);
+  const height = createMemo(() =>
+    railHeight(messages().length, geometry()?.Height ?? 0, rootFontSize()),
+  );
   const marks = () => markCount(messages().length, height());
   const active = () => {
     const held = pointed();

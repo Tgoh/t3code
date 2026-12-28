@@ -612,20 +612,51 @@ describe("changesTotals", () => {
 });
 
 describe("detailsLayout", () => {
-  const at = (width: number, open = true) =>
-    detailsLayout({ Width: width, Height: 800, Padding: 48, MaxChatWidth: 736, Open: open });
+  const at = (
+    width: number,
+    open = true,
+    more: Partial<Parameters<typeof detailsLayout>[0]> = {},
+  ) =>
+    detailsLayout({
+      Width: width,
+      Height: 800,
+      FontSize: 16,
+      ChatWidth: "comfortable",
+      PreviewWidth: "chat",
+      Open: open,
+      ...more,
+    });
+
+  it("asks for more room as the interface font grows", () => {
+    expect(at(1253, true, { FontSize: 20 }).Inline).toBe(false);
+    expect(at(1254, true, { FontSize: 20 }).Inline).toBe(true);
+  });
+
+  it("clears the card with a wide or full chat too", () => {
+    expect(at(1400, true, { ChatWidth: "wide" })).toMatchObject({ LaneWidth: 1028, Shift: -138 });
+    expect(at(1400, true, { ChatWidth: "full" })).toMatchObject({ LaneWidth: 1028, Shift: -138 });
+  });
 
   it("pins the card only where the chat keeps its minimum width beside it", () => {
-    expect(at(1011)).toEqual({ Inline: false, Shift: 0, LaneWidth: null });
+    expect(at(1011)).toEqual({ Inline: false, Shift: 0, LaneWidth: null, Preview: null });
     expect(at(1012).Inline).toBe(true);
-    expect(at(1012, false)).toEqual({ Inline: true, Shift: 0, LaneWidth: null });
+    expect(at(1012, false)).toEqual({ Inline: true, Shift: 0, LaneWidth: null, Preview: null });
+  });
+
+  it("widens an HTML preview around the chat, as far as the card allows", () => {
+    expect(at(1600, false, { PreviewWidth: "wide" }).Preview).toEqual({
+      Offset: -208,
+      Width: 1152,
+    });
+    expect(at(1400, true, { PreviewWidth: "full" }).Preview).toEqual({ Offset: -284, Width: 1028 });
+    expect(at(390, false, { PreviewWidth: "full" }).Preview).toBeNull();
   });
 
   it("narrows and moves the lane left to clear the card, and leaves a wide one centred", () => {
     const narrow = at(1100);
     expect(narrow.LaneWidth).toBe(728);
     expect(narrow.Shift).toBe(-138);
-    expect(at(2000)).toEqual({ Inline: true, Shift: 0, LaneWidth: null });
+    expect(at(2000)).toEqual({ Inline: true, Shift: 0, LaneWidth: null, Preview: null });
   });
 });
 

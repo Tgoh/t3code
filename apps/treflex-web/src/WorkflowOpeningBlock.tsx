@@ -19,6 +19,7 @@ import { memberDetail } from "./subagentsOverview";
 import ThreadSession, { toggleRowExpanded } from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { cleanupRef } from "./ui/cleanupRef";
+import { rootFontSize } from "./ui/rootFontSize";
 import { hoverCard } from "./ui/Tooltip";
 import { scriptMarkdown } from "./workflowOpening";
 
@@ -208,8 +209,7 @@ function Script(props: { id: string; script: string }) {
   // Opening a fold at least doubles what's on screen, as useTallEnoughToFold.ts has it.
   const measure = cleanupRef((content: HTMLElement) => {
     const observer = new ResizeObserver(() => {
-      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-      setTall(content.offsetHeight >= FOLDED_HEIGHT_REM * 2 * rem);
+      setTall(content.offsetHeight >= FOLDED_HEIGHT_REM * 2 * rootFontSize());
     });
     observer.observe(content);
     return () => observer.disconnect();

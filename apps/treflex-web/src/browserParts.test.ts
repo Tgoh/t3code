@@ -66,6 +66,8 @@ describe("the player over the chat", () => {
     stage: { width, height },
     padding: 20,
     maxChatWidth: 768,
+    minChatWidth: 640,
+    maxPreviewWidth: 1152,
     composerHeight: 132,
     card: null,
   });
@@ -84,8 +86,15 @@ describe("the player over the chat", () => {
 
   it("starts at the top on a phone, where the chat can't move clear of it", () => {
     const layout = floatLayout({ width: null, place: null, source }, on(390, 792));
-    expect(layout.Lane).toEqual({ Shift: 0, LaneWidth: 350 });
+    expect(layout.Lane).toEqual({ Shift: 0, LaneWidth: 350, Preview: null });
     expect(layout.Frame).toEqual({ x: 58, y: 12, width: 320, height: 200 });
+  });
+
+  it("keeps a wide HTML preview clear of a player on either side", () => {
+    const previewAt = (x: number) =>
+      floatLayout({ width: 240, place: { x, y: 200 }, source }, on(1600, 900)).Lane.Preview;
+    expect(previewAt(12)).toEqual({ Offset: -152, Width: 1152 });
+    expect(previewAt(1348)).toEqual({ Offset: -232, Width: 1152 });
   });
 
   it("never covers the message box, wherever it's dragged and however wide", () => {

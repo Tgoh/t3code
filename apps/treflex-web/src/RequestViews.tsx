@@ -625,7 +625,7 @@ const PendingQuestionBody = (
                             </button>
                             <Show when={option.preview}>
                               {(preview) => (
-                                <div class="pt-0 pr-2 pb-1.5 pl-9 text-foreground/70 sm:pl-8 [&_.chat-markdown]:text-xs! [&_.chat-markdown]:text-inherit!">
+                                <div class="pt-0 pr-2 pb-1.5 pl-9 text-foreground/70 sm:pl-8 [&_.chat-markdown]:text-xs! [&_.chat-markdown]:text-inherit! [&_.chat-markdown_pre:has(>code)]:text-(length:--font-size-code,12px)!">
                                   <Markdown text={preview()} fromUser />
                                 </div>
                               )}

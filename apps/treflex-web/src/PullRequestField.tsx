@@ -27,12 +27,13 @@ import {
 import { Button } from "./ui/Button";
 import { createPopup, type ISide } from "./ui/floating";
 import { Presence } from "./ui/Presence";
+import { rootFontSize } from "./ui/rootFontSize";
 import { Textarea } from "./ui/Textarea";
 import { Toggle, ToggleGroup } from "./ui/ToggleGroup";
 
 const LIMIT = 8;
 /** About a full list, which the side it opens on is picked for. */
-const LIST_HEIGHT = 320;
+const LIST_HEIGHT_REM = 20;
 
 const isComposing = (event: KeyboardEvent) => event.isComposing || event.keyCode === 229;
 
@@ -137,7 +138,8 @@ function SuggestionPopup(props: {
   const anchor = untrack(() => props.anchor);
   const box = anchor.getBoundingClientRect();
   const below = window.innerHeight - box.bottom;
-  const side: ISide = below < LIST_HEIGHT && box.top > below ? "top" : "bottom";
+  const side: ISide =
+    below < LIST_HEIGHT_REM * rootFontSize() && box.top > below ? "top" : "bottom";
   const popup = createPopup({
     anchor,
     trigger: anchor,
