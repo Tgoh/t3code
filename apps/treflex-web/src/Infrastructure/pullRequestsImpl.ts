@@ -26,6 +26,7 @@ import {
   type IPullRequestReference,
   labelPullRequestEffect,
   pullRequestActivityEffect,
+  pullRequestArtifactsEffect,
   pullRequestBreakdownEffect,
   pullRequestChecksEffect,
   pullRequestDetailEffect,
@@ -103,6 +104,17 @@ export const pullRequestImplementations = [
     onceConnected(
       input.EnvironmentId,
       request(WS_METHODS.pullRequestsActivity, refOf(input.Reference)),
+    ),
+  ),
+  implementation(pullRequestArtifactsEffect, (input) =>
+    onceConnected(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsArtifacts, {
+        ...refOf(input.Reference),
+        page: input.Page,
+        ...(input.Head === undefined ? {} : { headSha: input.Head }),
+        ...(input.Html === undefined ? {} : { html: input.Html }),
+      }),
     ),
   ),
   implementation(pullRequestStackEffect, (input) =>

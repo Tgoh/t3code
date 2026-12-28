@@ -45,6 +45,8 @@ import {
   refreshPullRequest,
   setPullRequestView,
 } from "./PullRequest";
+import { artifactsUrl } from "./PullRequestArtifacts";
+import { PullRequestArtifactsTab } from "./PullRequestArtifactsTab";
 import { checkLabel, checksState, checksSummary, groupChecks } from "./pullRequestChecks";
 import {
   ApproveWorkflowsButton,
@@ -107,6 +109,7 @@ import { Toggle, ToggleGroup } from "./ui/ToggleGroup";
 const TABS: { Value: IPullRequestTab; Label: string }[] = [
   { Value: "summary", Label: "Summary" },
   { Value: "timeline", Label: "Timeline" },
+  { Value: "artifacts", Label: "Artifacts" },
 ];
 
 const counted = (count: number, noun: string) =>
@@ -1029,7 +1032,12 @@ const foldedTabs = new Set<string>();
 function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) {
   const dispatch = useDispatch();
   const standing = usePullRequestStanding(props);
-  const tab = () => props.panel.Tab;
+  const tabs = createMemo(() =>
+    TABS.filter((held) => held.Value !== "artifacts" || artifactsUrl(props.detail) !== null),
+  );
+  // The pick is kept for a pull request that can show it.
+  const tab = () =>
+    tabs().some((held) => held.Value === props.panel.Tab) ? props.panel.Tab : "summary";
   const foldKey = (of: IPullRequestTab) => `${props.panel.$Id}:${of}`;
   const scrolled = (name: string) => lastScroll(scrollName(props.panel, name)) > 0;
   const [folds, setFolds] = createSignal(
@@ -1037,6 +1045,7 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
       summary: foldedTabs.has(foldKey("summary")) && scrolled("summary"),
       timeline:
         foldedTabs.has(foldKey("timeline")) && scrolled(`timeline:${props.panel.TimelineOrder}`),
+      artifacts: false,
     })),
   );
   const folded = () => folds()[tab()];
@@ -1118,11 +1127,15 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
               void dispatch(setPullRequestView, props.panel.$Id, { Tab: picked.Value });
             }}
           >
-            <For each={TABS}>{(held) => <Toggle value={held.Value}>{held.Label}</Toggle>}</For>
+            <For each={tabs()}>{(held) => <Toggle value={held.Value}>{held.Label}</Toggle>}</For>
           </ToggleGroup>
           <Show
             when={tab() === "summary"}
-            fallback={<TimelineCounts panel={props.panel} detail={props.detail} />}
+            fallback={
+              <Show when={tab() === "timeline"}>
+                <TimelineCounts panel={props.panel} detail={props.detail} />
+              </Show>
+            }
           >
             <Show
               when={props.panel.ChecksError === undefined && standing.can("approve-workflows")}
@@ -1145,6 +1158,9 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
           </Pane>
           <Pane mounted={mounted("timeline")} front={tab() === "timeline"}>
             <PullRequestTimelineTab onScroll={(scroller) => onScroll("timeline", scroller)} />
+          </Pane>
+          <Pane mounted={mounted("artifacts")} front={tab() === "artifacts"}>
+            <PullRequestArtifactsTab />
           </Pane>
           <PullRequestComposer />
         </PullRequestPage>

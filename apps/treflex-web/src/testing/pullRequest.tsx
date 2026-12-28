@@ -33,7 +33,11 @@ globalThis.IntersectionObserver ??= class {
   unobserve() {}
   disconnect() {}
 } as never;
-window.matchMedia ??= (() => ({ matches: false })) as never;
+window.matchMedia ??= (() => ({
+  matches: false,
+  addEventListener() {},
+  removeEventListener() {},
+})) as never;
 
 const realNow = performance.now.bind(performance);
 

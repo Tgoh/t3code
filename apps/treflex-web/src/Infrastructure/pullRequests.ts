@@ -1,6 +1,7 @@
 import type {
   PullRequestActionInput,
   PullRequestActivity,
+  PullRequestArtifacts,
   PullRequestChangeBreakdown,
   PullRequestChecks,
   PullRequestCommentUpdateInput,
@@ -56,6 +57,15 @@ interface IForgetPullRequestEffect extends Effect, IPullRequestRead {
 
 interface IPullRequestStackEffect extends Effect, IPullRequestRead {
   $Type: "pullRequestStack";
+}
+
+interface IPullRequestArtifactsEffect extends Effect, IPullRequestRead {
+  $Type: "pullRequestArtifacts";
+  Page: number;
+  /** The commit they're for. */
+  Head?: string;
+  /** Asks for one artifact's HTML as well. */
+  Html?: { number: number; updatedAt: string };
 }
 
 interface IPullRequestBreakdownEffect extends Effect, IPullRequestRead {
@@ -168,6 +178,12 @@ export const pullRequestStackEffect = defineEffect<
   IPullRequestStackEffect,
   PullRequestStack | null
 >("pullRequestStack");
+
+/** A page of the reports and pages its checks left on the host. */
+export const pullRequestArtifactsEffect = defineEffect<
+  IPullRequestArtifactsEffect,
+  PullRequestArtifacts
+>("pullRequestArtifacts");
 
 /** How its changes split into code, tests and the rest, or null when the host can't say. */
 export const pullRequestBreakdownEffect = defineEffect<

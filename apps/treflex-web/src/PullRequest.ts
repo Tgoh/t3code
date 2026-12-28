@@ -39,6 +39,11 @@ import {
 } from "./Infrastructure/pullRequests";
 import { ServerError } from "./Infrastructure/serverError";
 import { listBranchesEffect } from "./Infrastructure/sourceControlEffects";
+import {
+  followArtifacts,
+  type IPullRequestArtifacts,
+  refreshArtifacts,
+} from "./PullRequestArtifacts";
 import { type IActing, type IReacting, unsettledReactions } from "./pullRequestRules";
 
 declare module "treflex" {
@@ -47,7 +52,7 @@ declare module "treflex" {
   }
 }
 
-export type IPullRequestTab = "summary" | "timeline";
+export type IPullRequestTab = "summary" | "timeline" | "artifacts";
 export type IActivityOrder = "newest" | "oldest";
 export type IStackAction = Extract<
   PullRequestAction,
@@ -83,6 +88,8 @@ export interface IPullRequestPanel extends Entity<IPullRequestPanel>, IPullReque
   Activity: PullRequestActivity | null;
   ActivityError?: string;
   ActivityReadAt: number;
+  /** Null until their tab has been in front. */
+  Artifacts: IPullRequestArtifacts | null;
   Following: boolean;
   /** Reads again once it's on screen. */
   Stale: boolean;
@@ -156,6 +163,7 @@ export const getDefaultPullRequestPanel = (
   Missing: false,
   Activity: null,
   ActivityReadAt: 0,
+  Artifacts: null,
   Following: false,
   Stale: true,
   SeenHead: null,
@@ -213,6 +221,7 @@ export const loadPullRequest = action(
     if (draft.MaintainerEdits?.Saving === false) draft.MaintainerEdits = null;
     if (detail === null) return;
     draft.SeenHead ??= detail.headSha ?? null;
+    yield* followArtifacts(draft);
     if (yield* readsStacks(draft)) yield* handOff(loadStack(draft));
     if (draft.DefaultBranch === null) yield* handOff(loadDefaultBranch(draft));
     if (lastUpdatedAt === undefined) return;
@@ -305,6 +314,7 @@ export const refreshPullRequest = action(function* refreshPullRequest(
 ): OpenGenerator {
   // The reads after it say what's wrong with the server, if anything is.
   yield* attempt(open(forgetPullRequestEffect(pullRequestTarget(draft))), ServerError);
+  yield* refreshArtifacts(draft);
   yield* handOff(loadActivity(draft));
   yield* handOff(loadPullRequest(draft));
 });
@@ -314,6 +324,7 @@ export const setPullRequestView = action(function* setPullRequestView(
   view: Partial<Omit<IPullRequestView, "Opened">>,
 ): ActionGenerator {
   Object.assign(draft, view);
+  yield* followArtifacts(draft);
 });
 
 export const setSectionOpen = action(function* setSectionOpen(
