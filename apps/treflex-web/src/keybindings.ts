@@ -41,7 +41,7 @@ function evaluateWhen(node: KeybindingWhenNode, context: Record<string, boolean>
   }
 }
 
-function conflictKey(shortcut: KeybindingShortcut, platform: string): string {
+export function conflictKey(shortcut: KeybindingShortcut, platform: string): string {
   const useMetaForMod = isMacPlatform(platform);
   return [
     shortcut.key,

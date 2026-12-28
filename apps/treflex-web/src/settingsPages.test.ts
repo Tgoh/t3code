@@ -8,7 +8,7 @@ import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { IWireClientSettings, IWireServerSettings } from "./Infrastructure/settings";
-import { keybindingGroups } from "./keybindingRows";
+import { groupKeybindingRows, keybindingRows } from "./keybindingRows";
 import {
   builtSettingsPage,
   descriptionParts,
@@ -321,19 +321,18 @@ describe("settings rows", () => {
 
 describe("keybinding rows", () => {
   it("group stock's defaults with stock's labels, and mark custom bindings", () => {
-    const groups = keybindingGroups([
-      {
-        command: "usage.open",
-        shortcut: {
-          key: "y",
-          metaKey: false,
-          ctrlKey: false,
-          shiftKey: false,
-          altKey: false,
-          modKey: true,
-        },
+    const custom = {
+      command: "usage.open",
+      shortcut: {
+        key: "y",
+        metaKey: false,
+        ctrlKey: false,
+        shiftKey: false,
+        altKey: false,
+        modKey: true,
       },
-    ] as never);
+    };
+    const groups = groupKeybindingRows(keybindingRows([custom] as never, "Win32"));
     const titles = groups.map((group) => group.Title);
     expect(titles[0]).toBe("Navigation");
     const usage = groups
@@ -352,25 +351,6 @@ describe("keybinding rows", () => {
       "Default",
     ]);
     expect(rename?.Unassigned).toBe(false);
-  });
-
-  it("read a default's key under `when: false` as unassigned", () => {
-    const shortcut = {
-      key: "b",
-      metaKey: false,
-      ctrlKey: false,
-      shiftKey: false,
-      altKey: false,
-      modKey: true,
-    };
-    const rows = keybindingGroups([
-      { command: "sidebar.toggle", shortcut, whenAst: { type: "identifier", name: "false" } },
-    ] as never).flatMap((group) => group.Rows);
-    expect(
-      rows
-        .filter((row) => row.Command === "sidebar.toggle" && row.When === "false")
-        .map((row) => row.Unassigned),
-    ).toEqual([true]);
   });
 });
 

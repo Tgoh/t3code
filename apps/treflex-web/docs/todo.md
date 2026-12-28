@@ -81,7 +81,7 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
   - Environments: build with the multi-machine work.
   - With it, **threads on a linked environment,** what's left of side threads. The server and contracts already have the four `peerLinks` reads, which need only the read permission. The main cost is that open threads are keyed by id within one environment. Without a second connection such a thread is read-only, and stock's "Connect to interact" has nothing to connect to.
   - SnapShots: desktop only, so build it if this client ever runs in the desktop app.
-  - Built pages with parts missing: editing in Keybindings; the model pickers in Threads; the icon, new-thread defaults, actions and checkout grouping in Projects; themes, fonts and the other display settings in Appearance; the archive's right-click menu; model roles in Source control.
+  - Built pages with parts missing: the model pickers in Threads; the icon, new-thread defaults, actions and checkout grouping in Projects; themes, fonts and the other display settings in Appearance; the archive's right-click menu; model roles in Source control.
 - **Usage.** On the Usage page: price overrides, the model detail dialog, the chart's tooltip, the speed note, ChatGPT shared usage and the page's own shortcuts. In the limits view: pooling a provider's accounts. In a thread: the usage limit recovery banner.
 - **Voice input.** Cloud destinations, transcript cleanup, the dictionary, language, microphone and hardware settings, hold to talk, and dictating into a question's own answer and the comment cards.
 - **Chat and timeline.** The minimap, the scroll-to-end summary, automation titles and their link, guest names, the timestamp setting and "Open settings" in the palette.

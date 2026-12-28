@@ -87,6 +87,12 @@ function triggerClass(variant: ITriggerVariant, size: ITriggerSize, callClass?: 
   return [...kept, TRIGGER_SIZE[size].class, callClass ?? ""].join(" ").trim();
 }
 
+/** The default trigger's look, for a button that opens something other than a select. */
+export const selectTriggerClass = (size: ITriggerSize, callClass?: string) =>
+  triggerClass("default", size, callClass);
+
+export const SelectChevron = () => <ChevronDown aria-hidden="true" class={ICON} />;
+
 const glassClass = (matchTriggerWidth: boolean) =>
   matchTriggerWidth ? `${GLASS} min-w-(--anchor-width)` : GLASS;
 

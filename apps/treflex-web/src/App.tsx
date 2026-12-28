@@ -522,6 +522,8 @@ const EnvironmentViewBody = () => {
     // The file editor's field is inside a shadow root, whose host is the event's target out here.
     editableFocus = isEditable(event.composedPath()[0] ?? event.target),
   ) => {
+    if (event.target instanceof Element && event.target.closest("[data-keybinding-capture]"))
+      return null;
     const terminalFocus = terminalOwner(event.target) !== null;
     const command = resolveShortcutCommand(
       event,
