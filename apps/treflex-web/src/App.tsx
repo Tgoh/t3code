@@ -104,6 +104,7 @@ import { TerminalPanel, useTerminalMenuItem } from "./TerminalPanel";
 import { ThreadBanners } from "./ThreadBanners";
 import { CHAT_STAGE, ThreadView } from "./ThreadView";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/Empty";
+import { MiddleTruncate } from "./ui/MiddleTruncate";
 import { BREADCRUMB, CRUMB_MUTED, CRUMB_SEPARATOR, CRUMB_TITLE, PageHeader } from "./ui/PageHeader";
 import { Presence, usePresence } from "./ui/Presence";
 import { SheetBackdrop } from "./ui/Sheet";
@@ -222,7 +223,9 @@ const NewThreadViewBody = () => {
               project={environmentState().Replica.Shell.Projects[sessionProjectId() ?? ""]}
               size={14}
             />
-            <span class={CRUMB_MUTED}>{projectName()}</span>
+            <span class={CRUMB_MUTED}>
+              <MiddleTruncate value={projectName()} />
+            </span>
             <span class={CRUMB_SEPARATOR}>/</span>
             <h1 class={CRUMB_TITLE}>New thread</h1>
           </div>

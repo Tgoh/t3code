@@ -110,6 +110,7 @@ import { endText, isTracing, trace, traceScroll } from "./scrollTrace";
 import { checklistRows, TurnStatus, useChecklist } from "./TurnStatus";
 import { Button } from "./ui/Button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/Empty";
+import { MiddleTruncate } from "./ui/MiddleTruncate";
 import { BREADCRUMB, CRUMB_MUTED, CRUMB_SEPARATOR, CRUMB_TITLE, PageHeader } from "./ui/PageHeader";
 import { newThread, startSideChat, threadCommand } from "./Environment";
 import { toggleViewportDebug } from "./Preferences";
@@ -1156,7 +1157,9 @@ const ThreadBodyBody = () => {
                       project={environmentState().Replica.Shell.Projects[sessionProjectId() ?? ""]}
                       size={14}
                     />
-                    <span class={`${CRUMB_MUTED} group-hover/crumb:text-foreground`}>{name()}</span>
+                    <span class={`${CRUMB_MUTED} group-hover/crumb:text-foreground`}>
+                      <MiddleTruncate value={name()} showTitle={false} />
+                    </span>
                   </button>
                   <span class={CRUMB_SEPARATOR}>/</span>
                 </>

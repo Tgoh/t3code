@@ -534,7 +534,7 @@ function SubagentRow(props: { row: ISubagentsRow; depth?: number; panel: IPanel 
                     {(name) => (
                       <span class="inline-flex max-w-28 min-w-0 shrink-0 items-center gap-0.5 font-mono">
                         <GitBranch aria-hidden="true" class="size-2.5 shrink-0" />
-                        <MiddleTruncate value={name()} />
+                        <MiddleTruncate value={name()} showTitle={false} />
                       </span>
                     )}
                   </Show>

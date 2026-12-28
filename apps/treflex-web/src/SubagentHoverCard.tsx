@@ -110,7 +110,7 @@ export function SubagentHoverCard(props: ISubagentHoverCard) {
             <div class={LINE}>
               <Dynamic component={held.Branch ? GitBranch : Folder} class="size-3 shrink-0" />
               <span class="sr-only">{held.Label}</span>
-              <MiddleTruncate value={held.Value} />
+              <MiddleTruncate value={held.Value} showTitle={false} />
             </div>
           )}
         </For>
@@ -118,7 +118,7 @@ export function SubagentHoverCard(props: ISubagentHoverCard) {
           {(text) => (
             <div class={LINE}>
               <Terminal class="size-3 shrink-0" />
-              <MiddleTruncate value={text()} />
+              <MiddleTruncate value={text()} showTitle={false} />
             </div>
           )}
         </Show>

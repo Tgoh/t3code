@@ -241,7 +241,7 @@ export function SubagentCard(props: ICardProps) {
           data-failed={failed() ? "" : undefined}
         >
           <Show when={isPath(detail() ?? "")} fallback={detail() ?? statusLabel()}>
-            <MiddleTruncate value={detail() ?? ""} />
+            <MiddleTruncate value={detail() ?? ""} showTitle={false} />
           </Show>
         </span>
       </span>

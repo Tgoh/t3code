@@ -530,7 +530,7 @@ function BaseBranch(props: { detail: PullRequestDetail; standing: IStanding; ico
         <Layers role="img" aria-label="Stacked pull request" class="size-3 shrink-0" />
       </Show>
       <code class="flex min-w-0">
-        <MiddleTruncate value={props.detail.baseBranch} />
+        <MiddleTruncate value={props.detail.baseBranch} showTitle={false} />
       </code>
     </>
   );
@@ -750,7 +750,7 @@ const FoldedBody = (props: { detail: PullRequestDetail; standing: IStanding }) =
       <BaseBranch detail={props.detail} standing={props.standing} iconClass="size-3" />
       <ReceivesFrom class="size-3" />
       <code class="flex min-w-0 flex-1" data-tip={props.detail.headBranch}>
-        <MiddleTruncate value={props.detail.headBranch} />
+        <MiddleTruncate value={props.detail.headBranch} showTitle={false} />
       </code>
     </span>
     <span class="ml-auto inline-flex shrink-0 items-baseline justify-end gap-2 text-2xs">
