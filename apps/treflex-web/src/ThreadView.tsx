@@ -119,7 +119,12 @@ import ThreadSession, {
   searchRoot,
   toggleRightPanel,
 } from "./ThreadSession";
-import { type IResponseSegments, segmentResponses, startsResponse } from "./timelineLayout";
+import {
+  type IResponseSegments,
+  segmentResponses,
+  showsUserMessage,
+  startsResponse,
+} from "./timelineLayout";
 import { childRequestKey, runlessWorkStartedAt } from "./subagents";
 import { TaskTitles } from "./TaskTitles";
 import { findStart, type IRowMatch, type ITimelinePainter, paintTimeline } from "./timelineFind";
@@ -913,13 +918,16 @@ const ThreadConversationBody = (
   };
   // History pages the server sent before the thread expired aren't fetched again, so a place
   // in them is gone and the return follows the end instead.
-  let restoring = saved !== null;
+  let restoring =
+    saved !== null ||
+    untrack(() => environmentState().Local.ClientSettings?.openThreadsAtLastUserMessage === true);
+  const restoreOffset = saved?.Offset ?? TURN_OFFSET;
   // Rows can still be growing when the place is put back, which moves it or clamps the scroll
   // short, so it's put back again as they grow, until the reader scrolls.
   let holding: HTMLElement | null = null;
   const putBack = () => {
-    if (holding === null || saved === null || !holding.isConnected) return;
-    scroller.scrollBy(0, offsetOf(holding) - saved.Offset);
+    if (holding === null || !holding.isConnected) return;
+    scroller.scrollBy(0, offsetOf(holding) - restoreOffset);
     wrote();
     lastFromEnd = fromEnd();
     pickAnchor();
@@ -930,8 +938,18 @@ const ThreadConversationBody = (
   };
   createEffect(
     () => {
-      if (!restoring || saved === null) return null;
+      if (!restoring) return null;
       const ids = timeline().Ids;
+      if (saved === null) {
+        if (ids.length === 0) return null;
+        const last = untrack(() => ids.findLast((id) => showsUserMessage(threadState(), id, ids)));
+        if (last === undefined) return { End: true };
+        const at = ids.indexOf(last);
+        // With nothing above the row, it couldn't come down as far as its offset.
+        if (at > timeline().First || reachedTop()) return { Message: last };
+        stuck();
+        return { Grow: grow(at) };
+      }
       if (responses()?.Starts.includes(saved.RowId)) return { Found: saved.RowId };
       if (ids.includes(saved.RowId)) {
         // The Grow step reads it, so a change re-runs the step.
@@ -946,6 +964,17 @@ const ThreadConversationBody = (
         holding = content.querySelector(`[data-response="${CSS.escape(step.Found)}"]`);
         if (holding === null) return;
         restoring = false;
+        putBack();
+      } else if ("Message" in step) {
+        restoring = false;
+        const row = content.querySelector(`[data-user-message="${CSS.escape(step.Message)}"]`);
+        // Its observer hasn't run yet, and the height decides whether the row can reach the top.
+        stage.style.setProperty("--composer-height", `${lane.offsetHeight}px`);
+        // Too near the end to reach the top, so the thread follows its end as usual.
+        if (row === null || offsetOf(row) - TURN_OFFSET > fromEnd()) return;
+        holding = row as HTMLElement;
+        // oxlint-disable-next-line t3code/no-effect-writes-own-source -- only the Grow step reads stuck, and it must rerun on a change
+        setStuck(false);
         putBack();
       } else if ("Grow" in step) {
         growTo(step.Grow, untrack(stuck));
