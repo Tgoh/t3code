@@ -108,15 +108,30 @@ export const signInStatusEffect = defineEffect<ISignInStatusEffect, ISignInStatu
 
 const SIGN_IN = "/api/voice/cloud/openrouter/sign-in";
 
-async function startSignIn(): Promise<ISignIn> {
+/**
+ * Whether the page opened, as `openExternal` in apps/web/src/localApi.ts does it: with `noopener`,
+ * `open` answers null even when it worked, which would hide a blocked pop-up.
+ */
+function openPage(url: string): boolean {
+  const opened = isWebUrl(url) ? window.open("", "_blank") : null;
+  if (opened === null) return false;
+  opened.opener = null;
+  const link = opened.document.createElement("a");
+  link.href = url;
+  link.rel = "noreferrer";
+  opened.document.body.append(link);
+  link.click();
+  return true;
+}
+
+export async function startSignIn(): Promise<ISignIn> {
   const callback = new URL("/api/voice/cloud/openrouter/callback", location.origin);
   const returns = callback.protocol === "https:" || callback.hostname === "localhost";
   const { authorizationUrl, state } = decodeSignIn(
     await voiceJson(SIGN_IN, voicePost({ callbackUrl: returns ? callback.toString() : null })),
   );
-  if (!isWebUrl(authorizationUrl))
+  if (!openPage(authorizationUrl))
     throw serverFailure("Couldn’t start signing in with OpenRouter. Try again.");
-  window.open(authorizationUrl, "_blank", "noopener,noreferrer");
   return { State: state, PasteCode: !returns };
 }
 
