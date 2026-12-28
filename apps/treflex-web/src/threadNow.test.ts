@@ -1,20 +1,22 @@
 import { settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { IForceStop, IForceStopped } from "./Infrastructure/commandEffects";
+import type { IForceStop, IForceStopped, IStartTurn } from "./Infrastructure/commandEffects";
 import { serverFailure } from "./Infrastructure/serverError";
-import type { IWireShellItem } from "./Infrastructure/wire";
+import type { IWireShellItem, IWireThreadItem } from "./Infrastructure/wire";
 import { connect } from "./testing/server";
 import {
   commandItem,
   emptyProjection,
+  event,
   localRow,
   run,
   snapshotOf,
   thread,
   THREAD_ID,
 } from "./testing/threadFixture";
-import { forceStop, threadNow } from "./threadNow";
+import { forceStop, threadGoal, threadNow } from "./threadNow";
+import { controlGoal, setDraft } from "./ThreadSession";
 
 const START = "2026-01-01T00:00:00.000Z";
 
@@ -49,6 +51,7 @@ async function opened({
   items = [],
   rows = items,
   forceStopped = () => ({ Outcome: "released", SharedWith: 0 }),
+  startTurn = () => {},
 }: {
   children?: object[];
   parent?: object;
@@ -56,8 +59,9 @@ async function opened({
   items?: ReturnType<typeof commandItem>[];
   rows?: ReturnType<typeof commandItem>[];
   forceStopped?: (effect: IForceStop) => IForceStopped;
+  startTurn?: (effect: IStartTurn) => void;
 } = {}) {
-  const server = await connect({ commands: { forceStop: forceStopped } });
+  const server = await connect({ commands: { forceStop: forceStopped, startTurn } });
   await server.sendShell({
     kind: "snapshot",
     snapshot: {
@@ -157,6 +161,25 @@ describe("threadNow", () => {
     expect(older.now().Stop).toBeNull();
   });
 
+  it("follows a Stop that arrives while the thread is open", async () => {
+    const at = await opened({ runs: [run("run-1", 1, "running")] });
+    const receive = async (sequence: number, item: ReturnType<typeof commandItem>) => {
+      await at.server.sendThread({
+        kind: "event",
+        sequence,
+        event: event("turn-item.updated", item),
+      } as unknown as IWireThreadItem);
+      await settled();
+    };
+    expect(at.now().Stop).toBeNull();
+    await receive(2, interrupt("stop", "run-1", 1));
+    expect(at.now().Stop?.Unresponsive).toBe(false);
+    await receive(3, interrupt("stop", "run-1", 1, { unresponsiveAt: START }));
+    expect(at.now().Stop?.Unresponsive).toBe(true);
+    await receive(4, interrupt("done", "run-1", 2, { type: "run_interrupt_result" }));
+    expect(at.now().Stop).toBeNull();
+  });
+
   it("finds a Stop the snapshot sent outside its window", async () => {
     const at = await opened({
       runs: [run("run-1", 1, "running")],
@@ -174,6 +197,38 @@ describe("threadNow", () => {
       parent: { pendingBackgroundTasks: [{ taskId: "a", kind: "command" }] },
     });
     expect(at.now().Stop?.Unresponsive).toBe(true);
+  });
+
+  it("offers Resume only for a goal that has paused while nothing runs", async () => {
+    const goal = async (status: string, runStatus = "completed") => {
+      const { server } = await opened({
+        parent: { goal: { objective: "Ship it", status, tokensUsed: 12_000 } },
+        runs: [run("run-1", 1, runStatus)],
+      });
+      return server.runtime.select(threadGoal, server.session());
+    };
+    expect(await goal("paused")).toEqual({
+      Title: "Goal paused",
+      Usage: "12k tokens",
+      Objective: "Ship it",
+      CanResume: true,
+      CanClear: true,
+    });
+    expect((await goal("paused", "running"))?.CanResume).toBe(false);
+    expect(await goal("active")).toMatchObject({ Title: "Goal set", CanResume: false });
+    expect(await goal("active", "running")).toMatchObject({ Title: "Pursuing goal" });
+  });
+
+  it("clears the goal as a message of its own, leaving the draft", async () => {
+    const turns: string[] = [];
+    const { server } = await opened({
+      parent: { goal: { objective: "Ship it", status: "active" } },
+      startTurn: (effect) => void turns.push(effect.Text),
+    });
+    await server.runtime.dispatch(setDraft, server.sessionId(), "half typed");
+    await server.runtime.dispatch(controlGoal, server.sessionId(), "clear");
+    expect(turns).toEqual(["/goal clear"]);
+    expect(server.session().Draft).toBe("half typed");
   });
 
   it("names the run it force stops, and says what became of the agent", async () => {
