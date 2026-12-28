@@ -1,6 +1,6 @@
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { requireCloudKey, transcribeInCloud } from "./cloudVoice";
+import { requireCloudKey, startSignIn, transcribeInCloud } from "./cloudVoice";
 import type { ICloudDestination, IVoiceDestination } from "./preferences";
 
 const PICKED: ICloudDestination = {
@@ -59,6 +59,14 @@ it("says what the service refused, in the words the server has for it", async ()
   const refused = { _tag: "CloudSpeechError", provider: "openrouter", reason: "rate-limit" };
   const at = browser(() => Response.json(refused, { status: 422 }), PICKED);
   await expect(at.send()).rejects.toThrow("OpenRouter reached a usage limit.");
+});
+
+it("doesn't wait for a sign-in whose page the browser blocked", async () => {
+  const signIn = { authorizationUrl: "https://openrouter.ai/auth", state: "a".repeat(43) };
+  browser(() => Response.json(signIn), "server");
+  vi.stubGlobal("location", { origin: "http://localhost:5733" });
+  vi.stubGlobal("window", { open: () => null });
+  await expect(startSignIn()).rejects.toThrow("Couldn’t start signing in with OpenRouter.");
 });
 
 it("needs a key for the service before it records", async () => {

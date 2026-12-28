@@ -1,6 +1,6 @@
 // Follows CloudVoiceConfiguration.tsx and OpenRouterSignIn.tsx in
 // apps/web/src/components/settings.
-import { openRouterIcon } from "@t3tools/client-runtime/provider-clients";
+import type { JSX } from "@solidjs/web";
 import {
   AuthOrchestrationOperateScope,
   AuthProvidersManageScope,
@@ -28,7 +28,6 @@ import {
 } from "solid-js";
 import { useDispatch, useEntity, useInFlight, useProvider } from "treflex-solid";
 
-import { PackageIcon } from "./brand";
 import {
   checkSignIn,
   CloudSetup,
@@ -40,6 +39,7 @@ import {
 } from "./CloudVoice";
 import { pickCloudVoice } from "./Dictation";
 import Environment from "./Environment";
+import { GeneratorIcon } from "./GeneratorIcon";
 import { SecretSourceInput, useSecretSources } from "./SecretSourceInput";
 import { Button } from "./ui/Button";
 import {
@@ -50,6 +50,7 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
+  focusInput,
 } from "./ui/Dialog";
 import { Input } from "./ui/Input";
 import { Label } from "./ui/Label";
@@ -58,6 +59,32 @@ const NOTE = "m-0 text-sm text-muted-foreground";
 const FAILURE = "m-0 text-sm text-destructive wrap-anywhere";
 
 const isApiKey = Schema.is(CloudSpeechApiKey);
+
+/** Focuses its field when it appears, which is after the dialog has placed its own first focus. */
+function FieldForm(props: {
+  id: string;
+  focuses: boolean;
+  onSubmit: () => void;
+  children: JSX.Element;
+}) {
+  let form!: HTMLFormElement;
+  onSettled(() => {
+    if (props.focuses) focusInput(form)?.focus();
+  });
+  return (
+    <form
+      ref={form}
+      id={props.id}
+      class="grid gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        props.onSubmit();
+      }}
+    >
+      {props.children}
+    </form>
+  );
+}
 
 /** Asks before dictation may go to a cloud service, and manages the key the server uses for it. */
 export default function CloudVoiceDialog(props: {
@@ -202,36 +229,31 @@ export default function CloudVoiceDialog(props: {
                 <p class={NOTE}>{`Update ${label()} to use ${name} dictation.`}</p>
               </Match>
               <Match when={saved() !== undefined && editsKey()}>
-                <Show when={routed}>
-                  <CloudSetup value={setup}>
-                    <SignInRows disabled={busy()} onSignedIn={() => void use()} />
-                  </CloudSetup>
-                </Show>
-                <form
-                  id={id}
-                  class="grid gap-2"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    submit();
-                  }}
-                >
-                  <Show when={!routed}>
-                    <Label for={`${id}-key`}>API key</Label>
+                <div class="grid gap-2">
+                  <Show when={routed}>
+                    <CloudSetup value={setup}>
+                      <SignInRows disabled={busy()} onSignedIn={() => void use()} />
+                    </CloudSetup>
                   </Show>
-                  <SecretSourceInput
-                    id={`${id}-key`}
-                    size="default"
-                    label={`${company} API key`}
-                    value={value()}
-                    configured={saved() === true}
-                    sources={sources()}
-                    placeholder="Enter API key"
-                    onInput={setDraft}
-                    onSecretChange={(secret) => setDraft(secret ?? "")}
-                    onValidityChange={setReferenceValid}
-                  />
-                  <Show when={keyNote()}>{(text) => <p class={NOTE}>{text()}</p>}</Show>
-                </form>
+                  <FieldForm id={id} focuses={!routed} onSubmit={submit}>
+                    <Show when={!routed}>
+                      <Label for={`${id}-key`}>API key</Label>
+                    </Show>
+                    <SecretSourceInput
+                      id={`${id}-key`}
+                      size="default"
+                      label={`${company} API key`}
+                      value={value()}
+                      configured={saved() === true}
+                      sources={sources()}
+                      placeholder="Enter API key"
+                      onInput={setDraft}
+                      onSecretChange={(secret) => setDraft(secret ?? "")}
+                      onValidityChange={setReferenceValid}
+                    />
+                    <Show when={keyNote()}>{(text) => <p class={NOTE}>{text()}</p>}</Show>
+                  </FieldForm>
+                </div>
               </Match>
               <Match when={saved() === false}>
                 <p class={NOTE}>{`Ask an administrator on ${label()} to add an API key.`}</p>
@@ -341,7 +363,7 @@ function SignInRows(props: { disabled: boolean; onSignedIn: () => void }) {
               disabled={props.disabled || starting()}
               onClick={() => void dispatch(startSignIn, setup)}
             >
-              <PackageIcon icon={openRouterIcon} size={16} />
+              <GeneratorIcon brand="openrouter" size={16} />
               {waiting() ? "Sign in again" : "Sign in with OpenRouter"}
             </Button>
             <Show when={waiting()}>
@@ -352,13 +374,7 @@ function SignInRows(props: { disabled: boolean; onSignedIn: () => void }) {
           </div>
         }
       >
-        <form
-          class="grid gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void finish();
-          }}
-        >
+        <FieldForm id={`${id}-finish`} focuses onSubmit={() => void finish()}>
           <Label for={`${id}-code`}>Code from OpenRouter</Label>
           <div class="flex gap-2">
             <Input
@@ -377,7 +393,7 @@ function SignInRows(props: { disabled: boolean; onSignedIn: () => void }) {
               Finish
             </Button>
           </div>
-        </form>
+        </FieldForm>
       </Show>
       <Show when={setupState().SignInError}>
         {(text) => (

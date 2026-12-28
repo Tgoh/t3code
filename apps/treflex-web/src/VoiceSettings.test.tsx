@@ -17,6 +17,7 @@ HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
 HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
   this.open = false;
 };
+window.matchMedia ??= (() => ({ matches: false })) as never;
 vi.stubGlobal(
   "ResizeObserver",
   class {
@@ -109,6 +110,7 @@ it("dictates to a cloud service only once its key is saved, and keeps the key ou
   const at = await dialog({ provider: "openai", keys: { openai: false } });
   expect(document.body.textContent).toContain("Use OpenAI for dictation?");
   expect(document.body.textContent).toContain("to OpenAI.");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("OpenAI API key");
   expect(at.button("Save and enable")!.disabled).toBe(true);
   await at.enter("https://example.com/key");
   expect(at.button("Save and enable")!.disabled).toBe(true);
