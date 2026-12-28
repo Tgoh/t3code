@@ -111,6 +111,7 @@ import {
   cloneControlEffect,
   closeTerminalEffect,
   newProjectEffect,
+  openEditorLinkEffect,
   openInEditorEffect,
   openInFileManagerEffect,
   projectCommandEffect,
@@ -977,6 +978,10 @@ export const openInEditorImpl = implementation(openInEditorEffect, async (input)
     }),
   );
   return editor;
+});
+
+export const openEditorLinkImpl = implementation(openEditorLinkEffect, (input) => {
+  window.location.assign(input.Url);
 });
 
 export const closeTerminalImpl = implementation(closeTerminalEffect, async (input) => {

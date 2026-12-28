@@ -53,6 +53,7 @@ import {
   cloneControlImpl,
   closeTerminalImpl,
   newProjectImpl,
+  openEditorLinkImpl,
   openInEditorImpl,
   openInFileManagerImpl,
   queueCommandImpl,
@@ -118,6 +119,10 @@ import {
   storedDraftImpl,
   storedNewThreadsImpl,
 } from "./Infrastructure/draftMemory";
+import {
+  storedPullRequestDraftImpl,
+  storePullRequestDraftImpl,
+} from "./Infrastructure/pullRequestDrafts";
 import {
   addToStashImpl,
   stashChanges,
@@ -230,6 +235,7 @@ runtime.registerImplementation(startCloneImpl);
 runtime.registerImplementation(cloneControlImpl);
 runtime.registerImplementation(newProjectImpl);
 runtime.registerImplementation(openInFileManagerImpl);
+runtime.registerImplementation(openEditorLinkImpl);
 runtime.registerImplementation(openInEditorImpl);
 runtime.registerImplementation(threadCommandImpl);
 runtime.registerImplementation(moveThreadImpl);
@@ -261,6 +267,8 @@ runtime.registerImplementation(storedDraftFilesImpl);
 runtime.registerImplementation(storeDraftFilesImpl);
 runtime.registerImplementation(forgetPendingKeysImpl);
 runtime.registerImplementation(settlePendingKeysImpl);
+runtime.registerImplementation(storedPullRequestDraftImpl);
+runtime.registerImplementation(storePullRequestDraftImpl);
 runtime.registerImplementation(storedStashImpl);
 runtime.registerImplementation(addToStashImpl);
 runtime.registerImplementation(takeFromStashImpl);

@@ -115,6 +115,7 @@ export async function workflowsApp(on = true) {
         server.PullRequestReads.push(Reference.Number);
         return server.PullRequest as PullRequestDetail | null;
       },
+      listBranches: () => ({ Refs: [], NextCursor: null, Total: 0 }),
       pullRequestActivity: () => ({
         comments: [
           {

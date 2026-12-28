@@ -21,6 +21,7 @@ import {
 } from "./icons";
 import { setSectionOpen } from "./PullRequest";
 import { PullRequestMarkdown } from "./PullRequestBody";
+import { Reactions, ResolveButton, useCommentEdit } from "./PullRequestCommentControls";
 import { hasWords } from "./pullRequestContext";
 import {
   type ICommentItem,
@@ -48,8 +49,8 @@ import {
   ActivityUnavailable,
   lastScroll,
   MoreReplies,
-  Reactions,
   RelativeTime,
+  scrollName,
   TabScroller,
   usePage,
 } from "./PullRequestParts";
@@ -171,8 +172,9 @@ function CommentCard(props: {
 }) {
   const { host } = usePage();
   const body = () => visibleBody(props.comment.body);
+  const edit = useCommentEdit(() => props.comment);
   return (
-    <article class="py-2">
+    <article class="group py-2">
       <div class="flex min-w-0 flex-wrap items-center gap-2 px-2">
         <div class="min-w-0 flex-1">
           <h2 class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
@@ -192,17 +194,23 @@ function CommentCard(props: {
             <Meta at={props.comment.createdAt} path={props.showPath ? props.comment.path : null} />
           </div>
         </div>
+        <edit.Button />
+        <Show when={props.item?.Kind === "thread" ? props.item : null}>
+          {(thread) => <ResolveButton item={thread()} />}
+        </Show>
         <Show when={props.item}>{(item) => <AddToChatButton item={item()} />}</Show>
-        <Reactions reactions={props.comment.reactions} />
+        <Reactions comment={props.comment} />
         <HostLink url={props.comment.url} />
       </div>
-      <Show when={body()}>
-        {(text) => (
-          <div class="mt-3 px-2 pb-2">
-            <PullRequestMarkdown text={text()} host={host} />
-          </div>
-        )}
-      </Show>
+      <edit.Body class="mt-3 px-2 pb-2">
+        <Show when={body()}>
+          {(text) => (
+            <div class="mt-3 px-2 pb-2">
+              <PullRequestMarkdown text={text()} host={host} />
+            </div>
+          )}
+        </Show>
+      </edit.Body>
     </article>
   );
 }
@@ -416,7 +424,7 @@ function Verdict(props: { item: ICommentItem; outcome: IReviewOutcome; newestCom
           </div>
         </div>
         <AddToChatButton item={props.item} />
-        <Reactions reactions={comment().reactions} />
+        <Reactions comment={comment()} />
         <HostLink url={comment().url} />
       </div>
       <Show when={body()}>
@@ -536,11 +544,11 @@ function Rows(props: { onScroll: (scroller: HTMLElement) => void }) {
     timelineRows(timelineEvents(detail(), activity(), order()), order()),
   );
   const newestCommit = createMemo(() => newestPullRequestCommitTime(activity().commits));
-  const name = () => `timeline:${order()}`;
+  const name = () => scrollName(panel(), `timeline:${order()}`);
   // A pull request can have thousands of events, so they're added as they come near. Coming back
   // to a place far down starts with all of them: how many reach it isn't known.
   const [limit, setLimit] = createSignal(
-    untrack(() => (lastScroll(panel(), name()) > 0 ? Number.MAX_SAFE_INTEGER : ROWS)),
+    untrack(() => (lastScroll(name()) > 0 ? Number.MAX_SAFE_INTEGER : ROWS)),
   );
   return (
     <TabScroller name={name()} class="scrollbar-gutter-both px-4" onScroll={props.onScroll}>

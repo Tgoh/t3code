@@ -1413,7 +1413,6 @@ const SOURCE_CONTROL: ISettingsSection[] = [
             }),
           },
           Default: "last",
-          Applied: false,
         },
         "last",
       ),

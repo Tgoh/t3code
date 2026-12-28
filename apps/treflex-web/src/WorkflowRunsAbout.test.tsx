@@ -10,6 +10,7 @@ import type { IPullRequestPanel } from "./PullRequest";
 import { PullRequestPanel } from "./PullRequestPanel";
 import { Threadless } from "./PullRequestParts";
 import { pullRequestsOf } from "./RightPanel";
+import { CAPABILITIES, PERMISSIONS } from "./testing/pullRequest";
 import { minuteAt, workflowQuestion, workflowRun, workflowsApp } from "./testing/workflows";
 
 Element.prototype.getAnimations ??= () => [];
@@ -29,8 +30,8 @@ const URL = "https://github.com/acme/app/pull/7";
 
 const DETAIL = {
   provider: "github",
-  capabilities: {},
-  viewerPermissions: {},
+  capabilities: CAPABILITIES,
+  viewerPermissions: PERMISSIONS,
   projectId: "project-1",
   projectTitle: "App",
   workspaceRoot: "/app",
@@ -42,7 +43,7 @@ const DETAIL = {
   author: { login: "sam", avatarUrl: null },
   state: "open",
   isDraft: false,
-  mergeability: "mergeable",
+  mergeability: "conflicting",
   additions: 3,
   deletions: 1,
   changedFiles: 2,
@@ -113,6 +114,11 @@ it("shows a pull request outside a thread, without a chat to add to or runs whil
   const { host } = await shownWithoutThread(false);
   expect(host.textContent).toContain("What it does.");
   expect(host.textContent).toContain("First remark");
-  expect(host.textContent).not.toContain("Add to chat");
+  expect(host.textContent).not.toMatch(/Add to chat|Resolve conflicts/u);
+  host.querySelector<HTMLElement>('[aria-label="More pull request actions"]')!.click();
+  flush();
+  const menu = document.querySelector("[role=menu]")!.textContent;
+  expect(menu).toContain("Copy link");
+  expect(menu).not.toContain("Ask a question");
   expect(host.textContent).not.toContain("Workflow runs");
 });

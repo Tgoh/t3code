@@ -52,12 +52,12 @@ export function reviewersOf(
   ];
 }
 
-/** A comment's text without the blank lines around it, or null when it's only HTML comments. */
-export function visibleBody(body: string): string | null {
-  if (body.replace(/<!--[\s\S]*?-->/gu, "").trim() === "") return null;
-  // Leading spaces stay: four of them open an indented code block.
-  return body.replace(/^\s*\n/u, "").trimEnd();
-}
+/** The text without the blank lines around it. Leading spaces stay: four open a code block. */
+export const trimBody = (body: string): string => body.replace(/^\s*\n/u, "").trimEnd();
+
+/** A comment's trimmed text, or null when it's only HTML comments. */
+export const visibleBody = (body: string): string | null =>
+  body.replace(/<!--[\s\S]*?-->/gu, "").trim() === "" ? null : trimBody(body);
 
 export interface ICommentItem {
   Kind: "comment";

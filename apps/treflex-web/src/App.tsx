@@ -63,6 +63,7 @@ import {
   RENAME_THREAD_EVENT,
   scrollToSetting,
   SEARCH_SELECTOR,
+  useNavigation,
 } from "./navigation";
 import { createOverlayStack, OverlayContext } from "./overlays";
 import { CloneToasts } from "./ProjectClone";
@@ -82,11 +83,16 @@ import { SidebarRail, SidebarRestoreHandle } from "./SidebarRail";
 import { type ISidebarSize, shownSidebarWidth } from "./sidebarWidth";
 import ThreadSession, {
   hideRightPanel,
+  panels,
   projectId,
   projectName as projectNameSelector,
+  searchRoot,
+  toggleRightPanel,
   type IThreadSession,
 } from "./ThreadSession";
-import { closeTerminal } from "./Terminal";
+import { PanelRow, RightPanelFrame, usePanelLayout } from "./RightPanelFrame";
+import { openFiles } from "./Files";
+import { draftSurfaceActions, type ISurfaceKind } from "./surfaces";
 import { TerminalPanel, useTerminalMenuItem } from "./TerminalPanel";
 import { ThreadBanners } from "./ThreadBanners";
 import { CHAT_STAGE, ThreadView } from "./ThreadView";
@@ -107,7 +113,6 @@ import { showSidebar } from "./WorkflowsPage";
 import {
   createMediaQuery,
   createSidebarSheet,
-  enterPanel,
   PANEL_SHEET_QUERY,
   SIDEBAR_SHEET_QUERY,
   SidebarSheetContext,
@@ -151,9 +156,29 @@ const NewThreadViewBody = () => {
   const details = createDetailsStage();
   const dispatch = useDispatch();
   const terminalItem = useTerminalMenuItem();
-  const menuItems = () => [...details.menuItems(), ...terminalItem()];
-  const panelSheet = createMediaQuery(PANEL_SHEET_QUERY);
-  const terminal = () => sessionState().Terminal;
+  const navigation = useNavigation();
+  const layout = usePanelLayout();
+  const sessionPanels = useSelect(panels, session);
+  const filesRoot = useSelect(searchRoot, session);
+  const launcher = () =>
+    draftSurfaceActions({
+      TerminalAvailable: sessionPanels().Terminal,
+      FilesAvailable: filesRoot() !== null,
+    });
+  const openSurface = (kind: ISurfaceKind) => {
+    if (kind === "terminal") layout.openTerminalDrawer();
+    else if (kind === "files") void dispatch(openFiles, session);
+  };
+  const menuItems = () => [
+    ...details.menuItems(),
+    ...terminalItem(),
+    {
+      Label: "Right panel",
+      On: layout.open(),
+      Shortcut: navigation.shortcut("rightPanel.toggle"),
+      Run: () => void dispatch(toggleRightPanel, session),
+    },
+  ];
   let stage!: HTMLDivElement;
   onSettled(() => {
     const observer = new ResizeObserver(() =>
@@ -163,19 +188,19 @@ const NewThreadViewBody = () => {
     return () => observer.disconnect();
   });
   return (
-    <FileDropSection>
-      <PageHeader>
-        <SidebarToggle />
-        <div class={BREADCRUMB}>
-          <ProjectBadge
-            project={environmentState().Replica.Shell.Projects[sessionProjectId() ?? ""]}
-            size={14}
-          />
-          <span class={CRUMB_MUTED}>{projectName()}</span>
-          <span class={CRUMB_SEPARATOR}>/</span>
-          <h1 class={CRUMB_TITLE}>New thread</h1>
-        </div>
-        <Show when={menuItems().length > 0}>
+    <PanelRow layout={layout}>
+      <FileDropSection away={layout.maximized()}>
+        <PageHeader>
+          <SidebarToggle />
+          <div class={BREADCRUMB}>
+            <ProjectBadge
+              project={environmentState().Replica.Shell.Projects[sessionProjectId() ?? ""]}
+              size={14}
+            />
+            <span class={CRUMB_MUTED}>{projectName()}</span>
+            <span class={CRUMB_SEPARATOR}>/</span>
+            <h1 class={CRUMB_TITLE}>New thread</h1>
+          </div>
           <div class="flex flex-none gap-1">
             <ThreadMenu
               ref={details.setAnchor}
@@ -183,32 +208,26 @@ const NewThreadViewBody = () => {
               items={menuItems()}
             />
           </div>
-        </Show>
-      </PageHeader>
-      <div class={[CHAT_STAGE, details.stageClass()]} style={details.stageStyle()} ref={stage}>
-        <ThreadBanners />
-        <StageDetails
-          stage={details}
-          branch={sessionState().Workspace?.Branch ?? null}
-          running={false}
-        />
-        <div class="min-h-0 flex-1" />
-        <div class={COMPOSER_LANE}>
-          <Composer />
-        </div>
-      </div>
-      <Show when={terminal().Open}>
-        <Show when={panelSheet()}>
-          <SheetBackdrop
-            contained
-            ref={enterPanel}
-            onClick={() => void dispatch(closeTerminal, terminal().$Id)}
+        </PageHeader>
+        <div class={[CHAT_STAGE, details.stageClass()]} style={details.stageStyle()} ref={stage}>
+          <ThreadBanners />
+          <StageDetails
+            stage={details}
+            branch={sessionState().Workspace?.Branch ?? null}
+            running={false}
           />
+          <div class="min-h-0 flex-1" />
+          <div class={COMPOSER_LANE}>
+            <Composer />
+          </div>
+        </div>
+        <Show when={sessionState().Terminal.Open}>
+          <TerminalPanel state={sessionState().Terminal} />
         </Show>
-        <TerminalPanel state={terminal()} />
-      </Show>
+      </FileDropSection>
+      <RightPanelFrame layout={layout} actions={launcher()} onAdd={openSurface} />
       <LayoutApprovalDialog />
-    </FileDropSection>
+    </PanelRow>
   );
 };
 const NewThreadView = (props: { state: IThreadSession }) => {

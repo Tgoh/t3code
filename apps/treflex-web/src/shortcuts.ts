@@ -115,9 +115,10 @@ export function createKeyDispatcher(input: {
   };
 }
 
-/** A new thread's page has the details card, the terminal drawer and scripts, and no right panel. */
+/** A new thread's page has no diff or browser. */
 const runsInDraft = (command: KeybindingCommand): boolean =>
   command === "threadPanel.toggle" ||
+  command.startsWith("rightPanel.") ||
   command.startsWith("terminal.") ||
   commandScriptId(command) !== null;
 

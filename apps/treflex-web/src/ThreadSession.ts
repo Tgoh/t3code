@@ -138,6 +138,7 @@ import {
   keepRecords,
   referencedRecords,
   titleText,
+  withPrompt,
   withRecord,
 } from "./contextRecords";
 import { composerCaretEffect } from "./Infrastructure/composerRequests";
@@ -1362,12 +1363,19 @@ export const addContextRecord = action(function* addContextRecord(
   yield* publishToNearest(draft, "Draft/RecordAdded", { ThreadId: draft.ThreadId, Text, Cursor });
 });
 
-/** Adds records to the end of the draft together. One already there is brought up to date. */
+/**
+ * Adds records to the end of the draft together, after `prompt` unless it's there already. A record
+ * already there is brought up to date.
+ */
 export const appendContextRecords = action(function* appendContextRecords(
   draft: IThreadSession,
   records: IContextRecord[],
+  prompt = "",
 ): ActionGenerator {
-  let Text = (yield* composerCaretEffect({ ThreadId: draft.ThreadId }))?.Text ?? draft.Draft;
+  let Text = withPrompt(
+    (yield* composerCaretEffect({ ThreadId: draft.ThreadId }))?.Text ?? draft.Draft,
+    prompt,
+  );
   let Cursor = Text.length;
   for (const record of records) {
     const at = draft.Contexts.findIndex((held) => held.contextId === record.contextId);
@@ -4269,9 +4277,27 @@ export const fitDetails = action(function* fitDetails(
   yield* refreshWhenShown(draft, wasShown, open);
 });
 
+// Stock's file tabs hold only a path, which its panel reads in the thread's folder of the moment.
+function* moveFiles(draft: IThreadSession): ActionGenerator {
+  const cwd = yield* select(searchRoot, draft);
+  if (cwd === null) return;
+  let moved = false;
+  for (const surface of draft.Panels.Right.Surfaces) {
+    if (surface.Kind !== "file") continue;
+    const { Panel } = surface;
+    if (Panel.Source.Kind !== "workspace" || Panel.Source.Cwd === cwd) continue;
+    Panel.Source = { Kind: "workspace", Path: Panel.Source.Path, Cwd: cwd };
+    Panel.Read = null;
+    Panel.Stale = true;
+    moved = true;
+  }
+  if (moved) yield* storePanel(draft);
+}
+
 export const followCheckout = action(function* followCheckout(
   draft: IThreadSession,
 ): ActionGenerator {
+  yield* moveFiles(draft);
   yield* readShown(draft);
   const cwd = (yield* select(threadVisible, draft))
     ? ((yield* select(checkout, draft))?.Cwd ?? null)

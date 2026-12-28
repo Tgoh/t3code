@@ -87,7 +87,7 @@ import { followBrowser, getDefaultBrowser, type IBrowser } from "./Browser";
 import { getDefaultGitWork, type IGitWork } from "./GitWork";
 import { newThreadModelOverride } from "./newThreadDefaults";
 import { moveDraftBranch, readHead } from "./newThreadWorkspace";
-import { type IRemoteOpenMode, remoteOpenMode } from "./remoteOpen";
+import { type IRemoteOpenMode, remoteEditors, remoteOpenMode } from "./remoteOpen";
 import {
   clockNowEffect,
   type IPreferences,
@@ -1554,9 +1554,13 @@ export function* openMode(draft: IEnvironment): SelectorGenerator<IRemoteOpenMod
   return remoteOpenMode(draft.Hostname, draft.Replica.Config?.remoteOpenTargets);
 }
 
-/** The editors the server reports installed, which change only with a server restart. */
+/** The editors that open files here: the server's own, or this machine's through a link. */
 export function* editors(draft: IEnvironment): SelectorGenerator<IEditors> {
-  return editorChoices(draft.Replica.Config?.availableEditors ?? [], draft.Local.Editor);
+  const available =
+    (yield* select(openMode, draft)) === "remote-links"
+      ? remoteEditors()
+      : (draft.Replica.Config?.availableEditors ?? []);
+  return editorChoices(available, draft.Local.Editor);
 }
 
 // Follows handleAddProjectForEnvironment in apps/web/src/components/CommandPalette.tsx.
@@ -1686,7 +1690,6 @@ export function* selectedDraftSession(
 
 export interface IPanelShortcuts extends IPanels {
   SessionId: Id<IThreadSession>;
-  /** A new thread's page, which has no right panel. */
   IsDraft: boolean;
   /** The project's scripts, or none where this session can't run them. */
   Scripts: readonly ProjectScript[];

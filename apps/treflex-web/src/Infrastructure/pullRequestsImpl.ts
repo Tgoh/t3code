@@ -1,4 +1,10 @@
-import { request, subscribe } from "@t3tools/client-runtime/rpc";
+import {
+  request,
+  requestGuarded,
+  // oxlint-disable-next-line t3code/no-rpc-permission-bypass -- this client has no atom command boundary (issues.md, "the command path assumes atoms"); the server authorizes each command
+  RpcPermissionGuard,
+  subscribe,
+} from "@t3tools/client-runtime/rpc";
 import {
   appendPullRequestRefreshLog,
   EMPTY_PULL_REQUEST_REFRESH_LOG,
@@ -9,17 +15,31 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { implementation, type ResourceImplementation } from "treflex";
 
+import { errorText } from "../errorText";
 import { inEnvironment } from "./commandsImpl";
 import { followLive } from "./followItems";
 import {
+  actOnPullRequestEffect,
+  commentOnPullRequestEffect,
+  editPullRequestCommentEffect,
   forgetPullRequestEffect,
   type IPullRequestReference,
+  labelPullRequestEffect,
   pullRequestActivityEffect,
   pullRequestChecksEffect,
   pullRequestDetailEffect,
+  pullRequestLabelsEffect,
+  pullRequestMentionsEffect,
+  pullRequestReviewersEffect,
+  pullRequestStackEffect,
   pullRequestSummaryEffect,
+  reactOnPullRequestEffect,
+  requestPullRequestReviewersEffect,
+  resolvePullRequestThreadEffect,
+  reviewPullRequestEffect,
+  updatePullRequestEffect,
 } from "./pullRequests";
-import { isServerError } from "./serverError";
+import { isServerError, serverFailure } from "./serverError";
 import { onReturn } from "./sourceControl";
 
 const refOf = (reference: IPullRequestReference) => ({
@@ -28,6 +48,26 @@ const refOf = (reference: IPullRequestReference) => ({
   repository: reference.Repository,
   number: reference.Number,
 });
+
+const allowed = Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void });
+
+const lastWrite = new Map<string, Promise<unknown>>();
+
+/**
+ * Sends a change once the ones before it are answered, so a host applies them in order. An answer
+ * this client can't read is a failure like any other: thrown as a bug, it would leave the button
+ * that sent the change waiting for good.
+ */
+function write<A, E>(...args: Parameters<typeof inEnvironment<A, E>>): Promise<A> {
+  const [environmentId] = args;
+  const send = () =>
+    inEnvironment(...args).catch((error: unknown) => {
+      throw isServerError(error) ? error : serverFailure(errorText(error), { cause: error });
+    });
+  const sent = (lastWrite.get(environmentId) ?? Promise.resolve()).then(send, send);
+  lastWrite.set(environmentId, sent);
+  return sent;
+}
 
 const isOperationError = Schema.is(PullRequestOperationError);
 
@@ -62,6 +102,120 @@ export const pullRequestImplementations = [
     inEnvironment(
       input.EnvironmentId,
       request(WS_METHODS.pullRequestsActivity, refOf(input.Reference)),
+    ),
+  ),
+  implementation(pullRequestStackEffect, (input) =>
+    inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsStack, refOf(input.Reference)),
+    ),
+  ),
+  implementation(actOnPullRequestEffect, async (input) => {
+    const reply = await write(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsRunAction, {
+        ...input.Input,
+        ...refOf(input.Reference),
+        replyWithSummary: true,
+      }).pipe(allowed),
+    );
+    return reply ?? undefined;
+  }),
+  implementation(updatePullRequestEffect, async (input) => {
+    await write(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsUpdate, {
+        ...input.Input,
+        ...refOf(input.Reference),
+      }).pipe(allowed),
+    );
+  }),
+  implementation(reviewPullRequestEffect, async (input) => {
+    await write(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsSubmitReview, {
+        ...input.Input,
+        ...refOf(input.Reference),
+      }).pipe(allowed),
+    );
+  }),
+  implementation(commentOnPullRequestEffect, async (input) => {
+    await write(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsComment, {
+        ...refOf(input.Reference),
+        body: input.Body,
+      }).pipe(allowed),
+    );
+  }),
+  implementation(editPullRequestCommentEffect, async (input) => {
+    await write(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsUpdateComment, {
+        ...input.Input,
+        ...refOf(input.Reference),
+      }).pipe(allowed),
+    );
+  }),
+  implementation(resolvePullRequestThreadEffect, async (input) => {
+    await write(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsSetThreadResolution, {
+        ...input.Input,
+        ...refOf(input.Reference),
+      }).pipe(allowed),
+    );
+  }),
+  implementation(reactOnPullRequestEffect, async (input) => {
+    await write(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsSetReaction, {
+        ...input.Input,
+        ...refOf(input.Reference),
+      }).pipe(allowed),
+    );
+  }),
+  implementation(requestPullRequestReviewersEffect, async (input) => {
+    await write(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsRequestReviewers, {
+        ...input.Input,
+        ...refOf(input.Reference),
+      }).pipe(allowed),
+    );
+  }),
+  implementation(labelPullRequestEffect, async (input) => {
+    await write(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsSetLabels, {
+        ...input.Input,
+        ...refOf(input.Reference),
+      }).pipe(allowed),
+    );
+  }),
+  implementation(pullRequestReviewersEffect, (input) =>
+    inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsReviewerCandidates, {
+        ...refOf(input.Reference),
+        ...(input.Query === null ? {} : { query: input.Query }),
+      }),
+    ),
+  ),
+  implementation(pullRequestLabelsEffect, (input) =>
+    inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsLabelCandidates, refOf(input.Reference)),
+    ),
+  ),
+  implementation(pullRequestMentionsEffect, (input) =>
+    inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsFilterOptions, {
+        projectId: ProjectId.make(input.ProjectId),
+        ...(input.Sigil === "@" ? { kind: "authors" } : { kind: "references", sigil: input.Sigil }),
+        ...(input.Query === null ? {} : { query: input.Query }),
+      }),
     ),
   ),
   implementation(forgetPullRequestEffect, (input) =>
