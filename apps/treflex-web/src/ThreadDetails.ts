@@ -171,9 +171,13 @@ export const Status = action(function* Status(
   yield* publishToNearest(draft, "Details/HeadRead", { ThreadId: draft.ThreadId, IsRepo, RefName });
 });
 
+function* whitespaceIgnored(draft: IThreadDetails): SelectorGenerator<boolean> {
+  return ignoresWhitespace(yield* getData(draft, "Selection"));
+}
+
 export const loadChanges = action(
   function* loadChanges(draft: IThreadDetails): OpenGenerator {
-    const selection = yield* getData(draft, "Selection");
+    const ignoreWhitespace = yield* select(whitespaceIgnored, draft);
     const { Revision } = draft;
     draft.ChangesRead = null;
     const [failure, changes] = yield* attempt(
@@ -181,7 +185,7 @@ export const loadChanges = action(
         branchChangesEffect({
           EnvironmentId: draft.EnvironmentId,
           Cwd: draft.Cwd,
-          IgnoreWhitespace: ignoresWhitespace(selection),
+          IgnoreWhitespace: ignoreWhitespace,
         }),
       ),
       ServerError,

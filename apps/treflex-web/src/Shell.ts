@@ -1270,23 +1270,25 @@ export const followInbox = action(function* followInbox(draft: IShell): ActionGe
   if (!(yield* streamState(draft)).Synchronized) return;
   const inbox = yield* inboxOf(draft);
   const now = yield* clockNowEffect();
-  const subagents = yield* select(subagentRequests, draft);
-  const openId = yield* select(sidebarRowThreadId, draft);
-  observeInbox(
-    inbox,
-    (yield* select(listedThreads, draft)).map((thread) =>
+  observeInbox(inbox, yield* select(listedFacts(now), draft), now);
+  yield* scheduleInbox(draft, inbox, now);
+});
+
+const listedFacts = (now: number) =>
+  function* listedFacts(draft: IShell): SelectorGenerator<IInboxFacts[]> {
+    const { Entries } = yield* inboxOf(draft);
+    const subagents = yield* subagentRequests(draft);
+    const openId = yield* sidebarRowThreadId(draft);
+    return (yield* listedThreads(draft)).map((thread) =>
       inboxFacts(
         thread,
         subagents[thread.id],
         now,
-        inbox.Entries[thread.id]?.Working,
+        Entries[thread.id]?.Working,
         thread.id === openId,
       ),
-    ),
-    now,
-  );
-  yield* scheduleInbox(draft, inbox, now);
-});
+    );
+  };
 
 function* scheduleInbox(draft: IShell, inbox: IInbox, now: number): ActionGenerator {
   yield* stopTimer(InboxGrace, draft);

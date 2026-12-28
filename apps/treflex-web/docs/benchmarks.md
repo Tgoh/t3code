@@ -48,7 +48,6 @@ Scrolling varies most between runs and between sessions: earlier the same day, s
 
 - **What a running turn shows.** Treflex folds the running response's work, showing only its replies, with the plan and current step in one line above the composer. Stock renders the live work rows, thinking and the plan in the timeline.
 - **History paging.** Stock loads a page per click. Treflex loads pages until it reaches a user-authored turn, which for CLI-sent turns is most of the thread.
-- **Composer.** ProseMirror in stock, a textarea in treflex. The no-typing check separates it from the stream.
 - **Sidebar.** Treflex shows a per-second elapsed timer for a working thread; stock doesn't.
 
 ## Results with typing
@@ -166,4 +165,37 @@ Three runs each with `--no-typing`, to separate the stream from the composer.
 | Long, no throttle  | 536 (498–567)    | 650 (576–702)      | 1092 (1026–1190)         | 1035 (905–1134)            | 63 (55–66)            | 95 (80–105)             |
 | Long, 4×           | 2761 (2388–3631) | 2904 (2572–2910)   | 4352 (3859–5719)         | 4185 (3630–4262)           | 542 (465–726)         | 580 (508–583)           |
 
-The pattern is the same without typing, so the composers aren't what sets the clients apart.
+The pattern is the same without typing, so the composers aren't what sets the clients apart. Both use the same ProseMirror editor.
+
+## Treflex since November
+
+Eight treflex builds on 2026-12-29, in the same Chrome against one server, on the short thread without throttling. Medians of 5. The server had only these runs' threads, and memory grows with the sidebar, so don't compare these with the tables above.
+
+| Build                                | Scripting, typing (ms) | Scripting, no typing (ms) | JS heap before (MB) |
+| ------------------------------------ | ---------------------- | ------------------------- | ------------------- |
+| 22 November, `d221e6f2aa0`           | 81                     | 63                        | 22.4                |
+| 24 November, `fadedc11fa9`           | 91                     | 71                        | 24.7                |
+| 9 December, `31271ae1e45`            | 93                     | 75                        | 24.7                |
+| 23 December, `8eed1221253`           | 97                     | 75                        | 27.1                |
+| 27 December, `6cc45fc8963`           | 108                    | 83                        | 29.3                |
+| Before stock's editor, `f1bc09f5572` | 116                    | 91                        | 29.6                |
+| With stock's editor, `eabd8524a82`   | 130                    | 96                        | 30.6                |
+| 29 December, `778c1ea1ca6`           | 153                    | 99                        | 37.2                |
+
+- **Typing.** CPU profiles of typing 44 characters, medians of 7: 30 ms before stock's editor, 56 ms with it, and about 70 ms after the message box's later work on 28 December.
+- **The stream.** It grew in small steps. The two largest costs the profiles name in that last build are `followOffers` copying state (since fixed, see below) and the sidebar's row guard, about 11 ms a turn each. Builds without them timed the same as today's within the noise (133 ms against 141 and 134, medians of 8).
+- **Memory.** It grew with the code loaded at start, 2.45 to 6.35 MB, and with the state behind each sidebar row. The largest step, about 5 MB, came on 28 December between `3bc551c1d25` and `f837e580f48`.
+
+## State copied during a turn
+
+What treflex copies when an action reads state, before and after the reads that run while a reply streams took only the fields they use. One turn on a thread of about 430 turns with all its history paged in, and 113 threads in the sidebar, 2026-12-29.
+
+| Per turn                           | Before               | After              |
+| ---------------------------------- | -------------------- | ------------------ |
+| Objects copied, panels setting off | 296,700              | 1,298              |
+| Objects copied, panels setting on  | 279,577              | 1,214              |
+| Time copying, setting off and on   | 185 ms, 141 ms       | 1 ms, 1 ms         |
+| Scripting, no typing               | 686 ms (651-907)     | 655 ms (641-719)   |
+| All main-thread work, no typing    | 1,013 ms (974-1,316) | 893 ms (840-1,035) |
+
+The copying times come from unminified builds with counters in them, so they overstate a real turn's. The last two rows are medians and ranges of 8 alternating runs of production builds, without throttling and with the setting off. Scripting's fall is within the noise. All main-thread work was lower in 7 of the 8 pairs.

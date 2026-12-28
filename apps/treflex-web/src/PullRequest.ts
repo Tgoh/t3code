@@ -24,6 +24,8 @@ import {
   openResource,
   publishToNearest,
   type ResourceDeliveryOf,
+  select,
+  type SelectorGenerator,
 } from "treflex";
 
 import { clockNowEffect } from "./Infrastructure/preferences";
@@ -268,7 +270,7 @@ export const loadPullRequest = action(
     yield* followArtifacts(draft);
     yield* followCode(draft);
     yield* followPanelGuide(draft, { Arrived: lastUpdatedAt === undefined, Read: true });
-    if (yield* readsStacks(draft)) yield* handOff(loadStack(draft));
+    if (yield* select(readsStacks, draft)) yield* handOff(loadStack(draft));
     if (draft.DefaultBranch === null) yield* handOff(loadDefaultBranch(draft));
     if (lastUpdatedAt === undefined) return;
     const aged = (yield* clockNowEffect()) - draft.ActivityReadAt >= ACTIVITY_STALE_MS;
@@ -277,13 +279,16 @@ export const loadPullRequest = action(
   { whileRunning: "restart" },
 );
 
+function* reviewGuidesOn(draft: IPullRequestPanel): SelectorGenerator<boolean> {
+  return (yield* getData(draft, "Replica"))?.Config?.settings?.reviewGuidesEnabled === true;
+}
+
 export function* followPanelGuide(
   draft: IPullRequestPanel,
   { Arrived, Read }: { Arrived: boolean; Read: boolean },
 ): ActionGenerator {
   const { Detail, Tab } = draft;
-  const settings = (yield* getData(draft, "Replica"))?.Config?.settings;
-  if (Detail === null || settings?.reviewGuidesEnabled !== true) return;
+  if (Detail === null || !(yield* select(reviewGuidesOn, draft))) return;
   yield* publishToNearest(draft, "Guide/Follow", {
     Reference: { ...draft.Reference },
     Title: Detail.title,
@@ -295,7 +300,7 @@ export function* followPanelGuide(
 }
 
 // Follows pullRequestStackReference in PullRequestDetailPanel.tsx.
-function* readsStacks(draft: IPullRequestPanel): ActionGenerator<boolean> {
+function* readsStacks(draft: IPullRequestPanel): SelectorGenerator<boolean> {
   if (draft.Detail?.capabilities.stacks !== true) return false;
   const config = (yield* getData(draft, "Replica"))?.Config;
   return config?.environment?.capabilities.threadPullRequests === true;
@@ -453,11 +458,14 @@ const Changes = action(function* Changes(
     yield* handOff(loadPullRequest(draft));
     return;
   }
-  const config = (yield* getData(draft, "Replica"))?.Config;
   if (draft.Detail?.state !== "open" || (yield* inFlight(loadPullRequest, draft))) return;
-  if (config?.environment?.capabilities.pullRequestChecks === true)
-    yield* handOff(loadChecks(draft));
+  if (yield* select(readsChecks, draft)) yield* handOff(loadChecks(draft));
 });
+
+function* readsChecks(draft: IPullRequestPanel): SelectorGenerator<boolean> {
+  const config = (yield* getData(draft, "Replica"))?.Config;
+  return config?.environment?.capabilities.pullRequestChecks === true;
+}
 
 /** Reads a pull request that came on screen, and follows its changes. */
 export function* followPullRequest(draft: IPullRequestPanel): ActionGenerator {
