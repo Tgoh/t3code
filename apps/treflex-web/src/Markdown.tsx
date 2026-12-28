@@ -2,6 +2,7 @@ import { sourceControlClients } from "@t3tools/client-runtime/source-control-cli
 import { type AssetResource, SOURCE_CONTROL_MEDIA_ASSET } from "@t3tools/contracts";
 import { parseComposerContextHref } from "@t3tools/shared/composerContextReferences";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
+import { isWebUrl } from "@t3tools/shared/url";
 import type { Token, Tokens } from "marked";
 import {
   type Component,
@@ -53,7 +54,7 @@ import {
   prosePathParts,
 } from "./fileLinks";
 import { copyText } from "./clipboard";
-import { openContextMenuFromKeyboard } from "./contextMenuKey";
+import { contextMenuPoint, openContextMenuFromKeyboard } from "./contextMenuKey";
 import { MentionText, SecretChip, useOpenInPanel } from "./ContextChip";
 import { ContextRecordChip } from "./ContextRecordChip";
 import { sentRecord } from "./contextRecords";
@@ -64,6 +65,7 @@ import Environment from "./Environment";
 import { Code, MessagesSquare, RotateCw, TriangleAlert, Workflow, WrapText } from "./icons";
 import { ImageDialog, MEDIA_DIALOG_FIT, MediaDialog } from "./ImageDialog";
 import type { IAssetUrl } from "./Infrastructure/commandEffects";
+import { type ILinkMenu, LinkMenu } from "./LinkMenu";
 import { useLinkedThread } from "./linkedThread";
 import { headingTokens, openMessageFragment } from "./markdownAnchors";
 import {
@@ -98,6 +100,7 @@ import {
 } from "./markdownImage";
 import { createMarkdownLexer } from "./markdownLexer";
 import { blockTasks, blockTokens, containsHtml } from "./markdownTokens";
+import { opensInBrowser, useBrowserTab } from "./openInBrowser";
 import OpenThread, { type IOpenThread } from "./OpenThread";
 import type { IHostMarkdown } from "./pullRequestMarkdown";
 import { EXTERNAL_LINK, sanitizeHtml, THREAD_LINK, THREAD_LINK_UNAVAILABLE } from "./sanitize";
@@ -231,12 +234,14 @@ function FileChip(props: {
   const openEditor = () =>
     void dispatch(openInEditor, environment, props.link.TargetPath, files.cwd() ?? null);
   const openInPanel = useOpenInPanel();
+  const browser = useBrowserTab();
   const menuItems = () =>
     fileChipMenu({
       Link: props.link,
       Cwd: files.cwd(),
       Media: media() !== null,
       EditorLabel: onHost() ? openInEditorLabel(environmentEditors()) : null,
+      Browser: files.thread !== null && browser.offered() && opensInBrowser(props.link.FilePath),
       RevealLabel: onHost() ? revealLabel(environmentState().Replica.Config) : null,
     });
   const runMenuItem = (item: IFileChipMenuItem) => {
@@ -257,15 +262,18 @@ function FileChip(props: {
       });
     } else if (item.Id === "preview-media") setViewing(media());
     else if (item.Id === "open") openEditor();
+    else if (item.Id === "open-in-browser")
+      browser.openFile({
+        ThreadId: files.thread!().ThreadId,
+        Path: props.link.FilePath,
+        Cwd: files.cwd(),
+      });
     else void dispatch(openInFileManager, environment, props.link.FilePath, true);
   };
   const showMenu = (event: MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
-    if (event.clientX === 0 && event.clientY === 0) {
-      const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect();
-      setMenu({ X: bounds.left, Y: bounds.bottom });
-    } else setMenu({ X: event.clientX, Y: event.clientY });
+    setMenu(contextMenuPoint(event, event.currentTarget as Element));
   };
   const onClick = (event: MouseEvent) => {
     event.preventDefault();
@@ -1961,6 +1969,21 @@ export function Markdown(props: {
     openHtmlWorkflowLink(event);
     openFragment(event);
   };
+  const [linkMenu, setLinkMenu] = createSignal<ILinkMenu | null>(null);
+  const webLinkOf = (event: Event) => {
+    const link = (event.target as Element).closest("a[href]");
+    return link !== null && isWebUrl(link.getAttribute("href")!) ? link : null;
+  };
+  const onContextMenu = (event: MouseEvent) => {
+    const link = webLinkOf(event);
+    if (link === null) return;
+    event.preventDefault();
+    setLinkMenu({ Url: link.getAttribute("href")!, ...contextMenuPoint(event, link) });
+  };
+  const onKeyDown = (event: KeyboardEvent & { readonly currentTarget: Element }) => {
+    const link = webLinkOf(event);
+    if (link !== null) openContextMenuFromKeyboard(event, link);
+  };
   const toggleInWhole = (place: number, checked: boolean) => {
     const tasks = shown().Blocks.flatMap((block, Block) =>
       blockTasks(block).map((_, Task) => ({ Block, Task })),
@@ -1975,7 +1998,13 @@ export function Markdown(props: {
           <Show
             when={shown().Whole !== null}
             fallback={
-              <div class="chat-markdown" onClick={onClick} data-tip-shared>
+              <div
+                class="chat-markdown"
+                onClick={onClick}
+                onContextMenu={onContextMenu}
+                onKeyDown={onKeyDown}
+                data-tip-shared
+              >
                 <For each={shown().Blocks} keyed={false}>
                   {(token, index) => (
                     <TopBlock
@@ -1998,11 +2027,22 @@ export function Markdown(props: {
             <RawHtml
               class="chat-markdown"
               onClick={onClick}
+              onContextMenu={onContextMenu}
+              onKeyDown={onKeyDown}
               markup={shown().Whole ?? ""}
               fileLink={(source) => <HtmlFileLink source={source} />}
               onTask={editsTasks ? toggleInWhole : undefined}
             />
           </Show>
+          <Presence when={linkMenu()} keyed>
+            {(menu) => (
+              <LinkMenu
+                menu={menu()}
+                inThread={files.thread !== null}
+                onClose={() => setLinkMenu(null)}
+              />
+            )}
+          </Presence>
         </Caught>
       </FileLinkContext>
     </MessageContext>

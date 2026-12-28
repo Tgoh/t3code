@@ -233,7 +233,7 @@ export function fileChipAction(input: {
 }
 
 export type IFileChipMenuItem =
-  | { Id: "preview-media" | "open" | "reveal"; Label: string }
+  | { Id: "preview-media" | "open" | "open-in-browser" | "reveal"; Label: string }
   | { Id: "copy-relative" | "copy-full"; Label: string; Value: string };
 
 // Follows showFileContextMenu and markdownFileCopyMenuItems in MarkdownFileLink.tsx and
@@ -244,6 +244,8 @@ export function fileChipMenu(input: {
   Media: boolean;
   /** The open-in-editor label, present when the editor opens on this machine. */
   EditorLabel: string | null;
+  /** The file opens as a page in the browser tab. */
+  Browser: boolean;
   /** The reveal label, present when the file manager opens on this machine. */
   RevealLabel: string | null;
 }): IFileChipMenuItem[] {
@@ -254,6 +256,9 @@ export function fileChipMenu(input: {
   return [
     ...(input.Media ? [{ Id: "preview-media" as const, Label: "Preview media" }] : []),
     ...(input.EditorLabel === null ? [] : [{ Id: "open" as const, Label: input.EditorLabel }]),
+    ...(input.Browser
+      ? [{ Id: "open-in-browser" as const, Label: "Open in integrated browser" }]
+      : []),
     ...(input.RevealLabel === null ? [] : [{ Id: "reveal" as const, Label: input.RevealLabel }]),
     ...(relative === null
       ? []

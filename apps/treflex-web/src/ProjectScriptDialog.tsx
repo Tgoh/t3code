@@ -241,10 +241,7 @@ export function ProjectScriptDialog(props: {
                     value={previewUrl()}
                     onInput={(event) => setPreviewUrl(event.currentTarget.value)}
                   />
-                  <p class={NOTE}>
-                    The T3 Code app opens this URL in its preview when this action runs. This client
-                    doesn't.
-                  </p>
+                  <p class={NOTE}>Open this URL in the in-app preview when this action runs.</p>
                 </div>
                 <SwitchRow
                   label="Run automatically on worktree creation"

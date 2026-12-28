@@ -83,6 +83,7 @@ import {
   Code2,
   Copy,
   Download,
+  Earth,
   Eye,
   MessageSquarePlus,
   RotateCw,
@@ -97,6 +98,7 @@ import { prepareVideoFirstFrame } from "./markdownImage";
 import { openFragment, readMarkdownFile } from "./markdownFile";
 import { type IMarkdownTaskRef, withMarkdownTaskChecked } from "./markdownTasks";
 import { RenderedMarkdownFind } from "./RenderedMarkdownFind";
+import { opensInBrowser, useBrowserTab } from "./openInBrowser";
 import OpenThread from "./OpenThread";
 import ThreadSession from "./ThreadSession";
 import { Button } from "./ui/Button";
@@ -823,6 +825,7 @@ function WorkspaceFile(props: {
   const thread = useProvider(OpenThread);
   const threadState = useEntity(thread);
   const downloadFile = useFileDownload();
+  const browser = useBrowserTab();
   const path = () => props.source.Path;
   const absolute = () => resolvePathLinkTarget(path(), props.source.Cwd);
   const mediaKind = () => workspaceMediaKind(path());
@@ -984,6 +987,20 @@ function WorkspaceFile(props: {
         </Show>
         <Show when={(large() && !mermaidRendered()) || copyable() !== null}>
           <CopyAction read={() => copyable() ?? readCopySource(copy)} />
+        </Show>
+        <Show when={browser.offered() && opensInBrowser(path())}>
+          <SurfaceAction
+            label="Open file in preview browser"
+            onPress={() =>
+              browser.openFile({
+                ThreadId: threadState().ThreadId,
+                Path: absolute(),
+                Cwd: props.source.Cwd,
+              })
+            }
+          >
+            <Earth class="size-3.5" />
+          </SurfaceAction>
         </Show>
         <Show when={!attachmentShown()}>
           <SurfaceAction

@@ -17,7 +17,10 @@ import {
   floatBrowserTab,
   hideRightPanel,
   openBrowserTab,
+  openFileInBrowserTab,
+  openLinkInBrowserTab,
   panels,
+  runScript,
   showBrowserTab,
   showSurface,
   toggleBrowser,
@@ -61,7 +64,16 @@ async function opened({
   tabs = [],
   serverBrowser = true,
   refuseClose = false,
-}: { tabs?: PreviewSessionSnapshot[]; serverBrowser?: boolean; refuseClose?: boolean } = {}) {
+  refuseScript = false,
+  refuseOpen = false,
+}: {
+  tabs?: PreviewSessionSnapshot[];
+  serverBrowser?: boolean;
+  refuseClose?: boolean;
+  refuseScript?: boolean;
+  refuseOpen?: boolean;
+} = {}) {
+  const signed: unknown[] = [];
   const asked: { Tab: Record<string, unknown> }[] = [];
   const closed: string[] = [];
   const visits: IVisitChange[] = [];
@@ -69,7 +81,15 @@ async function opened({
     commands: {
       openBrowserTab: (effect: { Tab: Record<string, unknown> }) => {
         asked.push(effect);
+        if (refuseOpen) throw serverFailure("server said no");
         return page(`new-${asked.length}`);
+      },
+      runScript: () => {
+        if (refuseScript) throw serverFailure("server said no");
+      },
+      assetUrl: ({ Resource }: { Resource: unknown }) => {
+        signed.push(Resource);
+        return { Url: "/api/assets/signed", ExpiresAt: 0 };
       },
       closeBrowserTab: ({ TabId }: { TabId: string }) => {
         closed.push(TabId);
@@ -122,6 +142,7 @@ async function opened({
   return {
     server,
     asked,
+    signed,
     closed,
     visits,
     list,
@@ -132,6 +153,72 @@ async function opened({
     follows: () => server.runtime.resources().some((held) => held.key === "Browser/Sessions"),
   };
 }
+
+describe("opened in a browser tab", () => {
+  const script = (more: Record<string, unknown>) =>
+    ({ id: "dev", name: "Dev", command: "npm start", icon: "play", ...more }) as never;
+
+  it("a script's address shows once the script has started, only when the script asks for it", async () => {
+    const { server, asked, right, done } = await opened();
+    const run = (more: Record<string, unknown>) =>
+      done(server.runtime.dispatch(runScript, server.sessionId(), script(more)));
+    await run({ previewUrl: "http://localhost:3000", autoOpenPreview: false });
+    expect(asked).toEqual([]);
+    await run({ previewUrl: "http://localhost:3000", autoOpenPreview: true });
+    expect(asked.map(({ Tab }) => Tab["url"])).toEqual(["http://localhost:3000"]);
+    expect([right().Open, right().FrontId]).toEqual([true, "browser:new-1"]);
+  });
+
+  it("a script's address doesn't show when the script couldn't start, or without a browser", async () => {
+    const asks = script({ previewUrl: "http://localhost:3000", autoOpenPreview: true });
+    const refused = await opened({ refuseScript: true });
+    await refused.done(
+      refused.server.runtime.dispatch(runScript, refused.server.sessionId(), asks),
+    );
+    const without = await opened({ serverBrowser: false });
+    await without.done(
+      without.server.runtime.dispatch(runScript, without.server.sessionId(), asks),
+    );
+    expect([...refused.asked, ...without.asked]).toEqual([]);
+  });
+
+  it("a link joins the project's recent pages, unless the tab couldn't open", async () => {
+    const held = await opened();
+    const url = "https://example.com/";
+    const open = () =>
+      held.done(held.server.runtime.dispatch(openLinkInBrowserTab, held.server.sessionId(), url));
+    await open();
+    expect(held.asked.map(({ Tab }) => Tab["url"])).toEqual([url]);
+    expect(held.right().FrontId).toBe("browser:new-1");
+    expect(held.visits).toMatchObject([{ Kind: "visit", Url: url }]);
+    const refused = await opened({ refuseOpen: true });
+    await refused.done(
+      refused.server.runtime.dispatch(openLinkInBrowserTab, refused.server.sessionId(), url),
+    );
+    expect([refused.asked.length, refused.visits.length]).toEqual([1, 0]);
+  });
+
+  it("a file is signed for the thread that named it, in or out of its workspace", async () => {
+    const { server, asked, signed, right, done } = await opened();
+    const file = (ThreadId: string, Path: string) =>
+      done(
+        server.runtime.dispatch(
+          openFileInBrowserTab,
+          server.sessionId(),
+          { ThreadId, Path, Cwd: "/root" },
+          "https://client.test",
+        ),
+      );
+    await file(THREAD_ID, "/root/report.html");
+    await file("side", "/tmp/paper.pdf");
+    expect(signed).toEqual([
+      { _tag: "workspace-file", threadId: THREAD_ID, path: "/root/report.html" },
+      { _tag: "media-file", threadId: "side", path: "/tmp/paper.pdf" },
+    ]);
+    expect(asked[0]?.Tab["url"]).toBe("https://client.test/api/assets/signed");
+    expect(right().FrontId).toBe("browser:new-2");
+  });
+});
 
 describe("browser tabs", () => {
   it("follow the server's list for the thread on screen alone, and only while it's there", async () => {
