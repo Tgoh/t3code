@@ -39,6 +39,8 @@ import {
   updateServerSettingsImpl,
   usageSummaryImpl,
 } from "./Infrastructure/settingsImpl";
+import { browserImplementations } from "./Infrastructure/browserImpl";
+import { browserSessions } from "./Infrastructure/browserSessions";
 import { provideMinute } from "./Infrastructure/clock";
 import { commandOutput } from "./Infrastructure/commandOutput";
 import {
@@ -323,6 +325,10 @@ runtime.registerResourceType("vcsStatus", vcsStatus);
 runtime.registerResourceType("gitProgress", gitProgress);
 runtime.registerResourceType("hostResources", hostResources);
 runtime.registerResourceType("localServers", localServers);
+for (const browserImpl of browserImplementations) {
+  runtime.registerImplementation(browserImpl);
+}
+runtime.registerResourceType("browserSessions", browserSessions);
 runtime.registerResourceType("commandOutput", commandOutput);
 runtime.registerResourceType("projectClones", projectClones);
 runtime.registerResourceType("projectFavicons", projectFavicons);

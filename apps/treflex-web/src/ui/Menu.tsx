@@ -709,6 +709,9 @@ export function MenuSubTrigger(props: {
   inset?: boolean;
   disabled?: boolean;
   label?: string;
+  "aria-keyshortcuts"?: string;
+  /** What a mouse press on the row does, for a row that's a choice of its own too. It closes the menu. */
+  onPress?: () => void;
   children: JSX.Element;
 }) {
   const sub = useSub();
@@ -727,6 +730,7 @@ export function MenuSubTrigger(props: {
       aria-haspopup="menu"
       aria-expanded={sub.open() !== null ? "true" : "false"}
       aria-disabled={props.disabled === true ? "true" : undefined}
+      aria-keyshortcuts={props["aria-keyshortcuts"]}
       class={`${SUB_TRIGGER} ${props.density === "touch" ? ITEM_HEIGHT.touch : ITEM_HEIGHT.default} ${FORCED_HIGHLIGHT} ${FORCED_OPEN_SUBMENU}`}
       data-density={props.density ?? "default"}
       data-disabled={flag(props.disabled)}
@@ -737,7 +741,12 @@ export function MenuSubTrigger(props: {
       onClick={(event) => {
         if (event.detail === 0) return open("keyboard");
         // A mouse opens it by hovering, as Base UI's ignores mouse presses on a submenu trigger.
-        if ((event as MouseEvent & { pointerType?: string }).pointerType === "mouse") return;
+        if ((event as MouseEvent & { pointerType?: string }).pointerType === "mouse") {
+          if (props.onPress === undefined || props.disabled === true) return;
+          props.onPress();
+          sub.parent.close();
+          return;
+        }
         open("pointer");
       }}
       onPointerEnter={(event) => {
@@ -754,7 +763,7 @@ export function MenuSubTrigger(props: {
       }}
     >
       {props.children}
-      <ChevronRight class="-me-0.5 ms-auto opacity-80" />
+      <ChevronRight class="-me-0.5 ms-auto opacity-80 [kbd+&]:ms-0" />
     </div>
   );
 }

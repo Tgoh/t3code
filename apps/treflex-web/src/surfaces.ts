@@ -21,6 +21,7 @@ const NOT_HERE_YET = "Not in this client yet.";
 
 /** Follows RightPanelEmptyState in apps/web/src/components/RightPanelTabs.tsx. */
 export function surfaceActions(input: {
+  BrowserAvailable: boolean;
   TerminalAvailable: boolean;
   FilesAvailable: boolean;
   DiffAvailable: boolean;
@@ -33,7 +34,7 @@ export function surfaceActions(input: {
       Kind: "browser",
       Label: "Browser",
       Shortcut: "B",
-      Unavailable: "Only available in the desktop app.",
+      Unavailable: input.BrowserAvailable ? null : "Only available in the desktop app.",
     },
     {
       Kind: "terminal",

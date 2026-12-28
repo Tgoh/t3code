@@ -21,9 +21,11 @@ declare module "treflex" {
   }
 }
 
-/** The details card's local servers, which are looked for only while the card shows them. */
+/** Local servers, which are looked for only while the details card or an empty browser tab lists them. */
 export interface ILocalServers extends Entity<ILocalServers> {
   EnvironmentId: string;
+  /** Addresses the project's scripts name, looked for besides the ones the server finds itself. */
+  ConfiguredUrls: readonly string[];
   /** `serverKey` of the server being stopped. */
   Stopping: string | null;
 }
@@ -55,7 +57,7 @@ export function serverUrl(url: string, pageHost: string): string {
 export const followServers = action(function* followServers(draft: ILocalServers): ActionGenerator {
   yield* openResource(draft, "Details/Servers", {
     type: "localServers",
-    params: { EnvironmentId: draft.EnvironmentId },
+    params: { EnvironmentId: draft.EnvironmentId, ConfiguredUrls: draft.ConfiguredUrls },
   });
 });
 

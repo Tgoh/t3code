@@ -1,5 +1,6 @@
 import { defineEffect, type Effect, implementation } from "treflex";
 
+import type { IBrowserPage } from "../Browser";
 import type { IDiffPanel } from "../Diff";
 import type { IFilePanel } from "../FilePanel";
 import type { ITerminalLayout } from "../terminalLayout";
@@ -32,10 +33,16 @@ export type IRememberedSurface =
       Launches: Record<string, ITerminalLaunch>;
     }
   | { Kind: "subagents" }
-  | { Kind: "thread"; ThreadId: string };
+  | { Kind: "thread"; ThreadId: string }
+  | { Kind: "browser"; TabId: string };
 
-/** A tab that can come back once closed. A terminal's can't, since closing it ends its shells. */
-export type IReopenableSurface = Exclude<IRememberedSurface, { Kind: "terminal" }>;
+/**
+ * A tab that can come back once closed. A terminal's can't, since closing it ends its shells, and a
+ * browser's opens its page in a new one.
+ */
+export type IReopenableSurface =
+  | Exclude<IRememberedSurface, { Kind: "terminal" | "browser" }>
+  | { Kind: "browser"; TabId: string; Page: IBrowserPage };
 
 /** A thread's right panel as this device left it, without what its tabs had loaded. */
 export interface IRememberedPanel {

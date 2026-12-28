@@ -7,6 +7,7 @@ import {
   sessionSwap,
   startResource,
 } from "../testing/sessionSwap";
+import { browserSessions } from "./browserSessions";
 import { reportActivityImpl } from "./clientActivityImpl";
 import { commandOutput } from "./commandOutput";
 import { localServers } from "./localServers";
@@ -161,9 +162,17 @@ const CASES: ICase[] = [
   {
     name: "localServers",
     tag: WS_METHODS.subscribeDiscoveredLocalServers,
-    start: (r) => localServers({ EnvironmentId: ENVIRONMENT_ID }, r),
+    start: (r) => localServers({ EnvironmentId: ENVIRONMENT_ID, ConfiguredUrls: [] }, r),
     event: (marker) => ({ servers: [{ processName: marker }] }),
     delivered: values,
+  },
+  {
+    name: "browserSessions",
+    tag: WS_METHODS.subscribePreviewEvents,
+    start: (r) => browserSessions({ EnvironmentId: ENVIRONMENT_ID, ThreadId: "thread-1" }, r),
+    event: (marker) => ({ type: "closed", threadId: "thread-1", tabId: marker }),
+    delivered: (resource) =>
+      items(resource).filter((message) => "Event" in (message as { Item: object }).Item),
   },
   {
     name: "terminalList",
@@ -216,6 +225,21 @@ describe("a session swap", () => {
       second.push(test.tag, test.event("second"));
       await resource.until(() => delivered() === 2);
       expect(JSON.stringify(test.delivered(resource)[1])).not.toContain("first");
+    } finally {
+      resource.close();
+    }
+  });
+
+  it("lists the browser tabs again from the new session", async () => {
+    const sessions = sessionSwap();
+    const resource = startResource((r) =>
+      browserSessions({ EnvironmentId: ENVIRONMENT_ID, ThreadId: "thread-1" }, r),
+    );
+    try {
+      await sessions.current.opened(WS_METHODS.previewList);
+      expect(await sessions.swap().opened(WS_METHODS.previewList)).toEqual({
+        threadId: "thread-1",
+      });
     } finally {
       resource.close();
     }

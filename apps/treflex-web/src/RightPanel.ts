@@ -22,7 +22,9 @@ export type ISurface =
   /** `Id` is its first shell's id, kept once that shell is closed. */
   | { Kind: "terminal"; Id: string; Panel: ITerminal }
   | { Kind: "subagents" }
-  | { Kind: "thread"; ThreadId: string };
+  | { Kind: "thread"; ThreadId: string }
+  /** `TabId` names one of the thread's `Browser.Tabs`, once the server has listed them. */
+  | { Kind: "browser"; TabId: string };
 
 export interface IRightPanel {
   Open: boolean;
@@ -57,6 +59,7 @@ export const DIFF_SURFACE = "diff";
 export const FILES_SURFACE = "files";
 export const SUBAGENTS_SURFACE = "subagents";
 export const threadSurfaceId = (threadId: string): string => `thread:${threadId}`;
+export const browserSurfaceId = (tabId: string): string => `browser:${tabId}`;
 
 export const fileSurfaceId = (source: IFileSource): string =>
   source.Kind === "workspace" ? `file:${source.Path}` : `attachment:${source.Id}`;
@@ -77,6 +80,8 @@ export function surfaceId(surface: ISurface): string {
       return SUBAGENTS_SURFACE;
     case "thread":
       return threadSurfaceId(surface.ThreadId);
+    case "browser":
+      return browserSurfaceId(surface.TabId);
   }
 }
 
@@ -183,6 +188,36 @@ export function removeSurfaces(panel: IRightPanel, ids: readonly string[]): void
     if (next === undefined) panel.Open = false;
   }
   panel.Surfaces = kept;
+}
+
+export const browserTabsOf = (panel: IRightPanel): string[] =>
+  panel.Surfaces.flatMap((surface) => (surface.Kind === "browser" ? [surface.TabId] : []));
+
+// Follows reconcileBrowserSurfaces in apps/web/src/rightPanelStore.ts.
+/**
+ * Gives the panel the browser tabs the server has. When the one in front has gone, the tab that
+ * opened it takes its place, else another browser tab. Says whether any tab came or went.
+ */
+export function matchBrowserTabs(
+  panel: IRightPanel,
+  tabIds: readonly string[],
+  openers: Readonly<Record<string, string>>,
+): boolean {
+  const shown = browserTabsOf(panel);
+  const gone = shown.filter((tabId) => !tabIds.includes(tabId));
+  const added = tabIds.filter((tabId) => !shown.includes(tabId));
+  if (gone.length === 0 && added.length === 0) return false;
+  const front = surfaceOf(panel, panel.FrontId);
+  removeSurfaces(panel, gone.map(browserSurfaceId));
+  for (const tabId of added) panel.Surfaces.push({ Kind: "browser", TabId: tabId });
+  if (front?.Kind === "browser" && gone.includes(front.TabId)) {
+    const left = browserTabsOf(panel);
+    const opener = openers[front.TabId];
+    const next = opener !== undefined && left.includes(opener) ? opener : left[0];
+    if (next !== undefined) panel.FrontId = browserSurfaceId(next);
+  }
+  panel.FrontId ??= panel.Surfaces[0] === undefined ? null : surfaceId(panel.Surfaces[0]);
+  return true;
 }
 
 // Follows moveSurfaces in apps/web/src/rightPanelStore.ts.
