@@ -48,8 +48,8 @@ export function SecretChip(props: { name: string; copy?: string }) {
   );
 }
 
-/** Runs `open` on the thread whose right panel takes files, which is always the selected one. */
-function usePanelHost() {
+/** Runs `open` on the thread whose right panel takes files and pages, which is always the selected one. */
+export function usePanelHost() {
   const environment = useProvider(Environment);
   const environmentState = useEntity(environment);
   const dispatch = useDispatch();
