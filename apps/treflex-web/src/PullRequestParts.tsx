@@ -1,12 +1,7 @@
 // What the pull request tab's Summary and Timeline share, from apps/web/src/components/pullRequest.
-import {
-  pullRequestReactionEmoji,
-  pullRequestReactionName,
-  pullRequestReactionTooltip,
-} from "@t3tools/client-runtime/pull-request-reactions";
-import type { PullRequestDetail, PullRequestReaction } from "@t3tools/contracts";
+import type { PullRequestDetail } from "@t3tools/contracts";
 import type { JSX } from "@solidjs/web";
-import { type Accessor, createContext, For, onSettled, Show, untrack, useContext } from "solid-js";
+import { type Accessor, createContext, onSettled, Show, untrack, useContext } from "solid-js";
 import { useDispatch, useProvider, useSelect } from "treflex-solid";
 
 import Environment from "./Environment";
@@ -15,8 +10,10 @@ import { addCommentToChat } from "./LinkedPullRequests";
 import { type IPullRequestPanel, pullRequestKey, refreshPullRequest } from "./PullRequest";
 import { commentRecord, pullRequestRecord } from "./pullRequestContext";
 import type { IConversationItem, IThreadItem } from "./pullRequestConversation";
+import { fixFindingTask, type IFinding } from "./pullRequestHandoffs";
 import { changeRequestTerms } from "./pullRequestLook";
 import type { IHostMarkdown } from "./pullRequestMarkdown";
+import { addPullRequestTask } from "./PullRequestTasks";
 import { timestampFormat } from "./Settings";
 import ThreadSession from "./ThreadSession";
 import { fullTimestamp, relativeTimeAgo } from "./timestamps";
@@ -28,12 +25,20 @@ export interface IPullRequestPage {
   panel: Accessor<IPullRequestPanel>;
   detail: Accessor<PullRequestDetail>;
   host: IHostMarkdown;
+  /** Whether this session may write to hosts. */
+  allowed: Accessor<boolean>;
   /** Null outside a thread, which leaves no composer to add to. */
   addToChat: ((item: IConversationItem) => void) | null;
+  /** Asks for a finding to be fixed, in the thread's draft. Null outside a thread too. */
+  fix: ((finding: IFinding) => void) | null;
 }
 
 /** Set to show a pull request where no thread is, such as over a workflow's run. */
 export const Threadless = createContext(false);
+
+/** The thread a pull request is shown in, or null where no thread is. */
+export const usePullRequestThread = () =>
+  useContext(Threadless) ? null : useProvider(ThreadSession);
 
 const PageContext = createContext<IPullRequestPage>();
 
@@ -43,14 +48,21 @@ export function PullRequestPage(props: {
   panel: IPullRequestPanel;
   detail: PullRequestDetail;
   host: IHostMarkdown;
+  allowed: boolean;
   children: JSX.Element;
 }) {
-  const session = useContext(Threadless) ? null : useProvider(ThreadSession);
+  const session = usePullRequestThread();
   const dispatch = useDispatch();
   const page: IPullRequestPage = {
     panel: () => props.panel,
     detail: () => props.detail,
     host: untrack(() => props.host),
+    allowed: () => props.allowed,
+    fix:
+      session === null
+        ? null
+        : (finding) =>
+            void dispatch(addPullRequestTask, session, fixFindingTask(props.detail, finding)),
     addToChat:
       session === null
         ? null
@@ -98,32 +110,6 @@ export function MoreReplies(props: { item: IThreadItem }) {
           )}
         </Show>
       </div>
-    </Show>
-  );
-}
-
-export function Reactions(props: { reactions: ReadonlyArray<PullRequestReaction> | undefined }) {
-  return (
-    <Show when={props.reactions?.length}>
-      <span class="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-1">
-        <For each={props.reactions} keyed={(reaction) => reaction.content}>
-          {(reaction) => (
-            <span
-              role="img"
-              aria-label={`${pullRequestReactionName(reaction().content)}, ${reaction().count}`}
-              data-tip={pullRequestReactionTooltip(reaction())}
-              class={`inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 text-xs ${
-                reaction().viewerHasReacted
-                  ? "border-primary/60 bg-primary/10 text-foreground"
-                  : "border-border/70 bg-muted/40 text-muted-foreground"
-              }`}
-            >
-              <span>{pullRequestReactionEmoji(reaction().content)}</span>
-              <span class="tabular-nums">{reaction().count}</span>
-            </span>
-          )}
-        </For>
-      </span>
     </Show>
   );
 }

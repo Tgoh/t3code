@@ -9,6 +9,7 @@ import {
   resolveThreadPullRequestChains,
   sortPullRequestListLines,
   threadPullRequestKeyOf,
+  threadPullRequestKeysEqual,
   visibleThreadPullRequests,
 } from "@t3tools/client-runtime/thread-pull-requests";
 import type {
@@ -62,6 +63,19 @@ export function* threadPullRequests(
   const row = replica?.Shell.Threads[draft.ThreadId];
   const thread = row ?? replica?.OpenThreads[draft.ThreadId]?.Thread;
   return thread?.pullRequests === undefined ? NO_LINKS : copyLinks(thread.pullRequests);
+}
+
+/** Whether the thread shows a link to `url`, or null for a thread the server doesn't have yet. */
+export function* isLinkedHere(
+  draft: IThreadSession,
+  url: string,
+): SelectorGenerator<boolean | null> {
+  const replica = yield* getData(draft, "Replica");
+  if (replica?.Shell.Threads[draft.ThreadId] === undefined) return null;
+  const parsed = sourceControlClients.parseChangeRequestUrl(url)?.link;
+  if (parsed === undefined) return null;
+  const links = yield* threadPullRequests(draft);
+  return visibleThreadPullRequests(links).some((link) => threadPullRequestKeysEqual(link, parsed));
 }
 
 export const linkOf = (link: ThreadPullRequestLink) =>

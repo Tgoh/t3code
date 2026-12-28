@@ -120,6 +120,10 @@ import {
   storedNewThreadsImpl,
 } from "./Infrastructure/draftMemory";
 import {
+  storedPullRequestDraftImpl,
+  storePullRequestDraftImpl,
+} from "./Infrastructure/pullRequestDrafts";
+import {
   addToStashImpl,
   stashChanges,
   storedStashImpl,
@@ -129,6 +133,7 @@ import { rememberedModelsImpl, rememberModelImpl } from "./Infrastructure/modelM
 import { forgetPendingKeysImpl, settlePendingKeysImpl } from "./Infrastructure/pendingKeys";
 import { gitProgress } from "./Infrastructure/gitProgress";
 import { hostResources } from "./Infrastructure/hostResources";
+import { issueLook } from "./Infrastructure/issuesImpl";
 import { localServers } from "./Infrastructure/localServers";
 import { heldUsageImpl, holdUsageImpl } from "./Infrastructure/usageMemory";
 import { registerServiceWorker } from "./Infrastructure/serviceWorker";
@@ -262,6 +267,8 @@ runtime.registerImplementation(storedDraftFilesImpl);
 runtime.registerImplementation(storeDraftFilesImpl);
 runtime.registerImplementation(forgetPendingKeysImpl);
 runtime.registerImplementation(settlePendingKeysImpl);
+runtime.registerImplementation(storedPullRequestDraftImpl);
+runtime.registerImplementation(storePullRequestDraftImpl);
 runtime.registerImplementation(storedStashImpl);
 runtime.registerImplementation(addToStashImpl);
 runtime.registerImplementation(takeFromStashImpl);
@@ -274,6 +281,7 @@ for (const pullRequestImpl of pullRequestImplementations) {
   runtime.registerImplementation(pullRequestImpl);
 }
 runtime.registerResourceType("pullRequestChanges", pullRequestChanges);
+runtime.registerResourceType("issueLook", issueLook);
 for (const sourceControlImpl of sourceControlImplementations) {
   runtime.registerImplementation(sourceControlImpl);
 }

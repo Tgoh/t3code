@@ -636,7 +636,7 @@ describe("surface launcher shortcuts", () => {
     FilesAvailable: false,
     DiffAvailable: false,
     PullRequestAvailable: false,
-    PullRequestsLinked: true,
+    ItemsLinked: true,
     SubagentsAvailable: false,
     SideChatAvailable: false,
   });

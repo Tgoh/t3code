@@ -75,6 +75,7 @@ describe("this device's preferences", () => {
       LinkedPullRequestsSort: "blocked",
       PressureDismissals: [{ environmentId: "env-1", kind: "disk", since: null, until: 7 }],
       PullRequestComments: { Bots: true, Resolved: false },
+      MergeMethod: "merge",
     });
     vi.unstubAllGlobals();
   });
@@ -115,6 +116,7 @@ describe("this device's preferences", () => {
       LinkedPullRequestsSort: "updated",
       PressureDismissals: [],
       PullRequestComments: { Bots: false, Resolved: false },
+      MergeMethod: "merge",
     });
     vi.unstubAllGlobals();
   });

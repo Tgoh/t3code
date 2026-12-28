@@ -8,7 +8,11 @@ import {
   hasUnseenCompletion,
   shouldRecedeThreadListRow,
 } from "@t3tools/client-runtime/state/thread-status";
-import { type EnvironmentMachineKind, resolveEnvironmentMachineKind } from "@t3tools/contracts";
+import {
+  type EnvironmentMachineKind,
+  resolveEnvironmentMachineKind,
+  type ThreadIssueLink,
+} from "@t3tools/contracts";
 import { findSearchTokenRanges, type SearchRange } from "@t3tools/shared/paletteSearch";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import { createMemo, createSignal, For, Match, onSettled, Show, Switch, untrack } from "solid-js";
@@ -74,6 +78,7 @@ import Shell, {
   sidebarRowThreadId,
   subagentRequests,
 } from "./Shell";
+import { IssueLines } from "./LinkedIssueRows";
 import { PullRequestLines } from "./PullRequestLines";
 import type { IInstanceBadge } from "./modelOptions";
 import type { ISweepAction } from "./rowSweep";
@@ -401,6 +406,13 @@ function ThreadHoverCard(props: {
         <div class="border-t border-border/60 pt-2 pl-0.5 text-muted-foreground">
           <PullRequestLines links={pullRequests()} />
         </div>
+      </Show>
+      <Show when={props.thread.issues?.length ? props.thread.issues : null}>
+        {(issues) => (
+          <div class="border-t border-border/60 pt-2 pl-0.5 text-muted-foreground">
+            <IssueLines links={issues() as ThreadIssueLink[]} />
+          </div>
+        )}
       </Show>
     </div>
   );

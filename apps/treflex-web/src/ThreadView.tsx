@@ -41,6 +41,7 @@ import HistoryWindow, { loadEarlier, type IHistoryWindow } from "./HistoryWindow
 import { type IThreadMenuItem, ThreadMenu, UsageRing } from "./HeaderActions";
 import { ChevronDown } from "./icons";
 import { isEditable } from "./keybindings";
+import { threadIssues } from "./LinkedIssues";
 import {
   currentPullRequest,
   openPullRequest,
@@ -1083,6 +1084,7 @@ const ThreadBodyBody = () => {
   const terminalItem = useTerminalMenuItem();
   const navigation = useNavigation();
   const linked = useSelect(threadPullRequests, session);
+  const issues = useSelect(threadIssues, session);
   const current = useSelect(currentPullRequest, session);
   const launcher = () =>
     surfaceActions({
@@ -1091,7 +1093,7 @@ const ThreadBodyBody = () => {
       FilesAvailable: filesRoot() !== null,
       DiffAvailable: sessionPanels().Diff,
       PullRequestAvailable: current() !== null,
-      PullRequestsLinked: visibleThreadPullRequests(linked()).length > 0,
+      ItemsLinked: visibleThreadPullRequests(linked()).length > 0 || issues().length > 0,
       SubagentsAvailable: sessionSubagentsTab().Available,
       SideChatAvailable: sessionPanels().SideChats,
     });

@@ -26,7 +26,7 @@ export function surfaceActions(input: {
   FilesAvailable: boolean;
   DiffAvailable: boolean;
   PullRequestAvailable: boolean;
-  PullRequestsLinked: boolean;
+  ItemsLinked: boolean;
   SubagentsAvailable: boolean;
   SideChatAvailable: boolean;
 }): ISurfaceAction[] {
@@ -67,7 +67,7 @@ export function surfaceActions(input: {
       Kind: "pullRequests",
       Label: "Linked items",
       Shortcut: "L",
-      Unavailable: input.PullRequestsLinked ? null : "This thread has no linked pull requests.",
+      Unavailable: input.ItemsLinked ? null : "This thread has no linked items.",
     },
     { Kind: "device", Label: "Device", Shortcut: "M", Unavailable: NOT_HERE_YET },
     {
@@ -95,7 +95,7 @@ export const draftSurfaceActions = (
     BrowserAvailable: false,
     DiffAvailable: false,
     PullRequestAvailable: false,
-    PullRequestsLinked: false,
+    ItemsLinked: false,
     SubagentsAvailable: false,
     SideChatAvailable: false,
     ...input,

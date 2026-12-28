@@ -6,12 +6,14 @@ import {
   LINKED_PULL_REQUEST_SORTS,
   type LinkedPullRequestSort,
 } from "@t3tools/client-runtime/thread-pull-requests";
+import type { PullRequestMergeMethod } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { defineEffect, type Effect, implementation } from "treflex";
 
 import { type IAppearanceMode, isAppearanceMode } from "../colorScheme";
 import type { IDiffDefaultScope } from "../Diff";
 import type { ICommentFilter } from "../pullRequestConversation";
+import { isMergeMethod } from "../pullRequestRules";
 import { clockNow } from "../timestamps";
 
 /** This device's choices. Each field keeps the localStorage key and value shape it always had. */
@@ -64,6 +66,8 @@ export interface IPreferences {
   PressureDismissals: HostPressureDismissal[];
   /** The kinds of comment a pull request's Summary shows besides people's open ones. */
   PullRequestComments: ICommentFilter;
+  /** The merge method last picked in any pull request. */
+  MergeMethod: PullRequestMergeMethod;
 }
 
 export type IVoiceDestination = "server" | "off" | null;
@@ -140,6 +144,7 @@ const KEYS = {
   FoldedLimits: "reflex-web:folded-limits",
   LastScripts: "t3code:last-invoked-script-by-project",
   LinkedPullRequestsSort: "t3code.linkedPullRequestsSort",
+  MergeMethod: "reflex-web:pull-request-merge-method",
   PressureDismissals: "t3code:host-pressure-dismissals",
 } as const;
 
@@ -207,6 +212,8 @@ const diffScope = (held: unknown): IDiffDefaultScope =>
 const linkedSort = (held: unknown): LinkedPullRequestSort =>
   LINKED_PULL_REQUEST_SORTS.find((sort) => sort === held) ?? "updated";
 
+const mergeMethod = (held: unknown): PullRequestMergeMethod =>
+  isMergeMethod(held) ? held : "merge";
 const isDismissals = Schema.is(HostPressureDismissals);
 const dismissals = (held: unknown): HostPressureDismissal[] =>
   isDismissals(held) ? [...held] : [];
@@ -248,6 +255,7 @@ export function readPreferences(): IPreferences {
     LinkedPullRequestsSort: linkedSort(readJson(KEYS.LinkedPullRequestsSort)),
     PressureDismissals: dismissals(readJson(KEYS.PressureDismissals)),
     PullRequestComments: { Bots: comments.bots === true, Resolved: comments.resolved === true },
+    MergeMethod: mergeMethod(readJson(KEYS.MergeMethod)),
   };
 }
 

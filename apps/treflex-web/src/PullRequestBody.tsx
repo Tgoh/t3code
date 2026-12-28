@@ -16,6 +16,7 @@ import { useDispatch } from "treflex-solid";
 
 import { ExternalLink, Paperclip } from "./icons";
 import { HostMedia, Markdown } from "./Markdown";
+import { type IMarkdownTaskRef, withMarkdownTaskChecked } from "./markdownTasks";
 import { type IPullRequestPanel, setSectionOpen } from "./PullRequest";
 import { bodySegments, type IHostMarkdown } from "./pullRequestMarkdown";
 import { Threadless } from "./PullRequestParts";
@@ -44,11 +45,16 @@ const AttachmentLink = (props: { attachment: IAttachment }) => (
   </a>
 );
 
-const HostText = (props: { text: string; host: IHostMarkdown }) => (
+const HostText = (props: {
+  text: string;
+  host: IHostMarkdown;
+  onTask?: Parameters<typeof Markdown>[0]["onTask"];
+}) => (
   <Markdown
     text={props.text}
     fromUser={false}
     host={props.host}
+    onTask={props.onTask}
     threadless={useContext(Threadless)}
   />
 );
@@ -79,7 +85,26 @@ function Attachment(props: { attachment: IAttachment; host: IHostMarkdown }) {
   );
 }
 
-function Segments(props: { segments: ReadonlyArray<PullRequestBodySegment>; host: IHostMarkdown }) {
+/** Told where in the whole text a ticked box's marker is. */
+type IOnTask = (marker: number, checked: boolean) => void;
+
+function Segments(props: {
+  segments: ReadonlyArray<PullRequestBodySegment>;
+  host: IHostMarkdown;
+  onTask: IOnTask | undefined;
+}) {
+  const tick = (
+    { text, sourceOffset }: Extract<PullRequestBodySegment, { kind: "markdown" }>,
+    task: IMarkdownTaskRef,
+    checked: boolean,
+  ): boolean => {
+    const next = withMarkdownTaskChecked(text, task, checked, (held) => held);
+    if (next === null) return false;
+    let changed = 0;
+    while (next[changed] === text[changed]) changed += 1;
+    props.onTask?.(sourceOffset + changed - 1, checked);
+    return true;
+  };
   const held = <K extends PullRequestBodySegment["kind"]>(
     segment: PullRequestBodySegment,
     kind: K,
@@ -89,7 +114,17 @@ function Segments(props: { segments: ReadonlyArray<PullRequestBodySegment>; host
       {(segment) => (
         <Switch>
           <Match when={held(segment(), "markdown")}>
-            {(markdown) => <HostText text={markdown().text} host={props.host} />}
+            {(markdown) => (
+              <HostText
+                text={markdown().text}
+                host={props.host}
+                onTask={
+                  props.onTask === undefined
+                    ? undefined
+                    : (task, checked) => tick(markdown(), task, checked)
+                }
+              />
+            )}
           </Match>
           <Match when={held(segment(), "attachment")}>
             {(attachment) => (
@@ -110,7 +145,11 @@ function Segments(props: { segments: ReadonlyArray<PullRequestBodySegment>; host
                       <For each={row}>
                         {(cell) => (
                           <div class={`min-w-0 space-y-3 ${cell.header ? "font-medium" : ""}`}>
-                            <Segments segments={cell.segments} host={props.host} />
+                            <Segments
+                              segments={cell.segments}
+                              host={props.host}
+                              onTask={props.onTask}
+                            />
                           </div>
                         )}
                       </For>
@@ -127,11 +166,25 @@ function Segments(props: { segments: ReadonlyArray<PullRequestBodySegment>; host
 }
 
 /** Text from a pull request, as its host shows it. */
-export function PullRequestMarkdown(props: { text: string; host: IHostMarkdown }) {
+export function PullRequestMarkdown(props: {
+  text: string;
+  host: IHostMarkdown;
+  /** Makes its checkboxes work. */
+  onTask?: IOnTask | undefined;
+}) {
   const segments = createMemo(() => bodySegments(props.text));
   return (
     <div class="host-markdown min-w-0 space-y-3">
-      <Segments segments={segments()} host={props.host} />
+      <Show
+        when={props.onTask}
+        fallback={<Segments segments={segments()} host={props.host} onTask={undefined} />}
+      >
+        <Segments
+          segments={segments()}
+          host={props.host}
+          onTask={(marker, checked) => props.onTask?.(marker, checked)}
+        />
+      </Show>
     </div>
   );
 }

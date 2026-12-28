@@ -1,8 +1,22 @@
 import type {
+  PullRequestActionInput,
   PullRequestActivity,
   PullRequestChecks,
+  PullRequestCommentUpdateInput,
   PullRequestDetail,
+  PullRequestFilterOptions,
+  PullRequestLabelCandidateList,
+  PullRequestLabelChangeInput,
+  PullRequestReactionInput,
+  PullRequestRef,
+  PullRequestReferenceSigil,
+  PullRequestReviewerCandidateList,
+  PullRequestReviewerRequestInput,
+  PullRequestStack,
+  PullRequestSubmitReviewInput,
   PullRequestSummary,
+  PullRequestThreadResolutionInput,
+  PullRequestUpdateInput,
 } from "@t3tools/contracts";
 import { defineEffect, type Effect } from "treflex";
 
@@ -39,6 +53,76 @@ interface IForgetPullRequestEffect extends Effect, IPullRequestRead {
   $Type: "forgetPullRequest";
 }
 
+interface IPullRequestStackEffect extends Effect, IPullRequestRead {
+  $Type: "pullRequestStack";
+}
+
+type IAbout<T extends PullRequestRef> = Omit<T, keyof PullRequestRef>;
+
+interface IActOnPullRequestEffect extends Effect, IPullRequestRead {
+  $Type: "actOnPullRequest";
+  Input: Omit<IAbout<PullRequestActionInput>, "replyWithSummary">;
+}
+
+interface IUpdatePullRequestEffect extends Effect, IPullRequestRead {
+  $Type: "updatePullRequest";
+  Input: IAbout<PullRequestUpdateInput>;
+}
+
+interface IReviewPullRequestEffect extends Effect, IPullRequestRead {
+  $Type: "reviewPullRequest";
+  Input: IAbout<PullRequestSubmitReviewInput>;
+}
+
+interface ICommentOnPullRequestEffect extends Effect, IPullRequestRead {
+  $Type: "commentOnPullRequest";
+  Body: string;
+}
+
+interface IEditPullRequestCommentEffect extends Effect, IPullRequestRead {
+  $Type: "editPullRequestComment";
+  Input: IAbout<PullRequestCommentUpdateInput>;
+}
+
+interface IResolvePullRequestThreadEffect extends Effect, IPullRequestRead {
+  $Type: "resolvePullRequestThread";
+  Input: IAbout<PullRequestThreadResolutionInput>;
+}
+
+interface IReactOnPullRequestEffect extends Effect, IPullRequestRead {
+  $Type: "reactOnPullRequest";
+  Input: IAbout<PullRequestReactionInput>;
+}
+
+interface IRequestPullRequestReviewersEffect extends Effect, IPullRequestRead {
+  $Type: "requestPullRequestReviewers";
+  Input: IAbout<PullRequestReviewerRequestInput>;
+}
+
+interface ILabelPullRequestEffect extends Effect, IPullRequestRead {
+  $Type: "labelPullRequest";
+  Input: IAbout<PullRequestLabelChangeInput>;
+}
+
+interface IPullRequestReviewersEffect extends Effect, IPullRequestRead {
+  $Type: "pullRequestReviewers";
+  /** Null for the host's own first page. */
+  Query: string | null;
+}
+
+interface IPullRequestLabelsEffect extends Effect, IPullRequestRead {
+  $Type: "pullRequestLabels";
+}
+
+interface IPullRequestMentionsEffect extends Effect {
+  $Type: "pullRequestMentions";
+  EnvironmentId: string;
+  ProjectId: string;
+  Sigil: "@" | PullRequestReferenceSigil;
+  /** Null for the host's own first few. */
+  Query: string | null;
+}
+
 declare module "treflex" {
   interface ResourceTypeRegistry {
     /**
@@ -73,7 +157,73 @@ export const pullRequestActivityEffect = defineEffect<
   PullRequestActivity
 >("pullRequestActivity");
 
+/** Null when the pull request isn't in a stack the host keeps. */
+export const pullRequestStackEffect = defineEffect<
+  IPullRequestStackEffect,
+  PullRequestStack | null
+>("pullRequestStack");
+
 /** Drops what the server remembers of a pull request, so the next reads ask its host. */
 export const forgetPullRequestEffect = defineEffect<IForgetPullRequestEffect, void>(
   "forgetPullRequest",
+);
+
+/** The people `@` can name in a project's repository, or what `#` and `!` can link there. */
+export const pullRequestMentionsEffect = defineEffect<
+  IPullRequestMentionsEffect,
+  PullRequestFilterOptions
+>("pullRequestMentions");
+
+/** Who can be asked to review it. */
+export const pullRequestReviewersEffect = defineEffect<
+  IPullRequestReviewersEffect,
+  PullRequestReviewerCandidateList
+>("pullRequestReviewers");
+
+/** The labels it can carry. */
+export const pullRequestLabelsEffect = defineEffect<
+  IPullRequestLabelsEffect,
+  PullRequestLabelCandidateList
+>("pullRequestLabels");
+
+// Every effect below changes the pull request on its host, as the account the server is signed in
+// with.
+
+/** Undefined when the host changed it without saying what it is now. */
+export const actOnPullRequestEffect = defineEffect<
+  IActOnPullRequestEffect,
+  PullRequestSummary | undefined
+>("actOnPullRequest");
+
+export const updatePullRequestEffect = defineEffect<IUpdatePullRequestEffect, void>(
+  "updatePullRequest",
+);
+
+export const reviewPullRequestEffect = defineEffect<IReviewPullRequestEffect, void>(
+  "reviewPullRequest",
+);
+
+export const commentOnPullRequestEffect = defineEffect<ICommentOnPullRequestEffect, void>(
+  "commentOnPullRequest",
+);
+
+export const editPullRequestCommentEffect = defineEffect<IEditPullRequestCommentEffect, void>(
+  "editPullRequestComment",
+);
+
+export const resolvePullRequestThreadEffect = defineEffect<IResolvePullRequestThreadEffect, void>(
+  "resolvePullRequestThread",
+);
+
+export const requestPullRequestReviewersEffect = defineEffect<
+  IRequestPullRequestReviewersEffect,
+  void
+>("requestPullRequestReviewers");
+
+export const labelPullRequestEffect = defineEffect<ILabelPullRequestEffect, void>(
+  "labelPullRequest",
+);
+
+export const reactOnPullRequestEffect = defineEffect<IReactOnPullRequestEffect, void>(
+  "reactOnPullRequest",
 );

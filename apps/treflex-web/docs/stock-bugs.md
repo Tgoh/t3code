@@ -147,6 +147,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** reproduced on 5733 with "new thread in".
 - **Treflex:** shares it, since its palette ranking follows stock.
 
+## Composer: deleting a whole draft without a key press can send it
+
+- **Where:** `readDOMChange` in `prosemirror-view`, under `ComposerPromptEditorTiptap.tsx` in `apps/web/src/components`.
+- **What goes wrong:** ProseMirror guesses that a page change it didn't see typed is an Enter key when the change leaves an empty line in place of several paragraphs. The composer takes that Enter as Send, so the draft goes to the agent instead of being deleted.
+- **Status:** happened on 2026-12-28, once in each client, at 390 px wide: a script ran `execCommand("selectAll")` then `execCommand("delete")` on a draft of three paragraphs and a quote. The cause is from reading the code. Not tried with a browser menu's Delete or a phone keyboard. A physical Backspace is handled before this code.
+- **Treflex:** shares it, through `ComposerEditor.tsx`.
+
 ## Composer: the collapsed phone composer takes two taps to type in
 
 - **Where:** `expandMobileComposer` in `apps/web/src/components/chat/ChatComposer.tsx`, which the collapsed prompt row's `onClick` calls. It sets the composer focused and calls `focusAtEnd()` from `requestAnimationFrame`, a frame after the tap.
@@ -321,3 +328,10 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** a subagent's name wider than the card is cut off at the edge of the screen, with no ellipsis.
 - **Status:** reproduced in stock web at 390 px on 2026-12-28.
 - **Treflex:** not affected; the name wraps.
+
+## Pull request actions: without write permission the buttons do nothing
+
+- **Where:** `perform` in `apps/web/src/components/pullRequest/PullRequestDetailPanel.tsx`.
+- **What goes wrong:** someone connected without the source control write permission still sees Merge, Close and the other actions as usable. Pressing one returns early and says nothing.
+- **Status:** found on 2026-12-28 by reading the code, not reproduced.
+- **Treflex:** not affected; the actions aren't shown.

@@ -63,6 +63,8 @@ import GitWork, {
   toggleCommitFile,
   type IGitWork,
 } from "./GitWork";
+import { DetailsIssueRows } from "./LinkedIssueRows";
+import { threadIssues } from "./LinkedIssues";
 import { BranchPullRequestRow } from "./LinkedPullRequestRows";
 import type { IOpenThread } from "./OpenThread";
 import { useOverlays } from "./overlays";
@@ -555,6 +557,10 @@ const Body = (props: IDetailsProps) => {
     git()?.isRepo === false &&
     draft()?.IsScratch !== true &&
     trackedRepositories().Repositories.length === 0;
+  const showsInit = () => canInit() && visible().gitActions;
+  const issues = useSelect(threadIssues, session);
+  // Without a branch row, linked issues still need somewhere to show.
+  const showsLooseIssues = () => visible().branch && !branches.isRepo() && issues().length > 0;
   const initializing = () =>
     running.value()?.isRunning === true && running.value()?.operation === "init";
   const canPublish = () => git()?.isRepo === true && !git()!.hasPrimaryRemote;
@@ -736,6 +742,7 @@ const Body = (props: IDetailsProps) => {
               <Show when={!branches.showsBase() && openPullRequest()}>
                 {(pr) => <BranchPullRequestRow pr={pr()} />}
               </Show>
+              <DetailsIssueRows />
             </Show>
             <Show when={showsGitActions()}>
               <Show
@@ -830,16 +837,21 @@ const Body = (props: IDetailsProps) => {
             </Show>
           </section>
         </Show>
-        <Show when={canInit() && visible().gitActions}>
+        <Show when={showsInit() || showsLooseIssues()}>
           <section class={full() ? SECTION : UNDIVIDED_SECTION} aria-label="Version Control">
-            <button
-              class={ROW}
-              disabled={initializing()}
-              onClick={() => void dispatch(initGit, details)}
-            >
-              <GitBranchPlus />
-              <span class={LABEL}>{initializing() ? "Initializing..." : "Initialize Git"}</span>
-            </button>
+            <Show when={showsLooseIssues()}>
+              <DetailsIssueRows />
+            </Show>
+            <Show when={showsInit()}>
+              <button
+                class={ROW}
+                disabled={initializing()}
+                onClick={() => void dispatch(initGit, details)}
+              >
+                <GitBranchPlus />
+                <span class={LABEL}>{initializing() ? "Initializing..." : "Initialize Git"}</span>
+              </button>
+            </Show>
           </section>
         </Show>
 
