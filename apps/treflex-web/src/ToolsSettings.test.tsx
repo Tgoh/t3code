@@ -153,6 +153,8 @@ async function opened(
     host.remove();
   });
   flush();
+  await settled();
+  flush();
   const labelled = (label: string) =>
     document.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`);
   const button = (text: string, within: ParentNode = document) =>
@@ -472,6 +474,57 @@ describe("editing an MCP server", () => {
     expect(app.dialog()).toBeNull();
   });
 
+  it("moves a renamed header's saved secret, and keeps a typed client secret out of every record", async () => {
+    const saved: unknown[] = [];
+    const app = await opened({
+      settings: { mcpServers: { docs: keyed } },
+      servers: [row("docs")],
+      commands: {
+        saveSecretSettings: (effect) => {
+          saved.push(effect.Patch);
+          return null;
+        },
+      },
+    });
+    const records: string[] = [];
+    app.server.runtime.on("record", (record) => {
+      records.push(JSON.stringify(record));
+    });
+    await app.press(app.labelled("Edit docs"));
+    app.type(app.labelled("Header name") as unknown as HTMLInputElement, "X-Key");
+    await app.press(app.button("Manual"));
+    app.type(app.field("Client ID"), "made-up-client");
+    const secret = app.field("Client secret");
+    expect(secret.hasAttribute("data-broadcast-field")).toBe(true);
+    app.type(secret, "MADE-UP-CLIENT-SECRET");
+    await app.press(app.button("Save"));
+    expect(saved).toEqual([
+      {
+        mcpServers: {
+          docs: {
+            enabled: true,
+            transport: {
+              ...keyed.transport,
+              headers: [
+                {
+                  ...keyed.transport.headers[0],
+                  name: "X-Key",
+                  storedAs: { server: "docs", variable: "Authorization" },
+                },
+              ],
+              oauth: {
+                clientId: "made-up-client",
+                clientSecret: { value: "MADE-UP-CLIENT-SECRET", sensitive: true },
+              },
+            },
+          },
+        },
+      },
+    ]);
+    expect(records.join("\n")).toContain("saveServer");
+    expect(records.join("\n")).not.toContain("MADE-UP-CLIENT-SECRET");
+  });
+
   it("never adds back a server that was removed meanwhile", async () => {
     const saved: unknown[] = [];
     let signedOut = () => {};
@@ -574,6 +627,54 @@ describe("servers that need attention", () => {
     await app.press(app.button("Remove", document.querySelector("dialog")!));
     expect(app.patches).toEqual([{ setAgentMcpServerOff: { name: "docs", off: true } }]);
   });
+
+  it("signs in through the session that asked, with the page and code in no record", async () => {
+    let page: string | null = PAGE;
+    const completed: unknown[] = [];
+    const app = await opened({
+      provider: {
+        mcpStartupFailures: [
+          failure({ name: "tickets", signIn: { threadId: "t1", providerThreadId: "pt1" } }),
+        ],
+      },
+      commands: {
+        startSessionMcpSignIn: () => ({ Data: { Url: page, SignedInAt: null }, Error: null }),
+        completeSessionMcpSignIn: (effect) => {
+          completed.push([
+            effect.ThreadId,
+            effect.ProviderThreadId,
+            effect.Server,
+            effect.CallbackUrl,
+          ]);
+          return completed.length === 1
+            ? { Data: null, Error: "That code has expired." }
+            : { Data: "2026-01-01T00:00:00.000Z", Error: null };
+        },
+      },
+    });
+    const records: string[] = [];
+    app.server.runtime.on("record", (record) => {
+      records.push(JSON.stringify(record));
+    });
+    await app.press(app.labelled("Sign in to tickets"));
+    expect(app.dialog()!.querySelector("a")!.href).toBe(PAGE);
+    app.type(app.field("Address of the page"), LANDED);
+    await app.press(app.button("Finish sign-in"));
+    expect(app.dialog()!.textContent).toContain("That code has expired.");
+    const checks = app.asked.length;
+    await app.press(app.button("Finish sign-in"));
+    expect(completed.at(-1)).toEqual(["t1", "pt1", "tickets", LANDED]);
+    expect(app.dialog()).toBeNull();
+    expect(app.asked).toHaveLength(checks + 1);
+    page = null;
+    await app.press(app.labelled("Sign in to tickets"));
+    expect(app.dialog()).toBeNull();
+    expect(app.toasts()).toEqual(["Signed in to tickets", "Signed in to tickets"]);
+    expect(records.join("\n")).toContain("completeSessionSignIn");
+    for (const secret of ["MADE-UP-STATE", "MADE-UP-CODE"]) {
+      expect(records.join("\n")).not.toContain(secret);
+    }
+  });
 });
 
 const source = (agent: string, driver: string, more: Record<string, unknown> = {}) => ({
@@ -604,7 +705,7 @@ const WEATHER = agentServer("Weather Feed", {
 
 describe("the servers found in the agents' configs", () => {
   const found = (servers: unknown[]): IEffectStubs => ({
-    listAgentMcpServers: () => servers as never,
+    listAgentMcpServers: () => ({ Data: servers as never, Error: null }),
   });
 
   it("adds one under a name T3 accepts, once its left-out value is entered", async () => {
@@ -685,8 +786,16 @@ describe("the servers found in the agents' configs", () => {
     const commands: IEffectStubs = {
       listAgentMcpServers: () => {
         reads += 1;
-        if (reads === 1) throw serverFailure("Socket closed.");
-        return [WEATHER] as never;
+        if (reads === 1) return { Data: null, Error: "Socket closed." };
+        const keyed = agentServer("Keyed", {
+          transport: {
+            type: "stdio",
+            command: "made-up-keyed",
+            args: ["--api-key", "MADE-UP-ARGUMENT"],
+            env: [],
+          },
+        });
+        return { Data: [WEATHER, keyed] as never, Error: null };
       },
     };
     const barred = await opened({ commands, without: [AuthProvidersManageScope] });
@@ -696,8 +805,22 @@ describe("the servers found in the agents' configs", () => {
     expect(app.host.textContent).toContain("Couldn't read your agents' configs");
     await app.configure({ mcpServers: { docs: http() } });
     expect(reads).toBe(1);
+    expect(app.host.textContent).toContain("Socket closed.");
+    const records: string[] = [];
+    app.server.runtime.on("record", (record) => {
+      records.push(JSON.stringify(record));
+    });
     await app.press(app.button("Try again", app.host));
     expect(app.host.textContent).toContain("Weather Feed");
+    // An argument comes as the agent's config has it, so it may hold a key.
+    expect(app.host.textContent).toContain("MADE-UP-ARGUMENT");
+    await app.press(app.labelled("Add Keyed to T3 Code"));
+    expect(app.dialog()).not.toBeNull();
+    expect(records.join("\n")).toContain("readAgentServers");
+    expect(records.join("\n")).not.toContain("MADE-UP-ARGUMENT");
+    installDevHook(app.server.runtime);
+    const hook = (window as unknown as { __treflex: { state(): unknown } }).__treflex;
+    expect(JSON.stringify(hook.state())).not.toContain("MADE-UP-ARGUMENT");
   });
 
   it("keeps what an administrator's policy locks", async () => {

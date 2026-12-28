@@ -49,13 +49,23 @@ import {
 } from "@t3tools/contracts";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import { mSource } from "gt-i18n";
-import { createMemo, createSignal, For, Match, Show, Switch as SolidSwitch } from "solid-js";
+import {
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  onSettled,
+  Show,
+  Switch as SolidSwitch,
+} from "solid-js";
 import { useDispatch, useEntity, useInFlight, useProvider } from "treflex-solid";
 
 import { ProviderIcon } from "./brand";
 import Environment from "./Environment";
 import { Building, Check, ChevronRight, Globe, Pencil, Plus, Terminal, Trash2 } from "./icons";
+import type { IAnswer } from "./Infrastructure/serverError";
 import type { IWireSettingsPatch } from "./Infrastructure/settings";
+import type { IWireAgentServer } from "./Infrastructure/toolsSettings";
 import { McpServerDialog } from "./McpServerDialog";
 import { type IMcpSignIn, McpSignInDialog } from "./McpSignInDialog";
 import { type ISettingPlace, OPEN_SETTING_EVENT, OPEN_THREAD_EVENT } from "./navigation";
@@ -63,16 +73,20 @@ import { saveServerSettings } from "./Settings";
 import { MCP_SERVERS_ID } from "./settingsPages";
 import { SettingsRowFrame, SettingsSection } from "./SettingsView";
 import ToolsPage, {
-  type IAgentServers,
+  AgentServers,
+  completeSessionSignIn,
+  completeSignIn,
   type IServerList,
+  type ISignInSession,
   type IToolsPage,
-  loadAgentServers,
   loadServers,
   managesServers,
   needsSignIn,
+  readAgentServers,
   removeServer,
   serverFailures,
   signOutServer,
+  startSessionSignIn,
   startSignIn,
 } from "./ToolsPage";
 import {
@@ -164,7 +178,8 @@ function useTools() {
 
 export function ToolsSettings(props: { state: IToolsPage }) {
   const tools = useTools();
-  const environmentState = useEntity(useProvider(Environment));
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
   const shell = useEntity(() => environmentState().Replica.Shell);
   const page = useEntity(() => props.state);
   const dispatch = useDispatch();
@@ -173,10 +188,20 @@ export function ToolsSettings(props: { state: IToolsPage }) {
   const [signingIn, setSigningIn] = createSignal<IMcpSignIn | null>(null);
   const configs = () => tools.settings()?.mcpServers ?? {};
   const names = createMemo(() => new Set(Object.keys(configs())));
-  const signIn = (server: string, projectId: string | null) => {
-    const start = () => dispatch(startSignIn, props.state, server, projectId).catch(() => null);
-    setSigningIn({ Server: server, ProjectId: projectId, Start: start, Started: start() });
-  };
+  const beginSignIn = (given: Omit<IMcpSignIn, "Started">) =>
+    setSigningIn({ ...given, Started: given.Start() });
+  const signIn = (server: string, projectId: string | null) =>
+    beginSignIn({
+      Server: server,
+      Start: () => dispatch(startSignIn, props.state, server, projectId).catch(() => null),
+      Complete: (address) => dispatch(completeSignIn, props.state, server, projectId, address),
+    });
+  const signInThrough = (server: string, session: ISignInSession) =>
+    beginSignIn({
+      Server: server,
+      Start: () => dispatch(startSessionSignIn, environment, session, server).catch(() => null),
+      Complete: (address) => dispatch(completeSessionSignIn, environment, session, server, address),
+    });
   /** A server just added at an address signs in as soon as it offers to. */
   const signInNext = async (server: string) => {
     const wanted = await dispatch(needsSignIn, props.state, server).catch(() => false);
@@ -217,6 +242,7 @@ export function ToolsSettings(props: { state: IToolsPage }) {
                 failure={failure()}
                 project={failure().projectId === null ? null : projectLabel(failure().projectId!)}
                 folder={failure().projectId === null ? null : folderOf(failure().projectId!)}
+                onSignIn={signInThrough}
                 onRemove={setRemoving}
               />
             )}
@@ -274,19 +300,16 @@ export function ToolsSettings(props: { state: IToolsPage }) {
           />
         )}
       </For>
-      <Show when={tools.canManage() && page().AgentServers}>
-        {(found) => (
-          <AgentServerRows
-            found={found()}
-            onImport={(server) =>
-              setEditing({
-                kind: "import",
-                name: suggestMcpServerName(server.name, names()),
-                server,
-              })
-            }
-          />
-        )}
+      <Show when={tools.canManage()}>
+        <AgentServerRows
+          onImport={(server) =>
+            setEditing({
+              kind: "import",
+              name: suggestMcpServerName(server.name, names()),
+              server,
+            })
+          }
+        />
       </Show>
       <Show when={approvals().length > 0}>
         <ToolApprovals approvals={approvals()} projectLabel={projectLabel} />
@@ -330,6 +353,7 @@ function FailureRow(props: {
   failure: McpServerFailure;
   project: string | null;
   folder: string | null;
+  onSignIn: (server: string, session: ISignInSession) => void;
   onRemove: (removal: IRemoval) => void;
 }) {
   const tools = useTools();
@@ -374,31 +398,50 @@ function FailureRow(props: {
         </Show>
       }
       control={
-        <Show when={source()}>
-          {(held) => (
-            <EditControl
-              lockedReason={tools.lockedReason(mcpFailureSettingPath(props.failure))}
-              disabledReason={own() && tools.canWrite() ? undefined : tools.noEditReason()}
-            >
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={own() ? !tools.canWrite() : !tools.canEdit()}
-                aria-label={`Remove ${props.failure.name} from T3 Code`}
+        <div class="flex items-center gap-3">
+          <Show when={props.failure.signIn}>
+            {(signIn) => (
+              <button
+                type="button"
+                class={inlineButtonVariants()}
+                aria-label={`Sign in to ${props.failure.name}`}
                 onClick={() =>
-                  props.onRemove({
-                    Name: props.failure.name,
-                    Source: held(),
-                    Folder: own() ? props.folder : null,
+                  props.onSignIn(props.failure.name, {
+                    ThreadId: signIn().threadId,
+                    ProviderThreadId: signIn().providerThreadId,
                   })
                 }
               >
-                <Trash2 aria-hidden="true" />
-                Remove
-              </Button>
-            </EditControl>
-          )}
-        </Show>
+                Sign in
+              </button>
+            )}
+          </Show>
+          <Show when={source()}>
+            {(held) => (
+              <EditControl
+                lockedReason={tools.lockedReason(mcpFailureSettingPath(props.failure))}
+                disabledReason={own() && tools.canWrite() ? undefined : tools.noEditReason()}
+              >
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={own() ? !tools.canWrite() : !tools.canEdit()}
+                  aria-label={`Remove ${props.failure.name} from T3 Code`}
+                  onClick={() =>
+                    props.onRemove({
+                      Name: props.failure.name,
+                      Source: held(),
+                      Folder: own() ? props.folder : null,
+                    })
+                  }
+                >
+                  <Trash2 aria-hidden="true" />
+                  Remove
+                </Button>
+              </EditControl>
+            )}
+          </Show>
+        </div>
       }
     />
   );
@@ -736,19 +779,23 @@ const NO_AGENT_SERVER_SETTINGS = {
   projectSettingsOverrides: {},
 } satisfies Partial<ServerSettings>;
 
-function AgentServerRows(props: {
-  found: IAgentServers;
-  onImport: (server: AgentMcpServer) => void;
-}) {
+function AgentServerRows(props: { onImport: (server: AgentMcpServer) => void }) {
   const tools = useTools();
   const dispatch = useDispatch();
-  const found = useEntity(() => props.found);
-  const reading = useInFlight(loadAgentServers, () => found());
+  const environment = useEntity(useProvider(Environment));
+  const reader = useProvider(AgentServers, () => ({ EnvironmentId: environment().EnvironmentId }));
+  const reading = useInFlight(readAgentServers, reader);
+  const [answer, setAnswer] = createSignal<IAnswer<readonly IWireAgentServer[]> | null>(null);
+  const read = async () => {
+    const answered = await dispatch(readAgentServers, reader).catch(() => undefined);
+    if (answered !== undefined) setAnswer(answered);
+  };
+  onSettled(() => void read());
   const [filter, setFilter] = createSignal<string>(ALL_AGENTS);
   const settings = () => tools.settings() ?? NO_AGENT_SERVER_SETTINGS;
   const list = createMemo(() =>
     agentMcpServerList(
-      found().Data as unknown as readonly AgentMcpServer[] | null,
+      (answer()?.Data ?? null) as unknown as readonly AgentMcpServer[] | null,
       settings(),
       filter(),
     ),
@@ -785,7 +832,7 @@ function AgentServerRows(props: {
       }
     >
       <SolidSwitch>
-        <Match when={found().Data === null && found().Error === null}>
+        <Match when={answer() === null}>
           <div role="status" aria-live="polite" aria-busy="true">
             <SettingsRowFrame
               title={
@@ -797,17 +844,12 @@ function AgentServerRows(props: {
             />
           </div>
         </Match>
-        <Match when={found().Data === null}>
+        <Match when={answer()?.Data === null}>
           <SettingsRowFrame
             title="Couldn't read your agents' configs"
-            description={<span role="alert">{found().Error}</span>}
+            description={<span role="alert">{answer()?.Error}</span>}
             control={
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={reading()}
-                onClick={() => void dispatch(loadAgentServers, props.found)}
-              >
+              <Button size="xs" variant="outline" disabled={reading()} onClick={() => void read()}>
                 Try again
               </Button>
             }

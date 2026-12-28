@@ -5,6 +5,8 @@ import {
   McpGatewayServers,
   McpServerName,
   ProjectId,
+  ProviderThreadId,
+  ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -15,12 +17,14 @@ import { inEnvironment, onceConnected } from "./commandsImpl";
 import { answerOf, refusalOf } from "./serverError";
 import {
   completeMcpSignInEffect,
+  completeSessionMcpSignInEffect,
   type IWireAgentServer,
   type IWireGatewayServers,
   listAgentMcpServersEffect,
   listMcpServersEffect,
   signOutMcpServerEffect,
   startMcpSignInEffect,
+  startSessionMcpSignInEffect,
 } from "./toolsSettings";
 import { wireCodec } from "./wire";
 
@@ -34,6 +38,12 @@ const encodeAgentServers = Schema.encodeSync(wireCodec(AgentMcpServers));
 const inProject = (projectId: string | null) =>
   projectId === null ? {} : { projectId: ProjectId.make(projectId) };
 
+const inSession = (input: { ThreadId: string; ProviderThreadId: string; Server: string }) => ({
+  threadId: ThreadId.make(input.ThreadId),
+  providerThreadId: ProviderThreadId.make(input.ProviderThreadId),
+  server: input.Server,
+});
+
 export const toolsSettingsImplementations = [
   implementation(listMcpServersEffect, async (input, action) =>
     encodeServers(
@@ -44,15 +54,46 @@ export const toolsSettingsImplementations = [
       ),
     ),
   ),
-  implementation(listAgentMcpServersEffect, async (input, action) => {
-    const found = await onceConnected(
-      input.EnvironmentId,
-      request(WS_METHODS.toolsAgentMcpServers, {}),
-      action?.signal,
-    );
-    const encoded = encodeAgentServers(found) as unknown as { servers: IWireAgentServer[] };
-    return encoded.servers;
-  }),
+  implementation(listAgentMcpServersEffect, (input, action) =>
+    answerOf(
+      onceConnected(
+        input.EnvironmentId,
+        request(WS_METHODS.toolsAgentMcpServers, {}),
+        action?.signal,
+      ).then(
+        (found) =>
+          (encodeAgentServers(found) as unknown as { servers: IWireAgentServer[] }).servers,
+      ),
+    ),
+  ),
+  implementation(startSessionMcpSignInEffect, (input) =>
+    answerOf(
+      inEnvironment(
+        input.EnvironmentId,
+        requestGuarded(WS_METHODS.providerMcpSignInStart, inSession(input)).pipe(
+          Effect.map(({ authorizationUrl, signedInAt }) => ({
+            Url: authorizationUrl,
+            SignedInAt: signedInAt,
+          })),
+          Effect.provideService(RpcPermissionGuard, allowAll),
+        ),
+      ),
+    ),
+  ),
+  implementation(completeSessionMcpSignInEffect, (input) =>
+    answerOf(
+      inEnvironment(
+        input.EnvironmentId,
+        requestGuarded(WS_METHODS.providerMcpSignInComplete, {
+          ...inSession(input),
+          callbackUrl: input.CallbackUrl,
+        }).pipe(
+          Effect.map(({ signedInAt }) => signedInAt),
+          Effect.provideService(RpcPermissionGuard, allowAll),
+        ),
+      ),
+    ),
+  ),
   implementation(startMcpSignInEffect, (input) =>
     answerOf(
       inEnvironment(
