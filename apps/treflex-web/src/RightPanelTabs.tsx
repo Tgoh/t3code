@@ -42,7 +42,7 @@ import { shortcutLabel, withShortcut } from "./keybindings";
 import { FileIcon } from "./Markdown";
 import { useNavigation } from "./navigation";
 import { PullRequestIcon, pullRequestLook } from "./pullRequestLook";
-import { isPreviewTab, type ISurface, surfaceId, surfaceOf } from "./RightPanel";
+import { type IRightPanel, isPreviewTab, type ISurface, surfaceId, surfaceOf } from "./RightPanel";
 import { statusInput, subagentRequests } from "./Shell";
 import { CLOSE_SELECTED_TABS_EVENT, OPEN_SURFACE_MENU_EVENT } from "./shortcuts";
 import { SidebarToggle } from "./Sidebar";
@@ -167,6 +167,16 @@ function useTabInfo() {
 }
 
 type ITabInfo = ReturnType<typeof useTabInfo>;
+
+/** What the tabs say in a panel that holds only pull requests. */
+export const PULL_REQUEST_TABS: ITabInfo = {
+  title: (surface) =>
+    surface.Kind === "pullRequest" ? `#${surface.Panel.Reference.Number}` : "Pull request",
+  unsaved: () => false,
+  favicon: () => null,
+  sideChat: () => false,
+  state: () => null,
+};
 
 function BrowserTabIcon(props: { favicon: string | null }) {
   const [failed, setFailed] = createSignal<string | null>(null);
@@ -642,9 +652,45 @@ export function RightPanelTabs(props: {
   const session = useProvider(ThreadSession);
   const sessionState = useEntity(session);
   const dispatch = useDispatch();
-  const navigation = useNavigation();
   const info = useTabInfo();
-  const panel = () => sessionState().Panels.Right;
+  return (
+    <PanelTabs
+      owner={session.$Id}
+      panel={sessionState().Panels.Right}
+      info={info}
+      sheet={props.sheet}
+      onShow={(id) => void dispatch(showSurface, session, id)}
+      onClose={(ids) => void dispatch(closeSurfaces, session, ids)}
+      onKeep={(id) => void dispatch(keepFile, session, id)}
+      onMove={(ids, targetId) => dispatch(moveSurfaces, session, ids, targetId)}
+      onMaximize={() => void dispatch(toggleMaximized, session)}
+      onHide={() => void dispatch(hideRightPanel, session)}
+    >
+      <Show when={props.actions.some((action) => action.Unavailable === null)}>
+        <AddSurfaceButton actions={props.actions} onAdd={props.onAdd} />
+      </Show>
+    </PanelTabs>
+  );
+}
+
+/** A right panel's top bar, for the panel of a thread or of a page. */
+export function PanelTabs(props: {
+  /** Whose panel it is: selected tabs don't carry over to another's. */
+  owner: string;
+  panel: IRightPanel;
+  info: ITabInfo;
+  sheet: boolean;
+  onShow: (id: string) => void;
+  onClose: (ids: string[]) => void;
+  onKeep: (id: string) => void;
+  onMove: Parameters<typeof createTabDrag>[0]["drop"];
+  onMaximize: () => void;
+  onHide: () => void;
+  /** After the last tab. */
+  children?: JSX.Element;
+}) {
+  const navigation = useNavigation();
+  const panel = () => props.panel;
   const order = createMemo(() => panel().Surfaces.map(surfaceId), {
     equals: (left: string[], right: string[]) =>
       left.length === right.length && left.every((id, index) => id === right[index]),
@@ -657,14 +703,12 @@ export function RightPanelTabs(props: {
     return ends.includes(-1) ? [] : order().slice(Math.min(...ends), Math.max(...ends) + 1);
   });
   createRenderEffect(
-    () => `${session} ${panel().FrontId}`,
+    () => `${props.owner} ${panel().FrontId}`,
     () => {
       setRange(null);
     },
     { defer: true },
   );
-  const closeTabs = (ids: string[]) => void dispatch(closeSurfaces, session, ids);
-  const keep = (id: string) => void dispatch(keepFile, session, id);
   const activate = (id: string, extend: boolean) => {
     const front = panel().FrontId;
     if (extend && front !== null) {
@@ -672,7 +716,7 @@ export function RightPanelTabs(props: {
       return;
     }
     setRange(null);
-    if (id !== front) void dispatch(showSurface, session, id);
+    if (id !== front) props.onShow(id);
   };
   onSettled(() => {
     const onCloseSelected = (event: Event) => {
@@ -680,7 +724,7 @@ export function RightPanelTabs(props: {
       const ids = selected().length > 0 || front === null ? selected() : [front];
       if (ids.length === 0) return;
       event.preventDefault();
-      closeTabs(ids);
+      props.onClose(ids);
     };
     window.addEventListener(CLOSE_SELECTED_TABS_EVENT, onCloseSelected);
     return () => window.removeEventListener(CLOSE_SELECTED_TABS_EVENT, onCloseSelected);
@@ -705,7 +749,7 @@ export function RightPanelTabs(props: {
       setRange(null);
       return [id];
     },
-    drop: (ids, targetId) => dispatch(moveSurfaces, session, ids, targetId),
+    drop: (ids, targetId) => props.onMove(ids, targetId),
   });
   const [menu, setMenu] = createSignal<ITabMenu | null>(null);
   const menuShown = () => {
@@ -739,22 +783,20 @@ export function RightPanelTabs(props: {
                     <Tab
                       id={id}
                       surface={surface()}
-                      info={info}
+                      info={props.info}
                       active={panel().FrontId === id}
                       selected={selected().includes(id)}
                       drag={drag}
                       onActivate={(extend) => activate(id, extend)}
-                      onKeep={() => keep(id)}
-                      onClose={() => closeTabs([id])}
+                      onKeep={() => props.onKeep(id)}
+                      onClose={() => props.onClose([id])}
                       onMenu={(X, Y) => setMenu({ Id: id, X, Y })}
                     />
                   )}
                 </Show>
               )}
             </For>
-            <Show when={props.actions.some((action) => action.Unavailable === null)}>
-              <AddSurfaceButton actions={props.actions} onAdd={props.onAdd} />
-            </Show>
+            {props.children}
           </div>
         </ScrollArea>
         <Show when={strip.scroll().Overflow}>
@@ -791,7 +833,7 @@ export function RightPanelTabs(props: {
           label={panel().Maximized ? "Restore panel size" : "Maximize panel"}
           shortcut={navigation.shortcut("rightPanel.toggleMaximized")}
           pressed={panel().Maximized}
-          onToggle={() => void dispatch(toggleMaximized, session)}
+          onToggle={() => props.onMaximize()}
         >
           <Show when={panel().Maximized} fallback={<Maximize2 class="size-4" />}>
             <Minimize2 class="size-4" />
@@ -802,7 +844,7 @@ export function RightPanelTabs(props: {
         label="Toggle right panel"
         shortcut={navigation.shortcut("rightPanel.toggle")}
         pressed
-        onToggle={() => void dispatch(hideRightPanel, session)}
+        onToggle={() => props.onHide()}
       >
         <PanelRight class="size-4" />
       </PanelControl>
@@ -813,8 +855,8 @@ export function RightPanelTabs(props: {
             surface={shown().Surface}
             order={order()}
             selected={selected()}
-            onKeep={keep}
-            onCloseTabs={closeTabs}
+            onKeep={(id) => props.onKeep(id)}
+            onCloseTabs={(ids) => props.onClose(ids)}
             onClose={() => setMenu(null)}
           />
         )}
