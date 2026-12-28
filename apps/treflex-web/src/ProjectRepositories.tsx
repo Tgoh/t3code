@@ -44,6 +44,7 @@ import FolderPicker, { browse, emptyFolderPicker } from "./folderPicker";
 import { Folder, Plus } from "./icons";
 import type { IWireProject } from "./Infrastructure/wire";
 import {
+  addTrackedFolder,
   changeLayoutApproval,
   ProjectFolders,
   readFolders,
@@ -71,6 +72,8 @@ import {
 } from "./ui/Dialog";
 import { Input } from "./ui/Input";
 import { Label } from "./ui/Label";
+import { Presence } from "./ui/Presence";
+import { raisesKeyboard } from "./ui/touch";
 
 const BROWSE_SUGGESTION_LIMIT = 100;
 
@@ -141,6 +144,7 @@ function Repositories(props: { project: IWireProject }) {
   const suggested = createMemo(() => suggestedTrackedFolders(folders(), foundState().Scanned));
   const [saving, setSaving] = createSignal(false);
   const [adding, setAdding] = createSignal(false);
+  const [refusal, setRefusal] = createSignal<string | null>(null);
   const busy = () => saving() || reading();
   const disabled = () =>
     !access.grants(AuthOrchestrationOperateScope) || !access.connected() || busy();
@@ -150,10 +154,16 @@ function Repositories(props: { project: IWireProject }) {
     const saved = await dispatch(projectCommand, environment, projectId, command);
     if (saved === true && untrack(access.canRead)) await read();
     setSaving(false);
-    return saved === true;
   };
-  const add = (folder: ProjectTrackedFolder) =>
-    save({ Kind: "trackFolder", Folder: { path: folder.path, name: folder.name } });
+  const addFromDialog = async (folder: ProjectTrackedFolder) => {
+    setSaving(true);
+    setRefusal(null);
+    const refused = (await dispatch(addTrackedFolder, environment, projectId, folder)) ?? null;
+    if (refused === null && untrack(access.canRead)) await read();
+    setSaving(false);
+    setRefusal(refused);
+    if (refused === null) setAdding(false);
+  };
 
   return (
     <>
@@ -166,7 +176,10 @@ function Repositories(props: { project: IWireProject }) {
             size="xs"
             variant="outline"
             disabled={disabled() || folders().length >= PROJECT_TRACKED_FOLDERS_MAX}
-            onClick={() => setAdding(true)}
+            onClick={() => {
+              setRefusal(null);
+              setAdding(true);
+            }}
           >
             <Plus class="size-3.5" />
             Add folder
@@ -227,7 +240,7 @@ function Repositories(props: { project: IWireProject }) {
                 variant="ghost"
                 disabled={disabled()}
                 aria-label={`Add ${folder().name} to the project`}
-                onClick={() => void add(folder())}
+                onClick={() => void save({ Kind: "trackFolder", Folder: folder() })}
               >
                 Add
               </Button>
@@ -242,15 +255,19 @@ function Repositories(props: { project: IWireProject }) {
           </p>
         )}
       </Show>
-      <Show when={adding()}>
-        <AddFolderDialog
-          root={root}
-          canBrowse={access.canRead()}
-          busy={busy()}
-          onAdd={(folder) => void add(folder).then((added) => added && setAdding(false))}
-          onClose={() => setAdding(false)}
-        />
-      </Show>
+      <Presence when={adding()}>
+        {() => (
+          <AddFolderDialog
+            root={root}
+            canBrowse={access.canRead()}
+            busy={busy()}
+            refusal={refusal()}
+            onEdit={() => setRefusal(null)}
+            onAdd={(folder) => void addFromDialog(folder)}
+            onClose={() => setAdding(false)}
+          />
+        )}
+      </Presence>
     </>
   );
 }
@@ -291,10 +308,21 @@ const PICKER_ROW =
   "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm outline-none hover:bg-muted/50 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring";
 const PICKER_NOTE = "m-0 px-2 py-1.5 text-sm text-muted-foreground";
 
+/** The caret goes after the path, for the folder's name to follow it. */
+function focusPathEnd(popup: HTMLElement): HTMLElement | null {
+  if (raisesKeyboard()) return null;
+  const field = popup.querySelector("input");
+  field?.setSelectionRange(field.value.length, field.value.length);
+  return field;
+}
+
 function AddFolderDialog(props: {
   root: string;
   canBrowse: boolean;
   busy: boolean;
+  /** Why the server wouldn't add the folder. */
+  refusal: string | null;
+  onEdit: () => void;
   onAdd: (folder: ProjectTrackedFolder) => void;
   onClose: () => void;
 }) {
@@ -321,6 +349,7 @@ function AddFolderDialog(props: {
   onSettled(() => list(query()));
   const change = (text: string) => {
     setQuery(text);
+    props.onEdit();
     list(text);
   };
   const listed = () => pickerState().Path === wanted(path());
@@ -345,7 +374,7 @@ function AddFolderDialog(props: {
   };
   return (
     <Dialog onClose={props.onClose}>
-      <DialogPopup>
+      <DialogPopup initialFocus={focusPathEnd}>
         <form class="flex min-h-0 flex-col" onSubmit={submit}>
           <DialogHeader>
             <DialogTitle>Add folder</DialogTitle>
@@ -364,6 +393,13 @@ function AddFolderDialog(props: {
                 value={query()}
                 onInput={(event) => change(event.currentTarget.value)}
               />
+              <Show when={props.refusal}>
+                {(text) => (
+                  <p role="alert" class="m-0 text-sm text-destructive">
+                    {text()}
+                  </p>
+                )}
+              </Show>
             </div>
           </DialogHeader>
           <DialogPanel>

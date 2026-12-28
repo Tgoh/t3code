@@ -271,10 +271,10 @@ describe("a picked project's repositories", () => {
     expect(field()?.value).toBe("/code/api/");
     const submit = () => document.querySelector<HTMLElement>("dialog button[type=submit]");
     await page.press(submit());
-    expect(page.server.takeToasts()).toMatchObject([
-      { Title: "Failed to add folder", Description: "The disk is full." },
-    ]);
-    expect(field()).not.toBeNull();
+    const dialog = () => document.querySelector("dialog")?.textContent;
+    expect(dialog()).toContain("The disk is full.");
+    await page.input(field(), "/code/api");
+    expect(dialog()).not.toContain("The disk is full.");
     refuse = false;
     await page.press(submit());
     expect(sent).toEqual([{ Kind: "trackFolder", Folder: { path: "/code/api", name: "api" } }]);

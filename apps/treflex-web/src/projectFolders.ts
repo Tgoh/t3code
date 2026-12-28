@@ -1,12 +1,21 @@
 import type {
+  ProjectTrackedFolder,
   WorkspaceFolder,
   WorkspaceScannedFolder,
   WorktreeLayoutCommand,
 } from "@t3tools/contracts";
-import { action, type ActionGenerator, attempt, type Entity } from "treflex";
+import {
+  action,
+  type ActionGenerator,
+  attempt,
+  type Entity,
+  open,
+  type OpenGenerator,
+} from "treflex";
 import { createProvider } from "treflex-solid";
 
 import type { IEnvironment } from "./Environment";
+import { projectCommandEffect, withCommandId } from "./Infrastructure/commandEffects";
 import { ServerError } from "./Infrastructure/serverError";
 import {
   approveLayoutEffect,
@@ -65,6 +74,28 @@ export const scanFolders = action(
   },
   { whileRunning: "restart" },
 );
+
+/** Answers with why the server refused, for the dialog to show: toasts sit under an open dialog. */
+export const addTrackedFolder = action(function* addTrackedFolder(
+  draft: IEnvironment,
+  projectId: string,
+  folder: ProjectTrackedFolder,
+): OpenGenerator<string | null> {
+  const [failure] = yield* attempt(
+    open(
+      withCommandId((commandId) =>
+        projectCommandEffect({
+          EnvironmentId: draft.EnvironmentId,
+          ProjectId: projectId,
+          CommandId: commandId,
+          Command: { Kind: "trackFolder", Folder: folder },
+        }),
+      ),
+    ),
+    ServerError,
+  );
+  return failure ? failure.message : null;
+});
 
 /** The commands a project's `t3.json` sets worktrees up with, and whether they may run. */
 export interface IWorktreeLayout extends Entity<IWorktreeLayout> {
