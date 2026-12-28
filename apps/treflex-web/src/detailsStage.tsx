@@ -32,6 +32,8 @@ export function createDetailsStage() {
   const layout = createMemo(() => layoutOf(size()));
   const inline = () => layout().Inline && open();
   const shown = () => inline() || sessionState().Panels.Details.Popover;
+  /** The find bar and the gap under it, which the pinned card moves down by. */
+  const findHeight = () => (sessionState().Find === undefined ? 0 : 48);
   return {
     anchor,
     setAnchor,
@@ -41,13 +43,14 @@ export function createDetailsStage() {
     setReflow,
     inline: () => layout().Inline,
     shown,
-    height: () => Math.max(0, size().Height - (layout().Inline ? 24 : 52)),
+    height: () => Math.max(0, size().Height - (layout().Inline ? 24 + findHeight() : 52)),
     stageClass: () => ({ "with-details": inline() || reflow() !== null }),
     stageStyle: () => {
       const { Shift, LaneWidth } = reflow()?.Lane() ?? layout();
       return {
         "--details-shift": `${Shift}px`,
         "--details-lane": LaneWidth === null ? undefined : `${LaneWidth}px`,
+        "--find-height": `${findHeight()}px`,
       };
     },
     // The session toggles the card by whether it fits, which only the stage can measure.

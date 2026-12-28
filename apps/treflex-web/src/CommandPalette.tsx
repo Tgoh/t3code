@@ -81,6 +81,7 @@ import Shell, {
   subagentRequests,
   type IShell,
 } from "./Shell";
+import { runConversationCommand } from "./shortcuts";
 import { rankMessages, threadSubject } from "./threadSearch";
 import { relativeTimeAgo } from "./timestamps";
 import { CommandDialog, CommandDialogPopup, CommandGroup, CommandList } from "./ui/Command";
@@ -360,6 +361,23 @@ const CommandPaletteBody = (props: { view: IPaletteView }) => {
           Icon: "link",
         });
       }
+    }
+    if (
+      visibleThread() !== null &&
+      thread !== undefined &&
+      environmentState().Replica.Config?.threadFind === true
+    ) {
+      run("action:find-in-thread", () =>
+        // The palette gives the focus back as it closes, and the find bar's field takes it after.
+        requestAnimationFrame(() => runConversationCommand("chat.find")),
+      );
+      items.push({
+        Value: "action:find-in-thread",
+        Title: "Find in current thread",
+        SearchTerms: ["find", "search", "messages", "plans"],
+        Icon: "contents",
+        Shortcut: "chat.find",
+      });
     }
     const host = environmentSubagentsHost();
     if (host !== null) {

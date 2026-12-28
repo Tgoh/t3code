@@ -1,4 +1,5 @@
 import { THREAD_FIND_BLOCK_TAGS } from "@t3tools/shared/threadFindBlockTags";
+import { findThreadSearchOccurrences } from "@t3tools/shared/threadSearch";
 
 // Follows collectFindRuns, findRunRange and revealFolded in
 // apps/web/src/components/chat/threadFindHighlights.ts, reading whitespace as file find does.
@@ -121,6 +122,119 @@ export function findRunRange(run: IFindRun, offset: number, length: number): Ran
   range.setStart(start.Node, domOffset(start, offset));
   range.setEnd(end.Node, domOffset(end, offset + length));
   return range;
+}
+
+const REVEAL_MARGIN_PX = 24;
+// Blink rebuilds every registered range on a DOM or style change, so a row with more matches than
+// this paints only the active one.
+const MAX_PAINTED_PER_ROW = 2000;
+const MAX_SCANNED_FOR_VIEW = 64;
+
+/** One mounted row's matches, without an object for each: a dense row has too many. */
+export interface IRowMatches {
+  Runs: readonly IFindRun[];
+  /** Each match's offset in the text of its run. */
+  Offsets: readonly number[];
+  Lengths: readonly number[];
+  /** The index of each run's first match. */
+  RunStarts: readonly number[];
+  Painted: readonly Range[];
+}
+
+export function matchRange(matches: Omit<IRowMatches, "Painted">, index: number): Range | null {
+  let low = 0;
+  let high = matches.Runs.length - 1;
+  while (low < high) {
+    const mid = (low + high + 1) >>> 1;
+    if (matches.RunStarts[mid]! <= index) low = mid;
+    else high = mid - 1;
+  }
+  const run = matches.Runs[low];
+  return run === undefined
+    ? null
+    : findRunRange(run, matches.Offsets[index]!, matches.Lengths[index]!);
+}
+
+export function matchRuns(runs: readonly IFindRun[], query: string): IRowMatches {
+  const offsets: number[] = [];
+  const lengths: number[] = [];
+  const runStarts: number[] = [];
+  for (const run of runs) {
+    runStarts.push(offsets.length);
+    for (const offset of findThreadSearchOccurrences(run.Text, query, lengths))
+      offsets.push(offset);
+  }
+  const matches = { Runs: runs, Offsets: offsets, Lengths: lengths, RunStarts: runStarts };
+  const painted =
+    offsets.length > MAX_PAINTED_PER_ROW
+      ? []
+      : offsets.flatMap((_, index) => matchRange(matches, index) ?? []);
+  return { ...matches, Painted: painted };
+}
+
+/** The first match whose bottom is below `top`, or the match count when there is none. */
+export function firstMatchBelow(matches: IRowMatches, top: number): number {
+  const count = matches.Offsets.length;
+  const rectOf = (index: number) => matchRange(matches, index)?.getBoundingClientRect();
+  if (count <= MAX_SCANNED_FOR_VIEW) {
+    for (let index = 0; index < count; index++)
+      if ((rectOf(index)?.bottom ?? 0) > top) return index;
+    return count;
+  }
+  // A hidden match, such as one in a diagram's source, has an empty box out of order.
+  const firstShown = (index: number, end: number): [number, DOMRect | null] => {
+    for (; index < end; index++) {
+      const rect = rectOf(index);
+      if (rect?.height) return [index, rect];
+    }
+    return [end, null];
+  };
+  let low = 0;
+  let high = count;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    const [probe, rect] = firstShown(mid, high);
+    if (rect === null || rect.bottom > top) high = mid;
+    else low = probe + 1;
+  }
+  return firstShown(low, count)[0];
+}
+
+/** Two views can share a name's highlights, so each removes only its own ranges. */
+export function findHighlights(name: "t3-file-find" | "t3-thread-find") {
+  if (typeof Highlight === "undefined" || !("highlights" in CSS)) return null;
+  const register = (key: string, priority: number) => {
+    const held = CSS.highlights.get(key);
+    if (held !== undefined) return held;
+    const highlight = new Highlight();
+    highlight.priority = priority;
+    CSS.highlights.set(key, highlight);
+    return highlight;
+  };
+  return { All: register(name, 0), Active: register(`${name}-active`, 1) };
+}
+
+/** Scrolls every scroller around a match and inside `surface`, such as a wide code block, to show it. */
+export function scrollRangeIntoView(range: Range, surface: HTMLElement) {
+  for (
+    let element = range.startContainer.parentElement;
+    element !== null && element !== surface;
+    element = element.parentElement
+  ) {
+    const { overflowX, overflowY } = getComputedStyle(element);
+    const scrollsY = /auto|scroll/.test(overflowY) && element.scrollHeight > element.clientHeight;
+    const scrollsX = /auto|scroll/.test(overflowX) && element.scrollWidth > element.clientWidth;
+    if (!scrollsY && !scrollsX) continue;
+    const match = range.getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    if (
+      scrollsY &&
+      (match.top < box.top + REVEAL_MARGIN_PX || match.bottom > box.bottom - REVEAL_MARGIN_PX)
+    )
+      element.scrollTop += match.top - box.top - box.height / 3;
+    if (scrollsX && (match.left < box.left || match.right > box.right))
+      element.scrollLeft += match.left - box.left - box.width / 3;
+  }
 }
 
 /** Opens whatever hides a match; true when something did. */
