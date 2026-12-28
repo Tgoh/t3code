@@ -1,16 +1,30 @@
 import { onSettled, Show } from "solid-js";
 import { useDispatch, useEntity, useInFlight, useProvider, useSelect } from "treflex-solid";
 
+import { SIDE_PANE } from "./Composer";
+import { FOCUS_OPEN_COMPOSER_EVENT } from "./composerFocus";
 import { ChevronDown, ChevronUp, X } from "./icons";
+import { COMPOSER_SELECTOR } from "./navigation";
 import { formatThreadFindCount } from "./stockFiles";
 import { type IThreadFind, loadingMatch, retryFind, searchFind, stepFind } from "./threadFind";
 import ThreadSession from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "./ui/InputGroup";
+import { ON_SCREEN_KEYBOARD_QUERY } from "./viewport";
 
 // Follows apps/web/src/components/chat/ThreadFindBar.tsx.
 
 const LABEL = "Find in thread";
+
+/**
+ * Focuses the message box of the conversation `lane` is in, as find closes. Not where that raises
+ * an on-screen keyboard, which would move the page off the match.
+ */
+export function focusAfterFind(lane: Element): void {
+  if (window.matchMedia(ON_SCREEN_KEYBOARD_QUERY).matches) return;
+  if (lane.closest(SIDE_PANE) === null) window.dispatchEvent(new Event(FOCUS_OPEN_COMPOSER_EVENT));
+  else lane.querySelector<HTMLElement>(COMPOSER_SELECTOR)?.focus();
+}
 
 export function ThreadFindBar(props: {
   find: IThreadFind;

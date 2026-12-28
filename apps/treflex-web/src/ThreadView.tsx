@@ -30,7 +30,6 @@ import { ProjectBadge } from "./brand";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { useTypingGuard } from "./composerTypingGuard";
 import { Composer, COMPOSER_LANE, FileDropSection, SIDE_PANE } from "./Composer";
-import { FOCUS_OPEN_COMPOSER_EVENT } from "./composerFocus";
 import type { IComposerScrollKey } from "./composerScroll";
 import { openDevicePicker } from "./DeviceTabs";
 import Environment from "./Environment";
@@ -55,7 +54,7 @@ import {
 import { LinkedPullRequestsPanel } from "./LinkedPullRequestsPanel";
 import { LinkPullRequestDialogHost } from "./LinkPullRequestDialog";
 import { MarkdownFinding } from "./Markdown";
-import { COMPOSER_SELECTOR, useNavigation } from "./navigation";
+import { useNavigation } from "./navigation";
 import { useOverlays } from "./overlays";
 import OpenThread, {
   timelineItem,
@@ -101,7 +100,7 @@ import {
   setFindQuery,
   stepFind,
 } from "./threadFind";
-import { ThreadFindBar } from "./ThreadFindBar";
+import { focusAfterFind, ThreadFindBar } from "./ThreadFindBar";
 import { childrenWaiting } from "./threadNow";
 import { ThreadNow } from "./ThreadNowLines";
 import ThreadSession, {
@@ -721,9 +720,7 @@ const ThreadConversationBody = (
     void dispatch(closeFind, session);
     // Not during a reply, whose growth would take the reader off the match.
     if (fromEnd() < 1 && turnState() === null) setStuck(true);
-    if (stage.closest(SIDE_PANE) === null)
-      window.dispatchEvent(new Event(FOCUS_OPEN_COMPOSER_EVENT));
-    else lane.querySelector<HTMLElement>(COMPOSER_SELECTOR)?.focus();
+    focusAfterFind(lane);
   };
   const searchFrom = (query: string) => {
     const wanted = query.trim();
