@@ -1,11 +1,31 @@
 // What the pull request tab's Summary and Timeline share, from apps/web/src/components/pullRequest.
-import type { PullRequestDetail } from "@t3tools/contracts";
+import {
+  PULL_REQUEST_REACTION_ORDER,
+  pullRequestReactionEmoji,
+  pullRequestReactionName,
+  pullRequestReactionTooltip,
+} from "@t3tools/client-runtime/pull-request-reactions";
+import type {
+  PullRequestDetail,
+  PullRequestReaction,
+  PullRequestReactionContent,
+} from "@t3tools/contracts";
 import type { JSX } from "@solidjs/web";
-import { type Accessor, createContext, onSettled, Show, untrack, useContext } from "solid-js";
+import {
+  type Accessor,
+  createContext,
+  createSignal,
+  For,
+  onSettled,
+  Show,
+  untrack,
+  useContext,
+} from "solid-js";
 import { useDispatch, useProvider, useSelect } from "treflex-solid";
 
 import Environment from "./Environment";
 import { minute } from "./Infrastructure/clock";
+import { ChevronRight, SmilePlus } from "./icons";
 import { addCommentToChat } from "./LinkedPullRequests";
 import { type IPullRequestPanel, pullRequestKey, refreshPullRequest } from "./PullRequest";
 import { commentRecord, pullRequestRecord } from "./pullRequestContext";
@@ -18,6 +38,9 @@ import { timestampFormat } from "./Settings";
 import ThreadSession from "./ThreadSession";
 import { fullTimestamp, relativeTimeAgo } from "./timestamps";
 import { Button } from "./ui/Button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./ui/Collapsible";
+import { PopoverPopup } from "./ui/Popover";
+import { Presence } from "./ui/Presence";
 import { RefreshIcon } from "./ui/RefreshIcon";
 import { toastManager } from "./ui/toastStore";
 
@@ -137,11 +160,167 @@ export function ActivityUnavailable(props: { error: string; compact?: boolean })
   );
 }
 
+export function MetaRow(props: { icon: JSX.Element; label: string; children: JSX.Element }) {
+  return (
+    <div class="grid min-h-7 min-w-0 grid-cols-[6rem_minmax(0,1fr)] items-center gap-2 text-xs sm:min-h-6">
+      <span class="flex items-center gap-1.5 text-muted-foreground">
+        {props.icon}
+        {props.label}
+      </span>
+      <span class="min-w-0 text-foreground">{props.children}</span>
+    </div>
+  );
+}
+
+const STICKY_TOLERANCE = 1;
+
+/** A part of a tab that folds under its heading. It has to be a direct child of the scroller. */
+export function Section(props: {
+  title: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  actions?: JSX.Element;
+  children: JSX.Element;
+}) {
+  let section: HTMLElement | undefined;
+  let heading: HTMLElement | undefined;
+  const setOpen = (next: boolean) => {
+    const scroller = section?.parentElement;
+    if (!next && section && heading && scroller) {
+      const top = scroller.getBoundingClientRect().top;
+      const sectionTop = section.getBoundingClientRect().top;
+      // Folding a section read from its middle leaves its heading where it was stuck.
+      if (sectionTop < top && heading.getBoundingClientRect().top <= top + STICKY_TOLERANCE)
+        scroller.scrollTop = Math.max(0, scroller.scrollTop + sectionTop - top);
+    }
+    props.onOpenChange(next);
+  };
+  return (
+    <section
+      ref={(element) => {
+        section = element;
+      }}
+      aria-label={props.title}
+    >
+      <Collapsible open={props.open} onOpenChange={setOpen}>
+        <div
+          ref={(element) => {
+            heading = element;
+          }}
+          class="sticky top-0 z-10 flex w-full items-center bg-background pr-4"
+        >
+          <CollapsibleTrigger class="flex min-w-0 flex-1 items-center gap-1.5 px-4 py-3 text-left text-xs font-medium text-muted-foreground hover:text-foreground">
+            <span>{props.title}</span>
+            <ChevronRight
+              aria-hidden="true"
+              class={`size-3.5 text-muted-foreground/60 transition-transform ${props.open ? "rotate-90" : ""}`}
+            />
+          </CollapsibleTrigger>
+          {props.actions}
+        </div>
+        <CollapsiblePanel>
+          <div class="px-4 pb-4">{props.children}</div>
+        </CollapsiblePanel>
+      </Collapsible>
+    </section>
+  );
+}
+
+const PILL =
+  "inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
+
+/** Reactions, which toggle, and a picker for the rest. */
+export function ReactionBar(props: {
+  reactions: ReadonlyArray<PullRequestReaction>;
+  /** Whether the viewer may react. */
+  allowed: boolean;
+  /** Told whether the viewer now reacts with `content`. */
+  onToggle: (content: PullRequestReactionContent, reacted: boolean) => void;
+  class?: string;
+}) {
+  const [anchor, setAnchor] = createSignal<HTMLElement | null>(null);
+  const reacted = (content: PullRequestReactionContent) =>
+    props.reactions.find((reaction) => reaction.content === content)?.viewerHasReacted === true;
+  const toggle = (content: PullRequestReactionContent) =>
+    props.onToggle(content, !reacted(content));
+  return (
+    <Show when={props.reactions.length > 0 || props.allowed}>
+      <span class={`flex max-w-full min-w-0 flex-wrap items-center gap-1 ${props.class ?? ""}`}>
+        <For each={props.reactions} keyed={(reaction) => reaction.content}>
+          {(reaction) => (
+            <button
+              type="button"
+              aria-pressed={reaction().viewerHasReacted ? "true" : "false"}
+              aria-label={`${pullRequestReactionName(reaction().content)}, ${reaction().count}`}
+              data-tip={pullRequestReactionTooltip(reaction())}
+              disabled={!props.allowed}
+              class={`${PILL} ${
+                reaction().viewerHasReacted
+                  ? "border-primary/60 bg-primary/10 text-foreground"
+                  : "border-border/70 bg-muted/40 text-muted-foreground"
+              } ${props.allowed ? "cursor-pointer hover:border-primary/60" : "cursor-default"}`}
+              onClick={() => toggle(reaction().content)}
+            >
+              <span aria-hidden="true">{pullRequestReactionEmoji(reaction().content)}</span>
+              <span class="tabular-nums">{reaction().count}</span>
+            </button>
+          )}
+        </For>
+        <Show when={props.allowed}>
+          <button
+            type="button"
+            aria-label="Add a reaction"
+            aria-haspopup="dialog"
+            class="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border/70 px-1.5 text-xs text-muted-foreground outline-none transition-colors hover:border-primary/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            onClick={(event) => setAnchor(event.currentTarget)}
+          >
+            <SmilePlus aria-hidden="true" class="size-3.5" />
+          </button>
+          <Presence when={anchor()}>
+            {(held) => (
+              <PopoverPopup
+                anchor={held()}
+                align="start"
+                side="top"
+                padding="compact"
+                label="Reactions"
+                onClose={() => setAnchor(null)}
+              >
+                <div class="flex items-center gap-0.5">
+                  <For each={PULL_REQUEST_REACTION_ORDER}>
+                    {(content) => (
+                      <button
+                        type="button"
+                        aria-pressed={reacted(content) ? "true" : "false"}
+                        aria-label={pullRequestReactionName(content)}
+                        class={`flex size-7 cursor-pointer items-center justify-center rounded-md text-base outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${reacted(content) ? "bg-primary/10" : ""}`}
+                        onClick={() => {
+                          setAnchor(null);
+                          toggle(content);
+                        }}
+                      >
+                        <span aria-hidden="true">{pullRequestReactionEmoji(content)}</span>
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </PopoverPopup>
+            )}
+          </Presence>
+        </Show>
+      </span>
+    </Show>
+  );
+}
+
 const scrolledTo = new Map<string, number>();
 
-/** How far down a tab was left, for this page's life. */
-export const lastScroll = (panel: IPullRequestPanel, tab: string): number =>
-  scrolledTo.get(`${pullRequestKey(panel.Reference)}:${tab}`) ?? 0;
+/** The name of a pull request tab's scroll position. */
+export const scrollName = (panel: IPullRequestPanel, tab: string): string =>
+  `${pullRequestKey(panel.Reference)}:${tab}`;
+
+/** How far down a `TabScroller` was left, for this page's life. */
+export const lastScroll = (name: string): number => scrolledTo.get(name) ?? 0;
 
 const SCROLL_INTENT = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
 
@@ -166,17 +345,16 @@ function holdScroll(scroller: HTMLElement, top: number, onStop: () => void): () 
 
 /** A tab's scroller, which comes back where it was left. */
 export function TabScroller(props: {
-  /** Names the position: the tab, and its order where that decides what's at a height. */
+  /** Names the position among every scroller's: what's shown, the tab, and its order if it has one. */
   name: string;
   class?: string;
-  onScroll: (scroller: HTMLElement) => void;
+  onScroll?: (scroller: HTMLElement) => void;
   children: JSX.Element;
 }) {
-  const { panel } = usePage();
   let element: HTMLDivElement | undefined;
   let holding = false;
   onSettled(() => {
-    const top = untrack(() => lastScroll(panel(), props.name));
+    const top = untrack(() => lastScroll(props.name));
     if (element === undefined || top === 0) return undefined;
     holding = true;
     return holdScroll(element, top, () => {
@@ -194,8 +372,8 @@ export function TabScroller(props: {
       onScroll={(event) => {
         const scroller = event.currentTarget;
         if (holding) return;
-        scrolledTo.set(`${pullRequestKey(panel().Reference)}:${props.name}`, scroller.scrollTop);
-        props.onScroll(scroller);
+        scrolledTo.set(props.name, scroller.scrollTop);
+        props.onScroll?.(scroller);
       }}
     >
       {props.children}

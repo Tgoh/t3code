@@ -12,12 +12,10 @@ import {
   Switch,
   useContext,
 } from "solid-js";
-import { useDispatch } from "treflex-solid";
 
 import { ExternalLink, Paperclip } from "./icons";
 import { HostMedia, Markdown } from "./Markdown";
 import { type IMarkdownTaskRef, withMarkdownTaskChecked } from "./markdownTasks";
-import { type IPullRequestPanel, setSectionOpen } from "./PullRequest";
 import { bodySegments, type IHostMarkdown } from "./pullRequestMarkdown";
 import { Threadless } from "./PullRequestParts";
 import { Button } from "./ui/Button";
@@ -193,16 +191,13 @@ const CLIPPED_HEIGHT = 240;
 
 /** A comment's text, cut short when it's long until it's opened or something in it takes focus. */
 export function CommentBody(props: {
-  panel: IPullRequestPanel;
-  id: string;
   text: string;
   host: IHostMarkdown;
+  expanded: boolean;
+  onExpandedChange: (expanded: boolean) => void;
 }) {
-  const dispatch = useDispatch();
-  const name = () => `full:${props.id}`;
-  const expanded = () => props.panel.Opened[name()] === true;
-  const setExpanded = (open: boolean) => {
-    if (open !== expanded()) void dispatch(setSectionOpen, props.panel.$Id, name(), open);
+  const setExpanded = (expanded: boolean) => {
+    if (expanded !== props.expanded) props.onExpandedChange(expanded);
   };
   const [overflowing, setOverflowing] = createSignal(false);
   const [clip, setClip] = createSignal<HTMLDivElement>();
@@ -219,7 +214,7 @@ export function CommentBody(props: {
       <div
         ref={setClip}
         id={id}
-        class={`relative ${expanded() ? "" : "max-h-[240px] overflow-hidden"}`}
+        class={`relative ${props.expanded ? "" : "max-h-[240px] overflow-hidden"}`}
         onFocusIn={() => {
           if (overflowing()) setExpanded(true);
         }}
@@ -227,7 +222,7 @@ export function CommentBody(props: {
         <div ref={measure}>
           <PullRequestMarkdown text={props.text} host={props.host} />
         </div>
-        <Show when={overflowing() && !expanded()}>
+        <Show when={overflowing() && !props.expanded}>
           <div
             aria-hidden="true"
             class="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-background to-transparent"
@@ -239,14 +234,14 @@ export function CommentBody(props: {
           size="xs"
           variant="ghost-muted"
           class="mt-2"
-          aria-expanded={expanded() ? "true" : "false"}
+          aria-expanded={props.expanded ? "true" : "false"}
           aria-controls={id}
           onClick={() => {
-            if (expanded()) clip()?.scrollIntoView({ block: "nearest" });
-            setExpanded(!expanded());
+            if (props.expanded) clip()?.scrollIntoView({ block: "nearest" });
+            setExpanded(!props.expanded);
           }}
         >
-          {expanded() ? "Show less" : "Show full comment"}
+          {props.expanded ? "Show less" : "Show full comment"}
         </Button>
       </Show>
     </div>
