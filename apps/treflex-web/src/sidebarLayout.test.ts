@@ -33,6 +33,7 @@ const preferences: IPreferences = {
   LastScripts: {},
   LinkedPullRequestsSort: "updated",
   PullRequestComments: { Bots: false, Resolved: false },
+  MergeMethod: "merge",
 };
 
 const row = (id: string, createdAt: string, extra: object = {}) => ({

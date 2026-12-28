@@ -1,4 +1,10 @@
-import { request, subscribe } from "@t3tools/client-runtime/rpc";
+import {
+  request,
+  requestGuarded,
+  // oxlint-disable-next-line t3code/no-rpc-permission-bypass -- this client has no atom command boundary (issues.md, "the command path assumes atoms"); the server authorizes each command
+  RpcPermissionGuard,
+  subscribe,
+} from "@t3tools/client-runtime/rpc";
 import {
   appendPullRequestRefreshLog,
   EMPTY_PULL_REQUEST_REFRESH_LOG,
@@ -12,12 +18,16 @@ import { implementation, type ResourceImplementation } from "treflex";
 import { inEnvironment } from "./commandsImpl";
 import { followLive } from "./followItems";
 import {
+  actOnPullRequestEffect,
   forgetPullRequestEffect,
   type IPullRequestReference,
   pullRequestActivityEffect,
   pullRequestChecksEffect,
   pullRequestDetailEffect,
+  pullRequestStackEffect,
   pullRequestSummaryEffect,
+  reviewPullRequestEffect,
+  updatePullRequestEffect,
 } from "./pullRequests";
 import { isServerError } from "./serverError";
 import { onReturn } from "./sourceControl";
@@ -28,6 +38,8 @@ const refOf = (reference: IPullRequestReference) => ({
   repository: reference.Repository,
   number: reference.Number,
 });
+
+const allowed = Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void });
 
 const isOperationError = Schema.is(PullRequestOperationError);
 
@@ -64,6 +76,41 @@ export const pullRequestImplementations = [
       request(WS_METHODS.pullRequestsActivity, refOf(input.Reference)),
     ),
   ),
+  implementation(pullRequestStackEffect, (input) =>
+    inEnvironment(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsStack, refOf(input.Reference)),
+    ),
+  ),
+  implementation(actOnPullRequestEffect, async (input) => {
+    const reply = await inEnvironment(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsRunAction, {
+        ...input.Input,
+        ...refOf(input.Reference),
+        replyWithSummary: true,
+      }).pipe(allowed),
+    );
+    return reply ?? undefined;
+  }),
+  implementation(updatePullRequestEffect, async (input) => {
+    await inEnvironment(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsUpdate, {
+        ...input.Input,
+        ...refOf(input.Reference),
+      }).pipe(allowed),
+    );
+  }),
+  implementation(reviewPullRequestEffect, async (input) => {
+    await inEnvironment(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsSubmitReview, {
+        ...input.Input,
+        ...refOf(input.Reference),
+      }).pipe(allowed),
+    );
+  }),
   implementation(forgetPullRequestEffect, (input) =>
     inEnvironment(
       input.EnvironmentId,

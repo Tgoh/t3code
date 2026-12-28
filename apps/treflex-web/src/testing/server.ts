@@ -140,6 +140,7 @@ export const storedPreferences: IPreferences = {
   LastScripts: {},
   LinkedPullRequestsSort: "updated",
   PullRequestComments: { Bots: false, Resolved: false },
+  MergeMethod: "merge",
 };
 
 type IEffectModule =

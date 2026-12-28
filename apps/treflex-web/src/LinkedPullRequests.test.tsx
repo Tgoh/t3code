@@ -202,6 +202,7 @@ describe("linked pull requests", () => {
       updatedAt: "2026-01-05T00:00:00.000Z",
       author: null,
       checks: [],
+      capabilities: {},
     });
     const app = await shown([link(1), link(2)], { pullRequestDetail });
     expect(app.host.textContent).toContain("2 open");

@@ -70,6 +70,7 @@ describe("this device's preferences", () => {
       LastScripts: { "p-1": "dev" },
       LinkedPullRequestsSort: "blocked",
       PullRequestComments: { Bots: true, Resolved: false },
+      MergeMethod: "merge",
     });
     vi.unstubAllGlobals();
   });
@@ -108,6 +109,7 @@ describe("this device's preferences", () => {
       LastScripts: {},
       LinkedPullRequestsSort: "updated",
       PullRequestComments: { Bots: false, Resolved: false },
+      MergeMethod: "merge",
     });
     vi.unstubAllGlobals();
   });

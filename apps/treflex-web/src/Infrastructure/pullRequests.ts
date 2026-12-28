@@ -1,8 +1,13 @@
 import type {
+  PullRequestActionInput,
   PullRequestActivity,
   PullRequestChecks,
   PullRequestDetail,
+  PullRequestRef,
+  PullRequestStack,
+  PullRequestSubmitReviewInput,
   PullRequestSummary,
+  PullRequestUpdateInput,
 } from "@t3tools/contracts";
 import { defineEffect, type Effect } from "treflex";
 
@@ -39,6 +44,27 @@ interface IForgetPullRequestEffect extends Effect, IPullRequestRead {
   $Type: "forgetPullRequest";
 }
 
+interface IPullRequestStackEffect extends Effect, IPullRequestRead {
+  $Type: "pullRequestStack";
+}
+
+type IAbout<T extends PullRequestRef> = Omit<T, keyof PullRequestRef>;
+
+interface IActOnPullRequestEffect extends Effect, IPullRequestRead {
+  $Type: "actOnPullRequest";
+  Input: Omit<IAbout<PullRequestActionInput>, "replyWithSummary">;
+}
+
+interface IUpdatePullRequestEffect extends Effect, IPullRequestRead {
+  $Type: "updatePullRequest";
+  Input: IAbout<PullRequestUpdateInput>;
+}
+
+interface IReviewPullRequestEffect extends Effect, IPullRequestRead {
+  $Type: "reviewPullRequest";
+  Input: IAbout<PullRequestSubmitReviewInput>;
+}
+
 declare module "treflex" {
   interface ResourceTypeRegistry {
     /**
@@ -73,7 +99,30 @@ export const pullRequestActivityEffect = defineEffect<
   PullRequestActivity
 >("pullRequestActivity");
 
+/** Null when the pull request isn't in a stack the host keeps. */
+export const pullRequestStackEffect = defineEffect<
+  IPullRequestStackEffect,
+  PullRequestStack | null
+>("pullRequestStack");
+
 /** Drops what the server remembers of a pull request, so the next reads ask its host. */
 export const forgetPullRequestEffect = defineEffect<IForgetPullRequestEffect, void>(
   "forgetPullRequest",
+);
+
+// Every effect below changes the pull request on its host, as the account the server is signed in
+// with.
+
+/** Undefined when the host changed it without saying what it is now. */
+export const actOnPullRequestEffect = defineEffect<
+  IActOnPullRequestEffect,
+  PullRequestSummary | undefined
+>("actOnPullRequest");
+
+export const updatePullRequestEffect = defineEffect<IUpdatePullRequestEffect, void>(
+  "updatePullRequest",
+);
+
+export const reviewPullRequestEffect = defineEffect<IReviewPullRequestEffect, void>(
+  "reviewPullRequest",
 );

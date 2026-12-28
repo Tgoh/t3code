@@ -33,6 +33,16 @@ import {
   setPullRequestView,
 } from "./PullRequest";
 import { checkLabel, checksState, checksSummary, groupChecks } from "./pullRequestChecks";
+import {
+  ApproveWorkflowsButton,
+  ClosingMenuItems,
+  type IStanding,
+  NewCommitsNotice,
+  PullRequestHeaderActions,
+  StateMenuItems,
+  UpdateBranchButtons,
+  usePullRequestStanding,
+} from "./PullRequestControls";
 import { reviewersOf } from "./pullRequestConversation";
 import {
   ActorLabel,
@@ -40,7 +50,6 @@ import {
   CheckStatusIcon,
   checksLook,
   Dot,
-  lookLabel,
   lookTone,
   openOnHost,
   OutcomeIcon,
@@ -51,13 +60,15 @@ import {
 } from "./pullRequestLook";
 import { hostMarkdown } from "./pullRequestMarkdown";
 import { lastScroll, PullRequestPage, RelativeTime } from "./PullRequestParts";
+import { afterAction } from "./pullRequestRules";
 import { PullRequestSummaryTab } from "./PullRequestSummaryTab";
 import { PullRequestTimelineTab } from "./PullRequestTimelineTab";
 import ThreadSession from "./ThreadSession";
 import { Badge } from "./ui/Badge";
 import { Button, buttonVariants } from "./ui/Button";
+import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "./ui/Empty";
-import { MenuItem, MenuPopup, openMenuFromKeys } from "./ui/Menu";
+import { MenuItem, MenuPopup, MenuSeparator, openMenuFromKeys } from "./ui/Menu";
 import { MiddleTruncate } from "./ui/MiddleTruncate";
 import { PopoverPopup } from "./ui/Popover";
 import { Presence } from "./ui/Presence";
@@ -203,9 +214,14 @@ function Crumbs(props: { panel: IPullRequestPanel; detail: PullRequestDetail; fo
   );
 }
 
-function MoreMenu(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) {
+function MoreMenu(props: {
+  panel: IPullRequestPanel;
+  detail: PullRequestDetail;
+  standing: IStanding;
+}) {
   const dispatch = useDispatch();
   const [anchor, setAnchor] = createSignal<HTMLElement | null>(null);
+  const [deleting, setDeleting] = createSignal(false);
   const loading = useInFlight(loadPullRequest, () => props.panel);
   const terms = () => changeRequestTerms(props.detail.url).singular;
   return (
@@ -234,6 +250,12 @@ function MoreMenu(props: { panel: IPullRequestPanel; detail: PullRequestDetail }
               <RefreshCw class="size-3.5" />
               Refresh
             </MenuItem>
+            <MenuSeparator />
+            <StateMenuItems panel={props.panel} detail={props.detail} standing={props.standing} />
+            <MenuItem onClick={() => window.open(props.detail.url, "_blank", "noopener")}>
+              <ExternalLink class="size-3.5" />
+              {openOnHost(props.detail.url)}
+            </MenuItem>
             <MenuItem onClick={() => void copy(props.detail.url, "link")}>
               <Link class="size-3.5" />
               Copy link
@@ -242,11 +264,23 @@ function MoreMenu(props: { panel: IPullRequestPanel; detail: PullRequestDetail }
               <Hash class="size-3.5" />
               Copy number
             </MenuItem>
-            <MenuItem onClick={() => window.open(props.detail.url, "_blank", "noopener")}>
-              <ExternalLink class="size-3.5" />
-              {openOnHost(props.detail.url)}
-            </MenuItem>
+            <ClosingMenuItems
+              detail={props.detail}
+              standing={props.standing}
+              onDeleteBranch={() => setDeleting(true)}
+            />
           </MenuPopup>
+        )}
+      </Presence>
+      <Presence when={deleting()}>
+        {() => (
+          <ConfirmDialog
+            question={`Delete branch ${props.detail.headBranch}?`}
+            consequence={`This deletes ${props.detail.headBranch} from ${props.detail.headRepositoryNameWithOwner ?? props.detail.repository}. Local branches and worktrees are not changed.`}
+            action="Delete branch"
+            onConfirm={() => props.standing.act({ Action: "delete-branch" })}
+            onClose={() => setDeleting(false)}
+          />
         )}
       </Presence>
     </>
@@ -261,7 +295,7 @@ function behindBase(detail: PullRequestDetail): string | null {
   return `This branch is out-of-date with ${detail.baseBranch}${by}.`;
 }
 
-function BaseBranch(props: { detail: PullRequestDetail; iconClass: string }) {
+function BaseBranch(props: { detail: PullRequestDetail; standing: IStanding; iconClass: string }) {
   const [anchor, setAnchor] = createSignal<HTMLElement | null>(null);
   const behind = () => behindBase(props.detail);
   const name = () => (
@@ -303,6 +337,7 @@ function BaseBranch(props: { detail: PullRequestDetail; iconClass: string }) {
               >
                 <p class="text-xs text-foreground">{summary()}</p>
                 <p class="mt-0.5 text-xs text-muted-foreground">Changes can be cleanly merged.</p>
+                <UpdateBranchButtons detail={props.detail} standing={props.standing} />
               </PopoverPopup>
             )}
           </Presence>
@@ -320,7 +355,7 @@ const ReceivesFrom = (props: { class: string }) => (
   />
 );
 
-function TitleBody(props: { detail: PullRequestDetail }) {
+function TitleBody(props: { detail: PullRequestDetail; standing: IStanding }) {
   const checkout = () =>
     sourceControlClients.get(props.detail.provider).checkoutCommand({
       number: props.detail.number,
@@ -353,7 +388,7 @@ function TitleBody(props: { detail: PullRequestDetail }) {
       </div>
       <div class="mt-4 flex min-h-5 min-w-0 items-center gap-2 text-xs text-muted-foreground">
         <span class="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-xs text-muted-foreground/70">
-          <BaseBranch detail={props.detail} iconClass="size-3.5" />
+          <BaseBranch detail={props.detail} standing={props.standing} iconClass="size-3.5" />
           <ReceivesFrom class="size-3.5" />
           <Show when={props.detail.headBranch} keyed>
             {(branch) => <CopyableCode value={branch} what="branch name" />}
@@ -374,7 +409,7 @@ function TitleBody(props: { detail: PullRequestDetail }) {
   );
 }
 
-const FoldedBody = (props: { detail: PullRequestDetail }) => (
+const FoldedBody = (props: { detail: PullRequestDetail; standing: IStanding }) => (
   <div class="flex min-w-0 items-center gap-2 px-4 pt-1 pb-2 text-xs text-muted-foreground">
     <span class="flex min-w-0 shrink items-center gap-1.5 overflow-hidden">
       <ActorLabel actor={props.detail.author} url={props.detail.url} avatarOnly />
@@ -384,7 +419,7 @@ const FoldedBody = (props: { detail: PullRequestDetail }) => (
     </span>
     <span aria-hidden="true" class="h-3 w-px shrink-0 bg-border/70" />
     <span class="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-2xs text-muted-foreground/65">
-      <BaseBranch detail={props.detail} iconClass="size-3" />
+      <BaseBranch detail={props.detail} standing={props.standing} iconClass="size-3" />
       <ReceivesFrom class="size-3" />
       <code class="flex min-w-0 flex-1" data-tip={props.detail.headBranch}>
         <MiddleTruncate value={props.detail.headBranch} />
@@ -704,6 +739,7 @@ const foldedTabs = new Set<string>();
 
 function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) {
   const dispatch = useDispatch();
+  const standing = usePullRequestStanding(props);
   const tab = () => props.panel.Tab;
   const foldKey = (of: IPullRequestTab) => `${props.panel.$Id}:${of}`;
   const [folds, setFolds] = createSignal(
@@ -738,7 +774,7 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
   };
   return (
     <div class="relative flex h-full min-h-0 w-full flex-col bg-background">
-      <div class="grid min-w-0 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 border-b border-border/60">
+      <div class="@container/pr-header grid min-w-0 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 border-b border-border/60">
         <Crumbs panel={props.panel} detail={props.detail} folded={folded()} />
         <div class="mr-4 flex h-7 shrink-0 items-center justify-end gap-1 select-none">
           <Show when={props.detail.visibility === "private"}>
@@ -749,15 +785,8 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
               </span>
             </Badge>
           </Show>
-          <Show when={props.detail.state !== "open"}>
-            <Badge size="control" variant="outline">
-              <span class={`flex items-center gap-1 ${lookTone(pullRequestLook(props.detail))}`}>
-                <PullRequestGlyph look={pullRequestLook(props.detail)} class="size-3.5" />
-                {lookLabel(pullRequestLook(props.detail))}
-              </span>
-            </Badge>
-          </Show>
-          <MoreMenu panel={props.panel} detail={props.detail} />
+          <PullRequestHeaderActions panel={props.panel} detail={props.detail} standing={standing} />
+          <MoreMenu panel={props.panel} detail={props.detail} standing={standing} />
         </div>
         <div
           class={`col-span-2 grid ${folded() ? "grid-rows-[1fr]" : "grid-rows-[0fr] transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none"}`}
@@ -769,7 +798,7 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
             inert={!folded()}
             class={`min-h-0 overflow-hidden transition-[opacity,transform] ease-out motion-reduce:transform-none motion-reduce:transition-none ${folded() ? "translate-y-0 opacity-100 delay-50 duration-150" : "translate-y-1 opacity-0 duration-100"}`}
           >
-            <FoldedBody detail={props.detail} />
+            <FoldedBody detail={props.detail} standing={standing} />
           </div>
         </div>
         <div
@@ -782,9 +811,10 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
             inert={folded()}
             class={`min-h-0 overflow-hidden transition-[opacity,transform] ease-out motion-reduce:transform-none motion-reduce:transition-none ${folded() ? "-translate-y-1 opacity-0 duration-100" : "translate-y-0 opacity-100 delay-50 duration-150"}`}
           >
-            <TitleBody detail={props.detail} />
+            <TitleBody detail={props.detail} standing={standing} />
           </div>
         </div>
+        <NewCommitsNotice panel={props.panel} detail={props.detail} />
         <nav
           class="col-span-2 flex min-w-0 flex-wrap items-center gap-2 border-t border-border/60 px-4 py-2"
           aria-label="Pull request tabs"
@@ -805,7 +835,12 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
             when={tab() === "summary"}
             fallback={<TimelineCounts panel={props.panel} detail={props.detail} />}
           >
-            <ChecksStatus panel={props.panel} detail={props.detail} />
+            <Show
+              when={props.panel.ChecksError === undefined && standing.can("approve-workflows")}
+              fallback={<ChecksStatus panel={props.panel} detail={props.detail} />}
+            >
+              <ApproveWorkflowsButton standing={standing} />
+            </Show>
           </Show>
         </nav>
       </div>
@@ -828,10 +863,14 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
 }
 
 export function PullRequestPanel(props: { panel: IPullRequestPanel }) {
+  const detail = createMemo(() => {
+    const { Acting, Detail } = props.panel;
+    return Detail === null || Acting === null ? Detail : afterAction(Detail, Acting.Action);
+  });
   return (
     <div class="min-h-0 flex-1">
       <Show
-        when={props.panel.Detail}
+        when={detail()}
         fallback={
           <Show
             when={props.panel.Missing || props.panel.Error !== undefined}
@@ -841,7 +880,7 @@ export function PullRequestPanel(props: { panel: IPullRequestPanel }) {
           </Show>
         }
       >
-        {(detail) => <Loaded panel={props.panel} detail={detail()} />}
+        {(held) => <Loaded panel={props.panel} detail={held()} />}
       </Show>
     </div>
   );

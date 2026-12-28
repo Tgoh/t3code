@@ -1,5 +1,10 @@
 import { resolvePullRequestDetailChecks } from "@t3tools/client-runtime/pull-request-checks";
-import type { PullRequestActivity, PullRequestDetail } from "@t3tools/contracts";
+import type {
+  PullRequestActivity,
+  PullRequestDetail,
+  PullRequestMergeMethod,
+  PullRequestStack,
+} from "@t3tools/contracts";
 import {
   action,
   type ActionGenerator,
@@ -24,8 +29,10 @@ import {
   pullRequestActivityEffect,
   pullRequestChecksEffect,
   pullRequestDetailEffect,
+  pullRequestStackEffect,
 } from "./Infrastructure/pullRequests";
 import { ServerError } from "./Infrastructure/serverError";
+import type { IActing } from "./pullRequestRules";
 
 declare module "treflex" {
   interface ResourceRegistry {
@@ -68,6 +75,23 @@ export interface IPullRequestPanel extends Entity<IPullRequestPanel>, IPullReque
   Following: boolean;
   /** Reads again once it's on screen. */
   Stale: boolean;
+  /**
+   * The head commit first shown, which merges and reviews stay pinned to until the person loads
+   * the newer ones. Null until a read lands, or when the host doesn't say.
+   */
+  SeenHead: string | null;
+  /** The action the host hasn't answered yet. */
+  Acting: IActing | null;
+  Approving: boolean;
+  /** Approved from here, until the next read of the conversation can say so. */
+  Approved: boolean;
+  /** The merge method picked in this tab. */
+  MergeMethod: PullRequestMergeMethod | null;
+  /** Whether maintainers may push to the branch, as changed here, until the host's next answer. */
+  MaintainerEdits: { Value: boolean; Saving: boolean } | null;
+  Stack: PullRequestStack | null;
+  /** A lone merge waits for `read`, since a stack may own it. */
+  StackRead: "pending" | "read" | "failed";
 }
 
 export const getDefaultPullRequestPanel = (
@@ -92,13 +116,21 @@ export const getDefaultPullRequestPanel = (
   ActivityReadAt: 0,
   Following: false,
   Stale: true,
+  SeenHead: null,
+  Acting: null,
+  Approving: false,
+  Approved: false,
+  MergeMethod: null,
+  MaintainerEdits: null,
+  Stack: null,
+  StackRead: "pending",
 });
 
 // Follows pullRequestSurfaceId in apps/web/src/rightPanelStore.ts.
 export const pullRequestKey = ({ ProjectId, Host, Repository, Number }: IPullRequestReference) =>
   `${ProjectId}:${Host.toLowerCase()}/${Repository.toLowerCase()}#${Number}`;
 
-const target = ({ EnvironmentId, Reference }: IPullRequestPanel) => ({
+export const pullRequestTarget = ({ EnvironmentId, Reference }: IPullRequestPanel) => ({
   EnvironmentId,
   Reference: { ...Reference },
 });
@@ -109,7 +141,7 @@ export const loadPullRequest = action(
   function* loadPullRequest(draft: IPullRequestPanel): OpenGenerator {
     if (draft.Activity === null) yield* handOff(loadActivity(draft));
     const [failure, detail] = yield* attempt(
-      open(pullRequestDetailEffect(target(draft))),
+      open(pullRequestDetailEffect(pullRequestTarget(draft))),
       ServerError,
     );
     if (failure) {
@@ -121,17 +153,41 @@ export const loadPullRequest = action(
     draft.Missing = detail === null;
     const lastUpdatedAt = draft.Detail?.updatedAt;
     draft.Detail = detail;
-    if (detail === null || lastUpdatedAt === undefined) return;
+    if (draft.MaintainerEdits?.Saving === false) draft.MaintainerEdits = null;
+    if (detail === null) return;
+    draft.SeenHead ??= detail.headSha ?? null;
+    if (yield* readsStacks(draft)) yield* handOff(loadStack(draft));
+    if (lastUpdatedAt === undefined) return;
     const aged = (yield* clockNowEffect()) - draft.ActivityReadAt >= ACTIVITY_STALE_MS;
     if (lastUpdatedAt !== detail.updatedAt || aged) yield* handOff(loadActivity(draft));
   },
   { whileRunning: "restart" },
 );
 
-const loadActivity = action(
+// Follows pullRequestStackReference in PullRequestDetailPanel.tsx.
+function* readsStacks(draft: IPullRequestPanel): ActionGenerator<boolean> {
+  if (draft.Detail?.capabilities.stacks !== true) return false;
+  const config = (yield* getData(draft, "Replica"))?.Config;
+  return config?.environment?.capabilities.threadPullRequests === true;
+}
+
+export const loadStack = action(
+  function* loadStack(draft: IPullRequestPanel): OpenGenerator {
+    draft.StackRead = "pending";
+    const [failure, stack] = yield* attempt(
+      open(pullRequestStackEffect(pullRequestTarget(draft))),
+      ServerError,
+    );
+    draft.StackRead = failure ? "failed" : "read";
+    if (!failure) draft.Stack = stack;
+  },
+  { whileRunning: "restart" },
+);
+
+export const loadActivity = action(
   function* loadActivity(draft: IPullRequestPanel): OpenGenerator {
     const [failure, activity] = yield* attempt(
-      open(pullRequestActivityEffect(target(draft))),
+      open(pullRequestActivityEffect(pullRequestTarget(draft))),
       ServerError,
     );
     if (failure) {
@@ -140,6 +196,7 @@ const loadActivity = action(
     }
     delete draft.ActivityError;
     draft.Activity = activity;
+    draft.Approved = false;
     draft.ActivityReadAt = yield* clockNowEffect();
   },
   { whileRunning: "restart" },
@@ -148,7 +205,7 @@ const loadActivity = action(
 const loadChecks = action(
   function* loadChecks(draft: IPullRequestPanel): OpenGenerator {
     const [failure, checks] = yield* attempt(
-      open(pullRequestChecksEffect(target(draft))),
+      open(pullRequestChecksEffect(pullRequestTarget(draft))),
       ServerError,
     );
     if (failure) {
@@ -167,7 +224,7 @@ export const refreshPullRequest = action(function* refreshPullRequest(
   draft: IPullRequestPanel,
 ): OpenGenerator {
   // The reads after it say what's wrong with the server, if anything is.
-  yield* attempt(open(forgetPullRequestEffect(target(draft))), ServerError);
+  yield* attempt(open(forgetPullRequestEffect(pullRequestTarget(draft))), ServerError);
   yield* handOff(loadActivity(draft));
   yield* open(loadPullRequest(draft));
 });
@@ -209,7 +266,7 @@ export function* followPullRequest(draft: IPullRequestPanel): ActionGenerator {
     yield* openResource(draft, "PullRequest/Changes", {
       type: "pullRequestChanges",
       action: Changes,
-      params: target(draft),
+      params: pullRequestTarget(draft),
     });
   }
   if (!draft.Stale) return;
@@ -223,6 +280,7 @@ export function* unfollowPullRequest(draft: IPullRequestPanel): ActionGenerator 
   yield* closeResource(draft, "PullRequest/Changes");
   draft.Following = false;
   draft.Stale = true;
+  draft.SeenHead = null;
 }
 
 named("PullRequest", { Changes });
