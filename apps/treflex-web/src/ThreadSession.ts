@@ -134,6 +134,7 @@ import {
   keepRecords,
   referencedRecords,
   titleText,
+  withPrompt,
   withRecord,
 } from "./contextRecords";
 import { composerCaretEffect } from "./Infrastructure/composerRequests";
@@ -1351,12 +1352,19 @@ export const addContextRecord = action(function* addContextRecord(
   yield* publishToNearest(draft, "Draft/RecordAdded", { ThreadId: draft.ThreadId, Text, Cursor });
 });
 
-/** Adds records to the end of the draft together. One already there is brought up to date. */
+/**
+ * Adds records to the end of the draft together, after `prompt` unless it's there already. A record
+ * already there is brought up to date.
+ */
 export const appendContextRecords = action(function* appendContextRecords(
   draft: IThreadSession,
   records: IContextRecord[],
+  prompt = "",
 ): ActionGenerator {
-  let Text = (yield* composerCaretEffect({ ThreadId: draft.ThreadId }))?.Text ?? draft.Draft;
+  let Text = withPrompt(
+    (yield* composerCaretEffect({ ThreadId: draft.ThreadId }))?.Text ?? draft.Draft,
+    prompt,
+  );
   let Cursor = Text.length;
   for (const record of records) {
     const at = draft.Contexts.findIndex((held) => held.contextId === record.contextId);

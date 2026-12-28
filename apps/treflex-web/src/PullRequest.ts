@@ -1,5 +1,6 @@
 import { resolvePullRequestDetailChecks } from "@t3tools/client-runtime/pull-request-checks";
 import type {
+  PullRequestAction,
   PullRequestActivity,
   PullRequestDetail,
   PullRequestMergeMethod,
@@ -37,6 +38,7 @@ import {
   pullRequestStackEffect,
 } from "./Infrastructure/pullRequests";
 import { ServerError } from "./Infrastructure/serverError";
+import { listBranchesEffect } from "./Infrastructure/sourceControlEffects";
 import { type IActing, type IReacting, unsettledReactions } from "./pullRequestRules";
 
 declare module "treflex" {
@@ -47,6 +49,10 @@ declare module "treflex" {
 
 export type IPullRequestTab = "summary" | "timeline";
 export type IActivityOrder = "newest" | "oldest";
+export type IStackAction = Extract<
+  PullRequestAction,
+  "merge" | "enable-auto-merge" | "disable-auto-merge" | "update-branch"
+>;
 
 export const COMMENT_PAGE = 10;
 
@@ -97,6 +103,10 @@ export interface IPullRequestPanel extends Entity<IPullRequestPanel>, IPullReque
   Stack: PullRequestStack | null;
   /** A lone merge waits for `read`, since a stack may own it. */
   StackRead: "pending" | "read" | "failed";
+  /** What the host is doing to the whole stack, until it answers. */
+  StackActing: IStackAction | null;
+  /** The repository's default branch, as its checkout names it. */
+  DefaultBranch: string | null;
   Written: IPullRequestDraft;
   /** Which form the composer is open on. */
   Composer: "comment" | "review" | null;
@@ -154,6 +164,8 @@ export const getDefaultPullRequestPanel = (
   MaintainerEdits: null,
   Stack: null,
   StackRead: "pending",
+  StackActing: null,
+  DefaultBranch: null,
   Written: { Comment: "", Review: "" },
   Composer: null,
   Verdict: "comment",
@@ -199,6 +211,7 @@ export const loadPullRequest = action(
     if (detail === null) return;
     draft.SeenHead ??= detail.headSha ?? null;
     if (yield* readsStacks(draft)) yield* handOff(loadStack(draft));
+    if (draft.DefaultBranch === null) yield* handOff(loadDefaultBranch(draft));
     if (lastUpdatedAt === undefined) return;
     const aged = (yield* clockNowEffect()) - draft.ActivityReadAt >= ACTIVITY_STALE_MS;
     if (lastUpdatedAt !== detail.updatedAt || aged) yield* handOff(loadActivity(draft));
@@ -212,6 +225,27 @@ function* readsStacks(draft: IPullRequestPanel): ActionGenerator<boolean> {
   const config = (yield* getData(draft, "Replica"))?.Config;
   return config?.environment?.capabilities.threadPullRequests === true;
 }
+
+// Follows isStackedPullRequestBase in pullRequestDetail.logic.ts.
+const loadDefaultBranch = action(
+  function* loadDefaultBranch(draft: IPullRequestPanel): OpenGenerator {
+    if (draft.Detail === null) return;
+    const [failure, page] = yield* attempt(
+      open(
+        listBranchesEffect({
+          EnvironmentId: draft.EnvironmentId,
+          Cwd: draft.Detail.workspaceRoot,
+          Query: "",
+        }),
+      ),
+      ServerError,
+    );
+    const branch = failure ? undefined : page.Refs.find((ref) => ref.IsDefault);
+    if (branch === undefined) return;
+    draft.DefaultBranch = branch.IsRemote ? branch.Name.replace(/^[^/]+\//u, "") : branch.Name;
+  },
+  { whileRunning: "ignore" },
+);
 
 export const loadStack = action(
   function* loadStack(draft: IPullRequestPanel): OpenGenerator {

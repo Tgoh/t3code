@@ -10,8 +10,10 @@ import { addCommentToChat } from "./LinkedPullRequests";
 import { type IPullRequestPanel, pullRequestKey, refreshPullRequest } from "./PullRequest";
 import { commentRecord, pullRequestRecord } from "./pullRequestContext";
 import type { IConversationItem, IThreadItem } from "./pullRequestConversation";
+import { fixFindingTask, type IFinding } from "./pullRequestHandoffs";
 import { changeRequestTerms } from "./pullRequestLook";
 import type { IHostMarkdown } from "./pullRequestMarkdown";
+import { addPullRequestTask } from "./PullRequestTasks";
 import { timestampFormat } from "./Settings";
 import ThreadSession from "./ThreadSession";
 import { fullTimestamp, relativeTimeAgo } from "./timestamps";
@@ -26,6 +28,8 @@ export interface IPullRequestPage {
   /** Whether this session may write to hosts. */
   allowed: Accessor<boolean>;
   addToChat: (item: IConversationItem) => void;
+  /** Asks for a finding to be fixed, in this thread's draft. */
+  fix: (finding: IFinding) => void;
 }
 
 const PageContext = createContext<IPullRequestPage>();
@@ -53,6 +57,8 @@ export function PullRequestPage(props: {
       void dispatch(addCommentToChat, session, pullRequestRecord(props.detail), comment);
       toastManager.add({ type: "success", title: "Added to the composer" });
     },
+    fix: (finding) =>
+      void dispatch(addPullRequestTask, session, fixFindingTask(props.detail, finding)),
   };
   return <PageContext value={page}>{props.children}</PageContext>;
 }

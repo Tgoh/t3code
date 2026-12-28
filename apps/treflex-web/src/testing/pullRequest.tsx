@@ -164,6 +164,11 @@ export async function shownPullRequest({
     pullRequestChecks: vi.fn(checks),
     pullRequestStack: vi.fn(stack),
     forgetPullRequest: vi.fn(() => {}),
+    listBranches: vi.fn(() => ({
+      Refs: [{ Name: "main", IsRemote: false, Current: true, IsDefault: true, WorktreePath: null }],
+      NextCursor: null,
+      Total: 1,
+    })),
   };
   const server = await connect({
     address: THREAD_ID,

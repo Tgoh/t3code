@@ -80,6 +80,7 @@ async function shown(
       delay: () => {},
       pullRequestSummary,
       pullRequestDetail,
+      listBranches: () => ({ Refs: [], NextCursor: null, Total: 0 }),
       pullRequestActivity: () => {
         throw serverFailure("Not read here.");
       },

@@ -13,6 +13,7 @@ import {
   ArrowDownUp,
   ChevronDown,
   ChevronRight,
+  Hammer,
   ListFilter,
   MessageSquarePlus,
   Tag,
@@ -40,6 +41,7 @@ import {
 } from "./pullRequestConversation";
 import { Reactions, ResolveButton, useCommentEdit } from "./PullRequestCommentControls";
 import { PullRequestEditButton, PullRequestEditor } from "./PullRequestField";
+import { findingOf, isFailing } from "./pullRequestHandoffs";
 import {
   ActorLabel,
   changeRequestTerms,
@@ -177,6 +179,7 @@ function CommentCard(props: {
   /** What the comment heads; null for a reply. */
   item: IConversationItem | null;
 }) {
+  const { fix } = usePage();
   const outcome = () => reviewOutcome(props.comment.reviewState);
   return (
     <article class="group rounded-lg border border-border/60 bg-background [contain-intrinsic-block-size:auto_160px] [content-visibility:auto]">
@@ -199,6 +202,16 @@ function CommentCard(props: {
             )}
           </Show>
         </div>
+        <Show when={props.item && findingOf(props.item)}>
+          {(finding) => (
+            <Button size="xs" variant="ghost" class="shrink-0" onClick={() => fix(finding())}>
+              <span class="inline-flex items-baseline gap-1">
+                <Hammer class="size-3 self-center" />
+                <span>Fix</span>
+              </span>
+            </Button>
+          )}
+        </Show>
         <Show when={props.item?.Kind === "thread" ? props.item : null}>
           {(thread) => <ResolveButton item={thread()} />}
         </Show>
@@ -409,7 +422,7 @@ function Section(props: {
 }
 
 function Checks() {
-  const { panel, detail } = usePage();
+  const { panel, detail, fix } = usePage();
   const dispatch = useDispatch();
   return (
     <Switch
@@ -426,15 +439,28 @@ function Checks() {
               </>
             );
             const look =
-              "flex min-w-0 items-start gap-2 rounded-md px-2 py-2 text-left text-xs leading-5 hover:bg-accent/60 [&>svg]:mt-0.5";
+              "flex min-w-0 flex-1 items-start gap-2 rounded-md px-2 py-2 text-left text-xs leading-5 [&>svg]:mt-0.5";
             return (
-              <Show when={check.url} fallback={<div class={look}>{row()}</div>}>
-                {(url) => (
-                  <a href={url()} target="_blank" rel="noopener" class={look}>
-                    {row()}
-                  </a>
-                )}
-              </Show>
+              <div class="flex items-center gap-2 rounded-md pr-1 hover:bg-accent/60">
+                <Show when={check.url} fallback={<div class={look}>{row()}</div>}>
+                  {(url) => (
+                    <a href={url()} target="_blank" rel="noopener" class={look}>
+                      {row()}
+                    </a>
+                  )}
+                </Show>
+                <Show when={isFailing(check)}>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    class="shrink-0"
+                    onClick={() => fix({ Kind: "check", Check: check })}
+                  >
+                    <Hammer class="size-3" />
+                    Fix in this thread
+                  </Button>
+                </Show>
+              </div>
             );
           }}
         </For>

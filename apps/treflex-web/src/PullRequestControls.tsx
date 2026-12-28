@@ -41,6 +41,7 @@ import {
   shownHead,
 } from "./PullRequestActions";
 import { checksState } from "./pullRequestChecks";
+import { resolveConflictsTask } from "./pullRequestHandoffs";
 import {
   changeRequestTerms,
   lookLabel,
@@ -59,8 +60,11 @@ import {
   projectMergeMethod,
   viewerReview,
 } from "./pullRequestRules";
+import { PullRequestStackMenu } from "./PullRequestStackMenu";
+import { addPullRequestTask } from "./PullRequestTasks";
 import { openComposer } from "./PullRequestWriting";
 import { rowConnection } from "./Shell";
+import ThreadSession from "./ThreadSession";
 import { Alert, AlertAction, AlertDescription } from "./ui/Alert";
 import { Badge } from "./ui/Badge";
 import { Button, type ButtonVariant } from "./ui/Button";
@@ -127,6 +131,13 @@ export function usePullRequestStanding(props: {
       return Acting?.Action ?? (Posting === "comment" ? null : Posting);
     },
     armed: () => props.detail.state === "open" && props.detail.autoMergeEnabled === true,
+    /** Its base is another branch than the default one. */
+    stacked: () => {
+      const { DefaultBranch } = props.panel;
+      return DefaultBranch !== null && DefaultBranch !== props.detail.baseBranch;
+    },
+    /** The server and host can act on a whole stack. */
+    stacks,
     mergesInStack,
     mergesAlone,
     /** Why a lone merge has to wait, or null when it doesn't. */
@@ -297,6 +308,7 @@ export function PullRequestHeaderActions(props: {
   standing: IStanding;
 }) {
   const dispatch = useDispatch();
+  const session = useProvider(ThreadSession);
   const primary = () => props.standing.primary();
   const acting = () => props.standing.acting();
   const look = () => pullRequestLook(props.detail);
@@ -307,11 +319,36 @@ export function PullRequestHeaderActions(props: {
           Retry stack lookup
         </Button>
       </Show>
+      <Show when={props.panel.Stack}>
+        {(stack) => (
+          <PullRequestStackMenu
+            panel={props.panel}
+            detail={props.detail}
+            stack={stack()}
+            standing={props.standing}
+          />
+        )}
+      </Show>
       <ApproveButton panel={props.panel} detail={props.detail} standing={props.standing} />
       <Show when={props.standing.armed()}>
         <ArmedBadge detail={props.detail} />
       </Show>
       <Switch>
+        <Match when={primary() === "resolve"}>
+          <span class="inline-flex shrink-0" data-tip="Resolve conflicts">
+            <Button
+              size="xs"
+              variant="destructive-outline"
+              aria-label="Resolve conflicts"
+              onClick={() =>
+                void dispatch(addPullRequestTask, session, resolveConflictsTask(props.detail))
+              }
+            >
+              <TriangleAlert aria-hidden="true" class="size-3.5" />
+              <span class={NARROW_HIDES}>Resolve conflicts</span>
+            </Button>
+          </span>
+        </Match>
         <Match when={primary() === "ready"}>
           <span class="inline-flex shrink-0" data-tip="Ready for review">
             <Button

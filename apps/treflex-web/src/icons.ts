@@ -26,6 +26,7 @@ import eraserNode from "lucide/dist/esm/lucide/src/icons/eraser.js";
 import packageNode from "lucide/dist/esm/lucide/src/icons/package.js";
 import userRoundNode from "lucide/dist/esm/lucide/src/icons/user-round.js";
 import bookMarkedNode from "lucide/dist/esm/lucide/src/icons/book-marked.js";
+import bookOpenNode from "lucide/dist/esm/lucide/src/icons/book-open.js";
 import bookmarkNode from "lucide/dist/esm/lucide/src/icons/bookmark.js";
 import botNode from "lucide/dist/esm/lucide/src/icons/bot.js";
 import brainNode from "lucide/dist/esm/lucide/src/icons/brain.js";
@@ -240,6 +241,7 @@ export const UserExclamation = icon("user-exclamation", [
   ["path", { d: "M19 22v.01" }],
 ]);
 export const BookMarked = icon("book-marked", bookMarkedNode);
+export const BookOpen = icon("book-open", bookOpenNode);
 export const Bookmark = icon("bookmark", bookmarkNode);
 export const Bot = icon("bot", botNode);
 export const Brain = icon("brain", brainNode);

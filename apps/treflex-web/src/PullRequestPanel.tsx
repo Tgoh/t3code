@@ -13,14 +13,18 @@ import { copyText } from "./clipboard";
 import {
   ArrowDownUp,
   ArrowLeft,
+  BookOpen,
   CircleDot,
   Ellipsis,
   ExternalLink,
   FileDiff,
   GitCommitHorizontal,
+  Hammer,
   Hash,
+  Layers,
   Link,
   Lock,
+  MessageCircleQuestion,
   MessageSquare,
   RefreshCw,
   TriangleAlert,
@@ -47,6 +51,7 @@ import {
 import { PullRequestComposer } from "./PullRequestComposer";
 import { reviewersOf } from "./pullRequestConversation";
 import { PullRequestEditButton } from "./PullRequestField";
+import { askTask, explainTask } from "./pullRequestHandoffs";
 import {
   ActorLabel,
   changeRequestTerms,
@@ -65,6 +70,7 @@ import { hostMarkdown } from "./pullRequestMarkdown";
 import { lastScroll, PullRequestPage, RelativeTime } from "./PullRequestParts";
 import { withUnsaved } from "./pullRequestRules";
 import { PullRequestSummaryTab } from "./PullRequestSummaryTab";
+import { addPullRequestTask, fixFindings, QUESTION_ADDED } from "./PullRequestTasks";
 import { PullRequestTimelineTab } from "./PullRequestTimelineTab";
 import { cancelEdit, editText, saveTitle } from "./PullRequestWriting";
 import ThreadSession from "./ThreadSession";
@@ -227,7 +233,9 @@ function MoreMenu(props: {
   const dispatch = useDispatch();
   const [anchor, setAnchor] = createSignal<HTMLElement | null>(null);
   const [deleting, setDeleting] = createSignal(false);
+  const session = useProvider(ThreadSession);
   const loading = useInFlight(loadPullRequest, () => props.panel);
+  const fixing = useInFlight(fixFindings, session);
   const terms = () => changeRequestTerms(props.detail.url).singular;
   return (
     <>
@@ -254,6 +262,49 @@ function MoreMenu(props: {
             >
               <RefreshCw class="size-3.5" />
               Refresh
+            </MenuItem>
+            <MenuItem
+              onClick={() =>
+                void dispatch(
+                  addPullRequestTask,
+                  session,
+                  askTask(props.detail),
+                  `The ${terms()} is in the composer. Type your question, then send.`,
+                )
+              }
+            >
+              <MessageCircleQuestion class="mt-1 size-3.5 shrink-0 self-start" />
+              <span class="flex min-w-0 flex-col">
+                <span>Ask a question</span>
+                <span class="text-xs text-muted-foreground">
+                  {`Adds the ${terms()} to this thread's composer.`}
+                </span>
+              </span>
+            </MenuItem>
+            <MenuItem
+              onClick={() =>
+                void dispatch(
+                  addPullRequestTask,
+                  session,
+                  explainTask(props.detail),
+                  QUESTION_ADDED,
+                )
+              }
+            >
+              <BookOpen class="mt-1 size-3.5 shrink-0 self-start" />
+              <span class="flex min-w-0 flex-col">
+                <span>{`Explain this ${changeRequestTerms(props.detail.url).shortLabel}`}</span>
+                <span class="text-xs text-muted-foreground">
+                  A walk through the diff and what to read closely.
+                </span>
+              </span>
+            </MenuItem>
+            <MenuItem
+              disabled={fixing()}
+              onClick={() => void dispatch(fixFindings, session, props.panel.$Id)}
+            >
+              <Hammer class="size-3.5" />
+              {fixing() ? "Preparing..." : "Fix findings in this thread"}
             </MenuItem>
             <MenuSeparator />
             <StateMenuItems panel={props.panel} detail={props.detail} standing={props.standing} />
@@ -304,9 +355,14 @@ function BaseBranch(props: { detail: PullRequestDetail; standing: IStanding; ico
   const [anchor, setAnchor] = createSignal<HTMLElement | null>(null);
   const behind = () => behindBase(props.detail);
   const name = () => (
-    <code class="flex min-w-0">
-      <MiddleTruncate value={props.detail.baseBranch} />
-    </code>
+    <>
+      <Show when={props.standing.stacked()}>
+        <Layers role="img" aria-label="Stacked pull request" class="size-3 shrink-0" />
+      </Show>
+      <code class="flex min-w-0">
+        <MiddleTruncate value={props.detail.baseBranch} />
+      </code>
+    </>
   );
   return (
     <Show
@@ -314,7 +370,11 @@ function BaseBranch(props: { detail: PullRequestDetail; standing: IStanding; ico
       fallback={
         <span
           class="inline-flex max-w-[40%] min-w-0 shrink-0 items-center gap-1"
-          data-tip={props.detail.baseBranch}
+          data-tip={
+            props.standing.stacked()
+              ? `Stacked on ${props.detail.baseBranch}`
+              : props.detail.baseBranch
+          }
         >
           {name()}
         </span>

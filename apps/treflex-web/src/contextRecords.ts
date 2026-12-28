@@ -1,4 +1,7 @@
-import { isSameComposerContextPayload } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import {
+  isSameComposerContextPayload,
+  stripInlineContextReferences,
+} from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import type {
   ComposerContextClipboardFragment,
   ComposerContextId,
@@ -140,6 +143,19 @@ export function withRecord(
   if (count(placed.Text) > count(text)) return placed;
   const after = `${text.trimEnd()}\n\n${reference} `;
   return { Text: after, Cursor: after.length };
+}
+
+const withoutTrailing = (text: string) => text.replace(/[ \t]+$/gmu, "");
+
+// Follows appendHandoff in apps/web/src/components/pullRequest/pullRequestDetail.logic.ts.
+/** `text` with `prompt` as its last paragraphs, unless it holds them already. */
+export function withPrompt(text: string, prompt: string): string {
+  const added = prompt.trim();
+  if (added === "") return text;
+  const present = withoutTrailing(stripInlineContextReferences(text)).trim();
+  if (`\n\n${present}\n\n`.includes(`\n\n${withoutTrailing(added)}\n\n`)) return text;
+  const kept = text.trimEnd();
+  return kept === "" ? added : `${kept}\n\n${added}`;
 }
 
 export function sentRecord(
