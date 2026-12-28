@@ -2,7 +2,7 @@ import { render } from "@solidjs/web";
 import { flush } from "solid-js";
 import { fireTimer, settled } from "treflex";
 import { TreflexProvider } from "treflex-solid";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "./index.css";
@@ -735,6 +735,29 @@ describe("drawing only the messages near the view", () => {
       }
       expect(writes).not.toHaveBeenCalled();
     });
+  });
+
+  it("keeps the rows on screen when a report of them being far away comes late", async () => {
+    const callbacks: IntersectionObserverCallback[] = [];
+    const Real = window.IntersectionObserver;
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class extends Real {
+        constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+          super(callback, options);
+          callbacks.push(callback);
+        }
+      },
+    );
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const view = await long();
+    follow(20, 2);
+    await reached(view, 20, 2);
+    const target = view.scroller.querySelector('[data-response="said-20"]')!;
+    const late = { target, isIntersecting: false } as unknown as IntersectionObserverEntry;
+    for (const callback of callbacks) callback([late], null!);
+    flush();
+    expect(view.message(20)).not.toBeNull();
   });
 
   it("keeps the rows the reader used, and what they hold", async () => {

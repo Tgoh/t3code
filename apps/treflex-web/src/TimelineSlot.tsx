@@ -88,12 +88,12 @@ export function createTimelineSlots(options: {
   };
 
   // The observer reports only changes, so a slot it had to pass over is looked at again at rest.
-  const sweep = () => {
+  const sweep = (held: Iterable<[string, ISlot]> = slots) => {
     const keeps = keeper();
     const view = options.scroller().getBoundingClientRect();
     const margin = view.height * EMPTY_SCREENS;
     const leaving: [ISlot, number][] = [];
-    for (const [id, slot] of slots) {
+    for (const [id, slot] of held) {
       if (!slot.Filled()) continue;
       const { top, bottom, height } = slot.Element.getBoundingClientRect();
       if (bottom > view.top - margin && top < view.bottom + margin) continue;
@@ -154,6 +154,7 @@ export function createTimelineSlots(options: {
       steadily(dropFloors);
       sweep();
       flush();
+      drawNear();
       measureStale();
       if (refilled.size > 0) rest();
     }, REST_MS);
@@ -186,6 +187,29 @@ export function createTimelineSlots(options: {
       if (over === 0) break;
     }
     flush();
+  };
+  const draw = (coming: readonly ISlot[]) => {
+    const guessed = new Map<ISlot, number>();
+    for (const slot of coming) {
+      if (stale.has(slot)) guessed.set(slot, slot.Element.getBoundingClientRect().height);
+      fill(slot);
+    }
+    if (guessed.size === 0) return;
+    steadily(() => {
+      flush();
+      even(guessed);
+    });
+  };
+  const drawNear = () => {
+    const view = options.scroller().getBoundingClientRect();
+    const margin = view.height * FILL_SCREENS;
+    draw(
+      [...slots.values()].filter((slot) => {
+        if (slot.Filled()) return false;
+        const { top, bottom } = slot.Element.getBoundingClientRect();
+        return bottom > view.top - margin && top < view.bottom + margin;
+      }),
+    );
   };
 
   const use = (target: EventTarget | null) => {
@@ -231,29 +255,20 @@ export function createTimelineSlots(options: {
     const slotOf = (element: Element) => slots.get(ids.get(element) ?? "");
     const margin = (screens: number) => ({ root, rootMargin: `${screens * 100}% 0px` });
     near = new IntersectionObserver((entries) => {
-      const guessed = new Map<ISlot, number>();
-      for (const entry of entries) {
-        const slot = slotOf(entry.target);
-        if (!entry.isIntersecting || slot === undefined) continue;
-        if (stale.has(slot)) guessed.set(slot, slot.Element.getBoundingClientRect().height);
-        fill(slot);
-      }
-      if (guessed.size === 0) return;
-      steadily(() => {
-        flush();
-        even(guessed);
-      });
+      draw(
+        entries.flatMap(({ isIntersecting, target }) =>
+          isIntersecting ? (slotOf(target) ?? []) : [],
+        ),
+      );
     }, margin(FILL_SCREENS));
+    // Only says which to look at: reports from two frames can come together, so one can be out of date.
     far = new IntersectionObserver((entries) => {
-      const keeps = keeper();
-      for (const entry of entries) {
-        const slot = slotOf(entry.target);
-        if (entry.isIntersecting || slot === undefined || !slot.Filled()) continue;
-        if (keeps(slot, ids.get(entry.target)!)) continue;
-        refilled.delete(slot);
-        // Not the entry's, which can be from before the slot was filled.
-        slot.Empty(slot.Element.getBoundingClientRect().height);
+      const left = new Map<string, ISlot>();
+      for (const { isIntersecting, target } of entries) {
+        const slot = slotOf(target);
+        if (!isIntersecting && slot !== undefined) left.set(ids.get(target)!, slot);
       }
+      if (left.size > 0) sweep(left);
     }, margin(EMPTY_SCREENS));
   };
   onCleanup(() => {
