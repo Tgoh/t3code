@@ -286,3 +286,10 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** for a tab on the server, the bar lies over the empty page's first 32 px, or 37 px on touch, and the page's padding is 32 px. The "Recently used" or "Local servers" heading touches the bar, and at phone width its top is cut off.
 - **Status:** seen in treflex on 2026-12-28 while it had stock's padding. Stock has the same classes; not looked at there.
 - **Treflex:** not affected; `BrowserStart.tsx` has more padding at the top.
+
+## Floating preview: a mouse can barely drag it
+
+- **Where:** the handle's pill in `apps/web/src/components/preview/ThreadPreviewMiniPlayer.tsx`.
+- **What goes wrong:** pointing at the dot to drag it shows the pill, whose close button then sits under the pointer and keeps the press. Only the pill's thin edge drags the player.
+- **Status:** reproduced in stock web on 2026-12-28, at 1440 by 900.
+- **Treflex:** not affected; the pill in `BrowserFloat.tsx` has a grip.

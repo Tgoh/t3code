@@ -81,6 +81,8 @@ import {
   browserDefaults,
   browserTabShown,
   closeBrowserTab,
+  floatingTab,
+  floatTab,
   holdTab,
   type IBrowser,
   type IBrowserPage,
@@ -1003,17 +1005,24 @@ export interface IPanels {
   Browser: boolean;
   /** The browser tab on screen. */
   BrowserTabId: string | null;
+  /** The browser tab over the chat, which gives way while the panel shows that tab. */
+  FloatTabId: string | null;
 }
 
 export function* panels(draft: IThreadSession): SelectorGenerator<IPanels> {
   const replica = yield* getData(draft, "Replica");
   const thread = replica?.OpenThreads[draft.ThreadId];
   const hasCheckout = (yield* checkout(draft)) !== null;
-  const shown = shownSurface(draft.Panels.Right);
+  const { Right } = draft.Panels;
+  const shown = shownSurface(Right);
+  const shownTabId = shown?.Kind === "browser" ? shown.TabId : null;
+  const floating =
+    draft.Browser.Allowed && !(Right.Open && Right.Maximized) ? floatingTab(draft.Browser) : null;
   return {
     Browser:
       draft.Browser.Allowed && replica?.Config?.environment?.capabilities.serverBrowser === true,
-    BrowserTabId: shown?.Kind === "browser" ? shown.TabId : null,
+    BrowserTabId: shownTabId,
+    FloatTabId: floating === shownTabId ? null : floating,
     Details: hasCheckout,
     Diff:
       hasCheckout ||
@@ -4329,6 +4338,9 @@ export function* settlePanel(draft: IThreadSession): ActionGenerator {
 }
 
 export function* panelChanged(draft: IThreadSession): ActionGenerator {
+  const shown = shownSurface(draft.Panels.Right);
+  if (shown?.Kind === "browser" && shown.TabId === draft.Browser.Float?.TabId)
+    draft.Browser.Float = null;
   yield* settlePanel(draft);
   yield* publishToNearest(draft, "Side/Placed");
 }
@@ -4396,6 +4408,15 @@ export const showBrowserTab = action(function* showBrowserTab(
 ): ActionGenerator {
   openSurface(draft.Panels.Right, { Kind: "browser", TabId: tabId });
   yield* panelChanged(draft);
+});
+
+/** Moves a tab from the panel, which hides, to a small player over the chat. */
+export const floatBrowserTab = action(function* floatBrowserTab(
+  draft: IThreadSession,
+  tabId: string,
+): ActionGenerator {
+  yield* handOff(floatTab(draft.Browser, tabId));
+  yield* handOff(hideRightPanel(draft));
 });
 
 /** Follows the tabs the server has. Those that arrive leave the panel as open or hidden as it was. */

@@ -2,7 +2,7 @@ import type { PreviewEvent, PreviewSessionSnapshot } from "@t3tools/contracts";
 import { fireResource, settled } from "treflex";
 import { describe, expect, it } from "vite-plus/test";
 
-import { recordVisit } from "./Browser";
+import { floatTab, placeFloat, recordVisit } from "./Browser";
 import { reopenClosedTab } from "./ClosedTabs";
 import { selectThread } from "./Environment";
 import type { IVisitChange } from "./Infrastructure/browserEffects";
@@ -14,9 +14,11 @@ import { configSnapshot, connect } from "./testing/server";
 import { emptyProjection, snapshotOf, THREAD_ID } from "./testing/threadFixture";
 import {
   closeSurfaces,
+  floatBrowserTab,
   hideRightPanel,
   openBrowserTab,
   panels,
+  showBrowserTab,
   showSurface,
   toggleBrowser,
 } from "./ThreadSession";
@@ -262,6 +264,63 @@ describe("opening and closing a browser tab", () => {
     expect(server.runtime.select(panels, server.session()).Browser).toBe(false);
     const other = await opened();
     expect(other.server.runtime.select(panels, other.server.session()).Browser).toBe(true);
+  });
+});
+
+describe("floating a browser tab over the chat", () => {
+  async function floated() {
+    const held = await opened({ tabs: [page("a"), page("b")] });
+    const { server, done } = held;
+    await done(server.runtime.dispatch(showSurface, server.sessionId(), "browser:a"));
+    await done(server.runtime.dispatch(floatBrowserTab, server.sessionId(), "a"));
+    const browser = () => server.session().Browser;
+    return {
+      ...held,
+      browser,
+      shown: () => server.runtime.select(panels, server.session()).FloatTabId,
+    };
+  }
+
+  it("hides the panel, and ends once the panel shows that same tab", async () => {
+    const { server, right, shown, done } = await floated();
+    expect(right().Open).toBe(false);
+    expect(shown()).toBe("a");
+    await done(server.runtime.dispatch(showSurface, server.sessionId(), "browser:b"));
+    expect(shown()).toBe("a");
+    await done(server.runtime.dispatch(showBrowserTab, server.sessionId(), "a"));
+    expect(shown()).toBeNull();
+    await done(server.runtime.dispatch(showSurface, server.sessionId(), "browser:b"));
+    expect(shown()).toBeNull();
+  });
+
+  it("a page's popup takes the player over where it is, once the server lists it", async () => {
+    const { server, browser, shown, event, done } = await floated();
+    const place = { x: 40, y: 60 };
+    await done(server.runtime.dispatch(placeFloat, browser().$Id, "a", place, 400));
+    await done(server.runtime.dispatch(floatTab, browser().$Id, "popup"));
+    expect(shown()).toBeNull();
+    await event({ type: "navigated", tabId: "b", snapshot: page("b") });
+    await event({ type: "opened", tabId: "popup", snapshot: page("popup") });
+    expect(shown()).toBe("popup");
+    // The end of a drag that began on the first page.
+    await done(server.runtime.dispatch(placeFloat, browser().$Id, "a", { x: 1, y: 1 }, 1));
+    expect(browser().Float).toEqual({ TabId: "popup", Place: place, Width: 400 });
+  });
+
+  it("goes with its tab", async () => {
+    const { browser, shown, event } = await floated();
+    await event({ type: "closed", tabId: "a" });
+    expect(shown()).toBeNull();
+    expect(browser().Float).toBeNull();
+  });
+
+  it("goes back to the page behind a popup that closes", async () => {
+    const { server, browser, shown, event, done } = await floated();
+    await event({ type: "opened", tabId: "popup", snapshot: page("popup", { openerTabId: "a" }) });
+    await done(server.runtime.dispatch(floatTab, browser().$Id, "popup"));
+    expect(shown()).toBe("popup");
+    await event({ type: "closed", tabId: "popup" });
+    expect(shown()).toBe("a");
   });
 });
 
