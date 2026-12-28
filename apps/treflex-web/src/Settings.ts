@@ -112,7 +112,13 @@ import { applyTerminalLook } from "./Terminal";
 import type { INotificationMode } from "./threadNotifications";
 import { closeDetailsPopover, followCheckout } from "./ThreadSession";
 import type { ITimestampFormat } from "./timestamps";
-import { followServers, getDefaultToolsPage, type IToolsPage } from "./ToolsPage";
+import {
+  followServers,
+  getDefaultToolsPage,
+  type IToolsPage,
+  managesServers,
+  openAgentServers,
+} from "./ToolsPage";
 import {
   getDefaultUsagePage,
   type IUsagePage,
@@ -354,6 +360,7 @@ export function* followTools(draft: IEnvironment): ActionGenerator {
   const settings = draft.Replica.Config?.settings;
   if (page === null || settings === undefined) return;
   yield* handOff(followServers(page, settings as unknown as ServerSettings));
+  if (managesServers(draft)) yield* handOff(openAgentServers(page));
 }
 
 /** Opens the Maintenance page's live reads once the server's config says which ones it has. */

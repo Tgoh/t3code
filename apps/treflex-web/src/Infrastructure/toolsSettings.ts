@@ -1,4 +1,4 @@
-import type { McpGatewayServer, McpGatewayServers } from "@t3tools/contracts";
+import type { AgentMcpServer, McpGatewayServer, McpGatewayServers } from "@t3tools/contracts";
 import { defineEffect, type Effect } from "treflex";
 
 import type { IAnswer } from "./serverError";
@@ -18,6 +18,19 @@ interface IListMcpServersEffect extends Effect {
 export const listMcpServersEffect = defineEffect<IListMcpServersEffect, IWireGatewayServers>(
   "listMcpServers",
 );
+
+export type IWireAgentServer = Wire<AgentMcpServer>;
+
+interface IListAgentMcpServersEffect extends Effect {
+  $Type: "listAgentMcpServers";
+  EnvironmentId: string;
+}
+
+/** Reads the servers in the agents' own configs. The server leaves written values out. */
+export const listAgentMcpServersEffect = defineEffect<
+  IListAgentMcpServersEffect,
+  readonly IWireAgentServer[]
+>("listAgentMcpServers");
 
 interface IStartMcpSignInEffect extends Effect {
   $Type: "startMcpSignIn";

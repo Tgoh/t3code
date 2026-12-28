@@ -469,6 +469,13 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **Status:** reproduced on 2026-12-28 at 390 px in Chromium.
 - **Treflex:** not affected; the buttons sit on the line below the name and status.
 
+## Tools: an agent's config file shows its full path on Windows
+
+- **Where:** `tilde` in `listFrom`, `apps/server/src/mcp/AgentMcpServers.ts`, which looks for the home folder followed by `/`.
+- **What goes wrong:** Windows paths use `\`, so the "From" tooltip in "Found in your agents" shows the whole path, with the person's user name, where other systems show `~/.claude.json`.
+- **Status:** reproduced on 2026-12-28 on Windows.
+- **Treflex:** the same, since the path comes from the server.
+
 ## About: the Android button runs past its card on a phone
 
 - **Where:** the two store buttons in `apps/web/src/components/settings/MobileAppSettingsRow.tsx`, in a row that doesn't wrap.

@@ -576,6 +576,146 @@ describe("servers that need attention", () => {
   });
 });
 
+const source = (agent: string, driver: string, more: Record<string, unknown> = {}) => ({
+  agent,
+  driver,
+  file: `~/.${driver}/made-up.json`,
+  ...more,
+});
+const agentServer = (name: string, more: Record<string, unknown> = {}) => ({
+  name,
+  transport: { type: "http", url: `https://${name}.example/mcp`, headers: [] },
+  valuesToEnter: [],
+  dropped: [],
+  sources: [source("Claude", "claudeAgent")],
+  ...more,
+});
+const WEATHER = agentServer("Weather Feed", {
+  transport: {
+    type: "stdio",
+    command: "made-up-weather",
+    args: [],
+    env: [{ name: "WEATHER_KEY", value: "", sensitive: true }],
+  },
+  valuesToEnter: ["WEATHER_KEY"],
+  dropped: ["cwd"],
+  sources: [source("Claude", "claudeAgent"), source("Codex", "codex")],
+});
+
+describe("the servers found in the agents' configs", () => {
+  const found = (servers: unknown[]): IEffectStubs => ({
+    listAgentMcpServers: () => servers as never,
+  });
+
+  it("adds one under a name T3 accepts, once its left-out value is entered", async () => {
+    const saved: unknown[] = [];
+    const app = await opened({
+      commands: {
+        ...found([WEATHER]),
+        saveSecretSettings: (effect) => {
+          saved.push(effect.Patch);
+          return null;
+        },
+      },
+    });
+    installDevHook(app.server.runtime);
+    await app.press(app.labelled("Add Weather Feed to T3 Code"));
+    expect(app.field("Name").value).toBe("weather-feed");
+    const add = () => app.button("Add server", app.dialog()!);
+    await app.press(add());
+    expect(saved).toEqual([]);
+    const value = app.labelled("Value of WEATHER_KEY") as unknown as HTMLInputElement;
+    app.type(value, "MADE-UP-KEY");
+    await app.press(add());
+    expect(saved).toEqual([
+      {
+        mcpServers: {
+          "weather-feed": {
+            enabled: true,
+            transport: {
+              type: "stdio",
+              command: "made-up-weather",
+              args: [],
+              env: [{ name: "WEATHER_KEY", value: "MADE-UP-KEY", sensitive: true }],
+            },
+          },
+        },
+      },
+    ]);
+    expect(app.dialog()).toBeNull();
+    const hook = (window as unknown as { __treflex: { state(): unknown; log(): object[] } })
+      .__treflex;
+    expect(JSON.stringify([hook.state(), hook.log()])).not.toContain("MADE-UP-KEY");
+  });
+
+  it("says which are added, unsupported or off, and turns one back on", async () => {
+    const feed = {
+      ...agentServer("feed", { unsupported: "sse" }),
+      transport: undefined,
+    };
+    const app = await opened({
+      settings: { ...SERVERS, disabledAgentMcpServers: ["notes", "plugin-server"] },
+      commands: found([agentServer("docs"), feed, agentServer("notes")]),
+    });
+    expect(app.labelled("Add docs to T3 Code")).toBeNull();
+    expect(app.labelled("Add feed to T3 Code")).toBeNull();
+    expect(app.text()).toContain("Added");
+    expect(app.text()).toContain("SSE transport");
+    await app.press(app.labelled("Turn notes back on for agents in T3 Code"));
+    expect(app.patches).toEqual([{ disabledAgentMcpServers: ["plugin-server"] }]);
+    const config = configSnapshot([]).config as unknown as { environment: object };
+    const current = await opened({
+      settings: { disabledAgentMcpServers: ["plugin-server"] },
+      config: {
+        environment: { ...config.environment, capabilities: { agentMcpServerUpdates: true } },
+      },
+    });
+    await current.press(
+      current.host.querySelector<HTMLElement>(
+        '[aria-label="Turn plugin-server back on for agents in T3 Code"]',
+      ),
+    );
+    expect(current.patches).toEqual([
+      { setAgentMcpServerOff: { name: "plugin-server", off: false } },
+    ]);
+  });
+
+  it("reads them once, only for a session that manages providers, and tries again after a failure", async () => {
+    let reads = 0;
+    const commands: IEffectStubs = {
+      listAgentMcpServers: () => {
+        reads += 1;
+        if (reads === 1) throw serverFailure("Socket closed.");
+        return [WEATHER] as never;
+      },
+    };
+    const barred = await opened({ commands, without: [AuthProvidersManageScope] });
+    expect(barred.text()).not.toContain("Found in your agents");
+    expect(reads).toBe(0);
+    const app = await opened({ commands });
+    expect(app.host.textContent).toContain("Couldn't read your agents' configs");
+    await app.configure({ mcpServers: { docs: http() } });
+    expect(reads).toBe(1);
+    await app.press(app.button("Try again", app.host));
+    expect(app.host.textContent).toContain("Weather Feed");
+  });
+
+  it("keeps what an administrator's policy locks", async () => {
+    const app = await opened({
+      settings: { disabledAgentMcpServers: ["notes"] },
+      config: {
+        managedPolicy: {
+          organization: "Acme",
+          lockedSettings: ["mcpServers", "disabledAgentMcpServers"],
+        },
+      },
+      commands: found([WEATHER, agentServer("notes")]),
+    });
+    expect(app.labelled("Add Weather Feed to T3 Code")!.disabled).toBe(true);
+    expect(app.labelled("Turn notes back on for agents in T3 Code")!.disabled).toBe(true);
+  });
+});
+
 describe("tools always allowed", () => {
   it("are revoked one at a time or together", async () => {
     const second = { ...APPROVAL, tool: "render_page" };

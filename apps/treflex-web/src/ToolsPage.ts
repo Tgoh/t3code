@@ -1,4 +1,4 @@
-// Follows the MCP gateway queries in packages/client-runtime/src/state/server.ts,
+// Follows the MCP gateway and agentMcpServers queries in packages/client-runtime/src/state/server.ts,
 // mcpServerFailures and removeMcpServer in packages/client-runtime/src/toolsSettings.ts, and
 // saveServerDraft in packages/client-runtime/src/mcpServerForm.ts.
 import {
@@ -13,10 +13,13 @@ import {
   projectMcpServerConfigs,
 } from "@t3tools/client-runtime/tools-settings";
 import {
+  clientRpcRequiredScopes,
   type McpGatewayServer,
   ProjectId,
   type ServerProvider,
   type ServerSettings,
+  sessionGrantsScope,
+  WS_METHODS,
 } from "@t3tools/contracts";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import {
@@ -42,7 +45,9 @@ import {
 import { toast, toastFailure } from "./Infrastructure/toasts";
 import {
   completeMcpSignInEffect,
+  type IWireAgentServer,
   type IWireGatewayServers,
+  listAgentMcpServersEffect,
   listMcpServersEffect,
   signOutMcpServerEffect,
   startMcpSignInEffect,
@@ -61,17 +66,59 @@ export interface IServerList extends Entity<IServerList> {
   Read: string | null;
 }
 
+/** The servers in the agents' own configs, read as the page opens. */
+export interface IAgentServers extends Entity<IAgentServers> {
+  EnvironmentId: string;
+  Data: readonly IWireAgentServer[] | null;
+  /** Why the last read failed. */
+  Error: string | null;
+}
+
 /** The Tools page's reads, which `showView` makes as the page opens and removes as it closes. */
 export interface IToolsPage extends Entity<IToolsPage> {
   EnvironmentId: string;
   Servers: IServerList | null;
+  /** Null for a session that may not read the agents' configs. */
+  AgentServers: IAgentServers | null;
   /** The projects with servers of their own. */
   Projects: Record<string, IServerList>;
 }
 
 export function getDefaultToolsPage(environmentId: string): Omit<IToolsPage, "$Id"> {
-  return { EnvironmentId: environmentId, Servers: null, Projects: {} };
+  return { EnvironmentId: environmentId, Servers: null, AgentServers: null, Projects: {} };
 }
+
+/** Changing servers and reading the agents' configs both need the providers permission. */
+export const managesServers = ({ Session }: IEnvironment): boolean =>
+  clientRpcRequiredScopes(WS_METHODS.mcpGatewaySignInStart, undefined).every((scope) =>
+    sessionGrantsScope(Session, scope),
+  );
+
+export const loadAgentServers = action(
+  function* loadAgentServers(draft: IAgentServers): OpenGenerator {
+    const [failure, data] = yield* attempt(
+      open(listAgentMcpServersEffect({ EnvironmentId: draft.EnvironmentId })),
+      ServerError,
+    );
+    if (!failure) draft.Data = data;
+    draft.Error = failure ? failure.message : null;
+  },
+  { whileRunning: "restart" },
+);
+
+export const openAgentServers = action(function* openAgentServers(
+  draft: IToolsPage,
+): ActionGenerator {
+  draft.AgentServers ??= yield* entity<IAgentServers>({
+    EnvironmentId: draft.EnvironmentId,
+    Data: null,
+    Error: null,
+  });
+  const found = draft.AgentServers;
+  if (found.Data !== null || found.Error !== null || (yield* inFlight(loadAgentServers, found)))
+    return;
+  yield* handOff(loadAgentServers(found));
+});
 
 export const loadServers = action(
   function* loadServers(draft: IServerList): OpenGenerator {
