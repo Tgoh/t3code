@@ -299,6 +299,7 @@ export async function connect({
     Painted: null as IAppliedTheme | null,
     Themes: copy(NO_THEMES) as Pick<IThemes, "Chosen" | "Halves" | "Published">,
     AdoptedDefaults: { Theme: null, Appearance: null } as IAdoptedDefaults,
+    ThemeReset: false,
     /** The saved theme library, or null when the browser's can't be read. */
     Library: [] as readonly unknown[] | null,
     /** Whether the browser still takes what's stored. */
@@ -459,6 +460,11 @@ export async function connect({
     adoptedDefaults: () => copy(device.AdoptedDefaults),
     storeAdoptedDefaults: (effect) => {
       Object.assign(device.AdoptedDefaults, effect.Adopted);
+    },
+    takeThemeReset: () => {
+      const reset = device.ThemeReset;
+      device.ThemeReset = false;
+      return reset;
     },
     storePublishedThemes: (effect) => {
       device.Themes.Published = copy(effect.Themes);

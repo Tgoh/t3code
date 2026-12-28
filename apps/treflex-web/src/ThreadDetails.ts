@@ -143,6 +143,7 @@ export const readFileScripts = action(
           EnvironmentId: draft.EnvironmentId,
           Cwd: draft.Cwd,
           Path: T3_PROJECT_FILE_NAME,
+          WaitForSession: true,
         }),
       ),
       ServerError,

@@ -1,6 +1,6 @@
 import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
-import { type Accessor, createContext, useContext } from "solid-js";
+import { type Accessor, createContext, flush, useContext } from "solid-js";
 
 import type { IShortcutContext } from "./keybindings";
 import type { ILetterKeys } from "./shortcuts";
@@ -67,30 +67,84 @@ export const NavigationContext = createContext<INavigation>({
 
 export const useNavigation = () => useContext(NavigationContext);
 
-let awaitedSetting: string | null = null;
+const SETTING_PULSE = "settings-search-target-pulse";
 
-/** Whether a search went to this setting before its page had loaded it; answers true once. */
-export function takeAwaitedSetting(id: string): boolean {
-  if (awaitedSetting !== id) return false;
-  awaitedSetting = null;
-  return true;
+/** Finds a setting's row, opening the fold it's in. */
+function findSetting(id: string): HTMLElement | null {
+  const find = () => document.querySelector<HTMLElement>(`[data-setting-id="${id}"]`);
+  const row = find();
+  if (row !== null) return row;
+  const fold = document.querySelector<HTMLElement>(`[data-setting-fold~="${id}"]`);
+  if (fold === null || fold.ariaExpanded === "true") return null;
+  fold.click();
+  flush();
+  return find();
 }
 
-/** Brings a row of the open settings page into view, opening the fold it's in. */
+/** How long a shown row is kept in view while the rest of its page loads around it. */
+const SETTLE_MS = 3_000;
+
+let stopFollowing = () => {};
+
+/**
+ * Brings a row of the open settings page into view and marks it. A page that's still loading is
+ * followed, since it can add the row, replace it or push it away, until the person does something.
+ */
 export function scrollToSetting(id: string): void {
-  awaitedSetting = null;
-  const row = document.querySelector(`[data-setting-id="${id}"]`);
-  if (row !== null) {
-    row.scrollIntoView({ block: "center" });
-    return;
-  }
-  const fold = document.querySelector<HTMLElement>(`[data-setting-fold~="${id}"]`);
-  if (fold === null) {
-    awaitedSetting = id;
-    return;
-  }
-  fold.click();
-  fold.scrollIntoView({ block: "center" });
+  stopFollowing();
+  const page = document.querySelector("[data-settings-page-scroll]");
+  if (page === null) return;
+  const following = new AbortController();
+  const stop = () => following.abort();
+  let shown: HTMLElement | null = null;
+  const follow = () => {
+    const row = findSetting(id);
+    if (row === null) return;
+    if (row === shown) return;
+    if (shown === null) setTimeout(stop, SETTLE_MS);
+    shown = row;
+    scrollToRow(row);
+    markSetting(row);
+  };
+  const added = new MutationObserver(follow);
+  added.observe(page, { childList: true, subtree: true });
+  const resized = new ResizeObserver(() => {
+    if (shown?.isConnected) scrollToRow(shown);
+  });
+  if (page.firstElementChild !== null) resized.observe(page.firstElementChild);
+  following.signal.addEventListener("abort", () => {
+    added.disconnect();
+    resized.disconnect();
+  });
+  for (const event of ["pointerdown", "keydown", "wheel"])
+    document.addEventListener(event, stop, {
+      capture: true,
+      passive: true,
+      signal: following.signal,
+    });
+  stopFollowing = stop;
+  follow();
+}
+
+const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// These two follow scrollAndFocusSettingsTarget in settingsLayout.tsx.
+function scrollToRow(row: HTMLElement): void {
+  row.scrollIntoView({
+    behavior: prefersReducedMotion() ? "auto" : "smooth",
+    block: row.offsetHeight > window.innerHeight / 2 ? "start" : "center",
+  });
+}
+
+function markSetting(row: HTMLElement): void {
+  row.tabIndex = -1;
+  row.focus({ preventScroll: true });
+  row.classList.remove(SETTING_PULSE);
+  if (prefersReducedMotion()) return;
+  // Restarts the animation when the row already had the class.
+  void row.offsetWidth;
+  row.classList.add(SETTING_PULSE);
+  row.addEventListener("blur", () => row.classList.remove(SETTING_PULSE), { once: true });
 }
 
 export const COMPOSER_SELECTOR = "main .composer-lane [data-composer-editor]";

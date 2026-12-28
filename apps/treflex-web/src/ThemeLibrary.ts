@@ -10,6 +10,7 @@ import {
   storeLibraryEffect,
   storePublishedThemesEffect,
   storeThemeChoiceEffect,
+  takeThemeResetEffect,
 } from "./Infrastructure/themeStorage";
 import { applyColorScheme, followThemeBackground, setAppearanceMode } from "./Preferences";
 import {
@@ -159,7 +160,10 @@ export function* followPublishedThemes(draft: IEnvironment): ActionGenerator {
 }
 
 // Follows adoptDefaults in apps/web/src/hooks/useDefaultTheme.ts.
-/** Takes what `t3 theme set` or an agent set, once per set: a choice made here afterwards stands. */
+/**
+ * Takes what `t3 theme set` or an agent set, once per set: a choice made here afterwards stands, and
+ * so does a reset from the address, over a theme set before it.
+ */
 export const followDefaultTheme = action(function* followDefaultTheme(
   draft: IEnvironment,
 ): ActionGenerator {
@@ -169,8 +173,11 @@ export const followDefaultTheme = action(function* followDefaultTheme(
     config.settings;
   const theme = setGeneration(defaultTheme, defaultThemeSetAt);
   const mode = defaultAppearance ? setGeneration(defaultAppearance, defaultAppearanceSetAt) : null;
+  const reset = yield* takeThemeResetEffect();
   if (theme === null && mode === null) return;
   const { EnvironmentId } = draft;
+  if (reset && theme !== null)
+    yield* storeAdoptedDefaultsEffect({ EnvironmentId, Adopted: { Theme: theme } });
   const adopted = yield* adoptedDefaultsEffect({ EnvironmentId });
   if (defaultAppearance && mode !== null && mode !== adopted.Appearance) {
     yield* setAppearanceMode(draft, defaultAppearance);
