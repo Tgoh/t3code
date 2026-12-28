@@ -21,6 +21,11 @@ function timeFormatter(format: ITimestampFormat): Intl.DateTimeFormat {
   }
   return formatter;
 }
+
+// Follows resolveHour12 in apps/web/src/timestampFormat.ts.
+export const usesHour12 = (format: ITimestampFormat): boolean =>
+  timeFormatter(format).resolvedOptions().hour12 ?? false;
+
 const dateFormatter = new Intl.DateTimeFormat(undefined, {
   month: "numeric",
   day: "numeric",
