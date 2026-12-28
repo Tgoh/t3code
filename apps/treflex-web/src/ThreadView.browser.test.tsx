@@ -3,7 +3,7 @@ import { flush } from "solid-js";
 import { settled } from "treflex";
 import { TreflexProvider } from "treflex-solid";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "./index.css";
 import Dictation from "./Dictation";
@@ -465,5 +465,64 @@ describe("Open threads at your last message", () => {
     await painted();
     expect(view.top(1)).toBe(TURN_OFFSET);
     expect(server.session().Scroll).toBeNull();
+  });
+});
+
+describe("the timeline's scroll keys", () => {
+  const long = async () => {
+    const server = await open();
+    await send(server, turns(Array.from({ length: 40 }, () => 4)));
+    const view = show(server);
+    await painted();
+    view.scroller.focus();
+    return view;
+  };
+  const still = (view: { fromEnd: () => number }, from: number) =>
+    vi.waitFor(() => expect(view.fromEnd()).toBe(from));
+
+  it("reaches the start on Home and the end on End, though rows change height on the way", async () => {
+    const view = await long();
+    expect(view.message(0)).toBeNull();
+    await userEvent.keyboard("{Home}");
+    await frame();
+    growLate(view.scroller.querySelector<HTMLElement>('[data-reply="reply-20-1"]')!);
+    const { scroller } = view;
+    await vi.waitFor(() =>
+      expect(scroller.scrollTop).toBeCloseTo(scroller.clientHeight - scroller.scrollHeight, 0),
+    );
+    expect(view.message(0)).not.toBeNull();
+    await userEvent.keyboard("{End}");
+    await frame();
+    growLate(view.scroller.querySelector<HTMLElement>('[data-reply="reply-10-1"]')!);
+    await still(view, 0);
+  });
+
+  it("pages as far as the browser does, each press adding a whole page", async () => {
+    const view = await long();
+    const page = Math.floor(view.scroller.clientHeight * 0.875);
+    await userEvent.keyboard("{PageUp}{PageUp}{PageUp}");
+    await still(view, 3 * page);
+    await userEvent.keyboard("{PageDown}");
+    await still(view, 2 * page);
+  });
+
+  it("leaves a key alone when a row's own block scrolls for it, or a modifier is held", async () => {
+    const view = await long();
+    const block = document.createElement("div");
+    block.tabIndex = -1;
+    block.style.cssText = "height:100px;overflow-y:auto";
+    block.append(document.createElement("div"));
+    (block.firstChild as HTMLElement).style.height = "1000px";
+    view.message(39)!.append(block);
+    block.focus({ preventScroll: true });
+    await painted();
+    const pressed = (init: KeyboardEventInit) => {
+      const event = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
+      block.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(pressed({ key: "PageDown" })).toBe(false);
+    expect(pressed({ key: "PageUp", shiftKey: true })).toBe(false);
+    expect(pressed({ key: "PageUp" })).toBe(true);
   });
 });

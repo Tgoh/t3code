@@ -69,8 +69,26 @@ export function installProbe(): void {
   });
 }
 
-/** Scrolls the page's tallest scroller, the timeline in both clients, to its top or bottom. */
-export function scrollTimeline(toTop: boolean): number {
+/** The page's frame interval while it's idle, which is the display's. */
+export function refreshInterval(): Promise<number> {
+  return new Promise((resolve) => {
+    const frames: Array<number> = [];
+    let last: number | undefined;
+    const frame = (now: number) => {
+      if (last !== undefined) frames.push(now - last);
+      last = now;
+      if (frames.length < 60) requestAnimationFrame(frame);
+      else resolve(frames.toSorted((a, b) => a - b)[30]!);
+    };
+    requestAnimationFrame(frame);
+  });
+}
+
+/**
+ * Scrolls the page's tallest scroller, the timeline in both clients, to its top or bottom, or leaves
+ * it alone for null. Returns how far it then is from its bottom.
+ */
+export function scrollTimeline(toTop: boolean | null): number {
   let tallest: Element | undefined;
   for (const element of document.querySelectorAll("*")) {
     const overflow = getComputedStyle(element).overflowY;
@@ -79,8 +97,11 @@ export function scrollTimeline(toTop: boolean): number {
     if (tallest === undefined || element.scrollHeight > tallest.scrollHeight) tallest = element;
   }
   if (tallest === undefined) return 0;
-  tallest.scrollTop = toTop ? 0 : tallest.scrollHeight;
-  return tallest.scrollHeight;
+  // A column-reverse scroller counts from its end, down to minus its range at the top.
+  const reversed = getComputedStyle(tallest).flexDirection === "column-reverse";
+  const end = reversed ? 0 : tallest.scrollHeight;
+  if (toTop !== null) tallest.scrollTop = toTop ? end - tallest.scrollHeight : end;
+  return (reversed ? 0 : tallest.scrollHeight - tallest.clientHeight) - tallest.scrollTop;
 }
 
 /** Resolves once the page's DOM has been still for `quietMs`, or after `capMs`. */
