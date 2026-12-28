@@ -87,7 +87,7 @@ export function UsageProviderSettings(props: { config: IWireServerConfig; canMan
         {(kind) => (
           <Caught
             fallback={
-              <p role="alert" class="mx-0 mt-3 mb-0 px-4 text-[13px] text-destructive">
+              <p role="alert" class="mx-0 mt-3 mb-0 px-4 text-[0.8125rem] text-destructive">
                 Couldn't load the dialog. Reload to try again.
               </p>
             }

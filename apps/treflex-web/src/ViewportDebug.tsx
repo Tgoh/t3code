@@ -124,7 +124,7 @@ export function ViewportDebug() {
     };
   });
   return (
-    <div class="pointer-events-none fixed top-[calc(env(safe-area-inset-top)+3.25rem)] left-2 z-50 rounded-md border border-border bg-background/90 px-2 py-1.5 font-mono text-[11px] leading-4 text-foreground shadow-sm">
+    <div class="pointer-events-none fixed top-[calc(env(safe-area-inset-top)+3.25rem)] left-2 z-50 rounded-md border border-border bg-background/90 px-2 py-1.5 font-mono text-[0.6875rem] leading-4 text-foreground shadow-sm">
       <dl class="m-0 grid grid-cols-[auto_auto] gap-x-3">
         <For each={rows()}>
           {([label, value]) => (

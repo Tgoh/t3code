@@ -140,7 +140,7 @@ export function UsageChart(props: {
     <Show
       when={props.providers.length > 0}
       fallback={
-        <div class="flex h-[260px] flex-col items-center justify-center gap-2 text-[13px] text-muted-foreground">
+        <div class="flex h-[260px] flex-col items-center justify-center gap-2 text-[0.8125rem] text-muted-foreground">
           <ChartNoAxesColumn />
           {props.emptyText}
         </div>
@@ -151,7 +151,7 @@ export function UsageChart(props: {
           <For each={scale().Ticks}>
             {(tick) => (
               <span
-                class="absolute right-0 -translate-y-1/2 text-[10px] text-muted-foreground tabular-nums"
+                class="absolute right-0 -translate-y-1/2 text-[0.625rem] text-muted-foreground tabular-nums"
                 style={{ top: `${(y(tick) / CHART_HEIGHT) * 100}%` }}
               >
                 {!scale().Labeled ? "" : tick === 0 ? "0" : format(tick)}
@@ -267,7 +267,7 @@ export function UsageChart(props: {
         </div>
       </div>
       <div
-        class="flex justify-between pl-16 text-[10px] text-muted-foreground uppercase"
+        class="flex justify-between pl-16 text-[0.625rem] text-muted-foreground uppercase"
         aria-hidden="true"
       >
         <For each={ticks()}>{(index) => <span>{label(points()[index]?.Slot ?? "")}</span>}</For>

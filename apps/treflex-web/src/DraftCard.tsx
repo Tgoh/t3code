@@ -57,7 +57,7 @@ export function DraftCard(props: {
         <span class="flex h-5 min-w-0 items-center gap-1.5">
           <SquarePen class="size-3 shrink-0 text-warning-foreground" />
           <ProjectBadge project={project()} />
-          <span class="min-w-0 flex-1 truncate text-[12px] leading-4 text-secondary-label">
+          <span class="min-w-0 flex-1 truncate text-[0.75rem] leading-4 text-secondary-label">
             {project()?.title}
           </span>
           <button
@@ -73,7 +73,7 @@ export function DraftCard(props: {
             <X class="size-3" />
           </button>
         </span>
-        <span class="mt-1 block truncate text-[14px] leading-5 font-medium text-sidebar-foreground">
+        <span class="mt-1 block truncate text-[0.875rem] leading-5 font-medium text-sidebar-foreground">
           {preview()}
         </span>
       </div>

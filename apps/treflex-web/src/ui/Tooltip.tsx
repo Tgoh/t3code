@@ -39,7 +39,7 @@ const POPUP_SURFACE: Record<IVariant, string> = {
 const POPUP_TEXT: Record<IVariant, string> = {
   default: "text-xs max-w-80 wrap-anywhere whitespace-normal leading-snug",
   glass: "text-xs max-w-80 wrap-anywhere whitespace-normal leading-snug",
-  code: "max-w-120 wrap-anywhere text-left font-mono text-[11px] leading-relaxed",
+  code: "max-w-120 wrap-anywhere text-left font-mono text-[0.6875rem] leading-relaxed",
 };
 
 const HOVERABLE = "pointer-events-auto";

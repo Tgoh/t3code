@@ -212,7 +212,7 @@ const KEYS_BLOCK_SEND = "Secure or remove pending keys before sending.";
 
 // iOS can fire mousedown after a prevented pointerdown, and its default blurs the prompt.
 const keepFocus = (event: MouseEvent) => event.preventDefault();
-const NOTE = "mx-4 my-1 text-[12px]";
+const NOTE = "mx-4 my-1 text-[0.75rem]";
 const ERROR = `${NOTE} text-error-foreground ${HIDDEN_COLLAPSED}`;
 
 function useComposerRequests<T>(name: string, take: (detail: T, event: Event) => void) {
@@ -390,7 +390,7 @@ export function FileDropSection(props: {
         <div class="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-primary/60 bg-primary/[0.035]">
           <div
             role="status"
-            class="flex items-center gap-2 rounded-full border border-primary/25 bg-background/95 px-4 py-2.5 text-[14px] font-medium text-foreground shadow-[0_10px_15px_-3px_rgb(0_0_0/10%)] [&_svg]:text-primary"
+            class="flex items-center gap-2 rounded-full border border-primary/25 bg-background/95 px-4 py-2.5 text-[0.875rem] font-medium text-foreground shadow-[0_10px_15px_-3px_rgb(0_0_0/10%)] [&_svg]:text-primary"
           >
             <Paperclip />
             Drop files to attach
@@ -590,7 +590,7 @@ function AnswerActions(props: {
       </Show>
       <button
         type="submit"
-        class="ml-2 h-7 flex-none cursor-pointer whitespace-nowrap rounded-full border-0 bg-primary px-3 py-0 text-[14px] font-medium text-primary-foreground shadow-[0_1px_2px_color-mix(in_srgb,var(--primary)_24%,transparent)] hover:enabled:bg-[color-mix(in_srgb,var(--primary)_90%,var(--background))] disabled:cursor-default disabled:opacity-64 disabled:shadow-none"
+        class="ml-2 h-7 flex-none cursor-pointer whitespace-nowrap rounded-full border-0 bg-primary px-3 py-0 text-[0.875rem] font-medium text-primary-foreground shadow-[0_1px_2px_color-mix(in_srgb,var(--primary)_24%,transparent)] hover:enabled:bg-[color-mix(in_srgb,var(--primary)_90%,var(--background))] disabled:cursor-default disabled:opacity-64 disabled:shadow-none"
         onPointerDown={keepFocus}
         onMouseDown={keepFocus}
         disabled={
@@ -1488,7 +1488,7 @@ export function Composer(props: {
           <div class="flex items-center gap-2 pt-2 pr-2 pl-3" ref={guardStopLanding}>
             <button
               type="button"
-              class="min-w-0 flex-1 truncate border-0 bg-transparent p-0 text-left text-[14px] data-placeholder:text-muted-foreground"
+              class="min-w-0 flex-1 truncate border-0 bg-transparent p-0 text-left text-[0.875rem] data-placeholder:text-muted-foreground"
               data-placeholder={held().Draft.trim() === "" ? "" : undefined}
               aria-label="Expand composer"
               onPointerDown={keepFocus}

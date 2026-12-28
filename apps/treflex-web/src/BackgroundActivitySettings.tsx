@@ -149,7 +149,7 @@ export function BackgroundActivityRow() {
       control={
         <Show
           when={activity()}
-          fallback={<span class="text-[13px] text-muted-foreground">Unavailable</span>}
+          fallback={<span class="text-[0.8125rem] text-muted-foreground">Unavailable</span>}
         >
           {(held) => (
             <>

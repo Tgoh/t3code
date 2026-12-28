@@ -1958,7 +1958,7 @@ const childPath = (path: string | null, index: number) =>
 function CodeTitle(props: { fence: IFence }) {
   const languageFile = () => languageFileName(props.fence.Language);
   return (
-    <span class="inline-flex min-w-0 items-center gap-1.5 font-mono text-[11px] whitespace-nowrap">
+    <span class="inline-flex min-w-0 items-center gap-1.5 font-mono text-[0.6875rem] whitespace-nowrap">
       <Show
         when={props.fence.Title}
         fallback={

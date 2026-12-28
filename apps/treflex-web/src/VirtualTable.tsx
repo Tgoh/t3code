@@ -443,7 +443,7 @@ export function VirtualTable(props: {
           <Show when={table}>
             <div
               role="row"
-              class="sticky top-0 z-10 flex h-[29px] border-b border-border bg-background font-medium"
+              class="sticky top-0 z-10 flex h-[calc(1.75rem+1px)] border-b border-border bg-background font-medium"
             >
               <div
                 class="sticky left-0 z-10 shrink-0 border-r border-border bg-background"
@@ -477,7 +477,7 @@ export function VirtualTable(props: {
                     role={table ? "row" : undefined}
                     aria-rowindex={table ? index + 1 : undefined}
                     class={[
-                      "flex min-h-[29px]",
+                      "flex min-h-[calc(1.75rem+1px)]",
                       table ? "border-b border-border/60" : "font-mono",
                       table && index % 2 === 0 ? "bg-muted/30" : "",
                       revealRow() === index ? "bg-primary/10" : "",

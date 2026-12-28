@@ -778,7 +778,7 @@ function ThreadStatusLabel(props: { threadId: string }) {
     <Show when={shown()}>
       {(held) => (
         <span
-          class={`inline-flex flex-none items-center gap-1 text-[10px] leading-4 font-medium ${held().Tone}`}
+          class={`inline-flex flex-none items-center gap-1 text-[0.625rem] leading-4 font-medium ${held().Tone}`}
         >
           <span class="size-1.5 rounded-full bg-current" />
           {held().Label}

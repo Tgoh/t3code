@@ -11,7 +11,7 @@ import ThreadSession from "./ThreadSession";
 import { raisesKeyboard } from "./ui/touch";
 
 const CONTROL_BASE =
-  "inline-flex h-6 min-w-0 items-center gap-1.5 rounded-md border-0 bg-transparent px-2 py-0 text-[12px] [&>svg]:size-3.5 [&>svg]:flex-none";
+  "inline-flex h-6 min-w-0 items-center gap-1.5 rounded-md border-0 bg-transparent px-2 py-0 text-[0.75rem] [&>svg]:size-3.5 [&>svg]:flex-none";
 // The picture is small, so a finger gets a target around it.
 const TOUCH_TARGET =
   "pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-1/2";

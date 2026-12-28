@@ -142,7 +142,7 @@ function problemButton(path: string, problem: "failed" | "truncated"): HTMLButto
 function statLabel(stat: { additions: number; deletions: number }): HTMLElement {
   const label = document.createElement("span");
   label.className =
-    "inline-grid grid-cols-[4ch_4ch] gap-2 text-right font-mono text-[11px] tabular-nums";
+    "inline-grid grid-cols-[4ch_4ch] gap-2 text-right font-mono text-[0.6875rem] tabular-nums";
   label.setAttribute("role", "group");
   label.setAttribute("aria-label", `${stat.additions} additions, ${stat.deletions} deletions`);
   for (const [text, className] of [

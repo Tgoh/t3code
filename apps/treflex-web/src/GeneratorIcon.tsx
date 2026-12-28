@@ -5,7 +5,7 @@ import {
 } from "@t3tools/client-runtime/state/provider-instance-display";
 import { Match, Show, Switch } from "solid-js";
 
-import { ProviderIcon } from "./brand";
+import { ProviderIcon, rem } from "./brand";
 import { Server } from "./icons";
 import type { IGeneratorBrand, IGeneratorRow } from "./generatorConfig";
 import type { IInstanceBadge } from "./modelOptions";
@@ -30,7 +30,7 @@ function EndpointTile(props: { name: string; size: number }) {
   return (
     <span
       class="relative flex shrink-0 items-center justify-center rounded-md border bg-card text-4xs leading-none font-semibold text-foreground"
-      style={{ width: `${props.size}px`, height: `${props.size}px` }}
+      style={{ width: rem(props.size), height: rem(props.size) }}
       aria-hidden="true"
     >
       {small() ? glyphs()[0] : glyphs().join("")}
@@ -73,7 +73,7 @@ export function GeneratorIcon(props: {
           fallback={
             <Server
               class="shrink-0"
-              style={{ width: `${props.size}px`, height: `${props.size}px` }}
+              style={{ width: rem(props.size), height: rem(props.size) }}
               aria-hidden="true"
             />
           }
@@ -90,8 +90,8 @@ export function GeneratorIcon(props: {
           <svg
             class="shrink-0 fill-current"
             viewBox="0 0 24 24"
-            width={props.size}
-            height={props.size}
+            width={rem(props.size)}
+            height={rem(props.size)}
             aria-hidden="true"
           >
             <path d={path()} />

@@ -17,7 +17,7 @@ export function ShareBar(props: {
     <Show when={total() > 0}>
       <div class="flex min-w-0 flex-col gap-2.5">
         <div class="flex items-baseline justify-between gap-3">
-          <h3 class="m-0 flex items-center gap-2 text-[14px] font-medium">{props.label}</h3>
+          <h3 class="m-0 flex items-center gap-2 text-[0.875rem] font-medium">{props.label}</h3>
           {props.aside}
         </div>
         <div class="flex h-2 gap-0.5" aria-hidden="true">
@@ -36,7 +36,7 @@ export function ShareBar(props: {
           </For>
         </div>
         <ul
-          class="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-[12px] tabular-nums"
+          class="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-[0.75rem] tabular-nums"
           aria-label={props.label}
         >
           <For each={visible()}>

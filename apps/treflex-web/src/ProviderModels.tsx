@@ -186,7 +186,7 @@ export function ProviderModels(props: {
             {allBuiltInHidden(props.row) ? "Enable all" : "Disable all"}
           </Button>
         </Show>
-        <span class="text-[12px] text-muted-foreground">{modelCount(props.row)}</span>
+        <span class="text-[0.75rem] text-muted-foreground">{modelCount(props.row)}</span>
         <Show when={takesCustom() && !adding()}>
           <Button
             size="xs"
@@ -362,7 +362,7 @@ function NewModelBox(props: {
   );
 }
 
-const NOTE = "font-mono text-[11px] font-normal text-muted-foreground";
+const NOTE = "font-mono text-[0.6875rem] font-normal text-muted-foreground";
 
 function ModelRow(props: {
   model: IGroupedModel;
@@ -407,7 +407,7 @@ function ModelRow(props: {
         <Star class={model().Favorite ? "size-3 fill-current text-warning" : "size-3"} />
       </Button>
       <span
-        class={`flex min-w-0 flex-1 items-center gap-2 pl-1 text-[14px] max-md:flex-col max-md:items-start max-md:gap-0 ${model().Hidden ? "text-muted-foreground" : ""}`}
+        class={`flex min-w-0 flex-1 items-center gap-2 pl-1 text-[0.875rem] max-md:flex-col max-md:items-start max-md:gap-0 ${model().Hidden ? "text-muted-foreground" : ""}`}
       >
         {model().Name}
         <Show when={model().Name !== model().Slug}>
@@ -420,7 +420,7 @@ function ModelRow(props: {
       <span class="contents max-md:order-last max-md:flex max-md:basis-full max-md:pl-7 max-md:empty:hidden">
         <For each={model().Tags}>
           {(tag) => (
-            <span class="mr-3 text-[12px] whitespace-nowrap text-muted-foreground">{tag}</span>
+            <span class="mr-3 text-[0.75rem] whitespace-nowrap text-muted-foreground">{tag}</span>
           )}
         </For>
       </span>

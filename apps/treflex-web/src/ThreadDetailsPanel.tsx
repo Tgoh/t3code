@@ -124,8 +124,8 @@ const COMMIT_DIALOG_DESCRIPTION =
   "Review and confirm your commit. Leave the message blank to auto-generate one.";
 
 const STATUS_ROW =
-  "grid min-h-8 w-full min-w-0 cursor-default grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[1.125rem] items-center gap-x-2.5 rounded-[8px] border border-transparent px-2.5 py-1.5 text-left text-[13px] font-medium text-[color-mix(in_srgb,var(--foreground)_80%,transparent)] [&>svg]:size-4 [&>svg.brand-icon]:text-foreground [&>svg:not(.brand-icon)]:text-muted-foreground";
-const ERROR = "mx-2.5 mt-0.5 mb-1 text-[12px] text-error-foreground wrap-anywhere";
+  "grid min-h-8 w-full min-w-0 cursor-default grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[1.125rem] items-center gap-x-2.5 rounded-[8px] border border-transparent px-2.5 py-1.5 text-left text-[0.8125rem] font-medium text-[color-mix(in_srgb,var(--foreground)_80%,transparent)] [&>svg]:size-4 [&>svg.brand-icon]:text-foreground [&>svg:not(.brand-icon)]:text-muted-foreground";
+const ERROR = "mx-2.5 mt-0.5 mb-1 text-[0.75rem] text-error-foreground wrap-anywhere";
 const NOTE = "m-0 px-2 py-1.5 text-xs";
 
 const actionContext = (status: VcsStatusResult | null): IActionContext => ({
@@ -267,7 +267,7 @@ function CommitDialog(props: {
           <DialogDescription>{COMMIT_DIALOG_DESCRIPTION}</DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          <div class="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 rounded-[12px] border border-border bg-[color-mix(in_srgb,var(--muted)_72%,transparent)] p-3 text-[14px]">
+          <div class="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 rounded-[12px] border border-border bg-[color-mix(in_srgb,var(--muted)_72%,transparent)] p-3 text-[0.875rem]">
             <span class="text-muted-foreground">Branch</span>
             <span class="flex justify-between font-medium">
               {props.status.refName ?? "(detached HEAD)"}
@@ -282,7 +282,7 @@ function CommitDialog(props: {
                   <For each={files()}>
                     {(file) => (
                       <li class="flex items-center gap-1.5 rounded-md px-2 py-1 hover:bg-accent/50">
-                        <label class="flex min-w-0 flex-1 items-center gap-2 font-mono text-[12px]">
+                        <label class="flex min-w-0 flex-1 items-center gap-2 font-mono text-[0.75rem]">
                           <Checkbox
                             aria-label={`Include ${file.path}`}
                             checked={!excluded().has(file.path)}

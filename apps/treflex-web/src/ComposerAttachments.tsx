@@ -273,7 +273,7 @@ function UploadStatus(props: {
             class={
               props.tile
                 ? "pointer-events-none absolute inset-x-0 bottom-0 bg-background/85 px-1 text-center text-3xs text-foreground"
-                : "flex-none text-[12px] text-secondary-label tabular-nums"
+                : "flex-none text-[0.75rem] text-secondary-label tabular-nums"
             }
           >
             {label()}
@@ -442,7 +442,7 @@ function FileLabel(props: {
           </button>
         )}
       </Show>
-      <span class="flex-none text-[12px] text-secondary-label">
+      <span class="flex-none text-[0.75rem] text-secondary-label">
         {attachmentDetail(props.name, props.sizeBytes, props.pastedText)}
       </span>
     </>
@@ -559,7 +559,7 @@ export function AttachmentStrip(props: {
         <ul class={`m-0 flex list-none flex-col gap-0.5 [&_svg]:size-3.5 ${props.filesClass}`}>
           <For each={sentFiles()} keyed={(file) => file.id}>
             {(file) => (
-              <li class="flex min-w-0 items-center gap-2 text-[14px]">
+              <li class="flex min-w-0 items-center gap-2 text-[0.875rem]">
                 <Show
                   when={props.onRemoveSent !== undefined ? voiceMessageDuration(file()) : null}
                   fallback={
@@ -599,7 +599,7 @@ export function AttachmentStrip(props: {
           </For>
           <For each={files()}>
             {(file) => (
-              <li class="flex min-w-0 items-center gap-2 text-[14px]">
+              <li class="flex min-w-0 items-center gap-2 text-[0.875rem]">
                 <Show
                   when={playable(file) ? recordingSeconds(file) : null}
                   fallback={
