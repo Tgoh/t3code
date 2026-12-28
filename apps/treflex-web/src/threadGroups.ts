@@ -22,6 +22,8 @@ export interface IGroupHeading {
   Group: IThreadGroup;
   Section: IGroupSection;
   Members: IWireThreadShell[];
+  /** `Members` and, under a project folder, the group's threads in the other folders too. */
+  Whole: IWireThreadShell[];
   /** The Settled shelf lists only some of the group's settled threads. */
   Partial: boolean;
   /** Its members are in more than one project. */
@@ -52,12 +54,15 @@ export interface ISidebarGroups {
 export interface IGroupPlace {
   /** Names the place in its headings' ids. */
   Key: string;
+  /** Null for a project folder, which holds pinned threads and the rest. */
   Section: IGroupSection | null;
   Threads: IWireThreadShell[];
 }
 
 export function sidebarGroups(input: {
   Places: IGroupPlace[];
+  /** The threads in every project folder, closed ones included. */
+  InFolders: IWireThreadShell[];
   /** Every loaded thread, as the member that has the icon may be out of sight. */
   Loaded: IWireThreadShell[];
   Settled: IWireThreadShell[];
@@ -67,13 +72,15 @@ export function sidebarGroups(input: {
   const toggled = new Set(input.Toggled);
   const icons = threadGroupIcons(input.Loaded as never);
   const settled = threadGroups(input.Settled);
+  const inFolders = threadGroups(input.InFolders);
   const headings: ISidebarGroups["Headings"] = {};
   const rows: ISidebarGroups["Rows"] = {};
   for (const place of input.Places) {
     for (const [groupId, members] of threadGroups(place.Threads)) {
+      const whole = place.Section === null ? (inFolders.get(groupId) ?? members) : members;
       const section =
         place.Section ??
-        (members.some((thread) => thread.pinnedAt != null)
+        (whole.some((thread) => thread.pinnedAt != null)
           ? ("pinned" as const)
           : ("active" as const));
       const id = `${place.Key}:${groupId}`;
@@ -86,6 +93,7 @@ export function sidebarGroups(input: {
         Group: icon === undefined ? held : { ...held, icon },
         Section: section,
         Members: members,
+        Whole: whole,
         Partial: section === "settled" && (settled.get(groupId)?.length ?? 0) > members.length,
         Mixed: members.some((thread) => thread.projectId !== members[0]!.projectId),
         Active: members.some((thread) => thread.id === input.SelectedId),
@@ -144,7 +152,7 @@ export const pinTargets = (
 ): IWireThreadShell[] => [
   ...(threadGroupPinTargets(
     { section: heading.Section, groupId: heading.Group.id },
-    heading.Members as never,
+    heading.Whole as never,
     pinnedThreadsByGroup(loaded as never) as never,
   ) as readonly IWireThreadShell[]),
 ];

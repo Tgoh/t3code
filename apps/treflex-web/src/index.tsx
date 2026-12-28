@@ -34,6 +34,7 @@ import {
   saveProviderInstanceImpl,
   saveSecretSettingsImpl,
   storeClientSettingsImpl,
+  storedClientSettings,
   storedClientSettingsImpl,
   updateProviderImpl,
   updateServerSettingsImpl,
@@ -93,6 +94,7 @@ import {
   writeProjectFileImpl,
 } from "./Infrastructure/commandsImpl";
 import { storeClosedTabsImpl, storedClosedTabsImpl } from "./Infrastructure/closedTabsMemory";
+import { cloudVoiceImpls } from "./Infrastructure/cloudVoice";
 import { composerFiles } from "./Infrastructure/composerFiles";
 import { storeChangedFilesImpl, storedChangedFilesImpl } from "./Infrastructure/changedFilesMemory";
 import { delayImpl } from "./Infrastructure/delay";
@@ -100,6 +102,7 @@ import {
   dictation,
   voiceEngineImpl,
   voiceModelCommandImpl,
+  voiceModelLinkImpl,
   voiceModelsImpl,
   voicePrewarmImpl,
   voiceStatusImpl,
@@ -215,6 +218,7 @@ import {
   storeThemeChoiceImpl,
   takeThemeResetImpl,
 } from "./Infrastructure/themeStorage";
+import { setBroadcastMask } from "./broadcastMask";
 import { SYSTEM_DARK_QUERY } from "./colorScheme";
 import { appliedTheme } from "./themes";
 import { getDefaultRoot, type IRoot, load } from "./Root";
@@ -412,6 +416,10 @@ runtime.registerImplementation(voiceEngineImpl);
 runtime.registerImplementation(voicePrewarmImpl);
 runtime.registerImplementation(voiceModelsImpl);
 runtime.registerImplementation(voiceModelCommandImpl);
+runtime.registerImplementation(voiceModelLinkImpl);
+for (const cloudVoiceImpl of cloudVoiceImpls) {
+  runtime.registerImplementation(cloudVoiceImpl);
+}
 runtime.registerImplementation(delayImpl);
 runtime.registerImplementation(searchThemesImpl);
 runtime.registerImplementation(downloadThemesImpl);
@@ -461,6 +469,8 @@ runtime.registerResourceType("threadStream", threadStream, { endOnActionFailure:
 paintTheme(
   appliedTheme(readThemes(), storedAppearanceMode(), matchMedia(SYSTEM_DARK_QUERY).matches),
 );
+// Likewise, this covers the pairing page and a crash, which have no Environment.
+setBroadcastMask(storedClientSettings().broadcastMode);
 void runtime.dispatch(load, runtime.state);
 openExternalLinksInSafari();
 registerServiceWorker();

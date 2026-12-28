@@ -15,10 +15,8 @@ import {
   type PreparedVoiceTranscription,
   type VoiceStreamingSession,
   recordingFile,
-  speechModelDownloadErrorDetail,
 } from "@t3tools/client-runtime/voice-input";
 import {
-  EnvironmentInternalError,
   EnvironmentSpeechModels,
   EnvironmentSpeechStatus,
   SPEECH_STREAM_PATH,
@@ -29,17 +27,20 @@ import {
   type SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
 import {
+  cloudSpeechLanguages,
   effectiveSpeechLanguage,
   encodeSpeechPcmRequest,
   encodeSpeechWav,
 } from "@t3tools/shared/speech";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { defineEffect, type Effect, implementation, type ResourceImplementation } from "treflex";
 
 import { ATTACH_RECORDING_EVENT, type IAttachRecording } from "../composerFocus";
+import { requireCloudKey, transcribeInCloud } from "./cloudVoice";
 import { chooseMicrophone, requestMicrophone } from "./microphones";
-import { isServerError, serverFailure, serverFetch } from "./serverError";
+import type { ICloudDestination } from "./preferences";
+import { isServerError, serverFetch } from "./serverError";
+import { voiceJson, voicePost, voiceRequest } from "./voiceHttp";
 import { type Wire, wireCodec } from "./wire";
 import workletUrl from "./speech/pcmWorklet.ts?worker&url";
 
@@ -94,6 +95,8 @@ export interface IDictationRequest {
   Draft: IDictationDraft;
   Options: SpeechTranscriptionOptions;
   Streaming: boolean;
+  /** The service the server sends the recording to; without one, the server transcribes it. */
+  Cloud?: ICloudDestination | undefined;
   /** Microphones in order of preference; without any, the system's default records. */
   Microphones?: readonly MicrophoneEntry[] | undefined;
   /** Has a model clean up the transcript, which sends it and the text around the caret there. */
@@ -112,6 +115,7 @@ export type IDictationMessage =
       ThreadId: string | null;
       Phase: VoiceInputPhase;
       Error: string | null;
+      ErrorCode?: VoiceInputState["errorCode"];
       ErrorAction: VoiceInputState["errorAction"];
     }
   | {
@@ -191,12 +195,6 @@ export const voiceEngineEffect = defineEffect<IVoiceEngineEffect, EnvironmentSpe
   "voiceEngine",
 );
 
-const voicePost = (body: unknown): RequestInit => ({
-  method: "POST",
-  headers: { "content-type": "application/json" },
-  body: JSON.stringify(body),
-});
-
 async function runEngineCommand(command: IVoiceEngineCommand) {
   switch (command.Command) {
     case "acceleration":
@@ -217,19 +215,6 @@ export const voiceEngineImpl = implementation(
   voiceEngineEffect,
   async ({ Do }) => encodeStatus(await runEngineCommand(Do)) as EnvironmentSpeechStatus,
 );
-
-async function voiceRequest(path: string, init: RequestInit): Promise<Response> {
-  const response = await serverFetch(path, { ...init, redirect: "error" });
-  if (!response.ok) {
-    throw serverFailure(
-      voiceFailureMessage(response.status, await response.json().catch(() => null)),
-    );
-  }
-  return response;
-}
-
-const voiceJson = async <T>(path: string, init: RequestInit): Promise<T> =>
-  (await (await voiceRequest(path, init)).json()) as T;
 
 interface IVoicePrewarmEffect extends Effect {
   $Type: "voicePrewarm";
@@ -276,32 +261,42 @@ export const voicePrewarmImpl = implementation(
   voicePrewarmer(serverFetch, () => performance.now()),
 );
 
-const decodeInternalError = Schema.decodeUnknownOption(EnvironmentInternalError);
-
-export const voiceFailureMessage = (status: number, body: unknown) =>
-  speechModelDownloadErrorDetail(Option.getOrUndefined(decodeInternalError(body))) ??
-  `Voice request failed with HTTP ${status}.`;
-
 export type IVoiceModel = Wire<EnvironmentSpeechModels["models"][number]>;
 
 interface IVoiceModelsEffect extends Effect {
   $Type: "voiceModels";
+  /** Asks for each model's reference scores too, which only this request answers with. */
+  Benchmarks: boolean;
 }
 
 /** The server's model catalog, for Voice settings. */
 export const voiceModelsEffect = defineEffect<IVoiceModelsEffect, IVoiceModel[]>("voiceModels");
 
-export const voiceModelsImpl = implementation(voiceModelsEffect, async (_effect, action) =>
+export const voiceModelsImpl = implementation(voiceModelsEffect, async ({ Benchmarks }, action) =>
   modelList(
-    await voiceJson("/api/voice/models", {
+    await voiceJson(`/api/voice/models${Benchmarks ? "?benchmarks=1" : ""}`, {
       signal: action?.signal ?? null,
     }),
   ),
 );
 
+interface IVoiceModelLinkEffect extends Effect {
+  $Type: "voiceModelLink";
+  Path: string;
+}
+
+/** Uses the model files at a path on the server's disk where they are. Answers with the catalog. */
+export const voiceModelLinkEffect = defineEffect<IVoiceModelLinkEffect, IVoiceModel[]>(
+  "voiceModelLink",
+);
+
+export const voiceModelLinkImpl = implementation(voiceModelLinkEffect, async ({ Path }) =>
+  modelList(await voiceJson("/api/voice/models/link", voicePost({ path: Path }))),
+);
+
 interface IVoiceModelCommandEffect extends Effect {
   $Type: "voiceModelCommand";
-  Command: "download" | "select" | "cancel";
+  Command: "download" | "select" | "cancel" | "remove";
   ModelId: string;
 }
 
@@ -473,6 +468,7 @@ export function createDictation(
         ThreadId: state.phase === "idle" ? null : (request?.ThreadId ?? null),
         Phase: state.phase,
         Error: state.error,
+        ErrorCode: state.errorCode,
         ErrorAction: state.errorAction,
       });
     },
@@ -534,11 +530,16 @@ async function resumeContext(context: AudioContext) {
 
 async function transcribeRecording(
   uri: string,
-  options: SpeechTranscriptionOptions,
+  { Options: options, Cloud }: IDictationRequest,
   { signal }: VoiceTranscriptionOptions,
 ) {
   try {
     const pcm = new Uint8Array(await (await fetch(uri, { signal })).arrayBuffer());
+    if (Cloud !== undefined) {
+      const text = await transcribeInCloud(Cloud, pcm, options, signal);
+      throwIfVoiceTranscriptionAborted(signal);
+      return text;
+    }
     const result = await voiceJson<{ text: string }>("/api/voice/transcribe", {
       method: "POST",
       headers: { "content-type": "application/octet-stream" },
@@ -552,7 +553,10 @@ async function transcribeRecording(
     if (isVoiceTranscriptionError(cause)) throw cause;
     throw new VoiceTranscriptionError({
       code: "transcription-failed",
-      message: "Voice transcription failed. Check Settings → Voice.",
+      message:
+        Cloud !== undefined && isServerError(cause)
+          ? cause.message
+          : "Voice transcription failed. Check Settings → Voice.",
       cause,
     });
   }
@@ -585,13 +589,22 @@ async function prepareTranscription(
       message: "Voice input has no draft to record into.",
     });
   const recordingOptions = request.Options;
-  const status = await voiceStatus({ signal: options.signal }).catch((cause: unknown) => {
+  const unavailable = (cause: unknown): never => {
     throwIfVoiceTranscriptionAborted(options.signal);
     throw new VoiceTranscriptionError({
       code: "unavailable",
       message: cause instanceof Error ? cause.message : "Could not reach voice transcription.",
     });
-  });
+  };
+  const transcribe = (uri: string, transcription: VoiceTranscriptionOptions) =>
+    transcribeRecording(uri, request, transcription);
+  if (request.Cloud !== undefined) {
+    await requireCloudKey(request.Cloud.Provider, options.signal).catch(unavailable);
+    throwIfVoiceTranscriptionAborted(options.signal);
+    const locale = effectiveSpeechLanguage(cloudSpeechLanguages, recordingOptions.speechLanguage);
+    return { locale, transcribe };
+  }
+  const status = await voiceStatus({ signal: options.signal }).catch(unavailable);
   throwIfVoiceTranscriptionAborted(options.signal);
   if (!status.supported)
     throw new VoiceTranscriptionError({ code: "unavailable", message: status.reason });
@@ -609,8 +622,6 @@ async function prepareTranscription(
     !nativeStreaming && status.supportsTranslation && recordingOptions.speechTranslateToEnglish
       ? "en"
       : language;
-  const transcribe = (uri: string, transcription: VoiceTranscriptionOptions) =>
-    transcribeRecording(uri, recordingOptions, transcription);
   const batch = { locale, transcribe };
   if (
     !canStream() ||

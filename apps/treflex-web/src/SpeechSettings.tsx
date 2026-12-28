@@ -8,7 +8,7 @@ import {
   type SpeechCustomWords,
   type SpeechModelUnloadTimeout,
 } from "@t3tools/contracts";
-import { effectiveSpeechLanguage } from "@t3tools/shared/speech";
+import { cloudSpeechLanguages, effectiveSpeechLanguage } from "@t3tools/shared/speech";
 import { For, onSettled, Show } from "solid-js";
 import { useDispatch, useEntity, useInFlight, useProvider } from "treflex-solid";
 
@@ -20,6 +20,7 @@ import type { IWireClientSettings } from "./Infrastructure/settings";
 import { ModelSetting } from "./ModelSetting";
 import { saveServerSettings, writeSetting } from "./Settings";
 import { SettingsRowFrame } from "./SettingsView";
+import { SpeechModelBrowser } from "./SpeechModelBrowser";
 import { Button } from "./ui/Button";
 import { DraftInput } from "./ui/DraftInput";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/Select";
@@ -31,6 +32,7 @@ const LOCALE = "en";
 const rowSelect = "w-full md:w-auto md:min-w-44";
 
 type ISupported = Extract<EnvironmentSpeechStatus, { supported: true }>;
+type ILanguages = Pick<ISupported, "languages" | "supportsLanguageDetection">;
 
 function useClientSettings() {
   const environment = useProvider(Environment);
@@ -56,7 +58,7 @@ const byLabel = (left: string, right: string) =>
   speechLanguageLabel(left, LOCALE).localeCompare(speechLanguageLabel(right, LOCALE), LOCALE);
 
 /** What the picker shows, and the language asked for where the model doesn't have it. */
-export function languageChoice(model: ISupported | null, asked: string) {
+export function languageChoice(model: ILanguages | null, asked: string) {
   const languages = model?.languages ?? [];
   const used =
     model === null
@@ -73,16 +75,12 @@ export function languageChoice(model: ISupported | null, asked: string) {
 }
 
 export function LanguageRow() {
-  const client = useClientSettings();
   const voiceState = useEntity(useProvider(Dictation));
   const transcriber = useTranscriber();
-  const asked = () => client.settings()?.speechLanguage ?? "auto";
-  const choice = () => languageChoice(transcriber(), asked());
   return (
     <Show when={voiceState().Status?.supported !== false}>
-      <SettingsRowFrame
-        settingId="speechLanguage"
-        title="Language"
+      <LanguageSelectRow
+        model={transcriber()}
         description={
           transcriber() === null
             ? "Checking which languages the model supports…"
@@ -90,38 +88,56 @@ export function LanguageRow() {
               ? `${transcriber()!.model} detects the language automatically.`
               : `${transcriber()!.model} uses one fixed language.`
         }
-        control={
-          <Select
-            value={asked()}
-            disabled={transcriber() === null}
-            onValueChange={(value) => client.save({ speechLanguage: value })}
-          >
-            <SelectTrigger
-              size="sm"
-              class={`${rowSelect} md:max-w-64`}
-              aria-label="Transcription language"
-            >
-              <SelectValue>{choice().Label}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup align="end" alignItemWithTrigger={false}>
-              <SelectItem value="auto">Auto</SelectItem>
-              <Show when={choice().Missing}>
-                {(missing) => (
-                  <SelectItem value={asked()} disabled>
-                    {missing()}
-                  </SelectItem>
-                )}
-              </Show>
-              <For each={[...(transcriber()?.languages ?? [])].sort(byLabel)}>
-                {(code) => (
-                  <SelectItem value={code}>{speechLanguageLabel(code, LOCALE)}</SelectItem>
-                )}
-              </For>
-            </SelectPopup>
-          </Select>
-        }
       />
     </Show>
+  );
+}
+
+export const CloudLanguageRow = () => (
+  <LanguageSelectRow
+    model={cloudSpeechLanguages}
+    description="The provider detects your language automatically."
+  />
+);
+
+function LanguageSelectRow(props: { model: ILanguages | null; description: string }) {
+  const client = useClientSettings();
+  const asked = () => client.settings()?.speechLanguage ?? "auto";
+  const choice = () => languageChoice(props.model, asked());
+  return (
+    <SettingsRowFrame
+      settingId="speechLanguage"
+      title="Language"
+      description={props.description}
+      control={
+        <Select
+          value={asked()}
+          disabled={props.model === null}
+          onValueChange={(value) => client.save({ speechLanguage: value })}
+        >
+          <SelectTrigger
+            size="sm"
+            class={`${rowSelect} md:max-w-64`}
+            aria-label="Transcription language"
+          >
+            <SelectValue>{choice().Label}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            <SelectItem value="auto">Auto</SelectItem>
+            <Show when={choice().Missing}>
+              {(missing) => (
+                <SelectItem value={asked()} disabled>
+                  {missing()}
+                </SelectItem>
+              )}
+            </Show>
+            <For each={[...(props.model?.languages ?? [])].sort(byLabel)}>
+              {(code) => <SelectItem value={code}>{speechLanguageLabel(code, LOCALE)}</SelectItem>}
+            </For>
+          </SelectPopup>
+        </Select>
+      }
+    />
   );
 }
 
@@ -293,12 +309,13 @@ export function EngineRows() {
   return (
     <Show when={status()}>
       {(held) => (
-        <AdvancedSettings settingIds={["speechHardware", "speechUnload"]}>
+        <AdvancedSettings settingIds={["speechHardware", "speechUnload", "speechModels"]}>
           <HardwareRow status={held()} />
           <UnloadRow status={held()} />
           <Show when={held().modelLoadState !== undefined}>
             <MemoryRow />
           </Show>
+          <SpeechModelBrowser status={held()} />
         </AdvancedSettings>
       )}
     </Show>

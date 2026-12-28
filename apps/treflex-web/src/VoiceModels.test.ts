@@ -146,6 +146,21 @@ describe("voice models", () => {
     expect(voice.runtime.state.Models).toEqual([model("base", "installed")]);
   });
 
+  it("only downloads a model from the list, and keeps the scores that answer leaves out", async () => {
+    const benchmark = {
+      accuracy: { en: { grade: "A", errorPercent: 3 } },
+      secondsPer30s: { accelerated: 1, cpu: null },
+    };
+    const voice = rig(
+      () => [{ ...model("base", "downloadable"), benchmark }],
+      () => [model("base", "installed")],
+    );
+    await voice.runtime.dispatch(loadModels, voice.runtime.state);
+    await voice.runtime.dispatch(downloadModel, voice.runtime.state, "base", false);
+    expect(voice.commands).toEqual([{ Command: "download", ModelId: "base" }]);
+    expect(voice.runtime.state.Models).toEqual([{ ...model("base", "installed"), benchmark }]);
+  });
+
   const lateLists = (command: (effect: ICommand) => IVoiceModel[] | Promise<IVoiceModel[]>) => {
     const lists: Array<(models: IVoiceModel[]) => void> = [];
     const voice = rig(() => new Promise<IVoiceModel[]>((resolve) => lists.push(resolve)), command);

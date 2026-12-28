@@ -158,8 +158,6 @@ export const TERMS: Readonly<Record<string, string>> = {
   voiceDestination:
     "send microphone audio dictation destination speech voice stt transcription environment machine consent privacy cloud openai grok openrouter",
   voiceMicrophone: "mic input audio device order priority preferred",
-  voiceModel:
-    "transcription models speech voice stt download whisper parakeet canary moonshine accuracy speed benchmark languages",
   wordWrap: "long lines code blocks diffs file previews",
   workflowSkippedRunsKept: "workflow history retention delete old skipped runs webhook",
   workflowsEnabled: "beta workflow durable runs automation steps schedule webhook folder",

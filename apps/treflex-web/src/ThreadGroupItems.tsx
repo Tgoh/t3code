@@ -24,6 +24,8 @@ export function ThreadGroupItems(props: {
   /** Asks which group, or what to call a new one. */
   onChoose: () => void;
   onDone?: () => void;
+  /** Leaves the icons out and lines the text up with a menu's checkbox items. */
+  inset?: boolean;
 }) {
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
@@ -48,15 +50,19 @@ export function ThreadGroupItems(props: {
       <Show
         when={groups().length > 0}
         fallback={
-          <MenuItem onClick={props.onChoose}>
-            <ListTree />
+          <MenuItem inset={props.inset === true} onClick={props.onChoose}>
+            <Show when={!props.inset}>
+              <ListTree />
+            </Show>
             {grouped() ? "Move to group…" : "Add to group…"}
           </MenuItem>
         }
       >
         <MenuSub>
-          <MenuSubTrigger>
-            <ListTree />
+          <MenuSubTrigger inset={props.inset === true}>
+            <Show when={!props.inset}>
+              <ListTree />
+            </Show>
             {grouped() ? "Move to group" : "Add to group"}
           </MenuSubTrigger>
           <MenuSubPopup>
@@ -74,8 +80,10 @@ export function ThreadGroupItems(props: {
         </MenuSub>
       </Show>
       <Show when={grouped()}>
-        <MenuItem onClick={() => move(null)}>
-          <Ungroup />
+        <MenuItem inset={props.inset === true} onClick={() => move(null)}>
+          <Show when={!props.inset}>
+            <Ungroup />
+          </Show>
           Remove from group
         </MenuItem>
       </Show>

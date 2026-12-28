@@ -1,22 +1,36 @@
+import {
+  AuthSettingsWriteScope,
+  CLOUD_SPEECH_LABELS,
+  CLOUD_SPEECH_PROVIDER_NAMES,
+  CloudSpeechProvider,
+  DEFAULT_OPENROUTER_TRANSCRIPTION_MODEL,
+  sessionGrantsScope,
+} from "@t3tools/contracts";
 import { createSignal, For, Show } from "solid-js";
 import { useInFlight, useDispatch, useEntity, useProvider } from "treflex-solid";
 
+import CloudVoiceDialog from "./CloudVoiceDialog";
+import { CloudModelRow, CloudVoiceIcon } from "./CloudVoiceRows";
 import Dictation from "./Dictation";
 import Environment from "./Environment";
+import { KeyRound } from "./icons";
 import { canCaptureVoice, type IVoiceModel } from "./Infrastructure/dictation";
-import type { IVoiceDestination } from "./Infrastructure/preferences";
 import { SettingsRowFrame, SettingsSection } from "./SettingsView";
-import { CleanupRows, DictionaryRows, LanguageRow } from "./SpeechSettings";
+import { CleanupRows, CloudLanguageRow, DictionaryRows, LanguageRow } from "./SpeechSettings";
 import { Button } from "./ui/Button";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/Select";
+import {
+  Select,
+  SelectGroup,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "./ui/Select";
 import { Switch } from "./ui/Switch";
-import { downloadModel, cancelDownload, selectModel } from "./VoiceModels";
+import { cancelDownload, downloadModel, megabytes, selectModel } from "./VoiceModels";
 import { setRawAudio, setVoiceDestination } from "./Dictation";
 
 const rowSelect = "w-full md:w-auto md:min-w-44";
-
-const megabytes = (bytes: number) =>
-  bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
 
 const modelLabel = (model: IVoiceModel) =>
   `${model.name}${model.recommended ? " (recommended)" : ""}${
@@ -43,39 +57,107 @@ export function VoiceSetup() {
   const dispatch = useDispatch();
   const environmentState = useEntity(environment);
   const destination = () => environmentState().Local.Preferences.VoiceDestination;
-  const supported = () =>
-    environmentState().Replica.Config?.environment.capabilities.voiceTranscription === true;
+  const cloud = () => {
+    const held = destination();
+    return held !== null && typeof held === "object" ? held : null;
+  };
+  const capabilities = () => environmentState().Replica.Config?.environment.capabilities;
+  const supported = () => capabilities()?.voiceTranscription === true;
+  const cloudSupported = () => capabilities()?.cloudVoiceTranscription === true;
+  // The service being set up, which dictation doesn't use until its dialog says so.
+  const [asked, setAsked] = createSignal<CloudSpeechProvider | null>(null);
+  const chosen = () => {
+    const held = destination();
+    return held !== null && typeof held === "object" ? held.Provider : held;
+  };
+  const choose = (value: string) => {
+    if (value === "server" || value === "off")
+      void dispatch(setVoiceDestination, environment, value);
+    else setAsked(value as CloudSpeechProvider);
+  };
+  const chosenLabel = () => {
+    const held = cloud();
+    if (held !== null) return CLOUD_SPEECH_LABELS[held.Provider];
+    return destination() === "server" ? environmentState().Label : "Off";
+  };
+  const about = () => {
+    const held = cloud();
+    if (held !== null)
+      return cloudSupported()
+        ? `Where your speech is turned into text. ${environmentState().Label} sends your recordings to ${CLOUD_SPEECH_PROVIDER_NAMES[held.Provider]}.`
+        : `${environmentState().Label} can't send audio to ${CLOUD_SPEECH_PROVIDER_NAMES[held.Provider]}. Choose another destination.`;
+    return supported()
+      ? `Where your speech is turned into text. ${environmentState().Label} transcribes it with a model on that machine; audio goes nowhere else.`
+      : `${environmentState().Label} can't transcribe audio on this platform.`;
+  };
+  const canManageKey = () => sessionGrantsScope(environmentState().Session, AuthSettingsWriteScope);
   return (
     <SettingsSection title="Voice input">
       <SettingsRowFrame
         settingId="voiceDestination"
         title="Transcribe with"
-        description={
-          supported()
-            ? `Where your speech is turned into text. ${environmentState().Label} transcribes it with a model on that machine; audio goes nowhere else.`
-            : `${environmentState().Label} can't transcribe audio on this platform.`
-        }
+        description={about()}
         control={
-          <Select
-            value={destination()}
-            onValueChange={(value) =>
-              void dispatch(setVoiceDestination, environment, value as IVoiceDestination)
-            }
-          >
-            <SelectTrigger size="sm" class={rowSelect} aria-label="Transcribe with">
-              <SelectValue placeholder="Choose…">
-                {destination() === "server" ? environmentState().Label : "Off"}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectPopup align="end" alignItemWithTrigger={false}>
-              <SelectItem value="server" disabled={!supported()}>
-                {environmentState().Label}
-              </SelectItem>
-              <SelectItem value="off">Off</SelectItem>
-            </SelectPopup>
-          </Select>
+          <div class="flex w-full min-w-0 items-center gap-2 md:w-auto">
+            <Select value={chosen()} onValueChange={choose}>
+              <SelectTrigger size="sm" class={rowSelect} aria-label="Transcribe with">
+                <SelectValue placeholder="Choose…">
+                  <Show when={cloud()} fallback={chosenLabel()}>
+                    {(held) => (
+                      <span class="flex min-w-0 items-center gap-2">
+                        <CloudVoiceIcon provider={held().Provider} />
+                        <span class="truncate">{chosenLabel()}</span>
+                      </span>
+                    )}
+                  </Show>
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                <SelectItem value="server" disabled={!supported()}>
+                  {environmentState().Label}
+                </SelectItem>
+                <SelectItem value="off">Off</SelectItem>
+                <Show when={cloudSupported()}>
+                  <SelectGroup label={`Cloud via ${environmentState().Label}`}>
+                    <For each={CloudSpeechProvider.literals}>
+                      {(provider) => (
+                        <SelectItem value={provider}>
+                          <span class="flex items-center gap-2">
+                            <CloudVoiceIcon provider={provider} />
+                            {CLOUD_SPEECH_LABELS[provider]}
+                          </span>
+                        </SelectItem>
+                      )}
+                    </For>
+                  </SelectGroup>
+                </Show>
+              </SelectPopup>
+            </Select>
+            <Show when={cloudSupported() && canManageKey() && cloud()}>
+              {(held) => (
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="Manage key"
+                  data-tip="Manage key"
+                  onClick={() => setAsked(held().Provider)}
+                >
+                  <KeyRound />
+                </Button>
+              )}
+            </Show>
+          </div>
         }
       />
+      <Show when={asked()} keyed>
+        {(provider) => (
+          <CloudVoiceDialog
+            provider={provider}
+            active={cloud()?.Provider === provider}
+            onClose={() => setAsked(null)}
+          />
+        )}
+      </Show>
       <Show when={!canCaptureVoice()}>
         <SettingsRowFrame
           title="This browser can't record here"
@@ -85,6 +167,12 @@ export function VoiceSetup() {
       <Show when={destination() === "server" && supported()}>
         <ModelRow />
         <LanguageRow />
+      </Show>
+      <Show when={cloud()?.Provider === "openrouter" && cloudSupported()}>
+        <CloudModelRow model={cloud()?.Model ?? DEFAULT_OPENROUTER_TRANSCRIPTION_MODEL} />
+      </Show>
+      <Show when={cloud() !== null && cloudSupported()}>
+        <CloudLanguageRow />
       </Show>
       <DictionaryRows />
       <CleanupRows />

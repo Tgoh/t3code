@@ -80,6 +80,9 @@ export function AuthorizedClients() {
   const session = () => environmentState().Session;
   const canRead = () => sessionGrantsScope(session(), AuthAccessReadScope);
   const canWrite = () => sessionGrantsScope(session(), AuthAccessWriteScope);
+  // Broadcast mode hides the rows' names, so a press could revoke the wrong one.
+  const canRevokeRow = () =>
+    canWrite() && environmentState().Local.ClientSettings?.broadcastMode !== true;
   const config = () => environmentState().Replica.Config;
   const access = () => live.value()?.Data ?? null;
   const error = () => live.value()?.Error ?? null;
@@ -122,7 +125,7 @@ export function AuthorizedClients() {
           link={link()}
           credential={credentials()[link().Id]}
           shareOpen={link().Id === newest()}
-          canRevoke={canWrite()}
+          canRevoke={canRevokeRow()}
           format={format()}
         />
       )}
@@ -197,7 +200,7 @@ export function AuthorizedClients() {
                         <ClientRow
                           client={client()}
                           revoking={pageState().Changing.includes(client().Id)}
-                          canRevoke={canWrite()}
+                          canRevoke={canRevokeRow()}
                           format={format()}
                           onRevoke={() => revokeClient(client())}
                         />
@@ -255,7 +258,7 @@ function ClientRow(props: {
   return (
     <div class={ITEM_ROW}>
       <div class={ITEM_ROW_INNER}>
-        <div class="min-w-0 flex-1 space-y-1">
+        <div data-broadcast-private class="min-w-0 flex-1 space-y-1">
           <div class="flex min-h-5 items-center gap-1.5">
             <StatusDot label={status()} class={live() ? "bg-success" : "bg-muted-foreground/30"} />
             <h3 class="text-sm font-medium text-foreground">{clientName(props.client)}</h3>

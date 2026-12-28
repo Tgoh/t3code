@@ -1263,16 +1263,18 @@ const LABS: ISettingsSection[] = [
         Id: BORING_SIDEBAR_ID,
         Title: "Boring sidebar (group by project)",
         Description:
-          "Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.",
+          "Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders. While on, folders list the threads you wrote to last first, instead of the threads waiting for you.",
         Control: switchControl,
+        Applied: true,
       }),
       clientRow("boringSidebarMultilineRows", {
         Id: "boringSidebarMultilineRows",
         SearchId: BORING_SIDEBAR_ID,
         Title: "Two-line folder rows",
         Description:
-          "Show folder threads on two lines: the title, then the items you place on the sidebar thread card in Appearance.",
+          "Show folder threads on two lines: the title, then linked pull requests and issues, and the provider when your threads use more than one.",
         Control: switchControl,
+        Applied: true,
         Nested: true,
         Visible: (held) => held.Client.boringSidebarEnabled,
       }),
@@ -1296,6 +1298,7 @@ const LABS: ISettingsSection[] = [
         Description:
           "Hide detected emails, IP addresses and API keys on screen. Some details may still be visible. Sent and copied text stays unchanged.",
         Control: switchControl,
+        Applied: true,
       }),
       serverRow("guestSharingEnabled", {
         Id: "guestSharingEnabled",
@@ -2002,6 +2005,13 @@ const OTHER_SEARCH_ITEMS: IOtherSearchItem[] = [
     Description: "Microphone dictation speech audio destination",
   },
   { Id: "voiceModel", Title: "Model", Page: "voice", Description: "Speech transcription download" },
+  {
+    Id: "speechModels",
+    Title: "Transcription models",
+    Page: "voice",
+    Description:
+      "Speech voice stt download whisper parakeet canary moonshine accuracy speed benchmark languages",
+  },
   {
     Id: "speechDictionary",
     Title: "Your dictionary",

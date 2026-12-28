@@ -543,6 +543,7 @@ export function WebhookEndpointField(props: {
             <Input
               readonly
               aria-label="Webhook URL"
+              data-broadcast-field
               dir="ltr"
               value={shown().address}
               onFocus={(event) => event.currentTarget.select()}

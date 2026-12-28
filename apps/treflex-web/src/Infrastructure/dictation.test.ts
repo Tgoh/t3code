@@ -11,10 +11,10 @@ import {
   type IDictationMessage,
   type IDictationPlatform,
   type IDictationRequest,
-  voiceFailureMessage,
   voicePrewarmer,
 } from "./dictation";
 import { serverFailure } from "./serverError";
+import { voiceFailureMessage } from "./voiceHttp";
 
 describe("prewarm", () => {
   const READY = {
@@ -92,6 +92,16 @@ describe("voice request failures", () => {
     expect(voiceFailureMessage(500, internal("Not enough disk space for the model."))).toBe(
       "Not enough disk space for the model.",
     );
+  });
+
+  it("says when no file at a path is a model it can use", () => {
+    const unmatched = {
+      _tag: "EnvironmentRequestInvalidError",
+      code: "invalid_request",
+      reason: "speech_model_unmatched",
+      traceId: "trace",
+    };
+    expect(voiceFailureMessage(400, unmatched)).toContain("No file at that path matches");
   });
 
   it("falls back to the status when the server gives no reason", () => {

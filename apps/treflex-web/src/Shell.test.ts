@@ -305,11 +305,16 @@ describe("whose turn it is", () => {
   });
 
   it("splits folders whatever the Working section's setting, which is the flat list's", () => {
-    const selection = (GroupByProject: boolean, sidebarWorkingShelfEnabled: boolean) =>
+    const selection = (
+      GroupByProject: boolean,
+      sidebarWorkingShelfEnabled: boolean,
+      boringSidebarEnabled = false,
+    ) =>
       splitsWorking({
         Preferences: { GroupByProject },
-        ClientSettings: { sidebarWorkingShelfEnabled },
+        ClientSettings: { sidebarWorkingShelfEnabled, boringSidebarEnabled },
       } as never);
+    expect(selection(true, true, true)).toBe(false);
     expect(selection(true, false)).toBe(true);
     expect(selection(false, true)).toBe(true);
     expect(selection(false, false)).toBe(false);
@@ -857,6 +862,7 @@ describe("the sidebar", () => {
         },
         Older: null,
         Grouped: false,
+        Boring: false,
       });
     const order = (...args: Parameters<typeof layout>) => layout(...args).Order;
 

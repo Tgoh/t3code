@@ -286,6 +286,7 @@ export function* sidebarLayout(draft: IEnvironment): SelectorGenerator<ISidebarL
     Shelves: draft.Local.Shelves,
     Older: shell.OlderSettled,
     Grouped: yield* threadGroupsOn(shell),
+    Boring: draft.Local.ClientSettings?.boringSidebarEnabled === true,
   });
 }
 
