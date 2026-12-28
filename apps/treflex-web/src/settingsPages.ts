@@ -1473,7 +1473,6 @@ const SOURCE_CONTROL: ISettingsSection[] = [
         Description:
           "Add a Guide tab to pull requests. An agent explains the changes and points out decisions that need review.",
         Control: switchControl,
-        Applied: false,
       }),
       serverRow("reviewGuideInstructions", {
         Id: "reviewGuideInstructions",
@@ -1487,7 +1486,6 @@ const SOURCE_CONTROL: ISettingsSection[] = [
             "Show service interfaces before implementations. Skip test files unless they change behavior. Keep summaries to two sentences.",
         },
         Default: "",
-        Applied: false,
         Visible: (held) => held.Server?.reviewGuidesEnabled === true,
       }),
     ],

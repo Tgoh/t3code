@@ -12,7 +12,7 @@ import { PullRequestPanel } from "../PullRequestPanel";
 import { Threadless } from "../PullRequestParts";
 import { pullRequestsOf } from "../RightPanel";
 import ThreadSession from "../ThreadSession";
-import { configSnapshot, connect, replayProvider } from "./server";
+import { configSnapshot, connect, replayProvider, WIRE_SETTINGS } from "./server";
 import { THREAD_ID, thread } from "./threadFixture";
 
 HTMLDialogElement.prototype.show = HTMLDialogElement.prototype.showModal = function showModal() {
@@ -156,6 +156,7 @@ export async function shownPullRequest({
   writes = {},
   capabilities,
   threadless = false,
+  guides = false,
 }: {
   detail?: () => object | null;
   activity?: () => object;
@@ -167,6 +168,8 @@ export async function shownPullRequest({
   capabilities?: object;
   /** Whether it's shown as it is outside a thread. */
   threadless?: boolean;
+  /** Whether the server's review guides setting is on. */
+  guides?: boolean;
 } = {}) {
   const reads = {
     pullRequestDetail: vi.fn(detail),
@@ -192,6 +195,14 @@ export async function shownPullRequest({
       config: { ...config, environment: { capabilities: held } },
     });
   };
+  if (guides)
+    await server.sendConfig(
+      configSnapshot([replayProvider()], {
+        ...WIRE_SETTINGS,
+        favorites: [],
+        reviewGuidesEnabled: true,
+      }),
+    );
   if (capabilities !== undefined) await sendCapabilities(capabilities);
   const open = async (number = 7) => {
     await server.runtime.dispatch(

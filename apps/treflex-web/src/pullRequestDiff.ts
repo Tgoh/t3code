@@ -290,6 +290,10 @@ function blockPath(block: string): string | null {
   return names === "" ? null : withoutPrefix(names.slice((names.length + 1) / 2));
 }
 
+/** The files a set of pages holds lines or a header of. */
+export const slicePaths = (slices: readonly IDiffSlice[]): ReadonlySet<string> =>
+  new Set(slices.flatMap(({ Patch }) => patchBlocks(Patch).flatMap((b) => blockPath(b) ?? [])));
+
 export interface ILinkedLines {
   Path: string;
   Range: SelectedLineRange | null;

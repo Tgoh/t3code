@@ -110,9 +110,17 @@ export function usePullRequestWork(
     running: () => (fixing === null ? panel().Handoff : fixing() ? "findings" : null),
     canCheckOut,
     canFix: () => session !== null || canCheckOut("worktree"),
-    ask: (task: IPullRequestTask, said: string) =>
+    /** `keepGuide` opens the review guide beside the new thread, where it takes one. */
+    ask: (task: IPullRequestTask, said: string, keepGuide = false) =>
       void (session === null
-        ? dispatch(askInThread, environment, detail().projectId, task, said)
+        ? dispatch(
+            askInThread,
+            environment,
+            detail().projectId,
+            task,
+            said,
+            keepGuide ? { Reference: { ...panel().Reference }, Url: detail().url } : null,
+          )
         : dispatch(addPullRequestTask, session, task, said)),
     fix: (finding: IFinding) => {
       const task = fixFindingTask(detail(), finding, session === null);

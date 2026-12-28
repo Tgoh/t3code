@@ -148,13 +148,13 @@ export const dropLineComment = action(function* dropLineComment(
   if (draft.Code !== null) draft.Code.Draft = null;
 });
 
-/** Puts the comment being written in the review, which sends it. */
-export const addLineComment = action(function* addLineComment(
+/** Puts a comment on lines in the review, which sends it. */
+export const addToReview = action(function* addToReview(
   draft: IPullRequestPanel,
   id: string,
+  held: Pick<ILineDraft, "Path" | "OldPath" | "Position" | "StartPosition" | "Text">,
 ): ActionGenerator {
-  const held = draft.Code?.Draft;
-  if (held == null || held.Text.trim() === "") return;
+  if (held.Text.trim() === "") return;
   const comment: ILineComment = {
     id,
     path: held.Path,
@@ -163,8 +163,18 @@ export const addLineComment = action(function* addLineComment(
     ...(held.StartPosition === undefined ? {} : { startPosition: { ...held.StartPosition } }),
     body: held.Text.trim(),
   };
-  draft.Code!.Draft = null;
   yield* write(draft, { Lines: [...draft.Written.Lines, comment] });
+});
+
+/** Puts the comment being written in the Code tab in the review. */
+export const addLineComment = action(function* addLineComment(
+  draft: IPullRequestPanel,
+  id: string,
+): ActionGenerator {
+  const held = draft.Code?.Draft;
+  if (held == null || held.Text.trim() === "") return;
+  yield* addToReview(draft, id, held);
+  draft.Code!.Draft = null;
 });
 
 export const removeLineComment = action(function* removeLineComment(

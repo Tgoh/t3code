@@ -18,6 +18,7 @@ import type {
   PullRequestReferenceSigil,
   PullRequestReviewerCandidateList,
   PullRequestReviewerRequestInput,
+  PullRequestReviewGuideResult,
   PullRequestSetFilesViewedInput,
   PullRequestStack,
   PullRequestSubmitReviewInput,
@@ -78,6 +79,14 @@ interface IPullRequestArtifactsEffect extends Effect, IPullRequestRead {
 
 interface IPullRequestBreakdownEffect extends Effect, IPullRequestRead {
   $Type: "pullRequestBreakdown";
+}
+
+interface IReviewGuideEffect extends Effect, IPullRequestRead {
+  $Type: "reviewGuide";
+}
+
+interface IWriteReviewGuideEffect extends Effect, IPullRequestRead {
+  $Type: "writeReviewGuide";
 }
 
 type IAbout<T extends PullRequestRef> = Omit<T, keyof PullRequestRef>;
@@ -260,6 +269,17 @@ export const pullRequestBreakdownEffect = defineEffect<
   IPullRequestBreakdownEffect,
   PullRequestChangeBreakdown | null
 >("pullRequestBreakdown");
+
+/** The guide an agent wrote to its changes, if one has, and the run writing another. */
+export const reviewGuideEffect = defineEffect<IReviewGuideEffect, PullRequestReviewGuideResult>(
+  "reviewGuide",
+);
+
+/** Starts an agent writing a guide, which the person's provider account pays for. */
+export const writeReviewGuideEffect = defineEffect<
+  IWriteReviewGuideEffect,
+  PullRequestReviewGuideResult
+>("writeReviewGuide");
 
 /** Drops what the server remembers of a pull request, so the next reads ask its host. */
 export const forgetPullRequestEffect = defineEffect<IForgetPullRequestEffect, void>(

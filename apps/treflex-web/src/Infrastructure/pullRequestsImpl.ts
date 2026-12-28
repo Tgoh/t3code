@@ -49,10 +49,12 @@ import {
   replyOnPullRequestEffect,
   requestPullRequestReviewersEffect,
   resolvePullRequestThreadEffect,
+  reviewGuideEffect,
   reviewPullRequestEffect,
   tickPullRequestFilesEffect,
   tickPullRequestFilesLeavingEffect,
   updatePullRequestEffect,
+  writeReviewGuideEffect,
 } from "./pullRequests";
 import { isServerError } from "./serverError";
 import { onReturn } from "./sourceControl";
@@ -139,6 +141,20 @@ export const pullRequestImplementations = [
         ...(input.Head === undefined ? {} : { headSha: input.Head }),
         ...(input.Html === undefined ? {} : { html: input.Html }),
       }),
+    ),
+  ),
+  implementation(reviewGuideEffect, (input) =>
+    onceConnected(
+      input.EnvironmentId,
+      request(WS_METHODS.pullRequestsReviewGuide, refOf(input.Reference)),
+    ),
+  ),
+  implementation(writeReviewGuideEffect, (input) =>
+    inEnvironment(
+      input.EnvironmentId,
+      requestGuarded(WS_METHODS.pullRequestsGenerateReviewGuide, refOf(input.Reference)).pipe(
+        allowed,
+      ),
     ),
   ),
   implementation(pullRequestDiffEffect, (input) =>

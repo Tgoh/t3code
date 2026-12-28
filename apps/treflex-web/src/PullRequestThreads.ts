@@ -6,16 +6,18 @@ import { action, type ActionGenerator, attempt, open, type OpenGenerator, select
 import { checkout } from "./checkout";
 import type { IEnvMode } from "./draftWorkspace";
 import { freshDraft, type IEnvironment, selectThread } from "./Environment";
+import type { IPullRequestReference } from "./Infrastructure/pullRequests";
 import { ServerError } from "./Infrastructure/serverError";
 import { dismissToastEffect, toast } from "./Infrastructure/toasts";
+import { placePullRequest } from "./LinkedPullRequests";
 import { checkoutPullRequest } from "./newThreadWorkspace";
 import type { IPullRequestPanel } from "./PullRequest";
 import type { IPullRequestTask } from "./pullRequestHandoffs";
 import { changeRequestTerms } from "./pullRequestLook";
 import { readableFailure } from "./pullRequestRules";
 import { appendTask, readFindings, TASK_ADDED } from "./PullRequestTasks";
-import { pullRequestsOf } from "./RightPanel";
-import type { IThreadSession } from "./ThreadSession";
+import { pullRequestsOf, shownSurface } from "./RightPanel";
+import { type IThreadSession, panelChanged } from "./ThreadSession";
 
 const RETRY = "Try again from the project, or open a thread first.";
 
@@ -37,12 +39,16 @@ function* openDraft(
   return draft.Local.ThreadSessions[threadId] ?? null;
 }
 
-/** Asks about a pull request in a new thread, without checking it out. */
+/**
+ * Asks about a pull request in a new thread, without checking it out. `guide` is one whose review
+ * guide to keep open beside it.
+ */
 export const askInThread = action(function* askInThread(
   draft: IEnvironment,
   projectId: string,
   task: IPullRequestTask,
   said: string,
+  guide: { Reference: IPullRequestReference; Url: string } | null = null,
 ): ActionGenerator {
   const session = yield* openDraft(draft, projectId);
   if (session === null) {
@@ -50,6 +56,15 @@ export const askInThread = action(function* askInThread(
     return;
   }
   yield* appendTask(session, task);
+  if (guide !== null) {
+    yield* placePullRequest(session, guide.Reference, null, false);
+    const front = shownSurface(session.Panels.Right);
+    if (front?.Kind === "pullRequest") {
+      front.Panel.Url ??= guide.Url;
+      front.Panel.Tab = "guide";
+    }
+    yield* panelChanged(session);
+  }
   yield* toast({ Kind: "success", Title: "Asked in a thread", Description: said });
 });
 

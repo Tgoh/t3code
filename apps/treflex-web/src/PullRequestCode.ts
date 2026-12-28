@@ -45,6 +45,7 @@ import {
   type ILineAnchor,
   linkedLines,
   nextCursor,
+  slicePaths,
   withSlice,
 } from "./pullRequestDiff";
 
@@ -111,6 +112,8 @@ export interface IPullRequestCode {
     Commit: string | null;
     Digest: string | null;
     Range: PullRequestAnchorRange | null;
+    /** A file opened from here rather than by a link, which gives no digest. */
+    Path?: string;
   } | null;
 }
 
@@ -346,14 +349,28 @@ export const showCommit = action(function* showCommit(
 function* followLinkedFile(draft: IPullRequestPanel): ActionGenerator {
   const { Code } = draft;
   if (Code?.Link == null || Code.Link.Commit !== null) return;
-  const { Digest, Range } = Code.Link;
-  const found = Digest === null ? null : linkedLines(Code.Slices, Digest, Range);
+  const { Digest, Range, Path } = Code.Link;
+  let found = Digest === null ? null : linkedLines(Code.Slices, Digest, Range);
+  if (Path !== undefined && slicePaths(Code.Slices).has(Path)) found = { Path, Range: null };
   if (found !== null) reveal(Code, found.Path, found.Range);
   const next = nextCursor(Code.Slices);
-  if (Digest === null || found !== null || (next === null && Code.Slices.length > 0))
-    Code.Link = null;
+  const names = Digest !== null || Path !== undefined;
+  if (!names || found !== null || (next === null && Code.Slices.length > 0)) Code.Link = null;
   else if (next !== null) yield* handOff(loadDiffPage(draft, next));
 }
+
+/** Shows a file among all the changes, reading on through their pages until it's there. */
+export const openFileInCode = action(function* openFileInCode(
+  draft: IPullRequestPanel,
+  path: string,
+): ActionGenerator {
+  draft.Tab = "code";
+  const code = codeOf(draft);
+  code.Link = { Commit: null, Digest: null, Range: null, Path: path };
+  yield* chooseCommit(draft, null);
+  yield* followLinkedFile(draft);
+  yield* followCode(draft);
+});
 
 /** Moves a link on to its commit, which only the activity can say is still part of this. */
 function* followLinkedCommit(draft: IPullRequestPanel): ActionGenerator {
@@ -545,12 +562,12 @@ export const loadThreadComments = action(function* loadThreadComments(
 
 type IContentsRead = IFileContents | { Error: string };
 
-/** Both sides of a changed file, for the lines between its hunks. */
+/** Both sides of a changed file, for the lines between its hunks, in `commit` or in all of it. */
 export const readDiffFile = action(function* readDiffFile(
   draft: IPullRequestPanel,
   file: Pick<PullRequestDiffFileContentsInput, "changeType" | "oldPath" | "newPath">,
+  commit: string | null,
 ): OpenGenerator<IContentsRead> {
-  const commit = draft.Code?.Commit ?? null;
   const [failure, read] = yield* attempt(
     open(
       pullRequestFileContentsEffect({

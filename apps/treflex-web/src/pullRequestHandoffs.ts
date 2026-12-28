@@ -4,6 +4,7 @@ import type {
   PullRequestCheck,
   PullRequestComment,
   PullRequestDetail,
+  PullRequestReviewGuideStop,
   PullRequestReviewThread,
   ReviewCommentContextRecord,
 } from "@t3tools/contracts";
@@ -15,6 +16,7 @@ import {
   bounded,
   field,
   findingRecord,
+  guideStopRecord,
   pullRequestRecord,
   readableBody,
   threadText,
@@ -206,31 +208,49 @@ export function resolveConflictsTask(
   };
 }
 
+const ANSWER_INSTRUCTIONS = [
+  "Answer the question asked in this message. Do not change any code, and do not check anything out unless asked to.",
+];
+
 /** The pull request with room for a question about it, which the person writes. */
 export const askTask = (detail: PullRequestDetail): IPullRequestTask => ({
   Prompt: "",
-  Records: [
-    pullRequestRecord(detail, [
-      "Answer the question asked in this message. Do not change any code, and do not check anything out unless asked to.",
-    ]),
-  ],
+  Records: [pullRequestRecord(detail, ANSWER_INSTRUCTIONS)],
 });
 
-/** What the person asks about lines of the diff, or null when it no longer has them. */
+/** A question about a stop of the review guide, or room for one when it's empty. */
+export const guideStopTask = (
+  detail: PullRequestDetail,
+  stop: PullRequestReviewGuideStop,
+  index: number,
+  question: string,
+): IPullRequestTask => ({
+  Prompt: bounded(question),
+  Records: [pullRequestRecord(detail, ANSWER_INSTRUCTIONS), guideStopRecord(detail, stop, index)],
+});
+
+/**
+ * What the person asks about lines of the diff, or null when it no longer has them. `from` is
+ * where they were picked.
+ */
 export function linesTask(
   detail: PullRequestDetail,
   file: FileDiffMetadata,
   lines: { Path: string; Range: SelectedLineRange; Text: string },
+  from: "code" | "guide" = "code",
 ): IPullRequestTask | null {
   const { start, end, side = "additions", endSide = side } = lines.Range;
   const place = [lines.Path, side, start, endSide, end].join(":");
+  const guided = from === "guide";
   const record = noteRecord(fileDiffRows(file), lines.Range, {
     Id: toKindScopedComposerContextId(
       "review-comment",
-      `pull-request-selection:${detail.url}:${place}`,
+      `pull-request-selection:${detail.url}:${guided ? "pull-request-guide:" : ""}${place}`,
     ),
-    SectionId: `pull-request:${detail.number}`,
-    SectionTitle: `PR #${detail.number} review (${field(detail.url)})`,
+    SectionId: guided ? `pull-request-guide:${lines.Path}` : `pull-request:${detail.number}`,
+    SectionTitle: guided
+      ? `Review guide (${field(detail.url)})`
+      : `PR #${detail.number} review (${field(detail.url)})`,
     Path: lines.Path,
   });
   return record === null

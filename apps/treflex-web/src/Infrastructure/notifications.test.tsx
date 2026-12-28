@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { toastManager } from "../ui/toastStore";
 import { type INotificationShow, threadNotifier } from "./notifications";
 
 class FakeNotification {
@@ -99,6 +100,30 @@ describe("system notifications", () => {
     notifier.call("show", note("t-2"));
     notifier.call("filtered", ["t-2"]);
     expect(FakeNotification.shown.map((shown) => shown.closed)).toEqual([true, false]);
+    notifier.stop();
+  });
+
+  it("tell of a review guide away from the app, or in a toast where it isn't on screen", () => {
+    const said = vi.spyOn(toastManager, "add");
+    const notifier = startNotifier();
+    const guide = {
+      Reference: { ProjectId: "p-1", Host: "github.com", Repository: "acme/app", Number: 7 },
+      Name: "Add a panel",
+      Failure: null,
+      Tag: "guide-7",
+      Shown: true,
+    };
+    notifier.call("setMode", "notifications", false);
+    notifier.call("guide", guide);
+    expect(FakeNotification.shown.map(({ title }) => title)).toEqual(["Review guide ready"]);
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    notifier.call("guide", guide);
+    expect(said).not.toHaveBeenCalled();
+    notifier.call("guide", { ...guide, Shown: false, Failure: "No model." });
+    expect(said.mock.calls).toMatchObject([
+      [{ type: "error", title: "Review guide failed", description: "Add a panel: No model." }],
+    ]);
+    expect(FakeNotification.shown).toHaveLength(1);
     notifier.stop();
   });
 });

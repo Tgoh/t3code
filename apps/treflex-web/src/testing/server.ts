@@ -31,7 +31,7 @@ import type { IAddress } from "../Infrastructure/address";
 import type { IChangedFilesCard } from "../Infrastructure/changedFilesMemory";
 import type { IStoredAttachment, IStoredDraft } from "../Infrastructure/draftMemory";
 import type { IRememberedModels } from "../Infrastructure/modelMemory";
-import type { INotificationShow } from "../Infrastructure/notifications";
+import type { IGuideNote, INotificationShow } from "../Infrastructure/notifications";
 import { changePendingKeys, settlePendingKeys } from "../Infrastructure/pendingKeys";
 import type { IPreferences } from "../Infrastructure/preferences";
 import type { IClosedTab } from "../Infrastructure/closedTabsMemory";
@@ -284,6 +284,7 @@ export async function connect({
     InApp: [] as boolean[],
     OnlyWhenNeeded: [] as boolean[],
     Notified: [] as INotificationShow[],
+    Guides: [] as IGuideNote[],
     Opened: [] as string[],
     Visited: [] as string[],
     Filtered: [] as string[][],
@@ -468,6 +469,7 @@ export async function connect({
             device.OnlyWhenNeeded.push(onlyWhenNeeded);
           },
           show: (_ctx: unknown, note: INotificationShow) => void device.Notified.push(note),
+          guide: (_ctx: unknown, note: IGuideNote) => void device.Guides.push(copy(note)),
           opened: (_ctx: unknown, threadId: string) => void device.Opened.push(threadId),
           visited: (_ctx: unknown, threadIds: string[]) => void device.Visited.push(...threadIds),
           filtered: (_ctx: unknown, threadIds: string[]) => void device.Filtered.push(threadIds),

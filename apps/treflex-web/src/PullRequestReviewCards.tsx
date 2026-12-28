@@ -348,6 +348,8 @@ export function LineCommentDraft(props: {
   /** Without it, it can only go to the agent. */
   onReview: (() => void) | null;
   onAgent: () => void;
+  agentLabel?: string;
+  agentPlaceholder?: string;
   onChange: (text: string) => void;
   onCancel: () => void;
   /** Read once: whether it was just begun, and takes the focus. */
@@ -382,7 +384,11 @@ export function LineCommentDraft(props: {
         rows={3}
         value={props.text}
         label={`Comment on lines ${props.place}`}
-        placeholder="Add a comment…"
+        placeholder={
+          props.onReview === null && props.agentPlaceholder !== undefined
+            ? props.agentPlaceholder
+            : "Add a comment…"
+        }
         onValueChange={(text) => props.onChange(text)}
         onKeyDown={(event) => onDraftKey(event, { Send: send, Cancel: () => props.onCancel() })}
         ref={(element) => {
@@ -396,11 +402,11 @@ export function LineCommentDraft(props: {
         </Button>
         <Show when={props.onReview !== null}>
           <Button size="xs" variant="outline" disabled={empty()} onClick={() => props.onAgent()}>
-            Add to agent
+            {props.agentLabel ?? "Add to agent"}
           </Button>
         </Show>
         <Button size="xs" disabled={empty()} onClick={send}>
-          {props.onReview === null ? "Add to agent" : "Add to review"}
+          {props.onReview === null ? (props.agentLabel ?? "Add to agent") : "Add to review"}
         </Button>
       </div>
     </div>

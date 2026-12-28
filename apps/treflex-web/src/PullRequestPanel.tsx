@@ -3,7 +3,11 @@
 // PullRequestsUnavailableState.tsx in apps/web/src/components/pullRequest.
 import { canEditPullRequestChangeRequest } from "@t3tools/client-runtime/pull-request-editing";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import type { PullRequestDetail } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  type PullRequestDetail,
+  sessionGrantsScope,
+} from "@t3tools/contracts";
 import { textDirection } from "@t3tools/shared/textDirection";
 import { Dynamic, type JSX } from "@solidjs/web";
 import {
@@ -42,6 +46,7 @@ import {
   MessageCircleQuestion,
   MessageSquare,
   RefreshCw,
+  ScrollText,
   TriangleAlert,
   Unlink2,
 } from "./icons";
@@ -51,6 +56,7 @@ import {
   type IPullRequestPanel,
   type IPullRequestTab,
   loadPullRequest,
+  pullRequestKey,
   refreshPullRequest,
   setPullRequestView,
 } from "./PullRequest";
@@ -100,6 +106,8 @@ import { PullRequestSummaryTab } from "./PullRequestSummaryTab";
 import { QUESTION_ADDED } from "./PullRequestTasks";
 import { PullRequestTimelineTab } from "./PullRequestTimelineTab";
 import { cancelEdit, editText, saveTitle } from "./PullRequestWriting";
+import { isWriting } from "./ReviewGuide";
+import { writeGuide } from "./ReviewGuides";
 import ThreadSession, { type IThreadSession } from "./ThreadSession";
 import { Badge } from "./ui/Badge";
 import { Button, buttonVariants } from "./ui/Button";
@@ -116,9 +124,11 @@ import { toastManager } from "./ui/toastStore";
 import { Toggle, ToggleGroup } from "./ui/ToggleGroup";
 
 const PullRequestCodeTab = lazy(() => import("./PullRequestCodeTab"));
+const ReviewGuideTab = lazy(() => import("./ReviewGuideTab"));
 
 const TABS: { Value: IPullRequestTab; Label: string }[] = [
   { Value: "summary", Label: "Summary" },
+  { Value: "guide", Label: "Guide" },
   { Value: "timeline", Label: "Timeline" },
   { Value: "code", Label: "Code" },
   { Value: "artifacts", Label: "Artifacts" },
@@ -299,6 +309,41 @@ function ThreadLinkItem(props: {
   );
 }
 
+function useGuidesEnabled() {
+  const environment = useEntity(useProvider(Environment));
+  return () => environment().Replica.Config?.settings.reviewGuidesEnabled === true;
+}
+
+function GuideMenuItem(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) {
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const dispatch = useDispatch();
+  const enabled = useGuidesEnabled();
+  const guide = () => environmentState().Local.Guides[pullRequestKey(props.panel.Reference)];
+  const writing = () => {
+    const held = guide();
+    return held !== undefined && isWriting(held);
+  };
+  const written = () => guide()?.Data?.guide != null;
+  const write = () => {
+    // A first guide has nothing on screen to say it's being written, so its tab says it.
+    if (!written()) void dispatch(setPullRequestView, props.panel.$Id, { Tab: "guide" });
+    void dispatch(writeGuide, environment, { ...props.panel.Reference }, props.detail.title);
+  };
+  return (
+    <Show
+      when={
+        enabled() && sessionGrantsScope(environmentState().Session, AuthOrchestrationOperateScope)
+      }
+    >
+      <MenuItem disabled={writing()} onClick={write}>
+        <ScrollText class="size-3.5" />
+        {writing() ? "Writing guide..." : written() ? "Rewrite guide" : "Write guide"}
+      </MenuItem>
+    </Show>
+  );
+}
+
 /** What can be asked of an agent about the pull request. */
 function TaskMenuItems(props: { work: IPullRequestWork; detail: PullRequestDetail }) {
   const terms = () => changeRequestTerms(props.detail.url);
@@ -452,6 +497,7 @@ function MoreMenu(props: {
               Refresh
             </MenuItem>
             <TaskMenuItems work={work} detail={props.detail} />
+            <GuideMenuItem panel={props.panel} detail={props.detail} />
             <MenuSeparator />
             <StateMenuItems panel={props.panel} detail={props.detail} standing={props.standing} />
             <MenuItem onClick={() => window.open(props.detail.url, "_blank", "noopener")}>
@@ -1044,8 +1090,10 @@ const foldedTabs = new Set<string>();
 function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) {
   const dispatch = useDispatch();
   const standing = usePullRequestStanding(props);
+  const guides = useGuidesEnabled();
   const tabs = createMemo(() =>
     TABS.filter(({ Value }) => {
+      if (Value === "guide") return guides();
       if (Value === "code") return props.detail.capabilities.diff;
       return Value !== "artifacts" || artifactsUrl(props.detail) !== null;
     }),
@@ -1060,6 +1108,7 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
       summary: foldedTabs.has(foldKey("summary")) && scrolled("summary"),
       timeline:
         foldedTabs.has(foldKey("timeline")) && scrolled(`timeline:${props.panel.TimelineOrder}`),
+      guide: false,
       code: false,
       artifacts: false,
     })),
@@ -1171,6 +1220,11 @@ function Loaded(props: { panel: IPullRequestPanel; detail: PullRequestDetail }) 
         >
           <Pane mounted={mounted("summary")} front={tab() === "summary"}>
             <PullRequestSummaryTab onScroll={(scroller) => onScroll("summary", scroller)} />
+          </Pane>
+          <Pane mounted={guides() && mounted("guide")} front={tab() === "guide"}>
+            <Suspended>
+              <ReviewGuideTab front={tab() === "guide"} />
+            </Suspended>
           </Pane>
           <Pane mounted={mounted("timeline")} front={tab() === "timeline"}>
             <PullRequestTimelineTab onScroll={(scroller) => onScroll("timeline", scroller)} />

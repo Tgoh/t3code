@@ -254,6 +254,8 @@ import {
 import { type IIssuesPage, openIssues, readIssues, selectedIssue } from "./IssuesPage";
 import { followPanels } from "./ProactivePanels";
 import { type IPullsPage, selectedPull } from "./PullRequestsPage";
+import type { IReviewGuide } from "./ReviewGuide";
+import { followGuide, followGuides, openGuide, showTour, tellOfGuide } from "./ReviewGuides";
 import { getDefaultScriptEdits, type IScriptEdits, threadScripts } from "./ScriptEdits";
 import { workflowParentId } from "./workflowOpening";
 import { shownPane } from "./workflowPane";
@@ -309,6 +311,8 @@ export interface IEnvironment extends Entity<IEnvironment> {
     /** Kept once it has shown, with its rows and tabs, as the Pull requests page is, unlike the other pages. */
     IssuesPage: IIssuesPage | null;
     PullRequestsPage: IPullsPage | null;
+    /** The review guides of the pull requests shown, by `pullRequestKey`. */
+    Guides: Record<string, IReviewGuide>;
     /** Unsent reasons for answers to workflow questions, by question. */
     WorkflowReasons: Record<string, string>;
     /** Workflow files edited here, by name. */
@@ -379,6 +383,7 @@ export function* newEnvironment(
     WorkflowsPage: null,
     IssuesPage: null,
     PullRequestsPage: null,
+    Guides: {},
     WorkflowReasons: {},
     WorkflowDrafts: {},
     Drafts: getDefaultDrafts(),
@@ -1809,6 +1814,15 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     else return;
     yield* syncAddress(draft, false);
   },
+  *"Guide/Follow"(draft, held) {
+    yield* followGuide(draft, held);
+  },
+  *"Guide/Arrived"(draft, { Reference }) {
+    yield* showTour(draft, Reference);
+  },
+  *"Guide/Settled"(draft, held) {
+    yield* tellOfGuide(draft, held);
+  },
   *"Issue/Written"(draft) {
     const { IssuesPage } = draft.Local;
     if (IssuesPage?.Shown === true) yield* handOff(readIssues(IssuesPage, false));
@@ -2041,7 +2055,10 @@ export const Config = action(function* Config(
   message: ResourceDeliveryOf<"Server/Config">,
 ): OpenGenerator {
   if (!isEnded(message)) {
+    const guides = () => draft.Replica.Config?.settings.reviewGuidesEnabled === true;
+    const guided = guides();
     applyConfigEvent(draft, message.Item);
+    if (!guided && guides()) yield* followGuides(draft);
     yield* followUsageScan(draft);
     const item = message.Item;
     yield* followWorkflows(draft);
@@ -2092,7 +2109,8 @@ export const Device = action(function* Device(
   message: ResourceDeliveryOf<"Notify/Device">,
 ) {
   if (isEnded(message)) return;
-  yield* handOff(selectThread(draft, message.Opened));
+  if ("OpenedGuide" in message) yield* handOff(openGuide(draft, message.OpenedGuide));
+  else yield* handOff(selectThread(draft, message.Opened));
 });
 
 export const Warning = action(function* Warning(

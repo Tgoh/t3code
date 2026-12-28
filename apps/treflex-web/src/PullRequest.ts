@@ -21,6 +21,7 @@ import {
   open,
   type OpenGenerator,
   openResource,
+  publishToNearest,
   type ResourceDeliveryOf,
 } from "treflex";
 
@@ -59,9 +60,26 @@ declare module "treflex" {
   interface ResourceRegistry {
     "PullRequest/Changes": { type: "pullRequestChanges" };
   }
+  interface MessageRegistry {
+    /** A pull request on screen, whose review guide its panels share. */
+    "Guide/Follow": IGuideFollow;
+  }
 }
 
-export type IPullRequestTab = "summary" | "timeline" | "code" | "artifacts";
+export interface IGuideFollow {
+  Reference: IPullRequestReference;
+  Title: string;
+  /** The commit its diff is shown at. */
+  Head: string;
+  /** Its Guide tab is in front. */
+  Front: boolean;
+  /** Its Guide tab just came on screen. */
+  Arrived: boolean;
+  /** The guide is to be read again. */
+  Read: boolean;
+}
+
+export type IPullRequestTab = "summary" | "guide" | "timeline" | "code" | "artifacts";
 export type IActivityOrder = "newest" | "oldest";
 export type IStackAction = Extract<
   PullRequestAction,
@@ -235,6 +253,7 @@ export const loadPullRequest = action(
     draft.SeenHead ??= detail.headSha ?? null;
     yield* followArtifacts(draft);
     yield* followCode(draft);
+    yield* followPanelGuide(draft, { Arrived: lastUpdatedAt === undefined, Read: true });
     if (yield* readsStacks(draft)) yield* handOff(loadStack(draft));
     if (draft.DefaultBranch === null) yield* handOff(loadDefaultBranch(draft));
     if (lastUpdatedAt === undefined) return;
@@ -243,6 +262,23 @@ export const loadPullRequest = action(
   },
   { whileRunning: "restart" },
 );
+
+export function* followPanelGuide(
+  draft: IPullRequestPanel,
+  { Arrived, Read }: { Arrived: boolean; Read: boolean },
+): ActionGenerator {
+  const { Detail, Tab } = draft;
+  const settings = (yield* getData(draft, "Replica"))?.Config?.settings;
+  if (Detail === null || settings?.reviewGuidesEnabled !== true) return;
+  yield* publishToNearest(draft, "Guide/Follow", {
+    Reference: { ...draft.Reference },
+    Title: Detail.title,
+    Head: draft.SeenHead ?? Detail.headSha ?? Detail.updatedAt,
+    Front: Tab === "guide",
+    Arrived: Arrived && Tab === "guide",
+    Read,
+  });
+}
 
 // Follows pullRequestStackReference in PullRequestDetailPanel.tsx.
 function* readsStacks(draft: IPullRequestPanel): ActionGenerator<boolean> {
@@ -341,9 +377,12 @@ export const setPullRequestView = action(function* setPullRequestView(
   draft: IPullRequestPanel,
   view: Partial<Omit<IPullRequestView, "Opened">>,
 ): ActionGenerator {
+  const before = draft.Tab;
   Object.assign(draft, view);
   yield* followArtifacts(draft);
   yield* followCode(draft);
+  if (draft.Tab === "guide" && before !== "guide")
+    yield* followPanelGuide(draft, { Arrived: true, Read: false });
 });
 
 export const setSectionOpen = action(function* setSectionOpen(
@@ -382,6 +421,7 @@ export function* followPullRequest(draft: IPullRequestPanel): ActionGenerator {
       action: Changes,
       params: pullRequestTarget(draft),
     });
+    yield* followPanelGuide(draft, { Arrived: true, Read: false });
   }
   if (!draft.Stale) return;
   draft.Stale = false;

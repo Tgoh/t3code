@@ -24,9 +24,7 @@ import {
 import { useDispatch, useEntity, useInFlight, useProvider, useSelect } from "treflex-solid";
 
 import { CUT_LINE_CSS, markCutLineNotes } from "./cutLineNotes";
-import { expandedFiles } from "./diffFileContents";
 import { DiffLoadingState } from "./DiffPanel";
-import { fileDiffPath } from "./diffRendering";
 import { diffTreeFiles, sameTreeFiles } from "./diffTree";
 import { DiffViewer, type IDiffJump, type IShownFile } from "./DiffViewer";
 import Environment from "./Environment";
@@ -59,7 +57,6 @@ import {
   loadMoreFiles,
   loadWithheld,
   pickCommit,
-  readDiffFile,
   retryDiff,
   revealDiffFile,
   setCodeView,
@@ -83,6 +80,7 @@ import {
   type IReviewMark,
   placeReview,
 } from "./pullRequestDiffFiles";
+import { failExpanding, useExpandFile } from "./pullRequestExpansion";
 import { linesTask } from "./pullRequestHandoffs";
 import { changeRequestTerms, Dot } from "./pullRequestLook";
 import { usePage } from "./PullRequestParts";
@@ -787,26 +785,11 @@ function CodeTab(props: { code: IPullRequestCode }) {
   const cutFiles = createMemo(
     () => new Set(files().flatMap((file) => (file.Cut ? [file.Entry.FileDiff] : []))),
   );
-  const failExpanding = (reason: string): never => {
-    toastManager.add({ type: "error", title: "Couldn't expand the diff", description: reason });
-    throw new Error(reason);
-  };
-  const loadFile = async (fileDiff: FileDiffMetadata) => {
-    if (cutFiles().has(fileDiff))
-      return failExpanding("Unchanged lines are unavailable in a file with cut lines.");
-    const newPath = fileDiffPath(fileDiff);
-    const contents = await dispatch(readDiffFile, panel().$Id, {
-      changeType: fileDiff.type,
-      oldPath: fileDiff.prevName ?? newPath,
-      newPath,
-    });
-    if (contents === undefined) throw new Error("The diff closed before its file was read.");
-    if ("Error" in contents) return failExpanding(contents.Error);
-    return (
-      expandedFiles(fileDiff, contents) ??
-      failExpanding("This file changed since the diff was loaded. Refresh the diff to expand it.")
-    );
-  };
+  const expand = useExpandFile();
+  const loadFile = async (fileDiff: FileDiffMetadata) =>
+    cutFiles().has(fileDiff)
+      ? failExpanding("Unchanged lines are unavailable in a file with cut lines.")
+      : expand(fileDiff, code().Commit);
   const onDrawn = (container: HTMLElement, instance: object) => {
     // One container is drawn again for other files.
     container.toggleAttribute(

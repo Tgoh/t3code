@@ -363,3 +363,10 @@ Bugs found in stock T3 Code (`apps/web`, `packages/client-runtime`, the server) 
 - **What goes wrong:** the focus is meant to return to the Edit title button. It ends up on the link that opens the issue on its host.
 - **Status:** reproduced on 2026-12-28, with the server's answers replaced by a stand-in; the cause wasn't looked into.
 - **Treflex:** not affected.
+
+## Review guides: the desktop notification's tag can be too long for Windows
+
+- **Where:** the `tag` in `onGuide` in `apps/web/src/components/pullRequest/guide/PullRequestGuideRunCoordinator.tsx`.
+- **What goes wrong:** the tag holds the pull request's whole key, which can pass the 64 characters Windows allows, so the notification wouldn't show.
+- **Status:** read in the code, not reproduced.
+- **Treflex:** not affected; the tag is shortened as a thread's is.
