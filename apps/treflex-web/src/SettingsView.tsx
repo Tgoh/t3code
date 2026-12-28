@@ -1,4 +1,3 @@
-import type { ResolvedKeybindingsConfig } from "@t3tools/contracts";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import {
   children as resolveChildren,
@@ -34,8 +33,7 @@ import Environment from "./Environment";
 import * as Icons from "./icons";
 import type { IWireArchivedShell } from "./Infrastructure/settings";
 import type { IWireProject } from "./Infrastructure/wire";
-import { keybindingGroups } from "./keybindingRows";
-import { formatShortcutKeyParts } from "./keybindings";
+import { KeybindingsSettings } from "./KeybindingsSettings";
 import { LabsNotice } from "./LabsNotice";
 import { LicensesSettings } from "./LicensesSettings";
 import { arrowStep, stepHighlight } from "./listNavigation";
@@ -85,8 +83,7 @@ import {
 } from "./ui/Combobox";
 import { DraftInput } from "./ui/DraftInput";
 import { Input } from "./ui/Input";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "./ui/InputGroup";
-import { Kbd, KbdGroup } from "./ui/Kbd";
+import { Kbd } from "./ui/Kbd";
 import {
   MenuPopup,
   MenuRadioGroup,
@@ -218,7 +215,7 @@ export function SettingsView(props: { page: string }) {
                 <ProjectsPage state={environmentState().Replica.Shell} />
               </Match>
               <Match when={page() === "keybindings"}>
-                <KeybindingsPage />
+                <KeybindingsSettings />
               </Match>
               <Match when={environmentState().Local.ArchivePage} keyed>
                 {(archive) => <ArchivedPage state={archive} />}
@@ -470,21 +467,24 @@ export function SettingsRowFrame(props: {
   settingId?: string;
   children?: JSX.Element;
 }) {
+  // Each is resolved once: reading the prop again would build a second copy that never mounts.
   const below = resolveChildren(() => props.children);
+  const description = resolveChildren(() => props.description);
+  const control = resolveChildren(() => props.control);
   return (
     <div class={below() ? "px-4 pt-3.5" : "px-4 py-3.5"} data-setting-id={props.settingId}>
       <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 max-md:grid-cols-[minmax(0,1fr)]">
         <div>
           <div class="flex flex-wrap items-center gap-2 text-[14px] font-medium">{props.title}</div>
-          <Show when={props.description}>
+          <Show when={description()}>
             <p class="mx-0 mt-0.5 mb-0 max-w-2xl text-[12px] leading-[1.45] text-muted-foreground">
-              {props.description}
+              {description()}
             </p>
           </Show>
         </div>
-        <Show when={props.control}>
+        <Show when={control()}>
           <div class="flex items-center justify-end gap-2 max-md:flex-wrap max-md:justify-start">
-            {props.control}
+            {control()}
           </div>
         </Show>
       </div>
@@ -1177,98 +1177,6 @@ const ProjectsPage = (props: { state: IShell }) => {
     </Shell>
   );
 };
-
-function KeybindingsPage() {
-  const environment = useProvider(Environment);
-  const environmentState = useEntity(environment);
-  const [query, setQuery] = createSignal("");
-  const groups = createMemo(() => {
-    const config = environmentState().Replica.Config;
-    if (config === null) return [];
-    const all = keybindingGroups(config.keybindings as unknown as ResolvedKeybindingsConfig);
-    const needle = query().trim().toLowerCase();
-    if (needle === "") return all;
-    return all
-      .map((group) => ({
-        ...group,
-        Rows: group.Rows.filter((row) =>
-          [row.Command, row.Label, row.Key, row.When, row.Source].some((field) =>
-            field.toLowerCase().includes(needle),
-          ),
-        ),
-      }))
-      .filter((group) => group.Rows.length > 0);
-  });
-  return (
-    <Show
-      when={environmentState().Replica.Config}
-      fallback={<p class={loading}>Loading keybindings…</p>}
-    >
-      {(config) => (
-        <>
-          <div class={toolbar}>
-            <InputGroup class="min-w-0 basis-full **:[input]:h-9 sm:flex-1 sm:**:[input]:h-8">
-              <InputGroupAddon>
-                <Icons.Search aria-hidden="true" class="size-3.5" />
-              </InputGroupAddon>
-              <InputGroupInput
-                size="sm"
-                type="search"
-                placeholder="Search keybindings"
-                aria-label="Search keybindings"
-                value={query()}
-                onInput={(event) => setQuery(event.currentTarget.value)}
-              />
-            </InputGroup>
-          </div>
-          <p class={note}>
-            Read-only here. Edit them in stock T3 Code or in{" "}
-            <code>{config().keybindingsConfigPath}</code>.
-          </p>
-          <For each={groups()}>
-            {(group) => (
-              <SettingsSection title={group.Title}>
-                <For each={group.Rows}>
-                  {(row) => (
-                    <SettingsRowFrame
-                      title={
-                        <span data-tip={row.Command}>
-                          {row.Label}
-                          <Show when={row.Source !== "Default"}>
-                            <Badge variant="outline" size="sm">
-                              {row.Source}
-                            </Badge>
-                          </Show>
-                        </span>
-                      }
-                      description={
-                        row.When === "" || row.Unassigned ? undefined : `When ${row.When}`
-                      }
-                      control={
-                        <Show
-                          when={!row.Unassigned}
-                          fallback={
-                            <span class="text-[12px] text-muted-foreground">Unassigned</span>
-                          }
-                        >
-                          <KbdGroup>
-                            <For each={formatShortcutKeyParts(row.Shortcut, navigator.platform)}>
-                              {(cap) => <Kbd>{cap}</Kbd>}
-                            </For>
-                          </KbdGroup>
-                        </Show>
-                      }
-                    />
-                  )}
-                </For>
-              </SettingsSection>
-            )}
-          </For>
-        </>
-      )}
-    </Show>
-  );
-}
 
 type IArchivedThread = IWireArchivedShell["threads"][number];
 
