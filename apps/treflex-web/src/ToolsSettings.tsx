@@ -68,13 +68,13 @@ import type { IWireSettingsPatch } from "./Infrastructure/settings";
 import type { IWireAgentServer } from "./Infrastructure/toolsSettings";
 import { McpServerDialog } from "./McpServerDialog";
 import { type IMcpSignIn, McpSignInDialog } from "./McpSignInDialog";
+import { useSessionSignIn } from "./McpSignInNotice";
 import { type ISettingPlace, OPEN_SETTING_EVENT, OPEN_THREAD_EVENT } from "./navigation";
 import { saveServerSettings } from "./Settings";
 import { MCP_SERVERS_ID } from "./settingsPages";
 import { SettingsRowFrame, SettingsSection } from "./SettingsView";
 import ToolsPage, {
   AgentServers,
-  completeSessionSignIn,
   completeSignIn,
   type IServerList,
   type ISignInSession,
@@ -86,7 +86,6 @@ import ToolsPage, {
   removeServer,
   serverFailures,
   signOutServer,
-  startSessionSignIn,
   startSignIn,
 } from "./ToolsPage";
 import {
@@ -178,8 +177,7 @@ function useTools() {
 
 export function ToolsSettings(props: { state: IToolsPage }) {
   const tools = useTools();
-  const environment = useProvider(Environment);
-  const environmentState = useEntity(environment);
+  const environmentState = useEntity(useProvider(Environment));
   const shell = useEntity(() => environmentState().Replica.Shell);
   const page = useEntity(() => props.state);
   const dispatch = useDispatch();
@@ -188,20 +186,16 @@ export function ToolsSettings(props: { state: IToolsPage }) {
   const [signingIn, setSigningIn] = createSignal<IMcpSignIn | null>(null);
   const configs = () => tools.settings()?.mcpServers ?? {};
   const names = createMemo(() => new Set(Object.keys(configs())));
-  const beginSignIn = (given: Omit<IMcpSignIn, "Started">) =>
-    setSigningIn({ ...given, Started: given.Start() });
-  const signIn = (server: string, projectId: string | null) =>
-    beginSignIn({
+  const signIn = (server: string, projectId: string | null) => {
+    const start = () => dispatch(startSignIn, props.state, server, projectId).catch(() => null);
+    setSigningIn({
       Server: server,
-      Start: () => dispatch(startSignIn, props.state, server, projectId).catch(() => null),
+      Start: start,
+      Started: start(),
       Complete: (address) => dispatch(completeSignIn, props.state, server, projectId, address),
     });
-  const signInThrough = (server: string, session: ISignInSession) =>
-    beginSignIn({
-      Server: server,
-      Start: () => dispatch(startSessionSignIn, environment, session, server).catch(() => null),
-      Complete: (address) => dispatch(completeSessionSignIn, environment, session, server, address),
-    });
+  };
+  const sessionSignIn = useSessionSignIn();
   /** A server just added at an address signs in as soon as it offers to. */
   const signInNext = async (server: string) => {
     const wanted = await dispatch(needsSignIn, props.state, server).catch(() => false);
@@ -242,7 +236,7 @@ export function ToolsSettings(props: { state: IToolsPage }) {
                 failure={failure()}
                 project={failure().projectId === null ? null : projectLabel(failure().projectId!)}
                 folder={failure().projectId === null ? null : folderOf(failure().projectId!)}
-                onSignIn={signInThrough}
+                onSignIn={(server, session) => setSigningIn(sessionSignIn(server, session))}
                 onRemove={setRemoving}
               />
             )}

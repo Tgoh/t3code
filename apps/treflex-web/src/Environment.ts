@@ -353,6 +353,8 @@ export interface IEnvironment extends Entity<IEnvironment> {
     FileDrafts: Record<string, IFileDraft>;
     /** Provider problems closed in any thread, by `providerStatusKey`, until the page reloads. */
     DismissedProviderStatuses: string[];
+    /** The server's time of the last sign-in to an MCP server from a thread, by `sessionSignInKey`. */
+    McpSignIns: Record<string, number>;
     /** What the prompt link opened last asks before it goes on. */
     LinkQuestion: ILinkQuestion | null;
   };
@@ -423,6 +425,7 @@ export function* newEnvironment(
     ClosedTabs: yield* storedClosedTabsEffect(),
     FileDrafts: {},
     DismissedProviderStatuses: [],
+    McpSignIns: {},
     LinkQuestion: null,
   });
   return yield* entity<IEnvironment>({

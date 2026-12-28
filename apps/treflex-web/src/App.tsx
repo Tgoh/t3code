@@ -74,6 +74,7 @@ import {
   useNavigation,
 } from "./navigation";
 import { LinkedPromptDialog } from "./LinkedPromptDialog";
+import { NoticeSignIns } from "./McpSignInNotice";
 import { createOverlayStack, OverlayContext } from "./overlays";
 import { CloneToasts } from "./ProjectClone";
 import { RecentThreadSwitcher } from "./RecentThreadSwitcher";
@@ -943,7 +944,9 @@ const EnvironmentMainBody = () => {
 const EnvironmentMain = (props: { state: IDictation }) => {
   return (
     <Dictation value={props.state}>
-      <EnvironmentMainBody />
+      <NoticeSignIns>
+        <EnvironmentMainBody />
+      </NoticeSignIns>
     </Dictation>
   );
 };
