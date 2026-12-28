@@ -254,7 +254,7 @@ describe("Open threads at your last message", () => {
     }
     expect(tops[0]).toBeGreaterThan(TURN_OFFSET);
     expect(tops.at(-1)).toBe(TURN_OFFSET);
-    expect(Math.min(...tops)).toBeGreaterThanOrEqual(0);
+    expect(Math.min(...tops)).toBe(TURN_OFFSET);
   });
 
   it("does so when the rows come after the thread is on screen", async () => {
@@ -311,13 +311,29 @@ describe("Open threads at your last message", () => {
     expect(view.top(1)).toBe(TURN_OFFSET - 200);
   });
 
-  it("opens at the end and follows it when the message is too near the end to reach the top", async () => {
+  it("holds a message too near the end until its reply carries it to the top, and no further", async () => {
     const server = await open(ON);
     await send(server, [...turns([12]), said(1)], "running");
     const view = show(server);
     await painted();
     expect(view.fromEnd()).toBe(0);
+    expect(view.top(1)).toBeGreaterThan(TURN_OFFSET);
+    expect(document.body.textContent).not.toContain("Scroll to end");
     await stream(server, 1, 1, 8);
+    expect(view.top(1)).toBe(TURN_OFFSET);
+    expect(view.fromEnd()).toBeGreaterThan(0);
+    expect(document.body.textContent).toContain("Scroll to end");
+  });
+
+  it("follows the end again once the reader goes there", async () => {
+    const server = await open(ON);
+    await send(server, turns([5, 12]), "running");
+    const view = show(server);
+    await painted();
+    [...document.querySelectorAll("button")]
+      .find((button) => button.textContent?.includes("Scroll to end"))!
+      .click();
+    await stream(server, 1, 13, 3);
     expect(view.fromEnd()).toBe(0);
   });
 
