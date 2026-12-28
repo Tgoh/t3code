@@ -46,6 +46,7 @@ import { uninstallAcpAgentEffect } from "./Infrastructure/acpRegistry";
 import {
   type IAddress,
   type IAddressView,
+  type IIssuesView,
   type IPullsView,
   stepBackEffect,
   writeAddressEffect,
@@ -66,6 +67,7 @@ import {
 } from "./Infrastructure/settings";
 import { ServerError, serverFailure } from "./Infrastructure/serverError";
 import { toast, toastFailure } from "./Infrastructure/toasts";
+import { leaveIssues, openIssues, placeIssue, restoredIssues, shownIssue } from "./IssuesPage";
 import { getDefaultLicensesPage, type ILicensesPage, loadLicenses } from "./LicensesPage";
 import { followStorage, getDefaultMaintenancePage, type IMaintenancePage } from "./MaintenancePage";
 import {
@@ -173,9 +175,12 @@ export function* showView(draft: IEnvironment, view: IAddressView | null): Actio
   const pane = paneOf(draft.Local.View);
   const file = fileOf(draft.Local.View);
   if (fileOf(next) !== file) yield* leaveFile(draft, file);
-  draft.Local.View = next?.Kind === "pulls" ? yield* placePulls(draft, next) : next;
+  if (next?.Kind === "issues") draft.Local.View = yield* placeIssues(draft, next);
+  else if (next?.Kind === "pulls") draft.Local.View = yield* placePulls(draft, next);
+  else draft.Local.View = next;
   yield* handOff(followPanels(draft));
-  const { PullRequestsPage: pulls } = draft.Local;
+  const { IssuesPage: issues, PullRequestsPage: pulls } = draft.Local;
+  if (next?.Kind !== "issues" && issues?.Shown === true) yield* handOff(leaveIssues(issues));
   if (next?.Kind !== "pulls" && pulls?.Shown === true) yield* handOff(leavePulls(pulls));
   const workflows = draft.Local.WorkflowsPage;
   if (yield* placePages(draft, next)) yield* loadPages(draft);
@@ -199,6 +204,25 @@ export function* showView(draft: IEnvironment, view: IAddressView | null): Actio
     draft.Local.Preferences.VoiceDestination === "server"
   )
     yield* handOff(loadModels(draft.Local.Dictation));
+}
+
+/** Makes the Issues page once and keeps it, and gives the view the issue it opens on. */
+function* placeIssues(
+  draft: IEnvironment,
+  { Selected }: IIssuesView,
+): ActionGenerator<IIssuesView> {
+  draft.Local.IssuesPage ??= yield* restoredIssues(draft.EnvironmentId);
+  const page = draft.Local.IssuesPage;
+  if (Selected !== null) yield* placeIssue(page, Selected, null, Selected.Key);
+  yield* handOff(openIssues(page, draft.Replica.Config !== null));
+  const shown = shownIssue(page);
+  return { Kind: "issues", Selected: shown === null ? null : { ...shown.Reference } };
+}
+
+/** Whether the server can list issues, or null until its config is read. */
+export function* issuesOn(draft: IEnvironment): SelectorGenerator<boolean | null> {
+  const environment = draft.Replica.Config?.environment;
+  return environment === undefined ? null : environment.capabilities.issues === true;
 }
 
 /** Makes the Pull requests page once and keeps it, and gives the view the pull request it opens on. */
@@ -292,7 +316,9 @@ export const loadPages = action(function* loadPages(draft: IEnvironment): Action
   yield* followMaintenance(draft);
   yield* followDiagnostics(draft);
   yield* followWorkflows(draft, { Again: true });
-  const { AccessPage, DevicesPage, PullRequestsPage, ScheduledTasksPage } = draft.Local;
+  const { AccessPage, DevicesPage, IssuesPage, PullRequestsPage, ScheduledTasksPage } = draft.Local;
+  if (IssuesPage?.Shown === true)
+    yield* handOff(openIssues(IssuesPage, draft.Replica.Config !== null));
   if (PullRequestsPage?.Shown === true) yield* handOff(openPulls(PullRequestsPage));
   if (DevicesPage !== null) yield* handOff(openDevices(DevicesPage));
   if (ScheduledTasksPage !== null) yield* handOff(openScheduledTasks(ScheduledTasksPage));

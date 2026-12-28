@@ -251,6 +251,7 @@ import {
   threadProjectId,
   Files,
 } from "./ThreadSession";
+import { type IIssuesPage, openIssues, readIssues } from "./IssuesPage";
 import { followPanels } from "./ProactivePanels";
 import type { IPullsPage } from "./PullRequestsPage";
 import { getDefaultScriptEdits, type IScriptEdits, threadScripts } from "./ScriptEdits";
@@ -305,7 +306,8 @@ export interface IEnvironment extends Entity<IEnvironment> {
     AccessPage: IAccessPage | null;
     DevicesPage: IDevicesPage | null;
     WorkflowsPage: IWorkflowsPage | null;
-    /** Kept once it has shown, with its rows and tabs, unlike the other pages. */
+    /** Kept once it has shown, with its rows and tabs, as the Pull requests page is, unlike the other pages. */
+    IssuesPage: IIssuesPage | null;
     PullRequestsPage: IPullsPage | null;
     /** Unsent reasons for answers to workflow questions, by question. */
     WorkflowReasons: Record<string, string>;
@@ -375,6 +377,7 @@ export function* newEnvironment(
     AccessPage: null,
     DevicesPage: null,
     WorkflowsPage: null,
+    IssuesPage: null,
     PullRequestsPage: null,
     WorkflowReasons: {},
     WorkflowDrafts: {},
@@ -1726,10 +1729,12 @@ export function* currentProjectId(draft: IEnvironment): SelectorGenerator<string
   return threadProjectId(draft.Replica, id, draft.Local.ThreadSessions[id]?.NewThreadProjectId);
 }
 
-/** The thread the command palette and the thread shortcuts act on. As in stock, the Workflows and Pull requests pages have none. */
+/** The thread the command palette and the thread shortcuts act on. As in stock, the Workflows, Issues and Pull requests pages have none. */
 export function* commandThreadId(draft: IEnvironment): SelectorGenerator<string | null> {
   const kind = draft.Local.View?.Kind;
-  return kind === "workflows" || kind === "pulls" ? null : draft.Local.SelectedThreadId;
+  return kind === "workflows" || kind === "issues" || kind === "pulls"
+    ? null
+    : draft.Local.SelectedThreadId;
 }
 
 /** The open thread's session when it has subagents for its panel to list. */
@@ -1794,6 +1799,15 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     const { View } = draft.Local;
     if (View?.Kind !== "workflows" || shownPane(View) === null) return;
     yield* showPane(draft, picked.RunId === null ? null : { ...picked });
+  },
+  *"Issues/Shown"(draft, { Reference }) {
+    if (draft.Local.View?.Kind !== "issues") return;
+    draft.Local.View.Selected = Reference === null ? null : { ...Reference };
+    yield* syncAddress(draft, false);
+  },
+  *"Issue/Written"(draft) {
+    const { IssuesPage } = draft.Local;
+    if (IssuesPage?.Shown === true) yield* handOff(readIssues(IssuesPage, false));
   },
   *"PullRequests/Shown"(draft, { Reference }) {
     if (draft.Local.View?.Kind !== "pulls") return;
@@ -2036,6 +2050,8 @@ export const Config = action(function* Config(
       yield* followMaintenance(draft);
       yield* followDiagnostics(draft);
       yield* handOff(followPanels(draft));
+      const { IssuesPage } = draft.Local;
+      if (IssuesPage?.Shown === true) yield* handOff(openIssues(IssuesPage, true));
     }
     // A file already invalid when the app connects arrives in the snapshot, not as a reload.
     const issues =

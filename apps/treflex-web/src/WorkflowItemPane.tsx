@@ -3,6 +3,7 @@ import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 import Environment from "./Environment";
 import { ExternalLink, Maximize2 } from "./icons";
+import type { IAddressView } from "./Infrastructure/address";
 import { IssuePanel } from "./IssuePanel";
 import { PullRequestPanel } from "./PullRequestPanel";
 import { Threadless } from "./PullRequestParts";
@@ -31,6 +32,11 @@ export function WorkflowItemPane(
     const held = reference()?.url ?? null;
     return isWebUrl(held) ? held : null;
   };
+  const ownPage = (): IAddressView | null => {
+    const { Issue, PullRequest } = pageState();
+    if ("Issue" in props.pane) return Issue && { Kind: "issues", Selected: { ...Issue.Reference } };
+    return PullRequest && { Kind: "pulls", Selected: { ...PullRequest.Reference } };
+  };
   const absent = () => {
     if (reference() !== null) return null;
     const runs = inbox().DetailRunIds.map((runId) => pageState().Details[runId]);
@@ -50,19 +56,14 @@ export function WorkflowItemPane(
       {...omit(props, "pane")}
       actions={
         <>
-          <Show when={"Issue" in props.pane ? null : pageState().PullRequest}>
-            {(panel) => (
+          <Show when={ownPage()}>
+            {(view) => (
               <Button
                 size="icon-xs"
                 variant="ghost"
                 aria-label="Open on its own page"
                 data-tip="Open on its own page"
-                onClick={() =>
-                  void dispatch(openView, environment, {
-                    Kind: "pulls",
-                    Selected: { ...panel().Reference },
-                  })
-                }
+                onClick={() => void dispatch(openView, environment, view())}
               >
                 <Maximize2 />
               </Button>

@@ -1,12 +1,15 @@
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 import { defineEffect, type Effect, implementation, type ResourceImplementation } from "treflex";
 
+import type { IIssueReference } from "./issues";
 import type { IPullRequestReference } from "./pullRequests";
 
 /** A page over the thread view; the thread stays in the address underneath it. */
 export type IAddressView =
   | { Kind: "settings"; Page: string }
   | { Kind: "usage" }
+  /** The Issues page, and the issue shown beside its list. */
+  | { Kind: "issues"; Selected: IIssueReference | null }
   /** The Pull requests page, and the pull request shown beside its list. */
   | { Kind: "pulls"; Selected: IPullRequestReference | null }
   | {
@@ -30,6 +33,7 @@ export type IAddressView =
       File: string | null;
     };
 
+export type IIssuesView = Extract<IAddressView, { Kind: "issues" }>;
 export type IPullsView = Extract<IAddressView, { Kind: "pulls" }>;
 export type IWorkflowsView = Extract<IAddressView, { Kind: "workflows" }>;
 
@@ -102,6 +106,24 @@ const shortParam = (value: string | null) => {
   return held === "" ? null : held;
 };
 
+const ISSUE_KEYS = {
+  ProjectId: "issueProject",
+  Tracker: "tracker",
+  Host: "issueHost",
+  Scope: "scope",
+  Key: "key",
+} as const satisfies Record<keyof IIssueReference, string>;
+
+function selectedIssue(params: URLSearchParams): IIssueReference | null {
+  const held = Object.entries(ISSUE_KEYS).map(([field, key]) => [
+    field,
+    shortParam(params.get(key)),
+  ]);
+  return held.some(([, value]) => value === null)
+    ? null
+    : (Object.fromEntries(held) as IIssueReference);
+}
+
 function selectedPull(params: URLSearchParams): IPullRequestReference | null {
   const [project, host, repository] = ["project", "host", "repository"].map((key) =>
     shortParam(params.get(key)),
@@ -116,6 +138,7 @@ const viewOf = (params: URLSearchParams): IAddressView | null => {
   const page = params.get("settings");
   if (page !== null) return { Kind: "settings", Page: page };
   if (params.has("usage")) return { Kind: "usage" };
+  if (params.has("issues")) return { Kind: "issues", Selected: selectedIssue(params) };
   if (params.has("pulls")) return { Kind: "pulls", Selected: selectedPull(params) };
   if (!params.has("workflows")) return null;
   const queue = params.get("workflows") === "queue";
@@ -153,6 +176,8 @@ const readAddress = (): IAddress => {
 const VIEW_KEYS = [
   "settings",
   "usage",
+  "issues",
+  ...Object.values(ISSUE_KEYS),
   "pulls",
   "project",
   "host",
@@ -172,7 +197,12 @@ const VIEW_KEYS = [
 function writeView(params: URLSearchParams, view: IAddressView) {
   if (view.Kind === "settings") params.set("settings", view.Page);
   else if (view.Kind === "usage") params.set("usage", "");
-  else if (view.Kind === "pulls") {
+  else if (view.Kind === "issues") {
+    params.set("issues", "");
+    if (view.Selected === null) return;
+    for (const [field, key] of Object.entries(ISSUE_KEYS))
+      params.set(key, view.Selected[field as keyof IIssueReference]);
+  } else if (view.Kind === "pulls") {
     params.set("pulls", "");
     if (view.Selected === null) return;
     params.set("project", view.Selected.ProjectId);

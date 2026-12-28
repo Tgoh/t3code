@@ -3,6 +3,13 @@ import type { Dispatcher } from "treflex-solid";
 
 import { copyText } from "./clipboard";
 import type { IPanelShortcuts } from "./Environment";
+import {
+  closeIssueTabs,
+  type IIssuesPage,
+  maximizeIssuesPanel,
+  shownIssue,
+  toggleIssuesPanel,
+} from "./IssuesPage";
 import type { IOverlayStack } from "./overlays";
 import { commandScriptId } from "./projectScripts";
 import { changeRequestTerms } from "./pullRequestLook";
@@ -155,8 +162,7 @@ function runTabShortcut(
   }
 }
 
-async function copyLink(url: string): Promise<void> {
-  const term = changeRequestTerms(url).singular;
+async function copyLink(url: string, term: string): Promise<void> {
   if (await copyText(url))
     toastManager.add({
       type: "success",
@@ -194,7 +200,38 @@ export function runPullsShortcut(
       const shown = pullOf(page);
       const url = shown?.Detail?.url ?? shown?.Url ?? null;
       if (!page.Panel.Open || url === null) return false;
-      void copyLink(url);
+      void copyLink(url, changeRequestTerms(url).singular);
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+/** Runs a command that acts on the tabs beside the Issues page's list. */
+export function runIssuesPanelShortcut(
+  command: KeybindingCommand,
+  page: IIssuesPage | null,
+  dispatch: Dispatcher,
+): boolean {
+  if (page === null || page.Panel.FrontId === null) return false;
+  switch (command) {
+    case "rightPanel.toggle":
+      void dispatch(toggleIssuesPanel, page);
+      return true;
+    case "rightPanel.toggleMaximized":
+      void dispatch(maximizeIssuesPanel, page);
+      return true;
+    case "rightPanel.close":
+      if (!page.Panel.Open) return false;
+      if (!askScreen(CLOSE_SELECTED_TABS_EVENT))
+        void dispatch(closeIssueTabs, page, [page.Panel.FrontId]);
+      return true;
+    case "thread.copyReference": {
+      const issue = shownIssue(page);
+      const url = issue?.Detail?.url ?? issue?.Url ?? null;
+      if (!page.Panel.Open || url === null) return false;
+      void copyLink(url, "issue");
       return true;
     }
     default:
