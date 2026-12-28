@@ -35,6 +35,7 @@ import {
   terminalLinks,
   terminalMetadataPath,
 } from "../terminalLinks";
+import { type ITerminalSelection, terminalSelection } from "../terminalSelection";
 import { connectionRuntime } from "./connection";
 import { failureText, followLive } from "./followItems";
 
@@ -57,6 +58,18 @@ export interface ITerminalView {
   /** "typed" grows the current match as the query lengthens, where "next" moves past it. */
   find(query: string, direction: "typed" | "next" | "previous"): void;
   clearFind(): void;
+  selection(): ITerminalSelection | null;
+  clearSelection(): void;
+  /** The selection just as the emulator copies it. */
+  selectedText(): string;
+  selectAll(): void;
+  scrollToBottom(): void;
+  /** Types `text` into the shell, marked as a paste for a program that asks for that. */
+  paste(text: string): void;
+  /** Shows a message of the app's among the output, on this screen only. */
+  print(message: string): void;
+  /** Whether the program in the shell gets this click, as one that tracks the mouse does. */
+  takesMouse(event: MouseEvent): boolean;
   focus(): void;
 }
 
@@ -202,6 +215,8 @@ export const terminalSession: ResourceImplementation<"terminalSession"> = async 
     disableStdin: true,
     fontFamily: fontFamily(),
     fontSize: font.Size,
+    // On a Mac it's on by default, and a right-click would replace what the menu is opened for.
+    rightClickSelectsWord: false,
     scrollback: 10_000,
     theme: terminalTheme(scheme),
   });
@@ -461,6 +476,40 @@ export const terminalSession: ResourceImplementation<"terminalSession"> = async 
       clearFind() {
         search.clearDecorations();
         terminal.clearSelection();
+      },
+      selection() {
+        const range = terminal.getSelectionPosition();
+        if (range === undefined) return null;
+        const { start, end } = range;
+        const rows: string[] = [];
+        for (let y = start.y; y <= end.y; y += 1) {
+          const line = terminal.buffer.active.getLine(y);
+          const from = y === start.y ? start.x : 0;
+          rows.push(line?.translateToString(true, from, y === end.y ? end.x : undefined) ?? "");
+        }
+        return terminalSelection(terminal.getSelection(), start.y, rows);
+      },
+      clearSelection() {
+        terminal.clearSelection();
+      },
+      selectedText() {
+        return terminal.getSelection();
+      },
+      selectAll() {
+        terminal.selectAll();
+      },
+      scrollToBottom() {
+        terminal.scrollToBottom();
+      },
+      paste(text) {
+        terminal.paste(text);
+      },
+      print(message) {
+        terminal.write(`\r\n[terminal] ${message}\r\n`);
+      },
+      takesMouse(event) {
+        const tracking = terminal.modes.mouseTrackingMode !== "none";
+        return tracking && !event.shiftKey && !event.ctrlKey && !event.metaKey;
       },
       focus() {
         terminal.focus();
