@@ -94,15 +94,7 @@ import { type IMenuAnchor, SplitRow } from "./ThreadDetailsSplitRow";
 import { MachineRow, WorkspaceRow } from "./ThreadDetailsWorkspace";
 import { createBranchPicker } from "./ThreadDetailsBranches";
 import { draftWorkspace } from "./newThreadWorkspace";
-import {
-  ICON_ACTION,
-  INERT_ROW,
-  LABEL,
-  ROW,
-  SECTION,
-  TINT,
-  UNDIVIDED_SECTION,
-} from "./threadDetailsStyles";
+import { ICON_ACTION, LABEL, ROW, SECTION, TINT, UNDIVIDED_SECTION } from "./threadDetailsStyles";
 import ThreadSession, { diffGitRepositories, openDiff } from "./ThreadSession";
 import { useTick } from "./AgentElapsed";
 import { Button } from "./ui/Button";
@@ -822,18 +814,9 @@ const Body = (props: IDetailsProps) => {
               </Show>
             </Show>
             <Show when={showsChanges()}>
-              <Show
-                when={isDraft()}
-                fallback={
-                  <button class={ROW} onClick={() => void dispatch(openDiff, session, null, null)}>
-                    <ChangesLabel totals={totals()} failed={statusError() !== null} />
-                  </button>
-                }
-              >
-                <div class={INERT_ROW}>
-                  <ChangesLabel totals={totals()} failed={statusError() !== null} />
-                </div>
-              </Show>
+              <button class={ROW} onClick={() => void dispatch(openDiff, session, null, null)}>
+                <ChangesLabel totals={totals()} failed={statusError() !== null} />
+              </button>
             </Show>
           </section>
         </Show>

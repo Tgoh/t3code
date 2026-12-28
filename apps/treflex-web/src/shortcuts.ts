@@ -115,13 +115,6 @@ export function createKeyDispatcher(input: {
   };
 }
 
-/** A new thread's page has no diff or browser. */
-const runsInDraft = (command: KeybindingCommand): boolean =>
-  command === "threadPanel.toggle" ||
-  command.startsWith("rightPanel.") ||
-  command.startsWith("terminal.") ||
-  commandScriptId(command) !== null;
-
 /** Runs a command that acts on the right panel's terminal while that terminal has focus. */
 function runTabShortcut(
   command: KeybindingCommand,
@@ -157,7 +150,7 @@ export function runPanelShortcut(
   dispatch: Dispatcher,
   owner: ITerminalOwner | null = null,
 ): boolean {
-  if (panels === null || (panels.IsDraft && !runsInDraft(command))) return false;
+  if (panels === null) return false;
   const session = panels.SessionId;
   const tab = owner === "right-panel" ? panels.TerminalTabId : null;
   if (tab !== null && runTabShortcut(command, session, tab, dispatch)) return true;

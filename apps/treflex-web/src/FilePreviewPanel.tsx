@@ -992,7 +992,7 @@ function WorkspaceFile(props: {
         <Show when={(large() && !mermaidRendered()) || copyable() !== null}>
           <CopyAction read={() => copyable() ?? readCopySource(copy)} />
         </Show>
-        <Show when={!isDraft && browser.offered() && opensInBrowser(path())}>
+        <Show when={browser.offered() && opensInBrowser(path())}>
           <SurfaceAction
             label="Open file in preview browser"
             onPress={() =>
