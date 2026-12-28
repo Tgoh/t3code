@@ -9,6 +9,11 @@
     "jsxImportSource": "@solidjs/web",
     "lib": ["ES2023", "ESNext.Disposable", "DOM", "DOM.Iterable"],
     "types": ["node"],
+    "paths": {
+      "~/lib/imageCanvas": ["../web/src/lib/imageCanvas.ts"],
+      "~/lib/imageCompression": ["./src/encodeCanvas.ts"],
+      "~/textDirection": ["../../packages/shared/src/textDirection.ts"]
+    },
     "plugins": [
       {
         "name": "@effect/language-service",

@@ -151,6 +151,23 @@ function earlyWorkerImports(): Plugin {
   };
 }
 
+/**
+ * Fails on a `~/` import that `resolve.alias` doesn't name. Vite would otherwise resolve one in a
+ * stock file by apps/web's own tsconfig.json, and bring React in unnoticed.
+ */
+function refuseStockAlias(): Plugin {
+  return {
+    name: "treflex-refuse-stock-alias",
+    enforce: "pre",
+    resolveId: {
+      filter: { id: /^~\// },
+      handler(source, importer) {
+        this.error(`${importer ?? "A file"} imports ${source}, which this client has no file for.`);
+      },
+    },
+  };
+}
+
 /** Writes dist/sw.js from src/sw.ts, with the build's file list and the shell to precache. */
 function serviceWorker(): Plugin {
   return {
@@ -196,6 +213,7 @@ function serviceWorker(): Plugin {
 
 export default defineConfig(({ mode }) => ({
   plugins: [
+    refuseStockAlias(),
     solidPlugin(),
     tailwindcss(),
     thirdPartyLicensesPlugin({
@@ -227,9 +245,23 @@ export default defineConfig(({ mode }) => ({
     },
   },
   // Pierre's diff worker splits its highlighter into chunks, which a classic worker can't load.
-  worker: { format: "es", plugins: () => [wholeCjkFontsOnly()] },
+  worker: { format: "es", plugins: () => [refuseStockAlias(), wholeCjkFontsOnly()] },
   // Without "browser", Node resolves solid-js and @solidjs/web to their server builds.
-  resolve: { conditions: ["browser"] },
+  resolve: {
+    conditions: ["browser"],
+    // What stock's tablePng.ts imports. The same three are in tsconfig.json's `paths`.
+    alias: [
+      {
+        find: /^~\/lib\/imageCanvas$/,
+        replacement: NodePath.resolve(import.meta.dirname, "../web/src/lib/imageCanvas.ts"),
+      },
+      {
+        find: /^~\/lib\/imageCompression$/,
+        replacement: NodePath.resolve(import.meta.dirname, "src/encodeCanvas.ts"),
+      },
+      { find: /^~\/textDirection$/, replacement: "@t3tools/shared/textDirection" },
+    ],
+  },
   ssr: { resolve: { conditions: ["browser"] } },
   test: {
     environment: "node",

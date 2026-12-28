@@ -54,6 +54,8 @@ import {
 } from "./fileLinks";
 import { draftFileResource } from "./filePreview";
 import { copyText } from "./clipboard";
+import { useFileDownload } from "./fileDownload";
+import { linkedFilePath } from "./Files";
 import { openContextMenuFromKeyboard } from "./contextMenuKey";
 import { MentionText, SecretChip, useOpenInPanel } from "./ContextChip";
 import { ContextRecordChip } from "./ContextRecordChip";
@@ -252,6 +254,12 @@ function FileChip(props: {
     void dispatch(openInEditor, environment, props.link.TargetPath, files.cwd() ?? null);
   const openInPanel = useOpenInPanel();
   const browser = useBrowserTab();
+  const download = useFileDownload();
+  const [folder, setFolder] = createSignal(false);
+  // A Mac app is a folder, so there's no file to save.
+  const isMacApp = () =>
+    props.link.FilePath.endsWith(".app") &&
+    environmentState().Replica.Config?.environment.platform.os === "darwin";
   const menuItems = () =>
     fileChipMenu({
       Link: props.link,
@@ -260,7 +268,23 @@ function FileChip(props: {
       EditorLabel: onHost() ? openInEditorLabel(environmentEditors()) : null,
       Browser: files.thread !== null && browser.offered() && opensInBrowser(props.link.FilePath),
       RevealLabel: onHost() ? revealLabel(environmentState().Replica.Config) : null,
+      Download: files.cwd() !== undefined && !folder() && !isMacApp(),
     });
+  const downloadLinked = () => {
+    const { FilePath: path, LookupPath: lookupPath } = props.link;
+    const threadId = files.thread?.().ThreadId;
+    const session =
+      threadId === undefined ? undefined : environmentState().Local.ThreadSessions[threadId];
+    const row = files.replyId();
+    const reply =
+      row === null || threadId === undefined ? null : { ThreadId: threadId, RowId: row };
+    download(
+      files.cwd()!,
+      session === undefined || lookupPath === undefined
+        ? path
+        : dispatch(linkedFilePath, session.$Id, path, lookupPath, reply),
+    );
+  };
   const runMenuItem = (item: IFileChipMenuItem) => {
     setMenu(null);
     if ("Value" in item) {
@@ -279,6 +303,7 @@ function FileChip(props: {
       });
     } else if (item.Id === "preview-media") setViewing(media());
     else if (item.Id === "open") openEditor();
+    else if (item.Id === "download") downloadLinked();
     else if (item.Id === "open-in-browser")
       browser.openFile({
         ThreadId: files.thread!().ThreadId,
@@ -335,6 +360,7 @@ function FileChip(props: {
             <PathIcon
               path={props.link.FilePath}
               cwd={files.cwd()}
+              onFolder={() => setFolder(true)}
               class="mr-[0.2em] inline size-[1em] align-[-0.125em]"
             />
             <span class="underline decoration-transparent decoration-1 underline-offset-[0.2em] transition-[text-decoration-color] duration-150 ease-[ease] group-hover/file:decoration-current">
@@ -1486,9 +1512,12 @@ function HeadingToken(props: ITokenProps) {
 
 function BlockquoteToken(props: ITokenProps) {
   return (
-    <blockquote data-alert={of<IAlertQuote>(props).Alert}>
+    <blockquote
+      role={of<IAlertQuote>(props).Alert === undefined ? undefined : "note"}
+      data-markdown-alert={of<IAlertQuote>(props).Alert}
+    >
       <Show when={of<IAlertQuote>(props).Alert}>
-        {(kind) => <p data-alert-label>{alertLabel(kind())}</p>}
+        {(kind) => <p data-markdown-alert-label>{alertLabel(kind())}</p>}
       </Show>
       <Blocks tokens={of<IAlertQuote>(props).tokens} />
     </blockquote>

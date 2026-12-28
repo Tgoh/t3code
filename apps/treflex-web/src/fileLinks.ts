@@ -233,7 +233,7 @@ export function fileChipAction(input: {
 }
 
 export type IFileChipMenuItem =
-  | { Id: "preview-media" | "open" | "open-in-browser" | "reveal"; Label: string }
+  | { Id: "preview-media" | "open" | "open-in-browser" | "reveal" | "download"; Label: string }
   | { Id: "copy-relative" | "copy-full"; Label: string; Value: string };
 
 // Follows showFileContextMenu and markdownFileCopyMenuItems in MarkdownFileLink.tsx and
@@ -248,6 +248,7 @@ export function fileChipMenu(input: {
   Browser: boolean;
   /** The reveal label, present when the file manager opens on this machine. */
   RevealLabel: string | null;
+  Download: boolean;
 }): IFileChipMenuItem[] {
   const { Link: link } = input;
   const relative = workspaceRelativeFilePath(link.FilePath, input.Cwd);
@@ -260,6 +261,7 @@ export function fileChipMenu(input: {
       ? [{ Id: "open-in-browser" as const, Label: "Open in integrated browser" }]
       : []),
     ...(input.RevealLabel === null ? [] : [{ Id: "reveal" as const, Label: input.RevealLabel }]),
+    ...(input.Download ? [{ Id: "download" as const, Label: "Download" }] : []),
     ...(relative === null
       ? []
       : [

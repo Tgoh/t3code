@@ -46,15 +46,19 @@ export async function downloadUrl(url: string, path: string): Promise<void> {
 export function useFileDownload() {
   const environment = useProvider(Environment);
   const dispatch = useDispatch();
-  return (cwd: string, path: string) => {
+  return (cwd: string, file: string | Promise<string | undefined>) => {
     let notice: string | undefined;
     const timer = setTimeout(() => {
       notice = toastManager.add({ type: "loading", title: "Preparing file download…" });
     }, 300);
     const save = async () => {
-      const url = await dispatch(signDownload, environment, cwd, path);
-      if (!url) throw new Error("Reconnect to the environment and try again.");
-      await downloadUrl(url, path);
+      const path = await file;
+      const signed =
+        path === undefined ? undefined : await dispatch(signDownload, environment, cwd, path);
+      if (path === undefined || signed === undefined)
+        throw new Error("Reconnect to the environment and try again.");
+      if ("Refused" in signed) throw new Error(signed.Refused);
+      await downloadUrl(signed.Url, path);
     };
     void save()
       .finally(() => {
