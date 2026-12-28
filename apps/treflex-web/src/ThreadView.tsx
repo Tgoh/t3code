@@ -81,6 +81,7 @@ import { type ISurfaceKind, surfaceActions } from "./surfaces";
 import { TerminalPanel, useTerminalMenuItem } from "./TerminalPanel";
 import { createDetailsStage, StageDetails } from "./detailsStage";
 import { CONTENT_COLUMN, ThreadBanners } from "./ThreadBanners";
+import { childrenWaiting } from "./threadNow";
 import { ThreadNow } from "./ThreadNowLines";
 import ThreadSession, {
   type IThreadSession,
@@ -248,6 +249,30 @@ function useTurnState() {
     if (status === "running" || status === "waiting") return status;
     return runless() ? "running" : null;
   };
+}
+
+// Follows ScrollToEndButton in apps/web/src/components/chat/TimelineOverlays.tsx.
+function ScrollToEnd(props: { onClick: () => void }) {
+  const waiting = useSelect(childrenWaiting, useProvider(ThreadSession));
+  return (
+    <Button
+      variant="glass"
+      size="xs"
+      class="absolute bottom-[calc(100%+var(--turn-status-height)+4px)] left-1/2 z-30 -translate-x-1/2"
+      onClick={() => props.onClick()}
+    >
+      <ChevronDown class="size-3.5" />
+      Scroll to end
+      <Show when={waiting()}>
+        {(label) => (
+          <span class="text-muted-foreground">
+            <span aria-hidden="true">· </span>
+            {label()}
+          </span>
+        )}
+      </Show>
+    </Button>
+  );
 }
 
 const ThreadConversationBody = (
@@ -969,15 +994,7 @@ const ThreadConversationBody = (
         </div>
         <div class={COMPOSER_LANE} ref={lane}>
           <Show when={!stuck()}>
-            <Button
-              variant="glass"
-              size="xs"
-              class="absolute bottom-[calc(100%+var(--turn-status-height)+4px)] left-1/2 z-30 -translate-x-1/2"
-              onClick={() => goToEnd("button")}
-            >
-              <ChevronDown class="size-3.5" />
-              Scroll to end
-            </Button>
+            <ScrollToEnd onClick={() => goToEnd("button")} />
           </Show>
           <TurnStatus state={turnState()} checklist={checklist()} />
           <For each={threadPendingOtherIds()}>

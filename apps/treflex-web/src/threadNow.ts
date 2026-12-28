@@ -136,7 +136,15 @@ export function* threadNow(draft: IThreadSession): SelectorGenerator<IThreadNow>
   };
 }
 
-// Follows forceStopThread in apps/web/src/components/chat/useForceStopThread.ts.
+// Follows waitingLabel in apps/web/src/components/chat/ThreadActivityBanners.tsx.
+/** What the scroll-to-end pill says about the subagents and side chats waiting on the user. */
+export function* childrenWaiting(draft: IThreadSession): SelectorGenerator<string | null> {
+  const { Children } = yield* select(threadNow, draft);
+  if (Children.length === 0) return null;
+  return Children.every((child) => child.SideChat) ? "Side chat waiting" : "Subagent waiting";
+}
+
+// Follows forceStopThread inapps/web/src/components/chat/useForceStopThread.ts.
 export function* stopAgent(target: IForceStop): OpenGenerator {
   const [failure, result] = yield* attempt(open(forceStopEffect(target)), ServerError);
   if (failure) {

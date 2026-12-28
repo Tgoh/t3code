@@ -84,7 +84,7 @@ Each item groups related gaps from `issues.md`, which lists them in full. They c
   - Built pages with parts missing: tracked folders and `t3.json` worktree commands in Projects; themes, fonts and the other display settings in Appearance; the archive's right-click menu.
 - **Usage.** In the limits view: pooling a provider's accounts.
 - **Voice input.** Cloud destinations, transcript cleanup, the dictionary, language, microphone and hardware settings, hold to talk, and dictating into a question's own answer and the comment cards.
-- **Chat and timeline.** The minimap, find in thread, and the scroll-to-end summary.
+- **Chat and timeline.** The minimap and find in thread.
 - **Device panel** (`apps/web/src/components/device`). A simulator or emulator in the right panel, which the launcher and the "+" menu list but disable, and a device in the floating player.
 - **Browser tab tools,** if this client ever runs in the desktop app, the only place stock has them: finding text in a page, annotating and picking elements, screenshots and recording, and muting a tab.
 
