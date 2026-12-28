@@ -75,6 +75,12 @@ export function* unloadedMatch(draft: IThreadSession): SelectorGenerator<IHistor
   return findRowId(thread, match.EntryId) === null ? thread.History : null;
 }
 
+/** Null when the thread isn't open. */
+function* lastSequence(draft: IThreadSession): SelectorGenerator<number | null> {
+  const thread = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
+  return thread === undefined ? null : thread.LastSequence;
+}
+
 function* searching(draft: IThreadSession): SelectorGenerator<boolean> {
   return yield* inFlight(searchFind, draft);
 }
@@ -205,8 +211,7 @@ export const searchFind = action(
     if (waitMs > 0) yield* open(delay(waitMs));
     const query = draft.Find?.Query.trim() ?? "";
     if (draft.Find === undefined || query === "") return;
-    const thread = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
-    draft.Find.Sequence = thread?.LastSequence ?? 0;
+    draft.Find.Sequence = (yield* select(lastSequence, draft)) ?? 0;
     const start = lands ? draft.Find.Start : startAt(draft.Find.Found?.Match ?? null);
     const [failure, found] = yield* attempt(
       open(
@@ -242,13 +247,13 @@ export const Refresh = action(function* refreshFind(draft: IThreadSession): Acti
     yield* stopTimer(Refresh, draft);
     return;
   }
-  const thread = (yield* getData(draft, "Replica"))?.OpenThreads[draft.ThreadId];
-  if (thread === undefined) {
+  const sequence = yield* select(lastSequence, draft);
+  if (sequence === null) {
     yield* closeFind(draft);
     return;
   }
   if (draft.Find.Found === null) return;
-  if (thread.LastSequence === draft.Find.Sequence || (yield* select(searching, draft))) return;
+  if (sequence === draft.Find.Sequence || (yield* select(searching, draft))) return;
   yield* handOff(searchFind(draft, "refresh"));
 });
 

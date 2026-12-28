@@ -183,5 +183,19 @@ Eight treflex builds on 2026-12-29, in the same Chrome against one server, on th
 | 29 December, `778c1ea1ca6`           | 153                    | 99                        | 37.2                |
 
 - **Typing.** CPU profiles of typing 44 characters, medians of 7: 30 ms before stock's editor, 56 ms with it, and about 70 ms after the message box's later work on 28 December.
-- **The stream.** It grew in small steps. The two largest costs the profiles name are `followOffers` copying state and the sidebar's row guard, about 11 ms a turn each. Builds without them timed the same as today's within the noise (133 ms against 141 and 134, medians of 8).
+- **The stream.** It grew in small steps. The two largest costs the profiles name in that last build are `followOffers` copying state (since fixed, see below) and the sidebar's row guard, about 11 ms a turn each. Builds without them timed the same as today's within the noise (133 ms against 141 and 134, medians of 8).
 - **Memory.** It grew with the code loaded at start, 2.45 to 6.35 MB, and with the state behind each sidebar row. The largest step, about 5 MB, came on 28 December between `3bc551c1d25` and `f837e580f48`.
+
+## State copied during a turn
+
+What treflex copies when an action reads state, before and after the reads that run while a reply streams took only the fields they use. One turn on a thread of about 430 turns with all its history paged in, and 113 threads in the sidebar, 2026-12-29.
+
+| Per turn                           | Before               | After              |
+| ---------------------------------- | -------------------- | ------------------ |
+| Objects copied, panels setting off | 296,700              | 1,298              |
+| Objects copied, panels setting on  | 279,577              | 1,214              |
+| Time copying, setting off and on   | 185 ms, 141 ms       | 1 ms, 1 ms         |
+| Scripting, no typing               | 686 ms (651-907)     | 655 ms (641-719)   |
+| All main-thread work, no typing    | 1,013 ms (974-1,316) | 893 ms (840-1,035) |
+
+The copying times come from unminified builds with counters in them, so they overstate a real turn's. The last two rows are medians and ranges of 8 alternating runs of production builds, without throttling and with the setting off. Scripting's fall is within the noise. All main-thread work was lower in 7 of the 8 pairs.
