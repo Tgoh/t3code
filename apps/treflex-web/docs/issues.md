@@ -127,7 +127,7 @@ A review of the client against treflex 0.3's and Solid 2's rules, merged with it
 ## Skipped for the prototype
 
 - Deferred work isn't opted into (`acceptDeferredWork`), and `deferredWork` isn't preserved across updates, so a fold never loads work on opening as stock's does.
-- History pages load older rows only, with no `throughEntryId` jump.
+- A jump into history loads every page down to its target (`threadJump.ts`). Stock asks for a detached page (`detach`), which leaves a gap when the target is far back.
 - `ServerSettings`' `automaticGitFetchInterval` and `providerHealthRefreshInterval` sit in the tree as `{_tag: "Millis", value}`, which `Wire<T>` doesn't describe. No patch treflex builds carries them; one that does must send that shape, since `decodePatch` rejects a plain number.
 - The timeline window follows its top row when that row moves, so a top row moved far down (`placeRow` on an ordinal change) would collapse the window to the tail until the sentinel grows it back. No known server path moves an old row.
 - A tool from an MCP server behind the Labs gateway shows its glyph, where stock shows the server's own icon (`McpServerIconsContext.tsx`, the `mcpServerIcons` RPC).

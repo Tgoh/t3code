@@ -2,8 +2,6 @@ import {
   type ActionGenerator,
   action,
   attempt,
-  CallCancelled,
-  EntityRemoved,
   getData,
   handOff,
   inFlight,
@@ -26,9 +24,9 @@ import {
 } from "./Infrastructure/commandEffects";
 import { delay } from "./Infrastructure/delay";
 import { ServerError } from "./Infrastructure/serverError";
-import { type IOpenThread, timelineItem } from "./OpenThread";
+import type { IOpenThread } from "./OpenThread";
+import { findRowId, loadBackTo, openFolds } from "./threadJump";
 import type { IThreadSession } from "./ThreadSession";
-import { attemptKey, attemptOf, attemptsByRoot } from "./timelineLayout";
 
 // Follows useThreadFind.ts and threadFindStore.ts in apps/web/src/components/chat.
 
@@ -69,25 +67,6 @@ export function stepWithin(found: IThreadMatches, delta: number): IThreadMatches
   };
 }
 
-/** The timeline row of a search's entry, which names a message by its own id. */
-export function findRowId(thread: IOpenThread, entryId: string): string | null {
-  return (
-    thread.Timeline.find((id) => {
-      const item = timelineItem(thread, id);
-      return (
-        id === entryId ||
-        (item !== undefined && "messageId" in item ? item.messageId === entryId : false)
-      );
-    }) ?? null
-  );
-}
-
-/** The search's name for a timeline row. */
-export function findEntryId(thread: IOpenThread, rowId: string): string {
-  const item = timelineItem(thread, rowId);
-  return item !== undefined && "messageId" in item ? item.messageId : rowId;
-}
-
 /** The history the current match is in, or null when its row is loaded or there's none to load. */
 export function* unloadedMatch(draft: IThreadSession): SelectorGenerator<IHistoryWindow | null> {
   const match = draft.Find?.Found?.Match;
@@ -108,17 +87,6 @@ export function* loadingMatch(draft: IThreadSession): SelectorGenerator<boolean>
 
 const startAt = (match: IFindMatch | null): IFindStart | null =>
   match === null ? null : { EntryId: match.EntryId, Occurrence: match.Occurrence };
-
-/** Opens what hides a match: its message's own fold, or that of an attempt a steer cut off. */
-function openFolds(draft: IThreadSession, thread: IOpenThread, match: IFindMatch) {
-  const id = findRowId(thread, match.EntryId);
-  const item = id === null ? undefined : timelineItem(thread, id);
-  if (id === null || item === undefined) return;
-  if (item.type === "user_message" || item.type === "user_input_request")
-    draft.ExpandedRows[id] = true;
-  const held = attemptOf(thread, attemptsByRoot(thread), item);
-  if (held?.Status === "superseded") draft.ExpandedRows[attemptKey(held.Id)] = true;
-}
 
 export const openFind = action(function* openFind(
   draft: IThreadSession,
@@ -210,33 +178,20 @@ function* land(draft: IThreadSession, loads: boolean): ActionGenerator {
     if (loads) yield* handOff(loadMatch(draft));
     return;
   }
-  openFolds(draft, thread, match);
+  openFolds(draft, thread, match.EntryId);
   find.Landed += 1;
 }
 
 /** Loads earlier messages back to the match, then shows it. */
 const loadMatch = action(function* loadMatch(draft: IThreadSession): OpenGenerator {
   const entryId = draft.Find?.Found?.Match?.EntryId;
-  for (;;) {
-    const history = yield* select(unloadedMatch, draft);
-    if (entryId === undefined || history === null) break;
-    const stopped = CallCancelled.about(loadTowards, history);
-    const [failure] = yield* attempt(
-      open(loadTowards(history, entryId)),
-      ServerError,
-      stopped,
-      // A snapshot that replaced the window, whose own is tried next.
-      EntityRemoved.about(loadTowards, history),
-    );
-    if (stopped.is(failure)) return;
-    // The reader can step on, search again or close find during the wait.
-    if (draft.Find?.Found?.Match?.EntryId !== entryId) return;
-    if (ServerError.is(failure)) {
-      draft.Find.Failed = true;
-      return;
-    }
-  }
-  yield* land(draft, false);
+  if (entryId === undefined) return;
+  // The reader can step on, search again or close find during the wait.
+  const wanted = () => draft.Find?.Found?.Match?.EntryId === entryId;
+  const outcome = yield* loadBackTo(draft, entryId, wanted);
+  if (outcome === "stopped" || draft.Find === undefined) return;
+  if (outcome === "failed") draft.Find.Failed = true;
+  else yield* land(draft, false);
 });
 
 /** A reader's own search scrolls to its match, and only a `step` loads the messages it's in. */
