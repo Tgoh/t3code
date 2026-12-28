@@ -1,5 +1,6 @@
 // Follows apps/web/src/components/device/deviceStreamSession.ts, and the layout functions at the top
 // of DeviceStreamView.tsx beside it.
+import type { DuoCommand } from "@t3tools/client-runtime/device/duo-control";
 import { createCanvasFrameSink } from "@t3tools/client-runtime/device/frame";
 import type { DeviceHubAccess } from "@t3tools/client-runtime/device/hub-access";
 import {
@@ -40,6 +41,10 @@ export interface IDeviceStreamState {
   MjpegGeneration: number;
   InputConnected: boolean;
   InputDetail: string | null;
+  /** The iPhone Duo's hinge and stands, which take one command at a time. */
+  DuoControl: { Pending: boolean; Requested: DuoCommand | null; Error: string | null };
+  /** The browser couldn't show the device in 3D. */
+  PhoneUnavailable: boolean;
 }
 
 /** A device's picture and input, from the call until the component that made it goes. */
@@ -58,8 +63,12 @@ export function createDeviceStream(device: IStreamedDevice) {
     MjpegGeneration: 0,
     InputConnected: false,
     InputDetail: null,
+    DuoControl: { Pending: false, Requested: null, Error: null },
+    PhoneUnavailable: false,
   };
   const [state, setState] = createSignal(held);
+  let frameListener: (() => void) | null = null;
+  let controlRejectedListener: (() => void) | null = null;
   let stopped = false;
   let refusals = 0;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -75,8 +84,13 @@ export function createDeviceStream(device: IStreamedDevice) {
       access: hubAccess(device.HostId),
       serveSimOnly: device.ServeSimOnly,
     },
-    createCanvasFrameSink(canvas),
+    createCanvasFrameSink(canvas, () => frameListener?.()),
     {
+      onDuoControl: ({ pending, requested, error }) => {
+        if (error !== null && error !== held.DuoControl.Error) controlRejectedListener?.();
+        update({ DuoControl: { Pending: pending, Requested: requested, Error: error } });
+      },
+      onDuoUnavailable: () => update({ PhoneUnavailable: true }),
       onStatus: (status, detail) => {
         if (status === "streaming") refusals = 0;
         update({
@@ -114,16 +128,37 @@ export function createDeviceStream(device: IStreamedDevice) {
     /** Takes touches, keys and button presses. */
     remote: client,
     canvas,
+    /** Told of each frame drawn on the canvas, which the 3D views copy. */
+    setFrameListener: (listener: (() => void) | null) => {
+      frameListener = listener;
+    },
+    /** Told when the device refuses a Duo command, so the 3D view drops the pose it was showing. */
+    setControlRejectedListener: (listener: (() => void) | null) => {
+      controlRejectedListener = listener;
+    },
+    markPhoneUnavailable: () => update({ PhoneUnavailable: true }),
     reconnect: () => {
       clearTimeout(retryTimer);
       refusals = 0;
       client.stop();
+      update({ PhoneUnavailable: false });
       client.start();
     },
   };
 }
 
 export type IDeviceStream = ReturnType<typeof createDeviceStream>;
+
+/**
+ * Whether a reconnect can go on showing the last frame. Only the canvas keeps one: the image that
+ * stands in for it goes blank.
+ */
+export const keepsFrame = (state: IDeviceStreamState): boolean =>
+  state.Status === "connecting" &&
+  state.HasFrame &&
+  state.InputConnected &&
+  state.Screen !== null &&
+  state.MjpegUrl === null;
 
 const isLandscape = (screen: DeviceScreenSize): boolean =>
   screen.orientation === "landscape_left" || screen.orientation === "landscape_right";
