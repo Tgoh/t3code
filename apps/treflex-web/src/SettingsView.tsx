@@ -112,6 +112,7 @@ import { Textarea } from "./ui/Textarea";
 import { scrollToSetting } from "./navigation";
 import { SnoozePresetsRow } from "./SnoozePresetsRow";
 import { SourceControlSettings } from "./SourceControlSettings";
+import { ToolsSettings } from "./ToolsSettings";
 import { TypographySettings } from "./TypographySettings";
 import { MicrophoneSettings } from "./MicrophoneSettings";
 import { EngineRows } from "./SpeechSettings";
@@ -250,6 +251,9 @@ export function SettingsView(props: { page: string }) {
               </Match>
               <Match when={environmentState().Local.DevicesPage} keyed>
                 {(devices) => <DevicesSettings state={devices} />}
+              </Match>
+              <Match when={environmentState().Local.ToolsPage} keyed>
+                {(tools) => <ToolsSettings state={tools} />}
               </Match>
               <Match when={environmentState().Local.SourceControlPage} keyed>
                 {(sourceControl) => <SourceControlSettings state={sourceControl} />}

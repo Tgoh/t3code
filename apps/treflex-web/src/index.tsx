@@ -180,6 +180,7 @@ import {
 import { terminalList } from "./Infrastructure/terminalList";
 import { terminalSession } from "./Infrastructure/terminalSession";
 import { textGeneratorImplementations } from "./Infrastructure/textGeneratorsImpl";
+import { toolsSettingsImplementations } from "./Infrastructure/toolsSettingsImpl";
 import { vcsStatus } from "./Infrastructure/vcsStatus";
 import { workflowImplementations, workflowRuns } from "./Infrastructure/workflowsImpl";
 import {
@@ -346,6 +347,9 @@ for (const settingsImpl of sourceControlSettingsImplementations) {
   runtime.registerImplementation(settingsImpl);
 }
 runtime.registerResourceType("windowReturn", windowReturn);
+for (const toolsImpl of toolsSettingsImplementations) {
+  runtime.registerImplementation(toolsImpl);
+}
 for (const maintenanceImpl of maintenanceImplementations) {
   runtime.registerImplementation(maintenanceImpl);
 }
