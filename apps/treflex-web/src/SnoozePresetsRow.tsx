@@ -19,6 +19,7 @@ import {
   followSaved,
   type IDurationUnit,
   type ISnoozeEditor,
+  type ISnoozePresets,
   openSnoozeEditor,
   presetsOf,
   removeSnoozeRow,
@@ -54,7 +55,8 @@ export function SnoozePresetsRow() {
   const now = () => new Date(environmentMinute());
   const [editor, setEditor] = createSignal<ISnoozeEditor>((held) => {
     const at = new Date(untrack(environmentMinute));
-    const saved = environmentPresets();
+    // A copy, because the store changes its list in place, under the one the editor holds.
+    const saved = JSON.parse(JSON.stringify(environmentPresets())) as ISnoozePresets;
     return held === undefined ? openSnoozeEditor(saved, at) : followSaved(held, saved, at);
   });
   const presets = () => presetsOf(editor());
