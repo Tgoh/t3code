@@ -251,9 +251,9 @@ import {
   threadProjectId,
   Files,
 } from "./ThreadSession";
-import { type IIssuesPage, openIssues, readIssues } from "./IssuesPage";
+import { type IIssuesPage, openIssues, readIssues, selectedIssue } from "./IssuesPage";
 import { followPanels } from "./ProactivePanels";
-import type { IPullsPage } from "./PullRequestsPage";
+import { type IPullsPage, selectedPull } from "./PullRequestsPage";
 import { getDefaultScriptEdits, type IScriptEdits, threadScripts } from "./ScriptEdits";
 import { workflowParentId } from "./workflowOpening";
 import { shownPane } from "./workflowPane";
@@ -1801,19 +1801,17 @@ export const EnvironmentReceiver = receiver("EnvironmentReceiver", {
     if (View?.Kind !== "workflows" || shownPane(View) === null) return;
     yield* showPane(draft, picked.RunId === null ? null : { ...picked });
   },
-  *"Issues/Shown"(draft, { Reference }) {
-    if (draft.Local.View?.Kind !== "issues") return;
-    draft.Local.View.Selected = Reference === null ? null : { ...Reference };
+  *"PagePanel/Changed"(draft) {
+    const { View, IssuesPage, PullRequestsPage } = draft.Local;
+    if (View?.Kind === "issues" && IssuesPage !== null) View.Selected = selectedIssue(IssuesPage);
+    else if (View?.Kind === "pulls" && PullRequestsPage !== null)
+      View.Selected = selectedPull(PullRequestsPage);
+    else return;
     yield* syncAddress(draft, false);
   },
   *"Issue/Written"(draft) {
     const { IssuesPage } = draft.Local;
     if (IssuesPage?.Shown === true) yield* handOff(readIssues(IssuesPage, false));
-  },
-  *"PullRequests/Shown"(draft, { Reference }) {
-    if (draft.Local.View?.Kind !== "pulls") return;
-    draft.Local.View.Selected = Reference === null ? null : { ...Reference };
-    yield* syncAddress(draft, false);
   },
   // Follows ThreadRouteView in apps/web/src/components/ThreadRouteView.tsx, which leaves a
   // missing thread for home, replacing its address.

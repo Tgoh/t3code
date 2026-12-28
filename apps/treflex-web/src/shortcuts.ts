@@ -3,23 +3,12 @@ import type { Dispatcher } from "treflex-solid";
 
 import { copyText } from "./clipboard";
 import type { IPanelShortcuts } from "./Environment";
-import {
-  closeIssueTabs,
-  type IIssuesPage,
-  maximizeIssuesPanel,
-  shownIssue,
-  toggleIssuesPanel,
-} from "./IssuesPage";
+import { type IIssuesPage, shownIssue } from "./IssuesPage";
 import type { IOverlayStack } from "./overlays";
+import { closePageTabs, type IPagePanel, maximizePagePanel, togglePagePanel } from "./PagePanel";
 import { commandScriptId } from "./projectScripts";
 import { changeRequestTerms } from "./pullRequestLook";
-import {
-  closePulls,
-  type IPullsPage,
-  maximizePulls,
-  pullOf,
-  togglePulls,
-} from "./PullRequestsPage";
+import { type IPullsPage, pullOf } from "./PullRequestsPage";
 import { DIFF_SURFACE } from "./RightPanel";
 import { addTerminal, cycleShell, toggleTerminal } from "./Terminal";
 import { toastManager } from "./ui/toastStore";
@@ -177,35 +166,43 @@ async function copyLink(url: string, term: string): Promise<void> {
     });
 }
 
+function runPagePanelShortcut(
+  command: KeybindingCommand,
+  panel: IPagePanel,
+  dispatch: Dispatcher,
+): boolean {
+  if (panel.FrontId === null) return false;
+  switch (command) {
+    case "rightPanel.close":
+      if (!panel.Open) return false;
+      if (!askScreen(CLOSE_SELECTED_TABS_EVENT))
+        void dispatch(closePageTabs, panel, [panel.FrontId]);
+      return true;
+    case "rightPanel.toggle":
+      void dispatch(togglePagePanel, panel);
+      return true;
+    case "rightPanel.toggleMaximized":
+      void dispatch(maximizePagePanel, panel);
+      return true;
+    default:
+      return false;
+  }
+}
+
 /** Runs a command that acts on the pull request beside the Pull requests page's list. */
 export function runPullsShortcut(
   command: KeybindingCommand,
   page: IPullsPage | null,
   dispatch: Dispatcher,
 ): boolean {
-  const front = page?.Panel.FrontId ?? null;
-  if (page === null || front === null) return false;
-  switch (command) {
-    case "rightPanel.close":
-      if (!page.Panel.Open) return false;
-      if (!askScreen(CLOSE_SELECTED_TABS_EVENT)) void dispatch(closePulls, page.$Id, [front]);
-      return true;
-    case "rightPanel.toggle":
-      void dispatch(togglePulls, page.$Id);
-      return true;
-    case "rightPanel.toggleMaximized":
-      void dispatch(maximizePulls, page.$Id);
-      return true;
-    case "thread.copyReference": {
-      const shown = pullOf(page);
-      const url = shown?.Detail?.url ?? shown?.Url ?? null;
-      if (!page.Panel.Open || url === null) return false;
-      void copyLink(url, changeRequestTerms(url).singular);
-      return true;
-    }
-    default:
-      return false;
-  }
+  if (page === null) return false;
+  if (command !== "thread.copyReference")
+    return runPagePanelShortcut(command, page.Panel, dispatch);
+  const shown = pullOf(page);
+  const url = shown?.Detail?.url ?? shown?.Url ?? null;
+  if (url === null) return false;
+  void copyLink(url, changeRequestTerms(url).singular);
+  return true;
 }
 
 /** Runs a command that acts on the tabs beside the Issues page's list. */
@@ -214,29 +211,14 @@ export function runIssuesPanelShortcut(
   page: IIssuesPage | null,
   dispatch: Dispatcher,
 ): boolean {
-  if (page === null || page.Panel.FrontId === null) return false;
-  switch (command) {
-    case "rightPanel.toggle":
-      void dispatch(toggleIssuesPanel, page);
-      return true;
-    case "rightPanel.toggleMaximized":
-      void dispatch(maximizeIssuesPanel, page);
-      return true;
-    case "rightPanel.close":
-      if (!page.Panel.Open) return false;
-      if (!askScreen(CLOSE_SELECTED_TABS_EVENT))
-        void dispatch(closeIssueTabs, page, [page.Panel.FrontId]);
-      return true;
-    case "thread.copyReference": {
-      const issue = shownIssue(page);
-      const url = issue?.Detail?.url ?? issue?.Url ?? null;
-      if (!page.Panel.Open || url === null) return false;
-      void copyLink(url, "issue");
-      return true;
-    }
-    default:
-      return false;
-  }
+  if (page === null) return false;
+  if (command !== "thread.copyReference")
+    return runPagePanelShortcut(command, page.Panel, dispatch);
+  const issue = shownIssue(page);
+  const url = issue?.Detail?.url ?? issue?.Url ?? null;
+  if (url === null) return false;
+  void copyLink(url, "issue");
+  return true;
 }
 
 export function runPanelShortcut(

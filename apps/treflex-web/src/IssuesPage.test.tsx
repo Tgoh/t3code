@@ -13,20 +13,18 @@ import type { IWireShellItem } from "./Infrastructure/wire";
 import { moveIssue } from "./IssueWriting";
 import {
   changeIssueView,
-  closeIssueTabs,
   deleteIssueView,
   type IIssuesPage,
   issueListOf,
   loadMoreIssues,
-  openPageIssue,
   refreshIssues,
   saveIssueView,
   setIssuePreferences,
   shownIssue,
   submitIssueSearch,
-  toggleIssuesPanel,
 } from "./IssuesPage";
 import { IssuesView } from "./IssuesView";
+import { closePageTabs, openPageIssue, togglePagePanel } from "./PagePanel";
 import { surfaceId } from "./RightPanel";
 import { openView } from "./Settings";
 import { runIssuesPanelShortcut } from "./shortcuts";
@@ -159,7 +157,13 @@ async function issuesApp(options: IConnectOptions = {}) {
       await settled();
     },
     open: async (number: number) => {
-      await app.runtime.dispatch(openPageIssue, page().$Id, reference(number), null, `#${number}`);
+      await app.runtime.dispatch(
+        openPageIssue,
+        page().Panel,
+        reference(number),
+        null,
+        `#${number}`,
+      );
       await settled();
     },
     due: async () => {
@@ -325,12 +329,12 @@ describe("the issues beside the list", () => {
     await app.open(2);
     expect(app.address.view).toEqual({ Kind: "issues", Selected: reference(2) });
     expect(app.address.history.entries).toHaveLength(entries);
-    await app.runtime.dispatch(closeIssueTabs, app.pageId(), [
+    await app.runtime.dispatch(closePageTabs, app.page().Panel, [
       surfaceId(app.page().Panel.Surfaces[1]!),
     ]);
     await settled();
     expect(app.address.view).toEqual({ Kind: "issues", Selected: reference(1) });
-    await app.runtime.dispatch(toggleIssuesPanel, app.pageId());
+    await app.runtime.dispatch(togglePagePanel, app.page().Panel);
     await settled();
     expect(app.address.view).toEqual({ Kind: "issues", Selected: null });
   });

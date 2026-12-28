@@ -24,7 +24,6 @@ import {
   open,
   type OpenGenerator,
   openResource,
-  publishToNearest,
   type ResourceDeliveryOf,
   select,
   type SelectorGenerator,
@@ -43,30 +42,11 @@ import {
   storeListPreferencesEffect,
 } from "./Infrastructure/pullRequestList";
 import type { IPullRequestReference } from "./Infrastructure/pullRequests";
-import { rememberedPanelEffect, rememberPanelEffect } from "./Infrastructure/rightPanelMemory";
 import { ServerError } from "./Infrastructure/serverError";
-import {
-  followPullRequest,
-  getDefaultPullRequestPanel,
-  type IPullRequestPanel,
-  loadPullRequest,
-  pullRequestKey,
-  unfollowPullRequest,
-} from "./PullRequest";
+import { followFront, type IPagePanel, restoredPagePanel } from "./PagePanel";
+import { type IPullRequestPanel, loadPullRequest } from "./PullRequest";
 import { pullsLogic } from "./pullsLoader";
-import {
-  bringForward,
-  getDefaultRightPanel,
-  hidePanel,
-  type IRightPanel,
-  movedOrder,
-  openSurface,
-  pullRequestsOf,
-  removeSurfaces,
-  shownSurface,
-  surfaceId,
-  surfaceOf,
-} from "./RightPanel";
+import { shownSurface } from "./RightPanel";
 import { pullRequestListPreferences, type PullRequestListPreferences } from "./stockFiles";
 import type { IListedStat, IPullsShown } from "./pullsLogic";
 import type { PullRequestListOverride, PullRequestQuickAction } from "./stockPullRequests";
@@ -78,14 +58,7 @@ declare module "treflex" {
   interface ResourceRegistry {
     "PullRequests/Changes": { type: "pullRequestChanges" };
   }
-  interface MessageRegistry {
-    /** Which pull request shows beside the page's list, or none. */
-    "PullRequests/Shown": { Reference: IPullRequestReference | null };
-  }
 }
-
-/** Stands for a thread's id where the device remembers panels. */
-const PANEL_ID = "pull-requests";
 
 /** One short of a hundred: a host is asked for one more than this, and GitHub serves a hundred at once. */
 export const PULLS_PAGE = 99;
@@ -142,10 +115,13 @@ export interface IPullsPage extends Entity<IPullsPage> {
   /** The searches and filters saved on this device. */
   Views: ISavedPullRequestView[];
   /** The pull requests open beside the list, which are its only tabs. */
-  Panel: IRightPanel;
+  Panel: IPagePanel;
 }
 
-export const getDefaultPullsPage = (environmentId: string): Omit<IPullsPage, "$Id"> => ({
+export const getDefaultPullsPage = (
+  environmentId: string,
+  panel: IPagePanel,
+): Omit<IPullsPage, "$Id"> => ({
   EnvironmentId: environmentId,
   Shown: false,
   Preferences: { involvement: "all", state: "open" },
@@ -161,7 +137,7 @@ export const getDefaultPullsPage = (environmentId: string): Omit<IPullsPage, "$I
   Acting: {},
   Refreshing: false,
   Views: [],
-  Panel: getDefaultRightPanel(),
+  Panel: panel,
 });
 
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -462,26 +438,11 @@ const Changes = action(function* Changes(
 
 /** Makes the page as this device left it: its filters, saved views and tabs. */
 export function* restoredPulls(environmentId: string): ActionGenerator<IPullsPage> {
-  const page = yield* entity<IPullsPage>(getDefaultPullsPage(environmentId));
+  const panel = yield* restoredPagePanel(environmentId, "pull-requests");
+  const page = yield* entity<IPullsPage>(getDefaultPullsPage(environmentId, panel));
   page.Preferences = yield* storedListPreferencesEffect();
   page.Sent = typedText(page.Preferences);
   page.Views = yield* storedPullRequestViewsEffect();
-  const held = yield* rememberedPanelEffect({ ThreadId: PANEL_ID });
-  if (held === null) return page;
-  for (const surface of held.Surfaces) {
-    if (surface.Kind !== "pullRequest") continue;
-    const { Reference, Url, Tab } = surface;
-    const panel = getDefaultPullRequestPanel(environmentId, Reference, Url, false, Tab);
-    page.Panel.Surfaces.push({
-      Kind: "pullRequest",
-      Panel: yield* entity<IPullRequestPanel>(panel),
-    });
-  }
-  const front = surfaceOf(page.Panel, held.FrontId) ?? page.Panel.Surfaces[0];
-  page.Panel.FrontId = front === undefined ? null : surfaceId(front);
-  page.Panel.Open = held.Open && front !== undefined;
-  page.Panel.Maximized = held.Maximized;
-  page.Panel.Width = held.Width;
   return page;
 }
 
@@ -489,13 +450,14 @@ export function* restoredPulls(environmentId: string): ActionGenerator<IPullsPag
 export const openPulls = action(function* openPulls(draft: IPullsPage): ActionGenerator {
   if (!draft.Shown) {
     draft.Shown = true;
+    draft.Panel.Live = true;
     yield* openResource(draft, "PullRequests/Changes", {
       type: "pullRequestChanges",
       action: Changes,
       params: { EnvironmentId: draft.EnvironmentId, Reference: null },
     });
   }
-  yield* followShown(draft);
+  yield* followFront(draft.Panel);
   if (draft.List === null) yield* ask(draft);
   else yield* readAgain(draft);
 });
@@ -504,8 +466,9 @@ export const openPulls = action(function* openPulls(draft: IPullsPage): ActionGe
 export const leavePulls = action(function* leavePulls(draft: IPullsPage): ActionGenerator {
   if (!draft.Shown) return;
   draft.Shown = false;
+  draft.Panel.Live = false;
   yield* closeResource(draft, "PullRequests/Changes");
-  yield* followShown(draft);
+  yield* followFront(draft.Panel);
 });
 
 export function pullOf(page: IPullsPage): IPullRequestPanel | null {
@@ -513,123 +476,11 @@ export function pullOf(page: IPullsPage): IPullRequestPanel | null {
   return shown?.Kind === "pullRequest" ? shown.Panel : null;
 }
 
-function* followShown(draft: IPullsPage): ActionGenerator {
-  const shown = draft.Shown ? pullOf(draft) : null;
-  for (const panel of pullRequestsOf(draft.Panel))
-    if (panel !== shown) yield* unfollowPullRequest(panel);
-  if (shown !== null) yield* followPullRequest(shown);
+/** The pull request on screen beside the list, as the address names it. */
+export function selectedPull(page: IPullsPage): IPullRequestReference | null {
+  const shown = pullOf(page);
+  return shown === null ? null : { ...shown.Reference };
 }
-
-function* storeTabs(draft: IPullsPage): ActionGenerator {
-  const { Open, Maximized, Width, FrontId } = draft.Panel;
-  const tabs = pullRequestsOf(draft.Panel);
-  yield* rememberPanelEffect({
-    ThreadId: PANEL_ID,
-    Panel:
-      tabs.length === 0 && Width === null
-        ? null
-        : {
-            Open,
-            Maximized,
-            Width,
-            FrontId,
-            Surfaces: tabs.map(({ Reference, Url, FromList, Tab }) => ({
-              Kind: "pullRequest",
-              Reference: { ...Reference },
-              Url,
-              FromList,
-              Tab,
-            })),
-          },
-  });
-}
-
-function* tabsChanged(draft: IPullsPage): ActionGenerator {
-  yield* storeTabs(draft);
-  yield* followShown(draft);
-  const shown = pullOf(draft);
-  yield* publishToNearest(draft, "PullRequests/Shown", {
-    Reference: shown === null ? null : { ...shown.Reference },
-  });
-}
-
-/** Puts a pull request in front, in the tab that has it or a new one, before the page shows. */
-export function* placePull(
-  draft: IPullsPage,
-  reference: IPullRequestReference,
-  url: string | null,
-): ActionGenerator {
-  const key = pullRequestKey(reference);
-  const held = pullRequestsOf(draft.Panel).find((tab) => pullRequestKey(tab.Reference) === key);
-  const panel =
-    held ??
-    (yield* entity<IPullRequestPanel>(
-      getDefaultPullRequestPanel(draft.EnvironmentId, reference, url, false),
-    ));
-  openSurface(draft.Panel, { Kind: "pullRequest", Panel: panel });
-  yield* storeTabs(draft);
-}
-
-export const openPull = action(function* openPull(
-  draft: IPullsPage,
-  reference: IPullRequestReference,
-  url: string | null,
-): ActionGenerator {
-  yield* placePull(draft, reference, url);
-  yield* tabsChanged(draft);
-});
-
-export const showPull = action(function* showPull(draft: IPullsPage, id: string): ActionGenerator {
-  if (surfaceOf(draft.Panel, id) === null) return;
-  bringForward(draft.Panel, id);
-  yield* tabsChanged(draft);
-});
-
-export const closePulls = action(function* closePulls(
-  draft: IPullsPage,
-  ids: string[],
-): ActionGenerator {
-  for (const id of ids) {
-    const surface = surfaceOf(draft.Panel, id);
-    if (surface?.Kind === "pullRequest") yield* unfollowPullRequest(surface.Panel);
-  }
-  removeSurfaces(draft.Panel, ids);
-  if (!draft.Panel.Open) draft.Panel.Maximized = false;
-  yield* tabsChanged(draft);
-});
-
-export const movePulls = action(function* movePulls(
-  draft: IPullsPage,
-  ids: string[],
-  targetId: string,
-): ActionGenerator {
-  const order = movedOrder(draft.Panel.Surfaces.map(surfaceId), ids, targetId);
-  if (order === null) return;
-  draft.Panel.Surfaces = order.map((id) => surfaceOf(draft.Panel, id)!);
-  yield* storeTabs(draft);
-});
-
-/** Hides the tabs, or brings back the ones that were open. */
-export const togglePulls = action(function* togglePulls(draft: IPullsPage): ActionGenerator {
-  if (draft.Panel.Open) hidePanel(draft.Panel);
-  else if (draft.Panel.FrontId !== null) draft.Panel.Open = true;
-  yield* tabsChanged(draft);
-});
-
-export const maximizePulls = action(function* maximizePulls(draft: IPullsPage): ActionGenerator {
-  if (draft.Panel.FrontId === null) return;
-  draft.Panel.Maximized = !(draft.Panel.Open && draft.Panel.Maximized);
-  draft.Panel.Open = true;
-  yield* tabsChanged(draft);
-});
-
-export const resizePulls = action(function* resizePulls(
-  draft: IPullsPage,
-  width: number,
-): ActionGenerator {
-  draft.Panel.Width = width;
-  yield* storeTabs(draft);
-});
 
 /** The rows as the page shows them, and what it says about them. */
 export function* pullsShown(page: IPullsPage): SelectorGenerator<IPullsShown> {

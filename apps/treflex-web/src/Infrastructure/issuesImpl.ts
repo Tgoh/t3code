@@ -11,7 +11,6 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { implementation, type ResourceImplementation } from "treflex";
 
-import { errorText } from "../errorText";
 import { inEnvironment } from "./commandsImpl";
 import { followLive } from "./followItems";
 import {
@@ -26,7 +25,7 @@ import {
   reactOnIssueEffect,
   updateIssueEffect,
 } from "./issues";
-import { isServerError, serverFailure } from "./serverError";
+import { orderedWrites } from "./orderedWrites";
 
 const refOf = ({ ProjectId: projectId, Tracker, Host, Scope, Key }: IIssueReference) => ({
   projectId: ProjectId.make(projectId),
@@ -83,23 +82,7 @@ const readLook = (
 
 const allowed = Effect.provideService(RpcPermissionGuard, { authorize: () => Effect.void });
 
-const lastWrite = new Map<string, Promise<unknown>>();
-
-/**
- * Sends a change once the ones before it are answered, so a tracker applies them in order. An
- * answer this client can't read is a failure like any other: thrown as a bug, it would leave the
- * control that sent the change waiting for good.
- */
-function write<E>(...args: Parameters<typeof inEnvironment<void, E>>): Promise<void> {
-  const [environmentId] = args;
-  const send = () =>
-    inEnvironment(...args).catch((error: unknown) => {
-      throw isServerError(error) ? error : serverFailure(errorText(error), { cause: error });
-    });
-  const sent = (lastWrite.get(environmentId) ?? Promise.resolve()).then(send, send);
-  lastWrite.set(environmentId, sent);
-  return sent;
-}
+const write = orderedWrites();
 
 export const issueImplementations = [
   implementation(issueDetailEffect, async ({ EnvironmentId, Reference, Refresh }) => {

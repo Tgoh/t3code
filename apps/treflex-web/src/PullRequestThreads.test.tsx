@@ -6,7 +6,8 @@ import { serverFailure } from "./Infrastructure/serverError";
 import type { IWireShellItem } from "./Infrastructure/wire";
 import { draftWorkspace } from "./newThreadWorkspace";
 import { askTask, resolveConflictsTask } from "./pullRequestHandoffs";
-import { openPull, pullOf } from "./PullRequestsPage";
+import { openPagePull } from "./PagePanel";
+import { pullOf } from "./PullRequestsPage";
 import { askInThread, startHandoff } from "./PullRequestThreads";
 import { ACTIVITY, DETAIL, URL } from "./testing/pullRequest";
 import { pullReference, pullsApp } from "./testing/pulls";
@@ -54,7 +55,7 @@ async function shown({
     snapshot: { snapshotSequence: 1, projects, threads: [] },
   } as unknown as IWireShellItem);
   await app.show();
-  await app.runtime.dispatch(openPull, app.pageId(), pullReference(7), null);
+  await app.runtime.dispatch(openPagePull, app.page().Panel, pullReference(7), null);
   await settled();
   app.takeToasts();
   const session = () => {

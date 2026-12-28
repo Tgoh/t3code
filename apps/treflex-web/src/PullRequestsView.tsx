@@ -16,13 +16,13 @@ import {
 import { useDispatch, useEntity, useProvider, useSelect } from "treflex-solid";
 
 import Environment, { activeProjects } from "./Environment";
-import { ArrowDownUp, PanelRight, Plug2, Search } from "./icons";
-import { withShortcut } from "./keybindings";
+import { ArrowDownUp, Plug2, Search } from "./icons";
 import { previewReference } from "./LinkedPullRequests";
 import { OptionMenu } from "./ListFilters";
 import { ListSearchField } from "./ListSearchField";
 import { ListGhost, ListUnavailable } from "./ListStates";
-import { useNavigation } from "./navigation";
+import { openPagePull } from "./PagePanel";
+import { PagePanelFrame, PagePanelToggle } from "./PagePanelFrame";
 import { projectSort } from "./Preferences";
 import { orderProjects } from "./projectOrder";
 import { pullRequestKey } from "./PullRequest";
@@ -37,28 +37,18 @@ import { PullRequestRows } from "./PullRequestRows";
 import { PullRequestViewsMenu } from "./PullRequestSavedViews";
 import { actOnPull, closeListed } from "./PullRequestsActions";
 import PullRequestsPage, {
-  closePulls,
   type IPullsPage,
   type IPullsPatch,
   loadMorePulls,
-  maximizePulls,
-  movePulls,
-  openPull,
   pullOf,
   pullsShown,
   refreshPulls,
-  resizePulls,
   retryPulls,
   scopeOf,
   setPullsPreferences,
-  showPull,
   submitPullsSearch,
-  togglePulls,
 } from "./PullRequestsPage";
-import { RIGHT_PANEL_COLUMN, RIGHT_PANEL_MAXIMIZED, RIGHT_PANEL_SHEET } from "./RightPanelFrame";
-import { RightPanelRail } from "./RightPanelRail";
-import { PanelTabs, PULL_REQUEST_TABS } from "./RightPanelTabs";
-import { panelBasis } from "./rightPanelWidth";
+import { PULL_REQUEST_TABS } from "./RightPanelTabs";
 import { createRowSweep } from "./rowSweep";
 import { openView } from "./Settings";
 import Shell, { sidebarThreads } from "./Shell";
@@ -68,10 +58,7 @@ import { isPullRequestSearchShortcut } from "./stockPullRequests";
 import { Button } from "./ui/Button";
 import { BREADCRUMB, CRUMB_SEPARATOR, CRUMB_TITLE, PageHeader } from "./ui/PageHeader";
 import { RefreshIcon } from "./ui/RefreshIcon";
-import { SheetBackdrop } from "./ui/Sheet";
 import { Spinner } from "./ui/Spinner";
-import { Toggle } from "./ui/Toggle";
-import { createMediaQuery, enterPanel, PANEL_SHEET_QUERY } from "./viewport";
 
 const FIND_BLOCKERS =
   '[role="dialog"], [role="alertdialog"], [role="menu"], [aria-modal="true"], dialog[open], [data-keybinding-capture]';
@@ -105,7 +92,6 @@ function ListColumn() {
   const pageState = useEntity(page);
   const shown = useSelect(pullsShown, page);
   const dispatch = useDispatch();
-  const navigation = useNavigation();
   const shiftHeld = createShiftHeld();
   const preferences = () => pageState().Preferences;
   const typed = () => (preferences().q ?? "").trim();
@@ -135,7 +121,7 @@ function ListColumn() {
       url,
     );
     if (reference === null) return false;
-    void dispatch(openPull, page, reference, url);
+    void dispatch(openPagePull, pageState().Panel, reference, url);
     change({ q: null });
     return true;
   };
@@ -315,28 +301,7 @@ function ListColumn() {
             <RefreshButton compact refreshing={refreshing()} onRefresh={refresh} />
           </div>
         </Show>
-        <Show when={!pageState().Panel.Open}>
-          <span
-            class="inline-flex shrink-0"
-            data-tip={
-              pageState().Panel.FrontId === null
-                ? "Select a pull request first"
-                : withShortcut("Toggle right panel", navigation.shortcut("rightPanel.toggle"))
-            }
-            data-tip-side="bottom"
-          >
-            <Toggle
-              variant="ghost"
-              size="sm"
-              pressed={false}
-              aria-label="Toggle right panel"
-              disabled={pageState().Panel.FrontId === null}
-              onClick={() => void dispatch(togglePulls, page)}
-            >
-              <PanelRight class="size-4" />
-            </Toggle>
-          </span>
-        </Show>
+        <PagePanelToggle panel={pageState().Panel} emptyTip="Select a pull request first" />
       </PageHeader>
       <div
         ref={scroller}
@@ -412,8 +377,8 @@ function ListColumn() {
                 actions={{
                   onSelect: ({ projectId, host, repository, number }) =>
                     void dispatch(
-                      openPull,
-                      page,
+                      openPagePull,
+                      pageState().Panel,
                       { ProjectId: projectId, Host: host, Repository: repository, Number: number },
                       null,
                     ),
@@ -486,56 +451,6 @@ function ListColumn() {
   );
 }
 
-/** The pull requests open beside the list, in tabs. */
-function PullsPanel(props: { sheet: boolean }) {
-  const page = useProvider(PullRequestsPage);
-  const pageState = useEntity(page);
-  const dispatch = useDispatch();
-  const [dragWidth, setDragWidth] = createSignal<number | null>(null);
-  const panel = () => pageState().Panel;
-  const half = Math.floor(window.innerWidth / 2);
-  const column = () => !panel().Maximized && !props.sheet;
-  const resized = (next: number | null) => {
-    if (next === null) return setDragWidth(null);
-    void dispatch(resizePulls, page, next).finally(() => setDragWidth(null));
-  };
-  return (
-    <aside
-      ref={enterPanel}
-      aria-label="Pull request"
-      class={
-        panel().Maximized
-          ? RIGHT_PANEL_MAXIMIZED
-          : props.sheet
-            ? RIGHT_PANEL_SHEET
-            : RIGHT_PANEL_COLUMN
-      }
-      style={{
-        "flex-basis": column() ? panelBasis(dragWidth() ?? panel().Width ?? half) : undefined,
-      }}
-    >
-      <Show when={column()}>
-        <RightPanelRail onResize={setDragWidth} onDone={resized} />
-      </Show>
-      <PanelTabs
-        owner={page.$Id}
-        panel={panel()}
-        info={PULL_REQUEST_TABS}
-        sheet={props.sheet}
-        onShow={(id) => void dispatch(showPull, page, id)}
-        onClose={(ids) => void dispatch(closePulls, page, ids)}
-        onKeep={() => {}}
-        onMove={(ids, targetId) => dispatch(movePulls, page, ids, targetId)}
-        onMaximize={() => void dispatch(maximizePulls, page)}
-        onHide={() => void dispatch(togglePulls, page)}
-      />
-      <Show when={pullOf(pageState())} keyed>
-        {(shown) => <PullRequestPanel panel={shown} />}
-      </Show>
-    </aside>
-  );
-}
-
 function PageBody(): JSX.Element {
   const page = useProvider(PullRequestsPage);
   const pageState = useEntity(page);
@@ -543,31 +458,24 @@ function PageBody(): JSX.Element {
   const peeks = useProvider(PullRequestPeeks, () =>
     untrack(() => getDefaultPullRequestPeeks(pageState().EnvironmentId)),
   );
-  const narrow = createMediaQuery(PANEL_SHEET_QUERY);
-  const sheet = () => narrow() && !pageState().Panel.Maximized;
-  const [motion, setMotion] = createSignal(false);
-  onSettled(() => {
-    requestAnimationFrame(() => requestAnimationFrame(() => setMotion(true)));
-  });
   return (
     <Threadless value={true}>
       <PullRequestOpener
-        value={(reference) => void dispatch(openPull, page, { ...reference }, null)}
+        value={(reference) =>
+          void dispatch(openPagePull, pageState().Panel, { ...reference }, null)
+        }
       >
         <PullRequestPeeks value={peeks}>
-          <div class={["relative flex h-full min-h-0", { "panel-motion": motion() }]}>
-            <Show when={sheet() && pageState().Panel.Open}>
-              <SheetBackdrop
-                contained
-                ref={enterPanel}
-                onClick={() => void dispatch(togglePulls, page)}
-              />
+          <PagePanelFrame
+            panel={pageState().Panel}
+            label="Pull request"
+            info={PULL_REQUEST_TABS}
+            list={<ListColumn />}
+          >
+            <Show when={pullOf(pageState())} keyed>
+              {(shown) => <PullRequestPanel panel={shown} />}
             </Show>
-            <ListColumn />
-            <Show when={pageState().Panel.Open}>
-              <PullsPanel sheet={sheet()} />
-            </Show>
-          </div>
+          </PagePanelFrame>
         </PullRequestPeeks>
       </PullRequestOpener>
     </Threadless>

@@ -3,16 +3,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { commandThreadId } from "./Environment";
 import { serverFailure } from "./Infrastructure/serverError";
+import { closePageTabs, openPagePull, togglePagePanel } from "./PagePanel";
 import { actOnPull, changeView, closeListed, deleteView, saveView } from "./PullRequestsActions";
-import {
-  closePulls,
-  loadMorePulls,
-  openPull,
-  pullsShown,
-  refreshPulls,
-  setPullsPreferences,
-  togglePulls,
-} from "./PullRequestsPage";
+import { loadMorePulls, pullsShown, refreshPulls, setPullsPreferences } from "./PullRequestsPage";
 import { surfaceId } from "./RightPanel";
 import { openView } from "./Settings";
 import { DETAIL } from "./testing/pullRequest";
@@ -296,19 +289,19 @@ describe("the pull requests beside the list", () => {
     const app = await pullsApp();
     await app.show();
     const entries = app.address.history.entries.length;
-    await app.runtime.dispatch(openPull, app.pageId(), pullReference(1), null);
-    await app.runtime.dispatch(openPull, app.pageId(), pullReference(2), null);
+    await app.runtime.dispatch(openPagePull, app.page().Panel, pullReference(1), null);
+    await app.runtime.dispatch(openPagePull, app.page().Panel, pullReference(2), null);
     await settled();
     expect(app.address.view).toEqual({ Kind: "pulls", Selected: pullReference(2) });
     expect(app.address.history.entries).toHaveLength(entries);
     expect(following(app)).toEqual(["PullRequests/Changes", "PullRequest/Changes"]);
 
-    await app.runtime.dispatch(closePulls, app.pageId(), [
+    await app.runtime.dispatch(closePageTabs, app.page().Panel, [
       surfaceId(app.page().Panel.Surfaces[1]!),
     ]);
     await settled();
     expect(app.address.view).toEqual({ Kind: "pulls", Selected: pullReference(1) });
-    await app.runtime.dispatch(togglePulls, app.pageId());
+    await app.runtime.dispatch(togglePagePanel, app.page().Panel);
     await settled();
     expect(app.address.view).toEqual({ Kind: "pulls", Selected: null });
     expect(following(app)).toEqual(["PullRequests/Changes"]);
@@ -317,7 +310,7 @@ describe("the pull requests beside the list", () => {
   it("brings its tabs back after a reload, with the address's own in front", async () => {
     const first = await pullsApp();
     await first.show();
-    await first.runtime.dispatch(openPull, first.pageId(), pullReference(1), null);
+    await first.runtime.dispatch(openPagePull, first.page().Panel, pullReference(1), null);
     await settled();
 
     const second = await pullsApp({ stored: first.stored });
@@ -335,7 +328,7 @@ describe("the pull requests beside the list", () => {
     app.server.Rows = [pullEntry(1, { updatedAt: "2025-01-01T00:00:00.000Z" })];
     await app.show();
     app.server.Detail = (number) => ({ ...DETAIL, number, title: "Renamed since" });
-    await app.runtime.dispatch(openPull, app.pageId(), pullReference(1), null);
+    await app.runtime.dispatch(openPagePull, app.page().Panel, pullReference(1), null);
     await settled();
     const [row] = [...shown(app).Rows.values()];
     expect(row!.Entry.title).toBe("Renamed since");
