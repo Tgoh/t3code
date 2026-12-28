@@ -39,7 +39,7 @@ import {
 } from "./pullRequestConversation";
 import { Reactions, ResolveButton, useCommentEdit } from "./PullRequestCommentControls";
 import { PullRequestEditButton, PullRequestEditor } from "./PullRequestField";
-import { findingOf, isFailing } from "./pullRequestHandoffs";
+import { findingKey, findingOf, type IFinding, isFailing } from "./pullRequestHandoffs";
 import {
   ActorLabel,
   changeRequestTerms,
@@ -192,12 +192,30 @@ function EditableBody(props: { comment: PullRequestComment; class: string }) {
   );
 }
 
+function FixButton(props: { finding: IFinding; text: string }) {
+  const { work } = usePage();
+  return (
+    <Button
+      size="xs"
+      variant="ghost"
+      class="shrink-0"
+      disabled={work.running() !== null}
+      onClick={() => work.fix(props.finding)}
+    >
+      <span class="inline-flex items-baseline gap-1">
+        <Hammer class="size-3 self-center" />
+        <span>{work.running() === findingKey(props.finding) ? "Preparing..." : props.text}</span>
+      </span>
+    </Button>
+  );
+}
+
 function CommentCard(props: {
   comment: PullRequestComment;
   /** What the comment heads; null for a reply. */
   item: IConversationItem | null;
 }) {
-  const { fix } = usePage();
+  const { work } = usePage();
   const outcome = () => reviewOutcome(props.comment.reviewState);
   return (
     <article class="group rounded-lg border border-border/60 bg-background [contain-intrinsic-block-size:auto_160px] [content-visibility:auto]">
@@ -220,14 +238,12 @@ function CommentCard(props: {
             )}
           </Show>
         </div>
-        <Show when={fix !== null && props.item && findingOf(props.item)}>
+        <Show when={work.canFix() && props.item && findingOf(props.item)}>
           {(finding) => (
-            <Button size="xs" variant="ghost" class="shrink-0" onClick={() => fix?.(finding())}>
-              <span class="inline-flex items-baseline gap-1">
-                <Hammer class="size-3 self-center" />
-                <span>Fix</span>
-              </span>
-            </Button>
+            <FixButton
+              finding={finding()}
+              text={work.session === null ? "Fix in a thread" : "Fix"}
+            />
           )}
         </Show>
         <Show when={props.item?.Kind === "thread" ? props.item : null}>
@@ -367,7 +383,7 @@ function Conversation(props: { item: IConversationItem }) {
 }
 
 function Checks() {
-  const { panel, detail, fix } = usePage();
+  const { panel, detail, work } = usePage();
   const dispatch = useDispatch();
   return (
     <Switch
@@ -394,16 +410,11 @@ function Checks() {
                     </a>
                   )}
                 </Show>
-                <Show when={fix !== null && isFailing(check)}>
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    class="shrink-0"
-                    onClick={() => fix?.({ Kind: "check", Check: check })}
-                  >
-                    <Hammer class="size-3" />
-                    Fix in this thread
-                  </Button>
+                <Show when={work.canFix() && isFailing(check)}>
+                  <FixButton
+                    finding={{ Kind: "check", Check: check }}
+                    text={work.session === null ? "Fix" : "Fix in this thread"}
+                  />
                 </Show>
               </div>
             );

@@ -54,7 +54,7 @@ describe("acting on a pull request", () => {
     expect(app.reads.pullRequestDetail).toHaveBeenCalledOnce();
   });
 
-  it("merges, approves and offers a comment outside a thread, but no agent to ask", async () => {
+  it("merges, approves and offers a comment outside a thread, and a thread of its own to ask in", async () => {
     const review = vi.fn((_effect: object) => {});
     const app = await acting({ threadless: true, writes: { reviewPullRequest: review as never } });
     await app.press("Approve");
@@ -68,9 +68,9 @@ describe("acting on a pull request", () => {
     await app.press(MENU);
     const menu = document.querySelector("[role=menu]")!.textContent;
     expect(menu).toContain("Close pull request");
-    expect(document.body.textContent).not.toMatch(
-      /Add to chat|Ask a question|Explain this|in this thread/u,
-    );
+    expect(menu).toContain("Opens a thread that knows which pull request you mean.");
+    expect(menu).toContain("Fix findings in a thread");
+    expect(document.body.textContent).not.toMatch(/Add to chat|(?:in|to) this thread/u);
   });
 
   it.each([

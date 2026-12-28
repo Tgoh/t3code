@@ -5,10 +5,14 @@ import {
   pullRequestReactionName,
   pullRequestReactionTooltip,
 } from "@t3tools/client-runtime/pull-request-reactions";
-import type {
-  PullRequestDetail,
-  PullRequestReaction,
-  PullRequestReactionContent,
+import {
+  type AuthEnvironmentScope,
+  AuthOrchestrationOperateScope,
+  AuthSourceControlWriteScope,
+  type PullRequestDetail,
+  type PullRequestReaction,
+  type PullRequestReactionContent,
+  sessionGrantsScope,
 } from "@t3tools/contracts";
 import type { JSX } from "@solidjs/web";
 import {
@@ -21,8 +25,9 @@ import {
   untrack,
   useContext,
 } from "solid-js";
-import { useDispatch, useProvider, useSelect } from "treflex-solid";
+import { useDispatch, useEntity, useInFlight, useProvider, useSelect } from "treflex-solid";
 
+import type { IEnvMode } from "./draftWorkspace";
 import Environment from "./Environment";
 import { minute } from "./Infrastructure/clock";
 import type { IPullRequestReference } from "./Infrastructure/pullRequests";
@@ -31,11 +36,18 @@ import { addCommentToChat } from "./LinkedPullRequests";
 import { type IPullRequestPanel, pullRequestKey, refreshPullRequest } from "./PullRequest";
 import { commentRecord, pullRequestRecord } from "./pullRequestContext";
 import type { IConversationItem, IThreadItem } from "./pullRequestConversation";
-import { fixFindingTask, type IFinding } from "./pullRequestHandoffs";
+import {
+  findingKey,
+  fixFindingTask,
+  type IFinding,
+  type IPullRequestTask,
+  resolveConflictsTask,
+} from "./pullRequestHandoffs";
 import { changeRequestTerms } from "./pullRequestLook";
 import type { IHostMarkdown } from "./pullRequestMarkdown";
 import type { ICompletions } from "./pullRequestMentions";
-import { addPullRequestTask } from "./PullRequestTasks";
+import { addPullRequestTask, fixFindings } from "./PullRequestTasks";
+import { askInThread, startHandoff } from "./PullRequestThreads";
 import { timestampFormat } from "./Settings";
 import ThreadSession from "./ThreadSession";
 import { fullTimestamp, relativeTimeAgo } from "./timestamps";
@@ -56,8 +68,7 @@ export interface IPullRequestPage {
   completions: Accessor<ICompletions>;
   /** Null outside a thread, which leaves no composer to add to. */
   addToChat: ((item: IConversationItem) => void) | null;
-  /** Asks for a finding to be fixed, in the thread's draft. Null outside a thread too. */
-  fix: ((finding: IFinding) => void) | null;
+  work: IPullRequestWork;
 }
 
 /** Set to show a pull request where no thread is, such as over a workflow's run. */
@@ -72,6 +83,57 @@ export const PullRequestOpener = createContext<((reference: IPullRequestReferenc
   null,
 );
 
+/**
+ * What can be asked of an agent about a pull request: in the thread that shows it, or in a new one
+ * where no thread does, which gets a checkout first if the work changes code.
+ */
+export function usePullRequestWork(
+  panel: Accessor<IPullRequestPanel>,
+  detail: Accessor<PullRequestDetail>,
+) {
+  const environment = useProvider(Environment);
+  const environmentState = useEntity(environment);
+  const session = usePullRequestThread();
+  const dispatch = useDispatch();
+  const fixing = session === null ? null : useInFlight(fixFindings, () => session);
+  const granted = (scope: AuthEnvironmentScope) =>
+    sessionGrantsScope(environmentState().Session, scope);
+  const canCheckOut = (mode: IEnvMode) =>
+    environmentState().Replica.Shell.Projects[detail().projectId] !== undefined &&
+    granted(AuthSourceControlWriteScope) &&
+    (mode === "local" || granted(AuthOrchestrationOperateScope));
+  const startThread = (kind: string, mode: IEnvMode, task: IPullRequestTask | "findings" | null) =>
+    void dispatch(startHandoff, environment, panel().$Id, kind, mode, task);
+  return {
+    session,
+    /** The control whose work is still being prepared, or null. */
+    running: () => (fixing === null ? panel().Handoff : fixing() ? "findings" : null),
+    canCheckOut,
+    canFix: () => session !== null || canCheckOut("worktree"),
+    ask: (task: IPullRequestTask, said: string) =>
+      void (session === null
+        ? dispatch(askInThread, environment, detail().projectId, task, said)
+        : dispatch(addPullRequestTask, session, task, said)),
+    fix: (finding: IFinding) => {
+      const task = fixFindingTask(detail(), finding, session === null);
+      if (session === null) startThread(findingKey(finding), "worktree", task);
+      else void dispatch(addPullRequestTask, session, task);
+    },
+    fixAll: () => {
+      if (session === null) startThread("findings", "worktree", "findings");
+      else void dispatch(fixFindings, session, panel().$Id);
+    },
+    resolveConflicts: () => {
+      const task = resolveConflictsTask(detail(), session === null);
+      if (session === null) startThread("conflicts", "worktree", task);
+      else void dispatch(addPullRequestTask, session, task);
+    },
+    checkOut: (mode: IEnvMode) => startThread("checkout", mode, null),
+  };
+}
+
+export type IPullRequestWork = ReturnType<typeof usePullRequestWork>;
+
 const PageContext = createContext<IPullRequestPage>();
 
 export const usePage = () => useContext(PageContext);
@@ -83,7 +145,11 @@ export function PullRequestPage(props: {
   allowed: boolean;
   children: JSX.Element;
 }) {
-  const session = usePullRequestThread();
+  const work = usePullRequestWork(
+    () => props.panel,
+    () => props.detail,
+  );
+  const { session } = work;
   const dispatch = useDispatch();
   const page: IPullRequestPage = {
     panel: () => props.panel,
@@ -95,11 +161,7 @@ export function PullRequestPage(props: {
       ProjectId: props.panel.Reference.ProjectId,
       Support: props.detail.capabilities,
     }),
-    fix:
-      session === null
-        ? null
-        : (finding) =>
-            void dispatch(addPullRequestTask, session, fixFindingTask(props.detail, finding)),
+    work,
     addToChat:
       session === null
         ? null

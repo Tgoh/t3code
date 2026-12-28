@@ -41,7 +41,6 @@ import {
   shownHead,
 } from "./PullRequestActions";
 import { checksState } from "./pullRequestChecks";
-import { resolveConflictsTask } from "./pullRequestHandoffs";
 import {
   changeRequestTerms,
   lookLabel,
@@ -49,7 +48,7 @@ import {
   PullRequestGlyph,
   pullRequestLook,
 } from "./pullRequestLook";
-import { usePullRequestThread } from "./PullRequestParts";
+import { usePullRequestWork } from "./PullRequestParts";
 import {
   actionsOf,
   armedLabel,
@@ -62,7 +61,6 @@ import {
   viewerReview,
 } from "./pullRequestRules";
 import { PullRequestStackMenu } from "./PullRequestStackMenu";
-import { addPullRequestTask } from "./PullRequestTasks";
 import { openComposer } from "./PullRequestWriting";
 import { rowConnection } from "./Shell";
 import { Alert, AlertAction, AlertDescription } from "./ui/Alert";
@@ -307,7 +305,11 @@ export function PullRequestHeaderActions(props: {
   standing: IStanding;
 }) {
   const dispatch = useDispatch();
-  const session = usePullRequestThread();
+  const work = usePullRequestWork(
+    () => props.panel,
+    () => props.detail,
+  );
+  const resolveText = () => (work.running() === "conflicts" ? "Preparing..." : "Resolve conflicts");
   const primary = () => props.standing.primary();
   const acting = () => props.standing.acting();
   const look = () => pullRequestLook(props.detail);
@@ -333,19 +335,17 @@ export function PullRequestHeaderActions(props: {
         <ArmedBadge detail={props.detail} />
       </Show>
       <Switch>
-        <Match when={session !== null && primary() === "resolve"}>
-          <span class="inline-flex shrink-0" data-tip="Resolve conflicts">
+        <Match when={primary() === "resolve"}>
+          <span class="inline-flex shrink-0" data-tip={resolveText()}>
             <Button
               size="xs"
               variant="destructive-outline"
-              aria-label="Resolve conflicts"
-              onClick={() => {
-                if (session !== null)
-                  void dispatch(addPullRequestTask, session, resolveConflictsTask(props.detail));
-              }}
+              aria-label={resolveText()}
+              disabled={work.running() !== null || !work.canFix()}
+              onClick={() => work.resolveConflicts()}
             >
               <TriangleAlert aria-hidden="true" class="size-3.5" />
-              <span class={NARROW_HIDES}>Resolve conflicts</span>
+              <span class={NARROW_HIDES}>{resolveText()}</span>
             </Button>
           </span>
         </Match>

@@ -114,11 +114,8 @@ it("shows a pull request outside a thread, without a chat to add to or runs whil
   const { host } = await shownWithoutThread(false);
   expect(host.textContent).toContain("What it does.");
   expect(host.textContent).toContain("First remark");
-  expect(host.textContent).not.toMatch(/Add to chat|Resolve conflicts/u);
-  host.querySelector<HTMLElement>('[aria-label="More pull request actions"]')!.click();
-  flush();
-  const menu = document.querySelector("[role=menu]")!.textContent;
-  expect(menu).toContain("Copy link");
-  expect(menu).not.toContain("Ask a question");
+  expect(host.textContent).not.toContain("Add to chat");
+  expect(host.textContent).toContain("Resolve conflicts");
+  expect(host.textContent).toContain("Check out");
   expect(host.textContent).not.toContain("Workflow runs");
 });
