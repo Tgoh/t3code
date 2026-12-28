@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 import { parseComposerContextHref } from "@t3tools/shared/composerContextReferences";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import type { Token, Tokens } from "marked";
 import {
@@ -76,6 +77,8 @@ import { RawHtml, TableCopyMenu, TableScroller } from "./TableCopy";
 import Environment from "./Environment";
 import {
   Code,
+  Code2,
+  Eye,
   Folder,
   MessagesSquare,
   Play,
@@ -148,7 +151,7 @@ import ThreadSession, {
   commandHost,
   runReplyCommand,
   toggleCodeWrap,
-  toggleDiagramSource,
+  toggleBlockView,
 } from "./ThreadSession";
 import { Button } from "./ui/Button";
 import { Caught } from "./ui/Caught";
@@ -221,6 +224,8 @@ interface IFileLinks {
   fragments: "file" | "message" | null;
   /** The timeline row of the agent's reply the links are in. */
   replyId: () => string | null;
+  /** The text is a reply's Markdown block drawn, whose own blocks can't be run or drawn. */
+  embedded: boolean;
   /** The pull request the text is from, whose host's media the server reads. */
   page?: IHostMarkdown | undefined;
 }
@@ -240,6 +245,7 @@ const FileLinkContext = createContext<IFileLinks>({
   skills: false,
   fragments: null,
   replyId: () => null,
+  embedded: false,
 });
 
 /** The media `find` makes out for the text's thread, signed so an unsent one can load it too. */
@@ -2002,25 +2008,34 @@ function CodeToken(props: ITokenProps) {
   const hasDiagram = createMemo(
     () => fence().Language === "mermaid" && !open() && code().text.trim() !== "",
   );
-  const [unkeyedSource, setUnkeyedSource] = createSignal(false);
-  const sourceShown = () =>
+  const [unkeyedSwitched, setUnkeyedSwitched] = createSignal(false);
+  const switched = () =>
     key === null || sessionState === null
-      ? unkeyedSource()
-      : sessionState().DiagramSource[key] === true;
-  const toggleSource = () => {
-    if (key === null || session === null) setUnkeyedSource(!sourceShown());
-    else void dispatch(toggleDiagramSource, session, key);
+      ? unkeyedSwitched()
+      : sessionState().SwitchedBlocks[key] === true;
+  const toggleView = () => {
+    if (key === null || session === null) setUnkeyedSwitched(!switched());
+    else void dispatch(toggleBlockView, session, key);
   };
   const finding = useContext(MarkdownFinding);
   const showSourceForMatch = (source: HTMLElement) =>
     source.addEventListener("beforematch", () => {
-      if (!sourceShown()) toggleSource();
+      if (!switched()) toggleView();
     });
-  const sourceLabel = () => (sourceShown() ? "Show diagram" : "Show code");
-  const diagram = createMemo(() => hasDiagram() && !sourceShown());
+  const sourceLabel = () => (switched() ? "Show diagram" : "Show code");
+  const diagram = createMemo(() => hasDiagram() && !switched());
+  const drawable = createMemo(
+    () =>
+      files.replyId() !== null &&
+      !files.embedded &&
+      !streaming() &&
+      /^(?:markdown|md)$/i.test(fence().Language),
+  );
+  const drawn = createMemo(() => drawable() && switched());
+  const drawnLabel = () => (drawn() ? "Show markdown source" : "Show rendered markdown");
   const wanted = createMemo(
     () =>
-      !open() && !diagram() && !isPlainLanguage(fence().Language)
+      !open() && !diagram() && !drawn() && !isPlainLanguage(fence().Language)
         ? { Text: code().text, Language: fence().Language, Scheme: environmentColorScheme() }
         : null,
     {
@@ -2056,7 +2071,7 @@ function CodeToken(props: ITokenProps) {
     <div
       class={diagram() ? DIAGRAM_BLOCK : CODE_BLOCK}
       dir="ltr"
-      data-wrap={wrapped() ? "true" : "false"}
+      data-wrap={wrapped() && !drawn() ? "true" : "false"}
       data-language={fence().Language}
       data-highlighted={html() !== null ? "true" : "false"}
       data-tip-hoverable
@@ -2072,14 +2087,14 @@ function CodeToken(props: ITokenProps) {
               size="icon-xs"
               aria-label={sourceLabel()}
               data-tip={sourceLabel()}
-              onClick={toggleSource}
+              onClick={toggleView}
             >
-              <Show when={sourceShown()} fallback={<Code class="size-3" />}>
+              <Show when={switched()} fallback={<Code class="size-3" />}>
                 <Workflow class="size-3" />
               </Show>
             </Button>
           </Show>
-          <Show when={!diagram()}>
+          <Show when={!diagram() && !drawn()}>
             <Button
               variant={wrapped() ? "secondary" : "ghost-muted"}
               size="icon-xs"
@@ -2091,52 +2106,84 @@ function CodeToken(props: ITokenProps) {
               <WrapText class="size-3" />
             </Button>
           </Show>
-          <Show when={files.replyId() !== null && !streaming() && runnableCommand(code())}>
+          <Show
+            when={
+              files.replyId() !== null && !files.embedded && !streaming() && runnableCommand(code())
+            }
+          >
             {(command) => <RunCommandButton command={command()} />}
+          </Show>
+          <Show when={drawable()}>
+            <Button
+              variant="ghost-muted"
+              size="icon-xs"
+              aria-pressed={drawn() ? "true" : "false"}
+              aria-label={drawnLabel()}
+              data-tip={drawnLabel()}
+              onClick={toggleView}
+            >
+              <Show when={drawn()} fallback={<Eye class="size-3" />}>
+                <Code2 class="size-3" />
+              </Show>
+            </Button>
           </Show>
           <CopyButton size="icon-xs" text={code().text} label="Copy code" />
         </span>
       </div>
       <Show
-        when={diagram()}
+        when={!drawn()}
         fallback={
-          <Show
-            when={
-              wasOpen() && !isPlainLanguage(fence().Language)
-                ? `${environmentColorScheme()} ${fence().Language}`
-                : undefined
-            }
-            keyed
-            fallback={
-              <Show when={html()} fallback={<PlainCode text={code().text} />}>
-                {(markup) => (
-                  <div class="[&_:is(pre,.shiki,.diffs)]:bg-transparent!" innerHTML={markup()} />
-                )}
-              </Show>
-            }
-          >
-            {(_look) => (
-              <StreamedCode
-                text={code().text}
-                language={fence().Language}
-                scheme={environmentColorScheme()}
-              />
-            )}
-          </Show>
+          <div class="mt-1 border-t border-border/70 bg-background px-3 py-3">
+            <Markdown
+              text={maskMarkdownFrontmatter(code().text)}
+              fromUser={false}
+              id={key === null ? undefined : `${key}:drawn`}
+              embeddedIn={files.replyId() ?? undefined}
+            />
+          </div>
         }
       >
-        <Caught fallback={<PlainCode text={code().text} />}>
-          <Loading fallback={<PlainCode text={code().text} />}>
-            <div class="overflow-x-auto">
-              <MermaidDiagram source={code().text} loading={<PlainCode text={code().text} />} />
-            </div>
-            <Show when={finding()}>
-              <pre hidden ref={showSourceForMatch}>
-                {code().text}
-              </pre>
+        <Show
+          when={diagram()}
+          fallback={
+            <Show
+              when={
+                wasOpen() && !isPlainLanguage(fence().Language)
+                  ? `${environmentColorScheme()} ${fence().Language}`
+                  : undefined
+              }
+              keyed
+              fallback={
+                <Show when={html()} fallback={<PlainCode text={code().text} />}>
+                  {(markup) => (
+                    <div class="[&_:is(pre,.shiki,.diffs)]:bg-transparent!" innerHTML={markup()} />
+                  )}
+                </Show>
+              }
+            >
+              {(_look) => (
+                <StreamedCode
+                  text={code().text}
+                  language={fence().Language}
+                  scheme={environmentColorScheme()}
+                />
+              )}
             </Show>
-          </Loading>
-        </Caught>
+          }
+        >
+          <Caught fallback={<PlainCode text={code().text} />}>
+            <Loading fallback={<PlainCode text={code().text} />}>
+              <div class="overflow-x-auto">
+                <MermaidDiagram source={code().text} loading={<PlainCode text={code().text} />} />
+              </div>
+              <Show when={finding()}>
+                <pre hidden ref={showSourceForMatch}>
+                  {code().text}
+                </pre>
+              </Show>
+            </Loading>
+          </Caught>
+        </Show>
       </Show>
     </div>
   );
@@ -2248,10 +2295,12 @@ export function Markdown(props: {
   message?: ISentMessage | undefined;
   /** More of the text is coming. */
   streaming?: boolean | undefined;
-  // The row the text belongs to, which keys state its blocks keep across remounts.
-  id?: string;
+  /** The row the text belongs to, which keys state its blocks keep across remounts. */
+  id?: string | undefined;
   /** The text is the agent's reply in row `id`, whose links can be from a folder it worked in. */
   reply?: boolean | undefined;
+  /** The row of the agent's reply whose Markdown block this text is. Set or unset for the mount. */
+  embeddedIn?: string | undefined;
   /** Set for a previewed file. */
   files?: {
     /** Where its links resolve, in place of the thread's workspace. */
@@ -2320,7 +2369,8 @@ export function Markdown(props: {
     mentions: page !== undefined || (!isFile && !inert && !threadless),
     skills: page === undefined,
     fragments: isFile ? "file" : inert ? null : "message",
-    replyId: () => (props.reply === true ? (props.id ?? null) : null),
+    replyId: () => props.embeddedIn ?? (props.reply === true ? (props.id ?? null) : null),
+    embedded: untrack(() => props.embeddedIn) !== undefined,
     page,
   };
   // The browser mustn't follow the link itself: that would put it in the app's own address.
@@ -2351,6 +2401,8 @@ export function Markdown(props: {
       dispatch(openThreadLink, environment, target.Ref.threadId);
   };
   const onClick = (event: MouseEvent) => {
+    // A click in an embedded text bubbles here too, already handled there.
+    if ((event.target as Element).closest(".chat-markdown") !== event.currentTarget) return;
     openHtmlThreadLink(event);
     openHtmlWorkflowLink(event);
     openFragment(event);

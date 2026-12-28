@@ -559,8 +559,8 @@ export interface IThreadSession extends Entity<IThreadSession> {
   ToolDetails: Record<string, IToolDetail>;
   /** Whether a code block the person toggled wraps, by block key; others follow Word wrap. */
   CodeWrap: Record<string, boolean>;
-  /** The Mermaid blocks showing their source, by block key; others show the diagram. */
-  DiagramSource: Record<string, true>;
+  /** The blocks switched to their other view, by block key: a diagram's code, or Markdown drawn. */
+  SwitchedBlocks: Record<string, true>;
   /**
    * Where the reader left the timeline: the response row at the top of the view and how far its
    * top sat from the view's top, or null at the end, which a return follows to the newest row.
@@ -604,7 +604,7 @@ export function getDefaultThreadSession(
     CommandOutputs: {},
     ToolDetails: {},
     CodeWrap: {},
-    DiagramSource: {},
+    SwitchedBlocks: {},
     Scroll: null,
     Details: null,
     DismissedErrors: [],
@@ -3531,13 +3531,13 @@ export const toggleCodeWrap = action(function* toggleCodeWrap(
   draft.CodeWrap[blockKey] = !wrapped;
 });
 
-/** Switches a Mermaid block between its diagram and its source. */
-export const toggleDiagramSource = action(function* toggleDiagramSource(
+/** Switches a Mermaid or Markdown block between its source and what it draws. */
+export const toggleBlockView = action(function* toggleBlockView(
   draft: IThreadSession,
   blockKey: string,
 ): ActionGenerator {
-  if (draft.DiagramSource[blockKey]) delete draft.DiagramSource[blockKey];
-  else draft.DiagramSource[blockKey] = true;
+  if (draft.SwitchedBlocks[blockKey]) delete draft.SwitchedBlocks[blockKey];
+  else draft.SwitchedBlocks[blockKey] = true;
 });
 
 /**

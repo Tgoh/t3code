@@ -17,7 +17,10 @@ afterEach(() => {
 const LOADING = { timeout: 15_000 };
 const DIAGRAM = "```mermaid\nflowchart LR\nA[Start] --> B[Finish]\n```";
 
-function mount(text: string, tree = featureTree({ Session: { CodeWrap: {}, DiagramSource: {} } })) {
+function mount(
+  text: string,
+  tree = featureTree({ Session: { CodeWrap: {}, SwitchedBlocks: {} } }),
+) {
   const host = document.createElement("div");
   host.style.width = "600px";
   document.body.append(host);
@@ -64,7 +67,7 @@ it("draws a message's diagram once its fence closes, and leaves it alone as more
 });
 
 it("keeps a block on its code when its row mounts again, and redraws a diagram without a gap", async () => {
-  const tree = featureTree({ Session: { CodeWrap: {}, DiagramSource: {} } });
+  const tree = featureTree({ Session: { CodeWrap: {}, SwitchedBlocks: {} } });
   const first = mount(DIAGRAM, tree);
   await vi.waitFor(() => expect(first.svg()).not.toBeNull(), LOADING);
   first.dispose();
