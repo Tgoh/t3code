@@ -4,6 +4,7 @@ import { isHostPath } from "@t3tools/shared/path";
 import type { IDiffPanel } from "./Diff";
 import { type IFilePanel, type IFileSource, isFolder } from "./FilePanel";
 import type { IFileTree } from "./FileTree";
+import { type IIssuePanel, issueKey } from "./Issue";
 import { type IPullRequestPanel, pullRequestKey } from "./PullRequest";
 import type { ISubagentFamily } from "./subagentsOverview";
 import type { ITerminal } from "./Terminal";
@@ -21,6 +22,7 @@ export type ISurface =
     }
   | { Kind: "pullRequest"; Panel: IPullRequestPanel }
   | { Kind: "pullRequests" }
+  | { Kind: "issue"; Panel: IIssuePanel }
   /** `Id` is its first shell's id, kept once that shell is closed. */
   | { Kind: "terminal"; Id: string; Panel: ITerminal }
   | { Kind: "subagents" }
@@ -78,6 +80,8 @@ export function surfaceId(surface: ISurface): string {
       return `pull-request:${pullRequestKey(surface.Panel.Reference)}`;
     case "pullRequests":
       return "pull-requests";
+    case "issue":
+      return `issue:${issueKey(surface.Panel.Reference)}`;
     case "terminal":
       return `terminal:${surface.Id}`;
     case "subagents":
@@ -103,6 +107,9 @@ export function diffOf(panel: IRightPanel): IDiffPanel | null {
 
 export const pullRequestsOf = (panel: IRightPanel): IPullRequestPanel[] =>
   panel.Surfaces.flatMap((surface) => (surface.Kind === "pullRequest" ? [surface.Panel] : []));
+
+export const issuesOf = (panel: IRightPanel): IIssuePanel[] =>
+  panel.Surfaces.flatMap((surface) => (surface.Kind === "issue" ? [surface.Panel] : []));
 
 export type ITerminalSurface = Extract<ISurface, { Kind: "terminal" }>;
 

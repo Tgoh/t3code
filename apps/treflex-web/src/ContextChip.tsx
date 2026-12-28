@@ -226,9 +226,8 @@ function prosePieces(text: string, skills: readonly ProviderMentionSkill[]): IPr
   return pieces;
 }
 
-function MentionPieces(props: { text: string }) {
-  const offered = useOffered();
-  const pieces = createMemo(() => prosePieces(props.text, offered().Skills));
+function MentionPieces(props: { text: string; skills: readonly ProviderMentionSkill[] }) {
+  const pieces = createMemo(() => prosePieces(props.text, props.skills));
   return (
     <For each={pieces()} keyed={false}>
       {(piece) => {
@@ -261,13 +260,27 @@ function MentionPieces(props: { text: string }) {
   );
 }
 
+function OfferedPieces(props: { text: string }) {
+  const offered = useOffered();
+  return <MentionPieces text={props.text} skills={offered().Skills} />;
+}
+
 // Follows SkillInlineText in apps/web/src/components/chat/SkillInlineText.tsx.
-/** A message's plain text, with the skills and models it names as chips. */
-export function MentionText(props: { text: string }) {
+/** Plain text with the models it names as chips and, with `skills`, the skills too. */
+export function MentionText(props: {
+  text: string;
+  /** Only inside a `FolderCatalog`, which knows the skills. */
+  skills: boolean;
+}) {
   return (
-    <Show when={/\p{Sc}|model:/u.test(props.text)} fallback={props.text}>
-      <MentionPieces text={props.text} />
-    </Show>
+    <Switch fallback={props.text}>
+      <Match when={props.skills && /\p{Sc}|model:/u.test(props.text)}>
+        <OfferedPieces text={props.text} />
+      </Match>
+      <Match when={props.text.includes("model:")}>
+        <MentionPieces text={props.text} skills={[]} />
+      </Match>
+    </Switch>
   );
 }
 

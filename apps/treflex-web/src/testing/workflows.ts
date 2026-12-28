@@ -13,6 +13,7 @@ import { fireResource, settled } from "treflex";
 
 import { loadInbox } from "../inboxLoader";
 import { definitionsView, workflowsView } from "../Infrastructure/address";
+import type { IIssueReference } from "../Infrastructure/issues";
 import type { IPullRequestReference } from "../Infrastructure/pullRequests";
 import { serverFailure } from "../Infrastructure/serverError";
 import type { IWorkflowAnswer } from "../Infrastructure/workflows";
@@ -67,6 +68,20 @@ export const pullRequestSubject = (number: number): WorkflowRunSubject => ({
   url: `https://github.com/o/r/pull/${number}`,
 });
 
+export const issueSubject = (number: number): WorkflowRunSubject => ({
+  kind: "issue",
+  key: JSON.stringify(["github", "github.com", "o/r", String(number)]),
+  address: {
+    projectId: "project-1",
+    tracker: "github",
+    host: "github.com",
+    scope: "o/r",
+    key: String(number),
+  },
+  title: `Crash ${number}`,
+  url: `https://github.com/o/r/issues/${number}`,
+});
+
 /** The app with workflows on in Labs, whose server answers from `server`. */
 export async function workflowsApp(on = true) {
   await loadInbox();
@@ -83,6 +98,7 @@ export async function workflowsApp(on = true) {
     /** What the host answers for a pull request, or null for having none. */
     PullRequest: null as object | null,
     PullRequestReads: [] as number[],
+    IssueReads: [] as string[],
     /** The runs about any pull request. */
     About: { runs: [], questions: [] } as WorkflowRunsAbout,
     /** The workflow files' text, by name. */
@@ -116,6 +132,10 @@ export async function workflowsApp(on = true) {
         return server.PullRequest as PullRequestDetail | null;
       },
       listBranches: () => ({ Refs: [], NextCursor: null, Total: 0 }),
+      issueDetail: ({ Reference }: { Reference: IIssueReference }) => {
+        server.IssueReads.push(Reference.Key);
+        return { displayKey: `#${Reference.Key}`, comments: [], commentsCursor: null } as never;
+      },
       pullRequestActivity: () => ({
         comments: [
           {

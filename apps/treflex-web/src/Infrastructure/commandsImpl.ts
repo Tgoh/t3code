@@ -13,6 +13,7 @@ import {
   forkSideChat,
   forkThreadFromRun,
   interruptThreadTurn,
+  linkThreadIssue,
   linkThreadPullRequest,
   markThreadUnread,
   mergeThreadBack,
@@ -32,6 +33,7 @@ import {
   startThreadTurn,
   stopThreadSession,
   unarchiveThread,
+  unlinkThreadIssue,
   unlinkThreadPullRequest,
   unpinThread,
   unsettleThread,
@@ -58,6 +60,7 @@ import { resolveWorkspaceFilePath } from "@t3tools/shared/path";
 import {
   CommandId,
   EnvironmentId,
+  IssueTrackerKind,
   MessageId,
   NodeId,
   ORCHESTRATION_V2_WS_METHODS,
@@ -626,6 +629,33 @@ export const threadCommandImpl = implementation(threadCommandEffect, async (inpu
           host: command.Host,
           repository: command.Repository,
           number: command.Number,
+        }),
+      ));
+    case "linkIssue": {
+      const { Reference, Url, DisplayKey, Title } = command;
+      return void (await run(
+        linkThreadIssue({
+          ...common,
+          projectId: ProjectId.make(Reference.ProjectId),
+          tracker: IssueTrackerKind.make(Reference.Tracker),
+          host: Reference.Host,
+          scope: Reference.Scope,
+          key: Reference.Key,
+          url: Url,
+          displayKey: DisplayKey,
+          title: Title,
+          source: "manual",
+        }),
+      ));
+    }
+    case "unlinkIssue":
+      return void (await run(
+        unlinkThreadIssue({
+          ...common,
+          tracker: IssueTrackerKind.make(command.Reference.Tracker),
+          host: command.Reference.Host,
+          scope: command.Reference.Scope,
+          key: command.Reference.Key,
         }),
       ));
     case "watchPullRequest":
