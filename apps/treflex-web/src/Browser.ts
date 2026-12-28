@@ -51,19 +51,8 @@ declare module "treflex" {
   }
   interface MessageRegistry {
     /** The thread's open browser tabs aren't the ones they were. `Openers` names, for each tab gone, the one that opened it. */
-    "Browser/TabsChanged": {
-      ThreadId: string;
-      Openers: Record<string, string>;
-      Revealed: IRevealedTab[];
-    };
+    "Browser/TabsChanged": { ThreadId: string; Openers: Record<string, string> };
   }
-}
-
-/** A tab an agent asked to show. */
-export interface IRevealedTab {
-  TabId: string;
-  /** It asked for the tab to come to the front. */
-  Force: boolean;
 }
 
 /** What a closed or copied tab opens again with. */
@@ -205,7 +194,6 @@ export const Sessions = action(function* Sessions(
   const openers = held.flatMap(({ tabId, openerTabId }) =>
     openerTabId === undefined ? [] : [[tabId, openerTabId] as const],
   );
-  const requests = new Map(held.map((tab) => [tab.tabId, tab.revealRequest?.id]));
   const shownTabs = () => panelTabs(draft).map((tab) => tab.tabId);
   const shown = shownTabs();
   const listed = draft.Listed;
@@ -221,29 +209,12 @@ export const Sessions = action(function* Sessions(
   yield* namePages(draft, pages);
   const now = shownTabs();
   const same = now.length === shown.length && now.every((tabId) => shown.includes(tabId));
-  const revealed = listed ? revealedTabs(draft, requests) : [];
-  if (same && listed === draft.Listed && revealed.length === 0) return;
+  if (same && listed === draft.Listed) return;
   yield* publishToNearest(draft, "Browser/TabsChanged", {
     ThreadId: draft.ThreadId,
     Openers: Object.fromEntries(openers.filter(([tabId]) => draft.Tabs[tabId] === undefined)),
-    Revealed: revealed,
   });
 });
-
-// Follows freshlyRevealedServerTabs in apps/web/src/components/preview/agentOpenedPreviews.ts.
-/** The tabs an agent has asked to show since `requests`, which holds each earlier tab's last ask. */
-const revealedTabs = (
-  { Tabs, Closing }: IBrowser,
-  requests: ReadonlyMap<string, string | undefined>,
-): IRevealedTab[] =>
-  Object.values(Tabs)
-    .filter(({ tabId, runtime, reveal, revealRequest }) => {
-      if (runtime !== "server" || reveal !== true || Closing.includes(tabId)) return false;
-      return revealRequest === undefined
-        ? !requests.has(tabId)
-        : requests.get(tabId) !== revealRequest.id;
-    })
-    .map(({ tabId, revealRequest }) => ({ TabId: tabId, Force: revealRequest?.force === true }));
 
 const newer = (
   held: PreviewSessionSnapshot | undefined,
@@ -438,7 +409,7 @@ export const closeBrowserTab = action(function* closeBrowserTab(
   );
   if (!failure) return;
   draft.Closing = draft.Closing.filter((held) => held !== tabId);
-  yield* publishToNearest(draft, "Browser/TabsChanged", { ThreadId, Openers: {}, Revealed: [] });
+  yield* publishToNearest(draft, "Browser/TabsChanged", { ThreadId, Openers: {} });
   yield* toastFailure("Unable to close the browser tab", failure);
 });
 

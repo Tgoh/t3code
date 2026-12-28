@@ -961,15 +961,6 @@ const BROWSER: ISettingsSection[] = [
   {
     Title: "Browsing",
     Rows: [
-      clientRow("browserAutoShowFloatingPreview", {
-        Id: "browserAutoShowFloatingPreview",
-        Title: "Auto-show floating preview",
-        Description:
-          "Show the floating preview when an agent opens a browser unless the agent says otherwise, and when you close the right panel.",
-        Control: switchControl,
-        Default: DEFAULT_CLIENT_SETTINGS.browserAutoShowFloatingPreview,
-        Applied: true,
-      }),
       clientRow("browserSearchEngine", {
         Id: "browserSearchEngine",
         Title: "Search engine",

@@ -25,10 +25,15 @@ export const CLOSE_TERMINAL_EVENT = "treflex:close-terminal";
 /** Its detail is a `preview.` command for the browser tab on screen. */
 export const BROWSER_COMMAND_EVENT = "treflex:browser-command";
 export const LINK_PULL_REQUEST_EVENT = "treflex:link-pull-request";
+/** Its detail is a `thread.` command for the conversation with focus, a side pane's included. */
+export const CONVERSATION_COMMAND_EVENT = "treflex:conversation-command";
 
-/** Asks the tab strip, terminal or browser tab on screen, which alone knows its menu, selection, dialog or page, and says whether it did. */
+/** Asks what's on screen, which alone knows its menu, selection, dialog, page or place, and says whether it did. */
 const askScreen = (event: string, detail?: string): boolean =>
   !window.dispatchEvent(new CustomEvent(event, { cancelable: true, detail }));
+
+export const runConversationCommand = (command: KeybindingCommand): boolean =>
+  askScreen(CONVERSATION_COMMAND_EVENT, command);
 
 export type ITerminalOwner = "drawer" | "right-panel";
 

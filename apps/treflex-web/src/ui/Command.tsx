@@ -95,6 +95,35 @@ export function CommandDialogPopup(props: Omit<IPopupProps, "initialFocus">) {
   );
 }
 
+/** The palette's popup for a list that takes no focus, over a transparent layer that takes outside presses. */
+export function CommandOverlayPopup(props: { onPressOutside: () => void; children: JSX.Element }) {
+  return (
+    <div
+      class="fixed inset-0 z-[130] [-webkit-app-region:no-drag]"
+      onPointerDown={(event) => {
+        event.preventDefault();
+        props.onPressOutside();
+      }}
+    >
+      <div
+        class={COMMAND_VIEWPORT}
+        style={{ "--command-titlebar-height": "0px", "--nested-dialogs": 0 }}
+      >
+        <div
+          class={`${COMMAND_POPUP} overflow-hidden`}
+          data-slot="command-overlay-popup"
+          onPointerDown={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+        >
+          {props.children}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /**
  * The search field. The list keeps its highlight while focus stays here, so pass the highlighted
  * row's id as `aria-activedescendant`.
@@ -170,6 +199,14 @@ export function CommandList(
   );
 }
 
+export function CommandListHeading(props: { id: string; children: JSX.Element }) {
+  return (
+    <div id={props.id} class={GROUP_LABEL} data-slot="command-group-label">
+      {props.children}
+    </div>
+  );
+}
+
 export function CommandGroup(props: { label?: JSX.Element; children: JSX.Element }) {
   const id = createUniqueId();
   return (
@@ -180,9 +217,7 @@ export function CommandGroup(props: { label?: JSX.Element; children: JSX.Element
       data-slot="command-group"
     >
       <Show when={props.label !== undefined}>
-        <div id={id} class={GROUP_LABEL} data-slot="command-group-label">
-          {props.label}
-        </div>
+        <CommandListHeading id={id}>{props.label}</CommandListHeading>
       </Show>
       {props.children}
     </div>

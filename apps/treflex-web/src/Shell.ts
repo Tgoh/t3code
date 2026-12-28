@@ -882,6 +882,19 @@ export function canMarkUnread(thread: IWireThreadShell): boolean {
   );
 }
 
+// Follows the thread.toggleRead handler in apps/web/src/components/chat/useThreadLifecycle.tsx.
+/** What marks the thread read when its latest reply is unread, and unread when it isn't. */
+export function toggleReadCommand(thread: IWireThreadShell): IThreadCommand | null {
+  if (!canMarkUnread(thread)) return null;
+  if (!needsVisit(thread)) return { Kind: "markUnread" };
+  const completedAt = thread.latestRunCompletedAt ?? thread.updatedAt;
+  return {
+    Kind: "visit",
+    VisitedAt:
+      Date.parse(thread.updatedAt) > Date.parse(completedAt) ? thread.updatedAt : completedAt,
+  };
+}
+
 /** A ready row whose latest run finished since the last visit shows Done. */
 export type ISidebarStatus = ThreadListStatus | "done";
 
